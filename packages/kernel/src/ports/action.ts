@@ -67,8 +67,9 @@ export type ActionOutcome =
  * | a workflow step or a resumed turn with no caller present | none: nothing stored carries a token |
  *
  * When the binding's system needs the call to run as the caller and the principal is absent, has no
- * token, or is not the customer, the gateway refuses at the binding stage with `credential_missing`.
- * It never falls back to the connector's own credential for such a binding.
+ * token, or is neither the customer nor an agent holding that customer's verified mandate, the
+ * gateway refuses at the binding stage with `credential_missing`. It never falls back to the
+ * connector's own credential for such a binding.
  */
 export interface ActionGatewayPort {
   request(scope: TenantScope, request: ActionRequest): Promise<ActionOutcome>;

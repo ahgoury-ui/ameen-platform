@@ -8,6 +8,9 @@ Ameen Platform: governed AI agents for customer service. `docs/plan/2-ARCHITECTU
 npm ci
 npm run verify     # every gate, in order; stops at the first failure
 npm test           # tests only
+npm run test:postgres           # the store's PostgreSQL tests, in a podman or docker container
+npm run test:mutation:store     # every tenant filter removed in turn; also a verify stage
+npm run migrate                 # schema migrations of the configured store
 ```
 
 Single gates: `npm run typecheck`, `check:boundaries`, `check:size`, `check:words`, `evals`, `audit:deps`.

@@ -1,0 +1,131 @@
+import type { Clock } from '@ameen/kernel';
+import type { BlobBackend, BlobRow, DocumentBackend, DocumentRow, EventBackend, EventRow, KvBackend, KvRow } from '../backend.js';
+import { checkVersion, conflict } from '../front/checks.js';
+import { compareText } from '../front/text.js';
+import { Partitions, Table, selectRange } from './partitions.js';
+
+/*
+ * Each method does its work without awaiting, so nothing can come between its reads and its writes.
+ * That is what makes conditions, counters and leases atomic here.
+ */
+
+type Owned<R> = R & { readonly group: string };
+
+export function memoryKv(clock: Clock): KvBackend {
+  const data = new Partitions(() => new Table<Owned<KvRow>>());
+  const live = (row: Owned<KvRow> | undefined): Owned<KvRow> | undefined => (row && (row.expiresAt === null || row.expiresAt > clock.now()) ? row : undefined);
+  return {
+    async get(tenantId, namespace, key) {
+      return live(data.of(tenantId).get(namespace, key));
+    },
+    async write(tenantId, namespace, key, ifVersion, compute) {
+      const table = data.of(tenantId);
+      const current = live(table.get(namespace, key));
+      checkVersion(current?.version ?? 0, ifVersion);
+      const row = { group: namespace, key, version: (current?.version ?? 0) + 1, ...compute(current, clock.now()) };
+      table.set([namespace, key], row);
+      return row;
+    },
+    async delete(tenantId, namespace, key, ifVersion) {
+      const table = data.of(tenantId);
+      const current = live(table.get(namespace, key));
+      checkVersion(current?.version ?? 0, ifVersion);
+      return table.delete(namespace, key) && current !== undefined;
+    },
+    async list(tenantId, namespace, range) {
+      const rows = data.of(tenantId).values().filter((row) => row.group === namespace && live(row));
+      return selectRange(rows, (row) => row.key, range);
+    },
+  };
+}
+
+export function memoryDocuments(clock: Clock): DocumentBackend {
+  const data = new Partitions(() => new Table<Owned<DocumentRow> & { readonly fields: Readonly<Record<string, string>> }>());
+  return {
+    async get(tenantId, collection, id) {
+      return data.of(tenantId).get(collection, id);
+    },
+    async put(tenantId, collection, id, value, fields, ifVersion) {
+      const table = data.of(tenantId);
+      const current = table.get(collection, id);
+      checkVersion(current?.version ?? 0, ifVersion);
+      const now = clock.now();
+      const row = { group: collection, id, value, fields: JSON.parse(fields), version: (current?.version ?? 0) + 1, createdAt: current?.createdAt ?? now, updatedAt: now };
+      table.set([collection, id], row);
+      return row;
+    },
+    async delete(tenantId, collection, id, ifVersion) {
+      const table = data.of(tenantId);
+      checkVersion(table.get(collection, id)?.version ?? 0, ifVersion);
+      return table.delete(collection, id);
+    },
+    async query(tenantId, collection, { where, orderBy, descending, after, fetch }) {
+      const direction = descending ? -1 : 1;
+      const compare = (a: { sort: string; id: string }, b: { sort: string; id: string }): number => direction * (compareText(a.sort, b.sort) || compareText(a.id, b.id));
+      return data.of(tenantId).values()
+        .filter((row) => row.group === collection && where.every(([field, value]) => row.fields[field] === value))
+        .map((row) => ({ ...row, sort: orderBy === undefined ? '' : (row.fields[orderBy] ?? '') }))
+        .filter((row) => after === undefined || compare(row, after) > 0)
+        .sort(compare)
+        .slice(0, fetch);
+    },
+  };
+}
+
+interface Stream {
+  last: number;
+  firstRetained: number;
+  events: EventRow[];
+}
+
+export function memoryEvents(clock: Clock): EventBackend {
+  const data = new Partitions(() => new Map<string, Stream>());
+  return {
+    async append(tenantId, stream, events, expected) {
+      const streams = data.of(tenantId);
+      const target = streams.get(stream) ?? { last: 0, firstRetained: 1, events: [] };
+      if (expected !== undefined && expected !== target.last) throw conflict('the stream does not end at the expected sequence');
+      const recordedAt = clock.now();
+      for (const { type, data: body } of events) target.events.push({ sequence: (target.last += 1), type, data: body, recordedAt });
+      streams.set(stream, target);
+      return target.last;
+    },
+    async read(tenantId, stream, after, limit) {
+      const events = (data.of(tenantId).get(stream)?.events ?? []).filter((event) => event.sequence > after);
+      return events.slice(0, limit);
+    },
+    async bounds(tenantId, stream) {
+      const { last, firstRetained } = data.of(tenantId).get(stream) ?? { last: 0, firstRetained: 1 };
+      return { last, firstRetained };
+    },
+    async trim(tenantId, stream, before) {
+      const target = data.of(tenantId).get(stream);
+      if (!target) return 0;
+      const kept = target.events.filter((event) => event.sequence >= before);
+      const removed = target.events.length - kept.length;
+      target.events = kept;
+      target.firstRetained = Math.max(target.firstRetained, Math.min(before, target.last + 1));
+      return removed;
+    },
+  };
+}
+
+export function memoryBlobs(clock: Clock): BlobBackend {
+  const data = new Partitions(() => new Table<{ readonly row: BlobRow; readonly bytes: Uint8Array }>());
+  return {
+    async put(tenantId, blob, bytes) {
+      const row = { ...blob, createdAt: clock.now() };
+      data.of(tenantId).set([blob.key], { row, bytes });
+      return row;
+    },
+    async get(tenantId, key) {
+      return data.of(tenantId).get(key);
+    },
+    async delete(tenantId, key) {
+      return data.of(tenantId).delete(key);
+    },
+    async list(tenantId, range) {
+      return selectRange(data.of(tenantId).values().map(({ row }) => row), (row) => row.key, range);
+    },
+  };
+}

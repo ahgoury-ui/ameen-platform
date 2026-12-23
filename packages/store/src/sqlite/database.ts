@@ -1,0 +1,186 @@
+import type { DatabaseSync, SQLInputValue, StatementSync } from 'node:sqlite';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { ErrorCodes, PlatformError, type Clock } from '@ameen/kernel';
+import type { LeaseRequest, LeaseRow } from '../backend.js';
+import { OVERLAP_MS, type Change } from '../changes.js';
+import { closed } from '../front/checks.js';
+import { dot } from '../front/vector-math.js';
+import type { Dialect, Mode, SqlDatabase, SqlTx, SqlValue } from '../sql/database.js';
+import { applyMigrations, assertMigrated, loadMigrations, type AppliedMigration, type Migration } from '../sql/migrations.js';
+import { takeAnyJobs } from '../sql/work.js';
+
+const BUSY = 5;
+const LOCKED = 6;
+const LOCK_WAIT_MS = 15_000;
+
+const toFloats = (bytes: Uint8Array): Float32Array => new Float32Array(Uint8Array.from(bytes).buffer);
+
+const SQLITE: Dialect = {
+  // A writing transaction holds the only write lock of the whole file.
+  lock: '',
+  skipLocked: '',
+  byCodePoint: '',
+  vector: (vector) => new Uint8Array(vector.buffer.slice(vector.byteOffset, vector.byteOffset + vector.byteLength)),
+  similarity: (parameter) => `vector_dot(embedding, ${parameter})`,
+};
+
+function errorNumber(error: unknown): number | undefined {
+  const code = (error as { errcode?: unknown } | null)?.errcode;
+  return typeof code === 'number' ? code & 0xff : undefined;
+}
+
+function translate(error: unknown): unknown {
+  const code = errorNumber(error);
+  if (code === undefined) return error;
+  if (code === BUSY || code === LOCKED) return new PlatformError(ErrorCodes.UNAVAILABLE, 'the database file is locked by another process', { cause: error });
+  if (/no such table/.test((error as Error).message)) return new PlatformError(ErrorCodes.UNAVAILABLE, 'the database is not migrated: run npm run migrate', { cause: error });
+  return new PlatformError(ErrorCodes.INTERNAL, `the database refused a statement: ${(error as Error).message}`, { cause: error });
+}
+
+export interface SqliteSettings {
+  readonly path: string;
+  readonly clock: Clock;
+  readonly pollMs: number;
+  readonly durable: boolean;
+}
+
+/**
+ * One SQLite file through Node's built-in driver. The driver is synchronous and one connection
+ * holds one transaction, so work runs one piece at a time in this process; between processes the
+ * file's write lock decides. Waiting for that lock never blocks the event loop: the holder may be
+ * another connection in this very process, which could then not finish.
+ */
+export class SqliteDatabase implements SqlDatabase {
+  readonly #settings: SqliteSettings;
+  readonly #migrations: readonly Migration[] = loadMigrations('sqlite');
+  readonly #statements = new Map<string, StatementSync>();
+  #connection: Promise<DatabaseSync> | undefined;
+  #queue: Promise<unknown> = Promise.resolve();
+  #closed = false;
+
+  constructor(settings: SqliteSettings) {
+    this.#settings = settings;
+  }
+
+  tenant<T>(_tenantId: string, mode: Mode, work: (tx: SqlTx) => Promise<T>): Promise<T> {
+    return this.#transaction(mode, work);
+  }
+
+  platform<T>(mode: Mode, work: (tx: SqlTx) => Promise<T>): Promise<T> {
+    return this.#transaction(mode, work);
+  }
+
+  /** Other processes poll the file; there is nobody to notify. */
+  async announce(): Promise<void> {}
+
+  leaseJobs(queues: readonly string[], request: LeaseRequest): Promise<LeaseRow[]> {
+    return this.#transaction('write', (tx) => takeAnyJobs(tx, queues, request));
+  }
+
+  interval(): number {
+    return this.#settings.pollMs;
+  }
+
+  poll(since: number | undefined): Promise<{ now: number; changes: Change[] }> {
+    return this.#transaction('read', async (tx) => ({
+      now: tx.now,
+      changes: await tx.all<Change>('SELECT tenant_id AS "tenantId", stream, last_sequence AS "sequence" FROM event_streams WHERE appended_at >= $1', [since ?? tx.now - OVERLAP_MS]),
+    }));
+  }
+
+  migrate(): Promise<string[]> {
+    return this.#transaction('write', async (tx, db) => {
+      db.exec('CREATE TABLE IF NOT EXISTS schema_migrations (version TEXT PRIMARY KEY, checksum TEXT NOT NULL, applied_at INTEGER NOT NULL) STRICT');
+      return applyMigrations({
+        applied: () => tx.all<AppliedMigration>('SELECT version, checksum FROM schema_migrations', []),
+        execute: async (sql) => db.exec(sql),
+        record: async ({ version, checksum }) => void (await tx.run('INSERT INTO schema_migrations (version, checksum, applied_at) VALUES ($1, $2, $3)', [version, checksum, tx.now])),
+      }, this.#migrations);
+    });
+  }
+
+  ready(): Promise<void> {
+    return this.#transaction('read', async (tx) => {
+      assertMigrated(this.#migrations, await tx.all<AppliedMigration>('SELECT version, checksum FROM schema_migrations', []));
+    });
+  }
+
+  async close(): Promise<void> {
+    if (this.#closed) return;
+    this.#closed = true;
+    await this.#queue;
+    this.#statements.clear();
+    (await this.#connection?.catch(() => undefined))?.close();
+  }
+
+  async #open(): Promise<DatabaseSync> {
+    // Loaded here and not at the top: a process that uses another adapter never touches the driver.
+    const { DatabaseSync: Driver } = await import('node:sqlite');
+    const db = new Driver(this.#settings.path, { timeout: 0 });
+    // FULL: a committed ledger entry survives a power cut, not only a crash of the process.
+    const synchronous = this.#settings.durable ? 'FULL' : 'OFF';
+    await this.#whenFree(() => db.exec(`PRAGMA journal_mode = WAL; PRAGMA synchronous = ${synchronous}; PRAGMA trusted_schema = OFF; PRAGMA secure_delete = ON`));
+    db.function('vector_dot', { deterministic: true, directOnly: true }, (a, b) => dot(toFloats(a as Uint8Array), toFloats(b as Uint8Array)));
+    return db;
+  }
+
+  async #whenFree<T>(step: () => T): Promise<T> {
+    const deadline = performance.now() + LOCK_WAIT_MS;
+    for (let wait = 1; ; wait = Math.min(wait * 2, 50)) {
+      try {
+        return step();
+      } catch (error) {
+        const busy = errorNumber(error) === BUSY || errorNumber(error) === LOCKED;
+        if (!busy || performance.now() > deadline) throw error;
+      }
+      await sleep(wait * (0.5 + Math.random()));
+    }
+  }
+
+  #transaction<T>(mode: Mode, work: (tx: SqlTx, db: DatabaseSync) => Promise<T>): Promise<T> {
+    if (this.#closed) return Promise.reject(closed());
+    const result = this.#queue.then(() => this.#run(mode, work)).catch((error: unknown) => {
+      throw translate(error);
+    });
+    this.#queue = result.catch(() => undefined);
+    return result;
+  }
+
+  async #run<T>(mode: Mode, work: (tx: SqlTx, db: DatabaseSync) => Promise<T>): Promise<T> {
+    this.#connection ??= this.#open();
+    const db = await this.#connection.catch((error: unknown) => {
+      this.#connection = undefined;
+      throw error;
+    });
+    await this.#whenFree(() => db.exec(mode === 'write' ? 'BEGIN IMMEDIATE' : 'BEGIN'));
+    try {
+      const result = await work(this.#tx(db), db);
+      db.exec('COMMIT');
+      return result;
+    } catch (error) {
+      if (db.isTransaction) db.exec('ROLLBACK');
+      throw error;
+    }
+  }
+
+  #tx(db: DatabaseSync): SqlTx {
+    const bind = (params: readonly SqlValue[]): Record<string, SQLInputValue> =>
+      Object.fromEntries(params.map((value, index) => [`$${index + 1}`, value as SQLInputValue]));
+    return {
+      dialect: SQLITE,
+      now: this.#settings.clock.now(),
+      all: async <R>(sql: string, params: readonly SqlValue[]) => this.#prepare(db, sql).all(bind(params)) as R[],
+      run: async (sql, params) => Number(this.#prepare(db, sql).run(bind(params)).changes),
+    };
+  }
+
+  /** Statements are reused; those whose text depends on the data are few in form but not bounded, hence the limit. */
+  #prepare(db: DatabaseSync, sql: string): StatementSync {
+    let statement = this.#statements.get(sql);
+    if (!statement) {
+      if (this.#statements.size >= 200) this.#statements.clear();
+      this.#statements.set(sql, (statement = db.prepare(sql)));
+    }
+    return statement;
+  }
+}

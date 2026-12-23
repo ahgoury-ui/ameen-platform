@@ -1,0 +1,14 @@
+{
+  "name": "@ameen/kernel",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Contracts, ports, tenant context, crypto registry and config schema",
+  "exports": {
+    ".": {
+      "ameen-source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  }
+}

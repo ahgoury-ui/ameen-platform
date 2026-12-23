@@ -1,0 +1,17 @@
+{
+  "name": "@ameen/identity",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Sign-in, tenant resolution, roles and agent identity",
+  "exports": {
+    ".": {
+      "ameen-source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "dependencies": {
+    "@ameen/kernel": "0.0.0"
+  }
+}

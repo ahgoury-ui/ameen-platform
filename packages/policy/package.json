@@ -1,0 +1,17 @@
+{
+  "name": "@ameen/policy",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Policy decision engine, rules and limits",
+  "exports": {
+    ".": {
+      "ameen-source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "dependencies": {
+    "@ameen/kernel": "0.0.0"
+  }
+}

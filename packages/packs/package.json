@@ -1,0 +1,17 @@
+{
+  "name": "@ameen/packs",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Pack loader, registry, signing and overlays",
+  "exports": {
+    ".": {
+      "ameen-source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "dependencies": {
+    "@ameen/kernel": "0.0.0"
+  }
+}

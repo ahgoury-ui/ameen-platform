@@ -1,0 +1,53 @@
+import type { Tenant } from '../contracts/tenant.js';
+import type { PlatformScope, TenantId } from '../tenant/scope.js';
+import type { LeaseOptions, LeasedJob, Page, PageOptions, WriteCondition } from './storage.js';
+
+/** A leased job together with the tenant it belongs to. The worker finishes it through that tenant's scope. */
+export interface TenantLeasedJob {
+  readonly tenantId: TenantId;
+  readonly job: LeasedJob;
+}
+
+/** Tells that something changed, never what: the receiver reads the data through the tenant's scope. */
+export interface ChangeNotice {
+  readonly tenantId: TenantId;
+  readonly stream: string;
+  readonly sequence: number;
+}
+
+/**
+ * The few storage operations that have no single tenant. Each takes a `PlatformScope`, which a
+ * tenant flow cannot obtain. Nothing here returns tenant data: only the registry, an index from a
+ * lookup key to a tenant id, job leases, and notices that carry no payload.
+ */
+export interface PlatformStoragePort {
+  readonly tenants: TenantRegistry;
+  readonly directory: TenantDirectory;
+  /** Leases due jobs of any tenant from the named queues. */
+  leaseJobs(scope: PlatformScope, queues: readonly string[], options: LeaseOptions): Promise<readonly TenantLeasedJob[]>;
+  /** Calls `listener` when events are appended to a stream whose name starts with `streamPrefix`, in any tenant, on any node. */
+  watch(scope: PlatformScope, streamPrefix: string, listener: (notice: ChangeNotice) => void): Promise<() => Promise<void>>;
+  /** Applies pending schema migrations. Returns the versions applied. */
+  migrate(scope: PlatformScope): Promise<readonly string[]>;
+  /** Resolves when the store can serve requests; rejects with `unavailable` otherwise. */
+  ready(scope: PlatformScope): Promise<void>;
+  close(scope: PlatformScope): Promise<void>;
+}
+
+export interface TenantRegistry {
+  get(scope: PlatformScope, tenantId: TenantId): Promise<{ readonly tenant: Tenant; readonly version: number } | undefined>;
+  /** Returns the new version. */
+  put(scope: PlatformScope, tenant: Tenant, options?: WriteCondition): Promise<number>;
+  list(scope: PlatformScope, options?: PageOptions): Promise<Page<Tenant>>;
+}
+
+/**
+ * Finds the tenant for something that arrives before the tenant is known: the hash of an API key,
+ * a host name, a token issuer. `kind` separates the key spaces; a key maps to at most one tenant.
+ */
+export interface TenantDirectory {
+  resolve(scope: PlatformScope, kind: string, key: string): Promise<TenantId | undefined>;
+  /** `conflict` when the key already belongs to another tenant. */
+  bind(scope: PlatformScope, kind: string, key: string, tenantId: TenantId): Promise<void>;
+  unbind(scope: PlatformScope, kind: string, key: string): Promise<boolean>;
+}

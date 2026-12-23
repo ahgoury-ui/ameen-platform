@@ -1,0 +1,196 @@
+import type { RegionTag } from '../contracts/common.js';
+import { DEFAULT_SECRET_SCHEMES, type SecretRef } from './secret-ref.js';
+
+/** What this process does. `all`: everything in one process; `edge`: serves requests; `worker`: runs jobs. */
+export type Role = 'all' | 'edge' | 'worker';
+
+/**
+ * The boot configuration of one process. Tenant settings are not here: they live in the store.
+ * Every secret is a reference; no field ever holds a secret value.
+ */
+export interface PlatformConfig {
+  readonly role: Role;
+  readonly environment: 'development' | 'test' | 'production';
+  /** Where this deployment runs. Residency checks compare against it. */
+  readonly region?: RegionTag;
+  readonly server: {
+    readonly host: string;
+    readonly port: number;
+    /** How long in-flight turns get to finish on shutdown. */
+    readonly shutdownGraceMs: number;
+  };
+  readonly store: {
+    readonly kind: 'memory' | 'sqlite' | 'postgres';
+    /** Database file, for `sqlite`. */
+    readonly path?: string;
+    /** Reference to the connection string, for `postgres`. */
+    readonly urlRef?: SecretRef;
+    readonly poolSize: number;
+  };
+  readonly model: {
+    /** Name of a provider adapter registered in the model gateway. `mock` needs no network. */
+    readonly provider: string;
+    readonly endpoint?: string;
+    readonly credentialRef?: SecretRef;
+    readonly region?: RegionTag;
+  };
+  readonly secrets: {
+    /** Reference schemes this deployment accepts. Each needs a `SecretsPort` adapter. */
+    readonly schemes: readonly string[];
+  };
+  readonly trust: {
+    /** Reference to the signing key set for receipts and checkpoints. Absent: a key made at start, for development only. */
+    readonly signingKeyRef?: SecretRef;
+  };
+  readonly packs: {
+    readonly directory: string;
+  };
+  readonly telemetry: {
+    readonly exporter: 'none' | 'console' | 'otlp';
+    readonly endpoint?: string;
+    readonly serviceName: string;
+    readonly sampleRatio: number;
+    readonly logLevel: 'debug' | 'info' | 'warn' | 'error';
+  };
+  readonly limits: {
+    readonly requestBytes: number;
+    readonly resultBytes: number;
+    readonly tenantRequestsPerMinute: number;
+    readonly customerRequestsPerMinute: number;
+    readonly turnTimeoutMs: number;
+    readonly modelTimeoutMs: number;
+    readonly actionTimeoutMs: number;
+    readonly maxToolSteps: number;
+  };
+}
+
+/** A field with no `default` is optional and absent from the result when not given. */
+export type FieldSpec =
+  | { readonly type: 'object'; readonly fields: Readonly<Record<string, FieldSpec>> }
+  | { readonly type: 'enum'; readonly values: readonly string[]; readonly default: string }
+  | { readonly type: 'string'; readonly pattern: RegExp; readonly expected: string; readonly default?: string }
+  | { readonly type: 'integer'; readonly min: number; readonly max: number; readonly default: number }
+  | { readonly type: 'number'; readonly min: number; readonly max: number; readonly default: number }
+  | { readonly type: 'stringList'; readonly pattern: RegExp; readonly expected: string; readonly default: readonly string[] }
+  | { readonly type: 'secretRef' };
+
+const SLUG = /^[a-z0-9][a-z0-9-]{0,62}$/;
+const slug = (expected: string, fallback?: string): FieldSpec =>
+  fallback === undefined ? { type: 'string', pattern: SLUG, expected } : { type: 'string', pattern: SLUG, expected, default: fallback };
+/** An http(s) URL with no user or password part. */
+const URL_WITHOUT_CREDENTIALS = /^https?:\/\/[^\s@/]+(\/[^\s@]*)?$/;
+const url: FieldSpec = { type: 'string', pattern: URL_WITHOUT_CREDENTIALS, expected: 'an http or https URL without credentials' };
+const PATH = /^[^\0]{1,1024}$/;
+const integer = (min: number, max: number, fallback: number): FieldSpec => ({ type: 'integer', min, max, default: fallback });
+
+export const CONFIG_SPEC: FieldSpec = {
+  type: 'object',
+  fields: {
+    role: { type: 'enum', values: ['all', 'edge', 'worker'], default: 'all' },
+    environment: { type: 'enum', values: ['development', 'test', 'production'], default: 'development' },
+    region: slug('a region tag of lowercase letters, digits and hyphens'),
+    server: {
+      type: 'object',
+      fields: {
+        host: { type: 'string', pattern: /^[A-Za-z0-9.:-]{1,253}$/, expected: 'a host name or address', default: '127.0.0.1' },
+        port: integer(0, 65535, 8080),
+        shutdownGraceMs: integer(0, 600_000, 25_000),
+      },
+    },
+    store: {
+      type: 'object',
+      fields: {
+        kind: { type: 'enum', values: ['memory', 'sqlite', 'postgres'], default: 'memory' },
+        path: { type: 'string', pattern: PATH, expected: 'a file path' },
+        urlRef: { type: 'secretRef' },
+        poolSize: integer(1, 1000, 10),
+      },
+    },
+    model: {
+      type: 'object',
+      fields: {
+        provider: slug('a provider name of lowercase letters, digits and hyphens', 'mock'),
+        endpoint: url,
+        credentialRef: { type: 'secretRef' },
+        region: slug('a region tag of lowercase letters, digits and hyphens'),
+      },
+    },
+    secrets: {
+      type: 'object',
+      fields: {
+        schemes: {
+          type: 'stringList',
+          pattern: /^[a-z][a-z0-9-]{0,31}$/,
+          expected: 'a scheme name of lowercase letters, digits and hyphens',
+          default: DEFAULT_SECRET_SCHEMES,
+        },
+      },
+    },
+    trust: { type: 'object', fields: { signingKeyRef: { type: 'secretRef' } } },
+    packs: { type: 'object', fields: { directory: { type: 'string', pattern: PATH, expected: 'a directory path', default: './packs' } } },
+    telemetry: {
+      type: 'object',
+      fields: {
+        exporter: { type: 'enum', values: ['none', 'console', 'otlp'], default: 'none' },
+        endpoint: url,
+        serviceName: { type: 'string', pattern: /^[A-Za-z0-9._-]{1,64}$/, expected: 'a service name', default: 'ameen' },
+        sampleRatio: { type: 'number', min: 0, max: 1, default: 1 },
+        logLevel: { type: 'enum', values: ['debug', 'info', 'warn', 'error'], default: 'info' },
+      },
+    },
+    limits: {
+      type: 'object',
+      fields: {
+        requestBytes: integer(1024, 16_777_216, 65_536),
+        resultBytes: integer(1024, 16_777_216, 262_144),
+        tenantRequestsPerMinute: integer(1, 1_000_000, 6000),
+        customerRequestsPerMinute: integer(1, 100_000, 60),
+        turnTimeoutMs: integer(1000, 600_000, 60_000),
+        modelTimeoutMs: integer(1000, 600_000, 30_000),
+        actionTimeoutMs: integer(100, 600_000, 15_000),
+        maxToolSteps: integer(1, 50, 6),
+      },
+    },
+  },
+};
+
+/** Settings that are required only when another setting has a certain value. */
+export const CONDITIONAL_REQUIREMENTS: readonly { readonly when: readonly [path: string, value: string]; readonly require: string; readonly hint: string }[] = [
+  { when: ['store.kind', 'postgres'], require: 'store.urlRef', hint: 'is required when store.kind is postgres, for example env:DATABASE_URL' },
+  { when: ['store.kind', 'sqlite'], require: 'store.path', hint: 'is required when store.kind is sqlite' },
+  { when: ['telemetry.exporter', 'otlp'], require: 'telemetry.endpoint', hint: 'is required when telemetry.exporter is otlp' },
+];
+
+/** Environment variable, config path, and how the text is read. Other variables are ignored. */
+export const ENVIRONMENT_MAP: readonly (readonly [name: string, path: string, kind: 'text' | 'number' | 'list'])[] = [
+  ['ROLE', 'role', 'text'],
+  ['APP_ENV', 'environment', 'text'],
+  ['REGION', 'region', 'text'],
+  ['HOST', 'server.host', 'text'],
+  ['PORT', 'server.port', 'number'],
+  ['SHUTDOWN_GRACE_MS', 'server.shutdownGraceMs', 'number'],
+  ['STORE', 'store.kind', 'text'],
+  ['STORE_PATH', 'store.path', 'text'],
+  ['STORE_URL_REF', 'store.urlRef', 'text'],
+  ['STORE_POOL_SIZE', 'store.poolSize', 'number'],
+  ['MODEL_PROVIDER', 'model.provider', 'text'],
+  ['MODEL_ENDPOINT', 'model.endpoint', 'text'],
+  ['MODEL_CREDENTIAL_REF', 'model.credentialRef', 'text'],
+  ['MODEL_REGION', 'model.region', 'text'],
+  ['SECRET_SCHEMES', 'secrets.schemes', 'list'],
+  ['SIGNING_KEY_REF', 'trust.signingKeyRef', 'text'],
+  ['PACKS_DIR', 'packs.directory', 'text'],
+  ['TELEMETRY_EXPORTER', 'telemetry.exporter', 'text'],
+  ['TELEMETRY_ENDPOINT', 'telemetry.endpoint', 'text'],
+  ['TELEMETRY_SERVICE_NAME', 'telemetry.serviceName', 'text'],
+  ['TELEMETRY_SAMPLE_RATIO', 'telemetry.sampleRatio', 'number'],
+  ['LOG_LEVEL', 'telemetry.logLevel', 'text'],
+  ['LIMIT_REQUEST_BYTES', 'limits.requestBytes', 'number'],
+  ['LIMIT_RESULT_BYTES', 'limits.resultBytes', 'number'],
+  ['LIMIT_TENANT_REQUESTS_PER_MINUTE', 'limits.tenantRequestsPerMinute', 'number'],
+  ['LIMIT_CUSTOMER_REQUESTS_PER_MINUTE', 'limits.customerRequestsPerMinute', 'number'],
+  ['LIMIT_TURN_TIMEOUT_MS', 'limits.turnTimeoutMs', 'number'],
+  ['LIMIT_MODEL_TIMEOUT_MS', 'limits.modelTimeoutMs', 'number'],
+  ['LIMIT_ACTION_TIMEOUT_MS', 'limits.actionTimeoutMs', 'number'],
+  ['LIMIT_MAX_TOOL_STEPS', 'limits.maxToolSteps', 'number'],
+];

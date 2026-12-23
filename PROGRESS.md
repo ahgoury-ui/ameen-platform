@@ -6,7 +6,7 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 
 | WP | Title | Builder | Reviewer | Status | Date |
 |---|---|---|---|---|---|
-| WP00 | Repository bootstrap | Opus | Fable | not started | |
+| WP00 | Repository bootstrap | Opus | Fable | done | 2026-12-23 |
 | WP01 | Kernel | Fable | Opus | not started | |
 | WP02 | Store | Opus | Fable | not started | |
 | WP03 | Trust | Fable | Opus | not started | |
@@ -52,8 +52,18 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 
 ## Owner actions
 
-None.
+1. **Free space on drive C:.** It had 0 bytes free on 2026-12-23 (about 700 MB later). `npm install` and the tests need the OS temp directory and the npm cache. Until space is freed, run with `TEMP`, `TMP` and `npm_config_cache` pointing at a folder on D: (the build sessions use `D:\ameen-wp00-tmp`).
+2. **Install a container runtime (Docker Desktop or Podman).** Needed for: WP02 "suite green on PostgreSQL through a container", WP09 "two nodes on PostgreSQL with a rolling restart", WP14 image and chart tests. Without it those acceptance items cannot be verified on this machine and the work packages cannot be marked done.
+3. **Create a GitHub repository and push `main`.** The workflow `.github/workflows/verify.yml` has never run on GitHub; it is needed for the CI parts of WP02 and WP14.
+4. **Delete `D:\ameen-wp00-tmp`** when no build session is running (npm cache, temp files and review fixtures; nothing depends on it).
 
 ## Log
 
-No entries.
+### WP00 — Repository bootstrap — done 2026-12-23
+
+- **Built:** npm workspaces with 14 empty packages (`@ameen/*`), strict TypeScript with project references, `node:test` through `tsx`, placeholder apps, packs and deploy folders, `AGENTS.md`, GitHub Actions workflow. `npm run verify` runs seven stages: typecheck, boundaries, size, tests, banned words, pack evaluations, dependency audit.
+- **Tools:** `tools/check-boundaries.mjs`, `tools/check-banned-words.mjs`, `tools/check-size.mjs`, `tools/run-tests.mjs`, `tools/run-pack-evals.mjs`, `tools/run-audit.mjs`, `tools/verify.mjs`.
+- **Decisions:** 0001 dependency table (downward only; single deviation: `server` may import `channels` and `control-plane`; global Web Crypto allowed only in `apps/`), 0002 banned-word list, 0003 toolchain (TypeScript pinned to 6.0.3; audit reports "skipped: offline" locally and must be online in CI).
+- **Review:** Fable, three rounds. Round 1: same-layer imports allowed, global Web Crypto bypass, loader aliases unseen, banned-word check scanning ignored files and false positives. Round 2: crypto rule wrongly applied to browser apps. Round 3: all confirmed fixed, no open defects.
+- **Verify:** green, 173 of 173 tests, 0 vulnerabilities.
+- **Carried forward:** same-layer packages reach each other only through kernel ports, so WP01 must define ports for the audit ledger and for running a turn; L2 packages test against a `StoragePort` fake, not the `store` package. `tools/run-pack-evals.mjs` fails once a pack has an evaluation set and no runner (expected from WP07). "Only `server` constructs adapters" is checked by class-name convention only.

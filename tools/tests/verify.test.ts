@@ -1,0 +1,95 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { LAYERS } from '../lib/layers.mjs';
+import { makeTree, manifest, repoRoot, runTool, type Tree } from './helpers.js';
+
+/** A registry nobody listens on: verify must work without a network. */
+const OFFLINE = { npm_config_registry: 'http://127.0.0.1:1/' };
+
+/** The smallest tree on which every stage of verify has something real to do and passes. */
+const CLEAN: Tree = {
+  'package.json': JSON.stringify({ name: 'x', version: '1.0.0', type: 'module', dependencies: { shipped: '1.0.0' } }),
+  'package-lock.json': JSON.stringify({
+    name: 'x',
+    version: '1.0.0',
+    lockfileVersion: 3,
+    packages: { '': { name: 'x', version: '1.0.0', dependencies: { shipped: '1.0.0' } }, 'node_modules/shipped': { version: '1.0.0' } },
+  }),
+  'tsconfig.json': JSON.stringify({
+    compilerOptions: { strict: true, noEmit: true, module: 'NodeNext', types: [], paths: { '@ameen/*': ['./packages/*/src/index.ts'] } },
+    include: ['packages/*/src'],
+  }),
+  'packages/kernel/package.json': manifest('kernel', { type: 'module' }),
+  'packages/kernel/src/index.ts': 'export const kernel = 1;\n',
+  'packages/kernel/tests/a.test.mjs': "import { test } from 'node:test';\ntest('fixture test ran', () => {});\n",
+  'packages/store/package.json': manifest('store', { type: 'module' }),
+  'packages/store/src/index.ts': "export { kernel } from '@ameen/kernel';\n",
+};
+
+const verify = (root: string) => runTool('verify.mjs', root, OFFLINE);
+
+test('verify passes on a clean tree, offline, and runs every stage in order', async (t) => {
+  const { code, output } = await verify(makeTree(t, CLEAN));
+  assert.equal(code, 0, output);
+  const stages = [...output.matchAll(/^PASS {2}(.+?) \(/gm)].map((match) => match[1]);
+  assert.deepEqual(stages, ['typecheck', 'boundaries', 'size', 'tests', 'banned words', 'pack evaluations', 'dependency audit']);
+  assert.match(output, /fixture test ran/);
+  assert.match(output, /no evaluation sets yet/);
+  assert.match(output, /skipped: offline/);
+});
+
+const BROKEN: [title: string, files: Tree, stage: string, detail: string][] = [
+  [
+    'a deliberate upward import',
+    { 'packages/kernel/src/up.ts': "export { kernel } from '@ameen/store';\n" },
+    'boundaries',
+    'packages/kernel/src/up.ts:1',
+  ],
+  ['a banned word', { 'packages/kernel/src/word.ts': 'export const hotel = 1;\n' }, 'banned words', 'packages/kernel/src/word.ts:1: hotel'],
+  ['a type error', { 'packages/kernel/src/bad.ts': "export const n: number = 'x';\n" }, 'typecheck', 'packages/kernel/src/bad.ts'],
+  ['an oversized file', { 'packages/kernel/src/long.ts': '// line\n'.repeat(401) }, 'size', 'packages/kernel/src/long.ts'],
+  [
+    'a failing test',
+    { 'packages/kernel/tests/b.test.mjs': "import { test } from 'node:test';\ntest('broken', () => { throw new Error('boom'); });\n" },
+    'tests',
+    'boom',
+  ],
+  ['an evaluation set that nothing can run', { 'packs/generic/evals/routing.jsonl': '{}\n' }, 'pack evaluations', 'packs/generic/evals'],
+];
+for (const [title, files, stage, detail] of BROKEN) {
+  test(`verify fails on ${title}, at the ${stage} stage, and stops there`, async (t) => {
+    const { code, output } = await verify(makeTree(t, { ...CLEAN, ...files }));
+    assert.notEqual(code, 0, output);
+    assert.deepEqual([...output.matchAll(/^FAIL {2}(.+?) \(/gm)].map((match) => match[1]), [stage], output);
+    assert.ok(output.includes(detail), output);
+    assert.equal(output.includes('PASS  dependency audit'), false);
+  });
+}
+
+test('the test stage fails when it finds no tests', async (t) => {
+  const { code, output } = await runTool('run-tests.mjs', makeTree(t, { 'packages/kernel/src/index.ts': '' }));
+  assert.equal(code, 1, output);
+  assert.match(output, /no test files/);
+});
+
+test('every package in the layer table builds', () => {
+  const tsc = join(repoRoot, 'node_modules/typescript/bin/tsc');
+  const { status, stdout } = spawnSync(process.execPath, [tsc, '-b', repoRoot], { encoding: 'utf8' });
+  assert.equal(status, 0, stdout);
+  const directories = readdirSync(join(repoRoot, 'packages')).filter((name) => statSync(join(repoRoot, 'packages', name)).isDirectory());
+  assert.deepEqual(directories.sort(), Object.keys(LAYERS).sort());
+  const root = JSON.parse(readFileSync(join(repoRoot, 'tsconfig.json'), 'utf8')) as { references: { path: string }[] };
+  for (const name of directories) {
+    assert.ok(root.references.some(({ path }) => path === `packages/${name}`), `${name} is not in tsconfig.json`);
+    assert.ok(existsSync(join(repoRoot, 'packages', name, 'dist/index.js')), `${name} was not emitted`);
+  }
+});
+
+test('every package resolves to its source through its public entry', () => {
+  for (const name of Object.keys(LAYERS)) {
+    assert.match(import.meta.resolve(`@ameen/${name}`), new RegExp(`/packages/${name}/src/index\\.ts$`));
+  }
+});

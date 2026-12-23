@@ -1,0 +1,17 @@
+{
+  "name": "@ameen/store",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Tenant-scoped storage adapters and conformance suite",
+  "exports": {
+    ".": {
+      "ameen-source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "dependencies": {
+    "@ameen/kernel": "0.0.0"
+  }
+}

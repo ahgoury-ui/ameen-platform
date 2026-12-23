@@ -1,0 +1,20 @@
+{
+  "files": [],
+  "references": [
+    { "path": "packages/kernel" },
+    { "path": "packages/store" },
+    { "path": "packages/trust" },
+    { "path": "packages/policy" },
+    { "path": "packages/identity" },
+    { "path": "packages/packs" },
+    { "path": "packages/model-gateway" },
+    { "path": "packages/action-gateway" },
+    { "path": "packages/knowledge" },
+    { "path": "packages/agent-runtime" },
+    { "path": "packages/evals" },
+    { "path": "packages/channels" },
+    { "path": "packages/control-plane" },
+    { "path": "packages/server" },
+    { "path": "tsconfig.tests.json" }
+  ]
+}

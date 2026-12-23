@@ -1,0 +1,29 @@
+{
+  "name": "ameen-platform",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Governed AI agents for customer service. See docs/plan/.",
+  "engines": {
+    "node": ">=24"
+  },
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "verify": "node tools/verify.mjs",
+    "typecheck": "tsc -b",
+    "check:boundaries": "node tools/check-boundaries.mjs",
+    "check:size": "node tools/check-size.mjs",
+    "check:words": "node tools/check-banned-words.mjs",
+    "test": "node tools/run-tests.mjs",
+    "evals": "node tools/run-pack-evals.mjs",
+    "audit:deps": "node tools/run-audit.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "tsx": "4.23.16",
+    "typescript": "6.0.3"
+  }
+}

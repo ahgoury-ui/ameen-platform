@@ -1,4 +1,5 @@
 import { ErrorCodes, PlatformError } from '../errors.js';
+import { deepFreeze, isPlainObject } from '../freeze.js';
 import { CONDITIONAL_REQUIREMENTS, CONFIG_SPEC, ENVIRONMENT_MAP, type FieldSpec, type PlatformConfig } from './schema.js';
 import { DEFAULT_SECRET_SCHEMES, isSecretScheme, secretRefProblem } from './secret-ref.js';
 
@@ -15,13 +16,14 @@ interface Context {
 
 type Plain = Record<string, unknown>;
 
-const isPlain = (value: unknown): value is Plain => typeof value === 'object' && value !== null && !Array.isArray(value);
+const isPlain: (value: unknown) => value is Plain = isPlainObject;
 const join = (path: string, key: string): string => (path ? `${path}.${key}` : key);
 
 /**
  * Validates a boot configuration and fills in defaults. With `{}` the result runs offline: memory
  * store, mock model, no telemetry export. Throws `validation_failed` listing every problem, each
- * with its path, in `details.issues`. Unknown keys are problems at every level.
+ * with its path, in `details.issues`. Unknown keys are problems at every level, and only plain
+ * objects are read: a Map, a class instance or an object with inherited settings is refused.
  */
 export function loadConfig(input: unknown): PlatformConfig {
   const context: Context = { issues: [], schemes: schemesOf(input) };
@@ -81,7 +83,7 @@ function readField(spec: FieldSpec, value: unknown, path: string, context: Conte
 
 function readObject(fields: Readonly<Record<string, FieldSpec>>, value: unknown, path: string, context: Context): unknown {
   if (value !== undefined && !isPlain(value)) {
-    context.issues.push({ path, message: 'must be an object' });
+    context.issues.push({ path, message: 'must be a plain object' });
     return undefined;
   }
   const given: Plain = value ?? {};
@@ -109,6 +111,8 @@ function problemWith(spec: Exclude<FieldSpec, { type: 'object' }>, value: unknow
       const whole = spec.type === 'number' || Number.isInteger(value);
       return fits && whole ? undefined : `must be ${spec.type === 'integer' ? 'a whole number' : 'a number'} from ${spec.min} to ${spec.max}`;
     }
+    case 'url':
+      return urlProblem(value);
     case 'secretRef':
       return secretRefProblem(value, context.schemes);
     case 'stringList':
@@ -133,10 +137,19 @@ function lookup(config: Plain, path: string): unknown {
   return path.split('.').reduce<unknown>((value, key) => (isPlain(value) ? value[key] : undefined), config);
 }
 
-function deepFreeze<T>(value: T): T {
-  if (typeof value === 'object' && value !== null && !Object.isFrozen(value)) {
-    Object.values(value).forEach(deepFreeze);
-    Object.freeze(value);
+/**
+ * An endpoint is an http or https URL with nothing that could carry a credential: no user or
+ * password (`@`), no query (`?`), no fragment (`#`), wherever those characters appear. Provider
+ * parameters get their own settings.
+ */
+function urlProblem(value: unknown): string | undefined {
+  const expected = 'must be an http or https URL without credentials, query or fragment';
+  if (typeof value !== 'string' || /[\s?#@]/.test(value)) return expected;
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return expected;
   }
-  return value;
+  return (url.protocol === 'http:' || url.protocol === 'https:') && url.hostname !== '' ? undefined : expected;
 }

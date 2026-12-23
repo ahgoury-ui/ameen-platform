@@ -1,9 +1,21 @@
-import type { AeadAlgorithm, AlgorithmId, AsymmetricAlgorithm, HashAlgorithm, KemAlgorithm, MacAlgorithm, SecretKeyAlgorithm, SignatureAlgorithm } from './algorithms.js';
+import type {
+  AeadAlgorithm,
+  AlgorithmId,
+  AsymmetricAlgorithm,
+  HashAlgorithm,
+  KemAlgorithm,
+  KeyPairAlgorithm,
+  MacAlgorithm,
+  SecretKeyAlgorithm,
+  SignatureAlgorithm,
+  VerificationAlgorithm,
+} from './algorithms.js';
 import { decrypt, encrypt, type AeadKey, type AeadOptions } from './aead.js';
 import { Availability, type CryptoCapabilityReport } from './availability.js';
 import { signComposite, verifyComposite, type CompositeVerification, type CompositeVerifyOptions } from './composite.js';
 import type { BytesLike } from './encoding.js';
 import { formatDigest, hash, parseDigest, verifyDigest, type VerifyOptions } from './hash.js';
+import { fromJoseAlgorithm, importPublicJwk, type JOSE_ALGORITHMS, type JoseAlgorithm } from './jose.js';
 import { deriveBytes, deriveKey, type DeriveInput } from './kdf.js';
 import { decapsulate, encapsulate, type DecapsulationKey, type Encapsulated, type EncapsulationKey, type SharedSecret } from './kem.js';
 import {
@@ -60,8 +72,8 @@ export interface CryptoRegistry {
   decrypt(keys: AeadKey | readonly AeadKey[], sealed: Ciphertext, options?: AeadOptions & VerifyOptions<AeadAlgorithm>): Uint8Array;
 
   generateSigningKeyPair<A extends SignatureAlgorithm>(alg: A, options?: KeyOptions): KeyPair<A>;
-  sign(key: SigningKey, message: BytesLike): Signature;
-  verify(signature: Signature, message: BytesLike, keys: VerifyKey | readonly VerifyKey[], options?: VerifyOptions<SignatureAlgorithm>): void;
+  sign<A extends SignatureAlgorithm>(key: PrivateKey<A>, message: BytesLike): Signature<A>;
+  verify(signature: Signature, message: BytesLike, keys: VerifyKey | readonly VerifyKey[], options?: VerifyOptions<VerificationAlgorithm>): void;
   signComposite(keys: readonly SigningKey[], message: BytesLike): CompositeSignature;
   verifyComposite(
     signature: CompositeSignature,
@@ -75,10 +87,14 @@ export interface CryptoRegistry {
   decapsulate(keys: DecapsulationKey | readonly DecapsulationKey[], encapsulation: Encapsulation, options?: VerifyOptions<KemAlgorithm>): SharedSecret;
 
   importPublicKey<A extends AsymmetricAlgorithm>(record: PublicKeyRecord<A>): PublicKey<A>;
-  importPrivateKey<A extends AsymmetricAlgorithm>(record: PrivateKeyRecord<A>): PrivateKey<A>;
+  importPrivateKey<A extends KeyPairAlgorithm>(record: PrivateKeyRecord<A>): PrivateKey<A>;
+  /** A public key published as a JWK, for verifying tokens under one JOSE algorithm. Verification only. */
+  importPublicJwk<J extends JoseAlgorithm>(jwk: unknown, joseAlg: J, options?: KeyOptions): PublicKey<(typeof JOSE_ALGORITHMS)[J]>;
+  /** The registry id of a JOSE `alg` name; `algorithm_unsupported` for `none` and anything not listed. */
+  fromJoseAlgorithm(name: unknown): VerificationAlgorithm;
   exportPublicKey<A extends AsymmetricAlgorithm>(key: PublicKey<A>): Required<PublicKeyRecord<A>>;
-  exportPrivateKey<A extends AsymmetricAlgorithm>(key: PrivateKey<A>): Required<PrivateKeyRecord<A>>;
-  publicKeyOf<A extends AsymmetricAlgorithm>(key: PrivateKey<A>): PublicKey<A>;
+  exportPrivateKey<A extends KeyPairAlgorithm>(key: PrivateKey<A>): Required<PrivateKeyRecord<A>>;
+  publicKeyOf<A extends KeyPairAlgorithm>(key: PrivateKey<A>): PublicKey<A>;
 
   randomBytes(length: number): Uint8Array;
   randomToken(bytes?: number): string;
@@ -113,6 +129,8 @@ export function createCryptoRegistry(options: CryptoRegistryOptions = {}): Crypt
     decapsulate: (keys, encapsulation, verifyOptions) => decapsulate(availability, keys, encapsulation, verifyOptions),
     importPublicKey: (record) => importPublicKey(availability, record),
     importPrivateKey: (record) => importPrivateKey(availability, record),
+    importPublicJwk: (jwk, joseAlg, keyOptions) => importPublicJwk(availability, jwk, joseAlg, keyOptions),
+    fromJoseAlgorithm,
     exportPublicKey,
     exportPrivateKey,
     publicKeyOf,

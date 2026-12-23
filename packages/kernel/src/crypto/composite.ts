@@ -2,13 +2,14 @@
  * Composite signatures: one message signed under several algorithms, for records that must stay
  * verifiable if one algorithm is broken (a classical and a post-quantum signature on a checkpoint).
  *
- * Each component signs the message together with the sorted list of all algorithms in the
- * composite. So a component cannot be removed to make a weaker composite, and a component is not
- * a valid stand-alone signature of the message.
+ * Each component signs a header (a reserved prefix and the sorted list of all algorithms in the
+ * composite) followed by the message. So a component cannot be removed to make a weaker composite.
+ * Plain `sign` and `verify` refuse any message that starts with the reserved prefix, so a component
+ * is never a valid plain signature and a plain signature is never a valid component.
  */
-import { sign as nodeSign } from 'node:crypto';
 import { ErrorCodes, PlatformError } from '../errors.js';
 import { ALGORITHMS, COMPOSITE_SIGNATURE, assertAllowed, isAlgorithmId, specOf, type SignatureAlgorithm } from './algorithms.js';
+import { rawSign } from './asymmetric.js';
 import type { Availability } from './availability.js';
 import { toBase64Url, toBuffer, type BytesLike } from './encoding.js';
 import type { VerifyOptions } from './hash.js';
@@ -44,13 +45,13 @@ function invalid(detail: string): PlatformError {
 /** Signs with every key. One key per algorithm; components are stored sorted by algorithm. */
 export function signComposite(availability: Availability, keys: readonly SigningKey[], message: BytesLike): CompositeSignature {
   if (!Array.isArray(keys) || keys.length === 0 || keys.length > MAX_COMPONENTS) throw invalid('a composite signature needs 1 to 8 keys');
-  const materials = keys.map((key) => ({ key, material: keyMaterial(key, 'private', 'signature', 'signing') }));
+  const materials = (keys as readonly SigningKey[]).map((key) => ({ key, material: keyMaterial(key, 'private', 'signature', 'signing') }));
   const algs = keys.map((key) => key.alg);
   if (new Set(algs).size !== algs.length) throw invalid('a composite signature takes one key per algorithm');
   algs.forEach((alg) => availability.ensure(alg));
   const bound = boundMessage(algs, message);
   const signatures = materials
-    .map(({ key, material }): Signature => ({ alg: key.alg, kid: key.kid, value: toBase64Url(nodeSign(null, bound, material)) }))
+    .map(({ key, material }): Signature => ({ alg: key.alg, kid: key.kid, value: toBase64Url(rawSign(ALGORITHMS[key.alg], material, bound)) }))
     .sort((left, right) => (left.alg < right.alg ? -1 : 1));
   return { alg: COMPOSITE_SIGNATURE, signatures };
 }
@@ -107,7 +108,7 @@ export function verifyComposite(
       unverified.push(part.alg);
       continue;
     }
-    verifyWith(keys, part.alg, part.kid, part.value, bound);
+    verifyWith(keys, part.alg as SignatureAlgorithm, part.kid, part.value, bound);
     verified.push(part.alg as SignatureAlgorithm);
   }
   return { verified, unverified };

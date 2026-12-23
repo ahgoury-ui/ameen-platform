@@ -1,6 +1,6 @@
 import { createHmac } from 'node:crypto';
 import { ErrorCodes, PlatformError } from '../errors.js';
-import { assertAllowed, mismatch, specOf, type MacAlgorithm } from './algorithms.js';
+import { assertAllowed, specOf, type MacAlgorithm } from './algorithms.js';
 import type { Availability } from './availability.js';
 import { toBase64Url, toBuffer, type BytesLike } from './encoding.js';
 import type { VerifyOptions } from './hash.js';
@@ -28,9 +28,8 @@ export function verifyMac(
   const { alg, kid, bytes } = readValue(tag, 'MAC tag', ['value'], true);
   specOf('mac', alg);
   assertAllowed(alg, options.allow);
-  const key = selectKey(keys, kid);
+  const key = selectKey(keys, kid, alg);
   if (!key) throw new PlatformError(ErrorCodes.INTEGRITY_FAILED, 'no key with the id the MAC tag names');
-  if (key.alg !== alg) throw mismatch(alg, key.alg);
   const expected = Buffer.from(mac(availability, key, data).value, 'base64url');
   if (!constantTimeEqual(expected, bytes.value)) throw new PlatformError(ErrorCodes.INTEGRITY_FAILED, 'MAC tag does not match the data');
 }

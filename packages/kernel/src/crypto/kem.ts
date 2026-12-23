@@ -1,6 +1,7 @@
 import { ErrorCodes, PlatformError } from '../errors.js';
-import { assertAllowed, mismatch, specOf, type KdfAlgorithm, type KemAlgorithm } from './algorithms.js';
-import { kemFunctions, type Availability } from './availability.js';
+import { assertAllowed, specOf, type KdfAlgorithm, type KemAlgorithm } from './algorithms.js';
+import { kemFunctions } from './asymmetric.js';
+import type { Availability } from './availability.js';
 import { toBase64Url } from './encoding.js';
 import type { VerifyOptions } from './hash.js';
 import { keyMaterial, makeSecretKey, selectKey, type PrivateKey, type PublicKey, type SecretKey } from './keys.js';
@@ -47,10 +48,9 @@ export function decapsulate(
   specOf('kem', alg);
   assertAllowed(alg, options.allow);
   availability.ensure(alg as KemAlgorithm);
-  const key = selectKey(keys, kid);
+  const key = selectKey(keys, kid, alg);
   if (!key) throw new PlatformError(ErrorCodes.INTEGRITY_FAILED, 'no key with the id the encapsulation names');
   const material = keyMaterial(key, 'private', 'kem', 'decapsulation');
-  if (key.alg !== alg) throw mismatch(alg, key.alg);
   let shared: Uint8Array;
   try {
     shared = kemFunctions().decapsulate(material, bytes.ciphertext);

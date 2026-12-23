@@ -90,17 +90,33 @@ export interface StoredEvent extends NewEvent {
   readonly recordedAt: IsoTimestamp;
 }
 
-/** Append-only streams. Appends to one stream are totally ordered. */
+/** Where a stream starts and ends. */
+export interface StreamBounds {
+  /** The last sequence ever assigned; 0 only if nothing was ever appended. Trimming never lowers it. */
+  readonly last: number;
+  /**
+   * The lowest sequence still stored; `last + 1` when everything was trimmed, 1 when nothing was.
+   * Events below it were removed by `trim`: a reader that finds a gap anywhere else has found damage.
+   */
+  readonly firstRetained: number;
+}
+
+/**
+ * Append-only streams. Appends to one stream are totally ordered. A sequence is assigned once and
+ * never reused, also after trimming and also for a stream whose events were all removed.
+ */
 export interface EventLog {
   /**
    * Appends in order, all or nothing, and returns the sequence of the last event. With
-   * `expectedSequence`, fails with `conflict` unless that is the stream's current last sequence (0 for a new stream).
+   * `expectedSequence`, fails with `conflict` unless that is the stream's last assigned sequence (`bounds().last`; 0 for a stream never appended to).
    */
   append(scope: TenantScope, stream: string, events: readonly NewEvent[], options?: { readonly expectedSequence?: number }): Promise<number>;
   read(scope: TenantScope, stream: string, options?: { readonly afterSequence?: number; readonly limit?: number }): Promise<readonly StoredEvent[]>;
-  /** The last sequence; 0 when the stream is empty or unknown. */
-  head(scope: TenantScope, stream: string): Promise<number>;
-  /** Removes events with a sequence below `beforeSequence` (retention). Sequences of the rest do not change. Returns how many were removed. */
+  bounds(scope: TenantScope, stream: string): Promise<StreamBounds>;
+  /**
+   * Removes events with a sequence below `beforeSequence` (retention) and records the new
+   * `firstRetained`. Sequences of the rest do not change. Returns how many were removed.
+   */
   trim(scope: TenantScope, stream: string, beforeSequence: number): Promise<number>;
   /** Calls `listener` for events appended after this call, on any node. Returns a function that stops it. */
   subscribe(scope: TenantScope, stream: string, listener: (event: StoredEvent) => void): Promise<() => Promise<void>>;
@@ -132,6 +148,14 @@ export interface LeasedJob extends Job {
   readonly leaseExpiresAt: IsoTimestamp;
 }
 
+/** A lease without the job's content: what a cross-tenant worker receives. */
+export interface JobLease {
+  readonly jobId: string;
+  readonly queue: string;
+  readonly leaseToken: string;
+  readonly leaseExpiresAt: IsoTimestamp;
+}
+
 export interface LeaseOptions {
   readonly workerId: string;
   readonly leaseMs: number;
@@ -143,6 +167,8 @@ export interface JobQueue {
   /** Returns the job id: the existing one when `dedupeKey` matched. */
   enqueue(scope: TenantScope, job: NewJob): Promise<string>;
   lease(scope: TenantScope, queue: string, options: LeaseOptions): Promise<readonly LeasedJob[]>;
+  /** The job behind a lease taken through the platform port, with its payload. `conflict` when the lease is no longer held. */
+  claimed(scope: TenantScope, lease: JobLease): Promise<LeasedJob>;
   /** `conflict` when the lease is no longer held. */
   extend(scope: TenantScope, job: LeasedJob, leaseMs: number): Promise<LeasedJob>;
   complete(scope: TenantScope, job: LeasedJob): Promise<void>;

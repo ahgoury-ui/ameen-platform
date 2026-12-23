@@ -27,3 +27,21 @@ export function flip<T extends object>(value: T, field: keyof T & string): T {
   bytes[index] = (bytes[index] ?? 0) ^ 0x01;
   return { ...value, [field]: b64u(bytes) };
 }
+
+function atLeast(version: string, major: number, minor: number): boolean {
+  const [first = 0, second = 0] = version.split('.').map((part) => Number.parseInt(part, 10));
+  return first > major || (first === major && second >= minor);
+}
+
+/**
+ * Whether this runtime must have ML-DSA and ML-KEM, decided without asking the code under test:
+ * OpenSSL 3.5 brought the algorithms and Node 24.7 exposed them. Where this is true, a registry
+ * that reports them missing is a defect, and the tests fail instead of taking the degraded branch.
+ */
+export const RUNTIME_HAS_POST_QUANTUM = atLeast(process.versions.openssl, 3, 5) && atLeast(process.versions.node, 24, 7);
+
+/** Asserts that the registry agrees with the runtime about a post-quantum algorithm, and returns the runtime's answer. */
+export function postQuantumExpected(registry: { isAvailable(alg: string): boolean }, alg: 'ml-dsa-65' | 'ml-kem-768'): boolean {
+  assert.equal(registry.isAvailable(alg), RUNTIME_HAS_POST_QUANTUM, `${alg}: the registry and the runtime disagree about availability`);
+  return RUNTIME_HAS_POST_QUANTUM;
+}

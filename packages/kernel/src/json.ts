@@ -1,4 +1,5 @@
 import { ErrorCodes, PlatformError } from './errors.js';
+import { isPlainObject } from './freeze.js';
 
 export type JsonPrimitive = string | number | boolean | null;
 export type JsonValue = JsonPrimitive | JsonArray | JsonObject;
@@ -19,8 +20,11 @@ const MAX_DEPTH = 64;
  * One text for one value: object keys sorted by code unit, no whitespace, numbers and strings as
  * `JSON.stringify` writes them (the form RFC 8785 specifies). Every hash and signature over
  * structured data is taken over this text, so two packages always hash the same bytes.
- * Refused: values JSON cannot carry (non-finite numbers, bigint, functions, symbols, class instances,
- * `undefined` outside an object property) and nesting deeper than 64. An `undefined` property is omitted.
+ * Refused, never silently changed: non-finite numbers, bigint, functions, symbols, class instances,
+ * `undefined` anywhere but as an object property, array holes, symbol-keyed and accessor properties,
+ * and nesting deeper than 64 (which also stops cycles). An `undefined` property is omitted, as JSON
+ * does. `-0` is written `0`. Keys are compared as written: no Unicode normalisation is applied, so
+ * two spellings of one visible text are two keys, each kept.
  */
 export function canonicalJson(value: unknown): string {
   return write(value, 0);
@@ -33,16 +37,25 @@ function write(value: unknown, depth: number): string {
     if (!Number.isFinite(value)) throw invalid('number is not finite');
     return JSON.stringify(value);
   }
-  if (Array.isArray(value)) return `[${value.map((item) => write(item, depth + 1)).join(',')}]`;
-  if (typeof value !== 'object') throw invalid(`${typeof value} is not a JSON value`);
-  const prototype: unknown = Object.getPrototypeOf(value);
-  if (prototype !== Object.prototype && prototype !== null) throw invalid('only plain objects are JSON values');
-  const record = value as Record<string, unknown>;
-  const members = Object.keys(record)
-    .filter((key) => record[key] !== undefined)
-    .sort()
-    .map((key) => `${JSON.stringify(key)}:${write(record[key], depth + 1)}`);
+  if (Array.isArray(value)) return writeArray(value, depth);
+  if (!isPlainObject(value)) throw invalid(typeof value === 'object' ? 'only plain objects are JSON values' : `${typeof value} is not a JSON value`);
+  if (Object.getOwnPropertySymbols(value).length > 0) throw invalid('symbol keys are not JSON');
+  const members: string[] = [];
+  for (const key of Object.keys(value).sort()) {
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    if (!descriptor || !('value' in descriptor)) throw invalid('accessor properties are not JSON values');
+    if (descriptor.value !== undefined) members.push(`${JSON.stringify(key)}:${write(descriptor.value, depth + 1)}`);
+  }
   return `{${members.join(',')}}`;
+}
+
+function writeArray(value: readonly unknown[], depth: number): string {
+  const items: string[] = [];
+  for (let index = 0; index < value.length; index += 1) {
+    if (!Object.hasOwn(value, index)) throw invalid('array has a hole');
+    items.push(write(value[index], depth + 1));
+  }
+  return `[${items.join(',')}]`;
 }
 
 function invalid(reason: string): PlatformError {

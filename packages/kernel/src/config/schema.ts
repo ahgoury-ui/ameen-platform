@@ -39,7 +39,7 @@ export interface PlatformConfig {
     readonly schemes: readonly string[];
   };
   readonly trust: {
-    /** Reference to the signing key set for receipts and checkpoints. Absent: a key made at start, for development only. */
+    /** Reference to the signing key set for receipts and checkpoints. Required in production. Absent elsewhere: a key made at start. */
     readonly signingKeyRef?: SecretRef;
   };
   readonly packs: {
@@ -72,14 +72,13 @@ export type FieldSpec =
   | { readonly type: 'integer'; readonly min: number; readonly max: number; readonly default: number }
   | { readonly type: 'number'; readonly min: number; readonly max: number; readonly default: number }
   | { readonly type: 'stringList'; readonly pattern: RegExp; readonly expected: string; readonly default: readonly string[] }
+  | { readonly type: 'url' }
   | { readonly type: 'secretRef' };
 
 const SLUG = /^[a-z0-9][a-z0-9-]{0,62}$/;
 const slug = (expected: string, fallback?: string): FieldSpec =>
   fallback === undefined ? { type: 'string', pattern: SLUG, expected } : { type: 'string', pattern: SLUG, expected, default: fallback };
-/** An http(s) URL with no user or password part. */
-const URL_WITHOUT_CREDENTIALS = /^https?:\/\/[^\s@/]+(\/[^\s@]*)?$/;
-const url: FieldSpec = { type: 'string', pattern: URL_WITHOUT_CREDENTIALS, expected: 'an http or https URL without credentials' };
+const url: FieldSpec = { type: 'url' };
 const PATH = /^[^\0]{1,1024}$/;
 const integer = (min: number, max: number, fallback: number): FieldSpec => ({ type: 'integer', min, max, default: fallback });
 
@@ -156,6 +155,7 @@ export const CONFIG_SPEC: FieldSpec = {
 
 /** Settings that are required only when another setting has a certain value. */
 export const CONDITIONAL_REQUIREMENTS: readonly { readonly when: readonly [path: string, value: string]; readonly require: string; readonly hint: string }[] = [
+  { when: ['environment', 'production'], require: 'trust.signingKeyRef', hint: 'is required when environment is production: receipts must be signed with a key that outlives the process' },
   { when: ['store.kind', 'postgres'], require: 'store.urlRef', hint: 'is required when store.kind is postgres, for example env:DATABASE_URL' },
   { when: ['store.kind', 'sqlite'], require: 'store.path', hint: 'is required when store.kind is sqlite' },
   { when: ['telemetry.exporter', 'otlp'], require: 'telemetry.endpoint', hint: 'is required when telemetry.exporter is otlp' },

@@ -4,7 +4,7 @@
  * storage contract: fields are added only as optional, never renamed or removed.
  */
 import { ErrorCodes, PlatformError } from '../errors.js';
-import type { AeadAlgorithm, AsymmetricAlgorithm, COMPOSITE_SIGNATURE, HashAlgorithm, KemAlgorithm, MacAlgorithm, SignatureAlgorithm } from './algorithms.js';
+import type { AeadAlgorithm, AsymmetricAlgorithm, COMPOSITE_SIGNATURE, HashAlgorithm, KemAlgorithm, KeyPairAlgorithm, MacAlgorithm, VerificationAlgorithm } from './algorithms.js';
 import { fromBase64Url } from './encoding.js';
 
 export interface Digest {
@@ -18,8 +18,8 @@ export interface MacTag {
   readonly value: string;
 }
 
-export interface Signature {
-  readonly alg: SignatureAlgorithm;
+export interface Signature<A extends VerificationAlgorithm = VerificationAlgorithm> {
+  readonly alg: A;
   readonly kid: string;
   readonly value: string;
 }
@@ -53,7 +53,7 @@ export interface PublicKeyRecord<A extends AsymmetricAlgorithm = AsymmetricAlgor
 }
 
 /** A private key in PKCS #8 (DER) form. This is secret material: keep it behind a `SecretsPort`. */
-export interface PrivateKeyRecord<A extends AsymmetricAlgorithm = AsymmetricAlgorithm> {
+export interface PrivateKeyRecord<A extends KeyPairAlgorithm = KeyPairAlgorithm> {
   readonly alg: A;
   readonly kid?: string;
   readonly pkcs8: string;

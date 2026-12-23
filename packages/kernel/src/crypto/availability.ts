@@ -5,6 +5,7 @@
  */
 import * as nodeCrypto from 'node:crypto';
 import { ErrorCodes, PlatformError } from '../errors.js';
+import { generatePair, kemFunctions, rawSign, rawVerify } from './asymmetric.js';
 import { ALGORITHMS, ALGORITHM_IDS, isAlgorithmId, type AlgorithmId, type AlgorithmKind, type AlgorithmSpec } from './algorithms.js';
 
 export interface AlgorithmCapability {
@@ -24,26 +25,11 @@ export interface CryptoCapabilityReport {
   readonly postQuantum: { readonly signature: boolean; readonly kem: boolean };
 }
 
-/** `encapsulate` and `decapsulate` are absent from older runtimes, so they are looked up, not imported by name. */
-export interface KemFunctions {
-  encapsulate(key: nodeCrypto.KeyObject): { sharedKey: Uint8Array; ciphertext: Uint8Array };
-  decapsulate(key: nodeCrypto.KeyObject, ciphertext: Uint8Array): Uint8Array;
-}
-
-export function kemFunctions(): KemFunctions {
-  const candidate = nodeCrypto as unknown as Partial<KemFunctions>;
-  if (typeof candidate.encapsulate !== 'function' || typeof candidate.decapsulate !== 'function') {
-    throw new Error('the runtime has no key encapsulation functions');
-  }
-  return { encapsulate: candidate.encapsulate, decapsulate: candidate.decapsulate };
-}
-
-type KeyType = Parameters<typeof nodeCrypto.generateKeyPairSync>[0];
-
-/** Kernel-internal: makes a key pair of a runtime key type. */
-export function generatePair(node: string): { publicKey: nodeCrypto.KeyObject; privateKey: nodeCrypto.KeyObject } {
-  const generate = nodeCrypto.generateKeyPairSync as (type: KeyType) => { publicKey: nodeCrypto.KeyObject; privateKey: nodeCrypto.KeyObject };
-  return generate(node as KeyType);
+/** Signs with a throwaway key and verifies, with a changed message as the negative case. */
+function signatureProbe(spec: AlgorithmSpec): boolean {
+  const pair = generatePair(spec);
+  const signature = rawSign(spec, pair.privateKey, Buffer.from('probe'));
+  return rawVerify(spec, pair.publicKey, Buffer.from('probe'), signature) && !rawVerify(spec, pair.publicKey, Buffer.from('other'), signature);
 }
 
 const PROBES: Readonly<Record<AlgorithmKind, (spec: AlgorithmSpec) => boolean>> = {
@@ -57,13 +43,10 @@ const PROBES: Readonly<Record<AlgorithmKind, (spec: AlgorithmSpec) => boolean>> 
     cipher.final();
     return cipher.getAuthTag().length === 16;
   },
-  signature: (spec) => {
-    const pair = generatePair(spec.node);
-    const message = Buffer.from('probe');
-    return nodeCrypto.verify(null, message, pair.publicKey, nodeCrypto.sign(null, message, pair.privateKey));
-  },
+  signature: signatureProbe,
+  verification: signatureProbe,
   kem: (spec) => {
-    const pair = generatePair(spec.node);
+    const pair = generatePair(spec);
     const kem = kemFunctions();
     const sent = kem.encapsulate(pair.publicKey);
     const received = kem.decapsulate(pair.privateKey, sent.ciphertext);

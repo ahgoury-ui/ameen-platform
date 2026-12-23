@@ -2,6 +2,7 @@ import type { PublicError } from '../errors.js';
 import type { JsonValue } from '../json.js';
 import type { TenantId } from '../tenant/scope.js';
 import type { ActorRef, AutonomyLevel, ChannelRef, Citation, CustomerRef, IsoTimestamp, Locale } from './common.js';
+import type { Principal } from './identity.js';
 import type { UiPayload } from './ui.js';
 
 /** What the customer sent. */
@@ -19,6 +20,11 @@ export interface TurnRequest {
   /** Chosen by the channel so a redelivered message is not processed twice. */
   readonly idempotencyKey?: string;
   readonly customer: CustomerRef;
+  /**
+   * The authenticated caller, when there is one. It is what lets an action run in the tenant's
+   * systems as this caller; it is carried to the action gateway and never written to a receipt.
+   */
+  readonly principal?: Principal;
   /** Set when someone or something other than the customer speaks, such as the customer's own AI agent. */
   readonly actor?: ActorRef;
   readonly channel: ChannelRef;

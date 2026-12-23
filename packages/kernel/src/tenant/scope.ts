@@ -32,7 +32,7 @@ let mintPlatform: () => PlatformScope;
  * Proof that a call is made for one tenant. Every tenant-data port method takes one first.
  * It cannot be constructed, spread, cloned or revived from JSON: the only sources are
  * `tenantScope()` and the tenant context. Adapters read the id with `tenantIdOf()`, which
- * rejects anything that is not a real scope.
+ * rejects anything that is not a real scope, and any scope that does not belong to the running flow.
  */
 export class TenantScope {
   readonly #tenantId: TenantId;
@@ -94,19 +94,4 @@ export function mintTenantScope(tenantId: TenantId): TenantScope {
 /** Kernel-internal: not exported from the package. */
 export function mintPlatformScope(): PlatformScope {
   return mintPlatform();
-}
-
-/** The tenant of a scope. Adapters call this, never `scope.tenantId`, so a forged object is refused. */
-export function tenantIdOf(scope: TenantScope): TenantId {
-  if (!TenantScope.is(scope)) {
-    throw new PlatformError(ErrorCodes.TENANT_SCOPE_VIOLATION, 'storage was called without a real tenant scope');
-  }
-  return scope.tenantId;
-}
-
-/** Adapters call this at the top of every platform-level method. */
-export function assertPlatformScope(scope: PlatformScope): void {
-  if (!PlatformScope.is(scope)) {
-    throw new PlatformError(ErrorCodes.TENANT_SCOPE_VIOLATION, 'a platform operation was called without a real platform scope');
-  }
 }

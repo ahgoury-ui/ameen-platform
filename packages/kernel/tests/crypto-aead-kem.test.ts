@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { cryptoRegistry as c, type AeadAlgorithm, type Ciphertext, type KemAlgorithm } from '../src/index.js';
-import { assertCode, flip, fromB64u, utf8 } from './helpers.js';
+import { assertCode, flip, fromB64u, postQuantumExpected, utf8 } from './helpers.js';
 
 const AEADS: AeadAlgorithm[] = ['aes-256-gcm', 'chacha20-poly1305'];
 const text = (bytes: Uint8Array): string => Buffer.from(bytes).toString('utf8');
@@ -65,7 +65,7 @@ test('kem: ML-KEM-768 round trip when the runtime has it, otherwise a recorded n
   const alg: KemAlgorithm = 'ml-kem-768';
   const entry = c.capabilities().algorithms.find((item) => item.id === alg);
   assert.ok(entry, 'the report lists ml-kem-768 either way');
-  if (!c.isAvailable(alg)) {
+  if (!postQuantumExpected(c, alg)) {
     assert.equal(entry.available, false);
     assert.ok(entry.notice && c.capabilities().notices.includes(entry.notice));
     assertCode(() => c.generateKemKeyPair(alg), 'algorithm_unsupported');
@@ -102,7 +102,7 @@ test('kem: ML-KEM-768 round trip when the runtime has it, otherwise a recorded n
 });
 
 test('kem: keys survive export and import, and a signature key is not a KEM key', () => {
-  if (!c.isAvailable('ml-kem-768')) {
+  if (!postQuantumExpected(c, 'ml-kem-768')) {
     assertCode(() => c.generateKemKeyPair('ml-kem-768'), 'algorithm_unsupported');
     return;
   }

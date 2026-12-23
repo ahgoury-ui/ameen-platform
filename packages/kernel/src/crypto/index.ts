@@ -6,6 +6,7 @@ export {
   KEM_ALGORITHMS,
   MAC_ALGORITHMS,
   SIGNATURE_ALGORITHMS,
+  VERIFY_ONLY_ALGORITHMS,
 } from './algorithms.js';
 export type {
   AeadAlgorithm,
@@ -15,15 +16,20 @@ export type {
   HashAlgorithm,
   KdfAlgorithm,
   KemAlgorithm,
+  KeyPairAlgorithm,
   MacAlgorithm,
   SecretKeyAlgorithm,
   SignatureAlgorithm,
+  VerificationAlgorithm,
+  VerifyOnlyAlgorithm,
 } from './algorithms.js';
 export type { AeadKey, AeadOptions } from './aead.js';
 export type { AlgorithmCapability, CryptoCapabilityReport } from './availability.js';
 export type { CompositeVerification, CompositeVerifyOptions } from './composite.js';
 export type { BytesLike } from './encoding.js';
 export type { VerifyOptions } from './hash.js';
+export { JOSE_ALGORITHMS } from './jose.js';
+export type { JoseAlgorithm } from './jose.js';
 export type { DeriveInput } from './kdf.js';
 export type { DecapsulationKey, Encapsulated, EncapsulationKey, SharedSecret } from './kem.js';
 export { PrivateKey, PublicKey, SecretKey } from './keys.js';

@@ -61,13 +61,13 @@ export function autonomyRank(level: AutonomyLevel): number {
   return rank;
 }
 
-/** Whether work that needs `required` may run under `ceiling`. */
+/** Whether `required` is at or below `ceiling`. */
 export function autonomyAllows(ceiling: AutonomyLevel, required: AutonomyLevel): boolean {
   return autonomyRank(required) <= autonomyRank(ceiling);
 }
 
-/** The most restrictive of several ceilings (tenant, agent, action). */
-export function lowestAutonomy(first: AutonomyLevel, ...rest: AutonomyLevel[]): AutonomyLevel {
+/** The ceiling that results from several ceilings: the lowest of them. Only for ceilings, never for a minimum. */
+export function autonomyCeiling(first: AutonomyLevel, ...rest: AutonomyLevel[]): AutonomyLevel {
   return rest.reduce((lowest, level) => (autonomyRank(level) < autonomyRank(lowest) ? level : lowest), first);
 }
 

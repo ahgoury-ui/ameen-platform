@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { cryptoRegistry as c, type Ciphertext, type CompositeSignature, type Digest, type MacTag, type Signature } from '../src/index.js';
 import { STORED } from './fixtures/stored-values.js';
-import { assertCode, hex } from './helpers.js';
+import { assertCode, hex, postQuantumExpected } from './helpers.js';
 
 /**
  * Algorithm rotation without data migration: these values were written by an earlier build and are
@@ -40,7 +40,7 @@ test('stored ciphertexts still decrypt', () => {
 
 test('stored ML-DSA-65 and dual signatures still verify where the runtime has the algorithm', () => {
   const dual = STORED.dualComposite as CompositeSignature;
-  if (!c.isAvailable('ml-dsa-65')) {
+  if (!postQuantumExpected(c, 'ml-dsa-65')) {
     assertCode(() => c.importPublicKey(STORED.pqPublic), 'algorithm_unsupported');
     assert.deepEqual(c.verifyComposite(dual, message, edPublic, { require: ['ed25519'] }), { verified: ['ed25519'], unverified: ['ml-dsa-65'] });
     assertCode(() => c.verifyComposite(dual, message, edPublic, { require: ['ed25519', 'ml-dsa-65'] }), 'algorithm_unsupported');
@@ -68,6 +68,9 @@ test('the capability report lists every algorithm, and the two that are always r
       'kdf:hkdf-sha-512',
       'signature:ed25519',
       'signature:ml-dsa-65',
+      'verification:rsa-pkcs1-sha-256',
+      'verification:rsa-pss-sha-256',
+      'verification:ecdsa-p256-sha-256',
       'aead:aes-256-gcm',
       'aead:chacha20-poly1305',
       'kem:ml-kem-768',
@@ -77,8 +80,8 @@ test('the capability report lists every algorithm, and the two that are always r
   assert.equal(c.isAvailable('rot13'), false);
   assert.deepEqual(report.algorithms.filter((item) => item.postQuantum).map((item) => item.id), ['ml-dsa-65', 'ml-kem-768']);
   assert.equal(report.notices.length, report.algorithms.filter((item) => !item.available).length);
-  assert.equal(report.postQuantum.signature, c.isAvailable('ml-dsa-65'));
-  assert.equal(report.postQuantum.kem, c.isAvailable('ml-kem-768'));
+  assert.equal(report.postQuantum.signature, postQuantumExpected(c, 'ml-dsa-65'));
+  assert.equal(report.postQuantum.kem, postQuantumExpected(c, 'ml-kem-768'));
   assert.ok(Object.isFrozen(report) && Object.isFrozen(report.algorithms));
   assert.throws(() => (c as { hash: unknown }).hash = null, TypeError);
 });

@@ -1,6 +1,6 @@
 import { createCipheriv, createDecipheriv, randomBytes, type CipherGCMOptions, type CipherGCMTypes } from 'node:crypto';
 import { ErrorCodes, PlatformError } from '../errors.js';
-import { assertAllowed, mismatch, specOf, type AeadAlgorithm } from './algorithms.js';
+import { assertAllowed, specOf, type AeadAlgorithm } from './algorithms.js';
 import type { Availability } from './availability.js';
 import { lengthPrefixed, toBase64Url, toBuffer, toBytes, type BytesLike } from './encoding.js';
 import type { VerifyOptions } from './hash.js';
@@ -58,10 +58,9 @@ export function decrypt(
   const spec = specOf('aead', alg);
   assertAllowed(alg, options.allow);
   availability.ensure(alg as AeadAlgorithm);
-  const key = selectKey(keys, kid);
+  const key = selectKey(keys, kid, alg);
   if (!key) throw failed('no key with the id the ciphertext names');
   const material = keyMaterial(key, 'secret', 'aead', 'decryption');
-  if (key.alg !== alg) throw mismatch(alg, key.alg);
   if (bytes.nonce.length !== NONCE_BYTES || bytes.tag.length !== TAG_BYTES) throw failed('nonce or tag has the wrong length');
   try {
     const decipher = createDecipheriv(spec.node as CipherGCMTypes, material, bytes.nonce, OPTIONS);

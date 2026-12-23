@@ -1,5 +1,6 @@
 import type { ActionBinding, ActionDef, ExecutorKind } from '../contracts/action.js';
 import type { ActionAccess, ActorRef, AuthLevel, AutonomyLevel, ChannelRef, CustomerRef, DataClassification, IsoTimestamp, RegionTag } from '../contracts/common.js';
+import type { DelegatedCredential, Principal } from '../contracts/identity.js';
 import type { PolicyReason } from '../contracts/policy.js';
 import type { ConfirmationRequest } from '../contracts/turn.js';
 import type { SecretRef } from '../config/secret-ref.js';
@@ -13,6 +14,8 @@ export interface ActionRequest {
   readonly args: JsonObject;
   readonly actor: ActorRef;
   readonly customer: CustomerRef;
+  /** From the turn. The gateway exchanges its token for a credential when the binding's system needs the call to run as the caller. */
+  readonly principal?: Principal;
   readonly channel: ChannelRef;
   readonly sessionId: string;
   readonly turnId: string;
@@ -56,6 +59,12 @@ export interface ExecutionRequest {
   readonly args: JsonObject;
   readonly actor: ActorRef;
   readonly customer: CustomerRef;
+  /**
+   * A credential issued for this caller and this target, when the call must run as the caller. It is
+   * used beside the connector's own `credentialRef`, not in place of the binding's approval, and
+   * never appears in the result, the receipt or a log.
+   */
+  readonly delegated?: DelegatedCredential;
   readonly idempotencyKey: string;
   readonly timeoutMs: number;
   readonly signal?: AbortSignal;
@@ -115,6 +124,8 @@ export interface ConnectorCall {
   readonly params: JsonObject;
   /** Sent to the system when it supports one. */
   readonly idempotencyKey?: string;
+  /** The caller's credential for this system. The adapter sends it only to the connector's own location. */
+  readonly delegated?: DelegatedCredential;
   readonly timeoutMs: number;
   readonly signal?: AbortSignal;
 }

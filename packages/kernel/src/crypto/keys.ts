@@ -4,8 +4,9 @@
  */
 import { createHash, createPrivateKey, createPublicKey, createSecretKey, randomBytes, type KeyObject } from 'node:crypto';
 import { ErrorCodes, PlatformError } from '../errors.js';
-import { ALGORITHMS, isAlgorithmId, mismatch, specOf, type AlgorithmKind, type AsymmetricAlgorithm, type SecretKeyAlgorithm } from './algorithms.js';
-import { generatePair, type Availability } from './availability.js';
+import { ALGORITHMS, isAlgorithmId, mismatch, specOf, type AlgorithmKind, type AsymmetricAlgorithm, type KeyPairAlgorithm, type SecretKeyAlgorithm } from './algorithms.js';
+import { assertKeyFits, generatePair } from './asymmetric.js';
+import type { Availability } from './availability.js';
 import { fromBase64Url, toBase64Url, toBytes } from './encoding.js';
 import { assertKeyId, type PrivateKeyRecord, type PublicKeyRecord } from './values.js';
 
@@ -55,11 +56,11 @@ export class SecretKey<A extends SecretKeyAlgorithm = SecretKeyAlgorithm> extend
   }
 }
 
-let newPrivateKey: <A extends AsymmetricAlgorithm>(alg: A, kid: string, key: KeyObject) => PrivateKey<A>;
+let newPrivateKey: <A extends KeyPairAlgorithm>(alg: A, kid: string, key: KeyObject) => PrivateKey<A>;
 let privateMaterial: (key: unknown) => KeyObject | undefined;
 
 /** The private half of a signature or KEM key pair. */
-export class PrivateKey<A extends AsymmetricAlgorithm = AsymmetricAlgorithm> extends Key<A> {
+export class PrivateKey<A extends KeyPairAlgorithm = KeyPairAlgorithm> extends Key<A> {
   readonly #private: KeyObject;
 
   private constructor(token: symbol, alg: A, kid: string, key: KeyObject) {
@@ -77,7 +78,7 @@ export class PrivateKey<A extends AsymmetricAlgorithm = AsymmetricAlgorithm> ext
 let newPublicKey: <A extends AsymmetricAlgorithm>(alg: A, kid: string, key: KeyObject) => PublicKey<A>;
 let publicMaterial: (key: unknown) => KeyObject | undefined;
 
-/** The public half of a signature or KEM key pair. */
+/** The public half of a signature or KEM key pair, or a key the platform only verifies with. */
 export class PublicKey<A extends AsymmetricAlgorithm = AsymmetricAlgorithm> extends Key<A> {
   readonly #public: KeyObject;
 
@@ -98,7 +99,7 @@ function materialOf(key: unknown, role: Role): KeyObject | undefined {
   return role === 'private' ? privateMaterial(key) : publicMaterial(key);
 }
 
-export interface KeyPair<A extends AsymmetricAlgorithm> {
+export interface KeyPair<A extends KeyPairAlgorithm> {
   readonly privateKey: PrivateKey<A>;
   readonly publicKey: PublicKey<A>;
 }
@@ -112,11 +113,12 @@ export interface KeyOptions {
  * Kernel-internal: the runtime key behind a key object, after checking that it is a real key of the
  * right role and that its algorithm is of the kind the operation needs.
  */
-export function keyMaterial(key: unknown, role: Role, kind: AlgorithmKind, operation: string): KeyObject {
+export function keyMaterial(key: unknown, role: Role, kind: AlgorithmKind | readonly AlgorithmKind[], operation: string): KeyObject {
   const material = materialOf(key, role);
   if (!material) throw invalid(`${operation} needs a ${role} key made by the crypto registry`);
   const alg = (key as Key<string>).alg;
-  if (!isAlgorithmId(alg) || ALGORITHMS[alg].kind !== kind) throw mismatch(`a ${kind} operation`, alg);
+  const kinds = typeof kind === 'string' ? [kind] : kind;
+  if (!isAlgorithmId(alg) || !kinds.includes(ALGORITHMS[alg].kind)) throw mismatch(`a ${kinds[0]} operation`, alg);
   return material;
 }
 
@@ -164,38 +166,35 @@ function derivedKeyId(publicKey: KeyObject): string {
   return toBase64Url(createHash('sha256').update(spki).digest().subarray(0, 16));
 }
 
-function asymmetricSpec(alg: unknown, availability: Availability, kind?: 'signature' | 'kem'): asserts alg is AsymmetricAlgorithm {
-  const known = isAlgorithmId(alg) && (ALGORITHMS[alg].kind === 'signature' || ALGORITHMS[alg].kind === 'kem');
-  if (!known) throw new PlatformError(ErrorCodes.ALGORITHM_UNSUPPORTED, 'unknown key-pair algorithm');
+/** `role` private: only algorithms the platform holds private keys for. */
+function asymmetricSpec(alg: unknown, availability: Availability, role: 'private' | 'public', kind?: 'signature' | 'kem'): void {
+  const kinds: readonly AlgorithmKind[] = role === 'private' ? ['signature', 'kem'] : ['signature', 'kem', 'verification'];
+  if (!isAlgorithmId(alg) || !kinds.includes(ALGORITHMS[alg].kind)) {
+    throw new PlatformError(ErrorCodes.ALGORITHM_UNSUPPORTED, `unknown ${role}-key algorithm`);
+  }
   if (kind) specOf(kind, alg);
   availability.ensure(alg);
 }
 
-function pairFrom<A extends AsymmetricAlgorithm>(alg: A, kid: string | undefined, privateKey: KeyObject, publicKey: KeyObject): KeyPair<A> {
+function pairFrom<A extends KeyPairAlgorithm>(alg: A, kid: string | undefined, privateKey: KeyObject, publicKey: KeyObject): KeyPair<A> {
   const id = kid ?? derivedKeyId(publicKey);
   assertKeyId(id);
   return { privateKey: newPrivateKey(alg, id, privateKey), publicKey: newPublicKey(alg, id, publicKey) };
 }
 
-export function generateKeyPair<A extends AsymmetricAlgorithm>(
+export function generateKeyPair<A extends KeyPairAlgorithm>(
   availability: Availability,
   kind: 'signature' | 'kem',
   alg: A,
   options: KeyOptions = {},
 ): KeyPair<A> {
-  asymmetricSpec(alg, availability, kind);
-  const pair = generatePair(ALGORITHMS[alg].node);
+  asymmetricSpec(alg, availability, 'private', kind);
+  const pair = generatePair(ALGORITHMS[alg]);
   return pairFrom(alg, options.kid, pair.privateKey, pair.publicKey);
 }
 
-/** A key whose real type differs from its label is refused: the label is what later checks trust. */
-function assertKeyType(key: KeyObject, alg: AsymmetricAlgorithm): void {
-  const actual = key.asymmetricKeyType ?? 'unknown';
-  if (actual !== ALGORITHMS[alg].node) throw mismatch(alg, actual);
-}
-
 export function importPublicKey<A extends AsymmetricAlgorithm>(availability: Availability, record: PublicKeyRecord<A>): PublicKey<A> {
-  asymmetricSpec(record?.alg, availability);
+  asymmetricSpec(record?.alg, availability, 'public');
   const der = fromBase64Url(record.spki, 'public key');
   let key: KeyObject;
   try {
@@ -203,14 +202,12 @@ export function importPublicKey<A extends AsymmetricAlgorithm>(availability: Ava
   } catch (error) {
     throw invalid('public key is not valid SubjectPublicKeyInfo', error);
   }
-  assertKeyType(key, record.alg);
-  const kid = record.kid ?? derivedKeyId(key);
-  assertKeyId(kid);
-  return newPublicKey(record.alg, kid, key);
+  assertKeyFits(key, record.alg);
+  return publicKeyFrom(record.alg, record.kid, key);
 }
 
-export function importPrivateKey<A extends AsymmetricAlgorithm>(availability: Availability, record: PrivateKeyRecord<A>): PrivateKey<A> {
-  asymmetricSpec(record?.alg, availability);
+export function importPrivateKey<A extends KeyPairAlgorithm>(availability: Availability, record: PrivateKeyRecord<A>): PrivateKey<A> {
+  asymmetricSpec(record?.alg, availability, 'private');
   const der = fromBase64Url(record.pkcs8, 'private key');
   let key: KeyObject;
   try {
@@ -219,7 +216,7 @@ export function importPrivateKey<A extends AsymmetricAlgorithm>(availability: Av
     // The cause is dropped on purpose: a parser message could quote key material.
     throw invalid('private key is not valid PKCS #8');
   }
-  assertKeyType(key, record.alg);
+  assertKeyFits(key, record.alg);
   return pairFrom(record.alg, record.kid, key, createPublicKey(key)).privateKey;
 }
 
@@ -230,20 +227,34 @@ export function exportPublicKey<A extends AsymmetricAlgorithm>(key: PublicKey<A>
 }
 
 /** The private key in storable form. This is secret material. */
-export function exportPrivateKey<A extends AsymmetricAlgorithm>(key: PrivateKey<A>): Required<PrivateKeyRecord<A>> {
+export function exportPrivateKey<A extends KeyPairAlgorithm>(key: PrivateKey<A>): Required<PrivateKeyRecord<A>> {
   const material = materialOf(key, 'private');
   if (!material) throw invalid('not a private key made by the crypto registry');
   return { alg: key.alg, kid: key.kid, pkcs8: toBase64Url(material.export({ type: 'pkcs8', format: 'der' })) };
 }
 
-export function publicKeyOf<A extends AsymmetricAlgorithm>(key: PrivateKey<A>): PublicKey<A> {
+export function publicKeyOf<A extends KeyPairAlgorithm>(key: PrivateKey<A>): PublicKey<A> {
   const material = materialOf(key, 'private');
   if (!material) throw invalid('not a private key made by the crypto registry');
   return newPublicKey(key.alg, key.kid, createPublicKey(material));
 }
 
-/** The key with this id among one key or several; `undefined` when there is none. */
-export function selectKey<K extends { readonly kid: string }>(keys: K | readonly K[], kid: string): K | undefined {
+/** Kernel-internal: wraps a runtime public key that has already been checked against its algorithm. */
+export function publicKeyFrom<A extends AsymmetricAlgorithm>(alg: A, kid: string | undefined, key: KeyObject): PublicKey<A> {
+  const id = kid ?? derivedKeyId(key);
+  assertKeyId(id);
+  return newPublicKey(alg, id, key);
+}
+
+/**
+ * The key for a value that names `kid` and `alg`, among one key or several. Ids are unique per
+ * algorithm, not across them: a classical and a post-quantum key may share one id.
+ * `undefined` when no key has the id; `algorithm_mismatch` when the id exists only under another algorithm.
+ */
+export function selectKey<K extends { readonly kid: string; readonly alg: string }>(keys: K | readonly K[], kid: string, alg: string): K | undefined {
   const list: readonly K[] = Array.isArray(keys) ? (keys as readonly K[]) : [keys as K];
-  return list.find((key) => key.kid === kid);
+  const sameId = list.filter((key) => key !== null && typeof key === 'object' && key.kid === kid);
+  const match = sameId.find((key) => key.alg === alg);
+  if (!match && sameId[0]) throw mismatch(alg, sameId[0].alg);
+  return match;
 }

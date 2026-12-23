@@ -8,12 +8,14 @@ export * from './clock.js';
 export * from './ids.js';
 export * from './secret-value.js';
 
-export { PlatformScope, TenantScope, assertPlatformScope, isTenantId, parseTenantId, tenantIdOf } from './tenant/scope.js';
+export { PlatformScope, TenantScope, isTenantId, parseTenantId } from './tenant/scope.js';
 export type { TenantId } from './tenant/scope.js';
 export * from './tenant/context.js';
 
 export * from './contracts/common.js';
 export type * from './contracts/tenant.js';
+export type * from './contracts/identity.js';
+export * from './contracts/autonomy.js';
 export type * from './contracts/ui.js';
 export type * from './contracts/action.js';
 export * from './contracts/policy.js';

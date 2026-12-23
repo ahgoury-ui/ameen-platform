@@ -7,7 +7,7 @@ import {
   type Signature,
   type SignatureAlgorithm,
 } from '../src/index.js';
-import { assertCode, b64u, flip, fromB64u, hex, toHex } from './helpers.js';
+import { assertCode, b64u, flip, fromB64u, hex, postQuantumExpected, toHex } from './helpers.js';
 
 const ED25519_PKCS8_PREFIX = '302e020100300506032b657004220420';
 const ED25519_SPKI_PREFIX = '302a300506032b6570032100';
@@ -47,7 +47,7 @@ test('signature: Ed25519 round trip, tagged output, tamper and wrong key', () =>
 test('signature: wrong, unknown and disallowed algorithms are refused', () => {
   const pair = c.generateSigningKeyPair('ed25519');
   const signature = c.sign(pair.privateKey, 'm');
-  const relabelled = c.isAvailable('ml-dsa-65') ? 'algorithm_mismatch' : 'algorithm_unsupported';
+  const relabelled = postQuantumExpected(c, 'ml-dsa-65') ? 'algorithm_mismatch' : 'algorithm_unsupported';
   assertCode(() => c.verify({ ...signature, alg: 'ml-dsa-65' }, 'm', pair.publicKey), relabelled);
   assertCode(() => c.verify({ ...signature, alg: 'none' as SignatureAlgorithm }, 'm', pair.publicKey), 'algorithm_unsupported');
   assertCode(() => c.verify({ ...signature, alg: 'rsa-pkcs1' as SignatureAlgorithm }, 'm', pair.publicKey), 'algorithm_unsupported');
@@ -71,7 +71,7 @@ test('signature: keys round-trip through their stored form; a mislabelled key is
   const publicKey = c.importPublicKey(JSON.parse(JSON.stringify(stored)) as typeof stored);
   const privateKey = c.importPrivateKey(c.exportPrivateKey(pair.privateKey));
   c.verify(c.sign(privateKey, 'm'), 'm', publicKey);
-  assertCode(() => c.importPublicKey({ ...stored, alg: 'ml-dsa-65' }), c.isAvailable('ml-dsa-65') ? 'algorithm_mismatch' : 'algorithm_unsupported');
+  assertCode(() => c.importPublicKey({ ...stored, alg: 'ml-dsa-65' }), postQuantumExpected(c, 'ml-dsa-65') ? 'algorithm_mismatch' : 'algorithm_unsupported');
   assertCode(() => c.importPublicKey({ ...stored, alg: 'rsa' as SignatureAlgorithm }), 'algorithm_unsupported');
   assertCode(() => c.importPublicKey({ ...stored, spki: 'AAAA' }), 'validation_failed');
   assertCode(() => c.importPrivateKey({ alg: 'ed25519', kid: 'k', pkcs8: stored.spki }), 'validation_failed');
@@ -85,7 +85,7 @@ test('signature: keys round-trip through their stored form; a mislabelled key is
 test('signature: ML-DSA-65 when the runtime has it, otherwise a recorded notice and a closed door', () => {
   const entry = c.capabilities().algorithms.find((item) => item.id === 'ml-dsa-65');
   assert.ok(entry, 'the report lists ml-dsa-65 either way');
-  if (!c.isAvailable('ml-dsa-65')) {
+  if (!postQuantumExpected(c, 'ml-dsa-65')) {
     assert.equal(entry.available, false);
     assert.ok(entry.notice && c.capabilities().notices.includes(entry.notice));
     assertCode(() => c.generateSigningKeyPair('ml-dsa-65'), 'algorithm_unsupported');
@@ -125,14 +125,14 @@ test('a runtime without the post-quantum algorithms reports it and fails closed'
   assertCode(() => classical.generateKemKeyPair('ml-kem-768'), 'algorithm_unsupported');
   const ed = classical.generateSigningKeyPair('ed25519');
   classical.verify(classical.sign(ed.privateKey, 'm'), 'm', ed.publicKey);
-  if (c.isAvailable('ml-dsa-65')) {
+  if (postQuantumExpected(c, 'ml-dsa-65')) {
     const pq = c.generateSigningKeyPair('ml-dsa-65');
     const signature = c.sign(pq.privateKey, 'm');
     assertCode(() => classical.verify(signature, 'm', pq.publicKey), 'algorithm_unsupported');
     assertCode(() => classical.sign(pq.privateKey, 'm'), 'algorithm_unsupported');
     assertCode(() => classical.importPublicKey(c.exportPublicKey(pq.publicKey)), 'algorithm_unsupported');
   }
-  if (c.isAvailable('ml-kem-768')) {
+  if (postQuantumExpected(c, 'ml-kem-768')) {
     const kem = c.generateKemKeyPair('ml-kem-768');
     assertCode(() => classical.encapsulate(kem.publicKey), 'algorithm_unsupported');
     assertCode(() => classical.decapsulate(kem.privateKey, c.encapsulate(kem.publicKey).encapsulation), 'algorithm_unsupported');
@@ -153,7 +153,21 @@ test('composite: a single-algorithm composite signs, verifies and rejects tamper
   assertCode(() => c.verify(signature.signatures[0] as Signature, 'checkpoint', ed.publicKey), 'signature_invalid');
   const plain: CompositeSignature = { alg: 'composite-v1', signatures: [c.sign(ed.privateKey, 'checkpoint')] };
   assertCode(() => c.verifyComposite(plain, 'checkpoint', [ed.publicKey], { require: ['ed25519'] }), 'signature_invalid');
-  assertCode(() => c.verifyComposite(signature, 'checkpoint', [ed.publicKey], { require: ['ml-dsa-65'] }), 'signature_invalid', 'required missing');
+  // The message a component really covers is in reserved space: plain signing and verifying refuse it,
+  // so nobody can be led to sign plain text that then passes as a composite part, nor to accept a part as plain.
+  const covered = 'ameen.composite-v1\ned25519\ncheckpoint';
+  assertCode(() => c.sign(ed.privateKey, covered), 'validation_failed', 'plain sign of reserved text');
+  assertCode(() => c.verify(signature.signatures[0] as Signature, covered, ed.publicKey), 'validation_failed', 'plain verify of reserved text');
+  assertCode(() => c.sign(ed.privateKey, 'ameen.composite-v2\nanything'), 'validation_failed', 'future formats are reserved too');
+  c.verify(c.sign(ed.privateKey, 'ameen composite'), 'ameen composite', ed.publicKey);
+  // A required algorithm that is absent from the composite: invalid where the runtime could have checked it, unsupported where it could not.
+  const missing = postQuantumExpected(c, 'ml-dsa-65') ? 'signature_invalid' : 'algorithm_unsupported';
+  assertCode(() => c.verifyComposite(signature, 'checkpoint', [ed.publicKey], { require: ['ml-dsa-65'] }), missing, 'required missing');
+  const noPq = createCryptoRegistry({ disabled: ['ml-dsa-65'] });
+  assertCode(() => noPq.verifyComposite(signature, 'checkpoint', [ed.publicKey], { require: ['ml-dsa-65'] }), 'algorithm_unsupported', 'required missing, no ML-DSA');
+  const edB = c.generateSigningKeyPair('ed25519');
+  const other = c.signComposite([edB.privateKey], 'checkpoint');
+  assertCode(() => c.verifyComposite(other, 'checkpoint', [ed.publicKey], { require: ['ed25519'] }), 'signature_invalid', 'key missing');
   assertCode(() => c.verifyComposite(signature, 'checkpoint', [ed.publicKey], { require: [] }), 'validation_failed');
   assertCode(() => c.signComposite([], 'checkpoint'), 'validation_failed');
   assertCode(() => c.signComposite([ed.privateKey, c.generateSigningKeyPair('ed25519').privateKey], 'checkpoint'), 'validation_failed');
@@ -165,7 +179,7 @@ test('composite: a single-algorithm composite signs, verifies and rejects tamper
 });
 
 test('composite: dual Ed25519 + ML-DSA-65 needs every required component', () => {
-  if (!c.isAvailable('ml-dsa-65')) {
+  if (!postQuantumExpected(c, 'ml-dsa-65')) {
     const ed = c.generateSigningKeyPair('ed25519');
     const single = c.signComposite([ed.privateKey], 'm');
     assertCode(() => c.verifyComposite(single, 'm', [ed.publicKey], { require: ['ed25519', 'ml-dsa-65'] }), 'algorithm_unsupported');

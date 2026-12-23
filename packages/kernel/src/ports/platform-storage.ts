@@ -1,11 +1,14 @@
 import type { Tenant } from '../contracts/tenant.js';
 import type { PlatformScope, TenantId } from '../tenant/scope.js';
-import type { LeaseOptions, LeasedJob, Page, PageOptions, WriteCondition } from './storage.js';
+import type { JobLease, LeaseOptions, Page, PageOptions, WriteCondition } from './storage.js';
 
-/** A leased job together with the tenant it belongs to. The worker finishes it through that tenant's scope. */
-export interface TenantLeasedJob {
+/**
+ * A lease and the tenant it belongs to, with no job content. The worker enters that tenant's flow
+ * and reads the job with `jobs.claimed(scope, lease)`.
+ */
+export interface TenantJobLease {
   readonly tenantId: TenantId;
-  readonly job: LeasedJob;
+  readonly lease: JobLease;
 }
 
 /** Tells that something changed, never what: the receiver reads the data through the tenant's scope. */
@@ -18,13 +21,13 @@ export interface ChangeNotice {
 /**
  * The few storage operations that have no single tenant. Each takes a `PlatformScope`, which a
  * tenant flow cannot obtain. Nothing here returns tenant data: only the registry, an index from a
- * lookup key to a tenant id, job leases, and notices that carry no payload.
+ * lookup key to a tenant id, job leases without payloads, and notices that carry no payload.
  */
 export interface PlatformStoragePort {
   readonly tenants: TenantRegistry;
   readonly directory: TenantDirectory;
   /** Leases due jobs of any tenant from the named queues. */
-  leaseJobs(scope: PlatformScope, queues: readonly string[], options: LeaseOptions): Promise<readonly TenantLeasedJob[]>;
+  leaseJobs(scope: PlatformScope, queues: readonly string[], options: LeaseOptions): Promise<readonly TenantJobLease[]>;
   /** Calls `listener` when events are appended to a stream whose name starts with `streamPrefix`, in any tenant, on any node. */
   watch(scope: PlatformScope, streamPrefix: string, listener: (notice: ChangeNotice) => void): Promise<() => Promise<void>>;
   /** Applies pending schema migrations. Returns the versions applied. */

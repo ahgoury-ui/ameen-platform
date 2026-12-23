@@ -123,3 +123,55 @@ test('a malformed environment value is rejected with the config path, not coerce
   assert.deepEqual(pathsOf(configFromEnv({ STORE: 'postgres', STORE_URL_REF: 'postgres://u:p@h/db' })), ['store.urlRef']);
   assert.deepEqual(pathsOf(configFromEnv({ ROLE: 'boss' })), ['role']);
 });
+
+test('an endpoint cannot carry a credential or be something other than a URL', () => {
+  const bad = [
+    'https://host.example/v1?key=SECRET',
+    'https://host.example/v1?',
+    'https://host.example/v1#token=SECRET',
+    'https://user:pw@host.example/v1',
+    'https://user@host.example/v1',
+    'https://%%%:99999999',
+    'https://',
+    'ftp://host.example/x',
+    'file:///etc/passwd',
+    'host.example/v1',
+    'https://host.example/a b',
+    '',
+    7,
+  ];
+  for (const endpoint of bad) {
+    assert.deepEqual(pathsOf({ model: { endpoint } }), ['model.endpoint'], String(endpoint));
+    assert.deepEqual(pathsOf({ telemetry: { exporter: 'otlp', endpoint } }), ['telemetry.endpoint'], String(endpoint));
+  }
+  assert.doesNotMatch(JSON.stringify(issuesOf({ model: { endpoint: 'https://host.example/v1?key=SECRET' } })), /SECRET/);
+  for (const endpoint of ['https://host.example', 'https://host.example:8443/v1/models', 'http://localhost:4318', 'http://[::1]:4318/v1/traces']) {
+    assert.equal(loadConfig({ model: { endpoint } }).model.endpoint, endpoint);
+    assert.equal(loadConfig({ telemetry: { exporter: 'otlp', endpoint } }).telemetry.endpoint, endpoint);
+  }
+});
+
+test('production refuses to boot without a signing key reference', () => {
+  assert.deepEqual(pathsOf({ environment: 'production' }), ['trust.signingKeyRef']);
+  assert.deepEqual(pathsOf(configFromEnv({ APP_ENV: 'production' })), ['trust.signingKeyRef']);
+  const config = loadConfig(configFromEnv({ APP_ENV: 'production', SIGNING_KEY_REF: 'file:/run/secrets/signing-keys' }));
+  assert.equal(config.trust.signingKeyRef, 'file:/run/secrets/signing-keys');
+  for (const environment of ['development', 'test']) assert.equal(loadConfig({ environment }).trust.signingKeyRef, undefined);
+});
+
+test('only plain objects are read as configuration, at every level', () => {
+  class Settings {
+    port = 9090;
+  }
+  const inherited = Object.create({ role: 'edge' }) as Record<string, unknown>;
+  assert.deepEqual(pathsOf(new Map([['role', 'edge']])), ['']);
+  assert.deepEqual(pathsOf(new Date(0)), ['']);
+  assert.deepEqual(pathsOf(inherited), ['']);
+  assert.deepEqual(pathsOf(new Settings()), ['']);
+  assert.deepEqual(pathsOf({ server: new Settings() }), ['server']);
+  assert.deepEqual(pathsOf({ server: new Map([['port', 9090]]) }), ['server']);
+  assert.deepEqual(pathsOf({ limits: Object.create({ maxToolSteps: 50 }) }), ['limits']);
+  assert.deepEqual(pathsOf({ store: [] }), ['store']);
+  assert.equal(loadConfig(Object.assign(Object.create(null), { role: 'edge' })).role, 'edge');
+  assert.equal(loadConfig(JSON.parse('{"server":{"port":9090}}')).server.port, 9090);
+});

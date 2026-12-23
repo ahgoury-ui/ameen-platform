@@ -49,8 +49,16 @@ export interface ActionDef {
   readonly description: string;
   readonly access: ActionAccess;
   readonly riskTier: RiskTier;
-  /** The lowest strategy level that may invoke this action. */
-  readonly autonomy: AutonomyLevel;
+  /**
+   * A floor: the lowest strategy level that may invoke this action. A write is typically `L3`, so a
+   * turn that only plans reads cannot reach it.
+   */
+  readonly minStrategyLevel: AutonomyLevel;
+  /**
+   * A ceiling: the highest strategy level at which this action may ever run, whatever the tenant
+   * and the agent allow. Below `L4` it can never run without per-action confirmation.
+   */
+  readonly maxAutonomy: AutonomyLevel;
   readonly slots: readonly SlotDef[];
   readonly confirmation: ConfirmationMode;
   readonly resultMasking: readonly MaskRule[];

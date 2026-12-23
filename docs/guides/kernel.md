@@ -15,38 +15,41 @@ await withTenant(tenant, async () => {
 });
 ```
 
-- Every tenant-data port method takes a `TenantScope` first. Adapters read the tenant with `tenantIdOf(scope)`.
+- Every tenant-data port method takes a `TenantScope` first. Adapters read the tenant with `tenantIdOf(scope)`, which also refuses a scope of another tenant inside a flow.
 - `currentTenant()`, `currentTenantScope()` and `currentTenantContext()` throw `tenant_missing` outside `withTenant`.
 - Code that starts work for a tenant outside a flow (a worker that leased a job) calls `tenantScope(tenantId)` or, better, `withTenant`.
-- Inside a flow, another tenant's scope and the platform scope are refused with `tenant_scope_violation`.
-- `platformScope()` opens `PlatformStoragePort` only: tenant registry, tenant directory, cross-tenant job leasing, change notices, migrations.
+- Inside a flow, another tenant's scope and the platform scope are refused with `tenant_scope_violation`, whether asked for there or obtained earlier.
+- The tenant seen inside a flow is a deep, frozen copy taken at its start.
+- **Streams and stored callbacks must be bound.** An async iterator runs in the context of whoever calls `next()`. A port method that returns an `AsyncIterable` wraps it in `bindTenantIterable(...)` before returning; today these are `ModelPort.stream` and `TurnRunnerPort.stream`. A callback kept for later (listener, timer) is wrapped in `bindTenantContext(...)`.
+- `platformScope()` opens `PlatformStoragePort` only: tenant registry, tenant directory, cross-tenant job leases (without payloads; read the job with `jobs.claimed(scope, lease)` inside the tenant's flow), change notices, migrations.
 
 ## Contracts
 
 | Contract | What it is |
 |---|---|
 | `Tenant` | Id, mode (`demo` or `live`), status, residency, autonomy ceiling, locales, packs, privacy |
-| `TurnRequest`, `TurnResponse`, `TurnEvent` | One message in and its answer: customer, session, channel, locale, UI payloads, citations, disclosure, confirmation |
+| `TurnRequest`, `TurnResponse`, `TurnEvent` | One message in and its answer: customer, principal, session, channel, locale, UI payloads, citations, disclosure, confirmation |
+| `Principal`, `DelegatedCredential` | The authenticated caller, with a token that can be exchanged so a downstream call runs as them; tokens are `SecretValue`s |
 | `UiPayload` | A registered component with props, a text fallback and actions |
-| `ActionDef` | An action: slots, read or write, risk tier, autonomy level, masking, data classification |
+| `ActionDef` | An action: slots, read or write, risk tier, `minStrategyLevel` (floor) and `maxAutonomy` (ceiling), masking, data classification |
 | `ActionBinding` | How an action runs for a tenant: executor target, mappings, approval, secrets by reference |
 | `PolicyDecision`, `PolicyRequest` | allow, deny, confirm, step_up or escalate, with policy version and reasons |
-| `ReceiptBody`, `Receipt` | The signed record of an action |
+| `ReceiptBody`, `Receipt` | The signed record of a request for an action. `stage` names the step that settled it; action, policy and execution data are present exactly when that step was reached |
 | `Citation`, `ActorRef`, `CustomerRef`, `ChannelRef`, `ResidencyPolicy` | Shared parts |
 
-Helpers: `canonicalJson` (the text every hash and signature over structured data is taken over), `isRegionAllowed`, `autonomyAllows`, `lowestAutonomy`.
+Helpers: `canonicalJson` (the text every hash and signature over structured data is taken over; it refuses what JSON cannot carry faithfully, including array holes), `isRegionAllowed`, `autonomyCeiling` (lowest of several ceilings), `mayInvoke(level, { tenantCeiling, agentCeiling, action })`.
 
 ## Ports
 
 | Port | Implemented by | Purpose |
 |---|---|---|
-| `StoragePort` (`kv`, `documents`, `events`, `jobs`, `vectors`, `blobs`) | store | Tenant data |
+| `StoragePort` (`kv`, `documents`, `events`, `jobs`, `vectors`, `blobs`) | store | Tenant data. Event sequences are never reused; `events.bounds` gives the last assigned and the first retained |
 | `PlatformStoragePort` | store | Tenant registry and directory, cross-tenant leasing, notices, migrations |
 | `ModelPort` | model-gateway | `generate`, `stream`, `embed`; tools, schema output, usage; chosen by task class |
 | `ActionGatewayPort` | action-gateway | Request and confirm an action |
 | `ActionExecutor`, `ConnectorAdapter` | action-gateway | Carry out a binding; talk to one kind of system |
 | `PolicyPort` | policy | Decide |
-| `IdentityPort` | identity | Resolve tenant, authenticate, authorise, exchange a customer token |
+| `IdentityPort` | identity | Resolve tenant (the only port method without a scope), authenticate, authorise, exchange a customer token |
 | `AuditLedgerPort`, `ConsentPort` | trust | Record entries and receipts; look consent up |
 | `PackRegistryPort` | packs | Actions, default bindings and named sections of a tenant's packs |
 | `KnowledgePort` | knowledge | Retrieve passages and approved answers |
@@ -76,8 +79,10 @@ const plain = cryptoRegistry.decrypt([key], sealed, { aad: `tenant=${tenantId}` 
 - Checks throw; they never return `false`.
 - Pass `allow` wherever a weaker registered algorithm must not be accepted.
 - `capabilities()` reports what the runtime can do. ML-DSA-65 and ML-KEM-768 are used when present; otherwise their operations fail with `algorithm_unsupported` and the report carries a notice. Log the notices at start.
-- `signComposite` / `verifyComposite(…, { require })` give dual signatures for checkpoints.
-- A KEM shared secret must go through `deriveKey` before use.
+- Keys are chosen by id and algorithm, so a signer's classical and post-quantum keys may share an id.
+- `signComposite` / `verifyComposite(…, { require })` give dual signatures for checkpoints. Plain `sign` and `verify` refuse messages starting with `ameen.composite-`.
+- `deriveKey` needs a purpose in `info` and binds the target algorithm; `deriveBytes` is plain HKDF. A KEM shared secret must go through `deriveKey` before use.
+- Tokens from an identity provider: `importPublicJwk(jwk, 'RS256' | 'PS256' | 'ES256' | 'EdDSA')` and `fromJoseAlgorithm(header.alg)`, then `verify` with an `allow` list. These three extra algorithms verify only.
 - Use `randomToken()` for anything that grants access, and `constantTimeEqual` to compare secrets.
 - The platform is post-quantum-ready where the runtime is; it makes no stronger claim.
 
@@ -87,7 +92,7 @@ const plain = cryptoRegistry.decrypt([key], sealed, { aad: `tenant=${tenantId}` 
 const config = loadConfig(configFromEnv(process.env));   // in server only
 ```
 
-`loadConfig({})` is a valid offline configuration: memory store, `mock` model provider, no telemetry export, port 8080 on 127.0.0.1. It throws `validation_failed` with every problem and its path in `details.issues`. Unknown keys are refused at every level. Secrets are references (`env:NAME`, `file:/path`); further schemes are enabled with `secrets.schemes`.
+`loadConfig({})` is a valid offline configuration: memory store, `mock` model provider, no telemetry export, port 8080 on 127.0.0.1. It throws `validation_failed` with every problem and its path in `details.issues`. Unknown keys are refused at every level, and only plain objects are read. Endpoints are http or https URLs without user, password, query or fragment. `environment: production` requires `trust.signingKeyRef`. Secrets are references (`env:NAME`, `file:/path`); further schemes are enabled with `secrets.schemes`.
 
 | Variable | Setting | Default |
 |---|---|---|
@@ -101,7 +106,7 @@ const config = loadConfig(configFromEnv(process.env));   // in server only
 | `STORE_POOL_SIZE` | `store.poolSize` | `10` |
 | `MODEL_PROVIDER`, `MODEL_ENDPOINT`, `MODEL_CREDENTIAL_REF`, `MODEL_REGION` | `model.*` | `mock` |
 | `SECRET_SCHEMES` | `secrets.schemes` (comma-separated) | `env,file` |
-| `SIGNING_KEY_REF` | `trust.signingKeyRef` | none |
+| `SIGNING_KEY_REF` | `trust.signingKeyRef` (required when `APP_ENV=production`) | none |
 | `PACKS_DIR` | `packs.directory` | `./packs` |
 | `TELEMETRY_EXPORTER`, `TELEMETRY_ENDPOINT`, `TELEMETRY_SERVICE_NAME`, `TELEMETRY_SAMPLE_RATIO`, `LOG_LEVEL` | `telemetry.*` | `none`, –, `ameen`, `1`, `info` |
 | `LIMIT_REQUEST_BYTES`, `LIMIT_RESULT_BYTES`, `LIMIT_TENANT_REQUESTS_PER_MINUTE`, `LIMIT_CUSTOMER_REQUESTS_PER_MINUTE`, `LIMIT_TURN_TIMEOUT_MS`, `LIMIT_MODEL_TIMEOUT_MS`, `LIMIT_ACTION_TIMEOUT_MS`, `LIMIT_MAX_TOOL_STEPS` | `limits.*` | `65536`, `262144`, `6000`, `60`, `60000`, `30000`, `15000`, `6` |

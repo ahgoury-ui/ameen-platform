@@ -1,5 +1,5 @@
 import type { TurnEvent, TurnRequest, TurnResponse } from '../contracts/turn.js';
-import type { Principal } from './identity.js';
+import type { Principal } from '../contracts/identity.js';
 import type { TenantScope } from '../tenant/scope.js';
 
 export interface ChannelCapabilities {

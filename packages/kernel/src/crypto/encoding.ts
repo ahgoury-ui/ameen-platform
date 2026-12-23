@@ -15,8 +15,18 @@ export function toBase64Url(bytes: Uint8Array): string {
 
 const BASE64URL_PATTERN = /^[A-Za-z0-9_-]*$/;
 
-/** Strict: unpadded base64url in its one canonical spelling, so equal bytes always have equal text. */
-export function fromBase64Url(text: unknown, label: string): Buffer {
+/** The longest text of any binary field except encrypted data: room for every registered key and signature. */
+export const MAX_FIELD_CHARS = 16_384;
+
+/**
+ * Strict: unpadded base64url in its one canonical spelling, so equal bytes always have equal text.
+ * The length limit is checked before anything looks at the content, so the cost of refusing an
+ * oversized input does not grow with its size. Every caller states its limit.
+ */
+export function fromBase64Url(text: unknown, label: string, maxChars: number): Buffer {
+  if (typeof text === 'string' && text.length > maxChars) {
+    throw new PlatformError(ErrorCodes.VALIDATION_FAILED, `${label} is longer than ${maxChars} characters`);
+  }
   if (typeof text === 'string' && BASE64URL_PATTERN.test(text)) {
     const bytes = Buffer.from(text, 'base64url');
     if (bytes.toString('base64url') === text) return bytes;

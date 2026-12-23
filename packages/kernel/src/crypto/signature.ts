@@ -39,7 +39,7 @@ export function verify(
   keys: VerifyKey | readonly VerifyKey[],
   options: VerifyOptions<VerificationAlgorithm> = {},
 ): void {
-  const { alg, kid, bytes } = readValue(signature, 'signature', ['value'], true);
+  const { alg, kid, bytes } = readValue(signature, 'signature', ['value'], 'any');
   specOf(VERIFIABLE, alg);
   assertAllowed(alg, options.allow);
   availability.ensure(alg as VerificationAlgorithm);

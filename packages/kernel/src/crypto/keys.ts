@@ -7,8 +7,8 @@ import { ErrorCodes, PlatformError } from '../errors.js';
 import { ALGORITHMS, isAlgorithmId, mismatch, specOf, type AlgorithmKind, type AsymmetricAlgorithm, type KeyPairAlgorithm, type SecretKeyAlgorithm } from './algorithms.js';
 import { assertKeyFits, generatePair } from './asymmetric.js';
 import type { Availability } from './availability.js';
-import { fromBase64Url, toBase64Url, toBytes } from './encoding.js';
-import { assertKeyId, type PrivateKeyRecord, type PublicKeyRecord } from './values.js';
+import { MAX_FIELD_CHARS, fromBase64Url, toBase64Url, toBytes } from './encoding.js';
+import { assertForeignKeyId, assertKeyId, type PrivateKeyRecord, type PublicKeyRecord } from './values.js';
 
 const MINT = Symbol('mint');
 type Role = 'secret' | 'private' | 'public';
@@ -128,7 +128,7 @@ export function makeSecretKey<A extends SecretKeyAlgorithm>(alg: A, kid: string 
   if (!rules || bytes.byteLength < rules.min || bytes.byteLength > rules.max) {
     throw invalid(`a ${alg} key must be ${rules?.min === rules?.max ? rules?.min : `${rules?.min} to ${rules?.max}`} bytes`);
   }
-  const id = kid ?? toBase64Url(randomBytes(12));
+  const id = kid === undefined ? toBase64Url(randomBytes(12)) : kid;
   assertKeyId(id);
   return newSecretKey(alg, id, createSecretKey(bytes));
 }
@@ -177,7 +177,7 @@ function asymmetricSpec(alg: unknown, availability: Availability, role: 'private
 }
 
 function pairFrom<A extends KeyPairAlgorithm>(alg: A, kid: string | undefined, privateKey: KeyObject, publicKey: KeyObject): KeyPair<A> {
-  const id = kid ?? derivedKeyId(publicKey);
+  const id = kid === undefined ? derivedKeyId(publicKey) : kid;
   assertKeyId(id);
   return { privateKey: newPrivateKey(alg, id, privateKey), publicKey: newPublicKey(alg, id, publicKey) };
 }
@@ -195,7 +195,7 @@ export function generateKeyPair<A extends KeyPairAlgorithm>(
 
 export function importPublicKey<A extends AsymmetricAlgorithm>(availability: Availability, record: PublicKeyRecord<A>): PublicKey<A> {
   asymmetricSpec(record?.alg, availability, 'public');
-  const der = fromBase64Url(record.spki, 'public key');
+  const der = fromBase64Url(record.spki, 'public key', MAX_FIELD_CHARS);
   let key: KeyObject;
   try {
     key = createPublicKey({ key: der, format: 'der', type: 'spki' });
@@ -208,7 +208,7 @@ export function importPublicKey<A extends AsymmetricAlgorithm>(availability: Ava
 
 export function importPrivateKey<A extends KeyPairAlgorithm>(availability: Availability, record: PrivateKeyRecord<A>): PrivateKey<A> {
   asymmetricSpec(record?.alg, availability, 'private');
-  const der = fromBase64Url(record.pkcs8, 'private key');
+  const der = fromBase64Url(record.pkcs8, 'private key', MAX_FIELD_CHARS);
   let key: KeyObject;
   try {
     key = createPrivateKey({ key: der, format: 'der', type: 'pkcs8' });
@@ -239,10 +239,13 @@ export function publicKeyOf<A extends KeyPairAlgorithm>(key: PrivateKey<A>): Pub
   return newPublicKey(key.alg, key.kid, createPublicKey(material));
 }
 
-/** Kernel-internal: wraps a runtime public key that has already been checked against its algorithm. */
-export function publicKeyFrom<A extends AsymmetricAlgorithm>(alg: A, kid: string | undefined, key: KeyObject): PublicKey<A> {
-  const id = kid ?? derivedKeyId(key);
-  assertKeyId(id);
+/**
+ * Kernel-internal: wraps a runtime public key that has already been checked against its algorithm.
+ * A public key may come from another issuer, so its id follows the wider rule for foreign ids.
+ */
+export function publicKeyFrom<A extends AsymmetricAlgorithm>(alg: A, kid: unknown, key: KeyObject): PublicKey<A> {
+  const id = kid === undefined ? derivedKeyId(key) : kid;
+  assertForeignKeyId(id);
   return newPublicKey(alg, id, key);
 }
 

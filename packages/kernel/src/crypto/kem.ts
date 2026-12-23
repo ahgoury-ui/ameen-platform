@@ -5,7 +5,7 @@ import type { Availability } from './availability.js';
 import { toBase64Url } from './encoding.js';
 import type { VerifyOptions } from './hash.js';
 import { keyMaterial, makeSecretKey, selectKey, type PrivateKey, type PublicKey, type SecretKey } from './keys.js';
-import { readValue, type Encapsulation } from './values.js';
+import { assertKeyId, readValue, type Encapsulation } from './values.js';
 
 export type EncapsulationKey = PublicKey<KemAlgorithm>;
 export type DecapsulationKey = PrivateKey<KemAlgorithm>;
@@ -25,6 +25,8 @@ export interface Encapsulated {
 /** Makes a fresh shared secret for the holder of the private key. */
 export function encapsulate(availability: Availability, key: EncapsulationKey): Encapsulated {
   const material = keyMaterial(key, 'public', 'kem', 'encapsulation');
+  // The id is written into the encapsulation and names the private key that opens it: one of the platform's own.
+  assertKeyId(key.kid);
   availability.ensure(key.alg);
   const { sharedKey, ciphertext } = kemFunctions().encapsulate(material);
   return {
@@ -44,7 +46,7 @@ export function decapsulate(
   encapsulation: Encapsulation,
   options: VerifyOptions<KemAlgorithm> = {},
 ): SharedSecret {
-  const { alg, kid, bytes } = readValue(encapsulation, 'encapsulation', ['ciphertext'], true);
+  const { alg, kid, bytes } = readValue(encapsulation, 'encapsulation', ['ciphertext'], 'own');
   specOf('kem', alg);
   assertAllowed(alg, options.allow);
   availability.ensure(alg as KemAlgorithm);

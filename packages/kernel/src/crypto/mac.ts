@@ -3,7 +3,7 @@ import { ErrorCodes, PlatformError } from '../errors.js';
 import { assertAllowed, specOf, type MacAlgorithm } from './algorithms.js';
 import type { Availability } from './availability.js';
 import { toBase64Url, toBuffer, type BytesLike } from './encoding.js';
-import type { VerifyOptions } from './hash.js';
+import { MAX_DIGEST_CHARS, type VerifyOptions } from './hash.js';
 import { keyMaterial, selectKey, type SecretKey } from './keys.js';
 import { constantTimeEqual } from './random.js';
 import { readValue, type MacTag } from './values.js';
@@ -25,7 +25,7 @@ export function verifyMac(
   data: BytesLike,
   options: VerifyOptions<MacAlgorithm> = {},
 ): void {
-  const { alg, kid, bytes } = readValue(tag, 'MAC tag', ['value'], true);
+  const { alg, kid, bytes } = readValue(tag, 'MAC tag', ['value'], 'own', MAX_DIGEST_CHARS);
   specOf('mac', alg);
   assertAllowed(alg, options.allow);
   const key = selectKey(keys, kid, alg);

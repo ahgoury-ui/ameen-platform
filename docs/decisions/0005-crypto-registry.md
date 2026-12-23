@@ -28,9 +28,24 @@ SHA-3 is included as a hash from a different family. ChaCha20-Poly1305 is includ
 
 OIDC tokens (WP04) are signed with RS256, PS256, ES256 or EdDSA. The first three are registered as verification-only algorithms: the registry has no key generation, no signing and no private-key import for them, in the types and at run time. The JOSE names exist in one place, `crypto/jose.ts`: `fromJoseAlgorithm` maps a header's `alg` to a registry id and refuses everything else (`none`, the HMAC family, other sizes), and `importPublicJwk(jwk, joseAlg)` imports a published key for one algorithm.
 
-A JWK is refused when its type or curve does not fit the algorithm, when its own `alg` names another algorithm, when `use` is not `sig` or `key_ops` lacks `verify`, when it contains private or symmetric members, when an RSA modulus is under 2048 bits or the exponent is even or below 65537, or when a member is not canonical base64url. Only the checked public members are handed to the runtime's parser. A key is imported for exactly one algorithm, so an RSA key imported for PS256 does not verify an RS256 signature.
+A JWK is refused when its type or curve does not fit the algorithm, when its own `alg` names another algorithm, when `use` is not `sig` or `key_ops` lacks `verify`, when it contains private or symmetric members, when it has more than 32 members or a malformed `key_ops`, or when a member is not canonical base64url or is longer than its limit. Only the checked public members are handed to the runtime's parser. A key is imported for exactly one algorithm, so an RSA key imported for PS256 does not verify an RS256 signature.
 
 Fixed parameters: PS256 uses MGF1 with SHA-256 and a salt as long as the digest, and no other salt length verifies; an ES256 value is the 64-byte `r||s` of RFC 7518, never DER. Tests use the vectors of RFC 7515 appendices A.2 and A.3 and RFC 8037 appendix A.4; no published vector was available for PS256, so its fixture was generated once and its private key discarded.
+
+### Keys chosen by the other side
+
+Whoever publishes a key chooses every byte of it, so two things hold for every public key, in whichever form it arrives (JWK or stored SPKI): the checks are the same, made in one place (`assertKeyFits`) on the parsed key, and no input is processed before its length has been bounded.
+
+- **RSA**: modulus of 2048 to 8192 bits; exponent odd, at least 65537 and below 2^32. With exponent 1 the padded digest is its own signature, so anyone can forge; a small exponent invites forgery against lax padding checks; a very large modulus or exponent makes each verification slow, at the publisher's choosing. The upper limits are a choice: no provider known to us exceeds them, and a tenant that meets one will see `validation_failed` at import, not a slow service.
+- **Ed25519**: a point of small order is refused (the eight such points, in every encoding the runtime accepts). With such a key, a fixed signature verifies for messages nobody signed; the runtime does not check this itself.
+- **ECDSA P-256**: the runtime checks that the point is on the curve; the registry checks the curve.
+- **Sizes**: a JWK's `n` is limited to the text length of 8192 bits (plus one leading zero byte, which some publishers add), `e` to 8 characters, coordinates to 43; every binary field of a stored value to 16 384 characters, a digest or MAC tag to 128, a nonce or tag to 32, an algorithm name to 64. The limit is checked before the text is examined, so refusing an oversized input costs the same whatever its size. Encrypted data has no limit of its own: it is as long as what the caller encrypted. A signature whose length is not the one its algorithm and key produce is `signature_invalid` without reaching the runtime.
+
+### Key ids
+
+Identity providers choose their key ids freely (RFC 7517 allows any text), so a public key, and a signature naming one, may carry any id of 1 to 256 characters that has no control characters and is well-formed Unicode: `1234example=`, `abc/def+ghi=`, ids with spaces or non-Latin letters. This cannot make a stored value ambiguous, because an id is never placed in a delimited text form: stored values and exported keys carry it as a JSON string, the AEAD binding uses a length-prefixed list, and the composite header and the `alg:value` digest text contain no id. Ids are compared exactly, with no trimming, case folding or Unicode normalisation; ill-formed Unicode is refused because two different ill-formed ids could encode to the same bytes. Internal error messages do not quote ids.
+
+The platform's own keys (secret keys and key pairs, and therefore MAC tags, ciphertexts and encapsulations) keep the plain rule: 1 to 128 of `A-Z a-z 0-9 . _ : -`. An absent id means "derive one"; `null` or any non-text id is refused.
 
 To verify a token, the caller builds `{ alg: fromJoseAlgorithm(header.alg), kid: header.kid, value: signature }` and calls `verify` with its own `allow` list.
 
@@ -66,7 +81,7 @@ The nonce is 96 random bits generated inside `encrypt`; callers cannot supply on
 
 ## Keys
 
-A key object belongs to one algorithm and has an id. Among several keys, the one used is the one with the value's id and algorithm: ids are unique per algorithm, so a classical and a post-quantum key of one signer may share an id. The material is in a private field and does not appear in JSON or inspection. The type parameter keeps signature, KEM, encryption, MAC and derivation keys apart at compile time, and each operation checks again at run time. A KEM shared secret is typed as KDF input only. Key pairs are stored as SPKI and PKCS #8 in base64url; an imported key whose real type differs from its label is refused. Without a caller-chosen id, a key pair's id is the first 16 bytes of the SHA-256 of its public key.
+A key object belongs to one algorithm and has an id. Among several keys, the one used is the one with the value's id and algorithm: ids are unique per algorithm, so a classical and a post-quantum key of one signer may share an id. The material is in a private field and does not appear in JSON or inspection. The type parameter keeps signature, KEM, encryption, MAC and derivation keys apart at compile time, and each operation checks again at run time. A KEM shared secret is typed as KDF input only. Key pairs are stored as SPKI and PKCS #8 in base64url; an imported key whose real type, curve or size differs from its label is refused, as is one that would make forgery easy (see "Keys chosen by the other side"). Without a caller-chosen id, a key pair's id is the first 16 bytes of the SHA-256 of its public key.
 
 ML-KEM rejects implicitly: a well-formed but altered ciphertext yields an unrelated secret instead of an error. `decapsulate` documents this; what was protected with the real secret then fails to decrypt.
 

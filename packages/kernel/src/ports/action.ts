@@ -24,12 +24,17 @@ export interface ActionRequest {
   readonly idempotencyKey: string;
 }
 
-/** The customer's answer to a confirmation request. */
+/** The answer to a confirmation request: the customer's, or under dual control the second person's. */
 export interface ConfirmationSubmission {
   readonly token: string;
   readonly accepted: boolean;
   readonly actor: ActorRef;
   readonly customer: CustomerRef;
+  /**
+   * Whoever is answering, from the turn that carries the answer. The pending action was stored
+   * without any token, so this is the only principal a confirmed action can run as.
+   */
+  readonly principal?: Principal;
   readonly sessionId: string;
   readonly turnId: string;
 }
@@ -40,12 +45,30 @@ export type ActionOutcome =
   | { readonly status: 'confirmation_required'; readonly receiptId: string; readonly confirmation: ConfirmationRequest }
   | { readonly status: 'step_up_required'; readonly receiptId: string; readonly requiredAuthLevel: AuthLevel }
   | { readonly status: 'escalated'; readonly receiptId: string; readonly queue?: string }
+  /** The customer answered a confirmation with no. */
+  | { readonly status: 'declined'; readonly receiptId: string }
   | { readonly status: 'denied'; readonly receiptId: string; readonly reasons: readonly PolicyReason[]; readonly error: PublicError }
   | { readonly status: 'failed'; readonly receiptId: string; readonly error: PublicError };
 
 /**
  * The only path to a business system: validate, decide by policy, confirm, resolve the binding,
  * execute, mask, write the receipt. Refusals are outcomes, not exceptions.
+ *
+ * An executor is reached through `request` or `confirm` and in no other way, and each carries the
+ * principal of the caller who is present at that moment:
+ *
+ * | how the action arrives | principal |
+ * |---|---|
+ * | a turn proposes it | `ActionRequest.principal`, from `TurnRequest.principal` |
+ * | the customer confirms it | `ConfirmationSubmission.principal`, from the turn that carries the answer |
+ * | a second person approves it (dual control) | the approver's, on the submission; it is exchanged only if the approver is the customer the action is for |
+ * | after a step-up or an escalation | a new `request` by the re-authenticated customer or by the person the case went to, with that caller's principal |
+ * | under a mandate, by the customer's own agent | `ActionRequest.principal` is the agent's; its token is what the exchange receives |
+ * | a workflow step or a resumed turn with no caller present | none: nothing stored carries a token |
+ *
+ * When the binding's system needs the call to run as the caller and the principal is absent, has no
+ * token, or is not the customer, the gateway refuses at the binding stage with `credential_missing`.
+ * It never falls back to the connector's own credential for such a binding.
  */
 export interface ActionGatewayPort {
   request(scope: TenantScope, request: ActionRequest): Promise<ActionOutcome>;

@@ -54,7 +54,8 @@ export function decrypt(
   sealed: Ciphertext,
   options: AeadOptions & VerifyOptions<AeadAlgorithm> = {},
 ): Uint8Array {
-  const { alg, kid, bytes } = readValue(sealed, 'ciphertext', ['nonce', 'ciphertext', 'tag'], true);
+  // The encrypted data is as long as what the caller chose to encrypt; the cost of reading it is linear.
+  const { alg, kid, bytes } = readValue(sealed, 'ciphertext', ['nonce', 'ciphertext', 'tag'], 'own', { nonce: 32, tag: 32, ciphertext: Infinity });
   const spec = specOf('aead', alg);
   assertAllowed(alg, options.allow);
   availability.ensure(alg as AeadAlgorithm);

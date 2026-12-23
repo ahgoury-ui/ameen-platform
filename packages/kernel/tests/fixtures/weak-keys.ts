@@ -1,0 +1,44 @@
+/**
+ * Public keys an attacker might publish. Built once with the runtime's own crypto module, outside
+ * the registry, and stored: do not regenerate. `exponentOne` comes with a "signature" that is just
+ * the padded digest of `forgedMessage`, which a key with exponent 1 accepts. The RSA keys with
+ * exponent 1, 65538 and 2^32 + 1 share one 2048-bit modulus; the exponent-3 key is a real key pair.
+ * The 8800-bit modulus is random bytes, which is all an importer can tell.
+ */
+export const WEAK_KEYS = {
+  "exponentOne": {
+    "jwk": {
+      "kty": "RSA",
+      "n": "xTciEW0T1ov58C0dtig4HlqtFa1_V2ehWeZh2o0u7qFIYiRiCXUhULh0Ie_GOOjImUCYArNT4d-l3SBgeYtvquXVQJYmM6d6lXs0o6CeqU0xU453zpH0U446YYLS507ia1Ye1AEe7wejJEGZFbDju5yeycfkQCL3wU2-ReywEfkRTPtfoSLkR0NkphuQRFhnY-5f7Pu8ebEg41KMCz6tWizrVIxi1jZB9e8xI6fHxJos0UUmGIPLU5WlsTHv4Et46k8039zKc2xcexb8w0e_J-eB2IaNqR92uPrcJqT5AbNcyhm1yugK8jj3j-QYAOKLpFzGLmWqMWKqtAkcMesiTw",
+      "e": "AQ"
+    },
+    "spki": "MIIBIDANBgkqhkiG9w0BAQEFAAOCAQ0AMIIBCAKCAQEAxTciEW0T1ov58C0dtig4HlqtFa1_V2ehWeZh2o0u7qFIYiRiCXUhULh0Ie_GOOjImUCYArNT4d-l3SBgeYtvquXVQJYmM6d6lXs0o6CeqU0xU453zpH0U446YYLS507ia1Ye1AEe7wejJEGZFbDju5yeycfkQCL3wU2-ReywEfkRTPtfoSLkR0NkphuQRFhnY-5f7Pu8ebEg41KMCz6tWizrVIxi1jZB9e8xI6fHxJos0UUmGIPLU5WlsTHv4Et46k8039zKc2xcexb8w0e_J-eB2IaNqR92uPrcJqT5AbNcyhm1yugK8jj3j-QYAOKLpFzGLmWqMWKqtAkcMesiTwIBAQ",
+    "forgedMessage": "forged",
+    "forgedSignature": "AAH_____________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________________ADAxMA0GCWCGSAFlAwQCAQUABCDM3TUWirR0-ldkpSbPuDYhNR4jaCxQdbLhjVa935aqMA"
+  },
+  "exponentThree": {
+    "jwk": {
+      "kty": "RSA",
+      "n": "qRVSd_vHovd27lZ-U-GphGcD-KxEs7DGMJDfV3JwEHn8gJRKkFGKjcDdKOXuLU2R084xTwqMb64zORvDDtzT-_mymO27Mgb3S22JzRQAHezcdjQby51RgEBv108FUOmwrDqRa-6RG_fpFibc4CQhqjzHJqnrAKJ71rG8qOKlH_ITbF8LN2_0YaJIkfFzeAvHcw0hYGSKMfrSPQeEITIJaxpom6_I9fTJILYdetirasLcGURzS6MnPJfP6tj4opirkLwWmkx-CZrveuuJqmOGsWkI3dCQ_O_1YmFtvoeGRafwAuInGOZSm68HmLk36HIxHwcf2DhOFfbTcwVBDM7nFQ",
+      "e": "Aw"
+    },
+    "spki": "MIIBIDANBgkqhkiG9w0BAQEFAAOCAQ0AMIIBCAKCAQEAqRVSd_vHovd27lZ-U-GphGcD-KxEs7DGMJDfV3JwEHn8gJRKkFGKjcDdKOXuLU2R084xTwqMb64zORvDDtzT-_mymO27Mgb3S22JzRQAHezcdjQby51RgEBv108FUOmwrDqRa-6RG_fpFibc4CQhqjzHJqnrAKJ71rG8qOKlH_ITbF8LN2_0YaJIkfFzeAvHcw0hYGSKMfrSPQeEITIJaxpom6_I9fTJILYdetirasLcGURzS6MnPJfP6tj4opirkLwWmkx-CZrveuuJqmOGsWkI3dCQ_O_1YmFtvoeGRafwAuInGOZSm68HmLk36HIxHwcf2DhOFfbTcwVBDM7nFQIBAw"
+  },
+  "exponentEven": {
+    "jwk": {
+      "kty": "RSA",
+      "n": "xTciEW0T1ov58C0dtig4HlqtFa1_V2ehWeZh2o0u7qFIYiRiCXUhULh0Ie_GOOjImUCYArNT4d-l3SBgeYtvquXVQJYmM6d6lXs0o6CeqU0xU453zpH0U446YYLS507ia1Ye1AEe7wejJEGZFbDju5yeycfkQCL3wU2-ReywEfkRTPtfoSLkR0NkphuQRFhnY-5f7Pu8ebEg41KMCz6tWizrVIxi1jZB9e8xI6fHxJos0UUmGIPLU5WlsTHv4Et46k8039zKc2xcexb8w0e_J-eB2IaNqR92uPrcJqT5AbNcyhm1yugK8jj3j-QYAOKLpFzGLmWqMWKqtAkcMesiTw",
+      "e": "AQAC"
+    },
+    "spki": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAxTciEW0T1ov58C0dtig4HlqtFa1_V2ehWeZh2o0u7qFIYiRiCXUhULh0Ie_GOOjImUCYArNT4d-l3SBgeYtvquXVQJYmM6d6lXs0o6CeqU0xU453zpH0U446YYLS507ia1Ye1AEe7wejJEGZFbDju5yeycfkQCL3wU2-ReywEfkRTPtfoSLkR0NkphuQRFhnY-5f7Pu8ebEg41KMCz6tWizrVIxi1jZB9e8xI6fHxJos0UUmGIPLU5WlsTHv4Et46k8039zKc2xcexb8w0e_J-eB2IaNqR92uPrcJqT5AbNcyhm1yugK8jj3j-QYAOKLpFzGLmWqMWKqtAkcMesiTwIDAQAC"
+  },
+  "exponentAbove32Bits": {
+    "jwk": {
+      "kty": "RSA",
+      "n": "xTciEW0T1ov58C0dtig4HlqtFa1_V2ehWeZh2o0u7qFIYiRiCXUhULh0Ie_GOOjImUCYArNT4d-l3SBgeYtvquXVQJYmM6d6lXs0o6CeqU0xU453zpH0U446YYLS507ia1Ye1AEe7wejJEGZFbDju5yeycfkQCL3wU2-ReywEfkRTPtfoSLkR0NkphuQRFhnY-5f7Pu8ebEg41KMCz6tWizrVIxi1jZB9e8xI6fHxJos0UUmGIPLU5WlsTHv4Et46k8039zKc2xcexb8w0e_J-eB2IaNqR92uPrcJqT5AbNcyhm1yugK8jj3j-QYAOKLpFzGLmWqMWKqtAkcMesiTw",
+      "e": "AQAAAAE"
+    },
+    "spki": "MIIBJDANBgkqhkiG9w0BAQEFAAOCAREAMIIBDAKCAQEAxTciEW0T1ov58C0dtig4HlqtFa1_V2ehWeZh2o0u7qFIYiRiCXUhULh0Ie_GOOjImUCYArNT4d-l3SBgeYtvquXVQJYmM6d6lXs0o6CeqU0xU453zpH0U446YYLS507ia1Ye1AEe7wejJEGZFbDju5yeycfkQCL3wU2-ReywEfkRTPtfoSLkR0NkphuQRFhnY-5f7Pu8ebEg41KMCz6tWizrVIxi1jZB9e8xI6fHxJos0UUmGIPLU5WlsTHv4Et46k8039zKc2xcexb8w0e_J-eB2IaNqR92uPrcJqT5AbNcyhm1yugK8jj3j-QYAOKLpFzGLmWqMWKqtAkcMesiTwIFAQAAAAE"
+  },
+  "modulus8800BitsSpki": "MIIEbjANBgkqhkiG9w0BAQEFAAOCBFsAMIIEVgKCBE0A4m4ZlUzS5L_VLo-7nOeC6lhZjSbiJmgveFswSelCzdGXyUzn67ZQ5uCc60VkaT70eXzEeMkHW2d8i7_9I11B_7YXCOKrA-99WA4eZP-K_D7B4_XcsYOzImDk9qg9yVOMaUH-GDXOYKOHusyigFO5arq0PjdJebKZGK1OglVBGDXH9n4yIyoFQm0crHVh5BFSiHPKH_Qnn5HRVJoV3NDLTUoRbBBwlmU5vOYbdumovGw5qI0t_ri82AMEAPC-wqWHfsw2M-A_oL2njw6tL6YS9KlGwHvf6ciWHY9uxSDfhR1zc-QxycK4lubf9YZcMMHJTWpIc-dU-CHR9b1cyi8ir_uRSZhWpS8lVHBUDvJ-CHR1DykXEWlu244cq3silCebLnZFgL7T6bdKfxVGOgS0EHfMH_-Ngo1DPcuKYXTqBw0WQhKzwshM4yTDJkU8eQNmIqId21iC5yV8iZa9DUZsODl_Kf7N0nA2Hs599z8gXO6meAQG6pQUjzjPcmjG0BLly_I0rGIwRm7-jnys9M53iL-vXdAIxuSfluY0F04a09RgOEST5LgA53NdpTwbL7twGLTYFA7mUWUEXRpF1hwwwkwIusHG3hUzxers2XNk4l51hw5zybyMooUlzIB4HHVOHRwnd3YH41cS36lZJ4riahu3bJolb5B907upb1ddg8YLq9AV4vyac0eVk8oePiJAZHgHRsvWYqsqLo8mB08byjOWLgWS1nnmaBHzE9Pi5zuA2l7MQ_yVzEiy0YQflvdl4Qdio61-_UMmyv92rMIEztxUoN4evMg66mocFx5oM90tEYloqzalR2b2VbraUuxbuXSiPrhPNeNUyx72KF_dLImUXolNmVsIKj12in3iGMqT-txQNXPM0bUzrLSJET3kUUO_04OuZMOWUaFxCLj86rt7T1A10cB_WNjaRri5xenlIS-dARiTIRq3oSreHBMmr49cvnchnmoXXnsTJVC_dH5BoIAC-zT6Y7Q4bsH4fw6AQyvUn9H-ggUiZMrqGZpkwBZYE7e1R0v1OMzljbxSOPxupq_shTzp8r0Bh-iuHPWnziStZuHT5XnTsTSyypnqkTZX_3K4hppHHOLOGsU_WjRXtQGsp6RTMSBeIz4uq6ji6ooxRCNC5Gdb3kHF1O_MLdE8mUlg5PkdqxVB5FJdRsA9MiBclT7CRu8Wepk7HtnL8JIuWKPlpqXsJiwN8GJSAarIqt8sffNgBUt2r0oQI9vvjASOvH0_ePiVMX42EZB237qBRcNb-0izMCT8smAtz6KHeScYmovymcxl8SuLd4vCcwqwFocj4WUzr3QGzimf25Bu4Zjb2JfPVsDGSTKzCfBdkvLK0tTpZx4LGE15Lj4f3Ind1Tk9rd7l8ft2K54IVKyCAhsFmA-IR0CHKcJs8HiD5VWt5VQerbSroIzmtH5nHb1IMjHDJjsURQEGriN50y6HwbKx6VWbBfkCAwEAAQ"
+} as const;

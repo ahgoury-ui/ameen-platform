@@ -63,12 +63,12 @@ interface Component {
 }
 
 function readComposite(signature: CompositeSignature): Component[] {
-  const outer = readValue(signature, 'composite signature', [], false);
+  const outer = readValue(signature, 'composite signature', [], 'none');
   if (outer.alg !== COMPOSITE_SIGNATURE) throw new PlatformError(ErrorCodes.ALGORITHM_UNSUPPORTED, 'unknown composite signature format');
   const parts: unknown = signature.signatures;
   if (!Array.isArray(parts) || parts.length === 0 || parts.length > MAX_COMPONENTS) throw invalid('a composite signature has 1 to 8 components');
   const components = parts.map((part): Component => {
-    const { alg, kid, bytes } = readValue(part, 'composite component', ['value'], true);
+    const { alg, kid, bytes } = readValue(part, 'composite component', ['value'], 'any');
     if (!COMPONENT_ALGORITHM_PATTERN.test(alg)) throw invalid('a composite component names a malformed algorithm');
     return { alg, kid, value: bytes.value };
   });

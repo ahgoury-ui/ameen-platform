@@ -34,7 +34,7 @@ await withTenant(tenant, async () => {
 | `ActionDef` | An action: slots, read or write, risk tier, `minStrategyLevel` (floor) and `maxAutonomy` (ceiling), masking, data classification |
 | `ActionBinding` | How an action runs for a tenant: executor target, mappings, approval, secrets by reference |
 | `PolicyDecision`, `PolicyRequest` | allow, deny, confirm, step_up or escalate, with policy version and reasons |
-| `ReceiptBody`, `Receipt` | The signed record of a request for an action. `stage` names the step that settled it; action, policy and execution data are present exactly when that step was reached |
+| `ReceiptBody`, `Receipt` | The signed record of a request for an action. `stage` names the step that settled it; action, policy and execution data are present exactly when that step was reached. Past a `confirm` decision the confirmation proof is required; an answer whose token matches nothing is a `token` receipt with only the token's digest |
 | `Citation`, `ActorRef`, `CustomerRef`, `ChannelRef`, `ResidencyPolicy` | Shared parts |
 
 Helpers: `canonicalJson` (the text every hash and signature over structured data is taken over; it refuses what JSON cannot carry faithfully, including array holes), `isRegionAllowed`, `autonomyCeiling` (lowest of several ceilings), `mayInvoke(level, { tenantCeiling, agentCeiling, action })`.
@@ -46,9 +46,9 @@ Helpers: `canonicalJson` (the text every hash and signature over structured data
 | `StoragePort` (`kv`, `documents`, `events`, `jobs`, `vectors`, `blobs`) | store | Tenant data. Event sequences are never reused; `events.bounds` gives the last assigned and the first retained |
 | `PlatformStoragePort` | store | Tenant registry and directory, cross-tenant leasing, notices, migrations |
 | `ModelPort` | model-gateway | `generate`, `stream`, `embed`; tools, schema output, usage; chosen by task class |
-| `ActionGatewayPort` | action-gateway | Request and confirm an action |
+| `ActionGatewayPort` | action-gateway | Request and confirm an action; both inputs carry the principal of the caller who is present |
 | `ActionExecutor`, `ConnectorAdapter` | action-gateway | Carry out a binding; talk to one kind of system |
-| `PolicyPort` | policy | Decide |
+| `PolicyPort` | policy | Decide; rejects with `unavailable` when the rules cannot be loaded |
 | `IdentityPort` | identity | Resolve tenant (the only port method without a scope), authenticate, authorise, exchange a customer token |
 | `AuditLedgerPort`, `ConsentPort` | trust | Record entries and receipts; look consent up |
 | `PackRegistryPort` | packs | Actions, default bindings and named sections of a tenant's packs |
@@ -82,7 +82,8 @@ const plain = cryptoRegistry.decrypt([key], sealed, { aad: `tenant=${tenantId}` 
 - Keys are chosen by id and algorithm, so a signer's classical and post-quantum keys may share an id.
 - `signComposite` / `verifyComposite(…, { require })` give dual signatures for checkpoints. Plain `sign` and `verify` refuse messages starting with `ameen.composite-`.
 - `deriveKey` needs a purpose in `info` and binds the target algorithm; `deriveBytes` is plain HKDF. A KEM shared secret must go through `deriveKey` before use.
-- Tokens from an identity provider: `importPublicJwk(jwk, 'RS256' | 'PS256' | 'ES256' | 'EdDSA')` and `fromJoseAlgorithm(header.alg)`, then `verify` with an `allow` list. These three extra algorithms verify only.
+- Tokens from an identity provider: `importPublicJwk(jwk, 'RS256' | 'PS256' | 'ES256' | 'EdDSA')` and `fromJoseAlgorithm(header.alg)`, then `verify` with an `allow` list. These three extra algorithms verify only. A provider's key id may be any printable text up to 256 characters; RSA keys must have 2048 to 8192 bits and an odd exponent from 65537 up to 2^32, whether they arrive as JWK or SPKI.
+- Ids of the platform's own keys use `A-Z a-z 0-9 . _ : -`, up to 128 characters.
 - Use `randomToken()` for anything that grants access, and `constantTimeEqual` to compare secrets.
 - The platform is post-quantum-ready where the runtime is; it makes no stronger claim.
 

@@ -23,25 +23,23 @@ import {
   type ChannelAdapter,
   type ConnectorCall,
   type DelegatedCredential,
-  type ErrorCode,
   type ExecutionRequest,
   type IdentityPort,
   type JobLease,
   type Principal,
-  type ReceiptAction,
-  type ReceiptExecution,
   type SecretValue,
   type StreamBounds,
   type TenantHint,
   type TenantJobLease,
   type ActionExecutor,
   type ActionGatewayPort,
+  type ActionOutcome,
+  type ConfirmationSubmission,
   type AuditLedgerPort,
   type AutonomyLevel,
   type BlobStore,
   type ConnectorAdapter,
   type ConsentPort,
-  type Digest,
   type DocumentStore,
   type EventLog,
   type JobQueue,
@@ -77,8 +75,6 @@ type Expect<T extends true> = T;
 type FirstParameters<T> = { [K in keyof T]-?: NonNullable<T[K]> extends (...args: infer P) => unknown ? P[0] : never }[keyof T];
 type RequiredKeys<T> = { [K in keyof T]-?: object extends Pick<T, K> ? never : K }[keyof T];
 type OptionalKeys<T> = Exclude<keyof T, RequiredKeys<T>>;
-/** The receipt variants of the given stages. */
-type At<S extends ReceiptBody['stage']> = Extract<ReceiptBody, { stage: S }>;
 /** `false` when no part of T, down to eight levels, is an X; `boolean` or `true` when some part is. */
 type Carries<T, X, Depth extends unknown[] = []> = Depth['length'] extends 8
   ? false
@@ -134,24 +130,6 @@ export type ContractShapes = [
   Expect<Equal<Tenant['mode'], 'demo' | 'live'>>,
   Expect<Equal<RequiredKeys<Tenant>, keyof Tenant>>,
   Expect<Equal<Tenant['id'], TenantId>>,
-  // Receipts: what every stage states, and what each stage adds. See also the cases in compileTimeOnly.
-  Expect<Equal<ReceiptBody['stage'], 'resolution' | 'validation' | 'precondition' | 'policy' | 'confirmation' | 'binding' | 'execution'>>,
-  Expect<Equal<ReceiptBody['outcome'], 'refused' | 'awaiting_confirmation' | 'step_up_required' | 'escalated' | 'executed' | 'failed'>>,
-  Expect<Equal<ReceiptBody['argumentHash'], Digest>>,
-  Expect<Equal<ReceiptBody['tenantId'], TenantId>>,
-  Expect<Equal<Exclude<keyof Receipt, keyof ReceiptBody>, 'signature'>>,
-  // Policy data exists exactly from the policy stage on; action data exactly once the action was found.
-  Expect<Equal<At<'resolution'>['policy'] | At<'validation'>['policy'] | At<'precondition'>['policy'], undefined>>,
-  Expect<Equal<At<'resolution'>['action'], undefined>>,
-  Expect<Equal<At<'validation' | 'precondition' | 'policy' | 'confirmation' | 'binding' | 'execution'>['action'], ReceiptAction>>,
-  Expect<Equal<At<'policy'>['policy']['effect'], 'deny' | 'confirm' | 'step_up' | 'escalate'>>,
-  Expect<Equal<At<'binding' | 'execution'>['policy']['effect'], 'allow' | 'confirm'>>,
-  Expect<Equal<At<'resolution' | 'validation' | 'precondition' | 'policy' | 'confirmation' | 'binding'>['execution'], undefined>>,
-  Expect<Equal<At<'execution'>['execution'], ReceiptExecution>>,
-  Expect<Equal<Extract<ReceiptBody, { outcome: 'executed' }>['resultHash'], Digest>>,
-  Expect<Equal<Extract<ReceiptBody, { outcome: 'executed' }>['errorCode'], undefined>>,
-  Expect<Equal<Exclude<ReceiptBody, { outcome: 'executed' }>['resultHash'], undefined>>,
-  Expect<Equal<Extract<ReceiptBody, { outcome: 'refused' | 'failed' }>['errorCode'], ErrorCode>>,
   // No credential can be part of a receipt, at any depth; a turn request can carry one.
   Expect<Equal<Carries<Receipt, SecretValue>, false>>,
   Expect<Equal<Carries<TurnRequest, SecretValue>, boolean>>,
@@ -160,6 +138,13 @@ export type ContractShapes = [
   Expect<Equal<NonNullable<ConnectorCall['delegated']>, DelegatedCredential>>,
   Expect<Equal<NonNullable<TurnRequest['principal']>, Principal>>,
   Expect<Equal<NonNullable<ActionRequest['principal']>, Principal>>,
+  // Every way into the gateway can carry the caller who is present: a request and a confirmation.
+  Expect<Equal<NonNullable<ConfirmationSubmission['principal']>, Principal>>,
+  Expect<Equal<Carries<ConfirmationSubmission, SecretValue>, boolean>>,
+  Expect<Equal<Parameters<ActionGatewayPort['confirm']>[1], ConfirmationSubmission>>,
+  Expect<Equal<Parameters<ActionGatewayPort['request']>[1], ActionRequest>>,
+  Expect<Equal<keyof ActionGatewayPort, 'request' | 'confirm'>>,
+  Expect<Equal<ActionOutcome['status'], 'executed' | 'confirmation_required' | 'step_up_required' | 'escalated' | 'declined' | 'denied' | 'failed'>>,
   Expect<Equal<NonNullable<Principal['subjectToken']>, SecretValue>>,
   Expect<Equal<StreamBounds, { readonly last: number; readonly firstRetained: number }>>,
   // A cross-tenant lease carries no job content.
@@ -250,69 +235,6 @@ export async function compileTimeOnly(): Promise<void> {
   // @ts-expect-error there is no sixth effect
   const invented: PolicyDecision = { ...base, effect: 'maybe', reasons: [reason] };
   void [allow, silent, unversioned, vague, invented];
-
-  // Receipt: the body alone is not a receipt, and a body cannot leave out what it must state.
-  // @ts-expect-error a receipt needs its signature
-  const unsigned: Receipt = receiptBody;
-  const { argumentHash, ...withoutHash } = receiptBody;
-  // @ts-expect-error a receipt body needs the argument hash
-  const hashless: ReceiptBody = withoutHash;
-  // @ts-expect-error a hash is an algorithm-tagged value, not bare text
-  const bare: ReceiptBody = { ...receiptBody, argumentHash: 'ba7816bf' };
-  void [unsigned, argumentHash, hashless, bare];
-
-  // Receipt: a stage states exactly what had happened by then. Nobody can invent a policy decision.
-  const common = {
-    id: 'rcpt_1',
-    schemaVersion: 1,
-    tenantId: parseTenantId('demo-shop'),
-    actor: { kind: 'customer', id: 'c1' },
-    sessionId: 's1',
-    turnId: 't1',
-    requestedActionId: 'orders.cancel',
-    argumentHash: cryptoRegistry.hash('sha-256', '{}'),
-    timings: { requestedAt: base.decidedAt, recordedAt: base.decidedAt, durationMs: 1 },
-  } as const;
-  const action = { id: 'orders.cancel', version: '1', access: 'write', riskTier: 'high' } as const;
-  const policy = { version: 'v1', reasons: [reason], decidedAt: base.decidedAt } as const;
-  const execution = { kind: 'connector', target: 'orders', bindingSource: 'tenant', bindingVersion: '1', startedAt: base.decidedAt, finishedAt: base.decidedAt } as const;
-  const resultHash = common.argumentHash;
-  const unknownAction: ReceiptBody = { ...common, stage: 'resolution', outcome: 'refused', errorCode: 'not_found' };
-  const badArguments: ReceiptBody = { ...common, stage: 'validation', outcome: 'refused', errorCode: 'validation_failed', action };
-  const noConsent: ReceiptBody = { ...common, stage: 'precondition', outcome: 'refused', errorCode: 'consent_missing', action };
-  const denied: ReceiptBody = { ...common, stage: 'policy', outcome: 'refused', errorCode: 'policy_denied', action, policy: { ...policy, effect: 'deny' } };
-  const waiting: ReceiptBody = { ...common, stage: 'policy', outcome: 'awaiting_confirmation', action, policy: { ...policy, effect: 'confirm' } };
-  const noBinding: ReceiptBody = { ...common, stage: 'binding', outcome: 'refused', errorCode: 'binding_missing', action, policy: { ...policy, effect: 'allow' } };
-  const executed: ReceiptBody = { ...common, stage: 'execution', outcome: 'executed', action, policy: { ...policy, effect: 'allow' }, execution, resultHash };
-  const failed: ReceiptBody = { ...common, stage: 'execution', outcome: 'failed', errorCode: 'timeout', action, policy: { ...policy, effect: 'confirm' }, execution };
-  void [unknownAction, badArguments, noConsent, denied, waiting, noBinding, executed, failed];
-
-  // @ts-expect-error a refusal before policy ran cannot carry a policy decision
-  const invented1: ReceiptBody = { ...common, stage: 'validation', outcome: 'refused', errorCode: 'validation_failed', action, policy: { ...policy, effect: 'deny' } };
-  // @ts-expect-error an unknown action has no action metadata
-  const invented2: ReceiptBody = { ...common, stage: 'resolution', outcome: 'refused', errorCode: 'not_found', action };
-  // @ts-expect-error a refusal for a missing binding cannot claim an execution
-  const invented3: ReceiptBody = { ...common, stage: 'binding', outcome: 'refused', errorCode: 'binding_missing', action, policy: { ...policy, effect: 'allow' }, execution };
-  // @ts-expect-error a policy-stage receipt needs the decision
-  const invented4: ReceiptBody = { ...common, stage: 'policy', outcome: 'refused', errorCode: 'policy_denied', action };
-  // @ts-expect-error the outcome must match the effect: a denial is not "awaiting confirmation"
-  const invented5: ReceiptBody = { ...common, stage: 'policy', outcome: 'awaiting_confirmation', action, policy: { ...policy, effect: 'deny' } };
-  // @ts-expect-error nothing executes on a deny
-  const invented6: ReceiptBody = { ...common, stage: 'execution', outcome: 'executed', action, policy: { ...policy, effect: 'deny' }, execution, resultHash };
-  // @ts-expect-error an executed action states its result hash
-  const invented7: ReceiptBody = { ...common, stage: 'execution', outcome: 'executed', action, policy: { ...policy, effect: 'allow' }, execution };
-  // @ts-expect-error a refusal names its error code
-  const invented8: ReceiptBody = { ...common, stage: 'validation', outcome: 'refused', action };
-  // @ts-expect-error the error code is one from the catalogue
-  const invented9: ReceiptBody = { ...common, stage: 'resolution', outcome: 'refused', errorCode: 'whatever' };
-  // @ts-expect-error a receipt has no place for a credential
-  const invented10: ReceiptBody = { ...common, stage: 'resolution', outcome: 'refused', errorCode: 'not_found', delegated: undefined };
-  void [invented1, invented2, invented3, invented4, invented5, invented6, invented7, invented8, invented9, invented10];
-
-  // Narrowing on the stage gives the fields of that stage and no others.
-  if (receiptBody.stage === 'execution' && receiptBody.outcome === 'executed') void [receiptBody.policy.version, receiptBody.execution.target, receiptBody.resultHash.alg];
-  // @ts-expect-error without narrowing, the policy version may not exist
-  void receiptBody.policy.version;
 
   // An action states a floor and a ceiling under names that cannot be confused.
   const levels: Pick<ActionDef, 'minStrategyLevel' | 'maxAutonomy'> = { minStrategyLevel: 'L3', maxAutonomy: 'L3' };

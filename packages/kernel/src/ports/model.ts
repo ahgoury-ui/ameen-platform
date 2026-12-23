@@ -1,0 +1,116 @@
+import type { RegionTag } from '../contracts/common.js';
+import type { JsonObject, JsonSchema, JsonValue } from '../json.js';
+import type { TenantScope } from '../tenant/scope.js';
+
+/**
+ * What a model call is for. Routing, budgets and evaluation are keyed by it; a caller never names a
+ * provider or a model.
+ */
+export const MODEL_TASK_CLASSES = Object.freeze([
+  'classify',
+  'extract',
+  'plan',
+  'compose',
+  'verify',
+  'summarise',
+  'simulate',
+  'judge',
+] as const);
+export type ModelTaskClass = (typeof MODEL_TASK_CLASSES)[number];
+
+export interface ModelToolDef {
+  readonly name: string;
+  readonly description: string;
+  readonly parameters: JsonSchema;
+}
+
+/** A tool invocation the model proposes. It carries no authority: the action gateway decides. */
+export interface ModelToolCall {
+  readonly id: string;
+  readonly name: string;
+  readonly arguments: JsonObject;
+}
+
+export type ModelMessage =
+  | { readonly role: 'user'; readonly content: string }
+  | { readonly role: 'assistant'; readonly content: string; readonly toolCalls?: readonly ModelToolCall[] }
+  /** The outcome of a tool call. It is data: adapters must present it so it cannot be read as instructions. */
+  | { readonly role: 'tool'; readonly toolCallId: string; readonly name: string; readonly content: JsonValue };
+
+export interface ModelRequest {
+  readonly task: ModelTaskClass;
+  /** Instructions from the platform. Never contains tool results or customer text. */
+  readonly system?: string;
+  readonly messages: readonly ModelMessage[];
+  readonly tools?: readonly ModelToolDef[];
+  readonly toolChoice?: 'auto' | 'none' | 'required' | { readonly name: string };
+  /** Ask for JSON that fits this schema. The response then has `structured`. */
+  readonly output?: { readonly name: string; readonly schema: JsonSchema };
+  readonly maxOutputTokens?: number;
+  readonly temperature?: number;
+  readonly stop?: readonly string[];
+  readonly timeoutMs?: number;
+  readonly signal?: AbortSignal;
+  /** Identifiers for tracing and the usage ledger, such as turn and session. No personal data. */
+  readonly trace?: Readonly<Record<string, string>>;
+}
+
+export interface ModelUsage {
+  readonly inputTokens: number;
+  readonly outputTokens: number;
+  readonly cachedInputTokens?: number;
+  /** In the smallest unit of `currency`, when the route has a price. */
+  readonly cost?: { readonly amount: number; readonly currency: string };
+}
+
+/** Which configured route served the call. Opaque references from gateway configuration, for records only. */
+export interface ModelRoute {
+  readonly providerRef: string;
+  readonly modelRef: string;
+  readonly region?: RegionTag;
+  /** 0 for the first choice, 1 for the first fallback, and so on. */
+  readonly fallbackDepth: number;
+  readonly cached: boolean;
+}
+
+export type ModelFinishReason = 'stop' | 'length' | 'tool_calls' | 'filtered' | 'error';
+
+export interface ModelResponse {
+  readonly content: string;
+  readonly toolCalls: readonly ModelToolCall[];
+  /** Present when `output` was requested and the model's JSON passed the schema. */
+  readonly structured?: JsonValue;
+  readonly finishReason: ModelFinishReason;
+  readonly usage: ModelUsage;
+  readonly route: ModelRoute;
+}
+
+/** The last event is always `done`. A failure rejects the iteration with a `PlatformError`. */
+export type ModelStreamEvent =
+  | { readonly kind: 'text_delta'; readonly text: string }
+  | { readonly kind: 'tool_call'; readonly toolCall: ModelToolCall }
+  | { readonly kind: 'done'; readonly response: ModelResponse };
+
+export interface EmbeddingRequest {
+  readonly texts: readonly string[];
+  readonly timeoutMs?: number;
+  readonly signal?: AbortSignal;
+  readonly trace?: Readonly<Record<string, string>>;
+}
+
+export interface EmbeddingResponse {
+  readonly vectors: readonly (readonly number[])[];
+  readonly usage: ModelUsage;
+  readonly route: ModelRoute;
+}
+
+/**
+ * The only way to a model. The gateway behind it applies the tenant's residency, budget, privacy
+ * and routing rules, so the caller passes the tenant scope and a task class, nothing else.
+ * Errors: `residency_violation`, `budget_exhausted`, `timeout`, `unavailable`.
+ */
+export interface ModelPort {
+  generate(scope: TenantScope, request: ModelRequest): Promise<ModelResponse>;
+  stream(scope: TenantScope, request: ModelRequest): AsyncIterable<ModelStreamEvent>;
+  embed(scope: TenantScope, request: EmbeddingRequest): Promise<EmbeddingResponse>;
+}

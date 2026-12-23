@@ -4,7 +4,7 @@ Date: 2026-12-23. Work package: WP00.
 
 ## TypeScript 6.0, not 7
 
-TypeScript 7 is a native compiler and no longer ships the in-process parser API (`ts.createSourceFile`) that the boundary and size checks use. 6.0.3 is the last release that has both that API and the compiler in one package. Moving to 7 means porting `tools/lib/imports.mjs` and `tools/check-size.mjs` to its new API.
+TypeScript 7 is a native compiler and no longer ships the in-process parser API (`ts.createSourceFile`) that the boundary and size checks use. 6.0.3 is the last release that has both that API and the compiler in one package. Moving to 7 means porting `tools/lib/imports.mjs`, `tools/lib/hidden-access.mjs`, `tools/check-boundaries.mjs` and `tools/check-size.mjs` to its new API.
 
 ## Source in development, compiled output in production
 

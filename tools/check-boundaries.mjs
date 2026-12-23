@@ -6,6 +6,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, posix } from 'node:path';
 import ts from 'typescript';
 import { isCodeFile, isTestFile, listFiles, report, rootFromArgs } from './lib/files.mjs';
+import { hiddenAccesses } from './lib/hidden-access.mjs';
 import { importedConstructions, moduleReferences, parse } from './lib/imports.mjs';
 import { isKnownPackage, mayDependOn } from './lib/layers.mjs';
 
@@ -83,6 +84,10 @@ function checkSource(unit, path) {
   for (const { specifier, line } of moduleReferences(source)) {
     const problem = importProblem(unit, path, specifier);
     if (problem) violations.push(`${path}:${line}: ${problem}`);
+  }
+  for (const { kind, name, line } of hiddenAccesses(source)) {
+    if (kind === 'loader') violations.push(`${path}:${line}: indirect module loader ${name}; use import`);
+    else if (!path.startsWith(CRYPTO_DIRECTORY)) violations.push(`${path}:${line}: only ${CRYPTO_DIRECTORY} may use the global crypto object`);
   }
   const mayConstruct = isTestFile(path) || unit.directory === 'packages/server';
   if (mayConstruct) return;

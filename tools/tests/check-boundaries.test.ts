@@ -25,6 +25,10 @@ const REJECTED: [title: string, files: Tree, where: string][] = [
   ['upward import from a .mts file', { 'packages/policy/src/a.mts': "import '@ameen/channels';" }, 'packages/policy/src/a.mts:1'],
   ['upward import from a .mjs file', { 'packages/policy/src/a.mjs': "import '@ameen/channels';" }, 'packages/policy/src/a.mjs:1'],
   ['upward import from a test', { 'packages/store/tests/a.test.ts': "import '@ameen/trust';" }, 'packages/store/tests/a.test.ts:1'],
+  ['same-layer import of storage by trust', { 'packages/trust/src/a.ts': "import '@ameen/store';" }, 'packages/trust/src/a.ts:1'],
+  ['same-layer import of trust by policy', { 'packages/policy/src/a.ts': "import '@ameen/trust';" }, 'packages/policy/src/a.ts:1'],
+  ['same-layer import of the runtime by evals', { 'packages/evals/src/a.ts': "import '@ameen/agent-runtime';" }, 'packages/evals/src/a.ts:1'],
+  ['import of the composition root by channels', { 'packages/channels/src/a.ts': "import '@ameen/server';" }, 'packages/channels/src/a.ts:1'],
   ['same-layer import outside the allowed order', { 'packages/policy/src/a.ts': "import '@ameen/identity';" }, 'packages/policy/src/a.ts:1'],
   ['same-layer import between gateways', { 'packages/action-gateway/src/a.ts': "import '@ameen/model-gateway';" }, 'packages/action-gateway/src/a.ts:1'],
   ['unknown package', { 'packages/server/src/a.ts': "import '@ameen/nonsense';" }, 'packages/server/src/a.ts:1'],
@@ -88,12 +92,13 @@ test('accepts every permitted form together', async (t) => {
       'packages/kernel/src/crypto/hash.ts': "import 'node:crypto';",
       'packages/kernel/src/a.ts': "import './crypto/hash.js';\nimport 'node:async_hooks';",
       'packages/kernel/src/text.ts': "// import '@ameen/server';\nexport const s = \"import '@ameen/server'\";",
-      'packages/trust/src/a.ts': "import '@ameen/kernel';\nimport '@ameen/store';",
-      'packages/trust/tests/a.test.ts': "import { MemoryStore } from '@ameen/store';\nimport '../src/a.js';\nnew MemoryStore();",
+      'packages/trust/src/a.ts': "import '@ameen/kernel';",
+      'packages/evals/src/a.ts': "import '@ameen/kernel';",
+      'packages/evals/tests/a.test.ts': "import { MemoryStore } from '@ameen/store';\nimport '../src/a.js';\nnew MemoryStore();",
       'packages/policy/src/a.ts': "import { PolicyError } from '@ameen/kernel';\nnew PolicyError();",
       'packages/channels/src/a.ts': "import express from 'express';",
       'packages/server/package.json': manifest('server', { dependencies: { express: '5.0.0', '@ameen/store': '0.0.0' } }),
-      'packages/server/src/a.ts': "import { SqliteStore } from '@ameen/store';\nimport 'express';\nimport '@ameen/channels';\nnew SqliteStore();",
+      'packages/server/src/a.ts': "import { SqliteStore } from '@ameen/store';\nimport 'express';\nimport '@ameen/channels';\nimport '@ameen/control-plane';\nnew SqliteStore();",
       'packages/server/dist/a.js': "import 'node:crypto';",
       'apps/widget/src/a.ts': "import '@ameen/kernel';\nimport './b.js';",
     }),
@@ -105,6 +110,10 @@ test('accepts every permitted form together', async (t) => {
 test('refuses to pass a tree that has no packages', async (t) => {
   const { code } = await runTool(TOOL, makeTree(t, { 'README.md': 'empty' }));
   assert.notEqual(code, 0);
+});
+
+test('the composition root is the only same-layer exception', () => {
+  assert.deepEqual({ ...INTRA_LAYER }, { server: ['channels', 'control-plane'] });
 });
 
 test('the dependency table is acyclic and matches the architecture layers', () => {

@@ -20,15 +20,11 @@ export const LAYERS = {
 };
 
 /**
- * The only permitted dependencies inside a layer. Reasons: docs/decisions/0001-dependency-table.md.
+ * The single exception to "downward only": the composition root wires the other edge packages.
+ * See docs/decisions/0001-dependency-table.md.
  * @type {Readonly<Record<string, readonly string[]>>}
  */
 export const INTRA_LAYER = {
-  trust: ['store'],
-  policy: ['store', 'trust'],
-  identity: ['store', 'trust', 'policy'],
-  packs: ['store', 'trust', 'policy'],
-  evals: ['agent-runtime'],
   server: ['channels', 'control-plane'],
 };
 

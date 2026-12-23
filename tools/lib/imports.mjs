@@ -3,8 +3,8 @@ import ts from 'typescript';
 /** @typedef {{ specifier: string, line: number }} ModuleReference */
 /** @typedef {{ name: string, from: string, line: number }} Construction */
 
-/** Calls that load a module named by their first argument. */
-const LOADERS = new Set(['require', 'require.resolve', 'process.getBuiltinModule', 'import.meta.resolve']);
+/** Calls that name a module in their first argument. Indirect loaders are found by hidden-access.mjs. */
+const LOADERS = new Set(['require', 'require.resolve', 'import.meta.resolve']);
 
 /**
  * @param {string} path
@@ -23,19 +23,21 @@ export function lineOf(source, node) {
 }
 
 /**
- * Every module a file names with a string literal: static, type-only and dynamic imports, re-exports, require.
+ * Every module a file names with a string literal: static, type-only and dynamic imports, re-exports, require,
+ * triple-slash references and, in JavaScript files, JSDoc imports.
  * @param {ts.SourceFile} source
  * @returns {ModuleReference[]}
  */
 export function moduleReferences(source) {
-  /** @type {ModuleReference[]} */
-  const found = [];
+  const found = tripleSlashReferences(source);
+  const isJavaScript = /\.[cm]?jsx?$/.test(source.fileName);
   /** @param {ts.Node} node */
   const visit = (node) => {
     const specifier = specifierOf(node);
     if (specifier && ts.isStringLiteralLike(specifier)) {
       found.push({ specifier: specifier.text, line: lineOf(source, specifier) });
     }
+    if (isJavaScript) jsDocOf(node).forEach(visit);
     ts.forEachChild(node, visit);
   };
   visit(source);
@@ -43,11 +45,35 @@ export function moduleReferences(source) {
 }
 
 /**
+ * JSDoc comments attached to a node, which forEachChild does not visit.
+ * @param {ts.Node} node
+ * @returns {readonly ts.Node[]}
+ */
+function jsDocOf(node) {
+  return 'jsDoc' in node && Array.isArray(node.jsDoc) ? node.jsDoc : [];
+}
+
+/**
+ * @param {ts.SourceFile} source
+ * @returns {ModuleReference[]}
+ */
+function tripleSlashReferences(source) {
+  /** @param {number} position */
+  const lineAt = (position) => source.getLineAndCharacterOfPosition(position).line + 1;
+  const paths = source.referencedFiles.map(({ fileName, pos }) => {
+    const path = fileName.replaceAll('\\', '/');
+    return { specifier: /^(\.{0,2}\/|[a-z]:)/i.test(path) ? path : `./${path}`, line: lineAt(pos) };
+  });
+  const types = source.typeReferenceDirectives.map(({ fileName, pos }) => ({ specifier: fileName, line: lineAt(pos) }));
+  return [...paths, ...types];
+}
+
+/**
  * @param {ts.Node} node
  * @returns {ts.Node | undefined}
  */
 function specifierOf(node) {
-  if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) return node.moduleSpecifier;
+  if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node) || ts.isJSDocImportTag(node)) return node.moduleSpecifier;
   if (ts.isExternalModuleReference(node)) return node.expression;
   if (ts.isImportTypeNode(node)) return ts.isLiteralTypeNode(node.argument) ? node.argument.literal : undefined;
   if (!ts.isCallExpression(node)) return undefined;

@@ -5,29 +5,39 @@
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { isTestFile, listFiles, report, rootFromArgs } from './lib/files.mjs';
-import { FORBIDDEN_CLAIMS, INDUSTRY_WORDS } from './lib/banned-words.mjs';
+import {
+  FORBIDDEN_CLAIMS,
+  INDUSTRY_WORDS,
+  JOINED_NOUNS,
+  SEPARATOR,
+  STEMS_ANYWHERE,
+  STEMS_BEFORE_NOUN,
+} from './lib/banned-words.mjs';
+import { isTestFile, listRepositoryFiles, report, rootFromArgs } from './lib/files.mjs';
 
 /** The plan quotes the forbidden claims; the list and its test must spell them out. */
-const CLAIMS_EXEMPT = /^(docs\/plan\/|tools\/lib\/banned-words\.mjs$|tools\/tests\/check-banned-words\.test\.ts$)/;
+const CLAIMS_EXEMPT = /^(docs\/plan\/|tools\/lib\/banned-words\.mjs$|tools\/tests\/check-banned-words(-scope)?\.test\.ts$)/;
 
-/** What may separate the words of one term: spaces, line breaks, dashes, comment markers. */
-const SEPARATOR = '[\\s_*/#>\\u2010-\\u2015-]*';
+/** Formats that hold no readable text. Every other file is scanned, whatever bytes it contains. */
+const BINARY = /\.(png|jpe?g|gif|webp|avif|ico|bmp|woff2?|ttf|otf|eot|pdf|zip|gz|tgz|wasm|mp[34]|webm|wav|ogg|docx|xlsx|pptx)$/i;
 
 /** @typedef {{ term: string, pattern: RegExp }} Rule */
 
 /**
  * @param {string} term
- * @param {string} suffix
+ * @param {string} pattern matched as a whole word, ignoring case
  * @returns {Rule}
  */
-function rule(term, suffix) {
-  const words = term.split(/[\s-]/).join(SEPARATOR);
-  return { term, pattern: new RegExp(`(?<![a-z])${words}${suffix}(?![a-z])`, 'gi') };
+function rule(term, pattern) {
+  return { term, pattern: new RegExp(`(?<![a-z])(?:${pattern})(?![a-z])`, 'gi') };
 }
 
-const industryRules = INDUSTRY_WORDS.map((term) => rule(term, '(?:e?s)?'));
-const claimRules = FORBIDDEN_CLAIMS.map((term) => rule(term, ''));
+const industryRules = [
+  ...INDUSTRY_WORDS.map((term) => rule(term, `${term.replaceAll(' ', `${SEPARATOR}*`)}(?:e?s)?`)),
+  ...STEMS_ANYWHERE.map((term) => ({ term, pattern: new RegExp(term, 'gi') })),
+  ...STEMS_BEFORE_NOUN.map((term) => rule(term, `[a-z]*${term}(?:${JOINED_NOUNS.join('|')})s?`)),
+];
+const claimRules = FORBIDDEN_CLAIMS.map(({ term, pattern }) => rule(term, pattern));
 
 /**
  * Separates the words of camelCase identifiers. Line breaks are kept, so line numbers stay true.
@@ -63,7 +73,7 @@ function rulesFor(path) {
 }
 
 const root = rootFromArgs();
-const files = listFiles(root);
+const files = listRepositoryFiles(root);
 /** @type {string[]} */
 const violations = files.length === 0 ? ['.:0: no files found; nothing was checked'] : [];
 /** @type {Set<string>} */
@@ -77,9 +87,10 @@ for (const file of files) {
     seenPaths.add(path);
     for (const { term } of findTerms(segment, rulesFor(path))) violations.push(`${path}:0: ${term}`);
   }
-  const content = readFileSync(join(root, file));
-  if (content.includes(0)) continue; // binary
-  for (const { term, line } of findTerms(content.toString('utf8'), rulesFor(file))) {
+  if (BINARY.test(file)) continue;
+  // Without its NUL bytes, UTF-16 text reads like any other.
+  const text = readFileSync(join(root, file), 'utf8').replaceAll('\0', '');
+  for (const { term, line } of findTerms(text, rulesFor(file))) {
     violations.push(`${file}:${line}: ${term}`);
   }
 }

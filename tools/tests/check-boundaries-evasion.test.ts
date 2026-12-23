@@ -110,3 +110,29 @@ test('accepts references and JSDoc imports that obey the rules', async (t) => {
   const { code, output } = await runTool(TOOL, makeTree(t, files));
   assert.equal(code, 0, output);
 });
+
+const WEB_CRYPTO = 'crypto.randomUUID();\nwindow.crypto.getRandomValues(new Uint8Array(16));';
+
+for (const app of ['widget', 'console']) {
+  test(`accepts the browser's global crypto object in apps/${app}`, async (t) => {
+    const { code, output } = await runTool(TOOL, makeTree(t, tree(WEB_CRYPTO, `apps/${app}/src/a.ts`)));
+    assert.equal(code, 0, output);
+  });
+
+  for (const specifier of ['node:crypto', 'crypto']) {
+    test(`rejects importing ${specifier} in apps/${app}`, async (t) => {
+      const { code, output } = await runTool(TOOL, makeTree(t, tree(`import '${specifier}';`, `apps/${app}/src/a.ts`)));
+      assert.equal(code, 1, output);
+      assert.match(output, new RegExp(`apps/${app}/src/a\\.ts:1: only packages/kernel/src/crypto/ may import node:crypto`));
+    });
+  }
+}
+
+for (const path of ['packages/kernel/src/a.ts', 'packages/trust/tests/a.test.ts', 'packs/generic/hooks/a.ts']) {
+  test(`rejects the global crypto object in ${path}`, async (t) => {
+    const { code, output } = await runTool(TOOL, makeTree(t, tree(WEB_CRYPTO, path)));
+    assert.equal(code, 1, output);
+    assert.ok(output.includes(`${path}:1: only packages/kernel/src/crypto/ may use the global crypto object`), output);
+    assert.match(output, /: 2 violations/);
+  });
+}

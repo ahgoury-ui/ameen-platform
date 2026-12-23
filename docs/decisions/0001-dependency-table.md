@@ -21,7 +21,7 @@ The table is data in `tools/lib/layers.mjs`. Changing it needs a new decision re
 - `node:crypto` and the global `crypto` object only under `packages/kernel/src/crypto/`, **with no exemption for tests**: a test that needs a hash uses the crypto registry, so it also exercises it. Names are resolved, so a local variable or an import called `crypto` is accepted;
 - no indirect module loader: `createRequire`, `getBuiltinModule`, `module.require`, or `require` used as a value;
 - `express` only in `server` and `channels`;
-- the same public-entry, crypto, loader and HTTP rules for `apps/` and `packs/`. Apps and packs may use any package;
+- the same public-entry, `node:crypto`, loader and HTTP rules for `apps/` and `packs/`, which may use any package. `packs/` also follows the global `crypto` rule. **`apps/` is exempt from that one rule:** apps run in the browser, where the kernel's registry cannot run because it is built on `node:crypto`, so the browser's own `crypto` is the only sound source of randomness;
 - every directory under `packages/` must be in the table.
 
 ## Only `server` constructs concrete adapters

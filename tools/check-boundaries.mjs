@@ -85,9 +85,11 @@ function checkSource(unit, path) {
     const problem = importProblem(unit, path, specifier);
     if (problem) violations.push(`${path}:${line}: ${problem}`);
   }
+  // Browser code has no other source of randomness: the kernel registry is built on node:crypto.
+  const mayUseWebCrypto = unit.kind === 'apps' || path.startsWith(CRYPTO_DIRECTORY);
   for (const { kind, name, line } of hiddenAccesses(source)) {
     if (kind === 'loader') violations.push(`${path}:${line}: indirect module loader ${name}; use import`);
-    else if (!path.startsWith(CRYPTO_DIRECTORY)) violations.push(`${path}:${line}: only ${CRYPTO_DIRECTORY} may use the global crypto object`);
+    else if (!mayUseWebCrypto) violations.push(`${path}:${line}: only ${CRYPTO_DIRECTORY} may use the global crypto object`);
   }
   const mayConstruct = isTestFile(path) || unit.directory === 'packages/server';
   if (mayConstruct) return;

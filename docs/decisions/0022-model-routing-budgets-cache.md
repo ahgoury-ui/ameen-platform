@@ -43,7 +43,7 @@ Every refusal is a `model.refused` entry in the tenant's ledger, or in the platf
 
 ## Response cache
 
-Off unless the operator lists tasks and the tenant's settings say `cache: true`. Never for calls with tools. The key is a SHA-256 of the tenant, the route, the provider's address and version, and the whole anonymised call; the value is the anonymised answer. Two customers who ask the same with different personal values share an entry, and each gets their own values back. An answer in which personal data is found outside the placeholders is not kept. For tenants without anonymisation a call or answer in which personal data is found is not kept.
+Off unless the operator lists tasks in `cache.tasks` and the settings that hold for the tenant say `cache: true`. The cache is under the ceiling too: with `cache: false` in `defaults` or `tenants.<id>` a tenant cannot switch it on; where the operator says `true` or nothing, the tenant decides. Never for calls with tools. The key is a SHA-256 of the tenant, the route, the provider's address and version, and the whole anonymised call; the value is the anonymised answer. Two customers who ask the same with different personal values share an entry, and each gets their own values back. An answer in which personal data is found outside the placeholders is not kept. For tenants without anonymisation a call or answer in which personal data is found is not kept.
 
 ## Output caps
 
@@ -55,6 +55,8 @@ The smallest of: the request, the tenant's cap for the task, the tenant's cap, t
 - A cache hit costs nothing against the budget.
 - Names in free text are not found (0023), so they can stand in a cached answer. It is only ever given to the same tenant, for the same anonymised question.
 - The input part of a reservation counts bytes. A provider that adds long instructions of its own for tools can truly count more than that; the excess shows as `over_bound`.
+- A provider that leaves out the output count is charged the whole reservation, and each such call writes one `model.usage_anomaly` entry to the ledger. Behind a busy route that is many entries; the provider's adapter or server should be corrected.
+- A connection that breaks while the answer is read counts as sent, whatever the error is called, so its reservation stays.
 
 ## Left open
 

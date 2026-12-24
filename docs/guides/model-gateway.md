@@ -46,7 +46,7 @@ Offline, as with `MODEL_PROVIDER=mock`: `config: offlineGatewayConfig(region)`, 
 
 ## What a tenant decides
 
-`gateway.settings.put(scope, settings, { by, ifVersion })` needs `models.manage` and is recorded in the ledger. Settings: `allowedRoutes`, `budgets` (or `"unlimited"`), `maxOutputTokens`, `maxOutputBytes`, `taskOutputTokens`, `cache`, `personalFields`. All of these take away from what the operator gave: fewer routes, lower budgets, lower caps. `"*"` and `"unlimited"` mean everything the operator allows, a higher number changes nothing, and `budgets.timeZone` is refused. `get` returns what holds (`settings`) and what the tenant wrote (`own`).
+`gateway.settings.put(scope, settings, { by, ifVersion })` needs `models.manage` and is recorded in the ledger. Settings: `allowedRoutes`, `budgets` (or `"unlimited"`), `maxOutputTokens`, `maxOutputBytes`, `taskOutputTokens`, `cache`, `personalFields`. All of these take away from what the operator gave: fewer routes, lower budgets, lower caps. `"*"` and `"unlimited"` mean everything the operator allows, a higher number changes nothing, `cache: false` switches the response cache off, `cache: true` does not switch it on where the operator said `false`, and `budgets.timeZone` is refused. `get` returns what holds (`settings`) and what the tenant wrote (`own`).
 
 ## What happens to a call
 
@@ -69,10 +69,12 @@ Offline, as with `MODEL_PROVIDER=mock`: `config: offlineGatewayConfig(region)`, 
 
 **For callers**
 
-- **Fields in tool data** are personal when a word of their name says so (`name`, `recipient`, `address`, `phone`, `account`, `birth`, …; the rule and the list are in decision 0023). This holds in results that are JSON text too. A tool definition can be exact: `personalFields: ['seat']` adds fields, `plainFields: ['balance', 'productName']` says that a field holds nothing personal, so its numbers reach the model as they are. Neither the tenant nor a tool can take away what the operator or the tenant added.
-- **Numbers of nine digits or more** reach the model as placeholders: balances in minor units, times in milliseconds, long order numbers. The model cannot compare or add them. Declare such a field in `plainFields`, or give the tool's result a shorter form.
+- **Fields in tool data** are personal when a word of their name says so (`name`, `recipient`, `address`, `phone`, `account`, `birth`, …; the rule and the list are in decision 0023). This holds in results that are JSON text too. A tool definition can be exact: `personalFields: ['seat']` adds fields, `plainFields: ['balance', 'productName']` says that a field holds nothing personal, so its numbers reach the model as they are (except one with the check digit of a payment card). Neither the tenant nor a tool can take away what the operator or the tenant added.
+- **Numbers of nine digits or more** reach the model as placeholders: balances in minor units, times in milliseconds, long order numbers. The model cannot compare or add them. Declare such a field in `plainFields`, or give the tool's result a shorter form. JSON numbers with a fraction are left alone. In text, short groups with only spaces between them (`sizes 38 40 42 44 46`) look like a phone number and are replaced: return a JSON list, or use commas.
 - Tool-call arguments are an object and nothing more: they are **not** checked against the tool's schema here. The action gateway does that.
-- Give the names you know: `personalValues: [customer.name]`. Names in free text have no form to find them by. See decision 0023 for what is and is not found.
+- Give the names you know: `personalValues: [customer.name]`, as full names of at least two characters (`personal_value_too_short` otherwise). Names in free text have no form to find them by. The whole value is replaced everywhere; its single words only in messages and tool data.
+- **Instructions stay as written.** The system text, tool descriptions and schemas are changed only by what has the form of personal data and by whole `personalValues`, never by what a tool returned. A field such as `name` or `owner` is replaced where it stands and not looked for elsewhere; `fullName`, `firstName`, `surname`, `address`, fields in `personalFields` and long numbers are looked for in messages and tool data too.
+- Return one JSON value from a tool, not a line for each object: only a whole JSON value is read by its field names. See decision 0023 for what is and is not found.
 - A stream may fail after it has given some text; it is then not repeated. With `output`, a stream gives no text, only the checked result in `done`. If `done` has `finishReason: 'filtered'`, discard the text shown before.
 - `finishReason: 'length'`: the answer was cut; there are no tool calls and no `structured`.
 - Output schemas may use `type`, `properties`, `required`, `additionalProperties`, `items`, `enum`, `const`, `anyOf`, lengths, counts, bounds and annotations. Not `pattern`, `$ref`, `oneOf` or `allOf`.

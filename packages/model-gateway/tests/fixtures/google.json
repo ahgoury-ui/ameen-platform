@@ -1,0 +1,716 @@
+{
+  "provider": {
+    "kind": "google",
+    "endpoint": "https://google.example/v1beta",
+    "credentialRef": "env:KEY"
+  },
+  "cases": [
+    {
+      "name": "chat",
+      "origin": "written by hand from knowledge of the published documentation, not recorded from a live service",
+      "request": "chat",
+      "sent": {
+        "path": "/v1beta/models/example-model:generateContent",
+        "headers": {
+          "content-type": "application/json",
+          "x-goog-api-key": "{key}"
+        },
+        "body": {
+          "contents": [
+            {
+              "role": "user",
+              "parts": [
+                {
+                  "text": "Hello"
+                }
+              ]
+            }
+          ],
+          "systemInstruction": {
+            "parts": [
+              {
+                "text": "Be brief."
+              }
+            ]
+          },
+          "generationConfig": {
+            "maxOutputTokens": 100,
+            "temperature": 0.2,
+            "stopSequences": [
+              "END"
+            ]
+          }
+        }
+      },
+      "reply": {
+        "candidates": [
+          {
+            "content": {
+              "role": "model",
+              "parts": [
+                {
+                  "text": "a note",
+                  "thought": true
+                },
+                {
+                  "text": "Hi there"
+                }
+              ]
+            },
+            "finishReason": "STOP",
+            "index": 0
+          }
+        ],
+        "usageMetadata": {
+          "promptTokenCount": 20,
+          "candidatesTokenCount": 3,
+          "thoughtsTokenCount": 1,
+          "totalTokenCount": 24
+        }
+      },
+      "result": {
+        "content": "Hi there",
+        "toolCalls": [],
+        "finishReason": "stop",
+        "usage": {
+          "inputTokens": 20,
+          "outputTokens": 4
+        }
+      }
+    },
+    {
+      "name": "tools",
+      "origin": "written by hand from knowledge of the published documentation, not recorded from a live service",
+      "request": "tools",
+      "sent": {
+        "path": "/v1beta/models/example-model:generateContent",
+        "headers": {
+          "content-type": "application/json",
+          "x-goog-api-key": "{key}"
+        },
+        "body": {
+          "contents": [
+            {
+              "role": "user",
+              "parts": [
+                {
+                  "text": "Where are orders A1 and A2?"
+                }
+              ]
+            },
+            {
+              "role": "model",
+              "parts": [
+                {
+                  "functionCall": {
+                    "name": "orders_lookup",
+                    "args": {
+                      "order": "A1"
+                    }
+                  }
+                },
+                {
+                  "functionCall": {
+                    "name": "orders_lookup",
+                    "args": {
+                      "order": "A2"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "parts": [
+                {
+                  "functionResponse": {
+                    "name": "orders_lookup",
+                    "response": {
+                      "result": {
+                        "state": "sent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "functionResponse": {
+                    "name": "orders_lookup",
+                    "response": {
+                      "result": "not found"
+                    }
+                  }
+                }
+              ]
+            }
+          ],
+          "tools": [
+            {
+              "functionDeclarations": [
+                {
+                  "name": "orders_lookup",
+                  "description": "Finds an order",
+                  "parametersJsonSchema": {
+                    "type": "object",
+                    "properties": {
+                      "order": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "order"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              ]
+            }
+          ],
+          "toolConfig": {
+            "functionCallingConfig": {
+              "mode": "AUTO"
+            }
+          },
+          "generationConfig": {
+            "maxOutputTokens": 100
+          }
+        }
+      },
+      "reply": {
+        "candidates": [
+          {
+            "content": {
+              "role": "model",
+              "parts": [
+                {
+                  "text": "Looking again."
+                },
+                {
+                  "functionCall": {
+                    "name": "orders_lookup",
+                    "args": {
+                      "order": "A3"
+                    }
+                  }
+                }
+              ]
+            },
+            "finishReason": "STOP",
+            "index": 0
+          }
+        ],
+        "usageMetadata": {
+          "promptTokenCount": 20,
+          "candidatesTokenCount": 3,
+          "thoughtsTokenCount": 1,
+          "totalTokenCount": 24
+        }
+      },
+      "result": {
+        "content": "Looking again.",
+        "toolCalls": [
+          {
+            "name": "orders.lookup",
+            "arguments": {
+              "order": "A3"
+            }
+          }
+        ],
+        "finishReason": "tool_calls",
+        "usage": {
+          "inputTokens": 20,
+          "outputTokens": 4
+        }
+      }
+    },
+    {
+      "name": "schema",
+      "origin": "written by hand from knowledge of the published documentation, not recorded from a live service",
+      "request": "schema",
+      "sent": {
+        "path": "/v1beta/models/example-model:generateContent",
+        "headers": {
+          "content-type": "application/json",
+          "x-goog-api-key": "{key}"
+        },
+        "body": {
+          "contents": [
+            {
+              "role": "user",
+              "parts": [
+                {
+                  "text": "Where is my parcel?"
+                }
+              ]
+            }
+          ],
+          "generationConfig": {
+            "maxOutputTokens": 100,
+            "responseMimeType": "application/json",
+            "responseJsonSchema": {
+              "type": "object",
+              "properties": {
+                "intent": {
+                  "type": "string",
+                  "enum": [
+                    "track",
+                    "cancel"
+                  ]
+                },
+                "sure": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "intent",
+                "sure"
+              ],
+              "additionalProperties": false
+            }
+          }
+        }
+      },
+      "reply": {
+        "candidates": [
+          {
+            "content": {
+              "role": "model",
+              "parts": [
+                {
+                  "text": "{\"intent\":\"track\",\"sure\":true}"
+                }
+              ]
+            },
+            "finishReason": "STOP",
+            "index": 0
+          }
+        ],
+        "usageMetadata": {
+          "promptTokenCount": 20,
+          "candidatesTokenCount": 3,
+          "thoughtsTokenCount": 1,
+          "totalTokenCount": 24
+        }
+      },
+      "result": {
+        "content": "{\"intent\":\"track\",\"sure\":true}",
+        "structured": {
+          "intent": "track",
+          "sure": true
+        },
+        "toolCalls": [],
+        "finishReason": "stop",
+        "usage": {
+          "inputTokens": 20,
+          "outputTokens": 4
+        }
+      }
+    },
+    {
+      "name": "chat stream",
+      "origin": "written by hand from knowledge of the published documentation, not recorded from a live service",
+      "request": "chat",
+      "sent": {
+        "path": "/v1beta/models/example-model:streamGenerateContent?alt=sse",
+        "headers": {
+          "content-type": "application/json",
+          "x-goog-api-key": "{key}"
+        },
+        "body": {
+          "contents": [
+            {
+              "role": "user",
+              "parts": [
+                {
+                  "text": "Hello"
+                }
+              ]
+            }
+          ],
+          "systemInstruction": {
+            "parts": [
+              {
+                "text": "Be brief."
+              }
+            ]
+          },
+          "generationConfig": {
+            "maxOutputTokens": 100,
+            "temperature": 0.2,
+            "stopSequences": [
+              "END"
+            ]
+          }
+        }
+      },
+      "stream": [
+        "data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"Hi \"}]},\"index\":0}]}\n\n",
+        "data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"there\"}]},\"finishReason\":\"STOP\",\"index\":0}],\"usageMetadata\":{\"promptTokenCount\":20,\"candidatesTokenCount\":3,\"thoughtsTokenCount\":1,\"totalTokenCount\":24}}\n\n"
+      ],
+      "result": {
+        "content": "Hi there",
+        "toolCalls": [],
+        "finishReason": "stop",
+        "usage": {
+          "inputTokens": 20,
+          "outputTokens": 4
+        }
+      }
+    },
+    {
+      "name": "tools stream",
+      "origin": "written by hand from knowledge of the published documentation, not recorded from a live service",
+      "request": "tools",
+      "sent": {
+        "path": "/v1beta/models/example-model:streamGenerateContent?alt=sse",
+        "headers": {
+          "content-type": "application/json",
+          "x-goog-api-key": "{key}"
+        },
+        "body": {
+          "contents": [
+            {
+              "role": "user",
+              "parts": [
+                {
+                  "text": "Where are orders A1 and A2?"
+                }
+              ]
+            },
+            {
+              "role": "model",
+              "parts": [
+                {
+                  "functionCall": {
+                    "name": "orders_lookup",
+                    "args": {
+                      "order": "A1"
+                    }
+                  }
+                },
+                {
+                  "functionCall": {
+                    "name": "orders_lookup",
+                    "args": {
+                      "order": "A2"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "parts": [
+                {
+                  "functionResponse": {
+                    "name": "orders_lookup",
+                    "response": {
+                      "result": {
+                        "state": "sent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "functionResponse": {
+                    "name": "orders_lookup",
+                    "response": {
+                      "result": "not found"
+                    }
+                  }
+                }
+              ]
+            }
+          ],
+          "tools": [
+            {
+              "functionDeclarations": [
+                {
+                  "name": "orders_lookup",
+                  "description": "Finds an order",
+                  "parametersJsonSchema": {
+                    "type": "object",
+                    "properties": {
+                      "order": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "order"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              ]
+            }
+          ],
+          "toolConfig": {
+            "functionCallingConfig": {
+              "mode": "AUTO"
+            }
+          },
+          "generationConfig": {
+            "maxOutputTokens": 100
+          }
+        }
+      },
+      "stream": [
+        "data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"Looking again.\"}]},\"index\":0}]}\n\n",
+        "data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"orders_lookup\",\"args\":{\"order\":\"A3\"}}}]},\"finishReason\":\"STOP\",\"index\":0}],\"usageMetadata\":{\"promptTokenCount\":20,\"candidatesTokenCount\":3,\"thoughtsTokenCount\":1,\"totalTokenCount\":24}}\n\n"
+      ],
+      "result": {
+        "content": "Looking again.",
+        "toolCalls": [
+          {
+            "name": "orders.lookup",
+            "arguments": {
+              "order": "A3"
+            }
+          }
+        ],
+        "finishReason": "tool_calls",
+        "usage": {
+          "inputTokens": 20,
+          "outputTokens": 4
+        }
+      }
+    },
+    {
+      "name": "cut off",
+      "origin": "written by hand from knowledge of the published documentation, not recorded from a live service",
+      "request": "chat",
+      "sent": {
+        "path": "/v1beta/models/example-model:generateContent",
+        "headers": {
+          "content-type": "application/json",
+          "x-goog-api-key": "{key}"
+        },
+        "body": {
+          "contents": [
+            {
+              "role": "user",
+              "parts": [
+                {
+                  "text": "Hello"
+                }
+              ]
+            }
+          ],
+          "systemInstruction": {
+            "parts": [
+              {
+                "text": "Be brief."
+              }
+            ]
+          },
+          "generationConfig": {
+            "maxOutputTokens": 100,
+            "temperature": 0.2,
+            "stopSequences": [
+              "END"
+            ]
+          }
+        }
+      },
+      "reply": {
+        "candidates": [
+          {
+            "content": {
+              "role": "model",
+              "parts": [
+                {
+                  "text": "Hi there"
+                }
+              ]
+            },
+            "finishReason": "MAX_TOKENS",
+            "index": 0
+          }
+        ],
+        "usageMetadata": {
+          "promptTokenCount": 20,
+          "candidatesTokenCount": 3,
+          "thoughtsTokenCount": 1,
+          "totalTokenCount": 24
+        }
+      },
+      "result": {
+        "content": "Hi there",
+        "toolCalls": [],
+        "finishReason": "length",
+        "usage": {
+          "inputTokens": 20,
+          "outputTokens": 4
+        }
+      }
+    },
+    {
+      "name": "filtered",
+      "origin": "written by hand from knowledge of the published documentation, not recorded from a live service",
+      "request": "chat",
+      "sent": {
+        "path": "/v1beta/models/example-model:generateContent",
+        "headers": {
+          "content-type": "application/json",
+          "x-goog-api-key": "{key}"
+        },
+        "body": {
+          "contents": [
+            {
+              "role": "user",
+              "parts": [
+                {
+                  "text": "Hello"
+                }
+              ]
+            }
+          ],
+          "systemInstruction": {
+            "parts": [
+              {
+                "text": "Be brief."
+              }
+            ]
+          },
+          "generationConfig": {
+            "maxOutputTokens": 100,
+            "temperature": 0.2,
+            "stopSequences": [
+              "END"
+            ]
+          }
+        }
+      },
+      "reply": {
+        "promptFeedback": {
+          "blockReason": "SAFETY"
+        },
+        "usageMetadata": {
+          "promptTokenCount": 20,
+          "candidatesTokenCount": 3,
+          "thoughtsTokenCount": 1,
+          "totalTokenCount": 24
+        }
+      },
+      "result": {
+        "content": "",
+        "toolCalls": [],
+        "finishReason": "filtered",
+        "usage": {
+          "inputTokens": 20,
+          "outputTokens": 4
+        }
+      }
+    }
+  ],
+  "embedding": {
+    "origin": "written by hand from knowledge of the published documentation, not recorded from a live service",
+    "texts": [
+      "one",
+      "two"
+    ],
+    "sent": {
+      "path": "/v1beta/models/example-model:batchEmbedContents",
+      "headers": {
+        "content-type": "application/json",
+        "x-goog-api-key": "{key}"
+      },
+      "body": {
+        "requests": [
+          {
+            "model": "models/example-model",
+            "content": {
+              "parts": [
+                {
+                  "text": "one"
+                }
+              ]
+            }
+          },
+          {
+            "model": "models/example-model",
+            "content": {
+              "parts": [
+                {
+                  "text": "two"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "reply": {
+      "embeddings": [
+        {
+          "values": [
+            0.25,
+            0
+          ]
+        },
+        {
+          "values": [
+            0.5,
+            1
+          ]
+        }
+      ]
+    },
+    "vectors": [
+      [
+        0.25,
+        0
+      ],
+      [
+        0.5,
+        1
+      ]
+    ]
+  },
+  "errorBody": {
+    "error": {
+      "code": 0,
+      "message": "the prompt was: {key}",
+      "status": "X"
+    }
+  },
+  "errors": [
+    {
+      "name": "refused key",
+      "status": 401,
+      "code": "credential_missing",
+      "reason": "credential_refused",
+      "sends": 2
+    },
+    {
+      "name": "busy",
+      "status": 429,
+      "headers": {
+        "retry-after": "7"
+      },
+      "code": "rate_limited",
+      "reason": "provider_rate_limited",
+      "sends": 1
+    },
+    {
+      "name": "bad request",
+      "status": 400,
+      "code": "validation_failed",
+      "reason": "provider_refused_request",
+      "sends": 1
+    },
+    {
+      "name": "server error",
+      "status": 500,
+      "code": "unavailable",
+      "reason": "provider_unavailable",
+      "sends": 1
+    },
+    {
+      "name": "gateway timeout",
+      "status": 504,
+      "code": "timeout",
+      "reason": "provider_timeout",
+      "sends": 1
+    }
+  ]
+}

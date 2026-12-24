@@ -226,12 +226,17 @@ END $$;
 -- One page of what was committed between two snapshots (docs/decisions/0008): rows of transactions
 -- that began after the first, and of those that were still running then, as far as the second can
 -- see them. Rows restored from another server, whose transaction numbers are ahead, are not among
--- them. The page is cut before the names are compared, so that a call reads p_limit rows at most
+-- them. The page is cut before the names are compared, so that a call reads about p_limit rows
 -- however few match. The last row of a full page is returned in any case, to go on from.
+-- That needs the index in its order. The planner cannot judge the row-level security condition,
+-- expects fewer rows than the page has room for, and would rather read and sort everything that
+-- changed: so other ways are switched off here. They then look so expensive that it would compile
+-- each query to machine code, which takes longer than running it: hence jit.
 -- accept: crosses tenants to find streams that grew, returns identifiers only, refuses outside the platform scope
 CREATE FUNCTION changed_streams(p_since pg_snapshot, p_through pg_snapshot, p_from text[], p_until text[], p_limit integer, p_position xid8, p_stream text, p_tenant text)
 RETURNS TABLE (changed_tenant text, changed_stream text, changed_sequence bigint, changed_position xid8, changed_wanted boolean, changed_place bigint)
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = ameen, pg_temp AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = ameen, pg_temp
+  SET enable_seqscan = off SET enable_bitmapscan = off SET enable_sort = off SET jit = off AS $$
 DECLARE
   began_after xid8 := pg_snapshot_xmax(p_since);
   latest xid8 := pg_snapshot_xmax(p_through);

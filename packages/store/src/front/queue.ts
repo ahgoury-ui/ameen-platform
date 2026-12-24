@@ -9,6 +9,15 @@ import { WaitingRoom, type Room } from './waiting.js';
 const SLICE_MS = 5;
 let turnStarted: number | undefined;
 
+/** When this turn began to do work. It ends when the event loop comes round to its immediates. */
+function turn(now: number): number {
+  if (turnStarted === undefined) {
+    turnStarted = now;
+    setImmediate(() => (turnStarted = undefined)).unref();
+  }
+  return turnStarted;
+}
+
 /**
  * To be awaited before a piece of synchronous work. When this process has not come round to its
  * timers and sockets for a while, it does so first. One immediate is not enough: it may run in the
@@ -17,11 +26,12 @@ let turnStarted: number | undefined;
  */
 export function giveWay(): Promise<void> | undefined {
   const now = performance.now();
-  if (turnStarted === undefined) {
-    turnStarted = now;
-    setImmediate(() => (turnStarted = undefined)).unref();
-  }
-  return now - turnStarted > SLICE_MS ? new Promise((resolve) => setImmediate(() => setImmediate(resolve))) : undefined;
+  if (now - turn(now) <= SLICE_MS) return undefined;
+  return new Promise((resolve) => setImmediate(() => setImmediate(() => {
+    // What the caller does next counts from here, or a second long piece could follow it directly.
+    turn(performance.now());
+    resolve();
+  })));
 }
 
 interface Call {

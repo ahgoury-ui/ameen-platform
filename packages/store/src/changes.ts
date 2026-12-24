@@ -82,7 +82,10 @@ export class ChangeFeed {
   /** The last look left something to report. */
   #more = false;
   #looking: Promise<void> | undefined;
+  /** Woken since the last look started. */
   #again = false;
+  /** Woken during a report of several looks, which may have passed what the wake-up was about. */
+  #afterReport = false;
   #degraded = false;
   /** When the last look started. */
   #started = Number.NEGATIVE_INFINITY;
@@ -218,11 +221,10 @@ export class ChangeFeed {
     // Nobody is owed what happened while nobody was there.
     if (this.#watchers.size === 0 && entries.length === 0) [this.#cursor, this.#more] = [undefined, false];
     const early = this.#more ? this.#joiners.length : 0;
-    if (!this.#more) {
-      // What happens from now on, and whoever arrives, is for the looks after this one and its sequels.
-      this.#again = false;
-      this.#joining.push(...this.#joiners.splice(0));
-    }
+    this.#afterReport = this.#more && (this.#afterReport || this.#again);
+    // What happens from now on, and whoever arrives, is for the looks after this one and its sequels.
+    this.#again = false;
+    if (!this.#more) this.#joining.push(...this.#joiners.splice(0));
     try {
       const { cursor, heads, grown, more, resync } = await this.#source.look(this.#cursor, entries.map((entry) => entry.key), withoutCovered([...this.#watchers].map((watcher) => watcher.prefix)));
       if (this.#closed) throw closed();
@@ -238,6 +240,7 @@ export class ChangeFeed {
     // stream this look did not ask for. And what a subscriber failed to read is not reported again.
     for (const { pumps } of this.#pumps.values()) for (const pump of pumps) if (pump.stalled || !asked.has(pump)) pump.signal();
     if (this.#more) return;
+    this.#again ||= this.#afterReport;
     for (const joiner of this.#joining.splice(0)) {
       this.#watchers.add(joiner);
       joiner.resolve();

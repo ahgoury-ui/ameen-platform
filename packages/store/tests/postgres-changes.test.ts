@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, afterEach, beforeEach, test } from 'node:test';
 import { ErrorCodes, platformScope, systemClock, tenantScope, type ChangeNotice } from '@ameen/kernel';
+import type pg from 'pg';
 import { eventually, settle } from '../src/conformance/harness.js';
 import { PostgresDatabase } from '../src/postgres/database.js';
 import { clear, connect, createDatabase, letGo, query, recordQueries, storeOpener, waitFor, withPostgres, type TestDatabase } from './postgres-admin.js';
@@ -69,6 +70,28 @@ function openRaw(database: TestDatabase, extra: { resyncMs?: number } = {}): Pos
   return new PostgresDatabase({ url: database.service, poolSize: 1, clock: systemClock, pollMs: 1000, statementTimeoutMs: 30_000, room: { calls: 10, perTenant: 10 }, vectorSearch: undefined, ...extra }, () => {}, () => {});
 }
 
+interface Page {
+  readonly rows: { stream: string; wanted: boolean; place: string; after: [position: string, stream: string, tenantId: string] }[];
+  /** Rows and index entries the database read for it. */
+  readonly read: number;
+}
+
+const snapshotOf = async (client: pg.Client): Promise<string> => (await client.query<{ snapshot: string }>('SELECT pg_current_snapshot()::text AS snapshot')).rows[0]?.snapshot as string;
+const insertStreams = (name: string, count: number): string =>
+  `INSERT INTO ameen.event_streams SELECT 'tenant-' || n % 50, '${name}' || n, 1, 1, pg_current_xact_id() FROM generate_series(1, ${count}) AS n`;
+
+async function readPage(admin: pg.Client, since: string, prefix: string, limit: number, after = ['0', '', '']): Promise<Page> {
+  const parts = ["pg_stat_get_xact_tuples_returned('ameen.event_streams'::regclass)", "pg_stat_get_xact_tuples_fetched('ameen.event_streams'::regclass)", ...['event_streams_changed', 'event_streams_pkey'].map((name) => `pg_stat_get_xact_tuples_returned('ameen.${name}'::regclass)`)];
+  await admin.query('BEGIN');
+  await admin.query("SELECT set_config('app.platform', 'on', true), pg_stat_force_next_flush()");
+  const { rows } = await admin.query<Page['rows'][number]>(
+    `SELECT changed_stream AS stream, changed_wanted AS wanted, changed_place AS place, ARRAY[changed_position::text, changed_stream, changed_tenant] AS after
+     FROM ameen.changed_streams($1, pg_current_snapshot(), $2, $3, $4, $5, $6, $7)`, [since, [prefix], [`${prefix}~`], limit, ...after]);
+  const read = Number((await admin.query<{ n: string }>(`SELECT ${parts.join(' + ')} AS n`)).rows[0]?.n);
+  await admin.query('ROLLBACK');
+  return { rows, read };
+}
+
 function registerCost(database: TestDatabase): void {
   test('under steady appends a look reads about what it reports, and nothing for a watcher whose streams are idle', async () => {
     const writer = stores.open({ url: database.service });
@@ -103,30 +126,47 @@ function registerCost(database: TestDatabase): void {
   test('a look costs what changed since the last one, not what is stored', async () => {
     const admin = await connect(database.admin);
     try {
-      await admin.query("INSERT INTO ameen.event_streams SELECT 'tenant-' || n % 50, 'old' || n, 1, 1, pg_current_xact_id() FROM generate_series(1, 20000) AS n");
+      await admin.query(insertStreams('old', 20_000));
       await admin.query('ANALYZE ameen.event_streams');
-      const snapshot = (await admin.query<{ snapshot: string }>('SELECT pg_current_snapshot()::text AS snapshot')).rows[0]?.snapshot;
-      const parts = ["pg_stat_get_xact_tuples_returned('ameen.event_streams'::regclass)", "pg_stat_get_xact_tuples_fetched('ameen.event_streams'::regclass)", ...['event_streams_changed', 'event_streams_pkey'].map((name) => `pg_stat_get_xact_tuples_returned('ameen.${name}'::regclass)`)];
-      const cost = async (prefix: string, limit: number): Promise<[rows: { stream: string; wanted: boolean }[], read: number]> => {
-        await admin.query('BEGIN');
-        await admin.query("SELECT set_config('app.platform', 'on', true), pg_stat_force_next_flush()");
-        const { rows } = await admin.query("SELECT changed_stream AS stream, changed_wanted AS wanted FROM ameen.changed_streams($1, pg_current_snapshot(), $2, $3, $4, '0', '', '')", [snapshot, [prefix], [`${prefix}~`], limit]);
-        const read = Number((await admin.query<{ n: string }>(`SELECT ${parts.join(' + ')} AS n`)).rows[0]?.n);
-        await admin.query('ROLLBACK');
-        return [rows, read];
-      };
+      const snapshot = await snapshotOf(admin);
       await admin.query(APPEND, ['new']);
       for (const [prefix, found] of [['new', 1], ['idle', 0]] as const) {
-        const [rows, read] = await cost(prefix, 1_000);
+        const { rows, read } = await readPage(admin, snapshot, prefix, 1_000);
         assert.equal(rows.length, found);
         assert.ok(read <= 10, `${read} rows and index entries read for "${prefix}"`);
       }
       // Much happened, and none of it concerns the watcher: still one page at a time.
-      await admin.query("INSERT INTO ameen.event_streams SELECT 'tenant-a', 'other' || n, 1, 1, pg_current_xact_id() FROM generate_series(1, 20000) AS n");
-      const [rows, read] = await cost('idle', 100);
+      await admin.query(insertStreams('other', 20_000));
+      const { rows, read } = await readPage(admin, snapshot, 'idle', 100);
       assert.deepEqual(rows.map(({ wanted }) => wanted), [false], 'only the row to go on from');
       assert.ok(read <= 1_000, `${read} rows and index entries read for a page of 100`);
     } finally {
+      await admin.end();
+    }
+  });
+
+  test('a page is read as a page, wherever the report has got to, also when everything stored has changed', async () => {
+    const [admin, held] = [await connect(database.admin), await connect(database.admin)];
+    try {
+      await held.query('BEGIN');
+      await held.query(insertStreams('held', 20_000));
+      const since = await snapshotOf(admin);
+      await admin.query(insertStreams('new', 20_000));
+      await held.query('COMMIT');
+      // The planner decides differently with and without statistics.
+      for (const prepare of ['SELECT 1', 'ANALYZE ameen.event_streams']) {
+        await admin.query(prepare);
+        let [pages, worst] = [0, 0];
+        for (let after: string[] | undefined = ['0', '', '']; after; pages += 1) {
+          const { rows, read } = await readPage(admin, since, 'idle', 1_000, after);
+          worst = Math.max(worst, read);
+          after = rows.at(-1)?.place === '1000' ? rows.at(-1)?.after : undefined;
+        }
+        assert.equal(pages, 41, 'forty full pages and an empty one');
+        assert.ok(worst <= 8_000, `${worst} rows and index entries read for a page of 1000, after ${prepare}`);
+      }
+    } finally {
+      await held.end();
       await admin.end();
     }
   });
@@ -162,7 +202,7 @@ const setTimeline = (database: TestDatabase, timeline: string): Promise<unknown>
 
 function registerBounds(database: TestDatabase): void {
   test('after a failover nothing is replayed: subscribers read on from where they are, and watchers are told to check for themselves', async () => {
-    await query(database.admin, "INSERT INTO ameen.event_streams SELECT 'tenant-' || n % 50, 'old' || n, 1, 1, pg_current_xact_id() FROM generate_series(1, 20000) AS n");
+    await query(database.admin, insertStreams('old', 20_000));
     const definition = (await query<{ sql: string }>(database.admin, "SELECT pg_get_functiondef('ameen.server_timeline()'::regprocedure) AS sql"))[0]?.sql as string;
     const errors: { code: string; message: string }[] = [];
     const node = stores.open({ url: database.service, onError: (error) => errors.push(error) });

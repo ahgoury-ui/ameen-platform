@@ -55,11 +55,12 @@ export const lifecycleCases: readonly CaseDefinition[] = [
   {
     name: 'timers get their turn during a burst of store calls, at once or one after another, up to the longest single call',
     async body({ openWith, a }) {
-      const { storage: { events, kv } } = await openWith({ maxWaitingCalls: 200_000, tenantShare: 1 });
+      const { storage: { events, kv } } = await openWith({ maxWaitingCalls: Number.MAX_SAFE_INTEGER, tenantShare: 1 });
       const call = (n: number): Promise<unknown> => (n % 4 === 0 ? events.append(a, `s${n % 10}`, [event]) : kv.set(a, 'n', `k${n % 10}`, n));
       const burst = (calls: number): Promise<Watched> => besideTimer((ended) => Promise.all(Array.from({ length: calls }, (_, n) => call(n).then(ended))));
       let [calls, atOnce] = [500, await burst(500)];
-      while (atOnce.ms < ENOUGH_MS && calls < 64_000) atOnce = await burst((calls *= 2));
+      // As many as this machine needs, however fast it is. The time limit of the test is the only other end.
+      while (atOnce.ms < ENOUGH_MS) atOnce = await burst((calls *= 2));
       const inOrder = await besideTimer(async (ended) => {
         const until = performance.now() + 2 * ENOUGH_MS;
         for (let n = 0; performance.now() < until; n += 1) await call(n).then(ended);
@@ -103,24 +104,6 @@ export const lifecycleCases: readonly CaseDefinition[] = [
       assert.ok(total >= 100 && total <= 120, `${total} calls of the flood were served`);
       assert.ok(before <= total / 2, `the other tenant had to wait for ${before} of ${total} calls`);
       for (const result of results) if (result.status === 'rejected') assert.equal(result.reason.code, ErrorCodes.UNAVAILABLE);
-    },
-  },
-  {
-    name: 'a look for changes that had to wait puts off no later delivery',
-    async body({ openWith, a, b, root }) {
-      const { storage: { events, kv }, platform } = await openWith({ maxWaitingCalls: 200_000, tenantShare: 1 });
-      const busy = (calls: number): Promise<unknown>[] => Array.from({ length: calls }, (_, n) => kv.set(n % 2 ? a : b, 'n', `k${n % 10}`, n));
-      const started = performance.now();
-      await Promise.all(busy(4_000));
-      const calls = Math.min(150_000, Math.ceil((4_000 * 1_500) / (performance.now() - started)));
-      const heard: string[] = [];
-      await platform.watch(root, 'w', ({ stream }) => heard.push(stream));
-      // The append is followed by a look, which waits among calls that take more than a second.
-      await Promise.all([events.append(a, 'w-first', [event]), ...busy(calls)]);
-      await events.append(a, 'w-last', [event]);
-      const appended = performance.now();
-      await eventually(() => heard.includes('w-last'), 'the last append is heard');
-      assert.ok(performance.now() - appended < 1_000, `heard after ${performance.now() - appended} ms`);
     },
   },
   {

@@ -1,11 +1,18 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { stat } from 'node:fs';
+import { beforeEach, test } from 'node:test';
 import { ErrorCodes } from '@ameen/kernel';
 import { refused } from '../src/conformance/harness.js';
-import { SerialQueue, giveWay } from '../src/front/queue.js';
+import { SerialQueue } from '../src/front/queue.js';
 import { WaitingRoom, roomOf, type Room } from '../src/front/waiting.js';
 
 const room = (calls: number, perTenant = calls): Room => ({ calls, perTenant });
+
+/*
+ * What the process has done since it last came round counts for all queues together. After a test
+ * that took its time, the first piece of work of the next one would have to wait. So each begins afresh.
+ */
+beforeEach(() => new Promise<void>((resolve) => setImmediate(resolve)));
 
 /** Work that ends when the test says so. */
 function gate(): { work: () => Promise<string>; open(): void } {
@@ -90,7 +97,11 @@ test('the room is a quarter for each tenant unless told otherwise, and takes no 
   for (const options of [{ maxWaitingCalls: 0 }, { maxWaitingCalls: 1.5 }, { maxWaitingCalls: Number.NaN }, { tenantShare: 0 }, { tenantShare: 1.1 }, { tenantShare: Number.NaN }]) assert.throws(() => roomOf(options), { code: ErrorCodes.VALIDATION_FAILED });
 });
 
-test('one long piece of work is followed by a turn for timers, before the next piece', async () => {
+/*
+ * The event loop runs timers, then I/O, then immediates. Work that starts in the callback of some
+ * I/O is the hard case: the first immediate after it still comes before the timers.
+ */
+test('one long piece of work is followed by a turn for timers, before the next piece, also when an I/O callback began it', async () => {
   const queue = new SerialQueue(room(100));
   const log: string[] = [];
   const work = (name: string) => async (): Promise<void> => {
@@ -98,10 +109,13 @@ test('one long piece of work is followed by a turn for timers, before the next p
     for (const until = performance.now() + 20; performance.now() < until; );
     log.push(name);
   };
-  await giveWay();
-  const calls = [queue.run('t', work('1')), queue.run('t', work('2')), queue.run('t', work('3'))];
-  const timer = setInterval(() => log.push('tick'), 1);
-  await Promise.all(calls);
-  clearInterval(timer);
+  await new Promise<unknown>((resolve) => {
+    stat('.', () => {
+      // Set before the work, which begins at once: so it is due when the first piece ends.
+      const timer = setInterval(() => log.push('tick'), 1);
+      const calls = Promise.all([queue.run('t', work('1')), queue.run('t', work('2')), queue.run('t', work('3'))]);
+      resolve(calls.finally(() => clearInterval(timer)));
+    });
+  });
   assert.deepEqual(log.join(' ').replaceAll(/(tick ?)+/g, 'tick ').trim(), '1 tick 2 tick 3');
 });

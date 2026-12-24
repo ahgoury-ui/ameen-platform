@@ -134,6 +134,39 @@ test('sqlite: the time that close is given holds for calls in the queue too, and
   }
 });
 
+test('sqlite: a transaction of several long statements lets timers fire after each, also before it commits', async () => {
+  const database = new SqliteDatabase({ path: join(directory.path, 'long.db'), clock: systemClock, pollMs: 1000, durable: false, room: { calls: 10, perTenant: 10 } });
+  const counting = 'WITH RECURSIVE c (n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM c WHERE n < $1) SELECT count(*) AS n FROM c';
+  // So many rows that one statement takes long enough for the timer to be due, however fast this machine is.
+  const rows = await database.platform('read', async (tx) => {
+    for (let count = 1_000; ; count *= 2) {
+      const times: number[] = [];
+      for (let run = 0; run < 3; run += 1) {
+        const started = performance.now();
+        await tx.all(counting, [count]);
+        times.push(performance.now() - started);
+      }
+      // The shortest: a pause of the machine can make any one of them long.
+      if (Math.min(...times) >= 30) return count;
+    }
+  });
+  const log: string[] = [];
+  const timer = setInterval(() => log.push('tick'), 1);
+  await database.platform('read', async (tx) => {
+    log.push('begun');
+    await tx.all(counting, [rows]);
+    log.push('1');
+    await tx.all(counting, [rows]);
+    log.push('2');
+    await tx.run(counting, [rows]);
+    log.push('3');
+  });
+  log.push('committed');
+  clearInterval(timer);
+  await database.close(false);
+  assert.equal(log.slice(log.indexOf('1')).join(' ').replaceAll(/(tick ?)+/g, 'tick '), '1 tick 2 tick 3 tick committed');
+});
+
 test('sqlite: when one of several migrations fails, those before it stay applied', async () => {
   const [one, broken, fixed] = [['0001_a', 'CREATE TABLE a (x INTEGER)'], ['0002_b', 'CREATE TABLE b (x INTEGER); CREATE TABLE a (x INTEGER)'], ['0002_b', 'CREATE TABLE b (x INTEGER)']]
     .map(([version, sql]) => parseMigration(`${version}.sql`, `-- phase: expand\n${sql};`, 'sqlite')) as [Migration, Migration, Migration];

@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { createServer, type AddressInfo, type Socket } from 'node:net';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { join } from 'node:path';
+import { ErrorCodes } from '@ameen/kernel';
+import { translate } from '../src/postgres/driver.js';
 
 /** Runs code in a process where the database drivers cannot be loaded, as if they were not installed. */
 function withoutDrivers(code: string): { status: number | null; output: string } {
@@ -32,4 +35,24 @@ test('the PostgreSQL store without its driver is unavailable, and says why', () 
   const { status, output } = withoutDrivers("const s = new PostgresStore({ url: 'postgres://x' }); await s.storage.kv.get(scope, 'n', 'k').catch((e) => console.log(e.code, e.message));");
   assert.equal(status, 0, output);
   assert.match(output, /^unavailable .*not installed/);
+});
+
+const driver = await import('pg').then((module) => module.default, () => undefined);
+test('a connection that cannot be made is unavailable, which is worth another try', { skip: driver ? false : 'the optional package "pg" is not installed' }, async (t) => {
+  const code = (error: unknown): string => translate(error).code;
+  // The driver's own words for it, which carry no code: this server accepts and says nothing.
+  const sockets: Socket[] = [];
+  const server = createServer((socket) => void sockets.push(socket.on('error', () => undefined))).listen(0, '127.0.0.1');
+  t.after(() => {
+    for (const socket of sockets) socket.destroy();
+    server.close();
+  });
+  await new Promise((resolve) => server.once('listening', resolve));
+  const settings = { host: '127.0.0.1', port: (server.address() as AddressInfo).port, user: 'x', database: 'x', connectionTimeoutMillis: 50 };
+  const client = new (driver as NonNullable<typeof driver>).Client(settings);
+  client.on('error', () => undefined);
+  const pool = new (driver as NonNullable<typeof driver>).Pool(settings);
+  for (const connect of [() => client.connect(), () => pool.connect()]) assert.equal(await connect().then(() => 'connected', code), ErrorCodes.UNAVAILABLE);
+  // Every local port is taken for a moment.
+  for (const name of ['EADDRINUSE', 'EADDRNOTAVAIL', 'ECONNREFUSED']) assert.equal(code(Object.assign(new Error(`connect ${name}`), { code: name })), ErrorCodes.UNAVAILABLE);
 });

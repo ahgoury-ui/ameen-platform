@@ -12,6 +12,8 @@ class FakeSource implements ChangeSource {
   readonly #rows = new Map<string, Change & { position: number }>();
   down = false;
   everyMs: number | undefined;
+  /** How long to wait after a failure. */
+  retryMs = 5;
   /** How many changes one look reports. */
   page = 1_000;
   /** Set to make the next look say that its cursor is worth nothing. */
@@ -25,7 +27,7 @@ class FakeSource implements ChangeSource {
   }
   start(): void {}
   notifies = (): boolean => true;
-  interval = (degraded: boolean): number | undefined => (degraded ? 5 : this.everyMs);
+  interval = (degraded: boolean): number | undefined => (degraded ? this.retryMs : this.everyMs);
   async look(cursor: string | undefined, streams: readonly StreamKey[], prefixes: readonly string[]): Promise<Look> {
     this.asked.push({ cursor, streams, prefixes });
     if (this.down) throw new Error('down');
@@ -304,6 +306,32 @@ test('a long report comes page by page without pauses, and a watcher that arrive
   await eventually(() => first.length === 27, 'the rest is reported after the failure');
   assert.deepEqual(first.slice(20), Array.from({ length: 7 }, (_, n) => `s${n}`));
   assert.ok(errors.length >= 1);
+  await feed.close();
+});
+
+test('a report that fails half-way is tried again at the slow pace, and a wake-up from before the failure is not forgotten', async () => {
+  const source = new FakeSource();
+  [source.page, source.retryMs] = [1, 200];
+  const { feed, errors } = feedOf(source);
+  const heard: Change[] = [];
+  await feed.watch('', (item) => heard.push(item));
+  let release = (): void => {};
+  source.hold = new Promise((resolve) => (release = resolve));
+  source.grow(change(1, 'x'));
+  source.grow(change(1, 'y'));
+  feed.wake();
+  await eventually(() => source.asked.length === 2, 'the first page is read');
+  feed.wake();
+  [source.down, source.hold] = [true, undefined];
+  release();
+  const started = performance.now();
+  await sleep(900);
+  const most = (performance.now() - started) / 200 + 2;
+  assert.ok(errors.length >= 1 && errors.length <= most, `${errors.length} failures`);
+  const before = source.asked.length;
+  source.down = false;
+  await eventually(() => source.asked.length === before + 2, 'the second page, and one look for the wake-up');
+  assert.deepEqual(heard, [change(1, 'x'), change(1, 'y')]);
   await feed.close();
 });
 

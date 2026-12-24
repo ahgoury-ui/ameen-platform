@@ -48,8 +48,9 @@ function registerLifecycle(database: TestDatabase): void {
 
   test('a call that finds no free connection in time is refused as unavailable', async () => {
     await clear(database);
-    const { storage } = stores.open({ url: database.service, poolSize: 1, statementTimeoutMs: 1_000 });
-    await storage.kv.set(a, 'n', 'k', 1);
+    await stores.open({ url: database.service }).storage.kv.set(a, 'n', 'k', 1);
+    // Short enough to wait for, and longer than a busy disk holds up the last write, which must succeed.
+    const { storage } = stores.open({ url: database.service, poolSize: 1, statementTimeoutMs: 5_000 });
     const blocker = await connect(database.admin);
     try {
       await blocker.query('BEGIN');

@@ -30,12 +30,12 @@ export function connectionConfig(driver: Driver, connectionString: string, appli
   };
 }
 
-const NETWORK = /^(ECONNREFUSED|ECONNRESET|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|EPIPE|ENETUNREACH|EHOSTUNREACH)$/;
+const NETWORK = /^(ECONNREFUSED|ECONNRESET|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|EPIPE|EADDRINUSE|EADDRNOTAVAIL|ENETUNREACH|EHOSTUNREACH)$/;
 
 function codeOf(error: { code?: unknown; message?: unknown }): readonly [ErrorCode, string] {
   const state = typeof error.code === 'string' ? error.code : '';
   if (NETWORK.test(state) || /^(08|53|57P|40|55P03|28|3D)/.test(state)) return [ErrorCodes.UNAVAILABLE, 'the database cannot serve the request now'];
-  if (state === '' && /connection|timeout exceeded/i.test(String(error.message))) return [ErrorCodes.UNAVAILABLE, 'the connection to the database was lost'];
+  if (state === '' && /connection|timeout (exceeded|expired)/i.test(String(error.message))) return [ErrorCodes.UNAVAILABLE, 'the connection to the database was lost'];
   if (state === '57014') return [ErrorCodes.TIMEOUT, 'the database took too long'];
   if (state === '42501') return [ErrorCodes.FORBIDDEN, 'the database role may not do this'];
   if (state === '42P01' || state === '3F000' || state === '42883') return [ErrorCodes.UNAVAILABLE, 'the database is not migrated: run npm run migrate'];

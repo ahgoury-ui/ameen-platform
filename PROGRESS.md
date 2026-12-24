@@ -8,7 +8,7 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 |---|---|---|---|---|---|
 | WP00 | Repository bootstrap | Opus | Fable | done | 2026-12-23 |
 | WP01 | Kernel | Fable | Opus | done | 2026-12-24 |
-| WP02 | Store | Opus | Fable | in progress: stopped after 3 review rounds, defects open | 2026-12-24 |
+| WP02 | Store | Opus | Fable | in progress: stopped after 4 review rounds, one blocking defect open | 2026-12-24 |
 | WP03 | Trust | Fable | Opus | not started | |
 | WP04 | Identity and policy | Fable | Opus | not started | |
 | WP05 | Model gateway | Opus | Fable | not started | |
@@ -60,21 +60,22 @@ Done: container runtime installed (Podman, 2026-12-24); GitHub repository create
 
 ## Log
 
-### WP02 — Store — in progress, stopped after three review rounds (2026-12-24)
+### WP02 — Store — in progress, stopped after four review rounds (2026-12-24)
 
-- **State:** branch `wp-02-store` at `268bec4`, not merged. `npm run verify` against PostgreSQL is **not reliably green** (see R6).
+- **State:** branch `wp-02-store` at `b6608a3`, not merged. At that commit the lead's `npm run verify` passed offline (500 tests: 494 pass, 6 PostgreSQL skips; 107 mutant runs, 0 survivors) and against PostgreSQL (687 pass; 118 mutants, 154 runs, 0 survivors); the reviewer's PostgreSQL verify also passed. One new unit test is flaky (T1), so verify is **not reliably green**.
 - **Built:** `MemoryStore`, `SqliteStore` (built-in `node:sqlite`), `PostgresStore` (forced row-level security plus explicit tenant filters, non-owner application role); migrations with checksums, lock and an expand/contract checker; job leases with `SKIP LOCKED`; payload-free `LISTEN/NOTIFY` with a snapshot cursor and polling fallback; pgvector preselect with exact re-ranking; conformance suite exported from the package; mutation stage in verify (118 tenant-filter mutants); `npm run test:postgres` (podman or docker); CI service container.
 - **Decisions:** 0006 store structure and tenant barriers, 0007 SQLite driver, 0008 PostgreSQL roles, leasing and change feed, 0009 behaviour the port leaves open.
-- **Review:** Fable, three rounds. Round 1: 14 defects (forged notifications, close dropping accepted writes, subscriptions retrying after close, vector ranking blind spot in the suite, migration checker bypasses, and others), all fixed. Round 2: 4 defects plus 2 lead items (SQLite queue starving the event loop, watch re-reading 60 s of history, checker bypasses, index migration compared by name), all fixed. Round 3: N1 to N6 confirmed; tenant isolation held in every round. **Open defects:**
-  - **R1 (medium, blocks):** `packages/store/src/changes.ts:190`: one slow look delays every later delivery on that node by three times its duration, and the duration includes waiting for a pool connection (4 s held connection gave a 12 s delay).
-  - **R2 (low):** `maxWaitingCalls` is per store (`src/front/queue.ts:45`, `src/postgres/connections.ts:71`), so one tenant's burst refuses every tenant; not recorded in decision 0006.
-  - **R3 (low):** after a failover the first look reads every stream ever stored in one unbounded query (`src/postgres/database.ts:108-111`, `changed_streams` in migration 0001); 1,000,000 streams took 3.35 s and 257 MB, and a look over the statement timeout would retry the full scan.
-  - **R4 (low):** `src/sql/calls.ts:12-16`: calls named `set`, `varying` or `timestamptz` pass the migration call check without a reason.
-  - **R5 (low):** `tests/postgres-upkeep.test.ts:50-64` is timing-fragile (failed once under load).
-  - **R6 (lead, blocks):** conformance case "lifecycle: a timer keeps firing during a burst of store calls" failed for SQLite in the lead's verify on a quiet machine (`7 ticks of 10 ms in 872 ms`, `src/conformance/lifecycle.ts:37`). Either the 5 ms yield in `src/front/queue.ts` does not hold when a synchronous SQLite statement is slow, or the test bound is fragile. An earlier lead run under load also reported one surviving PostgreSQL mutant (46 of 47 killed); the reviewer's quiet run had none, and it was not reproduced because the later run stopped at the test stage.
-- **Not verified:** the CI workflow has never run on GitHub for this branch; nothing has run on Linux; `pg_walfile_name` for the timeline check is untested on managed PostgreSQL services.
+- **Review:** Fable, four rounds (the fourth approved by the owner). Round 1: 14 defects (forged notifications, close dropping accepted writes, subscriptions retrying after close, vector ranking blind spot in the suite, migration checker bypasses, and others), all fixed. Round 2: 4 defects plus 2 lead items (SQLite queue starving the event loop, watch re-reading 60 s of history, checker bypasses, index migration compared by name), all fixed. Round 3: R1 to R6 (slow look delaying deliveries, waiting room shared by all tenants, unbounded look after failover, migration call check bypasses, a timing-fragile test, SQLite timer case failing), all confirmed fixed in round 4; the timer case was rewritten and the reviewer confirmed it was not loosened. The mutant that survived once under load was traced to an order-dependent kill at `src/sql/work.ts:113`; the case in `src/conformance/crowding.ts` now kills it in either order. Tenant isolation held in every round. **Open after round 4:**
+  - **T1 (blocks):** `packages/store/tests/queue.test.ts:93-107` ("one long piece of work is followed by a turn for timers, before the next piece") fails in about 3 % of runs alone and 14 % beside two other test files: the 1 ms interval is set after the first piece has run, so it is not yet due when the queue pauses. The product behaves correctly; the test must make the timer due before the first pause.
+  - **D1 (low, regression):** `packages/store/src/changes.ts:209-210, 221-224`: when a look fails in the middle of a paged report after a wake-up, the feed retries every `lookGapMs` instead of every `pollMs` for as long as the failure lasts (97 looks in 3 s against 3). Nothing is lost.
+  - **D2 (low, record as a limit):** `packages/store/migrations/postgres/0001_initial.sql:245-258`: when most of a large table changed since the cursor, each page of a look is planned as a full scan (200,000 streams: 201 looks, 20.4 s). The comment at `:229` and decision 0008 claim a look reads at most the page; correct the claim or the plan.
+  - **T2 (low):** `packages/store/src/conformance/lifecycle.ts:109-125` passes with the old defect put back; R1 is held by `tests/changes.test.ts` and `tests/postgres-changes.test.ts`. Repair or drop the case.
+  - **T3 (low):** giving way between the statements of one SQLite transaction (`src/sqlite/database.ts:211,228,232`) has no test; add one or drop the claim in 0006 and the guide.
+  - **Fragility (inferred):** `lifecycle.ts:62,68` would fail with "proves nothing" on a machine about four times faster.
+- **Known limits (in decisions 0006 and 0008):** four tenants flooding at once can refuse everyone, the platform's own looks included (per-tenant rate limits belong to WP09); a watcher that knows only the kernel port cannot receive the resync signal (add it to the kernel port); after a failover that loses committed events a subscriber hears nothing until the stream passes its old position.
+- **Not verified:** the CI workflow has never run on GitHub for this branch; nothing has run on Linux; the timeline functions are untested on managed PostgreSQL services (the store now degrades to a resync once a minute when they fail).
 - **Kernel gaps noted for later packages:** purge of finished jobs (settle in WP03); enumeration and a platform-level tenant erase (before WP10 and WP16); job failure text not readable; no "too large" error code; callers of `events.read` must always pass `limit`.
-- **Next on `continue`:** round 4 for WP02: fix R1 to R6, verify offline and against PostgreSQL with nothing else running, one confirming review, merge, push, check the GitHub run; then WP03.
+- **Next on `continue`:** round 5 for WP02 (small): fix T1, D1, T2, T3 and the fragility, correct the claim for D2; run the changed tests repeatedly; verify offline and against PostgreSQL; a short confirming review; merge, push, check the GitHub run; then WP03.
 
 ### WP01 — Kernel — done 2026-12-24
 

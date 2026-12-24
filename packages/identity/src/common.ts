@@ -37,40 +37,6 @@ export function createOutside(): Outside {
   return (fn) => run(fn) as ReturnType<typeof fn>;
 }
 
-/**
- * Records that are written after the answer has gone out. A refused request that brought no valid
- * credential is answered at once, whoever it named: writing its record first would make the answer
- * take as long as the ledger of the tenant it named, and so tell which tenants exist. The records
- * are not lost: `settled` waits for them, and what could not be taken is counted.
- */
-export interface Recorder {
-  later(task: () => Promise<unknown>): void;
-  /** Resolves when everything handed to `later` so far has been written or has failed. */
-  settled(): Promise<void>;
-  /** Records that were dropped because too many were waiting. */
-  dropped(): number;
-}
-
-export function createRecorder(maxWaiting = 1024): Recorder {
-  const waiting = new Set<Promise<void>>();
-  let dropped = 0;
-  return {
-    later(task) {
-      if (waiting.size >= maxWaiting) {
-        dropped += 1;
-        return;
-      }
-      // Started on a later turn of the loop, so that not even the start of the write delays the answer.
-      const done: Promise<void> = new Promise<void>((resolve) => setImmediate(resolve)).then(task).then(() => undefined, () => undefined).finally(() => waiting.delete(done));
-      waiting.add(done);
-    },
-    async settled() {
-      while (waiting.size > 0) await Promise.all([...waiting]);
-    },
-    dropped: () => dropped,
-  };
-}
-
 export function conflict(detail: string): PlatformError {
   return new PlatformError(ErrorCodes.CONFLICT, detail);
 }

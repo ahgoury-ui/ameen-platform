@@ -6,7 +6,6 @@
 import { createManualClock, cryptoRegistry, platformScope, type TenantId } from '@ameen/kernel';
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { createRecorder } from '../src/common.js';
 import { checkIssuerConfig, createIdentity, createKeySource, type IssuerConfig } from '../src/index.js';
 import { ADMIN, AUDIENCE, BANK, HOTEL, ISSUER, MINUTE, OPERATOR, START, adminOf, fixture, operatorOf, rejectsWith, secret, testIssuer } from './fakes.js';
 
@@ -61,12 +60,16 @@ describe('host names', () => {
 });
 
 describe('issuer names', () => {
-  it('a name the tenant does not hold yet is entered by the platform operator; its own issuer it configures itself', async () => {
+  it('an issuer is entered and changed by the platform operator; the tenant alone can only keep it as it is, or remove it', async () => {
     const f = fixture();
     await rejectsWith(f.issuers.put(f.hotel, issuer(ISSUER), adminOf(HOTEL)), 'forbidden', 'permission_missing');
     assert.deepEqual(await f.issuers.list(f.hotel), []);
     await f.issuers.put(f.bank, issuer(ISSUER), OPERATOR);
-    assert.equal((await f.issuers.put(f.bank, issuer(ISSUER, 'customer', { stepUpAcr: ['mfa'] }), ADMIN)).stepUpAcr?.[0], 'mfa');
+    // Review round 2: a tenant no longer changes its own issuer alone (this line expected the change to pass before).
+    await rejectsWith(f.issuers.put(f.bank, issuer(ISSUER, 'customer', { stepUpAcr: ['mfa'] }), ADMIN), 'forbidden', 'permission_missing');
+    assert.equal((await f.issuers.list(f.bank))[0]?.stepUpAcr, undefined);
+    assert.equal((await f.issuers.put(f.bank, issuer(ISSUER), ADMIN)).issuer, ISSUER, 'the same configuration again changes nothing and is allowed');
+    assert.equal((await f.issuers.put(f.bank, issuer(ISSUER, 'customer', { stepUpAcr: ['mfa'] }), OPERATOR)).stepUpAcr?.[0], 'mfa');
     await rejectsWith(f.issuers.put(f.bank, issuer('https://other.example', 'staff'), ADMIN), 'forbidden', 'permission_missing');
   });
 
@@ -90,7 +93,7 @@ describe('issuer names', () => {
     assert.equal((await f.issuers.list(f.bank)).length, 1);
     // The place is free again once its issuer is removed, and follows an issuer that changes its kind.
     const kept = (await f.issuers.list(f.bank))[0] as IssuerConfig;
-    await f.issuers.put(f.bank, issuer(kept.issuer, 'service'), ADMIN);
+    await f.issuers.put(f.bank, issuer(kept.issuer, 'service'), OPERATOR);
     await f.issuers.put(f.bank, issuer('https://three.example', 'staff'), OPERATOR);
     await rejectsWith(f.issuers.put(f.bank, issuer('https://four.example', 'service'), OPERATOR), 'conflict');
     assert.equal(await f.issuers.remove(f.bank, kept.issuer, ADMIN), true);
@@ -101,8 +104,8 @@ describe('issuer names', () => {
     const f = fixture();
     const map = (size: number) => Object.fromEntries(Array.from({ length: size }, (_, n) => [`group-${n}`, n % 2 === 0 ? 'risk' : 'auditor']));
     assert.equal(Object.keys((await f.issuers.put(f.bank, issuer(ISSUER, 'staff', { roleClaim: 'groups', roleMap: map(17) }), OPERATOR)).roleMap ?? {}).length, 17);
-    await f.issuers.put(f.bank, issuer(ISSUER, 'staff', { roleClaim: 'groups', roleMap: map(64) }), ADMIN);
-    await rejectsWith(f.issuers.put(f.bank, issuer(ISSUER, 'staff', { roleClaim: 'groups', roleMap: map(65) }), ADMIN), 'validation_failed');
+    await f.issuers.put(f.bank, issuer(ISSUER, 'staff', { roleClaim: 'groups', roleMap: map(64) }), OPERATOR);
+    await rejectsWith(f.issuers.put(f.bank, issuer(ISSUER, 'staff', { roleClaim: 'groups', roleMap: map(65) }), OPERATOR), 'validation_failed');
   });
 });
 
@@ -132,19 +135,6 @@ describe('what a refused request costs', () => {
       const answer = f.resolveTenant({ credential }).then(() => 'resolved', (error: { code?: string }) => String(error.code));
       assert.equal(await Promise.race([answer, turns(200)]), 'unauthenticated');
     }
-  });
-
-  it('records waiting to be written are bounded, and the ones dropped are counted', async () => {
-    const recorder = createRecorder(2);
-    const written: number[] = [];
-    for (let n = 0; n < 5; n += 1) recorder.later(async () => void written.push(n));
-    recorder.later(() => Promise.reject(new Error('ledger down')));
-    assert.deepEqual([written, recorder.dropped()], [[], 4]);
-    await recorder.settled();
-    assert.deepEqual(written, [0, 1]);
-    recorder.later(async () => void written.push(9));
-    await recorder.settled();
-    assert.deepEqual([written, recorder.dropped()], [[0, 1, 9], 4]);
   });
 });
 

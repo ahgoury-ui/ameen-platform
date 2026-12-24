@@ -7,7 +7,8 @@ import { bindTenantContext, type Clock, type CryptoRegistry, type IdentityPort, 
 import { createAgents, type Agents } from './agents.js';
 import { createApiKeys, type ApiKeys } from './api-keys.js';
 import { authenticate, createAccess, type Access, type Context } from './authenticate.js';
-import { createOutside, createRecorder, type IdentityDeps } from './common.js';
+import { createOutside, type IdentityDeps } from './common.js';
+import { createRecorder, type Wait } from './recorder.js';
 import { createExchanges, type Exchanges, type TokenExchangePort } from './exchange.js';
 import { createHosts, type Hosts } from './hosts.js';
 import { checkPlatformIssuers, createIssuers, type Issuers } from './issuers.js';
@@ -21,6 +22,8 @@ export interface IdentityOptions extends Pick<IdentityDeps, 'storage' | 'platfor
   /** Fetches the key sets of issuers configured with `jwksUri`. Without one, such issuers have no keys and their tokens are refused. */
   readonly keySetFetcher?: KeySetFetcher;
   readonly keyCache?: Pick<KeySourceOptions, 'freshMs' | 'minRefreshMs' | 'maxStaleMs' | 'maxSets' | 'fetchTimeoutMs' | 'wait'>;
+  /** The timer behind the limits on writing refusal records. Defaults to a timer of the runtime that does not keep the process alive. */
+  readonly wait?: Wait;
   /** Host names the platform itself is served at. No tenant can be bound to one; an entry that starts with a dot reserves every name under it. */
   readonly reservedHosts?: readonly string[];
   /** Issuers of the platform operator's own staff and services, as issuer configurations. */
@@ -43,9 +46,11 @@ export interface Identity extends IdentityPort {
    * Resolves when the records of refused requests handed over so far are written. Such records are
    * written after the answer; call this before shutting down, and in tests before reading the ledger.
    */
-  settled(): Promise<void>;
-  /** Records of refused requests that were dropped because too many were waiting to be written. */
+  settled(limitMs?: number): Promise<boolean>;
+  /** Records of refused requests that were dropped because too many were waiting to be written. The ledger is told with one `identity.records.dropped` entry when there is room. */
   droppedRecords(): number;
+  /** Records of refused requests whose write failed or did not end in time. */
+  failedRecords(): number;
 }
 
 /**
@@ -57,7 +62,11 @@ export function createIdentity(options: IdentityOptions): Identity {
   const deps: IdentityDeps = { storage: options.storage, platform: options.platform, ledger: options.ledger, clock: options.clock, crypto: options.crypto };
   const outside = createOutside();
   const roles = createRoles(deps);
-  const recorder = createRecorder();
+  const recorder = createRecorder({
+    clock: options.clock,
+    ...(options.wait ? { wait: options.wait } : {}),
+    write: (scope, entry) => (scope === undefined ? outside((platform) => deps.ledger.appendPlatform(platform, entry)) : deps.ledger.append(scope, entry)),
+  });
   const keys = createApiKeys(deps, roles, options.apiKeyPeppers ? { peppers: options.apiKeyPeppers } : {});
   const issuers = createIssuers(deps, outside, roles, checkPlatformIssuers(options.platformIssuers ?? []));
   const hosts = createHosts(deps, outside, roles, options.reservedHosts);
@@ -76,8 +85,9 @@ export function createIdentity(options: IdentityOptions): Identity {
     agents: createAgents(deps, roles),
     exchanges: { configure: exchanges.configure, remove: exchanges.remove },
     access: createAccess(deps, roles),
-    settled: () => recorder.settled(),
+    settled: (limitMs) => recorder.settled(limitMs),
     droppedRecords: () => recorder.dropped(),
+    failedRecords: () => recorder.failed(),
   };
 }
 
@@ -88,6 +98,7 @@ export type { ExchangeSetting, Exchanges, TokenExchangePort, TokenExchangeReques
 export { normaliseHost, type Hosts } from './hosts.js';
 export { checkIssuerConfig, SUBJECT_KINDS, type IssuerConfig, type SubjectKind } from './issuer-config.js';
 export type { Issuers } from './issuers.js';
+export type { Wait } from './recorder.js';
 export { createFetchKeySetFetcher, createKeySource, type KeySetFetcher, type KeySource, type KeySourceOptions } from './jwks.js';
 export { decodeToken, MAX_TOKEN_CHARS } from './jwt.js';
 export { PERMISSIONS, ROLES, isPermission, permissionsOf, scopeAllows, type Permission, type RoleAssignment, type RoleDef, type Roles } from './roles.js';

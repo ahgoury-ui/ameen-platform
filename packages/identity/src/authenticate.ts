@@ -5,7 +5,8 @@
  */
 import { isPlatformError, isTenantId, tenantIdOf, type AuthLevel, type InboundCredential, type JsonObject, type Principal, type SecretValue, type TenantId, type TenantScope } from '@ameen/kernel';
 import type { ApiKeyInternals } from './api-keys.js';
-import { forbidden, invalid, iso, reasonOf, recordedChange, recordRefusal, unauthenticated, type IdentityDeps, type Outside, type Recorder } from './common.js';
+import { forbidden, invalid, iso, reasonOf, recordedChange, recordRefusal, unauthenticated, type IdentityDeps, type Outside } from './common.js';
+import type { Recorder } from './recorder.js';
 import type { HostInternals } from './hosts.js';
 import type { IssuerConfig } from './issuer-config.js';
 import type { IssuerInternals, LocatedIssuer } from './issuers.js';

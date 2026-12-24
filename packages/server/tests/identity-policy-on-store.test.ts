@@ -218,6 +218,41 @@ for (const [name, open] of Object.entries(ADAPTERS)) {
     assert.deepEqual((await one.trust.ledger.verify(shop)).findings, []);
   });
 
+  test(`${name}: someone who manages identity and roles cannot make themselves an administrator, through the issuer or through a service`, async (t) => {
+    const { nodes: [one, two], signIn } = await world(t, open);
+    const shop = tenantScope(SHOP);
+    await one.identity.roles.assign(shop, { subject: { kind: 'staff', id: 'staff-sam' }, roles: ['security'], by: ADMIN });
+    const sam = await signIn('staff-sam');
+    assert.deepEqual(sam.roles, ['security']);
+    await one.policy.ruleSets.store(shop, rules('v1'), await signIn('staff-alice'));
+    await one.policy.ruleSets.bootstrap(shop, 'v1', await signIn('staff-bob'));
+    await one.policy.ruleSets.store(shop, rules('v2'), await signIn('staff-alice'));
+    const change = await one.policy.ruleSets.requestActivation(shop, { version: 'v2', reason: 'new rules', maker: await signIn('staff-alice') });
+
+    // Through the issuer: a role map for a group of their own, or keys of their own.
+    const [current] = await one.identity.issuers.list(shop);
+    assert.ok(current);
+    const own = cryptoRegistry.generateSigningKeyPair('ed25519', { kid: 'sam-1' });
+    const x = Buffer.from(cryptoRegistry.exportPublicKey(own.publicKey).spki, 'base64url').subarray(12).toString('base64url');
+    await assert.rejects(one.identity.issuers.put(shop, { ...current, roleClaim: 'groups', roleMap: { everyone: 'tenant_admin' } }, sam), { code: 'forbidden' });
+    await assert.rejects(two.identity.issuers.put(shop, { ...current, jwks: { keys: [{ kty: 'OKP', crv: 'Ed25519', x, kid: 'sam-1' }] } }, sam), { code: 'forbidden' });
+    assert.deepEqual(await two.identity.issuers.list(shop), [current]);
+
+    // Through a service they set up: it gets no more than they hold, and cannot give roles itself.
+    const robot = { kind: 'service', id: 'robot-1' } as const;
+    await assert.rejects(one.identity.roles.assign(shop, { subject: robot, roles: ['tenant_admin'], by: sam }), { code: 'forbidden', details: { reason: 'grant_exceeds_own' } });
+    await one.identity.roles.assign(shop, { subject: robot, roles: ['security'], by: sam });
+    const asRobot: Principal = { kind: 'service', id: 'robot-1', tenantId: SHOP as TenantId, authLevel: 'authenticated', roles: ['security'], scopes: [], authenticatedAt: iso(START) };
+    await assert.rejects(two.identity.roles.assign(shop, { subject: { kind: 'staff', id: 'staff-sam' }, roles: ['tenant_admin'], by: asRobot }), { code: 'forbidden', details: { reason: 'no_person' } });
+
+    const again = await signIn('staff-sam', two);
+    assert.deepEqual(again.roles, ['security'], 'nothing was gained');
+    await assert.rejects(two.identity.authorize(shop, again, 'policy.approve'), { code: 'forbidden' });
+    await assert.rejects(two.policy.approvals.decide(shop, change.id, { checker: again, approve: true }), { code: 'forbidden' });
+    assert.equal((await one.policy.approvals.get(shop, change.id))?.status, 'pending');
+    assert.deepEqual((await one.trust.ledger.verify(shop)).findings, []);
+  });
+
   test(`${name}: an API key issued on one node opens the same tenant on the other, and the store never holds it`, async (t) => {
     const { nodes: [one, two], stores, clock } = await world(t, open);
     const shop = tenantScope(SHOP);

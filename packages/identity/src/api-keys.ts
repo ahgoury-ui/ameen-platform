@@ -162,6 +162,9 @@ async function check(context: Context, presented: SecretValue, scopeOf: (tenantI
 
 const infoOf = ({ hash: _hash, ...info }: ApiKeyRecord, lastUsedAt?: string): ApiKeyInfo => (lastUsedAt === undefined ? info : { ...info, lastUsedAt });
 
+const KEY_SUBJECT = 'api-key:';
+const isKeyPrincipal = (principal: Principal): boolean => principal.kind === 'service' && principal.id.startsWith(KEY_SUBJECT);
+
 async function issue(context: Context, scope: TenantScope, input: IssueInput, replaces?: string): Promise<IssuedApiKey> {
   const { deps } = context;
   const tenantId = tenantIdOf(scope);
@@ -175,6 +178,9 @@ async function issue(context: Context, scope: TenantScope, input: IssueInput, re
   const secret = Buffer.from(deps.crypto.randomBytes(SECRET_BYTES)).toString('base64url');
   const now = deps.clock.now();
   const responsible = personOf(input.by);
+  // A key issued with a key does not outlive it: when the issuing key ends, so does what it made.
+  const issuerEnds = isKeyPrincipal(input.by) && input.by.expiresAt !== undefined ? Date.parse(input.by.expiresAt) : Infinity;
+  const ends = Math.min(days === undefined ? Infinity : now + days * DAY, issuerEnds);
   const stored: ApiKeyRecord = {
     id,
     name: checkedText(input.name, 'name', 128),
@@ -184,7 +190,8 @@ async function issue(context: Context, scope: TenantScope, input: IssueInput, re
     scopes,
     createdAt: iso(now),
     createdBy: actorOf(input.by),
-    ...(days === undefined ? {} : { expiresAt: iso(now + days * DAY), lifetimeDays: days }),
+    ...(Number.isFinite(ends) ? { expiresAt: iso(ends) } : {}),
+    ...(days === undefined ? {} : { lifetimeDays: days }),
     ...(responsible === undefined ? {} : { responsible }),
     ...(replaces === undefined ? {} : { replaces }),
   };
@@ -209,6 +216,32 @@ async function revoke(context: Context, scope: TenantScope, id: string, by: Prin
   const revoked: ApiKeyRecord = { ...found.record, status: 'revoked', revokedAt: iso(deps.clock.now()), revokedBy: actor };
   await recordedChange(deps, scope, 'identity.api_key.revoked', actor, `api-key:${id}`, { id }, () => deps.storage.kv.set(scope, API_KEYS, id, revoked as unknown as JsonObject, { ifVersion: found.version }));
   return infoOf(revoked);
+}
+
+/**
+ * Revokes a key and every working key that was issued with it, and with those, and so on: a key
+ * that is taken away because it leaked takes with it what whoever held it could have made.
+ */
+async function revokeWithIssued(context: Context, scope: TenantScope, id: string, by: Principal): Promise<ApiKeyInfo> {
+  const info = await revoke(context, scope, id, by);
+  const seen = new Set([id]);
+  for (let round = [id]; round.length > 0;) {
+    const next: string[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await context.deps.storage.kv.list(scope, API_KEYS, { limit: 100, ...(cursor === undefined ? {} : { cursor }) });
+      for (const entry of page.items) {
+        const record = entry.value as unknown as ApiKeyRecord;
+        if (seen.has(record.id) || !round.some((issuer) => record.createdBy?.id === `${KEY_SUBJECT}${issuer}`)) continue;
+        seen.add(record.id);
+        next.push(record.id);
+        await revoke(context, scope, record.id, by);
+      }
+      cursor = page.cursor;
+    } while (cursor !== undefined);
+    round = next;
+  }
+  return info;
 }
 
 /**
@@ -255,7 +288,7 @@ async function touch(context: Context, scope: TenantScope, id: string): Promise<
 export interface ApiKeys {
   /** A new key for the scope's tenant. The key text is in the result and nowhere else. */
   issue(scope: TenantScope, input: IssueInput): Promise<IssuedApiKey>;
-  /** Stops a key for good. Revoking a revoked key changes nothing. */
+  /** Stops a key for good, and with it every key that was issued with it. Revoking a revoked key revokes what it issued and changes nothing else. */
   revoke(scope: TenantScope, id: string, by: Principal): Promise<ApiKeyInfo>;
   rotate(scope: TenantScope, id: string, input: RotateInput): Promise<IssuedApiKey>;
   list(scope: TenantScope, options?: { readonly limit?: number; readonly cursor?: string }): Promise<{ readonly items: readonly ApiKeyInfo[]; readonly cursor?: string }>;
@@ -272,7 +305,7 @@ export function createApiKeys(deps: IdentityDeps, roles: Pick<Roles, 'authorize'
   const lastUsed = async (scope: TenantScope, id: string): Promise<string | undefined> => (await deps.storage.kv.get<string>(scope, API_KEY_USE, id))?.value;
   return {
     issue: (scope, input) => issue(context, scope, input),
-    revoke: (scope, id, by) => revoke(context, scope, id, by),
+    revoke: (scope, id, by) => revokeWithIssued(context, scope, id, by),
     rotate: (scope, id, input) => rotate(context, scope, id, input),
     async list(scope, { limit = 50, cursor } = {}) {
       const page = await deps.storage.kv.list(scope, API_KEYS, { limit, ...(cursor === undefined ? {} : { cursor }) });

@@ -111,7 +111,7 @@ describe('nobody hands out more than they hold', () => {
     assert.equal(await f.roles.assignment(f.bank, { kind: 'staff', id: 'staff-sam' }), undefined);
     assert.deepEqual(f.ledger.last('identity.access.denied').actor, { kind: 'service', id: chained.id, onBehalfOf: { kind: 'staff', id: 'staff-sam' } });
     // For someone else it works, and the record names the key and the person behind it.
-    await f.roles.assign(f.bank, { subject: { kind: 'staff', id: 'staff-tom' }, roles: ['auditor'], by: key });
+    await f.roles.assign(f.bank, { subject: { kind: 'staff', id: 'staff-tom' }, roles: ['security'], by: key });
     assert.deepEqual(f.ledger.last('identity.roles.assigned').actor, { kind: 'service', id: key.id, onBehalfOf: { kind: 'staff', id: 'staff-sam' } });
   });
 

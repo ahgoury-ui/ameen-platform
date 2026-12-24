@@ -8,7 +8,7 @@
 import { ErrorCodes, PlatformError, isPlatformError, tenantScope, type SecretValue, type Tenant, type TenantHint, type TenantId } from '@ameen/kernel';
 import { parseApiKey } from './api-keys.js';
 import { isSecret, tenantOfToken, type Context } from './authenticate.js';
-import { brief, forbidden, reasonOf, recordRefusal, unauthenticated } from './common.js';
+import { brief, forbidden, reasonOf, unauthenticated } from './common.js';
 import { unverifiedIssuer } from './jwt.js';
 import { verifyToken } from './verify-token.js';
 
@@ -98,9 +98,7 @@ export async function resolveTenant(context: Context, hint: TenantHint): Promise
     // the ledger of the tenant that was named, and a tenant that exists would answer later than one
     // that does not. Nothing was granted, so no act waits for this record.
     const { tenantId } = trace;
-    context.recorder.later(() => (tenantId !== undefined
-      ? recordRefusal(context.deps, tenantScope(tenantId), 'identity.tenant.refused', 'tenant-resolution', data)
-      : context.outside((scope) => recordRefusal(context.deps, scope, 'identity.tenant.refused', 'tenant-resolution', data))));
+    context.recorder.later(tenantId === undefined ? undefined : tenantScope(tenantId), 'identity.tenant.refused', 'tenant-resolution', data);
     throw refusal;
   }
 }

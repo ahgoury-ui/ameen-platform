@@ -41,7 +41,7 @@ export const ROLES: Readonly<Record<string, RoleDef>> = Object.freeze({
   operations: { level: 'tenant', permissions: ['conversations.read', 'conversations.handle', 'config.read'] },
   risk: { level: 'tenant', permissions: ['policy.read', 'policy.propose', 'policy.approve', 'config.read', 'config.approve', 'conversations.read', 'audit.read'] },
   privacy: { level: 'tenant', permissions: ['privacy.manage', 'config.read', 'conversations.read', 'audit.read'] },
-  security: { level: 'tenant', permissions: ['security.manage', 'keys.read', 'keys.manage', 'identity.read', 'identity.manage', 'roles.read', 'roles.manage', 'config.read', 'config.approve', 'audit.read', 'break_glass.use'] },
+  security: { level: 'tenant', permissions: ['chat.use', 'security.manage', 'keys.read', 'keys.manage', 'identity.read', 'identity.manage', 'roles.read', 'roles.manage', 'config.read', 'config.approve', 'audit.read', 'break_glass.use'] },
   auditor: { level: 'tenant', permissions: READ },
   service: { level: 'tenant', permissions: ['chat.use'] },
   customer: { level: 'tenant', permissions: ['chat.use'] },
@@ -193,12 +193,20 @@ async function assign(deps: IdentityDeps, scope: TenantScope, input: Parameters<
   if (!['staff', 'service'].includes(subject.kind)) throw invalid('roles are assigned to staff and services');
   await authorize(deps, scope, input.by, 'roles.manage');
   const actor = actorOf(input.by);
+  const refuse = async (reason: string, detail: string): Promise<never> => {
+    await recordRefusal(deps, scope, 'identity.access.denied', 'permission:roles.manage', { reason }, actor);
+    throw forbidden(reason, detail);
+  };
+  // Roles are given by a person, or with a credential a person answers for. A credential nobody
+  // answers for could otherwise be given roles by someone and hand them back to that someone.
+  const person = personOf(input.by);
+  if (person === undefined || person.kind !== 'staff') await refuse('no_person', 'roles are assigned by a member of staff, or with a credential a member of staff answers for');
   // Whoever acts, through whatever credential: the person behind it is the one acting.
-  if (input.by.id === subject.id || personOf(input.by)?.id === subject.id) {
-    await recordRefusal(deps, scope, 'identity.access.denied', 'permission:roles.manage', { reason: 'own_roles' }, actor);
-    throw forbidden('own_roles', 'nobody sets their own roles');
-  }
-  const assignment: RoleAssignment = { subject, roles: checkRoleNames(input.roles, 'tenant'), status: input.status ?? 'active', updatedAt: iso(deps.clock.now()), updatedBy: actor };
+  if (input.by.id === subject.id || person?.id === subject.id) await refuse('own_roles', 'nobody sets their own roles');
+  const roles = checkRoleNames(input.roles, 'tenant');
+  // To any subject, of any kind: nobody gives a role that carries a permission they lack themselves.
+  await guardGrant(deps, scope, input.by, roles, [], `subject:${subject.kind}:${assignmentKey(deps, subject)}`);
+  const assignment: RoleAssignment = { subject, roles, status: input.status ?? 'active', updatedAt: iso(deps.clock.now()), updatedBy: actor };
   if (assignment.status !== 'active' && assignment.status !== 'disabled') throw invalid('status must be active or disabled');
   const facts = { subject, roles: [...assignment.roles], status: assignment.status };
   await recordedChange(deps, scope, 'identity.roles.assigned', actor, `subject:${subject.kind}:${assignmentKey(deps, subject)}`, facts, () => deps.storage.kv.set(scope, ASSIGNMENTS, assignmentKey(deps, subject), assignment as unknown as JsonObject));

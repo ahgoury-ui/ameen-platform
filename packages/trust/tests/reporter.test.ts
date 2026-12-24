@@ -4,9 +4,11 @@
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ErrorCodes, isPlatformError, platformScope, type AuditEntry } from '@ameen/kernel';
+import { ErrorCodes, isPlatformError, platformScope, withTenant, type AuditEntry, type Tenant, type TenantId } from '@ameen/kernel';
 import type { AuditLedger, LedgerRecord } from '../src/index.js';
-import { START, appendEntries, entry, fixture, rejectsWith, turns, within, type Fixture } from './helpers.js';
+import { SHOP, START, appendEntries, entry, fixture, rejectsWith, turns, within, type Fixture } from './helpers.js';
+
+const tenant = (id: string): Tenant => ({ id: id as TenantId, displayName: id, mode: 'demo', status: 'active' }) as Tenant;
 
 const refused = (ledger: string, code: string): AuditEntry => ({
   type: 'trust.ledger.refused',
@@ -103,4 +105,65 @@ test('the reporter is called when the ledger is free again: it can read the very
   await rejectsWith(within(f.ledger.purge(f.shop, { before: new Date(START).toISOString() })), ErrorCodes.INTEGRITY_FAILED);
   await turns();
   assert.deepEqual(seen, [2]);
+});
+
+test('a refusal inside a tenant\'s flow reaches the platform ledger: the reporter runs where the ledger was made, not in that tenant\'s flow', async () => {
+  const { f, told, outcomes } = await wired();
+  await appendEntries(f, f.shop, 4);
+  cut(f.stream(), 2);
+  // The work of a turn: everything runs for the tenant, and the platform scope is refused there.
+  await withTenant(tenant(SHOP), async () => {
+    assert.throws(() => platformScope());
+    await rejectsWith(within(f.ledger.append(f.shop, entry(5))), ErrorCodes.INTEGRITY_FAILED);
+    await turns();
+  });
+  assert.deepEqual([told, outcomes], [['tenant/demo-shop'], ['recorded']]);
+  assert.equal(f.platformLog.stream.events.length, 1, 'the refusal is on the platform ledger');
+  assert.equal(f.ledger.unreportedRefusals(), 0);
+});
+
+test('a reporter that fails does not vanish: the ledger counts the refusals it did not take', async () => {
+  let broken = true;
+  const f = await fixture({
+    onIntegrityFailure: async () => {
+      if (broken) throw new Error('the alert channel is away');
+    },
+  });
+  await appendEntries(f, f.shop, 4);
+  cut(f.stream(), 2);
+  assert.equal(f.ledger.unreportedRefusals(), 0);
+  for (const expected of [1, 2]) {
+    await rejectsWith(within(f.ledger.append(f.shop, entry(5))), ErrorCodes.INTEGRITY_FAILED);
+    await turns(20);
+    assert.equal(f.ledger.unreportedRefusals(), expected);
+  }
+  broken = false;
+  await rejectsWith(within(f.ledger.append(f.shop, entry(5))), ErrorCodes.INTEGRITY_FAILED);
+  await turns(20);
+  assert.equal(f.ledger.unreportedRefusals(), 2, 'a report that was taken is not counted');
+});
+
+test('what the ledger was given and calls later runs where the ledger was made: the checkpoint reporter and the signer, inside a tenant\'s flow', async () => {
+  const good = await fixture();
+  let alive = true;
+  const scopes: string[] = [];
+  // A signer and a reporter that need the platform scope, as a key service or a platform alert would.
+  const signer = {
+    sign: async (message: string) => {
+      scopes.push(`sign:${typeof platformScope()}`);
+      if (!alive) throw new Error('the key service is down');
+      return good.signer.sign(message);
+    },
+    publicKeys: async () => (scopes.push(`keys:${typeof platformScope()}`), good.signer.publicKeys()),
+  };
+  const f = await fixture({ signer, checkpointEvery: 2, onCheckpointFailure: () => void scopes.push(`failure:${typeof platformScope()}`) });
+  scopes.length = 0;
+  await withTenant(tenant(SHOP), async () => {
+    await appendEntries(f, f.shop, 2);
+    assert.deepEqual((await f.ledger.verify(f.shop)).findings, []);
+    alive = false;
+    await appendEntries(f, f.shop, 2, 3);
+  });
+  assert.deepEqual([...new Set(scopes)], ['sign:object', 'keys:object', 'failure:object']);
+  assert.deepEqual((await f.ledger.read(f.shop)).records.map((record) => record.kind), ['entry', 'entry', 'checkpoint', 'entry', 'entry']);
 });

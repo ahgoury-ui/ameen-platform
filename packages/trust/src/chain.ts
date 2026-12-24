@@ -135,6 +135,7 @@ export class ChainWriter {
   /** The furthest end of each ledger this process has seen. Kept when a cached head is dropped: a ledger never ends before it. */
   readonly #seen = new Map<string, Position>();
   readonly #queues = new Map<string, Promise<unknown>>();
+  #unreported = 0;
 
   constructor(settings: ChainSettings) {
     this.#settings = settings;
@@ -162,8 +163,13 @@ export class ChainWriter {
     if (!isPlatformError(error) || error.code !== ErrorCodes.INTEGRITY_FAILED || reporting.getStore()) return;
     const released = this.#queues.get(ledger) ?? Promise.resolve();
     const tell = (): Promise<void> => reporting.run(true, async () => void (await this.#settings.onIntegrityFailure(ledger, error)));
-    // The caller still gets the refusal itself, whatever the reporter does.
-    void released.then(tell).catch(() => undefined);
+    // The caller still gets the refusal itself, whatever the reporter does. A reporter that fails is counted.
+    void released.then(tell).catch(() => void (this.#unreported += 1));
+  }
+
+  /** How many refusals for damage the reporter threw on or rejected, since this process started. */
+  get unreported(): number {
+    return this.#unreported;
   }
 
   /** Throws unless the record at `position` is still the one that was there. A record that a purge removed is not looked for. */

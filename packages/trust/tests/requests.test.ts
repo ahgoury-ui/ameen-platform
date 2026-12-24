@@ -208,3 +208,67 @@ test('a note added while an erasure runs does not lose the count of what was era
   assert.deepEqual((done.request.outcome?.['sources'] as Record<string, unknown>)['orders'], { erased: 3 });
   assert.deepEqual(done.request.notes.map((note) => note.text), ['the customer called', 'completed']);
 });
+
+test('a request is carried out by one call: a second call and a rejection are refused while it runs, and it is completed once', async () => {
+  let left = 3;
+  let meanwhile: (() => Promise<unknown>) | undefined;
+  const orders: DataSubjectSource = {
+    name: 'orders',
+    collect: async () => [],
+    erase: async () => {
+      const erased = left;
+      left = 0;
+      await meanwhile?.();
+      return erased;
+    },
+  };
+  const f = await fixture({ sources: [orders] });
+  const other = await secondNode(f, { sources: [orders] });
+  const request = await f.requests.open(f.shop, { ...OPEN, type: 'erasure' });
+  const refused: string[] = [];
+  meanwhile = async () => {
+    meanwhile = undefined;
+    await rejectsWith(() => other.requests.fulfil(f.shop, request.id, { actor: STAFF }), ErrorCodes.CONFLICT, 'a second call');
+    await rejectsWith(() => other.requests.reject(f.shop, request.id, { reason: 'not ours', actor: STAFF }), ErrorCodes.CONFLICT, 'a rejection');
+    refused.push('both');
+  };
+  const { request: done } = await f.requests.fulfil(f.shop, request.id, { actor: STAFF });
+  assert.deepEqual(refused, ['both']);
+  assert.deepEqual([done.status, (done.outcome?.['sources'] as Record<string, unknown>)['orders'], done.fulfilmentClaimedAt], ['completed', { erased: 3 }, undefined]);
+  assert.deepEqual((await types(f)).filter((type) => String(type).startsWith('dsr.')), ['dsr.opened', 'dsr.fulfilment_started', 'dsr.completed']);
+
+  // Two calls at the same moment: one completes, the other is refused.
+  const again = await f.requests.open(f.shop, OPEN);
+  const both = await Promise.allSettled([f.requests.fulfil(f.shop, again.id, { actor: STAFF }), other.requests.fulfil(f.shop, again.id, { actor: STAFF })]);
+  assert.deepEqual(both.map((result) => result.status).sort(), ['fulfilled', 'rejected']);
+  assert.equal((await types(f)).filter((type) => type === 'dsr.completed').length, 2);
+});
+
+test('a request that was closed while a call held it for too long is not completed on top: the call stops and says what it erased', async () => {
+  let left = 3;
+  let meanwhile: (() => Promise<unknown>) | undefined;
+  const orders: DataSubjectSource = { name: 'orders', collect: async () => [], erase: async () => [left, (left = 0), await meanwhile?.()][0] as number };
+  const f = await fixture({ sources: [orders] });
+  const request = await f.requests.open(f.shop, { ...OPEN, type: 'erasure' });
+  // The source takes longer than a claim lasts, and someone rejects the request meanwhile.
+  meanwhile = async () => {
+    meanwhile = undefined;
+    f.clock.advance(15 * 60_000);
+    await f.requests.reject(f.shop, request.id, { reason: 'withdrawn by the customer', actor: STAFF });
+  };
+  await rejectsWith(() => f.requests.fulfil(f.shop, request.id, { actor: STAFF }), ErrorCodes.CONFLICT);
+  assert.equal((await f.requests.get(f.shop, request.id))?.status, 'rejected');
+  const entries = (await f.ledger.read(f.shop)).records.map((record) => record.body);
+  assert.deepEqual(entries.map((body) => body['type']), ['dsr.opened', 'dsr.fulfilment_started', 'dsr.rejected', 'dsr.fulfilment_failed']);
+  assert.deepEqual(entries.at(-1)?.['data'], { type: 'erasure', error: 'conflict', erasedSoFar: { orders: 3 } });
+
+  // The same when the source had nothing to erase, so that nothing was written to the request on the way: no completion is recorded.
+  const empty = await f.requests.open(f.shop, { ...OPEN, type: 'erasure' });
+  meanwhile = async () => {
+    meanwhile = undefined;
+    f.clock.advance(15 * 60_000);
+    await f.requests.reject(f.shop, empty.id, { reason: 'withdrawn by the customer', actor: STAFF });
+  };
+  await rejectsWith(() => f.requests.fulfil(f.shop, empty.id, { actor: STAFF }), ErrorCodes.CONFLICT);
+  assert.deepEqual((await types(f)).slice(-4), ['dsr.opened', 'dsr.fulfilment_started', 'dsr.rejected', 'dsr.fulfilment_failed']);
+});

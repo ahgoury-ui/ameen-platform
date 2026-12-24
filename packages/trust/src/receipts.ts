@@ -162,7 +162,7 @@ export async function writeReceipt(deps: ReceiptDeps, scope: TenantScope, tenant
   const id = checkReceiptBody(body, tenantId);
   const target = tenantTarget(storage, scope);
   // What is signed is the body as it will be stored and read back: plain JSON, without absent fields, every text within the bound.
-  const plain = boundTexts(crypto, JSON.parse(canonicalJson(body)) as JsonObject);
+  const plain: JsonObject = { ...boundTexts(crypto, JSON.parse(canonicalJson(body)) as JsonObject), id };
   const entry = await reserve(deps, scope, target.log, id, crypto.hash('sha-256', canonicalJson(plain)));
   const stored = await find(target.log, id, entry);
   if (stored) return receiptOf(deps, target, stored, entry);

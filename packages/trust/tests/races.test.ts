@@ -228,3 +228,22 @@ test('records taken from the front while a purge verified the ledger send the pu
   assert.match(error.message, /unauthorised_gap/);
   assert.deepEqual(stream.events.map((event) => event.sequence), [3, 4, 5, 6], 'nothing was signed and nothing more removed');
 });
+
+test('a record stored while a purge verified the ledger must match its own hash, also when the records after it link on', async () => {
+  const f = await fixture();
+  await appendEntries(f, f.shop, 5);
+  await f.ledger.checkpoint(f.shop);
+  const stream = f.stream();
+  const end = (stream.events.at(-1) as { data: unknown }).data as LedgerRecord;
+  // After the verification: a record that links on correctly and was changed after it was hashed, and a sound record after it.
+  const added = interleave(f.storage, 2, async () => {
+    const [changed, sound] = forgeChain(`tenant/${SHOP}`, [{ body: { ...entry(7) } as never }, { body: { ...entry(8) } as never }], { sequence: 6, hash: end.hash }) as [LedgerRecord, LedgerRecord];
+    const tampered = { ...changed, body: { ...changed.body, subject: 'changed after it was hashed' } };
+    for (const record of [tampered, sound]) stream.events.push({ stream: LEDGER_STREAM, type: 'ledger.entry', sequence: record.sequence, recordedAt: record.recordedAt, data: record as never });
+    stream.last = 8;
+  }, 'kv.get');
+  const error = await rejectsWith(() => f.ledger.purge(f.shop, { before: iso(START + DAY) }), ErrorCodes.INTEGRITY_FAILED);
+  assert.equal(added(), true);
+  assert.match(error.message, /record 7, stored while the ledger was being verified/);
+  assert.deepEqual([stream.events.length, stream.firstRetained], [8, 1], 'nothing was signed and nothing removed');
+});

@@ -60,6 +60,8 @@ export interface DataSubjectRequest {
   readonly overdueRecorded?: boolean;
   /** When a sweep took it on itself to record that entry; another sweep leaves the request alone for a while. */
   readonly overdueClaimedAt?: IsoTimestamp;
+  /** When a call took it on itself to carry the request out; another call, and a rejection, are refused for a while. */
+  readonly fulfilmentClaimedAt?: IsoTimestamp;
   /** For an erasure that is not completed yet: how many items each source has erased so far. */
   readonly erasedSoFar?: Readonly<Record<string, number>>;
   readonly assignee?: string;
@@ -117,7 +119,7 @@ const SYSTEM: ActorRef = { kind: 'system', id: 'trust.requests' };
 /** The register's own name as a source. */
 const OWN_SOURCE = 'requests';
 const OWN_RETAINED = 'requests are kept, with the identifier of the person and the notes, as the record that they were answered; the retention rule for requests removes them';
-/** How long a sweep that took a request on is left to record it before another sweep takes over. */
+/** How long a sweep that took a request on is left to record it before another sweep takes over; the same for a call that carries a request out. */
 const CLAIM_MS = 15 * 60_000;
 const SAVE_ATTEMPTS = 4;
 
@@ -185,6 +187,26 @@ class Requests implements DataSubjectRequests {
     if (!isOpen(request)) throw new PlatformError(ErrorCodes.CONFLICT, `the request is already ${request.status}`);
   }
 
+  /** Refuses while a call that carries the request out holds it. */
+  #unclaimed(request: DataSubjectRequest): void {
+    this.#workable(request);
+    const held = request.fulfilmentClaimedAt !== undefined && this.#clock.now() - Date.parse(request.fulfilmentClaimedAt) < CLAIM_MS;
+    if (held) throw new PlatformError(ErrorCodes.CONFLICT, 'the request is being carried out');
+  }
+
+  /** Applies `change` to the request as it is stored now, and again when someone else wrote meanwhile. What `change` throws ends it. */
+  async #change(scope: TenantScope, id: string, change: (stored: DataSubjectRequest) => DataSubjectRequest): Promise<Loaded> {
+    for (let attempt = 1; ; attempt += 1) {
+      const { request, version } = await this.#load(scope, id);
+      const next = change(request);
+      try {
+        return { request: next, version: (await this.#storage.documents.put(scope, REQUESTS, id, asJson(next), { ifVersion: version })).version };
+      } catch (error) {
+        if (!isPlatformError(error) || error.code !== ErrorCodes.CONFLICT || attempt >= SAVE_ATTEMPTS) throw error;
+      }
+    }
+  }
+
   #noted(request: DataSubjectRequest, by: ActorRef, text: string): readonly RequestNote[] {
     return [...request.notes, { at: this.#now(), by, text }];
   }
@@ -246,44 +268,38 @@ class Requests implements DataSubjectRequests {
   async #carryOut(scope: TenantScope, { request, version }: Loaded): Promise<Carried> {
     if (request.type === 'rectification') return { sources: {}, version };
     if (request.type !== 'erasure') return { ...(await collectFrom(this.#sources, this.#crypto, scope, request.subjectId)), version };
-    let current = request;
+    const erased: Record<string, number> = { ...request.erasedSoFar };
     let at = version;
-    // What a source erased is written down at once: when a later source fails, the next attempt still knows it.
+    // What a source erased is written down at once, onto the request as it is then: a later source may fail, and a note may have been added.
     const progress = async (source: string, total: number): Promise<void> => {
-      for (let attempt = 1; ; attempt += 1) {
-        current = { ...current, erasedSoFar: { ...current.erasedSoFar, [source]: total } };
-        try {
-          at = (await this.#storage.documents.put(scope, REQUESTS, current.id, asJson(current), { ifVersion: at })).version;
-          return;
-        } catch (error) {
-          if (!isPlatformError(error) || error.code !== ErrorCodes.CONFLICT || attempt >= SAVE_ATTEMPTS) throw error;
-          // Someone changed the request meanwhile, by a note for one: the count goes onto the request as it is now.
-          ({ request: current, version: at } = await this.#load(scope, current.id));
-        }
-      }
+      erased[source] = total;
+      at = (await this.#change(scope, request.id, (stored) => (this.#workable(stored), { ...stored, erasedSoFar: { ...stored.erasedSoFar, ...erased } }))).version;
     };
     try {
       return { sources: await eraseFrom(this.#sources, scope, request.subjectId, request.erasedSoFar ?? {}, progress), version: at };
     } catch (error) {
-      throw Object.assign(error instanceof Error ? error : new Error(String(error)), { erasedSoFar: current.erasedSoFar ?? {} });
+      throw Object.assign(error instanceof Error ? error : new Error(String(error)), { erasedSoFar: erased });
     }
   }
 
   async fulfil(scope: TenantScope, id: string, input: { readonly actor: ActorRef; readonly summary?: string }): Promise<Fulfilment> {
     const actor = checkActor(input.actor);
     const summary = input.summary === undefined ? undefined : checkText(input.summary, 'summary', 2000);
-    const loaded = await this.#load(scope, id);
-    this.#workable(loaded.request);
-    const { type } = loaded.request;
+    const { type } = (await this.#load(scope, id)).request;
     if (type === 'rectification' && summary === undefined) throw invalid('a rectification is completed with a summary of what was corrected');
-    // Recorded before anything is erased: when the ledger cannot be written, nothing is deleted without a record.
-    if (type === 'erasure') await this.#record(scope, 'dsr.fulfilment_started', actor, id, { type });
+    // One call carries a request out: of several at once, the one whose claim is stored goes on and the others are refused.
+    const loaded = await this.#change(scope, id, (stored) => (this.#unclaimed(stored), { ...stored, fulfilmentClaimedAt: this.#now() }));
     let done: Carried;
     try {
+      // Recorded before anything is erased: when the ledger cannot be written, nothing is deleted without a record.
+      if (type === 'erasure') await this.#record(scope, 'dsr.fulfilment_started', actor, id, { type });
       done = await this.#carryOut(scope, loaded);
+      // The request may have been closed meanwhile, when this call held it for longer than a claim lasts.
+      this.#workable((await this.#load(scope, id)).request);
     } catch (error) {
       const code = isPlatformError(error) ? error.code : ErrorCodes.INTERNAL;
       const erased = (error as { erasedSoFar?: Record<string, number> }).erasedSoFar;
+      await this.#change(scope, id, ({ fulfilmentClaimedAt: _claim, ...stored }) => stored).catch(() => undefined);
       await this.#record(scope, 'dsr.fulfilment_failed', actor, id, { type, error: code, ...(erased ? { erasedSoFar: erased } : {}) });
       throw error;
     }
@@ -291,9 +307,11 @@ class Requests implements DataSubjectRequests {
     const closedLate = Date.parse(closedAt) > Date.parse(loaded.request.dueAt);
     const outcome: JsonObject = { sources: done.sources, ...(summary === undefined ? {} : { summary }) };
     await this.#record(scope, 'dsr.completed', actor, id, { type, closedLate, sources: done.sources });
-    // Read again: an erasure wrote its progress, and the register's own entry was counted while the request was still open.
-    const { erasedSoFar: _progress, ...request } = (await this.#load(scope, id)).request;
-    const completed = await this.#save(scope, { ...request, status: 'completed', outcome, closedAt, closedLate, notes: this.#noted(request, actor, 'completed') }, done.version);
+    // Onto the request as it is now: an erasure wrote its progress, and a note may have been added.
+    const { request: completed } = await this.#change(scope, id, ({ erasedSoFar: _progress, fulfilmentClaimedAt: _claim, ...stored }) => {
+      this.#workable(stored);
+      return { ...stored, status: 'completed', outcome, closedAt, closedLate, notes: this.#noted(stored, actor, 'completed') };
+    });
     return done.data ? { request: completed, data: done.data } : { request: completed };
   }
 
@@ -301,7 +319,7 @@ class Requests implements DataSubjectRequests {
     const actor = checkActor(input.actor);
     const reason = checkText(input.reason, 'reason', 2000);
     const { request, version } = await this.#load(scope, id);
-    this.#workable(request);
+    this.#unclaimed(request);
     const closedAt = this.#now();
     const closedLate = Date.parse(closedAt) > Date.parse(request.dueAt);
     await this.#record(scope, 'dsr.rejected', actor, id, { type: request.type, closedLate });
@@ -325,15 +343,7 @@ class Requests implements DataSubjectRequests {
 
   /** Writes that the overdue entry of a request is on the ledger, whatever else changed on the request meanwhile. */
   async #settle(scope: TenantScope, id: string): Promise<DataSubjectRequest> {
-    for (let attempt = 0; ; attempt += 1) {
-      const { request, version } = await this.#load(scope, id);
-      const { overdueClaimedAt: _claim, ...rest } = request;
-      try {
-        return await this.#save(scope, { ...rest, overdueRecorded: true }, version);
-      } catch (error) {
-        if (!isPlatformError(error) || error.code !== ErrorCodes.CONFLICT || attempt + 1 >= SAVE_ATTEMPTS) throw error;
-      }
-    }
+    return (await this.#change(scope, id, ({ overdueClaimedAt: _claim, ...rest }) => ({ ...rest, overdueRecorded: true }))).request;
   }
 
   async sweepOverdue(scope: TenantScope): Promise<readonly DataSubjectRequest[]> {

@@ -7,6 +7,7 @@ import {
   ErrorCodes,
   PlatformError,
   PlatformScope,
+  bindTenantContext,
   bindTenantIterable,
   cryptoRegistry,
   isoTimestamp,
@@ -22,7 +23,7 @@ import {
   type StoragePort,
   type StreamBounds,
 } from '@ameen/kernel';
-import { ChainWriter, readRecords, type Target } from './chain.js';
+import { ChainWriter, readRecords, type ChainSettings, type Target } from './chain.js';
 import { checkEntry, checkText, checkTime, invalid } from './checks.js';
 import { exportLines } from './export.js';
 import { isHashAlgorithm, type LedgerRecord } from './format.js';
@@ -81,6 +82,11 @@ export interface AuditLedger extends AuditLedgerPort {
   /** Removes the records written before `before`, leaving a signed statement of what was removed. Refused unless the whole ledger verifies. */
   purge(scope: LedgerScope, options: { readonly before: IsoTimestamp; readonly reason?: string }): Promise<LedgerPurgeResult>;
   publicKeys(): Promise<readonly PublicKeyRecord[]>;
+  /**
+   * How many refusals for damage `onIntegrityFailure` did not take, because it threw or rejected,
+   * since this process started. Above 0, damage was found and the report of it was lost: alert on it.
+   */
+  unreportedRefusals(): number;
 }
 
 /** A writer reads back at most this many records to find the last checkpoint, so neither setting may exceed it. */
@@ -108,8 +114,24 @@ function randomPause(crypto: CryptoRegistry): (attempt: number) => Promise<void>
   };
 }
 
+/**
+ * What the ledger is given and calls later belongs to whoever made the ledger, not to the tenant
+ * whose flow happens to be running when it is called: a reporter that records on the platform's
+ * ledger, or a signer that fetches a key, must be able to ask for the platform scope. So each is
+ * tied to the context in force when the ledger is made (the kernel's rule for anything kept for later).
+ */
+function bound(options: AuditLedgerOptions): { signer: LedgerSigner; onCheckpointFailure: ChainSettings['onCheckpointFailure']; onIntegrityFailure: ChainSettings['onIntegrityFailure'] } {
+  const { signer } = options;
+  return {
+    signer: { sign: bindTenantContext((message: string) => signer.sign(message)), publicKeys: bindTenantContext(() => signer.publicKeys()) },
+    onCheckpointFailure: bindTenantContext(options.onCheckpointFailure ?? (() => undefined)),
+    onIntegrityFailure: bindTenantContext(options.onIntegrityFailure ?? (() => undefined)),
+  };
+}
+
 export function createAuditLedger(options: AuditLedgerOptions): AuditLedger {
-  const { storage, signer, platformLog } = options;
+  const { storage, platformLog } = options;
+  const { signer, onCheckpointFailure, onIntegrityFailure } = bound(options);
   const { crypto, clock, hashAlgorithm, checkpointEvery, maxUnsigned } = settings(options);
   const writer = new ChainWriter({
     crypto,
@@ -118,8 +140,8 @@ export function createAuditLedger(options: AuditLedgerOptions): AuditLedger {
     hashAlgorithm,
     checkpointEvery,
     maxUnsigned,
-    onCheckpointFailure: options.onCheckpointFailure ?? (() => undefined),
-    onIntegrityFailure: options.onIntegrityFailure ?? (() => undefined),
+    onCheckpointFailure,
+    onIntegrityFailure,
     pause: options.pause ?? randomPause(crypto),
   });
   const target = (scope: LedgerScope): Target => targetOf(storage, platformLog, scope);
@@ -160,5 +182,6 @@ export function createAuditLedger(options: AuditLedgerOptions): AuditLedger {
       return result;
     },
     publicKeys: () => signer.publicKeys(),
+    unreportedRefusals: () => writer.unreported,
   });
 }

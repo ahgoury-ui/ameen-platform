@@ -154,8 +154,10 @@ export function checkReceiptBody(body: ReceiptBody, tenantId: string): string {
   exact(fields, 'a receipt', [...BASE, ...shape.required], [...BASE_OPTIONAL, ...(shape.optional ?? [])]);
   for (const key of present(fields)) CHECKS[key]?.(fields[key], `the receipt's ${key}`);
   checkDecision(fields, shape);
-  // The id is the key the receipt is stored and found under, and the writer's own choice.
-  return checkText(fields['id'], 'receipt id');
+  // The id is the key the receipt is stored and found under, and the writer's own choice. It is never replaced, so it must not look replaced.
+  const id = checkText(fields['id'], 'receipt id');
+  if (id.startsWith(TEXT_DIGEST_PREFIX)) throw invalid(`a receipt id does not start with ${TEXT_DIGEST_PREFIX}`);
+  return id;
 }
 
 /** The longest text a receipt stores as it is, in UTF-16 units. */

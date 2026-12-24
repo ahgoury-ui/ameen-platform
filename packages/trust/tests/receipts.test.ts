@@ -336,3 +336,30 @@ test('a write that held its claim for long finds out that the id went to another
   assert.deepEqual((await f.ledger.read(f.shop)).records.map((record) => record.body['sessionId']), ['sess-2']);
   assert.equal((await f.ledger.getReceipt(f.shop, 'rcp-1'))?.sessionId, 'sess-2');
 });
+
+test('the id of a receipt is never replaced: one that looks like a replaced text is refused, and nothing is stored under a name it cannot be found by', async () => {
+  const f = await fixture();
+  await rejectsWith(() => f.ledger.writeReceipt(f.shop, executedReceipt('ameen.text-digest-v1:rcp-1')), ErrorCodes.VALIDATION_FAILED);
+  assert.deepEqual([f.stream().events.length, f.storage.partition(SHOP).kv.size], [0, 0]);
+  // An id that only contains the marker is an id like any other, and is found again.
+  const receipt = await f.ledger.writeReceipt(f.shop, executedReceipt('rcp:ameen.text-digest-v1:1'));
+  assert.equal(receipt.id, 'rcp:ameen.text-digest-v1:1');
+  assert.deepEqual(await f.ledger.getReceipt(f.shop, receipt.id), receipt);
+});
+
+test('a write whose claim grew old before it appended checks the claim again: when another content took the id and stored nothing yet, it stores nothing either', async () => {
+  const f = await fixture();
+  const other = await secondNode(f);
+  const quick = { ...executedReceipt('rcp-1'), sessionId: 'sess-2' } as ReceiptBody;
+  // The first write has claimed the id and is reading the end of the ledger when it stalls for longer than a claim is honoured.
+  const stalled = interleave(f.storage, 2, async () => {
+    f.clock.advance(15 * 60_000);
+    // The other content takes the id over, and its own append fails: the index names it, the ledger holds nothing.
+    f.storage.failNext = { call: 'events.append', error: new Error('the database is away') };
+    await assert.rejects(() => other.ledger.writeReceipt(f.shop, quick));
+  }, 'kv.get');
+  await rejectsWith(() => f.ledger.writeReceipt(f.shop, executedReceipt('rcp-1')), ErrorCodes.CONFLICT);
+  assert.equal(stalled(), true);
+  assert.equal(f.stream().events.length, 0, 'no receipt was stored under an id that names other content');
+  assert.equal(await f.ledger.getReceipt(f.shop, 'rcp-1'), undefined);
+});

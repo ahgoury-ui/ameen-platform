@@ -22,6 +22,10 @@ export interface ModelToolDef {
   readonly name: string;
   readonly description: string;
   readonly parameters: JsonSchema;
+  /** Names of fields, in what the tool takes and returns, whose value is personal data whatever their name says. */
+  readonly personalFields?: readonly string[];
+  /** Names of fields that hold none, such as a balance: their numbers reach the model as they are. */
+  readonly plainFields?: readonly string[];
 }
 
 /** A tool invocation the model proposes. It carries no authority: the action gateway decides. */

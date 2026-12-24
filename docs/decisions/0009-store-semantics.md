@@ -22,7 +22,7 @@ The kernel port does not say what follows. The conformance suite now fixes it fo
 
 The port offers no way to do these, so nothing does. Each must be settled by the work package named, which may need to extend the kernel port:
 
-- **Removing finished jobs: WP03** (retention and erasure). They are kept and accumulate.
+- **Removing finished jobs: WP03** (retention and erasure). They are kept and accumulate. *Settled in WP03: `JobQueue.purge`, decision 0012.*
 - **Listing what a tenant has, and erasing a tenant as a platform operation: before WP10 and WP16.** Namespaces, collections, streams, queues and vectors cannot be enumerated, so an exit export and an erasure must know them in advance.
 - **Reading why a job failed: later.** The text given to `fail` is stored in the database, but `Job` has no field for it.
 - **An error code for "too large": later.** It is `validation_failed` like any other bad argument.

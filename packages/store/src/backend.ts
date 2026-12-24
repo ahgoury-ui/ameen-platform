@@ -107,6 +107,8 @@ export interface JobBackend {
   /** Ends a held lease. `retryAt` requeues when attempts are left. Returns false when the lease is not held. */
   settle(tenantId: TenantId, jobId: string, token: string, outcome: { readonly error?: string; readonly retryAt?: number }): Promise<boolean>;
   get(tenantId: TenantId, jobId: string): Promise<JobRow | undefined>;
+  /** Deletes finished jobs created before `createdBefore`, of one queue or of all. A lease that ran out on the last attempt counts as finished. */
+  purge(tenantId: TenantId, createdBefore: number, queue: string | null): Promise<number>;
 }
 
 export interface VectorRow {

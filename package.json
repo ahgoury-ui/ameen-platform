@@ -21,6 +21,7 @@
     "test:postgres": "node tools/test-postgres.mjs",
     "test:mutation:store": "node tools/mutate-store-tenant-filters.mjs",
     "migrate": "tsc -b packages/store && node tools/migrate.mjs",
+    "verify:ledger": "tsc -b packages/trust && node tools/verify-ledger.mjs",
     "evals": "node tools/run-pack-evals.mjs",
     "audit:deps": "node tools/run-audit.mjs"
   },

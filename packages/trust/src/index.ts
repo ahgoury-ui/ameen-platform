@@ -1,1 +1,65 @@
-export {};
+/**
+ * @ameen/trust: the audit ledger with signed checkpoints and receipts, consent, retention and
+ * data-subject requests, and the offline verifier of an exported ledger. See docs/guides/trust.md.
+ */
+import { createIdGenerator, type IdGenerator } from '@ameen/kernel';
+import { createConsentRegister, type ConsentRegister } from './consent.js';
+import { createAuditLedger, type AuditLedger, type AuditLedgerOptions } from './ledger.js';
+import type { DataSubjectSource } from './fulfilment.js';
+import { createDataSubjectRequests, type DataSubjectRequests } from './requests.js';
+import { createRetention, type Retention, type RetentionTarget } from './retention.js';
+import { builtInTargets, consentSource, ledgerSource } from './sources.js';
+
+export * from './format.js';
+export { availableSigningAlgorithms, createLocalSigner } from './signer.js';
+export type { LedgerSigner, LocalSignerOptions } from './signer.js';
+export { ChainVerifier, verifyChain } from './verify.js';
+export type { ChainExpectation, Finding, FindingCode, LedgerVerification, VerifierOptions } from './verify.js';
+export { ExportVerifier, verifyLedgerExport } from './verify-export.js';
+export type { ExportVerifierOptions } from './verify-export.js';
+export { LEDGER_STREAM, STATE_NAMESPACE } from './targets.js';
+export type { LedgerScope, PlatformEventLog } from './targets.js';
+export { createAuditLedger } from './ledger.js';
+export type { AuditLedger, AuditLedgerOptions, LedgerPage } from './ledger.js';
+export type { LedgerVerifyOptions } from './stored.js';
+export type { LedgerPurgeResult } from './purge.js';
+export { RECEIPT_INDEX } from './receipts.js';
+export { CONSENT_ACTIVE, CONSENT_RECORDS, CONSENT_VERSIONS, createConsentRegister } from './consent.js';
+export { pseudonymOf, subjectDigest } from './persons.js';
+export type { ConsentGrant, ConsentOptions, ConsentRecord, ConsentRegister, ConsentVersion, ConsentVersionStatus } from './consent.js';
+export { PURGE_QUEUE, createRetention } from './retention.js';
+export type { Retention, RetentionOptions, RetentionRun, RetentionSchedule, RetentionTarget } from './retention.js';
+export { REQUESTS, REQUEST_TYPES, createDataSubjectRequests } from './requests.js';
+export type { DataSubjectRequest, DataSubjectRequests, DataSubjectSource, Fulfilment, RequestClock, RequestNote, RequestStatus, RequestType, RequestsOptions } from './requests.js';
+export { builtInTargets, consentSource, ledgerSource } from './sources.js';
+
+export interface TrustOptions extends AuditLedgerOptions {
+  readonly ids?: IdGenerator;
+  /** Days from the receipt of a data-subject request to its deadline. Default 30. */
+  readonly responseDays?: number;
+  /** Where other packages hold personal data: asked for access requests, told to erase. */
+  readonly sources?: readonly DataSubjectSource[];
+  /** What other packages keep for a limited time. They run before trust's own targets. */
+  readonly targets?: readonly RetentionTarget[];
+}
+
+export interface Trust {
+  readonly ledger: AuditLedger;
+  readonly consent: ConsentRegister;
+  readonly requests: DataSubjectRequests;
+  readonly retention: Retention;
+}
+
+/** Everything trust offers, wired together over one storage port and one signer. Called by the composition root. */
+export function createTrust(options: TrustOptions): Trust {
+  const { storage, clock, crypto } = options;
+  const shared = { storage, ...(clock ? { clock } : {}), ...(crypto ? { crypto } : {}) };
+  const ledger = createAuditLedger(options);
+  const consent = createConsentRegister({ ...shared, ledger });
+  const sources = [consentSource(consent), ledgerSource(ledger, crypto), ...(options.sources ?? [])];
+  const ids = options.ids ?? createIdGenerator(clock ? { clock } : {});
+  const requests = createDataSubjectRequests({ ...shared, ledger, sources, ids, ...(options.responseDays === undefined ? {} : { responseDays: options.responseDays }) });
+  const targets = [...(options.targets ?? []), ...builtInTargets({ storage, ledger, consent, requests })];
+  const retention = createRetention({ storage, ledger, targets, ...(clock ? { clock } : {}) });
+  return Object.freeze({ ledger, consent, requests, retention });
+}

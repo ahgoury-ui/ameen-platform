@@ -115,6 +115,36 @@ export const jobCases: readonly CaseDefinition[] = [
     },
   },
   {
+    name: 'purge removes finished jobs created before a time, of one queue or of all, and never an unfinished one',
+    async body({ storage, storage: { jobs }, clock, a }) {
+      const start = new Date(clock.now()).toISOString();
+      const done = await jobs.enqueue(a, { queue: 'q', payload: {} });
+      await jobs.complete(a, await take(storage, a));
+      const failed = await jobs.enqueue(a, { queue: 'q', payload: {} });
+      await jobs.fail(a, await take(storage, a), { error: 'x' });
+      const ranOut = await jobs.enqueue(a, { queue: 'q', payload: {}, maxAttempts: 1 });
+      await take(storage, a);
+      const waiting = await jobs.enqueue(a, { queue: 'q', payload: {}, runAt: new Date(clock.now() + 86_400_000).toISOString() });
+      const held = await jobs.enqueue(a, { queue: 'held', payload: {} });
+      await jobs.lease(a, 'held', { workerId: 'w1', leaseMs: 3_600_000 });
+      const elsewhere = await jobs.enqueue(a, { queue: 'other', payload: {} });
+      const [other] = await jobs.lease(a, 'other', LEASE);
+      assert.ok(other);
+      await jobs.complete(a, other);
+      clock.advance(10_000);
+      const cut = new Date(clock.now()).toISOString();
+      assert.equal(await jobs.purge(a, { createdBefore: start }), 0, 'nothing was created before the first job');
+      assert.equal(await jobs.purge(a, { createdBefore: cut, queue: 'q' }), 3, 'done, failed, and the one whose last lease ran out');
+      for (const id of [done, failed, ranOut]) assert.equal(await jobs.get(a, id), undefined);
+      const late = await jobs.enqueue(a, { queue: 'q', payload: {} });
+      await jobs.complete(a, await take(storage, a));
+      assert.equal(await jobs.purge(a, { createdBefore: cut }), 1, 'the finished job of the other queue');
+      assert.equal(await jobs.get(a, elsewhere), undefined);
+      assert.deepEqual([(await jobs.get(a, waiting))?.status, (await jobs.get(a, held))?.status, (await jobs.get(a, late))?.status], ['queued', 'leased', 'done']);
+      for (const createdBefore of ['2026-01-01', 'yesterday', '']) await refused(() => jobs.purge(a, { createdBefore }), VALIDATION_FAILED, createdBefore);
+    },
+  },
+  {
     name: 'a dedupe key admits one unfinished job per queue, also from two nodes at once',
     async body({ storage, storage: { jobs }, another, a }) {
       const other = (await another()).storage.jobs;

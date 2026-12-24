@@ -1,0 +1,71 @@
+/**
+ * Verification of a ledger where it is stored: every retained record, the signed purge that
+ * accounts for a start after record 1, every signature, and the checkpoint remembered beside the
+ * stream. The ledger's own `verify` and the purge both use it.
+ */
+import { ErrorCodes, PlatformError, isPlatformError, type CryptoRegistry, type Digest, type PublicKeyRecord, type SignatureAlgorithm } from '@ameen/kernel';
+import { snapshot, type Target, type Witness } from './chain.js';
+import type { LedgerSigner } from './signer.js';
+import { ChainVerifier, type Finding, type LedgerVerification } from './verify.js';
+
+export interface LedgerVerifyOptions {
+  /** Keys to trust instead of the signer's own published keys. */
+  readonly trustedKeys?: readonly PublicKeyRecord[];
+  readonly requireAlgorithms?: readonly SignatureAlgorithm[];
+}
+
+export interface StoredDeps {
+  readonly signer: LedgerSigner;
+  readonly crypto: CryptoRegistry;
+  /** The writer's limit of records after the last checkpoint. */
+  readonly maxUnsigned: number;
+}
+
+const PAGE = 500;
+const ATTEMPTS = 4;
+
+/** The bounds and the witness. A witness that cannot be read is a finding, not a reason to give no report. */
+async function look(target: Target): Promise<{ last: number; firstRetained: number; witness: Witness | undefined; unreadable: Finding | undefined }> {
+  try {
+    const { bounds, witness } = await snapshot(target.log);
+    return { ...bounds, witness, unreadable: undefined };
+  } catch (error) {
+    if (!isPlatformError(error) || error.code !== ErrorCodes.INTEGRITY_FAILED) throw error;
+    return { ...(await target.log.bounds()), witness: undefined, unreadable: { code: 'witness_mismatch', detail: error.message } };
+  }
+}
+
+/** A verification, and the hash of the last record it read: what a later look at the ledger continues from. */
+export interface VerifiedLedger {
+  readonly result: LedgerVerification;
+  readonly end: Digest | undefined;
+}
+
+export async function verifyStored(target: Target, deps: StoredDeps, options: LedgerVerifyOptions = {}): Promise<VerifiedLedger> {
+  const { ledger, log } = target;
+  const trustedKeys = options.trustedKeys ?? (await deps.signer.publicKeys());
+  for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
+    const { last, firstRetained, witness, unreadable } = await look(target);
+    // A ledger that ends before a checkpoint it is known to have had was cut short.
+    const expect = { ledger, firstSequence: firstRetained, lastSequence: Math.max(last, witness?.sequence ?? 0), ...(witness ? { witness } : {}) };
+    const verifier = new ChainVerifier(expect, {
+      trustedKeys,
+      ...(options.requireAlgorithms ? { requireAlgorithms: options.requireAlgorithms } : {}),
+      maxUnsignedTail: deps.maxUnsigned,
+      crypto: deps.crypto,
+    });
+    let after = firstRetained - 1;
+    while (after < last) {
+      const events = await log.read(after, Math.min(PAGE, last - after));
+      const end = events.at(-1);
+      if (!end || end.sequence <= after) break;
+      for (const event of events) verifier.add(event.data);
+      after = end.sequence;
+    }
+    // A purge by another writer removed records while they were read: what was read is not one state of the ledger.
+    if ((await log.bounds()).firstRetained !== firstRetained) continue;
+    const result = verifier.finish();
+    return { result: unreadable ? { ...result, ok: false, findings: [unreadable, ...result.findings] } : result, end: verifier.end };
+  }
+  throw new PlatformError(ErrorCodes.CONFLICT, 'the ledger kept changing while it was checked; check it again');
+}

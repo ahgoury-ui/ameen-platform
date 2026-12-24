@@ -1,0 +1,174 @@
+/**
+ * The stored and exported form of a ledger. These shapes and texts are a storage contract: a ledger
+ * written today must verify for as long as it is kept. Fields are added only as optional, and a
+ * change of meaning takes a new format label. See docs/decisions/0010-ledger-chain.md.
+ */
+import {
+  ErrorCodes,
+  HASH_ALGORITHMS,
+  PlatformError,
+  canonicalJson,
+  type CompositeSignature,
+  type CryptoRegistry,
+  type Digest,
+  type HashAlgorithm,
+  type IsoTimestamp,
+  type JsonObject,
+  type PublicKeyRecord,
+  type Signature,
+  type TenantId,
+} from '@ameen/kernel';
+
+export const RECORD_LABEL = 'ameen.ledger-record-v1';
+export const GENESIS_LABEL = 'ameen.ledger-genesis-v1';
+export const CHECKPOINT_LABEL = 'ameen.ledger-checkpoint-v1';
+export const PURGE_LABEL = 'ameen.ledger-purge-v1';
+export const EXPORT_FORMAT = 'ameen.ledger-export-v1';
+
+/** The ledger of the events that have no tenant. */
+export const PLATFORM_LEDGER = 'platform';
+
+export const RECORD_KINDS = Object.freeze(['entry', 'receipt', 'checkpoint', 'purge'] as const);
+export type RecordKind = (typeof RECORD_KINDS)[number];
+
+/** A signature as the signer produced it: one algorithm, or several bound together. */
+export type LedgerSignature = Signature | CompositeSignature;
+
+/**
+ * One link of a chain. `hash` is taken over every other field, under the algorithm it names;
+ * `previous` is the `hash` of the record before, exactly as stored, or the genesis digest for
+ * sequence 1. Each record names its own algorithm, so a chain may change algorithm at any record.
+ */
+export interface LedgerRecord {
+  /** `tenant/<tenant id>`, or `platform`. */
+  readonly ledger: string;
+  /** Position in the chain: 1 for the first record, then without gaps. */
+  readonly sequence: number;
+  readonly previous: Digest;
+  readonly recordedAt: IsoTimestamp;
+  readonly kind: RecordKind;
+  readonly body: JsonObject;
+  readonly hash: Digest;
+}
+
+/** What a checkpoint signs: the chain up to and including `sequence` ends in `hash`. */
+export interface CheckpointStatement {
+  readonly ledger: string;
+  /** The record the checkpoint covers: the one before the checkpoint record itself. 0 for an empty ledger. */
+  readonly sequence: number;
+  readonly hash: Digest;
+  readonly createdAt: IsoTimestamp;
+}
+
+/** What a purge signs: the records up to and including `through` were removed on purpose. */
+export interface PurgeStatement {
+  readonly ledger: string;
+  readonly through: number;
+  /** The hash of record `through`: what the first record that remains names as its `previous`. */
+  readonly anchor: Digest;
+  readonly reason: string;
+  readonly purgedAt: IsoTimestamp;
+}
+
+/** What the signature of an export covers. */
+export interface ExportManifest {
+  readonly ledger: string;
+  readonly firstSequence: number;
+  readonly lastSequence: number;
+  /** The hash of record `lastSequence`. */
+  readonly head: Digest;
+  readonly exportedAt: IsoTimestamp;
+}
+
+/** The first line of an export. `keys` are for convenience: a verifier trusts keys it got elsewhere. */
+export interface ExportHeader {
+  readonly format: typeof EXPORT_FORMAT;
+  readonly manifest: ExportManifest;
+  readonly signature: LedgerSignature;
+  readonly keys: readonly PublicKeyRecord[];
+}
+
+export function ledgerOfTenant(tenantId: TenantId): string {
+  return `tenant/${tenantId}`;
+}
+
+export function isHashAlgorithm(value: unknown): value is HashAlgorithm {
+  return typeof value === 'string' && (HASH_ALGORITHMS as readonly string[]).includes(value);
+}
+
+export function sameDigest(left: Digest, right: Digest): boolean {
+  return left.alg === right.alg && left.value === right.value;
+}
+
+/** What `previous` is for the first record of a ledger: it ties the chain to its ledger's name. */
+export function genesisDigest(crypto: CryptoRegistry, alg: HashAlgorithm, ledger: string): Digest {
+  return crypto.hash(alg, `${GENESIS_LABEL}\n${ledger}`);
+}
+
+export type UnhashedRecord = Omit<LedgerRecord, 'hash'>;
+
+export function recordDigest(crypto: CryptoRegistry, alg: HashAlgorithm, record: UnhashedRecord): Digest {
+  const { ledger, sequence, previous, recordedAt, kind, body } = record;
+  return crypto.hash(alg, `${RECORD_LABEL}\n${canonicalJson({ ledger, sequence, previous, recordedAt, kind, body })}`);
+}
+
+export function checkpointMessage(statement: CheckpointStatement): string {
+  return `${CHECKPOINT_LABEL}\n${canonicalJson(statement)}`;
+}
+
+export function purgeMessage(statement: PurgeStatement): string {
+  return `${PURGE_LABEL}\n${canonicalJson(statement)}`;
+}
+
+export function manifestMessage(manifest: ExportManifest): string {
+  return `${EXPORT_FORMAT}\n${canonicalJson(manifest)}`;
+}
+
+/** The text a receipt's signature covers: the canonical JSON of its body, as the kernel contract says. */
+export function receiptMessage(receipt: JsonObject): string {
+  const { signature: _signature, ...body } = receipt;
+  return canonicalJson(body);
+}
+
+/**
+ * One line of an export. U+2028 and U+2029 are written as escapes: JSON allows them raw inside a
+ * text, and tools that split lines on them would cut a record in two. The parsed value is the same.
+ */
+export function exportLine(value: unknown): string {
+  return JSON.stringify(value).replaceAll('\u2028', '\\u2028').replaceAll('\u2029', '\\u2029');
+}
+
+export function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value) && Object.getPrototypeOf(value) === Object.prototype;
+}
+
+function isDigestShape(value: unknown): value is Digest {
+  return isPlainRecord(value) && Object.keys(value).length === 2 && typeof value['alg'] === 'string' && typeof value['value'] === 'string';
+}
+
+const RECORD_FIELDS = ['body', 'hash', 'kind', 'ledger', 'previous', 'recordedAt', 'sequence'];
+
+/**
+ * Reads an untrusted value as a record. Returns the reason when it is not one. A field that the
+ * hash does not cover is refused, so nothing unprotected can travel inside a record.
+ */
+export function readRecord(value: unknown): LedgerRecord | string {
+  if (!isPlainRecord(value)) return 'a record must be an object';
+  const keys = Object.keys(value).sort();
+  if (keys.length !== RECORD_FIELDS.length || keys.some((key, index) => key !== RECORD_FIELDS[index])) return 'a record has exactly the fields of the format';
+  const { ledger, sequence, previous, recordedAt, kind, body, hash } = value;
+  if (typeof ledger !== 'string' || ledger === '') return 'a record names its ledger';
+  if (typeof sequence !== 'number' || !Number.isSafeInteger(sequence) || sequence < 1) return 'a sequence is a positive whole number';
+  if (!isDigestShape(previous) || !isDigestShape(hash)) return 'a record carries two digests that name their algorithm';
+  if (typeof recordedAt !== 'string') return 'a record states when it was written';
+  if (typeof kind !== 'string' || !(RECORD_KINDS as readonly string[]).includes(kind)) return 'unknown kind of record';
+  if (!isPlainRecord(body)) return 'a record has a body';
+  return { ledger, sequence, previous, recordedAt, kind: kind as RecordKind, body: body as JsonObject, hash };
+}
+
+/** For data the ledger itself stored: anything else than a record is damage. */
+export function storedRecord(value: unknown): LedgerRecord {
+  const record = readRecord(value);
+  if (typeof record === 'string') throw new PlatformError(ErrorCodes.INTEGRITY_FAILED, `the stored ledger is damaged: ${record}`);
+  return record;
+}

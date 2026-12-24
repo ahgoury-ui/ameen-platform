@@ -20,7 +20,7 @@ const identity = createIdentity({
 
 Call it outside any tenant's flow. `identity.resolveTenant`, `authenticate`, `authorize` and `exchangeCustomerToken` are the kernel port; `apiKeys`, `issuers`, `hosts`, `roles`, `agents`, `exchanges` and `access` are administration, each taking a tenant scope and the `Principal` who acts (`by`). Each checks that principal's permission itself and records a refusal: `keys.manage`, `roles.manage`, `identity.manage`, `actions.manage` (agents), `tenant.manage` (anonymous access, releasing a host), and `platform.tenants.manage` (binding a host, entering a new issuer name).
 
-Records of refused, unauthenticated requests are written after the answer, one at a time, with the time of the refusal. `await identity.settled(limitMs)` at shutdown waits for them and says whether all were written. More than 1024 waiting are dropped; the ledger then gets one `identity.records.dropped` entry with their number and period. `identity.droppedRecords()` and `identity.failedRecords()` are for metrics.
+Records of refused, unauthenticated requests are written after the answer, one at a time, with the time of the refusal. `await identity.settled(limitMs)` at shutdown waits for them and says whether all were written. More than 1024 waiting are dropped; the ledger then gets an `identity.records.dropped` entry with their number and period, at once and then after every 16 records while more are being dropped. One line serves all tenants: a tenant whose ledger does not answer delays the refusal records of the others (not their requests). `identity.droppedRecords()` and `identity.failedRecords()` are for metrics.
 
 ## A request, step by step
 
@@ -48,11 +48,11 @@ await identity.apiKeys.rotate(scope, info.id, { by: admin, overlapHours: 24 });
 await identity.apiKeys.revoke(scope, info.id, admin);
 ```
 
-A key never holds a permission its issuer lacks at that moment, nor a scope the issuer neither holds nor may grant (`scopes.grant`): `forbidden` otherwise. The issuer is the person behind the key (`responsible`); a key issued by a key answers to the person behind the first. If that person is later disabled in the tenant, the key stops; if they only lose a role, the key keeps what it was issued with until it is revoked, so review their keys.
+A key never holds a permission its issuer lacks at that moment, nor a scope the issuer neither holds nor may grant (`scopes.grant`): `forbidden` otherwise. The issuer is the person behind the key (`responsible`); a key issued by a key answers to the person behind the first. If that person is later disabled in the tenant, the key stops; if they only lose a role, the key keeps what it was issued with until it is revoked, so review their keys. A key issued by a service stops when that service is disabled.
 
 Rotation needs a key that still works: a revoked or expired key is not rotated. The new key lives as long as the old one was issued for (or `expiresInDays`), never without an end when the old one had one. An overlap can shorten the old key's life, not extend it, and is recorded (`identity.api_key.expiry_set`).
 
-A key issued with a key ends no later than that key, and revoking a key revokes every key that was issued with it. The `security` role issues ordinary `service` keys; a key with more than that is issued by someone who holds more.
+A key issued with a key ends no later than that key, and revoking a key revokes every key that was issued with it, one that was being issued at that moment included. **For a key that may be in the wrong hands, revoke; do not rotate**: rotation leaves the keys it issued working. The `security` role issues ordinary `service` keys; a key with more than that is issued by someone who holds more.
 
 Only a digest is stored. `list` and `get` return name, roles, scopes, status, expiry and `lastUsedAt` (written at most every five minutes), never the hash.
 
@@ -72,11 +72,15 @@ await identity.issuers.put(scope, {
 
 A token is accepted only if: it is three base64url segments of at most 8192 characters with a non-empty signature; its header and payload are JSON without repeated member names; `alg` is in the issuer's list; it has a `kid` that names a key of this issuer of the right type; it carries no `crit`, `jwk`, `jku`, `x5u` or `x5c`; the signature verifies; `iss` is exact, `aud` contains a configured audience, `exp` and `iat` are present and in range, `nbf` if present has passed, and `sub` is present. Unsigned tokens (`none`) and tokens under a symmetric algorithm are refused whatever the configuration, because no configuration can list those algorithms.
 
+Putting the configuration an issuer already has changes nothing and writes nothing. Every change and removal is made against the configuration that was read: of two at once, the second gets `conflict` and looks again.
+
 Key sets are cached for an hour, refreshed at most once a minute per address, and used for up to a day when the issuer cannot be reached; then tokens of that issuer are refused with `unavailable`.
 
 ## Roles, permissions, scopes
 
-`PERMISSIONS` and `ROLES` are fixed in code. Tenant roles: `tenant_admin`, `engineer`, `business`, `operations`, `risk`, `privacy`, `security`, `auditor`, `service`, `customer`. Platform roles (`platform:owner`, `platform:operator`, `platform:auditor`) come only from `platformIssuers`. Roles reach a principal from the token (through `roleMap`) and from `identity.roles.assign(scope, { subject, roles, by })`; nobody assigns their own, in person or through a key or agent they stand behind, nobody assigns a role that carries a permission they lack, and a credential nobody answers for (a service token, a key such a service issued) assigns none. Everything not granted is denied.
+`PERMISSIONS` and `ROLES` are fixed in code. Tenant roles: `tenant_admin`, `engineer`, `business`, `operations`, `risk`, `privacy`, `security`, `auditor`, `service`, `customer`. Platform roles (`platform:owner`, `platform:operator`, `platform:auditor`) come only from `platformIssuers`. Roles reach a principal from the token (through `roleMap`) and from `identity.roles.assign(scope, { subject, roles, by })`; nobody assigns their own, in person or through a key or agent they stand behind, nobody assigns a role that carries a permission they lack, and a credential nobody answers for (a service token, a key such a service issued) assigns none. `status: 'disabled'` shuts a subject out of the tenant. Setting a disabled subject back to `active` lets them sign in with whatever their token brings, which cannot be known at that moment; so it needs every permission of the roles they were last assigned and of every role the issuer's role map for that kind of subject can give. Everything not granted is denied.
+
+`list`, `get` and `roles.assignment` take no caller and check nothing: authorise the caller (`keys.read`, `identity.read`, `roles.read`, `tenant.read`) before returning what they give.
 
 A permission containing a colon is a scope check: `authorize(scope, principal, 'action:orders.cancel')` passes when the principal's scopes include `action:orders.cancel`, `action:orders.*` or `action:*`.
 

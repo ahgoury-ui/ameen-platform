@@ -83,7 +83,8 @@ Looked at for each: can its effect give the caller, directly or through a creden
 | `apiKeys.revoke` | `keys.manage` | takes away only | No. (Can stop other people's keys: that is the permission.) |
 | `roles.assign` | `roles.manage`, a person | roles ⊆ caller's permissions; not for oneself or the person behind one's credential | No, since round 2. Before: through a service subject. |
 | `roles.assign` with `status: disabled` | same | takes away only | No. It can lock out anyone, an administrator included; recorded, and a matter for whom `roles.manage` is given to. |
-| `issuers.put` | `identity.manage` and `platform.tenants.manage` | none on the content: it is the operator's act | Not by a tenant's own staff, since round 2. Before: role map and keys. The operator can; that is the operator. |
+| `roles.assign` back to `active`, for a disabled subject | same | beside the roles assigned now: the roles the subject was last assigned, and every role an issuer for that kind of subject can map | Corrected in round 3 (below). Before: a `security` user re-enabled a disabled person, who then signed in as `tenant_admin`. |
+| `issuers.put` | `identity.manage` and `platform.tenants.manage`; `identity.manage` alone for the configuration the issuer already has, which writes nothing and records nothing | none on the content: it is the operator's act; written only over the version that was read | Corrected in round 3 (below). As written in round 2 this row was wrong: an identical put, written late and without a version, undid the operator's change. |
 | `issuers.remove` | `identity.manage` | takes away only | No. It can lock everyone of that kind out. |
 | `hosts.bind` | `platform.tenants.manage` | reserved names refused | Not by a tenant. |
 | `hosts.unbind` | `tenant.manage` | own names only | No. |
@@ -95,7 +96,7 @@ Looked at for each: can its effect give the caller, directly or through a creden
 | `ruleSets.requestActivation`, `approvals.submit` | the kind's propose permission, a person | nothing takes effect | No. |
 | `approvals.decide` | the kind's approve permission, staff, another person than the maker | | No, while the two are two people. |
 | `approvals.apply` | the kind's propose permission | applies what was approved, if still approved against the state in force | No. |
-| `breakGlass.open` / `use` | staff, `break_glass.use` and the kind's propose permission | own pending change, within the grant | One person makes a change alone, on record. Of the built-in roles only `tenant_admin` holds both permissions for a rule set. |
+| `breakGlass.open` / `use` | staff, `break_glass.use` and the kind's propose permission | own pending change, within the grant | One person makes a change alone, on record. No built-in role but `tenant_admin` holds both permissions for a rule set; a person who holds two roles that together carry them (`security` with `risk`) can too. |
 | `breakGlass.close` | holder, or `break_glass.use` | takes away only | No. |
 
 What the pass found:
@@ -106,3 +107,28 @@ What the pass found:
 4. **Open, for WP06:** `exchanges.configure` passes a tenant's `settings` to the exchanger, together with the customer's own token. No exchanger ships yet. An adapter that took the address of the token service from those settings would let someone with `identity.manage` have customers' tokens sent to an address of their choice. The adapter of WP06 must take addresses and credentials from configuration that is approval-bound or the operator's, pass every address through the outbound guard, and treat `settings` as non-sensitive parameters only. Recorded here as an acceptance item for WP06.
 5. **Open, by design:** one person with `roles.manage` can disable any other person in the tenant, and one with `identity.manage` can remove an issuer. Both take access away and give none; both are in the ledger.
 6. **Not closable here:** a person with two subject ids at the identity provider; the platform operator, who can do everything above for any tenant and whose acts are in the tenant's ledger.
+
+## Changes after review round 3
+
+### The table above, corrected
+
+- **`issuers.put`.** The row said a tenant's own staff could not gain by it. With `identity.manage` alone, the configuration an issuer already had could be put; that was decided from an early read and written later without a version, so it could land after the operator's change and undo it: the old signing key and role map were back. Now an identical put writes nothing, and every issuer write is made against the version read (decision 0015, "An issuer changed by two at once").
+- **Break-glass on a rule set** needs `break_glass.use` and `policy.propose`. Of the built-in roles only `tenant_admin` holds both; so does anyone who holds `security` and `risk` together. The statement was true per role and not per person: who can make a change alone is decided by the roles a person holds in sum.
+- **Reads take no caller.** `apiKeys.list` and `get`, `issuers.list`, `hosts.list`, `roles.assignment`, `access.get` and `agents.get` take a tenant scope and check nothing; they are used inside this package and by the composition root. **Whoever exposes them must authorise the caller first** (`keys.read`, `identity.read`, `roles.read`, `tenant.read`). **Acceptance item for WP09:** no route of the server returns one of these without that check, with a test per route.
+
+### Letting someone back in
+
+In review a `security` user set a disabled person back to `active`; that person then signed in with what the issuer's role map gave them, as `tenant_admin`. Disabling takes away. Re-enabling gives, and it gives everything the person's sign-in brings.
+
+- **Setting a disabled subject back to `active` is bounded like a grant** (`grant_exceeds_own`, recorded). Beside `roles.manage`, a person behind the caller and the bound on the roles assigned now, the caller must hold every permission of **the roles the subject was last assigned** (those on the disabled record) and of **every role that an issuer for that kind of subject can map** (the tenant's issuers; the platform's for a `platform:` subject).
+- **Said plainly: the roles a token will actually carry cannot be known here.** The token is not there when someone is re-enabled. The bound therefore takes the whole role map of the issuer, which is more than most people get from it. Where the map can give `tenant_admin`, only someone who holds everything `tenant_admin` holds re-enables anyone of that kind.
+- **The assignment is written over the one that was read** (`conflict` otherwise), so a re-enabling decided against one state is not written over another.
+- **Remaining gap.** "Last assigned" means the roles on the disabled record: whoever disables someone and names fewer roles in the same call lowers what re-enabling later requires on that side; the role-map side is not affected. A role map changed after the re-enabling is the operator's act and is not looked at again. A subject that signs in through no issuer of this tenant has no map to count.
+
+### Exchange settings in the ledger
+
+`identity.exchange.configured` carries `settingsDigest` (SHA-256 of the canonical form of the settings), so a changed setting shows in the ledger and can be compared with one at hand. The acceptance item for WP06 in point 4 above stands unchanged.
+
+### Disabling a service
+
+The keys a disabled service issued are refused at use; keys issued with those keys are left for WP10 (decision 0015, "Keys", round 3).

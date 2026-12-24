@@ -96,7 +96,7 @@ await policy.breakGlass.use(scope, grant.id, { principal: alice, changeId: chang
 await policy.approvals.apply(scope, change.id, { by: alice });
 ```
 
-Needs `break_glass.use` and the kind's propose permission, a reason of at least 10 characters and an expiry of at most 4 hours. It stands in for the second person on the holder's own pending change of a kind that admits it, and for nothing else: not for permissions, validation, the ledger, policy decisions or limits. `break_glass.opened` and `break_glass.used` are written before anything happens. A change approved this way is applied by the grant's holder before the grant expires or is closed, or not at all.
+Needs `break_glass.use` and the kind's propose permission, a reason of at least 10 characters and an expiry of at most 4 hours. Of the built-in roles only one holds both for a rule set; a person who holds two roles that together carry them can open a grant too, so look at what a person holds in sum. It stands in for the second person on the holder's own pending change of a kind that admits it, and for nothing else: not for permissions, validation, the ledger, policy decisions or limits. `break_glass.opened` and `break_glass.used` are written before anything happens. A change approved this way is applied by the grant's holder before the grant expires or is closed, or not at all.
 
 ## Limits of what this does
 

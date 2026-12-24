@@ -77,7 +77,7 @@ Now the record of a refused, unauthenticated request is **written after the answ
 
 - **Time.** A record carries the time of the refusal (`occurredAt` is taken when the request is refused), not the time it was written.
 - **One at a time.** The line is written by one writer, one record after the other. Measured in review: 200 refusal records took 59 s on this disk with durable writes, and the tenant's own acts waited behind them, because all 200 were at the ledger at once. Now a tenant's act finds at most one refusal record in front of it at the ledger.
-- **Bounded.** 1024 records may wait. More are dropped, and **the ledger is told**: as soon as the line has room, one `identity.records.dropped` entry per tenant concerned (the platform's log for refusals that named no tenant) gives the number and the period. Before, 1100 simultaneous refusals left 1024 records and a count in memory only.
+- **Bounded.** 1024 records may wait. More are dropped, and **the ledger is told** (when exactly: "Changes after review round 3"): one `identity.records.dropped` entry per tenant concerned (the platform's log for refusals that named no tenant) gives the number and the period. Before, 1100 simultaneous refusals left 1024 records and a count in memory only.
 - **Failures are counted.** A write that fails is counted (`identity.failedRecords()`), and so is a write that does not end within 30 s, which is then given up so that the line moves on. `identity.droppedRecords()` counts the dropped ones. Both are for the server's metrics (WP09).
 - **`settled(limitMs)`** resolves `true` when everything handed over was written or given up, and `false` after the limit (default 60 s). All waits here go through an injected timer (`wait`).
 - **Decided, and left for WP09:** records are neither batched nor sampled here. With one writer and a bounded line, a flood of refusals costs a tenant one record's write time per act and, at most, a summary instead of the single records. Limiting refusals per source, so that the line does not fill in the first place, is rate limiting and belongs to WP09; sampling per source belongs with it.
@@ -90,3 +90,27 @@ Now the record of a refused, unauthenticated request is **written after the answ
 ### An issuer's place
 
 The place a tenant has per kind of subject (`identity.issuer-slots`) was taken before the directory was asked, and stayed taken when the directory refused (an issuer another tenant holds): the tenant then had no issuer, nothing to remove, and no issuer of that kind could ever be added. Now the place is given back when the addition fails; a place that names an issuer the tenant does not have (left by a process that stopped half way) is taken over by the next addition; and `issuers.remove` of a name gives back any place that names it, also when there is no issuer to remove.
+
+## Changes after review round 3
+
+### An issuer changed by two at once
+
+In review, someone with `identity.manage` alone kept putting the configuration an issuer had; the operator replaced that configuration (a leaked signing key, a role map that gave too much); the identical put, decided from a read made before the operator's change, was written after it and brought the old keys and role map back. The same brought back an issuer the operator had just removed.
+
+- **Putting the configuration an issuer already has writes nothing** and leaves no ledger entry: nothing changed, so nothing claims a change.
+- **Every write of an issuer is made against the version that was read**: a change over the configuration it looked at, an addition only where there is none, a removal of the configuration it looked at. Whoever comes second gets `conflict` and looks again. So two operators cannot overwrite each other either, and a removal does not take away a change it has not seen.
+- **One issuer per kind, again.** The round-2 rule that a place naming an issuer the tenant does not have is taken over let a second addition take the place of a first that had its place but had not yet written its issuer. Now an addition checks, after it has written, that the place still names it, and otherwise takes back what it wrote (`conflict`). *Residual:* the directory binding of the name that gave way stays, bound to the same tenant, without an issuer; it harms nothing and is used again when that issuer is entered.
+- **A change of kind that fails gives back the place of the new kind.** Before, only a failed addition did.
+- The note a tenant keeps of a host name is likewise removed only as it was read (`hosts.unbind`).
+
+### Keys
+
+- **A key issued while its issuing key is being revoked does not survive.** A request authenticated before the revocation could write its new key after the revocation had looked for issued keys. Now the issuing key is read again after the new key is written; if it is no longer active, the new key is revoked (`identity.api_key.revoked`, reason `issuing_key_ended`, by the system) and the call ends in `conflict`.
+- **For a key that may be in the wrong hands: revoke, do not rotate.** Rotation replaces a key and leaves the keys it issued working until the end the rotated key had; revocation ends them all. Rotation is for the ordinary change of a key that is not suspected.
+- **Disabling a service stops the keys it issued.** A key issued by a service nobody answers for has no `responsible`; at each use the issuer on the record (`createdBy`) is now looked up as well, and the key is refused (`issuer_disabled`) when that service or member of staff is disabled. *Left for WP10, with key administration:* a key issued by such a key names the key as its issuer, not the service, so it is not stopped this way; revoking the service's key ends it.
+
+### The line of refusal records, corrected
+
+- **When the summary is written.** The round-2 text said "as soon as the line has room"; the code waited until the line was empty, so under a flood that did not stop (2001 records dropped in review) no summary was written until it did. Now a summary that is due is written **at once, before the next record, then again after every 16 records while records are still being dropped, and when the line is empty.**
+- **A summary that cannot be written keeps its count**, and the count goes into the next one, with the earlier start of the period. The writer goes on with the records meanwhile.
+- **Known, for WP09: one line serves every tenant.** A tenant whose ledger does not answer holds the line for 30 s per record of that tenant before the write is given up. With 1023 such records in front, a refusal record of another tenant waits 8.5 hours, and new ones are dropped (and summarised) meanwhile. What is delayed is the *record* of refusals; the refusals themselves and every tenant's own acts are not, since nothing waits for this line. A line or a limit per tenant belongs with rate limiting and metrics in WP09.

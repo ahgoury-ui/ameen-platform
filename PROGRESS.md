@@ -11,7 +11,7 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 | WP02 | Store | Opus | Fable | done | 2026-12-24 |
 | WP03 | Trust | Fable | Opus | done | 2026-12-24 |
 | WP04 | Identity and policy | Fable | Opus | done | 2026-12-25 |
-| WP05 | Model gateway | Opus | Fable | not started | |
+| WP05 | Model gateway | Opus | Fable | done | 2026-12-25 |
 | WP06 | Action gateway | Fable | Opus | not started | |
 | WP07 | Packs | Opus | Fable | not started | |
 | WP08 | Agent runtime | Fable | Opus | not started | |
@@ -55,10 +55,22 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 1. **Free more space on drive C:.** About 2 GB free on 2026-12-24 (it was 0 on 2026-12-23). Builds run with `TEMP`, `TMP` and `npm_config_cache` on D: (`D:\ameen-wp00-tmp`); a plain `npm run verify` uses the OS temp directory on C:.
 2. **After a reboot, start the container machine:** `podman machine start`. Podman 5.8.10 (portable release) is in `D:\Podman`, on the user PATH, with `XDG_DATA_HOME=D:\Podman\data` so the machine image stays on D:.
 3. **Delete `D:\ameen-wp00-tmp`** when no build session is running (npm cache, temp files and review fixtures; nothing depends on it).
+4. **Before production: one live exchange with each model provider family and each secret store you will use** (OpenAI-compatible, Azure, Anthropic, Google; Azure Key Vault, AWS Secrets Manager, Google Secret Manager, Vault). No fixture in WP05 was recorded from a real service; only plain non-streaming chat for OpenAI-compatible and Azure follows the old repository's working code. This needs accounts and keys, which only the owner has.
 
 Done: container runtime installed (Podman, 2026-12-24); GitHub repository created and `main` pushed, verify workflow green (2026-12-23).
 
 ## Log
+
+### WP05 — Model gateway — done 2026-12-25
+
+- **Built:** `generate`, `stream` and `embed` over one path (request check, preparation, attempts, retries, fallback, deadline, output caps in tokens and bytes); provider mappings for OpenAI-compatible, Azure, Anthropic, Google and mock, through one injected fetcher; routing by task class, tier and provider with residency filter, allow-list and per-route capabilities; daily and monthly budgets in exact decimals with reservation and settlement by compare-and-set; usage ledger; per-tenant response cache on anonymised input; anonymisation (detection by form, by field name, by declared fields and by `personalValues`; reversible placeholders; streaming restore; a last check of the finished body); outbound guard; secret adapters for env, file, Azure Key Vault, AWS Secrets Manager (SigV4), Google Secret Manager and Vault; own check of structured output (no new dependency).
+- **Kernel:** optional `personalValues` on model and embedding requests; optional `personalFields` and `plainFields` on `ModelToolDef`.
+- **Decisions:** 0021 providers and structured output, 0022 routing, budgets, usage and cache, 0023 anonymisation (with the table of what is replaced where, and the gaps), 0024 outbound requests and secrets.
+- **Review:** Fable, three rounds. Round 1: 3 blocking (one absurd usage figure from a provider locking a tenant's budget for good; numbers in space-separated groups leaving raw; common field names and JSON-text tool results not handled) and 11 smaller, all fixed. Round 2: 1 blocking (values learned from tool data rewriting the operator's instructions, which also let a customer's chosen name remove guardrail words) and 7 smaller, fixed: instructions are never rewritten by learned values. Round 3: 1 item (a card or phone number written as a JSON number with `.0` or an exponent leaving raw), fixed and confirmed: "fit to merge".
+- **Verify at `93f85dc`:** lead, offline: 1184 tests, 1178 pass, 6 PostgreSQL skips, 0 mutant survivors. Store unchanged, so no local PostgreSQL run. GitHub `verify` on `main` (merge `301e9a9`): success, 1374 pass, 0 skipped, 158 mutant runs, 0 survivors.
+- **Not verified:** nothing was exchanged with a real provider or secret store (owner action 4). Per-family limits in decision 0021 (temperature, stop texts, output with tools) come from documentation knowledge.
+- **Known limits (decision 0023 lists them exactly):** "no raw personal data" holds for the listed kinds and forms only; names in free text are found only through `personalValues` or declared or narrow person fields; a name in a generic field (`name`, `recipient`, `city`) is replaced where it stands but not looked for elsewhere, so a third party's name repeated in a later message leaves raw; lists of short digit groups (`sizes 38 40 42 44 46`) are masked like a phone number; about 6 to 9 percent of some ordinary digit runs of card length pass the card check by chance and reach the model as a placeholder; a few number spellings are missed (`612 - 345 - 678` without a label, `1.4111111111111111`); a whole `personalValues` entry equal to text in the instructions is replaced there. Also: tenant settings only narrow the operator's routes, budgets, caps and cache; a region is what configuration says; a dead process leaves its budget reservation until the period ends; the outbound guard checks host names, not resolved addresses; `ModelPort` cannot carry provider thinking blocks; some cloud sign-ins are not supported (AWS IRSA, Azure App Service identity, Google key files, Vault KV v1).
+- **Acceptance items handed forward:** WP06: tool-call arguments are checked against the tool's schema; a hostile model placing a real value in another argument is the action gateway's concern; a stricter outbound guard for connectors. WP07: packs name person fields `fullName`/`firstName` or declare `personalFields`, declare catalogue `name` fields plain, and the bank pack declares its two field words that rule 7 keeps out of the engine. WP08: pass the verified customer's full name as one value in `personalValues` on every call, never free-form profile text, leave out a name under 3 characters, and write the whole name into the system text. WP09: load the routing file from `PlatformConfig`. WP10: whether changing budgets or routes needs a second person. WP11: tools that return JSON as text.
 
 ### WP04 — Identity and policy — done 2026-12-25
 

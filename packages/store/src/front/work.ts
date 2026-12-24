@@ -93,6 +93,11 @@ export function jobFront({ backend, limits }: FrontParts, ids: IdGenerator): Job
       const row = await jobs.get(tenantIdOf(scope), checkKey(jobId, 'job id'));
       return row && jobOf(row);
     },
+    async purge(scope, options) {
+      const tenantId = tenantIdOf(scope);
+      const queue = options.queue === undefined ? null : checkName(options.queue, 'queue');
+      return jobs.purge(tenantId, checkTime(options.createdBefore, 'createdBefore'), queue);
+    },
   };
 }
 

@@ -175,6 +175,12 @@ export interface JobQueue {
   /** Requeues for `retryAt`, or marks the job failed when attempts are used up or no retry is asked. */
   fail(scope: TenantScope, job: LeasedJob, failure: { readonly error: string; readonly retryAt?: IsoTimestamp }): Promise<void>;
   get(scope: TenantScope, jobId: string): Promise<Job | undefined>;
+  /**
+   * Removes finished jobs (`done` or `failed`) that were created before `createdBefore`, in one
+   * queue or in all, and returns how many. A job that is queued or leased is never removed,
+   * however old it is.
+   */
+  purge(scope: TenantScope, options: { readonly createdBefore: IsoTimestamp; readonly queue?: string }): Promise<number>;
 }
 
 export interface VectorItem {

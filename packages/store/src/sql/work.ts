@@ -1,3 +1,4 @@
+import type { TenantId } from '@ameen/kernel';
 import type { Backend, JobBackend, JobRow, LeaseRequest, LeaseRow, PlatformBackend, VectorBackend } from '../backend.js';
 import { checkVersion, invalid } from '../front/checks.js';
 import type { FieldFilter } from '../front/fields.js';
@@ -50,6 +51,16 @@ export async function takeAnyJobs(tx: SqlTx, queues: readonly string[], request:
   const taken = await takeJobs(tx, request, (limit) =>
     tx.all<OwnedJob>(`SELECT ${JOB} FROM jobs WHERE queue IN (${names}) AND ${DUE} $1 ORDER BY available_at, id LIMIT $2`, [tx.now, limit, ...queues]));
   return taken.map(({ tenantId, id, queue, leaseToken, availableAt }) => ({ tenantId, jobId: id, queue, leaseToken, leaseExpiresAt: availableAt }));
+}
+
+/** Deletes jobs that are finished as stored, or whose lease ran out on the last attempt, which nobody has written down yet. */
+function purgeFinished(db: SqlDatabase, tenantId: TenantId, createdBefore: number, queue: string | null): Promise<number> {
+  return db.tenant(tenantId, 'write', (tx) =>
+    tx.run(
+      `DELETE FROM jobs WHERE tenant_id = $1 AND created_at < $2${queue === null ? '' : ' AND queue = $4'}
+       AND (status IN ('done', 'failed') OR (status = 'leased' AND available_at <= $3 AND max_attempts IS NOT NULL AND attempts >= max_attempts))`,
+      queue === null ? [tenantId, createdBefore, tx.now] : [tenantId, createdBefore, tx.now, queue],
+    ));
 }
 
 export function sqlJobs(db: SqlDatabase): JobBackend {
@@ -105,6 +116,7 @@ export function sqlJobs(db: SqlDatabase): JobBackend {
       }),
     get: (tenantId, jobId) =>
       db.tenant(tenantId, 'read', async (tx) => read(tx, await first<StoredJob>(tx, `SELECT ${JOB} FROM jobs WHERE tenant_id = $1 AND id = $2`, [tenantId, jobId]))),
+    purge: (tenantId, createdBefore, queue) => purgeFinished(db, tenantId, createdBefore, queue),
   };
 }
 

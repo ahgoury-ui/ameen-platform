@@ -46,6 +46,7 @@ const TENANT_CALLS: TenantCalls = {
     complete: (port, scope) => port.jobs.complete(scope, job),
     fail: (port, scope) => port.jobs.fail(scope, job, { error: 'e' }),
     get: (port, scope) => port.jobs.get(scope, 'job_000001'),
+    purge: (port, scope) => port.jobs.purge(scope, { createdBefore: '2026-01-01T00:00:00Z' }),
   },
   vectors: {
     upsert: (port, scope) => port.vectors.upsert(scope, 'c', [{ id: 'i', vector: [1], metadata: {} }]),

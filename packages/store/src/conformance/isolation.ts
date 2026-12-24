@@ -181,6 +181,22 @@ const jobCases: readonly CaseDefinition[] = [
     },
   },
   {
+    name: 'jobs: purging the finished jobs of one tenant leaves those of another, even with the same id',
+    async body(context) {
+      const { storage, clock, a, b } = context;
+      const id = await twinJobs(context);
+      await storage.jobs.complete(a, await leaseOne(storage, a));
+      await storage.jobs.complete(b, await leaseOne(storage, b));
+      clock.advance(1000);
+      const createdBefore = new Date(clock.now()).toISOString();
+      assert.equal(await storage.jobs.purge(a, { createdBefore }), 1);
+      assert.equal(await storage.jobs.get(a, id), undefined);
+      assert.deepEqual([(await storage.jobs.get(b, id))?.status, (await storage.jobs.get(b, id))?.payload], ['done', { of: 'b' }]);
+      assert.equal(await storage.jobs.purge(a, { createdBefore }), 0);
+      assert.equal(await storage.jobs.purge(b, { createdBefore }), 1);
+    },
+  },
+  {
     name: 'jobs: a lease is worth nothing in another tenant, even for a job with the same id',
     async body(context) {
       const { storage: { jobs }, storage, a, b } = context;

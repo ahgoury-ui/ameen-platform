@@ -65,6 +65,14 @@ export function memoryJobs(clock: Clock): MemoryJobs {
       const job = data.of(tenantId).get(jobId);
       return job && read(job);
     },
+    async purge(tenantId, createdBefore, queue) {
+      const jobs = data.of(tenantId);
+      const now = clock.now();
+      const finished = (job: StoredJob): boolean => job.status === 'done' || job.status === 'failed' || (job.status === 'leased' && job.availableAt <= now && usedUp(job));
+      const old = [...jobs.values()].filter((job) => finished(job) && job.createdAt < createdBefore && (queue === null || job.queue === queue));
+      for (const job of old) jobs.delete(job.id);
+      return old.length;
+    },
     leaseAny(queues, request) {
       const owners = new Map<StoredJob, string>();
       for (const [tenantId, jobs] of data.entries()) for (const job of jobs.values()) if (queues.includes(job.queue)) owners.set(job, tenantId);

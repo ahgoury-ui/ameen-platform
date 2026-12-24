@@ -55,9 +55,11 @@ const policy = createPolicy({ storage: store.storage, ledger: trust.ledger, iden
 
 **How a decision is reached**
 
-1. Each rule's condition is true, false or unknown (a fact is missing or unusable). A restricting rule applies when true or unknown; an `allow` rule applies only when true.
+1. Each rule's condition is true, false or unknown (a fact is missing, of another type than the rule's value, or unusable). A restricting rule applies when true or unknown; an `allow` rule applies only when true. A rule value `true` needs a boolean fact; a number or a text in decimal form (`-12`, `100.50`) needs a number or such a text and compares by value; any other text needs a text. `"5 "` or `"1e3"` against a number is unknown, not unequal.
 2. Of the applying rules, the most restrictive effect wins: `deny` > `escalate` > `step_up` > `confirm` > `allow`. Rule order does not matter. No rule applies: `defaultEffect` (`deny` or `escalate`).
-3. If that is `allow` or `confirm`, the limits for the action are checked: ceilings, then velocity. A limit that is passed, or cannot be evaluated, turns the decision into `deny` (or the limit's `escalate`).
+3. If that is `allow` or `confirm`, every limit for the action is checked, ceilings and velocity. A limit that is passed turns the decision into its effect (`deny` or `escalate`), the most restrictive of all that were passed; one that cannot be evaluated denies. A velocity counter that cannot be read is `unavailable`.
+
+Bounds that keep one decision small: a rule set lists at most 20 000 values and is at most 262 144 characters; a list in a request longer than 64 elements or a text longer than 4096 characters is not compared (unknown); a decision that would compare more than 100 000 values is `unavailable`.
 
 Amounts are exact decimals written as text. Time fields use the set's `timeZone`.
 
@@ -73,15 +75,18 @@ await policy.approvals.decide(scope, change.id, { checker: bob, approve: true })
 await policy.approvals.apply(scope, change.id, { by: alice });   // now v2 decides
 ```
 
+A request records the version that was active when it was made and is applied only while that is still the active one; an approval overtaken by another activation is void (`policy.rule_set.activation_void`).
+
 ## Maker–checker for other changes
 
 ```ts
 policy.approvals.register({ kind: 'bindings.change', proposePermission: 'config.propose', approvePermission: 'config.approve', breakGlass: true,
+  subjectOf: (payload) => `binding:${payload.id}`,   // what the change is about, read from its content, never from the submitter
   apply: async (scope, change) => { /* validate change.payload again, then make the change */ } });
-const change = await policy.approvals.submit(scope, { kind: 'bindings.change', subject: 'orders-api', payload, reason, maker });
+const change = await policy.approvals.submit(scope, { kind: 'bindings.change', payload, reason, maker });
 ```
 
-The checker must be a different member of staff than the maker and than anyone the maker acted for. What is applied is the stored payload, held by its digest. States: `pending`, `approved`, `rejected`, `applying`, `applied`, `failed`, `expired`. Every step is in the ledger (`approval.*`) before it takes effect.
+The maker is a member of staff, or a credential a member of staff answers for (an API key they issued, an agent acting for them; identity puts that person on the principal as `responsible`). A maker with no person behind it is refused. The checker is a member of staff signed in as themselves, and must be a different person than the maker and than the person behind the maker's credential. An application that has not ended after 15 minutes is marked `failed` (`interrupted`) at the next attempt and is not run again. What is applied is the stored payload, held by its digest. States: `pending`, `approved`, `rejected`, `applying`, `applied`, `failed`, `expired`. Every step is in the ledger (`approval.*`) before it takes effect.
 
 ## Break-glass
 
@@ -91,8 +96,8 @@ await policy.breakGlass.use(scope, grant.id, { principal: alice, changeId: chang
 await policy.approvals.apply(scope, change.id, { by: alice });
 ```
 
-Needs `break_glass.use` and the kind's propose permission, a reason of at least 10 characters and an expiry of at most 4 hours. It stands in for the second person on the holder's own pending change of a kind that admits it, and for nothing else: not for permissions, validation, the ledger, policy decisions or limits. `break_glass.opened` and `break_glass.used` are written before anything happens.
+Needs `break_glass.use` and the kind's propose permission, a reason of at least 10 characters and an expiry of at most 4 hours. It stands in for the second person on the holder's own pending change of a kind that admits it, and for nothing else: not for permissions, validation, the ledger, policy decisions or limits. `break_glass.opened` and `break_glass.used` are written before anything happens. A change approved this way is applied by the grant's holder before the grant expires or is closed, or not at all.
 
 ## Limits of what this does
 
-Velocity counts requests that were authorised, also those that later fail downstream. Amounts in different currencies are not converted; a limit in one currency cannot judge a quantity in another and denies. The engine does not look at an action's own `confirmation` setting; the action gateway combines the two. The platform is designed to support compliance with approval and limit requirements; using it does not by itself make a deployment compliant.
+Velocity counts requests that were authorised, also those that later fail downstream. A request is counted once per `requestId`, caller and arguments; the action gateway must make ids unique and prevent a second execution under one id. Many simultaneous requests under one per-tenant velocity limit are partly refused as `unavailable` (28 of 60 in one measurement). A limit that gains a total is `limit_unevaluable` until entries counted without an amount have left its period. Two people who agree, or one person with two accounts at the identity provider, pass maker–checker. Amounts in different currencies are not converted; a limit in one currency cannot judge a quantity in another and denies. The engine does not look at an action's own `confirmation` setting; the action gateway combines the two. The platform is designed to support compliance with approval and limit requirements; using it does not by itself make a deployment compliant.

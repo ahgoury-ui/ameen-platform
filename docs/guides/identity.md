@@ -14,10 +14,13 @@ const identity = createIdentity({
   platformIssuers: [...],          // the operator's own staff
   apiKeyPeppers: [...],            // optional
   exchangers: { main: adapter },   // optional: token exchange adapters by name
+  reservedHosts: ['api.platform.example', '.internal.example'],   // names no tenant can be bound to
 });
 ```
 
-Call it outside any tenant's flow. `identity.resolveTenant`, `authenticate`, `authorize` and `exchangeCustomerToken` are the kernel port; `apiKeys`, `issuers`, `hosts`, `roles`, `agents`, `exchanges` and `access` are administration, each taking a tenant scope and the acting `ActorRef`. The caller checks the administrator's permission (`authorize`) before calling them.
+Call it outside any tenant's flow. `identity.resolveTenant`, `authenticate`, `authorize` and `exchangeCustomerToken` are the kernel port; `apiKeys`, `issuers`, `hosts`, `roles`, `agents`, `exchanges` and `access` are administration, each taking a tenant scope and the `Principal` who acts (`by`). Each checks that principal's permission itself and records a refusal: `keys.manage`, `roles.manage`, `identity.manage`, `actions.manage` (agents), `tenant.manage` (anonymous access, releasing a host), and `platform.tenants.manage` (binding a host, entering a new issuer name).
+
+Records of refused, unauthenticated requests are written after the answer. `await identity.settled()` at shutdown waits for them; `identity.droppedRecords()` counts any that were dropped because more than 1024 were waiting.
 
 ## A request, step by step
 
@@ -30,8 +33,8 @@ await identity.authorize(scope, principal, 'config.propose');          // or 'ac
 
 | Credential | Tenant | Principal |
 |---|---|---|
-| `{ kind: 'api_key', key }` | the tenant in the key | `service`, id `api-key:<key id>`, the key's roles and scopes |
-| `{ kind: 'bearer', token }` | the tenant of the token's issuer, or the tenant a platform issuer's claim names | what the issuer signs in: `staff`, `customer`, `external_agent` or `service` |
+| `{ kind: 'api_key', key }` | the tenant in the key | `service`, id `api-key:<key id>`, the key's roles and scopes, and `responsible`: the person who issued it |
+| `{ kind: 'bearer', token }` | the tenant of the token's issuer, or the tenant a platform issuer's claim names (a platform token that names no tenant is refused everywhere) | what the issuer signs in: `staff`, `customer`, `external_agent` or `service` |
 | `{ kind: 'none' }` | the tenant the host is bound to | refused, unless the tenant set `access.anonymousCustomers`; then an anonymous customer |
 
 An invalid credential is `unauthenticated` and nothing else is tried. No credential and no bound host is `tenant_missing`. A valid credential at another tenant's host is `tenant_scope_violation`. A tenant that is not `active` does not resolve. All refusals look alike to the caller; the reason is in the ledger entry (`identity.tenant.refused`, `identity.authentication.refused`, `identity.access.denied`).
@@ -39,11 +42,15 @@ An invalid credential is `unauthenticated` and nothing else is tried. No credent
 ## API keys
 
 ```ts
-const { key, info } = await identity.apiKeys.issue(scope, { name: 'website', roles: ['service'], scopes: ['action:orders.*'], expiresInDays: 90, actor });
+const { key, info } = await identity.apiKeys.issue(scope, { name: 'website', roles: ['service'], scopes: ['action:orders.*'], expiresInDays: 90, by: admin });
 key.reveal();   // amk1.<tenant>.<key id>.<secret>: shown now, stored nowhere
-await identity.apiKeys.rotate(scope, info.id, { actor, overlapHours: 24 });
-await identity.apiKeys.revoke(scope, info.id, actor);
+await identity.apiKeys.rotate(scope, info.id, { by: admin, overlapHours: 24 });
+await identity.apiKeys.revoke(scope, info.id, admin);
 ```
+
+A key never holds a permission its issuer lacks at that moment, nor a scope the issuer neither holds nor may grant (`scopes.grant`): `forbidden` otherwise. The issuer is the person behind the key (`responsible`); a key issued by a key answers to the person behind the first. If that person is later disabled in the tenant, the key stops; if they only lose a role, the key keeps what it was issued with until it is revoked, so review their keys.
+
+Rotation needs a key that still works: a revoked or expired key is not rotated. The new key lives as long as the old one was issued for (or `expiresInDays`), never without an end when the old one had one. An overlap can shorten the old key's life, not extend it, and is recorded (`identity.api_key.expiry_set`).
 
 Only a digest is stored. `list` and `get` return name, roles, scopes, status, expiry and `lastUsedAt` (written at most every five minutes), never the hash.
 
@@ -58,7 +65,7 @@ await identity.issuers.put(scope, {
   subjectKind: 'staff',                  // staff | customer | external_agent | service; one issuer per kind
   roleClaim: 'groups', roleMap: { 'risk-team': 'risk' },
   stepUpAcr: ['mfa'], clockSkewSeconds: 60, maxTokenAgeSeconds: 86400,
-}, actor);
+}, operator);   // a new issuer name: platform staff signed in for this tenant; later changes: identity.manage
 ```
 
 A token is accepted only if: it is three base64url segments of at most 8192 characters with a non-empty signature; its header and payload are JSON without repeated member names; `alg` is in the issuer's list; it has a `kid` that names a key of this issuer of the right type; it carries no `crit`, `jwk`, `jku`, `x5u` or `x5c`; the signature verifies; `iss` is exact, `aud` contains a configured audience, `exp` and `iat` are present and in range, `nbf` if present has passed, and `sub` is present. Unsigned tokens (`none`) and tokens under a symmetric algorithm are refused whatever the configuration, because no configuration can list those algorithms.
@@ -67,23 +74,32 @@ Key sets are cached for an hour, refreshed at most once a minute per address, an
 
 ## Roles, permissions, scopes
 
-`PERMISSIONS` and `ROLES` are fixed in code. Tenant roles: `tenant_admin`, `engineer`, `business`, `operations`, `risk`, `privacy`, `security`, `auditor`, `service`, `customer`. Platform roles (`platform:owner`, `platform:operator`, `platform:auditor`) come only from `platformIssuers`. Roles reach a principal from the token (through `roleMap`) and from `identity.roles.assign(scope, { subject, roles, actor })`; nobody assigns their own. Everything not granted is denied.
+`PERMISSIONS` and `ROLES` are fixed in code. Tenant roles: `tenant_admin`, `engineer`, `business`, `operations`, `risk`, `privacy`, `security`, `auditor`, `service`, `customer`. Platform roles (`platform:owner`, `platform:operator`, `platform:auditor`) come only from `platformIssuers`. Roles reach a principal from the token (through `roleMap`) and from `identity.roles.assign(scope, { subject, roles, by })`; nobody assigns their own, in person or through a key or agent they stand behind. Everything not granted is denied.
 
 A permission containing a colon is a scope check: `authorize(scope, principal, 'action:orders.cancel')` passes when the principal's scopes include `action:orders.cancel`, `action:orders.*` or `action:*`.
 
 ## Agents
 
 ```ts
-await identity.agents.register(scope, { id: 'orders', displayName: 'Orders', scopes: ['action:orders.*'], actor });
-const agent = await identity.agents.principalOf(scope, 'orders');   // forbidden if unknown or disabled
+await identity.agents.register(scope, { id: 'orders', displayName: 'Orders', scopes: ['action:orders.*'], by: engineer });
+const agent = await identity.agents.principalOf(scope, 'orders', principal);   // forbidden if unknown or disabled
 ```
+
+The third argument is the authenticated principal the agent serves; the person behind it is carried on the agent's principal as `responsible`.
 
 An agent acts through its scopes only and never holds a role permission.
 
 ## Customer token exchange
 
-`identity.exchangeCustomerToken(scope, principal, audience)` returns a short-lived `DelegatedCredential` when the principal is the customer (or the customer's external agent), still carries its token, and the tenant configured an exchange for that audience with `identity.exchanges.configure(scope, { audience, exchanger: 'main', settings, actor })`. In every other case it is `credential_missing`. The adapter that talks to a token service implements `TokenExchangePort`; none ships yet.
+`identity.exchangeCustomerToken(scope, principal, audience)` returns a short-lived `DelegatedCredential` when the principal is the customer (or the customer's external agent), still carries its token, and the tenant configured an exchange for that audience with `identity.exchanges.configure(scope, { audience, exchanger: 'main', settings, by })`. In every other case it is `credential_missing`. The adapter that talks to a token service implements `TokenExchangePort`; none ships yet.
+
+## Host names
+
+`identity.hosts.bind(scope, 'chat.demo-bank.example', operator)` is an act of the platform's operator (`platform.tenants.manage`): nothing here can tell who owns a name. `unbind` is the tenant's own (`tenant.manage`) and never removes a name that has since gone to another tenant. Reserved names are bound to nobody. Proof of ownership, which would let a tenant bind its own names, is planned with the console.
+
+Platform staff act in a tenant with a token of a platform issuer that names that tenant in the issuer's `tenantClaim`; there is no sign-in that is valid in every tenant.
 
 ## Limits of what this does
 
+Someone with `identity.manage` can change the keys of the tenant's own staff issuer and so sign in as any member of staff; give that permission to people who do not approve changes, until issuer changes need a second person.
 Failed sign-ins are recorded one by one and are not rate-limited yet. One person with two subject ids at the identity provider is two people here. The key-set fetcher does not check target addresses against private ranges; wrap it with the outbound guard. The platform is designed to support compliance with access-control requirements; using it does not by itself make a deployment compliant.

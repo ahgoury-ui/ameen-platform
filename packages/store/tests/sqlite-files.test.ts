@@ -43,7 +43,7 @@ test('sqlite: a file that is not migrated serves nothing, and says what to do', 
 });
 
 test('sqlite: commits wait for the disk by default', async () => {
-  const settings = { path: join(directory.path, 'durable.db'), clock: systemClock, pollMs: 1000, maxWaitingCalls: 10 };
+  const settings = { path: join(directory.path, 'durable.db'), clock: systemClock, pollMs: 1000, room: { calls: 10, perTenant: 10 } };
   for (const [durable, level] of [[true, 2], [false, 0]] as const) {
     const database = new SqliteDatabase({ ...settings, durable });
     assert.deepEqual((await database.platform('read', (tx) => tx.all<{ synchronous: number }>('PRAGMA synchronous', []))).map((row) => row.synchronous), [level]);
@@ -107,7 +107,7 @@ test('sqlite: closing gives up on a call that waits for another process, after t
 /** Appends that all wait in the store's queue when it is closed. */
 async function closeWithQueue(name: string, calls: number, options: { durable: boolean; drainTimeoutMs: number }): Promise<{ done: number; ms: number; ticks: number; stored: number }> {
   const path = join(directory.path, name);
-  const store = new SqliteStore({ path, ...options });
+  const store = new SqliteStore({ path, tenantShare: 1, ...options });
   await store.platform.migrate(root);
   const settled = Promise.allSettled(Array.from({ length: calls }, () => store.storage.events.append(a, 's', [{ type: 'e', data: {} }])));
   let ticks = 0;
@@ -127,7 +127,7 @@ async function closeWithQueue(name: string, calls: number, options: { durable: b
 test('sqlite: the time that close is given holds for calls in the queue too, and the one in progress finishes', async () => {
   const slow = await closeWithQueue('slow.db', 1_000, { durable: true, drainTimeoutMs: 100 });
   assert.ok(slow.ticks >= 1, 'timers fire while the queue is worked off');
-  const fast = await closeWithQueue('fast.db', 5_000, { durable: false, drainTimeoutMs: 30 });
+  const fast = await closeWithQueue('fast.db', 4_900, { durable: false, drainTimeoutMs: 30 });
   for (const { done, ms, stored } of [slow, fast]) {
     assert.ok(done > 0 && done < 1_000 && ms < 5_000, `${done} calls in ${ms} ms`);
     assert.equal(stored, done, 'what was refused did not happen, and the rest did');
@@ -137,7 +137,7 @@ test('sqlite: the time that close is given holds for calls in the queue too, and
 test('sqlite: when one of several migrations fails, those before it stay applied', async () => {
   const [one, broken, fixed] = [['0001_a', 'CREATE TABLE a (x INTEGER)'], ['0002_b', 'CREATE TABLE b (x INTEGER); CREATE TABLE a (x INTEGER)'], ['0002_b', 'CREATE TABLE b (x INTEGER)']]
     .map(([version, sql]) => parseMigration(`${version}.sql`, `-- phase: expand\n${sql};`, 'sqlite')) as [Migration, Migration, Migration];
-  const open = (migrations: Migration[]): SqliteDatabase => new SqliteDatabase({ path: join(directory.path, 'steps.db'), clock: systemClock, pollMs: 1000, durable: false, maxWaitingCalls: 10, migrations });
+  const open = (migrations: Migration[]): SqliteDatabase => new SqliteDatabase({ path: join(directory.path, 'steps.db'), clock: systemClock, pollMs: 1000, durable: false, room: { calls: 10, perTenant: 10 }, migrations });
   const first = open([one, broken]);
   await assert.rejects(first.migrate(), { code: ErrorCodes.INTERNAL, message: /^migration 0002_b, statement 2: .*already exists/, details: { migration: '0002_b', statement: 2 } });
   await first.close(false);

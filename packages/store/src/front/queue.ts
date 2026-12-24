@@ -1,12 +1,6 @@
-import { ErrorCodes, PlatformError } from '@ameen/kernel';
+import type { PlatformError } from '@ameen/kernel';
 import { closed } from './checks.js';
-
-/** Default for `maxWaitingCalls`: some seconds of work, and some tens of megabytes. */
-export const MAX_WAITING_CALLS = 5_000;
-
-export function overloaded(limit: number): PlatformError {
-  return new PlatformError(ErrorCodes.UNAVAILABLE, `${limit} calls are already waiting for the store`);
-}
+import { WaitingRoom, type Room } from './waiting.js';
 
 /**
  * Promises that settle without any I/O are handled one after another before timers and sockets get
@@ -15,13 +9,19 @@ export function overloaded(limit: number): PlatformError {
 const SLICE_MS = 5;
 let turnStarted: number | undefined;
 
-function turnIsOver(): boolean {
+/**
+ * To be awaited before a piece of synchronous work. When this process has not come round to its
+ * timers and sockets for a while, it does so first. One immediate is not enough: it may run in the
+ * same round of the event loop, before the timers that are due. A second one runs in the next round.
+ * A single piece of work cannot be interrupted.
+ */
+export function giveWay(): Promise<void> | undefined {
   const now = performance.now();
   if (turnStarted === undefined) {
     turnStarted = now;
     setImmediate(() => (turnStarted = undefined)).unref();
   }
-  return now - turnStarted > SLICE_MS;
+  return now - turnStarted > SLICE_MS ? new Promise((resolve) => setImmediate(() => setImmediate(resolve))) : undefined;
 }
 
 interface Call {
@@ -29,22 +29,23 @@ interface Call {
   reject(error: PlatformError): void;
 }
 
-/** Runs one piece of work at a time, in the order given, and lets the rest of the process run in between. */
+/** Runs one piece of work at a time, tenant by tenant in turn, and lets the rest of the process run in between. */
 export class SerialQueue {
-  readonly #waiting = new Set<Call>();
+  readonly #waiting: WaitingRoom<Call>;
   #draining: Promise<void> | undefined;
   #running = false;
   #abandoned = false;
 
-  constructor(private readonly maxWaiting: number) {}
+  constructor(room: Room) {
+    this.#waiting = new WaitingRoom(room);
+  }
 
-  /** One call is served and `maxWaiting` wait; more are refused at once. */
-  run<T>(work: () => Promise<T>): Promise<T> {
+  /** One call is served while others wait; those that find no room are refused at once. */
+  run<T>(tenantId: string, work: () => Promise<T>): Promise<T> {
     if (this.#abandoned) return Promise.reject(closed());
-    // Before the first of them has started, the one to be served is still among those waiting.
-    if (this.#waiting.size >= this.maxWaiting + (this.#running ? 0 : 1)) return Promise.reject(overloaded(this.maxWaiting));
     return new Promise<T>((resolve, reject) => {
-      this.#waiting.add({ start: () => (async () => work())().then(resolve, reject), reject });
+      // Before the first of them has started, the one to be served is still among those waiting.
+      this.#waiting.add(tenantId, { start: () => (async () => work())().then(resolve, reject), reject }, this.#running ? 0 : 1);
       if (!this.#draining) this.#start();
     });
   }
@@ -52,8 +53,7 @@ export class SerialQueue {
   /** Ends when the work in progress has. `force`: what has not started is refused; otherwise it is done first. */
   async close(force: boolean): Promise<void> {
     this.#abandoned ||= force;
-    if (force) for (const call of this.#waiting) call.reject(closed());
-    if (force) this.#waiting.clear();
+    if (force) for (const call of this.#waiting.clear()) call.reject(closed());
     while (this.#draining) await this.#draining;
     this.#abandoned = true;
   }
@@ -68,14 +68,14 @@ export class SerialQueue {
 
   async #drain(): Promise<void> {
     while (this.#waiting.size > 0) {
-      if (turnIsOver()) {
-        await new Promise((resolve) => setImmediate(resolve));
+      const pause = giveWay();
+      if (pause) {
+        await pause;
         // The queue may have been closed meanwhile.
         continue;
       }
-      const [call] = this.#waiting;
+      const call = this.#waiting.next();
       if (!call) return;
-      this.#waiting.delete(call);
       this.#running = true;
       await call.start();
       this.#running = false;

@@ -1,7 +1,8 @@
-import type { PlatformStoragePort, StoragePort } from '@ameen/kernel';
+import type { StoragePort } from '@ameen/kernel';
 import type { ChangeFeed } from '../changes.js';
 import { errorHandler, openFront, type StoreAdapter, type StoreOptions } from '../front/index.js';
-import { MAX_WAITING_CALLS } from '../front/queue.js';
+import type { StorePlatformPort } from '../front/platform.js';
+import { roomOf } from '../front/waiting.js';
 import { sqlBackend } from '../sql/work.js';
 import { PostgresDatabase } from './database.js';
 import type { VectorSearch } from './session.js';
@@ -20,13 +21,13 @@ export interface PostgresStoreOptions extends StoreOptions {
 /** The production store, for any number of nodes. Connects, and loads the driver, on first use. */
 export class PostgresStore implements StoreAdapter {
   readonly storage: StoragePort;
-  readonly platform: PlatformStoragePort;
+  readonly platform: StorePlatformPort;
 
   constructor(options: PostgresStoreOptions) {
     let feed: ChangeFeed | undefined;
     const settings = {
       url: options.url, poolSize: options.poolSize ?? 10, clock: options.clock, pollMs: options.pollMs ?? 1_000,
-      statementTimeoutMs: options.statementTimeoutMs ?? 30_000, vectorSearch: options.vectorSearch, maxWaitingCalls: options.maxWaitingCalls ?? MAX_WAITING_CALLS,
+      statementTimeoutMs: options.statementTimeoutMs ?? 30_000, vectorSearch: options.vectorSearch, room: roomOf(options),
     };
     const database = new PostgresDatabase(settings, () => feed?.wake(), errorHandler(options));
     const front = openFront(sqlBackend(database), database, options);

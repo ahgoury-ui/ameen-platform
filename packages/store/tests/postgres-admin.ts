@@ -113,6 +113,23 @@ export async function clear(database: TestDatabase): Promise<void> {
   await query(database.admin, [...TABLES, ...PLATFORM_TABLES].map((table) => `DELETE FROM ameen.${table}`).join('; '));
 }
 
+/**
+ * Ends a transaction that holds locks, and its connection, and returns when the server has done so.
+ * `end` alone returns before that: the server notices later, and a statement that follows still meets the locks.
+ */
+export async function letGo(client: pg.Client): Promise<void> {
+  const [backend] = (await client.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')).rows;
+  await client.query('ROLLBACK');
+  await client.end();
+  await waitFor(async () => (await query(adminUrl, ['SELECT 1 FROM pg_stat_activity WHERE pid = $1 UNION ALL SELECT 1 FROM pg_locks WHERE pid = $1', [backend?.pid]])).length === 0, 'the server has let go');
+}
+
+/** Waits until the server has noticed that the stores of this process, which are closed, have gone. The next test counts connections. */
+export async function connectionsGone(): Promise<void> {
+  const open = "SELECT 1 FROM pg_stat_activity WHERE application_name LIKE 'ameen-%' AND right(datname, length($1)) = $1";
+  await waitFor(async () => (await query(adminUrl, [open, [`_${process.pid}`]])).length === 0, 'the connections of the stores are gone');
+}
+
 /** Stores that `closeAll` closes, for test files that open many. */
 export function storeOpener(): { open(options: PostgresStoreOptions): PostgresStore; closeAll(): Promise<void> } {
   const stores: PostgresStore[] = [];
@@ -124,6 +141,7 @@ export function storeOpener(): { open(options: PostgresStoreOptions): PostgresSt
     },
     async closeAll() {
       for (const store of stores.splice(0)) await store.platform.close(platformScope());
+      await connectionsGone();
     },
   };
 }

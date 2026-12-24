@@ -3,14 +3,14 @@ import type { Backend } from '../backend.js';
 import { ChangeFeed, type ChangeSource } from '../changes.js';
 import { DEFAULT_LIMITS, type StoreLimits } from './checks.js';
 import { DRAIN_TIMEOUT_MS, Housekeeper, Lifecycle, type ErrorHandler } from './lifecycle.js';
-import { platformFront } from './platform.js';
+import { platformFront, type StorePlatformPort } from './platform.js';
 import { documentFront, eventFront, keyValueFront, type FrontParts } from './records.js';
 import { blobFront, jobFront, vectorFront } from './work.js';
 
 /** What every adapter gives: tenant data through one port, the few platform operations through the other. */
 export interface StoreAdapter {
   readonly storage: StoragePort;
-  readonly platform: PlatformStoragePort;
+  readonly platform: StorePlatformPort;
 }
 
 /** Settings every adapter takes. */
@@ -24,6 +24,10 @@ export interface StoreOptions {
   readonly drainTimeoutMs?: number;
   /** How many calls may wait for the database or for each other. More are refused at once as `unavailable`, which is retryable. Default: 5000. */
   readonly maxWaitingCalls?: number;
+  /** How much of that one tenant may take: more than 0, at most 1. Default: a quarter. */
+  readonly tenantShare?: number;
+  /** Least time from the start of one look for appended events to the next: 0 to 500 ms. Default: 20. */
+  readonly lookGapMs?: number;
   /** Failures with no caller to receive them: a throwing listener, a lost notification connection. Default: a process warning with the code. */
   readonly onError?: (error: PlatformError) => void;
 }
@@ -36,7 +40,7 @@ export function errorHandler(options: StoreOptions): ErrorHandler {
 /** Puts the shared checks and conversions in front of a backend. */
 export function openFront(backend: Backend, source: ChangeSource, options: StoreOptions): StoreAdapter & { readonly feed: ChangeFeed } {
   const onError = errorHandler(options);
-  const feed = new ChangeFeed(source, onError);
+  const feed = new ChangeFeed(source, onError, options.lookGapMs);
   const parts: FrontParts = { backend, feed, onError, limits: { ...DEFAULT_LIMITS, ...options.limits } };
   const keeper = new Housekeeper((limit) => backend.platform.sweepExpired(limit), options.sweepMs ?? 60_000, onError);
   const life = new Lifecycle(() => keeper.start());
@@ -48,7 +52,7 @@ export function openFront(backend: Backend, source: ChangeSource, options: Store
     vectors: vectorFront(parts),
     blobs: blobFront(parts),
   });
-  const platform: PlatformStoragePort = Object.freeze({
+  const platform: StorePlatformPort = Object.freeze({
     ...life.guard(platformFront(parts)),
     // Not counted among the calls it waits for.
     async close(scope: Parameters<PlatformStoragePort['close']>[0]) {

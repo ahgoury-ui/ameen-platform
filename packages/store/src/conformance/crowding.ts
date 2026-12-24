@@ -36,11 +36,15 @@ export const crowdingCases: readonly CaseDefinition[] = [
   },
   {
     name: 'vectors: a wrong length is noticed from the tenant\'s own vectors, however many another tenant holds',
+    // Asked by both tenants: a database gives rows in no particular order, so a check that looks at
+    // any row and then at its tenant is wrong for one of the two, but nobody can say for which.
     async body({ storage: { vectors }, a, b }) {
       await vectors.upsert(a, 'c', many.map((n) => ({ id: early(n), vector: [1, 0, 0], metadata: {} })));
       await vectors.upsert(b, 'c', [{ id: 'v', vector: [1, 0], metadata: {} }]);
       await refused(vectors.query(b, 'c', { vector: [1, 0, 0], topK: 1 }), ErrorCodes.VALIDATION_FAILED);
       await refused(vectors.upsert(b, 'c', [{ id: 'w', vector: [1, 0, 0], metadata: {} }]), ErrorCodes.VALIDATION_FAILED);
+      await refused(vectors.query(a, 'c', { vector: [1, 0], topK: 1 }), ErrorCodes.VALIDATION_FAILED);
+      await refused(vectors.upsert(a, 'c', [{ id: 'w', vector: [1, 0], metadata: {} }]), ErrorCodes.VALIDATION_FAILED);
     },
   },
   {

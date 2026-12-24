@@ -8,10 +8,10 @@ const BUILT_IN = new Set([
   'coalesce', 'nullif', 'greatest', 'least', 'lower', 'upper', 'length', 'char_length', 'octet_length', 'substr', 'replace', 'trim', 'btrim', 'starts_with', 'concat',
   'abs', 'round', 'floor', 'ceil', 'mod', 'sum', 'min', 'max', 'count', 'now', 'clock_timestamp', 'gen_random_uuid', 'jsonb_typeof', 'json_valid', 'json_type', 'unixepoch',
 ]);
-/** Words before a parenthesis that no function can be named after, and types with a length. */
-const SYNTAX = new Set([
-  'CHECK', 'UNIQUE', 'VALUES', 'IN', 'ANY', 'ALL', 'SOME', 'EXISTS', 'AND', 'OR', 'NOT', 'WHERE', 'CASE', 'WHEN', 'THEN', 'ELSE', 'DEFAULT', 'AS', 'WITH', 'SELECT', 'FROM', 'SET', 'IS', 'ARRAY', 'ROW', 'CAST',
-  'NUMERIC', 'DECIMAL', 'VARCHAR', 'CHAR', 'CHARACTER', 'VARYING', 'TIMESTAMP', 'TIMESTAMPTZ', 'TIME',
+/** Words that PostgreSQL's grammar never takes for the name of a function when they stand unquoted. */
+const NEVER_NAMES = new Set([
+  'CHECK', 'UNIQUE', 'IN', 'ANY', 'ALL', 'SOME', 'AND', 'OR', 'NOT', 'WHERE', 'CASE', 'WHEN', 'THEN', 'ELSE', 'DEFAULT', 'AS', 'WITH', 'SELECT', 'FROM', 'ARRAY', 'CAST',
+  'VALUES', 'EXISTS', 'ROW',
 ]);
 const INDEX_METHODS = new Set(['BTREE', 'HASH', 'GIN', 'GIST', 'BRIN', 'SPGIST']);
 const BEFORE_TABLE = new Set(['TABLE', 'INTO', 'REFERENCES', 'ONLY']);
@@ -32,12 +32,46 @@ function isNamePlace(tokens: readonly Token[], index: number, words: ReadonlySet
   return words.has(before);
 }
 
+/** Words that only their neighbours tell from the name of a function. */
 function isSyntax(tokens: readonly Token[], index: number): boolean {
   const word = wordAt(tokens, index);
   if (word === 'KEY') return ['PRIMARY', 'FOREIGN'].includes(wordAt(tokens, index - 1));
   if (word === 'CONFLICT') return wordAt(tokens, index - 1) === 'ON';
-  if (word === 'INCLUDE') return isSymbol(tokens[index - 1], ')');
-  return SYNTAX.has(word);
+  if (word === 'INCLUDE') return isSymbol(tokens[index - 1], ')') && wordAt(tokens, 0) === 'CREATE' && wordAt(tokens, 1) !== 'TABLE';
+  return NEVER_NAMES.has(word);
+}
+
+/** How many parentheses are open before this place. */
+const depthAt = (tokens: readonly Token[], index: number): number =>
+  tokens.slice(0, index).reduce((depth, token) => depth + (isSymbol(token, '(') ? 1 : isSymbol(token, ')') ? -1 : 0), 0);
+
+/** Words that can stand where a column's name does, and are none. */
+const NO_COLUMN = new Set([...NEVER_NAMES, 'CONSTRAINT', 'COLUMN']);
+
+/** Whether a column is being defined and this place is where its type belongs: straight after its name. */
+function followsColumnName(tokens: readonly Token[], index: number): boolean {
+  const [column, before] = [tokens[index - 1], index - 2];
+  if (wordAt(tokens, 1) !== 'TABLE' || (column?.kind !== 'word' && column?.kind !== 'name') || NO_COLUMN.has(wordAt(tokens, index - 1))) return false;
+  if (wordAt(tokens, 0) === 'CREATE') return depthAt(tokens, index) === 1 && (isSymbol(tokens[before], '(') || isSymbol(tokens[before], ','));
+  if (wordAt(tokens, 0) !== 'ALTER' || depthAt(tokens, index) !== 0) return false;
+  return ['ADD', 'COLUMN'].includes(wordAt(tokens, before)) || (wordAt(tokens, before) === 'EXISTS' && wordAt(tokens, before - 1) === 'NOT') || wordAt(tokens, index - 1) === 'TYPE';
+}
+
+/** Whether this place is the type in `CAST(... AS type)`. */
+function followsCast(tokens: readonly Token[], index: number): boolean {
+  if (wordAt(tokens, index - 1) !== 'AS') return false;
+  const depth = depthAt(tokens, index);
+  const open = tokens.findLastIndex((token, at) => at < index && isSymbol(token, '(') && depthAt(tokens, at) === depth - 1);
+  return wordAt(tokens, open - 1) === 'CAST';
+}
+
+/** `name(10)` or `name(10, 2)` where the grammar wants a type: a column's, or that of a cast. The same text elsewhere is a call. */
+function isSizedType(tokens: readonly Token[], start: number, open: number): boolean {
+  const [size, next, scale, end] = tokens.slice(open + 1, open + 5);
+  const sized = size?.kind === 'number' && (isSymbol(next, ')') || (isSymbol(next, ',') && scale?.kind === 'number' && isSymbol(end, ')')));
+  if (!sized) return false;
+  const from = wordAt(tokens, open - 1) === 'VARYING' && ['CHARACTER', 'CHAR', 'BIT'].includes(wordAt(tokens, open - 2)) ? open - 2 : start;
+  return (isSymbol(tokens[from - 1], ':') && isSymbol(tokens[from - 2], ':')) || followsCast(tokens, from) || followsColumnName(tokens, from);
 }
 
 /** The first thing that is, or could be, such a call; `undefined` when there is none. */
@@ -59,7 +93,7 @@ export function foreignCall(tokens: readonly Token[]): string | undefined {
       return name;
     }
     const plain = previous.kind === 'word' ? name.replace(/^pg_catalog\./, '').toLowerCase() : '';
-    if (BUILT_IN.has(plain) || (start === at - 1 && isSyntax(tokens, start))) continue;
+    if (BUILT_IN.has(plain) || (start === at - 1 && isSyntax(tokens, start)) || isSizedType(tokens, start, at)) continue;
     return name;
   }
   return undefined;

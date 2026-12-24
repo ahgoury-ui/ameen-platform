@@ -24,6 +24,8 @@ Every statement names the tenant, and row-level security applies as well. If onl
 
 A second class of mutants keeps the filter and applies it after the limit. Such an adapter shows no foreign row, and yet a tenant with few rows gets too few or none next to a tenant with many. The cases in `src/conformance/crowding.ts` exist for this. For vectors the query first ranks and then joins its candidates to the tenant again, so removing the first filter is exactly "ranking before filtering". The memory adapter has no such mutants, because it cannot make the mistake: it takes the tenant's own map before it does anything else.
 
+A kill must not depend on luck. The run names each survivor with its file, line and changed text, and each mutant that only a time-out caught. It must also not depend on the order in which a database happens to return rows: `SELECT … LIMIT 1` without an order, used to see whether a tenant holds any vector, was once checked for one tenant only, and that check passed or failed with the physical place of the rows. Such a case asks for both tenants, so that whichever row comes first, one of them gets a wrong answer.
+
 Left out, because removing them cannot leak: plain indexes (slower, not wrong), and the match between a stream's head and its subscriber, which only triggers a read of the subscriber's own stream.
 
 ## Closing
@@ -32,9 +34,15 @@ Left out, because removing them cannot leak: plain indexes (slower, not wrong), 
 
 ## Waiting calls
 
-SQLite and the memory adapter do one piece of work at a time and need no I/O for it. A chain of promises that settle without I/O starves timers and sockets until it is empty: with 150 queued durable appends, `close` once took a minute although it was given 100 ms. So both use one queue (`src/front/queue.ts`) that gives the event loop a turn whenever 5 ms of work have passed since the last one. That is measured, not a delay per call, so a short queue pays nothing. A single slow statement of the synchronous SQLite driver still blocks the process for as long as it takes.
+SQLite and the memory adapter do one piece of work at a time and need no I/O for it. A chain of promises that settle without I/O starves timers and sockets until it is empty: with 150 queued durable appends, `close` once took a minute although it was given 100 ms. So both use one queue (`src/front/queue.ts`) that lets the event loop go round once whenever 5 ms of work have passed since the last time; SQLite also does so between the statements of one transaction. That is measured, not a delay per call, so a short queue pays nothing. A round takes two immediates: the first may still run before the timers that are due.
 
-Every adapter refuses a call at once with `unavailable` (retryable) when `maxWaitingCalls` others are waiting already, by default 5000. Waiting has a price in memory and time, and a caller that is told early can slow down. PostgreSQL also limits the time a call waits for a connection. The store's own looks and sweeps wait in the same queue and count too.
+**The limit that remains: one synchronous SQLite statement blocks the whole process while it runs, and nothing can interrupt it.** Usually that is well under a millisecond. On a busy disk a single `COMMIT` was measured at 30 to 630 ms, even with `synchronous = OFF`, because it writes to the file, and with the default (`FULL`) every commit also waits for the disk. The conformance case therefore compares the time in which no timer fired with the longest single call, not with a fixed number. Where such pauses matter, use PostgreSQL.
+
+Every adapter refuses a call at once with `unavailable` (retryable) when `maxWaitingCalls` others are waiting already, by default 5000. Waiting has a price in memory and time, and a caller that is told early can slow down. PostgreSQL also limits the time a call waits for a connection.
+
+One tenant may take only a part of that room (`tenantShare`, a quarter), and tenants are served in turn, each in the order of its own calls (`src/front/waiting.ts`). So a flood from one tenant refuses and delays its own calls; a call of another waits behind one of the flood, not behind all. Work for the platform, including the store's own looks and sweeps, has a turn and a share of its own.
+
+This is a backstop inside one process, not a rate limit. It counts waiting calls and not what they cost; four tenants that flood at once can still fill the room; and calls that already run keep their connections until they end or time out. Limits per tenant over time, agreed with the tenant and enforced before work reaches the store, belong to WP09.
 
 ## Keys
 

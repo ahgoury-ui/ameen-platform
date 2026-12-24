@@ -6,7 +6,7 @@ import { ErrorCodes, platformScope, systemClock, tenantScope, type ChangeNotice 
 import { eventually, refused } from '../src/conformance/harness.js';
 import { PostgresStore, type PostgresStoreOptions } from '../src/index.js';
 import { PostgresDatabase } from '../src/postgres/database.js';
-import { TABLES, connect, createDatabase, migrate, query, waitFor, withPostgres, type TestDatabase } from './postgres-admin.js';
+import { TABLES, connect, connectionsGone, createDatabase, migrate, query, waitFor, withPostgres, type TestDatabase } from './postgres-admin.js';
 
 const a = tenantScope('tenant-a');
 const b = tenantScope('tenant-b');
@@ -16,6 +16,7 @@ const open: { close(): Promise<void> }[] = [];
 
 afterEach(async () => {
   for (const item of open.splice(0)) await item.close();
+  if (process.env['TEST_POSTGRES_URL']) await connectionsGone();
 });
 
 function openStore(options: PostgresStoreOptions): PostgresStore {
@@ -26,7 +27,7 @@ function openStore(options: PostgresStoreOptions): PostgresStore {
 
 /** The adapter's own connection path, for statements the adapter would never send. */
 function openRaw(url: string): PostgresDatabase {
-  const settings = { url, poolSize: 1, clock: systemClock, pollMs: 1000, statementTimeoutMs: 5000, maxWaitingCalls: 100, vectorSearch: undefined };
+  const settings = { url, poolSize: 1, clock: systemClock, pollMs: 1000, statementTimeoutMs: 5000, room: { calls: 100, perTenant: 100 }, vectorSearch: undefined };
   const database = new PostgresDatabase(settings, () => {}, () => {});
   open.push({ close: () => database.close(false) });
   return database;
@@ -87,7 +88,7 @@ function registerSecurity(database: TestDatabase): void {
     assert.deepEqual(await raw.tenant(a.tenantId, 'read', (tx) => tx.all('SELECT * FROM directory', [])), []);
     await refused(raw.tenant(a.tenantId, 'write', (tx) => tx.run("INSERT INTO tenants VALUES ('x', '{}', 1)", [])), ErrorCodes.FORBIDDEN);
     await refused(raw.tenant(a.tenantId, 'write', (tx) => tx.all("SELECT * FROM lease_jobs(ARRAY['q'], ARRAY['t'], 'w', 1000, 9999999999999)", [])), ErrorCodes.FORBIDDEN);
-    await refused(raw.tenant(a.tenantId, 'read', (tx) => tx.all("SELECT * FROM changed_streams(NULL, ARRAY[''], ARRAY['z'])", [])), ErrorCodes.FORBIDDEN);
+    await refused(raw.tenant(a.tenantId, 'read', (tx) => tx.all("SELECT * FROM changed_streams(pg_current_snapshot(), pg_current_snapshot(), ARRAY[''], ARRAY['z'], 10, '0', '', '')", [])), ErrorCodes.FORBIDDEN);
     await refused(raw.tenant(a.tenantId, 'read', (tx) => tx.all("SELECT * FROM stream_heads(NULL, ARRAY['tenant-b'], ARRAY['s'])", [])), ErrorCodes.FORBIDDEN);
     await refused(raw.tenant(a.tenantId, 'write', (tx) => tx.all('SELECT sweep_expired(9999999999999, 10)', [])), ErrorCodes.FORBIDDEN);
     // The settings that open the owner's policies open nothing for the application role.
@@ -122,7 +123,7 @@ function registerSecurity(database: TestDatabase): void {
     const open = `SELECT p.proname AS name FROM pg_proc p WHERE p.pronamespace = 'ameen'::regnamespace
       AND EXISTS (SELECT 1 FROM aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) AS x WHERE x.grantee = 0 AND x.privilege_type = 'EXECUTE')`;
     const all = await query<{ name: string }>(database.admin, "SELECT proname AS name FROM pg_proc WHERE pronamespace = 'ameen'::regnamespace ORDER BY 1");
-    assert.deepEqual(all.map((row) => row.name), ['changed_streams', 'lease_jobs', 'stream_heads', 'sweep_expired']);
+    assert.deepEqual(all.map((row) => row.name), ['changed_streams', 'lease_jobs', 'server_timeline', 'stream_heads', 'sweep_expired']);
     assert.deepEqual(await query(database.admin, open), []);
     assert.deepEqual(await query(database.owner, 'BEGIN', 'CREATE FUNCTION ameen.later() RETURNS int LANGUAGE sql AS $$ SELECT 1 $$', open), [], 'a function that a later migration creates');
   });
@@ -317,6 +318,8 @@ function registerOperations(database: TestDatabase): void {
     const { storage } = openStore({ url: database.service, poolSize: 1 });
     await storage.kv.set(a, 'n', 'k', 1);
     await query(database.admin, "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = 'ameen-store' AND datname = current_database()");
+    // The function above only asks the backend to end.
+    await waitFor(async () => (await query(database.admin, "SELECT 1 FROM pg_stat_activity WHERE application_name = 'ameen-store' AND datname = current_database()")).length === 0, 'the connection is gone');
     await storage.kv.get(a, 'n', 'k').catch((error: { code: string }) => assert.equal(error.code, ErrorCodes.UNAVAILABLE));
     assert.equal((await storage.kv.get(a, 'n', 'k'))?.value, 1);
     const nowhere = openStore({ url: 'postgres://user:secret-word@127.0.0.1:1/none' });

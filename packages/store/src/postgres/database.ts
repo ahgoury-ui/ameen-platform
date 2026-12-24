@@ -1,13 +1,14 @@
 import type { Clock, TenantId } from '@ameen/kernel';
 import type pg from 'pg';
 import type { LeaseRequest, LeaseRow } from '../backend.js';
-import type { Change, Look, StreamKey } from '../changes.js';
+import type { Look, StreamKey } from '../changes.js';
 import type { ErrorHandler } from '../front/lifecycle.js';
-import { prefixRange } from '../front/text.js';
+import { PLATFORM, type Room } from '../front/waiting.js';
 import type { Dialect, Mode, SqlDatabase, SqlTx, SqlValue } from '../sql/database.js';
 import { assertMigrated, loadMigrations, type Migration } from '../sql/migrations.js';
 import { Connections } from './connections.js';
 import { CHANNEL, NoticeListener } from './listener.js';
+import { ChangeLook } from './look.js';
 import { APPLIED, Migrator } from './migrator.js';
 import { SCHEMA, inspectSession, type VectorSearch } from './session.js';
 
@@ -21,7 +22,9 @@ export interface PostgresSettings {
   readonly clock: Clock | undefined;
   readonly pollMs: number;
   readonly statementTimeoutMs: number;
-  readonly maxWaitingCalls: number;
+  readonly room: Room;
+  /** For tests. How often consumers are told to check for themselves where a failover would go unnoticed. */
+  readonly resyncMs?: number;
   readonly vectorSearch: VectorSearch | undefined;
   /** For tests. Default: those that ship with this build. */
   readonly migrations?: readonly Migration[];
@@ -35,15 +38,13 @@ const BEGIN_AS = `SELECT set_config('search_path', '${SCHEMA}', true), set_confi
   set_config('idle_in_transaction_session_timeout', $1, true),
   set_config('app.tenant_id', $2, true), set_config('app.platform', $3, true), floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint AS now`;
 
-const WHERE_NOW = 'SELECT left(pg_walfile_name(pg_current_wal_insert_lsn()), 8) AS timeline, pg_current_snapshot()::text AS snapshot';
-const CHANGED = 'changed_tenant AS "tenantId", changed_stream AS "stream", changed_sequence AS "sequence"';
-
 export class PostgresDatabase implements SqlDatabase {
   readonly #settings: PostgresSettings;
   readonly #migrations: readonly Migration[];
   readonly #listener: NoticeListener;
   readonly #connections: Connections;
   readonly #migrator: Migrator;
+  readonly #look: ChangeLook;
   #session: Promise<Dialect> | undefined;
 
   constructor(settings: PostgresSettings, wake: () => void, onError: ErrorHandler) {
@@ -52,6 +53,7 @@ export class PostgresDatabase implements SqlDatabase {
     this.#listener = new NoticeListener(settings.url, wake, onError);
     this.#connections = new Connections(settings, onError);
     this.#migrator = new Migrator(settings.url, this.#migrations);
+    this.#look = new ChangeLook((work) => this.platform('read', work), settings.resyncMs);
   }
 
   tenant<T>(tenantId: TenantId, mode: Mode, work: (tx: SqlTx) => Promise<T>): Promise<T> {
@@ -97,20 +99,8 @@ export class PostgresDatabase implements SqlDatabase {
     return this.#listener.active && !degraded ? SAFETY_LOOK_MS : this.#settings.pollMs;
   }
 
-  /**
-   * Reads what the snapshot of the last look could not see yet, by the transaction that wrote it. That
-   * is exact, in whatever order transactions commit. The cursor is that snapshot, with the timeline of
-   * the server: after a failover, transaction numbers can be used again, so everything counts as new.
-   */
   look(cursor: string | undefined, streams: readonly StreamKey[], prefixes: readonly string[]): Promise<Look> {
-    return this.platform('read', async (tx) => {
-      const { timeline, snapshot } = (await tx.all<{ timeline: string; snapshot: string }>(WHERE_NOW, []))[0] as { timeline: string; snapshot: string };
-      const since = cursor?.startsWith(`${timeline}/`) ? cursor.slice(timeline.length + 1) : null;
-      const [from, until] = [prefixes.map((prefix) => prefixRange(prefix)[0]), prefixes.map((prefix) => prefixRange(prefix)[1])];
-      const heads = streams.length === 0 ? [] : await tx.all<Change>(`SELECT ${CHANGED} FROM stream_heads($1, $2, $3)`, [since, streams.map(([tenantId]) => tenantId), streams.map(([, stream]) => stream)]);
-      const grown = cursor === undefined || prefixes.length === 0 ? [] : await tx.all<Change>(`SELECT ${CHANGED} FROM changed_streams($1, $2, $3)`, [since, from, until]);
-      return { cursor: `${timeline}/${snapshot}`, heads, grown };
-    });
+    return this.#look.look(cursor, streams, prefixes);
   }
 
   async migrate(): Promise<string[]> {
@@ -132,7 +122,7 @@ export class PostgresDatabase implements SqlDatabase {
   }
 
   async #transaction<T>(reach: Reach, mode: Mode, work: (tx: SqlTx, client: pg.ClientBase, now: number) => Promise<T>): Promise<T> {
-    return this.#connections.lend(async (client) => {
+    return this.#connections.lend(reach === 'platform' ? PLATFORM : reach.tenant, async (client) => {
       this.#session ??= inspectSession(client, this.#settings.vectorSearch);
       const dialect = await this.#session.catch((error: unknown) => {
         this.#session = undefined;

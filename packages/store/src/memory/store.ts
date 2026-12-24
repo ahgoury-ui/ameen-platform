@@ -1,7 +1,9 @@
-import { systemClock, type PlatformStoragePort, type StoragePort } from '@ameen/kernel';
+import { systemClock, type StoragePort } from '@ameen/kernel';
 import type { Backend } from '../backend.js';
 import { openFront, type StoreAdapter, type StoreOptions } from '../front/index.js';
-import { MAX_WAITING_CALLS, SerialQueue } from '../front/queue.js';
+import type { StorePlatformPort } from '../front/platform.js';
+import { SerialQueue } from '../front/queue.js';
+import { PLATFORM, roomOf } from '../front/waiting.js';
 import { memoryBlobs, memoryDocuments, memoryEvents, memoryKv } from './records.js';
 import { memoryJobs, memoryPlatform, memoryVectors } from './work.js';
 
@@ -9,7 +11,7 @@ import { memoryJobs, memoryPlatform, memoryVectors } from './work.js';
 function inTurn(backend: Backend, queue: SerialQueue): Backend {
   const parts = Object.entries(backend).map(([part, methods]: [string, object]) => {
     const wrapped = Object.entries(methods).map(([name, method]: [string, (...args: unknown[]) => Promise<unknown>]) =>
-      [name, part === 'platform' && name === 'close' ? method : (...args: unknown[]) => queue.run(() => method(...args))]);
+      [name, part === 'platform' && name === 'close' ? method : (...args: unknown[]) => queue.run(part === 'platform' ? PLATFORM : String(args[0]), () => method(...args))]);
     return [part, Object.fromEntries(wrapped)];
   });
   return Object.fromEntries(parts) as Backend;
@@ -18,12 +20,12 @@ function inTurn(backend: Backend, queue: SerialQueue): Backend {
 /** Keeps everything in this process and forgets it at the end: for development, tests and the offline default. */
 export class MemoryStore implements StoreAdapter {
   readonly storage: StoragePort;
-  readonly platform: PlatformStoragePort;
+  readonly platform: StorePlatformPort;
 
   constructor(options: StoreOptions = {}) {
     const clock = options.clock ?? systemClock;
     const [kv, events, jobs] = [memoryKv(clock), memoryEvents(clock), memoryJobs(clock)];
-    const queue = new SerialQueue(options.maxWaitingCalls ?? MAX_WAITING_CALLS);
+    const queue = new SerialQueue(roomOf(options));
     const backend: Backend = {
       kv,
       documents: memoryDocuments(clock),

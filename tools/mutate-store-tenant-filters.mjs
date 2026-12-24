@@ -4,6 +4,8 @@
  * it behind the limit or the ranking, where it hides foreign rows and loses the tenant's own.
  * Never writes to the work tree.
  * Memory and SQLite always run; PostgreSQL runs, without row-level security, when TEST_POSTGRES_URL is set and pg is installed.
+ * A mutant that a case catches only because something did not happen in time is reported: load on the
+ * machine could do the same, so that is no proof. MUTATION_VERBOSE=1 names the case that caught each.
  * Usage: node tools/mutate-store-tenant-filters.mjs [--root <dir>] [--only <text in the name of a mutant>]
  */
 import { spawn } from 'node:child_process';
@@ -18,6 +20,9 @@ const STORE = 'packages/store';
 const TIMEOUT_MS = 300_000;
 /** A failure like these says that the mutant is broken SQL, not that the suite saw a leak. */
 const BROKEN_MUTANT = /syntax error|no such column|does not exist|could not determine|does not match any|no unique or exclusion/i;
+
+/** A failure like these says that time ran out, not that a tenant saw or lost something. */
+const TIMED_OUT = /did not happen in|timed? ?out|took too long|no database connection became free/i;
 
 /** @typedef {'memory' | 'sqlite' | 'postgres'} Adapter */
 /** @typedef {{ path: string, from: number, to: number, text: string }} Edit offsets in the original file */
@@ -149,6 +154,14 @@ function prepare(work) {
   }
 }
 
+/** What the mutant changes, line by line. @param {Mutant} mutant */
+const changesOf = ({ edits }) => edits.map(({ path, from, to, text }) => {
+  const source = texts.get(path) ?? '';
+  const [start, end] = [source.lastIndexOf('\n', from - 1) + 1, source.indexOf('\n', to)];
+  const line = source.slice(start, end < 0 ? undefined : end).trim();
+  return `${place(path, from)}\n             was: ${line}\n             now: ${(source.slice(start, from) + text + source.slice(to, end < 0 ? undefined : end)).trim()}`;
+});
+
 /** @param {string} work @param {string} label @param {Mutant} mutant */
 function applyMutant(work, label, mutant) {
   const copy = join(work, label);
@@ -164,7 +177,7 @@ function applyMutant(work, label, mutant) {
 
 /**
  * @param {string} work @param {string} copy @param {Adapter} adapter @param {string} label
- * @returns {Promise<{ outcome: 'passed' | 'failed' | 'broken', detail: string }>}
+ * @returns {Promise<{ outcome: 'passed' | 'failed' | 'timed out' | 'broken', detail: string }>}
  */
 function judge(work, copy, adapter, label) {
   return new Promise((resolve) => {
@@ -178,7 +191,8 @@ function judge(work, copy, adapter, label) {
       const line = output.trim().split('\n').at(-1) ?? '';
       if (code !== 1 || !line.startsWith('{')) return resolve({ outcome: 'broken', detail: errors.trim().split('\n').slice(0, 8).join('\n') || `ended with ${code}` });
       const { case: name, error } = JSON.parse(line);
-      resolve(BROKEN_MUTANT.test(error) ? { outcome: 'broken', detail: error } : { outcome: 'failed', detail: name });
+      if (BROKEN_MUTANT.test(error)) return resolve({ outcome: 'broken', detail: error });
+      resolve(TIMED_OUT.test(error) ? { outcome: 'timed out', detail: `${name}: ${error}` } : { outcome: 'failed', detail: name });
     });
   });
 }
@@ -207,27 +221,29 @@ async function main() {
       const { outcome, detail } = await judge(work, join(work, 'base'), adapter, `base_${adapter}`);
       if (outcome !== 'passed') throw new Error(`the unchanged ${adapter} adapter does not pass: ${detail}`);
     }
-    const [filters, late, keys] = [filterMutants(), orderMutants(), keyMutants()];
-    if (late.length === 0) throw new Error('no query with a limit was found: orderMutants is out of date');
-    const mutants = [...filters, ...late, ...keys].filter(({ name }) => name.includes(only));
+    const [filters, moved, keys] = [filterMutants(), orderMutants(), keyMutants()];
+    if (moved.length === 0) throw new Error('no query with a limit was found: orderMutants is out of date');
+    const mutants = [...filters, ...moved, ...keys].filter(({ name }) => name.includes(only));
     if (mutants.length === 0) throw new Error(`no mutant has "${only}" in its name`);
     for (const { files: scope, pattern } of RULES) if (![...texts].some(([path, text]) => scope.test(path) && text.search(pattern) >= 0)) throw new Error(`nothing matches ${pattern}: the rule is out of date`);
     const runs = mutants.flatMap((mutant) => mutant.adapters.filter((adapter) => adapters.includes(adapter)).map((adapter) => ({ mutant, adapter })));
     /** @type {Record<string, { killed: number, bad: number }>} */
     const totals = Object.fromEntries(adapters.map((adapter) => [adapter, { killed: 0, bad: 0 }]));
+    let late = 0;
     await inParallel(runs, async ({ mutant, adapter }, index) => {
       const label = `m${index}`;
       const { outcome, detail } = await judge(work, applyMutant(work, label, mutant), adapter, label);
       const total = /** @type {{ killed: number, bad: number }} */ (totals[adapter]);
-      if (outcome === 'failed') total.killed += 1;
+      if (outcome === 'timed out') late += 1;
+      if (outcome === 'failed' || outcome === 'timed out') total.killed += 1;
       else total.bad += 1;
-      const verdict = { failed: 'killed  ', passed: 'SURVIVED', broken: 'BROKEN  ' }[outcome];
-      if (outcome !== 'failed' || process.env['MUTATION_VERBOSE'] === '1') console.log(`${verdict} ${adapter}: ${mutant.name}${detail ? `\n           ${detail}` : ''}`);
+      const verdict = { failed: 'killed  ', passed: 'SURVIVED', broken: 'BROKEN  ', 'timed out': 'killed BY TIMEOUT ONLY' }[outcome];
+      if (outcome !== 'failed' || process.env['MUTATION_VERBOSE'] === '1') console.log([`${verdict} ${label} ${adapter}: ${mutant.name}`, ...(outcome === 'failed' ? [] : changesOf(mutant)), detail].filter(Boolean).join('\n           '));
       rmSync(join(work, label), { recursive: true, force: true, maxRetries: 5 });
     });
     for (const adapter of adapters) console.log(`store mutations: ${adapter}: ${totals[adapter]?.killed} killed, ${totals[adapter]?.bad} not`);
     const bad = Object.values(totals).reduce((sum, total) => sum + total.bad, 0);
-    console.log(`store mutations: ${mutants.length} mutants (${filters.length} filters, ${late.length} filters after a limit, ${keys.length} unique keys${only && `, of which "${only}"`}), ${runs.length} runs, ${bad} survivors${noPostgres && `; PostgreSQL NOT run: ${noPostgres}`}`);
+    console.log(`store mutations: ${mutants.length} mutants (${filters.length} filters, ${moved.length} filters after a limit, ${keys.length} unique keys${only && `, of which "${only}"`}), ${runs.length} runs, ${bad} survivors, ${late} killed by a timeout only${noPostgres && `; PostgreSQL NOT run: ${noPostgres}`}`);
     process.exitCode = bad === 0 ? 0 : 1;
   } finally {
     rmSync(work, { recursive: true, force: true, maxRetries: 10 });

@@ -13,7 +13,9 @@ await store.platform.close(platformScope());
 
 `close` refuses new calls at once with `unavailable`, lets every call it has accepted finish, ends all subscriptions and watches silently, and then disconnects. After `drainTimeoutMs` (20 s) it gives up what still runs; calls that had not started are refused with `unavailable` and did nothing, and those in progress have one more second to end. A call that fails with "whether it took effect is unknown" means that.
 
-At most `maxWaitingCalls` (5000) calls wait for the database or for each other, on every adapter. More are refused at once with `unavailable`, which is retryable: wait and try again, or slow the producer down.
+At most `maxWaitingCalls` (5000) calls wait for the database or for each other, on every adapter, and one tenant's calls take at most `tenantShare` (0.25) of these places. More are refused at once with `unavailable`, which is retryable: wait and try again, or slow the producer down. Tenants are served in turn. To start many calls for one tenant, start them in portions.
+
+**SQLite blocks the process.** Its driver is synchronous: while one statement runs, no timer fires and no request is answered. That is usually far less than a millisecond, but a commit on a slow or busy disk can take tens or hundreds of milliseconds. The store lets everything else run between statements.
 
 | | `MemoryStore` | `SqliteStore` | `PostgresStore` |
 |---|---|---|---|
@@ -36,6 +38,12 @@ All three pass the same conformance suite, so what follows holds for each.
 - **Documents**: `where` compares type and value on top-level fields; a missing field is not `null`. `orderBy` sorts missing, null, booleans, numbers, text; ties are ordered by id in the same direction.
 - **Jobs are delivered at least once.** A lease that runs out returns the job, and the first worker may still be running: make handlers idempotent. The old token can no longer extend, complete or fail the job. Oldest first; a redelivered job goes behind those already waiting, and a `runAt` in the past gives no priority. Without `maxAttempts` a job is retried for ever.
 - **Subscribers** get every later event of a stream in order, once each. **Watchers** get hints: several appends may arrive as one notice with the last sequence.
+- **Watchers must be able to start over.** After a database failover, or when a backup replaced a SQLite file, the store cannot say what changed. It then calls `onResync`: read again whatever you derived from the streams you watch. If the database does not say which server it is (some managed services), this happens once a minute. Without `onResync` the store reports `unavailable` to its `onError`. Subscribers need nothing of the kind; they read on by themselves.
+
+  ```ts
+  await store.platform.watch(platformScope(), 'config/', onNotice, { onResync: reloadEverything });
+  ```
+- **How soon**: looks for appended events start at least `lookGapMs` (20 ms, at most 500) apart, and nothing else delays them but the database itself.
 - **Vectors**: one length per collection; another length is refused. An emptied collection may take a new length. Vectors of zeros are refused.
 - **Order of matches** is the same on every adapter, digit for digit: by the dot product of the stored 32-bit unit vectors, added up in 64 bits, and by id where two are equal. pgvector adds up in 32 bits, so it only preselects: everything within its rounding error of the last place is scored again exactly. Scores are cut to -1 to 1 afterwards, so two matches shown as exactly 1 may be ordered by a difference that is no longer visible.
 
@@ -117,4 +125,4 @@ A new adapter registers the suite with its own target:
 for (const { group, name, run } of storeConformance(target)) test(`${group}: ${name}`, run);
 ```
 
-`npm run test:mutation:store` removes every tenant filter in turn in a temporary copy and requires a tenant boundary case to fail. It also moves each filter behind the `LIMIT` of its query, which shows no foreign row but loses the tenant's own. `-- --only <text>` runs the mutants with that text in their name. It finds filters by their text: `tenantIdOf(scope)`, `assertPlatformScope(scope)`, `data.of(tenantId)` and `tenant_id = $1`, and limited queries by a literal that starts with `SELECT`. Write new ones the same way. `MUTATION_VERBOSE=1` names the case that caught each.
+`npm run test:mutation:store` removes every tenant filter in turn in a temporary copy and requires a tenant boundary case to fail. It also moves each filter behind the `LIMIT` of its query, which shows no foreign row but loses the tenant's own. `-- --only <text>` runs the mutants with that text in their name. It finds filters by their text: `tenantIdOf(scope)`, `assertPlatformScope(scope)`, `data.of(tenantId)` and `tenant_id = $1`, and limited queries by a literal that starts with `SELECT`. Write new ones the same way. `MUTATION_VERBOSE=1` names the case that caught each. For a survivor it prints the number, file, line and text. It does the same for a mutant that was caught only because something did not happen in time: that proves little, because a busy machine looks the same, so write a case that sees a wrong result.

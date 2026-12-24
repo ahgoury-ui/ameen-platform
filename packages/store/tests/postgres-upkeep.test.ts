@@ -5,7 +5,7 @@ import { refused } from '../src/conformance/harness.js';
 import { PostgresDatabase } from '../src/postgres/database.js';
 import { loadMigrations, parseMigration, type Migration } from '../src/sql/migrations.js';
 import { endsAfterClose } from './helpers.js';
-import { clear, connect, createDatabase, query, storeOpener, withPostgres, type TestDatabase } from './postgres-admin.js';
+import { clear, connect, createDatabase, letGo, query, storeOpener, withPostgres, type TestDatabase } from './postgres-admin.js';
 
 const a = tenantScope('tenant-a');
 const root = platformScope();
@@ -38,9 +38,8 @@ function registerLifecycle(database: TestDatabase): void {
       await platform.close(root);
       await Promise.all(stuck);
       assert.ok(performance.now() - started < 8_000, 'sooner than any timeout of the driver or the database');
-      await blocker.query('ROLLBACK');
     } finally {
-      await blocker.end();
+      await letGo(blocker);
     }
     for (let tries = 0; tries < 100 && (await query(database.admin, name)).length > 0; tries += 1) await new Promise((resolve) => setTimeout(resolve, 100));
     assert.deepEqual([await query(database.admin, name), errors], [[], []]);
@@ -49,7 +48,7 @@ function registerLifecycle(database: TestDatabase): void {
 
   test('a call that finds no free connection in time is refused as unavailable', async () => {
     await clear(database);
-    const { storage } = stores.open({ url: database.service, poolSize: 1, statementTimeoutMs: 300 });
+    const { storage } = stores.open({ url: database.service, poolSize: 1, statementTimeoutMs: 1_000 });
     await storage.kv.set(a, 'n', 'k', 1);
     const blocker = await connect(database.admin);
     try {
@@ -58,7 +57,7 @@ function registerLifecycle(database: TestDatabase): void {
       const calls = await Promise.allSettled([1, 2, 3].map(() => storage.kv.set(a, 'n', 'k', 2)));
       for (const call of calls) assert.ok(call.status === 'rejected' && [ErrorCodes.UNAVAILABLE, ErrorCodes.TIMEOUT].includes(call.reason.code));
     } finally {
-      await blocker.end();
+      await letGo(blocker);
     }
     assert.equal(await storage.kv.set(a, 'n', 'k', 3), 2, 'and the place is free again');
   });
@@ -74,7 +73,7 @@ function registerLifecycle(database: TestDatabase): void {
     assert.equal(await quiet.storage.kv.get(a, 'n', 'read'), undefined);
     assert.equal(await count(), 1);
     for (let n = 0; n < 30; n += 1) await quiet.storage.kv.set(tenantScope(`t${n % 7}`), 'n', `k${n}`, n, { ttlMs: 10 });
-    const raw = new PostgresDatabase({ url: database.service, poolSize: 1, clock, pollMs: 1000, statementTimeoutMs: 5000, maxWaitingCalls: 100, vectorSearch: undefined }, () => {}, () => {});
+    const raw = new PostgresDatabase({ url: database.service, poolSize: 1, clock, pollMs: 1000, statementTimeoutMs: 5000, room: { calls: 100, perTenant: 100 }, vectorSearch: undefined }, () => {}, () => {});
     assert.equal(await raw.sweepExpired(100), 0, 'not before their time');
     clock.advance(10);
     assert.equal(await raw.sweepExpired(20), 20);
@@ -90,7 +89,7 @@ function registerLifecycle(database: TestDatabase): void {
 const parse = (version: string, sql: string, header = ''): Migration => parseMigration(`${version}.sql`, `-- phase: expand\n${header}${sql};`, 'postgres');
 
 function openMigrator(url: string, migrations: readonly Migration[]): PostgresDatabase {
-  return new PostgresDatabase({ url, poolSize: 1, clock: undefined, pollMs: 1000, statementTimeoutMs: 5000, maxWaitingCalls: 100, vectorSearch: undefined, migrations }, () => {}, () => {});
+  return new PostgresDatabase({ url, poolSize: 1, clock: undefined, pollMs: 1000, statementTimeoutMs: 5000, room: { calls: 100, perTenant: 100 }, vectorSearch: undefined, migrations }, () => {}, () => {});
 }
 
 function registerMigrations(): void {

@@ -46,6 +46,12 @@ const NEVER_UNEXPLAINED = [
   'CREATE TABLE x (a int DEFAULT f())', 'CREATE TABLE x (a int DEFAULT f()); INSERT INTO x DEFAULT VALUES', 'CREATE TABLE x (a int CHECK (f(a) > 0))', 'CREATE TABLE x (a int GENERATED ALWAYS AS (f(1)) STORED)', 'CREATE TABLE x (a int); CREATE INDEX i ON x (f(a))',
   'CREATE TABLE x (a int); CREATE INDEX i ON x (a) WHERE f(a)', 'CREATE TABLE x (a int); CREATE INDEX i ON x ((x.f))', 'CREATE TABLE x (a int, CHECK ((x).f))', 'CREATE TABLE x (a int); ALTER TABLE x ADD CHECK (ameen.f(a))',
   'ALTER TABLE kv ALTER COLUMN version SET DEFAULT f()', 'ALTER TABLE kv ALTER COLUMN version SET DEFAULT ameen.f()', 'ALTER TABLE kv ADD COLUMN x int DEFAULT f()', 'ALTER TABLE kv ALTER COLUMN a TYPE int USING f(a)', 'DELETE FROM kv WHERE f(key)', 'UPDATE kv SET value = f(value)',
+  // Words that are syntax or a type in one place, and the name of a function in another.
+  'CREATE TABLE t (a int DEFAULT set(1))', 'CREATE TABLE t (a int DEFAULT varying(1))', 'CREATE TABLE t (a int DEFAULT timestamptz(1))', 'CREATE TABLE t (a int DEFAULT include(1))', 'CREATE TABLE t (a int DEFAULT key(1))', 'CREATE TABLE t (a int DEFAULT conflict(1))',
+  'CREATE TABLE t (a int DEFAULT numeric(10, 2))', 'CREATE TABLE t (a int DEFAULT blob(1))', 'CREATE TABLE t (a int DEFAULT text(1))', 'CREATE TABLE t (a int DEFAULT is(1))', 'CREATE TABLE t (a int, CHECK (set(1) > 0))', 'CREATE TABLE t (a int, CHECK (a > 0 AND varying(1)))',
+  'CREATE TABLE t (a int CHECK (coalesce(a, timestamptz(1)) > 0))', 'CREATE TABLE t (a set(b))', "CREATE TABLE t (a set('x'))", 'CREATE TABLE t (a int); CREATE INDEX i ON t (varying(1))', 'CREATE TABLE t (a int); CREATE INDEX i ON t (a) WHERE set(1)', 'CREATE TABLE t (a int DEFAULT character(varying(1)))',
+  'SELECT set(1)', 'SELECT 1, varying(1)', 'SELECT varchar(1)', 'SELECT 1 AS x, date(1)', 'SELECT CAST(set(1) AS int)', 'INSERT INTO kv VALUES (set(1))', 'INSERT INTO kv VALUES (1, timestamptz(1))',
+  'ALTER TABLE kv ALTER COLUMN a SET DEFAULT set(1)', 'ALTER TABLE kv ADD COLUMN a int DEFAULT varying(1)', 'ALTER TABLE kv ADD COLUMN a int DEFAULT timestamptz(3)', 'ALTER TABLE kv ALTER COLUMN a TYPE int USING varying(1)', 'ALTER TABLE kv ADD CHECK (set(1))',
   // Whatever the check does not know.
   'CREATE TABLE x AS SELECT 1', 'CREATE TABLE x (a int) INHERITS (kv)', 'SELECT "--"; DROP TABLE kv', 'SELECT 1 INTO copy', 'WITH gone AS (DELETE FROM kv RETURNING 1) SELECT 1', 'INSERT INTO kv SELECT * FROM kv', 'CREATE VIEW v AS SELECT 1',
   "INSERT INTO kv (key) VALUES ('a') ON CONFLICT (key) DO UPDATE SET key = ''", 'VACUUM kv', 'SET standard_conforming_strings = off', 'LOCK TABLE kv', 'ALTER TABLE kv ATTACH PARTITION p DEFAULT', 'ALTER TABLE kv DISABLE TRIGGER ALL', 'ALTER TABLE kv INHERIT x',
@@ -60,6 +66,8 @@ const FINE = [
   'CREATE TABLE x (id text PRIMARY KEY); CREATE TABLE y (x text REFERENCES x (id), y text REFERENCES y (y))', "INSERT INTO kv (key) VALUES ('a'), ('b') ON CONFLICT (key) DO NOTHING", ';;',
   "CREATE TABLE IF NOT EXISTS ameen.x (a varchar(10) COLLATE pg_catalog.\"C\" DEFAULT lower('A'), b timestamptz DEFAULT now(), c uuid DEFAULT pg_catalog.gen_random_uuid(), UNIQUE (a, b), CHECK (a IN ('b') AND (b IS NOT NULL OR length(a) > 1)))",
   "CREATE TABLE x (a int); CREATE INDEX i ON x USING btree (lower(coalesce(a, 'b'))) INCLUDE (a) WHERE (a > 1)", "INSERT INTO kv (key, value) VALUES (lower('A'), 1)",
+  'CREATE TABLE x (a character varying(10), b char(3) NOT NULL, c timestamptz(3) DEFAULT now(), "d" numeric(10, 2) DEFAULT 1.5::numeric(10, 2), set varchar(5), e bit varying(8), f time(3), g vector(384), CHECK (CAST(b AS varchar(2)) > \'\'))',
+  "ALTER TABLE kv ADD COLUMN IF NOT EXISTS x numeric(10, 2) DEFAULT 1", 'CREATE TABLE x (a int); ALTER TABLE x ALTER COLUMN a SET DEFAULT (1), ALTER COLUMN a TYPE varchar(10), ADD COLUMN b character varying(3), ADD PRIMARY KEY (a)',
 ];
 
 test('an expand migration refuses what disturbs the running release, unless a reason stands above it', () => {

@@ -1,6 +1,7 @@
-import { systemClock, type PlatformStoragePort, type StoragePort } from '@ameen/kernel';
+import { systemClock, type StoragePort } from '@ameen/kernel';
 import { openFront, type StoreAdapter, type StoreOptions } from '../front/index.js';
-import { MAX_WAITING_CALLS } from '../front/queue.js';
+import type { StorePlatformPort } from '../front/platform.js';
+import { roomOf } from '../front/waiting.js';
 import { sqlBackend } from '../sql/work.js';
 import { SqliteDatabase } from './database.js';
 
@@ -16,10 +17,10 @@ export interface SqliteStoreOptions extends StoreOptions {
 /** One file, for a single machine. The file is opened on first use; call `platform.migrate` before serving. */
 export class SqliteStore implements StoreAdapter {
   readonly storage: StoragePort;
-  readonly platform: PlatformStoragePort;
+  readonly platform: StorePlatformPort;
 
   constructor(options: SqliteStoreOptions) {
-    const database = new SqliteDatabase({ path: options.path, clock: options.clock ?? systemClock, pollMs: options.pollMs ?? 500, durable: options.durable ?? true, maxWaitingCalls: options.maxWaitingCalls ?? MAX_WAITING_CALLS });
+    const database = new SqliteDatabase({ path: options.path, clock: options.clock ?? systemClock, pollMs: options.pollMs ?? 500, durable: options.durable ?? true, room: roomOf(options) });
     const { storage, platform } = openFront(sqlBackend(database), database, options);
     this.storage = storage;
     this.platform = platform;

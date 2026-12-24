@@ -12,6 +12,10 @@ class FakeSource implements ChangeSource {
   readonly #rows = new Map<string, Change & { position: number }>();
   down = false;
   everyMs: number | undefined;
+  /** How many changes one look reports. */
+  page = 1_000;
+  /** Set to make the next look say that its cursor is worth nothing. */
+  replaced = false;
   /** While set, looks wait for it after they have read. */
   hold: Promise<void> | undefined;
   readonly asked: { readonly cursor: string | undefined; readonly streams: readonly StreamKey[]; readonly prefixes: readonly string[] }[] = [];
@@ -25,11 +29,19 @@ class FakeSource implements ChangeSource {
   async look(cursor: string | undefined, streams: readonly StreamKey[], prefixes: readonly string[]): Promise<Look> {
     this.asked.push({ cursor, streams, prefixes });
     if (this.down) throw new Error('down');
-    const fresh = [...this.#rows.values()].filter((row) => row.position > Number(cursor ?? -1)).map(({ position: _position, ...item }) => item);
+    const resync = this.replaced && cursor !== undefined;
+    const usable = cursor !== undefined && !resync;
+    this.replaced = false;
+    const fresh = [...this.#rows.values()].filter((row) => row.position > (usable ? Number(cursor) : -1)).sort((x, y) => x.position - y.position);
+    const page = usable ? fresh.slice(0, this.page) : [];
+    const more = usable && fresh.length > page.length;
+    const plain = ({ tenantId, stream, sequence }: Change): Change => ({ tenantId, stream, sequence });
     const result = {
-      cursor: String(this.#position),
-      heads: fresh.filter((row) => streams.some(([, stream]) => stream === row.stream)),
-      grown: cursor === undefined ? [] : fresh.filter((row) => prefixes.some((prefix) => row.stream.startsWith(prefix))),
+      cursor: String(more ? page.at(-1)?.position : this.#position),
+      heads: fresh.filter((row) => streams.some(([, stream]) => stream === row.stream)).map(plain),
+      grown: page.filter((row) => prefixes.some((prefix) => row.stream.startsWith(prefix))).map(plain),
+      more,
+      resync,
     };
     await this.hold;
     return result;
@@ -258,4 +270,98 @@ test('a pump is not held up by a head whose events were trimmed', async () => {
   await sleep(5);
   assert.equal(reads, 1);
   await pump.stop();
+});
+
+test('a long report comes page by page without pauses, and a watcher that arrives meanwhile hears only what is new to it', async () => {
+  const source = new FakeSource();
+  source.page = 3;
+  const { feed, errors } = feedOf(source);
+  const [first, second]: [string[], string[]] = [[], []];
+  await feed.watch('', ({ stream }) => first.push(stream));
+  let release = (): void => {};
+  source.hold = new Promise((resolve) => (release = resolve));
+  for (let n = 0; n < 20; n += 1) source.grow(change(1, `s${n}`));
+  feed.wake();
+  await eventually(() => source.asked.length === 2, 'the first page is read');
+  const joining = feed.watch('', ({ stream }) => second.push(stream));
+  source.hold = undefined;
+  release();
+  await joining;
+  assert.deepEqual(first, Array.from({ length: 20 }, (_, n) => `s${n}`));
+  assert.deepEqual(second, []);
+  assert.equal(source.asked.length, 1 + 7 + 1, 'seven pages, and one look that starts after the new watcher came');
+  // A failure in the middle loses nothing, and whoever waits is told.
+  for (let n = 0; n < 7; n += 1) source.grow(change(2, `s${n}`));
+  source.hold = new Promise((resolve) => (release = resolve));
+  feed.wake();
+  await eventually(() => source.asked.length === 10, 'the first page is read again');
+  source.down = true;
+  source.hold = undefined;
+  const refusedWatch = assert.rejects(feed.watch('', () => {}), /down/);
+  release();
+  await refusedWatch;
+  source.down = false;
+  await eventually(() => first.length === 27, 'the rest is reported after the failure');
+  assert.deepEqual(first.slice(20), Array.from({ length: 7 }, (_, n) => `s${n}`));
+  assert.ok(errors.length >= 1);
+  await feed.close();
+});
+
+test('when the store cannot tell what happened, watchers hear exactly that, and subscribers read on from where they are', async () => {
+  const source = new FakeSource();
+  const { feed } = feedOf(source);
+  const [notices, heard]: [Change[], number[]] = [[], []];
+  let [resyncs, last] = [0, 2];
+  await feed.watch('', (item) => notices.push(item), () => (resyncs += 1));
+  feed.subscribe(['t', 's'], 0, reader(() => last), (item: { sequence: number }) => void heard.push(item.sequence));
+  await eventually(() => heard.length === 2, 'the subscriber has what there is');
+  last = 450;
+  source.grow(change(450), change(9, 'other'));
+  source.replaced = true;
+  feed.wake();
+  await eventually(() => heard.length === 450, 'the subscriber catches up');
+  assert.deepEqual(heard, Array.from({ length: 450 }, (_, index) => index + 1));
+  assert.deepEqual([resyncs, notices], [1, []], 'history is not replayed as news');
+  source.grow(change(10, 'other'));
+  feed.wake();
+  await eventually(() => notices.length === 1, 'and then news arrives as before');
+  assert.deepEqual([resyncs, notices], [1, [change(10, 'other')]]);
+  await feed.close();
+});
+
+test('nothing that happened while nobody listened is read when somebody comes back', async () => {
+  const source = new FakeSource();
+  source.page = 2;
+  const { feed } = feedOf(source);
+  (await feed.watch('', () => {}))();
+  for (let n = 0; n < 50; n += 1) source.grow(change(1, `s${n}`));
+  await feed.watch('', () => assert.fail('that is old'));
+  assert.deepEqual(source.asked.map(({ cursor }) => cursor), [undefined, undefined]);
+  await feed.close();
+});
+
+test('a slow look puts off no other: the next one starts when it is over, or after the gap at most', async () => {
+  const source = new FakeSource();
+  const { feed } = feedOf(source);
+  const heard: Change[] = [];
+  await feed.watch('', (item) => heard.push(item));
+  let release = (): void => {};
+  for (const [round, wakeDuring] of [[1, true], [2, false]] as const) {
+    source.hold = new Promise((resolve) => (release = resolve));
+    const looks = source.asked.length;
+    feed.wake();
+    await eventually(() => source.asked.length === looks + 1, 'the look runs');
+    await sleep(500);
+    source.grow(change(round));
+    if (wakeDuring) feed.wake();
+    source.hold = undefined;
+    release();
+    if (!wakeDuring) await sleep(0);
+    const released = performance.now();
+    feed.wake();
+    await eventually(() => heard.length === round, 'the change is heard');
+    assert.ok(performance.now() - released < 250, `heard after ${performance.now() - released} ms`);
+  }
+  await feed.close();
+  for (const gap of [-1, 501, Number.NaN]) assert.throws(() => new ChangeFeed(source, () => {}, gap), { code: 'validation_failed' });
 });

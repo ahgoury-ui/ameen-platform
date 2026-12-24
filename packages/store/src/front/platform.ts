@@ -1,5 +1,5 @@
 import {
-  assertPlatformScope, bindTenantContext, parseTenantId,
+  ErrorCodes, PlatformError, assertPlatformScope, bindTenantContext, parseTenantId,
   type ChangeNotice, type PlatformScope, type PlatformStoragePort, type Tenant, type TenantDirectory, type TenantRegistry,
 } from '@ameen/kernel';
 import { checkKey, checkName, checkObject, checkOptionalInteger, conflict, decodeCursor, encodeCursor, invalid, iso, pageLimit, toPage } from './checks.js';
@@ -51,8 +51,22 @@ function directoryFront({ backend: { platform } }: FrontParts): TenantDirectory 
   };
 }
 
+export interface WatchOptions {
+  /**
+   * Changes may have been missed: the database was replaced by a replica or a backup, or cannot say
+   * whether it was. Read again whatever is derived from the streams watched. Without this the store
+   * reports the fact to its `onError`.
+   */
+  readonly onResync?: () => void;
+}
+
+/** The kernel's port; `watch` also takes options. */
+export interface StorePlatformPort extends PlatformStoragePort {
+  watch(scope: PlatformScope, streamPrefix: string, listener: (notice: ChangeNotice) => void, options?: WatchOptions): Promise<() => Promise<void>>;
+}
+
 /** `close` is in front/index.ts: it concerns the whole store. */
-export function platformFront(parts: FrontParts): Omit<PlatformStoragePort, 'close'> {
+export function platformFront(parts: FrontParts): Omit<StorePlatformPort, 'close'> {
   const { backend, feed, onError } = parts;
   return {
     tenants: registryFront(parts),
@@ -69,24 +83,28 @@ export function platformFront(parts: FrontParts): Omit<PlatformStoragePort, 'clo
         lease: { jobId: row.jobId, queue: decodeText(row.queue), leaseToken: row.leaseToken, leaseExpiresAt: iso(row.leaseExpiresAt) },
       }));
     },
-    async watch(scope: PlatformScope, streamPrefix: string, listener: (notice: ChangeNotice) => void) {
+    async watch(scope: PlatformScope, streamPrefix: string, listener: (notice: ChangeNotice) => void, { onResync }: WatchOptions = {}) {
       assertPlatformScope(scope);
       if (typeof streamPrefix !== 'string') throw invalid('the stream prefix must be a text');
       const prefix = encodeText(streamPrefix);
       // Bound to no tenant: a notice may be delivered from inside the flow of whoever appended.
       const deliver = bindTenantContext(listener);
+      const resync = onResync && bindTenantContext(onResync);
       let stopped = false;
+      // Not in the appender's call stack: a slow or failing listener must not hold up or fail the append.
+      const tell = (listen: () => void): void => queueMicrotask(() => {
+        try {
+          if (!stopped) listen();
+        } catch (error) {
+          onError(error);
+        }
+      });
       const leave = await feed.watch(prefix, (change) => {
         const notice = { tenantId: parseTenantId(change.tenantId), stream: decodeText(change.stream), sequence: change.sequence };
-        // Not in the appender's call stack: a slow or failing listener must not hold up or fail the append.
-        queueMicrotask(() => {
-          try {
-            if (!stopped) deliver(notice);
-          } catch (error) {
-            onError(error);
-          }
-        });
-      });
+        tell(() => deliver(notice));
+      }, () => tell(resync ?? (() => {
+        throw new PlatformError(ErrorCodes.UNAVAILABLE, `notices for streams with the prefix "${streamPrefix}" may have been missed, and the watcher has no onResync`);
+      })));
       return async () => {
         stopped = true;
         leave();

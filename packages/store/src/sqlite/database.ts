@@ -2,10 +2,11 @@ import type { DatabaseSync, SQLInputValue, StatementSync } from 'node:sqlite';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { ErrorCodes, PlatformError, type Clock } from '@ameen/kernel';
 import type { LeaseRequest, LeaseRow } from '../backend.js';
-import type { Change, Look, StreamKey } from '../changes.js';
+import { LOOK_PAGE, type Change, type Look, type StreamKey } from '../changes.js';
 import { closed } from '../front/checks.js';
-import { SerialQueue } from '../front/queue.js';
+import { SerialQueue, giveWay } from '../front/queue.js';
 import { prefixRange } from '../front/text.js';
+import { PLATFORM, type Room } from '../front/waiting.js';
 import { dot } from '../front/vector-math.js';
 import type { Dialect, Mode, SqlDatabase, SqlTx, SqlValue } from '../sql/database.js';
 import { applyMigrations, assertMigrated, loadMigrations, type AppliedMigration, type Migration } from '../sql/migrations.js';
@@ -47,7 +48,7 @@ export interface SqliteSettings {
   readonly clock: Clock;
   readonly pollMs: number;
   readonly durable: boolean;
-  readonly maxWaitingCalls: number;
+  readonly room: Room;
   /** For tests. Default: those that ship with this build. */
   readonly migrations?: readonly Migration[];
 }
@@ -68,12 +69,12 @@ export class SqliteDatabase implements SqlDatabase {
 
   constructor(settings: SqliteSettings) {
     this.#settings = settings;
-    this.#queue = new SerialQueue(settings.maxWaitingCalls);
+    this.#queue = new SerialQueue(settings.room);
     this.#migrations = settings.migrations ?? loadMigrations('sqlite');
   }
 
-  tenant<T>(_tenantId: string, mode: Mode, work: (tx: SqlTx) => Promise<T>): Promise<T> {
-    return this.#transaction(mode, work);
+  tenant<T>(tenantId: string, mode: Mode, work: (tx: SqlTx) => Promise<T>): Promise<T> {
+    return this.#transaction(mode, work, tenantId);
   }
 
   platform<T>(mode: Mode, work: (tx: SqlTx) => Promise<T>): Promise<T> {
@@ -104,21 +105,32 @@ export class SqliteDatabase implements SqlDatabase {
     return this.#settings.pollMs;
   }
 
+  /** The cursor is the position up to which changes were reported. Positions are in the order of commits, one for each append. */
   look(cursor: string | undefined, streams: readonly StreamKey[], prefixes: readonly string[]): Promise<Look> {
-    const after = Number(cursor ?? -1);
     return this.#transaction('read', async (tx) => {
+      const [counter] = await tx.all<{ value: number }>('SELECT value FROM change_position', []);
+      const now = counter?.value ?? 0;
+      // A file restored from a backup counts from an earlier position again.
+      const resync = cursor !== undefined && Number(cursor) > now;
+      const after = cursor === undefined || resync ? undefined : Number(cursor);
       const heads = await tx.all<Change>(
         `SELECT s.tenant_id AS "tenantId", s.stream, s.last_sequence AS "sequence" FROM json_each($1) AS asked
          CROSS JOIN event_streams s ON s.tenant_id = asked.value ->> 0 AND s.stream = asked.value ->> 1 WHERE s.position > $2`,
-        [JSON.stringify(streams), after],
+        [JSON.stringify(streams), after ?? -1],
       );
-      const grown = cursor === undefined ? [] : await tx.all<Change>(
-        `SELECT s.tenant_id AS "tenantId", s.stream, s.last_sequence AS "sequence" FROM json_each($1) AS range
-         CROSS JOIN event_streams s INDEXED BY event_streams_changed ON s.position > $2 AND s.stream >= range.value ->> 0 AND s.stream < range.value ->> 1`,
-        [JSON.stringify(prefixes.map(prefixRange)), after],
+      if (after === undefined) return { cursor: String(now), heads, grown: [], more: false, resync };
+      // The page is cut before the prefixes are compared, so that a look is short however few match. Its last row comes along to go on from.
+      const page = await tx.all<Change & { position: number; wanted: number; place: number }>(
+        `SELECT * FROM (
+           SELECT tenant_id AS "tenantId", stream, last_sequence AS "sequence", position, row_number() OVER (ORDER BY position) AS place,
+             EXISTS (SELECT 1 FROM json_each($1) AS range WHERE stream >= range.value ->> 0 AND stream < range.value ->> 1) AS wanted
+           FROM (SELECT * FROM event_streams INDEXED BY event_streams_changed WHERE position > $2 ORDER BY position LIMIT $3)
+         ) WHERE wanted OR place = $3 ORDER BY place`,
+        [JSON.stringify(prefixes.map(prefixRange)), after, LOOK_PAGE],
       );
-      const [position] = await tx.all<{ value: number }>('SELECT value FROM change_position', []);
-      return { cursor: String(position?.value ?? 0), heads, grown };
+      const last = page.at(-1);
+      const more = last?.place === LOOK_PAGE;
+      return { cursor: String(more ? last.position : now), heads, grown: page.filter(({ wanted }) => wanted === 1), more, resync };
     });
   }
 
@@ -181,8 +193,8 @@ export class SqliteDatabase implements SqlDatabase {
     }
   }
 
-  #transaction<T>(mode: Mode, work: (tx: SqlTx, db: DatabaseSync) => Promise<T>): Promise<T> {
-    return this.#queue.run(() => this.#run(mode, work)).catch((error: unknown) => {
+  #transaction<T>(mode: Mode, work: (tx: SqlTx, db: DatabaseSync) => Promise<T>, tenantId = PLATFORM): Promise<T> {
+    return this.#queue.run(tenantId, () => this.#run(mode, work)).catch((error: unknown) => {
       throw translate(error);
     });
   }
@@ -196,6 +208,7 @@ export class SqliteDatabase implements SqlDatabase {
     await this.#whenFree(() => db.exec(mode === 'write' ? 'BEGIN IMMEDIATE' : 'BEGIN'));
     try {
       const result = await work(this.#tx(db), db);
+      await giveWay();
       db.exec('COMMIT');
       return result;
     } catch (error) {
@@ -210,8 +223,15 @@ export class SqliteDatabase implements SqlDatabase {
     return {
       dialect: SQLITE,
       now: this.#settings.clock.now(),
-      all: async <R>(sql: string, params: readonly SqlValue[]) => this.#prepare(db, sql).all(bind(params)) as R[],
-      run: async (sql, params) => Number(this.#prepare(db, sql).run(bind(params)).changes),
+      // Within the transaction, too: nothing else can use the connection meanwhile.
+      all: async <R>(sql: string, params: readonly SqlValue[]) => {
+        await giveWay();
+        return this.#prepare(db, sql).all(bind(params)) as R[];
+      },
+      run: async (sql, params) => {
+        await giveWay();
+        return Number(this.#prepare(db, sql).run(bind(params)).changes);
+      },
     };
   }
 

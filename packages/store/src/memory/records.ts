@@ -1,6 +1,6 @@
 import type { Clock } from '@ameen/kernel';
 import type { BlobBackend, BlobRow, DocumentBackend, DocumentRow, EventBackend, EventRow, KvBackend, KvRow } from '../backend.js';
-import type { Change, ChangeSource } from '../changes.js';
+import { LOOK_PAGE, type Change, type ChangeSource } from '../changes.js';
 import { checkVersion, conflict } from '../front/checks.js';
 import { compareText } from '../front/text.js';
 import { Partitions, Table, selectRange } from './partitions.js';
@@ -111,6 +111,8 @@ export function memoryEvents(clock: Clock): MemoryEvents {
       const recordedAt = clock.now();
       for (const { type, data: body } of events) target.events.push({ sequence: (target.last += 1), type, data: body, recordedAt });
       streams.set(stream, target);
+      // To the end, where the next look finds it last: so looks get through, however much is appended.
+      fresh.delete(JSON.stringify([tenantId, stream]));
       fresh.set(JSON.stringify([tenantId, stream]), { tenantId, stream, sequence: target.last });
       return target.last;
     },
@@ -135,15 +137,17 @@ export function memoryEvents(clock: Clock): MemoryEvents {
     start() {},
     notifies: () => false,
     interval: () => undefined,
-    async look(_cursor, streams, prefixes) {
-      const asked = new Set(streams.map((key) => JSON.stringify(key)));
-      const seen = [...fresh];
-      fresh.clear();
-      return {
-        cursor: '',
-        heads: seen.filter(([id]) => asked.has(id)).map(([, change]) => change),
-        grown: seen.map(([, change]) => change).filter(({ stream }) => prefixes.some((prefix) => stream.startsWith(prefix))),
-      };
+    async look(cursor, streams, prefixes) {
+      const heads = streams.flatMap((key) => fresh.get(JSON.stringify(key)) ?? []);
+      if (cursor === undefined) fresh.clear();
+      const seen: Change[] = [];
+      for (const [id, change] of fresh) {
+        if (seen.length === LOOK_PAGE) break;
+        seen.push(change);
+        fresh.delete(id);
+      }
+      const grown = seen.filter(({ stream }) => prefixes.some((prefix) => stream.startsWith(prefix)));
+      return { cursor: '', heads, grown, more: fresh.size > 0, resync: false };
     },
   };
 }

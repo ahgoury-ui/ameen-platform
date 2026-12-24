@@ -2,10 +2,11 @@ import { ErrorCodes, PlatformError } from '@ameen/kernel';
 import type pg from 'pg';
 import { closed } from '../front/checks.js';
 import type { ErrorHandler } from '../front/lifecycle.js';
-import { overloaded } from '../front/queue.js';
+import { WaitingRoom, type Room } from '../front/waiting.js';
 import { connectionConfig, loadDriver, translate } from './driver.js';
 
 interface Waiter {
+  readonly tenantId: string;
   resolve(): void;
   reject(error: PlatformError): void;
   readonly timer: NodeJS.Timeout;
@@ -15,16 +16,16 @@ export interface ConnectionSettings {
   readonly url: string;
   readonly poolSize: number;
   readonly statementTimeoutMs: number;
-  readonly maxWaitingCalls: number;
+  readonly room: Room;
 }
 
 /**
  * Lends connections, at most `poolSize` at a time. Callers wait here and not inside the driver's
- * pool: that one fails its waiters when it is ended, and cannot be told to give up lent connections.
+ * pool, tenant by tenant in turn: that one serves in order of arrival, fails its waiters when it is ended, and cannot be told to give up lent connections.
  */
 export class Connections {
   readonly #lent = new Set<pg.PoolClient>();
-  readonly #waiting = new Set<Waiter>();
+  readonly #waiting: WaitingRoom<Waiter>;
   #free: number;
   #pool: Promise<pg.Pool> | undefined;
   #abandoned = false;
@@ -34,18 +35,19 @@ export class Connections {
     private readonly onError: ErrorHandler,
   ) {
     this.#free = settings.poolSize;
+    this.#waiting = new WaitingRoom(settings.room);
   }
 
   /** Lends a connection and takes it back clean: after a failure it is rolled back, or dropped if that fails too. */
-  async lend<T>(work: (client: pg.PoolClient) => Promise<T>): Promise<T> {
-    await this.#slot();
+  async lend<T>(tenantId: string, work: (client: pg.PoolClient) => Promise<T>): Promise<T> {
+    await this.#slot(tenantId);
     try {
       return await this.#withClient(work);
     } catch (error) {
       throw translate(error);
     } finally {
       // A waiter takes over the place directly, so nobody overtakes it.
-      const [next] = this.#waiting;
+      const next = this.#waiting.next();
       if (next) this.#settle(next, () => next.resolve());
       else this.#free += 1;
     }
@@ -55,32 +57,36 @@ export class Connections {
   async close(force: boolean): Promise<void> {
     if (force) {
       this.#abandoned = true;
-      for (const waiter of [...this.#waiting]) this.#settle(waiter, () => waiter.reject(closed()));
+      for (const waiter of this.#waiting.clear()) this.#settle(waiter, () => waiter.reject(closed()));
       for (const client of this.#lent) void (client as unknown as pg.Client).end().catch(() => undefined);
     }
     const pool = await this.#pool?.catch(() => undefined);
     await pool?.end();
   }
 
-  async #slot(): Promise<void> {
+  async #slot(tenantId: string): Promise<void> {
     if (this.#abandoned) throw closed();
     if (this.#free > 0) {
       this.#free -= 1;
       return;
     }
-    if (this.#waiting.size >= this.settings.maxWaitingCalls) throw overloaded(this.settings.maxWaitingCalls);
     const { statementTimeoutMs } = this.settings;
     await new Promise<void>((resolve, reject) => {
       const late = (): void => reject(new PlatformError(ErrorCodes.UNAVAILABLE, `no database connection became free within ${statementTimeoutMs} ms`));
-      const waiter: Waiter = { resolve, reject, timer: setTimeout(() => this.#settle(waiter, late), statementTimeoutMs) };
-      this.#waiting.add(waiter);
+      const waiter: Waiter = { tenantId, resolve, reject, timer: setTimeout(() => this.#settle(waiter, late), statementTimeoutMs) };
+      try {
+        this.#waiting.add(tenantId, waiter);
+      } catch (error) {
+        clearTimeout(waiter.timer);
+        throw error;
+      }
     });
   }
 
   /** Takes a waiter out of the queue in the same step, so that a place is never given to one that is gone. */
   #settle(waiter: Waiter, how: () => void): void {
     clearTimeout(waiter.timer);
-    this.#waiting.delete(waiter);
+    this.#waiting.delete(waiter.tenantId, waiter);
     how();
   }
 

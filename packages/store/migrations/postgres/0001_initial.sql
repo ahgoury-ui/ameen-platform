@@ -223,32 +223,44 @@ BEGIN
   PERFORM set_config('app.job_dispatch', '', true);
 END $$;
 
--- What was committed since a snapshot was taken: rows of transactions that began after it, and of
--- those that were still running then (docs/decisions/0008). Without a snapshot, everything. The
--- upper bound leaves out rows restored from another server, whose transaction numbers are ahead.
+-- One page of what was committed between two snapshots (docs/decisions/0008): rows of transactions
+-- that began after the first, and of those that were still running then, as far as the second can
+-- see them. Rows restored from another server, whose transaction numbers are ahead, are not among
+-- them. The page is cut before the names are compared, so that a call reads p_limit rows at most
+-- however few match. The last row of a full page is returned in any case, to go on from.
 -- accept: crosses tenants to find streams that grew, returns identifiers only, refuses outside the platform scope
-CREATE FUNCTION changed_streams(p_since pg_snapshot, p_from text[], p_until text[])
-RETURNS TABLE (changed_tenant text, changed_stream text, changed_sequence bigint)
+CREATE FUNCTION changed_streams(p_since pg_snapshot, p_through pg_snapshot, p_from text[], p_until text[], p_limit integer, p_position xid8, p_stream text, p_tenant text)
+RETURNS TABLE (changed_tenant text, changed_stream text, changed_sequence bigint, changed_position xid8, changed_wanted boolean, changed_place bigint)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = ameen, pg_temp AS $$
 DECLARE
-  oldest xid8 := COALESCE(pg_snapshot_xmax(p_since), '0');
-  latest xid8 := pg_snapshot_xmax(pg_current_snapshot());
+  began_after xid8 := pg_snapshot_xmax(p_since);
+  latest xid8 := pg_snapshot_xmax(p_through);
   unfinished xid8[] := ARRAY(SELECT pg_snapshot_xip(p_since));
 BEGIN
   IF current_setting('app.platform', true) IS DISTINCT FROM 'on' THEN
     RAISE EXCEPTION 'changed_streams is a platform operation' USING ERRCODE = 'insufficient_privilege';
   END IF;
   PERFORM set_config('app.change_poll', 'on', true);
-  RETURN QUERY SELECT s.tenant_id, s.stream, s.last_sequence FROM unnest(p_from, p_until) AS range (lower, upper)
-    JOIN event_streams s ON s.position >= oldest AND s.position < latest AND s.stream >= range.lower AND s.stream < range.upper;
-  IF cardinality(unfinished) > 0 THEN
-    RETURN QUERY SELECT s.tenant_id, s.stream, s.last_sequence FROM unnest(p_from, p_until) AS range (lower, upper)
-      JOIN event_streams s ON s.position = ANY (unfinished) AND s.stream >= range.lower AND s.stream < range.upper;
-  END IF;
+  RETURN QUERY
+    WITH candidates AS (
+      (SELECT s.* FROM event_streams s
+        WHERE s.position = ANY (unfinished) AND pg_visible_in_snapshot(s.position, p_through) AND (s.position, s.stream, s.tenant_id) > (p_position, p_stream, p_tenant)
+        ORDER BY s.position, s.stream, s.tenant_id LIMIT p_limit)
+      UNION ALL
+      (SELECT s.* FROM event_streams s
+        WHERE s.position >= began_after AND s.position < latest AND pg_visible_in_snapshot(s.position, p_through) AND (s.position, s.stream, s.tenant_id) > (p_position, p_stream, p_tenant)
+        ORDER BY s.position, s.stream, s.tenant_id LIMIT p_limit)
+    ), page AS (
+      SELECT c.*, row_number() OVER (ORDER BY c.position, c.stream, c.tenant_id) AS place,
+        EXISTS (SELECT 1 FROM unnest(p_from, p_until) AS range (lower, upper) WHERE c.stream >= range.lower AND c.stream < range.upper) AS wanted
+      FROM candidates c ORDER BY place LIMIT p_limit
+    )
+    SELECT p.tenant_id, p.stream, p.last_sequence, p.position, p.wanted, p.place FROM page p WHERE p.wanted OR p.place = p_limit ORDER BY p.place;
   PERFORM set_config('app.change_poll', '', true);
 END $$;
 
--- The same for exactly the streams asked for: one key lookup each, whatever other tenants do.
+-- The same for exactly the streams asked for: one key lookup each, whatever other tenants do. Without
+-- a snapshot, all of them.
 -- accept: crosses tenants to serve all subscriptions of a node in one query, returns only what was asked for
 CREATE FUNCTION stream_heads(p_since pg_snapshot, p_tenants text[], p_streams text[])
 RETURNS TABLE (changed_tenant text, changed_stream text, changed_sequence bigint)
@@ -262,6 +274,19 @@ BEGIN
     JOIN event_streams s ON s.tenant_id = asked.tenant AND s.stream = asked.name
     WHERE p_since IS NULL OR NOT pg_visible_in_snapshot(s.position, p_since);
   PERFORM set_config('app.change_poll', '', true);
+END $$;
+
+-- The timeline of the server, which changes when a replica takes over and may then count transactions
+-- from an earlier number again. NULL where that cannot be found out: on a replica, and with
+-- providers that do not allow these functions.
+-- accept: reads one number about the server, no table, and runs with the rights of the caller
+CREATE FUNCTION server_timeline()
+RETURNS text
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  RETURN left(pg_walfile_name(pg_current_wal_insert_lsn()), 8);
+EXCEPTION WHEN OTHERS THEN
+  RETURN NULL;
 END $$;
 
 -- accept: crosses tenants to delete expired entries, returns only their number, refuses outside the platform scope
@@ -296,6 +321,6 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON kv, documents, event_streams, jobs, vect
 GRANT SELECT, INSERT, DELETE ON events TO ameen_app;
 -- accept: read only, for the health check; the table holds versions and checksums
 GRANT SELECT ON schema_migrations TO ameen_app;
--- accept: the four functions above, which check the platform scope and return no payloads
-GRANT EXECUTE ON FUNCTION lease_jobs(text[], text[], text, bigint, bigint), changed_streams(pg_snapshot, text[], text[]),
-  stream_heads(pg_snapshot, text[], text[]), sweep_expired(bigint, integer) TO ameen_app;
+-- accept: the functions above; those that cross tenants check the platform scope and return no payloads
+GRANT EXECUTE ON FUNCTION lease_jobs(text[], text[], text, bigint, bigint), changed_streams(pg_snapshot, pg_snapshot, text[], text[], integer, xid8, text, text),
+  stream_heads(pg_snapshot, text[], text[]), server_timeline(), sweep_expired(bigint, integer) TO ameen_app;

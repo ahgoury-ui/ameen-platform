@@ -92,7 +92,7 @@ await withPostgres('notifications from and to strangers', async () => {
     assert.deepEqual(payloads, ['', '']);
     await stranger.query(`UNLISTEN ${CHANNEL}`);
     await assert.rejects(stranger.query('SELECT * FROM ameen.event_streams'), { code: '42501' });
-    await assert.rejects(stranger.query("SELECT * FROM ameen.changed_streams(NULL, ARRAY[''], ARRAY['z'])"), { code: '42501' });
+    await assert.rejects(stranger.query("SELECT * FROM ameen.changed_streams(pg_current_snapshot(), pg_current_snapshot(), ARRAY[''], ARRAY['z'], 10, '0', '', '')"), { code: '42501' });
   });
 
   test('a subscription costs the same whatever other tenants do, and a watch is one look for the whole node', async () => {

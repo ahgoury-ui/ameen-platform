@@ -4,8 +4,8 @@
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ErrorCodes, canonicalJson } from '@ameen/kernel';
-import { purgeMessage, verifyLedgerExport, type FindingCode, type LedgerRecord, type LedgerVerification, type PurgeStatement } from '../src/index.js';
+import { ErrorCodes, canonicalJson, cryptoRegistry, type JsonObject } from '@ameen/kernel';
+import { purgeMessage, recordDigest, verifyChain, verifyLedgerExport, type FindingCode, type LedgerRecord, type LedgerVerification, type PurgeStatement } from '../src/index.js';
 import { DAY, START, appendEntries, executedReceipt, exportText, fixture, recordsOf, rehash, rejectsWith, type Fixture } from './helpers.js';
 
 const codes = (result: LedgerVerification): FindingCode[] => [...new Set(result.findings.map((finding) => finding.code))].sort();
@@ -148,4 +148,25 @@ test('an export during which a purge removes records fails instead of stating wh
   await rejectsWith(async () => {
     for (;;) if ((await lines.next()).done) break;
   }, ErrorCodes.CONFLICT);
+});
+
+test('a signed purge accounts only for the record it names: a chain that continues from another record is a gap', async () => {
+  const f = await fixture();
+  const ledger = `tenant/${f.shop.tenantId}`;
+  const at = iso(START);
+  const digest = (text: string) => cryptoRegistry.hash('sha-256', text);
+  const record = (sequence: number, previous: LedgerRecord['previous'], kind: LedgerRecord['kind'], body: JsonObject): LedgerRecord => {
+    const unhashed = { ledger, sequence, previous, recordedAt: at, kind, body };
+    return { ...unhashed, hash: recordDigest(cryptoRegistry, 'sha-256', unhashed) };
+  };
+  // Records 1 and 2 are gone. Record 3 continues from one record; the purge, signed with the real key, names `anchor`.
+  const chain = async (anchor: LedgerRecord['previous']): Promise<LedgerRecord[]> => {
+    const third = record(3, digest('the record that was really there'), 'entry', { type: 'policy.rules.changed' });
+    const statement: PurgeStatement = { ledger, through: 2, anchor, reason: 'retention', purgedAt: at };
+    const signature = await f.signer.sign(purgeMessage(statement));
+    return [third, record(4, third.hash, 'purge', { statement, signature } as unknown as JsonObject)];
+  };
+  const expect = { ledger, firstSequence: 3, lastSequence: 4 };
+  assert.deepEqual(codes(verifyChain(await chain(digest('the record that was really there')), expect, { trustedKeys: f.keys })), []);
+  assert.deepEqual(codes(verifyChain(await chain(digest('another record')), expect, { trustedKeys: f.keys })), ['unauthorised_gap']);
 });

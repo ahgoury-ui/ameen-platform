@@ -20,7 +20,7 @@ const identity = createIdentity({
 
 Call it outside any tenant's flow. `identity.resolveTenant`, `authenticate`, `authorize` and `exchangeCustomerToken` are the kernel port; `apiKeys`, `issuers`, `hosts`, `roles`, `agents`, `exchanges` and `access` are administration, each taking a tenant scope and the `Principal` who acts (`by`). Each checks that principal's permission itself and records a refusal: `keys.manage`, `roles.manage`, `identity.manage`, `actions.manage` (agents), `tenant.manage` (anonymous access, releasing a host), and `platform.tenants.manage` (binding a host, entering a new issuer name).
 
-Records of refused, unauthenticated requests are written after the answer. `await identity.settled()` at shutdown waits for them; `identity.droppedRecords()` counts any that were dropped because more than 1024 were waiting.
+Records of refused, unauthenticated requests are written after the answer, one at a time, with the time of the refusal. `await identity.settled(limitMs)` at shutdown waits for them and says whether all were written. More than 1024 waiting are dropped; the ledger then gets one `identity.records.dropped` entry with their number and period. `identity.droppedRecords()` and `identity.failedRecords()` are for metrics.
 
 ## A request, step by step
 
@@ -52,6 +52,8 @@ A key never holds a permission its issuer lacks at that moment, nor a scope the 
 
 Rotation needs a key that still works: a revoked or expired key is not rotated. The new key lives as long as the old one was issued for (or `expiresInDays`), never without an end when the old one had one. An overlap can shorten the old key's life, not extend it, and is recorded (`identity.api_key.expiry_set`).
 
+A key issued with a key ends no later than that key, and revoking a key revokes every key that was issued with it. The `security` role issues ordinary `service` keys; a key with more than that is issued by someone who holds more.
+
 Only a digest is stored. `list` and `get` return name, roles, scopes, status, expiry and `lastUsedAt` (written at most every five minutes), never the hash.
 
 ## Token issuers
@@ -65,7 +67,7 @@ await identity.issuers.put(scope, {
   subjectKind: 'staff',                  // staff | customer | external_agent | service; one issuer per kind
   roleClaim: 'groups', roleMap: { 'risk-team': 'risk' },
   stepUpAcr: ['mfa'], clockSkewSeconds: 60, maxTokenAgeSeconds: 86400,
-}, operator);   // a new issuer name: platform staff signed in for this tenant; later changes: identity.manage
+}, operator);   // platform staff signed in for this tenant: a new issuer and every change to one
 ```
 
 A token is accepted only if: it is three base64url segments of at most 8192 characters with a non-empty signature; its header and payload are JSON without repeated member names; `alg` is in the issuer's list; it has a `kid` that names a key of this issuer of the right type; it carries no `crit`, `jwk`, `jku`, `x5u` or `x5c`; the signature verifies; `iss` is exact, `aud` contains a configured audience, `exp` and `iat` are present and in range, `nbf` if present has passed, and `sub` is present. Unsigned tokens (`none`) and tokens under a symmetric algorithm are refused whatever the configuration, because no configuration can list those algorithms.
@@ -74,7 +76,7 @@ Key sets are cached for an hour, refreshed at most once a minute per address, an
 
 ## Roles, permissions, scopes
 
-`PERMISSIONS` and `ROLES` are fixed in code. Tenant roles: `tenant_admin`, `engineer`, `business`, `operations`, `risk`, `privacy`, `security`, `auditor`, `service`, `customer`. Platform roles (`platform:owner`, `platform:operator`, `platform:auditor`) come only from `platformIssuers`. Roles reach a principal from the token (through `roleMap`) and from `identity.roles.assign(scope, { subject, roles, by })`; nobody assigns their own, in person or through a key or agent they stand behind. Everything not granted is denied.
+`PERMISSIONS` and `ROLES` are fixed in code. Tenant roles: `tenant_admin`, `engineer`, `business`, `operations`, `risk`, `privacy`, `security`, `auditor`, `service`, `customer`. Platform roles (`platform:owner`, `platform:operator`, `platform:auditor`) come only from `platformIssuers`. Roles reach a principal from the token (through `roleMap`) and from `identity.roles.assign(scope, { subject, roles, by })`; nobody assigns their own, in person or through a key or agent they stand behind, nobody assigns a role that carries a permission they lack, and a credential nobody answers for (a service token, a key such a service issued) assigns none. Everything not granted is denied.
 
 A permission containing a colon is a scope check: `authorize(scope, principal, 'action:orders.cancel')` passes when the principal's scopes include `action:orders.cancel`, `action:orders.*` or `action:*`.
 
@@ -101,5 +103,5 @@ Platform staff act in a tenant with a token of a platform issuer that names that
 
 ## Limits of what this does
 
-Someone with `identity.manage` can change the keys of the tenant's own staff issuer and so sign in as any member of staff; give that permission to people who do not approve changes, until issuer changes need a second person.
+An issuer's keys and role map decide who everybody in a tenant is. Until such a change can be put before a second person in the tenant, it is made by the platform's operator and by nobody in the tenant alone; `identity.issuer.configured` in the ledger carries digests of the keys and the role map.
 Failed sign-ins are recorded one by one and are not rate-limited yet. One person with two subject ids at the identity provider is two people here. The key-set fetcher does not check target addresses against private ranges; wrap it with the outbound guard. The platform is designed to support compliance with access-control requirements; using it does not by itself make a deployment compliant.

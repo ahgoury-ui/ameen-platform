@@ -60,7 +60,7 @@ Nothing in this package can tell who owns a DNS name or an issuer name, and the 
 
 - **Binding a host name is the platform operator's act**: `hosts.bind` needs `platform.tenants.manage`, which no tenant role holds. A tenant releases its own names itself (`tenant.manage`).
 - **Reserved names.** `reservedHosts` (configuration, at `createIdentity`) lists the names the platform itself is served at; an entry beginning with a dot reserves every name under it. A reserved name is bound to nobody, by anybody (`conflict`).
-- **An issuer name the tenant does not hold yet is entered by the platform operator** (`platform.tenants.manage` beside `identity.manage`). The tenant then changes the configuration of its own issuer itself (`identity.manage`).
+- **An issuer is entered, and changed, by the platform operator** (`platform.tenants.manage` beside `identity.manage`). Round 1 let the tenant change its own issuer alone; round 2 took that away (decision 0017, "Issuer configuration").
 - **Left for WP10:** proof of ownership (a DNS record for a host name; for an issuer, fetching its discovery document and a signed challenge), which would let a tenant bind its own names without the operator.
 - **Release is checked against the directory.** `hosts.unbind` and `issuers.remove` remove the directory entry only when the directory says the name is this tenant's now; a note the tenant kept of a name that has since gone to another tenant is removed without touching that tenant's binding. *Residual:* the directory port's `unbind` takes no owner, so the check and the removal are two steps. Between them the name would have to be released and bound to another tenant, which only the platform operator can do. A conditional `unbind` in the store port closes it and belongs with the next change to that port; the store was not changed in this work package.
 - **One issuer per kind of subject** is now kept by a place per kind (`identity.issuer-slots`) that is written only if absent, so two issuers added at the same moment cannot both take it.
@@ -69,4 +69,24 @@ Nothing in this package can tell who owns a DNS name or an issuer name, and the 
 
 The earlier text said every presented key costs the same work. That held for this package's reads and its one hash, and not for the request: the refusal's record was written before the answer, into the tenant's ledger when the tenant exists and into the platform's log (which fails at once until WP09) when it does not. Measured in review on SQLite: 11.5 ms against 0.7 ms, which tells which tenants exist.
 
-Now the record of a refused, unauthenticated request is **written after the answer**, for both paths alike. Record-then-act is the rule for acts; a refusal grants nothing, so nothing waits for its record. The records are not lost: they are handed to a bounded queue (1024 waiting; beyond that they are dropped and counted, `identity.droppedRecords()`), `identity.settled()` waits for them (call it at shutdown), and a record that fails to write is the same as before: the refusal stands. What holds now: **the work this package does before answering is the same for a tenant that exists and one that does not.** What is not claimed: equal time in the store beneath, or under load. Issuers are treated the same way.
+Now the record of a refused, unauthenticated request is **written after the answer**, for both paths alike. Record-then-act is the rule for acts; a refusal grants nothing, so nothing waits for its record. They are handed to a bounded line and written in the background; how that line behaves, and what can be lost from it, is under "Changes after review round 2". What holds now: **the work this package does before answering is the same for a tenant that exists and one that does not.** What is not claimed: equal time in the store beneath, or under load. Issuers are treated the same way.
+
+## Changes after review round 2
+
+### The line of refusal records
+
+- **Time.** A record carries the time of the refusal (`occurredAt` is taken when the request is refused), not the time it was written.
+- **One at a time.** The line is written by one writer, one record after the other. Measured in review: 200 refusal records took 59 s on this disk with durable writes, and the tenant's own acts waited behind them, because all 200 were at the ledger at once. Now a tenant's act finds at most one refusal record in front of it at the ledger.
+- **Bounded.** 1024 records may wait. More are dropped, and **the ledger is told**: as soon as the line has room, one `identity.records.dropped` entry per tenant concerned (the platform's log for refusals that named no tenant) gives the number and the period. Before, 1100 simultaneous refusals left 1024 records and a count in memory only.
+- **Failures are counted.** A write that fails is counted (`identity.failedRecords()`), and so is a write that does not end within 30 s, which is then given up so that the line moves on. `identity.droppedRecords()` counts the dropped ones. Both are for the server's metrics (WP09).
+- **`settled(limitMs)`** resolves `true` when everything handed over was written or given up, and `false` after the limit (default 60 s). All waits here go through an injected timer (`wait`).
+- **Decided, and left for WP09:** records are neither batched nor sampled here. With one writer and a bounded line, a flood of refusals costs a tenant one record's write time per act and, at most, a summary instead of the single records. Limiting refusals per source, so that the line does not fill in the first place, is rate limiting and belongs to WP09; sampling per source belongs with it.
+
+### A key made with a key
+
+- **It never outlives the key it was made with.** A key issued by a key principal ends no later than the issuing key: with no `expiresInDays`, or a longer one, it takes the issuing key's end. Before, a two-day key that held `keys.manage` could issue a key with no end.
+- **Revoking a key revokes every working key that was issued with it**, and with those, through every step (`identity.api_key.revoked` for each). A key is revoked because it may be in the wrong hands, and whoever held it could have made others. Keys the same person issued in person are not touched. Rotation does not do this: the keys a rotated key issued stay, bounded by the end the rotated key had.
+
+### An issuer's place
+
+The place a tenant has per kind of subject (`identity.issuer-slots`) was taken before the directory was asked, and stayed taken when the directory refused (an issuer another tenant holds): the tenant then had no issuer, nothing to remove, and no issuer of that kind could ever be added. Now the place is given back when the addition fails; a place that names an issuer the tenant does not have (left by a process that stopped half way) is taken over by the next addition; and `issuers.remove` of a name gives back any place that names it, also when there is no issuer to remove.

@@ -50,5 +50,59 @@ A token of a platform issuer **must name the tenant it is for** (the issuer's `t
 
 ### Known ways round, left open
 
-- **Issuer configuration is one person's act.** Someone with `identity.manage` can replace the keys of the tenant's staff issuer with keys they hold, mint a token for any member of staff, and so be both maker and checker. A *new* issuer name now needs the platform operator, which closes taking over another name, not changing the keys of one's own. Making issuer configuration an approval-bound change needs a kind registered where identity and policy are composed (the server), and a console to approve it in: **assigned to WP10**. Until then: `identity.issuer.configured` is in the ledger with the key source, and a tenant should give `identity.manage` to people who do not hold `policy.approve` or `config.approve` (the built-in `security` role holds `config.approve`; `tenant_admin` holds everything).
+- **Issuer configuration** was left here in round 1 as one person's act, with the advice to give `identity.manage` to people who do not approve changes. That advice could not be followed with the built-in roles (`security` holds `identity.manage` and `config.approve`), and the hole was worse than stated. Closed in round 2: see "Issuer configuration" below.
 - **External agents** bring scopes from their token; bounding those by a tenant-side registration is WP07, as before.
+
+## Changes after review round 2
+
+### Issuer configuration
+
+In review, a `security` user mapped their own group to `tenant_admin` in the tenant's staff issuer and signed in again as an administrator; and replaced the issuer's keys, signed in as two people and activated a rule set alone.
+
+- **Every change to an issuer needs `platform.tenants.manage`** beside `identity.manage`: a new issuer, and any change to an existing one. Keys, role map, role claim and kind of subject decide who everybody is and what they hold; audiences, algorithms, authorised parties, step-up classes, clock tolerance, token age, scope claim and tenant claim decide which tokens are accepted and at what level. **Nothing in an issuer's configuration is free of consequence for security, so nothing is left for the tenant to change alone.** With `identity.manage` alone a tenant can: put the configuration the issuer already has (which changes nothing), remove an issuer, and manage exchange settings.
+- This holds **until WP10 puts issuer configuration under maker–checker** (an approval kind registered where identity and policy are composed); then a tenant's two people can do it without the operator.
+- **The ledger entry says what was set:** `identity.issuer.configured` carries `keysDigest` (SHA-256 of the key set, or of the address), `roleClaim`, `roleMapDigest`, `roleMapSize` and `configDigest`, so a changed role map or key set shows, and can be compared with a configuration at hand.
+
+### Assigning roles
+
+- **`roles.assign` is bounded like every other grant:** nobody assigns a role that carries a permission they lack, to a subject of any kind (`grant_exceeds_own`). In review a `security` user gave `tenant_admin` to a service whose client they controlled.
+- **Roles are assigned by a person:** a member of staff signed in, or a credential a member of staff answers for. A principal with no person behind it (a service token, a key issued by such a service, an agent acting for a customer) assigns no roles at all (`no_person`). Otherwise the service above, given only `security`, could still assign roles to the user who set it up: "nobody sets their own roles" compares people, and a service has none.
+
+### The role that manages keys
+
+`security` could not issue a key with the `service` role, because `service` carries `chat.use` and `security` did not hold it. The bound stays. **`security` now holds `chat.use`**: it is the permission to talk to the tenant's agent as a caller, which every customer holds, and it lets the role that manages keys issue and rotate the ordinary key of a website or an app. A dedicated permission to issue `service` keys was the alternative; it would have been a second way round the bound for one case.
+
+### Every administrative call, and what it can give its caller
+
+Looked at for each: can its effect give the caller, directly or through a credential, a mapping, a second subject or a service, a permission the caller does not hold?
+
+| Call | Needs | Bound on what it gives | Can the caller gain by it? |
+|---|---|---|---|
+| `apiKeys.issue` | `keys.manage` | roles ⊆ caller's permissions; scopes ⊆ caller's, or `scopes.grant`; ends with the issuing key | No. The key answers to the person behind the caller. |
+| `apiKeys.rotate` | `keys.manage` | as `issue`, for whoever rotates | No. |
+| `apiKeys.revoke` | `keys.manage` | takes away only | No. (Can stop other people's keys: that is the permission.) |
+| `roles.assign` | `roles.manage`, a person | roles ⊆ caller's permissions; not for oneself or the person behind one's credential | No, since round 2. Before: through a service subject. |
+| `roles.assign` with `status: disabled` | same | takes away only | No. It can lock out anyone, an administrator included; recorded, and a matter for whom `roles.manage` is given to. |
+| `issuers.put` | `identity.manage` and `platform.tenants.manage` | none on the content: it is the operator's act | Not by a tenant's own staff, since round 2. Before: role map and keys. The operator can; that is the operator. |
+| `issuers.remove` | `identity.manage` | takes away only | No. It can lock everyone of that kind out. |
+| `hosts.bind` | `platform.tenants.manage` | reserved names refused | Not by a tenant. |
+| `hosts.unbind` | `tenant.manage` | own names only | No. |
+| `access.set` | `tenant.manage` | opens anonymous customers, who hold `chat.use` only | No administrative permission. |
+| `exchanges.configure` / `remove` | `identity.manage` | names an exchanger the server registered; settings are passed to it | No permission of the platform. **But see below.** |
+| `agents.register` | `actions.manage` | scopes ⊆ caller's, or `scopes.grant`; an agent holds no role permission, whatever is registered | No administrative permission. An engineer can give an agent any action scope: that is what `scopes.grant` is. |
+| `ruleSets.store` | `policy.propose` | nothing takes effect | No. |
+| `ruleSets.bootstrap` | `policy.approve` | only while no rule set was ever active | One person decides the first rule set (decision 0018). Gives no permission. |
+| `ruleSets.requestActivation`, `approvals.submit` | the kind's propose permission, a person | nothing takes effect | No. |
+| `approvals.decide` | the kind's approve permission, staff, another person than the maker | | No, while the two are two people. |
+| `approvals.apply` | the kind's propose permission | applies what was approved, if still approved against the state in force | No. |
+| `breakGlass.open` / `use` | staff, `break_glass.use` and the kind's propose permission | own pending change, within the grant | One person makes a change alone, on record. Of the built-in roles only `tenant_admin` holds both permissions for a rule set. |
+| `breakGlass.close` | holder, or `break_glass.use` | takes away only | No. |
+
+What the pass found:
+
+1. `roles.assign` had no grant bound and accepted callers with no person: fixed (above).
+2. `issuers.put` on an existing issuer: fixed (above).
+3. A key issued by a key could outlive it, and survived its revocation: fixed (decision 0015).
+4. **Open, for WP06:** `exchanges.configure` passes a tenant's `settings` to the exchanger, together with the customer's own token. No exchanger ships yet. An adapter that took the address of the token service from those settings would let someone with `identity.manage` have customers' tokens sent to an address of their choice. The adapter of WP06 must take addresses and credentials from configuration that is approval-bound or the operator's, pass every address through the outbound guard, and treat `settings` as non-sensitive parameters only. Recorded here as an acceptance item for WP06.
+5. **Open, by design:** one person with `roles.manage` can disable any other person in the tenant, and one with `identity.manage` can remove an issuer. Both take access away and give none; both are in the ledger.
+6. **Not closable here:** a person with two subject ids at the identity provider; the platform operator, who can do everything above for any tenant and whose acts are in the tenant's ledger.

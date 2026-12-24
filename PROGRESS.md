@@ -9,7 +9,7 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 | WP00 | Repository bootstrap | Opus | Fable | done | 2026-12-23 |
 | WP01 | Kernel | Fable | Opus | done | 2026-12-24 |
 | WP02 | Store | Opus | Fable | done | 2026-12-24 |
-| WP03 | Trust | Fable | Opus | not started | |
+| WP03 | Trust | Fable | Opus | done | 2026-12-24 |
 | WP04 | Identity and policy | Fable | Opus | not started | |
 | WP05 | Model gateway | Opus | Fable | not started | |
 | WP06 | Action gateway | Fable | Opus | not started | |
@@ -59,6 +59,15 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 Done: container runtime installed (Podman, 2026-12-24); GitHub repository created and `main` pushed, verify workflow green (2026-12-23).
 
 ## Log
+
+### WP03 — Trust — done 2026-12-24
+
+- **Built:** per-tenant hash-chained ledger on one event stream, with the hash algorithm recorded per record; signed checkpoints (every 100 records by default, on every export and purge) carrying algorithm tag and key id; receipts as the kernel `Receipt` union, signed, idempotent by id, with an index; one verifier for the stored ledger and for exports; JSON-lines export with a signed header; purge with a signed statement and anchor; consent versions and records with a fail-closed `require`; retention schedules and a purge job; data-subject requests with a 30-day clock on injected time; `tools/verify-ledger.mjs` (`npm run verify:ledger`), offline, keys given out of band. Kernel: `JobQueue.purge` added and implemented in the store (settles the WP02 gap).
+- **Decisions:** 0010 ledger chain, 0011 checkpoints, export and verifier, 0012 purge, erasure and job retention, 0013 consent and the request clock, 0014 damage stays visible.
+- **Review:** Opus, three rounds. Round 1: 7 blocking (truncation, rewrite and damage hidden by the platform's own next write or purge; false alarms; raw arguments accepted in receipts; nine checks without a test) and 12 smaller, all fixed. Round 2: 2 blocking (damage reporter hanging the platform ledger; receipts refused for the form of a text) and 7 smaller, fixed. Round 3: 1 item (the damage report did not reach the platform ledger from inside a tenant's flow), fixed and confirmed: "fit to merge".
+- **Verify at `6ced008`:** lead, offline: 628 tests, 622 pass, 6 PostgreSQL skips, 110 mutant runs, 0 survivors. Lead, PostgreSQL at `6083847` (store unchanged since): 757 pass, 121 mutants, 158 runs, 0 survivors. GitHub `verify` on `main` (merge `adf21e2`): success, 818 pass, 0 skipped, 158 mutant runs, 0 survivors.
+- **Known limits (in the decisions and `docs/guides/trust.md`):** no operator recovery step after real damage, so every append for that tenant is refused until one exists (assigned to WP10); an attacker who can also delete the witness is caught only by an anchor outside the database; up to 1000 unsigned records after the last checkpoint are at most a notice; no key revocation or validity period; a node can fail to append or export for one tenant while other nodes write to it without pause, above roughly 100 appends per second (turn-taking assigned to WP09); narrow receipt-id takeover race (R4); consent status shown wrong after overlapping activations (R5); a late failing fulfilment can remove another call's claim (F1) and the ledger can hold two outcomes for one request (F2), to fix when requests are next touched; the store has no platform event log yet.
+- **For WP09 (acceptance):** create the ledger outside any tenant flow, wire `onIntegrityFailure` to the platform ledger, alert on `unreportedRefusals()`, wire `createTrust` into the server.
 
 ### WP02 — Store — done 2026-12-24
 

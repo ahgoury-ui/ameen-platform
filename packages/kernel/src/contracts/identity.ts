@@ -17,6 +17,14 @@ export interface Principal {
   readonly authenticatedAt: IsoTimestamp;
   readonly expiresAt?: IsoTimestamp;
   /**
+   * The person behind this principal, when it is not itself that person: who issued the API key it
+   * signed in with (through however many keys), or whom an agent acts for. Set by the identity
+   * module from what the platform itself recorded, never from anything the caller supplies. Where
+   * two people are required, this person counts as the one acting. Absent on a person's own sign-in
+   * and on a credential no person stands behind.
+   */
+  readonly responsible?: { readonly kind: ActorKind; readonly id: string };
+  /**
    * The caller's own token, kept only so it can be exchanged for a downstream credential. It lives
    * in memory for the turn: as a `SecretValue` it prints and serialises as `[secret]`, so a
    * principal that is logged or stored carries no token, and a stored one cannot be exchanged.

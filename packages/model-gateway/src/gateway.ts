@@ -38,7 +38,7 @@ import { checkEmbedding, checkRequest } from './call/check.js';
 import { Deadline } from './call/deadline.js';
 import { embedWork, sameModel } from './call/embed.js';
 import { PreparedCall, type FinishedAnswer } from './call/prepare.js';
-import { GATEWAY, createOutside, fail, iso, reasonOf, runtimeWait, type Outside, type Wait } from './common.js';
+import { Breather, GATEWAY, createOutside, fail, iso, reasonOf, runtimeGiveWay, runtimeWait, type GiveWay, type Outside, type Wait } from './common.js';
 import type { Fetcher } from './outbound/guard.js';
 import type { Backend } from './providers/backend.js';
 import type { MockScript } from './providers/mock.js';
@@ -60,6 +60,8 @@ export interface GatewayOptions {
   readonly ids?: IdGenerator;
   readonly crypto?: CryptoRegistry;
   readonly wait?: Wait;
+  /** Called between the parts of a large call, so that others get their turn. */
+  readonly giveWay?: GiveWay;
   readonly random?: () => number;
   /** Decides what the mock answers, for tests and demonstrations. */
   readonly mock?: MockScript;
@@ -87,13 +89,15 @@ interface Parts extends AttemptDeps {
   readonly ids: IdGenerator;
   readonly ledger: GatewayOptions['ledger'];
   readonly outside: Outside;
+  readonly giveWay: GiveWay;
 }
 
-const NEEDS_NOTHING: Needs = Object.freeze({ tools: false, forcedTools: false, schema: false });
+const NEEDS_NOTHING: Needs = Object.freeze({ tools: false, forcedTools: false, schema: false, stops: 0, outputWithTools: false });
 
 function needsOf(request: ModelRequest): Needs {
   const tools = (request.tools?.length ?? 0) > 0;
-  return { tools, forcedTools: tools && (request.toolChoice === 'required' || typeof request.toolChoice === 'object'), schema: request.output !== undefined };
+  const stops = request.stop?.length ?? 0;
+  return { tools, stops, outputWithTools: tools && request.output !== undefined, forcedTools: tools && (request.toolChoice === 'required' || typeof request.toolChoice === 'object'), schema: request.output !== undefined };
 }
 
 /** Anonymised unless the tenant's record says plainly that it need not be. */
@@ -142,7 +146,7 @@ class Gateway implements ModelPort {
     readonly needs: Needs;
     readonly stop?: AbortSignal;
     check(): void;
-    work(admitted: Admitted, signal: AbortSignal): Pick<Job<T>, 'bound' | 'cached' | 'attempt'> & { readonly candidates?: readonly RouteConfig[] };
+    work(admitted: Admitted, signal: AbortSignal): Promise<Pick<Job<T>, 'bound' | 'cached' | 'attempt'> & { readonly candidates?: readonly RouteConfig[] }>;
   }): AsyncGenerator<string, Served<T>, undefined> {
     const { scope, task, request } = input;
     const { limits } = this.#parts.config;
@@ -157,7 +161,7 @@ class Gateway implements ModelPort {
       const admitted = await this.#admit(scope, task, input.needs);
       rejected = admitted.plan.rejected;
       if (admitted.plan.candidates.length === 0) throw nothingLeft(admitted.plan);
-      const work = input.work(admitted, deadline.signal);
+      const work = await input.work(admitted, deadline.signal);
       const run = startRun<T>(this.#parts, {
         scope, task, settings: admitted.settings, candidates: work.candidates ?? admitted.plan.candidates, rejected, signal: deadline.signal,
         ...(request.trace ? { trace: request.trace } : {}),
@@ -183,7 +187,7 @@ class Gateway implements ModelPort {
     return this.#serve<FinishedAnswer>({
       scope, task: request.task, request, needs: needsOf(request), ...(stop ? { stop } : {}),
       check: () => checkRequest(request, config.limits.maxRequestBytes),
-      work: ({ tenant, settings }, signal) => new ChatWork({ scope, request, prepared: new PreparedCall(request, anonymises(tenant)), settings, config, backends, cache, newId: () => ids.next('call'), signal, streaming }),
+      work: async ({ tenant, settings }, signal) => new ChatWork({ scope, request, prepared: await PreparedCall.prepare(request, anonymises(tenant) ? { personalFields: settings.personalFields ?? [] } : undefined, new Breather(this.#parts.giveWay)), settings, config, backends, cache, newId: () => ids.next('call'), signal, streaming }),
     });
   }
 
@@ -216,7 +220,7 @@ class Gateway implements ModelPort {
       this.#serve<EmbeddingResponse['vectors']>({
         scope, task: 'embed', request, needs: NEEDS_NOTHING,
         check: () => checkEmbedding(request, config.limits.maxRequestBytes),
-        work: ({ tenant, plan }, signal) => ({ ...embedWork({ request, anonymise: anonymises(tenant), config, backends, signal }), candidates: sameModel(plan.candidates) }),
+        work: async ({ tenant, plan }, signal) => ({ ...(await embedWork({ request, anonymise: anonymises(tenant), config, backends, signal, breather: new Breather(this.#parts.giveWay) })), candidates: sameModel(plan.candidates) }),
       }),
     );
     return { vectors: value, usage, route };
@@ -263,16 +267,22 @@ function randomOf(crypto: CryptoRegistry): () => number {
 export function createModelGateway(options: GatewayOptions): ModelGateway {
   const { config, storage, ledger, clock = systemClock, crypto = cryptoRegistry, wait = runtimeWait } = options;
   const outside = createOutside();
-  const settings = createSettings({ storage, ledger, identity: options.identity, clock }, config.defaults);
+  const settings = createSettings({ storage, ledger, identity: options.identity, clock }, (tenant) => (Object.hasOwn(config.tenants, tenant) ? config.tenants[tenant] : undefined) ?? config.defaults);
   const budget = createBudgetBook({ kv: storage.kv, clock });
   const usage = createUsageLedger({ events: storage.events, clock });
   const health: HealthCounters = { auditFailures: 0, usageFailures: 0, settlementFailures: 0 };
   const model = new Gateway({
-    config, settings, budget, usage, clock, wait, ledger, outside, health,
+    config, settings, budget, usage, clock, wait, ledger, outside, health, giveWay: options.giveWay ?? runtimeGiveWay,
     backends: createBackends(config, { fetcher: options.fetcher, secrets: options.secrets, outside, wait, ...(options.mock ? { mock: options.mock } : {}) }),
     cache: createResponseCache({ kv: storage.kv, crypto }),
     ids: options.ids ?? createIdGenerator({ clock }),
     random: options.random ?? randomOf(crypto),
+    async onAnomaly(scope, task, route, anomaly) {
+      const entry = { type: 'model.usage_anomaly', actor: GATEWAY, subject: `model.route:${route.id}`, data: { task, route: route.id, provider: route.provider, anomaly }, occurredAt: iso(clock.now()) };
+      await ledger.append(scope, entry).catch(() => {
+        health.auditFailures += 1;
+      });
+    },
     async onFailure(scope, task, route, error) {
       if (!isPlatformError(error) || error.code !== ErrorCodes.CREDENTIAL_MISSING) return;
       const entry = { type: 'model.credential_missing', actor: GATEWAY, subject: `model.route:${route.id}`, data: { task, route: route.id, provider: route.provider, reason: reasonOf(error) }, occurredAt: iso(clock.now()) };

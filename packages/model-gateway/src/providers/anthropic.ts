@@ -2,7 +2,8 @@
 import type { JsonArray, JsonObject, ModelMessage } from '@ameen/kernel';
 import { badOutput, countOf, listOf, objectOf, textOf, type Plain } from '../common.js';
 import { parsed } from './openai.js';
-import type { HttpCall, ProviderMapping, ProviderReply, ProviderUsage, RoutedCall, StreamReader } from './types.js';
+import type { HttpCall, ProviderMapping, ProviderReply, RoutedCall, StreamReader } from './types.js';
+import { reported, type ReportedUsage } from './usage.js';
 
 export interface AnthropicOptions {
   /** `x-api-key`, or a bearer token for gateways in front of the service. */
@@ -55,11 +56,9 @@ function chatCall(options: AnthropicOptions, call: RoutedCall, streaming: boolea
 }
 
 /** What was read is the sum of three counts: new, written to the provider's cache, and read from it. */
-function usageOf(usage: Plain): { readonly usage?: ProviderUsage } {
-  const fresh = countOf(usage['input_tokens']);
-  if (fresh === undefined) return {};
-  const cached = countOf(usage['cache_read_input_tokens']) ?? 0;
-  return { usage: { inputTokens: fresh + cached + (countOf(usage['cache_creation_input_tokens']) ?? 0), outputTokens: countOf(usage['output_tokens']) ?? 0, ...(cached > 0 ? { cachedInputTokens: cached } : {}) } };
+function usageOf(usage: Plain): ReportedUsage {
+  const cached = usage['cache_read_input_tokens'];
+  return reported([usage['input_tokens'], cached, usage['cache_creation_input_tokens']], [usage['output_tokens']], cached);
 }
 
 const FINISH: Readonly<Record<string, ProviderReply['finish']>> = {

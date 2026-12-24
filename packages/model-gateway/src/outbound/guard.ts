@@ -4,7 +4,7 @@
  * answered with a redirect is refused. Time and size are bounded, whatever the other side does.
  */
 import { ErrorCodes, type SecretValue } from '@ameen/kernel';
-import { fail, type Wait } from '../common.js';
+import { fail, objectOf, type Wait } from '../common.js';
 
 export interface FetchInit {
   readonly method: 'GET' | 'POST' | 'PUT';
@@ -145,7 +145,23 @@ class Exchange {
   }
 }
 
-const network = (error: unknown): Error => (error instanceof Error && error.name === 'PlatformError' ? error : fail(ErrorCodes.UNAVAILABLE, 'network_failure', { transient: true }));
+/** What the runtime reports when no connection came about, so that no byte of the request left. */
+const NEVER_CONNECTED: ReadonlySet<string> = new Set([
+  'ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH', 'ENETUNREACH', 'EHOSTDOWN', 'ENETDOWN', 'EADDRNOTAVAIL', 'UND_ERR_CONNECT_TIMEOUT',
+  'CERT_HAS_EXPIRED', 'CERT_NOT_YET_VALID', 'DEPTH_ZERO_SELF_SIGNED_CERT', 'SELF_SIGNED_CERT_IN_CHAIN', 'UNABLE_TO_VERIFY_LEAF_SIGNATURE', 'UNABLE_TO_GET_ISSUER_CERT', 'UNABLE_TO_GET_ISSUER_CERT_LOCALLY', 'ERR_TLS_CERT_ALTNAME_INVALID',
+]);
+
+/** Several addresses may have been tried: then each of them has to have failed this way. */
+function neverConnected(error: unknown, depth = 0): boolean {
+  const { code, cause, errors } = objectOf(error);
+  if (depth > 3) return false;
+  if (Array.isArray(errors) && errors.length > 0) return errors.every((one) => neverConnected(one, depth + 1));
+  return typeof code === 'string' ? NEVER_CONNECTED.has(code) : cause !== undefined && neverConnected(cause, depth + 1);
+}
+
+/** `sent: false` says that the other side cannot have seen the request. Without it, that is not known. */
+const network = (error: unknown): Error =>
+  error instanceof Error && error.name === 'PlatformError' ? error : fail(ErrorCodes.UNAVAILABLE, 'network_failure', { transient: true, ...(neverConnected(error) ? { sent: false } : {}) });
 
 async function* bodyOf(exchange: Exchange, response: Response, request: OutboundRequest): AsyncGenerator<Uint8Array, void, undefined> {
   const reader = response.body?.getReader();
@@ -203,7 +219,7 @@ export function createOutbound(options: OutboundOptions): Outbound {
       try {
         const init: FetchInit = { method: request.method ?? 'GET', headers, redirect: 'manual', signal: exchange.signal, ...(request.body === undefined ? {} : { body: request.body }) };
         // An aborted exchange sends nothing: `step` rejects, but the call below would already have been made.
-        if (exchange.signal.aborted) return await exchange.step(new Promise<never>(() => undefined));
+        if (exchange.signal.aborted) throw fail(ErrorCodes.TIMEOUT, 'aborted', { sent: false });
         const response = await exchange.step(fetcher(request.url, init));
         if (response.status < 200 || (response.status >= 300 && response.status < 400) || response.redirected) {
           response.body?.cancel().catch(() => undefined);

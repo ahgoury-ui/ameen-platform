@@ -2,9 +2,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { detectPersonalData } from '../src/index.js';
-import { Anonymiser, StreamRestorer } from '../src/privacy/anonymise.js';
+import { Anonymiser, knownValues } from '../src/privacy/anonymise.js';
+import { FieldRules } from '../src/privacy/fields.js';
+import { Placeholders, StreamRestorer } from '../src/privacy/placeholders.js';
 import { fitsSchema, assertSupportedSchema } from '../src/schema.js';
 
+const rules = new FieldRules();
+const room = (): { left: number } => ({ left: 1000 });
 const found = (text: string): string[] => detectPersonalData(text).map((span) => `${span.kind}:${text.slice(span.start, span.end)}`);
 
 test('found', () => {
@@ -29,52 +33,71 @@ test('found', () => {
     ['AB1234567', 'ID:AB1234567'],
     ['my account is 12345', 'ACCOUNT:12345'],
     ['born on 24 December 1990', 'DATE:24 December 1990'],
+    ['1234567.891234', 'NUMBER:1234567.891234'],
+    // Whatever the size of the groups, nine digits are a number that can identify someone.
+    ['reach me on 612 345 678 after six', 'NUMBER:612 345 678'],
+    ['971 501 234 567', 'NUMBER:971 501 234 567'],
+    ['33 6 12 34 56 78', 'NUMBER:33 6 12 34 56 78'],
+    ['id 784 199 012 345 671', 'NUMBER:784 199 012 345 671'],
+    ['tax 123 456 789', 'NUMBER:123 456 789'],
+    ['612-345-678, 612.345.678, 612/345/678', 'NUMBER:612-345-678', 'NUMBER:612.345.678', 'NUMBER:612/345/678'],
+    ['1 000 000 000', 'NUMBER:1 000 000 000'],
+    ['order 2026-12-24-000123', 'NUMBER:2026-12-24-000123'],
+    // Digits of other scripts and shapes, escapes, and line ends inside an account number.
+    ['०५०१२३४५६७', 'PHONE:०५०१२३४५६७'],
+    ['০৫০১২৩৪৫৬৭', 'PHONE:০৫০১২৩৪৫৬৭'],
+    ['𝟎𝟓𝟎𝟏𝟐𝟑𝟒𝟓𝟔𝟕!', 'PHONE:𝟎𝟓𝟎𝟏𝟐𝟑𝟒𝟓𝟔𝟕'],
+    ['①②③④⑤⑥⑦⑧⑨⑩.', 'NUMBER:①②③④⑤⑥⑦⑧⑨⑩'],
+    ['4111%201111%201111%201111', 'CARD:4111%201111%201111%201111'],
+    ['john.doe\\u0040mail.example', 'EMAIL:john.doe\\u0040mail.example'],
+    ['john.doe&#64;mail.example', 'EMAIL:john.doe&#64;mail.example'],
+    ['5%612345678', 'NUMBER:612345678'],
+    ['GB82 WEST 1234\n5698 7654 32', 'ACCOUNT:GB82 WEST 1234\n5698 7654 32'],
     ['PIN: 4821', 'SECRET:4821'],
   ];
   for (const [text, ...expected] of cases) assert.deepEqual(found(text), expected, text);
 });
 
 test('left as it is', () => {
-  for (const text of ['on 2026-12-24 at 10:30', '24/12/2026 10:30', '2024, 2025, 2026, 2027', '4111, 1111, 1111, 1112', 'it costs 12,500.75', 'room 412 for 3 nights', '1234567.891234', 'in 2024 2025 2026', 'version 1.2.3', 'item@home', 'a card for you', '']) assert.deepEqual(found(text), [], text);
+  for (const text of ['on 2026-12-24 at 10:30', '24/12/2026 10:30', '2024, 2025, 2026, 2027', '4111, 1111, 1111, 1112', 'it costs 12,500.75', 'room 412 for 3 nights', '12345678.90', '3.14159', 'in 2024 2025 2026', 'version 1.2.3', 'item@home', 'a card for you', '']) assert.deepEqual(found(text), [], text);
 });
 
 test('one value has one placeholder, whatever is around it, and different values have different ones', () => {
   const a = new Anonymiser();
   assert.equal(a.text('a@x.example, b@x.example, a@x.example'), '[ANON_EMAIL_1], [ANON_EMAIL_2], [ANON_EMAIL_1]');
-  assert.deepEqual(a.json({ email: 'a@x.example', deep: [{ mail: 'b@x.example' }] }), { email: '[ANON_EMAIL_1]', deep: [{ mail: '[ANON_EMAIL_2]' }] });
+  assert.deepEqual(a.json({ email: 'a@x.example', deep: [{ mail: 'b@x.example' }] }, rules), { email: '[ANON_EMAIL_1]', deep: [{ mail: '[ANON_EMAIL_2]' }] });
 });
 
 test('a placeholder the customer typed is not taken for one of ours', () => {
   const a = new Anonymiser();
   const sent = a.text('a@x.example says [ANON_EMAIL_1]');
   assert.equal(sent, '[ANON_EMAIL_1] says [ANON_LITERAL_1]');
-  assert.equal(a.restoreText(sent), 'a@x.example says [ANON_EMAIL_1]');
+  assert.equal(a.placeholders.restoreText(sent, 1000)[0], 'a@x.example says [ANON_EMAIL_1]');
 });
 
 test('a placeholder is known again in the forms models write it in, and a value keeps its type', () => {
   const a = new Anonymiser();
-  const sent = a.json({ phone: 971501234567, note: 'x@y.example' });
-  assert.deepEqual(a.restoreJson(sent), { phone: 971501234567, note: 'x@y.example' });
-  for (const form of ['[anon_email_1]', 'ANON_EMAIL_1', '[ANON\\_EMAIL\\_1]']) assert.equal(a.restoreText(`to ${form}.`), 'to x@y.example.');
-  assert.throws(() => a.restoreJson({ to: '[ANON_EMAIL_2]' }));
+  const sent = a.json({ phone: 971501234567, note: 'x@y.example' }, rules);
+  assert.deepEqual(a.placeholders.restoreJson(sent, room()), { phone: 971501234567, note: 'x@y.example' });
+  for (const form of ['[anon_email_1]', 'ANON_EMAIL_1', '[ANON\\_EMAIL\\_1]']) assert.equal(a.placeholders.restoreText(`to ${form}.`, 1000)[0], 'to x@y.example.');
+  assert.throws(() => a.placeholders.restoreJson({ to: '[ANON_EMAIL_2]' }, room()));
 });
 
 test('nothing is held back by a stream longer than it could be a placeholder', () => {
-  const r = new StreamRestorer(new Anonymiser());
-  assert.equal(r.push('[ANONYMOUS] and '), '[ANONYMOUS] and ');
-  assert.equal(r.push(`[ANON_${'X'.repeat(40)}`).length, 46);
-  assert.equal(r.push('[AN'), '');
-  assert.equal(r.end(), '[AN');
+  const r = new StreamRestorer(new Placeholders());
+  assert.equal(r.push('[ANONYMOUS] and ', 1000)[0], '[ANONYMOUS] and ');
+  assert.equal(r.push(`[ANON_${'X'.repeat(40)}`, 1000)[0].length, 46);
+  assert.equal(r.push('[AN', 1000)[0], '');
+  assert.equal(r.end(1000)[0], '[AN');
 });
 
 test('hostile texts take time in proportion to their length', { timeout: 120_000 }, () => {
   // Were any search quadratic, these would take many minutes; the limit is far from what they need.
   const size = 400_000;
-  for (const piece of ['1', '1 ', 'a@', '@', '+1-', 'AA11', 'AA11 ', 'card ', 'born 1 ', '[ANON_', '(1)', 'رقم ', '1.', 'pin no no ']) {
+  for (const piece of ['1', '1 ', 'a@', '@', '+1-', 'AA11', 'AA11 ', 'card ', 'born 1 ', '[ANON_', '(1)', 'رقم ', '1.', 'pin no no ', '%40', 'x%40', 'a%40b.c ', '1\n', 'GB82', '２', '\\u0040']) {
     const text = piece.repeat(size / piece.length);
-    const a = new Anonymiser();
-    a.know('Some Person');
-    a.restoreText(a.text(text));
+    const a = new Anonymiser(knownValues(['Some Person']));
+    a.placeholders.restoreText(a.text(text), Infinity);
   }
   // Placeholders without end, each uncovered by the replacement of the one before: refused, not sent half done.
   assert.throws(() => new Anonymiser().text('ANON_A_1'.repeat(50_000)), { details: { reason: 'anonymisation_unfinished' } });

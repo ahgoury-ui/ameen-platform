@@ -1,8 +1,9 @@
 /** The generate-content format. */
 import type { JsonArray, JsonObject, ModelMessage } from '@ameen/kernel';
-import { badOutput, countOf, listOf, objectOf, textOf, type Plain } from '../common.js';
+import { badOutput, listOf, objectOf, textOf, type Plain } from '../common.js';
 import { parsed } from './openai.js';
-import type { EmbeddingReply, HttpCall, ProviderMapping, ProviderReply, ProviderToolCall, ProviderUsage, RoutedCall, StreamReader } from './types.js';
+import type { EmbeddingReply, HttpCall, ProviderMapping, ProviderReply, ProviderToolCall, RoutedCall, StreamReader } from './types.js';
+import { reported, type ReportedUsage } from './usage.js';
 
 export interface GoogleOptions {
   readonly auth: 'x-goog-api-key' | 'bearer';
@@ -57,12 +58,10 @@ function chatCall(call: RoutedCall, streaming: boolean): HttpCall {
 }
 
 /** Tokens spent on thinking are counted apart by the provider and are output like any other. */
-function usageOf(value: unknown): { readonly usage?: ProviderUsage } {
+function usageOf(value: unknown): ReportedUsage {
   const usage = objectOf(value);
-  const inputTokens = countOf(usage['promptTokenCount']);
-  if (inputTokens === undefined) return {};
-  const cached = countOf(usage['cachedContentTokenCount']);
-  return { usage: { inputTokens, outputTokens: (countOf(usage['candidatesTokenCount']) ?? 0) + (countOf(usage['thoughtsTokenCount']) ?? 0), ...(cached === undefined ? {} : { cachedInputTokens: cached }) } };
+  // A count of zero is left out by this format, so an answer without any output has none.
+  return reported([usage['promptTokenCount']], [usage['candidatesTokenCount'] ?? (usage['promptTokenCount'] === undefined ? undefined : 0), usage['thoughtsTokenCount']], usage['cachedContentTokenCount']);
 }
 
 const FILTERED = new Set(['SAFETY', 'RECITATION', 'BLOCKLIST', 'PROHIBITED_CONTENT', 'SPII', 'LANGUAGE']);
@@ -78,7 +77,7 @@ function finishOf(value: unknown): ProviderReply['finish'] {
 class Collected {
   text = '';
   finish: ProviderReply['finish'] | undefined;
-  usage: { readonly usage?: ProviderUsage } = {};
+  usage: ReportedUsage = {};
   readonly calls: ProviderToolCall[] = [];
 
   add(body: Plain): string {
@@ -101,7 +100,9 @@ class Collected {
 
   reply(): ProviderReply {
     if (!this.finish) throw badOutput('the answer ended early');
-    return { text: this.text, toolCalls: this.calls, finish: this.finish, ...this.usage };
+    // Something was written and none of it counted: the report is of no use.
+    const uncounted = this.usage.usage?.outputTokens === 0 && (this.text !== '' || this.calls.length > 0);
+    return { text: this.text, toolCalls: this.calls, finish: this.finish, ...(uncounted ? { usageMalformed: true as const } : this.usage) };
   }
 }
 

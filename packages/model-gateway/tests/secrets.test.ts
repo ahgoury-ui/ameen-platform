@@ -170,3 +170,29 @@ test("a provider's key is in the credential header and nowhere else, whatever ha
   await refused.ask().catch(() => undefined);
   assert.deepEqual(refused.forgotten, ['env:NEAR_KEY', 'env:NEAR_KEY'], 'the value may have been rotated');
 });
+
+test('a sign-in secret that travels in a request body goes to that sign-in and nowhere else, whatever comes back', async () => {
+  type Make = (options: RemoteOptions) => SecretAdapter;
+  const vault: Make = (o) => vaultSecrets({ ...o, url: 'https://vault.example', signIn: { kind: 'approle', roleId: 'r', secretIdRef: 'env:APP_TOKEN' } });
+  const azure: Make = (o) => azureKeyVaultSecrets({ ...o, vaults: ['demo-vault'], signIn: { kind: 'workload-identity', clientId: 'c', directoryId: 'd', tokenRef: 'env:APP_TOKEN' } });
+  const google: Make = (o) => googleSecretManagerSecrets({ ...o, projects: ['demo-project'], signIn: { kind: 'workload-identity-federation', audience: 'a', tokenRef: 'env:APP_TOKEN' } });
+  const signIns: [Make, ref: string, login: string][] = [
+    [vault, 'vault:kv/a#key', 'https://vault.example/v1/auth/approle/login'],
+    [azure, 'azure-kv:demo-vault/a', 'https://login.microsoftonline.com/d/oauth2/v2.0/token'],
+    [google, 'gcp-sm:demo-project/a', 'https://sts.googleapis.com/v1/token'],
+  ];
+  for (const [make, ref, login] of signIns) {
+    // Each answer repeats the whole request, as a proxy in the way might.
+    const echoes: Answer[] = [({ init }) => json(init, 500), ({ init }) => json({ error: init.body }, 400), ({ init }) => new Response(init.body ?? ''), ({ init }) => { throw new Error(init.body); }];
+    for (const echo of echoes) {
+      const s = store(make, echo);
+      const w = world({ secrets: { resolve: async () => s.secrets.resolve(platformScope(), ref as SecretRef), forget: () => undefined } });
+      const direct = await s.get(ref).catch((error: unknown) => error);
+      const outcome = await w.ask().catch((error: unknown) => error);
+      assert.ok(s.net.sent.length > 0 && s.net.sent.every(({ url, init }) => url === login && init.body?.includes(ENV.APP_TOKEN) === true && !JSON.stringify([url, init.headers]).includes(ENV.APP_TOKEN)), ref);
+      const written = [w.net.wire(), w.storage.dump(), JSON.stringify(w.ledger.entries), JSON.stringify(w.usage()), inspect(direct, { depth: 10 }), inspect(outcome, { depth: 10 })].join('\n');
+      assert.match(written, /credential/);
+      assert.doesNotMatch(written, new RegExp(ENV.APP_TOKEN), ref);
+    }
+  }
+});

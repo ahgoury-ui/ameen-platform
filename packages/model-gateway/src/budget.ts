@@ -5,7 +5,8 @@
  * is changed only by compare-and-set: a reservation is taken in both or in neither.
  *
  * What cannot be read or written refuses the call. A process that dies between the two steps leaves
- * its reservation standing until the period ends, which errs to the side of spending less.
+ * its reservation standing until the period ends, which errs to the side of spending less. A record
+ * that was damaged refuses calls until its period is over, or until an operator deletes it.
  */
 import { ErrorCodes, tenantIdOf, type Clock, type JsonObject, type KeyValueStore, type TenantScope } from '@ameen/kernel';
 import { compareDecimal, parseDecimal, type Decimal } from '@ameen/policy';
@@ -16,6 +17,8 @@ import type { Budgets, PeriodBudget } from './routing/settings.js';
 export const BUDGET_NAMESPACE = 'model.budget';
 const BUDGET_KEY = 'spent';
 const MAX_ATTEMPTS = 64;
+const [DAY, MONTH] = [/^\d{4}-\d\d-\d\d$/, /^\d{4}-\d\d$/];
+const MOST_COST = '9'.repeat(18);
 
 export interface Spend {
   readonly tokens: number;
@@ -65,12 +68,19 @@ function periodOf(value: unknown, pattern: RegExp): Period {
  * The count of the running period. One that is stored under a later name is kept: another node, or
  * the time zone before a change, is already there, and going back would open the period again empty.
  */
-function current(stored: Period | undefined, key: string): Period {
-  return stored && stored.key >= key ? stored : { key, tokens: 0, cost: '0' };
+function current(value: unknown, pattern: RegExp, key: string): Period {
+  const stored = objectOf(value)['key'];
+  // An ended period is over whatever its record says, so a damaged one refuses calls no longer than it lasts.
+  if (typeof stored === 'string' && pattern.test(stored) && stored < key) return { key, tokens: 0, cost: '0' };
+  return periodOf(value, pattern);
 }
 
 const decimal = (text: string): Decimal => parseDecimal(text) as Decimal;
-const plus = (period: Period, amount: Spend): Period => ({ key: period.key, tokens: period.tokens + amount.tokens, cost: addAmounts(period.cost, amount.cost) });
+/** Never more than can be read back. */
+const plus = (period: Period, amount: Spend): Period => {
+  const cost = addAmounts(period.cost, amount.cost);
+  return { key: period.key, tokens: Math.min(Number.MAX_SAFE_INTEGER, period.tokens + amount.tokens), cost: AMOUNT_TEXT.test(cost) ? cost : MOST_COST };
+};
 const minus = (period: Period, amount: Spend): Period => ({ key: period.key, tokens: Math.max(0, period.tokens - amount.tokens), cost: subtractAmounts(period.cost, amount.cost) });
 
 function within(period: Period, budget: PeriodBudget | undefined): boolean {
@@ -103,8 +113,9 @@ export function createBudgetBook(deps: { readonly kv: KeyValueStore; readonly cl
 
   async function read(scope: TenantScope, day: string): Promise<{ readonly spent: Spent; readonly version: number }> {
     const entry = await kv.get<JsonObject>(scope, BUDGET_NAMESPACE, BUDGET_KEY);
-    const stored = entry && { day: periodOf(entry.value['day'], /^\d{4}-\d\d-\d\d$/), month: periodOf(entry.value['month'], /^\d{4}-\d\d$/) };
-    return { spent: { day: current(stored?.day, day), month: current(stored?.month, day.slice(0, 7)) }, version: entry?.version ?? 0 };
+    if (!entry) return { spent: { day: { key: day, tokens: 0, cost: '0' }, month: { key: day.slice(0, 7), tokens: 0, cost: '0' } }, version: 0 };
+    const spent = { day: current(entry.value['day'] ?? null, DAY, day), month: current(entry.value['month'] ?? null, MONTH, day.slice(0, 7)) };
+    return { spent, version: entry.version };
   }
 
   /** Changes the record until the change holds. An `edit` that returns nothing changes nothing. */

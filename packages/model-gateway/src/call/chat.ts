@@ -1,14 +1,16 @@
 /** The job behind `generate` and `stream`: one prepared call, sent to a route and read back. */
 import { canonicalJson, type JsonObject, type JsonValue, type ModelRequest, type TenantScope } from '@ameen/kernel';
 import type { ResponseCache } from '../cache.js';
-import { utf8Length } from '../common.js';
-import { Anonymiser, StreamRestorer } from '../privacy/anonymise.js';
+import { capped, utf8Length } from '../common.js';
+import { Anonymiser } from '../privacy/anonymise.js';
+import { StreamRestorer } from '../privacy/placeholders.js';
 import type { AttemptContext, Backend } from '../providers/backend.js';
 import type { ProviderReply, RoutedCall } from '../providers/types.js';
 import type { GatewayConfig, RouteConfig } from '../routing/config.js';
 import type { TenantModelSettings } from '../routing/settings.js';
-import type { Job, Meter, TokenBound } from './attempts.js';
-import { capped, type FinishedAnswer, type PreparedCall } from './prepare.js';
+import type { Job, TokenBound } from './attempts.js';
+import { noteUsage, type Meter } from './spending.js';
+import { type FinishedAnswer, type PreparedCall } from './prepare.js';
 
 /** What a provider adds around each message, and around tools and schemas, in tokens. Generous on purpose. */
 const PER_MESSAGE = 64;
@@ -81,13 +83,14 @@ export class ChatWork implements Pick<Job<FinishedAnswer>, 'bound' | 'cached' | 
 
   #routed(route: RouteConfig): RoutedCall {
     const { temperature, ...call } = this.#parts.prepared.call;
-    const schemaMode = route.features.schema === 'strict' ? 'strict' : 'json';
+    const { features } = route;
+    const schemaMode = features.schema === 'strict' ? 'strict' : 'json';
     const asked = call.output && schemaMode === 'json' ? `Answer with one JSON value that fits this JSON Schema, and with nothing else: ${JSON.stringify(call.output.schema)}` : undefined;
     const system = [call.system, asked].filter((text) => text !== undefined).join('\n\n');
     return {
       ...call,
       ...(system === '' ? {} : { system }),
-      ...(temperature !== undefined && route.features.temperature ? { temperature } : {}),
+      ...(temperature !== undefined && features.temperature ? { temperature: Math.min(temperature, features.maxTemperature) } : {}),
       model: route.model,
       maxOutputTokens: this.#maxTokens(route),
       schemaMode,
@@ -128,7 +131,7 @@ export class ChatWork implements Pick<Job<FinishedAnswer>, 'bound' | 'cached' | 
     const passing = streaming && !request.output;
     const source = backend.chat(this.#routed(route), streaming, context);
     const read = yield* passing ? this.#deltas(source) : this.#silently(source);
-    if (read.reply?.usage) meter.usage = read.reply.usage;
+    if (read.reply) noteUsage(meter, read.reply);
     if (!read.reply) return { content: read.text, toolCalls: [], finishReason: 'length' };
     const answer = this.#finish(read.reply);
     if (this.#cacheable && read.reply.finish === 'stop' && answer.finishReason === 'stop' && this.#clean(read.reply.text)) {
@@ -148,15 +151,15 @@ export class ChatWork implements Pick<Job<FinishedAnswer>, 'bound' | 'cached' | 
   /** Passes text on as it arrives, with the real values in it, up to the size an answer may have. No `reply` when it was cut off there. */
   async *#deltas(source: AsyncGenerator<string, ProviderReply, undefined>): AsyncGenerator<string, { reply?: ProviderReply; text: string }, undefined> {
     const { anonymiser } = this.#parts.prepared;
-    const restorer = anonymiser && new StreamRestorer(anonymiser);
+    const restorer = anonymiser && new StreamRestorer(anonymiser.placeholders);
     let [text, size] = ['', 0];
     let finished = false;
     try {
       for (;;) {
         const step = await source.next();
         finished = step.done === true;
-        const piece = step.done ? (restorer?.end() ?? '') : (restorer?.push(step.value) ?? step.value);
-        const [part, cut] = capped(piece, this.#maxBytes - size);
+        const room = this.#maxBytes - size;
+        const [part, cut] = step.done ? (restorer?.end(room) ?? ['', false]) : (restorer?.push(step.value, room) ?? capped(step.value, room));
         text += part;
         size += utf8Length(part);
         if (part !== '') yield part;

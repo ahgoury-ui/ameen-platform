@@ -4,22 +4,30 @@
  * tool names, call ids) is put back by the same object on the way in.
  */
 import type { JsonObject, JsonValue, ModelFinishReason, ModelMessage, ModelRequest, ModelToolCall, ModelToolDef } from '@ameen/kernel';
-import { badOutput, utf8Length } from '../common.js';
-import { Anonymiser, PLACEHOLDER_NOTE } from '../privacy/anonymise.js';
+import { badOutput, capped, utf8Length, type Breather } from '../common.js';
+import { Anonymiser, knownValues } from '../privacy/anonymise.js';
+import { FieldRules } from '../privacy/fields.js';
+import { PLACEHOLDER_NOTE, type Room } from '../privacy/placeholders.js';
 import type { ProviderCall, ProviderReply } from '../providers/types.js';
 import { fitsSchema } from '../schema.js';
 
-const TOOL_NAME = /^[A-Za-z0-9_-]{1,64}$/;
+/** Some families refuse a name that begins with a digit or a hyphen, so none is sent to any. */
+const TOOL_NAME = /^[A-Za-z_][A-Za-z0-9_-]{0,63}$/;
+/** For one answer, streamed or not, of any family. */
+const MAX_TOOL_CALLS = 64;
+const MAX_DEPTH = 64;
 
 /** Names every provider accepts, for names such as `orders.cancel` that they do not. The same for the same list of tools. */
 class ToolNames {
   readonly #out = new Map<string, string>();
   readonly #back = new Map<string, string>();
 
-  constructor(names: Iterable<string>) {
-    const all = [...new Set(names)];
-    for (const name of all) if (TOOL_NAME.test(name)) this.#pair(name, name);
-    for (const name of all) if (!TOOL_NAME.test(name)) this.#pair(name, this.#free(name.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 58)));
+  /** `clean` gives a name without personal data. */
+  constructor(names: Iterable<string>, clean: (name: string) => string) {
+    const all = [...new Set(names)].map((name) => [name, clean(name)] as const);
+    const fits = ([name, cleaned]: readonly [string, string]): boolean => name === cleaned && TOOL_NAME.test(name);
+    for (const [name] of all.filter(fits)) this.#pair(name, name);
+    for (const [name, cleaned] of all.filter((one) => !fits(one))) this.#pair(name, this.#free(cleaned.replace(/[^A-Za-z0-9_-]/g, '_').replace(/^(?![A-Za-z_])/, 't_').slice(0, 58)));
   }
 
   #pair(name: string, sent: string): void {
@@ -49,42 +57,91 @@ export interface FinishedAnswer {
   readonly finishReason: ModelFinishReason;
 }
 
+/** What an anonymising tenant adds to the built-in rules. */
+export interface Privacy {
+  readonly personalFields: readonly string[];
+}
+
 export class PreparedCall {
-  readonly call: ProviderCall;
+  /** Set by `prepare`, which is the only way to get an instance. */
+  call!: ProviderCall;
   /** Present when the tenant requires anonymisation. */
   readonly anonymiser: Anonymiser | undefined;
   readonly #request: ModelRequest;
-  readonly #names: ToolNames;
+  readonly #breather: Breather;
+  readonly #rules = new Map<string, FieldRules>();
+  readonly #privacy: Privacy | undefined;
+  #names!: ToolNames;
 
-  constructor(request: ModelRequest, anonymise: boolean) {
+  private constructor(request: ModelRequest, privacy: Privacy | undefined, breather: Breather) {
     this.#request = request;
-    this.anonymiser = anonymise ? new Anonymiser() : undefined;
+    this.#privacy = privacy;
+    this.#breather = breather;
+    this.anonymiser = privacy ? new Anonymiser(knownValues(request.personalValues ?? [])) : undefined;
+  }
+
+  /** `privacy` is absent for a tenant that said it needs no anonymisation. */
+  static async prepare(request: ModelRequest, privacy: Privacy | undefined, breather: Breather): Promise<PreparedCall> {
+    const prepared = new PreparedCall(request, privacy, breather);
+    await prepared.#collect();
     const history = request.messages.flatMap((message) => (message.role === 'tool' ? [message.name] : message.role === 'assistant' ? (message.toolCalls ?? []).map((call) => call.name) : []));
-    this.#names = new ToolNames([...(request.tools ?? []).map((tool) => tool.name), ...history]);
-    this.#collect();
-    this.call = this.#build();
+    prepared.#names = new ToolNames([...(request.tools ?? []).map((tool) => tool.name), ...history], (name) => prepared.anonymiser?.name(name) ?? name);
+    prepared.call = await prepared.#build();
+    return prepared;
+  }
+
+  /** Which fields are personal in what a tool takes and returns. */
+  #rulesOf(tool: string): FieldRules {
+    const known = this.#rules.get(tool);
+    if (known) return known;
+    const rules = new FieldRules(this.#privacy?.personalFields, this.#request.tools?.find((one) => one.name === tool));
+    this.#rules.set(tool, rules);
+    return rules;
   }
 
   /** Personal values are gathered from the whole call first, so that a name in a result is also found in a message before it. */
-  #collect(): void {
-    const { anonymiser } = this;
-    if (!anonymiser) return;
-    for (const value of this.#request.personalValues ?? []) anonymiser.know(value);
+  async #collect(): Promise<void> {
+    if (!this.anonymiser) return;
     for (const message of this.#request.messages) {
-      if (message.role === 'tool') anonymiser.collect(message.content);
-      if (message.role === 'assistant') for (const call of message.toolCalls ?? []) anonymiser.collect(call.arguments);
+      const parts = message.role === 'tool' ? [{ name: message.name, value: message.content }] : message.role === 'assistant' ? (message.toolCalls ?? []).map((call) => ({ name: call.name, value: call.arguments })) : [];
+      for (const { name, value } of parts) {
+        this.anonymiser.collect(value, this.#rulesOf(name));
+        await this.#breather.after(JSON.stringify(value).length);
+      }
     }
   }
 
-  #build(): ProviderCall {
+  async #text(value: string): Promise<string> {
+    if (!this.anonymiser) return value;
+    const text = this.anonymiser.text(value);
+    await this.#breather.after(value.length);
+    return text;
+  }
+
+  async #json<T extends JsonValue>(value: T, tool: string): Promise<T> {
+    if (!this.anonymiser) return value;
+    const cleaned = this.anonymiser.json(value, this.#rulesOf(tool));
+    await this.#breather.after(JSON.stringify(cleaned).length);
+    return cleaned as T;
+  }
+
+  async #schema(value: JsonObject): Promise<JsonObject> {
+    if (!this.anonymiser) return value;
+    const cleaned = this.anonymiser.schema(value);
+    await this.#breather.after(JSON.stringify(cleaned).length);
+    return cleaned as JsonObject;
+  }
+
+  async #build(): Promise<ProviderCall> {
     const request = this.#request;
-    const text = (value: string): string => this.anonymiser?.text(value) ?? value;
-    const system = request.system === undefined ? undefined : text(request.system);
-    const messages = this.#messages();
-    const tools = (request.tools ?? []).map((tool): ModelToolDef => ({ name: this.#names.sent(tool.name), description: text(tool.description), parameters: (this.anonymiser?.schema(tool.parameters) ?? tool.parameters) as JsonObject }));
-    const output = request.output && { name: request.output.name, schema: (this.anonymiser?.schema(request.output.schema) ?? request.output.schema) as JsonObject };
-    const stop = request.stop?.map(text);
-    const notes = [system, this.anonymiser && this.anonymiser.size > 0 ? PLACEHOLDER_NOTE : undefined].filter((note) => note !== undefined);
+    const system = request.system === undefined ? undefined : await this.#text(request.system);
+    const messages = await this.#messages();
+    const tools: ModelToolDef[] = [];
+    for (const tool of request.tools ?? []) tools.push({ name: this.#names.sent(tool.name), description: await this.#text(tool.description), parameters: await this.#schema(tool.parameters as JsonObject) });
+    const output = request.output && { name: this.anonymiser?.name(request.output.name) ?? request.output.name, schema: await this.#schema(request.output.schema as JsonObject) };
+    const stop: string[] = [];
+    for (const text of request.stop ?? []) stop.push(await this.#text(text));
+    const notes = [system, this.anonymiser && this.anonymiser.placeholders.size > 0 ? PLACEHOLDER_NOTE : undefined].filter((note) => note !== undefined);
     const choice = request.toolChoice;
     return {
       ...(notes.length > 0 ? { system: notes.join('\n\n') } : {}),
@@ -93,41 +150,45 @@ export class PreparedCall {
       ...(choice === undefined || tools.length === 0 ? {} : { toolChoice: typeof choice === 'object' ? { name: this.#names.sent(choice.name) } : choice }),
       ...(output ? { output } : {}),
       ...(request.temperature === undefined ? {} : { temperature: request.temperature }),
-      ...(stop?.length ? { stop } : {}),
+      ...(stop.length > 0 ? { stop } : {}),
     };
   }
 
-  #messages(): ModelMessage[] {
+  async #messages(): Promise<ModelMessage[]> {
     // Ids are only there to pair a result with its call. Numbered, they fit every provider and say nothing.
     const ids = new Map<string, string>();
     const idOf = (id: string): string => {
       if (!ids.has(id)) ids.set(id, `call_${ids.size + 1}`);
       return ids.get(id) as string;
     };
-    const json = <T extends JsonValue>(value: T): T => (this.anonymiser?.json(value) ?? value) as T;
-    const text = (value: string): string => this.anonymiser?.text(value) ?? value;
-    return this.#request.messages.map((message): ModelMessage => {
-      if (message.role === 'tool') return { role: 'tool', toolCallId: idOf(message.toolCallId), name: this.#names.sent(message.name), content: json(message.content) };
-      if (message.role === 'user') return { role: 'user', content: text(message.content) };
-      const calls = (message.toolCalls ?? []).map((call) => ({ id: idOf(call.id), name: this.#names.sent(call.name), arguments: json(call.arguments) }));
-      return { role: 'assistant', content: text(message.content), ...(calls.length > 0 ? { toolCalls: calls } : {}) };
-    });
+    const messages: ModelMessage[] = [];
+    for (const message of this.#request.messages) {
+      if (message.role === 'tool') messages.push({ role: 'tool', toolCallId: idOf(message.toolCallId), name: this.#names.sent(message.name), content: await this.#json(message.content, message.name) });
+      else if (message.role === 'user') messages.push({ role: 'user', content: await this.#text(message.content) });
+      else {
+        const calls: ModelToolCall[] = [];
+        for (const call of message.toolCalls ?? []) calls.push({ id: idOf(call.id), name: this.#names.sent(call.name), arguments: await this.#json(call.arguments, call.name) });
+        messages.push({ role: 'assistant', content: await this.#text(message.content), ...(calls.length > 0 ? { toolCalls: calls } : {}) });
+      }
+    }
+    return messages;
   }
 
-  #toolCalls(reply: ProviderReply, newId: () => string): ModelToolCall[] {
+  #toolCalls(reply: ProviderReply, room: Room, newId: () => string): ModelToolCall[] {
+    if (reply.toolCalls.length > MAX_TOOL_CALLS) throw badOutput('too many tool calls');
     const offered = new Set((this.#request.tools ?? []).map((tool) => tool.name));
     return reply.toolCalls.map((call) => {
       const name = this.#names.original(call.name);
       if (name === undefined || !offered.has(name)) throw badOutput('a tool that was not offered');
-      const value = typeof call.arguments === 'string' ? jsonOf(call.arguments.trim() === '' ? '{}' : call.arguments) : (call.arguments ?? {});
-      if (typeof value !== 'object' || Array.isArray(value)) throw badOutput('tool arguments that are not an object');
-      return { id: newId(), name, arguments: (this.anonymiser?.restoreJson(value as JsonValue) ?? value) as JsonObject };
+      const value = typeof call.arguments === 'string' ? jsonOf(call.arguments.trim() === '' ? '{}' : call.arguments) : call.arguments === undefined ? {} : shallow(call.arguments as JsonValue);
+      if (typeof value !== 'object' || value === null || Array.isArray(value)) throw badOutput('tool arguments that are not an object');
+      return { id: newId(), name, arguments: (this.anonymiser?.placeholders.restoreJson(value, room) ?? value) as JsonObject };
     });
   }
 
-  #structured(text: string): JsonValue {
+  #structured(text: string, room: Room): JsonValue {
     const value = jsonOf(unfenced(text));
-    const restored = this.anonymiser?.restoreJson(value) ?? value;
+    const restored = this.anonymiser?.placeholders.restoreJson(value, room) ?? value;
     if (!fitsSchema((this.#request.output as NonNullable<ModelRequest['output']>).schema, restored)) throw badOutput('the answer does not fit the schema');
     return restored;
   }
@@ -135,16 +196,17 @@ export class PreparedCall {
   /** The answer with the real values in it. Throws when the model's output cannot be used. `delivered`: text the caller already has. */
   finish(reply: ProviderReply, maxBytes: number, newId: () => string): FinishedAnswer {
     if (reply.finish === 'filtered') return { content: '', toolCalls: [], finishReason: 'filtered' };
-    const [content, cut] = capped(this.anonymiser?.restoreText(reply.text) ?? reply.text, maxBytes);
+    const [content, cut] = this.anonymiser?.placeholders.restoreText(reply.text, maxBytes) ?? capped(reply.text, maxBytes);
+    const room: Room = { left: maxBytes };
     // An answer that was cut off may hold half a tool call, so none of its calls counts.
     if (reply.finish === 'length' || (cut && !this.#request.output)) return { content, toolCalls: [], finishReason: 'length' };
-    const toolCalls = this.#toolCalls(reply, newId);
+    const toolCalls = this.#toolCalls(reply, room, newId);
     const choice = this.#request.toolChoice;
     if (choice === 'none' && toolCalls.length > 0) throw badOutput('a tool call where none was allowed');
     if (toolCalls.length === 0 && (choice === 'required' || typeof choice === 'object')) throw badOutput('no tool call where one was required');
     if (toolCalls.length > 0) return { content, toolCalls, finishReason: 'tool_calls' };
     if (!this.#request.output) return { content, toolCalls: [], finishReason: 'stop' };
-    const structured = this.#structured(reply.text);
+    const structured = this.#structured(reply.text, room);
     const written = JSON.stringify(structured);
     if (utf8Length(written) > maxBytes) throw badOutput('the answer is too large');
     return { content: written, toolCalls: [], structured, finishReason: 'stop' };
@@ -152,11 +214,23 @@ export class PreparedCall {
 }
 
 function jsonOf(text: string): JsonValue {
+  let value: JsonValue;
   try {
-    return JSON.parse(text) as JsonValue;
+    value = JSON.parse(text) as JsonValue;
   } catch {
     throw badOutput('the answer is not JSON');
   }
+  return shallow(value);
+}
+
+/** The value, when it is not nested deeper than anything a caller could want. */
+function shallow(value: JsonValue): JsonValue {
+  let level: readonly unknown[] = [value];
+  for (let depth = 0; level.length > 0; depth += 1) {
+    if (depth > MAX_DEPTH) throw badOutput('the answer is nested too deeply');
+    level = level.flatMap((item) => (typeof item === 'object' && item !== null ? Object.values(item) : []));
+  }
+  return value;
 }
 
 /** Without the code fence some models put around JSON. */
@@ -164,13 +238,4 @@ function unfenced(text: string): string {
   const trimmed = text.trim();
   if (!trimmed.startsWith('```') || !trimmed.endsWith('```')) return trimmed;
   return trimmed.slice(trimmed.indexOf('\n') + 1, -3);
-}
-
-/** At most `maxBytes` of UTF-8, without cutting a character in two. */
-export function capped(text: string, maxBytes: number): readonly [text: string, cut: boolean] {
-  if (utf8Length(text) <= maxBytes) return [text, false];
-  let end = maxBytes;
-  const bytes = Buffer.from(text, 'utf8');
-  while (end > 0 && ((bytes[end] as number) & 0xc0) === 0x80) end -= 1;
-  return [bytes.subarray(0, end).toString('utf8'), true];
 }

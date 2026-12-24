@@ -11,6 +11,10 @@ export interface Needs {
   readonly tools: boolean;
   readonly forcedTools: boolean;
   readonly schema: boolean;
+  /** How many stop texts the call has. */
+  readonly stops: number;
+  /** An answer in a given form, with tools offered as well. */
+  readonly outputWithTools: boolean;
 }
 
 export type RejectionReason = 'not_allowed_for_tenant' | 'residency' | 'missing_feature' | 'budget' | 'no_price';
@@ -32,6 +36,7 @@ function rejectionOf(config: GatewayConfig, route: RouteConfig, tenant: Tenant, 
   if (!isRegionAllowed(tenant.residency, regionOf(config, route))) return 'residency';
   const { features } = route;
   if ((needs.tools && !features.tools) || (needs.forcedTools && !features.forcedTools) || (needs.schema && features.schema === 'none')) return 'missing_feature';
+  if (needs.stops > features.maxStops || (needs.outputWithTools && !features.outputWithTools)) return 'missing_feature';
   return undefined;
 }
 

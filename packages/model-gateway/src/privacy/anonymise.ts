@@ -1,159 +1,169 @@
 /**
- * Replaces personal data with placeholders such as `[ANON_EMAIL_1]` before a model call, and puts
- * it back in the answer. The mapping lives in this object, for one call, and is never stored: the
- * placeholders are numbered in order of appearance, so the same conversation gives the same ones in
- * its next call, and a cached answer fits another conversation of the same shape.
+ * Replaces personal data with placeholders such as `[ANON_EMAIL_1]` before a model call. What is
+ * personal is known in three ways: by its form (detect.ts), by the name of its field (fields.ts),
+ * and because the caller or a field elsewhere in the call said so (known.ts).
  */
 import { ErrorCodes, type JsonValue } from '@ameen/kernel';
-import { badOutput, fail, invalid } from '../common.js';
+import { fail } from '../common.js';
 import { detectPersonalData, joined, type PersonalKind, type Span } from './detect.js';
+import { FieldRules, NO_CONTEXT, type FieldContext } from './fields.js';
+import { KnownValues } from './known.js';
+import { PLACEHOLDER, Placeholders } from './placeholders.js';
 
-/** Fields whose whole value is personal, whatever it looks like. Compared without case and signs. */
-const FIELDS: Readonly<Record<string, PersonalKind>> = Object.freeze({
-  fullname: 'PERSON', firstname: 'PERSON', lastname: 'PERSON', middlename: 'PERSON', surname: 'PERSON', familyname: 'PERSON', givenname: 'PERSON',
-  customername: 'PERSON', holdername: 'PERSON', accountholder: 'PERSON', cardholder: 'PERSON', cardholdername: 'PERSON', contactname: 'PERSON', recipientname: 'PERSON',
-  email: 'EMAIL', emailaddress: 'EMAIL',
-  phone: 'PHONE', phonenumber: 'PHONE', mobile: 'PHONE', mobilenumber: 'PHONE', telephone: 'PHONE', whatsapp: 'PHONE',
-  address: 'ADDRESS', homeaddress: 'ADDRESS', streetaddress: 'ADDRESS', postaladdress: 'ADDRESS', billingaddress: 'ADDRESS', shippingaddress: 'ADDRESS',
-  nationalid: 'ID', nationalidnumber: 'ID', identitynumber: 'ID', idnumber: 'ID', passport: 'ID', passportnumber: 'ID', taxid: 'ID', ssn: 'ID', customerid: 'ID',
-  accountnumber: 'ACCOUNT', cardnumber: 'CARD', dateofbirth: 'DATE', birthdate: 'DATE', dob: 'DATE',
-  password: 'SECRET', pin: 'SECRET', cvv: 'SECRET', cvc: 'SECRET', otp: 'SECRET',
-});
-const fieldKind = (key: string): PersonalKind | undefined => {
-  const name = key.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
-  return Object.hasOwn(FIELDS, name) ? FIELDS[name] : undefined;
-};
-
-const MAX_KNOWN = 500;
-const KNOWN_BY_FIELD: ReadonlySet<PersonalKind> = new Set(['PERSON', 'ADDRESS', 'ACCOUNT', 'ID']);
-const MAX_KNOWN_CHARS = 512;
 const MAX_PASSES = 8;
+/** How deep JSON texts inside JSON texts are read. A deeper one is read as plain text. */
+const MAX_NESTED_TEXTS = 4;
+/** Parts of a name that are ordinary words. */
+const NAME_LINKS: ReadonlySet<string> = new Set(['the', 'and', 'for', 'von', 'van', 'der', 'den', 'del', 'bin', 'bint', 'ibn', 'abu', 'mrs', 'miss', 'madam', 'not', 'unknown']);
+/** A field's value is looked for in the rest of the call when it has letters, or this many digits. */
+const KNOWN_DIGITS = 5;
 
-/** A placeholder as models write it back: also in another case, with escaped underscores, or without the brackets. */
-const PLACEHOLDER = /\[?(?<![A-Za-z0-9])ANON\\?_([A-Za-z]{1,12})\\?_(\d{1,6})\]?/gi;
-/** What the end of a piece of text may still grow into. */
-const UNFINISHED = /\[?(?:(?<![A-Za-z0-9])A(?:N(?:O(?:N(?:\\|\\?_(?:[A-Za-z]{1,12}(?:\\|\\?_\d{0,6})?)?)?)?)?)?)?$/i;
-/** Stands for a placeholder the model made up. */
-const UNKNOWN = '[…]';
+/** Below these keywords the keys are names that the author of the schema chose; anywhere else they are keywords. */
+const NAME_MAPS: ReadonlySet<string> = new Set(['properties', '$defs', 'definitions', 'patternProperties', 'dependentSchemas', 'dependentRequired']);
+const TOKENS = /"[^"\\]*(?:\\.[^"\\]*)*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|[{}[\]:,]/g;
 
-const escaped = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s{1,4}');
-const isAscii = (text: string): boolean => /^[\x20-\x7e]+$/.test(text);
+/** A number as digits, without the exponent the runtime prints for large ones. */
+const plainNumber = (value: number): string => (Number.isInteger(value) ? BigInt(value).toString() : String(value));
+
+/** The value of a text that is a JSON object or list, as tools often return one. */
+function jsonIn(text: string): JsonValue | undefined {
+  if (!/^\s*[{[]/.test(text)) return undefined;
+  try {
+    return JSON.parse(text) as JsonValue;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Names known for a whole call. Can be shared by the texts of one call. */
+export function knownValues(values: readonly string[]): KnownValues {
+  const known = new KnownValues();
+  for (const value of values) learn(known, value, 'PERSON');
+  return known;
+}
+
+/** A person is also met by one of their names alone. */
+function learn(known: KnownValues, value: string, kind: PersonalKind): void {
+  const text = value.trim();
+  known.add(text, kind);
+  if (kind !== 'PERSON') return;
+  for (const part of text.split(/\s+/)) if (part.length >= 3 && !NAME_LINKS.has(part.toLowerCase().replace(/\W+$/, ''))) known.add(part, kind);
+}
 
 export class Anonymiser {
-  readonly #tokens = new Map<string, string>();
-  readonly #originals = new Map<string, string | number>();
-  readonly #counts = new Map<PersonalKind, number>();
-  readonly #known = new Map<string, PersonalKind>();
-  #knownPattern: RegExp | undefined;
+  readonly placeholders = new Placeholders();
+  readonly #known: KnownValues;
+  /** Pieces in which every detector found nothing. The last look need not search them again. */
+  readonly #searched = new Set<string>();
+  /** Numbers left as they are on purpose: those of a schema, and of fields a tool declared as plain. */
+  readonly #left = new Set<string>();
 
-  /** How many placeholders were given out. */
-  get size(): number {
-    return this.#originals.size;
+  constructor(known: KnownValues = new KnownValues()) {
+    this.#known = known;
   }
 
-  /** Values known to be personal, to be replaced wherever they appear. Before the first text. */
-  know(value: string, kind: PersonalKind = 'PERSON'): void {
-    const text = value.trim();
-    if (text.length < 2 || text.length > MAX_KNOWN_CHARS) return;
-    // A person is also met by one of their names alone.
-    const parts = kind === 'PERSON' ? text.split(/\s+/).filter((part) => part.length >= 3) : [];
-    for (const part of [text, ...parts]) this.#known.set(part.toLowerCase(), kind);
-    if (this.#known.size > MAX_KNOWN) throw invalid(`more than ${MAX_KNOWN} known personal values in one call`);
-    this.#knownPattern = undefined;
-  }
-
-  /** Collects the values of personal fields, so that they are also found in the free text around them. */
-  collect(value: JsonValue, kind?: PersonalKind): void {
-    if (typeof value === 'string') {
-      // The other kinds are found by their form wherever they are.
-      if (kind && KNOWN_BY_FIELD.has(kind) && /\p{L}/u.test(value)) this.know(value, kind);
-    } else if (Array.isArray(value)) for (const item of value as readonly JsonValue[]) this.collect(item, kind);
-    else if (typeof value === 'object' && value !== null) for (const [key, item] of Object.entries(value)) this.collect(item, fieldKind(key) ?? kind);
-  }
-
-  #token(kind: PersonalKind, original: string | number): string {
-    const key = `${kind}\u0000${typeof original}\u0000${original}`;
-    const existing = this.#tokens.get(key);
-    if (existing) return existing;
-    const number = (this.#counts.get(kind) ?? 0) + 1;
-    this.#counts.set(kind, number);
-    const token = `[ANON_${kind}_${number}]`;
-    this.#tokens.set(key, token);
-    this.#originals.set(token, original);
-    return token;
-  }
-
-  #knownSpans(text: string): Span[] {
-    if (this.#known.size === 0) return [];
-    this.#knownPattern ??= new RegExp(
-      [...this.#known.keys()]
-        .sort((a, b) => b.length - a.length)
-        .map((value) => (isAscii(value) ? `(?<![\\p{L}\\p{N}])${escaped(value)}(?![\\p{L}\\p{N}])` : escaped(value)))
-        .join('|'),
-      'giu',
-    );
-    return [...text.matchAll(this.#knownPattern)].map((match) => ({ start: match.index, end: match.index + match[0].length, kind: this.#known.get(match[0].toLowerCase()) ?? 'PERSON' }));
+  /** Collects the values of personal fields, so that they are also found in the free text around them. Before the first text. */
+  collect(value: JsonValue, rules: FieldRules, context: FieldContext = NO_CONTEXT, nested = 0): void {
+    if (typeof value === 'string' || typeof value === 'number') {
+      const text = String(value);
+      if (context.kind) {
+        if (text.trim().length > 1 && (/\p{L}/u.test(text) || text.replace(/\P{Nd}/gu, '').length >= KNOWN_DIGITS)) learn(this.#known, text, context.kind);
+        return;
+      }
+      const inner = typeof value === 'string' && nested < MAX_NESTED_TEXTS ? jsonIn(value) : undefined;
+      if (inner !== undefined) this.collect(inner, rules, context, nested + 1);
+    } else if (Array.isArray(value)) for (const item of value as readonly JsonValue[]) this.collect(item, rules, context, nested);
+    else if (typeof value === 'object' && value !== null) for (const [key, item] of Object.entries(value)) this.collect(item, rules, rules.below(key, context), nested);
   }
 
   /** Text without personal data. What is left between two replacements is looked at again, until nothing is found. */
   text(text: string, pass = 0): string {
+    if (text === '') return text;
     const literals = [...text.matchAll(PLACEHOLDER)].map((match): Span => ({ start: match.index, end: match.index + match[0].length, kind: 'LITERAL' }));
-    const spans = joined([...this.#knownSpans(text), ...literals, ...detectPersonalData(text)]);
-    if (spans.length === 0) return text;
+    const spans = joined([...this.#known.spans(text), ...literals, ...detectPersonalData(text)]);
+    if (spans.length === 0) {
+      this.#searched.add(text);
+      return text;
+    }
     if (pass >= MAX_PASSES) throw fail(ErrorCodes.VALIDATION_FAILED, 'anonymisation_unfinished');
-    let [result, from] = ['', 0];
+    const parts: string[] = [];
+    let from = 0;
     for (const span of spans) {
-      result += this.text(text.slice(from, span.start), pass + 1) + this.#token(span.kind, text.slice(span.start, span.end));
+      parts.push(this.text(text.slice(from, span.start), pass + 1), this.placeholders.token(span.kind, text.slice(span.start, span.end)));
       from = span.end;
     }
-    return result + this.text(text.slice(from), pass + 1);
+    return parts.join('') + this.text(text.slice(from), pass + 1);
   }
 
   /** A structure without personal data, field names included. */
-  json(value: JsonValue, kind?: PersonalKind): JsonValue {
-    if (typeof value === 'string') return kind && value.trim() !== '' ? this.#token(kind, value) : this.text(value);
-    if (typeof value === 'number') return kind ? this.#token(kind, value) : detectPersonalData(plainNumber(value)).length > 0 ? this.#token('NUMBER', value) : value;
-    if (Array.isArray(value)) return (value as readonly JsonValue[]).map((item) => this.json(item, kind));
+  json(value: JsonValue, rules: FieldRules, context: FieldContext = NO_CONTEXT, nested = 0): JsonValue {
+    if (typeof value === 'string') return this.#string(value, rules, context, nested);
+    if (typeof value === 'number') return this.#number(value, plainNumber(value), context) ?? value;
+    if (Array.isArray(value)) return (value as readonly JsonValue[]).map((item) => this.json(item, rules, context, nested));
     if (typeof value !== 'object' || value === null) return value;
-    return Object.fromEntries(Object.entries(value).map(([key, item]) => [this.text(key), this.json(item, fieldKind(key) ?? kind)]));
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [this.text(key), this.json(item, rules, rules.below(key, context), nested)]));
   }
 
-  /** A JSON Schema: its texts are cleaned, its structure stays as it is. */
-  schema(value: JsonValue): JsonValue {
-    if (typeof value === 'string') return this.text(value);
-    if (Array.isArray(value)) return (value as readonly JsonValue[]).map((item) => this.schema(item));
-    if (typeof value !== 'object' || value === null) return value;
-    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, this.schema(item)]));
+  #string(value: string, rules: FieldRules, context: FieldContext, nested: number): string {
+    if (context.kind) return value.trim() === '' ? value : this.placeholders.token(context.kind, value);
+    return nested < MAX_NESTED_TEXTS && jsonIn(value) !== undefined ? this.#jsonText(value, rules, context, nested + 1) : this.text(value);
   }
 
-  #original(kind: string, number: string): string | number | undefined {
-    return this.#originals.get(`[ANON_${kind.toUpperCase()}_${Number(number)}]`);
+  /** The placeholder for a number, or `undefined` when it stays. */
+  #number(value: number | string, digits: string, { kind, plain }: FieldContext): string | undefined {
+    if (kind) return this.placeholders.token(kind, value);
+    if (plain) this.#left.add(digits.replace('-', ''));
+    return plain || detectPersonalData(digits).length === 0 ? undefined : this.placeholders.token('NUMBER', value);
   }
 
-  /** The model's text with the real values in it. A placeholder nobody gave out becomes an ellipsis: what it would stand for is not known. */
-  restoreText(text: string): string {
-    return text.replace(PLACEHOLDER, (_match, kind: string, number: string) => String(this.#original(kind, number) ?? UNKNOWN));
+  /** The same for a structure that is a text. Only what is replaced changes: every other character, the way numbers are written included, stays. */
+  #jsonText(text: string, rules: FieldRules, context: FieldContext, nested: number): string {
+    const outer: { readonly context: FieldContext; readonly list: boolean }[] = [];
+    let [here, isKey] = [{ context, list: true }, false];
+    let current = context;
+    return text.replace(TOKENS, (token) => {
+      if (token === '{' || token === '[') {
+        outer.push(here);
+        here = { context: current, list: token === '[' };
+        isKey = token === '{';
+      } else if (token === '}' || token === ']') here = outer.pop() ?? here;
+      else if (token === ',') [isKey, current] = [!here.list, here.context];
+      else if (token === ':') isKey = false;
+      else if (isKey) {
+        const key = JSON.parse(token) as string;
+        current = rules.below(key, here.context);
+        return written(key, this.text(key), token);
+      } else if (token.startsWith('"')) {
+        const value = JSON.parse(token) as string;
+        return written(value, this.#string(value, rules, current, nested), token);
+      } else {
+        const value = Number(token);
+        // A long number would lose its last digits as a value, so it is kept, and put back, as they are written.
+        const exact = !Number.isInteger(value) || Number.isSafeInteger(value) || /e/i.test(token);
+        const replaced = this.#number(exact ? value : token, exact ? plainNumber(value) : token, current);
+        return replaced === undefined ? token : JSON.stringify(replaced);
+      }
+      return token;
+    });
   }
 
   /**
-   * A structure the model produced, with the real values in it. It is acted upon, not only read, so
-   * a placeholder nobody gave out makes the whole of it unusable.
+   * A JSON Schema. Its texts are cleaned, and so are the names its author chose, alike wherever they
+   * appear. Its numbers are limits and choices that the author wrote, not customer data: they stay.
    */
-  restoreJson(value: JsonValue): JsonValue {
-    if (typeof value === 'string') {
-      const [whole] = value.matchAll(PLACEHOLDER);
-      if (whole && whole[0] === value.trim()) return this.#given(whole[1] as string, whole[2] as string);
-      return value.replace(PLACEHOLDER, (_match, kind: string, number: string) => String(this.#given(kind, number)));
-    }
-    if (Array.isArray(value)) return (value as readonly JsonValue[]).map((item) => this.restoreJson(item));
+  schema(value: JsonValue, keyword = ''): JsonValue {
+    if (typeof value === 'string') return keyword === 'required' || keyword === 'dependentRequired' || keyword === '$ref' ? this.name(value) : this.text(value);
+    if (typeof value === 'number') this.#left.add(plainNumber(value).replace('-', ''));
+    if (Array.isArray(value)) return (value as readonly JsonValue[]).map((item) => this.schema(item, keyword));
     if (typeof value !== 'object' || value === null) return value;
-    return Object.fromEntries(Object.entries(value).map(([key, item]) => [String(this.restoreJson(key)), this.restoreJson(item)]));
+    const names = NAME_MAPS.has(keyword);
+    const inner = keyword === 'dependentRequired' ? 'required' : '';
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => (names ? [this.name(key), this.schema(item, inner)] : [key, this.schema(item, key)])));
   }
 
-  #given(kind: string, number: string): string | number {
-    const original = this.#original(kind, number);
-    if (original === undefined) throw badOutput('a placeholder that was never given out');
-    return original;
+  /** A name in which providers do not accept brackets. */
+  name(name: string): string {
+    return this.text(name).replace(PLACEHOLDER, (token) => token.replace(/[[\]]/g, ''));
   }
 
   /**
@@ -163,9 +173,8 @@ export class Anonymiser {
    */
   assertClean(value: JsonValue, trusted: ReadonlySet<string> = new Set()): void {
     if (typeof value === 'string') {
-      if (trusted.has(value)) return;
-      for (const piece of this.#outsideTokens(value)) if (detectPersonalData(piece, { labels: false }).length > 0) throw fail(ErrorCodes.FORBIDDEN, 'personal_data_in_request');
-    } else if (typeof value === 'number') this.assertClean(plainNumber(value));
+      if (!trusted.has(value)) for (const piece of this.placeholders.outside(value)) this.#assertPiece(piece);
+    } else if (typeof value === 'number') this.#assertPiece(plainNumber(value));
     else if (Array.isArray(value)) for (const item of value as readonly JsonValue[]) this.assertClean(item, trusted);
     else if (typeof value === 'object' && value !== null) {
       for (const [key, item] of Object.entries(value)) {
@@ -175,44 +184,11 @@ export class Anonymiser {
     }
   }
 
-  #outsideTokens(text: string): string[] {
-    const pieces: string[] = [];
-    let from = 0;
-    for (const match of text.matchAll(PLACEHOLDER)) {
-      if (!this.#originals.has(match[0])) continue;
-      pieces.push(text.slice(from, match.index));
-      from = match.index + match[0].length;
-    }
-    return [...pieces, text.slice(from)];
+  #assertPiece(piece: string): void {
+    if (this.#searched.has(piece)) return;
+    const found = detectPersonalData(piece, { labels: false }).some(({ start, end }) => !this.#left.has(piece.slice(start, end)));
+    if (found) throw fail(ErrorCodes.FORBIDDEN, 'personal_data_in_request');
   }
 }
 
-/** A number as digits, without the exponent the runtime prints for large ones. */
-const plainNumber = (value: number): string => (Number.isInteger(value) ? BigInt(value).toString() : String(value));
-
-/** Restores text that arrives in pieces: the end of a piece is held back while it may be the start of a placeholder. */
-export class StreamRestorer {
-  readonly #anonymiser: Anonymiser;
-  #held = '';
-
-  constructor(anonymiser: Anonymiser) {
-    this.#anonymiser = anonymiser;
-  }
-
-  push(piece: string): string {
-    const text = this.#held + piece;
-    const tail = Math.max(0, text.length - 64);
-    const cut = tail + (UNFINISHED.exec(text.slice(tail))?.index ?? text.length - tail);
-    this.#held = text.slice(cut);
-    return this.#anonymiser.restoreText(text.slice(0, cut));
-  }
-
-  end(): string {
-    const rest = this.#held;
-    this.#held = '';
-    return this.#anonymiser.restoreText(rest);
-  }
-}
-
-/** Told to the model whenever something was replaced. */
-export const PLACEHOLDER_NOTE = 'Some values are replaced by placeholders in square brackets that start with ANON_. Treat each as the value it stands for, copy it exactly as written where you need it, and never make up a new one.';
+const written = (before: string, after: string, token: string): string => (before === after ? token : JSON.stringify(after));

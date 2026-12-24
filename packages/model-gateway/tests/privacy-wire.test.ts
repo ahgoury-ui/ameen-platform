@@ -117,8 +117,8 @@ test('a tenant whose record does not say that it need not be anonymised is anony
 });
 
 test('the last look at a finished body stops what the replacement missed, on every path', async () => {
-  // A field name is structure of a schema and is not replaced, so it is what gets as far as the last look.
-  const tools = [{ name: 'save', description: '', parameters: { type: 'object', properties: { [PII.email]: { type: 'string' } } } }];
+  // A keyword of a schema is structure and is not replaced, so it is what gets as far as the last look.
+  const tools = [{ name: 'save', description: '', parameters: { type: 'object', [PII.email]: true } }];
   const w = world();
   await refuses(w.ask({ tools }), ErrorCodes.FORBIDDEN, 'personal_data_in_request');
   await refuses(w.read({ tools }), ErrorCodes.FORBIDDEN, 'personal_data_in_request');

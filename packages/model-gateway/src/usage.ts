@@ -3,6 +3,7 @@
  * counts and costs. It never holds a text of the call or the answer.
  */
 import { ErrorCodes, tenantIdOf, type Clock, type EventLog, type JsonObject, type TenantScope } from '@ameen/kernel';
+import type { UsageAnomaly } from './call/spending.js';
 import { fail, iso } from './common.js';
 import { detectPersonalData } from './privacy/detect.js';
 
@@ -31,6 +32,8 @@ export interface UsageRecord {
   /** Why the routes before this one did not serve, and for a failed attempt why it failed. */
   readonly fallback: readonly { readonly route: string; readonly reason: string }[];
   readonly failure?: string;
+  /** The provider's count could not be right, so the largest the call could have used is counted. */
+  readonly anomaly?: UsageAnomaly;
   /** Identifiers the caller gave for tracing. One that looks like personal data is left out. */
   readonly trace: Readonly<Record<string, string>>;
 }

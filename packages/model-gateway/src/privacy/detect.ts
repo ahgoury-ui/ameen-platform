@@ -3,10 +3,10 @@
  * what is not found. Names are not guessed from free text: they are replaced where the data says
  * that they are names, by field or by the caller's list (anonymise.ts).
  *
- * Nothing here can be made slow by a hostile text: every pattern reads a bounded stretch from each
- * position, and there is no repetition inside a repetition.
+ * Nothing here can be made slow by a hostile text: every search reads the text once and does a
+ * bounded amount of work for each character.
  */
-import { fold } from './fold.js';
+import { fold, readings, type Folded } from './fold.js';
 import { accountSpans, numberSpans, spreadCardSpans } from './numbers.js';
 
 export type PersonalKind = 'EMAIL' | 'PHONE' | 'CARD' | 'ACCOUNT' | 'NUMBER' | 'ID' | 'DATE' | 'PERSON' | 'ADDRESS' | 'SECRET' | 'LITERAL';
@@ -17,21 +17,18 @@ export interface Span {
   readonly kind: PersonalKind;
 }
 
-const AT = /@|%40/g;
 const LOCAL_STOP = /[\s<>()[\]{},;:"'\\|=@/?&]/;
 const DOMAIN_CHAR = /[\p{L}\p{M}\p{N}.-]/u;
-const MAX_LOCAL = 256;
-const MAX_DOMAIN = 255;
 
+/** A character is read at most twice: once back from the sign after it, once on from the sign before it. */
 function* emailSpans(text: string): Generator<Span> {
-  for (const match of text.matchAll(AT)) {
-    let start = match.index;
-    while (start > 0 && match.index - start < MAX_LOCAL && !LOCAL_STOP.test(text.charAt(start - 1))) start -= 1;
-    const from = match.index + match[0].length;
-    let end = from;
-    while (end < text.length && end - from < MAX_DOMAIN && DOMAIN_CHAR.test(text.charAt(end))) end += 1;
-    while (end > from && /[.-]/.test(text.charAt(end - 1))) end -= 1;
-    if (start < match.index && /[^.]\.[^.]/.test(text.slice(from, end))) yield { start, end, kind: 'EMAIL' };
+  for (let sign = text.indexOf('@'); sign >= 0; sign = text.indexOf('@', sign + 1)) {
+    let start = sign;
+    while (start > 0 && !LOCAL_STOP.test(text.charAt(start - 1))) start -= 1;
+    let end = sign + 1;
+    while (end < text.length && DOMAIN_CHAR.test(text.charAt(end))) end += 1;
+    while (end > sign + 1 && /[.-]/.test(text.charAt(end - 1))) end -= 1;
+    if (start < sign && /[^.]\.[^.]/.test(text.slice(sign + 1, end))) yield { start, end, kind: 'EMAIL' };
   }
 }
 
@@ -41,7 +38,7 @@ function* idSpans(text: string): Generator<Span> {
 }
 
 type Label = { readonly kind: PersonalKind; readonly minDigits: number };
-const label = (kind: PersonalKind, minDigits: number, ...words: readonly string[]): [string, Label][] => words.map((word) => [word, { kind, minDigits }]);
+const label = (kind: PersonalKind, minDigits: number, ...words: readonly string[]): [string, Label][] => words.map((word) => [fold(word).text, { kind, minDigits }]);
 
 /** Words that announce what follows them. With one, a much shorter number is enough. */
 const LABELS: ReadonlyMap<string, Label> = new Map([
@@ -51,13 +48,13 @@ const LABELS: ReadonlyMap<string, Label> = new Map([
   ...label('CARD', 4, 'card', 'بطاقة', 'البطاقة', 'بطاقتي'),
   ...label('SECRET', 3, 'pin', 'cvv', 'cvc', 'otp', 'passcode'),
 ]);
-const BIRTH = new Set(['born', 'birth', 'dob', 'birthdate', 'birthday', 'الميلاد', 'ميلاد', 'ميلادي', 'مواليد']);
+const BIRTH = new Set(['born', 'birth', 'dob', 'birthdate', 'birthday', 'الميلاد', 'ميلاد', 'ميلادي', 'مواليد'].map((word) => fold(word).text));
 
 /** Read from the end of the label, within `WINDOW`: a few signs, at most two joining words, then the value. */
 const JOINING = '[^\\p{L}\\p{N}]{0,4}(?:(?:no|nr|number|num|id|is|was|on|رقم|رقمي|هو|هي|في)(?![\\p{L}\\p{N}])[^\\p{L}\\p{N}]{0,4}){0,2}';
 const VALUE = new RegExp(`^${JOINING}((?:[A-Za-z0-9]|[-/. ](?=\\d)){3,32})`, 'u');
 const DATE = new RegExp(`^${JOINING}(\\d{1,4}[-/. ](?:\\d{1,2}|\\p{L}{3,10})[-/. ]\\d{1,4})`, 'u');
-const WINDOW = 80;
+const WINDOW = 56;
 
 function* labelledSpans(text: string): Generator<Span> {
   for (const match of text.matchAll(/[\p{L}\p{M}]+/gu)) {
@@ -89,11 +86,15 @@ export interface DetectOptions {
   readonly labels?: boolean;
 }
 
-export function detectPersonalData(text: string, options: DetectOptions = {}): Span[] {
+function inFolded(folded: Folded, options: DetectOptions = {}): Span[] {
+  const { text } = folded;
   // Without a digit or an at-sign there is nothing any of the patterns could find.
-  const folded = fold(text);
-  if (!/\d|@/.test(folded)) return [];
-  const spans = [...emailSpans(folded), ...accountSpans(folded), ...numberSpans(folded), ...spreadCardSpans(folded), ...idSpans(folded)];
-  if (options.labels !== false) spans.push(...labelledSpans(folded));
-  return joined(spans);
+  if (!/\d|@/.test(text)) return [];
+  const spans = [...emailSpans(text), ...accountSpans(text), ...numberSpans(text), ...spreadCardSpans(text), ...idSpans(text)];
+  if (options.labels !== false) spans.push(...labelledSpans(text));
+  return joined(spans).map(({ start, end, kind }) => ({ start: folded.origin(start), end: folded.end(end), kind }));
+}
+
+export function detectPersonalData(text: string, options: DetectOptions = {}): Span[] {
+  return joined(readings(text).flatMap((reading) => inFolded(reading, options)));
 }

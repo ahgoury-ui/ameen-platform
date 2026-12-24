@@ -1,5 +1,5 @@
 /** Acceptance: when a budget is used up, a cheaper permitted route serves, and when none fits the call is refused. */
-import { ErrorCodes, tenantScope } from '@ameen/kernel';
+import { ErrorCodes, tenantScope, type ModelRequest } from '@ameen/kernel';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { TenantModelSettings } from '../src/index.js';
@@ -7,30 +7,32 @@ import { createBudgetBook, dayAt } from '../src/budget.js';
 import { FakeStorage, HOTEL, ManualTime, SHOP, body, chat, configOf, events, json, pushed, refuses, settle, tenantOf, world } from './fakes.js';
 
 const limited = (budgets: TenantModelSettings['budgets']): { config: ReturnType<typeof configOf> } => ({ config: configOf({ defaults: { allowedRoutes: '*', budgets } }) });
+/** As long as `costly` says it is: a report of more than was sent is not believed. */
+const long = (size: number): Pick<ModelRequest, 'messages'> => ({ messages: [{ role: 'user', content: 'x'.repeat(size) }] });
 const costly = (): Response => json(chat('Hi', { prompt_tokens: 1000, completion_tokens: 1000 }));
 
 test('budget exhaustion falls back, then refuses', async () => {
-  // A call reserves up to 2048 output tokens: about 0.064 on the large route, about 0.0065 on the small one.
+  // A call reserves up to 2048 output tokens: about 0.074 on the large route, about 0.0074 on the small one.
   // Each costs 0.04 on the large route and 0.004 on the small one.
-  const w = world({ ...limited({ daily: { cost: '0.11' } }), answer: costly });
+  const w = world({ ...limited({ daily: { cost: '0.12' } }), answer: costly });
   const served: string[] = [];
   let refusal: Promise<unknown> | undefined;
   for (let i = 0; i < 20 && !refusal; i += 1) {
-    const call = w.ask();
+    const call = w.ask(long(1000));
     await call.then((response) => served.push(response.route.modelRef), () => void (refusal = call));
   }
-  assert.deepEqual(served, ['large', 'large', 'small', 'small', 'small', 'small', 'small', 'small']);
+  assert.deepEqual(served, ['large', 'large', 'small', 'small', 'small', 'small', 'small', 'small', 'small', 'small', 'small']);
   await refuses(refusal as Promise<unknown>, ErrorCodes.BUDGET_EXHAUSTED, 'budget');
-  assert.equal(w.net.sent.length, 8, 'the refused call sent nothing');
+  assert.equal(w.net.sent.length, 11, 'the refused call sent nothing');
   assert.deepEqual(w.ledger.entries.at(-1)?.data['rejected'], [{ route: 'large', reason: 'budget' }, { route: 'small', reason: 'budget' }]);
   assert.deepEqual(w.usage()[2]?.['fallback'], [{ route: 'large', reason: 'budget' }]);
   const spent = await w.as((scope) => w.gateway.spent(scope));
-  assert.deepEqual(spent.day, { key: '2026-12-24', tokens: 16_000, cost: '0.104' });
+  assert.deepEqual(spent.day, { key: '2026-12-24', tokens: 22_000, cost: '0.116' });
   // The next day begins empty, the month does not.
   w.time.clock.advance(86_400_000);
-  assert.equal((await w.ask()).route.modelRef, 'large');
+  assert.equal((await w.ask(long(1000))).route.modelRef, 'large');
   const later = await w.as((scope) => w.gateway.spent(scope));
-  assert.deepEqual([later.day.cost, later.month.cost], ['0.04', '0.144']);
+  assert.deepEqual([later.day.cost, later.month.cost], ['0.04', '0.156']);
 });
 
 test('a monthly budget of tokens holds across days, for streams as well', async () => {
@@ -43,8 +45,8 @@ test('a monthly budget of tokens holds across days, for streams as well', async 
 });
 
 test('calls at the same time cannot together spend more than the budget', async () => {
-  const w = world({ ...limited({ daily: { tokens: 7000 } }), answer: async () => { await settle(); return costly(); } });
-  const results = await Promise.allSettled(Array.from({ length: 10 }, () => w.ask()));
+  const w = world({ ...limited({ daily: { tokens: 10_500 } }), answer: async () => { await settle(); return costly(); } });
+  const results = await Promise.allSettled(Array.from({ length: 10 }, () => w.ask(long(1000))));
   assert.equal(results.filter((result) => result.status === 'fulfilled').length, 3);
   assert.equal((await w.as((scope) => w.gateway.spent(scope))).day.tokens, 6000);
 });
@@ -120,7 +122,7 @@ test('a stream the caller leaves keeps its reservation, is recorded, and ends th
 
 test('the usage ledger: what it holds, that it never fails an answer, and that it can be shortened', async () => {
   const w = world({ answer: costly });
-  const response = await w.ask({ trace: { turn: 'turn-1', session: '971501234567', 'bad key': 'x' } });
+  const response = await w.ask({ ...long(1000), trace: { turn: 'turn-1', session: '971501234567', 'bad key': 'x' } });
   assert.deepEqual(response.usage, { inputTokens: 1000, outputTokens: 1000, cost: { amount: 4, currency: 'USD' } });
   assert.deepEqual(w.usage(), [{
     task: 'compose', route: 'large', provider: 'near', model: 'large-model', outcome: 'served', inputTokens: 1000, outputTokens: 1000, estimated: false, cost: '0.04', currency: 'USD',
@@ -151,7 +153,7 @@ test('a day begins where the tenant is', async () => {
 
 test('a budget belongs to one tenant', async () => {
   const w = world({ ...limited({ daily: { tokens: 5000 } }), answer: () => json(chat('Hi', { prompt_tokens: 2000, completion_tokens: 2000 })) });
-  await w.ask();
-  await refuses(w.ask(), ErrorCodes.BUDGET_EXHAUSTED);
-  assert.equal((await w.ask({}, tenantOf(HOTEL))).content, 'Hi');
+  await w.ask(long(2000));
+  await refuses(w.ask(long(2000)), ErrorCodes.BUDGET_EXHAUSTED);
+  assert.equal((await w.ask(long(2000), tenantOf(HOTEL))).content, 'Hi');
 });

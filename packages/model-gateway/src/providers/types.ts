@@ -41,6 +41,7 @@ export interface ProviderReply {
   readonly toolCalls: readonly ProviderToolCall[];
   readonly finish: 'stop' | 'length' | 'tool_calls' | 'filtered';
   readonly usage?: ProviderUsage;
+  readonly usageMalformed?: true;
 }
 
 export interface HttpCall {
@@ -63,6 +64,7 @@ export interface StreamReader {
 export interface EmbeddingReply {
   readonly vectors: readonly (readonly number[])[];
   readonly usage?: ProviderUsage;
+  readonly usageMalformed?: true;
 }
 
 export interface ProviderMapping {

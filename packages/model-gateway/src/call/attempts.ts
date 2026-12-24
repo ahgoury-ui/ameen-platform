@@ -13,6 +13,7 @@ import type { ProviderUsage } from '../providers/types.js';
 import type { GatewayConfig, RouteConfig, RoutedTask } from '../routing/config.js';
 import { regionOf, type Rejection } from '../routing/plan.js';
 import type { TenantModelSettings } from '../routing/settings.js';
+import { usedOf, type Meter, type UsageAnomaly } from './spending.js';
 import { traceOf, type UsageLedger, type UsageRecord } from '../usage.js';
 
 /** Writes that failed after an answer was there, or beside a refusal. Neither may change the outcome, so they are counted. */
@@ -34,11 +35,8 @@ export interface AttemptDeps {
   readonly health: HealthCounters;
   /** Told of every attempt that failed, before the next. Never throws. */
   onFailure(scope: TenantScope, task: RoutedTask, route: RouteConfig, error: unknown): Promise<void>;
-}
-
-/** What one attempt came to know about its use, also when it then failed. */
-export interface Meter {
-  usage?: ProviderUsage;
+  /** Told when a provider's count of tokens cannot be right. Never throws. */
+  onAnomaly(scope: TenantScope, task: RoutedTask, route: RouteConfig, anomaly: UsageAnomaly): Promise<void>;
 }
 
 export interface TokenBound {
@@ -71,7 +69,7 @@ export interface Served<T> {
 const NOT_CHARGED: ReadonlySet<string> = new Set([
   'provider_rate_limited', 'provider_unavailable', 'provider_refused_request', 'destination_refused', 'redirect_refused', 'no_fetcher', 'personal_data_in_request',
 ]);
-const isCharged = (error: unknown): boolean => !NOT_CHARGED.has(reasonOf(error)) && !(isPlatformError(error) && error.code === ErrorCodes.CREDENTIAL_MISSING);
+const isCharged = (error: unknown): boolean => detail(error, 'sent') !== false && !NOT_CHARGED.has(reasonOf(error)) && !(isPlatformError(error) && error.code === ErrorCodes.CREDENTIAL_MISSING);
 const detail = (error: unknown, name: string): unknown => (isPlatformError(error) ? error.details?.[name] : undefined);
 
 const NOTHING: ProviderUsage = Object.freeze({ inputTokens: 0, outputTokens: 0 });
@@ -164,11 +162,11 @@ class Run<T> {
     let ended: { outcome: UsageRecord['outcome']; failure?: string; used?: ProviderUsage } = { outcome: 'abandoned' };
     try {
       const steps = this.#job.attempt(route, meter);
-      for (;;) {
-        const step = await this.#next(steps);
+      for (let begun = false; ; begun = true) {
+        const step = await this.#next(steps, begun);
         if (step.done) {
           ended = { outcome: 'served' };
-          return { value: step.value, usage: this.#usageOf(route, meter.usage ?? most), route: this.#routeOf(route, depth, false) };
+          return { value: step.value, usage: this.#usageOf(route, usedOf(meter, most).known ?? most), route: this.#routeOf(route, depth, false) };
         }
         this.#delivered = true;
         let resumed = false;
@@ -183,16 +181,18 @@ class Run<T> {
       ended = { outcome: this.#job.signal.aborted ? 'abandoned' : 'failed', failure: reasonOf(error), ...(isCharged(error) ? {} : { used: NOTHING }) };
       throw error;
     } finally {
-      const used = meter.usage ?? ended.used;
+      const { known, anomaly } = usedOf(meter, most);
+      const used = known ?? (anomaly ? undefined : ended.used);
+      if (anomaly) await this.#deps.onAnomaly(this.#job.scope, this.#job.task, route, anomaly);
       if (used) await this.#settle(reservation, this.#spendOf(route, used));
-      await this.#record(route, depth, ended.outcome, used ?? most, { startedAt, estimated: used === undefined, ...(ended.failure === undefined ? {} : { failure: ended.failure }) });
+      await this.#record(route, depth, ended.outcome, used ?? most, { startedAt, estimated: used === undefined, ...(anomaly ? { anomaly } : {}), ...(ended.failure === undefined ? {} : { failure: ended.failure }) });
     }
   }
 
-  async #next(steps: AsyncGenerator<string, T, undefined>): Promise<IteratorResult<string, T>> {
+  async #next(steps: AsyncGenerator<string, T, undefined>, begun: boolean): Promise<IteratorResult<string, T>> {
     if (this.#job.signal.aborted) {
       await steps.return(undefined as never);
-      throw fail(ErrorCodes.TIMEOUT, 'aborted');
+      throw fail(ErrorCodes.TIMEOUT, 'aborted', begun ? {} : { sent: false });
     }
     return steps.next();
   }
@@ -204,15 +204,16 @@ class Run<T> {
     });
   }
 
-  async #record(route: RouteConfig, depth: number, outcome: UsageRecord['outcome'], usage: ProviderUsage, extra: { startedAt: number; estimated?: boolean; cached?: boolean; failure?: string }): Promise<void> {
+  async #record(route: RouteConfig, depth: number, outcome: UsageRecord['outcome'], usage: ProviderUsage, extra: { startedAt: number; estimated?: boolean; cached?: boolean; failure?: string; anomaly?: UsageAnomaly }): Promise<void> {
     const { config, clock, health } = this.#deps;
-    const { startedAt, estimated = false, cached = false, failure } = extra;
+    const { startedAt, estimated = false, cached = false, failure, anomaly } = extra;
     const record: UsageRecord = {
       task: this.#job.task, route: route.id, provider: route.provider, model: route.model, outcome,
       inputTokens: usage.inputTokens, outputTokens: usage.outputTokens, estimated,
       ...(route.price ? { cost: costOf(route.price, usage), currency: config.currency.code } : {}),
       latencyMs: Math.max(0, clock.now() - startedAt), cached, fallbackDepth: depth, fallback: [...this.#fallback],
       ...(failure === undefined ? {} : { failure }),
+      ...(anomaly === undefined ? {} : { anomaly }),
       trace: traceOf(this.#job.trace),
     };
     await this.#deps.usage.record(this.#job.scope, record).catch(() => {

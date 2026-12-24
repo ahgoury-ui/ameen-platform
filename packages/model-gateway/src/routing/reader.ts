@@ -71,6 +71,13 @@ export class Reader {
     return min;
   }
 
+  number(key: string, min: number, max: number, fallback: number): number {
+    const value = this.#value[key] ?? fallback;
+    if (typeof value === 'number' && value >= min && value <= max) return value;
+    this.problem(key, `must be a number from ${min} to ${max}`);
+    return min;
+  }
+
   flag(key: string, fallback: boolean): boolean {
     const value = this.#value[key] ?? fallback;
     if (typeof value === 'boolean') return value;

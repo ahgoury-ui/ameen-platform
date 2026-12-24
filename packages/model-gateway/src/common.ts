@@ -70,3 +70,35 @@ export const textOf = (value: unknown): string => (typeof value === 'string' ? v
 export const countOf = (value: unknown): number | undefined => (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined);
 
 export const utf8Length = (text: string): number => Buffer.byteLength(text, 'utf8');
+
+/** At most `maxBytes` of UTF-8, without cutting a character in two. */
+export function capped(text: string, maxBytes: number): readonly [text: string, cut: boolean] {
+  if (utf8Length(text) <= maxBytes) return [text, false];
+  let end = maxBytes;
+  const bytes = Buffer.from(text, 'utf8');
+  while (end > 0 && ((bytes[end] as number) & 0xc0) === 0x80) end -= 1;
+  return [bytes.subarray(0, end).toString('utf8'), true];
+}
+
+/** Lets everything else that waits in this process run first. */
+export type GiveWay = () => Promise<void>;
+export const runtimeGiveWay: GiveWay = () => new Promise((resolve) => setImmediate(resolve));
+
+const CHARS_BETWEEN_PAUSES = 32_768;
+
+/** Gives way after every so many characters of work, so that one large call does not hold up the others. */
+export class Breather {
+  readonly #giveWay: GiveWay;
+  #done = 0;
+
+  constructor(giveWay: GiveWay) {
+    this.#giveWay = giveWay;
+  }
+
+  async after(chars: number): Promise<void> {
+    this.#done += chars;
+    if (this.#done < CHARS_BETWEEN_PAUSES) return;
+    this.#done = 0;
+    await this.#giveWay();
+  }
+}

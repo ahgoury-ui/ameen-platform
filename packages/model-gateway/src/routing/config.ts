@@ -25,6 +25,30 @@ export interface ProviderConfig {
   readonly streamUsage: boolean;
 }
 
+/** What the model behind a route takes. A call that needs more is not sent there. */
+export interface RouteFeatures {
+  readonly tools: boolean;
+  readonly forcedTools: boolean;
+  readonly schema: 'strict' | 'json' | 'none';
+  /** `false`: a temperature is left out of the call. */
+  readonly temperature: boolean;
+  /** A higher temperature is lowered to this. */
+  readonly maxTemperature: number;
+  /** 0 for a model that takes no stop texts. */
+  readonly maxStops: number;
+  /** Whether an answer can be given a form while tools are offered. */
+  readonly outputWithTools: boolean;
+}
+
+/** What each family is known to take, on the careful side where that differs between its models. */
+const FAMILY: Readonly<Record<ProviderKind, Pick<RouteFeatures, 'maxTemperature' | 'maxStops' | 'outputWithTools'>>> = Object.freeze({
+  mock: { maxTemperature: 2, maxStops: 8, outputWithTools: true },
+  'openai-compatible': { maxTemperature: 2, maxStops: 4, outputWithTools: true },
+  'azure-openai': { maxTemperature: 2, maxStops: 4, outputWithTools: true },
+  anthropic: { maxTemperature: 1, maxStops: 4, outputWithTools: true },
+  google: { maxTemperature: 2, maxStops: 5, outputWithTools: false },
+});
+
 export interface RouteConfig {
   readonly id: string;
   readonly provider: string;
@@ -35,7 +59,7 @@ export interface RouteConfig {
   readonly region?: RegionTag;
   readonly price?: Price;
   readonly maxOutputTokens: number;
-  readonly features: { readonly tools: boolean; readonly forcedTools: boolean; readonly schema: 'strict' | 'json' | 'none'; readonly temperature: boolean };
+  readonly features: RouteFeatures;
 }
 
 export interface GatewayLimits {
@@ -69,8 +93,10 @@ export interface GatewayConfig {
   readonly tasks: Readonly<Partial<Record<RoutedTask, readonly string[]>>>;
   readonly limits: GatewayLimits;
   readonly cache?: CacheConfig;
-  /** For tenants that have no settings of their own. */
+  /** What a tenant may use: what holds when it has no settings of its own, and the most its own can give it. */
   readonly defaults: TenantModelSettings;
+  /** The same for single tenants, by their id, in place of `defaults`. */
+  readonly tenants: Readonly<Record<string, TenantModelSettings>>;
 }
 
 const REGION = /^[a-z0-9][a-z0-9-]{0,62}$/;
@@ -105,6 +131,19 @@ function readPrice(reader: Reader): Price {
   return { input: reader.text('input', PRICE_TEXT, expected), output: reader.text('output', PRICE_TEXT, expected), ...(cachedInput === undefined ? {} : { cachedInput }) };
 }
 
+function readFeatures(reader: Reader, family: (typeof FAMILY)[ProviderKind]): RouteFeatures {
+  reader.only('tools', 'forcedTools', 'schema', 'temperature', 'maxTemperature', 'maxStops', 'outputWithTools');
+  return {
+    tools: reader.flag('tools', true),
+    forcedTools: reader.flag('forcedTools', true),
+    schema: reader.oneOf('schema', ['strict', 'json', 'none'], 'strict'),
+    temperature: reader.flag('temperature', true),
+    maxTemperature: reader.number('maxTemperature', 0, 2, family.maxTemperature),
+    maxStops: reader.integer('maxStops', 0, 8, family.maxStops),
+    outputWithTools: reader.flag('outputWithTools', family.outputWithTools),
+  };
+}
+
 function readRoute(reader: Reader, providers: Readonly<Record<string, ProviderConfig>>): RouteConfig {
   reader.only('id', 'provider', 'use', 'model', 'tier', 'region', 'price', 'maxOutputTokens', 'features');
   const provider = reader.text('provider', NAME, NAME_TEXT);
@@ -112,13 +151,12 @@ function readRoute(reader: Reader, providers: Readonly<Record<string, ProviderCo
   const use = reader.oneOf('use', ['chat', 'embedding'], 'chat');
   if (use === 'embedding' && providers[provider]?.kind === 'anthropic') reader.problem('use', 'this kind of provider has no embeddings');
   const region = reader.optionalText('region', REGION, 'a region tag');
-  const features = reader.has('features') ? reader.below('features').only('tools', 'forcedTools', 'schema', 'temperature') : new Reader({}, '', reader.issues);
   return {
     id: reader.text('id', NAME, NAME_TEXT), provider, use, model: reader.text('model', MODEL, 'the name of a model'), tier: reader.text('tier', NAME, NAME_TEXT),
     ...(region === undefined ? {} : { region }),
     ...(reader.has('price') ? { price: readPrice(reader.below('price')) } : {}),
     maxOutputTokens: reader.integer('maxOutputTokens', 1, 1_000_000, 4096),
-    features: { tools: features.flag('tools', true), forcedTools: features.flag('forcedTools', true), schema: features.oneOf('schema', ['strict', 'json', 'none'], 'strict'), temperature: features.flag('temperature', true) },
+    features: readFeatures(reader.has('features') ? reader.below('features') : new Reader({}, '', reader.issues), FAMILY[providers[provider]?.kind ?? 'mock']),
   };
 }
 
@@ -165,7 +203,7 @@ export interface ConfigOptions {
 
 /** Validates the gateway's configuration and fills in defaults. Throws `validation_failed` with every problem and its path. */
 export function loadGatewayConfig(input: unknown, options: ConfigOptions = {}): GatewayConfig {
-  const reader = new Reader(input).only('currency', 'providers', 'routes', 'tasks', 'limits', 'cache', 'defaults');
+  const reader = new Reader(input).only('currency', 'providers', 'routes', 'tasks', 'limits', 'cache', 'defaults', 'tenants');
   const currency = reader.has('currency') ? reader.below('currency').only('code', 'minorDigits') : new Reader({ code: 'USD' });
   const listed = reader.below('providers');
   const providers = Object.fromEntries(
@@ -177,8 +215,12 @@ export function loadGatewayConfig(input: unknown, options: ConfigOptions = {}): 
   const routes = readList(reader, 'routes', (item) => readRoute(item, providers));
   if (new Set(routes.map((route) => route.id)).size !== routes.length) reader.problem('routes', 'each id may be used once');
   const cache = reader.has('cache') ? reader.below('cache').only('ttlMs', 'tasks') : undefined;
-  const defaults = readSettings(reader.below('defaults'));
-  if (defaults.allowedRoutes !== '*' && defaults.allowedRoutes.some((id) => !routes.some((route) => route.id === id))) reader.problem('defaults.allowedRoutes', 'names a route that is not configured');
+  const settingsAt = (parent: Reader, key: string): TenantModelSettings => {
+    const settings = readSettings(parent.below(key));
+    if (settings.allowedRoutes !== '*' && settings.allowedRoutes.some((id) => !routes.some((route) => route.id === id))) parent.problem(`${key}.allowedRoutes`, 'names a route that is not configured');
+    return settings;
+  };
+  const single = reader.has('tenants') ? reader.below('tenants') : new Reader({}, 'tenants', reader.issues);
   const config: GatewayConfig = {
     currency: { code: currency.text('code', /^[A-Z]{3}$/, 'a currency code of three letters'), minorDigits: currency.integer('minorDigits', 0, 6, 2) },
     providers,
@@ -186,7 +228,8 @@ export function loadGatewayConfig(input: unknown, options: ConfigOptions = {}): 
     tasks: readTasks(reader.below('tasks'), routes),
     limits: readLimits(reader.has('limits') ? reader.below('limits') : new Reader({}, 'limits', reader.issues)),
     ...(cache ? { cache: { ttlMs: cache.integer('ttlMs', 1000, 86_400_000), tasks: cache.texts('tasks', new RegExp(`^(${MODEL_TASK_CLASSES.join('|')})$`), 'task classes') as ModelTaskClass[] } } : {}),
-    defaults,
+    defaults: settingsAt(reader, 'defaults'),
+    tenants: Object.fromEntries(single.keys().map((id) => [id, settingsAt(single, id)])),
   };
   reader.settle('model gateway configuration');
   return config;

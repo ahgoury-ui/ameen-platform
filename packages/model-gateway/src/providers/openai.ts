@@ -1,7 +1,8 @@
 /** The chat-completions format: hosted services, on-prem servers and Azure deployments that speak it. */
 import type { JsonObject, JsonSchema, JsonValue, ModelMessage } from '@ameen/kernel';
 import { badOutput, countOf, listOf, objectOf, textOf } from '../common.js';
-import type { EmbeddingReply, HttpCall, ProviderMapping, ProviderReply, ProviderUsage, RoutedCall, StreamReader } from './types.js';
+import type { EmbeddingReply, HttpCall, ProviderMapping, ProviderReply, RoutedCall, StreamReader } from './types.js';
+import { reported, type ReportedUsage } from './usage.js';
 
 export interface OpenAiOptions {
   /** Header the credential goes in: `Authorization: Bearer`, or `api-key` as Azure expects. */
@@ -74,11 +75,10 @@ function pathOf(options: OpenAiOptions, model: string, operation: string): strin
   return `/openai/deployments/${encodeURIComponent(model)}/${operation}?api-version=${encodeURIComponent(options.azureApiVersion)}`;
 }
 
-function usageOf(value: unknown): { readonly usage?: ProviderUsage } {
+/** An embedding has no output to count. */
+function usageOf(value: unknown, embedding = false): ReportedUsage {
   const usage = objectOf(value);
-  const [inputTokens, outputTokens] = [countOf(usage['prompt_tokens']), countOf(usage['completion_tokens']) ?? 0];
-  const cached = countOf(objectOf(usage['prompt_tokens_details'])['cached_tokens']);
-  return inputTokens === undefined ? {} : { usage: { inputTokens, outputTokens, ...(cached === undefined ? {} : { cachedInputTokens: cached }) } };
+  return reported([usage['prompt_tokens']], embedding ? [] : [usage['completion_tokens']], objectOf(usage['prompt_tokens_details'])['cached_tokens']);
 }
 
 const FINISH: Readonly<Record<string, ProviderReply['finish']>> = { stop: 'stop', length: 'length', tool_calls: 'tool_calls', function_call: 'tool_calls', content_filter: 'filtered' };
@@ -109,7 +109,7 @@ class OpenAiStream implements StreamReader {
   #text = '';
   #finish: ProviderReply['finish'] | undefined;
   #refused = false;
-  #usage: { readonly usage?: ProviderUsage } = {};
+  #usage: ReportedUsage = {};
   readonly #calls = new Map<number, { name: string; arguments: string[] }>();
 
   event(_name: string, data: string): string {
@@ -163,7 +163,7 @@ function readEmbeddings(body: unknown): EmbeddingReply {
   items.forEach((item, position) => {
     vectors[countOf(item['index']) ?? position] = listOf(item['embedding']) as readonly number[];
   });
-  return { vectors, ...usageOf(objectOf(body)['usage']) };
+  return { vectors, ...usageOf(objectOf(body)['usage'], true) };
 }
 
 export function openAiMapping(options: OpenAiOptions): ProviderMapping {

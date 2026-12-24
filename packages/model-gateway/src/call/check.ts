@@ -39,6 +39,7 @@ function checkTools(request: ModelRequest): void {
     checkText(tool.description, 'a tool description');
     if (tool.name === '' || tool.name.length > MAX_NAME) throw invalid('a tool name is empty or too long');
     canonicalJson(tool.parameters);
+    for (const field of [...(tool.personalFields ?? []), ...(tool.plainFields ?? [])]) checkText(field, 'the name of a field');
   }
   const choice = request.toolChoice;
   if (choice === undefined || choice === 'auto' || choice === 'none') return;

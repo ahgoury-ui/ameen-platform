@@ -25,7 +25,7 @@ export interface Budget {
 export const DECISION_BUDGET = 100_000;
 /** A list in a request longer than this is not searched: the comparison is unknown. */
 const MAX_FACT_LIST = 64;
-/** A text in a request longer than this is not searched either. */
+/** A text in a request longer than this is not compared by any operator: the comparison is unknown. */
 const MAX_FACT_TEXT = 4096;
 
 function spend(budget: Budget, units = 1): void {
@@ -43,7 +43,7 @@ function spend(budget: Budget, units = 1): void {
  * Fields with a fixed text type are always compared as texts.
  */
 function equal(kind: FieldKind, fact: unknown, value: unknown): Truth {
-  if (!isPrimitive(fact)) return undefined;
+  if (!isPrimitive(fact) || (typeof fact === 'string' && fact.length > MAX_FACT_TEXT)) return undefined;
   if (typeof value === 'boolean' || typeof fact === 'boolean') return typeof value === typeof fact ? fact === value : undefined;
   const numericField = kind === 'decimal' || kind === 'number';
   const right = numericField || kind === 'dynamic' ? parseDecimal(value as string | number) : undefined;
@@ -59,6 +59,7 @@ function order(kind: FieldKind, fact: unknown, value: unknown): number | undefin
     const rank = ordered.indexOf(fact as string);
     return rank < 0 ? undefined : Math.sign(rank - ordered.indexOf(value as string));
   }
+  if (typeof fact === 'string' && fact.length > MAX_FACT_TEXT) return undefined;
   if (kind === 'date') return typeof fact !== 'string' ? undefined : fact < (value as string) ? -1 : fact === value ? 0 : 1;
   const [left, right] = [parseDecimal(fact), parseDecimal(value)];
   return left && right ? compareDecimal(left, right) : undefined;

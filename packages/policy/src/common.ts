@@ -34,8 +34,8 @@ export const iso = (ms: number): string => new Date(ms).toISOString();
  * The actor a principal is in the record. The person behind it, as the identity module set it,
  * goes with it; what a caller says about whom it acts for is used only where no such person is known.
  */
-export function actorOf(principal: Principal, onBehalfOf?: { readonly kind: ActorRef['kind']; readonly id: string }): ActorRef {
-  const behind = principal.responsible ?? onBehalfOf;
+export function actorOf(principal: Principal): ActorRef {
+  const behind = principal.responsible;
   return behind === undefined ? { kind: principal.kind, id: principal.id } : { kind: principal.kind, id: principal.id, onBehalfOf: { kind: behind.kind, id: behind.id } };
 }
 

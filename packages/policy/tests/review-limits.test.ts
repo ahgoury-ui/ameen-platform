@@ -99,3 +99,35 @@ test('one request id is one request only for the same customer, session, actor, 
     assert.equal((await decide(f, { ...same, ...other })).effect, 'deny', `${JSON.stringify(other)} is another request and finds the limit full`);
   }
 });
+
+test('a quantity below zero cannot be counted by any limit, with a total or without, and never lowers a later total', async () => {
+  const f = fixture();
+  const ceiling: Limit = { id: 'c', kind: 'ceiling', actions: ['*'], max: '5000' } as Limit;
+  await activateFirst(f, withLimits([ceiling, velocity('v', { maxCount: 100 })]));
+  const negative = await decide(f, { args: { total: '-100000', currency: 'AED' } });
+  assert.deepEqual([negative.effect, codes(negative).sort()], ['deny', ['c:limit_unevaluable', 'v:limit_unevaluable']]);
+  await activateByApproval(f, withLimits([velocity('v', { maxCount: 100, maxTotal: '1000' })], 'v2'));
+  assert.equal((await decide(f, { args: { total: '900' } })).effect, 'allow');
+  const second = await decide(f, { args: { total: '900.01' } });
+  assert.deepEqual([second.effect, codes(second)], ['deny', ['v:limit_velocity_exceeded']], 'the negative request left nothing behind to make room');
+});
+
+test('an entry below zero that is in a counter all the same makes its total unevaluable', async () => {
+  const f = fixture();
+  await activateFirst(f, withLimits([velocity('v', { maxCount: 100, maxTotal: '1000' })]));
+  const key = await counterKey(f);
+  await f.storage.kv.set(f.shop, VELOCITY_NAMESPACE, key, { entries: [{ at: f.clock.now(), ref: 'earlier', amount: '-100000' }] });
+  const blocked = await decide(f, { args: { total: '900' } });
+  assert.deepEqual([blocked.effect, codes(blocked)], ['deny', ['v:limit_unevaluable']]);
+});
+
+test('a total in one unit is not evaluated over counted requests in another', async () => {
+  const f = fixture();
+  await activateFirst(f, withLimits([velocity('v', { maxCount: 100 })]));
+  assert.equal((await decide(f, { args: { total: { value: '5', currency: 'USD' } } })).effect, 'allow');
+  await activateByApproval(f, withLimits([velocity('v', { maxCount: 100, maxTotal: '1000', currency: 'AED' })], 'v2'));
+  const blocked = await decide(f, { args: { total: { value: '1', currency: 'AED' } } });
+  assert.deepEqual([blocked.effect, codes(blocked)], ['deny', ['v:limit_unevaluable']], 'the 5 USD counted before cannot be added to a total in AED');
+  f.clock.advance(3_600_001);
+  assert.equal((await decide(f, { args: { total: { value: '1', currency: 'AED' } } })).effect, 'allow');
+});

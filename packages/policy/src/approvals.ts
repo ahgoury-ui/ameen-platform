@@ -67,6 +67,14 @@ export interface ChangeKind {
    * itself as something else. Throws `validation_failed` for content that is not a change of this kind.
    */
   subjectOf(payload: JsonObject): string;
+  /**
+   * Makes the change. **It must be conditional on the state the change was approved against**: the
+   * content names what it replaces (a version, a digest), and `apply` writes only if that is still
+   * in force, by compare-and-set, and throws otherwise. Approvals cannot enforce this for a kind:
+   * an application that takes long is taken to have been interrupted after `applyStuckMs`, another
+   * change may then be applied, and the first may still finish. Only a conditional write keeps the
+   * late one from replacing the newer. A late finish is recorded as `approval.applied_late`.
+   */
   apply(scope: TenantScope, change: AppliedChange): Promise<void>;
 }
 
@@ -85,10 +93,8 @@ export interface SubmitInput {
   readonly subject?: string;
   readonly payload: JsonObject;
   readonly reason: string;
-  /** A member of staff, or a credential a member of staff answers for (`Principal.responsible`). */
+  /** A member of staff, or a credential a member of staff answers for (`Principal.responsible`). Who the maker acts for is read from here and from nowhere else. */
   readonly maker: Principal;
-  /** One more person who cannot approve. It only adds: it never stands in for the person behind the maker. */
-  readonly onBehalfOf?: { readonly kind: ActorRef['kind']; readonly id: string };
 }
 
 export interface Approvals {
@@ -196,7 +202,7 @@ async function submit(context: Context, scope: TenantScope, input: SubmitInput):
   const { deps } = context;
   const kind = kindOf(context, input.kind);
   await deps.identity.authorize(scope, input.maker, kind.proposePermission);
-  const maker = actorOf(input.maker, input.onBehalfOf);
+  const maker = actorOf(input.maker);
   if (!hasPerson(input.maker)) {
     // Two people are required, so the first must be one: a credential nobody answers for cannot stand in for a person.
     await recordQuietly(deps, scope, 'approval.refused', maker, `kind:${kind.kind}`, { kind: kind.kind, reason: 'maker_without_person' });
@@ -216,7 +222,7 @@ async function submit(context: Context, scope: TenantScope, input: SubmitInput):
     payloadDigest: digestOf(deps.crypto, input.payload),
     reason: checkedText(input.reason, 'reason', 1, 2000),
     maker,
-    persons: [...new Set([...personsOf(input.maker), ...(input.onBehalfOf ? [input.onBehalfOf.id] : [])])],
+    persons: [...new Set(personsOf(input.maker))],
     status: 'pending',
     createdAt: iso(now),
     expiresAt: iso(now + context.pendingMs),
@@ -287,7 +293,11 @@ async function apply(context: Context, scope: TenantScope, id: string, input: { 
     await write(context, scope, { ...applying, status: 'failed', failure }, version + 1).catch(() => undefined);
     throw error;
   }
-  const applied = await write(context, scope, { ...applying, status: 'applied', appliedAt: iso(deps.clock.now()) }, version + 1);
+  const applied = await write(context, scope, { ...applying, status: 'applied', appliedAt: iso(deps.clock.now()) }, version + 1).catch(async (error: unknown) => {
+    // The change was made, but its request was meanwhile marked as interrupted: say that it did take effect after all.
+    if (isConflict(error)) await recordQuietly(deps, scope, 'approval.applied_late', by, `change:${id}`, { ...facts, status: (await read(context, scope, id).catch(() => undefined))?.change.status ?? 'unknown' });
+    throw error;
+  });
   await record(deps, scope, 'approval.applied', by, `change:${id}`, facts);
   return applied;
 }

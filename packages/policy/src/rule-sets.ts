@@ -51,7 +51,7 @@ export interface RuleSets {
   list(scope: TenantScope, options?: { readonly limit?: number; readonly cursor?: string }): Promise<{ readonly items: readonly Omit<StoredRuleSet, 'content'>[]; readonly cursor?: string }>;
   active(scope: TenantScope): Promise<ActiveRuleSet | undefined>;
   /** Asks for a stored version to become the active one. It becomes so when someone else approves and the change is applied. */
-  requestActivation(scope: TenantScope, input: { readonly version: string; readonly reason: string; readonly maker: Principal; readonly onBehalfOf?: { readonly kind: ActorRef['kind']; readonly id: string } }): Promise<ChangeRequest>;
+  requestActivation(scope: TenantScope, input: { readonly version: string; readonly reason: string; readonly maker: Principal }): Promise<ChangeRequest>;
   /** Activates a tenant's first rule set without a second person. Refused once any rule set is or was active. */
   bootstrap(scope: TenantScope, version: string, by: Principal): Promise<ActiveRuleSet>;
   /** The active rule set, validated and checked against the pointer's digest. `unavailable` when there is none or it cannot be trusted. */
@@ -192,13 +192,13 @@ export function createRuleSets(deps: PolicyDeps, approvals: ApprovalInternals): 
       return { items: page.items.map((item) => summary(item.value as unknown as StoredRuleSet)), ...(page.cursor === undefined ? {} : { cursor: page.cursor }) };
     },
     active: async (scope) => (await storage.kv.get<JsonObject>(scope, ACTIVE_NAMESPACE, ACTIVE_KEY))?.value as unknown as ActiveRuleSet | undefined,
-    async requestActivation(scope, { version, reason, maker, onBehalfOf }) {
+    async requestActivation(scope, { version, reason, maker }) {
       const { digest } = await stored(context, scope, version);
       await verified(context, scope, version, digest);
       const active = (await storage.kv.get<JsonObject>(scope, ACTIVE_NAMESPACE, ACTIVE_KEY))?.value as unknown as ActiveRuleSet | undefined;
       // What is approved is "this version in place of that one": the request holds both, under one digest.
       const replaces = active ? { version: active.version, digest: active.digest } : null;
-      return approvals.submit(scope, { kind: ACTIVATE_KIND, payload: { version, digest, replaces }, reason, maker, ...(onBehalfOf ? { onBehalfOf } : {}) });
+      return approvals.submit(scope, { kind: ACTIVATE_KIND, payload: { version, digest, replaces }, reason, maker });
     },
     async bootstrap(scope, version, by) {
       await deps.identity.authorize(scope, by, 'policy.approve');

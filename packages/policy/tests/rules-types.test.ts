@@ -108,3 +108,17 @@ test('a request that would need more work than one decision may take is refused,
   assert.throws(() => evaluateRules(loaded, request({ args: { x: Array.from({ length: 64 }, (_, i) => `v${i}`) } }), START), RangeError);
   assert.equal(evaluateRules(loaded, request({ args: { x: ['a'] } }), START).effect, 'deny');
 });
+
+test('a text in a request beyond the bound is compared by no operator: unknown, under both effects', () => {
+  const long = 'a'.repeat(100_000);
+  const within = 'a'.repeat(4096);
+  const operators: [string, JsonValue][] = [['eq', 'b'], ['neq', 'b'], ['in', ['b', 'c']], ['not_in', ['b', 'c']], ['gt', '5'], ['gte', 5], ['lt', 5], ['lte', '5'], ['between', [1, 10]], ['starts_with', 'a'], ['ends_with', 'a'], ['contains', 'a']];
+  for (const [op, operand] of operators) {
+    assert.equal(evaluateCondition(cmp(op, operand), factsFor(long)), undefined, `${op} against 100000 characters`);
+    assert.equal(evaluateRules(loadRuleSet(ruleSet(cmp(op, operand), 'allow', false)), request({ args: { x: long } }), START).effect, 'deny', `allow when ${op}: does not apply`);
+    assert.equal(evaluateRules(loadRuleSet(ruleSet(cmp(op, operand), 'deny', true)), request({ args: { x: long } }), START).effect, 'deny', `deny when ${op}: applies`);
+  }
+  assert.equal(evaluateCondition(cmp('neq', 'b'), factsFor(within)), true, 'a text of 4096 characters is still compared');
+  assert.equal(evaluateCondition(cmp('eq', within), factsFor(within)), true);
+  assert.equal(evaluateCondition(cmp('exists', true), factsFor(long)), true, 'that it is there can still be said');
+});

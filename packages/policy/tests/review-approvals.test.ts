@@ -39,10 +39,15 @@ test('a change made with an API key cannot be approved by the person who issued 
 
 test('the person behind a credential is who the platform says, whatever the submitter says', async () => {
   const w = world();
-  const change = await w.approvals.submit(w.shop, { kind: KIND, payload: { greeting: 'x' }, reason: 'r', maker: behind('api-key:K1', ALICE), onBehalfOf: { kind: 'staff', id: 'staff-carol' } });
-  assert.equal(change.maker.onBehalfOf?.id, 'staff-alice', 'the record names the person the platform knows');
-  for (const person of [ALICE, CAROL]) assert.equal(reasonOf(await rejectsWith(w.approvals.decide(w.shop, change.id, { checker: person, approve: true }), 'forbidden')), 'self_approval', person.id);
-  assert.equal((await w.approvals.decide(w.shop, change.id, { checker: BOB, approve: true })).status, 'approved');
+  const change = await w.approvals.submit(w.shop, { kind: KIND, payload: { greeting: 'x' }, reason: 'r', maker: behind('api-key:K1', ALICE), onBehalfOf: { kind: 'staff', id: 'staff-carol' } } as never);
+  assert.deepEqual([change.maker.onBehalfOf?.id, change.persons], ['staff-alice', ['api-key:K1', 'staff-alice']], 'the record names the person the platform knows, and nobody else');
+  assert.equal(reasonOf(await rejectsWith(w.approvals.decide(w.shop, change.id, { checker: ALICE, approve: true }), 'forbidden')), 'self_approval');
+  // Naming someone is not a way to shut them out as checker either.
+  assert.equal((await w.approvals.decide(w.shop, change.id, { checker: CAROL, approve: true })).status, 'approved');
+  // A member of staff asks in their own name: what they add about acting for someone reaches neither the request nor the ledger.
+  const own = await w.approvals.submit(w.shop, { kind: KIND, payload: { greeting: 'y' }, reason: 'r', maker: ALICE, onBehalfOf: { kind: 'staff', id: 'staff-bob' } } as never);
+  assert.deepEqual([own.maker, w.ledger.last('approval.submitted').actor], [{ kind: 'staff', id: 'staff-alice' }, { kind: 'staff', id: 'staff-alice' }]);
+  assert.equal((await w.approvals.decide(w.shop, own.id, { checker: BOB, approve: true })).status, 'approved');
 });
 
 test('the comparison goes both ways: a checker who stands behind the maker, or behind whom the maker stands', async () => {
@@ -185,4 +190,38 @@ test('an application that was interrupted is found and marked failed; it is not 
   assert.equal(w.ledger.last('approval.apply_failed').data['failure'], 'interrupted');
   assert.deepEqual(w.applied, []);
   await rejectsWith(w.approvals.apply(w.shop, change.id, { by: ALICE }), 'conflict');
+});
+
+test('a request whose stored subject no longer fits its content is not applied', async () => {
+  const w = world();
+  const change = await submit(w, ALICE);
+  await w.approvals.decide(w.shop, change.id, { checker: BOB, approve: true });
+  // The content and its digest are untouched; only what the request says it is about was changed.
+  (w.storage.document('demo-shop', CHANGES, change.id)?.value as { subject: string }).subject = 'settings:harmless';
+  await rejectsWith(w.approvals.apply(w.shop, change.id, { by: ALICE }), 'integrity_failed');
+  assert.deepEqual(w.applied, []);
+});
+
+test('an application that outlasts its takeover and finishes after all is recorded as having taken effect late', async () => {
+  const f = fixture();
+  let release: () => void = () => undefined;
+  const gate = new Promise<void>((resolve) => void (release = resolve));
+  const applied: string[] = [];
+  f.approvals.register({ kind: KIND, proposePermission: 'config.propose', approvePermission: 'config.approve', breakGlass: false, subjectOf: () => 'settings:greeting', apply: async (_scope, change) => {
+    if (applied.length === 0) await gate;
+    applied.push(change.id);
+  } });
+  const slow = await submit(f, ALICE);
+  await f.approvals.decide(f.shop, slow.id, { checker: BOB, approve: true });
+  const first = f.approvals.apply(f.shop, slow.id, { by: ALICE }).then(() => 'applied', (error: { code?: string }) => String(error.code));
+  for (let n = 0; n < 50; n += 1) await new Promise((resolve) => setImmediate(resolve));
+  f.clock.advance(16 * MINUTE);
+  await rejectsWith(f.approvals.apply(f.shop, slow.id, { by: ALICE }), 'conflict');
+  assert.equal((await f.approvals.get(f.shop, slow.id))?.status, 'failed');
+  release();
+  assert.equal(await first, 'conflict');
+  assert.deepEqual(applied, [slow.id], 'the slow application did make its change');
+  const late = f.ledger.last('approval.applied_late');
+  assert.deepEqual([late.subject, late.data['id'], late.data['status']], [`change:${slow.id}`, slow.id, 'failed']);
+  assert.ok(!f.ledger.entries.some((entry) => entry.type === 'approval.applied'));
 });

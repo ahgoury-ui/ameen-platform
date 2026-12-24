@@ -112,12 +112,12 @@ async function change<T>(deps: VelocityDeps, scope: TenantScope, key: string, wi
   throw unavailable('a velocity counter is changing too fast to be read reliably');
 }
 
-/** The total of the counted requests with this one, or `undefined` when one of them cannot be added: it has no quantity, or one in another unit. */
+/** The total of the counted requests with this one, or `undefined` when one of them cannot be added: it has no quantity, a negative one, or one in another unit. */
 function totalOf(limit: VelocityLimit, live: readonly LogEntry[], amount: Decimal): Decimal | undefined {
   let total = amount;
   for (const entry of live) {
     const counted = parseDecimal(entry.amount);
-    if (!counted || (limit.currency !== undefined && entry.currency !== limit.currency)) return undefined;
+    if (!counted || compareDecimal(counted, ZERO) < 0 || (limit.currency !== undefined && entry.currency !== limit.currency)) return undefined;
     total = addDecimal(total, counted);
   }
   return total;
@@ -134,6 +134,8 @@ function reserve(deps: VelocityDeps, scope: TenantScope, limit: VelocityLimit, k
   const max = limit.maxTotal === undefined ? undefined : (parseDecimal(limit.maxTotal) as Decimal);
   const amount = quantityFor(limit, place.quantity);
   const own = parseDecimal(place.quantity.value);
+  // A quantity below zero is not something a limit can count: it is refused here, for a limit with a total and for one without.
+  if (own && compareDecimal(own, ZERO) < 0) return Promise.resolve('unevaluable');
   return change<Reservation>(deps, scope, key, limit.windowSeconds * 1000, (live) => {
     if (live.some((entry) => entry.ref === place.ref)) return { result: 'already_counted' };
     if (live.length + 1 > limit.maxCount) return { result: 'exceeded' };

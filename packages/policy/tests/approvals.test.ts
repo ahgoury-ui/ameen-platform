@@ -20,8 +20,8 @@ function world(overrides: Parameters<typeof fixture>[0] = {}): World {
   return { ...f, applied };
 }
 
-const submit = (w: World, maker: Principal = ALICE, payload: JsonObject = { greeting: 'hello' }, onBehalfOf?: { kind: 'staff'; id: string }): Promise<ChangeRequest> =>
-  w.approvals.submit(w.shop, { kind: KIND, payload, reason: 'new wording', maker, ...(onBehalfOf ? { onBehalfOf } : {}) });
+const submit = (w: World, maker: Principal = ALICE, payload: JsonObject = { greeting: 'hello' }): Promise<ChangeRequest> =>
+  w.approvals.submit(w.shop, { kind: KIND, payload, reason: 'new wording', maker });
 
 test('a change waits; a second person approves it; then it is applied, once, with the content that was asked', async () => {
   const w = world();

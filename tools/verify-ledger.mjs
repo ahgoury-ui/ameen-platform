@@ -14,7 +14,6 @@
  * Exit code: 0 verified, 1 not verified, 2 the check could not be made.
  */
 import { createReadStream, readFileSync } from 'node:fs';
-import { createInterface } from 'node:readline';
 import { parseArgs } from 'node:util';
 import { ExportVerifier } from '@ameen/trust';
 
@@ -88,7 +87,15 @@ try {
 }
 
 try {
-  for await (const line of createInterface({ input: createReadStream(file, 'utf8'), crlfDelay: Infinity })) verifier?.line(line);
+  // Lines end with a line feed and nothing else. U+2028 and U+2029, which some line readers also
+  // split on, may stand inside a JSON text.
+  let rest = '';
+  for await (const chunk of createReadStream(file, 'utf8')) {
+    const lines = (rest + chunk).split('\n');
+    rest = lines.pop() ?? '';
+    for (const line of lines) verifier?.line(line);
+  }
+  if (rest !== '') verifier?.line(rest);
 } catch (error) {
   unusable(`cannot check ${file}: ${error instanceof Error ? error.message : String(error)}`);
 }

@@ -32,9 +32,9 @@ Signatures name their algorithm and key id in the same way (decision 0011).
 
 The storage port has no transaction across calls, but `events.append` takes `expectedSequence`. A writer links its records to the end it knows and appends with that sequence. If another writer got in first, the store answers `conflict`; the writer reads the new end, links again and repeats, up to twelve times, then fails with `unavailable`. Inside one process, appends to one ledger are queued, so they do not contend with each other. A fork is impossible: of two appends that name the same predecessor, the store accepts one.
 
-A writer remembers the end of each chain it writes to. It forgets it on any failed append. An export never relies on it: it reads the end from the store, because another node may have written since.
+A writer remembers the end of each chain it writes to, and reads it again after any failed append. An export never relies on what is remembered: it reads the end from the store, because another node may have written since.
 
-Before a chain is continued from an end read from the store, that end is checked against its own hash. A chain whose stored end is damaged is not extended (`integrity_failed`): new records on top would bury the damage under a valid-looking link.
+Before a chain is continued from an end read from the store, that end is checked against its own hash, against the checkpoint remembered beside the stream, and against the furthest end this process has itself seen (decision 0014). A chain that fails one of these is not extended (`integrity_failed`): new records on top would bury the damage under a valid-looking link.
 
 The caller of `append` gets the sequence and hash of its own record, also when many are written at once.
 
@@ -49,5 +49,5 @@ The caller of `append` gets the sequence and hash of its own record, also when m
 ## Limits
 
 - Appends are at least once. If the store reports that it does not know whether an append took effect, the caller's retry may write the entry twice.
-- A receipt is written to the chain first and to its index second. A crash between the two leaves a receipt that is on the chain, verifies, and is not found by `getReceipt`.
-- Between two checkpoints the records are protected by the chain only: whoever can rewrite the database can replace the records after the last checkpoint, and the next checkpoint would sign for them. `checkpointEvery` (default 100 records) bounds that window; the server should also write a checkpoint on a timer.
+- Receipts are the exception: an id is written once (decision 0011).
+- Between two checkpoints the records are protected by the chain only: whoever can rewrite the database can replace the records after the last checkpoint, and the next checkpoint would sign for them. The window is at most `maxUnsigned` records, and that bound holds only while the checkpoints and the witness are themselves in place: decision 0014 says what someone who can also delete those can do, and what would close it.

@@ -6,11 +6,12 @@ Date: 2026-12-24. Work package: WP03.
 
 A ledger loses records only from the front, and only through `ledger.purge(scope, { before })`:
 
-1. Find the longest run of records from the first retained one that were all written before `before`. Every record passed is checked against its hash and its predecessor. **A ledger that does not verify is not purged** (`integrity_failed`): a purge must not carry damage out of sight.
-2. Append a `purge` record and a checkpoint, together. The purge record holds a signed statement: `{ ledger, through, anchor, reason, purgedAt }`, where `through` is the last sequence to be removed and `anchor` its hash; the message is `"ameen.ledger-purge-v1\n" + canonicalJson(statement)`.
-3. Only then call `events.trim`. Receipt index entries of removed receipts are deleted afterwards; one that is left behind by a crash is removed when it is next looked up.
+1. Verify the whole stored ledger, exactly as `ledger.verify` does: every retained record and link, the genesis digest or the signed purge that accounts for the start, every signature, and the remembered checkpoint. **A ledger with any finding is not purged** (`integrity_failed`, reported through `onIntegrityFailure`): a purge must not carry damage out of sight and sign for what is left. This costs a read of the whole ledger per purge, once a day by default; the first version checked only the records it was about to remove, which let a purge hide a deleted front or a rewritten ledger.
+2. Find the longest run of records from the first retained one that were all written before `before`.
+3. Append a `purge` record and a checkpoint, together, and remember that checkpoint as the witness. The purge record holds a signed statement: `{ ledger, through, anchor, reason, purgedAt }`, where `through` is the last sequence to be removed and `anchor` its hash; the message is `"ameen.ledger-purge-v1\n" + canonicalJson(statement)`.
+4. Only then call `events.trim`. Receipt index entries of removed receipts are deleted afterwards; one that is left behind by a crash points at a record that is gone, answers "none", and is replaced when the id is used again.
 
-What remains: every record after `through`, which includes the purge statement and its checkpoint. Sequences do not change. If the signer fails, nothing is removed. If the process stops between steps 2 and 3, the next purge starts again from the same front; the unused statement is harmless.
+What remains: every record after `through`, which includes the purge statement and its checkpoint. Sequences do not change. If the signer fails, nothing is removed. If the process stops between steps 3 and 4, or storing the statement or the witness fails, nothing was removed; the next purge starts again from the same front, and an unused statement is harmless.
 
 ## How the verifier tells a purge from a deletion
 
@@ -34,8 +35,9 @@ Why: the event log is append-only, and the alternative (bodies stored outside th
 What makes this tolerable:
 
 - The ledger is designed to hold identifiers and digests, not content: receipts carry digests of arguments and results (kernel contract), audit entries carry ids.
-- Trust's own entries about a person name them by `H("ameen.subject-v1\n" + tenantId + "\n" + subjectId)` only (consent given, withdrawn, refused), and data-subject requests are named by request id. This is a pseudonym, not anonymity: whoever knows an id can compute the digest.
-- An erasure's outcome states, per source, what was erased and what was kept and why. For the ledger: kept as evidence until the retention schedule removes it.
+- Trust's own entries never carry a customer's identifier. The person a consent entry is about is named by `H("ameen.subject-v1\n" + tenantId + "\n" + subjectId)`; an actor of kind `customer`, and a customer an actor acts for (`onBehalfOf`), is recorded as `subject:<alg>:<that digest>` in the entries of consent and of data-subject requests; requests are named by request id. Staff, agents and services are named as given. This is a pseudonym, not anonymity: whoever knows an id can compute the digest.
+- That holds for the entries trust writes. A receipt is signed over the body the caller gave, so its `actor` and `confirmedBy` are what the kernel contract says and the caller wrote; entries appended by other packages carry the actor they pass. An access request finds a person's records by identifier and by pseudonym.
+- An erasure's outcome states, per source, what was erased, and for a source that keeps its data how many items it holds and why. For the ledger: kept as evidence until the retention schedule removes it. For the requests register itself: the request, with the person's identifier and its notes, is kept as the record that it was answered, until the retention rule for `requests` removes it.
 - A receipt's `actor` is what the caller wrote. Callers should use the tenant's customer identifier, never a name, an address or a number that identifies a person outside the tenant.
 
 Left for WP16: sealing record bodies with a key per tenant, so that destroying the key makes a whole ledger unreadable.
@@ -44,7 +46,7 @@ Left for WP16: sealing record bodies with a key per tenant, so that destroying t
 
 A schedule per tenant maps target names to days. Without a schedule, and for a target without a rule, nothing is removed: keeping is the safe default. Targets: `consent` (records of withdrawn consent), `requests` (closed requests), `jobs` (finished jobs), `ledger`, and what other packages register. A run applies each rule, the ledger last, and then appends `retention.purged` with the counts and the failures; a target that fails does not stop the others.
 
-The purge runs as a job on the queue `trust.purge`: `schedulePurge` enqueues one per tenant and day, and `handlePurgeJob` runs the schedule, enqueues the next day's job and then completes its own, so a crash in between loses nothing. A run with failures is retried after an hour. Leasing jobs across tenants and starting the first job for a tenant belong to the server (WP09).
+The purge runs as a job on the queue `trust.purge`: `schedulePurge` enqueues one per tenant and interval (a day by default, a minute at least; the job's key is the interval its time falls in, so a shorter interval still gets its next job), and `handlePurgeJob` runs the schedule, enqueues the next job and then completes its own, so a crash in between loses nothing. A run with failures is retried after an hour. Leasing jobs across tenants and starting the first job for a tenant belong to the server (WP09).
 
 ## Finished jobs: a kernel and store change
 

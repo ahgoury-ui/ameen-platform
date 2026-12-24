@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { test, type TestContext } from 'node:test';
 import { createManualClock, cryptoRegistry, platformScope, tenantScope, type ManualClock, type StoragePort } from '@ameen/kernel';
 import { MemoryStore, SqliteStore, type StoreAdapter } from '@ameen/store';
@@ -120,3 +121,40 @@ for (const [name, open] of Object.entries(ADAPTERS)) {
     assert.equal(exported.purges, 1);
   });
 }
+
+test('sqlite: a ledger cut short in the database is not continued, exported or purged, and still fails to verify afterwards', async (t) => {
+  const clock = createManualClock(START);
+  const directory = mkdtempSync(join(tmpdir(), 'ameen-trust-'));
+  const path = join(directory, 'store.db');
+  const store = new SqliteStore({ path, clock, durable: false });
+  await store.platform.migrate(platformScope());
+  t.after(async () => {
+    await store.platform.close(platformScope());
+    rmSync(directory, { recursive: true, force: true, maxRetries: 5 });
+  });
+  const signer = createLocalSigner([cryptoRegistry.generateSigningKeyPair('ed25519', { kid: 'ledger-2026' }).privateKey]);
+  const reported: string[] = [];
+  const open = (): Trust => createTrust({ storage: store.storage, signer, clock, checkpointEvery: 5, onIntegrityFailure: (ledger) => void reported.push(ledger) });
+  const scope = tenantScope('demo-shop');
+  const add = (trust: Trust, n: number) => trust.ledger.append(scope, { type: 'orders.rule.changed', actor: STAFF, subject: `rule:${n}`, data: { n }, occurredAt: iso(START) });
+  const running = open();
+  for (let n = 1; n <= 12; n += 1) await add(running, n);
+  assert.deepEqual((await running.ledger.verify(scope)).findings, []);
+
+  // Someone with the database removes everything after record 3 and tells the store that this is the end.
+  const database = new DatabaseSync(path);
+  database.exec("DELETE FROM events WHERE stream = 'trust.ledger' AND sequence > 3; UPDATE event_streams SET last_sequence = 3 WHERE stream = 'trust.ledger';");
+  database.close();
+
+  const codes = async (trust: Trust): Promise<string[]> => (await trust.ledger.verify(scope)).findings.map((finding) => finding.code);
+  for (const trust of [running, open()]) {
+    assert.deepEqual(await codes(trust), ['truncated']);
+    // Two ordinary appends would reach the next automatic checkpoint.
+    for (const n of [13, 14]) await assert.rejects(add(trust, n), { code: 'integrity_failed' });
+    await assert.rejects(exportOf(trust, 'demo-shop'), { code: 'integrity_failed' });
+    await assert.rejects(trust.ledger.purge(scope, { before: iso(START + DAY) }), { code: 'integrity_failed' });
+    const after = await trust.ledger.verify(scope);
+    assert.deepEqual([after.ok, after.lastSequence, after.findings.map((finding) => finding.code)], [false, 3, ['truncated']]);
+  }
+  assert.ok(reported.length >= 8 && reported.every((ledger) => ledger === 'tenant/demo-shop'));
+});

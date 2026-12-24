@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ErrorCodes, PlatformError } from '@ameen/kernel';
-import { PURGE_QUEUE, verifyLedgerExport, type RetentionTarget } from '../src/index.js';
+import { PURGE_QUEUE, createRetention, verifyLedgerExport, type RetentionTarget } from '../src/index.js';
 import { DAY, STAFF, START, appendEntries, executedReceipt, exportText, fixture, rejectsWith } from './helpers.js';
 
 const iso = (ms: number): string => new Date(ms).toISOString();
@@ -88,4 +88,30 @@ test('the purge job runs the schedule, queues the next day and is settled; a fai
   const [next] = await f.storage.jobs.lease(f.shop, PURGE_QUEUE, LEASE);
   assert.equal(next?.runAt, iso(START + 3_600_000 + DAY));
   await rejectsWith(() => f.retention.handlePurgeJob(f.shop, { ...(next as object), queue: 'mail' } as never), ErrorCodes.VALIDATION_FAILED);
+});
+
+test('the purge goes on with an interval shorter than a day, and the next job is queued before this one is settled', async () => {
+  const f = await fixture();
+  const HOURS_6 = 6 * 3_600_000;
+  const retention = createRetention({ storage: f.storage, ledger: f.ledger, targets: [], clock: f.clock, intervalMs: HOURS_6 });
+  await retention.setSchedule(f.shop, {}, STAFF);
+  await retention.schedulePurge(f.shop);
+  for (let round = 1; round <= 5; round += 1) {
+    const [job] = await f.storage.jobs.lease(f.shop, PURGE_QUEUE, LEASE);
+    assert.ok(job, `a purge job is due in round ${round}`);
+    await retention.handlePurgeJob(f.shop, job);
+    assert.deepEqual(await f.storage.jobs.lease(f.shop, PURGE_QUEUE, LEASE), [], 'one job per interval');
+    f.clock.advance(HOURS_6);
+  }
+
+  // Settling the job fails: the next one is queued already, so the chain of jobs does not end here.
+  const [job] = await f.storage.jobs.lease(f.shop, PURGE_QUEUE, LEASE);
+  f.storage.failNext = { call: 'jobs.complete', error: new PlatformError(ErrorCodes.UNAVAILABLE) };
+  await rejectsWith(() => retention.handlePurgeJob(f.shop, job as never), ErrorCodes.UNAVAILABLE);
+  const queued = [...f.storage.partition('demo-shop').jobs.values()].filter((stored) => stored.queue === PURGE_QUEUE && stored.status === 'queued');
+  assert.deepEqual(queued.map((stored) => stored.runAt), [iso(START + 6 * HOURS_6)]);
+
+  for (const intervalMs of [0, 59_999, 1.5 * HOURS_6 + 0.5, Number.NaN]) {
+    assert.throws(() => createRetention({ storage: f.storage, ledger: f.ledger, targets: [], intervalMs }), { code: ErrorCodes.VALIDATION_FAILED }, String(intervalMs));
+  }
 });

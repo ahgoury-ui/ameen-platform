@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ErrorCodes, PlatformError, canonicalJson, cryptoRegistry } from '@ameen/kernel';
 import type { DataSubjectSource, LedgerRecord } from '../src/index.js';
-import { DAY, STAFF, START, executedReceipt, fixture, rejectsWith, type Fixture } from './helpers.js';
+import { DAY, STAFF, START, executedReceipt, fixture, rejectsWith, secondNode, type Fixture } from './helpers.js';
 
 const iso = (ms: number): string => new Date(ms).toISOString();
 const OPEN = { subjectId: 'cust-7', type: 'access', channel: 'web', actor: STAFF } as const;
@@ -67,7 +67,8 @@ test('an access request collects from every source, hands the data to the caller
 
   const request = await f.requests.open(f.shop, OPEN);
   const { request: done, data } = await f.requests.fulfil(f.shop, request.id, { actor: STAFF });
-  assert.deepEqual(Object.keys(data ?? {}), ['consent', 'ledger', 'orders']);
+  assert.deepEqual(Object.keys(data ?? {}), ['consent', 'ledger', 'orders', 'requests']);
+  assert.deepEqual((data?.['requests'] as { id: string; subjectId: string }[]).map((held) => [held.id, held.subjectId]), [[request.id, 'cust-7']], 'the register hands over what it holds itself');
   assert.deepEqual(data?.['orders'], [{ order: 'o-1', customer: 'cust-7' }]);
   assert.deepEqual((data?.['consent'] as { purpose: string }[]).map((given) => given.purpose), ['support']);
   const held = data?.['ledger'] as { kind: string; body: { type?: string; id?: string } }[];
@@ -93,8 +94,13 @@ test('an erasure erases where a source can, states what is kept and why, and lea
   assert.deepEqual(done.outcome, {
     sources: {
       consent: { erased: 1 },
-      ledger: { erased: 0, retained: 'ledger records are evidence; they are removed by the retention schedule, not singly' },
+      ledger: { erased: 0, held: 1, retained: 'ledger records are evidence; they are removed by the retention schedule, not singly' },
       orders: { erased: 3 },
+      requests: {
+        erased: 0,
+        held: 1,
+        retained: 'requests are kept, with the identifier of the person and the notes, as the record that they were answered; the retention rule for requests removes them',
+      },
     },
   });
   assert.equal(erased, 3);
@@ -135,4 +141,48 @@ test('requests are assigned, noted, rejected with a reason, and closed ones leav
   f.clock.advance(100 * DAY);
   assert.equal(await f.requests.purgeClosed(f.shop, iso(START + 50 * DAY)), 2);
   assert.deepEqual((await f.requests.list(f.shop)).items.map((item) => item.id), [still.id], 'an open request is never purged');
+});
+
+test('an erasure that fails half way and is repeated states what was really erased, on the request and on the ledger', async () => {
+  let left = 3;
+  let down = true;
+  const orders: DataSubjectSource = { name: 'orders', collect: async () => [], erase: async () => [left, (left = 0)][0] as number };
+  const mail: DataSubjectSource = { name: 'mail', collect: async () => [], erase: async () => (down ? Promise.reject(new PlatformError(ErrorCodes.UNAVAILABLE)) : 1) };
+  const f = await fixture({ sources: [orders, mail] });
+  const request = await f.requests.open(f.shop, { ...OPEN, type: 'erasure' });
+  await rejectsWith(() => f.requests.fulfil(f.shop, request.id, { actor: STAFF }), ErrorCodes.UNAVAILABLE);
+  const open = await f.requests.get(f.shop, request.id);
+  assert.deepEqual([open?.status, open?.erasedSoFar], ['open', { orders: 3 }], 'what is gone is written down although the request is not complete');
+  const failure = (await f.ledger.read(f.shop)).records.at(-1)?.body;
+  assert.deepEqual([failure?.['type'], failure?.['data']], ['dsr.fulfilment_failed', { type: 'erasure', error: 'unavailable', erasedSoFar: { orders: 3 } }]);
+
+  down = false;
+  const { request: done } = await f.requests.fulfil(f.shop, request.id, { actor: STAFF });
+  const sources = done.outcome?.['sources'] as Record<string, unknown>;
+  assert.deepEqual([sources['orders'], sources['mail']], [{ erased: 3 }, { erased: 1 }], 'the second attempt found nothing left in orders, and the outcome still says three');
+  assert.equal(done.erasedSoFar, undefined);
+  const completed = (await f.ledger.read(f.shop)).records.at(-1)?.body['data'] as { sources: Record<string, unknown> };
+  assert.deepEqual(completed.sources['orders'], { erased: 3 });
+});
+
+test('several sweeps at once record each overdue request once, and none of them fails', async () => {
+  const f = await fixture();
+  const ids: string[] = [];
+  for (const subjectId of ['a', 'b', 'c']) ids.push((await f.requests.open(f.shop, { ...OPEN, subjectId })).id);
+  f.clock.advance(31 * DAY);
+  const other = await secondNode(f);
+  const [mine, theirs] = await Promise.all([f.requests.sweepOverdue(f.shop), other.requests.sweepOverdue(f.shop)]);
+  assert.deepEqual([...mine, ...theirs].map((request) => request.id).sort(), [...ids].sort(), 'each request was recorded by exactly one sweep');
+  assert.deepEqual((await types(f)).filter((type) => type === 'dsr.overdue').length, 3);
+  assert.deepEqual(await f.requests.sweepOverdue(f.shop), []);
+  assert.ok((await f.requests.list(f.shop)).items.every((request) => request.overdueRecorded === true && request.overdueClaimedAt === undefined));
+
+  // A sweep that stopped after taking a request on, before recording it: another one takes over, but not at once.
+  const late = await f.requests.open(f.shop, { ...OPEN, subjectId: 'd', receivedAt: iso(START) });
+  f.storage.failNext = { call: 'events.append', error: new PlatformError(ErrorCodes.UNAVAILABLE) };
+  await rejectsWith(() => f.requests.sweepOverdue(f.shop), ErrorCodes.UNAVAILABLE);
+  assert.deepEqual(await other.requests.sweepOverdue(f.shop), [], 'the first sweep may still be at work');
+  f.clock.advance(15 * 60_000);
+  assert.deepEqual((await other.requests.sweepOverdue(f.shop)).map((request) => request.id), [late.id]);
+  assert.deepEqual((await types(f)).filter((type) => type === 'dsr.overdue').length, 4);
 });

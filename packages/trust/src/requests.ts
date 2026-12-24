@@ -9,11 +9,11 @@
 import {
   ErrorCodes,
   PlatformError,
-  canonicalJson,
   cryptoRegistry,
   isPlatformError,
   isoTimestamp,
   systemClock,
+  tenantIdOf,
   type ActorRef,
   type AuditLedgerPort,
   type Clock,
@@ -27,6 +27,10 @@ import {
   type TenantScope,
 } from '@ameen/kernel';
 import { checkActor, checkName, checkText, checkTime, invalid, iso } from './checks.js';
+import { collectFrom, eraseFrom, type DataSubjectSource, type SourceOutcomes } from './fulfilment.js';
+import { recordedActor } from './persons.js';
+
+export type { DataSubjectSource } from './fulfilment.js';
 
 export const REQUESTS = 'trust.requests';
 const DAY_MS = 86_400_000;
@@ -52,6 +56,12 @@ export interface DataSubjectRequest {
   readonly dueAt: IsoTimestamp;
   /** Set once the deadline passed with the request still unanswered; it stays set. */
   readonly overdueSince?: IsoTimestamp;
+  /** True once the ledger holds the `dsr.overdue` entry of this request. */
+  readonly overdueRecorded?: boolean;
+  /** When a sweep took it on itself to record that entry; another sweep leaves the request alone for a while. */
+  readonly overdueClaimedAt?: IsoTimestamp;
+  /** For an erasure that is not completed yet: how many items each source has erased so far. */
+  readonly erasedSoFar?: Readonly<Record<string, number>>;
   readonly assignee?: string;
   readonly notes: readonly RequestNote[];
   /** What was done, per source: counts, digests and reasons. No personal data. */
@@ -59,17 +69,6 @@ export interface DataSubjectRequest {
   readonly closedAt?: IsoTimestamp;
   /** True when it was closed after `dueAt`. */
   readonly closedLate?: boolean;
-}
-
-/** Where personal data about someone may be held. Trust supplies consent records and the ledger; other packages add theirs. */
-export interface DataSubjectSource {
-  readonly name: string;
-  /** Everything held about the person, as JSON. */
-  collect(scope: TenantScope, subjectId: string): Promise<JsonValue>;
-  /** Erases what may be erased and returns how many items went. Absent when the source keeps its data. */
-  erase?(scope: TenantScope, subjectId: string): Promise<number>;
-  /** Why this source keeps data that an erasure asks for; stated in the outcome. */
-  readonly retainedBecause?: string;
 }
 
 export type RequestClock =
@@ -90,12 +89,12 @@ export interface DataSubjectRequests {
   list(scope: TenantScope, options?: { readonly status?: RequestStatus; readonly limit?: number; readonly cursor?: string }): Promise<Page<DataSubjectRequest>>;
   assign(scope: TenantScope, id: string, input: { readonly assignee: string; readonly actor: ActorRef }): Promise<DataSubjectRequest>;
   note(scope: TenantScope, id: string, input: { readonly text: string; readonly actor: ActorRef }): Promise<DataSubjectRequest>;
-  /** Carries the request out against every source and completes it. If a source fails, the request stays open and the call rejects. */
+  /** Carries the request out against every source and completes it. If a source fails, the request stays open, what was erased so far is kept on it, and the call rejects. */
   fulfil(scope: TenantScope, id: string, input: { readonly actor: ActorRef; readonly summary?: string }): Promise<Fulfilment>;
   reject(scope: TenantScope, id: string, input: { readonly reason: string; readonly actor: ActorRef }): Promise<DataSubjectRequest>;
   /** Where the request's clock stands now. */
   clock(request: DataSubjectRequest): RequestClock;
-  /** Marks the unanswered requests whose deadline has passed and records each once on the ledger. Returns the newly marked. */
+  /** Marks the unanswered requests whose deadline has passed and records each once on the ledger, however many sweeps run at once. Returns those this call recorded. */
   sweepOverdue(scope: TenantScope): Promise<readonly DataSubjectRequest[]>;
   /** Deletes requests closed before `before`. Returns how many. */
   purgeClosed(scope: TenantScope, before: IsoTimestamp): Promise<number>;
@@ -115,11 +114,21 @@ export interface RequestsOptions {
 const isOpen = (request: DataSubjectRequest): boolean => request.status === 'open' || request.status === 'in_progress';
 const asJson = (value: object): JsonObject => value as unknown as JsonObject;
 const SYSTEM: ActorRef = { kind: 'system', id: 'trust.requests' };
+/** The register's own name as a source. */
+const OWN_SOURCE = 'requests';
+const OWN_RETAINED = 'requests are kept, with the identifier of the person and the notes, as the record that they were answered; the retention rule for requests removes them';
+/** How long a sweep that took a request on is left to record it before another sweep takes over. */
+const CLAIM_MS = 15 * 60_000;
+const SAVE_ATTEMPTS = 4;
 
 interface Carried {
-  readonly sources: Record<string, JsonObject>;
+  readonly sources: SourceOutcomes;
   readonly data?: Record<string, JsonValue>;
+  /** The version of the stored request after the work. */
+  readonly version: number;
 }
+
+type Loaded = { request: DataSubjectRequest; version: number };
 
 class Requests implements DataSubjectRequests {
   readonly #storage: StoragePort;
@@ -134,10 +143,17 @@ class Requests implements DataSubjectRequests {
     const days = options.responseDays ?? 30;
     if (!Number.isSafeInteger(days) || days < 1 || days > 366) throw invalid('responseDays must be a whole number from 1 to 366');
     options.sources.forEach((source) => checkName(source.name, 'source'));
-    if (new Set(options.sources.map((source) => source.name)).size !== options.sources.length) throw invalid('two sources have the same name');
+    // The register holds personal data itself: the person's identifier and the notes. It answers for it like any other source.
+    const own: DataSubjectSource = {
+      name: OWN_SOURCE,
+      retainedBecause: OWN_RETAINED,
+      collect: async (scope, subjectId) => (await this.#all(scope, { subjectId }, () => true)).map(({ request }) => asJson(request)),
+    };
+    const sources = [...options.sources, own];
+    if (new Set(sources.map((source) => source.name)).size !== sources.length) throw invalid(`two sources have the same name; ${OWN_SOURCE} is the register's own`);
     this.#storage = options.storage;
     this.#ledger = options.ledger;
-    this.#sources = options.sources;
+    this.#sources = sources;
     this.#ids = options.ids;
     this.#clock = options.clock ?? systemClock;
     this.#crypto = options.crypto ?? cryptoRegistry;
@@ -148,11 +164,13 @@ class Requests implements DataSubjectRequests {
     return isoTimestamp(this.#clock);
   }
 
+  /** Writes an entry. The ledger names a request by its id; a customer who acts is named by pseudonym. */
   #record(scope: TenantScope, type: string, actor: ActorRef, id: string, data: JsonObject): Promise<unknown> {
-    return this.#ledger.append(scope, { type, actor, subject: `dsr:${id}`, data, occurredAt: this.#now() });
+    const by = recordedActor(this.#crypto, tenantIdOf(scope), actor);
+    return this.#ledger.append(scope, { type, actor: by, subject: `dsr:${id}`, data, occurredAt: this.#now() });
   }
 
-  async #load(scope: TenantScope, id: string): Promise<{ request: DataSubjectRequest; version: number }> {
+  async #load(scope: TenantScope, id: string): Promise<Loaded> {
     const stored = await this.#storage.documents.get(scope, REQUESTS, checkText(id, 'request id'));
     if (!stored) throw new PlatformError(ErrorCodes.NOT_FOUND, 'no such request');
     return { request: stored.value as unknown as DataSubjectRequest, version: stored.version };
@@ -225,43 +243,46 @@ class Requests implements DataSubjectRequests {
   }
 
   /** Runs every source for the request. Returns what goes in the outcome, and the collected data when the type calls for it. */
-  async #carryOut(scope: TenantScope, request: DataSubjectRequest): Promise<Carried> {
-    const sources: Record<string, JsonObject> = {};
-    if (request.type === 'rectification') return { sources };
-    const data: Record<string, JsonValue> = {};
-    for (const source of this.#sources) {
-      if (request.type !== 'erasure') {
-        const held = await source.collect(scope, request.subjectId);
-        data[source.name] = held;
-        sources[source.name] = { digest: asJson(this.#crypto.hash('sha-256', canonicalJson(held))) };
-      } else if (source.erase) {
-        sources[source.name] = { erased: await source.erase(scope, request.subjectId) };
-      } else {
-        sources[source.name] = { erased: 0, retained: source.retainedBecause ?? 'this source keeps its records' };
-      }
+  async #carryOut(scope: TenantScope, { request, version }: Loaded): Promise<Carried> {
+    if (request.type === 'rectification') return { sources: {}, version };
+    if (request.type !== 'erasure') return { ...(await collectFrom(this.#sources, this.#crypto, scope, request.subjectId)), version };
+    let current = request;
+    let at = version;
+    // What a source erased is written down at once: when a later source fails, the next attempt still knows it.
+    const progress = async (source: string, total: number): Promise<void> => {
+      current = { ...current, erasedSoFar: { ...current.erasedSoFar, [source]: total } };
+      at = (await this.#storage.documents.put(scope, REQUESTS, current.id, asJson(current), { ifVersion: at })).version;
+    };
+    try {
+      return { sources: await eraseFrom(this.#sources, scope, request.subjectId, request.erasedSoFar ?? {}, progress), version: at };
+    } catch (error) {
+      throw Object.assign(error instanceof Error ? error : new Error(String(error)), { erasedSoFar: current.erasedSoFar ?? {} });
     }
-    return request.type === 'erasure' ? { sources } : { sources, data };
   }
 
   async fulfil(scope: TenantScope, id: string, input: { readonly actor: ActorRef; readonly summary?: string }): Promise<Fulfilment> {
     const actor = checkActor(input.actor);
     const summary = input.summary === undefined ? undefined : checkText(input.summary, 'summary', 2000);
-    const { request, version } = await this.#load(scope, id);
-    this.#workable(request);
-    if (request.type === 'rectification' && summary === undefined) throw invalid('a rectification is completed with a summary of what was corrected');
+    const loaded = await this.#load(scope, id);
+    this.#workable(loaded.request);
+    const { type } = loaded.request;
+    if (type === 'rectification' && summary === undefined) throw invalid('a rectification is completed with a summary of what was corrected');
     let done: Carried;
     try {
-      done = await this.#carryOut(scope, request);
+      done = await this.#carryOut(scope, loaded);
     } catch (error) {
       const code = isPlatformError(error) ? error.code : ErrorCodes.INTERNAL;
-      await this.#record(scope, 'dsr.fulfilment_failed', actor, id, { type: request.type, error: code });
+      const erased = (error as { erasedSoFar?: Record<string, number> }).erasedSoFar;
+      await this.#record(scope, 'dsr.fulfilment_failed', actor, id, { type, error: code, ...(erased ? { erasedSoFar: erased } : {}) });
       throw error;
     }
     const closedAt = this.#now();
-    const closedLate = Date.parse(closedAt) > Date.parse(request.dueAt);
+    const closedLate = Date.parse(closedAt) > Date.parse(loaded.request.dueAt);
     const outcome: JsonObject = { sources: done.sources, ...(summary === undefined ? {} : { summary }) };
-    await this.#record(scope, 'dsr.completed', actor, id, { type: request.type, closedLate, sources: done.sources });
-    const completed = await this.#save(scope, { ...request, status: 'completed', outcome, closedAt, closedLate, notes: this.#noted(request, actor, 'completed') }, version);
+    await this.#record(scope, 'dsr.completed', actor, id, { type, closedLate, sources: done.sources });
+    // Read again: an erasure wrote its progress, and the register's own entry was counted while the request was still open.
+    const { erasedSoFar: _progress, ...request } = (await this.#load(scope, id)).request;
+    const completed = await this.#save(scope, { ...request, status: 'completed', outcome, closedAt, closedLate, notes: this.#noted(request, actor, 'completed') }, done.version);
     return done.data ? { request: completed, data: done.data } : { request: completed };
   }
 
@@ -277,8 +298,8 @@ class Requests implements DataSubjectRequests {
   }
 
   /** Every stored request that `match` selects, read page by page. */
-  async #all(scope: TenantScope, where: Record<string, string>, match: (request: DataSubjectRequest) => boolean): Promise<{ request: DataSubjectRequest; version: number }[]> {
-    const found: { request: DataSubjectRequest; version: number }[] = [];
+  async #all(scope: TenantScope, where: Record<string, string>, match: (request: DataSubjectRequest) => boolean): Promise<Loaded[]> {
+    const found: Loaded[] = [];
     let cursor: string | undefined;
     do {
       const page = await this.#storage.documents.query(scope, REQUESTS, { where, limit: 200, ...(cursor === undefined ? {} : { cursor }) });
@@ -291,14 +312,35 @@ class Requests implements DataSubjectRequests {
     return found;
   }
 
+  /** Writes that the overdue entry of a request is on the ledger, whatever else changed on the request meanwhile. */
+  async #settle(scope: TenantScope, id: string): Promise<DataSubjectRequest> {
+    for (let attempt = 0; ; attempt += 1) {
+      const { request, version } = await this.#load(scope, id);
+      const { overdueClaimedAt: _claim, ...rest } = request;
+      try {
+        return await this.#save(scope, { ...rest, overdueRecorded: true }, version);
+      } catch (error) {
+        if (!isPlatformError(error) || error.code !== ErrorCodes.CONFLICT || attempt + 1 >= SAVE_ATTEMPTS) throw error;
+      }
+    }
+  }
+
   async sweepOverdue(scope: TenantScope): Promise<readonly DataSubjectRequest[]> {
     const now = this.#clock.now();
-    const late = (request: DataSubjectRequest): boolean => request.overdueSince === undefined && now > Date.parse(request.dueAt);
+    const free = (request: DataSubjectRequest): boolean => request.overdueClaimedAt === undefined || now - Date.parse(request.overdueClaimedAt) >= CLAIM_MS;
+    const late = (request: DataSubjectRequest): boolean => request.overdueRecorded !== true && now > Date.parse(request.dueAt) && free(request);
     const due = [...(await this.#all(scope, { status: 'open' }, late)), ...(await this.#all(scope, { status: 'in_progress' }, late))];
     const marked: DataSubjectRequest[] = [];
     for (const { request, version } of due) {
+      // Of several sweeps at once, the one whose write goes through records the request; the others leave it alone.
+      try {
+        await this.#save(scope, { ...request, overdueSince: request.dueAt, overdueClaimedAt: iso(now) }, version);
+      } catch (error) {
+        if (isPlatformError(error) && error.code === ErrorCodes.CONFLICT) continue;
+        throw error;
+      }
       await this.#record(scope, 'dsr.overdue', SYSTEM, request.id, { type: request.type, dueAt: request.dueAt });
-      marked.push(await this.#save(scope, { ...request, overdueSince: request.dueAt }, version));
+      marked.push(await this.#settle(scope, request.id));
     }
     return marked;
   }

@@ -26,6 +26,7 @@ export const PURGE_QUEUE = 'trust.purge';
 const SCHEDULE_KEY = 'retention.schedule';
 const DAY_MS = 86_400_000;
 const MAX_DAYS = 36_500;
+const MIN_INTERVAL_MS = 60_000;
 
 /** Something that holds data with a lifetime. Trust supplies the ledger, consent records, closed requests and finished jobs; other packages add theirs. */
 export interface RetentionTarget {
@@ -58,7 +59,7 @@ export interface Retention {
   setSchedule(scope: TenantScope, rules: Readonly<Record<string, number>>, actor: ActorRef): Promise<RetentionSchedule>;
   /** Applies the schedule now. */
   run(scope: TenantScope): Promise<RetentionRun>;
-  /** Queues a purge for `runAt` (now when absent). At most one is queued per tenant and day. */
+  /** Queues a purge for `runAt` (now when absent). At most one is queued per tenant and interval. */
   schedulePurge(scope: TenantScope, options?: { readonly runAt?: IsoTimestamp }): Promise<string>;
   /** For the worker that leased a job from `PURGE_QUEUE`: runs the purge, queues the next one and settles the job. */
   handlePurgeJob(scope: TenantScope, job: LeasedJob): Promise<RetentionRun>;
@@ -94,6 +95,9 @@ class RetentionRuns implements Retention {
     this.#clock = options.clock ?? systemClock;
     this.#intervalMs = options.intervalMs ?? DAY_MS;
     this.#retryMs = options.retryMs ?? 3_600_000;
+    for (const ms of [this.#intervalMs, this.#retryMs]) {
+      if (!Number.isSafeInteger(ms) || ms < MIN_INTERVAL_MS) throw invalid('the purge interval and the retry delay are whole milliseconds, one minute or more');
+    }
   }
 
   targetNames(): readonly string[] {
@@ -144,7 +148,8 @@ class RetentionRuns implements Retention {
   schedulePurge(scope: TenantScope, options: { readonly runAt?: IsoTimestamp } = {}): Promise<string> {
     const at = options.runAt === undefined ? this.#clock.now() : checkTime(options.runAt, 'runAt');
     const runAt = iso(at);
-    return this.#storage.jobs.enqueue(scope, { queue: PURGE_QUEUE, payload: {}, runAt, dedupeKey: `purge:${runAt.slice(0, 10)}` });
+    // One job per interval: the key is the interval the time falls in, so the job after this one always has another key.
+    return this.#storage.jobs.enqueue(scope, { queue: PURGE_QUEUE, payload: {}, runAt, dedupeKey: `purge:${this.#intervalMs}:${Math.floor(at / this.#intervalMs)}` });
   }
 
   async handlePurgeJob(scope: TenantScope, job: LeasedJob): Promise<RetentionRun> {

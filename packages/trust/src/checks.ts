@@ -1,9 +1,8 @@
 /** Checks of what callers hand to trust. Anything that does not fit is refused, never repaired. */
-import { ErrorCodes, PlatformError, type ActorKind, type ActorRef, type AuditEntry, type IsoTimestamp, type JsonObject, type ReceiptBody, type ReceiptStage } from '@ameen/kernel';
+import { ErrorCodes, PlatformError, type ActorKind, type ActorRef, type AuditEntry, type IsoTimestamp, type JsonObject } from '@ameen/kernel';
 import { isPlainRecord } from './format.js';
 
 const ACTOR_KINDS: readonly ActorKind[] = ['customer', 'staff', 'agent', 'external_agent', 'service', 'system'];
-const STAGES: readonly ReceiptStage[] = ['token', 'resolution', 'validation', 'precondition', 'policy', 'confirmation', 'binding', 'execution'];
 const TYPE_PATTERN = /^[a-z][a-z0-9_]*(\.[a-z0-9_]+){0,7}$/;
 const NAME_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 const ISO_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?(Z|[+-]\d{2}:\d{2})$/;
@@ -56,15 +55,4 @@ export function checkEntry(entry: AuditEntry): JsonObject {
     data: entry.data,
     occurredAt: entry.occurredAt,
   };
-}
-
-/** What can be checked of a receipt body without the action catalogue: that it is this tenant's, has an id and a known stage, and is not already signed. */
-export function checkReceiptBody(body: ReceiptBody, tenantId: string): string {
-  if (!isPlainRecord(body)) throw invalid('a receipt body must be an object');
-  if (body.tenantId !== tenantId) throw new PlatformError(ErrorCodes.TENANT_SCOPE_VIOLATION, 'a receipt can only be written to the ledger of the tenant it names');
-  if (body.schemaVersion !== 1) throw invalid('unknown receipt schema version');
-  if (!STAGES.includes(body.stage)) throw invalid('unknown receipt stage');
-  if ('signature' in body) throw invalid('a receipt body is unsigned; the ledger signs it');
-  checkActor(body.actor);
-  return checkText(body.id, 'receipt id');
 }

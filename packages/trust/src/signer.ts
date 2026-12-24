@@ -74,6 +74,17 @@ export function checkSignature(signature: LedgerSignature, message: string, keys
   return [];
 }
 
+/**
+ * For what this ledger signed itself: throws unless the signature is valid under the keys. The
+ * algorithm required is the one the signature states first; every other part that can be checked is checked too.
+ */
+export function checkOwnSignature(signature: LedgerSignature, message: string, keys: readonly VerifyKey[], crypto: CryptoRegistry): void {
+  const composite = (signature as { alg?: unknown } | null)?.alg === COMPOSITE_SIGNATURE;
+  const first = composite ? (signature as CompositeSignature).signatures?.[0]?.alg : (signature as { alg?: unknown } | null)?.alg;
+  if (!(SIGNATURE_ALGORITHMS as readonly unknown[]).includes(first)) throw new PlatformError(ErrorCodes.SIGNATURE_INVALID, 'the signature names no signing algorithm');
+  checkSignature(signature, message, keys, { require: [first as SignatureAlgorithm], crypto });
+}
+
 /** Imports trusted public keys. Only keys of the signing algorithms can vouch for a ledger. */
 export function importVerifyKeys(crypto: CryptoRegistry, records: readonly PublicKeyRecord[]): VerifyKey[] {
   return records.map((record) => {

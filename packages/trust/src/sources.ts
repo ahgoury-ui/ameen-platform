@@ -1,22 +1,24 @@
 /** What trust itself holds about a person, and what it keeps for a limited time: the built-in sources and targets. */
 import { cryptoRegistry, tenantIdOf, type CryptoRegistry, type JsonObject, type JsonValue, type StoragePort, type TenantScope } from '@ameen/kernel';
-import { subjectDigest, type ConsentRegister } from './consent.js';
+import type { ConsentRegister } from './consent.js';
 import { isPlainRecord, sameDigest, type LedgerRecord } from './format.js';
 import type { AuditLedger } from './ledger.js';
+import { pseudonymOf, subjectDigest } from './persons.js';
 import type { DataSubjectRequests, DataSubjectSource } from './requests.js';
 import type { RetentionTarget } from './retention.js';
 
 const PAGE = 500;
 
-function names(value: unknown, subjectId: string): boolean {
+/** Whether an actor is the person, or acts for them: by identifier (receipts, entries of other packages) or by pseudonym (trust's own entries). */
+function names(value: unknown, ids: readonly string[]): boolean {
   if (!isPlainRecord(value)) return false;
   const behalf = value['onBehalfOf'];
-  return value['id'] === subjectId || (isPlainRecord(behalf) && behalf['id'] === subjectId);
+  return ids.includes(value['id'] as string) || (isPlainRecord(behalf) && ids.includes(behalf['id'] as string));
 }
 
 /** Whether a record is about the person: as its actor, or by the digest consent entries carry. */
-function concerns(record: LedgerRecord, subjectId: string, digest: ReturnType<typeof subjectDigest>): boolean {
-  if (names(record.body['actor'], subjectId)) return true;
+function concerns(record: LedgerRecord, ids: readonly string[], digest: ReturnType<typeof subjectDigest>): boolean {
+  if (names(record.body['actor'], ids)) return true;
   const person = isPlainRecord(record.body['data']) ? record.body['data']['person'] : undefined;
   return isPlainRecord(person) && typeof person['alg'] === 'string' && typeof person['value'] === 'string' && sameDigest(person as never, digest);
 }
@@ -32,6 +34,7 @@ export function ledgerSource(ledger: AuditLedger, crypto: CryptoRegistry = crypt
     retainedBecause: 'ledger records are evidence; they are removed by the retention schedule, not singly',
     async collect(scope: TenantScope, subjectId: string): Promise<JsonValue> {
       const digest = subjectDigest(crypto, tenantIdOf(scope), subjectId);
+      const ids = [subjectId, pseudonymOf(crypto, tenantIdOf(scope), subjectId)];
       const found: JsonObject[] = [];
       let after = 0;
       for (;;) {
@@ -39,7 +42,7 @@ export function ledgerSource(ledger: AuditLedger, crypto: CryptoRegistry = crypt
         const end = records.at(-1);
         if (!end) break;
         for (const record of records) {
-          if (concerns(record, subjectId, digest)) found.push({ sequence: record.sequence, recordedAt: record.recordedAt, kind: record.kind, body: record.body });
+          if (concerns(record, ids, digest)) found.push({ sequence: record.sequence, recordedAt: record.recordedAt, kind: record.kind, body: record.body });
         }
         after = end.sequence;
       }

@@ -8,6 +8,7 @@ import {
   PlatformError,
   PlatformScope,
   assertPlatformScope,
+  isPlatformError,
   tenantIdOf,
   type Digest,
   type JsonObject,
@@ -18,7 +19,7 @@ import {
   type TenantScope,
 } from '@ameen/kernel';
 import type { ChainLog, Target, Witness } from './chain.js';
-import { PLATFORM_LEDGER, ledgerOfTenant } from './format.js';
+import { PLATFORM_LEDGER, isPlainRecord, ledgerOfTenant } from './format.js';
 
 /** The stream that holds a ledger, in a tenant's storage and in the platform's. */
 export const LEDGER_STREAM = 'trust.ledger';
@@ -37,10 +38,18 @@ export interface PlatformEventLog {
 /** A tenant's scope, or the platform's for the ledger that has no tenant. */
 export type LedgerScope = TenantScope | PlatformScope;
 
+/** What is stored as the witness. Anything else in its place is damage: a witness is never written in another shape. */
 function readWitness(value: unknown): Witness | undefined {
-  const witness = value as { sequence?: unknown; hash?: Digest } | null | undefined;
-  return typeof witness?.sequence === 'number' && witness.hash ? { sequence: witness.sequence, hash: witness.hash } : undefined;
+  if (value === undefined) return undefined;
+  const hash = isPlainRecord(value) ? value['hash'] : undefined;
+  const sequence = isPlainRecord(value) ? value['sequence'] : undefined;
+  if (typeof sequence !== 'number' || !Number.isSafeInteger(sequence) || sequence < 1 || !isPlainRecord(hash) || typeof hash['alg'] !== 'string' || typeof hash['value'] !== 'string') {
+    throw new PlatformError(ErrorCodes.INTEGRITY_FAILED, 'the remembered checkpoint of the ledger is unreadable');
+  }
+  return { sequence, hash: { alg: hash['alg'], value: hash['value'] } as Digest };
 }
+
+const WITNESS_ATTEMPTS = 6;
 
 export function tenantTarget(storage: StoragePort, scope: TenantScope): Target {
   // Refuses anything that is not a real scope of the running flow, before any storage call is made.
@@ -52,8 +61,20 @@ export function tenantTarget(storage: StoragePort, scope: TenantScope): Target {
     bounds: () => events.bounds(scope, LEDGER_STREAM),
     trim: (beforeSequence) => events.trim(scope, LEDGER_STREAM, beforeSequence),
     readWitness: async () => readWitness((await kv.get(scope, STATE_NAMESPACE, WITNESS_KEY))?.value),
-    writeWitness: async (witness) => {
-      await kv.set(scope, STATE_NAMESPACE, WITNESS_KEY, witness as unknown as JsonObject);
+    raiseWitness: async (witness) => {
+      // Compare and set: of two writers, the later checkpoint stays, whichever of them writes last.
+      for (let attempt = 0; attempt < WITNESS_ATTEMPTS; attempt += 1) {
+        const stored = await kv.get(scope, STATE_NAMESPACE, WITNESS_KEY);
+        const current = readWitness(stored?.value);
+        if (current && current.sequence >= witness.sequence) return;
+        try {
+          await kv.set(scope, STATE_NAMESPACE, WITNESS_KEY, witness as unknown as JsonObject, { ifVersion: stored?.version ?? 0 });
+          return;
+        } catch (error) {
+          if (!isPlatformError(error) || error.code !== ErrorCodes.CONFLICT) throw error;
+        }
+      }
+      throw new PlatformError(ErrorCodes.CONFLICT, 'the remembered checkpoint kept changing');
     },
   };
   return { ledger, log };
@@ -69,7 +90,7 @@ export function platformTarget(platformLog: PlatformEventLog | undefined, scope:
     trim: (beforeSequence) => platformLog.trim(scope, LEDGER_STREAM, beforeSequence),
     // The platform has no key-value store of its own; its ledger has no remembered checkpoint.
     readWitness: async () => undefined,
-    writeWitness: async () => undefined,
+    raiseWitness: async () => undefined,
   };
   return { ledger: PLATFORM_LEDGER, log };
 }

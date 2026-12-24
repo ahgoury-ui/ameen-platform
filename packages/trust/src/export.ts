@@ -5,7 +5,7 @@
  */
 import { ErrorCodes, PlatformError, type IsoTimestamp } from '@ameen/kernel';
 import { readRecords, type ChainWriter, type Target } from './chain.js';
-import { EXPORT_FORMAT, manifestMessage, type ExportHeader, type ExportManifest } from './format.js';
+import { EXPORT_FORMAT, exportLine, manifestMessage, type ExportHeader, type ExportManifest } from './format.js';
 import type { LedgerSigner } from './signer.js';
 
 export interface ExportDeps {
@@ -15,18 +15,25 @@ export interface ExportDeps {
 }
 
 const PAGE = 500;
+const ATTEMPTS = 4;
 
 export async function* exportLines({ writer, signer, now }: ExportDeps, target: Target): AsyncGenerator<string> {
   const { ledger, log } = target;
-  const end = await writer.exclusive(ledger, async () => {
-    // Another node may have written since this one last looked: an export covers everything stored now.
-    const head = await writer.currentHead(target);
-    return head.kind === 'checkpoint' ? head : writer.checkpoint(target);
+  const { end, firstRetained } = await writer.exclusive(ledger, async () => {
+    for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
+      // Another node may have written since this one last looked: an export covers everything stored now.
+      const head = await writer.currentHead(target);
+      const checkpoint = head.kind === 'checkpoint' ? head : await writer.checkpoint(target);
+      // One read gives the start and the end together. A purge adds records before it removes any:
+      // while the end is still this checkpoint, the start is the one that belongs to it.
+      const bounds = await log.bounds();
+      if (bounds.last === checkpoint.sequence) return { end: checkpoint, firstRetained: bounds.firstRetained };
+    }
+    throw new PlatformError(ErrorCodes.CONFLICT, 'the ledger kept changing while its export was prepared; export it again');
   });
-  const { firstRetained } = await log.bounds();
   const manifest: ExportManifest = { ledger, firstSequence: firstRetained, lastSequence: end.sequence, head: end.hash, exportedAt: now() };
   const header: ExportHeader = { format: EXPORT_FORMAT, manifest, signature: await signer.sign(manifestMessage(manifest)), keys: await signer.publicKeys() };
-  yield JSON.stringify(header);
+  yield exportLine(header);
   let after = firstRetained - 1;
   while (after < end.sequence) {
     const records = await readRecords(log, after, Math.min(PAGE, end.sequence - after));
@@ -34,7 +41,7 @@ export async function* exportLines({ writer, signer, now }: ExportDeps, target: 
     for (const record of records) {
       // Records vanish from the front when a purge runs meanwhile: the header would no longer be true.
       if (record.sequence !== after + 1) throw new PlatformError(ErrorCodes.CONFLICT, 'the ledger changed while it was exported; export it again');
-      yield JSON.stringify(record);
+      yield exportLine(record);
       after = record.sequence;
     }
   }

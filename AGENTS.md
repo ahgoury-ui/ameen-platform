@@ -10,6 +10,7 @@ npm run verify     # every gate, in order; stops at the first failure
 npm test           # tests only
 npm run test:postgres           # the store's PostgreSQL tests, in a podman or docker container
 npm run test:mutation:store     # every tenant filter removed in turn; also a verify stage
+npm run verify:ledger -- <export.jsonl> --keys <keys.json>   # offline check of an exported ledger
 npm run migrate                 # schema migrations of the configured store
 ```
 

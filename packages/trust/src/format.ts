@@ -1,7 +1,7 @@
 /**
  * The stored and exported form of a ledger. These shapes and texts are a storage contract: a ledger
  * written today must verify for as long as it is kept. Fields are added only as optional, and a
- * change of meaning takes a new format label. See docs/decisions/0010-ledger-format.md.
+ * change of meaning takes a new format label. See docs/decisions/0010-ledger-chain.md.
  */
 import {
   ErrorCodes,
@@ -128,6 +128,14 @@ export function manifestMessage(manifest: ExportManifest): string {
 export function receiptMessage(receipt: JsonObject): string {
   const { signature: _signature, ...body } = receipt;
   return canonicalJson(body);
+}
+
+/**
+ * One line of an export. U+2028 and U+2029 are written as escapes: JSON allows them raw inside a
+ * text, and tools that split lines on them would cut a record in two. The parsed value is the same.
+ */
+export function exportLine(value: unknown): string {
+  return JSON.stringify(value).replaceAll('\u2028', '\\u2028').replaceAll('\u2029', '\\u2029');
 }
 
 export function isPlainRecord(value: unknown): value is Record<string, unknown> {

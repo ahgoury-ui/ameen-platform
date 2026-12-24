@@ -29,6 +29,7 @@ import {
 } from '@ameen/kernel';
 import { checkActor, checkName, checkText, checkTime, invalid } from './checks.js';
 import { isPlainRecord } from './format.js';
+import { recordedActor, subjectDigest } from './persons.js';
 
 export const CONSENT_VERSIONS = 'trust.consent.versions';
 export const CONSENT_RECORDS = 'trust.consent.records';
@@ -100,11 +101,6 @@ export interface ConsentOptions {
   readonly crypto?: CryptoRegistry;
 }
 
-/** How the ledger names a person: a digest bound to the tenant. It is a pseudonym, not anonymity. */
-export function subjectDigest(crypto: CryptoRegistry, tenantId: string, subjectId: string): Digest {
-  return crypto.hash('sha-256', `ameen.subject-v1\n${tenantId}\n${subjectId}`);
-}
-
 const versionKey = (purpose: string, version: string): string => `${purpose}@${version}`;
 const recordKey = (purpose: string, subjectId: string): string => `${purpose}|${subjectId}`;
 const asJson = (value: object): JsonObject => value as unknown as JsonObject;
@@ -139,8 +135,10 @@ class Consents implements ConsentRegister {
     return isoTimestamp(this.#clock);
   }
 
+  /** Writes an entry. A customer who acts, or is acted for, is named by pseudonym, like the person in `data`. */
   #record(scope: TenantScope, type: string, actor: ActorRef, purpose: string, data: JsonObject): Promise<unknown> {
-    return this.#ledger.append(scope, { type, actor, subject: `consent:${purpose}`, data, occurredAt: this.#now() });
+    const by = recordedActor(this.#crypto, tenantIdOf(scope), actor);
+    return this.#ledger.append(scope, { type, actor: by, subject: `consent:${purpose}`, data, occurredAt: this.#now() });
   }
 
   #person(scope: TenantScope, subjectId: string): JsonValue {
@@ -210,23 +208,34 @@ class Consents implements ConsentRegister {
     const stored = await documents.get(scope, CONSENT_VERSIONS, key);
     if (!stored) throw new PlatformError(ErrorCodes.NOT_FOUND, 'no such consent version');
     const draft = stored.value as unknown as ConsentVersion;
-    if (draft.status === 'active') return draft;
-    if (draft.status !== 'draft') throw new PlatformError(ErrorCodes.CONFLICT, 'a retired consent version cannot be put in force again');
     const pointer = await this.#active(scope, draft.purpose);
-    const previous = pointer?.value.version ?? null;
-    await this.#record(scope, 'consent.version.activated', actor, draft.purpose, { version: draft.version, textHash: asJson(draft.textHash), previous });
-    const at = this.#now();
-    const active: ConsentVersion = { ...draft, status: 'active', activatedAt: at };
-    // The pointer decides which version is in force, and of two activations at once it lets one through.
-    // The documents follow; if that fails, activating again completes them.
-    await kv.set(scope, CONSENT_ACTIVE, draft.purpose, { version: draft.version }, { ifVersion: pointer?.version ?? 0 });
-    await documents.put(scope, CONSENT_VERSIONS, key, asJson(active), { ifVersion: stored.version });
-    // Every other version still marked as in force is retired: normally one, more after an activation that stopped half way.
-    const marked = await documents.query(scope, CONSENT_VERSIONS, { where: { purpose: draft.purpose, status: 'active' }, limit: 100 });
-    for (const other of marked.items) {
-      if (other.id !== key) await documents.put(scope, CONSENT_VERSIONS, other.id, { ...other.value, status: 'retired', retiredAt: at });
+    const inForce = pointer?.value.version === draft.version;
+    if (draft.status === 'active' && !inForce) {
+      // Marked as in force, but the pointer names another version: the activation of that one stopped before it retired this one.
+      if (pointer) await this.#retireOthers(scope, draft.purpose, versionKey(draft.purpose, pointer.value.version));
+      throw new PlatformError(ErrorCodes.CONFLICT, 'a retired consent version cannot be put in force again');
     }
+    if (draft.status === 'retired') throw new PlatformError(ErrorCodes.CONFLICT, 'a retired consent version cannot be put in force again');
+    if (!inForce) {
+      const previous = pointer?.value.version ?? null;
+      await this.#record(scope, 'consent.version.activated', actor, draft.purpose, { version: draft.version, textHash: asJson(draft.textHash), previous });
+      // The pointer decides which version is in force, and of two activations at once it lets one through.
+      await kv.set(scope, CONSENT_ACTIVE, draft.purpose, { version: draft.version }, { ifVersion: pointer?.version ?? 0 });
+    }
+    // The documents follow the pointer. Repeating the activation completes whatever an earlier attempt left undone.
+    const active: ConsentVersion = draft.status === 'active' ? draft : { ...draft, status: 'active', activatedAt: this.#now() };
+    if (draft.status !== 'active') await documents.put(scope, CONSENT_VERSIONS, key, asJson(active), { ifVersion: stored.version });
+    await this.#retireOthers(scope, draft.purpose, key);
     return active;
+  }
+
+  /** Retires every version of the purpose that is still marked as in force, except `keep`: normally one, more after an activation that stopped half way. */
+  async #retireOthers(scope: TenantScope, purpose: string, keep: string): Promise<void> {
+    const { documents } = this.#storage;
+    const marked = await documents.query(scope, CONSENT_VERSIONS, { where: { purpose, status: 'active' }, limit: 100 });
+    for (const other of marked.items) {
+      if (other.id !== keep) await documents.put(scope, CONSENT_VERSIONS, other.id, { ...other.value, status: 'retired', retiredAt: this.#now() });
+    }
   }
 
   async activeVersion(scope: TenantScope, purpose: string): Promise<ConsentVersion | undefined> {

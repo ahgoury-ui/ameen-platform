@@ -46,6 +46,8 @@ export type FindingCode =
   | 'truncated'
   | 'head_mismatch'
   | 'head_unsigned'
+  | 'witness_mismatch'
+  | 'unsigned_tail'
   | 'manifest_invalid';
 
 export interface Finding {
@@ -79,6 +81,8 @@ export interface ChainExpectation {
   /** `firstSequence - 1` when no record is expected. */
   readonly lastSequence: number;
   readonly head?: Digest;
+  /** The last checkpoint record the ledger is known to have had: the record at that sequence must be that checkpoint. */
+  readonly witness?: { readonly sequence: number; readonly hash: Digest };
 }
 
 export interface VerifierOptions {
@@ -90,6 +94,8 @@ export interface VerifierOptions {
   readonly allowHashes?: readonly HashAlgorithm[];
   /** The last record must be a checkpoint, so that nothing is unsigned. True for exports. */
   readonly requireSignedHead?: boolean;
+  /** The writer's limit of records after the last checkpoint: more than this many at the end is a finding. 0 or absent: not checked. */
+  readonly maxUnsignedTail?: number;
   readonly crypto?: CryptoRegistry;
 }
 
@@ -103,10 +109,17 @@ export class ChainVerifier {
   readonly #require: readonly SignatureAlgorithm[];
   readonly #hashes: readonly string[];
   readonly #signedHead: boolean;
+  readonly #maxTail: number;
+  /** Algorithms of the trusted keys: a signature without one of them is pointed out. */
+  readonly #trustedAlgorithms: readonly string[];
+  /** The sequence of the last valid checkpoint record. */
+  #signedAt = 0;
+  #witnessSeen = false;
   readonly #findings: Finding[] = [];
   readonly #notices = new Set<string>();
   /** Signed purges seen: the sequence each purged through, and the hash it names for that record. */
   readonly #purged = new Map<number, Digest>();
+  readonly #lacking = new Set<string>();
   #nextSequence: number;
   #previous: Digest | undefined;
   #first: LedgerRecord | undefined;
@@ -122,6 +135,8 @@ export class ChainVerifier {
     this.#require = options.requireAlgorithms ?? ['ed25519'];
     this.#hashes = options.allowHashes ?? HASH_ALGORITHMS;
     this.#signedHead = options.requireSignedHead ?? false;
+    this.#maxTail = options.maxUnsignedTail ?? 0;
+    this.#trustedAlgorithms = [...new Set(options.trustedKeys.map((key) => key.alg as string))];
     this.#nextSequence = expect.firstSequence;
     if (this.#keys.length === 0) this.#find('checkpoint_invalid', undefined, 'no trusted key was given, so no signature can be checked');
   }
@@ -136,11 +151,23 @@ export class ChainVerifier {
     try {
       const unverified = checkSignature(signature as LedgerSignature, message(), this.#keys, { require: this.#require, crypto: this.#crypto });
       for (const alg of unverified) this.#notices.add(`${alg} signatures are present but cannot be checked by this runtime`);
+      // A signature that lacks an algorithm the verifier holds a key for is valid, and weaker than the keys promise.
+      const carried = signatureAlgorithms(signature);
+      for (const alg of this.#trustedAlgorithms) {
+        if (carried.includes(alg) || this.#lacking.has(alg)) continue;
+        this.#lacking.add(alg);
+        this.#notices.add(`some signatures carry no ${alg} signature, although a trusted ${alg} key was given; the first is on record ${sequence}`);
+      }
       return true;
     } catch (error) {
       this.#find(code, sequence, `${what}: ${isPlatformError(error) ? `${error.code}: ${error.message}` : 'the signature could not be read'}`);
       return false;
     }
+  }
+
+  /** For input that is not a record at all: a line that is not the JSON of one. */
+  refuse(detail: string): void {
+    this.#find('malformed', undefined, `after record ${this.#nextSequence - 1}: ${detail}`);
   }
 
   add(value: unknown): void {
@@ -156,6 +183,7 @@ export class ChainVerifier {
     if (sequence > this.#nextSequence) this.#find('records_missing', sequence, `records ${this.#nextSequence} to ${sequence - 1} are missing`);
     else if (sequence < this.#nextSequence) this.#find('out_of_order', sequence, `record ${sequence} comes where ${this.#nextSequence} belongs`);
     const hashed = this.#checkHash(record);
+    this.#checkWitness(record);
     this.#checkLink(record);
     if (hashed) this.#checkBody(record);
     this.#nextSequence = sequence + 1;
@@ -179,6 +207,16 @@ export class ChainVerifier {
     if (sameDigest(computed, record.hash)) return true;
     this.#find('hash_mismatch', record.sequence, 'the content does not match its hash: the record was changed');
     return false;
+  }
+
+  /** The record where the last remembered checkpoint stood must be that very checkpoint. */
+  #checkWitness(record: LedgerRecord): void {
+    const witness = this.#expect.witness;
+    if (!witness || record.sequence !== witness.sequence) return;
+    this.#witnessSeen = true;
+    if (record.kind !== 'checkpoint' || !sameDigest(record.hash, witness.hash)) {
+      this.#find('witness_mismatch', record.sequence, 'the record is not the checkpoint the ledger is remembered to have had here: the ledger was rewritten');
+    }
   }
 
   #checkLink(record: LedgerRecord): void {
@@ -216,6 +254,7 @@ export class ChainVerifier {
     if (!fits) return this.#find('checkpoint_invalid', record.sequence, 'the checkpoint states another position than the one it stands at');
     if (this.#signed('checkpoint_invalid', record.sequence, 'checkpoint', record.body['signature'], () => checkpointMessage(stated))) {
       this.#checkpointedThrough = stated.sequence;
+      this.#signedAt = record.sequence;
     }
   }
 
@@ -260,6 +299,14 @@ export class ChainVerifier {
     if (this.#signedHead && (last.kind !== 'checkpoint' || this.#checkpointedThrough !== last.sequence - 1)) {
       this.#find('head_unsigned', last.sequence, 'the ledger does not end with a valid checkpoint, so its end is not signed for');
     }
+    const witness = this.#expect.witness;
+    if (witness && !this.#witnessSeen && this.#first && this.#first.sequence > witness.sequence) {
+      this.#find('witness_mismatch', this.#first.sequence, `the checkpoint the ledger is remembered to have had, record ${witness.sequence}, is gone from its front`);
+    }
+    const unsigned = last.sequence - Math.max(this.#signedAt, (this.#first?.sequence ?? 1) - 1);
+    if (this.#maxTail > 0 && unsigned > this.#maxTail) {
+      this.#find('unsigned_tail', last.sequence, `${unsigned} records follow the last valid checkpoint; the writer allows ${this.#maxTail}, so checkpoints were removed or records were added by another hand`);
+    }
   }
 
   finish(): LedgerVerification {
@@ -277,6 +324,13 @@ export class ChainVerifier {
       notices: [...this.#notices],
     };
   }
+}
+
+/** The algorithms a signature carries. */
+function signatureAlgorithms(signature: unknown): readonly string[] {
+  if (!isPlainRecord(signature)) return [];
+  const parts = Array.isArray(signature['signatures']) ? (signature['signatures'] as unknown[]) : [signature];
+  return parts.map((part) => (isPlainRecord(part) ? String(part['alg']) : ''));
 }
 
 /** Checks records that are already in memory. */

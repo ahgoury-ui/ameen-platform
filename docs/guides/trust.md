@@ -1,6 +1,6 @@
 # Trust
 
-`@ameen/trust` keeps the evidence: a hash-chained audit ledger per tenant with signed checkpoints and receipts, consent, retention with a purge job, and data-subject requests. It depends on `@ameen/kernel` only and stores everything through the kernel's `StoragePort`. Reasons for the choices: [0010](../decisions/0010-ledger-chain.md), [0011](../decisions/0011-checkpoints-export-verifier.md), [0012](../decisions/0012-purge-erasure-and-job-retention.md), [0013](../decisions/0013-consent-and-the-request-clock.md).
+`@ameen/trust` keeps the evidence: a hash-chained audit ledger per tenant with signed checkpoints and receipts, consent, retention with a purge job, and data-subject requests. It depends on `@ameen/kernel` only and stores everything through the kernel's `StoragePort`. Reasons for the choices: [0010](../decisions/0010-ledger-chain.md), [0011](../decisions/0011-checkpoints-export-verifier.md), [0012](../decisions/0012-purge-erasure-and-job-retention.md), [0013](../decisions/0013-consent-and-the-request-clock.md), [0014](../decisions/0014-damage-stays-visible.md).
 
 The platform is designed to support compliance with privacy and audit rules; using it does not by itself make a deployment compliant.
 
@@ -18,7 +18,10 @@ const trust = createTrust({ storage: store.storage, signer, sources, targets });
 |---|---|---|
 | `signer` | – | Signs checkpoints, purges, exports and receipts. `createLocalSigner` takes one key per algorithm: Ed25519, and ML-DSA-65 where `availableSigningAlgorithms()` lists it |
 | `hashAlgorithm` | `sha-256` | Algorithm of new records. Old records keep theirs |
-| `checkpointEvery` | `100` | Records between two automatic checkpoints; `0` for none |
+| `checkpointEvery` | `100` | Records between two automatic checkpoints, at most 1000; `0` for none |
+| `maxUnsigned` | twice `checkpointEvery` | The most records that may follow the last checkpoint, at most 1000. Past it, appends reject with `unavailable` until the signer signs again |
+| `onCheckpointFailure` | none | Called each time a due checkpoint could not be written |
+| `onIntegrityFailure` | none | Called when an operation was refused because the stored ledger is not what was written. **Set it in the server**: record the event on the platform's ledger and alert. Trust writes nothing to a ledger in that state |
 | `platformLog` | none | Event log for records without a tenant. Without it `appendPlatform` rejects with `unavailable` |
 | `responseDays` | `30` | Days a data-subject request may take |
 | `sources` | – | Where other packages hold personal data (`DataSubjectSource`) |
@@ -42,10 +45,14 @@ await trust.ledger.purge(scope, { before: '2026-01-01T00:00:00Z' });
 
 - Every call takes a scope. `read`, `checkpoint`, `verify`, `export` and `purge` also take the platform scope, for the platform's ledger.
 - An entry's `type` is a dotted lowercase name; `data` holds identifiers and digests, never content or personal details.
-- A write that fails rejects, and nothing was written: refuse the operation you were recording.
-- `writeReceipt` takes the kernel's `ReceiptBody`. The body must name the scope's tenant, have a new id and carry no signature. If the signer fails, no receipt exists.
+- A write that rejects wrote nothing, unless the store itself could not say whether the append took effect: refuse the operation you were recording. An entry repeated after such a failure may be on the ledger twice; a receipt never is.
+- An operation that would write to, export or purge a ledger that was cut short or rewritten rejects with `integrity_failed` and changes nothing. Run `verify` to see what is wrong; do not delete the remembered checkpoint to get past it.
+- `writeReceipt` takes the kernel's `ReceiptBody`. The body must name the scope's tenant, carry no signature, and have exactly the fields its stage and outcome have: an unknown field, such as the arguments themselves, is refused with `validation_failed`. If the signer fails, no receipt exists.
+- A receipt id is written once. Repeating a write with the same id and content returns the stored receipt, so a write that failed can simply be repeated; the same id with other content rejects with `conflict`.
+- `getReceipt` checks the stored receipt against its hash, its id and its signature before returning it; one that fails rejects with `integrity_failed`.
 - Two appends at once never fork the chain; under heavy contention an append may reject with `unavailable`, which is retryable.
-- `verify` checks from the first retained record to the end and returns a report; it does not throw on findings. Run it after a restore.
+- `verify` checks from the first retained record to the end, and against the checkpoint remembered beside the stream, and returns a report; it does not throw on findings. Run it after a restore. If a purge keeps removing records while it reads, it rejects with `conflict`; run it again.
+- `purge` verifies the whole ledger first and refuses one with any finding. `export` rejects with `conflict` when the ledger keeps changing under it; export again.
 - Trust's own entries: `consent.version.activated`, `consent.granted`, `consent.withdrawn`, `consent.refused`, `retention.schedule.changed`, `retention.purged`, `dsr.opened`, `dsr.completed`, `dsr.rejected`, `dsr.overdue`, `dsr.fulfilment_failed`.
 
 Storage names, for an exit export or an erasure of a whole tenant: stream `trust.ledger`; key-value namespaces `trust.state`, `trust.receipts`, `trust.consent.active`; document collections `trust.consent.versions`, `trust.consent.records`, `trust.requests`; job queue `trust.purge`.
@@ -75,10 +82,14 @@ Exit code 0: verified. 1: not verified, with one line per finding. 2: the check 
 | `broken_link` | A record does not continue from the one before: removed, inserted or reordered |
 | `records_missing`, `out_of_order` | Sequences skip or go back |
 | `truncated`, `head_mismatch`, `head_unsigned` | The ledger does not reach its stated end, or does not end with a valid checkpoint |
+| `witness_mismatch` | Stored ledger only: the record where the last remembered checkpoint stood is not that checkpoint, or what is remembered is unreadable |
+| `unsigned_tail` | Stored ledger only: more records follow the last valid checkpoint than the writer allows |
 | `unauthorised_gap` | Records are missing from the front and no signed purge accounts for them |
 | `checkpoint_invalid`, `purge_invalid`, `receipt_invalid`, `manifest_invalid` | A signature or statement does not hold under the trusted keys |
 | `wrong_ledger` | A record, or the export, belongs to another ledger |
-| `algorithm_refused`, `malformed` | An algorithm that is not accepted, or something that is not a record |
+| `algorithm_refused`, `malformed` | An algorithm that is not accepted, or something that is not a record: also a line that repeats a key or is not spelled as the exporter spells it |
+
+A line of an export ends with a line feed; keep the file as it was written. A note is printed when the keys you gave include an algorithm, such as ML-DSA-65, that some signatures do not carry; with `--require` that is a finding.
 
 In code: `verifyLedgerExport(text, { trustedKeys })`, or `ExportVerifier` line by line.
 
@@ -93,13 +104,13 @@ await trust.consent.require(scope, { subjectId, purpose }, actor);   // rejects 
 await trust.consent.withdraw(scope, { subjectId, purpose });
 ```
 
-Purposes and versions are short lowercase names. Putting a new version in force makes earlier consent `outdated_version`. The ledger names the person by a digest only.
+Purposes and versions are short lowercase names. Putting a new version in force makes earlier consent `outdated_version`. If an activation fails half way, repeat it. The entries consent writes name a customer by a digest only, as the person concerned and as the actor.
 
 ## Retention
 
 ```ts
 await trust.retention.setSchedule(scope, { ledger: 2555, consent: 365, requests: 730, jobs: 30 }, actor);   // days
-await trust.retention.schedulePurge(scope);                     // once per tenant, at start
+await trust.retention.schedulePurge(scope);                     // once per tenant, at start; one job per interval
 // the worker, for a job leased from PURGE_QUEUE:
 await trust.retention.handlePurgeJob(scope, job);
 ```
@@ -115,12 +126,15 @@ const { data } = await trust.requests.fulfil(scope, request.id, { actor });
 await trust.requests.sweepOverdue(scope);                        // daily
 ```
 
-Types: `access`, `portability`, `erasure`, `rectification`. The clock gives 30 days from receipt; the answer is in time up to and including `dueAt`. Collected data is returned to the caller and not stored. An erasure does not remove ledger records: they are evidence and leave with the retention schedule; the outcome says so.
+Types: `access`, `portability`, `erasure`, `rectification`. The clock gives 30 days from receipt; the answer is in time up to and including `dueAt`. Collected data is returned to the caller and not stored. An erasure does not remove ledger records: they are evidence and leave with the retention schedule; the outcome says so, and says the same of the request itself, which the register keeps until its retention rule removes it. If a source fails, the request stays open with what was erased so far, and repeating `fulfil` completes it with the true totals. `sweepOverdue` may run on several nodes at once; each overdue request is recorded once.
 
 ## Known limits
 
 - There is no event log for the platform's own ledger in the store yet.
-- Records written after the last checkpoint of a stored ledger are not signed for until the next one.
-- A receipt whose index entry was lost in a crash is on the ledger but is not found by id.
+- Records written after the last checkpoint of a stored ledger are not signed for until the next one; there are at most `maxUnsigned` of them.
+- Someone who can write to the database and also deletes the remembered checkpoint can cut a stored ledger back to an earlier checkpoint, or rewrite its unsigned end, without a finding. Only an anchor outside the database closes that (decision 0014). Keep exports; a later export must contain an earlier one.
+- Until the server sets `onIntegrityFailure`, a refusal for damage reaches only the caller of the refused operation.
+- There is no key revocation or validity period: a verifier accepts a signature under any key in its key file.
+- A purge reads and verifies the whole ledger first.
 - Signing keys are held in the process; a key service is planned (WP16).
 - Not tested here against PostgreSQL: trust is tested with a fake of the storage port, and with the memory and SQLite stores in `packages/server/tests`.

@@ -59,6 +59,8 @@ export class FakeStorage implements StoragePort {
   readonly calls: string[] = [];
   /** When set, the named call rejects with it once. */
   failNext: { call: string; error: Error } | undefined;
+  /** Called with the name of every call before it takes effect: lets a test run another writer at an exact point. */
+  intercept: ((call: string) => Promise<void> | void) | undefined;
 
   constructor(clock: Clock) {
     this.#clock = clock;
@@ -82,6 +84,7 @@ export class FakeStorage implements StoragePort {
     const tenantId = tenantIdOf(scope);
     this.calls.push(call);
     await turn();
+    await this.intercept?.(call);
     if (this.failNext?.call === call) {
       const { error } = this.failNext;
       this.failNext = undefined;

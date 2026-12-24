@@ -10,7 +10,7 @@ import {
   type PublicKeyRecord,
   type VerifyKey,
 } from '@ameen/kernel';
-import { EXPORT_FORMAT, isPlainRecord, manifestMessage, type ExportHeader, type ExportManifest, type LedgerSignature } from './format.js';
+import { EXPORT_FORMAT, exportLine, isPlainRecord, manifestMessage, type ExportHeader, type ExportManifest, type LedgerSignature } from './format.js';
 import { checkSignature, importVerifyKeys } from './signer.js';
 import { ChainVerifier, type Finding, type LedgerVerification, type VerifierOptions } from './verify.js';
 
@@ -28,8 +28,29 @@ export interface ExportVerifierOptions extends Omit<VerifierOptions, 'trustedKey
   readonly minSequence?: number;
 }
 
+const HEADER_FIELDS = ['format', 'keys', 'manifest', 'signature'];
+const MANIFEST_FIELDS = ['exportedAt', 'firstSequence', 'head', 'lastSequence', 'ledger'];
+
+const hasExactly = (value: Record<string, unknown>, fields: readonly string[]): boolean => Object.keys(value).sort().join() === fields.join();
+
+/**
+ * The value a line holds, when the line is exactly what the exporter writes for that value, or
+ * the same with U+2028 and U+2029 not escaped. Anything else is refused: JSON that repeats a key,
+ * for one, reads as its last value here and may read as its first elsewhere, so a line must not be
+ * able to say two things.
+ */
+function readLine(text: string): unknown {
+  const line = text.endsWith('\r') ? text.slice(0, -1) : text;
+  try {
+    const value: unknown = JSON.parse(line);
+    return exportLine(value) === line || JSON.stringify(value) === line ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function readManifest(value: unknown): ExportManifest | undefined {
-  if (!isPlainRecord(value)) return undefined;
+  if (!isPlainRecord(value) || !hasExactly(value, MANIFEST_FIELDS)) return undefined;
   const { ledger, firstSequence, lastSequence, head, exportedAt } = value;
   const whole = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n >= 1;
   if (typeof ledger !== 'string' || !whole(firstSequence) || !whole(lastSequence) || lastSequence < firstSequence) return undefined;
@@ -38,13 +59,9 @@ function readManifest(value: unknown): ExportManifest | undefined {
 }
 
 function readHeader(line: string): ExportHeader | undefined {
-  let value: unknown;
-  try {
-    value = JSON.parse(line);
-  } catch {
-    return undefined;
-  }
-  if (!isPlainRecord(value) || value['format'] !== EXPORT_FORMAT || !Array.isArray(value['keys']) || !readManifest(value['manifest'])) return undefined;
+  const value = readLine(line);
+  if (!isPlainRecord(value) || !hasExactly(value, HEADER_FIELDS)) return undefined;
+  if (value['format'] !== EXPORT_FORMAT || !Array.isArray(value['keys']) || !readManifest(value['manifest'])) return undefined;
   return value as unknown as ExportHeader;
 }
 
@@ -72,7 +89,7 @@ export class ExportVerifier {
   #start(line: string): void {
     const header = readHeader(line);
     if (!header) {
-      this.#unusable = `the first line is not the header of a ${EXPORT_FORMAT} export`;
+      this.#unusable = `the first line is not the header of a ${EXPORT_FORMAT} export as the exporter writes it`;
       return;
     }
     const { manifest } = header;
@@ -105,18 +122,14 @@ export class ExportVerifier {
     this.#chain = new ChainVerifier({ ...manifest }, { ...options, trustedKeys, requireSignedHead: true });
   }
 
-  /** One line of the export, in order. Empty lines are ignored. */
+  /** One line of the export, in order: the text between two line feeds. Empty lines are ignored, and so is a carriage return before the line feed. */
   line(text: string): void {
     if (text.trim() === '' || this.#unusable !== undefined) return;
     this.#lines += 1;
     if (this.#lines === 1) return this.#start(text);
-    let value: unknown;
-    try {
-      value = JSON.parse(text);
-    } catch {
-      value = undefined;
-    }
-    this.#chain?.add(value);
+    const value = readLine(text);
+    if (value === undefined) this.#chain?.refuse('a line is not a record as the exporter writes it');
+    else this.#chain?.add(value);
   }
 
   finish(): LedgerVerification {

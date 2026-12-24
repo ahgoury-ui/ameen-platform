@@ -140,6 +140,25 @@ test('if the signer fails, nothing is removed', async () => {
   assert.deepEqual([f.stream().events.length, f.stream().firstRetained], [8, 1]);
 });
 
+test('nothing is removed before the signed statement is stored and remembered', async () => {
+  // Storing the statement fails, then remembering its checkpoint fails: in both cases every record is still there.
+  for (const call of ['events.append', 'kv.set']) {
+    const f = await agedLedger();
+    f.storage.failNext = { call, error: new Error('the database is down') };
+    await assert.rejects(f.ledger.purge(f.shop, { before: iso(START + 5 * DAY) }), /database is down/);
+    assert.deepEqual([f.stream().firstRetained, f.stream().events.filter((event) => event.sequence <= 5).length], [1, 5], `after ${call} failed`);
+    assert.equal(f.storage.calls.includes('events.trim'), false);
+    assert.deepEqual((await f.ledger.verify(f.shop)).findings, [], 'and the ledger still verifies');
+    // Repeating the purge completes it.
+    assert.equal((await f.ledger.purge(f.shop, { before: iso(START + 5 * DAY) })).removed, 5);
+    assert.deepEqual((await f.ledger.verify(f.shop)).findings, []);
+  }
+  const f = await agedLedger();
+  await f.ledger.purge(f.shop, { before: iso(START + 5 * DAY) });
+  assert.ok(f.storage.calls.lastIndexOf('events.append') < f.storage.calls.indexOf('events.trim'), 'the statement is stored first');
+  assert.ok(f.storage.calls.lastIndexOf('kv.set') < f.storage.calls.indexOf('events.trim'), 'and its checkpoint is remembered first');
+});
+
 test('an export during which a purge removes records fails instead of stating what is no longer true', async () => {
   const f = await agedLedger();
   const lines = f.ledger.export(f.shop)[Symbol.asyncIterator]();

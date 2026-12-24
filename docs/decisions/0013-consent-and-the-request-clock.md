@@ -10,6 +10,8 @@ A consent text belongs to a purpose and has a version; a version, once written, 
 
 A record of withdrawn consent is kept, because "withdrawn" and "never given" are different answers, until the retention rule for `consent` removes it or the person's data is erased.
 
+Activation writes the ledger entry, then the pointer that says which version is in force, then the documents (this version active, the others retired). Of two activations at once the pointer lets one through. If a later step fails, the pointer is the truth and repeating the activation completes the rest without a second ledger entry. A version that is still marked active although the pointer names another is not in force: asking to activate it retires the mark and is refused, never answered with "active".
+
 Activation is not dual-controlled here. Maker–checker approvals are WP04; the control plane (WP10) should put `activateVersion` behind one.
 
 ## The clock
@@ -19,12 +21,12 @@ Activation is not dual-controlled here. Maker–checker approvals are WP04; the 
 - Time is read from the injected `Clock` only.
 - The answer is in time up to and including `dueAt`. One millisecond later the request is overdue.
 - `clock(request)` gives `running` with the time left, `overdue` with the time past, or `closed` with whether it was closed late.
-- `sweepOverdue(scope)` marks each unanswered request whose deadline has passed (`overdueSince`), and appends `dsr.overdue` once per request. The server calls it on a schedule (WP09); nothing is marked by itself.
+- `sweepOverdue(scope)` marks each unanswered request whose deadline has passed (`overdueSince`), and appends `dsr.overdue` once per request, however many sweeps run at once: a sweep first takes the request on with a conditional write, the one whose write goes through appends the entry and then marks it recorded, and the others skip it. A sweep that stopped between taking a request on and recording it is taken over by a later sweep after fifteen minutes; only a sweep that stalls for longer than that between the two steps could lead to a second entry. The server calls it on a schedule (WP09); nothing is marked by itself.
 - An overdue request stays open and can still be completed or rejected. It is then closed with `closedLate: true`, and the mark stays.
 - There is no extension and no pause. If a law allows one and a tenant needs it, it is a field and an entry to add later.
 
 ## What a request does
 
-`access` and `portability` ask every source what it holds and hand the result to the caller; the request stores a digest per source, never the data. `erasure` asks every source that can erase to do so, and records for the others why they keep their data (decision 0012). `rectification` is carried out in the tenant's own systems; the request tracks it and is completed with a summary. If a source fails, the request is not completed, the failure is on the ledger, and the call can be repeated: sources must be safe to repeat.
+`access` and `portability` ask every source what it holds and hand the result to the caller; the request stores a digest per source, never the data. `erasure` asks every source that can erase to do so, and records for the others how many items they hold and why they keep them (decision 0012). What each source erased is written on the request at once (`erasedSoFar`), so that when a later source fails and the request is repeated, the outcome and the ledger still state the true totals; the failed attempt's ledger entry carries them too. `rectification` is carried out in the tenant's own systems; the request tracks it and is completed with a summary. If a source fails, the request is not completed, the failure is on the ledger, and the call can be repeated: sources must be safe to repeat.
 
-A request names its person, so it is itself personal data: closed requests are removed by the retention rule for `requests`. Open ones are never removed.
+A request names its person and holds notes about them, so the register is itself a place where personal data is held. It answers for it like any other source, under the name `requests`: an access request hands over the person's requests, and an erasure states that they are kept, how many and why. The alternative, keeping only a digest of the person's identifier, would leave staff unable to see whose request they are working on. Closed requests are removed by the retention rule for `requests`. Open ones are never removed.

@@ -5,7 +5,8 @@
 import { createIdGenerator, type IdGenerator } from '@ameen/kernel';
 import { createConsentRegister, type ConsentRegister } from './consent.js';
 import { createAuditLedger, type AuditLedger, type AuditLedgerOptions } from './ledger.js';
-import { createDataSubjectRequests, type DataSubjectRequests, type DataSubjectSource } from './requests.js';
+import type { DataSubjectSource } from './fulfilment.js';
+import { createDataSubjectRequests, type DataSubjectRequests } from './requests.js';
 import { createRetention, type Retention, type RetentionTarget } from './retention.js';
 import { builtInTargets, consentSource, ledgerSource } from './sources.js';
 
@@ -19,10 +20,12 @@ export type { ExportVerifierOptions } from './verify-export.js';
 export { LEDGER_STREAM, STATE_NAMESPACE } from './targets.js';
 export type { LedgerScope, PlatformEventLog } from './targets.js';
 export { createAuditLedger } from './ledger.js';
-export type { AuditLedger, AuditLedgerOptions, LedgerPage, LedgerVerifyOptions } from './ledger.js';
+export type { AuditLedger, AuditLedgerOptions, LedgerPage } from './ledger.js';
+export type { LedgerVerifyOptions } from './stored.js';
 export type { LedgerPurgeResult } from './purge.js';
 export { RECEIPT_INDEX } from './receipts.js';
-export { CONSENT_ACTIVE, CONSENT_RECORDS, CONSENT_VERSIONS, createConsentRegister, subjectDigest } from './consent.js';
+export { CONSENT_ACTIVE, CONSENT_RECORDS, CONSENT_VERSIONS, createConsentRegister } from './consent.js';
+export { pseudonymOf, subjectDigest } from './persons.js';
 export type { ConsentGrant, ConsentOptions, ConsentRecord, ConsentRegister, ConsentVersion, ConsentVersionStatus } from './consent.js';
 export { PURGE_QUEUE, createRetention } from './retention.js';
 export type { Retention, RetentionOptions, RetentionRun, RetentionSchedule, RetentionTarget } from './retention.js';

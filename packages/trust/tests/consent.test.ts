@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ErrorCodes, PlatformError, canonicalJson, cryptoRegistry } from '@ameen/kernel';
-import { subjectDigest, type LedgerRecord } from '../src/index.js';
-import { DAY, SHOP, STAFF, START, fixture, rejectsWith, type Fixture } from './helpers.js';
+import { pseudonymOf, subjectDigest, type LedgerRecord } from '../src/index.js';
+import { DAY, SHOP, STAFF, START, fixture, interleave, rejectsWith, secondNode, type Fixture } from './helpers.js';
 
 const TEXTS = { en: 'We use your order history to answer you.', ar: 'نستخدم سجل طلباتك للرد عليك.' };
 const ASK = { subjectId: 'cust-7', purpose: 'support-history' };
@@ -126,4 +126,74 @@ test('of two activations at once one wins, and an activation that stopped half w
   assert.equal((await f.consent.getVersion(f.shop, ASK.purpose, winner))?.status, 'retired');
   assert.equal((await f.consent.getVersion(f.shop, ASK.purpose, 'v1'))?.status, 'retired');
   assert.deepEqual([(await f.consent.activeVersion(f.shop, ASK.purpose))?.status, (await f.consent.activeVersion(f.shop, ASK.purpose))?.version], ['active', loser]);
+});
+
+test('an activation that stopped before it retired the version before is repaired by repeating it, and the old version cannot come back', async () => {
+  const f = await withActiveVersion();
+  await f.consent.draftVersion(f.shop, { purpose: ASK.purpose, version: 'v2', texts: TEXTS, actor: STAFF });
+  // The pointer and the document of v2 are written; retiring v1 fails.
+  let puts = 0;
+  f.storage.intercept = (call) => {
+    if (call === 'documents.put' && (puts += 1) === 2) throw new PlatformError(ErrorCodes.UNAVAILABLE);
+  };
+  await rejectsWith(() => f.consent.activateVersion(f.shop, { purpose: ASK.purpose, version: 'v2', actor: STAFF }), ErrorCodes.UNAVAILABLE);
+  f.storage.intercept = undefined;
+  assert.equal((await f.consent.activeVersion(f.shop, ASK.purpose))?.version, 'v2', 'v2 is in force');
+  assert.equal((await f.consent.getVersion(f.shop, ASK.purpose, 'v1'))?.status, 'active', 'and v1 is still marked as in force: the state to repair');
+
+  // Asking for v1 again must not answer "active": it is not in force. The call repairs the mark and refuses.
+  await rejectsWith(() => f.consent.activateVersion(f.shop, { purpose: ASK.purpose, version: 'v1', actor: STAFF }), ErrorCodes.CONFLICT);
+  assert.equal((await f.consent.getVersion(f.shop, ASK.purpose, 'v1'))?.status, 'retired');
+  assert.equal((await f.consent.activeVersion(f.shop, ASK.purpose))?.version, 'v2');
+});
+
+test('repeating the activation of the version in force retires what an earlier attempt left, and records the activation once', async () => {
+  const f = await withActiveVersion();
+  await f.consent.draftVersion(f.shop, { purpose: ASK.purpose, version: 'v2', texts: TEXTS, actor: STAFF });
+  let puts = 0;
+  f.storage.intercept = (call) => {
+    if (call === 'documents.put' && (puts += 1) === 2) throw new PlatformError(ErrorCodes.UNAVAILABLE);
+  };
+  await rejectsWith(() => f.consent.activateVersion(f.shop, { purpose: ASK.purpose, version: 'v2', actor: STAFF }), ErrorCodes.UNAVAILABLE);
+  f.storage.intercept = undefined;
+  const again = await f.consent.activateVersion(f.shop, { purpose: ASK.purpose, version: 'v2', actor: STAFF });
+  assert.equal(again.status, 'active');
+  assert.equal((await f.consent.getVersion(f.shop, ASK.purpose, 'v1'))?.status, 'retired');
+  const activations = (await entries(f)).filter((body) => body['type'] === 'consent.version.activated').map((body) => (body['data'] as { version: string }).version);
+  assert.deepEqual(activations, ['v1', 'v2']);
+});
+
+test('the entries consent writes name no customer by identifier: not as the person, not as the actor, not as the one acted for', async () => {
+  const f = await withActiveVersion();
+  const customer = { kind: 'customer', id: 'cust-7' } as const;
+  const agent = { kind: 'agent', id: 'support-agent', onBehalfOf: customer } as const;
+  await f.consent.require(f.shop, ASK, agent).catch(() => undefined);
+  await f.consent.require(f.shop, ASK, customer).catch(() => undefined);
+  await f.consent.grant(f.shop, { ...ASK, version: 'v1', locale: 'en', channel: 'web', actor: customer });
+  await f.consent.withdraw(f.shop, { ...ASK, actor: agent });
+  const written = await entries(f);
+  assert.deepEqual(written.map((body) => body['type']), ['consent.version.activated', 'consent.refused', 'consent.refused', 'consent.granted', 'consent.withdrawn']);
+  assert.doesNotMatch(JSON.stringify(written), /cust-7/);
+  const pseudonym = pseudonymOf(cryptoRegistry, SHOP, 'cust-7');
+  assert.deepEqual(written[1]?.['actor'], { kind: 'agent', id: 'support-agent', onBehalfOf: { kind: 'customer', id: pseudonym } }, 'who acted for the customer is still named');
+  assert.deepEqual(written[3]?.['actor'], { kind: 'customer', id: pseudonym });
+  assert.deepEqual(written[0]?.['actor'], STAFF, 'staff are named as they are');
+  // The person can still be given what the ledger holds about them.
+  const request = await f.requests.open(f.shop, { subjectId: 'cust-7', type: 'access', channel: 'web', actor: customer });
+  const { data } = await f.requests.fulfil(f.shop, request.id, { actor: STAFF });
+  assert.deepEqual((data?.['ledger'] as { body: { type: string } }[]).map((item) => item.body.type), ['consent.refused', 'consent.refused', 'consent.granted', 'consent.withdrawn', 'dsr.opened']);
+  assert.doesNotMatch(JSON.stringify(await entries(f)), /cust-7/, 'nor do the entries of the request');
+});
+
+test('a withdrawal does not overwrite consent that was given again in the meantime', async () => {
+  const f = await withActiveVersion();
+  const other = await secondNode(f);
+  await f.consent.grant(f.shop, { ...ASK, version: 'v1', locale: 'en', channel: 'web' });
+  await f.consent.draftVersion(f.shop, { purpose: ASK.purpose, version: 'v2', texts: TEXTS, actor: STAFF });
+  await f.consent.activateVersion(f.shop, { purpose: ASK.purpose, version: 'v2', actor: STAFF });
+  // The withdrawal has read the old consent; before it writes, the person agrees to the new text elsewhere.
+  const ran = interleave(f.storage, 1, () => other.consent.grant(f.shop, { ...ASK, version: 'v2', locale: 'en', channel: 'app' }), 'documents.put');
+  await rejectsWith(() => f.consent.withdraw(f.shop, ASK), ErrorCodes.CONFLICT);
+  assert.ok(ran());
+  assert.deepEqual(await f.consent.check(f.shop, ASK), { granted: true, version: 'v2', grantedAt: new Date(START).toISOString() }, 'the new consent stands');
 });

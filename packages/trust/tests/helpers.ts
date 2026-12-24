@@ -16,7 +16,7 @@ import {
   type TenantId,
   type TenantScope,
 } from '@ameen/kernel';
-import { LEDGER_STREAM, availableSigningAlgorithms, createLocalSigner, createTrust, recordDigest, type LedgerRecord, type LedgerSigner, type Trust, type TrustOptions } from '../src/index.js';
+import { LEDGER_STREAM, availableSigningAlgorithms, createLocalSigner, createTrust, genesisDigest, recordDigest, type LedgerRecord, type LedgerSigner, type RecordKind, type Trust, type TrustOptions } from '../src/index.js';
 import { FakePlatformLog, FakeStorage, type StoredStream } from './fake-storage.js';
 
 export const START = Date.parse('2026-12-24T08:00:00.000Z');
@@ -132,3 +132,56 @@ export function rehash(records: readonly LedgerRecord[], from: number): LedgerRe
   }
   return out;
 }
+
+/** A second process on the same storage, clock and keys. */
+export function secondNode(f: Fixture, overrides: Partial<Omit<TrustOptions, 'storage' | 'clock'>> = {}): Promise<Fixture> {
+  return fixture({ signer: f.signer, ...overrides, storage: f.storage, clock: f.clock });
+}
+
+/** Runs `action` just before the `nth` storage call from now on (of the named call, or of any). Returns whether that call came. */
+export function interleave(storage: FakeStorage, nth: number, action: () => Promise<unknown>, call?: string): () => boolean {
+  let seen = 0;
+  let ran = false;
+  storage.intercept = async (name) => {
+    if (call !== undefined && name !== call) return;
+    seen += 1;
+    if (seen !== nth) return;
+    storage.intercept = undefined;
+    ran = true;
+    await action();
+  };
+  return () => ran;
+}
+
+export interface Forged {
+  readonly kind?: RecordKind;
+  readonly body: JsonObject;
+  readonly recordedAt?: string;
+}
+
+/**
+ * Records as someone with the format and no signing key can make them: each correctly hashed and
+ * linked, from the genesis digest of `ledger` or from `after`.
+ */
+export function forgeChain(ledger: string, parts: readonly Forged[], after?: { sequence: number; hash: LedgerRecord['hash'] }): LedgerRecord[] {
+  const out: LedgerRecord[] = [];
+  let previous = after?.hash ?? genesisDigest(cryptoRegistry, 'sha-256', ledger);
+  let sequence = after?.sequence ?? 0;
+  for (const { kind = 'entry', body, recordedAt = new Date(START).toISOString() } of parts) {
+    sequence += 1;
+    const unhashed = { ledger, sequence, previous, recordedAt, kind, body };
+    const record = { ...unhashed, hash: recordDigest(cryptoRegistry, 'sha-256', unhashed) };
+    out.push(record);
+    previous = record.hash;
+  }
+  return out;
+}
+
+/** Puts records in place of a stored ledger, as someone with the database can. The witness beside it is left alone. */
+export function replaceStored(stream: StoredStream, records: readonly LedgerRecord[]): void {
+  stream.events = records.map((record) => ({ stream: LEDGER_STREAM, type: `ledger.${record.kind}`, sequence: record.sequence, recordedAt: record.recordedAt, data: record as unknown as JsonObject }));
+  stream.last = records.at(-1)?.sequence ?? 0;
+  stream.firstRetained = records[0]?.sequence ?? stream.last + 1;
+}
+
+export const codesOf = (result: { findings: readonly { code: string }[] }): string[] => [...new Set(result.findings.map((finding) => finding.code))].sort();

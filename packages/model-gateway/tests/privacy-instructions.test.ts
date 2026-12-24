@@ -80,13 +80,17 @@ test('what is learned from a field: names of people and addresses, declared fiel
   assert.equal(await say('owner', { nick: 'Omar Haddad' }, 'Omar Haddad', declared), '[ANON_PERSON_1]');
 });
 
-test('a personal value of one character is refused; an empty one says nothing', async () => {
-  for (const value of ['A', ' a ', '\u0645', '\u200bA']) {
+test('a personal value of one or two characters is refused; an empty one says nothing', async () => {
+  for (const value of ['A', ' a ', '\u0645', '\u200bA', 'us', ' Of ', '\u0645\u0646']) {
     const w = world();
     await refuses(w.ask({ personalValues: [value] }), ErrorCodes.VALIDATION_FAILED, 'personal_value_too_short');
     await refuses(w.as((scope) => w.gateway.model.embed(scope, { texts: ['a'], personalValues: [value] })), ErrorCodes.VALIDATION_FAILED, 'personal_value_too_short');
     assert.equal(w.net.sent.length, 0);
   }
+  // In a script that writes a syllable or a word with one sign, two are a whole name.
+  const short = world();
+  await short.ask({ messages: [{ role: 'user', content: '\u6211\u662f\u674e\u660e' }], personalValues: ['\u674e\u660e'] });
+  assert.equal(messages(short).at(-1)?.['content'], '\u6211\u662f[ANON_PERSON_1]');
   const w = world();
   await w.ask({ messages: [{ role: 'user', content: 'Al, al k, Omar' }], personalValues: ['', ' ', 'Omar Al K'] });
   assert.equal(messages(w).at(-1)?.['content'], 'Al, al k, [ANON_PERSON_1]', 'a word of a name counts from three characters');
@@ -121,7 +125,26 @@ test('the last look lets pass the numbers of the schema and no others', async ()
 test('numbers in JSON with a fraction stay, in a structure and in a text; those without are searched', async () => {
   const w = world();
   await w.ask(asked({ messages: [...(asked().messages ?? []).slice(0, 2), { role: 'tool', toolCallId: 'a', name: 'rooms_list', content: { a: 123456789.5, b: 0.30000000000000004, c: '{"d":123456789.25,"e":9.71501234567e11,"f":971501234567}', g: 971501234567 } }] }));
-  assert.equal(messages(w).at(-1)?.['content'], '{"a":123456789.5,"b":0.30000000000000004,"c":"{\\"d\\":123456789.25,\\"e\\":9.71501234567e11,\\"f\\":\\"[ANON_NUMBER_1]\\"}","g":"[ANON_NUMBER_1]"}');
+  assert.equal(messages(w).at(-1)?.['content'], '{"a":123456789.5,"b":0.30000000000000004,"c":"{\\"d\\":123456789.25,\\"e\\":\\"[ANON_NUMBER_1]\\",\\"f\\":\\"[ANON_NUMBER_1]\\"}","g":"[ANON_NUMBER_1]"}');
+});
+
+test('a whole number in JSON is judged by its value, however it is written, and a card is found in every number', async () => {
+  const sent = async (note: string, more: JsonObject = {}, tool: object = {}): Promise<JsonObject> => {
+    const w = world();
+    const base = asked();
+    await w.ask({ ...base, messages: [...(base.messages ?? []).slice(0, 2), { role: 'tool', toolCallId: 'a', name: 'rooms_list', content: { note, ...more } }], tools: [{ ...(base.tools?.[0] as NonNullable<ModelRequest['tools']>[number]), ...tool }] });
+    return JSON.parse(messages(w).at(-1)?.['content'] as string) as JsonObject;
+  };
+  assert.deepEqual(await sent('{"n":4111111111111111.0,"e":4111111111111111e0,"p":971501234567.0}'), { note: '{"n":"[ANON_NUMBER_1]","e":"[ANON_NUMBER_1]","p":"[ANON_NUMBER_2]"}' });
+  for (const token of ['9.71501234567e11', '4.111111111111111E+15', '-4111111111111111.000', '97150123456700e-2', '41111111.11111111', '4111111111111111.5', '1e999']) assert.equal((await sent(`[${token}]`))['note'], '["[ANON_NUMBER_1]"]', token);
+  for (const token of ['971501234567.5', '9.715012345675e11', '0.30000000000000004', '1.5', '1.0', '1e3', '250000.0000000', '0e99', '1e-9']) assert.equal((await sent(`[${token}]`))['note'], `[${token}]`, token);
+  // Declared plain, too; and in a structure.
+  const plain = await sent('x', { held: { a: -4111111111111111, b: 41111111.11111111, c: 971501234567, d: '{"a":4111111111111111.0,"c":971501234567.0}' } }, { plainFields: ['held'] });
+  assert.deepEqual(plain['held'], { a: '[ANON_NUMBER_1]', b: '[ANON_NUMBER_2]', c: 971501234567, d: '{"a":"[ANON_NUMBER_3]","c":971501234567.0}' });
+  // Put back as the number it was.
+  const back = world({ answer: () => json({ choices: [{ finish_reason: 'tool_calls', message: { content: '', tool_calls: [{ function: { name: 'rooms_list', arguments: '{"n":"[ANON_NUMBER_1]"}' } }] } }] }) });
+  const answer = await back.ask(asked({ messages: [...(asked().messages ?? []).slice(0, 2), { role: 'tool', toolCallId: 'a', name: 'rooms_list', content: '{"n":971501234567.0}' }] }));
+  assert.deepEqual(answer.toolCalls[0]?.arguments, { n: 971501234567 });
 });
 
 test('one large result gives way while it is read, as a structure and as a text', async () => {

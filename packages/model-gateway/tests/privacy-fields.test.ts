@@ -46,7 +46,7 @@ test('a tool result that is JSON text is read as JSON, and only what is replaced
   assert.doesNotMatch(w.net.wire(), /Zubaida|Khalifa/, 'the value is known in the whole call');
   const [content] = (w.net.bodies()[0]?.['messages'] as JsonObject[]).filter((message) => message['role'] === 'tool').map((message) => message['content']);
   assert.match(content as string, /^\{ "fullName" : "\[ANON_PERSON_\d\]", "rate":1\.50, {2}"big":0\.10, "note":"for \[ANON_PERSON_\d\]", "rows":\[\{"last":"\[ANON_PERSON_\d\]"\}\], "id":"\[ANON_NUMBER_\d\]" \}$/);
-  assert.equal(JSON.stringify(await sent('{"a":1e3,"b":1.5e12,"c":-0.0}')), '{"a":1000,"b":1500000000000,"c":0}');
+  assert.equal(JSON.stringify(await sent('{"a":1e3,"b":1.5e12,"c":-0.0}')), '{"a":1000,"b":"[ANON_NUMBER_1]","c":0}');
   // A number too long for the runtime comes back with all its digits.
   const args = '{"id":"[ANON_NUMBER_1]"}';
   const long = world({ answer: () => json({ choices: [{ finish_reason: 'tool_calls', message: { content: '', tool_calls: [{ function: { name: 'lookup', arguments: args } }] } }] }) });
@@ -119,6 +119,6 @@ test('a result that lists many people is sent; beyond the bound the refusal says
   await w.ask(withResult(people(500, 'a '.repeat(250))));
   await refuses(w.ask(withResult(people(500, 'a '.repeat(500)))), ErrorCodes.VALIDATION_FAILED, 'too_many_personal_values');
   await refuses(w.ask(withResult(people(8000))), ErrorCodes.VALIDATION_FAILED, 'too_many_personal_values');
-  await refuses(w.ask({ personalValues: Array.from({ length: 20_001 }, (_, i) => `n${i}`) }), ErrorCodes.VALIDATION_FAILED, 'too_many_personal_values');
+  await refuses(w.ask({ personalValues: Array.from({ length: 20_001 }, (_, i) => `name${i}`) }), ErrorCodes.VALIDATION_FAILED, 'too_many_personal_values');
   assert.equal(w.net.sent.length, 2);
 });

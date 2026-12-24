@@ -10,7 +10,7 @@ import { fail } from '../common.js';
 import { detectPersonalData, joined, type PersonalKind, type Span } from './detect.js';
 import { FieldRules, NO_CONTEXT, type FieldContext } from './fields.js';
 import { KnownValues } from './known.js';
-import { luhn } from './numbers.js';
+import { isCardNumber, wholeDigits } from './numbers.js';
 import { PLACEHOLDER, Placeholders } from './placeholders.js';
 
 const MAX_PASSES = 8;
@@ -174,15 +174,17 @@ export class Anonymiser {
     for (const { start, end } of detectPersonalData(written)) this.#left.add(written.slice(start, end));
   }
 
-  /** The placeholder for a number, or `undefined` when it stays. `token` is the number as it was written. */
+  /** The placeholder for a number, or `undefined` when it stays. `token` is the number as it was written; what counts is its value. */
   #number(value: number | string, token: string, { kind, plain }: FieldContext): string | undefined {
     if (kind) return this.placeholders.token(kind, value);
+    const whole = wholeDigits(token);
+    const [mantissa = ''] = token.split(/e/i);
+    const isCard = [whole ?? mantissa, mantissa.split('.')[0] ?? ''].some((digits) => isCardNumber(digits.replace(/\D/g, '')));
     // Measured or computed: a phone or an id has no fraction.
-    const isFraction = /[.e]/i.test(token);
-    const digits = typeof value === 'number' ? plainNumber(value) : value;
-    if (!isFraction && !(plain && !isCard(digits))) return detectPersonalData(digits).length === 0 ? undefined : this.placeholders.token('NUMBER', value);
+    const isPersonal = isCard || (whole !== undefined && !plain && detectPersonalData(whole).length > 0);
+    if (isPersonal) return this.placeholders.token('NUMBER', value);
     this.#leave(token);
-    this.#leave(digits);
+    if (typeof value === 'number') this.#leave(plainNumber(value));
     return undefined;
   }
 
@@ -267,10 +269,7 @@ export class Anonymiser {
 /** A long number would lose its last digits as a value, so it is kept, and put back, as it is written. */
 function numberIn(token: string): number | string {
   const value = Number(token);
-  return !Number.isInteger(value) || Number.isSafeInteger(value) || /e/i.test(token) ? value : token;
+  return Number.isSafeInteger(value) || (Number.isFinite(value) && !Number.isInteger(value)) ? value : token;
 }
-
-/** With a right check digit and the first digit of a payment card. Without the second, one time in ten a time in milliseconds would do. */
-const isCard = (digits: string): boolean => /^[2-6]/.test(digits) && luhn(digits);
 
 const written = (before: string, after: string, token: string): string => (before === after ? token : JSON.stringify(after));

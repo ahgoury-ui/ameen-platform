@@ -52,7 +52,7 @@ const BIRTH = new Set(['born', 'birth', 'dob', 'birthdate', 'birthday', 'الم�
 
 /** Read from the end of the label, within `WINDOW`: a few signs, at most two joining words, then the value. */
 const JOINING = '[^\\p{L}\\p{N}]{0,4}(?:(?:no|nr|number|num|id|is|was|on|رقم|رقمي|هو|هي|في)(?![\\p{L}\\p{N}])[^\\p{L}\\p{N}]{0,4}){0,2}';
-const VALUE = new RegExp(`^${JOINING}((?:[A-Za-z0-9]|[-/. ](?=\\d)){3,32})`, 'u');
+const VALUE = new RegExp(`^${JOINING}((?:[A-Za-z0-9]|[-/. ](?=\\d)| - (?=\\d)){3,32})`, 'u');
 const DATE = new RegExp(`^${JOINING}(\\d{1,4}[-/. ](?:\\d{1,2}|\\p{L}{3,10})[-/. ]\\d{1,4})`, 'u');
 const WINDOW = 56;
 

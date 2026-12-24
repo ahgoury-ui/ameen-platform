@@ -58,7 +58,7 @@ function walk(folded: string, emit: (code: number, at: number) => void, joined =
 }
 
 /** Scripts without spaces between words, or, as Korean, with endings written on them. */
-const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}\p{Script=Tibetan}]/u;
+export const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}\p{Script=Tibetan}]/u;
 const isBounded = (char: string | undefined): boolean => char !== undefined && !UNSPACED.test(char);
 
 export class KnownValues {

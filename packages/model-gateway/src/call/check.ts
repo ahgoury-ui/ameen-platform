@@ -2,6 +2,7 @@
 import { ErrorCodes, MODEL_TASK_CLASSES, canonicalJson, type EmbeddingRequest, type JsonValue, type ModelMessage, type ModelRequest } from '@ameen/kernel';
 import { fail, invalid, utf8Length } from '../common.js';
 import { fold } from '../privacy/fold.js';
+import { UNSPACED } from '../privacy/known.js';
 import { assertSupportedSchema } from '../schema.js';
 
 const MAX_MESSAGES = 1000;
@@ -52,8 +53,9 @@ const isPositive = (value: number | undefined): boolean => value === undefined |
 function checkKnown(values: readonly string[] | undefined): void {
   for (const value of values ?? []) {
     checkText(value, 'a personal value');
-    // One letter would be replaced all over the call; left out silently, the caller would think it is protected.
-    if ([...fold(value).text.trim()].length === 1) throw fail(ErrorCodes.VALIDATION_FAILED, 'personal_value_too_short');
+    // `us` or `of` would be replaced all over the call; left out silently, the caller would think it is protected.
+    const { length } = [...fold(value).text.trim()];
+    if (length === 1 || (length === 2 && !UNSPACED.test(value))) throw fail(ErrorCodes.VALIDATION_FAILED, 'personal_value_too_short');
   }
 }
 

@@ -12,7 +12,9 @@
     }
   },
   "dependencies": {
+    "@ameen/identity": "0.0.0",
     "@ameen/kernel": "0.0.0",
+    "@ameen/policy": "0.0.0",
     "@ameen/store": "0.0.0",
     "@ameen/trust": "0.0.0"
   }

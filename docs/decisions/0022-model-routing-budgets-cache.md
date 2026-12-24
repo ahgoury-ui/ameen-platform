@@ -17,12 +17,21 @@ Task class → tiers in order → routes of the tier in the order of the configu
 "Exhaustion falls back, then refuses" means: before each attempt the most it can use is reserved. If that does not fit in what is left of the day or the month, the next permitted route is tried, which may be cheaper; when none fits, `budget_exhausted`.
 
 - **The most it can use:** the bytes of the call plus a margin per message (a token is at least one byte), and the output cap. After the attempt the reservation is replaced by the counts of the provider. A call can therefore be refused although its real use would have fitted; a budget is never passed because calls ran at the same time.
-- Tokens and cost, by day and by month, in the tenant's time zone. Cost is exact decimal text (`@ameen/policy`'s decimals); a route without a price is not used where cost is limited.
+- **A provider's own count is believed only up to the reservation.** The reservation is the most the call can have used, so a larger count is wrong, whatever its reason: input and output are each cut to their part of it. A report with a count that is negative, not whole, not a number, or missing where the other is there is of no use as a whole; then the full reservation is counted. In both cases the usage event has `anomaly` (`over_bound`, `malformed`) and the ledger a `model.usage_anomaly`. Without this, one answer could end a tenant's month, or make a record that cannot be read. A count that is too *low* cannot be noticed.
+- Sums stop at the largest number that can be read back.
+- Tokens and cost, by day and by month, in the time zone the operator set for the tenant. Cost is exact decimal text (`@ameen/policy`'s decimals); a route without a price is not used where cost is limited.
 - Both periods are in one record, changed by compare-and-set. Within a process a tenant's changes queue; across nodes they are retried.
-- **What stays reserved:** a time-out, a broken connection, a stream the caller left, an answer without counts. The provider may have charged for them. Released: refusals by status code, and everything that failed before sending.
+- **What stays reserved:** a time-out, a connection that broke, a stream the caller left, an answer without counts, and any failure of the network that does not say more. The provider may have charged for them. **Released:** 429, 5xx except 504, and 4xx except 408; what the last look or the outbound guard refused; a credential that could not be had; a caller that gave up before the request went out; and a connection that never came about. The outbound layer knows the last from the runtime's error code (refused, unknown host, no route, connect time-out, certificate not accepted), where every address that was tried has to have failed so. An unknown code counts as sent.
 - A process that dies during a call leaves its reservation until the period ends. This errs towards spending less; there is no job that finds such reservations.
-- The record cannot be read, is damaged or cannot be written: `unavailable`, and no call. If only the settling fails, the answer is given and the reservation stands (`health().settlementFailures`).
-- A tenant without settings has the operator's `defaults`. Those must name budgets or say `unlimited`.
+- The record cannot be read, is damaged or cannot be written: `unavailable`, and no call. A period that has ended is begun anew **before** its content is looked at, so damage lasts no longer than the period it is in. An operator ends it earlier by deleting the record (guide); there is no function for it, because it opens the budget again. If only the settling fails, the answer is given and the reservation stands (`health().settlementFailures`).
+
+## The operator's word is the ceiling
+
+`defaults`, or `tenants.<id>` in its place, is what a tenant has and the most it can have. It must name budgets or say `unlimited`. A tenant's settings are laid over it so that they only take away: routes are those on both lists, of two budgets or caps the lower holds, period by period, for tokens and cost each. `*` and `unlimited` from a tenant mean "all the operator allows". A tenant's list that has nothing in common with the operator's leaves no route. Where the operator wrote `*` or `unlimited`, there is no ceiling but the tenant's own.
+
+What a tenant wrote is kept as written, and is laid over the ceiling at each call. A ceiling that is lowered later holds at once.
+
+**The time zone is the operator's.** A tenant could otherwise begin a new day by changing it. When the operator changes it, a day can be cut short or drawn out once.
 
 ## Usage and audit
 
@@ -39,6 +48,13 @@ Off unless the operator lists tasks and the tenant's settings say `cache: true`.
 ## Output caps
 
 The smallest of: the request, the tenant's cap for the task, the tenant's cap, the route, the gateway. The cap in bytes is measured on what the caller gets. A stream is ended there and the provider's connection closed; the answer has `finishReason: 'length'`.
+
+## Limits
+
+- **A region is what the configuration says it is.** Nothing checks where a provider really processes data.
+- A cache hit costs nothing against the budget.
+- Names in free text are not found (0023), so they can stand in a cached answer. It is only ever given to the same tenant, for the same anonymised question.
+- The input part of a reservation counts bytes. A provider that adds long instructions of its own for tools can truly count more than that; the excess shows as `over_bound`.
 
 ## Left open
 

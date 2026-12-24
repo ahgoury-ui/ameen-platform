@@ -31,19 +31,22 @@ Offline, as with `MODEL_PROVIDER=mock`: `config: offlineGatewayConfig(region)`, 
   "tasks": { "plan": ["large", "small"], "compose": ["large", "small"], "classify": ["small"], "embed": ["small"] },
   "limits": { "attempts": 2, "attemptTimeoutMs": 30000, "callTimeoutMs": 60000, "maxOutputTokens": 2048 },
   "cache": { "ttlMs": 600000, "tasks": ["classify"] },
-  "defaults": { "allowedRoutes": "*", "budgets": { "timeZone": "Asia/Dubai", "daily": { "cost": "20.00" }, "monthly": { "tokens": 30000000 } } }
+  "defaults": { "personalFields": ["beneficiary", "iban"], "allowedRoutes": ["large", "small", "vectors"], "budgets": { "timeZone": "Asia/Dubai", "daily": { "cost": "20.00" }, "monthly": { "tokens": 30000000 } } }
 }
 ```
 
 - **Provider kinds:** `mock`, `openai-compatible`, `azure-openai` (the route's `model` is the deployment), `anthropic`, `google`. `azure-openai` and `anthropic` need `apiVersion`. `credentialRef: "none"` is for a server without a credential. Google's endpoint includes the version, such as `/v1beta`.
 - **Region:** where the provider processes data; a route can override it. Without one, tenants that restrict residency cannot use the route.
 - **Prices** are per million tokens, as decimal text.
+- **Features** say what the model behind a route takes: `tools`, `forcedTools`, `schema`, `temperature`, `maxTemperature`, `maxStops`, `outputWithTools`. The last three have a careful default for each family ([0021](../decisions/0021-model-providers.md)). A temperature above the maximum is lowered; a call that needs anything else the route cannot do does not use it (`no_capable_route` when none is left).
+- **`defaults`** is what a tenant has without settings of its own, and the most its own can give it. `tenants: { "demo-bank": { … } }` sets the same for one tenant. It includes the time zone in which its days begin.
+- **`personalFields`** in `defaults` or `tenants` adds names of fields that hold personal data. The built-in list has no words of a single industry, so a deployment that meets such fields names them here, as above.
 - **Tasks** name tiers, the preferred first. A task that is not listed is refused.
 - Every problem is reported with its path. A credential in place of a reference is refused and not repeated.
 
 ## What a tenant decides
 
-`gateway.settings.put(scope, settings, { by, ifVersion })` needs `models.manage` and is recorded in the ledger. Settings: `allowedRoutes`, `budgets` (or `"unlimited"`), `maxOutputTokens`, `maxOutputBytes`, `taskOutputTokens`, `cache`. A tenant without settings has `defaults`.
+`gateway.settings.put(scope, settings, { by, ifVersion })` needs `models.manage` and is recorded in the ledger. Settings: `allowedRoutes`, `budgets` (or `"unlimited"`), `maxOutputTokens`, `maxOutputBytes`, `taskOutputTokens`, `cache`, `personalFields`. All of these take away from what the operator gave: fewer routes, lower budgets, lower caps. `"*"` and `"unlimited"` mean everything the operator allows, a higher number changes nothing, and `budgets.timeZone` is refused. `get` returns what holds (`settings`) and what the tenant wrote (`own`).
 
 ## What happens to a call
 
@@ -66,15 +69,30 @@ Offline, as with `MODEL_PROVIDER=mock`: `config: offlineGatewayConfig(region)`, 
 
 **For callers**
 
+- **Fields in tool data** are personal when a word of their name says so (`name`, `recipient`, `address`, `phone`, `account`, `birth`, …; the rule and the list are in decision 0023). This holds in results that are JSON text too. A tool definition can be exact: `personalFields: ['seat']` adds fields, `plainFields: ['balance', 'productName']` says that a field holds nothing personal, so its numbers reach the model as they are. Neither the tenant nor a tool can take away what the operator or the tenant added.
+- **Numbers of nine digits or more** reach the model as placeholders: balances in minor units, times in milliseconds, long order numbers. The model cannot compare or add them. Declare such a field in `plainFields`, or give the tool's result a shorter form.
+- Tool-call arguments are an object and nothing more: they are **not** checked against the tool's schema here. The action gateway does that.
 - Give the names you know: `personalValues: [customer.name]`. Names in free text have no form to find them by. See decision 0023 for what is and is not found.
 - A stream may fail after it has given some text; it is then not repeated. With `output`, a stream gives no text, only the checked result in `done`. If `done` has `finishReason: 'filtered'`, discard the text shown before.
 - `finishReason: 'length'`: the answer was cut; there are no tool calls and no `structured`.
 - Output schemas may use `type`, `properties`, `required`, `additionalProperties`, `items`, `enum`, `const`, `anyOf`, lengths, counts, bounds and annotations. Not `pattern`, `$ref`, `oneOf` or `allOf`.
+- At most 64 tool calls in one answer, and answers nested at most 64 deep.
 - Leaving a stream early closes the connection to the provider. The largest possible use stays counted.
+
+## When a budget record is damaged
+
+Calls of the tenant are refused with `budget_unreadable` until the period of the damaged part ends (the day, or the month). To end it earlier, an operator deletes the entry `spent` in the namespace `model.budget` of that tenant (`storage.kv.delete(scope, 'model.budget', 'spent')`). Day and month then begin at zero; what was spent is still in the usage ledger.
+
+A provider that reports more tokens than the call can have used, or counts that are no counts, is not believed: the most the call can have used is counted, the usage event has `anomaly`, and the ledger has `model.usage_anomaly`. Look at that provider.
 
 ## Secrets
 
-Configuration holds references. A value is read when it is needed, is only ever in the header that carries it, and is never logged, stored or put in an error.
+Configuration holds references. A value is read when it is needed and is never logged, stored or put in an error. Where it goes:
+
+- A provider's key, a token for a store, and a Vault token go in one header of the request they are for.
+- Three sign-ins take a secret in the **body** of the sign-in request: Vault's AppRole (`secret_id`), Azure workload identity (`client_assertion`) and Google federation (`subjectToken`). A proxy that logs bodies on the way to those three addresses would log them.
+- AWS secret keys are not sent: they sign. A session token goes in a header.
+- The values of a remote store are kept in this process's memory for `keepMs`.
 
 | Reference | Adapter |
 |---|---|
@@ -92,4 +110,4 @@ The last four also take `fetcher`, `clock` and `wait` (`runtimeWait`). Schemes o
 
 ## Tests
 
-`packages/model-gateway/tests/fixtures/` has, for each provider family, what is sent and what comes back, each with its origin. None was recorded from a live service: try each family against the real one before production.
+`packages/model-gateway/tests/fixtures/` has, for each provider family, what is sent and what comes back, each with its origin. None was recorded from a live service: each provider family and each sign-in to a secret store needs an exchange with the real one before production.

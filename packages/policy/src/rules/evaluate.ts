@@ -59,7 +59,6 @@ function order(kind: FieldKind, fact: unknown, value: unknown): number | undefin
     const rank = ordered.indexOf(fact as string);
     return rank < 0 ? undefined : Math.sign(rank - ordered.indexOf(value as string));
   }
-  if (typeof fact === 'string' && fact.length > MAX_FACT_TEXT) return undefined;
   if (kind === 'date') return typeof fact !== 'string' ? undefined : fact < (value as string) ? -1 : fact === value ? 0 : 1;
   const [left, right] = [parseDecimal(fact), parseDecimal(value)];
   return left && right ? compareDecimal(left, right) : undefined;

@@ -10,7 +10,7 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 | WP01 | Kernel | Fable | Opus | done | 2026-12-24 |
 | WP02 | Store | Opus | Fable | done | 2026-12-24 |
 | WP03 | Trust | Fable | Opus | done | 2026-12-24 |
-| WP04 | Identity and policy | Fable | Opus | not started | |
+| WP04 | Identity and policy | Fable | Opus | done | 2026-12-25 |
 | WP05 | Model gateway | Opus | Fable | not started | |
 | WP06 | Action gateway | Fable | Opus | not started | |
 | WP07 | Packs | Opus | Fable | not started | |
@@ -59,6 +59,18 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 Done: container runtime installed (Podman, 2026-12-24); GitHub repository created and `main` pushed, verify workflow green (2026-12-23).
 
 ## Log
+
+### WP04 — Identity and policy — done 2026-12-25
+
+- **Built (identity):** tenant resolution by API key, token or host with no fall-through and no default tenant; API keys from 32 random bytes, stored hashed and bound to tenant and key id, constant-time compare, expiry, rotation, cascading revocation; token verification with a per-issuer allow-list (RS256, PS256, ES256, EdDSA), `kid` required, key-carrying headers refused, issuer, audience and time checks, bounded key cache behind an injected fetcher; fixed permissions and roles, deny by default, platform roles separate; agent identity with scopes; token exchange port (refuses when unconfigured); refusal records written after the answer through a bounded recorder.
+- **Built (policy):** JSON rule sets with 14 fixed operators over a fixed field table, strict validation at store and load, three-valued evaluation (what cannot be evaluated never allows), precedence deny > escalate > step_up > confirm > allow, exact decimals, evaluation bounds; ceilings and velocity limits by compare-and-set; immutable versioned rule sets with `policyVersion = <version>@sha-256:<digest>`; maker–checker approvals and break-glass, ledger entry before each step.
+- **Kernel:** `PolicyRequest.requestId`, and `Principal.responsible` (the person behind a credential, set by identity only).
+- **Decisions:** 0015 tenant resolution and API keys, 0016 token verification, 0017 roles, agents and token exchange (with a table of all administrative calls), 0018 rule language, 0019 limits, 0020 approvals and break-glass.
+- **Review:** Opus, three rounds. Round 1: 3 blocking (self-approval through an issued API key; role limits bypassed by issuing a key; wrong-typed facts ending in allow) and 12 smaller, all fixed. Round 2: 1 blocking (the `security` role reaching `tenant_admin` through the issuer role map or a service subject) and 6 smaller, fixed. Round 3: 1 item (a late identical put undoing the operator's issuer change), fixed and confirmed: "fit to merge". Every hostile token the reviewer built was refused in round 1.
+- **Verify at `4c07227`:** lead, offline: 1005 tests, 999 pass, 6 PostgreSQL skips, 0 mutant survivors. Store and trust unchanged, so no local PostgreSQL run. GitHub `verify` on `main` (merge `acaccd3`): success, 1195 pass, 0 skipped, 158 mutant runs, 0 survivors.
+- **Changed behaviour to know:** a tenant can change nothing on its own token issuer; the platform operator does it until WP10 puts issuer configuration under maker–checker. Bootstrapping a tenant needs a platform-issuer token that names the tenant.
+- **Known limits (in the decisions and guides):** two issuers of one kind are still possible when an operator adds two at the same moment, and a failed check after an issuer write can report failure for an issuer that is live (decision 0015 says "one issuer per kind"; correct with the fix in WP10); a key issued by a key of a personless service is not stopped by disabling the service (WP10); for a leaked key revoke, do not rotate; one refusal line for all tenants, so one tenant's stuck ledger delays the others' refusal records (WP09); no rate limiting of failed sign-ins (WP09); a per-tenant velocity limit refuses many of a burst of simultaneous requests as unavailable (28 of 60 measured); the directory `unbind` takes no owner (next store port change); one person with two subject ids at the identity provider cannot be detected.
+- **Acceptance items handed forward:** WP06: unique request ids and no repeat execution; confirmation counted under the request's session; the exchange adapter takes token-service addresses from operator or approval-bound configuration through the outbound guard; the gateway copies `decision.policyVersion` into receipts. WP09: wrap the key fetcher with the outbound guard; authorise reads of keys, issuers, hosts and role assignments; expose `droppedRecords` and `failedRecords`. WP10: issuer configuration as an approval kind, proof of ownership for hosts and issuers, review queue for break-glass uses.
 
 ### WP03 — Trust — done 2026-12-24
 

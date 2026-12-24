@@ -49,6 +49,11 @@ export interface ModelRequest {
   readonly maxOutputTokens?: number;
   readonly temperature?: number;
   readonly stop?: readonly string[];
+  /**
+   * Personal values the caller knows, such as the customer's name. When the tenant requires
+   * anonymisation they are replaced wherever they appear; a name in free text has no form to find it by.
+   */
+  readonly personalValues?: readonly string[];
   readonly timeoutMs?: number;
   readonly signal?: AbortSignal;
   /** Identifiers for tracing and the usage ledger, such as turn and session. No personal data. */
@@ -93,6 +98,8 @@ export type ModelStreamEvent =
 
 export interface EmbeddingRequest {
   readonly texts: readonly string[];
+  /** As in `ModelRequest`. */
+  readonly personalValues?: readonly string[];
   readonly timeoutMs?: number;
   readonly signal?: AbortSignal;
   readonly trace?: Readonly<Record<string, string>>;

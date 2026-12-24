@@ -7,3 +7,4 @@ Work packages add task guides here for the behaviour they introduce.
 - [Store](store.md): adapters, PostgreSQL roles and row-level security, migrations, conformance suite, running the PostgreSQL tests.
 - [Identity](identity.md): tenant resolution, API keys, token issuers and verification, roles and permissions, agent identity, customer token exchange.
 - [Policy](policy.md): rule sets, operators and fields, how a decision is reached, limits, versions, maker–checker approvals, break-glass.
+- [Model gateway](model-gateway.md): providers and routes, budgets, anonymisation, response cache, usage ledger, secret stores.

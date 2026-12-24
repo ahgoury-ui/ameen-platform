@@ -1,0 +1,113 @@
+{
+  "chat": {
+    "task": "compose",
+    "system": "Be brief.",
+    "messages": [
+      {
+        "role": "user",
+        "content": "Hello"
+      }
+    ],
+    "temperature": 0.2,
+    "maxOutputTokens": 100,
+    "stop": [
+      "END"
+    ]
+  },
+  "tools": {
+    "task": "compose",
+    "messages": [
+      {
+        "role": "user",
+        "content": "Where are orders A1 and A2?"
+      },
+      {
+        "role": "assistant",
+        "content": "",
+        "toolCalls": [
+          {
+            "id": "x-1",
+            "name": "orders.lookup",
+            "arguments": {
+              "order": "A1"
+            }
+          },
+          {
+            "id": "x-2",
+            "name": "orders.lookup",
+            "arguments": {
+              "order": "A2"
+            }
+          }
+        ]
+      },
+      {
+        "role": "tool",
+        "toolCallId": "x-1",
+        "name": "orders.lookup",
+        "content": {
+          "state": "sent"
+        }
+      },
+      {
+        "role": "tool",
+        "toolCallId": "x-2",
+        "name": "orders.lookup",
+        "content": "not found"
+      }
+    ],
+    "tools": [
+      {
+        "name": "orders.lookup",
+        "description": "Finds an order",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "order": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "order"
+          ],
+          "additionalProperties": false
+        }
+      }
+    ],
+    "toolChoice": "auto",
+    "maxOutputTokens": 100
+  },
+  "schema": {
+    "task": "compose",
+    "messages": [
+      {
+        "role": "user",
+        "content": "Where is my parcel?"
+      }
+    ],
+    "output": {
+      "name": "intent",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "intent": {
+            "type": "string",
+            "enum": [
+              "track",
+              "cancel"
+            ]
+          },
+          "sure": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "intent",
+          "sure"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "maxOutputTokens": 100
+  }
+}

@@ -1,0 +1,640 @@
+{
+  "provider": {
+    "kind": "azure-openai",
+    "endpoint": "https://demo.openai.azure.example",
+    "credentialRef": "env:KEY",
+    "apiVersion": "2024-10-21",
+    "maxTokensField": "max_completion_tokens"
+  },
+  "cases": [
+    {
+      "name": "chat",
+      "origin": "shape used by the earlier in-house adapter, values made up; max_completion_tokens, the cached count and stop are written by hand from knowledge of the published documentation, not recorded from a live service",
+      "request": "chat",
+      "sent": {
+        "path": "/openai/deployments/example-model/chat/completions?api-version=2024-10-21",
+        "headers": {
+          "content-type": "application/json",
+          "api-key": "{key}"
+        },
+        "body": {
+          "messages": [
+            {
+              "role": "system",
+              "content": "Be brief."
+            },
+            {
+              "role": "user",
+              "content": "Hello"
+            }
+          ],
+          "max_completion_tokens": 100,
+          "temperature": 0.2,
+          "stop": [
+            "END"
+          ]
+        }
+      },
+      "reply": {
+        "id": "r1",
+        "object": "chat.completion",
+        "model": "example",
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "Hi there"
+            },
+            "finish_reason": "stop"
+          }
+        ],
+        "usage": {
+          "prompt_tokens": 20,
+          "completion_tokens": 4,
+          "total_tokens": 24,
+          "prompt_tokens_details": {
+            "cached_tokens": 8
+          }
+        }
+      },
+      "result": {
+        "content": "Hi there",
+        "toolCalls": [],
+        "finishReason": "stop",
+        "usage": {
+          "inputTokens": 20,
+          "outputTokens": 4,
+          "cachedInputTokens": 8
+        }
+      }
+    },
+    {
+      "name": "tools",
+      "origin": "written by hand from knowledge of the published documentation, not recorded from a live service",
+      "request": "tools",
+      "sent": {
+        "path": "/openai/deployments/example-model/chat/completions?api-version=2024-10-21",
+        "headers": {
+          "content-type": "application/json",
+          "api-key": "{key}"
+        },
+        "body": {
+          "messages": [
+            {
+              "role": "user",
+              "content": "Where are orders A1 and A2?"
+            },
+            {
+              "role": "assistant",
+              "content": null,
+              "tool_calls": [
+                {
+                  "id": "call_1",
+                  "type": "function",
+                  "function": {
+                    "name": "orders_lookup",
+                    "arguments": "{\"order\":\"A1\"}"
+                  }
+                },
+                {
+                  "id": "call_2",
+                  "type": "function",
+                  "function": {
+                    "name": "orders_lookup",
+                    "arguments": "{\"order\":\"A2\"}"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "tool",
+              "tool_call_id": "call_1",
+              "content": "{\"state\":\"sent\"}"
+            },
+            {
+              "role": "tool",
+              "tool_call_id": "call_2",
+              "content": "not found"
+            }
+          ],
+          "max_completion_tokens": 100,
+          "tools": [
+            {
+              "type": "function",
+              "function": {
+                "name": "orders_lookup",
+                "description": "Finds an order",
+                "parameters": {
+                  "type": "object",
+                  "properties": {
+                    "order": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "order"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          ],
+          "tool_choice": "auto"
+        }
+      },
+      "reply": {
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "Looking again.",
+              "tool_calls": [
+                {
+                  "id": "p-1",
+                  "type": "function",
+                  "function": {
+                    "name": "orders_lookup",
+                    "arguments": "{\"order\":\"A3\"}"
+                  }
+                }
+              ]
+            },
+            "finish_reason": "tool_calls"
+          }
+        ],
+        "usage": {
+          "prompt_tokens": 20,
+          "completion_tokens": 4,
+          "total_tokens": 24
+        }
+      },
+      "result": {
+        "content": "Looking again.",
+        "toolCalls": [
+          {
+            "name": "orders.lookup",
+            "arguments": {
+              "order": "A3"
+            }
+          }
+        ],
+        "finishReason": "tool_calls",
+        "usage": {
+          "inputTokens": 20,
+          "outputTokens": 4
+        }
+      }
+    },
+    {
+      "name": "schema",
+      "origin": "written by hand from knowledge of the published documentation, not recorded from a live service",
+      "request": "schema",
+      "sent": {
+        "path": "/openai/deployments/example-model/chat/completions?api-version=2024-10-21",
+        "headers": {
+          "content-type": "application/json",
+          "api-key": "{key}"
+        },
+        "body": {
+          "messages": [
+            {
+              "role": "user",
+              "content": "Where is my parcel?"
+            }
+          ],
+          "max_completion_tokens": 100,
+          "response_format": {
+            "type": "json_schema",
+            "json_schema": {
+              "name": "intent",
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "intent": {
+                    "type": "string",
+                    "enum": [
+                      "track",
+                      "cancel"
+                    ]
+                  },
+                  "sure": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "intent",
+                  "sure"
+                ],
+                "additionalProperties": false
+              },
+              "strict": true
+            }
+          }
+        }
+      },
+      "reply": {
+        "choices": [
+          {
+            "index": 0,
+            "message": {
+              "role": "assistant",
+              "content": "{\"intent\":\"track\",\"sure\":true}"
+            },
+            "finish_reason": "stop"
+          }
+        ],
+        "usage": {
+          "prompt_tokens": 20,
+          "completion_tokens": 4,
+          "total_tokens": 24
+        }
+      },
+      "result": {
+        "content": "{\"intent\":\"track\",\"sure\":true}",
+        "structured": {
+          "intent": "track",
+          "sure": true
+        },
+        "toolCalls": [],
+        "finishReason": "stop",
+        "usage": {
+          "inputTokens": 20,
+          "outputTokens": 4
+        }
+      }
+    },
+    {
+      "name": "chat stream",
+      "origin": "written by hand from knowledge of the published documentation, not recorded from a live service",
+      "request": "chat",
+      "sent": {
+        "path": "/openai/deployments/example-model/chat/completions?api-version=2024-10-21",
+        "headers": {
+          "content-type": "application/json",
+          "api-key": "{key}"
+        },
+        "body": {
+          "messages": [
+            {
+              "role": "system",
+              "content": "Be brief."
+            },
+            {
+              "role": "user",
+              "content": "Hello"
+            }
+          ],
+          "max_completion_tokens": 100,
+          "temperature": 0.2,
+          "stop": [
+            "END"
+          ],
+          "stream": true,
+          "stream_options": {
+            "include_usage": true
+          }
+        }
+      },
+      "stream": [
+        "data: {\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"finish_reason\":null}],\"usage\":null}\n\n",
+        "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Hi \"},\"finish_reason\":null}],\"usage\":null}\n\n",
+        "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"there\"},\"finish_reason\":null}],\"usage\":null}\n\n",
+        "data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":null}\n\n",
+        "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":20,\"completion_tokens\":4,\"total_tokens\":24}}\n\n",
+        "data: [DONE]\n\n"
+      ],
+      "result": {
+        "content": "Hi there",
+        "toolCalls": [],
+        "finishReason": "stop",
+        "usage": {
+          "inputTokens": 20,
+          "outputTokens": 4
+        }
+      }
+    },
+    {
+      "name": "tools stream",
+      "origin": "written by hand from knowledge of the published documentation, not recorded from a live service",
+      "request": "tools",
+      "sent": {
+        "path": "/openai/deployments/example-model/chat/completions?api-version=2024-10-21",
+        "headers": {
+          "content-type": "application/json",
+          "api-key": "{key}"
+        },
+        "body": {
+          "messages": [
+            {
+              "role": "user",
+              "content": "Where are orders A1 and A2?"
+            },
+            {
+              "role": "assistant",
+              "content": null,
+              "tool_calls": [
+                {
+                  "id": "call_1",
+                  "type": "function",
+                  "function": {
+                    "name": "orders_lookup",
+                    "arguments": "{\"order\":\"A1\"}"
+                  }
+                },
+                {
+                  "id": "call_2",
+                  "type": "function",
+                  "function": {
+                    "name": "orders_lookup",
+                    "arguments": "{\"order\":\"A2\"}"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "tool",
+              "tool_call_id": "call_1",
+              "content": "{\"state\":\"sent\"}"
+            },
+            {
+              "role": "tool",
+              "tool_call_id": "call_2",
+              "content": "not found"
+            }
+          ],
+          "max_completion_tokens": 100,
+          "tools": [
+            {
+              "type": "function",
+              "function": {
+                "name": "orders_lookup",
+                "description": "Finds an order",
+                "parameters": {
+                  "type": "object",
+                  "properties": {
+                    "order": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "order"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          ],
+          "tool_choice": "auto",
+          "stream": true,
+          "stream_options": {
+            "include_usage": true
+          }
+        }
+      },
+      "stream": [
+        "data: {\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"Looking again.\"},\"finish_reason\":null}]}\n\n",
+        "data: {\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"p-1\",\"type\":\"function\",\"function\":{\"name\":\"orders_lookup\",\"arguments\":\"\"}}]},\"finish_reason\":null}]}\n\n",
+        "data: {\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"{\\\"ord\"}}]},\"finish_reason\":null}]}\n\n",
+        "data: {\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"er\\\":\\\"A3\\\"}\"}}]},\"finish_reason\":null}]}\n\n",
+        "data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\n",
+        "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":20,\"completion_tokens\":4,\"total_tokens\":24}}\n\n",
+        "data: [DONE]\n\n"
+      ],
+      "result": {
+        "content": "Looking again.",
+        "toolCalls": [
+          {
+            "name": "orders.lookup",
+            "arguments": {
+              "order": "A3"
+            }
+          }
+        ],
+        "finishReason": "tool_calls",
+        "usage": {
+          "inputTokens": 20,
+          "outputTokens": 4
+        }
+      }
+    },
+    {
+      "name": "cut off",
+      "origin": "written by hand from knowledge of the published documentation, not recorded from a live service",
+      "request": "chat",
+      "sent": {
+        "path": "/openai/deployments/example-model/chat/completions?api-version=2024-10-21",
+        "headers": {
+          "content-type": "application/json",
+          "api-key": "{key}"
+        },
+        "body": {
+          "messages": [
+            {
+              "role": "system",
+              "content": "Be brief."
+            },
+            {
+              "role": "user",
+              "content": "Hello"
+            }
+          ],
+          "max_completion_tokens": 100,
+          "temperature": 0.2,
+          "stop": [
+            "END"
+          ]
+        }
+      },
+      "reply": {
+        "choices": [
+          {
+            "message": {
+              "content": "Hi there"
+            },
+            "finish_reason": "length"
+          }
+        ],
+        "usage": {
+          "prompt_tokens": 20,
+          "completion_tokens": 4,
+          "total_tokens": 24
+        }
+      },
+      "result": {
+        "content": "Hi there",
+        "toolCalls": [],
+        "finishReason": "length",
+        "usage": {
+          "inputTokens": 20,
+          "outputTokens": 4
+        }
+      }
+    },
+    {
+      "name": "filtered",
+      "origin": "written by hand from knowledge of the published documentation, not recorded from a live service",
+      "request": "chat",
+      "sent": {
+        "path": "/openai/deployments/example-model/chat/completions?api-version=2024-10-21",
+        "headers": {
+          "content-type": "application/json",
+          "api-key": "{key}"
+        },
+        "body": {
+          "messages": [
+            {
+              "role": "system",
+              "content": "Be brief."
+            },
+            {
+              "role": "user",
+              "content": "Hello"
+            }
+          ],
+          "max_completion_tokens": 100,
+          "temperature": 0.2,
+          "stop": [
+            "END"
+          ]
+        }
+      },
+      "reply": {
+        "choices": [
+          {
+            "message": {
+              "content": "Hi"
+            },
+            "finish_reason": "content_filter"
+          }
+        ],
+        "usage": {
+          "prompt_tokens": 20,
+          "completion_tokens": 4,
+          "total_tokens": 24
+        }
+      },
+      "result": {
+        "content": "",
+        "toolCalls": [],
+        "finishReason": "filtered",
+        "usage": {
+          "inputTokens": 20,
+          "outputTokens": 4
+        }
+      }
+    }
+  ],
+  "embedding": {
+    "origin": "written by hand from knowledge of the published documentation, not recorded from a live service",
+    "texts": [
+      "one",
+      "two"
+    ],
+    "sent": {
+      "path": "/openai/deployments/example-model/embeddings?api-version=2024-10-21",
+      "headers": {
+        "content-type": "application/json",
+        "api-key": "{key}"
+      },
+      "body": {
+        "input": [
+          "one",
+          "two"
+        ]
+      }
+    },
+    "reply": {
+      "data": [
+        {
+          "index": 1,
+          "embedding": [
+            0.5,
+            1
+          ]
+        },
+        {
+          "index": 0,
+          "embedding": [
+            0.25,
+            0
+          ]
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 2,
+        "total_tokens": 2
+      }
+    },
+    "vectors": [
+      [
+        0.25,
+        0
+      ],
+      [
+        0.5,
+        1
+      ]
+    ]
+  },
+  "errorBody": {
+    "error": {
+      "message": "the prompt was: {key}",
+      "type": "x",
+      "code": "x"
+    }
+  },
+  "errors": [
+    {
+      "name": "refused key",
+      "status": 401,
+      "code": "credential_missing",
+      "reason": "credential_refused",
+      "sends": 2
+    },
+    {
+      "name": "busy",
+      "status": 429,
+      "headers": {
+        "retry-after": "7"
+      },
+      "code": "rate_limited",
+      "reason": "provider_rate_limited",
+      "sends": 1
+    },
+    {
+      "name": "bad request",
+      "status": 400,
+      "code": "validation_failed",
+      "reason": "provider_refused_request",
+      "sends": 1
+    },
+    {
+      "name": "server error",
+      "status": 500,
+      "code": "unavailable",
+      "reason": "provider_unavailable",
+      "sends": 1
+    },
+    {
+      "name": "gateway timeout",
+      "status": 504,
+      "code": "timeout",
+      "reason": "provider_timeout",
+      "sends": 1
+    }
+  ],
+  "filteredError": {
+    "status": 400,
+    "body": {
+      "error": {
+        "code": "content_filter",
+        "message": "{key}",
+        "innererror": {
+          "code": "ResponsibleAIPolicyViolation"
+        }
+      }
+    }
+  }
+}

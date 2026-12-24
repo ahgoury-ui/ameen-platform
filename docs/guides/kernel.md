@@ -45,7 +45,7 @@ Helpers: `canonicalJson` (the text every hash and signature over structured data
 |---|---|---|
 | `StoragePort` (`kv`, `documents`, `events`, `jobs`, `vectors`, `blobs`) | store | Tenant data. Event sequences are never reused; `events.bounds` gives the last assigned and the first retained |
 | `PlatformStoragePort` | store | Tenant registry and directory, cross-tenant leasing, notices, migrations |
-| `ModelPort` | model-gateway | `generate`, `stream`, `embed`; tools, schema output, usage; chosen by task class |
+| `ModelPort` | model-gateway | `generate`, `stream`, `embed`; tools, schema output, usage; chosen by task class; `personalValues` for names the caller knows; a tool can declare `personalFields` and `plainFields` |
 | `ActionGatewayPort` | action-gateway | Request and confirm an action; both inputs carry the principal of the caller who is present |
 | `ActionExecutor`, `ConnectorAdapter` | action-gateway | Carry out a binding; talk to one kind of system |
 | `PolicyPort` | policy | Decide; rejects with `unavailable` when the rules cannot be loaded |

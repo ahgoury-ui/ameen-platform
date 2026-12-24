@@ -1,0 +1,617 @@
+{
+  "provider": {
+    "kind": "anthropic",
+    "endpoint": "https://anthropic.example",
+    "credentialRef": "env:KEY",
+    "apiVersion": "2026-10-21"
+  },
+  "features": {
+    "temperature": false,
+    "forcedTools": false
+  },
+  "cases": [
+    {
+      "name": "chat",
+      "origin": "written by hand from knowledge of the published documentation, not recorded from a live service",
+      "request": "chat",
+      "sent": {
+        "path": "/v1/messages",
+        "headers": {
+          "content-type": "application/json",
+          "x-api-key": "{key}",
+          "anthropic-version": "2026-10-21"
+        },
+        "body": {
+          "model": "example-model",
+          "max_tokens": 100,
+          "system": "Be brief.",
+          "messages": [
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Hello"
+                }
+              ]
+            }
+          ],
+          "stop_sequences": [
+            "END"
+          ]
+        }
+      },
+      "reply": {
+        "id": "m1",
+        "type": "message",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "thinking",
+            "thinking": "",
+            "signature": "c2ln"
+          },
+          {
+            "type": "text",
+            "text": "Hi there"
+          }
+        ],
+        "stop_reason": "end_turn",
+        "usage": {
+          "input_tokens": 12,
+          "cache_read_input_tokens": 6,
+          "cache_creation_input_tokens": 2,
+          "output_tokens": 4
+        }
+      },
+      "result": {
+        "content": "Hi there",
+        "toolCalls": [],
+        "finishReason": "stop",
+        "usage": {
+          "inputTokens": 20,
+          "outputTokens": 4,
+          "cachedInputTokens": 6
+        }
+      }
+    },
+    {
+      "name": "tools",
+      "origin": "written by hand from knowledge of the published documentation, not recorded from a live service",
+      "request": "tools",
+      "sent": {
+        "path": "/v1/messages",
+        "headers": {
+          "content-type": "application/json",
+          "x-api-key": "{key}",
+          "anthropic-version": "2026-10-21"
+        },
+        "body": {
+          "model": "example-model",
+          "max_tokens": 100,
+          "messages": [
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Where are orders A1 and A2?"
+                }
+              ]
+            },
+            {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "tool_use",
+                  "id": "call_1",
+                  "name": "orders_lookup",
+                  "input": {
+                    "order": "A1"
+                  }
+                },
+                {
+                  "type": "tool_use",
+                  "id": "call_2",
+                  "name": "orders_lookup",
+                  "input": {
+                    "order": "A2"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "call_1",
+                  "content": "{\"state\":\"sent\"}"
+                },
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "call_2",
+                  "content": "not found"
+                }
+              ]
+            }
+          ],
+          "tools": [
+            {
+              "name": "orders_lookup",
+              "description": "Finds an order",
+              "input_schema": {
+                "type": "object",
+                "properties": {
+                  "order": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "order"
+                ],
+                "additionalProperties": false
+              }
+            }
+          ],
+          "tool_choice": {
+            "type": "auto"
+          }
+        }
+      },
+      "reply": {
+        "content": [
+          {
+            "type": "text",
+            "text": "Looking again."
+          },
+          {
+            "type": "tool_use",
+            "id": "t1",
+            "name": "orders_lookup",
+            "input": {
+              "order": "A3"
+            }
+          }
+        ],
+        "stop_reason": "tool_use",
+        "usage": {
+          "input_tokens": 12,
+          "cache_read_input_tokens": 6,
+          "cache_creation_input_tokens": 2,
+          "output_tokens": 4
+        }
+      },
+      "result": {
+        "content": "Looking again.",
+        "toolCalls": [
+          {
+            "name": "orders.lookup",
+            "arguments": {
+              "order": "A3"
+            }
+          }
+        ],
+        "finishReason": "tool_calls",
+        "usage": {
+          "inputTokens": 20,
+          "outputTokens": 4,
+          "cachedInputTokens": 6
+        }
+      }
+    },
+    {
+      "name": "schema",
+      "origin": "written by hand from knowledge of the published documentation, not recorded from a live service",
+      "request": "schema",
+      "sent": {
+        "path": "/v1/messages",
+        "headers": {
+          "content-type": "application/json",
+          "x-api-key": "{key}",
+          "anthropic-version": "2026-10-21"
+        },
+        "body": {
+          "model": "example-model",
+          "max_tokens": 100,
+          "messages": [
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Where is my parcel?"
+                }
+              ]
+            }
+          ],
+          "output_config": {
+            "format": {
+              "type": "json_schema",
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "intent": {
+                    "type": "string",
+                    "enum": [
+                      "track",
+                      "cancel"
+                    ]
+                  },
+                  "sure": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "intent",
+                  "sure"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      },
+      "reply": {
+        "content": [
+          {
+            "type": "text",
+            "text": "{\"intent\":\"track\",\"sure\":true}"
+          }
+        ],
+        "stop_reason": "end_turn",
+        "usage": {
+          "input_tokens": 12,
+          "cache_read_input_tokens": 6,
+          "cache_creation_input_tokens": 2,
+          "output_tokens": 4
+        }
+      },
+      "result": {
+        "content": "{\"intent\":\"track\",\"sure\":true}",
+        "structured": {
+          "intent": "track",
+          "sure": true
+        },
+        "toolCalls": [],
+        "finishReason": "stop",
+        "usage": {
+          "inputTokens": 20,
+          "outputTokens": 4,
+          "cachedInputTokens": 6
+        }
+      }
+    },
+    {
+      "name": "chat stream",
+      "origin": "written by hand from knowledge of the published documentation, not recorded from a live service",
+      "request": "chat",
+      "sent": {
+        "path": "/v1/messages",
+        "headers": {
+          "content-type": "application/json",
+          "x-api-key": "{key}",
+          "anthropic-version": "2026-10-21"
+        },
+        "body": {
+          "model": "example-model",
+          "max_tokens": 100,
+          "system": "Be brief.",
+          "messages": [
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Hello"
+                }
+              ]
+            }
+          ],
+          "stop_sequences": [
+            "END"
+          ],
+          "stream": true
+        }
+      },
+      "stream": [
+        "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"m1\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"stop_reason\":null,\"usage\":{\"input_tokens\":12,\"cache_read_input_tokens\":6,\"cache_creation_input_tokens\":2,\"output_tokens\":1}}}\n\n",
+        "event: ping\ndata: {\"type\":\"ping\"}\n\n",
+        "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n",
+        "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"Hi \"}}\n\n",
+        "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"there\"}}\n\n",
+        "event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\n",
+        "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"usage\":{\"output_tokens\":4}}\n\n",
+        "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
+      ],
+      "result": {
+        "content": "Hi there",
+        "toolCalls": [],
+        "finishReason": "stop",
+        "usage": {
+          "inputTokens": 20,
+          "outputTokens": 4,
+          "cachedInputTokens": 6
+        }
+      }
+    },
+    {
+      "name": "tools stream",
+      "origin": "written by hand from knowledge of the published documentation, not recorded from a live service",
+      "request": "tools",
+      "sent": {
+        "path": "/v1/messages",
+        "headers": {
+          "content-type": "application/json",
+          "x-api-key": "{key}",
+          "anthropic-version": "2026-10-21"
+        },
+        "body": {
+          "model": "example-model",
+          "max_tokens": 100,
+          "messages": [
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Where are orders A1 and A2?"
+                }
+              ]
+            },
+            {
+              "role": "assistant",
+              "content": [
+                {
+                  "type": "tool_use",
+                  "id": "call_1",
+                  "name": "orders_lookup",
+                  "input": {
+                    "order": "A1"
+                  }
+                },
+                {
+                  "type": "tool_use",
+                  "id": "call_2",
+                  "name": "orders_lookup",
+                  "input": {
+                    "order": "A2"
+                  }
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "call_1",
+                  "content": "{\"state\":\"sent\"}"
+                },
+                {
+                  "type": "tool_result",
+                  "tool_use_id": "call_2",
+                  "content": "not found"
+                }
+              ]
+            }
+          ],
+          "tools": [
+            {
+              "name": "orders_lookup",
+              "description": "Finds an order",
+              "input_schema": {
+                "type": "object",
+                "properties": {
+                  "order": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "order"
+                ],
+                "additionalProperties": false
+              }
+            }
+          ],
+          "tool_choice": {
+            "type": "auto"
+          },
+          "stream": true
+        }
+      },
+      "stream": [
+        "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"m1\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"stop_reason\":null,\"usage\":{\"input_tokens\":12,\"cache_read_input_tokens\":6,\"cache_creation_input_tokens\":2,\"output_tokens\":1}}}\n\n",
+        "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n",
+        "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"Looking again.\"}}\n\n",
+        "event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\n",
+        "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"tool_use\",\"id\":\"t1\",\"name\":\"orders_lookup\",\"input\":{}}}\n\n",
+        "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"ord\"}}\n\n",
+        "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"er\\\":\\\"A3\\\"}\"}}\n\n",
+        "event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":1}\n\n",
+        "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"tool_use\",\"stop_sequence\":null},\"usage\":{\"output_tokens\":4}}\n\n",
+        "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
+      ],
+      "result": {
+        "content": "Looking again.",
+        "toolCalls": [
+          {
+            "name": "orders.lookup",
+            "arguments": {
+              "order": "A3"
+            }
+          }
+        ],
+        "finishReason": "tool_calls",
+        "usage": {
+          "inputTokens": 20,
+          "outputTokens": 4,
+          "cachedInputTokens": 6
+        }
+      }
+    },
+    {
+      "name": "cut off",
+      "origin": "written by hand from knowledge of the published documentation, not recorded from a live service",
+      "request": "chat",
+      "sent": {
+        "path": "/v1/messages",
+        "headers": {
+          "content-type": "application/json",
+          "x-api-key": "{key}",
+          "anthropic-version": "2026-10-21"
+        },
+        "body": {
+          "model": "example-model",
+          "max_tokens": 100,
+          "system": "Be brief.",
+          "messages": [
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Hello"
+                }
+              ]
+            }
+          ],
+          "stop_sequences": [
+            "END"
+          ]
+        }
+      },
+      "reply": {
+        "content": [
+          {
+            "type": "text",
+            "text": "Hi there"
+          }
+        ],
+        "stop_reason": "max_tokens",
+        "usage": {
+          "input_tokens": 12,
+          "cache_read_input_tokens": 6,
+          "cache_creation_input_tokens": 2,
+          "output_tokens": 4
+        }
+      },
+      "result": {
+        "content": "Hi there",
+        "toolCalls": [],
+        "finishReason": "length",
+        "usage": {
+          "inputTokens": 20,
+          "outputTokens": 4,
+          "cachedInputTokens": 6
+        }
+      }
+    },
+    {
+      "name": "filtered",
+      "origin": "written by hand from knowledge of the published documentation, not recorded from a live service",
+      "request": "chat",
+      "sent": {
+        "path": "/v1/messages",
+        "headers": {
+          "content-type": "application/json",
+          "x-api-key": "{key}",
+          "anthropic-version": "2026-10-21"
+        },
+        "body": {
+          "model": "example-model",
+          "max_tokens": 100,
+          "system": "Be brief.",
+          "messages": [
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Hello"
+                }
+              ]
+            }
+          ],
+          "stop_sequences": [
+            "END"
+          ]
+        }
+      },
+      "reply": {
+        "content": [],
+        "stop_reason": "refusal",
+        "usage": {
+          "input_tokens": 12,
+          "cache_read_input_tokens": 6,
+          "cache_creation_input_tokens": 2,
+          "output_tokens": 4
+        }
+      },
+      "result": {
+        "content": "",
+        "toolCalls": [],
+        "finishReason": "filtered",
+        "usage": {
+          "inputTokens": 20,
+          "outputTokens": 4,
+          "cachedInputTokens": 6
+        }
+      }
+    }
+  ],
+  "errorBody": {
+    "type": "error",
+    "error": {
+      "type": "x",
+      "message": "the prompt was: {key}"
+    }
+  },
+  "errors": [
+    {
+      "name": "refused key",
+      "status": 401,
+      "code": "credential_missing",
+      "reason": "credential_refused",
+      "sends": 2
+    },
+    {
+      "name": "busy",
+      "status": 429,
+      "headers": {
+        "retry-after": "7"
+      },
+      "code": "rate_limited",
+      "reason": "provider_rate_limited",
+      "sends": 1
+    },
+    {
+      "name": "bad request",
+      "status": 400,
+      "code": "validation_failed",
+      "reason": "provider_refused_request",
+      "sends": 1
+    },
+    {
+      "name": "server error",
+      "status": 500,
+      "code": "unavailable",
+      "reason": "provider_unavailable",
+      "sends": 1
+    },
+    {
+      "name": "gateway timeout",
+      "status": 504,
+      "code": "timeout",
+      "reason": "provider_timeout",
+      "sends": 1
+    },
+    {
+      "name": "overloaded",
+      "status": 529,
+      "code": "unavailable",
+      "reason": "provider_unavailable",
+      "sends": 1
+    }
+  ]
+}

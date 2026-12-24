@@ -22,6 +22,10 @@ export interface ModelToolDef {
   readonly name: string;
   readonly description: string;
   readonly parameters: JsonSchema;
+  /** Names of fields, in what the tool takes and returns, whose value is personal data whatever their name says. */
+  readonly personalFields?: readonly string[];
+  /** Names of fields that hold none, such as a balance: their numbers reach the model as they are. */
+  readonly plainFields?: readonly string[];
 }
 
 /** A tool invocation the model proposes. It carries no authority: the action gateway decides. */
@@ -49,6 +53,11 @@ export interface ModelRequest {
   readonly maxOutputTokens?: number;
   readonly temperature?: number;
   readonly stop?: readonly string[];
+  /**
+   * Personal values the caller knows, such as the customer's name. When the tenant requires
+   * anonymisation they are replaced wherever they appear; a name in free text has no form to find it by.
+   */
+  readonly personalValues?: readonly string[];
   readonly timeoutMs?: number;
   readonly signal?: AbortSignal;
   /** Identifiers for tracing and the usage ledger, such as turn and session. No personal data. */
@@ -93,6 +102,8 @@ export type ModelStreamEvent =
 
 export interface EmbeddingRequest {
   readonly texts: readonly string[];
+  /** As in `ModelRequest`. */
+  readonly personalValues?: readonly string[];
   readonly timeoutMs?: number;
   readonly signal?: AbortSignal;
   readonly trace?: Readonly<Record<string, string>>;

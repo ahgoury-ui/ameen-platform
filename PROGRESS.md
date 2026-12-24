@@ -8,7 +8,7 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 |---|---|---|---|---|---|
 | WP00 | Repository bootstrap | Opus | Fable | done | 2026-12-23 |
 | WP01 | Kernel | Fable | Opus | done | 2026-12-24 |
-| WP02 | Store | Opus | Fable | not started | |
+| WP02 | Store | Opus | Fable | in progress: stopped after 3 review rounds, defects open | 2026-12-24 |
 | WP03 | Trust | Fable | Opus | not started | |
 | WP04 | Identity and policy | Fable | Opus | not started | |
 | WP05 | Model gateway | Opus | Fable | not started | |
@@ -59,6 +59,22 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 Done: container runtime installed (Podman, 2026-12-24); GitHub repository created and `main` pushed, verify workflow green (2026-12-23).
 
 ## Log
+
+### WP02 — Store — in progress, stopped after three review rounds (2026-12-24)
+
+- **State:** branch `wp-02-store` at `268bec4`, not merged. `npm run verify` against PostgreSQL is **not reliably green** (see R6).
+- **Built:** `MemoryStore`, `SqliteStore` (built-in `node:sqlite`), `PostgresStore` (forced row-level security plus explicit tenant filters, non-owner application role); migrations with checksums, lock and an expand/contract checker; job leases with `SKIP LOCKED`; payload-free `LISTEN/NOTIFY` with a snapshot cursor and polling fallback; pgvector preselect with exact re-ranking; conformance suite exported from the package; mutation stage in verify (118 tenant-filter mutants); `npm run test:postgres` (podman or docker); CI service container.
+- **Decisions:** 0006 store structure and tenant barriers, 0007 SQLite driver, 0008 PostgreSQL roles, leasing and change feed, 0009 behaviour the port leaves open.
+- **Review:** Fable, three rounds. Round 1: 14 defects (forged notifications, close dropping accepted writes, subscriptions retrying after close, vector ranking blind spot in the suite, migration checker bypasses, and others), all fixed. Round 2: 4 defects plus 2 lead items (SQLite queue starving the event loop, watch re-reading 60 s of history, checker bypasses, index migration compared by name), all fixed. Round 3: N1 to N6 confirmed; tenant isolation held in every round. **Open defects:**
+  - **R1 (medium, blocks):** `packages/store/src/changes.ts:190`: one slow look delays every later delivery on that node by three times its duration, and the duration includes waiting for a pool connection (4 s held connection gave a 12 s delay).
+  - **R2 (low):** `maxWaitingCalls` is per store (`src/front/queue.ts:45`, `src/postgres/connections.ts:71`), so one tenant's burst refuses every tenant; not recorded in decision 0006.
+  - **R3 (low):** after a failover the first look reads every stream ever stored in one unbounded query (`src/postgres/database.ts:108-111`, `changed_streams` in migration 0001); 1,000,000 streams took 3.35 s and 257 MB, and a look over the statement timeout would retry the full scan.
+  - **R4 (low):** `src/sql/calls.ts:12-16`: calls named `set`, `varying` or `timestamptz` pass the migration call check without a reason.
+  - **R5 (low):** `tests/postgres-upkeep.test.ts:50-64` is timing-fragile (failed once under load).
+  - **R6 (lead, blocks):** conformance case "lifecycle: a timer keeps firing during a burst of store calls" failed for SQLite in the lead's verify on a quiet machine (`7 ticks of 10 ms in 872 ms`, `src/conformance/lifecycle.ts:37`). Either the 5 ms yield in `src/front/queue.ts` does not hold when a synchronous SQLite statement is slow, or the test bound is fragile. An earlier lead run under load also reported one surviving PostgreSQL mutant (46 of 47 killed); the reviewer's quiet run had none, and it was not reproduced because the later run stopped at the test stage.
+- **Not verified:** the CI workflow has never run on GitHub for this branch; nothing has run on Linux; `pg_walfile_name` for the timeline check is untested on managed PostgreSQL services.
+- **Kernel gaps noted for later packages:** purge of finished jobs (settle in WP03); enumeration and a platform-level tenant erase (before WP10 and WP16); job failure text not readable; no "too large" error code; callers of `events.read` must always pass `limit`.
+- **Next on `continue`:** round 4 for WP02: fix R1 to R6, verify offline and against PostgreSQL with nothing else running, one confirming review, merge, push, check the GitHub run; then WP03.
 
 ### WP01 — Kernel — done 2026-12-24
 

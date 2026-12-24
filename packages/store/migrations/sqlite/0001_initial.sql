@@ -30,11 +30,16 @@ CREATE TABLE event_streams (
   stream TEXT NOT NULL,
   last_sequence INTEGER NOT NULL,
   first_retained INTEGER NOT NULL,
-  appended_at INTEGER NOT NULL,
+  -- The value of change_position after the last append.
+  position INTEGER NOT NULL,
   PRIMARY KEY (tenant_id, stream)
 ) STRICT, WITHOUT ROWID;
--- For the change poll, which looks across tenants.
-CREATE INDEX event_streams_appended ON event_streams (appended_at, tenant_id);
+-- For the search for changes, which looks across tenants.
+CREATE INDEX event_streams_changed ON event_streams (position, stream, tenant_id);
+
+-- Counts appends. The file has one writer at a time, so a higher number was committed later.
+CREATE TABLE change_position (value INTEGER NOT NULL) STRICT;
+INSERT INTO change_position (value) VALUES (0);
 
 CREATE TABLE events (
   tenant_id TEXT NOT NULL,

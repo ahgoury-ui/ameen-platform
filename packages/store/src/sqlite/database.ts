@@ -2,8 +2,10 @@ import type { DatabaseSync, SQLInputValue, StatementSync } from 'node:sqlite';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { ErrorCodes, PlatformError, type Clock } from '@ameen/kernel';
 import type { LeaseRequest, LeaseRow } from '../backend.js';
-import { OVERLAP_MS, type Change, type StreamKey } from '../changes.js';
+import type { Change, Look, StreamKey } from '../changes.js';
 import { closed } from '../front/checks.js';
+import { SerialQueue } from '../front/queue.js';
+import { prefixRange } from '../front/text.js';
 import { dot } from '../front/vector-math.js';
 import type { Dialect, Mode, SqlDatabase, SqlTx, SqlValue } from '../sql/database.js';
 import { applyMigrations, assertMigrated, loadMigrations, type AppliedMigration, type Migration } from '../sql/migrations.js';
@@ -20,6 +22,7 @@ const SQLITE: Dialect = {
   lock: '',
   skipLocked: '',
   byCodePoint: '',
+  position: '(SELECT value FROM change_position)',
   vector: (vector) => new Uint8Array(vector.buffer.slice(vector.byteOffset, vector.byteOffset + vector.byteLength)),
   similarity: (parameter) => `vector_dot(embedding, ${parameter})`,
   nearness: (parameter) => `vector_dot(embedding, ${parameter})`,
@@ -44,6 +47,7 @@ export interface SqliteSettings {
   readonly clock: Clock;
   readonly pollMs: number;
   readonly durable: boolean;
+  readonly maxWaitingCalls: number;
   /** For tests. Default: those that ship with this build. */
   readonly migrations?: readonly Migration[];
 }
@@ -59,12 +63,12 @@ export class SqliteDatabase implements SqlDatabase {
   readonly #migrations: readonly Migration[];
   readonly #statements = new Map<string, StatementSync>();
   #connection: Promise<DatabaseSync> | undefined;
-  #queue: Promise<unknown> = Promise.resolve();
-  #closed = false;
+  readonly #queue: SerialQueue;
   #abandoned = false;
 
   constructor(settings: SqliteSettings) {
     this.#settings = settings;
+    this.#queue = new SerialQueue(settings.maxWaitingCalls);
     this.#migrations = settings.migrations ?? loadMigrations('sqlite');
   }
 
@@ -77,7 +81,9 @@ export class SqliteDatabase implements SqlDatabase {
   }
 
   /** Other processes look into the file now and then; there is nobody to notify. */
-  async announce(): Promise<void> {}
+  async announce(tx: SqlTx): Promise<void> {
+    await tx.run('UPDATE change_position SET value = value + 1', []);
+  }
 
   leaseJobs(queues: readonly string[], request: LeaseRequest): Promise<LeaseRow[]> {
     return this.#transaction('write', (tx) => takeAnyJobs(tx, queues, request));
@@ -98,24 +104,22 @@ export class SqliteDatabase implements SqlDatabase {
     return this.#settings.pollMs;
   }
 
-  heads(streams: readonly StreamKey[]): Promise<Change[]> {
-    return this.#transaction('read', (tx) =>
-      tx.all<Change>(
+  look(cursor: string | undefined, streams: readonly StreamKey[], prefixes: readonly string[]): Promise<Look> {
+    const after = Number(cursor ?? -1);
+    return this.#transaction('read', async (tx) => {
+      const heads = await tx.all<Change>(
         `SELECT s.tenant_id AS "tenantId", s.stream, s.last_sequence AS "sequence" FROM json_each($1) AS asked
-         CROSS JOIN event_streams s ON s.tenant_id = asked.value ->> 0 AND s.stream = asked.value ->> 1`,
-        [JSON.stringify(streams)],
-      ));
-  }
-
-  changes(since: number | undefined, prefixes: readonly string[]): Promise<{ now: number; changes: Change[] }> {
-    return this.#transaction('read', async (tx) => ({
-      now: tx.now,
-      changes: await tx.all<Change>(
-        `SELECT tenant_id AS "tenantId", stream, last_sequence AS "sequence" FROM event_streams
-         WHERE appended_at >= $1 AND EXISTS (SELECT 1 FROM json_each($2) AS prefix WHERE substr(stream, 1, length(prefix.value)) = prefix.value)`,
-        [since ?? tx.now - OVERLAP_MS, JSON.stringify(prefixes)],
-      ),
-    }));
+         CROSS JOIN event_streams s ON s.tenant_id = asked.value ->> 0 AND s.stream = asked.value ->> 1 WHERE s.position > $2`,
+        [JSON.stringify(streams), after],
+      );
+      const grown = cursor === undefined ? [] : await tx.all<Change>(
+        `SELECT s.tenant_id AS "tenantId", s.stream, s.last_sequence AS "sequence" FROM json_each($1) AS range
+         CROSS JOIN event_streams s INDEXED BY event_streams_changed ON s.position > $2 AND s.stream >= range.value ->> 0 AND s.stream < range.value ->> 1`,
+        [JSON.stringify(prefixes.map(prefixRange)), after],
+      );
+      const [position] = await tx.all<{ value: number }>('SELECT value FROM change_position', []);
+      return { cursor: String(position?.value ?? 0), heads, grown };
+    });
   }
 
   migrate(): Promise<string[]> {
@@ -124,7 +128,13 @@ export class SqliteDatabase implements SqlDatabase {
         db.exec('CREATE TABLE IF NOT EXISTS schema_migrations (version TEXT PRIMARY KEY, checksum TEXT NOT NULL, applied_at INTEGER NOT NULL) STRICT');
         return work({
           applied: () => tx.all<AppliedMigration>('SELECT version, checksum FROM schema_migrations', []),
-          execute: async (sql) => db.exec(sql),
+          execute: async (sql) => {
+            try {
+              db.exec(sql);
+            } catch (error) {
+              throw translate(error);
+            }
+          },
           record: async ({ version, checksum }) => void (await tx.run('INSERT INTO schema_migrations (version, checksum, applied_at) VALUES ($1, $2, $3)', [version, checksum, tx.now])),
         });
       }),
@@ -140,9 +150,8 @@ export class SqliteDatabase implements SqlDatabase {
   }
 
   async close(force: boolean): Promise<void> {
-    this.#closed = true;
     this.#abandoned = force;
-    await this.#queue;
+    await this.#queue.close(force);
     this.#statements.clear();
     (await this.#connection?.catch(() => undefined))?.close();
   }
@@ -173,16 +182,12 @@ export class SqliteDatabase implements SqlDatabase {
   }
 
   #transaction<T>(mode: Mode, work: (tx: SqlTx, db: DatabaseSync) => Promise<T>): Promise<T> {
-    if (this.#closed) return Promise.reject(closed());
-    const result = this.#queue.then(() => this.#run(mode, work)).catch((error: unknown) => {
+    return this.#queue.run(() => this.#run(mode, work)).catch((error: unknown) => {
       throw translate(error);
     });
-    this.#queue = result.catch(() => undefined);
-    return result;
   }
 
   async #run<T>(mode: Mode, work: (tx: SqlTx, db: DatabaseSync) => Promise<T>): Promise<T> {
-    if (this.#abandoned) throw closed();
     this.#connection ??= this.#open();
     const db = await this.#connection.catch((error: unknown) => {
       this.#connection = undefined;

@@ -11,7 +11,9 @@ await store.storage.kv.set(scope, 'sessions', id, state);
 await store.platform.close(platformScope());
 ```
 
-`close` refuses new calls at once with `unavailable`, lets every call it has accepted finish, ends all subscriptions and watches silently, and then disconnects. After `drainTimeoutMs` (20 s) it gives up what still runs; those calls fail with `unavailable`, and whether they took effect is unknown.
+`close` refuses new calls at once with `unavailable`, lets every call it has accepted finish, ends all subscriptions and watches silently, and then disconnects. After `drainTimeoutMs` (20 s) it gives up what still runs; calls that had not started are refused with `unavailable` and did nothing, and those in progress have one more second to end. A call that fails with "whether it took effect is unknown" means that.
+
+At most `maxWaitingCalls` (5000) calls wait for the database or for each other, on every adapter. More are refused at once with `unavailable`, which is retryable: wait and try again, or slow the producer down.
 
 | | `MemoryStore` | `SqliteStore` | `PostgresStore` |
 |---|---|---|---|
@@ -70,14 +72,24 @@ During a rollout the previous release runs against the new schema. So a change t
 1. **expand**: add tables, nullable columns or columns with a default, and indexes. The first line of the file is `-- phase: expand`.
 2. **contract**, in a later release, once no node uses the old shape: `-- phase: contract`.
 
-An expand file may contain only what the check knows to be harmless: new tables with their indexes, policies and grants to `ameen_app`; nullable columns or columns with a constant default; `DROP NOT NULL`, `SET DEFAULT`; comments; inserts of constants. Everything else is refused, including what the check has never seen. If a refused statement is right, say why on the line above it, for that one statement:
+An expand file may contain only what the check knows to be harmless: new tables with their indexes and row-level security switched on; nullable columns or columns with a constant default; `DROP NOT NULL`, `SET DEFAULT`; comments; inserts of constants. Expressions may call only common built-in functions such as `lower`, `coalesce`, `now` or `gen_random_uuid`. Everything else is refused, including what the check has never seen. If a refused statement is right, say why on the line above it, for that one statement:
 
 ```sql
 -- accept: no release has ever written this column
 ALTER TABLE kv ADD CONSTRAINT kv_version CHECK (version > 0);
 ```
 
-Some statements need such a reason in a contract file too: anything that weakens row-level security (switching it off, changing a policy, changing owners or roles, wider grants, `SECURITY DEFINER`), and code the check cannot follow (`DO`, `CALL`, `EXECUTE`). A reviewer should read every `-- accept:` line.
+A contract file may in addition drop, rename, tighten, update and delete. These need a reason in both kinds of file:
+
+- policies, and switching row-level security off;
+- `GRANT`, `REVOKE`, `ALTER DEFAULT PRIVILEGES`, roles and owners;
+- creating, changing or dropping a function, procedure, trigger, rule, operator, cast, aggregate or extension;
+- calling any other function, also in a `DEFAULT`, a `CHECK` or an index;
+- `DO`, `CALL`, `EXECUTE`, and any statement the check does not know.
+
+A reviewer should read every `-- accept:` line. Outside string literals a file may not contain control characters, invisible characters or unusual blanks; the refusal names the character.
+
+A failure names the migration and the statement, counted from 1: `migrate: internal: migration 0002_x, statement 3: ...`.
 
 **Indexes on existing tables in PostgreSQL** must be built without blocking writes, which cannot happen in a transaction. Put the one statement in its own file, with a second header line:
 
@@ -87,7 +99,7 @@ Some statements need such a reason in a contract file too: anything that weakens
 CREATE INDEX CONCURRENTLY kv_by_version ON kv (tenant_id, version);
 ```
 
-`DROP INDEX CONCURRENTLY IF EXISTS <name>` is the only other statement allowed there. The file is recorded after it has finished. If it fails or the process dies, run the migration again: a half-built (invalid) index of that name is dropped and built anew, and a finished one is only recorded. SQLite needs a file with the same version; there an ordinary `CREATE INDEX` does.
+`DROP INDEX CONCURRENTLY IF EXISTS <name>` is the only other statement allowed there. The file is recorded after it has finished. If it fails or the process dies, run the migration again: a half-built (invalid) index of that name is dropped and built anew, and a finished one is only recorded. If an index of that name exists with another definition, the migration stops and shows both: drop or rename the old one, or choose another name. SQLite needs a file with the same version; there an ordinary `CREATE INDEX` does.
 
 ## Tests
 

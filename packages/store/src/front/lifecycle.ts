@@ -6,11 +6,14 @@ export type ErrorHandler = (error: unknown) => void;
 /** Default time that `close` gives accepted calls: less than a server's default shutdown grace. */
 export const DRAIN_TIMEOUT_MS = 20_000;
 
+/** How long calls that are being broken off have to report their own outcome. */
+const LAST_CALL_MS = 1_000;
+
 /** What `close` shuts down, in this order. */
 export interface Closable {
   /** Ends deliveries and timers. */
   quiet(): Promise<void>;
-  /** Ends connections. `force`: calls are still running and have already been given up. */
+  /** Ends connections. `force`: calls are still running, and those that have not started must be refused now. */
   end(force: boolean): Promise<void>;
 }
 
@@ -66,8 +69,13 @@ export class Lifecycle {
     const outcome = await Promise.race([Promise.all([drained, quiet]), late]);
     clearTimeout(timer);
     const force = outcome === 'late';
-    for (const reject of this.#running) reject(new PlatformError(ErrorCodes.UNAVAILABLE, 'the store closed before this call finished; whether it took effect is unknown'));
-    await parts.end(force);
+    const ended = parts.end(force);
+    if (force) {
+      // Calls in progress may still finish or fail by themselves, and then say so truthfully.
+      await Promise.race([ended, new Promise((resolve) => setTimeout(resolve, LAST_CALL_MS).unref())]);
+      for (const reject of this.#running) reject(new PlatformError(ErrorCodes.UNAVAILABLE, 'the store closed before this call finished; whether it took effect is unknown'));
+    }
+    await ended;
     await quiet;
   }
 }

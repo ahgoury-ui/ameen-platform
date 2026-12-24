@@ -11,6 +11,8 @@ export interface Dialect {
   readonly skipLocked: string;
   /** Suffix that makes a text expression compare by code point. Columns already do. */
   readonly byCodePoint: string;
+  /** SQL for the place of the running transaction in the order of changes: see `ChangeSource.look`. */
+  readonly position: string;
   /** A unit vector as the `embedding` column takes it. */
   vector(vector: Float32Array): SqlValue;
   /** SQL for the dot product of the `embedding` column and a parameter, added up in 64 bits: the score that callers see. */
@@ -38,7 +40,7 @@ export interface SqlDatabase extends ChangeSource {
   tenant<T>(tenantId: TenantId, mode: Mode, work: (tx: SqlTx) => Promise<T>): Promise<T>;
   /** A transaction on the tables that belong to no tenant. */
   platform<T>(mode: Mode, work: (tx: SqlTx) => Promise<T>): Promise<T>;
-  /** Called inside the appending transaction, so that other nodes hear of it exactly when it commits. */
+  /** Called first in the appending transaction, so that other nodes hear of it exactly when it commits. */
   announce(tx: SqlTx): Promise<void>;
   leaseJobs(queues: readonly string[], request: LeaseRequest): Promise<readonly LeaseRow[]>;
   sweepExpired(limit: number): Promise<number>;

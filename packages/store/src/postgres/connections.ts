@@ -2,17 +2,20 @@ import { ErrorCodes, PlatformError } from '@ameen/kernel';
 import type pg from 'pg';
 import { closed } from '../front/checks.js';
 import type { ErrorHandler } from '../front/lifecycle.js';
+import { overloaded } from '../front/queue.js';
 import { connectionConfig, loadDriver, translate } from './driver.js';
 
 interface Waiter {
   resolve(): void;
   reject(error: PlatformError): void;
+  readonly timer: NodeJS.Timeout;
 }
 
 export interface ConnectionSettings {
   readonly url: string;
   readonly poolSize: number;
   readonly statementTimeoutMs: number;
+  readonly maxWaitingCalls: number;
 }
 
 /**
@@ -43,7 +46,7 @@ export class Connections {
     } finally {
       // A waiter takes over the place directly, so nobody overtakes it.
       const [next] = this.#waiting;
-      if (next) next.resolve();
+      if (next) this.#settle(next, () => next.resolve());
       else this.#free += 1;
     }
   }
@@ -52,7 +55,7 @@ export class Connections {
   async close(force: boolean): Promise<void> {
     if (force) {
       this.#abandoned = true;
-      for (const waiter of [...this.#waiting]) waiter.reject(closed());
+      for (const waiter of [...this.#waiting]) this.#settle(waiter, () => waiter.reject(closed()));
       for (const client of this.#lent) void (client as unknown as pg.Client).end().catch(() => undefined);
     }
     const pool = await this.#pool?.catch(() => undefined);
@@ -65,19 +68,20 @@ export class Connections {
       this.#free -= 1;
       return;
     }
-    let timer: NodeJS.Timeout | undefined;
-    let waiter: Waiter | undefined;
-    try {
-      await new Promise<void>((resolve, reject) => {
-        waiter = { resolve, reject };
-        this.#waiting.add(waiter);
-        const { statementTimeoutMs } = this.settings;
-        timer = setTimeout(() => reject(new PlatformError(ErrorCodes.UNAVAILABLE, `no database connection became free within ${statementTimeoutMs} ms`)), statementTimeoutMs);
-      });
-    } finally {
-      clearTimeout(timer);
-      if (waiter) this.#waiting.delete(waiter);
-    }
+    if (this.#waiting.size >= this.settings.maxWaitingCalls) throw overloaded(this.settings.maxWaitingCalls);
+    const { statementTimeoutMs } = this.settings;
+    await new Promise<void>((resolve, reject) => {
+      const late = (): void => reject(new PlatformError(ErrorCodes.UNAVAILABLE, `no database connection became free within ${statementTimeoutMs} ms`));
+      const waiter: Waiter = { resolve, reject, timer: setTimeout(() => this.#settle(waiter, late), statementTimeoutMs) };
+      this.#waiting.add(waiter);
+    });
+  }
+
+  /** Takes a waiter out of the queue in the same step, so that a place is never given to one that is gone. */
+  #settle(waiter: Waiter, how: () => void): void {
+    clearTimeout(waiter.timer);
+    this.#waiting.delete(waiter);
+    how();
   }
 
   async #withClient<T>(work: (client: pg.PoolClient) => Promise<T>): Promise<T> {

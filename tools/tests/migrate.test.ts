@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { makeTree, repoRoot } from './helpers.js';
 
@@ -16,6 +17,16 @@ test('migrate applies what is pending to the configured file, once', (t) => {
   const settings = { STORE: 'sqlite', STORE_PATH: join(makeTree(t, {}), 'store.db') };
   assert.deepEqual(migrate(settings), { status: 0, output: 'migrate: applied 0001_initial' });
   assert.deepEqual(migrate(settings), { status: 0, output: 'migrate: nothing to do' });
+});
+
+test('migrate says which statement of which migration failed', (t) => {
+  const path = join(makeTree(t, {}), 'store.db');
+  const other = new DatabaseSync(path);
+  other.exec('CREATE TABLE documents (x INTEGER)');
+  other.close();
+  const { status, output } = migrate({ STORE: 'sqlite', STORE_PATH: path });
+  assert.equal(status, 1);
+  assert.match(output, /^migrate: internal: migration 0001_initial, statement \d+: .*documents already exists/);
 });
 
 test('migrate with the offline defaults has nothing to do, and a missing setting or secret fails with its name', () => {

@@ -136,6 +136,35 @@ export async function waitFor(check: () => Promise<boolean>, what: string): Prom
   throw new Error(`did not happen in 30 s: ${what}`);
 }
 
+export interface Sent {
+  readonly sql: string;
+  /** How many rows came back. */
+  rows: number;
+}
+
+/** What the stores of this process ask the database meanwhile. */
+export async function recordQueries(work: () => Promise<unknown>): Promise<Sent[]> {
+  if (!driver) throw new Error(REASON);
+  const prototype = driver.Client.prototype as unknown as { query: (...args: unknown[]) => unknown };
+  const { query: original } = prototype;
+  const sent: Sent[] = [];
+  prototype.query = function (this: unknown, ...args: unknown[]): unknown {
+    const entry = { sql: String(args[0]), rows: 0 };
+    sent.push(entry);
+    const result = original.apply(this, args);
+    if (result instanceof Promise) result.then((found: { rows?: unknown[] }) => (entry.rows = found.rows?.length ?? 0), () => undefined);
+    return result;
+  };
+  try {
+    await work();
+  } finally {
+    prototype.query = original;
+  }
+  return sent;
+}
+
+export const countQueries = async (work: () => Promise<unknown>): Promise<string[]> => (await recordQueries(work)).map(({ sql }) => sql);
+
 export function postgresTarget(database: TestDatabase, extra: Partial<PostgresStoreOptions> = {}): ConformanceTarget {
   return {
     persistent: true,

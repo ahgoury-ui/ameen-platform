@@ -1,5 +1,6 @@
 import { systemClock, type PlatformStoragePort, type StoragePort } from '@ameen/kernel';
 import { openFront, type StoreAdapter, type StoreOptions } from '../front/index.js';
+import { MAX_WAITING_CALLS } from '../front/queue.js';
 import { sqlBackend } from '../sql/work.js';
 import { SqliteDatabase } from './database.js';
 
@@ -18,7 +19,7 @@ export class SqliteStore implements StoreAdapter {
   readonly platform: PlatformStoragePort;
 
   constructor(options: SqliteStoreOptions) {
-    const database = new SqliteDatabase({ path: options.path, clock: options.clock ?? systemClock, pollMs: options.pollMs ?? 500, durable: options.durable ?? true });
+    const database = new SqliteDatabase({ path: options.path, clock: options.clock ?? systemClock, pollMs: options.pollMs ?? 500, durable: options.durable ?? true, maxWaitingCalls: options.maxWaitingCalls ?? MAX_WAITING_CALLS });
     const { storage, platform } = openFront(sqlBackend(database), database, options);
     this.storage = storage;
     this.platform = platform;

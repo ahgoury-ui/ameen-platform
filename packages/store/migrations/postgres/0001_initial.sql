@@ -32,11 +32,12 @@ CREATE TABLE event_streams (
   stream text COLLATE "C" NOT NULL,
   last_sequence bigint NOT NULL,
   first_retained bigint NOT NULL,
-  appended_at bigint NOT NULL,
+  -- The transaction of the last append.
+  position xid8 NOT NULL,
   PRIMARY KEY (tenant_id, stream)
 );
--- For the change poll, which looks across tenants.
-CREATE INDEX event_streams_appended ON event_streams (appended_at, tenant_id);
+-- For the search for changes, which looks across tenants.
+CREATE INDEX event_streams_changed ON event_streams (position, stream, tenant_id);
 
 CREATE TABLE events (
   tenant_id text COLLATE "C" NOT NULL,
@@ -138,23 +139,33 @@ ALTER TABLE tenants FORCE ROW LEVEL SECURITY;
 ALTER TABLE directory ENABLE ROW LEVEL SECURITY;
 ALTER TABLE directory FORCE ROW LEVEL SECURITY;
 
+-- accept: a new table; shows and accepts only rows of the tenant that the adapter set for the transaction
 CREATE POLICY tenant_isolation ON kv USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), ''))
   WITH CHECK (tenant_id = NULLIF(current_setting('app.tenant_id', true), ''));
+-- accept: a new table; shows and accepts only rows of the tenant that the adapter set for the transaction
 CREATE POLICY tenant_isolation ON documents USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), ''))
   WITH CHECK (tenant_id = NULLIF(current_setting('app.tenant_id', true), ''));
+-- accept: a new table; shows and accepts only rows of the tenant that the adapter set for the transaction
 CREATE POLICY tenant_isolation ON event_streams USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), ''))
   WITH CHECK (tenant_id = NULLIF(current_setting('app.tenant_id', true), ''));
+-- accept: a new table; shows and accepts only rows of the tenant that the adapter set for the transaction
 CREATE POLICY tenant_isolation ON events USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), ''))
   WITH CHECK (tenant_id = NULLIF(current_setting('app.tenant_id', true), ''));
+-- accept: a new table; shows and accepts only rows of the tenant that the adapter set for the transaction
 CREATE POLICY tenant_isolation ON jobs USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), ''))
   WITH CHECK (tenant_id = NULLIF(current_setting('app.tenant_id', true), ''));
+-- accept: a new table; shows and accepts only rows of the tenant that the adapter set for the transaction
 CREATE POLICY tenant_isolation ON vector_collections USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), ''))
   WITH CHECK (tenant_id = NULLIF(current_setting('app.tenant_id', true), ''));
+-- accept: a new table; shows and accepts only rows of the tenant that the adapter set for the transaction
 CREATE POLICY tenant_isolation ON vectors USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), ''))
   WITH CHECK (tenant_id = NULLIF(current_setting('app.tenant_id', true), ''));
+-- accept: a new table; shows and accepts only rows of the tenant that the adapter set for the transaction
 CREATE POLICY tenant_isolation ON blobs USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), ''))
   WITH CHECK (tenant_id = NULLIF(current_setting('app.tenant_id', true), ''));
+-- accept: a new table without tenant data; reachable only in the platform scope
 CREATE POLICY platform_only ON tenants USING (current_setting('app.platform', true) = 'on') WITH CHECK (current_setting('app.platform', true) = 'on');
+-- accept: a new table without tenant data; reachable only in the platform scope
 CREATE POLICY platform_only ON directory USING (current_setting('app.platform', true) = 'on') WITH CHECK (current_setting('app.platform', true) = 'on');
 
 -- The operations that cross tenants. The application role has no way around row-level security;
@@ -162,10 +173,13 @@ CREATE POLICY platform_only ON directory USING (current_setting('app.platform', 
 -- them is running (a role that is no superuser cannot attach these settings to the function itself,
 -- so the body sets and clears them; an error in between undoes the transaction). They return
 -- identifiers, never payloads, and refuse to run for a tenant.
+-- accept: lets the owner, not the application role, past tenant isolation while lease_jobs runs
 CREATE POLICY job_dispatch ON jobs TO CURRENT_USER
   USING (current_setting('app.job_dispatch', true) = 'on') WITH CHECK (current_setting('app.job_dispatch', true) = 'on');
+-- accept: lets the owner, not the application role, read stream heads while a function below runs
 CREATE POLICY change_poll ON event_streams FOR SELECT TO CURRENT_USER
   USING (current_setting('app.change_poll', true) = 'on');
+-- accept: lets the owner, not the application role, see entries with an expiry while sweep_expired runs
 CREATE POLICY kv_sweep ON kv TO CURRENT_USER
   USING (current_setting('app.kv_sweep', true) = 'on' AND expires_at IS NOT NULL) WITH CHECK (false);
 
@@ -209,23 +223,34 @@ BEGIN
   PERFORM set_config('app.job_dispatch', '', true);
 END $$;
 
+-- What was committed since a snapshot was taken: rows of transactions that began after it, and of
+-- those that were still running then (docs/decisions/0008). Without a snapshot, everything. The
+-- upper bound leaves out rows restored from another server, whose transaction numbers are ahead.
 -- accept: crosses tenants to find streams that grew, returns identifiers only, refuses outside the platform scope
-CREATE FUNCTION changed_streams(p_since bigint, p_prefixes text[])
+CREATE FUNCTION changed_streams(p_since pg_snapshot, p_from text[], p_until text[])
 RETURNS TABLE (changed_tenant text, changed_stream text, changed_sequence bigint)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = ameen, pg_temp AS $$
+DECLARE
+  oldest xid8 := COALESCE(pg_snapshot_xmax(p_since), '0');
+  latest xid8 := pg_snapshot_xmax(pg_current_snapshot());
+  unfinished xid8[] := ARRAY(SELECT pg_snapshot_xip(p_since));
 BEGIN
   IF current_setting('app.platform', true) IS DISTINCT FROM 'on' THEN
     RAISE EXCEPTION 'changed_streams is a platform operation' USING ERRCODE = 'insufficient_privilege';
   END IF;
   PERFORM set_config('app.change_poll', 'on', true);
-  RETURN QUERY SELECT s.tenant_id, s.stream, s.last_sequence FROM event_streams s
-    WHERE s.appended_at >= p_since AND EXISTS (SELECT 1 FROM unnest(p_prefixes) AS prefix WHERE starts_with(s.stream, prefix));
+  RETURN QUERY SELECT s.tenant_id, s.stream, s.last_sequence FROM unnest(p_from, p_until) AS range (lower, upper)
+    JOIN event_streams s ON s.position >= oldest AND s.position < latest AND s.stream >= range.lower AND s.stream < range.upper;
+  IF cardinality(unfinished) > 0 THEN
+    RETURN QUERY SELECT s.tenant_id, s.stream, s.last_sequence FROM unnest(p_from, p_until) AS range (lower, upper)
+      JOIN event_streams s ON s.position = ANY (unfinished) AND s.stream >= range.lower AND s.stream < range.upper;
+  END IF;
   PERFORM set_config('app.change_poll', '', true);
 END $$;
 
--- The heads of exactly the streams asked for: one key lookup each, whatever other tenants do.
+-- The same for exactly the streams asked for: one key lookup each, whatever other tenants do.
 -- accept: crosses tenants to serve all subscriptions of a node in one query, returns only what was asked for
-CREATE FUNCTION stream_heads(p_tenants text[], p_streams text[])
+CREATE FUNCTION stream_heads(p_since pg_snapshot, p_tenants text[], p_streams text[])
 RETURNS TABLE (changed_tenant text, changed_stream text, changed_sequence bigint)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = ameen, pg_temp AS $$
 BEGIN
@@ -234,7 +259,8 @@ BEGIN
   END IF;
   PERFORM set_config('app.change_poll', 'on', true);
   RETURN QUERY SELECT s.tenant_id, s.stream, s.last_sequence FROM unnest(p_tenants, p_streams) AS asked (tenant, name)
-    JOIN event_streams s ON s.tenant_id = asked.tenant AND s.stream = asked.name;
+    JOIN event_streams s ON s.tenant_id = asked.tenant AND s.stream = asked.name
+    WHERE p_since IS NULL OR NOT pg_visible_in_snapshot(s.position, p_since);
   PERFORM set_config('app.change_poll', '', true);
 END $$;
 
@@ -262,9 +288,14 @@ REVOKE ALL ON ALL FUNCTIONS IN SCHEMA ameen FROM PUBLIC;
 
 -- What the application role may do. No TRUNCATE, which would ignore row-level security, and no
 -- UPDATE of events, which are append-only.
+-- accept: the application role needs the schema to reach its tables
 GRANT USAGE ON SCHEMA ameen TO ameen_app;
+-- accept: new tables, all under forced row-level security
 GRANT SELECT, INSERT, UPDATE, DELETE ON kv, documents, event_streams, jobs, vector_collections, vectors, blobs, tenants, directory TO ameen_app;
+-- accept: a new table under forced row-level security; events are never updated
 GRANT SELECT, INSERT, DELETE ON events TO ameen_app;
+-- accept: read only, for the health check; the table holds versions and checksums
 GRANT SELECT ON schema_migrations TO ameen_app;
-GRANT EXECUTE ON FUNCTION lease_jobs(text[], text[], text, bigint, bigint), changed_streams(bigint, text[]),
-  stream_heads(text[], text[]), sweep_expired(bigint, integer) TO ameen_app;
+-- accept: the four functions above, which check the platform scope and return no payloads
+GRANT EXECUTE ON FUNCTION lease_jobs(text[], text[], text, bigint, bigint), changed_streams(pg_snapshot, text[], text[]),
+  stream_heads(pg_snapshot, text[], text[]), sweep_expired(bigint, integer) TO ameen_app;

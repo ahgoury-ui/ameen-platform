@@ -1,8 +1,9 @@
 import type { Clock, TenantId } from '@ameen/kernel';
 import type pg from 'pg';
 import type { LeaseRequest, LeaseRow } from '../backend.js';
-import { OVERLAP_MS, type Change, type StreamKey } from '../changes.js';
+import type { Change, Look, StreamKey } from '../changes.js';
 import type { ErrorHandler } from '../front/lifecycle.js';
+import { prefixRange } from '../front/text.js';
 import type { Dialect, Mode, SqlDatabase, SqlTx, SqlValue } from '../sql/database.js';
 import { assertMigrated, loadMigrations, type Migration } from '../sql/migrations.js';
 import { Connections } from './connections.js';
@@ -20,6 +21,7 @@ export interface PostgresSettings {
   readonly clock: Clock | undefined;
   readonly pollMs: number;
   readonly statementTimeoutMs: number;
+  readonly maxWaitingCalls: number;
   readonly vectorSearch: VectorSearch | undefined;
   /** For tests. Default: those that ship with this build. */
   readonly migrations?: readonly Migration[];
@@ -33,6 +35,7 @@ const BEGIN_AS = `SELECT set_config('search_path', '${SCHEMA}', true), set_confi
   set_config('idle_in_transaction_session_timeout', $1, true),
   set_config('app.tenant_id', $2, true), set_config('app.platform', $3, true), floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint AS now`;
 
+const WHERE_NOW = 'SELECT left(pg_walfile_name(pg_current_wal_insert_lsn()), 8) AS timeline, pg_current_snapshot()::text AS snapshot';
 const CHANGED = 'changed_tenant AS "tenantId", changed_stream AS "stream", changed_sequence AS "sequence"';
 
 export class PostgresDatabase implements SqlDatabase {
@@ -94,15 +97,20 @@ export class PostgresDatabase implements SqlDatabase {
     return this.#listener.active && !degraded ? SAFETY_LOOK_MS : this.#settings.pollMs;
   }
 
-  heads(streams: readonly StreamKey[]): Promise<Change[]> {
-    return this.platform('read', (tx) => tx.all<Change>(`SELECT ${CHANGED} FROM stream_heads($1, $2)`, [streams.map(([tenantId]) => tenantId), streams.map(([, stream]) => stream)]));
-  }
-
-  changes(since: number | undefined, prefixes: readonly string[]): Promise<{ now: number; changes: Change[] }> {
-    return this.platform('read', async (tx) => ({
-      now: tx.now,
-      changes: await tx.all<Change>(`SELECT ${CHANGED} FROM changed_streams($1, $2)`, [since ?? tx.now - OVERLAP_MS, prefixes]),
-    }));
+  /**
+   * Reads what the snapshot of the last look could not see yet, by the transaction that wrote it. That
+   * is exact, in whatever order transactions commit. The cursor is that snapshot, with the timeline of
+   * the server: after a failover, transaction numbers can be used again, so everything counts as new.
+   */
+  look(cursor: string | undefined, streams: readonly StreamKey[], prefixes: readonly string[]): Promise<Look> {
+    return this.platform('read', async (tx) => {
+      const { timeline, snapshot } = (await tx.all<{ timeline: string; snapshot: string }>(WHERE_NOW, []))[0] as { timeline: string; snapshot: string };
+      const since = cursor?.startsWith(`${timeline}/`) ? cursor.slice(timeline.length + 1) : null;
+      const [from, until] = [prefixes.map((prefix) => prefixRange(prefix)[0]), prefixes.map((prefix) => prefixRange(prefix)[1])];
+      const heads = streams.length === 0 ? [] : await tx.all<Change>(`SELECT ${CHANGED} FROM stream_heads($1, $2, $3)`, [since, streams.map(([tenantId]) => tenantId), streams.map(([, stream]) => stream)]);
+      const grown = cursor === undefined || prefixes.length === 0 ? [] : await tx.all<Change>(`SELECT ${CHANGED} FROM changed_streams($1, $2, $3)`, [since, from, until]);
+      return { cursor: `${timeline}/${snapshot}`, heads, grown };
+    });
   }
 
   async migrate(): Promise<string[]> {

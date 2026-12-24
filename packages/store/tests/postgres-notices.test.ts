@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { after, afterEach, test } from 'node:test';
 import { platformScope, tenantScope, type ChangeNotice } from '@ameen/kernel';
 import { eventually } from '../src/conformance/harness.js';
-import { clear, connect, createDatabase, storeOpener, waitFor, withPostgres, type TestDatabase } from './postgres-admin.js';
+import { clear, connect, countQueries, createDatabase, storeOpener, waitFor, withPostgres, type TestDatabase } from './postgres-admin.js';
 
 /*
  * PostgreSQL has no permissions on notification channels: whoever can connect can send on ours and
@@ -92,7 +92,7 @@ await withPostgres('notifications from and to strangers', async () => {
     assert.deepEqual(payloads, ['', '']);
     await stranger.query(`UNLISTEN ${CHANNEL}`);
     await assert.rejects(stranger.query('SELECT * FROM ameen.event_streams'), { code: '42501' });
-    await assert.rejects(stranger.query("SELECT * FROM ameen.changed_streams(0, ARRAY[''])"), { code: '42501' });
+    await assert.rejects(stranger.query("SELECT * FROM ameen.changed_streams(NULL, ARRAY[''], ARRAY['z'])"), { code: '42501' });
   });
 
   test('a subscription costs the same whatever other tenants do, and a watch is one look for the whole node', async () => {
@@ -105,7 +105,7 @@ await withPostgres('notifications from and to strangers', async () => {
     await clear(database);
     const alone = await cost();
     const admin = await connect(database.admin);
-    await admin.query(`INSERT INTO ameen.event_streams SELECT 'tenant-' || n % 50, 'busy' || n, 1, 1, (extract(epoch FROM now()) * 1000)::bigint FROM generate_series(1, 20000) AS n`);
+    await admin.query(`INSERT INTO ameen.event_streams SELECT 'tenant-' || n % 50, 'busy' || n, 1, 1, pg_current_xact_id() FROM generate_series(1, 20000) AS n`);
     const crowded = await cost();
     for (const queries of [alone, crowded]) {
       assert.equal(queries.filter((text) => text.includes('changed_streams')).length, 0, 'nobody asks for the streams of others');
@@ -116,7 +116,7 @@ await withPostgres('notifications from and to strangers', async () => {
     await admin.query('BEGIN');
     await admin.query("SELECT set_config('app.platform', 'on', true), pg_stat_force_next_flush()");
     const reads = async (): Promise<number> => Number((await admin.query<{ n: string }>("SELECT pg_stat_get_xact_tuples_returned('ameen.event_streams'::regclass) + pg_stat_get_xact_tuples_fetched('ameen.event_streams'::regclass) + pg_stat_get_xact_tuples_fetched('ameen.event_streams_pkey'::regclass) AS n")).rows[0]?.n);
-    const found = await admin.query("SELECT * FROM ameen.stream_heads(ARRAY['tenant-1', 'tenant-2', 'tenant-3'], ARRAY['busy1', 'busy2', 'none'])");
+    const found = await admin.query("SELECT * FROM ameen.stream_heads(NULL, ARRAY['tenant-1', 'tenant-2', 'tenant-3'], ARRAY['busy1', 'busy2', 'none'])");
     assert.equal(found.rows.length, 2);
     assert.ok((await reads()) <= 10, `${await reads()} rows read for 3 streams`);
     await admin.query('ROLLBACK');
@@ -128,21 +128,3 @@ await withPostgres('notifications from and to strangers', async () => {
     assert.ok(watches.filter((text) => text.includes('changed_streams')).length <= 3, 'watches share their looks');
   });
 });
-
-/** The SQL that the stores of this process send meanwhile. */
-async function countQueries(work: () => Promise<unknown>): Promise<string[]> {
-  const { default: driver } = await import('pg');
-  const prototype = driver.Client.prototype as unknown as { query: (...args: unknown[]) => unknown };
-  const { query } = prototype;
-  const sent: string[] = [];
-  prototype.query = function (this: unknown, ...args: unknown[]): unknown {
-    sent.push(String(args[0]));
-    return query.apply(this, args);
-  };
-  try {
-    await work();
-  } finally {
-    prototype.query = query;
-  }
-  return sent;
-}

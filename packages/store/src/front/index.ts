@@ -22,6 +22,8 @@ export interface StoreOptions {
   readonly sweepMs?: number;
   /** How long `close` lets accepted calls finish before it gives them up as `unavailable`. Default: 20 seconds. */
   readonly drainTimeoutMs?: number;
+  /** How many calls may wait for the database or for each other. More are refused at once as `unavailable`, which is retryable. Default: 5000. */
+  readonly maxWaitingCalls?: number;
   /** Failures with no caller to receive them: a throwing listener, a lost notification connection. Default: a process warning with the code. */
   readonly onError?: (error: PlatformError) => void;
 }

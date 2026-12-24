@@ -116,13 +116,14 @@ export function sqlEvents(db: SqlDatabase): EventBackend {
   return {
     append: (tenantId, stream, events, expected) =>
       db.tenant(tenantId, 'write', async (tx) => {
+        await db.announce(tx);
         // Taking the numbers locks the stream's row, so appends to one stream run one after another.
         const taken = await first<{ last: number }>(
           tx,
-          `INSERT INTO event_streams (tenant_id, stream, last_sequence, first_retained, appended_at) VALUES ($1, $2, $3, 1, $4)
-           ON CONFLICT (tenant_id, stream) DO UPDATE SET last_sequence = event_streams.last_sequence + excluded.last_sequence, appended_at = excluded.appended_at
+          `INSERT INTO event_streams (tenant_id, stream, last_sequence, first_retained, position) VALUES ($1, $2, $3, 1, ${tx.dialect.position})
+           ON CONFLICT (tenant_id, stream) DO UPDATE SET last_sequence = event_streams.last_sequence + excluded.last_sequence, position = excluded.position
            RETURNING last_sequence AS "last"`,
-          [tenantId, stream, events.length, tx.now],
+          [tenantId, stream, events.length],
         );
         const last = (taken as { last: number }).last;
         const before = last - events.length;
@@ -132,7 +133,6 @@ export function sqlEvents(db: SqlDatabase): EventBackend {
           const { sql, params } = valuesOf(chunk);
           await tx.run(`INSERT INTO events (tenant_id, stream, sequence, type, data, recorded_at) VALUES ${sql}`, params);
         }
-        await db.announce(tx);
         return last;
       }),
     read: (tenantId, stream, after, limit) =>

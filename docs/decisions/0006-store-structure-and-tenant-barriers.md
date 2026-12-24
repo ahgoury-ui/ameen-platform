@@ -28,7 +28,13 @@ Left out, because removing them cannot leak: plain indexes (slower, not wrong), 
 
 ## Closing
 
-`Lifecycle` in `src/front/` counts the calls a store has accepted. `close` therefore behaves the same on every adapter: no new calls, accepted ones finish within a limit, deliveries and timers end. An adapter only has to be able to break off what is still running when the limit is reached.
+`Lifecycle` in `src/front/` counts the calls a store has accepted. `close` therefore behaves the same on every adapter: no new calls, accepted ones finish within a limit, deliveries and timers end. An adapter only has to be able to break off what is still running when the limit is reached: calls that have not started are refused, and those in progress get one more second to report how they ended.
+
+## Waiting calls
+
+SQLite and the memory adapter do one piece of work at a time and need no I/O for it. A chain of promises that settle without I/O starves timers and sockets until it is empty: with 150 queued durable appends, `close` once took a minute although it was given 100 ms. So both use one queue (`src/front/queue.ts`) that gives the event loop a turn whenever 5 ms of work have passed since the last one. That is measured, not a delay per call, so a short queue pays nothing. A single slow statement of the synchronous SQLite driver still blocks the process for as long as it takes.
+
+Every adapter refuses a call at once with `unavailable` (retryable) when `maxWaitingCalls` others are waiting already, by default 5000. Waiting has a price in memory and time, and a caller that is told early can slow down. PostgreSQL also limits the time a call waits for a connection. The store's own looks and sweeps wait in the same queue and count too.
 
 ## Keys
 

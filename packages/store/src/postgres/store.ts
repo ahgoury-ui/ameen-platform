@@ -1,6 +1,7 @@
 import type { PlatformStoragePort, StoragePort } from '@ameen/kernel';
 import type { ChangeFeed } from '../changes.js';
 import { errorHandler, openFront, type StoreAdapter, type StoreOptions } from '../front/index.js';
+import { MAX_WAITING_CALLS } from '../front/queue.js';
 import { sqlBackend } from '../sql/work.js';
 import { PostgresDatabase } from './database.js';
 import type { VectorSearch } from './session.js';
@@ -25,7 +26,7 @@ export class PostgresStore implements StoreAdapter {
     let feed: ChangeFeed | undefined;
     const settings = {
       url: options.url, poolSize: options.poolSize ?? 10, clock: options.clock, pollMs: options.pollMs ?? 1_000,
-      statementTimeoutMs: options.statementTimeoutMs ?? 30_000, vectorSearch: options.vectorSearch,
+      statementTimeoutMs: options.statementTimeoutMs ?? 30_000, vectorSearch: options.vectorSearch, maxWaitingCalls: options.maxWaitingCalls ?? MAX_WAITING_CALLS,
     };
     const database = new PostgresDatabase(settings, () => feed?.wake(), errorHandler(options));
     const front = openFront(sqlBackend(database), database, options);

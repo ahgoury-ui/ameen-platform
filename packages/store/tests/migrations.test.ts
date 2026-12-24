@@ -53,7 +53,7 @@ test('migrations apply once in order; an edited or late one is refused, a newer 
   assert.deepEqual(await applyMigrations(database, [one]), ['0001_a']);
   assert.deepEqual(await applyMigrations(database, [one, three]), ['0003_c']);
   assert.deepEqual(await applyMigrations(database, [one, three]), []);
-  assert.deepEqual(database.ran, [one.sql, three.sql]);
+  assert.deepEqual(database.ran, [...one.statements, ...three.statements]);
   assert.deepEqual(await applyMigrations(database, [one]), [], 'a node of the previous release meets a newer database');
   await assert.rejects(applyMigrations(database, [one, two, three]), invalid(/only go forward/));
   await assert.rejects(applyMigrations(database, [parseMigration('0001_a.sql', `${EXPAND}CREATE TABLE a (x bigint);`, 'sqlite'), three]), invalid(/changed after/));
@@ -75,6 +75,20 @@ test('a migration outside a transaction is recorded only after it finished', asy
   assert.deepEqual(database.rows, []);
   assert.deepEqual(await applyMigrations(database, [online('kv')]), ['0001_x']);
   assert.deepEqual(await applyMigrations(database, [online('kv')]), []);
+});
+
+test('a failure names the migration and the statement, inside; what users are told does not change', async () => {
+  const named = (migration: string, statement: number) => (error: unknown): boolean => {
+    assert.ok(error instanceof PlatformError);
+    assert.ok(error.message.startsWith(`migration ${migration}, statement ${statement}: `), error.message);
+    assert.deepEqual([error.code, error.details, (error.cause as Error).message], [ErrorCodes.INTERNAL, { migration, statement }, 'failed']);
+    assert.doesNotMatch(error.publicMessage, /migration|statement|failed/);
+    return true;
+  };
+  const broken = parseMigration('0002_b.sql', `${EXPAND}CREATE TABLE a (x int); CREATE TABLE b (y int); CREATE TABLE "FAIL" (x int); CREATE TABLE c (x int);`, 'sqlite');
+  await assert.rejects(applyMigrations(fakeDatabase(), [broken]), named('0002_b', 3));
+  const online = parseMigration('0003_i.sql', `${EXPAND}-- transaction: none\nCREATE INDEX CONCURRENTLY i ON "FAIL" (x);`, 'postgres');
+  await assert.rejects(applyMigrations(fakeDatabase(), [online]), named('0003_i', 1));
 });
 
 test('the checksum does not depend on line ends', () => {

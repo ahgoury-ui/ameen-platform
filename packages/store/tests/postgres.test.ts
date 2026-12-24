@@ -26,7 +26,7 @@ function openStore(options: PostgresStoreOptions): PostgresStore {
 
 /** The adapter's own connection path, for statements the adapter would never send. */
 function openRaw(url: string): PostgresDatabase {
-  const settings = { url, poolSize: 1, clock: systemClock, pollMs: 1000, statementTimeoutMs: 5000, vectorSearch: undefined };
+  const settings = { url, poolSize: 1, clock: systemClock, pollMs: 1000, statementTimeoutMs: 5000, maxWaitingCalls: 100, vectorSearch: undefined };
   const database = new PostgresDatabase(settings, () => {}, () => {});
   open.push({ close: () => database.close(false) });
   return database;
@@ -87,8 +87,8 @@ function registerSecurity(database: TestDatabase): void {
     assert.deepEqual(await raw.tenant(a.tenantId, 'read', (tx) => tx.all('SELECT * FROM directory', [])), []);
     await refused(raw.tenant(a.tenantId, 'write', (tx) => tx.run("INSERT INTO tenants VALUES ('x', '{}', 1)", [])), ErrorCodes.FORBIDDEN);
     await refused(raw.tenant(a.tenantId, 'write', (tx) => tx.all("SELECT * FROM lease_jobs(ARRAY['q'], ARRAY['t'], 'w', 1000, 9999999999999)", [])), ErrorCodes.FORBIDDEN);
-    await refused(raw.tenant(a.tenantId, 'read', (tx) => tx.all("SELECT * FROM changed_streams(0, ARRAY[''])", [])), ErrorCodes.FORBIDDEN);
-    await refused(raw.tenant(a.tenantId, 'read', (tx) => tx.all("SELECT * FROM stream_heads(ARRAY['tenant-b'], ARRAY['s'])", [])), ErrorCodes.FORBIDDEN);
+    await refused(raw.tenant(a.tenantId, 'read', (tx) => tx.all("SELECT * FROM changed_streams(NULL, ARRAY[''], ARRAY['z'])", [])), ErrorCodes.FORBIDDEN);
+    await refused(raw.tenant(a.tenantId, 'read', (tx) => tx.all("SELECT * FROM stream_heads(NULL, ARRAY['tenant-b'], ARRAY['s'])", [])), ErrorCodes.FORBIDDEN);
     await refused(raw.tenant(a.tenantId, 'write', (tx) => tx.all('SELECT sweep_expired(9999999999999, 10)', [])), ErrorCodes.FORBIDDEN);
     // The settings that open the owner's policies open nothing for the application role.
     const found = await query(database.service, 'BEGIN', "SELECT set_config('app.job_dispatch', 'on', true), set_config('app.change_poll', 'on', true), set_config('app.kv_sweep', 'on', true)",

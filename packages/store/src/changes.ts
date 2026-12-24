@@ -10,24 +10,39 @@ export interface Change {
 
 export type StreamKey = readonly [tenantId: string, stream: string];
 
+export interface Look {
+  readonly cursor: string;
+  /** Of the streams asked for, those that grew; all of them when no cursor was given. One key lookup each, whatever other tenants do. */
+  readonly heads: readonly Change[];
+  /** Streams of any tenant with one of the prefixes that grew; none when no cursor was given. */
+  readonly grown: readonly Change[];
+}
+
 /** Where the feed reads the state of streams, including what other nodes appended. */
 export interface ChangeSource {
   /** Called when the first consumer arrives. A source that can be notified starts to listen. */
   start(): void;
   /** Whether an append of this process comes back as a wake-up. If not, the feed wakes itself. */
   notifies(): boolean;
-  /** The last sequence of exactly these streams. Costs one key lookup each, whatever other tenants do. */
-  heads(streams: readonly StreamKey[]): Promise<readonly Change[]>;
-  /** The streams of any tenant with one of these prefixes, appended to since then, or in the last `OVERLAP_MS`. */
-  changes(since: number | undefined, prefixes: readonly string[]): Promise<{ readonly now: number; readonly changes: readonly Change[] }>;
+  /**
+   * What changed after `cursor`, each change once, and the cursor to go on from. A change that
+   * commits after others that were read already is still found by the look after its commit.
+   */
+  look(cursor: string | undefined, streams: readonly StreamKey[], prefixes: readonly string[]): Promise<Look>;
   /** How long to wait before looking again unasked; `undefined` for never. `degraded`: the last look failed. */
   interval(degraded: boolean): number | undefined;
 }
 
-/** A row becomes visible when its transaction commits, after the time written in it. Polls look back this far. */
-export const OVERLAP_MS = 60_000;
 /** Wake-ups that come faster than this share one look at the store, so a flood of them costs little. */
 const WAKE_GAP_MS = 20;
+/** Under load, the feed looks for at most one part in this many of the time. */
+const REST = 4;
+
+/** Leaves out what a shorter prefix covers, so that no stream is reported twice. */
+export function withoutCovered(prefixes: Iterable<string>): string[] {
+  const all = [...new Set(prefixes)];
+  return all.filter((prefix) => !all.some((other) => other !== prefix && prefix.startsWith(other)));
+}
 
 interface Watcher {
   readonly prefix: string;
@@ -52,12 +67,12 @@ export class ChangeFeed {
   readonly #pumps = new Map<string, { readonly key: StreamKey; readonly pumps: Set<Pump> }>();
   readonly #watchers = new Set<Watcher>();
   #joiners: Joiner[] = [];
-  readonly #seen = new Map<string, { sequence: number; at: number }>();
-  #now: number | undefined;
+  #cursor: string | undefined;
   #looking: Promise<void> | undefined;
   #again = false;
   #degraded = false;
-  #lastLook = Number.NEGATIVE_INFINITY;
+  /** Not before this time, unless somebody waits for the result. */
+  #restUntil = Number.NEGATIVE_INFINITY;
   #timer: NodeJS.Timeout | undefined;
   #due = Number.POSITIVE_INFINITY;
   #closed = false;
@@ -73,7 +88,7 @@ export class ChangeFeed {
   wake(): void {
     if (this.#closed || (this.#pumps.size === 0 && this.#watchers.size === 0)) return;
     if (this.#looking) this.#again = true;
-    else this.#lookIn(Math.max(0, this.#lastLook + WAKE_GAP_MS - performance.now()));
+    else this.#lookIn(Math.max(0, this.#restUntil - performance.now()));
   }
 
   /** This process appended something. */
@@ -108,7 +123,7 @@ export class ChangeFeed {
   async watch(prefix: string, deliver: (change: Change) => void): Promise<() => void> {
     if (this.#closed) throw closed();
     this.#source.start();
-    // What happened before now must be marked as seen first, or the new watcher would be told of it.
+    // The cursor must first move past what happened before now, or the new watcher would be told of it.
     // Watchers that arrive while a look is running share the next one.
     const watcher = await new Promise<Joiner>((resolve, reject) => {
       const joiner: Joiner = { prefix, deliver, resolve: () => resolve(joiner), reject };
@@ -134,11 +149,7 @@ export class ChangeFeed {
   }
 
   #restIfUnused(): void {
-    if (this.#watchers.size === 0 && this.#joiners.length === 0) {
-      this.#now = undefined;
-      this.#seen.clear();
-      if (this.#pumps.size === 0) this.#rest();
-    }
+    if (this.#watchers.size === 0 && this.#joiners.length === 0 && this.#pumps.size === 0) this.#rest();
   }
 
   #schedule(): void {
@@ -167,14 +178,16 @@ export class ChangeFeed {
     this.#rest();
     if (this.#looking || this.#closed) return;
     this.#again = false;
-    this.#lastLook = performance.now();
+    const started = performance.now();
     this.#looking = this.#look()
-      .then(() => (this.#degraded = false), (error: unknown) => {
+      .then(() => (this.#degraded = [...this.#pumps.values()].some(({ pumps }) => [...pumps].some((pump) => pump.stalled))), (error: unknown) => {
         this.#degraded = true;
         this.#onError(error);
       })
       .then(() => {
         this.#looking = undefined;
+        const ended = performance.now();
+        this.#restUntil = Math.max(started + WAKE_GAP_MS, ended + (REST - 1) * (ended - started));
         if (this.#joiners.length > 0) this.#lookIn(0);
         else if (this.#again) this.wake();
         else if (this.#pumps.size > 0 || this.#watchers.size > 0) this.#schedule();
@@ -182,35 +195,29 @@ export class ChangeFeed {
   }
 
   async #look(): Promise<void> {
-    if (this.#pumps.size > 0) {
-      const heads = await this.#source.heads([...this.#pumps.values()].map((entry) => entry.key));
-      for (const { tenantId, stream, sequence } of heads) for (const pump of this.#pumps.get(idOf(tenantId, stream))?.pumps ?? []) pump.offer(sequence);
-    }
+    const entries = [...this.#pumps.values()];
+    const asked = new Set(entries.flatMap((entry) => [...entry.pumps]));
     const joiners = this.#joiners.splice(0);
-    if (joiners.length === 0 && this.#watchers.size === 0) return;
     try {
-      const prefixes = new Set([...this.#watchers, ...joiners].map((watcher) => watcher.prefix));
-      const { now, changes } = await this.#source.changes(this.#now === undefined ? undefined : this.#now - OVERLAP_MS, [...prefixes]);
+      const { cursor, heads, grown } = await this.#source.look(this.#cursor, entries.map((entry) => entry.key), withoutCovered([...this.#watchers].map((watcher) => watcher.prefix)));
       if (this.#closed) throw closed();
-      this.#now = now;
-      for (const change of changes) this.#announce(change, now);
-      // An entry this old is outside what the next look returns, so it can no longer prevent a repeat.
-      for (const [id, { at }] of this.#seen) if (at < now - 2 * OVERLAP_MS) this.#seen.delete(id);
+      this.#cursor = cursor;
+      for (const { tenantId, stream, sequence } of heads) for (const pump of this.#pumps.get(idOf(tenantId, stream))?.pumps ?? []) pump.offer(sequence);
+      for (const change of grown) this.#announce(change);
     } catch (error) {
       for (const joiner of joiners) joiner.reject(error);
       throw error;
     }
+    // The cursor may have passed an append that came after a new subscriber's first read, in a
+    // stream this look did not ask for. And what a subscriber failed to read is not reported again.
+    for (const { pumps } of this.#pumps.values()) for (const pump of pumps) if (pump.stalled || !asked.has(pump)) pump.signal();
     for (const joiner of joiners) {
       this.#watchers.add(joiner);
       joiner.resolve();
     }
   }
 
-  #announce(change: Change, now: number): void {
-    const id = idOf(change.tenantId, change.stream);
-    const known = this.#seen.get(id);
-    this.#seen.set(id, { sequence: change.sequence, at: now });
-    if (known && known.sequence >= change.sequence) return;
+  #announce(change: Change): void {
     for (const { prefix, deliver } of this.#watchers) {
       if (!change.stream.startsWith(prefix)) continue;
       try {
@@ -226,7 +233,7 @@ interface Sequenced {
   readonly sequence: number;
 }
 type StreamReader<E> = (after: number, limit: number) => Promise<readonly E[]>;
-type Pump = Pick<StreamPump<Sequenced>, 'offer' | 'signal' | 'stop'>;
+type Pump = Pick<StreamPump<Sequenced>, 'offer' | 'signal' | 'stop' | 'stalled'>;
 
 /** Delivers the events of one stream in order, each once, by reading on from the last one delivered. */
 export class StreamPump<E extends Sequenced> {
@@ -236,16 +243,21 @@ export class StreamPump<E extends Sequenced> {
   #running: Promise<void> | undefined;
   #again = false;
   #stopped = false;
+  #stalled = false;
 
   constructor(
     start: number,
     private readonly read: StreamReader<E>,
     private readonly deliver: (event: E) => void,
     private readonly onError: ErrorHandler,
-    /** A read failed. The next `offer` of a head beyond the cursor tries again. */
+    /** A read failed. `stalled` says so until the next `signal` reads again. */
     private readonly onFailure: () => void,
   ) {
     this.#cursor = start;
+  }
+
+  get stalled(): boolean {
+    return this.#stalled;
   }
 
   /** The store says the stream ends at `head`. */
@@ -258,6 +270,7 @@ export class StreamPump<E extends Sequenced> {
   /** Reads on, whether or not there is anything new. */
   signal(): void {
     if (this.#stopped) return;
+    this.#stalled = false;
     this.#again = true;
     this.#running ??= this.#run().then(() => {
       this.#running = undefined;
@@ -284,6 +297,7 @@ export class StreamPump<E extends Sequenced> {
       } catch (error) {
         this.#again = false;
         if (this.#stopped) return;
+        this.#stalled = true;
         this.onError(error);
         this.onFailure();
       }

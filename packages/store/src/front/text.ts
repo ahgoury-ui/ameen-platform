@@ -30,6 +30,12 @@ export function compareText(a: string, b: string): number {
   return a.length - b.length;
 }
 
+/** After every name the store accepts: more of the last code point than fit in one. */
+const LAST = '\u{10ffff}'.repeat(200);
+
+/** The range of names with a prefix, for an index scan: `from <= name < until`. */
+export const prefixRange = (prefix: string): readonly [from: string, until: string] => [prefix, prefixEnd(prefix) ?? LAST];
+
 /** The first text after every text that starts with `prefix`; `undefined` when there is no such text. */
 export function prefixEnd(prefix: string): string | undefined {
   const points = Array.from(prefix, (character) => character.codePointAt(0) as number);

@@ -1,5 +1,5 @@
 import { readFileSync, readdirSync } from 'node:fs';
-import { ErrorCodes, PlatformError, cryptoRegistry } from '@ameen/kernel';
+import { ErrorCodes, PlatformError, cryptoRegistry, toPlatformError } from '@ameen/kernel';
 import { checkMigration, type OnlineIndex } from './migration-check.js';
 import { UnreadableSql, type SqlDialect } from './tokens.js';
 
@@ -14,6 +14,8 @@ export interface Migration {
   readonly version: string;
   readonly phase: MigrationPhase;
   readonly sql: string;
+  /** `sql`, statement by statement. */
+  readonly statements: readonly string[];
   readonly checksum: string;
   /** Set for a migration that runs outside a transaction: the index that it builds or drops. */
   readonly index?: OnlineIndex;
@@ -34,9 +36,9 @@ export function parseMigration(fileName: string, text: string, dialect: SqlDiale
   if (!header) throw refuse(version, 'the first line must be "-- phase: expand" or "-- phase: contract"');
   const phase = header[1] as MigrationPhase;
   try {
-    const { problem, index } = checkMigration(sql, dialect, phase, header[2] === undefined);
+    const { problem, index, statements } = checkMigration(sql, dialect, phase, header[2] === undefined);
     if (problem !== undefined) throw refuse(version, problem);
-    return { version, phase, sql, checksum: cryptoRegistry.formatDigest(cryptoRegistry.hash('sha-256', sql)), ...(index && { index }) };
+    return { version, phase, sql, statements, checksum: cryptoRegistry.formatDigest(cryptoRegistry.hash('sha-256', sql)), ...(index && { index }) };
   } catch (error) {
     throw error instanceof UnreadableSql ? refuse(version, error.message) : error;
   }
@@ -87,6 +89,16 @@ export interface MigrationTarget {
   online(migration: Migration, index: OnlineIndex): Promise<void>;
 }
 
+/** Says in a failure which statement of which migration it was. Internal: the public message does not change. */
+async function naming(migration: Migration, statement: number, work: () => Promise<void>): Promise<void> {
+  try {
+    await work();
+  } catch (error) {
+    const { code, message, details } = toPlatformError(error);
+    throw new PlatformError(code, `migration ${migration.version}, statement ${statement}: ${message}`, { cause: error, details: { ...details, migration: migration.version, statement } });
+  }
+}
+
 /**
  * Applies what is pending, each migration in its own transaction together with its record. When one
  * fails, those before it stay applied and the next run starts with the one that failed.
@@ -97,14 +109,15 @@ export async function applyMigrations(target: MigrationTarget, known: readonly M
     const next = await target.transaction(async (tx) => {
       const [migration] = pendingMigrations(known, await tx.applied());
       if (migration && !migration.index) {
-        await tx.execute(migration.sql);
+        for (const [index, statement] of migration.statements.entries()) await naming(migration, index + 1, () => tx.execute(statement));
         await tx.record(migration);
       }
       return migration;
     });
     if (!next) return done;
     if (next.index) {
-      await target.online(next, next.index);
+      const { index } = next;
+      await naming(next, 1, () => target.online(next, index));
       await target.transaction((tx) => tx.record(next));
     }
     done.push(next.version);

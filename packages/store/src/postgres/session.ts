@@ -44,6 +44,7 @@ function dialectFor(vectorSchema: string | undefined): Dialect {
     lock: ' FOR UPDATE',
     skipLocked: ' FOR UPDATE SKIP LOCKED',
     byCodePoint: ' COLLATE "C"',
+    position: 'pg_current_xact_id()',
     vector: (vector) => Array.from(vector),
     similarity,
     // <#> is the negative dot product. Names are qualified, as the extension may live in any schema.

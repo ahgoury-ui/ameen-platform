@@ -43,6 +43,8 @@ export interface CaseContext {
   readonly errors: PlatformError[];
   /** Another node on the same data. For an adapter that keeps data in the object, the same store. */
   another(): Promise<StoreAdapter>;
+  /** A store with further options: on the same data if the adapter can, otherwise with its own. */
+  openWith(options: StoreOptions): Promise<StoreAdapter>;
   /** Closes every open store and opens the data again. */
   reopen(): Promise<StoreAdapter>;
 }
@@ -73,8 +75,8 @@ export function toCase(target: ConformanceTarget, group: ConformanceGroup, defin
     const ids = repeatableIds();
     const errors: PlatformError[] = [];
     const opened: StoreAdapter[] = [];
-    const open = async (): Promise<StoreAdapter> => {
-      const store = await target.open({ clock, ids, onError: (error) => errors.push(error) });
+    const open = async (options: StoreOptions = {}): Promise<StoreAdapter> => {
+      const store = await target.open({ clock, ids, onError: (error) => errors.push(error), ...options });
       opened.push(store);
       return store;
     };
@@ -87,6 +89,7 @@ export function toCase(target: ConformanceTarget, group: ConformanceGroup, defin
         store, storage: store.storage, platform: store.platform, clock, ids, errors,
         a: tenantScope('tenant-a'), b: tenantScope('tenant-b'), root: platformScope(), persistent: target.persistent,
         another: () => (target.persistent ? open() : Promise.resolve(store)),
+        openWith: open,
         reopen: async () => {
           await closeAll();
           return open();

@@ -74,14 +74,18 @@ function targetOf(client: pg.Client): MigrationTarget {
       }
     },
     async online(migration, index) {
-      await prepareSchema(client);
-      if (await isDone(client, index)) return;
-      await client.query(migration.sql);
+      try {
+        await prepareSchema(client);
+        if (!(await isDone(client, index))) await client.query(migration.sql);
+      } catch (error) {
+        throw translate(error);
+      }
     },
   };
 }
 
 function migrationTx(client: pg.Client): MigrationTx {
+  let prepared = false;
   return {
     applied: async () => {
       const table = await client.query<{ found: string | null }>(`SELECT to_regclass('${SCHEMA}.schema_migrations')::text AS found`);
@@ -90,8 +94,13 @@ function migrationTx(client: pg.Client): MigrationTx {
       return (await client.query<AppliedMigration>(APPLIED)).rows;
     },
     execute: async (sql) => {
-      await prepareSchema(client);
-      await client.query(sql);
+      try {
+        if (!prepared) await prepareSchema(client);
+        prepared = true;
+        await client.query(sql);
+      } catch (error) {
+        throw translate(error);
+      }
     },
     record: async ({ version, checksum }) => {
       await client.query('INSERT INTO schema_migrations (version, checksum, applied_at) VALUES ($1, $2, $3)', [version, checksum, Date.now()]);
@@ -99,17 +108,51 @@ function migrationTx(client: pg.Client): MigrationTx {
   };
 }
 
-/** An index build that failed leaves an invalid index of that name, which must go before the next attempt. */
-async function isDone(client: pg.Client, { name, action }: OnlineIndex): Promise<boolean> {
-  const { rows } = await client.query<{ valid: boolean; quoted: string }>(
-    `SELECT i.indisvalid AS valid, quote_ident(c.relname) AS quoted FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+interface FoundIndex {
+  readonly valid: boolean;
+  readonly quoted: string;
+  readonly definition: string;
+}
+
+/**
+ * Whether the work of an online migration is done already, by an attempt that died before it could
+ * record it. A build that failed leaves an invalid index of that name, which must go before the next one.
+ */
+async function isDone(client: pg.Client, index: OnlineIndex): Promise<boolean> {
+  const { rows } = await client.query<FoundIndex>(
+    `SELECT i.indisvalid AS valid, quote_ident(c.relname) AS quoted, pg_get_indexdef(c.oid) AS definition FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
      JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1 AND c.relname = $2`,
-    [SCHEMA, name],
+    [SCHEMA, index.name],
   );
   const [found] = rows;
-  if (action === 'drop') return found === undefined;
-  if (found && !found.valid) await client.query(`DROP INDEX CONCURRENTLY ${SCHEMA}.${found.quoted}`);
-  return found?.valid ?? false;
+  if (index.action === 'drop') return found === undefined;
+  if (!found) return false;
+  if (!found.valid) {
+    await client.query(`DROP INDEX CONCURRENTLY ${SCHEMA}.${found.quoted}`);
+    return false;
+  }
+  const wanted = await definitionOf(client, index);
+  if (found.definition === wanted) return true;
+  throw new PlatformError(ErrorCodes.CONFLICT, `an index of this name exists with another definition: it is "${found.definition}", and the migration wants "${wanted}"`);
+}
+
+/** The definition that the migration asks for, as the server words it: taken from the same index on an empty copy of the table. */
+async function definitionOf(client: pg.Client, { name, table, unique, rest }: OnlineIndex): Promise<string> {
+  const probe = `${SCHEMA}.ameen_index_probe`;
+  await client.query('BEGIN');
+  try {
+    await client.query(`CREATE TABLE ${probe} (LIKE ${table})`);
+    await client.query(`CREATE ${unique ? 'UNIQUE ' : ''}INDEX ameen_index_probe_definition ON ${probe}${rest}`);
+    const { rows } = await client.query<{ definition: string }>(
+      `SELECT replace(pg_get_indexdef('${SCHEMA}.ameen_index_probe_definition'::regclass), 'INDEX ameen_index_probe_definition ON ${probe} ',
+         format('INDEX %I ON %I.%I ', $1::text, n.nspname, c.relname)) AS definition
+       FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.oid = $2::regclass`,
+      [name, table],
+    );
+    return rows[0]?.definition ?? '';
+  } finally {
+    await client.query('ROLLBACK');
+  }
 }
 
 async function prepareSchema(client: pg.Client): Promise<void> {
@@ -119,6 +162,7 @@ async function prepareSchema(client: pg.Client): Promise<void> {
   );
   if (!rows[0]?.role) throw new PlatformError(ErrorCodes.UNAVAILABLE, `the group role ${APP_ROLE} does not exist; create the roles first (docs/guides/store.md)`);
   if (!rows[0].schema) await client.query(`CREATE SCHEMA ${SCHEMA}`);
-  await client.query(`SET search_path = ${SCHEMA}`);
+  // The check of the files reads text as the standard says; the server must read it in the same way.
+  await client.query(`SET search_path = ${SCHEMA}; SET standard_conforming_strings = on`);
   await client.query('CREATE TABLE IF NOT EXISTS schema_migrations (version text PRIMARY KEY, checksum text NOT NULL, applied_at bigint NOT NULL)');
 }

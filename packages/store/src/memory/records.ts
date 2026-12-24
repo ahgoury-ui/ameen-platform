@@ -1,6 +1,6 @@
-import type { Clock, TenantId } from '@ameen/kernel';
+import type { Clock } from '@ameen/kernel';
 import type { BlobBackend, BlobRow, DocumentBackend, DocumentRow, EventBackend, EventRow, KvBackend, KvRow } from '../backend.js';
-import { OVERLAP_MS, type ChangeSource } from '../changes.js';
+import type { Change, ChangeSource } from '../changes.js';
 import { checkVersion, conflict } from '../front/checks.js';
 import { compareText } from '../front/text.js';
 import { Partitions, Table, selectRange } from './partitions.js';
@@ -95,22 +95,23 @@ interface Stream {
   last: number;
   firstRetained: number;
   events: EventRow[];
-  appendedAt: number;
 }
 
 export interface MemoryEvents extends EventBackend, ChangeSource {}
 
 export function memoryEvents(clock: Clock): MemoryEvents {
   const data = new Partitions(() => new Map<string, Stream>());
+  /** Streams that grew since the feed last looked. The feed of this store is the only one that looks. */
+  const fresh = new Map<string, Change>();
   return {
     async append(tenantId, stream, events, expected) {
       const streams = data.of(tenantId);
-      const target = streams.get(stream) ?? { last: 0, firstRetained: 1, events: [], appendedAt: 0 };
+      const target = streams.get(stream) ?? { last: 0, firstRetained: 1, events: [] };
       if (expected !== undefined && expected !== target.last) throw conflict('the stream does not end at the expected sequence');
       const recordedAt = clock.now();
       for (const { type, data: body } of events) target.events.push({ sequence: (target.last += 1), type, data: body, recordedAt });
-      target.appendedAt = recordedAt;
       streams.set(stream, target);
+      fresh.set(JSON.stringify([tenantId, stream]), { tenantId, stream, sequence: target.last });
       return target.last;
     },
     async read(tenantId, stream, after, limit) {
@@ -134,19 +135,15 @@ export function memoryEvents(clock: Clock): MemoryEvents {
     start() {},
     notifies: () => false,
     interval: () => undefined,
-    async heads(keys) {
-      return keys.flatMap(([tenantId, stream]) => {
-        const found = data.of(tenantId as TenantId).get(stream);
-        return found ? [{ tenantId, stream, sequence: found.last }] : [];
-      });
-    },
-    async changes(since, prefixes) {
-      const now = clock.now();
-      const changes = [...data.entries()].flatMap(([tenantId, streams]) =>
-        [...streams]
-          .filter(([stream, { appendedAt }]) => appendedAt >= (since ?? now - OVERLAP_MS) && prefixes.some((prefix) => stream.startsWith(prefix)))
-          .map(([stream, { last }]) => ({ tenantId, stream, sequence: last })));
-      return { now, changes };
+    async look(_cursor, streams, prefixes) {
+      const asked = new Set(streams.map((key) => JSON.stringify(key)));
+      const seen = [...fresh];
+      fresh.clear();
+      return {
+        cursor: '',
+        heads: seen.filter(([id]) => asked.has(id)).map(([, change]) => change),
+        grown: seen.map(([, change]) => change).filter(({ stream }) => prefixes.some((prefix) => stream.startsWith(prefix))),
+      };
     },
   };
 }

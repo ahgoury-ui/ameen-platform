@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { ErrorCodes } from '@ameen/kernel';
+import { ErrorCodes, PlatformError } from '@ameen/kernel';
 import { eventually, refused, type CaseDefinition } from './harness.js';
 
 const event = { type: 'e', data: {} };
@@ -9,7 +9,51 @@ const LONG = 1_500;
 /** What keeps this process alive, apart from its own output. */
 const handles = (): number => process.getActiveResourcesInfo().filter((name) => /Timeout|Immediate|TCP|DNS|FSReq/.test(name)).length;
 
+const TICK_MS = 10;
+
+/** How often a timer fires while `work` runs, and how long that takes. */
+async function ticksDuring(work: () => Promise<unknown>): Promise<{ ticks: number; ms: number }> {
+  let ticks = 0;
+  const timer = setInterval(() => (ticks += 1), TICK_MS);
+  const started = performance.now();
+  try {
+    await work();
+  } finally {
+    clearInterval(timer);
+  }
+  return { ticks, ms: performance.now() - started };
+}
+
 export const lifecycleCases: readonly CaseDefinition[] = [
+  {
+    name: 'a timer keeps firing during a burst of store calls, at once or one after another',
+    async body({ storage: { events, kv }, a }) {
+      const append = (n: number): Promise<number> => events.append(a, `s${n % 10}`, [event]);
+      let burst = { ticks: 0, ms: 0 };
+      for (let calls = 250; calls <= 4_000 && burst.ms < 300; calls *= 2) burst = await ticksDuring(() => Promise.all(Array.from({ length: calls }, (_, n) => append(n))));
+      const inOrder = await ticksDuring(async () => {
+        for (const until = performance.now() + 300; performance.now() < until; ) await kv.set(a, 'n', 'k', 1);
+      });
+      for (const { ticks, ms } of [burst, inOrder]) assert.ok(ticks >= Math.floor(ms / (10 * TICK_MS)), `${ticks} ticks of ${TICK_MS} ms in ${ms} ms`);
+    },
+  },
+  {
+    name: 'more calls than may wait are refused at once as unavailable, and later ones are served again',
+    async body({ openWith, a }) {
+      const { storage: { kv } } = await openWith({ maxWaitingCalls: 3 });
+      const results = await Promise.allSettled(Array.from({ length: 60 }, (_, n) => kv.set(a, 'full', `k${n}`, n)));
+      const done = results.filter((result) => result.status === 'fulfilled').length;
+      assert.ok(done >= 4 && done < 30, `${done} of 60 calls were served`);
+      for (const result of results) {
+        if (result.status === 'fulfilled') continue;
+        assert.ok(result.reason instanceof PlatformError);
+        assert.deepEqual([result.reason.code, result.reason.retryable], [ErrorCodes.UNAVAILABLE, true]);
+      }
+      assert.equal((await kv.list(a, 'full', { limit: 100 })).items.length, done, 'what was refused did not happen');
+      for (let n = 0; n < 10; n += 1) await kv.set(a, 'full', 'again', n);
+      assert.equal((await kv.get(a, 'full', 'again'))?.value, 9);
+    },
+  },
   {
     name: 'closing lets every accepted call finish, and refuses new ones at once',
     async body({ storage, platform, a, b, root, persistent, reopen }) {

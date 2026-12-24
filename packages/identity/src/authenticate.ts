@@ -142,8 +142,10 @@ async function withKey(context: Context, scope: TenantScope, key: SecretValue): 
   const { record } = result;
   const { responsible } = record;
   // A key answers for someone. When that someone has been shut out of the tenant, so are their keys.
-  if (responsible && (responsible.kind === 'staff' || responsible.kind === 'service') && (await context.roles.assignment(scope, responsible))?.status === 'disabled') {
-    throw forbidden('issuer_disabled', 'the person behind this key has been disabled for this tenant');
+  // The same holds for whoever issued it, when that is a service nobody answers for: disabling the service stops its keys.
+  const behind = new Map([responsible, record.createdBy].filter((who) => who !== undefined && (who.kind === 'staff' || who.kind === 'service') && !who.id.startsWith('api-key:')).map((who) => [`${who?.kind}:${who?.id}`, who]));
+  for (const who of behind.values()) {
+    if (who && (await context.roles.assignment(scope, { kind: who.kind, id: who.id }))?.status === 'disabled') throw forbidden('issuer_disabled', 'whoever is behind this key has been disabled for this tenant');
   }
   await context.keys.touch(scope, record.id);
   return Object.freeze({

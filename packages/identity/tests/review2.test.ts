@@ -232,7 +232,8 @@ describe('the records of refusals', () => {
     }
     assert.equal(recorder.dropped(), 7);
     await recorder.settled();
-    assert.deepEqual(written.map(({ entry }) => entry.type), ['identity.tenant.refused', 'identity.tenant.refused', 'identity.tenant.refused', DROPPED_TYPE, DROPPED_TYPE]);
+    // Review round 3: a summary comes at once, between the records, not when the line is empty (this expected both summaries last before).
+    assert.deepEqual(written.map(({ entry }) => entry.type), [DROPPED_TYPE, 'identity.tenant.refused', 'identity.tenant.refused', 'identity.tenant.refused', DROPPED_TYPE]);
     const summaries = written.filter(({ entry }) => entry.type === DROPPED_TYPE).map(({ tenant, entry }) => [tenant, entry.data]);
     const at = (seconds: number): string => new Date(START + seconds * 1000).toISOString();
     assert.deepEqual(summaries, [['platform', { count: 4, from: at(3), to: at(9), reason: 'too_many_waiting' }], [BANK, { count: 3, from: at(4), to: at(8), reason: 'too_many_waiting' }]]);

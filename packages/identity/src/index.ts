@@ -61,14 +61,19 @@ export interface Identity extends IdentityPort {
 export function createIdentity(options: IdentityOptions): Identity {
   const deps: IdentityDeps = { storage: options.storage, platform: options.platform, ledger: options.ledger, clock: options.clock, crypto: options.crypto };
   const outside = createOutside();
-  const roles = createRoles(deps);
+  const platformIssuers = checkPlatformIssuers(options.platformIssuers ?? []);
+  // The roles a sign-in could bring: every role the role map of an issuer for that kind of subject names. Platform staff sign in through the platform's issuers.
+  const roles = createRoles(deps, async (scope, subject) => {
+    const configs = subject.id.startsWith('platform:') ? [...platformIssuers.values()] : await issuers.list(scope);
+    return configs.filter((config) => config.subjectKind === subject.kind).flatMap((config) => Object.values(config.roleMap ?? {}));
+  });
   const recorder = createRecorder({
     clock: options.clock,
     ...(options.wait ? { wait: options.wait } : {}),
     write: (scope, entry) => (scope === undefined ? outside((platform) => deps.ledger.appendPlatform(platform, entry)) : deps.ledger.append(scope, entry)),
   });
   const keys = createApiKeys(deps, roles, options.apiKeyPeppers ? { peppers: options.apiKeyPeppers } : {});
-  const issuers = createIssuers(deps, outside, roles, checkPlatformIssuers(options.platformIssuers ?? []));
+  const issuers = createIssuers(deps, outside, roles, platformIssuers);
   const hosts = createHosts(deps, outside, roles, options.reservedHosts);
   const exchanges = createExchanges(deps, roles, options.exchangers);
   const keySource = createKeySource({ clock: options.clock, ...(options.keySetFetcher ? { fetcher: options.keySetFetcher } : {}), ...options.keyCache });

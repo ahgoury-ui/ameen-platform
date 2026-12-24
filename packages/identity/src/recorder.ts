@@ -5,8 +5,8 @@
  *
  * The records wait in a bounded line and are written one at a time, so that a flood of refusals
  * puts at most one write in front of a tenant's own acts at the ledger. Each carries the time of
- * the refusal, not of the write. What does not fit in the line is dropped, and as soon as there is
- * room one entry says how many were dropped and in which period; a write that fails or does not
+ * the refusal, not of the write. What does not fit in the line is dropped, and an entry written
+ * between the records says how many were dropped and in which period; a write that fails or does not
  * end in time is counted. Nothing here waits without a limit.
  */
 import { tenantIdOf, type AuditEntry, type Clock, type JsonObject, type TenantScope } from '@ameen/kernel';
@@ -62,6 +62,8 @@ interface Gap {
 }
 
 const MAX_GAPS = 64;
+/** While records are waiting, a summary of what was dropped is written once per this many records. */
+const SUMMARY_EVERY = 16;
 
 /** What the task gives, or `undefined` when it fails or does not end within the time. */
 async function within<T>(wait: Wait, ms: number, task: Promise<T>): Promise<T | undefined> {
@@ -85,11 +87,17 @@ function noteGap(gaps: Map<string, Gap>, scope: TenantScope | undefined, now: nu
   gaps.set(key, gap);
 }
 
+const summaryOf = (gap: Gap, now: number): Waiting => ({
+  scope: gap.scope,
+  entry: { type: DROPPED_TYPE, actor: SYSTEM, subject: 'refusal-records', data: { count: gap.count, from: iso(gap.from), to: iso(gap.to), reason: 'too_many_waiting' }, occurredAt: iso(now) },
+});
+
+/** A gap whose summary could not be written, with what was dropped since. */
+const merged = (gap: Gap, since: Gap | undefined): Gap => (since ? { scope: gap.scope, count: gap.count + since.count, from: gap.from, to: since.to } : gap);
+
 export function createRecorder(options: RecorderOptions): Recorder {
   const { clock } = options;
-  const wait = options.wait ?? runtimeWait;
-  const maxWaiting = options.maxWaiting ?? 1024;
-  const writeTimeoutMs = options.writeTimeoutMs ?? 30_000;
+  const [wait, maxWaiting, writeTimeoutMs] = [options.wait ?? runtimeWait, options.maxWaiting ?? 1024, options.writeTimeoutMs ?? 30_000];
   const line: Waiting[] = [];
   /** What was dropped and not yet told to the ledger, per tenant; under `''` for the platform. */
   const gaps = new Map<string, Gap>();
@@ -97,20 +105,33 @@ export function createRecorder(options: RecorderOptions): Recorder {
   let working: Promise<void> | undefined;
 
   // The refusal stands whether or not its record could be written; that it could not is counted.
-  const write = async (item: Waiting): Promise<void> => void ((await within(wait, writeTimeoutMs, options.write(item.scope, item.entry).then(() => true))) === true || (failed += 1));
+  const write = async (item: Waiting): Promise<boolean> => (await within(wait, writeTimeoutMs, options.write(item.scope, item.entry).then(() => true))) === true || (failed += 1) < 0;
+
+  /** Tells the ledger of one tenant what was dropped. When that cannot be written either, the count is kept for the next time. */
+  async function summarise(): Promise<boolean> {
+    const [key, gap] = gaps.entries().next().value as [string, Gap];
+    gaps.delete(key);
+    if (await write(summaryOf(gap, clock.now()))) return true;
+    gaps.set(key, merged(gap, gaps.get(key)));
+    return false;
+  }
 
   async function work(): Promise<void> {
     // Started on a later turn of the loop, so that not even the start of a write delays an answer.
     await new Promise((resolve) => setImmediate(resolve));
+    // A summary is written between records, not when the line is empty: under a lasting flood it
+    // never is. At once for the first, then one per so many records. One that failed waits for the next record.
+    let [since, blocked] = [SUMMARY_EVERY, false];
     for (;;) {
+      if (!blocked && gaps.size > 0 && (since >= SUMMARY_EVERY || line.length === 0)) {
+        blocked = !(await summarise());
+        since = 0;
+        continue;
+      }
       const next = line.shift();
-      if (next) await write(next);
-      else if (gaps.size > 0) {
-        const [key, gap] = gaps.entries().next().value as [string, Gap];
-        gaps.delete(key);
-        const data = { count: gap.count, from: iso(gap.from), to: iso(gap.to), reason: 'too_many_waiting' };
-        await write({ scope: gap.scope, entry: { type: DROPPED_TYPE, actor: SYSTEM, subject: 'refusal-records', data, occurredAt: iso(clock.now()) } });
-      } else break;
+      if (!next) break;
+      await write(next);
+      [since, blocked] = [since + 1, false];
     }
     working = undefined;
   }

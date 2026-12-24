@@ -80,12 +80,13 @@ export function createHosts(deps: IdentityDeps, outside: Outside, roles: Pick<Ro
       const name = checked(host);
       await roles.authorize(scope, by, 'tenant.manage');
       // Only the tenant that holds the name can release it.
-      if (!(await deps.storage.kv.get(scope, HOSTS, name))) return false;
+      const note = await deps.storage.kv.get(scope, HOSTS, name);
+      if (!note) return false;
       return recordedChange(deps, scope, 'identity.host.unbound', actorOf(by), `host:${name}`, { host: name }, async () => {
         // The tenant's own note may outlive its binding (an earlier release that failed half way).
         // The directory says whose the name is now: an entry of another tenant is not touched.
         if ((await ownerOf(name)) === tenantId) await outside((platformScope) => deps.platform.directory.unbind(platformScope, HOST_KIND, name));
-        return deps.storage.kv.delete(scope, HOSTS, name);
+        return deps.storage.kv.delete(scope, HOSTS, name, { ifVersion: note.version });
       });
     },
     async list(scope) {

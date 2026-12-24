@@ -42,12 +42,16 @@ export class FakeStorage {
   /** Calls made, as `method tenant namespace`. */
   readonly calls: string[] = [];
   failing: ((call: string) => boolean) | undefined;
+  /** Awaited before a call is carried out, and after it. For putting one caller's steps between another's, in a fixed order and without time. */
+  before: ((call: string) => Promise<void>) | undefined;
+  after: ((call: string) => Promise<void>) | undefined;
 
   async #enter(scope: TenantScope, method: string, namespace: string): Promise<string> {
     const tenantId = tenantIdOf(scope);
     const call = `${method} ${tenantId} ${namespace}`;
     this.calls.push(call);
     await turn();
+    await this.before?.(call);
     if (this.failing?.(call)) throw down(call);
     return `${tenantId}\u0000${namespace}\u0000`;
   }
@@ -60,13 +64,16 @@ export class FakeStorage {
   readonly kv: KeyValueStore = {
     get: async <T extends JsonValue>(scope: TenantScope, namespace: string, key: string) => {
       const row = this.#rows.get((await this.#enter(scope, 'get', namespace)) + key);
-      return row && ({ key, value: copy(row.value), version: row.version } as KvEntry<T>);
+      const found = row && ({ key, value: copy(row.value), version: row.version } as KvEntry<T>);
+      await this.after?.(`get ${tenantIdOf(scope)} ${namespace}`);
+      return found;
     },
     set: async (scope, namespace, key, value, options = {}) => {
       const id = (await this.#enter(scope, 'set', namespace)) + key;
       const current = this.#rows.get(id)?.version ?? 0;
       if (options.ifVersion !== undefined && options.ifVersion !== current) throw new PlatformError(ErrorCodes.CONFLICT, 'kv version');
       this.#rows.set(id, { value: copy(value), version: current + 1 });
+      await this.after?.(`set ${tenantIdOf(scope)} ${namespace}`);
       return current + 1;
     },
     delete: async (scope, namespace, key, options = {}) => {
@@ -77,7 +84,9 @@ export class FakeStorage {
     list: async (scope, namespace, options = {}) => {
       const prefix = await this.#enter(scope, 'list', namespace);
       const items = [...this.#rows.entries()].filter(([id]) => id.startsWith(prefix)).map(([id, row]) => ({ key: id.slice(prefix.length), value: copy(row.value), version: row.version }));
-      return { items: items.slice(0, options.limit ?? 100) };
+      // Pages, as a store does: the cursor is where the next page starts.
+      const [from, size] = [Number(options.cursor ?? 0), options.limit ?? 100];
+      return { items: items.slice(from, from + size), ...(from + size < items.length ? { cursor: String(from + size) } : {}) };
     },
     increment: async () => {
       throw new Error('not used by identity');
@@ -89,6 +98,8 @@ export class FakePlatform {
   readonly #tenants = new Map<string, Tenant>();
   readonly #directory = new Map<string, TenantId>();
   readonly calls: string[] = [];
+  /** Awaited after the directory has answered who holds a name, before the answer is returned. */
+  afterResolve: (() => Promise<void>) | undefined;
 
   /** The keys entered in the directory under one kind. */
   directoryKeys(kind: string): string[] {
@@ -120,7 +131,9 @@ export class FakePlatform {
       assertPlatformScope(scope);
       this.calls.push(`directory.resolve ${kind}`);
       await turn();
-      return this.#directory.get(`${kind}\u0000${key}`);
+      const owner = this.#directory.get(`${kind}\u0000${key}`);
+      await this.afterResolve?.();
+      return owner;
     },
     bind: async (scope, kind, key, tenantId) => {
       assertPlatformScope(scope);

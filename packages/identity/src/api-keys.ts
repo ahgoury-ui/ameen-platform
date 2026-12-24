@@ -20,7 +20,7 @@ import {
   type TenantId,
   type TenantScope,
 } from '@ameen/kernel';
-import { checkedText, invalid, iso, recordedChange, type IdentityDeps } from './common.js';
+import { SYSTEM, checkedText, invalid, iso, recordedChange, type IdentityDeps } from './common.js';
 import { actorOf, checkRoleNames, checkScopes, guardGrant, personOf, type Roles } from './roles.js';
 
 export const API_KEYS = 'identity.api-keys';
@@ -165,6 +165,21 @@ const infoOf = ({ hash: _hash, ...info }: ApiKeyRecord, lastUsedAt?: string): Ap
 const KEY_SUBJECT = 'api-key:';
 const isKeyPrincipal = (principal: Principal): boolean => principal.kind === 'service' && principal.id.startsWith(KEY_SUBJECT);
 
+/**
+ * A key made with a key that was revoked while it was being made must not outlast the revocation:
+ * the request was authenticated before, and the revocation looked for issued keys before this one
+ * was there. So the issuing key is looked at again after the write, and the new key taken back.
+ */
+async function endedMeanwhile(context: Context, scope: TenantScope, id: string, by: Principal): Promise<void> {
+  if (!isKeyPrincipal(by)) return;
+  const issuer = (await context.deps.storage.kv.get<JsonObject>(scope, API_KEYS, by.id.slice(KEY_SUBJECT.length)))?.value as unknown as ApiKeyRecord | undefined;
+  if (issuer?.status === 'active' && (issuer.expiresAt === undefined || context.deps.clock.now() < Date.parse(issuer.expiresAt))) return;
+  const found = await stored(context, scope, id);
+  const revoked: ApiKeyRecord = { ...found.record, status: 'revoked', revokedAt: iso(context.deps.clock.now()), revokedBy: SYSTEM };
+  await recordedChange(context.deps, scope, 'identity.api_key.revoked', SYSTEM, `api-key:${id}`, { id, reason: 'issuing_key_ended' }, () => context.deps.storage.kv.set(scope, API_KEYS, id, revoked as unknown as JsonObject, { ifVersion: found.version }));
+  throw new PlatformError(ErrorCodes.CONFLICT, 'the key this one was issued with is no longer active');
+}
+
 async function issue(context: Context, scope: TenantScope, input: IssueInput, replaces?: string): Promise<IssuedApiKey> {
   const { deps } = context;
   const tenantId = tenantIdOf(scope);
@@ -198,6 +213,7 @@ async function issue(context: Context, scope: TenantScope, input: IssueInput, re
   // Recorded first: a key that works is always a key the ledger knows.
   const facts = { id, name: stored.name, roles: [...roles], scopes: [...scopes], expiresAt: stored.expiresAt ?? null, responsible: responsible ?? null, replaces: replaces ?? null };
   await recordedChange(deps, scope, 'identity.api_key.issued', stored.createdBy, `api-key:${id}`, facts, () => deps.storage.kv.set(scope, API_KEYS, id, stored as unknown as JsonObject, { ifVersion: 0 }));
+  await endedMeanwhile(context, scope, id, input.by);
   return { info: infoOf(stored), key: new SecretValue(`${KEY_PREFIX}.${tenantId}.${id}.${secret}`) };
 }
 

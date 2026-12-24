@@ -188,7 +188,10 @@ async function authorize(deps: IdentityDeps, scope: TenantScope, principal: Prin
   throw forbidden(reason);
 }
 
-async function assign(deps: IdentityDeps, scope: TenantScope, input: Parameters<Roles['assign']>[1]): Promise<RoleAssignment> {
+/** The roles a subject's sign-in could bring through the role maps of the issuers that can sign it in. Given by the module that knows the issuers. */
+export type MappableRoles = (scope: TenantScope, subject: RoleAssignment['subject']) => Promise<readonly string[]>;
+
+async function assign(deps: IdentityDeps, mappable: MappableRoles, scope: TenantScope, input: Parameters<Roles['assign']>[1]): Promise<RoleAssignment> {
   const subject = { kind: input.subject.kind, id: checkedText(input.subject.id, 'subject id') };
   if (!['staff', 'service'].includes(subject.kind)) throw invalid('roles are assigned to staff and services');
   await authorize(deps, scope, input.by, 'roles.manage');
@@ -205,17 +208,27 @@ async function assign(deps: IdentityDeps, scope: TenantScope, input: Parameters<
   if (input.by.id === subject.id || person?.id === subject.id) await refuse('own_roles', 'nobody sets their own roles');
   const roles = checkRoleNames(input.roles, 'tenant');
   // To any subject, of any kind: nobody gives a role that carries a permission they lack themselves.
-  await guardGrant(deps, scope, input.by, roles, [], `subject:${subject.kind}:${assignmentKey(deps, subject)}`);
+  const what = `subject:${subject.kind}:${assignmentKey(deps, subject)}`;
+  await guardGrant(deps, scope, input.by, roles, [], what);
   const assignment: RoleAssignment = { subject, roles, status: input.status ?? 'active', updatedAt: iso(deps.clock.now()), updatedBy: actor };
   if (assignment.status !== 'active' && assignment.status !== 'disabled') throw invalid('status must be active or disabled');
+  const current = await deps.storage.kv.get<JsonObject>(scope, ASSIGNMENTS, assignmentKey(deps, subject));
+  // Letting someone back in gives them everything their sign-in brings. What a token will carry is
+  // not known here; what the issuer's role map could give is. So whoever re-enables a subject must
+  // hold all of that, and what the subject was last assigned.
+  if ((current?.value as unknown as RoleAssignment | undefined)?.status === 'disabled' && assignment.status === 'active') {
+    const before = (current?.value as unknown as RoleAssignment).roles;
+    await guardGrant(deps, scope, input.by, knownRoles([...(Array.isArray(before) ? before : []), ...(await mappable(scope, subject))], 'platform'), [], what);
+  }
   const facts = { subject, roles: [...assignment.roles], status: assignment.status };
-  await recordedChange(deps, scope, 'identity.roles.assigned', actor, `subject:${subject.kind}:${assignmentKey(deps, subject)}`, facts, () => deps.storage.kv.set(scope, ASSIGNMENTS, assignmentKey(deps, subject), assignment as unknown as JsonObject));
+  // Written over the assignment that was looked at, so that two changes at once do not both hold.
+  await recordedChange(deps, scope, 'identity.roles.assigned', actor, what, facts, () => deps.storage.kv.set(scope, ASSIGNMENTS, assignmentKey(deps, subject), assignment as unknown as JsonObject, { ifVersion: current?.version ?? 0 }));
   return assignment;
 }
 
-export function createRoles(deps: IdentityDeps): Roles {
+export function createRoles(deps: IdentityDeps, mappable: MappableRoles = async () => []): Roles {
   return {
-    assign: (scope, input) => assign(deps, scope, input),
+    assign: (scope, input) => assign(deps, mappable, scope, input),
     assignment: async (scope, subject) => (await deps.storage.kv.get<JsonObject>(scope, ASSIGNMENTS, assignmentKey(deps, subject)))?.value as unknown as RoleAssignment | undefined,
     authorize: (scope, principal, permission) => authorize(deps, scope, principal, permission),
   };

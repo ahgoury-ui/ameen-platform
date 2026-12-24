@@ -4,7 +4,7 @@
  * port and decides when an exchange may happen; talking to the tenant's token service is an
  * adapter's work. With nothing configured for an audience, there is no credential.
  */
-import { ErrorCodes, PlatformError, tenantIdOf, type ActorRef, type DelegatedCredential, type JsonObject, type Principal, type SecretValue, type TenantScope } from '@ameen/kernel';
+import { ErrorCodes, PlatformError, canonicalJson, tenantIdOf, type ActorRef, type DelegatedCredential, type JsonObject, type Principal, type SecretValue, type TenantScope } from '@ameen/kernel';
 import { checkedText, invalid, iso, keyOf, recordedChange, recordRefusal, type IdentityDeps } from './common.js';
 import { actorOf, type Roles } from './roles.js';
 
@@ -88,7 +88,7 @@ export function createExchanges(deps: IdentityDeps, roles: Pick<Roles, 'authoriz
       if (typeof input.exchanger !== 'string' || !NAME.test(input.exchanger)) throw invalid('exchanger must be a short lowercase name');
       const setting: ExchangeSetting = { audience: checkedText(input.audience, 'audience', 512), exchanger: input.exchanger, settings: input.settings ?? {}, updatedAt: iso(deps.clock.now()), updatedBy: actor };
       const key = keyOf(deps.crypto, setting.audience);
-      await recordedChange(deps, scope, 'identity.exchange.configured', actor, `audience:${key}`, { audience: setting.audience, exchanger: setting.exchanger }, () => deps.storage.kv.set(scope, EXCHANGES, key, setting as unknown as JsonObject));
+      await recordedChange(deps, scope, 'identity.exchange.configured', actor, `audience:${key}`, { audience: setting.audience, exchanger: setting.exchanger, settingsDigest: `sha-256:${deps.crypto.hash('sha-256', canonicalJson(setting.settings)).value}` }, () => deps.storage.kv.set(scope, EXCHANGES, key, setting as unknown as JsonObject));
       return setting;
     },
     async remove(scope, audience, by) {

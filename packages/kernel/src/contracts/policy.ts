@@ -45,6 +45,12 @@ export interface PolicyRequest {
   /** The strategy level of the turn that proposed the action. */
   readonly strategyLevel: AutonomyLevel;
   readonly at: IsoTimestamp;
+  /**
+   * Names one request across the decisions taken on it: the decision when it is proposed and the
+   * decision when its confirmation arrives carry the same id, so a limit counts the request once.
+   * Without it every decision counts as a new request. Set by the action gateway, never by a model.
+   */
+  readonly requestId?: string;
   /** Further facts for rules, such as a mandate reference. */
   readonly context?: JsonObject;
 }

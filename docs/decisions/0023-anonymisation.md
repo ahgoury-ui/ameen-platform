@@ -30,8 +30,9 @@ So a tool result never changes an instruction, and a customer cannot take a word
 What this costs:
 
 - A customer called "Omar King" still masks "king" in their own messages and in tool results. It never touches instructions.
-- A **whole** value that is one ordinary word (a customer whose only name is "Never") is replaced in instructions too. The runtime should pass full names.
+- A **whole** value that is one ordinary word (a customer whose only name is "Never") is replaced in instructions too, and so is a value of several words that equals a sentence of them: `personalValues: ["Never promise a refund"]` removes that sentence. **So `personalValues` must hold verified identity values only, never free-form profile text that a customer chose.**
 - One word of a customer's name in the system text goes out. Write the whole name there, as it is in `personalValues`.
+- `first`, `last` and `customer_first` (without the word `name`), and the parts of an address (`street`, `billingAddress: { line1, city }`), are replaced where they stand and not learned, as the last row says.
 - The name in a generic field (`name`, `customerName`, `owner`) goes out where it stands in free text elsewhere in the call. Pass it in `personalValues`, or declare the field in `personalFields`.
 
 ## What is found
@@ -40,10 +41,12 @@ What this costs:
 
 - E-mail addresses.
 - **Nine digits or more** in groups of any size, with up to three spaces, tabs, dashes, brackets, slashes or underscores, or one point, between two groups. Seven digits are enough after a `+`. This has no list of national formats and so no gap where a format is missing. The exceptions are ordinary figures:
-  - a `+`, `x`, `=` or a dash with spaces on both sides does not join groups (`100 + 200 + 300`, `50000 - 100000`);
+  - a `+`, `x`, `=` or a dash with spaces on both sides does not join groups (`100 + 200 + 300`, `50000 - 100000`). A spaced dash does join what begins with `+`, or with a zero and more digits, and what follows a word such as phone, account or passport (`+971 - 50 - 1234567`, `0501 - 234567`, `ssn 123 - 45 - 6789`);
   - in a number with one decimal point, or several of them with spaces between, the digits after the point do not count (`0.123456789`, `250000.500`, `12.50 13.75 9.99`). One with nine digits or more before the point is replaced (`123456789.50`), and so is one that begins with `+`, or with a zero and more digits (`0501.234567`);
   - thousands with a fraction of one or two places (`1 250 000.00`), the fraction of a second in a time (`08:00:00.0000000Z`), a date, a row of years;
-  - a JSON number, not a text, with a fraction or an exponent.
+  - a JSON number, not a text, with a real fraction. One whose value is whole is judged by its value, however it is written: `971501234567.0` and `9.71501234567e11` are the number 971501234567.
+
+  **Cards come first.** Before one of these exceptions (dates and years apart) leaves digits alone, all digits of the run, whatever signs stand between them, are tested: 13 to 19 digits, the first of them 2 to 6, and a right check digit make a card (`41111111.11111111`, `4111 x 1111 x 1111 x 1111`, `00:00:00.4111111111111111`). About one in ten ordinary runs of that length and first digit passes by chance, such as a coordinate with 15 digits or a short list of prices, and is replaced; that is undone in the answer.
 - Card numbers (13 to 19 digits with a right check digit), also with their groups on several lines or in a list.
 - International account numbers with a right check, also over a line end.
 - One to three letters and six to twelve digits, as on passports.
@@ -76,7 +79,7 @@ The list in the code is `privacy/fields.ts`. The operator (`defaults`, `tenants`
 - Scripts that put no space between words (Chinese, Japanese, Thai and others), and Korean, whose endings are written on the word: a value is found inside a longer word.
 - In content, not in instructions, an Arabic value is also found after the letters for "and", "so", "with", "to" and "like", which are written as one word with it. An ending makes another word: with the name علي, لعلي is found and وعليه is not. Without this the customer's name would go out in ordinary sentences.
 
-Common words such as "the", "and", "van", "bin" are not learned as parts of a name. A value of one character is refused with `personal_value_too_short`: replaced, it would change every text, and left out silently, the caller would think it is protected. An empty value says nothing.
+Common words such as "the", "and", "van", "bin" are not learned as parts of a name. A value of one or two characters is refused with `personal_value_too_short` (one, in scripts without spaces and Korean, where two are a whole name): `us` or `of` would be replaced in every text, and left out silently, the caller would think it is protected. For a customer with such a short name the caller passes the full name with the surname; if there is nothing longer, it leaves the value out, and the name is then not masked in free text. An empty value says nothing.
 
 - A field's own value is replaced where it stands and needs no search. The set that is searched for in the rest of the call holds up to **20,000** values and **400,000** characters; one call with more is refused with `too_many_personal_values`. All are searched for in one pass (Aho–Corasick), however many there are. No value is left out silently, however long.
 - **In schemas and tool names** a whole value from `personalValues` is replaced as well, in the form `ANON_PERSON_1` without brackets, alike in `properties`, `required` and `$ref`, and put back in the answer. Refusing was the other choice; a customer named like a field would then have stopped every call.
@@ -96,8 +99,9 @@ Common words such as "the", "and", "van", "bin" are not learned as parts of a na
 - Fields named `customer`, `user`, `guest`, `location`, `gender` and the like. They mostly hold an object, a role, a count or a place of business, so they are left to `personalFields`. `nextOfKin`, `signature`, `birthplace` and `houseNumber` are in the list.
 - Names in JSON that is not one whole value: a line for each object, two objects in a row, or JSON after a sentence. It is plain text, searched by form only. Tools should return a list.
 - Numbers of up to eight digits without a word before them, or with one that is not in the list (`ID: 12345678`).
-- Numbers with a spaced dash between their groups (`784 - 1990 - 1234567 - 1`), and those that look like decimals (`971501.234567`, `61.23 45.67`).
-- A phone number in a JSON number written with a fraction or an exponent.
+- Numbers with a spaced dash between their groups and neither a `+`, a zero nor a known word before them (`612 - 345 - 678`, `784 - 1990 - 1234567 - 1`).
+- Phone and id numbers that look like decimals or stand after a time: `971501.234567`, `61.23 45.67`, `612.345 678.9`, `50.1234567 or 55.7654321`, `at 10:20:30.971501234567`; and in a JSON number with a real fraction (`971501234567.5`). These and the line above are rare, or need somebody to write their own number that way on purpose. One can still be replaced when its digits happen to pass as a card.
+- Card numbers in other forms than those listed, such as `1.4111111111111111` or with words between the groups. Cards are caught in the forms listed here, not in every form.
 - Numbers other than cards that are split over lines; numbers whose groups are separated by commas, colons, asterisks, letters or words, or written in words. A card separated by letters, or digit by digit by commas.
 - E-mail addresses with spaces around the sign, broken over a line, with a quoted name, with a number in brackets for a domain or a domain without a point, or written out ("at", "dot").
 - Anything behind two levels of escapes, or in another encoding such as Base64. These escapes are not undone at all: `&commat;` and other named ones, `\x40`, `\u{40}`, and a percent sequence of several bytes inside a value.
@@ -140,3 +144,9 @@ A text in which replacements keep uncovering new finds is refused (`anonymisatio
 ## Kernel change
 
 `personalValues?: readonly string[]` on `ModelRequest` and `EmbeddingRequest`. `personalFields?` and `plainFields?: readonly string[]` on `ModelToolDef`. All optional and additive; held by type tests. For a tenant without anonymisation it has no effect except that such a call is not cached.
+
+## Duties of other work packages
+
+- **WP08 (runtime)** passes the verified customer's full name in `personalValues` on every call, never free-form profile text, and writes the whole name, not a first name, into the system text.
+- **WP07 (packs)** names the fields of persons `fullName`, `firstName` and the like, or declares them in `personalFields`; and declares the `name` fields of catalogues in `plainFields`.
+- **WP11**: where tools return JSON as text, the limits above apply: one whole JSON value, at most 64 deep.

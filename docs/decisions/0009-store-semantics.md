@@ -4,7 +4,7 @@ Date: 2026-12-24. Work package: WP02.
 
 The kernel port does not say what follows. The conformance suite now fixes it for every adapter.
 
-- **Expired entries are absent** for every method: a write starts again at version 1 and `ifVersion: 0` succeeds. `set` without `ttlMs` removes an expiry; `increment` keeps the one the counter was created with.
+- **Expired entries are absent** for every method, and are deleted by the next read or write of their key or by a sweep (every minute by default, in batches): a write starts again at version 1 and `ifVersion: 0` succeeds. `set` without `ttlMs` removes an expiry; `increment` keeps the one the counter was created with.
 - **`increment` on something that is not a number** is `conflict`.
 - **`delete` with `ifVersion`** on a missing item is `conflict`, without it `false`.
 - **An empty `append`** is `validation_failed`.
@@ -13,13 +13,17 @@ The kernel port does not say what follows. The conformance suite now fixes it fo
 - **A failed or finished job** no longer holds its dedupe key.
 - **A retry changes `runAt`** to the time asked for.
 - **Vectors** are compared by direction only, so they are scaled to unit length when stored. A vector of zeros has no direction and is refused.
+- **Times** given by callers must carry `Z` or `±hh:mm`. Without a zone they would mean something else on every node.
+- **Closing** lets accepted calls finish and refuses later ones with `unavailable`. Subscriptions and watches end without a last call to their listener: whoever closes the store knows.
+- **Order of vector matches** is exact and equal on all adapters, ties by id.
 - **Blobs** live in the database, up to 16 MiB. File system and object storage adapters are separate ports later (architecture, section 7).
 
 ## Left open
 
-The port offers no way to do these, so nothing does:
+The port offers no way to do these, so nothing does. Each must be settled by the work package named, which may need to extend the kernel port:
 
-- **Removing finished jobs and expired entries.** They are hidden or kept, not deleted, and accumulate. Retention (WP03) needs a method for it.
-- **Listing what a tenant has.** Namespaces, collections, streams, queues and vectors cannot be enumerated, so an exit export (WP10) must know them in advance or the port must grow.
-- **Erasing a tenant** (WP16).
-- **Reading why a job failed.** The text given to `fail` is stored in the database, but `Job` has no field for it.
+- **Removing finished jobs: WP03** (retention and erasure). They are kept and accumulate.
+- **Listing what a tenant has, and erasing a tenant as a platform operation: before WP10 and WP16.** Namespaces, collections, streams, queues and vectors cannot be enumerated, so an exit export and an erasure must know them in advance.
+- **Reading why a job failed: later.** The text given to `fail` is stored in the database, but `Job` has no field for it.
+- **An error code for "too large": later.** It is `validation_failed` like any other bad argument.
+- **`events.read` without a limit** returns the whole stream, because the port says so. Callers must always pass `limit`.

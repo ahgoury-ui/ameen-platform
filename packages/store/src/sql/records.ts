@@ -22,10 +22,22 @@ export function sqlKv(db: SqlDatabase): KvBackend {
   const isLive = (row: KvRow | undefined, now: number): row is KvRow => row !== undefined && (row.expiresAt === null || row.expiresAt > now);
   const lockRow = (tx: SqlTx, key: SqlValue[]): Promise<KvRow | undefined> =>
     first<KvRow>(tx, `SELECT ${KV} FROM kv WHERE tenant_id = $1 AND namespace = $2 AND key = $3${tx.dialect.lock}`, key);
+  const remove = (tx: SqlTx, key: SqlValue[]): Promise<number> => tx.run('DELETE FROM kv WHERE tenant_id = $1 AND namespace = $2 AND key = $3', key);
+  const removeExpired = async (tx: SqlTx, key: SqlValue[]): Promise<void> => {
+    // It may have been written again since it was read.
+    if (!isLive(await lockRow(tx, key), tx.now)) await remove(tx, key);
+  };
   return {
-    get: (tenantId, namespace, key) =>
-      db.tenant(tenantId, 'read', (tx) =>
-        first<KvRow>(tx, `SELECT ${KV} FROM kv WHERE tenant_id = $1 AND namespace = $2 AND key = $3 AND (expires_at IS NULL OR expires_at > $4)`, [tenantId, namespace, key, tx.now])),
+    async get(tenantId, namespace, key) {
+      const { row, now } = await db.tenant(tenantId, 'read', async (tx) => ({
+        row: await first<KvRow>(tx, `SELECT ${KV} FROM kv WHERE tenant_id = $1 AND namespace = $2 AND key = $3`, [tenantId, namespace, key]),
+        now: tx.now,
+      }));
+      if (isLive(row, now)) return row;
+      // The answer does not depend on this deletion, and the sweep repeats it if it fails.
+      if (row) await db.tenant(tenantId, 'write', (tx) => removeExpired(tx, [tenantId, namespace, key])).catch(() => undefined);
+      return undefined;
+    },
     write: (tenantId, namespace, key, ifVersion, compute) =>
       db.tenant(tenantId, 'write', (tx) =>
         untilSettled(async () => {
@@ -44,7 +56,7 @@ export function sqlKv(db: SqlDatabase): KvBackend {
         const row = await lockRow(tx, [tenantId, namespace, key]);
         const current = isLive(row, tx.now) ? row : undefined;
         checkVersion(current?.version ?? 0, ifVersion);
-        await tx.run('DELETE FROM kv WHERE tenant_id = $1 AND namespace = $2 AND key = $3', [tenantId, namespace, key]);
+        await remove(tx, [tenantId, namespace, key]);
         return current !== undefined;
       }),
     list: (tenantId, namespace, range) =>
@@ -120,7 +132,7 @@ export function sqlEvents(db: SqlDatabase): EventBackend {
           const { sql, params } = valuesOf(chunk);
           await tx.run(`INSERT INTO events (tenant_id, stream, sequence, type, data, recorded_at) VALUES ${sql}`, params);
         }
-        await db.announce(tx, { tenantId, stream, sequence: last });
+        await db.announce(tx);
         return last;
       }),
     read: (tenantId, stream, after, limit) =>

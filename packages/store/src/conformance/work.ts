@@ -31,6 +31,20 @@ export const jobCases: readonly CaseDefinition[] = [
     },
   },
   {
+    name: 'a start or retry time names its zone and exists in the calendar; anything else is refused',
+    async body({ storage, storage: { jobs }, a }) {
+      const bad = ['2026-01-01T10:00:00', '2026-01-01', '2026-01-01T10:00:00+0200', '2026-01-01T10:00:00+02', '2026-02-30T10:00:00Z', '2026-13-01T10:00:00Z', '2025-02-29T00:00:00Z', '2026-01-01T24:00:00Z', '2026-01-01T10:60:00Z',
+        '2026-01-01T10:00:00+24:00', '2026-01-01 10:00:00Z', '2026-01-01T10:00Z', '1 January 2026 UTC', ' 2026-01-01T10:00:00Z', '', 1_767_261_600_000];
+      for (const runAt of bad) await refused(() => jobs.enqueue(a, { queue: 'q', payload: {}, runAt: runAt as string }), VALIDATION_FAILED, String(runAt));
+      const id = await jobs.enqueue(a, { queue: 'q', payload: {}, runAt: '2025-12-31T23:59:59.5+02:00' });
+      assert.equal((await jobs.get(a, id))?.runAt, '2025-12-31T21:59:59.500Z');
+      const job = await take(storage, a);
+      for (const retryAt of bad) await refused(() => jobs.fail(a, job, { error: 'x', retryAt: retryAt as string }), VALIDATION_FAILED, String(retryAt));
+      await jobs.fail(a, job, { error: 'x', retryAt: '2028-02-29T00:00:00-05:30' });
+      assert.equal((await jobs.get(a, id))?.runAt, '2028-02-29T05:30:00.000Z');
+    },
+  },
+  {
     name: 'an expired lease returns the job, and its old token can do nothing',
     async body({ storage, storage: { jobs }, clock, a }) {
       const id = await jobs.enqueue(a, { queue: 'q', payload: {} });

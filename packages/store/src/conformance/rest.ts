@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { ErrorCodes, type TenantId, type VectorItem } from '@ameen/kernel';
+import { dot, toUnitVector } from '../front/vector-math.js';
 import { allPages, refused, sampleTenant, type CaseDefinition } from './harness.js';
 
 const { CONFLICT, UNAVAILABLE, VALIDATION_FAILED } = ErrorCodes;
@@ -50,6 +51,24 @@ export const vectorCases: readonly CaseDefinition[] = [
       await vectors.delete(a, 'c', ['1']);
       await vectors.upsert(a, 'c', [item('1', [1, 0])]);
       assert.equal((await vectors.query(a, 'c', { vector: [1, 0], topK: 5 })).length, 1, 'an emptied collection may take another length');
+    },
+  },
+  {
+    name: 'scores that differ in the last digits are ranked by the exact 64-bit sum, and equal ones by id, on every adapter',
+    async body({ storage: { vectors }, a }) {
+      const base = (index: number): number => Math.sin(index * 12.9898) + 1.5;
+      // Two of each, so that every score occurs twice.
+      const items = Array.from({ length: 80 }, (_, n) => item(`v${(n * 37) % 80}`, Array.from({ length: 96 }, (_unused, index) => base(index) * (1 + 1e-6 * Math.sin((n % 40) * 7.7 + index)))));
+      await vectors.upsert(a, 'c', items);
+      const query = Array.from({ length: 96 }, (_, index) => base(index));
+      const ranked = items
+        .map(({ id, vector }) => ({ id, score: dot(toUnitVector(vector), toUnitVector(query)) }))
+        .sort((x, y) => y.score - x.score || (x.id < y.id ? -1 : 1))
+        .map(({ id, score }) => ({ id, score: Math.min(1, score) }));
+      assert.ok((ranked[0]?.score ?? 0) - (ranked.at(-1)?.score ?? 0) < 1e-6, 'the scores are close enough to be confused');
+      for (const topK of [1, 7, 80]) {
+        assert.deepEqual((await vectors.query(a, 'c', { vector: query, topK })).map(({ id, score }) => ({ id, score })), ranked.slice(0, topK));
+      }
     },
   },
   {

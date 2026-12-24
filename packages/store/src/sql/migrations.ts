@@ -1,5 +1,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { ErrorCodes, PlatformError, cryptoRegistry } from '@ameen/kernel';
+import { checkMigration, type OnlineIndex } from './migration-check.js';
+import { UnreadableSql, type SqlDialect } from './tokens.js';
 
 /**
  * `expand` adds without disturbing the release that is still running. `contract` removes what no
@@ -13,34 +15,38 @@ export interface Migration {
   readonly phase: MigrationPhase;
   readonly sql: string;
   readonly checksum: string;
+  /** Set for a migration that runs outside a transaction: the index that it builds or drops. */
+  readonly index?: OnlineIndex;
 }
 
 const FILE = /^(\d{4}_[a-z0-9_]+)\.sql$/;
-const HEADER = /^-- phase: (expand|contract)\n/;
-/** Statements that a node of the previous release would trip over. */
-const BREAKING = /\b(DROP|RENAME|TRUNCATE|DELETE\s+FROM|SET\s+NOT\s+NULL|SET\s+DATA\s+TYPE|ALTER\s+(COLUMN\s+)?"?\w+"?\s+TYPE|REVOKE)\b/i;
+const HEADER = /^-- phase: (expand|contract)\n(-- transaction: none\n)?/;
 
 const refuse = (version: string, problem: string): PlatformError => new PlatformError(ErrorCodes.VALIDATION_FAILED, `migration ${version}: ${problem}`);
 
 /** Reads one migration and enforces the expand/contract rule on it. */
-export function parseMigration(fileName: string, text: string): Migration {
+export function parseMigration(fileName: string, text: string, dialect: SqlDialect): Migration {
   const version = FILE.exec(fileName)?.[1];
   if (!version) throw refuse(fileName, 'the file must be named NNNN_lower_case.sql');
   // The checksum must not depend on how git wrote the line ends on this machine.
   const sql = text.replaceAll('\r\n', '\n');
-  const phase = HEADER.exec(sql)?.[1] as MigrationPhase | undefined;
-  if (!phase) throw refuse(version, 'the first line must be "-- phase: expand" or "-- phase: contract"');
-  const statements = sql.replace(/--[^\n]*/g, '').replace(/'[^']*'/g, "''");
-  const breaking = BREAKING.exec(statements);
-  if (phase === 'expand' && breaking) throw refuse(version, `${breaking[0]} belongs in a contract migration, in a later release than the code that stops using it`);
-  return { version, phase, sql, checksum: cryptoRegistry.formatDigest(cryptoRegistry.hash('sha-256', sql)) };
+  const header = HEADER.exec(sql);
+  if (!header) throw refuse(version, 'the first line must be "-- phase: expand" or "-- phase: contract"');
+  const phase = header[1] as MigrationPhase;
+  try {
+    const { problem, index } = checkMigration(sql, dialect, phase, header[2] === undefined);
+    if (problem !== undefined) throw refuse(version, problem);
+    return { version, phase, sql, checksum: cryptoRegistry.formatDigest(cryptoRegistry.hash('sha-256', sql)), ...(index && { index }) };
+  } catch (error) {
+    throw error instanceof UnreadableSql ? refuse(version, error.message) : error;
+  }
 }
 
 /** The migrations that ship with this build. The directory sits beside both src/ and dist/. */
-export function loadMigrations(dialect: 'sqlite' | 'postgres'): Migration[] {
+export function loadMigrations(dialect: SqlDialect): Migration[] {
   const directory = new URL(`../../migrations/${dialect}/`, import.meta.url);
   const files = readdirSync(directory).filter((name) => name.endsWith('.sql')).sort();
-  return files.map((name) => parseMigration(name, readFileSync(new URL(name, directory), 'utf8')));
+  return files.map((name) => parseMigration(name, readFileSync(new URL(name, directory), 'utf8'), dialect));
 }
 
 export interface AppliedMigration {
@@ -66,20 +72,43 @@ export function pendingMigrations(known: readonly Migration[], applied: readonly
   return pending;
 }
 
-/** What the migrator needs from a database. All calls run in one transaction that holds the migration lock. */
+/** One transaction that holds the migration lock. */
 export interface MigrationTx {
+  /** Only what finished. */
   applied(): Promise<readonly AppliedMigration[]>;
   execute(sql: string): Promise<void>;
   record(migration: Migration): Promise<void>;
 }
 
-export async function applyMigrations(tx: MigrationTx, known: readonly Migration[]): Promise<string[]> {
-  const pending = pendingMigrations(known, await tx.applied());
-  for (const migration of pending) {
-    await tx.execute(migration.sql);
-    await tx.record(migration);
+/** What the migrator needs from a database. */
+export interface MigrationTarget {
+  transaction<T>(work: (tx: MigrationTx) => Promise<T>): Promise<T>;
+  /** Runs a migration outside a transaction. After a failure it is run again, so it must first clear up what is half done. */
+  online(migration: Migration, index: OnlineIndex): Promise<void>;
+}
+
+/**
+ * Applies what is pending, each migration in its own transaction together with its record. When one
+ * fails, those before it stay applied and the next run starts with the one that failed.
+ */
+export async function applyMigrations(target: MigrationTarget, known: readonly Migration[]): Promise<string[]> {
+  const done: string[] = [];
+  for (;;) {
+    const next = await target.transaction(async (tx) => {
+      const [migration] = pendingMigrations(known, await tx.applied());
+      if (migration && !migration.index) {
+        await tx.execute(migration.sql);
+        await tx.record(migration);
+      }
+      return migration;
+    });
+    if (!next) return done;
+    if (next.index) {
+      await target.online(next, next.index);
+      await target.transaction((tx) => tx.record(next));
+    }
+    done.push(next.version);
   }
-  return pending.map((migration) => migration.version);
 }
 
 /** Refuses to serve on a schema that this build's migrations have not all reached. */

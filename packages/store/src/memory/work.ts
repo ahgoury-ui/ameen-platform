@@ -105,7 +105,7 @@ export function memoryVectors(): VectorBackend {
   };
 }
 
-export function memoryPlatform(jobs: MemoryJobs): Omit<PlatformBackend, 'ready' | 'close'> {
+export function memoryPlatform(jobs: MemoryJobs): Omit<PlatformBackend, 'ready' | 'close' | 'sweepExpired'> {
   const tenants = new Map<string, { value: string; version: number }>();
   const directory = new Table<string>();
   return {

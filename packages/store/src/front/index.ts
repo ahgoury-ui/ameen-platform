@@ -1,7 +1,8 @@
-import { createIdGenerator, toPlatformError, type Clock, type IdGenerator, type PlatformError, type PlatformStoragePort, type StoragePort } from '@ameen/kernel';
+import { assertPlatformScope, createIdGenerator, toPlatformError, type Clock, type IdGenerator, type PlatformError, type PlatformStoragePort, type StoragePort } from '@ameen/kernel';
 import type { Backend } from '../backend.js';
-import { ChangeFeed, type ChangeSource, type ErrorHandler } from '../changes.js';
+import { ChangeFeed, type ChangeSource } from '../changes.js';
 import { DEFAULT_LIMITS, type StoreLimits } from './checks.js';
+import { DRAIN_TIMEOUT_MS, Housekeeper, Lifecycle, type ErrorHandler } from './lifecycle.js';
 import { platformFront } from './platform.js';
 import { documentFront, eventFront, keyValueFront, type FrontParts } from './records.js';
 import { blobFront, jobFront, vectorFront } from './work.js';
@@ -17,6 +18,10 @@ export interface StoreOptions {
   readonly clock?: Clock;
   readonly ids?: IdGenerator;
   readonly limits?: Partial<StoreLimits>;
+  /** How often expired key-value entries are deleted. Default: every minute. */
+  readonly sweepMs?: number;
+  /** How long `close` lets accepted calls finish before it gives them up as `unavailable`. Default: 20 seconds. */
+  readonly drainTimeoutMs?: number;
   /** Failures with no caller to receive them: a throwing listener, a lost notification connection. Default: a process warning with the code. */
   readonly onError?: (error: PlatformError) => void;
 }
@@ -27,17 +32,28 @@ export function errorHandler(options: StoreOptions): ErrorHandler {
 }
 
 /** Puts the shared checks and conversions in front of a backend. */
-export function openFront(backend: Backend, source: ChangeSource | undefined, options: StoreOptions): StoreAdapter & { readonly feed: ChangeFeed } {
+export function openFront(backend: Backend, source: ChangeSource, options: StoreOptions): StoreAdapter & { readonly feed: ChangeFeed } {
   const onError = errorHandler(options);
   const feed = new ChangeFeed(source, onError);
   const parts: FrontParts = { backend, feed, onError, limits: { ...DEFAULT_LIMITS, ...options.limits } };
-  const storage: StoragePort = Object.freeze({
-    kv: Object.freeze(keyValueFront(parts)),
-    documents: Object.freeze(documentFront(parts)),
-    events: Object.freeze(eventFront(parts)),
-    jobs: Object.freeze(jobFront(parts, options.ids ?? createIdGenerator(options.clock ? { clock: options.clock } : {}))),
-    vectors: Object.freeze(vectorFront(parts)),
-    blobs: Object.freeze(blobFront(parts)),
+  const keeper = new Housekeeper((limit) => backend.platform.sweepExpired(limit), options.sweepMs ?? 60_000, onError);
+  const life = new Lifecycle(() => keeper.start());
+  const storage: StoragePort = life.guard({
+    kv: keyValueFront(parts),
+    documents: documentFront(parts),
+    events: eventFront(parts),
+    jobs: jobFront(parts, options.ids ?? createIdGenerator(options.clock ? { clock: options.clock } : {})),
+    vectors: vectorFront(parts),
+    blobs: blobFront(parts),
   });
-  return { storage, platform: Object.freeze(platformFront(parts)), feed };
+  const platform: PlatformStoragePort = Object.freeze({
+    ...life.guard(platformFront(parts)),
+    // Not counted among the calls it waits for.
+    async close(scope: Parameters<PlatformStoragePort['close']>[0]) {
+      assertPlatformScope(scope);
+      const quiet = async (): Promise<void> => void (await Promise.all([feed.close(), keeper.stop()]));
+      await life.close({ quiet, end: (force) => backend.platform.close(force) }, options.drainTimeoutMs ?? DRAIN_TIMEOUT_MS);
+    },
+  });
+  return { storage, platform, feed };
 }

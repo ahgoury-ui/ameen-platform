@@ -1,9 +1,11 @@
 /**
  * Runs every gate in order and stops at the first failure.
  * Usage: node tools/verify.mjs [--root <dir>]
+ * VERIFY_WITHOUT_STORE=1 leaves out the store's mutation tests, for the small trees that the tools' own
+ * tests verify. It is refused for this repository.
  */
 import { spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { repoRoot, rootFromArgs } from './lib/files.mjs';
@@ -17,20 +19,23 @@ const tsc = join(repoRoot, 'node_modules/typescript/bin/tsc');
  */
 const tool = (name) => [join(repoRoot, 'tools', name), '--root', root];
 
+const withoutStore = process.env['VERIFY_WITHOUT_STORE'] === '1';
+if (withoutStore && (realpathSync(root) === realpathSync(repoRoot) || existsSync(join(root, 'packages/store/migrations')))) {
+  console.error('verify: VERIFY_WITHOUT_STORE is only for trees that have no store');
+  process.exit(1);
+}
+
 /** @type {[name: string, args: string[]][]} */
 const STAGES = [
   ['typecheck', [tsc, '-b', root]],
   ['boundaries', tool('check-boundaries.mjs')],
   ['size', tool('check-size.mjs')],
   ['tests', tool('run-tests.mjs')],
+  ...(withoutStore ? [] : [/** @type {[string, string[]]} */ (['store mutations', tool('mutate-store-tenant-filters.mjs')])]),
   ['banned words', tool('check-banned-words.mjs')],
   ['pack evaluations', tool('run-pack-evals.mjs')],
   ['dependency audit', tool('run-audit.mjs')],
 ];
-
-// Only where the store has its conformance suite: the tools' own tests verify trees without one.
-const hasStoreSuite = existsSync(join(root, 'packages/store/src/conformance/index.ts'));
-if (hasStoreSuite) STAGES.splice(4, 0, ['store mutations', tool('mutate-store-tenant-filters.mjs')]);
 
 /** @type {string[]} */
 const summary = [];
@@ -47,10 +52,11 @@ for (const [name, args] of STAGES) {
   failed = status !== 0;
   summary.push(`${failed ? 'FAIL' : 'PASS'}  ${name} (${((performance.now() - started) / 1000).toFixed(1)} s)`);
 }
-if (hasStoreSuite && !process.env['TEST_POSTGRES_URL']) {
+const noPostgres = process.env['TEST_POSTGRES_URL'] ? (existsSync(join(root, 'node_modules/pg')) ? '' : 'the optional package "pg" is not installed') : 'TEST_POSTGRES_URL is not set';
+if (!withoutStore && noPostgres) {
   const required = process.env['REQUIRE_POSTGRES'] === '1';
   failed ||= required;
-  summary.push(`${required ? 'FAIL' : 'SKIP'}  PostgreSQL: not tested, because TEST_POSTGRES_URL is not set; "npm run test:postgres" runs it in a container`);
+  summary.push(`${required ? 'FAIL' : 'SKIP'}  PostgreSQL: not tested, because ${noPostgres}; "npm run test:postgres" runs it in a container`);
 }
 console.log(`\n== summary\n${summary.join('\n')}`);
 process.exitCode = failed ? 1 : 0;

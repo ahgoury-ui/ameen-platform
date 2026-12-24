@@ -1,18 +1,17 @@
-import { ErrorCodes, PlatformError, type Clock, type TenantId } from '@ameen/kernel';
+import type { Clock, TenantId } from '@ameen/kernel';
 import type pg from 'pg';
 import type { LeaseRequest, LeaseRow } from '../backend.js';
-import { OVERLAP_MS, type Change, type ErrorHandler } from '../changes.js';
-import { closed } from '../front/checks.js';
+import { OVERLAP_MS, type Change, type StreamKey } from '../changes.js';
+import type { ErrorHandler } from '../front/lifecycle.js';
 import type { Dialect, Mode, SqlDatabase, SqlTx, SqlValue } from '../sql/database.js';
-import { applyMigrations, assertMigrated, loadMigrations, type AppliedMigration, type Migration, type MigrationTx } from '../sql/migrations.js';
-import { connectionConfig, loadDriver, translate } from './driver.js';
-import { CHANNEL, NoticeListener, encodeNotice } from './listener.js';
-import { APP_ROLE, SCHEMA, inspectSession, type VectorSearch } from './session.js';
+import { assertMigrated, loadMigrations, type Migration } from '../sql/migrations.js';
+import { Connections } from './connections.js';
+import { CHANNEL, NoticeListener } from './listener.js';
+import { APPLIED, Migrator } from './migrator.js';
+import { SCHEMA, inspectSession, type VectorSearch } from './session.js';
 
-/** Any fixed number: nodes that start together take turns on it. */
-const MIGRATION_LOCK = 4_711_002;
-/** With a working listener, how often to poll anyway, in case the connection died without a word. */
-const SAFETY_POLL_MS = 15_000;
+/** With a working listener, how often to look anyway, in case the connection died without a word. */
+const SAFETY_LOOK_MS = 15_000;
 
 export interface PostgresSettings {
   readonly url: string;
@@ -22,6 +21,8 @@ export interface PostgresSettings {
   readonly pollMs: number;
   readonly statementTimeoutMs: number;
   readonly vectorSearch: VectorSearch | undefined;
+  /** For tests. Default: those that ship with this build. */
+  readonly migrations?: readonly Migration[];
 }
 
 /** What a transaction may see: the rows of one tenant, or the platform's own tables. */
@@ -32,19 +33,22 @@ const BEGIN_AS = `SELECT set_config('search_path', '${SCHEMA}', true), set_confi
   set_config('idle_in_transaction_session_timeout', $1, true),
   set_config('app.tenant_id', $2, true), set_config('app.platform', $3, true), floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint AS now`;
 
+const CHANGED = 'changed_tenant AS "tenantId", changed_stream AS "stream", changed_sequence AS "sequence"';
+
 export class PostgresDatabase implements SqlDatabase {
   readonly #settings: PostgresSettings;
-  readonly #migrations: readonly Migration[] = loadMigrations('postgres');
-  readonly #onError: ErrorHandler;
+  readonly #migrations: readonly Migration[];
   readonly #listener: NoticeListener;
-  #pool: Promise<pg.Pool> | undefined;
+  readonly #connections: Connections;
+  readonly #migrator: Migrator;
   #session: Promise<Dialect> | undefined;
-  #closed = false;
 
-  constructor(settings: PostgresSettings, feed: { publish(change: Change): void; wake(): void }, onError: ErrorHandler) {
+  constructor(settings: PostgresSettings, wake: () => void, onError: ErrorHandler) {
     this.#settings = settings;
-    this.#onError = onError;
-    this.#listener = new NoticeListener(settings.url, (change) => feed.publish(change), () => feed.wake(), onError);
+    this.#migrations = settings.migrations ?? loadMigrations('postgres');
+    this.#listener = new NoticeListener(settings.url, wake, onError);
+    this.#connections = new Connections(settings, onError);
+    this.#migrator = new Migrator(settings.url, this.#migrations);
   }
 
   tenant<T>(tenantId: TenantId, mode: Mode, work: (tx: SqlTx) => Promise<T>): Promise<T> {
@@ -55,8 +59,9 @@ export class PostgresDatabase implements SqlDatabase {
     return this.#transaction('platform', mode, work);
   }
 
-  async announce(tx: SqlTx, change: Change): Promise<void> {
-    await tx.all(`SELECT pg_notify('${CHANNEL}', $1)`, [encodeNotice(change)]);
+  /** Says that something was appended, not what or by whom: anyone who can connect can listen. */
+  async announce(tx: SqlTx): Promise<void> {
+    await tx.run(`NOTIFY ${CHANNEL}`, []);
   }
 
   leaseJobs(queues: readonly string[], { tokens, workerId, leaseMs }: LeaseRequest): Promise<LeaseRow[]> {
@@ -70,27 +75,38 @@ export class PostgresDatabase implements SqlDatabase {
     });
   }
 
-  interval(): number {
-    return this.#listener.active ? SAFETY_POLL_MS : this.#settings.pollMs;
+  sweepExpired(limit: number): Promise<number> {
+    return this.#transaction('platform', 'write', async (_tx, client, now) => {
+      const { rows } = await client.query<{ removed: number }>('SELECT sweep_expired($1, $2) AS removed', [now, limit]);
+      return rows[0]?.removed ?? 0;
+    });
   }
 
-  async poll(since: number | undefined): Promise<{ now: number; changes: Change[] }> {
-    const result = await this.platform('read', async (tx) => ({
-      now: tx.now,
-      changes: await tx.all<Change>('SELECT changed_tenant AS "tenantId", changed_stream AS "stream", changed_sequence AS "sequence" FROM changed_streams($1)', [since ?? tx.now - OVERLAP_MS]),
-    }));
+  start(): void {
     this.#listener.start();
-    return result;
+  }
+
+  notifies(): boolean {
+    return this.#listener.active;
+  }
+
+  interval(degraded: boolean): number {
+    return this.#listener.active && !degraded ? SAFETY_LOOK_MS : this.#settings.pollMs;
+  }
+
+  heads(streams: readonly StreamKey[]): Promise<Change[]> {
+    return this.platform('read', (tx) => tx.all<Change>(`SELECT ${CHANGED} FROM stream_heads($1, $2)`, [streams.map(([tenantId]) => tenantId), streams.map(([, stream]) => stream)]));
+  }
+
+  changes(since: number | undefined, prefixes: readonly string[]): Promise<{ now: number; changes: Change[] }> {
+    return this.platform('read', async (tx) => ({
+      now: tx.now,
+      changes: await tx.all<Change>(`SELECT ${CHANGED} FROM changed_streams($1, $2)`, [since ?? tx.now - OVERLAP_MS, prefixes]),
+    }));
   }
 
   async migrate(): Promise<string[]> {
-    const applied = await this.#withClient(async (client) => {
-      await client.query('BEGIN');
-      await client.query('SELECT pg_advisory_xact_lock($1)', [MIGRATION_LOCK]);
-      const versions = await applyMigrations(this.#migrationTx(client), this.#migrations);
-      await client.query('COMMIT');
-      return versions;
-    });
+    const applied = await this.#migrator.run();
     // The tables may now belong to this role: look again before serving tenants with it.
     this.#session = undefined;
     return applied;
@@ -98,80 +114,17 @@ export class PostgresDatabase implements SqlDatabase {
 
   ready(): Promise<void> {
     return this.platform('read', async (tx) => {
-      assertMigrated(this.#migrations, await tx.all<AppliedMigration>('SELECT version, checksum FROM schema_migrations', []));
+      assertMigrated(this.#migrations, await tx.all(APPLIED, []));
     });
   }
 
-  async close(): Promise<void> {
-    if (this.#closed) return;
-    this.#closed = true;
-    await this.#listener.stop();
-    const pool = await this.#pool?.catch(() => undefined);
-    await pool?.end();
-  }
-
-  #migrationTx(client: pg.ClientBase): MigrationTx {
-    return {
-      applied: async () => {
-        const table = await client.query<{ found: string | null }>(`SELECT to_regclass('${SCHEMA}.schema_migrations')::text AS found`);
-        return table.rows[0]?.found ? (await client.query<AppliedMigration>(`SELECT version, checksum FROM ${SCHEMA}.schema_migrations`)).rows : [];
-      },
-      execute: async (sql) => {
-        await this.#prepareSchema(client);
-        await client.query(sql);
-      },
-      record: async ({ version, checksum }) => {
-        await client.query(`INSERT INTO ${SCHEMA}.schema_migrations (version, checksum, applied_at) VALUES ($1, $2, $3)`, [version, checksum, Date.now()]);
-      },
-    };
-  }
-
-  async #prepareSchema(client: pg.ClientBase): Promise<void> {
-    const { rows } = await client.query<{ role: boolean; schema: boolean }>(
-      'SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = $1) AS role, to_regnamespace($2) IS NOT NULL AS schema',
-      [APP_ROLE, SCHEMA],
-    );
-    if (!rows[0]?.role) throw new PlatformError(ErrorCodes.UNAVAILABLE, `the group role ${APP_ROLE} does not exist; create the roles first (docs/guides/store.md)`);
-    if (!rows[0].schema) await client.query(`CREATE SCHEMA ${SCHEMA}`);
-    await client.query(`SELECT set_config('search_path', '${SCHEMA}', true)`);
-    await client.query('CREATE TABLE IF NOT EXISTS schema_migrations (version text PRIMARY KEY, checksum text NOT NULL, applied_at bigint NOT NULL)');
-  }
-
-  async #openPool(): Promise<pg.Pool> {
-    const driver = await loadDriver();
-    const pool = new driver.Pool({ ...connectionConfig(driver, this.#settings.url, 'ameen-store'), max: this.#settings.poolSize });
-    // A connection that breaks while idle leaves the pool by itself; the next call opens another.
-    pool.on('error', (error) => this.#onError(translate(error)));
-    return pool;
-  }
-
-  /** Lends a connection and takes it back clean: after a failure it is rolled back, or dropped if that fails too. */
-  async #withClient<T>(work: (client: pg.PoolClient) => Promise<T>): Promise<T> {
-    if (this.#closed) throw closed();
-    this.#pool ??= this.#openPool();
-    let client: pg.PoolClient;
-    try {
-      client = await (await this.#pool).connect();
-    } catch (error) {
-      throw translate(error);
-    }
-    let broken: Error | undefined;
-    // While lent out, a dying connection reports to the client, not to the pool.
-    const onError = (error: Error): void => void (broken = error);
-    client.on('error', onError);
-    try {
-      return await work(client);
-    } catch (error) {
-      await client.query('ROLLBACK').catch((failure: Error) => (broken = failure));
-      throw translate(error);
-    } finally {
-      client.off('error', onError);
-      client.release(broken);
-    }
+  async close(force: boolean): Promise<void> {
+    if (force) this.#migrator.abandon();
+    await Promise.all([this.#listener.stop(), this.#connections.close(force)]);
   }
 
   async #transaction<T>(reach: Reach, mode: Mode, work: (tx: SqlTx, client: pg.ClientBase, now: number) => Promise<T>): Promise<T> {
-    return this.#withClient(async (client) => {
+    return this.#connections.lend(async (client) => {
       this.#session ??= inspectSession(client, this.#settings.vectorSearch);
       const dialect = await this.#session.catch((error: unknown) => {
         this.#session = undefined;

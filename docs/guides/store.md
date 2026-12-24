@@ -11,6 +11,8 @@ await store.storage.kv.set(scope, 'sessions', id, state);
 await store.platform.close(platformScope());
 ```
 
+`close` refuses new calls at once with `unavailable`, lets every call it has accepted finish, ends all subscriptions and watches silently, and then disconnects. After `drainTimeoutMs` (20 s) it gives up what still runs; those calls fail with `unavailable`, and whether they took effect is unknown.
+
 | | `MemoryStore` | `SqliteStore` | `PostgresStore` |
 |---|---|---|---|
 | For | Development, tests, offline default | One machine | Production, any number of nodes |
@@ -18,7 +20,7 @@ await store.platform.close(platformScope());
 | Driver | None | `node:sqlite`, built in | `pg`, optional dependency, loaded on first use |
 | Tenant barrier | A separate map per tenant | Filter in every statement | Filter in every statement, and row-level security |
 | Writers | One process | Several processes; one write at a time per file | Concurrent, row locks |
-| Changes from other nodes | – | Polling (`pollMs`, 500 ms) | `LISTEN/NOTIFY`; polling (`pollMs`, 1 s) while the listener is down, and every 15 s as a safety net |
+| Changes from other nodes | – | Polling (`pollMs`, 500 ms) | `LISTEN/NOTIFY` as a wake-up; polling (`pollMs`, 1 s) while the listener is down, and every 15 s as a safety net |
 | Vectors | Exact, in process | Exact, SQL function | Exact, pgvector when installed, otherwise plain SQL |
 | Clock | `clock` option | `clock` option | The database's, unless `clock` is given |
 
@@ -26,11 +28,14 @@ All three pass the same conformance suite, so what follows holds for each.
 
 - **Keys** are any well-formed text: 1 to 1024 bytes, names (namespace, collection, stream, queue) 1 to 256. Order is by Unicode code point.
 - **Values** are JSON up to 4 MiB; blobs up to 16 MiB (`limits`). Larger ones are `validation_failed`. Blobs are in the database for now and are checked against their digest when read.
-- **Pages** hold 100 items by default, 1000 at most. Cursors continue after the last key, so items added or removed meanwhile neither shift nor repeat the rest. `events.read` has no cursor: without `limit` it returns the whole stream.
+- **Times** given by callers (`runAt`, `retryAt`) need `Z` or an offset such as `+02:00`, and must exist in the calendar.
+- **Expired key-value entries** are deleted when their key is read or written, and by a sweep every minute (`sweepMs`) while a store is in use.
+- **Pages** hold 100 items by default, 1000 at most. Cursors continue after the last key, so items added or removed meanwhile neither shift nor repeat the rest. `events.read` has no cursor: without `limit` it returns the whole stream, so callers must always pass one.
 - **Documents**: `where` compares type and value on top-level fields; a missing field is not `null`. `orderBy` sorts missing, null, booleans, numbers, text; ties are ordered by id in the same direction.
 - **Jobs are delivered at least once.** A lease that runs out returns the job, and the first worker may still be running: make handlers idempotent. The old token can no longer extend, complete or fail the job. Oldest first; a redelivered job goes behind those already waiting, and a `runAt` in the past gives no priority. Without `maxAttempts` a job is retried for ever.
 - **Subscribers** get every later event of a stream in order, once each. **Watchers** get hints: several appends may arrive as one notice with the last sequence.
 - **Vectors**: one length per collection; another length is refused. An emptied collection may take a new length. Vectors of zeros are refused.
+- **Order of matches** is the same on every adapter, digit for digit: by the dot product of the stored 32-bit unit vectors, added up in 64 bits, and by id where two are equal. pgvector adds up in 32 bits, so it only preselects: everything within its rounding error of the last place is scored again exactly. Scores are cut to -1 to 1 afterwards, so two matches shown as exactly 1 may be ordered by a difference that is no longer visible.
 
 ## PostgreSQL: roles
 
@@ -49,7 +54,7 @@ The application must connect as `ameen_service`. A superuser, a role with `BYPAS
 
 Row-level security is enabled and forced on every tenant table. Its policy compares `tenant_id` with `app.tenant_id`, which the adapter sets for one transaction only, so a pooled connection carries nothing to its next user. Without the setting nothing is visible and writes are refused. A new tenant table needs `tenant_id` first in its primary key and present in every index, both `ALTER TABLE ... ROW LEVEL SECURITY` statements, the `tenant_isolation` policy and its grants; a test reads the catalogue and fails otherwise.
 
-A connection pooler in transaction mode works for statements, but does not deliver notifications: changes then arrive with the 15-second safety poll. Point the store at the database directly.
+A connection pooler in transaction mode works for statements, but does not deliver notifications: changes then arrive with the 15-second safety look. Point the store at the database directly.
 
 ## Migrations
 
@@ -58,14 +63,31 @@ STORE=postgres STORE_URL_REF=env:OWNER_DATABASE_URL npm run migrate
 STORE=sqlite STORE_PATH=./data/ameen.db npm run migrate
 ```
 
-Files are `packages/store/migrations/<database>/NNNN_name.sql`, with the same versions for both databases. All pending ones run in one transaction under a lock, so nodes that start together migrate once. The checksum of each is recorded: never edit an applied file, add a new one. There is no way back except a new migration.
+Files are `packages/store/migrations/<database>/NNNN_name.sql`, with the same versions for both databases. Each runs in a transaction of its own, together with its record, under a lock that nodes starting together take turns on. When one fails, those before it stay applied, and the next run continues with it. The checksum of each is recorded: never edit an applied file, add a new one. There is no way back except a new migration.
 
 During a rollout the previous release runs against the new schema. So a change takes two releases:
 
-1. **expand**: add tables, nullable columns or columns with a default, and indexes. The first line of the file is `-- phase: expand`. `DROP`, `RENAME`, `TRUNCATE`, `DELETE`, `SET NOT NULL`, a type change and `REVOKE` are refused in it.
+1. **expand**: add tables, nullable columns or columns with a default, and indexes. The first line of the file is `-- phase: expand`.
 2. **contract**, in a later release, once no node uses the old shape: `-- phase: contract`.
 
-The check reads statements, not intent: a new constraint that old code violates passes it, and is still wrong in an expand migration.
+An expand file may contain only what the check knows to be harmless: new tables with their indexes, policies and grants to `ameen_app`; nullable columns or columns with a constant default; `DROP NOT NULL`, `SET DEFAULT`; comments; inserts of constants. Everything else is refused, including what the check has never seen. If a refused statement is right, say why on the line above it, for that one statement:
+
+```sql
+-- accept: no release has ever written this column
+ALTER TABLE kv ADD CONSTRAINT kv_version CHECK (version > 0);
+```
+
+Some statements need such a reason in a contract file too: anything that weakens row-level security (switching it off, changing a policy, changing owners or roles, wider grants, `SECURITY DEFINER`), and code the check cannot follow (`DO`, `CALL`, `EXECUTE`). A reviewer should read every `-- accept:` line.
+
+**Indexes on existing tables in PostgreSQL** must be built without blocking writes, which cannot happen in a transaction. Put the one statement in its own file, with a second header line:
+
+```sql
+-- phase: expand
+-- transaction: none
+CREATE INDEX CONCURRENTLY kv_by_version ON kv (tenant_id, version);
+```
+
+`DROP INDEX CONCURRENTLY IF EXISTS <name>` is the only other statement allowed there. The file is recorded after it has finished. If it fails or the process dies, run the migration again: a half-built (invalid) index of that name is dropped and built anew, and a finished one is only recorded. SQLite needs a file with the same version; there an ordinary `CREATE INDEX` does.
 
 ## Tests
 
@@ -75,7 +97,7 @@ npm run test:postgres     # starts pgvector in podman or docker, runs the Postgr
 node tools/test-postgres.mjs node tools/verify.mjs    # the whole of verify, with PostgreSQL
 ```
 
-With a server of your own, set `TEST_POSTGRES_URL` to an administrator's connection string (the tests create databases and the roles `ameen_app`, `ameen_test_owner` and `ameen_test_service`). `REQUIRE_POSTGRES=1` turns its absence into a failure; CI sets both.
+With a server of your own, set `TEST_POSTGRES_URL` to an administrator's connection string (the tests create databases and the roles `ameen_app`, `ameen_test_owner` and `ameen_test_service`). `REQUIRE_POSTGRES=1` turns its absence into a failure; CI sets both. Without the optional package `pg` the PostgreSQL tests are skipped in the same way. Locally and in CI the server runs with the image's own configuration.
 
 A new adapter registers the suite with its own target:
 
@@ -83,4 +105,4 @@ A new adapter registers the suite with its own target:
 for (const { group, name, run } of storeConformance(target)) test(`${group}: ${name}`, run);
 ```
 
-`npm run test:mutation:store` removes every tenant filter in turn in a temporary copy and requires a tenant boundary case to fail. It finds filters by their text: `tenantIdOf(scope)`, `assertPlatformScope(scope)`, `data.of(tenantId)` and `tenant_id = $1`. Write new ones the same way. `MUTATION_VERBOSE=1` names the case that caught each.
+`npm run test:mutation:store` removes every tenant filter in turn in a temporary copy and requires a tenant boundary case to fail. It also moves each filter behind the `LIMIT` of its query, which shows no foreign row but loses the tenant's own. `-- --only <text>` runs the mutants with that text in their name. It finds filters by their text: `tenantIdOf(scope)`, `assertPlatformScope(scope)`, `data.of(tenantId)` and `tenant_id = $1`, and limited queries by a literal that starts with `SELECT`. Write new ones the same way. `MUTATION_VERBOSE=1` names the case that caught each.

@@ -35,16 +35,23 @@ export async function inspectSession(client: pg.ClientBase, preferred: VectorSea
   return dialectFor(preferred === 'brute-force' ? undefined : (facts.vector_schema ?? undefined));
 }
 
+/** The rounding error of one 32-bit operation. */
+const ROUNDING = 6e-8;
+
 function dialectFor(vectorSchema: string | undefined): Dialect {
+  const similarity = (parameter: string): string => `(SELECT sum(pair.x::float8 * pair.y) FROM unnest(embedding, CAST(${parameter} AS real[])) AS pair (x, y))`;
   return {
     lock: ' FOR UPDATE',
     skipLocked: ' FOR UPDATE SKIP LOCKED',
     byCodePoint: ' COLLATE "C"',
     vector: (vector) => Array.from(vector),
+    similarity,
     // <#> is the negative dot product. Names are qualified, as the extension may live in any schema.
-    similarity: (parameter) =>
+    nearness: (parameter) =>
       vectorSchema === undefined
-        ? `(SELECT sum(pair.x::float8 * pair.y) FROM unnest(embedding, CAST(${parameter} AS real[])) AS pair (x, y))`
+        ? similarity(parameter)
         : `-(CAST(embedding AS ${vectorSchema}.vector) OPERATOR(${vectorSchema}.<#>) CAST(CAST(${parameter} AS real[]) AS ${vectorSchema}.vector))`,
+    // pgvector adds up in 32 bits: at most one rounding per number, for each of the two scores compared.
+    margin: (length) => (vectorSchema === undefined ? 0 : 2 * (length + 2) * ROUNDING),
   };
 }

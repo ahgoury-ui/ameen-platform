@@ -10,6 +10,8 @@ CREATE TABLE kv (
   expires_at INTEGER,
   PRIMARY KEY (tenant_id, namespace, key)
 ) STRICT, WITHOUT ROWID;
+-- For the sweep, which looks across tenants.
+CREATE INDEX kv_expiring ON kv (expires_at, tenant_id, namespace, key) WHERE expires_at IS NOT NULL;
 
 CREATE TABLE documents (
   tenant_id TEXT NOT NULL,

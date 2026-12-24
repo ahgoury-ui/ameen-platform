@@ -6,10 +6,15 @@
 import { spawnSync } from 'node:child_process';
 import { createServer } from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
-import pg from 'pg';
 import { listFiles, repoRoot } from './lib/files.mjs';
 
+const pg = await import('pg').then((module) => module.default, () => {
+  console.error('test:postgres: the optional package "pg" is not installed; run npm ci');
+  process.exit(1);
+});
+
 const IMAGE = 'docker.io/pgvector/pgvector:pg17';
+const READY_WITHIN_MS = 5 * 60_000;
 const PASSWORD = 'local-test-only';
 
 /** @param {string} engine @param {string[]} args */
@@ -36,7 +41,8 @@ function freePort() {
 /** @param {string} url */
 async function untilReady(url) {
   // The image starts a temporary server first; only the final one listens on TCP.
-  for (let attempt = 0; attempt < 120; attempt += 1) {
+  // On a slow disk creating the first database takes minutes.
+  for (const deadline = Date.now() + READY_WITHIN_MS; Date.now() < deadline; ) {
     const client = new pg.Client({ connectionString: url, connectionTimeoutMillis: 2000 });
     client.on('error', () => undefined);
     try {
@@ -49,7 +55,7 @@ async function untilReady(url) {
       await sleep(500);
     }
   }
-  throw new Error('PostgreSQL did not become ready');
+  throw new Error(`PostgreSQL did not become ready in ${READY_WITHIN_MS / 60_000} minutes`);
 }
 
 /** @returns {string[]} */
@@ -69,9 +75,8 @@ process.on('SIGINT', () => {
   process.exit(130);
 });
 try {
-  // Data is thrown away, so nothing is gained by waiting for the disk.
-  const started = run(engine, ['run', '--detach', '--name', name, '--publish', `127.0.0.1:${port}:5432`, '--env', `POSTGRES_PASSWORD=${PASSWORD}`, IMAGE,
-    '-c', 'fsync=off', '-c', 'full_page_writes=off', '-c', 'max_connections=200']);
+  // The image's own configuration, as in CI. Tests that need another setting make it for their own database.
+  const started = run(engine, ['run', '--detach', '--name', name, '--publish', `127.0.0.1:${port}:5432`, '--env', `POSTGRES_PASSWORD=${PASSWORD}`, IMAGE]);
   if (started.status !== 0) throw new Error(`${engine} could not start ${IMAGE}: ${started.stderr}`);
   const url = `postgres://postgres:${PASSWORD}@127.0.0.1:${port}/postgres`;
   await untilReady(url);

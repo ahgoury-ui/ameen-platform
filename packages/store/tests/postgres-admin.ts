@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import { platformScope } from '@ameen/kernel';
-import pg from 'pg';
+import type pg from 'pg';
 import { PostgresStore, type ConformanceTarget, type PostgresStoreOptions } from '../src/index.js';
 
 /*
@@ -8,11 +8,17 @@ import { PostgresStore, type ConformanceTarget, type PostgresStoreOptions } from
  * for a new database per test file. TEST_POSTGRES_URL is the administrator's connection.
  */
 export const adminUrl = process.env['TEST_POSTGRES_URL'] ?? '';
-const REASON = 'TEST_POSTGRES_URL is not set: PostgreSQL was NOT tested. Run "npm run test:postgres" (needs podman or docker).';
+/** An optional dependency: where it is missing, these tests are skipped like those without a database. */
+const driver = await import('pg').then((module) => module.default, () => undefined);
+const MISSING = [
+  adminUrl === '' ? 'TEST_POSTGRES_URL is not set' : undefined,
+  driver ? undefined : 'the optional package "pg" is not installed',
+].filter((reason) => reason !== undefined);
+const REASON = `${MISSING.join(' and ')}: PostgreSQL was NOT tested. Run "npm run test:postgres" (needs podman or docker).`;
 
 /** Runs `register` when a database is given; otherwise leaves a visible skip, or a failure under REQUIRE_POSTGRES=1. */
 export async function withPostgres(what: string, register: () => Promise<void>): Promise<void> {
-  if (adminUrl !== '') return register();
+  if (MISSING.length === 0) return register();
   if (process.env['REQUIRE_POSTGRES'] === '1') {
     test(`PostgreSQL ${what}`, () => {
       throw new Error(`REQUIRE_POSTGRES=1, but ${REASON}`);
@@ -41,9 +47,16 @@ function urlFor(database: string, user?: string): string {
   return url.href;
 }
 
-export async function query<R extends pg.QueryResultRow>(url: string, ...statements: (string | [sql: string, params: unknown[]])[]): Promise<R[]> {
-  const client = new pg.Client({ connectionString: url });
+/** A connection of the test's own. The caller ends it. */
+export async function connect(url: string): Promise<pg.Client> {
+  if (!driver) throw new Error(REASON);
+  const client = new driver.Client({ connectionString: url });
   await client.connect();
+  return client;
+}
+
+export async function query<R extends pg.QueryResultRow>(url: string, ...statements: (string | [sql: string, params: unknown[]])[]): Promise<R[]> {
+  const client = await connect(url);
   try {
     let rows: R[] = [];
     for (const statement of statements) rows = (await (typeof statement === 'string' ? client.query<R>(statement) : client.query<R>(...statement))).rows;
@@ -76,7 +89,9 @@ export async function createDatabase(name: string, options: DatabaseOptions): Pr
     });
   }
   const database = `ameen_${name}_${process.pid}`;
-  await query(adminUrl, `DROP DATABASE IF EXISTS ${database} WITH (FORCE)`, `CREATE DATABASE ${database} OWNER ameen_test_owner TEMPLATE template0`);
+  await query(adminUrl, `DROP DATABASE IF EXISTS ${database} WITH (FORCE)`, `CREATE DATABASE ${database} OWNER ameen_test_owner TEMPLATE template0`,
+    // The data is thrown away, so nothing is gained by waiting for the disk. Everything else is as the server has it.
+    `ALTER DATABASE ${database} SET synchronous_commit = off`);
   const urls = { admin: urlFor(database), owner: urlFor(database, 'ameen_test_owner'), service: urlFor(database, 'ameen_test_service') };
   if (options.pgvector) await query(urls.admin, 'CREATE EXTENSION vector');
   if (options.migrated !== false) await migrate(urls.owner);
@@ -93,10 +108,38 @@ export async function migrate(url: string): Promise<readonly string[]> {
   }
 }
 
+/** Empties every table. Not with TRUNCATE, which rewrites the files of each table and its indexes. */
+export async function clear(database: TestDatabase): Promise<void> {
+  await query(database.admin, [...TABLES, ...PLATFORM_TABLES].map((table) => `DELETE FROM ameen.${table}`).join('; '));
+}
+
+/** Stores that `closeAll` closes, for test files that open many. */
+export function storeOpener(): { open(options: PostgresStoreOptions): PostgresStore; closeAll(): Promise<void> } {
+  const stores: PostgresStore[] = [];
+  return {
+    open(options) {
+      const store = new PostgresStore({ poolSize: 4, onError: () => {}, ...options });
+      stores.push(store);
+      return store;
+    },
+    async closeAll() {
+      for (const store of stores.splice(0)) await store.platform.close(platformScope());
+    },
+  };
+}
+
+export async function waitFor(check: () => Promise<boolean>, what: string): Promise<void> {
+  for (const deadline = performance.now() + 30_000; performance.now() < deadline; ) {
+    if (await check()) return;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  throw new Error(`did not happen in 30 s: ${what}`);
+}
+
 export function postgresTarget(database: TestDatabase, extra: Partial<PostgresStoreOptions> = {}): ConformanceTarget {
   return {
     persistent: true,
-    reset: async () => void (await query(database.admin, `TRUNCATE ${[...TABLES, ...PLATFORM_TABLES].map((table) => `ameen.${table}`).join(', ')}`)),
-    open: async (options) => new PostgresStore({ ...options, ...extra, url: database.service, pollMs: 20 }),
+    reset: () => clear(database),
+    open: async (options) => new PostgresStore({ poolSize: 4, ...options, ...extra, url: database.service, pollMs: 20 }),
   };
 }

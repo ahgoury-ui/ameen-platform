@@ -1,5 +1,7 @@
 import { toCase, type CaseDefinition, type ConformanceCase, type ConformanceGroup, type ConformanceTarget } from './harness.js';
+import { crowdingCases } from './crowding.js';
 import { isolationCases } from './isolation.js';
+import { lifecycleCases } from './lifecycle.js';
 import { blobCases, documentCases, kvCases } from './records.js';
 import { durabilityCases, platformCases, textCases, vectorCases } from './rest.js';
 import { scopeCases } from './scope.js';
@@ -10,7 +12,7 @@ export type { ConformanceCase, ConformanceGroup, ConformanceTarget } from './har
 
 const GROUPS: readonly (readonly [ConformanceGroup, readonly CaseDefinition[]])[] = [
   ['scope', scopeCases],
-  ['isolation', isolationCases],
+  ['isolation', [...isolationCases, ...crowdingCases]],
   ['kv', kvCases],
   ['documents', documentCases],
   ['events', eventCases],
@@ -21,6 +23,7 @@ const GROUPS: readonly (readonly [ConformanceGroup, readonly CaseDefinition[]])[
   ['platform', [...platformCases, ...platformJobCases]],
   ['text', textCases],
   ['durability', durabilityCases],
+  ['lifecycle', lifecycleCases],
 ];
 
 /**

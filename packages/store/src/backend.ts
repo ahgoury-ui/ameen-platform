@@ -157,5 +157,8 @@ export interface PlatformBackend {
   leaseJobs(queues: readonly string[], request: LeaseRequest): Promise<readonly LeaseRow[]>;
   migrate(): Promise<readonly string[]>;
   ready(): Promise<void>;
-  close(): Promise<void>;
+  /** Deletes up to `limit` expired key-value entries of any tenant and returns how many. */
+  sweepExpired(limit: number): Promise<number>;
+  /** `force`: do not wait for work that is still running. */
+  close(force: boolean): Promise<void>;
 }

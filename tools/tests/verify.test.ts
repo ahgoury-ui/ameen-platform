@@ -6,8 +6,8 @@ import { test } from 'node:test';
 import { LAYERS } from '../lib/layers.mjs';
 import { makeTree, manifest, repoRoot, runTool, type Tree } from './helpers.js';
 
-/** A registry nobody listens on: verify must work without a network. */
-const OFFLINE = { npm_config_registry: 'http://127.0.0.1:1/' };
+/** A registry nobody listens on: verify must work without a network. The small trees have no store to mutate. */
+const OFFLINE = { npm_config_registry: 'http://127.0.0.1:1/', VERIFY_WITHOUT_STORE: '1' };
 
 /** The smallest tree on which every stage of verify has something real to do and passes. */
 const CLEAN: Tree = {
@@ -39,6 +39,22 @@ test('verify passes on a clean tree, offline, and runs every stage in order', as
   assert.match(output, /fixture test ran/);
   assert.match(output, /no evaluation sets yet/);
   assert.match(output, /skipped: offline/);
+});
+
+test('the store mutations cannot be lost by moving files: without the opt-out they run, and fail when they find no suite', async (t) => {
+  const { code, output } = await runTool('verify.mjs', makeTree(t, CLEAN), { ...OFFLINE, VERIFY_WITHOUT_STORE: '', TEST_POSTGRES_URL: '', REQUIRE_POSTGRES: '' });
+  assert.equal(code, 1, output);
+  assert.match(output, /^FAIL {2}store mutations/m);
+  assert.match(output, /^SKIP {2}PostgreSQL: not tested, because TEST_POSTGRES_URL is not set/m);
+});
+
+test('the opt-out is refused for this repository and for any tree with a store', async (t) => {
+  for (const root of [repoRoot, `${repoRoot}/packages/..`, makeTree(t, { ...CLEAN, 'packages/store/migrations/sqlite/0001_x.sql': '' })]) {
+    const { code, output } = await runTool('verify.mjs', root, OFFLINE);
+    assert.equal(code, 1, output);
+    assert.match(output, /only for trees that have no store/);
+    assert.doesNotMatch(output, /== typecheck/);
+  }
 });
 
 const BROKEN: [title: string, files: Tree, stage: string, detail: string][] = [

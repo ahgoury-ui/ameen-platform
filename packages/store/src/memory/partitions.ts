@@ -21,6 +21,11 @@ export class Partitions<S> {
   entries(): IterableIterator<[string, S]> {
     return this.#states.entries();
   }
+
+  /** Forgets a tenant that has no rows left. */
+  drop(tenantId: string): void {
+    this.#states.delete(tenantId);
+  }
 }
 
 /** Rows by a compound key. */
@@ -36,6 +41,18 @@ export class Table<R> {
   }
   delete(...key: string[]): boolean {
     return this.#rows.delete(Table.id(key));
+  }
+  get size(): number {
+    return this.#rows.size;
+  }
+  /** Removes up to `limit` rows that match, and returns how many. */
+  prune(matches: (row: R) => boolean, limit: number): number {
+    let removed = 0;
+    for (const [id, row] of this.#rows) {
+      if (removed === limit) break;
+      if (matches(row) && this.#rows.delete(id)) removed += 1;
+    }
+    return removed;
   }
   values(): R[] {
     return [...this.#rows.values()];

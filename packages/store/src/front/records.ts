@@ -4,12 +4,13 @@ import {
   type StoredDocument, type StoredEvent, type StreamBounds, type TenantScope, type WriteCondition,
 } from '@ameen/kernel';
 import type { Backend, DocumentRow, EventRow, KvRow } from '../backend.js';
-import { StreamPump, type ChangeFeed, type ErrorHandler } from '../changes.js';
+import type { ChangeFeed } from '../changes.js';
 import {
   MAX_DURATION_MS, checkInteger, checkJson, checkKey, checkName, checkObject, checkOptionalInteger, checkPrimitives, conflict, decodeCursor, encodeCursor, invalid, iso, keyRange,
   pageLimit, toPage, type StoreLimits,
 } from './checks.js';
 import { encodeField, encodeFilter, indexFields } from './fields.js';
+import type { ErrorHandler } from './lifecycle.js';
 import { decodeText } from './text.js';
 
 export interface FrontParts {
@@ -103,7 +104,7 @@ export function documentFront({ backend, limits }: FrontParts): DocumentStore {
   };
 }
 
-export function eventFront({ backend, feed, limits, onError }: FrontParts): EventLog {
+export function eventFront({ backend, feed, limits }: FrontParts): EventLog {
   const { events } = backend;
   const stored = (stream: string, row: EventRow): StoredEvent => ({
     stream, sequence: row.sequence, type: decodeText(row.type), data: parse(row.data), recordedAt: iso(row.recordedAt),
@@ -115,7 +116,7 @@ export function eventFront({ backend, feed, limits, onError }: FrontParts): Even
       if (!Array.isArray(items) || items.length === 0) throw invalid('append needs at least one event');
       const rows = items.map(({ type, data }) => ({ type: checkName(type, 'event type'), data: checkObject(data, 'event data', limits) }));
       const last = await events.append(tenantId, name, rows, checkOptionalInteger(options?.expectedSequence, 'expectedSequence', 0));
-      feed.publish({ tenantId, stream: name, sequence: last });
+      feed.appended();
       return last;
     },
     async read(scope, stream, options) {
@@ -135,16 +136,7 @@ export function eventFront({ backend, feed, limits, onError }: FrontParts): Even
       // The listener runs for the subscriber's tenant, whoever appends and whatever timer delivers.
       const deliver = bindTenantContext((row: EventRow) => listener(stored(stream, row)));
       const { last } = await events.bounds(tenantId, name);
-      const pump = new StreamPump(last, (after, limit) => events.read(tenantId, name, after, limit), deliver, onError);
-      const leave = await feed.join((change) => {
-        if (change.stream === name && change.tenantId === tenantId) pump.signal();
-      });
-      // An append between reading the bounds and joining the feed was not announced to this consumer.
-      pump.signal();
-      return async () => {
-        leave();
-        await pump.stop();
-      };
+      return feed.subscribe([tenantId, name], last, (after, limit) => events.read(tenantId, name, after, limit), deliver);
     },
   };
 }

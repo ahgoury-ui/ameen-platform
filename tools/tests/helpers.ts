@@ -29,9 +29,9 @@ export interface ToolResult {
 }
 
 /** Runs tools/<tool> as a process, exactly as `npm run` does. Asynchronous so tests can serve HTTP to it. */
-export function runTool(tool: string, root: string, env: NodeJS.ProcessEnv = {}): Promise<ToolResult> {
+export function runTool(tool: string, root: string, env: NodeJS.ProcessEnv = {}, args: readonly string[] = []): Promise<ToolResult> {
   return new Promise((done, reject) => {
-    const child = spawn(process.execPath, [join(repoRoot, 'tools', tool), '--root', root], {
+    const child = spawn(process.execPath, [join(repoRoot, 'tools', tool), '--root', root, ...args], {
       env: { ...process.env, AUDIT_REQUIRE_ONLINE: '', ...env },
     });
     let output = '';

@@ -1,6 +1,5 @@
 import { systemClock, type PlatformStoragePort, type StoragePort } from '@ameen/kernel';
 import type { Backend } from '../backend.js';
-import { closed } from '../front/checks.js';
 import { openFront, type StoreAdapter, type StoreOptions } from '../front/index.js';
 import { memoryBlobs, memoryDocuments, memoryEvents, memoryKv } from './records.js';
 import { memoryJobs, memoryPlatform, memoryVectors } from './work.js';
@@ -12,31 +11,17 @@ export class MemoryStore implements StoreAdapter {
 
   constructor(options: StoreOptions = {}) {
     const clock = options.clock ?? systemClock;
-    const jobs = memoryJobs(clock);
-    let open = true;
-    const guard = <T extends object>(part: T): T =>
-      new Proxy(part, {
-        get(target, name, receiver) {
-          if (!open && name !== 'close') throw closed();
-          return Reflect.get(target, name, receiver);
-        },
-      });
+    const [kv, events, jobs] = [memoryKv(clock), memoryEvents(clock), memoryJobs(clock)];
     const backend: Backend = {
-      kv: guard(memoryKv(clock)),
-      documents: guard(memoryDocuments(clock)),
-      events: guard(memoryEvents(clock)),
-      jobs: guard(jobs),
-      vectors: guard(memoryVectors()),
-      blobs: guard(memoryBlobs(clock)),
-      platform: guard({
-        ...memoryPlatform(jobs),
-        async ready() {},
-        async close() {
-          open = false;
-        },
-      }),
+      kv,
+      documents: memoryDocuments(clock),
+      events,
+      jobs,
+      vectors: memoryVectors(),
+      blobs: memoryBlobs(clock),
+      platform: { ...memoryPlatform(jobs), sweepExpired: async (limit) => kv.sweep(limit), async ready() {}, async close() {} },
     };
-    const { storage, platform } = openFront(backend, undefined, options);
+    const { storage, platform } = openFront(backend, events, options);
     this.storage = storage;
     this.platform = platform;
   }

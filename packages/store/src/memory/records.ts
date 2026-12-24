@@ -1,5 +1,6 @@
-import type { Clock } from '@ameen/kernel';
+import type { Clock, TenantId } from '@ameen/kernel';
 import type { BlobBackend, BlobRow, DocumentBackend, DocumentRow, EventBackend, EventRow, KvBackend, KvRow } from '../backend.js';
+import { OVERLAP_MS, type ChangeSource } from '../changes.js';
 import { checkVersion, conflict } from '../front/checks.js';
 import { compareText } from '../front/text.js';
 import { Partitions, Table, selectRange } from './partitions.js';
@@ -11,12 +12,21 @@ import { Partitions, Table, selectRange } from './partitions.js';
 
 type Owned<R> = R & { readonly group: string };
 
-export function memoryKv(clock: Clock): KvBackend {
+export interface MemoryKv extends KvBackend {
+  sweep(limit: number): number;
+  /** How many rows are held, expired ones included. */
+  size(): number;
+}
+
+export function memoryKv(clock: Clock): MemoryKv {
   const data = new Partitions(() => new Table<Owned<KvRow>>());
   const live = (row: Owned<KvRow> | undefined): Owned<KvRow> | undefined => (row && (row.expiresAt === null || row.expiresAt > clock.now()) ? row : undefined);
   return {
     async get(tenantId, namespace, key) {
-      return live(data.of(tenantId).get(namespace, key));
+      const table = data.of(tenantId);
+      const current = live(table.get(namespace, key));
+      if (!current) table.delete(namespace, key);
+      return current;
     },
     async write(tenantId, namespace, key, ifVersion, compute) {
       const table = data.of(tenantId);
@@ -36,6 +46,15 @@ export function memoryKv(clock: Clock): KvBackend {
       const rows = data.of(tenantId).values().filter((row) => row.group === namespace && live(row));
       return selectRange(rows, (row) => row.key, range);
     },
+    sweep(limit) {
+      let removed = 0;
+      for (const [tenantId, table] of data.entries()) {
+        removed += table.prune((row) => !live(row), limit - removed);
+        if (table.size === 0) data.drop(tenantId);
+      }
+      return removed;
+    },
+    size: () => [...data.entries()].reduce((sum, [, table]) => sum + table.size, 0),
   };
 }
 
@@ -76,17 +95,21 @@ interface Stream {
   last: number;
   firstRetained: number;
   events: EventRow[];
+  appendedAt: number;
 }
 
-export function memoryEvents(clock: Clock): EventBackend {
+export interface MemoryEvents extends EventBackend, ChangeSource {}
+
+export function memoryEvents(clock: Clock): MemoryEvents {
   const data = new Partitions(() => new Map<string, Stream>());
   return {
     async append(tenantId, stream, events, expected) {
       const streams = data.of(tenantId);
-      const target = streams.get(stream) ?? { last: 0, firstRetained: 1, events: [] };
+      const target = streams.get(stream) ?? { last: 0, firstRetained: 1, events: [], appendedAt: 0 };
       if (expected !== undefined && expected !== target.last) throw conflict('the stream does not end at the expected sequence');
       const recordedAt = clock.now();
       for (const { type, data: body } of events) target.events.push({ sequence: (target.last += 1), type, data: body, recordedAt });
+      target.appendedAt = recordedAt;
       streams.set(stream, target);
       return target.last;
     },
@@ -106,6 +129,24 @@ export function memoryEvents(clock: Clock): EventBackend {
       target.events = kept;
       target.firstRetained = Math.max(target.firstRetained, Math.min(before, target.last + 1));
       return removed;
+    },
+    // The only process that can append is this one, and the feed wakes itself for that.
+    start() {},
+    notifies: () => false,
+    interval: () => undefined,
+    async heads(keys) {
+      return keys.flatMap(([tenantId, stream]) => {
+        const found = data.of(tenantId as TenantId).get(stream);
+        return found ? [{ tenantId, stream, sequence: found.last }] : [];
+      });
+    },
+    async changes(since, prefixes) {
+      const now = clock.now();
+      const changes = [...data.entries()].flatMap(([tenantId, streams]) =>
+        [...streams]
+          .filter(([stream, { appendedAt }]) => appendedAt >= (since ?? now - OVERLAP_MS) && prefixes.some((prefix) => stream.startsWith(prefix)))
+          .map(([stream, { last }]) => ({ tenantId, stream, sequence: last })));
+      return { now, changes };
     },
   };
 }

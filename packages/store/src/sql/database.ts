@@ -1,8 +1,8 @@
 import { ErrorCodes, PlatformError, type TenantId } from '@ameen/kernel';
 import type { LeaseRequest, LeaseRow } from '../backend.js';
-import type { Change, ChangeSource } from '../changes.js';
+import type { ChangeSource } from '../changes.js';
 
-export type SqlValue = string | number | null | Uint8Array | readonly number[];
+export type SqlValue = string | number | null | Uint8Array | readonly number[] | readonly string[];
 
 /** What differs between the databases inside otherwise shared SQL. */
 export interface Dialect {
@@ -13,8 +13,12 @@ export interface Dialect {
   readonly byCodePoint: string;
   /** A unit vector as the `embedding` column takes it. */
   vector(vector: Float32Array): SqlValue;
-  /** SQL for the dot product of the `embedding` column and a parameter. */
+  /** SQL for the dot product of the `embedding` column and a parameter, added up in 64 bits: the score that callers see. */
   similarity(parameter: string): string;
+  /** SQL for a dot product that may be off by half of `margin`, if the database has a faster one. */
+  nearness(parameter: string): string;
+  /** Twice the largest error of `nearness` for unit vectors of this length. */
+  margin(length: number): number;
 }
 
 /** One transaction. Parameters are written `$1`, `$2` in every dialect. */
@@ -35,11 +39,12 @@ export interface SqlDatabase extends ChangeSource {
   /** A transaction on the tables that belong to no tenant. */
   platform<T>(mode: Mode, work: (tx: SqlTx) => Promise<T>): Promise<T>;
   /** Called inside the appending transaction, so that other nodes hear of it exactly when it commits. */
-  announce(tx: SqlTx, change: Change): Promise<void>;
+  announce(tx: SqlTx): Promise<void>;
   leaseJobs(queues: readonly string[], request: LeaseRequest): Promise<readonly LeaseRow[]>;
+  sweepExpired(limit: number): Promise<number>;
   migrate(): Promise<readonly string[]>;
   ready(): Promise<void>;
-  close(): Promise<void>;
+  close(force: boolean): Promise<void>;
 }
 
 export async function first<R>(tx: SqlTx, sql: string, params: readonly SqlValue[]): Promise<R | undefined> {

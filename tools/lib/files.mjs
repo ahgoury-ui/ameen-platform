@@ -11,10 +11,14 @@ const IGNORED_FILES = /(^|\/)(logs\/|\.env$|\.env\.(?!example$)|[^/]+\.log$|[^/]
 
 export const repoRoot = resolve(import.meta.dirname, '../..');
 
-/** @returns {string} the tree to work on: `--root <dir>`, or this repository */
-export function rootFromArgs() {
-  const { values } = parseArgs({ options: { root: { type: 'string' } } });
-  return resolve(values.root ?? repoRoot);
+/**
+ * @param {readonly string[]} [others] further options that the tool reads itself
+ * @returns {string} the tree to work on: `--root <dir>`, or this repository
+ */
+export function rootFromArgs(others = []) {
+  const known = ['root', ...others].map((name) => /** @type {const} */ ([name, { type: 'string' }]));
+  const { root } = parseArgs({ options: Object.fromEntries(known) }).values;
+  return resolve(typeof root === 'string' ? root : repoRoot);
 }
 
 /**

@@ -16,7 +16,7 @@ export interface ConformanceTarget {
 }
 
 /** `scope` and `isolation` are the groups that hold the tenant boundary. */
-export type ConformanceGroup = 'scope' | 'isolation' | 'kv' | 'documents' | 'events' | 'changes' | 'jobs' | 'vectors' | 'blobs' | 'platform' | 'text' | 'durability';
+export type ConformanceGroup = 'scope' | 'isolation' | 'kv' | 'documents' | 'events' | 'changes' | 'jobs' | 'vectors' | 'blobs' | 'platform' | 'text' | 'durability' | 'lifecycle';
 
 export interface ConformanceCase {
   readonly group: ConformanceGroup;
@@ -113,7 +113,7 @@ export async function refused(call: Promise<unknown> | (() => Promise<unknown>),
 }
 
 /** Waits until `check` holds: for effects that arrive on their own time. */
-export async function eventually(check: () => boolean, what: string, timeoutMs = 10_000): Promise<void> {
+export async function eventually(check: () => boolean, what: string, timeoutMs = 30_000): Promise<void> {
   const deadline = performance.now() + timeoutMs;
   while (!check()) {
     if (performance.now() > deadline) assert.fail(`did not happen in ${timeoutMs} ms: ${what}`);

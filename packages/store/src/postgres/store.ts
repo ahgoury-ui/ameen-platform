@@ -27,7 +27,7 @@ export class PostgresStore implements StoreAdapter {
       url: options.url, poolSize: options.poolSize ?? 10, clock: options.clock, pollMs: options.pollMs ?? 1_000,
       statementTimeoutMs: options.statementTimeoutMs ?? 30_000, vectorSearch: options.vectorSearch,
     };
-    const database = new PostgresDatabase(settings, { publish: (change) => feed?.publish(change), wake: () => feed?.wake() }, errorHandler(options));
+    const database = new PostgresDatabase(settings, () => feed?.wake(), errorHandler(options));
     const front = openFront(sqlBackend(database), database, options);
     feed = front.feed;
     this.storage = front.storage;

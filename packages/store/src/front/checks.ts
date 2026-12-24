@@ -80,9 +80,16 @@ export function checkPrimitives(record: Readonly<Record<string, JsonPrimitive>>,
   }
 }
 
+const INSTANT = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,9})?(?:Z|[+-](\d{2}):(\d{2}))$/;
+
+/** An instant with its offset. Without one, a time means something else on every node. */
 export function checkTime(value: string, label: string): number {
-  const time = typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(value) ? Date.parse(value) : Number.NaN;
-  if (Number.isNaN(time)) throw invalid(`${label} must be an RFC 3339 timestamp`);
+  const parts = typeof value === 'string' ? INSTANT.exec(value)?.slice(1).map((part) => Number(part ?? 0)) : undefined;
+  const [year = 0, month = 0, day = 0, hour = 0, minute = 0, second = 0, offsetHour = 0, offsetMinute = 0] = parts ?? [];
+  // Date.parse turns 30 February into March; the calendar here does not.
+  const exists = month >= 1 && month <= 12 && day >= 1 && day <= new Date(Date.UTC(2000 + (year % 400), month, 0)).getUTCDate() && hour < 24 && minute < 60 && second < 60;
+  const time = parts && exists && offsetHour < 24 && offsetMinute < 60 ? Date.parse(value) : Number.NaN;
+  if (Number.isNaN(time)) throw invalid(`${label} must be an RFC 3339 timestamp with Z or an offset such as +02:00`);
   return time;
 }
 

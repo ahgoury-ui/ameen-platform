@@ -3,11 +3,10 @@ import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { after, afterEach, test } from 'node:test';
 import { ErrorCodes, platformScope, systemClock, tenantScope, type ChangeNotice } from '@ameen/kernel';
-import pg from 'pg';
 import { eventually, refused } from '../src/conformance/harness.js';
 import { PostgresStore, type PostgresStoreOptions } from '../src/index.js';
 import { PostgresDatabase } from '../src/postgres/database.js';
-import { TABLES, createDatabase, migrate, query, withPostgres, type TestDatabase } from './postgres-admin.js';
+import { TABLES, connect, createDatabase, migrate, query, waitFor, withPostgres, type TestDatabase } from './postgres-admin.js';
 
 const a = tenantScope('tenant-a');
 const b = tenantScope('tenant-b');
@@ -20,7 +19,7 @@ afterEach(async () => {
 });
 
 function openStore(options: PostgresStoreOptions): PostgresStore {
-  const store = new PostgresStore({ onError: () => {}, ...options });
+  const store = new PostgresStore({ poolSize: 4, onError: () => {}, ...options });
   open.push({ close: () => store.platform.close(root) });
   return store;
 }
@@ -28,8 +27,8 @@ function openStore(options: PostgresStoreOptions): PostgresStore {
 /** The adapter's own connection path, for statements the adapter would never send. */
 function openRaw(url: string): PostgresDatabase {
   const settings = { url, poolSize: 1, clock: systemClock, pollMs: 1000, statementTimeoutMs: 5000, vectorSearch: undefined };
-  const database = new PostgresDatabase(settings, { publish() {}, wake() {} }, () => {});
-  open.push(database);
+  const database = new PostgresDatabase(settings, () => {}, () => {});
+  open.push({ close: () => database.close(false) });
   return database;
 }
 
@@ -88,9 +87,12 @@ function registerSecurity(database: TestDatabase): void {
     assert.deepEqual(await raw.tenant(a.tenantId, 'read', (tx) => tx.all('SELECT * FROM directory', [])), []);
     await refused(raw.tenant(a.tenantId, 'write', (tx) => tx.run("INSERT INTO tenants VALUES ('x', '{}', 1)", [])), ErrorCodes.FORBIDDEN);
     await refused(raw.tenant(a.tenantId, 'write', (tx) => tx.all("SELECT * FROM lease_jobs(ARRAY['q'], ARRAY['t'], 'w', 1000, 9999999999999)", [])), ErrorCodes.FORBIDDEN);
-    await refused(raw.tenant(a.tenantId, 'read', (tx) => tx.all('SELECT * FROM changed_streams(0)', [])), ErrorCodes.FORBIDDEN);
+    await refused(raw.tenant(a.tenantId, 'read', (tx) => tx.all("SELECT * FROM changed_streams(0, ARRAY[''])", [])), ErrorCodes.FORBIDDEN);
+    await refused(raw.tenant(a.tenantId, 'read', (tx) => tx.all("SELECT * FROM stream_heads(ARRAY['tenant-b'], ARRAY['s'])", [])), ErrorCodes.FORBIDDEN);
+    await refused(raw.tenant(a.tenantId, 'write', (tx) => tx.all('SELECT sweep_expired(9999999999999, 10)', [])), ErrorCodes.FORBIDDEN);
     // The settings that open the owner's policies open nothing for the application role.
-    const found = await query(database.service, 'BEGIN', "SELECT set_config('app.job_dispatch', 'on', true), set_config('app.change_poll', 'on', true)", 'SELECT tenant_id FROM ameen.jobs UNION ALL SELECT tenant_id FROM ameen.event_streams');
+    const found = await query(database.service, 'BEGIN', "SELECT set_config('app.job_dispatch', 'on', true), set_config('app.change_poll', 'on', true), set_config('app.kv_sweep', 'on', true)",
+      'SELECT tenant_id FROM ameen.jobs UNION ALL SELECT tenant_id FROM ameen.event_streams UNION ALL SELECT tenant_id FROM ameen.kv');
     assert.deepEqual(found, []);
     for (const statement of ['TRUNCATE ameen.kv', 'ALTER TABLE ameen.kv DISABLE ROW LEVEL SECURITY', 'DROP POLICY tenant_isolation ON ameen.kv', "UPDATE ameen.events SET data = ''", 'SET ROLE ameen_test_owner']) {
       await assert.rejects(query(database.service, statement), { code: '42501' }, statement);
@@ -116,6 +118,15 @@ function registerSecurity(database: TestDatabase): void {
     for (const { definition, primary } of indexes) assert.match(definition, primary ? /\(tenant_id,/ : /\([^)]*\btenant_id\b/);
   });
 
+  test('no function of the schema, present or future, can be executed by everyone', async () => {
+    const open = `SELECT p.proname AS name FROM pg_proc p WHERE p.pronamespace = 'ameen'::regnamespace
+      AND EXISTS (SELECT 1 FROM aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) AS x WHERE x.grantee = 0 AND x.privilege_type = 'EXECUTE')`;
+    const all = await query<{ name: string }>(database.admin, "SELECT proname AS name FROM pg_proc WHERE pronamespace = 'ameen'::regnamespace ORDER BY 1");
+    assert.deepEqual(all.map((row) => row.name), ['changed_streams', 'lease_jobs', 'stream_heads', 'sweep_expired']);
+    assert.deepEqual(await query(database.admin, open), []);
+    assert.deepEqual(await query(database.owner, 'BEGIN', 'CREATE FUNCTION ameen.later() RETURNS int LANGUAGE sql AS $$ SELECT 1 $$', open), [], 'a function that a later migration creates');
+  });
+
   test('a role that could get around row-level security is refused', async () => {
     for (const url of [database.admin, database.owner]) {
       await refused(openStore({ url }).storage.kv.get(a, 'n', 'k'), ErrorCodes.FORBIDDEN);
@@ -128,7 +139,7 @@ function registerSecurity(database: TestDatabase): void {
 function registerWork(database: TestDatabase): void {
   test('many workers on several connections, leasing across tenants by the database clock: no job is held twice', async () => {
     await query(database.admin, 'TRUNCATE ameen.jobs');
-    const stores = [1, 2, 3].map(() => openStore({ url: database.service, poolSize: 5 }));
+    const stores = [1, 2, 3].map(() => openStore({ url: database.service }));
     const first = stores[0] as PostgresStore;
     const jobs = Array.from({ length: 150 }, (_, n) => n);
     await Promise.all(jobs.map((n) => first.storage.jobs.enqueue(n % 2 ? a : b, { queue: 'q', payload: { n } })));
@@ -152,14 +163,21 @@ function registerWork(database: TestDatabase): void {
     assert.equal(delivered, jobs.length);
   });
 
-  test('without a clock of its own the store uses the database clock, and a lease runs out in real time', async () => {
+  test('without a clock of its own the store uses the database clock, whatever this machine believes, and a lease runs out by it', async (t) => {
     const { storage } = openStore({ url: database.service });
+    const databaseNow = async (): Promise<number> => Number((await query<{ now: string }>(database.admin, 'SELECT floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint AS now'))[0]?.now);
+    t.mock.method(Date, 'now', () => 1_000);
     await storage.jobs.enqueue(a, { queue: 'clock', payload: {} });
-    const [lease] = await storage.jobs.lease(a, 'clock', { workerId: 'w', leaseMs: 300 });
+    const before = await databaseNow();
+    const [lease] = await storage.jobs.lease(a, 'clock', { workerId: 'w', leaseMs: 3_600_000 });
+    const after = await databaseNow();
     assert.ok(lease);
-    assert.deepEqual(await storage.jobs.lease(a, 'clock', { workerId: 'w', leaseMs: 300 }), []);
-    await new Promise((resolve) => setTimeout(resolve, 400));
-    assert.equal((await storage.jobs.lease(a, 'clock', { workerId: 'w', leaseMs: 300 })).length, 1);
+    const leasedAt = Date.parse(lease.leaseExpiresAt) - 3_600_000;
+    assert.ok(before <= leasedAt && leasedAt <= after, `${before} <= ${leasedAt} <= ${after}`);
+    assert.deepEqual(await storage.jobs.lease(a, 'clock', { workerId: 'w', leaseMs: 1 }), []);
+    const short = Date.parse((await storage.jobs.extend(a, lease, 1)).leaseExpiresAt);
+    await waitFor(async () => (await databaseNow()) > short, 'the database clock passes the end of the lease');
+    assert.equal((await storage.jobs.lease(a, 'clock', { workerId: 'w', leaseMs: 3_600_000 })).length, 1);
     await refused(storage.jobs.complete(a, lease), ErrorCodes.CONFLICT);
   });
 
@@ -168,8 +186,7 @@ function registerWork(database: TestDatabase): void {
     const { storage, platform } = openStore({ url: database.service });
     const first = await storage.jobs.enqueue(a, { queue: 'q', payload: {} });
     const second = await storage.jobs.enqueue(a, { queue: 'q', payload: {} });
-    const client = new pg.Client({ connectionString: database.admin });
-    await client.connect();
+    const client = await connect(database.admin);
     try {
       await client.query('BEGIN');
       await client.query('SELECT 1 FROM ameen.jobs WHERE id = $1 FOR UPDATE', [first]);
@@ -194,7 +211,7 @@ function registerWork(database: TestDatabase): void {
     await node.platform.watch(root, 'kill', (notice) => notices.push(notice));
     await waitFor(async () => (await listeners()) === 1, 'the store listens');
     await other.storage.events.append(a, 'kill', [event]);
-    await eventually(() => heard.length === 1, 'the notification arrives', 5_000);
+    await eventually(() => heard.length === 1, 'the notification arrives');
 
     // No new connections: the listener cannot come back, and only the poll, on the pool's open connection, is left.
     const limit = async (count: number): Promise<unknown> => {
@@ -206,29 +223,21 @@ function registerWork(database: TestDatabase): void {
       await query(database.admin, kill);
       await waitFor(async () => (await listeners()) === 0, 'the listening connection is gone');
       for (let n = 0; n < 3; n += 1) await other.storage.events.append(a, 'kill', [event]);
-      await eventually(() => heard.length === 4, 'the poll finds the events', 5_000);
+      await eventually(() => heard.length === 4, 'the poll finds the events');
       assert.equal(await listeners(), 0, 'they were found without a listener');
     } finally {
       await limit(-1);
     }
     await waitFor(async () => (await listeners()) === 1, 'the store listens again');
     await other.storage.events.append(a, 'kill', [event]);
-    await eventually(() => heard.length === 5, 'notifications arrive again', 5_000);
+    await eventually(() => heard.length === 5, 'notifications arrive again');
     assert.deepEqual(heard, [1, 2, 3, 4, 5]);
-    await eventually(() => notices.at(-1)?.sequence === 5, 'the watcher heard the last append', 5_000);
+    await eventually(() => notices.at(-1)?.sequence === 5, 'the watcher heard the last append');
   });
 }
 
-async function waitFor(check: () => Promise<boolean>, what: string): Promise<void> {
-  for (let tries = 0; tries < 200; tries += 1) {
-    if (await check()) return;
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
-  assert.fail(`did not happen: ${what}`);
-}
-
 function registerVectors(database: TestDatabase): void {
-  test('pgvector and brute force give the same matches and scores', async () => {
+  test('pgvector and brute force give exactly the same matches and scores', async () => {
     const auto = openStore({ url: database.service });
     const brute = openStore({ url: database.service, vectorSearch: 'brute-force' });
     const vector = (seed: number): number[] => Array.from({ length: 64 }, (_, index) => Math.sin(seed * 12.9898 + index * 78.233));
@@ -237,15 +246,14 @@ function registerVectors(database: TestDatabase): void {
       const search = { vector: vector(seed), topK: 20, filter: { odd: 1 } };
       const [first, second] = [await auto.storage.vectors.query(a, 'same', search), await brute.storage.vectors.query(a, 'same', search)];
       assert.equal(first.length, 20);
-      assert.deepEqual(first.map((match) => match.id), second.map((match) => match.id));
-      for (const [index, match] of first.entries()) assert.ok(Math.abs(match.score - (second[index]?.score as number)) < 1e-6);
+      assert.deepEqual(first, second);
     }
   });
 
   test('the search method follows the installed extension', async () => {
     const plain = await createDatabase('plain', { pgvector: false, rowLevelSecurity: true });
     try {
-      const similarity = (url: string): Promise<string> => openRaw(url).platform('read', async (tx) => tx.dialect.similarity('$1'));
+      const similarity = (url: string): Promise<string> => openRaw(url).platform('read', async (tx) => tx.dialect.nearness('$1'));
       assert.match(await similarity(database.service), /<#>/);
       assert.match(await similarity(plain.service), /unnest/);
       const { storage, platform } = new PostgresStore({ url: plain.service });

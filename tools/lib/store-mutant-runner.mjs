@@ -28,7 +28,8 @@ async function openTarget() {
   }
   const { createDatabase, postgresTarget } = await load('tests/postgres-admin.js');
   // Without row-level security, so that only the adapter's own filters stand between the tenants.
-  const database = await createDatabase(`mutant_${label}`, { pgvector: false, rowLevelSecurity: false });
+  // With pgvector, whose search has one filter more to lose than the brute-force one.
+  const database = await createDatabase(`mutant_${label}`, { pgvector: true, rowLevelSecurity: false });
   return { target: postgresTarget(database), end: () => database.drop() };
 }
 

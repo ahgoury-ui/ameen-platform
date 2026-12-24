@@ -149,9 +149,15 @@ export function sqlVectors(db: SqlDatabase): VectorBackend {
         const params: SqlValue[] = [...key, tx.dialect.vector(vector)];
         const bind = (value: SqlValue): string => `$${params.push(value)}`;
         const filters = filter.map(([name, value]) => ` AND fields ->> CAST(${bind(name)} AS text) = ${bind(value)}`).join('');
+        const limit = bind(topK);
         return tx.all<{ id: string; score: number; metadata: string }>(
-          `SELECT id, metadata, ${tx.dialect.similarity('$3')} AS "score" FROM vectors WHERE tenant_id = $1 AND collection = $2${filters}
-           ORDER BY "score" DESC, id LIMIT ${bind(topK)}`,
+          // The fast score selects everything that could belong to the best; the exact one decides
+          // among those. So all databases return the same order, however close the scores are.
+          `WITH near AS MATERIALIZED (SELECT id, ${tx.dialect.nearness('$3')} AS s FROM vectors WHERE tenant_id = $1 AND collection = $2${filters}),
+             cut AS (SELECT min(s) AS s FROM (SELECT s FROM near ORDER BY s DESC LIMIT ${limit}) AS best)
+           SELECT v.id, v.metadata, ${tx.dialect.similarity('$3')} AS "score"
+           FROM near JOIN cut ON near.s >= cut.s - ${bind(tx.dialect.margin(vector.length))} JOIN vectors v ON v.tenant_id = $1 AND v.collection = $2 AND v.id = near.id
+           ORDER BY "score" DESC, v.id LIMIT ${limit}`,
           params,
         );
       }),
@@ -191,7 +197,8 @@ export function sqlPlatform(db: SqlDatabase): PlatformBackend {
     leaseJobs: (queues, request) => db.leaseJobs(queues, request),
     migrate: () => db.migrate(),
     ready: () => db.ready(),
-    close: () => db.close(),
+    sweepExpired: (limit) => db.sweepExpired(limit),
+    close: (force) => db.close(force),
   };
 }
 

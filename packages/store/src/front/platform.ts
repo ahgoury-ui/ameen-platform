@@ -51,7 +51,8 @@ function directoryFront({ backend: { platform } }: FrontParts): TenantDirectory 
   };
 }
 
-export function platformFront(parts: FrontParts): PlatformStoragePort {
+/** `close` is in front/index.ts: it concerns the whole store. */
+export function platformFront(parts: FrontParts): Omit<PlatformStoragePort, 'close'> {
   const { backend, feed, onError } = parts;
   return {
     tenants: registryFront(parts),
@@ -75,8 +76,7 @@ export function platformFront(parts: FrontParts): PlatformStoragePort {
       // Bound to no tenant: a notice may be delivered from inside the flow of whoever appended.
       const deliver = bindTenantContext(listener);
       let stopped = false;
-      const leave = await feed.join((change) => {
-        if (!change.stream.startsWith(prefix)) return;
+      const leave = await feed.watch(prefix, (change) => {
         const notice = { tenantId: parseTenantId(change.tenantId), stream: decodeText(change.stream), sequence: change.sequence };
         // Not in the appender's call stack: a slow or failing listener must not hold up or fail the append.
         queueMicrotask(() => {
@@ -99,11 +99,6 @@ export function platformFront(parts: FrontParts): PlatformStoragePort {
     async ready(scope) {
       assertPlatformScope(scope);
       await backend.platform.ready();
-    },
-    async close(scope) {
-      assertPlatformScope(scope);
-      await feed.close();
-      await backend.platform.close();
     },
   };
 }

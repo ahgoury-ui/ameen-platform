@@ -1,27 +1,19 @@
 import type pg from 'pg';
-import type { Change, ErrorHandler } from '../changes.js';
+import type { ErrorHandler } from '../front/lifecycle.js';
 import { connectionConfig, loadDriver, translate } from './driver.js';
 
 export const CHANNEL = 'ameen_changes';
 const FIRST_RETRY_MS = 100;
 const LAST_RETRY_MS = 5_000;
 
-export const encodeNotice = ({ tenantId, stream, sequence }: Change): string => JSON.stringify([tenantId, stream, sequence]);
-
-/** Anyone who can connect can notify, so a payload that does not fit is ignored. The feed's poll finds what matters. */
-function decodeNotice(payload: string | undefined): Change | undefined {
-  try {
-    const [tenantId, stream, sequence] = JSON.parse(payload ?? '') as unknown[];
-    if (typeof tenantId === 'string' && typeof stream === 'string' && Number.isSafeInteger(sequence)) return { tenantId, stream, sequence: sequence as number };
-  } catch {
-    // Not ours.
-  }
-  return undefined;
-}
-
 /**
- * One connection that listens for appends made by any node. When it breaks it reconnects by
- * itself; `active` is false meanwhile, and the feed polls instead.
+ * One connection that hears when any node appended something. PostgreSQL has no permissions on
+ * channels: every role that can connect can send on this one and listen to it. So our own
+ * notifications say nothing but that something happened, and whatever arrives, from whomever, is
+ * taken as no more than that: the feed then looks into the database.
+ *
+ * When the connection breaks it reconnects by itself; `active` is false meanwhile, and the feed
+ * looks at intervals instead.
  */
 export class NoticeListener {
   #client: pg.Client | undefined;
@@ -34,9 +26,8 @@ export class NoticeListener {
 
   constructor(
     private readonly url: string,
-    private readonly onChange: (change: Change) => void,
-    /** Called when listening starts or ends: appends may have been missed around then. */
-    private readonly onSwitch: () => void,
+    /** Called for every notification, and when listening starts or ends: appends may have been missed around then. */
+    private readonly wake: () => void,
     private readonly onError: ErrorHandler,
   ) {}
 
@@ -64,10 +55,7 @@ export class NoticeListener {
       const client = new driver.Client(connectionConfig(driver, this.url, 'ameen-listener'));
       // `end` follows every `error`, and handles it; without this handler the process would stop.
       client.on('error', () => undefined);
-      client.on('notification', ({ payload }) => {
-        const change = decodeNotice(payload);
-        if (change) this.onChange(change);
-      });
+      client.on('notification', () => this.wake());
       client.on('end', () => this.#lost(client));
       this.#client = client;
       await client.connect();
@@ -75,7 +63,7 @@ export class NoticeListener {
       if (this.#client !== client) return;
       this.#active = true;
       this.#retryMs = FIRST_RETRY_MS;
-      this.onSwitch();
+      this.wake();
     } catch (error) {
       this.onError(translate(error));
       const client = this.#client;
@@ -90,7 +78,7 @@ export class NoticeListener {
     this.#client = undefined;
     if (this.#active) {
       this.#active = false;
-      this.onSwitch();
+      this.wake();
     }
     this.#retry();
   }

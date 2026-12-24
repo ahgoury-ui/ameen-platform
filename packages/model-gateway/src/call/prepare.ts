@@ -5,7 +5,7 @@
  */
 import type { JsonObject, JsonValue, ModelFinishReason, ModelMessage, ModelRequest, ModelToolCall, ModelToolDef } from '@ameen/kernel';
 import { badOutput, capped, utf8Length, type Breather } from '../common.js';
-import { Anonymiser, knownValues } from '../privacy/anonymise.js';
+import { Anonymiser, knownValues, type Origin } from '../privacy/anonymise.js';
 import { FieldRules } from '../privacy/fields.js';
 import { PLACEHOLDER_NOTE, type Room } from '../privacy/placeholders.js';
 import type { ProviderCall, ProviderReply } from '../providers/types.js';
@@ -105,24 +105,30 @@ export class PreparedCall {
     for (const message of this.#request.messages) {
       const parts = message.role === 'tool' ? [{ name: message.name, value: message.content }] : message.role === 'assistant' ? (message.toolCalls ?? []).map((call) => ({ name: call.name, value: call.arguments })) : [];
       for (const { name, value } of parts) {
-        this.anonymiser.collect(value, this.#rulesOf(name));
-        await this.#breather.after(JSON.stringify(value).length);
+        await this.#paced(this.anonymiser.collect(value, this.#rulesOf(name)));
       }
     }
   }
 
-  async #text(value: string): Promise<string> {
+  /** Runs work that stops from time to time, and gives way between its parts. */
+  async #paced<T>(steps: Generator<number, T>): Promise<T> {
+    for (;;) {
+      const step = steps.next();
+      if (step.done) return step.value;
+      await this.#breather.after(step.value);
+    }
+  }
+
+  async #text(value: string, origin: Origin = 'content'): Promise<string> {
     if (!this.anonymiser) return value;
-    const text = this.anonymiser.text(value);
+    const text = this.anonymiser.text(value, origin);
     await this.#breather.after(value.length);
     return text;
   }
 
   async #json<T extends JsonValue>(value: T, tool: string): Promise<T> {
     if (!this.anonymiser) return value;
-    const cleaned = this.anonymiser.json(value, this.#rulesOf(tool));
-    await this.#breather.after(JSON.stringify(cleaned).length);
-    return cleaned as T;
+    return (await this.#paced(this.anonymiser.json(value, this.#rulesOf(tool)))) as T;
   }
 
   async #schema(value: JsonObject): Promise<JsonObject> {
@@ -134,13 +140,13 @@ export class PreparedCall {
 
   async #build(): Promise<ProviderCall> {
     const request = this.#request;
-    const system = request.system === undefined ? undefined : await this.#text(request.system);
+    const system = request.system === undefined ? undefined : await this.#text(request.system, 'instructions');
     const messages = await this.#messages();
     const tools: ModelToolDef[] = [];
-    for (const tool of request.tools ?? []) tools.push({ name: this.#names.sent(tool.name), description: await this.#text(tool.description), parameters: await this.#schema(tool.parameters as JsonObject) });
+    for (const tool of request.tools ?? []) tools.push({ name: this.#names.sent(tool.name), description: await this.#text(tool.description, 'instructions'), parameters: await this.#schema(tool.parameters as JsonObject) });
     const output = request.output && { name: this.anonymiser?.name(request.output.name) ?? request.output.name, schema: await this.#schema(request.output.schema as JsonObject) };
     const stop: string[] = [];
-    for (const text of request.stop ?? []) stop.push(await this.#text(text));
+    for (const text of request.stop ?? []) stop.push(await this.#text(text, 'instructions'));
     const notes = [system, this.anonymiser && this.anonymiser.placeholders.size > 0 ? PLACEHOLDER_NOTE : undefined].filter((note) => note !== undefined);
     const choice = request.toolChoice;
     return {

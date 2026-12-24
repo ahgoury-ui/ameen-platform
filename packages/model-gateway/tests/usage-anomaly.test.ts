@@ -128,6 +128,22 @@ test('a caller that gives up between two parts of a stream keeps the reservation
   assert.ok((await spent(w)).day.tokens > 2048);
 });
 
+test('once a provider answered, the request was sent, whatever breaks while its answer is read', async () => {
+  const broken = new ReadableStream<Uint8Array>({ pull: (controller) => controller.error(refusedConnection('ENOTFOUND')) });
+  const w = world({ answer: () => new Response(broken) });
+  await refuses(w.ask({ task: 'classify' }), ErrorCodes.UNAVAILABLE, 'network_failure');
+  assert.ok((await spent(w)).day.tokens > 2048);
+});
+
+test('cached tokens are never more than the input they are part of', async () => {
+  const price = { input: '10', output: '0', cachedInput: '1' };
+  const routes = [{ id: 'one', provider: 'near', model: 'm', tier: 'large', price }];
+  const usage = { prompt_tokens: 100, completion_tokens: 1, prompt_tokens_details: { cached_tokens: 5000 } };
+  const w = world({ config: configOf({ routes, tasks: { compose: ['large'] } }), answer: () => json({ ...chat('Hi'), usage }) });
+  assert.equal((await w.ask()).usage.cachedInputTokens, 100);
+  assert.deepEqual([w.usage()[0]?.['anomaly'], w.usage()[0]?.['cost']], ['over_bound', '0.0001']);
+});
+
 test('embeddings have no output to count, and that is no anomaly', async () => {
   const w = world({ answer: () => json({ data: [{ index: 0, embedding: [1] }], usage: { prompt_tokens: 4, total_tokens: 4 } }) });
   const { usage } = await w.as((scope) => w.gateway.model.embed(scope, { texts: ['word'] }));

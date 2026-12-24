@@ -159,9 +159,9 @@ function neverConnected(error: unknown, depth = 0): boolean {
   return typeof code === 'string' ? NEVER_CONNECTED.has(code) : cause !== undefined && neverConnected(cause, depth + 1);
 }
 
-/** `sent: false` says that the other side cannot have seen the request. Without it, that is not known. */
-const network = (error: unknown): Error =>
-  error instanceof Error && error.name === 'PlatformError' ? error : fail(ErrorCodes.UNAVAILABLE, 'network_failure', { transient: true, ...(neverConnected(error) ? { sent: false } : {}) });
+/** `sent: false` says that the other side cannot have seen the request. Without it, that is not known. Once it `answered`, it has. */
+const network = (error: unknown, answered = false): Error =>
+  error instanceof Error && error.name === 'PlatformError' ? error : fail(ErrorCodes.UNAVAILABLE, 'network_failure', { transient: true, ...(!answered && neverConnected(error) ? { sent: false } : {}) });
 
 async function* bodyOf(exchange: Exchange, response: Response, request: OutboundRequest): AsyncGenerator<Uint8Array, void, undefined> {
   const reader = response.body?.getReader();
@@ -175,7 +175,7 @@ async function* bodyOf(exchange: Exchange, response: Response, request: Outbound
       yield value;
     }
   } catch (error) {
-    throw network(error);
+    throw network(error, true);
   } finally {
     reader?.cancel().catch(() => undefined);
     exchange.close();

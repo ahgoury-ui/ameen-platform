@@ -1,6 +1,7 @@
 /** The shape and size of a request, before anything is done with it. */
-import { MODEL_TASK_CLASSES, canonicalJson, type EmbeddingRequest, type JsonValue, type ModelMessage, type ModelRequest } from '@ameen/kernel';
-import { invalid, utf8Length } from '../common.js';
+import { ErrorCodes, MODEL_TASK_CLASSES, canonicalJson, type EmbeddingRequest, type JsonValue, type ModelMessage, type ModelRequest } from '@ameen/kernel';
+import { fail, invalid, utf8Length } from '../common.js';
+import { fold } from '../privacy/fold.js';
 import { assertSupportedSchema } from '../schema.js';
 
 const MAX_MESSAGES = 1000;
@@ -49,7 +50,11 @@ function checkTools(request: ModelRequest): void {
 const isPositive = (value: number | undefined): boolean => value === undefined || (Number.isSafeInteger(value) && value > 0);
 
 function checkKnown(values: readonly string[] | undefined): void {
-  for (const value of values ?? []) checkText(value, 'a personal value');
+  for (const value of values ?? []) {
+    checkText(value, 'a personal value');
+    // One letter would be replaced all over the call; left out silently, the caller would think it is protected.
+    if ([...fold(value).text.trim()].length === 1) throw fail(ErrorCodes.VALIDATION_FAILED, 'personal_value_too_short');
+  }
 }
 
 /** `validation_failed` for anything that could not be sent as it is meant. */

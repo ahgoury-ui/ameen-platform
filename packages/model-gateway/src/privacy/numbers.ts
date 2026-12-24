@@ -13,8 +13,8 @@ const CARD_DIGITS = { min: 13, max: 19 };
 const MAX_GAP = 3;
 
 const isDigit = (code: number): boolean => code >= 48 && code <= 57;
-/** Space, tab, brackets, plus, slash, underscore, dash: up to three of them can stand between two groups of one number. */
-const GAP_CODES: ReadonlySet<number> = new Set([32, 9, 40, 41, 43, 47, 95, 45]);
+/** Space, tab, brackets, slash, underscore, dash: up to three of them can stand between two groups of one number. */
+const GAP_CODES: ReadonlySet<number> = new Set([32, 9, 40, 41, 47, 95, 45]);
 const [POINT, MIDDLE_POINT, PLUS] = [46, 183, 43];
 
 /** Groups of digits, as places in the text. */
@@ -47,6 +47,8 @@ function joins(groups: Groups, index: number): boolean {
   if (to - from > MAX_GAP) return false;
   const first = groups.text.charCodeAt(from);
   if (to - from === 1 && (first === POINT || first === MIDDLE_POINT)) return true;
+  // Between spaces a dash is a minus or "to".
+  if (/\s-\s/.test(groups.text.slice(from, to))) return false;
   for (let at = from; at < to; at += 1) if (!GAP_CODES.has(groups.text.charCodeAt(at))) return false;
   return true;
 }
@@ -109,11 +111,41 @@ function kindOf(groups: Groups, from: number, to: number, digits: number): Perso
   const before = text.charCodeAt(begin - 1) === 40 ? begin - 2 : begin - 1;
   if (text.charCodeAt(before) === PLUS) return digits >= MIN_INTERNATIONAL_DIGITS ? 'PHONE' : undefined;
   if (digits < MIN_DIGITS) return undefined;
-  if (to - from === 2 && signBefore(groups, from + 1) === '.' && size(groups, from) < MIN_DIGITS && size(groups, from + 1) <= 2) return undefined;
   let years = to - from > 1;
   for (let index = from; years && index < to; index += 1) years = isYear(wordAt(groups, index));
   if (years) return undefined;
   return text.charAt(begin) === '0' || /[()]/.test(text.slice(begin, last)) ? 'PHONE' : 'NUMBER';
+}
+
+const isPoint = (groups: Groups, index: number): boolean => signBefore(groups, index) === '.';
+const isBlank = (groups: Groups, index: number): boolean => /^[ \t]+$/.test(groups.text.slice(end(groups, index - 1), start(groups, index)));
+const hasPlus = (groups: Groups, index: number): boolean => /\+\(?$/.test(groups.text.slice(Math.max(0, start(groups, index) - 2), start(groups, index)));
+
+/** Whether a sequence is nothing but numbers with one decimal point each and blanks between them. `0501.234567` is not: no number begins so. */
+function areDecimals(groups: Groups, from: number, to: number): boolean {
+  if ((to - from) % 2 !== 0 || hasPlus(groups, from)) return false;
+  for (let index = from; index < to; index += 2) {
+    if (!isPoint(groups, index + 1) || (index > from && !isBlank(groups, index)) || (size(groups, index) > 1 && wordAt(groups, index).startsWith('0'))) return false;
+  }
+  return true;
+}
+
+/** `1 250 000.00`: thousands in groups of three, and a fraction of one or two digits. */
+function isAmount(groups: Groups, from: number, to: number): boolean {
+  if (to - from < 3 || !isPoint(groups, to - 1) || size(groups, to - 1) > 2 || size(groups, from) > 3 || hasPlus(groups, from) || wordAt(groups, from).startsWith('0')) return false;
+  for (let index = from + 1; index < to - 1; index += 1) if (size(groups, index) !== 3 || !isBlank(groups, index)) return false;
+  return true;
+}
+
+/** The seconds of a time and their fraction: `08:00:00.0000000`. */
+const isSeconds = (groups: Groups, index: number): boolean =>
+  size(groups, index) === 2 && index + 1 < groups.starts.length && isPoint(groups, index + 1) && /(?<!\d)\d\d:\d\d:$/.test(groups.text.slice(Math.max(0, start(groups, index) - 7), start(groups, index)));
+
+/** Decimals: the digits after the point do not count, because no phone or id has them. */
+function* decimalSpans(groups: Groups, from: number, to: number): Generator<Span> {
+  for (let index = from; index < to; index += 2) {
+    if (size(groups, index) >= MIN_DIGITS) yield { start: start(groups, index), end: end(groups, index + 1), kind: luhn(wordAt(groups, index)) ? 'CARD' : 'NUMBER' };
+  }
 }
 
 interface Segment {
@@ -147,7 +179,9 @@ function segmentsOf(check: CheckDigits, count: number): Segment[] {
 
 function* spansOf(groups: Groups, from: number, to: number): Generator<Span> {
   if (to === from) return;
+  if (areDecimals(groups, from, to)) return yield* decimalSpans(groups, from, to);
   const check = new CheckDigits(groups, from, to);
+  if (isAmount(groups, from, to) && check.digits(0, to - from - 1) < MIN_DIGITS) return;
   for (const segment of segmentsOf(check, to - from)) {
     const kind = segment.card ? 'CARD' : kindOf(groups, from + segment.from, from + segment.to, check.digits(segment.from, segment.to));
     if (kind) yield { start: start(groups, from + segment.from), end: end(groups, from + segment.to - 1), kind };
@@ -162,10 +196,11 @@ export function* numberSpans(text: string): Generator<Span> {
       yield* spansOf(groups, from, index);
       from = index;
     }
-    if (!isDate(groups, index)) continue;
+    const alone = isDate(groups, index) ? 3 : isSeconds(groups, index) ? 2 : 0;
+    if (alone === 0) continue;
     yield* spansOf(groups, from, index);
-    from = index + 3;
-    index += 2;
+    from = index + alone;
+    index += alone - 1;
   }
   yield* spansOf(groups, from, groups.starts.length);
 }

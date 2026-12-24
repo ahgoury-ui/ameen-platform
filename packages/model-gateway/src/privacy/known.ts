@@ -1,8 +1,8 @@
 /**
  * Finds a set of known values in a text, all of them in one pass, however many there are
  * (Aho–Corasick). Values and text are folded alike first, so case, accents, the kind of apostrophe
- * and the width of a space make no difference. A value in Latin letters or digits is found only as
- * whole words; in other scripts also inside a word, where articles and endings are attached.
+ * and the width of a space make no difference. A value is found only as whole words, except in
+ * scripts that put no space between words.
  */
 import { ErrorCodes } from '@ameen/kernel';
 import { fail } from '../common.js';
@@ -30,14 +30,24 @@ function lowered(text: string): string {
   return lower.length === text.length ? lower : text.replace(/[^\x00-\x7f]/g, (char) => (char.toLowerCase().length === 1 ? char.toLowerCase() : char));
 }
 
-/** Gives the characters one by one, with the edges of words, and every stretch of white space as one space. */
-function walk(folded: string, emit: (code: number, at: number) => void): void {
+/** Arabic words that are written together with the next one: "and", "so", "with", "to", "like". One of them, or two. */
+const JOINED_WORDS = [/^$/, /^[وفبلك]$/, /^[وف][بلك]$/];
+const LONGEST_JOINED = JOINED_WORDS.length - 1;
+const HAS_ARABIC = /\p{Script=Arabic}/u;
+
+/**
+ * Gives the characters one by one, with the edges of words, and every stretch of white space as one
+ * space. With `joined`, a word begins after that many letters of a joined word, where it has one.
+ */
+function walk(folded: string, emit: (code: number, at: number) => void, joined = 0): void {
   const text = lowered(folded);
-  let [inWord, inSpace] = [false, false];
+  let [inWord, inSpace, begins] = [false, false, 0];
   for (let at = 0; at < text.length; at += 1) {
     const code = text.charCodeAt(at);
     const word = isWord(code);
-    if (word !== inWord) emit(word ? WORD_BEGINS : WORD_ENDS, at);
+    if (word && !inWord) begins = joined > 0 && JOINED_WORDS[joined]?.test(text.slice(at, at + joined)) ? at + joined : at;
+    if (!word && inWord) emit(WORD_ENDS, at);
+    if (word && at === begins) emit(WORD_BEGINS, at);
     inWord = word;
     const space = code === 32 || (code >= 9 && code <= 13);
     if (!space) emit(code, at);
@@ -47,7 +57,9 @@ function walk(folded: string, emit: (code: number, at: number) => void): void {
   if (inWord) emit(WORD_ENDS, text.length);
 }
 
-const isBounded = (char: string | undefined): boolean => char !== undefined && /[\p{Script=Latin}\d]/u.test(char);
+/** Scripts without spaces between words, or, as Korean, with endings written on them. */
+const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}\p{Script=Tibetan}]/u;
+const isBounded = (char: string | undefined): boolean => char !== undefined && !UNSPACED.test(char);
 
 export class KnownValues {
   /** For each node: its only child, or -1 for none and -2 when `#more` has them. */
@@ -63,6 +75,7 @@ export class KnownValues {
   #fail: Int32Array | undefined;
   readonly #seen = new Set<string>();
   #chars = 0;
+  #arabic = false;
 
   get size(): number {
     return this.#seen.size;
@@ -96,7 +109,9 @@ export class KnownValues {
 
   add(value: string, kind: PersonalKind): void {
     const text = fold(value).text.trim();
-    if (text === '' || this.#seen.has(text)) return;
+    // One letter is part of too much else.
+    if ([...text].length < 2 || this.#seen.has(text)) return;
+    this.#arabic ||= HAS_ARABIC.test(text);
     this.#seen.add(text);
     this.#chars += text.length;
     if (this.#seen.size > MAX_KNOWN_VALUES || this.#chars > MAX_KNOWN_CHARS) throw fail(ErrorCodes.VALIDATION_FAILED, 'too_many_personal_values', { values: MAX_KNOWN_VALUES, characters: MAX_KNOWN_CHARS });
@@ -133,12 +148,17 @@ export class KnownValues {
     }
   }
 
-  /** Everywhere one of the values stands. Finds can overlap. */
-  spans(text: string): Span[] {
-    return this.#seen.size === 0 ? [] : readings(text).flatMap((reading) => this.#inFolded(reading));
+  /**
+   * Everywhere one of the values stands. Finds can overlap. With `joined`, an Arabic value is also
+   * found after "and", "to" and the like, which are written as one word with it.
+   */
+  spans(text: string, joined = false): Span[] {
+    if (this.#seen.size === 0) return [];
+    const longest = joined && this.#arabic && HAS_ARABIC.test(text) ? LONGEST_JOINED : 0;
+    return readings(text).flatMap((reading) => Array.from({ length: longest + 1 }, (_, letters) => this.#inFolded(reading, letters)).flat());
   }
 
-  #inFolded(folded: Folded): Span[] {
+  #inFolded(folded: Folded, joined: number): Span[] {
     const links = (this.#fail ??= this.#links());
     const places: number[] = [];
     const found: Span[] = [];
@@ -150,7 +170,7 @@ export class KnownValues {
       if (length === 0) return;
       const start = places[places.length - length] as number;
       found.push({ start: folded.origin(start), end: folded.end(code === WORD_ENDS ? at : at + 1), kind: this.#kind[node] as PersonalKind });
-    });
+    }, joined);
     return found;
   }
 }

@@ -7,6 +7,13 @@ import { FieldRules } from '../src/privacy/fields.js';
 import { Placeholders, StreamRestorer } from '../src/privacy/placeholders.js';
 import { fitsSchema, assertSupportedSchema } from '../src/schema.js';
 
+/** Runs work that would pause, without pausing. */
+function drained<T>(steps: Generator<number, T>): T {
+  for (;;) {
+    const step = steps.next();
+    if (step.done) return step.value;
+  }
+}
 const rules = new FieldRules();
 const room = (): { left: number } => ({ left: 1000 });
 const found = (text: string): string[] => detectPersonalData(text).map((span) => `${span.kind}:${text.slice(span.start, span.end)}`);
@@ -33,7 +40,14 @@ test('found', () => {
     ['AB1234567', 'ID:AB1234567'],
     ['my account is 12345', 'ACCOUNT:12345'],
     ['born on 24 December 1990', 'DATE:24 December 1990'],
-    ['1234567.891234', 'NUMBER:1234567.891234'],
+    // One point and nothing else is a decimal, and only what stands before the point counts.
+    ['123456789.50 and 4111111111111111.5', 'NUMBER:123456789.50', 'CARD:4111111111111111.5'],
+    ['+971.501234567, 0501.234567, 612.345.678', 'PHONE:971.501234567', 'PHONE:0501.234567', 'NUMBER:612.345.678'],
+    // Lists of short groups cannot be told from a phone number.
+    ['sizes 38 40 42 44 46', 'NUMBER:38 40 42 44 46'],
+    ['rooms 101 102 103', 'NUMBER:101 102 103'],
+    ['open 0900-1700 1000-1600', 'PHONE:0900-1700 1000-1600'],
+    ['1 250 000 000.00', 'NUMBER:1 250 000 000.00'],
     // Whatever the size of the groups, nine digits are a number that can identify someone.
     ['reach me on 612 345 678 after six', 'NUMBER:612 345 678'],
     ['971 501 234 567', 'NUMBER:971 501 234 567'],
@@ -59,13 +73,13 @@ test('found', () => {
 });
 
 test('left as it is', () => {
-  for (const text of ['on 2026-12-24 at 10:30', '24/12/2026 10:30', '2024, 2025, 2026, 2027', '4111, 1111, 1111, 1112', 'it costs 12,500.75', 'room 412 for 3 nights', '12345678.90', '3.14159', 'in 2024 2025 2026', 'version 1.2.3', 'item@home', 'a card for you', '']) assert.deepEqual(found(text), [], text);
+  for (const text of ['on 2026-12-24 at 10:30', '24/12/2026 10:30', '2024, 2025, 2026, 2027', '4111, 1111, 1111, 1112', 'it costs 12,500.75', 'room 412 for 3 nights', '12345678.90', '3.14159', '1234567.891234', '0.123456789', '0.30000000000000004', '250000.500', 'prices 12.50 13.75 9.99', '1 250 000.00', '100 + 200 + 300', 'between 50000 - 100000', '300 x 400 x 500 = 60000000', '2026-12-24T08:00:00.0000000Z', '2026-12-24T08:00:00.123456789-05:00', 'lat 25.2048493, lon 55.2707828', 'in 2024 2025 2026', 'version 1.2.3', 'item@home', 'a card for you', '']) assert.deepEqual(found(text), [], text);
 });
 
 test('one value has one placeholder, whatever is around it, and different values have different ones', () => {
   const a = new Anonymiser();
   assert.equal(a.text('a@x.example, b@x.example, a@x.example'), '[ANON_EMAIL_1], [ANON_EMAIL_2], [ANON_EMAIL_1]');
-  assert.deepEqual(a.json({ email: 'a@x.example', deep: [{ mail: 'b@x.example' }] }, rules), { email: '[ANON_EMAIL_1]', deep: [{ mail: '[ANON_EMAIL_2]' }] });
+  assert.deepEqual(drained(a.json({ email: 'a@x.example', deep: [{ mail: 'b@x.example' }] }, rules)), { email: '[ANON_EMAIL_1]', deep: [{ mail: '[ANON_EMAIL_2]' }] });
 });
 
 test('a placeholder the customer typed is not taken for one of ours', () => {
@@ -77,7 +91,7 @@ test('a placeholder the customer typed is not taken for one of ours', () => {
 
 test('a placeholder is known again in the forms models write it in, and a value keeps its type', () => {
   const a = new Anonymiser();
-  const sent = a.json({ phone: 971501234567, note: 'x@y.example' }, rules);
+  const sent = drained(a.json({ phone: 971501234567, note: 'x@y.example' }, rules));
   assert.deepEqual(a.placeholders.restoreJson(sent, room()), { phone: 971501234567, note: 'x@y.example' });
   for (const form of ['[anon_email_1]', 'ANON_EMAIL_1', '[ANON\\_EMAIL\\_1]']) assert.equal(a.placeholders.restoreText(`to ${form}.`, 1000)[0], 'to x@y.example.');
   assert.throws(() => a.placeholders.restoreJson({ to: '[ANON_EMAIL_2]' }, room()));

@@ -60,7 +60,7 @@ export function narrowed(most: TenantModelSettings, own: TenantModelSettings): T
   return {
     allowedRoutes: own.allowedRoutes === '*' ? allowed : allowed === '*' ? own.allowedRoutes : own.allowedRoutes.filter((id) => allowed.includes(id)),
     budgets: lowerBudgets(most.budgets, own.budgets),
-    ...given({ maxOutputTokens: least(most.maxOutputTokens, own.maxOutputTokens), maxOutputBytes: least(most.maxOutputBytes, own.maxOutputBytes), cache: own.cache ?? most.cache }),
+    ...given({ maxOutputTokens: least(most.maxOutputTokens, own.maxOutputTokens), maxOutputBytes: least(most.maxOutputBytes, own.maxOutputBytes), cache: most.cache === false ? false : (own.cache ?? most.cache) }),
     ...(tasks.length > 0 ? { taskOutputTokens: Object.fromEntries(tasks) } : {}),
     ...(fields.length > 0 ? { personalFields: fields } : {}),
   } as TenantModelSettings;

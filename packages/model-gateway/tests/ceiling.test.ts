@@ -27,6 +27,17 @@ test('of two limits the lower holds, period by period, for tokens and for cost',
   assert.deepEqual(await held(w), { allowedRoutes: ['large'], budgets: { timeZone: 'Asia/Dubai', daily: { tokens: 1000, cost: '2.50' }, monthly: { tokens: 70, cost: '9.5' } }, maxOutputTokens: 30 });
 });
 
+test('a tenant can switch the cache off, and not on against the operator', async () => {
+  const twice = async (operator: boolean | undefined, tenant: boolean | undefined): Promise<number> => {
+    const w = world({ config: configOf({ cache: { ttlMs: 60_000, tasks: ['compose'] }, defaults: { allowedRoutes: '*', budgets: 'unlimited', ...(operator === undefined ? {} : { cache: operator }) } }) });
+    if (tenant !== undefined) await put(w, { allowedRoutes: '*', budgets: 'unlimited', cache: tenant });
+    await w.ask();
+    await w.ask();
+    return w.net.sent.length;
+  };
+  assert.deepEqual([await twice(false, true), await twice(true, false), await twice(true, undefined), await twice(undefined, true), await twice(undefined, undefined)], [2, 2, 1, 1, 2]);
+});
+
 test('a tenant cannot begin a new day by changing its time zone', async () => {
   const w = world({ config: configOf({ defaults: { allowedRoutes: '*', budgets: { daily: { tokens: 3000 } } } }), answer: () => json(chat('Hi', { prompt_tokens: 150, completion_tokens: 2000 })) });
   await w.ask();

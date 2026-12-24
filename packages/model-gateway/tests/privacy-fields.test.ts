@@ -26,7 +26,7 @@ test('a field is personal when a word of its name says so, however it is written
   const names = [
     'name', 'first', 'last', 'displayName', 'username', 'full_name', 'customerName', 'BENEFICIARY_NAME', 'recipient', 'owner', 'contact', 'اسم',
     'city', 'street', 'addressLine1', 'zip', 'postcode', 'postalCode', 'tel', 'msisdn', 'phoneNumbers', 'eMail', 'accountNo', 'birthday', 'dob',
-    'passportNo', 'emiratesId', 'nationality', 'taxId', 'customer_number', 'beneficiaryname', 'homephonenumber',
+    'passportNo', 'emiratesId', 'nationality', 'taxId', 'customer_number', 'beneficiaryname', 'homephonenumber', 'houseNumber', 'nextOfKin', 'signature', 'birthplace',
   ];
   for (const name of names) assert.doesNotMatch(JSON.stringify(await sent({ found: { [name]: 'Qwertz' } })), /Qwertz/, name);
   assert.doesNotMatch(JSON.stringify(await sent({ customer: { name: NAME }, holders: [{ first: 'Omar' }], addresses: ['Palm Crescent'] })), /Zubaida|Omar|Palm/);
@@ -46,7 +46,7 @@ test('a tool result that is JSON text is read as JSON, and only what is replaced
   assert.doesNotMatch(w.net.wire(), /Zubaida|Khalifa/, 'the value is known in the whole call');
   const [content] = (w.net.bodies()[0]?.['messages'] as JsonObject[]).filter((message) => message['role'] === 'tool').map((message) => message['content']);
   assert.match(content as string, /^\{ "fullName" : "\[ANON_PERSON_\d\]", "rate":1\.50, {2}"big":0\.10, "note":"for \[ANON_PERSON_\d\]", "rows":\[\{"last":"\[ANON_PERSON_\d\]"\}\], "id":"\[ANON_NUMBER_\d\]" \}$/);
-  assert.equal(JSON.stringify(await sent('{"a":1e3,"b":1.5e12,"c":-0.0}')), '{"a":1000,"b":"[ANON_NUMBER_1]","c":0}');
+  assert.equal(JSON.stringify(await sent('{"a":1e3,"b":1.5e12,"c":-0.0}')), '{"a":1000,"b":1500000000000,"c":0}');
   // A number too long for the runtime comes back with all its digits.
   const args = '{"id":"[ANON_NUMBER_1]"}';
   const long = world({ answer: () => json({ choices: [{ finish_reason: 'tool_calls', message: { content: '', tool_calls: [{ function: { name: 'lookup', arguments: args } }] } }] }) });
@@ -67,8 +67,8 @@ test('operator, tenant and tool add fields; none of them takes away what another
   await w.ask(withResult({ iban: 'x-one', BENEFICIARY: 'x-two', beneficiaryName: 'x-three' }));
   assert.doesNotMatch(JSON.stringify(resultIn(w)), /x-/);
   // A plain field is still searched for what has the form of personal data.
-  const plain = await sent({ name: 'write to a@b.example' }, { tools: [tool] });
-  assert.match(JSON.stringify(plain), /\[ANON_EMAIL_1\]/);
+  const plain = await sent({ name: 'write to a@b.example', balance: { card: 4111111111111111, at: 1766563200123, held: 4111111111111112 } }, { tools: [tool] });
+  assert.match(JSON.stringify(plain), /\[ANON_EMAIL_1\]".*"card":"\[ANON_NUMBER_1\]","at":1766563200123,"held":4111111111111112/);
 });
 
 test('numbers and names in a schema do not refuse a call, and names that are personal are replaced alike and put back', async () => {
@@ -101,6 +101,10 @@ test('known values are met in any spelling of their letters, however long, and h
     await w.ask({ messages: [{ role: 'user', content: `>${text}<` }], personalValues: [value] });
     assert.match(JSON.stringify(w.net.bodies()[0]?.['messages']), />(ل)?\[ANON_PERSON_1\]</, value.slice(0, 20));
   }
+  // In Arabic a word such as "to" is written on the next one; an ending makes another word.
+  const arabic = world();
+  await arabic.ask({ messages: [{ role: 'user', content: '>قال علي وعليه لعلي وبعلي<' }], personalValues: ['علي'] });
+  assert.match(JSON.stringify(arabic.net.bodies()[0]?.['messages']), />قال \[ANON_PERSON_1\] وعليه ل\[ANON_PERSON_1\] وب\[ANON_PERSON_1\]</);
   // Only as whole words, so that a short name does not cut others in pieces.
   const w = world();
   await w.ask({ messages: [{ role: 'user', content: 'Ann annexed Joann' }], personalValues: ['Ann'] });

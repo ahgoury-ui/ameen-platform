@@ -10,13 +10,13 @@ const words = (text: string): string[] => text.split(' ').map((word) => fold(wor
 
 /** One of these words anywhere in the name of a field makes its value personal. */
 const PERSONAL: readonly (readonly [PersonalKind, string])[] = [
-  ['PERSON', 'name surname forename nickname username recipient payee payer cardholder holder contact owner spouse addressee signatory sender receiver nominee maiden اسم الاسم اسمه'],
+  ['PERSON', 'name surname forename nickname username recipient payee payer cardholder holder contact owner spouse addressee signatory sender receiver nominee maiden kin signature اسم الاسم اسمه'],
   ['ADDRESS', 'address street city town zip zipcode postcode postal apartment latitude longitude عنوان العنوان شارع الشارع مدينة المدينة'],
   ['PHONE', 'phone tel telephone mobile msisdn whatsapp fax cell cellphone هاتف الهاتف جوال الجوال موبايل'],
   ['EMAIL', 'email mail البريد الايميل'],
   ['ACCOUNT', 'account acct حساب الحساب'],
   ['ID', 'passport national nationality ssn nin emirates identity licence license iqama جواز هوية الهوية'],
-  ['DATE', 'birth birthday birthdate dob born الميلاد'],
+  ['DATE', 'birth birthday birthdate dob born birthplace الميلاد'],
   ['SECRET', 'password passcode pin cvv cvc otp'],
 ];
 const KINDS: ReadonlyMap<string, PersonalKind> = new Map(PERSONAL.flatMap(([kind, list]) => words(list).map((word) => [word, kind] as const)));
@@ -26,14 +26,17 @@ const AT_END: ReadonlySet<string> = new Set(words('first last middle given famil
 const PAIRS: readonly (readonly [PersonalKind, string, string])[] = [
   ['ID', 'id tax customer client citizen resident personal', 'number no num nr card id'],
   ['CARD', 'card', 'number no num nr'],
+  ['ADDRESS', 'house building', 'number no num nr'],
 ];
 /** With one of these, `name` is the name of a thing. */
 const THINGS: ReadonlySet<string> = new Set(words('product item file host domain event plan brand action tool field column table service category channel currency country store shop branch company organisation organization department team project role status type template campaign device app application room order package model queue locale language day month class'));
 /** A name that ends with one of these is about the value and does not hold it: `emailVerified`, `accountStatus`. */
 const ABOUT: ReadonlySet<string> = new Set(words('type status state count reason format currency balance limit total method channel preference preferred verified updated created enabled active at seen login length max min required valid'));
-const OTHER = words('number no num nr code line customer client user full date of id home work billing shipping delivery primary secondary legal personal tax card citizen resident on');
+const OTHER = words('number no num nr code line customer client user full date of id home work billing shipping delivery primary secondary legal personal tax card citizen resident on next kin house building');
 const VOCABULARY: ReadonlySet<string> = new Set([...KINDS.keys(), ...AT_END, ...THINGS, ...ABOUT, ...OTHER]);
 const MAX_GLUED = 48;
+/** With its plural. */
+const LONGEST_WORD = Math.max(...[...VOCABULARY].map((word) => word.length)) + 2;
 
 const singular = (word: string): string => (VOCABULARY.has(word) ? word : [word.slice(0, -1), word.slice(0, -2)].find((shorter, cut) => word.endsWith(['s', 'es'][cut] as string) && VOCABULARY.has(shorter)) ?? word);
 
@@ -42,9 +45,11 @@ function unglued(word: string): string[] {
   if (VOCABULARY.has(singular(word)) || word.length > MAX_GLUED) return [singular(word)];
   const best: (string[] | undefined)[] = [[]];
   for (let end = 1; end <= word.length; end += 1) {
-    for (let from = 0; from < end; from += 1) {
-      const [before, last] = [best[from], singular(word.slice(from, end))];
-      if (before && VOCABULARY.has(last) && (best[end]?.length ?? Infinity) > before.length + 1) best[end] = [...before, last];
+    for (let from = Math.max(0, end - LONGEST_WORD); from < end; from += 1) {
+      const before = best[from];
+      if (!before) continue;
+      const last = singular(word.slice(from, end));
+      if (VOCABULARY.has(last) && (best[end]?.length ?? Infinity) > before.length + 1) best[end] = [...before, last];
     }
   }
   // `payername`, `heirname`: the name of somebody, whoever that is.
@@ -69,6 +74,17 @@ function kindByName(list: readonly string[]): PersonalKind | undefined {
   return kinds.find((kind) => kind !== undefined && kind !== 'PERSON') ?? kinds.find((kind) => kind !== undefined) ?? (AT_END.has(last) ? 'PERSON' : undefined);
 }
 
+/** With one of these before `name`, it is the name of a person and of nothing else. */
+const PERSON_NAMES: ReadonlySet<string> = new Set(['full', 'first', 'last', 'middle', 'given', 'family']);
+
+/** Whether a field is a person's name, or an address, whatever it stands under. */
+function learnedBy(list: readonly string[], kind: PersonalKind | undefined): 'words' | 'whole' | undefined {
+  if (kind === 'ADDRESS') return list.includes('address') ? 'whole' : undefined;
+  if (kind !== 'PERSON') return undefined;
+  if (list.includes('surname') || list.includes('forename')) return 'words';
+  return list.some((word, index) => PERSON_NAMES.has(word) && list[index + 1] === 'name') ? 'words' : undefined;
+}
+
 /** Added and declared names are compared whole, without case and signs. */
 const same = (name: string): string => fold(name).text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 /** An object under one of these is a thing with a number, such as an account with its balance: only its number is personal. */
@@ -83,7 +99,18 @@ export interface FieldContext {
   readonly under?: PersonalKind;
   /** A tool declared that numbers here are not personal. */
   readonly plain?: boolean;
+  /** The value is looked for elsewhere in the call: as a whole, or each word of it as well. */
+  readonly learn?: 'words' | 'whole';
+  /** Somebody declared the field, so all that is below it is personal in the same way. */
+  readonly declared?: boolean;
 }
+/** What is known of one name. */
+interface Found {
+  readonly context?: FieldContext;
+  readonly plain: boolean;
+  readonly isNumber: boolean;
+}
+const MAX_REMEMBERED = 10_000;
 export const NO_CONTEXT: FieldContext = Object.freeze({});
 
 export interface DeclaredFields {
@@ -96,7 +123,8 @@ export class FieldRules {
   readonly #added: ReadonlySet<string>;
   readonly #declared: ReadonlySet<string>;
   readonly #plain: ReadonlySet<string>;
-  readonly #known = new Map<string, PersonalKind | undefined>();
+  /** By name of field. A call can have any number of different ones. */
+  readonly #known = new Map<string, Found>();
 
   /** `added` always holds. What a tool declares as plain is taken out of the built-in rule only. */
   constructor(added: readonly string[] = [], tool: DeclaredFields = {}) {
@@ -105,26 +133,28 @@ export class FieldRules {
     this.#plain = new Set((tool.plainFields ?? []).map(same));
   }
 
-  kindOf(name: string): PersonalKind | undefined {
-    if (this.#known.has(name)) return this.#known.get(name);
-    const [key, built] = [same(name), kindByName(wordsOf(name))];
-    const kind = this.#isAdded(key) ? (built ?? 'PERSON') : this.#plain.has(key) ? undefined : built;
-    this.#known.set(name, kind);
-    return kind;
-  }
-
-  #isAdded(key: string): boolean {
-    return this.#added.has(key) || this.#declared.has(key);
+  #find(name: string): Found {
+    const known = this.#known.get(name);
+    if (known) return known;
+    const [key, list] = [same(name), wordsOf(name)];
+    const [built, declared] = [kindByName(list), this.#added.has(key) || this.#declared.has(key)];
+    const plain = this.#plain.has(key) && !declared;
+    const kind = declared ? (built ?? 'PERSON') : built;
+    const learn = learnedBy(list, built) ?? (declared ? 'whole' : undefined);
+    const found: Found = { plain, isNumber: ITS_NUMBER.has(list.at(-1) ?? ''), ...(kind && !plain ? { context: { kind, ...(learn ? { learn } : {}), ...(declared ? { declared } : {}) } } : {}) };
+    if (this.#known.size >= MAX_REMEMBERED) this.#known.clear();
+    this.#known.set(name, found);
+    return found;
   }
 
   /** The context of a field inside an object that has a context of its own. */
   below(name: string, outer: FieldContext): FieldContext {
-    const key = same(name);
-    if (this.#plain.has(key) && !this.#isAdded(key)) return { plain: true };
-    const own = this.kindOf(name);
-    if (own) return { kind: own };
+    const { plain, context, isNumber } = this.#find(name);
+    if (plain) return { plain: true };
+    if (context) return context;
     const under = outer.under ?? (outer.kind && NUMBERED.has(outer.kind) ? outer.kind : undefined);
-    if (!under) return outer;
-    return ITS_NUMBER.has(wordsOf(name).at(-1) ?? '') ? { kind: under } : { under };
+    if (under) return isNumber ? { kind: under } : { under };
+    // The parts of an address or a contact are personal where they stand. Learned are only whole values.
+    return outer.learn && !outer.declared && outer.kind ? { kind: outer.kind } : outer;
   }
 }

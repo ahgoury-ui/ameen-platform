@@ -29,7 +29,13 @@ export interface AuditRecordRef {
 export interface AuditLedgerPort {
   /** Appends to the tenant's ledger. */
   append(scope: TenantScope, entry: AuditEntry): Promise<AuditRecordRef>;
-  /** Signs the receipt, appends it to the tenant's ledger and returns it. */
+  /**
+   * Signs the receipt, appends it to the tenant's ledger and returns it. A receipt is not refused
+   * for the form of a text: any string is taken. A text longer than 1024 UTF-16 units is stored,
+   * signed and returned as `ameen.text-digest-v1:sha-256:<digest of its JSON form>:<its length>`,
+   * and so is a text that itself starts with `ameen.text-digest-v1:`. The receipt that is returned
+   * is the one that is stored. The `id` is 1 to 256 well-formed characters.
+   */
   writeReceipt(scope: TenantScope, body: ReceiptBody): Promise<Receipt>;
   getReceipt(scope: TenantScope, receiptId: string): Promise<Receipt | undefined>;
   /** For events that have no tenant, such as a request with an unknown credential. */

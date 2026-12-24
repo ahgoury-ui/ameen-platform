@@ -234,3 +234,105 @@ test('when a purge removes a receipt, its index entry goes with it and the id is
   const reused = await f.ledger.writeReceipt(f.shop, { ...executedReceipt('rcp-old'), sessionId: 'sess-9' });
   assert.deepEqual(await f.ledger.getReceipt(f.shop, 'rcp-old'), reused);
 });
+
+const asked = (id: string, requestedActionId: string): ReceiptBody => {
+  const at = new Date(START).toISOString();
+  return {
+    id,
+    schemaVersion: 1,
+    tenantId: SHOP as TenantId,
+    actor: { kind: 'external_agent', id: '' },
+    sessionId: 'sess-1',
+    turnId: 'turn-1',
+    timings: { requestedAt: at, recordedAt: at, durationMs: 1 },
+    stage: 'resolution',
+    outcome: 'refused',
+    errorCode: ErrorCodes.NOT_FOUND,
+    requestedActionId,
+    argumentHash: cryptoRegistry.hash('sha-256', '{}'),
+  };
+};
+
+test('a receipt is never refused for the form of a text: empty, long or not well-formed, what was asked for is on record', async () => {
+  const f = await fixture();
+  const marker = (text: string): string => `ameen.text-digest-v1:sha-256:${cryptoRegistry.hash('sha-256', JSON.stringify(text)).value}:${text.length}`;
+  const looksReplaced = 'ameen.text-digest-v1:whatever';
+  // What a caller from outside can send as the id of an action, and what the receipt then states.
+  const cases: readonly (readonly [sent: string, stored: string])[] = [
+    ['', ''],
+    ['\ud800', '\ud800'],
+    ['a'.repeat(513), 'a'.repeat(513)],
+    ['a'.repeat(1024), 'a'.repeat(1024)],
+    ['a'.repeat(1025), marker('a'.repeat(1025))],
+    ['\udfff'.repeat(70_000), marker('\udfff'.repeat(70_000))],
+    [looksReplaced, marker(looksReplaced)],
+  ];
+  for (const [n, [sent, stored]] of cases.entries()) {
+    const receipt = await f.ledger.writeReceipt(f.shop, asked(`rcp-${n}`, sent));
+    assert.equal(receipt.requestedActionId, stored, `case ${n}`);
+    assert.deepEqual(await f.ledger.getReceipt(f.shop, `rcp-${n}`), receipt, `case ${n}`);
+    // The same request again is the same receipt, replaced text or not.
+    assert.deepEqual(await f.ledger.writeReceipt(f.shop, asked(`rcp-${n}`, sent)), receipt, `case ${n}`);
+  }
+  // An action that ran, with a long explanation from policy: it has its receipt.
+  const ran = executedReceipt('rcp-ran') as ReceiptBody & { policy: { reasons: { message: string }[] } };
+  (ran.policy.reasons[0] as { message: string }).message = 'm'.repeat(600);
+  assert.equal((await f.ledger.writeReceipt(f.shop, ran)).policy?.reasons[0].message, 'm'.repeat(600));
+  assert.equal((await f.ledger.read(f.shop)).records.length, cases.length + 1);
+  // What is stored verifies where it is and as an export, line for line.
+  assert.deepEqual((await f.ledger.verify(f.shop)).findings, []);
+  const lines = await exportText(f, f.shop);
+  assert.deepEqual(verifyLedgerExport(lines.join('\n'), { trustedKeys: f.keys }).findings, []);
+  assert.ok(lines.every((line) => line.length < 10_000), 'no line carries a long text: a signature is the longest part');
+  // The structure is still checked: a text is a text, an actor is of a known kind.
+  await rejectsWith(() => f.ledger.writeReceipt(f.shop, asked('rcp-x', 7 as never)), ErrorCodes.VALIDATION_FAILED);
+  await rejectsWith(() => f.ledger.writeReceipt(f.shop, { ...asked('rcp-x', 'a'), actor: { kind: 'robot' as never, id: 'x' } }), ErrorCodes.VALIDATION_FAILED);
+});
+
+test('an id that was claimed by a write that stored nothing is free for other content after a while, and never when a receipt is stored under it', async () => {
+  const f = await fixture();
+  f.storage.failNext = { call: 'events.append', error: new Error('the database is away') };
+  await assert.rejects(() => f.ledger.writeReceipt(f.shop, executedReceipt('rcp-1')));
+  // The same action reported again, with the timings of the new attempt.
+  const again = { ...executedReceipt('rcp-1'), timings: { requestedAt: new Date(START).toISOString(), recordedAt: new Date(START + 5).toISOString(), durationMs: 5 } } as ReceiptBody;
+  await rejectsWith(() => f.ledger.writeReceipt(f.shop, again), ErrorCodes.CONFLICT, 'at once: the first write may still be under way');
+  f.clock.advance(15 * 60_000 - 1);
+  await rejectsWith(() => f.ledger.writeReceipt(f.shop, again), ErrorCodes.CONFLICT, 'just before the claim is taken as abandoned');
+  f.clock.advance(1);
+  const receipt = await f.ledger.writeReceipt(f.shop, again);
+  assert.deepEqual(await f.ledger.getReceipt(f.shop, 'rcp-1'), receipt);
+  assert.equal(receipt.timings.durationMs, 5);
+  assert.deepEqual((await f.ledger.read(f.shop)).records.map((record) => record.kind), ['receipt']);
+
+  // A stored receipt keeps its id for good.
+  f.clock.advance(30 * DAY);
+  await rejectsWith(() => f.ledger.writeReceipt(f.shop, executedReceipt('rcp-1')), ErrorCodes.CONFLICT);
+  // So does one whose record is stored although its index entry never learned where.
+  const g = await fixture();
+  g.storage.intercept = (call) => {
+    if (call === 'kv.set' && g.stream().last === 1) g.storage.failNext = { call, error: new Error('the database is away') };
+  };
+  const first = await g.ledger.writeReceipt(g.shop, executedReceipt('rcp-2'));
+  g.storage.intercept = undefined;
+  g.clock.advance(30 * DAY);
+  await rejectsWith(() => g.ledger.writeReceipt(g.shop, { ...executedReceipt('rcp-2'), sessionId: 'sess-2' }), ErrorCodes.CONFLICT);
+  assert.deepEqual(await g.ledger.getReceipt(g.shop, 'rcp-2'), first);
+});
+
+test('a write that held its claim for long finds out that the id went to another content, and stores nothing', async () => {
+  const f = await fixture();
+  const other = await secondNode(f);
+  const slow = executedReceipt('rcp-1');
+  const quick = { ...executedReceipt('rcp-1'), sessionId: 'sess-2' } as ReceiptBody;
+  // The first write claims the id and then stalls, before it appends, for longer than a claim is honoured.
+  const stalled = interleave(f.storage, 1, async () => {
+    f.clock.advance(15 * 60_000);
+    await other.ledger.writeReceipt(f.shop, quick);
+  }, 'events.append');
+  // It only gets as far as the append when the signer is quick; here it is the append that is held up.
+  const outcome = await f.ledger.writeReceipt(f.shop, slow).then(() => 'stored', (error: unknown) => (error as { code?: string }).code);
+  assert.equal(stalled(), true);
+  assert.equal(outcome, ErrorCodes.CONFLICT);
+  assert.deepEqual((await f.ledger.read(f.shop)).records.map((record) => record.body['sessionId']), ['sess-2']);
+  assert.equal((await f.ledger.getReceipt(f.shop, 'rcp-1'))?.sessionId, 'sess-2');
+});

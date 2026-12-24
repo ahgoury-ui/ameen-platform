@@ -250,8 +250,17 @@ class Requests implements DataSubjectRequests {
     let at = version;
     // What a source erased is written down at once: when a later source fails, the next attempt still knows it.
     const progress = async (source: string, total: number): Promise<void> => {
-      current = { ...current, erasedSoFar: { ...current.erasedSoFar, [source]: total } };
-      at = (await this.#storage.documents.put(scope, REQUESTS, current.id, asJson(current), { ifVersion: at })).version;
+      for (let attempt = 1; ; attempt += 1) {
+        current = { ...current, erasedSoFar: { ...current.erasedSoFar, [source]: total } };
+        try {
+          at = (await this.#storage.documents.put(scope, REQUESTS, current.id, asJson(current), { ifVersion: at })).version;
+          return;
+        } catch (error) {
+          if (!isPlatformError(error) || error.code !== ErrorCodes.CONFLICT || attempt >= SAVE_ATTEMPTS) throw error;
+          // Someone changed the request meanwhile, by a note for one: the count goes onto the request as it is now.
+          ({ request: current, version: at } = await this.#load(scope, current.id));
+        }
+      }
     };
     try {
       return { sources: await eraseFrom(this.#sources, scope, request.subjectId, request.erasedSoFar ?? {}, progress), version: at };
@@ -267,6 +276,8 @@ class Requests implements DataSubjectRequests {
     this.#workable(loaded.request);
     const { type } = loaded.request;
     if (type === 'rectification' && summary === undefined) throw invalid('a rectification is completed with a summary of what was corrected');
+    // Recorded before anything is erased: when the ledger cannot be written, nothing is deleted without a record.
+    if (type === 'erasure') await this.#record(scope, 'dsr.fulfilment_started', actor, id, { type });
     let done: Carried;
     try {
       done = await this.#carryOut(scope, loaded);

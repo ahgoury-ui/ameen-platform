@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { cryptoRegistry, type JsonObject } from '@ameen/kernel';
+import { ErrorCodes, cryptoRegistry, isPlatformError, type JsonObject } from '@ameen/kernel';
 import { STATE_NAMESPACE, createLocalSigner, exportLine, purgeMessage, recordDigest, verifyChain, verifyLedgerExport, type LedgerRecord, type PurgeStatement } from '../src/index.js';
 import { HOTEL, SHOP, START, appendEntries, codesOf, entry, executedReceipt, exportText, fixture, forgeChain, recordsOf, replaceStored } from './helpers.js';
 
@@ -132,4 +132,15 @@ test('a signature that lacks an algorithm the verifier holds a key for is pointe
   const both = await fixture({ signer: createLocalSigner([classical.privateKey, quantum.privateKey]) });
   await appendEntries(both, both.shop, 2);
   assert.deepEqual(verifyLedgerExport(await exportText(both, both.shop), { trustedKeys: both.keys }).notices, []);
+});
+
+test('a signer with no Ed25519 key is refused when it is made: its own ledger would not verify', () => {
+  if (!cryptoRegistry.isAvailable('ml-dsa-65')) return;
+  const quantum = cryptoRegistry.generateSigningKeyPair('ml-dsa-65', { kid: 'k-1' });
+  const classical = cryptoRegistry.generateSigningKeyPair('ed25519', { kid: 'k-1' });
+  assert.throws(() => createLocalSigner([quantum.privateKey]), (error: unknown) => isPlatformError(error) && error.code === ErrorCodes.VALIDATION_FAILED && /Ed25519/.test(error.message));
+  // An earlier Ed25519 key does not sign anything new.
+  assert.throws(() => createLocalSigner([quantum.privateKey], { earlier: [cryptoRegistry.exportPublicKey(classical.publicKey)] }), (error: unknown) => isPlatformError(error));
+  createLocalSigner([classical.privateKey]);
+  createLocalSigner([quantum.privateKey, classical.privateKey]);
 });

@@ -17,7 +17,7 @@ Failing any of these is `integrity_failed`. Append, checkpoint, receipt, export 
 
 A purge, which is the one operation that removes records, checks more: the whole ledger must verify (decision 0012).
 
-`ledger.verify` reports instead of refusing. It compares the record at the witness's sequence (`witness_mismatch`), treats an end before the witness as `truncated`, and reports `unsigned_tail` when more records follow the last valid checkpoint than the writer ever leaves there.
+`ledger.verify` reports instead of refusing. It compares the record at the witness's sequence (`witness_mismatch`), treats an end before the witness as `truncated`, and reports `unsigned_tail` when more than 1000 records follow the last valid checkpoint, which is more than any limit lets a writer leave there. More than this node's own limit is a notice: nodes may be set differently (decision 0011).
 
 ## The witness never goes back
 
@@ -27,9 +27,11 @@ Readers take the witness first and the bounds second, because a writer stores th
 
 ## Where a refusal is recorded
 
-Not on the damaged ledger. When its end was cut, any append would reuse the sequences of the missing records and destroy the evidence; when it was rewritten, an entry on top would be a record on a forgery. So trust writes nothing to a ledger it has refused, and hands the refusal to `onIntegrityFailure(ledger, error)`. The composition root (WP09) must set it: it records the event on the platform's ledger, through `appendPlatform` under the platform scope, and raises the alert. Trust cannot do that itself, because a refusal usually happens inside a tenant's flow, where the kernel does not hand out the platform scope. The caller of the refused operation gets `integrity_failed` in any case, and `ledger.verify` goes on reporting the damage. Until the server wires the reporter, the refusal reaches only the caller; that is a gap to close in WP09, and the platform event log it needs is the one decision 0010 already asks of the store.
+Not on the damaged ledger. When its end was cut, any append would reuse the sequences of the missing records and destroy the evidence; when it was rewritten, an entry on top would be a record on a forgery. So trust writes nothing to a ledger it has refused, and hands the refusal to `onIntegrityFailure(ledger, error)`. The composition root (WP09) must set it: it records the event on the platform's ledger, through `appendPlatform` under the platform scope, and raises the alert.
 
-A retention run on a damaged ledger reports `failed: { ledger: 'integrity_failed' }` where it can still append its report, and rejects where it cannot.
+The reporter is called after the refused operation has let go of the ledger, and nothing waits for it. The first version awaited it while the ledger was held: a reporter that appended to the platform ledger, as this decision tells it to, then waited for the very call that waited for it whenever the platform ledger was the damaged one, and every later platform append in that process waited behind them. Now a reporter may append to any ledger, be slow, throw or never answer; the ledger is not affected. A refusal that the reporter runs into in its own work (its append to a damaged platform ledger) comes back to it as a rejected call and is not reported to it again, so reporting ends; the reporter should then alert by another route. Each refusal is reported, also while an earlier report is still running. Trust cannot do that itself, because a refusal usually happens inside a tenant's flow, where the kernel does not hand out the platform scope. The caller of the refused operation gets `integrity_failed` in any case, and `ledger.verify` goes on reporting the damage. Until the server wires the reporter, the refusal reaches only the caller; that is a gap to close in WP09, and the platform event log it needs is the one decision 0010 already asks of the store.
+
+A retention run and an erasure write an entry before they remove anything (decision 0012), so on a damaged ledger they reject at that entry and delete nothing.
 
 ## A signer that stops
 
@@ -41,7 +43,8 @@ Covered in decision 0011: at most `maxUnsigned` records follow the last checkpoi
 
 - cut the ledger back to any earlier genuine checkpoint: everything up to there verifies, and nothing says that more existed;
 - replace the records after the last genuine checkpoint they keep, up to `maxUnsigned` of them, or the whole ledger if it then has no more than `maxUnsigned` records and no checkpoint; a process that is still running and saw the real end refuses, a restarted one does not;
-- not more than that: stripping the checkpoints from a longer ledger is `unsigned_tail`, and no checkpoint, purge statement or receipt can be made without the signing key.
+- strip the checkpoints from a ledger of up to 1000 records and rewrite it: that is a notice when it is more than the node's `maxUnsigned`, and a finding only beyond 1000, because a healthy ledger written by a node with a larger limit looks the same (decision 0011);
+- not more than that: no checkpoint, purge statement or receipt can be made without the signing key.
 
 Decision 0010 said that `checkpointEvery` "bounds that window". That is true against someone who can only rewrite records; it is not true against someone who also removes the witness, for whom the window is everything since the checkpoint they choose to keep.
 
@@ -50,3 +53,12 @@ Decision 0010 said that `checkpointEvery` "bounds that window". That is true aga
 **What closes it** is an anchor outside the database that the database's writer cannot change: the latest checkpoint's sequence and hash published where someone else keeps it. Candidates in later packages: the platform's own ledger in another store or account (needs the platform event log, WP09), a key service that counts what it signs (WP16), or simply exports kept by the tenant, which is what `--min-sequence` on the offline verifier is for. Until then, an auditor who holds an earlier export can always tell: a later export must contain it.
 
 **No key revocation or validity period** (decision 0011): a stolen earlier key signs new records.
+
+## After damage: there is no recovery step yet
+
+This is the fail-closed choice, and it has a price that an operator must know:
+
+- **After real damage, every append for that tenant is refused, for good.** Entries, receipts, checkpoints, exports and purges all reject with `integrity_failed`. Actions that must be recorded can therefore not run for that tenant: one corrupted row of its ledger stops them all. Other tenants are not affected. Nothing in this package lifts the refusal: deleting the witness by hand is exactly what an attacker would do, and must not become the procedure.
+- **A restore to an earlier point looks like a cut.** After a database restore the ledger ends before the witness, or before what a running process saw. If the witness was restored with it, a restarted process continues from the restored end; a process that kept running refuses until it is restarted, because its own memory of the end is the only check a ledger without a witness has. Restart every node after a restore, and run `ledger.verify`.
+
+What is missing is a **signed recovery step**: a record, signed like a purge statement, that says from which record and hash the ledger is accepted again, what was found, and who approved it, so that a verifier accepts the ledger with the damage on record instead of without it. It belongs to **WP10 (control plane)**: it is an operator's decision about one tenant, it needs the two-person approval of WP04 and an interface to act through, and the record format and its check in the verifier are a small addition to this package that WP10 brings with it. WP16 (security) changes where the signing key is held, not who decides. Until then the recovery from real damage is a restore of the database from a backup that verifies.

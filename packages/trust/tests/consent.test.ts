@@ -197,3 +197,35 @@ test('a withdrawal does not overwrite consent that was given again in the meanti
   assert.ok(ran());
   assert.deepEqual(await f.consent.check(f.shop, ASK), { granted: true, version: 'v2', grantedAt: new Date(START).toISOString() }, 'the new consent stands');
 });
+
+test('a version that was in force never comes back, also when its own document never said so', async () => {
+  const f = await fixture();
+  const about = { purpose: ASK.purpose, actor: STAFF };
+  for (const version of ['v1', 'v2']) await f.consent.draftVersion(f.shop, { ...about, version, texts: TEXTS });
+  // The pointer is set and the write of the document fails: v1 is in force and still marked as a draft.
+  f.storage.failNext = { call: 'documents.put', error: new Error('the database is away') };
+  await assert.rejects(() => f.consent.activateVersion(f.shop, { ...about, version: 'v1' }));
+  await f.consent.grant(f.shop, { ...ASK, version: 'v1', locale: 'en', channel: 'web' });
+  assert.equal((await f.consent.check(f.shop, ASK)).granted, true);
+  await f.consent.activateVersion(f.shop, { ...about, version: 'v2' });
+  assert.equal((await f.consent.getVersion(f.shop, ASK.purpose, 'v1'))?.status, 'retired');
+  await rejectsWith(() => f.consent.activateVersion(f.shop, { ...about, version: 'v1' }), ErrorCodes.CONFLICT);
+  assert.deepEqual(await f.consent.check(f.shop, ASK), { granted: false, reason: 'outdated_version' });
+
+  // Also when the document of v1 could not be retired either: what was in force is known from the pointer.
+  const g = await fixture();
+  for (const version of ['v1', 'v2']) await g.consent.draftVersion(g.shop, { ...about, version, texts: TEXTS });
+  g.storage.failNext = { call: 'documents.put', error: new Error('the database is away') };
+  await assert.rejects(() => g.consent.activateVersion(g.shop, { ...about, version: 'v1' }));
+  await g.consent.grant(g.shop, { ...ASK, version: 'v1', locale: 'en', channel: 'web' });
+  let puts = 0;
+  g.storage.intercept = (call) => {
+    if (call === 'documents.put' && (puts += 1) === 2) g.storage.failNext = { call, error: new Error('the database is away') };
+  };
+  await assert.rejects(() => g.consent.activateVersion(g.shop, { ...about, version: 'v2' }));
+  g.storage.intercept = undefined;
+  assert.equal((await g.consent.getVersion(g.shop, ASK.purpose, 'v1'))?.status, 'draft');
+  await rejectsWith(() => g.consent.activateVersion(g.shop, { ...about, version: 'v1' }), ErrorCodes.CONFLICT);
+  assert.equal((await g.consent.getVersion(g.shop, ASK.purpose, 'v1'))?.status, 'retired', 'the refusal completes what was left undone');
+  assert.deepEqual(await g.consent.check(g.shop, ASK), { granted: false, reason: 'outdated_version' });
+});

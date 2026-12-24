@@ -49,7 +49,7 @@ test('a run removes what each rule says is too old, reports it on the ledger, an
   assert.equal(await f.storage.jobs.get(f.shop, done), undefined);
   assert.equal((await f.storage.jobs.get(f.shop, waiting))?.status, 'queued', 'an unfinished job is never removed');
   const { records } = await f.ledger.read(f.shop);
-  assert.deepEqual(records.map((record) => record.body['type'] ?? record.kind), ['policy.rules.changed', 'policy.rules.changed', 'purge', 'checkpoint', 'retention.purged']);
+  assert.deepEqual(records.map((record) => record.body['type'] ?? record.kind), ['policy.rules.changed', 'policy.rules.changed', 'retention.started', 'purge', 'checkpoint', 'retention.purged']);
   assert.deepEqual(records.at(-1)?.body['data'], { scheduleVersion: 1, removed: { sessions: 7, jobs: 1, ledger: 5 }, failed: {} });
   assert.deepEqual((await f.ledger.verify(f.shop)).findings, []);
   assert.deepEqual(verifyLedgerExport(await exportText(f, f.shop), { trustedKeys: f.keys }).findings, []);

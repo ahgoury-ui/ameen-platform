@@ -3,6 +3,7 @@
  * is the record's sequence. Two writers never fork a chain: every append names the sequence it
  * continues from, the store refuses all but one, and the others link again from the new end.
  */
+import { AsyncLocalStorage } from 'node:async_hooks';
 import {
   ErrorCodes,
   PlatformError,
@@ -91,7 +92,12 @@ export interface ChainSettings {
   readonly onCheckpointFailure: (ledger: string, error: unknown) => void;
   /** Told when a ledger was refused because what is stored is not what was written. Nothing is written to that ledger. */
   readonly onIntegrityFailure: (ledger: string, error: PlatformError) => void | Promise<void>;
+  /** Waits before attempt number `attempt` (1 and up) of an append that lost to another writer. */
+  readonly pause: (attempt: number) => Promise<void>;
 }
+
+/** Set while a reporter of integrity failures runs, and in everything it starts. */
+const reporting = new AsyncLocalStorage<true>();
 
 const MAX_ATTEMPTS = 12;
 
@@ -146,14 +152,18 @@ export class ChainWriter {
     return run;
   }
 
-  /** Hands a refusal for damage to whoever watches for it. A reporter that fails does not hide the refusal. */
-  async report(ledger: string, error: unknown): Promise<void> {
-    if (!isPlatformError(error) || error.code !== ErrorCodes.INTEGRITY_FAILED) return;
-    try {
-      await this.#settings.onIntegrityFailure(ledger, error);
-    } catch {
-      // The caller still gets the refusal itself.
-    }
+  /**
+   * Hands a refusal for damage to whoever watches for it. The reporter is called once the work
+   * that holds this ledger has let go of it, and nobody waits for it: it may itself append to a
+   * ledger, be slow, fail or never answer. A refusal the reporter runs into in its own work goes
+   * back to it as a rejection and is not reported to it again, so reporting ends.
+   */
+  report(ledger: string, error: unknown): void {
+    if (!isPlatformError(error) || error.code !== ErrorCodes.INTEGRITY_FAILED || reporting.getStore()) return;
+    const released = this.#queues.get(ledger) ?? Promise.resolve();
+    const tell = (): Promise<void> => reporting.run(true, async () => void (await this.#settings.onIntegrityFailure(ledger, error)));
+    // The caller still gets the refusal itself, whatever the reporter does.
+    void released.then(tell).catch(() => undefined);
   }
 
   /** Throws unless the record at `position` is still the one that was there. A record that a purge removed is not looked for. */
@@ -222,7 +232,7 @@ export class ChainWriter {
     try {
       return this.#remember(target.ledger, await this.#loadHead(target));
     } catch (error) {
-      await this.report(target.ledger, error);
+      this.report(target.ledger, error);
       throw error;
     }
   }
@@ -271,8 +281,10 @@ export class ChainWriter {
    */
   async write(target: Target, steps: readonly Step[], options: { readonly guard?: boolean } = {}): Promise<LedgerRecord[]> {
     const { ledger, log } = target;
-    const { maxUnsigned, onCheckpointFailure } = this.#settings;
+    const { maxUnsigned, onCheckpointFailure, pause } = this.#settings;
     for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
+      // Writers that collide do not all come back at the same moment.
+      if (attempt > 0) await pause(attempt);
       const head = await this.head(target);
       const forced = options.guard === true && maxUnsigned > 0 && head.sinceCheckpoint + steps.length > maxUnsigned;
       const records = await this.#link(ledger, head, steps, forced);

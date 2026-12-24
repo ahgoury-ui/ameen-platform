@@ -117,6 +117,7 @@ function checkTexts(texts: LocalizedText): LocalizedText {
 }
 
 type Stored<T> = { readonly id: string; readonly version: number; readonly value: T };
+type Pointer = { version: string; earlier?: string[] };
 
 class Consents implements ConsentRegister {
   readonly #storage: StoragePort;
@@ -145,8 +146,9 @@ class Consents implements ConsentRegister {
     return asJson(subjectDigest(this.#crypto, tenantIdOf(scope), subjectId));
   }
 
-  #active(scope: TenantScope, purpose: string): Promise<{ readonly value: { version: string }; readonly version: number } | undefined> {
-    return this.#storage.kv.get<{ version: string }>(scope, CONSENT_ACTIVE, purpose);
+  /** The pointer of a purpose: the version in force, and every version that was in force before it. */
+  #active(scope: TenantScope, purpose: string): Promise<{ readonly value: Pointer; readonly version: number } | undefined> {
+    return this.#storage.kv.get<Pointer>(scope, CONSENT_ACTIVE, purpose);
   }
 
   async #given(scope: TenantScope, purpose: string, subjectId: string): Promise<Stored<ConsentRecord> | undefined> {
@@ -210,9 +212,10 @@ class Consents implements ConsentRegister {
     const draft = stored.value as unknown as ConsentVersion;
     const pointer = await this.#active(scope, draft.purpose);
     const inForce = pointer?.value.version === draft.version;
-    if (draft.status === 'active' && !inForce) {
-      // Marked as in force, but the pointer names another version: the activation of that one stopped before it retired this one.
-      if (pointer) await this.#retireOthers(scope, draft.purpose, versionKey(draft.purpose, pointer.value.version));
+    const earlier = [...(pointer?.value.earlier ?? [])];
+    if (!inForce && (draft.status === 'active' || earlier.includes(draft.version))) {
+      // It was in force and another version is now, whatever its document says: an activation stopped before the documents followed.
+      if (pointer) await this.#retireOthers(scope, draft.purpose, versionKey(draft.purpose, pointer.value.version), earlier);
       throw new PlatformError(ErrorCodes.CONFLICT, 'a retired consent version cannot be put in force again');
     }
     if (draft.status === 'retired') throw new PlatformError(ErrorCodes.CONFLICT, 'a retired consent version cannot be put in force again');
@@ -220,21 +223,30 @@ class Consents implements ConsentRegister {
       const previous = pointer?.value.version ?? null;
       await this.#record(scope, 'consent.version.activated', actor, draft.purpose, { version: draft.version, textHash: asJson(draft.textHash), previous });
       // The pointer decides which version is in force, and of two activations at once it lets one through.
-      await kv.set(scope, CONSENT_ACTIVE, draft.purpose, { version: draft.version }, { ifVersion: pointer?.version ?? 0 });
+      // It also keeps which versions were in force before: that, not the state of a document, decides what is retired.
+      if (pointer) earlier.push(pointer.value.version);
+      await kv.set(scope, CONSENT_ACTIVE, draft.purpose, { version: draft.version, earlier }, { ifVersion: pointer?.version ?? 0 });
     }
     // The documents follow the pointer. Repeating the activation completes whatever an earlier attempt left undone.
     const active: ConsentVersion = draft.status === 'active' ? draft : { ...draft, status: 'active', activatedAt: this.#now() };
     if (draft.status !== 'active') await documents.put(scope, CONSENT_VERSIONS, key, asJson(active), { ifVersion: stored.version });
-    await this.#retireOthers(scope, draft.purpose, key);
+    await this.#retireOthers(scope, draft.purpose, key, earlier);
     return active;
   }
 
-  /** Retires every version of the purpose that is still marked as in force, except `keep`: normally one, more after an activation that stopped half way. */
-  async #retireOthers(scope: TenantScope, purpose: string, keep: string): Promise<void> {
+  /**
+   * Retires every version of the purpose that was in force before, and any that is still marked as
+   * in force, except `keep`. A version that was in force while its document still said draft,
+   * because its activation stopped half way, is retired like the others.
+   */
+  async #retireOthers(scope: TenantScope, purpose: string, keep: string, earlier: readonly string[]): Promise<void> {
     const { documents } = this.#storage;
     const marked = await documents.query(scope, CONSENT_VERSIONS, { where: { purpose, status: 'active' }, limit: 100 });
-    for (const other of marked.items) {
-      if (other.id !== keep) await documents.put(scope, CONSENT_VERSIONS, other.id, { ...other.value, status: 'retired', retiredAt: this.#now() });
+    const ids = new Set([...marked.items.map((item) => item.id), ...earlier.map((version) => versionKey(purpose, version))]);
+    ids.delete(keep);
+    for (const id of ids) {
+      const other = await documents.get(scope, CONSENT_VERSIONS, id);
+      if (other && other.value['status'] !== 'retired') await documents.put(scope, CONSENT_VERSIONS, id, { ...other.value, status: 'retired', retiredAt: this.#now() });
     }
   }
 

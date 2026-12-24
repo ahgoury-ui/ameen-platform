@@ -2,7 +2,7 @@
 import { ErrorCodes, PlatformError, type ActorKind, type ActorRef, type AuditEntry, type IsoTimestamp, type JsonObject } from '@ameen/kernel';
 import { isPlainRecord } from './format.js';
 
-const ACTOR_KINDS: readonly ActorKind[] = ['customer', 'staff', 'agent', 'external_agent', 'service', 'system'];
+export const ACTOR_KINDS: readonly ActorKind[] = ['customer', 'staff', 'agent', 'external_agent', 'service', 'system'];
 const TYPE_PATTERN = /^[a-z][a-z0-9_]*(\.[a-z0-9_]+){0,7}$/;
 const NAME_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 const ISO_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?(Z|[+-]\d{2}:\d{2})$/;

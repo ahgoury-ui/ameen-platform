@@ -49,7 +49,8 @@ export async function fixture(overrides: Partial<TrustOptions> & { storage?: Fak
   const signer = overrides.signer ?? createLocalSigner(signingKeys());
   let n = 0;
   const ids = createIdGenerator({ clock, randomBytes: (length) => new Uint8Array(length).fill((n += 1)) });
-  const trust = createTrust({ checkpointEvery: 0, platformLog, ids, ...overrides, storage, clock, signer });
+  // No waiting between attempts to append: the tests decide the order of things themselves.
+  const trust = createTrust({ checkpointEvery: 0, platformLog, ids, pause: async () => undefined, ...overrides, storage, clock, signer });
   return {
     ...trust,
     storage,
@@ -185,3 +186,20 @@ export function replaceStored(stream: StoredStream, records: readonly LedgerReco
 }
 
 export const codesOf = (result: { findings: readonly { code: string }[] }): string[] => [...new Set(result.findings.map((finding) => finding.code))].sort();
+
+const nextTurn = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+
+/** Lets everything that is pending run for a while: many turns of the event loop, no clock. */
+export async function turns(count = 100): Promise<void> {
+  for (let n = 0; n < count; n += 1) await nextTurn();
+}
+
+/** The outcome of a call that must not hang: fails when it has not settled after many turns of the event loop. */
+export async function within<T>(promise: Promise<T>, label = 'the call'): Promise<T> {
+  let settled = false;
+  const watched = promise.finally(() => (settled = true));
+  watched.catch(() => undefined);
+  for (let n = 0; n < 1000 && !settled; n += 1) await nextTurn();
+  assert.ok(settled, `${label} is still pending: something waits for something that waits for it`);
+  return watched;
+}

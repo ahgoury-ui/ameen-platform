@@ -3,7 +3,7 @@
  * accounts for a start after record 1, every signature, and the checkpoint remembered beside the
  * stream. The ledger's own `verify` and the purge both use it.
  */
-import { ErrorCodes, PlatformError, isPlatformError, type CryptoRegistry, type PublicKeyRecord, type SignatureAlgorithm } from '@ameen/kernel';
+import { ErrorCodes, PlatformError, isPlatformError, type CryptoRegistry, type Digest, type PublicKeyRecord, type SignatureAlgorithm } from '@ameen/kernel';
 import { snapshot, type Target, type Witness } from './chain.js';
 import type { LedgerSigner } from './signer.js';
 import { ChainVerifier, type Finding, type LedgerVerification } from './verify.js';
@@ -35,7 +35,13 @@ async function look(target: Target): Promise<{ last: number; firstRetained: numb
   }
 }
 
-export async function verifyStored(target: Target, deps: StoredDeps, options: LedgerVerifyOptions = {}): Promise<LedgerVerification> {
+/** A verification, and the hash of the last record it read: what a later look at the ledger continues from. */
+export interface VerifiedLedger {
+  readonly result: LedgerVerification;
+  readonly end: Digest | undefined;
+}
+
+export async function verifyStored(target: Target, deps: StoredDeps, options: LedgerVerifyOptions = {}): Promise<VerifiedLedger> {
   const { ledger, log } = target;
   const trustedKeys = options.trustedKeys ?? (await deps.signer.publicKeys());
   for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
@@ -59,7 +65,7 @@ export async function verifyStored(target: Target, deps: StoredDeps, options: Le
     // A purge by another writer removed records while they were read: what was read is not one state of the ledger.
     if ((await log.bounds()).firstRetained !== firstRetained) continue;
     const result = verifier.finish();
-    return unreadable ? { ...result, ok: false, findings: [unreadable, ...result.findings] } : result;
+    return { result: unreadable ? { ...result, ok: false, findings: [unreadable, ...result.findings] } : result, end: verifier.end };
   }
   throw new PlatformError(ErrorCodes.CONFLICT, 'the ledger kept changing while it was checked; check it again');
 }

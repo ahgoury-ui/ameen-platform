@@ -131,6 +131,9 @@ class RetentionRuns implements Retention {
     const now = this.#clock.now();
     const removed: Record<string, number> = {};
     const failed: Record<string, string> = {};
+    // Recorded before anything is removed: when the ledger cannot be written, nothing is deleted without a record.
+    const starting = { scheduleVersion: schedule.version, rules: schedule.rules };
+    await this.#ledger.append(scope, { type: 'retention.started', actor: SYSTEM, subject: 'retention:schedule', data: starting, occurredAt: isoTimestamp(this.#clock) });
     for (const [name, target] of this.#targets) {
       const days = schedule.rules[name];
       if (days === undefined) continue;

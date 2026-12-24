@@ -32,13 +32,18 @@ export interface LocalSignerOptions {
 }
 
 /**
- * A signer whose keys are in this process. With one key it makes a plain signature; with several
- * (one per algorithm, such as Ed25519 and ML-DSA-65) a composite one.
+ * A signer whose keys are in this process. With one key, an Ed25519 key, it makes a plain
+ * signature; with several (one per algorithm: Ed25519 and ML-DSA-65) a composite one. A signer
+ * without an Ed25519 key is refused: see decision 0011.
  */
 export function createLocalSigner(keys: readonly SigningKey[], options: LocalSignerOptions = {}): LedgerSigner {
   const crypto = options.crypto ?? cryptoRegistry;
   if (!Array.isArray(keys) || keys.length === 0) throw new PlatformError(ErrorCodes.VALIDATION_FAILED, 'a signer needs at least one signing key');
   const own = (keys as readonly SigningKey[]).map((key) => crypto.exportPublicKey(crypto.publicKeyOf(key)));
+  // Verification asks for an Ed25519 signature unless told otherwise: without one this signer's own ledger would not verify.
+  if (!own.some((key) => key.alg === 'ed25519')) {
+    throw new PlatformError(ErrorCodes.VALIDATION_FAILED, 'a ledger signer needs an Ed25519 key; an ML-DSA-65 key is used together with it, not alone');
+  }
   const published = Object.freeze([...own, ...(options.earlier ?? [])]);
   const [single] = keys as readonly SigningKey[];
   return Object.freeze({

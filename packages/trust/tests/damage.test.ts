@@ -161,17 +161,73 @@ test('a ledger whose records are relinked but not signed again is not purged: a 
   assert.equal(f.stream().events.length, 7);
 });
 
-test('more records after the last checkpoint than the writer allows is a finding; an untouched ledger never has that many', async () => {
+test('more records after the last checkpoint than any writer allows is a finding, more than this node allows a notice; an untouched ledger has neither', async () => {
   const f = await fixture({ checkpointEvery: 3 });
   for (let n = 1; n <= 20; n += 1) {
     await f.ledger.append(f.shop, entry(n));
-    assert.deepEqual((await f.ledger.verify(f.shop)).findings, [], `an untouched ledger of ${n} entries`);
+    const untouched = await f.ledger.verify(f.shop);
+    assert.deepEqual([untouched.findings, untouched.notices], [[], []], `an untouched ledger of ${n} entries`);
   }
   // The checkpoints stripped and the witness deleted: all that is left to see is that nothing is signed.
   const entries = (await f.ledger.read(f.shop)).records.filter((record) => record.kind === 'entry');
   replaceStored(f.stream(), forgeChain(LEDGER, entries.map((record) => ({ body: record.body }))));
   f.storage.partition(SHOP).kv.delete(`${STATE_NAMESPACE}\u0000ledger.checkpoint`);
-  assert.deepEqual(codesOf(await (await secondNode(f, { checkpointEvery: 3 })).ledger.verify(f.shop)), ['unsigned_tail']);
+  // Twenty unsigned records: a node with a larger limit could have written them, so it is pointed out and no more.
+  const stripped = await (await secondNode(f, { checkpointEvery: 3 })).ledger.verify(f.shop);
+  assert.deepEqual([stripped.ok, stripped.findings], [true, []]);
+  assert.match(stripped.notices.join(), /20 records follow the last valid checkpoint, more than the 6 this node allows/);
+  // No limit lets a writer go beyond a thousand.
+  for (const [count, codes] of [[1000, []], [1001, ['unsigned_tail']]] as const) {
+    replaceStored(f.stream(), forgeChain(LEDGER, forgedEntries(count)));
+    assert.deepEqual(codesOf(await (await secondNode(f, { checkpointEvery: 3 })).ledger.verify(f.shop)), codes, `${count} unsigned records`);
+  }
+});
+
+test('a node with a lower limit than the one that wrote the ledger raises no alarm: it can check it, purge it and go on writing', async () => {
+  for (const [wrote, count] of [[100, 50], [0, 30]] as const) {
+    const f = await fixture({ checkpointEvery: wrote });
+    await appendEntries(f, f.shop, count);
+    const g = await secondNode(f, { checkpointEvery: 10 });
+    const seen = await g.ledger.verify(f.shop);
+    assert.deepEqual([seen.ok, seen.findings], [true, []], `written with ${wrote}`);
+    assert.match(seen.notices.join(), new RegExp(`${count} records follow the last valid checkpoint, more than the 20 this node allows`));
+    f.clock.advance(2 * DAY);
+    assert.deepEqual(await g.ledger.purge(f.shop, { before: iso(START + DAY) }), { removed: count, through: count });
+    // The next record written here comes with a checkpoint, and then there is nothing left to point out.
+    await g.ledger.append(f.shop, entry(99));
+    const after = await g.ledger.verify(f.shop);
+    assert.deepEqual([after.ok, after.findings, after.notices], [true, [], []]);
+  }
+});
+
+test('on a damaged ledger nothing is deleted without a record: retention and erasure refuse before they remove anything', async () => {
+  let left = 3;
+  const orders = { name: 'orders', collect: async () => [], erase: async () => { const erased = left; left = 0; return erased; } };
+  const f = await fixture({ sources: [orders] });
+  await f.retention.setSchedule(f.shop, { requests: 1 }, STAFF);
+  const closed = await f.requests.open(f.shop, { subjectId: 'cust-7', type: 'access', channel: 'web', actor: STAFF });
+  await f.requests.fulfil(f.shop, closed.id, { actor: STAFF });
+  const erasure = await f.requests.open(f.shop, { subjectId: 'cust-8', type: 'erasure', channel: 'web', actor: STAFF });
+  await f.ledger.checkpoint(f.shop);
+  f.clock.advance(3 * DAY);
+  const stream = f.stream();
+  stream.events.splice(2);
+  stream.last = 2;
+  const restarted = await secondNode(f, { sources: [orders] });
+  await rejectsWith(() => restarted.retention.run(f.shop), ErrorCodes.INTEGRITY_FAILED, 'retention');
+  assert.ok(await restarted.requests.get(f.shop, closed.id), 'the closed request is still there');
+  await rejectsWith(() => restarted.requests.fulfil(f.shop, erasure.id, { actor: STAFF }), ErrorCodes.INTEGRITY_FAILED, 'erasure');
+  assert.equal(left, 3, 'nothing was erased');
+  assert.equal(stream.events.length, 2);
+
+  // On a sound ledger the same work is on record before it is done.
+  const sound = await fixture({ sources: [orders] });
+  await sound.retention.setSchedule(sound.shop, { requests: 1 }, STAFF);
+  const asked = await sound.requests.open(sound.shop, { subjectId: 'cust-8', type: 'erasure', channel: 'web', actor: STAFF });
+  await sound.requests.fulfil(sound.shop, asked.id, { actor: STAFF });
+  await sound.retention.run(sound.shop);
+  const types = (await sound.ledger.read(sound.shop)).records.map((record) => record.body['type']);
+  assert.deepEqual(types, ['retention.schedule.changed', 'dsr.opened', 'dsr.fulfilment_started', 'dsr.completed', 'retention.started', 'retention.purged']);
 });
 
 test('a signer that stops is not silent: failures are reported, and after the limit of unsigned records appends are refused until it signs again', async () => {

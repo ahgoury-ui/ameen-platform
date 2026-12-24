@@ -4,8 +4,8 @@
  * ledger cannot erase a single record, so a field outside the contract (the raw arguments of an
  * action, say) would stay for as long as the ledger is kept.
  */
-import { ErrorCodes, PlatformError, type ReceiptBody } from '@ameen/kernel';
-import { checkActor, checkText, checkTime, invalid } from './checks.js';
+import { ErrorCodes, PlatformError, type ActorKind, type CryptoRegistry, type JsonObject, type JsonValue, type ReceiptBody } from '@ameen/kernel';
+import { ACTOR_KINDS, checkText, checkTime, invalid } from './checks.js';
 import { isPlainRecord } from './format.js';
 
 type Fields = Record<string, unknown>;
@@ -58,7 +58,17 @@ function exact(value: unknown, label: string, required: readonly string[], optio
   return value;
 }
 
-const text: Check = (value, label) => void checkText(value, label, 512);
+/**
+ * A text is any string the kernel contract allows: empty, long, or not well-formed. Some of them
+ * come from outside (the action id as it was asked for), and a receipt of something that happened
+ * is never refused for the form of a text. How long it may be stored is `boundTexts`' concern.
+ */
+const text: Check = (value, label) => {
+  if (typeof value !== 'string') throw invalid(`${label} must be a text`);
+};
+const actorKind: Check = (value, label) => {
+  if (!ACTOR_KINDS.includes(value as ActorKind)) throw invalid(`${label} must be a kind of actor`);
+};
 const time: Check = (value, label) => void checkTime(value, label);
 
 const digest: Check = (value, label) => {
@@ -69,7 +79,7 @@ const digest: Check = (value, label) => {
 
 const actor: Check = (value, label) => {
   const fields = exact(value, label, ['kind', 'id'], ['onBehalfOf']);
-  text(fields['kind'], `${label} kind`);
+  actorKind(fields['kind'], `${label} kind`);
   text(fields['id'], `${label} id`);
   if (fields['onBehalfOf'] !== undefined) actor(exact(fields['onBehalfOf'], `${label} principal`, ['kind', 'id']), `${label} principal`);
 };
@@ -141,9 +151,31 @@ export function checkReceiptBody(body: ReceiptBody, tenantId: string): string {
   if (fields['signature'] !== undefined) throw invalid('a receipt body is unsigned; the ledger signs it');
   const shape = SHAPES[`${String(fields['stage'])}/${String(fields['outcome'])}`];
   if (!shape) throw invalid('unknown receipt stage or outcome');
-  checkActor(fields['actor']);
   exact(fields, 'a receipt', [...BASE, ...shape.required], [...BASE_OPTIONAL, ...(shape.optional ?? [])]);
   for (const key of present(fields)) CHECKS[key]?.(fields[key], `the receipt's ${key}`);
   checkDecision(fields, shape);
+  // The id is the key the receipt is stored and found under, and the writer's own choice.
   return checkText(fields['id'], 'receipt id');
+}
+
+/** The longest text a receipt stores as it is, in UTF-16 units. */
+export const MAX_RECEIPT_TEXT = 1024;
+/** How a text starts that stands for another: `<prefix><hash algorithm>:<digest>:<length of the text in UTF-16 units>`. */
+export const TEXT_DIGEST_PREFIX = 'ameen.text-digest-v1:';
+
+/**
+ * The body with every text within the bound. A text longer than `MAX_RECEIPT_TEXT` is replaced by
+ * the digest of its JSON form and its length, so a receipt stays small whatever was asked; a text
+ * that itself starts like such a replacement is replaced too, so that a replacement is never
+ * mistaken for what a caller sent. Whoever holds the text can compute the digest and compare.
+ */
+export function boundTexts<T extends JsonValue>(crypto: CryptoRegistry, value: T): T {
+  if (typeof value === 'string') {
+    if (value.length <= MAX_RECEIPT_TEXT && !value.startsWith(TEXT_DIGEST_PREFIX)) return value;
+    const { alg, value: digest } = crypto.hash('sha-256', JSON.stringify(value));
+    return `${TEXT_DIGEST_PREFIX}${alg}:${digest}:${value.length}` as T;
+  }
+  if (Array.isArray(value)) return value.map((item) => boundTexts(crypto, item as JsonValue)) as unknown as T;
+  if (value === null || typeof value !== 'object') return value;
+  return Object.fromEntries(Object.entries(value as JsonObject).map(([key, item]) => [key, boundTexts(crypto, item)])) as T;
 }

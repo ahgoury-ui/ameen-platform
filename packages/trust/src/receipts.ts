@@ -2,7 +2,8 @@
  * Receipts: the signed record of a request for an action, in the kernel's shape. A receipt is
  * signed, stored as a record of the tenant's ledger, and found again by its id. An id is written
  * once: repeating a write with the same content returns the receipt that is stored, and the same
- * id with other content is refused.
+ * id with other content is refused, unless the id was only claimed, long ago, by a write that
+ * never stored anything.
  */
 import {
   ErrorCodes,
@@ -20,7 +21,7 @@ import {
 } from '@ameen/kernel';
 import { readRecords, type ChainLog, type ChainWriter, type Step, type Target } from './chain.js';
 import { isHashAlgorithm, isPlainRecord, receiptMessage, recordDigest, sameDigest, type LedgerRecord, type LedgerSignature } from './format.js';
-import { checkReceiptBody } from './receipt-shape.js';
+import { boundTexts, checkReceiptBody } from './receipt-shape.js';
 import { checkOwnSignature, importVerifyKeys, type LedgerSigner } from './signer.js';
 import { tenantTarget } from './targets.js';
 
@@ -32,21 +33,31 @@ export interface ReceiptDeps {
   readonly signer: LedgerSigner;
   readonly writer: ChainWriter;
   readonly crypto: CryptoRegistry;
+  /** The time, in milliseconds. */
+  readonly now: () => number;
 }
 
 /**
  * What the index holds for an id. It is written before the receipt: `after` is the end of the
  * ledger at that moment, so the receipt, once written, is a record after it; `body` is the digest
- * of the content the id stands for; `sequence` is added when the record is known.
+ * of the content the id stands for; `at` is when it was claimed; `sequence` is added when the
+ * record is known.
  */
 interface IndexEntry {
   readonly after: number;
   readonly body: Digest;
+  readonly at?: number;
   readonly sequence?: number;
 }
 
 const PAGE = 500;
 const ATTEMPTS = 4;
+/**
+ * A claim this old with no record on the ledger was left by a write that failed after it claimed
+ * the id: another content may take the id over. A write checks that its claim still stands once
+ * the claim is half this old.
+ */
+const ABANDONED_MS = 15 * 60_000;
 
 /** Thrown by the step that writes a receipt when it finds the id already on the chain. */
 class AlreadyWritten {
@@ -107,23 +118,24 @@ async function receiptOf({ signer, crypto, writer }: ReceiptDeps, target: Target
   } catch (error) {
     const known = isPlatformError(error) && error.code === ErrorCodes.INTEGRITY_FAILED;
     const refusal = known ? error : new PlatformError(ErrorCodes.INTEGRITY_FAILED, 'the stored receipt is not validly signed', { cause: error });
-    await writer.report(target.ledger, refusal);
+    writer.report(target.ledger, refusal);
     throw refusal;
   }
 }
 
 /** The entry of an id: the one that is there, or a new one that this call is the first to write. */
-async function reserve({ storage }: ReceiptDeps, scope: TenantScope, log: ChainLog, id: string, body: Digest): Promise<IndexEntry> {
+async function reserve({ storage, now }: ReceiptDeps, scope: TenantScope, log: ChainLog, id: string, body: Digest): Promise<IndexEntry> {
   for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
     const stored = await storage.kv.get(scope, RECEIPT_INDEX, id);
     const entry = stored && readEntry(stored.value);
     const { last, firstRetained } = await log.bounds();
     // An entry whose record a purge removed stands for nothing any more.
     if (entry && !(entry.sequence !== undefined && entry.sequence < firstRetained)) {
-      if (!sameDigest(entry.body, body)) throw new PlatformError(ErrorCodes.CONFLICT, 'a receipt with this id and other content exists');
-      return entry;
+      if (sameDigest(entry.body, body)) return entry;
+      const abandoned = entry.sequence === undefined && now() - (entry.at ?? 0) >= ABANDONED_MS && !(await scan(log, id, Math.max(entry.after, firstRetained - 1), last));
+      if (!abandoned) throw new PlatformError(ErrorCodes.CONFLICT, 'a receipt with this id and other content exists, or is being written');
     }
-    const fresh: IndexEntry = { after: last, body };
+    const fresh: IndexEntry = { after: last, body, at: now() };
     try {
       await storage.kv.set(scope, RECEIPT_INDEX, id, fresh as unknown as JsonObject, { ifVersion: stored?.version ?? 0 });
       return fresh;
@@ -132,6 +144,12 @@ async function reserve({ storage }: ReceiptDeps, scope: TenantScope, log: ChainL
     }
   }
   throw new PlatformError(ErrorCodes.CONFLICT, 'a receipt with this id is being written; try again');
+}
+
+/** Rejects when the id was given to another content since this write claimed it. */
+async function stillClaimed({ storage }: ReceiptDeps, scope: TenantScope, id: string, entry: IndexEntry): Promise<void> {
+  const stored = await storage.kv.get(scope, RECEIPT_INDEX, id);
+  if (!stored || !sameDigest(readEntry(stored.value).body, entry.body)) throw new PlatformError(ErrorCodes.CONFLICT, 'this receipt id was given to another write meanwhile');
 }
 
 /**
@@ -143,8 +161,8 @@ export async function writeReceipt(deps: ReceiptDeps, scope: TenantScope, tenant
   const { storage, signer, writer, crypto } = deps;
   const id = checkReceiptBody(body, tenantId);
   const target = tenantTarget(storage, scope);
-  // What is signed is the body as it will be stored and read back: plain JSON, without absent fields.
-  const plain = JSON.parse(canonicalJson(body)) as JsonObject;
+  // What is signed is the body as it will be stored and read back: plain JSON, without absent fields, every text within the bound.
+  const plain = boundTexts(crypto, JSON.parse(canonicalJson(body)) as JsonObject);
   const entry = await reserve(deps, scope, target.log, id, crypto.hash('sha-256', canonicalJson(plain)));
   const stored = await find(target.log, id, entry);
   if (stored) return receiptOf(deps, target, stored, entry);
@@ -153,8 +171,10 @@ export async function writeReceipt(deps: ReceiptDeps, scope: TenantScope, tenant
   let looked = entry.after;
   const step: Step = async (after) => {
     const earlier = await scan(target.log, id, looked, after.sequence);
-    if (earlier) throw new AlreadyWritten(earlier);
+    // A receipt under this id that another content put there, after it took the id over, is a conflict and no damage.
+    if (earlier) throw await stillClaimed(deps, scope, id, entry).then(() => new AlreadyWritten(earlier));
     looked = Math.max(looked, after.sequence);
+    if (deps.now() - (entry.at ?? 0) >= ABANDONED_MS / 2) await stillClaimed(deps, scope, id, entry);
     return { kind: 'receipt', body: receipt as unknown as JsonObject };
   };
   let record: LedgerRecord | undefined;
@@ -181,7 +201,7 @@ export async function readReceipt(deps: ReceiptDeps, scope: TenantScope, id: str
     entry = readEntry(stored.value);
     record = await find(target.log, id, entry);
   } catch (error) {
-    await deps.writer.report(target.ledger, error);
+    deps.writer.report(target.ledger, error);
     throw error;
   }
   return record && receiptOf(deps, target, record, entry);

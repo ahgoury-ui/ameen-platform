@@ -29,9 +29,9 @@ import { isHashAlgorithm, type LedgerRecord } from './format.js';
 import { purgeChain, type LedgerPurgeResult } from './purge.js';
 import { forgetReceipts, readReceipt, writeReceipt } from './receipts.js';
 import type { LedgerSigner } from './signer.js';
-import { verifyStored, type LedgerVerifyOptions } from './stored.js';
+import { verifyStored, type LedgerVerifyOptions, type VerifiedLedger } from './stored.js';
 import { platformTarget, targetOf, tenantTarget, type LedgerScope, type PlatformEventLog } from './targets.js';
-import type { LedgerVerification } from './verify.js';
+import { MAX_UNSIGNED, type LedgerVerification } from './verify.js';
 
 export interface AuditLedgerOptions {
   readonly storage: StoragePort;
@@ -57,6 +57,11 @@ export interface AuditLedgerOptions {
    * writes nothing to a ledger in that state; the composition root records the event elsewhere.
    */
   readonly onIntegrityFailure?: (ledger: string, error: PlatformError) => void | Promise<void>;
+  /**
+   * Waits before attempt number `attempt` (1 and up) of an append that another writer got in
+   * before. Default: a random time below 2^attempt milliseconds, at most 64.
+   */
+  readonly pause?: (attempt: number) => Promise<void>;
 }
 
 export interface LedgerPage {
@@ -79,7 +84,7 @@ export interface AuditLedger extends AuditLedgerPort {
 }
 
 /** A writer reads back at most this many records to find the last checkpoint, so neither setting may exceed it. */
-const MAX_SPAN = 1000;
+const MAX_SPAN = MAX_UNSIGNED;
 
 function settings(options: AuditLedgerOptions): { crypto: CryptoRegistry; clock: Clock; hashAlgorithm: HashAlgorithm; checkpointEvery: number; maxUnsigned: number } {
   const crypto = options.crypto ?? cryptoRegistry;
@@ -94,6 +99,15 @@ function settings(options: AuditLedgerOptions): { crypto: CryptoRegistry; clock:
   return { crypto, clock: options.clock ?? systemClock, hashAlgorithm, checkpointEvery, maxUnsigned };
 }
 
+/** A wait of random length, longer with each attempt: of several writers that collided, one comes back first. */
+function randomPause(crypto: CryptoRegistry): (attempt: number) => Promise<void> {
+  return (attempt) => {
+    const [high = 0, low = 0] = crypto.randomBytes(2);
+    const ms = (Math.min(2 ** attempt, 64) * (high * 256 + low)) / 65_536;
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  };
+}
+
 export function createAuditLedger(options: AuditLedgerOptions): AuditLedger {
   const { storage, signer, platformLog } = options;
   const { crypto, clock, hashAlgorithm, checkpointEvery, maxUnsigned } = settings(options);
@@ -106,10 +120,11 @@ export function createAuditLedger(options: AuditLedgerOptions): AuditLedger {
     maxUnsigned,
     onCheckpointFailure: options.onCheckpointFailure ?? (() => undefined),
     onIntegrityFailure: options.onIntegrityFailure ?? (() => undefined),
+    pause: options.pause ?? randomPause(crypto),
   });
   const target = (scope: LedgerScope): Target => targetOf(storage, platformLog, scope);
-  const verify = (to: Target, verifyOptions: LedgerVerifyOptions = {}): Promise<LedgerVerification> => verifyStored(to, { signer, crypto, maxUnsigned }, verifyOptions);
-  const receipts = { storage, signer, writer, crypto };
+  const verify = (to: Target, verifyOptions: LedgerVerifyOptions = {}): Promise<VerifiedLedger> => verifyStored(to, { signer, crypto, maxUnsigned }, verifyOptions);
+  const receipts = { storage, signer, writer, crypto, now: () => clock.now() };
 
   const appendEntry = async (to: Target, body: JsonObject): Promise<{ sequence: number; hash: LedgerRecord['hash'] }> => {
     const [record] = await writer.append(to, [() => ({ kind: 'entry', body })]);
@@ -132,7 +147,7 @@ export function createAuditLedger(options: AuditLedgerOptions): AuditLedger {
       const to = target(scope);
       return writer.exclusive(to.ledger, () => writer.checkpoint(to));
     },
-    verify: async (scope, verifyOptions = {}) => verify(target(scope), verifyOptions),
+    verify: async (scope, verifyOptions = {}) => (await verify(target(scope), verifyOptions)).result,
     export(scope) {
       const to = target(scope);
       return bindTenantIterable(exportLines({ writer, signer, now: () => isoTimestamp(clock) }, to));
@@ -140,7 +155,7 @@ export function createAuditLedger(options: AuditLedgerOptions): AuditLedger {
     async purge(scope, { before, reason = 'retention' }) {
       const cutoff = checkTime(before, 'before');
       const to = target(scope);
-      const { receiptIds, ...result } = await purgeChain({ writer, signer, verify, now: () => isoTimestamp(clock) }, to, cutoff, checkText(reason, 'reason'));
+      const { receiptIds, ...result } = await purgeChain({ writer, signer, crypto, verify, now: () => isoTimestamp(clock) }, to, cutoff, checkText(reason, 'reason'));
       if (!PlatformScope.is(scope)) await forgetReceipts(storage, scope, receiptIds);
       return result;
     },

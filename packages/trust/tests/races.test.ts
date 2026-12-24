@@ -4,9 +4,9 @@
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ErrorCodes, isPlatformError } from '@ameen/kernel';
-import { STATE_NAMESPACE, verifyLedgerExport } from '../src/index.js';
-import { DAY, SHOP, START, appendEntries, entry, executedReceipt, exportText, fixture, interleave, secondNode, type Fixture } from './helpers.js';
+import { ErrorCodes, cryptoRegistry, isPlatformError } from '@ameen/kernel';
+import { LEDGER_STREAM, STATE_NAMESPACE, genesisDigest, verifyLedgerExport, type LedgerRecord } from '../src/index.js';
+import { DAY, SHOP, START, appendEntries, entry, executedReceipt, exportText, fixture, forgeChain, interleave, rejectsWith, secondNode, type Fixture } from './helpers.js';
 
 const iso = (ms: number): string => new Date(ms).toISOString();
 const witnessOf = (f: Fixture): { sequence: number } | undefined => f.storage.partition(SHOP).kv.get(`${STATE_NAMESPACE}\u0000ledger.checkpoint`)?.value as never;
@@ -158,4 +158,73 @@ test('looking up a receipt while another process purges it gives the receipt or 
     assert.ok(ran());
     assert.equal(await f.ledger.getReceipt(f.shop, 'rcp-old'), undefined, 'afterwards it is gone');
   }
+});
+
+test('an append does not wait for a purge to verify the ledger: it is written first, and the purge leaves it alone', async () => {
+  const f = await fixture();
+  await appendEntries(f, f.shop, 5);
+  await f.ledger.checkpoint(f.shop);
+  let appended: Promise<{ sequence: number }> | undefined;
+  // The purge reads the ledger to verify it. An append that arrives then is not queued behind that reading.
+  interleave(f.storage, 1, async () => void (appended = f.ledger.append(f.shop, entry(6))), 'events.read');
+  const purged = await f.ledger.purge(f.shop, { before: iso(START + DAY) });
+  assert.equal((await (appended as Promise<{ sequence: number }>)).sequence, 7, 'the append went in before the purge wrote anything');
+  // Everything is old enough, but only what was verified is removed: the record that came meanwhile stays.
+  assert.deepEqual(purged, { removed: 6, through: 6 });
+  assert.deepEqual((await f.ledger.read(f.shop)).records.map((record) => [record.sequence, record.kind]), [[7, 'entry'], [8, 'purge'], [9, 'checkpoint']]);
+  assert.deepEqual((await f.ledger.verify(f.shop)).findings, []);
+});
+
+test('what was stored while a purge verified the ledger is checked before the purge signs: a record that does not link is refused', async () => {
+  const f = await fixture();
+  await appendEntries(f, f.shop, 5);
+  await f.ledger.checkpoint(f.shop);
+  const stream = f.stream();
+  // After the verification, someone with the database adds a record that is hashed correctly and continues from nowhere.
+  const added = interleave(f.storage, 2, async () => {
+    const [forged] = forgeChain(`tenant/${SHOP}`, [{ body: { ...entry(7), subject: 'forged' } as never }], { sequence: 6, hash: genesisDigest(cryptoRegistry, 'sha-256', 'elsewhere') }) as [LedgerRecord];
+    stream.events.push({ stream: LEDGER_STREAM, type: 'ledger.entry', sequence: 7, recordedAt: forged.recordedAt, data: forged as never });
+    stream.last = 7;
+  }, 'kv.get');
+  const error = await rejectsWith(() => f.ledger.purge(f.shop, { before: iso(START + DAY) }), ErrorCodes.INTEGRITY_FAILED);
+  assert.equal(added(), true);
+  assert.match(error.message, /record 7, stored while the ledger was being verified, does not continue the chain/);
+  assert.deepEqual([stream.events.length, stream.firstRetained], [7, 1], 'nothing was signed and nothing removed');
+});
+
+test('a writer that lost to another waits before it tries again, a random time taken from the kernel registry', async () => {
+  const waits: number[] = [];
+  const f = await fixture({ pause: async (attempt) => void waits.push(attempt) });
+  const other = await secondNode(f);
+  await f.ledger.append(f.shop, entry(1));
+  await other.ledger.append(f.shop, entry(2));
+  // This node still believes the ledger ends at record 1: its append is refused by the store, and it comes back.
+  assert.equal((await f.ledger.append(f.shop, entry(3))).sequence, 3);
+  assert.deepEqual(waits, [1]);
+
+  // Without an injected wait, the length of the wait comes from the registry's random bytes.
+  const asked: number[] = [];
+  const crypto = { ...cryptoRegistry, randomBytes: (length: number) => (asked.push(length), new Uint8Array(length)) };
+  const g = await fixture({ crypto, pause: undefined as never });
+  const peer = await secondNode(g);
+  await g.ledger.append(g.shop, entry(1));
+  await peer.ledger.append(g.shop, entry(2));
+  assert.equal((await g.ledger.append(g.shop, entry(3))).sequence, 3);
+  assert.deepEqual(asked, [2]);
+});
+
+test('records taken from the front while a purge verified the ledger send the purge back to verify: it does not sign for a start nobody checked', async () => {
+  const f = await fixture();
+  await appendEntries(f, f.shop, 5);
+  await f.ledger.checkpoint(f.shop);
+  const stream = f.stream();
+  // After the verification, someone with the database removes the first two records and says the store trimmed them.
+  const removed = interleave(f.storage, 2, async () => {
+    stream.events.splice(0, 2);
+    stream.firstRetained = 3;
+  }, 'kv.get');
+  const error = await rejectsWith(() => f.ledger.purge(f.shop, { before: iso(START + DAY) }), ErrorCodes.INTEGRITY_FAILED);
+  assert.equal(removed(), true);
+  assert.match(error.message, /unauthorised_gap/);
+  assert.deepEqual(stream.events.map((event) => event.sequence), [3, 4, 5, 6], 'nothing was signed and nothing more removed');
 });

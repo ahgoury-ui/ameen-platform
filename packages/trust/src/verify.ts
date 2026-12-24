@@ -94,12 +94,18 @@ export interface VerifierOptions {
   readonly allowHashes?: readonly HashAlgorithm[];
   /** The last record must be a checkpoint, so that nothing is unsigned. True for exports. */
   readonly requireSignedHead?: boolean;
-  /** The writer's limit of records after the last checkpoint: more than this many at the end is a finding. 0 or absent: not checked. */
+  /**
+   * The limit of records after the last checkpoint that the writer of this node keeps. More than
+   * this many at the end is pointed out in a notice: a node with another setting may have written
+   * them. More than `MAX_UNSIGNED`, which no limit allows, is a finding. 0 or absent: not checked.
+   */
   readonly maxUnsignedTail?: number;
   readonly crypto?: CryptoRegistry;
 }
 
 const MAX_FINDINGS = 200;
+/** The most records after the last checkpoint that any limit of a writer allows. */
+export const MAX_UNSIGNED = 1000;
 
 /** Checks records one at a time, in the order given, and reports everything it found at the end. */
 export class ChainVerifier {
@@ -304,9 +310,16 @@ export class ChainVerifier {
       this.#find('witness_mismatch', this.#first.sequence, `the checkpoint the ledger is remembered to have had, record ${witness.sequence}, is gone from its front`);
     }
     const unsigned = last.sequence - Math.max(this.#signedAt, (this.#first?.sequence ?? 1) - 1);
-    if (this.#maxTail > 0 && unsigned > this.#maxTail) {
-      this.#find('unsigned_tail', last.sequence, `${unsigned} records follow the last valid checkpoint; the writer allows ${this.#maxTail}, so checkpoints were removed or records were added by another hand`);
+    if (this.#maxTail > 0 && unsigned > MAX_UNSIGNED) {
+      this.#find('unsigned_tail', last.sequence, `${unsigned} records follow the last valid checkpoint; no limit of a writer allows more than ${MAX_UNSIGNED}, so checkpoints were removed, records were added by another hand, or the ledger was written with checkpoints switched off`);
+    } else if (this.#maxTail > 0 && unsigned > this.#maxTail) {
+      this.#notices.add(`${unsigned} records follow the last valid checkpoint, more than the ${this.#maxTail} this node allows; a node with another setting may have written them, and the next record written here comes with a checkpoint`);
     }
+  }
+
+  /** The hash of the last record added; undefined when none was. */
+  get end(): Digest | undefined {
+    return this.#last?.hash;
   }
 
   finish(): LedgerVerification {

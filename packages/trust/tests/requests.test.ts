@@ -106,7 +106,7 @@ test('an erasure erases where a source can, states what is kept and why, and lea
   assert.equal(erased, 3);
   assert.deepEqual(await f.consent.recordsOf(f.shop, 'cust-7'), []);
   assert.deepEqual((await f.ledger.verify(f.shop)).findings, []);
-  assert.deepEqual((await types(f)).slice(-2), ['dsr.opened', 'dsr.completed']);
+  assert.deepEqual((await types(f)).slice(-3), ['dsr.opened', 'dsr.fulfilment_started', 'dsr.completed']);
 });
 
 test('if a source fails, the request is not completed and the failure is recorded', async () => {
@@ -185,4 +185,26 @@ test('several sweeps at once record each overdue request once, and none of them 
   f.clock.advance(15 * 60_000);
   assert.deepEqual((await other.requests.sweepOverdue(f.shop)).map((request) => request.id), [late.id]);
   assert.deepEqual((await types(f)).filter((type) => type === 'dsr.overdue').length, 4);
+});
+
+test('a note added while an erasure runs does not lose the count of what was erased', async () => {
+  let left = 3;
+  let meanwhile: (() => Promise<unknown>) | undefined;
+  const orders: DataSubjectSource = {
+    name: 'orders',
+    collect: async () => [],
+    erase: async () => {
+      const erased = left;
+      left = 0;
+      await meanwhile?.();
+      meanwhile = undefined;
+      return erased;
+    },
+  };
+  const f = await fixture({ sources: [orders] });
+  const request = await f.requests.open(f.shop, { ...OPEN, type: 'erasure' });
+  meanwhile = () => f.requests.note(f.shop, request.id, { text: 'the customer called', actor: STAFF });
+  const done = await f.requests.fulfil(f.shop, request.id, { actor: STAFF });
+  assert.deepEqual((done.request.outcome?.['sources'] as Record<string, unknown>)['orders'], { erased: 3 });
+  assert.deepEqual(done.request.notes.map((note) => note.text), ['the customer called', 'completed']);
 });

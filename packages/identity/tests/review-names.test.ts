@@ -13,6 +13,11 @@ import { ADMIN, AUDIENCE, BANK, HOTEL, ISSUER, MINUTE, OPERATOR, START, adminOf,
 const ed = testIssuer();
 const issuer = (name: string, subjectKind = 'customer', more: object = {}) => ({ issuer: name, audiences: [AUDIENCE], algorithms: ['EdDSA'], jwks: { keys: [ed.jwk] }, subjectKind, ...more });
 const SHARED = 'api.platform.example';
+/** Resolves after so many turns of the event loop. A test races it against what must not wait, so that a wait shows as a failure and never as a test that hangs; no real time is involved. */
+async function turns(count: number): Promise<'still waiting'> {
+  for (let n = 0; n < count; n += 1) await new Promise((resolve) => setImmediate(resolve));
+  return 'still waiting';
+}
 
 describe('host names', () => {
   it('a tenant cannot bind a host name on its own: that is the platform operator\'s act', async () => {
@@ -122,7 +127,11 @@ describe('what a refused request costs', () => {
     const f = fixture();
     f.ledger.append = () => new Promise(() => undefined);
     f.ledger.appendPlatform = () => new Promise(() => undefined);
-    await rejectsWith(f.resolveTenant({ credential: { kind: 'bearer', token: secret(ed.mint({ iss: 'https://nobody.example' })) } }), 'unauthenticated', 'issuer_unknown');
+    // Bounded by turns of the event loop, not by time: were the answer to wait for the record, this would say so and not hang.
+    for (const credential of [{ kind: 'bearer', token: secret(ed.mint({ iss: 'https://nobody.example' })) }, { kind: 'bearer', token: secret('junk') }] as const) {
+      const answer = f.resolveTenant({ credential }).then(() => 'resolved', (error: { code?: string }) => String(error.code));
+      assert.equal(await Promise.race([answer, turns(200)]), 'unauthenticated');
+    }
   });
 
   it('records waiting to be written are bounded, and the ones dropped are counted', async () => {
@@ -161,12 +170,13 @@ describe('the key cache under a sender without a valid token', () => {
     state.hang = true;
     const unknown = source.keysFor(config, 'never-heard-of');
     assert.equal(state.fetches, 2, 'the unknown key id started a refresh that does not answer');
-    assert.equal((await source.keysFor(config, 'ed-1')).length, 1, 'the valid sign-in does not wait for it');
+    const served = await Promise.race([source.keysFor(config, 'ed-1'), turns(200)]);
+    assert.equal(served === 'still waiting' ? served : served.length, 1, 'the valid sign-in does not wait for it');
     // The wait for the issuer ends by the injected time, also for a fetcher that has no limit of its own.
     const timer = state.timers.at(-1);
     assert.equal(timer?.ms, 7000);
     timer?.fire();
-    assert.deepEqual(await unknown, []);
+    assert.deepEqual(await Promise.race([unknown, turns(200)]), []);
     assert.equal((await source.keysFor(config, 'ed-1')).length, 1);
     assert.equal(state.fetches, 2);
   });
@@ -175,8 +185,9 @@ describe('the key cache under a sender without a valid token', () => {
     const { state, source } = setup();
     state.hang = true;
     const pending = [source.keysFor(config, 'ed-1'), source.keysFor(config, 'ed-1')];
+    assert.equal(state.timers.length, 1, 'the fetch is under a limit');
     state.timers.at(-1)?.fire();
-    for (const one of pending) await rejectsWith(one, 'unavailable');
+    for (const one of pending) assert.equal(await Promise.race([one.then(() => 'answered', (error: { code?: string }) => String(error.code)), turns(200)]), 'unavailable');
     assert.equal(state.fetches, 1);
   });
 });

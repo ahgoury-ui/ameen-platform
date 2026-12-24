@@ -94,8 +94,13 @@ export async function resolveTenant(context: Context, hint: TenantHint): Promise
     const refusal = isPlatformError(error) ? error : unauthenticated('credential_unreadable', undefined, error);
     const kind = hint?.credential?.kind;
     const data = { reason: reasonOf(refusal), code: refusal.code, credential: typeof kind === 'string' ? kind.slice(0, 16) : 'unknown', host: brief(hint?.host, 253) };
-    if (trace.tenantId !== undefined) await recordRefusal(context.deps, tenantScope(trace.tenantId), 'identity.tenant.refused', 'tenant-resolution', data);
-    else await context.outside((scope) => recordRefusal(context.deps, scope, 'identity.tenant.refused', 'tenant-resolution', data));
+    // The record is written after the answer. Written before it, the answer would take as long as
+    // the ledger of the tenant that was named, and a tenant that exists would answer later than one
+    // that does not. Nothing was granted, so no act waits for this record.
+    const { tenantId } = trace;
+    context.recorder.later(() => (tenantId !== undefined
+      ? recordRefusal(context.deps, tenantScope(tenantId), 'identity.tenant.refused', 'tenant-resolution', data)
+      : context.outside((scope) => recordRefusal(context.deps, scope, 'identity.tenant.refused', 'tenant-resolution', data))));
     throw refusal;
   }
 }

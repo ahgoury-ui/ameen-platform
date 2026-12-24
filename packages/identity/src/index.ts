@@ -7,7 +7,7 @@ import { bindTenantContext, type Clock, type CryptoRegistry, type IdentityPort, 
 import { createAgents, type Agents } from './agents.js';
 import { createApiKeys, type ApiKeys } from './api-keys.js';
 import { authenticate, createAccess, type Access, type Context } from './authenticate.js';
-import { createOutside, type IdentityDeps } from './common.js';
+import { createOutside, createRecorder, type IdentityDeps } from './common.js';
 import { createExchanges, type Exchanges, type TokenExchangePort } from './exchange.js';
 import { createHosts, type Hosts } from './hosts.js';
 import { checkPlatformIssuers, createIssuers, type Issuers } from './issuers.js';
@@ -20,7 +20,9 @@ export interface IdentityOptions extends Pick<IdentityDeps, 'storage' | 'platfor
   readonly crypto: CryptoRegistry;
   /** Fetches the key sets of issuers configured with `jwksUri`. Without one, such issuers have no keys and their tokens are refused. */
   readonly keySetFetcher?: KeySetFetcher;
-  readonly keyCache?: Pick<KeySourceOptions, 'freshMs' | 'minRefreshMs' | 'maxStaleMs' | 'maxSets'>;
+  readonly keyCache?: Pick<KeySourceOptions, 'freshMs' | 'minRefreshMs' | 'maxStaleMs' | 'maxSets' | 'fetchTimeoutMs' | 'wait'>;
+  /** Host names the platform itself is served at. No tenant can be bound to one; an entry that starts with a dot reserves every name under it. */
+  readonly reservedHosts?: readonly string[];
   /** Issuers of the platform operator's own staff and services, as issuer configurations. */
   readonly platformIssuers?: readonly unknown[];
   /** Server-side keys mixed into API key hashes, newest first. */
@@ -37,6 +39,13 @@ export interface Identity extends IdentityPort {
   readonly agents: Agents;
   readonly exchanges: Pick<Exchanges, 'configure' | 'remove'>;
   readonly access: Access;
+  /**
+   * Resolves when the records of refused requests handed over so far are written. Such records are
+   * written after the answer; call this before shutting down, and in tests before reading the ledger.
+   */
+  settled(): Promise<void>;
+  /** Records of refused requests that were dropped because too many were waiting to be written. */
+  droppedRecords(): number;
 }
 
 /**
@@ -47,13 +56,14 @@ export interface Identity extends IdentityPort {
 export function createIdentity(options: IdentityOptions): Identity {
   const deps: IdentityDeps = { storage: options.storage, platform: options.platform, ledger: options.ledger, clock: options.clock, crypto: options.crypto };
   const outside = createOutside();
-  const keys = createApiKeys(deps, options.apiKeyPeppers ? { peppers: options.apiKeyPeppers } : {});
-  const issuers = createIssuers(deps, outside, checkPlatformIssuers(options.platformIssuers ?? []));
-  const hosts = createHosts(deps, outside);
   const roles = createRoles(deps);
-  const exchanges = createExchanges(deps, options.exchangers);
+  const recorder = createRecorder();
+  const keys = createApiKeys(deps, roles, options.apiKeyPeppers ? { peppers: options.apiKeyPeppers } : {});
+  const issuers = createIssuers(deps, outside, roles, checkPlatformIssuers(options.platformIssuers ?? []));
+  const hosts = createHosts(deps, outside, roles, options.reservedHosts);
+  const exchanges = createExchanges(deps, roles, options.exchangers);
   const keySource = createKeySource({ clock: options.clock, ...(options.keySetFetcher ? { fetcher: options.keySetFetcher } : {}), ...options.keyCache });
-  const context: Context = { deps, outside, keys, issuers, hosts, roles, tokens: { keys: keySource, clock: options.clock, crypto: options.crypto } };
+  const context: Context = { deps, outside, keys, issuers, hosts, roles, recorder, tokens: { keys: keySource, clock: options.clock, crypto: options.crypto } };
   return {
     resolveTenant: bindTenantContext((hint: TenantHint) => resolveTenant(context, hint)),
     authenticate: (scope, credential) => authenticate(context, scope, credential),
@@ -63,9 +73,11 @@ export function createIdentity(options: IdentityOptions): Identity {
     issuers: { put: issuers.put, remove: issuers.remove, list: issuers.list },
     hosts: { bind: hosts.bind, unbind: hosts.unbind, list: hosts.list },
     roles: { assign: roles.assign, assignment: roles.assignment },
-    agents: createAgents(deps),
+    agents: createAgents(deps, roles),
     exchanges: { configure: exchanges.configure, remove: exchanges.remove },
-    access: createAccess(deps),
+    access: createAccess(deps, roles),
+    settled: () => recorder.settled(),
+    droppedRecords: () => recorder.dropped(),
   };
 }
 

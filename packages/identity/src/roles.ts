@@ -12,6 +12,7 @@ export const PERMISSIONS = Object.freeze([
   'keys.read', 'keys.manage',
   'identity.read', 'identity.manage',
   'roles.read', 'roles.manage',
+  'scopes.grant',
   'policy.read', 'policy.propose', 'policy.approve',
   'config.read', 'config.propose', 'config.approve',
   'conversations.read', 'conversations.handle',
@@ -35,7 +36,7 @@ export interface RoleDef {
 /** Platform roles carry the `platform:` prefix, so that no tenant can name one by accident or on purpose. */
 export const ROLES: Readonly<Record<string, RoleDef>> = Object.freeze({
   tenant_admin: { level: 'tenant', permissions: TENANT_ALL },
-  engineer: { level: 'tenant', permissions: ['config.read', 'config.propose', 'actions.manage', 'models.manage', 'knowledge.manage', 'policy.read', 'identity.read', 'keys.read', 'usage.read'] },
+  engineer: { level: 'tenant', permissions: ['config.read', 'config.propose', 'scopes.grant', 'actions.manage', 'models.manage', 'knowledge.manage', 'policy.read', 'identity.read', 'keys.read', 'usage.read'] },
   business: { level: 'tenant', permissions: ['config.read', 'config.propose', 'knowledge.manage', 'conversations.read', 'usage.read'] },
   operations: { level: 'tenant', permissions: ['conversations.read', 'conversations.handle', 'config.read'] },
   risk: { level: 'tenant', permissions: ['policy.read', 'policy.propose', 'policy.approve', 'config.read', 'config.approve', 'conversations.read', 'audit.read'] },
@@ -54,8 +55,8 @@ export function isPermission(value: unknown): value is Permission {
 }
 
 /** The roles of a list that exist at the given level, each once. `validation_failed` for any other. */
-export function checkRoleNames(names: readonly string[], level: 'tenant' | 'platform'): string[] {
-  if (!Array.isArray(names) || names.length > 16) throw invalid('roles must list up to 16 role names');
+export function checkRoleNames(names: readonly string[], level: 'tenant' | 'platform', max = 16): string[] {
+  if (!Array.isArray(names) || names.length > max) throw invalid(`roles must list up to ${max} role names`);
   for (const name of names) {
     if (typeof name !== 'string' || !Object.hasOwn(ROLES, name)) throw invalid('unknown role');
     if (ROLES[name]?.level === 'platform' && level !== 'platform') throw invalid('a platform role cannot be given inside a tenant');
@@ -95,6 +96,52 @@ export function scopeAllows(granted: readonly string[], required: string): boole
   });
 }
 
+/** Whether the granted scopes cover a scope that may itself be a pattern: `action:orders.*` is covered by itself and by `action:*`, never by `action:orders.cancel`. */
+function scopeCovered(granted: readonly string[], wanted: string): boolean {
+  if (!wanted.endsWith('*')) return scopeAllows(granted, wanted);
+  const namespace = wanted.slice(0, wanted.indexOf(':') + 1);
+  return granted.some((scope) => isScope(scope) && (scope === wanted || scope === `${namespace}*` || (scope.endsWith('.*') && wanted.startsWith(scope.slice(0, -1)))));
+}
+
+/** The person a principal counts as: the one behind its credential, or itself when it is a person. */
+export function personOf(principal: Principal): { readonly kind: ActorRef['kind']; readonly id: string } | undefined {
+  if (principal.responsible) return { kind: principal.responsible.kind, id: principal.responsible.id };
+  return principal.kind === 'staff' ? { kind: 'staff', id: principal.id } : undefined;
+}
+
+/** How a principal is named in the record: itself, with the person behind it. */
+export function actorOf(principal: Principal): ActorRef {
+  return principal.responsible ? { kind: principal.kind, id: principal.id, onBehalfOf: { kind: principal.responsible.kind, id: principal.responsible.id } } : { kind: principal.kind, id: principal.id };
+}
+
+/** What a principal holds through its roles. An agent holds nothing that way, and a customer only what a customer holds. */
+export function heldBy(principal: Principal): Set<Permission> {
+  if (principal.kind === 'agent' || principal.kind === 'external_agent') return new Set();
+  return permissionsOf(principal.kind === 'customer' ? ['customer'] : principal.roles);
+}
+
+/**
+ * Nobody hands out more than they hold. The roles given must not carry a permission the giver
+ * lacks at this moment; a scope given must be one the giver holds, unless the giver may grant
+ * scopes (`scopes.grant`). So a credential made by someone is never worth more than that someone.
+ */
+export function checkGrant(giver: Principal, roles: readonly string[], scopes: readonly string[]): void {
+  const held = heldBy(giver);
+  for (const permission of permissionsOf(roles)) if (!held.has(permission)) throw forbidden('grant_exceeds_own', `this would give ${permission}, which you do not hold yourself`);
+  if (held.has('scopes.grant')) return;
+  for (const scope of scopes) if (!scopeCovered(giver.scopes, scope)) throw forbidden('grant_exceeds_own', 'this would give a scope you do not hold yourself');
+}
+
+/** `checkGrant`, with the refusal recorded. */
+export async function guardGrant(deps: IdentityDeps, scope: TenantScope, giver: Principal, roles: readonly string[], scopes: readonly string[], what: string): Promise<void> {
+  try {
+    checkGrant(giver, roles, scopes);
+  } catch (error) {
+    await recordRefusal(deps, scope, 'identity.access.denied', what, { reason: 'grant_exceeds_own', roles: [...roles], scopes: [...scopes] }, actorOf(giver));
+    throw error;
+  }
+}
+
 export const ASSIGNMENTS = 'identity.assignments';
 
 /** The roles one person or service holds in one tenant, beside any that their sign-in brings. */
@@ -108,8 +155,8 @@ export interface RoleAssignment {
 }
 
 export interface Roles {
-  /** Sets the roles of a subject in the scope's tenant. Nobody sets their own. */
-  assign(scope: TenantScope, input: { readonly subject: RoleAssignment['subject']; readonly roles: readonly string[]; readonly status?: RoleAssignment['status']; readonly actor: ActorRef }): Promise<RoleAssignment>;
+  /** Sets the roles of a subject in the scope's tenant. Needs `roles.manage`. Nobody sets their own, through any credential of theirs. */
+  assign(scope: TenantScope, input: { readonly subject: RoleAssignment['subject']; readonly roles: readonly string[]; readonly status?: RoleAssignment['status']; readonly by: Principal }): Promise<RoleAssignment>;
   assignment(scope: TenantScope, subject: RoleAssignment['subject']): Promise<RoleAssignment | undefined>;
   /** Resolves when the principal holds the permission in the scope's tenant; `forbidden` otherwise, recorded. */
   authorize(scope: TenantScope, principal: Principal, permission: string): Promise<void>;
@@ -132,22 +179,29 @@ function denial(tenantId: string, principal: Principal, permission: string): str
 
 async function authorize(deps: IdentityDeps, scope: TenantScope, principal: Principal, permission: string): Promise<void> {
   const tenantId = tenantIdOf(scope);
-  if (principal?.expiresAt !== undefined && deps.clock.now() >= Date.parse(principal.expiresAt)) throw unauthenticated('principal_expired', 'the sign-in has expired');
-  const reason = denial(tenantId, principal, permission);
+  const expired = principal?.expiresAt !== undefined && deps.clock.now() >= Date.parse(principal.expiresAt);
+  const reason = expired ? 'principal_expired' : denial(tenantId, principal, permission);
   if (reason === undefined) return;
   const actor: ActorRef = { kind: principal?.kind ?? 'system', id: checkedText(String(principal?.id ?? 'unknown').slice(0, 256) || 'unknown', 'id') };
   await recordRefusal(deps, scope, 'identity.access.denied', `permission:${String(permission).slice(0, 128)}`, { reason }, actor);
+  if (expired) throw unauthenticated('principal_expired', 'the sign-in has expired');
   throw forbidden(reason);
 }
 
 async function assign(deps: IdentityDeps, scope: TenantScope, input: Parameters<Roles['assign']>[1]): Promise<RoleAssignment> {
   const subject = { kind: input.subject.kind, id: checkedText(input.subject.id, 'subject id') };
   if (!['staff', 'service'].includes(subject.kind)) throw invalid('roles are assigned to staff and services');
-  if (input.actor.id === subject.id || input.actor.onBehalfOf?.id === subject.id) throw forbidden('own_roles', 'nobody sets their own roles');
-  const assignment: RoleAssignment = { subject, roles: checkRoleNames(input.roles, 'tenant'), status: input.status ?? 'active', updatedAt: iso(deps.clock.now()), updatedBy: input.actor };
+  await authorize(deps, scope, input.by, 'roles.manage');
+  const actor = actorOf(input.by);
+  // Whoever acts, through whatever credential: the person behind it is the one acting.
+  if (input.by.id === subject.id || personOf(input.by)?.id === subject.id) {
+    await recordRefusal(deps, scope, 'identity.access.denied', 'permission:roles.manage', { reason: 'own_roles' }, actor);
+    throw forbidden('own_roles', 'nobody sets their own roles');
+  }
+  const assignment: RoleAssignment = { subject, roles: checkRoleNames(input.roles, 'tenant'), status: input.status ?? 'active', updatedAt: iso(deps.clock.now()), updatedBy: actor };
   if (assignment.status !== 'active' && assignment.status !== 'disabled') throw invalid('status must be active or disabled');
   const facts = { subject, roles: [...assignment.roles], status: assignment.status };
-  await recordedChange(deps, scope, 'identity.roles.assigned', input.actor, `subject:${subject.kind}:${assignmentKey(deps, subject)}`, facts, () => deps.storage.kv.set(scope, ASSIGNMENTS, assignmentKey(deps, subject), assignment as unknown as JsonObject));
+  await recordedChange(deps, scope, 'identity.roles.assigned', actor, `subject:${subject.kind}:${assignmentKey(deps, subject)}`, facts, () => deps.storage.kv.set(scope, ASSIGNMENTS, assignmentKey(deps, subject), assignment as unknown as JsonObject));
   return assignment;
 }
 

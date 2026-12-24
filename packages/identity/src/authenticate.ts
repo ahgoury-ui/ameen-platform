@@ -3,14 +3,14 @@
  * service, a token becomes whoever its issuer signs in, and no credential becomes an anonymous
  * customer only where the tenant has said so. Every refusal is recorded in the tenant's ledger.
  */
-import { isPlatformError, isTenantId, tenantIdOf, type ActorRef, type AuthLevel, type InboundCredential, type JsonObject, type Principal, type SecretValue, type TenantId, type TenantScope } from '@ameen/kernel';
+import { isPlatformError, isTenantId, tenantIdOf, type AuthLevel, type InboundCredential, type JsonObject, type Principal, type SecretValue, type TenantId, type TenantScope } from '@ameen/kernel';
 import type { ApiKeyInternals } from './api-keys.js';
-import { forbidden, invalid, iso, reasonOf, recordedChange, recordRefusal, unauthenticated, type IdentityDeps, type Outside } from './common.js';
+import { forbidden, invalid, iso, reasonOf, recordedChange, recordRefusal, unauthenticated, type IdentityDeps, type Outside, type Recorder } from './common.js';
 import type { HostInternals } from './hosts.js';
 import type { IssuerConfig } from './issuer-config.js';
 import type { IssuerInternals, LocatedIssuer } from './issuers.js';
 import { unverifiedIssuer } from './jwt.js';
-import { isScope, knownRoles, type Roles } from './roles.js';
+import { actorOf, isScope, knownRoles, type Roles } from './roles.js';
 import { verifyToken, type TokenVerifierDeps, type VerifiedToken } from './verify-token.js';
 
 export interface Context {
@@ -21,12 +21,14 @@ export interface Context {
   readonly hosts: HostInternals;
   readonly roles: Roles;
   readonly tokens: TokenVerifierDeps;
+  readonly recorder: Recorder;
 }
 
 export const SETTINGS = 'identity.settings';
 const ACCESS = 'access';
-/** Ids a tenant's issuer may not hand out: they are how the platform names its own staff and its API keys. */
+/** Ids a tenant's issuer may not hand out: they are how the platform names its own staff, its API keys and the customer who is nobody. */
 const RESERVED_PREFIXES = ['platform:', 'api-key:'];
+const ANONYMOUS = 'anonymous';
 
 export interface AccessSettings {
   /** Whether a request with no credential is served as an anonymous customer. Default: it is refused. */
@@ -34,16 +36,18 @@ export interface AccessSettings {
 }
 
 export interface Access {
-  set(scope: TenantScope, settings: AccessSettings, actor: ActorRef): Promise<AccessSettings>;
+  /** Needs `tenant.manage`. */
+  set(scope: TenantScope, settings: AccessSettings, by: Principal): Promise<AccessSettings>;
   get(scope: TenantScope): Promise<AccessSettings>;
 }
 
-export function createAccess(deps: IdentityDeps): Access {
+export function createAccess(deps: IdentityDeps, roles: Pick<Roles, 'authorize'>): Access {
   return {
-    async set(scope, settings, actor) {
+    async set(scope, settings, by) {
+      await roles.authorize(scope, by, 'tenant.manage');
       if (typeof settings?.anonymousCustomers !== 'boolean') throw invalid('anonymousCustomers must be true or false');
       const value = { anonymousCustomers: settings.anonymousCustomers };
-      await recordedChange(deps, scope, 'identity.access.configured', actor, 'settings:access', value, () => deps.storage.kv.set(scope, SETTINGS, ACCESS, value));
+      await recordedChange(deps, scope, 'identity.access.configured', actorOf(by), 'settings:access', value, () => deps.storage.kv.set(scope, SETTINGS, ACCESS, value));
       return value;
     },
     async get(scope) {
@@ -88,7 +92,7 @@ function rolesFromToken(config: IssuerConfig, claims: Readonly<Record<string, un
 async function principalOfToken(context: Context, scope: TenantScope, located: LocatedIssuer, verified: VerifiedToken, token: SecretValue): Promise<Principal> {
   const { config } = located;
   const kind = config.subjectKind;
-  if (!located.platform && RESERVED_PREFIXES.some((prefix) => verified.subject.startsWith(prefix))) throw unauthenticated('subject_reserved', 'the token names a subject only the platform may name');
+  if (!located.platform && (verified.subject === ANONYMOUS || RESERVED_PREFIXES.some((prefix) => verified.subject.startsWith(prefix)))) throw unauthenticated('subject_reserved', 'the token names a subject only the platform may name');
   const id = located.platform ? `platform:${verified.subject}` : verified.subject;
   let roles = kind === 'customer' ? [] : rolesFromToken(config, verified.claims, located.platform ? 'platform' : 'tenant');
   if (!located.platform && (kind === 'staff' || kind === 'service')) {
@@ -120,8 +124,11 @@ async function withToken(context: Context, scope: TenantScope, token: SecretValu
   const located = await context.issuers.within(scope, unverifiedIssuer(text));
   if (!located) throw unauthenticated('issuer_unknown', 'this tenant does not accept tokens of that issuer');
   const verified = await verifyToken(context.tokens, located.config, text);
+  // The token must be for this tenant and say so. A token of the platform's own issuer that names no
+  // tenant is for no tenant: staff of the platform act in a tenant only with a token issued for it.
   const named = tenantOfToken(located, verified);
-  if (named !== undefined && named !== tenantIdOf(scope)) throw unauthenticated('tenant_claim_mismatch', 'the token is for another tenant');
+  if (named === undefined) throw unauthenticated('tenant_not_named', 'the token names no tenant');
+  if (named !== tenantIdOf(scope)) throw unauthenticated('tenant_claim_mismatch', 'the token is for another tenant');
   return principalOfToken(context, scope, located, verified, token);
 }
 
@@ -132,6 +139,11 @@ async function withKey(context: Context, scope: TenantScope, key: SecretValue): 
   if (result.parsed && result.parsed.tenantId !== tenantId) throw unauthenticated('key_of_other_tenant', 'the key is for another tenant');
   if (!result.ok || !result.record) throw unauthenticated(result.reason ?? 'key_unknown', 'the API key was not accepted');
   const { record } = result;
+  const { responsible } = record;
+  // A key answers for someone. When that someone has been shut out of the tenant, so are their keys.
+  if (responsible && (responsible.kind === 'staff' || responsible.kind === 'service') && (await context.roles.assignment(scope, responsible))?.status === 'disabled') {
+    throw forbidden('issuer_disabled', 'the person behind this key has been disabled for this tenant');
+  }
   await context.keys.touch(scope, record.id);
   return Object.freeze({
     kind: 'service',
@@ -142,13 +154,14 @@ async function withKey(context: Context, scope: TenantScope, key: SecretValue): 
     scopes: Object.freeze([...record.scopes]),
     authenticatedAt: iso(context.deps.clock.now()),
     ...(record.expiresAt === undefined ? {} : { expiresAt: record.expiresAt }),
+    ...(responsible === undefined ? {} : { responsible: Object.freeze({ kind: responsible.kind, id: responsible.id }) }),
   });
 }
 
 async function anonymous(context: Context, scope: TenantScope): Promise<Principal> {
   const stored = (await context.deps.storage.kv.get<JsonObject>(scope, SETTINGS, ACCESS))?.value;
   if (stored?.['anonymousCustomers'] !== true) throw unauthenticated('no_credential', 'a credential is required');
-  return Object.freeze({ kind: 'customer', id: 'anonymous', tenantId: tenantIdOf(scope), authLevel: 'anonymous', roles: Object.freeze([]), scopes: Object.freeze([]), authenticatedAt: iso(context.deps.clock.now()) });
+  return Object.freeze({ kind: 'customer', id: ANONYMOUS, tenantId: tenantIdOf(scope), authLevel: 'anonymous', roles: Object.freeze([]), scopes: Object.freeze([]), authenticatedAt: iso(context.deps.clock.now()) });
 }
 
 export async function authenticate(context: Context, scope: TenantScope, credential: InboundCredential): Promise<Principal> {

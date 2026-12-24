@@ -24,6 +24,10 @@ export interface KeySourceOptions {
   readonly maxStaleMs?: number;
   /** Addresses remembered at once. Default 256. */
   readonly maxSets?: number;
+  /** The longest one fetch may take, whatever the fetcher does. Default 10 seconds. */
+  readonly fetchTimeoutMs?: number;
+  /** Resolves after the given time. Defaults to a timer of the runtime that does not keep the process alive. */
+  readonly wait?: (ms: number) => Promise<void>;
 }
 
 export interface KeySource {
@@ -60,12 +64,20 @@ function unavailable(detail: string, cause?: unknown): PlatformError {
   return new PlatformError(ErrorCodes.UNAVAILABLE, detail, cause === undefined ? {} : { cause });
 }
 
+/** A fetcher that never answers must not hold the sign-ins that wait for it: the wait ends when the time is up. */
+function boundedBy(wait: (ms: number) => Promise<void>, ms: number): (fetching: Promise<string>) => Promise<string> {
+  return (fetching) => Promise.race([fetching, wait(ms).then((): never => {
+    throw unavailable('the key set address did not answer in time');
+  })]);
+}
+
 export function createKeySource(options: KeySourceOptions): KeySource {
   const { clock, fetcher } = options;
   const freshMs = options.freshMs ?? 3_600_000;
   const minRefreshMs = options.minRefreshMs ?? 60_000;
   const maxStaleMs = options.maxStaleMs ?? 86_400_000;
   const maxSets = options.maxSets ?? 256;
+  const bounded = boundedBy(options.wait ?? ((ms: number) => new Promise<void>((resolve) => void setTimeout(resolve, ms).unref())), options.fetchTimeoutMs ?? 10_000);
   const sets = new Map<string, CachedSet>();
   const inline = new WeakMap<object, Map<string, Record<string, unknown>[]>>();
   // A fetch serves every tenant that uses the issuer, so it runs in no tenant's flow: bound here, at composition.
@@ -74,7 +86,7 @@ export function createKeySource(options: KeySourceOptions): KeySource {
   async function refresh(uri: string, set: CachedSet): Promise<void> {
     set.attemptedAt = clock.now();
     try {
-      const text = await outside(uri);
+      const text = await bounded(outside(uri));
       if (typeof text !== 'string' || text.length > MAX_KEY_SET_CHARS) throw new PlatformError(ErrorCodes.VALIDATION_FAILED, 'the key set document is too large');
       set.keys = readKeySet(parseStrictJson(text, KEY_SET_BOUNDS));
       set.fetchedAt = clock.now();
@@ -98,9 +110,12 @@ export function createKeySource(options: KeySourceOptions): KeySource {
     const set = setFor(checkKeysUri(uri));
     const now = clock.now();
     const stale = set.fetchedAt === undefined || now - set.fetchedAt >= freshMs;
-    const wanted = stale || !set.keys.has(kid);
+    const cached = set.keys.get(kid);
+    // A key that is here and fresh is served at once. A refresh that someone else caused, by naming
+    // a key nobody has heard of, is not waited for: a sender without a valid token cannot hold up those with one.
+    if (!stale && cached) return cached;
     if (set.pending) await set.pending;
-    else if (wanted && now - set.attemptedAt >= minRefreshMs) await (set.pending = refresh(uri, set));
+    else if (now - set.attemptedAt >= minRefreshMs) await (set.pending = refresh(uri, set));
     if (set.fetchedAt === undefined || clock.now() - set.fetchedAt >= Math.max(maxStaleMs, freshMs)) throw unavailable('the keys of this issuer cannot be fetched');
     return set.keys.get(kid) ?? [];
   }

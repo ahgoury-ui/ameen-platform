@@ -12,7 +12,6 @@ import {
   cryptoRegistry,
   tenantIdOf,
   tenantScope,
-  type ActorRef,
   type AuditEntry,
   type AuditRecordRef,
   type Clock,
@@ -23,6 +22,7 @@ import {
   type KvEntry,
   type ManualClock,
   type PlatformScope,
+  type Principal,
   type Tenant,
   type TenantDirectory,
   type TenantId,
@@ -69,7 +69,11 @@ export class FakeStorage {
       this.#rows.set(id, { value: copy(value), version: current + 1 });
       return current + 1;
     },
-    delete: async (scope, namespace, key) => this.#rows.delete((await this.#enter(scope, 'delete', namespace)) + key),
+    delete: async (scope, namespace, key, options = {}) => {
+      const id = (await this.#enter(scope, 'delete', namespace)) + key;
+      if (options.ifVersion !== undefined && options.ifVersion !== (this.#rows.get(id)?.version ?? 0)) throw new PlatformError(ErrorCodes.CONFLICT, 'kv version');
+      return this.#rows.delete(id);
+    },
     list: async (scope, namespace, options = {}) => {
       const prefix = await this.#enter(scope, 'list', namespace);
       const items = [...this.#rows.entries()].filter(([id]) => id.startsWith(prefix)).map(([id, row]) => ({ key: id.slice(prefix.length), value: copy(row.value), version: row.version }));
@@ -85,6 +89,11 @@ export class FakePlatform {
   readonly #tenants = new Map<string, Tenant>();
   readonly #directory = new Map<string, TenantId>();
   readonly calls: string[] = [];
+
+  /** The keys entered in the directory under one kind. */
+  directoryKeys(kind: string): string[] {
+    return [...this.#directory.keys()].filter((id) => id.startsWith(`${kind}\u0000`)).map((id) => id.slice(kind.length + 1));
+  }
 
   add(tenant: Tenant): void {
     this.#tenants.set(tenant.id, tenant);
@@ -168,7 +177,16 @@ export const HOTEL = 'demo-hotel';
 export const SHOP = 'demo-shop';
 export const MINUTE = 60_000;
 export const HOUR = 3_600_000;
-export const ADMIN: ActorRef = { kind: 'staff', id: 'staff-admin' };
+export const DAY_MS = 86_400_000;
+/** A signed-in member of a tenant's staff, as `authenticate` would give it. */
+export function staffOf(tenantId: string, id: string, roles: readonly string[], more: Partial<Principal> = {}): Principal {
+  return { kind: 'staff', id, tenantId: tenantId as TenantId, authLevel: 'authenticated', roles, scopes: [], authenticatedAt: new Date(START).toISOString(), ...more };
+}
+export const adminOf = (tenantId: string): Principal => staffOf(tenantId, 'staff-admin', ['tenant_admin']);
+/** Staff of the platform's operator, signed in for one tenant: the one who binds host names and enters issuer names. */
+export const operatorOf = (tenantId: string): Principal => staffOf(tenantId, 'platform:op-1', ['platform:owner']);
+export const ADMIN: Principal = adminOf('demo-bank');
+export const OPERATOR: Principal = operatorOf('demo-bank');
 
 export function tenant(id: string, status: Tenant['status'] = 'active'): Tenant {
   const at = new Date(START).toISOString();

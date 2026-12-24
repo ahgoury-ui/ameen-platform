@@ -2,7 +2,7 @@ import type { Principal, TenantId } from '@ameen/kernel';
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { PERMISSIONS, ROLES, permissionsOf, scopeAllows } from '../src/index.js';
-import { ADMIN, BANK, HOTEL, START, fixture, rejectsWith } from './fakes.js';
+import { ADMIN, staffOf, BANK, HOTEL, START, fixture, rejectsWith } from './fakes.js';
 
 function who(overrides: Partial<Principal> = {}): Principal {
   return { kind: 'staff', id: 'staff-alice', tenantId: BANK as TenantId, authLevel: 'authenticated', roles: [], scopes: [], authenticatedAt: new Date(START).toISOString(), ...overrides };
@@ -91,18 +91,19 @@ describe('roles and permissions', () => {
   it('roles are assigned inside one tenant, by someone else, and recorded', async () => {
     const f = fixture();
     const subject = { kind: 'staff' as const, id: 'staff-alice' };
-    await f.roles.assign(f.bank, { subject, roles: ['risk', 'risk', 'auditor'], actor: ADMIN });
+    await f.roles.assign(f.bank, { subject, roles: ['risk', 'risk', 'auditor'], by: ADMIN });
     assert.deepEqual((await f.roles.assignment(f.bank, subject))?.roles, ['risk', 'auditor']);
     assert.equal(await f.roles.assignment(f.hotel, subject), undefined);
-    await rejectsWith(f.roles.assign(f.bank, { subject, roles: ['tenant_admin'], actor: { kind: 'staff', id: 'staff-alice' } }), 'forbidden', 'own_roles');
-    await rejectsWith(f.roles.assign(f.bank, { subject, roles: ['tenant_admin'], actor: { kind: 'agent', id: 'helper', onBehalfOf: subject } }), 'forbidden', 'own_roles');
-    await rejectsWith(f.roles.assign(f.bank, { subject, roles: ['platform:owner'], actor: ADMIN }), 'validation_failed');
-    await rejectsWith(f.roles.assign(f.bank, { subject, roles: ['root'], actor: ADMIN }), 'validation_failed');
-    await rejectsWith(f.roles.assign(f.bank, { subject: { kind: 'customer', id: 'cust-7' }, roles: ['auditor'], actor: ADMIN }), 'validation_failed');
+    await rejectsWith(f.roles.assign(f.bank, { subject, roles: ['tenant_admin'], by: staffOf(BANK, 'staff-alice', ['security']) }), 'forbidden', 'own_roles');
+    await rejectsWith(f.roles.assign(f.bank, { subject, roles: ['tenant_admin'], by: staffOf(BANK, 'api-key:k1', ['security'], { kind: 'service', responsible: subject }) }), 'forbidden', 'own_roles');
+    await rejectsWith(f.roles.assign(f.bank, { subject: { kind: 'staff', id: 'staff-bob' }, roles: ['auditor'], by: staffOf(BANK, 'staff-alice', ['risk']) }), 'forbidden', 'permission_missing');
+    await rejectsWith(f.roles.assign(f.bank, { subject, roles: ['platform:owner'], by: ADMIN }), 'validation_failed');
+    await rejectsWith(f.roles.assign(f.bank, { subject, roles: ['root'], by: ADMIN }), 'validation_failed');
+    await rejectsWith(f.roles.assign(f.bank, { subject: { kind: 'customer', id: 'cust-7' }, roles: ['auditor'], by: ADMIN }), 'validation_failed');
     assert.deepEqual((await f.roles.assignment(f.bank, subject))?.roles, ['risk', 'auditor']);
-    assert.deepEqual(f.ledger.types(), ['identity.roles.assigned']);
+    assert.deepEqual(f.ledger.types(), ['identity.roles.assigned', 'identity.access.denied', 'identity.access.denied', 'identity.access.denied']);
     f.ledger.failing = () => true;
-    await rejectsWith(f.roles.assign(f.bank, { subject, roles: [], actor: ADMIN }), 'unavailable');
+    await rejectsWith(f.roles.assign(f.bank, { subject, roles: [], by: ADMIN }), 'unavailable');
     assert.deepEqual((await f.roles.assignment(f.bank, subject))?.roles, ['risk', 'auditor'], 'nothing changes that could not be recorded');
   });
 });
@@ -110,7 +111,7 @@ describe('roles and permissions', () => {
 describe('agent identity', () => {
   it('an agent acts as its registration says and as nothing else', async () => {
     const f = fixture();
-    await f.agents.register(f.bank, { id: 'orders', displayName: 'Orders', scopes: ['action:orders.*'], actor: ADMIN });
+    await f.agents.register(f.bank, { id: 'orders', displayName: 'Orders', scopes: ['action:orders.*'], by: ADMIN });
     const agent = await f.agents.principalOf(f.bank, 'orders');
     assert.deepEqual([agent.kind, agent.id, agent.tenantId, agent.roles, agent.scopes], ['agent', 'orders', BANK, [], ['action:orders.*']]);
     await f.authorize(f.bank, agent, 'action:orders.refund');
@@ -122,14 +123,14 @@ describe('agent identity', () => {
   it('an agent that is not registered, is disabled or belongs to another tenant has no identity', async () => {
     const f = fixture();
     await rejectsWith(f.agents.principalOf(f.bank, 'orders'), 'forbidden', 'agent_unknown');
-    await f.agents.register(f.bank, { id: 'orders', displayName: 'Orders', scopes: [], actor: ADMIN });
+    await f.agents.register(f.bank, { id: 'orders', displayName: 'Orders', scopes: [], by: ADMIN });
     assert.deepEqual((await f.agents.principalOf(f.bank, 'orders')).scopes, [], 'registered without scopes, it may do nothing');
     await rejectsWith(f.agents.principalOf(f.hotel, 'orders'), 'forbidden', 'agent_unknown');
-    await f.agents.register(f.bank, { id: 'orders', displayName: 'Orders', scopes: ['action:*'], status: 'disabled', actor: ADMIN });
+    await f.agents.register(f.bank, { id: 'orders', displayName: 'Orders', scopes: ['action:*'], status: 'disabled', by: ADMIN });
     await rejectsWith(f.agents.principalOf(f.bank, 'orders'), 'forbidden', 'agent_disabled');
     await rejectsWith(f.agents.principalOf(f.bank, '../x'), 'forbidden', 'agent_unknown');
     for (const bad of [{ id: 'Orders' }, { id: '' }, { scopes: ['all'] }, { displayName: '' }, { status: 'paused' }]) {
-      await rejectsWith(f.agents.register(f.bank, { id: 'orders', displayName: 'Orders', scopes: [], actor: ADMIN, ...bad } as never), 'validation_failed', undefined, JSON.stringify(bad));
+      await rejectsWith(f.agents.register(f.bank, { id: 'orders', displayName: 'Orders', scopes: [], by: ADMIN, ...bad } as never), 'validation_failed', undefined, JSON.stringify(bad));
     }
     assert.ok(f.ledger.types().includes('identity.agent.refused') && f.ledger.types().includes('identity.agent.registered'));
   });

@@ -18,7 +18,10 @@ import { availableSigningAlgorithms, createLocalSigner, createTrust, verifyLedge
 const START = Date.parse('2026-12-24T08:00:00.000Z');
 const SHOP = 'demo-shop';
 const ISSUER = 'https://staff.demo-shop.example';
-const ADMIN = { kind: 'staff', id: 'staff-admin' } as const;
+const staff = (tenantId: string, id: string, roles: readonly string[]): Principal => ({ kind: 'staff', id, tenantId: tenantId as TenantId, authLevel: 'authenticated', roles, scopes: [], authenticatedAt: new Date(START).toISOString() });
+const ADMIN = staff(SHOP, 'staff-admin', ['tenant_admin']);
+/** Staff of the platform's operator, signed in for one tenant: they bind host names and enter issuer names. */
+const operator = (tenantId: string): Principal => staff(tenantId, 'platform:op-1', ['platform:owner']);
 const iso = (ms: number): string => new Date(ms).toISOString();
 const b64 = (text: string): string => Buffer.from(text).toString('base64url');
 
@@ -80,8 +83,8 @@ async function world(t: TestContext, open: Open): Promise<World> {
   const pair = cryptoRegistry.generateSigningKeyPair('ed25519', { kid: 'staff-1' });
   const x = Buffer.from(cryptoRegistry.exportPublicKey(pair.publicKey).spki, 'base64url').subarray(12).toString('base64url');
   const shop = tenantScope(SHOP);
-  await nodes[0].identity.issuers.put(shop, { issuer: ISSUER, audiences: ['ameen'], algorithms: ['EdDSA'], jwks: { keys: [{ kty: 'OKP', crv: 'Ed25519', x, kid: 'staff-1' }] }, subjectKind: 'staff' }, ADMIN);
-  for (const subject of ['staff-alice', 'staff-bob', 'staff-carol']) await nodes[0].identity.roles.assign(shop, { subject: { kind: 'staff', id: subject }, roles: ['risk'], actor: ADMIN });
+  await nodes[0].identity.issuers.put(shop, { issuer: ISSUER, audiences: ['ameen'], algorithms: ['EdDSA'], jwks: { keys: [{ kty: 'OKP', crv: 'Ed25519', x, kid: 'staff-1' }] }, subjectKind: 'staff' }, operator(SHOP));
+  for (const subject of ['staff-alice', 'staff-bob', 'staff-carol']) await nodes[0].identity.roles.assign(shop, { subject: { kind: 'staff', id: subject }, roles: ['risk'], by: ADMIN });
   let tokens = 0;
   const signIn = async (subject: string, on: Node = nodes[0]): Promise<Principal> => {
     const claims = { iss: ISSUER, aud: 'ameen', sub: subject, iat: clock.now() / 1000, exp: clock.now() / 1000 + 600, jti: String((tokens += 1)) };
@@ -184,10 +187,41 @@ for (const [name, open] of Object.entries(ADAPTERS)) {
     assert.deepEqual((await two.trust.ledger.verify(shop)).findings, []);
   });
 
+  test(`${name}: a person cannot approve a change made with a key they issued, with a key issued by that key, or by an agent acting for them`, async (t) => {
+    const { nodes: [one, two], clock, signIn } = await world(t, open);
+    const shop = tenantScope(SHOP);
+    await one.identity.roles.assign(shop, { subject: { kind: 'staff', id: 'staff-alice' }, roles: ['tenant_admin'], by: ADMIN });
+    const [alice, bob] = [await signIn('staff-alice'), await signIn('staff-bob', two)];
+    await one.policy.ruleSets.store(shop, rules('v1'), alice);
+    await one.policy.ruleSets.bootstrap(shop, 'v1', bob);
+    // Alice issues a key that may propose rule sets and a key that may issue keys; the second makes a third.
+    const keyOf = async (by: Principal, roles: readonly string[], on: Node = two): Promise<Principal> => on.identity.authenticate(shop, { kind: 'api_key', key: (await one.identity.apiKeys.issue(shop, { name: 'pipeline', roles, by })).key });
+    const direct = await keyOf(alice, ['risk']);
+    const chained = await keyOf(await keyOf(alice, ['tenant_admin']), ['risk']);
+    await one.identity.agents.register(shop, { id: 'helper', displayName: 'Helper', scopes: [], by: alice });
+    const agent = await two.identity.agents.principalOf(shop, 'helper', alice);
+    assert.deepEqual([direct.responsible, chained.responsible, agent.responsible].map((who) => who?.id), ['staff-alice', 'staff-alice', 'staff-alice']);
+
+    await two.policy.ruleSets.store(shop, { ...rules('v2'), rules: [{ id: 'everything', when: { field: 'action.access', op: 'in', value: ['read', 'write'] }, effect: 'allow' }] }, direct);
+    for (const maker of [direct, chained]) {
+      const change = await two.policy.ruleSets.requestActivation(shop, { version: 'v2', reason: 'made with a key of Alice', maker });
+      await assert.rejects(one.policy.approvals.decide(shop, change.id, { checker: alice, approve: true }), { code: 'forbidden', details: { reason: 'self_approval' } });
+      await assert.rejects(one.policy.approvals.decide(shop, change.id, { checker: await keyOf(alice, ['risk'], one), approve: true }), { code: 'forbidden' }, 'nor with another key of hers: only a person decides');
+      await one.policy.approvals.decide(shop, change.id, { checker: bob, approve: false });
+    }
+    // The other direction: what Alice asks for herself is decided neither by her key nor by an agent acting for her.
+    const own = await one.policy.ruleSets.requestActivation(shop, { version: 'v2', reason: 'asked by Alice', maker: alice });
+    for (const checker of [direct, agent]) await assert.rejects(two.policy.approvals.decide(shop, own.id, { checker, approve: true }), { code: 'forbidden' });
+    assert.equal((await allowed(two, clock, 'req-1')).policyVersion.split('@')[0], 'v1', 'the rule set that allows everything never became active');
+    const exported = (await exportOf(one.trust)).join('\n');
+    assert.ok(exported.includes('"self_approval"') && exported.includes(`"onBehalfOf":{"id":"staff-alice","kind":"staff"}`), 'the ledger names the person behind the key');
+    assert.deepEqual((await one.trust.ledger.verify(shop)).findings, []);
+  });
+
   test(`${name}: an API key issued on one node opens the same tenant on the other, and the store never holds it`, async (t) => {
     const { nodes: [one, two], stores, clock } = await world(t, open);
     const shop = tenantScope(SHOP);
-    const issued = await one.identity.apiKeys.issue(shop, { name: 'website', roles: ['service'], scopes: ['action:orders.*'], actor: ADMIN });
+    const issued = await one.identity.apiKeys.issue(shop, { name: 'website', roles: ['service'], scopes: ['action:orders.*'], by: ADMIN });
     const credential = { kind: 'api_key', key: issued.key } as const;
     assert.equal(await two.identity.resolveTenant({ credential }), SHOP);
     const service = await two.identity.authenticate(shop, credential);
@@ -197,9 +231,9 @@ for (const [name, open] of Object.entries(ADAPTERS)) {
     const everything = JSON.stringify((await stores[1].storage.kv.list(shop, 'identity.api-keys')).items) + (await exportOf(two.trust)).join('\n');
     assert.ok(!everything.includes(secret) && everything.includes(issued.info.id));
 
-    await one.identity.hosts.bind(shop, 'chat.demo-shop.example', ADMIN);
+    await one.identity.hosts.bind(shop, 'chat.demo-shop.example', operator(SHOP));
     assert.equal(await two.identity.resolveTenant({ credential: { kind: 'none' }, host: 'Chat.Demo-Shop.example:443' }), SHOP);
-    await assert.rejects(two.identity.hosts.bind(tenantScope('demo-hotel'), 'chat.demo-shop.example', ADMIN), { code: 'conflict' });
+    await assert.rejects(two.identity.hosts.bind(tenantScope('demo-hotel'), 'chat.demo-shop.example', operator('demo-hotel')), { code: 'conflict' });
     const renamed = new SecretValue(issued.key.reveal().replace(SHOP, 'demo-hotel'));
     await assert.rejects(two.identity.resolveTenant({ credential: { kind: 'api_key', key: renamed }, host: 'chat.demo-shop.example' }), { code: 'unauthenticated' }, 'a key that is not valid does not fall through to the host');
 

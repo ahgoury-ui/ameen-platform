@@ -2,20 +2,20 @@ import { SecretValue, type Principal, type TenantId } from '@ameen/kernel';
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { TokenExchangePort, TokenExchangeRequest } from '../src/index.js';
-import { ADMIN, AUDIENCE, BANK, HOTEL, HOUR, ISSUER, START, fixture, rejectsWith, secret, testIssuer, type Fixture } from './fakes.js';
+import { ADMIN, OPERATOR, AUDIENCE, BANK, HOTEL, HOUR, ISSUER, START, fixture, rejectsWith, secret, testIssuer, type Fixture } from './fakes.js';
 
 const customers = testIssuer('cust-1');
 const staff = testIssuer('staff-1');
 const operators = testIssuer('op-1');
 const STAFF_ISSUER = 'https://staff.demo-bank.example';
 const PLATFORM_ISSUER = 'https://id.platform.example';
-const platformIssuers = [{ issuer: PLATFORM_ISSUER, audiences: [AUDIENCE], algorithms: ['EdDSA'], jwks: { keys: [operators.jwk] }, subjectKind: 'staff', roleClaim: 'roles', roleMap: { ops: 'platform:operator', admin: 'tenant_admin' } }];
+const platformIssuers = [{ issuer: PLATFORM_ISSUER, audiences: [AUDIENCE], algorithms: ['EdDSA'], jwks: { keys: [operators.jwk] }, subjectKind: 'staff', tenantClaim: 'tid', roleClaim: 'roles', roleMap: { ops: 'platform:operator', admin: 'tenant_admin', owner: 'platform:owner' } }];
 const bearer = (token: string) => ({ kind: 'bearer' as const, token: secret(token) });
 
 async function setup(options: Parameters<typeof fixture>[0] = {}): Promise<Fixture> {
   const f = fixture({ platformIssuers, ...options });
-  await f.issuers.put(f.bank, { issuer: ISSUER, audiences: [AUDIENCE], algorithms: ['EdDSA'], jwks: { keys: [customers.jwk] }, subjectKind: 'customer', stepUpAcr: ['mfa'], roleClaim: 'roles', roleMap: { vip: 'tenant_admin' } }, ADMIN);
-  await f.issuers.put(f.bank, { issuer: STAFF_ISSUER, audiences: [AUDIENCE], algorithms: ['EdDSA'], jwks: { keys: [staff.jwk] }, subjectKind: 'staff', roleClaim: 'groups', roleMap: { 'risk-team': 'risk', engineers: 'engineer' } }, ADMIN);
+  await f.issuers.put(f.bank, { issuer: ISSUER, audiences: [AUDIENCE], algorithms: ['EdDSA'], jwks: { keys: [customers.jwk] }, subjectKind: 'customer', stepUpAcr: ['mfa'], roleClaim: 'roles', roleMap: { vip: 'tenant_admin' } }, OPERATOR);
+  await f.issuers.put(f.bank, { issuer: STAFF_ISSUER, audiences: [AUDIENCE], algorithms: ['EdDSA'], jwks: { keys: [staff.jwk] }, subjectKind: 'staff', roleClaim: 'groups', roleMap: { 'risk-team': 'risk', engineers: 'engineer' } }, OPERATOR);
   f.ledger.entries.length = 0;
   return f;
 }
@@ -40,23 +40,45 @@ describe('who a token signs in', () => {
     const who = await f.authenticate(f.bank, bearer(staffToken({ groups: ['risk-team', 'tenant_admin', 'platform:owner', 'nonsense'] })));
     assert.deepEqual([who.kind, who.id, who.roles], ['staff', 'staff-alice', ['risk']]);
     assert.equal(who.subjectToken, undefined);
-    await f.roles.assign(f.bank, { subject: { kind: 'staff', id: 'staff-alice' }, roles: ['auditor'], actor: ADMIN });
+    await f.roles.assign(f.bank, { subject: { kind: 'staff', id: 'staff-alice' }, roles: ['auditor'], by: ADMIN });
     assert.deepEqual((await f.authenticate(f.bank, bearer(staffToken({ groups: 'engineers risk-team' })))).roles, ['engineer', 'risk', 'auditor']);
     assert.deepEqual((await f.authenticate(f.bank, bearer(staffToken()))).roles, ['auditor']);
   });
 
   it('a disabled subject no longer signs in', async () => {
     const f = await setup();
-    await f.roles.assign(f.bank, { subject: { kind: 'staff', id: 'staff-alice' }, roles: [], status: 'disabled', actor: ADMIN });
+    await f.roles.assign(f.bank, { subject: { kind: 'staff', id: 'staff-alice' }, roles: [], status: 'disabled', by: ADMIN });
     await rejectsWith(f.authenticate(f.bank, bearer(staffToken({ groups: ['risk-team'] }))), 'forbidden', 'subject_disabled');
   });
 
   it('platform staff: marked as such, with platform roles no tenant issuer can give', async () => {
     const f = await setup();
-    const who = await f.authenticate(f.hotel, bearer(operators.mint({ iss: PLATFORM_ISSUER, sub: 'op-omar', roles: ['ops', 'admin'] })));
+    const who = await f.authenticate(f.hotel, bearer(operators.mint({ iss: PLATFORM_ISSUER, sub: 'op-omar', tid: HOTEL, roles: ['ops', 'admin'] })));
     assert.deepEqual([who.kind, who.id, who.tenantId, who.roles], ['staff', 'platform:op-omar', HOTEL, ['platform:operator', 'tenant_admin']]);
     await rejectsWith(f.authenticate(f.bank, bearer(staffToken({ sub: 'platform:op-omar' }))), 'unauthenticated', 'subject_reserved');
     await rejectsWith(f.authenticate(f.bank, bearer(staffToken({ sub: 'api-key:AAAA' }))), 'unauthenticated', 'subject_reserved');
+  });
+
+  it('a platform token is for the one tenant it names: refused in any other, and refused everywhere when it names none', async () => {
+    const f = await setup();
+    const owner = { iss: PLATFORM_ISSUER, sub: 'op-omar', roles: ['owner'] };
+    const forHotel = bearer(operators.mint({ ...owner, tid: HOTEL }));
+    await f.authorize(f.hotel, await f.authenticate(f.hotel, forHotel), 'policy.approve');
+    await rejectsWith(f.authenticate(f.bank, forHotel), 'unauthenticated', 'tenant_claim_mismatch');
+    assert.equal(f.ledger.last('identity.authentication.refused').tenantId, BANK);
+    for (const scope of [f.bank, f.hotel]) await rejectsWith(f.authenticate(scope, bearer(operators.mint(owner))), 'unauthenticated', 'tenant_not_named');
+    await rejectsWith(f.authenticate(f.hotel, bearer(operators.mint({ ...owner, tid: 'Not A Tenant' }))), 'unauthenticated', 'tenant_claim_invalid');
+    // An issuer of the platform that is configured to name no tenant signs nobody in to any.
+    const bare = fixture({ platformIssuers: [{ ...platformIssuers[0], tenantClaim: undefined }] });
+    await rejectsWith(bare.authenticate(bare.hotel, forHotel), 'unauthenticated', 'tenant_not_named');
+  });
+
+  it('a customer token cannot take the id of the customer who is nobody', async () => {
+    const f = await setup();
+    await rejectsWith(f.authenticate(f.bank, bearer(customers.mint({ sub: 'anonymous' }))), 'unauthenticated', 'subject_reserved');
+    await f.access.set(f.bank, { anonymousCustomers: true }, ADMIN);
+    assert.equal((await f.authenticate(f.bank, { kind: 'none' })).id, 'anonymous');
+    await rejectsWith(f.authenticate(f.bank, bearer(customers.mint({ sub: 'anonymous' }))), 'unauthenticated', 'subject_reserved');
   });
 
   it('a token of one tenant\'s issuer is nothing in another tenant', async () => {
@@ -100,7 +122,7 @@ describe('customer token exchange', () => {
 
   async function ready(): Promise<{ f: Fixture; customer: Principal }> {
     const f = await setup({ exchangers: { main: exchanger } });
-    await f.exchanges.configure(f.bank, { audience: 'core-api', exchanger: 'main', settings: { resource: 'accounts' }, actor: ADMIN });
+    await f.exchanges.configure(f.bank, { audience: 'core-api', exchanger: 'main', settings: { resource: 'accounts' }, by: ADMIN });
     calls.length = 0;
     Object.assign(answer, { token: 'downstream-token', audience: 'core-api', lifetimeMs: 300_000, fail: false });
     return { f, customer: await f.authenticate(f.bank, bearer(customers.mint())) };
@@ -118,7 +140,7 @@ describe('customer token exchange', () => {
     const f = await setup();
     const customer = await f.authenticate(f.bank, bearer(customers.mint()));
     await rejectsWith(f.exchangeCustomerToken(f.bank, customer, 'core-api'), 'credential_missing', 'not_configured');
-    await f.exchanges.configure(f.bank, { audience: 'core-api', exchanger: 'main', actor: ADMIN });
+    await f.exchanges.configure(f.bank, { audience: 'core-api', exchanger: 'main', by: ADMIN });
     await rejectsWith(f.exchangeCustomerToken(f.bank, customer, 'core-api'), 'credential_missing', 'exchanger_not_registered');
     assert.equal(f.ledger.types().filter((type) => type === 'identity.exchange.refused').length, 2);
   });
@@ -130,7 +152,7 @@ describe('customer token exchange', () => {
       ['a stored principal, whose token is gone', { ...stored, subjectToken: undefined } as unknown as Principal, 'no_subject_token'],
       ['staff', await f.authenticate(f.bank, bearer(staffToken())), 'not_the_customer'],
       ['staff holding a token', { ...customer, kind: 'staff' }, 'not_the_customer'],
-      ['the platform\'s own agent', await f.agents.register(f.bank, { id: 'orders', displayName: 'Orders', scopes: ['action:*'], actor: ADMIN }).then(() => f.agents.principalOf(f.bank, 'orders')), 'not_the_customer'],
+      ['the platform\'s own agent', await f.agents.register(f.bank, { id: 'orders', displayName: 'Orders', scopes: ['action:*'], by: ADMIN }).then(() => f.agents.principalOf(f.bank, 'orders')), 'not_the_customer'],
       ['a customer of another tenant', { ...customer, tenantId: HOTEL as TenantId }, 'other_tenant'],
     ];
     for (const [name, who, reason] of cases) await rejectsWith(f.exchangeCustomerToken(f.bank, who, 'core-api'), 'credential_missing', reason, name);

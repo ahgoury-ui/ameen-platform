@@ -16,11 +16,12 @@ import {
   type JsonObject,
   type MacKey,
   type MacTag,
+  type Principal,
   type TenantId,
   type TenantScope,
 } from '@ameen/kernel';
 import { checkedText, invalid, iso, recordedChange, type IdentityDeps } from './common.js';
-import { checkRoleNames, checkScopes } from './roles.js';
+import { actorOf, checkRoleNames, checkScopes, guardGrant, personOf, type Roles } from './roles.js';
 
 export const API_KEYS = 'identity.api-keys';
 export const API_KEY_USE = 'identity.api-key-use';
@@ -46,6 +47,10 @@ export interface ApiKeyRecord {
   readonly createdAt: string;
   readonly createdBy: ActorRef;
   readonly expiresAt?: string;
+  /** The days the key was issued for. A key that replaces it is issued for as long. */
+  readonly lifetimeDays?: number;
+  /** The person behind the key: whoever issued it, or the person behind the credential that did. A principal signed in with the key carries this person. */
+  readonly responsible?: { readonly kind: ActorRef['kind']; readonly id: string };
   readonly revokedAt?: string;
   readonly revokedBy?: ActorRef;
   /** The key this one was issued to replace. */
@@ -67,7 +72,16 @@ export interface IssueInput {
   readonly scopes?: readonly string[];
   /** Days until the key stops working. Default: it does not expire. */
   readonly expiresInDays?: number;
-  readonly actor: ActorRef;
+  /** Who issues it. Needs `keys.manage`, and holds at this moment everything the key is to hold. */
+  readonly by: Principal;
+}
+
+export interface RotateInput {
+  readonly by: Principal;
+  /** Hours the old key keeps working beside the new one. Default 0, at most 720. */
+  readonly overlapHours?: number;
+  /** Default: as long as the old key was issued for. */
+  readonly expiresInDays?: number;
 }
 
 export interface ApiKeyOptions {
@@ -94,6 +108,7 @@ export function parseApiKey(text: string): ParsedKey | undefined {
 
 interface Context {
   readonly deps: IdentityDeps;
+  readonly roles: Pick<Roles, 'authorize'>;
   readonly peppers: readonly MacKey[];
   readonly lastUsedEveryMs: number;
 }
@@ -150,26 +165,32 @@ const infoOf = ({ hash: _hash, ...info }: ApiKeyRecord, lastUsedAt?: string): Ap
 async function issue(context: Context, scope: TenantScope, input: IssueInput, replaces?: string): Promise<IssuedApiKey> {
   const { deps } = context;
   const tenantId = tenantIdOf(scope);
+  await context.roles.authorize(scope, input.by, 'keys.manage');
   const days = input.expiresInDays;
   if (days !== undefined && (!Number.isSafeInteger(days) || days < 1 || days > 3660)) throw invalid('expiresInDays must be a whole number from 1 to 3660');
+  const [roles, scopes] = [checkRoleNames(input.roles ?? [], 'tenant'), checkScopes(input.scopes ?? [])];
+  // A key is never worth more than whoever makes it: otherwise issuing keys would be a way to any role.
+  await guardGrant(deps, scope, input.by, roles, scopes, 'api-key');
   const id = Buffer.from(deps.crypto.randomBytes(ID_BYTES)).toString('base64url');
   const secret = Buffer.from(deps.crypto.randomBytes(SECRET_BYTES)).toString('base64url');
   const now = deps.clock.now();
+  const responsible = personOf(input.by);
   const stored: ApiKeyRecord = {
     id,
     name: checkedText(input.name, 'name', 128),
     hash: hashOf(context, tenantId, id, secret),
     status: 'active',
-    roles: checkRoleNames(input.roles ?? [], 'tenant'),
-    scopes: checkScopes(input.scopes ?? []),
+    roles,
+    scopes,
     createdAt: iso(now),
-    createdBy: input.actor,
-    ...(days === undefined ? {} : { expiresAt: iso(now + days * DAY) }),
+    createdBy: actorOf(input.by),
+    ...(days === undefined ? {} : { expiresAt: iso(now + days * DAY), lifetimeDays: days }),
+    ...(responsible === undefined ? {} : { responsible }),
     ...(replaces === undefined ? {} : { replaces }),
   };
   // Recorded first: a key that works is always a key the ledger knows.
-  const facts = { id, name: stored.name, roles: [...stored.roles], scopes: [...stored.scopes], expiresAt: stored.expiresAt ?? null, replaces: replaces ?? null };
-  await recordedChange(deps, scope, 'identity.api_key.issued', input.actor, `api-key:${id}`, facts, () => deps.storage.kv.set(scope, API_KEYS, id, stored as unknown as JsonObject, { ifVersion: 0 }));
+  const facts = { id, name: stored.name, roles: [...roles], scopes: [...scopes], expiresAt: stored.expiresAt ?? null, responsible: responsible ?? null, replaces: replaces ?? null };
+  await recordedChange(deps, scope, 'identity.api_key.issued', stored.createdBy, `api-key:${id}`, facts, () => deps.storage.kv.set(scope, API_KEYS, id, stored as unknown as JsonObject, { ifVersion: 0 }));
   return { info: infoOf(stored), key: new SecretValue(`${KEY_PREFIX}.${tenantId}.${id}.${secret}`) };
 }
 
@@ -179,27 +200,41 @@ async function stored(context: Context, scope: TenantScope, id: string): Promise
   return { record: found.value as unknown as ApiKeyRecord, version: found.version };
 }
 
-async function revoke(context: Context, scope: TenantScope, id: string, actor: ActorRef): Promise<ApiKeyInfo> {
+async function revoke(context: Context, scope: TenantScope, id: string, by: Principal): Promise<ApiKeyInfo> {
   const { deps } = context;
+  await context.roles.authorize(scope, by, 'keys.manage');
   const found = await stored(context, scope, id);
   if (found.record.status === 'revoked') return infoOf(found.record);
+  const actor = actorOf(by);
   const revoked: ApiKeyRecord = { ...found.record, status: 'revoked', revokedAt: iso(deps.clock.now()), revokedBy: actor };
   await recordedChange(deps, scope, 'identity.api_key.revoked', actor, `api-key:${id}`, { id }, () => deps.storage.kv.set(scope, API_KEYS, id, revoked as unknown as JsonObject, { ifVersion: found.version }));
   return infoOf(revoked);
 }
 
-/** A new key with the old one's name, roles and scopes. The old key stops at once, or after `overlapHours`. */
-async function rotate(context: Context, scope: TenantScope, id: string, input: { readonly actor: ActorRef; readonly overlapHours?: number; readonly expiresInDays?: number }): Promise<IssuedApiKey> {
+/**
+ * A new key in place of a working one, with its name, roles and scopes, for as long as the old one
+ * was issued for. Whoever rotates must hold what the key holds, as for a new key, and becomes the
+ * person behind the new one. A key that is revoked or has expired is not rotated: it is over, and
+ * a new key is issued in the ordinary way. The old key stops at once, or after `overlapHours`.
+ */
+async function rotate(context: Context, scope: TenantScope, id: string, input: RotateInput): Promise<IssuedApiKey> {
   const { deps } = context;
+  await context.roles.authorize(scope, input.by, 'keys.manage');
   const hours = input.overlapHours ?? 0;
   if (!Number.isSafeInteger(hours) || hours < 0 || hours > 720) throw invalid('overlapHours must be a whole number from 0 to 720');
   const old = await stored(context, scope, id);
+  const now = deps.clock.now();
   if (old.record.status !== 'active') throw new PlatformError(ErrorCodes.CONFLICT, 'a revoked key cannot be rotated');
-  const issued = await issue(context, scope, { name: old.record.name, roles: old.record.roles, scopes: old.record.scopes, actor: input.actor, ...(input.expiresInDays === undefined ? {} : { expiresInDays: input.expiresInDays }) }, id);
-  if (hours === 0) await revoke(context, scope, id, input.actor);
+  if (old.record.expiresAt !== undefined && now >= Date.parse(old.record.expiresAt)) throw new PlatformError(ErrorCodes.CONFLICT, 'an expired key cannot be rotated');
+  const days = input.expiresInDays ?? old.record.lifetimeDays;
+  // A key that had an end keeps one: rotation is not a way to a key that lasts for ever.
+  if (old.record.expiresAt !== undefined && days === undefined) throw invalid('this key expires, so its replacement needs expiresInDays');
+  const issued = await issue(context, scope, { name: old.record.name, roles: old.record.roles, scopes: old.record.scopes, by: input.by, ...(days === undefined ? {} : { expiresInDays: days }) }, id);
+  if (hours === 0) await revoke(context, scope, id, input.by);
   else {
-    const until = Math.min(deps.clock.now() + hours * 3_600_000, old.record.expiresAt === undefined ? Infinity : Date.parse(old.record.expiresAt));
-    await deps.storage.kv.set(scope, API_KEYS, id, { ...old.record, expiresAt: iso(until) } as unknown as JsonObject, { ifVersion: old.version });
+    const until = iso(Math.min(now + hours * 3_600_000, old.record.expiresAt === undefined ? Infinity : Date.parse(old.record.expiresAt)));
+    const facts = { id, expiresAt: until, replacedBy: issued.info.id };
+    await recordedChange(deps, scope, 'identity.api_key.expiry_set', actorOf(input.by), `api-key:${id}`, facts, () => deps.storage.kv.set(scope, API_KEYS, id, { ...old.record, expiresAt: until } as unknown as JsonObject, { ifVersion: old.version }));
   }
   return issued;
 }
@@ -221,8 +256,8 @@ export interface ApiKeys {
   /** A new key for the scope's tenant. The key text is in the result and nowhere else. */
   issue(scope: TenantScope, input: IssueInput): Promise<IssuedApiKey>;
   /** Stops a key for good. Revoking a revoked key changes nothing. */
-  revoke(scope: TenantScope, id: string, actor: ActorRef): Promise<ApiKeyInfo>;
-  rotate(scope: TenantScope, id: string, input: { readonly actor: ActorRef; readonly overlapHours?: number; readonly expiresInDays?: number }): Promise<IssuedApiKey>;
+  revoke(scope: TenantScope, id: string, by: Principal): Promise<ApiKeyInfo>;
+  rotate(scope: TenantScope, id: string, input: RotateInput): Promise<IssuedApiKey>;
   list(scope: TenantScope, options?: { readonly limit?: number; readonly cursor?: string }): Promise<{ readonly items: readonly ApiKeyInfo[]; readonly cursor?: string }>;
   get(scope: TenantScope, id: string): Promise<ApiKeyInfo | undefined>;
 }
@@ -232,12 +267,12 @@ export interface ApiKeyInternals extends ApiKeys {
   touch(scope: TenantScope, id: string): Promise<void>;
 }
 
-export function createApiKeys(deps: IdentityDeps, options: ApiKeyOptions = {}): ApiKeyInternals {
-  const context: Context = { deps, peppers: options.peppers ?? [], lastUsedEveryMs: options.lastUsedEveryMs ?? 300_000 };
+export function createApiKeys(deps: IdentityDeps, roles: Pick<Roles, 'authorize'>, options: ApiKeyOptions = {}): ApiKeyInternals {
+  const context: Context = { deps, roles, peppers: options.peppers ?? [], lastUsedEveryMs: options.lastUsedEveryMs ?? 300_000 };
   const lastUsed = async (scope: TenantScope, id: string): Promise<string | undefined> => (await deps.storage.kv.get<string>(scope, API_KEY_USE, id))?.value;
   return {
     issue: (scope, input) => issue(context, scope, input),
-    revoke: (scope, id, actor) => revoke(context, scope, id, actor),
+    revoke: (scope, id, by) => revoke(context, scope, id, by),
     rotate: (scope, id, input) => rotate(context, scope, id, input),
     async list(scope, { limit = 50, cursor } = {}) {
       const page = await deps.storage.kv.list(scope, API_KEYS, { limit, ...(cursor === undefined ? {} : { cursor }) });

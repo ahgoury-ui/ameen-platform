@@ -1,9 +1,14 @@
 /**
  * Host names of a tenant. A request that carries no credential is for the tenant its host name is
  * bound to, and for no tenant when the name is bound to none. A name belongs to at most one tenant.
+ *
+ * Binding a name is an act of the platform's operator, not of the tenant: this package cannot see
+ * who owns a name, so a tenant that could bind any free name could take the address other tenants
+ * are served at. Names the platform itself is served at are reserved and are bound to nobody.
  */
-import { tenantIdOf, type ActorRef, type TenantId, type TenantScope } from '@ameen/kernel';
-import { invalid, iso, recordedChange, type IdentityDeps, type Outside } from './common.js';
+import { tenantIdOf, type Principal, type TenantId, type TenantScope } from '@ameen/kernel';
+import { conflict, invalid, iso, recordedChange, type IdentityDeps, type Outside } from './common.js';
+import { actorOf, type Roles } from './roles.js';
 
 export const HOSTS = 'identity.hosts';
 export const HOST_KIND = 'host';
@@ -24,9 +29,10 @@ export function normaliseHost(value: unknown): string | undefined {
 }
 
 export interface Hosts {
-  /** Binds a host name to the scope's tenant. `conflict` when another tenant has it. */
-  bind(scope: TenantScope, host: string, actor: ActorRef): Promise<string>;
-  unbind(scope: TenantScope, host: string, actor: ActorRef): Promise<boolean>;
+  /** Binds a host name to the scope's tenant. Needs `platform.tenants.manage`. `conflict` when another tenant has it or the name is reserved. */
+  bind(scope: TenantScope, host: string, by: Principal): Promise<string>;
+  /** Releases a name the scope's tenant holds. Needs `tenant.manage`. A name that is another tenant's by now is left alone. */
+  unbind(scope: TenantScope, host: string, by: Principal): Promise<boolean>;
   list(scope: TenantScope): Promise<readonly string[]>;
 }
 
@@ -35,28 +41,50 @@ export interface HostInternals extends Hosts {
   tenantOf(host: unknown): Promise<TenantId | undefined>;
 }
 
-export function createHosts(deps: IdentityDeps, outside: Outside): HostInternals {
+/** The reserved names as they are compared. An entry that starts with a dot reserves every name that ends with it. */
+export function checkReservedHosts(entries: readonly string[]): (name: string) => boolean {
+  const exact = new Set<string>();
+  const suffixes: string[] = [];
+  for (const entry of entries) {
+    const name = normaliseHost(typeof entry === 'string' && entry.startsWith('.') ? entry.slice(1) : entry);
+    if (name === undefined) throw invalid('a reserved host must be a DNS name, or a dot and a DNS name');
+    exact.add(name);
+    if (entry.startsWith('.')) suffixes.push(`.${name}`);
+  }
+  return (name) => exact.has(name) || suffixes.some((suffix) => name.endsWith(suffix));
+}
+
+export function createHosts(deps: IdentityDeps, outside: Outside, roles: Pick<Roles, 'authorize'>, reservedHosts: readonly string[] = []): HostInternals {
+  const reserved = checkReservedHosts(reservedHosts);
+  const ownerOf = (name: string): Promise<TenantId | undefined> => outside((platformScope) => deps.platform.directory.resolve(platformScope, HOST_KIND, name));
   const checked = (host: string): string => {
     const name = normaliseHost(host);
     if (name === undefined) throw invalid('host must be a DNS name');
     return name;
   };
   return {
-    async bind(scope, host, actor) {
+    async bind(scope, host, by) {
       const tenantId = tenantIdOf(scope);
       const name = checked(host);
+      await roles.authorize(scope, by, 'platform.tenants.manage');
+      const actor = actorOf(by);
       await recordedChange(deps, scope, 'identity.host.bound', actor, `host:${name}`, { host: name }, async () => {
+        if (reserved(name)) throw conflict('this host name is reserved for the platform');
         await outside((platformScope) => deps.platform.directory.bind(platformScope, HOST_KIND, name, tenantId));
         await deps.storage.kv.set(scope, HOSTS, name, { boundAt: iso(deps.clock.now()), boundBy: actor.id });
       });
       return name;
     },
-    async unbind(scope, host, actor) {
+    async unbind(scope, host, by) {
+      const tenantId = tenantIdOf(scope);
       const name = checked(host);
+      await roles.authorize(scope, by, 'tenant.manage');
       // Only the tenant that holds the name can release it.
       if (!(await deps.storage.kv.get(scope, HOSTS, name))) return false;
-      return recordedChange(deps, scope, 'identity.host.unbound', actor, `host:${name}`, { host: name }, async () => {
-        await outside((platformScope) => deps.platform.directory.unbind(platformScope, HOST_KIND, name));
+      return recordedChange(deps, scope, 'identity.host.unbound', actorOf(by), `host:${name}`, { host: name }, async () => {
+        // The tenant's own note may outlive its binding (an earlier release that failed half way).
+        // The directory says whose the name is now: an entry of another tenant is not touched.
+        if ((await ownerOf(name)) === tenantId) await outside((platformScope) => deps.platform.directory.unbind(platformScope, HOST_KIND, name));
         return deps.storage.kv.delete(scope, HOSTS, name);
       });
     },
@@ -65,7 +93,8 @@ export function createHosts(deps: IdentityDeps, outside: Outside): HostInternals
     },
     async tenantOf(host) {
       const name = normaliseHost(host);
-      return name === undefined ? undefined : outside((platformScope) => deps.platform.directory.resolve(platformScope, HOST_KIND, name));
+      // A reserved name is nobody's, also when it was bound before it was reserved.
+      return name === undefined || reserved(name) ? undefined : ownerOf(name);
     },
   };
 }

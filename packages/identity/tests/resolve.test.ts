@@ -2,7 +2,7 @@
 import { tenantScope, withTenant } from '@ameen/kernel';
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { ADMIN, AUDIENCE, BANK, HOTEL, ISSUER, SHOP, fixture, rejectsWith, secret, tenant, testIssuer, type Fixture } from './fakes.js';
+import { ADMIN, OPERATOR, adminOf, operatorOf, AUDIENCE, BANK, HOTEL, ISSUER, SHOP, fixture, rejectsWith, secret, tenant, testIssuer, type Fixture } from './fakes.js';
 import { TOKENS } from './fixtures/tokens.js';
 
 const ed = testIssuer();
@@ -13,10 +13,10 @@ const bearer = (token: string) => ({ kind: 'bearer' as const, token: secret(toke
 
 async function setup(): Promise<Fixture & { key: ReturnType<typeof secret> }> {
   const f = fixture({ platformIssuers });
-  await f.issuers.put(f.bank, { issuer: ISSUER, audiences: [AUDIENCE], algorithms: ['EdDSA', 'RS256'], jwks: { keys: [ed.jwk, TOKENS.rsJwk] }, subjectKind: 'customer', tenantClaim: 'tid' }, ADMIN);
-  await f.hosts.bind(f.bank, 'chat.demo-bank.example', ADMIN);
-  await f.hosts.bind(f.hotel, 'chat.demo-hotel.example', ADMIN);
-  const { key } = await f.apiKeys.issue(f.bank, { name: 'website', actor: ADMIN });
+  await f.issuers.put(f.bank, { issuer: ISSUER, audiences: [AUDIENCE], algorithms: ['EdDSA', 'RS256'], jwks: { keys: [ed.jwk, TOKENS.rsJwk] }, subjectKind: 'customer', tenantClaim: 'tid' }, OPERATOR);
+  await f.hosts.bind(f.bank, 'chat.demo-bank.example', OPERATOR);
+  await f.hosts.bind(f.hotel, 'chat.demo-hotel.example', operatorOf(HOTEL));
+  const { key } = await f.apiKeys.issue(f.bank, { name: 'website', by: ADMIN });
   f.ledger.entries.length = 0;
   return { ...f, key };
 }
@@ -71,6 +71,7 @@ describe('no fall-through', () => {
       await rejectsWith(f.resolveTenant({ credential, host } as never), 'unauthenticated', reason, name);
       assert.ok(!f.platform.calls.includes('directory.resolve host'), `${name}: the host was not even looked up`);
     }
+    await f.settled();
     assert.equal(f.ledger.entries.filter((entry) => entry.type === 'identity.tenant.refused').length, invalid.length, 'every refusal is recorded');
   });
 
@@ -81,6 +82,7 @@ describe('no fall-through', () => {
     for (const host of ['', 'chat.demo-bank.example.evil.example', 'chat.demo-bank.example@evil.example', '[::1]', 'a..b', 'chat.demo-bank.example/x', 'chat_demo', 'x'.repeat(300), 7]) {
       await rejectsWith(f.resolveTenant({ credential: { kind: 'none' }, host: host as string }), 'tenant_missing', 'host_unknown', String(host));
     }
+    await f.settled();
     assert.ok(f.ledger.entries.every((entry) => entry.tenantId === 'platform' && entry.type === 'identity.tenant.refused'));
   });
 
@@ -88,6 +90,7 @@ describe('no fall-through', () => {
     const f = await setup();
     await rejectsWith(f.resolveTenant({ credential: { kind: 'api_key', key: f.key }, host: 'chat.demo-hotel.example' }), 'tenant_scope_violation', 'host_of_other_tenant');
     await rejectsWith(f.resolveTenant({ credential: bearer(ed.mint()), host: 'chat.demo-hotel.example' }), 'tenant_scope_violation', 'host_of_other_tenant');
+    await f.settled();
     assert.equal(f.ledger.last('identity.tenant.refused').tenantId, BANK);
   });
 
@@ -112,11 +115,12 @@ describe('tenants out of service', () => {
   it('refuses a valid key, a valid token and the host of a suspended tenant', async () => {
     const f = fixture({ platformIssuers });
     const shop = tenantScope(SHOP);
-    const { key } = await f.apiKeys.issue(shop, { name: 'website', actor: ADMIN });
-    await f.hosts.bind(shop, 'chat.demo-shop.example', ADMIN);
+    const { key } = await f.apiKeys.issue(shop, { name: 'website', by: adminOf(SHOP) });
+    await f.hosts.bind(shop, 'chat.demo-shop.example', operatorOf(SHOP));
     await rejectsWith(f.resolveTenant({ credential: { kind: 'api_key', key } }), 'forbidden', 'tenant_inactive');
     await rejectsWith(f.resolveTenant({ credential: bearer(platformEd.mint({ iss: PLATFORM_ISSUER, tenant: SHOP })) }), 'forbidden', 'tenant_inactive');
     await rejectsWith(f.resolveTenant({ credential: { kind: 'none' }, host: 'chat.demo-shop.example' }), 'tenant_missing', 'tenant_inactive');
+    await f.settled();
     assert.equal(f.ledger.entries.filter((entry) => entry.type === 'identity.tenant.refused' && entry.tenantId === SHOP).length, 2);
   });
 });
@@ -131,10 +135,12 @@ describe('where resolution runs and what it records', () => {
     const f = await setup();
     const token = ed.mint({ exp: 1 });
     await rejectsWith(f.resolveTenant({ credential: bearer(token), host: 'chat.demo-bank.example' }), 'unauthenticated');
+    await f.settled();
     const entry = f.ledger.last('identity.tenant.refused');
     assert.equal(entry.tenantId, BANK);
     assert.deepEqual(entry.data, { reason: 'token_expired', code: 'unauthenticated', credential: 'bearer', host: 'chat.demo-bank.example' });
     await rejectsWith(f.resolveTenant({ credential: bearer(ed.mint({ iss: 'https://nobody.example' })) }), 'unauthenticated');
+    await f.settled();
     assert.equal(f.ledger.last('identity.tenant.refused').tenantId, 'platform');
     assert.ok(!JSON.stringify(f.ledger.entries).includes(token.split('.')[2] as string));
   });
@@ -147,7 +153,7 @@ describe('where resolution runs and what it records', () => {
 
   it('refuses when the issuer\'s keys cannot be had, and says so as unavailable', async () => {
     const f = fixture({ keySetFetcher: async () => Promise.reject(new Error('down')) });
-    await f.issuers.put(f.bank, { issuer: ISSUER, audiences: [AUDIENCE], algorithms: ['EdDSA'], jwksUri: 'https://id.demo-bank.example/keys', subjectKind: 'customer' }, ADMIN);
+    await f.issuers.put(f.bank, { issuer: ISSUER, audiences: [AUDIENCE], algorithms: ['EdDSA'], jwksUri: 'https://id.demo-bank.example/keys', subjectKind: 'customer' }, OPERATOR);
     await rejectsWith(f.resolveTenant({ credential: bearer(ed.mint()), host: 'chat.demo-bank.example' }), 'unavailable');
   });
 });
@@ -155,15 +161,15 @@ describe('where resolution runs and what it records', () => {
 describe('host names and issuers belong to one tenant', () => {
   it('a host or an issuer bound to one tenant cannot be taken or released by another', async () => {
     const f = await setup();
-    await rejectsWith(f.hosts.bind(f.hotel, 'chat.demo-bank.example', ADMIN), 'conflict');
-    assert.equal(await f.hosts.unbind(f.hotel, 'chat.demo-bank.example', ADMIN), false);
+    await rejectsWith(f.hosts.bind(f.hotel, 'chat.demo-bank.example', operatorOf(HOTEL)), 'conflict');
+    assert.equal(await f.hosts.unbind(f.hotel, 'chat.demo-bank.example', adminOf(HOTEL)), false);
     assert.equal(await f.resolveTenant({ credential: { kind: 'none' }, host: 'chat.demo-bank.example' }), BANK);
-    await rejectsWith(f.issuers.put(f.hotel, { issuer: ISSUER, audiences: ['x'], algorithms: ['EdDSA'], jwks: { keys: [testIssuer().jwk] }, subjectKind: 'customer' }, ADMIN), 'conflict');
-    assert.equal(await f.issuers.remove(f.hotel, ISSUER, ADMIN), false);
+    await rejectsWith(f.issuers.put(f.hotel, { issuer: ISSUER, audiences: ['x'], algorithms: ['EdDSA'], jwks: { keys: [testIssuer().jwk] }, subjectKind: 'customer' }, operatorOf(HOTEL)), 'conflict');
+    assert.equal(await f.issuers.remove(f.hotel, ISSUER, adminOf(HOTEL)), false);
     assert.equal(await f.resolveTenant({ credential: bearer(ed.mint()) }), BANK);
     assert.deepEqual(await f.hosts.list(f.bank), ['chat.demo-bank.example']);
     assert.deepEqual(await f.hosts.list(f.hotel), ['chat.demo-hotel.example']);
-    for (const host of ['', 'a b', '*.demo-bank.example', 'http://x']) await rejectsWith(f.hosts.bind(f.bank, host, ADMIN), 'validation_failed', undefined, host);
+    for (const host of ['', 'a b', '*.demo-bank.example', 'http://x']) await rejectsWith(f.hosts.bind(f.bank, host, OPERATOR), 'validation_failed', undefined, host);
   });
 
   it('after unbinding or removing, the host and the issuer lead nowhere', async () => {
@@ -178,10 +184,10 @@ describe('host names and issuers belong to one tenant', () => {
   it('a tenant has one issuer per kind of subject, cannot claim the platform\'s issuer, and cannot map to platform roles', async () => {
     const f = await setup();
     const other = { issuer: 'https://id2.demo-bank.example', audiences: [AUDIENCE], algorithms: ['EdDSA'], jwks: { keys: [ed.jwk] } };
-    await rejectsWith(f.issuers.put(f.bank, { ...other, subjectKind: 'customer' }, ADMIN), 'conflict');
-    await rejectsWith(f.issuers.put(f.bank, { ...other, issuer: PLATFORM_ISSUER, subjectKind: 'staff' }, ADMIN), 'conflict');
-    await rejectsWith(f.issuers.put(f.bank, { ...other, subjectKind: 'staff', roleClaim: 'roles', roleMap: { ops: 'platform:owner' } }, ADMIN), 'validation_failed');
-    assert.equal((await f.issuers.put(f.bank, { ...other, subjectKind: 'staff', roleClaim: 'roles', roleMap: { ops: 'engineer' } }, ADMIN)).subjectKind, 'staff');
+    await rejectsWith(f.issuers.put(f.bank, { ...other, subjectKind: 'customer' }, OPERATOR), 'conflict');
+    await rejectsWith(f.issuers.put(f.bank, { ...other, issuer: PLATFORM_ISSUER, subjectKind: 'staff' }, OPERATOR), 'conflict');
+    await rejectsWith(f.issuers.put(f.bank, { ...other, subjectKind: 'staff', roleClaim: 'roles', roleMap: { ops: 'platform:owner' } }, OPERATOR), 'validation_failed');
+    assert.equal((await f.issuers.put(f.bank, { ...other, subjectKind: 'staff', roleClaim: 'roles', roleMap: { ops: 'engineer' } }, OPERATOR)).subjectKind, 'staff');
     assert.equal((await f.issuers.list(f.bank)).length, 2);
     assert.ok(f.ledger.types().includes('identity.issuer.configured'));
   });

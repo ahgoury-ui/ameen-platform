@@ -6,6 +6,7 @@
  */
 import { ErrorCodes, PlatformError, tenantIdOf, type ActorRef, type DelegatedCredential, type JsonObject, type Principal, type SecretValue, type TenantScope } from '@ameen/kernel';
 import { checkedText, invalid, iso, keyOf, recordedChange, recordRefusal, type IdentityDeps } from './common.js';
+import { actorOf, type Roles } from './roles.js';
 
 export interface TokenExchangeRequest {
   /** The caller's own token, as it was presented. */
@@ -37,9 +38,10 @@ export interface ExchangeSetting {
 }
 
 export interface Exchanges {
-  /** Sets how the scope's tenant exchanges tokens for one audience. */
-  configure(scope: TenantScope, input: { readonly audience: string; readonly exchanger: string; readonly settings?: JsonObject; readonly actor: ActorRef }): Promise<ExchangeSetting>;
-  remove(scope: TenantScope, audience: string, actor: ActorRef): Promise<boolean>;
+  /** Sets how the scope's tenant exchanges tokens for one audience. Needs `identity.manage`. */
+  configure(scope: TenantScope, input: { readonly audience: string; readonly exchanger: string; readonly settings?: JsonObject; readonly by: Principal }): Promise<ExchangeSetting>;
+  /** Needs `identity.manage`. */
+  remove(scope: TenantScope, audience: string, by: Principal): Promise<boolean>;
   /** `credential_missing` unless the principal carries a token, is the customer (or the customer's own agent) and the tenant has an exchange for the audience. */
   exchange(scope: TenantScope, principal: Principal, audience: string): Promise<DelegatedCredential>;
 }
@@ -78,16 +80,20 @@ async function exchange(deps: IdentityDeps, exchangers: Readonly<Record<string, 
   return Object.freeze({ token: credential.token, audience, expiresAt: iso(expires) });
 }
 
-export function createExchanges(deps: IdentityDeps, exchangers: Readonly<Record<string, TokenExchangePort>> = {}): Exchanges {
+export function createExchanges(deps: IdentityDeps, roles: Pick<Roles, 'authorize'>, exchangers: Readonly<Record<string, TokenExchangePort>> = {}): Exchanges {
   return {
     async configure(scope, input) {
+      await roles.authorize(scope, input.by, 'identity.manage');
+      const actor = actorOf(input.by);
       if (typeof input.exchanger !== 'string' || !NAME.test(input.exchanger)) throw invalid('exchanger must be a short lowercase name');
-      const setting: ExchangeSetting = { audience: checkedText(input.audience, 'audience', 512), exchanger: input.exchanger, settings: input.settings ?? {}, updatedAt: iso(deps.clock.now()), updatedBy: input.actor };
+      const setting: ExchangeSetting = { audience: checkedText(input.audience, 'audience', 512), exchanger: input.exchanger, settings: input.settings ?? {}, updatedAt: iso(deps.clock.now()), updatedBy: actor };
       const key = keyOf(deps.crypto, setting.audience);
-      await recordedChange(deps, scope, 'identity.exchange.configured', input.actor, `audience:${key}`, { audience: setting.audience, exchanger: setting.exchanger }, () => deps.storage.kv.set(scope, EXCHANGES, key, setting as unknown as JsonObject));
+      await recordedChange(deps, scope, 'identity.exchange.configured', actor, `audience:${key}`, { audience: setting.audience, exchanger: setting.exchanger }, () => deps.storage.kv.set(scope, EXCHANGES, key, setting as unknown as JsonObject));
       return setting;
     },
-    async remove(scope, audience, actor) {
+    async remove(scope, audience, by) {
+      await roles.authorize(scope, by, 'identity.manage');
+      const actor = actorOf(by);
       const key = keyOf(deps.crypto, checkedText(audience, 'audience', 512));
       return recordedChange(deps, scope, 'identity.exchange.removed', actor, `audience:${key}`, { audience }, () => deps.storage.kv.delete(scope, EXCHANGES, key));
     },

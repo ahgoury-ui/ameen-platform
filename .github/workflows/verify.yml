@@ -11,7 +11,19 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: docker.io/pgvector/pgvector:pg17
+        env:
+          POSTGRES_PASSWORD: local-test-only
+        ports:
+          - 127.0.0.1:55432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -h 127.0.0.1"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -23,3 +35,6 @@ jobs:
         env:
           # The offline allowance is for developer machines; CI must complete the audit.
           AUDIT_REQUIRE_ONLINE: "1"
+          # The store's PostgreSQL tests and tenant filter mutations run, and may not be skipped.
+          TEST_POSTGRES_URL: postgres://postgres:local-test-only@127.0.0.1:55432/postgres
+          REQUIRE_POSTGRES: "1"

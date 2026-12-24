@@ -18,6 +18,9 @@
     "check:size": "node tools/check-size.mjs",
     "check:words": "node tools/check-banned-words.mjs",
     "test": "node tools/run-tests.mjs",
+    "test:postgres": "node tools/test-postgres.mjs",
+    "test:mutation:store": "node tools/mutate-store-tenant-filters.mjs",
+    "migrate": "tsc -b packages/store && node tools/migrate.mjs",
     "evals": "node tools/run-pack-evals.mjs",
     "audit:deps": "node tools/run-audit.mjs"
   },

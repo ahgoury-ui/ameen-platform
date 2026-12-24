@@ -20,6 +20,10 @@ const MAX_ISSUES = 100;
 const MAX_DEPTH = 8;
 const MAX_CHILDREN = 64;
 const MAX_NODES = 5000;
+/** The values all the lists of a rule set may hold together: what one decision can be made to compare. */
+const MAX_LISTED_VALUES = 20_000;
+/** The canonical JSON of a rule set, in characters. */
+const MAX_CHARS = 262_144;
 const MAX_WINDOW_SECONDS = 366 * 86_400;
 const MAX_COUNT = 1000;
 
@@ -152,10 +156,18 @@ function checkSettings(value: Record<string, unknown>, check: Check): void {
   }
 }
 
+function tooLarge(input: unknown): boolean {
+  try {
+    return canonicalJson(input).length > MAX_CHARS;
+  } catch {
+    return true;
+  }
+}
+
 /** Everything wrong with a rule set; empty when it is valid. */
 export function checkRuleSet(input: unknown): RuleSetIssue[] {
   const issues: RuleSetIssue[] = [];
-  const check: Check = { nodes: 0, usesTime: false, issue: (path, message) => void (issues.length < MAX_ISSUES && issues.push({ path, message })) };
+  const check: Check = { nodes: 0, work: 0, usesTime: false, issue: (path, message) => void (issues.length < MAX_ISSUES && issues.push({ path, message })) };
   if (!isRecord(input)) return [{ path: '$', message: 'a rule set must be an object' }];
   keys(input, ['schema', 'version', 'description', 'timeZone', 'defaultEffect', 'amount', 'rules', 'limits'], '$', check);
   checkSettings(input, check);
@@ -168,6 +180,8 @@ export function checkRuleSet(input: unknown): RuleSetIssue[] {
     else limits.forEach((limit, index) => checkLimit(limit, `$.limits[${index}]`, seen, check));
   }
   if (check.usesTime && input['timeZone'] === undefined) check.issue('$.timeZone', 'is required because a rule reads a time field');
+  if (check.work > MAX_LISTED_VALUES) check.issue('$.rules', `the lists of a rule set hold at most ${MAX_LISTED_VALUES} values together`);
+  if (issues.length === 0 && tooLarge(input)) check.issue('$', `a rule set is at most ${MAX_CHARS} characters of JSON`);
   return issues;
 }
 

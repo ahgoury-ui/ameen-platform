@@ -5,6 +5,8 @@ import { OPERATORS, type Operator } from './types.js';
 
 export interface Check {
   nodes: number;
+  /** The values in the lists of the comparisons seen so far. */
+  work: number;
   usesTime: boolean;
   issue(path: string, message: string): void;
 }
@@ -62,6 +64,7 @@ function compareBounds(kind: FieldKind, low: unknown, high: unknown): number {
 
 function checkList(kind: FieldKind, value: unknown, path: string, check: Check): void {
   if (!Array.isArray(value) || value.length === 0 || value.length > MAX_LIST) return check.issue(path, `must list 1 to ${MAX_LIST} values`);
+  check.work += value.length;
   value.forEach((item, index) => {
     const problem = scalarProblem(kind, item);
     if (problem) check.issue(`${path}[${index}]`, problem);

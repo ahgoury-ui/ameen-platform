@@ -30,8 +30,26 @@ export interface PolicyDeps {
 
 export const iso = (ms: number): string => new Date(ms).toISOString();
 
-export const actorOf = (principal: Principal, onBehalfOf?: { readonly kind: ActorRef['kind']; readonly id: string }): ActorRef =>
-  onBehalfOf === undefined ? { kind: principal.kind, id: principal.id } : { kind: principal.kind, id: principal.id, onBehalfOf: { kind: onBehalfOf.kind, id: onBehalfOf.id } };
+/**
+ * The actor a principal is in the record. The person behind it, as the identity module set it,
+ * goes with it; what a caller says about whom it acts for is used only where no such person is known.
+ */
+export function actorOf(principal: Principal, onBehalfOf?: { readonly kind: ActorRef['kind']; readonly id: string }): ActorRef {
+  const behind = principal.responsible ?? onBehalfOf;
+  return behind === undefined ? { kind: principal.kind, id: principal.id } : { kind: principal.kind, id: principal.id, onBehalfOf: { kind: behind.kind, id: behind.id } };
+}
+
+/**
+ * The people a principal counts as wherever two people are required: itself, and the person behind
+ * it. A key someone issued, a key issued with that key, and an agent acting for someone are all
+ * that someone.
+ */
+export function personsOf(principal: Principal): string[] {
+  return principal.responsible === undefined ? [principal.id] : [principal.id, principal.responsible.id];
+}
+
+/** Whether a person stands behind the principal: a member of staff, or a credential a member of staff answers for. */
+export const hasPerson = (principal: Principal): boolean => principal.kind === 'staff' || principal.responsible?.kind === 'staff';
 
 export function invalid(detail: string): PlatformError {
   return new PlatformError(ErrorCodes.VALIDATION_FAILED, detail);

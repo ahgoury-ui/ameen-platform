@@ -14,14 +14,42 @@ export type Truth = boolean | undefined;
 
 const isPrimitive = (value: unknown): value is string | number | boolean => typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean';
 
+/**
+ * The work one decision may do, counted in values compared. A rule set within the load limits and a
+ * request with lists within theirs stay far below it; it is there so that no request, however
+ * built, makes one decision long. Used up: the evaluation stops and the request is refused.
+ */
+export interface Budget {
+  left: number;
+}
+export const DECISION_BUDGET = 100_000;
+/** A list in a request longer than this is not searched: the comparison is unknown. */
+const MAX_FACT_LIST = 64;
+/** A text in a request longer than this is not searched either. */
+const MAX_FACT_TEXT = 4096;
+
+function spend(budget: Budget, units = 1): void {
+  budget.left -= units;
+  if (budget.left < 0) throw new RangeError('the rules need more work than one decision may take');
+}
+
+/**
+ * Whether a fact equals an operand. The operand says what type is expected, and a fact of another
+ * type is unknown, never "not equal":
+ * - operand true or false: the fact must be a boolean;
+ * - operand a number, or a text in decimal form (`12`, `-0.50`; no spaces, exponent or sign `+`): the
+ *   fact must be a number or a text in that same form, and the two are compared as exact decimals;
+ * - operand any other text: the fact must be a text, and the two are compared as texts.
+ * Fields with a fixed text type are always compared as texts.
+ */
 function equal(kind: FieldKind, fact: unknown, value: unknown): Truth {
   if (!isPrimitive(fact)) return undefined;
-  const numeric = kind === 'decimal' || kind === 'number' || typeof fact === 'number' || typeof value === 'number';
-  if (!numeric) return fact === value;
-  const [left, right] = [parseDecimal(fact), parseDecimal(value)];
-  if (left && right) return compareDecimal(left, right) === 0;
-  // A number that is not an exact decimal cannot be compared; a text that is not a number is simply not equal to one.
-  return kind !== 'dynamic' || (typeof fact === 'number' && !left) ? undefined : false;
+  if (typeof value === 'boolean' || typeof fact === 'boolean') return typeof value === typeof fact ? fact === value : undefined;
+  const numericField = kind === 'decimal' || kind === 'number';
+  const right = numericField || kind === 'dynamic' ? parseDecimal(value as string | number) : undefined;
+  if (!right && !numericField) return typeof fact === 'string' && typeof value === 'string' ? fact === value : undefined;
+  const left = parseDecimal(fact);
+  return left && right ? compareDecimal(left, right) === 0 : undefined;
 }
 
 /** The sign of fact minus value, or `undefined` when they cannot be put in order. */
@@ -36,7 +64,8 @@ function order(kind: FieldKind, fact: unknown, value: unknown): number | undefin
   return left && right ? compareDecimal(left, right) : undefined;
 }
 
-function anyEqual(kind: FieldKind, fact: unknown, values: readonly unknown[]): Truth {
+function anyEqual(kind: FieldKind, fact: unknown, values: readonly unknown[], budget: Budget): Truth {
+  spend(budget, values.length);
   let unknown = false;
   for (const value of values) {
     const result = equal(kind, fact, value);
@@ -49,13 +78,22 @@ function anyEqual(kind: FieldKind, fact: unknown, values: readonly unknown[]): T
 const negate = (truth: Truth): Truth => (truth === undefined ? undefined : !truth);
 const minutes = (clock: string): number => Number(clock.slice(0, 2)) * 60 + Number(clock.slice(3));
 
-function contains(kind: FieldKind, fact: unknown, value: unknown): Truth {
-  if (typeof fact === 'string') return typeof value === 'string' ? fact.includes(value) : undefined;
-  if (Array.isArray(fact) && fact.length <= 1000) return fact.length === 0 ? false : anyEqual(kind, value, fact);
-  return undefined;
+/** A text contains a text; a list contains a value that one of its members equals. A member of another type makes that unknown, unless one does equal. */
+function contains(kind: FieldKind, fact: unknown, value: unknown, budget: Budget): Truth {
+  if (typeof fact === 'string') return typeof value === 'string' && fact.length <= MAX_FACT_TEXT ? fact.includes(value) : undefined;
+  if (!Array.isArray(fact) || fact.length > MAX_FACT_LIST) return undefined;
+  spend(budget, fact.length);
+  let unknown = false;
+  for (const member of fact) {
+    const result = equal(kind, member, value);
+    if (result === true) return true;
+    unknown ||= result === undefined;
+  }
+  return unknown ? undefined : false;
 }
 
-function compare({ field, op, value }: Comparison, facts: Facts): Truth {
+function compare({ field, op, value }: Comparison, facts: Facts, budget: Budget): Truth {
+  spend(budget);
   const fact = facts(field);
   const present = fact !== undefined && fact !== null;
   if (op === 'exists') return present === value;
@@ -68,9 +106,9 @@ function compare({ field, op, value }: Comparison, facts: Facts): Truth {
     case 'neq':
       return negate(equal(kind, fact, value));
     case 'in':
-      return anyEqual(kind, fact, value as readonly unknown[]);
+      return anyEqual(kind, fact, value as readonly unknown[], budget);
     case 'not_in':
-      return negate(anyEqual(kind, fact, value as readonly unknown[]));
+      return negate(anyEqual(kind, fact, value as readonly unknown[], budget));
     case 'gt':
     case 'gte':
     case 'lt':
@@ -84,11 +122,11 @@ function compare({ field, op, value }: Comparison, facts: Facts): Truth {
       return low === undefined || high === undefined ? undefined : low >= 0 && high <= 0;
     }
     case 'starts_with':
-      return typeof fact === 'string' ? fact.startsWith(value as string) : undefined;
+      return typeof fact === 'string' && fact.length <= MAX_FACT_TEXT ? fact.startsWith(value as string) : undefined;
     case 'ends_with':
-      return typeof fact === 'string' ? fact.endsWith(value as string) : undefined;
+      return typeof fact === 'string' && fact.length <= MAX_FACT_TEXT ? fact.endsWith(value as string) : undefined;
     case 'contains':
-      return contains(kind, fact, value);
+      return contains(kind, fact, value, budget);
     case 'time_between': {
       if (typeof fact !== 'number') return undefined;
       const [from, to] = [minutes((value as readonly string[])[0] as string), minutes((value as readonly string[])[1] as string)];
@@ -101,19 +139,19 @@ function compare({ field, op, value }: Comparison, facts: Facts): Truth {
 }
 
 /** False wins in `all`, true wins in `any`; otherwise one unknown makes the whole unknown. */
-export function evaluateCondition(condition: Condition, facts: Facts): Truth {
+export function evaluateCondition(condition: Condition, facts: Facts, budget: Budget = { left: DECISION_BUDGET }): Truth {
   if ('all' in condition || 'any' in condition) {
     const every = 'all' in condition;
     let unknown = false;
     for (const child of every ? condition.all : (condition as { any: readonly Condition[] }).any) {
-      const result = evaluateCondition(child, facts);
+      const result = evaluateCondition(child, facts, budget);
       if (result === !every) return !every;
       unknown ||= result === undefined;
     }
     return unknown ? undefined : every;
   }
-  if ('not' in condition) return negate(evaluateCondition(condition.not, facts));
-  return compare(condition, facts);
+  if ('not' in condition) return negate(evaluateCondition(condition.not, facts, budget));
+  return compare(condition, facts, budget);
 }
 
 /** Most restrictive first: an effect later in this list never overrides one before it. */
@@ -136,8 +174,9 @@ const authRank = (level: AuthLevel): number => AUTH_LEVELS.indexOf(level);
  */
 export function matchRules(rules: readonly Rule[], facts: Facts, request: PolicyRequest): RuleMatch[] {
   const matches: RuleMatch[] = [];
+  const budget: Budget = { left: DECISION_BUDGET };
   for (const rule of rules) {
-    const truth = evaluateCondition(rule.when, facts);
+    const truth = evaluateCondition(rule.when, facts, budget);
     if (truth === false || (truth === undefined && rule.effect === 'allow')) continue;
     if (rule.effect === 'step_up' && authRank(request.customer.authLevel) >= authRank(rule.requiredAuthLevel ?? 'step_up')) continue;
     matches.push({ rule, unevaluable: truth === undefined });

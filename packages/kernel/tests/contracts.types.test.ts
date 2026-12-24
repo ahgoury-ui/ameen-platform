@@ -129,6 +129,7 @@ export type ContractShapes = [
   Expect<Equal<(typeof POLICY_EFFECTS)[number], PolicyDecision['effect']>>,
   // A limit counts a request once across its decisions by this id; it is optional and a text.
   Expect<Equal<PolicyRequest['requestId'], string | undefined>>,
+  Expect<Equal<Principal['responsible'], { readonly kind: Principal['kind']; readonly id: string } | undefined>>,
   Expect<Equal<AutonomyLevel, 'L0' | 'L1' | 'L2' | 'L3' | 'L4'>>,
   Expect<Equal<Tenant['mode'], 'demo' | 'live'>>,
   Expect<Equal<RequiredKeys<Tenant>, keyof Tenant>>,

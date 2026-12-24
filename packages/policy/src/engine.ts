@@ -50,7 +50,9 @@ function checkRequest(request: PolicyRequest, now: number, maxDrift: number): nu
  */
 function countingRef(deps: PolicyDeps, request: PolicyRequest): string {
   if (request.requestId === undefined) return deps.ids.next('pol');
-  return deps.crypto.hash('sha-256', canonicalJson([request.requestId, request.action.id, request.args])).value;
+  // Who and what are part of it: an id alone would let different customers, or different requests, share one place.
+  const who = [request.customer.id ?? null, request.sessionId, request.actor.kind, request.actor.id, request.actor.onBehalfOf?.id ?? null];
+  return deps.crypto.hash('sha-256', canonicalJson([request.requestId, request.action.id, request.args, who])).value;
 }
 
 function confirmationOf(rules: readonly Rule[]): ConfirmationTerms {
@@ -111,8 +113,10 @@ export function createPolicyEngine(deps: PolicyDeps, ruleSets: Pick<RuleSets, 'l
       if (outcome.effect === 'allow' || outcome.effect === 'confirm') {
         const limits = limitsFor(loaded.content.limits, request.action.id);
         const quantity = limits.length > 0 ? quantityOf(request, loaded.content.amount) : {};
-        hits = checkCeilings(limits, quantity);
-        if (hits.length === 0) hits = await reserveVelocity({ kv: deps.storage.kv, clock: deps.clock, crypto: deps.crypto }, scope, limits, request, quantity, countingRef(deps, request));
+        const ceilings = checkCeilings(limits, quantity);
+        // Every limit is evaluated, so that an escalating one never hides a denying one. A request a ceiling already stops takes no place.
+        const velocity = await reserveVelocity({ kv: deps.storage.kv, clock: deps.clock, crypto: deps.crypto }, scope, limits, request, quantity, countingRef(deps, request), ceilings.length > 0);
+        hits = [...ceilings, ...velocity];
       }
       return Object.freeze(decisionOf(loaded, outcome, hits, iso(now)));
     },

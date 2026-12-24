@@ -137,7 +137,27 @@ async function use(context: Context, scope: TenantScope, grantId: string, input:
     if (isConflict(error)) await recordQuietly(deps, scope, 'break_glass.record_void', holder, `change:${change.id}`, { grant: grant.id, record: sequence });
     throw error;
   }
-  return approvals.approveWithout(scope, change.id, { by: holder, at: iso(deps.clock.now()), approved: true, breakGlassId: grant.id, record: sequence });
+  // The approval lasts as long as the grant and no longer: an emergency that is over does not leave a change waiting to be applied.
+  return approvals.approveWithout(scope, change.id, { by: holder, at: iso(deps.clock.now()), approved: true, breakGlassId: grant.id, record: sequence }, Date.parse(grant.expiresAt));
+}
+
+/**
+ * Checked each time a change is about to be applied. One that was approved by break-glass is
+ * applied by the holder of the grant, while the grant is open and has not run out, and while the
+ * holder still may break glass.
+ */
+async function guard(context: Context, scope: TenantScope, change: ChangeRequest, by: Principal): Promise<void> {
+  const grantId = change.decision?.breakGlassId;
+  if (grantId === undefined) return;
+  const actor = actorOf(by);
+  const { grant } = await read(context, scope, grantId);
+  const blocked: [string, string] | undefined =
+    grant.by.id !== by.id || by.kind !== 'staff' ? ['not_the_holder', 'a change approved by break-glass is applied by the person who broke glass']
+    : grant.closedAt !== undefined ? ['grant_closed', 'this break-glass grant was closed']
+    : context.deps.clock.now() >= Date.parse(grant.expiresAt) ? ['grant_expired', 'this break-glass grant has expired']
+    : undefined;
+  if (blocked) await refuse(context, scope, actor, `change:${change.id}`, blocked[0], blocked[1]);
+  await context.deps.identity.authorize(scope, by, BREAK_GLASS_PERMISSION);
 }
 
 async function close(context: Context, scope: TenantScope, grantId: string, principal: Principal): Promise<BreakGlassGrant> {
@@ -155,6 +175,7 @@ async function close(context: Context, scope: TenantScope, grantId: string, prin
 export function createBreakGlass(deps: PolicyDeps, approvals: ApprovalInternals, options: BreakGlassOptions = {}): BreakGlass {
   const maxMs = options.maxMs ?? 240 * MINUTE;
   const context: Context = { deps, approvals, defaultMs: Math.min(options.defaultMs ?? 60 * MINUTE, maxMs), maxMs };
+  approvals.guardApply((scope, change, by) => guard(context, scope, change, by));
   return {
     open: (scope, input) => open(context, scope, input),
     use: (scope, grantId, input) => use(context, scope, grantId, input),

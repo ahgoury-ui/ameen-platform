@@ -14,7 +14,7 @@ import {
   type TenantScope,
 } from '@ameen/kernel';
 import type { ApprovalInternals, ChangeRequest } from './approvals.js';
-import { actorOf, conflict, invalid, isConflict, iso, record, unavailable, type PolicyDeps } from './common.js';
+import { actorOf, conflict, invalid, isConflict, iso, record, recordQuietly, unavailable, type PolicyDeps } from './common.js';
 import { loadRuleSet, type LoadedRuleSet } from './rules/load.js';
 import type { RuleSet } from './rules/types.js';
 
@@ -78,7 +78,16 @@ async function verified(context: Context, scope: TenantScope, version: string, d
   return loaded;
 }
 
-async function activate(context: Context, scope: TenantScope, target: { readonly version: string; readonly digest: string }, by: ActorRef, authority: ActivationAuthority): Promise<ActiveRuleSet> {
+type VersionRef = { readonly version: string; readonly digest: string };
+
+const sameRef = (left: VersionRef | undefined, right: VersionRef | null): boolean => (left === undefined || right === null ? left === undefined && right === null : left.version === right.version && left.digest === right.digest);
+
+/**
+ * Makes a stored version the active one. `replaces` is what the request was approved to replace:
+ * when something else is active by now, the approval is about a state that no longer exists and is
+ * void. The pointer is then written only if nobody changed it since it was read.
+ */
+async function activate(context: Context, scope: TenantScope, target: VersionRef, by: ActorRef, authority: ActivationAuthority, replaces: VersionRef | null): Promise<ActiveRuleSet> {
   const { deps } = context;
   const { version, digest } = target;
   await verified(context, scope, version, digest);
@@ -86,11 +95,21 @@ async function activate(context: Context, scope: TenantScope, target: { readonly
   if (authority.kind === 'bootstrap' && current) throw conflict('a rule set is already active: activation needs an approval');
   const before = current?.value as unknown as ActiveRuleSet | undefined;
   const previous = before ? { version: before.version, digest: before.digest } : undefined;
+  if (!sameRef(previous, replaces)) {
+    await recordQuietly(deps, scope, 'policy.rule_set.activation_void', by, `rule-set:${version}`, { version, digest, authority: authority as unknown as JsonObject, replaces, active: previous ?? null });
+    throw conflict('another rule set became active since this activation was asked for: it is void, and a new request is needed');
+  }
   const pointer: ActiveRuleSet = { version, digest, activatedAt: iso(deps.clock.now()), activatedBy: by, authority, ...(previous ? { previous } : {}) };
   // Recorded first: a rule set never decides without the ledger saying since when and on whose authority.
   const type = authority.kind === 'bootstrap' ? 'policy.rule_set.bootstrapped' : 'policy.rule_set.activated';
-  await record(deps, scope, type, by, `rule-set:${version}`, { version, digest, authority: authority as unknown as JsonObject, previous: previous ?? null });
-  await deps.storage.kv.set(scope, ACTIVE_NAMESPACE, ACTIVE_KEY, pointer as unknown as JsonObject, { ifVersion: current?.version ?? 0 });
+  const { sequence } = await record(deps, scope, type, by, `rule-set:${version}`, { version, digest, authority: authority as unknown as JsonObject, previous: previous ?? null });
+  try {
+    await deps.storage.kv.set(scope, ACTIVE_NAMESPACE, ACTIVE_KEY, pointer as unknown as JsonObject, { ifVersion: current?.version ?? 0 });
+  } catch (error) {
+    // Someone else's activation got there first: the entry just written describes something that did not happen, and the ledger says so.
+    if (isConflict(error)) await recordQuietly(deps, scope, 'policy.rule_set.record_void', by, `rule-set:${version}`, { version, digest, record: sequence });
+    throw error;
+  }
   return pointer;
 }
 
@@ -134,16 +153,29 @@ async function loadActive(context: Context, scope: TenantScope): Promise<LoadedR
   }
 }
 
+const isRef = (value: unknown): value is VersionRef => {
+  const ref = value as VersionRef | null;
+  return typeof ref === 'object' && ref !== null && typeof ref.version === 'string' && ref.version.length > 0 && ref.version.length <= 64 && typeof ref.digest === 'string' && ref.digest.length <= 128;
+};
+
+/** The parts of an activation's content; `validation_failed` for anything else, also for a member that does not belong. */
+function activationOf(payload: JsonObject): { target: VersionRef; replaces: VersionRef | null } {
+  const { version, digest, replaces, ...rest } = payload;
+  if (!isRef({ version, digest }) || (replaces !== null && !isRef(replaces)) || Object.keys(rest).length > 0) throw invalid('an activation names a version, its digest, and the version it replaces or null');
+  const before = replaces as VersionRef | null;
+  return { target: { version: version as string, digest: digest as string }, replaces: before && { version: before.version, digest: before.digest } };
+}
+
 function registerActivation(context: Context, approvals: ApprovalInternals): void {
   approvals.register({
     kind: ACTIVATE_KIND,
     proposePermission: 'policy.propose',
     approvePermission: 'policy.approve',
     breakGlass: true,
+    subjectOf: (payload) => `rule-set:${activationOf(payload).target.version}`,
     apply: async (scope, change) => {
-      const { version, digest } = change.payload;
-      if (typeof version !== 'string' || typeof digest !== 'string') throw invalid('an activation names a version and its digest');
-      await activate(context, scope, { version, digest }, change.appliedBy, { kind: 'approval', changeId: change.id });
+      const { target, replaces } = activationOf(change.payload);
+      await activate(context, scope, target, change.appliedBy, { kind: 'approval', changeId: change.id }, replaces);
     },
   });
 }
@@ -163,12 +195,15 @@ export function createRuleSets(deps: PolicyDeps, approvals: ApprovalInternals): 
     async requestActivation(scope, { version, reason, maker, onBehalfOf }) {
       const { digest } = await stored(context, scope, version);
       await verified(context, scope, version, digest);
-      return approvals.submit(scope, { kind: ACTIVATE_KIND, subject: `rule-set:${version}`, payload: { version, digest }, reason, maker, ...(onBehalfOf ? { onBehalfOf } : {}) });
+      const active = (await storage.kv.get<JsonObject>(scope, ACTIVE_NAMESPACE, ACTIVE_KEY))?.value as unknown as ActiveRuleSet | undefined;
+      // What is approved is "this version in place of that one": the request holds both, under one digest.
+      const replaces = active ? { version: active.version, digest: active.digest } : null;
+      return approvals.submit(scope, { kind: ACTIVATE_KIND, payload: { version, digest, replaces }, reason, maker, ...(onBehalfOf ? { onBehalfOf } : {}) });
     },
     async bootstrap(scope, version, by) {
       await deps.identity.authorize(scope, by, 'policy.approve');
       const { digest } = await stored(context, scope, version);
-      return activate(context, scope, { version, digest }, actorOf(by), { kind: 'bootstrap' });
+      return activate(context, scope, { version, digest }, actorOf(by), { kind: 'bootstrap' }, null);
     },
     loadActive: (scope) => loadActive(context, scope),
   };

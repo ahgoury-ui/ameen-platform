@@ -6,6 +6,8 @@ import { CHANGES, type AppliedChange, type ChangeRequest } from '../src/index.js
 import { ALICE, BOB, CAROL, DAY, HOTEL, SHOP, fixture, principal, reasonOf, rejectsWith, type Fixture } from './fakes.js';
 
 const KIND = 'settings.change';
+/** What a settings change is about is read from its content. */
+const subjectOf = (payload: JsonObject): string => `settings:${Object.keys(payload).join(',') || 'none'}`;
 
 interface World extends Fixture {
   readonly applied: AppliedChange[];
@@ -14,12 +16,12 @@ interface World extends Fixture {
 function world(overrides: Parameters<typeof fixture>[0] = {}): World {
   const f = fixture(overrides);
   const applied: AppliedChange[] = [];
-  f.approvals.register({ kind: KIND, proposePermission: 'config.propose', approvePermission: 'config.approve', breakGlass: true, apply: async (_scope, change) => void applied.push(change) });
+  f.approvals.register({ kind: KIND, proposePermission: 'config.propose', approvePermission: 'config.approve', breakGlass: true, subjectOf, apply: async (_scope, change) => void applied.push(change) });
   return { ...f, applied };
 }
 
 const submit = (w: World, maker: Principal = ALICE, payload: JsonObject = { greeting: 'hello' }, onBehalfOf?: { kind: 'staff'; id: string }): Promise<ChangeRequest> =>
-  w.approvals.submit(w.shop, { kind: KIND, subject: 'settings:greeting', payload, reason: 'new wording', maker, ...(onBehalfOf ? { onBehalfOf } : {}) });
+  w.approvals.submit(w.shop, { kind: KIND, payload, reason: 'new wording', maker, ...(onBehalfOf ? { onBehalfOf } : {}) });
 
 test('a change waits; a second person approves it; then it is applied, once, with the content that was asked', async () => {
   const w = world();
@@ -35,7 +37,7 @@ test('a change waits; a second person approves it; then it is applied, once, wit
   await rejectsWith(w.approvals.apply(w.shop, change.id, { by: ALICE }), 'conflict');
   assert.equal(w.applied.length, 1);
   assert.deepEqual(w.ledger.types(), ['approval.submitted', 'approval.approved', 'approval.applying', 'approval.applied']);
-  assert.deepEqual(w.ledger.last('approval.approved').data, { id: change.id, kind: KIND, payloadDigest: change.payloadDigest, maker: { kind: 'staff', id: 'staff-alice' } });
+  assert.deepEqual(w.ledger.last('approval.approved').data, { id: change.id, kind: KIND, subject: 'settings:greeting', payloadDigest: change.payloadDigest, maker: { kind: 'staff', id: 'staff-alice' } });
   assert.equal(approved.decision?.record, w.ledger.last('approval.approved').sequence, 'the request names the ledger record of its decision');
 });
 
@@ -77,7 +79,8 @@ test('an agent, a service or the system cannot approve, whoever they act for', a
 
 test('a change an agent made for someone cannot be approved by that someone', async () => {
   const w = world();
-  const change = await submit(w, principal('config-agent', 'agent'), { greeting: 'hi' }, { kind: 'staff', id: 'staff-alice' });
+  // The identity module says whom an agent acts for; what the agent says about it is not needed and not trusted.
+  const change = await submit(w, { ...principal('config-agent', 'agent'), responsible: { kind: 'staff', id: 'staff-alice' } }, { greeting: 'hi' });
   assert.deepEqual(change.maker, { kind: 'agent', id: 'config-agent', onBehalfOf: { kind: 'staff', id: 'staff-alice' } });
   assert.equal(reasonOf(await rejectsWith(w.approvals.decide(w.shop, change.id, { checker: ALICE, approve: true }), 'forbidden')), 'self_approval');
   assert.equal((await w.approvals.decide(w.shop, change.id, { checker: BOB, approve: true })).status, 'approved');
@@ -109,8 +112,8 @@ test('each step needs its permission', async () => {
 
 test('a change of a kind nobody registered is refused', async () => {
   const w = world();
-  await rejectsWith(w.approvals.submit(w.shop, { kind: 'unknown.kind', subject: 's', payload: {}, reason: 'r', maker: ALICE }), 'validation_failed');
-  assert.throws(() => w.approvals.register({ kind: KIND, proposePermission: 'a', approvePermission: 'b', breakGlass: false, apply: async () => undefined }), /already registered/);
+  await rejectsWith(w.approvals.submit(w.shop, { kind: 'unknown.kind', payload: {}, reason: 'r', maker: ALICE }), 'validation_failed');
+  assert.throws(() => w.approvals.register({ kind: KIND, proposePermission: 'a', approvePermission: 'b', breakGlass: false, subjectOf, apply: async () => undefined }), /already registered/);
 });
 
 test('a request nobody decided in time can no longer be approved', async () => {
@@ -177,7 +180,7 @@ test('two people applying at the same moment apply once', async () => {
 test('a change whose application fails is marked failed, with the code, and can be asked for again', async () => {
   const f = fixture();
   let fail = true;
-  f.approvals.register({ kind: KIND, proposePermission: 'config.propose', approvePermission: 'config.approve', breakGlass: false, apply: async () => {
+  f.approvals.register({ kind: KIND, proposePermission: 'config.propose', approvePermission: 'config.approve', breakGlass: false, subjectOf, apply: async () => {
     if (fail) throw new Error('the target is down');
   } });
   const w: World = { ...f, applied: [] };
@@ -226,8 +229,8 @@ test('the way around the second person is not part of what the package hands out
 test('a request is checked before it is stored', async () => {
   const w = world();
   await rejectsWith(w.approvals.submit(w.shop, { kind: KIND, subject: '', payload: {}, reason: 'r', maker: ALICE }), 'validation_failed');
-  await rejectsWith(w.approvals.submit(w.shop, { kind: KIND, subject: 's', payload: {}, reason: '   ', maker: ALICE }), 'validation_failed');
-  await rejectsWith(w.approvals.submit(w.shop, { kind: KIND, subject: 's', payload: { big: 'x'.repeat(300_000) }, reason: 'r', maker: ALICE }), 'validation_failed');
-  await rejectsWith(w.approvals.submit(w.shop, { kind: KIND, subject: 's', payload: [] as never, reason: 'r', maker: ALICE }), 'validation_failed');
+  await rejectsWith(w.approvals.submit(w.shop, { kind: KIND, payload: {}, reason: '   ', maker: ALICE }), 'validation_failed');
+  await rejectsWith(w.approvals.submit(w.shop, { kind: KIND, payload: { big: 'x'.repeat(300_000) }, reason: 'r', maker: ALICE }), 'validation_failed');
+  await rejectsWith(w.approvals.submit(w.shop, { kind: KIND, payload: [] as never, reason: 'r', maker: ALICE }), 'validation_failed');
   assert.deepEqual(w.ledger.types(), []);
 });

@@ -58,10 +58,12 @@ export function checkCeilings(limits: readonly Limit[], quantity: Quantity): Lim
   return hits;
 }
 
+/** One counted request. It always carries the request's quantity when it had one, whatever the limit asked for then: a later version of the limit may need it. */
 interface LogEntry {
   readonly at: number;
   readonly ref: string;
   readonly amount?: string;
+  readonly currency?: string;
 }
 
 export interface VelocityDeps {
@@ -76,12 +78,22 @@ function subjectOf(limit: VelocityLimit, request: PolicyRequest): string | undef
   return typeof subject === 'string' && subject.length > 0 ? subject : undefined;
 }
 
-type Reservation = 'reserved' | 'already_counted' | 'exceeded';
+type Reservation = 'reserved' | 'already_counted' | 'exceeded' | 'unevaluable';
 
+const isEntry = (entry: unknown): entry is LogEntry => {
+  const { at, ref, amount, currency } = (entry ?? {}) as LogEntry;
+  return typeof entry === 'object' && entry !== null && Number.isFinite(at) && typeof ref === 'string' && (amount === undefined || parseDecimal(amount) !== undefined) && (currency === undefined || typeof currency === 'string');
+};
+
+/**
+ * The entries of a stored log that still count. A log that is not what this module writes is not
+ * read as empty: nobody knows what it held, so the limit cannot be evaluated and the request is refused.
+ */
 function entriesOf(value: unknown, since: number): LogEntry[] {
+  if (value === undefined) return [];
   const entries = typeof value === 'object' && value !== null ? (value as { entries?: unknown }).entries : undefined;
-  if (!Array.isArray(entries)) return [];
-  return (entries as LogEntry[]).filter((entry) => typeof entry?.at === 'number' && typeof entry.ref === 'string' && entry.at > since);
+  if (!Array.isArray(entries) || !entries.every(isEntry)) throw unavailable('a velocity counter holds something that cannot be read');
+  return entries.filter((entry) => entry.at > since);
 }
 
 /** Changes one log by compare-and-set until it holds; `unavailable` when it cannot. */
@@ -100,16 +112,38 @@ async function change<T>(deps: VelocityDeps, scope: TenantScope, key: string, wi
   throw unavailable('a velocity counter is changing too fast to be read reliably');
 }
 
-function reserve(deps: VelocityDeps, scope: TenantScope, limit: VelocityLimit, key: string, ref: string, amount: Decimal | undefined): Promise<Reservation> {
+/** The total of the counted requests with this one, or `undefined` when one of them cannot be added: it has no quantity, or one in another unit. */
+function totalOf(limit: VelocityLimit, live: readonly LogEntry[], amount: Decimal): Decimal | undefined {
+  let total = amount;
+  for (const entry of live) {
+    const counted = parseDecimal(entry.amount);
+    if (!counted || (limit.currency !== undefined && entry.currency !== limit.currency)) return undefined;
+    total = addDecimal(total, counted);
+  }
+  return total;
+}
+
+interface Place {
+  readonly ref: string;
+  readonly quantity: Quantity;
+  /** Only look: nothing is written. For a request that is already refused for another reason. */
+  readonly dryRun: boolean;
+}
+
+function reserve(deps: VelocityDeps, scope: TenantScope, limit: VelocityLimit, key: string, place: Place): Promise<Reservation> {
   const max = limit.maxTotal === undefined ? undefined : (parseDecimal(limit.maxTotal) as Decimal);
+  const amount = quantityFor(limit, place.quantity);
+  const own = parseDecimal(place.quantity.value);
   return change<Reservation>(deps, scope, key, limit.windowSeconds * 1000, (live) => {
-    if (live.some((entry) => entry.ref === ref)) return { result: 'already_counted' };
+    if (live.some((entry) => entry.ref === place.ref)) return { result: 'already_counted' };
     if (live.length + 1 > limit.maxCount) return { result: 'exceeded' };
-    if (max && amount) {
-      const total = live.reduce((sum, entry) => addDecimal(sum, parseDecimal(entry.amount) ?? ZERO), amount);
+    if (max) {
+      const total = amount && totalOf(limit, live, amount);
+      if (!total) return { result: 'unevaluable' };
       if (compareDecimal(total, max) > 0) return { result: 'exceeded' };
     }
-    const entry: LogEntry = { at: deps.clock.now(), ref, ...(amount ? { amount: formatDecimal(amount) } : {}) };
+    if (place.dryRun) return { result: 'reserved' };
+    const entry: LogEntry = { at: deps.clock.now(), ref: place.ref, ...(own ? { amount: formatDecimal(own) } : {}), ...(typeof place.quantity.currency === 'string' ? { currency: place.quantity.currency } : {}) };
     return { entries: [...live, entry], result: 'reserved' };
   });
 }
@@ -120,36 +154,35 @@ async function release(deps: VelocityDeps, scope: TenantScope, limit: VelocityLi
 
 /**
  * Takes a place for this request in every velocity limit that covers it, or reports the limits that
- * stop it. All or nothing: when one limit stops the request, the places already taken in the others
- * are given back. A request counted before under the same `ref` is not counted again. Any failure of
- * the store rejects with `unavailable`: a request is never let through uncounted.
+ * stop it. Every limit is looked at, so that the most restrictive of those that stop the request
+ * decides, wherever it stands in the list. All or nothing: when one limit stops the request, the
+ * places taken in the others are given back. A request counted before under the same `ref` is not
+ * counted again. With `dryRun` nothing is written. Any failure of the store, and any counter that
+ * cannot be read, rejects with `unavailable`: a request is never let through uncounted.
  */
-export async function reserveVelocity(deps: VelocityDeps, scope: TenantScope, limits: readonly Limit[], request: PolicyRequest, quantity: Quantity, ref: string): Promise<LimitHit[]> {
+export async function reserveVelocity(deps: VelocityDeps, scope: TenantScope, limits: readonly Limit[], request: PolicyRequest, quantity: Quantity, ref: string, dryRun = false): Promise<LimitHit[]> {
   tenantIdOf(scope);
   const taken: { limit: VelocityLimit; key: string }[] = [];
   const hits: LimitHit[] = [];
+  const giveBack = (): Promise<unknown> => Promise.allSettled(taken.map(({ limit, key }) => release(deps, scope, limit, key, ref)));
   try {
     for (const limit of limits) {
       if (limit.kind !== 'velocity') continue;
       const subject = subjectOf(limit, request);
-      const amount = limit.maxTotal === undefined ? undefined : quantityFor(limit, quantity);
-      if (subject === undefined || (limit.maxTotal !== undefined && !amount)) {
+      if (subject === undefined) {
         hits.push(hit(limit, 'limit_unevaluable'));
-        break;
+        continue;
       }
       const key = `${limit.id}.${deps.crypto.hash('sha-256', `${limit.per}\u0000${subject}`).value}`;
-      const outcome = await reserve(deps, scope, limit, key, ref, amount);
-      if (outcome === 'exceeded') {
-        hits.push(hit(limit, 'limit_velocity_exceeded'));
-        break;
-      }
-      if (outcome === 'reserved') taken.push({ limit, key });
+      const outcome = await reserve(deps, scope, limit, key, { ref, quantity, dryRun: dryRun || hits.length > 0 });
+      if (outcome === 'exceeded') hits.push(hit(limit, 'limit_velocity_exceeded'));
+      else if (outcome === 'unevaluable') hits.push(hit(limit, 'limit_unevaluable'));
+      else if (outcome === 'reserved' && !dryRun && hits.length === 0) taken.push({ limit, key });
     }
   } catch (error) {
-    await Promise.allSettled(taken.map(({ limit, key }) => release(deps, scope, limit, key, ref)));
+    await giveBack();
     throw unavailable('a velocity counter could not be read or changed', error);
   }
-  // A place that cannot be given back stays counted: stricter than needed, never looser.
-  if (hits.length > 0) await Promise.allSettled(taken.map(({ limit, key }) => release(deps, scope, limit, key, ref)));
+  if (hits.length > 0) await giveBack();
   return hits;
 }

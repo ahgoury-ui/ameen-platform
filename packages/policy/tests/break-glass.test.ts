@@ -1,12 +1,13 @@
 /** Break-glass: what it replaces (the wait), what it never replaces, and that it is recorded before it acts. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Principal } from '@ameen/kernel';
+import type { JsonObject, Principal } from '@ameen/kernel';
 import { ACTIVATE_KIND, GRANTS, type AppliedChange, type BreakGlassGrant, type ChangeRequest } from '../src/index.js';
 import { ALICE, BOB, HOUR, MINUTE, SHOP, activateFirst, fixture, principal, reasonOf, rejectsWith, request, type Fixture } from './fakes.js';
 
 const KIND = 'settings.change';
 const STRICT = 'roles.change';
+const subjectOf = (payload: JsonObject): string => `settings:${Object.keys(payload).join(',') || 'none'}`;
 const REASON = 'Outage INC-42: the greeting blocks every chat and no checker is on shift.';
 
 interface World extends Fixture {
@@ -17,13 +18,13 @@ function world(overrides: Parameters<typeof fixture>[0] = {}): World {
   const f = fixture(overrides);
   const applied: AppliedChange[] = [];
   const apply = async (_scope: unknown, change: AppliedChange): Promise<void> => void applied.push(change);
-  f.approvals.register({ kind: KIND, proposePermission: 'config.propose', approvePermission: 'config.approve', breakGlass: true, apply });
-  f.approvals.register({ kind: STRICT, proposePermission: 'roles.manage', approvePermission: 'roles.manage', breakGlass: false, apply });
+  f.approvals.register({ kind: KIND, proposePermission: 'config.propose', approvePermission: 'config.approve', breakGlass: true, subjectOf, apply });
+  f.approvals.register({ kind: STRICT, proposePermission: 'roles.manage', approvePermission: 'roles.manage', breakGlass: false, subjectOf, apply });
   return { ...f, applied };
 }
 
-const submit = (w: World, maker: Principal = ALICE, kind = KIND, subject = 'settings:greeting'): Promise<ChangeRequest> =>
-  w.approvals.submit(w.shop, { kind, subject, payload: { greeting: 'hello' }, reason: 'fix', maker });
+const submit = (w: World, maker: Principal = ALICE, kind = KIND, payload: JsonObject = { greeting: 'hello' }): Promise<ChangeRequest> =>
+  w.approvals.submit(w.shop, { kind, payload, reason: 'fix', maker });
 const open = (w: World, over: Partial<Parameters<World['breakGlass']['open']>[1]> = {}): Promise<BreakGlassGrant> =>
   w.breakGlass.open(w.shop, { principal: ALICE, kind: KIND, reason: REASON, ...over });
 
@@ -116,9 +117,9 @@ test('only the person who opened a grant can use it, and only on their own chang
 
 test('a grant is for one kind of change, and for one subject when it names one', async () => {
   const w = world();
-  w.approvals.register({ kind: 'other.change', proposePermission: 'config.propose', approvePermission: 'config.approve', breakGlass: true, apply: async () => undefined });
+  w.approvals.register({ kind: 'other.change', proposePermission: 'config.propose', approvePermission: 'config.approve', breakGlass: true, subjectOf, apply: async () => undefined });
   const other = await submit(w, ALICE, 'other.change');
-  const elsewhere = await submit(w, ALICE, KIND, 'settings:footer');
+  const elsewhere = await submit(w, ALICE, KIND, { footer: 'bye' });
   const grant = await open(w, { subject: 'settings:greeting', maxUses: 5 });
   for (const change of [other, elsewhere]) assert.equal(reasonOf(await rejectsWith(w.breakGlass.use(w.shop, grant.id, { principal: ALICE, changeId: change.id }), 'forbidden')), 'grant_does_not_cover');
 });

@@ -11,7 +11,7 @@ import {
 import { fixedEnding, traceData, type Fixed } from './context.js';
 import { withNotices } from './ending.js';
 import { takeIn, type Findings } from './intake.js';
-import { TurnLost, abandon, openJournal, receivedOf, turnStream, type Journal } from './journal.js';
+import { TurnLost, abandon, neverBegins, openJournal, receivedOf, turnStream, type Journal } from './journal.js';
 import { say } from './messages.js';
 import { Ends, type Work } from './outcome.js';
 import { closed } from './question.js';
@@ -153,12 +153,13 @@ class Engine implements AgentRuntime {
           const earlier = await this.#resultOf(scope, tenant, session, owner);
           // The answer of the earlier delivery reaches the customer here: it is not told once more with the next.
           if (earlier) return (await session.delivered(owner), earlier);
-          // The earlier delivery left no record and holds nothing: its node stopped before the turn began. This delivery is the turn.
           const began = (await receivedOf(this.#options.storage.events, scope, owner)) !== undefined || (await session.read()).record.active?.turnId === owner;
-          // Or it ended since it was last looked for: then its record was cut down, and its answer, which is kept before that, is there.
+          // It may have ended since it was last looked for: then its record was cut down, and its answer, which is kept before that, is there.
           const ended = began ? undefined : await session.result(owner);
           if (ended) return (await session.delivered(owner), ended.response);
-          if (began || !(await session.moveKey(request.idempotencyKey, owner, turnId))) return await this.#refusal(scope, request, turnId, startedAt, 'busy', { status: 'failed', text: say('busy', locale), code: ErrorCodes.UNAVAILABLE });
+          // It left no record and holds nothing: its node stopped before the turn began, or is slow. Its record is closed first, so that it cannot begin later. Then this delivery is the turn.
+          const closedFirst = !began && (await neverBegins(this.#options.storage.events, scope, owner, this.#holder));
+          if (!closedFirst || !(await session.moveKey(request.idempotencyKey, owner, turnId))) return await this.#refusal(scope, request, turnId, startedAt, 'busy', { status: 'failed', text: say('busy', locale), code: ErrorCodes.UNAVAILABLE });
         }
       }
       const record = await this.#take(scope, tenant, session, turnId);
@@ -239,7 +240,11 @@ class Engine implements AgentRuntime {
     const { scope, request, turnId, session } = work;
     const log = this.#options.storage.events;
     const first = { request: storedRequest(request), findings: { ...work.findings }, startedAt: work.startedAt, sessionKey: session.key, ...(work.sawLast === undefined ? {} : { sawLast: work.sawLast }) };
-    const { journal, completed } = await openJournal(log, scope, turnId, again ? { resume: this.#holder } : { first });
+    const { journal, completed } = await openJournal(log, scope, turnId, again ? { resume: this.#holder } : { first }).catch(async (error: unknown) => {
+      // Its record was closed before it began: it did nothing, and gives the session back as it was.
+      if (error instanceof TurnLost && !again) await session.release(turnId, work.record.dialogue);
+      throw error;
+    });
     const kept = completed ? await session.result(turnId) : undefined;
     if (kept) return this.#unread(work, journal, kept, (completed?.['trace'] as unknown as TurnTrace | undefined)?.resumed === 0);
     try {

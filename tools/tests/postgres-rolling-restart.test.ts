@@ -14,7 +14,7 @@ import { startServer, type PlatformServer } from '@ameen/server';
 import { createDatabase, withPostgres } from '../../packages/store/tests/postgres-admin.js';
 import { PACK_HOOKS } from '../../packs/hooks.js';
 import { connectDemoTenant, createDemoSignIn, seedDemoTenant } from '../lib/demo.mjs';
-import { Client, Node, freePort, orderOf, pause, startShop } from './rolling-nodes.js';
+import { Client, Node, freePort, orderOf, pause, startShop, type Shop } from './rolling-nodes.js';
 import { ROOT } from './server-helpers.js';
 
 const SESSIONS = 200;
@@ -50,8 +50,9 @@ async function place(t: TestContext, name: string) {
   await connectDemoTenant(first.modules, { tenant: TENANT, pack: 'generic', location: shop.url, people });
   await first.stop();
   await Promise.all(nodes.map((node) => node.start()));
-  const clientsOf = (count: number): Client[] => Array.from({ length: count }, (_, at) => new Client({ at, ports: nodes.map(({ port }) => port), tenant: TENANT, token: signIn.token(TENANT, `cust-${at}`) }));
-  return { shop, nodes, operator, clientsOf };
+  const clientFor = (at: number, ports: readonly number[]): Client => new Client({ at, ports, tenant: TENANT, token: signIn.token(TENANT, `cust-${at}`) });
+  const clientsOf = (count: number): Client[] => Array.from({ length: count }, (_, at) => clientFor(at, nodes.map(({ port }) => port)));
+  return { shop, nodes, operator, clientFor, clientsOf };
 }
 
 interface Found {
@@ -91,11 +92,26 @@ async function compare(server: PlatformServer, clients: readonly Client[]): Prom
   assert.equal(verified.ok, true, JSON.stringify(verified));
   return { sent: sent.length, resumed, outcomes, records };
 }
+/** Stops a node while a turn of this customer, who talks to that node only, waits for the shop; the shop answers when the node has begun to stop. */
+async function stopInTheMiddle(shop: Shop, node: Node, client: Client): Promise<number | null> {
+  await client.open();
+  shop.hold(client.customer);
+  const look = client.look();
+  for (let n = 0; n < 600 && shop.held() === 0; n += 1) await pause(50);
+  assert.equal(shop.held(), 1, 'a turn is in the middle of its work');
+  const stops = node.underWayAtStops().length;
+  const stopped = node.stop();
+  for (let n = 0; n < 600 && node.underWayAtStops().length === stops; n += 1) await pause(50);
+  shop.release();
+  const [code] = await Promise.all([stopped, look]);
+  return code;
+}
+
 const once = (clients: readonly Client[]): [string, number][] => clients.map(({ customer }): [string, number] => [orderOf(customer), 1]).sort();
 
 await withPostgres('rolling restart: two nodes, 200 sessions, and a node that is killed', async () => {
   test(`a rolling restart under ${SESSIONS} concurrent sessions loses no turn and no pending confirmation`, { timeout: 15 * 60_000 }, async (t) => {
-    const { shop, nodes, operator, clientsOf } = await place(t, 'rolling');
+    const { shop, nodes, operator, clientFor, clientsOf } = await place(t, 'rolling');
     const clients = clientsOf(SESSIONS);
     const started = Date.now();
     const questions = await Promise.all(clients.map(async (client) => {
@@ -120,10 +136,11 @@ await withPostgres('rolling restart: two nodes, 200 sessions, and a node that is
         else await client.look();
       }
     });
+    const pinned = nodes.map((node, at) => clientFor(SESSIONS + at, [node.port]));
     const restarts = (async () => {
-      for (const node of nodes) {
+      for (const [at, node] of nodes.entries()) {
         await pause(1500);
-        assert.equal(await node.stop(), 0, 'the process ended cleanly');
+        assert.equal(await stopInTheMiddle(shop, node, pinned[at] as Client), 0, 'the process ended cleanly');
         await pause(500);
         await node.start();
       }
@@ -138,7 +155,7 @@ await withPostgres('rolling restart: two nodes, 200 sessions, and a node that is
 
     assert.deepEqual([...shop.cancelled].sort(), once(clients), 'each order cancelled exactly once');
     const last = await operator();
-    const found = await compare(last, clients).finally(() => last.stop());
+    const found = await compare(last, [...clients, ...pinned]).finally(() => last.stop());
     assert.equal(found.outcomes.filter((outcome) => outcome === 'executed').length, SESSIONS, 'one receipt per cancellation');
     t.diagnostic(`${found.sent} messages sent and answered, ${clients.reduce((sum, { retries }) => sum + retries, 0)} tries repeated, ${found.resumed} turns taken up again, ${found.records} ledger records verified`);
     const written = nodes.flatMap(({ log }) => log.join('').split('\n')).filter((line) => /"level":"error"|server\.stop\.unfinished/.test(line));

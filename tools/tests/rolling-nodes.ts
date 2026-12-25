@@ -71,8 +71,8 @@ export class Node {
 export interface Shop {
   readonly url: string;
   readonly cancelled: Map<string, number>;
-  /** From now on requests arrive and are not answered, until `release`. */
-  hold(): void;
+  /** From now on requests arrive and are not answered, until `release`: all of them, or those for one customer. */
+  hold(customer?: string): void;
   release(): void;
   /** How many wait for an answer now. */
   held(): number;
@@ -81,7 +81,7 @@ export interface Shop {
 
 export async function startShop(): Promise<Shop> {
   const cancelled = new Map<string, number>();
-  let holding = false;
+  let holding: string | boolean = false;
   const waiting: (() => void)[] = [];
   const server: Server = createServer((request, response) => {
     const [, customer = '', order = ''] = /^\/customers\/([^/]+)\/orders(?:\/([^/]+)\/cancel)?$/.exec(request.url ?? '') ?? [];
@@ -89,12 +89,12 @@ export async function startShop(): Promise<Shop> {
     const body = order === '' ? { orders: [{ order: orderOf(customer), state: 'packed' }] } : { status: 'cancelled', refund: 'to the card used' };
     request.resume();
     const answer = (): void => void response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(body));
-    if (holding) waiting.push(answer);
+    if (holding === true || holding === customer) waiting.push(answer);
     else setTimeout(answer, 20 + Math.random() * 80);
   });
   await new Promise<void>((resolve) => void server.listen(0, HOST, resolve));
   return { url: `http://${HOST}:${(server.address() as AddressInfo).port}`, cancelled,
-    hold: () => void (holding = true),
+    hold: (customer) => void (holding = customer ?? true),
     release: () => {
       holding = false;
       for (const answer of waiting.splice(0)) answer();

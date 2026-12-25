@@ -171,7 +171,7 @@ export function accountIdSpans(text: string): Span[] {
       if (/[A-Za-z0-9]/.test(char)) compact += char;
       else if (char !== ' ' || text[at - 1] === ' ') break;
     }
-    if (compact.length === length && !/[\p{L}\p{N}]/u.test(text[at] ?? '') && passesMod97(compact)) found.push({ start: head.index, end: (from = at) });
+    if (compact.length === length && !/[A-Za-z0-9]/.test(text[at] ?? '') && passesMod97(compact)) found.push({ start: head.index, end: (from = at) });
   }
   return found;
 }

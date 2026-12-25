@@ -110,8 +110,8 @@ export function choiceFor(options: readonly string[], written: string): string |
   return holding.length === 1 ? holding[0] : undefined;
 }
 
-/** Codes of ISO 4217 in wide use, and words and signs for money, English and Arabic. Language data: it says that a word names a currency, and nothing about any of them. */
-const MONEY = String.raw`(?:\p{Sc}|(?:aed|usd|eur|gbp|sar|qar|kwd|bhd|omr|egp|jod|inr|pkr|bdt|php|lkr|npr|cny|jpy|chf|cad|aud|nzd|sgd|hkd|try|zar|rub|krw|myr|idr|thb|sek|nok|dkk|pln|mad|lbp|iqd|dollars?|bucks?|euros?|pounds?|quid|dirhams?|riyals?|rials?|dinars?|rupees?|yen|yuan|francs?|cents?|درهم|دراهم|دولار|دولارات|ريال|ريالات|دينار|دنانير|يورو|جنيه|روبية)(?![\p{L}\p{N}]))`;
+/** Codes of ISO 4217 in wide use, and words and signs for money, English and Arabic (as `arabicFold` spells them). Language data: it says that a word names a currency, and nothing about any of them. */
+const MONEY = String.raw`(?:\p{Sc}|(?:aed|usd|eur|gbp|sar|qar|kwd|bhd|omr|egp|jod|inr|pkr|bdt|php|lkr|npr|cny|jpy|chf|cad|aud|nzd|sgd|hkd|try|zar|rub|krw|myr|idr|thb|sek|nok|dkk|pln|mad|lbp|iqd|dollars?|bucks?|euros?|pounds?|quid|dirhams?|riyals?|rials?|dinars?|rupees?|yen|yuan|francs?|cents?|(?:بال|ال)?(?:درهما?|دراهم|دولارا?|دولارات|ريالا?|ريالات|دينارا?|دنانير|يورو|جنيها?|جنيهات|روبيه|روبيات))(?![\p{L}\p{N}]))`;
 /** Money right after a figure, or after one word that says whose: "USD", "US dollars", "US$". */
 const MONEY_AFTER = new RegExp(String.raw`^\s{0,2}(?:[\p{L}.]{1,12}\s{1,2})?${MONEY}|^\s{0,2}\p{L}{1,3}\p{Sc}`, 'iu');
 const MONEY_BEFORE = /(\p{Sc}|(?<![\p{L}\p{N}])\p{L}+)[\s:=]{0,3}$/u;
@@ -123,15 +123,17 @@ const MONEY_WORD = new RegExp(String.raw`^${MONEY}$`, 'iu');
  * currency that the hint itself did not match. "500" in "500 USD", "500k", "-500" and "5000" is
  * not taken: the question is asked.
  */
-function wholeFigure(text: string, match: RegExpExecArray): boolean {
-  const before = text.slice(0, match.index);
-  const after = text.slice(match.index + match[0].length);
-  if (/[\p{N}][.,٫٬]?$/u.test(before) || /^[.,٫٬]?\p{N}/u.test(after)) return false;
-  if (/[-\u2212]\s?$/u.test(before)) return false;
-  const next = /^\s{0,2}(\p{L}+)/u.exec(after)?.[1];
-  if (next !== undefined && (/^[kmb]$/i.test(next) || powerOf(arabicFold(fold(next))) !== undefined)) return false;
-  const word = MONEY_BEFORE.exec(before)?.[1] ?? '';
-  return !MONEY_AFTER.test(after) && !(word !== '' && MONEY_WORD.test(word));
+function wholeFigure(text: string, match: RegExpExecArray, pattern: string): boolean {
+  const before = arabicFold(text.slice(0, match.index));
+  const after = arabicFold(text.slice(match.index + match[0].length));
+  // Digits beside it, also as a group of thousands after a space ("5 000"), and a minus or a dash.
+  if (/\p{N}[.,٫٬]?$/u.test(before) || /^(?:[.,٫٬]?\p{N}|\s\p{N}{3}(?!\p{N}))/u.test(after) || /[\p{Pd}\u2212]\s?$/u.test(before)) return false;
+  const next = /^\s{0,2}(\p{L}+)/u.exec(after)?.[1]?.toLowerCase() ?? '';
+  // After 11 to 99 the Arabic word for a magnitude ends in an alif: "50 ألفا".
+  if (/^(?:k|m|b|grand)$/.test(next) || [next, next.replace(/ا$/u, '')].some((word) => powerOf(word) !== undefined)) return false;
+  const word = MONEY_BEFORE.exec(before)?.[1]?.toLowerCase() ?? '';
+  // A currency that the hint names is the action's own, however it is joined to the figure: "AED: 500".
+  return !MONEY_AFTER.test(after) && !(MONEY_WORD.test(word) && !pattern.toLowerCase().includes(word));
 }
 
 const FIGURES: ReadonlySet<string> = new Set(['number', 'integer', 'amount']);
@@ -144,7 +146,7 @@ export function fromHints(action: ActionDef, tool: ToolView | undefined, text: M
     for (const { pattern, value } of tool?.slotHints[slot.name]?.patterns ?? []) {
       const match = text.exec(pattern);
       if (!match) continue;
-      if (value === undefined && FIGURES.has(slot.type) && !wholeFigure(text.text, match)) break;
+      if (value === undefined && FIGURES.has(slot.type) && !wholeFigure(text.text, match, pattern)) break;
       const fitted = valueFor(slot, value ?? match[1] ?? match[0], when);
       if (fitted !== undefined) found[slot.name] = fitted;
       break;

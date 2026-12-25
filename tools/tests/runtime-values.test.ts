@@ -34,7 +34,7 @@ test('bank: a beneficiary is added with an account identifier of the United Arab
 
 test('bank: an amount with another currency beside it is not taken, in the first message and as an answer, and the question says which currency is meant', async (t) => {
   for (const [index, say] of ['transfer 500 USD from my current account to Omar Sample', 'transfer USD 500 from my current account to Omar Sample', 'transfer $500 from my current account to Omar Sample', 'transfer 500 dollars from my current account to Omar Sample', 'transfer 5000000000 from my current account to Omar Sample',
-    ...['500 US dollars', '500 US$', '500 U.S. dollars', '500 American dollars', 'USD: 500', '500k', '500 K', '5 thousand', '5 million', '5 ألف', '-500', '- 500'].map((amount) => `transfer ${amount} from my current account to Omar Sample`)].entries()) {
+    ...['500 US dollars', '500 US$', '500 U.S. dollars', '500 American dollars', 'USD: 500', '500k', '500 K', '5 thousand', '5 million', '5 ألف', '50 ألفاً', '20 مليوناً', '5 أَلْف', '50 دولاراً', '50 بالدولار', '5 grand', '5 000', '-500', '- 500', '–500'].map((amount) => `transfer ${amount} from my current account to Omar Sample`)].entries()) {
     const log = logOf();
     const world = await worldOf(t, { wrapActions: watched(log) });
     const sessionId = `usd-${index}`;
@@ -55,7 +55,7 @@ test('bank: an amount with another currency beside it is not taken, in the first
     assert.equal(log.requests.find(({ actionId }) => actionId === 'payments.domestic_transfer')?.args['amount'], '500');
   }
   // The currency of the action, as the pack's own hint names it, is no other currency.
-  for (const [index, say] of ['transfer 500 AED from my current account to Omar Sample', 'transfer aed 500 from my current account to Omar Sample', TRANSFER].entries()) {
+  for (const [index, say] of ['transfer 500 AED from my current account to Omar Sample', 'transfer aed 500 from my current account to Omar Sample', 'transfer AED: 500 from my current account to Omar Sample', 'transfer 500, from my current account to Omar Sample', TRANSFER].entries()) {
     const log = logOf();
     const world = await worldOf(t, { wrapActions: watched(log) });
     assert.equal((await tell(world, say, { sessionId: `aed-${index}` })).response.status, 'needs_confirmation', say);

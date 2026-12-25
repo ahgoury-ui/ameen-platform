@@ -29,7 +29,7 @@ test('an account identifier of ISO 13616 comes in as it was written, together or
     ids.push(`AE${String(98 - rest97(`${body}101400`)).padStart(2, '0')}${body}`);
   }
   for (const id of ids) {
-    for (const text of [id, inFours(id), `send it to ${inFours(id)} please`, `${id}.`, `to ${id}, today`]) {
+    for (const text of [id, inFours(id), `send it to ${inFours(id)} please`, `${id}.`, `to ${id}, today`, `${id}شكرا`]) {
       assert.equal(typed(text), text);
       assert.equal(leaves(`It is ${text}.`), undefined, text);
     }

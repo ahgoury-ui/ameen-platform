@@ -9,29 +9,32 @@ import { request as httpRequest, type IncomingMessage, type RequestOptions } fro
 import { request as httpsRequest } from 'node:https';
 import { ErrorCodes } from '@ameen/kernel';
 import { fail } from '../common.js';
-import type { Resolver, Transport, TransportReply, TransportRequest } from './guard.js';
+import type { Enough, Resolver, Transport, TransportReply, TransportRequest } from './guard.js';
 
 type LookupCallback = (error: Error | null, address: string | { address: string; family: number }[], family?: number) => void;
 
-function readReply(response: IncomingMessage, limit: number): Promise<TransportReply> {
+function readReply(response: IncomingMessage, limit: number, enough: Enough | undefined): Promise<TransportReply> {
   return new Promise((resolve, reject) => {
     const parts: Buffer[] = [];
     let size = 0;
+    const headers: Record<string, string> = {};
+    for (const [name, value] of Object.entries(response.headers)) {
+      if (value !== undefined) headers[name.toLowerCase()] = Array.isArray(value) ? value.join(', ') : value;
+    }
+    const answer = (): void => resolve({ status: response.statusCode ?? 0, headers, body: new Uint8Array(Buffer.concat(parts)) });
     response.on('data', (part: Buffer) => {
       size += part.byteLength;
       if (size > limit) {
         response.destroy();
-        reject(fail(ErrorCodes.UNAVAILABLE, 'response_too_large', { status: response.statusCode ?? 0 }));
-      } else parts.push(part);
+        return reject(fail(ErrorCodes.UNAVAILABLE, 'response_too_large', { status: response.statusCode ?? 0 }));
+      }
+      parts.push(part);
+      if (!enough?.(new Uint8Array(part), headers['content-type'] ?? '')) return;
+      answer();
+      response.destroy();
     });
     response.on('error', () => reject(fail(ErrorCodes.UNAVAILABLE, 'network_failure')));
-    response.on('end', () => {
-      const headers: Record<string, string> = {};
-      for (const [name, value] of Object.entries(response.headers)) {
-        if (value !== undefined) headers[name.toLowerCase()] = Array.isArray(value) ? value.join(', ') : value;
-      }
-      resolve({ status: response.statusCode ?? 0, headers, body: new Uint8Array(Buffer.concat(parts)) });
-    });
+    response.on('end', answer);
   });
 }
 
@@ -48,7 +51,7 @@ function send(request: TransportRequest): Promise<TransportReply> {
         lookupOptions.all ? callback(null, [{ address: request.address, family: request.family }]) : callback(null, request.address, request.family),
     };
     const outgoing = (url.protocol === 'https:' ? httpsRequest : httpRequest)(url, options, (response) => {
-      readReply(response, request.maxResponseBytes).then(resolve, reject);
+      readReply(response, request.maxResponseBytes, request.enough).then(resolve, reject);
     });
     outgoing.on('error', () => reject(fail(request.signal.aborted ? ErrorCodes.TIMEOUT : ErrorCodes.UNAVAILABLE, request.signal.aborted ? 'aborted' : 'network_failure')));
     outgoing.end(request.body);

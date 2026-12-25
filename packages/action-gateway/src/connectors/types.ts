@@ -13,6 +13,8 @@ export interface PreparedCall {
  */
 export interface PreparingConnectorAdapter extends ConnectorAdapter {
   readonly carriesDelegated?: true;
+  /** Its `prepare` talks to the system, so a system that is silent there counts as one that is down. */
+  readonly reachesOut?: true;
   prepare(scope: TenantScope, connector: ConnectorDef, call: ConnectorCall): Promise<PreparedCall>;
 }
 

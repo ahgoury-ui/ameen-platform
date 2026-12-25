@@ -2,7 +2,7 @@ import type { TenantId } from '@ameen/kernel';
 import type { Backend, JobBackend, JobRow, LeaseRequest, LeaseRow, PlatformBackend, VectorBackend } from '../backend.js';
 import { checkVersion, invalid } from '../front/checks.js';
 import type { FieldFilter } from '../front/fields.js';
-import { chunks, first, untilSettled, valuesOf, type SqlDatabase, type SqlTx, type SqlValue } from './database.js';
+import { assertOpen, chunks, first, untilSettled, valuesOf, type SqlDatabase, type SqlTx, type SqlValue } from './database.js';
 import { sqlHoldings } from './holdings.js';
 import { sqlBlobs, sqlDocuments, sqlEvents, sqlKv } from './records.js';
 
@@ -182,24 +182,36 @@ export function sqlVectors(db: SqlDatabase): VectorBackend {
 
 /** The registry and the directory. These tables hold no tenant data and are reached only through the platform port. */
 export function sqlPlatform(db: SqlDatabase): PlatformBackend {
+  const lockTenant = (tx: SqlTx, tenantId: string): Promise<{ version: number } | undefined> => first(tx, `SELECT version FROM tenants WHERE id = $1${tx.dialect.lock}`, [tenantId]);
   return {
     getTenant: (tenantId) => db.platform('read', (tx) => first(tx, 'SELECT value, version FROM tenants WHERE id = $1', [tenantId])),
     putTenant: (tenantId, value, ifVersion) =>
       db.platform('write', (tx) =>
         untilSettled(async () => {
-          const current = await first<{ version: number }>(tx, `SELECT version FROM tenants WHERE id = $1${tx.dialect.lock}`, [tenantId]);
+          const current = await lockTenant(tx, tenantId);
           checkVersion(current?.version ?? 0, ifVersion);
           const version = (current?.version ?? 0) + 1;
           const written = await tx.run(
             current ? 'UPDATE tenants SET value = $2, version = $3 WHERE id = $1' : 'INSERT INTO tenants (id, value, version) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING',
             [tenantId, value, version],
           );
+          // One made again may write again.
+          if (written > 0 && !current) await tx.run('DELETE FROM erasures WHERE id = $1', [tenantId]);
           return written > 0 ? version : undefined;
         })),
     listTenants: (after, fetch) =>
       db.platform('read', (tx) => tx.all('SELECT id AS "tenantId", value FROM tenants WHERE id > $1 ORDER BY id LIMIT $2', [after ?? '', fetch])),
-    forgetTenant: (tenantId) =>
+    markErasure: (tenantId, mark, ifVersion) =>
       db.platform('write', async (tx) => {
+        checkVersion((await lockTenant(tx, tenantId))?.version ?? 0, ifVersion);
+        await tx.run('INSERT INTO erasures (id, mark) VALUES ($1, $2) ON CONFLICT DO NOTHING', [tenantId, mark]);
+        return (await first<{ mark: string }>(tx, 'SELECT mark FROM erasures WHERE id = $1', [tenantId]))?.mark ?? mark;
+      }),
+    forgetTenant: (tenantId, mark) =>
+      db.platform('write', async (tx) => {
+        // Also waits for a key that is being bound to it, so that the deletion sees that one too.
+        await lockTenant(tx, tenantId);
+        assertOpen((await first(tx, `SELECT mark FROM erasures WHERE id = $1 AND mark = $2${tx.dialect.lock}`, [tenantId, mark])) !== undefined, mark);
         await tx.run('DELETE FROM directory WHERE owner = $1', [tenantId]);
         await tx.run('DELETE FROM tenants WHERE id = $1', [tenantId]);
       }),
@@ -208,6 +220,8 @@ export function sqlPlatform(db: SqlDatabase): PlatformBackend {
     bind: (kind, key, tenantId) =>
       db.platform('write', (tx) =>
         untilSettled(async () => {
+          await lockTenant(tx, tenantId);
+          assertOpen((await first(tx, 'SELECT mark FROM erasures WHERE id = $1', [tenantId])) === undefined, undefined);
           await tx.run('INSERT INTO directory (kind, key, owner) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING', [kind, key, tenantId]);
           return (await first<{ owner: string }>(tx, 'SELECT owner FROM directory WHERE kind = $1 AND key = $2', [kind, key]))?.owner;
         })),

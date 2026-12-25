@@ -1,5 +1,5 @@
 import {
-  ErrorCodes, PlatformError, assertPlatformScope, bindTenantContext, parseTenantId,
+  ErrorCodes, PlatformError, assertPlatformScope, bindTenantContext, cryptoRegistry, parseTenantId,
   type ChangeNotice, type PlatformScope, type PlatformStoragePort, type Tenant, type TenantDirectory, type TenantRegistry,
 } from '@ameen/kernel';
 import { checkKey, checkName, checkObject, checkOptionalInteger, conflict, decodeCursor, encodeCursor, invalid, iso, pageLimit, toPage } from './checks.js';
@@ -28,11 +28,12 @@ function registryFront({ backend: { platform, holdings }, limits }: FrontParts):
       const rows = await platform.listTenants(after, limit + 1);
       return toPage(rows, limit, (row) => encodeCursor('tenant', [row.tenantId]), (row) => JSON.parse(row.value) as Tenant);
     },
-    async erase(scope, tenantId) {
+    async erase(scope, tenantId, options) {
       assertPlatformScope(scope);
       const id = parseTenantId(tenantId);
-      await holdings.erase(id);
-      await platform.forgetTenant(id);
+      const mark = await platform.markErasure(id, cryptoRegistry.randomToken(16), checkOptionalInteger(options?.ifVersion, 'ifVersion', 0));
+      await holdings.erase(id, mark);
+      await platform.forgetTenant(id, mark);
     },
   };
 }

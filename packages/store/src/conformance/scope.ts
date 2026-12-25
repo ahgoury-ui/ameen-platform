@@ -68,7 +68,7 @@ const REGISTRY_CALLS: Calls<TenantRegistry, PlatformScope, PlatformStoragePort> 
   get: (port, scope) => port.tenants.get(scope, sampleTenant('tenant-a').id),
   put: (port, scope) => port.tenants.put(scope, sampleTenant('tenant-a')),
   list: (port, scope) => port.tenants.list(scope),
-  erase: (port, scope) => port.tenants.erase(scope, sampleTenant('tenant-a').id),
+  erase: (port, scope) => port.tenants.erase(scope, sampleTenant('tenant-gone').id),
 };
 const DIRECTORY_CALLS: Calls<TenantDirectory, PlatformScope, PlatformStoragePort> = {
   resolve: (port, scope) => port.directory.resolve(scope, 'host', 'h'),

@@ -35,7 +35,7 @@ const ROLES = [
   `CREATE ROLE ameen_test_service LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD '${PASSWORD}' IN ROLE ameen_app`,
 ];
 export const TABLES = ['kv', 'documents', 'event_streams', 'events', 'jobs', 'vector_collections', 'vectors', 'blobs'];
-const PLATFORM_TABLES = ['tenants', 'directory'];
+const PLATFORM_TABLES = ['tenants', 'directory', 'erasures'];
 
 function urlFor(database: string, user?: string): string {
   const url = new URL(adminUrl);

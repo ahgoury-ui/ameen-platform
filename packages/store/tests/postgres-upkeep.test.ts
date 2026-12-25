@@ -100,28 +100,28 @@ function registerMigrations(): void {
     const versions = async (): Promise<string[]> => (await query<{ version: string }>(fresh.admin, 'SELECT version FROM ameen.schema_migrations ORDER BY 1')).map((row) => row.version);
     const known = [
       ...loadMigrations('postgres'),
-      parse('0002_table', 'CREATE TABLE extra (value int)'),
-      parse('0003_index', '-- accept: the test makes sure of the values itself\nCREATE UNIQUE INDEX CONCURRENTLY "By Value" ON extra (value)', '-- transaction: none\n'),
-      parse('0004_last', 'CREATE TABLE last (value int)'),
+      parse('0102_table', 'CREATE TABLE extra (value int)'),
+      parse('0103_index', '-- accept: the test makes sure of the values itself\nCREATE UNIQUE INDEX CONCURRENTLY "By Value" ON extra (value)', '-- transaction: none\n'),
+      parse('0104_last', 'CREATE TABLE last (value int)'),
     ];
     const migrator = openMigrator(fresh.owner, known);
     try {
-      const broken = openMigrator(fresh.owner, [...known.slice(0, 2), parse('0003_broken', 'CREATE TABLE half (value int); CREATE TABLE extra (value int)')]);
-      await assert.rejects(broken.migrate(), { code: ErrorCodes.INTERNAL, message: /^migration 0003_broken, statement 2: .*already exists/, details: { migration: '0003_broken', statement: 2 } });
+      const broken = openMigrator(fresh.owner, [...known.slice(0, -2), parse('0103_broken', 'CREATE TABLE half (value int); CREATE TABLE extra (value int)')]);
+      await assert.rejects(broken.migrate(), { code: ErrorCodes.INTERNAL, message: /^migration 0103_broken, statement 2: .*already exists/, details: { migration: '0103_broken', statement: 2 } });
       await broken.close(false);
-      assert.deepEqual(await versions(), ['0001_initial', '0002_table']);
+      assert.deepEqual(await versions(), ['0001_initial', '0002_erasures', '0102_table']);
       assert.deepEqual(await query(fresh.admin, "SELECT to_regclass('ameen.half') AS half"), [{ half: null }]);
 
       await query(fresh.owner, 'INSERT INTO ameen.extra VALUES (1), (1)');
-      await assert.rejects(migrator.migrate(), { message: /^migration 0003_index, statement 1: .*(?:duplicate|unique)/i });
-      assert.deepEqual([await versions(), await indexes()], [['0001_initial', '0002_table'], [{ valid: false }]], 'the failed build left an invalid index and no record');
+      await assert.rejects(migrator.migrate(), { message: /^migration 0103_index, statement 1: .*(?:duplicate|unique)/i });
+      assert.deepEqual([await versions(), await indexes()], [['0001_initial', '0002_erasures', '0102_table'], [{ valid: false }]], 'the failed build left an invalid index and no record');
       await query(fresh.owner, 'DELETE FROM ameen.extra');
-      assert.deepEqual(await migrator.migrate(), ['0003_index', '0004_last']);
+      assert.deepEqual(await migrator.migrate(), ['0103_index', '0104_last']);
       assert.deepEqual(await indexes(), [{ valid: true }]);
 
       // The process died after the build and before the record.
-      await query(fresh.owner, "DELETE FROM ameen.schema_migrations WHERE version >= '0003'", 'DROP TABLE ameen.last');
-      assert.deepEqual(await migrator.migrate(), ['0003_index', '0004_last']);
+      await query(fresh.owner, "DELETE FROM ameen.schema_migrations WHERE version >= '0103'", 'DROP TABLE ameen.last');
+      assert.deepEqual(await migrator.migrate(), ['0103_index', '0104_last']);
       assert.deepEqual(await migrator.migrate(), []);
     } finally {
       await migrator.close(false);
@@ -131,7 +131,7 @@ function registerMigrations(): void {
 
   test('an index of the same name counts as built only when it is the one the migration asks for', async () => {
     const fresh = await createDatabase('names', { pgvector: false, rowLevelSecurity: true, migrated: false });
-    const index = (sql: string): Migration => parse('0002_index', sql, '-- transaction: none\n');
+    const index = (sql: string): Migration => parse('0102_index', sql, '-- transaction: none\n');
     const migrate = async (sql: string): Promise<string[]> => {
       const migrator = openMigrator(fresh.owner, [...loadMigrations('postgres'), index(sql)]);
       try {
@@ -151,12 +151,12 @@ function registerMigrations(): void {
       for (const [sql, same, others] of existing) {
         await query(fresh.owner, sql);
         for (const other of others) {
-          const wrong = (error: PlatformError): boolean => error.code === ErrorCodes.CONFLICT && /^migration 0002_index, statement 1: .*it is "CREATE .*wants "CREATE /s.test(error.message);
+          const wrong = (error: PlatformError): boolean => error.code === ErrorCodes.CONFLICT && /^migration 0102_index, statement 1: .*it is "CREATE .*wants "CREATE /s.test(error.message);
           await assert.rejects(migrate(other), wrong, other);
         }
-        assert.deepEqual(await query(fresh.admin, "SELECT version FROM ameen.schema_migrations WHERE version > '0002'"), []);
-        assert.deepEqual(await migrate(same), ['0002_index']);
-        await query(fresh.owner, "DELETE FROM ameen.schema_migrations WHERE version > '0002'");
+        assert.deepEqual(await query(fresh.admin, "SELECT version FROM ameen.schema_migrations WHERE version >= '0102'"), []);
+        assert.deepEqual(await migrate(same), ['0102_index']);
+        await query(fresh.owner, "DELETE FROM ameen.schema_migrations WHERE version >= '0102'");
       }
       assert.deepEqual(await query(fresh.admin, "SELECT to_regclass('ameen.ameen_index_probe') AS probe"), [{ probe: null }]);
     } finally {
@@ -166,11 +166,11 @@ function registerMigrations(): void {
 
   test('nodes that start together build an online index once', async () => {
     const fresh = await createDatabase('together', { pgvector: false, rowLevelSecurity: true, migrated: false });
-    const known = [...loadMigrations('postgres'), parse('0002_index', 'CREATE INDEX CONCURRENTLY by_value ON kv (value)', '-- transaction: none\n')];
+    const known = [...loadMigrations('postgres'), parse('0102_index', 'CREATE INDEX CONCURRENTLY by_value ON kv (value)', '-- transaction: none\n')];
     const nodes = [1, 2, 3].map(() => openMigrator(fresh.owner, known));
     try {
       const applied = await Promise.all(nodes.map((node) => node.migrate()));
-      assert.deepEqual(applied.map((list) => list.length).sort(), [0, 0, 2]);
+      assert.deepEqual(applied.flat().sort(), known.map(({ version }) => version), 'each once, whoever does it');
     } finally {
       for (const node of nodes) await node.close(false);
       await fresh.drop();

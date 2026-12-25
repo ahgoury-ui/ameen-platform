@@ -144,8 +144,8 @@ export interface BlobBackend {
 export interface HoldingBackend {
   /** The groups in use, in order. An entry that expired puts no namespace in use. */
   names(tenantId: TenantId, kind: HoldingKind, range: KeyRange): Promise<readonly string[]>;
-  /** Deletes every row of the tenant, whatever it is in. */
-  erase(tenantId: TenantId): Promise<void>;
+  /** Deletes every row of the tenant, whatever it is in, for the erasure with this mark. */
+  erase(tenantId: TenantId, mark: string): Promise<void>;
 }
 
 export interface LeaseRow {
@@ -160,8 +160,13 @@ export interface PlatformBackend {
   getTenant(tenantId: string): Promise<{ readonly value: string; readonly version: number } | undefined>;
   putTenant(tenantId: string, value: string, ifVersion: number | undefined): Promise<number>;
   listTenants(after: string | undefined, fetch: number): Promise<readonly { readonly tenantId: string; readonly value: string }[]>;
-  /** Deletes the directory keys that lead to a tenant, then its entry. */
-  forgetTenant(tenantId: string): Promise<void>;
+  /**
+   * From here on nothing more is written for the tenant, by anybody, until `putTenant` makes one
+   * again. Returns the mark of the erasure: `mark`, or the one of an erasure that is not finished.
+   */
+  markErasure(tenantId: string, mark: string, ifVersion: number | undefined): Promise<string>;
+  /** Deletes the directory keys that lead to a tenant, then its entry, for the erasure with this mark. */
+  forgetTenant(tenantId: string, mark: string): Promise<void>;
   resolve(kind: string, key: string): Promise<string | undefined>;
   /** Returns the tenant the key belongs to afterwards. */
   bind(kind: string, key: string, tenantId: string): Promise<string>;

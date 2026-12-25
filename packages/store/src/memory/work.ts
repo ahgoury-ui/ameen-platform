@@ -2,6 +2,7 @@ import type { Clock, HoldingKind, TenantId } from '@ameen/kernel';
 import type { HoldingBackend, JobBackend, JobRow, LeaseRequest, LeaseRow, PlatformBackend, VectorBackend, VectorRow } from '../backend.js';
 import { checkVersion, invalid } from '../front/checks.js';
 import { compareText } from '../front/text.js';
+import { assertOpen } from '../sql/database.js';
 import { dot } from '../front/vector-math.js';
 import { Partitions, Table, selectRange, type Held } from './partitions.js';
 
@@ -117,19 +118,51 @@ export function memoryVectors(): VectorBackend & Held {
   };
 }
 
+/** The tenants that are being erased, or were, until one is made again under the same id: as the table of that name in the databases. */
+export class Erasures {
+  readonly #marks = new Map<string, string>();
+
+  mark(tenantId: string, mark: string): string {
+    const marked = this.#marks.get(tenantId) ?? mark;
+    this.#marks.set(tenantId, marked);
+    return marked;
+  }
+  lift(tenantId: string): void {
+    this.#marks.delete(tenantId);
+  }
+  refuse(tenantId: string): void {
+    assertOpen(!this.#marks.has(tenantId), undefined);
+  }
+  require(tenantId: string, mark: string): void {
+    assertOpen(this.#marks.get(tenantId) === mark, mark);
+  }
+  /** The same methods, of which the named ones are refused for a tenant that takes no more rows. */
+  guard<B extends object>(backend: B, writes: readonly (keyof B & string)[]): B {
+    const guarded = writes.map((name) => {
+      const method = backend[name] as (tenantId: string, ...rest: unknown[]) => Promise<unknown>;
+      return [name, async (tenantId: string, ...rest: unknown[]) => {
+        this.refuse(tenantId);
+        return method(tenantId, ...rest);
+      }] as const;
+    });
+    return { ...backend, ...Object.fromEntries(guarded) };
+  }
+}
+
 /** The names and the erasure of what the other parts hold. */
-export function memoryHoldings(parts: Readonly<Record<HoldingKind | 'blobs', Held>>): HoldingBackend {
+export function memoryHoldings(parts: Readonly<Record<HoldingKind | 'blobs', Held>>, erasures: Erasures): HoldingBackend {
   return {
     async names(tenantId, kind, range) {
       return selectRange([...new Set(parts[kind].groups(tenantId))], (name) => name, range);
     },
-    async erase(tenantId) {
+    async erase(tenantId, mark) {
+      erasures.require(tenantId, mark);
       for (const part of Object.values(parts)) part.clear(tenantId);
     },
   };
 }
 
-export function memoryPlatform(jobs: MemoryJobs): Omit<PlatformBackend, 'ready' | 'close' | 'sweepExpired'> {
+export function memoryPlatform(jobs: MemoryJobs, erasures: Erasures): Omit<PlatformBackend, 'ready' | 'close' | 'sweepExpired'> {
   const tenants = new Map<string, { value: string; version: number }>();
   const directory = new Table<string>();
   return {
@@ -140,13 +173,19 @@ export function memoryPlatform(jobs: MemoryJobs): Omit<PlatformBackend, 'ready' 
       const current = tenants.get(tenantId)?.version ?? 0;
       checkVersion(current, ifVersion);
       tenants.set(tenantId, { value, version: current + 1 });
+      if (current === 0) erasures.lift(tenantId);
       return current + 1;
     },
     async listTenants(after, fetch) {
       const ids = [...tenants.keys()].filter((id) => after === undefined || compareText(id, after) > 0).sort(compareText);
       return ids.slice(0, fetch).map((tenantId) => ({ tenantId, value: tenants.get(tenantId)?.value as string }));
     },
-    async forgetTenant(tenantId) {
+    async markErasure(tenantId, mark, ifVersion) {
+      checkVersion(tenants.get(tenantId)?.version ?? 0, ifVersion);
+      return erasures.mark(tenantId, mark);
+    },
+    async forgetTenant(tenantId, mark) {
+      erasures.require(tenantId, mark);
       directory.prune((owner) => owner === tenantId, Number.POSITIVE_INFINITY);
       tenants.delete(tenantId);
     },
@@ -154,6 +193,7 @@ export function memoryPlatform(jobs: MemoryJobs): Omit<PlatformBackend, 'ready' 
       return directory.get(kind, key);
     },
     async bind(kind, key, tenantId) {
+      erasures.refuse(tenantId);
       const owner = directory.get(kind, key) ?? tenantId;
       directory.set([kind, key], owner);
       return owner;

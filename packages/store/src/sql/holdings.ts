@@ -11,7 +11,22 @@ const GROUPS: Readonly<Record<HoldingKind, { readonly table: string; readonly co
   vectors: { table: 'vector_collections', column: 'collection' },
 };
 
-/** The names of what a tenant holds, and its erasure in one transaction. Filters as in records.ts. */
+/**
+ * What is erased, in this order, and how many rows at most in one transaction: each must end well
+ * within the time a statement may take, however much the tenant holds. A blob is one large row.
+ */
+const PARTS: readonly { readonly table: string; readonly key: string; readonly rows: number }[] = [
+  { table: 'kv', key: 'tenant_id, namespace, key', rows: 1000 },
+  { table: 'documents', key: 'tenant_id, collection, id', rows: 500 },
+  { table: 'events', key: 'tenant_id, stream, sequence', rows: 1000 },
+  { table: 'event_streams', key: 'tenant_id, stream', rows: 1000 },
+  { table: 'jobs', key: 'tenant_id, id', rows: 1000 },
+  { table: 'vectors', key: 'tenant_id, collection, id', rows: 500 },
+  { table: 'vector_collections', key: 'tenant_id, collection', rows: 1000 },
+  { table: 'blobs', key: 'tenant_id, key', rows: 20 },
+];
+
+/** The names of what a tenant holds, and its erasure. Filters as in records.ts. */
 export function sqlHoldings(db: SqlDatabase): HoldingBackend {
   return {
     names: (tenantId, kind, { from, until, after, fetch }) =>
@@ -24,16 +39,13 @@ export function sqlHoldings(db: SqlDatabase): HoldingBackend {
         );
         return rows.map(({ name }) => name);
       }),
-    erase: (tenantId) =>
-      db.tenant(tenantId, 'write', async (tx) => {
-        await tx.run('DELETE FROM kv WHERE tenant_id = $1', [tenantId]);
-        await tx.run('DELETE FROM documents WHERE tenant_id = $1', [tenantId]);
-        await tx.run('DELETE FROM events WHERE tenant_id = $1', [tenantId]);
-        await tx.run('DELETE FROM event_streams WHERE tenant_id = $1', [tenantId]);
-        await tx.run('DELETE FROM jobs WHERE tenant_id = $1', [tenantId]);
-        await tx.run('DELETE FROM vectors WHERE tenant_id = $1', [tenantId]);
-        await tx.run('DELETE FROM vector_collections WHERE tenant_id = $1', [tenantId]);
-        await tx.run('DELETE FROM blobs WHERE tenant_id = $1', [tenantId]);
-      }),
+    async erase(tenantId, mark) {
+      for (const { table, key, rows } of PARTS) {
+        let gone: number;
+        do {
+          gone = await db.erasing(tenantId, mark, (tx) => tx.run(`DELETE FROM ${table} WHERE (${key}) IN (SELECT ${key} FROM ${table} WHERE tenant_id = $1 LIMIT $2)`, [tenantId, rows]));
+        } while (gone > 0);
+      }
+    },
   };
 }

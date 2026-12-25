@@ -234,7 +234,7 @@ test('a token that is not one, and a pending action that was edited in storage, 
     assert.equal(stageOf(made, outcome), 'token/refused/confirmation_invalid');
   }
 
-  for (const edit of [{ sessionId: 'sess-2' }, { customerId: 'cust-8' }, { args: { orderId: 'o-1', total: '9999.00', customerId: 'cust-7' } }, { expiresAt: iso(START + 86_400_000) }, { method: 'dual_control' }]) {
+  for (const edit of [{ sessionId: 'sess-2' }, { customerId: 'cust-8' }, { args: { orderId: 'o-1', total: '9999.00', customerId: 'cust-7' } }, { expiresAt: iso(START + 86_400_000) }, { method: 'dual_control' }, { authLevel: 'step_up' }]) {
     const token = tokenOf(await refund(made));
     const [row] = made.storage.rows(SHOP, 'actions.pending').slice(-1);
     made.storage.tamper(SHOP, 'actions.pending', row?.key ?? '', (value) => ({ ...(value as JsonObject), ...edit }));

@@ -1,7 +1,7 @@
 /** What two people decided about a tenant is about that tenant: not about the next one with its id, and not twice. */
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
-import { platformScope, tenantScope, withTenant, type JsonObject } from '@ameen/kernel';
+import { platformScope, tenantScope, withTenant, type JsonObject, type TenantId } from '@ameen/kernel';
 import { LEDGER_STREAM } from '@ameen/trust';
 import { PLATFORM, adminWorld, watched, type AdminWorld, type Before } from './admin-helpers.js';
 import { QUIET, SETTINGS, SHOP, furnish, reply, type Bundle } from './admin-tenant.js';
@@ -151,6 +151,81 @@ test('a creation that is cut off before its ledger began is finished by the next
   life.before = () => undefined;
   assert.equal(await put({ ...first, status: 'provisioning' }), 200);
   assert.equal(((await store.storage.events.read(tenantScope(SHOP), LEDGER_STREAM))[0]?.data as { kind: string }).kind, 'recovery');
+});
+
+test('whichever step of a beginning fails, the next change of the record finishes it once, and an emptied ledger is never signed as a new one', async (t) => {
+  const kindOf = (events: any): string | undefined => events?.[0]?.data?.kind;
+  /** Every write of a creation after an erasure, in its order. The last one is lost after the ledger began. */
+  const steps: Readonly<Record<string, (call: string, args: readonly any[]) => boolean>> = {
+    'the note is given to the tenant': (call, [, collection, , value]) => call === 'documents.put' && collection === 'control.erased' && value.done === undefined,
+    'the record': (call) => call === 'tenants.put',
+    'the beginning': (call, [, , events]) => call === 'events.append' && kindOf(events) === 'recovery',
+    'what is remembered of it': (call, [, namespace, key]) => call === 'kv.set' && namespace === 'trust.state' && key === 'ledger.checkpoint',
+    'the note is used up': (call, [, collection, , value]) => call === 'documents.put' && collection === 'control.erased' && value.done === true,
+  };
+  for (const [step, isIt] of Object.entries(steps)) {
+    const life = await lifeOf(t);
+    const { world, record, put, erase } = life;
+    const { store, trust } = world.server.modules;
+    const wanted = { ...(await record()), status: 'provisioning' };
+    await erase();
+    let [failed, begun] = [0, 0];
+    life.before = (call, args) => {
+      if (call === 'events.append' && kindOf(args[2]) === 'recovery') begun += 1;
+      if (!isIt(call, args)) return;
+      failed += 1;
+      throw new Error('the process ended');
+    };
+    assert.equal(await put(wanted, 0), 500, step);
+    assert.equal(failed, 1, step);
+    const known = (await store.platform.tenants.get(platformScope(), SHOP as TenantId)) !== undefined;
+    const emptied = step === 'the note is used up';
+    /** Somebody with access to the database empties the ledger. */
+    const empty: Before = (call, [scope, stream, events]) => {
+      if (call === 'events.append' && kindOf(events) === 'recovery') begun += 1;
+      if (scope?.tenantId !== SHOP || stream !== LEDGER_STREAM) return undefined;
+      return call === 'events.bounds' ? { instead: { last: 0, firstRetained: 1 } } : call === 'events.read' ? { instead: [] } : undefined;
+    };
+    begun = 0;
+    if (emptied) {
+      life.before = empty;
+      assert.equal(await put(wanted), 200, step);
+      assert.equal(begun, 0, 'nothing is signed over it');
+      const { tenant } = await life.known();
+      assert.equal(await withTenant(tenant, async () => (await trust.ledger.damage(tenantScope(SHOP))).damaged), true, 'it is damage');
+      life.before = () => undefined;
+    } else {
+      life.before = (call, args) => void (call === 'events.append' && kindOf(args[2]) === 'recovery' && (begun += 1));
+      assert.equal(await put(wanted, known ? undefined : 0), 200, step);
+      assert.equal(begun, step === 'what is remembered of it' ? 0 : 1, step);
+    }
+    const { tenant } = await life.known();
+    const { ok, recoveries } = await withTenant(tenant, () => trust.ledger.verify(tenantScope(SHOP)));
+    assert.deepEqual([ok, recoveries], [true, 1], step);
+    life.before = empty;
+    begun = 0;
+    assert.equal(await put({ ...wanted, displayName: 'Renamed' }), 200, step);
+    assert.equal(begun, 0, `${step}: and not later either`);
+  }
+});
+
+test('a restore whose request was made, and whose bundle was not marked for it any more, is still decided on and carried out', async (t) => {
+  const life = await lifeOf(t);
+  const { world, erase, apply } = life;
+  const { ok, ask } = world;
+  const { bundle } = (await ok(PLATFORM, 'demo-owner', `${AT}/export`, { body: {} })) as { bundle: Bundle };
+  await erase();
+  life.before = (call, [, collection, , value]) => {
+    if (call === 'documents.put' && collection === 'control.bundles' && value.changes.length > 0) throw new Error('the process ended');
+  };
+  assert.equal((await ask(PLATFORM, 'demo-owner', `${AT}/restore`, { body: { bundle, reason: 'it comes back' } })).status, 500);
+  life.before = () => undefined;
+  const { items: [change] } = await ok(PLATFORM, 'demo-owner', '/platform/changes?status=pending');
+  life.wait(2 * 60 * 60_000);
+  await world.server.modules.controlPlane.tidy();
+  assert.ok((await ok(PLATFORM, 'demo-owner-2', `/platform/changes/${change.id}`)).content.wanted.tenant);
+  await ok(PLATFORM, 'demo-owner-2', `/platform/changes/${change.id}/decision`, { body: { approve: true } });
+  assert.equal(await apply(change.id), 200);
 });
 
 test('a bundle that waits with the platform goes when it was used, refused or run out, and with the tenant', async (t) => {

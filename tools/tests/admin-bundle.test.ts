@@ -38,7 +38,8 @@ test('a bundle that was changed, is another tenant\'s, is of another format or i
   assert.equal(({} as { polluted?: boolean }).polluted, undefined);
   assert.equal((await ask(SHOP, 'demo-admin', '/bundle', { body: { bundle: { ...bundle, padding: 'x'.repeat(2_200_000) } } })).status, 400);
   assert.equal((await world.ledger(SHOP, 'config.bundle.refused')).at(-1)?.data['reason'], 'too_large');
-  assert.equal((await ask(SHOP, 'demo-admin', '/bundle/compare', { body: { digest: 'x'.repeat(600_000) } })).status, 413);
+  // Refused by the size it states. The bytes are not sent: the connection closes on them, and the answer could be lost with it.
+  assert.equal((await ask(SHOP, 'demo-admin', '/bundle/compare', { body: { digest: 'x' }, headers: { 'content-length': '600000' } })).status, 413);
   assert.equal((await ok(SHOP, 'demo-admin', '/roles')).items.some((one: any) => one.subject.id === 'mallory'), false);
 });
 

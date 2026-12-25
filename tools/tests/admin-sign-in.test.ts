@@ -1,11 +1,11 @@
 /** How staff sign in to the console in a browser: the code flow with PKCE, a cookie no script reads, and what a page of somebody else's cannot do with it. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { cryptoRegistry } from '@ameen/kernel';
+import { cryptoRegistry, tenantScope } from '@ameen/kernel';
 import type { TransportReply, TransportRequest } from '@ameen/action-gateway';
 import { createDemoStaff, CONSOLE_HOST } from '../lib/demo-staff.mjs';
 import { send, type Answer } from '../lib/http-client.mjs';
-import { adminWorld, hostOf, type AdminWorld } from './admin-helpers.js';
+import { PLATFORM, adminWorld, hostOf, type AdminWorld } from './admin-helpers.js';
 
 const SHOP = 'demo-shop';
 const SITE = 'http://localhost:1';
@@ -56,7 +56,7 @@ test('the way in: to the issuer with a challenge, back with a code, and a cookie
 
   // Pages of somebody else's, with the cookie the browser might add.
   const write = (headers: Record<string, string>): Promise<Answer> => send(server.address, hostOf(SHOP), '/admin/api/switches', { method: 'PUT', body: { mode: 'stopped', reason: 'from elsewhere' }, headers: { cookie: session, ...headers } });
-  for (const headers of [{}, { origin }, { 'x-ameen-console': '1' }, { 'x-ameen-console': '1', origin: 'https://evil.example' }, { 'x-ameen-console': '1', origin: 'null' }, { 'x-ameen-console': '1', origin, 'sec-fetch-site': 'same-site' }] as Record<string, string>[]) assert.equal((await write(headers)).status, 403, JSON.stringify(headers));
+  for (const headers of [{}, { origin }, { 'x-ameen-console': '1' }, { 'x-ameen-console': '1', origin: 'https://evil.example' }, { 'x-ameen-console': '1', origin: 'null' }, { 'x-ameen-console': '1', origin: origin.replace('http:', 'https:') }, { 'x-ameen-console': '1', origin, 'sec-fetch-site': 'same-site' }] as Record<string, string>[]) assert.equal((await write(headers)).status, 403, JSON.stringify(headers));
   assert.equal((await get('/admin/api/me', { cookie: session })).status, 403);
   const preflight = await send(server.address, hostOf(SHOP), '/admin/api/switches', { method: 'OPTIONS', headers: { origin: 'https://www.demo-shop.example' } });
   assert.equal(preflight.headers['access-control-allow-origin'], undefined, 'also not to the sites that may embed the chat');
@@ -105,4 +105,36 @@ test('a sign-in that is not this browser\'s own, or whose token is not for it, e
   }
   assert.equal((await get('/admin/session/start?issuer=https://evil.example')).status, 404, 'only to an issuer this tenant has');
   assert.doesNotMatch(JSON.stringify(world.log), new RegExp(good().split('.')[2] as string));
+});
+
+/** One token of 2030 with both spellings of its signature, (r, s) and (r, n - s): either verifies. Made once with a key that was thrown away, because the registry only verifies this algorithm. */
+const ES256 = {
+  key: { kty: 'EC', crv: 'P-256', kid: 'k1', x: 'f6DbQVcynPWlhcTJWrNh8lvbXhoym2arq6YNmSOJ99A', y: 'nRtGN9o8z5EidhlfFaUAFQ25F8KjBzyrnQye27k0N3k' },
+  signed: 'eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImsxIn0.eyJpc3MiOiJodHRwczovL3N0YWZmLmVzMjU2LmV4YW1wbGUiLCJhdWQiOiJjb25zb2xlIiwic3ViIjoib25lIiwicm9sZXMiOlsicGxhdGZvcm06b3duZXIiXSwidGVuYW50IjoiYW1lZW4tcGxhdGZvcm0iLCJpYXQiOjE5MDAwMDAwMDAsImV4cCI6MTkwMDAwMzYwMH0',
+  signatures: ['BZaBYfVOxtZ9VenSN4UDUP8WgxTU-4Z9kUm7BH1M3HVhMEb8rAywIUzZPVjzuQaCxy1fDMnMC6WnVwzcJ-bBlg', 'BZaBYfVOxtZ9VenSN4UDUP8WgxTU-4Z9kUm7BH1M3HWez7kCU_NP37MmwqcMRvl89bmboN1Lkt9MYr3m1Hxjuw'],
+  issuedAt: 1_900_000_000,
+};
+
+test('signing out ends a sign-in however its token is written, remembers nothing of what signs nobody in, and forgets with the token\'s own end', async (t) => {
+  let now = (ES256.issuedAt + 10) * 1000;
+  const issuer = { issuer: 'https://staff.es256.example', audiences: ['console'], algorithms: ['ES256'], jwks: { keys: [ES256.key] }, subjectKind: 'staff', roleClaim: 'roles', roleMap: { 'platform:owner': 'platform:owner' }, tenantClaim: 'tenant' };
+  const world = await adminWorld(t, { settings: { platformIssuers: [issuer] }, server: { clock: { now: () => now } } });
+  const { storage } = world.server.modules.store;
+  const remembered = async (where: string): Promise<number> => (await storage.kv.list(tenantScope(where), 'server.sessions.ended')).items.length;
+  const [token, other] = ES256.signatures.map((signature) => `${ES256.signed}.${signature}`) as [string, string];
+  const me = async (bearer: string): Promise<number> => (await send(world.server.address, CONSOLE_HOST, '/admin/api/platform/me', { token: bearer })).status;
+  const end = async (host: string, cookie: string): Promise<Answer> => send(world.server.address, host, '/admin/session/end', { method: 'POST', headers: { cookie: `${SESSION}=${cookie}`, 'x-ameen-console': '1', origin: `http://${host}` } });
+  assert.deepEqual([await me(token), await me(other)], [200, 200]);
+  for (const junk of ['anything', 'a.b.c', `${ES256.signed}.AAAA`, token.replace('.', '.e')]) {
+    const answer = await end(CONSOLE_HOST, junk);
+    assert.deepEqual([answer.status, cookieOf(answer, SESSION)], [204, `${SESSION}=`], 'the browser forgets it all the same');
+  }
+  assert.equal((await end(hostOf(SHOP), token)).status, 204);
+  assert.deepEqual([await remembered(PLATFORM), await remembered(SHOP)], [0, 0]);
+  assert.equal(await me(token), 200, 'none of that ended it');
+  assert.equal((await end(CONSOLE_HOST, token)).status, 204);
+  assert.deepEqual([await me(token), await me(other), await remembered(PLATFORM)], [401, 401, 1]);
+  // At the end of the token nothing has to be remembered, and nobody gets in within the tolerance for clocks either.
+  now = (ES256.issuedAt + 3600) * 1000 + 5000;
+  assert.deepEqual([await remembered(PLATFORM), await me(token), await me(other)], [0, 401, 401]);
 });

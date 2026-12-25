@@ -103,7 +103,7 @@ async function listenerOf(modules: Modules, log: Log, refusals: Refusals, stream
   const console = await loadConsole(config.server.consoleDirectory);
   if (!console.ready) log('warn', 'console.not_built', { hint: 'npm run build:console builds apps/console' });
   const signIn = createSignIn({ identity, outbound: modules.outbound, storage: store.storage, crypto: cryptoRegistry, clock, production: config.environment === 'production' });
-  const admin = createAdmin({ entrance, controlPlane: modules.controlPlane, signIn, assets: console, description: JSON.stringify(describeRoutes(modules.controlPlane.routes, '/admin/api')), refusals, log, bodyMs: 10_000 });
+  const admin = createAdmin({ entrance, controlPlane: modules.controlPlane, signIn, assets: console, description: JSON.stringify(describeRoutes(modules.controlPlane.routes, '/admin/api')), refusals, log, bodyMs: 10_000, production: config.environment === 'production' });
   const openapi = JSON.stringify(JSON.parse(await readFile(new URL('../openapi.json', import.meta.url), 'utf8')));
   const ready = (): Promise<boolean> => store.platform.ready(platformScope()).then(() => true);
   return createListener({ entrance, api, admin, assets, streams, channel, openapi, ids: createIdGenerator({ clock }), log, ready, maxInFlight: config.limits.requestsInFlight, maxPerTenant: config.limits.tenantRequestsInFlight });

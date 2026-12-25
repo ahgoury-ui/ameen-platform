@@ -195,6 +195,8 @@ class Door implements Entrance {
   async admitStaff(arrival: StaffArrival, credential: InboundCredential): Promise<Principal> {
     const { rates, refusals } = this.#options;
     const principal = await this.#signIn(arrival, credential);
+    // Without the minutes that clocks may differ by: a token that was signed out is remembered until its own end, not longer.
+    if (principal.expiresAt !== undefined && this.#options.clock.now() >= Date.parse(principal.expiresAt)) throw new HttpError(ErrorCodes.UNAUTHENTICATED, 401, 'token_expired');
     if (principal.kind !== 'staff') {
       refusals.note(arrival.scope, 'server.request.refused', arrival.address, { reason: 'not_staff', kind: principal.kind });
       throw new HttpError(ErrorCodes.FORBIDDEN, 403, 'not_staff');

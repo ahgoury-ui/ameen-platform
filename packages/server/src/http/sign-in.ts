@@ -17,6 +17,8 @@ const ENDED = 'server.sessions.ended';
 /** A browser keeps no larger cookie. */
 const MAX_TOKEN = 3800;
 const FLOW_SECONDS = 600;
+/** For a token that does not say when it ends. */
+const LONGEST_MS = 32 * 86_400_000;
 const MAX_REPLY = 65_536;
 export const CALLBACK = '/admin/session/callback';
 
@@ -45,7 +47,8 @@ export interface SignIn {
   finish(arrival: StaffArrival, request: IncomingMessage, query: URLSearchParams, check: (credential: InboundCredential) => Promise<Principal>): Promise<readonly string[]>;
   /** The credential of a request, and whether the browser added it by itself. */
   credentialOf(arrival: StaffArrival, request: IncomingMessage): Promise<{ readonly credential: InboundCredential; readonly ambient: boolean }>;
-  end(arrival: StaffArrival, request: IncomingMessage): Promise<readonly string[]>;
+  /** Ends the sign-in of this browser's cookie, wherever its token was copied to. `check` as in `finish`: a token that signs nobody in is not remembered. */
+  end(arrival: StaffArrival, request: IncomingMessage, check: (credential: InboundCredential) => Promise<Principal>): Promise<readonly string[]>;
   /** Cookies that make a browser forget a sign-in that did not come to its end. */
   forget(arrival: StaffArrival): readonly string[];
 }
@@ -71,6 +74,21 @@ export function cookiesOf(request: IncomingMessage): ReadonlyMap<string, string>
   }
   return found;
 }
+
+/**
+ * What of a token is the same however it is written: the part that is signed. The signature is not,
+ * because some algorithms accept a second one for the same content that anybody can work out from the first.
+ */
+function signedPart(token: string): string | undefined {
+  try {
+    return decodeToken(token).signingInput;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Where a browser finds this host: the `Origin` of the console's own pages. */
+export const originOf = (host: string, production: boolean): string => new URL(`${isSecureHost(host, production) ? 'https' : 'http'}://${host}`).origin;
 
 /** Only on this machine may it be plain http, and never in production. */
 export function isSecureHost(host: string, production: boolean): boolean {
@@ -109,8 +127,11 @@ export function createSignIn(options: SignInOptions): SignIn {
   const random = (): string => Buffer.from(crypto.randomBytes(32)).toString('base64url');
   const digest = (text: string): string => crypto.hash('sha-256', text).value;
   const issuersOf = async ({ level, scope }: StaffArrival): Promise<readonly IssuerConfig[]> => identity.signInIssuers(level === 'platform' ? undefined : scope);
-  const callbackOf = ({ host }: StaffArrival): string => `${isSecureHost(host, production) ? 'https' : 'http'}://${host}${CALLBACK}`;
-  const wasEnded = async (scope: TenantScope, token: string): Promise<boolean> => (await storage.kv.get(scope, ENDED, digest(token))) !== undefined;
+  const callbackOf = ({ host }: StaffArrival): string => `${originOf(host, production)}${CALLBACK}`;
+  const wasEnded = async (scope: TenantScope, token: string): Promise<boolean> => {
+    const signed = signedPart(token);
+    return signed !== undefined && (await storage.kv.get(scope, ENDED, digest(signed))) !== undefined;
+  };
 
   return Object.freeze({
     offered: async (arrival) => (await issuersOf(arrival)).map(({ issuer }) => issuer),
@@ -150,10 +171,19 @@ export function createSignIn(options: SignInOptions): SignIn {
       if (await wasEnded(arrival.scope, own)) throw refused('signed_out');
       return { credential: { kind: 'bearer', token: new SecretValue(own) }, ambient: header === undefined };
     },
-    async end(arrival, request) {
+    async end(arrival, request, check) {
       const token = cookiesOf(request).get(jar.name(arrival, 'session'));
-      // Kept for as long as any token may be valid. Only its digest: the token itself is stored nowhere.
-      if (token !== undefined && token !== '' && token.length <= MAX_TOKEN) await storage.kv.set(arrival.scope, ENDED, digest(token), true, { ttlMs: 32 * 86_400_000 });
+      const signed = token === undefined ? undefined : signedPart(token);
+      if (token === undefined || signed === undefined || (await wasEnded(arrival.scope, token))) return this.forget(arrival);
+      try {
+        const { expiresAt } = await check({ kind: 'bearer', token: new SecretValue(token) });
+        const left = Date.parse(expiresAt ?? '') - clock.now();
+        // For as long as the token itself would be good. Only a digest: the token is stored nowhere.
+        await storage.kv.set(arrival.scope, ENDED, digest(signed), true, { ttlMs: Number.isFinite(left) ? Math.max(1, left) : LONGEST_MS });
+      } catch (error) {
+        // One that signs nobody in needs no ending. When that cannot be found out, nobody is told that it was ended.
+        if (!(error instanceof PlatformError) || (error.code !== ErrorCodes.UNAUTHENTICATED && error.code !== ErrorCodes.FORBIDDEN)) throw error;
+      }
       return this.forget(arrival);
     },
     forget: (arrival) => [jar.write(arrival, 'session', '', 0), jar.write(arrival, 'flow', '', 0)],

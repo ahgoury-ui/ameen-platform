@@ -12,7 +12,7 @@ import { readJson } from './body.js';
 import type { ConsoleAssets } from './console-assets.js';
 import type { Entrance, StaffArrival } from './enter.js';
 import { HttpError, SAFE_HEADERS, sendJson } from './reply.js';
-import { CALLBACK, type SignIn } from './sign-in.js';
+import { CALLBACK, originOf, type SignIn } from './sign-in.js';
 
 export const ADMIN = '/admin';
 const API = '/admin/api';
@@ -28,6 +28,7 @@ export interface AdminOptions {
   readonly refusals: Refusals;
   readonly log: Log;
   readonly bodyMs: number;
+  readonly production: boolean;
 }
 
 export interface Admin {
@@ -54,18 +55,18 @@ function queryOf(url: URL): Record<string, string> {
 }
 
 /** The console's own page is the only one whose cookie counts. */
-function fromOwnPage(request: IncomingMessage, { host }: StaffArrival): boolean {
+function fromOwnPage(request: IncomingMessage, { host }: StaffArrival, production: boolean): boolean {
   const { origin } = request.headers;
   const site = request.headers['sec-fetch-site'];
   if (site !== undefined && site !== 'same-origin' && site !== 'none') return false;
-  if (origin !== undefined && (!URL.canParse(origin) || new URL(origin).host !== host.toLowerCase())) return false;
+  if (origin !== undefined && origin !== originOf(host, production)) return false;
   return request.headers[CONSOLE_HEADER] === '1' && (request.method === 'GET' || origin !== undefined);
 }
 
 async function callApi(options: AdminOptions, request: IncomingMessage, arrival: StaffArrival, url: URL): Promise<JsonValue> {
   const { entrance, controlPlane, signIn, refusals, bodyMs } = options;
   const { credential, ambient } = await signIn.credentialOf(arrival, request);
-  if (ambient && !fromOwnPage(request, arrival)) {
+  if (ambient && !fromOwnPage(request, arrival, options.production)) {
     refusals.note(arrival.scope, 'server.request.refused', arrival.address, { reason: 'not_from_the_console' });
     throw new HttpError(ErrorCodes.FORBIDDEN, 403, 'not_from_the_console');
   }
@@ -98,8 +99,8 @@ export function createAdmin(options: AdminOptions): Admin {
       }
     }
     if (at === 'POST /admin/session/end') {
-      if (!fromOwnPage(request, arrival)) throw new HttpError(ErrorCodes.FORBIDDEN, 403, 'not_from_the_console');
-      const cookies = await signIn.end(arrival, request);
+      if (!fromOwnPage(request, arrival, options.production)) throw new HttpError(ErrorCodes.FORBIDDEN, 403, 'not_from_the_console');
+      const cookies = await signIn.end(arrival, request, (credential) => entrance.admitStaff(arrival, credential));
       response.writeHead(204, { ...SAFE_HEADERS, 'set-cookie': [...cookies] });
       response.end();
       return undefined;

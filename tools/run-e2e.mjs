@@ -1,12 +1,14 @@
 /**
  * The end-to-end script: starts the real server as a process of its own, offline, and goes through a
- * conversation of a customer with every demo tenant over HTTP, as the widget does.
+ * conversation of a customer with every demo tenant over HTTP, as the widget does, and through what
+ * two members of staff do in the console.
  * Usage: npm run e2e, or node tools/run-e2e.mjs where everything is built. Also run by the tests.
  */
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { join } from 'node:path';
 import { repoRoot } from './lib/files.mjs';
+import { visitConsole } from './lib/console-visit.mjs';
 import { eventsOf, send } from './lib/http-client.mjs';
 
 /** What each tenant's customer does: a look at something, and a change that is confirmed, repeated with the same key, and declined. */
@@ -26,7 +28,7 @@ const STOPPED_WITHIN_MS = 30_000;
  */
 async function startProcess() {
   /** @type {NodeJS.ProcessEnv} */
-  const environment = { ...process.env, APP_ENV: 'development', ROLE: 'all', HOST: '127.0.0.1', PORT: '0', STORE: 'memory', MODEL_PROVIDER: 'mock', LOG_LEVEL: 'error', PACKS_DIR: join(repoRoot, 'packs'), WIDGET_DIR: join(repoRoot, 'apps/widget/dist') };
+  const environment = { ...process.env, APP_ENV: 'development', ROLE: 'all', HOST: '127.0.0.1', PORT: '0', STORE: 'memory', MODEL_PROVIDER: 'mock', LOG_LEVEL: 'error', PACKS_DIR: join(repoRoot, 'packs'), WIDGET_DIR: join(repoRoot, 'apps/widget/dist'), CONSOLE_DIR: join(repoRoot, 'apps/console/dist') };
   for (const name of ['SETTINGS_PATH', 'SIGNING_KEY_REF', 'PACKS_TRUSTED_KEYS', 'MODEL_ROUTES']) delete environment[name];
   const flags = process.execArgv.filter((flag) => !flag.startsWith('--test'));
   const child = spawn(process.execPath, [...flags, join(repoRoot, 'tools/serve.mjs'), '--demo', '--site-port', '0'], { cwd: repoRoot, env: environment, stdio: ['ignore', 'inherit', 'inherit', 'ipc'] });
@@ -99,6 +101,7 @@ export async function runEndToEnd() {
   try {
     const tenants = /** @type {(keyof typeof JOURNEYS)[]} */ (Object.keys(JOURNEYS));
     const lines = await Promise.all(tenants.map(async (tenant) => `${tenant}: ${await visit(server, tenant)} messages, as expected`));
+    lines.push(await visitConsole(server));
     server.child.send('shutdown');
     const timer = setTimeout(() => server.child.kill('SIGKILL'), STOPPED_WITHIN_MS);
     assert.equal(await server.exited, 0, 'the server stops cleanly');

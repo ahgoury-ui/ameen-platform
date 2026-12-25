@@ -43,6 +43,8 @@ export interface ApprovedEntry<T> {
 export interface Registry<T> {
   /** Stores the content as a proposal. Needs `config.propose`. Nothing takes effect. */
   propose(scope: TenantScope, value: T, by: Principal): Promise<Proposal>;
+  /** What was proposed for an id, by its digest, for whoever decides on it. */
+  proposal(scope: TenantScope, id: string, digest: string): Promise<T | undefined>;
   /** What is in force for the id, checked against its digest. `integrity_failed` when the stored content no longer matches. */
   active(scope: TenantScope, id: string): Promise<ApprovedEntry<T> | undefined>;
   /** Everything that was ever in force, in no order that means anything. */
@@ -130,12 +132,20 @@ function kitOf<T>(deps: Deps, spec: RegistrySpec<T>): Kit<T> {
   };
 }
 
+/** A stored proposal, and only if it is still the content its digest names. */
+async function readProposal<T>({ deps, spec, drafts, docId, digestText }: Kit<T>, scope: TenantScope, id: string, digest: string): Promise<T | undefined> {
+  const draft = await deps.storage.documents.get<JsonObject>(scope, drafts, `${docId(id)}.${digest.slice('sha-256:'.length)}`);
+  if (!draft) return undefined;
+  if (digestText(draft.value['value']) !== digest) throw fail(ErrorCodes.INTEGRITY_FAILED, 'proposal_changed');
+  return spec.check(draft.value['value']);
+}
+
 /** Puts an approved change into force: the stored proposal, and only over the state the approval named. */
 async function applyChange<T>(kit: Kit<T>, scope: TenantScope, change: Parameters<ApprovalKind['apply']>[1]): Promise<void> {
   const { spec, deps } = kit;
   const { id, digest, replaces } = readPayload(change.payload);
-  const draft = digest === null ? undefined : await deps.storage.documents.get<JsonObject>(scope, kit.drafts, `${kit.docId(id)}.${digest.slice('sha-256:'.length)}`);
-  if (digest !== null && !draft) throw fail(ErrorCodes.NOT_FOUND, 'proposal_missing');
+  const value = digest === null ? undefined : await readProposal(kit, scope, id, digest);
+  if (digest !== null && value === undefined) throw fail(ErrorCodes.NOT_FOUND, 'proposal_missing');
   const current = await kit.stored(scope, id);
   const inForce = current ? { digest: current.active.digest, state: current.active.state } : null;
   if (inForce?.digest !== replaces?.digest || inForce?.state !== replaces?.state) throw fail(ErrorCodes.CONFLICT, 'state_changed_since_approval');
@@ -144,12 +154,7 @@ async function applyChange<T>(kit: Kit<T>, scope: TenantScope, change: Parameter
     await kit.record(scope, 'removed', change.appliedBy, id, current.active.digest, { changeId: change.id });
     return void (await deps.storage.documents.delete(scope, spec.collection, kit.docId(id), { ifVersion: current.version }));
   }
-  if (!draft) throw fail(ErrorCodes.NOT_FOUND, 'proposal_missing');
-  const content = draft.value['value'];
-  // What is activated is the stored proposal, and only if it is still the content the approval named.
-  if (kit.digestText(content) !== digest) throw fail(ErrorCodes.INTEGRITY_FAILED, 'proposal_changed');
-  const value = spec.check(content);
-  if (spec.idOf(value) !== id) throw fail(ErrorCodes.INTEGRITY_FAILED, 'proposal_changed');
+  if (value === undefined || spec.idOf(value) !== id) throw fail(ErrorCodes.INTEGRITY_FAILED, 'proposal_changed');
   await kit.record(scope, 'activated', change.appliedBy, id, digest, { changeId: change.id });
   const next: StoredActive = { id, digest, value: value as unknown as JsonObject, state: 'approved', changeId: change.id, decidedAt: iso(deps.clock.now()) };
   await deps.storage.documents.put(scope, spec.collection, kit.docId(id), next as unknown as JsonObject, { ifVersion: current?.version ?? 0 });
@@ -174,6 +179,7 @@ export function createRegistry<T extends object>(deps: Deps, spec: RegistrySpec<
       await storage.documents.put(scope, kit.drafts, `${kit.docId(id)}.${digest.slice('sha-256:'.length)}`, { id, digest, value: value as unknown as JsonObject, proposedBy: actorOf(by) as unknown as JsonObject, proposedAt: iso(clock.now()) });
       return { id, digest, payload: { id, digest, replaces: current ? { digest: current.active.digest, state: current.active.state } : null } };
     },
+    proposal: (scope, id, digest) => readProposal(kit, scope, id, digest),
     async active(scope, id) {
       const found = await kit.stored(scope, id);
       if (!found) return undefined;

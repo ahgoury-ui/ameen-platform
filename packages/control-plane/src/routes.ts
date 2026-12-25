@@ -18,7 +18,7 @@ import { tenantRoutes } from './sections/tenant.js';
 
 export function tableOf(deps: ControlPlaneDeps, parts: { readonly tenants: Tenants; readonly bundles: Bundles; readonly platformKinds: PlatformKinds }): readonly Route[] {
   return Object.freeze([
-    ...tenantRoutes(deps), ...identityRoutes(deps), ...contentRoutes(deps), ...governanceRoutes(deps), ...peopleRoutes(deps), ...auditRoutes(deps), ...configurationRoutes(deps, parts.bundles),
+    ...tenantRoutes(deps), ...identityRoutes(deps), ...contentRoutes(deps), ...governanceRoutes(deps, parts), ...peopleRoutes(deps), ...auditRoutes(deps), ...configurationRoutes(deps, parts.bundles),
     ...platformRoutes(deps, parts.tenants, parts.bundles, parts.platformKinds),
   ]);
 }
@@ -28,7 +28,8 @@ export interface Found {
   readonly params: Readonly<Record<string, string>>;
 }
 
-const ID = /^[A-Za-z0-9][A-Za-z0-9._@:-]{0,127}$/;
+// Some ids are random and may begin with any of these, but never with a dot.
+const ID = /^[A-Za-z0-9_-][A-Za-z0-9._@:-]{0,127}$/;
 
 /** The route of a path, or whether the path exists with another method. */
 export function createMatcher(table: readonly Route[]): (level: Route['level'], method: string, path: string) => Found | 'other_method' | undefined {

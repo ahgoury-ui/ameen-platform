@@ -28,6 +28,7 @@ if (withoutStore && (realpathSync(root) === realpathSync(repoRoot) || existsSync
 /** @type {[name: string, args: string[]][]} */
 const STAGES = [
   ['typecheck', [tsc, '-b', root]],
+  ['console', tool('build-console.mjs')],
   ['boundaries', tool('check-boundaries.mjs')],
   ['size', tool('check-size.mjs')],
   ['tests', tool('run-tests.mjs')],

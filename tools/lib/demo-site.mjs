@@ -1,11 +1,15 @@
 /**
  * The site of a demo tenant, as its own web server would be: one page per tenant with the script tag
- * of the widget, and a sign-in that gives a token for a made-up customer. For demonstrations only.
+ * of the widget, a sign-in that gives a token for a made-up customer, and one for made-up staff of
+ * the consoles. For demonstrations only. It is there before the server, whose settings name it.
  */
 import { createServer } from 'node:http';
 import { DEMO_TENANTS, createDemoSignIn, seedDemoTenant } from './demo.mjs';
+import { createStaffPages } from './demo-sign-in.mjs';
+import { CONSOLE_HOST, createDemoStaff } from './demo-staff.mjs';
 
 const CUSTOMER = 'cust-demo';
+const MAX_FORM = 16_384;
 
 /** @param {string} title @param {string} body */
 const page = (title, body) => `<!DOCTYPE html>
@@ -27,32 +31,80 @@ document.getElementById('in').onclick = () => ameenChat.signIn(async () => (awai
 document.getElementById('out').onclick = () => ameenChat.signOut();
 </script>`);
 
-/**
- * Makes the demo tenants and starts the site.
- * @param {import('@ameen/server').PlatformServer} server
- * @param {number} port
- */
-export async function startDemo({ modules, address }, port) {
-  const signIn = createDemoSignIn();
-  const tenants = /** @type {(keyof typeof DEMO_TENANTS)[]} */ (Object.keys(DEMO_TENANTS));
-  const site = createServer((request, response) => {
-    const [, first = '', second = ''] = (request.url ?? '').split('/');
-    /** @param {number} status @param {string} type @param {string} text */
-    const answer = (status, type, text) => void response.writeHead(status, { 'content-type': `${type}; charset=utf-8`, 'cache-control': 'no-store' }).end(text);
-    if (request.method === 'POST' && first === 'token' && tenants.some((tenant) => tenant === second)) return answer(200, 'text/plain', signIn.token(second, CUSTOMER));
-    if (request.method === 'GET' && first === '') return answer(200, 'text/html', page('Demo tenants', `<h1>Demo tenants</h1><ul>${tenants.map((tenant) => `<li><a href="/${tenant}">${tenant}</a></li>`).join('')}</ul>`));
-    if (request.method === 'GET' && tenants.some((tenant) => tenant === first)) return answer(200, 'text/html', tenantPage(first, address.port));
-    return answer(404, 'text/plain', 'not found');
-  });
+/** @param {readonly string[]} tenants @param {number} port */
+const homePage = (tenants, port) => page('Demo tenants', `<h1>Demo tenants</h1>
+<ul>${tenants.map((tenant) => `<li><a href="/${tenant}">${tenant}</a> – <a href="http://${tenant}.localhost:${port}/admin">its console</a></li>`).join('')}</ul>
+<p><a href="http://${CONSOLE_HOST}:${port}/admin">The console of the platform's operator</a></p>
+<p>Whoever signs in to a console here is made up, and chosen from a list.</p>`);
+
+/** @param {import('node:http').IncomingMessage} request @returns {Promise<URLSearchParams>} */
+async function formOf(request) {
+  let text = '';
+  for await (const part of request.setEncoding('utf8')) {
+    text += part;
+    if (text.length > MAX_FORM) throw new Error('the form is too large');
+  }
+  return new URLSearchParams(text);
+}
+
+/** The site ends with the server. @param {import('node:http').RequestListener} listener @param {number} port @param {string} address @returns {Promise<number>} the port */
+async function listenAt(listener, port, address) {
+  const site = createServer(listener);
   await new Promise((resolve, reject) => {
     site.once('error', reject);
-    site.listen(port, '127.0.0.1', () => resolve(undefined));
+    site.listen(port, address, () => resolve(undefined));
   });
-  // The site ends with the server.
   site.unref();
   const bound = site.address();
-  const own = typeof bound === 'object' && bound ? bound.port : port;
+  return typeof bound === 'object' && bound ? bound.port : port;
+}
+
+/**
+ * Opens the site. `settings` are what the server must be started with, `seed` makes the tenants once it runs.
+ * @param {number} port
+ */
+export async function openDemoSite(port) {
+  const signIn = createDemoSignIn();
+  const tenants = /** @type {(keyof typeof DEMO_TENANTS)[]} */ (Object.keys(DEMO_TENANTS));
+  /** @type {ReturnType<typeof createStaffPages>} */
+  let pages;
+  let api = 0;
+  /** @param {import('node:http').IncomingMessage} request @returns {Promise<import('./demo-sign-in.mjs').Reply>} */
+  const answer = async (request) => {
+    const { pathname, searchParams } = new URL(request.url ?? '/', 'http://localhost');
+    const [first = '', second = ''] = pathname.slice(1).split('/');
+    const at = `${request.method} ${pathname}`;
+    /** @param {string} text */
+    const html = (text) => ({ status: 200, type: 'text/html', text });
+    if (at === 'POST /staff/token') return pages.exchange(await formOf(request));
+    if (at === 'GET /staff' || at === 'GET /staff/operator') return pages.choose(searchParams, second === 'operator');
+    if (at === 'POST /staff' || at === 'POST /staff/operator') return pages.chosen(await formOf(request), second === 'operator');
+    if (request.method === 'POST' && first === 'token' && tenants.some((tenant) => tenant === second)) return { status: 200, type: 'text/plain', text: signIn.token(second, CUSTOMER) };
+    if (at === 'GET /') return html(homePage(tenants, api));
+    if (request.method === 'GET' && second === '' && tenants.some((tenant) => tenant === first)) return html(tenantPage(first, api));
+    return { status: 404, type: 'text/plain', text: 'not found' };
+  };
+  /** @type {import('node:http').RequestListener} */
+  const listener = (request, response) => {
+    answer(request).catch(() => ({ status: 400, type: 'text/plain', text: 'not a usable request', location: undefined })).then(({ status, type, text, location }) => {
+      response.writeHead(status, { 'content-type': `${type}; charset=utf-8`, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer', ...(location === undefined ? {} : { location }) }).end(text);
+    });
+  };
+  const own = await listenAt(listener, port, '127.0.0.1');
+  // `localhost` stands for both addresses, and the server asks at the first it is given. A machine without IPv6 has only the other.
+  await listenAt(listener, own, '::1').catch(() => own);
   const url = `http://localhost:${own}`;
-  for (const tenant of tenants) await seedDemoTenant(modules, { tenant, pack: DEMO_TENANTS[tenant], signIn, origins: [url] });
-  return { url, port: own };
+  const staff = createDemoStaff(url);
+  pages = createStaffPages(staff, tenants, page);
+  return Object.freeze({
+    url,
+    port: own,
+    /** The operator's settings: where its console is, who its staff are, and that this site may be asked for a token. */
+    settings: { consoleHost: CONSOLE_HOST, platformIssuers: [staff.platformIssuer()], outbound: [{ origin: url }] },
+    /** @param {import('@ameen/server').PlatformServer} server */
+    async seed({ modules, address }) {
+      api = address.port;
+      for (const tenant of tenants) await seedDemoTenant(modules, { tenant, pack: DEMO_TENANTS[tenant], signIn, staff, origins: [url] });
+    },
+  });
 }

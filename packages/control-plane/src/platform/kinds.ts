@@ -6,7 +6,7 @@
 import { HOST_ASSIGN, HOST_CHANGE, ISSUER_CHANGE } from '@ameen/identity';
 import { ErrorCodes, PlatformError, canonicalJson, isoTimestamp, platformScope, type Digest, type JsonObject, type JsonValue, type Tenant } from '@ameen/kernel';
 import type { ChangeKind } from '@ameen/policy';
-import { openBundle, type Bundle } from '../bundle/format.js';
+import { openBundle, type Bundle, type BundleContent } from '../bundle/format.js';
 import type { Bundles } from '../bundle/import.js';
 import { checkParts } from '../bundle/parts.js';
 import type { ControlPlaneDeps } from '../deps.js';
@@ -36,6 +36,8 @@ export interface PlatformKinds {
   readonly kinds: readonly ChangeKind[];
   /** Opens a bundle of a tenant and keeps it with the platform, since the tenant is not there. Returns its digest. */
   takeBundle(tenantId: string, value: unknown): Promise<string>;
+  /** What is in one that was kept, for whoever decides on it. */
+  contentOf(tenantId: string, digest: string): Promise<BundleContent>;
 }
 
 function identityKind({ identity }: ControlPlaneDeps, tenants: Tenants): ChangeKind {
@@ -196,8 +198,10 @@ function recoverKind(deps: ControlPlaneDeps, tenants: Tenants): ChangeKind {
 }
 
 export function createPlatformKinds(deps: ControlPlaneDeps, tenants: Tenants, bundles: Bundles): PlatformKinds {
+  const shelf = bundleShelf(deps, bundles);
   return {
     kinds: [identityKind(deps, tenants), eraseKind(deps, tenants), restoreKind(deps, tenants, bundles), recoverKind(deps, tenants)],
-    takeBundle: bundleShelf(deps, bundles).take,
+    takeBundle: shelf.take,
+    contentOf: async (tenantId, digest) => (await shelf.load(tenantId, digest)).content,
   };
 }

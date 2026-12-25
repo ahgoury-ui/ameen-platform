@@ -1,0 +1,110 @@
+/** Who may reach the platform on behalf of a tenant, and what the tenant is. */
+import { BY_CURSOR, REASON, col, get, type Row, type Screen } from '../definition.js';
+
+const ISSUER = '{\n  "issuer": "https://sign-in.example",\n  "audiences": ["console"],\n  "algorithms": ["ES256"],\n  "jwksUri": "https://sign-in.example/keys",\n  "subjectKind": "staff",\n  "roleClaim": "roles",\n  "roleMap": {}\n}';
+const usable = ({ status }: Row): boolean => status === 'active';
+
+export const accessScreens: readonly Screen[] = [
+  {
+    id: 'tenant', level: 'tenant', group: 'access', title: 's.tenant', intro: 'i.tenant',
+    blocks: [
+      {
+        kind: 'facts', id: 'tenant', title: 's.tenantRecord', hint: 'h.tenantRecord', read: get('/tenant'),
+        facts: [col('l.name', 'tenant.displayName'), col('l.id', 'tenant.id', 'code'), col('l.status', 'tenant.status', 'state'), col('l.mode', 'tenant.mode', 'state'), col('l.languages', 'tenant.locales', 'list'), col('l.packs', 'tenant.packIds', 'list'), col('l.residency', 'tenant.residency', 'code'), col('l.autonomy', 'tenant.autonomyCeiling', 'code')],
+      },
+      {
+        kind: 'facts', id: 'channel', title: 's.channel', read: get('/tenant'),
+        facts: [col('l.sites', 'web.origins', 'list'), col('l.timeZone', 'web.timeZone'), col('l.limits', 'web.limits', 'code'), col('l.anonymous', 'access.anonymousCustomers', 'flag')],
+        actions: [
+          {
+            id: 'web', method: 'PUT', path: '/tenant/web', title: 'a.setChannel', hint: 'h.setChannel',
+            fields: [{ name: 'origins', label: 'l.sites', kind: 'lines', hint: 'h.sites', from: 'web.origins', optional: true }, { name: 'timeZone', label: 'l.timeZone', kind: 'text', from: 'web.timeZone', optional: true }, { name: 'limits', label: 'l.limits', kind: 'json', hint: 'h.channelLimits', from: 'web.limits', start: '{}' }],
+            body: ({ origins, timeZone, limits }) => ({ settings: { origins: origins ?? [], limits: limits ?? {}, ...(timeZone === undefined ? {} : { timeZone }) } }),
+          },
+          { id: 'access', method: 'PUT', path: '/tenant/access', title: 'a.setAccess', hint: 'h.setAccess', fields: [{ name: 'anonymousCustomers', label: 'l.anonymous', kind: 'flag', from: 'access.anonymousCustomers' }] },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'keys', level: 'tenant', group: 'access', title: 's.keys', intro: 'i.keys',
+    blocks: [{
+      kind: 'list', id: 'keys', title: 's.keys', read: get('/keys'), next: BY_CURSOR,
+      columns: [col('l.name', 'name'), col('l.id', 'id', 'code'), col('l.status', 'status', 'state'), col('l.roles', 'roles', 'list'), col('l.scopes', 'scopes', 'list'), col('l.answersFor', 'responsible.id'), col('l.time', 'createdAt', 'time'), col('l.until', 'expiresAt', 'time'), col('l.lastUsed', 'lastUsedAt', 'time')],
+      actions: [{ id: 'issue', method: 'POST', path: '/keys', title: 'a.issueKey', hint: 'h.issueKey', answer: 'secret', fields: [{ name: 'name', label: 'l.name', kind: 'text' }, { name: 'roles', label: 'l.roles', kind: 'lines', start: 'service', optional: true }, { name: 'scopes', label: 'l.scopes', kind: 'lines', hint: 'h.scopes', optional: true }, { name: 'expiresInDays', label: 'l.days', kind: 'number', optional: true }] }],
+      rowActions: [
+        { id: 'rotate', method: 'POST', path: '/keys/:id/rotate', title: 'a.rotateKey', hint: 'h.rotateKey', answer: 'secret', when: usable, fields: [{ name: 'overlapHours', label: 'l.overlapHours', kind: 'number', optional: true }, { name: 'expiresInDays', label: 'l.days', kind: 'number', optional: true }] },
+        { id: 'revoke', method: 'POST', path: '/keys/:id/revoke', title: 'a.revoke', hint: 'h.revokeKey', grave: true, when: usable },
+      ],
+    }],
+  },
+  {
+    id: 'sign-in', level: 'tenant', group: 'access', title: 's.signIn', intro: 'i.signIn',
+    blocks: [
+      {
+        kind: 'list', id: 'issuers', title: 's.issuers', read: get('/issuers'),
+        columns: [col('l.issuer', 'issuer', 'code'), col('l.for', 'subjectKind', 'state'), col('l.audiences', 'audiences', 'list'), col('l.algorithms', 'algorithms', 'list'), col('l.roleMap', 'roleMap', 'code')],
+        actions: [{ id: 'set', method: 'POST', path: '/issuers/changes', title: 'a.setIssuer', hint: 'h.setIssuer', fields: [{ name: 'config', label: 'l.issuerSettings', kind: 'json', start: ISSUER }, REASON] }],
+        rowActions: [
+          { id: 'change', method: 'POST', path: '/issuers/changes', title: 'a.change', hint: 'h.setIssuer', fields: [{ name: 'config', label: 'l.issuerSettings', kind: 'json', from: 'row' }, REASON] },
+          { id: 'remove', method: 'POST', path: '/issuers/changes', title: 'a.remove', hint: 'h.secondPerson', grave: true, fixed: { remove: '$issuer' }, fields: [REASON] },
+        ],
+      },
+      {
+        kind: 'list', id: 'hosts', title: 's.hosts', hint: 'h.hosts', read: get('/hosts'), columns: [col('l.host', 'value', 'code')],
+        actions: [
+          { id: 'challenge', method: 'POST', path: '/hosts/challenge', title: 'a.hostChallenge', hint: 'h.hostChallenge', answer: 'show', fields: [{ name: 'host', label: 'l.host', kind: 'text' }] },
+          { id: 'bind', method: 'POST', path: '/hosts/changes', title: 'a.bindHost', hint: 'h.bindHost', fixed: { action: 'bind' }, fields: [{ name: 'host', label: 'l.host', kind: 'text' }, REASON] },
+        ],
+        rowActions: [{ id: 'unbind', method: 'POST', path: '/hosts/changes', title: 'a.remove', hint: 'h.secondPerson', grave: true, fixed: { action: 'unbind', host: '$value' }, fields: [REASON] }],
+      },
+      {
+        kind: 'list', id: 'exchanges', title: 's.exchanges', hint: 'h.exchanges', read: get('/exchanges'),
+        columns: [col('l.system', 'audience', 'code'), col('l.exchanger', 'exchanger', 'code'), col('l.settings', 'settings', 'code'), col('l.setBy', 'updatedBy.id'), col('l.since', 'updatedAt', 'time')],
+        actions: [{ id: 'set', method: 'PUT', path: '/exchanges', title: 'a.setExchange', fields: [{ name: 'audience', label: 'l.system', kind: 'text' }, { name: 'exchanger', label: 'l.exchanger', kind: 'text', start: 'token-service' }, { name: 'settings', label: 'l.settings', kind: 'json', optional: true, start: '{ "service": "main" }' }] }],
+        rowActions: [{ id: 'remove', method: 'POST', path: '/exchanges/remove', title: 'a.remove', grave: true, fixed: { audience: '$audience' } }],
+      },
+    ],
+  },
+  {
+    id: 'roles', level: 'tenant', group: 'access', title: 's.roles', intro: 'i.roles',
+    blocks: [
+      {
+        kind: 'list', id: 'people', title: 's.assignments', hint: 'h.assignments', read: get('/roles'), next: BY_CURSOR,
+        columns: [col('l.who', 'subject.id'), col('l.kind', 'subject.kind', 'state'), col('l.roles', 'roles', 'list'), col('l.status', 'status', 'state'), col('l.setBy', 'updatedBy.id'), col('l.since', 'updatedAt', 'time')],
+        actions: [{ id: 'assign', method: 'PUT', path: '/roles', title: 'a.assignRoles', hint: 'h.assignRoles', fields: [{ name: 'kind', label: 'l.kind', kind: 'choice', choices: ['staff', 'service', 'external_agent'] }, { name: 'subject', label: 'l.who', kind: 'text' }, { name: 'roles', label: 'l.roles', kind: 'lines', optional: true }, { name: 'disabled', label: 'l.disabled', kind: 'flag' }] }],
+        rowActions: [{ id: 'change', method: 'PUT', path: '/roles', title: 'a.change', hint: 'h.assignRoles', fixed: { kind: '$subject.kind', subject: '$subject.id' }, fields: [{ name: 'roles', label: 'l.roles', kind: 'lines', from: 'roles', optional: true }, { name: 'disabled', label: 'l.disabled', kind: 'flag' }] }],
+      },
+      { kind: 'list', id: 'catalogue', title: 's.catalogue', read: get('/roles'), items: 'catalogue', columns: [col('l.role', 'name', 'code'), col('l.permissions', 'permissions', 'list')] },
+    ],
+  },
+  {
+    id: 'agents', level: 'tenant', group: 'access', title: 's.agents', intro: 'i.agents',
+    blocks: [{
+      kind: 'list', id: 'agents', title: 's.agents', read: get('/agents'), next: BY_CURSOR,
+      columns: [col('l.name', 'displayName'), col('l.id', 'id', 'code'), col('l.scopes', 'scopes', 'list'), col('l.status', 'status', 'state'), col('l.setBy', 'updatedBy.id'), col('l.since', 'updatedAt', 'time')],
+      actions: [{ id: 'register', method: 'PUT', path: '/agents', title: 'a.registerAgent', fields: [{ name: 'id', label: 'l.id', kind: 'text' }, { name: 'displayName', label: 'l.name', kind: 'text' }, { name: 'scopes', label: 'l.scopes', kind: 'lines', hint: 'h.scopes', optional: true }, { name: 'disabled', label: 'l.disabled', kind: 'flag' }] }],
+      rowActions: [{ id: 'change', method: 'PUT', path: '/agents', title: 'a.change', fixed: { id: '$id' }, fields: [{ name: 'displayName', label: 'l.name', kind: 'text', from: 'displayName' }, { name: 'scopes', label: 'l.scopes', kind: 'lines', hint: 'h.scopes', from: 'scopes', optional: true }, { name: 'disabled', label: 'l.disabled', kind: 'flag' }] }],
+    }],
+  },
+  {
+    id: 'configuration', level: 'tenant', group: 'access', title: 's.configuration', intro: 'i.configuration',
+    blocks: [
+      {
+        kind: 'ask', id: 'bundle', title: 's.bundle', hint: 'h.bundle',
+        actions: [
+          { id: 'export', method: 'POST', path: '/bundle/export', title: 'a.export', hint: 'h.export', answer: 'file' },
+          { id: 'take', method: 'POST', path: '/bundle', title: 'a.takeBundle', hint: 'h.takeBundle', answer: 'show', fields: [{ name: 'bundle', label: 'l.bundleFile', kind: 'file' }] },
+          { id: 'compare', method: 'POST', path: '/bundle/compare', title: 'a.compare', hint: 'h.compare', answer: 'show', fields: [{ name: 'digest', label: 'l.digest', kind: 'text', from: 'last.digest' }] },
+          { id: 'ask', method: 'POST', path: '/bundle/changes', title: 'a.importBundle', hint: 'h.importBundle', fields: [{ name: 'digest', label: 'l.digest', kind: 'text', from: 'last.digest' }, REASON] },
+          { id: 'rollback', method: 'POST', path: '/bundle/rollback', title: 'a.rollback', hint: 'h.rollback', grave: true, fields: [REASON] },
+        ],
+      },
+      {
+        kind: 'list', id: 'history', title: 's.imports', read: get('/bundle/history'), next: BY_CURSOR,
+        columns: [col('l.time', 'at', 'time'), col('l.who', 'by'), col('l.state', 'state', 'state'), col('l.wanted', 'wanted', 'code'), col('l.before', 'before', 'code'), col('l.kept', 'kept', 'list'), col('l.change', 'changeId', 'code')],
+        rowActions: [{ id: 'compare', method: 'POST', path: '/bundle/compare', title: 'a.compareBefore', answer: 'show', fixed: { digest: '$before' } }],
+      },
+    ],
+  },
+];

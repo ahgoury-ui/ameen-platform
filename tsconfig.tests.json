@@ -3,6 +3,7 @@
   "compilerOptions": {
     "allowJs": true,
     "checkJs": true,
+    "jsx": "react-jsx",
     "rootDir": ".",
     "outDir": "dist/tests",
     "emitDeclarationOnly": true,
@@ -19,7 +20,7 @@
     "apps/*/tests/**/*.ts",
     "packs/*/tests/**/*.ts"
   ],
-  "exclude": ["**/node_modules", "**/dist", "apps/widget"],
+  "exclude": ["**/node_modules", "**/dist", "apps/widget", "apps/console"],
   "references": [
     { "path": "packages/kernel" },
     { "path": "packages/store" },
@@ -35,6 +36,7 @@
     { "path": "packages/channels" },
     { "path": "packages/control-plane" },
     { "path": "packages/server" },
-    { "path": "packs" }
+    { "path": "packs" },
+    { "path": "apps/console" }
   ]
 }

@@ -5,6 +5,7 @@ import type { ControlPlaneDeps } from '../deps.js';
 import { NONE, PAGE, invalid } from '../input.js';
 import { MODELS_KIND } from '../kinds.js';
 import { routes, type Call, type Route, type Section } from '../route.js';
+import { createChangeContent, type ContentSources } from './change-content.js';
 import { notFound } from './identity.js';
 
 const STATUSES: readonly ChangeStatus[] = ['pending', 'approved', 'rejected', 'applying', 'applied', 'failed', 'expired'];
@@ -57,7 +58,9 @@ function modelRoutes({ models, policy, storage }: ControlPlaneDeps): readonly Ro
 }
 
 /** The same at both levels: the platform's own changes are kept in its reserved scope. */
-export function changeRoutes({ policy: { approvals } }: ControlPlaneDeps, level: Route['level'], prefix = ''): readonly Route[] {
+export function changeRoutes(deps: ControlPlaneDeps, sources: ContentSources, level: Route['level'], prefix = ''): readonly Route[] {
+  const { approvals } = deps.policy;
+  const contentOf = createChangeContent(deps, sources);
   const section: Section = level === 'platform' ? 'platform' : 'approvals';
   const see: Route['permission'] = level === 'platform' ? ['platform.tenants.read', 'platform.audit.read'] : ['config.read', 'policy.read', 'identity.read', 'audit.read'];
   const decide: Route['permission'] = level === 'platform' ? ['platform.tenants.manage'] : ['config.approve', 'policy.approve', 'identity.manage'];
@@ -72,11 +75,12 @@ export function changeRoutes({ policy: { approvals } }: ControlPlaneDeps, level:
       },
     },
     {
-      method: 'GET', path: `${prefix}/changes/:id`, permission: see, writes: false, input: NONE, summary: 'One change with its whole content.',
-      async run({ scope, params }) {
-        const change = await approvals.get(scope, params['id'] as string);
+      method: 'GET', path: `${prefix}/changes/:id`, permission: see, writes: false, input: NONE, summary: 'One change, with what it would put in force and what is in force now.',
+      async run(call) {
+        const change = await approvals.get(call.scope, call.params['id'] as string);
         if (!change) throw notFound();
-        return { change };
+        const content = await contentOf(call, change);
+        return { change, ...(content === undefined ? {} : { content }) };
       },
     },
     {
@@ -108,4 +112,4 @@ function breakGlassRoutes({ policy: { breakGlass } }: ControlPlaneDeps): readonl
   ]);
 }
 
-export const governanceRoutes = (deps: ControlPlaneDeps): readonly Route[] => [...policyRoutes(deps), ...modelRoutes(deps), ...changeRoutes(deps, 'tenant'), ...breakGlassRoutes(deps)];
+export const governanceRoutes = (deps: ControlPlaneDeps, sources: ContentSources): readonly Route[] => [...policyRoutes(deps), ...modelRoutes(deps), ...changeRoutes(deps, sources, 'tenant'), ...breakGlassRoutes(deps)];

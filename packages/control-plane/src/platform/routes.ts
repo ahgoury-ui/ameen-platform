@@ -121,6 +121,6 @@ export function platformRoutes(deps: ControlPlaneDeps, tenants: Tenants, bundles
   return [
     ...routes('platform', 'session', [{ method: 'GET', path: '/platform/me', permission: 'signed-in', writes: false, input: NONE, summary: 'Who is signed in to the platform\'s own console, and what they may do.', run: async (call) => whoAmI(call) }]),
     ...routes('platform', 'platform', [...tenantRecordRoutes(deps, tenants), ...requestRoutes(deps, tenants, bundles, kinds), ...deploymentRoutes(deps, tenants)]),
-    ...changeRoutes(deps, 'platform', '/platform'),
+    ...changeRoutes(deps, { bundles, platformKinds: kinds }, 'platform', '/platform'),
   ];
 }

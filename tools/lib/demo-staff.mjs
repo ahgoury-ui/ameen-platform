@@ -1,14 +1,14 @@
 /**
  * Made-up staff for the console of the demo tenants and of the platform, one for each role and two
  * where a change needs two people, with a token issuer that signs in whoever is chosen. Anybody can
- * be anyone here: for demonstrations and tests only. See startDemo, which refuses production.
+ * be anyone here: for demonstrations and tests only. See tools/serve.mjs, which refuses production.
  */
 import { createDemoKey } from './demo.mjs';
 
 export const CONSOLE_HOST = 'platform.localhost';
 /** The id under which the platform keeps its own data, which a sign-in at its host is for. */
-const PLATFORM = 'ameen-platform';
-const CLIENT = 'ameen-console-demo';
+export const PLATFORM = 'ameen-platform';
+export const CLIENT = 'ameen-console-demo';
 
 /** @typedef {{ readonly id: string, readonly role: string, readonly does: string }} Person */
 /** @type {readonly Person[]} */
@@ -33,20 +33,21 @@ export const PLATFORM_STAFF = Object.freeze([
 
 /** @typedef {ReturnType<typeof createDemoStaff>} DemoStaff */
 
-/** @param {string} site address of the demo site, which is the page where one chooses who to be */
+/** @param {string} site address of the demo site, which has the page where one chooses who to be */
 export function createDemoStaff(site) {
   const key = createDemoKey('demo-staff');
   /** @param {string} tenant */
   const nameOf = (tenant) => `https://staff.${tenant}.example`;
-  const signIn = { clientId: CLIENT, authorizationEndpoint: `${site}/staff`, tokenEndpoint: `${site}/staff/token` };
+  /** @param {string} page where one chooses who to be */
+  const signIn = (page) => ({ clientId: CLIENT, authorizationEndpoint: `${site}${page}`, tokenEndpoint: `${site}/staff/token` });
   /** @param {readonly Person[]} people */
   const roleMap = (people) => Object.fromEntries(people.map(({ role }) => [role, role]));
   const common = { audiences: [CLIENT], algorithms: ['EdDSA'], jwks: key.jwks, subjectKind: 'staff', roleClaim: 'roles' };
   return Object.freeze({
     /** The issuer of one tenant's staff. @param {string} tenant */
-    issuer: (tenant) => ({ issuer: nameOf(tenant), ...common, roleMap: roleMap(TENANT_STAFF), signIn }),
+    issuer: (tenant) => ({ issuer: nameOf(tenant), ...common, roleMap: roleMap(TENANT_STAFF), signIn: signIn('/staff') }),
     /** The issuer of the operator's staff, for the operator's settings. */
-    platformIssuer: () => ({ issuer: nameOf(PLATFORM), ...common, roleMap: roleMap(PLATFORM_STAFF), tenantClaim: 'tenant', signIn }),
+    platformIssuer: () => ({ issuer: nameOf(PLATFORM), ...common, roleMap: roleMap(PLATFORM_STAFF), tenantClaim: 'tenant', signIn: signIn('/staff/operator') }),
     /**
      * @param {string} tenant or the platform, by its reserved id
      * @param {string} id
@@ -57,7 +58,7 @@ export function createDemoStaff(site) {
       const person = people.find((one) => one.id === id);
       return key.token({ iss: nameOf(tenant), aud: CLIENT, sub: id, roles: person ? [person.role] : [], ...(tenant === PLATFORM ? { tenant: PLATFORM } : {}), ...claims });
     },
-    /** A token of the operator's staff for work inside one tenant. @param {string} tenant @param {string} id */
-    tokenInside: (tenant, id) => key.token({ iss: nameOf(PLATFORM), aud: CLIENT, sub: id, roles: PLATFORM_STAFF.filter((one) => one.id === id).map(({ role }) => role), tenant }),
+    /** A token of the operator's staff for work inside one tenant. @param {string} tenant @param {string} id @param {Record<string, unknown>} [claims] */
+    tokenInside: (tenant, id, claims = {}) => key.token({ iss: nameOf(PLATFORM), aud: CLIENT, sub: id, roles: PLATFORM_STAFF.filter((one) => one.id === id).map(({ role }) => role), tenant, ...claims }),
   });
 }

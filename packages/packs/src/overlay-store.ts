@@ -50,6 +50,8 @@ export interface OverlayFit {
 export interface Overlays {
   /** What was proposed, in the order of pack and digest, a page at a time. */
   proposals(scope: TenantScope, page?: { readonly limit?: number; readonly cursor?: string }): Promise<Page<{ readonly pack: string; readonly digest: string; readonly overlay: JsonObject }>>;
+  /** One proposal by its digest, for whoever decides on it. */
+  proposal(scope: TenantScope, packId: string, digest: string): Promise<JsonObject | undefined>;
   /** Tries the overlay in force on every loaded version of the pack: before a release is given to tenants, and before one is moved to it. */
   fit(scope: TenantScope, packId: string): Promise<OverlayFit | undefined>;
   /** Checks the overlay over the loaded pack and stores it as a proposal. Needs `config.propose`. To go back to the pack as shipped, propose one that says nothing. */
@@ -188,6 +190,11 @@ export function createOverlays(deps: OverlayDeps): Overlays {
     async proposals(scope: TenantScope, { limit = 50, cursor }: { readonly limit?: number; readonly cursor?: string } = {}) {
       const page = await storage.documents.query<{ readonly digest: string; readonly overlay: JsonObject }>(scope, DRAFTS, { limit, ...(cursor === undefined ? {} : { cursor }) });
       return { items: page.items.map(({ value }) => ({ pack: String(value.overlay['pack']), digest: value.digest, overlay: value.overlay })), ...(page.cursor === undefined ? {} : { cursor: page.cursor }) };
+    },
+    async proposal(scope: TenantScope, packId: string, digest: string) {
+      const content = (await storage.documents.get<JsonObject>(scope, DRAFTS, `${packId}.${digest.slice('sha-256:'.length)}`))?.value['overlay'] as JsonObject | undefined;
+      if (content !== undefined && digestOf(content) !== digest) throw damaged('the proposal is not what was proposed');
+      return content;
     },
     fit: (scope: TenantScope, packId: string) => fitOf(kit, scope, packId),
     changeKind: Object.freeze({

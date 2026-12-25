@@ -1,7 +1,8 @@
 /**
  * Starts the server with the configuration of the environment (docs/guides/server.md).
  * Usage: node tools/serve.mjs [--demo [--site-port <port>]]
- * --demo makes the four demo tenants at <tenant>.localhost and serves a small site that embeds the widget.
+ * --demo makes the four demo tenants at <tenant>.localhost and serves a small site that embeds the widget
+ * and signs made-up staff in to the consoles. It has operator's settings of its own, so SETTINGS_PATH is not taken with it.
  * It is refused in production.
  */
 import { parseArgs } from 'node:util';
@@ -29,15 +30,18 @@ const hooks = process.execArgv.includes('--conditions=ameen-source') ? '../packs
 const { PACK_HOOKS } = await import(hooks);
 clearTimeout(loading);
 
+// The site is there first: the operator's settings name it as the sign-in of the demo's staff.
+const demo = values.demo ? await (await import('./lib/demo-site.mjs')).openDemoSite(Number(values['site-port'])) : undefined;
+
 await runServer({
   config,
   environment: process.env,
   hooks: PACK_HOOKS,
+  ...(demo ? { settings: demo.settings } : {}),
   onStarted: async (server) => {
-    if (!values.demo) return;
-    const { startDemo } = await import('./lib/demo-site.mjs');
-    const site = await startDemo(server, Number(values['site-port']));
-    console.error(`demo: open ${site.url}`);
-    process.send?.({ api: server.address, site: site.port });
+    if (!demo) return;
+    await demo.seed(server);
+    console.error(`demo: open ${demo.url}`);
+    process.send?.({ api: server.address, site: demo.port });
   },
 });

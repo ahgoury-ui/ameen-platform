@@ -43,6 +43,8 @@ test('the sections of the admin API', async (t) => {
   const change = async (maker: string, checker: string, path: string, body: JsonObject): Promise<any> => {
     const { change: asked } = await ok(maker, path, { reason: 'for the test', ...body });
     assert.equal(asked.status, 'pending');
+    const { content } = await ok(checker, `/changes/${asked.id}`);
+    assert.ok(asked.kind.startsWith('identity.') || content.parts?.length > 0 || (typeof content.wanted === 'object' && content.wanted !== null), `${asked.kind}: whoever decides sees what would be put in force`);
     await ok(checker, `/changes/${asked.id}/decision`, { approve: true, note: 'seen' });
     const { change: done } = await ok(maker, `/changes/${asked.id}/apply`, {});
     assert.equal(done.status, 'applied', JSON.stringify(done));
@@ -169,7 +171,9 @@ test('the sections of the admin API', async (t) => {
     const { change: asked } = await ok('demo-engineer', '/connectors/changes', { reason: 'a second one', connector: { id: 'other', kind: 'rest', displayName: 'Other', region: 'local', location: 'https://93.184.215.14/x', readOnly: true, enabled: true, settings: { operations: CONNECTION.operations } } as unknown as JsonObject });
     await refused(403, 'demo-engineer', `/changes/${asked.id}/decision`, { approve: true });
     await refused(409, 'demo-engineer', `/changes/${asked.id}/apply`, {});
-    assert.equal((await ok('demo-auditor', `/changes/${asked.id}`)).change.status, 'pending');
+    const seen = await ok('demo-auditor', `/changes/${asked.id}`);
+    assert.equal(seen.change.status, 'pending');
+    assert.deepEqual([seen.content.current, seen.content.wanted.displayName], [null, 'Other'], 'who decides sees what it is about, not only its digest');
     await ok('demo-risk', `/changes/${asked.id}/decision`, { approve: false, note: 'no' });
     await refused(409, 'demo-engineer', `/changes/${asked.id}/apply`, {});
     const { items } = await ok('demo-auditor', '/changes?status=applied');

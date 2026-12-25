@@ -1,0 +1,69 @@
+/**
+ * What two members of staff do in the console, over HTTP as a browser would: each signs in with the
+ * demo's sign-in page, one asks for a change, the other decides on it. Part of the end-to-end script.
+ */
+import assert from 'node:assert/strict';
+import { send } from './http-client.mjs';
+
+/** @typedef {{ api: { host: string, port: number }, site: number }} Places */
+
+/** @param {import('./http-client.mjs').Answer} answer */
+const cookiesOf = (answer) => (answer.headers['set-cookie'] ?? []).map((line) => line.split(';')[0] ?? '').filter((pair) => !pair.endsWith('=')).join('; ');
+
+/**
+ * Signs one person in and returns how they ask the admin API.
+ * @param {Places} places @param {string} name the first part of the host name @param {string} who @param {boolean} operator
+ */
+export async function signInToConsole({ api, site }, name, who, operator) {
+  const host = `${name}.localhost:${api.port}`;
+  const offered = (await send(api, host, '/admin/session')).json;
+  const issuer = offered.signIn.find((/** @type {string} */ one) => one.includes('ameen-platform') === operator);
+  const started = await send(api, host, `/admin/session/start?issuer=${encodeURIComponent(issuer)}`);
+  assert.equal(started.status, 302);
+  const asked = new URL(String(started.headers.location));
+  assert.equal(asked.port, String(site));
+  const page = await send({ host: '127.0.0.1', port: site }, asked.host, `${asked.pathname}${asked.search}`);
+  assert.match(page.text, /For demonstrations only/);
+  const form = new URLSearchParams(asked.search);
+  form.set('who', who);
+  const chosen = await send({ host: '127.0.0.1', port: site }, asked.host, asked.pathname, { method: 'POST', body: form.toString(), headers: { 'content-type': 'application/x-www-form-urlencoded' } });
+  const back = new URL(String(chosen.headers.location));
+  assert.equal(back.host, host, chosen.text);
+  const signedIn = await send(api, host, `${back.pathname}${back.search}`, { headers: { cookie: cookiesOf(started) } });
+  assert.deepEqual([signedIn.status, signedIn.headers.location], [303, '/admin']);
+  const own = { cookie: cookiesOf(signedIn), 'x-ameen-console': '1', origin: `http://${host}` };
+  /** @param {string} path @param {unknown} [body] @param {string} [method] */
+  return async (path, body, method) => {
+    const answer = await send(api, host, `/admin/api${path}`, { headers: own, ...(body === undefined ? {} : { body }), ...(method === undefined ? {} : { method }) });
+    assert.equal(answer.status, 200, `${who} ${path}: ${answer.status} ${answer.text}`);
+    return answer.json;
+  };
+}
+
+/** @param {Places} places @returns {Promise<string>} what was done */
+export async function visitConsole(places) {
+  const { api } = places;
+  const host = `demo-shop.localhost:${api.port}`;
+  const page = await send(api, host, '/admin');
+  const files = [...page.text.matchAll(/"(\/admin\/assets\/[^"]+)"/g)].map(([, path]) => String(path));
+  assert.ok(page.status === 200 && files.length >= 2, `the page of the console: ${page.status} ${page.text.slice(0, 200)}`);
+  assert.match(String(page.headers['content-security-policy']), /^default-src 'none'; script-src 'self'; /);
+  for (const file of files) assert.equal((await send(api, host, file)).status, 200, file);
+
+  const engineer = await signInToConsole(places, 'demo-shop', 'demo-engineer', false);
+  const risk = await signInToConsole(places, 'demo-shop', 'demo-risk', false);
+  const auditor = await signInToConsole(places, 'demo-shop', 'demo-auditor', false);
+  const overlay = { format: 1, pack: 'generic', packVersion: '1.0.0', actions: { disable: ['orders.get_invoice'] } };
+  const { change } = await engineer('/overlays/changes', { overlay, reason: 'no invoices over the chat' });
+  assert.deepEqual((await risk(`/changes/${change.id}`)).content.wanted, overlay);
+  await risk(`/changes/${change.id}/decision`, { approve: true });
+  assert.equal((await engineer(`/changes/${change.id}/apply`, {})).change.status, 'applied');
+  assert.ok((await auditor('/audit?limit=20')).items.some((/** @type {any} */ { body }) => body?.type === 'pack.overlay.activated'));
+  assert.equal((await auditor('/audit/verify', {})).verification.ok, true);
+
+  const operator = await signInToConsole(places, 'platform', 'demo-operator', true);
+  assert.equal((await operator('/platform/tenants')).items.length, 4);
+  const inside = await signInToConsole(places, 'demo-shop', 'demo-operator', true);
+  assert.equal((await inside('/me')).id, 'platform:demo-operator');
+  return 'console: five people signed in, one change made by two of them';
+}

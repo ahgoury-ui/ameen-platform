@@ -20,6 +20,7 @@ const { PACK_HOOKS } = await import(hooks);
 
 await runServer({
   config,
+  environment: process.env,
   hooks: PACK_HOOKS,
   onStarted: async (server) => {
     if (!values.demo) return;

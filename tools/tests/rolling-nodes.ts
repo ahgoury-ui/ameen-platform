@@ -1,0 +1,140 @@
+/** Server processes on one PostgreSQL database, the system of a demo shop behind them, and clients that ask the next node when one does not answer. */
+import assert from 'node:assert/strict';
+import { spawn, type ChildProcess } from 'node:child_process';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { join } from 'node:path';
+import { send, type Answer } from '../lib/http-client.mjs';
+import { ROOT } from './server-helpers.js';
+
+export const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+const HOST = '127.0.0.1';
+
+export async function freePort(): Promise<number> {
+  const server = createServer();
+  await new Promise<void>((resolve) => void server.listen(0, HOST, resolve));
+  const { port } = server.address() as AddressInfo;
+  await new Promise((resolve) => server.close(resolve));
+  return port;
+}
+
+/** One node: the command an operator runs, with a port that stays the same when it is started again. */
+export class Node {
+  readonly port: number;
+  readonly #environment: NodeJS.ProcessEnv;
+  /** What every process of this node wrote to its log. */
+  readonly log: string[] = [];
+  #child: ChildProcess | undefined;
+  constructor(port: number, environment: NodeJS.ProcessEnv) {
+    this.port = port;
+    this.#environment = { ...environment, PORT: String(port), HOST };
+  }
+
+  async start(): Promise<void> {
+    const flags = process.execArgv.filter((flag) => !flag.startsWith('--test'));
+    const child = spawn(process.execPath, [...flags, join(ROOT, 'tools/serve.mjs')], { cwd: ROOT, env: this.#environment, stdio: ['ignore', 'ignore', 'pipe', 'ipc'] });
+    this.#child = child;
+    child.stderr?.on('data', (part: Buffer) => this.log.push(part.toString('utf8')));
+    for (const deadline = Date.now() + 90_000; Date.now() < deadline; await pause(100)) {
+      if (child.exitCode !== null) throw new Error(`a node did not start: ${this.log.join('')}`);
+      const ready = await send({ host: HOST, port: this.port }, 'localhost', '/readyz', { timeoutMs: 2000 }).catch(() => undefined);
+      if (ready?.status === 200) return;
+    }
+    throw new Error(`a node was not ready in time: ${this.log.join('')}`);
+  }
+
+  /** Asks the process to stop, as a signal does, and returns its exit code. */
+  async stop(): Promise<number | null> {
+    const child = this.#child;
+    if (!child || child.exitCode !== null) return child?.exitCode ?? null;
+    const exited = new Promise<number | null>((resolve) => void child.once('exit', resolve));
+    child.send('shutdown');
+    return exited;
+  }
+
+  kill(): void {
+    this.#child?.kill('SIGKILL');
+  }
+}
+
+/** The shop's own system. It counts every cancellation it is asked for: twice for one order would be a customer's order cancelled twice. */
+export async function startShop(): Promise<{ url: string; cancelled: Map<string, number>; close: () => void }> {
+  const cancelled = new Map<string, number>();
+  const server: Server = createServer((request, response) => {
+    const [, customer = '', order = ''] = /^\/customers\/([^/]+)\/orders(?:\/([^/]+)\/cancel)?$/.exec(request.url ?? '') ?? [];
+    if (order !== '') cancelled.set(order, (cancelled.get(order) ?? 0) + 1);
+    const body = order === '' ? { orders: [{ order: orderOf(customer), state: 'packed' }] } : { status: 'cancelled', refund: 'to the card used' };
+    request.resume();
+    setTimeout(() => response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(body)), 20 + Math.random() * 80);
+  });
+  await new Promise<void>((resolve) => void server.listen(0, HOST, resolve));
+  return { url: `http://${HOST}:${(server.address() as AddressInfo).port}`, cancelled, close: () => (server.closeAllConnections(), server.close()) };
+}
+
+/** The one order of each customer: `cust-7` has `DS-10007`. */
+export const orderOf = (customer: string): string => `DS-${10_000 + Number(customer.slice('cust-'.length))}`;
+
+export class Client {
+  readonly customer: string;
+  readonly #ports: readonly number[];
+  readonly #token: string;
+  readonly #tenant: string;
+  #next: number;
+  #count = 0;
+  #session = '';
+  /** Every message that was sent, by its key, with the answer that came in the end. */
+  readonly turns = new Map<string, Answer['json']>();
+  retries = 0;
+
+  constructor(options: { readonly at: number; readonly ports: readonly number[]; readonly tenant: string; readonly token: string }) {
+    this.customer = `cust-${options.at}`;
+    this.#next = options.at;
+    this.#ports = options.ports;
+    this.#token = options.token;
+    this.#tenant = options.tenant;
+  }
+
+  /** Sends one request until it is answered, each try to the next node, as a load balancer and the widget do together. */
+  async #ask(path: string, body: object): Promise<Answer['json']> {
+    let last = '';
+    for (const deadline = Date.now() + 120_000; Date.now() < deadline; this.retries += 1) {
+      const port = this.#ports[(this.#next += 1) % this.#ports.length] ?? 0;
+      const answer = await send({ host: HOST, port }, `${this.#tenant}.localhost`, path, { token: this.#token, body, timeoutMs: 90_000 }).catch((error: Error) => error);
+      const error = answer instanceof Error ? undefined : answer.json?.error;
+      if (!(answer instanceof Error) && answer.status === 200 && !error?.retryable) return answer.json;
+      last = answer instanceof Error ? answer.message : answer.text;
+      if (!(answer instanceof Error) && !error?.retryable) break;
+      await pause(50 + Math.random() * 100);
+    }
+    throw new Error(`${this.customer} got no answer to ${path}: ${last}`);
+  }
+
+  async open(): Promise<void> {
+    this.#session = String((await this.#ask('/v1/disclosure', {})).sessionId);
+  }
+
+  async #turn(path: string, body: object): Promise<Answer['json']> {
+    const idempotencyKey = `${this.customer}-message-${(this.#count += 1)}`;
+    this.turns.set(idempotencyKey, undefined);
+    const reply = await this.#ask(path, { sessionId: this.#session, idempotencyKey, ...body });
+    this.turns.set(idempotencyKey, reply);
+    return reply;
+  }
+
+  async look(): Promise<void> {
+    const reply = await this.#turn('/v1/chat', { input: { kind: 'text', text: `where is my order ${orderOf(this.customer)}?` } });
+    assert.match(reply.text, new RegExp(`${orderOf(this.customer)}.*packed`), `${this.customer}: ${JSON.stringify(reply)}`);
+  }
+
+  /** Asks to cancel the order. Returns the question that waits for an answer. */
+  async askToCancel(): Promise<string> {
+    const reply = await this.#turn('/v1/chat', { input: { kind: 'text', text: `cancel order ${orderOf(this.customer)}` } });
+    assert.equal(reply.status, 'needs_confirmation', `${this.customer}: ${JSON.stringify(reply)}`);
+    return String(reply.ui[0].actions[0].value.question);
+  }
+
+  async confirm(question: string): Promise<void> {
+    const reply = await this.#turn('/v1/chat/confirm', { question, accepted: true });
+    assert.ok(reply.status === 'answered' && /cancelled/.test(reply.text), `${this.customer}: ${JSON.stringify(reply)}`);
+  }
+}

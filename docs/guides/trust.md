@@ -132,14 +132,12 @@ Types: `access`, `portability`, `erasure`, `rectification`. The clock gives 30 d
 
 ## Known limits
 
-- There is no event log for the platform's own ledger in the store yet.
 - **After real damage to a tenant's ledger, every recorded operation for that tenant is refused until the database is restored from a backup that verifies.** There is no recovery step for an operator yet; a signed one is planned with the control plane (WP10, decision 0014). After a restore, restart every node: one that kept running remembers the later end and refuses.
-- An append or an export for a tenant can reject with `unavailable` while other nodes write to that same tenant without a pause (in the review's test, above roughly 100 appends per second for the tenant); it succeeds when they pause. Writers do not take turns yet; that is planned with the server (WP09, decision 0011).
+- Writers of several nodes take turns at one tenant's ledger (decision 0051). An append can still reject with `unavailable` under a very high rate for one tenant; it may be tried again.
 - With the remembered checkpoint intact, up to 1000 forged records after the last checkpoint are at most a notice of `verify`, and a restarted node signs over them with its next checkpoint (decision 0014).
 - A consent version's document can show `retired` although it is in force, when two activations overlapped; checks follow the pointer and are right (decision 0013).
 - Records written after the last checkpoint of a stored ledger are not signed for until the next one; there are at most `maxUnsigned` of them.
 - Someone who can write to the database and also deletes the remembered checkpoint can cut a stored ledger back to an earlier checkpoint, or rewrite its unsigned end, without a finding. Only an anchor outside the database closes that (decision 0014). Keep exports; a later export must contain an earlier one.
-- Until the server sets `onIntegrityFailure`, a refusal for damage reaches only the caller of the refused operation.
 - There is no key revocation or validity period: a verifier accepts a signature under any key in its key file.
 - A purge reads and verifies the whole ledger first, without holding up appends.
 - A receipt id that was claimed by a write that stored nothing stays in the index until the id is written again; a lookup of it reads the records since the claim.

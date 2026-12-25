@@ -1,6 +1,6 @@
 /**
  * Runs a command against a throwaway PostgreSQL with pgvector, started with podman or docker.
- * Without arguments the command is the PostgreSQL test files of the store.
+ * Without arguments the command is the PostgreSQL test files: those of the store, and the rolling restart of the server.
  * Usage: node tools/test-postgres.mjs [<command> <args...>], for example: node tools/verify.mjs
  */
 import { spawnSync } from 'node:child_process';
@@ -60,7 +60,7 @@ async function untilReady(url) {
 
 /** @returns {string[]} */
 function defaultCommand() {
-  const files = listFiles(repoRoot, 'packages/store/tests').filter((path) => /postgres[^/]*\.test\.ts$/.test(path));
+  const files = [...listFiles(repoRoot, 'packages/store/tests'), ...listFiles(repoRoot, 'tools/tests')].filter((path) => /\/postgres[^/]*\.test\.ts$/.test(path));
   return [process.execPath, '--conditions=ameen-source', '--import', import.meta.resolve('tsx'), '--test', '--test-reporter=spec', ...files];
 }
 

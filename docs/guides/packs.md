@@ -94,7 +94,7 @@ createActionGateway({ …, packs, hooks: packs.hooks, fixtures: packs.fixtures, 
 
 A tenant can have four packs.
 
-`loaded[i].signature.notices` says what was not checked, such as an ML-DSA signature on a runtime without it. Record them. The server does not do any of this yet (WP09).
+`loaded[i].signature.notices` says what was not checked, such as an ML-DSA signature on a runtime without it. The server writes them to the platform's ledger and its log at every start.
 
 `section(scope, name)` gives the rest of the content, each item with the `pack` it is from: `agents`, `routing`, `tools`, `workflows`, `rulebook`, `rules`, `disclosures`, `components`, `data-classes`, `knowledge`, `connections`, `autonomy`, `retention`, `locales`. The `version` of a section is a digest of its content.
 

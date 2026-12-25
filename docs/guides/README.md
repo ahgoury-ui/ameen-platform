@@ -11,3 +11,4 @@ Work packages add task guides here for the behaviour they introduce.
 - [Action gateway](action-gateway.md): the pipeline and its receipts, arguments, confirmation, bindings and connectors and how they are approved, mapping and masking, the outbound guard, token exchange.
 - [Packs](packs.md): the files of a pack, signing and keys, hooks, tenant overlays, evaluation sets.
 - [Agent runtime](agent-runtime.md): turns and their statuses, strategies and ceilings, questions and confirmations, interrupted turns, kill switch and safe mode, audit records, limits.
+- [Server](server.md): starting it, settings, the public API, the widget, restarts, what to watch, demo tenants.

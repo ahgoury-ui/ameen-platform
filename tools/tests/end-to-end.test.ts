@@ -5,6 +5,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { runEndToEnd } from '../run-e2e.mjs';
+import { Node, freePort } from './rolling-nodes.js';
 import { ROOT, worldOf } from './server-helpers.js';
 
 const flags = process.execArgv.filter((flag) => !flag.startsWith('--test'));
@@ -30,4 +31,10 @@ test('a key made for the ledger is one the server starts with', async (t) => {
   const world = await worldOf(t, { config: { trust: { signingKeyRef: 'env:SIGNING_KEY' } }, server: { environment: { SIGNING_KEY: made.stdout } } });
   assert.equal(world.log.some(({ event }) => event === 'trust.signing_key.temporary'), false);
   assert.equal(tool('make-signing-key.mjs', ['--kid', 'a b']).status, 1);
+  // The command an operator runs finds it in its environment.
+  const node = new Node(await freePort(), { ...process.env, APP_ENV: 'test', STORE: 'memory', PACKS_DIR: join(ROOT, 'packs'), SIGNING_KEY_REF: 'env:SIGNING_KEY', SIGNING_KEY: made.stdout });
+  t.after(() => node.kill());
+  await node.start();
+  assert.equal(await node.stop(), 0);
+  assert.doesNotMatch(node.log.join(''), /signing_key.temporary/);
 });

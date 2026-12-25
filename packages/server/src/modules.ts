@@ -9,7 +9,7 @@ import { DEFAULT_LIMITS, createAgentRuntime, type AgentRuntime } from '@ameen/ag
 import { createIdentity, createRecorderLines, decodeToken, type Identity, type Recorder } from '@ameen/identity';
 import {
   bindTenantContext, cryptoRegistry, currentTenant, isoTimestamp, platformScope,
-  type Clock, type PlatformConfig, type PublicKeyRecord, type SigningKey, type Tenant, type TenantScope, type TurnRequest,
+  type Clock, type PlatformConfig, type PublicKeyRecord, type SecretRef, type SecretsPort, type SigningKey, type Tenant, type TenantScope, type TurnRequest,
 } from '@ameen/kernel';
 import { createModelGateway, loadGatewayConfig, offlineGatewayConfig, type Fetcher, type ModelGateway, type Secrets } from '@ameen/model-gateway';
 import { DEVELOPMENT_KEYS, createOverlays, createPackLoader, createPackRegistry, parseTrustedKeys, type HookModules, type LoadedPack, type Overlays, type PackRegistry } from '@ameen/packs';
@@ -164,6 +164,15 @@ function refusalsOf(trust: Trust, clock: Clock): Recorder {
   return Object.freeze({ ...lines, later: bindTenantContext(lines.later) });
 }
 
+/**
+ * The secrets the operator's own settings name, such as that of a token service. They are read for the
+ * platform, although they are needed in a tenant's flow: a tenant could not name them, and need not be able to.
+ */
+function operatorSecrets(secrets: Secrets): Pick<SecretsPort, 'resolve'> {
+  const read = bindTenantContext((ref: SecretRef) => secrets.resolve(platformScope(), ref));
+  return { resolve: async (_scope, ref) => read(ref) };
+}
+
 /** Opens the store and puts every module together. When something fails, the store is closed again. */
 export async function createModules(input: ModulesInput): Promise<Modules> {
   const { config, settings, clock, log } = input;
@@ -176,7 +185,7 @@ export async function createModules(input: ModulesInput): Promise<Modules> {
     const failures: Failures = { checkpoints: 0, damagedLedgers: 0 };
     const trust = trustOf(input, store, signer, failures);
     const outbound = createOutbound({ transport: input.transport ?? createNodeTransport(), resolver: createDnsResolver(), allow: settings.outbound });
-    const exchanger = createTokenExchanger({ outbound, secrets, services: settings.tokenServices, clock });
+    const exchanger = createTokenExchanger({ outbound, secrets: operatorSecrets(secrets), services: settings.tokenServices, clock });
     const identity = createIdentity({ storage, platform, ledger: trust.ledger, clock, crypto: cryptoRegistry, keySetFetcher: createGuardedKeySetFetcher(outbound), reservedHosts: settings.reservedHosts, platformIssuers: settings.platformIssuers, exchangers: { 'token-service': exchanger } });
     const policy = createPolicy({ storage, ledger: trust.ledger, identity, clock });
     const packs = await loadPacks(input, trust, clock);

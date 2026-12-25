@@ -5,9 +5,9 @@ import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { cryptoRegistry, platformScope, tenantScope, withTenant, type TenantId } from '@ameen/kernel';
+import { SecretValue, cryptoRegistry, platformScope, tenantScope, withTenant, type TenantId } from '@ameen/kernel';
 import { RESUME_QUEUE } from '@ameen/agent-runtime';
-import type { TransportReply } from '@ameen/action-gateway';
+import type { TransportReply, TransportRequest } from '@ameen/action-gateway';
 import { startServer, type LogFields } from '@ameen/server';
 import { PACK_HOOKS } from '../../packs/hooks.js';
 import { connectDemoTenant, createDemoSignIn, seedDemoTenant } from '../lib/demo.mjs';
@@ -171,6 +171,35 @@ test('a server in production starts on its own keys only: the development key of
   await assert.rejects(start([publisher], { ...environment, SIGNING_KEY: 'not a key' }), (error: Error) => !error.message.includes('not a key') && /signing key/.test(error.message));
   await assert.rejects(start(DEVELOPMENT_KEYS.map(({ alg, kid, spki }) => ({ alg, kid, spki })), environment), /development key/);
   await assert.rejects(start([publisher], environment), { code: 'signature_invalid' });
+});
+
+test('what the signature of a pack did not show is on record, and a customer\'s token is exchanged at the operator\'s token service with a secret by reference', async (t) => {
+  const [directory, remove] = folder();
+  const settingsPath = join(directory, 'settings.json');
+  writeFileSync(settingsPath, JSON.stringify({ tokenServices: { main: { tokenEndpoint: 'https://93.184.215.14/token', clientId: 'ameen', clientSecretRef: 'env:EXCHANGE_SECRET', audiences: ['orders'] } } }));
+  const asked: string[] = [];
+  const transport = async (request: TransportRequest): Promise<TransportReply> => {
+    asked.push(String(request.body));
+    return { status: 200, headers: { 'content-type': 'application/json' }, body: new TextEncoder().encode('{"access_token":"for-orders","issued_token_type":"urn:ietf:params:oauth:token-type:access_token","token_type":"Bearer","expires_in":60}') };
+  };
+  const world = await worldOf(t, { tenants: [], config: { server: { settingsPath } }, server: { transport, environment: { EXCHANGE_SECRET: 'the-secret' } } });
+  t.after(remove);
+  const { modules } = world.server;
+  const loaded = (await modules.trust.ledger.read(platformScope(), { limit: 100 })).records.filter(({ body }) => body['type'] === 'packs.signature.notice');
+  assert.equal(loaded.length, modules.packs.filter(({ signature }) => signature.notices.length > 0).length);
+  assert.ok(loaded.length > 0);
+
+  const { scope, admin } = await seedDemoTenant(modules, { tenant: 'demo-shop', pack: 'generic', signIn: world.signIn });
+  const tenant = (await modules.store.platform.tenants.get(platformScope(), scope.tenantId))?.tenant;
+  assert.ok(tenant);
+  await withTenant(tenant, async () => {
+    await modules.identity.exchanges.configure(scope, { audience: 'orders', exchanger: 'token-service', settings: { service: 'main' }, by: admin });
+    const token = world.token('demo-shop', 'cust-1');
+    const customer = await modules.identity.authenticate(scope, { kind: 'bearer', token: new SecretValue(token) });
+    const credential = await modules.identity.exchangeCustomerToken(scope, customer, 'orders');
+    assert.equal(credential.token.reveal(), 'for-orders');
+    assert.ok(asked.length === 1 && asked[0]?.includes(encodeURIComponent(token)));
+  });
 });
 
 test('two demo tenants of one server: work for one is never done in the flow of the other', async (t) => {

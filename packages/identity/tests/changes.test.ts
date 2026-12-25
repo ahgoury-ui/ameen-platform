@@ -75,7 +75,7 @@ describe('a host name as a change for two people', () => {
   it('is bound only when the DNS says so, for this tenant and this name', async () => {
     const dns = new Map<string, string>();
     const f = fixture({ hostProof: async (record, expected) => dns.get(record) === expected });
-    const payload = { action: 'bind', host: 'Chat.Bank.example' };
+    const payload = await f.changes.host(f.bank, { action: 'bind', host: 'Chat.Bank.example' });
     const { record, value } = f.changes.hostChallenge(f.bank, 'chat.bank.example');
     assert.equal(record, '_ameen-host.chat.bank.example');
     await rejectsWith(apply(f, HOST_CHANGE, payload), 'conflict');
@@ -85,17 +85,33 @@ describe('a host name as a change for two people', () => {
     dns.set(record, value);
     await apply(f, HOST_CHANGE, payload);
     assert.equal(await f.resolveTenant({ host: 'chat.bank.example', credential: { kind: 'none' } }), BANK);
-    await apply(f, HOST_CHANGE, { action: 'unbind', host: 'chat.bank.example' });
+    await apply(f, HOST_CHANGE, await f.changes.host(f.bank, { action: 'unbind', host: 'chat.bank.example' }));
     assert.deepEqual(await f.hosts.list(f.bank), []);
+  });
+
+  it('releases the binding it was asked for, not one that was made later', async () => {
+    const f = fixture();
+    const assign = async (): Promise<void> => apply(f, HOST_ASSIGN, await f.changes.host(f.bank, { action: 'assign', host: 'chat.bank.example' }));
+    await assign();
+    const [first, second] = [await f.changes.host(f.bank, { action: 'unbind', host: 'chat.bank.example' }), await f.changes.host(f.bank, { action: 'unbind', host: 'chat.bank.example' })];
+    await apply(f, HOST_CHANGE, first);
+    const late = await f.changes.host(f.bank, { action: 'assign', host: 'chat.bank.example' });
+    await assign();
+    // At the same moment and by the same people, and still another binding.
+    await rejectsWith(apply(f, HOST_CHANGE, second), 'conflict');
+    await rejectsWith(apply(f, HOST_ASSIGN, late), 'conflict');
+    assert.deepEqual(await f.hosts.list(f.bank), ['chat.bank.example']);
+    assert.throws(() => kindOf(f, HOST_CHANGE).subjectOf({ action: 'unbind', host: 'chat.bank.example' }), { code: 'validation_failed' });
+    await rejectsWith(f.changes.host(f.bank, { action: 'unbind', host: 'other.bank.example' }), 'conflict');
   });
 
   it('without a reader of the DNS is the operator\'s, and the operator needs no record', async () => {
     const f = fixture();
-    await rejectsWith(apply(f, HOST_CHANGE, { action: 'bind', host: 'chat.bank.example' }), 'conflict');
+    await rejectsWith(apply(f, HOST_CHANGE, { action: 'bind', host: 'chat.bank.example', replaces: null }), 'conflict');
     assert.equal(kindOf(f, HOST_ASSIGN).proposePermission, 'platform.tenants.manage');
-    await apply(f, HOST_ASSIGN, { host: 'chat.bank.example' });
+    await apply(f, HOST_ASSIGN, { host: 'chat.bank.example', replaces: null });
     assert.deepEqual(await f.hosts.list(f.bank), ['chat.bank.example']);
-    assert.throws(() => kindOf(f, HOST_ASSIGN).subjectOf({ host: 'a.example', also: 'b.example' }), { code: 'validation_failed' });
+    assert.throws(() => kindOf(f, HOST_ASSIGN).subjectOf({ host: 'a.example', replaces: null, also: 'b.example' }), { code: 'validation_failed' });
   });
 });
 

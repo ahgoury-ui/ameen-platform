@@ -30,12 +30,12 @@ const hosts: PartOf = (deps) => ({
   collect: async (scope) => [...(await deps.identity.hosts.list(scope))].sort(),
   async apply(acting, wanted, current) {
     const [want, have] = [wanted as string[], current as string[]];
-    const change = identityKind(deps, HOST_CHANGE);
+    const [change, payloadOf] = [identityKind(deps, HOST_CHANGE), deps.identity.changes.host];
     for (const host of want.filter((one) => !have.includes(one))) {
-      if (acting.platform) await carryOut(identityKind(deps, HOST_ASSIGN), acting, { host });
-      else await carryOut(change, acting, { action: 'bind', host });
+      if (acting.platform) await carryOut(identityKind(deps, HOST_ASSIGN), acting, await payloadOf(acting.scope, { action: 'assign', host }));
+      else await carryOut(change, acting, await payloadOf(acting.scope, { action: 'bind', host }));
     }
-    for (const host of have.filter((one) => !want.includes(one))) await carryOut(change, acting, { action: 'unbind', host });
+    for (const host of have.filter((one) => !want.includes(one))) await carryOut(change, acting, await payloadOf(acting.scope, { action: 'unbind', host }));
   },
 });
 

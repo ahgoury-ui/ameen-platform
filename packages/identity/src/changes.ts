@@ -39,6 +39,8 @@ export interface IdentityChanges {
   readonly kinds: readonly IdentityChangeKind[];
   /** The content of a change of an issuer: what it becomes, and what it replaces. `config` absent: the issuer is removed. */
   issuer(scope: TenantScope, input: { readonly config: unknown } | { readonly remove: string }): Promise<JsonObject>;
+  /** The content of a change of a host name, over the binding the name has now. `assign` is the operator's, without a proof in the DNS. */
+  host(scope: TenantScope, input: { readonly action: 'bind' | 'unbind' | 'assign'; readonly host: string }): Promise<JsonObject>;
   /** What the owner of a name writes into the DNS to show that this tenant may have it. */
   hostChallenge(scope: TenantScope, host: string): HostChallenge;
 }
@@ -47,7 +49,7 @@ const isSet = (payload: JsonObject): boolean => payload['action'] === 'set';
 
 function replacesOf(payload: JsonObject): string | null {
   const { replaces } = payload as { replaces?: unknown };
-  if (replaces !== null && (typeof replaces !== 'string' || !/^sha-256:[A-Za-z0-9_-]{43}$/.test(replaces))) throw invalid('a change of an issuer names what it replaces');
+  if (replaces !== null && (typeof replaces !== 'string' || !/^sha-256:[A-Za-z0-9_-]{43}$/.test(replaces))) throw invalid('the change names what it replaces');
   return replaces;
 }
 
@@ -83,25 +85,27 @@ export function createIdentityChanges(deps: IdentityDeps, issuers: IssuerInterna
   const hostChange: IdentityChangeKind = {
     kind: HOST_CHANGE, proposePermission: 'tenant.manage', approvePermission: 'identity.manage', breakGlass: false,
     subjectOf(payload) {
-      only(payload, ['action', 'host']);
+      only(payload, ['action', 'host', 'replaces']);
+      replacesOf(payload);
       if (payload['action'] !== 'bind' && payload['action'] !== 'unbind') throw invalid('the action is bind or unbind');
       return `host:${hosts.check(payload['host'])}`;
     },
     async apply(scope, { payload, appliedBy }) {
       const name = hosts.check(payload['host']);
-      if (payload['action'] === 'unbind') return void (await hosts.release(scope, name, appliedBy));
+      if (payload['action'] === 'unbind') return void (await hosts.release(scope, name, appliedBy, replacesOf(payload)));
       const { record, value } = challenge(scope, name);
       if (!(await proof(record, value))) throw conflict(`the DNS record ${record} does not show that this name may be bound to this tenant`);
-      await hosts.assign(scope, name, appliedBy);
+      await hosts.assign(scope, name, appliedBy, replacesOf(payload));
     },
   };
   const hostAssign: IdentityChangeKind = {
     kind: HOST_ASSIGN, proposePermission: 'platform.tenants.manage', approvePermission: 'platform.tenants.manage', breakGlass: false,
     subjectOf(payload) {
-      only(payload, ['host']);
+      only(payload, ['host', 'replaces']);
+      replacesOf(payload);
       return `host:${hosts.check(payload['host'])}`;
     },
-    apply: async (scope, { payload, appliedBy }) => void (await hosts.assign(scope, hosts.check(payload['host']), appliedBy)),
+    apply: async (scope, { payload, appliedBy }) => void (await hosts.assign(scope, hosts.check(payload['host']), appliedBy, replacesOf(payload))),
   };
   return Object.freeze({
     kinds: Object.freeze([issuerChange, hostChange, hostAssign]),
@@ -109,6 +113,13 @@ export function createIdentityChanges(deps: IdentityDeps, issuers: IssuerInterna
       if ('remove' in input) return { action: 'remove', issuer: checkedText(input.remove, 'issuer', 512), replaces: await issuers.digest(scope, input.remove) };
       const config = issuers.check(input.config);
       return { action: 'set', config: JSON.parse(JSON.stringify(config)) as JsonObject, replaces: await issuers.digest(scope, config.issuer) };
+    },
+    async host(scope, { action, host }) {
+      const name = hosts.check(host);
+      const replaces = await hosts.binding(scope, name);
+      if (action !== 'assign' && action !== 'bind' && action !== 'unbind') throw invalid('the action is bind or unbind');
+      if (action === 'unbind' && replaces === null) throw conflict('this name is not bound to this tenant');
+      return action === 'assign' ? { host: name, replaces } : { action, host: name, replaces };
     },
     hostChallenge: challenge,
   } satisfies IdentityChanges);

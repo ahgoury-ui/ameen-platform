@@ -13,6 +13,12 @@ function subjectOf(call: Call): RoleAssignment['subject'] {
   return { kind: kind as ActorKind, id: call.input.text('subject') };
 }
 
+function hostAction({ input }: Call): 'bind' | 'unbind' {
+  const action = input.text('action');
+  if (action !== 'bind' && action !== 'unbind') throw invalid('the action is bind or unbind');
+  return action;
+}
+
 function keyRoutes({ identity }: ControlPlaneDeps): readonly Route[] {
   const { apiKeys } = identity;
   // The one answer that holds a key. It is not recorded, not logged and cannot be asked for again.
@@ -49,7 +55,7 @@ export function identityRoutes(deps: ControlPlaneDeps): readonly Route[] {
       },
       { method: 'GET', path: '/hosts', permission: ['identity.read'], writes: false, input: NONE, summary: 'The host names of this tenant.', run: async ({ scope }) => ({ items: await identity.hosts.list(scope) }) },
       { method: 'POST', path: '/hosts/challenge', permission: ['tenant.manage'], writes: false, input: { host: 'text' }, summary: 'The DNS record that shows a name to be this tenant\'s own.', run: async ({ scope, input }) => ({ challenge: identity.changes.hostChallenge(scope, input.text('host')) }) },
-      { method: 'POST', path: '/hosts/changes', permission: ['tenant.manage'], writes: true, input: { action: 'text', host: 'text', reason: 'reason' }, summary: 'Asks for a host name to be bound or released. A second person decides.', run: async (call) => submit(call, HOST_CHANGE, { action: call.input.text('action'), host: call.input.text('host') }) },
+      { method: 'POST', path: '/hosts/changes', permission: ['tenant.manage'], writes: true, input: { action: 'text', host: 'text', reason: 'reason' }, summary: 'Asks for a host name to be bound or released. A second person decides.', run: async (call) => submit(call, HOST_CHANGE, await identity.changes.host(call.scope, { action: hostAction(call), host: call.input.text('host') })) },
       { method: 'GET', path: '/exchanges', permission: ['identity.read'], writes: false, input: NONE, summary: 'How customers\' tokens are exchanged for each system.', run: async ({ scope }) => ({ items: await identity.exchanges.list(scope) }) },
       {
         method: 'PUT', path: '/exchanges', permission: ['identity.manage'], writes: true, input: { audience: 'text', exchanger: 'text', settings: 'json?' }, summary: 'Sets how a customer\'s token is exchanged for one system, at a service the operator set up.',

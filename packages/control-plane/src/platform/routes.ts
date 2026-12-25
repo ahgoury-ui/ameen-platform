@@ -5,6 +5,7 @@ import type { ChangeRequest } from '@ameen/policy';
 import type { LedgerDamage } from '@ameen/trust';
 import type { Bundles } from '../bundle/import.js';
 import { BundleRefused } from '../bundle/format.js';
+import type { Connecting } from '../connect/service.js';
 import { actorOf, type ControlPlaneDeps } from '../deps.js';
 import { NONE, PAGE, invalid } from '../input.js';
 import { packFit } from '../pack-fit.js';
@@ -125,10 +126,10 @@ function deploymentRoutes(deps: ControlPlaneDeps, tenants: Tenants): Omit<Route,
   ];
 }
 
-export function platformRoutes(deps: ControlPlaneDeps, tenants: Tenants, bundles: Bundles, kinds: PlatformKinds): readonly Route[] {
+export function platformRoutes(deps: ControlPlaneDeps, tenants: Tenants, bundles: Bundles, kinds: PlatformKinds, connecting: Connecting): readonly Route[] {
   return [
     ...routes('platform', 'session', [{ method: 'GET', path: '/platform/me', permission: 'signed-in', writes: false, input: NONE, summary: 'Who is signed in to the platform\'s own console, and what they may do.', run: async (call) => whoAmI(call) }]),
     ...routes('platform', 'platform', [...tenantRecordRoutes(deps, tenants), ...requestRoutes(deps, tenants, bundles, kinds), ...deploymentRoutes(deps, tenants)]),
-    ...changeRoutes(deps, { bundles, platformKinds: kinds }, 'platform', '/platform'),
+    ...changeRoutes(deps, { bundles, platformKinds: kinds, connecting }, 'platform', '/platform'),
   ];
 }

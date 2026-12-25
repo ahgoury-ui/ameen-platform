@@ -74,6 +74,9 @@ function kindByName(list: readonly string[]): PersonalKind | undefined {
   return kinds.find((kind) => kind !== undefined && kind !== 'PERSON') ?? kinds.find((kind) => kind !== undefined) ?? (AT_END.has(last) ? 'PERSON' : undefined);
 }
 
+/** What a field of this name holds about a person by the built-in rule, or `undefined` when its name says nothing of the kind. */
+export const personalKindOfField = (name: string): PersonalKind | undefined => kindByName(wordsOf(name));
+
 /** With one of these before `name`, it is the name of a person and of nothing else. */
 const PERSON_NAMES: ReadonlySet<string> = new Set(['full', 'first', 'last', 'middle', 'given', 'family']);
 

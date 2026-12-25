@@ -1,7 +1,7 @@
 /** From the content of a pack to what the rest of the platform takes: the kernel's contracts, and named sections. */
 import { deepFreeze, type ActionBinding, type ActionDef, type JsonObject, type JsonValue } from './kernel.js';
 import type { PackContent } from './content.js';
-import type { ActionDoc, FixtureDoc } from './format.js';
+import type { ActionDoc, DisclosureDoc, FixtureDoc } from './format.js';
 import { hookRef } from './hooks.js';
 
 /** The sections a registry offers, and what each holds. Lists keep the order of the tenant's packs; every item says which `pack` it is from. */
@@ -34,6 +34,20 @@ function bindingOf(action: ActionDoc, packId: string, version: string): ActionBi
   };
 }
 
+/**
+ * One text for each language and occasion: the pack's own, and after it what the tenant adds. So a
+ * tenant can say more at the start of a conversation and never takes away what the pack says there.
+ */
+function told(notices: readonly DisclosureDoc[]): readonly DisclosureDoc[] {
+  const found = new Map<string, DisclosureDoc>();
+  for (const notice of notices) {
+    const key = `${notice.locale} ${notice.show}`;
+    const before = found.get(key);
+    found.set(key, before ? { ...before, version: `${before.version}+${notice.version}`, text: `${before.text}\n${notice.text}` } : notice);
+  }
+  return [...found.values()];
+}
+
 /** `changed`: names the tenant's overlay in the version of every action it touches, so that a receipt says which definition was used. */
 export function serve(content: PackContent, shipped: PackContent, overlayDigest: string | undefined): Served {
   const { manifest } = content;
@@ -52,7 +66,7 @@ export function serve(content: PackContent, shipped: PackContent, overlayDigest:
     lists: {
       agents: from(content.agents), routing: from(content.routing), tools: from(tools), workflows: from(content.workflows), rulebook: from(manifest.rulebook),
       rules: content.rules ? [{ pack: manifest.id, ruleSet: content.rules }] : [],
-      disclosures: from(manifest.disclosures), components: from(manifest.components ?? []), 'data-classes': from(manifest.dataClasses ?? []),
+      disclosures: from(told(manifest.disclosures)), components: from(manifest.components ?? []), 'data-classes': from(manifest.dataClasses ?? []),
       knowledge: from((manifest.knowledgeLanes ?? []).map((id) => ({ id }))), connections: from(content.connections),
     },
     manifest,

@@ -17,6 +17,13 @@ test('a request holds the fields its endpoint takes, of the right kind, and noth
   for (const wrong of [{}, { name: 'a' }, { ...base, tenantId: 'demo-bank' }, { ...base, reason: '   x ' }, { ...base, name: '' }, { ...base, name: 'x'.repeat(4097) }, { ...base, name: 7 }, { ...base, days: -1 }, { ...base, days: 1.5 }, { ...base, days: '0x10' }, { ...base, on: 'true' }, { ...base, tags: 'x' }, { ...base, tags: [1] }, { ...base, content: [] }, { ...base, content: null }, [], null, 'text']) assert.throws(() => new Input(shape, wrong), refused, JSON.stringify(wrong));
 });
 
+test('a document is a long text of a field that says so, up to a limit', () => {
+  const long = 'x'.repeat(2_000_000);
+  assert.equal(new Input({ document: 'document?' }, { document: long }).optionalText('document'), long);
+  assert.equal(new Input({ document: 'document?' }, {}).optionalText('document'), undefined);
+  for (const wrong of [`${long}x`, 7, '', null, {}]) assert.throws(() => new Input({ document: 'document?' }, { document: wrong }), refused);
+});
+
 test('names that reach into prototypes and values that nest without end are refused wherever they stand', () => {
   for (const text of ['{"content":{"__proto__":{"admin":true}}}', '{"content":{"a":[{"constructor":{"prototype":{}}}]}}', '{"__proto__":{}}']) assert.throws(() => new Input({ content: 'json?' }, JSON.parse(text)), refused, text);
   const nested = (depth: number): unknown => JSON.parse('{"a":'.repeat(depth) + '1' + '}'.repeat(depth));

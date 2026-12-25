@@ -24,6 +24,7 @@ import { errorFields, type Log } from './log.js';
 import { RESERVED_TENANT, createPlatformLog, reservedScope } from './platform-log.js';
 import { createPlatformMode, type PlatformMode } from './platform-mode.js';
 import { checkRoutes } from './preflight.js';
+import { createSandbox } from './sandbox.js';
 import { makeSigningKeys, openSecrets, parseSigningKeys, readPeppers, readSecret } from './secrets.js';
 import type { OperatorSettings } from './settings.js';
 import { createWebSettings, type WebSettingsStore } from './web-settings.js';
@@ -227,7 +228,7 @@ export async function createModules(input: ModulesInput): Promise<Modules> {
     const mode = createPlatformMode({ storage, ledger: trust.ledger, clock, log });
     const web = createWebSettings({ storage, ledger: trust.ledger, identity, clock, limits: config.limits });
     const runtime = runtimeOf(input, { store, trust, registry, gateway, models, mode, web });
-    const controlPlane = createControlPlane({ storage, platform, trust, signer, identity, policy, packs, registry, overlays, gateway, models, runtime, web, mode, reservedScope, clock, crypto: cryptoRegistry, ...(config.region === undefined ? {} : { region: config.region }) });
+    const controlPlane = createControlPlane({ storage, platform, trust, signer, identity, policy, packs, registry, overlays, gateway, models, runtime, web, mode, sandbox: createSandbox({ packs, clock, defaultTimeoutMs, secretSchemes: config.secrets.schemes }), reservedScope, clock, crypto: cryptoRegistry, ...(config.region === undefined ? {} : { region: config.region }) });
     for (const kind of [...identity.changes.kinds, ...controlPlane.kinds]) policy.approvals.register(kind);
     const refusals = refusalsOf(trust, clock);
     return Object.freeze({ config, settings, clock, store, secrets, outbound, trust, signerKeys: await signer.publicKeys(), identity, identityReads: createIdentityReads(identity), policy, packs, registry, overlays, gateway, models, runtime, mode, web, controlPlane, refusals, failures });

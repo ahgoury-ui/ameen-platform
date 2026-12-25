@@ -15,6 +15,8 @@ interface Two {
   readonly plain: string;
   readonly full: string;
   before: Before;
+  /** As if time went by: one person may only ask so often in a minute. */
+  wait(ms: number): void;
   /** Asks for a bundle by its digest, or for what was in force before, lets a second person approve it, and applies it. The status of that. */
   bring(digest?: string): Promise<number>;
   /** The parts that are not as in this bundle. */
@@ -22,9 +24,12 @@ interface Two {
 }
 
 async function twoStates(t: TestContext): Promise<Two> {
-  const two = { before: () => undefined } as unknown as Two;
+  let ahead = 0;
+  const now = (): number => Date.now() + ahead;
+  const claims = (): Record<string, number> => ({ iat: Math.floor(now() / 1000), exp: Math.floor(now() / 1000) + 600 });
+  const two = { before: () => undefined, wait: (ms: number) => void (ahead += ms) } as unknown as Two;
   const records = new Map<string, string>();
-  const world = await adminWorld(t, { settings: SETTINGS, server: { transport: async () => reply, txt: async (name) => [records.get(name) ?? ''], environment: { 'demo-shop_KEY': 'very-secret-value' }, wrapStore: watched((call, args) => two.before(call, args)) } });
+  const world = await adminWorld(t, { settings: SETTINGS, claims, server: { clock: { now }, transport: async () => reply, txt: async (name) => [records.get(name) ?? ''], environment: { 'demo-shop_KEY': 'very-secret-value' }, wrapStore: watched((call, args) => two.before(call, args)) } });
   const { ok, ask, staff } = world;
   const keep = async (): Promise<string> => (await ok(SHOP, 'demo-admin', '/bundle', { body: { bundle: (await ok(SHOP, 'demo-admin', '/bundle/export', { body: {} })).bundle } })).digest;
   const plain = await keep();
@@ -55,8 +60,12 @@ test('an import that is cut off at any write is completed by asking again, and u
   assert.equal(await bring(plain), 200);
   assert.deepEqual(await differs(plain), ['consent']);
 
-  let written = 0;
-  two.before = (call) => void (WRITES.test(call) && (written += 1));
+  const begins = (call: string, args: readonly any[]): boolean => call === 'events.append' && args[2].some(({ data }: any) => data?.body?.type === 'approval.applying');
+  let [written, counting] = [0, false];
+  two.before = (call, args) => {
+    counting ||= begins(call, args);
+    if (counting && WRITES.test(call)) written += 1;
+  };
   assert.equal(await bring(full), 200);
   two.before = () => undefined;
   assert.deepEqual(await differs(full), []);
@@ -66,7 +75,7 @@ test('an import that is cut off at any write is completed by asking again, and u
     let count = 0;
     let applying = false;
     two.before = (call, args) => {
-      if (call === 'events.append' && args[2].some(({ data }: any) => data?.body?.type === 'approval.applying')) applying = true;
+      applying ||= begins(call, args);
       if (applying && WRITES.test(call) && (count += 1) >= n) throw new Error('the process ended');
     };
     const status = await bring(digest);
@@ -77,8 +86,9 @@ test('an import that is cut off at any write is completed by asking again, and u
   const imports = async (): Promise<string> => (await two.world.ok(SHOP, 'demo-admin', '/bundle/history')).items[0].changeId;
   let known = '';
   const begun = async (): Promise<boolean> => (await imports()) !== known;
-  const step = Math.max(1, Math.floor(written / 60));
-  for (let n = 4; n < written - 12; n += step) {
+  const step = Math.max(1, Math.floor(written / 90));
+  for (let n = 4; n < written - 2; n += step) {
+    two.wait(5_000);
     assert.equal(await bring(plain), 200);
     known = await imports();
     await cutAt(n, full);

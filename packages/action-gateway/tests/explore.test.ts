@@ -87,3 +87,12 @@ test('the tools of a server are listed with a credential only where the connecti
   await made.installConnector(TOOLS);
   assert.deepEqual((await trial(made, { connector: TOOLS, binding: LOOKUP_BY_TOOL })).result, { id: 'o-1', total: '12.00' });
 });
+
+test('a draft that could not be stored is told apart before anybody is asked, and is not stored', async () => {
+  const made = bench();
+  const { check } = made.gateway.explore;
+  check(CONNECTOR, [LOOKUP_BINDING]);
+  check(TOOLS, [LOOKUP_BY_TOOL]);
+  for (const [connector, bindings] of [[{ ...CONNECTOR, credentialRef: 'the-password' }, []], [{ ...CONNECTOR, location: 'https://user:pass@shop.example' }, []], [{ ...CONNECTOR, settings: { operations: { x: { method: 'TRACE', path: '/', access: 'read' } } } }, []], [{ ...TOOLS, settings: { tools: { x: { access: 'read' } } } }, []], [CONNECTOR, [{ ...LOOKUP_BINDING, source: 'pack' }]]] as [unknown, unknown[]][]) assert.throws(() => check(connector, bindings), JSON.stringify([connector, bindings]));
+  assert.deepEqual(await made.as(SHOP, (scope) => made.gateway.connectors.list(scope)), { items: [] });
+});

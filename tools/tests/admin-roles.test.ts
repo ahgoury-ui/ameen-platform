@@ -113,12 +113,15 @@ test('nothing that is replaced as a whole is replaced by somebody who did not se
     '/exchanges': ['demo-security', { audience: 'orders', exchanger: 'token-service', settings: { service: 'main' } }],
     '/models': ['demo-engineer', { settings: { allowedRoutes: '*', budgets: 'unlimited', maxOutputTokens: 100 }, reason: 'shorter answers' }],
   };
+  const { draft, version } = await world.ok(SHOP, 'demo-engineer', '/connect/drafts', { body: { title: 'Orders', pack: 'generic' } });
+  const drafted = `/connect/drafts/${draft.id}`;
   const replacing = world.server.modules.controlPlane.routes.filter(({ method, level, path }) => method === 'PUT' && level === 'tenant' && path !== '/switches').map(({ path }) => path);
-  assert.deepEqual(replacing.sort(), Object.keys(bodies).sort());
-  for (const [path, [who, body]] of Object.entries(bodies)) {
+  assert.deepEqual(replacing.sort(), [...Object.keys(bodies), '/connect/drafts/:id'].sort());
+  const changed = { title: 'Orders again', pack: 'generic', brand: null, notices: {}, connection: null, choices: {} };
+  for (const [path, [who, body]] of [...Object.entries(bodies), [drafted, ['demo-business', { content: changed }]] as const]) {
     const ask = async (version?: number): Promise<number> => (await world.ask(SHOP, who, path, { method: 'PUT', body: { ...body, ...(version === undefined ? {} : { version }) } })).status;
     assert.equal(await ask(), 400, `${path}: without a version`);
-    const { version: seen } = await world.overSeen(SHOP, who, path, body) as { version: number };
+    const { version: seen } = path === drafted ? { version: version as number } : await world.overSeen(SHOP, who, path, body) as { version: number };
     assert.equal(await ask(seen + 1), 409, `${path}: one that is not there`);
     assert.equal(await ask(seen), 200, path);
     assert.equal(await ask(seen), 409, `${path}: the same form sent again after somebody else's`);

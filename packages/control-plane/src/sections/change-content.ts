@@ -9,6 +9,8 @@ import { OVERLAY_KIND } from '@ameen/packs';
 import type { ChangeRequest } from '@ameen/policy';
 import type { Bundles } from '../bundle/import.js';
 import { IMPORT_KIND } from '../bundle/import.js';
+import { CONNECT_KIND } from '../connect/publish.js';
+import type { Connecting } from '../connect/service.js';
 import type { ControlPlaneDeps } from '../deps.js';
 import { CONSENT_KIND, MODELS_KIND, RETENTION_KIND } from '../kinds.js';
 import type { PlatformKinds } from '../platform/kinds.js';
@@ -20,6 +22,7 @@ export type ChangeContent = { readonly wanted: unknown; readonly current: unknow
 export interface ContentSources {
   readonly bundles: Bundles;
   readonly platformKinds: PlatformKinds;
+  readonly connecting: Connecting;
 }
 type Reader = (call: Call, payload: JsonObject) => Promise<ChangeContent | undefined>;
 /** Any one of the permissions with which the thing itself can be read, and what a change of it would do. */
@@ -46,7 +49,7 @@ export async function comparedFor(bundles: Bundles, { scope, holds }: Call, dige
   return (await bundles.compare(scope, digest)).map((one) => ((part) => (part !== undefined && holds(part.reader) ? one : { part: one.part }))(parts.get(one.part)));
 }
 
-function readersOf(deps: ControlPlaneDeps, { bundles, platformKinds }: ContentSources): Readonly<Record<string, Shown>> {
+function readersOf(deps: ControlPlaneDeps, { bundles, platformKinds, connecting }: ContentSources): Readonly<Record<string, Shown>> {
   const { gateway, overlays, identity, policy: { ruleSets }, trust, models } = deps;
   const config = (look: Reader): Shown => ({ reads: ['config.read'], look });
   return {
@@ -65,6 +68,7 @@ function readersOf(deps: ControlPlaneDeps, { bundles, platformKinds }: ContentSo
     [MODELS_KIND]: { reads: ['config.read', 'usage.read'], look: async ({ scope }, payload) => ({ current: (await models.settings.get(scope)).own ?? null, wanted: payload['settings'] ?? null }) },
     // The request holds digests only; each part is shown to whoever may read it.
     [IMPORT_KIND]: config(async (call, payload) => ({ parts: await comparedFor(bundles, call, text(payload, 'bundle')) })),
+    [CONNECT_KIND]: config(async (call, payload) => ({ parts: await connecting.publishing.content(call, payload) })),
     ...Object.fromEntries([ISSUER_CHANGE, HOST_CHANGE, HOST_ASSIGN].map((kind) => [kind, { reads: ['identity.read'], look: ({ scope }, payload) => identityContent(identity, scope, kind, payload) } satisfies Shown])),
     ...Object.fromEntries(Object.entries(platformKinds.contents).map(([kind, { reads, look }]) => [kind, { reads, look: (_call, payload) => look(payload) } satisfies Shown])),
   };

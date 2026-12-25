@@ -59,6 +59,8 @@ export interface Explorer {
   tools(scope: TenantScope, connector: unknown): Promise<ReturnType<typeof readTools>>;
   /** Whether a drafted connection is the one in force: same kind, address, region and credential. */
   inForce(scope: TenantScope, connector: unknown): Promise<boolean>;
+  /** Refuses a connection or a binding that could not be stored as a proposal, without storing it. */
+  check(connector: unknown, bindings: readonly unknown[]): void;
   /** Reads once through a drafted binding. */
   read(scope: TenantScope, input: TrialInput): Promise<Trial>;
 }
@@ -125,6 +127,12 @@ export function createExplorer(deps: Deps, { connectors, adapters, outbound }: E
       return readTools(await adapter.tools(scope, draft));
     },
     inForce: async (scope: TenantScope, connector: unknown) => (await approved(scope, checkConnector(deps, connector))) !== undefined,
+    check(connector: unknown, bindings: readonly unknown[]) {
+      const draft = checkConnector(deps, connector);
+      if (draft.kind === 'mcp') readApprovedTools(draft);
+      else if (draft.kind === 'rest') readOperations(draft);
+      for (const binding of bindings) checkBinding(deps, binding, ['tenant']);
+    },
     read: (scope: TenantScope, input: TrialInput) => tryRead(deps, approved, adapters, scope, input),
   } satisfies Explorer);
 }

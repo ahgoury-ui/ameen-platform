@@ -557,6 +557,23 @@
             "items": {
               "type": "string"
             }
+          },
+          "brand": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "How the tenant presents its assistant, when it says so.",
+            "required": [
+              "name"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "color": {
+                "type": "string",
+                "pattern": "^#[0-9a-f]{6}$"
+              }
+            }
           }
         }
       },

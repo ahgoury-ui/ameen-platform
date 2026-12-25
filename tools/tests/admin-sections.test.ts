@@ -58,6 +58,10 @@ test('the sections of the admin API', async (t) => {
     assert.equal((await ok('demo-admin', '/tenant')).tenant.id, SHOP);
     await put('demo-admin', '/tenant/web', { settings: { origins: ['https://www.demo-shop.example'], timeZone: 'Asia/Riyadh', limits: {} } });
     assert.equal((await ok('demo-admin', '/tenant')).web.timeZone, 'Asia/Riyadh');
+    // What customers see at the top of the chat. It is text and a color, and nothing that could be a style or a mark-up.
+    await put('demo-admin', '/tenant/web', { settings: { origins: ['https://www.demo-shop.example'], timeZone: 'Asia/Riyadh', limits: {}, brand: { name: ' Mira ', color: '#0B5C8A' } } });
+    assert.deepEqual((await world.call(SHOP, '/v1/disclosure', { body: {} })).json.brand, { name: 'Mira', color: '#0b5c8a' });
+    for (const brand of [{ name: '' }, { name: 'a\nb' }, { name: 'x'.repeat(61) }, { name: 'a', color: 'red' }, { name: 'a', color: '#0b5c8a;}' }, { name: 'a', logo: 'x' }, 'a']) assert.equal((await world.ask(SHOP, 'demo-admin', '/tenant/web', { method: 'PUT', body: await world.overSeen(SHOP, 'demo-admin', '/tenant/web', { settings: { origins: [], limits: {}, brand } as JsonObject }) })).status, 400, JSON.stringify(brand));
     await put('demo-admin', '/tenant/access', { anonymousCustomers: false });
     assert.equal((await world.call(SHOP, '/v1/disclosure', { body: {} })).status, 401);
     await put('demo-admin', '/tenant/access', { anonymousCustomers: true });
@@ -314,7 +318,7 @@ test('the sections of the admin API', async (t) => {
   });
 
   await t.test('no route was left out, but for those another test is about', () => {
-    const elsewhere = /^POST \/platform\/tenants\/:id\/(identity|export|erase|restore|ledger\/recovery)$|\/platform\/changes|\/first$/;
+    const elsewhere = /^POST \/platform\/tenants\/:id\/(identity|export|erase|restore|ledger\/recovery)$|\/platform\/changes|\/first$| \/connect\/drafts/;
     const missing = controlPlane.routes.map(({ method, path }) => `${method} ${path}`).filter((one) => !used.has(one) && !elsewhere.test(one));
     assert.deepEqual(missing, []);
   });

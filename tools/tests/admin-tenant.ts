@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { platformScope, tenantScope, type JsonObject, type TenantId } from '@ameen/kernel';
+import { journeys, contentOf } from '../lib/connect-journey.mjs';
+import { deliveriesDocument } from '../lib/demo-systems.mjs';
 import { PLATFORM, type AdminWorld } from './admin-helpers.js';
 import { ROOT } from './server-helpers.js';
 
@@ -12,8 +14,26 @@ const CONNECTION = JSON.parse(readFileSync(join(ROOT, 'packs/generic/connections
 const RULES = JSON.parse(readFileSync(join(ROOT, 'packs/generic/rules.json'), 'utf8')) as JsonObject;
 export type Bundle = JsonObject & { readonly manifest: JsonObject; readonly content: Record<string, any>; readonly signature: JsonObject };
 
+export const DRAFT = 'A draft for the staff alone';
+
+/** A system of the tenant's own, connected with the wizard, and a draft that nobody finished. */
+async function connectOwn({ ok, twoPeople }: AdminWorld): Promise<void> {
+  const admin = (path: string, body: JsonObject, method = 'POST'): Promise<any> => ok(SHOP, 'demo-admin', path, { method, body });
+  await admin('/connect/drafts', { title: DRAFT, pack: 'generic' });
+  const { openapi: { connection, settle } } = journeys('https://93.184.215.14');
+  const { draft: { id }, version } = await admin('/connect/drafts', { title: 'Deliveries', pack: 'generic' });
+  const at = `/connect/drafts/${id}`;
+  const { draft, version: read } = await admin(`${at}/source`, { version, document: JSON.stringify(deliveriesDocument('https://93.184.215.14/deliveries')) });
+  settle(draft.choices);
+  for (const name of ['listDeliveries', 'moveDelivery']) Object.assign(draft.choices[name], { use: true, reviewed: true });
+  const { version: ready, problems } = await admin(at, { version: read, content: { ...contentOf(draft), connection: connection as JsonObject, brand: { name: 'Mira' }, notices: { en: 'We keep this for 30 days.' } } }, 'PUT');
+  assert.deepEqual(problems, []);
+  await twoPeople(SHOP, 'demo-admin', 'demo-admin-2', `${at}/changes`, { version: ready });
+}
+
 /** Something in every part of the configuration, made by the people whose task it is. */
-export async function furnish({ ok, put: replace, twoPeople }: AdminWorld): Promise<void> {
+export async function furnish(world: AdminWorld): Promise<void> {
+  const { ok, put: replace, twoPeople } = world;
   const change = (maker: string, checker: string, path: string, body: JsonObject): Promise<unknown> => twoPeople(SHOP, maker, checker, path, body);
   const put = (who: string, path: string, body: JsonObject): Promise<unknown> => replace(SHOP, who, path, body);
   await put('demo-admin', '/tenant/web', { settings: { origins: ['https://www.demo-shop.example'], timeZone: 'Asia/Riyadh', limits: { customerRequestsPerMinute: 50 } } });
@@ -28,6 +48,7 @@ export async function furnish({ ok, put: replace, twoPeople }: AdminWorld): Prom
   }
   await ok(SHOP, 'demo-engineer', '/bindings/revoke', { body: { id: 'orders.cancel_order' } });
   await change('demo-business', 'demo-risk', '/overlays/changes', { overlay: { format: 1, pack: 'generic', packVersion: '1.0.0', actions: { disable: ['orders.get_invoice'] } } });
+  await connectOwn(world);
   await ok(SHOP, 'demo-risk', '/policies', { body: { content: { ...RULES, version: 'own-1' } } });
   await change('demo-risk', 'demo-admin', '/policies/own-1/changes', {});
   await ok(SHOP, 'demo-privacy', '/consent/versions', { body: { purpose: 'marketing', version: 'v1', texts: { en: 'May we write to you?' } } });
@@ -52,7 +73,7 @@ export async function outAndBack(world: AdminWorld, wait: (ms: number) => void, 
   const { bundle } = (await ok(PLATFORM, 'demo-owner', `/platform/tenants/${SHOP}/export`, { body: {} })) as { bundle: Bundle };
   for (const [part, value] of Object.entries(bundle.content)) assert.ok(Object.keys(value as object).length > 0, `nothing to compare in ${part}`);
   const text = JSON.stringify(bundle);
-  for (const secret of ['very-secret-value', issued.secret, issued.key.id, 'cust-1', 'Secret Street', 'DS-90001']) assert.equal(text.includes(secret), false, secret);
+  for (const secret of ['very-secret-value', issued.secret, issued.key.id, 'cust-1', 'Secret Street', 'DS-90001', DRAFT]) assert.equal(text.includes(secret), false, secret);
 
   // Nothing of it is erased while it is served, nor right after, nor by one person.
   const version = async (): Promise<number> => (await ok(PLATFORM, 'demo-owner', `/platform/tenants/${SHOP}`)).version;
@@ -81,6 +102,10 @@ export async function outAndBack(world: AdminWorld, wait: (ms: number) => void, 
   const session = await world.session(SHOP, customer);
   assert.match((await world.say(SHOP, session, 'track my order DS-90001', { token: customer })).json.text, /packed/);
   assert.equal((await ok(SHOP, 'demo-risk', '/policies')).active.version, 'own-1');
+  const { items } = await ok(SHOP, 'demo-admin', '/actions');
+  assert.ok(JSON.stringify(items).includes('custom.move_delivery'), 'what the tenant connected itself');
+  assert.equal((await world.call(SHOP, '/v1/disclosure', { body: {}, token: customer })).json.brand.name, 'Mira');
+  assert.deepEqual((await ok(SHOP, 'demo-admin', '/connect/drafts')).items, [], 'work in progress leaves no trace');
   assert.equal((await ok(SHOP, 'demo-admin', '/keys')).items.length, 0);
   assert.equal((await identity.roles.assignment(scope, { kind: 'staff', id: 'former-colleague' }))?.status, 'disabled');
   assert.equal((await ok(SHOP, 'demo-auditor', '/audit/verify', { body: {} })).verification.ok, true);

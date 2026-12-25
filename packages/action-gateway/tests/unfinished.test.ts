@@ -51,7 +51,7 @@ test('a write that ended is on no list; one that was cut off is, once it can no 
   assert.equal(await code(settle(made, entry.key)), 'conflict');
   made.clock.advance(3 * 60_000);
   const [found] = await unfinished(made);
-  assert.deepEqual([found?.actionId, found?.reason, found?.sessionId, found?.execution['target']], [REFUND.id, 'interrupted', 'sess-1', 'orders.refundOrder']);
+  assert.deepEqual([found?.actionId, found?.reason, found?.sessionId, found?.execution['target']], [REFUND.id, 'interrupted', 'sess-1', 'rest:orders/refundOrder']);
   assert.equal(JSON.stringify(found).includes('120.00'), false, 'the arguments are not kept with it');
 
   for (const [who, input] of [['a clerk', { principal: staff('staff-desk') }], ['a service', { principal: staff('staff-sara', { kind: 'service' }) }]] as const) assert.equal(await code(settle(made, entry.key, input)), 'forbidden', who);

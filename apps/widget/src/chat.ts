@@ -1,5 +1,5 @@
 /** The conversation: what the customer wrote, what came back, and what they are asked. */
-import { buttonsOf, drawCard, type CardTools } from './cards.js';
+import { buttonsOf, drawCard, remainingText, type CardTools } from './cards.js';
 import { RequestFailed, type Client, type Input } from './client.js';
 import { element, link, webAddress } from './dom.js';
 import { directionOf, textsFor, type Texts } from './texts.js';
@@ -162,12 +162,11 @@ export class Chat {
   #show(reply: Reply): void {
     const { document } = this.#options;
     const tools = this.#tools();
-    const parts: HTMLElement[] = reply.text.split('\n').filter((text) => text.trim() !== '').map((text): HTMLElement => element(document, 'p', { text, attributes: { dir: 'auto' } }));
+    const drawn = reply.ui.map((payload) => ({ payload, card: drawCard(tools, payload, reply.text) }));
+    const text = remainingText(reply.text, drawn.filter(({ card }) => card?.whole).map(({ payload }) => payload.fallbackText));
+    const parts: HTMLElement[] = text.split('\n').filter((line) => line.trim() !== '').map((line): HTMLElement => element(document, 'p', { text: line, attributes: { dir: 'auto' } }));
     const asked = reply.ui.some(({ actions }) => actions?.some(({ kind }) => kind === 'confirm'));
-    for (const payload of reply.ui) {
-      const card = drawCard(tools, payload, reply.text);
-      if (card) parts.push(card);
-    }
+    parts.push(...drawn.flatMap(({ card }) => (card ? [card.element] : [])));
     if (reply.confirmation && !asked) parts.push(...this.#confirmation(reply.confirmation));
     const sources = (reply.citations ?? []).flatMap(({ title, uri }) => {
       const address = webAddress(uri);
@@ -200,7 +199,7 @@ export class Chat {
     const tools: CardTools = { ...this.#tools(), press: ({ kind }) => answer(kind === 'confirm') };
     const actions: Action[] = [{ id: 'confirm', label: this.#texts.confirm, kind: 'confirm' }, { id: 'cancel', label: this.#texts.cancel, kind: 'cancel' }];
     const card = drawCard(tools, { ...summary, actions });
-    return card ? [card] : [];
+    return card ? [card.element] : [];
   }
 
   #problem(error: unknown, again: () => void): void {

@@ -20,7 +20,7 @@ function toolsOf(locale = 'en'): { tools: CardTools; pressed: Action[]; said: st
   const tools: CardTools = { document: asDocument(document), locale, texts: textsFor(locale), press: async (action) => (pressed.push(action), true), say: async (text) => (said.push(text), true) };
   return { tools, pressed, said, document };
 }
-const draw = (tools: CardTools, payload: Partial<Payload>, said?: string): FakeElement => drawCard(tools, { component: 'info_card', version: 1, props: {}, fallbackText: 'in words', ...payload }, said) as unknown as FakeElement;
+const draw = (tools: CardTools, payload: Partial<Payload>, said?: string): FakeElement => drawCard(tools, { component: 'info_card', version: 1, props: {}, fallbackText: 'in words', ...payload }, said)?.element as unknown as FakeElement;
 
 interface Asked {
   readonly path: string;
@@ -89,8 +89,19 @@ test('a card shows its list, the rest of its values, numbers and days in the cus
   const many = draw(tools, { component: 'transactions_list', props: { transactions: Array.from({ length: 11 }, (_, at) => ({ merchant: `M${at}`, amount: at })) } });
   assert.equal(many.all('li').length, 9);
   assert.match(many.textContent, /\+ 3 more$/);
-  const ask = draw(tools, { component: 'transfer_confirmation', props: { actionId: 'pay', title: 'Send money', arguments: { amount: 25, to: 'Sam' } } });
+  const ask = draw(tools, { component: 'transfer_confirmation', props: { actionId: 'pay', title: { en: 'Send money', ar: 'إرسال' }, arguments: { customerId: 'cust-1', amount: 25, to: 'Sam' }, expiresAt: 'x' } });
   assert.equal(ask.textContent, 'Send moneyAmount25ToSam');
+});
+
+test('what a card shows whole is not said twice; what it had to shorten is', async () => {
+  const orders = (count: number) => Array.from({ length: count }, (_, at) => ({ item: `DS-${at}` }));
+  const answer = (count: number) => reply({ text: `Orders\n${count} orders\nAnything else?`, ui: [{ component: 'info_card', version: 1, props: { items: orders(count) }, fallbackText: `Orders\n${count} orders` }] });
+  const { page, write } = await chatOf([stream(['done', answer(2)]), stream(['done', answer(30)])]);
+  await write('my orders');
+  assert.match(page.textContent, /Anything else\?OrdersDS-0DS-1/);
+  assert.doesNotMatch(page.textContent, /2 orders/);
+  await write('all of them');
+  assert.match(page.textContent, /30 orders/);
 });
 
 test('an unknown component or version is told in words, once', () => {

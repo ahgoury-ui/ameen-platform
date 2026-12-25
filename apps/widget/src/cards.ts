@@ -23,6 +23,7 @@ interface Heading {
   readonly ar: string;
 }
 interface Component {
+  /** Used when neither the values nor the words of the answer have one. */
   readonly heading?: Heading;
   /** Names of the value that holds the list, the first that is there. */
   readonly list?: readonly string[];
@@ -36,13 +37,13 @@ interface Component {
 const LABELS = ['label', 'title', 'name', 'item', 'category', 'description', 'merchant'];
 const VALUES = ['amount', 'available', 'balance', 'total', 'value', 'status', 'state', 'due'];
 const HEADINGS = ['title', 'headline', 'question'];
-const HIDDEN = new Set(['actionId', 'action', 'slot', 'type', 'component', 'version']);
+const HIDDEN = new Set(['actionId', 'action', 'slot', 'type', 'component', 'version', 'customerId', 'expiresAt']);
 const MAX_DEPTH = 3;
 const SHOWN = 10;
 
 /** Version 1 of every component. */
 const COMPONENTS: Readonly<Record<string, Component>> = {
-  confirmation: { heading: { en: 'Please check', ar: 'يرجى التحقق' } },
+  confirmation: {},
   info_card: { list: ['items', 'results', 'steps'] },
   slot_input: {},
   slot_select: {},
@@ -72,8 +73,17 @@ export function humanise(name: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
+/** A text given per language, `{ "en": ..., "ar": ... }`, as packs write their titles. */
+function perLanguage(value: Json, locale: string): string | undefined {
+  if (!isObject(value) || typeof value['en'] !== 'string' || !Object.entries(value).every(([key, text]) => /^[a-z]{2}(-[A-Za-z]{2,4})?$/.test(key) && typeof text === 'string')) return undefined;
+  const [language = ''] = locale.toLowerCase().split('-', 1);
+  return String(Object.hasOwn(value, language) ? value[language] : value['en']);
+}
+
 class Drawing {
   readonly #tools: CardTools;
+  /** Whether something was left out for want of room. */
+  shortened = false;
   constructor(tools: CardTools) {
     this.#tools = tools;
   }
@@ -82,7 +92,7 @@ class Drawing {
     const { locale, texts } = this.#tools;
     if (typeof value === 'number') return new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(value);
     if (typeof value === 'boolean') return value ? texts.yes : texts.no;
-    if (typeof value !== 'string') return '';
+    if (typeof value !== 'string') return perLanguage(value, locale) ?? '';
     const day = /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(`${value}T00:00:00Z`) : undefined;
     return day && !Number.isNaN(day.getTime()) ? new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' }).format(day) : value;
   }
@@ -91,8 +101,11 @@ class Drawing {
     const { document, texts } = this.#tools;
     const address = webAddress(value);
     if (address !== undefined) return link(document, address, new URL(address).host, texts.opensNew);
-    if (typeof value !== 'object' || value === null) return element(document, 'span', { text: this.plain(value), attributes: { dir: 'auto' } });
-    if (depth >= MAX_DEPTH) return element(document, 'span', { text: '…' });
+    if (typeof value !== 'object' || value === null || perLanguage(value, this.#tools.locale) !== undefined) return element(document, 'span', { text: this.plain(value), attributes: { dir: 'auto' } });
+    if (depth >= MAX_DEPTH) {
+      this.shortened = true;
+      return element(document, 'span', { text: '…' });
+    }
     return isObject(value) ? this.rows(value, depth + 1) : this.list(value as readonly Json[], {}, depth + 1);
   }
 
@@ -107,6 +120,7 @@ class Drawing {
     const { document, texts } = this.#tools;
     const shown = component.shown ?? SHOWN;
     const lines = items.slice(0, shown).map((item) => element(document, 'li', {}, isObject(item) ? this.#line(item, component, depth) : [this.#cell(item, depth)]));
+    this.shortened ||= items.length > shown;
     if (items.length > shown) lines.push(element(document, 'li', { className: 'more', text: `+ ${this.plain(items.length - shown)} ${texts.more}` }));
     return items.length === 0 ? element(document, 'p', { text: texts.nothing }) : element(document, 'ul', { className: 'list' }, lines);
   }
@@ -124,12 +138,16 @@ class Drawing {
   }
 
   /** The body of a card: its heading, its list, and the rest. The arguments of a request that waits for a yes are its rows. */
-  body(props: JsonObject, component: Component): HTMLElement[] {
+  body({ props, fallbackText }: Payload, component: Component, said: string): HTMLElement[] {
     const { document, locale } = this.#tools;
     const asked = isObject(props['arguments']) ? props['arguments'] : undefined;
     const named = own(props, HEADINGS);
-    const heading = named === undefined ? component.heading?.[locale.toLowerCase().startsWith('ar') ? 'ar' : 'en'] : this.plain(props[named] ?? '');
-    const parts: HTMLElement[] = heading === undefined ? [] : [element(document, 'h3', { text: heading, attributes: { dir: 'auto' } })];
+    // In words, a result is its title and then a line for each value.
+    const [title = '', ...lines] = fallbackText.split('\n');
+    const heading = named === undefined ? lines.length > 0 && title !== '' ? title : component.heading?.[locale.toLowerCase().startsWith('ar') ? 'ar' : 'en'] : this.plain(props[named] ?? '');
+    // A question or a title the answer has in words already is not said twice.
+    const isSaid = named !== undefined && heading !== undefined && said.split('\n').includes(heading);
+    const parts: HTMLElement[] = heading === undefined || isSaid ? [] : [element(document, 'h3', { text: heading, attributes: { dir: 'auto' } })];
     if (asked) return [...parts, this.rows(asked)];
     const listed = (component.list ?? []).find((name) => Array.isArray(props[name]));
     if (listed !== undefined) parts.push(this.list(props[listed] as readonly Json[], component));
@@ -176,18 +194,34 @@ export function buttonsOf(tools: CardTools, actions: readonly Action[]): HTMLEle
   return element(document, 'div', { className: 'buttons' }, parts);
 }
 
-/** Draws one element of an answer. `said` is the text the answer already shows, which is not shown twice. */
-export function drawCard(tools: CardTools, payload: Payload, said = ''): HTMLElement | undefined {
+export interface Card {
+  readonly element: HTMLElement;
+  /** Whether the card shows all that `fallbackText` says, so that the words need not repeat it. */
+  readonly whole: boolean;
+}
+
+/** Draws one element of an answer. `said` is the text of the answer: what it says already is not said twice. */
+export function drawCard(tools: CardTools, payload: Payload, said = ''): Card | undefined {
   const { document } = tools;
   const component = payload.version === 1 && Object.hasOwn(COMPONENTS, payload.component) ? COMPONENTS[payload.component] : undefined;
+  const drawing = new Drawing(tools);
   let body: HTMLElement[] | undefined;
   try {
-    body = component && isObject(payload.props) ? new Drawing(tools).body(payload.props, component) : undefined;
+    body = component && isObject(payload.props) ? drawing.body(payload, component, said) : undefined;
   } catch {
     // What cannot be drawn is told in words.
   }
-  body ??= said.includes(payload.fallbackText) ? [] : [element(document, 'p', { text: payload.fallbackText, attributes: { dir: 'auto' } })];
+  const whole = body !== undefined && body.length > 0 && !drawing.shortened;
+  // A question that is said already needs its buttons only.
+  if (!body || (body.length === 0 && !payload.actions?.length)) body = said.includes(payload.fallbackText) ? [] : [element(document, 'p', { text: payload.fallbackText, attributes: { dir: 'auto' } })];
   if (component && payload.component === 'slot_input') body.push(answerField(tools, payload));
   if (payload.actions && payload.actions.length > 0) body.push(buttonsOf(tools, payload.actions));
-  return body.length === 0 ? undefined : element(document, 'section', { className: component?.warning ? 'card warning' : 'card' }, body);
+  return body.length === 0 ? undefined : { whole, element: element(document, 'section', { className: component?.warning ? 'card warning' : 'card' }, body) };
+}
+
+/** The text of an answer without the lines its cards show whole. */
+export function remainingText(text: string, shown: readonly string[]): string {
+  let left = `\n${text}\n`;
+  for (const words of shown) if (words !== '') left = left.replace(`\n${words}\n`, () => '\n');
+  return left.trim();
 }

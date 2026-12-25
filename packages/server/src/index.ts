@@ -6,6 +6,7 @@
 export { startServer, type PlatformServer, type ServerOptions } from './server.js';
 export { runServer, type RunOptions } from './run.js';
 export { RESERVED_TENANT } from './platform-log.js';
+export { makeSigningKeys } from './secrets.js';
 export { createLog, type Log, type LogFields, type LogLevel } from './log.js';
 export type { Counters } from './monitor.js';
 export type { Modules } from './modules.js';

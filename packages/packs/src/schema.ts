@@ -4,6 +4,7 @@
  * Values are never changed. Why this and not a JSON Schema library: decision 0032.
  */
 import { ErrorCodes, PlatformError, isPlainObject, type JsonValue } from './kernel.js';
+import { judgePattern } from './patterns.js';
 
 export interface Issue {
   /** The file, and the place inside it. */
@@ -13,8 +14,47 @@ export interface Issue {
 
 const MAX_ISSUES = 100;
 
+/** The different patterns of what is checked, and what they cost together. One that stands in several places is looked at, and counted, once. */
+class Patterns {
+  readonly #limit: number;
+  readonly #judged = new Map<string, string | undefined>();
+  #cost = 0;
+
+  constructor(limit: number) {
+    this.#limit = limit;
+  }
+
+  get cost(): number {
+    return this.#cost;
+  }
+
+  take(value: unknown, path: string, issues: Issues): void {
+    // Over the limit it is refused already, and the others are not looked at.
+    if (this.#cost > this.#limit) return;
+    const known = typeof value === 'string' && this.#judged.has(value);
+    const judged = known ? this.#judged.get(value) : judgePattern(value);
+    if (typeof judged === 'string') issues.add(path, judged);
+    if (known) return;
+    if (typeof value === 'string') this.#judged.set(value, typeof judged === 'string' ? judged : undefined);
+    if (typeof judged !== 'number') return;
+    this.#cost += judged;
+    if (this.#cost > this.#limit) issues.add('patterns', `can take too long together (more than ${this.#limit / 1_000_000} ms for one message): use fewer, or smaller repetitions`);
+  }
+}
+
 export class Issues {
   readonly list: Issue[] = [];
+  readonly patterns: Patterns;
+
+  /** `patternLimit`: what the patterns may cost together, in nanoseconds. */
+  constructor(patternLimit = Infinity) {
+    this.patterns = new Patterns(patternLimit);
+  }
+
+  /** Enough was found: nothing more is reported, so nothing more needs to be looked at. */
+  get full(): boolean {
+    return this.list.length >= MAX_ISSUES;
+  }
 
   add(path: string, message: string): void {
     if (this.list.length < MAX_ISSUES) this.list.push({ path, message });
@@ -65,7 +105,7 @@ export const oneOf = <const V extends readonly (string | number | boolean)[]>(va
 export const list = <T>(item: Schema<T>, min: number, max: number): Schema<readonly T[]> =>
   schema((value, path, issues) => {
     if (!Array.isArray(value) || value.length < min || value.length > max) return issues.add(path, `must be a list of ${min} to ${max} items`);
-    value.forEach((entry, index) => item.check(entry, `${path}[${index}]`, issues));
+    for (let index = 0; index < value.length && !issues.full; index += 1) item.check(value[index], `${path}[${index}]`, issues);
   });
 
 /** A closed object. */
@@ -73,6 +113,7 @@ export function object<R extends Fields, O extends Fields = Record<never, never>
   return schema((value, path, issues) => {
     if (!isPlainObject(value)) return issues.add(path, 'must be an object');
     for (const key of Object.keys(value)) {
+      if (issues.full) return;
       const field = Object.hasOwn(required, key) ? required[key] : optional && Object.hasOwn(optional, key) ? optional[key] : undefined;
       if (field) field.check(value[key], `${path}.${key}`, issues);
       else issues.add(`${path}.${key}`, 'unknown key');
@@ -86,8 +127,9 @@ export const record = <T>(key: RegExp, item: Schema<T>, max: number): Schema<Rea
   schema((value, path, issues) => {
     if (!isPlainObject(value)) return issues.add(path, 'must be an object');
     const names = Object.keys(value);
-    if (names.length > max) issues.add(path, `has more than ${max} entries`);
+    if (names.length > max) return issues.add(path, `has more than ${max} entries`);
     for (const name of names) {
+      if (issues.full) return;
       if (!key.test(name) || RESERVED.has(name)) issues.add(`${path}.${name.slice(0, 64)}`, 'is not a usable name');
       else item.check(value[name], `${path}.${name}`, issues);
     }
@@ -98,6 +140,7 @@ export const RESERVED: ReadonlySet<string> = new Set(['__proto__', 'constructor'
 const MAX_DEPTH = 16;
 
 function checkJson(value: unknown, path: string, depth: number, issues: Issues): void {
+  if (issues.full) return;
   if (depth > MAX_DEPTH) return issues.add(path, `nests deeper than ${MAX_DEPTH}`);
   if (Array.isArray(value)) return value.forEach((entry, index) => checkJson(entry, `${path}[${index}]`, depth + 1, issues));
   if (!isPlainObject(value)) {
@@ -125,3 +168,25 @@ export const refine = <T>(first: Schema<T>, also: (value: T, path: string, issue
     first.check(value, path, issues);
     if (issues.list.length === before) also(value as T, path, issues);
   });
+
+/**
+ * Refuses a value that is too large to be looked at, without looking at all of it. The checks
+ * after it compare parts with each other, so what they take depends on how much there is.
+ */
+export function limitSize(value: unknown, what: string, limits: { readonly values: number; readonly chars: number }): void {
+  const waiting: { readonly value: unknown; readonly depth: number }[] = [{ value, depth: 0 }];
+  let [values, chars] = [1, 0];
+  const refused = (): PlatformError => new PlatformError(ErrorCodes.VALIDATION_FAILED, `${what} is too large: it may hold ${limits.values} values and ${limits.chars} characters, and nest ${MAX_DEPTH * 2} deep`);
+  for (let next = waiting.pop(); next; next = waiting.pop()) {
+    const { value: found, depth } = next;
+    if (depth > MAX_DEPTH * 2) throw refused();
+    if (typeof found === 'string') chars += found.length;
+    else if (Array.isArray(found) || isPlainObject(found)) {
+      const names = Array.isArray(found) ? [] : Object.keys(found);
+      values += Array.isArray(found) ? found.length : names.length;
+      for (const name of names) chars += name.length;
+      if (values <= limits.values) for (const inside of Array.isArray(found) ? found : Object.values(found)) waiting.push({ value: inside, depth: depth + 1 });
+    }
+    if (values > limits.values || chars > limits.chars) throw refused();
+  }
+}

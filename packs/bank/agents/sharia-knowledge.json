@@ -22,7 +22,7 @@
       "mudarba",
       "murabaha",
       "wakala",
-      "what is .{0,40}account"
+      "what is .{0,25}account"
     ],
     "weight": 3
   },
@@ -30,7 +30,7 @@
     {
       "id": "rulings-agent",
       "displayName": { "en": "General questions", "ar": "أسئلة عامة" },
-      "routing": { "patterns": ["riba", "halal", "haram", "\\bruling\\b", "fatwa", "permissible", "is .{0,40} (allowed|permitted|halal|haram)", "sharia"], "weight": 3 },
+      "routing": { "patterns": ["riba", "halal", "haram", "\\bruling\\b", "fatwa", "permissible", "is .{0,25} (allowed|permitted|halal|haram)", "sharia"], "weight": 3 },
       "actions": ["sharia-knowledge.search_rulings", "sharia-knowledge.get_fatwa"]
     },
     {
@@ -43,12 +43,12 @@
           "is .{0,15} (product|account|card|finance) .{0,6}(halal|sharia|compliant)",
           "islamic product",
           "sharia compliant",
-          "list .{0,40}islamic",
+          "list .{0,25}islamic",
           "mudaraba",
           "mudarba",
           "murabaha",
           "wakala",
-          "what is .{0,40} (account|product|finance|financing)"
+          "what is .{0,25} (account|product|finance|financing)"
         ],
         "weight": 4
       },

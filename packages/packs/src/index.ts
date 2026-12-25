@@ -15,7 +15,7 @@ export type { HookModule, HookModules, PackHook, PackHookInput } from './hooks.j
 export { checkFiles, createPackLoader } from './loader.js';
 export type { LoadedPack, LoaderOptions, PackLoader } from './loader.js';
 export { OVERLAY_FORMAT, applyOverlay, readOverlay } from './overlay.js';
-export type { Overlay } from './overlay.js';
+export type { Overlay, OverlayLimits } from './overlay.js';
 export { OVERLAYS, OVERLAY_KIND, createOverlays } from './overlay-store.js';
 export type { ActiveOverlay, OverlayChangeKind, OverlayDeps, OverlayProposal, Overlays } from './overlay-store.js';
 export { SECTIONS } from './served.js';
@@ -23,3 +23,4 @@ export type { SectionName } from './served.js';
 export { createPackRegistry } from './registry.js';
 export type { PackRegistry, RegistryOptions } from './registry.js';
 export { patternProblem } from './patterns.js';
+export { PATTERN_TEXT_CHARS } from './pattern-cost.js';

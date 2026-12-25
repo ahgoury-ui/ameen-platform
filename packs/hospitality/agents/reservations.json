@@ -12,7 +12,7 @@
       "id": "availability-agent",
       "displayName": { "en": "Rooms and prices", "ar": "الغرف والأسعار" },
       "routing": {
-        "patterns": ["availab", "do you have .{0,40}room", "any rooms?", "how much (is|for) .{0,40}(room|night|suite)", "rate", "price", "room types?", "suite"],
+        "patterns": ["availab", "do you have .{0,25}room", "any rooms?", "how much (is|for) .{0,25}(room|night|suite)", "rate", "price", "room types?", "suite"],
         "weight": 3
       },
       "actions": ["reservations.check_availability", "reservations.quote_rate", "reservations.list_room_types"]
@@ -20,7 +20,7 @@
     {
       "id": "booking-agent",
       "displayName": { "en": "Booking", "ar": "الحجز" },
-      "routing": { "patterns": ["\\bbook\\b", "make .{0,40}reserv", "reserve", "change .{0,40}(booking|reservation|dates?)", "extend .{0,40}stay", "cancel"], "weight": 3 },
+      "routing": { "patterns": ["\\bbook\\b", "make .{0,25}reserv", "reserve", "change .{0,25}(booking|reservation|dates?)", "extend .{0,25}stay", "cancel"], "weight": 3 },
       "actions": ["reservations.create_booking", "reservations.modify_booking", "reservations.cancel_booking"]
     },
     {
@@ -33,7 +33,7 @@
           "confirmation (number|code)",
           "when (can|do) i check",
           "check[- ]?in time",
-          "what time .{0,40}check[- ]?(in|out)",
+          "what time .{0,25}check[- ]?(in|out)",
           "check[- ]?(in|out) (is|at|from|until|by)",
           "check[- ]?out time"
         ],

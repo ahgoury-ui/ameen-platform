@@ -85,7 +85,7 @@
       "resultMasking": [],
       "dataClassification": "personal",
       "idempotent": false,
-      "routing": { "patterns": ["lost", "left .{0,40}(in|behind)", "forgot .{0,40}(in|at)", "missing", "lost property"], "weight": 4 },
+      "routing": { "patterns": ["lost", "left .{0,25}(in|behind)", "forgot .{0,25}(in|at)", "missing", "lost property"], "weight": 4 },
       "binding": { "target": { "kind": "fixture" }, "approval": { "state": "approved" } },
       "ui": { "component": "confirmation", "version": 1 }
     }

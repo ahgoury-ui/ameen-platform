@@ -114,7 +114,8 @@ export function checkCases(set: EvalSet, names: Names, path: string, issues: Iss
 export function checkSet(set: EvalSet, path: string, issues: Issues): void {
   if (set.threshold <= 0 || set.threshold > 1) issues.add(`${path}.threshold`, 'must be above 0 and at most 1');
   const { baseline, changed = {}, cases } = set;
-  for (const name of Object.keys(changed)) if (!cases.some((found) => found.id === name)) issues.add(`${path}.changed`, `${name} is not a case of the set`);
+  const ids = new Set(cases.map(({ id }) => id));
+  for (const name of Object.keys(changed)) if (!ids.has(name)) issues.add(`${path}.changed`, `${name} is not a case of the set`);
   if (!baseline) return;
   if (baseline.passed > baseline.total) issues.add(`${path}.baseline`, 'passed is more than total');
   const same = cases.filter((found) => !Object.hasOwn(changed, found.id)).length;

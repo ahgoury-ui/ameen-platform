@@ -5,15 +5,17 @@
  * replaces, and is applied only over exactly that. Every step is on the ledger before it counts.
  */
 import {
-  ErrorCodes, PlatformError, canonicalJson, isPlainObject,
+  ErrorCodes, PlatformError, canonicalJson, deepFreeze, isPlainObject,
   type ActorRef, type AuditLedgerPort, type Clock, type CryptoRegistry, type IdentityPort, type JsonObject, type Principal, type StoragePort, type TenantScope,
 } from './kernel.js';
 import type { LoadedPack } from './loader.js';
-import { applyOverlay, readOverlay, type Overlay } from './overlay.js';
+import { applyOverlay, readOverlay, type Overlay, type OverlayLimits } from './overlay.js';
 
 export const OVERLAYS = 'packs.overlays';
 const DRAFTS = 'packs.overlays.drafts';
 export const OVERLAY_KIND = 'pack.overlay.activate';
+/** How many overlays in force are remembered as checked. */
+const REMEMBERED = 256;
 const PROPOSE = 'config.propose';
 const APPROVE = 'config.approve';
 
@@ -45,7 +47,7 @@ export interface Overlays {
   readonly changeKind: OverlayChangeKind;
 }
 
-export interface OverlayDeps {
+export interface OverlayDeps extends OverlayLimits {
   readonly storage: Pick<StoragePort, 'documents'>;
   readonly ledger: Pick<AuditLedgerPort, 'append'>;
   readonly identity: Pick<IdentityPort, 'authorize'>;
@@ -83,7 +85,7 @@ function kitOf(deps: OverlayDeps) {
     const overlay = readOverlay(value);
     const pack = packs.get(overlay.pack);
     if (!pack) throw invalid(`the pack ${overlay.pack} is not loaded`);
-    applyOverlay(pack.content, overlay, new Set(pack.hooks.keys()));
+    applyOverlay(pack.content, overlay, new Set(pack.hooks.keys()), deps);
     return overlay;
   };
   const stored = async (scope: TenantScope, packId: string): Promise<{ readonly version: number; readonly digest: string; readonly value: unknown } | undefined> => {
@@ -118,6 +120,8 @@ export function createOverlays(deps: OverlayDeps): Overlays {
   const { storage, identity } = deps;
   const kit = kitOf(deps);
   const { digestOf, checked, stored, record } = kit;
+  /** By digest, which was compared with the content just before: reading one costs time, and it is asked for on every message. */
+  const read = new Map<string, Overlay>();
 
   return Object.freeze({
     async propose(scope: TenantScope, value: unknown, by: Principal): Promise<OverlayProposal> {
@@ -132,7 +136,14 @@ export function createOverlays(deps: OverlayDeps): Overlays {
     },
     async active(scope: TenantScope, packId: string): Promise<ActiveOverlay | undefined> {
       const found = await stored(scope, packId);
-      return found && { overlay: readOverlay(found.value), digest: found.digest };
+      if (!found) return undefined;
+      let overlay = read.get(found.digest);
+      if (!overlay) {
+        overlay = deepFreeze(readOverlay(found.value));
+        if (read.size >= REMEMBERED) read.clear();
+        read.set(found.digest, overlay);
+      }
+      return { overlay, digest: found.digest };
     },
     changeKind: Object.freeze({
       kind: OVERLAY_KIND,

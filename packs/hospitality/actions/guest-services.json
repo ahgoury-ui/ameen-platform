@@ -16,7 +16,7 @@
       "resultMasking": [],
       "dataClassification": "personal",
       "idempotent": false,
-      "routing": { "patterns": ["towel", "pillow", "blanket", "toiletr", "amenit", "extra .{0,40}(towel|pillow)", "need (more|extra|some)"], "weight": 4 },
+      "routing": { "patterns": ["towel", "pillow", "blanket", "toiletr", "amenit", "extra .{0,25}(towel|pillow)", "need (more|extra|some)"], "weight": 4 },
       "binding": { "target": { "kind": "fixture" }, "approval": { "state": "approved" } },
       "ui": { "component": "confirmation", "version": 1 }
     },
@@ -33,7 +33,7 @@
       "resultMasking": [],
       "dataClassification": "personal",
       "idempotent": false,
-      "routing": { "patterns": ["housekeep", "clean my room", "make up .{0,40}room", "turn ?down", "laundry", "iron"], "weight": 4 },
+      "routing": { "patterns": ["housekeep", "clean my room", "make up .{0,25}room", "turn ?down", "laundry", "iron"], "weight": 4 },
       "binding": { "target": { "kind": "fixture" }, "approval": { "state": "approved" } },
       "ui": { "component": "confirmation", "version": 1 }
     },

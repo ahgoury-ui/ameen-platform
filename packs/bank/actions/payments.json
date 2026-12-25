@@ -42,13 +42,13 @@
       "routing": {
         "patterns": [
           "transfer \\d{1,9}",
-          "transfer .{0,40} to",
-          "send (money|aed|\\d{1,9}).{0,40} to",
+          "transfer .{0,25} to",
+          "send (money|aed|\\d).{0,25} to",
           "send \\d{1,9} to",
           "pay \\d{1,9} to",
-          "pay (aed )?\\d{1,9}.{0,40} to",
+          "pay (aed )?\\d.{0,25} to",
           "pay (money|funds|cash) to",
-          "(want|need|would like|wanna) to (pay|send).{0,40} to",
+          "(want|need|would like|wanna) to (pay|send).{0,25} to",
           "(want|need|would like|wanna) to (pay|send) (aed )?\\d{1,9}"
         ],
         "weight": 4
@@ -58,7 +58,7 @@
       "personalFields": ["beneficiary"],
       "slotHints": {
         "beneficiary": {
-          "patterns": [{ "pattern": "\\bto ([\\p{L}][\\p{L} .]{1,40})$" }, { "pattern": "\\b(?:beneficiary|payee) ([\\p{L}][\\p{L} .]{1,40})$" }],
+          "patterns": [{ "pattern": "\\bto ([^\\d\\s][\\p{L} .]{1,40})$" }, { "pattern": "\\b(?:beneficiary|payee) ([^\\d\\s][\\p{L} .]{1,40})$" }],
           "options": { "action": "payments.list_beneficiaries", "path": "/beneficiaries/*/beneficiary" }
         },
         "amount": { "patterns": [{ "pattern": "(?:aed ?)?(\\d{1,9}(?:\\.\\d{1,2})?)(?: ?aed)?" }] },
@@ -106,7 +106,7 @@
       "resultMasking": [],
       "dataClassification": "financial",
       "idempotent": false,
-      "routing": { "patterns": ["transfer.{0,40}(between|own|my) account", "move .{0,15} between .{0,15} account", "own account transfer"], "weight": 4 },
+      "routing": { "patterns": ["transfer.{0,25}(between|own|my) account", "move .{0,15} between .{0,15} account", "own account transfer"], "weight": 4 },
       "binding": { "target": { "kind": "fixture" }, "approval": { "state": "approved" } },
       "ui": { "component": "transfer_confirmation", "version": 1 },
       "slotHints": {
@@ -169,7 +169,7 @@
       "dataClassification": "financial",
       "idempotent": false,
       "routing": {
-        "patterns": ["international transfer", "transfer.{0,40}abroad", "overseas", "\\bswift\\b", "remittance", "wire money", "send.{0,40}(overseas|abroad|internationally)"],
+        "patterns": ["international transfer", "transfer.{0,25}abroad", "overseas", "\\bswift\\b", "remittance", "wire money", "send.{0,25}(overseas|abroad|internationally)"],
         "weight": 5
       },
       "binding": { "target": { "kind": "fixture" }, "approval": { "state": "approved" } },
@@ -177,7 +177,7 @@
       "personalFields": ["beneficiary"],
       "slotHints": {
         "beneficiary": {
-          "patterns": [{ "pattern": "\\bto ([\\p{L}][\\p{L} .]{1,40})$" }, { "pattern": "\\b(?:beneficiary|payee) ([\\p{L}][\\p{L} .]{1,40})$" }],
+          "patterns": [{ "pattern": "\\bto ([^\\d\\s][\\p{L} .]{1,40})$" }, { "pattern": "\\b(?:beneficiary|payee) ([^\\d\\s][\\p{L} .]{1,40})$" }],
           "options": { "action": "payments.list_beneficiaries", "path": "/beneficiaries/*/beneficiary" }
         },
         "amount": { "patterns": [{ "pattern": "(?:aed ?)?(\\d{1,9}(?:\\.\\d{1,2})?)(?: ?aed)?" }] },
@@ -201,7 +201,7 @@
       "dataClassification": "personal",
       "idempotent": true,
       "routing": {
-        "patterns": ["list .{0,40}benefici", "my benefici", "show .{0,40}benefici", "show .{0,40}(payee|beneficiar)", "beneficiaries", "beneficiearies", "who can i (send|transfer)"],
+        "patterns": ["list .{0,25}benefici", "my benefici", "show .{0,25}benefici", "show .{0,25}(payee|beneficiar)", "beneficiaries", "beneficiearies", "who can i (send|transfer)"],
         "weight": 4
       },
       "binding": { "target": { "kind": "fixture" } },
@@ -247,7 +247,7 @@
       "resultMasking": [],
       "dataClassification": "personal",
       "idempotent": false,
-      "routing": { "patterns": ["add .{0,40}beneficiar", "new beneficiar", "add .{0,40}payee", "register .{0,40}(payee|beneficiar)"], "weight": 4 },
+      "routing": { "patterns": ["add .{0,25}beneficiar", "new beneficiar", "add .{0,25}payee", "register .{0,25}(payee|beneficiar)"], "weight": 4 },
       "binding": { "target": { "kind": "fixture" }, "approval": { "state": "approved" } },
       "ui": { "component": "confirmation", "version": 1 },
       "personalFields": ["iban", "beneficiary"],
@@ -276,13 +276,13 @@
       "resultMasking": [],
       "dataClassification": "personal",
       "idempotent": false,
-      "routing": { "patterns": ["delete .{0,40}beneficiar", "remove .{0,40}(payee|beneficiar)"], "weight": 4 },
+      "routing": { "patterns": ["delete .{0,25}beneficiar", "remove .{0,25}(payee|beneficiar)"], "weight": 4 },
       "binding": { "target": { "kind": "fixture" }, "approval": { "state": "approved" } },
       "ui": { "component": "confirmation", "version": 1 },
       "personalFields": ["beneficiary"],
       "slotHints": {
         "beneficiary": {
-          "patterns": [{ "pattern": "\\bto ([\\p{L}][\\p{L} .]{1,40})$" }, { "pattern": "\\b(?:beneficiary|payee) ([\\p{L}][\\p{L} .]{1,40})$" }],
+          "patterns": [{ "pattern": "\\bto ([^\\d\\s][\\p{L} .]{1,40})$" }, { "pattern": "\\b(?:beneficiary|payee) ([^\\d\\s][\\p{L} .]{1,40})$" }],
           "options": { "action": "payments.list_beneficiaries", "path": "/beneficiaries/*/beneficiary" }
         }
       }
@@ -300,7 +300,7 @@
       "resultMasking": [],
       "dataClassification": "personal",
       "idempotent": true,
-      "routing": { "patterns": ["list .{0,40}biller", "my bills", "billers", "registered bills", "what bills", "utilities", "which utilities"], "weight": 4 },
+      "routing": { "patterns": ["list .{0,25}biller", "my bills", "billers", "registered bills", "what bills", "utilities", "which utilities"], "weight": 4 },
       "binding": { "target": { "kind": "fixture" } },
       "ui": { "component": "bill_payment_options", "version": 1 }
     },
@@ -343,7 +343,7 @@
       "dataClassification": "financial",
       "idempotent": false,
       "routing": {
-        "patterns": ["pay .{0,40}bill", "pay demo water", "pay .{0,40}(demo telecom|demo toll)", "settle .{0,40}bill", "pay my .{0,40}bill", "credit card bill", "card bill"],
+        "patterns": ["pay .{0,25}bill", "pay demo water", "pay .{0,25}(demo telecom|demo toll)", "settle .{0,25}bill", "pay my .{0,25}bill", "credit card bill", "card bill"],
         "weight": 5
       },
       "binding": { "target": { "kind": "fixture" }, "approval": { "state": "approved" } },

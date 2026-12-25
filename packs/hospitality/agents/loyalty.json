@@ -14,7 +14,7 @@
     {
       "id": "redemption-agent",
       "displayName": { "en": "Rewards", "ar": "المكافآت" },
-      "routing": { "patterns": ["redeem", "use my points", "spend .{0,40}points", "free night"], "weight": 3 },
+      "routing": { "patterns": ["redeem", "use my points", "spend .{0,25}points", "free night"], "weight": 3 },
       "actions": ["loyalty.redeem_points"]
     }
   ]

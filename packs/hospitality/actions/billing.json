@@ -78,7 +78,7 @@
       "resultMasking": [],
       "dataClassification": "personal",
       "idempotent": false,
-      "routing": { "patterns": ["invoice", "receipt", "tax invoice", "email .{0,40}(bill|invoice)"], "weight": 4 },
+      "routing": { "patterns": ["invoice", "receipt", "tax invoice", "email .{0,25}(bill|invoice)"], "weight": 4 },
       "binding": { "target": { "kind": "fixture" }, "approval": { "state": "approved" } },
       "ui": { "component": "confirmation", "version": 1 },
       "slotHints": { "booking": { "patterns": [{ "pattern": "\\b(dh-\\d{4,8})\\b" }], "options": { "action": "reservations.list_my_stays", "path": "/stays/*/booking" } } }
@@ -106,7 +106,7 @@
       "resultMasking": [],
       "dataClassification": "personal",
       "idempotent": false,
-      "routing": { "patterns": ["express check[- ]?out", "check ?out now", "settle .{0,40}(bill|folio)", "pay .{0,40}bill"], "weight": 4 },
+      "routing": { "patterns": ["express check[- ]?out", "check ?out now", "settle .{0,25}(bill|folio)", "pay .{0,25}bill"], "weight": 4 },
       "binding": { "target": { "kind": "fixture" }, "approval": { "state": "approved" } },
       "ui": { "component": "confirmation", "version": 1 },
       "slotHints": { "booking": { "patterns": [{ "pattern": "\\b(dh-\\d{4,8})\\b" }], "options": { "action": "reservations.list_my_stays", "path": "/stays/*/booking" } } }

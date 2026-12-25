@@ -39,7 +39,7 @@
       "resultMasking": [],
       "dataClassification": "public",
       "idempotent": true,
-      "routing": { "patterns": ["availab", "do you have .{0,40}room", "any rooms?", "free rooms?"], "weight": 4 },
+      "routing": { "patterns": ["availab", "do you have .{0,25}room", "any rooms?", "free rooms?"], "weight": 4 },
       "binding": { "target": { "kind": "fixture" } },
       "ui": { "component": "offers_showcase", "version": 1 },
       "slotHints": {
@@ -84,7 +84,7 @@
       "resultMasking": [],
       "dataClassification": "public",
       "idempotent": true,
-      "routing": { "patterns": ["how much", "rate", "price", "cost .{0,40}(night|room|suite)"], "weight": 4 },
+      "routing": { "patterns": ["how much", "rate", "price", "cost .{0,25}(night|room|suite)"], "weight": 4 },
       "binding": { "target": { "kind": "fixture" } },
       "ui": { "component": "info_card", "version": 1 },
       "slotHints": {
@@ -165,7 +165,7 @@
       "resultMasking": [],
       "dataClassification": "personal",
       "idempotent": false,
-      "routing": { "patterns": ["\\bbook\\b", "make .{0,40}reserv", "reserve .{0,40}room", "i('d| would) like to (book|reserve)"], "weight": 4 },
+      "routing": { "patterns": ["\\bbook\\b", "make .{0,25}reserv", "reserve .{0,25}room", "i('d| would) like to (book|reserve)"], "weight": 4 },
       "binding": { "target": { "kind": "fixture" }, "approval": { "state": "approved" } },
       "ui": { "component": "confirmation", "version": 1 },
       "slotHints": {
@@ -219,7 +219,7 @@
       "resultMasking": [],
       "dataClassification": "personal",
       "idempotent": false,
-      "routing": { "patterns": ["change .{0,40}(booking|reservation|dates?)", "extend .{0,40}stay", "add .{0,40}night", "move .{0,40}(booking|reservation)"], "weight": 4 },
+      "routing": { "patterns": ["change .{0,25}(booking|reservation|dates?)", "extend .{0,25}stay", "add .{0,25}night", "move .{0,25}(booking|reservation)"], "weight": 4 },
       "binding": { "target": { "kind": "fixture" }, "approval": { "state": "approved" } },
       "ui": { "component": "confirmation", "version": 1 },
       "slotHints": {
@@ -316,7 +316,7 @@
       "routing": {
         "patterns": [
           "check[- ]?in time",
-          "what time .{0,40}check[- ]?(in|out)",
+          "what time .{0,25}check[- ]?(in|out)",
           "check[- ]?(in|out) (is|at|from|until|by)",
           "check[- ]?out time",
           "when (can|do) i check",

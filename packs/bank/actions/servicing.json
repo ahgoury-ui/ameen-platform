@@ -17,7 +17,7 @@
       "dataClassification": "personal",
       "idempotent": false,
       "routing": {
-        "patterns": ["raise .{0,40}(complaint|ticket)", "create .{0,40}ticket", "file .{0,40}complaint", "i want to complain", "log .{0,40}(issue|complaint)"],
+        "patterns": ["raise .{0,25}(complaint|ticket)", "create .{0,25}ticket", "file .{0,25}complaint", "i want to complain", "log .{0,25}(issue|complaint)"],
         "weight": 4
       },
       "binding": { "target": { "kind": "fixture" }, "approval": { "state": "approved" } },
@@ -52,7 +52,7 @@
       "resultMasking": [],
       "dataClassification": "personal",
       "idempotent": true,
-      "routing": { "patterns": ["ticket status", "case status", "status of my .{0,40}(ticket|complaint|case)", "complaint status"], "weight": 4 },
+      "routing": { "patterns": ["ticket status", "case status", "status of my .{0,25}(ticket|complaint|case)", "complaint status"], "weight": 4 },
       "binding": { "target": { "kind": "fixture" } },
       "ui": { "component": "info_card", "version": 1 }
     },
@@ -69,7 +69,7 @@
       "resultMasking": [],
       "dataClassification": "personal",
       "idempotent": true,
-      "routing": { "patterns": ["list .{0,40}(complaint|ticket)", "my complaints", "my tickets", "all my .{0,40}(complaint|case)"], "weight": 4 },
+      "routing": { "patterns": ["list .{0,25}(complaint|ticket)", "my complaints", "my tickets", "all my .{0,25}(complaint|case)"], "weight": 4 },
       "binding": { "target": { "kind": "fixture" } },
       "ui": { "component": "info_card", "version": 1 }
     },
@@ -128,7 +128,7 @@
       "resultMasking": [],
       "dataClassification": "financial",
       "idempotent": true,
-      "routing": { "patterns": ["calculate .{0,40}zakat", "how much zakat", "my zakat", "zakat due", "\\bzakat\\b"], "weight": 4 },
+      "routing": { "patterns": ["calculate .{0,25}zakat", "how much zakat", "my zakat", "zakat due", "\\bzakat\\b"], "weight": 4 },
       "binding": { "target": { "kind": "pack", "ref": "zakat-estimate" } },
       "ui": { "component": "zakat_summary", "version": 1 },
       "slotHints": {
@@ -166,7 +166,7 @@
       "resultMasking": [{ "path": "/phone", "strategy": "partial", "keepLast": 3 }, { "path": "/email", "strategy": "partial", "keepLast": 8 }],
       "dataClassification": "personal",
       "idempotent": true,
-      "routing": { "patterns": ["my profile", "profile", "my (email|phone|contact|address)", "show .{0,40}profile", "what.{0,40}my (email|phone)"], "weight": 3 },
+      "routing": { "patterns": ["my profile", "profile", "my (email|phone|contact|address)", "show .{0,25}profile", "what.{0,25}my (email|phone)"], "weight": 3 },
       "binding": { "target": { "kind": "fixture" } },
       "ui": { "component": "info_card", "version": 1 },
       "personalFields": ["fullName"]
@@ -202,7 +202,7 @@
       "resultMasking": [],
       "dataClassification": "personal",
       "idempotent": false,
-      "routing": { "patterns": ["update .{0,40}(contact|email|phone|address)", "change my (email|phone|address|number)", "new (email|phone|address)"], "weight": 4 },
+      "routing": { "patterns": ["update .{0,25}(contact|email|phone|address)", "change my (email|phone|address|number)", "new (email|phone|address)"], "weight": 4 },
       "binding": { "target": { "kind": "fixture" }, "approval": { "state": "approved" } },
       "ui": { "component": "confirmation", "version": 1 },
       "personalFields": ["newValue"],

@@ -24,7 +24,16 @@ export const pointer = (options: { readonly wildcard?: boolean; readonly root?: 
 
 /** Whether a template is one the gateway takes: every placeholder is closed and is a pointer. */
 export function isTemplate(template: string): boolean {
-  const outside = template.replace(/\{\{(.+?)\}\}/gs, (whole, inside: string) => ((tokensOf(inside)?.length ?? 0) > 0 ? '' : whole));
+  let outside = '';
+  let from = 0;
+  // Read once from left to right: a search that starts again at every `{{` would take long on many of them.
+  for (let open = template.indexOf('{{'); open >= 0; open = template.indexOf('{{', from)) {
+    const close = template.indexOf('}}', open + 3);
+    if (close < 0 || (tokensOf(template.slice(open + 2, close))?.length ?? 0) === 0) return false;
+    outside += template.slice(from, open);
+    from = close + 2;
+  }
+  outside += template.slice(from);
   return !outside.includes('{{') && !outside.includes('}}');
 }
 

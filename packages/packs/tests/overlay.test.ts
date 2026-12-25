@@ -86,6 +86,25 @@ const LOOSER: readonly [string, object][] = [
 ];
 for (const [title, rest] of LOOSER) test(`an overlay cannot have ${title}`, () => assert.throws(() => apply(rest), codeOf('validation_failed')));
 
+test('a time limit is compared with the one the gateway really gives, and refused when that is not known', async () => {
+  const limit = (action: string, timeoutMs: number): Overlay => over(change(action, { timeoutMs }));
+  const timeOf = (action: string, timeoutMs: number, defaultTimeoutMs?: number): number => actionOf(applyOverlay(pack.content, limit(action, timeoutMs), HOOK_NAMES, defaultTimeoutMs === undefined ? {} : { defaultTimeoutMs }), action).timeoutMs;
+  // The pack names no time for this one.
+  assert.equal(timeOf('orders.track', 3000, 3000), 3000);
+  assert.throws(() => timeOf('orders.track', 3001, 3000), codeOf('validation_failed', /the time limit would loosen/));
+  assert.throws(() => timeOf('orders.track', 100), codeOf('validation_failed', /the usual one is not known/));
+  // For this one it does, and that counts whatever the gateway gives the others.
+  assert.equal(timeOf('orders.advise', 5000), 5000);
+  assert.throws(() => timeOf('orders.advise', 5001, 60_000), codeOf('validation_failed', /the time limit would loosen/));
+
+  // The same where overlays are proposed.
+  const { store, ledger, overlays } = world();
+  await assert.rejects(overlays.propose(ALPHA, limit('orders.track', 3000), alice), codeOf('validation_failed', /not known/));
+  const told = createOverlays({ storage: store, ledger, identity: IDENTITY as never, packs: [pack], clock: CLOCK, crypto: cryptoRegistry, defaultTimeoutMs: 3000 });
+  await assert.rejects(told.propose(ALPHA, limit('orders.track', 10_000), alice), codeOf('validation_failed', /would loosen/));
+  await told.propose(ALPHA, limit('orders.track', 3000), alice);
+});
+
 test('an agent of a pack with a lower ceiling cannot be raised', () => {
   const tree = samplePack();
   tree['pack.json'].autonomy.ceiling = 'L3';
@@ -136,6 +155,9 @@ test('proposing changes nothing; the approved change does, for this tenant only,
   await activate(ALPHA, payload);
   assert.deepEqual((await overlays.active(ALPHA, 'shop'))?.overlay, TIGHTER);
   assert.equal(await overlays.active(BETA, 'shop'), undefined);
+  // It is asked for on every message, and checked once.
+  assert.equal((await overlays.active(ALPHA, 'shop'))?.overlay, (await overlays.active(ALPHA, 'shop'))?.overlay);
+  assert.ok(Object.isFrozen((await overlays.active(ALPHA, 'shop'))?.overlay.actions));
   assert.deepEqual(ledger.entries.map(({ tenant, entry }) => [tenant, entry.type]), [['demo-shop', 'pack.overlay.proposed'], ['demo-shop', 'pack.overlay.activated']]);
 });
 

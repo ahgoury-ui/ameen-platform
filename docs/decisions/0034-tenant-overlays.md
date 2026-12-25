@@ -7,6 +7,8 @@ An overlay is one tenant's JSON document over one pack. The pack's files are nev
 - **It can add:** actions (named `custom.…`, which the loader refuses in a pack), routing rules, patterns, masks, personal fields, disclosures.
 - **It can make stricter:** ceilings, lowest strategy level, risk tier, confirmation, time limits, bounds, values and patterns of slots, retention. It can disable actions.
 - **It cannot loosen.** Most loosening cannot be written in the format. The rest is compared with the pack and refused.
+- **Time limits** are compared with the pack's, and where the pack names none with the gateway's `defaultTimeoutMs`, which the server passes. When it is not passed, an overlay cannot set a time for such an action.
+- **Size and patterns** are limited before anything is compared: 10,000 values, 250,000 characters, and 6 ms of pattern time (decision 0033).
 - **It cannot reword.** The title and the description of a pack's action and the questions of its slots stay as they are: a customer who confirms and a model that chooses go by them. Its own `custom.…` actions say what it wants.
 - **Retention** can only be set for the kinds of record the pack has a term for. Records of what was done (`ledger`, `consent`, `requests`) may be kept longer only; the others shorter only.
 - Rules a pack marks `locked` come first; a tenant's rules come next, then the other rules of the pack.

@@ -47,7 +47,7 @@
       "resultMasking": [],
       "dataClassification": "public",
       "idempotent": true,
-      "routing": { "patterns": ["investor relations", "financial results", "net profit", "earnings", "quarterly", "annual report", "how much .{0,40} profit"], "weight": 5 },
+      "routing": { "patterns": ["investor relations", "financial results", "net profit", "earnings", "quarterly", "annual report", "how much .{0,25} profit"], "weight": 5 },
       "binding": { "target": { "kind": "fixture" } },
       "ui": { "component": "info_card", "version": 1 }
     },

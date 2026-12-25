@@ -6,7 +6,6 @@ import { autonomyRank, isPlainObject, type JsonValue } from './kernel.js';
 import type { PackContent } from './content.js';
 import { checkCases, checkSet, type Names } from './evals.js';
 import { ADDED_PREFIX, type ActionDoc, type ConnectionDoc, type SlotDoc } from './format.js';
-import { MAX_TOTAL_COST, patternCost } from './patterns.js';
 import { covers, meets, tokensOf, valuesAt, walkFields, type Path } from './pointer.js';
 import type { Issues } from './schema.js';
 import { checkWorkflows } from './workflows.js';
@@ -82,7 +81,8 @@ function checkAction(content: PackContent, action: ActionDoc, issues: Issues): v
   // Without a slot that the gateway fills, nothing says whose data it is, or a model would.
   if (action.dataClassification !== PUBLIC && !action.slots.some(({ bind }) => bind === 'customer.id')) issues.add(action.id, `is about a customer (dataClassification is not ${PUBLIC}) and has no slot bound to customer.id`);
   const { personalFields = [], plainFields = [], ui } = action;
-  for (const name of plainFields) if (personalFields.some((other) => plain(other) === plain(name))) issues.add(action.id, `${name} is called personal and plain`);
+  const personal = new Set(personalFields.map(plain));
+  for (const name of plainFields) if (personal.has(plain(name))) issues.add(action.id, `${name} is called personal and plain`);
   if (ui && !content.manifest.components?.some(({ id, version }) => id === ui.component && version === ui.version)) issues.add(`${action.id} ui`, `${ui.component} ${ui.version} is not a component the pack declares`);
 }
 
@@ -140,19 +140,6 @@ function checkOptions(actions: ReadonlyMap<string, ActionDoc>, issues: Issues): 
       if (source && (source.access !== 'read' || source.slots.some((slot) => slot.required && !slot.bind))) issues.add(`${action.id} slotHints ${name}`, `takes its choices from ${source.id}, which is not a read that needs no answer`);
     }
   }
-}
-
-/** What the runtime may have to try on one text, all of it together. */
-function checkPatterns(content: PackContent, issues: Issues): void {
-  const hints = (parts: readonly { readonly routing?: { readonly patterns: readonly string[] } | undefined }[]): readonly string[] => parts.flatMap(({ routing }) => routing?.patterns ?? []);
-  const slots = [...content.actions.flatMap((action) => action.slots), ...content.workflows.flatMap(({ steps }) => steps.flatMap((step) => step.slots ?? []))];
-  const all = [
-    ...hints(content.agents), ...hints(content.agents.flatMap(({ subAgents }) => subAgents)), ...hints(content.actions),
-    ...content.actions.flatMap(({ slotHints }) => Object.values(slotHints ?? {}).flatMap((hint) => (hint.patterns ?? []).map((found) => found.pattern))),
-    ...slots.flatMap((slot) => slot.pattern ?? []), ...content.routing.flatMap((rule) => [...rule.all, ...(rule.none ?? [])]), ...content.workflows.flatMap((flow) => flow.patterns ?? []),
-  ];
-  const cost = all.reduce((sum, source) => sum + patternCost(source), 0);
-  if (cost > MAX_TOTAL_COST) issues.add('patterns', `can take too long together (${cost} of ${MAX_TOTAL_COST}): use fewer, or smaller repetitions`);
 }
 
 /**
@@ -229,7 +216,6 @@ export function checkReferences(content: PackContent, options: CheckOptions, iss
   checkAgents(content, actions, options.shipped, issues);
   checkRouting(content, names, issues);
   checkOptions(actions, issues);
-  checkPatterns(content, issues);
   checkConnections(content, actions, issues);
   checkWorkflows(content, actions, issues);
   if (!options.shipped) return;

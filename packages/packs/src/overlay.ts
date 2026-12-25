@@ -7,11 +7,12 @@
 import { autonomyRank, deepFreeze, RISK_TIERS } from './kernel.js';
 import type { PackContent } from './content.js';
 import { ADDED_PREFIX, action as actionSchema, disclosures, id, masks, retentionRules, routingRule, type ActionDoc, type AgentDoc, type RoutingRule, type SlotDoc } from './format.js';
-import { pattern } from './patterns.js';
+import { MAX_OVERLAY_COST, pattern } from './patterns.js';
 import { checkReferences } from './references.js';
-import { Issues, integer, list, number, object, oneOf, record, refine, text, type Infer } from './schema.js';
+import { Issues, integer, limitSize, list, number, object, oneOf, record, refine, text, type Infer } from './schema.js';
 
 export const OVERLAY_FORMAT = 1;
+const SIZE = { values: 10_000, chars: 250_000 };
 
 const level = oneOf(['L0', 'L1', 'L2', 'L3']);
 const ACTION = /^[a-z][a-z0-9-]{0,47}\.[a-z][a-z0-9_]{0,63}$/;
@@ -44,8 +45,14 @@ export type Overlay = Infer<typeof overlayFile>;
 type ActionChange = Infer<typeof actionChange>;
 type SlotChange = Infer<typeof slotChange>;
 
-/** What the action gateway gives an action that names no time limit (its `defaultTimeoutMs`). */
-const DEFAULT_TIMEOUT_MS = 10_000;
+/** What an overlay is compared with, beside the pack. */
+export interface OverlayLimits {
+  /**
+   * The action gateway's `limits.defaultTimeoutMs`: the time an action has for which the pack
+   * names none. Without it an overlay cannot name a time for such an action.
+   */
+  readonly defaultTimeoutMs?: number;
+}
 const CONFIRMATIONS = ['never', 'policy', 'always'] as const;
 /** Records that show what was done: a tenant may keep them longer, never shorter. Everything else may only be kept for a shorter time. */
 const EVIDENCE: ReadonlySet<string> = new Set(['ledger', 'consent', 'requests']);
@@ -66,14 +73,16 @@ function changeSlot(slot: SlotDoc, change: SlotChange, at: string, issues: Issue
   return { ...slot, ...change };
 }
 
-function changeAction(action: ActionDoc, change: ActionChange, issues: Issues): ActionDoc {
+function changeAction(action: ActionDoc, change: ActionChange, limits: OverlayLimits, issues: Issues): ActionDoc {
   const at = `overlay ${action.id}`;
   const { addMasks = [], addPersonalFields = [], addPatterns = [], slots = {}, ...plain } = change;
   stricter(change.riskTier === undefined || tierRank(change.riskTier) >= tierRank(action.riskTier), at, 'the risk tier', issues);
   stricter(change.confirmation === undefined || CONFIRMATIONS.indexOf(change.confirmation) >= CONFIRMATIONS.indexOf(action.confirmation), at, 'the confirmation', issues);
   stricter(change.minStrategyLevel === undefined || autonomyRank(change.minStrategyLevel) >= autonomyRank(action.minStrategyLevel), at, 'the lowest strategy level', issues);
   stricter(change.maxAutonomy === undefined || autonomyRank(change.maxAutonomy) <= autonomyRank(action.maxAutonomy), at, 'the highest strategy level', issues);
-  stricter(change.timeoutMs === undefined || change.timeoutMs <= (action.timeoutMs ?? DEFAULT_TIMEOUT_MS), at, 'the time limit', issues);
+  const time = action.timeoutMs ?? limits.defaultTimeoutMs;
+  if (change.timeoutMs !== undefined && time === undefined) issues.add(at, 'has no time limit in the pack, and the usual one is not known here: a time limit cannot be compared');
+  stricter(change.timeoutMs === undefined || time === undefined || change.timeoutMs <= time, at, 'the time limit', issues);
   for (const name of Object.keys(slots)) if (!action.slots.some((slot) => slot.name === name)) issues.add(at, `${name} is not a slot of the action`);
   const next = action.slots.map((slot) => (Object.hasOwn(slots, slot.name) ? changeSlot(slot, slots[slot.name] as SlotChange, `${at} slot ${slot.name}`, issues) : slot));
   const hints = Object.entries(action.slotHints ?? {}).map(([name, hint]) => {
@@ -141,23 +150,24 @@ function checkNames(content: PackContent, overlay: Overlay, issues: Issues): voi
   stricter(overlay.ceiling === undefined || autonomyRank(overlay.ceiling) <= autonomyRank(content.manifest.autonomy.ceiling), 'overlay ceiling', 'it', issues);
 }
 
-/** Checks the form of an overlay. `validation_failed` for anything that is not one. */
+/** Checks the form of an overlay, and what its patterns may cost. `validation_failed` for anything that is not one. */
 export function readOverlay(value: unknown): Overlay {
-  const issues = new Issues();
+  limitSize(value, 'the overlay', SIZE);
+  const issues = new Issues(MAX_OVERLAY_COST);
   overlayFile.check(value, 'overlay', issues);
   issues.refuse('the overlay');
   return value as Overlay;
 }
 
 /** The pack with the tenant's overlay over it, checked as a whole. The pack is not changed. */
-export function applyOverlay(content: PackContent, overlay: Overlay, hooks: ReadonlySet<string>): PackContent {
+export function applyOverlay(content: PackContent, overlay: Overlay, hooks: ReadonlySet<string>, limits: OverlayLimits = {}): PackContent {
   const issues = new Issues();
   const { manifest } = content;
   if (overlay.pack !== manifest.id) issues.add('overlay.pack', `is ${overlay.pack}, and this is ${manifest.id}`);
   checkNames(content, overlay, issues);
   const rest = withoutActions(content, new Set(overlay.actions?.disable));
   const change = overlay.actions?.change ?? {};
-  const actions = rest.actions.map((action) => (Object.hasOwn(change, action.id) ? changeAction(action, change[action.id] as ActionChange, issues) : action));
+  const actions = rest.actions.map((action) => (Object.hasOwn(change, action.id) ? changeAction(action, change[action.id] as ActionChange, limits, issues) : action));
   // The pack's locked rules first, then the tenant's, then the rest of the pack's.
   const routing = [...rest.routing.filter(({ locked }) => locked), ...(overlay.routing ?? []), ...rest.routing.filter(({ locked }) => !locked)];
   const merged: PackContent = {

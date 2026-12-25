@@ -13,7 +13,7 @@
       "resultMasking": [{ "path": "/cards/*/cardNumber", "strategy": "partial", "keepLast": 4 }],
       "dataClassification": "personal",
       "idempotent": true,
-      "routing": { "patterns": ["list .{0,40}card", "my cards", "show .{0,40}card", "which cards", "what cards do i"], "weight": 4 },
+      "routing": { "patterns": ["list .{0,25}card", "my cards", "show .{0,25}card", "which cards", "what cards do i"], "weight": 4 },
       "binding": { "target": { "kind": "fixture" } },
       "ui": { "component": "card_control_panel", "version": 1 }
     },
@@ -59,15 +59,15 @@
       "idempotent": true,
       "routing": {
         "patterns": [
-          "recommend .{0,40}card",
-          "advise .{0,40}card",
-          "advice .{0,40}card",
+          "recommend .{0,25}card",
+          "advise .{0,25}card",
+          "advice .{0,25}card",
           "which card",
           "best card",
           "card for travel",
-          "travel .{0,40}card",
-          "card .{0,40}miles",
-          "suitable .{0,40}card"
+          "travel .{0,25}card",
+          "card .{0,25}miles",
+          "suitable .{0,25}card"
         ],
         "weight": 5
       },
@@ -97,7 +97,7 @@
       "resultMasking": [],
       "dataClassification": "personal",
       "idempotent": false,
-      "routing": { "patterns": ["freeze .{0,40}card", "\\bfreeze\\b", "block my card", "lock .{0,40}card"], "weight": 4 },
+      "routing": { "patterns": ["freeze .{0,25}card", "\\bfreeze\\b", "block my card", "lock .{0,25}card"], "weight": 4 },
       "binding": { "target": { "kind": "fixture" }, "approval": { "state": "approved" } },
       "ui": { "component": "card_control_panel", "version": 1 },
       "slotHints": { "card": { "options": { "action": "cards.list_cards", "path": "/cards/*/label" } } }
@@ -124,7 +124,7 @@
       "resultMasking": [],
       "dataClassification": "personal",
       "idempotent": false,
-      "routing": { "patterns": ["unfreeze", "unblock .{0,40}card", "unlock .{0,40}card", "reactivate", "blocked card"], "weight": 5 },
+      "routing": { "patterns": ["unfreeze", "unblock .{0,25}card", "unlock .{0,25}card", "reactivate", "blocked card"], "weight": 5 },
       "binding": { "target": { "kind": "fixture" }, "approval": { "state": "approved" } },
       "ui": { "component": "card_control_panel", "version": 1 },
       "slotHints": { "card": { "options": { "action": "cards.list_cards", "path": "/cards/*/label" } } }
@@ -160,7 +160,7 @@
       "resultMasking": [],
       "dataClassification": "personal",
       "idempotent": false,
-      "routing": { "patterns": ["card limit", "set .{0,40}limit", "change .{0,40}limit", "increase .{0,40}limit", "spending limit"], "weight": 4 },
+      "routing": { "patterns": ["card limit", "set .{0,25}limit", "change .{0,25}limit", "increase .{0,25}limit", "spending limit"], "weight": 4 },
       "binding": { "target": { "kind": "fixture" }, "approval": { "state": "approved" } },
       "ui": { "component": "card_control_panel", "version": 1 },
       "slotHints": {
@@ -190,7 +190,7 @@
       "resultMasking": [],
       "dataClassification": "personal",
       "idempotent": false,
-      "routing": { "patterns": ["activate .{0,40}card", "activate my new card", "enable .{0,40}card"], "weight": 4 },
+      "routing": { "patterns": ["activate .{0,25}card", "activate my new card", "enable .{0,25}card"], "weight": 4 },
       "binding": { "target": { "kind": "fixture" }, "approval": { "state": "approved" } },
       "ui": { "component": "card_control_panel", "version": 1 },
       "slotHints": { "card": { "options": { "action": "cards.list_cards", "path": "/cards/*/label" } } }
@@ -217,7 +217,7 @@
       "resultMasking": [],
       "dataClassification": "personal",
       "idempotent": false,
-      "routing": { "patterns": ["lost card", "stolen", "report .{0,15}(lost|stolen).{0,15}card", "my card.{0,40}(lost|stolen)"], "weight": 5 },
+      "routing": { "patterns": ["lost card", "stolen", "report .{0,15}(lost|stolen).{0,15}card", "my card.{0,25}(lost|stolen)"], "weight": 5 },
       "binding": { "target": { "kind": "fixture" }, "approval": { "state": "approved" } },
       "ui": { "component": "fraud_report_card", "version": 1 },
       "slotHints": { "card": { "options": { "action": "cards.list_cards", "path": "/cards/*/label" } } }
@@ -251,7 +251,7 @@
       "resultMasking": [],
       "dataClassification": "personal",
       "idempotent": false,
-      "routing": { "patterns": ["dispute", "unauthori[sz]ed", "unauthorized transaction", "i did not (make|do) this", "charge .{0,40}(wrong|fraud)", "fraudulent"], "weight": 5 },
+      "routing": { "patterns": ["dispute", "unauthori[sz]ed", "unauthorized transaction", "i did not (make|do) this", "charge .{0,25}(wrong|fraud)", "fraudulent"], "weight": 5 },
       "binding": { "target": { "kind": "fixture" }, "approval": { "state": "approved" } },
       "ui": { "component": "fraud_report_card", "version": 1 },
       "slotHints": { "card": { "options": { "action": "cards.list_cards", "path": "/cards/*/label" } } }

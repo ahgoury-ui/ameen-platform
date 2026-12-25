@@ -199,13 +199,13 @@
       "idempotent": true,
       "routing": {
         "patterns": [
-          "search.{0,40}(transaction|payment)",
-          "find.{0,40}(transaction|payment)",
+          "search.{0,25}(transaction|payment)",
+          "find.{0,25}(transaction|payment)",
           "transactions? (from|to|at|for)",
           "spent at",
           "spend at",
           "spending",
-          "how much .{0,40}spend",
+          "how much .{0,25}spend",
           "payments? to",
           "find payments"
         ],
@@ -213,7 +213,7 @@
       },
       "binding": { "target": { "kind": "fixture" } },
       "ui": { "component": "transactions_list", "version": 1 },
-      "slotHints": { "text": { "patterns": [{ "pattern": "\\b(?:at|to|from) ([\\p{L}][\\p{L} ]{1,30}?)(?: last| this|$)" }] } }
+      "slotHints": { "text": { "patterns": [{ "pattern": "\\b(?:at|to|from) ([^\\d\\s][\\p{L} ]{1,25}?)(?: last| this|$)" }] } }
     },
     {
       "id": "accounts.get_spending_summary",
@@ -233,12 +233,12 @@
           "spend",
           "spent",
           "spending",
-          "how much .{0,40}spend",
+          "how much .{0,25}spend",
           "expense",
           "expenses",
-          "top .{0,40} (transaction|spend|merchant)",
-          "biggest .{0,40}transaction",
-          "spend.{0,40}(last|past|recent)",
+          "top .{0,25} (transaction|spend|merchant)",
+          "biggest .{0,25}transaction",
+          "spend.{0,25}(last|past|recent)",
           "my spending"
         ],
         "weight": 6
@@ -270,7 +270,7 @@
       "dataClassification": "financial",
       "idempotent": true,
       "routing": {
-        "patterns": ["e-statement", "e statement", "monthly statement", "account statement", "download.{0,40}statement", "download statement", "my statement", "bank statement"],
+        "patterns": ["e-statement", "e statement", "monthly statement", "account statement", "download.{0,25}statement", "download statement", "my statement", "bank statement"],
         "weight": 4
       },
       "binding": { "target": { "kind": "fixture" } },

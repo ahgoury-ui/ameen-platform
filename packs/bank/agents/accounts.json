@@ -12,7 +12,7 @@
       "monthly statement",
       "account statement",
       "download statement",
-      "download.{0,40}statement",
+      "download.{0,25}statement",
       "transaction",
       "\\biban\\b",
       "how much money",
@@ -51,11 +51,11 @@
           "spend",
           "spending",
           "expense",
-          "search.{0,40}(payment|transaction)",
+          "search.{0,25}(payment|transaction)",
           "history",
           "payment history",
           "debits?",
-          "top .{0,40}transaction"
+          "top .{0,25}transaction"
         ],
         "weight": 4
       },
@@ -65,7 +65,7 @@
       "id": "statements-agent",
       "displayName": { "en": "Statements", "ar": "كشوف الحساب" },
       "routing": {
-        "patterns": ["e-statement", "e statement", "monthly statement", "account statement", "download.{0,40}statement", "download statement", "my statement", "bank statement"],
+        "patterns": ["e-statement", "e statement", "monthly statement", "account statement", "download.{0,25}statement", "download statement", "my statement", "bank statement"],
         "weight": 3
       },
       "actions": ["accounts.get_statement"]

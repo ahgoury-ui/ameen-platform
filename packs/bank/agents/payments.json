@@ -15,7 +15,7 @@
       "move money",
       "remit",
       "wire money",
-      "transfer.{0,40}between",
+      "transfer.{0,25}between",
       "between my account",
       "beneficiar",
       "benefici",
@@ -23,7 +23,7 @@
       "\\bbill\\b",
       "biller",
       "utilities",
-      "pay .{0,40}(demo water|demo telecom|bill|card bill)",
+      "pay .{0,25}(demo water|demo telecom|bill|card bill)",
       "تحويل",
       "فاتورة"
     ],
@@ -48,7 +48,7 @@
           "overseas",
           "abroad",
           "swift",
-          "transfer.{0,40}between",
+          "transfer.{0,25}between",
           "between my account",
           "own account"
         ],

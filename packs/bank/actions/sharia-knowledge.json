@@ -21,7 +21,7 @@
       "resultMasking": [],
       "dataClassification": "public",
       "idempotent": true,
-      "routing": { "patterns": ["riba", "is .{0,40} (halal|haram|permissible|allowed)", "\\bruling\\b", "halal", "haram", "permissible"], "weight": 4 },
+      "routing": { "patterns": ["riba", "is .{0,25} (halal|haram|permissible|allowed)", "\\bruling\\b", "halal", "haram", "permissible"], "weight": 4 },
       "binding": { "target": { "kind": "pack", "ref": "guidance" } },
       "ui": { "component": "info_card", "version": 1 }
     },
@@ -73,7 +73,7 @@
       "dataClassification": "public",
       "idempotent": true,
       "routing": {
-        "patterns": ["is .{0,15} (product|account|card|finance) .{0,6}(halal|sharia|compliant)", "sharia compliant", "compliance of", "is .{0,40} compliant"],
+        "patterns": ["is .{0,15} (product|account|card|finance) .{0,6}(halal|sharia|compliant)", "sharia compliant", "compliance of", "is .{0,25} compliant"],
         "weight": 4
       },
       "binding": { "target": { "kind": "pack", "ref": "product-structure" } },
@@ -96,17 +96,17 @@
       "routing": {
         "patterns": [
           "islamic product",
-          "sharia .{0,40}(product|account|financ)",
-          "list .{0,40}islamic",
+          "sharia .{0,25}(product|account|financ)",
+          "list .{0,25}islamic",
           "islamic banking product",
-          "what islamic .{0,40}(account|product)",
+          "what islamic .{0,25}(account|product)",
           "mudaraba",
           "mudarba",
           "murabaha",
           "ijara",
           "wakala",
           "what is mudar",
-          "what is .{0,40}mudaraba",
+          "what is .{0,25}mudaraba",
           "what is murabaha",
           "what is ijara",
           "what is wakala",
@@ -133,11 +133,11 @@
       "resultMasking": [],
       "dataClassification": "public",
       "idempotent": true,
-      "routing": { "patterns": ["\\bbranch\\b", "nearest branch", "branch in", "find .{0,40}branch", "where .{0,40}branch"], "weight": 4 },
+      "routing": { "patterns": ["\\bbranch\\b", "nearest branch", "branch in", "find .{0,25}branch", "where .{0,25}branch"], "weight": 4 },
       "binding": { "target": { "kind": "fixture" } },
       "ui": { "component": "info_card", "version": 1 },
       "plainFields": ["branch", "place"],
-      "slotHints": { "place": { "patterns": [{ "pattern": "\\bin ([\\p{L}][\\p{L} ]{1,40})$" }] } }
+      "slotHints": { "place": { "patterns": [{ "pattern": "\\bin ([^\\d\\s][\\p{L} ]{1,40})$" }] } }
     },
     {
       "id": "sharia-knowledge.find_atm",
@@ -152,7 +152,7 @@
       "resultMasking": [],
       "dataClassification": "public",
       "idempotent": true,
-      "routing": { "patterns": ["\\batm\\b", "nearest atm", "cash machine", "find .{0,40}atm", "where .{0,40}atm"], "weight": 4 },
+      "routing": { "patterns": ["\\batm\\b", "nearest atm", "cash machine", "find .{0,25}atm", "where .{0,25}atm"], "weight": 4 },
       "binding": { "target": { "kind": "fixture" } },
       "ui": { "component": "info_card", "version": 1 },
       "plainFields": ["place"]
@@ -170,7 +170,7 @@
       "resultMasking": [],
       "dataClassification": "public",
       "idempotent": true,
-      "routing": { "patterns": ["opening hours", "working hours", "prayer", "branch hours", "ramadan", "when .{0,40}(open|close)"], "weight": 5 },
+      "routing": { "patterns": ["opening hours", "working hours", "prayer", "branch hours", "ramadan", "when .{0,25}(open|close)"], "weight": 5 },
       "binding": { "target": { "kind": "fixture" } },
       "ui": { "component": "info_card", "version": 1 }
     }

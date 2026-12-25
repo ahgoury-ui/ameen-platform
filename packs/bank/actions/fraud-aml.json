@@ -16,7 +16,7 @@
       "resultMasking": [],
       "dataClassification": "personal",
       "idempotent": false,
-      "routing": { "patterns": ["report .{0,40}fraud", "suspicious (activity|transaction)", "financial crime", "i think .{0,40}fraud"], "weight": 5 },
+      "routing": { "patterns": ["report .{0,25}fraud", "suspicious (activity|transaction)", "financial crime", "i think .{0,25}fraud"], "weight": 5 },
       "binding": { "target": { "kind": "fixture" }, "approval": { "state": "approved" } },
       "ui": { "component": "fraud_report_card", "version": 1 }
     },

@@ -11,7 +11,7 @@
       "restaurant",
       "menu",
       "room service",
-      "order .{0,40}(food|meal)",
+      "order .{0,25}(food|meal)",
       "hungry",
       "halal",
       "vegan",
@@ -36,7 +36,7 @@
           "dinner",
           "restaurant",
           "menu",
-          "what time .{0,40}(breakfast|dinner|restaurant)",
+          "what time .{0,25}(breakfast|dinner|restaurant)",
           "buffet",
           "halal",
           "vegan",
@@ -53,7 +53,7 @@
     {
       "id": "order-agent",
       "displayName": { "en": "Orders and tables", "ar": "الطلبات والطاولات" },
-      "routing": { "patterns": ["room service", "order", "hungry", "send .{0,40}(food|meal|breakfast) to", "book .{0,40}table", "reserve .{0,40}table", "table for"], "weight": 3 },
+      "routing": { "patterns": ["room service", "order", "hungry", "send .{0,25}(food|meal|breakfast) to", "book .{0,25}table", "reserve .{0,25}table", "table for"], "weight": 3 },
       "actions": ["dining.order_room_service", "dining.reserve_table"]
     }
   ]

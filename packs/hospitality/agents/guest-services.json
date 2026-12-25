@@ -31,7 +31,7 @@
     {
       "id": "housekeeping-agent",
       "displayName": { "en": "Housekeeping", "ar": "التدبير الفندقي" },
-      "routing": { "patterns": ["towel", "pillow", "blanket", "housekeep", "clean my room", "make up .{0,40}room", "toiletr", "amenit", "laundry", "iron"], "weight": 3 },
+      "routing": { "patterns": ["towel", "pillow", "blanket", "housekeep", "clean my room", "make up .{0,25}room", "toiletr", "amenit", "laundry", "iron"], "weight": 3 },
       "actions": ["guest-services.request_amenity", "guest-services.request_housekeeping"]
     },
     {

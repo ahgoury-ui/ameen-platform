@@ -8,6 +8,7 @@ import { ErrorCodes, PlatformError, cryptoRegistry, deepFreeze, type CryptoRegis
 import { readContent, type PackContent } from './content.js';
 import { readPackFiles, type PackFiles } from './files.js';
 import { createHooks, type HookModules, type PackHook } from './hooks.js';
+import { MAX_PACKS_COST } from './patterns.js';
 import { checkReferences } from './references.js';
 import { Issues } from './schema.js';
 import { trustOf, verifyPack, type TrustPolicy, type Verified } from './signature.js';
@@ -19,6 +20,8 @@ export interface LoadedPack {
   readonly content: PackContent;
   readonly hooks: ReadonlyMap<string, PackHook>;
   readonly signature: Verified;
+  /** What its different patterns can need on one message, in nanoseconds. */
+  readonly patternCost: number;
 }
 
 export interface LoaderOptions {
@@ -37,15 +40,15 @@ export interface PackLoader {
 }
 
 /** Parses and checks files, whoever made them. For tools and tests: what is served must come through a loader, which verifies first. */
-export function checkFiles(files: PackFiles, hooks: HookModules = {}): { readonly content: PackContent; readonly hooks: ReadonlyMap<string, PackHook> } {
-  const issues = new Issues();
+export function checkFiles(files: PackFiles, hooks: HookModules = {}): { readonly content: PackContent; readonly hooks: ReadonlyMap<string, PackHook>; readonly patternCost: number } {
+  const issues = new Issues(MAX_PACKS_COST);
   const content = readContent(files, issues);
   issues.refuse('the pack');
   if (!content) throw new PlatformError(ErrorCodes.VALIDATION_FAILED, 'the pack has no pack.json');
   const made = createHooks(hooks, content.manifest, content.tables);
   checkReferences(content, { hooks: new Set(made.keys()), shipped: true }, issues);
   issues.refuse(`the pack ${content.manifest.id}`);
-  return { content: deepFreeze(content), hooks: made };
+  return { content: deepFreeze(content), hooks: made, patternCost: issues.patterns.cost };
 }
 
 const nameOf = (directory: string): string => directory.replace(/[\\/]+$/, '').split(/[\\/]/).at(-1) ?? '';
@@ -56,11 +59,11 @@ export function createPackLoader(options: LoaderOptions): PackLoader {
 
   const loadFiles = (files: PackFiles, id: string): LoadedPack => {
     const { identity, ...signature } = verifyPack(crypto, trust, files);
-    const { content, hooks } = checkFiles(files, options.hooks);
+    const { content, hooks, patternCost } = checkFiles(files, options.hooks);
     const { id: own, version } = content.manifest;
     if (own !== identity.id || version !== identity.version) throw new PlatformError(ErrorCodes.SIGNATURE_INVALID, `pack signature: it is for ${identity.id} ${identity.version}, and the pack is ${own} ${version}`);
     if (own !== id) throw new PlatformError(ErrorCodes.VALIDATION_FAILED, `the pack in ${id} calls itself ${own}`);
-    return Object.freeze({ id: own, version, content, hooks, signature: deepFreeze(signature) });
+    return Object.freeze({ id: own, version, content, hooks, signature: deepFreeze(signature), patternCost });
   };
   const load = async (directory: string): Promise<LoadedPack> => loadFiles(await readPackFiles(directory), nameOf(directory));
 

@@ -47,7 +47,11 @@ Every object of the format is closed: an unknown key or file is refused. The exa
 
 ### Routing
 
-Rules first, in order: a rule holds when every pattern in `all` matches and none in `none`. Then scoring: for agents, sub-agents and actions, the number of matching patterns times the weight. The runtime that does this is WP08. Text to match should be cut to about 2,000 characters; a pattern that could take too long on such a text is refused, see [0033](../decisions/0033-patterns-from-packs-and-tenants.md).
+Rules first, in order: a rule holds when every pattern in `all` matches and none in `none`. Then scoring: for agents, sub-agents and actions, the number of matching patterns times the weight. The runtime that does this is WP08.
+
+**Patterns have a time budget.** Each has a cost, the most time it can need for one message. The limits are 5 ms for one pattern, 160 ms for the packs of a tenant together, and 6 ms for each overlay. Write a word, then one bounded gap: `how much .{0,25}(rate|price)`, `\d{1,9}`, `^\d+$`. Not taken: `\d+` or `.*x` without `^`, two wide repetitions side by side, and more than two `\p{…}` classes. [0033](../decisions/0033-patterns-from-packs-and-tenants.md) has the list and the measurements.
+
+The budget holds only when the runtime matches as it was counted: the text cut to `PATTERN_TEXT_CHARS` (2,000) characters, the flags `iu` and no others, one `test` or `exec`, one text for a message, each different pattern once, and compiled patterns kept. 0033 says this in full.
 
 ### Hooks
 
@@ -80,11 +84,15 @@ To replace a key: trust the old and the new one, sign again with the new one, re
 ```ts
 const loader = createPackLoader({ trust: { keys: parseTrustedKeys(text) }, hooks: PACK_HOOKS });
 const loaded = await loader.loadAll(config.packs.directory);             // all of them, or an error
-const overlays = createOverlays({ storage: store.storage, ledger: trust.ledger, identity, packs: loaded, clock, crypto });
+const overlays = createOverlays({ storage: store.storage, ledger: trust.ledger, identity, packs: loaded, clock, crypto, defaultTimeoutMs });
 policy.approvals.register(overlays.changeKind);
-const packs = createPackRegistry({ packs: loaded, installed: async () => currentTenant().packIds, overlays });
-createActionGateway({ …, packs, hooks: packs.hooks, fixtures: packs.fixtures });
+const packs = createPackRegistry({ packs: loaded, installed: async () => currentTenant().packIds, overlays, defaultTimeoutMs });
+createActionGateway({ …, packs, hooks: packs.hooks, fixtures: packs.fixtures, limits: { defaultTimeoutMs } });
 ```
+
+`defaultTimeoutMs` is one configured value, given in all three places. Overlays compare a time limit with it when the pack names none. Without it they cannot name a time for such an action. When it is lowered, an overlay in force that asks for more no longer fits, and that tenant's packs refuse until another one is approved.
+
+A tenant can have four packs.
 
 `loaded[i].signature.notices` says what was not checked, such as an ML-DSA signature on a runtime without it. Record them. The server does not do any of this yet (WP09).
 
@@ -103,7 +111,7 @@ createActionGateway({ …, packs, hooks: packs.hooks, fixtures: packs.fixtures }
 }
 ```
 
-An overlay adds (`custom.…` actions, routing rules, patterns, masks, disclosures) or makes stricter. What would loosen the pack is refused, and so are other words for a pack's action. The list is in [0034](../decisions/0034-tenant-overlays.md).
+An overlay holds at most 10,000 values and 250,000 characters. It adds (`custom.…` actions, routing rules, patterns, masks, disclosures) or makes stricter. What would loosen the pack is refused, and so are other words for a pack's action. The list is in [0034](../decisions/0034-tenant-overlays.md).
 
 1. `overlays.propose(scope, overlay, by)` checks it over the pack, stores it and returns the `payload` of a change.
 2. `policy.approvals.submit(scope, { kind: 'pack.overlay.activate', payload, … })`.
@@ -119,7 +127,7 @@ To go back to the pack as shipped, propose an overlay that says nothing. After a
 | `algorithm_not_allowed` | A trusted key or a signature of an algorithm that is not allowed |
 | `validation_failed` | The pack or the overlay is not valid. The message lists the places |
 | `integrity_failed` | A stored overlay is not the one that was approved |
-| `unavailable` | A tenant names a pack that is not loaded, or its overlay does not fit |
+| `unavailable` | A tenant names a pack that is not loaded, has more than four, or has packs whose patterns take too long together; or its overlay does not fit |
 
 ## Evaluation sets
 

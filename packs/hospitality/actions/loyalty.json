@@ -58,7 +58,7 @@
       "resultMasking": [],
       "dataClassification": "personal",
       "idempotent": false,
-      "routing": { "patterns": ["redeem", "use my points", "spend .{0,40}points", "free night", "points for"], "weight": 4 },
+      "routing": { "patterns": ["redeem", "use my points", "spend .{0,25}points", "free night", "points for"], "weight": 4 },
       "binding": { "target": { "kind": "fixture" }, "approval": { "state": "approved" } },
       "ui": { "component": "confirmation", "version": 1 },
       "slotHints": {

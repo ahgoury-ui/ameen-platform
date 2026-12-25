@@ -58,12 +58,12 @@
       "idempotent": true,
       "routing": {
         "patterns": [
-          "advise .{0,40}finance",
+          "advise .{0,25}finance",
           "help me (buy|finance|get)",
-          "buy .{0,40}(car|suv|vehicle|house|villa|demo roadster)",
-          "how (can|do) i (get|take|apply) .{0,40}(loan|finance)",
+          "buy .{0,25}(car|suv|vehicle|house|villa|demo roadster)",
+          "how (can|do) i (get|take|apply) .{0,25}(loan|finance)",
           "i want to (buy|finance)",
-          "looking for .{0,40}(loan|finance)"
+          "looking for .{0,25}(loan|finance)"
         ],
         "weight": 6
       },
@@ -117,14 +117,14 @@
       "idempotent": true,
       "routing": {
         "patterns": [
-          "ijara .{0,40}(emi|installment|calc)",
-          "home finance .{0,40}(emi|calc|monthly|loan)",
-          "mortgage .{0,40}(emi|monthly|calc)",
-          "calculate .{0,40}home finance",
-          "loan of .{0,40} (monthly|salary)",
-          "property .{0,40}(loan|finance|cash)",
+          "ijara .{0,25}(emi|installment|calc)",
+          "home finance .{0,25}(emi|calc|monthly|loan)",
+          "mortgage .{0,25}(emi|monthly|calc)",
+          "calculate .{0,25}home finance",
+          "loan of .{0,25} (monthly|salary)",
+          "property .{0,25}(loan|finance|cash)",
           "buy property",
-          "home .{0,40}loan"
+          "home .{0,25}loan"
         ],
         "weight": 4
       },
@@ -183,7 +183,7 @@
       "dataClassification": "public",
       "idempotent": true,
       "routing": {
-        "patterns": ["car .{0,40}(emi|installment|monthly|calc|loan)", "auto finance .{0,40}(emi|calc|monthly)", "vehicle .{0,40}(emi|finance)", "car loan"],
+        "patterns": ["car .{0,25}(emi|installment|monthly|calc|loan)", "auto finance .{0,25}(emi|calc|monthly)", "vehicle .{0,25}(emi|finance)", "car loan"],
         "weight": 4
       },
       "binding": { "target": { "kind": "pack", "ref": "auto-instalment" } },
@@ -252,7 +252,7 @@
       "dataClassification": "financial",
       "idempotent": true,
       "routing": {
-        "patterns": ["eligib", "am i eligible", "qualify for .{0,40}(finance|mortgage|loan)", "check .{0,40}eligib", "salary requirement", "my salary is", "nationalit"],
+        "patterns": ["eligib", "am i eligible", "qualify for .{0,25}(finance|mortgage|loan)", "check .{0,25}eligib", "salary requirement", "my salary is", "nationalit"],
         "weight": 5
       },
       "binding": { "target": { "kind": "pack", "ref": "eligibility" } },
@@ -292,14 +292,14 @@
       "idempotent": true,
       "routing": {
         "patterns": [
-          "list .{0,40}(finance|financing) product",
-          "personal finance .{0,40}(product|option)",
+          "list .{0,25}(finance|financing) product",
+          "personal finance .{0,25}(product|option)",
           "what financing",
           "financing options",
           "profit rate",
-          "interest rate .{0,40}finance",
+          "interest rate .{0,25}finance",
           "how much .{0,15}rate .{0,15}home",
-          "home finance .{0,40}rate"
+          "home finance .{0,25}rate"
         ],
         "weight": 5
       },
@@ -329,7 +329,7 @@
       "resultMasking": [],
       "dataClassification": "public",
       "idempotent": true,
-      "routing": { "patterns": ["auto .{0,40}product", "car finance .{0,40}(product|option)", "vehicle finance .{0,40}(product|option)"], "weight": 4 },
+      "routing": { "patterns": ["auto .{0,25}product", "car finance .{0,25}(product|option)", "vehicle finance .{0,25}(product|option)"], "weight": 4 },
       "binding": { "target": { "kind": "pack", "ref": "auto-products" } },
       "ui": { "component": "info_card", "version": 1 },
       "plainFields": ["name"]
@@ -347,7 +347,7 @@
       "resultMasking": [],
       "dataClassification": "financial",
       "idempotent": true,
-      "routing": { "patterns": ["finance status", "application status", "status of my .{0,40}(finance|application|loan)", "active finance", "have any finance"], "weight": 5 },
+      "routing": { "patterns": ["finance status", "application status", "status of my .{0,25}(finance|application|loan)", "active finance", "have any finance"], "weight": 5 },
       "binding": { "target": { "kind": "fixture" } },
       "ui": { "component": "info_card", "version": 1 }
     },
@@ -383,7 +383,7 @@
       "resultMasking": [],
       "dataClassification": "personal",
       "idempotent": false,
-      "routing": { "patterns": ["apply .{0,40}(finance|financing|loan)", "start .{0,40}application", "i want .{0,40}(finance|financing)"], "weight": 4 },
+      "routing": { "patterns": ["apply .{0,25}(finance|financing|loan)", "start .{0,25}application", "i want .{0,25}(finance|financing)"], "weight": 4 },
       "binding": { "target": { "kind": "fixture" }, "approval": { "state": "approved" } },
       "ui": { "component": "confirmation", "version": 1 },
       "slotHints": {

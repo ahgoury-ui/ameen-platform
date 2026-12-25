@@ -11,12 +11,15 @@ import type { PackHook } from './hooks.js';
 import { hookRef } from './hooks.js';
 import type { LoadedPack } from './loader.js';
 import type { ActiveOverlay, Overlays } from './overlay-store.js';
-import { applyOverlay } from './overlay.js';
+import { applyOverlay, type OverlayLimits } from './overlay.js';
+import { MAX_PACKS_COST } from './patterns.js';
 import { SECTIONS, answerOf, serve, type SectionName, type Served } from './served.js';
 
 const CACHE_ENTRIES = 256;
+/** Each pack can have an overlay, and each overlay its own time for patterns: decision 0033. */
+const MAX_PACKS = 4;
 
-export interface RegistryOptions {
+export interface RegistryOptions extends OverlayLimits {
   readonly packs: readonly LoadedPack[];
   /**
    * The ids of the packs the tenant has installed (`Tenant.packIds`), in order. Asked inside the
@@ -87,7 +90,7 @@ function effectiveOf(options: RegistryOptions): (scope: TenantScope) => Promise<
       const active = overlays[index];
       if (!active) return serve(pack.content, pack.content, undefined);
       try {
-        return serve(applyOverlay(pack.content, active.overlay, new Set(pack.hooks.keys())), pack.content, active.digest);
+        return serve(applyOverlay(pack.content, active.overlay, new Set(pack.hooks.keys()), options), pack.content, active.digest);
       } catch (error) {
         // Leaving the overlay out would take away what the tenant made stricter.
         throw unavailable(`the overlay of this tenant does not fit ${pack.id} ${pack.version}`, error);
@@ -99,12 +102,14 @@ function effectiveOf(options: RegistryOptions): (scope: TenantScope) => Promise<
   return async (scope) => {
     const tenant = tenantIdOf(scope);
     const ids = await options.installed(scope);
+    if (ids.length > MAX_PACKS) throw unavailable(`a tenant can have ${MAX_PACKS} packs`);
     const chosen = ids.map((id) => {
       const pack = packs.get(id);
       if (!pack) throw unavailable(`the pack ${id} of this tenant is not loaded`);
       return pack;
     });
     if (new Set(ids).size !== ids.length) throw unavailable('a pack is installed twice');
+    if (chosen.reduce((sum, pack) => sum + pack.patternCost, 0) > MAX_PACKS_COST) throw unavailable('the patterns of the packs of this tenant can take too long together');
     const overlays = await Promise.all(chosen.map((pack) => options.overlays?.active(scope, pack.id)));
     const key = canonicalJson([tenant, chosen.map((pack, index) => [pack.id, pack.signature.digest, overlays[index]?.digest ?? null])]);
     let found = cache.get(key);

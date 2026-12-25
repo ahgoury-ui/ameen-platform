@@ -17,7 +17,7 @@
     {
       "id": "checkout-agent",
       "displayName": { "en": "Checkout", "ar": "المغادرة" },
-      "routing": { "patterns": ["express check[- ]?out", "check ?out now", "settle", "pay .{0,40}bill"], "weight": 3 },
+      "routing": { "patterns": ["express check[- ]?out", "check ?out now", "settle", "pay .{0,25}bill"], "weight": 3 },
       "actions": ["billing.express_checkout"]
     }
   ]

@@ -18,7 +18,7 @@
       "feedback",
       "review",
       "lost",
-      "left .{0,40}(in|behind)",
+      "left .{0,25}(in|behind)",
       "manager",
       "speak to (someone|a person|a human)",
       "human"
@@ -52,7 +52,7 @@
     {
       "id": "feedback-agent",
       "displayName": { "en": "Feedback and lost property", "ar": "الملاحظات والمفقودات" },
-      "routing": { "patterns": ["feedback", "review", "compliment", "thank", "lost", "left .{0,40}(in|behind)", "forgot", "found"], "weight": 3 },
+      "routing": { "patterns": ["feedback", "review", "compliment", "thank", "lost", "left .{0,25}(in|behind)", "forgot", "found"], "weight": 3 },
       "actions": ["guest-relations.submit_feedback", "guest-relations.report_lost_property"]
     }
   ]

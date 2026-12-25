@@ -77,6 +77,14 @@ test('every section is served, versioned by its content, and marked with its pac
   assert.deepEqual((await packs.section(ALPHA, 'retention'))?.content, { rules: { ledger: 3000, transcripts: 10 } });
 });
 
+test('an overlay with a time limit is served only where the usual one is known and not shorter', async () => {
+  const overlay = active({ actions: { change: { 'orders.track': { timeoutMs: 3000 } } } });
+  const served = (limits: { defaultTimeoutMs?: number }) => createPackRegistry({ packs: [shop], installed: async () => ['shop'], overlays: { active: async () => overlay }, ...limits }).action(ALPHA, 'orders.track');
+  assert.equal((await served({ defaultTimeoutMs: 3000 }))?.timeoutMs, 3000);
+  await assert.rejects(served({ defaultTimeoutMs: 2000 }), codeOf('unavailable'));
+  await assert.rejects(served({}), codeOf('unavailable'));
+});
+
 test('the overlay of one tenant changes nothing for another', async () => {
   const packs = registry({ 'demo-shop': ['shop'], 'demo-hotel': ['shop'] }, { 'demo-shop': active({ actions: { change: { 'orders.track': { confirmation: 'always' } }, disable: ['orders.advise'] } }) });
   const [own, other] = [await packs.action(ALPHA, 'orders.track'), await packs.action(BETA, 'orders.track')];

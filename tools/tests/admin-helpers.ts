@@ -1,0 +1,49 @@
+/** A running server with staff who can sign in, and the ways two of them make a change over the admin API. */
+import assert from 'node:assert/strict';
+import type { TestContext } from 'node:test';
+import type { JsonObject } from '@ameen/kernel';
+import type { ServerOptions } from '@ameen/server';
+import { CONSOLE_HOST, createDemoStaff, type DemoStaff } from '../lib/demo-staff.mjs';
+import { send, type Answer } from '../lib/http-client.mjs';
+import { worldOf, type World } from './server-helpers.js';
+
+export const PLATFORM = 'ameen-platform';
+
+export interface Ask {
+  readonly body?: JsonObject;
+  readonly method?: string;
+  readonly headers?: Record<string, string>;
+}
+
+export interface AdminWorld extends World {
+  readonly staff: DemoStaff;
+  /** One request of a member of staff to the admin API. `where` is a tenant, or the platform by its reserved id. */
+  ask(where: string, who: string, path: string, one?: Ask): Promise<Answer>;
+  /** The same, and the answer must be 200. */
+  ok(where: string, who: string, path: string, one?: Ask): Promise<any>;
+  /** Carries a request for a change through a second person and into effect. Returns the change. */
+  twoPeople(where: string, maker: string, checker: string, path: string, body: JsonObject): Promise<any>;
+  /** The second half alone. */
+  decide(where: string, maker: string, checker: string, id: string): Promise<any>;
+}
+
+export const hostOf = (where: string): string => (where === PLATFORM ? CONSOLE_HOST : `${where}.localhost`);
+
+export async function adminWorld(t: TestContext, options: Omit<Parameters<typeof worldOf>[1] & object, 'staff'> & { readonly settings?: Record<string, unknown>; readonly site?: string } = {}): Promise<AdminWorld> {
+  const { settings = {}, site = 'http://localhost:1', server: more = {}, ...rest } = options;
+  const staff = createDemoStaff(site);
+  const server: Partial<ServerOptions> = { settings: { consoleHost: CONSOLE_HOST, platformIssuers: [staff.platformIssuer()], ...settings }, ...more };
+  const world = await worldOf(t, { ...rest, staff, server });
+  const ask: AdminWorld['ask'] = (where, who, path, { body, method, headers = {} } = {}) => send(world.server.address, hostOf(where), `/admin/api${path}`, { token: staff.token(where, who), headers, ...(body === undefined ? {} : { body }), ...(method === undefined ? {} : { method }) });
+  const ok: AdminWorld['ok'] = async (where, who, path, one) => {
+    const answer = await ask(where, who, path, one);
+    assert.equal(answer.status, 200, `${who} ${one?.method ?? ''} ${path}: ${answer.status} ${answer.text}`);
+    return answer.json;
+  };
+  const changes = (where: string): string => (where === PLATFORM ? '/platform/changes' : '/changes');
+  const decide: AdminWorld['decide'] = async (where, maker, checker, id) => {
+    await ok(where, checker, `${changes(where)}/${id}/decision`, { body: { approve: true } });
+    return (await ok(where, maker, `${changes(where)}/${id}/apply`, { body: {} })).change;
+  };
+  return { ...world, staff, ask, ok, decide, twoPeople: async (where, maker, checker, path, body) => decide(where, maker, checker, (await ok(where, maker, path, { body: { reason: 'for the test', ...body } })).change.id) };
+}

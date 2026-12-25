@@ -11,6 +11,7 @@ import {
   bindTenantIterable,
   cryptoRegistry,
   isoTimestamp,
+  platformScope,
   systemClock,
   tenantIdOf,
   type AuditLedgerPort,
@@ -40,6 +41,8 @@ export interface AuditLedgerOptions {
   readonly signer: LedgerSigner;
   /** Where records that have no tenant are kept. Without it, `appendPlatform` refuses. */
   readonly platformLog?: PlatformEventLog;
+  /** The reserved id the platform keeps its own data under, if it has one. What is recorded for it goes to the platform's ledger. */
+  readonly platformTenant?: string;
   readonly clock?: Clock;
   readonly crypto?: CryptoRegistry;
   /** The algorithm of new records. Records already written keep theirs. Default `sha-256`. */
@@ -152,7 +155,9 @@ export function createAuditLedger(options: AuditLedgerOptions): AuditLedger {
     onIntegrityFailure,
     pause: options.pause ?? randomPause(crypto),
   });
-  const target = (scope: LedgerScope): Target => targetOf(storage, platformLog, scope);
+  // Both kinds of record for the platform's reserved id go to one chain: two chains in one stream would each find the other damaged.
+  const home = (scope: LedgerScope): LedgerScope => (options.platformTenant !== undefined && !PlatformScope.is(scope) && tenantIdOf(scope) === options.platformTenant ? platformScope() : scope);
+  const target = (scope: LedgerScope): Target => targetOf(storage, platformLog, home(scope));
   const verify = (to: Target, verifyOptions: LedgerVerifyOptions = {}): Promise<VerifiedLedger> => verifyStored(to, { signer, crypto, maxUnsigned }, verifyOptions);
   const receipts = { storage, signer, writer, crypto, now: () => clock.now() };
 
@@ -165,7 +170,7 @@ export function createAuditLedger(options: AuditLedgerOptions): AuditLedger {
   };
 
   return Object.freeze<AuditLedger>({
-    append: async (scope, entry) => appendEntry(tenantTarget(storage, scope), checkEntry(entry)),
+    append: async (scope, entry) => appendEntry(home(scope) === scope ? tenantTarget(storage, scope) : target(scope), checkEntry(entry)),
     appendPlatform: async (scope, entry) => appendEntry(platformTarget(platformLog, scope), checkEntry(entry)),
     writeReceipt: async (scope, body) => writeReceipt(receipts, scope, tenantIdOf(scope), body),
     getReceipt: async (scope, receiptId) => readReceipt(receipts, scope, checkText(receiptId, 'receipt id')),

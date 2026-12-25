@@ -4,14 +4,20 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { Transport } from '@ameen/action-gateway';
 import { createWebChannel } from '@ameen/channels';
-import { createIdGenerator, cryptoRegistry, loadConfig, platformScope, systemClock, type Clock, type PlatformConfig } from '@ameen/kernel';
+import { ErrorCodes, PlatformError, createIdGenerator, cryptoRegistry, loadConfig, platformScope, systemClock, type Clock, type PlatformConfig } from '@ameen/kernel';
 import type { HookModules } from '@ameen/packs';
+import { describeRoutes } from '@ameen/control-plane';
+import { createCaretaker, type Caretaker } from './caretaker.js';
+import type { TxtResolver } from './host-proof.js';
+import { createAdmin } from './http/admin.js';
 import { createAddresses } from './http/address.js';
 import { createApi } from './http/api.js';
 import { loadAssets } from './http/assets.js';
+import { loadConsole } from './http/console-assets.js';
 import { createEntrance } from './http/enter.js';
 import { createRateLimits } from './http/limits.js';
 import { createListener, type Listener } from './http/listener.js';
+import { createSignIn } from './http/sign-in.js';
 import { createStreams, type Streams } from './http/stream.js';
 import { createLog, errorFields, type Log } from './log.js';
 import { createModules, type Modules } from './modules.js';
@@ -35,6 +41,10 @@ export interface ServerOptions {
   readonly onStage?: (stage: string) => void;
   /** For tests, in place of the network. */
   readonly transport?: Transport;
+  /** For tests, in place of the DNS. */
+  readonly txt?: TxtResolver;
+  /** The operator's settings as a value, in place of their file. For tests and the demonstration: refused in production. */
+  readonly settings?: Readonly<Record<string, unknown>>;
 }
 
 export interface PlatformServer {
@@ -44,6 +54,8 @@ export interface PlatformServer {
   /** For administration in the same process, and for tests. */
   readonly modules: Modules;
   counters(): Counters;
+  /** Looks after every tenant now, as the worker does from time to time. */
+  readonly caretaker: Pick<Caretaker, 'round'>;
   /** Stops without losing a turn. Calling it again gives the same stop. */
   stop(): Promise<void>;
 }
@@ -62,11 +74,16 @@ interface Parts {
   readonly streams: Streams;
   readonly monitor: Monitor;
   readonly worker: Worker | undefined;
+  readonly caretaker: Caretaker;
   readonly http: Server;
 }
 
-async function settingsOf(config: PlatformConfig): Promise<OperatorSettings> {
+async function settingsOf(config: PlatformConfig, given: ServerOptions['settings']): Promise<OperatorSettings> {
   const { settingsPath } = config.server;
+  if (given !== undefined) {
+    if (config.environment === 'production' || settingsPath !== undefined) throw new PlatformError(ErrorCodes.VALIDATION_FAILED, 'the settings of the operator come from their file');
+    return parseOperatorSettings(JSON.stringify(given), config.secrets.schemes);
+  }
   return settingsPath === undefined ? NO_SETTINGS : parseOperatorSettings(await readFile(settingsPath, 'utf8'), config.secrets.schemes);
 }
 
@@ -76,13 +93,17 @@ async function listenerOf(modules: Modules, log: Log, refusals: Refusals, stream
   const channel = createWebChannel();
   const rates = createRateLimits({ storage: store.storage, crypto: cryptoRegistry, now, onLimit: (scope, limit) => refusals.note(scope, 'server.limit.reached', limit, { limit }) });
   const sessions = createSessions({ storage: store.storage, crypto: cryptoRegistry, now, onForeign: (scope) => refusals.note(scope, 'server.request.refused', 'session', { reason: 'session_of_another' }) });
-  const entrance = createEntrance({ addresses: createAddresses(config.server.trustedProxies), identity, platform: store.platform, web, rates, refusals, clock, perAddress: config.limits.tenantRequestsPerMinute, checksInLine: Math.floor(config.limits.tenantRequestsInFlight / 4) });
+  const entrance = createEntrance({ addresses: createAddresses(config.server.trustedProxies), identity, platform: store.platform, web, rates, refusals, clock, perAddress: config.limits.tenantRequestsPerMinute, checksInLine: Math.floor(config.limits.tenantRequestsInFlight / 4), ...(settings.consoleHost === undefined ? {} : { consoleHost: settings.consoleHost }) });
   const api = createApi({ runtime, channel, sessions, packs: registry, consent: trust.consent, requiredConsent: settings.requiredConsent });
   const assets = await loadAssets(config.server.widgetDirectory);
   if (!assets.ready) log('warn', 'widget.not_built', { hint: 'npm run typecheck builds apps/widget' });
+  const console = await loadConsole(config.server.consoleDirectory);
+  if (!console.ready) log('warn', 'console.not_built', { hint: 'npm run build:console builds apps/console' });
+  const signIn = createSignIn({ identity, outbound: modules.outbound, storage: store.storage, crypto: cryptoRegistry, clock, production: config.environment === 'production' });
+  const admin = createAdmin({ entrance, controlPlane: modules.controlPlane, signIn, assets: console, description: JSON.stringify(describeRoutes(modules.controlPlane.routes, '/admin/api')), refusals, log, bodyMs: 10_000 });
   const openapi = JSON.stringify(JSON.parse(await readFile(new URL('../openapi.json', import.meta.url), 'utf8')));
   const ready = (): Promise<boolean> => store.platform.ready(platformScope()).then(() => true);
-  return createListener({ entrance, api, assets, streams, channel, openapi, ids: createIdGenerator({ clock }), log, ready, maxInFlight: config.limits.requestsInFlight, maxPerTenant: config.limits.tenantRequestsInFlight });
+  return createListener({ entrance, api, admin, assets, streams, channel, openapi, ids: createIdGenerator({ clock }), log, ready, maxInFlight: config.limits.requestsInFlight, maxPerTenant: config.limits.tenantRequestsInFlight });
 }
 
 function httpServer(listener: Listener, { role, limits }: PlatformConfig): Server {
@@ -102,7 +123,7 @@ function httpServer(listener: Listener, { role, limits }: PlatformConfig): Serve
  * takes no new request, while the turns that run come to their end. Whatever has not ended in time
  * stays in the store with its lease, and another node takes it up. The store is closed last.
  */
-async function drain({ config, modules, log, listener, streams, monitor, worker, http }: Parts): Promise<void> {
+async function drain({ config, modules, log, listener, streams, monitor, worker, caretaker, http }: Parts): Promise<void> {
   const graceMs = config.server.shutdownGraceMs;
   log('info', 'server.stopping', { inFlight: listener.inFlight() });
   listener.announceStop();
@@ -119,7 +140,7 @@ async function drain({ config, modules, log, listener, streams, monitor, worker,
   await Promise.race([closed, pause(500)]);
   http.closeAllConnections();
   await closed;
-  await monitor.stop();
+  await Promise.all([monitor.stop(), caretaker.stop()]);
   const written = (await Promise.all([modules.identity.settled(5000), modules.refusals.settled(5000)])).every(Boolean);
   if (!written) log('error', 'server.records.unwritten', {});
   const shut = modules.store.platform.close(platformScope()).then(() => true, (error: unknown) => (log('error', 'store.close.failed', errorFields(error)), true));
@@ -151,24 +172,26 @@ export async function startServer(options: ServerOptions): Promise<PlatformServe
     log('info', 'server.start.stage', { stage, ms: Math.round(performance.now() - began) });
   };
   onStage('settings');
-  const modules = await createModules({ onStage, config, settings: await settingsOf(config), environment: options.environment ?? {}, hooks: options.hooks ?? {}, clock, log, nodeId, ...(options.transport ? { transport: options.transport } : {}) });
+  const modules = await createModules({ onStage, config, settings: await settingsOf(config, options.settings), environment: options.environment ?? {}, hooks: options.hooks ?? {}, clock, log, nodeId, ...(options.transport ? { transport: options.transport } : {}), ...(options.txt ? { txt: options.txt } : {}) });
   try {
     onStage('switch');
     await modules.mode.refresh();
     onStage('listener');
     const refusals = createRefusals(modules.refusals, clock);
+    const caretaker = createCaretaker({ platform: modules.store.platform, trust: modules.trust, gateway: modules.gateway, log });
     const streams = createStreams();
     const listener = await listenerOf(modules, log, refusals, streams);
-    const counters = (): Counters => countersOf(modules, refusals);
+    const counters = (): Counters => countersOf(modules, refusals, caretaker);
     const monitor = createMonitor({ counters, refresh: () => modules.mode.refresh(), log });
     const worker = role === 'edge' ? undefined : createWorker({ store: modules.store, runtime: modules.runtime, retention: modules.trust.retention, prepare: (scope) => modules.web.get(scope), clock, log, workerId: nodeId, leaseMs: 2 * config.limits.turnTimeoutMs + 60_000 });
     const http = httpServer(listener, config);
     const port = await listen(http, server.host, server.port);
     monitor.start();
     worker?.start();
+    if (worker) caretaker.start();
     log('info', 'server.started', { role, environment: config.environment, store: config.store.kind, model: config.model.provider, port, node: nodeId });
     let stopping: Promise<void> | undefined;
-    return { address: { host: server.host, port }, role, modules, counters, stop: () => (stopping ??= drain({ config, modules, log, listener, streams, monitor, worker, http })) };
+    return { address: { host: server.host, port }, role, modules, counters, caretaker, stop: () => (stopping ??= drain({ config, modules, log, listener, streams, monitor, worker, caretaker, http })) };
   } catch (error) {
     await modules.store.platform.close(platformScope()).catch(() => undefined);
     throw error;

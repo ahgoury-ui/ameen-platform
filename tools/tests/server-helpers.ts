@@ -7,6 +7,7 @@ import { tenantScope, type JsonObject } from '@ameen/kernel';
 import { startServer, type LogFields, type PlatformServer, type ServerOptions } from '@ameen/server';
 import { PACK_HOOKS } from '../../packs/hooks.js';
 import { DEMO_TENANTS, createDemoSignIn, seedDemoTenant } from '../lib/demo.mjs';
+import type { DemoStaff } from '../lib/demo-staff.mjs';
 import { send, type Answer, type Call } from '../lib/http-client.mjs';
 
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -30,7 +31,7 @@ export interface World {
 
 export const key = (): string => `test-${Math.random().toString(36).slice(2)}-${Date.now()}`;
 
-export async function worldOf(t: TestContext, options: { readonly tenants?: readonly (keyof typeof DEMO_TENANTS)[]; readonly config?: Record<string, unknown>; readonly server?: Partial<ServerOptions> } = {}): Promise<World> {
+export async function worldOf(t: TestContext, options: { readonly tenants?: readonly (keyof typeof DEMO_TENANTS)[]; readonly config?: Record<string, unknown>; readonly server?: Partial<ServerOptions>; readonly staff?: DemoStaff } = {}): Promise<World> {
   const log: { level: string; event: string; fields: LogFields }[] = [];
   const { server: serverConfig = {}, ...config } = options.config ?? {};
   const server = await startServer({
@@ -39,7 +40,7 @@ export async function worldOf(t: TestContext, options: { readonly tenants?: read
   });
   t.after(() => server.stop());
   const signIn = createDemoSignIn();
-  for (const tenant of options.tenants ?? ['demo-shop']) await seedDemoTenant(server.modules, { tenant, pack: DEMO_TENANTS[tenant], signIn, origins: [SITE] });
+  for (const tenant of options.tenants ?? ['demo-shop']) await seedDemoTenant(server.modules, { tenant, pack: DEMO_TENANTS[tenant], signIn, origins: [SITE], ...(options.staff ? { staff: options.staff } : {}) });
   const call = async (tenant: string, path: string, one: Call = {}): Promise<Answer> => {
     const answer = await send(server.address, `${tenant}.localhost`, path, one);
     // Whatever a test asks for, the description of the API must have named what came.

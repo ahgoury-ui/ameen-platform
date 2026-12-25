@@ -1,0 +1,67 @@
+/** What the control plane is given by the composition root. It constructs none of it. */
+import type { ActionGateway } from '@ameen/action-gateway';
+import type { AgentRuntime, RuntimeMode } from '@ameen/agent-runtime';
+import type { Identity } from '@ameen/identity';
+import type { ActorRef, AuditLedgerPort, Clock, CryptoRegistry, JsonObject, PlatformScope, Principal, StoragePort, Tenant, TenantScope } from '@ameen/kernel';
+import type { ModelGateway } from '@ameen/model-gateway';
+import type { LoadedPack, Overlays, PackRegistry } from '@ameen/packs';
+import type { Policy } from '@ameen/policy';
+import type { StoreAdapter } from '@ameen/store';
+import type { LedgerSigner, Trust } from '@ameen/trust';
+
+/** The settings of a tenant's web channel, kept by the server. Its content is the server's business. */
+export interface WebSettingsPort {
+  get(scope: TenantScope): Promise<object>;
+  set(scope: TenantScope, settings: never, by: Principal): Promise<object>;
+}
+
+/** The switch of the whole deployment, kept by the server. */
+export interface PlatformSwitchPort {
+  current(): RuntimeMode;
+  refresh(): Promise<RuntimeMode>;
+  set(change: { readonly mode: RuntimeMode; readonly by: ActorRef; readonly reason: string }): Promise<void>;
+}
+
+export interface ControlPlaneDeps {
+  readonly storage: StoragePort;
+  readonly platform: StoreAdapter['platform'];
+  readonly trust: Trust;
+  readonly signer: LedgerSigner;
+  readonly identity: Identity;
+  readonly policy: Policy;
+  readonly packs: readonly LoadedPack[];
+  readonly registry: PackRegistry;
+  readonly overlays: Overlays;
+  readonly gateway: ActionGateway;
+  readonly models: ModelGateway;
+  readonly runtime: AgentRuntime;
+  readonly web: WebSettingsPort;
+  readonly mode: PlatformSwitchPort;
+  /** The scope the platform's own ledger, approvals and switch are kept in. Refuses inside a tenant's flow. */
+  readonly reservedScope: (scope: PlatformScope) => TenantScope;
+  /** The region this deployment runs in: a tenant whose data may not be here is not made here. */
+  readonly region?: string;
+  readonly clock: Clock;
+  readonly crypto: CryptoRegistry;
+}
+
+export type Ledger = Pick<AuditLedgerPort, 'append' | 'appendPlatform'>;
+export type { JsonObject, Tenant };
+
+/** Who acts, as it is recorded. */
+export function actorOf(principal: Principal): ActorRef {
+  const behind = principal.responsible;
+  return behind === undefined ? { kind: principal.kind, id: principal.id } : { kind: principal.kind, id: principal.id, onBehalfOf: { kind: behind.kind, id: behind.id } };
+}
+
+/** Every item of a list that comes a page at a time. For what is bounded by configuration, not for customers' data. */
+export async function allOf<T>(page: (cursor: string | undefined) => Promise<{ readonly items: readonly T[]; readonly cursor?: string }>, most = 5000): Promise<T[]> {
+  const items: T[] = [];
+  let cursor: string | undefined;
+  do {
+    const next = await page(cursor);
+    items.push(...next.items);
+    cursor = next.cursor;
+  } while (cursor !== undefined && items.length < most);
+  return items;
+}

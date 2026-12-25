@@ -80,6 +80,8 @@ export class Lines {
 export interface RateLimits {
   /** Counts one request of a customer and of the tenant. Refuses with `rate_limited` above either limit. */
   take(scope: TenantScope, who: string, limits: { readonly tenantRequestsPerMinute: number; readonly customerRequestsPerMinute: number }): Promise<void>;
+  /** Counts one request of a member of staff. Apart from the customers', so that no number of those keeps staff from the kill switch. */
+  takeStaff(scope: TenantScope, who: string): Promise<void>;
   /** Whether this address failed to sign in to the tenant too often lately. */
   overSignIns(scope: TenantScope, address: string): Promise<boolean>;
   failedSignIn(scope: TenantScope, address: string): Promise<void>;
@@ -92,12 +94,13 @@ export interface RateLimitOptions {
   readonly crypto: Pick<CryptoRegistry, 'hash'>;
   readonly now: () => number;
   /** Told once per limit and minute, by the node whose request went over. */
-  readonly onLimit: (scope: TenantScope, limit: 'tenant' | 'customer' | 'sign_in') => void;
+  readonly onLimit: (scope: TenantScope, limit: 'tenant' | 'customer' | 'staff' | 'sign_in') => void;
   /** Failed sign-ins per address and tenant in ten minutes. Default 30. */
   readonly failedSignIns?: number;
 }
 
 const SIGN_IN_WINDOW = 10 * MINUTE;
+const STAFF_PER_MINUTE = 600;
 
 export function createRateLimits(options: RateLimitOptions): RateLimits {
   const { storage, crypto, now, onLimit, failedSignIns = 30 } = options;
@@ -106,7 +109,7 @@ export function createRateLimits(options: RateLimitOptions): RateLimits {
   const refuse = (seconds: number): HttpError => new HttpError(ErrorCodes.RATE_LIMITED, 429, 'rate_limited', Math.max(1, seconds));
   const secondsLeft = (window: number): number => Math.ceil((window - (now() % window)) / 1000);
 
-  const count = async (scope: TenantScope, kind: 'tenant' | 'customer', who: string, limit: number): Promise<void> => {
+  const count = async (scope: TenantScope, kind: 'tenant' | 'customer' | 'staff', who: string, limit: number): Promise<void> => {
     const total = await storage.kv.increment(scope, NAMESPACE, keyOf(kind, who, Math.floor(now() / MINUTE)), 1, { ttlMs: 2 * MINUTE });
     if (total <= limit) return;
     if (total === limit + 1) onLimit(scope, kind);
@@ -119,6 +122,7 @@ export function createRateLimits(options: RateLimitOptions): RateLimits {
       await count(scope, 'customer', who, limits.customerRequestsPerMinute);
       await count(scope, 'tenant', '', limits.tenantRequestsPerMinute);
     },
+    takeStaff: async (scope, who) => count(scope, 'staff', who, STAFF_PER_MINUTE),
     overSignIns: async (scope, address) => ((await storage.kv.get<number>(scope, NAMESPACE, signInKey(address)))?.value ?? 0) >= failedSignIns,
     signInRefusal: () => refuse(secondsLeft(SIGN_IN_WINDOW)),
     async failedSignIn(scope, address) {

@@ -1,0 +1,101 @@
+/**
+ * Changes that need a second person and that no other module makes a kind of: the text people
+ * agree to, how long data is kept, and a tenant's limits on models when they are loosened. Each
+ * names what it replaces and is made only over that. Which changes one person may make alone, and
+ * why, is decision 0061.
+ */
+import { ErrorCodes, PlatformError, canonicalJson, type JsonObject, type JsonValue, type TenantScope } from '@ameen/kernel';
+import type { TenantModelSettings } from '@ameen/model-gateway';
+import type { ChangeKind } from '@ameen/policy';
+import { subjectDigest } from '@ameen/trust';
+import type { ControlPlaneDeps } from './deps.js';
+import { invalid } from './input.js';
+
+export const CONSENT_KIND = 'consent.version.activate';
+export const RETENTION_KIND = 'retention.schedule.set';
+export const MODELS_KIND = 'model.settings.loosen';
+
+/** Terms a pack asks for that are the least: records are kept at least as long. All others are the most. */
+const KEPT_AT_LEAST = ['ledger', 'consent', 'requests'];
+
+const conflict = (detail: string): PlatformError => new PlatformError(ErrorCodes.CONFLICT, `control plane: ${detail}`);
+
+/** The members of a payload, or `validation_failed` when there are others or one is missing. */
+export function only(payload: JsonObject, ...keys: readonly string[]): void {
+  if (Object.keys(payload).sort().join() !== [...keys].sort().join()) throw invalid('this is not a change of this kind');
+}
+
+const text = (value: unknown, most = 256): string => {
+  if (typeof value !== 'string' || value === '' || value.length > most) throw invalid('this is not a change of this kind');
+  return value;
+};
+
+/** Refuses rules that keep records for less, or other data for longer, than the tenant's packs ask. */
+export async function checkRetention({ registry }: ControlPlaneDeps, scope: TenantScope, rules: Readonly<Record<string, JsonValue>>): Promise<void> {
+  const asked = ((await registry.section<JsonObject>(scope, 'retention'))?.content?.['rules'] ?? {}) as Record<string, number>;
+  for (const [name, days] of Object.entries(asked)) {
+    const own = rules[name];
+    if (own === undefined ? false : KEPT_AT_LEAST.includes(name) ? Number(own) < days : Number(own) > days) {
+      throw invalid(`the packs of this tenant ask for ${name} to be kept ${KEPT_AT_LEAST.includes(name) ? 'at least' : 'at most'} ${days} days`);
+    }
+  }
+}
+
+function consentKind({ trust }: ControlPlaneDeps): ChangeKind {
+  const read = (payload: JsonObject) => {
+    only(payload, 'purpose', 'version', 'textHash', 'replaces');
+    return { purpose: text(payload['purpose']), version: text(payload['version']), textHash: text(payload['textHash']), replaces: payload['replaces'] === null ? null : text(payload['replaces']) };
+  };
+  return {
+    kind: CONSENT_KIND, proposePermission: 'privacy.manage', approvePermission: 'config.approve', breakGlass: false,
+    subjectOf: (payload) => (({ purpose, version }) => `consent:${purpose}@${version}`)(read(payload)),
+    async apply(scope, { payload, appliedBy }) {
+      const { purpose, version, textHash, replaces } = read(payload);
+      if ((await trust.consent.getVersion(scope, purpose, version))?.textHash.value !== textHash) throw conflict('the text is not the one that was approved');
+      await trust.consent.activateVersion(scope, { purpose, version, actor: appliedBy, replaces });
+    },
+  };
+}
+
+function retentionKind(deps: ControlPlaneDeps): ChangeKind {
+  const read = (payload: JsonObject) => {
+    only(payload, 'rules', 'replaces');
+    const { rules, replaces } = payload;
+    if (typeof rules !== 'object' || rules === null || Array.isArray(rules) || !Number.isSafeInteger(replaces)) throw invalid('this is not a change of this kind');
+    return { rules: rules as Record<string, number>, replaces: replaces as number };
+  };
+  return {
+    kind: RETENTION_KIND, proposePermission: 'privacy.manage', approvePermission: 'config.approve', breakGlass: false,
+    subjectOf: (payload) => (read(payload), 'retention:schedule'),
+    permits: async (scope, _who, payload) => checkRetention(deps, scope, read(payload).rules),
+    async apply(scope, { payload, appliedBy }) {
+      const { rules, replaces } = read(payload);
+      await checkRetention(deps, scope, rules);
+      await deps.trust.retention.setSchedule(scope, rules, appliedBy, { ifVersion: replaces });
+      await deps.trust.retention.schedulePurge(scope);
+    },
+  };
+}
+
+function modelsKind({ models }: ControlPlaneDeps): ChangeKind {
+  const read = (payload: JsonObject) => {
+    only(payload, 'settings', 'replaces');
+    if (typeof payload['settings'] !== 'object' || payload['settings'] === null || !Number.isSafeInteger(payload['replaces'])) throw invalid('this is not a change of this kind');
+    return { settings: payload['settings'] as unknown as TenantModelSettings, replaces: payload['replaces'] as number };
+  };
+  return {
+    kind: MODELS_KIND, proposePermission: 'models.manage', approvePermission: 'config.approve', breakGlass: false,
+    subjectOf: (payload) => (read(payload), 'model:settings'),
+    permits: async (scope, _who, payload) => void (await models.settings.preview(scope, read(payload).settings)),
+    async apply(scope, { payload, by }) {
+      const { settings, replaces } = read(payload);
+      await models.settings.put(scope, settings, { by, ifVersion: replaces });
+    },
+  };
+}
+
+export const tenantKinds = (deps: ControlPlaneDeps): readonly ChangeKind[] => [consentKind(deps), retentionKind(deps), modelsKind(deps)];
+
+/** How a person is named where their identifier must not stand. */
+export const personDigest = (deps: Pick<ControlPlaneDeps, 'crypto'>, scope: TenantScope, subjectId: string): string => deps.crypto.formatDigest(subjectDigest(deps.crypto, scope.tenantId, subjectId));
+export const digestText = (deps: Pick<ControlPlaneDeps, 'crypto'>, value: unknown): string => deps.crypto.formatDigest(deps.crypto.hash('sha-256', canonicalJson(value)));

@@ -1,8 +1,9 @@
 /** Every request comes through here: which endpoint it is for, what happens around it, and how it is answered when it fails. */
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { WebChannel } from '@ameen/channels';
-import { ErrorCodes, toPlatformError, withTenant, type IdGenerator } from '@ameen/kernel';
+import { ErrorCodes, toPlatformError, withTenant, type IdGenerator, type Tenant } from '@ameen/kernel';
 import { errorFields, type Log } from '../log.js';
+import { ADMIN, type Admin } from './admin.js';
 import type { Api } from './api.js';
 import type { Assets } from './assets.js';
 import { readJson } from './body.js';
@@ -13,6 +14,7 @@ import type { Streams } from './stream.js';
 export interface ListenerOptions {
   readonly entrance: Entrance;
   readonly api: Api;
+  readonly admin: Admin;
   readonly assets: Assets;
   readonly streams: Streams;
   readonly channel: WebChannel;
@@ -110,18 +112,19 @@ class Requests implements Listener {
       response.end(openapi);
       return true;
     }
-    return assets.serve(url.pathname, response);
+    return this.#options.admin.open(url.pathname, response) || assets.serve(url.pathname, response);
   }
 
   async #serve(request: IncomingMessage, response: ServerResponse, url: URL, requestId: string): Promise<void> {
     const { log } = this.#options;
     const started = performance.now();
-    let arrival: Arrival | undefined;
+    let arrival: Pick<Arrival, 'tenant' | 'cors'> | undefined;
     let outcome = 'ok';
     try {
       if (!this.#accepting) throw new HttpError(ErrorCodes.UNAVAILABLE, 503, 'stopping', 1);
       if (this.#running > this.#options.maxInFlight) throw new HttpError(ErrorCodes.UNAVAILABLE, 503, 'busy', 1);
-      await this.#route(request, response, url, (known) => (arrival = known));
+      if (this.#options.admin.owns(url.pathname)) await this.#admin(request, response, url, (tenant) => (arrival = { tenant, cors: {} }));
+      else await this.#route(request, response, url, (known) => (arrival = known));
     } catch (error) {
       outcome = toPlatformError(error).code;
       if (isFault(error)) log('error', 'http.request.failed', { requestId, ...errorFields(error) });
@@ -133,6 +136,7 @@ class Requests implements Listener {
   }
 
   #knows(url: URL): boolean {
+    // Which of the many it was may name something of a tenant's, and is not for a log line.
     return url.pathname === '/widget' || ENDPOINTS.some((endpoint) => endpoint.endsWith(` ${url.pathname}`));
   }
 
@@ -154,6 +158,12 @@ class Requests implements Listener {
       const visit = await entrance.admit(request, arrival);
       return withTenant(arrival.tenant, () => endpoint(visit, request, response, url));
     });
+  }
+
+  /** Staff have places of their own: a tenant whose customers take every place can still be stopped. */
+  async #admin(request: IncomingMessage, response: ServerResponse, url: URL, onArrival: (tenant: Tenant) => void): Promise<void> {
+    const { admin } = this.#options;
+    await this.#withPlace(`${ADMIN} ${request.headers.host ?? ''}`.slice(0, 280), () => admin.serve(request, response, url, ({ tenant }) => void (tenant && onArrival(tenant))));
   }
 
   /** One of the places a tenant has. When all are taken it waits outside, and the places of others stay free. */

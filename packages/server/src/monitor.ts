@@ -3,6 +3,7 @@
  * were dropped, checkpoints that failed. The counters are looked at all the time, and a counter
  * that rose is an alert in the log. The same round keeps the deployment's switch current.
  */
+import type { Caretaker } from './caretaker.js';
 import type { Modules } from './modules.js';
 import type { Log } from './log.js';
 import type { Refusals } from './refusals.js';
@@ -19,9 +20,12 @@ export interface Counters {
   readonly serverRecordsDropped: number;
   readonly serverRecordsFailed: number;
   readonly serverRefusalsUnrecorded: number;
+  /** Writes in tenants' systems whose outcome nobody knows, and requests about personal data that are late. */
+  readonly unfinishedWrites: number;
+  readonly lateRequests: number;
 }
 
-export function countersOf({ trust, identity, refusals: recorder, failures }: Pick<Modules, 'trust' | 'identity' | 'refusals' | 'failures'>, refusals: Refusals): Counters {
+export function countersOf({ trust, identity, refusals: recorder, failures }: Pick<Modules, 'trust' | 'identity' | 'refusals' | 'failures'>, refusals: Refusals, caretaker: Pick<Caretaker, 'found'>): Counters {
   return {
     unreportedLedgerRefusals: trust.ledger.unreportedRefusals(),
     damagedLedgers: failures.damagedLedgers,
@@ -31,6 +35,7 @@ export function countersOf({ trust, identity, refusals: recorder, failures }: Pi
     serverRecordsDropped: recorder.dropped(),
     serverRecordsFailed: recorder.failed(),
     serverRefusalsUnrecorded: refusals.unrecorded(),
+    ...caretaker.found(),
   };
 }
 

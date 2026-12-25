@@ -24,6 +24,8 @@ export interface PlatformConfig {
     readonly trustedProxies: readonly string[];
     /** Directory with the built files of the web widget. */
     readonly widgetDirectory: string;
+    /** Directory with the built files of the admin console. */
+    readonly consoleDirectory: string;
     /** File with the operator's settings: outbound allow list, secret stores, token services, issuers and reserved hosts. */
     readonly settingsPath?: string;
   };
@@ -114,6 +116,7 @@ export const CONFIG_SPEC: FieldSpec = {
         startTimeoutMs: integer(1000, 3_600_000, 120_000),
         trustedProxies: { type: 'stringList', pattern: /^(none|[0-9A-Fa-f.:]{2,45}(\/\d{1,3})?)$/, expected: 'none, an address or a CIDR range', default: [] },
         widgetDirectory: { type: 'string', pattern: PATH, expected: 'a directory path', default: './apps/widget/dist' },
+        consoleDirectory: { type: 'string', pattern: PATH, expected: 'a directory path', default: './apps/console/dist' },
         settingsPath: { type: 'string', pattern: PATH, expected: 'a file path' },
       },
     },
@@ -197,6 +200,7 @@ export const ENVIRONMENT_MAP: readonly (readonly [name: string, path: string, ki
   ['START_TIMEOUT_MS', 'server.startTimeoutMs', 'number'],
   ['TRUSTED_PROXIES', 'server.trustedProxies', 'list'],
   ['WIDGET_DIR', 'server.widgetDirectory', 'text'],
+  ['CONSOLE_DIR', 'server.consoleDirectory', 'text'],
   ['SETTINGS_PATH', 'server.settingsPath', 'text'],
   ['STORE', 'store.kind', 'text'],
   ['STORE_PATH', 'store.path', 'text'],

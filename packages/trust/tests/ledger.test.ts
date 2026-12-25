@@ -5,6 +5,7 @@ import {
   canonicalJson,
   cryptoRegistry,
   platformScope,
+  tenantScope,
   withTenant,
   type Tenant,
   type TenantId,
@@ -193,4 +194,15 @@ test('an export covers what another node wrote after this node last looked', asy
   const lines = await exportText(a, a.shop);
   assert.deepEqual(recordsOf(lines).map((record) => record.kind), ['entry', 'checkpoint', 'entry', 'entry', 'checkpoint']);
   assert.equal(verifyLedgerExport(lines, { trustedKeys: a.keys }).ok, true);
+});
+
+test('what is recorded for the id the platform reserves for itself goes to the platform\'s one ledger, and to no second chain', async () => {
+  const f = await fixture({ platformTenant: 'demo-platform' });
+  const reserved = tenantScope('demo-platform');
+  await f.ledger.appendPlatform(platformScope(), entry(1));
+  await f.ledger.append(reserved, entry(2));
+  assert.deepEqual((await f.ledger.read(platformScope())).records.map(({ ledger, sequence }) => [ledger, sequence]), (await f.ledger.read(reserved)).records.map(({ ledger, sequence }) => [ledger, sequence]));
+  assert.equal((await f.ledger.read(reserved)).records.length, 2);
+  assert.equal((await f.ledger.verify(reserved)).ok, true);
+  assert.equal(f.stream('demo-platform').events.length, 0);
 });

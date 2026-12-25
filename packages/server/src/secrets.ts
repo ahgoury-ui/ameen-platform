@@ -1,5 +1,5 @@
 /** The secret stores of a deployment, from its configuration, and the keys that are kept in them. */
-import { ErrorCodes, PlatformError, cryptoRegistry, isSecretRef, platformScope, type Clock, type PlatformConfig, type PrivateKeyRecord, type SignatureAlgorithm, type SigningKey } from '@ameen/kernel';
+import { ErrorCodes, PlatformError, cryptoRegistry, isSecretRef, platformScope, type Clock, type MacKey, type PlatformConfig, type PrivateKeyRecord, type SignatureAlgorithm, type SigningKey } from '@ameen/kernel';
 import {
   awsSecretsManagerSecrets, azureKeyVaultSecrets, createSecrets, envSecrets, fileSecrets, googleSecretManagerSecrets, runtimeWait, vaultSecrets,
   type AwsSecretsManagerOptions, type AzureKeyVaultOptions, type Fetcher, type GoogleSecretManagerOptions, type SecretAdapter, type Secrets, type VaultOptions,
@@ -58,4 +58,14 @@ export function parseSigningKeys(text: string): readonly SigningKey[] {
 /** A key pair for each algorithm this runtime has. */
 export function makeSigningKeys(kid: string): readonly SigningKey[] {
   return availableSigningAlgorithms().map((alg) => cryptoRegistry.generateSigningKeyPair(alg, { kid }).privateKey) as readonly SigningKey[];
+}
+
+/** The secrets mixed into the hashes of API keys. Each is at least 32 bytes, in base64url. */
+export async function readPeppers(secrets: Secrets, refs: readonly string[]): Promise<readonly MacKey[]> {
+  return Promise.all(refs.map(async (ref) => {
+    const bytes = Buffer.from((await readSecret(secrets, ref, 'the hashes of API keys (apiKeyPeppers)')).trim(), 'base64url');
+    if (bytes.byteLength < 32) throw new PlatformError(ErrorCodes.CREDENTIAL_MISSING, 'a secret of apiKeyPeppers is shorter than 32 bytes in base64url');
+    // Each hash names the key it was made with, so that an old one is found while it is still listed.
+    return cryptoRegistry.importSecretKey({ alg: 'hmac-sha-256', kid: `pepper-${cryptoRegistry.hash('sha-256', bytes).value.slice(0, 12)}`, bytes });
+  }));
 }

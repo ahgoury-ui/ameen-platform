@@ -1,0 +1,41 @@
+/** The description of the admin API, made from the table of its endpoints, so that it cannot say anything else than what is served. */
+import type { FieldKind } from './input.js';
+import type { Route } from './route.js';
+
+const TYPES: Readonly<Record<string, object>> = {
+  text: { type: 'string', minLength: 1, maxLength: 4096 },
+  reason: { type: 'string', minLength: 3, maxLength: 2000 },
+  integer: { type: 'integer', minimum: 0 },
+  flag: { type: 'boolean' },
+  json: { type: 'object' },
+  texts: { type: 'array', maxItems: 200, items: { type: 'string', maxLength: 512 } },
+};
+const typeOf = (kind: FieldKind): object => TYPES[kind.replace('?', '')] as object;
+const ERRORS = { 400: 'The content is not valid.', 401: 'Nobody is signed in.', 403: 'Not permitted.', 404: 'There is no such thing here.', 409: 'It was changed meanwhile, or it cannot be done now.', 413: 'The content is too large.', 415: 'The content is not JSON.', 429: 'Too many requests.', 503: 'Out of service for the moment.' };
+
+function operationOf(route: Route): object {
+  const { method, path, section, permission, input, summary, personal, level } = route;
+  const fields = Object.entries(input);
+  const inPath = [...path.matchAll(/:([a-z]+)/gi)].map(([, name]) => ({ name, in: 'path', required: true, schema: { type: 'string', maxLength: 128 } }));
+  const inQuery = method === 'GET' ? fields.map(([name, kind]) => ({ name, in: 'query', required: !kind.endsWith('?'), schema: typeOf(kind) })) : [];
+  const body = { type: 'object', additionalProperties: false, properties: Object.fromEntries(fields.map(([name, kind]) => [name, typeOf(kind)])), required: fields.filter(([, kind]) => !kind.endsWith('?')).map(([name]) => name) };
+  return {
+    summary, tags: [section], 'x-level': level, 'x-permission': permission === 'signed-in' ? [] : permission,
+    ...(personal ? { description: `The reading is recorded. What names a person is masked for whoever does not hold ${personal.clearWith}.` } : {}),
+    parameters: [...inPath, ...inQuery],
+    ...(method === 'GET' ? {} : { requestBody: { required: true, content: { 'application/json': { schema: body } } } }),
+    responses: { 200: { description: 'Done.', content: { 'application/json': { schema: { type: 'object' } } } }, ...Object.fromEntries(Object.entries(ERRORS).map(([status, description]) => [status, { description }])) },
+  };
+}
+
+export function describeRoutes(table: readonly Route[], prefix: string): object {
+  const paths: Record<string, Record<string, object>> = {};
+  for (const route of table) (paths[`${prefix}${route.path.replace(/:([a-z]+)/gi, '{$1}')}`] ??= {})[route.method.toLowerCase()] = operationOf(route);
+  return {
+    openapi: '3.1.0',
+    info: { title: 'Admin API', version: '1', description: 'For staff who signed in with a token of their tenant, or of the operator. Paths under /platform are served at the platform\'s own host, all others at the host of a tenant and about that tenant. x-permission names the permissions of which one is needed.' },
+    security: [{ staff: [] }],
+    components: { securitySchemes: { staff: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' } } },
+    paths,
+  };
+}

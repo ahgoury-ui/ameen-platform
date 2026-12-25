@@ -6,7 +6,7 @@
 import type { IncomingMessage } from 'node:http';
 import type { Identity } from '@ameen/identity';
 import { ErrorCodes, PlatformError, SecretValue, isPlatformError, isoTimestamp, platformScope, tenantScope, type Clock, type InboundCredential, type IsoTimestamp, type PlatformStoragePort, type Principal, type Tenant, type TenantScope } from '@ameen/kernel';
-import { RESERVED_TENANT } from '../platform-log.js';
+import { RESERVED_TENANT, reservedScope } from '../platform-log.js';
 import type { Refusals } from '../refusals.js';
 import { normaliseOrigin, type WebLimits, type WebSettings, type WebSettingsStore } from '../web-settings.js';
 import type { Addresses } from './address.js';
@@ -29,6 +29,16 @@ export interface Visit extends Arrival {
   readonly principal: Principal;
 }
 
+/** A request to the admin side: about the tenant of its host, or at the platform's own. */
+export interface StaffArrival {
+  readonly level: 'tenant' | 'platform';
+  /** As the browser has it, with the port. */
+  readonly host: string;
+  readonly address: string;
+  readonly scope: TenantScope;
+  readonly tenant?: Tenant;
+}
+
 export interface EntranceOptions {
   readonly addresses: Addresses;
   readonly identity: Identity;
@@ -37,6 +47,8 @@ export interface EntranceOptions {
   readonly rates: RateLimits;
   readonly refusals: Refusals;
   readonly clock: Clock;
+  /** The host name of the operator's own console. */
+  readonly consoleHost?: string;
   /** Requests one address may send to one node in a minute, whatever they ask for. */
   readonly perAddress: number;
   /** Tokens of one address above its limit of failed sign-ins that may be under check or wait for it. Each holds a place of its tenant. */
@@ -48,6 +60,9 @@ export interface Entrance {
   arrive(request: IncomingMessage): Promise<Arrival>;
   /** Signs the caller in and counts the request. */
   admit(request: IncomingMessage, arrival: Arrival): Promise<Visit>;
+  arriveForStaff(request: IncomingMessage): Promise<StaffArrival>;
+  /** Signs in a member of staff and nobody else. */
+  admitStaff(arrival: StaffArrival, credential: InboundCredential): Promise<Principal>;
 }
 
 const UNKNOWN_PER_MINUTE = 60;
@@ -133,7 +148,7 @@ class Door implements Entrance {
    * address, so one who has a valid token, or none, is served whatever others there do. Above the
    * limit a failure is not recorded any more, and few tokens of the address are checked at once.
    */
-  async #signIn({ scope, address }: Arrival, credential: InboundCredential): Promise<Principal> {
+  async #signIn({ scope, address }: Pick<Arrival, 'scope' | 'address'>, credential: InboundCredential): Promise<Principal> {
     const { identity, rates } = this.#options;
     if (credential.kind === 'none') return identity.authenticate(scope, credential);
     const failedWith = (error: unknown): boolean => isPlatformError(error) && error.code === ErrorCodes.UNAUTHENTICATED;
@@ -165,6 +180,27 @@ class Door implements Entrance {
     await identity.authorize(scope, principal, 'chat.use');
     await rates.take(scope, principal.authLevel === 'anonymous' ? `address:${address}` : `customer:${principal.id}`, limits);
     return { ...arrival, principal };
+  }
+
+  async arriveForStaff(request: IncomingMessage): Promise<StaffArrival> {
+    const { addresses, consoleHost } = this.#options;
+    const address = addresses.client(request);
+    if (this.#gate.hit(address).over) throw new HttpError(ErrorCodes.RATE_LIMITED, 429, 'address_over_limit', 60);
+    const host = (addresses.host(request) ?? '').slice(0, 262).toLowerCase();
+    if (consoleHost !== undefined && host.replace(/:\d{1,5}$/, '') === consoleHost) return { level: 'platform', host, address, scope: reservedScope(platformScope()) };
+    const tenant = await this.#tenantAt(host, address);
+    return { level: 'tenant', host, address, scope: tenantScope(tenant.id), tenant };
+  }
+
+  async admitStaff(arrival: StaffArrival, credential: InboundCredential): Promise<Principal> {
+    const { rates, refusals } = this.#options;
+    const principal = await this.#signIn(arrival, credential);
+    if (principal.kind !== 'staff') {
+      refusals.note(arrival.scope, 'server.request.refused', arrival.address, { reason: 'not_staff', kind: principal.kind });
+      throw new HttpError(ErrorCodes.FORBIDDEN, 403, 'not_staff');
+    }
+    await rates.takeStaff(arrival.scope, `staff:${principal.id}`);
+    return principal;
   }
 }
 

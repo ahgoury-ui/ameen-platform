@@ -35,7 +35,7 @@ export function samplePack(): Tree {
           id: 'orders.cancel', title: both('Cancel'), description: 'Cancels.', ...write, slots: [customer, { name: 'order', type: 'string', required: true, description: 'Which', prompt: both('Which order?') }, { name: 'amount', type: 'amount', required: false, description: 'How much', maximum: 500 }, { name: 'reason', type: 'enum', required: false, description: 'Why', values: ['late', 'other'] }],
           resultMasking: [], binding: { target: { kind: 'fixture' }, approval: { state: 'approved' } },
         },
-        { id: 'orders.advise', title: both('Advise'), description: 'Advises.', ...read, slots: [], resultMasking: [], timeoutMs: 5000, binding: { target: { kind: 'pack', ref: 'advise' } } },
+        { id: 'orders.advise', title: both('Advise'), description: 'Advises.', ...read, dataClassification: 'public', slots: [], resultMasking: [], timeoutMs: 5000, binding: { target: { kind: 'pack', ref: 'advise' } } },
       ],
     },
     'fixtures/orders.json': {

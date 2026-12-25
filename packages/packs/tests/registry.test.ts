@@ -81,7 +81,7 @@ test('the overlay of one tenant changes nothing for another', async () => {
 });
 
 test('an added action has no default binding: the tenant binds it', async () => {
-  const action = { id: 'custom.points', title: { en: 'Points' }, description: 'Points.', access: 'read', riskTier: 'low', minStrategyLevel: 'L1', maxAutonomy: 'L3', confirmation: 'never', dataClassification: 'personal', idempotent: true, slots: [], resultMasking: [] };
+  const action = { id: 'custom.points', title: { en: 'Points' }, description: 'Points.', access: 'read', riskTier: 'low', minStrategyLevel: 'L1', maxAutonomy: 'L3', confirmation: 'never', dataClassification: 'public', idempotent: true, slots: [], resultMasking: [] };
   const packs = registry({ 'demo-shop': ['shop'] }, { 'demo-shop': active({ actions: { add: [{ agent: 'orders', subAgent: 'status', action }] } }) });
   assert.equal((await packs.action(ALPHA, 'custom.points'))?.version, '1.0.0+0123456789ab');
   assert.equal(await packs.defaultBinding(ALPHA, 'custom.points'), undefined);
@@ -94,6 +94,7 @@ test('what cannot be served as a whole is not served at all', async () => {
     ['a pack that is not loaded', registry({ 'demo-shop': ['shop', 'other'] })],
     ['a pack twice', registry({ 'demo-shop': ['shop', 'shop'] })],
     ['an overlay that does not fit this version', registry({ 'demo-shop': ['shop'] }, { 'demo-shop': spoiled })],
+    ['two packs with one action', registry({ 'demo-shop': ['shop', 'visits'] }, {}, [shop, second((tree) => Object.assign(tree, JSON.parse(JSON.stringify(tree).replace(/visits\.(?!json)/g, 'orders.'))))])],
     ['two packs with one agent', registry({ 'demo-shop': ['shop', 'visits'] }, {}, [shop, second((tree) => (tree['agents/visits.json'].id = 'orders', tree['routing.json'].rules.forEach((rule: { agent: string }) => (rule.agent = 'orders')), Object.keys(tree).filter((path) => path.startsWith('evals/')).forEach((path) => (tree[path] = tree[path].replaceAll('"agent":"visits"', '"agent":"orders"')))))])],
   ];
   for (const [title, packs] of cases) {

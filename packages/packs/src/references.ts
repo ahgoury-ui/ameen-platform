@@ -10,6 +10,8 @@ import { covers, tokensOf, valuesAt, walkFields, type Path } from './pointer.js'
 import type { Issues } from './schema.js';
 import { checkWorkflows } from './workflows.js';
 
+/** The one data class that belongs to nobody. */
+const PUBLIC = 'public';
 const path = (pointer: string): Path => tokensOf(pointer) ?? [];
 const plain = (name: string): string => name.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 
@@ -76,6 +78,8 @@ function checkAction(content: PackContent, action: ActionDoc, issues: Issues): v
   if (action.access === 'write' && min < autonomyRank('L3')) issues.add(action.id, 'is a write and could be reached by a turn that only plans reads: minStrategyLevel must be L3');
   if (action.access === 'write' && action.idempotent) issues.add(action.id, 'is a write and is called idempotent, so it would be repeated');
   if (action.access === 'write' && action.riskTier !== 'low' && action.confirmation === 'never') issues.add(action.id, 'is a write above the lowest risk and never asks for confirmation');
+  // Without a slot that the gateway fills, nothing says whose data it is, or a model would.
+  if (action.dataClassification !== PUBLIC && !action.slots.some(({ bind }) => bind === 'customer.id')) issues.add(action.id, `is about a customer (dataClassification is not ${PUBLIC}) and has no slot bound to customer.id`);
   const { personalFields = [], plainFields = [], ui } = action;
   for (const name of plainFields) if (personalFields.some((other) => plain(other) === plain(name))) issues.add(action.id, `${name} is called personal and plain`);
   if (ui && !content.manifest.components?.some(({ id, version }) => id === ui.component && version === ui.version)) issues.add(`${action.id} ui`, `${ui.component} ${ui.version} is not a component the pack declares`);

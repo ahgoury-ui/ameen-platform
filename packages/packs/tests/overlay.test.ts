@@ -148,6 +148,11 @@ test('an approval counts for what it named, over what it named', async () => {
   await assert.rejects(activate(ALPHA, second.payload), codeOf('conflict'));
   for (const payload of [{}, { ...first.payload, extra: 1 }, { ...first.payload, digest: 'x' }, { ...first.payload, pack: '../x' }]) assert.throws(() => overlays.changeKind.subjectOf(payload), codeOf('validation_failed'));
 
+  // The draft of this pack, put under the name of another.
+  const { pack: _pack, ...rest } = second.payload;
+  store.rows.set(store.key(ALPHA, 'packs.overlays.drafts', `other.${second.digest.slice('sha-256:'.length)}`), [...store.rows.entries()].find(([key]) => key.includes(second.digest.slice('sha-256:'.length)))?.[1] as never);
+  await assert.rejects(activate(ALPHA, { ...rest, pack: 'other', replaces: null }), codeOf('integrity_failed', /another pack/));
+
   // Somebody writes to the store: the draft before it is approved, then what is in force.
   const third = await overlays.propose(ALPHA, { ...TIGHTER, ceiling: 'L3' }, alice);
   const row = [...store.rows.entries()].find(([key]) => key.includes(third.digest.slice('sha-256:'.length)));

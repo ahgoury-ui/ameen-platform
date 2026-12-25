@@ -25,6 +25,8 @@ const SPOILED: readonly [title: string, spoil: (tree: Tree) => void, message: Re
   // Identity, masks, personal fields
   ['a bind the kernel does not know', (t) => (act(t, 'orders.track').slots[0].bind = 'customer.email'), /bind: must be one of customer\.id/],
   ['a bind on a slot that is not text', (t) => (act(t, 'orders.track').slots[0].type = 'number'), /required slot of type string/],
+  ['an action on customer data that does not say whose', (t) => act(t, 'orders.track').slots.shift(), /orders\.track: is about a customer/],
+  ['an identity the customer or a model would give', (t) => delete act(t, 'orders.list').slots[0].bind, /orders\.list: is about a customer/],
   ['a mask path that is not a pointer', (t) => (act(t, 'orders.track').resultMasking[0].path = 'card'), /must be a pointer/],
   ['a mask over the whole result', (t) => (act(t, 'orders.track').resultMasking[0].path = ''), /must be a pointer/],
   ['a mask path through a prototype', (t) => (act(t, 'orders.track').resultMasking[0].path = '/constructor/x'), /must be a pointer/],

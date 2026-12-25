@@ -114,6 +114,8 @@ test('trusted keys are read from an operator file and from nothing looser', () =
   const [key] = TRUST.keys;
   assert.deepEqual(parseTrustedKeys(JSON.stringify([key])), [key]);
   assert.deepEqual(parseTrustedKeys(JSON.stringify({ keys: [key] })), [key]);
+  assert.throws(() => parseTrustedKeys('{'), codeOf('validation_failed', /is not JSON/));
+  assert.throws(() => createPackLoader({ trust: { keys: [...TRUST.keys, ...DEVELOPMENT_KEYS.filter(({ alg }) => alg !== 'ed25519')], allow: ['ed25519'], developmentKeys: 'accept' } }), codeOf('algorithm_not_allowed'));
   for (const text of ['', '[]', '{}', '[1]', JSON.stringify([{ ...key, pkcs8: 'x' }]), JSON.stringify([{ alg: 'ed25519' }])]) assert.throws(() => parseTrustedKeys(text), codeOf('validation_failed'), text);
   assert.equal(KEYS.privateKey.kid, 'release-1');
 });
@@ -140,6 +142,11 @@ test('a pack on disk has files of known kinds only, no links, and the name of it
   const files = signed(samplePack());
   await assert.rejects(loader.load(onDisk(t, new Map(files).set('hooks/run.js', ''))), codeOf('validation_failed', /not a kind of file/));
   await assert.rejects(loader.load(onDisk(t, new Map(files).set('Thumbs.db', ''))), codeOf('validation_failed'));
+  await assert.rejects(loader.load(onDisk(t, new Map(files).set('data/a b.json', '{}'))), codeOf('validation_failed', /not a usable name/));
+  await assert.rejects(loader.load(onDisk(t, new Map(files).set('data/1/2/3/4/5/6/7.json', '{}'))), codeOf('validation_failed', /nested too deep/));
+  const latin = onDisk(t, files);
+  writeFileSync(join(latin, 'README.md'), Uint8Array.of(0x23, 0xe9));
+  await assert.rejects(loader.load(latin), codeOf('validation_failed', /not UTF-8/));
   await assert.rejects(loader.load(onDisk(t, new Map(files).set('data/big.json', ' '.repeat(600_000)))), codeOf('validation_failed', /size limits/));
   await assert.rejects(loader.load(onDisk(t, files, 'store')), codeOf('validation_failed', /calls itself shop/));
   await assert.rejects(readPackFiles(join(tmpdir(), 'ameen-no-such-pack')), codeOf('unavailable'));

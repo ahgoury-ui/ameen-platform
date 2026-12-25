@@ -229,3 +229,17 @@ test('a version that was in force never comes back, also when its own document n
   assert.equal((await g.consent.getVersion(g.shop, ASK.purpose, 'v1'))?.status, 'retired', 'the refusal completes what was left undone');
   assert.deepEqual(await g.consent.check(g.shop, ASK), { granted: false, reason: 'outdated_version' });
 });
+
+test('an activation that names what it replaces is made only over that, and every version is listed', async () => {
+  const f = await fixture();
+  const draft = (version: string) => f.consent.draftVersion(f.shop, { purpose: 'profile', version, texts: { en: `Text ${version}` }, actor: STAFF });
+  for (const version of ['v1', 'v2', 'v3']) await draft(version);
+  const activate = (version: string, replaces: string | null) => f.consent.activateVersion(f.shop, { purpose: 'profile', version, actor: STAFF, replaces });
+  await rejectsWith(() => activate('v1', 'v0'), ErrorCodes.CONFLICT);
+  await activate('v1', null);
+  await activate('v2', 'v1');
+  await rejectsWith(() => activate('v3', 'v1'), ErrorCodes.CONFLICT);
+  const first = await f.consent.versions(f.shop, { limit: 2 });
+  const rest = await f.consent.versions(f.shop, { limit: 2, cursor: first.cursor! });
+  assert.deepEqual([...first.items, ...rest.items].map(({ version, status }) => [version, status]), [['v1', 'retired'], ['v2', 'active'], ['v3', 'draft']]);
+});

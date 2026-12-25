@@ -24,6 +24,7 @@ import {
   type JsonObject,
   type JsonValue,
   type LocalizedText,
+  type Page,
   type StoragePort,
   type TenantScope,
 } from '@ameen/kernel';
@@ -75,8 +76,13 @@ export interface ConsentGrant {
 
 export interface ConsentRegister extends ConsentPort {
   draftVersion(scope: TenantScope, input: { readonly purpose: string; readonly version: string; readonly texts: LocalizedText; readonly actor: ActorRef }): Promise<ConsentVersion>;
-  /** Puts a draft in force for its purpose; the version in force before is retired. */
-  activateVersion(scope: TenantScope, input: { readonly purpose: string; readonly version: string; readonly actor: ActorRef }): Promise<ConsentVersion>;
+  /**
+   * Puts a draft in force for its purpose; the version in force before is retired. With `replaces`
+   * (`null`: none), only while that version is the one in force; `conflict` otherwise.
+   */
+  activateVersion(scope: TenantScope, input: { readonly purpose: string; readonly version: string; readonly actor: ActorRef; readonly replaces?: string | null }): Promise<ConsentVersion>;
+  /** Every version of every purpose, in the order of their names. */
+  versions(scope: TenantScope, options?: { readonly limit?: number; readonly cursor?: string }): Promise<Page<ConsentVersion>>;
   activeVersion(scope: TenantScope, purpose: string): Promise<ConsentVersion | undefined>;
   getVersion(scope: TenantScope, purpose: string, version: string): Promise<ConsentVersion | undefined>;
   grant(scope: TenantScope, grant: ConsentGrant): Promise<ConsentRecord>;
@@ -203,7 +209,12 @@ class Consents implements ConsentRegister {
     return draft;
   }
 
-  async activateVersion(scope: TenantScope, input: { readonly purpose: string; readonly version: string; readonly actor: ActorRef }): Promise<ConsentVersion> {
+  async versions(scope: TenantScope, options: { readonly limit?: number; readonly cursor?: string } = {}): Promise<Page<ConsentVersion>> {
+    const page = await this.#storage.documents.query(scope, CONSENT_VERSIONS, options);
+    return { items: page.items.map(({ value }) => value as unknown as ConsentVersion), ...(page.cursor === undefined ? {} : { cursor: page.cursor }) };
+  }
+
+  async activateVersion(scope: TenantScope, input: { readonly purpose: string; readonly version: string; readonly actor: ActorRef; readonly replaces?: string | null }): Promise<ConsentVersion> {
     const { documents, kv } = this.#storage;
     const actor = checkActor(input.actor);
     const key = versionKey(checkName(input.purpose, 'purpose'), checkName(input.version, 'version'));
@@ -212,6 +223,7 @@ class Consents implements ConsentRegister {
     const draft = stored.value as unknown as ConsentVersion;
     const pointer = await this.#active(scope, draft.purpose);
     const inForce = pointer?.value.version === draft.version;
+    if (input.replaces !== undefined && !inForce && (pointer?.value.version ?? null) !== input.replaces) throw new PlatformError(ErrorCodes.CONFLICT, 'another version of this consent came into force meanwhile');
     const earlier = [...(pointer?.value.earlier ?? [])];
     if (!inForce && (draft.status === 'active' || earlier.includes(draft.version))) {
       // It was in force and another version is now, whatever its document says: an activation stopped before the documents followed.

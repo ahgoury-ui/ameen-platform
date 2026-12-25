@@ -1,6 +1,7 @@
 export { createAgentRuntime, RESUME_QUEUE, type AgentRuntime, type ResumeJob } from './engine.js';
 export { DEFAULT_LIMITS, type RuntimeLimits, type RuntimeMode, type RuntimeOptions } from './types.js';
 export type { Switches } from './switches.js';
+export type { TurnListOptions, TurnPage, TurnSummary } from './turn-list.js';
 export { verifyGrounding, type Ungrounded, type Verdict } from './grounding/verifier.js';
 export { createEvidence, type Evidence } from './grounding/evidence.js';
 export { guardInput, guardOutput, instructionTextIn, type GuardFinding } from './guards.js';

@@ -3,7 +3,7 @@
  * be spent, how long answers may be. The operator's configuration sets it. What the tenant keeps in
  * its own storage can only take away from that; addresses, models and credentials are never here.
  */
-import { MODEL_TASK_CLASSES, tenantIdOf, type AuditLedgerPort, type Clock, type IdentityPort, type JsonObject, type ModelTaskClass, type Principal, type StoragePort, type TenantScope } from '@ameen/kernel';
+import { MODEL_TASK_CLASSES, canonicalJson, tenantIdOf, type AuditLedgerPort, type Clock, type IdentityPort, type JsonObject, type ModelTaskClass, type Principal, type StoragePort, type TenantScope } from '@ameen/kernel';
 import { compareDecimal, parseDecimal, type Decimal } from '@ameen/policy';
 import { iso } from '../common.js';
 import { AMOUNT_TEXT } from '../money.js';
@@ -139,17 +139,34 @@ export interface StoredSettings {
 
 export interface ModelSettings {
   get(scope: TenantScope): Promise<StoredSettings>;
+  /** What would hold if the tenant wrote this, and whether it only takes away from what holds now. Changes nothing. */
+  preview(scope: TenantScope, settings: unknown): Promise<{ readonly settings: TenantModelSettings; readonly tightens: boolean; readonly version: number }>;
   /** Needs `models.manage`. `ifVersion` is the version that was read; `conflict` when it changed since. */
   put(scope: TenantScope, settings: TenantModelSettings, options: { readonly by: Principal; readonly ifVersion: number }): Promise<StoredSettings>;
 }
 
+/** The same settings with their lists in one order, so that two can be compared. */
+function ordered(settings: TenantModelSettings): JsonObject {
+  const sorted = (list: readonly string[]): string[] => [...list].sort();
+  const { allowedRoutes, personalFields } = settings;
+  return { ...settings, ...(allowedRoutes === '*' ? {} : { allowedRoutes: sorted(allowedRoutes) }), ...(personalFields ? { personalFields: sorted(personalFields) } : {}) } as unknown as JsonObject;
+}
+
 export function createSettings(deps: SettingsDeps, most: (tenant: string) => TenantModelSettings): ModelSettings {
   const within = (scope: TenantScope, own: TenantModelSettings, version: number): StoredSettings => ({ settings: narrowed(most(tenantIdOf(scope)), own), own, version });
+  const get = async (scope: TenantScope): Promise<StoredSettings> => {
+    const tenant = tenantIdOf(scope);
+    const stored = await deps.storage.documents.get(scope, SETTINGS_COLLECTION, SETTINGS_ID);
+    return stored ? within(scope, parseSettings(stored.value), stored.version) : { settings: most(tenant), version: 0 };
+  };
   return {
-    async get(scope) {
-      const tenant = tenantIdOf(scope);
-      const stored = await deps.storage.documents.get(scope, SETTINGS_COLLECTION, SETTINGS_ID);
-      return stored ? within(scope, parseSettings(stored.value), stored.version) : { settings: most(tenant), version: 0 };
+    get,
+    async preview(scope, value) {
+      const current = await get(scope);
+      const { settings } = within(scope, parseSettings(value), 0);
+      // What only takes away is the same whether it is held against the operator's limits or against what holds now.
+      const both = narrowed(current.settings, settings);
+      return { settings, tightens: canonicalJson(ordered(both)) === canonicalJson(ordered(settings)), version: current.version };
     },
     async put(scope, value, { by, ifVersion }) {
       await deps.identity.authorize(scope, by, 'models.manage');

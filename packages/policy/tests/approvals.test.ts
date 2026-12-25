@@ -33,7 +33,7 @@ test('a change waits; a second person approves it; then it is applied, once, wit
   assert.deepEqual(w.applied, [], 'approving applies nothing either');
   const applied = await w.approvals.apply(w.shop, change.id, { by: ALICE });
   assert.equal(applied.status, 'applied');
-  assert.deepEqual(w.applied.map(({ by, ...change_ }) => (assert.equal(by.id, 'staff-alice'), change_)), [{ id: change.id, subject: 'settings:greeting', payload: { greeting: 'hello' }, appliedBy: { kind: 'staff', id: 'staff-alice' } }]);
+  assert.deepEqual((w.applied as { readonly by: { readonly id: string } }[]).map(({ by, ...rest }) => (assert.equal(by.id, 'staff-alice'), rest)), [{ id: change.id, subject: 'settings:greeting', payload: { greeting: 'hello' }, appliedBy: { kind: 'staff', id: 'staff-alice' } }]);
   await rejectsWith(w.approvals.apply(w.shop, change.id, { by: ALICE }), 'conflict');
   assert.equal(w.applied.length, 1);
   assert.deepEqual(w.ledger.types(), ['approval.submitted', 'approval.approved', 'approval.applying', 'approval.applied']);

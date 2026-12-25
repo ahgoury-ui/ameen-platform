@@ -1,4 +1,5 @@
 /** The conversation: what the customer wrote, what came back, and what they are asked. */
+import { paintOf } from './brand.js';
 import { buttonsOf, drawCard, remainingText, type CardTools } from './cards.js';
 import { RequestFailed, type Client, type Input } from './client.js';
 import { element, link, webAddress } from './dom.js';
@@ -10,6 +11,8 @@ export interface ChatOptions {
   readonly client: Client;
   /** Asks the page around the widget to hide it. */
   readonly onClose: () => void;
+  /** Gives what is filled with a color the one of the business. */
+  readonly onPaint?: (paint: { readonly fill: string; readonly on: string }) => void;
 }
 
 /** The question a button answers, when it is a yes or a no. */
@@ -29,6 +32,8 @@ export class Chat {
   readonly #close: HTMLButtonElement;
   #texts: Texts = textsFor('en');
   #locale = 'en';
+  /** The name of the assistant, when the business gave it one. */
+  #name: string | undefined;
   #session: string | undefined;
   /** Rises with each new conversation, so that what still arrives for an old one is not shown. */
   #conversation = 0;
@@ -74,6 +79,9 @@ export class Chat {
       const opened = await this.#options.client.open(locale);
       if (conversation !== this.#conversation) return;
       this.#session = opened.sessionId;
+      this.#name = opened.brand?.name;
+      const paint = paintOf(opened.brand?.color);
+      if (paint) this.#options.onPaint?.(paint);
       this.#speak(opened.locale);
       this.#notice.textContent = opened.disclosure.text;
       this.#work(-1);
@@ -95,8 +103,8 @@ export class Chat {
     this.#texts = textsFor(locale);
     document.documentElement.setAttribute('lang', locale);
     document.documentElement.setAttribute('dir', directionOf(locale));
-    document.title = this.#texts.title;
-    this.#title.textContent = this.#texts.title;
+    document.title = this.#name ?? this.#texts.title;
+    this.#title.textContent = this.#name ?? this.#texts.title;
     this.#close.setAttribute('aria-label', this.#texts.close);
     this.#field.setAttribute('aria-label', this.#texts.messageLabel);
     this.#field.setAttribute('placeholder', this.#texts.messageLabel);

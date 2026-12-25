@@ -3,6 +3,7 @@
  * demo's sign-in page, one asks for a change, the other decides on it. Part of the end-to-end script.
  */
 import assert from 'node:assert/strict';
+import { connectSystem, journeys, talkAsCustomer } from './connect-journey.mjs';
 import { send } from './http-client.mjs';
 
 /** @typedef {{ api: { host: string, port: number }, site: number }} Places */
@@ -66,4 +67,30 @@ export async function visitConsole(places) {
   const inside = await signInToConsole(places, 'demo-shop', 'demo-operator', true);
   assert.equal((await inside('/me')).id, 'platform:demo-operator');
   return 'console: five people signed in, one change made by two of them';
+}
+
+/**
+ * Two members of staff connect both made-up systems of the demonstration with the wizard, and a customer uses each of them once.
+ * @param {Places} places @returns {Promise<string>} what was done
+ */
+export async function visitWizard(places) {
+  const { api, site } = places;
+  const people = { admin: await signInToConsole(places, 'demo-shop', 'demo-admin', false), second: await signInToConsole(places, 'demo-shop', 'demo-admin-2', false) };
+  const shop = `http://localhost:${site}`;
+  const token = (await send({ host: '127.0.0.1', port: site }, 'localhost', '/token/demo-shop', { method: 'POST' })).text;
+  /** @param {string} path @param {unknown} body */
+  const customer = async (path, body) => {
+    const answer = await send(api, `demo-shop.localhost:${api.port}`, path, { token, body, headers: { origin: shop } });
+    assert.equal(answer.status, 200, `${path}: ${answer.status} ${answer.text}`);
+    return answer.json;
+  };
+  const systems = `${shop}/systems`;
+  for (const [name, journey] of Object.entries(journeys(systems))) {
+    await connectSystem(people, journey, 'generic');
+    const { opened } = await talkAsCustomer(customer, journey, `wizard-${name}`);
+    assert.equal(opened.brand.name, 'Mira');
+  }
+  const { changes } = (await send({ host: '127.0.0.1', port: site }, 'localhost', '/systems/changes')).json;
+  assert.deepEqual(changes.map((/** @type {any} */ { system, does, customer: whose }) => `${system}: ${does} for ${whose}`), ['deliveries: move DL-1001 to 2030-01-20 for cust-demo', 'points: donate 50 points for cust-demo']);
+  return 'wizard: an API and a tool server connected by two people, and one change in each by a customer';
 }

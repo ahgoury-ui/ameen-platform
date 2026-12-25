@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import { createBridge } from '../src/bridge.js';
 import { COMPONENT_NAMES, drawCard, type CardTools } from '../src/cards.js';
+import { paintOf } from '../src/brand.js';
 import { Chat } from '../src/chat.js';
 import { Client, RequestFailed } from '../src/client.js';
 import { textsFor } from '../src/texts.js';
@@ -282,4 +283,18 @@ test('the script tag: a button, a frame of the chat host, and a token for that h
   assert.deepEqual(posted.map(([message, to]) => [message['type'], message['token'], message['signsIn'], to]), [['ameen:start', undefined, true, 'https://chat.shop.example'], ['ameen:token', 'abc', undefined, 'https://chat.shop.example']]);
   hear('ameen:close');
   assert.equal(frame.styles.get('display'), 'none');
+});
+
+test('the name a business gave its assistant stands above the chat as text, and its color never makes a text hard to read', async () => {
+  const { document, page } = await chatOf([], { ...OPENED, brand: { name: MARKUP, color: '#0b5c8a' } });
+  assert.deepEqual([document.title, page.all('h2')[0]?.textContent, page.all('img').length], [MARKUP, MARKUP, 0]);
+  assert.equal((await chatOf([])).document.title, textsFor('en').title);
+  const light = (color: string): number => [1, 3, 5].map((from) => Number.parseInt(color.slice(from, from + 2), 16) / 255).map((part) => (part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4)).reduce((sum, part, index) => sum + part * ([0.2126, 0.7152, 0.0722][index] as number), 0);
+  for (const color of ['#000000', '#ffffff', '#777777', '#767676', '#0b5c8a', '#ffd166', '#ff0000', '#00ff00']) {
+    const paint = paintOf(color);
+    assert.ok(paint);
+    const [a, b] = [light(paint.fill), light(paint.on)].sort((x, y) => y - x) as [number, number];
+    assert.ok((a + 0.05) / (b + 0.05) >= 4.5, color);
+  }
+  for (const wrong of [undefined, 'red', '#fff', '#0b5c8a;}', 'url(x)']) assert.equal(paintOf(wrong), undefined);
 });

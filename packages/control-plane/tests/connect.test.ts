@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readOpenApi, type ImportedOperation } from '@ameen/action-gateway';
 import type { JsonObject, JsonValue } from '@ameen/kernel';
-import type { LoadedPack } from '@ameen/packs';
+import { readOverlay, type LoadedPack } from '@ameen/packs';
 import { isPersonal, isSecret, namesCustomer, proposalFor, riskOf } from '../src/connect/classify.js';
 import { compileDraft, departures, patternOf, type Compiled, type State } from '../src/connect/compile.js';
 import { readContent, type Choice, type Draft } from '../src/connect/draft.js';
@@ -35,6 +35,12 @@ const toolNamed = (name: string, note: 'server_says_reads' | 'server_says_destro
   const { rest: _rest, ...operation } = named('cancelVisit');
   return { ...operation, name, inputs: [], outputs: [], access: 'unclear', notes: [note], tool: { digest: 'sha-256:x' } } as unknown as ImportedOperation;
 };
+
+/** Whether an overlay takes so many wordings of four words. */
+function patternCostFits(count: number): boolean {
+  const routing = Array.from({ length: count }, (_, index) => ({ id: `own-${index}`, reason: 'as customers say it', all: [patternOf(`move delivery number ${String.fromCharCode(97 + (index % 26), 97 + Math.floor(index / 26))}`)], agent: 'a', subAgent: 'b' }));
+  return readOverlay({ format: 1, pack: 'generic', packVersion: '1.0.0', routing } as never) !== undefined;
+}
 
 type Loose = { -readonly [K in keyof Choice]: any };
 const settled = (operation: ImportedOperation, change: (choice: Loose) => void = () => undefined): Choice => {
@@ -152,7 +158,8 @@ test('the second person sees where somebody went against the suggestion', () => 
 
 test('words of a customer become a pattern of those words, and a made-up answer has every field', () => {
   const pattern = new RegExp(patternOf('cancel my visit'), 'iu');
-  assert.ok(pattern.test('please cancel my visit') && pattern.test('cancel  my  visit') && !pattern.test('cancelled my visits'));
+  assert.ok(pattern.test('please cancel my visit') && patternOf('Cancel  My visit') === patternOf('cancel my visit') && !pattern.test('cancelled my visits') && !pattern.test('cancel my old visit'));
+  assert.ok(patternCostFits(60), 'a tenant with twenty actions and three wordings for each is no exception');
   const sample = sampleOf(named('listVisits'), settled(named('listVisits'), (c) => (c.results['/added/by/hand'] = { use: 'show', personal: true, name: 'hand' }))) as any;
   assert.deepEqual([sample.visits.length, Object.keys(sample.visits[0]).sort(), typeof sample.added.by.hand], [2, ['apiToken', 'guestPhone', 'remark', 'status'], 'string']);
 });

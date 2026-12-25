@@ -52,11 +52,11 @@ const VALUE = /^[\p{L}\p{N}][\p{L}\p{N} _.:+/-]{0,127}$/u;
 const RISKS = ['low', 'medium', 'high', 'critical'] as const;
 const single = (field: ImportedField): boolean => field.type === 'string';
 
-/** What customers say, as a pattern: its words in this order, with little between them. */
+/** What customers say, as a pattern: these words, one after the other. Messages are compared in small letters with one space between words. Anything freer costs so much time that few of them would fit. */
 export function patternOf(phrase: string): string {
-  const words = phrase.trim().split(/ +/);
+  const words = phrase.normalize('NFKC').toLowerCase().trim().split(/ +/);
   const edge = (word: string, at: 'start' | 'end'): string => (/[A-Za-z0-9]/.test(word.at(at === 'start' ? 0 : -1) ?? '') ? '\\b' : '');
-  return `${edge(words[0] ?? '', 'start')}${words.join('.{1,12}')}${edge(words.at(-1) ?? '', 'end')}`;
+  return `${edge(words[0] ?? '', 'start')}${words.join(' ')}${edge(words.at(-1) ?? '', 'end')}`;
 }
 
 function promptsOf({ prompts }: InputChoice, pack: LoadedPack): Record<string, string> {

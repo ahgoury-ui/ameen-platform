@@ -37,6 +37,8 @@ export interface Opened {
   readonly sessionId: string;
   readonly locale: string;
   readonly disclosure: { readonly text: string };
+  /** How the business calls its assistant, and its color. */
+  readonly brand?: { readonly name: string; readonly color?: string };
   readonly signedIn: boolean;
   readonly requiredConsent: readonly string[];
 }

@@ -101,6 +101,18 @@ function importProblem(unit, path, specifier) {
 }
 
 /**
+ * Lines that another rule has already refused are not reported a second time.
+ * @param {import('typescript').SourceFile} source
+ * @param {string} path
+ */
+function checkHook(source, path) {
+  for (const { line, problem } of hookProblems(source)) {
+    const place = `${path}:${line}: `;
+    if (!violations.some((violation) => violation.startsWith(place))) violations.push(`${place}${problem}`);
+  }
+}
+
+/**
  * @param {Unit} unit
  * @param {string} path
  */
@@ -113,7 +125,6 @@ function checkSource(unit, path) {
   if (unit.kind === 'packs' && !isTestFile(path)) {
     const computed = openImports(source);
     for (const line of computed) violations.push(`${path}:${line}: a hook cannot load a module by a name it computes`);
-    for (const { line, problem } of hookProblems(source)) violations.push(`${path}:${line}: ${problem}`);
   }
   // Browser code has no other source of randomness: the kernel registry is built on node:crypto.
   const mayUseWebCrypto = unit.kind === 'apps' || path.startsWith(CRYPTO_DIRECTORY);
@@ -121,6 +132,7 @@ function checkSource(unit, path) {
     if (kind === 'loader') violations.push(`${path}:${line}: indirect module loader ${name}; use import`);
     else if (!mayUseWebCrypto) violations.push(`${path}:${line}: only ${CRYPTO_DIRECTORY} may use the global crypto object`);
   }
+  if (unit.kind === 'packs' && !isTestFile(path)) checkHook(source, path);
   const mayConstruct = isTestFile(path) || unit.directory === 'packages/server';
   if (mayConstruct) return;
   for (const { name, from, line } of importedConstructions(source)) {

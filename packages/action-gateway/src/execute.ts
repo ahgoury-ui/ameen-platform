@@ -156,7 +156,7 @@ async function run(deps: Deps, parts: Parts, action: ActionDef, prepared: Prepar
  * and carries hidden values along as they are, and the rules are applied again to what was mapped,
  * where a value that is hidden already is not masked a second time (./mask.ts).
  */
-function finish(deps: Deps, ready: Ready, raw: JsonValue): { readonly result: JsonValue; readonly resultHash: Digest } {
+export function finish(deps: Pick<Deps, 'crypto' | 'limits'>, ready: Pick<Ready, 'resultMapping' | 'masks' | 'schema'>, raw: JsonValue): { readonly result: JsonValue; readonly resultHash: Digest } {
   const { resultMapping, masks, schema } = ready;
   const within = (value: unknown): void => {
     const size = jsonBytes(value);

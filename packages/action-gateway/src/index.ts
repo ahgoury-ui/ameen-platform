@@ -34,6 +34,7 @@ import { POSTGRES, SQL_SERVER, createSqlAdapter, type SqlClientFactory } from '.
 import type { Parts } from './execute.js';
 import { createConnectorExecutor, createFixtureExecutor, createPackExecutor, stagedFrom } from './executors.js';
 import type { Outbound } from './outbound/guard.js';
+import { createExplorer, type Explorer } from './explore.js';
 import { createMcpAdapter } from './mcp/adapter.js';
 import { createHeld, type HeldActions } from './held.js';
 import { handleRequest } from './pipeline.js';
@@ -88,6 +89,8 @@ export interface ActionGateway extends ActionGatewayPort {
   readonly bindings: Registry<ActionBinding>;
   /** A tenant's connectors. One takes effect through an approved change of kind `action.connector.activate`. */
   readonly connectors: Registry<ConnectorDef>;
+  /** For a person who connects a system: its document, its tools, and a read to see what comes back. */
+  readonly explore: Explorer;
   /** Actions that wait for a second person. */
   readonly held: HeldActions;
   /** Writes whose outcome nobody knows. */
@@ -165,6 +168,7 @@ export function createActionGateway(options: ActionGatewayOptions): ActionGatewa
     lookup: (scope, query) => lookupRequest(deps, scope, query?.idempotencyKey),
     bindings,
     connectors,
+    explore: createExplorer(deps, { connectors, adapters, outbound: options.connectors?.outbound }),
     held: createHeld(deps, parts),
     unfinished: createUnfinished(deps),
     changeKinds: Object.freeze([bindings.changeKind, connectors.changeKind]),
@@ -193,3 +197,9 @@ export type { FileAccess, SheetReader } from './connectors/files.js';
 export type { PreparedCall, PreparingConnectorAdapter } from './connectors/types.js';
 export { createTokenExchanger } from './exchange.js';
 export type { ExchangeRequest, TokenExchanger, TokenExchangerOptions, TokenService } from './exchange.js';
+export type { Explorer, SeenField, Trial, TrialInput } from './explore.js';
+export { readOpenApi } from './import/openapi.js';
+export type { ImportedDocument } from './import/openapi.js';
+export type { ImportedField, LeftOut } from './import/fields.js';
+export type { ImportedOperation, ProposedAccess, SkippedOperation } from './import/operations.js';
+export { shownText } from './import/fields.js';

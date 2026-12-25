@@ -94,6 +94,7 @@ dialog::backdrop { background: rgb(16 24 21 / .6); }
 .steps ol { list-style: none; display: flex; flex-wrap: wrap; gap: .5rem; padding: 0; margin: 0 0 1rem; }
 .steps button[aria-current] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
 .operation { border: 1px solid var(--line); border-radius: var(--radius); padding: .75rem 1rem; margin-block-end: .75rem; }
+.wizard code { overflow-wrap: anywhere; }
 .fields { list-style: none; padding: 0; margin: 0; } .fields > li { border-block-start: 1px solid var(--line); padding-block: .75rem; } .fields p { margin: 0 0 .5rem; }
 .preview { border: 1px solid var(--edge); border-radius: var(--radius); padding: 0 1rem 1rem; margin-block: 1rem; }
 .talk { list-style: none; padding: 0; margin: 1rem 0; max-width: 48rem; }

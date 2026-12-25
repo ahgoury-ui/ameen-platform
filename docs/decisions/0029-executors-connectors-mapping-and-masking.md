@@ -6,7 +6,7 @@ Date: 2026-12-25. Work package: WP06.
 
 Three kinds are built: `connector`, `pack` (a hook the composition root registers under the id a binding names) and `fixture`. An executor works in two steps, `prepare` and `run`: everything that can refuse without calling the system refuses in `prepare` and is a `binding` receipt; an `execution` receipt exists only when something was started. An executor that has only the kernel's `ActionExecutor` contract can be passed in and is wrapped.
 
-**Not built: `mcp`.** Tool servers are WP11. A binding of that kind refuses with `binding_missing` unless an executor for it is passed in.
+Tool servers (`mcp`) came with WP11 as a kind of connector: [0066](0066-tool-servers.md).
 
 ## Connectors
 
@@ -56,7 +56,7 @@ The action's `resultMasking` and the binding's `settings.resultMasking` both app
 
 What this cannot do: know that a field is sensitive when no rule names it or anything mapped from it. The digest in the receipt is of the mapped result before any masking.
 
-`resultSchema` of an action is **not enforced**.
+`resultSchema` of an action is enforced since WP11, and a mapping can build each item of a list: [0067](0067-shape-of-a-result.md).
 
 ## Bounds
 

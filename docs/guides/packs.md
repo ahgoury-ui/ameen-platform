@@ -38,11 +38,14 @@ Every object of the format is closed: an unknown key or file is refused. The exa
 
 ### Connecting a tenant's own system
 
+This is about the templates of a pack. To connect a system the pack does not know, use the wizard: [Connect your own system](connect-systems.md).
+
 `connections/` holds what a tenant can start from. For each action: the operation, `argumentMapping`, `resultMapping` and `resultMasking`. The last goes into the binding's `settings.resultMasking`. A template does nothing until the tenant has made a binding of it and a second person approved that.
 
 - **A mask holds only for the names it gives.** An action masks its own names, such as `/accounts/*/accountNumber`. A system that calls the field `acct_no` sends it out in full, unless the binding maps it to the name of the action or masks `/accounts/*/acct_no` as well.
 - A `resultMapping` takes what it names and leaves out the rest, so name fields one by one where you can.
-- A list is copied whole. A mapping cannot rename a field of every item, so the items keep the names of the system. The templates therefore mask the names that systems commonly give such numbers. **Check the list against what your system really returns before you approve the binding.**
+- To name the fields of every item, give the rule `each`: `{ "to": "/orders", "from": "/data", "each": [{ "to": "/orderId", "from": "/order_no" }] }`. Only what is named comes through.
+- Without `each` a list is copied whole and the items keep the names of the system. The templates that do so mask the names that systems commonly give such numbers. **Check the list against what your system really returns before you approve the binding.**
 - The loader refuses a template that does not say where a masked field comes from, or that copies a list or an object with a masked field in it and masks nothing under the system's names. It cannot know those names.
 
 ### Routing

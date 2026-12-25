@@ -77,6 +77,25 @@ test('the overlay in force is tried on every loaded version, and one is proposed
   assert.deepEqual((await overlays.proposals(SHOP)).items.map(({ pack, digest }) => [pack, digest]), [['shop', proposal.digest]]);
 });
 
+test('what a tenant would be served is tried without keeping it, with its overlays or as shipped', async () => {
+  const documents = new FakeDocuments();
+  const tree = JSON.parse(JSON.stringify(samplePack())) as Tree;
+  tree['pack.json'].id = 'other';
+  const other = loadTree(tree, { ...HOOKS_OF, 'other@1.0.0': { ...own, pack: 'other' } });
+  const overlays = createOverlays({ storage: documents as never, ledger: new FakeLedger() as never, identity: IDENTITY as never, packs, installed: async () => ['shop'], clock: CLOCK, crypto: cryptoRegistry });
+  const registry = createPackRegistry({ packs: [...packs, other], installed: async () => ['shop'], overlays });
+  await registry.tryPacks(['shop@1.0.0']);
+  for (const [references, why] of [[['shop', 'other'], /two packs of this tenant define/], [['shop', 'shop@1.0.0'], /installed twice/], [['shop@7.0.0'], /not loaded/], [['shop', 'a', 'b', 'c', 'd'], /can have 4 packs/]] as const) {
+    await assert.rejects(registry.tryPacks(references), (error: Error) => codeOf('unavailable')(error) && why.test(error.message), String(references));
+  }
+  await documents.documents.put(SHOP, 'packs.overlays', 'shop', { digest: 'sha-256:none', overlay: { format: 1, pack: 'shop' } });
+  await registry.tryPacks(['shop']);
+  await assert.rejects(registry.tryPacks(['shop'], SHOP), codeOf('integrity_failed'));
+  const fit = await overlays.fit(SHOP, 'shop');
+  assert.deepEqual([fit?.digest, fit?.versions.map(({ fits }) => fits)], [undefined, [false, false, false]]);
+  assert.equal((await registry.packs(tenantScope('demo-shop-2')))[0]?.version, '1.10.0', 'one tenant\'s damage is its own');
+});
+
 test('an overlay is taken away by an approved change over exactly the one in force, and the pack then holds as shipped', async () => {
   const documents = new FakeDocuments();
   const overlays = createOverlays({ storage: documents as never, ledger: new FakeLedger() as never, identity: IDENTITY as never, packs: [version('1.0.0')], clock: CLOCK, crypto: cryptoRegistry });

@@ -1,9 +1,10 @@
 /** What a tenant's packs offer, how it adapts them, and how their actions reach its systems. */
 import { BINDING_KIND, CONNECTOR_KIND, type Registry } from '@ameen/action-gateway';
-import type { ActionBinding, ConnectorDef, JsonObject } from '@ameen/kernel';
+import { currentTenant, type ActionBinding, type ConnectorDef, type JsonObject } from '@ameen/kernel';
 import { OVERLAY_KIND } from '@ameen/packs';
 import type { ControlPlaneDeps } from '../deps.js';
 import { NONE, PAGE } from '../input.js';
+import { packsOf } from '../pack-fit.js';
 import { routes, type Call, type Route } from '../route.js';
 
 export function contentRoutes(deps: ControlPlaneDeps): readonly Route[] {
@@ -13,11 +14,8 @@ export function contentRoutes(deps: ControlPlaneDeps): readonly Route[] {
   return [
     ...routes('tenant', 'packs', [
       {
-        method: 'GET', path: '/packs', permission: ['config.read'], writes: false, input: NONE, summary: 'The packs of this tenant with their versions, and how its overlays fit every loaded version.',
-        async run({ scope }) {
-          const packs = await registry.packs(scope);
-          return { items: await Promise.all(packs.map(async (pack) => ({ ...pack, overlay: (await overlays.active(scope, pack.id)) ?? null, fit: (await overlays.fit(scope, pack.id)) ?? null }))) };
-        },
+        method: 'GET', path: '/packs', permission: ['config.read'], writes: false, input: NONE, summary: 'The packs of this tenant with their versions, how its overlays fit every loaded version, and what is wrong when they cannot be served.',
+        run: async ({ scope }) => packsOf(deps, scope, currentTenant().packIds),
       },
       { method: 'GET', path: '/overlays/proposals', permission: ['config.read'], writes: false, input: PAGE, summary: 'Overlays that were proposed.', run: async ({ scope, input }) => overlays.proposals(scope, input.page()) },
       { method: 'POST', path: '/overlays/changes', permission: ['config.propose'], writes: true, input: { overlay: 'json', reason: 'reason' }, summary: 'Checks an overlay and asks for it to take effect. A second person decides.', run: async (call) => submit(call, OVERLAY_KIND, (await overlays.propose(call.scope, call.input.json('overlay'), call.by)).payload) },

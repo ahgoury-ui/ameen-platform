@@ -12,7 +12,7 @@ export const contentScreens: readonly Screen[] = [
     blocks: [
       {
         kind: 'list', id: 'packs', title: 's.packs', read: get('/packs'),
-        columns: [col('l.pack', 'id', 'code'), col('l.version', 'version', 'code'), col('l.signed', 'verified', 'flag'), col('l.overlay', 'overlay.overlay', 'code'), col('l.fits', 'fit.versions', 'code')],
+        columns: [col('l.pack', 'id', 'code'), col('l.version', 'version', 'code'), col('l.signed', 'verified', 'flag'), col('l.overlay', 'overlay.overlay', 'code'), col('l.fits', 'versions', 'code'), col('l.problem', 'problem')],
         actions: [{ id: 'propose', method: 'POST', path: '/overlays/changes', title: 'a.changeOverlay', hint: 'h.changeOverlay', fields: [{ name: 'overlay', label: 'l.overlay', kind: 'json', start: OVERLAY }, REASON] }],
       },
       { kind: 'list', id: 'proposals', title: 's.overlayProposals', read: get('/overlays/proposals'), next: BY_CURSOR, columns: [col('l.pack', 'pack', 'code'), col('l.digest', 'digest', 'code'), col('l.overlay', 'overlay', 'code')] },
@@ -52,7 +52,7 @@ export const contentScreens: readonly Screen[] = [
       {
         kind: 'list', id: 'stored', title: 's.storedRules', read: get('/policies'), next: BY_CURSOR,
         columns: [col('l.version', 'version', 'code'), col('l.digest', 'digest', 'code'), col('l.writtenBy', 'storedBy.id'), col('l.time', 'storedAt', 'time')],
-        actions: [{ id: 'store', method: 'POST', path: '/policies', title: 'a.storeRules', hint: 'h.storeRules', fields: [{ name: 'content', label: 'l.ruleSet', kind: 'json', start: '{\n  "version": "2",\n  "defaultEffect": "deny",\n  "rules": []\n}' }] }],
+        actions: [{ id: 'store', method: 'POST', path: '/policies', title: 'a.storeRules', hint: 'h.storeRules', fields: [{ name: 'content', label: 'l.ruleSet', kind: 'json', start: '{\n  "schema": 1,\n  "version": "2",\n  "limits": [],\n  "defaultEffect": "deny",\n  "rules": []\n}' }] }],
         rowActions: [
           { id: 'look', method: 'GET', path: '/policies/:version', title: 'a.look', answer: 'show' },
           { id: 'activate', method: 'POST', path: '/policies/:version/changes', title: 'a.activateRules', hint: 'h.secondPerson', fields: [REASON] },

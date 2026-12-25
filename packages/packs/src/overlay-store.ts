@@ -43,7 +43,8 @@ export interface OverlayProposal extends ActiveOverlay {
 /** How the overlay in force fits each loaded version of its pack. */
 export interface OverlayFit {
   readonly pack: string;
-  readonly digest: string;
+  /** Absent when what is stored cannot be read as an overlay that was approved. Then it fits nothing. */
+  readonly digest?: string;
   readonly versions: readonly { readonly version: string; readonly fits: boolean; readonly problem?: string }[];
 }
 
@@ -141,11 +142,24 @@ async function applyChange({ storage }: OverlayDeps, { digestOf, at, checked, st
   await storage.documents.put(scope, OVERLAYS, pack, { digest, overlay: overlay as unknown as JsonObject, changeId: change.id, activatedAt: at() }, { ifVersion: current?.version ?? 0 });
 }
 
-/** Whether the overlay in force still fits each version of its pack that is on the shelf. */
+/** What is wrong with what is stored, in words; a store that does not answer is not that. */
+function faultOf(error: unknown): string {
+  if (error instanceof PlatformError && (error.code === ErrorCodes.INTEGRITY_FAILED || error.code === ErrorCodes.VALIDATION_FAILED)) return error.message.slice(0, 500);
+  throw error;
+}
+
+/** Whether the overlay in force still fits each version of its pack that is on the shelf. One tenant's damage is a finding about that tenant, and not the end of the question for all of them. */
 async function fitOf({ stored, shelf, tryOn }: Kit, scope: TenantScope, packId: string): Promise<OverlayFit | undefined> {
-  const found = await stored(scope, packId);
-  if (!found) return undefined;
-  const overlay = readOverlay(found.value);
+  let found: Awaited<ReturnType<typeof stored>>;
+  let overlay: Overlay;
+  try {
+    found = await stored(scope, packId);
+    if (!found) return undefined;
+    overlay = readOverlay(found.value);
+  } catch (error) {
+    const problem = faultOf(error);
+    return { pack: packId, versions: shelf.versions(packId).map(({ version }) => ({ version, fits: false, problem })) };
+  }
   const versions = shelf.versions(packId).map((pack) => {
     try {
       tryOn(pack, overlay);

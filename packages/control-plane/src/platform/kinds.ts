@@ -13,7 +13,7 @@ import { invalid } from '../input.js';
 import { only } from '../kinds.js';
 import { identityContent, type SeenChange } from '../sections/identity-content.js';
 import { createBundleShelf, type BundleShelf } from './shelf.js';
-import { checkTenantRecord } from './tenant-record.js';
+import { checkServed, checkTenantRecord } from './tenant-record.js';
 import type { Decided, Known, Tenants } from './tenants.js';
 
 export const TENANT_IDENTITY = 'platform.tenant.identity';
@@ -128,9 +128,11 @@ function restoreKind(deps: ControlPlaneDeps, tenants: Tenants, bundles: Bundles,
     return { id: tenants.checkId(textOf(payload, 'tenantId')), digest, over: payload['over'] ?? null };
   };
   /** The record the bundle asks for, checked as if an operator had written it: this deployment may have other packs or run elsewhere. */
-  const recordOf = (bundle: Bundle, status: Tenant['status']): Omit<Tenant, 'id' | 'createdAt' | 'updatedAt'> => {
+  const recordOf = async (bundle: Bundle, status: Tenant['status']): Promise<Omit<Tenant, 'id' | 'createdAt' | 'updatedAt'>> => {
     const { id: _id, ...rest } = bundle.content['tenant'] as JsonObject;
-    return checkTenantRecord(deps, { ...rest, status });
+    const checked = checkTenantRecord(deps, { ...rest, status });
+    await checkServed(deps, checked.packIds);
+    return checked;
   };
   /** The empty place the request was made for: not one that was filled and emptied again since. */
   const place = async ({ id, over }: ReturnType<typeof read>): Promise<Awaited<ReturnType<typeof platform.tenants.get>>> => {
@@ -146,7 +148,7 @@ function restoreKind(deps: ControlPlaneDeps, tenants: Tenants, bundles: Bundles,
       const wanted = read(payload);
       const { id, digest } = wanted;
       await place(wanted);
-      recordOf(await shelf.load(id, digest), 'provisioning');
+      await recordOf(await shelf.load(id, digest), 'provisioning');
     },
     async apply(_scope, { id: changeId, payload, by }) {
       const wanted = read(payload);
@@ -154,7 +156,7 @@ function restoreKind(deps: ControlPlaneDeps, tenants: Tenants, bundles: Bundles,
       const bundle = await shelf.load(id, digest);
       const found = await place(wanted);
       const now = isoTimestamp(clock);
-      const tenant: Tenant = { id, ...recordOf(bundle, 'provisioning'), createdAt: found?.tenant.createdAt ?? now, updatedAt: now };
+      const tenant: Tenant = { id, ...(await recordOf(bundle, 'provisioning')), createdAt: found?.tenant.createdAt ?? now, updatedAt: now };
       await tenants.record('platform.tenant.restoring', by, `tenant:${id}`, { changeId, bundle: digest });
       const version = await tenants.write(tenant, found);
       const kept = await tenants.inside(tenant, (scope) => bundles.putInForce({ scope, bundle, by: tenants.actingIn(by, tenant), changeId, platform: true }));

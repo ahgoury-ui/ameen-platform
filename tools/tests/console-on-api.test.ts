@@ -135,6 +135,8 @@ test('one person asks in the console, a second reads what it is about and decide
   assert.equal(at(await does('demo-risk', find('approvals', 'changes', 'decide'), { approve: 'yes' }, row), 'change.status'), 'approved');
   assert.equal(at(await does('demo-business', find('approvals', 'changes', 'apply'), {}, row), 'change.status'), 'applied');
   assert.deepEqual(at(await apiOf(world, SHOP, 'demo-auditor').call('GET', '/packs'), 'items.0.overlay.overlay.actions.disable'), ['orders.get_invoice']);
+  // What a form starts with is of the right form, so that whoever changes one line of it gets no further than that line.
+  assert.equal(at(await does('demo-risk', find('policies', 'stored', 'store'), {}), 'ruleSet.version'), '2');
   // Roles change by the row itself, and the agent is registered under the id that was typed.
   await does('demo-admin', find('roles', 'people', 'change'), { roles: 'engineer' }, rowOf(await apiOf(world, SHOP, 'demo-admin').call('GET', '/roles'), 'demo-alice'));
   assert.equal(at(await does('demo-admin', find('agents', 'agents', 'register'), { id: 'partner', displayName: 'Partner', scopes: 'action:orders.*\n' }), 'agent.scopes.0'), 'action:orders.*');

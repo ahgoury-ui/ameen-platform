@@ -52,7 +52,7 @@ export const platformScreens: readonly Screen[] = [
     id: 'releases', level: 'platform', group: 'platform', title: 's.releases', intro: 'i.releases',
     blocks: [
       { kind: 'list', id: 'packs', title: 's.loadedPacks', read: get('/platform/releases'), items: 'packs', columns: [col('l.pack', 'id', 'code'), col('l.version', 'version', 'code'), col('l.digest', 'digest', 'code')] },
-      { kind: 'list', id: 'fit', title: 's.fit', hint: 'h.fit', read: get('/platform/releases'), next: BY_CURSOR, columns: [col('l.tenant', 'tenantId', 'code'), col('l.status', 'status', 'state'), col('l.packs', 'packIds', 'list'), col('l.overlay', 'overlays', 'code')] },
+      { kind: 'list', id: 'fit', title: 's.fit', hint: 'h.fit', read: get('/platform/releases'), next: BY_CURSOR, columns: [col('l.tenant', 'tenantId', 'code'), col('l.status', 'status', 'state'), col('l.packs', 'packIds', 'list'), col('l.fits', 'versions', 'code'), col('l.problem', 'problem')] },
     ],
   },
   { id: 'platform-approvals', level: 'platform', group: 'platform', title: 's.approvals', intro: 'i.approvals', blocks: [changeList('/platform')] },

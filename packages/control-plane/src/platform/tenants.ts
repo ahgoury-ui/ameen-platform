@@ -1,9 +1,8 @@
 /** What the operator does to a tenant from outside: reading and writing its record, and working inside it for a moment. */
-import { ErrorCodes, PlatformError, isoTimestamp, platformScope, tenantScope, withTenant, type JsonObject, type Principal, type Tenant, type TenantScope } from '@ameen/kernel';
-import { createShelf, readPackReference } from '@ameen/packs';
+import { ErrorCodes, PlatformError, canonicalJson, isPlatformError, isoTimestamp, platformScope, tenantScope, withTenant, type JsonObject, type Principal, type Tenant, type TenantScope } from '@ameen/kernel';
 import { actorOf, type ControlPlaneDeps } from '../deps.js';
 import { notFound } from '../sections/identity.js';
-import { checkTenantId, checkTenantRecord } from './tenant-record.js';
+import { checkServed, checkTenantId, checkTenantRecord } from './tenant-record.js';
 
 export interface Known {
   readonly tenant: Tenant;
@@ -50,8 +49,7 @@ export interface Tenants {
 }
 
 export function createTenants(deps: ControlPlaneDeps): Tenants {
-  const { platform, storage, trust, clock, overlays, packs, reservedScope } = deps;
-  const shelf = createShelf(packs);
+  const { platform, storage, trust, clock, registry, reservedScope } = deps;
   const checkId = (id: string): Tenant['id'] => {
     const checked = checkTenantId(id);
     if (checked === reservedScope(platformScope()).tenantId) throw notFound();
@@ -60,13 +58,15 @@ export function createTenants(deps: ControlPlaneDeps): Tenants {
   const inside: Tenants['inside'] = (tenant, work) => withTenant(tenant, () => work(tenantScope(tenant.id)));
   const record: Tenants['record'] = (type, by, subject, data) => trust.ledger.appendPlatform(platformScope(), { type, actor: actorOf(by), subject, data, occurredAt: isoTimestamp(clock) });
 
-  /** A tenant is not moved to a version of a pack that its own adaptations do not fit: it would be out of service from that moment. */
-  async function checkFit({ tenant }: Known, next: readonly string[]): Promise<void> {
-    for (const reference of next) {
-      const id = readPackReference(reference)?.id as string;
-      const fit = await inside(tenant, (scope) => overlays.fit(scope, id));
-      const verdict = fit?.versions.find(({ version }) => version === shelf.find(reference)?.version);
-      if (verdict && !verdict.fits) throw new PlatformError(ErrorCodes.CONFLICT, `control plane: the overlay of this tenant does not fit ${id} ${verdict.version}`);
+  /** A tenant is not given packs that cannot be served together, nor moved to a version that its own adaptations do not fit: it would be out of service from that moment. */
+  async function checkPacks(found: Known | undefined, next: readonly string[]): Promise<void> {
+    await checkServed(deps, next);
+    if (!found) return;
+    try {
+      await inside(found.tenant, (scope) => registry.tryPacks(next, scope));
+    } catch (error) {
+      if (isPlatformError(error)) throw new PlatformError(ErrorCodes.CONFLICT, `control plane: ${error.message}`);
+      throw error;
     }
   }
 
@@ -116,7 +116,9 @@ export function createTenants(deps: ControlPlaneDeps): Tenants {
       // Making one ready and putting it into service are two steps, so that nothing is served that was never looked at.
       if (!found && checked.status !== 'provisioning') throw new PlatformError(ErrorCodes.VALIDATION_FAILED, 'control plane: a new tenant starts as provisioning');
       if (found && !NEXT[found.tenant.status]?.includes(checked.status)) throw new PlatformError(ErrorCodes.CONFLICT, `control plane: a tenant that is ${found.tenant.status} does not become ${checked.status}`);
-      if (found) await checkFit(found, checked.packIds);
+      // A tenant whose packs cannot be served can still be taken out of service, but not put into it.
+      const same = found !== undefined && canonicalJson(found.tenant.packIds) === canonicalJson(checked.packIds);
+      if (!same || (checked.status === 'active' && found.tenant.status !== 'active')) await checkPacks(found, checked.packIds);
       const now = isoTimestamp(clock);
       const tenant: Tenant = { id: tenantId, ...checked, createdAt: found?.tenant.createdAt ?? now, updatedAt: now };
       await record(found ? 'platform.tenant.changed' : 'platform.tenant.created', by, `tenant:${tenantId}`, { status: tenant.status, mode: tenant.mode, packIds: [...tenant.packIds], residency: tenant.residency as unknown as JsonObject, autonomyCeiling: tenant.autonomyCeiling });

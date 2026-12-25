@@ -1,7 +1,7 @@
 /** What the operator's people do at the platform's own host: only in pairs where it cannot be undone, and always on the platform's own record. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { platformScope, tenantScope, type JsonObject } from '@ameen/kernel';
+import { canonicalJson, cryptoRegistry, platformScope, tenantScope, type JsonObject } from '@ameen/kernel';
 import { LEDGER_STREAM } from '@ameen/trust';
 import { PLATFORM, adminWorld } from './admin-helpers.js';
 
@@ -73,6 +73,49 @@ test('a version of a pack is not given to a tenant whose own adaptation does not
   await ok(PLATFORM, 'demo-owner', `/platform/tenants/${SHOP}`, { method: 'PUT', body: { tenant: { ...record, packIds: ['generic@1.0.0'] }, version } });
   assert.equal((await ok(SHOP, 'demo-business', '/packs')).items[0].version, '1.0.0');
   assert.equal((await ask(PLATFORM, 'demo-owner', `/platform/tenants/${SHOP}`, { method: 'PUT', body: { tenant: { ...record, packIds: ['generic@2.0.0'] }, version: version + 1 } })).status, 400);
+});
+
+test('packs that cannot be served together are not given to a tenant, and what is on offer says so before', async (t) => {
+  const world = await adminWorld(t, { tenants: ['demo-shop', 'demo-hotel'] });
+  const { ok, ask } = world;
+  const { tenant: { id: _id, createdAt: _c, updatedAt: _u, ...record }, version } = await ok(PLATFORM, 'demo-owner', `/platform/tenants/${SHOP}`);
+  const put = (at: string, packIds: readonly string[], over: number, status = record.status) => ask(PLATFORM, 'demo-owner', `/platform/tenants/${at}`, { method: 'PUT', body: { tenant: { ...record, status, packIds }, version: over } });
+  // Two of them define the same; five are more than the registry serves; one is named twice; one is not loaded.
+  for (const packIds of [['bank', 'hospitality'], ['bank', 'generic', 'hospitality', 'generic@1.0.0', 'bank@1.0.0'], ['generic', 'generic@1.0.0'], ['generic', 'clinic']]) {
+    const refused = await put(SHOP, packIds, version);
+    assert.equal(refused.status, 400, `${packIds}: ${refused.text}`);
+    assert.equal((await put('new-shop', packIds, 0, 'provisioning')).status, 400, `${packIds} for a new one`);
+  }
+  assert.equal((await ask(SHOP, 'demo-admin', '/actions')).status, 200, 'the tenant is served as before');
+  const { items } = await ok(PLATFORM, 'demo-operator', '/platform/releases?limit=100');
+  assert.deepEqual(items.find((one: any) => one.tenantId === SHOP).versions, [{ pack: 'generic', version: '1.0.0', current: true, fits: true }]);
+});
+
+test('an overlay that is damaged or does not fit is a finding about its tenant: the others are still seen, the tenant sees why, and it can be taken out of service', async (t) => {
+  const world = await adminWorld(t, { tenants: ['demo-shop', 'demo-hotel', 'demo-bank'] });
+  const { ok, ask } = world;
+  const { storage } = world.server.modules.store;
+  const store = async (tenant: string, pack: string, disable: string, damage = ''): Promise<void> => {
+    const overlay = { format: 1, pack, packVersion: '1.0.0', actions: { disable: [disable] } };
+    const digest = cryptoRegistry.formatDigest(cryptoRegistry.hash('sha-256', canonicalJson(overlay) + damage));
+    await storage.documents.put(tenantScope(tenant), 'packs.overlays', pack, { digest, overlay, changeId: 'c', activatedAt: '2026-01-01T00:00:00.000Z' });
+  };
+  await store(SHOP, 'generic', 'orders.no_such_action');
+  await store('demo-bank', 'bank', 'x', 'damaged');
+  assert.equal((await ask(SHOP, 'demo-admin', '/actions')).status, 503);
+  const { items: [pack] } = await ok(SHOP, 'demo-admin', '/packs');
+  assert.deepEqual([pack.id, pack.version, pack.fit.versions[0].fits, pack.overlay.overlay.actions.disable], ['generic', '1.0.0', false, ['orders.no_such_action']]);
+  assert.match(pack.problem, /does not fit generic 1\.0\.0/);
+  const { items: [other] } = await ok('demo-bank', 'demo-admin', '/packs');
+  assert.deepEqual([other.id, other.overlay], ['bank', null]);
+  assert.match(other.problem, /not what was approved/);
+  const { items } = await ok(PLATFORM, 'demo-operator', '/platform/releases?limit=100');
+  assert.deepEqual(items.map(({ tenantId, problem, versions }: any) => [tenantId, problem !== undefined, versions[0].fits]).sort(), [['demo-bank', true, false], ['demo-hotel', false, true], [SHOP, true, false]]);
+  const { tenant: { id: _id, createdAt: _c, updatedAt: _u, ...record }, version } = await ok(PLATFORM, 'demo-owner', `/platform/tenants/${SHOP}`);
+  const put = (change: object, over: number) => ask(PLATFORM, 'demo-owner', `/platform/tenants/${SHOP}`, { method: 'PUT', body: { tenant: { ...record, ...change }, version: over } });
+  assert.equal((await put({ packIds: ['generic@1.0.0'] }, version)).status, 409);
+  assert.equal((await put({ status: 'suspended' }, version)).status, 200);
+  assert.equal((await put({}, version + 1)).status, 409, 'and not put back before it can be served');
 });
 
 test('the operator\'s kill switch reaches every tenant; one of the operator\'s own acts inside a tenant only with a token for it', async (t) => {

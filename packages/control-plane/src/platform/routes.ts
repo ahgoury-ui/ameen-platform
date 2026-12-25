@@ -7,6 +7,7 @@ import type { Bundles } from '../bundle/import.js';
 import { BundleRefused } from '../bundle/format.js';
 import { actorOf, type ControlPlaneDeps } from '../deps.js';
 import { NONE, PAGE, invalid } from '../input.js';
+import { packFit } from '../pack-fit.js';
 import { routes, type Call, type Route } from '../route.js';
 import { ledgerPage } from '../sections/audit.js';
 import { changeRoutes } from '../sections/governance.js';
@@ -100,13 +101,13 @@ function deploymentRoutes(deps: ControlPlaneDeps, tenants: Tenants): Omit<Route,
   const { platform, packs, overlays, mode, trust, reservedScope } = deps;
   return [
     {
-      method: 'GET', path: '/platform/releases', permission: ['platform.tenants.read'], writes: false, input: PAGE, summary: 'The loaded versions of every pack, and how the overlays of each tenant fit them, before a version is rolled out.',
+      method: 'GET', path: '/platform/releases', permission: ['platform.tenants.read'], writes: false, input: PAGE, summary: 'The loaded versions of every pack, and for each tenant whether each version of its packs could be served to it, before one is rolled out.',
       async run({ input }) {
         const page = await platform.tenants.list(platformScope(), input.page());
         const items: JsonObject[] = [];
         for (const tenant of page.items.filter(({ id }) => id !== reservedScope(platformScope()).tenantId)) {
-          const fit = await tenants.inside(tenant, (scope) => Promise.all([...new Set(packs.map(({ id }) => id))].map((id) => overlays.fit(scope, id))));
-          items.push({ tenantId: tenant.id, status: tenant.status, packIds: [...tenant.packIds], overlays: JSON.parse(JSON.stringify(fit.filter((one) => one !== undefined))) as JsonObject[] });
+          const fit = await tenants.inside(tenant, async (scope) => ({ ...(await packFit(deps, scope, tenant.packIds)), overlays: (await Promise.all([...new Set(packs.map(({ id }) => id))].map((id) => overlays.fit(scope, id)))).filter((one) => one !== undefined) }));
+          items.push({ tenantId: tenant.id, status: tenant.status, packIds: [...tenant.packIds], ...(JSON.parse(JSON.stringify(fit)) as JsonObject) });
         }
         return { packs: packs.map(({ id, version, signature }) => ({ id, version, digest: signature.digest })), items, ...(page.cursor === undefined ? {} : { cursor: page.cursor }) };
       },

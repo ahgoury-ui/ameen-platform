@@ -1,92 +1,14 @@
 /** The configuration of a tenant as a signed bundle: that it brings a tenant back, that nothing passes in it that would not pass alone, and that nothing else than what was exported is taken. */
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { test } from 'node:test';
-import { platformScope, tenantScope, type JsonObject, type TenantId } from '@ameen/kernel';
-import { PLATFORM, adminWorld, type AdminWorld } from './admin-helpers.js';
-import { ROOT } from './server-helpers.js';
-
-const SHOP = 'demo-shop';
-const QUIET = 16 * 60_000;
-const CONNECTION = JSON.parse(readFileSync(join(ROOT, 'packs/generic/connections/shop-system.json'), 'utf8')) as { operations: JsonObject; bindings: JsonObject[] };
-const RULES = JSON.parse(readFileSync(join(ROOT, 'packs/generic/rules.json'), 'utf8')) as JsonObject;
-type Bundle = JsonObject & { readonly manifest: JsonObject; readonly content: Record<string, any>; readonly signature: JsonObject };
-
-/** Something in every part of the configuration, made by the people whose task it is. */
-async function furnish({ ok, twoPeople }: AdminWorld): Promise<void> {
-  const change = (maker: string, checker: string, path: string, body: JsonObject): Promise<unknown> => twoPeople(SHOP, maker, checker, path, body);
-  const put = (who: string, path: string, body: JsonObject): Promise<unknown> => ok(SHOP, who, path, { method: 'PUT', body });
-  await put('demo-admin', '/tenant/web', { settings: { origins: ['https://www.demo-shop.example'], timeZone: 'Asia/Riyadh', limits: { customerRequestsPerMinute: 50 } } });
-  await put('demo-admin', '/roles', { kind: 'staff', subject: 'colleague', roles: ['auditor', 'operations'] });
-  await put('demo-admin', '/roles', { kind: 'staff', subject: 'former-colleague', disabled: true });
-  await put('demo-admin', '/agents', { id: 'partner', displayName: 'Partner', scopes: ['action:orders.*'] });
-  await put('demo-security', '/exchanges', { audience: 'orders', exchanger: 'token-service', settings: { service: 'main' } });
-  await change('demo-engineer', 'demo-risk', '/connectors/changes', { connector: { id: 'shop-system', kind: 'rest', displayName: 'Shop', region: 'local', location: 'https://93.184.215.14/api', readOnly: false, enabled: true, credentialRef: 'env:demo-shop_KEY', settings: { operations: CONNECTION.operations } } });
-  for (const actionId of ['orders.track_order', 'orders.cancel_order']) {
-    const { operation, argumentMapping, resultMapping } = CONNECTION.bindings.find((one) => one['actionId'] === actionId) as JsonObject;
-    await change('demo-engineer', 'demo-risk', '/bindings/changes', { binding: { actionId, version: '1', source: 'tenant', target: { kind: 'connector', ref: 'shop-system', operation }, argumentMapping, resultMapping, approval: { state: 'pending' }, secrets: {} } as unknown as JsonObject });
-  }
-  await ok(SHOP, 'demo-engineer', '/bindings/revoke', { body: { id: 'orders.cancel_order' } });
-  await change('demo-business', 'demo-risk', '/overlays/changes', { overlay: { format: 1, pack: 'generic', packVersion: '1.0.0', actions: { disable: ['orders.get_invoice'] } } });
-  await ok(SHOP, 'demo-risk', '/policies', { body: { content: { ...RULES, version: 'own-1' } } });
-  await change('demo-risk', 'demo-admin', '/policies/own-1/changes', {});
-  await ok(SHOP, 'demo-privacy', '/consent/versions', { body: { purpose: 'marketing', version: 'v1', texts: { en: 'May we write to you?' } } });
-  await change('demo-privacy', 'demo-risk', '/consent/changes', { purpose: 'marketing', version: 'v1' });
-  await change('demo-privacy', 'demo-risk', '/retention/changes', { rules: { ledger: 2000 } });
-  await put('demo-engineer', '/models', { settings: { allowedRoutes: '*', budgets: 'unlimited', maxOutputTokens: 200 }, reason: 'shorter answers' });
-}
-
-const SETTINGS = { tenantSecretPrefixes: { env: '{tenant}_' }, tokenServices: { main: { tokenEndpoint: 'https://93.184.215.14/token', clientId: 'ameen', audiences: ['orders'] } } };
-const reply = { status: 200, headers: { 'content-type': 'application/json' }, body: new TextEncoder().encode('{"orders":[{"order":"DS-90001","state":"packed"}]}') };
+import { type JsonObject } from '@ameen/kernel';
+import { PLATFORM, adminWorld } from './admin-helpers.js';
+import { QUIET, SETTINGS, SHOP, furnish, outAndBack, reply, type Bundle } from './admin-tenant.js';
 
 test('export, wipe, import: the tenant is the same in everything that can be configured, and serves its customers again', async (t) => {
   let ahead = 0;
   const world = await adminWorld(t, { settings: SETTINGS, server: { clock: { now: () => Date.now() + ahead }, transport: async () => reply, environment: { 'demo-shop_KEY': 'very-secret-value' } } });
-  const { ok, ask, twoPeople } = world;
-  const { store, identity, mode } = world.server.modules;
-  const scope = tenantScope(SHOP);
-  await furnish(world);
-  const customer = world.token(SHOP, 'cust-1');
-  await world.say(SHOP, await world.session(SHOP, customer), 'track my order DS-90001, I live at 5 Secret Street', { token: customer });
-  const issued = await ok(SHOP, 'demo-security', '/keys', { body: { name: 'website', roles: ['service'] } });
-
-  const { bundle } = (await ok(PLATFORM, 'demo-owner', `/platform/tenants/${SHOP}/export`, { body: {} })) as { bundle: Bundle };
-  for (const [part, value] of Object.entries(bundle.content)) assert.ok(Object.keys(value as object).length > 0, `nothing to compare in ${part}`);
-  const text = JSON.stringify(bundle);
-  for (const secret of ['very-secret-value', issued.secret, issued.key.id, 'cust-1', 'Secret Street', 'DS-90001']) assert.equal(text.includes(secret), false, secret);
-
-  // Nothing of it is erased while it is served, nor right after, nor by one person.
-  const version = async (): Promise<number> => (await ok(PLATFORM, 'demo-owner', `/platform/tenants/${SHOP}`)).version;
-  const erase = async (): Promise<number> => (await ask(PLATFORM, 'demo-owner', `/platform/tenants/${SHOP}/erase`, { body: { version: await version(), reason: 'the tenant leaves' } })).status;
-  assert.equal(await erase(), 409);
-  const { id: _id, createdAt: _createdAt, updatedAt: _updatedAt, ...record } = (await ok(PLATFORM, 'demo-owner', `/platform/tenants/${SHOP}`)).tenant;
-  await ok(PLATFORM, 'demo-owner', `/platform/tenants/${SHOP}`, { method: 'PUT', body: { tenant: { ...record, status: 'suspended' }, version: await version() } });
-  assert.equal(await erase(), 409, 'its work may still be under way');
-  ahead += QUIET;
-  await twoPeople(PLATFORM, 'demo-owner', 'demo-owner-2', `/platform/tenants/${SHOP}/erase`, { version: await version() });
-  assert.equal(await store.platform.tenants.get(platformScope(), SHOP as TenantId), undefined);
-  assert.equal((await ask(SHOP, 'demo-admin', '/me')).status, 404, 'its host leads nowhere');
-  assert.equal((await ask(PLATFORM, 'demo-owner', `/platform/tenants/${SHOP}`)).status, 404);
-
-  await twoPeople(PLATFORM, 'demo-owner', 'demo-owner-2', `/platform/tenants/${SHOP}/restore`, { bundle });
-  const back = await ok(PLATFORM, 'demo-owner', `/platform/tenants/${SHOP}`);
-  assert.equal(back.tenant.status, 'suspended', 'complete, and not in service before somebody says so');
-  await ok(PLATFORM, 'demo-owner', `/platform/tenants/${SHOP}`, { method: 'PUT', body: { tenant: record, version: back.version } });
-  const again = (await ok(PLATFORM, 'demo-owner', `/platform/tenants/${SHOP}/export`, { body: {} })) as { bundle: Bundle };
-  assert.deepEqual(again.bundle.content, bundle.content);
-  assert.equal(again.bundle.manifest['content'], bundle.manifest['content']);
-
-  // A customer, the tenant's own system, the staff and their roles are there again. What is not in a bundle is not.
-  await mode.refresh();
-  const session = await world.session(SHOP, customer);
-  assert.match((await world.say(SHOP, session, 'track my order DS-90001', { token: customer })).json.text, /packed/);
-  assert.equal((await ok(SHOP, 'demo-risk', '/policies')).active.version, 'own-1');
-  assert.equal((await ok(SHOP, 'demo-admin', '/keys')).items.length, 0);
-  assert.equal((await identity.roles.assignment(scope, { kind: 'staff', id: 'former-colleague' }))?.status, 'disabled');
-  assert.equal((await ok(SHOP, 'demo-auditor', '/audit/verify', { body: {} })).verification.ok, true);
-  const platform = (await ok(PLATFORM, 'demo-platform-auditor', '/platform/audit?limit=100')).items.map(({ body }: any) => body.type);
-  for (const type of ['platform.tenant.exported', 'platform.tenant.erasing', 'platform.tenant.erased', 'platform.tenant.restoring', 'platform.tenant.restored']) assert.ok(platform.includes(type), type);
+  await outAndBack(world, (ms) => void (ahead += ms));
 });
 
 test('a bundle that was changed, is another tenant\'s, is of another format or is no bundle is refused before anything of it is read, and the refusal is on record', async (t) => {

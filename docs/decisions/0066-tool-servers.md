@@ -4,7 +4,7 @@ Date: 2026-12-26. Work package: WP11. Carries out what [0029](0029-executors-con
 
 **Context.** A tool server (MCP) describes its own tools, can change them at any time, and may ask things of its caller. All of that is the word of somebody else.
 
-**Decision.** `mcp` is a kind of connector, not an executor beside the others: permission, regions, masks, receipts, the circuit breaker and the outbound guard are those of every other system. It speaks Streamable HTTP, in the versions 2025-11-25, 2025-06-18 and 2025-03-26, and stops when a server wants another one.
+**Decision.** A tool server is a kind of connector. A binding to one says `kind: "mcp"`, and behind that runs the executor of all connectors: permission, regions, masks, receipts, the circuit breaker and the outbound guard are those of every other system. It speaks Streamable HTTP, in the versions 2025-11-25, 2025-06-18 and 2025-03-26, and stops when a server wants another one.
 
 - **The list of approved tools is in the connector**, as `settings.tools`: for each name `access` (`read` or `write`, set by a person), `digest`, and `idempotencyArgument` where the tool takes such a key. It changes only by maker and checker. A tool that is not on it is refused.
 - **A tool that changed is another tool.** The digest covers the whole definition, words and hints included. Every call opens a session, reads the list and compares, before the action counts as started. A difference refuses with `tool_changed` until the connection was approved again.

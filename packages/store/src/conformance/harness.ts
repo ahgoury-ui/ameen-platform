@@ -16,7 +16,7 @@ export interface ConformanceTarget {
 }
 
 /** `scope` and `isolation` are the groups that hold the tenant boundary. */
-export type ConformanceGroup = 'scope' | 'isolation' | 'kv' | 'documents' | 'events' | 'changes' | 'jobs' | 'vectors' | 'blobs' | 'platform' | 'text' | 'durability' | 'lifecycle';
+export type ConformanceGroup = 'scope' | 'isolation' | 'holdings' | 'kv' | 'documents' | 'events' | 'changes' | 'jobs' | 'vectors' | 'blobs' | 'platform' | 'text' | 'durability' | 'lifecycle';
 
 export interface ConformanceCase {
   readonly group: ConformanceGroup;

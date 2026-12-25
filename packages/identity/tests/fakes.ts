@@ -121,6 +121,9 @@ export class FakePlatform {
     put: async () => {
       throw new Error('not used by identity');
     },
+    erase: async () => {
+      throw new Error('not used');
+    },
     list: async () => {
       throw new Error('not used by identity');
     },

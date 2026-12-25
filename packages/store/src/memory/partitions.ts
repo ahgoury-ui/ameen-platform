@@ -42,6 +42,9 @@ export class Table<R> {
   delete(...key: string[]): boolean {
     return this.#rows.delete(Table.id(key));
   }
+  clear(): void {
+    this.#rows.clear();
+  }
   get size(): number {
     return this.#rows.size;
   }
@@ -57,6 +60,12 @@ export class Table<R> {
   values(): R[] {
     return [...this.#rows.values()];
   }
+}
+
+/** What a tenant holds in one part of the store: for listing its names and for erasing it. */
+export interface Held {
+  groups(tenantId: TenantId): Iterable<string>;
+  clear(tenantId: TenantId): void;
 }
 
 /** The rows of a range, in key order. */

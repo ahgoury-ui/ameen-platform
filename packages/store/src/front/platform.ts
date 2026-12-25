@@ -9,7 +9,7 @@ import { leaseRequest } from './work.js';
 
 const MAX_QUEUES = 100;
 
-function registryFront({ backend: { platform }, limits }: FrontParts): TenantRegistry {
+function registryFront({ backend: { platform, holdings }, limits }: FrontParts): TenantRegistry {
   return {
     async get(scope, tenantId) {
       assertPlatformScope(scope);
@@ -27,6 +27,12 @@ function registryFront({ backend: { platform }, limits }: FrontParts): TenantReg
       const after = options.cursor === undefined ? undefined : decodeCursor('tenant', options.cursor, 1)[0];
       const rows = await platform.listTenants(after, limit + 1);
       return toPage(rows, limit, (row) => encodeCursor('tenant', [row.tenantId]), (row) => JSON.parse(row.value) as Tenant);
+    },
+    async erase(scope, tenantId) {
+      assertPlatformScope(scope);
+      const id = parseTenantId(tenantId);
+      await holdings.erase(id);
+      await platform.forgetTenant(id);
     },
   };
 }

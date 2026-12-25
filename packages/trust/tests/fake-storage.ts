@@ -66,6 +66,12 @@ export class FakeStorage implements StoragePort {
     this.#clock = clock;
   }
 
+  readonly holdings = {
+    list: async (): Promise<never> => {
+      throw new Error('not used');
+    },
+  };
+
   /** Direct access for tests, with no scope: what an attacker with the database has. */
   partition(tenantId: string): Partition {
     let partition = this.#partitions.get(tenantId);

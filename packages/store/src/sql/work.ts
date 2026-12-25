@@ -3,6 +3,7 @@ import type { Backend, JobBackend, JobRow, LeaseRequest, LeaseRow, PlatformBacke
 import { checkVersion, invalid } from '../front/checks.js';
 import type { FieldFilter } from '../front/fields.js';
 import { chunks, first, untilSettled, valuesOf, type SqlDatabase, type SqlTx, type SqlValue } from './database.js';
+import { sqlHoldings } from './holdings.js';
 import { sqlBlobs, sqlDocuments, sqlEvents, sqlKv } from './records.js';
 
 type StoredJob = Omit<JobRow, 'readAt'>;
@@ -197,6 +198,11 @@ export function sqlPlatform(db: SqlDatabase): PlatformBackend {
         })),
     listTenants: (after, fetch) =>
       db.platform('read', (tx) => tx.all('SELECT id AS "tenantId", value FROM tenants WHERE id > $1 ORDER BY id LIMIT $2', [after ?? '', fetch])),
+    forgetTenant: (tenantId) =>
+      db.platform('write', async (tx) => {
+        await tx.run('DELETE FROM directory WHERE owner = $1', [tenantId]);
+        await tx.run('DELETE FROM tenants WHERE id = $1', [tenantId]);
+      }),
     resolve: (kind, key) =>
       db.platform('read', async (tx) => (await first<{ owner: string }>(tx, 'SELECT owner FROM directory WHERE kind = $1 AND key = $2', [kind, key]))?.owner),
     bind: (kind, key, tenantId) =>
@@ -215,5 +221,5 @@ export function sqlPlatform(db: SqlDatabase): PlatformBackend {
 }
 
 export function sqlBackend(db: SqlDatabase): Backend {
-  return { kv: sqlKv(db), documents: sqlDocuments(db), events: sqlEvents(db), jobs: sqlJobs(db), vectors: sqlVectors(db), blobs: sqlBlobs(db), platform: sqlPlatform(db) };
+  return { kv: sqlKv(db), documents: sqlDocuments(db), events: sqlEvents(db), jobs: sqlJobs(db), vectors: sqlVectors(db), blobs: sqlBlobs(db), holdings: sqlHoldings(db), platform: sqlPlatform(db) };
 }

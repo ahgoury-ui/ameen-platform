@@ -42,6 +42,12 @@ export interface TenantRegistry {
   /** Returns the new version. */
   put(scope: PlatformScope, tenant: Tenant, options?: WriteCondition): Promise<number>;
   list(scope: PlatformScope, options?: PageOptions): Promise<Page<Tenant>>;
+  /**
+   * Deletes everything the tenant holds, every directory key that leads to it, and its entry, in
+   * that order: a call that failed is repeated. It decides nothing: who may erase a tenant, and the
+   * record of it, belong to the caller. Work of the tenant must have ended, or it may write again.
+   */
+  erase(scope: PlatformScope, tenantId: TenantId): Promise<void>;
 }
 
 /**

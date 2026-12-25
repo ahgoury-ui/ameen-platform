@@ -59,12 +59,16 @@ const TENANT_CALLS: TenantCalls = {
     delete: (port, scope) => port.blobs.delete(scope, 'k'),
     list: (port, scope) => port.blobs.list(scope),
   },
+  holdings: {
+    list: (port, scope) => port.holdings.list(scope, 'kv'),
+  },
 };
 
 const REGISTRY_CALLS: Calls<TenantRegistry, PlatformScope, PlatformStoragePort> = {
   get: (port, scope) => port.tenants.get(scope, sampleTenant('tenant-a').id),
   put: (port, scope) => port.tenants.put(scope, sampleTenant('tenant-a')),
   list: (port, scope) => port.tenants.list(scope),
+  erase: (port, scope) => port.tenants.erase(scope, sampleTenant('tenant-a').id),
 };
 const DIRECTORY_CALLS: Calls<TenantDirectory, PlatformScope, PlatformStoragePort> = {
   resolve: (port, scope) => port.directory.resolve(scope, 'host', 'h'),

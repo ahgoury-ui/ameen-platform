@@ -19,6 +19,16 @@ export interface StoragePort {
   readonly jobs: JobQueue;
   readonly vectors: VectorStore;
   readonly blobs: BlobStore;
+  readonly holdings: Holdings;
+}
+
+/** What a tenant's data is grouped in: namespaces, collections, streams, queues and vector collections. Blobs have no groups. */
+export type HoldingKind = 'kv' | 'documents' | 'events' | 'jobs' | 'vectors';
+
+/** What a tenant holds, by name. For export, erasure and inspection, not for serving requests. */
+export interface Holdings {
+  /** The names in use, in code point order. A stream stays listed when all its events were trimmed. */
+  list(scope: TenantScope, kind: HoldingKind, options?: PageOptions & { readonly prefix?: string }): Promise<Page<string>>;
 }
 
 export interface Page<T> {

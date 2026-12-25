@@ -66,7 +66,7 @@ export async function world(t: TestContext, packIds: readonly PackId[], mode: 'd
   return {
     connect: async (tenant: string, connector: ConnectorDef): Promise<void> => approve(tenant, CONNECTOR_KIND, (await as(tenant, () => gateway.connectors.propose(tenantScope(tenant), connector, staff('alice', tenant, ['engineer'])))).payload),
     bind: async (tenant: string, binding: ActionBinding): Promise<void> => approve(tenant, BINDING_KIND, (await as(tenant, () => gateway.bindings.propose(tenantScope(tenant), binding, staff('alice', tenant, ['engineer'])))).payload),
-    loaded, packs, policy, overlays, as,
+    loaded, packs, policy, overlays, as, approve,
     request: (tenant: string, actionId: string, args: JsonObject, sessionId = `s-${(n += 1)}`): Promise<ActionOutcome> => as(tenant, () => gateway.request(tenantScope(tenant), { ...base, actionId, args, sessionId, turnId: 'turn-1', idempotencyKey: `key-${(n += 1)}` })),
     confirm: (tenant: string, token: string, sessionId: string): Promise<ActionOutcome> => as(tenant, () => gateway.confirm(tenantScope(tenant), { token, accepted: true, actor: { kind: 'customer', id: 'cust-7' }, customer, sessionId, turnId: 'turn-2' })),
   };

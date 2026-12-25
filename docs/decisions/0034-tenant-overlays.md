@@ -5,6 +5,7 @@ Date: 2026-12-25. Work package: WP07.
 An overlay is one tenant's JSON document over one pack. The pack's files are never changed.
 
 - **It can add:** actions (named `custom.…`, which the loader refuses in a pack), routing rules, patterns, masks, personal fields, disclosures.
+- **A mask it adds** need not be known to the pack's connection templates, which a tenant cannot change. The gateway applies it to the answer of the system and to the mapped result.
 - **It can make stricter:** ceilings, lowest strategy level, risk tier, confirmation, time limits, bounds, values and patterns of slots, retention. It can disable actions.
 - **It cannot loosen.** Most loosening cannot be written in the format. The rest is compared with the pack and refused.
 - **Time limits** are compared with the pack's, and where the pack names none with the gateway's `defaultTimeoutMs`, which the server passes. When it is not passed, an overlay cannot set a time for such an action.

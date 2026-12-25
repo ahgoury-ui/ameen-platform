@@ -163,3 +163,16 @@ test('what the packs declare personal does not reach a model, and names of produ
   assert.match(await send('hospitality', 'reservations.list_room_types'), /Family suite/);
   assert.match(await send('hospitality', 'dining.get_menu'), /Lentil soup/);
 });
+
+test('a tenant can hide what the template of its pack does not speak of', async (t) => {
+  const w = await world(t, ['bank']);
+  const bank = tenantScope('demo-bank');
+  const added = [['servicing.get_profile', '/address'], ['payments.list_billers', '/billers/*/customerNumber']] as const;
+  const change = Object.fromEntries(added.map(([id, path]) => [id, { addMasks: [{ path, strategy: 'redact' }] }]));
+  const { payload } = await w.as('demo-bank', () => w.overlays.propose(bank, { format: 1, pack: 'bank', packVersion: '1.0.0', actions: { change } }, staff('alice', 'demo-bank', ['engineer', 'risk'])));
+  await w.approve('demo-bank', 'pack.overlay.activate', payload);
+  for (const [id, path] of added) {
+    const action = await w.as('demo-bank', () => w.packs.action(bank, id));
+    assert.ok(action?.resultMasking.some((mask) => mask.path === path && mask.strategy === 'redact'), id);
+  }
+});

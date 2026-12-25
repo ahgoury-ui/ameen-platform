@@ -157,7 +157,7 @@ function checkTemplateMasks(binding: ConnectionDoc['bindings'][number], action: 
   }
 }
 
-function checkConnections(content: PackContent, actions: ReadonlyMap<string, ActionDoc>, issues: Issues): void {
+function checkConnections(content: PackContent, actions: ReadonlyMap<string, ActionDoc>, shipped: boolean, issues: Issues): void {
   unique(content.connections.map(({ id }) => id), 'connections', issues);
   for (const connection of content.connections) {
     unique(connection.bindings.map(({ actionId }) => actionId), `connection ${connection.id}`, issues);
@@ -169,7 +169,8 @@ function checkConnections(content: PackContent, actions: ReadonlyMap<string, Act
       if (!action) issues.add(at, 'names an action that does not exist');
       if (!target) issues.add(at, `names the operation ${operation}, which does not exist`);
       else if (action?.access === 'read' && target.method !== 'GET') issues.add(at, 'is a read on an operation that writes');
-      if (action) checkTemplateMasks(binding, action, at, issues);
+      // A tenant may add a mask and cannot change the template. The gateway applies its mask to whatever comes under that name.
+      if (action && shipped) checkTemplateMasks(binding, action, at, issues);
       for (const { from } of argumentMapping) if (action && from !== undefined && !action.slots.some((slot: SlotDoc) => slot.name === path(from)[0])) issues.add(at, `reads ${from}, which is not a slot of the action`);
     }
   }
@@ -195,7 +196,7 @@ function checkRules(content: PackContent, actions: ReadonlyMap<string, ActionDoc
 export interface CheckOptions {
   /** Names of the hooks registered for the pack. */
   readonly hooks: ReadonlySet<string>;
-  /** For the pack as it is shipped: its evaluation sets are checked, and its masks against its demonstration data. */
+  /** For the pack as it is shipped: its evaluation sets are checked, and its masks against its demonstration data and its connection templates. */
   readonly shipped: boolean;
 }
 
@@ -216,7 +217,7 @@ export function checkReferences(content: PackContent, options: CheckOptions, iss
   checkAgents(content, actions, options.shipped, issues);
   checkRouting(content, names, issues);
   checkOptions(actions, issues);
-  checkConnections(content, actions, issues);
+  checkConnections(content, actions, options.shipped, issues);
   checkWorkflows(content, actions, issues);
   if (!options.shipped) return;
   // Not for a tenant: a rule about an action it disabled decides nothing.

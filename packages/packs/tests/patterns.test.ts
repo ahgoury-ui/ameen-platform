@@ -35,6 +35,8 @@ const MARGIN = 3;
 /** The longest all of these need for one text, each made ready anew. */
 const slowest = (sources: readonly string[], texts: readonly string[]): number => Math.max(...texts.map((text) => quicker(() => sources.forEach((source) => new RegExp(source, 'iu').test(text)))));
 
+/** Classes that name nearly everything, or letters whose capitals are scattered, in other words than `.` and `[^x]`. */
+const SPANS = ['[\\0-\\u{10FFFF}]', '[\\u{80}-\\u{10FFFF}]', '[\\0-\\x7f\\u0080-\\u{10FFFF}]', '[Ā-\\uffff]', '[\\u0100-\\u2fff]', '[\\u0250-\\u02af]', '[a\\ud83d]'];
 const SLOW = [
   // A repetition in a repetition, whatever the numbers
   '(a+){2,60}b', '(a*){1,60}b', '(a+){20}b', '(?:a+){10}b', '(.*a){20}', '(a+)+', '(a+)+?b', '((a+))+', '((a{1,9}){1,9}){1,9}', '(a{1,30}){1,30}', '(a?){50}', '(.{0,1}){100}b', '(\\w+\\s?){30}x', '((a{100}){100}){100}',
@@ -44,6 +46,8 @@ const SLOW = [
   '\\w*\\d*\\w*x', '.*.*.*x', '.*x.*', 'a+a+b', '.{0,90}.{0,90}b', `${'a?'.repeat(30)}${'a'.repeat(30)}`, '.{0,40}a{0,40}.{0,40}b', 'a{0,60}a+b', 'a{1,2000}a{1,2000}b',
   // Quick in Latin letters and slow in others, or quick on one place and tried from every one
   '\\p{L}{0,77}\\p{L}{0,77}\\p{Lu}', '[\\p{L}\\p{N}\\p{M}]{0,77}[\\p{L}\\p{N}\\p{M}]{0,77}!', '.{0,77}.{0,77}b', '\\P{Lu}{0,77}\\P{Ll}{0,77}!', '.{0,20}.{0,20}b', '\\p{L}{0,8}\\p{L}{0,8}!', '\\p{L}+!', '\\d+', '\\w+@', '(ab)+', '\\u{61}+', 'a{1,500}',
+  // Written as a class of nearly everything
+  '[\\0-\\u{10FFFF}]{300}!', '[\\0-\\x7f\\u0080-\\u{10FFFF}]{0,200}!', `^${'[Ā-\\u{10FFFF}]'.repeat(12)}x`,
   // Quick to run, and seconds to make ready
   '\\p{L}'.repeat(8), '\\p{L}{3}qq', '(?:\\p{L}{3}){3}', '\\p{L}{2,3}q', '[\\p{L}\\p{N}\\p{M}]{3}qqqq', '.'.repeat(60),
   // Numbers that mean nothing
@@ -68,6 +72,12 @@ test('the same pattern in other words costs the same', () => {
     assert.match(one, new RegExp(`^${other}$`, 'iu'));
     assert.equal(patternCost(`${one}${other}.{0,9}x`), patternCost('\\w\\w.{0,9}x') , one);
   }
+  // A range costs what it reaches over, however its ends are written.
+  const [arabic, all, half] = ['[\\u0600-\\u06ff]', '[\\0-\\u{10FFFF}]', '[a\\ud83d]'].map((one) => patternCost(`${one}{0,20}x`)) as [number, number, number];
+  assert.ok(arabic < half && half < all, `${arabic} ${half} ${all}`);
+  for (const one of ['[!-\\u{10FFFF}]', '[\\x00-\\udbff\\udfff]', '[\\0-\\uDBFF\\uDFFF]', '[^Ā-\\uffff]', '[\\0-􏿿]', '[a\\-\\0-\\u{ffff}]']) assert.ok(patternCost(`${one}{0,20}x`) >= all, one);
+  assert.equal(patternCost('[\\u{600}-ۿ]{0,20}x'), arabic);
+  for (const one of SPANS.slice(0, -1)) assert.ok(patternCost(`${one}{0,20}x`) > patternCost('.{0,20}x') * 1.5, one);
   // An escape is one character and not the characters it is written with: they would say how often a word can begin.
   assert.ok(patternCost('\\x61\\x61\\x61.{0,40}x') > patternCost('abc.{0,40}x'));
 });
@@ -92,7 +102,7 @@ interface Grown {
 
 /** As the costs are given: the least nanoseconds that are counted for one character that is tried. */
 const ATOMS: readonly (readonly [source: string, cost: number, sample: string])[] = [
-  ['a', 4, 'a'], ['b', 4, 'b'], [' ', 4, ' '], ['1', 4, '1'], ['ك', 4, 'ك'], ['s', 4, 'ſ'], ['\\u{61}', 4, 'a'], ['\\w', 4, 'a'], ['[ab]', 4, 'b'], ['.', 16, 'a'], ['[^!]', 16, 'ك'], ['\\p{L}', 80, '漢'], ['[\\p{L}\\p{N}]', 80, 'ك'], ['\\P{N}', 80, 'σ'],
+  ['a', 4, 'a'], ['b', 4, 'b'], [' ', 4, ' '], ['1', 4, '1'], ['ك', 4, 'ك'], ['s', 4, 'ſ'], ['\\u{61}', 4, 'a'], ['\\w', 4, 'a'], ['[ab]', 4, 'b'], ['.', 16, 'a'], ['[^!]', 16, 'ك'], ['\\p{L}', 80, '漢'], ['[\\p{L}\\p{N}]', 80, 'ك'], ['\\P{N}', 80, 'σ'], ['[\\0-\\u{10FFFF}]', 16, 'ك'], ['[\\u{80}-\\u{10FFFF}]', 16, 'é'], ['[Ā-\\uffff]', 16, '漢'],
 ];
 const COUNTS: readonly (readonly [source: string, min: number, max: number])[] = [['*', 0, Infinity], ['+', 1, Infinity], ['?', 0, 1], ['{2}', 2, 2], ['{0,3}', 0, 3], ['{1,9}', 1, 9], ['{2,}', 2, Infinity], ['{0,40}', 0, 40], ['{20}', 20, 20], ['{1,100}', 1, 100]];
 
@@ -213,7 +223,7 @@ test('an engine that tries one way after the other never does more than what a p
 
 test('no pattern that is taken is slow, in any script', () => {
   const limit = (MAX_PATTERN_COST / MS) * MARGIN * slowness();
-  const named = ['.{0,30}x', '[^!]{0,30}\\u{61}', '.{1,30}σ', '.{0,6}.{0,6}x', '\\p{L}{0,8}x', '\\p{L}{1,8}q', '\\p{L}\\p{L}qqqq', '[^\\p{P}\\p{Z}]{0,5}x', '\\w{0,9}\\w{0,9}x', '(?:.|a){0,2}x', 'is .{0,40} (x|y)', '[كبتثجحخدذرزسش]{0,20}x', '(?:.?.?){2}x'];
+  const named = ['.{0,30}x', '[^!]{0,30}\\u{61}', '.{1,30}σ', '.{0,6}.{0,6}x', '\\p{L}{0,8}x', '\\p{L}{1,8}q', '\\p{L}\\p{L}qqqq', '[^\\p{P}\\p{Z}]{0,5}x', '\\w{0,9}\\w{0,9}x', '(?:.|a){0,2}x', 'is .{0,40} (x|y)', '[كبتثجحخدذرزسش]{0,20}x', '(?:.?.?){2}x', ...SPANS.map((one) => `${one}{0,12}x`), ...SPANS.map((one) => `${one}{20}x`), `^${'[Ā-\\u{10FFFF}]'.repeat(9)}x`];
   for (const source of [...named, ...FINE]) {
     assert.equal(patternProblem(source), undefined, source);
     const ms = slowest([source], TEXTS);
@@ -236,7 +246,7 @@ function filled(shape: (index: string) => string, budget: number): string[] {
   }
 }
 /** The shapes that come nearest to what they cost, when measured. */
-const WORST: readonly ((index: string) => string)[] = [(x) => `.{7}${x}`, (x) => `σ{20}${x}`, (x) => `.a.b.${x}`, (x) => `\\w{0,9}\\w{0,9}${x}`, (x) => `\\p{L}{0,8}${x}`, (x) => `\\p{L}\\p{L}${x}`, (x) => `.{0,6}.{0,6}${x}`, (x) => `.{0,30}${x}`, (x) => `.{0,65}${x}`, (x) => `\\ba${x}`, (x) => x];
+const WORST: readonly ((index: string) => string)[] = [(x) => `.{7}${x}`, (x) => `σ{20}${x}`, (x) => `.a.b.${x}`, (x) => `\\w{0,9}\\w{0,9}${x}`, (x) => `\\p{L}{0,8}${x}`, (x) => `\\p{L}\\p{L}${x}`, (x) => `.{0,6}.{0,6}${x}`, (x) => `.{0,30}${x}`, (x) => `.{0,65}${x}`, (x) => `\\ba${x}`, (x) => x, ...SPANS.map((one) => (x: string) => `${one}{20}${x}`), (x) => `^${'[Ā-\\u{10FFFF}]'.repeat(4)}${x}`];
 
 test('the most that packs and overlays of one tenant can hold stays within a quarter of a second', () => {
   const whole = MAX_PACKS_COST + 4 * MAX_OVERLAY_COST;

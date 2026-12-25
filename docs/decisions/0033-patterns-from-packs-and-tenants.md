@@ -1,6 +1,6 @@
 # 0033 — Regular expressions that come from packs and tenants
 
-Date: 2026-12-26. Work package: WP07. Rewritten after review rounds 1 and 2.
+Date: 2026-12-26. Work package: WP07. Rewritten after review rounds 1 to 3.
 
 Routing hints and slot patterns are regular expressions. They run on what a customer writes, in a process that serves other tenants, and a tenant can write some in an overlay. JavaScript's engine backtracks and cannot be interrupted, so slow patterns stop everybody.
 
@@ -18,7 +18,7 @@ Routing hints and slot patterns are regular expressions. They run on what a cust
 
 A tenant writes its own patterns, and the operator reviews and signs a pack; hence the small share for an overlay. Its limit does not depend on what else the tenant has, so an approved overlay cannot make the packs refuse later. A pack over the limit does not load. A tenant whose packs are over it together gets `unavailable`.
 
-**The target is a quarter of a second for the worst set that is accepted**, about six times what the bank pack needs for its first message. It is time in which the process does nothing else. At normal speed the worst set found stays well within it. In the slower phases of the development machine it was up to 0.3 s.
+**The target is a quarter of a second for the worst set that is accepted**, about six times what the bank pack needs for its first message. It is time in which the process does nothing else. At normal speed the worst set found stays well within it. In the slower phases of the development machine it was up to 0.35 s.
 
 ## How the cost is worked out
 
@@ -26,8 +26,8 @@ A tenant writes its own patterns, and the operator reviews and signs a pack; hen
 - **Every way.** What follows a part is tried again for each way the part can match. Alternatives add up; a repetition adds up every number of times.
 - **A word begins only so often.** `card` stands at most at every fourth place, so what follows it is tried a quarter as often. How far apart two matches must be comes from the characters themselves. For alternatives it is the closest any two of them can stand.
 - **The end that always matches** is not tried again. In `(\d{1,9})( ?aed)?` the last group cannot fail.
-- **By the character.** 4 ns for a letter in a word, 7 in a repetition, 16 for `.` and negated classes, 48 for a class of many letters outside ASCII, 80 for `\p{…}`.
-- **Making it ready** counts as well, because the first message pays for it: 0.9 ms for each `\p{…}`.
+- **By the character.** 4 ns for a letter in a word, 7 in a repetition, 16 for `.` and negated classes, 48 for a long class, 80 for `\p{…}`. A class is weighed by what it reaches over, not by how it is written. It is long when it covers more than 256 characters outside ASCII, names more than five of them one by one, or touches U+0180 to U+02AF, where the capitals are scattered. One that touches half characters (surrogates) counts as 16. So `[\0-\u{10FFFF}]` is dearer than `.`, and `[\u0600-\u06FF]` is not.
+- **Making it ready** counts as well, because the first message pays for it: 0.9 ms for each `\p{…}`, 0.1 ms for a long class, and more when several stand in one pattern.
 
 The work for this depends on the length of the pattern and not on the numbers in it. A number above 1,000 in a repetition is refused.
 
@@ -47,13 +47,14 @@ Also refused: back references, look-ahead and look-behind, named groups and inli
 
 ## Measured
 
-On the development machine, a pattern made ready anew and run on 2,000 characters in 16 scripts and shapes. The machine changes between two speeds, the slower about half; the numbers vary with it.
+On the development machine, a pattern made ready anew and run on 2,000 characters in 18 scripts and shapes. The machine changes between two speeds, the slower about half; the numbers vary with it, and those below are the highest of several runs.
 
 | | Worst seen | On |
 |---|---|---|
-| One pattern: `.{0,65}x`, cost 2.7 ms | 4.5 ms | Cyrillic |
-| One overlay, full: 8 of `.{20}x` | 10 ms | emoji cut in half |
-| Packs and overlays, full: 246 of `.{20}x` | 176 ms, and 306 ms at the slower speed | Arabic, Cyrillic |
+| One pattern: `.{0,65}x`, cost 2.7 ms | 5.7 ms | Latin letters with unusual capitals |
+| One overlay, full: 8 of `.{20}x` | 11 ms | Turkish capital |
+| Packs and overlays, full: 246 of `.{20}x` | 176 ms, and 349 ms at the slower speed | Arabic, Turkish capital |
+| The same for classes of nearly everything: 88 of `[\0-\u{10FFFF}]{20}x` | 114 ms | Latin letters with unusual capitals |
 | Judging one pattern | 0.5 ms | |
 | Reading and applying the largest overlays tried | 0.1 s | |
 

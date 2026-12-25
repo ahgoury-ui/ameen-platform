@@ -20,7 +20,7 @@ const STEP = { plain: 7, wide: 16, long: 48, property: 80 } as const;
 /** The same for a plain character outside a repetition: there is no count to keep, and several are looked at together. */
 const LETTER = 4;
 /** What it takes to make the pattern ready, which the first message pays for. */
-const READY = { pattern: 10_000, part: 500, repetition: 20_000, wide: 40_000, property: 900_000 } as const;
+const READY = { pattern: 10_000, part: 500, repetition: 20_000, wide: 40_000, long: 60_000, property: 900_000 } as const;
 /** The engine writes a short repetition out. With three such classes and two more characters it takes 50 ms to make ready, with seven it takes seconds. */
 const MAX_PROPERTIES = 2;
 
@@ -35,6 +35,8 @@ type Part =
 
 const ESCAPE = /\\(?:u\{[^}]*\}|u[dD][89abAB]..\\u[dD][c-fC-F]..|u.{4}|x..|c.|[pP]\{[^}]*\}|.)?/suy;
 const QUANTIFIER = /(?:[*+?]|\{(\d+)(,?)(\d*)\})\??/y;
+/** What stands in a class: an escape, or one character. */
+const MEMBER = /\\(?:u\{[^}]*\}|u[dD][89abAB]..\\u[dD][c-fC-F]..|u.{4}|x..|c.|.)|[^\]\\]/gsu;
 const CLASS = /\[(?:[^\]\\]|\\.)*\]?/suy;
 
 /** The character, when no other one is equal to it but its own capital or small letter. */
@@ -43,11 +45,39 @@ function plainCharacter(char: string): string | undefined {
   return /^[ -~]$/.test(char) || (small === char && char.toUpperCase() === char) ? small : undefined;
 }
 
+/** The number of a character as it is written, or 0 for an escape that stands for several or for one of ASCII. */
+function codeOf(written: string): number {
+  const [, braced, pair, plain] = /^\\(?:u\{([^}]*)\}|u(....)\\u....|[ux](.+))$/su.exec(written) ?? [];
+  const hex = braced ?? pair ?? plain;
+  // For a pair the first half is enough: what it stands for is above every number that is asked about.
+  if (hex !== undefined) return pair === undefined ? Number.parseInt(hex, 16) || 0 : 0x10000;
+  return written.startsWith('\\') ? 0 : (written.codePointAt(0) as number);
+}
+
+/** Ranges of characters, by what they reach over. The engine adds the other form of every letter, and compares with each piece that comes of it. */
+function rangesKind(ranges: readonly (readonly [from: number, to: number])[]): Kind {
+  const over = (from: number, to: number): boolean => ranges.some(([first, last]) => first <= to && last >= from);
+  const span = ranges.reduce((sum, [from, to]) => sum + Math.max(0, to - Math.max(from, 0x80) + 1), 0);
+  // From U+0180 to U+02AF the capitals are scattered over the whole table.
+  if (span > 256 || over(0x180, 0x2af)) return 'long';
+  // Halves of characters: the engine looks at what stands beside them as well.
+  return over(0xd800, 0xdfff) ? 'wide' : 'plain';
+}
+
 function classKind(source: string): Kind {
   if (/\\p/i.test(source)) return 'property';
+  const written = source.slice(source.startsWith('[^') ? 2 : 1).match(MEMBER) ?? [];
+  const ranges: (readonly [number, number])[] = [];
+  for (let at = 0; at < written.length; at += 1) {
+    const from = codeOf(written[at] as string);
+    const range = written[at + 1] === '-' && at + 2 < written.length;
+    if (range) at += 2;
+    ranges.push([from, range ? codeOf(written[at] as string) : from]);
+  }
+  const kind = rangesKind(ranges);
   // The engine looks a character up in a long list of ranges, and in a short one it compares.
-  if ((source.match(/[^\0-\x7f]|\\[ux]/gu) ?? []).length > 5) return 'long';
-  return source.startsWith('[^') || /\\[DWS]/.test(source) ? 'wide' : 'plain';
+  if (kind === 'long' || (source.match(/[^\0-\x7f]|\\[ux]/gu) ?? []).length > 5) return 'long';
+  return kind === 'wide' || source.startsWith('[^') || /\\[DWS]/.test(source) ? 'wide' : 'plain';
 }
 
 function escaped(source: string): Part {
@@ -56,7 +86,8 @@ function escaped(source: string): Part {
   if (letter === 'p' || letter === 'P') return { type: 'one', kind: 'property', properties: 1 };
   if (/[DWS]/.test(letter)) return { type: 'one', kind: 'wide' };
   const is = /[^A-Za-z0-9]/.test(letter) ? plainCharacter(letter) : undefined;
-  return is === undefined ? { type: 'one', kind: 'plain' } : { type: 'one', kind: 'plain', is };
+  const code = codeOf(source);
+  return is === undefined ? { type: 'one', kind: rangesKind([[code, code]]) } : { type: 'one', kind: 'plain', is };
 }
 
 /** Reads a pattern. Ends on any text; what is not a pattern the engine itself refuses afterwards. */
@@ -298,7 +329,9 @@ function followRow(parts: readonly Part[], tally: Tally, last: boolean): void {
 
 interface Size {
   parts: number;
+  /** Also counts the long ones. */
   wide: number;
+  long: number;
   /** Classes with Unicode properties, and those properties. */
   property: number;
   properties: number;
@@ -318,7 +351,8 @@ function sizes(part: Part, times: number, into: Size): void {
     into.parts += times;
     if (part.type === 'one' && part.kind === 'property') into.property += times;
     if (part.type === 'one') into.properties += times * (part.properties ?? 0);
-    if (part.type === 'one' && part.kind === 'wide') into.wide += times;
+    if (part.type === 'one' && (part.kind === 'wide' || part.kind === 'long')) into.wide += times;
+    if (part.type === 'one' && part.kind === 'long') into.long += times;
   }
 }
 
@@ -332,10 +366,10 @@ const tooLarge = (part: Part): boolean =>
 export function patternCost(source: string): number {
   const whole = new Reader(source).choice();
   if (tooLarge(whole)) return Infinity;
-  const size: Size = { parts: 0, wide: 0, property: 0, properties: 0, repetitions: 0 };
+  const size: Size = { parts: 0, wide: 0, long: 0, property: 0, properties: 0, repetitions: 0 };
   sizes(whole, 1, size);
   if (size.property > MAX_PROPERTIES) return Infinity;
-  const ready = READY.pattern + size.parts * READY.part + size.repetitions * READY.repetition + size.wide ** 2 * READY.wide + size.properties * READY.property;
+  const ready = READY.pattern + size.parts * READY.part + size.repetitions * READY.repetition + size.wide ** 2 * READY.wide + size.long * READY.long + size.properties * READY.property;
   const tally: Tally = { reach: START, cost: 0 };
   follow(whole, tally, true);
   const cost = Math.ceil(ready + tally.cost);

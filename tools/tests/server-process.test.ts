@@ -1,0 +1,190 @@
+/** One process from start to stop: what it refuses to start on, what its roles do, and that a stop loses nothing. */
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { connect } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test, type TestContext } from 'node:test';
+import { cryptoRegistry, platformScope, tenantScope, withTenant, type TenantId } from '@ameen/kernel';
+import { RESUME_QUEUE } from '@ameen/agent-runtime';
+import type { TransportReply } from '@ameen/action-gateway';
+import { startServer, type LogFields } from '@ameen/server';
+import { PACK_HOOKS } from '../../packs/hooks.js';
+import { connectDemoTenant, createDemoSignIn, seedDemoTenant } from '../lib/demo.mjs';
+import { eventsOf, send } from '../lib/http-client.mjs';
+import { ROOT, key, worldOf, type World } from './server-helpers.js';
+
+const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+/** A new directory. Remove it with the second function, registered last: what runs after a test runs in the order it was registered. */
+const folder = (): readonly [directory: string, remove: () => void] => {
+  const directory = mkdtempSync(join(tmpdir(), 'ameen-server-'));
+  return [directory, () => rmSync(directory, { recursive: true, force: true, maxRetries: 5 })];
+};
+
+/** A shop whose system answers a look at an order only when the test lets it. */
+async function slowShop(t: TestContext, config: Record<string, unknown> = {}): Promise<{ world: World; token: string; session: string; asked: Promise<void>; release: () => void }> {
+  let release: () => void = () => undefined;
+  let reached: () => void = () => undefined;
+  const asked = new Promise<void>((resolve) => (reached = resolve));
+  const held = new Promise<void>((resolve) => (release = resolve));
+  const transport = async (): Promise<TransportReply> => {
+    reached();
+    await held;
+    return { status: 200, headers: { 'content-type': 'application/json' }, body: new TextEncoder().encode('{"orders":[{"order":"DS-90001","state":"packed"}]}') };
+  };
+  const world = await worldOf(t, { tenants: [], config, server: { transport } });
+  const people = await seedDemoTenant(world.server.modules, { tenant: 'demo-shop', pack: 'generic', signIn: world.signIn });
+  await connectDemoTenant(world.server.modules, { tenant: 'demo-shop', pack: 'generic', location: 'https://93.184.215.14/api', people });
+  const token = world.token('demo-shop', 'cust-1');
+  return { world, token, session: await world.session('demo-shop', token), asked, release };
+}
+
+test('a stop: not ready first, the turn that runs is finished and answered, new requests are sent elsewhere, and a second signal changes nothing', async (t) => {
+  const { world, token, session, asked, release } = await slowShop(t);
+  const running = world.say('demo-shop', session, 'track my order DS-90001', { token });
+  const streamed = world.call('demo-shop', '/v1/chat/stream', { body: { sessionId: await world.session('demo-shop', token), idempotencyKey: key(), input: { kind: 'text', text: 'track my order DS-90001' } }, token });
+  await asked;
+  const stop = world.server.stop();
+  assert.equal(world.server.stop(), stop, 'one stop, however often it is asked for');
+  assert.equal((await world.call('demo-shop', '/readyz')).status, 503);
+  assert.equal((await world.call('demo-shop', '/v1/disclosure', { body: {}, token })).status, 200, 'served as long as the balancer may not have noticed');
+  await pause(700);
+  await assert.rejects(world.call('demo-shop', '/v1/disclosure', { body: {}, token }), 'the port is closed by now');
+  release();
+  const answer = await running;
+  assert.deepEqual([answer.status, answer.json.status], [200, 'answered'], answer.text);
+  assert.match(answer.json.text, /packed/);
+  assert.equal(eventsOf((await streamed).text).at(-1)?.event, 'done');
+  await stop;
+  assert.ok(world.log.some(({ event, fields }) => event === 'server.stopped' && fields['clean'] === true));
+  assert.equal(world.log.some(({ level }) => level === 'error'), false, JSON.stringify(world.log.filter(({ level }) => level === 'error')));
+});
+
+test('a turn that does not end in time does not hold up the stop: the client of a stream is told to ask again', async (t) => {
+  const { world, token, session, asked, release } = await slowShop(t, { server: { shutdownGraceMs: 300 } });
+  const own = key();
+  const body = { sessionId: session, idempotencyKey: own, input: { kind: 'text', text: 'track my order DS-90001' } };
+  const streamed = world.call('demo-shop', '/v1/chat/stream', { body, token });
+  await asked;
+  const started = Date.now();
+  await world.server.stop();
+  assert.ok(Date.now() - started < 8000);
+  const last = eventsOf((await streamed).text).at(-1);
+  assert.deepEqual([last?.event, last?.data.error.code, last?.data.error.retryable], ['error', 'unavailable', true]);
+  release();
+});
+
+test('a client that goes away does not stop its turn', async (t) => {
+  const { world, token, session, asked, release } = await slowShop(t);
+  const own = key();
+  const body = JSON.stringify({ sessionId: session, idempotencyKey: own, input: { kind: 'text', text: 'track my order DS-90001' } });
+  const socket = connect(world.server.address.port, '127.0.0.1', () => socket.write(`POST /v1/chat HTTP/1.1\r\nhost: demo-shop.localhost\r\nauthorization: Bearer ${token}\r\ncontent-type: application/json\r\ncontent-length: ${Buffer.byteLength(body)}\r\n\r\n${body}`));
+  await asked;
+  socket.destroy();
+  release();
+  const again = await world.call('demo-shop', '/v1/chat', { body, token });
+  assert.match(again.json.text, /packed/, again.text);
+});
+
+test('a turn whose node died is taken up by the worker of another node, and its job is settled', async (t) => {
+  const [directory, remove] = folder();
+  const store = { kind: 'sqlite', path: join(directory, 'store.db') };
+  let hang = true;
+  let giveUp: (error: Error) => void = () => undefined;
+  const reply = { status: 200, headers: { 'content-type': 'application/json' }, body: new TextEncoder().encode('{"orders":[{"order":"DS-90001","state":"packed"}]}') };
+  let reached: () => void = () => undefined;
+  const asked = new Promise<void>((resolve) => (reached = resolve));
+  let ahead = 0;
+  const clock = { now: () => Date.now() + ahead };
+  const signer = JSON.stringify([cryptoRegistry.exportPrivateKey(cryptoRegistry.generateSigningKeyPair('ed25519', { kid: 'shared' }).privateKey)]);
+  const node = (role: string) => worldOf(t, { tenants: [], config: { role, store, trust: { signingKeyRef: 'env:SIGNING_KEY' }, server: { shutdownGraceMs: 200 } }, server: { clock, environment: { SIGNING_KEY: signer }, transport: async () => (reached(), hang ? new Promise<never>((_resolve, reject) => (giveUp = reject)) : reply) } });
+  const edge = await node('edge');
+  const people = await seedDemoTenant(edge.server.modules, { tenant: 'demo-shop', pack: 'generic', signIn: edge.signIn });
+  await connectDemoTenant(edge.server.modules, { tenant: 'demo-shop', pack: 'generic', location: 'https://93.184.215.14/api', people });
+  const token = edge.token('demo-shop', 'cust-1');
+  const session = await edge.session('demo-shop', token);
+  const own = key();
+  const lost = edge.say('demo-shop', session, 'track my order DS-90001', { token, key: own }).catch(() => undefined);
+  await asked;
+  await edge.server.stop();
+  await lost;
+  hang = false;
+  ahead = 130_000;
+  const worker = await node('worker');
+  t.after(remove);
+  assert.equal((await worker.call('demo-shop', '/v1/disclosure', { body: {}, token })).status, 404, 'a worker serves no API');
+  assert.equal((await worker.call('demo-shop', '/readyz')).status, 200);
+  for (let n = 0; n < 100 && !worker.log.some(({ event }) => event === 'worker.turn.resumed'); n += 1) await pause(100);
+  assert.ok(worker.log.some(({ event }) => event === 'worker.turn.resumed'), JSON.stringify(worker.log));
+  const scope = tenantScope('demo-shop');
+  assert.equal((await worker.server.modules.store.platform.leaseJobs(platformScope(), [RESUME_QUEUE], { workerId: 'w', leaseMs: 1000 })).length, 0, 'the job is settled');
+  assert.equal((await worker.server.modules.trust.ledger.verify(scope)).ok, true);
+  // The node that died is gone for good in truth; here its call is ended so that the test can end.
+  giveUp(new Error('gone'));
+});
+
+test('damage to a tenant\'s ledger is written to the platform\'s own ledger and to the log', async (t) => {
+  const world = await worldOf(t);
+  const { store, trust } = world.server.modules;
+  const scope = tenantScope('demo-shop');
+  await world.session('demo-shop');
+  const { last } = await store.storage.events.bounds(scope, 'trust.ledger');
+  // Somebody with the database appends a record that continues nothing.
+  await store.storage.events.append(scope, 'trust.ledger', [{ type: 'ledger.entry', data: { forged: true } }], { expectedSequence: last });
+  await assert.rejects(trust.ledger.append(scope, { type: 'test.entry', actor: { kind: 'system', id: 'test' }, subject: 'x', data: {}, occurredAt: new Date().toISOString() }));
+  await assert.rejects(trust.ledger.append(scope, { type: 'test.entry', actor: { kind: 'system', id: 'test' }, subject: 'x', data: {}, occurredAt: new Date().toISOString() }), { code: 'integrity_failed' });
+  await pause(200);
+  const page = await trust.ledger.read(platformScope(), { limit: 100 });
+  assert.ok(page.records.some(({ body }) => body['type'] === 'trust.ledger.damaged' && body['subject'] === 'ledger:tenant/demo-shop'));
+  assert.ok(world.log.some(({ event }) => event === 'trust.ledger.damaged'));
+  assert.equal(world.server.counters().unreportedLedgerRefusals, 0);
+  assert.ok(world.server.counters().damagedLedgers >= 1);
+});
+
+test('the deployment\'s switch stops every tenant at once', async (t) => {
+  const world = await worldOf(t);
+  const token = world.token('demo-shop', 'cust-1');
+  const session = await world.session('demo-shop', token);
+  await world.server.modules.mode.set({ mode: 'stopped', by: { kind: 'staff', id: 'platform:op-1' }, reason: 'drill' });
+  const answer = await world.say('demo-shop', session, 'hello', { token });
+  assert.deepEqual([answer.json.status, answer.json.error.code], ['refused', 'unavailable']);
+});
+
+test('a server in production starts on its own keys only: the development key of the packs is refused', async (t) => {
+  const [directory, remove] = folder();
+  t.after(remove);
+  const file = (name: string, value: unknown): string => {
+    writeFileSync(join(directory, name), JSON.stringify(value));
+    return join(directory, name);
+  };
+  const signing = cryptoRegistry.generateSigningKeyPair('ed25519', { kid: 'ledger-1' });
+  const publisher = cryptoRegistry.exportPublicKey(cryptoRegistry.generateSigningKeyPair('ed25519', { kid: 'publisher-1' }).publicKey);
+  const { DEVELOPMENT_KEYS } = await import('@ameen/packs');
+  const routes = file('routes.json', { providers: { main: { kind: 'openai-compatible', endpoint: 'https://model.example/v1', credentialRef: 'env:MODEL_KEY' } }, routes: [{ id: 'main', provider: 'main', model: 'some-model', tier: 'small', price: { input: '1', output: '1' } }], tasks: { classify: ['small'] } });
+  const log: { event: string; fields: LogFields }[] = [];
+  const start = (keys: unknown, environment: Record<string, string>) => startServer({
+    config: { environment: 'production', store: { kind: 'sqlite', path: join(directory, 'store.db') }, model: { provider: 'main', routesPath: routes }, trust: { signingKeyRef: 'env:SIGNING_KEY' }, packs: { directory: join(ROOT, 'packs'), trustedKeysPath: file('keys.json', keys) }, server: { port: 0 } },
+    hooks: PACK_HOOKS, environment, log: (_level, event, fields = {}) => void log.push({ event, fields }),
+  });
+  const environment = { SIGNING_KEY: JSON.stringify([cryptoRegistry.exportPrivateKey(signing.privateKey)]), MODEL_KEY: 'x' };
+  await assert.rejects(start([publisher], {}), { code: 'credential_missing' });
+  await assert.rejects(start([publisher], { ...environment, SIGNING_KEY: 'not a key' }), (error: Error) => !error.message.includes('not a key') && /signing key/.test(error.message));
+  await assert.rejects(start(DEVELOPMENT_KEYS.map(({ alg, kid, spki }) => ({ alg, kid, spki })), environment), /development key/);
+  await assert.rejects(start([publisher], environment), { code: 'signature_invalid' });
+});
+
+test('two demo tenants of one server: work for one is never done in the flow of the other', async (t) => {
+  const world = await worldOf(t, { tenants: ['demo-shop', 'demo-clinic'] });
+  const sign = createDemoSignIn();
+  assert.notEqual(sign.token('demo-shop', 'x'), world.token('demo-shop', 'x'));
+  const both = await Promise.all(['demo-shop', 'demo-clinic'].map(async (tenant) => {
+    const token = world.token(tenant, 'cust-1');
+    const session = await world.session(tenant, token);
+    return world.say(tenant, session, 'where is my order DS-20417?', { token });
+  }));
+  assert.deepEqual(both.map(({ json }) => json.status), ['answered', 'answered']);
+  const tenant = (await world.server.modules.store.platform.tenants.get(platformScope(), 'demo-shop' as TenantId))?.tenant;
+  assert.ok(tenant);
+  await assert.rejects(async () => withTenant(tenant, () => world.server.modules.trust.ledger.read(tenantScope('demo-clinic'), {})), { code: 'tenant_scope_violation' });
+  assert.equal((await send(world.server.address, 'demo-clinic.localhost', '/readyz')).status, 200);
+});

@@ -3,7 +3,8 @@
  * operator would, with a sign-in anybody can use. For demonstrations, the end-to-end script and
  * tests. It refuses a server in production, and nothing under packages/ knows of it.
  */
-import { cryptoRegistry, platformScope, tenantScope } from '@ameen/kernel';
+import { BINDING_KIND, CONNECTOR_KIND } from '@ameen/action-gateway';
+import { cryptoRegistry, platformScope, tenantScope, withTenant } from '@ameen/kernel';
 
 /** @typedef {import('@ameen/server').Modules} Modules */
 /** @typedef {import('@ameen/kernel').Principal} Principal */
@@ -88,4 +89,31 @@ export async function seedDemoTenant(modules, { tenant: id, pack: packId, signIn
   await identity.issuers.put(scope, signIn.issuer(id), operator);
   await web.set(scope, { origins: [...origins], timeZone: 'Asia/Dubai', limits: {} }, admin);
   return { scope, alice, bob, admin };
+}
+
+/**
+ * Connects a demo tenant to a system by its pack's first connection template, with the connector and every binding approved by two people.
+ * @param {Modules} modules
+ * @param {{ tenant: string, pack: string, location: string, people: { alice: Principal, bob: Principal } }} options
+ */
+export async function connectDemoTenant({ store, packs, policy, gateway }, { tenant: id, pack, location, people: { alice, bob } }) {
+  const scope = tenantScope(id);
+  const tenant = (await store.platform.tenants.get(platformScope(), scope.tenantId))?.tenant;
+  const [connection] = packs.find((loaded) => loaded.id === pack)?.content.connections ?? [];
+  if (!tenant || !connection) throw new Error(`${id} cannot be connected`);
+  /** @param {string} kind @param {import('@ameen/kernel').JsonObject} payload */
+  const approve = async (kind, payload) => {
+    const change = await policy.approvals.submit(scope, { kind, payload, reason: 'connect', maker: alice });
+    await policy.approvals.decide(scope, change.id, { checker: bob, approve: true });
+    await policy.approvals.apply(scope, change.id, { by: alice });
+  };
+  await withTenant(tenant, async () => {
+    /** @type {import('@ameen/kernel').ConnectorDef} */
+    const connector = { id: connection.id, kind: connection.kind, displayName: connection.id, region: 'local', location, readOnly: false, enabled: true, settings: { operations: connection.operations } };
+    await approve(CONNECTOR_KIND, (await gateway.connectors.propose(scope, connector, alice)).payload);
+    for (const { actionId, operation, argumentMapping, resultMapping, resultMasking } of connection.bindings) {
+      const binding = /** @type {import('@ameen/kernel').ActionBinding} */ (/** @type {unknown} */ ({ actionId, version: '1', source: 'tenant', target: { kind: 'connector', ref: connection.id, operation }, argumentMapping, resultMapping, approval: { state: 'pending' }, secrets: {}, ...(resultMasking ? { settings: { resultMasking } } : {}) }));
+      await approve(BINDING_KIND, (await gateway.bindings.propose(scope, binding, alice)).payload);
+    }
+  });
 }

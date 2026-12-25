@@ -7,6 +7,11 @@ import { ENDPOINTS } from '../../packages/server/src/http/listener.js';
 import { demoStaff } from '../lib/demo.mjs';
 import { SITE, key, worldOf } from './server-helpers.js';
 
+/** A clock that stands still in the middle of a minute, so that no count begins anew while a test runs. */
+function still(): { now(): number } {
+  const at = Math.floor(Date.now() / 60_000) * 60_000 + 30_000;
+  return { now: () => at };
+}
 const admin = demoStaff('demo-admin', 'demo-shop', ['tenant_admin']);
 
 test('a body is refused by its size before it is read and before it is parsed, whether its length is told or not', async (t) => {
@@ -33,7 +38,7 @@ test('a body is refused by its size before it is read and before it is parsed, w
 });
 
 test('a tenant can lower its limits: a customer above theirs is refused, others are not, and one record is written', async (t) => {
-  const world = await worldOf(t);
+  const world = await worldOf(t, { server: { clock: still() } });
   await world.server.modules.web.set(tenantScope('demo-shop'), { origins: [SITE], limits: { customerRequestsPerMinute: 3, tenantRequestsPerMinute: 8 } }, admin);
   const open = (token?: string) => world.call('demo-shop', '/v1/disclosure', { body: {}, ...(token === undefined ? {} : { token }) });
   const ana = world.token('demo-shop', 'cust-ana');
@@ -62,7 +67,7 @@ test('the counts are kept in the store under a digest, for all nodes together', 
 });
 
 test('failed sign-ins of one address are counted: after enough of them it is not asked any more, and the ledger is not filled', async (t) => {
-  const world = await worldOf(t);
+  const world = await worldOf(t, { server: { clock: still() } });
   const statuses: number[] = [];
   for (let n = 0; n < 34; n += 1) statuses.push((await world.call('demo-shop', '/v1/disclosure', { body: {}, token: `junk-${n}` })).status);
   assert.deepEqual([statuses.filter((status) => status === 401).length, statuses.at(-1)], [30, 429]);

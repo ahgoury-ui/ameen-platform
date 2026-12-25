@@ -139,10 +139,27 @@ async function applyChange({ storage }: OverlayDeps, { digestOf, at, checked, st
   await storage.documents.put(scope, OVERLAYS, pack, { digest, overlay: overlay as unknown as JsonObject, changeId: change.id, activatedAt: at() }, { ifVersion: current?.version ?? 0 });
 }
 
+/** Whether the overlay in force still fits each version of its pack that is on the shelf. */
+async function fitOf({ stored, shelf, tryOn }: Kit, scope: TenantScope, packId: string): Promise<OverlayFit | undefined> {
+  const found = await stored(scope, packId);
+  if (!found) return undefined;
+  const overlay = readOverlay(found.value);
+  const versions = shelf.versions(packId).map((pack) => {
+    try {
+      tryOn(pack, overlay);
+      return { version: pack.version, fits: true };
+    } catch (error) {
+      if (!(error instanceof PlatformError)) throw error;
+      return { version: pack.version, fits: false, problem: error.message.slice(0, 500) };
+    }
+  });
+  return { pack: packId, digest: found.digest, versions };
+}
+
 export function createOverlays(deps: OverlayDeps): Overlays {
   const { storage, identity } = deps;
   const kit = kitOf(deps);
-  const { digestOf, checked, stored, record, shelf, tryOn } = kit;
+  const { digestOf, checked, stored, record } = kit;
   /** By digest, which was compared with the content just before: reading one costs time, and it is asked for on every message. */
   const read = new Map<string, Overlay>();
 
@@ -172,21 +189,7 @@ export function createOverlays(deps: OverlayDeps): Overlays {
       const page = await storage.documents.query<{ readonly digest: string; readonly overlay: JsonObject }>(scope, DRAFTS, { limit, ...(cursor === undefined ? {} : { cursor }) });
       return { items: page.items.map(({ value }) => ({ pack: String(value.overlay['pack']), digest: value.digest, overlay: value.overlay })), ...(page.cursor === undefined ? {} : { cursor: page.cursor }) };
     },
-    async fit(scope: TenantScope, packId: string): Promise<OverlayFit | undefined> {
-      const found = await stored(scope, packId);
-      if (!found) return undefined;
-      const overlay = readOverlay(found.value);
-      const versions = shelf.versions(packId).map((pack) => {
-        try {
-          tryOn(pack, overlay);
-          return { version: pack.version, fits: true };
-        } catch (error) {
-          if (!(error instanceof PlatformError)) throw error;
-          return { version: pack.version, fits: false, problem: error.message.slice(0, 500) };
-        }
-      });
-      return { pack: packId, digest: found.digest, versions };
-    },
+    fit: (scope: TenantScope, packId: string) => fitOf(kit, scope, packId),
     changeKind: Object.freeze({
       kind: OVERLAY_KIND,
       proposePermission: PROPOSE,

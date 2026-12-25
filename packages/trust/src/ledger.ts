@@ -148,6 +148,16 @@ function twoPeople(approvedBy: readonly string[]): string[] {
   return people;
 }
 
+async function writeEntry(writer: ChainWriter, to: Target, body: JsonObject): Promise<{ sequence: number; hash: LedgerRecord['hash'] }> {
+  const [record] = await writer.append(to, [() => ({ kind: 'entry', body })]);
+  if (!record) throw new PlatformError(ErrorCodes.INTERNAL, 'no record was written');
+  return { sequence: record.sequence, hash: record.hash };
+}
+
+/** Both kinds of record for the platform's reserved id go to one chain: two chains in one stream would each find the other damaged. */
+const homeOf = (platformTenant: string | undefined) => (scope: LedgerScope): LedgerScope =>
+  platformTenant !== undefined && !PlatformScope.is(scope) && tenantIdOf(scope) === platformTenant ? platformScope() : scope;
+
 export function createAuditLedger(options: AuditLedgerOptions): AuditLedger {
   const { storage, platformLog } = options;
   const { signer, onCheckpointFailure, onIntegrityFailure } = bound(options);
@@ -163,19 +173,14 @@ export function createAuditLedger(options: AuditLedgerOptions): AuditLedger {
     onIntegrityFailure,
     pause: options.pause ?? randomPause(crypto),
   });
-  // Both kinds of record for the platform's reserved id go to one chain: two chains in one stream would each find the other damaged.
-  const home = (scope: LedgerScope): LedgerScope => (options.platformTenant !== undefined && !PlatformScope.is(scope) && tenantIdOf(scope) === options.platformTenant ? platformScope() : scope);
+  const home = homeOf(options.platformTenant);
   const target = (scope: LedgerScope): Target => targetOf(storage, platformLog, home(scope));
   const verify = (to: Target, verifyOptions: LedgerVerifyOptions = {}): Promise<VerifiedLedger> => verifyStored(to, { signer, crypto, maxUnsigned }, verifyOptions);
   const receipts = { storage, signer, writer, crypto, now: () => clock.now() };
 
   const recovery = { writer, signer, crypto, hashAlgorithm, verify, now: () => isoTimestamp(clock) };
 
-  const appendEntry = async (to: Target, body: JsonObject): Promise<{ sequence: number; hash: LedgerRecord['hash'] }> => {
-    const [record] = await writer.append(to, [() => ({ kind: 'entry', body })]);
-    if (!record) throw new PlatformError(ErrorCodes.INTERNAL, 'no record was written');
-    return { sequence: record.sequence, hash: record.hash };
-  };
+  const appendEntry = (to: Target, body: JsonObject) => writeEntry(writer, to, body);
 
   return Object.freeze<AuditLedger>({
     append: async (scope, entry) => appendEntry(home(scope) === scope ? tenantTarget(storage, scope) : target(scope), checkEntry(entry)),

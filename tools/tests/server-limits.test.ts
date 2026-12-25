@@ -58,13 +58,14 @@ test('a tenant can lower its limits: a customer above theirs is refused, others 
 
 test('the counts are kept in the store under a digest, for all nodes together', async (t) => {
   const world = await worldOf(t);
-  await world.session('demo-shop', world.token('demo-shop', 'cust-secret-name'));
+  const id = await world.session('demo-shop', world.token('demo-shop', 'cust-secret-name'));
   const page = await world.server.modules.store.storage.kv.list(tenantScope('demo-shop'), 'server.rate', { limit: 100 });
   assert.ok(page.items.length >= 2);
   assert.equal(JSON.stringify(page.items).includes('cust-secret-name'), false);
   const sessions = await world.server.modules.store.storage.kv.list(tenantScope('demo-shop'), 'server.sessions', { limit: 100 });
   assert.equal(JSON.stringify(sessions.items).includes('cust-secret-name'), false);
-  assert.equal(JSON.stringify(sessions.items).includes('s_'), false, 'the id itself is not in the store');
+  assert.ok(sessions.items.length >= 1 && /^s_.{20,}/.test(id));
+  assert.equal(JSON.stringify(sessions.items).includes(id.slice(2)), false, 'the id itself is not in the store');
 });
 
 test('failed sign-ins of one address are counted: after enough of them it is not asked any more, and the ledger is not filled', async (t) => {

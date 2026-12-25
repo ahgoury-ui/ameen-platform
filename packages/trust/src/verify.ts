@@ -231,6 +231,7 @@ export class ChainVerifier {
     this.#counts.recoveries += 1;
     for (const { code, sequence, found } of stated.accepted) this.#recovered.set(keyOf(code, sequence), found);
     this.#recovery = { sequence: record.sequence, state: stated.state, checkpoint: undefined };
+    if (stated.beganAgain === true) return void this.#notices.add(`the ledger begins again at record ${record.sequence}: the one before it was erased, by decision of ${stated.approvedBy.join(' and ')}`);
     const lost = stated.lostThrough === undefined ? '' : ` and the loss of records ${stated.sequence + 1} to ${stated.lostThrough}`;
     this.#notices.add(`the ledger was damaged and continued: a signed recovery at record ${record.sequence} accepts ${stated.accepted.length} findings${lost}${stated.noted.length > 0 ? `; also found then: ${stated.noted.join(', ')}` : ''}`);
   }

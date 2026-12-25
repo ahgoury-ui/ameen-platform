@@ -12,6 +12,7 @@ import {
   isoTimestamp,
   type Clock,
   type CryptoRegistry,
+  type Digest,
   type HashAlgorithm,
   type JsonObject,
 } from '@ameen/kernel';
@@ -25,6 +26,7 @@ import {
   type LedgerRecord,
   type RecordKind,
   type UnhashedRecord,
+  type RecoveryStatement,
 } from './format.js';
 import { recoveryAt } from './recovery-record.js';
 import type { LedgerSigner } from './signer.js';
@@ -79,8 +81,8 @@ export class ChainWriter {
   readonly #heads = new Map<string, Head>();
   /** The furthest end of each ledger this process has seen. Kept when a cached head is dropped: a ledger never ends before it. */
   readonly #seen = new Map<string, Position>();
-  /** The recovery each ledger had when this process last read it: what it saw before a later one no longer counts. */
-  readonly #recoveries = new Map<string, number>();
+  /** What the last recovery of each ledger was decided on, when this process last read it: what it saw before a later one no longer counts. */
+  readonly #recoveries = new Map<string, string>();
   readonly #queues = new Map<string, Promise<unknown>>();
   /** Appends in a row that no other writer got in between, per ledger. */
   readonly #streaks = new Map<string, number>();
@@ -155,10 +157,11 @@ export class ChainWriter {
   /** What this process saw of the ledger, unless a signed recovery that it did not know of has replaced that end since. */
   async #seenSince(ledger: string, log: ChainLog, witness: Witness | undefined): Promise<Position | undefined> {
     const recovery = witness?.recovery;
-    if (recovery === undefined || recovery === this.#recoveries.get(ledger)) return this.#seen.get(ledger);
-    if (this.#seen.has(ledger) && (await recoveryAt(log, ledger, recovery, this.#settings))) this.#seen.delete(ledger);
-    if (!this.#seen.has(ledger)) this.#recoveries.set(ledger, recovery);
-    return this.#seen.get(ledger);
+    const state = recovery === undefined ? undefined : await recoveryAt(log, ledger, recovery, this.#settings);
+    if (state === undefined || state === this.#recoveries.get(ledger)) return this.#seen.get(ledger);
+    this.#seen.delete(ledger);
+    this.#recoveries.set(ledger, state);
+    return undefined;
   }
 
   /** Why nothing can be written to this ledger now; undefined when it can. It is not reported: whoever asks is looking at the damage. Call inside `exclusive`. */
@@ -187,15 +190,15 @@ export class ChainWriter {
     const { ledger, log } = target;
     const [recovery, checkpoint] = (await this.#link(ledger, { ...end, kind: 'genesis', sinceCheckpoint: 0 }, [step, this.checkpointStep(ledger)], false)) as [LedgerRecord, LedgerRecord];
     await log.append([recovery, checkpoint].map((record) => ({ type: `ledger.${record.kind}`, data: record as unknown as JsonObject })), end.sequence);
-    await this.startAgain(target, recovery.sequence, checkpoint);
+    await this.startAgain(target, { sequence: recovery.sequence, state: (recovery.body['statement'] as unknown as RecoveryStatement).state }, checkpoint);
   }
 
   /** Remembers the checkpoint of a recovery as the end that counts, in the store and in this process. Call inside `exclusive`. */
-  async startAgain({ ledger, log }: Target, recovery: number, checkpoint: Position): Promise<void> {
-    await log.resetWitness({ sequence: checkpoint.sequence, hash: checkpoint.hash, recovery });
+  async startAgain({ ledger, log }: Target, recovery: { readonly sequence: number; readonly state: Digest }, checkpoint: Position): Promise<void> {
+    await log.resetWitness({ sequence: checkpoint.sequence, hash: checkpoint.hash, recovery: recovery.sequence });
     this.#heads.delete(ledger);
     this.#seen.set(ledger, { sequence: checkpoint.sequence, hash: checkpoint.hash });
-    this.#recoveries.set(ledger, recovery);
+    this.#recoveries.set(ledger, recovery.state.value);
   }
 
   async #checkedHead({ ledger, log }: Target, { bounds, witness }: Awaited<ReturnType<typeof snapshot>>): Promise<Head> {

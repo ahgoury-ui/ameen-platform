@@ -29,7 +29,7 @@ import { checkEntry, checkText, checkTime, invalid } from './checks.js';
 import { exportLines } from './export.js';
 import { isHashAlgorithm, type LedgerRecord } from './format.js';
 import { purgeChain, type LedgerPurgeResult } from './purge.js';
-import { inspectLedger, recoverLedger, type LedgerDamage, type LedgerRecovery } from './recovery.js';
+import { beginLedger, inspectLedger, recoverLedger, type LedgerDamage, type LedgerRecovery } from './recovery.js';
 import { forgetReceipts, readReceipt, writeReceipt } from './receipts.js';
 import type { LedgerSigner } from './signer.js';
 import { verifyStored, type LedgerVerifyOptions, type VerifiedLedger } from './stored.js';
@@ -93,6 +93,8 @@ export interface AuditLedger extends AuditLedgerPort {
    */
   recover(scope: LedgerScope, recovery: LedgerRecovery): Promise<LedgerVerification>;
   publicKeys(): Promise<readonly PublicKeyRecord[]>;
+  /** Begins the ledger of a tenant made again after it was erased, with a signed record of who decided that. For the caller that makes the tenant. */
+  begin(scope: LedgerScope, decision: Omit<LedgerRecovery, 'state'>): Promise<void>;
   /**
    * How many refusals for damage `onIntegrityFailure` did not take, because it threw or rejected,
    * since this process started. Above 0, damage was found and the report of it was lost: alert on it.
@@ -138,6 +140,12 @@ function bound(options: AuditLedgerOptions): { signer: LedgerSigner; onCheckpoin
     onCheckpointFailure: bindTenantContext(options.onCheckpointFailure ?? (() => undefined)),
     onIntegrityFailure: bindTenantContext(options.onIntegrityFailure ?? (() => undefined)),
   };
+}
+
+function twoPeople(approvedBy: readonly string[]): string[] {
+  const people = approvedBy.map((person) => checkText(person, 'approver'));
+  if (new Set(people).size < 2) throw invalid('a recovery is decided by two people');
+  return people;
 }
 
 export function createAuditLedger(options: AuditLedgerOptions): AuditLedger {
@@ -197,11 +205,8 @@ export function createAuditLedger(options: AuditLedgerOptions): AuditLedger {
       return result;
     },
     damage: async (scope) => inspectLedger(recovery, target(scope)),
-    async recover(scope, { state, reason, approvedBy }) {
-      const people = approvedBy.map((person) => checkText(person, 'approver'));
-      if (new Set(people).size < 2) throw invalid('a recovery is decided by two people');
-      return recoverLedger(recovery, target(scope), { state, reason: checkText(reason, 'reason'), approvedBy: people });
-    },
+    recover: async (scope, { state, reason, approvedBy }) => recoverLedger(recovery, target(scope), { state, reason: checkText(reason, 'reason'), approvedBy: twoPeople(approvedBy) }),
+    begin: async (scope, { reason, approvedBy }) => beginLedger(recovery, target(scope), { reason: checkText(reason, 'reason'), approvedBy: twoPeople(approvedBy) }),
     publicKeys: () => signer.publicKeys(),
     unreportedRefusals: () => writer.unreported,
   });

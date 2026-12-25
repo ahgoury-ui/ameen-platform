@@ -130,7 +130,7 @@ class Requests implements Listener {
       if (isFault(error)) log('error', 'http.request.failed', { requestId, ...errorFields(error) });
       // A body that was not read to its end leaves the connection in no state to be used again.
       const close: Headers = request.complete && this.#accepting ? {} : { connection: 'close' };
-      sendError(response, error, requestId, { ...arrival?.cors, ...VARY, ...close });
+      sendError(response, error, requestId, { ...arrival?.cors, ...VARY, ...close }, this.#options.admin.owns(url.pathname));
     }
     log('debug', 'http.request', { requestId, route: `${request.method ?? ''} ${this.#knows(url) ? url.pathname : 'other'}`, outcome, tenant: arrival?.tenant.id, ms: Math.round(performance.now() - started) });
   }

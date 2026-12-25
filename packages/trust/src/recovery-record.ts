@@ -34,15 +34,15 @@ export function statementOf(record: LedgerRecord): RecoveryStatement | undefined
   return sound ? (statement as unknown as RecoveryStatement) : undefined;
 }
 
-/** Whether a recovery signed by this ledger's own signer stands at `sequence`. */
-export async function recoveryAt(log: ChainLog, ledger: string, sequence: number, deps: { readonly crypto: CryptoRegistry; readonly signer: LedgerSigner }): Promise<boolean> {
+/** What the recovery at `sequence` was decided on, which no two recoveries share; undefined when none signed by this ledger's own signer stands there. */
+export async function recoveryAt(log: ChainLog, ledger: string, sequence: number, deps: { readonly crypto: CryptoRegistry; readonly signer: LedgerSigner }): Promise<string | undefined> {
   const [record] = await readRecords(log, sequence - 1, 1);
   const statement = record && record.sequence === sequence && record.ledger === ledger ? statementOf(record) : undefined;
-  if (!record || !statement || !isHashAlgorithm(record.hash.alg) || !sameDigest(recordDigest(deps.crypto, record.hash.alg, record), record.hash)) return false;
+  if (!record || !statement || !isHashAlgorithm(record.hash.alg) || !sameDigest(recordDigest(deps.crypto, record.hash.alg, record), record.hash)) return undefined;
   try {
     checkOwnSignature(record.body['signature'] as never, recoveryMessage(statement), importVerifyKeys(deps.crypto, await deps.signer.publicKeys()), deps.crypto);
-    return true;
+    return statement.state.value;
   } catch {
-    return false;
+    return undefined;
   }
 }

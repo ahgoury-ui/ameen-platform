@@ -90,6 +90,8 @@ export interface RecoveryStatement {
   readonly noted: readonly string[];
   /** The last record the ledger is known to have had, when it ended before it: what lay between is lost. */
   readonly lostThrough?: number;
+  /** Set when nothing was damaged: the ledger before this one was erased with its tenant, and this is the first record of a new one. */
+  readonly beganAgain?: true;
   /** The digest of the damage as it was put before the people who decided. */
   readonly state: Digest;
   readonly reason: string;

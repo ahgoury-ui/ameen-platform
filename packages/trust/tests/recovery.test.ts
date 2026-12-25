@@ -202,3 +202,28 @@ test('a purge after a recovery leaves a ledger that verifies, also when it would
   assert.deepEqual([after.ok, after.firstSequence], [true, 3]);
   assert.deepEqual(after.accepted.map(({ sequence }) => sequence), [5, 5]);
 });
+
+test('a tenant made again under the id of an erased one begins a ledger that every running node takes, however often that happens', async () => {
+  const f = await written();
+  const other = await secondNode(f);
+  await other.ledger.append(other.shop, entry(9));
+  const erase = (): void => {
+    replaceStored(f.stream(), []);
+    Object.assign(f.stream(), { last: 0, firstRetained: 1 });
+    f.storage.partition(SHOP).kv.delete(`${STATE_NAMESPACE}\u0000ledger.checkpoint`);
+  };
+  for (const round of [1, 2]) {
+    erase();
+    // Without the record it is what it looks like: a ledger somebody cut off.
+    await rejectsWith(() => other.ledger.append(other.shop, entry(1)), ErrorCodes.INTEGRITY_FAILED);
+    await rejectsWith(() => f.ledger.begin(f.shop, { reason: 'erased', approvedBy: ['a', 'a'] }), ErrorCodes.VALIDATION_FAILED);
+    f.clock.advance(1000);
+    await f.ledger.begin(f.shop, { reason: 'the tenant left', approvedBy: ['platform:op-1', 'platform:op-2'] });
+    await f.ledger.begin(f.shop, { reason: 'the tenant left', approvedBy: ['platform:op-1', 'platform:op-2'] });
+    await f.ledger.append(f.shop, entry(round));
+    await other.ledger.append(other.shop, entry(round + 1));
+    const result = await other.ledger.verify(other.shop);
+    assert.deepEqual([result.ok, result.recoveries, recordsIn(f).map(({ kind }) => kind)], [true, 1, ['recovery', 'checkpoint', 'entry', 'entry']]);
+    assert.ok(result.notices.some((notice) => /begins again.*platform:op-1 and platform:op-2/.test(notice)), result.notices.join());
+  }
+});

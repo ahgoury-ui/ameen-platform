@@ -116,8 +116,9 @@ function applierOf(deps: ControlPlaneDeps, reader: Reader): Bundles['putInForce'
       await part.apply({ scope, by, actor, changeId, platform, keeps: (note) => void kept.push(note) }, wanted[part.name] as JsonValue, current[part.name] as JsonValue);
     }
     if (!same((wanted['tenant'] as JsonObject), current['tenant'])) kept.push('tenant: what the operator of the platform sets stays as it is');
-    const after = digestText({ crypto }, await collect(scope));
-    if (after !== entry.wanted && kept.length === 0) throw new PlatformError(ErrorCodes.INTEGRITY_FAILED, 'control plane: the configuration is not what the bundle holds; it was changed meanwhile');
+    const reached = await collect(scope);
+    const after = digestText({ crypto }, reached);
+    if (after !== entry.wanted && kept.length === 0) throw conflict(`the configuration is not what the bundle holds in ${changed(wanted, reached).map(({ name }) => name).join(', ')}; it was changed meanwhile`);
     await trust.ledger.append(scope, { type: 'config.bundle.applied', actor, subject: `bundle:${entry.wanted}`, data: { changeId, after, kept }, occurredAt: isoTimestamp(clock) });
     await storage.documents.put(scope, IMPORTS, id, { ...entry, state: 'applied', kept });
     return kept;

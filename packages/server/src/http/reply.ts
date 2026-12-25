@@ -39,14 +39,17 @@ export class HttpError extends PlatformError {
   }
 }
 
-/** `requestId` is how a caller and the operator talk about the same request. */
-export function sendError(response: ServerResponse, error: unknown, requestId: string, headers: Headers = {}): void {
+/** Refusals whose reason helps staff to do it right. It names settings and limits; of anything else the answer has the governed words only. */
+const EXPLAINED: readonly ErrorCode[] = [ErrorCodes.VALIDATION_FAILED, ErrorCodes.CONFLICT];
+
+/** `requestId` is how a caller and the operator talk about the same request. `forStaff`: the admin API also says what was wrong with a request. */
+export function sendError(response: ServerResponse, error: unknown, requestId: string, headers: Headers = {}, forStaff = false): void {
   // Too many calls inside the store are an outage of the moment, not the caller's doing.
   const known = toPlatformError(error);
   const status = known instanceof HttpError ? known.status : (STATUS[known.code] ?? 500);
   const wait = known instanceof HttpError ? known.retryAfterSeconds : undefined;
   const retry = wait ?? (status === 503 ? 1 : status === 429 ? 60 : undefined);
-  sendJson(response, status, { error: known.toPublic(), requestId }, { ...headers, ...(retry === undefined ? {} : { 'retry-after': String(retry) }) });
+  sendJson(response, status, { error: { ...known.toPublic(), ...(forStaff && EXPLAINED.includes(known.code) ? { detail: known.message.slice(0, 1000) } : {}) }, requestId }, { ...headers, ...(retry === undefined ? {} : { 'retry-after': String(retry) }) });
 }
 
 /** Whether an error is the platform's own fault, and so worth a line in the log. */

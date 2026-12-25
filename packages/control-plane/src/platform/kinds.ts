@@ -4,8 +4,8 @@
  * and the records are the platform's own, so that they outlive the tenant. See decision 0060.
  */
 import { HOST_ASSIGN, HOST_CHANGE, ISSUER_CHANGE } from '@ameen/identity';
-import { ErrorCodes, PlatformError, canonicalJson, isoTimestamp, platformScope, type Digest, type JsonObject, type JsonValue, type Principal, type Tenant } from '@ameen/kernel';
-import type { AppliedChange, ChangeKind } from '@ameen/policy';
+import { ErrorCodes, PlatformError, canonicalJson, isoTimestamp, platformScope, type Digest, type JsonObject, type JsonValue, type Tenant } from '@ameen/kernel';
+import type { ChangeKind } from '@ameen/policy';
 import { openBundle, type Bundle } from '../bundle/format.js';
 import type { Bundles } from '../bundle/import.js';
 import { checkParts } from '../bundle/parts.js';
@@ -13,7 +13,7 @@ import type { ControlPlaneDeps } from '../deps.js';
 import { invalid } from '../input.js';
 import { only } from '../kinds.js';
 import { checkTenantRecord } from './tenant-record.js';
-import type { Tenants } from './tenants.js';
+import type { Decided, Tenants } from './tenants.js';
 
 export const TENANT_IDENTITY = 'platform.tenant.identity';
 export const TENANT_ERASE = 'platform.tenant.erase';
@@ -63,7 +63,14 @@ function identityKind({ identity }: ControlPlaneDeps, tenants: Tenants): ChangeK
   };
 }
 
-function eraseKind({ platform, clock }: ControlPlaneDeps, tenants: Tenants): ChangeKind {
+/** Who asked for a change of the platform and who approved it. */
+async function decidedOn({ policy, reservedScope }: ControlPlaneDeps, changeId: string): Promise<Decided> {
+  const request = await policy.approvals.get(reservedScope(platformScope()), changeId);
+  return { reason: request?.reason ?? '', approvedBy: [request?.maker.id, request?.decision?.by.id].filter((id): id is string => id !== undefined) };
+}
+
+function eraseKind(deps: ControlPlaneDeps, tenants: Tenants): ChangeKind {
+  const { platform, clock } = deps;
   const read = (payload: JsonObject): { readonly id: string; readonly version: number } => {
     only(payload, 'tenantId', 'version');
     if (!Number.isSafeInteger(payload['version'])) throw invalid('this is not a change of this kind');
@@ -85,6 +92,7 @@ function eraseKind({ platform, clock }: ControlPlaneDeps, tenants: Tenants): Cha
       const tenant = await ready(wanted);
       const subject = `tenant:${tenant.id}`;
       await tenants.record('platform.tenant.erasing', by, subject, { changeId, displayName: tenant.displayName });
+      await tenants.noteErasure(tenant.id, await decidedOn(deps, changeId));
       // From here on nobody can put it back into service. One that was interrupted is asked for again and goes on.
       await platform.tenants.put(platformScope(), { ...tenant, status: 'deleted' }, { ifVersion: wanted.version });
       await platform.tenants.erase(platformScope(), tenant.id);
@@ -150,6 +158,7 @@ function restoreKind(deps: ControlPlaneDeps, tenants: Tenants, bundles: Bundles)
       const tenant: Tenant = { id, ...recordOf(bundle, 'provisioning'), createdAt: found?.tenant.createdAt ?? now, updatedAt: now };
       await tenants.record('platform.tenant.restoring', by, `tenant:${id}`, { changeId, bundle: digest });
       const version = await platform.tenants.put(platformScope(), tenant, { ifVersion: found?.version ?? 0 });
+      await tenants.beginAgain(tenant);
       const kept = await tenants.inside(tenant, (scope) => bundles.putInForce({ scope, bundle, by: tenants.actingIn(by, tenant), changeId, platform: true }));
       // Complete, and still not served: putting it into service is a step of its own.
       await platform.tenants.put(platformScope(), { ...tenant, status: 'suspended', updatedAt: isoTimestamp(clock) }, { ifVersion: version });
@@ -158,16 +167,13 @@ function restoreKind(deps: ControlPlaneDeps, tenants: Tenants, bundles: Bundles)
   };
 }
 
-function recoverKind({ trust, policy, reservedScope }: ControlPlaneDeps, tenants: Tenants): ChangeKind {
+function recoverKind(deps: ControlPlaneDeps, tenants: Tenants): ChangeKind {
+  const { trust } = deps;
   const read = (payload: JsonObject): { readonly id: string; readonly state: Digest } => {
     only(payload, 'tenantId', 'state');
     const state = payload['state'] as JsonObject | null;
     if (typeof state !== 'object' || state === null || typeof state['alg'] !== 'string' || typeof state['value'] !== 'string') throw invalid('this is not a change of this kind');
     return { id: tenants.checkId(textOf(payload, 'tenantId')), state: { alg: state['alg'], value: state['value'] } as Digest };
-  };
-  const people = async (change: AppliedChange): Promise<{ readonly reason: string; readonly approvedBy: readonly string[] }> => {
-    const request = await policy.approvals.get(reservedScope(platformScope()), change.id);
-    return { reason: request?.reason ?? '', approvedBy: [request?.maker.id, request?.decision?.by.id].filter((id): id is string => id !== undefined) };
   };
   return {
     kind: LEDGER_RECOVER, ...TWO,
@@ -182,7 +188,7 @@ function recoverKind({ trust, policy, reservedScope }: ControlPlaneDeps, tenants
     async apply(_scope, change) {
       const { id, state } = read(change.payload);
       const { tenant } = await tenants.known(id);
-      const { reason, approvedBy } = await people(change);
+      const { reason, approvedBy } = await decidedOn(deps, change.id);
       await tenants.record('platform.ledger.recovering', change.by, `ledger:${id}`, { changeId: change.id, state: { ...state }, approvedBy: [...approvedBy] });
       await tenants.inside(tenant, (scope) => trust.ledger.recover(scope, { state, reason, approvedBy }));
     },
@@ -195,4 +201,3 @@ export function createPlatformKinds(deps: ControlPlaneDeps, tenants: Tenants, bu
     takeBundle: bundleShelf(deps, bundles).take,
   };
 }
-export type { Principal };

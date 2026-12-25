@@ -118,7 +118,7 @@ export function recoverLedger(deps: RecoveryDeps, target: Target, recovery: Ledg
       const { damage, verified } = looked;
       const written = verified.recovery;
       if (written && written.state.value === recovery.state.value) {
-        if (damage.refused !== undefined && written.checkpoint) await writer.startAgain(target, written.sequence, written.checkpoint);
+        if (damage.refused !== undefined && written.checkpoint) await writer.startAgain(target, written, written.checkpoint);
         return (await deps.verify(target)).result;
       }
       if (!damage.damaged) throw new PlatformError(ErrorCodes.CONFLICT, 'the ledger verifies and takes records: there is nothing to recover from');
@@ -133,5 +133,24 @@ export function recoverLedger(deps: RecoveryDeps, target: Target, recovery: Ledg
       }
     }
     throw new PlatformError(ErrorCodes.CONFLICT, 'the ledger kept changing while it was recovered; try again');
+  });
+}
+
+/**
+ * Begins the ledger of a tenant that was erased and is made again under the same id. Processes that
+ * still remember the ledger before it would find the new one cut short, which is what damage looks
+ * like; a signed first record tells them, and everybody who reads it later, that the old one was
+ * erased by decision of two people. Does nothing to a ledger that has begun.
+ */
+export function beginLedger({ writer, signer, crypto, hashAlgorithm, now }: RecoveryDeps, target: Target, { reason, approvedBy }: Omit<LedgerRecovery, 'state'>): Promise<void> {
+  return writer.exclusive(target.ledger, async () => {
+    if ((await target.log.bounds()).last > 0) return;
+    const recoveredAt = now();
+    const state = crypto.hash('sha-256', canonicalJson({ ledger: target.ledger, beganAgain: recoveredAt, reason }));
+    const hash = genesisDigest(crypto, hashAlgorithm, target.ledger);
+    await writer.continueFrom(target, { sequence: 0, hash }, async () => {
+      const statement: RecoveryStatement = { ledger: target.ledger, sequence: 0, hash, accepted: [], noted: [], beganAgain: true, state, reason, approvedBy: [...approvedBy], recoveredAt };
+      return { kind: 'recovery', body: { statement, signature: await signer.sign(recoveryMessage(statement)) } as unknown as JsonObject };
+    });
   });
 }

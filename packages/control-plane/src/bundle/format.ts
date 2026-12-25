@@ -37,7 +37,7 @@ export type RefusalReason = 'too_large' | 'not_a_bundle' | 'other_format' | 'sig
 export class BundleRefused extends PlatformError {
   readonly reason: RefusalReason;
   constructor(reason: RefusalReason) {
-    super(reason === 'signature_invalid' || reason === 'content_changed' ? ErrorCodes.SIGNATURE_INVALID : ErrorCodes.VALIDATION_FAILED, `control plane: the bundle is refused: ${reason}`, { details: { reason } });
+    super(ErrorCodes.VALIDATION_FAILED, `control plane: the bundle is refused: ${reason}`, { details: { reason } });
     this.reason = reason;
   }
 }

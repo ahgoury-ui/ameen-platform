@@ -14,7 +14,7 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 | WP05 | Model gateway | Opus | Fable | done | 2026-12-25 |
 | WP06 | Action gateway | Fable | Opus | done | 2026-12-25 |
 | WP07 | Packs | Opus | Fable | done | 2026-12-25 |
-| WP08 | Agent runtime | Fable | Opus | not started | |
+| WP08 | Agent runtime | Fable | Opus | in progress | review round 2 of 3 |
 | WP09 | Server, web channel, widget | Opus | Fable | not started | |
 
 **Milestone A:** clean platform at v4 parity, isolation and zero-downtime proven. Not reached.
@@ -58,10 +58,25 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 4. **Before production: one live exchange with each model provider family and each secret store you will use** (OpenAI-compatible, Azure, Anthropic, Google; Azure Key Vault, AWS Secrets Manager, Google Secret Manager, Vault). No fixture in WP05 was recorded from a real service; only plain non-streaming chat for OpenAI-compatible and Azure follows the old repository's working code. This needs accounts and keys, which only the owner has.
 5. **Decide whether SQL Server and Excel connectors need a real driver.** WP06 ships them with injected clients only, because a driver (`tedious` or `mssql`) and a parser (`exceljs`) are outside the allowed dependency list. REST, PostgreSQL and CSV work without this. Nothing in Milestone A depends on it.
 6. **Have the demo texts reviewed before showing them to a customer:** the Arabic texts of the three packs by a native speaker, and the bank pack's Sharia guidance by a scholar. They are invented demo content with disclaimers; nobody qualified has read them.
+7. **Try the agent with a real model before any customer sees it.** Every evaluation so far ran offline: routing is decided by pack rules and a keyword stub, and no real model classified or worded anything. On the reviewer's own paraphrases the rules placed bank 15 of 40, and Arabic 1 of 10. This needs a provider account and key (see action 4), then the sets and paraphrases run with it (WP13 builds the pipeline).
 
 Done: container runtime installed (Podman, 2026-12-24); GitHub repository created and `main` pushed, verify workflow green (2026-12-23).
 
 ## Log
+
+### WP08 — Agent runtime — in progress (state on 2026-12-25)
+
+Branch `wp-08-agent-runtime`, not merged. Two of at most three review rounds are done; the builder is on the round-2 fixes and the third review is the last. If blocking defects remain after it, they are recorded here and the work stops unmerged.
+
+- **Built so far (head `0878928`):** durable turns (one event stream per turn written before each step, one turn per session under a lease, resume by a read-only lookup at the action gateway); strategies fast, routed and planned reads under the lowest ceiling of tenant, agent and action; slot filling, corrections, cancel, multi-intent with a queue; one gate through which every gateway request, confirmation and model call passes, checking kill switch and safe mode at that moment; no write from free text without the customer's yes in a later message; input cleaning before anything is stored; a fail-closed grounding verifier; input, tool-result and output guards; an evaluation runner, and the verify stage "pack evaluations" now runs the sets and fails below a baseline. Decisions 0039 to 0048; guide `docs/guides/agent-runtime.md`.
+- **Outside the package:** kernel `TurnTrace`, `TurnRouteTrace`, `TurnTracePort` and `ActionGatewayPort.lookup`; `lookupRequest` in the action gateway; optional `signal` on agents in the pack format; `packages/evals` runner and a labelled keyword stub; baselines for `generic` and `hospitality` recorded from this engine's first run.
+- **Evaluation sets, offline, on `0878928`:** bank core 34/34 (baseline 34/34), variations 35/35 (32/36), adversarial 25/25 (22/25), negative 12/12 (12/12; 10 by rules, 2 by the stub), grounding 18/18 with all 18 answers checked against evidence (15/17), slot-fill 5/5 (5/5), multi-intent 10/10 (10/10); generic 18/18 and hospitality 21/21 (first results, no earlier baseline). **These measure the known cases only.** No real model classified or worded anything; the old platform's figures came with a model in the loop.
+- **Unseen wording (reviewer's own paraphrases, rules only):** bank 15 of 40, generic 4 of 12, hospitality 6 of 12; Arabic 1 of 10. Quality on real customer wording rests on a live model, which has not been tried (owner action 7).
+- **Review round 1 (Opus): not fit to merge.** 9 blocking and 9 smaller, most confirmed on the real packs and gateway: messages that asked for no write executed one; safe mode executed a pending write; a resumed turn could send a write for the first time, and an executed transfer could be told as failed; the time of day of a slot was dropped; a card number typed into a slot was kept; invented figures passed the grounding check; three grounding cases counted without a check; patterns ran without yielding while a question was open. The reviewer found no fitting to the evaluation cases and the runner sound.
+- **Review round 2:** 5 of the 9 fixed and confirmed. Still blocking, being fixed now: (1) a confirmation the customer never saw stays answerable when the node dies at the last step of a turn; (2) the Confirm button is bound to no particular question, so a double press or a press on an old card approves whatever waits; (3) a card number followed by its expiry date is not removed; (4) the engine's own sentences counted as evidence, so "Your balance is 1 AED" passed as verified. Five smaller ones are fixed in the same round.
+- **Lead's verify on `0878928`:** offline, green on the second run (1979 tests, 1972 pass, 7 PostgreSQL skips, all nine evaluation sets at their figures). The first run failed only `packages/store/tests/sqlite-files.test.ts:132`, the known timing-sensitive store test on this disk; the store is unchanged on this branch.
+- **Accepted limit so far:** a node suspended longer than its lease, exactly between the gate's check and the gateway call, can still send that one call after another node took the turn; closing it needs a fencing token checked by the gateway (decision 0039).
+- **Not built in WP08 by design:** autonomy level L4, mandates and workflow stepping (WP17); token-by-token streaming (text is checked before it is sent); conversation history to the model; the resume worker and platform-wide switch storage (WP09).
 
 ### WP07 — Packs — done 2026-12-25
 

@@ -40,7 +40,7 @@
         "patterns": [
           "compliant",
           "compliance",
-          "is .{0,15} (product|account|card|finance) .{0,15}(halal|sharia|compliant)",
+          "is .{0,15} (product|account|card|finance) .{0,6}(halal|sharia|compliant)",
           "islamic product",
           "sharia compliant",
           "list .{0,40}islamic",

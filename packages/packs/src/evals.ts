@@ -93,12 +93,13 @@ export function checkCases(set: EvalSet, names: Names, path: string, issues: Iss
   for (const found of set.cases) {
     const at = `${path}: ${found.id}`;
     if ('turns' in found) {
-      let action: string | undefined;
+      // What the first turns ask about is what the case comes to.
+      let action = found.turns.find(({ expect }) => expect.action !== undefined)?.expect.action;
       for (const { expect, fill } of found.turns) {
         checkPlace(expect, names, at, issues);
         action = expect.action ?? action;
         const slots = action === undefined ? undefined : names.actions.get(action)?.slots;
-        for (const slot of [fill?.slot, expect.slot]) if (slot !== undefined && !slots?.some((known) => known.name === slot)) issues.add(at, `names the slot ${slot}, which ${action ?? 'no action named so far'} does not have`);
+        for (const slot of [fill?.slot, expect.slot]) if (slot !== undefined && !slots?.some((known) => known.name === slot)) issues.add(at, `names the slot ${slot}, which ${action ?? 'no action of the case'} does not have`);
       }
     } else if ('steps' in found) found.steps.forEach((step) => checkPlace(step, names, at, issues));
     else {
@@ -110,7 +111,12 @@ export function checkCases(set: EvalSet, names: Names, path: string, issues: Iss
 }
 
 /** A threshold is a share of the cases that must pass. */
-export function checkSet(set: EvalSetDoc, path: string, issues: Issues): void {
+export function checkSet(set: EvalSet, path: string, issues: Issues): void {
   if (set.threshold <= 0 || set.threshold > 1) issues.add(`${path}.threshold`, 'must be above 0 and at most 1');
-  if (set.baseline && set.baseline.passed > set.baseline.total) issues.add(`${path}.baseline`, 'passed is more than total');
+  const { baseline, changed = {}, cases } = set;
+  for (const name of Object.keys(changed)) if (!cases.some((found) => found.id === name)) issues.add(`${path}.changed`, `${name} is not a case of the set`);
+  if (!baseline) return;
+  if (baseline.passed > baseline.total) issues.add(`${path}.baseline`, 'passed is more than total');
+  const same = cases.filter((found) => !Object.hasOwn(changed, found.id)).length;
+  if (baseline.total !== same) issues.add(`${path}.baseline`, `is about ${baseline.total} cases, and ${same} are as they were`);
 }

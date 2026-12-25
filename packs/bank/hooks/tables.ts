@@ -12,8 +12,11 @@ export function check(holds: boolean, what: string): asserts holds {
   if (!holds) throw new Error(what);
 }
 
+/** A member of an object by a name that is only known when it runs. Read from the entries: the boundary check refuses `value[name]` in a hook. */
+export const member = <T>(from: Readonly<Record<string, T>>, name: string): T | undefined => Object.entries(from).find(([key]) => key === name)?.[1];
+
 export function table(tables: Tables, name: string): JsonObject {
-  const value = tables[name];
+  const value = member(tables, name);
   check(typeof value === 'object' && value !== null && !Array.isArray(value), `data/${name}.json is not there`);
   return value as JsonObject;
 }
@@ -41,13 +44,16 @@ export function matcher(patterns: readonly string[], what: string): (text: strin
 
 /** An argument as a number. The gateway has checked its type: an amount is a number or its decimal text. */
 export function numberOf(args: JsonObject, name: string): number | undefined {
-  const value = args[name];
+  const value = member(args, name);
   if (value === undefined || value === null) return undefined;
   const number = Number(value);
   return Number.isFinite(number) ? number : undefined;
 }
 
-export const textOf = (args: JsonObject, name: string): string => (typeof args[name] === 'string' ? (args[name] as string) : '');
+export const textOf = (args: JsonObject, name: string): string => {
+  const value = member(args, name);
+  return typeof value === 'string' ? value : '';
+};
 
 /** `a, b ,c` as its parts, in lower case. */
 export const listOf = (args: JsonObject, name: string): readonly string[] => textOf(args, name).split(',').map((part) => part.trim().toLowerCase()).filter((part) => part !== '');

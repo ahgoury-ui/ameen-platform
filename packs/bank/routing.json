@@ -82,7 +82,7 @@
       "id": "fees",
       "reason": "A question about a fee is knowledge and never starts a payment.",
       "all": ["\\b(fees?|key facts|tariff)\\b"],
-      "none": ["\\b(emi|instal+ment|monthly payment|pay the fee)\\b"],
+      "none": ["\\b(emi|instal{1,2}ment|monthly payment|pay the fee)\\b"],
       "agent": "bank-knowledge",
       "subAgent": "rates-fees-agent",
       "action": "bank-knowledge.get_rates_fees"
@@ -108,8 +108,8 @@
     {
       "id": "islamic-terms",
       "reason": "What a word of Islamic finance means, and lists of such products.",
-      "all": ["\\b(murabaha|mudaraba|wakala|ijara|islamic (\\w+ )?products?|sharia financ\\w{0,5})\\b"],
-      "none": ["\\b(halal|haram|compliant|compliance|emi|instal+ment|monthly|balance)\\b"],
+      "all": ["\\b(murabaha|mudaraba|wakala|ijara|islamic (\\w{1,15} )?products?|sharia financ\\w{0,5})\\b"],
+      "none": ["\\b(halal|haram|compliant|compliance|emi|instal{1,2}ment|monthly|balance)\\b"],
       "agent": "sharia-knowledge",
       "subAgent": "product-compliance-agent",
       "action": "sharia-knowledge.list_islamic_products"
@@ -309,7 +309,7 @@
       "id": "finance-rates",
       "reason": "The rate of a car finance.",
       "all": ["\\b(rate|products?|options?)\\b", "\\b(car|auto|vehicle)\\b"],
-      "none": ["\\b(emi|instal+ment)\\b"],
+      "none": ["\\b(emi|instal{1,2}ment)\\b"],
       "agent": "financing",
       "subAgent": "auto-finance-agent",
       "action": "financing.list_auto_products"
@@ -325,7 +325,7 @@
     {
       "id": "car-instalment",
       "reason": "What a car would cost a month.",
-      "all": ["\\b(car|auto|vehicle)\\b", "\\b(emi|instal+ment|monthly)\\b"],
+      "all": ["\\b(car|auto|vehicle)\\b", "\\b(emi|instal{1,2}ment|monthly)\\b"],
       "agent": "financing",
       "subAgent": "auto-finance-agent",
       "action": "financing.calc_auto_emi"
@@ -333,7 +333,7 @@
     {
       "id": "home-instalment",
       "reason": "What a finance would cost a month.",
-      "all": ["\\b(loan|finance|financing|mortgage)\\b|\\b(home|house|property|ijara)\\b", "\\b(emi|instal+ment|monthly)\\b"],
+      "all": ["\\b(loan|finance|financing|mortgage)\\b|\\b(home|house|property|ijara)\\b", "\\b(emi|instal{1,2}ment|monthly)\\b"],
       "agent": "financing",
       "subAgent": "home-finance-agent",
       "action": "financing.calc_ijara_emi"
@@ -359,7 +359,7 @@
       "id": "purchase",
       "reason": "Something is to be bought: advice, not an application.",
       "all": ["\\b(buy|purchase|own|afford|finance)\\b", "\\b(car|suv|vehicle|roadster|house|home|villa|apartment|property)\\b"],
-      "none": ["\\b(emi|instal+ment|monthly|products?)\\b"],
+      "none": ["\\b(emi|instal{1,2}ment|monthly|products?)\\b"],
       "agent": "financing"
     },
     {

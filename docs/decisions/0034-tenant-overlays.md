@@ -4,9 +4,11 @@ Date: 2026-12-25. Work package: WP07.
 
 An overlay is one tenant's JSON document over one pack. The pack's files are never changed.
 
-- **It can add:** actions (named `custom.…`, so no pack version can collide with them), routing rules, patterns, masks, personal fields, disclosures.
-- **It can make stricter:** ceilings, lowest strategy level, risk tier, confirmation, time limits, bounds and values of slots, retention. It can disable actions.
-- **It cannot loosen.** Most loosening cannot be written in the format. The rest is compared with the pack and refused. Records of what was done (`ledger`, `consent`, `requests`) may be kept longer only; everything else shorter only.
+- **It can add:** actions (named `custom.…`, which the loader refuses in a pack), routing rules, patterns, masks, personal fields, disclosures.
+- **It can make stricter:** ceilings, lowest strategy level, risk tier, confirmation, time limits, bounds, values and patterns of slots, retention. It can disable actions.
+- **It cannot loosen.** Most loosening cannot be written in the format. The rest is compared with the pack and refused.
+- **It cannot reword.** The title and the description of a pack's action and the questions of its slots stay as they are: a customer who confirms and a model that chooses go by them. Its own `custom.…` actions say what it wants.
+- **Retention** can only be set for the kinds of record the pack has a term for. Records of what was done (`ledger`, `consent`, `requests`) may be kept longer only; the others shorter only.
 - Rules a pack marks `locked` come first; a tenant's rules come next, then the other rules of the pack.
 - An added action has no binding. The tenant binds it through the action gateway, where a second person approves the binding (decision 0028).
 - **The result is checked as a whole**, with the rules a pack is checked with.

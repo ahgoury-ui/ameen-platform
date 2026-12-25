@@ -113,7 +113,7 @@ function assignedFrom(literal) {
  * @param {ts.Node} node an identifier, a string literal or a computed name holding one
  * @returns {string | undefined}
  */
-function literalText(node) {
+export function literalText(node) {
   const inner = ts.isComputedPropertyName(node) ? node.expression : node;
   if (ts.isStringLiteralLike(inner)) return inner.text;
   return ts.isIdentifier(node) ? node.text : undefined;
@@ -124,7 +124,7 @@ function literalText(node) {
  * @param {ts.Node} node
  * @returns {ts.Node}
  */
-function unwrap(node) {
+export function unwrap(node) {
   const isWrapper =
     ts.isParenthesizedExpression(node) ||
     ts.isAsExpression(node) ||
@@ -147,7 +147,7 @@ function isGlobalObject(node, isGlobal) {
  * False where an identifier only names something: a declaration, a property, a label or a type.
  * @param {ts.Identifier} node
  */
-function isValueReference(node) {
+export function isValueReference(node) {
   const { parent } = node;
   if (ts.isShorthandPropertyAssignment(parent)) return true;
   if (ts.isExportSpecifier(parent)) {
@@ -163,7 +163,7 @@ function isValueReference(node) {
  * @param {ts.SourceFile} source
  * @returns {IsGlobal}
  */
-function globalResolver(source) {
+export function globalResolver(source) {
   /** @type {ts.TypeChecker | undefined} */
   let checker;
   return (node) => {

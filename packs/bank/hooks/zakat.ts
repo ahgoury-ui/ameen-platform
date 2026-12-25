@@ -1,12 +1,12 @@
 /** An estimate of zakat by the method and the prices of `data/zakat.json`. An estimate, and it says so. */
 import type { PackHook } from '@ameen/packs';
-import { check, numberOf, positive, table, type Tables, type Text } from './tables.js';
+import { check, member, numberOf, positive, table, type Tables, type Text } from './tables.js';
 
 const cents = (value: number): number => Math.round(value * 100) / 100;
 
 export function zakatHooks(tables: Tables): Readonly<Record<string, PackHook>> {
   const data = table(tables, 'zakat');
-  const [rate, grams, gold, silver] = ['rate', 'thresholdGoldGrams', 'goldPerGram', 'silverPerGram'].map((name) => positive(data[name], `zakat ${name}`)) as [number, number, number, number];
+  const [rate, grams, gold, silver] = ['rate', 'thresholdGoldGrams', 'goldPerGram', 'silverPerGram'].map((name) => positive(member(data, name), `zakat ${name}`)) as [number, number, number, number];
   check(rate < 1, 'zakat rate is not a share');
   const { currency, disclaimer } = data as unknown as { currency: string; disclaimer: Text };
   const threshold = cents(grams * gold);

@@ -42,6 +42,7 @@ const SPOILED: readonly [title: string, spoil: (tree: Tree) => void, message: Re
   ['a default locale that is not offered', (t) => (t['pack.json'].defaultLocale = 'fr'), /defaultLocale: is not among the locales/],
   ['a disclosure in a language of no use', (t) => t['pack.json'].disclosures.push({ version: '1', locale: 'fr', text: 'x', show: 'every_answer' }), /disclosures: has a text in fr/],
   ['a title in a language of no use', (t) => (act(t, 'orders.list').title.fr = 'x'), /has a text in fr/],
+  ['an action with a name that is for tenants', (t) => (act(t, 'orders.list').id = 'custom.list'), /custom\.list: may not start with custom\./],
   // Slot hints
   ['a hint for no slot', (t) => (act(t, 'orders.track').slotHints.number = {}), /number is not a slot of the action/],
   ['a hint for who the customer is', (t) => (act(t, 'orders.track').slotHints.customerId = { patterns: [{ pattern: '(c-\\d)' }] }), /customerId is set by the gateway/],
@@ -57,6 +58,10 @@ const SPOILED: readonly [title: string, spoil: (tree: Tree) => void, message: Re
   ['a template for no action', (t) => (system(t).bindings[0].actionId = 'orders.none'), /names an action that does not exist/],
   ['a template for no operation', (t) => (system(t).bindings[0].operation = 'none'), /names the operation none/],
   ['a read on an operation that writes', (t) => (system(t).operations.getOrder.method = 'POST'), /a read on an operation that writes/],
+  ['a template that takes everything', (t) => (system(t).bindings[0].resultMapping = []), /resultMapping: must be a list of 1/],
+  ['a template that does not say where a masked field comes from', (t) => system(t).bindings[0].resultMapping.pop(), /does not say where \/card\/cardNumber comes from/],
+  ['a template that copies a masked field under a name of the system', (t) => delete system(t).bindings[0].resultMasking, /copies \/card whole and has no resultMasking/],
+  ['a template whose masks are elsewhere', (t) => (system(t).bindings[0].resultMasking[0].path = '/other/pan'), /copies \/card whole and has no resultMasking/],
   // Workflows
   ['a workflow that gives too much', (t) => (flow(t).steps[1].arguments.color = { value: 'red' }), /gives color, which is not a slot/],
   ['an argument with two sources', (t) => (flow(t).steps[1].arguments.order.value = 'o-1'), /order needs exactly one of from and value/],
@@ -81,6 +86,9 @@ const SPOILED: readonly [title: string, spoil: (tree: Tree) => void, message: Re
   ['a case about an action elsewhere', (t) => caseLine(t, { expect: { agent: 'orders', subAgent: 'status', action: 'orders.cancel' } }), /which status does not have/],
   ['a case about a component nobody declared', (t) => answerLine(t, { components: ['chart'] }), /names the component chart/],
   ['a result better than all', (t) => (t['pack.json'].evals[0].baseline = { passed: 3, total: 2 }), /passed is more than total/],
+  ['a result on other cases', (t) => (t['pack.json'].evals[0].baseline = { passed: 3, total: 3 }), /is about 3 cases, and 2 are as they were/],
+  ['a result that counts a changed case', (t) => Object.assign(t['pack.json'].evals[0], { baseline: { passed: 2, total: 2 }, changed: { 'r-1': 'The query.' } }), /is about 2 cases, and 1 are as they were/],
+  ['a change of a case that is not there', (t) => (t['pack.json'].evals[0].changed = { 'r-9': 'x' }), /r-9 is not a case/],
 ];
 
 for (const [title, spoil, message] of SPOILED) {

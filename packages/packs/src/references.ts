@@ -5,8 +5,9 @@
 import { autonomyRank, isPlainObject, type JsonValue } from './kernel.js';
 import type { PackContent } from './content.js';
 import { checkCases, checkSet, type Names } from './evals.js';
-import type { ActionDoc, SlotDoc } from './format.js';
-import { covers, tokensOf, valuesAt, walkFields, type Path } from './pointer.js';
+import { ADDED_PREFIX, type ActionDoc, type ConnectionDoc, type SlotDoc } from './format.js';
+import { MAX_TOTAL_COST, patternCost } from './patterns.js';
+import { covers, meets, tokensOf, valuesAt, walkFields, type Path } from './pointer.js';
 import type { Issues } from './schema.js';
 import { checkWorkflows } from './workflows.js';
 
@@ -141,17 +142,47 @@ function checkOptions(actions: ReadonlyMap<string, ActionDoc>, issues: Issues): 
   }
 }
 
+/** What the runtime may have to try on one text, all of it together. */
+function checkPatterns(content: PackContent, issues: Issues): void {
+  const hints = (parts: readonly { readonly routing?: { readonly patterns: readonly string[] } | undefined }[]): readonly string[] => parts.flatMap(({ routing }) => routing?.patterns ?? []);
+  const slots = [...content.actions.flatMap((action) => action.slots), ...content.workflows.flatMap(({ steps }) => steps.flatMap((step) => step.slots ?? []))];
+  const all = [
+    ...hints(content.agents), ...hints(content.agents.flatMap(({ subAgents }) => subAgents)), ...hints(content.actions),
+    ...content.actions.flatMap(({ slotHints }) => Object.values(slotHints ?? {}).flatMap((hint) => (hint.patterns ?? []).map((found) => found.pattern))),
+    ...slots.flatMap((slot) => slot.pattern ?? []), ...content.routing.flatMap((rule) => [...rule.all, ...(rule.none ?? [])]), ...content.workflows.flatMap((flow) => flow.patterns ?? []),
+  ];
+  const cost = all.reduce((sum, source) => sum + patternCost(source), 0);
+  if (cost > MAX_TOTAL_COST) issues.add('patterns', `can take too long together (${cost} of ${MAX_TOTAL_COST}): use fewer, or smaller repetitions`);
+}
+
+/**
+ * A mask holds for the names it gives. So the mapping of a template says where each masked place
+ * is filled from; and where a list or an object is copied whole, with the names the system gives
+ * its fields, the template also masks those names.
+ */
+function checkTemplateMasks(binding: ConnectionDoc['bindings'][number], action: ActionDoc, at: string, issues: Issues): void {
+  const own = (binding.resultMasking ?? []).map((mask) => path(mask.path));
+  for (const mask of action.resultMasking.map((found) => path(found.path))) {
+    const name = `/${mask.join('/')}`;
+    const sources = binding.resultMapping.filter(({ to }) => meets(path(to), mask));
+    if (sources.length === 0) issues.add(at, `does not say where ${name} comes from, which the action masks`);
+    for (const { to, from } of sources) if (path(to).length < mask.length && !own.some((found) => from !== undefined && found.length > path(from).length && meets(path(from), found))) issues.add(at, `copies ${to} whole and has no resultMasking for what the system calls ${name}`);
+  }
+}
+
 function checkConnections(content: PackContent, actions: ReadonlyMap<string, ActionDoc>, issues: Issues): void {
   unique(content.connections.map(({ id }) => id), 'connections', issues);
   for (const connection of content.connections) {
     unique(connection.bindings.map(({ actionId }) => actionId), `connection ${connection.id}`, issues);
-    for (const { actionId, operation, argumentMapping } of connection.bindings) {
+    for (const binding of connection.bindings) {
+      const { actionId, operation, argumentMapping } = binding;
       const at = `connection ${connection.id} ${actionId}`;
       const action = actions.get(actionId);
       const target = Object.hasOwn(connection.operations, operation) ? connection.operations[operation] : undefined;
       if (!action) issues.add(at, 'names an action that does not exist');
       if (!target) issues.add(at, `names the operation ${operation}, which does not exist`);
       else if (action?.access === 'read' && target.method !== 'GET') issues.add(at, 'is a read on an operation that writes');
+      if (action) checkTemplateMasks(binding, action, at, issues);
       for (const { from } of argumentMapping) if (action && from !== undefined && !action.slots.some((slot: SlotDoc) => slot.name === path(from)[0])) issues.add(at, `reads ${from}, which is not a slot of the action`);
     }
   }
@@ -198,11 +229,13 @@ export function checkReferences(content: PackContent, options: CheckOptions, iss
   checkAgents(content, actions, options.shipped, issues);
   checkRouting(content, names, issues);
   checkOptions(actions, issues);
+  checkPatterns(content, issues);
   checkConnections(content, actions, issues);
   checkWorkflows(content, actions, issues);
   if (!options.shipped) return;
   // Not for a tenant: a rule about an action it disabled decides nothing.
   checkRules(content, actions, issues);
+  for (const id of actions.keys()) if (id.startsWith(ADDED_PREFIX)) issues.add(id, `may not start with ${ADDED_PREFIX}, which is for the actions of tenants`);
   unique(content.evals.map(({ id }) => id), 'pack.json.evals', issues);
   for (const set of content.evals) {
     checkSet(set, `pack.json.evals ${set.id}`, issues);

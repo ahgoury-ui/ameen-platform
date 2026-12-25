@@ -56,7 +56,7 @@ export function samplePack(): Tree {
         { id: 'done', kind: 'end', text: both('Done.') }, { id: 'person', kind: 'handoff', queue: 'service' },
       ],
     },
-    'connections/system.json': { id: 'system', displayName: both('Order system'), kind: 'rest', description: 'A template.', operations: { getOrder: { method: 'GET', path: '/orders/{order}' } }, bindings: [{ actionId: 'orders.track', operation: 'getOrder', argumentMapping: [{ to: '/path/order', from: '/order' }], resultMapping: [] }] },
+    'connections/system.json': { id: 'system', displayName: both('Order system'), kind: 'rest', description: 'A template.', operations: { getOrder: { method: 'GET', path: '/orders/{order}' } }, bindings: [{ actionId: 'orders.track', operation: 'getOrder', argumentMapping: [{ to: '/path/order', from: '/order' }], resultMapping: [{ to: '/stage', from: '/stage' }, { to: '/card', from: '/payment/card' }], resultMasking: [{ path: '/payment/card/pan', strategy: 'partial', keepLast: 4 }] }] },
     'evals/routing.jsonl': '{"id":"r-1","query":"where is my order","expect":{"agent":"orders","subAgent":"status","action":"orders.track"}}\n{"id":"r-2","query":"hi","reject":{"action":"orders.cancel"},"allowNoRoute":true}\n',
     'evals/slots.jsonl': '{"id":"s-1","turns":[{"say":"cancel an order","expect":{"state":"asking","action":"orders.cancel","slot":"order"}},{"fill":{"slot":"order","value":"o-1"},"expect":{"confirmation":true}}]}\n',
     'hooks/index.ts': 'export {};\n',

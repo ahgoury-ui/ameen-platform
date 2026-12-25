@@ -7,6 +7,7 @@ import { dirname, join, posix } from 'node:path';
 import ts from 'typescript';
 import { isCodeFile, isTestFile, listFiles, report, rootFromArgs } from './lib/files.mjs';
 import { hiddenAccesses } from './lib/hidden-access.mjs';
+import { hookProblems } from './lib/hook-code.mjs';
 import { importedConstructions, moduleReferences, openImports, parse } from './lib/imports.mjs';
 import { isKnownPackage, mayDependOn } from './lib/layers.mjs';
 
@@ -110,7 +111,9 @@ function checkSource(unit, path) {
     if (problem) violations.push(`${path}:${line}: ${problem}`);
   }
   if (unit.kind === 'packs' && !isTestFile(path)) {
-    for (const line of openImports(source)) violations.push(`${path}:${line}: a hook cannot load a module by a name it computes`);
+    const computed = openImports(source);
+    for (const line of computed) violations.push(`${path}:${line}: a hook cannot load a module by a name it computes`);
+    for (const { line, problem } of hookProblems(source)) violations.push(`${path}:${line}: ${problem}`);
   }
   // Browser code has no other source of randomness: the kernel registry is built on node:crypto.
   const mayUseWebCrypto = unit.kind === 'apps' || path.startsWith(CRYPTO_DIRECTORY);

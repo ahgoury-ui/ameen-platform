@@ -111,6 +111,8 @@ export interface StagedExecutor {
 }
 
 /** Code a pack ships for what cannot be data. Registered by the composition root under the id a binding names. */
+/** Finds a hook for a tenant. For hooks that not every tenant may use: what it does not give is `hook_missing`. */
+export type HookLookup = (scope: TenantScope, ref: string) => Promise<PackHook | undefined>;
 export type PackHook = (scope: TenantScope, input: { readonly action: ActionDef; readonly args: JsonObject; readonly params: JsonObject; readonly actor: ActorRef; readonly customer: CustomerRef; readonly idempotencyKey: string; readonly signal: AbortSignal }) => Promise<JsonValue>;
 
 /** Demonstration data. Answers only for tenants in `demo` mode. */

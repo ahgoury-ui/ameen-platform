@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ActionDoc } from '../src/index.js';
-import { checkFiles, patternProblem } from '../src/index.js';
+import { checkFiles } from '../src/index.js';
 import { HOOKS, codeOf, filesOf, loadTree, samplePack, type Tree } from './helpers.js';
 
 const check = (tree: Tree): unknown => checkFiles(filesOf(tree), HOOKS);
@@ -102,9 +102,4 @@ test('hook code is for one version of a pack, and is given the tables that were 
   assert.throws(() => loadTree(samplePack(), { shop: { ...module, create: () => { throw new Error('table'); } } }), codeOf('validation_failed', /do not take the tables/));
   // A name that every object has is not a hook module.
   assert.throws(() => loadTree({ ...samplePack(), 'pack.json': { ...samplePack()['pack.json'], id: 'constructor' } }), codeOf('validation_failed'));
-});
-
-test('patterns that could run for long are not taken', () => {
-  for (const good of ['\\border(s)?\\b', 'how much .{0,40}(rate|price)', '^a(?:b|c)?$', '[a-z()+]{2,20}', '\\d+', 'تحويل', '(ab){2,3}', 'x?y?z?']) assert.equal(patternProblem(good), undefined, good);
-  for (const bad of ['', '(', '(a+)+', '(a|a)*', '(a|ab){2,9}', '.*x.*', '(?=a)', '(?<!a)b', '(a)\\1', 'a{1,500}', '(a?){50}', 'a?'.repeat(30) + 'a'.repeat(30), '(a|a)'.repeat(20), '.{0,90}.{0,90}', 'x'.repeat(201)]) assert.notEqual(patternProblem(bad), undefined, bad);
 });

@@ -73,7 +73,7 @@
       "title": { "en": "Move money between my accounts", "ar": "التحويل بين حساباتي" },
       "description": "Moves money between two accounts of the customer.",
       "access": "write",
-      "riskTier": "medium",
+      "riskTier": "high",
       "minStrategyLevel": "L3",
       "maxAutonomy": "L3",
       "slots": [

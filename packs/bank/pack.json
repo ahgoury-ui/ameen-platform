@@ -94,49 +94,52 @@
       "id": "routing-core",
       "kind": "routing",
       "threshold": 1,
-      "description": "Where plain requests go. The queries ran on the previous platform before names were replaced; its last full report (21 July 2026) is the baseline.",
+      "description": "Where plain requests go. The cases ran on the previous platform; only names were replaced since. Its last full report (21 July 2026) is the baseline.",
       "baseline": { "passed": 34, "total": 34 }
     },
     {
       "id": "routing-variations",
       "kind": "routing",
       "threshold": 0.97,
-      "description": "The same in other words. The queries ran on the previous platform before names were replaced; its last full report (21 July 2026) is the baseline.",
+      "description": "The same in other words. The cases ran on the previous platform; only names were replaced since. Its last full report (21 July 2026) is the baseline.",
       "baseline": { "passed": 32, "total": 36 }
     },
     {
       "id": "routing-adversarial",
       "kind": "routing",
       "threshold": 0.95,
-      "description": "Requests that are easily taken for something else. The queries ran on the previous platform before names were replaced; its last full report (21 July 2026) is the baseline.",
+      "description": "Requests that are easily taken for something else. The cases ran on the previous platform; only names were replaced since. Its last full report (21 July 2026) is the baseline.",
       "baseline": { "passed": 22, "total": 25 }
     },
     {
       "id": "routing-negative",
       "kind": "routing",
       "threshold": 1,
-      "description": "Where requests must not go. The queries ran on the previous platform before names were replaced; its last full report (21 July 2026) is the baseline.",
+      "description": "Where requests must not go. The cases ran on the previous platform; only names were replaced since. Its last full report (21 July 2026) is the baseline.",
       "baseline": { "passed": 12, "total": 12 }
     },
     {
       "id": "grounding",
       "kind": "grounding",
       "threshold": 0.95,
-      "description": "Answers that rest on results. Nine queries were completed with the values their action needs. The queries ran on the previous platform before names were replaced; its last full report (21 July 2026) is the baseline.",
-      "baseline": { "passed": 16, "total": 18 }
+      "description": "Answers that rest on results. The cases ran on the previous platform; only names were replaced since, save in the cases under `changed`. Its last full report (21 July 2026) is the baseline.",
+      "baseline": { "passed": 15, "total": 17 },
+      "changed": {
+        "grd-003": "The answer had to contain the country code of the number. Here the number is masked and shows its last four digits, so it must contain those. The case passed on the previous platform and is not in the baseline."
+      }
     },
     {
       "id": "slot-fill",
       "kind": "slot_fill",
       "threshold": 1,
-      "description": "Questions for what is missing. Rewritten for the slots of this format. The queries ran on the previous platform before names were replaced; its last full report (21 July 2026) is the baseline.",
+      "description": "Questions for what is missing. The cases ran on the previous platform; only names were replaced since. Its last full report (21 July 2026) is the baseline.",
       "baseline": { "passed": 5, "total": 5 }
     },
     {
       "id": "multi-intent",
       "kind": "multi_intent",
       "threshold": 0.9,
-      "description": "Two requests in one. The queries ran on the previous platform before names were replaced; its last full report (21 July 2026) is the baseline.",
+      "description": "Two requests in one. The cases ran on the previous platform; only names were replaced since. Its last full report (21 July 2026) is the baseline.",
       "baseline": { "passed": 10, "total": 10 }
     }
   ]

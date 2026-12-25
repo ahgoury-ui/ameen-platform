@@ -73,7 +73,7 @@
       "dataClassification": "public",
       "idempotent": true,
       "routing": {
-        "patterns": ["is .{0,15} (product|account|card|finance) .{0,15}(halal|sharia|compliant)", "sharia compliant", "compliance of", "is .{0,40} compliant"],
+        "patterns": ["is .{0,15} (product|account|card|finance) .{0,6}(halal|sharia|compliant)", "sharia compliant", "compliance of", "is .{0,40} compliant"],
         "weight": 4
       },
       "binding": { "target": { "kind": "pack", "ref": "product-structure" } },

@@ -28,8 +28,8 @@ export interface RegistryOptions {
 }
 
 export interface PackRegistry extends PackRegistryPort {
-  /** Every hook of every loaded pack, by the name a binding uses. For the action gateway. */
-  readonly hooks: Readonly<Record<string, PackHook>>;
+  /** The hook a binding names, for a tenant that has the pack of the hook installed. For the action gateway. */
+  readonly hooks: (scope: TenantScope, ref: string) => Promise<PackHook | undefined>;
   /** Demonstration data of the tenant's packs. The action gateway asks it only for a tenant in demonstration mode. */
   readonly fixtures: { get(scope: TenantScope, ref: string, operation: string | undefined, args: JsonObject): Promise<JsonValue | undefined> };
 }
@@ -37,6 +37,8 @@ export interface PackRegistry extends PackRegistryPort {
 interface Effective {
   readonly summaries: readonly PackSummary[];
   readonly served: readonly Served[];
+  /** Of the tenant's packs only, by the name a binding uses. */
+  readonly hooks: ReadonlyMap<string, PackHook>;
   readonly actions: ReadonlyMap<string, ActionDef>;
   readonly sections: Map<string, PackSection>;
 }
@@ -70,7 +72,8 @@ function combine(packs: readonly LoadedPack[], served: readonly Served[]): Effec
       agents.add(String(id));
     }
   }
-  return { summaries: deepFreeze(packs.map(({ id, version }): PackSummary => ({ id, version, verified: true }))), served, actions, sections: new Map() };
+  const hooks = new Map(packs.flatMap((pack) => [...pack.hooks].map(([name, hook]) => [hookRef(pack.id, name), hook] as const)));
+  return { summaries: deepFreeze(packs.map(({ id, version }): PackSummary => ({ id, version, verified: true }))), served, hooks, actions, sections: new Map() };
 }
 
 /** The tenant's packs with its overlays over them. Built once for each content, and read from storage each time what the content is. */
@@ -139,7 +142,7 @@ export function createPackRegistry(options: RegistryOptions): PackRegistry {
       const from = await effective(scope);
       return SECTIONS.includes(name as SectionName) && from.served.length > 0 ? (sectionOf(from, name as SectionName) as PackSection<T>) : undefined;
     },
-    hooks: Object.freeze(Object.fromEntries(options.packs.flatMap((pack) => [...pack.hooks].map(([name, hook]) => [hookRef(pack.id, name), hook])))),
+    hooks: async (scope: TenantScope, ref: string) => (await effective(scope)).hooks.get(ref),
     fixtures: Object.freeze({
       async get(scope: TenantScope, ref: string, _operation: string | undefined, args: JsonObject): Promise<JsonValue | undefined> {
         for (const { fixtures } of (await effective(scope)).served) {

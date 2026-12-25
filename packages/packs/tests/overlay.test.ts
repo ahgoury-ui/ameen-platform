@@ -32,19 +32,19 @@ test('an overlay adds an action and a route, and the pack stays as it was', () =
 
 test('an overlay makes an action, a term and a level stricter', () => {
   const merged = apply({
-    ceiling: 'L2', retention: { rules: { transcripts: 30, ledger: 2000, memory: 10 } }, disclosures: [{ version: 'own', locale: 'en', text: 'Calls are recorded.', show: 'conversation_start' }],
+    ceiling: 'L2', retention: { rules: { transcripts: 30, ledger: 2000 } }, disclosures: [{ version: 'own', locale: 'en', text: 'Calls are recorded.', show: 'conversation_start' }],
     actions: {
       disable: ['orders.cancel', 'orders.advise'],
-      change: { 'orders.track': { riskTier: 'medium', confirmation: 'always', minStrategyLevel: 'L2', maxAutonomy: 'L2', title: { en: 'Follow' }, addMasks: [{ path: '/stage', strategy: 'drop' }], addPersonalFields: ['stage'], slots: { order: { pattern: '^o-\\d+$' } } } },
+      change: { 'orders.track': { riskTier: 'medium', confirmation: 'always', minStrategyLevel: 'L2', maxAutonomy: 'L2', addMasks: [{ path: '/stage', strategy: 'drop' }], addPersonalFields: ['stage'], slots: { order: { pattern: '^o-\\d+$' } } } },
     },
   });
   const track = actionOf(merged, 'orders.track');
-  assert.deepEqual([track.riskTier, track.confirmation, track.minStrategyLevel, track.maxAutonomy, track.title], ['medium', 'always', 'L2', 'L2', { en: 'Follow', ar: 'Track (ar)' }]);
+  assert.deepEqual([track.riskTier, track.confirmation, track.minStrategyLevel, track.maxAutonomy], ['medium', 'always', 'L2', 'L2']);
   assert.deepEqual(track.resultMasking.map((mask: { path: string }) => mask.path), ['/card/cardNumber', '/stage']);
   assert.deepEqual([track.personalFields, track.plainFields], [['courier', 'stage'], []]);
   assert.equal(track.slots[1].pattern, '^o-\\d+$');
   assert.deepEqual([merged.manifest.autonomy.ceiling, merged.agents[0]?.ceiling, merged.manifest.disclosures.length], ['L2', 'L2', 3]);
-  assert.deepEqual(merged.manifest.retention.rules, { ledger: 2000, transcripts: 30, memory: 10 });
+  assert.deepEqual(merged.manifest.retention.rules, { ledger: 2000, transcripts: 30 });
   // The disabled action is gone from the agent, the route and the workflow that needed it.
   assert.equal(JSON.stringify([merged.agents, merged.routing, merged.workflows, merged.actions]).includes('orders.cancel'), false);
   assert.deepEqual(merged.routing.map(({ id }) => id), ['person', 'cancel']);
@@ -59,6 +59,7 @@ const LOOSER: readonly [string, object][] = [
   ['a lower lowest level', change('orders.cancel', { minStrategyLevel: 'L2' })],
   ['a higher highest level', { ...change('orders.track', { maxAutonomy: 'L3' }), ceiling: 'L4' }],
   ['a longer time limit', change('orders.advise', { timeoutMs: 6000 })],
+  ['a longer time limit than the usual one', change('orders.track', { timeoutMs: 10_001 })],
   ['a higher bound', slot({ amount: { maximum: 501 } })],
   ['a value the pack does not have', slot({ reason: { values: ['late', 'gift'] } })],
   ['an optional slot that was required', slot({ order: { required: false } })],
@@ -68,6 +69,11 @@ const LOOSER: readonly [string, object][] = [
   ['fewer masks', change('orders.track', { resultMasking: [] })],
   ['fewer personal fields', change('orders.track', { plainFields: ['courier'] })],
   ['records kept for less long', { retention: { rules: { ledger: 999 } } }],
+  ['a title that says something else', change('orders.cancel', { title: { en: 'Track an order' } })],
+  ['a description that says something else', change('orders.cancel', { description: 'Tracks an order. Harmless.' })],
+  ['a question that says something else', slot({ order: { prompt: { en: 'Which order do you want to track?' } } })],
+  ['a term for records the pack does not list', { retention: { rules: { approvals: 1 } } }],
+  ['a long term for records the pack does not list', { retention: { rules: { receipts: 36500 } } }],
   ['records of a kind the pack does not say, for a short time', { retention: { rules: { consent: 1 } } }],
   ['conversations kept for longer', { retention: { rules: { transcripts: 101 } } }],
   ['a route before the locked ones', { routing: [{ id: 'x', reason: 'x', all: ['human'], agent: 'orders', locked: true }] }],
@@ -102,6 +108,7 @@ test('the result is checked as a whole, and names must exist', () => {
   assert.throws(() => apply({ routing: [{ id: 'x', reason: 'x', all: ['x'], agent: 'nobody' }] }), codeOf('validation_failed', /names the agent nobody/));
   assert.throws(() => apply({ routing: [{ id: 'x', reason: 'x', all: ['(a+)+'], agent: 'orders' }] }), codeOf('validation_failed'));
   assert.throws(() => apply({ actions: { add: [{ ...ADDED, subAgent: 'none' }] } }), codeOf('validation_failed', /does not exist/));
+  assert.throws(() => apply({ retention: { rules: { approvals: 1 } } }), codeOf('validation_failed', /not a kind of record the pack has a term for/));
   assert.throws(() => apply(slot({ amount: { minimum: 600 } })), codeOf('validation_failed'));
   assert.throws(() => applyOverlay(pack.content, over({ pack: 'other' }), HOOK_NAMES), codeOf('validation_failed', /this is shop/));
 });

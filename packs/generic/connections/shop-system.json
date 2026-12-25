@@ -2,7 +2,7 @@
   "id": "shop-system",
   "displayName": { "en": "Shop system", "ar": "نظام المتجر" },
   "kind": "rest",
-  "description": "A starting point for connecting a shop system over HTTP. Paths are examples; a tenant changes them to its own and has the bindings approved.",
+  "description": "A starting point for connecting a shop system over HTTP. Paths and names of fields are examples; a tenant changes them to its own and has the bindings approved. A mask holds only for the names it gives. Map every number your system returns to the name the action masks.",
   "operations": {
     "listOrders": { "method": "GET", "path": "/customers/{customerId}/orders" },
     "getInvoice": { "method": "GET", "path": "/customers/{customerId}/orders/{order}/invoice" },
@@ -10,24 +10,36 @@
     "openReturn": { "method": "POST", "path": "/customers/{customerId}/orders/{order}/returns" }
   },
   "bindings": [
-    { "actionId": "orders.track_order", "operation": "listOrders", "argumentMapping": [{ "to": "/path/customerId", "from": "/customerId" }], "resultMapping": [] },
+    {
+      "actionId": "orders.track_order",
+      "operation": "listOrders",
+      "argumentMapping": [{ "to": "/path/customerId", "from": "/customerId" }],
+      "resultMapping": [{ "to": "/orders", "from": "/orders" }]
+    },
     {
       "actionId": "orders.get_invoice",
       "operation": "getInvoice",
       "argumentMapping": [{ "to": "/path/customerId", "from": "/customerId" }, { "to": "/path/order", "from": "/order" }],
-      "resultMapping": []
+      "resultMapping": [
+        { "to": "/order", "from": "/order" },
+        { "to": "/total", "from": "/total" },
+        { "to": "/currency", "from": "/currency" },
+        { "to": "/lines", "from": "/lines" },
+        { "to": "/paidWith/scheme", "from": "/paid_with/scheme" },
+        { "to": "/paidWith/cardNumber", "from": "/paid_with/card_number" }
+      ]
     },
     {
       "actionId": "orders.cancel_order",
       "operation": "cancelOrder",
       "argumentMapping": [{ "to": "/path/customerId", "from": "/customerId" }, { "to": "/path/order", "from": "/order" }],
-      "resultMapping": []
+      "resultMapping": [{ "to": "/status", "from": "/status" }, { "to": "/refund", "from": "/refund" }]
     },
     {
       "actionId": "orders.request_return",
       "operation": "openReturn",
       "argumentMapping": [{ "to": "/path/customerId", "from": "/customerId" }, { "to": "/path/order", "from": "/order" }, { "to": "/body/reason", "from": "/reason" }],
-      "resultMapping": []
+      "resultMapping": [{ "to": "/status", "from": "/status" }, { "to": "/reference", "from": "/reference" }, { "to": "/label", "from": "/label" }]
     }
   ]
 }

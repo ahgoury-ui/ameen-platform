@@ -2,7 +2,7 @@
   "id": "property-system",
   "displayName": { "en": "Property system", "ar": "نظام إدارة الفندق" },
   "kind": "rest",
-  "description": "A starting point for connecting a property management system over HTTP. Paths are examples; a tenant changes them to its own and has the bindings approved.",
+  "description": "A starting point for connecting a property management system over HTTP. Paths and names of fields are examples; a tenant changes them to its own and has the bindings approved. A mask holds only for the names it gives. Map every number your system returns to the name the action masks.",
   "operations": {
     "getFolio": { "method": "GET", "path": "/guests/{customerId}/folio" },
     "listStays": { "method": "GET", "path": "/guests/{customerId}/reservations" },
@@ -11,12 +11,25 @@
     "searchRooms": { "method": "GET", "path": "/availability" }
   },
   "bindings": [
-    { "actionId": "billing.get_folio", "operation": "getFolio", "argumentMapping": [{ "to": "/path/customerId", "from": "/customerId" }], "resultMapping": [] },
+    {
+      "actionId": "billing.get_folio",
+      "operation": "getFolio",
+      "argumentMapping": [{ "to": "/path/customerId", "from": "/customerId" }],
+      "resultMapping": [
+        { "to": "/booking", "from": "/booking" },
+        { "to": "/currency", "from": "/currency" },
+        { "to": "/total", "from": "/total" },
+        { "to": "/lines", "from": "/lines" },
+        { "to": "/roomNumber", "from": "/room_number" },
+        { "to": "/cardOnFile/scheme", "from": "/card_on_file/scheme" },
+        { "to": "/cardOnFile/cardNumber", "from": "/card_on_file/card_number" }
+      ]
+    },
     {
       "actionId": "reservations.list_my_stays",
       "operation": "listStays",
       "argumentMapping": [{ "to": "/path/customerId", "from": "/customerId" }],
-      "resultMapping": []
+      "resultMapping": [{ "to": "/stays", "from": "/stays" }]
     },
     {
       "actionId": "reservations.create_booking",
@@ -28,19 +41,19 @@
         { "to": "/body/nights", "from": "/nights" },
         { "to": "/body/guests", "from": "/guests" }
       ],
-      "resultMapping": []
+      "resultMapping": [{ "to": "/status", "from": "/status" }, { "to": "/booking", "from": "/booking" }, { "to": "/total", "from": "/total" }, { "to": "/currency", "from": "/currency" }]
     },
     {
       "actionId": "reservations.cancel_booking",
       "operation": "cancelBooking",
       "argumentMapping": [{ "to": "/path/customerId", "from": "/customerId" }, { "to": "/path/booking", "from": "/booking" }],
-      "resultMapping": []
+      "resultMapping": [{ "to": "/status", "from": "/status" }, { "to": "/booking", "from": "/booking" }, { "to": "/refund", "from": "/refund" }]
     },
     {
       "actionId": "reservations.check_availability",
       "operation": "searchRooms",
       "argumentMapping": [{ "to": "/query/arriveOn", "from": "/arriveOn" }, { "to": "/query/nights", "from": "/nights" }, { "to": "/query/guests", "from": "/guests" }],
-      "resultMapping": []
+      "resultMapping": [{ "to": "/currency", "from": "/currency" }, { "to": "/rooms", "from": "/rooms" }]
     }
   ]
 }

@@ -36,7 +36,7 @@ import { createConnectorExecutor, createFixtureExecutor, createPackExecutor, sta
 import type { Outbound } from './outbound/guard.js';
 import { handleRequest } from './pipeline.js';
 import { createRegistry, type ApprovalKind, type Registry } from './registry.js';
-import { DEFAULT_LIMITS, type Deps, type FixtureSource, type GatewayLimits, type PackHook, type StagedExecutor } from './types.js';
+import { DEFAULT_LIMITS, type Deps, type FixtureSource, type GatewayLimits, type HookLookup, type PackHook, type StagedExecutor } from './types.js';
 
 /** The connectors that are built in, and what each needs before it is offered. */
 export interface ConnectorOptions {
@@ -66,8 +66,8 @@ export interface ActionGatewayOptions {
   readonly secrets?: SecretsPort;
   readonly fixtures?: FixtureSource;
   readonly connectors?: ConnectorOptions;
-  /** Pack hooks, by the id a binding names. */
-  readonly hooks?: Readonly<Record<string, PackHook>>;
+  /** Pack hooks, by the id a binding names: a lookup that is asked with the tenant, or a map that is the same for every tenant. */
+  readonly hooks?: Readonly<Record<string, PackHook>> | HookLookup;
   /** Executors of further kinds, such as one for tool servers. A built-in kind cannot be replaced. */
   readonly executors?: readonly ActionExecutor[];
   readonly clock?: Clock;
@@ -117,6 +117,12 @@ function adaptersOf(deps: Deps, options: ConnectorOptions): ReadonlyMap<string, 
   return adapters;
 }
 
+function lookupOf(hooks: Readonly<Record<string, PackHook>> | HookLookup): HookLookup {
+  if (typeof hooks === 'function') return hooks;
+  const known = new Map(Object.entries(hooks));
+  return async (_scope, ref) => known.get(ref);
+}
+
 export function createActionGateway(options: ActionGatewayOptions): ActionGateway {
   const deps: Deps = Object.freeze({
     storage: options.storage,
@@ -139,7 +145,7 @@ export function createActionGateway(options: ActionGatewayOptions): ActionGatewa
   const executors = new Map<ExecutorKind, StagedExecutor>();
   for (const executor of options.executors ?? []) executors.set(executor.kind, stagedFrom(executor));
   executors.set('connector', createConnectorExecutor(deps, connectors, adaptersOf(deps, options.connectors ?? {}), breaker));
-  executors.set('pack', createPackExecutor(new Map(Object.entries(options.hooks ?? {}))));
+  executors.set('pack', createPackExecutor(lookupOf(options.hooks ?? {})));
   executors.set('fixture', createFixtureExecutor(deps));
   const parts: Parts = { bindings, executors, breaker };
   return Object.freeze({
@@ -155,7 +161,7 @@ export { BINDING_KIND, CONNECTOR_KIND } from './bindings.js';
 export { DUAL_CONTROL_PERMISSION } from './confirm.js';
 export { REDACTED } from './mask.js';
 export { DEFAULT_LIMITS } from './types.js';
-export type { ExecutionContext, FixtureSource, GatewayLimits, PackHook, PreparedExecution, StagedExecutor } from './types.js';
+export type { ExecutionContext, FixtureSource, GatewayLimits, HookLookup, PackHook, PreparedExecution, StagedExecutor } from './types.js';
 export type { ApprovalKind, ApprovedEntry, Proposal, Registry } from './registry.js';
 export type { Wait } from './common.js';
 export { createOutbound } from './outbound/guard.js';

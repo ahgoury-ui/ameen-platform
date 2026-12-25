@@ -93,6 +93,11 @@ test('an algorithm that is not allowed is refused, and one that is required must
   const classicOnly = createPackLoader({ hooks: HOOKS, trust: { keys: keys.slice(0, 1), allow: ['ed25519'] } });
   assert.throws(() => classicOnly.loadFiles(both, 'shop'), codeOf('algorithm_not_allowed'));
 
+  // Every signature on the pack must be by a trusted key, so an operator trusts one key for each algorithm the pack is signed with.
+  const halfTrusted = createPackLoader({ hooks: HOOKS, trust: { keys: keys.slice(0, 1) } });
+  assert.throws(() => halfTrusted.loadFiles(both, 'shop'), codeOf('signature_invalid', /not made by a trusted key/));
+  assert.deepEqual(halfTrusted.loadFiles(one, 'shop').signature.algorithms, ['ed25519']);
+
   // A runtime without the algorithm: the classical signature decides, and the record says what was not checked.
   const older = createPackLoader({ hooks: HOOKS, crypto: createCryptoRegistry({ disabled: ['ml-dsa-65'] }), trust: { keys } });
   const { algorithms, notices } = older.loadFiles(both, 'shop').signature;

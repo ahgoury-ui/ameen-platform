@@ -13,7 +13,7 @@ const outbound = createOutbound({
 const gateway = createActionGateway({
   storage: store.storage, ledger: trust.ledger, policy: policy.engine, packs, identity, secrets,
   connectors: { outbound, postgres: createPgClientFactory(), filesRoot: '/var/lib/ameen/files' },
-  hooks: { 'orders.lookup-hook': hook },      // pack hooks, by the id a binding names
+  hooks: packs.hooks,                         // pack hooks: a lookup by tenant and id, or a map for every tenant
   fixtures,                                   // demonstration data, for demo tenants only
 });
 for (const kind of gateway.changeKinds) policy.approvals.register(kind);

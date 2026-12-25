@@ -1,103 +1,113 @@
 /**
  * Regular expressions that come from a pack or a tenant's overlay. They are run on what customers
- * write, in a process that serves other tenants as well, so only forms whose running time stays
- * small are taken: no back references, no look-around, at most one unbounded repetition, no
- * repetition of a group that can match in more than one way, and a limit on the number of ways the
- * whole can be tried from one place. Decision 0033.
+ * write, in a process that serves other tenants as well, by an engine that tries one way after
+ * the other. So for every pattern the most steps that engine can need is worked out beforehand,
+ * from the pattern alone, and a pattern that can need too many is not taken. No shape is
+ * special: a repetition inside a repetition, branches that overlap and repetitions side by side
+ * are all counted for what they can cost. Decision 0033.
  */
 import type { Issues, Schema } from './schema.js';
 
 const MAX_CHARS = 200;
-const MAX_REPEAT = 100;
-/** In how many ways a pattern may be tried from one place of the text. */
-const MAX_WAYS = 4096;
-/** The same for a pattern that also holds an unbounded repetition. */
-const MAX_WAYS_UNBOUNDED = 64;
+/** The longest text a pattern is counted for. Whoever matches a text cuts it to this. */
+export const PATTERN_TEXT_CHARS = 2000;
+/** The most steps one pattern may need from one place of the text. */
+const MAX_COST = 12_500;
+/** The same for all patterns of a pack together, with a tenant's own among them. */
+export const MAX_TOTAL_COST = 200_000;
+/** An escape whose braces belong to it and are no repetition: `\u{61}`, `\p{L}`. */
+const BRACED = /^\\[upP]\{[^}]*\}/;
 const QUANTIFIER = /^(?:[*+?]|\{(\d+)(,?)(\d*)\})\??/;
 
-class Refused extends Error {}
+/** In how many ways something can match from one place, and how many steps it takes to try them all. */
+interface Work {
+  readonly ways: number;
+  readonly steps: number;
+}
 
-/** Counts the ways in which a pattern can be tried. Reads only what `patternProblem` lets through. */
-class Counter {
+const NOTHING: Work = { ways: 1, steps: 1 };
+const either = (left: Work, right: Work): Work => ({ ways: left.ways + right.ways, steps: left.steps + right.steps });
+/** What follows is tried again for each way of what comes before. */
+const then = (left: Work, right: Work): Work => ({ ways: left.ways * right.ways, steps: left.steps + left.ways * right.steps });
+
+/** `min` to `max` times: for each number of times, everything one more time could add. */
+function times(work: Work, min: number, max: number): Work {
+  let result: Work = { ways: 0, steps: 1 };
+  let reached = 1;
+  for (let count = 0; count <= max; count += 1) {
+    result = { ways: result.ways + (count >= min ? reached : 0), steps: result.steps + (count < max ? reached * work.steps : 0) };
+    reached *= work.ways;
+    // Already far too much; the numbers would only grow out of what a number can hold.
+    if (result.steps > MAX_COST * 1000) return { ways: Infinity, steps: Infinity };
+  }
+  return result;
+}
+
+/** Works out the cost of a pattern. Reads only what `patternProblem` lets through. */
+class Reader {
   readonly #source: string;
   #at = 0;
-  unbounded = 0;
 
   constructor(source: string) {
     this.#source = source;
   }
 
-  /** Alternatives up to the end or the closing bracket: their ways add up. */
-  choice(): number {
-    let ways = this.#sequence();
+  /** Alternatives up to the end or the closing bracket. */
+  choice(): Work {
+    let work = this.#sequence();
     while (this.#source[this.#at] === '|') {
       this.#at += 1;
-      ways += this.#sequence();
+      work = either(work, this.#sequence());
     }
-    return ways;
+    return work;
   }
 
-  /** One thing after the other: their ways multiply. */
-  #sequence(): number {
-    let ways = 1;
-    while (this.#at < this.#source.length && this.#source[this.#at] !== '|' && this.#source[this.#at] !== ')') {
-      const atom = this.#atom();
-      ways *= this.#repeated(atom);
-    }
-    return ways;
+  #sequence(): Work {
+    let work = NOTHING;
+    while (this.#at < this.#source.length && this.#source[this.#at] !== '|' && this.#source[this.#at] !== ')') work = then(work, this.#repeated(this.#atom()));
+    return work;
   }
 
-  #atom(): number {
+  #atom(): Work {
     const char = this.#source[this.#at];
-    this.#at += char === '\\' ? 2 : 1;
+    this.#at += BRACED.exec(this.#source.slice(this.#at))?.[0].length ?? (char === '\\' ? 2 : 1);
     if (char === '[') {
       while (this.#at < this.#source.length && this.#source[this.#at] !== ']') this.#at += this.#source[this.#at] === '\\' ? 2 : 1;
       this.#at += 1;
     }
-    if (char !== '(') return 1;
+    if (char !== '(') return NOTHING;
     if (this.#source.startsWith('?:', this.#at)) this.#at += 2;
-    const ways = this.choice();
+    const work = this.choice();
     this.#at += 1;
-    return ways;
+    return work;
   }
 
-  #repeated(atom: number): number {
+  #repeated(work: Work): Work {
     const found = QUANTIFIER.exec(this.#source.slice(this.#at));
-    if (!found) return atom;
+    if (!found) return work;
     const [whole, least, comma, most] = found;
     this.#at += whole.length;
-    if (whole.startsWith('?')) return atom + 1;
-    const min = Number(least ?? 0);
-    const max = least === undefined || (comma === ',' && most === '') ? Infinity : comma === ',' ? Number(most) : min;
-    if (atom > 1) throw new Refused('may not repeat a group that can match in more than one way');
-    if (max === Infinity) {
-      this.unbounded += 1;
-      return 1;
-    }
-    if (max > MAX_REPEAT) throw new Refused(`may not repeat more than ${MAX_REPEAT} times`);
-    return max - min + 1;
+    if (least === undefined) return times(work, whole.startsWith('+') ? 1 : 0, whole.startsWith('?') ? 1 : PATTERN_TEXT_CHARS);
+    const min = Number(least);
+    return times(work, min, comma === '' ? min : most === '' ? Math.max(min, PATTERN_TEXT_CHARS) : Number(most));
   }
 }
+
+/** The most steps a pattern that was taken can need from one place of a text. */
+export const patternCost = (source: string): number => new Reader(source).choice().steps;
 
 /** Why a pattern is not taken, or `undefined`. */
 export function patternProblem(source: unknown): string | undefined {
   if (typeof source !== 'string' || source.length === 0 || source.length > MAX_CHARS) return `must be a pattern of 1 to ${MAX_CHARS} characters`;
   try {
+    // With `u`, everything that is not written by the rules is an error and not a guess.
     new RegExp(source, 'iu');
   } catch {
     return 'is not a regular expression';
   }
   if (/\(\?(?!:)/.test(source)) return 'may use only plain groups and (?: ) groups';
   if (/\\(?:[1-9]|k)/.test(source)) return 'may not refer back to a group';
-  const counter = new Counter(source);
-  try {
-    const ways = counter.choice();
-    if (counter.unbounded > 1) return 'may hold one unbounded repetition only; use a bounded one such as .{0,40}';
-    if (ways > (counter.unbounded === 1 ? MAX_WAYS_UNBOUNDED : MAX_WAYS)) return 'can be tried in too many ways; split it';
-  } catch (error) {
-    if (error instanceof Refused) return error.message;
-    throw error;
-  }
+  if (patternCost(source) > MAX_COST) return 'can take too long: use a smaller repetition, such as .{0,40}, or split it';
   return undefined;
 }
 

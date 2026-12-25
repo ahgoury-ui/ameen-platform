@@ -9,6 +9,8 @@ import { isTemplate, pointer } from './pointer.js';
 import { boolean, integer, json, jsonObject, list, number, object, oneOf, record, refine, text, type Infer } from './schema.js';
 
 export const PACK_FORMAT = 2;
+/** What every action a tenant adds is called. A pack may not use it, so no version of a pack has an action of the same name. */
+export const ADDED_PREFIX = 'custom.';
 
 const ID = /^[a-z][a-z0-9-]{0,63}$/;
 const NAME = /^[a-z][a-z0-9_-]{0,63}$/;
@@ -109,7 +111,12 @@ export const disclosures = list(disclosure, 1, 64);
 export const retentionRules = record(/^[a-z][a-z0-9_.-]{0,63}$/, integer(1, 36_500), 32);
 const evalSet = object(
   { id, kind: oneOf(['routing', 'grounding', 'slot_fill', 'multi_intent']), threshold: number, description: sentence },
-  { baseline: object({ passed: integer(0, 100_000), total: integer(1, 100_000) }) },
+  {
+    /** What the previous platform reached, on the cases that ask the same as they did there. */
+    baseline: object({ passed: integer(0, 100_000), total: integer(1, 100_000) }),
+    /** Cases that ask something else than they did there, and what was changed. The baseline does not count them. */
+    changed: record(/^[a-z0-9][a-z0-9._-]{0,63}$/, sentence, 5000),
+  },
 );
 
 export const manifestFile = object(
@@ -134,7 +141,10 @@ const PATH = /^\/[A-Za-z0-9/_{}.-]{0,255}$/;
 export const connectionFile = object({
   id, displayName: localized, kind: name, description: sentence,
   operations: record(/^[A-Za-z][A-Za-z0-9_-]{0,63}$/, object({ method: oneOf(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']), path: text(256, PATH, 'a path that starts with /') }), 100),
-  bindings: list(object({ actionId, operation: text(64), argumentMapping: mapping, resultMapping: mapping }), 1, 200),
+  bindings: list(object(
+    { actionId, operation: text(64), argumentMapping: mapping, /** What is taken from the answer; the rest of it is left out. */ resultMapping: list(mappingRule, 1, 64) },
+    { /** Masks for the names the system uses, beside those of the action: for the binding's `settings.resultMasking`. */ resultMasking: masks },
+  ), 1, 200),
 });
 
 export type Manifest = Infer<typeof manifestFile>;

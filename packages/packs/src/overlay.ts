@@ -6,21 +6,20 @@
  */
 import { autonomyRank, deepFreeze, RISK_TIERS } from './kernel.js';
 import type { PackContent } from './content.js';
-import { action as actionSchema, disclosures, id, localized, masks, retentionRules, routingRule, type ActionDoc, type AgentDoc, type RoutingRule, type SlotDoc } from './format.js';
+import { ADDED_PREFIX, action as actionSchema, disclosures, id, masks, retentionRules, routingRule, type ActionDoc, type AgentDoc, type RoutingRule, type SlotDoc } from './format.js';
 import { pattern } from './patterns.js';
 import { checkReferences } from './references.js';
 import { Issues, integer, list, number, object, oneOf, record, refine, text, type Infer } from './schema.js';
 
 export const OVERLAY_FORMAT = 1;
-/** What every action a tenant adds is called, so that no version of a pack can ever have the same. */
-export const ADDED_PREFIX = 'custom.';
 
 const level = oneOf(['L0', 'L1', 'L2', 'L3']);
 const ACTION = /^[a-z][a-z0-9-]{0,47}\.[a-z][a-z0-9_]{0,63}$/;
 const actionId = text(128, ACTION, 'an action id');
-const slotChange = object({}, { prompt: localized, required: oneOf([true]), minimum: number, maximum: number, values: list(text(128), 1, 100), pattern });
+const slotChange = object({}, { required: oneOf([true]), minimum: number, maximum: number, values: list(text(128), 1, 100), pattern });
+/** What an action is called, what it says it does and what it asks cannot be changed: a customer who confirms, and a model that chooses, go by it. */
 const actionChange = object({}, {
-  title: localized, description: text(2000), riskTier: oneOf(RISK_TIERS), confirmation: oneOf(['never', 'policy', 'always']), minStrategyLevel: level, maxAutonomy: level,
+  riskTier: oneOf(RISK_TIERS), confirmation: oneOf(['never', 'policy', 'always']), minStrategyLevel: level, maxAutonomy: level,
   timeoutMs: integer(100, 60_000), addMasks: masks, addPersonalFields: list(text(64), 1, 64), addPatterns: list(pattern, 1, 32), slots: record(/^[A-Za-z][A-Za-z0-9_]{0,63}$/, slotChange, 64),
 });
 const added = refine(object({ agent: id, subAgent: id, action: actionSchema }), (value, path, issues) => {
@@ -45,6 +44,8 @@ export type Overlay = Infer<typeof overlayFile>;
 type ActionChange = Infer<typeof actionChange>;
 type SlotChange = Infer<typeof slotChange>;
 
+/** What the action gateway gives an action that names no time limit (its `defaultTimeoutMs`). */
+const DEFAULT_TIMEOUT_MS = 10_000;
 const CONFIRMATIONS = ['never', 'policy', 'always'] as const;
 /** Records that show what was done: a tenant may keep them longer, never shorter. Everything else may only be kept for a shorter time. */
 const EVIDENCE: ReadonlySet<string> = new Set(['ledger', 'consent', 'requests']);
@@ -72,7 +73,7 @@ function changeAction(action: ActionDoc, change: ActionChange, issues: Issues): 
   stricter(change.confirmation === undefined || CONFIRMATIONS.indexOf(change.confirmation) >= CONFIRMATIONS.indexOf(action.confirmation), at, 'the confirmation', issues);
   stricter(change.minStrategyLevel === undefined || autonomyRank(change.minStrategyLevel) >= autonomyRank(action.minStrategyLevel), at, 'the lowest strategy level', issues);
   stricter(change.maxAutonomy === undefined || autonomyRank(change.maxAutonomy) <= autonomyRank(action.maxAutonomy), at, 'the highest strategy level', issues);
-  stricter(change.timeoutMs === undefined || action.timeoutMs === undefined || change.timeoutMs <= action.timeoutMs, at, 'the time limit', issues);
+  stricter(change.timeoutMs === undefined || change.timeoutMs <= (action.timeoutMs ?? DEFAULT_TIMEOUT_MS), at, 'the time limit', issues);
   for (const name of Object.keys(slots)) if (!action.slots.some((slot) => slot.name === name)) issues.add(at, `${name} is not a slot of the action`);
   const next = action.slots.map((slot) => (Object.hasOwn(slots, slot.name) ? changeSlot(slot, slots[slot.name] as SlotChange, `${at} slot ${slot.name}`, issues) : slot));
   const hints = Object.entries(action.slotHints ?? {}).map(([name, hint]) => {
@@ -81,7 +82,7 @@ function changeAction(action: ActionDoc, change: ActionChange, issues: Issues): 
   });
   const personal = new Set(addPersonalFields);
   const result: ActionDoc = {
-    ...action, ...plain, title: { ...action.title, ...change.title }, slots: next,
+    ...action, ...plain, slots: next,
     // Added, never replaced: of two rules on one place the action gateway keeps to the stricter.
     resultMasking: [...action.resultMasking, ...addMasks],
     ...(personal.size > 0 ? { personalFields: [...(action.personalFields ?? []), ...personal], plainFields: (action.plainFields ?? []).filter((name) => !personal.has(name)) } : {}),
@@ -123,7 +124,9 @@ function mergeRetention(content: PackContent, overlay: Overlay, issues: Issues):
   const own = content.manifest.retention.rules;
   for (const [name, days] of Object.entries(overlay.retention?.rules ?? {})) {
     const before = Object.hasOwn(own, name) ? own[name] : undefined;
-    stricter(EVIDENCE.has(name) ? before !== undefined && days >= before : before === undefined || days <= before, `overlay retention ${name}`, 'the time', issues);
+    // A kind the pack has no term for would look as if it were kept or removed by it.
+    if (before === undefined) issues.add(`overlay retention ${name}`, 'is not a kind of record the pack has a term for');
+    else stricter(EVIDENCE.has(name) ? days >= before : days <= before, `overlay retention ${name}`, 'the time', issues);
   }
   return { rules: { ...own, ...overlay.retention?.rules } };
 }

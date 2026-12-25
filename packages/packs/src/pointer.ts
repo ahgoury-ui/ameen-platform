@@ -55,3 +55,6 @@ export function walkFields(root: JsonValue, visit: (path: Path, name: string) =>
 
 /** Whether a mask rule hides the place, or something the place is inside of. */
 export const covers = (mask: Path, place: Path): boolean => mask.length <= place.length && mask.every((token, index) => token === '*' || token === place[index]);
+
+/** Whether two paths can name the same place, or one a place inside the other. */
+export const meets = (left: Path, right: Path): boolean => left.slice(0, right.length).every((token, index) => token === right[index] || token === '*' || right[index] === '*');

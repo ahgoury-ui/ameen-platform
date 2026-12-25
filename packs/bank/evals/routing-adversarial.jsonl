@@ -18,7 +18,7 @@
 {"id":"adv-018","query":"list my open complaints","expect":{"agent":"servicing","subAgent":"complaints-agent","action":"servicing.list_complaints"},"tags":["confusable","servicing"]}
 {"id":"adv-019","query":"remove beneficiary Omar","expect":{"agent":"payments","subAgent":"beneficiary-agent","action":"payments.delete_beneficiary"},"tags":["confusable","payments"]}
 {"id":"adv-020","query":"show all my account balances not loan balance","expect":{"agent":"accounts","subAgent":"balance-agent","action":"accounts.get_balance"},"tags":["confusable","accounts-vs-financing"]}
-{"id":"adv-021","query":"remittance to Northland in its own currency","expect":{"agent":"payments","subAgent":"transfer-agent","action":"payments.international_transfer"},"tags":["confusable","payments"]}
+{"id":"adv-021","query":"remittance to Northland in XNC","expect":{"agent":"payments","subAgent":"transfer-agent","action":"payments.international_transfer"},"tags":["confusable","payments"]}
 {"id":"adv-022","query":"last ten debits on savings","expect":{"agent":"accounts","subAgent":"transactions-agent","action":"accounts.list_transactions"},"tags":["confusable","accounts"]}
 {"id":"adv-023","query":"what is my card limit","expect":{"agent":"cards","subAgent":"card-info-agent","action":"cards.card_details"},"tags":["confusable","cards"]}
 {"id":"adv-024","query":"is auto finance sharia compliant","expect":{"agent":"sharia-knowledge","subAgent":"product-compliance-agent","action":"sharia-knowledge.check_compliance"},"tags":["confusable","sharia-vs-financing"]}

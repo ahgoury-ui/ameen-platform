@@ -13,13 +13,13 @@ A pack is what an industry adds to the engine: agents, actions, routing, rules, 
 | `routing.json` | Rules that come before scoring, in order |
 | `rules.json` | A rule set for the policy module, to start a tenant from |
 | `workflows/<id>.json` | Steps: `collect`, `action`, `say`, `handoff`, `end` |
-| `connections/<id>.json` | Templates of operations and mappings, for a tenant that connects its own system |
+| `connections/<id>.json` | Templates of operations, mappings and masks, for a tenant that connects its own system |
 | `data/<name>.json` | Tables for the pack's hooks |
 | `evals/<id>.jsonl` | Evaluation cases, one a line |
 | `hooks/`, `tests/` | TypeScript |
 | `README.md`, `signature.json` | |
 
-Every object is closed: an unknown key or file is refused. The exact form of each file is in `packages/packs/src/format.ts`.
+Every object of the format is closed: an unknown key or file is refused. The exact form of each file is in `packages/packs/src/format.ts`.
 
 ### Parts of an action that only packs have
 
@@ -36,13 +36,22 @@ Every object is closed: an unknown key or file is refused. The exact form of eac
 
 **Masks.** Give every card number, account number and the like a mask in `resultMasking`. Name such fields in the pack's `maskedFields`: a pack whose demonstration data shows one without a mask does not load, and neither does one with a mask that matches nothing.
 
+### Connecting a tenant's own system
+
+`connections/` holds what a tenant can start from. For each action: the operation, `argumentMapping`, `resultMapping` and `resultMasking`. The last goes into the binding's `settings.resultMasking`. A template does nothing until the tenant has made a binding of it and a second person approved that.
+
+- **A mask holds only for the names it gives.** An action masks its own names, such as `/accounts/*/accountNumber`. A system that calls the field `acct_no` sends it out in full, unless the binding maps it to the name of the action or masks `/accounts/*/acct_no` as well.
+- A `resultMapping` takes what it names and leaves out the rest, so name fields one by one where you can.
+- A list is copied whole. A mapping cannot rename a field of every item, so the items keep the names of the system. The templates therefore mask the names that systems commonly give such numbers. **Check the list against what your system really returns before you approve the binding.**
+- The loader refuses a template that does not say where a masked field comes from, or that copies a list or an object with a masked field in it and masks nothing under the system's names. It cannot know those names.
+
 ### Routing
 
-Rules first, in order: a rule holds when every pattern in `all` matches and none in `none`. Then scoring: for agents, sub-agents and actions, the number of matching patterns times the weight. The runtime that does this is WP08. Text to match should be cut to about 2,000 characters; see [0033](../decisions/0033-patterns-from-packs-and-tenants.md) for what a pattern may hold.
+Rules first, in order: a rule holds when every pattern in `all` matches and none in `none`. Then scoring: for agents, sub-agents and actions, the number of matching patterns times the weight. The runtime that does this is WP08. Text to match should be cut to about 2,000 characters; a pattern that could take too long on such a text is refused, see [0033](../decisions/0033-patterns-from-packs-and-tenants.md).
 
 ### Hooks
 
-`packs/<id>/hooks/index.ts` exports `{ pack, version, create(tables) }`, and `packs/hooks.ts` names it. A hook gets the arguments and returns the result. It has no network, no clock and no environment. A pack cannot name code that is not registered there.
+`packs/<id>/hooks/index.ts` exports `{ pack, version, create(tables) }`, and `packs/hooks.ts` names it. A hook gets the arguments and returns the result. It is meant to use neither network nor clock nor environment, and `npm run check:boundaries` refuses the usual ways to them. That is a lint and not a sandbox: review hook code like the engine's. A pack cannot name code that is not registered there, and a hook is found only for tenants that have its pack.
 
 ## Changing and signing a pack
 
@@ -61,6 +70,8 @@ Raise `version` in `pack.json` when a released pack changes, and in `hooks/index
 | Private key file | `{ "keys": [{ "alg": "ed25519", "kid": "…", "pkcs8": "…" }, { "alg": "ml-dsa-65", … }] }`. Keep it out of the repository |
 | `PACKS_TRUSTED_KEYS` | Path of the file of public keys a deployment trusts: `[{ "alg", "kid", "spki" }, …]` |
 | Development key | `tools/pack-development-key.json`. **Its private half is public.** The loader refuses it unless it is told to accept development keys, which a production deployment must not do |
+
+A pack signed with two algorithms needs both public keys among the trusted ones. With only one of them it is refused, unless the runtime does not have the other algorithm.
 
 To replace a key: trust the old and the new one, sign again with the new one, release, then stop trusting the old one.
 
@@ -92,7 +103,7 @@ createActionGateway({ …, packs, hooks: packs.hooks, fixtures: packs.fixtures }
 }
 ```
 
-An overlay adds (`custom.…` actions, routing rules, patterns, masks, disclosures) or makes stricter. Whatever would loosen the pack is refused; the list is in [0034](../decisions/0034-tenant-overlays.md).
+An overlay adds (`custom.…` actions, routing rules, patterns, masks, disclosures) or makes stricter. What would loosen the pack is refused, and so are other words for a pack's action. The list is in [0034](../decisions/0034-tenant-overlays.md).
 
 1. `overlays.propose(scope, overlay, by)` checks it over the pack, stores it and returns the `payload` of a change.
 2. `policy.approvals.submit(scope, { kind: 'pack.overlay.activate', payload, … })`.
@@ -119,7 +130,7 @@ To go back to the pack as shipped, propose an overlay that says nothing. After a
 | `slot_fill` | `turns`: what the customer says or fills in, and what is asked next |
 | `multi_intent` | `query` and the `steps` it must lead to |
 
-`optional: true` leaves a case out of the threshold. No runner exists yet, so no result is reported.
+`optional: true` leaves a case out of the threshold. A `baseline` in the manifest is an earlier result on the same cases; those that were altered since are listed under `changed` and not counted in it. No runner exists yet, so no result is reported.
 
 ## The bank pack's content on Sharia
 

@@ -46,7 +46,14 @@ test('an action is served as the kernel describes it, and a write binding with t
   for (const own of ['binding', 'ui', 'routing', 'personalFields', 'plainFields', 'slotHints']) assert.equal(Object.hasOwn(track ?? {}, own), false, own);
   assert.deepEqual(await packs.defaultBinding(ALPHA, 'orders.cancel'), { actionId: 'orders.cancel', version: '1.0.0', source: 'fixture', target: { kind: 'fixture', ref: 'orders.cancel' }, argumentMapping: [], resultMapping: [], approval: { state: 'approved' }, secrets: {} });
   assert.deepEqual((await packs.defaultBinding(ALPHA, 'orders.advise'))?.target, { kind: 'pack', ref: 'shop.advise' });
-  assert.equal(typeof packs.hooks['shop.advise'], 'function');
+  assert.equal(typeof (await packs.hooks(ALPHA, 'shop.advise')), 'function');
+});
+
+test('a hook is found for a tenant that has its pack, and for no other', async () => {
+  const packs = registry({ 'demo-shop': ['shop'], 'demo-hotel': ['visits'], 'demo-bank': [] });
+  assert.equal(typeof (await packs.hooks(BETA, 'visits.advise')), 'function');
+  for (const [scope, ref] of [[BETA, 'shop.advise'], [ALPHA, 'visits.advise'], [tenantScope('demo-bank'), 'shop.advise'], [ALPHA, 'shop.other'], [ALPHA, 'constructor']] as const) assert.equal(await packs.hooks(scope, ref), undefined, ref);
+  await assert.rejects(registry({ 'demo-shop': ['shop', 'gone'] }).hooks(ALPHA, 'shop.advise'), codeOf('unavailable'));
 });
 
 test('demonstration data answers by the arguments, or with the default', async () => {

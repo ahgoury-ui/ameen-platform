@@ -2,7 +2,7 @@
   "id": "core-system",
   "displayName": { "en": "Core banking system", "ar": "النظام المصرفي الأساسي" },
   "kind": "rest",
-  "description": "A starting point for connecting a core system over HTTP. Paths are examples; a tenant changes them to its own and has the bindings approved.",
+  "description": "A starting point for connecting a core system over HTTP. Paths and names of fields are examples; a tenant changes them to its own and has the bindings approved. A mask holds only for the names it gives: the ones of the action, and the ones in resultMasking. Add every name your system uses for a number, a phone or an address.",
   "operations": {
     "listAccounts": { "method": "GET", "path": "/customers/{customerId}/accounts" },
     "listTransactions": { "method": "GET", "path": "/customers/{customerId}/transactions" },
@@ -18,28 +18,99 @@
     "openCase": { "method": "POST", "path": "/customers/{customerId}/cases" }
   },
   "bindings": [
-    { "actionId": "accounts.get_balance", "operation": "listAccounts", "argumentMapping": [{ "to": "/path/customerId", "from": "/customerId" }], "resultMapping": [] },
+    {
+      "actionId": "accounts.get_balance",
+      "operation": "listAccounts",
+      "argumentMapping": [{ "to": "/path/customerId", "from": "/customerId" }],
+      "resultMapping": [{ "to": "/currency", "from": "/currency" }, { "to": "/accounts", "from": "/accounts" }],
+      "resultMasking": [
+        { "path": "/accounts/*/accountNumber", "strategy": "partial", "keepLast": 4 },
+        { "path": "/accounts/*/account_number", "strategy": "partial", "keepLast": 4 },
+        { "path": "/accounts/*/account_id", "strategy": "partial", "keepLast": 4 },
+        { "path": "/accounts/*/linked_account_id", "strategy": "partial", "keepLast": 4 },
+        { "path": "/accounts/*/iban", "strategy": "partial", "keepLast": 4 }
+      ]
+    },
     {
       "actionId": "accounts.list_transactions",
       "operation": "listTransactions",
       "argumentMapping": [{ "to": "/path/customerId", "from": "/customerId" }, { "to": "/query/account", "from": "/account" }, { "to": "/query/count", "from": "/count" }],
-      "resultMapping": []
+      "resultMapping": [{ "to": "/currency", "from": "/currency" }, { "to": "/transactions", "from": "/transactions" }],
+      "resultMasking": [
+        { "path": "/transactions/*/accountNumber", "strategy": "partial", "keepLast": 4 },
+        { "path": "/transactions/*/account_number", "strategy": "partial", "keepLast": 4 },
+        { "path": "/transactions/*/account_id", "strategy": "partial", "keepLast": 4 },
+        { "path": "/transactions/*/linked_account_id", "strategy": "partial", "keepLast": 4 },
+        { "path": "/transactions/*/iban", "strategy": "partial", "keepLast": 4 },
+        { "path": "/transactions/*/cardNumber", "strategy": "partial", "keepLast": 4 },
+        { "path": "/transactions/*/card_number", "strategy": "partial", "keepLast": 4 }
+      ]
     },
-    { "actionId": "cards.list_cards", "operation": "listCards", "argumentMapping": [{ "to": "/path/customerId", "from": "/customerId" }], "resultMapping": [] },
+    {
+      "actionId": "cards.list_cards",
+      "operation": "listCards",
+      "argumentMapping": [{ "to": "/path/customerId", "from": "/customerId" }],
+      "resultMapping": [{ "to": "/cards", "from": "/cards" }],
+      "resultMasking": [
+        { "path": "/cards/*/cardNumber", "strategy": "partial", "keepLast": 4 },
+        { "path": "/cards/*/card_number", "strategy": "partial", "keepLast": 4 },
+        { "path": "/cards/*/pan", "strategy": "partial", "keepLast": 4 },
+        { "path": "/cards/*/account_number", "strategy": "partial", "keepLast": 4 },
+        { "path": "/cards/*/account_id", "strategy": "partial", "keepLast": 4 },
+        { "path": "/cards/*/linked_account_id", "strategy": "partial", "keepLast": 4 },
+        { "path": "/cards/*/iban", "strategy": "partial", "keepLast": 4 }
+      ]
+    },
     {
       "actionId": "payments.list_beneficiaries",
       "operation": "listBeneficiaries",
       "argumentMapping": [{ "to": "/path/customerId", "from": "/customerId" }],
-      "resultMapping": []
+      "resultMapping": [{ "to": "/beneficiaries", "from": "/beneficiaries" }],
+      "resultMasking": [
+        { "path": "/beneficiaries/*/accountNumber", "strategy": "partial", "keepLast": 4 },
+        { "path": "/beneficiaries/*/account_number", "strategy": "partial", "keepLast": 4 },
+        { "path": "/beneficiaries/*/account_id", "strategy": "partial", "keepLast": 4 },
+        { "path": "/beneficiaries/*/linked_account_id", "strategy": "partial", "keepLast": 4 },
+        { "path": "/beneficiaries/*/iban", "strategy": "partial", "keepLast": 4 },
+        { "path": "/beneficiaries/*/iban_or_account", "strategy": "partial", "keepLast": 4 },
+        { "path": "/beneficiaries/*/beneficiary_account_id", "strategy": "partial", "keepLast": 4 }
+      ]
     },
-    { "actionId": "payments.list_billers", "operation": "listBillers", "argumentMapping": [{ "to": "/path/customerId", "from": "/customerId" }], "resultMapping": [] },
+    {
+      "actionId": "payments.list_billers",
+      "operation": "listBillers",
+      "argumentMapping": [{ "to": "/path/customerId", "from": "/customerId" }],
+      "resultMapping": [{ "to": "/currency", "from": "/currency" }, { "to": "/billers", "from": "/billers" }]
+    },
     {
       "actionId": "financing.get_finance_status",
       "operation": "listFinances",
       "argumentMapping": [{ "to": "/path/customerId", "from": "/customerId" }],
-      "resultMapping": []
+      "resultMapping": [{ "to": "/currency", "from": "/currency" }, { "to": "/finances", "from": "/finances" }, { "to": "/applications", "from": "/applications" }],
+      "resultMasking": [
+        { "path": "/finances/*/accountNumber", "strategy": "partial", "keepLast": 4 },
+        { "path": "/finances/*/account_number", "strategy": "partial", "keepLast": 4 },
+        { "path": "/finances/*/account_id", "strategy": "partial", "keepLast": 4 },
+        { "path": "/finances/*/linked_account_id", "strategy": "partial", "keepLast": 4 },
+        { "path": "/finances/*/iban", "strategy": "partial", "keepLast": 4 },
+        { "path": "/applications/*/accountNumber", "strategy": "partial", "keepLast": 4 },
+        { "path": "/applications/*/account_number", "strategy": "partial", "keepLast": 4 },
+        { "path": "/applications/*/account_id", "strategy": "partial", "keepLast": 4 },
+        { "path": "/applications/*/linked_account_id", "strategy": "partial", "keepLast": 4 },
+        { "path": "/applications/*/iban", "strategy": "partial", "keepLast": 4 }
+      ]
     },
-    { "actionId": "servicing.get_profile", "operation": "getProfile", "argumentMapping": [{ "to": "/path/customerId", "from": "/customerId" }], "resultMapping": [] },
+    {
+      "actionId": "servicing.get_profile",
+      "operation": "getProfile",
+      "argumentMapping": [{ "to": "/path/customerId", "from": "/customerId" }],
+      "resultMapping": [
+        { "to": "/fullName", "from": "/customer/full_name" },
+        { "to": "/phone", "from": "/customer/phone" },
+        { "to": "/email", "from": "/customer/email" },
+        { "to": "/customerSince", "from": "/customer/customer_since" }
+      ]
+    },
     {
       "actionId": "payments.domestic_transfer",
       "operation": "createTransfer",
@@ -49,7 +120,7 @@
         { "to": "/body/amount", "from": "/amount" },
         { "to": "/body/sourceAccount", "from": "/sourceAccount" }
       ],
-      "resultMapping": []
+      "resultMapping": [{ "to": "/status", "from": "/status" }, { "to": "/reference", "from": "/reference" }, { "to": "/state", "from": "/state" }]
     },
     {
       "actionId": "payments.pay_bill",
@@ -60,7 +131,7 @@
         { "to": "/body/amount", "from": "/amount" },
         { "to": "/body/sourceAccount", "from": "/sourceAccount" }
       ],
-      "resultMapping": []
+      "resultMapping": [{ "to": "/status", "from": "/status" }, { "to": "/reference", "from": "/reference" }, { "to": "/state", "from": "/state" }]
     },
     {
       "actionId": "payments.add_beneficiary",
@@ -71,19 +142,29 @@
         { "to": "/body/institution", "from": "/institution" },
         { "to": "/body/iban", "from": "/iban" }
       ],
-      "resultMapping": []
+      "resultMapping": [
+        { "to": "/status", "from": "/status" },
+        { "to": "/reference", "from": "/reference" },
+        { "to": "/state", "from": "/state" },
+        { "to": "/usableAfterHours", "from": "/usable_after_hours" }
+      ]
     },
     {
       "actionId": "cards.freeze_card",
       "operation": "freezeCard",
       "argumentMapping": [{ "to": "/path/customerId", "from": "/customerId" }, { "to": "/path/card", "from": "/card" }],
-      "resultMapping": []
+      "resultMapping": [{ "to": "/status", "from": "/status" }, { "to": "/reference", "from": "/reference" }, { "to": "/state", "from": "/state" }]
     },
     {
       "actionId": "servicing.create_ticket",
       "operation": "openCase",
       "argumentMapping": [{ "to": "/path/customerId", "from": "/customerId" }, { "to": "/body/details", "from": "/details" }],
-      "resultMapping": []
+      "resultMapping": [
+        { "to": "/status", "from": "/status" },
+        { "to": "/reference", "from": "/reference" },
+        { "to": "/state", "from": "/state" },
+        { "to": "/answerInDays", "from": "/answer_in_days" }
+      ]
     }
   ]
 }

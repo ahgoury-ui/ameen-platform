@@ -325,7 +325,11 @@ for (const [name, open] of Object.entries(ADAPTERS)) {
     const token = tokenOf(await w.request(refund('30.00')));
     const answers = await Promise.all([w.confirm(token, {}, one), w.confirm(token, { turnId: 'turn-3' }, two)]);
     assert.equal(writes(), 1, JSON.stringify(answers));
-    assert.equal(answers.filter((outcome) => outcome.status === 'executed').length, 1);
+    // Which of the two the slower node gets depends on how far the faster one is: `conflict` while it runs, its outcome once it has ended.
+    const carried = answers.filter((outcome) => outcome.status === 'executed');
+    assert.ok(carried.length >= 1, JSON.stringify(answers));
+    assert.equal(new Set(carried.map((outcome) => outcome.receiptId)).size, 1, 'one execution, one receipt');
+    for (const outcome of answers) assert.ok(outcome.status === 'executed' || codeOf(outcome) === 'conflict', JSON.stringify(outcome));
     // Afterwards either node tells what happened, and neither runs it again.
     const [again, other] = [await w.confirm(token, {}, two), await w.confirm(token, {}, one)];
     assert.deepEqual([again.status, other.status], ['executed', 'executed']);
@@ -335,7 +339,12 @@ for (const [name, open] of Object.entries(ADAPTERS)) {
     const same = { actionId: 'orders.hold', idempotencyKey: 'both-nodes' };
     const outcomes = await Promise.all([w.request(same, one), w.request(same, two)]);
     assert.equal(writes(), 2, JSON.stringify(outcomes));
-    assert.equal(outcomes.filter((outcome) => outcome.status === 'executed').length, 1);
+    // One node carried it out. The other either found it still running (`conflict`) or, when the first had already
+    // ended, was given the first outcome again: the same receipt, not a second execution.
+    const executed = outcomes.filter((outcome) => outcome.status === 'executed');
+    assert.ok(executed.length >= 1, JSON.stringify(outcomes));
+    assert.equal(new Set(executed.map((outcome) => outcome.receiptId)).size, 1, 'one execution, one receipt');
+    for (const outcome of outcomes) assert.ok(outcome.status === 'executed' || codeOf(outcome) === 'conflict', JSON.stringify(outcome));
     assert.deepEqual((await w.request(same, two)).status, 'executed');
     assert.equal(writes(), 2);
     assert.deepEqual((await one.trust.ledger.verify(tenantScope(SHOP))).findings, []);

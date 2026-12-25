@@ -167,6 +167,8 @@ export type ContractShapes = [
     >
   >,
   Expect<Equal<ActionDef['access'], 'read' | 'write'>>,
+  // The one thing a slot can be bound to: the authenticated customer. The action gateway sets it; a model never does.
+  Expect<Equal<ActionDef['slots'][number]['bind'], 'customer.id' | undefined>>,
   Expect<Equal<RequiredKeys<ActionBinding>, 'actionId' | 'version' | 'source' | 'target' | 'argumentMapping' | 'resultMapping' | 'approval' | 'secrets'>>,
   Expect<Equal<ActionBinding['secrets'], Readonly<Record<string, SecretRef>>>>,
   Expect<Equal<ModelRequest['task'], (typeof MODEL_TASK_CLASSES)[number]>>,

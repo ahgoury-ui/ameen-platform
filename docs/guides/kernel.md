@@ -4,7 +4,7 @@
 
 ## Errors
 
-Throw `new PlatformError(ErrorCodes.X, 'internal detail', { cause, details })`. Only `error.toPublic()` (`{ code, message, retryable }`) may reach a client; the message is fixed wording per code. `JSON.stringify` of an error gives the public form. Wrap unknown failures with `toPlatformError`. The codes are a stored contract and are pinned by a test.
+Throw `new PlatformError(ErrorCodes.X, 'internal detail', { cause, details })`. Only `error.toPublic()` (`{ code, message, retryable }`) may reach a client; the message is fixed wording per code. `JSON.stringify` of an error gives the public form. Wrap unknown failures with `toPlatformError`. The codes are a stored contract and are pinned by a test. `outcome_unknown` is for something that changes data and ended without anyone saying whether it took effect: it is not retryable and its wording tells the caller to check first.
 
 ## Tenant scope
 
@@ -31,7 +31,7 @@ await withTenant(tenant, async () => {
 | `TurnRequest`, `TurnResponse`, `TurnEvent` | One message in and its answer: customer, principal, session, channel, locale, UI payloads, citations, disclosure, confirmation |
 | `Principal`, `DelegatedCredential` | The authenticated caller, with a token that can be exchanged so a downstream call runs as them; tokens are `SecretValue`s |
 | `UiPayload` | A registered component with props, a text fallback and actions |
-| `ActionDef` | An action: slots, read or write, risk tier, `minStrategyLevel` (floor) and `maxAutonomy` (ceiling), masking, data classification |
+| `ActionDef` | An action: slots, read or write, risk tier, `minStrategyLevel` (floor) and `maxAutonomy` (ceiling), masking, data classification. A slot with `bind: 'customer.id'` names whose data the action touches: the action gateway sets it from the authenticated customer |
 | `ActionBinding` | How an action runs for a tenant: executor target, mappings, approval, secrets by reference |
 | `PolicyDecision`, `PolicyRequest` | allow, deny, confirm, step_up or escalate, with policy version and reasons |
 | `ReceiptBody`, `Receipt` | The signed record of a request for an action. `stage` names the step that settled it; action, policy and execution data are present exactly when that step was reached. Past a `confirm` decision the confirmation proof is required; an answer whose token matches nothing is a `token` receipt with only the token's digest |

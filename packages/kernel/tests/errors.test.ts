@@ -27,6 +27,7 @@ const PINNED = {
   RATE_LIMITED: 'rate_limited',
   TIMEOUT: 'timeout',
   UNAVAILABLE: 'unavailable',
+  OUTCOME_UNKNOWN: 'outcome_unknown',
   INTERNAL: 'internal',
 };
 

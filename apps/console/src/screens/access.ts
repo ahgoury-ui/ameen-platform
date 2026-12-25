@@ -20,9 +20,9 @@ export const accessScreens: readonly Screen[] = [
         actions: [
           {
             id: 'web', method: 'PUT', path: '/tenant/web', title: 'a.setChannel', hint: 'h.setChannel',
-            fields: [{ name: 'origins', label: 'l.sites', kind: 'lines', hint: 'h.sites', from: 'web.origins', optional: true }, { name: 'timeZone', label: 'l.timeZone', kind: 'text', from: 'web.timeZone', optional: true }, { name: 'limits', label: 'l.limits', kind: 'json', hint: 'h.channelLimits', from: 'web.limits', start: '{}' }],
+            fields: [{ name: 'origins', label: 'l.sites', kind: 'lines', hint: 'h.sites', from: 'web.origins', optional: true }, { name: 'timeZone', label: 'l.timeZone', kind: 'text', from: 'web.timeZone', optional: true }, { name: 'limits', label: 'l.limits', kind: 'json', hint: 'h.channelLimits', from: 'web.limits', start: '{}' }, { name: 'brandName', label: 'c.brandName', kind: 'text', hint: 'c.brandHint', from: 'web.brand.name', optional: true }, { name: 'brandColor', label: 'c.brandColor', kind: 'text', from: 'web.brand.color', optional: true }],
             fixed: { version: '$versions.web' },
-            body: ({ origins, timeZone, limits, version }) => ({ version: version ?? 0, settings: { origins: origins ?? [], limits: limits ?? {}, ...(timeZone === undefined ? {} : { timeZone }) } }),
+            body: ({ origins, timeZone, limits, version, brandName, brandColor }) => ({ version: version ?? 0, settings: { origins: origins ?? [], limits: limits ?? {}, ...(timeZone === undefined ? {} : { timeZone }), ...(brandName === undefined && brandColor === undefined ? {} : { brand: { name: brandName ?? '', ...(brandColor === undefined ? {} : { color: brandColor }) } }) } }),
           },
           { id: 'access', method: 'PUT', path: '/tenant/access', title: 'a.setAccess', hint: 'h.setAccess', fixed: { version: '$versions.access' }, fields: [{ name: 'anonymousCustomers', label: 'l.anonymous', kind: 'flag', from: 'access.anonymousCustomers' }] },
         ],

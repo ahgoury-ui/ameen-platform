@@ -1,9 +1,10 @@
 /** Arabic. */
 import type { Texts } from './en.js';
 import { arActions } from './ar-actions.js';
+import { arConnect } from './ar-connect.js';
 
 export const ar: Texts = {
-  ...arActions,
+  ...arActions, ...arConnect,
   'u.console': 'لوحة الإدارة', 'u.skip': 'انتقل إلى المحتوى', 'u.menu': 'الأقسام', 'u.signedInAs': 'تم الدخول باسم', 'u.signOut': 'تسجيل الخروج', 'u.language': 'اللغة',
   'u.signIn': 'تسجيل الدخول', 'u.signInWith': 'الدخول عبر', 'u.signInIntro': 'تنتقل إلى صفحة الدخول الخاصة بمؤسستك ثم تعود إلى هنا.', 'u.signInFailed': 'لم يكتمل تسجيل الدخول. حاول مرة أخرى، وإن تكرر ذلك فاسأل المسؤول عن الدخول.', 'u.noSignIn': 'لم يُعدّ دخول للموظفين على هذا العنوان.', 'u.ended': 'انتهت جلستك. سجّل الدخول مرة أخرى للمتابعة.',
   'u.ofPlatform': 'مشغّل المنصة', 'u.readOnly': 'للاطلاع فقط', 'u.readOnlyNote': 'يمكنك الاطلاع على كل ما يظهر هنا ولا يمكنك تغيير شيء. وكل ما يدل على عميل محجوب.', 'u.nothingForYou': 'لا يوجد هنا ما يخص دورك. اسأل من يمنح الأدوار في مؤسستك.',

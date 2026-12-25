@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { at, type Action, type Block, type FactsBlock, type Json, type ListBlock, type Row } from '../definition.js';
 import type { Typed } from '../form.js';
 import { isEnded, useAround } from './context.js';
+import { WizardView } from './connect/WizardView.js';
 import { FieldInput } from './FieldInput.js';
 import { Panel, Problem, Value } from './parts.js';
 
@@ -119,17 +120,18 @@ export function BlockBody({ block, loaded, asked, onAsk, onChoose }: { readonly 
   const stale = loaded.at === 'ready' && loaded.stale === true;
   // What can be done with facts begins with them: before they are there, or when they could not be read, a form would be empty and what it sends too.
   const usable = block.kind !== 'facts' || (own !== undefined && !stale);
-  const tools = (block.actions ?? []).length === 0 || (block.kind === 'facts' && own === undefined) ? undefined : (
+  const tools = block.kind === 'wizard' || (block.actions ?? []).length === 0 || (block.kind === 'facts' && own === undefined) ? undefined : (
     <div className="tools">{(block.actions ?? []).map((action) => <button key={action.id} type="button" className={action.grave ? 'grave' : undefined} aria-disabled={!usable} onClick={() => (usable ? onChoose(action, block.kind === 'facts' ? own : undefined) : undefined)}>{texts[action.title]}</button>)}</div>
   );
   return (
     <Panel title={texts[block.title]} hint={block.hint === undefined ? undefined : texts[block.hint]} tools={tools}>
       {block.kind !== 'ask' && access.isRecorded(block.read) && <p className="hint recorded">{texts['u.recorded']}</p>}
       {block.kind === 'list' && <Filters block={block} asked={asked} onAsk={onAsk} />}
-      {block.kind !== 'ask' && (loaded.at === 'loading' || stale) && <p>{texts['u.loading']}</p>}
+      {block.kind !== 'ask' && (loaded.at === 'loading' || (stale && block.kind !== 'wizard')) && <p>{texts['u.loading']}</p>}
       {loaded.at === 'failed' && <Problem error={loaded.problem} />}
       {answer !== undefined && block.kind === 'list' && <ListView block={block} answer={answer} asked={asked} onAsk={onAsk} onChoose={stale ? undefined : onChoose} />}
       {answer !== undefined && block.kind === 'facts' && <FactsView block={block} answer={answer} />}
+      {answer !== undefined && block.kind === 'wizard' && <WizardView block={block} answer={answer} onAgain={() => onAsk({ typed: {} })} />}
     </Panel>
   );
 }

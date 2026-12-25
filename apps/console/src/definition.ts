@@ -94,7 +94,13 @@ export interface AskBlock extends Base {
   readonly kind: 'ask';
   readonly actions: readonly Action[];
 }
-export type Block = ListBlock | FactsBlock | AskBlock;
+/** Several steps over one thing that is worked on for a while, with a view of its own. Its actions are what that view may ask for. */
+export interface WizardBlock extends Base {
+  readonly kind: 'wizard';
+  readonly read: Read;
+  readonly actions: readonly Action[];
+}
+export type Block = ListBlock | FactsBlock | AskBlock | WizardBlock;
 
 export type Group = 'watch' | 'serve' | 'content' | 'rules' | 'people' | 'access' | 'platform';
 export interface Screen {

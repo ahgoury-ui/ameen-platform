@@ -90,7 +90,8 @@ test('a form nobody changed changes nothing when it is sent, also about whoever 
   for (const [where, who, level] of [[SHOP, 'demo-admin', 'tenant'], [PLATFORM, 'demo-owner', 'platform']] as const) {
     const api = apiOf(world, where, who);
     for (const screen of SCREENS.filter((one) => one.level === level)) for (const block of screen.blocks) {
-      if (block.kind === 'ask') continue;
+      // The wizard is no dialog: connect-console.test.ts.
+      if (block.kind === 'ask' || block.kind === 'wizard') continue;
       const read = (): Promise<Json> => api.call(block.read.method, block.read.path, inputOf(block, { typed: {} }));
       for (const action of (block.kind === 'list' ? (block.rowActions ?? []) : (block.actions ?? [])).filter(({ method, path }) => method === 'PUT' && !path.endsWith('/switches'))) {
         const before = await read();

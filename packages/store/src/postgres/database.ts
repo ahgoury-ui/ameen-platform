@@ -33,8 +33,12 @@ export interface PostgresSettings {
 /** What a transaction may see: the rows of one tenant, or the platform's own tables. */
 type Reach = { readonly tenant: TenantId; readonly mark?: string } | 'platform';
 
-/** The settings last until the transaction ends, so the pool can give the connection to any tenant next. */
-const BEGIN_AS = `SELECT set_config('search_path', '${SCHEMA}', true), set_config('statement_timeout', $1, true),
+/**
+ * The settings last until the transaction ends, so the pool can give the connection to any tenant next.
+ * The limit on a statement counts from the next one on; the one on waiting for a lock holds from here,
+ * and so for the place that `ENTER_AS` waits for in this same statement.
+ */
+const BEGIN_AS = `SELECT set_config('search_path', '${SCHEMA}', true), set_config('statement_timeout', $1, true), set_config('lock_timeout', $1, true),
   set_config('idle_in_transaction_session_timeout', $1, true),
   set_config('app.tenant_id', $2, true), set_config('app.platform', $3, true), floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint AS now`;
 /** For one that writes rows of a tenant: also takes its place beside an erasure. See migration 0002. */

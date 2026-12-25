@@ -4,7 +4,7 @@ import { ErrorCodes } from '@ameen/kernel';
 import { refused, sampleTenant } from '../src/conformance/harness.js';
 import type { PostgresStore } from '../src/index.js';
 import { TABLES, clear, connect, letGo, query, waitFor, type TestDatabase } from './postgres-admin.js';
-import { a, fillBoth, openRaw, openStore, root } from './postgres-opened.js';
+import { a, b, fillBoth, openRaw, openStore, root } from './postgres-opened.js';
 
 const rowsOf = async (database: TestDatabase, tenant: string): Promise<number> => {
   const counts = await query<{ n: string }>(database.admin, TABLES.map((table) => `SELECT count(*) AS n FROM ameen.${table} WHERE tenant_id = '${tenant}'`).join(' UNION ALL '));
@@ -42,6 +42,25 @@ export function registerErasure(database: TestDatabase): void {
     await later;
     await erased;
     assert.deepEqual([await rowsOf(database, 'tenant-a'), await rowsOf(database, 'tenant-b')], [0, TABLES.length]);
+  });
+
+  alone('a write waits for its place beside an erasure no longer than a statement may take, and then waits no more', async () => {
+    const { storage } = openStore({ url: database.service, statementTimeoutMs: 500 });
+    await storage.kv.set(a, 'n', 'k', 1);
+    const holder = await connect(database.admin);
+    await holder.query('BEGIN');
+    await holder.query("SELECT pg_advisory_xact_lock(hashtextextended('ameen.tenant:tenant-a', 0))");
+    try {
+      const began = Date.now();
+      await refused(storage.kv.set(a, 'n', 'k', 2), ErrorCodes.UNAVAILABLE);
+      // The client itself gives up only two seconds after that, and leaves the server waiting.
+      assert.ok(Date.now() - began < 2000, String(Date.now() - began));
+      assert.deepEqual(await query(database.admin, 'SELECT 1 FROM pg_locks WHERE NOT granted'), []);
+      await storage.kv.set(b, 'n', 'k', 2);
+    } finally {
+      await letGo(holder);
+    }
+    await storage.kv.set(a, 'n', 'k', 3);
   });
 
   alone('many writers on two nodes while the tenant is erased leave no row and no host name behind', async () => {

@@ -140,7 +140,7 @@ export class Chat {
       const reply = question === undefined
         ? await client.chat(session, this.#locale, key, input, () => undefined)
         : await client.confirm(session, this.#locale, key, { question, accepted: kind === 'confirm' });
-      if (conversation === this.#conversation) this.#show(reply);
+      if (conversation === this.#conversation) this.#show(reply, () => void this.#turn(input, kind, key));
       return true;
     } catch (error) {
       // The same key again: if the first try did its work after all, this gets its answer.
@@ -159,7 +159,8 @@ export class Chat {
     return line;
   }
 
-  #show(reply: Reply): void {
+  /** `again` sends the same message once more, for an answer that says it could not be given yet. */
+  #show(reply: Reply, again: () => void): void {
     const { document } = this.#options;
     const tools = this.#tools();
     const drawn = reply.ui.map((payload) => ({ payload, card: drawCard(tools, payload, reply.text) }));
@@ -173,7 +174,12 @@ export class Chat {
       return address === undefined ? [] : [element(document, 'li', {}, [link(document, address, title ?? new URL(address).host, this.#texts.opensNew)])];
     });
     if (sources.length > 0) parts.push(element(document, 'section', { className: 'sources' }, [element(document, 'h3', { text: this.#texts.sources }), element(document, 'ul', {}, sources)]));
+    if (reply.error?.retryable) parts.push(this.#againButton(this.#texts.again, again));
     this.#line('theirs', parts);
+  }
+
+  #againButton(label: string, again: () => void): HTMLElement {
+    return buttonsOf({ ...this.#tools(), press: async () => (again(), true) }, [{ id: 'again', label, kind: 'reply' }]);
   }
 
   /** A confirmation whose card brought no buttons of its own is answered with its token. */
@@ -186,7 +192,7 @@ export class Chat {
         this.#work(1);
         try {
           const reply = await client.confirm(session, this.#locale, key, { token, accepted });
-          if (conversation === this.#conversation) this.#show(reply);
+          if (conversation === this.#conversation) this.#show(reply, () => void ask());
         } catch (error) {
           if (conversation === this.#conversation) this.#problem(error, () => void ask());
         } finally {
@@ -209,8 +215,7 @@ export class Chat {
     // A session that is over or is not this customer's cannot be asked again; a new one can.
     const over = failure?.code === 'not_found' || failure?.code === 'forbidden';
     if (over || (failure?.retryable ?? true)) {
-      const press = async (): Promise<boolean> => ((over ? void this.start(this.#locale) : again()), true);
-      parts.push(buttonsOf({ ...this.#tools(), press }, [{ id: 'again', label: over ? this.#texts.anew : this.#texts.again, kind: 'reply' }]));
+      parts.push(over ? this.#againButton(this.#texts.anew, () => void this.start(this.#locale)) : this.#againButton(this.#texts.again, again));
     }
     this.#line('theirs', parts).setAttribute('role', 'alert');
   }

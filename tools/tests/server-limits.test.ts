@@ -4,6 +4,7 @@ import { connect } from 'node:net';
 import { test } from 'node:test';
 import { tenantScope } from '@ameen/kernel';
 import { ENDPOINTS } from '../../packages/server/src/http/listener.js';
+import { BODY_STATUSES, ERROR_STATUSES } from '../../packages/server/src/http/reply.js';
 import { demoStaff } from '../lib/demo.mjs';
 import { SITE, key, worldOf } from './server-helpers.js';
 
@@ -73,6 +74,27 @@ test('failed sign-ins of one address are counted: after enough of them it is not
   assert.deepEqual([statuses.filter((status) => status === 401).length, statuses.at(-1)], [30, 429]);
   assert.equal((await world.ledger('demo-shop', 'identity.authentication.refused')).length, 30);
   assert.deepEqual((await world.ledger('demo-shop', 'server.limit.reached')).map(({ data }) => data['limit']), ['sign_in']);
+  // Everybody else behind this address goes on.
+  assert.equal((await world.call('demo-shop', '/v1/disclosure', { body: {}, token: world.token('demo-shop', 'cust-9') })).status, 200);
+  assert.equal((await world.call('demo-shop', '/v1/disclosure', { body: {} })).status, 200);
+});
+
+test('clients that vanish while they are let in leave nothing under way, and the stop is clean', async (t) => {
+  const world = await worldOf(t);
+  const token = world.token('demo-shop', 'cust-1');
+  for (let n = 0; n < 40; n += 1) {
+    const socket = connect(world.server.address.port, '127.0.0.1');
+    socket.on('error', () => undefined);
+    await new Promise((resolve) => socket.once('connect', resolve));
+    const [body, length] = n % 2 === 0 ? ['{"a"', 500] : ['{}', 2];
+    socket.write(`POST /v1/chat HTTP/1.1\r\nhost: demo-shop.localhost\r\nauthorization: Bearer ${token}\r\ncontent-type: application/json\r\ncontent-length: ${length}\r\n\r\n${body}`);
+    await new Promise((resolve) => setTimeout(resolve, n % 4));
+    socket.destroy();
+  }
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  await world.server.stop();
+  assert.deepEqual(world.log.find(({ event }) => event === 'server.stopping')?.fields['inFlight'], 0);
+  assert.equal(world.log.find(({ event }) => event === 'server.stopped')?.fields['clean'], true);
 });
 
 test('an error or a log line carries no token, no text of the customer and no stack trace', async (t) => {
@@ -99,6 +121,13 @@ test('the description of the API names the endpoints there are, and health needs
   const { json } = await world.call('nobody', '/openapi.json');
   const described = Object.entries(json.paths as Record<string, object>).flatMap(([path, methods]) => Object.keys(methods).map((method) => `${method.toUpperCase()} ${path}`));
   assert.deepEqual(described.sort(), [...ENDPOINTS, 'GET /livez', 'GET /readyz'].sort());
+  // Every status the server can answer with is described, and no other: 200, and what an error can become.
+  for (const endpoint of ENDPOINTS) {
+    const [method = '', path = ''] = endpoint.split(' ');
+    const documented = Object.keys(json.paths[path][method.toLowerCase()].responses).map(Number);
+    const possible = [200, ...ERROR_STATUSES.filter((status) => method !== 'GET' || !BODY_STATUSES.includes(status))];
+    assert.deepEqual(documented.sort(), possible.sort(), endpoint);
+  }
   assert.deepEqual([(await world.call('nobody', '/livez')).json, (await world.call('nobody', '/readyz')).json], [{ status: 'alive' }, { status: 'ready' }]);
 });
 

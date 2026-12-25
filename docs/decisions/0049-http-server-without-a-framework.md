@@ -15,3 +15,9 @@ Date: 2026-12-25. Work package: WP09.
 - `openapi.json` is written by hand and served; a test compares its paths with the endpoints.
 
 **Consequences.** No dependency is added. A need for middleware or many routes (the admin API, WP10) may bring `express` in; nothing here stands in the way.
+
+## Changed after the review of WP09
+
+- **Nothing that may have ended is listened to without looking first.** A client can be gone before its body is read, because the way in waits for the store. The reader looks whether the request is already destroyed, and treats a close before the end as a failure. Otherwise the request would hold its place on the node for ever.
+- **A body has ten seconds to arrive** (408), well below the 30 seconds of `node:http` for a whole request.
+- **Statuses.** `openapi.json` lists every status a request can be answered with. The codes the server can send are one list in `http/reply.ts`, which the compiler holds it to; a test compares the document with that list, and every answer in the server's tests with the document.

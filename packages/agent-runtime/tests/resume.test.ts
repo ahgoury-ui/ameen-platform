@@ -118,3 +118,20 @@ test('what a turn read is not kept past its end: its record holds how it was han
   assert.equal(audits(h, 'runtime.turn.completed').length, 1);
   assert.deepEqual(h.storage.jobsQueued.map((job) => job['turnId']), [told.response.turnId]);
 });
+
+test('a message sent again just when its turn ends gets that answer, and is not run as a second turn', async () => {
+  let answer = (): void => undefined;
+  let asked = (): void => undefined;
+  const [answered, reached] = [new Promise<void>((resolve) => (answer = resolve)), new Promise<void>((resolve) => (asked = resolve))];
+  const h = harness({ outcome: async (_request, first) => (asked(), await answered, first()) });
+  const say = 'where is order ab-1001';
+  const running = h.tell(say, { idempotencyKey: 'm-1' });
+  await reached;
+  // The second delivery looks for the last time while the turn still runs. The turn ends, and its record is cut down, before it looks at the record.
+  const second = await h.tell(say, { idempotencyKey: 'm-1' }, h.node({ nodeId: 'node-2', limits: { busyRetries: 0 }, wait: async () => (answer(), void (await running)) }));
+  const first = await running;
+  assert.equal(first.response.status, 'answered');
+  assert.equal(second.response.turnId, first.response.turnId);
+  assert.equal(second.response.text, first.response.text);
+  assert.equal(h.requests.length, 1, 'nothing is done a second time');
+});

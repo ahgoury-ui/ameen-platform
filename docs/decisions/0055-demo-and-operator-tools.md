@@ -7,3 +7,8 @@ Date: 2026-12-25. Work package: WP09.
 - **What production refuses** is checked before anything is opened, and told in one message: a memory store, the mock model, missing signing key or pack keys, the development key, proxies that trust every address.
 - **Model routes** come from the file `MODEL_ROUTES`. `MODEL_ENDPOINT` and `MODEL_CREDENTIAL_REF` are refused rather than ignored. `TELEMETRY_EXPORTER=otlp` is refused until there is an exporter (WP15).
 - **The signing key** is a JSON list of private keys, newest first, made by `tools/make-signing-key.mjs`. Without one a development server makes a key at start and says so.
+
+## Changed after the review of WP09
+
+- **Production must say which proxies stand in front**: addresses, or `none`. Unset was a silent choice that makes every client one address behind a proxy. `none` together with addresses is refused everywhere.
+- `tools/serve.mjs` writes `process.loading` before it loads anything else, and has a deadline for the loading as well.

@@ -9,3 +9,10 @@ Date: 2026-12-25. Work package: WP09.
 - **In front of the store** stands a gate in memory, per address and node, with at most 20 000 addresses. Addresses that ask for unknown hosts have a lower limit of 60 a minute.
 - A limit that is reached is recorded once per limit and minute by the node that notices, not once per request.
 - A tenant may set its limits lower than the deployment's, not higher.
+
+## Changed after the review of WP09
+
+- **The limit on failed sign-ins answers only attempts that fail.** Many customers can share one address, and one of them must not lock out the rest. Over the limit a token is still checked: a valid one is served, a failing one gets 429 instead of 401 and writes no further record. Requests without a token are not touched.
+- **What checking costs past the limit is bounded.** At most four tokens per address and tenant are checked at once on a node and 256 wait; more get 503 with `retryable`. So a flood of bad tokens can still slow, and at worst turn away for a moment, signed-in customers of the same address at the same tenant, but nobody else.
+- **Each tenant has a share of the requests a node works on at once**: 250 of 1000 by default. Over it that tenant gets 503 with `retryable`, and the others go on. Four tenants together can still fill a node; an operator with many tenants sets the share lower.
+- The widget asks the site for a new token once when it gets 429 with a token, as it does with 401: an expired token looks the same to it.

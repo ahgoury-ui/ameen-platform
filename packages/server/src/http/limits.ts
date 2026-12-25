@@ -45,12 +45,46 @@ export class AddressGate {
   }
 }
 
+/**
+ * Lines of work, one per name: few at once, some waiting in turn, no more than that. A line exists
+ * only while it is used.
+ */
+export class Lines {
+  readonly #lines = new Map<string, { running: number; readonly waiting: (() => void)[] }>();
+  readonly #atOnce: number;
+  readonly #maxWaiting: number;
+  constructor(atOnce: number, maxWaiting: number) {
+    this.#atOnce = atOnce;
+    this.#maxWaiting = maxWaiting;
+  }
+
+  async run<T>(name: string, work: () => Promise<T>): Promise<T> {
+    const line = this.#lines.get(name) ?? { running: 0, waiting: [] };
+    this.#lines.set(name, line);
+    if (line.running < this.#atOnce) line.running += 1;
+    else {
+      if (line.waiting.length >= this.#maxWaiting) throw new HttpError(ErrorCodes.UNAVAILABLE, 503, 'line_full', 1);
+      await new Promise<void>((resolve) => void line.waiting.push(resolve));
+    }
+    try {
+      return await work();
+    } finally {
+      // Who waits longest takes over the place.
+      const next = line.waiting.shift();
+      if (next) next();
+      else if ((line.running -= 1) === 0) this.#lines.delete(name);
+    }
+  }
+}
+
 export interface RateLimits {
   /** Counts one request of a customer and of the tenant. Refuses with `rate_limited` above either limit. */
   take(scope: TenantScope, who: string, limits: { readonly tenantRequestsPerMinute: number; readonly customerRequestsPerMinute: number }): Promise<void>;
-  /** Refuses with `rate_limited` when this address failed to sign in to the tenant too often lately. */
-  checkSignIn(scope: TenantScope, address: string): Promise<void>;
+  /** Whether this address failed to sign in to the tenant too often lately. */
+  overSignIns(scope: TenantScope, address: string): Promise<boolean>;
   failedSignIn(scope: TenantScope, address: string): Promise<void>;
+  /** The answer to an attempt that fails above the limit. */
+  signInRefusal(): HttpError;
 }
 
 export interface RateLimitOptions {
@@ -85,10 +119,8 @@ export function createRateLimits(options: RateLimitOptions): RateLimits {
       await count(scope, 'customer', who, limits.customerRequestsPerMinute);
       await count(scope, 'tenant', '', limits.tenantRequestsPerMinute);
     },
-    async checkSignIn(scope, address) {
-      const failed = (await storage.kv.get<number>(scope, NAMESPACE, signInKey(address)))?.value ?? 0;
-      if (failed >= failedSignIns) throw refuse(secondsLeft(SIGN_IN_WINDOW));
-    },
+    overSignIns: async (scope, address) => ((await storage.kv.get<number>(scope, NAMESPACE, signInKey(address)))?.value ?? 0) >= failedSignIns,
+    signInRefusal: () => refuse(secondsLeft(SIGN_IN_WINDOW)),
     async failedSignIn(scope, address) {
       const failed = await storage.kv.increment(scope, NAMESPACE, signInKey(address), 1, { ttlMs: 2 * SIGN_IN_WINDOW });
       if (failed === failedSignIns) onLimit(scope, 'sign_in');

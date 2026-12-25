@@ -100,8 +100,8 @@ const config = loadConfig(configFromEnv(process.env));   // in server only
 | `ROLE` | `role`: `all`, `edge`, `worker` | `all` |
 | `APP_ENV` | `environment` | `development` |
 | `REGION` | `region` | none |
-| `HOST`, `PORT`, `SHUTDOWN_GRACE_MS` | `server.*` | `127.0.0.1`, `8080`, `25000` |
-| `TRUSTED_PROXIES` | `server.trustedProxies` (comma-separated addresses or CIDR ranges) | none |
+| `HOST`, `PORT`, `SHUTDOWN_GRACE_MS`, `START_TIMEOUT_MS` | `server.*` | `127.0.0.1`, `8080`, `25000`, `120000` |
+| `TRUSTED_PROXIES` | `server.trustedProxies` (comma-separated addresses or CIDR ranges, or the word `none`) | empty: no proxy is trusted; production must state it |
 | `WIDGET_DIR` | `server.widgetDirectory` | `./apps/widget/dist` |
 | `SETTINGS_PATH` | `server.settingsPath` ([operator's settings](server.md)) | none |
 | `STORE` | `store.kind`: `memory`, `sqlite`, `postgres` | `memory` |
@@ -116,6 +116,6 @@ const config = loadConfig(configFromEnv(process.env));   // in server only
 | `PACKS_DIR` | `packs.directory` | `./packs` |
 | `PACKS_TRUSTED_KEYS` | `packs.trustedKeysPath` (public keys whose signature on a pack is accepted) | none |
 | `TELEMETRY_EXPORTER`, `TELEMETRY_ENDPOINT`, `TELEMETRY_SERVICE_NAME`, `TELEMETRY_SAMPLE_RATIO`, `LOG_LEVEL` | `telemetry.*` | `none`, –, `ameen`, `1`, `info` |
-| `LIMIT_REQUEST_BYTES`, `LIMIT_RESULT_BYTES`, `LIMIT_TENANT_REQUESTS_PER_MINUTE`, `LIMIT_CUSTOMER_REQUESTS_PER_MINUTE`, `LIMIT_TURN_TIMEOUT_MS`, `LIMIT_MODEL_TIMEOUT_MS`, `LIMIT_ACTION_TIMEOUT_MS`, `LIMIT_MAX_TOOL_STEPS` | `limits.*` | `65536`, `262144`, `6000`, `60`, `60000`, `30000`, `15000`, `6` |
+| `LIMIT_REQUEST_BYTES`, `LIMIT_RESULT_BYTES`, `LIMIT_TENANT_REQUESTS_PER_MINUTE`, `LIMIT_CUSTOMER_REQUESTS_PER_MINUTE`, `LIMIT_REQUESTS_IN_FLIGHT`, `LIMIT_TENANT_REQUESTS_IN_FLIGHT`, `LIMIT_TURN_TIMEOUT_MS`, `LIMIT_MODEL_TIMEOUT_MS`, `LIMIT_ACTION_TIMEOUT_MS`, `LIMIT_MAX_TOOL_STEPS` | `limits.*` | `65536`, `262144`, `6000`, `60`, `1000`, `250`, `60000`, `30000`, `15000`, `6` |
 
 Other environment variables are ignored.

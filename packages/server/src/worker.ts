@@ -13,6 +13,8 @@ export interface WorkerOptions {
   readonly store: Pick<StoreAdapter, 'storage' | 'platform'>;
   readonly runtime: Pick<AgentRuntime, 'resume'>;
   readonly retention: Pick<Retention, 'handlePurgeJob'>;
+  /** Reads what a turn of the tenant needs and asks for without waiting, such as its time zone. No request has done so for a turn that is taken up. */
+  readonly prepare: (scope: TenantScope) => Promise<unknown>;
   readonly clock: Clock;
   readonly log: Log;
   readonly workerId: string;
@@ -33,12 +35,13 @@ export interface Worker {
 const RETRY_MS = 5000;
 
 /** Does one job in the flow of its tenant. What goes wrong is logged; the job is tried again. */
-function jobRunner({ store, runtime, retention, clock, log }: WorkerOptions): (leased: TenantJobLease) => Promise<void> {
+function jobRunner({ store, runtime, retention, prepare, clock, log }: WorkerOptions): (leased: TenantJobLease) => Promise<void> {
   const { jobs } = store.storage;
   const later = (): string => new Date(clock.now() + RETRY_MS).toISOString();
 
   async function resume(scope: TenantScope, job: LeasedJob): Promise<void> {
     const { sessionKey, turnId } = job.payload as unknown as ResumeJob;
+    await prepare(scope);
     const outcome = await runtime.resume(scope, { sessionKey, turnId });
     if (outcome === 'busy') return jobs.fail(scope, job, { error: 'busy', retryAt: later() });
     if (outcome === 'done') log('info', 'worker.turn.resumed', { tenant: scope.tenantId, turnId });

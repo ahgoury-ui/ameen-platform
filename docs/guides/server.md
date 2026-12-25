@@ -24,11 +24,15 @@ npm run e2e              # the same, as a script without a browser
 | `PACKS_TRUSTED_KEYS` | file with the public keys that sign packs |
 | `MODEL_PROVIDER`, `MODEL_ROUTES` | a provider, and the file that has it ([model gateway guide](model-gateway.md)) |
 | `SETTINGS_PATH` | the operator's settings, below |
-| `TRUSTED_PROXIES` | addresses of the proxies in front. Without it, forwarded headers are ignored and every client counts as the proxy |
+| `TRUSTED_PROXIES` | addresses or CIDR ranges of the proxies in front, or `none` if clients connect directly. Production does not start without it. With `none` behind a proxy, all clients count as one address |
 
 `ROLE`: `all` does everything; `edge` serves requests; `worker` runs jobs and serves only `/livez` and `/readyz`. At least one node must be `all` or `worker`.
 
 A deployment whose settings are unsafe or incomplete does not start, and says everything that is wrong at once.
+
+### If a start does not end
+
+The log begins with `process.loading` and `server.starting`; then one `server.start.stage` line as each stage begins, with the milliseconds since the start: `settings`, `store`, `signing_key`, `packs`, `models`, `switch`, `listener`. A start that takes longer than `START_TIMEOUT_MS` (two minutes) writes `server.start.timeout` with the stage it was in, and the process ends with 1. A stop signal during the start ends it at once, with 0.
 
 ### The operator's settings
 
@@ -69,7 +73,11 @@ Retention runs as jobs: schedule it per tenant with `schedulePurge` ([trust guid
 
 **Keys.** Choose a new `idempotencyKey` per message and keep it for every try. The same key with the same content gives the answer that was made and does nothing again.
 
-**Errors.** `{ error: { code, message, retryable } }`. A turn that ran answers 200, with `status` and perhaps an `error` in it. With `retryable`, send the same message with the same key again; respect `Retry-After`.
+**Errors.** `{ error: { code, message, retryable } }`. A turn that ran answers 200, with `status` and perhaps an `error` in it. With `retryable`, send the same message with the same key again; respect `Retry-After`. `/openapi.json` lists the statuses of each request.
+
+**Limits.** Beside the limits per minute, a node works on `LIMIT_REQUESTS_IN_FLIGHT` requests at once, of which one tenant gets at most `LIMIT_TENANT_REQUESTS_IN_FLIGHT`; what is over gets 503. A body must arrive within ten seconds, else 408.
+
+**Failed sign-ins.** After 30 failed tokens in ten minutes from one address at one tenant, further failing tokens from there get 429 in place of 401 and are not recorded one by one. Callers with a valid token and callers without one are served as before; a valid token may wait briefly while others from its address are checked.
 
 ## The widget
 
@@ -86,15 +94,19 @@ ameenChat.signOut();   // when the person signs out; a new conversation begins
 
 The site's own server makes the token, with an issuer the tenant registered. `ameenChat.open()` and `.close()` do what they say. A site with a content security policy allows the chat host in `script-src` and `frame-src`.
 
+When the service is busy the widget tries three times by itself. Then it says so and shows "Try again", which sends the same message, or the same yes or no, with the same key.
+
 The widget is built by `npm run typecheck` into `apps/widget/dist` (`WIDGET_DIR`).
 
 ## Stopping and restarting
 
 Send `SIGTERM`. The node says it is not ready, finishes the turns it runs for up to `SHUTDOWN_GRACE_MS`, and exits with 0. Restart one node at a time and wait for `/readyz`. Give the process longer than the grace time plus some seconds before it is killed. Keep the clocks of the nodes together.
 
+A node that is killed leaves its turns to the others. They can take a turn up when its lease ends, which is at most two minutes later with the default `LIMIT_TURN_TIMEOUT_MS`, and never sooner; until then a repeated message gets `retryable`. If an outside system had been asked already and it is not known whether it acted, the customer is told that the outcome is not known, and it is not asked again.
+
 ## Watching
 
-Logs are JSON lines on stderr, with codes and ids and without personal data. `server.alert` (error) means that a record could not be kept: `unreportedLedgerRefusals`, `damagedLedgers`, `failedCheckpoints`, and records dropped or not written. Look into each. `trust.ledger.damaged` names a ledger whose tenant is refused until it is restored.
+Logs are JSON lines on stderr, with codes and ids and without personal data. `server.alert` (error) means that a record could not be kept: `unreportedLedgerRefusals`, `damagedLedgers`, `failedCheckpoints`, and records dropped or not written. Look into each. `server.start.timeout` is a start that did not end, and `store.close.late` a database that did not let go at the stop. `trust.ledger.damaged` names a ledger whose tenant is refused until it is restored.
 
 ## Known limits
 

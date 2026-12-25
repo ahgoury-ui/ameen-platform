@@ -5,8 +5,18 @@
  * It is refused in production.
  */
 import { parseArgs } from 'node:util';
-import { configFromEnv } from '@ameen/kernel';
-import { runServer } from '@ameen/server';
+
+// Loading the platform is the first thing that can stall. It is announced before it begins, and has the time a start may take.
+const loadWithinMs = Number(process.env['START_TIMEOUT_MS']) || 120_000;
+/** @param {string} level @param {string} event */
+const say = (level, event) => console.error(JSON.stringify({ at: new Date().toISOString(), level, service: process.env['TELEMETRY_SERVICE_NAME'] ?? 'ameen', event, pid: process.pid }));
+if ((process.env['LOG_LEVEL'] ?? 'info') === 'info' || process.env['LOG_LEVEL'] === 'debug') say('info', 'process.loading');
+const loading = setTimeout(() => {
+  say('error', 'process.load.timeout');
+  process.exit(1);
+}, loadWithinMs);
+const { configFromEnv } = await import('@ameen/kernel');
+const { runServer } = await import('@ameen/server');
 
 const { values } = parseArgs({ options: { demo: { type: 'boolean', default: false }, 'site-port': { type: 'string', default: '8090' } } });
 const config = configFromEnv(process.env);
@@ -17,6 +27,7 @@ if (values.demo && process.env['APP_ENV'] === 'production') {
 // The hooks of the packs: built, or as source where the whole process runs from source.
 const hooks = process.execArgv.includes('--conditions=ameen-source') ? '../packs/hooks.js' : '../dist/packs/hooks.js';
 const { PACK_HOOKS } = await import(hooks);
+clearTimeout(loading);
 
 await runServer({
   config,

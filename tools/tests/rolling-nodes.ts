@@ -43,6 +43,11 @@ export class Node {
     throw new Error(`a node was not ready in time: ${this.log.join('')}`);
   }
 
+  /** The requests under way at each stop, as the node itself reported them. */
+  underWayAtStops(): number[] {
+    return this.log.join('').split('\n').filter((line) => line.includes('"event":"server.stopping"')).map((line) => Number((JSON.parse(line) as { inFlight: number }).inFlight));
+  }
+
   /** Asks the process to stop, as a signal does, and returns its exit code. */
   async stop(): Promise<number | null> {
     const child = this.#child;
@@ -52,23 +57,51 @@ export class Node {
     return exited;
   }
 
-  kill(): void {
-    this.#child?.kill('SIGKILL');
+  /** Ends the process where it stands: nothing is finished, nothing is given back. */
+  async kill(): Promise<void> {
+    const child = this.#child;
+    if (!child || child.exitCode !== null || child.signalCode !== null) return;
+    const exited = new Promise((resolve) => void child.once('exit', resolve));
+    child.kill('SIGKILL');
+    await exited;
   }
 }
 
 /** The shop's own system. It counts every cancellation it is asked for: twice for one order would be a customer's order cancelled twice. */
-export async function startShop(): Promise<{ url: string; cancelled: Map<string, number>; close: () => void }> {
+export interface Shop {
+  readonly url: string;
+  readonly cancelled: Map<string, number>;
+  /** From now on requests arrive and are not answered, until `release`. */
+  hold(): void;
+  release(): void;
+  /** How many wait for an answer now. */
+  held(): number;
+  close(): void;
+}
+
+export async function startShop(): Promise<Shop> {
   const cancelled = new Map<string, number>();
+  let holding = false;
+  const waiting: (() => void)[] = [];
   const server: Server = createServer((request, response) => {
     const [, customer = '', order = ''] = /^\/customers\/([^/]+)\/orders(?:\/([^/]+)\/cancel)?$/.exec(request.url ?? '') ?? [];
     if (order !== '') cancelled.set(order, (cancelled.get(order) ?? 0) + 1);
     const body = order === '' ? { orders: [{ order: orderOf(customer), state: 'packed' }] } : { status: 'cancelled', refund: 'to the card used' };
     request.resume();
-    setTimeout(() => response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(body)), 20 + Math.random() * 80);
+    const answer = (): void => void response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(body));
+    if (holding) waiting.push(answer);
+    else setTimeout(answer, 20 + Math.random() * 80);
   });
   await new Promise<void>((resolve) => void server.listen(0, HOST, resolve));
-  return { url: `http://${HOST}:${(server.address() as AddressInfo).port}`, cancelled, close: () => (server.closeAllConnections(), server.close()) };
+  return { url: `http://${HOST}:${(server.address() as AddressInfo).port}`, cancelled,
+    hold: () => void (holding = true),
+    release: () => {
+      holding = false;
+      for (const answer of waiting.splice(0)) answer();
+    },
+    held: () => waiting.length,
+    close: () => (server.closeAllConnections(), server.close()),
+  };
 }
 
 /** The one order of each customer: `cust-7` has `DS-10007`. */
@@ -94,10 +127,10 @@ export class Client {
     this.#tenant = options.tenant;
   }
 
-  /** Sends one request until it is answered, each try to the next node, as a load balancer and the widget do together. */
+  /** Sends one request until it is answered, and gives up after five minutes: a turn whose node died is held for two. Each try goes to the next node, as a load balancer and the widget do together. */
   async #ask(path: string, body: object): Promise<Answer['json']> {
     let last = '';
-    for (const deadline = Date.now() + 120_000; Date.now() < deadline; this.retries += 1) {
+    for (const deadline = Date.now() + 300_000; Date.now() < deadline; this.retries += 1) {
       const port = this.#ports[(this.#next += 1) % this.#ports.length] ?? 0;
       const answer = await send({ host: HOST, port }, `${this.#tenant}.localhost`, path, { token: this.#token, body, timeoutMs: 90_000 }).catch((error: Error) => error);
       const error = answer instanceof Error ? undefined : answer.json?.error;
@@ -133,8 +166,13 @@ export class Client {
     return String(reply.ui[0].actions[0].value.question);
   }
 
+  /** Says yes and returns whatever came of it. */
+  answer(question: string): Promise<Answer['json']> {
+    return this.#turn('/v1/chat/confirm', { question, accepted: true });
+  }
+
   async confirm(question: string): Promise<void> {
-    const reply = await this.#turn('/v1/chat/confirm', { question, accepted: true });
+    const reply = await this.answer(question);
     assert.ok(reply.status === 'answered' && /cancelled/.test(reply.text), `${this.customer}: ${JSON.stringify(reply)}`);
   }
 }

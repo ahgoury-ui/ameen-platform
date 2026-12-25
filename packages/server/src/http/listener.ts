@@ -22,6 +22,10 @@ export interface ListenerOptions {
   readonly ready: () => Promise<boolean>;
   /** Requests that may be under way at once. */
   readonly maxInFlight: number;
+  /** Of these, the most that one tenant may have. */
+  readonly maxPerTenant: number;
+  /** How long a body may take to arrive. Default 10 seconds. */
+  readonly bodyMs?: number;
 }
 
 export interface Listener {
@@ -42,9 +46,11 @@ export const ENDPOINTS = Object.freeze(['POST /v1/chat', 'POST /v1/chat/stream',
 const PREFLIGHT: Headers = { 'access-control-allow-methods': 'GET, POST', 'access-control-allow-headers': 'authorization, content-type', 'access-control-max-age': '600' };
 const VARY: Headers = { vary: 'Origin' };
 
-function endpointsOf({ api, streams, channel, log }: ListenerOptions): Readonly<Record<(typeof ENDPOINTS)[number], Endpoint>> {
+const BODY_MS = 10_000;
+
+function endpointsOf({ api, streams, channel, log, bodyMs = BODY_MS }: ListenerOptions): Readonly<Record<(typeof ENDPOINTS)[number], Endpoint>> {
   const json = (run: (visit: Visit, body: unknown) => Promise<unknown>): Endpoint => async (visit, request, response) => {
-    const body = await readJson(request, visit.limits.requestBytes);
+    const body = await readJson(request, visit.limits.requestBytes, bodyMs);
     sendJson(response, 200, await run(visit, body), { ...visit.cors, ...VARY });
   };
   return {
@@ -54,7 +60,7 @@ function endpointsOf({ api, streams, channel, log }: ListenerOptions): Readonly<
     'POST /v1/consent': json(api.consentChange),
     'GET /v1/consent': async (visit, _request, response, url) => sendJson(response, 200, await api.consentStatus(visit, url.searchParams), { ...visit.cors, ...VARY }),
     'POST /v1/chat/stream': async (visit, request, response) => {
-      const events = await api.stream(visit, await readJson(request, visit.limits.requestBytes));
+      const events = await api.stream(visit, await readJson(request, visit.limits.requestBytes, bodyMs));
       await streams.send(response, { channel, scope: visit.scope, events, headers: { ...visit.cors, ...VARY }, onError: (error) => log('error', 'http.stream.failed', errorFields(error)) });
     },
   };
@@ -66,6 +72,8 @@ class Requests implements Listener {
   #accepting = true;
   #ready = true;
   #running = 0;
+  /** Requests under way, by tenant. A tenant without any is not in it. */
+  readonly #perTenant = new Map<string, number>();
   #waiters: (() => void)[] = [];
 
   constructor(options: ListenerOptions) {
@@ -82,7 +90,7 @@ class Requests implements Listener {
     if (!url) return sendError(response, new HttpError(ErrorCodes.VALIDATION_FAILED, 400, 'bad_target'), requestId);
     if (this.#open(request, response, url)) return;
     this.#running += 1;
-    void this.#serve(request, response, url, requestId).finally(() => {
+    void this.#serve(request, response, url, requestId).catch(() => void response.destroy()).finally(() => {
       this.#running -= 1;
       if (this.#running === 0) for (const done of this.#waiters.splice(0)) done();
     });
@@ -142,8 +150,24 @@ class Requests implements Listener {
     }
     const endpoint = Object.hasOwn(this.#endpoints, `${method} ${url.pathname}`) ? this.#endpoints[`${method} ${url.pathname}` as (typeof ENDPOINTS)[number]] : undefined;
     if (!endpoint) throw new HttpError(ErrorCodes.VALIDATION_FAILED, 405, 'method_not_allowed');
-    const visit = await entrance.admit(request, arrival);
-    return withTenant(arrival.tenant, () => endpoint(visit, request, response, url));
+    return this.#withPlace(arrival.tenant.id, async () => {
+      const visit = await entrance.admit(request, arrival);
+      return withTenant(arrival.tenant, () => endpoint(visit, request, response, url));
+    });
+  }
+
+  /** One of the places a tenant has. When all are taken it waits outside, and the places of others stay free. */
+  async #withPlace(tenant: string, serve: () => Promise<void>): Promise<void> {
+    const taken = this.#perTenant.get(tenant) ?? 0;
+    if (taken >= this.#options.maxPerTenant) throw new HttpError(ErrorCodes.UNAVAILABLE, 503, 'tenant_busy', 1);
+    this.#perTenant.set(tenant, taken + 1);
+    try {
+      await serve();
+    } finally {
+      const left = (this.#perTenant.get(tenant) ?? 1) - 1;
+      if (left > 0) this.#perTenant.set(tenant, left);
+      else this.#perTenant.delete(tenant);
+    }
   }
 
   announceStop(): void {

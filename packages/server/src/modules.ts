@@ -30,6 +30,8 @@ export interface ModulesInput {
   readonly config: PlatformConfig;
   readonly settings: OperatorSettings;
   readonly environment: Readonly<Record<string, string | undefined>>;
+  /** Told what the start works on next. */
+  readonly onStage: (stage: string) => void;
   readonly hooks: HookModules;
   readonly clock: Clock;
   readonly log: Log;
@@ -177,10 +179,12 @@ function operatorSecrets(secrets: Secrets): Pick<SecretsPort, 'resolve'> {
 export async function createModules(input: ModulesInput): Promise<Modules> {
   const { config, settings, clock, log } = input;
   const secrets = openSecrets({ config, settings, environment: input.environment, fetcher: networkFetcher, clock });
+  input.onStage('store');
   const store = await openStore(input, secrets);
   try {
     await store.platform.ready(platformScope());
     const { storage, platform } = store;
+    input.onStage('signing_key');
     const signer = await signerOf(input, secrets);
     const failures: Failures = { checkpoints: 0, damagedLedgers: 0 };
     const trust = trustOf(input, store, signer, failures);
@@ -188,6 +192,7 @@ export async function createModules(input: ModulesInput): Promise<Modules> {
     const exchanger = createTokenExchanger({ outbound, secrets: operatorSecrets(secrets), services: settings.tokenServices, clock });
     const identity = createIdentity({ storage, platform, ledger: trust.ledger, clock, crypto: cryptoRegistry, keySetFetcher: createGuardedKeySetFetcher(outbound), reservedHosts: settings.reservedHosts, platformIssuers: settings.platformIssuers, exchangers: { 'token-service': exchanger } });
     const policy = createPolicy({ storage, ledger: trust.ledger, identity, clock });
+    input.onStage('packs');
     const packs = await loadPacks(input, trust, clock);
     // One time for the gateway, the overlays and the registry: an action whose pack names none has the same everywhere.
     const defaultTimeoutMs = config.limits.actionTimeoutMs;
@@ -199,6 +204,7 @@ export async function createModules(input: ModulesInput): Promise<Modules> {
       connectors: { outbound, postgres: createPgClientFactory() }, limits: { defaultTimeoutMs, maxResultBytes: config.limits.resultBytes }, secretSchemes: config.secrets.schemes,
     });
     for (const kind of gateway.changeKinds) policy.approvals.register(kind);
+    input.onStage('models');
     const models = await modelsOf(input, { store, trust, identity, secrets });
     const mode = createPlatformMode({ storage, ledger: trust.ledger, clock, log });
     const web = createWebSettings({ storage, ledger: trust.ledger, identity, clock, limits: config.limits });

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { connect as connectSocket, createServer, type AddressInfo, type Socket } from 'node:net';
 import { join } from 'node:path';
 import { after, afterEach, test } from 'node:test';
 import { ErrorCodes, platformScope, systemClock, tenantScope, type ChangeNotice } from '@ameen/kernel';
@@ -47,6 +48,39 @@ async function fillBoth(database: TestDatabase): Promise<void> {
 }
 
 function registerSecurity(database: TestDatabase): void {
+  test('a database whose line goes dead is given up on: a statement does not wait for ever', async () => {
+    const target = new URL(database.service);
+    // A line that carries everything until it is cut without a word, as when a machine or a network in between disappears.
+    let dead = false;
+    const sockets: Socket[] = [];
+    const line = createServer((near) => {
+      const far = connectSocket(Number(target.port || 5432), target.hostname);
+      sockets.push(near, far);
+      for (const socket of [near, far]) socket.on('error', () => undefined);
+      near.on('data', (part) => void (dead || far.write(part)));
+      far.on('data', (part) => void (dead || near.write(part)));
+    });
+    await new Promise<void>((resolve) => void line.listen(0, '127.0.0.1', resolve));
+    const through = new URL(database.service);
+    through.hostname = '127.0.0.1';
+    through.port = String((line.address() as AddressInfo).port);
+    const { storage } = openStore({ url: through.href, statementTimeoutMs: 500 });
+    try {
+      await storage.kv.set(a, 'line', 'k', 1);
+      dead = true;
+      const asked = Date.now();
+      const late = new Promise<string>((resolve) => void setTimeout(() => resolve('still waiting'), 8000).unref());
+      const outcome = await Promise.race([storage.kv.get(a, 'line', 'k').then(() => 'answered', (error: { code: string }) => error.code), late]);
+      assert.equal(outcome, 'unavailable');
+      assert.ok(Date.now() - asked < 6000);
+      dead = false;
+      assert.equal((await storage.kv.get<number>(a, 'line', 'k'))?.value, 1, 'the dead connection is not used again');
+    } finally {
+      for (const socket of sockets) socket.destroy();
+      line.close();
+    }
+  });
+
   test('row-level security alone: a query without a tenant filter returns the rows of the tenant that is set', async () => {
     await fillBoth(database);
     const raw = openRaw(database.service);

@@ -31,6 +31,8 @@ export interface ServerOptions {
   readonly environment?: Readonly<Record<string, string | undefined>>;
   readonly clock?: Clock;
   readonly log?: Log;
+  /** Told what the start works on next. */
+  readonly onStage?: (stage: string) => void;
   /** For tests, in place of the network. */
   readonly transport?: Transport;
 }
@@ -48,7 +50,8 @@ export interface PlatformServer {
 
 /** After `/readyz` says no, the balancer in front needs a moment to notice before connections are refused. */
 const NOTICE_MS = 500;
-const MAX_IN_FLIGHT = 1000;
+/** How long the store may take to close. A database that does not answer does not keep the process. */
+const CLOSE_MS = 15_000;
 const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 interface Parts {
@@ -79,16 +82,18 @@ async function listenerOf(modules: Modules, log: Log, refusals: Refusals, stream
   if (!assets.ready) log('warn', 'widget.not_built', { hint: 'npm run typecheck builds apps/widget' });
   const openapi = JSON.stringify(JSON.parse(await readFile(new URL('../openapi.json', import.meta.url), 'utf8')));
   const ready = (): Promise<boolean> => store.platform.ready(platformScope()).then(() => true);
-  return createListener({ entrance, api, assets, streams, channel, openapi, ids: createIdGenerator({ clock }), log, ready, maxInFlight: MAX_IN_FLIGHT });
+  return createListener({ entrance, api, assets, streams, channel, openapi, ids: createIdGenerator({ clock }), log, ready, maxInFlight: config.limits.requestsInFlight, maxPerTenant: config.limits.tenantRequestsInFlight });
 }
 
-function httpServer(listener: Listener, role: PlatformConfig['role']): Server {
+function httpServer(listener: Listener, { role, limits }: PlatformConfig): Server {
   const server = createServer({ requestTimeout: 30_000, headersTimeout: 15_000, keepAliveTimeout: 5000, maxHeaderSize: 32_768 }, (request, response) => {
     // A worker serves its health and nothing else.
     if (role === 'worker' && !['/livez', '/readyz'].includes(request.url ?? '')) return void response.writeHead(404).end();
     listener.handle(request, response);
   });
   server.maxConnections = 10_000;
+  // A connection on which nothing moves for longer than any turn takes is dropped, such as one of a client that does not read its answer.
+  server.setTimeout(limits.turnTimeoutMs + 60_000);
   return server;
 }
 
@@ -117,7 +122,8 @@ async function drain({ config, modules, log, listener, streams, monitor, worker,
   await monitor.stop();
   const written = (await Promise.all([modules.identity.settled(5000), modules.refusals.settled(5000)])).every(Boolean);
   if (!written) log('error', 'server.records.unwritten', {});
-  await modules.store.platform.close(platformScope()).catch((error: unknown) => log('error', 'store.close.failed', errorFields(error)));
+  const shut = modules.store.platform.close(platformScope()).then(() => true, (error: unknown) => (log('error', 'store.close.failed', errorFields(error)), true));
+  if (!(await Promise.race([shut, pause(CLOSE_MS).then(() => false)]))) log('error', 'store.close.late', {});
   log('info', 'server.stopped', { clean: ended });
 }
 
@@ -139,16 +145,24 @@ export async function startServer(options: ServerOptions): Promise<PlatformServe
   const { role, telemetry, server } = config;
   const log = options.log ?? createLog({ level: telemetry.logLevel, service: telemetry.serviceName, clock });
   const nodeId = createIdGenerator({ clock }).next('node');
-  const modules = await createModules({ config, settings: await settingsOf(config), environment: options.environment ?? {}, hooks: options.hooks ?? {}, clock, log, nodeId, ...(options.transport ? { transport: options.transport } : {}) });
+  const began = performance.now();
+  const onStage = (stage: string): void => {
+    options.onStage?.(stage);
+    log('info', 'server.start.stage', { stage, ms: Math.round(performance.now() - began) });
+  };
+  onStage('settings');
+  const modules = await createModules({ onStage, config, settings: await settingsOf(config), environment: options.environment ?? {}, hooks: options.hooks ?? {}, clock, log, nodeId, ...(options.transport ? { transport: options.transport } : {}) });
   try {
+    onStage('switch');
     await modules.mode.refresh();
+    onStage('listener');
     const refusals = createRefusals(modules.refusals, clock);
     const streams = createStreams();
     const listener = await listenerOf(modules, log, refusals, streams);
     const counters = (): Counters => countersOf(modules, refusals);
     const monitor = createMonitor({ counters, refresh: () => modules.mode.refresh(), log });
-    const worker = role === 'edge' ? undefined : createWorker({ store: modules.store, runtime: modules.runtime, retention: modules.trust.retention, clock, log, workerId: nodeId, leaseMs: 2 * config.limits.turnTimeoutMs + 60_000 });
-    const http = httpServer(listener, role);
+    const worker = role === 'edge' ? undefined : createWorker({ store: modules.store, runtime: modules.runtime, retention: modules.trust.retention, prepare: (scope) => modules.web.get(scope), clock, log, workerId: nodeId, leaseMs: 2 * config.limits.turnTimeoutMs + 60_000 });
+    const http = httpServer(listener, config);
     const port = await listen(http, server.host, server.port);
     monitor.start();
     worker?.start();

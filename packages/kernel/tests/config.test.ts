@@ -189,4 +189,13 @@ test('the settings of the server: proxies, widget, routes and secrets are read f
   const defaults = loadConfig({});
   assert.deepEqual([defaults.server.trustedProxies, defaults.server.widgetDirectory], [[], './apps/widget/dist'], 'no proxy is trusted unless it is named');
   assert.deepEqual(pathsOf({ server: { trustedProxies: ['*'] } }), ['server.trustedProxies[0]']);
+  assert.deepEqual(loadConfig(configFromEnv({ TRUSTED_PROXIES: 'none' })).server.trustedProxies, ['none']);
+});
+
+test('the deadline of a start and the requests a node works on at once are read from the environment and checked', () => {
+  const config = loadConfig(configFromEnv({ START_TIMEOUT_MS: '5000', LIMIT_REQUESTS_IN_FLIGHT: '40', LIMIT_TENANT_REQUESTS_IN_FLIGHT: '10' }));
+  assert.deepEqual([config.server.startTimeoutMs, config.limits.requestsInFlight, config.limits.tenantRequestsInFlight], [5000, 40, 10]);
+  const defaults = loadConfig({});
+  assert.deepEqual([defaults.server.startTimeoutMs, defaults.limits.requestsInFlight, defaults.limits.tenantRequestsInFlight], [120_000, 1000, 250]);
+  assert.deepEqual(pathsOf({ server: { startTimeoutMs: 0 }, limits: { tenantRequestsInFlight: 0 } }), ['server.startTimeoutMs', 'limits.tenantRequestsInFlight']);
 });

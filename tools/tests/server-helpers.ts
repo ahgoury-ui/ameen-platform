@@ -1,4 +1,5 @@
 /** A running server with demo tenants, for tests: the real process code on a memory store and a free port. */
+import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { TestContext } from 'node:test';
@@ -9,6 +10,7 @@ import { DEMO_TENANTS, createDemoSignIn, seedDemoTenant } from '../lib/demo.mjs'
 import { send, type Answer, type Call } from '../lib/http-client.mjs';
 
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const DESCRIBED = JSON.parse(readFileSync(join(ROOT, 'packages/server/openapi.json'), 'utf8')) as { paths: Record<string, Record<string, { responses: object }>> };
 export const SITE = 'https://www.demo-shop.example';
 
 export interface World {
@@ -38,7 +40,13 @@ export async function worldOf(t: TestContext, options: { readonly tenants?: read
   t.after(() => server.stop());
   const signIn = createDemoSignIn();
   for (const tenant of options.tenants ?? ['demo-shop']) await seedDemoTenant(server.modules, { tenant, pack: DEMO_TENANTS[tenant], signIn, origins: [SITE] });
-  const call = (tenant: string, path: string, one: Call = {}): Promise<Answer> => send(server.address, `${tenant}.localhost`, path, one);
+  const call = async (tenant: string, path: string, one: Call = {}): Promise<Answer> => {
+    const answer = await send(server.address, `${tenant}.localhost`, path, one);
+    // Whatever a test asks for, the description of the API must have named what came.
+    const described = DESCRIBED.paths[path.split('?', 1)[0] ?? '']?.[(one.method ?? (one.body === undefined ? 'GET' : 'POST')).toLowerCase()]?.responses;
+    if (described && !Object.hasOwn(described, String(answer.status))) throw new Error(`openapi.json does not describe ${answer.status} for ${path}`);
+    return answer;
+  };
   return {
     server, log, signIn, call,
     token: (tenant, customer) => signIn.token(tenant, customer),

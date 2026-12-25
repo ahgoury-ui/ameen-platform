@@ -5,11 +5,18 @@ import { HttpError } from './reply.js';
 
 const tooLarge = (): HttpError => new HttpError(ErrorCodes.VALIDATION_FAILED, 413, 'body_too_large');
 
-function read(request: IncomingMessage, limit: number): Promise<Buffer> {
+/** Reads what the client sends, for as long as it is there and `withinMs` at most. */
+function read(request: IncomingMessage, limit: number, withinMs: number): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const parts: Buffer[] = [];
     let size = 0;
     const failed = (): void => reject(new HttpError(ErrorCodes.VALIDATION_FAILED, 400, 'body_incomplete'));
+    // A client that left while it was let in: its events have been, and none will come any more.
+    if (request.destroyed) return failed();
+    const timer = setTimeout(() => {
+      request.pause();
+      reject(new HttpError(ErrorCodes.TIMEOUT, 408, 'body_too_slow'));
+    }, withinMs);
     request.on('data', (part: Buffer) => {
       size += part.byteLength;
       if (size <= limit) return void parts.push(part);
@@ -18,21 +25,26 @@ function read(request: IncomingMessage, limit: number): Promise<Buffer> {
       request.pause();
       reject(tooLarge());
     });
-    request.on('end', () => resolve(Buffer.concat(parts)));
+    request.on('end', () => {
+      clearTimeout(timer);
+      resolve(Buffer.concat(parts));
+    });
     request.on('error', failed);
+    // After the end this changes nothing. Without an end the body is lost, also when all of it had arrived.
     request.on('close', () => {
-      if (!request.complete) failed();
+      clearTimeout(timer);
+      failed();
     });
   });
 }
 
-export async function readJson(request: IncomingMessage, limit: number): Promise<unknown> {
+export async function readJson(request: IncomingMessage, limit: number, withinMs: number): Promise<unknown> {
   const type = request.headers['content-type'] ?? '';
   // Only JSON: a form of another site can send other types without asking the browser first.
   if (!/^application\/json(\s*;\s*charset=utf-8)?$/i.test(type)) throw new HttpError(ErrorCodes.VALIDATION_FAILED, 415, 'content_type');
   if (request.headers['content-encoding'] !== undefined) throw new HttpError(ErrorCodes.VALIDATION_FAILED, 415, 'content_encoding');
   if (Number(request.headers['content-length'] ?? 0) > limit) throw tooLarge();
-  const bytes = await read(request, limit);
+  const bytes = await read(request, limit, withinMs);
   try {
     return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)) as unknown;
   } catch {

@@ -37,7 +37,7 @@ await identity.authorize(scope, principal, 'config.propose');          // or 'ac
 | `{ kind: 'bearer', token }` | the tenant of the token's issuer, or the tenant a platform issuer's claim names (a platform token that names no tenant is refused everywhere) | what the issuer signs in: `staff`, `customer`, `external_agent` or `service` |
 | `{ kind: 'none' }` | the tenant the host is bound to | refused, unless the tenant set `access.anonymousCustomers`; then an anonymous customer |
 
-An invalid credential is `unauthenticated` and nothing else is tried. No credential and no bound host is `tenant_missing`. A valid credential at another tenant's host is `tenant_scope_violation`. A tenant that is not `active` does not resolve. All refusals look alike to the caller; the reason is in the ledger entry (`identity.tenant.refused`, `identity.authentication.refused`, `identity.access.denied`).
+An invalid credential is `unauthenticated` and nothing else is tried. No credential and no bound host is `tenant_missing`. A valid credential at another tenant's host is `tenant_scope_violation`. A tenant that is not `active` does not resolve. All refusals look alike to the caller; the reason is in the ledger entry (`identity.tenant.refused`, `identity.authentication.refused`, `identity.access.denied`). `authenticate(scope, credential, { unrecorded: true })` refuses in the same way without an entry; it is for a caller that limits failures and has already recorded that the limit was reached, as the server does.
 
 ## API keys
 

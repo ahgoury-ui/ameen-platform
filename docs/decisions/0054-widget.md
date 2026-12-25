@@ -10,3 +10,7 @@ Date: 2026-12-25. Work package: WP09.
 - **Retries.** A message has one key from its first try to its last (0053). A limit (429) is told to the customer and not waited for.
 
 **Limits.** The conversation ends when the page is left; nothing is kept in the browser. Names of values that come from a pack or a system are shown as they are named there, in English. Images are not shown.
+
+## Changed after the review of WP09
+
+- **After the last try there is a button.** "Try again" (`busy` three times, or any other answer with `retryable`) sends the same request with the same key: a message, or the yes or no to a question. It is there in English and Arabic.

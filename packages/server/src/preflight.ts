@@ -3,6 +3,7 @@
  * and not for customers is refused here, all of them in one message, before anything is opened.
  */
 import { ErrorCodes, PlatformError, type PlatformConfig } from '@ameen/kernel';
+import { NO_PROXIES } from './http/address.js';
 import type { GatewayConfig } from '@ameen/model-gateway';
 
 function refuse(problems: readonly string[]): void {
@@ -18,11 +19,13 @@ export function checkConfig(config: PlatformConfig): void {
   if (model.provider === 'mock' && model.routesPath !== undefined) problems.push('MODEL_ROUTES is set but MODEL_PROVIDER is mock');
   if (model.endpoint !== undefined || model.credentialRef !== undefined) problems.push('the endpoint and the credential of a model belong in the file of MODEL_ROUTES, not in MODEL_ENDPOINT or MODEL_CREDENTIAL_REF');
   if (store.kind === 'memory' && config.role !== 'all') problems.push('STORE=memory works for ROLE=all only: another process cannot see it');
+  if (server.trustedProxies.includes(NO_PROXIES) && server.trustedProxies.length > 1) problems.push('TRUSTED_PROXIES says none and names proxies');
   if (environment !== 'production') return refuse(problems);
   if (store.kind === 'memory') problems.push('STORE=memory loses everything at a restart; use postgres');
   if (model.provider === 'mock') problems.push('MODEL_PROVIDER=mock answers without a model');
   if (packs.trustedKeysPath === undefined) problems.push('PACKS_TRUSTED_KEYS must name the keys that sign packs; the development key is not accepted');
   if (trust.signingKeyRef === undefined) problems.push('SIGNING_KEY_REF is required');
+  if (server.trustedProxies.length === 0) problems.push('TRUSTED_PROXIES must say which proxies stand in front, or none: behind a proxy that is not named, every customer has its address');
   if (server.trustedProxies.some((range) => /\/0+$/.test(range))) problems.push('TRUSTED_PROXIES trusts every address');
   return refuse(problems);
 }

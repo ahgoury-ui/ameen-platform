@@ -155,6 +155,9 @@ class Engine implements AgentRuntime {
           if (earlier) return (await session.delivered(owner), earlier);
           // The earlier delivery left no record and holds nothing: its node stopped before the turn began. This delivery is the turn.
           const began = (await receivedOf(this.#options.storage.events, scope, owner)) !== undefined || (await session.read()).record.active?.turnId === owner;
+          // Or it ended since it was last looked for: then its record was cut down, and its answer, which is kept before that, is there.
+          const ended = began ? undefined : await session.result(owner);
+          if (ended) return (await session.delivered(owner), ended.response);
           if (began || !(await session.moveKey(request.idempotencyKey, owner, turnId))) return await this.#refusal(scope, request, turnId, startedAt, 'busy', { status: 'failed', text: say('busy', locale), code: ErrorCodes.UNAVAILABLE });
         }
       }

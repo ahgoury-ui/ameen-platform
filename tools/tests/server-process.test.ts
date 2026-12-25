@@ -123,6 +123,45 @@ test('a turn whose node died is taken up by the worker of another node, and its 
   giveUp(new Error('gone'));
 });
 
+test('a turn taken up by a node that never served the tenant reads a date in the tenant\'s zone', async (t) => {
+  const [directory, remove] = folder();
+  // A zone in which it is another day than in UTC now, whenever this runs.
+  const hour = new Date().getUTCHours();
+  const zone = hour >= 10 ? 'Pacific/Kiritimati' : 'Pacific/Pago_Pago';
+  const tomorrow = new Date(Date.now() + (hour >= 10 ? 14 : -11) * 3_600_000 + 24 * 3_600_000).toISOString().slice(0, 10);
+  let ahead = 0;
+  let giveUp: (error: Error) => void = () => undefined;
+  const asked: string[] = [];
+  const signer = JSON.stringify([cryptoRegistry.exportPrivateKey(cryptoRegistry.generateSigningKeyPair('ed25519', { kid: 'shared' }).privateKey)]);
+  const node = (role: string) => worldOf(t, {
+    tenants: [], config: { role, store: { kind: 'sqlite', path: join(directory, 'store.db') }, trust: { signingKeyRef: 'env:SIGNING_KEY' }, server: { shutdownGraceMs: 200 } },
+    server: { clock: { now: () => Date.now() + ahead }, environment: { SIGNING_KEY: signer }, transport: async (request) => {
+      asked.push(`${role} ${JSON.stringify(request)}`);
+      if (role === 'edge') return new Promise<never>((_resolve, reject) => (giveUp = reject));
+      return { status: 200, headers: { 'content-type': 'application/json' }, body: new TextEncoder().encode('{"currency":"AED","rooms":[{"room":"Garden","rate":500}]}') };
+    } },
+  });
+  const edge = await node('edge');
+  const people = await seedDemoTenant(edge.server.modules, { tenant: 'demo-hotel', pack: 'hospitality', signIn: edge.signIn });
+  await connectDemoTenant(edge.server.modules, { tenant: 'demo-hotel', pack: 'hospitality', location: 'https://93.184.215.14/api', people });
+  await edge.server.modules.web.set(tenantScope('demo-hotel'), { origins: [], timeZone: zone, limits: {} }, people.admin);
+  const token = edge.token('demo-hotel', 'cust-1');
+  const session = await edge.session('demo-hotel', token);
+  const lost = edge.say('demo-hotel', session, 'do you have a room available for 2 nights', { token });
+  assert.equal((await lost).json.status, 'needs_input');
+  const cut = edge.say('demo-hotel', session, 'tomorrow', { token }).then((answer) => answer.text, String);
+  for (let n = 0; n < 200 && asked.length === 0; n += 1) await pause(20);
+  assert.match(asked[0] ?? '', new RegExp(`edge .*arriveOn=${tomorrow}`), await Promise.race([cut, pause(10).then(() => 'still asked')]));
+  await edge.server.stop();
+  await cut;
+  ahead = 130_000;
+  const worker = await node('worker');
+  t.after(remove);
+  for (let n = 0; n < 100 && !worker.log.some(({ event }) => event === 'worker.turn.resumed'); n += 1) await pause(100);
+  assert.match(asked[1] ?? 'the worker did not get so far as to ask', new RegExp(`worker .*arriveOn=${tomorrow}`));
+  giveUp(new Error('gone'));
+});
+
 test('damage to a tenant\'s ledger is written to the platform\'s own ledger and to the log', async (t) => {
   const world = await worldOf(t);
   const { store, trust } = world.server.modules;
@@ -163,7 +202,7 @@ test('a server in production starts on its own keys only: the development key of
   const routes = file('routes.json', { providers: { main: { kind: 'openai-compatible', endpoint: 'https://model.example/v1', credentialRef: 'env:MODEL_KEY' } }, routes: [{ id: 'main', provider: 'main', model: 'some-model', tier: 'small', price: { input: '1', output: '1' } }], tasks: { classify: ['small'] } });
   const log: { event: string; fields: LogFields }[] = [];
   const start = (keys: unknown, environment: Record<string, string>) => startServer({
-    config: { environment: 'production', store: { kind: 'sqlite', path: join(directory, 'store.db') }, model: { provider: 'main', routesPath: routes }, trust: { signingKeyRef: 'env:SIGNING_KEY' }, packs: { directory: join(ROOT, 'packs'), trustedKeysPath: file('keys.json', keys) }, server: { port: 0 } },
+    config: { environment: 'production', store: { kind: 'sqlite', path: join(directory, 'store.db') }, model: { provider: 'main', routesPath: routes }, trust: { signingKeyRef: 'env:SIGNING_KEY' }, packs: { directory: join(ROOT, 'packs'), trustedKeysPath: file('keys.json', keys) }, server: { port: 0, trustedProxies: ['none'] } },
     hooks: PACK_HOOKS, environment, log: (_level, event, fields = {}) => void log.push({ event, fields }),
   });
   const environment = { SIGNING_KEY: JSON.stringify([cryptoRegistry.exportPrivateKey(signing.privateKey)]), MODEL_KEY: 'x' };

@@ -176,6 +176,34 @@ test('a refusal is not asked again, a limit is told, and trying again by hand ke
   assert.equal(asked[1]?.body['idempotencyKey'], asked[2]?.body['idempotencyKey']);
 });
 
+test('an answer that could not be given yet ends with a button that sends the same again', async () => {
+  const busy = () => reply({ status: 'failed', text: 'Still being worked on.', error: failure('unavailable', true).error });
+  const three = (make: () => Response) => [make(), make(), make()];
+  const summary = { component: 'confirmation', version: 1, props: { title: 'Pay' }, fallbackText: 'Pay' };
+  const card = { ...summary, actions: [{ id: 'confirm', label: 'Confirm', kind: 'confirm', value: { question: 'q-1' } }] };
+  for (const [locale, again, ask, yes] of [['en', 'Try again', reply({ ui: [card] }), 'Confirm'], ['ar', 'حاول مرة أخرى', reply({ confirmation: { token: 't-1', summary } }), 'تأكيد']] as const) {
+    const { page, write, asked } = await chatOf([...three(() => stream(['done', busy()])), stream(['done', ask]), ...three(() => json(busy())), json(reply({ text: 'Paid.' }))], { ...OPENED, locale });
+    await write('pay');
+    assert.match(page.textContent, /Still being worked on/);
+    page.button(again).click();
+    await tick();
+    assert.equal(new Set(asked.slice(1, 5).map(({ body }) => JSON.stringify(body))).size, 1, 'the same message, key and all');
+    page.button(yes).click();
+    await tick();
+    page.button(again).click();
+    await tick();
+    assert.match(page.textContent, /Paid\./);
+    assert.equal(new Set(asked.slice(5, 9).map(({ path, body }) => path + JSON.stringify(body))).size, 1, 'the same yes, key and all');
+    assert.equal(asked.length, 9);
+  }
+});
+
+test('a token that ran out is renewed also where its address may not fail any more', async () => {
+  const { client, asked } = serverOf([json(failure('rate_limited', true), 429), json(OPENED)], async (renew) => (renew ? 'new' : 'old'));
+  await client.open('en');
+  assert.deepEqual(asked.map(({ token }) => token), ['Bearer old', 'Bearer new']);
+});
+
 test('a token that ran out is renewed once', async () => {
   const renewals: boolean[] = [];
   const { client, asked } = serverOf([json(failure('unauthenticated', false), 401), json(OPENED), json(failure('unauthenticated', false), 401), json(failure('unauthenticated', false), 401)], async (renew) => (renewals.push(renew), renew ? 'new' : 'old'));

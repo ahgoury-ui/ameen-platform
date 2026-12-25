@@ -10,7 +10,7 @@ import { RESERVED_TENANT } from '../platform-log.js';
 import type { Refusals } from '../refusals.js';
 import { normaliseOrigin, type WebLimits, type WebSettings, type WebSettingsStore } from '../web-settings.js';
 import type { Addresses } from './address.js';
-import { AddressGate, type RateLimits } from './limits.js';
+import { AddressGate, Lines, type RateLimits } from './limits.js';
 import { HttpError, type Headers } from './reply.js';
 
 /** A request whose tenant is known. */
@@ -49,6 +49,9 @@ export interface Entrance {
 }
 
 const UNKNOWN_PER_MINUTE = 60;
+/** Tokens of an address above its limit of failed sign-ins: how many are checked at once, and how many may wait. */
+const CHECKED_AT_ONCE = 4;
+const CHECKS_WAITING = 256;
 const KNOWN_HOST_MS = 60_000;
 const MAX_KNOWN_HOSTS = 5000;
 
@@ -64,6 +67,7 @@ class Door implements Entrance {
   readonly #options: EntranceOptions;
   readonly #gate: AddressGate;
   readonly #strangers: AddressGate;
+  readonly #checks = new Lines(CHECKED_AT_ONCE, CHECKS_WAITING);
   /** Host names that led to a tenant lately. An address that asked for many unknown names can still use these. */
   readonly #known = new Map<string, number>();
 
@@ -121,17 +125,36 @@ class Door implements Entrance {
     return { address, receivedAt, tenant, scope, settings, limits: web.limitsOf(settings), cors };
   }
 
+  /**
+   * Who calls. The limit on failed sign-ins answers those who fail: many customers can share an
+   * address, so one who has a valid token, or none, is served whatever others there do. Above the
+   * limit a failure is not recorded any more, and few tokens of the address are checked at once.
+   */
+  async #signIn({ scope, address }: Arrival, credential: InboundCredential): Promise<Principal> {
+    const { identity, rates } = this.#options;
+    if (credential.kind === 'none') return identity.authenticate(scope, credential);
+    const failedWith = (error: unknown): boolean => isPlatformError(error) && error.code === ErrorCodes.UNAUTHENTICATED;
+    if (!(await rates.overSignIns(scope, address))) {
+      try {
+        return await identity.authenticate(scope, credential);
+      } catch (error) {
+        if (failedWith(error)) await rates.failedSignIn(scope, address);
+        throw error;
+      }
+    }
+    return this.#checks.run(`${scope.tenantId} ${address}`, async () => {
+      try {
+        return await identity.authenticate(scope, credential, { unrecorded: true });
+      } catch (error) {
+        throw failedWith(error) ? rates.signInRefusal() : error;
+      }
+    });
+  }
+
   async admit(request: IncomingMessage, arrival: Arrival): Promise<Visit> {
     const { identity, rates, refusals } = this.#options;
     const { scope, address, limits } = arrival;
-    await rates.checkSignIn(scope, address);
-    let principal: Principal;
-    try {
-      principal = await identity.authenticate(scope, credentialOf(request));
-    } catch (error) {
-      if (isPlatformError(error) && error.code === ErrorCodes.UNAUTHENTICATED) await rates.failedSignIn(scope, address);
-      throw error;
-    }
+    const principal = await this.#signIn(arrival, credentialOf(request));
     if (principal.kind !== 'customer') {
       refusals.note(scope, 'server.request.refused', address, { reason: 'not_a_customer', kind: principal.kind });
       throw new HttpError(ErrorCodes.FORBIDDEN, 403, 'not_a_customer');

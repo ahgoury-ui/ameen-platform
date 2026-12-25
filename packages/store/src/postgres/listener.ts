@@ -5,6 +5,7 @@ import { connectionConfig, loadDriver, translate } from './driver.js';
 export const CHANNEL = 'ameen_changes';
 const FIRST_RETRY_MS = 100;
 const LAST_RETRY_MS = 5_000;
+const LISTEN_WITHIN_MS = 10_000;
 
 /**
  * One connection that hears when any node appended something. PostgreSQL has no permissions on
@@ -52,7 +53,7 @@ export class NoticeListener {
   async #connect(): Promise<void> {
     try {
       const driver = await loadDriver();
-      const client = new driver.Client(connectionConfig(driver, this.url, 'ameen-listener'));
+      const client = new driver.Client(connectionConfig(driver, this.url, 'ameen-listener', LISTEN_WITHIN_MS));
       // `end` follows every `error`, and handles it; without this handler the process would stop.
       client.on('error', () => undefined);
       client.on('notification', () => this.wake());

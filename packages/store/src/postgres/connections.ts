@@ -3,7 +3,7 @@ import type pg from 'pg';
 import { closed } from '../front/checks.js';
 import type { ErrorHandler } from '../front/lifecycle.js';
 import { WaitingRoom, type Room } from '../front/waiting.js';
-import { connectionConfig, loadDriver, translate } from './driver.js';
+import { ANSWER_MARGIN_MS, connectionConfig, isUnanswered, loadDriver, translate } from './driver.js';
 
 interface Waiter {
   readonly tenantId: string;
@@ -102,7 +102,8 @@ export class Connections {
       if (this.#abandoned) throw closed();
       return await work(client);
     } catch (error) {
-      await client.query('ROLLBACK').catch((failure: Error) => (broken = failure));
+      if (isUnanswered(error)) broken = error as Error;
+      else await client.query('ROLLBACK').catch((failure: Error) => (broken = failure));
       throw error;
     } finally {
       this.#lent.delete(client);
@@ -113,7 +114,7 @@ export class Connections {
 
   async #openPool(): Promise<pg.Pool> {
     const driver = await loadDriver();
-    const pool = new driver.Pool({ ...connectionConfig(driver, this.settings.url, 'ameen-store'), max: this.settings.poolSize });
+    const pool = new driver.Pool({ ...connectionConfig(driver, this.settings.url, 'ameen-store', this.settings.statementTimeoutMs + ANSWER_MARGIN_MS), max: this.settings.poolSize });
     // A connection that breaks while idle leaves the pool by itself; the next call opens another.
     pool.on('error', (error) => this.onError(translate(error)));
     return pool;

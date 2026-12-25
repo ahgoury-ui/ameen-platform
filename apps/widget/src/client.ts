@@ -33,6 +33,8 @@ interface Attempt<T> {
   readonly failure?: Failure;
   readonly status?: number;
   readonly afterMs?: number;
+  /** Whether a token went with it. */
+  readonly signed?: boolean;
 }
 
 /** The answer in a stream of server-sent events, or why there is none. A stream that ends without either was cut off. */
@@ -65,15 +67,17 @@ export class Client {
 
   async #once<T>(path: string, body: object | undefined, renew: boolean, read: (response: Response) => Promise<T | Failure>): Promise<Attempt<T>> {
     const { token: tokenOf, fetch } = this.#options;
+    let signed = false;
     try {
       const token = await tokenOf(renew);
+      signed = token !== undefined;
       const response = await fetch(path, {
         method: body ? 'POST' : 'GET', credentials: 'omit', cache: 'no-store', ...(body ? { body: JSON.stringify(body) } : {}),
         headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...(token === undefined ? {} : { authorization: `Bearer ${token}` }) },
       });
       const { status } = response;
       const afterMs = Number(response.headers.get('retry-after') ?? 0) * 1000 || 0;
-      if (!response.ok) return { failure: ((await response.json()) as { error?: Failure }).error ?? LOST, status, afterMs };
+      if (!response.ok) return { failure: ((await response.json()) as { error?: Failure }).error ?? LOST, status, afterMs, signed };
       const value = await read(response);
       return typeof value === 'object' && value !== null && 'retryable' in value ? { failure: value as Failure, status } : { value: value as T, status };
     } catch {
@@ -86,10 +90,11 @@ export class Client {
     let renewed = false;
     let renew = false;
     for (let tries = 1; ; tries += 1) {
-      const { value, failure, status, afterMs = 0 } = await this.#once(path, body, renew, read);
+      const { value, failure, status, afterMs = 0, signed } = await this.#once(path, body, renew, read);
       renew = false;
       if (failure === undefined) return value as T;
-      if (status === 401 && !renewed) {
+      // Where others at this address failed to sign in too often, a token that ran out is told as a limit.
+      if ((status === 401 || (status === 429 && signed)) && !renewed) {
         renewed = true;
         renew = true;
         continue;

@@ -2,7 +2,13 @@
 import type { ServerResponse } from 'node:http';
 import { ErrorCodes, PlatformError, isPlatformError, toPlatformError, type ErrorCode } from '@ameen/kernel';
 
-const STATUS: Readonly<Partial<Record<ErrorCode, number>>> = {
+/** Statuses of requests whose body was not taken. */
+export const BODY_STATUSES: readonly number[] = Object.freeze([408, 413, 415]);
+/** Every status an error can be answered with. `openapi.json` describes these; a test compares the two. */
+export const ERROR_STATUSES = Object.freeze([400, 401, 403, 404, 405, 408, 409, 413, 415, 429, 500, 503, 504] as const);
+type ErrorStatus = (typeof ERROR_STATUSES)[number];
+
+const STATUS: Readonly<Partial<Record<ErrorCode, ErrorStatus>>> = {
   tenant_missing: 404, not_found: 404, validation_failed: 400, conflict: 409, unauthenticated: 401, forbidden: 403, tenant_scope_violation: 403, policy_denied: 403,
   consent_missing: 403, confirmation_invalid: 409, confirmation_required: 409, rate_limited: 429, budget_exhausted: 429, unavailable: 503, timeout: 504,
 };
@@ -23,10 +29,10 @@ export function sendJson(response: ServerResponse, status: number, body: unknown
 
 /** An error that names its own status or how long to wait, for the few cases the code does not say. */
 export class HttpError extends PlatformError {
-  readonly status: number;
+  readonly status: ErrorStatus;
   readonly retryAfterSeconds: number | undefined;
 
-  constructor(code: ErrorCode, status: number, reason: string, retryAfterSeconds?: number) {
+  constructor(code: ErrorCode, status: ErrorStatus, reason: string, retryAfterSeconds?: number) {
     super(code, `request refused: ${reason}`, { details: { reason } });
     this.status = status;
     this.retryAfterSeconds = retryAfterSeconds;

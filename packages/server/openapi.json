@@ -3,7 +3,7 @@
   "info": {
     "title": "Ameen public API",
     "version": "1.0.0",
-    "description": "The customer side of the platform. The tenant of a request is the one its host name is bound to; nothing in a request can name another. A request with an Origin header is answered only when that origin is the host itself or on the tenant's list. Bodies are JSON in UTF-8; an unknown field refuses the body."
+    "description": "The customer side of the platform. The tenant of a request is the one its host name is bound to; nothing in a request can name another. A request with an Origin header is answered only when that origin is the host itself or on the tenant's list. Bodies are JSON in UTF-8; an unknown field refuses the body. What is not HTTP, or takes too long to say what it wants, is answered by status alone (400, 408, 431)."
   },
   "security": [
     {
@@ -50,6 +50,15 @@
           "404": {
             "$ref": "#/components/responses/Error"
           },
+          "405": {
+            "$ref": "#/components/responses/Error"
+          },
+          "408": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
           "413": {
             "$ref": "#/components/responses/Error"
           },
@@ -63,6 +72,9 @@
             "$ref": "#/components/responses/Error"
           },
           "503": {
+            "$ref": "#/components/responses/Error"
+          },
+          "504": {
             "$ref": "#/components/responses/Error"
           }
         }
@@ -106,6 +118,15 @@
           "404": {
             "$ref": "#/components/responses/Error"
           },
+          "405": {
+            "$ref": "#/components/responses/Error"
+          },
+          "408": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
           "413": {
             "$ref": "#/components/responses/Error"
           },
@@ -119,6 +140,9 @@
             "$ref": "#/components/responses/Error"
           },
           "503": {
+            "$ref": "#/components/responses/Error"
+          },
+          "504": {
             "$ref": "#/components/responses/Error"
           }
         }
@@ -162,6 +186,15 @@
           "404": {
             "$ref": "#/components/responses/Error"
           },
+          "405": {
+            "$ref": "#/components/responses/Error"
+          },
+          "408": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
           "413": {
             "$ref": "#/components/responses/Error"
           },
@@ -175,6 +208,9 @@
             "$ref": "#/components/responses/Error"
           },
           "503": {
+            "$ref": "#/components/responses/Error"
+          },
+          "504": {
             "$ref": "#/components/responses/Error"
           }
         }
@@ -218,6 +254,15 @@
           "404": {
             "$ref": "#/components/responses/Error"
           },
+          "405": {
+            "$ref": "#/components/responses/Error"
+          },
+          "408": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
           "413": {
             "$ref": "#/components/responses/Error"
           },
@@ -231,6 +276,9 @@
             "$ref": "#/components/responses/Error"
           },
           "503": {
+            "$ref": "#/components/responses/Error"
+          },
+          "504": {
             "$ref": "#/components/responses/Error"
           }
         }
@@ -286,10 +334,10 @@
           "404": {
             "$ref": "#/components/responses/Error"
           },
-          "413": {
+          "405": {
             "$ref": "#/components/responses/Error"
           },
-          "415": {
+          "409": {
             "$ref": "#/components/responses/Error"
           },
           "429": {
@@ -299,6 +347,9 @@
             "$ref": "#/components/responses/Error"
           },
           "503": {
+            "$ref": "#/components/responses/Error"
+          },
+          "504": {
             "$ref": "#/components/responses/Error"
           }
         }
@@ -340,6 +391,15 @@
           "404": {
             "$ref": "#/components/responses/Error"
           },
+          "405": {
+            "$ref": "#/components/responses/Error"
+          },
+          "408": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
           "413": {
             "$ref": "#/components/responses/Error"
           },
@@ -355,7 +415,7 @@
           "503": {
             "$ref": "#/components/responses/Error"
           },
-          "409": {
+          "504": {
             "$ref": "#/components/responses/Error"
           }
         }
@@ -425,7 +485,7 @@
     },
     "responses": {
       "Error": {
-        "description": "The request was refused or failed.",
+        "description": "The request was refused or failed. 401 sign in; 403 not allowed, or a site that is not on the list; 405 another method; 408 the body came too slowly; 409 it does not fit the present state; 413 and 415 the body is too large or not JSON; 429 too many requests, or too many failed sign-ins; 503 busy or stopping; 504 it took too long. With error.retryable the same request may be sent again.",
         "headers": {
           "Retry-After": {
             "description": "Seconds to wait, with 429 and 503.",

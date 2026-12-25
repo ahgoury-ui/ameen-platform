@@ -7,6 +7,9 @@ import type { IncomingMessage } from 'node:http';
 import { BlockList, isIP } from 'node:net';
 import { ErrorCodes, PlatformError } from '@ameen/kernel';
 
+/** What an operator writes to say that no proxy stands in front. */
+export const NO_PROXIES = 'none';
+
 export interface Addresses {
   /** The address requests are counted under. An IPv6 address counts as its /64 network, which one customer holds as a whole. */
   client(request: IncomingMessage): string;
@@ -43,7 +46,7 @@ function network(address: string): string {
 const lastOf = (value: string | string[] | undefined): string | undefined => (Array.isArray(value) ? value.at(-1) : value)?.split(',').at(-1)?.trim();
 
 export function createAddresses(trustedProxies: readonly string[]): Addresses {
-  const isProxy = listOf(trustedProxies);
+  const isProxy = listOf(trustedProxies.filter((entry) => entry !== NO_PROXIES));
   const peerOf = (request: IncomingMessage): string => plain(request.socket.remoteAddress ?? 'unknown');
   return {
     client(request) {

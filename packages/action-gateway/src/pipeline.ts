@@ -99,7 +99,7 @@ async function askConfirmation(deps: Deps, scope: TenantScope, call: Call, handl
   try {
     made = await createPending(deps, scope, envelope.tenantId, {
       requestId: handle.record.requestId, requestKey: handle.key, idempotencyKey: request.idempotencyKey, receiptId, action: actionPart(action), args, argumentHash: call.argumentHash,
-      actor: envelope.actor, ...(request.customer.id === undefined ? {} : { customerId: request.customer.id }), channel: { kind: request.channel.kind, ...(typeof request.channel.address === 'string' ? { address: request.channel.address } : {}) },
+      actor: envelope.actor, ...(request.customer.id === undefined ? {} : { customerId: request.customer.id }), authLevel: request.customer.authLevel, channel: { kind: request.channel.kind, ...(typeof request.channel.address === 'string' ? { address: request.channel.address } : {}) },
       sessionId: request.sessionId, strategyLevel: request.strategyLevel, method, persons: [...new Set(persons)], policy, createdAt: iso(deps.clock.now()), expiresAt,
     });
   } catch {

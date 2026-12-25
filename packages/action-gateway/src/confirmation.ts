@@ -5,7 +5,7 @@
  * (customer, session, action, arguments, policy version, expiry) is in the record and held
  * together by a seal; an answer is accepted only when all of it matches, once.
  */
-import { ErrorCodes, isPlatformError, type ActionDef, type ActorRef, type AutonomyLevel, type ChannelRef, type Digest, type JsonObject, type ReceiptAction, type ReceiptPolicy, type TenantId, type TenantScope } from '@ameen/kernel';
+import { ErrorCodes, isPlatformError, type ActionDef, type ActorRef, type AuthLevel, type AutonomyLevel, type ChannelRef, type Digest, type JsonObject, type ReceiptAction, type ReceiptPolicy, type TenantId, type TenantScope } from '@ameen/kernel';
 import { digestOf, iso, isRecord, sameDigest } from './common.js';
 import type { Deps } from './types.js';
 
@@ -34,6 +34,8 @@ export interface PendingAction {
   readonly argumentHash: Digest;
   readonly actor: ActorRef;
   readonly customerId?: string;
+  /** The customer's level when the request was made. Under dual control the customer is not there when the answer comes. */
+  readonly authLevel: AuthLevel;
   readonly channel: ChannelRef;
   readonly sessionId: string;
   readonly strategyLevel: AutonomyLevel;
@@ -56,8 +58,8 @@ export type NewPending = Omit<PendingAction, 'state' | 'tokenHash' | 'seal' | 'a
 
 /** What the seal covers: change any of it in storage and the answer no longer matches. */
 function sealOf(deps: Deps, tenantId: TenantId, pending: Omit<PendingAction, 'seal' | 'state' | 'accepted'>): Digest {
-  const { requestId, requestKey, receiptId, tokenHash, action, args, argumentHash, actor, customerId, sessionId, method, persons, policy, expiresAt } = pending;
-  return digestOf(deps.crypto, { tenantId, requestId, requestKey, receiptId, tokenHash, action, args, argumentHash, actor, customerId: customerId ?? null, sessionId, method, persons, policyVersion: policy.version, expiresAt });
+  const { requestId, requestKey, receiptId, tokenHash, action, args, argumentHash, actor, customerId, authLevel, sessionId, method, persons, policy, expiresAt } = pending;
+  return digestOf(deps.crypto, { tenantId, requestId, requestKey, receiptId, tokenHash, action, args, argumentHash, actor, customerId: customerId ?? null, authLevel, sessionId, method, persons, policyVersion: policy.version, expiresAt });
 }
 
 export function hashToken(deps: Deps, token: unknown): Digest {

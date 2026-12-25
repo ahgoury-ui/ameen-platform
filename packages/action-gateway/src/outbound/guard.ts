@@ -141,9 +141,10 @@ async function sendPinned(transport: Transport | undefined, wait: Wait, pinned: 
   for (const [name, value] of Object.entries(request.headers)) {
     if (!HEADER_NAME.test(name) || typeof value !== 'string' || !HEADER_VALUE.test(value)) throw fail(ErrorCodes.VALIDATION_FAILED, 'header_invalid');
   }
+  // Stopped before it began: nothing is sent, whatever the transport would do with a signal that already fired.
+  if (request.signal?.aborted) throw fail(ErrorCodes.TIMEOUT, 'aborted');
   const stop = new AbortController();
   const abort = (): void => stop.abort();
-  if (request.signal?.aborted) abort();
   request.signal?.addEventListener('abort', abort, { once: true });
   const timer = new AbortController();
   const timeout = wait(request.timeoutMs, timer.signal).then(() => {

@@ -92,6 +92,7 @@ test('under dual control the second person answers from their own session, and t
   const done = await made.confirm(token, answer(supervisor));
   assert.equal(done.status, 'executed');
   assert.deepEqual([made.policy.requests[1]?.sessionId, made.policy.requests[1]?.requestId], ['sess-1', made.policy.requests[0]?.requestId]);
+  assert.deepEqual(made.policy.requests[1]?.customer, { id: 'cust-7', authLevel: 'authenticated' }, 'the customer of the request, at the level the request was made at');
   const proof = receiptOf(made, done)['confirmation'] as JsonObject;
   assert.deepEqual([proof['method'], proof['confirmedBy']], ['dual_control', { kind: 'staff', id: 'staff-sara' }]);
 });

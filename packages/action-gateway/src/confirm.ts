@@ -4,7 +4,7 @@
  * there first; and before the action runs policy is asked again, under the session and the actor
  * of the request that is being confirmed, so that a limit counts the request once.
  */
-import { ErrorCodes, tenantIdOf, type ActionDef, type ActionOutcome, type ActorRef, type ConfirmationProof, type ConfirmationSubmission, type ErrorCode, type JsonObject, type PolicyDecision, type Principal, type TenantId, type TenantScope } from '@ameen/kernel';
+import { ErrorCodes, tenantIdOf, type ActionDef, type ActionOutcome, type ActorRef, type ConfirmationProof, type ConfirmationSubmission, type CustomerRef, type ErrorCode, type JsonObject, type PolicyDecision, type Principal, type TenantId, type TenantScope } from '@ameen/kernel';
 import { isRecord, isText, iso } from './common.js';
 import { findPending, isExpired, sameAction, usePending, type FoundPending, type PendingAction } from './confirmation.js';
 import { UNKNOWN_ACTOR, checkDecision, flowTenant, isCustomer, readActor, textOf } from './envelope.js';
@@ -44,6 +44,15 @@ function mayAnswer(deps: Deps, scope: TenantScope, tenantId: TenantId, pending: 
   return submission.sessionId === pending.sessionId && submission.customer.id === pending.customerId;
 }
 
+/**
+ * The customer the confirmed action is for. The level is the one of the answering turn when the
+ * customer answers, so a step-up in between counts; under dual control the customer is not the
+ * one answering, and the level is the one the request was made at.
+ */
+function customerOf(pending: PendingAction, submission: ConfirmationSubmission): CustomerRef {
+  return { ...(pending.customerId === undefined ? {} : { id: pending.customerId }), authLevel: pending.method === 'dual_control' ? pending.authLevel : submission.customer.authLevel };
+}
+
 /** A token that was already used: the first outcome again, when there is one. It never runs anything. */
 async function reused(deps: Deps, scope: TenantScope, answer: Answer, refuse: (code: ErrorCode) => Promise<ActionOutcome>): Promise<ActionOutcome> {
   const { pending } = answer.entry;
@@ -77,7 +86,7 @@ async function decideAgain(deps: Deps, scope: TenantScope, action: ActionDef, pe
         action,
         args: pending.args,
         actor: pending.actor,
-        customer: { ...(pending.customerId === undefined ? {} : { id: pending.customerId }), authLevel: submission.customer.authLevel },
+        customer: customerOf(pending, submission),
         channel: pending.channel,
         sessionId: pending.sessionId,
         strategyLevel: pending.strategyLevel,
@@ -121,7 +130,7 @@ async function accept(deps: Deps, parts: Parts, scope: TenantScope, answer: Answ
     args: pending.args,
     argumentHash: pending.argumentHash,
     envelope,
-    customer: { ...(pending.customerId === undefined ? {} : { id: pending.customerId }), authLevel: submission.customer.authLevel },
+    customer: customerOf(pending, submission),
     principal: submission.principal,
     handle,
     policy: { ...pending.policy, decidedAt: decision.decidedAt },

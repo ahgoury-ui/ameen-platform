@@ -121,6 +121,11 @@ test('a request that takes longer than its bound is aborted', async () => {
   const sending = other.guard.send(await other.guard.check('demo-shop', 'https://api.partner.example/'), { ...REQUEST, signal: stop.signal });
   stop.abort();
   await assert.rejects(sending, { code: 'timeout' });
+
+  // A request that was stopped before it began is not sent at all.
+  const late = rig(HOSTS);
+  await assert.rejects(late.guard.send(await late.guard.check('demo-shop', 'https://api.partner.example/'), { ...REQUEST, signal: stop.signal }), { code: 'timeout' });
+  assert.equal(late.sent.length, 0);
 });
 
 test('what a transport throws is never passed on', async () => {

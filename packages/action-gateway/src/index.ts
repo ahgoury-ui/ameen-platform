@@ -4,6 +4,7 @@
  * result mapping and masking, and every stage that ends a request writes a receipt.
  */
 import {
+  DEFAULT_SECRET_SCHEMES,
   createIdGenerator,
   cryptoRegistry,
   systemClock,
@@ -74,7 +75,7 @@ export interface ActionGatewayOptions {
   readonly ids?: IdGenerator;
   readonly wait?: Wait;
   readonly limits?: Partial<GatewayLimits>;
-  /** The secret schemes a binding or a connector may name. Default: `env`, `file`, `vault`. */
+  /** The secret schemes a binding or a connector may name. Default: the kernel's (`env`, `file`); the server passes those of its secret stores. */
   readonly secretSchemes?: readonly string[];
 }
 
@@ -130,7 +131,7 @@ export function createActionGateway(options: ActionGatewayOptions): ActionGatewa
     ids: options.ids ?? createIdGenerator(),
     wait: options.wait ?? runtimeWait,
     limits: limitsOf(options.limits),
-    secretSchemes: Object.freeze([...(options.secretSchemes ?? ['env', 'file', 'vault'])]),
+    secretSchemes: Object.freeze([...(options.secretSchemes ?? DEFAULT_SECRET_SCHEMES)]),
   });
   const bindings = createRegistry<ActionBinding>(deps, { name: 'binding', collection: BINDINGS, kind: BINDING_KIND, idOf: (binding) => binding.actionId, check: (value) => checkBinding(deps, value, ['tenant']) });
   const connectors = createRegistry<ConnectorDef>(deps, { name: 'connector', collection: CONNECTORS, kind: CONNECTOR_KIND, idOf: (connector) => connector.id, check: (value) => checkConnector(deps, value) });

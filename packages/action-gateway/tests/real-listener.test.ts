@@ -127,6 +127,21 @@ test('a real redirect is not followed and a real answer over the bound is cut of
   assert.equal(failedWith(await made.request({ args: { orderId: 'o-9000' } })), 'unavailable');
 });
 
+test('the transport itself stops reading at the bound, follows nothing and stops when told to', async (t) => {
+  const listener = await listen(t);
+  const transport = createNodeTransport();
+  const base = { address: '127.0.0.1', family: 4, method: 'GET', headers: {}, signal: new AbortController().signal } as const;
+  const url = (order: string): string => `http://127.0.0.1:${listener.port}/api/orders/${order}?customer=cust-7`;
+
+  await assert.rejects(transport({ ...base, url: url('o-9000'), maxResponseBytes: 1000 }), { code: 'unavailable' });
+  const moved = await transport({ ...base, url: url('o-302'), maxResponseBytes: 1000 });
+  assert.deepEqual([moved.status, moved.headers['location'], listener.seen.length], [302, '/api/orders/o-1?customer=cust-7', 2], 'the redirect is handed back as it is');
+  const stop = new AbortController();
+  stop.abort();
+  await assert.rejects(transport({ ...base, url: url('o-1'), maxResponseBytes: 1000, signal: stop.signal }), { code: 'timeout' });
+  assert.equal(listener.seen.length, 2, 'a request that was stopped never arrived');
+});
+
 test('the connection goes to the pinned address, whatever the name would resolve to later', async (t) => {
   const listener = await listen(t);
   // The name exists only in the resolver the guard was given. The runtime could not find it: the request can arrive only if the pinned address is used.

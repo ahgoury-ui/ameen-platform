@@ -7,11 +7,13 @@ import { bindTenantContext, type Clock, type CryptoRegistry, type IdentityPort, 
 import { createAgents, type Agents } from './agents.js';
 import { createApiKeys, type ApiKeys } from './api-keys.js';
 import { authenticate, createAccess, type Access, type AuthenticateOptions, type Context } from './authenticate.js';
+import { createIdentityChanges, type HostProof, type IdentityChanges } from './changes.js';
 import { createOutside, type IdentityDeps } from './common.js';
 import { createRecorderLines, type Wait } from './recorder.js';
 import { createExchanges, type Exchanges, type TokenExchangePort } from './exchange.js';
 import { createHosts, type Hosts } from './hosts.js';
 import { checkPlatformIssuers, createIssuers, type Issuers } from './issuers.js';
+import type { IssuerConfig } from './issuer-config.js';
 import { createKeySource, type KeySetFetcher, type KeySourceOptions } from './jwks.js';
 import { resolveTenant } from './resolve.js';
 import { createRoles, type Roles } from './roles.js';
@@ -30,6 +32,8 @@ export interface IdentityOptions extends Pick<IdentityDeps, 'storage' | 'platfor
   readonly platformIssuers?: readonly unknown[];
   /** Server-side keys mixed into API key hashes, newest first. */
   readonly apiKeyPeppers?: readonly MacKey[];
+  /** Reads the DNS to see that a name is a tenant's own. Without one, only the operator's people bind names. */
+  readonly hostProof?: HostProof;
   /** The token exchangers a tenant's exchange settings may name. None: no delegated credentials. */
   readonly exchangers?: Readonly<Record<string, TokenExchangePort>>;
 }
@@ -39,10 +43,14 @@ export interface Identity extends IdentityPort {
   readonly apiKeys: ApiKeys;
   readonly issuers: Issuers;
   readonly hosts: Hosts;
-  readonly roles: Pick<Roles, 'assign' | 'assignment'>;
+  readonly roles: Pick<Roles, 'assign' | 'assignment' | 'list'>;
   readonly agents: Agents;
-  readonly exchanges: Pick<Exchanges, 'configure' | 'remove'>;
+  readonly exchanges: Pick<Exchanges, 'configure' | 'remove' | 'list'>;
   readonly access: Access;
+  /** Issuers and host names as changes that need a second person. */
+  readonly changes: IdentityChanges;
+  /** The issuers whose staff can sign in to the console of a tenant, or to the platform's own (`undefined`). */
+  signInIssuers(scope: TenantScope | undefined): Promise<readonly IssuerConfig[]>;
   /**
    * Resolves when the records of refused requests handed over so far are written. Such records are
    * written after the answer; call this before shutting down, and in tests before reading the ledger.
@@ -87,10 +95,12 @@ export function createIdentity(options: IdentityOptions): Identity {
     apiKeys: { issue: keys.issue, revoke: keys.revoke, rotate: keys.rotate, list: keys.list, get: keys.get },
     issuers: { put: issuers.put, remove: issuers.remove, list: issuers.list },
     hosts: { bind: hosts.bind, unbind: hosts.unbind, list: hosts.list },
-    roles: { assign: roles.assign, assignment: roles.assignment },
+    roles: { assign: roles.assign, assignment: roles.assignment, list: roles.list },
     agents: createAgents(deps, roles),
-    exchanges: { configure: exchanges.configure, remove: exchanges.remove },
+    exchanges: { configure: exchanges.configure, remove: exchanges.remove, list: exchanges.list },
     access: createAccess(deps, roles),
+    changes: createIdentityChanges(deps, issuers, hosts, options.hostProof),
+    signInIssuers: async (scope) => [...(scope === undefined ? [] : await issuers.list(scope)), ...platformIssuers.values()].filter(({ signIn }) => signIn !== undefined),
     settled: (limitMs) => recorder.settled(limitMs),
     droppedRecords: () => recorder.dropped(),
     failedRecords: () => recorder.failed(),
@@ -100,9 +110,10 @@ export function createIdentity(options: IdentityOptions): Identity {
 export { parseApiKey, KEY_PREFIX, type ApiKeyInfo, type ApiKeys, type IssuedApiKey, type IssueInput } from './api-keys.js';
 export type { Access, AccessSettings, AuthenticateOptions } from './authenticate.js';
 export type { AgentIdentity, Agents } from './agents.js';
+export { HOST_ASSIGN, HOST_CHANGE, ISSUER_CHANGE, type HostChallenge, type HostProof, type IdentityChangeKind, type IdentityChanges } from './changes.js';
 export type { ExchangeSetting, Exchanges, TokenExchangePort, TokenExchangeRequest } from './exchange.js';
 export { normaliseHost, type Hosts } from './hosts.js';
-export { checkIssuerConfig, SUBJECT_KINDS, type IssuerConfig, type SubjectKind } from './issuer-config.js';
+export { checkIssuerConfig, SUBJECT_KINDS, type IssuerConfig, type IssuerSignIn, type SubjectKind } from './issuer-config.js';
 export type { Issuers } from './issuers.js';
 export { createRecorderLines, type Recorder, type RecorderLinesOptions, type Wait } from './recorder.js';
 export { createFetchKeySetFetcher, createKeySource, type KeySetFetcher, type KeySource, type KeySourceOptions } from './jwks.js';

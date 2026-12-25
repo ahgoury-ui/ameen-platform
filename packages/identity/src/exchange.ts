@@ -40,6 +40,7 @@ export interface ExchangeSetting {
 export interface Exchanges {
   /** Sets how the scope's tenant exchanges tokens for one audience. Needs `identity.manage`. */
   configure(scope: TenantScope, input: { readonly audience: string; readonly exchanger: string; readonly settings?: JsonObject; readonly by: Principal }): Promise<ExchangeSetting>;
+  list(scope: TenantScope): Promise<readonly ExchangeSetting[]>;
   /** Needs `identity.manage`. */
   remove(scope: TenantScope, audience: string, by: Principal): Promise<boolean>;
   /** `credential_missing` unless the principal carries a token, is the customer (or the customer's own agent) and the tenant has an exchange for the audience. */
@@ -91,6 +92,7 @@ export function createExchanges(deps: IdentityDeps, roles: Pick<Roles, 'authoriz
       await recordedChange(deps, scope, 'identity.exchange.configured', actor, `audience:${key}`, { audience: setting.audience, exchanger: setting.exchanger, settingsDigest: `sha-256:${deps.crypto.hash('sha-256', canonicalJson(setting.settings)).value}` }, () => deps.storage.kv.set(scope, EXCHANGES, key, setting as unknown as JsonObject));
       return setting;
     },
+    list: async (scope) => (await deps.storage.kv.list(scope, EXCHANGES, { limit: 1000 })).items.map(({ value }) => value as unknown as ExchangeSetting),
     async remove(scope, audience, by) {
       await roles.authorize(scope, by, 'identity.manage');
       const actor = actorOf(by);

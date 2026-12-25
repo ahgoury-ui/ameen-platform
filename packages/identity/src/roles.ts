@@ -3,7 +3,7 @@
  * tenant decides is who holds which role. Nothing is granted that is not listed: an unknown
  * permission, an unknown role and a principal of another tenant all end in a refusal.
  */
-import { tenantIdOf, type ActorRef, type JsonObject, type Principal, type TenantScope } from '@ameen/kernel';
+import { tenantIdOf, type ActorRef, type JsonObject, type PageOptions, type Principal, type TenantScope } from '@ameen/kernel';
 import { checkedText, forbidden, invalid, iso, keyOf, recordedChange, recordRefusal, unauthenticated, type IdentityDeps } from './common.js';
 
 export const PERMISSIONS = Object.freeze([
@@ -19,7 +19,11 @@ export const PERMISSIONS = Object.freeze([
   'knowledge.manage', 'actions.manage', 'models.manage',
   'privacy.manage', 'security.manage',
   'audit.read', 'usage.read',
-  'break_glass.use',
+  'break_glass.use', 'break_glass.review',
+  // The second person of an action that needs two, and the outcome of a write that was interrupted (0057).
+  'actions.confirm', 'actions.settle',
+  // The kill switch of a tenant, and the one of the deployment.
+  'switches.set', 'platform.switches.set',
   'platform.tenants.read', 'platform.tenants.manage', 'platform.audit.read',
 ] as const);
 export type Permission = (typeof PERMISSIONS)[number];
@@ -38,10 +42,10 @@ export const ROLES: Readonly<Record<string, RoleDef>> = Object.freeze({
   tenant_admin: { level: 'tenant', permissions: TENANT_ALL },
   engineer: { level: 'tenant', permissions: ['config.read', 'config.propose', 'scopes.grant', 'actions.manage', 'models.manage', 'knowledge.manage', 'policy.read', 'identity.read', 'keys.read', 'usage.read'] },
   business: { level: 'tenant', permissions: ['config.read', 'config.propose', 'knowledge.manage', 'conversations.read', 'usage.read'] },
-  operations: { level: 'tenant', permissions: ['conversations.read', 'conversations.handle', 'config.read'] },
-  risk: { level: 'tenant', permissions: ['policy.read', 'policy.propose', 'policy.approve', 'config.read', 'config.approve', 'conversations.read', 'audit.read'] },
+  operations: { level: 'tenant', permissions: ['conversations.read', 'conversations.handle', 'actions.confirm', 'actions.settle', 'switches.set', 'config.read'] },
+  risk: { level: 'tenant', permissions: ['policy.read', 'policy.propose', 'policy.approve', 'config.read', 'config.approve', 'conversations.read', 'audit.read', 'break_glass.review', 'actions.confirm'] },
   privacy: { level: 'tenant', permissions: ['privacy.manage', 'config.read', 'conversations.read', 'audit.read'] },
-  security: { level: 'tenant', permissions: ['chat.use', 'security.manage', 'keys.read', 'keys.manage', 'identity.read', 'identity.manage', 'roles.read', 'roles.manage', 'config.read', 'config.approve', 'audit.read', 'break_glass.use'] },
+  security: { level: 'tenant', permissions: ['chat.use', 'security.manage', 'keys.read', 'keys.manage', 'identity.read', 'identity.manage', 'roles.read', 'roles.manage', 'config.read', 'config.approve', 'audit.read', 'break_glass.use', 'switches.set'] },
   auditor: { level: 'tenant', permissions: READ },
   service: { level: 'tenant', permissions: ['chat.use'] },
   customer: { level: 'tenant', permissions: ['chat.use'] },
@@ -154,10 +158,17 @@ export interface RoleAssignment {
   readonly updatedBy: ActorRef;
 }
 
+export interface RoleAssignmentPage {
+  readonly items: readonly RoleAssignment[];
+  readonly cursor?: string;
+}
+
 export interface Roles {
   /** Sets the roles of a subject in the scope's tenant. Needs `roles.manage`. Nobody sets their own, through any credential of theirs. */
   assign(scope: TenantScope, input: { readonly subject: RoleAssignment['subject']; readonly roles: readonly string[]; readonly status?: RoleAssignment['status']; readonly by: Principal }): Promise<RoleAssignment>;
   assignment(scope: TenantScope, subject: RoleAssignment['subject']): Promise<RoleAssignment | undefined>;
+  /** In no order that means anything. */
+  list(scope: TenantScope, options?: PageOptions): Promise<RoleAssignmentPage>;
   /** Resolves when the principal holds the permission in the scope's tenant; `forbidden` otherwise, recorded. */
   authorize(scope: TenantScope, principal: Principal, permission: string): Promise<void>;
 }
@@ -230,6 +241,10 @@ export function createRoles(deps: IdentityDeps, mappable: MappableRoles = async 
   return {
     assign: (scope, input) => assign(deps, mappable, scope, input),
     assignment: async (scope, subject) => (await deps.storage.kv.get<JsonObject>(scope, ASSIGNMENTS, assignmentKey(deps, subject)))?.value as unknown as RoleAssignment | undefined,
+    async list(scope, options = {}) {
+      const { items, cursor } = await deps.storage.kv.list(scope, ASSIGNMENTS, options);
+      return { items: items.map(({ value }) => value as unknown as RoleAssignment), ...(cursor === undefined ? {} : { cursor }) };
+    },
     authorize: (scope, principal, permission) => authorize(deps, scope, principal, permission),
   };
 }

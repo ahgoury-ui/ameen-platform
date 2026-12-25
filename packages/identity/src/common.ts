@@ -41,6 +41,8 @@ export function conflict(detail: string): PlatformError {
   return new PlatformError(ErrorCodes.CONFLICT, detail);
 }
 
+export const isConflict = (error: unknown): boolean => isPlatformError(error) && error.code === ErrorCodes.CONFLICT;
+
 export const iso = (ms: number): string => new Date(ms).toISOString();
 
 export function invalid(detail: string): PlatformError {

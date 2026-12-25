@@ -4,7 +4,7 @@
  * agent, a pack or a model says about itself. An agent that is not registered, or is disabled,
  * has no principal.
  */
-import { tenantIdOf, type ActorRef, type JsonObject, type Principal, type TenantScope } from '@ameen/kernel';
+import { tenantIdOf, type ActorRef, type JsonObject, type PageOptions, type Principal, type TenantScope } from '@ameen/kernel';
 import { checkedText, forbidden, invalid, iso, recordedChange, recordRefusal, type IdentityDeps } from './common.js';
 import { actorOf, checkScopes, guardGrant, personOf, type Roles } from './roles.js';
 
@@ -25,6 +25,8 @@ export interface Agents {
   /** Registers an agent or replaces its registration. Needs `actions.manage`; the scopes given are bounded by what the giver holds, unless the giver may grant scopes. */
   register(scope: TenantScope, input: { readonly id: string; readonly displayName: string; readonly scopes: readonly string[]; readonly status?: AgentIdentity['status']; readonly by: Principal }): Promise<AgentIdentity>;
   get(scope: TenantScope, id: string): Promise<AgentIdentity | undefined>;
+  /** By id. */
+  list(scope: TenantScope, options?: PageOptions): Promise<{ readonly items: readonly AgentIdentity[]; readonly cursor?: string }>;
   /**
    * The principal the agent acts as now, with the scopes of its registration at this moment.
    * `actingFor` is the authenticated principal whose conversation the agent serves: the person
@@ -61,6 +63,10 @@ export function createAgents(deps: IdentityDeps, roles: Pick<Roles, 'authorize'>
       return agent;
     },
     get: (scope, id) => read(deps, scope, id),
+    async list(scope, options = {}) {
+      const { items, cursor } = await deps.storage.kv.list(scope, AGENTS, options);
+      return { items: items.map(({ value }) => value as unknown as AgentIdentity), ...(cursor === undefined ? {} : { cursor }) };
+    },
     async principalOf(scope, id, actingFor) {
       const tenantId = tenantIdOf(scope);
       const agent = await read(deps, scope, id);

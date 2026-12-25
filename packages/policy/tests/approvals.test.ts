@@ -1,7 +1,7 @@
 /** Maker–checker: who may decide, what is applied, what the ledger holds, and what happens at the same moment. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { JsonObject, Principal } from '@ameen/kernel';
+import { ErrorCodes, PlatformError, type JsonObject, type Principal } from '@ameen/kernel';
 import { CHANGES, type AppliedChange, type ChangeRequest } from '../src/index.js';
 import { ALICE, BOB, CAROL, DAY, HOTEL, SHOP, fixture, principal, reasonOf, rejectsWith, type Fixture } from './fakes.js';
 
@@ -233,4 +233,26 @@ test('a request is checked before it is stored', async () => {
   await rejectsWith(w.approvals.submit(w.shop, { kind: KIND, payload: { big: 'x'.repeat(300_000) }, reason: 'r', maker: ALICE }), 'validation_failed');
   await rejectsWith(w.approvals.submit(w.shop, { kind: KIND, payload: [] as never, reason: 'r', maker: ALICE }), 'validation_failed');
   assert.deepEqual(w.ledger.types(), []);
+});
+
+test('a kind may ask more of the people for one content: of the one who submits, and of the one who approves', async () => {
+  const f = fixture();
+  const asked: string[] = [];
+  let refused = '';
+  f.approvals.register({
+    kind: 'content.change', proposePermission: 'config.propose', approvePermission: 'config.approve', breakGlass: false, subjectOf: () => 'content', apply: async () => undefined,
+    permits: async (_scope, who, payload) => {
+      asked.push(`${who.id}:${String(payload['part'])}`);
+      if (who.id === refused) throw new PlatformError(ErrorCodes.FORBIDDEN);
+    },
+  });
+  const submit = (): Promise<ChangeRequest> => f.approvals.submit(f.shop, { kind: 'content.change', payload: { part: 'roles' }, reason: 'r', maker: ALICE });
+  refused = 'staff-alice';
+  await rejectsWith(submit(), 'forbidden');
+  refused = 'staff-bob';
+  const change = await submit();
+  await rejectsWith(f.approvals.decide(f.shop, change.id, { checker: BOB, approve: true }), 'forbidden');
+  assert.equal((await f.approvals.get(f.shop, change.id))?.status, 'pending');
+  assert.equal((await f.approvals.decide(f.shop, change.id, { checker: BOB, approve: false })).status, 'rejected', 'to say no needs nothing more');
+  assert.deepEqual(asked, ['staff-alice:roles', 'staff-alice:roles', 'staff-bob:roles']);
 });

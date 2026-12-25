@@ -6,7 +6,7 @@
  * who owns a name, so a tenant that could bind any free name could take the address other tenants
  * are served at. Names the platform itself is served at are reserved and are bound to nobody.
  */
-import { tenantIdOf, type Principal, type TenantId, type TenantScope } from '@ameen/kernel';
+import { tenantIdOf, type ActorRef, type Principal, type TenantId, type TenantScope } from '@ameen/kernel';
 import { conflict, invalid, iso, recordedChange, type IdentityDeps, type Outside } from './common.js';
 import { actorOf, type Roles } from './roles.js';
 
@@ -39,6 +39,11 @@ export interface Hosts {
 export interface HostInternals extends Hosts {
   /** The tenant a host name is bound to. Called outside any tenant's flow. */
   tenantOf(host: unknown): Promise<TenantId | undefined>;
+  /** The name as it is compared, or `validation_failed`. */
+  check(host: unknown): string;
+  /** `bind` and `unbind` for a change that two people approved. Not handed out of the package. */
+  assign(scope: TenantScope, name: string, actor: ActorRef): Promise<string>;
+  release(scope: TenantScope, name: string, actor: ActorRef): Promise<boolean>;
 }
 
 /** The reserved names as they are compared. An entry that starts with a dot reserves every name that ends with it. */
@@ -57,38 +62,48 @@ export function checkReservedHosts(entries: readonly string[]): (name: string) =
 export function createHosts(deps: IdentityDeps, outside: Outside, roles: Pick<Roles, 'authorize'>, reservedHosts: readonly string[] = []): HostInternals {
   const reserved = checkReservedHosts(reservedHosts);
   const ownerOf = (name: string): Promise<TenantId | undefined> => outside((platformScope) => deps.platform.directory.resolve(platformScope, HOST_KIND, name));
-  const checked = (host: string): string => {
+  const checked = (host: unknown): string => {
     const name = normaliseHost(host);
     if (name === undefined) throw invalid('host must be a DNS name');
     return name;
   };
+  const assign = async (scope: TenantScope, name: string, actor: ActorRef): Promise<string> => {
+    const tenantId = tenantIdOf(scope);
+    await recordedChange(deps, scope, 'identity.host.bound', actor, `host:${name}`, { host: name }, async () => {
+      if (reserved(name)) throw conflict('this host name is reserved for the platform');
+      await outside((platformScope) => deps.platform.directory.bind(platformScope, HOST_KIND, name, tenantId));
+      await deps.storage.kv.set(scope, HOSTS, name, { boundAt: iso(deps.clock.now()), boundBy: actor.id });
+    });
+    return name;
+  };
+  const release = async (scope: TenantScope, name: string, actor: ActorRef): Promise<boolean> => {
+    const tenantId = tenantIdOf(scope);
+    // Only the tenant that holds the name can release it.
+    const note = await deps.storage.kv.get(scope, HOSTS, name);
+    if (!note) return false;
+    return recordedChange(deps, scope, 'identity.host.unbound', actor, `host:${name}`, { host: name }, async () => {
+      // The tenant's own note may outlive its binding (an earlier release that failed half way).
+      // The directory says whose the name is now: an entry of another tenant is not touched.
+      if ((await ownerOf(name)) === tenantId) await outside((platformScope) => deps.platform.directory.unbind(platformScope, HOST_KIND, name));
+      return deps.storage.kv.delete(scope, HOSTS, name, { ifVersion: note.version });
+    });
+  };
   return {
     async bind(scope, host, by) {
-      const tenantId = tenantIdOf(scope);
+      tenantIdOf(scope);
       const name = checked(host);
       await roles.authorize(scope, by, 'platform.tenants.manage');
-      const actor = actorOf(by);
-      await recordedChange(deps, scope, 'identity.host.bound', actor, `host:${name}`, { host: name }, async () => {
-        if (reserved(name)) throw conflict('this host name is reserved for the platform');
-        await outside((platformScope) => deps.platform.directory.bind(platformScope, HOST_KIND, name, tenantId));
-        await deps.storage.kv.set(scope, HOSTS, name, { boundAt: iso(deps.clock.now()), boundBy: actor.id });
-      });
-      return name;
+      return assign(scope, name, actorOf(by));
     },
     async unbind(scope, host, by) {
-      const tenantId = tenantIdOf(scope);
+      tenantIdOf(scope);
       const name = checked(host);
       await roles.authorize(scope, by, 'tenant.manage');
-      // Only the tenant that holds the name can release it.
-      const note = await deps.storage.kv.get(scope, HOSTS, name);
-      if (!note) return false;
-      return recordedChange(deps, scope, 'identity.host.unbound', actorOf(by), `host:${name}`, { host: name }, async () => {
-        // The tenant's own note may outlive its binding (an earlier release that failed half way).
-        // The directory says whose the name is now: an entry of another tenant is not touched.
-        if ((await ownerOf(name)) === tenantId) await outside((platformScope) => deps.platform.directory.unbind(platformScope, HOST_KIND, name));
-        return deps.storage.kv.delete(scope, HOSTS, name, { ifVersion: note.version });
-      });
+      return release(scope, name, actorOf(by));
     },
+    check: checked,
+    assign,
+    release,
     async list(scope) {
       return (await deps.storage.kv.list(scope, HOSTS, { limit: 100 })).items.map((entry) => entry.key);
     },

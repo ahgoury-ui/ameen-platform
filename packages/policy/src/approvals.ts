@@ -68,6 +68,11 @@ export interface ChangeKind {
    */
   subjectOf(payload: JsonObject): string;
   /**
+   * Refuses, by throwing, someone whose permissions are not enough for this content in particular.
+   * Asked of whoever submits a change and of whoever approves it, besides the two permissions.
+   */
+  permits?(scope: TenantScope, who: Principal, payload: JsonObject): Promise<void>;
+  /**
    * Makes the change. **It must be conditional on the state the change was approved against**: the
    * content names what it replaces (a version, a digest), and `apply` writes only if that is still
    * in force, by compare-and-set, and throws otherwise. Approvals cannot enforce this for a kind:
@@ -212,6 +217,7 @@ async function submit(context: Context, scope: TenantScope, input: SubmitInput):
   if (payloadText.length > MAX_PAYLOAD_CHARS || !payloadText.startsWith('{')) throw invalid(`the content of a change is a JSON object of at most ${MAX_PAYLOAD_CHARS} characters`);
   const payload = JSON.parse(payloadText) as JsonObject;
   const subject = checkedText(kind.subjectOf(payload), 'subject', 1, 256);
+  await kind.permits?.(scope, input.maker, payload);
   if (input.subject !== undefined && input.subject !== subject) throw invalid('the subject of a change is derived from its content, and the one given is not that');
   const now = deps.clock.now();
   const change: ChangeRequest = {
@@ -247,6 +253,8 @@ async function decide(context: Context, scope: TenantScope, id: string, input: D
   const makers = makersOf(peek.change);
   if (personsOf(input.checker).some((person) => makers.includes(person))) await refuse(context, scope, peek.change, checker, 'self_approval', 'the person who asked for a change, or for whom it was asked, cannot decide it');
   const { change, version } = await pendingChange(context, scope, id, checker);
+  // Anyone who may approve may also say no, whatever the content.
+  if (input.approve) await kindOf(context, change.kind).permits?.(scope, input.checker, change.payload);
   const note = input.note === undefined ? undefined : checkedText(input.note, 'note', 1, 2000);
   const at = deps.clock.now();
   const type = input.approve ? 'approval.approved' : 'approval.rejected';

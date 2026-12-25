@@ -86,14 +86,51 @@ describe('an issuer changed by two at once', () => {
     assert.equal(await f.issuers.remove(f.bank, STAFF_ISSUER, ADMIN), true);
   });
 
-  it('a second issuer of a kind that arrives while the first has its place but is not yet written: one of the two gives way', async () => {
-    const f = fixture();
+  it('of two issuers added for one kind at the same moment, one is refused and one signs people in, wherever the second falls among the steps of the first', async () => {
     const other = { ...config(), issuer: 'https://second.demo-bank.example' };
-    const between = once(f, 'after', `set ${BANK} identity.issuer-slots`, () => f.issuers.put(f.bank, other, OPERATOR_2));
-    assert.equal(await outcome(f.issuers.put(f.bank, config(), OPERATOR)), 'conflict');
-    assert.ok(between.ran());
-    assert.deepEqual((await f.issuers.list(f.bank)).map((stored) => stored.issuer), [other.issuer], 'the tenant has one issuer for its staff, not two');
+    let steps = 0;
+    for (let at = 0; at <= steps; at += 1) {
+      const f = fixture();
+      let seen = 0;
+      let second: string | undefined;
+      f.storage.before = async () => {
+        if ((seen += 1) !== at + 1 || second !== undefined) return;
+        second = 'running';
+        second = await outcome(f.issuers.put(f.bank, other, OPERATOR_2));
+      };
+      const first = await outcome(f.issuers.put(f.bank, config(), OPERATOR));
+      f.storage.before = undefined;
+      if (at === 0) steps = seen - 1;
+      if (second === undefined) continue;
+      assert.deepEqual([first, second].sort(), ['conflict', 'done'], `second at step ${at}`);
+      const live = first === 'done' ? STAFF_ISSUER : other.issuer;
+      assert.deepEqual((await f.issuers.list(f.bank)).map((stored) => stored.issuer), [live], `step ${at}`);
+      for (const iss of [STAFF_ISSUER, other.issuer]) {
+        const signedIn = await outcome(f.authenticate(f.bank, bearer(keys.mint({ iss, sub: 'staff-sam' }))));
+        assert.equal(signedIn, iss === live ? 'done' : 'unauthenticated', `step ${at} ${iss}`);
+      }
+    }
+    assert.ok(steps > 4, 'the second addition was tried at every step');
+  });
+
+  it('an addition that stopped before it had its place signs nobody in and holds nobody up; one whose answer was lost is not reported as failed', async () => {
+    const f = fixture();
+    f.storage.failing = (call) => call.startsWith(`set ${BANK} identity.issuer-slots`) || call.startsWith(`delete ${BANK} identity.issuers`);
+    assert.equal(await outcome(f.issuers.put(f.bank, config(), OPERATOR)), 'unavailable');
+    f.storage.failing = undefined;
+    assert.deepEqual(await f.issuers.list(f.bank), []);
     await rejectsWith(f.authenticate(f.bank, bearer(keys.mint({ iss: STAFF_ISSUER, sub: 'staff-sam' }))), 'unauthenticated', 'issuer_unknown');
+    const other = { ...config(), issuer: 'https://second.demo-bank.example' };
+    assert.equal(await outcome(f.issuers.put(f.bank, other, OPERATOR)), 'done');
+    assert.equal(await outcome(f.issuers.put(f.bank, config(), OPERATOR)), 'conflict');
+    assert.equal(await f.issuers.remove(f.bank, other.issuer, OPERATOR), true);
+    f.storage.after = async (made) => {
+      if (made !== `set ${BANK} identity.issuer-slots`) return;
+      f.storage.after = undefined;
+      throw new Error('the answer was lost');
+    };
+    assert.equal(await outcome(f.issuers.put(f.bank, config(), OPERATOR)), 'done');
+    assert.deepEqual((await f.issuers.list(f.bank)).map((stored) => stored.issuer), [STAFF_ISSUER]);
   });
 
   it('a change of kind that fails gives back the place of the new kind', async () => {

@@ -213,6 +213,12 @@ test('the bound holds for what leaves, after masking: a digest is longer than a 
   // Within the bound after masking, it is returned.
   made.packs.actions.set(LOOKUP.id, { ...LOOKUP, resultMasking: [{ path: '/items/*', strategy: 'drop' }] });
   assert.deepEqual(((await made.request()) as { result?: JsonValue }).result, { items: [] });
+
+  // And for what was mapped, before masking: a result over the bound is not worked on, however little of it would be shown.
+  const large = bench({ gateway: { limits: { maxResultBytes: 4000 }, hooks: { hook: async () => ({ rows: Array.from({ length: 200 }, () => 'x'.repeat(40)), ok: true }) } } });
+  large.packs.actions.set(LOOKUP.id, { ...LOOKUP, resultMasking: [{ path: '/rows', strategy: 'drop' }] });
+  large.packs.defaults.set(LOOKUP.id, HOOK);
+  assert.equal(stageOf(large, await large.request()), 'execution/failed/unavailable');
 });
 
 test('the receipt of an execution names the digest of the mapped result before masking, and when it ran', async () => {

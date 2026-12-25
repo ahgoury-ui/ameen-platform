@@ -27,6 +27,12 @@ export interface SlotDef {
   readonly minimum?: number;
   readonly maximum?: number;
   readonly classification?: DataClassification;
+  /**
+   * Names whose data the action touches. The action gateway sets such an argument itself, from the
+   * authenticated customer of the request, and refuses a request that carries another value: it is
+   * never taken from a model. An action with such a slot cannot run for an unidentified customer.
+   */
+  readonly bind?: 'customer.id';
 }
 
 /** How a field of a result is hidden before the result leaves the action gateway. */

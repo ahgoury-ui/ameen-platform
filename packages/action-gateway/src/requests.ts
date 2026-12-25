@@ -1,0 +1,88 @@
+/**
+ * One record per request, under the caller's idempotency key. It is what makes a key execute at
+ * most once: the record is claimed before policy is asked, moved to `executing` by compare-and-set
+ * before an executor is started, and keeps the outcome, so that a repeated request or a repeated
+ * confirmation is given the first outcome instead of a second execution.
+ */
+import { ErrorCodes, isPlatformError, type ActionOutcome, type JsonObject, type ReceiptBody, type TenantScope } from '@ameen/kernel';
+import { fail, iso, isRecord, keyOf } from './common.js';
+import type { Deps } from './types.js';
+
+/** Key-value namespace: digest of the idempotency key to the request's record. */
+export const REQUESTS = 'actions.requests';
+
+export type RequestState = 'open' | 'awaiting' | 'executing' | 'settled';
+
+export interface RequestRecord {
+  /** Made by the gateway, unique, the same for every decision on this request. */
+  readonly requestId: string;
+  /** Digest of what was asked and by whom: a key reused for anything else is refused. */
+  readonly fingerprint: string;
+  readonly state: RequestState;
+  readonly createdAt: string;
+  /** The outcome as it was returned. Never holds a confirmation token. */
+  readonly outcome?: JsonObject;
+  /** The body of the final receipt while it is not known to be written. */
+  readonly receipt?: JsonObject;
+}
+
+export interface RequestHandle {
+  readonly key: string;
+  readonly version: number;
+  readonly record: RequestRecord;
+}
+
+const STATES: readonly RequestState[] = ['open', 'awaiting', 'executing', 'settled'];
+
+function read(value: unknown): RequestRecord {
+  if (!isRecord(value) || typeof value['requestId'] !== 'string' || typeof value['fingerprint'] !== 'string' || !STATES.includes(value['state'] as RequestState)) {
+    throw fail(ErrorCodes.INTEGRITY_FAILED, 'request_record_unreadable');
+  }
+  return value as unknown as RequestRecord;
+}
+
+export const requestKey = (deps: Deps, idempotencyKey: string): string => keyOf(deps.crypto, 'request', idempotencyKey);
+
+export async function loadRequest(deps: Deps, scope: TenantScope, key: string): Promise<RequestHandle | undefined> {
+  const entry = await deps.storage.kv.get(scope, REQUESTS, key);
+  return entry && { key, version: entry.version, record: read(entry.value) };
+}
+
+/**
+ * Claims the key for a new request. `fresh: false` when the key is already known: the handle is
+ * then the record that is there, whoever wrote it.
+ */
+export async function claimRequest(deps: Deps, scope: TenantScope, idempotencyKey: string, fingerprint: string): Promise<{ readonly fresh: boolean; readonly handle: RequestHandle }> {
+  const key = requestKey(deps, idempotencyKey);
+  const record: RequestRecord = { requestId: deps.ids.next('req'), fingerprint, state: 'open', createdAt: iso(deps.clock.now()) };
+  try {
+    const version = await deps.storage.kv.set(scope, REQUESTS, key, record as unknown as JsonObject, { ifVersion: 0, ttlMs: deps.limits.requestRetentionMs });
+    return { fresh: true, handle: { key, version, record } };
+  } catch (error) {
+    if (!isPlatformError(error) || error.code !== ErrorCodes.CONFLICT) throw error;
+  }
+  const existing = await loadRequest(deps, scope, key);
+  // Gone between the two calls: it expired. The caller is told to come again rather than given a guess.
+  if (!existing) throw fail(ErrorCodes.CONFLICT, 'request_record_changed');
+  return { fresh: false, handle: existing };
+}
+
+/** Writes the next state over the version that was read. `conflict` when someone else wrote in between. `receipt: null` removes the kept body. */
+export async function advanceRequest(deps: Deps, scope: TenantScope, handle: RequestHandle, patch: { readonly state?: RequestState; readonly outcome?: JsonObject; readonly receipt?: JsonObject | null }): Promise<RequestHandle> {
+  const { receipt: current, ...rest } = handle.record;
+  const receipt = patch.receipt === undefined ? current : (patch.receipt ?? undefined);
+  const record: RequestRecord = { ...rest, ...(patch.state ? { state: patch.state } : {}), ...(patch.outcome ? { outcome: patch.outcome } : {}), ...(receipt ? { receipt } : {}) };
+  const version = await deps.storage.kv.set(scope, REQUESTS, handle.key, record as unknown as JsonObject, { ifVersion: handle.version, ttlMs: deps.limits.requestRetentionMs });
+  return { key: handle.key, version, record };
+}
+
+/** The outcome in the form it is stored and replayed. */
+export function storedOutcome(outcome: ActionOutcome): JsonObject {
+  return structuredClone(outcome) as unknown as JsonObject;
+}
+
+export function replayedOutcome(record: RequestRecord): ActionOutcome | undefined {
+  return record.state === 'settled' && record.outcome ? (structuredClone(record.outcome) as unknown as ActionOutcome) : undefined;
+}
+
+export const pendingReceipt = (record: RequestRecord): ReceiptBody | undefined => record.receipt as unknown as ReceiptBody | undefined;

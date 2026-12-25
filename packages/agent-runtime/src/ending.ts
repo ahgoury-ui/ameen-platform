@@ -72,3 +72,6 @@ export function withNotices(ending: Ending, notices: readonly Notice[], locale: 
   const response: TurnResponse = { ...ending.response, text: [...before, ending.response.text].filter((text) => text !== '').join('\n\n'), receiptIds: [...new Set([...notices.flatMap(({ receiptIds }) => receiptIds), ...ending.response.receiptIds])] };
   return { response, trace: ending.trace };
 }
+
+/** An answer as it goes on record. The same message with the same key gets it again from then on, so it no longer says that asking again would help. */
+export const onRecord = (response: TurnResponse): TurnResponse => (response.error?.retryable ? { ...response, error: { ...response.error, retryable: false } } : response);

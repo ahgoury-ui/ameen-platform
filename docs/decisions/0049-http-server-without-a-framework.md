@@ -11,7 +11,7 @@ Date: 2026-12-25. Work package: WP09.
 - **The tenant comes from the host name alone.** A token is then checked against that tenant's issuers. A host nobody has and a tenant that is not in service get the same words.
 - **Sites.** An `Origin` that is neither the tenant's own host nor on the tenant's list is refused with 403 and gets no CORS header. The same list goes into `frame-ancestors` of the widget's page.
 - **Forwarded headers** count only from proxies in `TRUSTED_PROXIES`, from the nearest hop outwards.
-- **A turn that ran is HTTP 200**, also when it was refused or failed: `status` and `error` say so. Other statuses mean that no turn ran. `error.retryable` means: send the same message again with the same key.
+- **A turn that ran is HTTP 200**, also when it was refused or failed: `status` and `error` say so. Other statuses mean that no turn ran. `error.retryable` means: send the same message again with the same key. An answer that is on record never says it, because the same key only gives that answer again: whoever wants another try sends a new message.
 - `openapi.json` is written by hand and served; a test compares its paths with the endpoints.
 
 **Consequences.** No dependency is added. A need for middleware or many routes (the admin API, WP10) may bring `express` in; nothing here stands in the way.

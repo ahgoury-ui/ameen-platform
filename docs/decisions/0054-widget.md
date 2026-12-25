@@ -13,4 +13,4 @@ Date: 2026-12-25. Work package: WP09.
 
 ## Changed after the review of WP09
 
-- **After the last try there is a button.** "Try again" (`busy` three times, or any other answer with `retryable`) sends the same request with the same key: a message, or the yes or no to a question. It is there in English and Arabic.
+- **After the last try there is a button.** "Try again" (`busy` three times, or any other answer with `retryable`; a failed turn that is on record has none, see 0049) sends the same request with the same key: a message, or the yes or no to a question. It is there in English and Arabic.

@@ -1,7 +1,7 @@
 /** The record of a turn, and what a node that takes a turn up does with it. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { tenantScope, type ActionOutcome, type EventLog } from '@ameen/kernel';
+import { ErrorCodes, PlatformError, tenantScope, type ActionOutcome, type EventLog } from '@ameen/kernel';
 import { TurnDiverged, TurnLost, openJournal } from '../src/journal.js';
 import { audits, harness, memoryStorage, type HarnessOptions } from './harness.js';
 
@@ -156,7 +156,7 @@ test('a delivery that was too slow to begin does not run after a later delivery 
   assert.equal(later[0]?.response.status, 'answered');
   assert.equal(h.requests.length, 2, 'one for the turn before, one for this message');
   assert.equal(first.response.status, 'failed');
-  assert.equal(first.response.error?.code, 'unavailable');
+  assert.deepEqual([first.response.error?.code, first.response.error?.retryable], ['unavailable', true], 'nothing is on record for it: asking again helps');
   // Sent again it gets the one answer, and the session is free at once: the slow delivery gave it back.
   assert.equal((await h.tell(say, { idempotencyKey: 'm-1' })).response.turnId, later[0]?.response.turnId);
   assert.equal((await h.tell('where is order ab-1003', {}, h.node({ nodeId: 'node-4', limits: { busyRetries: 0 } }))).response.status, 'answered');
@@ -175,4 +175,20 @@ test('a key is taken over also when the delivery that closed the slow one stoppe
   h.storage.failAt = undefined;
   assert.equal((await h.tell(say, { idempotencyKey: 'm-1' }, h.node({ nodeId: 'node-3', ...quick }))).response.status, 'answered');
   assert.equal(h.requests.length, 1);
+});
+
+test('a failed answer that is on record does not say that the same message again would help', async () => {
+  let down = true;
+  const h = harness({ outcome: (_request, first) => {
+    if (down) throw new PlatformError(ErrorCodes.UNAVAILABLE);
+    return first();
+  } });
+  const say = 'where is order ab-1001';
+  const told = [(await h.tell(say, { idempotencyKey: 'm-1' })).response];
+  down = false;
+  told.push((await h.tell(say, { idempotencyKey: 'm-1' })).response);
+  assert.deepEqual(told.map(({ status, error }) => [status, error?.code, error?.retryable]), [['failed', 'unavailable', false], ['failed', 'unavailable', false]]);
+  assert.equal(told[0]?.turnId, told[1]?.turnId);
+  // Asked as a new message it is served.
+  assert.equal((await h.tell(say, { idempotencyKey: 'm-2' })).response.status, 'answered');
 });

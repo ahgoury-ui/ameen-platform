@@ -149,3 +149,32 @@ test('consent: the text in force is shown, agreed to by its version, and withdra
   assert.deepEqual([(await change({ granted: false })).json.granted, (await change({ granted: false })).json.reason], [false, 'withdrawn']);
   assert.equal((await world.call('demo-shop', '/v1/consent?purpose=other', { token })).status, 404);
 });
+
+test('bad tokens of one address that wait for a slow check leave the tenant places for its other customers', async (t) => {
+  const world = await worldOf(t, { server: { clock: still() }, config: { limits: { tenantRequestsInFlight: 40 }, server: { trustedProxies: ['127.0.0.1'] } } });
+  const ask = (address: string, token?: string) => world.call('demo-shop', '/v1/disclosure', { body: {}, headers: { 'x-forwarded-for': address }, ...(token === undefined ? {} : { token }) });
+  for (let n = 0; n < 30; n += 1) assert.equal((await ask('198.51.100.1', 'not.a.token')).status, 401);
+  // From here on no check past the limit ends before the test says so.
+  const identity = world.server.modules.identity as { authenticate: typeof world.server.modules.identity.authenticate };
+  const real = identity.authenticate;
+  let open = (): void => undefined;
+  const opened = new Promise<void>((resolve) => (open = resolve));
+  identity.authenticate = async (scope, credential, options) => {
+    if (options?.unrecorded) await opened;
+    return real(scope, credential, options);
+  };
+  let turnedAway = 0;
+  const flood = Array.from({ length: 60 }, async () => {
+    const { status } = await ask('198.51.100.1', 'not.a.token');
+    if (status === 503) turnedAway += 1;
+    return status;
+  });
+  // Ten are in the line, a quarter of forty. The others have their answer before any check ended.
+  const until = Date.now() + 10_000;
+  while (turnedAway < 50 && Date.now() < until) await new Promise((resolve) => setTimeout(resolve, 5));
+  const others = await Promise.all([ask('203.0.113.7', world.token('demo-shop', 'cust-ana')), ask('203.0.113.8')]);
+  open();
+  const statuses = await Promise.all(flood);
+  assert.deepEqual(others.map(({ status }) => status), [200, 200]);
+  assert.deepEqual([statuses.filter((status) => status === 503).length, statuses.filter((status) => status === 429).length], [50, 10]);
+});

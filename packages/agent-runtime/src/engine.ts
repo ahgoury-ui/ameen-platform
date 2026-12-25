@@ -9,7 +9,7 @@ import {
   type ErrorCode, type JsonObject, type Tenant, type TenantScope, type TurnEvent, type TurnRequest, type TurnResponse, type TurnRunnerPort, type TurnTrace, type TurnTracePort,
 } from '@ameen/kernel';
 import { fixedEnding, traceData, type Fixed } from './context.js';
-import { withNotices } from './ending.js';
+import { onRecord, withNotices } from './ending.js';
 import { takeIn, type Findings } from './intake.js';
 import { TurnLost, abandon, neverBegins, openJournal, receivedOf, turnStream, type Journal } from './journal.js';
 import { say } from './messages.js';
@@ -282,7 +282,8 @@ class Engine implements AgentRuntime {
     // The answer of a turn that was taken up again is kept for the next answer of the session. Every other answer begins with what was kept.
     const earlier = again ? [] : (record.notices ?? []);
     const whole = withNotices(ending, earlier, ending.response.locale);
-    await session.keepResult(turnId, { response: whole.response, dialogue, ...(unseen ? { unseen: withNotices(unseen, earlier, ending.response.locale).response } : {}) });
+    const response = onRecord(whole.response);
+    await session.keepResult(turnId, { response, dialogue, ...(unseen ? { unseen: onRecord(withNotices(unseen, earlier, ending.response.locale).response) } : {}) });
     await journal.complete(traceData(whole.trace, request.sessionId));
     const { text, receiptIds } = ending.response;
     // Giving the session back is what ends the turn the ordinary way: only then is its question open.
@@ -300,9 +301,9 @@ class Engine implements AgentRuntime {
     await log.trim(scope, turnStream(turnId), (await log.bounds(scope, turnStream(turnId))).last).catch(() => undefined);
     // Counting never changes how a turn ends.
     try {
-      this.#options.telemetry?.counter?.('runtime.turns', 1, { status: whole.response.status, strategy: whole.trace.strategy });
+      this.#options.telemetry?.counter?.('runtime.turns', 1, { status: response.status, strategy: whole.trace.strategy });
     } catch { /* not counted */ }
-    return whole.response;
+    return response;
   }
 }
 

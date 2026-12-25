@@ -39,6 +39,8 @@ export interface EntranceOptions {
   readonly clock: Clock;
   /** Requests one address may send to one node in a minute, whatever they ask for. */
   readonly perAddress: number;
+  /** Tokens of one address above its limit of failed sign-ins that may be under check or wait for it. Each holds a place of its tenant. */
+  readonly checksInLine?: number;
 }
 
 export interface Entrance {
@@ -49,7 +51,7 @@ export interface Entrance {
 }
 
 const UNKNOWN_PER_MINUTE = 60;
-/** Tokens of an address above its limit of failed sign-ins: how many are checked at once, and how many may wait. */
+/** Tokens of an address above its limit of failed sign-ins: how many are checked at once, and how many may wait where nothing else is said. */
 const CHECKED_AT_ONCE = 4;
 const CHECKS_WAITING = 256;
 const KNOWN_HOST_MS = 60_000;
@@ -67,13 +69,14 @@ class Door implements Entrance {
   readonly #options: EntranceOptions;
   readonly #gate: AddressGate;
   readonly #strangers: AddressGate;
-  readonly #checks = new Lines(CHECKED_AT_ONCE, CHECKS_WAITING);
+  readonly #checks: Lines;
   /** Host names that led to a tenant lately. An address that asked for many unknown names can still use these. */
   readonly #known = new Map<string, number>();
 
   constructor(options: EntranceOptions) {
     this.#options = options;
     const now = (): number => options.clock.now();
+    this.#checks = new Lines(CHECKED_AT_ONCE, options.checksInLine === undefined ? CHECKS_WAITING : Math.max(1, options.checksInLine - CHECKED_AT_ONCE));
     this.#gate = new AddressGate({ now, perMinute: options.perAddress });
     this.#strangers = new AddressGate({ now, perMinute: UNKNOWN_PER_MINUTE });
   }

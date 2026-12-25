@@ -134,7 +134,12 @@ export interface Span {
 }
 
 const ID_START = /(?<![\p{L}\p{N}])[A-Za-z]{2}\d{2}(?=[ A-Za-z0-9])/gu;
-const ID_LENGTH = { min: 15, max: 34 };
+/** How long an account identifier of each country in the register of ISO 13616 is, all characters counted. */
+const ID_LENGTHS: ReadonlyMap<string, number> = new Map([
+  'AL28 AD24 AT20 AZ28 BH22 BY28 BE16 BA20 BR29 BG22 BI27 CR22 HR21 CY28 CZ24 DK18 DJ27 DO28 EG29 SV28 EE20 FK18 FO18 FI18 FR27 GE22 DE22 GI23 GR27 GL18',
+  'GT28 HN28 HU28 IS26 IQ23 IE22 IL23 IT27 JO30 KZ20 XK20 KW30 LV21 LB28 LY25 LI21 LT20 LU20 MT31 MR27 MU30 MD24 MC27 MN20 ME22 NL18 NI28 MK19 NO15 OM23',
+  'PK24 PS29 PL28 PT25 QA29 RO24 RU33 LC32 SM27 ST25 SA24 RS22 SC31 SK24 SI19 SO23 ES24 SD18 SE24 CH21 TL23 TN24 TR26 UA29 AE23 GB22 VA22 VG24 YE30',
+].join(' ').split(' ').map((entry) => [entry.slice(0, 2), Number(entry.slice(2))]));
 
 /** The check of ISO 7064 (mod 97-10) that an account identifier of ISO 13616 carries: country letters and check digits moved to the end, letters read as 10 to 35. */
 function passesMod97(compact: string): boolean {
@@ -147,27 +152,26 @@ function passesMod97(compact: string): boolean {
 }
 
 /**
- * Account identifiers of ISO 13616 in a text: two country letters, two check digits and 11 to 30
- * more letters and digits, written together or in groups with one space between them, that pass
- * the check of the standard. The longest reading that passes is taken. Such an identifier is a
- * value of its own kind: no stretch of its digits is a card number.
+ * Account identifiers of ISO 13616 in a text: a country of the standard's register, two check
+ * digits, and as many more letters and digits as that country's identifiers have, written together
+ * or in groups with one space between them, that pass the check of the standard. The length is the
+ * country's own, so that a card number typed after an identifier is never read as part of it. Such
+ * an identifier is a value of its own kind: no stretch of its digits is a card number.
  */
 export function accountIdSpans(text: string): Span[] {
   const found: Span[] = [];
   let from = 0;
   for (const head of text.matchAll(ID_START)) {
-    if (head.index < from) continue;
+    const length = ID_LENGTHS.get(head[0].slice(0, 2).toUpperCase());
+    if (length === undefined || head.index < from) continue;
     let compact = '';
-    let best: number | undefined;
-    for (let at = head.index; at < text.length && compact.length < ID_LENGTH.max; at += 1) {
+    let at = head.index;
+    for (; at < text.length && compact.length < length; at += 1) {
       const char = text[at] as string;
-      const letter = /[A-Za-z0-9]/.test(char);
-      if (!letter && !(char === ' ' && /[A-Za-z0-9]/.test(text[at + 1] ?? '') && text[at - 1] !== ' ')) break;
-      if (!letter) continue;
-      compact += char;
-      if (compact.length >= ID_LENGTH.min && !/[A-Za-z0-9]/.test(text[at + 1] ?? '') && passesMod97(compact)) best = at + 1;
+      if (/[A-Za-z0-9]/.test(char)) compact += char;
+      else if (char !== ' ' || text[at - 1] === ' ') break;
     }
-    if (best !== undefined) found.push({ start: head.index, end: (from = best) });
+    if (compact.length === length && !/[\p{L}\p{N}]/u.test(text[at] ?? '') && passesMod97(compact)) found.push({ start: head.index, end: (from = at) });
   }
   return found;
 }

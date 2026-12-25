@@ -37,16 +37,26 @@ test('an account identifier of ISO 13616 comes in as it was written, together or
   assert.deepEqual(accountIdSpans('to AE07 0331 2345 6789 0123 456 now'), [{ start: 3, end: 31 }]);
 });
 
+/** Identifiers after which some reading that takes in groups of the card number behind them passes the check of the standard too. */
+const SWALLOWING = Array.from({ length: 4000 }, (_, sample) => {
+  const body = String(sample).padStart(19, '7');
+  const id = `AE${String(98 - rest97(`${body}101400`)).padStart(2, '0')}${body}`;
+  return { id, text: `${id} 4111 1111 1111 1111` };
+}).filter(({ id }) => [4, 8].some((more) => rest97(`${id.slice(4)}${'41111111'.slice(0, more)}1014${id.slice(2, 4)}`) === 1));
+
 test('a card number beside such an identifier is taken out, and so is one that only begins like an identifier', () => {
   const id = 'AE070331234567890123456';
   for (const [text, cleaned] of [
     [`${id} 4111 1111 1111 1111`, `${id} [removed]`], [`4111111111111111 ${id}`, `[removed] ${id}`], [`${inFours(id)} and card 4111-1111-1111-1111`, `${inFours(id)} and card [removed]`],
+    // Read further than its country's length, this one passes the check a second time with the first groups of the card in it.
+    ...SWALLOWING.map((both) => [both.text, `${both.id} [removed]`] as const),
     [`${inFours(id)} 4111 1111 1111 1111 12/27`, `${inFours(id)} [removed] 12/27`],
   ] as const) {
     assert.equal(typed(text), cleaned);
     assert.equal(leaves(text), 'card_number');
   }
-  // Two letters and two digits before a card number make no identifier: the check of the standard fails.
+  assert.ok(SWALLOWING.length > 20, String(SWALLOWING.length));
+  // Two letters and two digits before a card number make no identifier: the check of the standard fails, or the length is not the country's.
   for (const text of ['XX114111111111111111', 'AE08 4111 1111 1111 1111', 'GB00 4111 1111 1111 1111', 'AE074111111111111111']) {
     assert.deepEqual(accountIdSpans(text), [], text);
     assert.match(typed(text), /\[removed\]/, text);

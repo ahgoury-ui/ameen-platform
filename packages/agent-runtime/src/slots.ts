@@ -4,11 +4,13 @@
  * bound to the customer's identity is never filled here: the action gateway sets it.
  */
 import type { ActionDef, JsonObject, JsonValue, SlotDef } from '@ameen/kernel';
+import { arabicFold } from './grounding/arabic.js';
+import { powerOf } from './grounding/number-words.js';
 import { canonicalNumber } from './grounding/numbers.js';
 import { sayings } from './messages.js';
 import type { ToolView } from './pack-view.js';
 import type { Matcher } from './patterns.js';
-import { fold, foldDigits } from './text.js';
+import { accountIdSpans, fold, foldDigits } from './text.js';
 import type { SlotValue } from './types.js';
 import { dateFrom, dateTimeFrom, type When } from './when.js';
 
@@ -86,8 +88,9 @@ export function valueFor(slot: SlotDef, written: string, when: When): SlotValue 
     default: {
       if (text.length > MAX_TEXT) return undefined;
       if (slot.pattern === undefined || fitsPattern(slot.pattern, text)) return text;
-      // A value that people write in groups (a long identifier) is the same value without the spaces, when only so it has the form the slot asks for.
-      const joined = text.replace(/ /g, '');
+      // An account identifier written in groups is the same one without the spaces. Nothing else is joined: a sentence without its spaces would fit many a pattern.
+      const [id] = accountIdSpans(text);
+      const joined = id?.start === 0 && id.end === text.length ? text.replace(/ /g, '') : text;
       return joined !== text && fitsPattern(slot.pattern, joined) ? joined : undefined;
     }
   }
@@ -109,20 +112,25 @@ export function choiceFor(options: readonly string[], written: string): string |
 
 /** Codes of ISO 4217 in wide use, and words and signs for money, English and Arabic. Language data: it says that a word names a currency, and nothing about any of them. */
 const MONEY = String.raw`(?:\p{Sc}|(?:aed|usd|eur|gbp|sar|qar|kwd|bhd|omr|egp|jod|inr|pkr|bdt|php|lkr|npr|cny|jpy|chf|cad|aud|nzd|sgd|hkd|try|zar|rub|krw|myr|idr|thb|sek|nok|dkk|pln|mad|lbp|iqd|dollars?|bucks?|euros?|pounds?|quid|dirhams?|riyals?|rials?|dinars?|rupees?|yen|yuan|francs?|cents?|درهم|دراهم|دولار|دولارات|ريال|ريالات|دينار|دنانير|يورو|جنيه|روبية)(?![\p{L}\p{N}]))`;
-const MONEY_AFTER = new RegExp(String.raw`^\s{0,2}${MONEY}`, 'iu');
-const MONEY_BEFORE = new RegExp(String.raw`(?:\p{Sc}|(?<![\p{L}\p{N}])\p{L}+)\s{0,2}$`, 'iu');
+/** Money right after a figure, or after one word that says whose: "USD", "US dollars", "US$". */
+const MONEY_AFTER = new RegExp(String.raw`^\s{0,2}(?:[\p{L}.]{1,12}\s{1,2})?${MONEY}|^\s{0,2}\p{L}{1,3}\p{Sc}`, 'iu');
+const MONEY_BEFORE = /(\p{Sc}|(?<![\p{L}\p{N}])\p{L}+)[\s:=]{0,3}$/u;
 const MONEY_WORD = new RegExp(String.raw`^${MONEY}$`, 'iu');
 
 /**
  * Whether what a hint found for a number is one whole number of the text, with nothing beside it
- * that makes it another value: no further digit or fraction, and no currency that the hint itself
- * did not match. "500" in "500 USD" and in "5000" is not taken: the question is asked.
+ * that makes it another value: no further digit or fraction, no minus, no magnitude, and no
+ * currency that the hint itself did not match. "500" in "500 USD", "500k", "-500" and "5000" is
+ * not taken: the question is asked.
  */
 function wholeFigure(text: string, match: RegExpExecArray): boolean {
   const before = text.slice(0, match.index);
   const after = text.slice(match.index + match[0].length);
   if (/[\p{N}][.,٫٬]?$/u.test(before) || /^[.,٫٬]?\p{N}/u.test(after)) return false;
-  const word = MONEY_BEFORE.exec(before)?.[0].trim() ?? '';
+  if (/[-\u2212]\s?$/u.test(before)) return false;
+  const next = /^\s{0,2}(\p{L}+)/u.exec(after)?.[1];
+  if (next !== undefined && (/^[kmb]$/i.test(next) || powerOf(arabicFold(fold(next))) !== undefined)) return false;
+  const word = MONEY_BEFORE.exec(before)?.[1] ?? '';
   return !MONEY_AFTER.test(after) && !(word !== '' && MONEY_WORD.test(word));
 }
 

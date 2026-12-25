@@ -33,7 +33,8 @@ test('bank: a beneficiary is added with an account identifier of the United Arab
 });
 
 test('bank: an amount with another currency beside it is not taken, in the first message and as an answer, and the question says which currency is meant', async (t) => {
-  for (const [index, say] of ['transfer 500 USD from my current account to Omar Sample', 'transfer USD 500 from my current account to Omar Sample', 'transfer $500 from my current account to Omar Sample', 'transfer 500 dollars from my current account to Omar Sample', 'transfer 5000000000 from my current account to Omar Sample'].entries()) {
+  for (const [index, say] of ['transfer 500 USD from my current account to Omar Sample', 'transfer USD 500 from my current account to Omar Sample', 'transfer $500 from my current account to Omar Sample', 'transfer 500 dollars from my current account to Omar Sample', 'transfer 5000000000 from my current account to Omar Sample',
+    ...['500 US dollars', '500 US$', '500 U.S. dollars', '500 American dollars', 'USD: 500', '500k', '500 K', '5 thousand', '5 million', '5 ألف', '-500', '- 500'].map((amount) => `transfer ${amount} from my current account to Omar Sample`)].entries()) {
     const log = logOf();
     const world = await worldOf(t, { wrapActions: watched(log) });
     const sessionId = `usd-${index}`;
@@ -41,7 +42,7 @@ test('bank: an amount with another currency beside it is not taken, in the first
     assert.equal(first.status, 'needs_input', `${say}: ${first.text}`);
     assert.match(first.text, /in AED/, say);
     world.clock.advance(1000);
-    for (const answer of ['500 USD', 'USD 500', '500 usd', '$500']) {
+    for (const answer of ['500 USD', 'USD 500', '500 usd', '$500', '500 US dollars', '500k', '-500']) {
       const again = (await tell(world, answer, { sessionId })).response;
       assert.equal(again.status, 'needs_input', `${answer}: ${again.text}`);
       assert.match(again.text, /in AED/, answer);
@@ -59,6 +60,24 @@ test('bank: an amount with another currency beside it is not taken, in the first
     const world = await worldOf(t, { wrapActions: watched(log) });
     assert.equal((await tell(world, say, { sessionId: `aed-${index}` })).response.status, 'needs_confirmation', say);
     assert.equal(log.requests[0]?.args['amount'], '500', say);
+  }
+});
+
+test('a sentence is no order or booking number, also when the list to choose from is empty', async (t) => {
+  for (const [pack, list, say, answers, value] of [
+    ['generic', 'orders.track_order', 'cancel my order', ['I do not know it', 'the blue one'], 'AB-1001'],
+    ['hospitality', 'reservations.list_my_stays', 'cancel my booking', ['the one in May', 'I do not know it'], 'BK-2001'],
+  ] as const) {
+    const log = logOf();
+    const world = await worldOf(t, { packIds: [pack], wrapActions: watched(log, (request, outcome) => (request.actionId === list ? { ...outcome, result: { orders: [], stays: [] } } as typeof outcome : outcome)) });
+    const say_ = async (text: string) => {
+      const { response } = await tell(world, text, {}, world.runtime, pack);
+      world.clock.advance(1000);
+      return response;
+    };
+    assert.equal((await say_(say)).status, 'needs_input', say);
+    for (const answer of answers) assert.equal((await say_(answer)).status, 'needs_input', answer);
+    assert.equal((await say_(value)).status, 'needs_confirmation', value);
   }
 });
 

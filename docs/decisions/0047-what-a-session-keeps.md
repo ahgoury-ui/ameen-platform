@@ -1,10 +1,14 @@
 # 0047 — What a session keeps, for how long, and consent
 
-Date: 2026-12-25. Work package: WP08.
+Date: 2026-12-25. Work package: WP08. Changed after the review of WP08: notices, proposals, and what is cleaned before it is kept.
 
-- **Kept with a session**: the dialogue state (0041), the last turns' ids, and for each turn its answer for redelivery. The key is a digest of the session id and the customer id, so a session id that another customer presents opens nothing.
-- **How long**: the shorter of 24 hours and the pack's retention for `memory`. The store removes it; nothing is kept past it.
-- **Not kept**: the conversation's text as history. A turn's record holds the request and results while the turn runs and is cut down to the trace when it ends (0039). Card numbers are removed before anything is kept (0043). The caller's token is never written.
+- **Kept with a session**: the dialogue state, the number of turns that ended, notices, and for each turn its answer and the dialogue it left, for redelivery. A channel's idempotency keys are kept as digests that name their turn. The key is a digest of the session id and the customer id, so a session id that another customer presents opens nothing.
+- **The dialogue state** (0041): the open question with the values so far, a pending confirmation of the gateway (token, the key of its request, action, level, expiry), a proposal, the requests that wait, the values the customer gave in this dialogue (at most 40), and signals.
+- **A proposal** (0040) is a write that was shown and not sent: the action, its arguments, the level, and how it was routed. When only the action was shown and its values are still to be found, it holds the customer's message as the way in left it, in place of arguments.
+- **Notices** are the answers of turns that were taken up again after their node stopped, when nobody may have read them (0039): the turn id, the text and the receipt ids. At most three are kept. The next answer of the session begins with them, and they are then dropped; a redelivery that gets the answer directly drops its notice too.
+- **How long**: the shorter of 24 hours and the pack's retention for `memory`. The store removes it; nothing is kept past it. What waits in the dialogue state (a question, a confirmation, a proposal, the queue, the given values) expires earlier, after 15 minutes without a turn; the signals and what was offered stay.
+- **Not kept**: the conversation's text as history. A turn's record holds the request and results while the turn runs and is cut down to the trace when it ends (0039). The caller's token is never written.
+- **Cleaned before anything is kept.** Everything a customer sends passes the way in (0043) before the first record: characters that are not seen are taken out, and whole card numbers and things of the form of a secret are replaced by `[removed]`. The record of the turn, the queue, the given values, a proposal and a slot value hold only the cleaned text. What the way in found is kept as counts, never as content.
 - **No model is given earlier turns.** A call holds the current message, and for wording the current results. Memory across sessions is not built.
 - **Consent.** Where the deployment names purposes in `requiredConsent`, an action whose data is not public runs only for a customer who consented to each; without it the request is refused and audited. Anything but a clear yes, and a consent store that fails, is a no.
 - **Disclosure.** The first answer of a session carries the pack's disclosure that the customer talks to an automated assistant, and that it was shown is audited (`runtime.disclosure.shown`).

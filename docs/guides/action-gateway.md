@@ -54,6 +54,7 @@ const outcome = await gateway.request(scope, {
 Every outcome names its receipt. The stages, and the codes of each, are in decision 0025.
 
 - **The same `idempotencyKey` never executes twice.** Sent again with the same request it returns the first outcome; with another request, or while the first is running, `conflict`.
+- **`gateway.lookup(scope, { idempotencyKey })`** says what became of a key without sending anything: `none`, `received`, `awaiting_confirmation`, `in_progress`, or `settled` with the first outcome. It reads the request's record (kept for `requestRetentionMs`) and starts nothing, repeats nothing and writes no receipt. It is for a caller that was interrupted and must not send a write a second time to find out.
 - **Arguments** are checked against the action's slots: unknown names, wrong types, and values out of bounds are refused before policy is asked.
 - **A slot with `bind: 'customer.id'`** is set by the gateway from the authenticated customer. A request that carries another value is refused; an unidentified customer cannot use the action.
 - **A write of risk `high` or `critical`, and an action with `confirmation: 'always'`**, is confirmed even when policy allows.

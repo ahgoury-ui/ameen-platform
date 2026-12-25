@@ -5,22 +5,23 @@
 ## Using it
 
 ```ts
-const runtime = createAgentRuntime({ storage, ledger, packs, actions, model, consent, tenant, customerName, platformMode });
+const runtime = createAgentRuntime({ storage, ledger, packs, actions, platformMode, model, consent, tenant, customerName, timeZone });
 const response = await runtime.run(scope, request);          // TurnRunnerPort
 for await (const event of runtime.stream(scope, request)) …  // status, text, ui, done
 ```
 
-Only the server constructs the things it is given. `storage`, `ledger`, `packs` and `actions` are required. Without `model` everything is routed by rules and answered from templates.
+Only the server constructs the things it is given. `storage`, `ledger`, `packs`, `actions` and `platformMode` are required; without `platformMode` the runtime is not built. Without `model` everything is routed by rules and answered from templates.
 
 | Option | What it is for |
 |---|---|
+| `platformMode` | **Required.** The kill switch of the whole deployment: a function that gives `normal`, `safe` or `stopped`, asked before every step. If it throws or gives anything else, the mode is `stopped` |
 | `tenant` | Loads the tenant when the call is not inside `withTenant` |
-| `customerName` | The customer's verified full name, for anonymisation in model calls. Never free text |
-| `platformMode` | The kill switch of the whole deployment, asked before every step |
+| `timeZone` | The tenant's time zone as an IANA name. Wall-clock times a customer gives are times in it. Without it only a moment that states its own offset is taken |
+| `customerName` | The customer's verified full name, for anonymisation in model calls. Never free text. If it fails, no model is called in that turn |
 | `wording` | `template` (default): answers are built from results. `model`: a model words them and the wording is checked |
 | `requiredConsent` | Purposes a customer must have consented to before an action on data that is not public |
 | `suggestions` | After a plain answer, ask the pack's suggestion action |
-| `limits` | Times and bounds, see `DEFAULT_LIMITS` |
+| `limits` | Times and bounds, see `DEFAULT_LIMITS`. `lookupMs` (24 hours) is how long after a turn began the gateway is trusted to still hold the record of its requests; it must not be longer than the gateway's `requestRetentionMs` (7 days) |
 
 ## What comes back
 
@@ -28,35 +29,52 @@ Only the server constructs the things it is given. `storage`, `ledger`, `packs` 
 |---|---|
 | `answered` | The answer is in `text` and `ui` |
 | `needs_input` | A question; the last `ui` payload says which slot and offers choices if there are any |
-| `needs_confirmation` | A write waits for the customer's yes; `confirmation` holds the request |
+| `needs_confirmation` | A write waits for the customer's yes. For a confirmation of the gateway, `confirmation` holds the request and its token. For a proposal of the runtime there is no token: nothing was sent yet |
 | `refused` | Not allowed, stopped, an input the guard refused, or the session is busy. `error.code` says which |
 | `failed` | The action failed, its outcome is not known, or the turn was interrupted. The text says which of these |
 
-A channel answers a question with text or with `{ kind: 'ui_action', actionId: 'fill', value: { slot, value } }`; a choice with the `ui_action` the payload offered; a confirmation with text (yes or no), with the `confirm` and `cancel` actions, or with `{ kind: 'confirmation', token, accepted }`. Any other message while a confirmation waits declines it, and the answer says so.
+A channel answers a question with text or with `{ kind: 'ui_action', actionId: 'fill', value: { slot, value } }`; a choice with the `ui_action` the payload offered; a confirmation or a proposal with text (yes or no) or with the `confirm` and `cancel` actions; a confirmation of the gateway also with `{ kind: 'confirmation', token, accepted }`. A confirmation input whose token is not the one that waits changes nothing and says so. Any other message while a write waits gives it up, and the answer says so.
 
 An outcome that is not known is told as such: "It is not known whether this was carried out". It is not told as failed and not tried again.
 
 ## How a message is handled
 
-1. The mode is read: `stopped` refuses, `safe` lowers the ceiling to L0.
-2. The session is taken. One turn per session runs at a time; a turn before it whose node died is ended first.
-3. The input guard: known attempts at the instructions are refused, card numbers are removed.
-4. An open confirmation or question is continued, or the message is routed: by the packs' rules and patterns, and where those leave it open and the ceiling allows, by a model that picks one name of a closed list.
-5. Each request is checked against the ceilings of tenant, agent and action, and against consent, and is then sent to the action gateway, which applies policy.
-6. The answer is built from the results and checked: every number, date, time, link and name must be in the results, in a cited passage, in what the customer said or in the pack's fixed texts.
+1. The way in: every text of the message, also inside the value of a press, is cut to 4,000 characters, stripped of characters that are not seen, and cleaned of card numbers and of things of the form of a secret, which become `[removed]`. Only this cleaned request is recorded, kept, routed, used as a value or sent on.
+2. The mode is read: `stopped` refuses, `safe` lowers the ceiling to L0.
+3. The session is taken. One turn per session runs at a time; a turn before it whose node died is ended first.
+4. What the way in found is audited. A known attempt at the instructions is refused.
+5. An open confirmation, proposal or question is continued, or the message is routed: by the packs' rules and patterns, and where those leave it open and the ceiling allows, by a model that picks one name of a closed list.
+6. Each request is checked against the ceilings of tenant, agent and action, and against consent. Immediately before it is sent, the gate asks again, with the mode as it is at that moment. The action gateway then applies policy.
+7. The answer is built from the results and checked.
 
-Strategies: the fast path (L0) for greetings, approved answers and plain reads; routed (L1) with a model's classification; planned reads (L2) where a model chooses among an agent's reads, at most four. A write is always requested at L3 and is never chosen by a model. L4 and mandates are not built.
+Strategies: the fast path (L0) for greetings, approved answers and plain reads; routed (L1) with a model's classification; planned reads (L2) where a model chooses among an agent's reads, at most four. A write is requested at its action's lowest level and is never chosen by a model. L4 and mandates are not built.
 
-Patterns are matched on at most 2,000 characters of a message, with the flags `iu`, each distinct pattern once per message, compiled once and kept.
+Patterns are matched on at most 2,000 characters of a message, with the flags `iu`. Every pattern of the tenant's packs runs once on each text of a message, before anything else reads it, in groups with other work let in between; patterns are compiled once and kept.
+
+## Writes and the customer's assent
+
+No write is requested from the gateway on what the runtime understood from free text, unless the customer said yes in a later message, after they were shown what will be done.
+
+- A write the gateway always asks about (`confirmation: 'always'`, risk `high` or `critical`) goes to the gateway, and the gateway's confirmation is the one question.
+- Every other write is shown by the runtime first, with its values: a proposal. Only a yes in a later message sends it. If policy then asks the same question, the yes just given is passed on, so the customer is asked once.
+- A press on a `choose` action that needs no further values counts as assent.
+- A message that says not to, asks a question, tells what happened or asks to be shown something (English and Arabic) is not sent to a write by the weight of patterns. It goes to a read, or the customer is asked which action is meant. Where a pack's rule places it at a write, the customer is first asked whether the change is wanted.
+- Requests that wait behind a question or a yes are taken up when it is answered. Any other message clears them.
+
+## Values a customer gives
+
+A value is read exactly or asked again. A number is the whole answer; a date is one full date that can be read one way; a date and time needs both, and is a time in the tenant's zone unless it states its own offset, for example `2027-01-05T06:30:00+04:00`. An answer that is plainly another request, or a question while a write is being filled, drops the open question and is handled as a new message. Details: decision 0041.
 
 ## Turns that are interrupted
 
 Each turn is a stream of events in the tenant's store. A turn whose node died is taken up by the next message of its session, by a redelivery, or by a job on the queue `RESUME_QUEUE` (`runtime.resume`), for which the server runs a worker that calls `runtime.resume(scope, job)`.
 
 - A step with a recorded result is not run again.
-- A request that was sent and has no recorded result is sent again with the same idempotency key, so the gateway carries nothing out twice.
-- A turn that is taken up again starts no write and sends no yes. It ends with "interrupted, nothing was changed", or with "not known" where a write had been sent and the gateway cannot say what became of it.
-- A message that is delivered again with the same `idempotencyKey` gets the same answer.
+- A turn that is taken up again finds out and does not act. It sends no write and no yes. For a write or a yes that was started and has no recorded answer, it asks the gateway what became of the idempotency key (`actions.lookup`), which starts nothing. A read is asked again under the same key.
+- It ends with what the gateway did, with "interrupted, nothing was changed", or with "not known, check before you try again" where the gateway cannot say. It is never told as failed with "start again" when a write may have been carried out.
+- It leaves nothing open. A question or a confirmation the customer never saw is closed, and the customer is told to ask again.
+- Its answer is kept as a notice, and the next answer of the session begins with it: "About your earlier message: …". A message that is delivered again with the same `idempotencyKey` gets the answer directly.
+- Not closed: a node that is suspended for longer than its lease, between the gate's check and the call to the gateway, can still send that one call late. This needs a fencing token checked by the gateway, which is not built.
 
 ## Kill switch and safe mode
 
@@ -65,21 +83,22 @@ await runtime.switches.set(scope, { mode: 'safe', by: actor, reason: 'incident 1
 await runtime.switches.mode(scope);   // 'normal' | 'safe' | 'stopped'
 ```
 
-`safe`: no model, no write, reads at L0 and approved answers only. `stopped`: every turn is refused. Every change is audited. A turn that is running stops before its next step. A mode that cannot be read counts as stopped. The switch for the whole deployment is the server's `platformMode`.
+`safe`: no model, no write, no accepted confirmation; reads at L0 and approved answers only. A confirmation that waits stays open. `stopped`: every turn is refused. Every change is audited. The mode is asked again before every step and before the answer is composed, so a turn that is running stops before its next step; if it had carried something out, the answer still says what was done, with the receipt. A mode that cannot be read counts as stopped. The switch for the whole deployment is the server's `platformMode`.
 
 ## Audit records
 
-`runtime.turn.completed`, `runtime.turn.refused`, `runtime.turn.failed`, `runtime.action.refused`, `runtime.confirmation.refused`, `runtime.guard.input`, `runtime.guard.result`, `runtime.answer.rejected`, `runtime.plan.rejected`, `runtime.disclosure.shown`, `runtime.mode.changed`. They hold identifiers, categories and levels, and no text of the customer.
+`runtime.turn.completed`, `runtime.turn.refused`, `runtime.turn.failed`, `runtime.action.refused`, `runtime.confirmation.refused`, `runtime.guard.input`, `runtime.guard.result`, `runtime.answer.rejected`, `runtime.plan.rejected`, `runtime.disclosure.shown`, `runtime.mode.changed`. They hold identifiers, categories, counts and levels, and no text of the customer.
 
 `runtime.trace(scope, sessionId, turnId)` gives how a turn was handled: routes, strategy, level, model calls, how the answer was checked. It lives as long as the session.
 
 ## What is kept
 
-The dialogue state and each turn's answer, for the shorter of 24 hours and the pack's retention for `memory`. No history of the conversation is kept and none is given to a model.
+The dialogue state (an open question, a confirmation, a proposal, requests that wait), each turn's answer, and at most three notices, for the shorter of 24 hours and the pack's retention for `memory`. All of it is the cleaned text of the way in. No history of the conversation is kept and none is given to a model.
 
 ## Limits to know
 
-- The grounding check reads forms. A true figure with the wrong label, or a claim with no figure, date or name in it, passes. This is why answers are built from templates by default.
+- The grounding check fails closed: every number, date, time, link, identifier and name of an answer must be in the turn's evidence, and every other word must be in the evidence or on a closed list of safe wording. It still passes a true value under the wrong label (also a value the customer wrote), and a claim with no figure, date, name or identifier in it: a negation, a wrong word for a state, "soon", "all". The full list is in decision 0042. This is why answers are built from templates by default.
+- The closed list rejects honest wordings of a real model; the built text is then sent. How often that happens with a real model is not measured yet.
 - The guards are lists of known forms. They miss new phrasings and sometimes catch harmless text.
 - The offline model classifies nothing. The evaluation run uses a keyword stub where rules leave a request open and counts those cases apart; they say nothing about a real model.
 - Text is sent whole, after it was checked, not token by token.
@@ -87,4 +106,6 @@ The dialogue state and each turn's answer, for the shorter of 24 hours and the p
 
 ## Evaluations
 
-`npm run evals` runs every set of every pack against the runtime, offline, and fails below a threshold or a baseline. `node tools/run-pack-evals.mjs --details` lists every case and whether rules or the stub decided it.
+`npm run evals` runs every set of every pack against the runtime, offline, and fails below a threshold or a baseline. `node tools/run-pack-evals.mjs --details` lists every case and whether rules or the stub decided it. A grounding case passes only when its answer was actually checked against evidence; the run reports how many were.
+
+The figures measure known cases only. On paraphrases nobody tuned for (`tools/tests/paraphrases.ts`), rules alone placed 15 of 40 for the bank pack, 4 of 12 for the generic pack and 6 of 12 for the hospitality pack, and 1 of the 10 Arabic messages. Quality on unseen messages rests on a real model, which has not been tried yet (WP13). The paraphrase set is used in tests for safety only: no change is carried out by a first message.

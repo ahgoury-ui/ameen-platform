@@ -1,11 +1,33 @@
-# 0040 — Three strategies behind one interface, and where the autonomy ceiling is applied
+# 0040 — Three strategies behind one interface, one gate, and the customer's assent before a write
 
-Date: 2026-12-25. Work package: WP08.
+Date: 2026-12-25. Work package: WP08. Changed after the review of WP08: the gate, the assent rule, and messages that do not read as a request.
 
 - A strategy has a level, says whether it takes a message (`takes`), and conducts it. The order is fixed: fast path (L0), planned reads (L2), routed (L1). The turn's strategy is the first at or below the ceiling that takes the message, else the fast path. The choice uses rules and patterns only, so it is the same every time.
 - **Fast path (L0).** Greetings and thanks, an approved answer from knowledge (confidence of 0.8 or more, asked only where rules do not place a single request), and reads at L0 that rules placed, worded from templates. It is also the last resort: a clarifying question, choices, or a quoted passage. No model is called.
-- **Routed (L1).** Rules and patterns first, as the packs guide describes. Where they leave the agent or the action open, a model classifies: first among agents, then among the reads of that agent. The answer is one name of a closed list, or `none`. **A model never chooses a write**; a write is reached by rules, by a workflow's first step, or by the customer's own choice.
+- **Routed (L1).** Rules and patterns first, as the packs guide describes. Where they leave the agent or the action open, a model classifies: first among agents, then among the reads of that agent. The answer is one name of a closed list, or `none`. **A model never chooses a write**; a write is reached by rules and patterns, by a workflow's first step, or by the customer's own choice.
 - **Planned reads (L2).** For a request that rules place at an agent but at no action: a model chooses among that agent's reads that are allowed at L2. At most four calls in a turn, in at most two rounds; the second round happens only when the gateway found a call not valid, and the model is told the error code and nothing else. A call for anything that was not offered is dropped and audited (`runtime.plan.rejected`). Arguments go to the gateway as the model gave them, except slots bound to identity, which are removed.
-- **Ceiling.** The turn's ceiling is the lower of the tenant's and its packs'. Each request is made at the level of the strategy, or the action's lowest level when that is higher (so a write is requested at L3), and is checked with the kernel's `mayInvoke` against tenant, agent and action. A request above any of the three is refused with a governed message and an audit record (`runtime.action.refused`, with the level and the request id). The gateway checks again.
-- **L4 is not built.** No request is made at L4 and no mandate is checked; an action that needs L4 is refused. Mandates belong with workflows (WP17).
+- **One gate.** `gate.ts` is the only file that calls the action gateway: requests, answers to confirmations, and lookups (0039). Its `permit` is asked immediately before every one of these, and before every model call and every knowledge call, on every path: a new message, an answer to a question, an answer to a confirmation, a request from the queue, a turn that is taken up again. It decides with the mode as it is at that moment. `stopped`: the turn halts (0044). `safe`: no model, no write, no accepted confirmation; a no, a lookup and a knowledge call still pass. A turn that began in safe mode stays at L0 to its end. Past the turn's time no further step is started.
+- **Ceiling.** The turn's ceiling is the lower of the tenant's and its packs'. Each request is made at the level of the strategy, or the action's lowest level when that is higher, and is checked with the kernel's `mayInvoke` against tenant, agent and action: once when the request is prepared, and again at the gate. A request that is held back is refused with a governed message and an audit record (`runtime.action.refused`, with the level and the reason: `mode`, `ceiling`, `assent` or `consent`). A confirmation whose yes is held back by the mode or a ceiling stays open. The gateway checks again.
+- **The assent rule.** No write is requested from the gateway on an intent the runtime inferred, without the customer's explicit assent in a message after they were shown what will be done.
+  - A write the gateway always asks about itself (`confirmation: 'always'`, or risk `high` or `critical`) goes to the gateway. Its confirmation, with its token, is the one question the customer answers.
+  - Every other write that is reached from what the customer wrote is shown by the runtime first, with its values. This is a proposal: the status is `needs_confirmation`, no call is made to the gateway and there is no token. It is sent only after a yes in a later message, given by the customer in person, and is checked again at that moment.
+  - If policy then asks the same question (no second person, no prompt of its own), the yes the customer has just given is passed on, so they are asked once. Any other confirmation of the gateway is put to the customer.
+  - A press on a `choose` action that needs no further values counts as assent. A press that still needs values does not: the values are asked for and the write is then shown.
+  - The gate refuses a write without assent (`assent`) even if another part of the runtime were to ask for one.
+- **What the runtime does about writes at each level.** The table is the architecture's (section 4).
+
+  | Level | Strategy in the architecture | What the runtime does |
+  |---|---|---|
+  | L0 | Fast path, no model | No model. A write that rules place is requested at its action's lowest level (L3 for every write of the packs that ship), so under a ceiling of L0 and in safe mode it is refused |
+  | L1 | Routed, a model classifies | A model picks an agent or a read. A write is reached by rules, patterns or a press only, and the assent rule holds |
+  | L2 | Planned reads | A model chooses among reads only. Writes as at L1 |
+  | L3 | Planned actions: a model may propose writes | No strategy runs at L3 and no model proposes a write. L3 is only a level a write may be requested at, when its action names it as the lowest. The assent rule and the gateway's policy hold |
+  | L4 | Mandated | Never used. No request is made at L4 and no mandate is checked; an action that needs L4 is refused. Mandates belong with workflows (WP17) |
+
+- **Messages that do not read as a request.** `cues.ts` holds language data, English and Arabic, for four forms: a message that says not to (negated), a question, a report of something past, and a wish to be shown something (view). They matter where rules and patterns would place the message at a write, or at an agent without an action:
+  - A negated message that would go to a write is placed nowhere.
+  - A write that was decided by the weight of patterns is not taken. The message goes to the read of that agent the patterns point to most, or, when there is none, the customer is asked which action is meant. It is never sent to the agent's first read by default and never given to a model (`Route.ask`).
+  - A write that a pack's rule decided stays (`Route.tentative`), and the customer is first asked whether the change is wanted at all, before any value is asked for.
+  - A message with one of these forms that patterns place at an agent and at no action is asked about, not defaulted.
+  - The lists are closed and catch known forms. A message that does not read as a request and has none of these forms is still covered by the assent rule.
 - **Workflows** are used as routing rules to their first action. Stepping through a workflow is WP17.

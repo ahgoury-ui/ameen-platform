@@ -11,6 +11,7 @@ import { createHooks, type HookModules, type PackHook } from './hooks.js';
 import { MAX_PACKS_COST } from './patterns.js';
 import { checkReferences } from './references.js';
 import { Issues } from './schema.js';
+import { readPackReference } from './shelf.js';
 import { trustOf, verifyPack, type TrustPolicy, type Verified } from './signature.js';
 
 /** A pack that was verified and is valid as a whole. Frozen. */
@@ -62,7 +63,8 @@ export function createPackLoader(options: LoaderOptions): PackLoader {
     const { content, hooks, patternCost } = checkFiles(files, options.hooks);
     const { id: own, version } = content.manifest;
     if (own !== identity.id || version !== identity.version) throw new PlatformError(ErrorCodes.SIGNATURE_INVALID, `pack signature: it is for ${identity.id} ${identity.version}, and the pack is ${own} ${version}`);
-    if (own !== id) throw new PlatformError(ErrorCodes.VALIDATION_FAILED, `the pack in ${id} calls itself ${own}`);
+    const named = readPackReference(id);
+    if (named?.id !== own || (named.version !== undefined && named.version !== version)) throw new PlatformError(ErrorCodes.VALIDATION_FAILED, `the pack in ${id} calls itself ${own}`);
     return Object.freeze({ id: own, version, content, hooks, signature: deepFreeze(signature), patternCost });
   };
   const load = async (directory: string): Promise<LoadedPack> => loadFiles(await readPackFiles(directory), nameOf(directory));
@@ -77,7 +79,7 @@ export function createPackLoader(options: LoaderOptions): PackLoader {
       } catch (error) {
         throw new PlatformError(ErrorCodes.UNAVAILABLE, 'the directory of packs cannot be read', { cause: error });
       }
-      if (found.some((name) => !/^[a-z][a-z0-9-]{0,63}$/.test(name))) throw new PlatformError(ErrorCodes.VALIDATION_FAILED, 'a directory among the packs has a name no pack can have');
+      if (found.some((name) => readPackReference(name) === undefined)) throw new PlatformError(ErrorCodes.VALIDATION_FAILED, 'a directory among the packs has a name no pack can have');
       return Promise.all(found.map((name) => load(join(directory, name))));
     },
   } satisfies PackLoader);

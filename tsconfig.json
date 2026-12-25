@@ -16,6 +16,8 @@
     { "path": "packages/control-plane" },
     { "path": "packages/server" },
     { "path": "packs" },
+    { "path": "apps/console" },
+    { "path": "apps/console/tests" },
     { "path": "apps/widget" },
     { "path": "apps/widget/tests" },
     { "path": "tsconfig.tests.json" }

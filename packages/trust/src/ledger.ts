@@ -11,6 +11,7 @@ import {
   bindTenantIterable,
   cryptoRegistry,
   isoTimestamp,
+  platformScope,
   systemClock,
   tenantIdOf,
   type AuditLedgerPort,
@@ -28,6 +29,7 @@ import { checkEntry, checkText, checkTime, invalid } from './checks.js';
 import { exportLines } from './export.js';
 import { isHashAlgorithm, type LedgerRecord } from './format.js';
 import { purgeChain, type LedgerPurgeResult } from './purge.js';
+import { beginLedger, inspectLedger, recoverLedger, type LedgerDamage, type LedgerRecovery } from './recovery.js';
 import { forgetReceipts, readReceipt, writeReceipt } from './receipts.js';
 import type { LedgerSigner } from './signer.js';
 import { verifyStored, type LedgerVerifyOptions, type VerifiedLedger } from './stored.js';
@@ -39,6 +41,8 @@ export interface AuditLedgerOptions {
   readonly signer: LedgerSigner;
   /** Where records that have no tenant are kept. Without it, `appendPlatform` refuses. */
   readonly platformLog?: PlatformEventLog;
+  /** The reserved id the platform keeps its own data under, if it has one. What is recorded for it goes to the platform's ledger. */
+  readonly platformTenant?: string;
   readonly clock?: Clock;
   readonly crypto?: CryptoRegistry;
   /** The algorithm of new records. Records already written keep theirs. Default `sha-256`. */
@@ -81,7 +85,16 @@ export interface AuditLedger extends AuditLedgerPort {
   export(scope: LedgerScope): AsyncIterable<string>;
   /** Removes the records written before `before`, leaving a signed statement of what was removed. Refused unless the whole ledger verifies. */
   purge(scope: LedgerScope, options: { readonly before: IsoTimestamp; readonly reason?: string }): Promise<LedgerPurgeResult>;
+  /** What is wrong with the ledger, if anything, and the digest that names it. Changes nothing and reports nothing. */
+  damage(scope: LedgerScope): Promise<LedgerDamage>;
+  /**
+   * Lets a damaged ledger go on, with a signed record of the damage in it. The caller makes sure
+   * that two people decided it on exactly this damage; the record names them.
+   */
+  recover(scope: LedgerScope, recovery: LedgerRecovery): Promise<LedgerVerification>;
   publicKeys(): Promise<readonly PublicKeyRecord[]>;
+  /** Begins the ledger of a tenant made again after it was erased, with a signed record of who decided that. For the caller that makes the tenant. */
+  begin(scope: LedgerScope, decision: Omit<LedgerRecovery, 'state'>): Promise<void>;
   /**
    * How many refusals for damage `onIntegrityFailure` did not take, because it threw or rejected,
    * since this process started. Above 0, damage was found and the report of it was lost: alert on it.
@@ -129,6 +142,22 @@ function bound(options: AuditLedgerOptions): { signer: LedgerSigner; onCheckpoin
   };
 }
 
+function twoPeople(approvedBy: readonly string[]): string[] {
+  const people = approvedBy.map((person) => checkText(person, 'approver'));
+  if (new Set(people).size < 2) throw invalid('a recovery is decided by two people');
+  return people;
+}
+
+async function writeEntry(writer: ChainWriter, to: Target, body: JsonObject): Promise<{ sequence: number; hash: LedgerRecord['hash'] }> {
+  const [record] = await writer.append(to, [() => ({ kind: 'entry', body })]);
+  if (!record) throw new PlatformError(ErrorCodes.INTERNAL, 'no record was written');
+  return { sequence: record.sequence, hash: record.hash };
+}
+
+/** Both kinds of record for the platform's reserved id go to one chain: two chains in one stream would each find the other damaged. */
+const homeOf = (platformTenant: string | undefined) => (scope: LedgerScope): LedgerScope =>
+  platformTenant !== undefined && !PlatformScope.is(scope) && tenantIdOf(scope) === platformTenant ? platformScope() : scope;
+
 export function createAuditLedger(options: AuditLedgerOptions): AuditLedger {
   const { storage, platformLog } = options;
   const { signer, onCheckpointFailure, onIntegrityFailure } = bound(options);
@@ -144,18 +173,17 @@ export function createAuditLedger(options: AuditLedgerOptions): AuditLedger {
     onIntegrityFailure,
     pause: options.pause ?? randomPause(crypto),
   });
-  const target = (scope: LedgerScope): Target => targetOf(storage, platformLog, scope);
+  const home = homeOf(options.platformTenant);
+  const target = (scope: LedgerScope): Target => targetOf(storage, platformLog, home(scope));
   const verify = (to: Target, verifyOptions: LedgerVerifyOptions = {}): Promise<VerifiedLedger> => verifyStored(to, { signer, crypto, maxUnsigned }, verifyOptions);
   const receipts = { storage, signer, writer, crypto, now: () => clock.now() };
 
-  const appendEntry = async (to: Target, body: JsonObject): Promise<{ sequence: number; hash: LedgerRecord['hash'] }> => {
-    const [record] = await writer.append(to, [() => ({ kind: 'entry', body })]);
-    if (!record) throw new PlatformError(ErrorCodes.INTERNAL, 'no record was written');
-    return { sequence: record.sequence, hash: record.hash };
-  };
+  const recovery = { writer, signer, crypto, hashAlgorithm, verify, now: () => isoTimestamp(clock) };
+
+  const appendEntry = (to: Target, body: JsonObject) => writeEntry(writer, to, body);
 
   return Object.freeze<AuditLedger>({
-    append: async (scope, entry) => appendEntry(tenantTarget(storage, scope), checkEntry(entry)),
+    append: async (scope, entry) => appendEntry(home(scope) === scope ? tenantTarget(storage, scope) : target(scope), checkEntry(entry)),
     appendPlatform: async (scope, entry) => appendEntry(platformTarget(platformLog, scope), checkEntry(entry)),
     writeReceipt: async (scope, body) => writeReceipt(receipts, scope, tenantIdOf(scope), body),
     getReceipt: async (scope, receiptId) => readReceipt(receipts, scope, checkText(receiptId, 'receipt id')),
@@ -181,6 +209,9 @@ export function createAuditLedger(options: AuditLedgerOptions): AuditLedger {
       if (!PlatformScope.is(scope)) await forgetReceipts(storage, scope, receiptIds);
       return result;
     },
+    damage: async (scope) => inspectLedger(recovery, target(scope)),
+    recover: async (scope, { state, reason, approvedBy }) => recoverLedger(recovery, target(scope), { state, reason: checkText(reason, 'reason'), approvedBy: twoPeople(approvedBy) }),
+    begin: async (scope, { reason, approvedBy }) => beginLedger(recovery, target(scope), { reason: checkText(reason, 'reason'), approvedBy: twoPeople(approvedBy) }),
     publicKeys: () => signer.publicKeys(),
     unreportedRefusals: () => writer.unreported,
   });

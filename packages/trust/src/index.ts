@@ -11,7 +11,7 @@ import { createRetention, type Retention, type RetentionTarget } from './retenti
 import { builtInTargets, consentSource, ledgerSource } from './sources.js';
 
 export * from './format.js';
-export { availableSigningAlgorithms, createLocalSigner } from './signer.js';
+export { availableSigningAlgorithms, checkSignature, createLocalSigner, importVerifyKeys } from './signer.js';
 export type { LedgerSigner, LocalSignerOptions } from './signer.js';
 export { ChainVerifier, verifyChain } from './verify.js';
 export type { ChainExpectation, Finding, FindingCode, LedgerVerification, VerifierOptions } from './verify.js';
@@ -23,6 +23,7 @@ export { tenantTurnClaim, type TurnClaim } from './turns.js';
 export { createAuditLedger } from './ledger.js';
 export type { AuditLedger, AuditLedgerOptions, LedgerPage } from './ledger.js';
 export type { LedgerVerifyOptions } from './stored.js';
+export type { LedgerDamage, LedgerRecovery } from './recovery.js';
 export type { LedgerPurgeResult } from './purge.js';
 export { RECEIPT_INDEX } from './receipts.js';
 export { CONSENT_ACTIVE, CONSENT_RECORDS, CONSENT_VERSIONS, createConsentRegister } from './consent.js';

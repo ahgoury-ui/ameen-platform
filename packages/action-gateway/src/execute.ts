@@ -14,6 +14,7 @@ import { actionPart, bodyOf, refusedFields, writeBody, type Envelope } from './r
 import type { Registry } from './registry.js';
 import { advanceRequest, storedOutcome, type RequestHandle } from './requests.js';
 import type { Deps, PreparedExecution, StagedExecutor } from './types.js';
+import { clearNote, markUnknown, noteWrite } from './unfinished.js';
 
 export interface Parts {
   readonly bindings: Registry<ActionBinding>;
@@ -181,29 +182,48 @@ export async function runAuthorised(deps: Deps, parts: Parts, scope: TenantScope
     return refuse(flow.handle, error);
   }
   let handle: RequestHandle;
+  const write = action.access === 'write';
+  if (write) {
+    try {
+      // Noted before it starts, so that a write which is cut off is found and looked into, never repeated.
+      await noteWrite(deps, scope, flow.handle, { envelope, authorised, execution: aboutExecution(ready) });
+    } catch (error) {
+      const taken = isPlatformError(error) && error.code === ErrorCodes.CONFLICT;
+      return refuse(flow.handle, fail(taken ? ErrorCodes.CONFLICT : ErrorCodes.UNAVAILABLE, taken ? 'request_taken' : 'record_unwritable'));
+    }
+  }
   try {
     // From here on the request's record says "executing". Whoever else holds this request finds that and does not start it again.
     handle = await advanceRequest(deps, scope, flow.handle, { state: 'executing' });
   } catch (error) {
     const taken = isPlatformError(error) && error.code === ErrorCodes.CONFLICT;
+    if (write) await clearNote(deps, scope, flow.handle);
     return refuse(flow.handle, fail(taken ? ErrorCodes.CONFLICT : ErrorCodes.UNAVAILABLE, taken ? 'request_taken' : 'record_unwritable'));
   }
-  if (action.access === 'write') {
+  if (write) {
     try {
       // Record, then act: a write is not started unless the ledger already says that it is about to be.
       await deps.ledger.append(scope, { type: 'action.execution.started', actor: envelope.actor, subject: `action:${action.id}`.slice(0, 512), data: { requestId: handle.record.requestId, argumentHash: deps.crypto.formatDigest(flow.argumentHash), target: ready.prepared.target }, occurredAt: iso(deps.clock.now()) });
     } catch {
+      await clearNote(deps, scope, handle);
       return refuse(handle, fail(ErrorCodes.UNAVAILABLE, 'record_unwritable'));
     }
   }
-  return execute(deps, parts, scope, flow, ready, handle, authorised);
+  const outcome = await execute(deps, parts, scope, flow, ready, handle, authorised);
+  if (write) await (outcome.status === 'failed' && outcome.error.code === ErrorCodes.OUTCOME_UNKNOWN ? markUnknown(deps, scope, handle) : clearNote(deps, scope, handle));
+  return outcome;
+}
+
+/** Where a call goes, as every receipt of it states. */
+function aboutExecution({ binding, prepared, region }: Ready): JsonObject {
+  return { kind: binding.target.kind, target: prepared.target, bindingSource: binding.source, bindingVersion: binding.version, ...(region === undefined ? {} : { region }) };
 }
 
 async function execute(deps: Deps, parts: Parts, scope: TenantScope, flow: Authorised, ready: Ready, handle: RequestHandle, authorised: JsonObject): Promise<ActionOutcome> {
   const { action, envelope } = flow;
-  const { binding, prepared } = ready;
+  const { prepared } = ready;
   const startedAt = iso(deps.clock.now());
-  const executionOf = (): JsonObject => ({ kind: binding.target.kind, target: prepared.target, bindingSource: binding.source, bindingVersion: binding.version, ...(ready.region === undefined ? {} : { region: ready.region }), startedAt, finishedAt: iso(deps.clock.now()) });
+  const executionOf = (): JsonObject => ({ ...aboutExecution(ready), startedAt, finishedAt: iso(deps.clock.now()) });
   const write = action.access === 'write';
   let finished: ReturnType<typeof finish>;
   let execution: JsonObject;

@@ -86,7 +86,7 @@ policy.approvals.register({ kind: 'bindings.change', proposePermission: 'config.
 const change = await policy.approvals.submit(scope, { kind: 'bindings.change', payload, reason, maker });
 ```
 
-The maker is a member of staff, or a credential a member of staff answers for (an API key they issued, an agent acting for them; identity puts that person on the principal as `responsible`). A maker with no person behind it is refused. The checker is a member of staff signed in as themselves, and must be a different person than the maker and than the person behind the maker's credential. An application that has not ended after 15 minutes is marked `failed` (`interrupted`) at the next attempt and is not run again; if it finishes after all, `approval.applied_late` says so. A kind's `apply` must therefore write only if what the change was approved against is still in force. What is applied is the stored payload, held by its digest. States: `pending`, `approved`, `rejected`, `applying`, `applied`, `failed`, `expired`. Every step is in the ledger (`approval.*`) before it takes effect.
+The maker is a member of staff, or a credential a member of staff answers for (an API key they issued, an agent acting for them; identity puts that person on the principal as `responsible`). A maker with no person behind it is refused. The checker is a member of staff signed in as themselves, and must be a different person than the maker and than the person behind the maker's credential. An application that has not ended after 15 minutes is marked `failed` (`interrupted`) at the next attempt and is not run again; if it finishes after all, `approval.applied_late` says so. A kind's `apply` must therefore write only if what the change was approved against is still in force. What is applied is the stored payload, held by its digest. States: `pending`, `approved`, `rejected`, `applying`, `applied`, `failed`, `expired`. Every step is in the ledger (`approval.*`) before it takes effect. A kind may add `permits(scope, who, payload, as)`: further conditions on the maker when the change is submitted and on the checker when it is approved. Which changes of the platform need a second person is in decision [0061](../decisions/0061-which-changes-need-a-second-person.md).
 
 ## Break-glass
 
@@ -97,6 +97,8 @@ await policy.approvals.apply(scope, change.id, { by: alice });
 ```
 
 Needs `break_glass.use` and the kind's propose permission, a reason of at least 10 characters and an expiry of at most 4 hours. Of the built-in roles only one holds both for a rule set; a person who holds two roles that together carry them can open a grant too, so look at what a person holds in sum. It stands in for the second person on the holder's own pending change of a kind that admits it, and for nothing else: not for permissions, validation, the ledger, policy decisions or limits. `break_glass.opened` and `break_glass.used` are written before anything happens. A change approved this way is applied by the grant's holder before the grant expires or is closed, or not at all.
+
+Every grant that was used waits for a review: `breakGlass.list(scope, { review: 'due' })`, then `breakGlass.review(scope, id, { principal, justified, note })` by a member of staff with `break_glass.review` who is not the one who used it, once the grant is over.
 
 ## Limits of what this does
 

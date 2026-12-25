@@ -2,6 +2,8 @@
 
 Date: 2026-12-25. Work package: WP05.
 
+> Since WP10: loosening budgets or routes needs a second person. See decision 0061.
+
 ## Which routes
 
 Task class → tiers in order → routes of the tier in the order of the configuration. Left out, for good: routes not on the tenant's list, routes in a region the tenant's residency does not allow, routes that cannot do what the call needs. **A region that is not configured is not allowed** for a tenant that restricts residency. Retries and fallbacks only walk what is left; nothing adds a route later.

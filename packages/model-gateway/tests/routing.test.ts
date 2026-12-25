@@ -182,3 +182,25 @@ test('a stream that has given something to the caller is never started again els
   const early = world({ answer: (_sent, index) => (index === 0 ? json({}, 503) : body(events(['Whole']))) });
   assert.equal((await early.read()).length, 2);
 });
+
+test('settings: a preview says what would hold and whether it only takes away, and changes nothing', async () => {
+  const w = world();
+  const preview = (settings: unknown) => w.as((scope) => w.gateway.settings.preview(scope, settings));
+  const own = { allowedRoutes: ['large'], budgets: { daily: { tokens: 500 } }, maxOutputTokens: 100 } as const;
+  assert.deepEqual([(await preview(own)).tightens, (await preview(own)).version], [true, 0]);
+  await w.as((scope) => w.gateway.settings.put(scope, own, { by: ADMIN, ifVersion: 0 }));
+  const cases: readonly [string, object, boolean][] = [
+    ['the same', own, true],
+    ['less to spend', { ...own, budgets: { daily: { tokens: 400 } } }, true],
+    ['a further limit', { ...own, budgets: { daily: { tokens: 500 }, monthly: { tokens: 900 } } }, true],
+    ['more fields hidden', { ...own, personalFields: ['room'] }, true],
+    ['more to spend', { ...own, budgets: { daily: { tokens: 501 } } }, false],
+    ['no budget', { ...own, budgets: 'unlimited' }, false],
+    ['a further route', { ...own, allowedRoutes: ['small', 'large'] }, false],
+    ['longer answers', { ...own, maxOutputTokens: 200 }, false],
+    ['one tighter and one looser', { ...own, maxOutputTokens: 50, budgets: 'unlimited' }, false],
+  ];
+  for (const [name, settings, tightens] of cases) assert.equal((await preview(settings)).tightens, tightens, name);
+  await assert.rejects(preview({ allowedRoutes: '*' }));
+  assert.equal((await w.as((scope) => w.gateway.settings.get(scope))).version, 1);
+});

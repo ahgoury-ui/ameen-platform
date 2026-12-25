@@ -14,6 +14,7 @@ import {
   type PlatformStoragePort,
   type StoragePort,
   type TenantScope,
+  type WriteCondition,
 } from '@ameen/kernel';
 
 export interface IdentityDeps {
@@ -40,6 +41,8 @@ export function createOutside(): Outside {
 export function conflict(detail: string): PlatformError {
   return new PlatformError(ErrorCodes.CONFLICT, detail);
 }
+
+export const isConflict = (error: unknown): boolean => isPlatformError(error) && error.code === ErrorCodes.CONFLICT;
 
 export const iso = (ms: number): string => new Date(ms).toISOString();
 
@@ -94,6 +97,20 @@ export async function recordedChange<T>(deps: IdentityDeps, scope: TenantScope, 
     await record(deps, scope, `${type}_failed`, actor, subject, { ...data, failure: reasonOf(error) }).catch(() => undefined);
     throw error;
   }
+}
+
+/** A record as it is stored, with the version somebody names who replaces it. */
+export type Stored<T> = T & { readonly version: number };
+export const withVersion = <T>({ value, version }: { readonly value: unknown; readonly version: number }): Stored<T> => ({ ...(value as T), version });
+
+/**
+ * What to write over: what is stored now, or, when whoever replaces it says which version they saw
+ * (0: none), that one and no other. Asked before the change is recorded; the store asks again.
+ */
+export async function writeOver(deps: IdentityDeps, scope: TenantScope, namespace: string, key: string, { ifVersion }: WriteCondition): Promise<WriteCondition> {
+  if (ifVersion === undefined) return {};
+  if (((await deps.storage.kv.get(scope, namespace, key))?.version ?? 0) !== ifVersion) throw new PlatformError(ErrorCodes.CONFLICT, 'this was changed since it was looked at');
+  return { ifVersion };
 }
 
 /** For a refusal: the refusal stands whether or not its record could be written. */

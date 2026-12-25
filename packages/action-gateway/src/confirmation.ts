@@ -93,6 +93,12 @@ export async function discardPending(deps: Deps, scope: TenantScope, pending: Pe
 export async function findPending(deps: Deps, scope: TenantScope, tenantId: TenantId, token: unknown): Promise<FoundPending> {
   const tokenHash = hashToken(deps, token);
   if (typeof token !== 'string' || !token.startsWith(TOKEN_PREFIX) || token.length > 128) return { tokenHash };
+  return findByDigest(deps, scope, tenantId, tokenHash.value);
+}
+
+/** The same by the digest of the token, which is where it is stored. For staff, who are never given a token. */
+export async function findByDigest(deps: Deps, scope: TenantScope, tenantId: TenantId, digest: string): Promise<FoundPending> {
+  const tokenHash: Digest = { ...hashToken(deps, ''), value: digest };
   const stored = await deps.storage.kv.get(scope, PENDING, tokenHash.value);
   const pending = stored?.value as unknown as PendingAction | undefined;
   if (!stored || !isRecord(pending) || !isRecord(pending.policy) || !isRecord(pending.action) || !isRecord(pending.args) || !Array.isArray(pending.persons)) return { tokenHash };

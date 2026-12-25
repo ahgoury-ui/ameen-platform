@@ -8,7 +8,7 @@ import { SerialQueue, giveWay } from '../front/queue.js';
 import { prefixRange } from '../front/text.js';
 import { PLATFORM, type Room } from '../front/waiting.js';
 import { dot } from '../front/vector-math.js';
-import type { Dialect, Mode, SqlDatabase, SqlTx, SqlValue } from '../sql/database.js';
+import { assertOpen, type Dialect, type Mode, type SqlDatabase, type SqlTx, type SqlValue } from '../sql/database.js';
 import { applyMigrations, assertMigrated, loadMigrations, type AppliedMigration, type Migration } from '../sql/migrations.js';
 import { takeAnyJobs } from '../sql/work.js';
 
@@ -74,7 +74,19 @@ export class SqliteDatabase implements SqlDatabase {
   }
 
   tenant<T>(tenantId: string, mode: Mode, work: (tx: SqlTx) => Promise<T>): Promise<T> {
-    return this.#transaction(mode, work, tenantId);
+    if (mode === 'read') return this.#transaction(mode, work, tenantId);
+    return this.#transaction(mode, async (tx) => {
+      // The file has one writer at a time, so what is not marked now is not erased before this commits.
+      assertOpen((await tx.all('SELECT 1 FROM erasures WHERE id = $1', [tenantId])).length === 0, undefined);
+      return work(tx);
+    }, tenantId);
+  }
+
+  erasing<T>(tenantId: string, mark: string, work: (tx: SqlTx) => Promise<T>): Promise<T> {
+    return this.#transaction('write', async (tx) => {
+      assertOpen((await tx.all('SELECT 1 FROM erasures WHERE id = $1 AND mark = $2', [tenantId, mark])).length > 0, mark);
+      return work(tx);
+    }, tenantId);
   }
 
   platform<T>(mode: Mode, work: (tx: SqlTx) => Promise<T>): Promise<T> {

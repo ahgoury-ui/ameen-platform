@@ -50,25 +50,35 @@ interface Cut {
 const PAGE = 500;
 const ROUNDS = 3;
 
-/** The longest run of records from the front, up to record `through`, that were all written before `cutoff`. */
+/**
+ * The longest run of records from the front, up to record `through`, that were all written before
+ * `cutoff`. It ends only where the next record continues from it: after a recovery a ledger may
+ * hold a gap, and what remains must start from the very record the purge names.
+ */
 async function findCut({ log }: Target, cutoff: number, through: number): Promise<Cut | undefined> {
   const bounds = await log.bounds();
   const last = Math.min(bounds.last, through);
   const receiptIds: string[] = [];
   let before: LedgerRecord | undefined;
+  let cut: { readonly end: LedgerRecord; readonly receipts: number } | undefined;
   let after = bounds.firstRetained - 1;
   scan: while (after < last) {
     const records = await readRecords(log, after, Math.min(PAGE, last - after));
     if (records.length === 0) break;
     for (const record of records) {
-      const writtenAt = Date.parse(record.recordedAt);
-      if (!(writtenAt < cutoff)) break scan;
+      if (before && record.sequence === before.sequence + 1 && sameDigest(record.previous, before.hash)) cut = { end: before, receipts: receiptIds.length };
+      if (!(Date.parse(record.recordedAt) < cutoff)) {
+        before = undefined;
+        break scan;
+      }
       if (record.kind === 'receipt' && typeof record.body['id'] === 'string') receiptIds.push(record.body['id']);
       before = record;
       after = record.sequence;
     }
   }
-  return before && { through: before.sequence, anchor: before.hash, receiptIds };
+  // Everything up to `through` is old: what was added since links on from there, or the purge is refused.
+  if (before) cut = { end: before, receipts: receiptIds.length };
+  return cut && { through: cut.end.sequence, anchor: cut.end.hash, receiptIds: receiptIds.slice(0, cut.receipts) };
 }
 
 function refusal(detail: string): PlatformError {

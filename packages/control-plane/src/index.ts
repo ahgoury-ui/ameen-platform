@@ -1,1 +1,108 @@
-export {};
+/**
+ * Control plane: the admin API over what the other modules hold. It decides who may ask for what,
+ * and nothing about how a request arrives: the server signs the caller in, finds the tenant by the
+ * host name, and hands both over. See docs/guides/control-plane.md.
+ */
+import { permissionsOf, type Permission } from '@ameen/identity';
+import { ErrorCodes, PlatformError, isoTimestamp, type JsonObject, type JsonValue, type Principal, type TenantScope } from '@ameen/kernel';
+import type { ChangeKind } from '@ameen/policy';
+import { MAX_BUNDLE_CHARS } from './bundle/format.js';
+import { createBundles } from './bundle/import.js';
+import { actorOf, type ControlPlaneDeps } from './deps.js';
+import { Input } from './input.js';
+import { personDigest, tenantKinds } from './kinds.js';
+import { maskAnswer } from './mask.js';
+import { createPlatformKinds } from './platform/kinds.js';
+import { createTenants } from './platform/tenants.js';
+import type { Route } from './route.js';
+import { createMatcher, tableOf } from './routes.js';
+
+export interface AdminRequest {
+  readonly level: Route['level'];
+  readonly method: string;
+  /** Below the API's prefix. */
+  readonly path: string;
+  /** The query of a GET, or the parsed body. */
+  readonly input: unknown;
+  /** The tenant of the host name, whose flow is running; at the platform's host its reserved scope, outside every flow. */
+  readonly scope: TenantScope;
+  readonly by: Principal;
+}
+
+export interface ControlPlane {
+  /** Every endpoint: for the description of the API, and for tests that try each of them. */
+  readonly routes: readonly Route[];
+  /** The kinds of change this module adds. The composition root registers them with the approvals. */
+  readonly kinds: readonly ChangeKind[];
+  /** Whether a path is one of the API's at this level. */
+  knows(level: Route['level'], path: string): boolean;
+  /** How long the body of a request may be. */
+  bodyLimit(level: Route['level'], method: string, path: string): number;
+  /** Removes what the platform kept for requests that are over: carried out, refused or run out. */
+  tidy(): Promise<number>;
+  /** Serves one request, or throws: `not_found`, `forbidden`, `validation_failed` and what the modules throw. */
+  handle(request: AdminRequest): Promise<JsonValue>;
+}
+
+const BODY_BYTES = 512 * 1024;
+/** A bundle, in which a character may take up to three bytes. */
+const LARGE_BYTES = 3 * MAX_BUNDLE_CHARS;
+
+/** The permission the caller holds, or the first that would do: that one is then refused, and the refusal recorded. */
+function wantedOf(route: Route, held: ReadonlySet<Permission>): Permission | undefined {
+  return route.permission === 'signed-in' ? undefined : (route.permission.find((permission) => held.has(permission)) ?? route.permission[0]);
+}
+
+export function createControlPlane(deps: ControlPlaneDeps): ControlPlane {
+  const { identity, trust, clock } = deps;
+  const tenants = createTenants(deps);
+  const bundles = createBundles(deps);
+  const platformKinds = createPlatformKinds(deps, tenants, bundles);
+  const table = tableOf(deps, { tenants, bundles, platformKinds });
+  const match = createMatcher(table);
+
+  /** Reading what is held about people is itself on record, before it is shown. */
+  async function noteReading({ scope, by, input }: AdminRequest, route: Route, clear: boolean): Promise<void> {
+    if (!route.personal) return;
+    const { subjectId } = (input ?? {}) as { readonly subjectId?: unknown };
+    const data: JsonObject = { what: route.personal.what, route: `${route.method} ${route.path}`, masked: !clear, ...(typeof subjectId === 'string' ? { person: personDigest(deps, scope, subjectId) } : {}) };
+    await trust.ledger.append(scope, { type: 'admin.personal_data.read', actor: actorOf(by), subject: `admin:${route.section}`, data, occurredAt: isoTimestamp(clock) });
+  }
+
+  return Object.freeze({
+    routes: table,
+    kinds: Object.freeze([...tenantKinds(deps), bundles.kind, ...platformKinds.kinds]),
+    bodyLimit(level: Route['level'], method: string, path: string) {
+      const found = match(level, method, path);
+      return typeof found === 'object' && found.route.large === true ? LARGE_BYTES : BODY_BYTES;
+    },
+    knows: (level: Route['level'], path: string) => match(level, 'GET', path) !== undefined,
+    tidy: () => platformKinds.shelf.tidy(),
+    async handle(request: AdminRequest): Promise<JsonValue> {
+      const { level, method, path, scope, by } = request;
+      // A customer, an API key and an agent have no business here, whatever roles they were given.
+      if (by.kind !== 'staff') throw new PlatformError(ErrorCodes.FORBIDDEN, 'control plane: this is for staff who signed in themselves', { details: { reason: 'not_staff' } });
+      const found = match(level, method, path);
+      if (found === undefined || found === 'other_method') throw new PlatformError(ErrorCodes.NOT_FOUND, 'control plane: there is no such endpoint', { details: { reason: found ?? 'no_such_endpoint' } });
+      const { route, params } = found;
+      const held = permissionsOf(by.roles);
+      const wanted = wantedOf(route, held);
+      if (wanted !== undefined) await identity.authorize(scope, by, wanted);
+      const input = new Input(route.input, request.input ?? {});
+      const clear = route.personal === undefined || held.has(route.personal.clearWith);
+      await noteReading(request, route, clear);
+      const answer = JSON.parse(JSON.stringify((await route.run({ scope, by, params, input, holds: (permission) => held.has(permission) })) ?? {})) as JsonValue;
+      return clear ? answer : maskAnswer(answer);
+    },
+  } satisfies ControlPlane);
+}
+
+export { SECTIONS, type Method, type Route, type Section } from './route.js';
+export { describeRoutes } from './describe.js';
+export type { FieldKind, Shape } from './input.js';
+export { MASKED, maskAnswer } from './mask.js';
+export type { ControlPlaneDeps, PlatformSwitchPort, WebSettingsPort } from './deps.js';
+export { BUNDLE_FORMAT, MAX_BUNDLE_CHARS, type Bundle } from './bundle/format.js';
+export { CONSENT_KIND, MODELS_KIND, RETENTION_KIND } from './kinds.js';
+export { IMPORT_KIND } from './bundle/import.js';
+export { LEDGER_RECOVER, QUIET_MS, TENANT_ERASE, TENANT_IDENTITY, TENANT_RESTORE } from './platform/kinds.js';

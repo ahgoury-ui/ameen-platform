@@ -15,7 +15,7 @@ import { advanceRequest, loadRequest, pendingReceipt, replayedOutcome, type Requ
 import type { Deps } from './types.js';
 
 /** The permission a second person needs to approve an action under dual control. */
-export const DUAL_CONTROL_PERMISSION = 'conversations.handle';
+export const DUAL_CONTROL_PERMISSION = 'actions.confirm';
 
 type Entry = NonNullable<FoundPending['entry']>;
 
@@ -135,7 +135,12 @@ async function accept(deps: Deps, parts: Parts, scope: TenantScope, answer: Answ
   return runAuthorised(deps, parts, scope, { tenant, action, args: pending.args, argumentHash: pending.argumentHash, envelope, customer, principal: submission.principal, handle, policy: { ...pending.policy, decidedAt: decision.decidedAt }, confirmation });
 }
 
-export async function handleConfirmation(deps: Deps, parts: Parts, scope: TenantScope, submission: ConfirmationSubmission): Promise<ActionOutcome> {
+export function handleConfirmation(deps: Deps, parts: Parts, scope: TenantScope, submission: ConfirmationSubmission): Promise<ActionOutcome> {
+  return answerPending(deps, parts, scope, submission);
+}
+
+/** `given`: the pending action, where whoever answers was shown it and has no token. */
+export async function answerPending(deps: Deps, parts: Parts, scope: TenantScope, submission: ConfirmationSubmission, given?: FoundPending): Promise<ActionOutcome> {
   const tenantId = tenantIdOf(scope);
   const actor: ActorRef | undefined = readActor(submission?.actor);
   const base: Envelope = { tenantId, actor: actor ?? UNKNOWN_ACTOR, sessionId: textOf(submission?.sessionId), turnId: textOf(submission?.turnId), requestedAt: deps.clock.now() };
@@ -143,7 +148,7 @@ export async function handleConfirmation(deps: Deps, parts: Parts, scope: Tenant
   let found: FoundPending;
   let lookedUp = true;
   try {
-    found = await findPending(deps, scope, tenantId, submission?.token);
+    found = given ?? (await findPending(deps, scope, tenantId, submission?.token));
   } catch {
     found = { tokenHash: deps.crypto.hash('sha-256', textOf(submission?.token)) };
     lookedUp = false;

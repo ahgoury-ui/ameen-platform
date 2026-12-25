@@ -1,0 +1,153 @@
+/**
+ * Who reaches which endpoint of the admin API, written down by hand and not taken from the code:
+ * a permission that is changed in the table of the routes, or in the definition of a role, has to
+ * be changed here too, by somebody who means it.
+ *
+ * One letter for each role. A tenant's: A admin, E engineer, B business, O operations, R risk,
+ * P privacy, S security, U auditor. The platform's: W owner, O operator, U auditor.
+ */
+export const LETTERS = {
+  tenant: { tenant_admin: 'A', engineer: 'E', business: 'B', operations: 'O', risk: 'R', privacy: 'P', security: 'S', auditor: 'U' },
+  platform: { 'platform:owner': 'W', 'platform:operator': 'O', 'platform:auditor': 'U' },
+} as const;
+
+const EVERYONE = 'AEBORPSU';
+
+export interface ChangeAccess {
+  readonly propose: string;
+  readonly approve: string;
+  readonly apply: string;
+  /** Who sees what it is about: exactly those who can read the thing itself. */
+  readonly see: string;
+}
+const CONFIGURED: ChangeAccess = { propose: 'AEB', approve: 'ARS', apply: 'AEB', see: EVERYONE };
+const PRIVACY: ChangeAccess = { propose: 'AP', approve: 'ARS', apply: 'AP', see: EVERYONE };
+const OWNERS: ChangeAccess = { propose: 'W', approve: 'W', apply: 'W', see: 'W' };
+
+/** Every kind of change that needs a second person, by the level it is asked for at. */
+export const CHANGES: Readonly<Record<'tenant' | 'platform', Readonly<Record<string, ChangeAccess>>>> = {
+  tenant: {
+    'action.connector.activate': CONFIGURED,
+    'action.binding.activate': CONFIGURED,
+    'pack.overlay.activate': CONFIGURED,
+    'config.bundle.import': CONFIGURED,
+    'policy.rule_set.activate': { propose: 'AR', approve: 'AR', apply: 'AR', see: 'AERU' },
+    'consent.version.activate': PRIVACY,
+    'retention.schedule.set': PRIVACY,
+    'model.settings.loosen': { propose: 'AE', approve: 'ARS', apply: 'AE', see: EVERYONE },
+    'identity.issuer.change': { propose: 'AS', approve: 'AS', apply: 'AS', see: 'AESU' },
+    'identity.host.change': { propose: 'A', approve: 'AS', apply: 'A', see: 'AESU' },
+    // Only the operator gives a name without a proof, and does it at the platform's own host.
+    'identity.host.assign': { propose: '', approve: '', apply: '', see: 'AESU' },
+  },
+  platform: {
+    'platform.tenant.identity': OWNERS,
+    'platform.tenant.restore': OWNERS,
+    'platform.tenant.erase': { ...OWNERS, see: 'WOU' },
+    'platform.ledger.recover': { ...OWNERS, see: 'WU' },
+  },
+};
+
+/** Who sees the content of each part of a bundle. */
+export const PARTS: Readonly<Record<string, string>> = {
+  hosts: 'AESU', issuers: 'AESU', exchanges: 'AESU', agents: 'AESU', roles: 'ASU', policies: 'AERU',
+  connectors: EVERYONE, bindings: EVERYONE, overlays: EVERYONE, consent: EVERYONE, retention: EVERYONE, models: EVERYONE, channel: EVERYONE,
+};
+
+/** Endpoint, who reaches it, and, where the answer can hold personal data, who of them sees it unmasked. */
+export const ACCESS: Readonly<Record<string, readonly [reach: string, clear?: string]>> = {
+  'GET /me': [EVERYONE],
+  'GET /tenant': [EVERYONE],
+  'PUT /tenant/web': ['A'],
+  'PUT /tenant/access': ['A'],
+  'GET /switches': [EVERYONE],
+  'PUT /switches': ['AOS'],
+  'GET /keys': ['AESU'],
+  'POST /keys': ['AS'],
+  'POST /keys/:id/rotate': ['AS'],
+  'POST /keys/:id/revoke': ['AS'],
+  'GET /issuers': ['AESU'],
+  'POST /issuers/changes': ['AS'],
+  'GET /hosts': ['AESU'],
+  'POST /hosts/challenge': ['A'],
+  'POST /hosts/changes': ['A'],
+  'GET /exchanges': ['AESU'],
+  'PUT /exchanges': ['AS'],
+  'POST /exchanges/remove': ['AS'],
+  'GET /roles': ['ASU'],
+  'PUT /roles': ['AS'],
+  'GET /agents': ['AESU'],
+  'PUT /agents': ['AE'],
+  'GET /packs': [EVERYONE],
+  'GET /overlays/proposals': [EVERYONE],
+  'POST /overlays/changes': ['AEB'],
+  'GET /actions': [EVERYONE],
+  'GET /bindings': [EVERYONE],
+  'POST /bindings/changes': ['AEB'],
+  'POST /bindings/revoke': ['AEB'],
+  'GET /connectors': [EVERYONE],
+  'POST /connectors/changes': ['AEB'],
+  'POST /connectors/revoke': ['AEB'],
+  'GET /policies': ['AERU'],
+  'GET /policies/:version': ['AERU'],
+  'POST /policies': ['AR'],
+  'POST /policies/:version/changes': ['AR'],
+  'POST /policies/:version/first': ['AR'],
+  'GET /models': [EVERYONE],
+  'PUT /models': ['AE'],
+  'GET /usage': ['AEBU'],
+  'GET /changes': [EVERYONE],
+  'GET /changes/:id': [EVERYONE],
+  'POST /changes/:id/decision': ['ARS'],
+  'POST /changes/:id/apply': ['AEBRPS'],
+  'GET /break-glass': ['ARPSU'],
+  'POST /break-glass': ['AS'],
+  'POST /break-glass/:id/use': ['AS'],
+  'POST /break-glass/:id/close': ['AS'],
+  'POST /break-glass/:id/review': ['AR'],
+  'POST /conversations/search': ['ABORPU', 'AO'],
+  'GET /held-actions': ['AORPSU', 'AOR'],
+  'POST /held-actions/:id': ['AOR', 'AOR'],
+  'GET /unfinished-actions': ['AORPSU', 'AO'],
+  'POST /unfinished-actions/:id': ['AO'],
+  'GET /consent': [EVERYONE],
+  'POST /consent/versions': ['AP'],
+  'POST /consent/changes': ['AP'],
+  'POST /consent/lookup': ['AP', 'AP'],
+  'GET /data-requests': ['ARPSU', 'AP'],
+  'POST /data-requests': ['AP', 'AP'],
+  'POST /data-requests/:id/assign': ['AP', 'AP'],
+  'POST /data-requests/:id/note': ['AP', 'AP'],
+  'POST /data-requests/:id/fulfil': ['AP', 'AP'],
+  'POST /data-requests/:id/reject': ['AP', 'AP'],
+  'GET /retention': [EVERYONE],
+  'POST /retention/changes': ['AP'],
+  'GET /audit': ['ARPSU', 'AP'],
+  'POST /audit/verify': ['ARPSU'],
+  'POST /bundle/export': ['A'],
+  'POST /bundle': ['AEB'],
+  'POST /bundle/compare': ['AEBRS'],
+  'POST /bundle/changes': ['AEB'],
+  'GET /bundle/history': [EVERYONE],
+  'POST /bundle/rollback': ['AEB'],
+
+  'GET /platform/me': ['WOU'],
+  'GET /platform/tenants': ['WOU'],
+  'GET /platform/tenants/:id': ['WOU'],
+  'PUT /platform/tenants/:id': ['W'],
+  'GET /platform/tenants/:id/ledger': ['WU'],
+  'POST /platform/tenants/:id/identity': ['W'],
+  'POST /platform/tenants/:id/export': ['W'],
+  'POST /platform/tenants/:id/erase': ['W'],
+  'POST /platform/tenants/:id/restore': ['W'],
+  'POST /platform/tenants/:id/ledger/recovery': ['W'],
+  'GET /platform/releases': ['WOU'],
+  'GET /platform/switches': ['WOU'],
+  'PUT /platform/switches': ['W'],
+  'GET /platform/audit': ['WU'],
+  'POST /platform/audit/verify': ['WU'],
+  'GET /platform/changes': ['WOU'],
+  'GET /platform/changes/:id': ['WOU'],
+  'POST /platform/changes/:id/decision': ['W'],
+  'POST /platform/changes/:id/apply': ['W'],
+};

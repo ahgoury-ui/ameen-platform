@@ -8,10 +8,11 @@
  */
 import { ErrorCodes, PlatformError, canonicalJson, type ActorRef, type JsonObject, type Principal, type TenantScope } from '@ameen/kernel';
 import type { ApprovalInternals, ChangeRequest } from './approvals.js';
-import { actorOf, checkedText, conflict, forbidden, invalid, isConflict, iso, record, recordQuietly, type PolicyDeps } from './common.js';
+import { actorOf, checkedText, conflict, forbidden, invalid, isConflict, iso, personsOf, record, recordQuietly, type PolicyDeps } from './common.js';
 
 export const GRANTS = 'policy.break-glass';
 export const BREAK_GLASS_PERMISSION = 'break_glass.use';
+export const REVIEW_PERMISSION = 'break_glass.review';
 
 export interface BreakGlassGrant {
   readonly id: string;
@@ -26,6 +27,9 @@ export interface BreakGlassGrant {
   readonly maxUses: number;
   readonly uses: number;
   readonly closedAt?: string;
+  /** `due` from the first use on, until someone else has looked at it. */
+  readonly review?: 'due' | 'done';
+  readonly reviewed?: { readonly by: ActorRef; readonly at: string; readonly justified: boolean; readonly note: string };
 }
 
 export interface BreakGlassOptions {
@@ -52,6 +56,10 @@ export interface BreakGlass {
   use(scope: TenantScope, grantId: string, input: { readonly principal: Principal; readonly changeId: string }): Promise<ChangeRequest>;
   close(scope: TenantScope, grantId: string, principal: Principal): Promise<BreakGlassGrant>;
   get(scope: TenantScope, grantId: string): Promise<BreakGlassGrant | undefined>;
+  /** Newest first. `review: 'due'`: the queue of uses nobody else has looked at yet. */
+  list(scope: TenantScope, options?: { readonly review?: 'due' | 'done'; readonly limit?: number; readonly cursor?: string }): Promise<{ readonly items: readonly BreakGlassGrant[]; readonly cursor?: string }>;
+  /** Says afterwards whether the uses of a grant were justified. Needs `break_glass.review`, and a member of staff other than the one who broke glass. The grant must be over. */
+  review(scope: TenantScope, grantId: string, input: { readonly principal: Principal; readonly justified: boolean; readonly note: string }): Promise<BreakGlassGrant>;
 }
 
 const MINUTE = 60_000;
@@ -132,7 +140,7 @@ async function use(context: Context, scope: TenantScope, grantId: string, input:
   const facts = { grant: grant.id, change: change.id, kind: change.kind, payloadDigest: change.payloadDigest, reason: grant.reason, expiresAt: grant.expiresAt };
   const { sequence } = await record(deps, scope, 'break_glass.used', holder, `change:${change.id}`, facts);
   try {
-    await deps.storage.documents.put(scope, GRANTS, grant.id, toJson({ ...grant, uses: grant.uses + 1 }), { ifVersion: version });
+    await deps.storage.documents.put(scope, GRANTS, grant.id, toJson({ ...grant, uses: grant.uses + 1, review: 'due' }), { ifVersion: version });
   } catch (error) {
     if (isConflict(error)) await recordQuietly(deps, scope, 'break_glass.record_void', holder, `change:${change.id}`, { grant: grant.id, record: sequence });
     throw error;
@@ -172,6 +180,27 @@ async function close(context: Context, scope: TenantScope, grantId: string, prin
   return closed;
 }
 
+const isOver = (grant: BreakGlassGrant, now: number): boolean => grant.closedAt !== undefined || grant.uses >= grant.maxUses || now >= Date.parse(grant.expiresAt);
+
+async function review(context: Context, scope: TenantScope, grantId: string, input: Parameters<BreakGlass['review']>[2]): Promise<BreakGlassGrant> {
+  const { deps } = context;
+  const { principal, justified } = input;
+  await deps.identity.authorize(scope, principal, REVIEW_PERMISSION);
+  const { grant, version } = await read(context, scope, grantId);
+  const by = actorOf(principal);
+  if (principal.kind !== 'staff') await refuse(context, scope, by, `break-glass:${grant.id}`, 'reviewer_not_staff', 'only a member of staff can review a use of break-glass');
+  const holders = [grant.by.id, ...(grant.by.onBehalfOf ? [grant.by.onBehalfOf.id] : [])];
+  if (personsOf(principal).some((person) => holders.includes(person))) await refuse(context, scope, by, `break-glass:${grant.id}`, 'self_review', 'the person who broke glass cannot review it');
+  if (typeof justified !== 'boolean') throw invalid('justified must be true or false');
+  const note = checkedText(input.note, 'note', 1, 2000);
+  if (grant.review !== 'due') throw conflict(grant.review === 'done' ? 'this break-glass grant has been reviewed' : 'this break-glass grant has not been used');
+  if (!isOver(grant, deps.clock.now())) throw conflict('this break-glass grant can still be used; it is reviewed when it is over');
+  const reviewed: BreakGlassGrant = { ...grant, review: 'done', reviewed: { by, at: iso(deps.clock.now()), justified, note } };
+  await record(deps, scope, 'break_glass.reviewed', by, `break-glass:${grant.id}`, { id: grant.id, justified, note, uses: grant.uses });
+  await deps.storage.documents.put(scope, GRANTS, grant.id, toJson(reviewed), { ifVersion: version });
+  return reviewed;
+}
+
 export function createBreakGlass(deps: PolicyDeps, approvals: ApprovalInternals, options: BreakGlassOptions = {}): BreakGlass {
   const maxMs = options.maxMs ?? 240 * MINUTE;
   const context: Context = { deps, approvals, defaultMs: Math.min(options.defaultMs ?? 60 * MINUTE, maxMs), maxMs };
@@ -180,6 +209,11 @@ export function createBreakGlass(deps: PolicyDeps, approvals: ApprovalInternals,
     open: (scope, input) => open(context, scope, input),
     use: (scope, grantId, input) => use(context, scope, grantId, input),
     close: (scope, grantId, principal) => close(context, scope, grantId, principal),
+    review: (scope, grantId, input) => review(context, scope, grantId, input),
+    async list(scope, { review: state, limit = 50, cursor } = {}) {
+      const page = await deps.storage.documents.query<JsonObject>(scope, GRANTS, { ...(state === undefined ? {} : { where: { review: state } }), orderBy: { field: 'createdAt', direction: 'desc' }, limit, ...(cursor === undefined ? {} : { cursor }) });
+      return { items: page.items.map(({ value }) => value as unknown as BreakGlassGrant), ...(page.cursor === undefined ? {} : { cursor: page.cursor }) };
+    },
     get: async (scope, grantId) => (await deps.storage.documents.get<JsonObject>(scope, GRANTS, grantId))?.value as unknown as BreakGlassGrant | undefined,
   };
 }

@@ -17,6 +17,7 @@ import { Ends, type Work } from './outcome.js';
 import { closed } from './question.js';
 import { openSession, sessionKeyOf, type Kept, type SessionRecord, type SessionStore } from './session.js';
 import { createSwitches, type Switches } from './switches.js';
+import { listTurns, type TurnListOptions, type TurnPage } from './turn-list.js';
 import { DEFAULT_LIMITS, type RuntimeLimits, type RuntimeMode, type RuntimeOptions } from './types.js';
 
 /** The queue of jobs that take up turns whose node stopped. The server runs a worker for it. */
@@ -33,6 +34,8 @@ export interface AgentRuntime extends TurnRunnerPort, TurnTracePort {
   resume(scope: TenantScope, job: ResumeJob): Promise<'done' | 'busy' | 'gone'>;
   /** The tenant's kill switch and safe mode. */
   readonly switches: Switches;
+  /** How the tenant's turns were handled, newest first. */
+  turns(scope: TenantScope, options?: TurnListOptions): Promise<TurnPage>;
 }
 
 const NOTHING_FOUND: Findings = { cards: 0, secrets: 0 };
@@ -111,6 +114,12 @@ class Engine implements AgentRuntime {
     if (typeof turnId !== 'string' || !/^[a-z0-9_]{1,64}$/.test(turnId)) return undefined;
     const { completed } = await openJournal(this.#options.storage.events, scope, turnId, 'read');
     return completed && completed['sessionId'] === sessionId ? (completed['trace'] as unknown as TurnTrace) : undefined;
+  }
+
+  async turns(scope: TenantScope, options?: TurnListOptions): Promise<TurnPage> {
+    const { events, holdings } = this.#options.storage;
+    if (!holdings) throw new PlatformError(ErrorCodes.UNAVAILABLE, 'runtime: this store does not list what a tenant holds');
+    return listTurns({ events, holdings, now: this.#now }, scope, options);
   }
 
   async resume(scope: TenantScope, job: ResumeJob): Promise<'done' | 'busy' | 'gone'> {

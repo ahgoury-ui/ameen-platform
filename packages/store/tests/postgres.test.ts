@@ -2,50 +2,13 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { connect as connectSocket, createServer, type AddressInfo, type Socket } from 'node:net';
 import { join } from 'node:path';
-import { after, afterEach, test } from 'node:test';
-import { ErrorCodes, platformScope, systemClock, tenantScope, type ChangeNotice } from '@ameen/kernel';
+import { after, test } from 'node:test';
+import { ErrorCodes, tenantScope, type ChangeNotice } from '@ameen/kernel';
 import { eventually, refused } from '../src/conformance/harness.js';
-import { PostgresStore, type PostgresStoreOptions } from '../src/index.js';
-import { PostgresDatabase } from '../src/postgres/database.js';
-import { TABLES, connect, connectionsGone, createDatabase, migrate, query, waitFor, withPostgres, type TestDatabase } from './postgres-admin.js';
-
-const a = tenantScope('tenant-a');
-const b = tenantScope('tenant-b');
-const root = platformScope();
-const event = { type: 'e', data: {} };
-const open: { close(): Promise<void> }[] = [];
-
-afterEach(async () => {
-  for (const item of open.splice(0)) await item.close();
-  if (process.env['TEST_POSTGRES_URL']) await connectionsGone();
-});
-
-function openStore(options: PostgresStoreOptions): PostgresStore {
-  const store = new PostgresStore({ poolSize: 4, onError: () => {}, ...options });
-  open.push({ close: () => store.platform.close(root) });
-  return store;
-}
-
-/** The adapter's own connection path, for statements the adapter would never send. */
-function openRaw(url: string): PostgresDatabase {
-  const settings = { url, poolSize: 1, clock: systemClock, pollMs: 1000, statementTimeoutMs: 5000, room: { calls: 100, perTenant: 100 }, vectorSearch: undefined };
-  const database = new PostgresDatabase(settings, () => {}, () => {});
-  open.push({ close: () => database.close(false) });
-  return database;
-}
-
-/** One row of tenant-a and one of tenant-b in every tenant table. */
-async function fillBoth(database: TestDatabase): Promise<void> {
-  const { storage } = openStore({ url: database.service });
-  for (const scope of [a, b]) {
-    await storage.kv.set(scope, 'n', 'k', 1);
-    await storage.documents.put(scope, 'c', 'd', {});
-    await storage.events.append(scope, 's', [event]);
-    await storage.jobs.enqueue(scope, { queue: 'q', payload: {} });
-    await storage.vectors.upsert(scope, 'c', [{ id: 'v', vector: [1], metadata: {} }]);
-    await storage.blobs.put(scope, 'b', new Uint8Array(1));
-  }
-}
+import { PostgresStore } from '../src/index.js';
+import { registerErasure } from './postgres-erasure.js';
+import { a, b, event, fillBoth, open, openRaw, openStore, root } from './postgres-opened.js';
+import { TABLES, connect, createDatabase, migrate, query, waitFor, withPostgres, type TestDatabase } from './postgres-admin.js';
 
 function registerSecurity(database: TestDatabase): void {
   test('a database whose line goes dead is given up on: a statement does not wait for ever', async () => {
@@ -141,7 +104,7 @@ function registerSecurity(database: TestDatabase): void {
         ARRAY(SELECT p.polname::text FROM pg_policy p WHERE p.polrelid = c.oid ORDER BY 1) AS policies
       FROM pg_class c WHERE c.relnamespace = 'ameen'::regnamespace AND c.relkind IN ('r', 'p') ORDER BY 1`);
     assert.deepEqual(tables.filter((table) => table.tenant).map((table) => table.name), [...TABLES].sort());
-    assert.deepEqual(tables.filter((table) => !table.tenant).map((table) => table.name), ['directory', 'schema_migrations', 'tenants']);
+    assert.deepEqual(tables.filter((table) => !table.tenant).map((table) => table.name), ['directory', 'erasures', 'schema_migrations', 'tenants']);
     for (const { name, enabled, forced, policies } of tables.filter((table) => table.name !== 'schema_migrations')) {
       assert.deepEqual([enabled, forced], [true, true], name);
       assert.ok(policies.includes(TABLES.includes(name) ? 'tenant_isolation' : 'platform_only'), name);
@@ -157,7 +120,7 @@ function registerSecurity(database: TestDatabase): void {
     const open = `SELECT p.proname AS name FROM pg_proc p WHERE p.pronamespace = 'ameen'::regnamespace
       AND EXISTS (SELECT 1 FROM aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) AS x WHERE x.grantee = 0 AND x.privilege_type = 'EXECUTE')`;
     const all = await query<{ name: string }>(database.admin, "SELECT proname AS name FROM pg_proc WHERE pronamespace = 'ameen'::regnamespace ORDER BY 1");
-    assert.deepEqual(all.map((row) => row.name), ['changed_streams', 'lease_jobs', 'server_timeline', 'stream_heads', 'sweep_expired']);
+    assert.deepEqual(all.map((row) => row.name), ['changed_streams', 'enter_tenant', 'lease_jobs', 'server_timeline', 'stream_heads', 'sweep_expired']);
     assert.deepEqual(await query(database.admin, open), []);
     assert.deepEqual(await query(database.owner, 'BEGIN', 'CREATE FUNCTION ameen.later() RETURNS int LANGUAGE sql AS $$ SELECT 1 $$', open), [], 'a function that a later migration creates');
   });
@@ -311,7 +274,7 @@ function registerOperations(database: TestDatabase): void {
       await refused(store.storage.kv.get(a, 'n', 'k'), ErrorCodes.UNAVAILABLE);
       await refused(store.platform.migrate(root), ErrorCodes.FORBIDDEN, 'the application role cannot change the schema');
       const applied = await Promise.all([1, 2, 3].map(() => migrate(fresh.owner)));
-      assert.deepEqual(applied.map((versions) => versions.length).sort(), [0, 0, 1]);
+      assert.deepEqual(applied.flat().sort(), ['0001_initial', '0002_erasures'], 'each once, whoever does it');
       await store.platform.ready(root);
       await query(fresh.admin, "UPDATE ameen.schema_migrations SET checksum = 'sha-256:other'");
       await refused(migrate(fresh.owner), ErrorCodes.VALIDATION_FAILED);
@@ -331,7 +294,7 @@ function registerOperations(database: TestDatabase): void {
         const { stdout, stderr } = spawnSync(process.execPath, ['--conditions=ameen-source', '--import', import.meta.resolve('tsx'), script], { env, encoding: 'utf8' });
         return (stdout + stderr).trim();
       };
-      assert.equal(run(), 'migrate: applied 0001_initial');
+      assert.equal(run(), 'migrate: applied 0001_initial, 0002_erasures');
       assert.equal(run(), 'migrate: nothing to do');
       await openStore({ url: fresh.service }).platform.ready(root);
     } finally {
@@ -365,6 +328,7 @@ await withPostgres('security, concurrency, notifications, vectors and migrations
   const database = await createDatabase('special', { pgvector: true, rowLevelSecurity: true });
   after(database.drop);
   registerSecurity(database);
+  registerErasure(database);
   registerWork(database);
   registerVectors(database);
   registerOperations(database);

@@ -24,7 +24,9 @@ async function front(t: TestContext, options: { readonly admitMs?: number; reado
     entrance: {
       arrive: async (request) => arrivalAt(request.headers.host ?? ''),
       admit: async (_request, arrival) => (await pause(options.admitMs ?? 0), arrival as Visit),
+      arriveForStaff: async () => Promise.reject(new Error('not here')), admitStaff: async () => Promise.reject(new Error('not here')),
     },
+    admin: { owns: () => false, open: () => false, serve: async () => undefined },
     api: { chat: async () => ({ ok: true }), ...options.api } as unknown as Api,
     assets: { ready: false, serve: () => false, page: () => undefined }, streams: createStreams(), channel: createWebChannel(), openapi: '{}',
     ids: createIdGenerator({ clock: systemClock }), log: () => undefined, ready: async () => true, maxInFlight: 1000, maxPerTenant: 250, ...options.more,

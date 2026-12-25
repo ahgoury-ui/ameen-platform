@@ -18,26 +18,38 @@ const issuerOf = (tenant) => `https://sign-in.${tenant}.example`;
 /** @param {string} text */
 const encoded = (text) => Buffer.from(text).toString('base64url');
 
-/** Signs customers of the demo tenants in: an issuer with a key of its own. */
-export function createDemoSignIn() {
-  const kid = 'demo-sign-in';
+/**
+ * A key of a demo issuer, and tokens signed with it.
+ * @param {string} kid
+ */
+export function createDemoKey(kid) {
   const pair = cryptoRegistry.generateSigningKeyPair('ed25519', { kid });
   // An Ed25519 public key in SPKI form is 12 bytes of header and the 32 bytes of the key.
   const x = Buffer.from(cryptoRegistry.exportPublicKey(pair.publicKey).spki, 'base64url').subarray(12).toString('base64url');
   return Object.freeze({
+    jwks: { keys: [{ kty: 'OKP', crv: 'Ed25519', x, kid }] },
+    /** A token of an hour. @param {Record<string, unknown>} claims */
+    token(claims) {
+      const now = Math.floor(Date.now() / 1000);
+      const input = `${encoded(JSON.stringify({ alg: 'EdDSA', typ: 'JWT', kid }))}.${encoded(JSON.stringify({ iat: now, exp: now + 3600, ...claims }))}`;
+      return `${input}.${cryptoRegistry.sign(pair.privateKey, input).value}`;
+    },
+  });
+}
+
+/** Signs customers of the demo tenants in: an issuer with a key of its own. */
+export function createDemoSignIn() {
+  const key = createDemoKey('demo-sign-in');
+  return Object.freeze({
     /** @param {string} tenant */
-    issuer: (tenant) => ({ issuer: issuerOf(tenant), audiences: [AUDIENCE], algorithms: ['EdDSA'], jwks: { keys: [{ kty: 'OKP', crv: 'Ed25519', x, kid }] }, subjectKind: 'customer' }),
+    issuer: (tenant) => ({ issuer: issuerOf(tenant), audiences: [AUDIENCE], algorithms: ['EdDSA'], jwks: key.jwks, subjectKind: 'customer' }),
     /**
      * A token of an hour for one customer.
      * @param {string} tenant
      * @param {string} customer
      * @param {Record<string, unknown>} [claims]
      */
-    token(tenant, customer, claims = {}) {
-      const now = Math.floor(Date.now() / 1000);
-      const input = `${encoded(JSON.stringify({ alg: 'EdDSA', typ: 'JWT', kid }))}.${encoded(JSON.stringify({ iss: issuerOf(tenant), aud: AUDIENCE, sub: customer, iat: now, exp: now + 3600, ...claims }))}`;
-      return `${input}.${cryptoRegistry.sign(pair.privateKey, input).value}`;
-    },
+    token: (tenant, customer, claims = {}) => key.token({ iss: issuerOf(tenant), aud: AUDIENCE, sub: customer, ...claims }),
   });
 }
 
@@ -57,6 +69,7 @@ export function demoStaff(id, tenant, roles) {
  * @property {string} pack
  * @property {ReturnType<typeof createDemoSignIn>} signIn
  * @property {readonly string[]} [origins] sites that may embed the widget
+ * @property {import('./demo-staff.mjs').DemoStaff} [staff] whoever signs in to the console
  * @property {Partial<import('@ameen/kernel').Tenant>} [changes]
  */
 
@@ -65,7 +78,7 @@ export function demoStaff(id, tenant, roles) {
  * @param {Modules} modules
  * @param {SeedOptions} options
  */
-export async function seedDemoTenant(modules, { tenant: id, pack: packId, signIn, origins = [], changes = {} }) {
+export async function seedDemoTenant(modules, { tenant: id, pack: packId, signIn, staff, origins = [], changes = {} }) {
   if (modules.config.environment === 'production') throw new Error('demo tenants are not made in production');
   const { identity, policy, store, web, packs } = modules;
   const pack = packs.find((loaded) => loaded.id === packId);
@@ -87,6 +100,7 @@ export async function seedDemoTenant(modules, { tenant: id, pack: packId, signIn
     await identity.hosts.bind(scope, `${id}.localhost`, operator);
   }
   await identity.issuers.put(scope, signIn.issuer(id), operator);
+  if (staff) await identity.issuers.put(scope, staff.issuer(id), operator);
   await web.set(scope, { origins: [...origins], timeZone: 'Asia/Dubai', limits: {} }, admin);
   return { scope, alice, bob, admin };
 }

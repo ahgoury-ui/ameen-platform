@@ -15,7 +15,7 @@ function migrate(settings: Record<string, string>): { status: number | null; out
 
 test('migrate applies what is pending to the configured file, once', (t) => {
   const settings = { STORE: 'sqlite', STORE_PATH: join(makeTree(t, {}), 'store.db') };
-  assert.deepEqual(migrate(settings), { status: 0, output: 'migrate: applied 0001_initial' });
+  assert.deepEqual(migrate(settings), { status: 0, output: 'migrate: applied 0001_initial, 0002_erasures' });
   assert.deepEqual(migrate(settings), { status: 0, output: 'migrate: nothing to do' });
 });
 

@@ -20,8 +20,8 @@ import {
   type TenantId,
   type TenantScope,
 } from '@ameen/kernel';
-import { SYSTEM, checkedText, invalid, iso, recordedChange, type IdentityDeps } from './common.js';
-import { actorOf, checkRoleNames, checkScopes, guardGrant, personOf, type Roles } from './roles.js';
+import { SYSTEM, checkedText, invalid, iso, recordedChange, unauthenticated, type IdentityDeps } from './common.js';
+import { actorOf, checkRoleNames, checkScopes, guardGrant, personOf, type RoleAssignment, type Roles } from './roles.js';
 
 export const API_KEYS = 'identity.api-keys';
 export const API_KEY_USE = 'identity.api-key-use';
@@ -223,6 +223,23 @@ async function stored(context: Context, scope: TenantScope, id: string): Promise
   return { record: found.value as unknown as ApiKeyRecord, version: found.version };
 }
 
+/** More steps than anyone needs. A key at the end of a longer chain is refused, not half checked. */
+const MAX_CHAIN = 16;
+
+/** Everyone a key answers for: the person behind it, whoever issued it, and the same for the key it was issued with, back to the first. */
+async function behind(context: Context, scope: TenantScope, record: ApiKeyRecord): Promise<readonly { readonly kind: ActorRef['kind']; readonly id: string }[]> {
+  const people = new Map<string, { readonly kind: ActorRef['kind']; readonly id: string }>();
+  for (let [key, steps]: [ApiKeyRecord, number] = [record, 0]; ; steps += 1) {
+    for (const who of [key.responsible, key.createdBy]) {
+      if (who !== undefined && (who.kind === 'staff' || who.kind === 'service') && !who.id.startsWith(KEY_SUBJECT)) people.set(`${who.kind}:${who.id}`, { kind: who.kind, id: who.id });
+    }
+    if (!key.createdBy.id.startsWith(KEY_SUBJECT)) return [...people.values()];
+    const issuer = (await context.deps.storage.kv.get<JsonObject>(scope, API_KEYS, key.createdBy.id.slice(KEY_SUBJECT.length)))?.value as unknown as ApiKeyRecord | undefined;
+    if (issuer === undefined || steps === MAX_CHAIN) throw unauthenticated('issuing_key_unknown', 'the API key was not accepted');
+    key = issuer;
+  }
+}
+
 async function revoke(context: Context, scope: TenantScope, id: string, by: Principal): Promise<ApiKeyInfo> {
   const { deps } = context;
   await context.roles.authorize(scope, by, 'keys.manage');
@@ -314,6 +331,8 @@ export interface ApiKeys {
 export interface ApiKeyInternals extends ApiKeys {
   check(presented: SecretValue, scopeOf: (tenantId: TenantId) => TenantScope): Promise<KeyCheck>;
   touch(scope: TenantScope, id: string): Promise<void>;
+  /** The staff and services a key answers for. `unauthenticated` when that cannot be told. */
+  behind(scope: TenantScope, record: ApiKeyRecord): Promise<readonly RoleAssignment['subject'][]>;
 }
 
 export function createApiKeys(deps: IdentityDeps, roles: Pick<Roles, 'authorize'>, options: ApiKeyOptions = {}): ApiKeyInternals {
@@ -334,5 +353,6 @@ export function createApiKeys(deps: IdentityDeps, roles: Pick<Roles, 'authorize'
     },
     check: (presented, scopeOf) => check(context, presented, scopeOf),
     touch: (scope, id) => touch(context, scope, id),
+    behind: (scope, record) => behind(context, scope, record),
   };
 }

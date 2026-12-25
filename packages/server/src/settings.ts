@@ -21,11 +21,15 @@ export interface OperatorSettings {
   readonly tenantSecretPrefixes: Readonly<Record<string, string>>;
   readonly platformIssuers: readonly unknown[];
   readonly reservedHosts: readonly string[];
+  /** The host name of the operator's own console. Reserved like the others. Without one, there is none. */
+  readonly consoleHost?: string;
+  /** References to the secrets mixed into the hashes of API keys, newest first. An old one stays until no key made with it is in use. */
+  readonly apiKeyPeppers: readonly string[];
   /** Purposes a customer must have agreed to before an action that is not public runs for them. */
   readonly requiredConsent: readonly string[];
 }
 
-export const NO_SETTINGS: OperatorSettings = Object.freeze({ outbound: [], tokenServices: {}, secretStores: [], tenantSecretPrefixes: {}, platformIssuers: [], reservedHosts: [], requiredConsent: [] });
+export const NO_SETTINGS: OperatorSettings = Object.freeze({ outbound: [], tokenServices: {}, secretStores: [], tenantSecretPrefixes: {}, platformIssuers: [], reservedHosts: [], apiKeyPeppers: [], requiredConsent: [] });
 
 type Plain = Record<string, unknown>;
 const isPlain = (value: unknown): value is Plain => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -77,7 +81,7 @@ export function parseOperatorSettings(text: string, schemes: readonly string[]):
   } catch {
     throw invalid('the file', 'is not JSON');
   }
-  const root = only(value, 'the file', ['outbound', 'tokenServices', 'secretStores', 'tenantSecretPrefixes', 'platformIssuers', 'reservedHosts', 'requiredConsent']);
+  const root = only(value, 'the file', ['outbound', 'tokenServices', 'secretStores', 'tenantSecretPrefixes', 'platformIssuers', 'reservedHosts', 'consoleHost', 'apiKeyPeppers', 'requiredConsent']);
   const texts = (key: string): readonly string[] => {
     const list = root[key] ?? [];
     if (!isTexts(list)) throw invalid(key, 'must be a list of texts');
@@ -89,6 +93,10 @@ export function parseOperatorSettings(text: string, schemes: readonly string[]):
   if (!isPlain(services)) throw invalid('tokenServices', 'must be an object');
   if (!isPlain(prefixes) || !Object.values(prefixes).every(isText)) throw invalid('tenantSecretPrefixes', 'must map schemes to prefixes');
   if (!Array.isArray(issuers)) throw invalid('platformIssuers', 'must be a list');
+  const consoleHost = root['consoleHost'];
+  if (consoleHost !== undefined && (!isText(consoleHost) || !/^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$/.test(consoleHost))) throw invalid('consoleHost', 'must be a host name in lower case, without a port');
+  const peppers = texts('apiKeyPeppers');
+  if (peppers.length > 4 || peppers.some((ref) => !isSecretRef(ref, schemes))) throw invalid('apiKeyPeppers', 'must list up to 4 secret references, never a secret');
   return Object.freeze({
     outbound: readAllow(root['outbound'] ?? []),
     tokenServices: Object.fromEntries(Object.entries(services).map(([name, service]) => [name, readService(service, `tokenServices.${name}`, schemes)])),
@@ -96,6 +104,8 @@ export function parseOperatorSettings(text: string, schemes: readonly string[]):
     tenantSecretPrefixes: prefixes as Record<string, string>,
     platformIssuers: issuers,
     reservedHosts: texts('reservedHosts'),
+    ...(consoleHost === undefined ? {} : { consoleHost: consoleHost as string }),
+    apiKeyPeppers: peppers,
     requiredConsent: texts('requiredConsent'),
   });
 }

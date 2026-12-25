@@ -44,9 +44,23 @@ export interface IssuerConfig {
    * tenant. For a platform issuer it is how the tenant of a token is found.
    */
   readonly tenantClaim?: string;
+  /** How staff of this issuer sign in to the console: the authorization code flow with PKCE, as a public client. */
+  readonly signIn?: IssuerSignIn;
 }
 
-const KEYS = ['issuer', 'audiences', 'algorithms', 'jwksUri', 'jwks', 'subjectKind', 'authLevel', 'stepUpAcr', 'clockSkewSeconds', 'maxTokenAgeSeconds', 'authorizedParties', 'roleClaim', 'roleMap', 'scopeClaim', 'tenantClaim'];
+export interface IssuerSignIn {
+  /** Must be one of `audiences`: the identity token is what the platform checks. */
+  readonly clientId: string;
+  readonly authorizationEndpoint: string;
+  readonly tokenEndpoint: string;
+  /** Default `openid`. */
+  readonly scope?: string;
+  /** For an issuer of the platform: the request parameter that tells it which tenant the sign-in is for. */
+  readonly tenantParameter?: string;
+}
+
+const KEYS = ['issuer', 'audiences', 'algorithms', 'jwksUri', 'jwks', 'subjectKind', 'authLevel', 'stepUpAcr', 'clockSkewSeconds', 'maxTokenAgeSeconds', 'authorizedParties', 'roleClaim', 'roleMap', 'scopeClaim', 'tenantClaim', 'signIn'];
+const SIGN_IN_KEYS = ['clientId', 'authorizationEndpoint', 'tokenEndpoint', 'scope', 'tenantParameter'];
 const CLAIM_NAME = /^[A-Za-z0-9_.:/-]{1,128}$/;
 const ROLE_NAME = /^[a-z][a-z0-9_]{0,31}(:[a-z][a-z0-9_]{0,31})?$/;
 const MAX_INLINE_KEYS = 16;
@@ -127,6 +141,27 @@ function optionalParts(input: Record<string, unknown>): Partial<IssuerConfig> {
   };
 }
 
+/** `https`, or `http` to this machine for a development set-up: that never leaves it. */
+function checkEndpoint(value: unknown, label: string): string {
+  const url = isText(value, 2048) && URL.canParse(value) ? new URL(value) : undefined;
+  const local = url?.protocol === 'http:' && (url.hostname === 'localhost' || url.hostname.endsWith('.localhost'));
+  if (!url || (url.protocol !== 'https:' && !local) || url.username !== '' || url.password !== '' || url.hash !== '') throw invalid(`${label} must be an https address without credentials`);
+  return url.href;
+}
+
+function checkSignIn(value: unknown, subjectKind: unknown, audiences: readonly string[]): IssuerSignIn {
+  if (!isObject(value) || Object.keys(value).some((key) => !SIGN_IN_KEYS.includes(key))) throw invalid('signIn holds clientId, authorizationEndpoint, tokenEndpoint, scope and tenantParameter');
+  if (subjectKind !== 'staff') throw invalid('only an issuer of staff signs in to the console');
+  const { clientId, scope, tenantParameter } = value;
+  if (!isText(clientId, 512) || !audiences.includes(clientId)) throw invalid('signIn.clientId must be one of the audiences');
+  if (scope !== undefined && (!isText(scope, 512) || !/^[\x21\x23-\x5b\x5d-\x7e]+( [\x21\x23-\x5b\x5d-\x7e]+)*$/.test(scope))) throw invalid('signIn.scope must be scope names with a space between them');
+  if (tenantParameter !== undefined && (typeof tenantParameter !== 'string' || !/^[a-z][a-z0-9_]{0,31}$/.test(tenantParameter))) throw invalid('signIn.tenantParameter must be the name of a request parameter');
+  return {
+    clientId, authorizationEndpoint: checkEndpoint(value['authorizationEndpoint'], 'signIn.authorizationEndpoint'), tokenEndpoint: checkEndpoint(value['tokenEndpoint'], 'signIn.tokenEndpoint'),
+    ...(scope === undefined ? {} : { scope }), ...(tenantParameter === undefined ? {} : { tenantParameter }),
+  };
+}
+
 /** The configuration, checked whole; `validation_failed` for anything unknown, missing or out of range. */
 export function checkIssuerConfig(input: unknown): IssuerConfig {
   if (!isObject(input)) throw invalid('an issuer configuration must be an object');
@@ -134,12 +169,14 @@ export function checkIssuerConfig(input: unknown): IssuerConfig {
   if (!isText(input['issuer'], 512)) throw invalid('issuer must be a text of 1 to 512 characters');
   if (!SUBJECT_KINDS.includes(input['subjectKind'] as SubjectKind)) throw invalid(`subjectKind must be one of ${SUBJECT_KINDS.join(', ')}`);
   if ((input['jwksUri'] === undefined) === (input['jwks'] === undefined)) throw invalid('exactly one of jwksUri and jwks is required');
+  const audiences = textList(input['audiences'], 'audiences', 1, 16);
   return Object.freeze({
     issuer: input['issuer'],
-    audiences: textList(input['audiences'], 'audiences', 1, 16),
+    audiences,
     algorithms: checkAlgorithms(input['algorithms']),
     ...(input['jwksUri'] === undefined ? { jwks: checkInlineKeys(input['jwks']) } : { jwksUri: checkKeysUri(input['jwksUri']) }),
     subjectKind: input['subjectKind'] as SubjectKind,
     ...optionalParts(input),
+    ...(input['signIn'] === undefined ? {} : { signIn: checkSignIn(input['signIn'], input['subjectKind'], audiences) }),
   });
 }

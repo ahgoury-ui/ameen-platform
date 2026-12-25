@@ -3,9 +3,9 @@
  * service, a token becomes whoever its issuer signs in, and no credential becomes an anonymous
  * customer only where the tenant has said so. Every refusal is recorded in the tenant's ledger.
  */
-import { isPlatformError, isTenantId, tenantIdOf, type AuthLevel, type InboundCredential, type JsonObject, type Principal, type SecretValue, type TenantId, type TenantScope } from '@ameen/kernel';
+import { isPlatformError, isTenantId, tenantIdOf, type AuthLevel, type InboundCredential, type JsonObject, type Principal, type SecretValue, type TenantId, type TenantScope, type WriteCondition } from '@ameen/kernel';
 import type { ApiKeyInternals } from './api-keys.js';
-import { forbidden, invalid, iso, reasonOf, recordedChange, recordRefusal, unauthenticated, type IdentityDeps, type Outside } from './common.js';
+import { forbidden, invalid, iso, reasonOf, recordedChange, recordRefusal, unauthenticated, writeOver, type IdentityDeps, type Outside, type Stored } from './common.js';
 import type { Recorder } from './recorder.js';
 import type { HostInternals } from './hosts.js';
 import type { IssuerConfig } from './issuer-config.js';
@@ -38,23 +38,28 @@ export interface AccessSettings {
 
 export interface Access {
   /** Needs `tenant.manage`. */
-  set(scope: TenantScope, settings: AccessSettings, by: Principal): Promise<AccessSettings>;
+  set(scope: TenantScope, settings: AccessSettings, by: Principal, over?: WriteCondition): Promise<AccessSettings>;
   get(scope: TenantScope): Promise<AccessSettings>;
+  /** With the version to name when it is replaced; 0 when nothing was ever set. */
+  read(scope: TenantScope): Promise<Stored<AccessSettings>>;
 }
 
 export function createAccess(deps: IdentityDeps, roles: Pick<Roles, 'authorize'>): Access {
+  const read = async (scope: TenantScope): Promise<Stored<AccessSettings>> => {
+    const stored = await deps.storage.kv.get<JsonObject>(scope, SETTINGS, ACCESS);
+    return { anonymousCustomers: stored?.value['anonymousCustomers'] === true, version: stored?.version ?? 0 };
+  };
   return {
-    async set(scope, settings, by) {
+    read,
+    async set(scope, settings, by, over = {}) {
       await roles.authorize(scope, by, 'tenant.manage');
       if (typeof settings?.anonymousCustomers !== 'boolean') throw invalid('anonymousCustomers must be true or false');
       const value = { anonymousCustomers: settings.anonymousCustomers };
-      await recordedChange(deps, scope, 'identity.access.configured', actorOf(by), 'settings:access', value, () => deps.storage.kv.set(scope, SETTINGS, ACCESS, value));
+      const condition = await writeOver(deps, scope, SETTINGS, ACCESS, over);
+      await recordedChange(deps, scope, 'identity.access.configured', actorOf(by), 'settings:access', value, () => deps.storage.kv.set(scope, SETTINGS, ACCESS, value, condition));
       return value;
     },
-    async get(scope) {
-      const stored = (await deps.storage.kv.get<JsonObject>(scope, SETTINGS, ACCESS))?.value;
-      return { anonymousCustomers: stored?.['anonymousCustomers'] === true };
-    },
+    get: async (scope) => ({ anonymousCustomers: (await read(scope)).anonymousCustomers }),
   };
 }
 
@@ -143,9 +148,9 @@ async function withKey(context: Context, scope: TenantScope, key: SecretValue): 
   const { responsible } = record;
   // A key answers for someone. When that someone has been shut out of the tenant, so are their keys.
   // The same holds for whoever issued it, when that is a service nobody answers for: disabling the service stops its keys.
-  const behind = new Map([responsible, record.createdBy].filter((who) => who !== undefined && (who.kind === 'staff' || who.kind === 'service') && !who.id.startsWith('api-key:')).map((who) => [`${who?.kind}:${who?.id}`, who]));
-  for (const who of behind.values()) {
-    if (who && (await context.roles.assignment(scope, { kind: who.kind, id: who.id }))?.status === 'disabled') throw forbidden('issuer_disabled', 'whoever is behind this key has been disabled for this tenant');
+  // And for whoever issued the key it was issued with, and so on back to the first.
+  for (const who of await context.keys.behind(scope, record)) {
+    if ((await context.roles.assignment(scope, who))?.status === 'disabled') throw forbidden('issuer_disabled', 'whoever is behind this key has been disabled for this tenant');
   }
   await context.keys.touch(scope, record.id);
   return Object.freeze({

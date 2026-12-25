@@ -1,16 +1,17 @@
-import type { Clock, TenantId } from '@ameen/kernel';
-import type { JobBackend, JobRow, LeaseRequest, LeaseRow, PlatformBackend, VectorBackend, VectorRow } from '../backend.js';
+import type { Clock, HoldingKind, TenantId } from '@ameen/kernel';
+import type { HoldingBackend, JobBackend, JobRow, LeaseRequest, LeaseRow, PlatformBackend, VectorBackend, VectorRow } from '../backend.js';
 import { checkVersion, invalid } from '../front/checks.js';
 import { compareText } from '../front/text.js';
+import { assertOpen } from '../sql/database.js';
 import { dot } from '../front/vector-math.js';
-import { Partitions, Table } from './partitions.js';
+import { Partitions, Table, selectRange, type Held } from './partitions.js';
 
 type StoredJob = { -readonly [K in keyof Omit<JobRow, 'readAt'>]: JobRow[K] };
 
 const usedUp = (job: StoredJob): boolean => job.maxAttempts !== null && job.attempts >= job.maxAttempts;
 const byAge = (a: StoredJob, b: StoredJob): number => a.availableAt - b.availableAt || compareText(a.id, b.id);
 
-export interface MemoryJobs extends JobBackend {
+export interface MemoryJobs extends JobBackend, Held {
   leaseAny(queues: readonly string[], request: LeaseRequest): LeaseRow[];
 }
 
@@ -73,6 +74,8 @@ export function memoryJobs(clock: Clock): MemoryJobs {
       for (const job of old) jobs.delete(job.id);
       return old.length;
     },
+    groups: (tenantId) => [...data.of(tenantId).values()].map(({ queue }) => queue),
+    clear: (tenantId) => data.of(tenantId).clear(),
     leaseAny(queues, request) {
       const owners = new Map<StoredJob, string>();
       for (const [tenantId, jobs] of data.entries()) for (const job of jobs.values()) if (queues.includes(job.queue)) owners.set(job, tenantId);
@@ -83,7 +86,7 @@ export function memoryJobs(clock: Clock): MemoryJobs {
   };
 }
 
-export function memoryVectors(): VectorBackend {
+export function memoryVectors(): VectorBackend & Held {
   const data = new Partitions(() => new Map<string, Map<string, VectorRow & { readonly index: Readonly<Record<string, string>> }>>());
   const sameLength = (rows: Map<string, VectorRow> | undefined, length: number): void => {
     const [first] = rows?.values() ?? [];
@@ -110,10 +113,56 @@ export function memoryVectors(): VectorBackend {
       const rows = data.of(tenantId).get(collection);
       return ids.filter((id) => rows?.delete(id)).length;
     },
+    groups: (tenantId) => data.of(tenantId).keys(),
+    clear: (tenantId) => data.of(tenantId).clear(),
   };
 }
 
-export function memoryPlatform(jobs: MemoryJobs): Omit<PlatformBackend, 'ready' | 'close' | 'sweepExpired'> {
+/** The tenants that are being erased, or were, until one is made again under the same id: as the table of that name in the databases. */
+export class Erasures {
+  readonly #marks = new Map<string, string>();
+
+  mark(tenantId: string, mark: string): string {
+    const marked = this.#marks.get(tenantId) ?? mark;
+    this.#marks.set(tenantId, marked);
+    return marked;
+  }
+  lift(tenantId: string): void {
+    this.#marks.delete(tenantId);
+  }
+  refuse(tenantId: string): void {
+    assertOpen(!this.#marks.has(tenantId), undefined);
+  }
+  require(tenantId: string, mark: string): void {
+    assertOpen(this.#marks.get(tenantId) === mark, mark);
+  }
+  /** The same methods, of which the named ones are refused for a tenant that takes no more rows. */
+  guard<B extends object>(backend: B, writes: readonly (keyof B & string)[]): B {
+    const guarded = writes.map((name) => {
+      const method = backend[name] as (tenantId: string, ...rest: unknown[]) => Promise<unknown>;
+      return [name, async (tenantId: string, ...rest: unknown[]) => {
+        this.refuse(tenantId);
+        return method(tenantId, ...rest);
+      }] as const;
+    });
+    return { ...backend, ...Object.fromEntries(guarded) };
+  }
+}
+
+/** The names and the erasure of what the other parts hold. */
+export function memoryHoldings(parts: Readonly<Record<HoldingKind | 'blobs', Held>>, erasures: Erasures): HoldingBackend {
+  return {
+    async names(tenantId, kind, range) {
+      return selectRange([...new Set(parts[kind].groups(tenantId))], (name) => name, range);
+    },
+    async erase(tenantId, mark) {
+      erasures.require(tenantId, mark);
+      for (const part of Object.values(parts)) part.clear(tenantId);
+    },
+  };
+}
+
+export function memoryPlatform(jobs: MemoryJobs, erasures: Erasures): Omit<PlatformBackend, 'ready' | 'close' | 'sweepExpired'> {
   const tenants = new Map<string, { value: string; version: number }>();
   const directory = new Table<string>();
   return {
@@ -124,16 +173,27 @@ export function memoryPlatform(jobs: MemoryJobs): Omit<PlatformBackend, 'ready' 
       const current = tenants.get(tenantId)?.version ?? 0;
       checkVersion(current, ifVersion);
       tenants.set(tenantId, { value, version: current + 1 });
+      if (current === 0) erasures.lift(tenantId);
       return current + 1;
     },
     async listTenants(after, fetch) {
       const ids = [...tenants.keys()].filter((id) => after === undefined || compareText(id, after) > 0).sort(compareText);
       return ids.slice(0, fetch).map((tenantId) => ({ tenantId, value: tenants.get(tenantId)?.value as string }));
     },
+    async markErasure(tenantId, mark, ifVersion) {
+      checkVersion(tenants.get(tenantId)?.version ?? 0, ifVersion);
+      return erasures.mark(tenantId, mark);
+    },
+    async forgetTenant(tenantId, mark) {
+      erasures.require(tenantId, mark);
+      directory.prune((owner) => owner === tenantId, Number.POSITIVE_INFINITY);
+      tenants.delete(tenantId);
+    },
     async resolve(kind, key) {
       return directory.get(kind, key);
     },
     async bind(kind, key, tenantId) {
+      erasures.refuse(tenantId);
       const owner = directory.get(kind, key) ?? tenantId;
       directory.set([kind, key], owner);
       return owner;

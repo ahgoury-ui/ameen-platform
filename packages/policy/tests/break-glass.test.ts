@@ -189,3 +189,26 @@ test('a rule set activated under break-glass is still validated, still bound by 
   assert.deepEqual([decision.effect, decision.policyVersion], ['deny', `v2@${stored.digest}`]);
   assert.deepEqual((await w.ruleSets.active(w.shop))?.authority, { kind: 'approval', changeId: change.id });
 });
+
+test('a use of break-glass waits for a review by someone else, once the grant is over', async () => {
+  const w = world();
+  const unused = await open(w);
+  const change = await submit(w);
+  const grant = await open(w, { maxUses: 2 });
+  assert.deepEqual((await w.breakGlass.list(w.shop, { review: 'due' })).items, [], 'a grant nobody used needs no review');
+  await w.breakGlass.use(w.shop, grant.id, { principal: ALICE, changeId: change.id });
+  assert.deepEqual((await w.breakGlass.list(w.shop, { review: 'due' })).items.map(({ id }) => id), [grant.id]);
+  const review = (principal_: Principal, id = grant.id): Promise<BreakGlassGrant> => w.breakGlass.review(w.shop, id, { principal: principal_, justified: false, note: 'The outage was over by then.' });
+  await rejectsWith(review(BOB), 'conflict', undefined);
+  await w.breakGlass.close(w.shop, grant.id, ALICE);
+  await rejectsWith(review(ALICE), 'forbidden');
+  await rejectsWith(review({ ...principal('key-1', 'service'), responsible: { kind: 'staff', id: 'staff-bob' } }), 'forbidden');
+  await rejectsWith(review({ ...principal('staff-deputy'), responsible: { kind: 'staff', id: 'staff-alice' } }), 'forbidden');
+  await rejectsWith(review(BOB, unused.id), 'conflict');
+  const done = await review(BOB);
+  assert.deepEqual([done.review, done.reviewed?.by.id, done.reviewed?.justified], ['done', 'staff-bob', false]);
+  assert.equal(w.ledger.last('break_glass.reviewed').data?.['justified'], false);
+  assert.deepEqual((await w.breakGlass.list(w.shop, { review: 'due' })).items, []);
+  await rejectsWith(review(BOB), 'conflict');
+  assert.equal((await w.breakGlass.list(w.shop)).items.length, 2);
+});

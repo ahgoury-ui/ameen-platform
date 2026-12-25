@@ -1,11 +1,11 @@
 import { systemClock, type StoragePort } from '@ameen/kernel';
-import type { Backend } from '../backend.js';
+import type { Backend, BlobBackend, DocumentBackend, EventBackend, JobBackend, KvBackend, VectorBackend } from '../backend.js';
 import { openFront, type StoreAdapter, type StoreOptions } from '../front/index.js';
 import type { StorePlatformPort } from '../front/platform.js';
 import { SerialQueue } from '../front/queue.js';
 import { PLATFORM, roomOf } from '../front/waiting.js';
 import { memoryBlobs, memoryDocuments, memoryEvents, memoryKv } from './records.js';
-import { memoryJobs, memoryPlatform, memoryVectors } from './work.js';
+import { Erasures, memoryHoldings, memoryJobs, memoryPlatform, memoryVectors } from './work.js';
 
 /** The same backend, one call at a time: a long run of calls that need no I/O would otherwise hold up everything else in the process. */
 function inTurn(backend: Backend, queue: SerialQueue): Backend {
@@ -25,15 +25,17 @@ export class MemoryStore implements StoreAdapter {
   constructor(options: StoreOptions = {}) {
     const clock = options.clock ?? systemClock;
     const [kv, events, jobs] = [memoryKv(clock), memoryEvents(clock), memoryJobs(clock)];
-    const queue = new SerialQueue(roomOf(options));
+    const [documents, vectors, blobs] = [memoryDocuments(clock), memoryVectors(), memoryBlobs(clock)];
+    const [queue, erasures] = [new SerialQueue(roomOf(options)), new Erasures()];
     const backend: Backend = {
-      kv,
-      documents: memoryDocuments(clock),
-      events,
-      jobs,
-      vectors: memoryVectors(),
-      blobs: memoryBlobs(clock),
-      platform: { ...memoryPlatform(jobs), sweepExpired: async (limit) => kv.sweep(limit), async ready() {}, close: (force) => queue.close(force) },
+      kv: erasures.guard<KvBackend>(kv, ['write', 'delete']),
+      documents: erasures.guard<DocumentBackend>(documents, ['put', 'delete']),
+      events: erasures.guard<EventBackend>(events, ['append', 'trim']),
+      jobs: erasures.guard<JobBackend>(jobs, ['enqueue', 'lease', 'held', 'settle', 'purge']),
+      vectors: erasures.guard<VectorBackend>(vectors, ['upsert', 'delete']),
+      blobs: erasures.guard<BlobBackend>(blobs, ['put', 'delete']),
+      holdings: memoryHoldings({ kv, documents, events, jobs, vectors, blobs }, erasures),
+      platform: { ...memoryPlatform(jobs, erasures), sweepExpired: async (limit) => kv.sweep(limit), async ready() {}, close: (force) => queue.close(force) },
     };
     const { storage, platform } = openFront(inTurn(backend, queue), events, options);
     this.storage = storage;

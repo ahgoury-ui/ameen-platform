@@ -13,6 +13,7 @@ import type { LoadedPack } from './loader.js';
 import type { ActiveOverlay, Overlays } from './overlay-store.js';
 import { applyOverlay, type OverlayLimits } from './overlay.js';
 import { MAX_PACKS_COST } from './patterns.js';
+import { createShelf } from './shelf.js';
 import { SECTIONS, answerOf, serve, type SectionName, type Served } from './served.js';
 
 const CACHE_ENTRIES = 256;
@@ -22,7 +23,7 @@ const MAX_PACKS = 4;
 export interface RegistryOptions extends OverlayLimits {
   readonly packs: readonly LoadedPack[];
   /**
-   * The ids of the packs the tenant has installed (`Tenant.packIds`), in order. Asked inside the
+   * The packs the tenant has installed (`Tenant.packIds`), in order: `id`, or `id@version` to pin one. Asked inside the
    * tenant's own flow, so read them from its context (`currentTenant()`), not in the platform scope.
    */
   readonly installed: (scope: TenantScope) => Promise<readonly string[]>;
@@ -31,6 +32,11 @@ export interface RegistryOptions extends OverlayLimits {
 }
 
 export interface PackRegistry extends PackRegistryPort {
+  /**
+   * Builds what a tenant with these packs would be served and keeps nothing of it: throws what would put that tenant out
+   * of service. With a scope over the overlays that are in force there, else over the packs as shipped.
+   */
+  tryPacks(references: readonly string[], scope?: TenantScope): Promise<void>;
   /** The hook a binding names, for a tenant that has the pack of the hook installed. For the action gateway. */
   readonly hooks: (scope: TenantScope, ref: string) => Promise<PackHook | undefined>;
   /** Demonstration data of the tenant's packs. The action gateway asks it only for a tenant in demonstration mode. */
@@ -79,10 +85,14 @@ function combine(packs: readonly LoadedPack[], served: readonly Served[]): Effec
   return { summaries: deepFreeze(packs.map(({ id, version }): PackSummary => ({ id, version, verified: true }))), served, hooks, actions, sections: new Map() };
 }
 
-/** The tenant's packs with its overlays over them. Built once for each content, and read from storage each time what the content is. */
-function effectiveOf(options: RegistryOptions): (scope: TenantScope) => Promise<Effective> {
-  const packs = new Map(options.packs.map((pack) => [pack.id, pack]));
-  if (packs.size !== options.packs.length) throw new PlatformError(ErrorCodes.CONFLICT, 'packs: one pack was loaded twice');
+interface Views {
+  /** Of the tenant's packs with its overlays over them. Built once for each content, and read from storage each time what the content is. */
+  effective(scope: TenantScope): Promise<Effective>;
+  tryPacks: PackRegistry['tryPacks'];
+}
+
+function viewsOf(options: RegistryOptions): Views {
+  const shelf = createShelf(options.packs);
   const cache = new Map<string, Effective>();
 
   const build = (chosen: readonly LoadedPack[], overlays: readonly (ActiveOverlay | undefined)[]): Effective => {
@@ -99,32 +109,43 @@ function effectiveOf(options: RegistryOptions): (scope: TenantScope) => Promise<
     return combine(chosen, served);
   };
 
-  return async (scope) => {
-    const tenant = tenantIdOf(scope);
-    const ids = await options.installed(scope);
+  const choose = (ids: readonly string[]): readonly LoadedPack[] => {
     if (ids.length > MAX_PACKS) throw unavailable(`a tenant can have ${MAX_PACKS} packs`);
     const chosen = ids.map((id) => {
-      const pack = packs.get(id);
+      const pack = shelf.find(id);
       if (!pack) throw unavailable(`the pack ${id} of this tenant is not loaded`);
       return pack;
     });
-    if (new Set(ids).size !== ids.length) throw unavailable('a pack is installed twice');
+    if (new Set(chosen.map(({ id }) => id)).size !== ids.length) throw unavailable('a pack is installed twice');
     if (chosen.reduce((sum, pack) => sum + pack.patternCost, 0) > MAX_PACKS_COST) throw unavailable('the patterns of the packs of this tenant can take too long together');
-    const overlays = await Promise.all(chosen.map((pack) => options.overlays?.active(scope, pack.id)));
-    const key = canonicalJson([tenant, chosen.map((pack, index) => [pack.id, pack.signature.digest, overlays[index]?.digest ?? null])]);
-    let found = cache.get(key);
-    if (!found) {
-      found = build(chosen, overlays);
-      if (cache.size >= CACHE_ENTRIES) cache.clear();
-      cache.set(key, found);
-    }
-    return found;
+    return chosen;
+  };
+  const overlaysOf = (scope: TenantScope, chosen: readonly LoadedPack[]): Promise<(ActiveOverlay | undefined)[]> => Promise.all(chosen.map((pack) => options.overlays?.active(scope, pack.id)));
+
+  return {
+    async tryPacks(references, scope) {
+      const chosen = choose(references);
+      build(chosen, scope === undefined ? [] : await overlaysOf(scope, chosen));
+    },
+    async effective(scope) {
+      const tenant = tenantIdOf(scope);
+      const chosen = choose(await options.installed(scope));
+      const overlays = await overlaysOf(scope, chosen);
+      const key = canonicalJson([tenant, chosen.map((pack, index) => [pack.id, pack.signature.digest, overlays[index]?.digest ?? null])]);
+      let found = cache.get(key);
+      if (!found) {
+        found = build(chosen, overlays);
+        if (cache.size >= CACHE_ENTRIES) cache.clear();
+        cache.set(key, found);
+      }
+      return found;
+    },
   };
 }
 
 export function createPackRegistry(options: RegistryOptions): PackRegistry {
   const crypto = options.crypto ?? cryptoRegistry;
-  const effective = effectiveOf(options);
+  const { effective, tryPacks } = viewsOf(options);
 
   const sectionOf = (from: Effective, name: SectionName): PackSection => {
     const known = from.sections.get(name);
@@ -136,6 +157,7 @@ export function createPackRegistry(options: RegistryOptions): PackRegistry {
   };
 
   return Object.freeze({
+    tryPacks,
     packs: async (scope: TenantScope) => (await effective(scope)).summaries,
     actions: async (scope: TenantScope) => [...(await effective(scope)).actions.values()],
     action: async (scope: TenantScope, actionId: string) => (await effective(scope)).actions.get(actionId),

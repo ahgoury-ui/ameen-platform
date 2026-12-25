@@ -115,3 +115,11 @@ test('the purge goes on with an interval shorter than a day, and the next job is
     assert.throws(() => createRetention({ storage: f.storage, ledger: f.ledger, targets: [], intervalMs }), { code: ErrorCodes.VALIDATION_FAILED }, String(intervalMs));
   }
 });
+
+test('a schedule that names the version it replaces is set only over that', async () => {
+  const f = await fixture();
+  await f.retention.setSchedule(f.shop, { jobs: 30 }, STAFF, { ifVersion: 0 });
+  await rejectsWith(() => f.retention.setSchedule(f.shop, { jobs: 20 }, STAFF, { ifVersion: 0 }), ErrorCodes.CONFLICT);
+  await f.retention.setSchedule(f.shop, { jobs: 20 }, STAFF, { ifVersion: 1 });
+  assert.deepEqual((await f.retention.getSchedule(f.shop))?.rules, { jobs: 20 });
+});

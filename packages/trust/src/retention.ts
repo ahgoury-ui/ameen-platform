@@ -56,7 +56,8 @@ export interface RetentionRun {
 export interface Retention {
   targetNames(): readonly string[];
   getSchedule(scope: TenantScope): Promise<RetentionSchedule | undefined>;
-  setSchedule(scope: TenantScope, rules: Readonly<Record<string, number>>, actor: ActorRef): Promise<RetentionSchedule>;
+  /** With `ifVersion` (0: none yet), only while that is the version in force; `conflict` otherwise. */
+  setSchedule(scope: TenantScope, rules: Readonly<Record<string, number>>, actor: ActorRef, options?: { readonly ifVersion?: number }): Promise<RetentionSchedule>;
   /** Applies the schedule now. */
   run(scope: TenantScope): Promise<RetentionRun>;
   /** Queues a purge for `runAt` (now when absent). At most one is queued per tenant and interval. */
@@ -109,7 +110,7 @@ class RetentionRuns implements Retention {
     return entry && ({ ...entry.value, version: entry.version } as unknown as RetentionSchedule);
   }
 
-  async setSchedule(scope: TenantScope, rules: Readonly<Record<string, number>>, actor: ActorRef): Promise<RetentionSchedule> {
+  async setSchedule(scope: TenantScope, rules: Readonly<Record<string, number>>, actor: ActorRef, options: { readonly ifVersion?: number } = {}): Promise<RetentionSchedule> {
     if (!isPlainRecord(rules)) throw invalid('retention rules are an object of days by target');
     for (const [name, days] of Object.entries(rules)) {
       if (!this.#targets.has(name)) throw invalid(`there is no retention target named ${name.slice(0, 64)}`);
@@ -118,6 +119,7 @@ class RetentionRuns implements Retention {
     const updatedBy = checkActor(actor);
     const current = await this.#storage.kv.get(scope, STATE_NAMESPACE, SCHEDULE_KEY);
     const basedOn = current?.version ?? 0;
+    if (options.ifVersion !== undefined && options.ifVersion !== basedOn) throw new PlatformError(ErrorCodes.CONFLICT, 'the retention schedule changed meanwhile');
     const updatedAt = isoTimestamp(this.#clock);
     await this.#ledger.append(scope, { type: 'retention.schedule.changed', actor: updatedBy, subject: 'retention:schedule', data: { rules, basedOn }, occurredAt: updatedAt });
     const stored = { rules: { ...rules }, updatedAt, updatedBy: updatedBy as unknown as JsonObject };

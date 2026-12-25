@@ -37,7 +37,7 @@ test('sqlite: a file that is not migrated serves nothing, and says what to do', 
   const store = new SqliteStore({ path: join(directory.path, 'empty.db') });
   await refused(store.platform.ready(root), ErrorCodes.UNAVAILABLE);
   await refused(store.storage.kv.get(a, 'n', 'k'), ErrorCodes.UNAVAILABLE);
-  assert.deepEqual(await store.platform.migrate(root), ['0001_initial']);
+  assert.deepEqual(await store.platform.migrate(root), ['0001_initial', '0002_erasures']);
   await store.platform.ready(root);
   await store.platform.close(root);
 });

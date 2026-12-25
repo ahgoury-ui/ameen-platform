@@ -4,12 +4,12 @@
  * `iss` to the one tenant that configured it. An issuer belongs to at most one tenant.
  */
 import { canonicalJson, tenantIdOf, tenantScope, type ActorRef, type JsonObject, type Principal, type TenantId, type TenantScope } from '@ameen/kernel';
-import { checkedText, conflict, invalid, iso, keyOf, recordedChange, type IdentityDeps, type Outside } from './common.js';
+import { checkedText, conflict, invalid, isConflict, iso, keyOf, recordedChange, type IdentityDeps, type Outside } from './common.js';
 import { SUBJECT_KINDS, checkIssuerConfig, type IssuerConfig } from './issuer-config.js';
 import { actorOf, checkRoleNames, type Roles } from './roles.js';
 
 export const ISSUERS = 'identity.issuers';
-/** One entry per kind of subject, naming the issuer that signs it in. Written only if absent, so two issuers cannot take one kind at the same moment. */
+/** One entry per kind of subject, naming the issuer that signs it in: the one that counts. */
 export const ISSUER_SLOTS = 'identity.issuer-slots';
 /** An issuer may map up to this many of its own role names. */
 const MAX_ROLE_MAP = 64;
@@ -19,6 +19,8 @@ export interface StoredIssuer {
   readonly config: IssuerConfig;
   readonly updatedAt: string;
   readonly updatedBy: ActorRef;
+  /** It counts only while the place for its kind names it. Absent on entries written before there were places. */
+  readonly placed?: true;
 }
 
 /** An issuer's configuration and whose it is: one tenant's, or the platform's own. */
@@ -32,8 +34,8 @@ export interface Issuers {
   /**
    * Adds an issuer to the scope's tenant, or replaces its configuration. One issuer per kind of
    * subject. Needs `identity.manage` and `platform.tenants.manage`: who an issuer signs in, with
-   * which keys and which roles, decides who everybody in the tenant is, so until such a change can
-   * be put before a second person it is the platform operator's act. Putting the configuration an
+   * which keys and which roles, decides who everybody in the tenant is. The tenant's own staff make
+   * the change as a request that a second person approves (`identity.issuer.change`). Putting the configuration an
    * issuer already has changes nothing and needs `identity.manage` only.
    */
   put(scope: TenantScope, config: unknown, by: Principal): Promise<IssuerConfig>;
@@ -47,6 +49,13 @@ export interface IssuerInternals extends Issuers {
   locate(issuer: string): Promise<LocatedIssuer | undefined>;
   /** The issuer as the scope's tenant accepts it: its own, or the platform's. */
   within(scope: TenantScope, issuer: string): Promise<LocatedIssuer | undefined>;
+  /** The configuration as a tenant may have it, or `validation_failed`. */
+  check(config: unknown): IssuerConfig;
+  /** The digest of the configuration an issuer has now; `null` when the tenant does not have it. */
+  digest(scope: TenantScope, issuer: string): Promise<string | null>;
+  /** `put` and `remove` for a change that two people approved, made only over what it was approved against. Not handed out of the package. */
+  write(scope: TenantScope, config: unknown, actor: ActorRef, replaces: string | null): Promise<IssuerConfig>;
+  erase(scope: TenantScope, issuer: string, actor: ActorRef, replaces: string | null): Promise<boolean>;
 }
 
 /** The platform's own issuers: staff and services of the operator, never customers. */
@@ -71,9 +80,21 @@ function readStored(value: unknown): IssuerConfig | undefined {
   }
 }
 
+/** Whether a stored issuer signs anybody in: the place for its kind names it. */
+async function counts(deps: IdentityDeps, scope: TenantScope, value: JsonObject | undefined, key: string, config: IssuerConfig): Promise<boolean> {
+  if (value?.['placed'] !== true) return true;
+  return (await deps.storage.kv.get<JsonObject>(scope, ISSUER_SLOTS, config.subjectKind))?.value['issuer'] === key;
+}
+
+/** The issuers that count. */
 async function listStored(deps: IdentityDeps, scope: TenantScope): Promise<IssuerConfig[]> {
   const page = await deps.storage.kv.list(scope, ISSUERS, { limit: 100 });
-  return page.items.flatMap((entry) => readStored(entry.value) ?? []);
+  const found: IssuerConfig[] = [];
+  for (const { key, value } of page.items) {
+    const config = readStored(value);
+    if (config && (await counts(deps, scope, value as JsonObject, key, config))) found.push(config);
+  }
+  return found;
 }
 
 interface Parts {
@@ -85,22 +106,13 @@ interface Parts {
 
 const ownerOf = (parts: Parts, key: string): Promise<TenantId | undefined> => parts.outside((platformScope) => parts.deps.platform.directory.resolve(platformScope, ISSUER_KIND, key));
 
-/**
- * Takes the tenant's one place for a kind of subject, so that a subject id means one person: two
- * issuers cannot both say who "1234" is. The place is written only if it is free, which holds
- * also when two issuers are added at the same moment.
- */
-async function takeSlot(deps: IdentityDeps, scope: TenantScope, config: IssuerConfig, key: string): Promise<void> {
-  const taken = `this tenant already has an issuer for ${config.subjectKind}`;
-  // Issuers stored before there were places are still seen.
-  if ((await listStored(deps, scope)).some((other) => other.issuer !== config.issuer && other.subjectKind === config.subjectKind)) throw conflict(taken);
+/** Whether the issuer that has a place is one the tenant has. A place whose issuer is gone was left by a removal that stopped half way. */
+async function placeOf(deps: IdentityDeps, scope: TenantScope, config: IssuerConfig, key: string): Promise<number> {
+  const taken = conflict(`this tenant already has an issuer for ${config.subjectKind}`);
+  if ((await listStored(deps, scope)).some((other) => other.issuer !== config.issuer && other.subjectKind === config.subjectKind)) throw taken;
   const slot = await deps.storage.kv.get<JsonObject>(scope, ISSUER_SLOTS, config.subjectKind);
-  if (slot?.value['issuer'] === key) return;
-  // A place that names an issuer the tenant does not have was left by an addition that stopped half way: it is taken over.
-  if (slot !== undefined && (await deps.storage.kv.get(scope, ISSUERS, String(slot.value['issuer']))) !== undefined) throw conflict(taken);
-  await deps.storage.kv.set(scope, ISSUER_SLOTS, config.subjectKind, { issuer: key }, { ifVersion: slot?.version ?? 0 }).catch(() => {
-    throw conflict(taken);
-  });
+  if (slot !== undefined && slot.value['issuer'] !== key && (await deps.storage.kv.get(scope, ISSUERS, String(slot.value['issuer']))) !== undefined) throw taken;
+  return slot?.version ?? 0;
 }
 
 /** Gives back every place that names an issuer, whatever kind it was taken for. */
@@ -124,69 +136,74 @@ async function freeSlot(deps: IdentityDeps, scope: TenantScope, subjectKind: str
   if (slot?.value['issuer'] === key) await deps.storage.kv.delete(scope, ISSUER_SLOTS, subjectKind, { ifVersion: slot.version });
 }
 
-/**
- * After the issuer is written, its place must still name it. A second addition that arrived while
- * the place was taken and the issuer not yet written took the place for abandoned: then this one
- * gives way, and what it wrote is put back as it was.
- */
-async function keepPlace(deps: IdentityDeps, scope: TenantScope, config: IssuerConfig, key: string, before: { readonly value: JsonObject; readonly version: number } | undefined, version: number): Promise<void> {
-  if ((await deps.storage.kv.get<JsonObject>(scope, ISSUER_SLOTS, config.subjectKind))?.value['issuer'] === key) return;
-  if (before) await deps.storage.kv.set(scope, ISSUERS, key, before.value, { ifVersion: version });
-  else await deps.storage.kv.delete(scope, ISSUERS, key, { ifVersion: version });
-  throw conflict(`this tenant already has an issuer for ${config.subjectKind}`);
+const same = (a: IssuerConfig | undefined, b: IssuerConfig): boolean => a !== undefined && canonicalJson(a as unknown as JsonObject) === canonicalJson(b as unknown as JsonObject);
+const configDigest = (deps: IdentityDeps, config: IssuerConfig | undefined): string | null => (config === undefined ? null : `sha-256:${deps.crypto.hash('sha-256', canonicalJson(config as unknown as JsonObject)).value}`);
+
+/** What a change was decided on is still in force; for a change that a second person approved some time ago. */
+function assertReplaces(deps: IdentityDeps, current: IssuerConfig | undefined, replaces: string | null | undefined): void {
+  if (replaces !== undefined && replaces !== configDigest(deps, current)) throw conflict('the issuer is no longer the one this change was approved against');
 }
 
-async function put(parts: Parts, scope: TenantScope, input: unknown, by: Principal): Promise<IssuerConfig> {
-  const { deps } = parts;
-  const tenantId = tenantIdOf(scope);
-  await parts.roles.authorize(scope, by, 'identity.manage');
+function checkForTenant(parts: Parts, input: unknown): IssuerConfig {
   const config = checkIssuerConfig(input);
   // A tenant maps to its own roles only: no token of a tenant's issuer carries a platform role.
   checkRoleNames(Object.values(config.roleMap ?? {}), 'tenant', MAX_ROLE_MAP);
   if (parts.platform.has(config.issuer)) throw conflict('this issuer is the platform\'s own');
+  return config;
+}
+
+/**
+ * Writes an issuer, and then its place: the place is what makes it count (`placed`), and it is
+ * written over the version that was read. So of two issuers added for one kind at the same moment,
+ * whatever the order of their steps, one never signs anybody in, and is taken back.
+ */
+async function write(parts: Parts, scope: TenantScope, input: unknown, actor: ActorRef, permitted: () => Promise<void>, replaces?: string | null): Promise<IssuerConfig> {
+  const { deps } = parts;
+  const tenantId = tenantIdOf(scope);
+  const config = checkForTenant(parts, input);
   const key = keyOf(deps.crypto, config.issuer);
   const entry = await deps.storage.kv.get<JsonObject>(scope, ISSUERS, key);
   const previous = readStored(entry?.value);
-  const unchanged = previous !== undefined && (await ownerOf(parts, key)) === tenantId && canonicalJson(previous as unknown as JsonObject) === canonicalJson(config as unknown as JsonObject);
-  // Whose an issuer name is cannot be told from here, and the first to enter it would hold it. And
-  // whoever sets an issuer's keys or its role map can sign in as anyone, with any role. So every
-  // change to an issuer, a new one included, is the platform operator's act.
   // The configuration the issuer already has: nothing is written and nothing is recorded as a change.
   // (Written again, it could land after a change made meanwhile by the operator, and undo it.)
-  if (unchanged) return config;
-  await parts.roles.authorize(scope, by, 'platform.tenants.manage');
-  const actor = actorOf(by);
-  const stored: StoredIssuer = { config, updatedAt: iso(deps.clock.now()), updatedBy: actor };
+  if (same(previous, config) && (await counts(deps, scope, entry?.value, key, config)) && (await ownerOf(parts, key)) === tenantId) return config;
+  await permitted();
+  assertReplaces(deps, previous, replaces);
+  const stored: StoredIssuer = { config, updatedAt: iso(deps.clock.now()), updatedBy: actor, placed: true };
   await recordedChange(deps, scope, 'identity.issuer.configured', actor, `issuer:${key}`, factsOf(deps, config), async () => {
-    await takeSlot(deps, scope, config, key);
+    const place = await placeOf(deps, scope, config, key);
+    // `conflict` when another tenant has this issuer: the directory holds one tenant per issuer.
+    await parts.outside((platformScope) => deps.platform.directory.bind(platformScope, ISSUER_KIND, key, tenantId));
+    // Written only over the version this decision was made from: of two changes at once, one is refused.
+    const version = await deps.storage.kv.set(scope, ISSUERS, key, stored as unknown as JsonObject, { ifVersion: entry?.version ?? 0 });
     try {
-      // `conflict` when another tenant has this issuer: the directory holds one tenant per issuer.
-      await parts.outside((platformScope) => deps.platform.directory.bind(platformScope, ISSUER_KIND, key, tenantId));
-      // Written only over the version this decision was made from: of two changes at once, one is refused.
-      const version = await deps.storage.kv.set(scope, ISSUERS, key, stored as unknown as JsonObject, { ifVersion: entry?.version ?? 0 });
-      await keepPlace(deps, scope, config, key, entry, version);
+      await deps.storage.kv.set(scope, ISSUER_SLOTS, config.subjectKind, { issuer: key }, { ifVersion: place });
     } catch (error) {
-      // An issuer that did not come to be, or did not come to be of this kind, keeps no place for it.
-      if (previous?.subjectKind !== config.subjectKind) await freeSlot(deps, scope, config.subjectKind, key).catch(() => undefined);
-      throw error;
+      // The answer may have been lost, not the write: what is there decides.
+      const slot = await deps.storage.kv.get<JsonObject>(scope, ISSUER_SLOTS, config.subjectKind).catch(() => undefined);
+      if (slot?.value['issuer'] !== key || slot.version !== place + 1) {
+        if (entry) await deps.storage.kv.set(scope, ISSUERS, key, entry.value, { ifVersion: version });
+        else await deps.storage.kv.delete(scope, ISSUERS, key, { ifVersion: version });
+        throw isConflict(error) ? conflict(`this tenant already has an issuer for ${config.subjectKind}`) : error;
+      }
     }
     if (previous && previous.subjectKind !== config.subjectKind) await freeSlot(deps, scope, previous.subjectKind, key);
   });
   return config;
 }
 
-async function remove(parts: Parts, scope: TenantScope, issuer: string, by: Principal): Promise<boolean> {
+async function erase(parts: Parts, scope: TenantScope, issuer: string, actor: ActorRef, replaces?: string | null): Promise<boolean> {
   const { deps } = parts;
   const tenantId = tenantIdOf(scope);
-  await parts.roles.authorize(scope, by, 'identity.manage');
   const key = keyOf(deps.crypto, checkedText(issuer, 'issuer', 512));
   const entry = await deps.storage.kv.get<JsonObject>(scope, ISSUERS, key);
+  assertReplaces(deps, readStored(entry?.value), replaces);
   if (!entry) {
-    // Nothing to remove, but a place left behind by an addition that stopped half way is given back.
+    // Nothing to remove, but a place left behind by a removal that stopped half way is given back.
     await freeSlots(deps, scope, key);
     return false;
   }
-  return recordedChange(deps, scope, 'identity.issuer.removed', actorOf(by), `issuer:${key}`, { issuer }, async () => {
+  return recordedChange(deps, scope, 'identity.issuer.removed', actor, `issuer:${key}`, { issuer }, async () => {
     // The tenant's record goes first: from that moment no token of the issuer is accepted.
     // And only the version that was looked at: a change made meanwhile is not removed unseen.
     const removed = await deps.storage.kv.delete(scope, ISSUERS, key, { ifVersion: entry.version });
@@ -200,12 +217,26 @@ async function remove(parts: Parts, scope: TenantScope, issuer: string, by: Prin
 export function createIssuers(deps: IdentityDeps, outside: Outside, roles: Pick<Roles, 'authorize'>, platform: ReadonlyMap<string, IssuerConfig>): IssuerInternals {
   const parts: Parts = { deps, outside, roles, platform };
   const own = async (scope: TenantScope, issuer: string): Promise<IssuerConfig | undefined> => {
-    const config = readStored((await deps.storage.kv.get<JsonObject>(scope, ISSUERS, keyOf(deps.crypto, issuer)))?.value);
-    return config?.issuer === issuer ? config : undefined;
+    const key = keyOf(deps.crypto, issuer);
+    const value = (await deps.storage.kv.get<JsonObject>(scope, ISSUERS, key))?.value;
+    const config = readStored(value);
+    return config?.issuer === issuer && (await counts(deps, scope, value, key, config)) ? config : undefined;
   };
   return {
-    put: (scope, config, by) => put(parts, scope, config, by),
-    remove: (scope, issuer, by) => remove(parts, scope, issuer, by),
+    async put(scope, config, by) {
+      await roles.authorize(scope, by, 'identity.manage');
+      // Whose an issuer name is cannot be told from here, and whoever sets an issuer's keys or its
+      // role map can sign in as anyone. So one person alone may change it only as the platform's operator.
+      return write(parts, scope, config, actorOf(by), () => roles.authorize(scope, by, 'platform.tenants.manage'));
+    },
+    async remove(scope, issuer, by) {
+      await roles.authorize(scope, by, 'identity.manage');
+      return erase(parts, scope, issuer, actorOf(by));
+    },
+    check: (config) => checkForTenant(parts, config),
+    digest: async (scope, issuer) => configDigest(deps, await own(scope, issuer)),
+    write: (scope, config, actor, replaces) => write(parts, scope, config, actor, async () => undefined, replaces),
+    erase: (scope, issuer, actor, replaces) => erase(parts, scope, issuer, actor, replaces),
     list: (scope) => listStored(deps, scope),
     async locate(issuer) {
       const ofPlatform = platform.get(issuer);

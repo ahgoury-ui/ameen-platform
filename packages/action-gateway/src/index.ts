@@ -34,10 +34,12 @@ import { POSTGRES, SQL_SERVER, createSqlAdapter, type SqlClientFactory } from '.
 import type { Parts } from './execute.js';
 import { createConnectorExecutor, createFixtureExecutor, createPackExecutor, stagedFrom } from './executors.js';
 import type { Outbound } from './outbound/guard.js';
+import { createHeld, type HeldActions } from './held.js';
 import { handleRequest } from './pipeline.js';
 import { lookupRequest } from './requests.js';
 import { createRegistry, type ApprovalKind, type Registry } from './registry.js';
 import { DEFAULT_LIMITS, type Deps, type FixtureSource, type GatewayLimits, type HookLookup, type PackHook, type StagedExecutor } from './types.js';
+import { createUnfinished, type UnfinishedWrites } from './unfinished.js';
 
 /** The connectors that are built in, and what each needs before it is offered. */
 export interface ConnectorOptions {
@@ -85,6 +87,10 @@ export interface ActionGateway extends ActionGatewayPort {
   readonly bindings: Registry<ActionBinding>;
   /** A tenant's connectors. One takes effect through an approved change of kind `action.connector.activate`. */
   readonly connectors: Registry<ConnectorDef>;
+  /** Actions that wait for a second person. */
+  readonly held: HeldActions;
+  /** Writes whose outcome nobody knows. */
+  readonly unfinished: UnfinishedWrites;
   /** For the composition root to register with the policy module's approvals. */
   readonly changeKinds: readonly ApprovalKind[];
 }
@@ -155,13 +161,17 @@ export function createActionGateway(options: ActionGatewayOptions): ActionGatewa
     lookup: (scope, query) => lookupRequest(deps, scope, query?.idempotencyKey),
     bindings,
     connectors,
+    held: createHeld(deps, parts),
+    unfinished: createUnfinished(deps),
     changeKinds: Object.freeze([bindings.changeKind, connectors.changeKind]),
   } satisfies ActionGateway);
 }
 
 export { BINDING_KIND, CONNECTOR_KIND } from './bindings.js';
 export { DUAL_CONTROL_PERMISSION } from './confirm.js';
+export type { HeldAction, HeldActions } from './held.js';
 export { REDACTED } from './mask.js';
+export { SETTLE_PERMISSION, type SettleInput, type UnfinishedWrite, type UnfinishedWrites } from './unfinished.js';
 export { DEFAULT_LIMITS } from './types.js';
 export type { ExecutionContext, FixtureSource, GatewayLimits, HookLookup, PackHook, PreparedExecution, StagedExecutor } from './types.js';
 export type { ApprovalKind, ApprovedEntry, Proposal, Registry } from './registry.js';

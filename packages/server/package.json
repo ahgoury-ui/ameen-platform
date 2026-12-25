@@ -15,6 +15,7 @@
     "@ameen/action-gateway": "0.0.0",
     "@ameen/agent-runtime": "0.0.0",
     "@ameen/channels": "0.0.0",
+    "@ameen/control-plane": "0.0.0",
     "@ameen/identity": "0.0.0",
     "@ameen/kernel": "0.0.0",
     "@ameen/model-gateway": "0.0.0",

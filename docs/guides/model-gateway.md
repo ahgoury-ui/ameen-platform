@@ -111,6 +111,10 @@ The last four also take `fetcher`, `clock` and `wait` (`runtimeWait`). Schemes o
 - **Rotation:** values of remote stores are kept for `keepMs` (5 minutes). A key that a provider refuses is read again at once.
 - **Tenants** can use a reference only under the prefix the operator sets: `createSecrets({ adapters, tenantPrefixes: { vault: 'kv/tenants/{tenant}/' } })`. Without a prefix for a scheme, tenants cannot use it.
 
+## Settings of a tenant
+
+`settings.preview(scope, wanted)` says whether a change only tightens. The control plane lets one person tighten and asks two for anything else (decision [0061](../decisions/0061-which-changes-need-a-second-person.md)).
+
 ## Tests
 
 `packages/model-gateway/tests/fixtures/` has, for each provider family, what is sent and what comes back, each with its origin. None was recorded from a live service: each provider family and each sign-in to a secret store needs an exchange with the real one before production.

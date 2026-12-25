@@ -70,8 +70,18 @@ const outcome = await gateway.confirm(scope, { token, accepted: true, actor, cus
 - Answered twice, it executes once; the second answer gets the first outcome.
 - The answer passes every check a new request passes at that moment, through the same code: tenant status, ceilings, the arguments against the action, the identity a bound argument needs, then policy, asked as the request that was proposed (same request id, session, actor, arguments), so a limit counts the request once. A tenant that is suspended, a ceiling that was lowered or a customer who is no longer signed in refuses as for a request, and the token stays. If the rule set or the action changed, or the decision now asks for more (a second person, a shorter time that has passed), the token is void.
 - A pending action that expires while its answer is being checked is not carried out.
-- Under dual control (`confirmation.dualControl` in the decision) the answer comes from a member of staff with `conversations.handle` who is not a person of the request.
+- Under dual control (`confirmation.dualControl` in the decision) the answer comes from a member of staff with `actions.confirm` who is not a person of the request. `gateway.held.list(scope)` lists what waits for one.
 - The pending action holds no token of the caller. An action that runs as the caller runs as whoever answers: pass the principal of the answering turn.
+
+## Writes nobody knows the end of
+
+A write is noted before it starts and the note goes when its outcome is known. What is left was interrupted, or the system did not answer. `gateway.unfinished.list(scope)` lists those that can no longer be running. **They are never sent again.** Staff with `actions.settle` look in the system itself and record what they found:
+
+```ts
+await gateway.unfinished.settle(scope, id, { principal: operations, carriedOut: true, note: 'refund 8841 is in the order system' });
+```
+
+That writes the missing receipt and settles the request. Decision [0057](../decisions/0057-second-person-and-interrupted-writes.md).
 
 ## Bindings and connectors
 
@@ -85,6 +95,8 @@ await policy.approvals.apply(scope, change.id, { by: engineer });
 // the same with gateway.bindings and BINDING_KIND
 await gateway.bindings.revoke(scope, 'orders.refund', engineer);                    // one person: it only takes away
 ```
+
+`registry.proposal(scope, id, digest)` gives what a change would put in force, for whoever decides on it. A change with `digest: null` takes a binding or connector away, back to the pack's default.
 
 Resolution order: the tenant's binding, the pack's default, demonstration data for a `demo` tenant. A revoked tenant binding refuses. **A live tenant without a binding is refused.** A write through a pack default needs `approval.state: 'approved'` in the pack.
 

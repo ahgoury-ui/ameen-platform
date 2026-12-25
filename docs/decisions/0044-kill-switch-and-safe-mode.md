@@ -2,6 +2,8 @@
 
 Date: 2026-12-25. Work package: WP08. Changed after the review of WP08: the deployment's switch is required, and a turn that is stopped still tells what it did.
 
+> Since WP10: `switches.set` is the permission for the switch. See decision 0057.
+
 - Three modes: `normal`, `safe`, `stopped`. **Safe**: ceiling L0, no model call, no write, no accepted confirmation; reads at L0, approved answers and a no to a confirmation go on. **Stopped**: every turn is refused with a governed message and audited.
 - **Per tenant**, the mode is kept in the tenant's store and set through `runtime.switches.set`, which writes an audit record (`runtime.mode.changed`) with who changed it and why, before the new mode holds.
 - **For the whole deployment**, the engine is given `platformMode`, a function the server keeps current (a setting, a file, a signal). The engine has no storage outside a tenant, so it cannot keep that switch itself. The stricter of the two holds.

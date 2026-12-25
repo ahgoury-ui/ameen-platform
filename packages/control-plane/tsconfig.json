@@ -7,5 +7,15 @@
   },
   "include": ["src/**/*.ts", "src/**/*.tsx"],
   "exclude": ["src/**/*.test.ts", "src/**/*.test.tsx", "src/**/tests/**"],
-  "references": [{ "path": "../kernel" }]
+  "references": [
+    { "path": "../action-gateway" },
+    { "path": "../agent-runtime" },
+    { "path": "../identity" },
+    { "path": "../kernel" },
+    { "path": "../model-gateway" },
+    { "path": "../packs" },
+    { "path": "../policy" },
+    { "path": "../store" },
+    { "path": "../trust" }
+  ]
 }

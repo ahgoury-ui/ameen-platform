@@ -5,6 +5,7 @@ import { DEFAULT_LIMITS, type StoreLimits } from './checks.js';
 import { DRAIN_TIMEOUT_MS, Housekeeper, Lifecycle, type ErrorHandler } from './lifecycle.js';
 import { platformFront, type StorePlatformPort } from './platform.js';
 import { documentFront, eventFront, keyValueFront, type FrontParts } from './records.js';
+import { holdingFront } from './holdings.js';
 import { blobFront, jobFront, vectorFront } from './work.js';
 
 /** What every adapter gives: tenant data through one port, the few platform operations through the other. */
@@ -51,6 +52,7 @@ export function openFront(backend: Backend, source: ChangeSource, options: Store
     jobs: jobFront(parts, options.ids ?? createIdGenerator(options.clock ? { clock: options.clock } : {})),
     vectors: vectorFront(parts),
     blobs: blobFront(parts),
+    holdings: holdingFront(parts),
   });
   const platform: StorePlatformPort = Object.freeze({
     ...life.guard(platformFront(parts)),

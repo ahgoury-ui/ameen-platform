@@ -77,7 +77,7 @@ test('under dual control the second person answers from their own session, and t
   const made = await connected();
   made.policy.answer = () => ({ effect: 'confirm', confirmation: { dualControl: true } });
   const supervisor: Principal = { kind: 'staff', id: 'staff-sara', tenantId: SHOP as TenantId, authLevel: 'authenticated', roles: ['supervisor'], scopes: [], authenticatedAt: iso(START) };
-  made.identity.permissions.set('staff-sara', ['conversations.handle']);
+  made.identity.permissions.set('staff-sara', ['actions.confirm']);
   made.identity.permissions.set('staff-nopermission', []);
   const answer = (principal: Principal, more: JsonObject = {}): Parameters<Bench['confirm']>[1] => ({ actor: { kind: 'staff', id: principal.id }, principal, sessionId: 'staff-session', customer: { authLevel: 'anonymous' }, ...more });
   const token = tokenOf(await refund(made));
@@ -101,7 +101,7 @@ test('under dual control whoever asked cannot approve their own request', async 
   const made = await connected();
   made.policy.answer = () => ({ effect: 'confirm', confirmation: { dualControl: true } });
   const asker: Principal = { kind: 'staff', id: 'staff-omar', tenantId: SHOP as TenantId, authLevel: 'authenticated', roles: [], scopes: [], authenticatedAt: iso(START) };
-  made.identity.permissions.set('staff-omar', ['conversations.handle']);
+  made.identity.permissions.set('staff-omar', ['actions.confirm']);
   const token = tokenOf(await refund(made, { actor: { kind: 'staff', id: 'staff-omar' }, principal: asker }));
 
   const outcome = await made.confirm(token, { actor: { kind: 'staff', id: 'staff-omar' }, principal: asker, sessionId: 'staff-session' });

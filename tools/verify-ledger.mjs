@@ -67,6 +67,7 @@ function readArguments() {
 /** @param {import('@ameen/trust').LedgerVerification} result */
 function print(result) {
   for (const notice of result.notices) console.log(`note: ${notice}`);
+  for (const { code, sequence, detail } of result.accepted) console.log(`accepted by a signed recovery: ${code} at record ${sequence}: ${detail}`);
   for (const { code, sequence, detail } of result.findings) console.error(`${code}${sequence === undefined ? '' : ` at record ${sequence}`}: ${detail}`);
   const span = `${result.ledger || 'unknown ledger'}, records ${result.firstSequence} to ${result.lastSequence}`;
   const counts = `${result.records} records, ${result.checkpoints} checkpoints, ${result.receipts} receipts, ${result.purges} purges`;

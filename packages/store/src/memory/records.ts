@@ -3,7 +3,7 @@ import type { BlobBackend, BlobRow, DocumentBackend, DocumentRow, EventBackend, 
 import { LOOK_PAGE, type Change, type ChangeSource } from '../changes.js';
 import { checkVersion, conflict } from '../front/checks.js';
 import { compareText } from '../front/text.js';
-import { Partitions, Table, selectRange } from './partitions.js';
+import { Partitions, Table, selectRange, type Held } from './partitions.js';
 
 /*
  * Each method does its work without awaiting, so nothing can come between its reads and its writes.
@@ -12,7 +12,7 @@ import { Partitions, Table, selectRange } from './partitions.js';
 
 type Owned<R> = R & { readonly group: string };
 
-export interface MemoryKv extends KvBackend {
+export interface MemoryKv extends KvBackend, Held {
   sweep(limit: number): number;
   /** How many rows are held, expired ones included. */
   size(): number;
@@ -54,11 +54,13 @@ export function memoryKv(clock: Clock): MemoryKv {
       }
       return removed;
     },
+    groups: (tenantId) => data.of(tenantId).values().flatMap((row) => (live(row) ? [row.group] : [])),
+    clear: (tenantId) => data.of(tenantId).clear(),
     size: () => [...data.entries()].reduce((sum, [, table]) => sum + table.size, 0),
   };
 }
 
-export function memoryDocuments(clock: Clock): DocumentBackend {
+export function memoryDocuments(clock: Clock): DocumentBackend & Held {
   const data = new Partitions(() => new Table<Owned<DocumentRow> & { readonly fields: Readonly<Record<string, string>> }>());
   return {
     async get(tenantId, collection, id) {
@@ -88,6 +90,8 @@ export function memoryDocuments(clock: Clock): DocumentBackend {
         .sort(compare)
         .slice(0, fetch);
     },
+    groups: (tenantId) => data.of(tenantId).values().map(({ group }) => group),
+    clear: (tenantId) => data.of(tenantId).clear(),
   };
 }
 
@@ -97,7 +101,7 @@ interface Stream {
   events: EventRow[];
 }
 
-export interface MemoryEvents extends EventBackend, ChangeSource {}
+export interface MemoryEvents extends EventBackend, ChangeSource, Held {}
 
 export function memoryEvents(clock: Clock): MemoryEvents {
   const data = new Partitions(() => new Map<string, Stream>());
@@ -133,6 +137,8 @@ export function memoryEvents(clock: Clock): MemoryEvents {
       target.firstRetained = Math.max(target.firstRetained, Math.min(before, target.last + 1));
       return removed;
     },
+    groups: (tenantId) => data.of(tenantId).keys(),
+    clear: (tenantId) => data.of(tenantId).clear(),
     // The only process that can append is this one, and the feed wakes itself for that.
     start() {},
     notifies: () => false,
@@ -152,7 +158,7 @@ export function memoryEvents(clock: Clock): MemoryEvents {
   };
 }
 
-export function memoryBlobs(clock: Clock): BlobBackend {
+export function memoryBlobs(clock: Clock): BlobBackend & Held {
   const data = new Partitions(() => new Table<{ readonly row: BlobRow; readonly bytes: Uint8Array }>());
   return {
     async put(tenantId, blob, bytes) {
@@ -169,5 +175,7 @@ export function memoryBlobs(clock: Clock): BlobBackend {
     async list(tenantId, range) {
       return selectRange(data.of(tenantId).values().map(({ row }) => row), (row) => row.key, range);
     },
+    groups: () => [],
+    clear: (tenantId) => data.of(tenantId).clear(),
   };
 }

@@ -2,6 +2,8 @@
 
 Date: 2026-12-24. Work package: WP04.
 
+> Since WP10: uses of break-glass are reviewed, and issuer changes need two people. See decision 0057 and 0058.
+
 Both live in `@ameen/policy` and record through the kernel's `AuditLedgerPort`, which the server gives them from `@ameen/trust`. They ask the kernel's `IdentityPort.authorize` for permissions; policy does not import identity.
 
 ## Maker–checker

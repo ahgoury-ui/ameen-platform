@@ -13,7 +13,7 @@ import {
   type Principal,
   type TenantScope,
 } from '@ameen/kernel';
-import type { ApprovalInternals, ChangeRequest } from './approvals.js';
+import type { ApprovalInternals, ChangeKind, ChangeRequest } from './approvals.js';
 import { actorOf, conflict, invalid, isConflict, iso, record, recordQuietly, unavailable, type PolicyDeps } from './common.js';
 import { loadRuleSet, type LoadedRuleSet } from './rules/load.js';
 import type { RuleSet } from './rules/types.js';
@@ -56,6 +56,8 @@ export interface RuleSets {
   bootstrap(scope: TenantScope, version: string, by: Principal): Promise<ActiveRuleSet>;
   /** The active rule set, validated and checked against the pointer's digest. `unavailable` when there is none or it cannot be trusted. */
   loadActive(scope: TenantScope): Promise<LoadedRuleSet>;
+  /** Activation as a kind of change. Already registered with the approvals of this package. */
+  readonly changeKind: ChangeKind;
 }
 
 const summary = ({ content: _content, ...rest }: StoredRuleSet): Omit<StoredRuleSet, 'content'> => rest;
@@ -166,8 +168,8 @@ function activationOf(payload: JsonObject): { target: VersionRef; replaces: Vers
   return { target: { version: version as string, digest: digest as string }, replaces: before && { version: before.version, digest: before.digest } };
 }
 
-function registerActivation(context: Context, approvals: ApprovalInternals): void {
-  approvals.register({
+function activationKind(context: Context): ChangeKind {
+  return Object.freeze<ChangeKind>({
     kind: ACTIVATE_KIND,
     proposePermission: 'policy.propose',
     approvePermission: 'policy.approve',
@@ -183,8 +185,10 @@ function registerActivation(context: Context, approvals: ApprovalInternals): voi
 export function createRuleSets(deps: PolicyDeps, approvals: ApprovalInternals): RuleSets {
   const context: Context = { deps, cache: new Map() };
   const { storage } = deps;
-  registerActivation(context, approvals);
+  const changeKind = activationKind(context);
+  approvals.register(changeKind);
   return {
+    changeKind,
     store: (scope, content, by) => store(context, scope, content, by),
     get: async (scope, version) => (await storage.documents.get<JsonObject>(scope, RULE_SETS, version))?.value as unknown as StoredRuleSet | undefined,
     async list(scope, options = {}) {

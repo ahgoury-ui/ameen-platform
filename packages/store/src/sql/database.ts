@@ -36,8 +36,13 @@ export interface SqlTx {
 export type Mode = 'read' | 'write';
 
 export interface SqlDatabase extends ChangeSource {
-  /** A transaction for one tenant. Every statement in it names the tenant as well. */
+  /**
+   * A transaction for one tenant. Every statement in it names the tenant as well. One that writes is
+   * refused while the tenant is being erased and after, until a tenant is made again under its id.
+   */
   tenant<T>(tenantId: TenantId, mode: Mode, work: (tx: SqlTx) => Promise<T>): Promise<T>;
+  /** A transaction of the erasure that made this mark: it waits for the writing ones that began before it, and those that begin after it are refused. */
+  erasing<T>(tenantId: TenantId, mark: string, work: (tx: SqlTx) => Promise<T>): Promise<T>;
   /** A transaction on the tables that belong to no tenant. */
   platform<T>(mode: Mode, work: (tx: SqlTx) => Promise<T>): Promise<T>;
   /** Called first in the appending transaction, so that other nodes hear of it exactly when it commits. */
@@ -47,6 +52,13 @@ export interface SqlDatabase extends ChangeSource {
   migrate(): Promise<readonly string[]>;
   ready(): Promise<void>;
   close(force: boolean): Promise<void>;
+}
+
+/** A tenant that is gone, or on its way out, takes no more rows: whoever still writes for it is late. */
+export function assertOpen(open: boolean, mark: string | undefined): void {
+  if (open) return;
+  if (mark === undefined) throw new PlatformError(ErrorCodes.NOT_FOUND, 'the tenant is being erased, or was');
+  throw new PlatformError(ErrorCodes.CONFLICT, 'this erasure is over: a tenant was made again under the id');
 }
 
 export async function first<R>(tx: SqlTx, sql: string, params: readonly SqlValue[]): Promise<R | undefined> {

@@ -97,7 +97,7 @@ await runtime.switches.mode(scope);   // 'normal' | 'safe' | 'stopped'
 
 `runtime.turn.completed`, `runtime.turn.refused`, `runtime.turn.failed`, `runtime.action.refused`, `runtime.confirmation.refused`, `runtime.guard.input`, `runtime.guard.result`, `runtime.answer.rejected`, `runtime.plan.rejected`, `runtime.disclosure.shown`, `runtime.mode.changed`. They hold identifiers, categories, counts and levels, and no text of the customer.
 
-`runtime.trace(scope, sessionId, turnId)` gives how a turn was handled: routes, strategy, level, model calls, how the answer was checked. It lives as long as the session.
+`runtime.trace(scope, sessionId, turnId)` gives how a turn was handled: routes, strategy, level, model calls, how the answer was checked. It lives as long as the session. `runtime.turns(scope, { before, sessionId, limit })` lists how messages were handled, newest first, without a text of the customer.
 
 ## What is kept
 

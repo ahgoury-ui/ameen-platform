@@ -4,7 +4,7 @@ import type { LeaseRequest, LeaseRow } from '../backend.js';
 import type { Look, StreamKey } from '../changes.js';
 import type { ErrorHandler } from '../front/lifecycle.js';
 import { PLATFORM, type Room } from '../front/waiting.js';
-import type { Dialect, Mode, SqlDatabase, SqlTx, SqlValue } from '../sql/database.js';
+import { assertOpen, type Dialect, type Mode, type SqlDatabase, type SqlTx, type SqlValue } from '../sql/database.js';
 import { assertMigrated, loadMigrations, type Migration } from '../sql/migrations.js';
 import { Connections } from './connections.js';
 import { CHANNEL, NoticeListener } from './listener.js';
@@ -31,12 +31,18 @@ export interface PostgresSettings {
 }
 
 /** What a transaction may see: the rows of one tenant, or the platform's own tables. */
-type Reach = { readonly tenant: TenantId } | 'platform';
+type Reach = { readonly tenant: TenantId; readonly mark?: string } | 'platform';
 
-/** The settings last until the transaction ends, so the pool can give the connection to any tenant next. */
-const BEGIN_AS = `SELECT set_config('search_path', '${SCHEMA}', true), set_config('statement_timeout', $1, true),
+/**
+ * The settings last until the transaction ends, so the pool can give the connection to any tenant next.
+ * The limit on a statement counts from the next one on; the one on waiting for a lock holds from here,
+ * and so for the place that `ENTER_AS` waits for in this same statement.
+ */
+const BEGIN_AS = `SELECT set_config('search_path', '${SCHEMA}', true), set_config('statement_timeout', $1, true), set_config('lock_timeout', $1, true),
   set_config('idle_in_transaction_session_timeout', $1, true),
   set_config('app.tenant_id', $2, true), set_config('app.platform', $3, true), floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint AS now`;
+/** For one that writes rows of a tenant: also takes its place beside an erasure. See migration 0002. */
+const ENTER_AS = `${BEGIN_AS}, ${SCHEMA}.enter_tenant($2, $4) AS open`;
 
 export class PostgresDatabase implements SqlDatabase {
   readonly #settings: PostgresSettings;
@@ -58,6 +64,10 @@ export class PostgresDatabase implements SqlDatabase {
 
   tenant<T>(tenantId: TenantId, mode: Mode, work: (tx: SqlTx) => Promise<T>): Promise<T> {
     return this.#transaction({ tenant: tenantId }, mode, work);
+  }
+
+  erasing<T>(tenantId: TenantId, mark: string, work: (tx: SqlTx) => Promise<T>): Promise<T> {
+    return this.#transaction({ tenant: tenantId, mark }, 'write', work);
   }
 
   platform<T>(mode: Mode, work: (tx: SqlTx) => Promise<T>): Promise<T> {
@@ -130,8 +140,11 @@ export class PostgresDatabase implements SqlDatabase {
       });
       // A read sees one moment of the database, however many statements it takes.
       await client.query(mode === 'read' ? 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY' : 'BEGIN');
-      const [tenant, platform] = reach === 'platform' ? ['', 'on'] : [reach.tenant, ''];
-      const { rows } = await client.query<{ now: number }>(BEGIN_AS, [String(this.#settings.statementTimeoutMs), tenant, platform]);
+      const timeout = String(this.#settings.statementTimeoutMs);
+      const enters = reach !== 'platform' && mode === 'write';
+      const params = reach === 'platform' ? [timeout, '', 'on'] : [timeout, reach.tenant, '', ...(enters ? [reach.mark ?? null] : [])];
+      const { rows } = await client.query<{ now: number; open?: boolean }>(enters ? ENTER_AS : BEGIN_AS, params);
+      if (enters) assertOpen(rows[0]?.open === true, reach.mark);
       const now = this.#settings.clock?.now() ?? (rows[0] as { now: number }).now;
       const result = await work(this.#tx(client, dialect, now), client, now);
       await client.query('COMMIT');

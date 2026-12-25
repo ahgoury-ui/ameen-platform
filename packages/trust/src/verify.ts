@@ -9,8 +9,6 @@ import {
   isPlatformError,
   type CryptoRegistry,
   type Digest,
-  type HashAlgorithm,
-  type PublicKeyRecord,
   type SignatureAlgorithm,
   type VerifyKey,
 } from '@ameen/kernel';
@@ -20,92 +18,37 @@ import {
   isHashAlgorithm,
   isPlainRecord,
   purgeMessage,
+  recoveryMessage,
   readRecord,
   receiptMessage,
   recordDigest,
   sameDigest,
+  type AcceptedDamage,
   type CheckpointStatement,
   type LedgerRecord,
   type LedgerSignature,
   type PurgeStatement,
 } from './format.js';
+import { foundDigest, isAcceptable, statementOf } from './recovery-record.js';
 import { checkSignature, importVerifyKeys } from './signer.js';
+import type { ChainExpectation, Finding, FindingCode, LedgerVerification, SeenRecovery, VerifierOptions } from './verify-types.js';
 
-export type FindingCode =
-  | 'malformed'
-  | 'wrong_ledger'
-  | 'records_missing'
-  | 'out_of_order'
-  | 'hash_mismatch'
-  | 'broken_link'
-  | 'algorithm_refused'
-  | 'checkpoint_invalid'
-  | 'receipt_invalid'
-  | 'purge_invalid'
-  | 'unauthorised_gap'
-  | 'truncated'
-  | 'head_mismatch'
-  | 'head_unsigned'
-  | 'witness_mismatch'
-  | 'unsigned_tail'
-  | 'manifest_invalid';
-
-export interface Finding {
-  readonly code: FindingCode;
-  /** The record the finding is about, when it is about one. */
-  readonly sequence?: number;
-  readonly detail: string;
-}
-
-export interface LedgerVerification {
-  /** True only when there is no finding at all. */
-  readonly ok: boolean;
-  readonly ledger: string;
-  readonly firstSequence: number;
-  readonly lastSequence: number;
-  readonly records: number;
-  readonly checkpoints: number;
-  readonly receipts: number;
-  readonly purges: number;
-  /** The highest sequence that a valid checkpoint covers; 0 when none does. Records after it are not yet signed for. */
-  readonly checkpointedThrough: number;
-  readonly findings: readonly Finding[];
-  /** Things a reader should know that are not defects, such as a signature component this runtime cannot check. */
-  readonly notices: readonly string[];
-}
-
-/** What must be there. It comes from the signed manifest of an export, or from the store's own bounds. */
-export interface ChainExpectation {
-  readonly ledger: string;
-  readonly firstSequence: number;
-  /** `firstSequence - 1` when no record is expected. */
-  readonly lastSequence: number;
-  readonly head?: Digest;
-  /** The last checkpoint record the ledger is known to have had: the record at that sequence must be that checkpoint. */
-  readonly witness?: { readonly sequence: number; readonly hash: Digest };
-}
-
-export interface VerifierOptions {
-  /** Public keys obtained from a source the verifier trusts. Never empty. */
-  readonly trustedKeys: readonly PublicKeyRecord[];
-  /** Signature algorithms every checkpoint, purge and receipt must carry. Default: `ed25519`. */
-  readonly requireAlgorithms?: readonly SignatureAlgorithm[];
-  /** Hash algorithms accepted in the chain. Default: every hash the registry knows. */
-  readonly allowHashes?: readonly HashAlgorithm[];
-  /** The last record must be a checkpoint, so that nothing is unsigned. True for exports. */
-  readonly requireSignedHead?: boolean;
-  /**
-   * The limit of records after the last checkpoint that the writer of this node keeps. More than
-   * this many at the end is pointed out in a notice: a node with another setting may have written
-   * them. More than `MAX_UNSIGNED`, which no limit allows, is a finding. 0 or absent: not checked.
-   */
-  readonly maxUnsignedTail?: number;
-  readonly crypto?: CryptoRegistry;
-}
+export type { ChainExpectation, Finding, FindingCode, LedgerVerification, SeenRecovery, VerifierOptions } from './verify-types.js';
 
 const MAX_FINDINGS = 200;
 /** The most records after the last checkpoint that any limit of a writer allows. */
 export const MAX_UNSIGNED = 1000;
+
+const keyOf = (code: string, sequence: number): string => `${code}@${sequence}`;
+
+/** Content that cannot be written as canonical JSON has no digest, so nothing found on it is accepted. */
+function digestOrNull(make: () => Digest): Digest | null {
+  try {
+    return make();
+  } catch {
+    return null;
+  }
+}
 
 /** Checks records one at a time, in the order given, and reports everything it found at the end. */
 export class ChainVerifier {
@@ -130,7 +73,11 @@ export class ChainVerifier {
   #previous: Digest | undefined;
   #first: LedgerRecord | undefined;
   #last: LedgerRecord | undefined;
-  #counts = { records: 0, checkpoints: 0, receipts: 0, purges: 0 };
+  /** Records something was found on, and for those between two records the one before: what a recovery accepts is tied to them. */
+  readonly #found = new Map<string, Digest | null>();
+  readonly #recovered = new Map<string, Digest>();
+  #recovery: SeenRecovery | undefined;
+  #counts = { records: 0, checkpoints: 0, receipts: 0, purges: 0, recoveries: 0 };
   #checkpointedThrough = 0;
   #dropped = 0;
 
@@ -182,6 +129,7 @@ export class ChainVerifier {
       this.#find('malformed', undefined, `after record ${this.#nextSequence - 1}: ${record}`);
       return;
     }
+    const before = this.#findings.length;
     this.#counts.records += 1;
     this.#first ??= record;
     const { sequence } = record;
@@ -192,9 +140,18 @@ export class ChainVerifier {
     this.#checkWitness(record);
     this.#checkLink(record);
     if (hashed) this.#checkBody(record);
+    this.#keepFound(record, this.#findings.slice(before));
     this.#nextSequence = sequence + 1;
     this.#previous = record.hash;
     this.#last = record;
+  }
+
+  /** Two records in the same place cannot be told apart by their sequence: nothing found there is ever accepted. */
+  #keepFound(record: LedgerRecord, findings: readonly Finding[]): void {
+    for (const { code } of findings) {
+      const key = keyOf(code, record.sequence);
+      this.#found.set(key, this.#found.has(key) ? null : digestOrNull(() => foundDigest(this.#crypto, code, record, this.#last)));
+    }
   }
 
   #checkHash(record: LedgerRecord): boolean {
@@ -243,6 +200,7 @@ export class ChainVerifier {
     const { body, sequence } = record;
     if (record.kind === 'checkpoint') this.#checkCheckpoint(record);
     if (record.kind === 'purge') this.#checkPurge(record);
+    if (record.kind === 'recovery') this.#checkRecovery(record);
     if (record.kind === 'receipt') {
       this.#counts.receipts += 1;
       const tenantId = body['tenantId'];
@@ -261,7 +219,21 @@ export class ChainVerifier {
     if (this.#signed('checkpoint_invalid', record.sequence, 'checkpoint', record.body['signature'], () => checkpointMessage(stated))) {
       this.#checkpointedThrough = stated.sequence;
       this.#signedAt = record.sequence;
+      if (this.#recovery?.sequence === stated.sequence) this.#recovery = { ...this.#recovery, checkpoint: { sequence: record.sequence, hash: record.hash } };
     }
+  }
+
+  /** What a valid recovery accepts is damage on record, as long as it is found exactly as it was then. */
+  #checkRecovery(record: LedgerRecord): void {
+    const stated = statementOf(record);
+    if (!stated) return this.#find('recovery_invalid', record.sequence, 'the recovery states another position than the one it stands at, or no decision of two people');
+    if (!this.#signed('recovery_invalid', record.sequence, 'recovery', record.body['signature'], () => recoveryMessage(stated))) return;
+    this.#counts.recoveries += 1;
+    for (const { code, sequence, found } of stated.accepted) this.#recovered.set(keyOf(code, sequence), found);
+    this.#recovery = { sequence: record.sequence, state: stated.state, checkpoint: undefined };
+    if (stated.beganAgain === true) return void this.#notices.add(`the ledger begins again at record ${record.sequence}: the one before it was erased, by decision of ${stated.approvedBy.join(' and ')}`);
+    const lost = stated.lostThrough === undefined ? '' : ` and the loss of records ${stated.sequence + 1} to ${stated.lostThrough}`;
+    this.#notices.add(`the ledger was damaged and continued: a signed recovery at record ${record.sequence} accepts ${stated.accepted.length} findings${lost}${stated.noted.length > 0 ? `; also found then: ${stated.noted.join(', ')}` : ''}`);
   }
 
   #checkPurge(record: LedgerRecord): void {
@@ -288,6 +260,7 @@ export class ChainVerifier {
     if (first.sequence < firstSequence) this.#find('out_of_order', first.sequence, `the ledger is stated to start at record ${firstSequence}`);
     if (first.sequence === 1) return;
     const anchor = this.#purged.get(first.sequence - 1);
+    this.#found.set(keyOf('unauthorised_gap', first.sequence), digestOrNull(() => foundDigest(this.#crypto, 'unauthorised_gap', first, undefined)));
     if (!anchor) {
       this.#find('unauthorised_gap', first.sequence, `records 1 to ${first.sequence - 1} are missing and no signed purge accounts for them`);
     } else if (!sameDigest(anchor, first.previous)) {
@@ -322,18 +295,45 @@ export class ChainVerifier {
     return this.#last?.hash;
   }
 
+  /** The last valid recovery, with the checkpoint after it. */
+  get recovery(): SeenRecovery | undefined {
+    return this.#recovery;
+  }
+
+  /** Whether more was found than is listed. */
+  get more(): boolean {
+    return this.#dropped > 0;
+  }
+
+  /** The findings a recovery could accept, each tied to what it was found on. Call after `finish`. */
+  acceptable(): readonly AcceptedDamage[] {
+    return this.#findings.flatMap(({ code, sequence }) => {
+      const found = sequence === undefined ? undefined : this.#found.get(keyOf(code, sequence));
+      return sequence === undefined || !found || !isAcceptable(code) ? [] : [{ code, sequence, found }];
+    });
+  }
+
+  #isAccepted({ code, sequence }: Finding): boolean {
+    if (sequence === undefined) return false;
+    const [recovered, found] = [this.#recovered.get(keyOf(code, sequence)), this.#found.get(keyOf(code, sequence))];
+    return recovered !== undefined && !!found && sameDigest(recovered, found);
+  }
+
   finish(): LedgerVerification {
     this.#checkStart();
     this.#checkEnd();
+    const accepted = this.#findings.filter((finding) => this.#isAccepted(finding));
+    const findings = this.#findings.filter((finding) => !this.#isAccepted(finding));
     if (this.#dropped > 0) this.#notices.add(`${this.#dropped} further findings are not listed`);
     return {
-      ok: this.#findings.length === 0,
+      ok: findings.length === 0 && this.#dropped === 0,
       ledger: this.#expect.ledger,
       firstSequence: this.#first?.sequence ?? this.#expect.firstSequence,
       lastSequence: this.#last?.sequence ?? this.#expect.lastSequence,
       ...this.#counts,
       checkpointedThrough: this.#checkpointedThrough,
-      findings: [...this.#findings],
+      findings,
+      accepted,
       notices: [...this.#notices],
     };
   }

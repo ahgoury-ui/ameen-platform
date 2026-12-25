@@ -9,20 +9,22 @@ import { DEFAULT_LIMITS, createAgentRuntime, type AgentRuntime } from '@ameen/ag
 import { createIdentity, createRecorderLines, decodeToken, type Identity, type Recorder } from '@ameen/identity';
 import {
   bindTenantContext, cryptoRegistry, currentTenant, isoTimestamp, platformScope,
-  type Clock, type PlatformConfig, type PublicKeyRecord, type SecretRef, type SecretsPort, type SigningKey, type Tenant, type TenantScope, type TurnRequest,
+  type Clock, type MacKey, type PlatformConfig, type PublicKeyRecord, type SecretRef, type SecretsPort, type SigningKey, type Tenant, type TenantScope, type TurnRequest,
 } from '@ameen/kernel';
 import { createModelGateway, loadGatewayConfig, offlineGatewayConfig, type Fetcher, type ModelGateway, type Secrets } from '@ameen/model-gateway';
 import { DEVELOPMENT_KEYS, createOverlays, createPackLoader, createPackRegistry, parseTrustedKeys, type HookModules, type LoadedPack, type Overlays, type PackRegistry } from '@ameen/packs';
 import { createPolicy, type Policy } from '@ameen/policy';
 import { MemoryStore, PostgresStore, SqliteStore, type StoreAdapter } from '@ameen/store';
 import { createLocalSigner, createTrust, type LedgerSigner, type Trust } from '@ameen/trust';
+import { createControlPlane, type ControlPlane } from '@ameen/control-plane';
+import { createHostProof, createTxtResolver, type TxtResolver } from './host-proof.js';
 import { createIdentityReads, type IdentityReads } from './identity-reads.js';
 import { createGuardedKeySetFetcher } from './key-sets.js';
 import { errorFields, type Log } from './log.js';
-import { createPlatformLog } from './platform-log.js';
+import { RESERVED_TENANT, createPlatformLog, reservedScope } from './platform-log.js';
 import { createPlatformMode, type PlatformMode } from './platform-mode.js';
 import { checkRoutes } from './preflight.js';
-import { makeSigningKeys, openSecrets, parseSigningKeys, readSecret } from './secrets.js';
+import { makeSigningKeys, openSecrets, parseSigningKeys, readPeppers, readSecret } from './secrets.js';
 import type { OperatorSettings } from './settings.js';
 import { createWebSettings, type WebSettingsStore } from './web-settings.js';
 
@@ -38,6 +40,10 @@ export interface ModulesInput {
   readonly nodeId: string;
   /** For tests, in place of the network. */
   readonly transport?: Transport;
+  /** For tests, in place of the DNS. */
+  readonly txt?: TxtResolver;
+  /** For tests: stands between the modules and the store. */
+  readonly wrapStore?: (store: StoreAdapter) => StoreAdapter;
 }
 
 /** What went wrong without anybody being told by a refusal. The monitor watches these. */
@@ -66,6 +72,7 @@ export interface Modules {
   readonly runtime: AgentRuntime;
   readonly mode: PlatformMode;
   readonly web: WebSettingsStore;
+  readonly controlPlane: ControlPlane;
   /** Records of requests the server itself refused, written after the answer. */
   readonly refusals: Recorder;
   readonly failures: Failures;
@@ -98,7 +105,7 @@ async function signerOf({ config, log }: ModulesInput, secrets: Secrets): Promis
 function trustOf(input: ModulesInput, store: StoreAdapter, signer: LedgerSigner, failures: Failures): Trust {
   const { clock, log } = input;
   const trust: Trust = createTrust({
-    storage: store.storage, signer, clock, platformLog: createPlatformLog(store.storage),
+    storage: store.storage, signer, clock, platformLog: createPlatformLog(store.storage), platformTenant: RESERVED_TENANT,
     onCheckpointFailure: (ledger, error) => {
       failures.checkpoints += 1;
       log('error', 'trust.checkpoint.failed', { ledger, ...errorFields(error) });
@@ -175,12 +182,23 @@ function operatorSecrets(secrets: Secrets): Pick<SecretsPort, 'resolve'> {
   return { resolve: async (_scope, ref) => read(ref) };
 }
 
+function identityOf(input: ModulesInput, parts: { readonly store: StoreAdapter; readonly trust: Trust; readonly secrets: Secrets; readonly outbound: Outbound; readonly peppers: readonly MacKey[] }): Identity {
+  const { settings, clock, log } = input;
+  const { store: { storage, platform }, trust, outbound } = parts;
+  const exchanger = createTokenExchanger({ outbound, secrets: operatorSecrets(parts.secrets), services: settings.tokenServices, clock });
+  return createIdentity({
+    storage, platform, ledger: trust.ledger, clock, crypto: cryptoRegistry, keySetFetcher: createGuardedKeySetFetcher(outbound), platformIssuers: settings.platformIssuers, exchangers: { 'token-service': exchanger },
+    reservedHosts: [...settings.reservedHosts, ...(settings.consoleHost === undefined ? [] : [settings.consoleHost])], apiKeyPeppers: parts.peppers, hostProof: createHostProof(input.txt ?? createTxtResolver(), log),
+  });
+}
+
 /** Opens the store and puts every module together. When something fails, the store is closed again. */
 export async function createModules(input: ModulesInput): Promise<Modules> {
   const { config, settings, clock, log } = input;
   const secrets = openSecrets({ config, settings, environment: input.environment, fetcher: networkFetcher, clock });
   input.onStage('store');
-  const store = await openStore(input, secrets);
+  const opened = await openStore(input, secrets);
+  const store = input.wrapStore?.(opened) ?? opened;
   try {
     await store.platform.ready(platformScope());
     const { storage, platform } = store;
@@ -189,14 +207,14 @@ export async function createModules(input: ModulesInput): Promise<Modules> {
     const failures: Failures = { checkpoints: 0, damagedLedgers: 0 };
     const trust = trustOf(input, store, signer, failures);
     const outbound = createOutbound({ transport: input.transport ?? createNodeTransport(), resolver: createDnsResolver(), allow: settings.outbound });
-    const exchanger = createTokenExchanger({ outbound, secrets: operatorSecrets(secrets), services: settings.tokenServices, clock });
-    const identity = createIdentity({ storage, platform, ledger: trust.ledger, clock, crypto: cryptoRegistry, keySetFetcher: createGuardedKeySetFetcher(outbound), reservedHosts: settings.reservedHosts, platformIssuers: settings.platformIssuers, exchangers: { 'token-service': exchanger } });
+    const identity = identityOf(input, { store, trust, secrets, outbound, peppers: await readPeppers(secrets, settings.apiKeyPeppers) });
     const policy = createPolicy({ storage, ledger: trust.ledger, identity, clock });
+    if (config.environment === 'production' && settings.apiKeyPeppers.length === 0) log('warn', 'identity.api_key_peppers.none', { hint: 'apiKeyPeppers in the operator settings names the secrets mixed into the hashes of API keys' });
     input.onStage('packs');
     const packs = await loadPacks(input, trust, clock);
     // One time for the gateway, the overlays and the registry: an action whose pack names none has the same everywhere.
     const defaultTimeoutMs = config.limits.actionTimeoutMs;
-    const overlays = createOverlays({ storage, ledger: trust.ledger, identity, packs, clock, crypto: cryptoRegistry, defaultTimeoutMs });
+    const overlays = createOverlays({ storage, ledger: trust.ledger, identity, packs, installed: async () => currentTenant().packIds, clock, crypto: cryptoRegistry, defaultTimeoutMs });
     policy.approvals.register(overlays.changeKind);
     const registry = createPackRegistry({ packs, installed: async () => currentTenant().packIds, overlays, defaultTimeoutMs });
     const gateway = createActionGateway({
@@ -209,8 +227,10 @@ export async function createModules(input: ModulesInput): Promise<Modules> {
     const mode = createPlatformMode({ storage, ledger: trust.ledger, clock, log });
     const web = createWebSettings({ storage, ledger: trust.ledger, identity, clock, limits: config.limits });
     const runtime = runtimeOf(input, { store, trust, registry, gateway, models, mode, web });
+    const controlPlane = createControlPlane({ storage, platform, trust, signer, identity, policy, packs, registry, overlays, gateway, models, runtime, web, mode, reservedScope, clock, crypto: cryptoRegistry, ...(config.region === undefined ? {} : { region: config.region }) });
+    for (const kind of [...identity.changes.kinds, ...controlPlane.kinds]) policy.approvals.register(kind);
     const refusals = refusalsOf(trust, clock);
-    return Object.freeze({ config, settings, clock, store, secrets, outbound, trust, signerKeys: await signer.publicKeys(), identity, identityReads: createIdentityReads(identity), policy, packs, registry, overlays, gateway, models, runtime, mode, web, refusals, failures });
+    return Object.freeze({ config, settings, clock, store, secrets, outbound, trust, signerKeys: await signer.publicKeys(), identity, identityReads: createIdentityReads(identity), policy, packs, registry, overlays, gateway, models, runtime, mode, web, controlPlane, refusals, failures });
   } catch (error) {
     await store.platform.close(platformScope()).catch(() => undefined);
     throw error;

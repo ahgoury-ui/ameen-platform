@@ -52,6 +52,8 @@ export interface AppliedChange {
   readonly subject: string;
   readonly payload: JsonObject;
   readonly appliedBy: ActorRef;
+  /** The person who applies it, for a kind whose change is made through interfaces that ask for the permission of whoever calls. */
+  readonly by: Principal;
 }
 
 /** A kind of change that needs a second person, and how it is carried out once approved. */
@@ -67,6 +69,11 @@ export interface ChangeKind {
    * itself as something else. Throws `validation_failed` for content that is not a change of this kind.
    */
   subjectOf(payload: JsonObject): string;
+  /**
+   * Refuses, by throwing, someone whose permissions are not enough for this content in particular.
+   * Asked of whoever submits a change and of whoever approves it, besides the two permissions.
+   */
+  permits?(scope: TenantScope, who: Principal, payload: JsonObject, as: 'maker' | 'checker'): Promise<void>;
   /**
    * Makes the change. **It must be conditional on the state the change was approved against**: the
    * content names what it replaces (a version, a digest), and `apply` writes only if that is still
@@ -100,6 +107,8 @@ export interface SubmitInput {
 export interface Approvals {
   /** Called at composition, once per kind. */
   register(kind: ChangeKind): void;
+  /** The names of all that are registered. */
+  kinds(): readonly string[];
   submit(scope: TenantScope, input: SubmitInput): Promise<ChangeRequest>;
   /** Approves or rejects. `forbidden` unless the checker is a member of staff other than the maker and whoever the maker acted for. */
   decide(scope: TenantScope, id: string, input: DecideInput): Promise<ChangeRequest>;
@@ -212,6 +221,7 @@ async function submit(context: Context, scope: TenantScope, input: SubmitInput):
   if (payloadText.length > MAX_PAYLOAD_CHARS || !payloadText.startsWith('{')) throw invalid(`the content of a change is a JSON object of at most ${MAX_PAYLOAD_CHARS} characters`);
   const payload = JSON.parse(payloadText) as JsonObject;
   const subject = checkedText(kind.subjectOf(payload), 'subject', 1, 256);
+  await kind.permits?.(scope, input.maker, payload, 'maker');
   if (input.subject !== undefined && input.subject !== subject) throw invalid('the subject of a change is derived from its content, and the one given is not that');
   const now = deps.clock.now();
   const change: ChangeRequest = {
@@ -247,6 +257,8 @@ async function decide(context: Context, scope: TenantScope, id: string, input: D
   const makers = makersOf(peek.change);
   if (personsOf(input.checker).some((person) => makers.includes(person))) await refuse(context, scope, peek.change, checker, 'self_approval', 'the person who asked for a change, or for whom it was asked, cannot decide it');
   const { change, version } = await pendingChange(context, scope, id, checker);
+  // Anyone who may approve may also say no, whatever the content.
+  if (input.approve) await kindOf(context, change.kind).permits?.(scope, input.checker, change.payload, 'checker');
   const note = input.note === undefined ? undefined : checkedText(input.note, 'note', 1, 2000);
   const at = deps.clock.now();
   const type = input.approve ? 'approval.approved' : 'approval.rejected';
@@ -286,7 +298,7 @@ async function apply(context: Context, scope: TenantScope, id: string, input: { 
   const started = await record(deps, scope, 'approval.applying', by, `change:${id}`, facts);
   const applying = await settle(context, scope, { ...change, status: 'applying', appliedBy: by, applyingSince: iso(deps.clock.now()) }, version, by, started.sequence);
   try {
-    await kind.apply(scope, { id, subject: change.subject, payload: change.payload, appliedBy: by });
+    await kind.apply(scope, { id, subject: change.subject, payload: change.payload, appliedBy: by, by: input.by });
   } catch (error) {
     const failure = error instanceof PlatformError ? error.code : ErrorCodes.INTERNAL;
     await recordQuietly(deps, scope, 'approval.apply_failed', by, `change:${id}`, { ...facts, failure });
@@ -316,6 +328,7 @@ export function createApprovals(deps: PolicyDeps, options: ApprovalOptions = {})
       if (context.kinds.has(kind.kind)) throw conflict('this kind of change is already registered');
       context.kinds.set(kind.kind, kind);
     },
+    kinds: () => [...context.kinds.keys()],
     kindOf: (name) => kindOf(context, name),
     submit: (scope, input) => submit(context, scope, input),
     decide: (scope, id, input) => decide(context, scope, id, input),

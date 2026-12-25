@@ -2,6 +2,8 @@
 
 Date: 2026-12-24. Work package: WP04.
 
+> Since WP10: issuer configuration is under maker–checker. See decision 0058.
+
 ## Roles and permissions
 
 - **A fixed vocabulary.** `PERMISSIONS` is a frozen list in code (`config.propose`, `config.approve`, `policy.propose`, `policy.approve`, `keys.manage`, `roles.manage`, `break_glass.use`, `audit.read`, `chat.use`, `platform.tenants.manage`, …). `ROLES` maps each built-in role to permissions. A tenant decides who holds which role; it cannot define roles or permissions. Custom roles were left out: every one is a new way to combine the two halves of a two-person change.

@@ -67,7 +67,7 @@ function readHeader(line: string): ExportHeader | undefined {
 
 function failed(detail: string): LedgerVerification {
   const findings: Finding[] = [{ code: 'manifest_invalid', detail }];
-  return { ok: false, ledger: '', firstSequence: 0, lastSequence: 0, records: 0, checkpoints: 0, receipts: 0, purges: 0, checkpointedThrough: 0, findings, notices: [] };
+  return { ok: false, ledger: '', firstSequence: 0, lastSequence: 0, records: 0, checkpoints: 0, receipts: 0, purges: 0, recoveries: 0, checkpointedThrough: 0, findings, accepted: [], notices: [] };
 }
 
 /** Takes the lines of an export one at a time, so a large export never has to be in memory at once. */

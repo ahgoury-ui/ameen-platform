@@ -48,28 +48,8 @@ export interface Tenants {
   checkId(id: string): Tenant['id'];
 }
 
-export function createTenants(deps: ControlPlaneDeps): Tenants {
-  const { platform, storage, trust, clock, registry, reservedScope } = deps;
-  const checkId = (id: string): Tenant['id'] => {
-    const checked = checkTenantId(id);
-    if (checked === reservedScope(platformScope()).tenantId) throw notFound();
-    return checked;
-  };
-  const inside: Tenants['inside'] = (tenant, work) => withTenant(tenant, () => work(tenantScope(tenant.id)));
-  const record: Tenants['record'] = (type, by, subject, data) => trust.ledger.appendPlatform(platformScope(), { type, actor: actorOf(by), subject, data, occurredAt: isoTimestamp(clock) });
-
-  /** A tenant is not given packs that cannot be served together, nor moved to a version that its own adaptations do not fit: it would be out of service from that moment. */
-  async function checkPacks(found: Known | undefined, next: readonly string[]): Promise<void> {
-    await checkServed(deps, next);
-    if (!found) return;
-    try {
-      await inside(found.tenant, (scope) => registry.tryPacks(next, scope));
-    } catch (error) {
-      if (isPlatformError(error)) throw new PlatformError(ErrorCodes.CONFLICT, `control plane: ${error.message}`);
-      throw error;
-    }
-  }
-
+/** What is kept of an erased tenant, and the creation that uses it. */
+function erasuresOf({ platform, storage, trust, reservedScope }: ControlPlaneDeps, inside: Tenants['inside']) {
   const noteOf = async (id: string): Promise<{ readonly note: Erased; readonly version: number } | undefined> => {
     const found = await storage.documents.get<JsonObject>(reservedScope(platformScope()), ERASED, id);
     return found && { note: found.value as unknown as Erased, version: found.version };
@@ -93,6 +73,31 @@ export function createTenants(deps: ControlPlaneDeps): Tenants {
     }
     return version;
   };
+  return { noteOf, keepNote, write };
+}
+
+export function createTenants(deps: ControlPlaneDeps): Tenants {
+  const { platform, trust, clock, registry, reservedScope } = deps;
+  const checkId = (id: string): Tenant['id'] => {
+    const checked = checkTenantId(id);
+    if (checked === reservedScope(platformScope()).tenantId) throw notFound();
+    return checked;
+  };
+  const inside: Tenants['inside'] = (tenant, work) => withTenant(tenant, () => work(tenantScope(tenant.id)));
+  const { noteOf, keepNote, write } = erasuresOf(deps, inside);
+  const record: Tenants['record'] = (type, by, subject, data) => trust.ledger.appendPlatform(platformScope(), { type, actor: actorOf(by), subject, data, occurredAt: isoTimestamp(clock) });
+
+  /** A tenant is not given packs that cannot be served together, nor moved to a version that its own adaptations do not fit: it would be out of service from that moment. */
+  async function checkPacks(found: Known | undefined, next: readonly string[]): Promise<void> {
+    await checkServed(deps, next);
+    if (!found) return;
+    try {
+      await inside(found.tenant, (scope) => registry.tryPacks(next, scope));
+    } catch (error) {
+      if (isPlatformError(error)) throw new PlatformError(ErrorCodes.CONFLICT, `control plane: ${error.message}`);
+      throw error;
+    }
+  }
 
   return Object.freeze({
     inside, record, checkId, write,

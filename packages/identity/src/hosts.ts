@@ -64,14 +64,9 @@ export function checkReservedHosts(entries: readonly string[]): (name: string) =
   return (name) => exact.has(name) || suffixes.some((suffix) => name.endsWith(suffix));
 }
 
-export function createHosts(deps: IdentityDeps, outside: Outside, roles: Pick<Roles, 'authorize'>, reservedHosts: readonly string[] = []): HostInternals {
-  const reserved = checkReservedHosts(reservedHosts);
+/** The two writes of a binding: the directory of the platform, and the tenant's own note of it. */
+function bindingsOf(deps: IdentityDeps, outside: Outside, reserved: (name: string) => boolean) {
   const ownerOf = (name: string): Promise<TenantId | undefined> => outside((platformScope) => deps.platform.directory.resolve(platformScope, HOST_KIND, name));
-  const checked = (host: unknown): string => {
-    const name = normaliseHost(host);
-    if (name === undefined) throw invalid('host must be a DNS name');
-    return name;
-  };
   const digest = (note: JsonObject | undefined): Binding => (note === undefined ? null : `sha-256:${deps.crypto.hash('sha-256', canonicalJson(note)).value}`);
   /** The tenant's own note of a binding, which must be the one the change was asked for. */
   const noteOf = async (scope: TenantScope, name: string, over: Binding | undefined): Promise<{ readonly version: number } | undefined> => {
@@ -100,6 +95,17 @@ export function createHosts(deps: IdentityDeps, outside: Outside, roles: Pick<Ro
       if ((await ownerOf(name)) === tenantId) await outside((platformScope) => deps.platform.directory.unbind(platformScope, HOST_KIND, name));
       return deps.storage.kv.delete(scope, HOSTS, name, { ifVersion: note.version });
     });
+  };
+  return { ownerOf, digest, assign, release };
+}
+
+export function createHosts(deps: IdentityDeps, outside: Outside, roles: Pick<Roles, 'authorize'>, reservedHosts: readonly string[] = []): HostInternals {
+  const reserved = checkReservedHosts(reservedHosts);
+  const { ownerOf, digest, assign, release } = bindingsOf(deps, outside, reserved);
+  const checked = (host: unknown): string => {
+    const name = normaliseHost(host);
+    if (name === undefined) throw invalid('host must be a DNS name');
+    return name;
   };
   return {
     async bind(scope, host, by) {

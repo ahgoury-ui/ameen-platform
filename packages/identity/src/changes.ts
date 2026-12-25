@@ -58,18 +58,14 @@ function only(payload: JsonObject, names: readonly string[]): void {
   if (Object.keys(payload).length !== names.length || !names.every((name) => Object.hasOwn(payload, name))) throw invalid(`the content holds exactly ${names.join(', ')}`);
 }
 
-export function createIdentityChanges(deps: IdentityDeps, issuers: IssuerInternals, hosts: HostInternals, proof: HostProof = async () => false): IdentityChanges {
+function issuerKind(deps: IdentityDeps, issuers: IssuerInternals): IdentityChangeKind {
   const issuerOf = (payload: JsonObject): string => {
     replacesOf(payload);
     if (payload['action'] !== 'set' && payload['action'] !== 'remove') throw invalid('the action is set or remove');
     only(payload, isSet(payload) ? ['action', 'config', 'replaces'] : ['action', 'issuer', 'replaces']);
     return isSet(payload) ? issuers.check(payload['config']).issuer : checkedText(payload['issuer'], 'issuer', 512);
   };
-  const challenge = (scope: TenantScope, host: string): HostChallenge => {
-    const name = hosts.check(host);
-    return { record: `_ameen-host.${name}`, value: `ameen-host=${keyOf(deps.crypto, 'ameen.host-proof.v1', tenantIdOf(scope), name)}` };
-  };
-  const issuerChange: IdentityChangeKind = {
+  return {
     kind: ISSUER_CHANGE, proposePermission: 'identity.manage', approvePermission: 'identity.manage', breakGlass: false,
     subjectOf: (payload) => `issuer:${keyOf(deps.crypto, issuerOf(payload))}`,
     async permits(scope, who, payload) {
@@ -82,6 +78,11 @@ export function createIdentityChanges(deps: IdentityDeps, issuers: IssuerInterna
       else await issuers.erase(scope, issuer, appliedBy, replacesOf(payload));
     },
   };
+}
+
+type Challenge = (scope: TenantScope, host: string) => HostChallenge;
+
+function hostKinds(hosts: HostInternals, proof: HostProof, challenge: Challenge): readonly IdentityChangeKind[] {
   const hostChange: IdentityChangeKind = {
     kind: HOST_CHANGE, proposePermission: 'tenant.manage', approvePermission: 'identity.manage', breakGlass: false,
     subjectOf(payload) {
@@ -107,8 +108,16 @@ export function createIdentityChanges(deps: IdentityDeps, issuers: IssuerInterna
     },
     apply: async (scope, { payload, appliedBy }) => void (await hosts.assign(scope, hosts.check(payload['host']), appliedBy, replacesOf(payload))),
   };
+  return [hostChange, hostAssign];
+}
+
+export function createIdentityChanges(deps: IdentityDeps, issuers: IssuerInternals, hosts: HostInternals, proof: HostProof = async () => false): IdentityChanges {
+  const challenge: Challenge = (scope, host) => {
+    const name = hosts.check(host);
+    return { record: `_ameen-host.${name}`, value: `ameen-host=${keyOf(deps.crypto, 'ameen.host-proof.v1', tenantIdOf(scope), name)}` };
+  };
   return Object.freeze({
-    kinds: Object.freeze([issuerChange, hostChange, hostAssign]),
+    kinds: Object.freeze([issuerKind(deps, issuers), ...hostKinds(hosts, proof, challenge)]),
     async issuer(scope, input) {
       if ('remove' in input) return { action: 'remove', issuer: checkedText(input.remove, 'issuer', 512), replaces: await issuers.digest(scope, input.remove) };
       const config = issuers.check(input.config);

@@ -121,17 +121,39 @@ async function exchange({ outbound }: SignInOptions, tenantId: string, { tokenEn
   return token;
 }
 
+/** The sign-ins that were ended before their token ran out. */
+function endedList({ storage, crypto, clock }: SignInOptions) {
+  const digest = (text: string): string => crypto.hash('sha-256', text).value;
+  return {
+    async has(scope: TenantScope, token: string): Promise<boolean> {
+      const signed = signedPart(token);
+      return signed !== undefined && (await storage.kv.get(scope, ENDED, digest(signed))) !== undefined;
+    },
+    async add(scope: TenantScope, signed: string, expiresAt: string | undefined): Promise<void> {
+      const left = Date.parse(expiresAt ?? '') - clock.now();
+      // For as long as the token itself would be good. Only a digest: the token is stored nowhere.
+      await storage.kv.set(scope, ENDED, digest(signed), true, { ttlMs: Number.isFinite(left) ? Math.max(1, left) : LONGEST_MS });
+    },
+  };
+}
+
+/** Where the browser is sent to sign in, and what it asks for there. */
+function askedAt(signIn: IssuerSignIn, flow: Flow, callback: string, tenantId: string, challenge: string): string {
+  const url = new URL(signIn.authorizationEndpoint);
+  const wanted: Record<string, string> = { response_type: 'code', client_id: signIn.clientId, redirect_uri: callback, scope: signIn.scope ?? 'openid', state: flow.state, nonce: flow.nonce, code_challenge: challenge, code_challenge_method: 'S256' };
+  if (signIn.tenantParameter !== undefined) wanted[signIn.tenantParameter] = tenantId;
+  for (const [name, value] of Object.entries(wanted)) url.searchParams.set(name, value);
+  return url.href;
+}
+
 export function createSignIn(options: SignInOptions): SignIn {
-  const { identity, storage, crypto, clock, production } = options;
+  const { identity, crypto, clock, production } = options;
+  const ended = endedList(options);
   const jar = cookieJar(production);
   const random = (): string => Buffer.from(crypto.randomBytes(32)).toString('base64url');
   const digest = (text: string): string => crypto.hash('sha-256', text).value;
   const issuersOf = async ({ level, scope }: StaffArrival): Promise<readonly IssuerConfig[]> => identity.signInIssuers(level === 'platform' ? undefined : scope);
   const callbackOf = ({ host }: StaffArrival): string => `${originOf(host, production)}${CALLBACK}`;
-  const wasEnded = async (scope: TenantScope, token: string): Promise<boolean> => {
-    const signed = signedPart(token);
-    return signed !== undefined && (await storage.kv.get(scope, ENDED, digest(signed))) !== undefined;
-  };
 
   return Object.freeze({
     offered: async (arrival) => (await issuersOf(arrival)).map(({ issuer }) => issuer),
@@ -141,11 +163,8 @@ export function createSignIn(options: SignInOptions): SignIn {
       if (!chosen?.signIn) throw new HttpError(ErrorCodes.NOT_FOUND, 404, 'no_sign_in');
       const { signIn } = chosen;
       const flow: Flow = { state: random(), nonce: random(), verifier: random(), issuer: chosen.issuer };
-      const url = new URL(signIn.authorizationEndpoint);
-      const wanted: Record<string, string> = { response_type: 'code', client_id: signIn.clientId, redirect_uri: callbackOf(arrival), scope: signIn.scope ?? 'openid', state: flow.state, nonce: flow.nonce, code_challenge: digest(flow.verifier), code_challenge_method: 'S256' };
-      if (signIn.tenantParameter !== undefined) wanted[signIn.tenantParameter] = arrival.scope.tenantId;
-      for (const [name, value] of Object.entries(wanted)) url.searchParams.set(name, value);
-      return { location: url.href, cookies: [jar.write(arrival, 'flow', encode(flow), FLOW_SECONDS)] };
+      const location = askedAt(signIn, flow, callbackOf(arrival), arrival.scope.tenantId, digest(flow.verifier));
+      return { location, cookies: [jar.write(arrival, 'flow', encode(flow), FLOW_SECONDS)] };
     },
     async finish(arrival, request, query, check) {
       const flow = decodeFlow(cookiesOf(request).get(jar.name(arrival, 'flow')));
@@ -168,18 +187,15 @@ export function createSignIn(options: SignInOptions): SignIn {
       const header = request.headers.authorization;
       const own = header === undefined ? cookiesOf(request).get(jar.name(arrival, 'session')) : /^Bearer ([\x21-\x7e]+)$/i.exec(header)?.[1];
       if (own === undefined || own === '') throw new PlatformError(ErrorCodes.UNAUTHENTICATED, 'server: nobody is signed in');
-      if (await wasEnded(arrival.scope, own)) throw refused('signed_out');
+      if (await ended.has(arrival.scope, own)) throw refused('signed_out');
       return { credential: { kind: 'bearer', token: new SecretValue(own) }, ambient: header === undefined };
     },
     async end(arrival, request, check) {
       const token = cookiesOf(request).get(jar.name(arrival, 'session'));
       const signed = token === undefined ? undefined : signedPart(token);
-      if (token === undefined || signed === undefined || (await wasEnded(arrival.scope, token))) return this.forget(arrival);
+      if (token === undefined || signed === undefined || (await ended.has(arrival.scope, token))) return this.forget(arrival);
       try {
-        const { expiresAt } = await check({ kind: 'bearer', token: new SecretValue(token) });
-        const left = Date.parse(expiresAt ?? '') - clock.now();
-        // For as long as the token itself would be good. Only a digest: the token is stored nowhere.
-        await storage.kv.set(arrival.scope, ENDED, digest(signed), true, { ttlMs: Number.isFinite(left) ? Math.max(1, left) : LONGEST_MS });
+        await ended.add(arrival.scope, signed, (await check({ kind: 'bearer', token: new SecretValue(token) })).expiresAt);
       } catch (error) {
         // One that signs nobody in needs no ending. When that cannot be found out, nobody is told that it was ended.
         if (!(error instanceof PlatformError) || (error.code !== ErrorCodes.UNAUTHENTICATED && error.code !== ErrorCodes.FORBIDDEN)) throw error;

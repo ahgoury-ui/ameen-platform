@@ -1,0 +1,101 @@
+/**
+ * The operator's settings file: what a deployment decides that is too large for environment
+ * variables. Where requests may go, which secret stores there are, who may sign in as staff of the
+ * platform. No tenant can change any of it. Secrets appear in it as references only.
+ */
+import type { AllowEntry, TokenService } from '@ameen/action-gateway';
+import { ErrorCodes, PlatformError, isSecretRef } from '@ameen/kernel';
+
+/** A remote secret store, by its scheme, with the settings of its adapter. */
+export interface SecretStoreSetting {
+  readonly scheme: string;
+  readonly settings: Readonly<Record<string, unknown>>;
+}
+
+export interface OperatorSettings {
+  /** Private or plain origins that connectors and key sets may reach, optionally for some tenants only. */
+  readonly outbound: readonly AllowEntry[];
+  readonly tokenServices: Readonly<Record<string, TokenService>>;
+  readonly secretStores: readonly SecretStoreSetting[];
+  /** What a tenant may name in each secret store: `{ "vault": "kv/tenants/{tenant}/" }`. */
+  readonly tenantSecretPrefixes: Readonly<Record<string, string>>;
+  readonly platformIssuers: readonly unknown[];
+  readonly reservedHosts: readonly string[];
+  /** Purposes a customer must have agreed to before an action that is not public runs for them. */
+  readonly requiredConsent: readonly string[];
+}
+
+export const NO_SETTINGS: OperatorSettings = Object.freeze({ outbound: [], tokenServices: {}, secretStores: [], tenantSecretPrefixes: {}, platformIssuers: [], reservedHosts: [], requiredConsent: [] });
+
+type Plain = Record<string, unknown>;
+const isPlain = (value: unknown): value is Plain => typeof value === 'object' && value !== null && !Array.isArray(value);
+const isText = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= 2048;
+const isTexts = (value: unknown): value is string[] => Array.isArray(value) && value.length <= 256 && value.every(isText);
+
+function invalid(at: string, expected: string): PlatformError {
+  return new PlatformError(ErrorCodes.VALIDATION_FAILED, `operator settings: ${at} ${expected}`);
+}
+
+function only(value: unknown, at: string, keys: readonly string[]): Plain {
+  if (!isPlain(value)) throw invalid(at, 'must be an object');
+  const unknown = Object.keys(value).find((key) => !keys.includes(key));
+  if (unknown !== undefined) throw invalid(at, `has the unknown setting ${JSON.stringify(unknown.slice(0, 40))}`);
+  return value;
+}
+
+function readAllow(value: unknown): readonly AllowEntry[] {
+  if (!Array.isArray(value)) throw invalid('outbound', 'must be a list');
+  return value.map((item, index) => {
+    const entry = only(item, `outbound[${index}]`, ['origin', 'tenants']);
+    if (!isText(entry['origin']) || (entry['tenants'] !== undefined && !isTexts(entry['tenants']))) throw invalid(`outbound[${index}]`, 'must have an origin and may list tenants');
+    return { origin: entry['origin'], ...(entry['tenants'] === undefined ? {} : { tenants: entry['tenants'] as string[] }) };
+  });
+}
+
+function readService(value: unknown, at: string, schemes: readonly string[]): TokenService {
+  const entry = only(value, at, ['tokenEndpoint', 'clientId', 'clientSecretRef', 'audiences', 'tenants', 'subjectTokenType']);
+  const { tokenEndpoint, clientId, clientSecretRef, audiences, tenants, subjectTokenType } = entry;
+  if (!isText(tokenEndpoint) || !URL.canParse(tokenEndpoint) || !isText(clientId) || !isTexts(audiences)) throw invalid(at, 'must have tokenEndpoint, clientId and audiences');
+  if (clientSecretRef !== undefined && !isSecretRef(clientSecretRef, schemes)) throw invalid(`${at}.clientSecretRef`, 'must be a secret reference, never a secret');
+  if ((tenants !== undefined && !isTexts(tenants)) || (subjectTokenType !== undefined && !isText(subjectTokenType))) throw invalid(at, 'has tenants or subjectTokenType in a wrong form');
+  return entry as unknown as TokenService;
+}
+
+function readStores(value: unknown, schemes: readonly string[]): readonly SecretStoreSetting[] {
+  return Object.entries(only(value, 'secretStores', ['azure-kv', 'aws-sm', 'gcp-sm', 'vault'])).map(([scheme, settings]) => {
+    if (!isPlain(settings)) throw invalid(`secretStores.${scheme}`, 'must be an object');
+    if (!schemes.includes(scheme)) throw invalid(`secretStores.${scheme}`, 'is not among the accepted secret schemes');
+    return { scheme, settings };
+  });
+}
+
+/** Reads the settings file's text. Unknown settings are refused, so that a misspelled one is noticed. */
+export function parseOperatorSettings(text: string, schemes: readonly string[]): OperatorSettings {
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    throw invalid('the file', 'is not JSON');
+  }
+  const root = only(value, 'the file', ['outbound', 'tokenServices', 'secretStores', 'tenantSecretPrefixes', 'platformIssuers', 'reservedHosts', 'requiredConsent']);
+  const texts = (key: string): readonly string[] => {
+    const list = root[key] ?? [];
+    if (!isTexts(list)) throw invalid(key, 'must be a list of texts');
+    return list;
+  };
+  const services = root['tokenServices'] ?? {};
+  const prefixes = root['tenantSecretPrefixes'] ?? {};
+  const issuers = root['platformIssuers'] ?? [];
+  if (!isPlain(services)) throw invalid('tokenServices', 'must be an object');
+  if (!isPlain(prefixes) || !Object.values(prefixes).every(isText)) throw invalid('tenantSecretPrefixes', 'must map schemes to prefixes');
+  if (!Array.isArray(issuers)) throw invalid('platformIssuers', 'must be a list');
+  return Object.freeze({
+    outbound: readAllow(root['outbound'] ?? []),
+    tokenServices: Object.fromEntries(Object.entries(services).map(([name, service]) => [name, readService(service, `tokenServices.${name}`, schemes)])),
+    secretStores: readStores(root['secretStores'] ?? {}, schemes),
+    tenantSecretPrefixes: prefixes as Record<string, string>,
+    platformIssuers: issuers,
+    reservedHosts: texts('reservedHosts'),
+    requiredConsent: texts('requiredConsent'),
+  });
+}

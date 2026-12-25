@@ -18,6 +18,14 @@ export interface PlatformConfig {
     readonly port: number;
     /** How long in-flight turns get to finish on shutdown. */
     readonly shutdownGraceMs: number;
+    /** How long a start may take. A process that is not ready by then ends with an error. */
+    readonly startTimeoutMs: number;
+    /** `none`, or addresses or CIDR ranges of the proxies in front of this process. Production must say. Only their forwarded headers are read; none are by default. */
+    readonly trustedProxies: readonly string[];
+    /** Directory with the built files of the web widget. */
+    readonly widgetDirectory: string;
+    /** File with the operator's settings: outbound allow list, secret stores, token services, issuers and reserved hosts. */
+    readonly settingsPath?: string;
   };
   readonly store: {
     readonly kind: 'memory' | 'sqlite' | 'postgres';
@@ -33,10 +41,14 @@ export interface PlatformConfig {
     readonly endpoint?: string;
     readonly credentialRef?: SecretRef;
     readonly region?: RegionTag;
+    /** File with the model routes of this deployment. Required for any provider other than `mock`. */
+    readonly routesPath?: string;
   };
   readonly secrets: {
     /** Reference schemes this deployment accepts. Each needs a `SecretsPort` adapter. */
     readonly schemes: readonly string[];
+    /** Directory the `file` scheme reads from. */
+    readonly directory?: string;
   };
   readonly trust: {
     /** Reference to the signing key set for receipts and checkpoints. Required in production. Absent elsewhere: a key made at start. */
@@ -59,6 +71,9 @@ export interface PlatformConfig {
     readonly resultBytes: number;
     readonly tenantRequestsPerMinute: number;
     readonly customerRequestsPerMinute: number;
+    /** Requests one node works on at once, and how many of them may be one tenant's. */
+    readonly requestsInFlight: number;
+    readonly tenantRequestsInFlight: number;
     readonly turnTimeoutMs: number;
     readonly modelTimeoutMs: number;
     readonly actionTimeoutMs: number;
@@ -96,6 +111,10 @@ export const CONFIG_SPEC: FieldSpec = {
         host: { type: 'string', pattern: /^[A-Za-z0-9.:-]{1,253}$/, expected: 'a host name or address', default: '127.0.0.1' },
         port: integer(0, 65535, 8080),
         shutdownGraceMs: integer(0, 600_000, 25_000),
+        startTimeoutMs: integer(1000, 3_600_000, 120_000),
+        trustedProxies: { type: 'stringList', pattern: /^(none|[0-9A-Fa-f.:]{2,45}(\/\d{1,3})?)$/, expected: 'none, an address or a CIDR range', default: [] },
+        widgetDirectory: { type: 'string', pattern: PATH, expected: 'a directory path', default: './apps/widget/dist' },
+        settingsPath: { type: 'string', pattern: PATH, expected: 'a file path' },
       },
     },
     store: {
@@ -114,6 +133,7 @@ export const CONFIG_SPEC: FieldSpec = {
         endpoint: url,
         credentialRef: { type: 'secretRef' },
         region: slug('a region tag of lowercase letters, digits and hyphens'),
+        routesPath: { type: 'string', pattern: PATH, expected: 'a file path' },
       },
     },
     secrets: {
@@ -125,6 +145,7 @@ export const CONFIG_SPEC: FieldSpec = {
           expected: 'a scheme name of lowercase letters, digits and hyphens',
           default: DEFAULT_SECRET_SCHEMES,
         },
+        directory: { type: 'string', pattern: PATH, expected: 'a directory path' },
       },
     },
     trust: { type: 'object', fields: { signingKeyRef: { type: 'secretRef' } } },
@@ -146,6 +167,8 @@ export const CONFIG_SPEC: FieldSpec = {
         resultBytes: integer(1024, 16_777_216, 262_144),
         tenantRequestsPerMinute: integer(1, 1_000_000, 6000),
         customerRequestsPerMinute: integer(1, 100_000, 60),
+        requestsInFlight: integer(1, 100_000, 1000),
+        tenantRequestsInFlight: integer(1, 100_000, 250),
         turnTimeoutMs: integer(1000, 600_000, 60_000),
         modelTimeoutMs: integer(1000, 600_000, 30_000),
         actionTimeoutMs: integer(100, 600_000, 15_000),
@@ -171,6 +194,10 @@ export const ENVIRONMENT_MAP: readonly (readonly [name: string, path: string, ki
   ['HOST', 'server.host', 'text'],
   ['PORT', 'server.port', 'number'],
   ['SHUTDOWN_GRACE_MS', 'server.shutdownGraceMs', 'number'],
+  ['START_TIMEOUT_MS', 'server.startTimeoutMs', 'number'],
+  ['TRUSTED_PROXIES', 'server.trustedProxies', 'list'],
+  ['WIDGET_DIR', 'server.widgetDirectory', 'text'],
+  ['SETTINGS_PATH', 'server.settingsPath', 'text'],
   ['STORE', 'store.kind', 'text'],
   ['STORE_PATH', 'store.path', 'text'],
   ['STORE_URL_REF', 'store.urlRef', 'text'],
@@ -179,7 +206,9 @@ export const ENVIRONMENT_MAP: readonly (readonly [name: string, path: string, ki
   ['MODEL_ENDPOINT', 'model.endpoint', 'text'],
   ['MODEL_CREDENTIAL_REF', 'model.credentialRef', 'text'],
   ['MODEL_REGION', 'model.region', 'text'],
+  ['MODEL_ROUTES', 'model.routesPath', 'text'],
   ['SECRET_SCHEMES', 'secrets.schemes', 'list'],
+  ['SECRETS_DIR', 'secrets.directory', 'text'],
   ['SIGNING_KEY_REF', 'trust.signingKeyRef', 'text'],
   ['PACKS_TRUSTED_KEYS', 'packs.trustedKeysPath', 'text'],
   ['PACKS_DIR', 'packs.directory', 'text'],
@@ -192,6 +221,8 @@ export const ENVIRONMENT_MAP: readonly (readonly [name: string, path: string, ki
   ['LIMIT_RESULT_BYTES', 'limits.resultBytes', 'number'],
   ['LIMIT_TENANT_REQUESTS_PER_MINUTE', 'limits.tenantRequestsPerMinute', 'number'],
   ['LIMIT_CUSTOMER_REQUESTS_PER_MINUTE', 'limits.customerRequestsPerMinute', 'number'],
+  ['LIMIT_REQUESTS_IN_FLIGHT', 'limits.requestsInFlight', 'number'],
+  ['LIMIT_TENANT_REQUESTS_IN_FLIGHT', 'limits.tenantRequestsInFlight', 'number'],
   ['LIMIT_TURN_TIMEOUT_MS', 'limits.turnTimeoutMs', 'number'],
   ['LIMIT_MODEL_TIMEOUT_MS', 'limits.modelTimeoutMs', 'number'],
   ['LIMIT_ACTION_TIMEOUT_MS', 'limits.actionTimeoutMs', 'number'],

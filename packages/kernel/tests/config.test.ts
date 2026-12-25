@@ -181,3 +181,21 @@ test('only plain objects are read as configuration, at every level', () => {
   assert.equal(loadConfig(Object.assign(Object.create(null), { role: 'edge' })).role, 'edge');
   assert.equal(loadConfig(JSON.parse('{"server":{"port":9090}}')).server.port, 9090);
 });
+
+test('the settings of the server: proxies, widget, routes and secrets are read from the environment and checked', () => {
+  const config = loadConfig(configFromEnv({ TRUSTED_PROXIES: '10.0.0.0/8, ::1', MODEL_ROUTES: './routes.json', SETTINGS_PATH: './settings.json', SECRETS_DIR: './secrets' }));
+  assert.deepEqual(config.server.trustedProxies, ['10.0.0.0/8', '::1']);
+  assert.deepEqual([config.model.routesPath, config.server.settingsPath, config.secrets.directory], ['./routes.json', './settings.json', './secrets']);
+  const defaults = loadConfig({});
+  assert.deepEqual([defaults.server.trustedProxies, defaults.server.widgetDirectory], [[], './apps/widget/dist'], 'no proxy is trusted unless it is named');
+  assert.deepEqual(pathsOf({ server: { trustedProxies: ['*'] } }), ['server.trustedProxies[0]']);
+  assert.deepEqual(loadConfig(configFromEnv({ TRUSTED_PROXIES: 'none' })).server.trustedProxies, ['none']);
+});
+
+test('the deadline of a start and the requests a node works on at once are read from the environment and checked', () => {
+  const config = loadConfig(configFromEnv({ START_TIMEOUT_MS: '5000', LIMIT_REQUESTS_IN_FLIGHT: '40', LIMIT_TENANT_REQUESTS_IN_FLIGHT: '10' }));
+  assert.deepEqual([config.server.startTimeoutMs, config.limits.requestsInFlight, config.limits.tenantRequestsInFlight], [5000, 40, 10]);
+  const defaults = loadConfig({});
+  assert.deepEqual([defaults.server.startTimeoutMs, defaults.limits.requestsInFlight, defaults.limits.tenantRequestsInFlight], [120_000, 1000, 250]);
+  assert.deepEqual(pathsOf({ server: { startTimeoutMs: 0 }, limits: { tenantRequestsInFlight: 0 } }), ['server.startTimeoutMs', 'limits.tenantRequestsInFlight']);
+});

@@ -1,0 +1,63 @@
+/** A small HTTP client that can say which host it means, whatever address it connects to. For the end-to-end script and tests. */
+import { request } from 'node:http';
+
+/**
+ * @typedef {object} Call
+ * @property {string} [method]
+ * @property {string} [token]
+ * @property {unknown} [body] sent as JSON; a string or bytes are sent as they are
+ * @property {Record<string, string>} [headers]
+ * @property {number} [timeoutMs]
+ * @property {string} [localAddress]
+ */
+/** @typedef {{ status: number, headers: import('node:http').IncomingHttpHeaders, text: string, json: any }} Answer */
+
+/**
+ * @param {{ host: string, port: number }} address
+ * @param {string} host the host name the request is for
+ * @param {string} path
+ * @param {Call} [call]
+ * @returns {Promise<Answer>}
+ */
+export function send(address, host, path, { method, token, body, headers = {}, timeoutMs = 60_000, localAddress } = {}) {
+  const payload = body === undefined ? undefined : typeof body === 'string' || body instanceof Uint8Array ? body : JSON.stringify(body);
+  return new Promise((resolve, reject) => {
+    const outgoing = request({
+      host: address.host, port: address.port, path, method: method ?? (payload === undefined ? 'GET' : 'POST'), agent: false, timeout: timeoutMs, ...(localAddress === undefined ? {} : { localAddress }),
+      headers: { host, ...(payload === undefined ? {} : { 'content-type': 'application/json', 'content-length': String(Buffer.byteLength(payload)) }), ...(token === undefined ? {} : { authorization: `Bearer ${token}` }), ...headers },
+    }, (response) => {
+      /** @type {Buffer[]} */
+      const parts = [];
+      response.on('data', (part) => parts.push(part));
+      response.on('error', reject);
+      response.on('end', () => {
+        const text = Buffer.concat(parts).toString('utf8');
+        let json;
+        try {
+          json = JSON.parse(text);
+        } catch {
+          json = undefined;
+        }
+        resolve({ status: response.statusCode ?? 0, headers: response.headers, text, json });
+      });
+      response.on('close', () => {
+        if (!response.complete) reject(new Error('the answer was cut off'));
+      });
+    });
+    outgoing.on('timeout', () => outgoing.destroy(new Error('no answer in time')));
+    outgoing.on('error', reject);
+    outgoing.end(payload);
+  });
+}
+
+/**
+ * The events of a server-sent stream.
+ * @param {string} text
+ * @returns {{ event: string, data: any }[]}
+ */
+export function eventsOf(text) {
+  return text.split('\n\n').filter((block) => block.startsWith('event: ')).map((block) => {
+    const [first = '', second = ''] = block.split('\n');
+    return { event: first.slice('event: '.length), data: JSON.parse(second.slice('data: '.length)) };
+  });
+}

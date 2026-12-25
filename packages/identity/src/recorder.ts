@@ -47,6 +47,8 @@ export interface Recorder {
   dropped(): number;
   /** Writes that failed or did not end in time. */
   failed(): number;
+  /** Whether nothing is waiting and nothing is being written. */
+  idle(): boolean;
 }
 
 interface Waiting {
@@ -94,6 +96,11 @@ const summaryOf = (gap: Gap, now: number): Waiting => ({
 
 /** A gap whose summary could not be written, with what was dropped since. */
 const merged = (gap: Gap, since: Gap | undefined): Gap => (since ? { scope: gap.scope, count: gap.count + since.count, from: gap.from, to: since.to } : gap);
+
+async function untilNone(working: () => Promise<void> | undefined): Promise<boolean> {
+  for (let now = working(); now; now = working()) await now;
+  return true;
+}
 
 export function createRecorder(options: RecorderOptions): Recorder {
   const { clock } = options;
@@ -144,14 +151,53 @@ export function createRecorder(options: RecorderOptions): Recorder {
       } else line.push({ scope, entry: { type, actor: SYSTEM, subject, data, occurredAt: iso(clock.now()) } });
       working ??= work();
     },
-    async settled(limitMs = 60_000) {
-      const all = (async (): Promise<boolean> => {
-        while (working) await working;
-        return true;
-      })();
-      return (await within(wait, limitMs, all)) === true;
-    },
+    settled: async (limitMs = 60_000) => (await within(wait, limitMs, untilNone(() => working))) === true,
     dropped: () => dropped,
     failed: () => failed,
+    idle: () => working === undefined,
+  };
+}
+
+export interface RecorderLinesOptions extends RecorderOptions {
+  /** Lines that may be open at once. Tenants beyond that share one. Default 32. */
+  readonly maxLines?: number;
+}
+
+/**
+ * One line of records per tenant, so that a flood of refusals at one tenant, or a ledger of one
+ * tenant that hangs, does not hold up the records of the others. The number of lines is bounded,
+ * and a line is given up once it is empty; tenants for which there is no line left share the
+ * platform's line, which is always there.
+ */
+export function createRecorderLines(options: RecorderLinesOptions): Recorder {
+  const { maxLines = 32, ...own } = options;
+  const shared = createRecorder(own);
+  const lines = new Map<string, Recorder>();
+  let [dropped, failed] = [0, 0];
+  const giveUpIdle = (): void => {
+    for (const [tenant, line] of lines) {
+      if (!line.idle()) continue;
+      [dropped, failed] = [dropped + line.dropped(), failed + line.failed()];
+      lines.delete(tenant);
+    }
+  };
+  const lineOf = (scope: TenantScope | undefined): Recorder => {
+    if (scope === undefined) return shared;
+    const tenant = tenantIdOf(scope);
+    const open = lines.get(tenant);
+    if (open) return open;
+    if (lines.size >= maxLines) giveUpIdle();
+    if (lines.size >= maxLines) return shared;
+    const line = createRecorder({ ...own, maxWaiting: Math.min(own.maxWaiting ?? 256, 256) });
+    lines.set(tenant, line);
+    return line;
+  };
+  const all = (): Recorder[] => [shared, ...lines.values()];
+  return {
+    later: (scope, type, subject, data) => lineOf(scope).later(scope, type, subject, data),
+    settled: async (limitMs) => (await Promise.all(all().map((line) => line.settled(limitMs)))).every(Boolean),
+    dropped: () => all().reduce((sum, line) => sum + line.dropped(), dropped),
+    failed: () => all().reduce((sum, line) => sum + line.failed(), failed),
+    idle: () => all().every((line) => line.idle()),
   };
 }

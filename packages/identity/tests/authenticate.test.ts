@@ -51,6 +51,15 @@ describe('who a token signs in', () => {
     await rejectsWith(f.authenticate(f.bank, bearer(staffToken({ groups: ['risk-team'] }))), 'forbidden', 'subject_disabled');
   });
 
+  it('a caller that limits failures asks for no record, and gets the same refusal', async () => {
+    const f = await setup();
+    const forged = () => bearer(`${customers.mint().slice(0, -8)}AAAAAAAA`);
+    await rejectsWith(f.authenticate(f.bank, forged(), { unrecorded: true }), 'unauthenticated');
+    assert.equal(f.ledger.entries.length, 0);
+    await rejectsWith(f.authenticate(f.bank, forged()), 'unauthenticated');
+    assert.equal(f.ledger.entries.length, 1);
+  });
+
   it('platform staff: marked as such, with platform roles no tenant issuer can give', async () => {
     const f = await setup();
     const who = await f.authenticate(f.hotel, bearer(operators.mint({ iss: PLATFORM_ISSUER, sub: 'op-omar', tid: HOTEL, roles: ['ops', 'admin'] })));

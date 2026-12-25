@@ -3,12 +3,12 @@
  * `createIdentity` gives the kernel's `IdentityPort` and the administration around it: API keys,
  * token issuers, host names, role assignments, agent identities and token exchange settings.
  */
-import { bindTenantContext, type Clock, type CryptoRegistry, type IdentityPort, type MacKey, type TenantHint } from '@ameen/kernel';
+import { bindTenantContext, type Clock, type CryptoRegistry, type IdentityPort, type InboundCredential, type MacKey, type Principal, type TenantHint, type TenantScope } from '@ameen/kernel';
 import { createAgents, type Agents } from './agents.js';
 import { createApiKeys, type ApiKeys } from './api-keys.js';
-import { authenticate, createAccess, type Access, type Context } from './authenticate.js';
+import { authenticate, createAccess, type Access, type AuthenticateOptions, type Context } from './authenticate.js';
 import { createOutside, type IdentityDeps } from './common.js';
-import { createRecorder, type Wait } from './recorder.js';
+import { createRecorderLines, type Wait } from './recorder.js';
 import { createExchanges, type Exchanges, type TokenExchangePort } from './exchange.js';
 import { createHosts, type Hosts } from './hosts.js';
 import { checkPlatformIssuers, createIssuers, type Issuers } from './issuers.js';
@@ -35,6 +35,7 @@ export interface IdentityOptions extends Pick<IdentityDeps, 'storage' | 'platfor
 }
 
 export interface Identity extends IdentityPort {
+  authenticate(scope: TenantScope, credential: InboundCredential, options?: AuthenticateOptions): Promise<Principal>;
   readonly apiKeys: ApiKeys;
   readonly issuers: Issuers;
   readonly hosts: Hosts;
@@ -67,7 +68,7 @@ export function createIdentity(options: IdentityOptions): Identity {
     const configs = subject.id.startsWith('platform:') ? [...platformIssuers.values()] : await issuers.list(scope);
     return configs.filter((config) => config.subjectKind === subject.kind).flatMap((config) => Object.values(config.roleMap ?? {}));
   });
-  const recorder = createRecorder({
+  const recorder = createRecorderLines({
     clock: options.clock,
     ...(options.wait ? { wait: options.wait } : {}),
     write: (scope, entry) => (scope === undefined ? outside((platform) => deps.ledger.appendPlatform(platform, entry)) : deps.ledger.append(scope, entry)),
@@ -80,7 +81,7 @@ export function createIdentity(options: IdentityOptions): Identity {
   const context: Context = { deps, outside, keys, issuers, hosts, roles, recorder, tokens: { keys: keySource, clock: options.clock, crypto: options.crypto } };
   return {
     resolveTenant: bindTenantContext((hint: TenantHint) => resolveTenant(context, hint)),
-    authenticate: (scope, credential) => authenticate(context, scope, credential),
+    authenticate: (scope, credential, authenticateOptions) => authenticate(context, scope, credential, authenticateOptions),
     authorize: (scope, principal, permission) => roles.authorize(scope, principal, permission),
     exchangeCustomerToken: (scope, principal, audience) => exchanges.exchange(scope, principal, audience),
     apiKeys: { issue: keys.issue, revoke: keys.revoke, rotate: keys.rotate, list: keys.list, get: keys.get },
@@ -97,13 +98,13 @@ export function createIdentity(options: IdentityOptions): Identity {
 }
 
 export { parseApiKey, KEY_PREFIX, type ApiKeyInfo, type ApiKeys, type IssuedApiKey, type IssueInput } from './api-keys.js';
-export type { Access, AccessSettings } from './authenticate.js';
+export type { Access, AccessSettings, AuthenticateOptions } from './authenticate.js';
 export type { AgentIdentity, Agents } from './agents.js';
 export type { ExchangeSetting, Exchanges, TokenExchangePort, TokenExchangeRequest } from './exchange.js';
 export { normaliseHost, type Hosts } from './hosts.js';
 export { checkIssuerConfig, SUBJECT_KINDS, type IssuerConfig, type SubjectKind } from './issuer-config.js';
 export type { Issuers } from './issuers.js';
-export type { Wait } from './recorder.js';
+export { createRecorderLines, type Recorder, type RecorderLinesOptions, type Wait } from './recorder.js';
 export { createFetchKeySetFetcher, createKeySource, type KeySetFetcher, type KeySource, type KeySourceOptions } from './jwks.js';
 export { decodeToken, MAX_TOKEN_CHARS } from './jwt.js';
 export { PERMISSIONS, ROLES, isPermission, permissionsOf, scopeAllows, type Permission, type RoleAssignment, type RoleDef, type Roles } from './roles.js';

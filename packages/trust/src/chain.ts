@@ -32,6 +32,7 @@ import {
   type UnhashedRecord,
 } from './format.js';
 import type { LedgerSigner } from './signer.js';
+import { LOOK_EVERY, Turn, type TurnClaim } from './turns.js';
 
 /**
  * The last checkpoint record a ledger is known to have had, kept beside the stream: its sequence
@@ -52,6 +53,8 @@ export interface ChainLog {
   readWitness(): Promise<Witness | undefined>;
   /** Remembers a later checkpoint. It never replaces a witness by an earlier one, whoever writes last. */
   raiseWitness(witness: Witness): Promise<void>;
+  /** Lets writers on several nodes take turns. Absent: only the retries of `write`. */
+  readonly turn?: TurnClaim;
 }
 
 export interface Target {
@@ -135,6 +138,8 @@ export class ChainWriter {
   /** The furthest end of each ledger this process has seen. Kept when a cached head is dropped: a ledger never ends before it. */
   readonly #seen = new Map<string, Position>();
   readonly #queues = new Map<string, Promise<unknown>>();
+  /** Appends in a row that no other writer got in between, per ledger. */
+  readonly #streaks = new Map<string, number>();
   #unreported = 0;
 
   constructor(settings: ChainSettings) {
@@ -286,13 +291,25 @@ export class ChainWriter {
    * preceded by a checkpoint, in the same append; when the signer cannot make one, nothing is written.
    */
   async write(target: Target, steps: readonly Step[], options: { readonly guard?: boolean } = {}): Promise<LedgerRecord[]> {
+    const turn = new Turn(target.log.turn, this.#settings.pause);
+    const streak = (this.#streaks.get(target.ledger) ?? 0) + 1;
+    if (streak % LOOK_EVERY === 0) await turn.makeWay();
+    this.#streaks.set(target.ledger, streak);
+    try {
+      return await this.#attempt(target, steps, options.guard === true, turn);
+    } finally {
+      await turn.over();
+    }
+  }
+
+  async #attempt(target: Target, steps: readonly Step[], guard: boolean, turn: Turn): Promise<LedgerRecord[]> {
     const { ledger, log } = target;
     const { maxUnsigned, onCheckpointFailure, pause } = this.#settings;
-    for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
+    for (let attempt = 0; attempt < turn.attempts(MAX_ATTEMPTS); attempt += 1) {
       // Writers that collide do not all come back at the same moment.
       if (attempt > 0) await pause(attempt);
       const head = await this.head(target);
-      const forced = options.guard === true && maxUnsigned > 0 && head.sinceCheckpoint + steps.length > maxUnsigned;
+      const forced = guard && maxUnsigned > 0 && head.sinceCheckpoint + steps.length > maxUnsigned;
       const records = await this.#link(ledger, head, steps, forced);
       const end = records.at(-1);
       if (!end) return [];
@@ -302,8 +319,10 @@ export class ChainWriter {
       } catch (error) {
         // Whatever happened, what this process believed about the end is no longer safe to build on.
         this.#heads.delete(ledger);
-        if (isPlatformError(error) && error.code === ErrorCodes.CONFLICT) continue;
-        throw error;
+        if (!isPlatformError(error) || error.code !== ErrorCodes.CONFLICT) throw error;
+        this.#streaks.delete(ledger);
+        await turn.lost();
+        continue;
       }
       const lastCheckpoint = records.findLast((record) => record.kind === 'checkpoint');
       const sinceCheckpoint = lastCheckpoint ? end.sequence - lastCheckpoint.sequence : head.sinceCheckpoint + records.length;

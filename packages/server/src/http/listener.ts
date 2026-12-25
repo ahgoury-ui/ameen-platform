@@ -1,0 +1,194 @@
+/** Every request comes through here: which endpoint it is for, what happens around it, and how it is answered when it fails. */
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { WebChannel } from '@ameen/channels';
+import { ErrorCodes, toPlatformError, withTenant, type IdGenerator } from '@ameen/kernel';
+import { errorFields, type Log } from '../log.js';
+import type { Api } from './api.js';
+import type { Assets } from './assets.js';
+import { readJson } from './body.js';
+import type { Arrival, Entrance, Visit } from './enter.js';
+import { HttpError, isFault, sendError, sendJson, type Headers } from './reply.js';
+import type { Streams } from './stream.js';
+
+export interface ListenerOptions {
+  readonly entrance: Entrance;
+  readonly api: Api;
+  readonly assets: Assets;
+  readonly streams: Streams;
+  readonly channel: WebChannel;
+  readonly openapi: string;
+  readonly ids: IdGenerator;
+  readonly log: Log;
+  readonly ready: () => Promise<boolean>;
+  /** Requests that may be under way at once. */
+  readonly maxInFlight: number;
+  /** Of these, the most that one tenant may have. */
+  readonly maxPerTenant: number;
+  /** How long a body may take to arrive. Default 10 seconds. */
+  readonly bodyMs?: number;
+}
+
+export interface Listener {
+  handle(request: IncomingMessage, response: ServerResponse): void;
+  /** From now on `/readyz` says no. Requests are still served, because whoever sends them has not noticed yet. */
+  announceStop(): void;
+  /** From now on no new request is served; `/readyz` and `/livez` still answer. */
+  stopAccepting(): void;
+  /** Resolves when every request that is under way has been answered. */
+  idle(): Promise<void>;
+  inFlight(): number;
+}
+
+type Endpoint = (visit: Visit, request: IncomingMessage, response: ServerResponse, url: URL) => Promise<void>;
+
+/** The endpoints by method and path. `openapi.json` describes exactly these; a test compares the two. */
+export const ENDPOINTS = Object.freeze(['POST /v1/chat', 'POST /v1/chat/stream', 'POST /v1/chat/confirm', 'POST /v1/disclosure', 'GET /v1/consent', 'POST /v1/consent'] as const);
+const PREFLIGHT: Headers = { 'access-control-allow-methods': 'GET, POST', 'access-control-allow-headers': 'authorization, content-type', 'access-control-max-age': '600' };
+const VARY: Headers = { vary: 'Origin' };
+
+const BODY_MS = 10_000;
+
+function endpointsOf({ api, streams, channel, log, bodyMs = BODY_MS }: ListenerOptions): Readonly<Record<(typeof ENDPOINTS)[number], Endpoint>> {
+  const json = (run: (visit: Visit, body: unknown) => Promise<unknown>): Endpoint => async (visit, request, response) => {
+    const body = await readJson(request, visit.limits.requestBytes, bodyMs);
+    sendJson(response, 200, await run(visit, body), { ...visit.cors, ...VARY });
+  };
+  return {
+    'POST /v1/chat': json(api.chat),
+    'POST /v1/chat/confirm': json(api.confirm),
+    'POST /v1/disclosure': json(api.disclosure),
+    'POST /v1/consent': json(api.consentChange),
+    'GET /v1/consent': async (visit, _request, response, url) => sendJson(response, 200, await api.consentStatus(visit, url.searchParams), { ...visit.cors, ...VARY }),
+    'POST /v1/chat/stream': async (visit, request, response) => {
+      const events = await api.stream(visit, await readJson(request, visit.limits.requestBytes, bodyMs));
+      await streams.send(response, { channel, scope: visit.scope, events, headers: { ...visit.cors, ...VARY }, onError: (error) => log('error', 'http.stream.failed', errorFields(error)) });
+    },
+  };
+}
+
+class Requests implements Listener {
+  readonly #options: ListenerOptions;
+  readonly #endpoints: ReturnType<typeof endpointsOf>;
+  #accepting = true;
+  #ready = true;
+  #running = 0;
+  /** Requests under way, by tenant. A tenant without any is not in it. */
+  readonly #perTenant = new Map<string, number>();
+  #waiters: (() => void)[] = [];
+
+  constructor(options: ListenerOptions) {
+    this.#options = options;
+    this.#endpoints = endpointsOf(options);
+  }
+
+  handle(request: IncomingMessage, response: ServerResponse): void {
+    // What goes wrong on a connection that is gone concerns nobody any more.
+    request.on('error', () => undefined);
+    response.on('error', () => undefined);
+    const requestId = this.#options.ids.next('request');
+    const url = URL.canParse(request.url ?? '', 'http://host') && (request.url ?? '').startsWith('/') && !(request.url ?? '').startsWith('//') ? new URL(request.url ?? '', 'http://host') : undefined;
+    if (!url) return sendError(response, new HttpError(ErrorCodes.VALIDATION_FAILED, 400, 'bad_target'), requestId);
+    if (this.#open(request, response, url)) return;
+    this.#running += 1;
+    void this.#serve(request, response, url, requestId).catch(() => void response.destroy()).finally(() => {
+      this.#running -= 1;
+      if (this.#running === 0) for (const done of this.#waiters.splice(0)) done();
+    });
+  }
+
+  /** What needs no tenant and is not counted: health, the description of the API and the widget's files. */
+  #open(request: IncomingMessage, response: ServerResponse, url: URL): boolean {
+    const { assets, openapi, ready } = this.#options;
+    if (request.method !== 'GET') return false;
+    if (url.pathname === '/livez') return sendJson(response, 200, { status: 'alive' }), true;
+    if (url.pathname === '/readyz') {
+      void (this.#ready ? ready().catch(() => false) : Promise.resolve(false)).then((isReady) => sendJson(response, isReady ? 200 : 503, { status: isReady ? 'ready' : 'not_ready' }));
+      return true;
+    }
+    if (url.pathname === '/openapi.json') {
+      response.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'x-content-type-options': 'nosniff', 'cache-control': 'public, max-age=300', 'content-length': String(Buffer.byteLength(openapi)) });
+      response.end(openapi);
+      return true;
+    }
+    return assets.serve(url.pathname, response);
+  }
+
+  async #serve(request: IncomingMessage, response: ServerResponse, url: URL, requestId: string): Promise<void> {
+    const { log } = this.#options;
+    const started = performance.now();
+    let arrival: Arrival | undefined;
+    let outcome = 'ok';
+    try {
+      if (!this.#accepting) throw new HttpError(ErrorCodes.UNAVAILABLE, 503, 'stopping', 1);
+      if (this.#running > this.#options.maxInFlight) throw new HttpError(ErrorCodes.UNAVAILABLE, 503, 'busy', 1);
+      await this.#route(request, response, url, (known) => (arrival = known));
+    } catch (error) {
+      outcome = toPlatformError(error).code;
+      if (isFault(error)) log('error', 'http.request.failed', { requestId, ...errorFields(error) });
+      // A body that was not read to its end leaves the connection in no state to be used again.
+      const close: Headers = request.complete && this.#accepting ? {} : { connection: 'close' };
+      sendError(response, error, requestId, { ...arrival?.cors, ...VARY, ...close });
+    }
+    log('debug', 'http.request', { requestId, route: `${request.method ?? ''} ${this.#knows(url) ? url.pathname : 'other'}`, outcome, tenant: arrival?.tenant.id, ms: Math.round(performance.now() - started) });
+  }
+
+  #knows(url: URL): boolean {
+    return url.pathname === '/widget' || ENDPOINTS.some((endpoint) => endpoint.endsWith(` ${url.pathname}`));
+  }
+
+  async #route(request: IncomingMessage, response: ServerResponse, url: URL, onArrival: (arrival: Arrival) => void): Promise<void> {
+    const { entrance, assets } = this.#options;
+    const method = request.method ?? '';
+    const arrival = await entrance.arrive(request);
+    onArrival(arrival);
+    if (!this.#knows(url)) throw new HttpError(ErrorCodes.NOT_FOUND, 404, 'no_such_endpoint');
+    if (method === 'GET' && url.pathname === '/widget') return assets.page(response, arrival.settings.origins);
+    if (method === 'OPTIONS') {
+      response.writeHead(204, { ...arrival.cors, ...PREFLIGHT, ...VARY });
+      response.end();
+      return undefined;
+    }
+    const endpoint = Object.hasOwn(this.#endpoints, `${method} ${url.pathname}`) ? this.#endpoints[`${method} ${url.pathname}` as (typeof ENDPOINTS)[number]] : undefined;
+    if (!endpoint) throw new HttpError(ErrorCodes.VALIDATION_FAILED, 405, 'method_not_allowed');
+    return this.#withPlace(arrival.tenant.id, async () => {
+      const visit = await entrance.admit(request, arrival);
+      return withTenant(arrival.tenant, () => endpoint(visit, request, response, url));
+    });
+  }
+
+  /** One of the places a tenant has. When all are taken it waits outside, and the places of others stay free. */
+  async #withPlace(tenant: string, serve: () => Promise<void>): Promise<void> {
+    const taken = this.#perTenant.get(tenant) ?? 0;
+    if (taken >= this.#options.maxPerTenant) throw new HttpError(ErrorCodes.UNAVAILABLE, 503, 'tenant_busy', 1);
+    this.#perTenant.set(tenant, taken + 1);
+    try {
+      await serve();
+    } finally {
+      const left = (this.#perTenant.get(tenant) ?? 1) - 1;
+      if (left > 0) this.#perTenant.set(tenant, left);
+      else this.#perTenant.delete(tenant);
+    }
+  }
+
+  announceStop(): void {
+    this.#ready = false;
+  }
+
+  stopAccepting(): void {
+    this.#ready = false;
+    this.#accepting = false;
+  }
+
+  async idle(): Promise<void> {
+    if (this.#running > 0) await new Promise<void>((resolve) => void this.#waiters.push(resolve));
+  }
+
+  inFlight(): number {
+    return this.#running;
+  }
+}
+
+export function createListener(options: ListenerOptions): Listener {
+  return new Requests(options);
+}
+

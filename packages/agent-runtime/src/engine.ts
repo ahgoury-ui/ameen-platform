@@ -9,9 +9,9 @@ import {
   type ErrorCode, type JsonObject, type Tenant, type TenantScope, type TurnEvent, type TurnRequest, type TurnResponse, type TurnRunnerPort, type TurnTrace, type TurnTracePort,
 } from '@ameen/kernel';
 import { fixedEnding, traceData, type Fixed } from './context.js';
-import { withNotices } from './ending.js';
+import { onRecord, withNotices } from './ending.js';
 import { takeIn, type Findings } from './intake.js';
-import { TurnLost, abandon, openJournal, receivedOf, turnStream, type Journal } from './journal.js';
+import { TurnLost, abandon, neverBegins, openJournal, receivedOf, turnStream, type Journal } from './journal.js';
 import { say } from './messages.js';
 import { Ends, type Work } from './outcome.js';
 import { closed } from './question.js';
@@ -153,9 +153,13 @@ class Engine implements AgentRuntime {
           const earlier = await this.#resultOf(scope, tenant, session, owner);
           // The answer of the earlier delivery reaches the customer here: it is not told once more with the next.
           if (earlier) return (await session.delivered(owner), earlier);
-          // The earlier delivery left no record and holds nothing: its node stopped before the turn began. This delivery is the turn.
           const began = (await receivedOf(this.#options.storage.events, scope, owner)) !== undefined || (await session.read()).record.active?.turnId === owner;
-          if (began || !(await session.moveKey(request.idempotencyKey, owner, turnId))) return await this.#refusal(scope, request, turnId, startedAt, 'busy', { status: 'failed', text: say('busy', locale), code: ErrorCodes.UNAVAILABLE });
+          // It may have ended since it was last looked for: then its record was cut down, and its answer, which is kept before that, is there.
+          const ended = began ? undefined : await session.result(owner);
+          if (ended) return (await session.delivered(owner), ended.response);
+          // It left no record and holds nothing: its node stopped before the turn began, or is slow. Its record is closed first, so that it cannot begin later. Then this delivery is the turn.
+          const closedFirst = !began && (await neverBegins(this.#options.storage.events, scope, owner, this.#holder));
+          if (!closedFirst || !(await session.moveKey(request.idempotencyKey, owner, turnId))) return await this.#refusal(scope, request, turnId, startedAt, 'busy', { status: 'failed', text: say('busy', locale), code: ErrorCodes.UNAVAILABLE });
         }
       }
       const record = await this.#take(scope, tenant, session, turnId);
@@ -236,7 +240,11 @@ class Engine implements AgentRuntime {
     const { scope, request, turnId, session } = work;
     const log = this.#options.storage.events;
     const first = { request: storedRequest(request), findings: { ...work.findings }, startedAt: work.startedAt, sessionKey: session.key, ...(work.sawLast === undefined ? {} : { sawLast: work.sawLast }) };
-    const { journal, completed } = await openJournal(log, scope, turnId, again ? { resume: this.#holder } : { first });
+    const { journal, completed } = await openJournal(log, scope, turnId, again ? { resume: this.#holder } : { first }).catch(async (error: unknown) => {
+      // Its record was closed before it began: it did nothing, and gives the session back as it was.
+      if (error instanceof TurnLost && !again) await session.release(turnId, work.record.dialogue);
+      throw error;
+    });
     const kept = completed ? await session.result(turnId) : undefined;
     if (kept) return this.#unread(work, journal, kept, (completed?.['trace'] as unknown as TurnTrace | undefined)?.resumed === 0);
     try {
@@ -274,7 +282,8 @@ class Engine implements AgentRuntime {
     // The answer of a turn that was taken up again is kept for the next answer of the session. Every other answer begins with what was kept.
     const earlier = again ? [] : (record.notices ?? []);
     const whole = withNotices(ending, earlier, ending.response.locale);
-    await session.keepResult(turnId, { response: whole.response, dialogue, ...(unseen ? { unseen: withNotices(unseen, earlier, ending.response.locale).response } : {}) });
+    const response = onRecord(whole.response);
+    await session.keepResult(turnId, { response, dialogue, ...(unseen ? { unseen: onRecord(withNotices(unseen, earlier, ending.response.locale).response) } : {}) });
     await journal.complete(traceData(whole.trace, request.sessionId));
     const { text, receiptIds } = ending.response;
     // Giving the session back is what ends the turn the ordinary way: only then is its question open.
@@ -292,9 +301,9 @@ class Engine implements AgentRuntime {
     await log.trim(scope, turnStream(turnId), (await log.bounds(scope, turnStream(turnId))).last).catch(() => undefined);
     // Counting never changes how a turn ends.
     try {
-      this.#options.telemetry?.counter?.('runtime.turns', 1, { status: whole.response.status, strategy: whole.trace.strategy });
+      this.#options.telemetry?.counter?.('runtime.turns', 1, { status: response.status, strategy: whole.trace.strategy });
     } catch { /* not counted */ }
-    return whole.response;
+    return response;
   }
 }
 

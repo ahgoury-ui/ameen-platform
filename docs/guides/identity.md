@@ -20,7 +20,7 @@ const identity = createIdentity({
 
 Call it outside any tenant's flow. `identity.resolveTenant`, `authenticate`, `authorize` and `exchangeCustomerToken` are the kernel port; `apiKeys`, `issuers`, `hosts`, `roles`, `agents`, `exchanges` and `access` are administration, each taking a tenant scope and the `Principal` who acts (`by`). Each checks that principal's permission itself and records a refusal: `keys.manage`, `roles.manage`, `identity.manage`, `actions.manage` (agents), `tenant.manage` (anonymous access, releasing a host), and `platform.tenants.manage` (binding a host, entering a new issuer name).
 
-Records of refused, unauthenticated requests are written after the answer, one at a time, with the time of the refusal. `await identity.settled(limitMs)` at shutdown waits for them and says whether all were written. More than 1024 waiting are dropped; the ledger then gets an `identity.records.dropped` entry with their number and period, at once and then after every 16 records while more are being dropped. One line serves all tenants: a tenant whose ledger does not answer delays the refusal records of the others (not their requests). `identity.droppedRecords()` and `identity.failedRecords()` are for metrics.
+Records of refused, unauthenticated requests are written after the answer, one at a time, with the time of the refusal. `await identity.settled(limitMs)` at shutdown waits for them and says whether all were written. Each tenant has its own line, at most 32 of them, and tenants beyond that share one; more than 256 waiting in a line are dropped. The ledger then gets an `identity.records.dropped` entry with their number and period, at once and then after every 16 records while more are being dropped. A tenant whose ledger does not answer delays its own records only (decision 0051). `identity.droppedRecords()` and `identity.failedRecords()` are for metrics.
 
 ## A request, step by step
 
@@ -37,7 +37,7 @@ await identity.authorize(scope, principal, 'config.propose');          // or 'ac
 | `{ kind: 'bearer', token }` | the tenant of the token's issuer, or the tenant a platform issuer's claim names (a platform token that names no tenant is refused everywhere) | what the issuer signs in: `staff`, `customer`, `external_agent` or `service` |
 | `{ kind: 'none' }` | the tenant the host is bound to | refused, unless the tenant set `access.anonymousCustomers`; then an anonymous customer |
 
-An invalid credential is `unauthenticated` and nothing else is tried. No credential and no bound host is `tenant_missing`. A valid credential at another tenant's host is `tenant_scope_violation`. A tenant that is not `active` does not resolve. All refusals look alike to the caller; the reason is in the ledger entry (`identity.tenant.refused`, `identity.authentication.refused`, `identity.access.denied`).
+An invalid credential is `unauthenticated` and nothing else is tried. No credential and no bound host is `tenant_missing`. A valid credential at another tenant's host is `tenant_scope_violation`. A tenant that is not `active` does not resolve. All refusals look alike to the caller; the reason is in the ledger entry (`identity.tenant.refused`, `identity.authentication.refused`, `identity.access.denied`). `authenticate(scope, credential, { unrecorded: true })` refuses in the same way without an entry; it is for a caller that limits failures and has already recorded that the limit was reached, as the server does.
 
 ## API keys
 
@@ -97,7 +97,7 @@ An agent acts through its scopes only and never holds a role permission.
 
 ## Customer token exchange
 
-`identity.exchangeCustomerToken(scope, principal, audience)` returns a short-lived `DelegatedCredential` when the principal is the customer (or the customer's external agent), still carries its token, and the tenant configured an exchange for that audience with `identity.exchanges.configure(scope, { audience, exchanger: 'main', settings, by })`. In every other case it is `credential_missing`. The adapter that talks to a token service implements `TokenExchangePort`; none ships yet.
+`identity.exchangeCustomerToken(scope, principal, audience)` returns a short-lived `DelegatedCredential` when the principal is the customer (or the customer's external agent), still carries its token, and the tenant configured an exchange for that audience with `identity.exchanges.configure(scope, { audience, exchanger: 'main', settings, by })`. In every other case it is `credential_missing`. The adapter that talks to a token service is `createTokenExchanger` of the action gateway; the server registers it as `token-service`, and the setting `service` names one of the operator's token services ([server guide](server.md)).
 
 ## Host names
 

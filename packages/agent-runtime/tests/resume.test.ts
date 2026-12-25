@@ -1,7 +1,7 @@
 /** The record of a turn, and what a node that takes a turn up does with it. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { tenantScope, type ActionOutcome, type EventLog } from '@ameen/kernel';
+import { ErrorCodes, PlatformError, tenantScope, type ActionOutcome, type EventLog } from '@ameen/kernel';
 import { TurnDiverged, TurnLost, openJournal } from '../src/journal.js';
 import { audits, harness, memoryStorage, type HarnessOptions } from './harness.js';
 
@@ -117,4 +117,78 @@ test('what a turn read is not kept past its end: its record holds how it was han
   assert.equal(JSON.stringify(h.ledger).includes('ab-1001'), false);
   assert.equal(audits(h, 'runtime.turn.completed').length, 1);
   assert.deepEqual(h.storage.jobsQueued.map((job) => job['turnId']), [told.response.turnId]);
+});
+
+test('a message sent again just when its turn ends gets that answer, and is not run as a second turn', async () => {
+  let answer = (): void => undefined;
+  let asked = (): void => undefined;
+  const [answered, reached] = [new Promise<void>((resolve) => (answer = resolve)), new Promise<void>((resolve) => (asked = resolve))];
+  const h = harness({ outcome: async (_request, first) => (asked(), await answered, first()) });
+  const say = 'where is order ab-1001';
+  const running = h.tell(say, { idempotencyKey: 'm-1' });
+  await reached;
+  // The second delivery looks for the last time while the turn still runs. The turn ends, and its record is cut down, before it looks at the record.
+  const second = await h.tell(say, { idempotencyKey: 'm-1' }, h.node({ nodeId: 'node-2', limits: { busyRetries: 0 }, wait: async () => (answer(), void (await running)) }));
+  const first = await running;
+  assert.equal(first.response.status, 'answered');
+  assert.equal(second.response.turnId, first.response.turnId);
+  assert.equal(second.response.text, first.response.text);
+  assert.equal(h.requests.length, 1, 'nothing is done a second time');
+});
+
+test('a delivery that was too slow to begin does not run after a later delivery of the same message did', async () => {
+  let answer = (): void => undefined;
+  let asked = (): void => undefined;
+  const [answered, reached] = [new Promise<void>((resolve) => (answer = resolve)), new Promise<void>((resolve) => (asked = resolve))];
+  const h = harness({ outcome: async (_request, first) => (asked(), await answered, first()) });
+  const before = h.tell('where is order ab-1001');
+  await reached;
+  // The first delivery has its key and waits for the session. While it waits the turn before it ends, and the second delivery is served whole.
+  const say = 'where is order ab-1002';
+  const later: Awaited<ReturnType<typeof h.tell>>[] = [];
+  const slow = h.node({ nodeId: 'node-2', wait: async () => {
+    if (later.length > 0) return;
+    answer();
+    await before;
+    later.push(await h.tell(say, { idempotencyKey: 'm-1' }, h.node({ nodeId: 'node-3', limits: { busyRetries: 0 }, wait: async () => undefined })));
+  } });
+  const first = await h.tell(say, { idempotencyKey: 'm-1' }, slow);
+  assert.equal(later[0]?.response.status, 'answered');
+  assert.equal(h.requests.length, 2, 'one for the turn before, one for this message');
+  assert.equal(first.response.status, 'failed');
+  assert.deepEqual([first.response.error?.code, first.response.error?.retryable], ['unavailable', true], 'nothing is on record for it: asking again helps');
+  // Sent again it gets the one answer, and the session is free at once: the slow delivery gave it back.
+  assert.equal((await h.tell(say, { idempotencyKey: 'm-1' })).response.turnId, later[0]?.response.turnId);
+  assert.equal((await h.tell('where is order ab-1003', {}, h.node({ nodeId: 'node-4', limits: { busyRetries: 0 } }))).response.status, 'answered');
+  assert.equal(h.requests.length, 3);
+});
+
+test('a key is taken over also when the delivery that closed the slow one stopped before it had the key', async () => {
+  const h = harness();
+  const say = 'where is order ab-1001';
+  // The first delivery stops after its key; the second after it closed the record of the first.
+  h.storage.failAt = h.storage.writes + 2;
+  assert.equal((await h.tell(say, { idempotencyKey: 'm-1' })).response.status, 'failed');
+  h.storage.failAt = h.storage.writes + 2;
+  const quick = { limits: { busyRetries: 0 }, wait: async () => undefined };
+  assert.equal((await h.tell(say, { idempotencyKey: 'm-1' }, h.node({ nodeId: 'node-2', ...quick }))).response.status, 'failed');
+  h.storage.failAt = undefined;
+  assert.equal((await h.tell(say, { idempotencyKey: 'm-1' }, h.node({ nodeId: 'node-3', ...quick }))).response.status, 'answered');
+  assert.equal(h.requests.length, 1);
+});
+
+test('a failed answer that is on record does not say that the same message again would help', async () => {
+  let down = true;
+  const h = harness({ outcome: (_request, first) => {
+    if (down) throw new PlatformError(ErrorCodes.UNAVAILABLE);
+    return first();
+  } });
+  const say = 'where is order ab-1001';
+  const told = [(await h.tell(say, { idempotencyKey: 'm-1' })).response];
+  down = false;
+  told.push((await h.tell(say, { idempotencyKey: 'm-1' })).response);
+  assert.deepEqual(told.map(({ status, error }) => [status, error?.code, error?.retryable]), [['failed', 'unavailable', false], ['failed', 'unavailable', false]]);
+  assert.equal(told[0]?.turnId, told[1]?.turnId);
+  // Asked as a new message it is served.
+  assert.equal((await h.tell(say, { idempotencyKey: 'm-2' })).response.status, 'answered');
 });

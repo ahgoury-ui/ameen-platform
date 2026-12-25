@@ -1,0 +1,75 @@
+/**
+ * What nobody would otherwise hear of: refusals for damage that could not be reported, records that
+ * were dropped, checkpoints that failed. The counters are looked at all the time, and a counter
+ * that rose is an alert in the log. The same round keeps the deployment's switch current.
+ */
+import type { Modules } from './modules.js';
+import type { Log } from './log.js';
+import type { Refusals } from './refusals.js';
+
+export interface Counters {
+  /** Refusals for a damaged ledger whose report was lost. Above 0: damage was found and its record is missing. */
+  readonly unreportedLedgerRefusals: number;
+  readonly damagedLedgers: number;
+  readonly failedCheckpoints: number;
+  /** Records of refused sign-ins that were dropped or not written, by the identity module. */
+  readonly identityRecordsDropped: number;
+  readonly identityRecordsFailed: number;
+  /** The same for requests the server refused itself. */
+  readonly serverRecordsDropped: number;
+  readonly serverRecordsFailed: number;
+  readonly serverRefusalsUnrecorded: number;
+}
+
+export function countersOf({ trust, identity, refusals: recorder, failures }: Pick<Modules, 'trust' | 'identity' | 'refusals' | 'failures'>, refusals: Refusals): Counters {
+  return {
+    unreportedLedgerRefusals: trust.ledger.unreportedRefusals(),
+    damagedLedgers: failures.damagedLedgers,
+    failedCheckpoints: failures.checkpoints,
+    identityRecordsDropped: identity.droppedRecords(),
+    identityRecordsFailed: identity.failedRecords(),
+    serverRecordsDropped: recorder.dropped(),
+    serverRecordsFailed: recorder.failed(),
+    serverRefusalsUnrecorded: refusals.unrecorded(),
+  };
+}
+
+export interface Monitor {
+  start(): void;
+  stop(): Promise<void>;
+  /** One round: reads the switch and raises an alert for each counter that rose. */
+  look(): Promise<void>;
+}
+
+export function createMonitor(options: { readonly counters: () => Counters; readonly refresh: () => Promise<unknown>; readonly log: Log; readonly everyMs?: number }): Monitor {
+  const { counters, refresh, log, everyMs = 1000 } = options;
+  let told: Counters | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let looking: Promise<void> = Promise.resolve();
+  let stopped = false;
+  const look = async (): Promise<void> => {
+    await refresh();
+    const now = counters();
+    for (const [name, value] of Object.entries(now) as [keyof Counters, number][]) {
+      const before = told?.[name] ?? 0;
+      if (value > before) log('error', 'server.alert', { counter: name, total: value, since: value - before });
+    }
+    told = now;
+  };
+  const next = (): void => {
+    if (stopped) return;
+    timer = setTimeout(() => {
+      looking = look().catch(() => undefined).finally(next);
+    }, everyMs);
+    timer.unref();
+  };
+  return {
+    look,
+    start: next,
+    async stop() {
+      stopped = true;
+      clearTimeout(timer);
+      await looking;
+    },
+  };
+}

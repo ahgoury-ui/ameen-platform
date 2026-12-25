@@ -1,0 +1,14 @@
+{
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": ".",
+    "outDir": "../../../dist/widget-tests",
+    "lib": ["ES2024", "DOM", "DOM.Iterable"],
+    "emitDeclarationOnly": true,
+    "declarationMap": false,
+    "sourceMap": false,
+    "tsBuildInfoFile": "../../../dist/widget-tests/.tsbuildinfo"
+  },
+  "include": ["**/*.ts"],
+  "references": [{ "path": ".." }]
+}

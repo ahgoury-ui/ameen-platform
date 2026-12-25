@@ -65,6 +65,8 @@ The application must connect as `ameen_service`. A superuser, a role with `BYPAS
 
 Row-level security is enabled and forced on every tenant table. Its policy compares `tenant_id` with `app.tenant_id`, which the adapter sets for one transaction only, so a pooled connection carries nothing to its next user. Without the setting nothing is visible and writes are refused. A new tenant table needs `tenant_id` first in its primary key and present in every index, both `ALTER TABLE ... ROW LEVEL SECURITY` statements, the `tenant_isolation` policy and its grants; a test reads the catalogue and fails otherwise.
 
+The client does not wait for ever either: a statement without an answer two seconds after the server's own limit fails with `unavailable`, and its connection is closed and not used again. The connection of the migrator has no such bound, because building an index may take hours; an operator watches it.
+
 A connection pooler in transaction mode works for statements, but does not deliver notifications: changes then arrive with the 15-second safety look. Point the store at the database directly.
 
 ## Migrations

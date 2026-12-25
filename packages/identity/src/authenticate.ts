@@ -167,7 +167,12 @@ async function anonymous(context: Context, scope: TenantScope): Promise<Principa
   return Object.freeze({ kind: 'customer', id: ANONYMOUS, tenantId: tenantIdOf(scope), authLevel: 'anonymous', roles: Object.freeze([]), scopes: Object.freeze([]), authenticatedAt: iso(context.deps.clock.now()) });
 }
 
-export async function authenticate(context: Context, scope: TenantScope, credential: InboundCredential): Promise<Principal> {
+export interface AuthenticateOptions {
+  /** Writes no record of a refusal: for a caller that limits failures and has recorded that the limit was reached. */
+  readonly unrecorded?: boolean;
+}
+
+export async function authenticate(context: Context, scope: TenantScope, credential: InboundCredential, options: AuthenticateOptions = {}): Promise<Principal> {
   tenantIdOf(scope);
   const kind = credential?.kind;
   try {
@@ -177,7 +182,7 @@ export async function authenticate(context: Context, scope: TenantScope, credent
     throw unauthenticated('credential_unreadable');
   } catch (error) {
     const refusal = isPlatformError(error) ? error : unauthenticated('credential_unreadable', undefined, error);
-    await recordRefusal(context.deps, scope, 'identity.authentication.refused', `credential:${typeof kind === 'string' ? kind.slice(0, 16) : 'unknown'}`, { reason: reasonOf(refusal), code: refusal.code });
+    if (options.unrecorded !== true) await recordRefusal(context.deps, scope, 'identity.authentication.refused', `credential:${typeof kind === 'string' ? kind.slice(0, 16) : 'unknown'}`, { reason: reasonOf(refusal), code: refusal.code });
     throw refusal;
   }
 }

@@ -1,0 +1,173 @@
+/**
+ * The way in. Each request passes the same steps in the same order: the address's own limit, the
+ * tenant of the host name, the site that asks, the caller, the limits of the caller and of the
+ * tenant. A step that cannot be done refuses the request. Nothing of a body is read before that.
+ */
+import type { IncomingMessage } from 'node:http';
+import type { Identity } from '@ameen/identity';
+import { ErrorCodes, PlatformError, SecretValue, isPlatformError, isoTimestamp, platformScope, tenantScope, type Clock, type InboundCredential, type IsoTimestamp, type PlatformStoragePort, type Principal, type Tenant, type TenantScope } from '@ameen/kernel';
+import { RESERVED_TENANT } from '../platform-log.js';
+import type { Refusals } from '../refusals.js';
+import { normaliseOrigin, type WebLimits, type WebSettings, type WebSettingsStore } from '../web-settings.js';
+import type { Addresses } from './address.js';
+import { AddressGate, Lines, type RateLimits } from './limits.js';
+import { HttpError, type Headers } from './reply.js';
+
+/** A request whose tenant is known. */
+export interface Arrival {
+  readonly address: string;
+  readonly receivedAt: IsoTimestamp;
+  readonly tenant: Tenant;
+  readonly scope: TenantScope;
+  readonly settings: WebSettings;
+  readonly limits: WebLimits;
+  /** Headers that let the site that asked read the answer. Empty when no site asked, or one that may not. */
+  readonly cors: Headers;
+}
+
+export interface Visit extends Arrival {
+  readonly principal: Principal;
+}
+
+export interface EntranceOptions {
+  readonly addresses: Addresses;
+  readonly identity: Identity;
+  readonly platform: Pick<PlatformStoragePort, 'tenants'>;
+  readonly web: WebSettingsStore;
+  readonly rates: RateLimits;
+  readonly refusals: Refusals;
+  readonly clock: Clock;
+  /** Requests one address may send to one node in a minute, whatever they ask for. */
+  readonly perAddress: number;
+  /** Tokens of one address above its limit of failed sign-ins that may be under check or wait for it. Each holds a place of its tenant. */
+  readonly checksInLine?: number;
+}
+
+export interface Entrance {
+  /** Finds the tenant and checks the site that asks. */
+  arrive(request: IncomingMessage): Promise<Arrival>;
+  /** Signs the caller in and counts the request. */
+  admit(request: IncomingMessage, arrival: Arrival): Promise<Visit>;
+}
+
+const UNKNOWN_PER_MINUTE = 60;
+/** Tokens of an address above its limit of failed sign-ins: how many are checked at once, and how many may wait where nothing else is said. */
+const CHECKED_AT_ONCE = 4;
+const CHECKS_WAITING = 256;
+const KNOWN_HOST_MS = 60_000;
+const MAX_KNOWN_HOSTS = 5000;
+
+function credentialOf(request: IncomingMessage): InboundCredential {
+  const header = request.headers.authorization;
+  if (header === undefined) return { kind: 'none' };
+  const token = /^Bearer ([\x21-\x7e]+)$/i.exec(header)?.[1];
+  if (token === undefined) throw new PlatformError(ErrorCodes.UNAUTHENTICATED, 'server: the authorization header is not a bearer token');
+  return { kind: 'bearer', token: new SecretValue(token) };
+}
+
+class Door implements Entrance {
+  readonly #options: EntranceOptions;
+  readonly #gate: AddressGate;
+  readonly #strangers: AddressGate;
+  readonly #checks: Lines;
+  /** Host names that led to a tenant lately. An address that asked for many unknown names can still use these. */
+  readonly #known = new Map<string, number>();
+
+  constructor(options: EntranceOptions) {
+    this.#options = options;
+    const now = (): number => options.clock.now();
+    this.#checks = new Lines(CHECKED_AT_ONCE, options.checksInLine === undefined ? CHECKS_WAITING : Math.max(1, options.checksInLine - CHECKED_AT_ONCE));
+    this.#gate = new AddressGate({ now, perMinute: options.perAddress });
+    this.#strangers = new AddressGate({ now, perMinute: UNKNOWN_PER_MINUTE });
+  }
+
+  async #tenantAt(host: string | undefined, address: string): Promise<Tenant> {
+    const { identity, platform, clock } = this.#options;
+    const name = (host ?? '').slice(0, 262);
+    const isKnown = (this.#known.get(name) ?? 0) > clock.now();
+    if (!isKnown && this.#strangers.over(address)) throw new HttpError(ErrorCodes.RATE_LIMITED, 429, 'unknown_hosts', 60);
+    try {
+      // Only the host name says whose request this is. A credential must then be one of that tenant.
+      const tenantId = await identity.resolveTenant({ credential: { kind: 'none' }, host: name });
+      const tenant = tenantId === RESERVED_TENANT ? undefined : (await platform.tenants.get(platformScope(), tenantId))?.tenant;
+      if (tenant?.status !== 'active') throw new PlatformError(ErrorCodes.TENANT_MISSING, 'server: the tenant of this host is not in service');
+      if (this.#known.size >= MAX_KNOWN_HOSTS) this.#known.clear();
+      this.#known.set(name, clock.now() + KNOWN_HOST_MS);
+      return tenant;
+    } catch (error) {
+      if (!isPlatformError(error) || error.code === ErrorCodes.UNAVAILABLE) throw error;
+      this.#strangers.hit(address);
+      // The same words for a name nobody has and for a tenant that is not in service.
+      throw new PlatformError(ErrorCodes.TENANT_MISSING, 'server: no tenant is served at this host', { cause: error });
+    }
+  }
+
+  /** Answers to a site the tenant listed, and to the tenant's own host. Any other site is refused, and gets no header that would let it read why. */
+  #corsOf(origin: string, host: string | undefined, settings: WebSettings): Headers | undefined {
+    const known = normaliseOrigin(origin);
+    if (known === undefined) return undefined;
+    const own = host !== undefined && new URL(known).host === host.toLowerCase();
+    return own || settings.origins.includes(known) ? { 'access-control-allow-origin': known, 'cross-origin-resource-policy': 'cross-origin' } : undefined;
+  }
+
+  async arrive(request: IncomingMessage): Promise<Arrival> {
+    const { addresses, clock, web, refusals } = this.#options;
+    const receivedAt = isoTimestamp(clock);
+    const address = addresses.client(request);
+    if (this.#gate.hit(address).over) throw new HttpError(ErrorCodes.RATE_LIMITED, 429, 'address_over_limit', 60);
+    const host = addresses.host(request);
+    const tenant = await this.#tenantAt(host, address);
+    const scope = tenantScope(tenant.id);
+    const settings = await web.get(scope);
+    const { origin } = request.headers;
+    const cors = origin === undefined ? {} : this.#corsOf(origin, host, settings);
+    if (cors === undefined) {
+      refusals.note(scope, 'server.request.refused', address, { reason: 'origin_not_allowed', origin: normaliseOrigin(origin) ?? 'unreadable' });
+      throw new HttpError(ErrorCodes.FORBIDDEN, 403, 'origin_not_allowed');
+    }
+    return { address, receivedAt, tenant, scope, settings, limits: web.limitsOf(settings), cors };
+  }
+
+  /**
+   * Who calls. The limit on failed sign-ins answers those who fail: many customers can share an
+   * address, so one who has a valid token, or none, is served whatever others there do. Above the
+   * limit a failure is not recorded any more, and few tokens of the address are checked at once.
+   */
+  async #signIn({ scope, address }: Arrival, credential: InboundCredential): Promise<Principal> {
+    const { identity, rates } = this.#options;
+    if (credential.kind === 'none') return identity.authenticate(scope, credential);
+    const failedWith = (error: unknown): boolean => isPlatformError(error) && error.code === ErrorCodes.UNAUTHENTICATED;
+    if (!(await rates.overSignIns(scope, address))) {
+      try {
+        return await identity.authenticate(scope, credential);
+      } catch (error) {
+        if (failedWith(error)) await rates.failedSignIn(scope, address);
+        throw error;
+      }
+    }
+    return this.#checks.run(`${scope.tenantId} ${address}`, async () => {
+      try {
+        return await identity.authenticate(scope, credential, { unrecorded: true });
+      } catch (error) {
+        throw failedWith(error) ? rates.signInRefusal() : error;
+      }
+    });
+  }
+
+  async admit(request: IncomingMessage, arrival: Arrival): Promise<Visit> {
+    const { identity, rates, refusals } = this.#options;
+    const { scope, address, limits } = arrival;
+    const principal = await this.#signIn(arrival, credentialOf(request));
+    if (principal.kind !== 'customer') {
+      refusals.note(scope, 'server.request.refused', address, { reason: 'not_a_customer', kind: principal.kind });
+      throw new HttpError(ErrorCodes.FORBIDDEN, 403, 'not_a_customer');
+    }
+    await identity.authorize(scope, principal, 'chat.use');
+    await rates.take(scope, principal.authLevel === 'anonymous' ? `address:${address}` : `customer:${principal.id}`, limits);
+    return { ...arrival, principal };
+  }
+}
+
+export function createEntrance(options: EntranceOptions): Entrance {
+  return new Door(options);
+}

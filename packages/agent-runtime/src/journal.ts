@@ -175,6 +175,13 @@ export async function abandon(log: EventLog, scope: TenantScope, turnId: string,
   }
 }
 
+/** Closes the record as `abandon` does. `true` also when another node closed it before: either way the turn cannot begin any more. */
+export async function neverBegins(log: EventLog, scope: TenantScope, turnId: string, holder: string): Promise<boolean> {
+  if (await abandon(log, scope, turnId, holder)) return true;
+  const [first] = await log.read(scope, turnStream(turnId), { limit: 1 });
+  return first?.type === 'turn.abandoned';
+}
+
 /** The request a turn was received with, from its record. */
 export async function receivedOf(log: EventLog, scope: TenantScope, turnId: string): Promise<JsonObject | undefined> {
   const [first] = await log.read(scope, turnStream(turnId), { limit: 1 });

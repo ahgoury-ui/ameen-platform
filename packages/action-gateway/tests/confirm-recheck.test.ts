@@ -63,6 +63,21 @@ test('a pending action that expires while the answer is being checked is not car
   made.policy.answer = () => (made.clock.advance(700_000), 'allow');
   assert.equal(stageOf(made, await made.confirm(token)), 'confirmation/refused/confirmation_invalid');
   assert.equal(made.system.posts(), 0);
+  const [kept] = made.storage.rows(SHOP, 'actions.pending');
+  assert.equal((kept?.row.value as JsonObject)['state'], 'pending', 'the record does not say that a yes was accepted when none was');
+
+  // The end passes while the token is being marked used: the last moment at which it can.
+  const other = await connected();
+  const second = await asked(other);
+  other.clock.advance(599_000);
+  const { kv } = other.storage;
+  const set = kv.set;
+  (kv as { set: typeof set }).set = async (scope, namespace, ...rest) => {
+    if (namespace === 'actions.pending') other.clock.advance(2_000);
+    return set(scope, namespace, ...rest);
+  };
+  assert.equal(stageOf(other, await other.confirm(second)), 'confirmation/refused/confirmation_invalid');
+  assert.equal(other.system.posts(), 0);
 });
 
 test('the identity an action needs is needed again when it is confirmed', async () => {

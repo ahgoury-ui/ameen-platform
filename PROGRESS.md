@@ -15,9 +15,9 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 | WP06 | Action gateway | Fable | Opus | done | 2026-12-25 |
 | WP07 | Packs | Opus | Fable | done | 2026-12-25 |
 | WP08 | Agent runtime | Fable (last fixes Opus) | Opus (last fixes Sonnet) | done | 2026-12-25 |
-| WP09 | Server, web channel, widget | Opus | Sonnet (Fable quota) | in progress | |
+| WP09 | Server, web channel, widget | Opus | Sonnet (Fable quota) | done | 2026-12-25 |
 
-**Milestone A:** clean platform at v4 parity, isolation and zero-downtime proven. Not reached.
+**Milestone A:** clean platform at v4 parity, isolation and zero-downtime proven. Reached 2026-12-25, offline and with the limits named in the log: no real model has been tried (owner action 7).
 
 ## Phase B — Pilot-ready
 
@@ -63,6 +63,19 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 Done: container runtime installed (Podman, 2026-12-24); GitHub repository created and `main` pushed, verify workflow green (2026-12-23).
 
 ## Log
+
+### WP09 — Server, web channel, widget — done 2026-12-25
+
+- **Built:** `packages/server`, the composition root: configuration to adapters, `ROLE=all|edge|worker`, `/livez`, `/readyz`, an ordered stop, a start with logged stages and a deadline, checks that refuse unsafe production settings, the worker that takes up interrupted turns, and the public API (`/v1/chat`, `/v1/chat/stream`, `/v1/chat/confirm`, `/v1/disclosure`, `/v1/consent`) with `openapi.json`. Limits per address, customer and tenant, on size, rate, failed sign-ins and requests under way. `packages/channels`: the `web` adapter. `apps/widget`: one script tag, a frame of the chat host, an origin allow-list, 17 components, text only, right-to-left. `tools/`: demo tenants and site (`npm run start:demo`), the end-to-end script (`npm run e2e`), a signing key maker. Guide: `docs/guides/server.md`.
+- **Lower packages changed:** kernel (settings for the server); trust (`turns.ts`: nodes take turns at one tenant's ledger); identity (refusal records per tenant, an `unrecorded` option); store (a client-side time bound on PostgreSQL statements); agent runtime (two faults, below).
+- **Decisions:** 0049 to 0055; 0039 updated. HTTP is `node:http` without `express` or `ajv` (0049).
+- **Review:** Sonnet instead of Fable, a deviation from Part 4 because the owner asked to spare the Fable quota. Round 1: 1 blocking (a client that left before its body was read held a place for ever; after 1000 the node answered `busy` until restarted) and 7 smaller, all fixed. Round 2: fit to merge, 2 smaller, both fixed; the last check confirmed them.
+- **Two faults of WP08 found and fixed here:** one message delivered twice could run as two turns, when the second delivery looked just as the first ended, and when the first was slow between claiming its key and beginning. The first was found by killing a node, the second was suspected by the builder and reproduced by the lead. The reviewer's random schedules ran a message twice in 303 of 3000 on the earlier engine and in none on the new one.
+- **Rolling restart (acceptance):** two processes on PostgreSQL, 200 sessions, one node at a time stopped and started: about 730 to 800 messages a run, all answered, each cancellation carried out exactly once, the ledger verified, work under way at every stop. A second case kills a node in the middle of turns: the other takes 12 up and nothing is doubled. One of the builder's first runs failed because a restarted process logged nothing for 90 s; every other run passed. The cause is unknown (the machine was short of processor time and memory; no hang was found in the code). The start now logs its stages and gives up after `START_TIMEOUT_MS`.
+- **Verify at `6ca3bcc`:** lead, offline: 2121 tests, 2113 pass, 8 PostgreSQL skips; all PostgreSQL tests in a container: 199 of 199; `npm run e2e`: all four demo tenants. GitHub `verify` on `main` (merge `e3d86e5`): success, 2313 tests, 0 skipped, 158 mutant runs, 0 survivors, both restart cases included.
+- **Not verified:** the widget has no automated browser test and was not tried with a screen reader; the builder tried it by hand in one browser. No real proxy, model provider or remote secret store was used. Gateway change kinds, `secretSchemes` and the single `defaultTimeoutMs` are wired without a test of their own.
+- **Known limits:** after a kill, a turn waits up to two minutes for its lease to end. A write that was on its way when a node was killed is told to the customer as "not known", has no `executed` receipt, and alerts nobody (0025). A flood of bad tokens can briefly turn away customers behind the same address at the same tenant; the line for them never holds fewer than 5, so "a quarter of the places" is not exact for shares below 20. Four tenants together can fill a node at the default share. Node clocks must agree to well under a second for a typed "yes"; buttons do not depend on them. The widget keeps no conversation after the page is left and shows field names of packs in English. `otlp`, `MODEL_ENDPOINT` and `MODEL_CREDENTIAL_REF` are refused at start.
+- **Handed forward:** WP10: alert and recovery for writes left in `executing`; key peppers with the first issued API key; endpoints for `identityReads`; retention scheduling per tenant (`schedulePurge` has no caller); everything already handed to WP10 above. WP13: a real model behind the routes file. WP14: a browser test of the widget in the pipeline.
 
 ### WP08 — Agent runtime — done 2026-12-25
 

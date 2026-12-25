@@ -4,7 +4,7 @@
  * before an executor is started, and keeps the outcome, so that a repeated request or a repeated
  * confirmation is given the first outcome instead of a second execution.
  */
-import { ErrorCodes, isPlatformError, type ActionOutcome, type JsonObject, type ReceiptBody, type TenantScope } from '@ameen/kernel';
+import { ErrorCodes, isPlatformError, type ActionLookup, type ActionOutcome, type JsonObject, type ReceiptBody, type TenantScope } from '@ameen/kernel';
 import { fail, iso, isRecord, keyOf } from './common.js';
 import type { Deps } from './types.js';
 
@@ -83,6 +83,18 @@ export function storedOutcome(outcome: ActionOutcome): JsonObject {
 
 export function replayedOutcome(record: RequestRecord): ActionOutcome | undefined {
   return record.state === 'settled' && record.outcome ? (structuredClone(record.outcome) as unknown as ActionOutcome) : undefined;
+}
+
+/** What became of a key, read from its record. Nothing is written and nothing is started. */
+export async function lookupRequest(deps: Deps, scope: TenantScope, idempotencyKey: unknown): Promise<ActionLookup> {
+  if (typeof idempotencyKey !== 'string' || idempotencyKey === '' || idempotencyKey.length > 256) return { state: 'none' };
+  const handle = await loadRequest(deps, scope, requestKey(deps, idempotencyKey));
+  if (!handle) return { state: 'none' };
+  const { record } = handle;
+  if (record.state === 'open') return { state: 'received' };
+  if (record.state === 'awaiting') return { state: 'awaiting_confirmation' };
+  const outcome = replayedOutcome(record);
+  return outcome ? { state: 'settled', outcome } : { state: 'in_progress' };
 }
 
 export const pendingReceipt = (record: RequestRecord): ReceiptBody | undefined => record.receipt as unknown as ReceiptBody | undefined;

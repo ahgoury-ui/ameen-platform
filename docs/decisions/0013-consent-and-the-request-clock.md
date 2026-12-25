@@ -2,6 +2,8 @@
 
 Date: 2026-12-24. Work package: WP03.
 
+> Since WP10: putting a consent text into force needs a second person. See decision 0061.
+
 ## Consent is consent to a version
 
 A consent text belongs to a purpose and has a version; a version, once written, never changes its text, and the ledger records the digest of the text. One version per purpose is in force. A person's consent is in force only while the version they agreed to is: when another version is put in force, `ConsentPort.check` answers `outdated_version` and the person has to be asked again. Consent can be given only to the version in force and only in a locale the text exists in. A purpose with no version in force has no consent.

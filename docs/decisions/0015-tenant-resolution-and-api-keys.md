@@ -2,6 +2,8 @@
 
 Date: 2026-12-24. Work package: WP04.
 
+> Since WP10: tenants bind their own host names with a DNS record, and one issuer per kind holds for changes at the same moment. See decision 0058.
+
 ## Which tenant a request is for
 
 There are three ways to tell, and **exactly one is used, chosen by what the request carries**:

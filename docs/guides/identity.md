@@ -66,6 +66,7 @@ await identity.issuers.put(scope, {
   jwksUri: 'https://id.demo-bank.example/keys',   // or jwks: { keys: [...] }
   subjectKind: 'staff',                  // staff | customer | external_agent | service; one issuer per kind
   roleClaim: 'groups', roleMap: { 'risk-team': 'risk' },
+  signIn: { clientId: 'ameen', authorizationEndpoint: 'https://id.demo-bank.example/authorize', tokenEndpoint: 'https://id.demo-bank.example/token' },   // staff only: signs them in to the console
   stepUpAcr: ['mfa'], clockSkewSeconds: 60, maxTokenAgeSeconds: 86400,
 }, operator);   // platform staff signed in for this tenant: a new issuer and every change to one
 ```
@@ -78,7 +79,7 @@ Key sets are cached for an hour, refreshed at most once a minute per address, an
 
 ## Roles, permissions, scopes
 
-`PERMISSIONS` and `ROLES` are fixed in code. Tenant roles: `tenant_admin`, `engineer`, `business`, `operations`, `risk`, `privacy`, `security`, `auditor`, `service`, `customer`. Platform roles (`platform:owner`, `platform:operator`, `platform:auditor`) come only from `platformIssuers`. Roles reach a principal from the token (through `roleMap`) and from `identity.roles.assign(scope, { subject, roles, by })`; nobody assigns their own, in person or through a key or agent they stand behind, nobody assigns a role that carries a permission they lack, and a credential nobody answers for (a service token, a key such a service issued) assigns none. `status: 'disabled'` shuts a subject out of the tenant. Setting a disabled subject back to `active` lets them sign in with whatever their token brings, which cannot be known at that moment; so it needs every permission of the roles they were last assigned and of every role the issuer's role map for that kind of subject can give. Everything not granted is denied.
+`PERMISSIONS` and `ROLES` are fixed in code. The second person of a held action needs `actions.confirm`, the outcome of an interrupted write `actions.settle`, the kill switches `switches.set` and `platform.switches.set` (decision [0057](../decisions/0057-second-person-and-interrupted-writes.md)). Tenant roles: `tenant_admin`, `engineer`, `business`, `operations`, `risk`, `privacy`, `security`, `auditor`, `service`, `customer`. Platform roles (`platform:owner`, `platform:operator`, `platform:auditor`) come only from `platformIssuers`. Roles reach a principal from the token (through `roleMap`) and from `identity.roles.assign(scope, { subject, roles, by })`; nobody assigns their own, in person or through a key or agent they stand behind, nobody assigns a role that carries a permission they lack, and a credential nobody answers for (a service token, a key such a service issued) assigns none. `status: 'disabled'` shuts a subject out of the tenant. Setting a disabled subject back to `active` lets them sign in with whatever their token brings, which cannot be known at that moment; so it needs every permission of the roles they were last assigned and of every role the issuer's role map for that kind of subject can give. Everything not granted is denied.
 
 `list`, `get` and `roles.assignment` take no caller and check nothing: authorise the caller (`keys.read`, `identity.read`, `roles.read`, `tenant.read`) before returning what they give.
 
@@ -101,11 +102,11 @@ An agent acts through its scopes only and never holds a role permission.
 
 ## Host names
 
-`identity.hosts.bind(scope, 'chat.demo-bank.example', operator)` is an act of the platform's operator (`platform.tenants.manage`): nothing here can tell who owns a name. `unbind` is the tenant's own (`tenant.manage`) and never removes a name that has since gone to another tenant. Reserved names are bound to nobody. Proof of ownership, which would let a tenant bind its own names, is planned with the console.
+`identity.hosts.bind(scope, 'chat.demo-bank.example', operator)` is an act of the platform's operator (`platform.tenants.manage`): nothing here can tell who owns a name. A tenant's own staff bind one through the change `identity.host.change`, which two people make and which needs a TXT record that `identity.changes.hostChallenge(scope, host)` states. `unbind` is the tenant's own (`tenant.manage`) and never removes a name that has since gone to another tenant. Reserved names are bound to nobody.
 
 Platform staff act in a tenant with a token of a platform issuer that names that tenant in the issuer's `tenantClaim`; there is no sign-in that is valid in every tenant.
 
 ## Limits of what this does
 
-An issuer's keys and role map decide who everybody in a tenant is. Until such a change can be put before a second person in the tenant, it is made by the platform's operator and by nobody in the tenant alone; `identity.issuer.configured` in the ledger carries digests of the keys and the role map.
+An issuer's keys and role map decide who everybody in a tenant is. So it is made by the platform's operator with `put`, or by two people of the tenant through the change `identity.issuer.change` (`identity.changes`, decision [0058](../decisions/0058-issuers-and-hosts-by-two-people.md)), and by nobody in the tenant alone. An issuer's name has no proof of ownership; `identity.issuer.configured` in the ledger carries digests of the keys and the role map.
 Failed sign-ins are recorded one by one and are not rate-limited yet. One person with two subject ids at the identity provider is two people here. The key-set fetcher does not check target addresses against private ranges; wrap it with the outbound guard. The platform is designed to support compliance with access-control requirements; using it does not by itself make a deployment compliant.

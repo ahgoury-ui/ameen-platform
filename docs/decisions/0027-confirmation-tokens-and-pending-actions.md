@@ -2,6 +2,8 @@
 
 Date: 2026-12-25. Work package: WP06.
 
+> Since WP10: the second person needs `actions.confirm`, not `conversations.handle`. See decision 0057.
+
 - **Token.** `cfm_` and 32 random bytes from the kernel registry. It exists in the outcome that asks for confirmation and nowhere else: storage holds the pending action under the token's SHA-256 digest, the receipt names that digest.
 - **Pending action** (`actions.pending`, key-value). It holds what will run and who may answer: request id, the action's id and version, the checked arguments, the argument digest, actor, customer, session, channel, strategy level, method, the policy block, the expiry, and the ids of everyone the request counts as. It holds no token of any kind, so a confirmed action runs as whoever answers (0029).
 - **Bound to tenant, customer, session and arguments.** The record is found only in the answering tenant's own storage, and carries a digest (a seal) over the tenant and every field of the record except the seal itself and the two that say whether it was used: so also the channel, the strategy level, the idempotency key, the whole policy block, the time it was made, and the customer's authentication level at the request. A field added to the record breaks the seal as a changed one does. An answer is accepted when the seal holds, the session is the one the question was asked in, and the customer is the one it was asked of.

@@ -117,7 +117,11 @@ An overlay holds at most 10,000 values and 250,000 characters. It adds (`custom.
 2. `policy.approvals.submit(scope, { kind: 'pack.overlay.activate', payload, … })`.
 3. A second person decides, and the change is applied.
 
-To go back to the pack as shipped, propose an overlay that says nothing. After an upgrade, an overlay that no longer fits makes that tenant's packs refuse until it approves another one.
+`overlays.proposal(scope, packId, digest)` gives the content of a proposal to whoever decides on it. To go back to the pack as shipped, apply a change with `digest: null`, or propose an overlay that says nothing. After an upgrade, an overlay that no longer fits makes that tenant's packs refuse until it approves another one.
+
+## Several versions of a pack
+
+A deployment may load several versions of one pack. A tenant names a pack as `bank` and gets the newest version that is loaded, or pins one as `bank@1.2.0` and gets that or nothing. `overlays.fit(scope, packId)` tries the tenant's overlay on every loaded version. Before a rollout: load the new version beside the old one with the tenants pinned, look at `/platform/releases` in the console, then move them one at a time. The control plane refuses to move a tenant to a version its overlay does not fit.
 
 ## When something is refused
 

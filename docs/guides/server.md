@@ -1,6 +1,6 @@
 # Server, web channel and widget
 
-`@ameen/server` is one process of the platform: it reads the configuration, gives the modules to each other, serves the public API and the widget, runs the worker, and stops without losing a turn. Decisions 0049 to 0055.
+`@ameen/server` is one process of the platform: it reads the configuration, gives the modules to each other, serves the public API and the widget, runs the worker, and stops without losing a turn. Decisions 0049 to 0055, and 0063 for the admin API it serves under `/admin` ([control plane guide](control-plane.md)).
 
 ## Try it
 
@@ -10,7 +10,7 @@ npm run start:demo       # http://localhost:8090 has a page per demo tenant, eac
 npm run e2e              # the same, as a script without a browser
 ```
 
-`demo-bank`, `demo-hotel`, `demo-shop` and `demo-clinic` are served at `http://<tenant>.localhost:8080`, offline, from the packs' fixtures. Try "cancel order DS-20417" with `demo-shop` after "Sign in". Browsers resolve `*.localhost` by themselves. Refused in production.
+`demo-bank`, `demo-hotel`, `demo-shop` and `demo-clinic` are served at `http://<tenant>.localhost:8080`, offline, from the packs' fixtures. Try "cancel order DS-20417" with `demo-shop` after "Sign in". Browsers resolve `*.localhost` by themselves. The consoles are at `http://<tenant>.localhost:8080/admin` and, for the operator, `http://platform.localhost:8080/admin`; choose who to be on the sign-in page. Refused in production.
 
 ## Start it
 
@@ -45,18 +45,24 @@ A JSON file. Unknown settings are refused. Secrets are references.
   "secretStores": { "vault": { } },
   "tenantSecretPrefixes": { "vault": "kv/tenants/{tenant}/" },
   "platformIssuers": [],
-  "reservedHosts": ["admin.example"],
+  "reservedHosts": ["www.example"],
+  "consoleHost": "platform.example",
+  "apiKeyPeppers": ["env:API_KEY_PEPPER"],
   "requiredConsent": ["service"]
 }
 ```
 
 `outbound` lists private or plain addresses that connectors and key sets may reach; public `https` addresses need no entry. A scheme in `secretStores` must also be in `SECRET_SCHEMES`.
 
+`consoleHost` is the host name of the operator's own console; without it there is none. It can be bound to no tenant. `platformIssuers` lists the issuers of the operator's staff.
+
+`apiKeyPeppers` names up to four secrets of at least 32 bytes in base64url that are mixed into the hashes of API keys. The first is used for new keys and all of them to check: to change one, put the new one in front and take the old one out when no key made with it is left. Without any, a production start writes a warning.
+
 ### Per tenant
 
-`modules.web.set(scope, { origins, timeZone, limits }, by)`: the sites that may embed the widget and call the API, the time zone for dates a customer gives, and limits lower than the deployment's. The host name is bound with `modules.identity.hosts.bind`. Until the control plane (WP10) this is done in code, as `tools/lib/demo.mjs` does.
+`modules.web.set(scope, { origins, timeZone, limits }, by)`: the sites that may embed the widget and call the API, the time zone for dates a customer gives, and limits lower than the deployment's. The host name is bound with `modules.identity.hosts.bind`. In a running deployment this is done in the console.
 
-Retention runs as jobs: schedule it per tenant with `schedulePurge` ([trust guide](trust.md)); the worker does them.
+Retention runs as jobs, which the caretaker schedules for every tenant that has set how long data is kept; the worker does them.
 
 ## Public API
 
@@ -106,11 +112,11 @@ A node that is killed leaves its turns to the others. They can take a turn up wh
 
 ## Watching
 
-Logs are JSON lines on stderr, with codes and ids and without personal data. `server.alert` (error) means that a record could not be kept: `unreportedLedgerRefusals`, `damagedLedgers`, `failedCheckpoints`, and records dropped or not written. Look into each. `server.start.timeout` is a start that did not end, and `store.close.late` a database that did not let go at the stop. `trust.ledger.damaged` names a ledger whose tenant is refused until it is restored.
+Logs are JSON lines on stderr, with codes and ids and without personal data. `server.alert` (error) means that a record could not be kept: `unreportedLedgerRefusals`, `damagedLedgers`, `failedCheckpoints`, and records dropped or not written. Look into each. Two alerts are about tenants: `unfinishedWrites`, writes whose outcome nobody knows, and `lateRequests`, data requests past their deadline; the console lists both. They are counted by the caretaker, which goes through all tenants every few minutes; `caretaker.tenant.failed` names one it could not look after. `console.sign_in.failed` says why somebody could not sign in. `server.start.timeout` is a start that did not end, and `store.close.late` a database that did not let go at the stop. `trust.ledger.damaged` names a ledger whose tenant is refused until it is restored or recovered.
 
 ## Known limits
 
-- No endpoint yet for administration, the switch or the counters (WP10); the counters are in the log and at `server.counters()`.
-- API keys work in `@ameen/identity`, but the server takes no pepper for them yet; nothing issues keys before WP10.
+- The counters are in the log and at `server.counters()`; no endpoint gives them.
+- API keys are issued and can be revoked, but no endpoint accepts one yet: the public API is for customers and the admin API for staff.
 - The text of an answer arrives as one piece in a stream, because it is checked before it is sent.
 - The limits of 0050, 0053 and 0054.

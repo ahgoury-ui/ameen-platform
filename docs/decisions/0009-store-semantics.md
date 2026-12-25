@@ -2,6 +2,8 @@
 
 Date: 2026-12-24. Work package: WP02.
 
+> Since WP10: what a tenant holds can be listed and erased. See decision 0056.
+
 The kernel port does not say what follows. The conformance suite now fixes it for every adapter.
 
 - **Expired entries are absent** for every method, and are deleted by the next read or write of their key or by a sweep (every minute by default, in batches): a write starts again at version 1 and `ifVersion: 0` succeeds. `set` without `ttlMs` removes an expiry; `increment` keeps the one the counter was created with.

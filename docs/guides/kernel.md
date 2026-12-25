@@ -103,6 +103,7 @@ const config = loadConfig(configFromEnv(process.env));   // in server only
 | `HOST`, `PORT`, `SHUTDOWN_GRACE_MS`, `START_TIMEOUT_MS` | `server.*` | `127.0.0.1`, `8080`, `25000`, `120000` |
 | `TRUSTED_PROXIES` | `server.trustedProxies` (comma-separated addresses or CIDR ranges, or the word `none`) | empty: no proxy is trusted; production must state it |
 | `WIDGET_DIR` | `server.widgetDirectory` | `./apps/widget/dist` |
+| `CONSOLE_DIR` | `server.consoleDirectory` | `./apps/console/dist` |
 | `SETTINGS_PATH` | `server.settingsPath` ([operator's settings](server.md)) | none |
 | `STORE` | `store.kind`: `memory`, `sqlite`, `postgres` | `memory` |
 | `STORE_PATH` | `store.path` (required for `sqlite`) | none |

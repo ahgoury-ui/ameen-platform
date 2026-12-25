@@ -2,6 +2,8 @@
 
 Date: 2026-12-25. Work package: WP09.
 
+> Since WP10: the switch has an endpoint and a permission. See decision 0057 and 0063.
+
 **Context.** The store keeps everything by tenant. The platform's own ledger (0010) and the switch for the whole deployment (0044) belong to no tenant.
 
 **Decision.** They are kept under the id `ameen-platform`. It is refused as a tenant where hosts are resolved and where tenants are made, and the scope for it is made in one place, for callers that hold the platform scope outside every tenant's flow. No new table and no new method of the store is needed, and the ledger's verification works on it as on any other.

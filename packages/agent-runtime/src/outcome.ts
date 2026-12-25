@@ -1,0 +1,144 @@
+/**
+ * How a turn comes to its answer, and what it leaves the session: conducted from the message to
+ * its end, given up after too many tries, or ended as failed with nothing at hand but its record.
+ * Only a turn that was conducted to its end at its first try leaves a question open; every other
+ * end leaves nothing open, in the session and at the action gateway.
+ */
+import { ErrorCodes, isPlatformError, type Tenant, type TenantScope, type TurnRequest } from '@ameen/kernel';
+import { compose, draftOf } from './compose.js';
+import { Halted, createContext, endingOf, fixedEnding, type Ending } from './context.js';
+import { brokenParts, closeAtGateway, unseenParts, withoutUnseen } from './ending.js';
+import type { Findings } from './intake.js';
+import { TurnLost, type Journal } from './journal.js';
+import { say } from './messages.js';
+import { loadPackView } from './pack-view.js';
+import { closed, openedFor, sealed } from './question.js';
+import type { SessionRecord, SessionStore } from './session.js';
+import { suggestionAfter } from './signals.js';
+import type { Switches } from './switches.js';
+import { conduct } from './turn.js';
+import type { Dialogue, Pending, RuntimeLimits, RuntimeMode, RuntimeOptions, TurnContext } from './types.js';
+
+/** One turn that a node has taken: what it was received with, and the session as it was taken. */
+export interface Work {
+  readonly scope: TenantScope;
+  readonly tenant: Tenant;
+  readonly session: SessionStore;
+  readonly record: SessionRecord;
+  /** As the way in left it. */
+  readonly request: TurnRequest;
+  readonly findings: Findings;
+  readonly turnId: string;
+  readonly startedAt: number;
+  /** The last turn of the session that had ended the ordinary way when the message arrived. */
+  readonly sawLast?: string;
+}
+
+export interface Outcome {
+  readonly ending: Ending;
+  readonly dialogue: Dialogue;
+  /** The turn went from its message to its end at its first try: its reply is the one a question of the session is open by. */
+  readonly ordinary: boolean;
+  /** What is said in place of `ending` should its reply never reach the customer: the same, with nothing left open. Only when the turn leaves a question. */
+  readonly unseen?: Ending;
+}
+
+export interface EndsDeps {
+  readonly options: RuntimeOptions;
+  readonly limits: RuntimeLimits;
+  readonly now: () => number;
+  readonly switches: Switches;
+}
+
+/** A no to the gateway that is sent for tidiness: when it cannot be sent, the confirmation runs out by itself, and nothing in the session can answer it. */
+async function quietly(closing: Promise<void>): Promise<void> {
+  await closing.catch(() => undefined);
+}
+
+export class Ends {
+  readonly #deps: EndsDeps;
+
+  constructor(deps: EndsDeps) {
+    this.#deps = deps;
+  }
+
+  async #note(work: Work, reason: string): Promise<void> {
+    const { scope, turnId } = work;
+    await this.#deps.options.ledger.append(scope, { type: 'runtime.turn.failed', actor: { kind: 'system', id: 'agent-runtime' }, subject: `turn:${turnId}`, data: { requestId: turnId, reason }, occurredAt: new Date(this.#deps.now()).toISOString() });
+  }
+
+  /** The end of a turn of which nothing is at hand but its record. It says that nothing changed only when no write was ever started. */
+  failed(work: Work, journal: Journal): Ending {
+    const wrote = journal.steps().some(({ kind }) => kind === 'action.write' || kind === 'action.confirm');
+    const { request } = work;
+    return fixedEnding(request, work.turnId, request.locale, work.startedAt, this.#deps.now(), {
+      status: 'failed', text: say(wrote ? 'interruptedUnknown' : 'interrupted', request.locale), code: wrote ? ErrorCodes.OUTCOME_UNKNOWN : ErrorCodes.UNAVAILABLE, resumed: journal.resumed,
+    });
+  }
+
+  /** A turn that was taken up too often is ended, and that is written down. Nothing stays open after it. */
+  async givenUp(work: Work, journal: Journal): Promise<Outcome> {
+    await this.#note(work, 'resumes');
+    await this.close(work, journal, work.record.dialogue.pending);
+    return { ending: this.failed(work, journal), dialogue: closed(work.record.dialogue), ordinary: false };
+  }
+
+  /** Closes at the gateway a confirmation the session held, for a turn that has no other use for a context. Nothing depends on it. */
+  async close(work: Work, journal: Journal, pending: Pending | undefined): Promise<void> {
+    if (pending) await quietly(this.context(work, journal).then((ctx) => closeAtGateway(ctx, pending)));
+  }
+
+  /** The turn, from the message to its answer. However it ends, what the gateway did in it is in the answer. */
+  async conducted(work: Work, journal: Journal): Promise<Outcome> {
+    const { request, turnId, record } = work;
+    const again = journal.resumed > 0;
+    const firstOfSession = record.turns === 0;
+    const expiresAt = work.startedAt + this.#deps.limits.dialogueMs;
+    let ctx: TurnContext | undefined;
+    try {
+      ctx = await this.context(work, journal);
+      const { parts, text } = await conduct(ctx);
+      const extra = await suggestionAfter(ctx, parts);
+      const said = extra ? [...parts, extra] : parts;
+      // A turn that is taken up again leaves nothing open: the customer has not seen its questions.
+      const all = again ? await withoutUnseen(ctx, said) : said;
+      if ((await ctx.modeNow()) === 'stopped') throw new Halted();
+      const ending = endingOf(ctx, all, await compose(ctx, all, text), firstOfSession);
+      if (ending.response.disclosure?.show) await ctx.audit('runtime.disclosure.shown', `session:${request.sessionId}`, { requestId: turnId, version: ending.response.disclosure.version, locale: ending.response.disclosure.locale });
+      await ctx.audit('runtime.turn.completed', `turn:${turnId}`, { requestId: turnId, sessionId: request.sessionId, status: ending.response.status, strategy: ending.trace.strategy, strategyLevel: ending.trace.strategyLevel, grounding: ending.trace.grounding, receipts: [...ending.response.receiptIds] });
+      if (again) return { ending, dialogue: { ...closed(ctx.dialogue), expiresAt }, ordinary: false };
+      const dialogue = { ...sealed(ctx.dialogue, turnId, this.#deps.now()), expiresAt };
+      if (!dialogue.question) return { ending, dialogue, ordinary: true };
+      const unseen = unseenParts(ctx, all);
+      return { ending, dialogue, ordinary: true, unseen: endingOf(ctx, unseen, draftOf(ctx, unseen), firstOfSession) };
+    } catch (error) {
+      if (error instanceof TurnLost) throw error;
+      const halted = error instanceof Halted;
+      await this.#note(work, halted ? 'stopped' : isPlatformError(error) ? error.code : 'internal');
+      if (!ctx) return { ending: halted ? fixedEnding(request, turnId, request.locale, work.startedAt, this.#deps.now(), { status: 'refused', text: say('stopped', request.locale), code: ErrorCodes.UNAVAILABLE, guard: 'stopped', resumed: journal.resumed }) : this.failed(work, journal), dialogue: closed(record.dialogue), ordinary: false };
+      await quietly(closeAtGateway(ctx, ctx.dialogue.pending));
+      // No model words this: it is built from what the gateway answered.
+      const parts = brokenParts(ctx, halted ? 'stopped' : 'failed');
+      if (halted) ctx.guard = 'stopped';
+      ctx.grounding = parts.some((part) => part.result !== undefined) ? 'template' : 'static';
+      return { ending: endingOf(ctx, parts, draftOf(ctx, parts), firstOfSession), dialogue: closed(ctx.dialogue), ordinary: false };
+    }
+  }
+
+  async context(work: Work, journal: Journal): Promise<TurnContext> {
+    const { scope, tenant, request, turnId, startedAt, record, findings, sawLast } = work;
+    const { options, limits, now, switches } = this.#deps;
+    const mode = await switches.mode(scope).catch((): RuntimeMode => 'stopped');
+    // A turn that is taken up again while everything is stopped still says what it did: its record is read, and its first new step stops it.
+    if (mode === 'stopped' && journal.resumed === 0) throw new Halted();
+    const view = await loadPackView(options.packs, scope);
+    // Without the customer's name it cannot be kept from a model: then no model is called.
+    let noModel = false;
+    const name = request.customer.id === undefined ? undefined : await options.customerName?.(scope, request).catch(() => ((noModel = true), undefined));
+    // What the session holds open counts only when the last turn that ended the ordinary way showed it.
+    const { dialogue, orphan } = openedFor(record, startedAt);
+    const ctx = createContext({ options, limits, scope, tenant, request, turnId, journal, view, mode: mode === 'stopped' ? 'safe' : mode, startedAt, dialogue, switches, now, findings, noModel, ...(name ? { customerName: name } : {}), ...(sawLast === undefined ? {} : { sawLast }) });
+    if (orphan) await quietly(closeAtGateway(ctx, orphan));
+    return ctx;
+  }
+}

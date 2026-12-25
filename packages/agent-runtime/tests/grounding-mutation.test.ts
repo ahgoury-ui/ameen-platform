@@ -14,7 +14,8 @@ const MUTANTS = 600;
 function evidence(): Evidence {
   const held = createEvidence();
   held.add({ id: 'ab-1001', state: 'shipped', total: 250.5, currency: 'AED', expected: '2026-12-28', courier: 'Demo Post', balance: 18250.4, limit: 3000000, opens: '09:45', pieces: 14 });
-  for (const text of ['where is order ab-1001', 'Order status', 'الرصيد والإجمالي بالدرهم']) held.addText(text);
+  // A passage the turn cites. Nothing the customer wrote and no title of a pack is evidence.
+  held.addText('الرصيد والإجمالي بالدرهم');
   return held;
 }
 

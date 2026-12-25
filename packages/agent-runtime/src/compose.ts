@@ -16,14 +16,14 @@ const WORDING_TASK = 'Task: tell the customer what the tool results say, in a fe
 const STRICTER = `${WORDING_TASK}\nYour last answer stated something the results do not hold. Repeat values exactly as they are written in the results, and state nothing else.`;
 
 function digitsOf(ctx: TurnContext): Set<string> {
-  return new Set([...ctx.evidence.digits, ...[...ctx.evidence.numbers].map((number) => number.replace(/\D/g, ''))]);
+  return new Set([...ctx.evidence.runs, ...ctx.evidence.digits, ...[...ctx.evidence.numbers].map((number) => number.replace(/\D/g, ''))]);
 }
 
 /** Whether a text may be sent: grounded, and nothing a guard holds back. Returns what speaks against it. */
 export function objectionTo(ctx: TurnContext, text: string): string | undefined {
   const guard = guardOutput(text, { systemTexts: ctx.systemTexts, knownDigits: digitsOf(ctx), tokens: ctx.tokens });
   if (guard) return `guard:${guard.category}`;
-  const verdict = verifyGrounding(text, ctx.evidence);
+  const verdict = verifyGrounding(text, ctx.evidence, ctx.fixed);
   return verdict.grounded ? undefined : `ungrounded:${[...new Set(verdict.problems.map(({ kind }) => kind))].join(',')}`;
 }
 

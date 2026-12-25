@@ -8,18 +8,16 @@ import {
   ErrorCodes, PlatformError, createIdGenerator, cryptoRegistry, isPlatformError, systemClock, tryCurrentTenantContext, withTenant,
   type ErrorCode, type JsonObject, type Tenant, type TenantScope, type TurnEvent, type TurnRequest, type TurnResponse, type TurnRunnerPort, type TurnTrace, type TurnTracePort,
 } from '@ameen/kernel';
-import { compose, draftOf } from './compose.js';
-import { Halted, createContext, endingOf, fixedEnding, traceData, type Ending, type Fixed } from './context.js';
-import { brokenParts, withNotices, withoutUnseen } from './ending.js';
+import { fixedEnding, traceData, type Fixed } from './context.js';
+import { withNotices } from './ending.js';
 import { takeIn, type Findings } from './intake.js';
 import { TurnLost, abandon, openJournal, receivedOf, turnStream, type Journal } from './journal.js';
 import { say } from './messages.js';
-import { loadPackView } from './pack-view.js';
-import { openSession, sessionKeyOf, type SessionRecord, type SessionStore } from './session.js';
-import { suggestionAfter } from './signals.js';
+import { Ends, type Work } from './outcome.js';
+import { closed } from './question.js';
+import { openSession, sessionKeyOf, type Kept, type SessionRecord, type SessionStore } from './session.js';
 import { createSwitches, type Switches } from './switches.js';
-import { conduct } from './turn.js';
-import { DEFAULT_LIMITS, EMPTY_DIALOGUE, type Dialogue, type RuntimeLimits, type RuntimeMode, type RuntimeOptions, type TurnContext } from './types.js';
+import { DEFAULT_LIMITS, type RuntimeLimits, type RuntimeMode, type RuntimeOptions } from './types.js';
 
 /** The queue of jobs that take up turns whose node stopped. The server runs a worker for it. */
 export const RESUME_QUEUE = 'runtime.resume';
@@ -35,23 +33,6 @@ export interface AgentRuntime extends TurnRunnerPort, TurnTracePort {
   resume(scope: TenantScope, job: ResumeJob): Promise<'done' | 'busy' | 'gone'>;
   /** The tenant's kill switch and safe mode. */
   readonly switches: Switches;
-}
-
-interface Work {
-  readonly scope: TenantScope;
-  readonly tenant: Tenant;
-  readonly session: SessionStore;
-  readonly record: SessionRecord;
-  /** As the way in left it. */
-  readonly request: TurnRequest;
-  readonly findings: Findings;
-  readonly turnId: string;
-  readonly startedAt: number;
-}
-
-interface Outcome {
-  readonly ending: Ending;
-  readonly dialogue: Dialogue;
 }
 
 const NOTHING_FOUND: Findings = { cards: 0, secrets: 0 };
@@ -72,9 +53,6 @@ function soundRequest(request: TurnRequest): boolean {
   return input.kind === 'ui_action' && text(input.actionId, 256);
 }
 
-/** What stays of a dialogue when its turn failed: nothing that waits for an answer. */
-const closed = (dialogue: Dialogue): Dialogue => ({ expiresAt: dialogue.expiresAt, queue: [], given: dialogue.given, offered: dialogue.offered, signals: dialogue.signals });
-
 class Engine implements AgentRuntime {
   readonly switches: Switches;
   readonly #options: RuntimeOptions;
@@ -82,6 +60,7 @@ class Engine implements AgentRuntime {
   readonly #now: () => number;
   readonly #holder: string;
   readonly #wait: (ms: number) => Promise<void>;
+  readonly #ends: Ends;
 
   constructor(options: RuntimeOptions) {
     // A deployment that leaves its kill switch out does not start.
@@ -95,6 +74,7 @@ class Engine implements AgentRuntime {
     this.#newId = () => ids.next('turn');
     this.#holder = options.nodeId ?? ids.next('node');
     this.switches = createSwitches({ kv: options.storage.kv, ledger: options.ledger, clock, platformMode: options.platformMode });
+    this.#ends = new Ends({ options, limits: this.#limits, now: this.#now, switches: this.switches });
   }
 
   readonly #newId: () => string;
@@ -165,6 +145,8 @@ class Engine implements AgentRuntime {
     if (mode === 'stopped' || tenant.status !== 'active') return this.#refusal(scope, request, turnId, startedAt, 'stopped', { status: 'refused', text: say('stopped', locale), code: ErrorCodes.UNAVAILABLE, guard: 'stopped' });
     const session = this.#session(scope, sessionKeyOf(this.#options.crypto ?? cryptoRegistry, request));
     try {
+      // What had ended when this message arrived: an answer counts only for a question that was shown by then.
+      const sawLast = (await session.read()).record.last;
       if (request.idempotencyKey !== undefined) {
         const owner = await session.claimKey(request.idempotencyKey, turnId);
         if (owner !== turnId) {
@@ -178,12 +160,13 @@ class Engine implements AgentRuntime {
       }
       const record = await this.#take(scope, tenant, session, turnId);
       if (!record) return await this.#refusal(scope, request, turnId, startedAt, 'busy', { status: 'failed', text: say('busy', locale), code: ErrorCodes.UNAVAILABLE });
-      return await this.#perform({ scope, tenant, session, record, request, findings, turnId, startedAt }, false);
+      return await this.#perform({ scope, tenant, session, record, request, findings, turnId, startedAt, ...(sawLast === undefined ? {} : { sawLast }) }, false);
     } catch (error) {
       if (error instanceof TurnLost) return (await this.#told(scope, tenant, session, turnId)) ?? fixedEnding(request, turnId, locale, startedAt, this.#now(), { status: 'failed', text: say('busy', locale), code: ErrorCodes.UNAVAILABLE }).response;
-      // The store or the ledger did not answer. Nothing can be recorded, so nothing was done past the last record.
+      // The store or the ledger did not answer before this turn had its first record: the message was not taken in. The session is as it was,
+      // with whatever the customer was shown still open, and the reply says no more than that: send it again.
       const code: ErrorCode = isPlatformError(error) && error.code !== ErrorCodes.INTERNAL ? ErrorCodes.UNAVAILABLE : ErrorCodes.INTERNAL;
-      return fixedEnding(request, turnId, locale, startedAt, this.#now(), { status: 'failed', text: say('interrupted', locale), code }).response;
+      return fixedEnding(request, turnId, locale, startedAt, this.#now(), { status: 'failed', text: say('notTaken', locale), code }).response;
     }
   }
 
@@ -235,14 +218,15 @@ class Engine implements AgentRuntime {
     if (!received && !(await abandon(log, scope, turnId, this.#holder))) received = await receivedOf(log, scope, turnId);
     const request = received?.['request'] as unknown as TurnRequest | undefined;
     if (!received || !request) {
-      // Either it stopped before its first record and did nothing, so the session is as it was; or it had ended, and its record was cut down to how it was handled.
+      // Either it stopped before its first record and did nothing, so the session is as it was, with whatever an earlier turn left open; or it had ended, and its record was cut down to how it was handled: then nothing of it stays open.
       const done = await session.result(turnId);
-      await session.release(turnId, done ? done.dialogue : record.dialogue);
+      await session.release(turnId, done ? closed(done.dialogue) : record.dialogue);
       return;
     }
     const findings = (received['findings'] as unknown as Findings | undefined) ?? NOTHING_FOUND;
+    const sawLast = typeof received['sawLast'] === 'string' ? { sawLast: received['sawLast'] } : {};
     try {
-      await this.#perform({ scope, tenant, session, record, request, findings, turnId, startedAt: Number(received['startedAt'] ?? this.#now()) }, true);
+      await this.#perform({ scope, tenant, session, record, request, findings, turnId, startedAt: Number(received['startedAt'] ?? this.#now()), ...sawLast }, true);
     } catch (error) {
       if (!(error instanceof TurnLost)) throw error;
     }
@@ -251,105 +235,56 @@ class Engine implements AgentRuntime {
   async #perform(work: Work, again: boolean): Promise<TurnResponse> {
     const { scope, request, turnId, session } = work;
     const log = this.#options.storage.events;
-    const first = { request: storedRequest(request), findings: { ...work.findings }, startedAt: work.startedAt, sessionKey: session.key };
+    const first = { request: storedRequest(request), findings: { ...work.findings }, startedAt: work.startedAt, sessionKey: session.key, ...(work.sawLast === undefined ? {} : { sawLast: work.sawLast }) };
     const { journal, completed } = await openJournal(log, scope, turnId, again ? { resume: this.#holder } : { first });
     const kept = completed ? await session.result(turnId) : undefined;
-    if (kept) {
-      // It had its answer and its node stopped before it gave the session back. Nobody may have read the answer: it is kept for the next.
-      const own = (completed?.['trace'] as unknown as TurnTrace | undefined)?.resumed === 0;
-      const notice = { turnId, text: kept.response.text, receiptIds: [...kept.response.receiptIds] };
-      await session.release(turnId, kept.dialogue, { add: notice, ...(own ? { told: (work.record.notices ?? []).map((one) => one.turnId) } : {}) });
-      return kept.response;
-    }
+    if (kept) return this.#unread(work, journal, kept, (completed?.['trace'] as unknown as TurnTrace | undefined)?.resumed === 0);
     try {
       return await this.#finish(work, journal);
     } catch (error) {
       if (error instanceof TurnLost) throw error;
       // The store or the ledger stopped answering in the middle. Nothing more can be recorded; what is said is what the record so far allows.
-      return this.#failed(work, journal).response;
+      return this.#ends.failed(work, journal).response;
     }
+  }
+
+  /**
+   * A turn that had its answer and did not give the session back: its node stopped, or the store
+   * did not take the last write. Nobody may have read the answer, so nothing it asked stays open:
+   * the session is given back with nothing waiting, a confirmation is closed at the gateway, and
+   * what is kept for the next answer is the reply without its question.
+   */
+  async #unread(work: Work, journal: Journal, kept: Kept, own: boolean): Promise<TurnResponse> {
+    const { turnId, session } = work;
+    const seen = kept.unseen ?? kept.response;
+    const dialogue = closed(kept.dialogue);
+    await this.#ends.close(work, journal, kept.dialogue.pending);
+    // A later delivery of the same message is given this reply too, not the one with the question.
+    if (kept.unseen) await session.keepResult(turnId, { response: seen, dialogue });
+    const notice = { turnId, text: seen.text, receiptIds: [...seen.receiptIds] };
+    await session.release(turnId, dialogue, { add: notice, ...(own ? { told: (work.record.notices ?? []).map((one) => one.turnId) } : {}) });
+    return seen;
   }
 
   async #finish(work: Work, journal: Journal): Promise<TurnResponse> {
     const { scope, request, turnId, session, record } = work;
     const log = this.#options.storage.events;
     const again = journal.resumed > 0;
-    const { ending, dialogue } = journal.resumed > this.#limits.maxResumes ? await this.#givenUp(work, journal) : await this.#conducted(work, journal);
+    const { ending, dialogue, ordinary, unseen } = journal.resumed > this.#limits.maxResumes ? await this.#ends.givenUp(work, journal) : await this.#ends.conducted(work, journal);
     // The answer of a turn that was taken up again is kept for the next answer of the session. Every other answer begins with what was kept.
     const earlier = again ? [] : (record.notices ?? []);
     const whole = withNotices(ending, earlier, ending.response.locale);
-    await session.keepResult(turnId, whole.response, dialogue);
+    await session.keepResult(turnId, { response: whole.response, dialogue, ...(unseen ? { unseen: withNotices(unseen, earlier, ending.response.locale).response } : {}) });
     await journal.complete(traceData(whole.trace, request.sessionId));
     const { text, receiptIds } = ending.response;
-    await session.release(turnId, dialogue, again ? { add: { turnId, text, receiptIds: [...receiptIds] } } : { told: earlier.map((one) => one.turnId) });
+    // Giving the session back is what ends the turn the ordinary way: only then is its question open.
+    const released = await session.release(turnId, dialogue, again ? { add: { turnId, text, receiptIds: [...receiptIds] } } : { told: earlier.map((one) => one.turnId), ordinary });
+    // Another node holds the turn by now and ends it its own way: the answer is that node's.
+    if (!released) throw new TurnLost();
     // What the turn read and was told is not kept past its end: only how it was handled stays.
     await log.trim(scope, turnStream(turnId), (await log.bounds(scope, turnStream(turnId))).last).catch(() => undefined);
     this.#options.telemetry?.counter?.('runtime.turns', 1, { status: whole.response.status, strategy: whole.trace.strategy });
     return whole.response;
-  }
-
-  async #note(work: Work, reason: string): Promise<void> {
-    const { scope, turnId } = work;
-    await this.#options.ledger.append(scope, { type: 'runtime.turn.failed', actor: { kind: 'system', id: 'agent-runtime' }, subject: `turn:${turnId}`, data: { requestId: turnId, reason }, occurredAt: new Date(this.#now()).toISOString() });
-  }
-
-  /** A turn that was taken up too often is ended, and that is written down. */
-  async #givenUp(work: Work, journal: Journal): Promise<Outcome> {
-    await this.#note(work, 'resumes');
-    return { ending: this.#failed(work, journal), dialogue: closed(work.record.dialogue) };
-  }
-
-  /** The turn, from the message to its answer. However it ends, what the gateway did in it is in the answer. */
-  async #conducted(work: Work, journal: Journal): Promise<Outcome> {
-    const { request, turnId, record } = work;
-    const again = journal.resumed > 0;
-    const firstOfSession = record.turns === 0;
-    let ctx: TurnContext | undefined;
-    try {
-      ctx = await this.#context(work, journal);
-      const { parts, text } = await conduct(ctx);
-      const extra = await suggestionAfter(ctx, parts);
-      const said = extra ? [...parts, extra] : parts;
-      // A turn that is taken up again leaves nothing open: the customer has not seen its questions.
-      const all = again ? await withoutUnseen(ctx, said) : said;
-      if ((await ctx.modeNow()) === 'stopped') throw new Halted();
-      const ending = endingOf(ctx, all, await compose(ctx, all, text), firstOfSession);
-      if (ending.response.disclosure?.show) await ctx.audit('runtime.disclosure.shown', `session:${request.sessionId}`, { requestId: turnId, version: ending.response.disclosure.version, locale: ending.response.disclosure.locale });
-      await ctx.audit('runtime.turn.completed', `turn:${turnId}`, { requestId: turnId, sessionId: request.sessionId, status: ending.response.status, strategy: ending.trace.strategy, strategyLevel: ending.trace.strategyLevel, grounding: ending.trace.grounding, receipts: [...ending.response.receiptIds] });
-      return { ending, dialogue: { ...(again ? closed(ctx.dialogue) : ctx.dialogue), expiresAt: work.startedAt + this.#limits.dialogueMs } };
-    } catch (error) {
-      if (error instanceof TurnLost) throw error;
-      const halted = error instanceof Halted;
-      await this.#note(work, halted ? 'stopped' : isPlatformError(error) ? error.code : 'internal');
-      if (!ctx) return { ending: halted ? fixedEnding(request, turnId, request.locale, work.startedAt, this.#now(), { status: 'refused', text: say('stopped', request.locale), code: ErrorCodes.UNAVAILABLE, guard: 'stopped', resumed: journal.resumed }) : this.#failed(work, journal), dialogue: closed(record.dialogue) };
-      // No model words this: it is built from what the gateway answered.
-      const parts = brokenParts(ctx, halted ? 'stopped' : 'failed');
-      if (halted) ctx.guard = 'stopped';
-      ctx.grounding = parts.some((part) => part.result !== undefined) ? 'template' : 'static';
-      return { ending: endingOf(ctx, parts, draftOf(ctx, parts), firstOfSession), dialogue: closed(ctx.dialogue) };
-    }
-  }
-
-  /** The end of a turn of which nothing is at hand but its record. It says that nothing changed only when no write was ever started. */
-  #failed(work: Work, journal: Journal): Ending {
-    const wrote = journal.steps().some(({ kind }) => kind === 'action.write' || kind === 'action.confirm');
-    const { request } = work;
-    return fixedEnding(request, work.turnId, request.locale, work.startedAt, this.#now(), {
-      status: 'failed', text: say(wrote ? 'interruptedUnknown' : 'interrupted', request.locale), code: wrote ? ErrorCodes.OUTCOME_UNKNOWN : ErrorCodes.UNAVAILABLE, resumed: journal.resumed,
-    });
-  }
-
-  async #context(work: Work, journal: Journal): Promise<TurnContext> {
-    const { scope, tenant, request, turnId, startedAt, record, findings } = work;
-    const mode = await this.switches.mode(scope).catch((): RuntimeMode => 'stopped');
-    // A turn that is taken up again while everything is stopped still says what it did: its record is read, and its first new step stops it.
-    if (mode === 'stopped' && journal.resumed === 0) throw new Halted();
-    const view = await loadPackView(this.#options.packs, scope);
-    // Without the customer's name it cannot be kept from a model: then no model is called.
-    let noModel = false;
-    const name = request.customer.id === undefined ? undefined : await this.#options.customerName?.(scope, request).catch(() => ((noModel = true), undefined));
-    const dialogue = record.dialogue.expiresAt >= startedAt ? record.dialogue : { ...EMPTY_DIALOGUE, offered: record.dialogue.offered, signals: record.dialogue.signals };
-    return createContext({ options: this.#options, limits: this.#limits, scope, tenant, request, turnId, journal, view, mode: mode === 'stopped' ? 'safe' : mode, startedAt, dialogue, switches: this.switches, now: this.#now, findings, noModel, ...(name ? { customerName: name } : {}) });
   }
 }
 

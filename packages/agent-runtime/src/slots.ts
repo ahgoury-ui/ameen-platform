@@ -40,12 +40,13 @@ function fitsPattern(pattern: string, value: string): boolean {
   return compiled?.test(value) ?? false;
 }
 
-const WHOLE_NUMBER = /^(?:[A-Z]{3}\s)?([-+−]?)(\d{1,3}(?:[,٬]\d{3})+|\d+)(?:[.٫](\d+))?(?:\s[A-Z]{3})?$/u;
+const WHOLE_NUMBER = /^([-+−]?)(\d{1,3}(?:[,٬]\d{3})+|\d+)(?:[.٫](\d+))?$/u;
 
 /**
  * A number, when the text is a number and nothing else: digits of any script, thousands in groups
- * of three, a decimal point, a sign, and at most a currency code of three capitals beside it.
- * "about 500", "500 or 600", "2k" and "1,5" are not numbers here: the question is asked again.
+ * of three, a decimal point and a sign. "about 500", "500 or 600", "2k", "1,5" and "500 USD" are
+ * not numbers here: the question is asked again. A currency beside the figure is not dropped: the
+ * runtime knows no currencies, and an amount in another one than the question asked for is another amount.
  */
 function numberOf(slot: SlotDef, written: string): SlotValue | undefined {
   const match = WHOLE_NUMBER.exec(foldDigits(written).trim());

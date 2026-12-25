@@ -64,12 +64,83 @@ export function passesCardCheck(digits: string): boolean {
   return sum % 10 === 0;
 }
 
-/** Card numbers in a text, in digits of any script, written in one run or in groups: each as it stands and as digits. */
-export function cardNumbersIn(text: string): { readonly found: string; readonly digits: string }[] {
-  const found: { found: string; digits: string }[] = [];
-  for (const match of text.matchAll(/\p{Nd}(?:[ \u00a0._/-]{0,2}\p{Nd}){12,18}/gu)) {
-    const digits = foldDigits(match[0]).replace(/\D/g, '');
-    if (passesCardCheck(digits)) found.push({ found: match[0], digits });
+/** Digits that stand together, with their places in the text. */
+export interface DigitRun {
+  readonly digits: string;
+  /** Where each digit begins in the text, and where it ends. */
+  readonly starts: readonly number[];
+  readonly ends: readonly number[];
+}
+
+/** What may stand between two groups of one number: spaces of every kind, line ends, comma, full stop, dashes of every kind, slashes, underscore, and dots and bars used as bullets. Not a colon and not a plus: those are a time and a sum. */
+const BETWEEN = /[\s,.\p{Pd}\u2212/\\_\u00b7\u2022|]/u;
+/** How many such characters at most. */
+const MAX_BETWEEN = 3;
+
+/** The digit a character is: a decimal digit of any script, or a compatibility form of one, such as a circled or a raised digit. */
+function digitOf(char: string): string | undefined {
+  if (char >= '0' && char <= '9') return char;
+  if (char < '\u0080') return undefined;
+  const plain = foldDigits(char.normalize('NFKC'));
+  return /^\d$/.test(plain) ? plain : undefined;
+}
+
+/**
+ * The runs of digits in a text: digits with at most three separating characters between one and
+ * the next. A letter, any other sign, or a longer gap ends a run.
+ */
+export function digitRuns(text: string): DigitRun[] {
+  const runs: DigitRun[] = [];
+  let digits = '';
+  let starts: number[] = [];
+  let ends: number[] = [];
+  let gap = 0;
+  const close = (): void => {
+    if (digits !== '') runs.push({ digits, starts, ends });
+    digits = '';
+    starts = [];
+    ends = [];
+  };
+  let at = 0;
+  for (const char of text) {
+    const digit = digitOf(char);
+    if (digit !== undefined) {
+      digits += digit;
+      starts.push(at);
+      ends.push(at + char.length);
+      gap = 0;
+    } else if (digits !== '' && (!BETWEEN.test(char) || (gap += 1) > MAX_BETWEEN)) close();
+    at += char.length;
+  }
+  close();
+  return runs;
+}
+
+/** A place in a text where a card number stands, and its digits. */
+export interface CardSpan {
+  readonly start: number;
+  readonly end: number;
+  readonly digits: string;
+}
+
+const CARD_DIGITS = { min: 13, max: 19 };
+
+/**
+ * Every stretch of 13 to 19 digits of a run that has the check digit of a payment card and does
+ * not begin with a zero, wherever in the run it stands: a card number is found with an amount
+ * before it and an expiry date or a security code after it. A longer number of another kind of
+ * which such a stretch is a part is found with it; see decision 0043 for what that costs.
+ */
+export function cardWindows(text: string): CardSpan[] {
+  const found: CardSpan[] = [];
+  for (const run of digitRuns(text)) {
+    for (let from = 0; from + CARD_DIGITS.min <= run.digits.length; from += 1) {
+      if (run.digits[from] === '0') continue;
+      for (let size = CARD_DIGITS.min; size <= CARD_DIGITS.max && from + size <= run.digits.length; size += 1) {
+        const digits = run.digits.slice(from, from + size);
+        if (passesCardCheck(digits)) found.push({ start: run.starts[from] as number, end: run.ends[from + size - 1] as number, digits });
+      }
+    }
   }
   return found;
 }

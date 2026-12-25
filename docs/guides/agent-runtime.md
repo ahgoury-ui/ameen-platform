@@ -33,7 +33,11 @@ Only the server constructs the things it is given. `storage`, `ledger`, `packs`,
 | `refused` | Not allowed, stopped, an input the guard refused, or the session is busy. `error.code` says which |
 | `failed` | The action failed, its outcome is not known, or the turn was interrupted. The text says which of these |
 
-A channel answers a question with text or with `{ kind: 'ui_action', actionId: 'fill', value: { slot, value } }`; a choice with the `ui_action` the payload offered; a confirmation or a proposal with text (yes or no) or with the `confirm` and `cancel` actions; a confirmation of the gateway also with `{ kind: 'confirmation', token, accepted }`. A confirmation input whose token is not the one that waits changes nothing and says so. Any other message while a write waits gives it up, and the answer says so.
+A channel answers a question with text or with `{ kind: 'ui_action', actionId: 'fill', value: { slot, value } }`; a choice with the `ui_action` the payload offered; a confirmation or a proposal with text (yes or no) or with the `confirm` and `cancel` actions; a confirmation of the gateway also with `{ kind: 'confirmation', token, accepted }`.
+
+**Send a button's `value` back as it was given.** The `confirm` and `cancel` actions of a card carry `value: { question: <id> }`, and a press answers only the question whose id it carries: `{ kind: 'ui_action', actionId: 'confirm', value: { question } }`. A press to confirm with no id, with the id of an older card, or a second press on the same card changes nothing, and the answer says so. The same holds for a confirmation input whose token is not the one that waits. A typed yes counts only for the question the reply before it showed, so set `receivedAt` to when the message arrived: a yes received before the question was ready is not taken. Any other message while a write waits gives it up, and the answer says so.
+
+Only the customer in person answers a question for a yes: a yes or a no from staff, from another agent or on someone's behalf is refused and leaves the question for the customer.
 
 An outcome that is not known is told as such: "It is not known whether this was carried out". It is not told as failed and not tried again.
 
@@ -57,13 +61,15 @@ No write is requested from the gateway on what the runtime understood from free 
 
 - A write the gateway always asks about (`confirmation: 'always'`, risk `high` or `critical`) goes to the gateway, and the gateway's confirmation is the one question.
 - Every other write is shown by the runtime first, with its values: a proposal. Only a yes in a later message sends it. If policy then asks the same question, the yes just given is passed on, so the customer is asked once.
-- A press on a `choose` action that needs no further values counts as assent.
+- A press on a `choose` action says which request is meant and is never a yes: a write it leads to is shown first.
+- A yes is to what was shown: the question's id, its action and its values. A proposal that no longer is what its question showed is dropped.
+- A negation counts for the clause it stands in. "Do not freeze my card" is placed nowhere; "don't let anyone use my card, freeze it" is asked about before anything is changed.
 - A message that says not to, asks a question, tells what happened or asks to be shown something (English and Arabic) is not sent to a write by the weight of patterns. It goes to a read, or the customer is asked which action is meant. Where a pack's rule places it at a write, the customer is first asked whether the change is wanted.
 - Requests that wait behind a question or a yes are taken up when it is answered. Any other message clears them.
 
 ## Values a customer gives
 
-A value is read exactly or asked again. A number is the whole answer; a date is one full date that can be read one way; a date and time needs both, and is a time in the tenant's zone unless it states its own offset, for example `2027-01-05T06:30:00+04:00`. An answer that is plainly another request, or a question while a write is being filled, drops the open question and is handled as a new message. Details: decision 0041.
+A value is read exactly or asked again, and it is the whole answer: "500 USD", "18:00 London time" and "today or tomorrow at 18:00" are asked again. A number is the whole answer, with no currency beside it; a date is one full date that can be read one way; a date and time needs both, and is a time in the tenant's zone unless it states its own offset, for example `2027-01-05T06:30:00+04:00`. An answer that is plainly another request, or a question while a write is being filled, drops the open question and is handled as a new message. Details: decision 0041.
 
 ## Turns that are interrupted
 
@@ -73,6 +79,8 @@ Each turn is a stream of events in the tenant's store. A turn whose node died is
 - A turn that is taken up again finds out and does not act. It sends no write and no yes. For a write or a yes that was started and has no recorded answer, it asks the gateway what became of the idempotency key (`actions.lookup`), which starts nothing. A read is asked again under the same key.
 - It ends with what the gateway did, with "interrupted, nothing was changed", or with "not known, check before you try again" where the gateway cannot say. It is never told as failed with "start again" when a write may have been carried out.
 - It leaves nothing open. A question or a confirmation the customer never saw is closed, and the customer is told to ask again.
+- The same holds for every turn that does not end the ordinary way: a question is open only when the turn that showed it was conducted to its answer at its first try and then gave its session back. A turn that had its answer and lost the session at the last write, a turn that failed in the middle, and a turn whose store stopped answering leave nothing that a later "yes" or press could answer; a confirmation of the gateway is declined there.
+- A message that could not be taken in at all (the store failed before the turn's first record) is answered with "send it again"; the session is as it was.
 - Its answer is kept as a notice, and the next answer of the session begins with it: "About your earlier message: …". A message that is delivered again with the same `idempotencyKey` gets the answer directly.
 - Not closed: a node that is suspended for longer than its lease, between the gate's check and the call to the gateway, can still send that one call late. This needs a fencing token checked by the gateway, which is not built.
 
@@ -83,7 +91,7 @@ await runtime.switches.set(scope, { mode: 'safe', by: actor, reason: 'incident 1
 await runtime.switches.mode(scope);   // 'normal' | 'safe' | 'stopped'
 ```
 
-`safe`: no model, no write, no accepted confirmation; reads at L0 and approved answers only. A confirmation that waits stays open. `stopped`: every turn is refused. Every change is audited. The mode is asked again before every step and before the answer is composed, so a turn that is running stops before its next step; if it had carried something out, the answer still says what was done, with the receipt. A mode that cannot be read counts as stopped. The switch for the whole deployment is the server's `platformMode`.
+`safe`: no model, no write, no accepted confirmation; reads at L0 and approved answers only. A confirmation or a proposal that waits stays as it was, with the same id, and can be answered when the mode has passed. `stopped`: every turn is refused. Every change is audited. The mode is asked again before every step and before the answer is composed, so a turn that is running stops before its next step; if it had carried something out, the answer still says what was done, with the receipt. A mode that cannot be read counts as stopped. The switch for the whole deployment is the server's `platformMode`.
 
 ## Audit records
 
@@ -93,13 +101,14 @@ await runtime.switches.mode(scope);   // 'normal' | 'safe' | 'stopped'
 
 ## What is kept
 
-The dialogue state (an open question, a confirmation, a proposal, requests that wait), each turn's answer, and at most three notices, for the shorter of 24 hours and the pack's retention for `memory`. All of it is the cleaned text of the way in. No history of the conversation is kept and none is given to a model.
+The dialogue state (the one open question and what it is about: a value, a confirmation or a proposal; requests that wait), each turn's answer, and at most three notices, for the shorter of 24 hours and the pack's retention for `memory`. All of it is the cleaned text of the way in. No history of the conversation is kept and none is given to a model.
 
 ## Limits to know
 
-- The grounding check fails closed: every number, date, time, link, identifier and name of an answer must be in the turn's evidence, and every other word must be in the evidence or on a closed list of safe wording. It still passes a true value under the wrong label (also a value the customer wrote), and a claim with no figure, date, name or identifier in it: a negation, a wrong word for a state, "soon", "all". The full list is in decision 0042. This is why answers are built from templates by default.
+- The grounding check fails closed: every number, date, time, link, identifier and name of an answer must be in the turn's evidence, and every other word must be in the evidence or on a closed list of safe wording. Evidence is what an action's result or a cited passage of this turn holds, and nothing else: not what the customer wrote, not an action's title, not a sentence of the engine. Fixed texts of the engine and the packs, and the lines the runtime built itself, pass only whole, as they stand. Every sign that is not a letter, a digit or one of a closed set of punctuation marks fails. It still passes a true value of a result under the wrong label, and a claim with no figure, date, name or identifier in it: a negation, a wrong word for a state, "soon", "all". The full list is in decision 0042. This is why answers are built from templates by default.
 - The closed list rejects honest wordings of a real model; the built text is then sent. How often that happens with a real model is not measured yet.
-- The guards are lists of known forms. They miss new phrasings and sometimes catch harmless text.
+- The guards are lists of known forms. They miss new phrasings and sometimes catch harmless text. Card numbers are found by checking every stretch of 13 to 19 digits of a run of digits: a long reference number that is not on record for the turn is often taken for one and removed (decision 0043).
+- A typed yes is tied to its question by when the message arrived (`receivedAt`), as the way in states it. A press is tied by the question's id.
 - The offline model classifies nothing. The evaluation run uses a keyword stub where rules leave a request open and counts those cases apart; they say nothing about a real model.
 - Text is sent whole, after it was checked, not token by token.
 - Workflows are used only as routes to their first action.

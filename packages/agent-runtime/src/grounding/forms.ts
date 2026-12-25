@@ -47,13 +47,30 @@ const GLUED_AFTER = /^[\p{L}\p{N}_]|^[-/:.,][\p{L}\p{N}]/u;
 export const blank = (text: string, index: number, length: number): string => text.slice(0, index) + ' '.repeat(length) + text.slice(index + length);
 const edge = (char: string | undefined): boolean => char === undefined || /\s/.test(char);
 
+/** Numerals that are no decimal digits, and symbols: a circled nine, a fraction, a raised two, a pictograph of a ten. Folding would make digits or letters of them; they stay as they are written and are compared as they stand. */
+const AS_WRITTEN = /[\p{No}\p{Nl}\p{So}\p{Sk}]/u;
+
+/** Compatibility forms folded, except for the characters that stay as they are written. */
+function folded(original: string): string {
+  if (!AS_WRITTEN.test(original)) return original.normalize('NFKC');
+  let [text, plain] = ['', ''];
+  for (const char of original) {
+    if (!AS_WRITTEN.test(char)) plain += char;
+    else {
+      text += plain.normalize('NFKC') + char;
+      plain = '';
+    }
+  }
+  return text + plain.normalize('NFKC');
+}
+
 /**
  * One writing for comparing: compatibility forms and digits of every script folded, characters that
  * are not seen taken out, and every hyphen and minus as `-`. A long dash with space on both sides is
  * punctuation and stays; written onto a figure it is a minus.
  */
 export function prepare(original: string): string {
-  const text = foldDigits(original.normalize('NFKC')).replace(/\p{Cf}/gu, '').replace(/[\u2010\u2011\u2212]/g, '-');
+  const text = foldDigits(folded(original)).replace(/\p{Cf}/gu, '').replace(/[\u2010\u2011\u2212]/g, '-');
   return text.replace(/[\u2012-\u2015]/g, (dash, at: number) => (edge(text[at - 1]) && edge(text[at + 1]) ? dash : '-'));
 }
 

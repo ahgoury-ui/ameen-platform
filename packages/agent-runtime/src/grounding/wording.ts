@@ -32,7 +32,7 @@ const ENGLISH = [
   'delete set reset save apply accept inform notify advise suggest recommend prefer mention describe explain clarify list display indicate record register refer relate concern match exist',
   // Generic nouns.
   'detail information info status result summary notice item thing matter issue problem error case data entry field option choice step way reason part point side page link site website',
-  'customer client user team agent assistant service system name number id reference time moment date question query feedback patience understanding attention assistance confirmation cancellation',
+  'customer client user team agent assistant service system order name number id reference time moment date question query feedback patience understanding attention assistance confirmation cancellation',
   'instruction guide menu topic subject copy text word language chat conversation channel application app screen button form section table response',
   // Adjectives.
   'available unavailable possible able unable ready good great fine correct wrong valid invalid new old current previous latest following main important necessary certain clear simple easy',

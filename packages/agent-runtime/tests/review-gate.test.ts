@@ -9,7 +9,7 @@ import { tenantScope, type JsonObject, type JsonValue, type TurnInput } from '@a
 import { createAgentRuntime, type RuntimeMode, type RuntimeOptions } from '../src/index.js';
 import { cueOf } from '../src/cues.js';
 import { sayings } from '../src/messages.js';
-import { SECTIONS, audits, harness, press, type Harness } from './harness.js';
+import { SECTIONS, audits, harness, press, pressOn, type Harness } from './harness.js';
 
 const scope = tenantScope('demo-shop');
 const OPS = { kind: 'staff', id: 'ops-1' } as const;
@@ -20,7 +20,8 @@ const CANCEL = 'cancel order ab-1001';
 
 test('safe mode after a confirmation was shown: the yes is refused, written down, and the question stays open for later', async () => {
   const h = harness();
-  assert.equal((await h.tell(CANCEL)).response.status, 'needs_confirmation');
+  const asked = await h.tell(CANCEL);
+  assert.equal(asked.response.status, 'needs_confirmation');
   await setMode(h, 'safe');
   const refused = await h.tell('yes');
   assert.equal(refused.response.status, 'refused');
@@ -29,7 +30,7 @@ test('safe mode after a confirmation was shown: the yes is refused, written down
   assert.equal(h.executed.get('orders.cancel'), undefined);
   assert.equal(audits(h, 'runtime.action.refused').at(-1)?.data['reason'], 'mode');
   // The same holds for the press of the button and for the confirmation input with its token.
-  const token = h.requests.length > 0 ? String((await h.runtime.run(scope, { tenantId: h.tenant.id, sessionId: 's-1', customer: { id: 'cust-7', authLevel: 'authenticated' }, channel: { kind: 'web' }, locale: 'en', input: { kind: 'ui_action', actionId: 'confirm' }, receivedAt: new Date(h.clock.now()).toISOString() })).status) : '';
+  const token = h.requests.length > 0 ? String((await h.runtime.run(scope, { tenantId: h.tenant.id, sessionId: 's-1', customer: { id: 'cust-7', authLevel: 'authenticated' }, channel: { kind: 'web' }, locale: 'en', input: pressOn(asked.response, 'confirm'), receivedAt: new Date(h.clock.now()).toISOString() })).status) : '';
   assert.equal(token, 'refused');
   assert.equal(yeses(h), 0);
   await setMode(h, 'normal');
@@ -113,6 +114,14 @@ test('a message that says not to, asks about, or tells what happened starts no c
     assert.equal(told.trace?.routes[0]?.action, undefined, `${say} went to ${told.trace?.routes[0]?.action}`);
     assert.equal(h.requests.filter(({ actionId }) => actionId === 'orders.cancel' || actionId === 'orders.note').length, 0, say);
     assert.notEqual(told.response.status, 'needs_confirmation', say);
+  }
+  // A negation counts for its own clause, and only when it governs the words that name the change. Elsewhere the change is not lost: the customer is asked whether it is wanted.
+  for (const say of ["don't let anyone else touch it, cancel order ab-1001", "I don't want to wait any longer, please cancel order ab-1001", "I don't want to wait any longer please cancel order ab-1001", 'I do not need it any more. Cancel order ab-1001', 'لا أريد الانتظار، cancel order ab-1001']) {
+    const asked = harness();
+    const told = await asked.tell(say);
+    assert.deepEqual([told.trace?.routes[0]?.action, told.response.status], ['orders.cancel', 'needs_confirmation'], `${say}: ${told.response.text}`);
+    assert.match(told.response.text, /^Please confirm: Cancel an order\.\nReply yes/, say);
+    assert.equal(asked.requests.length, 0, `${say}: nothing is sent before the yes`);
   }
   // A rule of the pack places the question at the change; the customer is asked whether that is wanted before anything else.
   const h = harness();

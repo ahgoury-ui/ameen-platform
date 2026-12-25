@@ -15,7 +15,7 @@ function contextOf(now: RuntimeMode, began: RuntimeMode = 'normal', ceiling: Aut
   return {
     modeNow: async () => now, mode: began, ceiling, now: () => 1000, attemptAt: 0, limits: DEFAULT_LIMITS, noModel: false, options: { model: {} }, locale: 'en', turnId: 't', modelCalls: 0, systemTexts: [], tokens: [],
     evidence: createEvidence(), grounding: 'static', audited, audit: async (_type: string, _subject: string, data: JsonObject) => void audited.push(data),
-    view: { home: () => ({ agent: { id: 'orders', ceiling: 'L3' } }) },
+    view: { home: () => ({ agent: { id: 'orders', ceiling: 'L3' } }) }, request: { customer: { id: 'cust-7', authLevel: 'authenticated' } },
   } as unknown as TurnContext;
 }
 

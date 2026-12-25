@@ -1,8 +1,11 @@
 /**
  * The one reader of the grounding check. The evidence is collected with it and the answer is
- * checked with it, so the two never disagree about what a run of characters is. Every run is
- * classified: a link, a date, a time, a number in a known form, digits in groups, a word, or an
- * identifier, which is everything else with a digit in it.
+ * checked with it, so the two never disagree about what a run of characters is. Every character
+ * of a text is classified here and nowhere else: it is a space, one of a closed set of punctuation
+ * marks, or part of an item: a link, a date, a time, a number in a known form, digits in groups,
+ * a word, or an identifier. An identifier is everything else: a run with a digit in it that is no
+ * number, and every sign that is not on the list of punctuation, such as a pictograph, a circled
+ * or raised numeral, a fraction or a sign of a sum. It is compared as it stands.
  */
 import { arabicFold, isArabic, unprefixed } from './arabic.js';
 import { prepare, takeForms, type Item } from './forms.js';
@@ -50,11 +53,22 @@ const opensLine = (text: string, index: number): boolean => /(?:^|\n)[ \t]*$/.te
 const coreOf = (raw: string): string => raw.replace(LEAD, '').replace(TRAIL, '').replace(/^([-+]?)\p{Sc}/u, '$1').replace(/\p{Sc}$/u, '');
 const mixedScripts = (word: string): boolean => SCRIPTS.filter((script) => script.test(word)).length > 1;
 
-function lexWords(raw: string, start: number, out: Lexeme[]): void {
-  for (const word of raw.matchAll(/[\p{L}\p{M}]+/gu)) {
-    const core = word[0].toLowerCase();
-    if (word.index > 1 && /['’]/.test(raw[word.index - 1] ?? '') && APOSTROPHE_PARTS.has(core)) continue;
-    out.push({ type: 'word', start: start + word.index, end: start + word.index + word[0].length, raw: word[0], core });
+/** Punctuation that says nothing by itself. It is the whole list: any other character that is no letter, no digit and no space is a sign. */
+const PUNCTUATION = ".,;:!?'\"()\\[\\]{}*_#|\\\\`\\-\\u2012-\\u2015/…•·«»“”‘’،؛؟";
+/** A word is letters, with the marks written onto them. A sign is whatever else is left: a currency sign is an item already. */
+const WORD_OR_SIGN = new RegExp(String.raw`\p{L}[\p{L}\p{M}]*|[^\p{L}\p{Sc}${PUNCTUATION}]+`, 'gu');
+
+/** A run without a digit: its words, and its signs as identifiers. */
+function lexWords(raw: string, start: number, out: Lexeme[], items: Item[]): void {
+  for (const found of raw.matchAll(WORD_OR_SIGN)) {
+    const [text] = found;
+    if (!/^\p{L}/u.test(text)) {
+      items.push({ kind: 'identifier', index: start + found.index, raw: text, value: text });
+      continue;
+    }
+    const core = text.toLowerCase();
+    if (found.index > 1 && /['’]/.test(raw[found.index - 1] ?? '') && APOSTROPHE_PARTS.has(core)) continue;
+    out.push({ type: 'word', start: start + found.index, end: start + found.index + text.length, raw: text, core });
   }
 }
 
@@ -70,9 +84,10 @@ function lex(rest: string, items: Item[]): Lexeme[] {
     else if (raw === '-') out.push({ type: 'dash', ...place, core: raw });
     else if (raw === '%' || raw === '٪') out.push({ type: 'percent', ...place, core: raw });
     else if (COMPARES.test(raw)) {
-      if (!opensLine(rest, start)) items.push({ kind: 'identifier', index: start, raw, value: raw });
+      // `>` at the start of a line marks a quotation and says nothing. Everywhere else a sign of comparison is a statement.
+      if (!(/^>+$/.test(raw) && opensLine(rest, start))) items.push({ kind: 'identifier', index: start, raw, value: raw });
     } else if (BARE_LINK.test(raw)) items.push({ kind: 'link', index: start, raw, value: coreOf(raw).toLowerCase() });
-    else lexWords(raw, start, out);
+    else lexWords(raw, start, out, items);
   }
   return out;
 }
@@ -215,6 +230,8 @@ function readWord(ctx: Context, at: number): number {
 function step(ctx: Context, at: number): number {
   const lexeme = ctx.lexemes[at] as Lexeme;
   if (lexeme.type === 'word') return readWord(ctx, at);
+  // A percent sign that no number took with it stands alone: it is a sign like any other.
+  if (lexeme.type === 'percent') ctx.items.push({ kind: 'identifier', index: lexeme.start, raw: lexeme.raw, value: lexeme.raw });
   if (lexeme.type !== 'num' || ctx.marks.has(at)) return at + 1;
   return digitRun(ctx, at) ?? readNumber(ctx, at);
 }

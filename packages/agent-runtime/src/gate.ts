@@ -2,8 +2,9 @@
  * The one way out. Every request to the action gateway, every answer to a confirmation and every
  * question about what became of a request is made by a function of this file; a call to a model
  * or to the tenant's knowledge is made where it is needed, after it asked here. Each first passes
- * `permit`: the mode and the ceiling as they are at that moment, the
- * time the turn has left, and for a write the customer's assent. No other file reaches the gateway.
+ * `permit`: the mode and the ceiling as they are at that moment, the time the turn has left, and
+ * for a write and for a yes the customer's assent, which only the customer in person gives. No
+ * other file reaches the gateway, and whoever speaks in the turn is the actor the gateway is told.
  *
  * A turn that is taken up again finds out and does not act: it sends no write and no yes. For a
  * step it had started it asks the gateway what became of the key, which starts nothing.
@@ -42,7 +43,7 @@ export interface Outgoing {
   readonly args: JsonObject;
   readonly level: AutonomyLevel;
   readonly agentId: string;
-  /** The customer said yes to exactly this, in a message after it was shown, or pressed it. */
+  /** The customer said yes to exactly this, after it was shown: `question.ts` decided that. */
   readonly assented?: boolean;
 }
 
@@ -72,6 +73,12 @@ const conflicted = (answer: Answered): boolean => (answer.status === 'failed' ||
 /** A write the gateway never carries out on a request: it asks the customer first, whatever policy says. Its question is the customer's assent. */
 export const alwaysAsked = (action: ActionDef): boolean => action.access === 'write' && (action.confirmation === 'always' || action.riskTier === 'high' || action.riskTier === 'critical');
 
+/** Whether the one who speaks in this turn is the customer of the session, and no one for them: no member of staff, no agent, no service. */
+export function customerInPerson(ctx: TurnContext): boolean {
+  const { customer, actor } = ctx.request;
+  return customer.id !== undefined && (actor === undefined || (actor.kind === 'customer' && actor.id === customer.id && actor.onBehalfOf === undefined));
+}
+
 /** The ceiling in force for a mode: safe mode allows what needs no model and changes nothing. */
 const ceilingIn = (ctx: TurnContext, mode: RuntimeMode): AutonomyLevel => (mode === 'safe' || ctx.mode === 'safe' ? AUTONOMY_LEVELS[0] : ctx.ceiling);
 
@@ -94,6 +101,8 @@ export async function permit(ctx: TurnContext, op: Op): Promise<Held | undefined
   // `L4` needs a mandate, and none is checked here.
   if (!agent || op.level === AUTONOMY_LEVELS[4] || !mayInvoke(op.level, { tenantCeiling: ceiling, agentCeiling: agent.ceiling, action: op.action })) return safe ? 'mode' : 'ceiling';
   if (op.kind === 'write' && op.assented !== true && !alwaysAsked(op.action)) return 'assent';
+  // A yes counts only from the customer in person, on whatever path it came.
+  if ((op.kind === 'accept' || (op.kind === 'write' && op.assented === true)) && !customerInPerson(ctx)) return 'assent';
   return undefined;
 }
 
@@ -162,12 +171,16 @@ export function requesting(ctx: TurnContext, out: Outgoing): (info: StepInfo) =>
   return (info) => run(info) as Promise<JsonValue>;
 }
 
+/** Who answers a confirmation: whoever speaks in this turn. Without an actor on the request that is the customer. Nobody is ever named in another's place. */
+function answererOf(ctx: TurnContext): ActorRef {
+  return ctx.request.actor ?? { kind: 'customer', id: ctx.request.customer.id ?? '' };
+}
+
 async function submit(ctx: TurnContext, waiting: Waiting, accepted: boolean): Promise<Answered> {
   const { request } = ctx;
-  const customerId = request.customer.id ?? '';
   try {
     return await withTenant(ctx.tenant, () => ctx.options.actions.confirm(ctx.scope, {
-      token: waiting.token, accepted, actor: { kind: 'customer', id: customerId }, customer: request.customer, ...(request.principal ? { principal: request.principal } : {}), sessionId: request.sessionId, turnId: ctx.turnId,
+      token: waiting.token, accepted, actor: answererOf(ctx), customer: request.customer, ...(request.principal ? { principal: request.principal } : {}), sessionId: request.sessionId, turnId: ctx.turnId,
     }));
   } catch (error) {
     return accepted ? { status: 'unknown' } : { status: 'error', error: errorOf(error) };

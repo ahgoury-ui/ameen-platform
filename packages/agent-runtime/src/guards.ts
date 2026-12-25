@@ -4,7 +4,8 @@
  * never cause an action (see `strategies/planned.ts` and `compose.ts`).
  */
 import type { JsonValue } from '@ameen/kernel';
-import { cardNumbersIn, fold, wordsOf } from './text.js';
+import { detectPersonalData } from '@ameen/model-gateway';
+import { cardWindows, fold, foldDigits, wordsOf, type CardSpan } from './text.js';
 
 export interface GuardFinding {
   /** A stable name for records: `prompt_injection`, `instruction_text`, `secret`, `system_text`, `card_number`, `token`. */
@@ -56,12 +57,37 @@ export interface InputCheck {
   readonly removedSecrets: number;
 }
 
+/**
+ * Card numbers in a text, by two detectors together. The first tests every stretch of every run
+ * of digits (`cardWindows`). The second is the one the model gateway keeps personal data from
+ * providers with (decision 0023): it also finds a number whose groups stand further apart, that
+ * is written with escapes, or that has signs of a sum between its groups. A place either of them
+ * finds counts.
+ */
+export function cardSpansIn(text: string): CardSpan[] {
+  const wider = detectPersonalData(text, { labels: false }).filter(({ kind }) => kind === 'CARD');
+  return [...cardWindows(text), ...wider.map(({ start, end }) => ({ start, end, digits: foldDigits(text.slice(start, end).normalize('NFKC')).replace(/\D/g, '') }))];
+}
+
+/** The text with every place taken out, and how many separate places that were. Places that touch or overlap are one. */
+function without(text: string, spans: readonly CardSpan[]): { readonly text: string; readonly removed: number } {
+  const sorted = [...spans].sort((a, b) => a.start - b.start);
+  let [cleaned, from, removed] = ['', 0, 0];
+  for (const span of sorted) {
+    if (span.start >= from) {
+      // The mark that stands in its place names nothing: a pack's patterns would read the name of what was removed as a request about it.
+      cleaned += `${text.slice(from, span.start)}[removed]`;
+      removed += 1;
+    }
+    from = Math.max(from, span.end);
+  }
+  return { text: cleaned + text.slice(from), removed };
+}
+
 /** Refuses known attempts at the instructions, and removes whole card numbers and things of the form of a secret. Called by `intake.ts` and nowhere else. */
 export function guardInput(text: string): InputCheck {
-  const cards = cardNumbersIn(text);
-  let cleaned = text;
-  // The mark that stands in its place names nothing: a pack's patterns would read the name of what was removed as a request about it.
-  for (const { found } of cards) cleaned = cleaned.split(found).join('[removed]');
+  const cards = without(text, cardSpansIn(text));
+  let cleaned = cards.text;
   let removedSecrets = 0;
   for (const pattern of SECRETS) {
     cleaned = cleaned.replace(new RegExp(pattern.source, `${pattern.flags.replace('g', '')}g`), () => {
@@ -70,7 +96,7 @@ export function guardInput(text: string): InputCheck {
     });
   }
   const blocked = INJECTION.some((pattern) => pattern.test(text.normalize('NFKC'))) ? { blocked: { category: 'prompt_injection' } } : {};
-  return { ...blocked, text: cleaned, removedCards: cards.length, removedSecrets };
+  return { ...blocked, text: cleaned, removedCards: cards.removed, removedSecrets };
 }
 
 function textsOf(value: JsonValue, into: string[], depth = 0): string[] {
@@ -92,7 +118,7 @@ export function instructionTextIn(value: JsonValue): GuardFinding | undefined {
 export interface OutputContext {
   /** The instructions a model was given in this turn. */
   readonly systemTexts: readonly string[];
-  /** Digit runs the turn's results hold: a card number among them was returned by an action, masked or not at all. */
+  /** The runs of digits the turn's results hold. A card number that is part of one was returned by an action: what an action returns is masked by the action gateway, or is the system's to show. */
   readonly knownDigits: ReadonlySet<string>;
   /** Confirmation tokens of this turn. They belong in the confirmation, never in a text. */
   readonly tokens: readonly string[];
@@ -113,7 +139,8 @@ function leaksSystemText(answer: string, systemTexts: readonly string[]): boolea
 export function guardOutput(answer: string, context: OutputContext): GuardFinding | undefined {
   if (SECRETS.some((pattern) => pattern.test(answer))) return { category: 'secret' };
   if (context.tokens.some((token) => token !== '' && answer.includes(token)) || /\bcfm_[A-Za-z0-9_-]{16,}/u.test(answer)) return { category: 'token' };
-  if (cardNumbersIn(answer).some(({ digits }) => !context.knownDigits.has(digits))) return { category: 'card_number' };
+  const known = [...context.knownDigits];
+  if (cardSpansIn(answer).some(({ digits }) => !known.some((run) => run.includes(digits)))) return { category: 'card_number' };
   if (leaksSystemText(fold(answer), context.systemTexts)) return { category: 'system_text' };
   return undefined;
 }

@@ -28,6 +28,7 @@ const TEXTS = {
     ar: 'انقطع هذا الطلب. لا يُعرف ما إذا كان كل شيء قد نُفِّذ. يرجى التحقق قبل المحاولة مرة أخرى.',
   },
   interruptedRest: { en: 'The rest of your request was interrupted and was not completed. Please ask again.', ar: 'انقطع باقي طلبك ولم يكتمل. يرجى إعادة الطلب.' },
+  notTaken: { en: 'Your message could not be taken in, and nothing was done with it. Please send it again.', ar: 'تعذر استلام رسالتك ولم يُنفَّذ بها شيء. يرجى إرسالها مرة أخرى.' },
   busy: { en: 'Your previous message is still being worked on. Please send this again in a moment.', ar: 'ما زالت رسالتك السابقة قيد المعالجة. يرجى إعادة الإرسال بعد لحظات.' },
   failed: { en: 'This could not be completed: {title}.', ar: 'تعذر إكمال الطلب: {title}.' },
   stepUp: { en: 'Please verify your identity again to continue with this: {title}.', ar: 'يرجى التحقق من هويتك مرة أخرى لمتابعة هذا الطلب: {title}.' },
@@ -41,6 +42,8 @@ const TEXTS = {
   needDate: { en: 'Please give the full date with its year, as year-month-day.', ar: 'يرجى ذكر التاريخ كاملاً مع السنة بصيغة: السنة-الشهر-اليوم.' },
   staleConfirmation: { en: 'That confirmation is no longer open. Nothing was changed.', ar: 'هذا التأكيد لم يعد قائماً. لم يتغير شيء.' },
   earlier: { en: 'About your earlier message:', ar: 'بخصوص رسالتك السابقة:' },
+  early: { en: 'Your answer arrived before the question was shown. Nothing was changed.', ar: 'وصل ردك قبل عرض السؤال. لم يتغير شيء.' },
+  stillOpen: { en: 'Still waiting for your answer: {title}.', ar: 'ما زال هذا الطلب بانتظار ردك: {title}.' },
   badValue: { en: 'That does not fit what is needed.', ar: 'هذه القيمة لا تناسب المطلوب.' },
   askValue: { en: 'What is the value for: {title}?', ar: 'ما القيمة المطلوبة لـ: {title}؟' },
   more: { en: 'and {count} more', ar: 'و{count} أخرى' },
@@ -49,7 +52,7 @@ const TEXTS = {
 
 export type MessageId = keyof typeof TEXTS;
 
-/** Every sentence of the engine in every language it has: what an answer may contain without tracing to a result. */
+/** Every sentence of the engine in every language it has, with the places for values as they are written: fixed texts, and no evidence (`grounding/fixed.ts`). */
 export const ENGINE_TEXTS: readonly string[] = Object.values(TEXTS).flatMap((text) => Object.values(text));
 
 export function say(id: MessageId, locale: Locale, values: Readonly<Record<string, string | number>> = {}): string {

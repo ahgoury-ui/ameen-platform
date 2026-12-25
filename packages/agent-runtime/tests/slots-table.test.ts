@@ -50,6 +50,13 @@ table('moments keep their time of day, in the tenant\'s zone', slot('datetime'),
   ['05/06/2027 06:30', NOT_TAKEN],
   ['2027-01-05 25:00', NOT_TAKEN],
   ['2027-01-05 06:30 or 07:30', NOT_TAKEN],
+  // Anything left beside the date and the time is not guessed away.
+  ['5 January 2027 at 6:30 in the evening', NOT_TAKEN],
+  ['5 يناير 2027 6:30 في المساء', NOT_TAKEN],
+  ['today or tomorrow at 18:00', NOT_TAKEN],
+  ['today at 18:00 London time', NOT_TAKEN],
+  ['2027-01-05 18:00 GMT', NOT_TAKEN],
+  ['2027-01-05 06:30 sharp, I think', NOT_TAKEN],
   ['2027-02-30 06:30', NOT_TAKEN],
   ['next week some time', NOT_TAKEN],
   ['6:30', NOT_TAKEN],
@@ -79,6 +86,9 @@ table('dates: one full date in any common form, or a day named from today in the
   ['05/06/2027', NOT_TAKEN],
   ['5 January', NOT_TAKEN],
   ['2027-01-05 or 2027-01-06', NOT_TAKEN],
+  ['today or tomorrow', NOT_TAKEN],
+  ['5 January 2027 maybe', NOT_TAKEN],
+  ['on 5 January 2027, please', '2027-01-05'],
   ['2027-13-01', NOT_TAKEN],
   ['soon', NOT_TAKEN],
 ]);
@@ -93,8 +103,9 @@ table('numbers: the whole answer is one number, in any digits, with or without s
 
 table('whole numbers take no fraction', slot('integer'), DUBAI, [['3', 3], ['٣', 3], ['1,000', 1000], ['3.5', NOT_TAKEN], ['3 or 4', NOT_TAKEN]]);
 
-table('amounts: a decimal that is not negative, as the gateway takes it, with a currency code or without', slot('amount'), DUBAI, [
-  ['500', '500'], ['500 AED', '500'], ['AED 500', '500'], ['1,250.50', '1250.5'], ['٥٠٠', '500'], ['٥٠٠ AED', '500'],
+table('amounts: a decimal that is not negative, as the gateway takes it, and nothing beside the figure: a currency is not dropped', slot('amount'), DUBAI, [
+  ['500', '500'], ['1,250.50', '1250.5'], ['٥٠٠', '500'],
+  ['500 USD', NOT_TAKEN], ['500 AED', NOT_TAKEN], ['AED 500', NOT_TAKEN], ['٥٠٠ AED', NOT_TAKEN], ['$500', NOT_TAKEN],
   ['-500', NOT_TAKEN], ['500 or 600', NOT_TAKEN], ['a few hundred', NOT_TAKEN], ['500 dirhams maybe', NOT_TAKEN],
 ]);
 

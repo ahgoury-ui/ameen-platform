@@ -5,9 +5,9 @@ import {
 } from '@ameen/kernel';
 import { Halted } from './gate.js';
 import { createEvidence } from './grounding/evidence.js';
+import { createFixedTexts, type FixedTexts } from './grounding/fixed.js';
 import type { Findings } from './intake.js';
 import type { Journal } from './journal.js';
-import { ENGINE_TEXTS } from './messages.js';
 import { MIN_NAME_CHARS } from './model.js';
 import type { PackView } from './pack-view.js';
 import { traceOf } from './router.js';
@@ -34,16 +34,21 @@ export interface ContextParts {
   readonly findings: Findings;
   /** The customer's name could not be had: no model is called. */
   readonly noModel: boolean;
+  /** The last turn of the session that had ended the ordinary way when the message arrived. */
+  readonly sawLast?: string;
 }
 
-function evidenceOf(parts: ContextParts, locale: string) {
-  const evidence = createEvidence();
-  for (const text of ENGINE_TEXTS) evidence.addText(text);
-  for (const action of parts.view.actions.values()) evidence.addText(`${localized(action.title, locale)} ${localized(action.title, 'en')}`);
-  for (const agent of parts.view.agents) evidence.addText(`${localized(agent.title, locale)} ${localized(agent.title, 'en')}`);
-  for (const given of parts.dialogue.given) evidence.addText(given);
-  if (parts.customerName) evidence.addText(parts.customerName);
-  return evidence;
+/**
+ * The fixed texts a turn begins with: the titles of the tenant's actions and agents, as its signed
+ * packs give them, and the customer's verified name. An answer may hold each of them whole. None
+ * of them is evidence, so no word and no figure of them makes a statement about the customer's data pass.
+ */
+function fixedOf(parts: ContextParts, locale: string, name: string | undefined): FixedTexts {
+  const fixed = createFixedTexts();
+  for (const action of parts.view.actions.values()) for (const title of [localized(action.title, locale), localized(action.title, 'en'), action.id]) fixed.add(title);
+  for (const agent of parts.view.agents) for (const title of [localized(agent.title, locale), localized(agent.title, 'en')]) fixed.add(title);
+  if (name) fixed.add(name, 'anywhere');
+  return fixed;
 }
 
 function zoneOf(parts: ContextParts): string | undefined {
@@ -70,7 +75,7 @@ export function createContext(parts: ContextParts): TurnContext {
     when: { now: parts.startedAt, ...(zoneOf(parts) === undefined ? {} : { zone: zoneOf(parts) as string }) },
     now: parts.now,
     dialogue: parts.dialogue,
-    evidence: evidenceOf(parts, locale),
+    evidence: createEvidence(), fixed: fixedOf(parts, locale, name), ...(parts.sawLast === undefined ? {} : { sawLast: parts.sawLast }),
     modelCalls: 0, grounding: 'static', strategy: 'none', level: 'L0', tainted: false, tokens: [], systemTexts: [],
     async audit(type, subject, data) {
       await journal.step('audit', async () => {

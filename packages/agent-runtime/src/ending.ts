@@ -9,19 +9,26 @@ import type { Ending } from './context.js';
 import { closing } from './gate.js';
 import { say } from './messages.js';
 import type { Notice } from './session.js';
-import type { Part, TurnContext } from './types.js';
+import type { Part, Pending, TurnContext } from './types.js';
 
 const NOWHERE = { text: '', route: { decidedBy: 'none' as const, confidence: 0 }, slots: {} };
 
 /**
- * The parts of a turn that was taken up again. A question or a confirmation it would end in was
- * never seen by the customer, so it is not left open for a message that was written before it: a
- * confirmation of the gateway is closed there, and the customer is told to ask again.
+ * Closes at the action gateway a confirmation that nobody will answer, with a no. The session no
+ * longer holds it either way, so the runtime never answers it; this makes the gateway forget it too.
  */
-export async function withoutUnseen(ctx: TurnContext, parts: readonly Part[]): Promise<Part[]> {
-  const { pending } = ctx.dialogue;
+export async function closeAtGateway(ctx: TurnContext, pending: Pending | undefined): Promise<void> {
   const action = pending ? ctx.view.actions.get(pending.action) : undefined;
   if (pending && action) await closing(ctx, { token: pending.token, ...(pending.key === undefined ? {} : { key: pending.key }), action, level: pending.level });
+}
+
+/**
+ * The parts of a turn as they are said when its reply did not reach the customer the ordinary
+ * way: a question or a confirmation it ends in was never seen, so it is not shown as if it could
+ * still be answered. In its place stands that the request was interrupted, once, and that the
+ * customer may ask again.
+ */
+export function unseenParts(ctx: TurnContext, parts: readonly Part[]): Part[] {
   const interrupted = { code: ErrorCodes.UNAVAILABLE, message: publicMessageFor(ErrorCodes.UNAVAILABLE), retryable: true };
   const kept = parts.filter(({ outcome }) => outcome !== 'queued');
   let said = false;
@@ -30,8 +37,15 @@ export async function withoutUnseen(ctx: TurnContext, parts: readonly Part[]): P
     if (said) return [];
     said = true;
     const { confirmation: _unseen, askedSlot: _unasked, ...rest } = part;
-    return [{ ...rest, outcome: 'failed', status: 'failed', text: say('interrupted', ctx.locale), ui: [], error: interrupted }];
+    // After something that was carried out, only the rest is said to have changed nothing.
+    return [{ ...rest, outcome: 'failed', status: 'failed', text: say(kept.some((one) => one.acted === true) ? 'interruptedRest' : 'interrupted', ctx.locale), ui: [], error: interrupted }];
   });
+}
+
+/** The parts of a turn that was taken up again: nothing of it is left open, here or at the gateway. */
+export async function withoutUnseen(ctx: TurnContext, parts: readonly Part[]): Promise<Part[]> {
+  await closeAtGateway(ctx, ctx.dialogue.pending);
+  return unseenParts(ctx, parts);
 }
 
 /**

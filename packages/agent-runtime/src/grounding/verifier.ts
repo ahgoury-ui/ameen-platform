@@ -1,12 +1,15 @@
 /**
- * The grounding check. It fails closed: an answer is read into links, dates, times, numbers,
- * identifiers and words, and each of them must be found in the evidence of the turn. Only words on
- * a closed list of wording that carries no figure pass without the evidence. What the reader cannot
- * classify is an identifier and must stand in the evidence as written. The guide lists what stays
- * open: a true value under the wrong label, and claims that hold no value at all.
+ * The grounding check. It fails closed. First every fixed text that stands whole in the answer is
+ * set aside (`fixed.ts`). What is left is read into links, dates, times, numbers, identifiers and
+ * words, and each of them must be found in the evidence of the turn: the results of its actions
+ * and the passages it cites. Only words on a closed list of wording that carries no figure pass
+ * without the evidence. What the reader cannot classify is an identifier and must stand in the
+ * evidence as written. The guide lists what stays open: a true value under the wrong label, and
+ * claims that hold no value at all.
  */
 import { knowsLink, knowsWord, type Evidence } from './evidence.js';
-import type { DigitsItem, Item, NumberItem, WordItem } from './forms.js';
+import type { FixedTexts } from './fixed.js';
+import { prepare, type DigitsItem, type Item, type NumberItem, type WordItem } from './forms.js';
 import { hundredth } from './numbers.js';
 import { read, type Reading } from './reader.js';
 import { isSafe, singular } from './wording.js';
@@ -40,12 +43,11 @@ function isCount(item: NumberItem, at: number, reading: Reading, evidence: Evide
 }
 
 function knowsNumber(item: NumberItem, at: number, reading: Reading, evidence: Evidence): boolean {
-  const among = (set: ReadonlySet<string>): boolean => set.has(item.value) || (item.percent && set.has(hundredth(item.value)));
+  // A percentage is one the evidence wrote as a percentage, or the hundredfold of a share it holds: `0.05` is `5%`. A plain figure with a percent sign put to it is another statement.
+  const among = (set: ReadonlySet<string>): boolean => (item.percent ? evidence.percents.has(item.value) || set.has(hundredth(item.value)) : set.has(item.value));
   // A debit may be told as an amount; an amount may not be told as a debit.
   if (item.negative) return among(evidence.negatives);
   if (among(evidence.numbers) || (item.ordinal && evidence.days.has(item.value))) return true;
-  // The evidence said the very word: "one moment", "the first".
-  if (item.words.length === 1 && evidence.words.has(item.words[0] as string)) return true;
   if (/^\d{7,}$/.test(item.value) && evidence.digits.has(item.value)) return true;
   return !item.percent && isCount(item, at, reading, evidence);
 }
@@ -71,22 +73,21 @@ function check(item: Item, at: number, reading: Reading, evidence: Evidence): Un
     case 'time': return evidence.times.has(item.value) ? undefined : problem('time');
     case 'number': return knowsNumber(item, at, reading, evidence) ? undefined : problem('number');
     case 'digits': return knowsDigits(item, evidence) ? undefined : problem('number');
-    case 'identifier': return evidence.tokens.has(item.value) || (/^\d+$/.test(item.value) && evidence.digits.has(item.value)) ? undefined : problem('identifier');
+    // A sign that is a numeral of its own (a Roman numeral, a circled figure, a fraction) is an invented figure.
+    case 'identifier': return evidence.tokens.has(item.value) || (/^\d+$/.test(item.value) && evidence.digits.has(item.value)) ? undefined : problem(/[\p{No}\p{Nl}]/u.test(item.raw) ? 'number' : 'identifier');
     default: return checkWord(item, reading, evidence);
   }
 }
 
-/** Characters that are not seen, and numerals that are no decimal digits: neither can be compared, so neither may be sent. */
+/** Characters that are not seen cannot be compared, so they may not be sent. */
 function unreadable(answer: string): Ungrounded[] {
-  const text = answer.normalize('NFKC');
-  const hidden = /\p{Cf}/u.exec(text);
-  const numerals = text.match(/[\p{No}\p{Nl}]+/gu) ?? [];
-  return [...(hidden === null ? [] : [{ kind: 'word', value: `U+${(hidden[0].codePointAt(0) as number).toString(16).toUpperCase().padStart(4, '0')}` } as const]), ...numerals.map((value) => ({ kind: 'number', value }) as const)];
+  const hidden = /\p{Cf}/u.exec(answer.normalize('NFKC'));
+  return hidden === null ? [] : [{ kind: 'word', value: `U+${(hidden[0].codePointAt(0) as number).toString(16).toUpperCase().padStart(4, '0')}` }];
 }
 
-/** Whether everything in an answer traces to the evidence or is safe wording. */
-export function verifyGrounding(answer: string, evidence: Evidence): Verdict {
-  const reading = read(answer);
+/** Whether everything in an answer is a fixed text that stands whole in it, traces to the evidence, or is safe wording. */
+export function verifyGrounding(answer: string, evidence: Evidence, fixed?: FixedTexts): Verdict {
+  const reading = read(fixed ? fixed.without(prepare(answer)) : answer);
   const problems = [...unreadable(answer), ...reading.items.flatMap((item, at) => check(item, at, reading, evidence) ?? [])];
   return { grounded: problems.length === 0, problems };
 }

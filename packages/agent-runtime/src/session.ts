@@ -22,6 +22,8 @@ export interface SessionRecord {
   readonly dialogue: Dialogue;
   /** Turns that ended in this session. */
   readonly turns: number;
+  /** The last turn that ended the ordinary way: with its own reply, and with the session given back by the node that ran it. A question is open only when this turn showed it. */
+  readonly last?: string;
   /** Answers of turns that ended with nobody there to read them: the next answer of the session begins with them. */
   readonly notices?: readonly Notice[];
 }
@@ -38,6 +40,16 @@ export interface Handover {
   readonly add?: Notice;
   /** Turns whose notices were told and are kept no longer. */
   readonly told?: readonly string[];
+  /** The turn ended the ordinary way: it becomes the session's `last`. */
+  readonly ordinary?: boolean;
+}
+
+/** What is kept of an ended turn. */
+export interface Kept {
+  readonly response: TurnResponse;
+  readonly dialogue: Dialogue;
+  /** What is said in place of `response` when the reply never reached the customer and the turn left a question open: the same, with the question closed. */
+  readonly unseen?: TurnResponse;
 }
 
 export interface SessionStore {
@@ -50,8 +62,8 @@ export interface SessionStore {
   /** Forgets the notice of a turn whose answer reached the customer another way. */
   delivered(turnId: string): Promise<void>;
   /** The answer and the dialogue of an ended turn, kept for the same time as the session. */
-  keepResult(turnId: string, response: TurnResponse, dialogue: Dialogue): Promise<void>;
-  result(turnId: string): Promise<{ readonly response: TurnResponse; readonly dialogue: Dialogue } | undefined>;
+  keepResult(turnId: string, kept: Kept): Promise<void>;
+  result(turnId: string): Promise<Kept | undefined>;
   /** Ties a channel's idempotency key to a turn. Returns the turn that has it: this one, or an earlier one. */
   claimKey(idempotencyKey: string, turnId: string): Promise<string>;
   /** Gives the key of a delivery that never began a turn to this one. `false` when something else happened to the key meanwhile. */
@@ -79,8 +91,8 @@ function resultsOf(deps: SessionDeps, scope: TenantScope, key: string, ttlMs: nu
   const { kv } = deps;
   const keyName = (idempotencyKey: string): string => `${key}.${deps.crypto.formatDigest(deps.crypto.hash('sha-256', idempotencyKey)).replace(/^[^:]*:/, '')}`;
   return {
-    async keepResult(turnId, response, dialogue) {
-      await kv.set(scope, RESULTS, `${key}.${turnId}`, { response, dialogue } as unknown as JsonObject, { ttlMs });
+    async keepResult(turnId, kept) {
+      await kv.set(scope, RESULTS, `${key}.${turnId}`, kept as unknown as JsonObject, { ttlMs });
     },
     async moveKey(idempotencyKey, from, turnId) {
       const name = keyName(idempotencyKey);
@@ -96,7 +108,7 @@ function resultsOf(deps: SessionDeps, scope: TenantScope, key: string, ttlMs: nu
     },
     async result(turnId) {
       const entry = await kv.get<JsonObject>(scope, RESULTS, `${key}.${turnId}`);
-      return entry ? (entry.value as unknown as { response: TurnResponse; dialogue: Dialogue }) : undefined;
+      return entry ? (entry.value as unknown as Kept) : undefined;
     },
     async claimKey(idempotencyKey, turnId) {
       const name = keyName(idempotencyKey);
@@ -140,7 +152,8 @@ export function openSession(deps: SessionDeps, scope: TenantScope, key: string):
         const { record, version } = await read();
         if (record.active?.turnId !== turnId) return false;
         const notices = [...(record.notices ?? []).filter((notice) => !(handover.told ?? []).includes(notice.turnId)), ...(handover.add ? [handover.add] : [])].slice(-MAX_NOTICES);
-        if (await write({ dialogue, turns: record.turns + 1, ...(notices.length > 0 ? { notices } : {}) }, version)) return true;
+        const last = handover.ordinary === true ? turnId : record.last;
+        if (await write({ dialogue, turns: record.turns + 1, ...(last === undefined ? {} : { last }), ...(notices.length > 0 ? { notices } : {}) }, version)) return true;
       }
       return false;
     },

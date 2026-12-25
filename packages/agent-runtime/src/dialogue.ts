@@ -1,13 +1,13 @@
 /**
- * What a session has open: a request that waits for a value, a write that waits for a yes, and
- * requests that wait for those. This file takes the customer's next message as the answer it is:
- * a value, a choice, a correction, a cancellation, a yes or a no. Or as no answer at all, when it
- * is plainly another request or a question.
+ * A request that waits for a value. This file reads what the customer sent, and takes a message
+ * that `question.ts` found to be an answer to the open question as the answer it is: a value, a
+ * choice or a correction. Or as no answer at all, when it is plainly another request or a question.
  */
 import type { ActionDef, JsonValue, SlotDef } from '@ameen/kernel';
-import { remember, withoutFilling, type Intent } from './act.js';
+import { withoutFilling, type Intent } from './act.js';
 import { asksSomething } from './cues.js';
 import { say, sayings } from './messages.js';
+import type { Said } from './question.js';
 import { routeByData, type Route } from './router.js';
 import { askable, choiceFor, fromHints, valueFor } from './slots.js';
 import { isRecord } from './text.js';
@@ -26,26 +26,19 @@ export function routeOfAction(ctx: TurnContext, action: ActionDef, decidedBy: Ro
   return { ...(home ? { agent: home.agent, subAgent: home.subAgent } : {}), action, decidedBy, ...(ruleId ? { ruleId } : {}), confidence: 1 };
 }
 
-/** What the customer sent, as a text and as the press it may have been. */
-export interface Said {
-  readonly text: string;
-  readonly press?: { readonly slot?: string; readonly value?: JsonValue; readonly cancel?: boolean; readonly choose?: string; readonly confirm?: boolean; readonly token?: string };
-}
-
+/** What the customer sent, as a text and as the press it may have been. A press carries what the card it was on gave it, and nothing is read into it. */
 export function saidOf(ctx: TurnContext): Said {
   const { input } = ctx.request;
   if (input.kind === 'text') return { text: input.text };
   if (input.kind === 'confirmation') return { text: '', press: { confirm: input.accepted, token: input.token } };
-  const value = input.value;
-  const waits = ctx.dialogue.pending !== undefined || ctx.dialogue.proposal !== undefined;
-  if (input.actionId === 'cancel' && waits) return { text: '', press: { confirm: false } };
-  if (input.actionId === 'confirm') return { text: '', press: { confirm: true } };
-  if (isRecord(value)) {
-    if (value['cancel'] === true) return { text: '', press: { cancel: true } };
-    if (typeof value['choose'] === 'string') return { text: '', press: { choose: value['choose'] } };
-    if (typeof value['slot'] === 'string') return { text: '', press: { slot: value['slot'], ...(value['value'] === undefined ? {} : { value: value['value'] }) } };
-  }
-  return { text: typeof value === 'string' ? value : '' };
+  const value: JsonValue | undefined = input.value;
+  const record = isRecord(value) ? value : {};
+  const question = typeof record['question'] === 'string' ? { question: record['question'] } : {};
+  if (input.actionId === 'confirm') return { text: '', press: { confirm: true, ...question } };
+  if (input.actionId === 'cancel' || record['cancel'] === true) return { text: '', press: { cancel: true, ...question } };
+  if (typeof record['choose'] === 'string') return { text: '', press: { choose: record['choose'] } };
+  if (typeof record['slot'] === 'string') return { text: '', press: { slot: record['slot'], ...(record['value'] === undefined ? {} : { value: record['value'] }) } };
+  return { text: typeof value === 'string' ? value : '', ...(question.question === undefined ? {} : { press: question }) };
 }
 
 /** A written answer for a slot: one of the choices that were offered for it, or a value of its type, or what the pack's hints for the slot find. */
@@ -133,18 +126,9 @@ export function continueFilling(ctx: TurnContext, said: Said): Continued {
     last = asked.name;
     if (filling.options) chosen = { slot: asked.name, options: filling.options };
   }
-  remember(ctx, Object.values(slots));
   ctx.dialogue = { ...ctx.dialogue, filling: { ...filling, slots, ...(chosen ? { chosen } : {}), ...(last ? { last } : {}) } };
   return { intent: intent(slots) };
 }
 
-/** Whether a message answers what waits for a yes: yes, no, or neither. */
-export function confirmationIn(said: Said): boolean | undefined {
-  if (said.press?.confirm !== undefined) return said.press.confirm;
-  if (sayings.yes(said.text)) return true;
-  if (sayings.no(said.text) || sayings.cancel(said.text) || said.press?.cancel) return false;
-  return undefined;
-}
-
-export type { Part };
+export type { Part, Said };
 export { withoutFilling };

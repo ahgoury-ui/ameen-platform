@@ -1,11 +1,12 @@
 /**
- * What an answer of a turn may state: the results of the turn's actions, passages it cites, what
- * the customer said, and fixed texts of the pack and the engine. Everything is kept in comparable
- * forms, so a figure is found however it is written. Texts are read with the reader that reads the
- * answer.
+ * What an answer of a turn may state: what the results of the turn's actions hold, and what the
+ * passages and approved answers it cites hold. Nothing else is evidence: not the engine's own
+ * sentences, not the texts of a pack, not what the customer wrote, and not what an earlier turn
+ * found. Decision 0042 lists every place that adds to it. Everything is kept in comparable forms,
+ * so a figure is found however it is written. Texts are read with the reader that reads the answer.
  */
 import type { JsonValue } from '@ameen/kernel';
-import { fold, humanise, wordsOf } from '../text.js';
+import { digitRuns, fold, humanise, wordsOf } from '../text.js';
 import { shorterForms, weekdayNames } from './dates.js';
 import type { Item } from './forms.js';
 import { canonicalOf } from './numbers.js';
@@ -21,6 +22,8 @@ export interface Evidence {
   readonly numbers: Set<string>;
   /** The numbers that were negative. */
   readonly negatives: Set<string>;
+  /** The numbers that were written as a percentage. */
+  readonly percents: Set<string>;
   readonly dates: Set<string>;
   /** Days of the month of the dates. */
   readonly days: Set<string>;
@@ -36,12 +39,16 @@ export interface Evidence {
   readonly links: Set<string>;
   /** How many items the lists hold, under each word of the list's field name in the singular. */
   readonly counts: Map<string, Set<string>>;
+  /** The digits of every run of digits in the texts, whatever stands between its groups: what the guard on card numbers compares with. */
+  readonly runs: Set<string>;
+  /** Whether nothing was added. */
+  readonly empty: boolean;
   /** A result, a passage or any other data: its values and its field names. */
   add(value: JsonValue): void;
   addText(text: string): void;
 }
 
-type Sets = Omit<Evidence, 'add' | 'addText'>;
+type Sets = Omit<Evidence, 'add' | 'addText' | 'empty'>;
 
 function addWord(sets: Sets, word: string): void {
   const plain = comparable(word);
@@ -79,6 +86,7 @@ function collect(sets: Sets, item: Item): void {
   } else {
     sets.numbers.add(item.value);
     if (item.negative) sets.negatives.add(item.value);
+    if (item.percent) sets.percents.add(item.value);
   }
 }
 
@@ -91,30 +99,36 @@ function addCount(sets: Sets, names: readonly string[], length: number): void {
 
 export function createEvidence(): Evidence {
   const sets: Sets = {
-    numbers: new Set(), negatives: new Set(), dates: new Set(), days: new Set(), times: new Set(), words: new Set(), stems: new Set(), digits: new Set(), tokens: new Set(), links: new Set(), counts: new Map(),
+    numbers: new Set(), negatives: new Set(), percents: new Set(), dates: new Set(), days: new Set(), times: new Set(), words: new Set(), stems: new Set(), digits: new Set(), tokens: new Set(), links: new Set(), counts: new Map(), runs: new Set(),
   };
+  let added = 0;
   const addText = (text: string): void => {
+    added += 1;
+    for (const run of digitRuns(text)) sets.runs.add(run.digits);
     for (const word of wordsOf(text)) addWord(sets, word);
     for (const item of read(text).items) collect(sets, item);
   };
   const add = (value: JsonValue, names: readonly string[], depth: number): void => {
     if (typeof value === 'string') addText(value);
     else if (typeof value === 'number') {
+      added += 1;
       const canonical = canonicalOf(value);
       if (canonical !== undefined) sets.numbers.add(canonical);
       if (canonical !== undefined && value < 0) sets.negatives.add(canonical);
     } else if (Array.isArray(value)) {
+      added += 1;
       addCount(sets, names, value.length);
       if (depth < MAX_DEPTH) for (const item of value) add(item as JsonValue, names, depth + 1);
     } else if (typeof value === 'object' && value !== null && depth < MAX_DEPTH) {
       for (const [key, item] of Object.entries(value)) {
         const words = wordsOf(humanise(key));
+        added += 1;
         for (const word of words) addWord(sets, word);
         add(item as JsonValue, words, depth + 1);
       }
     }
   };
-  return { ...sets, add: (value) => add(value, UNNAMED, 0), addText };
+  return { ...sets, add: (value) => add(value, UNNAMED, 0), addText, get empty() { return added === 0; } };
 }
 
 /** Whether a link of an answer is one the evidence holds: the same address, or one that only adds or drops a trailing slash, or leaves the scheme out. */

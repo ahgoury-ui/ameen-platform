@@ -69,9 +69,13 @@ async function connected(t: Parameters<typeof worldOf>[0], seen: Seen): Promise<
 test('safe mode after the gateway asked for a confirmation: the yes goes nowhere, and is good again when the mode is lifted', async (t) => {
   const seen = newSeen();
   const { world, bank } = await connected(t, seen);
-  assert.equal((await tell(world, TRANSFER)).response.status, 'needs_confirmation');
+  const asked = await tell(world, TRANSFER);
+  assert.equal(asked.response.status, 'needs_confirmation');
+  // The press is sent as a channel sends it: with the value the card gave its button, which holds the id of the question.
+  const button = asked.response.ui.flatMap((payload) => payload.actions ?? []).find(({ kind }) => kind === 'confirm');
+  assert.ok(button?.value !== undefined, 'the card names its question');
   await world.as('bank', () => world.runtime.switches.set(world.scope('bank'), { mode: 'safe', by: OPS, reason: 'drill' }));
-  for (const yes of ['yes', { kind: 'ui_action', actionId: 'confirm' } as const]) {
+  for (const yes of ['yes', { kind: 'ui_action', actionId: 'confirm', value: button.value } as const]) {
     const refused = await tell(world, yes);
     assert.equal(refused.response.status, 'refused', refused.response.text);
     assert.match(refused.response.text, /limited at the moment/);

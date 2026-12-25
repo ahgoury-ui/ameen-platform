@@ -12,20 +12,24 @@ export const tenantOf = (id: string, changes: Partial<Tenant> = {}): Tenant => (
 
 type Storage = Pick<StoragePort, 'kv' | 'events' | 'jobs'>;
 
+/** How the store fails at the write `failAt`: from then on, at that write only, or by never answering it (the node that waits for it is gone). */
+export type FailHow = 'down' | 'once' | 'hang';
+type Failing = { readonly jobsQueued: JsonObject[]; writes: number; failAt: number | undefined; failHow: FailHow; hung: number };
+
 /** A store in memory, with the conditions of the real one: versions, expiry, expected sequences. Tenants share nothing. */
-export function memoryStorage(now: () => number): Storage & { readonly jobsQueued: JsonObject[]; writes: number; failAt: number | undefined } {
+export function memoryStorage(now: () => number): Storage & Failing {
   const kv = new Map<string, { value: JsonValue; version: number; expires?: number }>();
   const streams = new Map<string, StoredEvent[]>();
   const conflict = (): never => { throw new PlatformError(ErrorCodes.CONFLICT); };
   const self = {
-    jobsQueued: [] as JsonObject[], writes: 0, failAt: undefined as number | undefined,
+    jobsQueued: [] as JsonObject[], writes: 0, failAt: undefined as number | undefined, failHow: 'down' as FailHow, hung: 0,
     kv: {
       async get(scope: { tenantId: string }, namespace: string, key: string) {
         const entry = kv.get(`${scope.tenantId}/${namespace}/${key}`);
         return entry && (entry.expires === undefined || entry.expires > now()) ? ({ key, value: structuredClone(entry.value), version: entry.version } as KvEntry<never>) : undefined;
       },
       async set(scope: { tenantId: string }, namespace: string, key: string, value: JsonValue, options: { ifVersion?: number; ttlMs?: number } = {}) {
-        write();
+        await write();
         const name = `${scope.tenantId}/${namespace}/${key}`;
         const found = kv.get(name);
         const current = found && (found.expires === undefined || found.expires > now()) ? found.version : 0;
@@ -36,7 +40,7 @@ export function memoryStorage(now: () => number): Storage & { readonly jobsQueue
     },
     events: {
       async append(scope: { tenantId: string }, stream: string, events: readonly { type: string; data: JsonObject }[], options: { expectedSequence?: number } = {}) {
-        write();
+        await write();
         const name = `${scope.tenantId}/${stream}`;
         const list = streams.get(name) ?? [];
         const last = list.at(-1)?.sequence ?? 0;
@@ -58,13 +62,17 @@ export function memoryStorage(now: () => number): Storage & { readonly jobsQueue
         return 0;
       },
     },
-    jobs: { async enqueue(_scope: unknown, job: { payload: JsonObject }) { write(); self.jobsQueued.push(job.payload); return `job-${self.jobsQueued.length}`; } },
+    jobs: { async enqueue(_scope: unknown, job: { payload: JsonObject }) { await write(); self.jobsQueued.push(job.payload); return `job-${self.jobsQueued.length}`; } },
   };
-  function write(): void {
+  async function write(): Promise<void> {
     self.writes += 1;
-    if (self.failAt !== undefined && self.writes >= self.failAt) throw new Error('the store stopped');
+    if (self.failAt === undefined || self.writes < self.failAt) return;
+    if (self.failHow !== 'down') self.failAt = undefined;
+    if (self.failHow !== 'hang') throw new Error('the store stopped');
+    self.hung += 1;
+    await new Promise<never>(() => undefined);
   }
-  return self as unknown as Storage & { readonly jobsQueued: JsonObject[]; writes: number; failAt: number | undefined };
+  return self as unknown as Storage & Failing;
 }
 
 const slot = (name: string, changes: Partial<SlotDef> = {}): SlotDef => ({ name, type: 'string', required: true, description: `The ${name}.`, prompt: { en: `Which ${name}?` }, ...changes });
@@ -234,6 +242,11 @@ export function harness(options: HarnessOptions = {}): Harness {
   };
 }
 
+/** The press on the card a reply showed, as a channel sends it back: with the value the card gave its button, which holds the id of the question. */
+export function pressOn(response: TurnResponse, kind: 'confirm' | 'cancel'): TurnInput {
+  const button = response.ui.flatMap((payload) => payload.actions ?? []).find((action) => action.kind === kind);
+  return { kind: 'ui_action', actionId: button?.id ?? kind, ...(button?.value === undefined ? {} : { value: button.value }) };
+}
 export const press = (slotName: string, value: JsonValue): TurnInput => ({ kind: 'ui_action', actionId: 'fill', value: { slot: slotName, value } });
 /** What the ledger holds of one kind. */
 export const audits = (h: Harness, type: string): AuditEntry[] => h.ledger.filter((entry) => entry.type === type);

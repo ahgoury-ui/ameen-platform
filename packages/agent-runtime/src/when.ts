@@ -1,9 +1,11 @@
 /**
- * Dates and times a customer gives for a slot. A value is taken only when it says exactly one
- * thing: one full date, and for a moment also one time of day. A date without a year, a numeric
- * date that could be read two ways, a time without a date and anything with other figures in it
- * is not taken, and the question is asked again. Wall-clock times are times in the tenant's zone,
- * which the deployment names; without a zone only a value that states its own offset is taken.
+ * Dates and times a customer gives for a slot. A value is taken only when the whole answer was
+ * read: one full date, for a moment also one time of day, and beside them nothing but a few words
+ * that say nothing ("on", "at"). A date without a year, a numeric date that could be read two
+ * ways, a time without a date, and an answer with any other word or figure left in it ("in the
+ * evening", "or tomorrow", "London time") is not taken, and the question is asked again. Nothing
+ * is guessed from what is left. Wall-clock times are times in the tenant's zone, which the
+ * deployment names; without a zone only a value that states its own offset is taken.
  */
 import { datesIn } from './grounding/dates.js';
 import { foldDigits } from './text.js';
@@ -69,7 +71,13 @@ function oneDate(text: string, when: When): { readonly date: string; readonly re
   return { date: full[0] as string, rest: `${text.slice(0, only.index)} ${text.slice(only.index + (only.dateLength ?? only.length))}` };
 }
 
-const NOTHING_ELSE = /^[\s,،.]*(?:on|at|for|في|يوم|الساعة)?[\s,،.]*$/iu;
+/** Words that say nothing beside a date or a time. It is the whole list: any other word that is left makes the answer no value. */
+const FILLER = new Set(['on', 'at', 'for', 'the', 'please', 'في', 'يوم', 'بتاريخ', 'الساعة', 'رجاء']);
+
+/** Whether what is left of an answer, after the date and the time were taken out of it, says nothing: only words of the list, spaces, commas and full stops. */
+export function saysNothing(rest: string): boolean {
+  return (rest.match(/[^\s,،.]+/gu) ?? []).every((word) => FILLER.has(word.toLowerCase()));
+}
 
 /** A date for a slot, as `2027-01-05`. */
 export function dateFrom(written: string, when: When): string | undefined {
@@ -77,14 +85,14 @@ export function dateFrom(written: string, when: When): string | undefined {
   // A moment was written where a day was asked for: the day is not guessed out of it.
   if (/\d[T ]\d{1,2}:\d{2}/.test(text)) return undefined;
   const found = oneDate(text, when);
-  return found && NOTHING_ELSE.test(found.rest.replace(/\b(?:on|at|for)\b/giu, ' ')) ? found.date : undefined;
+  return found && saysNothing(found.rest) ? found.date : undefined;
 }
 
 const ISO_MOMENT = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(\.\d{1,9})?)?\s?(Z|[+-]\d{2}:\d{2})$/u;
 const CLOCK = /(?<![\d:])(\d{1,2})(?::(\d{2})(?::\d{2})?)?\s?(am|pm|a\.m\.|p\.m\.|ص|م|صباحا|صباحاً|مساء|مساءً)?(?![\d:\p{L}])/iu;
 
-/** The one time of day a text gives, as hours and minutes. `7` alone is no time; `7 pm` and `19:00` are. */
-function oneTime(text: string): { readonly hour: number; readonly minute: number } | undefined {
+/** The one time of day a text gives, as hours and minutes, and the text without it. `7` alone is no time; `7 pm` and `19:00` are. */
+function oneTime(text: string): { readonly hour: number; readonly minute: number; readonly rest: string } | undefined {
   const all = [...text.matchAll(new RegExp(CLOCK.source, 'giu'))].filter((match) => match[2] !== undefined || match[3] !== undefined);
   const [only] = all;
   if (all.length !== 1 || !only) return undefined;
@@ -93,8 +101,8 @@ function oneTime(text: string): { readonly hour: number; readonly minute: number
   if (half !== undefined && (Number(h) < 1 || Number(h) > 12)) return undefined;
   const hour = half === undefined ? Number(h) : (Number(h) % 12) + (late ? 12 : 0);
   const minute = Number(m);
-  const rest = text.slice(0, only.index) + text.slice((only.index ?? 0) + only[0].length);
-  return hour < 24 && minute < 60 && !/\d/.test(rest) ? { hour, minute } : undefined;
+  const rest = `${text.slice(0, only.index)} ${text.slice((only.index ?? 0) + only[0].length)}`;
+  return hour < 24 && minute < 60 ? { hour, minute, rest } : undefined;
 }
 
 const offsetText = (minutes: number): string => `${minutes < 0 ? '-' : '+'}${two(Math.floor(Math.abs(minutes) / 60))}:${two(Math.abs(minutes) % 60)}`;
@@ -112,9 +120,11 @@ export function dateTimeFrom(written: string, when: When): string | undefined {
     const value = `${date}T${h}:${m}:${s}${fraction}${offset}`;
     return real(date) && Number(h) < 24 && Number(m) < 60 && Number(s) < 60 && Number.isFinite(Date.parse(value)) ? value : undefined;
   }
-  const day = oneDate(text, when);
+  // `2027-01-05T06:30` is a date and a time of day, written together.
+  const day = oneDate(text.replace(/^(\d{4}-\d{2}-\d{2})T(?=\d{2}:\d{2}$)/u, '$1 '), when);
   const time = day ? oneTime(day.rest) : undefined;
-  if (!day || !time || when.zone === undefined) return undefined;
+  // Whatever is left beside the date and the time has to say nothing: half a day, another day or a place is not guessed away.
+  if (!day || !time || !saysNothing(time.rest) || when.zone === undefined) return undefined;
   const wall = Date.parse(`${day.date}T${two(time.hour)}:${two(time.minute)}:00Z`);
   const first = offsetAt(when.zone, wall);
   const offset = first === undefined ? undefined : offsetAt(when.zone, wall - first * 60_000);

@@ -36,7 +36,7 @@ const INVENTIONS: readonly (readonly [string, string])[] = [
   ['The total is ۲۵۱ AED.', 'number'],
   ['The total is ３００ AED.', 'number'],
   ['The total is ௰ AED.', 'number'],
-  ['The total is ½ AED.', 'identifier'],
+  ['The total is ½ AED.', 'number'],
   ['الإجمالي ٣٠٠ درهم', 'number'],
   // Magnitudes.
   ['The total is 250.5k AED.', 'number'],
@@ -150,7 +150,7 @@ const INVENTIONS: readonly (readonly [string, string])[] = [
   ['The total is \u202e5.052 AED.', 'word|number'],
   ['The tоtal is 250.5 AED.', 'word'],
   ['The total is 250.5 АЕD.', 'name'],
-  ['The total is Ⅻ AED.', 'name'],
+  ['The total is Ⅻ AED.', 'number'],
   // Words of quantity.
   ['The total is double.', 'word'],
   ['half of the total was shipped.', 'word'],

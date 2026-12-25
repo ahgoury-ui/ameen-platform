@@ -33,6 +33,36 @@ export function cueOf(text: string): Cue | undefined {
   return [...EN, ...AR].find(([, pattern]) => pattern.test(said))?.[0];
 }
 
+const NEGATIONS: readonly RegExp[] = [...EN, ...AR].filter(([cue]) => cue === 'negated').map(([, pattern]) => pattern);
+/** How many words after its own a negation governs: "do not freeze", "don't ever send", "do not add an order note". */
+const REACH_WORDS = 4;
+/** Words a new request begins with inside a clause: a negation does not reach past one. "I don't want to lose money please freeze my card". */
+const TURN = String.raw`(?:please|but|so|just|instead|rather|and|then|لكن|بل|رجاء|فضلا|ثم)`;
+const REACH = new RegExp(String.raw`^\s*(?:(?!${TURN}(?![\p{L}]))\S+\s*){0,${REACH_WORDS}}`, 'iu');
+
+/**
+ * The stretches of a text that a negation governs. A negation belongs to the clause it stands in:
+ * it reaches from its own words over the next four, and never past a comma, a full stop, the
+ * end of a line, or a word a new request begins with ("please", "but"). "Don't let anyone use my card, freeze it" does not say not to freeze it.
+ */
+export function negatedStretches(text: string): { readonly from: number; readonly to: number }[] {
+  const found: { from: number; to: number }[] = [];
+  for (const clause of text.matchAll(/[^,;.!?،؛\n]+/gu)) {
+    const lead = clause[0].length - clause[0].trimStart().length;
+    const said = clause[0].trim();
+    for (const pattern of NEGATIONS) {
+      const match = pattern.exec(said);
+      if (!match) continue;
+      // "No towels please" is one whole clause: there the negation is its first word.
+      const own = match[0].length === said.length ? (/^\S+\s*/.exec(said)?.[0].length ?? 0) : match.index + match[0].length;
+      const reach = REACH.exec(said.slice(own))?.[0].length ?? 0;
+      const from = clause.index + lead + own;
+      found.push({ from, to: from + reach });
+    }
+  }
+  return found;
+}
+
 /** Whether a message asks something: such a message is no value for a request that waits for one. */
 export function asksSomething(text: string): boolean {
   return cueOf(text) === 'question' || /[?؟]\s*$/u.test(text.trim());

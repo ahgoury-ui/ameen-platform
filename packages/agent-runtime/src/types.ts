@@ -4,6 +4,7 @@ import type {
   KnowledgePort, Locale, ModelPort, PackRegistryPort, PublicError, StoragePort, TelemetryPort, Tenant, TenantScope, TurnRequest, TurnRouteTrace, TurnStatus, TurnTrace, UiPayload,
 } from '@ameen/kernel';
 import type { Evidence } from './grounding/evidence.js';
+import type { FixedTexts } from './grounding/fixed.js';
 import type { Journal } from './journal.js';
 import type { PackView } from './pack-view.js';
 import type { GiveWay, MessageTexts } from './patterns.js';
@@ -135,23 +136,43 @@ export interface Proposal {
   readonly text?: string;
 }
 
+/**
+ * The one question a session has open: for a value, or for a yes or a no. It is what an answer is
+ * an answer to. It names the reply that showed it, what it asked, and who may answer it.
+ */
+export interface OpenQuestion {
+  /** Not to be guessed, and used once. A press answers the question only when it carries this. */
+  readonly id: string;
+  /** `slot`: a value is asked for. `proposal`: a write the runtime showed. `confirmation`: a confirmation of the action gateway. */
+  readonly kind: 'slot' | 'proposal' | 'confirmation';
+  /** The turn whose reply showed it, or said that it still waits. It can be answered only while that turn is the last of the session that ended the ordinary way. */
+  readonly turnId: string;
+  /** When that reply was ready, by the injected clock: a message that was received before it is no answer to it. */
+  readonly shownAt: number;
+  readonly action: string;
+  /** The digest of the action and of the values as they were shown. */
+  readonly digest: string;
+  /** The customer it was put to. Only they, in person, can say yes to it. */
+  readonly customerId?: string;
+}
+
 /** What a session carries from one turn to the next. It belongs to one tenant, one session and one customer. */
 export interface Dialogue {
   readonly expiresAt: number;
+  /** The question that is open. `filling`, `pending` or `proposal` holds what it is about; never more than one of them. */
+  readonly question?: OpenQuestion;
   readonly filling?: Filling;
   readonly pending?: Pending;
   readonly proposal?: Proposal;
   /** Requests of an earlier message that wait for the one before them: as the customer wrote them. */
   readonly queue: readonly string[];
-  /** Values the customer gave in this dialogue. An answer may repeat them. */
-  readonly given: readonly string[];
   /** Suggestion rules that were used in this session. */
   readonly offered: readonly string[];
   /** What the session was about, in the packs' words, and what was written in it. */
   readonly signals: readonly string[];
 }
 
-export const EMPTY_DIALOGUE: Dialogue = Object.freeze({ expiresAt: 0, queue: [], given: [], offered: [], signals: [] });
+export const EMPTY_DIALOGUE: Dialogue = Object.freeze({ expiresAt: 0, queue: [], offered: [], signals: [] });
 
 /** One request of a message, and what became of it. */
 export interface Part {
@@ -173,6 +194,8 @@ export interface Part {
   readonly rewordable?: boolean;
   /** The gateway carried something out, or may have: the customer is told of it whatever else happens to the turn. */
   readonly acted?: boolean;
+  /** Held back by the mode, a ceiling, consent or assent, before anything was sent: a question it answered stays open. */
+  readonly held?: boolean;
 }
 
 /** Everything one turn works with. */
@@ -207,8 +230,12 @@ export interface TurnContext {
   now(): number;
   /** The dialogue as the turn leaves it. */
   dialogue: Dialogue;
-  /** What an answer of this turn may state. */
+  /** What an answer of this turn may state: the results of its actions and the passages it cites. Nothing else. */
   readonly evidence: Evidence;
+  /** Fixed texts of the engine and the packs, and the lines the runtime built itself: an answer may hold them whole, as they stand. */
+  readonly fixed: FixedTexts;
+  /** The last turn of the session that had ended the ordinary way when this message arrived. */
+  readonly sawLast?: string;
   /** Counted for the trace. */
   modelCalls: number;
   texts?: MessageTexts;

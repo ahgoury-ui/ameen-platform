@@ -1,0 +1,11 @@
+# 0041 — Slot filling, dialogue state and several requests in one message
+
+Date: 2026-12-25. Work package: WP08.
+
+- **Slots come from the action's `slots`** and nothing else. Values are taken from the message by the tool's hints (packs guide), from the customer's later answers, and from choices. A slot bound to identity is never asked, never filled from text and never from a model: the gateway sets it.
+- **Asking.** The first required slot that is missing is asked, with the pack's prompt. Where the tool names `options`, the engine reads them through the gateway and offers them as choices. A typed answer where choices were offered must be one of them or match the slot's hints; anything else is asked again.
+- **Dialogue state** is kept with the session: the open question (action, slots so far, what was offered), a pending confirmation (the gateway's token), later requests that wait, and signals. It expires after 15 minutes without a turn. A correction ("no, 300") replaces a filled value when the hints find one; "cancel" ends the open question.
+- **Another request while a question is open** drops the question, when rules place the new message elsewhere.
+- **A pending confirmation** is answered by yes or no in text, by the buttons, or by a confirmation input. The token is kept with the dialogue, so a yes in text needs none; the response's `confirmation` carries it for channels that answer with a confirmation input, and the output guard holds back any text that contains one. The confirming actor must be the customer of the session. Any other message declines what is pending and says so.
+- **Several requests.** A message is split at conjunctions and sentence ends into at most four pieces, and only when every piece is placed by rules; otherwise it is one request. Reads are carried out together; the first write ends the list, and what follows waits in the queue until the write is confirmed or declined. Each request is governed on its own.
+- **Signals for the suggestion action.** A pack may put `signal: <name>` on an agent or sub-agent; the engine adds `write_flow`, `active_goal` and `frustrated`, or `none`. A read with a required slot named `signals` is the pack's suggestion action. It is asked only where the deployment sets `suggestions`, after a plain answer, and what was offered before is passed along so it is not offered twice.

@@ -138,7 +138,11 @@ To go back to the pack as shipped, propose an overlay that says nothing. After a
 | `slot_fill` | `turns`: what the customer says or fills in, and what is asked next |
 | `multi_intent` | `query` and the `steps` it must lead to |
 
-`optional: true` leaves a case out of the threshold. A `baseline` in the manifest is an earlier result on the same cases; those that were altered since are listed under `changed` and not counted in it. No runner exists yet, so no result is reported.
+`optional: true` leaves a case out of the threshold. A `baseline` in the manifest is an earlier result on the same cases; those that were altered since are listed under `changed` and not counted in it. `npm run evals` runs every set against the agent runtime, offline, and fails when a set is below its threshold or its baseline (decision 0046).
+
+## Signals and the suggestion action
+
+An agent or a sub-agent may carry `signal: <name>`. When a message is routed there, the runtime remembers the name for the session. A read whose required slot is named `signals` is the pack's suggestion action: where the deployment turns suggestions on, the runtime asks it after a plain answer, with the session's signals joined by commas (the pack's own, and `write_flow`, `active_goal`, `frustrated` or `none` from the runtime) and, if the action has a slot `offered`, with what was offered before.
 
 ## The bank pack's content on Sharia
 

@@ -1,0 +1,10 @@
+# 0046 — The evaluation sets are run, and the stage fails below a baseline
+
+Date: 2026-12-25. Work package: WP08. Changes decision 0037, which said no evaluation is run.
+
+- `@ameen/evals` runs a set through the two kernel ports a channel uses, `TurnRunnerPort` and `TurnTracePort`. It judges by the trace (where the message went, what was asked) and by the answer. No model judges anything.
+- `tools/run-pack-evals.mjs` composes the real modules in memory (store, trust, policy, packs, both gateways with the demo connector, the runtime), one demo tenant per pack, with the offline model and the classifier stub. The stage "pack evaluations" of `npm run verify` runs it and **fails when a set is below its threshold or below its baseline**.
+- **Baseline.** It is compared on all cases that still ask what they asked then, optional or not. The generic and hospitality packs had none; their first results on this engine are recorded as theirs (18 of 18, 21 of 21), so that a later change that loses a case fails.
+- **A grounding case that does not give all its action needs** (0037 left this open): the runner answers the engine's questions, with the first choice offered or a plain value of the kind asked, at most five times, and judges the answer that follows. The queries were not changed.
+- **Results** on 25 December 2026, offline: bank routing-core 34 of 34, routing-variations 35 of 35 counted (36 of 36 with the optional case), routing-adversarial 25 of 25, routing-negative 12 of 12 (2 of them with the stub), grounding 18 of 18 (17 of 17 on the baseline's cases), slot-fill 5 of 5, multi-intent 10 of 10; generic 18 of 18; hospitality 21 of 21. All by rules except the two named.
+- **What these numbers do not say.** The cases were known while the rules and the packs' patterns were written, so they measure that nothing is lost, and not how the engine does on messages nobody has seen. The grounding set checks answers built by template; no real model worded anything. The old platform's results came with a model in the loop, so "meets the baseline" compares outcomes and not methods. Measuring with real models is WP13.

@@ -225,6 +225,44 @@ test('a purge after a recovery leaves a ledger that verifies, also when it would
   assert.deepEqual(after.accepted.map(({ sequence }) => sequence), [5, 5]);
 });
 
+test('a beginning that was cut off before it was remembered is finished by the next try, also when the ledger went on since; an emptied one is not begun again', async () => {
+  const twice = { reason: 'the tenant left', approvedBy: ['platform:op-1', 'platform:op-2'] };
+  const place = `${STATE_NAMESPACE}\u0000ledger.checkpoint`;
+  for (const later of [0, 3]) {
+    const f = await written();
+    const other = await secondNode(f);
+    await other.ledger.append(other.shop, entry(9));
+    const { kv } = f.storage.partition(SHOP);
+    replaceStored(f.stream(), []);
+    Object.assign(f.stream(), { last: 0, firstRetained: 1 });
+    kv.delete(place);
+    const { set } = f.storage.kv;
+    f.storage.kv.set = async () => {
+      throw new Error('the process ended');
+    };
+    await assert.rejects(f.ledger.begin(f.shop, twice));
+    f.storage.kv.set = set;
+    if (later > 0) {
+      // A node that never knew the ledger before it takes the new one as it is, and remembers a checkpoint of its own.
+      const fresh = await secondNode(f);
+      await appendEntries(fresh, fresh.shop, later);
+      await fresh.ledger.checkpoint(fresh.shop);
+    }
+    await rejectsWith(() => other.ledger.append(other.shop, entry(1)), ErrorCodes.INTEGRITY_FAILED);
+    await f.ledger.begin(f.shop, twice);
+    await other.ledger.append(other.shop, entry(1));
+    await f.ledger.append(f.shop, entry(2));
+    const result = await other.ledger.verify(other.shop);
+    assert.deepEqual([result.ok, result.recoveries, recordsIn(f).filter(({ kind }) => kind === 'recovery').length], [true, 1, 1]);
+    assert.equal((kv.get(place)?.value as unknown as { sequence: number }).sequence, later > 0 ? 6 : 2, 'the last checkpoint stays the one that is remembered');
+    replaceStored(f.stream(), []);
+    Object.assign(f.stream(), { last: 0, firstRetained: 1 });
+    await f.ledger.begin(f.shop, twice);
+    assert.equal(recordsIn(f).length, 0, 'nothing is signed over a ledger that was emptied');
+    assert.equal((await f.ledger.damage(f.shop)).damaged, true);
+  }
+});
+
 test('a tenant made again under the id of an erased one begins a ledger that every running node takes, however often that happens', async () => {
   const f = await written();
   const other = await secondNode(f);

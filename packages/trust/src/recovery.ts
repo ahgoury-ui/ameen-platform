@@ -6,6 +6,8 @@
 import { ErrorCodes, PlatformError, canonicalJson, isPlatformError, type CryptoRegistry, type Digest, type HashAlgorithm, type IsoTimestamp, type JsonObject } from '@ameen/kernel';
 import type { ChainWriter, Position, Step, Target } from './chain.js';
 import { genesisDigest, recoveryMessage, type AcceptedDamage, type RecoveryStatement } from './format.js';
+import { readRecords } from './chain-log.js';
+import { recoveryAt, statementOf } from './recovery-record.js';
 import type { LedgerSigner } from './signer.js';
 import type { VerifiedLedger } from './stored.js';
 import type { Finding, LedgerVerification } from './verify.js';
@@ -138,15 +140,27 @@ export function recoverLedger(deps: RecoveryDeps, target: Target, recovery: Ledg
   });
 }
 
+/** The records of a beginning are there, and nobody was told: nodes that remember the ledger before it are now. What was added since stays the end. */
+async function finishBeginning(writer: ChainWriter, deps: Pick<RecoveryDeps, 'signer' | 'crypto'>, target: Target, witness: Position | undefined): Promise<void> {
+  const [first, checkpoint] = await readRecords(target.log, 0, 2);
+  const state = await recoveryAt(target.log, target.ledger, 1, deps);
+  if (!first || !checkpoint || state === undefined || statementOf(first)?.beganAgain !== true) return;
+  await writer.startAgain(target, { sequence: first.sequence, state: { ...checkpoint.hash, value: state } }, witness ?? checkpoint);
+}
+
 /**
  * Begins the ledger of a tenant that was erased and is made again under the same id. Processes that
  * still remember the ledger before it would find the new one cut short, which is what damage looks
  * like; a signed first record tells them, and everybody who reads it later, that the old one was
- * erased by decision of two people. Does nothing to a ledger that has begun.
+ * erased by decision of two people. Asked for again after it was cut off, it finishes; to a ledger
+ * that has begun it adds nothing, also when somebody emptied it since: that is damage.
  */
 export function beginLedger({ writer, signer, crypto, hashAlgorithm, now }: RecoveryDeps, target: Target, { reason, approvedBy }: Omit<LedgerRecovery, 'state'>): Promise<void> {
   return writer.exclusive(target.ledger, async () => {
-    if ((await target.log.bounds()).last > 0) return;
+    const witness = await target.log.readWitness();
+    if ((await target.log.bounds()).last > 0) return witness?.recovery === undefined ? finishBeginning(writer, { signer, crypto }, target, witness) : undefined;
+    // An erasure leaves no remembered checkpoint, and a beginning does.
+    if (witness) return;
     const recoveredAt = now();
     const state = crypto.hash('sha-256', canonicalJson({ ledger: target.ledger, beganAgain: recoveredAt, reason }));
     const hash = genesisDigest(crypto, hashAlgorithm, target.ledger);

@@ -115,8 +115,10 @@ export class FakeStorage {
       return current + 1;
     },
     delete: async (scope, namespace, key) => this.#kv.delete(`${await this.#enter(scope, 'kv.delete', namespace)}${key}`),
-    list: async () => {
-      throw new Error('not used by the action gateway');
+    list: async (scope, namespace) => {
+      const prefix = await this.#enter(scope, 'kv.list', namespace);
+      const keys = [...this.#kv.keys()].filter((id) => id.startsWith(prefix) && this.#live(id)).sort();
+      return { items: keys.map((id) => ({ key: id.slice(prefix.length), value: copy(this.#kv.get(id)?.value as JsonValue), version: this.#kv.get(id)?.version ?? 0 })) };
     },
     increment: async () => {
       throw new Error('not used by the action gateway');
@@ -138,8 +140,9 @@ export class FakeStorage {
       return copy(stored);
     },
     delete: async (scope, collection, id) => this.#documents.delete(`${await this.#enter(scope, 'documents.delete', collection)}${id}`),
-    query: async () => {
-      throw new Error('not used by the action gateway');
+    query: async <T extends JsonObject>(scope: TenantScope, collection: string) => {
+      const prefix = await this.#enter(scope, 'documents.query', collection);
+      return { items: [...this.#documents].filter(([key]) => key.startsWith(prefix)).sort(([a], [b]) => (a < b ? -1 : 1)).map(([, doc]) => copy(doc) as StoredDocument<T>) };
     },
   };
 

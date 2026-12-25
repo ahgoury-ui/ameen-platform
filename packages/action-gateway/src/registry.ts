@@ -5,7 +5,7 @@
  * names the digest it activates and what it replaces; it is applied only over exactly that state.
  * Every step is written to the ledger before it takes effect.
  */
-import { ErrorCodes, type ActorRef, type JsonObject, type Principal, type TenantScope } from '@ameen/kernel';
+import { ErrorCodes, type ActorRef, type JsonObject, type PageOptions, type Principal, type TenantScope } from '@ameen/kernel';
 import { digestOf, fail, invalid, iso, isRecord, isText, keyOf } from './common.js';
 import type { Deps } from './types.js';
 
@@ -45,6 +45,8 @@ export interface Registry<T> {
   propose(scope: TenantScope, value: T, by: Principal): Promise<Proposal>;
   /** What is in force for the id, checked against its digest. `integrity_failed` when the stored content no longer matches. */
   active(scope: TenantScope, id: string): Promise<ApprovedEntry<T> | undefined>;
+  /** Everything that was ever in force, in no order that means anything. */
+  list(scope: TenantScope, options?: PageOptions): Promise<{ readonly items: readonly (ApprovedEntry<T> & { readonly id: string })[]; readonly cursor?: string }>;
   /** Takes what is in force out of use. Needs `config.propose`; it only takes away, so one person may. */
   revoke(scope: TenantScope, id: string, by: Principal): Promise<boolean>;
   readonly changeKind: ApprovalKind;
@@ -170,6 +172,15 @@ export function createRegistry<T extends object>(deps: Deps, spec: RegistrySpec<
       if (!found) return undefined;
       const { digest, state, changeId, decidedAt } = found.active;
       return { value: spec.check(found.active.value), digest, state, changeId, decidedAt };
+    },
+    async list(scope, options = {}) {
+      const page = await storage.documents.query<JsonObject>(scope, spec.collection, options);
+      const items = page.items.map(({ value }) => {
+        const { id, digest, state, changeId, decidedAt, value: content } = value as unknown as StoredActive;
+        if (kit.digestText(content) !== digest) throw fail(ErrorCodes.INTEGRITY_FAILED, `${spec.name}_record_changed`);
+        return { id, value: spec.check(content), digest, state, changeId, decidedAt };
+      });
+      return { items, ...(page.cursor === undefined ? {} : { cursor: page.cursor }) };
     },
     async revoke(scope, id, by) {
       await authorise(scope, by);

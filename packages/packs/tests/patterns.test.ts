@@ -36,7 +36,7 @@ const MARGIN = 3;
 const slowest = (sources: readonly string[], texts: readonly string[]): number => Math.max(...texts.map((text) => quicker(() => sources.forEach((source) => new RegExp(source, 'iu').test(text)))));
 
 /** Classes that name nearly everything, or letters whose capitals are scattered, in other words than `.` and `[^x]`. */
-const SPANS = ['[\\0-\\u{10FFFF}]', '[\\u{80}-\\u{10FFFF}]', '[\\0-\\x7f\\u0080-\\u{10FFFF}]', '[Ā-\\uffff]', '[\\u0100-\\u2fff]', '[\\u0250-\\u02af]', '[a\\ud83d]'];
+const SPANS = ['[\\0-\\u{10FFFF}]', '[\\u{80}-\\u{10FFFF}]', '[\\0-\\x7f\\u0080-\\u{10FFFF}]', '[Ā-\\uffff]', '[\\u0100-\\u2fff]', '[\\u0300-\\u2fff]', '[\\u0250-\\u02af]', '[a\\ud83d]'];
 const SLOW = [
   // A repetition in a repetition, whatever the numbers
   '(a+){2,60}b', '(a*){1,60}b', '(a+){20}b', '(?:a+){10}b', '(.*a){20}', '(a+)+', '(a+)+?b', '((a+))+', '((a{1,9}){1,9}){1,9}', '(a{1,30}){1,30}', '(a?){50}', '(.{0,1}){100}b', '(\\w+\\s?){30}x', '((a{100}){100}){100}',

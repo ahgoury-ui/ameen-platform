@@ -76,3 +76,16 @@ test('the overlay in force is tried on every loaded version, and one is proposed
   await assert.rejects(overlays.propose(SHOP, { format: 1, pack: 'shop', packVersion: '1.0.0', actions: { disable: ['orders.track'] } }, maker), codeOf('validation_failed'));
   assert.deepEqual((await overlays.proposals(SHOP)).items.map(({ pack, digest }) => [pack, digest]), [['shop', proposal.digest]]);
 });
+
+test('an overlay is taken away by an approved change over exactly the one in force, and the pack then holds as shipped', async () => {
+  const documents = new FakeDocuments();
+  const overlays = createOverlays({ storage: documents as never, ledger: new FakeLedger() as never, identity: IDENTITY as never, packs: [version('1.0.0')], clock: CLOCK, crypto: cryptoRegistry });
+  const { payload, digest } = await overlays.propose(SHOP, { format: 1, pack: 'shop', packVersion: '1.0.0', actions: { disable: ['orders.track'] } }, staff('alice', 'demo-shop'));
+  const apply = (content: object): Promise<void> => overlays.changeKind.apply(SHOP, { id: 'chg-1', subject: '', payload: content as never, appliedBy: { kind: 'staff', id: 'bob' } });
+  await assert.rejects(apply({ pack: 'shop', digest: null, replaces: null }), codeOf('validation_failed'));
+  await assert.rejects(apply({ pack: 'shop', digest: null, replaces: digest }), codeOf('conflict'));
+  await apply(payload);
+  await assert.rejects(apply({ pack: 'shop', digest: null, replaces: `sha-256:${'A'.repeat(43)}` }), codeOf('conflict'));
+  await apply({ pack: 'shop', digest: null, replaces: digest });
+  assert.equal(await overlays.active(SHOP, 'shop'), undefined);
+});

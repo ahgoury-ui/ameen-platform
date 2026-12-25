@@ -312,3 +312,19 @@ test('an adapter with only the kernel\'s contract is asked what an operation is 
   assert.equal((await made.request()).status, 'executed');
   assert.deepEqual(called, ['getOrder']);
 });
+
+test('an approved change can take the tenant\'s own binding away, and what the pack ships holds again', async () => {
+  const made = bench();
+  const scope = tenantScope(SHOP);
+  const [kind] = made.gateway.changeKinds;
+  const apply = (payload: JsonObject): Promise<void> => kind!.apply(scope, { id: 'chg-1', subject: 'x', payload, appliedBy: { kind: 'staff', id: 'staff-checker' } });
+  await made.installConnector();
+  await assert.rejects(apply({ id: LOOKUP.id, digest: null, replaces: null }), { code: 'validation_failed' });
+  await made.installBinding(LOOKUP_BINDING);
+  const { digest } = (await made.gateway.bindings.active(scope, LOOKUP.id))!;
+  await made.gateway.bindings.revoke(scope, LOOKUP.id, ADMIN);
+  await assert.rejects(apply({ id: LOOKUP.id, digest: null, replaces: { digest, state: 'approved' } }), { code: 'conflict' });
+  await apply({ id: LOOKUP.id, digest: null, replaces: { digest, state: 'revoked' } });
+  assert.equal(await made.gateway.bindings.active(scope, LOOKUP.id), undefined);
+  assert.equal(made.ledger.entries.at(-1)?.type, 'action.binding.removed');
+});

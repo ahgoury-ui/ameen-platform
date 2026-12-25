@@ -107,6 +107,7 @@ export class FakeDocuments {
       this.rows.set(key, row);
       return row;
     },
+    delete: async (scope: TenantScope, collection: string, id: string) => this.rows.delete(this.key(scope, collection, id)),
     query: async (scope: TenantScope, collection: string) => {
       const mine = JSON.stringify([tenantIdOf(scope), collection]).slice(0, -1);
       return { items: [...this.rows].filter(([key]) => key.startsWith(`${mine},`)).map(([, row]) => structuredClone(row)) };

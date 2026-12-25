@@ -84,12 +84,13 @@ interface Replaces {
   readonly state: string;
 }
 
-function readPayload(payload: JsonObject): { id: string; digest: string; replaces: Replaces | null } {
+/** `digest: null` takes the tenant's own entry away altogether, so that a binding of the pack holds again. */
+function readPayload(payload: JsonObject): { id: string; digest: string | null; replaces: Replaces | null } {
   const { id, digest, replaces } = payload as Record<string, unknown>;
-  const fits = isRecord(payload) && Object.keys(payload).every((key) => ['id', 'digest', 'replaces'].includes(key)) && isText(id, 256) && isText(digest, 128) && digest.startsWith('sha-256:');
+  const fits = isRecord(payload) && Object.keys(payload).every((key) => ['id', 'digest', 'replaces'].includes(key)) && isText(id, 256) && (digest === null ? isRecord(replaces) : isText(digest, 128) && digest.startsWith('sha-256:'));
   const replaced = replaces === null || (isRecord(replaces) && isText(replaces['digest'], 128) && (replaces['state'] === 'approved' || replaces['state'] === 'revoked'));
   if (!fits || !replaced) throw invalid('change_payload_invalid');
-  return { id, digest, replaces: replaces as Replaces | null };
+  return { id: id as string, digest: digest as string | null, replaces: replaces as Replaces | null };
 }
 
 /** What the operations of one registry share. */
@@ -133,16 +134,22 @@ function kitOf<T>(deps: Deps, spec: RegistrySpec<T>): Kit<T> {
 async function applyChange<T>(kit: Kit<T>, scope: TenantScope, change: Parameters<ApprovalKind['apply']>[1]): Promise<void> {
   const { spec, deps } = kit;
   const { id, digest, replaces } = readPayload(change.payload);
-  const draft = await deps.storage.documents.get<JsonObject>(scope, kit.drafts, `${kit.docId(id)}.${digest.slice('sha-256:'.length)}`);
+  const draft = digest === null ? undefined : await deps.storage.documents.get<JsonObject>(scope, kit.drafts, `${kit.docId(id)}.${digest.slice('sha-256:'.length)}`);
+  if (digest !== null && !draft) throw fail(ErrorCodes.NOT_FOUND, 'proposal_missing');
+  const current = await kit.stored(scope, id);
+  const inForce = current ? { digest: current.active.digest, state: current.active.state } : null;
+  if (inForce?.digest !== replaces?.digest || inForce?.state !== replaces?.state) throw fail(ErrorCodes.CONFLICT, 'state_changed_since_approval');
+  if (digest === null) {
+    if (!current) throw fail(ErrorCodes.CONFLICT, 'state_changed_since_approval');
+    await kit.record(scope, 'removed', change.appliedBy, id, current.active.digest, { changeId: change.id });
+    return void (await deps.storage.documents.delete(scope, spec.collection, kit.docId(id), { ifVersion: current.version }));
+  }
   if (!draft) throw fail(ErrorCodes.NOT_FOUND, 'proposal_missing');
   const content = draft.value['value'];
   // What is activated is the stored proposal, and only if it is still the content the approval named.
   if (kit.digestText(content) !== digest) throw fail(ErrorCodes.INTEGRITY_FAILED, 'proposal_changed');
   const value = spec.check(content);
   if (spec.idOf(value) !== id) throw fail(ErrorCodes.INTEGRITY_FAILED, 'proposal_changed');
-  const current = await kit.stored(scope, id);
-  const inForce = current ? { digest: current.active.digest, state: current.active.state } : null;
-  if (inForce?.digest !== replaces?.digest || inForce?.state !== replaces?.state) throw fail(ErrorCodes.CONFLICT, 'state_changed_since_approval');
   await kit.record(scope, 'activated', change.appliedBy, id, digest, { changeId: change.id });
   const next: StoredActive = { id, digest, value: value as unknown as JsonObject, state: 'approved', changeId: change.id, decidedAt: iso(deps.clock.now()) };
   await deps.storage.documents.put(scope, spec.collection, kit.docId(id), next as unknown as JsonObject, { ifVersion: current?.version ?? 0 });
@@ -197,7 +204,7 @@ export function createRegistry<T extends object>(deps: Deps, spec: RegistrySpec<
       breakGlass: false,
       subjectOf: (payload: JsonObject) => {
         const { id, digest } = readPayload(payload);
-        return kit.subject(id, digest);
+        return kit.subject(id, digest ?? 'none');
       },
       apply: (scope: TenantScope, change: Parameters<ApprovalKind['apply']>[1]) => applyChange(kit, scope, change),
     }),

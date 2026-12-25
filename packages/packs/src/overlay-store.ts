@@ -72,7 +72,8 @@ export interface OverlayDeps extends OverlayLimits {
 
 interface Change {
   readonly pack: string;
-  readonly digest: string;
+  /** `null` takes the overlay away: the pack holds as shipped. */
+  readonly digest: string | null;
   readonly replaces: string | null;
 }
 
@@ -82,11 +83,11 @@ const damaged = (detail: string): PlatformError => new PlatformError(ErrorCodes.
 function readChange(payload: JsonObject): Change {
   const { pack, digest, replaces } = payload as Record<string, unknown>;
   const isDigest = (value: unknown): value is string => typeof value === 'string' && /^sha-256:[A-Za-z0-9_-]{43}$/.test(value);
-  if (Object.keys(payload).sort().join() !== 'digest,pack,replaces' || typeof pack !== 'string' || !/^[a-z][a-z0-9-]{0,63}$/.test(pack) || !isDigest(digest) || (replaces !== null && !isDigest(replaces))) throw invalid('this is not a change of an overlay');
-  return { pack, digest, replaces };
+  if (Object.keys(payload).sort().join() !== 'digest,pack,replaces' || typeof pack !== 'string' || !/^[a-z][a-z0-9-]{0,63}$/.test(pack) || (digest === null ? replaces === null : !isDigest(digest)) || (replaces !== null && !isDigest(replaces))) throw invalid('this is not a change of an overlay');
+  return { pack, digest: digest as string | null, replaces: replaces as string | null };
 }
 
-const subject = (pack: string, digest: string): string => `overlay:${pack}@${digest}`;
+const subject = (pack: string, digest: string | null): string => `overlay:${pack}@${digest ?? 'none'}`;
 
 /** What proposing, reading and applying share. */
 function kitOf(deps: OverlayDeps) {
@@ -120,6 +121,13 @@ type Kit = ReturnType<typeof kitOf>;
 /** Puts an approved overlay into force, only over what the approval named. */
 async function applyChange({ storage }: OverlayDeps, { digestOf, at, checked, stored, record }: Kit, scope: TenantScope, change: Parameters<OverlayChangeKind['apply']>[1]): Promise<void> {
   const { pack, digest, replaces } = readChange(change.payload);
+  const current = await stored(scope, pack);
+  if ((current?.digest ?? null) !== replaces) throw new PlatformError(ErrorCodes.CONFLICT, 'pack overlay: another one took effect since this was approved');
+  if (digest === null) {
+    if (!current) throw new PlatformError(ErrorCodes.CONFLICT, 'pack overlay: there is none in force');
+    await record(scope, 'removed', change.appliedBy, pack, current.digest, { changeId: change.id });
+    return void (await storage.documents.delete(scope, OVERLAYS, pack, { ifVersion: current.version }));
+  }
   const draft = await storage.documents.get<JsonObject>(scope, DRAFTS, `${pack}.${digest.slice('sha-256:'.length)}`);
   if (!draft) throw new PlatformError(ErrorCodes.NOT_FOUND, 'pack overlay: there is no such proposal');
   const content = draft.value['overlay'];
@@ -127,8 +135,6 @@ async function applyChange({ storage }: OverlayDeps, { digestOf, at, checked, st
   // Checked again: the pack may have been replaced by another version since it was proposed.
   const overlay = await checked(scope, content);
   if (overlay.pack !== pack) throw damaged('the proposal is for another pack');
-  const current = await stored(scope, pack);
-  if ((current?.digest ?? null) !== replaces) throw new PlatformError(ErrorCodes.CONFLICT, 'pack overlay: another one took effect since this was approved');
   await record(scope, 'activated', change.appliedBy, pack, digest, { changeId: change.id });
   await storage.documents.put(scope, OVERLAYS, pack, { digest, overlay: overlay as unknown as JsonObject, changeId: change.id, activatedAt: at() }, { ifVersion: current?.version ?? 0 });
 }

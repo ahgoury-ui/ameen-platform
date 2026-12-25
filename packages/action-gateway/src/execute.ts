@@ -8,8 +8,8 @@ import { bindingMasks, resolveBinding } from './bindings.js';
 import type { Breaker } from './breaker.js';
 import { codeOf, digestOf, fail, isCompleted, iso, jsonBytes, keyOf, own, publicError, reasonOf } from './common.js';
 import { checkMaskedSources } from './hidden.js';
-import { applyMapping, compileMapping, type Mapping } from './mapping.js';
-import { applyMasks, compileMasks, type Masks } from './mask.js';
+import { applyMapping, compileMapping, mapTree, type Mapping } from './mapping.js';
+import { compileMasks, mark, reveal, type Masks } from './mask.js';
 import { actionPart, bodyOf, refusedFields, writeBody, type Envelope } from './receipts.js';
 import type { Registry } from './registry.js';
 import { advanceRequest, storedOutcome, type RequestHandle } from './requests.js';
@@ -145,19 +145,26 @@ async function run(deps: Deps, parts: Parts, action: ActionDef, prepared: Prepar
 }
 
 /**
- * The result as it may leave: mapped, within the size bound, masked. Also the digest of what it
- * was before masking. The mask rules are applied twice when there is a mapping: to the system's
- * answer before it is mapped, so that no rule of the mapping can read a hidden value into another
- * place, and to the mapped result, where the rules name their places.
+ * The result as it may leave: mapped, masked, and within the size bound both before and after
+ * masking, since a digest can be longer than what it stands for. Also the digest of the mapped
+ * result before masking. With a mapping the rules are applied on both sides of it: values are
+ * hidden in the system's answer, where they stay in their places, the mapping reads that answer
+ * and carries hidden values along as they are, and the rules are applied again to what was mapped,
+ * where a value that is hidden already is not masked a second time (./mask.ts).
  */
 function finish(deps: Deps, ready: Ready, raw: JsonValue): { readonly result: JsonValue; readonly resultHash: Digest } {
   const { resultMapping, masks } = ready;
-  const mapped = resultMapping.length === 0 ? raw : applyMapping(resultMapping, raw);
-  const size = jsonBytes(mapped);
-  if (size === undefined) throw fail(ErrorCodes.UNAVAILABLE, 'result_not_json');
-  if (size > deps.limits.maxResultBytes) throw fail(ErrorCodes.UNAVAILABLE, 'result_too_large');
-  const result = resultMapping.length === 0 ? applyMasks(deps.crypto, masks, raw) : applyMasks(deps.crypto, masks, applyMapping(resultMapping, applyMasks(deps.crypto, masks, raw)));
-  return { result, resultHash: digestOf(deps.crypto, mapped) };
+  const within = (value: unknown): void => {
+    const size = jsonBytes(value);
+    if (size === undefined) throw fail(ErrorCodes.UNAVAILABLE, 'result_not_json');
+    if (size > deps.limits.maxResultBytes) throw fail(ErrorCodes.UNAVAILABLE, 'result_too_large');
+  };
+  const unmasked = resultMapping.length === 0 ? raw : applyMapping(resultMapping, raw);
+  within(unmasked);
+  const hidden = mark(deps.crypto, masks, raw);
+  const result = reveal(resultMapping.length === 0 ? hidden : mark(deps.crypto, masks, mapTree(resultMapping, hidden)));
+  within(result);
+  return { result, resultHash: digestOf(deps.crypto, unmasked) };
 }
 
 export async function runAuthorised(deps: Deps, parts: Parts, scope: TenantScope, flow: Authorised): Promise<ActionOutcome> {

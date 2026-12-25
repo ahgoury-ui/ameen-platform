@@ -7,6 +7,7 @@
  */
 import type { JsonObject, JsonValue, MappingRule } from '@ameen/kernel';
 import { invalid, isRecord } from './common.js';
+import { Hidden, copyTree } from './mask.js';
 import { getAt, parsePointer, setAt } from './pointer.js';
 
 const MAX_RULES = 64;
@@ -72,7 +73,9 @@ function fill(template: readonly Part[], source: JsonValue): string | undefined 
       text += part;
       continue;
     }
-    const value = getAt(source, part);
+    const found: unknown = getAt(source, part);
+    // Of a hidden value a text gets what may be seen of it, and a place that is dropped counts as not there.
+    const value = found instanceof Hidden ? found.shown() : (found as JsonValue | undefined);
     if (value === undefined || value === null) return undefined;
     // Only a single value has one text. A list or an object in a template is a mistake of the mapping, not something to guess at.
     if (typeof value === 'object') throw invalid('mapping_value_not_scalar');
@@ -87,13 +90,20 @@ function fill(template: readonly Part[], source: JsonValue): string | undefined 
  * Builds a new object from the source. A rule whose source value is missing or `null` writes
  * nothing: whether the place it would have filled is required is decided by whoever reads the
  * result. Later rules write over earlier ones.
+ *
+ * The source may be a result in which values are hidden (./mask.ts). A hidden value is copied as
+ * it is and stays hidden where it lands; a pointer into one finds nothing; nothing is written
+ * into one. The source is read as it was received: no place in it has moved.
  */
-export function applyMapping(mapping: Mapping, source: JsonValue): JsonObject {
+export function mapTree(mapping: Mapping, source: unknown): Record<string, unknown> {
   const target: Record<string, unknown> = {};
   for (const rule of mapping) {
-    const value = rule.from ? getAt(source, rule.from) : rule.template ? fill(rule.template, source) : rule.value;
+    const value: unknown = rule.from ? getAt(source as JsonValue, rule.from) : rule.template ? fill(rule.template, source as JsonValue) : rule.value;
     if (value === undefined || (rule.value === undefined && value === null)) continue;
-    setAt(target, rule.to, structuredClone(value));
+    setAt(target, rule.to, copyTree(value) as JsonValue);
   }
-  return target as JsonObject;
+  return target;
 }
+
+/** A mapping over plain JSON, such as the arguments of an action. */
+export const applyMapping = (mapping: Mapping, source: JsonValue): JsonObject => mapTree(mapping, source) as JsonObject;

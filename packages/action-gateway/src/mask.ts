@@ -2,6 +2,13 @@
  * Field masking: what an action and its binding declare as hidden is hidden before a result leaves
  * the gateway. The unmasked result exists only between the executor and this step; it is never
  * returned, stored, logged or put into an error. Its digest goes into the receipt.
+ *
+ * Masking is done in two steps so that it holds together with a result mapping. `mark` puts a
+ * `Hidden` in every place a rule names and removes nothing: every other value stays where it was,
+ * so a later rule, or a mapping, that names a place finds what was there when the answer came.
+ * `reveal` then writes out what may be seen and takes away what was dropped. Between the two a
+ * mapping can copy a `Hidden` to another place, where it stays hidden, and nothing can read into
+ * one. A value is masked once, by the strongest rule that named it before or after the mapping.
  */
 import { canonicalJson, type CryptoRegistry, type JsonValue, type MaskRule } from '@ameen/kernel';
 import { invalid, isRecord } from './common.js';
@@ -40,19 +47,64 @@ function partial(value: unknown, keepLast: number): string {
   return units.length >= keepLast * 2 ? `****${units.slice(-keepLast).join('')}` : REDACTED;
 }
 
-/** When two rules name the same place, the one that hides more decides. */
+/** When two rules name the same value, the one that hides more decides. */
 const STRENGTH: Readonly<Record<MaskRule['strategy'], number>> = { partial: 0, hash: 1, redact: 2, drop: 3 };
+
+/**
+ * A value that a rule hides, standing in the place of that value. What it hides is in private
+ * fields: a copy made by any means other than passing the object itself on comes out empty, and it
+ * has no members a pointer could follow.
+ */
+export class Hidden {
+  readonly #raw: JsonValue;
+  readonly #rule: Compiled;
+  readonly #crypto: CryptoRegistry;
+
+  constructor(raw: JsonValue, rule: Compiled, crypto: CryptoRegistry) {
+    this.#raw = raw;
+    this.#rule = rule;
+    this.#crypto = crypto;
+  }
+
+  /** This, or the same value under the other rule when that one hides more. Never a mask of a mask. */
+  under(rule: Compiled): Hidden {
+    return STRENGTH[rule.strategy] > STRENGTH[this.#rule.strategy] ? new Hidden(this.#raw, rule, this.#crypto) : this;
+  }
+
+  /** What may be seen in its place, or `undefined` when the place is to go altogether. */
+  shown(): JsonValue | undefined {
+    const { strategy, keepLast } = this.#rule;
+    if (strategy === 'drop') return undefined;
+    if (strategy === 'redact') return REDACTED;
+    return strategy === 'partial' ? partial(this.#raw, keepLast) : this.#crypto.formatDigest(this.#crypto.hash('sha-256', canonicalJson(this.#raw)));
+  }
+
+  /** For a rule that hides something this is a part of. */
+  static rawOf(value: unknown): JsonValue {
+    if (value instanceof Hidden) return value.#raw;
+    if (Array.isArray(value)) return value.map((item) => Hidden.rawOf(item));
+    if (isRecord(value)) return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, Hidden.rawOf(item)]));
+    return value as JsonValue;
+  }
+}
+
+/** A copy of a tree that shares no list and no object with it. A `Hidden` is passed on as it is. */
+export function copyTree(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(copyTree);
+  if (isRecord(value)) return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, copyTree(item)]));
+  return value;
+}
 
 type Holder = Record<string | number, unknown> | unknown[];
 
 /**
- * A masked copy. The value passed in is not changed. Every rule names a place in the result as it
- * was received: all places are found first, then every new value is worked out from what was
- * there, and only then is anything written or removed. A rule can therefore not move what another
- * rule points at, in whatever order they are written.
+ * A copy of the tree with a `Hidden` in every place a rule names. Nothing is removed and nothing
+ * moves: all places are found before any is written, so no rule changes what another points at, in
+ * whatever order they are written. A place that is hidden already stays hidden once, under the
+ * stronger of its rules; a rule that names a place inside a hidden one has nothing left to do.
  */
-export function applyMasks(crypto: CryptoRegistry, masks: Masks, value: JsonValue): JsonValue {
-  const copy = structuredClone(value) as JsonValue;
+export function mark(crypto: CryptoRegistry, masks: Masks, tree: unknown): unknown {
+  const copy = copyTree(tree);
   const places = new Map<Holder, Map<string | number, Compiled>>();
   for (const mask of masks) {
     visitAt(copy, mask.path, (holder, key) => {
@@ -63,20 +115,34 @@ export function applyMasks(crypto: CryptoRegistry, masks: Masks, value: JsonValu
     });
   }
   const writes: (() => void)[] = [];
-  const removals: (() => void)[] = [];
   for (const [holder, keys] of places) {
     const slot = holder as Record<string | number, unknown>;
-    // Items of a list are removed from its end, so that none moves before its turn.
-    const dropped = [...keys].filter(([, mask]) => mask.strategy === 'drop').map(([key]) => key);
-    if (Array.isArray(holder)) for (const key of (dropped as number[]).sort((a, b) => b - a)) removals.push(() => holder.splice(key, 1));
-    else for (const key of dropped) removals.push(() => delete slot[key]);
     for (const [key, mask] of keys) {
-      if (mask.strategy === 'drop') continue;
-      const masked = mask.strategy === 'redact' ? REDACTED : mask.strategy === 'partial' ? partial(slot[key], mask.keepLast) : crypto.formatDigest(crypto.hash('sha-256', canonicalJson(slot[key])));
-      writes.push(() => (slot[key] = masked));
+      const there = slot[key];
+      const hidden = there instanceof Hidden ? there.under(mask) : new Hidden(Hidden.rawOf(there), mask, crypto);
+      writes.push(() => (slot[key] = hidden));
     }
   }
   for (const write of writes) write();
-  for (const remove of removals) remove();
   return copy;
+}
+
+const GONE = Symbol('gone');
+
+function revealed(value: unknown): unknown {
+  if (value instanceof Hidden) return value.shown() ?? GONE;
+  if (Array.isArray(value)) return value.map(revealed).filter((item) => item !== GONE);
+  if (isRecord(value)) return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, revealed(item)] as const).filter(([, item]) => item !== GONE));
+  return value;
+}
+
+/** The tree as it may leave: every `Hidden` replaced by what may be seen of it, every dropped place gone. */
+export function reveal(tree: unknown): JsonValue {
+  const result = revealed(tree);
+  return result === GONE ? null : (result as JsonValue);
+}
+
+/** A masked copy. The value passed in is not changed. */
+export function applyMasks(crypto: CryptoRegistry, masks: Masks, value: JsonValue): JsonValue {
+  return reveal(mark(crypto, masks, value));
 }

@@ -5,9 +5,10 @@
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { inspect } from 'node:util';
 import { cryptoRegistry, tenantScope, type ActionOutcome, type JsonObject, type JsonValue, type MaskRule } from '@ameen/kernel';
 import { REDACTED } from '../src/index.js';
-import { applyMasks, compileMasks } from '../src/mask.js';
+import { Hidden, applyMasks, compileMasks, mark, reveal } from '../src/mask.js';
 import { ADMIN, CARD, EMAIL, LOOKUP, LOOKUP_BINDING, NATIONAL_ID, SHOP, bench, everythingKept, reply, type Bench } from './fakes.js';
 
 const masked = (rules: readonly MaskRule[], value: JsonValue): JsonValue => applyMasks(cryptoRegistry, compileMasks(rules), value);
@@ -85,4 +86,70 @@ test('a mapping that renames a masked field and also copies it elsewhere is not 
   await fine.installBinding({ ...LOOKUP_BINDING, resultMapping: [{ to: '/customer', from: '/konto' }, { to: '/customer/card', from: '/kunde/karte' }, { to: '/status', from: '/status' }, { to: '/name', from: '/kunde/name' }] });
   fine.system.instead = () => reply(200, system);
   assert.deepEqual(((await fine.request()) as Extract<ActionOutcome, { status: 'executed' }>).result, { customer: { card: '****1111' }, status: 'paid', name: 'Pat' });
+});
+
+/** One request for an answer of the system, under rules of the action, rules of the binding and a mapping. */
+async function through(answer: JsonValue, actionMasks: readonly MaskRule[], resultMapping: readonly JsonObject[], ownMasks: readonly MaskRule[] = []): Promise<JsonValue> {
+  const made = bench();
+  await made.installConnector();
+  made.packs.actions.set(LOOKUP.id, { ...LOOKUP, resultMasking: actionMasks });
+  await made.installBinding({ ...LOOKUP_BINDING, resultMapping, settings: { resultMasking: ownMasks as unknown as JsonValue } } as never);
+  made.system.instead = () => reply(200, answer);
+  const outcome = await made.request();
+  assert.equal(outcome.status, 'executed', JSON.stringify(outcome));
+  assert.equal(everythingKept(made, [outcome]).includes(CARD), false, 'the card is nowhere in what was returned or kept');
+  return (outcome as Extract<ActionOutcome, { status: 'executed' }>).result;
+}
+const copy = (to: string, from: string = to): JsonObject => ({ to, from });
+
+test('a rule that drops an item of a list does not move what the mapping reads: the mapping sees the answer as it was received', async () => {
+  const answer = { lines: ['internal', 'public-ref', CARD], status: 'x' };
+  const mapping = [copy('/account', '/lines/2'), copy('/reference', '/lines/1')];
+  const rules = [drop('/lines/0'), redact('/account')];
+  // Wherever the two rules are written, the card is in the place that is redacted and the reference is the reference.
+  for (const [onAction, onBinding] of [[rules, []], [[], rules], [[rules[0]], [rules[1]]], [[rules[1]], [rules[0]]]] as const) {
+    assert.deepEqual(await through(answer, onAction as MaskRule[], mapping, onBinding as MaskRule[]), { account: REDACTED, reference: 'public-ref' });
+  }
+  assert.deepEqual(await through({ c: ['SECRET', 'B', 'C'] }, [drop('/c/0')], [copy('/second', '/c/1'), copy('/third', '/c/2'), copy('/first', '/c/0')]), { second: 'B', third: 'C' });
+});
+
+test('a value is masked once, however often its rule applies on the way', async () => {
+  // A list that is copied whole loses the items its rules name, once.
+  assert.deepEqual(await through({ c: ['SECRET', 'B', 'C'] }, [drop('/c/0')], [copy('/c')]), { c: ['B', 'C'] });
+  assert.deepEqual(await through({ c: ['S1', 'S2', 'P1', 'P2'] }, [drop('/c/0'), drop('/c/1')], [copy('/c')]), { c: ['P1', 'P2'] });
+  assert.deepEqual(await through({ c: ['S1', 'S2', 'PUB'] }, [drop('/c/0'), redact('/c/1')], [copy('/c')]), { c: [REDACTED, 'PUB'] });
+  assert.deepEqual(await through({ c: ['S1', 'B', 'C'] }, [drop('/c/0')], [copy('/c'), copy('/d', '/c')]), { c: ['B', 'C'], d: ['B', 'C'] }, 'hidden where it came from, it is hidden wherever it is carried');
+
+  // The end that is kept, and a digest, are of the value, not of what a first masking left of it.
+  const id = '1234567890123456';
+  const digest = masked([{ path: '/id', strategy: 'hash' }], { id });
+  for (const keepLast of [4, 6, 8]) {
+    const rule: MaskRule = { path: '/id', strategy: 'partial', keepLast };
+    assert.deepEqual(await through({ id }, [rule], [copy('/id')]), masked([rule], { id }), `the last ${keepLast}, mapped or not`);
+  }
+  assert.deepEqual(await through({ id }, [{ path: '/id', strategy: 'hash' }], [copy('/id')]), digest);
+  assert.deepEqual(await through({ nr: id }, [{ path: '/id', strategy: 'hash' }], [copy('/id', '/nr')]), digest, 'the same digest when the system calls the field something else');
+  // Named weakly in the answer and strongly where it lands, or the other way round: the stronger rule, on the value itself.
+  assert.deepEqual(await through({ id }, [{ path: '/id', strategy: 'partial' }, { path: '/shown', strategy: 'hash' }], [copy('/shown', '/id')]), { shown: (digest as JsonObject)['id'] });
+  assert.deepEqual(await through({ id }, [redact('/id'), { path: '/shown', strategy: 'partial' }], [copy('/shown', '/id')]), { shown: REDACTED });
+});
+
+test('nothing reads into a hidden value, writes into one, or gets it by copying', async () => {
+  const answer = { customer: { card: CARD, name: 'Pat' }, status: 'paid' };
+  // A pointer into something hidden finds nothing; a text made with a dropped value is not made.
+  assert.deepEqual(await through(answer, [redact('/customer')], [copy('/card', '/customer/card'), { to: '/note', template: 'card {{/customer/card}}' }, copy('/status')]), { status: 'paid' });
+  assert.deepEqual(await through(answer, [drop('/customer/card')], [{ to: '/note', template: '{{/customer/name}}: {{/customer/card}}' }, { to: '/who', template: 'for {{/customer/name}}' }]), { who: 'for Pat' });
+  assert.deepEqual(await through(answer, [{ path: '/customer/card', strategy: 'partial' }], [{ to: '/note', template: '{{/customer/name}}: {{/customer/card}}' }]), { note: 'Pat: ****1111' });
+
+  // The object that stands for a hidden value gives nothing away to anything but the step that writes the result out.
+  const tree = mark(cryptoRegistry, compileMasks([redact('/card')]), { card: CARD }) as { card: Hidden };
+  assert.ok(tree.card instanceof Hidden);
+  for (const text of [JSON.stringify(tree), JSON.stringify(structuredClone(tree)), JSON.stringify(Object.entries(tree.card)), String(tree.card), inspect(tree, { depth: 9, showHidden: true })]) assert.equal(text.includes(CARD), false, text);
+  assert.deepEqual(reveal(tree), { card: REDACTED });
+});
+
+test('a mapping that appends to a list is held to the rules of every place of that list', async () => {
+  const made = bench();
+  const binding = { ...LOOKUP_BINDING, settings: { resultMasking: [{ path: '/cards/0', strategy: 'redact' }] }, resultMapping: [{ to: '/cards', value: [] }, copy('/cards/-', '/k/karte'), copy('/note', '/k/karte')] };
+  await assert.rejects(made.gateway.bindings.propose(tenantScope(SHOP), binding as never, ADMIN), { code: 'validation_failed' });
 });

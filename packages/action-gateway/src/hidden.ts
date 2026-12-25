@@ -1,9 +1,11 @@
 /**
  * Masking and mapping together. Mask rules name places in the result of an action; a result
  * mapping decides what is put in those places, and could put the same value somewhere else as
- * well. Two things keep a masked value masked however the result is mapped: the rules are applied
- * to the system's answer before it is mapped and to the mapped result after (see ./execute.ts), and
- * a mapping that reads the source of a masked place into a place no rule covers is not accepted.
+ * well. Two things keep a masked value masked however the result is mapped. A value that a rule
+ * names in the system's answer is hidden there and stays hidden wherever the mapping carries it
+ * (./mask.ts). And when a system names a field differently, so that the rule matches only what
+ * was mapped, a mapping that also reads the source of that place into a place no rule covers is
+ * not accepted: that is what this file checks, from the rules alone, before anything is fetched.
  */
 import { invalid } from './common.js';
 import type { Mapping } from './mapping.js';
@@ -11,8 +13,11 @@ import type { Masks } from './mask.js';
 
 type Path = readonly string[];
 
-/** Whether two pointers can name the same place, or one a place inside the other. `*` stands for any one token. */
-const meets = (left: Path, right: Path): boolean => left.slice(0, Math.min(left.length, right.length)).every((token, index) => token === right[index] || token === '*' || right[index] === '*');
+/** A token that can stand for more than one place: `*` in a mask rule, and `-` where a mapping appends to a list, at a position nobody can tell beforehand. */
+const open = (token: string | undefined): boolean => token === '*' || token === '-';
+
+/** Whether two pointers can name the same place, or one a place inside the other. */
+const meets = (left: Path, right: Path): boolean => left.slice(0, Math.min(left.length, right.length)).every((token, index) => token === right[index] || open(token) || open(right[index]));
 
 /** Whether a mask rule hides the place, or something the place is inside of. */
 const covers = (mask: Path, place: Path): boolean => mask.length <= place.length && mask.every((token, index) => token === '*' || token === place[index]);
@@ -30,7 +35,8 @@ function hiddenSources(mapping: Mapping, masks: Masks): readonly Path[] {
       for (const source of sourcesOf(rule)) hidden.push(rule.from ? [...source, ...deeper] : source);
     }
   }
-  return hidden;
+  // What a rule names in the system's answer as well is hidden there, and stays so wherever it is carried: nothing to refuse.
+  return hidden.filter((source) => !masks.some((mask) => covers(mask.path, source)));
 }
 
 /**

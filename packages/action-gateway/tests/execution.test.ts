@@ -192,6 +192,29 @@ test('a mapped result over the bound fails a read; a write that was carried out 
   assert.equal(writes, 1);
 });
 
+test('the bound holds for what leaves, after masking: a digest is longer than a short value', async () => {
+  let writes = 0;
+  // Small before masking, well over the bound once every item has become a digest.
+  const many = { items: Array.from({ length: 400 }, (_item, index) => index) };
+  const made = bench({ gateway: { limits: { maxResultBytes: 4000 }, hooks: { hook: async () => many, write: async () => ((writes += 1), many) } } });
+  assert.ok(Buffer.byteLength(JSON.stringify(many)) < 4000);
+  const hashed = [{ path: '/items/*', strategy: 'hash' }] as const;
+  made.packs.actions.set(LOOKUP.id, { ...LOOKUP, resultMasking: hashed });
+  made.packs.actions.set(REFUND.id, { ...mediumRefund, resultMasking: hashed });
+  made.packs.defaults.set(LOOKUP.id, HOOK);
+  made.packs.defaults.set(REFUND.id, { ...HOOK, actionId: REFUND.id, target: { kind: 'pack', ref: 'write' } });
+
+  const read = await made.request();
+  assert.equal(stageOf(made, read), 'execution/failed/unavailable');
+  const write = await made.request(refundArgs);
+  assert.deepEqual([write.status, (write as { result?: JsonValue }).result, writes], ['executed', { omitted: 'result_too_large' }, 1]);
+  for (const outcome of [read, write]) assert.ok(Buffer.byteLength(JSON.stringify(outcome)) < 4000, 'nothing over the bound left');
+
+  // Within the bound after masking, it is returned.
+  made.packs.actions.set(LOOKUP.id, { ...LOOKUP, resultMasking: [{ path: '/items/*', strategy: 'drop' }] });
+  assert.deepEqual(((await made.request()) as { result?: JsonValue }).result, { items: [] });
+});
+
 test('the receipt of an execution names the digest of the mapped result before masking, and when it ran', async () => {
   const made = await connected();
   made.system.instead = () => (made.clock.advance(250), undefined);

@@ -157,8 +157,9 @@ async function sendPinned(transport: Transport | undefined, wait: Wait, pinned: 
     const sending = transport({ url: pinned.url, address: pinned.address, family: pinned.family, method: rest.method, headers: rest.headers, maxResponseBytes: rest.maxResponseBytes, signal: stop.signal, ...(body === undefined ? {} : { body }) });
     sending.catch(() => undefined);
     const reply = await Promise.race([sending, timeout]);
-    if (reply.status >= 300 && reply.status < 400) throw fail(ErrorCodes.UNAVAILABLE, 'redirect_refused');
-    if (reply.body.byteLength > request.maxResponseBytes) throw fail(ErrorCodes.UNAVAILABLE, 'response_too_large');
+    // Both refusals say which status came with them: the request was received, and its sender may need to know how it was answered.
+    if (reply.status >= 300 && reply.status < 400) throw fail(ErrorCodes.UNAVAILABLE, 'redirect_refused', { status: reply.status });
+    if (reply.body.byteLength > request.maxResponseBytes) throw fail(ErrorCodes.UNAVAILABLE, 'response_too_large', { status: reply.status });
     return reply;
   } catch (error) {
     if (isPlatformError(error)) throw error;

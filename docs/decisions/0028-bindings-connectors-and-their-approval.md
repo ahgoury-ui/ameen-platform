@@ -10,6 +10,8 @@ In this order, and the first that exists decides:
 2. **The pack's default binding** (`PackRegistryPort.defaultBinding`). It must say `source: pack` or `fixture` and be for this action. For a write it must carry `approval.state: 'approved'`, which is the pack's statement, made under the pack's signature (WP07).
 3. **Demonstration data**, only when `tenant.mode === 'demo'` and a fixture source was given.
 
+Only a binding whose **target** is of kind `fixture` needs no approval for a write, because only that ends in demonstration data. A binding that calls itself `source: fixture` and targets a connector or a hook is held to approval like any other, and is refused for a live tenant like any fixture.
+
 A live tenant without a binding is refused with `binding_missing`. The mode is checked where the binding is resolved and again in the fixture executor, so demonstration data answers for no live tenant however a fixture binding was reached.
 
 ## What puts a tenant's binding or connector into force

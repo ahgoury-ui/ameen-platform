@@ -101,6 +101,12 @@ export interface PreparedExecution {
  */
 export interface StagedExecutor {
   readonly kind: ExecutorKind;
+  /**
+   * Says that this executor runs a call under the caller's own credential when the binding or what
+   * it leads to asks for that, and refuses when it cannot. An executor that does not say so is never
+   * given a binding that must run as the caller: the gateway refuses before it is asked.
+   */
+  readonly runsAsCaller?: true;
   prepare(scope: TenantScope, context: ExecutionContext): Promise<PreparedExecution>;
 }
 

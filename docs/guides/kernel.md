@@ -4,7 +4,7 @@
 
 ## Errors
 
-Throw `new PlatformError(ErrorCodes.X, 'internal detail', { cause, details })`. Only `error.toPublic()` (`{ code, message, retryable }`) may reach a client; the message is fixed wording per code. `JSON.stringify` of an error gives the public form. Wrap unknown failures with `toPlatformError`. The codes are a stored contract and are pinned by a test.
+Throw `new PlatformError(ErrorCodes.X, 'internal detail', { cause, details })`. Only `error.toPublic()` (`{ code, message, retryable }`) may reach a client; the message is fixed wording per code. `JSON.stringify` of an error gives the public form. Wrap unknown failures with `toPlatformError`. The codes are a stored contract and are pinned by a test. `outcome_unknown` is for something that changes data and ended without anyone saying whether it took effect: it is not retryable and its wording tells the caller to check first.
 
 ## Tenant scope
 

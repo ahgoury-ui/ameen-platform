@@ -1,13 +1,14 @@
 /**
  * The answer to a confirmation request. A token is looked up in the tenant's own pending actions;
  * what it stands for must match who answers and where; it is used once, on whichever node gets
- * there first; and before the action runs policy is asked again, under the session and the actor
- * of the request that is being confirmed, so that a limit counts the request once.
+ * there first; and before the action runs it passes every check a new request passes, through the
+ * same code (./admission.ts), under the session and the actor of the request that is being confirmed.
  */
-import { ErrorCodes, tenantIdOf, type ActionDef, type ActionOutcome, type ActorRef, type ConfirmationProof, type ConfirmationSubmission, type CustomerRef, type ErrorCode, type JsonObject, type PolicyDecision, type Principal, type TenantId, type TenantScope } from '@ameen/kernel';
+import { ErrorCodes, canonicalJson, tenantIdOf, type ActionOutcome, type ActorRef, type ConfirmationProof, type ConfirmationSubmission, type CustomerRef, type ErrorCode, type JsonObject, type PolicyDecision, type Principal, type TenantId, type TenantScope } from '@ameen/kernel';
+import { admit, decideOn } from './admission.js';
 import { isRecord, isText, iso } from './common.js';
-import { findPending, isExpired, sameAction, usePending, type FoundPending, type PendingAction } from './confirmation.js';
-import { UNKNOWN_ACTOR, checkDecision, flowTenant, isCustomer, readActor, textOf } from './envelope.js';
+import { findPending, isExpired, sameAction, usePending, windowOf, type FoundPending, type PendingAction } from './confirmation.js';
+import { UNKNOWN_ACTOR, isCustomer, readActor, textOf } from './envelope.js';
 import { failedOutcome, runAuthorised, settle, type Parts } from './execute.js';
 import { refusedFields, writeBody, type Envelope } from './receipts.js';
 import { advanceRequest, loadRequest, pendingReceipt, replayedOutcome, type RequestHandle } from './requests.js';
@@ -38,10 +39,16 @@ async function secondPerson(deps: Deps, scope: TenantScope, tenantId: TenantId, 
   return deps.identity.authorize(scope, principal, DUAL_CONTROL_PERMISSION).then(() => true, () => false);
 }
 
-/** Whether this answer may speak for the pending action: the customer it is for, in the session it was asked in; or, under dual control, a second person. */
+/**
+ * Whether this answer may speak for the pending action: the customer it is for, in person, in the
+ * session it was asked in; or, under dual control, a second person. Nobody else can say yes for a
+ * customer: not the agent that proposed the action, not a member of staff, not a service.
+ */
 function mayAnswer(deps: Deps, scope: TenantScope, tenantId: TenantId, pending: PendingAction, submission: ConfirmationSubmission): Promise<boolean> | boolean {
   if (pending.method === 'dual_control') return secondPerson(deps, scope, tenantId, pending, submission);
-  return submission.sessionId === pending.sessionId && submission.customer.id === pending.customerId;
+  const { actor } = submission;
+  const inPerson = actor.kind === 'customer' && actor.onBehalfOf === undefined && (pending.customerId === undefined || actor.id === pending.customerId);
+  return inPerson && submission.sessionId === pending.sessionId && submission.customer.id === pending.customerId;
 }
 
 /**
@@ -74,68 +81,58 @@ async function waiting(deps: Deps, scope: TenantScope, pending: PendingAction): 
   return handle && handle.record.requestId === pending.requestId && open ? handle : undefined;
 }
 
+/** Refusals that say nothing against the pending action itself: it stays, and may be answered again when they no longer hold. */
+const PASSING: readonly ErrorCode[] = [ErrorCodes.UNAVAILABLE, ErrorCodes.UNAUTHENTICATED, ErrorCodes.FORBIDDEN, ErrorCodes.TENANT_MISSING];
+
 /**
- * Policy, asked again now that the answer is here. The request is the one that was proposed: its
- * id, its session, its actor and its arguments, so the decision is on the same request and a
- * limit does not count it a second time.
+ * Whether the decision of now asks for more than the pending action was granted under: a second
+ * person where the customer alone was asked, or an answer within a time that has already passed.
  */
-async function decideAgain(deps: Deps, scope: TenantScope, action: ActionDef, pending: PendingAction, submission: ConfirmationSubmission): Promise<PolicyDecision | undefined> {
-  try {
-    return checkDecision(
-      await deps.policy.decide(scope, {
-        action,
-        args: pending.args,
-        actor: pending.actor,
-        customer: customerOf(pending, submission),
-        channel: pending.channel,
-        sessionId: pending.sessionId,
-        strategyLevel: pending.strategyLevel,
-        at: iso(deps.clock.now()),
-        requestId: pending.requestId,
-      }),
-    );
-  } catch {
-    return undefined;
-  }
+function stricter(deps: Deps, pending: PendingAction, decision: PolicyDecision & { effect: 'confirm' }): boolean {
+  const { dualControl, expiresInMs } = decision.confirmation;
+  if (dualControl === true && pending.method !== 'dual_control') return true;
+  return expiresInMs !== undefined && !(deps.clock.now() < Date.parse(pending.createdAt) + windowOf(deps, expiresInMs));
 }
 
+/**
+ * A yes. Before it counts, the pending action is put through everything a new request is put
+ * through, by the same code, as things stand now: the tenant, the action, its arguments and the
+ * identity they need, the ceilings, and policy. The request that policy is asked about is the one
+ * that was proposed (its id, its session, its actor, its arguments), so a limit does not count it
+ * a second time. Only then is the token used, and the binding and the connector are looked at
+ * afresh by the same code that runs a request.
+ */
 async function accept(deps: Deps, parts: Parts, scope: TenantScope, answer: Answer, refuse: (code: ErrorCode, handle?: RequestHandle) => Promise<ActionOutcome>): Promise<ActionOutcome> {
   const { submission, entry, envelope } = answer;
   const { pending } = entry;
-  const tenant = flowTenant(envelope.tenantId);
-  if (!tenant || tenant.status !== 'active') return refuse(ErrorCodes.FORBIDDEN);
-  let action: ActionDef | undefined;
+  const customer = customerOf(pending, submission);
+  /** Uses the token up and refuses: what was asked about is no longer what would run. */
+  const voided = async (code: ErrorCode): Promise<ActionOutcome> => ((await usePending(deps, scope, entry, false)) === 'used' ? refuse(code, await waiting(deps, scope, pending)) : reused(deps, scope, answer, refuse));
+  const admitted = await admit(deps, scope, envelope.tenantId, { actionId: pending.action.id, args: pending.args, customer, strategyLevel: pending.strategyLevel });
+  if (!admitted.ok) return PASSING.includes(admitted.code) ? refuse(admitted.code) : voided(ErrorCodes.CONFIRMATION_INVALID);
+  const { tenant, action } = admitted;
+  // The action and the arguments that would run must be the ones the customer was asked about.
+  if (!sameAction(pending, action) || canonicalJson(admitted.args) !== canonicalJson(pending.args)) return voided(ErrorCodes.CONFIRMATION_INVALID);
+  let decision: PolicyDecision;
   try {
-    action = await deps.packs.action(scope, pending.action.id);
+    decision = await decideOn(deps, scope, { action, args: pending.args, actor: pending.actor, customer, channel: pending.channel, sessionId: pending.sessionId, strategyLevel: pending.strategyLevel, requestId: pending.requestId });
   } catch {
+    // Policy gave no answer: the token stays, and the customer may answer again.
     return refuse(ErrorCodes.UNAVAILABLE);
   }
-  /** Uses the token up and refuses: what was asked about is no longer what would run. */
-  const voided = async (code: ErrorCode): Promise<ActionOutcome> => ((await usePending(deps, scope, entry, false)) ? refuse(code, await waiting(deps, scope, pending)) : reused(deps, scope, answer, refuse));
-  if (!sameAction(pending, action)) return voided(ErrorCodes.CONFIRMATION_INVALID);
-  const decision = await decideAgain(deps, scope, action, pending, submission);
-  // Policy gave no answer: the token stays, and the customer may answer again.
-  if (!decision) return refuse(ErrorCodes.UNAVAILABLE);
   // The customer agreed under rules that are no longer the ones in force.
   if (decision.policyVersion !== pending.policy.version) return voided(ErrorCodes.CONFIRMATION_INVALID);
   if (decision.effect === 'step_up') return refuse(ErrorCodes.UNAUTHENTICATED);
   if (decision.effect === 'deny' || decision.effect === 'escalate') return voided(ErrorCodes.POLICY_DENIED);
-  if (!(await usePending(deps, scope, entry, true))) return reused(deps, scope, answer, refuse);
+  // Still a question, but one that asks for more than this answer can give.
+  if (decision.effect === 'confirm' && stricter(deps, pending, decision)) return voided(ErrorCodes.CONFIRMATION_INVALID);
+  const use = await usePending(deps, scope, entry, true);
+  if (use === 'expired') return refuse(ErrorCodes.CONFIRMATION_INVALID);
+  if (use === 'taken') return reused(deps, scope, answer, refuse);
   const handle = await waiting(deps, scope, pending);
   if (!handle) return refuse(ErrorCodes.CONFLICT);
   const confirmation: ConfirmationProof = { method: pending.method, tokenHash: answer.entry.pending.tokenHash, confirmedBy: envelope.actor, confirmedAt: iso(deps.clock.now()) };
-  return runAuthorised(deps, parts, scope, {
-    tenant,
-    action,
-    args: pending.args,
-    argumentHash: pending.argumentHash,
-    envelope,
-    customer: customerOf(pending, submission),
-    principal: submission.principal,
-    handle,
-    policy: { ...pending.policy, decidedAt: decision.decidedAt },
-    confirmation,
-  });
+  return runAuthorised(deps, parts, scope, { tenant, action, args: pending.args, argumentHash: pending.argumentHash, envelope, customer, principal: submission.principal, handle, policy: { ...pending.policy, decidedAt: decision.decidedAt }, confirmation });
 }
 
 export async function handleConfirmation(deps: Deps, parts: Parts, scope: TenantScope, submission: ConfirmationSubmission): Promise<ActionOutcome> {
@@ -167,7 +164,7 @@ export async function handleConfirmation(deps: Deps, parts: Parts, scope: Tenant
   if (isExpired(deps, pending)) return refuse(ErrorCodes.CONFIRMATION_INVALID);
   if (submission.accepted !== true) {
     // Anything but a plain yes is a no.
-    if (!(await usePending(deps, scope, entry, false))) return reused(deps, scope, answer, refuse);
+    if ((await usePending(deps, scope, entry, false)) !== 'used') return reused(deps, scope, answer, refuse);
     return settle(deps, scope, await waiting(deps, scope, pending), envelope, { stage: 'confirmation', outcome: 'declined', ...held }, (receiptId) => ({ status: 'declined', receiptId }));
   }
   return accept(deps, parts, scope, answer, refuse);

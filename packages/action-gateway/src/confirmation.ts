@@ -2,7 +2,7 @@
  * Pending actions and their confirmation tokens. A token is 32 random bytes from the crypto
  * registry and is never stored: the pending action is kept under the token's digest, in the
  * tenant's own storage, so a token of another tenant finds nothing. What the token stands for
- * (customer, session, action, arguments, policy version, expiry) is in the record and held
+ * (customer, session, channel, action, arguments, the decision, expiry) is in the record and held
  * together by a seal; an answer is accepted only when all of it matches, once.
  */
 import { ErrorCodes, isPlatformError, type ActionDef, type ActorRef, type AuthLevel, type AutonomyLevel, type ChannelRef, type Digest, type JsonObject, type ReceiptAction, type ReceiptPolicy, type TenantId, type TenantScope } from '@ameen/kernel';
@@ -45,7 +45,7 @@ export interface PendingAction {
   readonly policy: ReceiptPolicy<'confirm'>;
   readonly createdAt: string;
   readonly expiresAt: string;
-  /** Digest over the tenant and everything above that an answer is checked against. */
+  /** Digest over the tenant and every field above except `state` and `accepted`. */
   readonly seal: Digest;
 }
 
@@ -56,10 +56,13 @@ export interface FoundPending {
 
 export type NewPending = Omit<PendingAction, 'state' | 'tokenHash' | 'seal' | 'accepted'>;
 
-/** What the seal covers: change any of it in storage and the answer no longer matches. */
+/**
+ * What the seal covers: the tenant and every field of the record except the seal itself and the two
+ * that say whether it was used. Change any of it in storage, or add to it, and the answer no longer matches.
+ */
 function sealOf(deps: Deps, tenantId: TenantId, pending: Omit<PendingAction, 'seal' | 'state' | 'accepted'>): Digest {
-  const { requestId, requestKey, receiptId, tokenHash, action, args, argumentHash, actor, customerId, authLevel, sessionId, method, persons, policy, expiresAt } = pending;
-  return digestOf(deps.crypto, { tenantId, requestId, requestKey, receiptId, tokenHash, action, args, argumentHash, actor, customerId: customerId ?? null, authLevel, sessionId, method, persons, policyVersion: policy.version, expiresAt });
+  const { seal: _seal, state: _state, accepted: _accepted, ...sealed } = pending as PendingAction;
+  return digestOf(deps.crypto, { tenantId, ...sealed, customerId: sealed.customerId ?? null });
 }
 
 export function hashToken(deps: Deps, token: unknown): Digest {
@@ -97,28 +100,36 @@ export async function findPending(deps: Deps, scope: TenantScope, tenantId: Tena
   return { tokenHash, entry: { version: stored.version, pending } };
 }
 
+export type Use = 'used' | 'taken' | 'expired';
+
 /**
  * Uses the token up: one caller succeeds, on any node, because the record is written over the
- * version that was read. Returns `false` to everyone else.
+ * version that was read; everyone else is told `taken`. A yes counts only while the pending action
+ * has not expired, and that is looked at here, where the token is used, not where the answer
+ * arrived: once before the write, and once after it, should the end have passed in between.
  */
-export async function usePending(deps: Deps, scope: TenantScope, entry: NonNullable<FoundPending['entry']>, accepted: boolean): Promise<boolean> {
-  if (entry.pending.state !== 'pending') return false;
+export async function usePending(deps: Deps, scope: TenantScope, entry: NonNullable<FoundPending['entry']>, accepted: boolean): Promise<Use> {
+  if (entry.pending.state !== 'pending') return 'taken';
+  if (accepted && isExpired(deps, entry.pending)) return 'expired';
   const used: PendingAction = { ...entry.pending, state: 'used', accepted };
   try {
     await deps.storage.kv.set(scope, PENDING, used.tokenHash.value, used as unknown as JsonObject, { ifVersion: entry.version, ttlMs: deps.limits.pendingGraceMs });
-    return true;
   } catch (error) {
-    if (isPlatformError(error) && error.code === ErrorCodes.CONFLICT) return false;
+    if (isPlatformError(error) && error.code === ErrorCodes.CONFLICT) return 'taken';
     throw error;
   }
+  return accepted && isExpired(deps, entry.pending) ? 'expired' : 'used';
 }
 
 export const isExpired = (deps: Deps, pending: PendingAction): boolean => !(deps.clock.now() < Date.parse(pending.expiresAt));
 
-export function expiryOf(deps: Deps, askedMs: number | undefined): string {
+/** How long a confirmation may be answered under a decision's terms. */
+export function windowOf(deps: Deps, askedMs: number | undefined): number {
   const asked = typeof askedMs === 'number' && Number.isFinite(askedMs) ? askedMs : deps.limits.confirmationMs;
-  return iso(deps.clock.now() + Math.min(Math.max(asked, 30_000), deps.limits.maxConfirmationMs));
+  return Math.min(Math.max(asked, 30_000), deps.limits.maxConfirmationMs);
 }
+
+export const expiryOf = (deps: Deps, askedMs: number | undefined): string => iso(deps.clock.now() + windowOf(deps, askedMs));
 
 /** The action as it is now must be the one the customer was asked about. */
 export function sameAction(pending: PendingAction, action: ActionDef | undefined): action is ActionDef {

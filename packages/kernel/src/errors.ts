@@ -28,6 +28,8 @@ export const ErrorCodes = Object.freeze({
   RATE_LIMITED: 'rate_limited',
   TIMEOUT: 'timeout',
   UNAVAILABLE: 'unavailable',
+  /** Something was sent that changes data, and no answer says whether it took effect. Not a failure, and not to be repeated blindly. */
+  OUTCOME_UNKNOWN: 'outcome_unknown',
   INTERNAL: 'internal',
 } as const);
 
@@ -58,6 +60,7 @@ const PUBLIC_MESSAGES: Readonly<Record<ErrorCode, string>> = Object.freeze({
   rate_limited: 'Too many requests. Wait a moment and try again.',
   timeout: 'The request took too long. Try again.',
   unavailable: 'The service is temporarily unavailable. Try again shortly.',
+  outcome_unknown: 'It is not known whether this was carried out. Check before you try again.',
   internal: 'Something went wrong on our side. The request was not completed.',
 });
 

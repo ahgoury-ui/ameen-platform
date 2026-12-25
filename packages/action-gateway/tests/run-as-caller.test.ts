@@ -6,7 +6,8 @@
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { SecretValue, type ActionOutcome, type ConnectorDef, type JsonObject, type Principal, type SecretRef, type TenantId } from '@ameen/kernel';
+import { SecretValue, type ActionBinding, type ActionExecutor, type ActionOutcome, type ConnectorAdapter, type ConnectorDef, type JsonObject, type Principal, type SecretRef, type TenantId } from '@ameen/kernel';
+import { createOutbound } from '../src/index.js';
 import { CONNECTOR, HOTEL, LOOKUP_BINDING, REFUND, REFUND_BINDING, SHOP, START, bench, everythingKept, iso, tokenOf, type Bench } from './fakes.js';
 
 const { credentialRef: _own, ...WITHOUT_OWN } = CONNECTOR;
@@ -119,4 +120,45 @@ test('a confirmed write runs as whoever answers: the pending action holds no tok
   const refused = await made.confirm(tokenOf(other));
   assert.equal(stageOf(made, refused), 'binding/refused/credential_missing');
   assert.equal(made.system.posts(), 1);
+});
+
+test('whatever cannot carry the caller\'s credential refuses a binding that must run as the caller: it never runs as itself instead', async () => {
+  const ran: string[] = [];
+  const outbound = createOutbound({});
+  const plain: ConnectorAdapter = { kind: 'legacy', supportsWrite: false, invoke: async () => (ran.push('legacy adapter'), { data: {}, truncated: false }), discover: async () => [], health: async () => ({ ok: true, latencyMs: 0, checkedAt: iso(START) }) };
+  const further: ActionExecutor = { kind: 'mcp', execute: async () => (ran.push('further executor'), { data: {}, target: 'mcp:x', startedAt: iso(START), finishedAt: iso(START) }) };
+  const gateway = {
+    connectors: { outbound, postgres: async () => (ran.push('database'), { query: async () => ({ rows: [] }), end: async () => undefined }), adapters: [plain] },
+    hooks: { own: async () => (ran.push('hook'), {}) },
+    executors: [further],
+  };
+  const database: ConnectorDef = { ...CONNECTOR, kind: 'postgres', location: 'orders', credentialRef: 'env:ORDERS_DB' as SecretRef, settings: { queries: { getOrder: { sql: 'select 1' } } } };
+  const asCallerOf = (connector: ConnectorDef): ConnectorDef => ({ ...connector, settings: { ...connector.settings, runAs: 'caller', audience: 'https://orders.demo-shop.example' } });
+  const bySetting = { ...LOOKUP_BINDING, settings: { runAs: 'caller' } };
+  const cases: readonly (readonly [string, ConnectorDef | undefined, ActionBinding])[] = [
+    ['a database connector that says so itself, with a credential of its own', asCallerOf(database), LOOKUP_BINDING],
+    ['a database connector under a binding that says so', database, bySetting],
+    ['an adapter with only the kernel\'s contract', asCallerOf({ ...CONNECTOR, kind: 'legacy' }), LOOKUP_BINDING],
+    ['a pack hook', undefined, { ...bySetting, target: { kind: 'pack', ref: 'own' } }],
+    ['an executor of a further kind', undefined, { ...bySetting, target: { kind: 'mcp', ref: 'tool' } }],
+  ];
+  for (const [name, connector, binding] of cases) {
+    const made = bench({ gateway });
+    made.secrets.values.set('env:ORDERS_DB', 'postgres://svc:own-password@93.184.216.34/orders');
+    if (connector) await made.installConnector(connector);
+    await made.installBinding(binding);
+    // With the customer present and without: the refusal does not depend on there being a token to drop.
+    for (const principal of [customer(), undefined]) {
+      const outcome = await made.request(principal ? { principal } : {});
+      assert.equal(stageOf(made, outcome), 'binding/refused/credential_missing', name);
+    }
+    assert.deepEqual(made.identity.exchanges, [], `${name}: no token was exchanged only to be dropped`);
+  }
+  assert.deepEqual(ran, [], 'nothing ran under an identity of its own');
+
+  // The same targets run when nothing asks for the caller\'s identity.
+  const made = bench({ gateway });
+  await made.installBinding({ ...LOOKUP_BINDING, target: { kind: 'pack', ref: 'own' } });
+  assert.equal((await made.request()).status, 'executed');
+  assert.deepEqual(ran, ['hook']);
 });

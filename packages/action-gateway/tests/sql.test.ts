@@ -186,3 +186,13 @@ test('PostgreSQL: a read through the real driver is read-only, bounded and param
   assert.deepEqual((await adapter.invoke(scope, def, call('many', {}))).data, { rows: [{ n: 1 }, { n: 2 }, { n: 3 }], truncated: true });
   assert.equal((await adapter.health(scope, def)).ok, true);
 });
+
+test('a connection secret that leaves out the user, the password or the database is refused: no driver is left to fill the gap from its own surroundings', async () => {
+  const incomplete = ['postgres://orders_app@93.184.216.34/orders', 'postgres://orders_app:@93.184.216.34/orders', 'postgres://:s3cr3t-pw@93.184.216.34/orders', 'postgres://orders_app:s3cr3t-pw@93.184.216.34', 'postgres://orders_app:s3cr3t-pw@93.184.216.34/', 'postgres://orders_app:%E0%A4%A@93.184.216.34/orders'];
+  for (const secret of incomplete) {
+    const made = rig(POSTGRES, secret);
+    await assert.rejects(made.adapter.invoke(scope, connector(), call('recent', {})), (error: { code?: string; message?: string }) => error.code === 'credential_missing' && !String(error.message).includes('s3cr3t'), secret.replace('s3cr3t-pw', '...'));
+    assert.equal(made.targets.length, 0, 'nothing was connected to');
+    assert.equal((await made.adapter.health(scope, connector())).ok, false);
+  }
+});

@@ -32,6 +32,14 @@ export function fail(code: ErrorCode, reason: string, details: JsonObject = {}):
   return new PlatformError(code, `action gateway: ${reason}`, { details: { ...details, reason } });
 }
 
+/**
+ * A call that was carried out, with an answer that cannot be used: too large, or not what it should
+ * be. For a write this is not a failure, and saying so would invite doing it again.
+ */
+export const completed = (reason: string, details: JsonObject = {}): PlatformError => fail(ErrorCodes.UNAVAILABLE, reason, { ...details, completed: true });
+
+export const isCompleted = (error: unknown): boolean => isPlatformError(error) && error.details?.['completed'] === true;
+
 export const invalid = (reason: string): PlatformError => fail(ErrorCodes.VALIDATION_FAILED, reason);
 
 export function reasonOf(error: unknown): string {

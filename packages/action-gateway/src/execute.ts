@@ -3,10 +3,11 @@
  * prepare the executor, run it once, map and mask the result, write the receipt. The same code
  * serves a request that was allowed and one that was confirmed.
  */
-import { ErrorCodes, isPlatformError, type ActionBinding, type ActionDef, type ActionOutcome, type ConfirmationProof, type CustomerRef, type Digest, type ErrorCode, type ExecutorKind, type JsonObject, type JsonValue, type Principal, type ReceiptPolicy, type Tenant, type TenantScope } from '@ameen/kernel';
+import { ErrorCodes, isPlatformError, isRegionAllowed, type ActionBinding, type ActionDef, type ActionOutcome, type ConfirmationProof, type CustomerRef, type Digest, type ErrorCode, type ExecutorKind, type JsonObject, type JsonValue, type Principal, type ReceiptPolicy, type RegionTag, type Tenant, type TenantScope } from '@ameen/kernel';
 import { bindingMasks, resolveBinding } from './bindings.js';
 import type { Breaker } from './breaker.js';
-import { codeOf, digestOf, fail, iso, jsonBytes, keyOf, publicError, reasonOf } from './common.js';
+import { codeOf, digestOf, fail, isCompleted, iso, jsonBytes, keyOf, own, publicError, reasonOf } from './common.js';
+import { checkMaskedSources } from './hidden.js';
 import { applyMapping, compileMapping, type Mapping } from './mapping.js';
 import { applyMasks, compileMasks, type Masks } from './mask.js';
 import { actionPart, bodyOf, refusedFields, writeBody, type Envelope } from './receipts.js';
@@ -37,7 +38,9 @@ export interface Authorised {
 }
 
 const BINDING_CODES: readonly ErrorCode[] = ['binding_missing', 'credential_missing', 'forbidden', 'residency_violation', 'unavailable', 'validation_failed', 'integrity_failed', 'conflict', 'timeout'];
-const EXECUTION_CODES: readonly ErrorCode[] = ['timeout', 'unavailable', 'rate_limited', 'not_found', 'conflict', 'validation_failed', 'credential_missing', 'forbidden'];
+const EXECUTION_CODES: readonly ErrorCode[] = ['timeout', 'unavailable', 'rate_limited', 'not_found', 'conflict', 'validation_failed', 'credential_missing', 'forbidden', 'outcome_unknown'];
+/** How a call can end without anyone having said whether it was carried out. */
+const UNSETTLED: readonly ErrorCode[] = ['timeout', 'unavailable', 'internal', 'outcome_unknown'];
 const PASSING: readonly ErrorCode[] = ['timeout', 'unavailable', 'rate_limited'];
 
 /**
@@ -63,6 +66,7 @@ interface Ready {
   readonly resultMapping: Mapping;
   readonly masks: Masks;
   readonly timeoutMs: number;
+  readonly region: RegionTag | undefined;
 }
 
 /** Everything up to the point where the system would be called. Any rejection is a refusal at the binding stage. */
@@ -77,17 +81,24 @@ async function makeReady(deps: Deps, parts: Parts, scope: TenantScope, flow: Aut
     resultMapping = compileMapping(binding.resultMapping);
     // Rules that cannot be read hide nothing, so they stop the request before anything is fetched.
     masks = [...compileMasks(action.resultMasking), ...bindingMasks(binding)];
+    checkMaskedSources(resultMapping, masks);
   } catch {
     throw fail(ErrorCodes.BINDING_MISSING, 'binding_unusable');
   }
   const executor = parts.executors.get(binding.target.kind);
   if (!executor) throw fail(ErrorCodes.BINDING_MISSING, 'executor_missing');
+  // Asked of every executor here, not left to each: one that does not say it can run as the caller is not asked to.
+  if (own(binding.settings, 'runAs') === 'caller' && executor.runsAsCaller !== true) throw fail(ErrorCodes.CREDENTIAL_MISSING, 'executor_cannot_run_as_caller');
+  const permitted = (region: RegionTag | undefined): boolean => region === undefined || isRegionAllowed(tenant.residency, region);
+  if (!permitted(binding.target.region)) throw fail(ErrorCodes.RESIDENCY_VIOLATION, 'target_region_not_allowed');
   const params = argumentMapping.length === 0 ? args : applyMapping(argumentMapping, args);
   const timeoutMs = Math.max(1, Math.min(typeof action.timeoutMs === 'number' && action.timeoutMs > 0 ? action.timeoutMs : deps.limits.defaultTimeoutMs, deps.limits.maxTimeoutMs));
   // One key per request and arguments: a system that takes it will not do the same thing twice.
   const idempotencyKey = `ameen-${keyOf(deps.crypto, tenant.id, flow.handle.record.requestId, flow.argumentHash.value)}`;
   const prepared = await executor.prepare(scope, { tenant, action, binding, args, params, actor: flow.envelope.actor, customer: flow.customer, idempotencyKey, timeoutMs, ...(flow.principal ? { principal: flow.principal } : {}) });
-  return { binding, prepared, resultMapping, masks, timeoutMs };
+  // Whatever the executor found out about where the call goes is held to the tenant's regions here as well.
+  if (!permitted(prepared.region)) throw fail(ErrorCodes.RESIDENCY_VIOLATION, 'target_region_not_allowed');
+  return { binding, prepared, resultMapping, masks, timeoutMs, region: prepared.region ?? binding.target.region };
 }
 
 async function once(deps: Deps, prepared: PreparedExecution, timeoutMs: number): Promise<JsonValue> {
@@ -112,8 +123,8 @@ async function run(deps: Deps, parts: Parts, action: ActionDef, prepared: Prepar
   const tries = action.access === 'read' && action.idempotent === true ? 1 + deps.limits.readRetries : 1;
   const report = (error?: unknown): void => {
     if (prepared.circuit === undefined) return;
-    // A system that answered, even with a refusal, is there. Only silence and breakage count against it.
-    const down = error !== undefined && (!isPlatformError(error) || error.code === ErrorCodes.TIMEOUT || error.code === ErrorCodes.UNAVAILABLE);
+    // A system that answered, even with a refusal or with something that cannot be used, is there. Only silence and breakage count against it.
+    const down = error !== undefined && !isCompleted(error) && (!isPlatformError(error) || error.code === ErrorCodes.TIMEOUT || error.code === ErrorCodes.UNAVAILABLE);
     if (down) parts.breaker.failure(prepared.circuit);
     else parts.breaker.success(prepared.circuit);
   };
@@ -133,13 +144,20 @@ async function run(deps: Deps, parts: Parts, action: ActionDef, prepared: Prepar
   }
 }
 
-/** The result as it may leave: mapped, within the size bound, masked. Also the digest of what it was before masking. */
+/**
+ * The result as it may leave: mapped, within the size bound, masked. Also the digest of what it
+ * was before masking. The mask rules are applied twice when there is a mapping: to the system's
+ * answer before it is mapped, so that no rule of the mapping can read a hidden value into another
+ * place, and to the mapped result, where the rules name their places.
+ */
 function finish(deps: Deps, ready: Ready, raw: JsonValue): { readonly result: JsonValue; readonly resultHash: Digest } {
-  const mapped = ready.resultMapping.length === 0 ? raw : applyMapping(ready.resultMapping, raw);
+  const { resultMapping, masks } = ready;
+  const mapped = resultMapping.length === 0 ? raw : applyMapping(resultMapping, raw);
   const size = jsonBytes(mapped);
   if (size === undefined) throw fail(ErrorCodes.UNAVAILABLE, 'result_not_json');
   if (size > deps.limits.maxResultBytes) throw fail(ErrorCodes.UNAVAILABLE, 'result_too_large');
-  return { result: applyMasks(deps.crypto, ready.masks, mapped), resultHash: digestOf(deps.crypto, mapped) };
+  const result = resultMapping.length === 0 ? applyMasks(deps.crypto, masks, raw) : applyMasks(deps.crypto, masks, applyMapping(resultMapping, applyMasks(deps.crypto, masks, raw)));
+  return { result, resultHash: digestOf(deps.crypto, mapped) };
 }
 
 export async function runAuthorised(deps: Deps, parts: Parts, scope: TenantScope, flow: Authorised): Promise<ActionOutcome> {
@@ -178,21 +196,26 @@ async function execute(deps: Deps, parts: Parts, scope: TenantScope, flow: Autho
   const { action, envelope } = flow;
   const { binding, prepared } = ready;
   const startedAt = iso(deps.clock.now());
-  const executionOf = (): JsonObject => ({ kind: binding.target.kind, target: prepared.target, bindingSource: binding.source, bindingVersion: binding.version, ...(prepared.region === undefined ? {} : { region: prepared.region }), startedAt, finishedAt: iso(deps.clock.now()) });
-  let raw: JsonValue;
-  try {
-    raw = await run(deps, parts, action, prepared, ready.timeoutMs);
-  } catch (error) {
-    const code = codeOf(error, EXECUTION_CODES);
-    // A write that failed may still have happened. It is never offered for another try.
-    return settle(deps, scope, handle, envelope, { stage: 'execution', outcome: 'failed', errorCode: code, ...authorised, execution: executionOf() }, failedOutcome(code, action.access === 'read'));
-  }
-  const execution = executionOf();
+  const executionOf = (): JsonObject => ({ kind: binding.target.kind, target: prepared.target, bindingSource: binding.source, bindingVersion: binding.version, ...(ready.region === undefined ? {} : { region: ready.region }), startedAt, finishedAt: iso(deps.clock.now()) });
+  const write = action.access === 'write';
   let finished: ReturnType<typeof finish>;
+  let execution: JsonObject;
   try {
+    let raw: JsonValue;
+    try {
+      raw = await run(deps, parts, action, prepared, ready.timeoutMs);
+    } catch (error) {
+      if (write && isCompleted(error)) throw error;
+      // A write that was refused by the system did not happen. One that ended any other way may have: nobody said.
+      // It is recorded as not known, never as a failure that could be tried again.
+      const code = write && UNSETTLED.includes(codeOf(error, EXECUTION_CODES)) ? ErrorCodes.OUTCOME_UNKNOWN : codeOf(error, EXECUTION_CODES);
+      return settle(deps, scope, handle, envelope, { stage: 'execution', outcome: 'failed', errorCode: code, ...authorised, execution: executionOf() }, failedOutcome(code, !write));
+    }
+    execution = executionOf();
     finished = finish(deps, ready, raw);
   } catch (error) {
-    if (action.access === 'read') return settle(deps, scope, handle, envelope, { stage: 'execution', outcome: 'failed', errorCode: ErrorCodes.UNAVAILABLE, ...authorised, execution }, failedOutcome(ErrorCodes.UNAVAILABLE));
+    execution = executionOf();
+    if (!write) return settle(deps, scope, handle, envelope, { stage: 'execution', outcome: 'failed', errorCode: ErrorCodes.UNAVAILABLE, ...authorised, execution }, failedOutcome(ErrorCodes.UNAVAILABLE));
     // The write was carried out; only its answer cannot be used. Saying "failed" would invite doing it again.
     const marker: JsonValue = { omitted: reasonOf(error) };
     finished = { result: marker, resultHash: digestOf(deps.crypto, marker) };

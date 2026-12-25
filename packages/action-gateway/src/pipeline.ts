@@ -5,15 +5,15 @@
  * one receipt and returns an outcome; nothing that happened inside is told to the caller beyond a
  * code and its governed wording.
  */
-import { ErrorCodes, canonicalJson, isPlatformError, mayInvoke, tenantIdOf, type ActionDef, type ActionOutcome, type ActionRequest, type Digest, type ErrorCode, type JsonObject, type PolicyDecision, type Tenant, type TenantId, type TenantScope, type UiPayload } from '@ameen/kernel';
+import { ErrorCodes, canonicalJson, isPlatformError, tenantIdOf, type ActionDef, type ActionOutcome, type ActionRequest, type Digest, type ErrorCode, type JsonObject, type PolicyDecision, type Tenant, type TenantId, type TenantScope, type UiPayload } from '@ameen/kernel';
+import { admit, decideOn } from './admission.js';
 import { digestOf, isRecord, isText, iso, keyOf, publicError } from './common.js';
 import { createPending, discardPending, expiryOf, type ConfirmationMethod } from './confirmation.js';
-import { UNKNOWN_ACTOR, checkDecision, flowTenant, isCustomer, isLevel, readActor, textOf } from './envelope.js';
+import { UNKNOWN_ACTOR, isCustomer, isLevel, readActor, textOf } from './envelope.js';
 import { failedOutcome, runAuthorised, settle, type Parts } from './execute.js';
 import { actionPart, bodyOf, policyPart, refusedFields, writeBody, type Envelope } from './receipts.js';
 import { advanceRequest, claimRequest, pendingReceipt, replayedOutcome, type RequestHandle } from './requests.js';
 import type { Deps } from './types.js';
-import { checkArguments } from './validate.js';
 
 /** What stands in for the digest of arguments that are not JSON at all, so that the receipt says so instead of naming a digest of something else. */
 const NOT_JSON = 'ameen:arguments-not-json';
@@ -50,26 +50,6 @@ function envelopeOf(deps: Deps, tenantId: TenantId, request: ActionRequest, requ
     requestedAt,
   };
   return { envelope, sound };
-}
-
-/** Whether a definition can be acted on at all: the fields the pipeline itself reads are what they must be. */
-function usable(action: ActionDef | undefined, actionId: string): action is ActionDef {
-  return (
-    isRecord(action) && action.id === actionId && isText(action.version, 64) && (action.access === 'read' || action.access === 'write') && ['low', 'medium', 'high', 'critical'].includes(action.riskTier) && isLevel(action.minStrategyLevel) && isLevel(action.maxAutonomy) && ['never', 'policy', 'always'].includes(action.confirmation)
-  );
-}
-
-/**
- * What the action itself adds to an allow: asking the customer when the action always wants it,
- * and for every write of high or critical risk. Policy can ask for more than this, never for less.
- */
-function tightened(action: ActionDef, decision: PolicyDecision): PolicyDecision {
-  if (decision.effect !== 'allow') return decision;
-  const highRisk = action.access === 'write' && (action.riskTier === 'high' || action.riskTier === 'critical');
-  if (!highRisk && action.confirmation !== 'always') return decision;
-  const { effect: _allow, ...rest } = decision;
-  // The reason is added so that the receipt says why an allow became a question.
-  return { ...rest, effect: 'confirm', confirmation: {}, reasons: [...decision.reasons, { code: highRisk ? 'high_risk_write' : 'action_requires_confirmation' }] };
 }
 
 function summaryOf(action: ActionDef, args: JsonObject, decision: PolicyDecision & { effect: 'confirm' }, expiresAt: string): UiPayload {
@@ -142,8 +122,7 @@ async function decide(deps: Deps, parts: Parts, scope: TenantScope, call: Call):
   if (!claim.fresh) return replay(deps, scope, call, handle, fingerprint);
   let decision: PolicyDecision;
   try {
-    const { actor } = envelope;
-    decision = tightened(action, checkDecision(await deps.policy.decide(scope, { action, args, actor, customer: request.customer, channel: request.channel, sessionId: request.sessionId, strategyLevel: request.strategyLevel, at: iso(deps.clock.now()), requestId: handle.record.requestId })));
+    decision = await decideOn(deps, scope, { action, args, actor: envelope.actor, customer: request.customer, channel: request.channel, sessionId: request.sessionId, strategyLevel: request.strategyLevel, requestId: handle.record.requestId });
   } catch {
     // No decision, for whatever reason, is never an allow.
     return refuse(ErrorCodes.UNAVAILABLE, handle);
@@ -174,20 +153,8 @@ export async function handleRequest(deps: Deps, parts: Parts, scope: TenantScope
   const { envelope, sound } = envelopeOf(deps, tenantId, request, deps.clock.now());
   const refuse = (stage: string, code: ErrorCode, more: JsonObject = {}): Promise<ActionOutcome> => settle(deps, scope, undefined, envelope, refusedFields(stage, code, more), failedOutcome(code));
   if (!sound) return refuse('resolution', ErrorCodes.VALIDATION_FAILED);
-  const tenant = flowTenant(tenantId);
-  if (!tenant) return refuse('resolution', ErrorCodes.TENANT_MISSING);
-  if (tenant.status !== 'active') return refuse('resolution', ErrorCodes.FORBIDDEN);
-  let action: ActionDef | undefined;
-  try {
-    action = await deps.packs.action(scope, request.actionId);
-  } catch {
-    return refuse('resolution', ErrorCodes.UNAVAILABLE);
-  }
-  if (!usable(action, request.actionId)) return refuse('resolution', ErrorCodes.NOT_FOUND);
-  const about: JsonObject = { action: actionPart(action) as unknown as JsonObject };
-  const checked = checkArguments(action, request.args, request.customer, deps.limits);
-  if (!checked.ok) return refuse(checked.stage, checked.code, about);
-  // The agent's own ceiling is the runtime's to apply; here the tenant's and the action's are, whoever asks.
-  if (!mayInvoke(request.strategyLevel, { tenantCeiling: tenant.autonomyCeiling, agentCeiling: tenant.autonomyCeiling, action })) return refuse('precondition', ErrorCodes.FORBIDDEN, about);
-  return decide(deps, parts, scope, { tenant, action, args: checked.args, argumentHash: envelope.request?.argumentHash as Digest, request, envelope, about });
+  const admitted = await admit(deps, scope, tenantId, { actionId: request.actionId, args: request.args, customer: request.customer, strategyLevel: request.strategyLevel });
+  if (!admitted.ok) return refuse(admitted.stage, admitted.code, admitted.about);
+  const { tenant, action, args, about } = admitted;
+  return decide(deps, parts, scope, { tenant, action, args, argumentHash: envelope.request?.argumentHash as Digest, request, envelope, about });
 }

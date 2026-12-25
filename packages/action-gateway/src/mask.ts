@@ -40,19 +40,43 @@ function partial(value: unknown, keepLast: number): string {
   return units.length >= keepLast * 2 ? `****${units.slice(-keepLast).join('')}` : REDACTED;
 }
 
-/** A masked copy. The value passed in is not changed. */
+/** When two rules name the same place, the one that hides more decides. */
+const STRENGTH: Readonly<Record<MaskRule['strategy'], number>> = { partial: 0, hash: 1, redact: 2, drop: 3 };
+
+type Holder = Record<string | number, unknown> | unknown[];
+
+/**
+ * A masked copy. The value passed in is not changed. Every rule names a place in the result as it
+ * was received: all places are found first, then every new value is worked out from what was
+ * there, and only then is anything written or removed. A rule can therefore not move what another
+ * rule points at, in whatever order they are written.
+ */
 export function applyMasks(crypto: CryptoRegistry, masks: Masks, value: JsonValue): JsonValue {
   const copy = structuredClone(value) as JsonValue;
+  const places = new Map<Holder, Map<string | number, Compiled>>();
   for (const mask of masks) {
     visitAt(copy, mask.path, (holder, key) => {
-      const slot = holder as Record<string | number, unknown>;
-      if (mask.strategy === 'drop') {
-        if (Array.isArray(holder)) holder.splice(key as number, 1);
-        else delete slot[key];
-      } else if (mask.strategy === 'redact') slot[key] = REDACTED;
-      else if (mask.strategy === 'partial') slot[key] = partial(slot[key], mask.keepLast);
-      else slot[key] = crypto.formatDigest(crypto.hash('sha-256', canonicalJson(slot[key])));
+      const keys = places.get(holder) ?? new Map<string | number, Compiled>();
+      const other = keys.get(key);
+      if (!other || STRENGTH[mask.strategy] > STRENGTH[other.strategy]) keys.set(key, mask);
+      places.set(holder, keys);
     });
   }
+  const writes: (() => void)[] = [];
+  const removals: (() => void)[] = [];
+  for (const [holder, keys] of places) {
+    const slot = holder as Record<string | number, unknown>;
+    // Items of a list are removed from its end, so that none moves before its turn.
+    const dropped = [...keys].filter(([, mask]) => mask.strategy === 'drop').map(([key]) => key);
+    if (Array.isArray(holder)) for (const key of (dropped as number[]).sort((a, b) => b - a)) removals.push(() => holder.splice(key, 1));
+    else for (const key of dropped) removals.push(() => delete slot[key]);
+    for (const [key, mask] of keys) {
+      if (mask.strategy === 'drop') continue;
+      const masked = mask.strategy === 'redact' ? REDACTED : mask.strategy === 'partial' ? partial(slot[key], mask.keepLast) : crypto.formatDigest(crypto.hash('sha-256', canonicalJson(slot[key])));
+      writes.push(() => (slot[key] = masked));
+    }
+  }
+  for (const write of writes) write();
+  for (const remove of removals) remove();
   return copy;
 }

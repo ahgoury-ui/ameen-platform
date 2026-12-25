@@ -227,6 +227,9 @@ test('a confirmation expires, and a declined one cannot be accepted afterwards',
   assert.equal(made.system.calls.length, 0);
 });
 
+/** Fields that feed policy when the answer comes, or say what was decided: none can be changed in storage either. */
+const UNDER_THE_SEAL: readonly JsonObject[] = [{ channel: { kind: 'voice' } }, { strategyLevel: 'L1' }, { idempotencyKey: 'key-of-another' }, { createdAt: iso(START - 1) }, { policy: { version: 'rules-1', effect: 'confirm', reasons: [{ code: 'other' }], decidedAt: iso(START) } }, { persons: [] }, { added: true }];
+
 test('a token that is not one, and a pending action that was edited in storage, match nothing', async () => {
   const made = await connected();
   for (const token of ['', 'cfm_', 'cfm_unknown', 'x'.repeat(5000), 7, null]) {
@@ -234,7 +237,7 @@ test('a token that is not one, and a pending action that was edited in storage, 
     assert.equal(stageOf(made, outcome), 'token/refused/confirmation_invalid');
   }
 
-  for (const edit of [{ sessionId: 'sess-2' }, { customerId: 'cust-8' }, { args: { orderId: 'o-1', total: '9999.00', customerId: 'cust-7' } }, { expiresAt: iso(START + 86_400_000) }, { method: 'dual_control' }, { authLevel: 'step_up' }]) {
+  for (const edit of [{ sessionId: 'sess-2' }, { customerId: 'cust-8' }, { args: { orderId: 'o-1', total: '9999.00', customerId: 'cust-7' } }, { expiresAt: iso(START + 86_400_000) }, { method: 'dual_control' }, { authLevel: 'step_up' }, ...UNDER_THE_SEAL]) {
     const token = tokenOf(await refund(made));
     const [row] = made.storage.rows(SHOP, 'actions.pending').slice(-1);
     made.storage.tamper(SHOP, 'actions.pending', row?.key ?? '', (value) => ({ ...(value as JsonObject), ...edit }));

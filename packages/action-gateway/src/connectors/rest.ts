@@ -6,7 +6,7 @@
  * system says in an error is mapped to a code and never repeated.
  */
 import { ErrorCodes, isPlatformError, tenantIdOf, type ConnectorCall, type ConnectorDef, type ConnectorHealth, type ConnectorResult, type ErrorCode, type JsonValue, type SecretsPort, type SecretValue, type TenantScope } from '@ameen/kernel';
-import { fail, iso, own } from '../common.js';
+import { completed, fail, iso, own, reasonOf } from '../common.js';
 import type { Outbound, TransportReply } from '../outbound/guard.js';
 import type { PreparedCall, PreparingConnectorAdapter } from './types.js';
 import { buildRequest, isHeaderName, readOperations, type RestOperation } from './rest-request.js';
@@ -82,6 +82,18 @@ async function credentials(secrets: SecretsPort | undefined, scope: TenantScope,
   });
 }
 
+/**
+ * A write that was answered with something the guard does not pass on. Under a status of success
+ * the write was carried out, whatever came with it. A redirect says neither yes nor no: it is not
+ * followed, and what became of the write is not known.
+ */
+function writeAnswered(error: unknown): never {
+  const status = isPlatformError(error) ? error.details?.['status'] : undefined;
+  if (typeof status === 'number' && status >= 200 && status < 300) throw completed(reasonOf(error), { status });
+  if (typeof status === 'number' && status >= 300 && status < 400) throw fail(ErrorCodes.OUTCOME_UNKNOWN, 'redirect_on_write', { status });
+  throw error;
+}
+
 function operationOf(connector: ConnectorDef, call: ConnectorCall): RestOperation {
   let operation: RestOperation | undefined;
   try {
@@ -124,7 +136,7 @@ export function createRestAdapter(options: RestOptions): PreparingConnectorAdapt
     const secretHeaders = await credentials(secrets, scope, connector, call);
     return {
       async send(signal) {
-        const reply = await outbound.send(pinned, {
+        const sending = outbound.send(pinned, {
           method: request.method,
           headers: { ...request.headers, ...secretHeaders() },
           ...(request.body === undefined ? {} : { body: request.body }),
@@ -132,9 +144,15 @@ export function createRestAdapter(options: RestOptions): PreparingConnectorAdapt
           timeoutMs: call.timeoutMs,
           ...(signal ? { signal } : {}),
         });
+        const reply = await (operation.access === 'write' ? sending.catch(writeAnswered) : sending);
         const code = statusCode(reply.status);
         if (code) throw fail(code, 'system_refused', { status: reply.status });
-        return { data: parseBody(reply), truncated: false } satisfies ConnectorResult;
+        try {
+          return { data: parseBody(reply), truncated: false } satisfies ConnectorResult;
+        } catch (error) {
+          // The system took the write and said so. What else it said cannot be read, and changes nothing about that.
+          throw operation.access === 'write' ? completed(reasonOf(error)) : error;
+        }
       },
     };
   }
@@ -142,6 +160,7 @@ export function createRestAdapter(options: RestOptions): PreparingConnectorAdapt
   return {
     kind: 'rest',
     supportsWrite: true,
+    carriesDelegated: true,
     prepare,
     invoke: async (scope, connector, call) => (await prepare(scope, connector, call)).send(call.signal),
     async discover(_scope, connector) {

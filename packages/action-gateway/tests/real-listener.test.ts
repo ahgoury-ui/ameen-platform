@@ -133,7 +133,8 @@ test('the transport itself stops reading at the bound, follows nothing and stops
   const base = { address: '127.0.0.1', family: 4, method: 'GET', headers: {}, signal: new AbortController().signal } as const;
   const url = (order: string): string => `http://127.0.0.1:${listener.port}/api/orders/${order}?customer=cust-7`;
 
-  await assert.rejects(transport({ ...base, url: url('o-9000'), maxResponseBytes: 1000 }), { code: 'unavailable' });
+  // It says which status the answer it gave up on had: a write that was taken is taken, however long its answer.
+  await assert.rejects(transport({ ...base, url: url('o-9000'), maxResponseBytes: 1000 }), (error: { code?: string; details?: { status?: number } }) => error.code === 'unavailable' && error.details?.status === 200);
   const moved = await transport({ ...base, url: url('o-302'), maxResponseBytes: 1000 });
   assert.deepEqual([moved.status, moved.headers['location'], listener.seen.length], [302, '/api/orders/o-1?customer=cust-7', 2], 'the redirect is handed back as it is');
   const stop = new AbortController();

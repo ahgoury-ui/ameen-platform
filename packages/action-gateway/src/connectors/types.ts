@@ -12,7 +12,21 @@ export interface PreparedCall {
  * stage, and falls back to `invoke` for an adapter that has only the kernel's contract.
  */
 export interface PreparingConnectorAdapter extends ConnectorAdapter {
+  readonly carriesDelegated?: true;
   prepare(scope: TenantScope, connector: ConnectorDef, call: ConnectorCall): Promise<PreparedCall>;
+}
+
+/**
+ * Says that the adapter sends the credential in `call.delegated` and nothing in its place. The
+ * executor gives a call that must run as the caller only to an adapter that says so; every other
+ * adapter, present or future, refuses such a call without having to know about it.
+ */
+export interface DelegatingConnectorAdapter extends ConnectorAdapter {
+  readonly carriesDelegated: true;
+}
+
+export function carriesDelegated(adapter: ConnectorAdapter): adapter is DelegatingConnectorAdapter {
+  return (adapter as Partial<DelegatingConnectorAdapter>).carriesDelegated === true;
 }
 
 export function canPrepare(adapter: ConnectorAdapter): adapter is PreparingConnectorAdapter {

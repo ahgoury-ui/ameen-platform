@@ -21,7 +21,7 @@ function readReply(response: IncomingMessage, limit: number): Promise<TransportR
       size += part.byteLength;
       if (size > limit) {
         response.destroy();
-        reject(fail(ErrorCodes.UNAVAILABLE, 'response_too_large'));
+        reject(fail(ErrorCodes.UNAVAILABLE, 'response_too_large', { status: response.statusCode ?? 0 }));
       } else parts.push(part);
     });
     response.on('error', () => reject(fail(ErrorCodes.UNAVAILABLE, 'network_failure')));

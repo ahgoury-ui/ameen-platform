@@ -156,11 +156,21 @@ async function target(options: SqlOptions, scope: TenantScope, connector: Connec
   const text = secret.reveal();
   const url = URL.canParse(text) ? new URL(text) : undefined;
   const scheme = url?.protocol.slice(0, -1) ?? '';
-  if (!url || !options.dialect.schemes.includes(scheme) || url.hostname === '' || url.username === '') throw fail(ErrorCodes.CREDENTIAL_MISSING, 'connection_secret_malformed');
+  if (!url || !options.dialect.schemes.includes(scheme) || url.hostname === '') throw fail(ErrorCodes.CREDENTIAL_MISSING, 'connection_secret_malformed');
+  const part = (text: string): string | undefined => {
+    try {
+      return decodeURIComponent(text);
+    } catch {
+      return undefined;
+    }
+  };
+  const [user, password, database] = [part(url.username), part(url.password), part(url.pathname.replace(/^\//, ''))];
+  // Every part is named by the secret. A driver that is left to fill a gap fills it from its own surroundings: the platform's account, not the tenant's.
+  if (!user || !password || !database) throw fail(ErrorCodes.CREDENTIAL_MISSING, 'connection_secret_incomplete');
   const port = url.port === '' ? options.dialect.defaultPort : Number(url.port);
   const tls = url.searchParams.get('sslmode') !== 'disable';
   const pinned = await options.outbound.checkHost(tenantIdOf(scope), options.dialect.kind, url.hostname, port, !tls);
-  return { address: pinned.address, hostname: pinned.hostname, port, database: decodeURIComponent(url.pathname.replace(/^\//, '')), user: decodeURIComponent(url.username), password: new SecretValue(decodeURIComponent(url.password)), tls, timeoutMs };
+  return { address: pinned.address, hostname: pinned.hostname, port, database, user, password: new SecretValue(password), tls, timeoutMs };
 }
 
 async function run(options: SqlOptions, statement: Statement, values: readonly unknown[], where: SqlTarget, signal: AbortSignal | undefined): Promise<JsonValue> {

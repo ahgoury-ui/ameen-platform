@@ -52,10 +52,13 @@ test('a write is sent once, whatever happens, and a failed write is never offere
   made.packs.actions.set(REFUND.id, mediumRefund);
   made.system.instead = () => reply(503, { error: 'busy' });
 
+  // Nobody said whether it happened. The outcome says exactly that, and does not say "try again".
   const outcome = await made.request(refundArgs);
-  assert.equal(stageOf(made, outcome), 'execution/failed/unavailable');
+  assert.equal(stageOf(made, outcome), 'execution/failed/outcome_unknown');
   assert.equal(made.system.posts(), 1);
-  assert.equal((outcome as Extract<ActionOutcome, { status: 'failed' }>).error.retryable, false, 'it may have happened');
+  const { error } = outcome as Extract<ActionOutcome, { status: 'failed' }>;
+  assert.equal(error.retryable, false, 'it may have happened');
+  assert.match(error.message, /not known/);
   const execution = receiptOf(made, outcome)['execution'] as JsonObject;
   assert.deepEqual([execution['kind'], execution['target']], ['connector', 'rest:orders/refundOrder'], 'the receipt says what was called');
   assert.equal(receiptOf(made, outcome)['resultHash'], undefined);
@@ -74,10 +77,44 @@ test('an action that takes too long is stopped: the call is aborted and the outc
       else request.signal.addEventListener('abort', stop, { once: true });
     });
 
+  // A write that was stopped may have arrived: what became of it is not known.
   const outcome = await made.request(refundArgs);
-  assert.equal(stageOf(made, outcome), 'execution/failed/timeout');
+  assert.equal(stageOf(made, outcome), 'execution/failed/outcome_unknown');
   assert.deepEqual(aborted, [true], 'the request to the system was aborted, not left running');
   assert.equal(made.system.posts(), 1);
+
+  // A read changes nothing, so for a read it is simply a timeout.
+  made.packs.actions.set(LOOKUP.id, { ...LOOKUP, idempotent: false, timeoutMs: 1500 });
+  assert.equal(stageOf(made, await made.request()), 'execution/failed/timeout');
+  assert.deepEqual(aborted, [true, true]);
+});
+
+test('a write the system took is carried out, whatever came back with it; a redirect leaves it not known; neither counts against the system', async () => {
+  const text = (status: number, body: string, headers: Record<string, string> = {}) => ({ status, headers, body: new TextEncoder().encode(body) });
+  const made = await connected({ gateway: { limits: { breakerFailures: 2, breakerOpenMs: 30_000 } } });
+  made.packs.actions.set(REFUND.id, mediumRefund);
+  for (const [answer, reason] of [[text(201, 'OK'), 'result_not_json'], [text(200, ' '.repeat(300_000)), 'response_too_large'], [text(204, '<html>done</html>'), 'result_not_json']] as const) {
+    made.system.instead = () => answer;
+    const outcome = await made.request(refundArgs);
+    assert.equal(stageOf(made, outcome), 'execution/executed/undefined', reason);
+    assert.deepEqual((outcome as Extract<ActionOutcome, { status: 'executed' }>).result, { omitted: reason });
+    assert.deepEqual(receiptOf(made, outcome)['resultHash'], JSON.parse(JSON.stringify(cryptoRegistry.hash('sha-256', canonicalJson({ omitted: reason })))));
+  }
+  for (const status of [301, 303, 307]) {
+    made.system.instead = () => text(status, '', { location: 'https://elsewhere.example/refunds/1' });
+    const outcome = await made.request(refundArgs);
+    assert.equal(stageOf(made, outcome), 'execution/failed/outcome_unknown', String(status));
+    assert.equal((outcome as Extract<ActionOutcome, { status: 'failed' }>).error.retryable, false);
+  }
+  assert.equal(made.system.posts(), 6, 'six answers in a row that could not be used, and the system was never left alone: it was there every time');
+  assert.equal(made.resolved.includes('elsewhere.example'), false, 'the redirect was not followed');
+
+  // What the system refused did not happen, and is said as it is.
+  made.system.instead = () => text(422, '{"error":"no"}');
+  assert.equal(stageOf(made, await made.request(refundArgs)), 'execution/failed/validation_failed');
+  // For a read, an answer that cannot be used is a failure: there is nothing else to report.
+  made.system.instead = () => text(200, 'OK');
+  assert.equal(stageOf(made, await made.request()), 'execution/failed/unavailable');
 });
 
 test('no action runs longer than the upper bound, whatever it declares', async () => {

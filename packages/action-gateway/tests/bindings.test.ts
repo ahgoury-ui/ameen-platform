@@ -5,8 +5,8 @@
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { tenantScope, type ActionBinding, type ActionOutcome, type JsonObject, type JsonValue, type SecretRef, type TenantId } from '@ameen/kernel';
-import { ADMIN, CONNECTOR, HOTEL, LOOKUP, LOOKUP_BINDING, REFUND, REFUND_BINDING, SHOP, START, bench, connected, iso, tenant, type Bench } from './fakes.js';
+import { tenantScope, type ActionBinding, type ActionOutcome, type ConnectorAdapter, type JsonObject, type JsonValue, type SecretRef, type TenantId } from '@ameen/kernel';
+import { ADMIN, CONNECTOR, HOTEL, LOOKUP, LOOKUP_BINDING, REFUND, REFUND_BINDING, SHOP, START, bench, connected, iso, tenant, tokenOf, type Bench } from './fakes.js';
 
 const code = (outcome: ActionOutcome): string => (outcome.status === 'failed' ? outcome.error.code : `not failed: ${outcome.status}`);
 const stageOf = (made: Bench, outcome: ActionOutcome): string => {
@@ -16,6 +16,7 @@ const stageOf = (made: Bench, outcome: ActionOutcome): string => {
 const sourceOf = (made: Bench, outcome: ActionOutcome): unknown => ((made.ledger.receipt(outcome.receiptId) as unknown as JsonObject)['execution'] as JsonObject | undefined)?.['bindingSource'];
 const HOOK_BINDING: ActionBinding = { actionId: LOOKUP.id, version: 'pack-1', source: 'pack', target: { kind: 'pack', ref: 'orders.lookup-hook' }, argumentMapping: [], resultMapping: [], approval: { state: 'approved' }, secrets: {} };
 const mediumRefund = { ...REFUND, riskTier: 'medium' } as const;
+const refund = { actionId: REFUND.id, args: { orderId: 'o-1', total: '120.00' } } as const;
 
 test('the tenant binding comes first, then the default of the pack, then demonstration data for a demo tenant only', async () => {
   const hooks = { 'orders.lookup-hook': async () => ({ from: 'hook' }) };
@@ -258,4 +259,56 @@ test('an executor of a further kind is used for bindings of that kind, and a pac
   made.packs.defaults.set(LOOKUP.id, HOOK_BINDING);
   assert.equal(code(await made.request()), 'binding_missing');
   assert.equal((ADMIN.tenantId as TenantId) === SHOP, true);
+});
+
+test('calling a binding demonstration data exempts nothing that reaches a system: only a fixture target needs no approval', async () => {
+  const labelled = { ...REFUND_BINDING, source: 'fixture' } as const;
+  const made = bench();
+  made.tenants.set(SHOP, tenant(SHOP, 'demo'));
+  await made.installConnector();
+  // A demo tenant, a real connector, and a default of the pack that nobody approved.
+  made.packs.defaults.set(REFUND.id, { ...labelled, approval: { state: 'pending' } });
+  const refused = await made.confirm(tokenOf(await made.request(refund)));
+  assert.equal(stageOf(made, refused), 'binding/refused/binding_missing');
+  assert.equal(made.system.posts(), 0, 'nothing was sent to the system');
+
+  // Approved, the same binding runs for the demo tenant, and still for no live one.
+  made.packs.defaults.set(REFUND.id, { ...labelled, approval: { state: 'approved' } });
+  assert.equal((await made.confirm(tokenOf(await made.request(refund)))).status, 'executed');
+  made.tenants.set(SHOP, tenant(SHOP, 'live'));
+  assert.equal(stageOf(made, await made.confirm(tokenOf(await made.request(refund)))), 'binding/refused/binding_missing');
+  assert.equal(made.system.posts(), 1);
+});
+
+test('the region a binding names for its target is held to the regions of the tenant, whatever carries the call out', async () => {
+  const ran: string[] = [];
+  const made = bench({ gateway: { hooks: { own: async () => (ran.push('hook'), {}) } } });
+  made.tenants.set(SHOP, tenant(SHOP, 'live', { residency: { restrict: true, home: 'ae-1', allowed: ['ae-2'] } } as never));
+  await made.installBinding({ ...LOOKUP_BINDING, target: { kind: 'pack', ref: 'own', region: 'eu-1' } } as never);
+  assert.equal(stageOf(made, await made.request()), 'binding/refused/residency_violation');
+  assert.deepEqual(ran, []);
+  await made.installBinding({ ...LOOKUP_BINDING, version: '2', target: { kind: 'pack', ref: 'own', region: 'ae-2' } } as never);
+  const done = await made.request();
+  assert.equal(done.status, 'executed');
+  assert.equal(((made.ledger.receipt(done.receiptId) as unknown as JsonObject)['execution'] as JsonObject)['region'], 'ae-2', 'the receipt says where it ran');
+});
+
+test('an adapter with only the kernel\'s contract is asked what an operation is before it is called', async () => {
+  const called: string[] = [];
+  const adapter: ConnectorAdapter = {
+    kind: 'legacy', supportsWrite: true,
+    invoke: async (_scope, _connector, call) => (called.push(call.operation), { data: { done: true }, truncated: false }),
+    discover: async () => [{ name: 'getOrder', access: 'read', inputs: [], outputs: [] }, { name: 'refundOrder', access: 'write', inputs: [], outputs: [] }],
+    health: async () => ({ ok: true, latencyMs: 0, checkedAt: iso(START) }),
+  };
+  const made = bench({ gateway: { connectors: { adapters: [adapter] } } });
+  await made.installConnector({ ...CONNECTOR, kind: 'legacy' });
+  await made.installBinding({ ...LOOKUP_BINDING, target: { kind: 'connector', ref: 'orders', operation: 'refundOrder' } });
+  assert.equal(stageOf(made, await made.request()), 'binding/refused/forbidden', 'a read is not the way to an operation that writes');
+  await made.installBinding({ ...LOOKUP_BINDING, version: '2', target: { kind: 'connector', ref: 'orders', operation: 'deleteAll' } });
+  assert.equal(stageOf(made, await made.request()), 'binding/refused/binding_missing', 'an operation the adapter does not declare is not called');
+  assert.deepEqual(called, []);
+  await made.installBinding({ ...LOOKUP_BINDING, version: '3' });
+  assert.equal((await made.request()).status, 'executed');
+  assert.deepEqual(called, ['getOrder']);
 });

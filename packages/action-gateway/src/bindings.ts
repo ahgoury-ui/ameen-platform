@@ -6,6 +6,7 @@
  */
 import { ErrorCodes, isSecretRef, parseRegionTag, type ActionBinding, type ActionDef, type ConnectorDef, type ExecutorKind, type JsonObject, type Tenant, type TenantScope } from '@ameen/kernel';
 import { fail, invalid, isRecord, isText, jsonBytes } from './common.js';
+import { checkMaskedSources } from './hidden.js';
 import { compileMapping } from './mapping.js';
 import { compileMasks, type Masks } from './mask.js';
 import type { Registry } from './registry.js';
@@ -33,7 +34,11 @@ function checkTarget(target: unknown): ActionBinding['target'] {
   return { kind: kind as ExecutorKind, ref, ...(operation === undefined ? {} : { operation }), ...(region === undefined ? {} : { region: parseRegionTag(region as string) }) };
 }
 
-/** The masks a binding adds to the action's own. A binding can hide more, never less. */
+/**
+ * The masks a binding adds to the action's own. A binding can hide more, never less: its rules and
+ * the action's are applied together, to the system's answer and to the mapped result, and its
+ * mapping may not carry what a rule hides to a place no rule covers (see ./hidden.ts).
+ */
 export function bindingMasks(binding: ActionBinding): Masks {
   const rules = binding.settings?.['resultMasking'];
   return rules === undefined ? [] : compileMasks(rules);
@@ -64,8 +69,8 @@ export function checkBinding(deps: Pick<Deps, 'secretSchemes'>, value: unknown, 
     settings: structuredClone(settings) as JsonObject,
   };
   compileMapping(binding.argumentMapping);
-  compileMapping(binding.resultMapping);
-  bindingMasks(binding);
+  // With the binding's own rules here; with the action's as well when the binding is used.
+  checkMaskedSources(compileMapping(binding.resultMapping), bindingMasks(binding));
   return binding;
 }
 
@@ -118,8 +123,9 @@ export async function resolveBinding(deps: Deps, bindings: Registry<ActionBindin
     binding = { actionId: action.id, version: 'fixture', source: 'fixture', target: { kind: 'fixture', ref: action.id }, argumentMapping: [], resultMapping: [], approval: { state: 'approved' }, secrets: {} };
   }
   if (!binding) throw missing(demo ? 'no_binding' : 'no_binding_for_live_tenant');
-  const fixture = binding.source === 'fixture' || binding.target.kind === 'fixture';
-  if (fixture && !demo) throw missing('fixture_for_live_tenant');
-  if (!fixture && action.access === 'write' && binding.approval.state !== 'approved') throw missing('binding_not_approved');
+  // Anything that calls itself demonstration data is for demonstration tenants only.
+  if ((binding.source === 'fixture' || binding.target.kind === 'fixture') && !demo) throw missing('fixture_for_live_tenant');
+  // Only what really ends in demonstration data needs nobody's approval: the label alone exempts nothing that reaches a system.
+  if (binding.target.kind !== 'fixture' && action.access === 'write' && binding.approval.state !== 'approved') throw missing('binding_not_approved');
   return binding;
 }

@@ -65,9 +65,10 @@ Every outcome names its receipt. The stages, and the codes of each, are in decis
 const outcome = await gateway.confirm(scope, { token, accepted: true, actor, customer, principal, sessionId, turnId });
 ```
 
-- The token is single use, expires, and is answered by the customer it was asked of, in the session it was asked in. From another session, customer or tenant it is refused, and stays usable for the right one.
+- The token is single use, expires, and is answered by the customer it was asked of, in the session it was asked in: `actor` must be of kind `customer`, acting for nobody else. From another session, customer, actor or tenant it is refused, and stays usable for the right one.
 - Answered twice, it executes once; the second answer gets the first outcome.
-- Policy is asked again as the request that was proposed (same request id, session, actor, arguments), so a limit counts the request once. If the rule set or the action changed since the question, the token is void.
+- The answer passes every check a new request passes at that moment, through the same code: tenant status, ceilings, the arguments against the action, the identity a bound argument needs, then policy, asked as the request that was proposed (same request id, session, actor, arguments), so a limit counts the request once. A tenant that is suspended, a ceiling that was lowered or a customer who is no longer signed in refuses as for a request, and the token stays. If the rule set or the action changed, or the decision now asks for more (a second person, a shorter time that has passed), the token is void.
+- A pending action that expires while its answer is being checked is not carried out.
 - Under dual control (`confirmation.dualControl` in the decision) the answer comes from a member of staff with `conversations.handle` who is not a person of the request.
 - The pending action holds no token of the caller. An action that runs as the caller runs as whoever answers: pass the principal of the answering turn.
 
@@ -120,9 +121,13 @@ A REST connector and its bindings:
 | `csv` | filter values by pointer | `views: { name: { where: { column: '/pointer' }, columns, maxRows } }`. `location` is a file name below `<filesRoot>/<tenant id>/` |
 | `sqlserver`, `excel` | as `postgres`, as `csv` with `sheet` | **No driver and no parser ship.** Offered only when the server passes `connectors.sqlServer` (a client factory) or `connectors.excel` (a reader). Otherwise a binding to them is refused |
 
-**Run as the caller.** With `runAs: 'caller'` the customer's own token is exchanged for a credential for the connector's `audience`. Without the customer present, in person or through the customer's own agent, the call is refused with `credential_missing`. The connector's own credential is never used in its place.
+**Run as the caller.** With `runAs: 'caller'` the customer's own token is exchanged for a credential for the connector's `audience`. Without the customer present, in person or through the customer's own agent, the call is refused with `credential_missing`. The connector's own credential is never used in its place. Only the `rest` kind can run as the caller. Every other kind, a pack hook, and any executor or adapter that does not declare it (`runsAsCaller`, `carriesDelegated`) refuses such a binding with `credential_missing`.
 
-**Masking.** `resultMasking` of the action and of the binding both apply, on the mapped result: `drop`, `redact`, `partial` (`keepLast`), `hash`; `*` in a path stands for every member or item. The unmasked result is not returned, stored, or written to a receipt, a ledger entry or an error.
+**A PostgreSQL connection secret** is a whole address, `postgres://user:password@host[:port]/database`. All four parts are required. Nothing is taken from `PG*` variables or a password file of the server's process.
+
+**How a write ends.** `executed`, also when the system took it (2xx) and its answer cannot be used: the result is then `{ "omitted": "<reason>" }`. `failed` with the system's refusal when it refused. `failed` with `outcome_unknown` when nobody said: a timeout, a broken connection, a 5xx status, a redirect. Do not send such a request again under a new key without looking at the system.
+
+**Masking.** `resultMasking` of the action and of the binding both apply, on the mapped result: `drop`, `redact`, `partial` (`keepLast`), `hash`; `*` in a path stands for every member or item. Each rule names a place in the result as received, whatever the order of the rules. With a result mapping the rules are also applied to the system's answer before it is mapped, and a mapping that copies the source of a masked place to a place no rule covers is refused. The unmasked result is not returned, stored, or written to a receipt, a ledger entry or an error.
 
 ## Outbound guard
 
@@ -142,6 +147,8 @@ The tenant's settings name one of the operator's services and may add a `scope`.
 ## Limits of this package
 
 - Not built: an SQL Server driver, an Excel parser, the `mcp` executor (WP11), mandates for level L4, enforcement of an action's `resultSchema`.
-- The PostgreSQL connector and the token exchange adapter were not tried against a real database or token service in this work package.
+- SQL Server and Excel are injected-only by decision: no driver or parser is a dependency.
+- The token exchange adapter was not tried against a real token service in this work package. The PostgreSQL connector's test against a real database runs only with `TEST_POSTGRES_URL`.
+- Masking cannot know that a field is sensitive when no rule names it or anything mapped from it.
 - The circuit breaker is per process. A request whose process died while executing answers `conflict` for its key until the record expires.
 - The guard cannot see what a public host does with a request. The platform is designed to support compliance with rules on approval and data minimisation; using it does not by itself make a deployment compliant.

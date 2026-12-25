@@ -22,6 +22,8 @@ export interface Evidence {
   readonly numbers: Set<string>;
   /** The numbers that were negative. */
   readonly negatives: Set<string>;
+  /** The numbers that stood without a minus. One that the evidence holds only as negative is told with its sign. */
+  readonly positives: Set<string>;
   /** The numbers that were written as a percentage. */
   readonly percents: Set<string>;
   readonly dates: Set<string>;
@@ -82,10 +84,10 @@ function collect(sets: Sets, item: Item): void {
   else if (item.kind === 'word') addWord(sets, item.value);
   else if (item.kind === 'digits') {
     sets.digits.add(item.digits);
-    if (item.value !== undefined) sets.numbers.add(item.value);
+    if (item.value !== undefined) sets.numbers.add(item.value).size > 0 && sets.positives.add(item.value);
   } else {
     sets.numbers.add(item.value);
-    if (item.negative) sets.negatives.add(item.value);
+    (item.negative ? sets.negatives : sets.positives).add(item.value);
     if (item.percent) sets.percents.add(item.value);
   }
 }
@@ -99,7 +101,7 @@ function addCount(sets: Sets, names: readonly string[], length: number): void {
 
 export function createEvidence(): Evidence {
   const sets: Sets = {
-    numbers: new Set(), negatives: new Set(), percents: new Set(), dates: new Set(), days: new Set(), times: new Set(), words: new Set(), stems: new Set(), digits: new Set(), tokens: new Set(), links: new Set(), counts: new Map(), runs: new Set(),
+    numbers: new Set(), negatives: new Set(), positives: new Set(), percents: new Set(), dates: new Set(), days: new Set(), times: new Set(), words: new Set(), stems: new Set(), digits: new Set(), tokens: new Set(), links: new Set(), counts: new Map(), runs: new Set(),
   };
   let added = 0;
   const addText = (text: string): void => {
@@ -114,7 +116,7 @@ export function createEvidence(): Evidence {
       added += 1;
       const canonical = canonicalOf(value);
       if (canonical !== undefined) sets.numbers.add(canonical);
-      if (canonical !== undefined && value < 0) sets.negatives.add(canonical);
+      if (canonical !== undefined) (value < 0 ? sets.negatives : sets.positives).add(canonical);
     } else if (Array.isArray(value)) {
       added += 1;
       addCount(sets, names, value.length);

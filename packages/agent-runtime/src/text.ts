@@ -87,9 +87,9 @@ function digitOf(char: string): string | undefined {
 
 /**
  * The runs of digits in a text: digits with at most three separating characters between one and
- * the next. A letter, any other sign, or a longer gap ends a run.
+ * the next. A letter, any other sign, a longer gap, or a place in `skip` ends a run.
  */
-export function digitRuns(text: string): DigitRun[] {
+export function digitRuns(text: string, skip: readonly { readonly start: number; readonly end: number }[] = []): DigitRun[] {
   const runs: DigitRun[] = [];
   let digits = '';
   let starts: number[] = [];
@@ -103,7 +103,9 @@ export function digitRuns(text: string): DigitRun[] {
   };
   let at = 0;
   for (const char of text) {
-    const digit = digitOf(char);
+    const here = at;
+    const digit = skip.some(({ start, end }) => here >= start && here < end) ? undefined : digitOf(char);
+    if (digit === undefined && digits !== '' && skip.some(({ start }) => here === start)) close();
     if (digit !== undefined) {
       digits += digit;
       starts.push(at);
@@ -125,22 +127,90 @@ export interface CardSpan {
 
 const CARD_DIGITS = { min: 13, max: 19 };
 
+/** A place in a text. */
+export interface Span {
+  readonly start: number;
+  readonly end: number;
+}
+
+const ID_START = /(?<![\p{L}\p{N}])[A-Za-z]{2}\d{2}(?=[ A-Za-z0-9])/gu;
+const ID_LENGTH = { min: 15, max: 34 };
+
+/** The check of ISO 7064 (mod 97-10) that an account identifier of ISO 13616 carries: country letters and check digits moved to the end, letters read as 10 to 35. */
+function passesMod97(compact: string): boolean {
+  let rest = 0;
+  for (const char of `${compact.slice(4)}${compact.slice(0, 4)}`.toUpperCase()) {
+    const value = char >= 'A' ? char.charCodeAt(0) - 55 : Number(char);
+    rest = (rest * (value > 9 ? 100 : 10) + value) % 97;
+  }
+  return rest === 1;
+}
+
 /**
- * Every stretch of 13 to 19 digits of a run that has the check digit of a payment card and does
- * not begin with a zero, wherever in the run it stands: a card number is found with an amount
- * before it and an expiry date or a security code after it. A longer number of another kind of
- * which such a stretch is a part is found with it; see decision 0043 for what that costs.
+ * Account identifiers of ISO 13616 in a text: two country letters, two check digits and 11 to 30
+ * more letters and digits, written together or in groups with one space between them, that pass
+ * the check of the standard. The longest reading that passes is taken. Such an identifier is a
+ * value of its own kind: no stretch of its digits is a card number.
  */
-export function cardWindows(text: string): CardSpan[] {
-  const found: CardSpan[] = [];
-  for (const run of digitRuns(text)) {
-    for (let from = 0; from + CARD_DIGITS.min <= run.digits.length; from += 1) {
-      if (run.digits[from] === '0') continue;
-      for (let size = CARD_DIGITS.min; size <= CARD_DIGITS.max && from + size <= run.digits.length; size += 1) {
-        const digits = run.digits.slice(from, from + size);
-        if (passesCardCheck(digits)) found.push({ start: run.starts[from] as number, end: run.ends[from + size - 1] as number, digits });
+export function accountIdSpans(text: string): Span[] {
+  const found: Span[] = [];
+  let from = 0;
+  for (const head of text.matchAll(ID_START)) {
+    if (head.index < from) continue;
+    let compact = '';
+    let best: number | undefined;
+    for (let at = head.index; at < text.length && compact.length < ID_LENGTH.max; at += 1) {
+      const char = text[at] as string;
+      const letter = /[A-Za-z0-9]/.test(char);
+      if (!letter && !(char === ' ' && /[A-Za-z0-9]/.test(text[at + 1] ?? '') && text[at - 1] !== ' ')) break;
+      if (!letter) continue;
+      compact += char;
+      if (compact.length >= ID_LENGTH.min && !/[A-Za-z0-9]/.test(text[at + 1] ?? '') && passesMod97(compact)) best = at + 1;
+    }
+    if (best !== undefined) found.push({ start: head.index, end: (from = best) });
+  }
+  return found;
+}
+
+/** Dates written with slashes or as year-month-day: values of their own, of which no digit is part of a card number. An expiry date beside a card is one. */
+const DATES = /(?<![\p{N}/])\p{Nd}{1,2}\/\p{Nd}{1,2}(?:\/\p{Nd}{2,4})?(?![\p{N}/])|(?<![\p{N}/])\p{Nd}{1,2}\/\p{Nd}{4}(?![\p{N}/])|(?<![\p{N}-])\p{Nd}{4}-\p{Nd}{2}-\p{Nd}{2}(?![\p{N}-])/gu;
+
+/** What stands where no card number can be: account identifiers of ISO 13616 and dates. */
+export function notCardSpans(text: string): Span[] {
+  return [...accountIdSpans(text), ...[...text.matchAll(DATES)].map((date) => ({ start: date.index, end: date.index + date[0].length }))];
+}
+
+/** A comma or a full stop with a space after it: there one value ends and another begins, unless the groups of one number are written so. */
+const VALUE_END = /[,.،]\s/u;
+
+/**
+ * The stretches of 13 to 19 digits of a run that have the check digit of a payment card and do
+ * not begin with a zero, wherever in the run they stand: a card number is found with an amount
+ * before it and a security code after it. Two rules keep a neighbouring value out of it. A stretch
+ * that begins where a group of digits begins and ends where one ends comes first: a stretch that
+ * cuts through a group counts only where it touches no such stretch. And of two such stretches of
+ * which one lies inside the other, the outer one is dropped when it crosses more ends of a value.
+ * Nothing in `skip` is read. See decision 0043 for what this costs.
+ */
+export function cardWindows(text: string, skip: readonly Span[] = []): CardSpan[] {
+  const whole: (CardSpan & { readonly breaks: number })[] = [];
+  const cut: CardSpan[] = [];
+  for (const run of digitRuns(text, skip)) {
+    const { digits, starts, ends } = run;
+    const gap = (at: number): string => (at <= 0 || at >= digits.length ? ' ' : text.slice(ends[at - 1], starts[at]));
+    const breaksTo = [0];
+    for (let at = 1; at < digits.length; at += 1) breaksTo.push((breaksTo[at - 1] as number) + (VALUE_END.test(gap(at)) ? 1 : 0));
+    for (let from = 0; from + CARD_DIGITS.min <= digits.length; from += 1) {
+      if (digits[from] === '0') continue;
+      for (let size = CARD_DIGITS.min; size <= CARD_DIGITS.max && from + size <= digits.length; size += 1) {
+        const stretch = digits.slice(from, from + size);
+        if (!passesCardCheck(stretch)) continue;
+        const span = { start: starts[from] as number, end: ends[from + size - 1] as number, digits: stretch };
+        if (gap(from) !== '' && gap(from + size) !== '') whole.push({ ...span, breaks: (breaksTo[from + size - 1] as number) - (breaksTo[from] as number) });
+        else cut.push(span);
       }
     }
   }
-  return found;
+  const kept = whole.filter((outer) => !whole.some((inner) => inner !== outer && inner.start >= outer.start && inner.end <= outer.end && inner.breaks < outer.breaks));
+  return [...kept, ...cut.filter((one) => !kept.some((other) => one.start < other.end && other.start < one.end))];
 }

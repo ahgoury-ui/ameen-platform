@@ -120,6 +120,9 @@ const INVENTIONS: readonly (readonly [string, string])[] = [
   ['The total is 251 AED.', 'number'],
   ['The total is 250.05 AED.', 'number'],
   ['The balance is 18250 AED.', 'number'],
+  // The result holds this figure only as a negative one: without its sign it is another statement.
+  ['The balance is 18,250.40 AED.', 'number'],
+  ['The balance is minus 250.5 AED.', 'number'],
   ['The balance is 18,250.41 AED.', 'number'],
   ['The balance is 18.250,40 AED.', 'identifier'],
   ['The total is 250-300 AED.', 'identifier'],
@@ -183,7 +186,7 @@ const GROUNDED: readonly string[] = [
   'The card number is ****4321.',
   'The balance is -18,250.40 AED.',
   'The balance is −18250.4 AED.',
-  'The balance is 18,250.40 AED.',
+  'The balance is minus 18,250.40 AED.',
   'The discount is 5%.',
   'The discount is 5 percent.',
   'The discount is five per cent.',

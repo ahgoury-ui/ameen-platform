@@ -278,12 +278,22 @@ class Engine implements AgentRuntime {
     await journal.complete(traceData(whole.trace, request.sessionId));
     const { text, receiptIds } = ending.response;
     // Giving the session back is what ends the turn the ordinary way: only then is its question open.
-    const released = await session.release(turnId, dialogue, again ? { add: { turnId, text, receiptIds: [...receiptIds] } } : { told: earlier.map((one) => one.turnId), ordinary });
+    const released = await session.release(turnId, dialogue, again ? { add: { turnId, text, receiptIds: [...receiptIds] } } : { told: earlier.map((one) => one.turnId), ordinary }).catch(async (error: unknown) => {
+      // The store reported an error for the last write. Whether the write took effect is read back: if it did, the turn ended the ordinary way and its
+      // reply is the one to give. If that cannot be read, a confirmation is declined at the gateway, and the customer is told that the turn was interrupted.
+      const now = await session.read().catch(() => undefined);
+      if (now && now.record.active?.turnId !== turnId && (again || !ordinary || now.record.last === turnId)) return true;
+      if (!now) await this.#ends.close(work, journal, dialogue.pending);
+      throw error;
+    });
     // Another node holds the turn by now and ends it its own way: the answer is that node's.
     if (!released) throw new TurnLost();
     // What the turn read and was told is not kept past its end: only how it was handled stays.
     await log.trim(scope, turnStream(turnId), (await log.bounds(scope, turnStream(turnId))).last).catch(() => undefined);
-    this.#options.telemetry?.counter?.('runtime.turns', 1, { status: whole.response.status, strategy: whole.trace.strategy });
+    // Counting never changes how a turn ends.
+    try {
+      this.#options.telemetry?.counter?.('runtime.turns', 1, { status: whole.response.status, strategy: whole.trace.strategy });
+    } catch { /* not counted */ }
     return whole.response;
   }
 }

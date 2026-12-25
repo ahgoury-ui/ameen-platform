@@ -98,7 +98,8 @@ export function openedFor(record: { readonly dialogue: Dialogue; readonly last?:
 /** Whether a typed message was sent after the reply that showed the question: it arrived when that turn was the last that had ended, and was not received before the reply was ready. */
 function arrivedAfter(ctx: TurnContext, question: OpenQuestion): boolean {
   const received = Date.parse(ctx.request.receivedAt);
-  return ctx.sawLast === question.turnId && !(received < question.shownAt);
+  // A time that is missing or cannot be read says nothing: such a message is not taken as an answer. The way in that states the time is trusted with it.
+  return ctx.sawLast === question.turnId && Number.isFinite(received) && received >= question.shownAt;
 }
 
 /** What an incoming message is to the open question. Nothing else decides this. */

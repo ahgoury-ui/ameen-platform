@@ -12,8 +12,8 @@ export const tenantOf = (id: string, changes: Partial<Tenant> = {}): Tenant => (
 
 type Storage = Pick<StoragePort, 'kv' | 'events' | 'jobs'>;
 
-/** How the store fails at the write `failAt`: from then on, at that write only, or by never answering it (the node that waits for it is gone). */
-export type FailHow = 'down' | 'once' | 'hang';
+/** How the store fails at the write `failAt`: from then on, at that write only, by never answering it (the node that waits for it is gone), or by reporting an error for a write that took effect. */
+export type FailHow = 'down' | 'once' | 'hang' | 'after';
 type Failing = { readonly jobsQueued: JsonObject[]; writes: number; failAt: number | undefined; failHow: FailHow; hung: number };
 
 /** A store in memory, with the conditions of the real one: versions, expiry, expected sequences. Tenants share nothing. */
@@ -35,6 +35,7 @@ export function memoryStorage(now: () => number): Storage & Failing {
         const current = found && (found.expires === undefined || found.expires > now()) ? found.version : 0;
         if (options.ifVersion !== undefined && options.ifVersion !== current) conflict();
         kv.set(name, { value: structuredClone(value), version: current + 1, ...(options.ttlMs === undefined ? {} : { expires: now() + options.ttlMs }) });
+        late();
         return current + 1;
       },
     },
@@ -47,6 +48,7 @@ export function memoryStorage(now: () => number): Storage & Failing {
         if (options.expectedSequence !== undefined && options.expectedSequence !== last) conflict();
         events.forEach((event, index) => list.push({ ...structuredClone(event), stream, sequence: last + index + 1, recordedAt: new Date(now()).toISOString() }));
         streams.set(name, list);
+        late();
         return last + events.length;
       },
       async read(scope: { tenantId: string }, stream: string, options: { limit?: number } = {}) {
@@ -64,10 +66,18 @@ export function memoryStorage(now: () => number): Storage & Failing {
     },
     jobs: { async enqueue(_scope: unknown, job: { payload: JsonObject }) { await write(); self.jobsQueued.push(job.payload); return `job-${self.jobsQueued.length}`; } },
   };
+  let lost = false;
+  /** The write took effect, and the answer was lost on its way back. */
+  function late(): void {
+    if (!lost) return;
+    lost = false;
+    throw new Error('the store answered with an error after the write');
+  }
   async function write(): Promise<void> {
     self.writes += 1;
     if (self.failAt === undefined || self.writes < self.failAt) return;
     if (self.failHow !== 'down') self.failAt = undefined;
+    if (self.failHow === 'after') return void (lost = true);
     if (self.failHow !== 'hang') throw new Error('the store stopped');
     self.hung += 1;
     await new Promise<never>(() => undefined);

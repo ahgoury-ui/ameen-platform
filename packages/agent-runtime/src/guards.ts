@@ -5,7 +5,7 @@
  */
 import type { JsonValue } from '@ameen/kernel';
 import { detectPersonalData } from '@ameen/model-gateway';
-import { cardWindows, fold, foldDigits, wordsOf, type CardSpan } from './text.js';
+import { cardWindows, fold, foldDigits, notCardSpans, passesCardCheck, wordsOf, type CardSpan } from './text.js';
 
 export interface GuardFinding {
   /** A stable name for records: `prompt_injection`, `instruction_text`, `secret`, `system_text`, `card_number`, `token`. */
@@ -65,8 +65,14 @@ export interface InputCheck {
  * finds counts.
  */
 export function cardSpansIn(text: string): CardSpan[] {
-  const wider = detectPersonalData(text, { labels: false }).filter(({ kind }) => kind === 'CARD');
-  return [...cardWindows(text), ...wider.map(({ start, end }) => ({ start, end, digits: foldDigits(text.slice(start, end).normalize('NFKC')).replace(/\D/g, '') }))];
+  // Account identifiers of ISO 13616 and dates are values of their own: neither detector reads them.
+  const skip = notCardSpans(text);
+  const read = skip.reduce((kept, { start, end }) => `${kept.slice(0, start)}${'x'.repeat(end - start)}${kept.slice(end)}`, text);
+  const wider = detectPersonalData(read, { labels: false }).filter(({ kind }) => kind === 'CARD');
+  const own = cardWindows(text, skip);
+  const others = wider.map(({ start, end }) => ({ start, end, digits: foldDigits(read.slice(start, end).normalize('NFKC')).replace(/\D/g, '') }));
+  // A wider place whose digits are no card number as a whole, around a stretch that is one: the stretch is the card, and what stands beside it stays.
+  return [...own, ...others.filter((wide) => passesCardCheck(wide.digits) || !own.some((one) => one.start >= wide.start && one.end <= wide.end))];
 }
 
 /** The text with every place taken out, and how many separate places that were. Places that touch or overlap are one. */

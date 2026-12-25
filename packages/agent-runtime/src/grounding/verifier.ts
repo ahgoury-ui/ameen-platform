@@ -42,18 +42,28 @@ function isCount(item: NumberItem, at: number, reading: Reading, evidence: Evide
   return counted(before, label, /^: ?$/) || counted(after, noun, /^ $/);
 }
 
+/** Words that carry the sign of the figure that follows them. */
+const SIGN_WORDS: ReadonlySet<string> = new Set(['minus', 'negative', 'ناقص', 'سالب']);
+const onlyNegative = (evidence: Evidence, value: string): boolean => evidence.negatives.has(value) && !evidence.positives.has(value);
+
+function saidNegative(item: NumberItem, at: number, reading: Reading): boolean {
+  const before = reading.items[at - 1];
+  return before?.kind === 'word' && SIGN_WORDS.has(before.value) && /^ $/.test(reading.text.slice(before.index + before.raw.length, item.index));
+}
+
 function knowsNumber(item: NumberItem, at: number, reading: Reading, evidence: Evidence): boolean {
   // A percentage is one the evidence wrote as a percentage, or the hundredfold of a share it holds: `0.05` is `5%`. A plain figure with a percent sign put to it is another statement.
   const among = (set: ReadonlySet<string>): boolean => (item.percent ? evidence.percents.has(item.value) || set.has(hundredth(item.value)) : set.has(item.value));
-  // A debit may be told as an amount; an amount may not be told as a debit.
-  if (item.negative) return among(evidence.negatives);
+  // A figure with a minus, or with a word that says so before it, is one the evidence holds as negative; and a figure the evidence holds only as negative is told so.
+  if (item.negative || saidNegative(item, at, reading)) return among(evidence.negatives);
+  if (onlyNegative(evidence, item.value)) return false;
   if (among(evidence.numbers) || (item.ordinal && evidence.days.has(item.value))) return true;
   if (/^\d{7,}$/.test(item.value) && evidence.digits.has(item.value)) return true;
   return !item.percent && isCount(item, at, reading, evidence);
 }
 
 function knowsDigits(item: DigitsItem, evidence: Evidence): boolean {
-  if (item.value !== undefined && evidence.numbers.has(item.value)) return true;
+  if (item.value !== undefined && evidence.numbers.has(item.value)) return !onlyNegative(evidence, item.value);
   return evidence.digits.has(item.digits) || evidence.tokens.has(item.digits) || (!item.digits.startsWith('0') && evidence.numbers.has(item.digits));
 }
 
@@ -75,7 +85,11 @@ function check(item: Item, at: number, reading: Reading, evidence: Evidence): Un
     case 'digits': return knowsDigits(item, evidence) ? undefined : problem('number');
     // A sign that is a numeral of its own (a Roman numeral, a circled figure, a fraction) is an invented figure.
     case 'identifier': return evidence.tokens.has(item.value) || (/^\d+$/.test(item.value) && evidence.digits.has(item.value)) ? undefined : problem(/[\p{No}\p{Nl}]/u.test(item.raw) ? 'number' : 'identifier');
-    default: return checkWord(item, reading, evidence);
+    default: {
+      // A word for the sign of the figure that follows it is part of that figure, which is then checked as a negative one.
+      const next = reading.items[at + 1];
+      return next?.kind === 'number' && saidNegative(next, at + 1, reading) ? undefined : checkWord(item, reading, evidence);
+    }
   }
 }
 

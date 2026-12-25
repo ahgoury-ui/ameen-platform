@@ -124,7 +124,7 @@ for (const flow of FLOWS) {
   test(`${flow.name}: the store fails at every write, and a yes is good only for a question the last reply showed`, async () => {
     const counts = await writesOf(flow);
     let broken = 0;
-    for (const how of ['down', 'once', 'hang'] as const) {
+    for (const how of ['down', 'once', 'hang', 'after'] as const) {
       for (const [at, count] of counts.entries()) {
         for (let write = 1; write <= count; write += 1) {
           const run = await interrupted(flow, at, write, how);

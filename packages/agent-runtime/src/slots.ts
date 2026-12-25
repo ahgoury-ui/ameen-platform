@@ -45,8 +45,8 @@ const WHOLE_NUMBER = /^([-+−]?)(\d{1,3}(?:[,٬]\d{3})+|\d+)(?:[.٫](\d+))?$/u;
 /**
  * A number, when the text is a number and nothing else: digits of any script, thousands in groups
  * of three, a decimal point and a sign. "about 500", "500 or 600", "2k", "1,5" and "500 USD" are
- * not numbers here: the question is asked again. A currency beside the figure is not dropped: the
- * runtime knows no currencies, and an amount in another one than the question asked for is another amount.
+ * not numbers here: the question is asked again. A currency beside the figure is not dropped: an
+ * amount in another one than the question asked for is another amount.
  */
 function numberOf(slot: SlotDef, written: string): SlotValue | undefined {
   const match = WHOLE_NUMBER.exec(foldDigits(written).trim());
@@ -83,7 +83,13 @@ export function valueFor(slot: SlotDef, written: string, when: When): SlotValue 
     case 'boolean': return sayings.yes(text) || /^true$/i.test(text) ? true : sayings.no(text) || /^false$/i.test(text) ? false : undefined;
     case 'date': return dateFrom(text, when);
     case 'datetime': return dateTimeFrom(text, when);
-    default: return text.length <= MAX_TEXT && (slot.pattern === undefined || fitsPattern(slot.pattern, text)) ? text : undefined;
+    default: {
+      if (text.length > MAX_TEXT) return undefined;
+      if (slot.pattern === undefined || fitsPattern(slot.pattern, text)) return text;
+      // A value that people write in groups (a long identifier) is the same value without the spaces, when only so it has the form the slot asks for.
+      const joined = text.replace(/ /g, '');
+      return joined !== text && fitsPattern(slot.pattern, joined) ? joined : undefined;
+    }
   }
 }
 
@@ -101,6 +107,27 @@ export function choiceFor(options: readonly string[], written: string): string |
   return holding.length === 1 ? holding[0] : undefined;
 }
 
+/** Codes of ISO 4217 in wide use, and words and signs for money, English and Arabic. Language data: it says that a word names a currency, and nothing about any of them. */
+const MONEY = String.raw`(?:\p{Sc}|(?:aed|usd|eur|gbp|sar|qar|kwd|bhd|omr|egp|jod|inr|pkr|bdt|php|lkr|npr|cny|jpy|chf|cad|aud|nzd|sgd|hkd|try|zar|rub|krw|myr|idr|thb|sek|nok|dkk|pln|mad|lbp|iqd|dollars?|bucks?|euros?|pounds?|quid|dirhams?|riyals?|rials?|dinars?|rupees?|yen|yuan|francs?|cents?|درهم|دراهم|دولار|دولارات|ريال|ريالات|دينار|دنانير|يورو|جنيه|روبية)(?![\p{L}\p{N}]))`;
+const MONEY_AFTER = new RegExp(String.raw`^\s{0,2}${MONEY}`, 'iu');
+const MONEY_BEFORE = new RegExp(String.raw`(?:\p{Sc}|(?<![\p{L}\p{N}])\p{L}+)\s{0,2}$`, 'iu');
+const MONEY_WORD = new RegExp(String.raw`^${MONEY}$`, 'iu');
+
+/**
+ * Whether what a hint found for a number is one whole number of the text, with nothing beside it
+ * that makes it another value: no further digit or fraction, and no currency that the hint itself
+ * did not match. "500" in "500 USD" and in "5000" is not taken: the question is asked.
+ */
+function wholeFigure(text: string, match: RegExpExecArray): boolean {
+  const before = text.slice(0, match.index);
+  const after = text.slice(match.index + match[0].length);
+  if (/[\p{N}][.,٫٬]?$/u.test(before) || /^[.,٫٬]?\p{N}/u.test(after)) return false;
+  const word = MONEY_BEFORE.exec(before)?.[0].trim() ?? '';
+  return !MONEY_AFTER.test(after) && !(word !== '' && MONEY_WORD.test(word));
+}
+
+const FIGURES: ReadonlySet<string> = new Set(['number', 'integer', 'amount']);
+
 /** What the pack's hints find in a text for the slots that are still empty. The first pattern that matches gives the value. */
 export function fromHints(action: ActionDef, tool: ToolView | undefined, text: Matcher, have: Readonly<Record<string, SlotValue>>, when: When, only?: readonly string[]): Record<string, SlotValue> {
   const found: Record<string, SlotValue> = {};
@@ -109,6 +136,7 @@ export function fromHints(action: ActionDef, tool: ToolView | undefined, text: M
     for (const { pattern, value } of tool?.slotHints[slot.name]?.patterns ?? []) {
       const match = text.exec(pattern);
       if (!match) continue;
+      if (value === undefined && FIGURES.has(slot.type) && !wholeFigure(text.text, match)) break;
       const fitted = valueFor(slot, value ?? match[1] ?? match[0], when);
       if (fitted !== undefined) found[slot.name] = fitted;
       break;

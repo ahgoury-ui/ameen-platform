@@ -15,6 +15,7 @@
     { "path": "packages/channels" },
     { "path": "packages/control-plane" },
     { "path": "packages/server" },
+    { "path": "packs" },
     { "path": "tsconfig.tests.json" }
   ]
 }

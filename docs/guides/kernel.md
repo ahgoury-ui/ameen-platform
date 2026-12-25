@@ -109,6 +109,7 @@ const config = loadConfig(configFromEnv(process.env));   // in server only
 | `SECRET_SCHEMES` | `secrets.schemes` (comma-separated) | `env,file` |
 | `SIGNING_KEY_REF` | `trust.signingKeyRef` (required when `APP_ENV=production`) | none |
 | `PACKS_DIR` | `packs.directory` | `./packs` |
+| `PACKS_TRUSTED_KEYS` | `packs.trustedKeysPath` (public keys whose signature on a pack is accepted) | none |
 | `TELEMETRY_EXPORTER`, `TELEMETRY_ENDPOINT`, `TELEMETRY_SERVICE_NAME`, `TELEMETRY_SAMPLE_RATIO`, `LOG_LEVEL` | `telemetry.*` | `none`, –, `ameen`, `1`, `info` |
 | `LIMIT_REQUEST_BYTES`, `LIMIT_RESULT_BYTES`, `LIMIT_TENANT_REQUESTS_PER_MINUTE`, `LIMIT_CUSTOMER_REQUESTS_PER_MINUTE`, `LIMIT_TURN_TIMEOUT_MS`, `LIMIT_MODEL_TIMEOUT_MS`, `LIMIT_ACTION_TIMEOUT_MS`, `LIMIT_MAX_TOOL_STEPS` | `limits.*` | `65536`, `262144`, `6000`, `60`, `60000`, `30000`, `15000`, `6` |
 

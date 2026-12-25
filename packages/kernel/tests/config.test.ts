@@ -159,6 +159,12 @@ test('production refuses to boot without a signing key reference', () => {
   for (const environment of ['development', 'test']) assert.equal(loadConfig({ environment }).trust.signingKeyRef, undefined);
 });
 
+test('the keys that packs are trusted by are named by a path, and by nothing by default', () => {
+  assert.deepEqual(loadConfig({}).packs, { directory: './packs' });
+  assert.equal(loadConfig(configFromEnv({ PACKS_TRUSTED_KEYS: '/etc/ameen/pack-keys.json' })).packs.trustedKeysPath, '/etc/ameen/pack-keys.json');
+  assert.deepEqual(pathsOf({ packs: { trustedKeysPath: '' } }), ['packs.trustedKeysPath']);
+});
+
 test('only plain objects are read as configuration, at every level', () => {
   class Settings {
     port = 9090;

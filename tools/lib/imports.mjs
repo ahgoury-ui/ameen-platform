@@ -45,6 +45,26 @@ export function moduleReferences(source) {
 }
 
 /**
+ * Lines of dynamic imports and requires whose module is not a string literal.
+ * @param {ts.SourceFile} source
+ * @returns {number[]}
+ */
+export function openImports(source) {
+  /** @type {number[]} */
+  const found = [];
+  /** @param {ts.Node} node */
+  const visit = (node) => {
+    if (ts.isCallExpression(node) && (node.expression.kind === ts.SyntaxKind.ImportKeyword || LOADERS.has(node.expression.getText(source)))) {
+      const [name] = node.arguments;
+      if (!name || !ts.isStringLiteralLike(name)) found.push(lineOf(source, node));
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return found;
+}
+
+/**
  * JSDoc comments attached to a node, which forEachChild does not visit.
  * @param {ts.Node} node
  * @returns {readonly ts.Node[]}

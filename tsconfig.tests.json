@@ -16,7 +16,8 @@
     "packages/*/tests/**/*.ts",
     "packages/*/src/**/tests/**/*.ts",
     "packages/*/src/**/*.test.ts",
-    "apps/*/tests/**/*.ts"
+    "apps/*/tests/**/*.ts",
+    "packs/*/tests/**/*.ts"
   ],
   "exclude": ["**/node_modules", "**/dist"],
   "references": [
@@ -33,6 +34,7 @@
     { "path": "packages/evals" },
     { "path": "packages/channels" },
     { "path": "packages/control-plane" },
-    { "path": "packages/server" }
+    { "path": "packages/server" },
+    { "path": "packs" }
   ]
 }

@@ -73,7 +73,9 @@ API keys, customers, services and agents are refused. Lists take `limit` (at mos
 
 1. Someone asks: `POST …/changes` with a `reason`. The content is checked and stored; nothing changes.
 2. Someone else looks at it under "Approvals", which shows every value that would change beside what is there now, with how many go and how many come, and approves or rejects it. A change names what it was asked for: the version it replaces, and at the platform the very tenant, so that it is not carried out on a later one with the same id.
-3. It is applied, once, and only if what it replaces is still in force. Otherwise it fails and is asked for again.
+3. It is applied, once, and only if what it replaces is still in force. Otherwise it fails and is asked for again. The console says so beforehand where who signs in, a host name or a tenant is no longer what it was asked for.
+
+Whoever may open a change sees what it is about only if they can read the thing itself. Who may read rules sees a change of rules, who may read sign-in and hosts a change of those; the others see that there is one, its kind, who asked, why, and what became of it. The same holds for each part of a bundle. Whoever may approve a kind can always see it. In a bundle, a change of agents is approved by somebody with `identity.manage`.
 
 Which changes need two people, and why: decision [0061](../decisions/0061-which-changes-need-a-second-person.md).
 
@@ -98,6 +100,8 @@ A bundle belongs to one tenant and is signed by this platform. It holds hosts, i
 Then do one of two things, each decided by a second person: **ask for the same digest again**, which completes it, or **roll back**, which leads to what was in force before the first try, however often it was tried. If you changed something by hand in between, rolling back undoes that too; the approval shows it. Two things never go back: a consent text that people agreed to since, and having a rule set at all. The history names them under "Left as it was".
 
 ## Erase and restore a tenant
+
+**Erase a tenant only when every server runs this version** (WP10, with migration `0002_erasures`). A server from before does not know that a tenant is being erased, and what it still writes stays behind. That the migration has run is no sign of it: it runs before the first new server starts.
 
 1. Export its bundle, and its ledger if it has to be kept.
 2. Suspend it and wait 15 minutes.
@@ -133,6 +137,7 @@ The way back is the same way: move the tenants back first, then the image. A ser
 
 - **An action whose outcome nobody knows** ("Actions with an unknown outcome", alert `unfinishedWrites`): look in the system itself, then record what you found. The platform never sends it again.
 - **A damaged ledger**: the tenant's recorded operations are refused. The operator's console shows the damage. Restore a backup that verifies, or let two people decide to go on with the damage on record (decision [0059](../decisions/0059-recovery-of-a-damaged-ledger.md)).
+- **A recovery is refused again and again as "not the one that was decided on", or one server goes on refusing a ledger that the others write**: the servers remember different ends of it. Look at the damage several times and write down what each answer says, above all records that are lost: a server that remembers more than is stored is evidence. If the records are in a backup, restore it. If not, restart the servers that refuse, one at a time; a restarted one knows only what is stored. When all of them show the same damage, or none, ask for the recovery once more if it is still needed.
 - **Stop everything for a tenant**: the switch on "Overview". One person may. `safe` keeps answers without models and writes, `stopped` refuses every message.
 - **Nobody of a tenant can sign in**: two of the operator's people set its issuer.
 - **A tenant's packs cannot be served**: "Packs" in its console and "Releases" in the operator's say why, also when a stored overlay is damaged. Move it to a version that fits, or let it approve another overlay.

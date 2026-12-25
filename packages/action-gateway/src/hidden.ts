@@ -24,6 +24,16 @@ const covers = (mask: Path, place: Path): boolean => mask.length <= place.length
 
 const sourcesOf = (rule: Mapping[number]): readonly Path[] => (rule.from ? [rule.from] : (rule.template ?? []).filter((part): part is Path => typeof part !== 'string'));
 
+/** The rules with those for the items of a list written out: `*` stands for the item, on both sides. */
+function written(mapping: Mapping, to: Path = [], from: Path = []): Mapping {
+  return mapping.flatMap((rule): Mapping => {
+    const place = [...to, ...rule.to];
+    if (rule.each) return written(rule.each, [...place, '*'], [...from, ...(rule.from ?? []), '*']);
+    if (rule.from) return [{ to: place, from: [...from, ...rule.from] }];
+    return [{ ...rule, to: place, ...(rule.template ? { template: rule.template.map((part) => (typeof part === 'string' ? part : [...from, ...part])) } : {}) }];
+  });
+}
+
 /** Where in the system's answer the values of masked places come from. */
 function hiddenSources(mapping: Mapping, masks: Masks): readonly Path[] {
   const hidden: Path[] = [];
@@ -43,7 +53,8 @@ function hiddenSources(mapping: Mapping, masks: Masks): readonly Path[] {
  * `validation_failed` when the mapping would carry a value out past its mask: some rule reads what
  * fills a masked place, or something around it, and writes it where no mask rule applies.
  */
-export function checkMaskedSources(mapping: Mapping, masks: Masks): void {
+export function checkMaskedSources(rules: Mapping, masks: Masks): void {
+  const mapping = written(rules);
   const hidden = hiddenSources(mapping, masks);
   for (const rule of mapping) {
     for (const source of sourcesOf(rule)) {

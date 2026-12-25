@@ -148,10 +148,12 @@ function checkOptions(actions: ReadonlyMap<string, ActionDoc>, issues: Issues): 
  * its fields, the template also masks those names.
  */
 function checkTemplateMasks(binding: ConnectionDoc['bindings'][number], action: ActionDoc, at: string, issues: Issues): void {
+  const rules = binding.resultMapping.flatMap((rule): { readonly to: string; readonly from: string | undefined }[] =>
+    rule.each ? rule.each.map((inner) => ({ to: `${rule.to}/*${inner.to}`, from: inner.from === undefined ? undefined : `${rule.from ?? ''}/*${inner.from}` })) : [{ to: rule.to, from: rule.from }]);
   const own = (binding.resultMasking ?? []).map((mask) => path(mask.path));
   for (const mask of action.resultMasking.map((found) => path(found.path))) {
     const name = `/${mask.join('/')}`;
-    const sources = binding.resultMapping.filter(({ to }) => meets(path(to), mask));
+    const sources = rules.filter(({ to }) => meets(path(to), mask));
     if (sources.length === 0) issues.add(at, `does not say where ${name} comes from, which the action masks`);
     for (const { to, from } of sources) if (path(to).length < mask.length && !own.some((found) => from !== undefined && found.length > path(from).length && meets(path(from), found))) issues.add(at, `copies ${to} whole and has no resultMasking for what the system calls ${name}`);
   }

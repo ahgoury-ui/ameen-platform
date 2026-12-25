@@ -1,7 +1,7 @@
 /**
  * Declarative mapping between an action's arguments or result and what a system takes or gives.
- * A rule writes one value to one place: a value copied by pointer, a text built from a template,
- * or a constant. There is no code in a mapping: a template is literal text with `{{/pointer}}`
+ * A rule writes one value to one place: a value copied by pointer, a list whose items are built
+ * by rules of their own, a text built from a template, or a constant. There is no code in a mapping: a template is literal text with `{{/pointer}}`
  * placeholders and nothing else. Encoding for the place a value ends up in (a URL, a header, a
  * statement parameter) is the work of the connector that puts it there, never of the mapping.
  */
@@ -11,6 +11,9 @@ import { Hidden, copyTree } from './mask.js';
 import { getAt, parsePointer, setAt } from './pointer.js';
 
 const MAX_RULES = 64;
+/** All rules of a mapping with those inside `each`, and how far lists may lie inside lists. */
+const MAX_RULES_IN_ALL = 256;
+const MAX_LISTS = 4;
 const MAX_TEMPLATE_CHARS = 2048;
 const MAX_TEXT_CHARS = 8192;
 
@@ -21,6 +24,8 @@ interface Compiled {
   readonly from?: readonly string[];
   readonly template?: readonly Part[];
   readonly value?: JsonValue;
+  /** What each item of the list at `from` becomes. */
+  readonly each?: readonly Compiled[];
 }
 
 export type Mapping = readonly Compiled[];
@@ -48,12 +53,19 @@ function parseTemplate(template: unknown): readonly Part[] {
   return parts;
 }
 
-function compileRule(rule: unknown): Compiled {
-  if (!isRecord(rule) || Object.keys(rule).some((key) => !['to', 'from', 'template', 'value'].includes(key))) throw invalid('mapping_rule_invalid');
+function compileRule(rule: unknown, lists: number, count: { rules: number }): Compiled {
+  count.rules += 1;
+  if (count.rules > MAX_RULES_IN_ALL) throw invalid('mapping_invalid');
+  if (!isRecord(rule) || Object.keys(rule).some((key) => !['to', 'from', 'template', 'value', 'each'].includes(key))) throw invalid('mapping_rule_invalid');
   const sources = ['from', 'template', 'value'].filter((key) => rule[key] !== undefined);
   if (sources.length !== 1) throw invalid('mapping_rule_invalid');
   const to = parsePointer(rule['to']);
   if (to.length === 0) throw invalid('mapping_rule_invalid');
+  const inner = rule['each'];
+  if (inner !== undefined) {
+    if (rule['from'] === undefined || lists >= MAX_LISTS || !Array.isArray(inner) || inner.length === 0 || inner.length > MAX_RULES) throw invalid('mapping_rule_invalid');
+    return { to, from: parsePointer(rule['from']), each: inner.map((one: unknown) => compileRule(one, lists + 1, count)) };
+  }
   if (rule['from'] !== undefined) return { to, from: parsePointer(rule['from']) };
   if (rule['template'] !== undefined) return { to, template: parseTemplate(rule['template']) };
   return { to, value: structuredClone(rule['value']) as JsonValue };
@@ -62,7 +74,8 @@ function compileRule(rule: unknown): Compiled {
 /** Checks a list of mapping rules and prepares it for use. `validation_failed` when any rule is not a rule. */
 export function compileMapping(rules: unknown): Mapping {
   if (!Array.isArray(rules) || rules.length > MAX_RULES) throw invalid('mapping_invalid');
-  return (rules as readonly MappingRule[]).map(compileRule);
+  const count = { rules: 0 };
+  return (rules as readonly MappingRule[]).map((rule) => compileRule(rule, 0, count));
 }
 
 /** The text of a template over a source, or `undefined` when a value it needs is not there. */
@@ -86,6 +99,20 @@ function fill(template: readonly Part[], source: JsonValue): string | undefined 
   return text;
 }
 
+/** A list of the same length and order as the source, each item built from the item there. An item that is hidden stays hidden: nothing reads into it. */
+function mapItems(each: Mapping, list: unknown): unknown {
+  if (list === undefined || list === null || list instanceof Hidden) return list;
+  // Something that is no list where a list was said to be is an answer this mapping was not written for.
+  if (!Array.isArray(list)) throw invalid('mapping_value_not_list');
+  return list.map((item: unknown) => (item instanceof Hidden ? item : mapTree(each, item)));
+}
+
+/** What a rule writes. */
+function valueOf(rule: Compiled, source: JsonValue): unknown {
+  if (rule.from) return rule.each ? mapItems(rule.each, getAt(source, rule.from)) : getAt(source, rule.from);
+  return rule.template ? fill(rule.template, source) : rule.value;
+}
+
 /**
  * Builds a new object from the source. A rule whose source value is missing or `null` writes
  * nothing: whether the place it would have filled is required is decided by whoever reads the
@@ -98,7 +125,7 @@ function fill(template: readonly Part[], source: JsonValue): string | undefined 
 export function mapTree(mapping: Mapping, source: unknown): Record<string, unknown> {
   const target: Record<string, unknown> = {};
   for (const rule of mapping) {
-    const value: unknown = rule.from ? getAt(source as JsonValue, rule.from) : rule.template ? fill(rule.template, source as JsonValue) : rule.value;
+    const value = valueOf(rule, source as JsonValue);
     if (value === undefined || (rule.value === undefined && value === null)) continue;
     setAt(target, rule.to, copyTree(value) as JsonValue);
   }

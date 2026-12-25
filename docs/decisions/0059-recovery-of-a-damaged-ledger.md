@@ -16,7 +16,7 @@ At most 200 findings are listed, and a ledger with more than that is refused, as
 
 ## Who may decide
 
-Trust checks that two people are named and that the digest is the one decided on; it does not know who they are. The control plane asks two operators for the approval, **on the platform's ledger**, because the tenant's ledger takes no records (decision 0060). Records added meanwhile to a ledger that is damaged further back do not change the digest; any other change does, and the decision has to be taken again.
+Trust checks that two people are named and that the digest is the one decided on; it does not know who they are. The control plane asks two operators for the approval, **on the platform's ledger**, because the tenant's ledger takes no records (decision 0060). Where the end itself is lost or is not as it was seen, no finding names what stands there now, so the digest covers the number and the hash of the last record too. Records added meanwhile to a ledger that is damaged further back do not change the digest; any other change does, and the decision has to be taken again.
 
 ## The remembered checkpoint, and other nodes
 

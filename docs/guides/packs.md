@@ -121,7 +121,7 @@ An overlay holds at most 10,000 values and 250,000 characters. It adds (`custom.
 
 ## Several versions of a pack
 
-A deployment may load several versions of one pack. A tenant names a pack as `bank` and gets the newest version that is loaded, or pins one as `bank@1.2.0` and gets that or nothing. `overlays.fit(scope, packId)` tries the tenant's overlay on every loaded version. Before a rollout: load the new version beside the old one with the tenants pinned, look at `/platform/releases` in the console, then move them one at a time. The control plane refuses to move a tenant to a version its overlay does not fit.
+A deployment may load several versions of one pack. A tenant names a pack as `bank` and gets the newest version that is loaded, or pins one as `bank@1.2.0` and gets that or nothing. `overlays.fit(scope, packId)` tries the tenant's overlay on every loaded version. `registry.tryPacks(references, scope?)` builds what a tenant with these packs would be served, with its overlays and beside its other packs, and throws what would put it out of service. The control plane asks it before it writes a tenant's packs. The order of a rollout is in the [guide to the control plane](control-plane.md#move-tenants-to-a-new-version-of-a-pack).
 
 ## When something is refused
 

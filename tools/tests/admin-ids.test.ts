@@ -4,7 +4,7 @@ import { test, type TestContext } from 'node:test';
 import { platformScope, tenantScope, withTenant, type JsonObject } from '@ameen/kernel';
 import { LEDGER_STREAM } from '@ameen/trust';
 import { PLATFORM, adminWorld, watched, type AdminWorld, type Before } from './admin-helpers.js';
-import { QUIET, SHOP, type Bundle } from './admin-tenant.js';
+import { QUIET, SETTINGS, SHOP, furnish, reply, type Bundle } from './admin-tenant.js';
 
 const AT = `/platform/tenants/${SHOP}`;
 
@@ -27,7 +27,7 @@ async function lifeOf(t: TestContext): Promise<Life> {
   const life = { before: () => undefined } as { before: Before };
   const now = (): number => Date.now() + ahead;
   const claims = (): Record<string, number> => ({ iat: Math.floor(now() / 1000), exp: Math.floor(now() / 1000) + 600 });
-  const world = await adminWorld(t, { claims, server: { clock: { now }, wrapStore: watched((call, args) => life.before(call, args)) } });
+  const world = await adminWorld(t, { claims, settings: SETTINGS, server: { clock: { now }, transport: async () => reply, environment: { 'demo-shop_KEY': 'very-secret-value' }, wrapStore: watched((call, args) => life.before(call, args)) } });
   const { ok, ask, twoPeople } = world;
   const known = (): Promise<any> => ok(PLATFORM, 'demo-owner', AT);
   const record = async (): Promise<JsonObject> => (({ id: _id, createdAt: _c, updatedAt: _u, ...rest }) => rest)((await known()).tenant);
@@ -181,4 +181,25 @@ test('a bundle that waits with the platform goes when it was used, refused or ru
   assert.equal(await apply(await life.approved(`${AT}/restore`, { bundle })), 200);
   assert.equal(await kept(), 0, 'used');
   assert.equal((await world.server.modules.trust.ledger.verify(platformScope())).ok, true);
+});
+
+test('what the platform still holds of an erased tenant is what the guide names, and nothing its customers or staff wrote', async (t) => {
+  const life = await lifeOf(t);
+  const { world } = life;
+  const { storage } = world.server.modules.store;
+  await furnish(world);
+  await world.ok(PLATFORM, 'demo-owner', AT + '/export', { body: {} });
+  await life.erase();
+  const scope = tenantScope(PLATFORM);
+  const places = new Set<string>();
+  const names = async (kind: 'kv' | 'documents' | 'events' | 'jobs' | 'vectors'): Promise<readonly string[]> => (await storage.holdings.list(scope, kind, { limit: 1000 })).items;
+  const held = async (place: string, value: unknown): Promise<void> => {
+    const text = JSON.stringify(value);
+    if (text.includes(SHOP)) places.add(place);
+    for (const own of ['former-colleague', 'shop-system', 'www.demo-shop.example', 'cust-1']) assert.equal(text.includes(own), false, `${place} holds ${own}`);
+  };
+  for (const name of await names('kv')) for (const { key, value } of (await storage.kv.list(scope, name, { limit: 1000 })).items) await held(`kv ${name}`, [key, value]);
+  for (const name of await names('documents')) for (const { id, value } of (await storage.documents.query(scope, name, { limit: 1000 })).items) await held(`documents ${name}`, [id, value]);
+  for (const name of await names('events')) for (const event of await storage.events.read(scope, name, { limit: 1000 })) await held(`events ${name}`, event);
+  assert.deepEqual([...places].sort(), ['documents control.erased', 'documents policy.changes', 'events trust.ledger']);
 });

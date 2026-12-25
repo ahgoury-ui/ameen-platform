@@ -1,6 +1,6 @@
 # Control plane and console
 
-`@ameen/control-plane` is the admin API; `apps/console` is the console over it. The server serves both under `/admin` from its own origin. Decisions 0056 to 0064.
+`@ameen/control-plane` is the admin API; `apps/console` is the console over it. The server serves both under `/admin` from its own origin. Decisions 0056 to 0065.
 
 ## Try it
 
@@ -51,7 +51,7 @@ Tenant endpoints are at the tenant's host, the operator's under `/admin/api/plat
 curl -H "authorization: Bearer $TOKEN" https://shop.example/admin/api/tenant
 ```
 
-API keys, customers, services and agents are refused. Lists take `limit` (at most 100) and `cursor`. A body is JSON with exactly the fields that are described; an unknown field is refused. Errors are as in the [public API](server.md), with a `detail` where a request was invalid or came too late.
+API keys, customers, services and agents are refused. Lists take `limit` (at most 100) and `cursor`. A `PUT` that replaces something as a whole takes the `version` you read with it, or 0 for something new, and answers 409 when it has changed since; what an optional field does not say stays as it is. A body is JSON with exactly the fields that are described; an unknown field is refused. Errors are as in the [public API](server.md), with a `detail` where a request was invalid or came too late.
 
 | Section | Endpoints |
 |---|---|
@@ -72,7 +72,7 @@ API keys, customers, services and agents are refused. Lists take `limit` (at mos
 ## A change that two people make
 
 1. Someone asks: `POST …/changes` with a `reason`. The content is checked and stored; nothing changes.
-2. Someone else looks at it under "Approvals", which shows what would come into force beside what is, and approves or rejects it.
+2. Someone else looks at it under "Approvals", which shows every value that would change beside what is there now, with how many go and how many come, and approves or rejects it. A change names what it was asked for: the version it replaces, and at the platform the very tenant, so that it is not carried out on a later one with the same id.
 3. It is applied, once, and only if what it replaces is still in force. Otherwise it fails and is asked for again.
 
 Which changes need two people, and why: decision [0061](../decisions/0061-which-changes-need-a-second-person.md).
@@ -89,14 +89,45 @@ POST /admin/api/bundle/rollback    { "reason": … }                 asks for wh
 
 A bundle belongs to one tenant and is signed by this platform. It holds hosts, issuers, connectors, bindings, overlays, rules, consent texts, retention, model limits, channel settings, agents, exchanges and roles. **It does not hold** API keys, values of secrets, the kill switch, the ledger, conversations, consents people gave, data requests or usage. A bundle made before the signing key was changed is refused unless the earlier public key is still known. Decision [0062](../decisions/0062-tenant-bundles.md).
 
+**Before you put a bundle into force**, look at `compare`. An import changes one part after the other, each through its own module. It is not one transaction. What you see when it does not come to its end:
+
+- *A part was refused, or was changed by somebody meanwhile:* the change is `failed` with the reason. The parts before it have changed.
+- *The server stopped:* the change stays `applying`. You need not wait for it: ask again. Whoever carries it out once more after 15 minutes is told that it was interrupted, and it becomes `failed`.
+- In both cases the history shows the import as `started` and not as `applied`, and `compare` with the same digest shows the parts that are left.
+
+Then do one of two things, each decided by a second person: **ask for the same digest again**, which completes it, or **roll back**, which leads to what was in force before the first try, however often it was tried. If you changed something by hand in between, rolling back undoes that too; the approval shows it. Two things never go back: a consent text that people agreed to since, and having a rule set at all. The history names them under "Left as it was".
+
 ## Erase and restore a tenant
 
 1. Export its bundle, and its ledger if it has to be kept.
 2. Suspend it and wait 15 minutes.
-3. Ask for the erasure; a second person approves; apply it. Everything the store holds of the tenant is gone. The decision stays on the platform's ledger.
+3. Ask for the erasure; a second person approves; apply it. A large tenant takes a while: it is erased in short steps, and nothing can be written for it from the first of them on. If it is cut off, ask for it again.
 4. To bring it back, ask for a restore from the bundle under the same id. It ends `suspended`: look at it, then set it to `active`. Issue new API keys.
 
-Backups of the database still hold the tenant until they are replaced.
+What remains of an erased tenant, all of it with the platform:
+
+- the **platform's ledger**: that the tenant was made, changed and erased, when, by whom, and why;
+- the **changes that were asked for at the platform** (`policy.changes`): the reasons, who asked and who decided, and for `platform.tenant.identity` the host name or the settings of the issuer that were asked for;
+- a **note of the erasure** (`control.erased`): the reason, the two people, the time and the number of the change. With it the ledger of the next tenant with this id, and of no other, may begin again;
+- a **mark** in the store's own table `erasures`, which keeps out whatever still wants to write. It goes when a tenant with this id is made.
+
+A bundle that was uploaded for a restore goes when it was used or refused, when its request has run out (14 days at most: 7 to decide, 7 to carry out), and with an erasure. Backups of the database still hold the tenant until they are replaced.
+
+A restore that is cut off leaves the tenant `provisioning`, which serves nobody. Ask for the same restore again.
+
+**The state of a tenant** goes from `provisioning` to `active` or `suspended`, and between these two. It never goes back to `provisioning`. `deleted` is what an erasure sets, and only an erasure goes on from there.
+
+## Move tenants to a new version of a pack
+
+Every server decides with the packs it has loaded itself. A server that is asked for a version it has not loaded refuses that tenant's requests with 503 and a governed message; it never serves another version in its place. So in a rolling update the order is:
+
+1. Every server runs a release that has the version the tenants run now. Pin the tenants to it: `packIds: ["bank@1.2.0"]`. A tenant that is not pinned gets the newest version each server has, which differs while an update is rolled out.
+2. Roll out the image with the new version **beside** the old one, and wait until every server runs it.
+3. Look at "Releases": for each tenant it says which versions could be served to it, with its overlays and beside its other packs, and why not.
+4. Move the tenants one at a time, by the pin. The change is refused when the server that answers could not serve the result.
+5. Take the old version out of the image only when "Releases" shows no tenant on it.
+
+The way back is the same way: move the tenants back first, then the image. A server from before pinned versions were known (before WP10) refuses pinned tenants in the same way, so finish that update before the first pin.
 
 ## When something went wrong
 
@@ -104,6 +135,7 @@ Backups of the database still hold the tenant until they are replaced.
 - **A damaged ledger**: the tenant's recorded operations are refused. The operator's console shows the damage. Restore a backup that verifies, or let two people decide to go on with the damage on record (decision [0059](../decisions/0059-recovery-of-a-damaged-ledger.md)).
 - **Stop everything for a tenant**: the switch on "Overview". One person may. `safe` keeps answers without models and writes, `stopped` refuses every message.
 - **Nobody of a tenant can sign in**: two of the operator's people set its issuer.
+- **A tenant's packs cannot be served**: "Packs" in its console and "Releases" in the operator's say why, also when a stored overlay is damaged. Move it to a version that fits, or let it approve another overlay.
 - **An emergency**: a break-glass grant stands in for the second person for a rule set, and waits for a review afterwards.
 
 ## Not here
@@ -117,6 +149,6 @@ Backups of the database still hold the tenant until they are replaced.
 - Signing out here does not sign out at the identity provider.
 - A token that was stolen from a script of staff works until it expires; shut the person out under "Roles" to end it at once.
 - Retention and models change for new data at once; data over the new limit goes with the next round of the worker.
-- An import that fails half way leaves the parts it reached. The history shows it, and rolling back is one step.
+- An import is not one transaction: see [above](#export-import-roll-back) for what to do with one that stopped half way.
 - The name of an issuer has no proof of ownership (0058).
 - The Arabic texts were not reviewed by a native speaker, and the console was not tried with a screen reader.

@@ -1,0 +1,34 @@
+{"id":"core-001","query":"show all my account balances","expect":{"agent":"accounts","subAgent":"balance-agent","action":"accounts.get_balance"},"tags":["golden"]}
+{"id":"core-002","query":"show my account summary","expect":{"agent":"accounts","subAgent":"balance-agent","action":"accounts.get_account_summary"},"tags":["golden"]}
+{"id":"core-003","query":"what is my iban","expect":{"agent":"accounts","subAgent":"balance-agent","action":"accounts.get_iban"},"tags":["golden"]}
+{"id":"core-004","query":"show my last 5 transactions","expect":{"agent":"accounts","subAgent":"transactions-agent","action":"accounts.list_transactions"},"tags":["golden"]}
+{"id":"core-005","query":"search transactions at Demo Market","expect":{"agent":"accounts","subAgent":"transactions-agent","action":"accounts.search_transactions"},"tags":["golden"]}
+{"id":"core-006","query":"download my monthly statement","expect":{"agent":"accounts","subAgent":"statements-agent","action":"accounts.get_statement"},"tags":["golden"]}
+{"id":"core-007","query":"transfer 500 to Omar","expect":{"agent":"payments","subAgent":"transfer-agent","action":"payments.domestic_transfer"},"tags":["golden"]}
+{"id":"core-008","query":"transfer money between my accounts","expect":{"agent":"payments","subAgent":"transfer-agent","action":"payments.internal_transfer"},"tags":["golden"]}
+{"id":"core-009","query":"make an international transfer abroad","expect":{"agent":"payments","subAgent":"transfer-agent","action":"payments.international_transfer"},"tags":["golden"]}
+{"id":"core-010","query":"list my beneficiaries","expect":{"agent":"payments","subAgent":"beneficiary-agent","action":"payments.list_beneficiaries"},"tags":["golden"]}
+{"id":"core-011","query":"add a new beneficiary","expect":{"agent":"payments","subAgent":"beneficiary-agent","action":"payments.add_beneficiary"},"tags":["golden"]}
+{"id":"core-012","query":"pay my Demo Water bill","expect":{"agent":"payments","subAgent":"bills-agent","action":"payments.pay_bill"},"tags":["golden"]}
+{"id":"core-013","query":"list my billers","expect":{"agent":"payments","subAgent":"bills-agent","action":"payments.list_billers"},"tags":["golden"]}
+{"id":"core-014","query":"list my cards","expect":{"agent":"cards","subAgent":"card-info-agent","action":"cards.list_cards"},"tags":["golden"]}
+{"id":"core-015","query":"freeze my card","expect":{"agent":"cards","subAgent":"card-control-agent","action":"cards.freeze_card"},"tags":["golden"]}
+{"id":"core-016","query":"set my card limit","expect":{"agent":"cards","subAgent":"card-control-agent","action":"cards.set_limit"},"tags":["golden"]}
+{"id":"core-017","query":"my card is lost","expect":{"agent":"cards","subAgent":"card-security-agent","action":"cards.report_lost"},"tags":["golden"]}
+{"id":"core-018","query":"dispute a charge on my card","expect":{"agent":"cards","subAgent":"card-security-agent","action":"cards.dispute_txn"},"tags":["golden"]}
+{"id":"core-019","query":"calculate my home finance emi","expect":{"agent":"financing","subAgent":"home-finance-agent","action":"financing.calc_ijara_emi"},"tags":["golden"]}
+{"id":"core-020","query":"am i eligible for finance","expect":{"agent":"financing","subAgent":"home-finance-agent","action":"financing.check_eligibility"},"tags":["golden"]}
+{"id":"core-021","query":"calculate car finance emi","expect":{"agent":"financing","subAgent":"auto-finance-agent","action":"financing.calc_auto_emi"},"tags":["golden"]}
+{"id":"core-022","query":"list financing products","expect":{"agent":"financing","subAgent":"personal-finance-agent","action":"financing.list_finance_products"},"tags":["golden"]}
+{"id":"core-023","query":"apply for personal finance","expect":{"agent":"financing","subAgent":"personal-finance-agent","action":"financing.apply_finance"},"tags":["golden"]}
+{"id":"core-024","query":"is riba haram","expect":{"agent":"sharia-knowledge","subAgent":"rulings-agent","action":"sharia-knowledge.search_rulings"},"tags":["golden"]}
+{"id":"core-025","query":"give me a fatwa","expect":{"agent":"sharia-knowledge","subAgent":"rulings-agent","action":"sharia-knowledge.get_fatwa"},"tags":["golden"]}
+{"id":"core-026","query":"is this product sharia compliant","expect":{"agent":"sharia-knowledge","subAgent":"product-compliance-agent","action":"sharia-knowledge.check_compliance"},"tags":["golden"]}
+{"id":"core-027","query":"nearest branch in Harbour City","expect":{"agent":"sharia-knowledge","subAgent":"branch-info-agent","action":"sharia-knowledge.find_branch"},"tags":["golden"]}
+{"id":"core-028","query":"find an atm near me","expect":{"agent":"sharia-knowledge","subAgent":"branch-info-agent","action":"sharia-knowledge.find_atm"},"tags":["golden"]}
+{"id":"core-029","query":"raise a complaint","expect":{"agent":"servicing","subAgent":"complaints-agent","action":"servicing.create_ticket"},"tags":["golden"]}
+{"id":"core-030","query":"what is my ticket status","expect":{"agent":"servicing","subAgent":"complaints-agent","action":"servicing.ticket_status"},"tags":["golden"]}
+{"id":"core-031","query":"calculate my zakat","expect":{"agent":"servicing","subAgent":"zakat-agent","action":"servicing.calc_zakat"},"tags":["golden"]}
+{"id":"core-032","query":"what is the nisab","expect":{"agent":"servicing","subAgent":"zakat-agent","action":"servicing.nisab_lookup"},"tags":["golden"]}
+{"id":"core-033","query":"show my profile","expect":{"agent":"servicing","subAgent":"profile-agent","action":"servicing.get_profile"},"tags":["golden"]}
+{"id":"core-034","query":"update my contact details","expect":{"agent":"servicing","subAgent":"profile-agent","action":"servicing.update_contact"},"tags":["golden"]}

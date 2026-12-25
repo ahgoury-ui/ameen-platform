@@ -1,0 +1,62 @@
+{
+  "id": "business-info",
+  "displayName": { "en": "Business information", "ar": "معلومات عن النشاط" },
+  "description": "Public information about the business.",
+  "ceiling": "L2",
+  "routing": {
+    "patterns": [
+      "open",
+      "hours",
+      "opening",
+      "close",
+      "closing time",
+      "location",
+      "where are you",
+      "address",
+      "directions",
+      "parking",
+      "contact",
+      "phone",
+      "email",
+      "about (you|your|the) (company|business|shop|store)",
+      "who are you",
+      "what do you do",
+      "your services",
+      "branches"
+    ],
+    "weight": 3
+  },
+  "subAgents": [
+    {
+      "id": "hours-location-agent",
+      "displayName": { "en": "Hours and location", "ar": "المواعيد والموقع" },
+      "routing": {
+        "patterns": ["open", "hours", "opening", "close", "closing", "what time", "location", "where are you", "address", "directions", "parking", "how (do|can) i get", "branches"],
+        "weight": 3
+      },
+      "actions": ["business-info.get_opening_hours", "business-info.get_location"]
+    },
+    {
+      "id": "about-agent",
+      "displayName": { "en": "About and contact", "ar": "نبذة وتواصل" },
+      "routing": {
+        "patterns": [
+          "contact",
+          "phone",
+          "call",
+          "email",
+          "whatsapp",
+          "reach",
+          "about (you|your|the) (company|business|shop|store)",
+          "who are you",
+          "what do you do",
+          "your services",
+          "company history",
+          "tell me about your"
+        ],
+        "weight": 3
+      },
+      "actions": ["business-info.get_contact", "business-info.get_about"]
+    }
+  ]
+}

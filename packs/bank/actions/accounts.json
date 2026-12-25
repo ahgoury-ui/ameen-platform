@@ -1,0 +1,280 @@
+{
+  "actions": [
+    {
+      "id": "accounts.get_balance",
+      "title": { "en": "Balances", "ar": "الأرصدة" },
+      "description": "The balance of one account or of all.",
+      "access": "read",
+      "riskTier": "low",
+      "minStrategyLevel": "L1",
+      "maxAutonomy": "L3",
+      "slots": [
+        { "name": "customerId", "type": "string", "required": true, "description": "The authenticated customer. Set by the gateway.", "bind": "customer.id" },
+        {
+          "name": "account",
+          "type": "string",
+          "required": true,
+          "description": "One account by its label, or all.",
+          "prompt": { "en": "Which account, or all of them?", "ar": "أي حساب، أم كل الحسابات؟" }
+        }
+      ],
+      "confirmation": "never",
+      "resultMasking": [{ "path": "/accounts/*/accountNumber", "strategy": "partial", "keepLast": 4 }],
+      "dataClassification": "financial",
+      "idempotent": true,
+      "routing": { "patterns": ["balance", "balnce", "how much (do i|money)", "available balance", "my money", "account balance"], "weight": 4 },
+      "binding": { "target": { "kind": "fixture" } },
+      "ui": { "component": "account_balance_summary", "version": 1 },
+      "slotHints": {
+        "account": {
+          "patterns": [
+            { "pattern": "\\ball\\b.{0,20}\\b(?:accounts?|balances?)\\b", "value": "all" },
+            { "pattern": "\\bcurrent\\b", "value": "Everyday Current" },
+            { "pattern": "\\bsavings?\\b", "value": "Goal Savings" }
+          ],
+          "options": { "action": "accounts.get_account_summary", "path": "/accounts/*/label" }
+        }
+      }
+    },
+    {
+      "id": "accounts.get_account_summary",
+      "title": { "en": "Account summary", "ar": "ملخص الحسابات" },
+      "description": "Accounts, cards and finance of the customer in one view.",
+      "access": "read",
+      "riskTier": "low",
+      "minStrategyLevel": "L1",
+      "maxAutonomy": "L3",
+      "slots": [{ "name": "customerId", "type": "string", "required": true, "description": "The authenticated customer. Set by the gateway.", "bind": "customer.id" }],
+      "confirmation": "never",
+      "resultMasking": [],
+      "dataClassification": "financial",
+      "idempotent": true,
+      "routing": { "patterns": ["account summary", "summary of my account", "overview"], "weight": 3 },
+      "binding": { "target": { "kind": "fixture" } },
+      "ui": { "component": "account_balance_summary", "version": 1 }
+    },
+    {
+      "id": "accounts.get_account_details",
+      "title": { "en": "Account details", "ar": "تفاصيل الحساب" },
+      "description": "Type, branch and number of an account, the number masked.",
+      "access": "read",
+      "riskTier": "low",
+      "minStrategyLevel": "L1",
+      "maxAutonomy": "L3",
+      "slots": [
+        { "name": "customerId", "type": "string", "required": true, "description": "The authenticated customer. Set by the gateway.", "bind": "customer.id" },
+        {
+          "name": "account",
+          "type": "string",
+          "required": false,
+          "description": "One account by its label, or all.",
+          "prompt": { "en": "Which account, or all of them?", "ar": "أي حساب، أم كل الحسابات؟" }
+        }
+      ],
+      "confirmation": "never",
+      "resultMasking": [{ "path": "/accountNumber", "strategy": "partial", "keepLast": 4 }],
+      "dataClassification": "personal",
+      "idempotent": true,
+      "routing": { "patterns": ["account detail", "account number", "account info"], "weight": 3 },
+      "binding": { "target": { "kind": "fixture" } },
+      "ui": { "component": "info_card", "version": 1 },
+      "slotHints": {
+        "account": {
+          "patterns": [
+            { "pattern": "\\ball\\b.{0,20}\\b(?:accounts?|balances?)\\b", "value": "all" },
+            { "pattern": "\\bcurrent\\b", "value": "Everyday Current" },
+            { "pattern": "\\bsavings?\\b", "value": "Goal Savings" }
+          ],
+          "options": { "action": "accounts.get_account_summary", "path": "/accounts/*/label" }
+        }
+      }
+    },
+    {
+      "id": "accounts.get_iban",
+      "title": { "en": "My IBAN", "ar": "رقم الآيبان" },
+      "description": "The last digits of the IBAN and where the app shows it in full. The whole number is not given in a conversation.",
+      "access": "read",
+      "riskTier": "low",
+      "minStrategyLevel": "L1",
+      "maxAutonomy": "L3",
+      "slots": [
+        { "name": "customerId", "type": "string", "required": true, "description": "The authenticated customer. Set by the gateway.", "bind": "customer.id" },
+        {
+          "name": "account",
+          "type": "string",
+          "required": false,
+          "description": "One account by its label, or all.",
+          "prompt": { "en": "Which account, or all of them?", "ar": "أي حساب، أم كل الحسابات؟" }
+        }
+      ],
+      "confirmation": "never",
+      "resultMasking": [{ "path": "/iban", "strategy": "partial", "keepLast": 4 }],
+      "dataClassification": "personal",
+      "idempotent": true,
+      "routing": { "patterns": ["\\biban\\b", "my iban", "account iban", "international bank account number"], "weight": 5 },
+      "binding": { "target": { "kind": "fixture" } },
+      "ui": { "component": "info_card", "version": 1 },
+      "personalFields": ["iban"],
+      "slotHints": {
+        "account": {
+          "patterns": [
+            { "pattern": "\\ball\\b.{0,20}\\b(?:accounts?|balances?)\\b", "value": "all" },
+            { "pattern": "\\bcurrent\\b", "value": "Everyday Current" },
+            { "pattern": "\\bsavings?\\b", "value": "Goal Savings" }
+          ],
+          "options": { "action": "accounts.get_account_summary", "path": "/accounts/*/label" }
+        }
+      }
+    },
+    {
+      "id": "accounts.list_transactions",
+      "title": { "en": "Transactions", "ar": "الحركات" },
+      "description": "The latest movements on an account.",
+      "access": "read",
+      "riskTier": "low",
+      "minStrategyLevel": "L1",
+      "maxAutonomy": "L3",
+      "slots": [
+        { "name": "customerId", "type": "string", "required": true, "description": "The authenticated customer. Set by the gateway.", "bind": "customer.id" },
+        {
+          "name": "account",
+          "type": "string",
+          "required": false,
+          "description": "One account by its label, or all.",
+          "prompt": { "en": "Which account, or all of them?", "ar": "أي حساب، أم كل الحسابات؟" }
+        },
+        {
+          "name": "count",
+          "type": "integer",
+          "required": false,
+          "description": "How many.",
+          "prompt": { "en": "How many?", "ar": "كم حركة؟" },
+          "minimum": 1,
+          "maximum": 50
+        }
+      ],
+      "confirmation": "never",
+      "resultMasking": [],
+      "dataClassification": "financial",
+      "idempotent": true,
+      "routing": {
+        "patterns": ["transactions", "recent transaction", "last \\d{1,9}", "last month", "transaction history", "my transactions", "debits?", "payment history"],
+        "weight": 5
+      },
+      "binding": { "target": { "kind": "fixture" } },
+      "ui": { "component": "transactions_list", "version": 1 },
+      "slotHints": {
+        "account": {
+          "patterns": [
+            { "pattern": "\\ball\\b.{0,20}\\b(?:accounts?|balances?)\\b", "value": "all" },
+            { "pattern": "\\bcurrent\\b", "value": "Everyday Current" },
+            { "pattern": "\\bsavings?\\b", "value": "Goal Savings" }
+          ],
+          "options": { "action": "accounts.get_account_summary", "path": "/accounts/*/label" }
+        },
+        "count": { "patterns": [{ "pattern": "\\blast (\\d{1,2})\\b" }] }
+      }
+    },
+    {
+      "id": "accounts.search_transactions",
+      "title": { "en": "Find a transaction", "ar": "البحث في الحركات" },
+      "description": "Movements with a merchant or a text.",
+      "access": "read",
+      "riskTier": "low",
+      "minStrategyLevel": "L1",
+      "maxAutonomy": "L3",
+      "slots": [
+        { "name": "customerId", "type": "string", "required": true, "description": "The authenticated customer. Set by the gateway.", "bind": "customer.id" },
+        {
+          "name": "text",
+          "type": "string",
+          "required": true,
+          "description": "The merchant or the text.",
+          "prompt": { "en": "Which merchant or text shall I look for?", "ar": "ما اسم المتجر أو النص الذي تبحث عنه؟" }
+        }
+      ],
+      "confirmation": "never",
+      "resultMasking": [],
+      "dataClassification": "financial",
+      "idempotent": true,
+      "routing": {
+        "patterns": [
+          "search.{0,25}(transaction|payment)",
+          "find.{0,25}(transaction|payment)",
+          "transactions? (from|to|at|for)",
+          "spent at",
+          "spend at",
+          "spending",
+          "how much .{0,25}spend",
+          "payments? to",
+          "find payments"
+        ],
+        "weight": 5
+      },
+      "binding": { "target": { "kind": "fixture" } },
+      "ui": { "component": "transactions_list", "version": 1 },
+      "slotHints": { "text": { "patterns": [{ "pattern": "\\b(?:at|to|from) ([^\\d\\s][\\p{L} ]{1,25}?)(?: last| this|$)" }] } }
+    },
+    {
+      "id": "accounts.get_spending_summary",
+      "title": { "en": "Spending", "ar": "الإنفاق" },
+      "description": "Spending of a month by category.",
+      "access": "read",
+      "riskTier": "low",
+      "minStrategyLevel": "L1",
+      "maxAutonomy": "L3",
+      "slots": [{ "name": "customerId", "type": "string", "required": true, "description": "The authenticated customer. Set by the gateway.", "bind": "customer.id" }],
+      "confirmation": "never",
+      "resultMasking": [],
+      "dataClassification": "financial",
+      "idempotent": true,
+      "routing": {
+        "patterns": [
+          "spend",
+          "spent",
+          "spending",
+          "how much .{0,25}spend",
+          "expense",
+          "expenses",
+          "top .{0,25} (transaction|spend|merchant)",
+          "biggest .{0,25}transaction",
+          "spend.{0,25}(last|past|recent)",
+          "my spending"
+        ],
+        "weight": 6
+      },
+      "binding": { "target": { "kind": "fixture" } },
+      "ui": { "component": "spend_insight", "version": 1 }
+    },
+    {
+      "id": "accounts.get_statement",
+      "title": { "en": "Statement", "ar": "كشف الحساب" },
+      "description": "Where the statement of a month can be downloaded.",
+      "access": "read",
+      "riskTier": "low",
+      "minStrategyLevel": "L1",
+      "maxAutonomy": "L3",
+      "slots": [
+        { "name": "customerId", "type": "string", "required": true, "description": "The authenticated customer. Set by the gateway.", "bind": "customer.id" },
+        {
+          "name": "month",
+          "type": "string",
+          "required": false,
+          "description": "The month as YYYY-MM.",
+          "prompt": { "en": "Which month?", "ar": "أي شهر؟" },
+          "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+        }
+      ],
+      "confirmation": "never",
+      "resultMasking": [],
+      "dataClassification": "financial",
+      "idempotent": true,
+      "routing": {
+        "patterns": ["e-statement", "e statement", "monthly statement", "account statement", "download.{0,25}statement", "download statement", "my statement", "bank statement"],
+        "weight": 4
+      },
+      "binding": { "target": { "kind": "fixture" } },
+      "ui": { "component": "info_card", "version": 1 }
+    }
+  ]
+}

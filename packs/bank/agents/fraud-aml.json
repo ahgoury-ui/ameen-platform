@@ -1,0 +1,24 @@
+{
+  "id": "fraud-aml",
+  "displayName": { "en": "Fraud reports", "ar": "بلاغات الاحتيال" },
+  "description": "Reports of fraud, and why banks make checks.",
+  "ceiling": "L3",
+  "routing": {
+    "patterns": ["\\bfraud\\b", "suspicious (activity|transaction)", "money laundering", "\\baml\\b", "report .{0,25}fraud", "financial crime", "sanctions? (check|screening)"],
+    "weight": 4
+  },
+  "subAgents": [
+    {
+      "id": "fraud-reporting-agent",
+      "displayName": { "en": "Fraud reports", "ar": "بلاغات الاحتيال" },
+      "routing": { "patterns": ["report .{0,25}fraud", "suspicious", "unauthori[sz]ed", "i did not (make|do)", "stolen", "scam"], "weight": 4 },
+      "actions": ["fraud-aml.report_suspicious_activity"]
+    },
+    {
+      "id": "aml-compliance-agent",
+      "displayName": { "en": "Checks", "ar": "إجراءات التحقق" },
+      "routing": { "patterns": ["\\baml\\b", "anti[- ]money", "sanctions?", "kyc requirement", "compliance check"], "weight": 3 },
+      "actions": ["fraud-aml.aml_policy_inquiry"]
+    }
+  ]
+}

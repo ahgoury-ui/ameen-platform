@@ -1,0 +1,37 @@
+{
+  "fixtures": {
+    "reservations.check_availability": { "default": { "currency": "AED", "rooms": [{ "roomType": "sea_view", "perNight": 900 }, { "roomType": "classic", "perNight": 550 }] } },
+    "reservations.quote_rate": {
+      "default": { "roomType": "classic", "perNight": 550, "cityTaxPerNight": 12, "currency": "AED", "cancellation": "Free until 48 hours before arrival" },
+      "cases": [
+        {
+          "when": { "roomType": "sea_view" },
+          "result": { "roomType": "sea_view", "perNight": 900, "cityTaxPerNight": 12, "currency": "AED", "cancellation": "Free until 48 hours before arrival" }
+        }
+      ]
+    },
+    "reservations.list_room_types": {
+      "default": {
+        "rooms": [
+          { "name": "Classic", "size": "24 square metres" },
+          { "name": "Garden", "size": "28 square metres" },
+          { "name": "Sea view", "size": "30 square metres" },
+          { "name": "Family suite", "size": "55 square metres, two bedrooms" }
+        ]
+      }
+    },
+    "reservations.create_booking": { "default": { "status": "booked", "booking": "DH-50790", "total": 1824, "currency": "AED" } },
+    "reservations.modify_booking": { "default": { "status": "changed", "booking": "DH-50721" } },
+    "reservations.cancel_booking": { "default": { "status": "cancelled", "booking": "DH-50721", "refund": "In full, within seven days" } },
+    "reservations.get_booking": { "default": { "booking": "DH-50721", "roomType": "sea_view", "arriveOn": "2026-12-23", "nights": 3, "guests": 2 } },
+    "reservations.list_my_stays": {
+      "default": {
+        "stays": [
+          { "booking": "DH-50721", "arriveOn": "2026-12-23", "nights": 3, "state": "in house" },
+          { "booking": "DH-41002", "arriveOn": "2026-05-02", "nights": 2, "state": "past" }
+        ]
+      }
+    },
+    "reservations.checkin_checkout_times": { "default": { "checkIn": "from 15:00", "checkOut": "until 12:00", "late": "Until 16:00 when the room is free, for AED 150" } }
+  }
+}

@@ -1,0 +1,60 @@
+{
+  "schema": 1,
+  "version": "bank-1",
+  "description": "Where a bank starts from. Copied into the rule set of the tenant, who owns it from then on.",
+  "defaultEffect": "deny",
+  "rules": [
+    {
+      "id": "suggestions-off",
+      "description": "Product suggestions are off until the tenant takes this rule out.",
+      "when": { "field": "action.id", "op": "eq", "value": "servicing.next_best_action" },
+      "effect": "deny",
+      "reason": { "code": "suggestions_off" }
+    },
+    {
+      "id": "step-up",
+      "description": "Money that leaves, new beneficiaries and new contact details need a fresh proof of who is asking.",
+      "when": {
+        "field": "action.id",
+        "op": "in",
+        "value": ["payments.domestic_transfer", "payments.international_transfer", "payments.add_beneficiary", "servicing.update_contact"]
+      },
+      "effect": "step_up"
+    },
+    {
+      "id": "known-actions",
+      "when": {
+        "any": [
+          { "field": "action.id", "op": "starts_with", "value": "accounts." },
+          { "field": "action.id", "op": "starts_with", "value": "bank-knowledge." },
+          { "field": "action.id", "op": "starts_with", "value": "cards." },
+          { "field": "action.id", "op": "starts_with", "value": "financing." },
+          { "field": "action.id", "op": "starts_with", "value": "fraud-aml." },
+          { "field": "action.id", "op": "starts_with", "value": "onboarding." },
+          { "field": "action.id", "op": "starts_with", "value": "payments." },
+          { "field": "action.id", "op": "starts_with", "value": "servicing." },
+          { "field": "action.id", "op": "starts_with", "value": "sharia-knowledge." },
+          { "field": "action.id", "op": "starts_with", "value": "takaful-insurance." }
+        ]
+      },
+      "effect": "allow"
+    }
+  ],
+  "limits": [
+    {
+      "id": "payment-ceiling",
+      "kind": "ceiling",
+      "actions": ["payments.domestic_transfer", "payments.international_transfer", "payments.internal_transfer", "payments.pay_bill"],
+      "max": "50000"
+    },
+    {
+      "id": "payments-per-hour",
+      "kind": "velocity",
+      "actions": ["payments.domestic_transfer", "payments.international_transfer", "payments.pay_bill"],
+      "per": "customer",
+      "windowSeconds": 3600,
+      "maxCount": 5
+    },
+    { "id": "one-suggestion", "kind": "velocity", "actions": ["servicing.next_best_action"], "per": "session", "windowSeconds": 86400, "maxCount": 1 }
+  ]
+}

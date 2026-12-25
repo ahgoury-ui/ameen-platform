@@ -9,3 +9,4 @@ Work packages add task guides here for the behaviour they introduce.
 - [Policy](policy.md): rule sets, operators and fields, how a decision is reached, limits, versions, maker–checker approvals, break-glass.
 - [Model gateway](model-gateway.md): providers and routes, budgets, anonymisation, response cache, usage ledger, secret stores.
 - [Action gateway](action-gateway.md): the pipeline and its receipts, arguments, confirmation, bindings and connectors and how they are approved, mapping and masking, the outbound guard, token exchange.
+- [Packs](packs.md): the files of a pack, signing and keys, hooks, tenant overlays, evaluation sets.

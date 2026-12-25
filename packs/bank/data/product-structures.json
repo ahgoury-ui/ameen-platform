@@ -1,0 +1,56 @@
+{
+  "note": "Invented products. The words are explained in general; no authority is claimed for them.",
+  "products": [
+    {
+      "id": "auto",
+      "name": "Demo Auto Finance",
+      "match": ["\\b(auto|car) finance\\b", "\\bcar loan\\b"],
+      "structure": "murabaha",
+      "text": {
+        "en": "The bank buys the car and sells it to the customer at a price that is stated at the start.",
+        "ar": "يشتري البنك السيارة ويبيعها للعميل بسعر معلن منذ البداية."
+      }
+    },
+    {
+      "id": "home",
+      "name": "Demo Home Finance",
+      "match": ["\\b(home|house) finance\\b", "\\bijara\\b", "\\bmortgage\\b"],
+      "structure": "ijara",
+      "text": {
+        "en": "The bank buys the home and leases it to the customer, who becomes the owner at the end.",
+        "ar": "يشتري البنك المنزل ويؤجره للعميل الذي يصبح مالكه في النهاية."
+      }
+    },
+    {
+      "id": "personal",
+      "name": "Demo Personal Finance",
+      "match": ["\\bpersonal finance\\b", "\\bmurabaha\\b"],
+      "structure": "murabaha",
+      "text": { "en": "The bank sells goods to the customer at a stated price that is paid over time.", "ar": "يبيع البنك سلعاً للعميل بسعر معلن يُدفع على فترات." }
+    },
+    {
+      "id": "savings",
+      "name": "Goal Savings",
+      "match": ["\\bsavings?\\b", "\\bmudaraba\\b"],
+      "structure": "mudaraba",
+      "text": {
+        "en": "The customer provides money, the bank puts it to work, and both share the profit in a stated proportion.",
+        "ar": "يقدم العميل المال ويستثمره البنك ويتقاسمان الربح بنسبة معلنة."
+      }
+    },
+    {
+      "id": "deposit",
+      "name": "Demo Term Deposit",
+      "match": ["\\bwakala\\b", "\\bdeposit\\b"],
+      "structure": "wakala",
+      "text": { "en": "The bank acts as the agent of the customer and invests for an agreed fee.", "ar": "يعمل البنك وكيلاً عن العميل ويستثمر مقابل أجر متفق عليه." }
+    },
+    {
+      "id": "covered-card",
+      "name": "Demo Journey",
+      "match": ["\\b(covered|credit) card\\b", "\\bdemo journey\\b"],
+      "structure": "service fee",
+      "text": { "en": "A card with a fixed fee for the service and no interest on what is owed.", "ar": "بطاقة برسم ثابت مقابل الخدمة وبدون فائدة على المبلغ المستحق." }
+    }
+  ]
+}

@@ -1,0 +1,260 @@
+{
+  "actions": [
+    {
+      "id": "cards.list_cards",
+      "title": { "en": "My cards", "ar": "بطاقاتي" },
+      "description": "The cards of the customer, the numbers masked.",
+      "access": "read",
+      "riskTier": "low",
+      "minStrategyLevel": "L1",
+      "maxAutonomy": "L3",
+      "slots": [{ "name": "customerId", "type": "string", "required": true, "description": "The authenticated customer. Set by the gateway.", "bind": "customer.id" }],
+      "confirmation": "never",
+      "resultMasking": [{ "path": "/cards/*/cardNumber", "strategy": "partial", "keepLast": 4 }],
+      "dataClassification": "personal",
+      "idempotent": true,
+      "routing": { "patterns": ["list .{0,25}card", "my cards", "show .{0,25}card", "which cards", "what cards do i"], "weight": 4 },
+      "binding": { "target": { "kind": "fixture" } },
+      "ui": { "component": "card_control_panel", "version": 1 }
+    },
+    {
+      "id": "cards.card_details",
+      "title": { "en": "Card details", "ar": "تفاصيل البطاقة" },
+      "description": "Limit, state and expiry of a card, the number masked.",
+      "access": "read",
+      "riskTier": "low",
+      "minStrategyLevel": "L1",
+      "maxAutonomy": "L3",
+      "slots": [
+        { "name": "customerId", "type": "string", "required": true, "description": "The authenticated customer. Set by the gateway.", "bind": "customer.id" },
+        {
+          "name": "card",
+          "type": "string",
+          "required": false,
+          "description": "The card by its label or last four digits.",
+          "prompt": { "en": "Which card?", "ar": "أي بطاقة؟" }
+        }
+      ],
+      "confirmation": "never",
+      "resultMasking": [{ "path": "/cardNumber", "strategy": "partial", "keepLast": 4 }],
+      "dataClassification": "personal",
+      "idempotent": true,
+      "routing": { "patterns": ["card detail", "card info", "card expiry", "card number", "details of my card", "what is my card limit"], "weight": 4 },
+      "binding": { "target": { "kind": "fixture" } },
+      "ui": { "component": "card_control_panel", "version": 1 },
+      "slotHints": { "card": { "options": { "action": "cards.list_cards", "path": "/cards/*/label" } } }
+    },
+    {
+      "id": "cards.recommend_cards",
+      "title": { "en": "Which card suits", "ar": "البطاقة المناسبة" },
+      "description": "Cards of the bank for a purpose. General information, not advice.",
+      "access": "read",
+      "riskTier": "low",
+      "minStrategyLevel": "L0",
+      "maxAutonomy": "L3",
+      "slots": [],
+      "confirmation": "never",
+      "resultMasking": [],
+      "dataClassification": "public",
+      "idempotent": true,
+      "routing": {
+        "patterns": [
+          "recommend .{0,25}card",
+          "advise .{0,25}card",
+          "advice .{0,25}card",
+          "which card",
+          "best card",
+          "card for travel",
+          "travel .{0,25}card",
+          "card .{0,25}miles",
+          "suitable .{0,25}card"
+        ],
+        "weight": 5
+      },
+      "binding": { "target": { "kind": "fixture" } },
+      "ui": { "component": "recommendation_card", "version": 1 },
+      "plainFields": ["name"]
+    },
+    {
+      "id": "cards.freeze_card",
+      "title": { "en": "Freeze a card", "ar": "تجميد بطاقة" },
+      "description": "Stops new payments with a card until it is released.",
+      "access": "write",
+      "riskTier": "medium",
+      "minStrategyLevel": "L3",
+      "maxAutonomy": "L3",
+      "slots": [
+        { "name": "customerId", "type": "string", "required": true, "description": "The authenticated customer. Set by the gateway.", "bind": "customer.id" },
+        {
+          "name": "card",
+          "type": "string",
+          "required": true,
+          "description": "The card by its label or last four digits.",
+          "prompt": { "en": "Which card?", "ar": "أي بطاقة؟" }
+        }
+      ],
+      "confirmation": "always",
+      "resultMasking": [],
+      "dataClassification": "personal",
+      "idempotent": false,
+      "routing": { "patterns": ["freeze .{0,25}card", "\\bfreeze\\b", "block my card", "lock .{0,25}card"], "weight": 4 },
+      "binding": { "target": { "kind": "fixture" }, "approval": { "state": "approved" } },
+      "ui": { "component": "card_control_panel", "version": 1 },
+      "slotHints": { "card": { "options": { "action": "cards.list_cards", "path": "/cards/*/label" } } }
+    },
+    {
+      "id": "cards.unfreeze_card",
+      "title": { "en": "Release a card", "ar": "إلغاء تجميد بطاقة" },
+      "description": "Allows payments with a frozen card again.",
+      "access": "write",
+      "riskTier": "medium",
+      "minStrategyLevel": "L3",
+      "maxAutonomy": "L3",
+      "slots": [
+        { "name": "customerId", "type": "string", "required": true, "description": "The authenticated customer. Set by the gateway.", "bind": "customer.id" },
+        {
+          "name": "card",
+          "type": "string",
+          "required": true,
+          "description": "The card by its label or last four digits.",
+          "prompt": { "en": "Which card?", "ar": "أي بطاقة؟" }
+        }
+      ],
+      "confirmation": "always",
+      "resultMasking": [],
+      "dataClassification": "personal",
+      "idempotent": false,
+      "routing": { "patterns": ["unfreeze", "unblock .{0,25}card", "unlock .{0,25}card", "reactivate", "blocked card"], "weight": 5 },
+      "binding": { "target": { "kind": "fixture" }, "approval": { "state": "approved" } },
+      "ui": { "component": "card_control_panel", "version": 1 },
+      "slotHints": { "card": { "options": { "action": "cards.list_cards", "path": "/cards/*/label" } } }
+    },
+    {
+      "id": "cards.set_limit",
+      "title": { "en": "Set a card limit", "ar": "تحديد حد البطاقة" },
+      "description": "Changes how much can be spent with a card.",
+      "access": "write",
+      "riskTier": "medium",
+      "minStrategyLevel": "L3",
+      "maxAutonomy": "L3",
+      "slots": [
+        { "name": "customerId", "type": "string", "required": true, "description": "The authenticated customer. Set by the gateway.", "bind": "customer.id" },
+        {
+          "name": "card",
+          "type": "string",
+          "required": true,
+          "description": "The card by its label or last four digits.",
+          "prompt": { "en": "Which card?", "ar": "أي بطاقة؟" }
+        },
+        {
+          "name": "limit",
+          "type": "amount",
+          "required": true,
+          "description": "The new limit, in AED.",
+          "prompt": { "en": "What should the limit be, in AED?", "ar": "ما الحد المطلوب بالدرهم؟" },
+          "minimum": 0,
+          "maximum": 100000
+        }
+      ],
+      "confirmation": "always",
+      "resultMasking": [],
+      "dataClassification": "personal",
+      "idempotent": false,
+      "routing": { "patterns": ["card limit", "set .{0,25}limit", "change .{0,25}limit", "increase .{0,25}limit", "spending limit"], "weight": 4 },
+      "binding": { "target": { "kind": "fixture" }, "approval": { "state": "approved" } },
+      "ui": { "component": "card_control_panel", "version": 1 },
+      "slotHints": {
+        "card": { "options": { "action": "cards.list_cards", "path": "/cards/*/label" } },
+        "limit": { "patterns": [{ "pattern": "(?:aed ?)?(\\d{1,9}(?:\\.\\d{1,2})?)(?: ?aed)?" }] }
+      }
+    },
+    {
+      "id": "cards.activate_card",
+      "title": { "en": "Activate a card", "ar": "تفعيل بطاقة" },
+      "description": "Makes a new card usable.",
+      "access": "write",
+      "riskTier": "medium",
+      "minStrategyLevel": "L3",
+      "maxAutonomy": "L3",
+      "slots": [
+        { "name": "customerId", "type": "string", "required": true, "description": "The authenticated customer. Set by the gateway.", "bind": "customer.id" },
+        {
+          "name": "card",
+          "type": "string",
+          "required": true,
+          "description": "The card by its label or last four digits.",
+          "prompt": { "en": "Which card?", "ar": "أي بطاقة؟" }
+        }
+      ],
+      "confirmation": "always",
+      "resultMasking": [],
+      "dataClassification": "personal",
+      "idempotent": false,
+      "routing": { "patterns": ["activate .{0,25}card", "activate my new card", "enable .{0,25}card"], "weight": 4 },
+      "binding": { "target": { "kind": "fixture" }, "approval": { "state": "approved" } },
+      "ui": { "component": "card_control_panel", "version": 1 },
+      "slotHints": { "card": { "options": { "action": "cards.list_cards", "path": "/cards/*/label" } } }
+    },
+    {
+      "id": "cards.report_lost",
+      "title": { "en": "Report a lost card", "ar": "الإبلاغ عن بطاقة مفقودة" },
+      "description": "Blocks a lost or stolen card for good and orders another.",
+      "access": "write",
+      "riskTier": "high",
+      "minStrategyLevel": "L3",
+      "maxAutonomy": "L3",
+      "slots": [
+        { "name": "customerId", "type": "string", "required": true, "description": "The authenticated customer. Set by the gateway.", "bind": "customer.id" },
+        {
+          "name": "card",
+          "type": "string",
+          "required": true,
+          "description": "The card by its label or last four digits.",
+          "prompt": { "en": "Which card?", "ar": "أي بطاقة؟" }
+        }
+      ],
+      "confirmation": "always",
+      "resultMasking": [],
+      "dataClassification": "personal",
+      "idempotent": false,
+      "routing": { "patterns": ["lost card", "stolen", "report .{0,15}(lost|stolen).{0,15}card", "my card.{0,25}(lost|stolen)"], "weight": 5 },
+      "binding": { "target": { "kind": "fixture" }, "approval": { "state": "approved" } },
+      "ui": { "component": "fraud_report_card", "version": 1 },
+      "slotHints": { "card": { "options": { "action": "cards.list_cards", "path": "/cards/*/label" } } }
+    },
+    {
+      "id": "cards.dispute_txn",
+      "title": { "en": "Dispute a payment", "ar": "الاعتراض على عملية" },
+      "description": "Opens a dispute about a payment with a card.",
+      "access": "write",
+      "riskTier": "medium",
+      "minStrategyLevel": "L3",
+      "maxAutonomy": "L3",
+      "slots": [
+        { "name": "customerId", "type": "string", "required": true, "description": "The authenticated customer. Set by the gateway.", "bind": "customer.id" },
+        {
+          "name": "payment",
+          "type": "string",
+          "required": true,
+          "description": "Which payment: merchant, day or amount.",
+          "prompt": { "en": "Which payment is it about?", "ar": "ما العملية التي تعترض عليها؟" }
+        },
+        {
+          "name": "card",
+          "type": "string",
+          "required": false,
+          "description": "The card by its label or last four digits.",
+          "prompt": { "en": "Which card?", "ar": "أي بطاقة؟" }
+        }
+      ],
+      "confirmation": "always",
+      "resultMasking": [],
+      "dataClassification": "personal",
+      "idempotent": false,
+      "routing": { "patterns": ["dispute", "unauthori[sz]ed", "unauthorized transaction", "i did not (make|do) this", "charge .{0,25}(wrong|fraud)", "fraudulent"], "weight": 5 },
+      "binding": { "target": { "kind": "fixture" }, "approval": { "state": "approved" } },
+      "ui": { "component": "fraud_report_card", "version": 1 },
+      "slotHints": { "card": { "options": { "action": "cards.list_cards", "path": "/cards/*/label" } } }
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "fixtures": {
+    "payments.domestic_transfer": { "default": { "status": "done", "reference": "TF-1001", "state": "sent" } },
+    "payments.internal_transfer": { "default": { "status": "done", "reference": "TF-1002", "state": "done" } },
+    "payments.international_transfer": { "default": { "status": "done", "reference": "TF-1003", "state": "in review", "arrivesInDays": 2 } },
+    "payments.list_beneficiaries": {
+      "default": {
+        "beneficiaries": [
+          { "beneficiary": "Omar Sample", "iban": "XD00000000000000009001" },
+          { "beneficiary": "Layla Sample", "iban": "XD00000000000000009002" },
+          { "beneficiary": "Noor Sample", "iban": "XD00000000000000009003" }
+        ]
+      }
+    },
+    "payments.add_beneficiary": { "default": { "status": "done", "reference": "BN-1001", "state": "saved", "usableAfterHours": 24 } },
+    "payments.delete_beneficiary": { "default": { "status": "done", "reference": "BN-1002", "state": "removed" } },
+    "payments.list_billers": {
+      "default": { "currency": "AED", "billers": [{ "biller": "Demo Water", "due": 340, "dueOn": "2027-01-05" }, { "biller": "Demo Telecom", "due": 199, "dueOn": "2027-01-02" }] }
+    },
+    "payments.pay_bill": { "default": { "status": "done", "reference": "BL-1001", "state": "paid" } }
+  }
+}

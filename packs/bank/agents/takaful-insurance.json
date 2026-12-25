@@ -1,0 +1,15 @@
+{
+  "id": "takaful-insurance",
+  "displayName": { "en": "Takaful", "ar": "التكافل" },
+  "description": "Takaful plans and claims.",
+  "ceiling": "L2",
+  "routing": { "patterns": ["\\btakaful\\b", "\\bislamic insurance\\b", "\\bprotection plan\\b", "\\bcoverage\\b"], "weight": 4 },
+  "subAgents": [
+    {
+      "id": "takaful-insurance-specialist",
+      "displayName": { "en": "Takaful", "ar": "التكافل" },
+      "routing": { "patterns": ["\\btakaful\\b", "\\bislamic insurance\\b", "\\bprotection plan\\b", "\\bcoverage\\b"], "weight": 4 },
+      "actions": ["takaful-insurance.explain_takaful_plans", "takaful-insurance.takaful_claim_process"]
+    }
+  ]
+}

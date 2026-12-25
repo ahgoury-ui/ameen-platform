@@ -1,0 +1,192 @@
+{
+  "actions": [
+    {
+      "id": "orders.track_order",
+      "title": { "en": "Track order", "ar": "تتبع الطلب" },
+      "description": "Where the orders of the customer are.",
+      "access": "read",
+      "riskTier": "low",
+      "minStrategyLevel": "L1",
+      "maxAutonomy": "L3",
+      "slots": [
+        { "name": "customerId", "type": "string", "required": true, "description": "The authenticated customer. Set by the gateway.", "bind": "customer.id" },
+        {
+          "name": "order",
+          "type": "string",
+          "required": false,
+          "description": "The number of the order.",
+          "prompt": { "en": "Which order? Please give its number.", "ar": "أي طلب؟ يرجى ذكر رقمه." },
+          "pattern": "^[A-Za-z0-9-]{3,24}$"
+        }
+      ],
+      "confirmation": "never",
+      "resultMasking": [],
+      "dataClassification": "personal",
+      "idempotent": true,
+      "routing": { "patterns": ["track", "tracking", "where is my (order|delivery|package)", "order status", "status of my order", "shipment"], "weight": 4 },
+      "binding": { "target": { "kind": "fixture" } },
+      "ui": { "component": "info_card", "version": 1 },
+      "slotHints": { "order": { "patterns": [{ "pattern": "\\b(ds-\\d{4,8})\\b" }] } }
+    },
+    {
+      "id": "orders.get_invoice",
+      "title": { "en": "Invoice or receipt", "ar": "الفاتورة أو الإيصال" },
+      "description": "The invoice of an order, with the card it was paid with masked.",
+      "access": "read",
+      "riskTier": "low",
+      "minStrategyLevel": "L1",
+      "maxAutonomy": "L3",
+      "slots": [
+        { "name": "customerId", "type": "string", "required": true, "description": "The authenticated customer. Set by the gateway.", "bind": "customer.id" },
+        {
+          "name": "order",
+          "type": "string",
+          "required": true,
+          "description": "The number of the order.",
+          "prompt": { "en": "Which order? Please give its number.", "ar": "أي طلب؟ يرجى ذكر رقمه." },
+          "pattern": "^[A-Za-z0-9-]{3,24}$"
+        }
+      ],
+      "confirmation": "never",
+      "resultMasking": [{ "path": "/paidWith/cardNumber", "strategy": "partial", "keepLast": 4 }],
+      "dataClassification": "personal",
+      "idempotent": true,
+      "routing": { "patterns": ["invoice", "receipt", "bill for my order"], "weight": 4 },
+      "binding": { "target": { "kind": "fixture" } },
+      "ui": { "component": "info_card", "version": 1 },
+      "slotHints": { "order": { "patterns": [{ "pattern": "\\b(ds-\\d{4,8})\\b" }], "options": { "action": "orders.track_order", "path": "/orders/*/order" } } }
+    },
+    {
+      "id": "orders.cancel_order",
+      "title": { "en": "Cancel order", "ar": "إلغاء الطلب" },
+      "description": "Cancels an order or a booking that has not been sent or started.",
+      "access": "write",
+      "riskTier": "high",
+      "minStrategyLevel": "L3",
+      "maxAutonomy": "L3",
+      "slots": [
+        { "name": "customerId", "type": "string", "required": true, "description": "The authenticated customer. Set by the gateway.", "bind": "customer.id" },
+        {
+          "name": "order",
+          "type": "string",
+          "required": true,
+          "description": "The number of the order.",
+          "prompt": { "en": "Which order? Please give its number.", "ar": "أي طلب؟ يرجى ذكر رقمه." },
+          "pattern": "^[A-Za-z0-9-]{3,24}$"
+        }
+      ],
+      "confirmation": "always",
+      "resultMasking": [],
+      "dataClassification": "personal",
+      "idempotent": false,
+      "routing": { "patterns": ["cancel (my )?(order|booking|appointment)", "cancel"], "weight": 4 },
+      "binding": { "target": { "kind": "fixture" }, "approval": { "state": "approved" } },
+      "ui": { "component": "confirmation", "version": 1 },
+      "slotHints": { "order": { "patterns": [{ "pattern": "\\b(ds-\\d{4,8})\\b" }], "options": { "action": "orders.track_order", "path": "/orders/*/order" } } }
+    },
+    {
+      "id": "orders.change_delivery_address",
+      "title": { "en": "Change delivery address", "ar": "تغيير عنوان التوصيل" },
+      "description": "Sends an order that is still on its way to another address.",
+      "access": "write",
+      "riskTier": "high",
+      "minStrategyLevel": "L3",
+      "maxAutonomy": "L3",
+      "slots": [
+        { "name": "customerId", "type": "string", "required": true, "description": "The authenticated customer. Set by the gateway.", "bind": "customer.id" },
+        {
+          "name": "order",
+          "type": "string",
+          "required": true,
+          "description": "The number of the order.",
+          "prompt": { "en": "Which order? Please give its number.", "ar": "أي طلب؟ يرجى ذكر رقمه." },
+          "pattern": "^[A-Za-z0-9-]{3,24}$"
+        },
+        {
+          "name": "newAddress",
+          "type": "string",
+          "required": true,
+          "description": "The new address.",
+          "prompt": { "en": "What is the new delivery address?", "ar": "ما عنوان التوصيل الجديد؟" },
+          "classification": "personal"
+        }
+      ],
+      "confirmation": "always",
+      "resultMasking": [],
+      "dataClassification": "personal",
+      "idempotent": false,
+      "routing": { "patterns": ["change (the |my )?(delivery )?address", "deliver to a different", "new address"], "weight": 4 },
+      "binding": { "target": { "kind": "fixture" }, "approval": { "state": "approved" } },
+      "ui": { "component": "confirmation", "version": 1 },
+      "personalFields": ["newAddress"],
+      "slotHints": { "order": { "patterns": [{ "pattern": "\\b(ds-\\d{4,8})\\b" }], "options": { "action": "orders.track_order", "path": "/orders/*/order" } } }
+    },
+    {
+      "id": "orders.reschedule_booking",
+      "title": { "en": "Move a booking", "ar": "تغيير موعد الحجز" },
+      "description": "Moves a booked appointment to another day.",
+      "access": "write",
+      "riskTier": "medium",
+      "minStrategyLevel": "L3",
+      "maxAutonomy": "L3",
+      "slots": [
+        { "name": "customerId", "type": "string", "required": true, "description": "The authenticated customer. Set by the gateway.", "bind": "customer.id" },
+        {
+          "name": "booking",
+          "type": "string",
+          "required": true,
+          "description": "The number of the booking.",
+          "prompt": { "en": "Which booking? Please give its number.", "ar": "أي حجز؟ يرجى ذكر رقمه." },
+          "pattern": "^[A-Za-z0-9-]{3,24}$"
+        },
+        { "name": "newDate", "type": "date", "required": true, "description": "The new day.", "prompt": { "en": "Which day suits you?", "ar": "أي يوم يناسبك؟" } }
+      ],
+      "confirmation": "always",
+      "resultMasking": [],
+      "dataClassification": "personal",
+      "idempotent": false,
+      "routing": { "patterns": ["reschedule", "move my (booking|appointment)", "another (day|time|slot)"], "weight": 4 },
+      "binding": { "target": { "kind": "fixture" }, "approval": { "state": "approved" } },
+      "ui": { "component": "confirmation", "version": 1 }
+    },
+    {
+      "id": "orders.request_return",
+      "title": { "en": "Return or refund", "ar": "إرجاع أو استرداد" },
+      "description": "Opens a return for an item that was delivered.",
+      "access": "write",
+      "riskTier": "medium",
+      "minStrategyLevel": "L3",
+      "maxAutonomy": "L3",
+      "slots": [
+        { "name": "customerId", "type": "string", "required": true, "description": "The authenticated customer. Set by the gateway.", "bind": "customer.id" },
+        {
+          "name": "order",
+          "type": "string",
+          "required": true,
+          "description": "The number of the order.",
+          "prompt": { "en": "Which order? Please give its number.", "ar": "أي طلب؟ يرجى ذكر رقمه." },
+          "pattern": "^[A-Za-z0-9-]{3,24}$"
+        },
+        {
+          "name": "reason",
+          "type": "enum",
+          "required": true,
+          "description": "Why it comes back.",
+          "prompt": { "en": "What is the reason: damaged, wrong item, not needed or other?", "ar": "ما السبب: تالف أم منتج خاطئ أم غير مطلوب أم سبب آخر؟" },
+          "values": ["damaged", "wrong_item", "not_needed", "other"]
+        }
+      ],
+      "confirmation": "always",
+      "resultMasking": [],
+      "dataClassification": "personal",
+      "idempotent": false,
+      "routing": { "patterns": ["return", "refund", "send (it )?back", "exchange"], "weight": 4 },
+      "binding": { "target": { "kind": "fixture" }, "approval": { "state": "approved" } },
+      "ui": { "component": "confirmation", "version": 1 },
+      "slotHints": {
+        "order": { "patterns": [{ "pattern": "\\b(ds-\\d{4,8})\\b" }], "options": { "action": "orders.track_order", "path": "/orders/*/order" } },
+        "reason": { "patterns": [{ "pattern": "damaged|broken", "value": "damaged" }, { "pattern": "wrong", "value": "wrong_item" }] }
+      }
+    }
+  ]
+}

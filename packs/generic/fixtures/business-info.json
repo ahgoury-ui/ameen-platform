@@ -1,0 +1,13 @@
+{
+  "fixtures": {
+    "business-info.get_opening_hours": { "default": { "days": [{ "day": "Saturday to Thursday", "open": "09:00", "close": "21:00" }, { "day": "Friday", "open": "14:00", "close": "21:00" }] } },
+    "business-info.get_location": { "default": { "place": "Unit 4, Sample Street, Harbour City", "parking": "Free for two hours behind the building" } },
+    "business-info.get_contact": { "default": { "shopPhone": "+00 000 000 100", "shopEmail": "hello@demo-shop.example", "hours": "Every day 09:00 to 21:00" } },
+    "business-info.get_about": {
+      "default": {
+        "about": "Demo Shop sells household goods and repairs small appliances. It is an invented business for demonstrations.",
+        "services": ["Delivery", "Repairs by appointment", "Gift wrapping"]
+      }
+    }
+  }
+}

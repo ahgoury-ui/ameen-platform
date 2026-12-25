@@ -1,0 +1,7 @@
+{
+  "fixtures": {
+    "support.log_complaint": { "default": { "status": "open", "reference": "CP-1001", "answerBy": "2026-12-29" } },
+    "support.request_human_agent": { "default": { "status": "queued", "queue": "service", "waitMinutes": 4 } },
+    "support.submit_feedback": { "default": { "status": "received" } }
+  }
+}

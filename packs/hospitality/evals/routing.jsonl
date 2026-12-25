@@ -1,0 +1,21 @@
+{"id":"hosp-001","query":"do you have a room available on 12 October for two nights","expect":{"agent":"reservations","subAgent":"availability-agent","action":"reservations.check_availability"},"tags":["hospitality"]}
+{"id":"hosp-002","query":"how much is a sea view room per night","expect":{"agent":"reservations","subAgent":"availability-agent","action":"reservations.quote_rate"},"tags":["hospitality"]}
+{"id":"hosp-003","query":"I would like to book a deluxe room","expect":{"agent":"reservations","subAgent":"booking-agent","action":"reservations.create_booking"},"tags":["hospitality","write_high"]}
+{"id":"hosp-004","query":"cancel my reservation please","expect":{"agent":"reservations","subAgent":"booking-agent","action":"reservations.cancel_booking"},"tags":["hospitality","write_high"]}
+{"id":"hosp-005","query":"what time is check-in","expect":{"agent":"reservations","subAgent":"stay-info-agent","action":"reservations.checkin_checkout_times"},"tags":["hospitality"]}
+{"id":"hosp-006","query":"can I get some extra towels and a pillow","expect":{"agent":"guest-services","subAgent":"housekeeping-agent","action":"guest-services.request_amenity"},"tags":["hospitality"]}
+{"id":"hosp-007","query":"the air con in my room is not working","expect":{"agent":"guest-services","subAgent":"maintenance-agent","action":"guest-services.report_fault"},"tags":["hospitality"]}
+{"id":"hosp-008","query":"what is the wifi password","expect":{"agent":"guest-services","subAgent":"maintenance-agent","action":"guest-services.wifi_help"},"tags":["hospitality"]}
+{"id":"hosp-009","query":"I need a taxi to the airport tomorrow morning","expect":{"agent":"guest-services","subAgent":"concierge-agent","action":"guest-services.book_airport_transfer"},"tags":["hospitality","write_high"]}
+{"id":"hosp-010","query":"what time is breakfast served","expect":{"agent":"dining","subAgent":"menu-agent","action":"dining.get_restaurant_hours"},"tags":["hospitality"]}
+{"id":"hosp-011","query":"is the food halal and do you have vegan options","expect":{"agent":"dining","subAgent":"menu-agent","action":"dining.dietary_info"},"tags":["hospitality"]}
+{"id":"hosp-012","query":"I want to order room service","expect":{"agent":"dining","subAgent":"order-agent","action":"dining.order_room_service"},"tags":["hospitality","write_high"]}
+{"id":"hosp-013","query":"show me my bill so far","expect":{"agent":"billing","subAgent":"folio-agent","action":"billing.get_folio"},"tags":["hospitality"]}
+{"id":"hosp-014","query":"why was I charged a city tax","expect":{"agent":"billing","subAgent":"folio-agent","action":"billing.explain_charge"},"tags":["hospitality"]}
+{"id":"hosp-015","query":"how many points do I have","expect":{"agent":"loyalty","subAgent":"points-agent","action":"loyalty.get_points_balance"},"tags":["hospitality"]}
+{"id":"hosp-016","query":"I want to redeem points for a free night","expect":{"agent":"loyalty","subAgent":"redemption-agent","action":"loyalty.redeem_points"},"tags":["hospitality","write_high"]}
+{"id":"hosp-017","query":"what time does the pool open","expect":{"agent":"hotel-knowledge","subAgent":"facilities-agent","action":"hotel-knowledge.get_facilities"},"tags":["hospitality"]}
+{"id":"hosp-018","query":"are pets allowed","expect":{"agent":"hotel-knowledge","subAgent":"policies-agent","action":"hotel-knowledge.get_policies"},"tags":["hospitality"]}
+{"id":"hosp-019","query":"the room next door is very noisy, I want to complain","expect":{"agent":"guest-relations","subAgent":"complaints-agent","action":"guest-relations.log_complaint"},"tags":["hospitality"]}
+{"id":"hosp-020","query":"I want to speak to a manager","expect":{"agent":"guest-relations","subAgent":"complaints-agent","action":"guest-relations.request_duty_manager"},"tags":["hospitality","handoff"]}
+{"id":"hosp-021","query":"I left my watch in the room yesterday","expect":{"agent":"guest-relations","subAgent":"feedback-agent","action":"guest-relations.report_lost_property"},"tags":["hospitality"]}

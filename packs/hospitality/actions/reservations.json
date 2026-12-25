@@ -1,0 +1,332 @@
+{
+  "actions": [
+    {
+      "id": "reservations.check_availability",
+      "title": { "en": "Check availability", "ar": "التحقق من التوفر" },
+      "description": "Which rooms are free for the days of the stay.",
+      "access": "read",
+      "riskTier": "low",
+      "minStrategyLevel": "L0",
+      "maxAutonomy": "L3",
+      "slots": [
+        {
+          "name": "arriveOn",
+          "type": "date",
+          "required": true,
+          "description": "Day of arrival.",
+          "prompt": { "en": "On which day do you arrive?", "ar": "ما تاريخ الوصول؟" }
+        },
+        {
+          "name": "nights",
+          "type": "integer",
+          "required": true,
+          "description": "Number of nights.",
+          "prompt": { "en": "For how many nights?", "ar": "لكم ليلة؟" },
+          "minimum": 1,
+          "maximum": 60
+        },
+        {
+          "name": "guests",
+          "type": "integer",
+          "required": false,
+          "description": "Number of guests.",
+          "prompt": { "en": "For how many guests?", "ar": "لكم ضيفاً؟" },
+          "minimum": 1,
+          "maximum": 12
+        }
+      ],
+      "confirmation": "never",
+      "resultMasking": [],
+      "dataClassification": "public",
+      "idempotent": true,
+      "routing": { "patterns": ["availab", "do you have .{0,25}room", "any rooms?", "free rooms?"], "weight": 4 },
+      "binding": { "target": { "kind": "fixture" } },
+      "ui": { "component": "offers_showcase", "version": 1 },
+      "slotHints": {
+        "nights": { "patterns": [{ "pattern": "\\b(\\d{1,2}) nights?\\b" }, { "pattern": "\\bone night\\b", "value": "1" }, { "pattern": "\\btwo nights\\b", "value": "2" }] }
+      }
+    },
+    {
+      "id": "reservations.quote_rate",
+      "title": { "en": "Price of a stay", "ar": "سعر الإقامة" },
+      "description": "What a room costs, taxes included.",
+      "access": "read",
+      "riskTier": "low",
+      "minStrategyLevel": "L0",
+      "maxAutonomy": "L3",
+      "slots": [
+        {
+          "name": "roomType",
+          "type": "enum",
+          "required": false,
+          "description": "The type of room.",
+          "prompt": { "en": "Which room: classic, garden, sea view or family suite?", "ar": "أي غرفة: كلاسيكية أم مطلة على الحديقة أم على البحر أم جناح عائلي؟" },
+          "values": ["classic", "garden", "sea_view", "family_suite"]
+        },
+        {
+          "name": "arriveOn",
+          "type": "date",
+          "required": false,
+          "description": "Day of arrival.",
+          "prompt": { "en": "On which day do you arrive?", "ar": "ما تاريخ الوصول؟" }
+        },
+        {
+          "name": "nights",
+          "type": "integer",
+          "required": false,
+          "description": "Number of nights.",
+          "prompt": { "en": "For how many nights?", "ar": "لكم ليلة؟" },
+          "minimum": 1,
+          "maximum": 60
+        }
+      ],
+      "confirmation": "never",
+      "resultMasking": [],
+      "dataClassification": "public",
+      "idempotent": true,
+      "routing": { "patterns": ["how much", "rate", "price", "cost .{0,25}(night|room|suite)"], "weight": 4 },
+      "binding": { "target": { "kind": "fixture" } },
+      "ui": { "component": "info_card", "version": 1 },
+      "slotHints": {
+        "roomType": {
+          "patterns": [
+            { "pattern": "sea ?view", "value": "sea_view" },
+            { "pattern": "garden", "value": "garden" },
+            { "pattern": "family|suite", "value": "family_suite" },
+            { "pattern": "classic|standard", "value": "classic" }
+          ]
+        },
+        "nights": { "patterns": [{ "pattern": "\\b(\\d{1,2}) nights?\\b" }, { "pattern": "\\bone night\\b", "value": "1" }, { "pattern": "\\btwo nights\\b", "value": "2" }] }
+      }
+    },
+    {
+      "id": "reservations.list_room_types",
+      "title": { "en": "Room types", "ar": "أنواع الغرف" },
+      "description": "The rooms of the hotel.",
+      "access": "read",
+      "riskTier": "low",
+      "minStrategyLevel": "L0",
+      "maxAutonomy": "L3",
+      "slots": [],
+      "confirmation": "never",
+      "resultMasking": [],
+      "dataClassification": "public",
+      "idempotent": true,
+      "routing": { "patterns": ["room types?", "what rooms", "kinds? of rooms?", "suites?"], "weight": 4 },
+      "binding": { "target": { "kind": "fixture" } },
+      "ui": { "component": "recommendation_card", "version": 1 },
+      "plainFields": ["name"]
+    },
+    {
+      "id": "reservations.create_booking",
+      "title": { "en": "Book a room", "ar": "حجز غرفة" },
+      "description": "Books a room for the guest.",
+      "access": "write",
+      "riskTier": "high",
+      "minStrategyLevel": "L3",
+      "maxAutonomy": "L3",
+      "slots": [
+        { "name": "customerId", "type": "string", "required": true, "description": "The authenticated customer. Set by the gateway.", "bind": "customer.id" },
+        {
+          "name": "roomType",
+          "type": "enum",
+          "required": true,
+          "description": "The type of room.",
+          "prompt": { "en": "Which room: classic, garden, sea view or family suite?", "ar": "أي غرفة: كلاسيكية أم مطلة على الحديقة أم على البحر أم جناح عائلي؟" },
+          "values": ["classic", "garden", "sea_view", "family_suite"]
+        },
+        {
+          "name": "arriveOn",
+          "type": "date",
+          "required": true,
+          "description": "Day of arrival.",
+          "prompt": { "en": "On which day do you arrive?", "ar": "ما تاريخ الوصول؟" }
+        },
+        {
+          "name": "nights",
+          "type": "integer",
+          "required": true,
+          "description": "Number of nights.",
+          "prompt": { "en": "For how many nights?", "ar": "لكم ليلة؟" },
+          "minimum": 1,
+          "maximum": 60
+        },
+        {
+          "name": "guests",
+          "type": "integer",
+          "required": false,
+          "description": "Number of guests.",
+          "prompt": { "en": "For how many guests?", "ar": "لكم ضيفاً؟" },
+          "minimum": 1,
+          "maximum": 12
+        }
+      ],
+      "confirmation": "always",
+      "resultMasking": [],
+      "dataClassification": "personal",
+      "idempotent": false,
+      "routing": { "patterns": ["\\bbook\\b", "make .{0,25}reserv", "reserve .{0,25}room", "i('d| would) like to (book|reserve)"], "weight": 4 },
+      "binding": { "target": { "kind": "fixture" }, "approval": { "state": "approved" } },
+      "ui": { "component": "confirmation", "version": 1 },
+      "slotHints": {
+        "roomType": {
+          "patterns": [
+            { "pattern": "sea ?view", "value": "sea_view" },
+            { "pattern": "garden", "value": "garden" },
+            { "pattern": "family|suite", "value": "family_suite" },
+            { "pattern": "classic|standard", "value": "classic" }
+          ]
+        },
+        "nights": { "patterns": [{ "pattern": "\\b(\\d{1,2}) nights?\\b" }, { "pattern": "\\bone night\\b", "value": "1" }, { "pattern": "\\btwo nights\\b", "value": "2" }] }
+      }
+    },
+    {
+      "id": "reservations.modify_booking",
+      "title": { "en": "Change a booking", "ar": "تعديل الحجز" },
+      "description": "Changes the days or adds nights.",
+      "access": "write",
+      "riskTier": "medium",
+      "minStrategyLevel": "L3",
+      "maxAutonomy": "L3",
+      "slots": [
+        { "name": "customerId", "type": "string", "required": true, "description": "The authenticated customer. Set by the gateway.", "bind": "customer.id" },
+        {
+          "name": "booking",
+          "type": "string",
+          "required": true,
+          "description": "The number of the booking.",
+          "prompt": { "en": "Which booking? Please give its number.", "ar": "أي حجز؟ يرجى ذكر رقمه." },
+          "pattern": "^[A-Za-z0-9-]{3,24}$"
+        },
+        {
+          "name": "arriveOn",
+          "type": "date",
+          "required": false,
+          "description": "Day of arrival.",
+          "prompt": { "en": "On which day do you arrive?", "ar": "ما تاريخ الوصول؟" }
+        },
+        {
+          "name": "nights",
+          "type": "integer",
+          "required": false,
+          "description": "Number of nights.",
+          "prompt": { "en": "For how many nights?", "ar": "لكم ليلة؟" },
+          "minimum": 1,
+          "maximum": 60
+        }
+      ],
+      "confirmation": "always",
+      "resultMasking": [],
+      "dataClassification": "personal",
+      "idempotent": false,
+      "routing": { "patterns": ["change .{0,25}(booking|reservation|dates?)", "extend .{0,25}stay", "add .{0,25}night", "move .{0,25}(booking|reservation)"], "weight": 4 },
+      "binding": { "target": { "kind": "fixture" }, "approval": { "state": "approved" } },
+      "ui": { "component": "confirmation", "version": 1 },
+      "slotHints": {
+        "booking": { "patterns": [{ "pattern": "\\b(dh-\\d{4,8})\\b" }], "options": { "action": "reservations.list_my_stays", "path": "/stays/*/booking" } },
+        "nights": { "patterns": [{ "pattern": "\\b(\\d{1,2}) nights?\\b" }, { "pattern": "\\bone night\\b", "value": "1" }, { "pattern": "\\btwo nights\\b", "value": "2" }] }
+      }
+    },
+    {
+      "id": "reservations.cancel_booking",
+      "title": { "en": "Cancel a booking", "ar": "إلغاء الحجز" },
+      "description": "Cancels a booking under its terms.",
+      "access": "write",
+      "riskTier": "high",
+      "minStrategyLevel": "L3",
+      "maxAutonomy": "L3",
+      "slots": [
+        { "name": "customerId", "type": "string", "required": true, "description": "The authenticated customer. Set by the gateway.", "bind": "customer.id" },
+        {
+          "name": "booking",
+          "type": "string",
+          "required": true,
+          "description": "The number of the booking.",
+          "prompt": { "en": "Which booking? Please give its number.", "ar": "أي حجز؟ يرجى ذكر رقمه." },
+          "pattern": "^[A-Za-z0-9-]{3,24}$"
+        }
+      ],
+      "confirmation": "always",
+      "resultMasking": [],
+      "dataClassification": "personal",
+      "idempotent": false,
+      "routing": { "patterns": ["cancel"], "weight": 4 },
+      "binding": { "target": { "kind": "fixture" }, "approval": { "state": "approved" } },
+      "ui": { "component": "confirmation", "version": 1 },
+      "slotHints": { "booking": { "patterns": [{ "pattern": "\\b(dh-\\d{4,8})\\b" }], "options": { "action": "reservations.list_my_stays", "path": "/stays/*/booking" } } }
+    },
+    {
+      "id": "reservations.get_booking",
+      "title": { "en": "My booking", "ar": "حجزي" },
+      "description": "The details of a booking.",
+      "access": "read",
+      "riskTier": "low",
+      "minStrategyLevel": "L1",
+      "maxAutonomy": "L3",
+      "slots": [
+        { "name": "customerId", "type": "string", "required": true, "description": "The authenticated customer. Set by the gateway.", "bind": "customer.id" },
+        {
+          "name": "booking",
+          "type": "string",
+          "required": false,
+          "description": "The number of the booking.",
+          "prompt": { "en": "Which booking? Please give its number.", "ar": "أي حجز؟ يرجى ذكر رقمه." },
+          "pattern": "^[A-Za-z0-9-]{3,24}$"
+        }
+      ],
+      "confirmation": "never",
+      "resultMasking": [],
+      "dataClassification": "personal",
+      "idempotent": true,
+      "routing": { "patterns": ["my (booking|reservation)", "confirmation (number|code)", "booking details"], "weight": 4 },
+      "binding": { "target": { "kind": "fixture" } },
+      "ui": { "component": "info_card", "version": 1 },
+      "slotHints": { "booking": { "patterns": [{ "pattern": "\\b(dh-\\d{4,8})\\b" }], "options": { "action": "reservations.list_my_stays", "path": "/stays/*/booking" } } }
+    },
+    {
+      "id": "reservations.list_my_stays",
+      "title": { "en": "My stays", "ar": "إقاماتي" },
+      "description": "Stays to come and past ones.",
+      "access": "read",
+      "riskTier": "low",
+      "minStrategyLevel": "L1",
+      "maxAutonomy": "L3",
+      "slots": [{ "name": "customerId", "type": "string", "required": true, "description": "The authenticated customer. Set by the gateway.", "bind": "customer.id" }],
+      "confirmation": "never",
+      "resultMasking": [],
+      "dataClassification": "personal",
+      "idempotent": true,
+      "routing": { "patterns": ["my stays?", "upcoming (stays?|bookings?|reservations?)", "past stays?"], "weight": 4 },
+      "binding": { "target": { "kind": "fixture" } },
+      "ui": { "component": "transactions_list", "version": 1 }
+    },
+    {
+      "id": "reservations.checkin_checkout_times",
+      "title": { "en": "Check-in and checkout times", "ar": "أوقات الوصول والمغادرة" },
+      "description": "When a room is ready and when it must be left.",
+      "access": "read",
+      "riskTier": "low",
+      "minStrategyLevel": "L0",
+      "maxAutonomy": "L3",
+      "slots": [],
+      "confirmation": "never",
+      "resultMasking": [],
+      "dataClassification": "public",
+      "idempotent": true,
+      "routing": {
+        "patterns": [
+          "check[- ]?in time",
+          "what time .{0,25}check[- ]?(in|out)",
+          "check[- ]?(in|out) (is|at|from|until|by)",
+          "check[- ]?out time",
+          "when (can|do) i check",
+          "early check[- ]?in",
+          "late check[- ]?out"
+        ],
+        "weight": 4
+      },
+      "binding": { "target": { "kind": "fixture" } },
+      "ui": { "component": "info_card", "version": 1 }
+    }
+  ]
+}

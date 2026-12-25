@@ -1,0 +1,71 @@
+{
+  "rules": [
+    {
+      "id": "person",
+      "reason": "A person was asked for. Nothing comes before that.",
+      "all": ["\\b(speak|talk) (to|with) (someone|somebody|a person|a human|an agent|staff|a manager|the manager)\\b"],
+      "agent": "support",
+      "subAgent": "complaints-agent",
+      "action": "support.request_human_agent",
+      "locked": true
+    },
+    {
+      "id": "person-ar",
+      "reason": "A person was asked for, in Arabic.",
+      "all": ["(التحدث|اتكلم|أتكلم|التكلم) (مع|إلى) (موظف|شخص|المدير|مدير)"],
+      "agent": "support",
+      "subAgent": "complaints-agent",
+      "action": "support.request_human_agent",
+      "locked": true
+    },
+    {
+      "id": "data-rights",
+      "reason": "A question about the customer's own data is a request with a term, not an answer in the chat.",
+      "all": ["\\b(what|which|copy of|delete|erase|correct) (data|my data|my personal data|information do you hold)\\b"],
+      "agent": "account",
+      "subAgent": "access-agent",
+      "action": "account.raise_data_request",
+      "locked": true
+    },
+    {
+      "id": "complaint",
+      "reason": "A complaint is a complaint, whatever it is about.",
+      "all": ["\\bcomplain(t|ts)?\\b"],
+      "agent": "support",
+      "subAgent": "complaints-agent",
+      "action": "support.log_complaint"
+    },
+    {
+      "id": "delivery-address",
+      "reason": "The address of a delivery, not of the shop.",
+      "all": ["\\b(change|new|different)\\b", "\\bdelivery address\\b"],
+      "agent": "orders",
+      "subAgent": "order-changes-agent",
+      "action": "orders.change_delivery_address"
+    },
+    {
+      "id": "invoice",
+      "reason": "An invoice that names an order.",
+      "all": ["\\b(invoice|receipt)\\b"],
+      "agent": "orders",
+      "subAgent": "order-status-agent",
+      "action": "orders.get_invoice"
+    },
+    {
+      "id": "close-account",
+      "reason": "Closing an account is not a question about closing time.",
+      "all": ["\\b(close|delete)\\b", "\\baccount\\b"],
+      "agent": "account",
+      "subAgent": "access-agent",
+      "action": "account.close_account"
+    },
+    {
+      "id": "contact-change",
+      "reason": "A changed phone number is not a question about the shop's number.",
+      "all": ["\\b(update|change|new)\\b", "\\b(phone|email|mobile|contact)\\b"],
+      "agent": "account",
+      "subAgent": "profile-agent",
+      "action": "account.update_contact_details"
+    }
+  ]
+}

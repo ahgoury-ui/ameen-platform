@@ -1,0 +1,163 @@
+{
+  "actions": [
+    {
+      "id": "guest-services.request_amenity",
+      "title": { "en": "Request an amenity", "ar": "طلب مستلزمات للغرفة" },
+      "description": "Brings towels, pillows and the like to the room.",
+      "access": "write",
+      "riskTier": "low",
+      "minStrategyLevel": "L3",
+      "maxAutonomy": "L3",
+      "slots": [
+        { "name": "customerId", "type": "string", "required": true, "description": "The authenticated customer. Set by the gateway.", "bind": "customer.id" },
+        { "name": "items", "type": "string", "required": true, "description": "What and how many.", "prompt": { "en": "What can we bring you?", "ar": "ماذا نحضر لك؟" } }
+      ],
+      "confirmation": "policy",
+      "resultMasking": [],
+      "dataClassification": "personal",
+      "idempotent": false,
+      "routing": { "patterns": ["towel", "pillow", "blanket", "toiletr", "amenit", "extra .{0,25}(towel|pillow)", "need (more|extra|some)"], "weight": 4 },
+      "binding": { "target": { "kind": "fixture" }, "approval": { "state": "approved" } },
+      "ui": { "component": "confirmation", "version": 1 }
+    },
+    {
+      "id": "guest-services.request_housekeeping",
+      "title": { "en": "Request housekeeping", "ar": "طلب تنظيف الغرفة" },
+      "description": "Has the room cleaned or laundry collected.",
+      "access": "write",
+      "riskTier": "low",
+      "minStrategyLevel": "L3",
+      "maxAutonomy": "L3",
+      "slots": [{ "name": "customerId", "type": "string", "required": true, "description": "The authenticated customer. Set by the gateway.", "bind": "customer.id" }],
+      "confirmation": "policy",
+      "resultMasking": [],
+      "dataClassification": "personal",
+      "idempotent": false,
+      "routing": { "patterns": ["housekeep", "clean my room", "make up .{0,25}room", "turn ?down", "laundry", "iron"], "weight": 4 },
+      "binding": { "target": { "kind": "fixture" }, "approval": { "state": "approved" } },
+      "ui": { "component": "confirmation", "version": 1 }
+    },
+    {
+      "id": "guest-services.report_fault",
+      "title": { "en": "Report a fault", "ar": "الإبلاغ عن عطل" },
+      "description": "Tells maintenance about something that does not work.",
+      "access": "write",
+      "riskTier": "low",
+      "minStrategyLevel": "L3",
+      "maxAutonomy": "L3",
+      "slots": [
+        { "name": "customerId", "type": "string", "required": true, "description": "The authenticated customer. Set by the gateway.", "bind": "customer.id" },
+        {
+          "name": "fault",
+          "type": "string",
+          "required": true,
+          "description": "What does not work.",
+          "prompt": { "en": "What is not working?", "ar": "ما الذي لا يعمل؟" }
+        }
+      ],
+      "confirmation": "policy",
+      "resultMasking": [],
+      "dataClassification": "personal",
+      "idempotent": false,
+      "routing": { "patterns": ["broken", "not working", "doesn'?t work", "fix", "leak", "air ?con", "a/c", "maintenance", "\\btv\\b", "remote"], "weight": 4 },
+      "binding": { "target": { "kind": "fixture" }, "approval": { "state": "approved" } },
+      "ui": { "component": "confirmation", "version": 1 }
+    },
+    {
+      "id": "guest-services.wifi_help",
+      "title": { "en": "Wi-Fi help", "ar": "المساعدة في الواي فاي" },
+      "description": "How to connect. The key itself is on the key card and is never given here.",
+      "access": "read",
+      "riskTier": "low",
+      "minStrategyLevel": "L0",
+      "maxAutonomy": "L3",
+      "slots": [],
+      "confirmation": "never",
+      "resultMasking": [],
+      "dataClassification": "public",
+      "idempotent": true,
+      "routing": { "patterns": ["wifi", "wi-fi", "internet", "network password"], "weight": 4 },
+      "binding": { "target": { "kind": "fixture" } },
+      "ui": { "component": "info_card", "version": 1 }
+    },
+    {
+      "id": "guest-services.book_airport_transfer",
+      "title": { "en": "Book an airport transfer", "ar": "حجز نقل إلى المطار" },
+      "description": "Books a car to or from the airport and puts it on the bill.",
+      "access": "write",
+      "riskTier": "high",
+      "minStrategyLevel": "L3",
+      "maxAutonomy": "L3",
+      "slots": [
+        { "name": "customerId", "type": "string", "required": true, "description": "The authenticated customer. Set by the gateway.", "bind": "customer.id" },
+        {
+          "name": "at",
+          "type": "datetime",
+          "required": true,
+          "description": "Day and time.",
+          "prompt": { "en": "On which day and at what time?", "ar": "في أي يوم وأي ساعة؟" }
+        },
+        {
+          "name": "guests",
+          "type": "integer",
+          "required": false,
+          "description": "Number of guests.",
+          "prompt": { "en": "For how many guests?", "ar": "لكم ضيفاً؟" },
+          "minimum": 1,
+          "maximum": 12
+        }
+      ],
+      "confirmation": "always",
+      "resultMasking": [],
+      "dataClassification": "personal",
+      "idempotent": false,
+      "routing": { "patterns": ["airport", "transfer", "taxi", "pick ?up", "car to"], "weight": 4 },
+      "binding": { "target": { "kind": "fixture" }, "approval": { "state": "approved" } },
+      "ui": { "component": "confirmation", "version": 1 }
+    },
+    {
+      "id": "guest-services.set_wakeup_call",
+      "title": { "en": "Set a wake-up call", "ar": "ضبط مكالمة إيقاظ" },
+      "description": "Has the guest called at a time.",
+      "access": "write",
+      "riskTier": "low",
+      "minStrategyLevel": "L3",
+      "maxAutonomy": "L3",
+      "slots": [
+        { "name": "customerId", "type": "string", "required": true, "description": "The authenticated customer. Set by the gateway.", "bind": "customer.id" },
+        {
+          "name": "at",
+          "type": "datetime",
+          "required": true,
+          "description": "Day and time.",
+          "prompt": { "en": "On which day and at what time?", "ar": "في أي يوم وأي ساعة؟" }
+        }
+      ],
+      "confirmation": "policy",
+      "resultMasking": [],
+      "dataClassification": "personal",
+      "idempotent": false,
+      "routing": { "patterns": ["wake[- ]?up", "alarm call", "wake me"], "weight": 4 },
+      "binding": { "target": { "kind": "fixture" }, "approval": { "state": "approved" } },
+      "ui": { "component": "confirmation", "version": 1 }
+    },
+    {
+      "id": "guest-services.local_recommendations",
+      "title": { "en": "Things to do nearby", "ar": "أنشطة قريبة" },
+      "description": "Suggestions near the hotel, from its own approved list.",
+      "access": "read",
+      "riskTier": "low",
+      "minStrategyLevel": "L0",
+      "maxAutonomy": "L3",
+      "slots": [],
+      "confirmation": "never",
+      "resultMasking": [],
+      "dataClassification": "public",
+      "idempotent": true,
+      "routing": { "patterns": ["recommend", "things to do", "nearby", "tour", "attraction", "what (can|should) (i|we) (do|see|visit)"], "weight": 4 },
+      "binding": { "target": { "kind": "fixture" } },
+      "ui": { "component": "recommendation_card", "version": 1 },
+      "plainFields": ["name"]
+    }
+  ]
+}

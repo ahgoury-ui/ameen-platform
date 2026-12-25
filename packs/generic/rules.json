@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "version": "generic-1",
+  "description": "Where a small business starts from. Copied into the rule set of the tenant, who owns it from then on.",
+  "defaultEffect": "deny",
+  "rules": [
+    { "id": "close-account-step-up", "when": { "field": "action.id", "op": "eq", "value": "account.close_account" }, "effect": "step_up" },
+    { "id": "contact-change-step-up", "when": { "field": "action.id", "op": "eq", "value": "account.update_contact_details" }, "effect": "step_up" },
+    {
+      "id": "known-actions",
+      "when": {
+        "any": [
+          { "field": "action.id", "op": "starts_with", "value": "account." },
+          { "field": "action.id", "op": "starts_with", "value": "business-info." },
+          { "field": "action.id", "op": "starts_with", "value": "orders." },
+          { "field": "action.id", "op": "starts_with", "value": "support." }
+        ]
+      },
+      "effect": "allow"
+    }
+  ],
+  "limits": [{ "id": "cancellations", "kind": "velocity", "actions": ["orders.cancel_order"], "per": "customer", "windowSeconds": 86400, "maxCount": 5, "effect": "escalate" }]
+}

@@ -1,0 +1,271 @@
+{
+  "actions": [
+    {
+      "id": "servicing.create_ticket",
+      "title": { "en": "Make a complaint", "ar": "تقديم شكوى" },
+      "description": "Opens a case that staff answer.",
+      "access": "write",
+      "riskTier": "medium",
+      "minStrategyLevel": "L3",
+      "maxAutonomy": "L3",
+      "slots": [
+        { "name": "customerId", "type": "string", "required": true, "description": "The authenticated customer. Set by the gateway.", "bind": "customer.id" },
+        { "name": "details", "type": "string", "required": true, "description": "What it is about.", "prompt": { "en": "What is it about?", "ar": "ما موضوع الشكوى؟" } }
+      ],
+      "confirmation": "always",
+      "resultMasking": [],
+      "dataClassification": "personal",
+      "idempotent": false,
+      "routing": {
+        "patterns": ["raise .{0,25}(complaint|ticket)", "create .{0,25}ticket", "file .{0,25}complaint", "i want to complain", "log .{0,25}(issue|complaint)"],
+        "weight": 4
+      },
+      "binding": { "target": { "kind": "fixture" }, "approval": { "state": "approved" } },
+      "ui": { "component": "confirmation", "version": 1 }
+    },
+    {
+      "id": "servicing.request_person",
+      "title": { "en": "Speak to a person", "ar": "التحدث مع موظف" },
+      "description": "Hands the conversation to staff.",
+      "access": "write",
+      "riskTier": "low",
+      "minStrategyLevel": "L3",
+      "maxAutonomy": "L3",
+      "slots": [{ "name": "customerId", "type": "string", "required": true, "description": "The authenticated customer. Set by the gateway.", "bind": "customer.id" }],
+      "confirmation": "policy",
+      "resultMasking": [],
+      "dataClassification": "personal",
+      "idempotent": false,
+      "binding": { "target": { "kind": "fixture" }, "approval": { "state": "approved" } },
+      "ui": { "component": "confirmation", "version": 1 }
+    },
+    {
+      "id": "servicing.ticket_status",
+      "title": { "en": "State of my case", "ar": "حالة الطلب" },
+      "description": "How far a case is.",
+      "access": "read",
+      "riskTier": "low",
+      "minStrategyLevel": "L1",
+      "maxAutonomy": "L3",
+      "slots": [{ "name": "customerId", "type": "string", "required": true, "description": "The authenticated customer. Set by the gateway.", "bind": "customer.id" }],
+      "confirmation": "never",
+      "resultMasking": [],
+      "dataClassification": "personal",
+      "idempotent": true,
+      "routing": { "patterns": ["ticket status", "case status", "status of my .{0,25}(ticket|complaint|case)", "complaint status"], "weight": 4 },
+      "binding": { "target": { "kind": "fixture" } },
+      "ui": { "component": "info_card", "version": 1 }
+    },
+    {
+      "id": "servicing.list_complaints",
+      "title": { "en": "My cases", "ar": "طلباتي وشكاواي" },
+      "description": "All cases of the customer.",
+      "access": "read",
+      "riskTier": "low",
+      "minStrategyLevel": "L1",
+      "maxAutonomy": "L3",
+      "slots": [{ "name": "customerId", "type": "string", "required": true, "description": "The authenticated customer. Set by the gateway.", "bind": "customer.id" }],
+      "confirmation": "never",
+      "resultMasking": [],
+      "dataClassification": "personal",
+      "idempotent": true,
+      "routing": { "patterns": ["list .{0,25}(complaint|ticket)", "my complaints", "my tickets", "all my .{0,25}(complaint|case)"], "weight": 4 },
+      "binding": { "target": { "kind": "fixture" } },
+      "ui": { "component": "info_card", "version": 1 }
+    },
+    {
+      "id": "servicing.calc_zakat",
+      "title": { "en": "Zakat estimate", "ar": "تقدير الزكاة" },
+      "description": "An estimate of zakat from what the customer says or earlier reads show. Not a ruling.",
+      "access": "read",
+      "riskTier": "low",
+      "minStrategyLevel": "L1",
+      "maxAutonomy": "L3",
+      "slots": [
+        { "name": "customerId", "type": "string", "required": true, "description": "The authenticated customer. Set by the gateway.", "bind": "customer.id" },
+        {
+          "name": "savings",
+          "type": "amount",
+          "required": true,
+          "description": "Savings and cash, in AED.",
+          "prompt": { "en": "How much do you have in savings and cash, in AED?", "ar": "كم لديك من مدخرات ونقد بالدرهم؟" },
+          "minimum": 0
+        },
+        {
+          "name": "goldGrams",
+          "type": "number",
+          "required": false,
+          "description": "Gold, in grams.",
+          "prompt": { "en": "How many grams of gold?", "ar": "كم غراماً من الذهب؟" },
+          "minimum": 0
+        },
+        {
+          "name": "silverGrams",
+          "type": "number",
+          "required": false,
+          "description": "Silver, in grams.",
+          "prompt": { "en": "How many grams of silver?", "ar": "كم غراماً من الفضة؟" },
+          "minimum": 0
+        },
+        {
+          "name": "tradeGoods",
+          "type": "amount",
+          "required": false,
+          "description": "Goods held for trade, in AED.",
+          "prompt": { "en": "What are your goods for trade worth, in AED?", "ar": "ما قيمة عروض التجارة بالدرهم؟" },
+          "minimum": 0
+        },
+        {
+          "name": "debtsDue",
+          "type": "amount",
+          "required": false,
+          "description": "Debts that are due now, in AED.",
+          "prompt": { "en": "Which debts are due now, in AED?", "ar": "ما الديون المستحقة الآن بالدرهم؟" },
+          "minimum": 0
+        }
+      ],
+      "confirmation": "never",
+      "resultMasking": [],
+      "dataClassification": "financial",
+      "idempotent": true,
+      "routing": { "patterns": ["calculate .{0,25}zakat", "how much zakat", "my zakat", "zakat due", "\\bzakat\\b"], "weight": 4 },
+      "binding": { "target": { "kind": "pack", "ref": "zakat-estimate" } },
+      "ui": { "component": "zakat_summary", "version": 1 },
+      "slotHints": {
+        "goldGrams": { "patterns": [{ "pattern": "\\b(\\d{1,6}) ?(?:g|grams?|gm) (?:of )?gold\\b" }] },
+        "silverGrams": { "patterns": [{ "pattern": "\\b(\\d{1,6}) ?(?:g|grams?|gm) (?:of )?silver\\b" }] }
+      }
+    },
+    {
+      "id": "servicing.nisab_lookup",
+      "title": { "en": "Zakat threshold", "ar": "نصاب الزكاة" },
+      "description": "The threshold used for the estimate, and the metal prices it rests on.",
+      "access": "read",
+      "riskTier": "low",
+      "minStrategyLevel": "L0",
+      "maxAutonomy": "L3",
+      "slots": [],
+      "confirmation": "never",
+      "resultMasking": [],
+      "dataClassification": "public",
+      "idempotent": true,
+      "routing": { "patterns": ["nisab", "what is nisab", "nisab threshold", "zakat threshold", "gold price", "silver price", "current gold"], "weight": 5 },
+      "binding": { "target": { "kind": "pack", "ref": "zakat-threshold" } },
+      "ui": { "component": "info_card", "version": 1 }
+    },
+    {
+      "id": "servicing.get_profile",
+      "title": { "en": "My profile", "ar": "ملفي الشخصي" },
+      "description": "The contact details the bank holds, masked.",
+      "access": "read",
+      "riskTier": "low",
+      "minStrategyLevel": "L1",
+      "maxAutonomy": "L3",
+      "slots": [{ "name": "customerId", "type": "string", "required": true, "description": "The authenticated customer. Set by the gateway.", "bind": "customer.id" }],
+      "confirmation": "never",
+      "resultMasking": [{ "path": "/phone", "strategy": "partial", "keepLast": 3 }, { "path": "/email", "strategy": "partial", "keepLast": 8 }],
+      "dataClassification": "personal",
+      "idempotent": true,
+      "routing": { "patterns": ["my profile", "profile", "my (email|phone|contact|address)", "show .{0,25}profile", "what.{0,25}my (email|phone)"], "weight": 3 },
+      "binding": { "target": { "kind": "fixture" } },
+      "ui": { "component": "info_card", "version": 1 },
+      "personalFields": ["fullName"]
+    },
+    {
+      "id": "servicing.update_contact",
+      "title": { "en": "Update contact details", "ar": "تحديث بيانات التواصل" },
+      "description": "Changes the phone number, email or address the bank uses.",
+      "access": "write",
+      "riskTier": "high",
+      "minStrategyLevel": "L3",
+      "maxAutonomy": "L3",
+      "slots": [
+        { "name": "customerId", "type": "string", "required": true, "description": "The authenticated customer. Set by the gateway.", "bind": "customer.id" },
+        {
+          "name": "field",
+          "type": "enum",
+          "required": true,
+          "description": "What changes.",
+          "prompt": { "en": "What would you like to change: phone, email or address?", "ar": "ما الذي ترغب في تغييره: الهاتف أم البريد أم العنوان؟" },
+          "values": ["phone", "email", "address"]
+        },
+        {
+          "name": "newValue",
+          "type": "string",
+          "required": true,
+          "description": "The new value.",
+          "prompt": { "en": "What is the new value?", "ar": "ما القيمة الجديدة؟" },
+          "classification": "personal"
+        }
+      ],
+      "confirmation": "always",
+      "resultMasking": [],
+      "dataClassification": "personal",
+      "idempotent": false,
+      "routing": { "patterns": ["update .{0,25}(contact|email|phone|address)", "change my (email|phone|address|number)", "new (email|phone|address)"], "weight": 4 },
+      "binding": { "target": { "kind": "fixture" }, "approval": { "state": "approved" } },
+      "ui": { "component": "confirmation", "version": 1 },
+      "personalFields": ["newValue"],
+      "slotHints": {
+        "field": {
+          "patterns": [{ "pattern": "phone|mobile|number", "value": "phone" }, { "pattern": "e-?mail", "value": "email" }, { "pattern": "address", "value": "address" }]
+        }
+      }
+    },
+    {
+      "id": "servicing.get_help",
+      "title": { "en": "How to", "ar": "كيف أقوم بذلك" },
+      "description": "How things are done with the bank: transfers, standing orders, papers, a lost identity card.",
+      "access": "read",
+      "riskTier": "low",
+      "minStrategyLevel": "L0",
+      "maxAutonomy": "L3",
+      "slots": [],
+      "confirmation": "never",
+      "resultMasking": [],
+      "dataClassification": "public",
+      "idempotent": true,
+      "routing": { "patterns": ["\\bhelp\\b", "support", "how do i", "what can you do", "contact demo bank", "national id", "standing order", "can i pay"], "weight": 4 },
+      "binding": { "target": { "kind": "fixture" } },
+      "ui": { "component": "info_card", "version": 1 }
+    },
+    {
+      "id": "servicing.next_best_action",
+      "title": { "en": "Something that may help", "ar": "اقتراح قد يفيدك" },
+      "description": "At most one general product suggestion, from facts of earlier reads. Nothing is suggested unless the runtime says that nothing speaks against it.",
+      "access": "read",
+      "riskTier": "low",
+      "minStrategyLevel": "L1",
+      "maxAutonomy": "L3",
+      "slots": [
+        { "name": "customerId", "type": "string", "required": true, "description": "The authenticated customer. Set by the gateway.", "bind": "customer.id" },
+        {
+          "name": "signals",
+          "type": "string",
+          "required": true,
+          "description": "What is going on, separated by commas: complaint, fraud, frustrated, write_flow, active_goal, financing. The word none when nothing is.",
+          "prompt": { "en": "Is there anything else going on?", "ar": "هل هناك أمر آخر جارٍ؟" }
+        },
+        { "name": "available", "type": "amount", "required": false, "description": "Available on all accounts, in AED.", "minimum": 0, "classification": "financial" },
+        { "name": "cards", "type": "integer", "required": false, "description": "Number of cards.", "minimum": 0 },
+        { "name": "finances", "type": "integer", "required": false, "description": "Number of finances.", "minimum": 0 },
+        { "name": "holds", "type": "string", "required": false, "description": "Product codes the customer has, separated by commas." },
+        { "name": "offered", "type": "string", "required": false, "description": "Rules that were used before, separated by commas." },
+        {
+          "name": "preference",
+          "type": "enum",
+          "required": false,
+          "description": "How much weight the customer said they give to Sharia structures.",
+          "values": ["not_said", "strong"]
+        }
+      ],
+      "confirmation": "never",
+      "resultMasking": [],
+      "dataClassification": "financial",
+      "idempotent": true,
+      "binding": { "target": { "kind": "pack", "ref": "next-best-action" } },
+      "ui": { "component": "recommendation_card", "version": 1 },
+      "plainFields": ["name"]
+    }
+  ]
+}

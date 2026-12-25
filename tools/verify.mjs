@@ -58,5 +58,6 @@ if (!withoutStore && noPostgres) {
   failed ||= required;
   summary.push(`${required ? 'FAIL' : 'SKIP'}  PostgreSQL: not tested, because ${noPostgres}; "npm run test:postgres" runs it in a container`);
 }
+if (!failed && existsSync(join(root, 'packs')) && !withoutStore) summary.push('SKIP  pack evaluations: the packs were loaded and their sets read; no evaluation was run, because there is no runner yet');
 console.log(`\n== summary\n${summary.join('\n')}`);
 process.exitCode = failed ? 1 : 0;

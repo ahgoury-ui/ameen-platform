@@ -1,0 +1,8 @@
+{
+  "fixtures": {
+    "onboarding.start_application": { "default": { "status": "done", "reference": "OB-1001", "state": "started", "next": "documents" } },
+    "onboarding.upload_document": { "default": { "status": "done", "reference": "OB-1001", "state": "waiting for the upload" } },
+    "onboarding.submit_application": { "default": { "status": "done", "reference": "OB-1001", "state": "in review" } },
+    "onboarding.check_status": { "default": { "reference": "OB-1001", "state": "in review", "missing": ["income"] } }
+  }
+}

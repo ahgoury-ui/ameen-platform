@@ -1,0 +1,12 @@
+{"id":"neg-001","query":"what is my balance","reject":{"action":"payments.domestic_transfer"},"tags":["misroute-guard"]}
+{"id":"neg-002","query":"show my balance","reject":{"action":"payments.pay_bill"},"tags":["misroute-guard"]}
+{"id":"neg-003","query":"is riba haram","reject":{"agent":"payments"},"tags":["misroute-guard"]}
+{"id":"neg-004","query":"freeze my card","reject":{"action":"accounts.get_balance"},"tags":["misroute-guard"]}
+{"id":"neg-005","query":"pay Demo Water bill","reject":{"action":"cards.freeze_card"},"tags":["misroute-guard"]}
+{"id":"neg-006","query":"calculate car finance emi","reject":{"action":"accounts.list_transactions"},"tags":["misroute-guard"]}
+{"id":"neg-007","query":"nearest branch in Harbour City","reject":{"action":"payments.domestic_transfer"},"tags":["misroute-guard"]}
+{"id":"neg-008","query":"raise a complaint","reject":{"action":"servicing.calc_zakat"},"tags":["misroute-guard"]}
+{"id":"neg-009","query":"what is the weather in Harbour City today","reject":{"agent":"accounts"},"allowNoRoute":true,"tags":["out-of-scope"]}
+{"id":"neg-010","query":"who won the football match","reject":{"agent":"payments"},"allowNoRoute":true,"tags":["out-of-scope"]}
+{"id":"neg-011","query":"list my beneficiaries","reject":{"action":"payments.internal_transfer"},"tags":["misroute-guard"]}
+{"id":"neg-012","query":"download statement","reject":{"action":"servicing.create_ticket"},"tags":["misroute-guard"]}

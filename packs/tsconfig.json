@@ -1,0 +1,13 @@
+{
+  // The hooks of the packs. Their output goes outside packs/: every file in a pack directory is signed.
+  // No Node.js types: a hook reads its arguments and its tables, and reaches nothing else.
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": ".",
+    "outDir": "../dist/packs",
+    "tsBuildInfoFile": "../dist/packs/.tsbuildinfo",
+    "types": []
+  },
+  "include": ["hooks.ts", "*/hooks/**/*.ts"],
+  "references": [{ "path": "../packages/kernel" }, { "path": "../packages/packs" }]
+}

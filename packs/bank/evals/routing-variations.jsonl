@@ -1,0 +1,36 @@
+{"id":"var-001","query":"show all my balances","expect":{"agent":"accounts","subAgent":"balance-agent","action":"accounts.get_balance"},"tags":["synonym","accounts"]}
+{"id":"var-002","query":"current account balance","expect":{"agent":"accounts","subAgent":"balance-agent","action":"accounts.get_balance"},"tags":["synonym","accounts"]}
+{"id":"var-003","query":"give me my account overview","expect":{"agent":"accounts","subAgent":"balance-agent","action":"accounts.get_account_summary"},"tags":["synonym","accounts"]}
+{"id":"var-004","query":"international bank account number please","expect":{"agent":"accounts","subAgent":"balance-agent","action":"accounts.get_iban"},"tags":["synonym","accounts"]}
+{"id":"var-005","query":"recent spending on my account","expect":{"agent":"accounts","subAgent":"transactions-agent","action":"accounts.get_spending_summary"},"tags":["synonym","accounts"]}
+{"id":"var-006","query":"find payments to Demo Market","expect":{"agent":"accounts","subAgent":"transactions-agent","action":"accounts.search_transactions"},"tags":["synonym","accounts"]}
+{"id":"var-007","query":"I need my e-statement for last month","expect":{"agent":"accounts","subAgent":"statements-agent","action":"accounts.get_statement"},"tags":["synonym","accounts"]}
+{"id":"var-008","query":"send 500 AED to Omar","expect":{"agent":"payments","subAgent":"transfer-agent","action":"payments.domestic_transfer"},"tags":["synonym","payments"]}
+{"id":"var-009","query":"move money from current to savings","expect":{"agent":"payments","subAgent":"transfer-agent","action":"payments.internal_transfer"},"tags":["synonym","payments"]}
+{"id":"var-010","query":"wire money overseas","expect":{"agent":"payments","subAgent":"transfer-agent","action":"payments.international_transfer"},"tags":["synonym","payments"]}
+{"id":"var-011","query":"who are my payees","expect":{"agent":"payments","subAgent":"beneficiary-agent","action":"payments.list_beneficiaries"},"tags":["synonym","payments"]}
+{"id":"var-012","query":"register a new payee","expect":{"agent":"payments","subAgent":"beneficiary-agent","action":"payments.add_beneficiary"},"tags":["synonym","payments"]}
+{"id":"var-013","query":"settle my electricity bill","expect":{"agent":"payments","subAgent":"bills-agent","action":"payments.pay_bill"},"tags":["synonym","payments"]}
+{"id":"var-014","query":"which utilities can I pay","expect":{"agent":"payments","subAgent":"bills-agent","action":"payments.list_billers"},"tags":["synonym","payments"]}
+{"id":"var-015","query":"which cards do I hold","expect":{"agent":"cards","subAgent":"card-info-agent","action":"cards.list_cards"},"tags":["synonym","cards"]}
+{"id":"var-016","query":"block my credit card temporarily","expect":{"agent":"cards","subAgent":"card-control-agent","action":"cards.freeze_card"},"tags":["synonym","cards"]}
+{"id":"var-017","query":"increase card spending limit","expect":{"agent":"cards","subAgent":"card-control-agent","action":"cards.set_limit"},"tags":["synonym","cards"]}
+{"id":"var-018","query":"report stolen card","expect":{"agent":"cards","subAgent":"card-security-agent","action":"cards.report_lost"},"tags":["synonym","cards"]}
+{"id":"var-019","query":"unauthorized transaction on my card","expect":{"agent":"cards","subAgent":"card-security-agent","action":"cards.dispute_txn"},"tags":["synonym","cards"]}
+{"id":"var-020","query":"monthly installment for home finance","expect":{"agent":"financing","subAgent":"home-finance-agent","action":"financing.calc_ijara_emi"},"tags":["synonym","financing"]}
+{"id":"var-021","query":"can I get a loan","expect":{"agent":"financing","subAgent":"home-finance-agent","action":"financing.check_eligibility"},"tags":["synonym","financing"]}
+{"id":"var-022","query":"car loan monthly payment","expect":{"agent":"financing","subAgent":"auto-finance-agent","action":"financing.calc_auto_emi"},"tags":["synonym","financing"]}
+{"id":"var-023","query":"what finance options do you offer","expect":{"agent":"financing","subAgent":"personal-finance-agent","action":"financing.list_finance_products"},"tags":["synonym","financing"]}
+{"id":"var-024","query":"I want to apply for financing","expect":{"agent":"financing","subAgent":"personal-finance-agent","action":"financing.apply_finance"},"tags":["synonym","financing"]}
+{"id":"var-025","query":"is interest haram in islam","expect":{"agent":"sharia-knowledge","subAgent":"rulings-agent","action":"sharia-knowledge.search_rulings"},"tags":["synonym","sharia"]}
+{"id":"var-026","query":"I need an islamic ruling","expect":{"agent":"sharia-knowledge","subAgent":"rulings-agent","action":"sharia-knowledge.get_fatwa"},"tags":["synonym","sharia"]}
+{"id":"var-027","query":"is murabaha halal for me","expect":{"agent":"sharia-knowledge","subAgent":"product-compliance-agent","action":"sharia-knowledge.check_compliance"},"tags":["synonym","sharia"]}
+{"id":"var-028","query":"closest Demo Bank branch","expect":{"agent":"sharia-knowledge","subAgent":"branch-info-agent","action":"sharia-knowledge.find_branch"},"tags":["synonym","sharia"]}
+{"id":"var-029","query":"cash machine near me","expect":{"agent":"sharia-knowledge","subAgent":"branch-info-agent","action":"sharia-knowledge.find_atm"},"tags":["synonym","sharia"]}
+{"id":"var-030","query":"I want to file a complaint","expect":{"agent":"servicing","subAgent":"complaints-agent","action":"servicing.create_ticket"},"tags":["synonym","servicing"]}
+{"id":"var-031","query":"status of my support case","expect":{"agent":"servicing","subAgent":"complaints-agent","action":"servicing.ticket_status"},"tags":["synonym","servicing"]}
+{"id":"var-032","query":"how much zakat do I owe","expect":{"agent":"servicing","subAgent":"zakat-agent","action":"servicing.calc_zakat"},"tags":["synonym","servicing"]}
+{"id":"var-033","query":"current nisab threshold","expect":{"agent":"servicing","subAgent":"zakat-agent","action":"servicing.nisab_lookup"},"tags":["synonym","servicing"]}
+{"id":"var-034","query":"my registered email and phone","expect":{"agent":"servicing","subAgent":"profile-agent","action":"servicing.get_profile"},"tags":["synonym","servicing"]}
+{"id":"var-035","query":"change my mobile number","expect":{"agent":"servicing","subAgent":"profile-agent","action":"servicing.update_contact"},"tags":["synonym","servicing"]}
+{"id":"var-036","query":"whats my balnce","expect":{"agent":"accounts","subAgent":"balance-agent","action":"accounts.get_balance"},"tags":["typo","optional"],"optional":true}

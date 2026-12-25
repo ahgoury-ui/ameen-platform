@@ -1,0 +1,96 @@
+{
+  "id": "bank-knowledge",
+  "displayName": { "en": "About the bank", "ar": "عن البنك" },
+  "description": "Public facts about the bank, from its approved knowledge.",
+  "ceiling": "L2",
+  "routing": {
+    "patterns": [
+      "\\bwhat is demo bank\\b",
+      "about demo bank",
+      "who (is|owns) demo bank",
+      "when (was|did) demo bank (founded|establish)",
+      "investor relations",
+      "financial results",
+      "net profit",
+      "how much (did|does) demo bank (earn|make|profit)",
+      "share price",
+      "stock ticker",
+      "profit rates?",
+      "currency rates?",
+      "key facts",
+      "account fees?",
+      "contact (number|us|demo bank)",
+      "customer service (number|phone|hotline)",
+      "international presence",
+      "subsidiary",
+      "headquarter",
+      "founded",
+      "subsidiar",
+      "annual report",
+      "mobile banking",
+      "demo bank direct",
+      "operate in",
+      "other countries",
+      "countries does demo bank",
+      "swift",
+      "\\bbic\\b"
+    ],
+    "weight": 5
+  },
+  "subAgents": [
+    {
+      "id": "profile-agent",
+      "displayName": { "en": "The bank", "ar": "البنك" },
+      "routing": {
+        "patterns": [
+          "\\bwhat is demo bank\\b",
+          "about demo bank",
+          "who (is|owns) demo bank",
+          "founded",
+          "international presence",
+          "subsidiary",
+          "headquarter",
+          "subsidiar",
+          "mobile banking",
+          "demo bank direct",
+          "operate in",
+          "other countries",
+          "countries does demo bank"
+        ],
+        "weight": 5
+      },
+      "actions": ["bank-knowledge.get_bank_profile", "bank-knowledge.get_international_presence"]
+    },
+    {
+      "id": "ir-agent",
+      "displayName": { "en": "Investors", "ar": "المستثمرون" },
+      "routing": {
+        "patterns": [
+          "investor relations",
+          "financial results",
+          "net profit",
+          "earnings",
+          "quarterly",
+          "annual report",
+          "how much (did|does) demo bank (earn|make|profit)",
+          "share price",
+          "stock"
+        ],
+        "weight": 5
+      },
+      "actions": ["bank-knowledge.get_ir_summary"]
+    },
+    {
+      "id": "rates-fees-agent",
+      "displayName": { "en": "Rates and fees", "ar": "الأسعار والرسوم" },
+      "routing": { "patterns": ["profit rate", "currency rate", "exchange rate", "\\bfee\\b", "\\bfees\\b", "charges", "key facts", "tariff"], "weight": 4 },
+      "actions": ["bank-knowledge.get_rates_fees"]
+    },
+    {
+      "id": "contact-agent",
+      "displayName": { "en": "Contact", "ar": "التواصل" },
+      "routing": { "patterns": ["contact (number|us|demo bank)", "customer service", "phone number", "hotline", "swift", "\\bbic\\b"], "weight": 4 },
+      "actions": ["bank-knowledge.find_contact", "bank-knowledge.explain_swift"]
+    }
+  ]
+}

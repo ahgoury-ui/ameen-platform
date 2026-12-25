@@ -1,0 +1,115 @@
+{
+  "actions": [
+    {
+      "id": "billing.get_folio",
+      "title": { "en": "My bill", "ar": "فاتورتي" },
+      "description": "What the stay has cost so far.",
+      "access": "read",
+      "riskTier": "low",
+      "minStrategyLevel": "L1",
+      "maxAutonomy": "L3",
+      "slots": [{ "name": "customerId", "type": "string", "required": true, "description": "The authenticated customer. Set by the gateway.", "bind": "customer.id" }],
+      "confirmation": "never",
+      "resultMasking": [{ "path": "/cardOnFile/cardNumber", "strategy": "partial", "keepLast": 4 }, { "path": "/roomNumber", "strategy": "redact" }],
+      "dataClassification": "personal",
+      "idempotent": true,
+      "routing": { "patterns": ["\\bbill\\b", "folio", "charges", "how much (do|did) i (owe|spend)", "what (am i|have i been) charged"], "weight": 4 },
+      "binding": { "target": { "kind": "fixture" } },
+      "ui": { "component": "transactions_list", "version": 1 },
+      "personalFields": ["roomNumber"]
+    },
+    {
+      "id": "billing.explain_charge",
+      "title": { "en": "Explain a charge", "ar": "توضيح رسوم" },
+      "description": "What a line of the bill stands for.",
+      "access": "read",
+      "riskTier": "low",
+      "minStrategyLevel": "L1",
+      "maxAutonomy": "L3",
+      "slots": [
+        { "name": "customerId", "type": "string", "required": true, "description": "The authenticated customer. Set by the gateway.", "bind": "customer.id" },
+        {
+          "name": "charge",
+          "type": "enum",
+          "required": true,
+          "description": "The charge.",
+          "prompt": { "en": "Which charge: service, city tax, deposit or minibar?", "ar": "أي رسم: الخدمة أم ضريبة المدينة أم التأمين أم الميني بار؟" },
+          "values": ["service", "city_tax", "deposit", "minibar"]
+        }
+      ],
+      "confirmation": "never",
+      "resultMasking": [],
+      "dataClassification": "personal",
+      "idempotent": true,
+      "routing": { "patterns": ["what is this charge", "why (was|am) i charged", "deposit", "refund", "city tax", "municipality fee", "service charge", "\\btax\\b"], "weight": 4 },
+      "binding": { "target": { "kind": "fixture" } },
+      "ui": { "component": "info_card", "version": 1 },
+      "slotHints": {
+        "charge": {
+          "patterns": [
+            { "pattern": "tax", "value": "city_tax" },
+            { "pattern": "deposit|refund", "value": "deposit" },
+            { "pattern": "minibar", "value": "minibar" },
+            { "pattern": "service", "value": "service" }
+          ]
+        }
+      }
+    },
+    {
+      "id": "billing.request_invoice",
+      "title": { "en": "Send my invoice", "ar": "إرسال الفاتورة" },
+      "description": "Sends the invoice to the address on file.",
+      "access": "write",
+      "riskTier": "low",
+      "minStrategyLevel": "L3",
+      "maxAutonomy": "L3",
+      "slots": [
+        { "name": "customerId", "type": "string", "required": true, "description": "The authenticated customer. Set by the gateway.", "bind": "customer.id" },
+        {
+          "name": "booking",
+          "type": "string",
+          "required": false,
+          "description": "The number of the booking.",
+          "prompt": { "en": "Which booking? Please give its number.", "ar": "أي حجز؟ يرجى ذكر رقمه." },
+          "pattern": "^[A-Za-z0-9-]{3,24}$"
+        }
+      ],
+      "confirmation": "policy",
+      "resultMasking": [],
+      "dataClassification": "personal",
+      "idempotent": false,
+      "routing": { "patterns": ["invoice", "receipt", "tax invoice", "email .{0,25}(bill|invoice)"], "weight": 4 },
+      "binding": { "target": { "kind": "fixture" }, "approval": { "state": "approved" } },
+      "ui": { "component": "confirmation", "version": 1 },
+      "slotHints": { "booking": { "patterns": [{ "pattern": "\\b(dh-\\d{4,8})\\b" }], "options": { "action": "reservations.list_my_stays", "path": "/stays/*/booking" } } }
+    },
+    {
+      "id": "billing.express_checkout",
+      "title": { "en": "Express checkout", "ar": "تسجيل مغادرة سريع" },
+      "description": "Settles the bill with the card on file and ends the stay.",
+      "access": "write",
+      "riskTier": "high",
+      "minStrategyLevel": "L3",
+      "maxAutonomy": "L3",
+      "slots": [
+        { "name": "customerId", "type": "string", "required": true, "description": "The authenticated customer. Set by the gateway.", "bind": "customer.id" },
+        {
+          "name": "booking",
+          "type": "string",
+          "required": true,
+          "description": "The number of the booking.",
+          "prompt": { "en": "Which booking? Please give its number.", "ar": "أي حجز؟ يرجى ذكر رقمه." },
+          "pattern": "^[A-Za-z0-9-]{3,24}$"
+        }
+      ],
+      "confirmation": "always",
+      "resultMasking": [],
+      "dataClassification": "personal",
+      "idempotent": false,
+      "routing": { "patterns": ["express check[- ]?out", "check ?out now", "settle .{0,25}(bill|folio)", "pay .{0,25}bill"], "weight": 4 },
+      "binding": { "target": { "kind": "fixture" }, "approval": { "state": "approved" } },
+      "ui": { "component": "confirmation", "version": 1 },
+      "slotHints": { "booking": { "patterns": [{ "pattern": "\\b(dh-\\d{4,8})\\b" }], "options": { "action": "reservations.list_my_stays", "path": "/stays/*/booking" } } }
+    }
+  ]
+}

@@ -1,0 +1,145 @@
+# Packs
+
+A pack is what an industry adds to the engine: agents, actions, routing, rules, texts, demonstration data and evaluation sets, with a little code where data is not enough. `@ameen/packs` reads packs, verifies their signature, puts tenants' overlays over them and serves the result as the kernel's `PackRegistryPort`. It depends on `@ameen/kernel` only. The packs are in `packs/`: `bank` (`demo-bank`), `generic` (`demo-shop`), `hospitality` (`demo-hotel`). Reasons for the choices: [0032](../decisions/0032-pack-format-and-its-validator.md) to [0038](../decisions/0038-tenants-packs-and-versions.md).
+
+## The files of a pack
+
+| File | Holds |
+|---|---|
+| `pack.json` | Format (2), id, version, names, locales, autonomy ceiling, disclosures, retention in days, rulebook, declared components, data classes, fields that must be masked, evaluation sets |
+| `agents/<id>.json` | One agent: ceiling, routing patterns, sub-agents and the actions each offers |
+| `actions/<name>.json` | Actions: the kernel's `ActionDef` without its version, and the parts below |
+| `fixtures/<name>.json` | Demonstration answers by action; `cases` give another answer for given arguments |
+| `routing.json` | Rules that come before scoring, in order |
+| `rules.json` | A rule set for the policy module, to start a tenant from |
+| `workflows/<id>.json` | Steps: `collect`, `action`, `say`, `handoff`, `end` |
+| `connections/<id>.json` | Templates of operations, mappings and masks, for a tenant that connects its own system |
+| `data/<name>.json` | Tables for the pack's hooks |
+| `evals/<id>.jsonl` | Evaluation cases, one a line |
+| `hooks/`, `tests/` | TypeScript |
+| `README.md`, `signature.json` | |
+
+Every object of the format is closed: an unknown key or file is refused. The exact form of each file is in `packages/packs/src/format.ts`.
+
+### Parts of an action that only packs have
+
+| Part | Meaning |
+|---|---|
+| `binding` | What the action runs on when the tenant has bound nothing: `{ "kind": "fixture" }`, or `{ "kind": "pack", "ref": "<hook>" }`. **For a write it must say `"approval": { "state": "approved" }`**, or the pack does not load |
+| `routing` | Patterns and a weight |
+| `slotHints` | For each slot: patterns that find its value in a text, and where choices to offer come from |
+| `ui` | The component that shows the result, and its version. It must be among the pack's `components` |
+| `personalFields` | Fields that identify a person and are hidden from a model, beside those known by name (`fullName`, `phone`, …) |
+| `plainFields` | Fields that look personal and are not, such as `name` in a catalogue |
+
+**Whose data it is.** An action whose `dataClassification` is not `public` needs a slot with `"bind": "customer.id"`. The gateway fills it; nobody else can.
+
+**Masks.** Give every card number, account number and the like a mask in `resultMasking`. Name such fields in the pack's `maskedFields`: a pack whose demonstration data shows one without a mask does not load, and neither does one with a mask that matches nothing.
+
+### Connecting a tenant's own system
+
+`connections/` holds what a tenant can start from. For each action: the operation, `argumentMapping`, `resultMapping` and `resultMasking`. The last goes into the binding's `settings.resultMasking`. A template does nothing until the tenant has made a binding of it and a second person approved that.
+
+- **A mask holds only for the names it gives.** An action masks its own names, such as `/accounts/*/accountNumber`. A system that calls the field `acct_no` sends it out in full, unless the binding maps it to the name of the action or masks `/accounts/*/acct_no` as well.
+- A `resultMapping` takes what it names and leaves out the rest, so name fields one by one where you can.
+- A list is copied whole. A mapping cannot rename a field of every item, so the items keep the names of the system. The templates therefore mask the names that systems commonly give such numbers. **Check the list against what your system really returns before you approve the binding.**
+- The loader refuses a template that does not say where a masked field comes from, or that copies a list or an object with a masked field in it and masks nothing under the system's names. It cannot know those names.
+
+### Routing
+
+Rules first, in order: a rule holds when every pattern in `all` matches and none in `none`. Then scoring: for agents, sub-agents and actions, the number of matching patterns times the weight. The runtime that does this is WP08.
+
+**Patterns have a time budget.** Each has a cost, the most time it can need for one message. The limits are 5 ms for one pattern, 160 ms for the packs of a tenant together, and 6 ms for each overlay. Write a word, then one bounded gap: `how much .{0,25}(rate|price)`, `\d{1,9}`, `^\d+$`. Not taken: `\d+` or `.*x` without `^`, two wide repetitions side by side, and more than two `\p{…}` classes. [0033](../decisions/0033-patterns-from-packs-and-tenants.md) has the list and the measurements.
+
+The budget holds only when the runtime matches as it was counted: the text cut to `PATTERN_TEXT_CHARS` (2,000) characters, the flags `iu` and no others, one `test` or `exec`, one text for a message, each different pattern once, and compiled patterns kept. 0033 says this in full.
+
+### Hooks
+
+`packs/<id>/hooks/index.ts` exports `{ pack, version, create(tables) }`, and `packs/hooks.ts` names it. A hook gets the arguments and returns the result. It is meant to use neither network nor clock nor environment, and `npm run check:boundaries` refuses the usual ways to them. That is a lint and not a sandbox: review hook code like the engine's. A pack cannot name code that is not registered there, and a hook is found only for tenants that have its pack.
+
+## Changing and signing a pack
+
+```
+npm run packs:sign                       # signs what changed, with the development key
+npm run packs:sign -- --key release.json bank
+npm run evals                            # loads every pack and reads its evaluation sets; runs none
+```
+
+Raise `version` in `pack.json` when a released pack changes, and in `hooks/index.ts` with it. The signature covers every file except itself, tests included.
+
+### Keys
+
+| | |
+|---|---|
+| Private key file | `{ "keys": [{ "alg": "ed25519", "kid": "…", "pkcs8": "…" }, { "alg": "ml-dsa-65", … }] }`. Keep it out of the repository |
+| `PACKS_TRUSTED_KEYS` | Path of the file of public keys a deployment trusts: `[{ "alg", "kid", "spki" }, …]` |
+| Development key | `tools/pack-development-key.json`. **Its private half is public.** The loader refuses it unless it is told to accept development keys, which a production deployment must not do |
+
+A pack signed with two algorithms needs both public keys among the trusted ones. With only one of them it is refused, unless the runtime does not have the other algorithm.
+
+To replace a key: trust the old and the new one, sign again with the new one, release, then stop trusting the old one.
+
+## Wiring (in `server` only)
+
+```ts
+const loader = createPackLoader({ trust: { keys: parseTrustedKeys(text) }, hooks: PACK_HOOKS });
+const loaded = await loader.loadAll(config.packs.directory);             // all of them, or an error
+const overlays = createOverlays({ storage: store.storage, ledger: trust.ledger, identity, packs: loaded, clock, crypto, defaultTimeoutMs });
+policy.approvals.register(overlays.changeKind);
+const packs = createPackRegistry({ packs: loaded, installed: async () => currentTenant().packIds, overlays, defaultTimeoutMs });
+createActionGateway({ …, packs, hooks: packs.hooks, fixtures: packs.fixtures, limits: { defaultTimeoutMs } });
+```
+
+`defaultTimeoutMs` is one configured value, given in all three places. Overlays compare a time limit with it when the pack names none. Without it they cannot name a time for such an action. When it is lowered, an overlay in force that asks for more no longer fits, and that tenant's packs refuse until another one is approved.
+
+A tenant can have four packs.
+
+`loaded[i].signature.notices` says what was not checked, such as an ML-DSA signature on a runtime without it. Record them. The server does not do any of this yet (WP09).
+
+`section(scope, name)` gives the rest of the content, each item with the `pack` it is from: `agents`, `routing`, `tools`, `workflows`, `rulebook`, `rules`, `disclosures`, `components`, `data-classes`, `knowledge`, `connections`, `autonomy`, `retention`, `locales`. The `version` of a section is a digest of its content.
+
+## Tenant overlays
+
+```json
+{
+  "format": 1, "pack": "generic", "packVersion": "1.0.0",
+  "ceiling": "L2",
+  "actions": {
+    "change": { "orders.track_order": { "confirmation": "always", "addMasks": [{ "path": "/courier", "strategy": "redact" }] } },
+    "disable": ["orders.reschedule_booking"]
+  }
+}
+```
+
+An overlay holds at most 10,000 values and 250,000 characters. It adds (`custom.…` actions, routing rules, patterns, masks, disclosures) or makes stricter. What would loosen the pack is refused, and so are other words for a pack's action. The list is in [0034](../decisions/0034-tenant-overlays.md).
+
+1. `overlays.propose(scope, overlay, by)` checks it over the pack, stores it and returns the `payload` of a change.
+2. `policy.approvals.submit(scope, { kind: 'pack.overlay.activate', payload, … })`.
+3. A second person decides, and the change is applied.
+
+To go back to the pack as shipped, propose an overlay that says nothing. After an upgrade, an overlay that no longer fits makes that tenant's packs refuse until it approves another one.
+
+## When something is refused
+
+| Code | Why |
+|---|---|
+| `signature_invalid` | No signature, a changed, added or missing file, an unknown key, a development key, no trusted key |
+| `algorithm_not_allowed` | A trusted key or a signature of an algorithm that is not allowed |
+| `validation_failed` | The pack or the overlay is not valid. The message lists the places |
+| `integrity_failed` | A stored overlay is not the one that was approved |
+| `unavailable` | A tenant names a pack that is not loaded, has more than four, or has packs whose patterns take too long together; or its overlay does not fit |
+
+## Evaluation sets
+
+| Kind | A case |
+|---|---|
+| `routing` | `query`, and `expect` or `reject`: `agent`, `subAgent`, `action` |
+| `grounding` | `query`, `expect`, and what the answer must hold: `contains`, `excludes`, `components`, `confirmation`, `grounded` |
+| `slot_fill` | `turns`: what the customer says or fills in, and what is asked next |
+| `multi_intent` | `query` and the `steps` it must lead to |
+
+`optional: true` leaves a case out of the threshold. A `baseline` in the manifest is an earlier result on the same cases; those that were altered since are listed under `changed` and not counted in it. No runner exists yet, so no result is reported.
+
+## The bank pack's content on Sharia
+
+It is demonstration content. No scholar has reviewed it, it states no ruling, and every answer says so. Questions that are personal, new or not in the table are referred to a specialist. A bank replaces the texts with ones its own board approved. The Arabic texts of all packs were not reviewed by a native speaker.

@@ -1,0 +1,38 @@
+{
+  "note": "Invented products. The first rule by priority that applies is used, and at most one.",
+  "disclaimer": { "en": "General product information, not personal advice. Conditions apply.", "ar": "معلومات عامة عن المنتجات وليست نصيحة شخصية. تطبق الشروط." },
+  "rules": [
+    {
+      "id": "idle-balance",
+      "product": "goal_savings",
+      "name": "Goal Savings",
+      "priority": 10,
+      "when": { "minAvailable": 40000, "without": ["goal_savings"] },
+      "reason": { "en": "A part of what is on your accounts could go to a savings account.", "ar": "يمكن نقل جزء من رصيدك إلى حساب ادخار." }
+    },
+    {
+      "id": "no-card",
+      "product": "demo_classic",
+      "name": "Demo Classic",
+      "priority": 20,
+      "when": { "maxCards": 0, "minAvailable": 3000 },
+      "reason": { "en": "You have no card with us. One could make daily payments easier.", "ar": "ليست لديك بطاقة لدينا، وقد تسهّل البطاقة مدفوعاتك اليومية." }
+    },
+    {
+      "id": "travel-card",
+      "product": "demo_journey",
+      "name": "Demo Journey",
+      "priority": 25,
+      "when": { "maxCards": 0, "minAvailable": 3000 },
+      "reason": { "en": "If you travel often, this card comes with lounge visits where enrolled.", "ar": "إذا كنت تسافر كثيراً فهذه البطاقة تتيح دخول الصالات عند الاشتراك." }
+    },
+    {
+      "id": "family-takaful",
+      "product": "demo_family_takaful",
+      "name": "Demo Family Takaful",
+      "priority": 30,
+      "when": { "preference": ["strong"] },
+      "reason": { "en": "A cooperative way to protect a family, which you could look at with an advisor.", "ar": "وسيلة تعاونية لحماية الأسرة يمكنك الاطلاع عليها مع مستشار." }
+    }
+  ]
+}

@@ -1,0 +1,30 @@
+{
+  "fixtures": {
+    "cards.list_cards": {
+      "default": {
+        "cards": [
+          { "label": "Demo Classic", "kind": "debit", "cardNumber": "0000000000004321", "state": "active" },
+          { "label": "Demo Journey", "kind": "covered", "cardNumber": "0000000000008765", "state": "active" }
+        ]
+      }
+    },
+    "cards.card_details": {
+      "default": { "label": "Demo Journey", "cardNumber": "0000000000008765", "state": "active", "limit": 15000, "available": 11240, "currency": "AED", "expires": "2029-08" }
+    },
+    "cards.recommend_cards": {
+      "default": {
+        "cards": [
+          { "name": "Demo Journey", "for": "Travel", "highlights": ["Lounge visits where enrolled", "Travel cover"] },
+          { "name": "Demo Classic", "for": "Every day", "highlights": ["No yearly fee"] }
+        ],
+        "note": "Fees and conditions apply. General information, not advice."
+      }
+    },
+    "cards.freeze_card": { "default": { "status": "done", "reference": "CD-1001", "state": "frozen" } },
+    "cards.unfreeze_card": { "default": { "status": "done", "reference": "CD-1002", "state": "active" } },
+    "cards.set_limit": { "default": { "status": "done", "reference": "CD-1003" } },
+    "cards.activate_card": { "default": { "status": "done", "reference": "CD-1004", "state": "active" } },
+    "cards.report_lost": { "default": { "status": "done", "reference": "CD-1005", "state": "blocked", "replacementInDays": 5 } },
+    "cards.dispute_txn": { "default": { "status": "done", "reference": "DP-1001", "state": "open", "answerInDays": 10 } }
+  }
+}

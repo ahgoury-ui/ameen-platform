@@ -1,0 +1,24 @@
+{
+  "id": "billing",
+  "displayName": { "en": "Bill and checkout", "ar": "الفاتورة والمغادرة" },
+  "description": "The bill of a stay, its charges, invoices and express checkout.",
+  "ceiling": "L3",
+  "routing": {
+    "patterns": ["\\bbill\\b", "folio", "invoice", "charge", "receipt", "how much (do|did) i (owe|spend)", "express check[- ]?out", "deposit", "refund", "pay", "city tax"],
+    "weight": 3
+  },
+  "subAgents": [
+    {
+      "id": "folio-agent",
+      "displayName": { "en": "Bill", "ar": "الفاتورة" },
+      "routing": { "patterns": ["\\bbill\\b", "folio", "invoice", "charge", "receipt", "how much (do|did) i (owe|spend)", "deposit", "refund"], "weight": 3 },
+      "actions": ["billing.get_folio", "billing.request_invoice", "billing.explain_charge"]
+    },
+    {
+      "id": "checkout-agent",
+      "displayName": { "en": "Checkout", "ar": "المغادرة" },
+      "routing": { "patterns": ["express check[- ]?out", "check ?out now", "settle", "pay .{0,25}bill"], "weight": 3 },
+      "actions": ["billing.express_checkout"]
+    }
+  ]
+}

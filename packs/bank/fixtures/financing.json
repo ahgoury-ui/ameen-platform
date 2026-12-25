@@ -1,0 +1,12 @@
+{
+  "fixtures": {
+    "financing.get_finance_status": {
+      "default": {
+        "currency": "AED",
+        "finances": [{ "product": "Demo Auto Finance", "left": 41200, "monthly": 1650, "state": "active" }],
+        "applications": [{ "reference": "FA-1001", "product": "Demo Home Finance", "state": "in review" }]
+      }
+    },
+    "financing.apply_finance": { "default": { "status": "done", "reference": "FA-1002", "state": "received" } }
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "fixtures": {
+    "takaful-insurance.explain_takaful_plans": {
+      "default": {
+        "about": "In takaful, members pay into a common fund that helps those of them who suffer a loss.",
+        "plans": [
+          { "name": "Demo Family Takaful", "covers": "A sum for the family after a death or a lasting disability" },
+          { "name": "Demo Home Takaful", "covers": "Fire and water damage at home" }
+        ],
+        "note": "Invented plans for a demonstration."
+      }
+    },
+    "takaful-insurance.takaful_claim_process": { "default": { "steps": ["Report the loss within 30 days", "Send the papers", "An assessor looks at the case", "You are told the outcome in writing"] } }
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "fixtures": {
+    "servicing.create_ticket": { "default": { "status": "done", "reference": "TK-1002", "state": "open", "answerInDays": 5 } },
+    "servicing.request_person": { "default": { "status": "queued", "queue": "service", "waitMinutes": 4 } },
+    "servicing.ticket_status": { "default": { "reference": "TK-1001", "state": "in progress", "updatedOn": "2026-12-22" } },
+    "servicing.list_complaints": { "default": { "cases": [{ "reference": "TK-1001", "about": "A fee that was charged twice", "state": "in progress" }] } },
+    "servicing.get_profile": { "default": { "fullName": "Noor Sample", "phone": "+00 000 000 417", "email": "noor.sample@mail.example", "customerSince": "2021-04-11" } },
+    "servicing.update_contact": { "default": { "status": "done", "reference": "CU-1001" } },
+    "servicing.get_help": {
+      "default": {
+        "topics": [
+          { "topic": "Transfers", "howTo": "Say who and how much. You see the transfer and confirm it before it is sent." },
+          { "topic": "Standing orders", "howTo": "In the app, under Payments, Standing orders." },
+          { "topic": "A lost identity card", "howTo": "Tell the authority that issued it, then bring the new one to a branch." },
+          { "topic": "Opening an account", "howTo": "You need an identity document and proof of income and address." }
+        ]
+      }
+    }
+  }
+}

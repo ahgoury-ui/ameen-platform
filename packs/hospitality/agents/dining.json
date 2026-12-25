@@ -1,0 +1,60 @@
+{
+  "id": "dining",
+  "displayName": { "en": "Dining and room service", "ar": "المطاعم وخدمة الغرف" },
+  "description": "Restaurants, menus, diets, room service and tables.",
+  "ceiling": "L3",
+  "routing": {
+    "patterns": [
+      "breakfast",
+      "lunch",
+      "dinner",
+      "restaurant",
+      "menu",
+      "room service",
+      "order .{0,25}(food|meal)",
+      "hungry",
+      "halal",
+      "vegan",
+      "vegetarian",
+      "gluten",
+      "allerg",
+      "table",
+      "bar",
+      "caf[eé]",
+      "buffet"
+    ],
+    "weight": 3
+  },
+  "subAgents": [
+    {
+      "id": "menu-agent",
+      "displayName": { "en": "Menus and hours", "ar": "القوائم والمواعيد" },
+      "routing": {
+        "patterns": [
+          "breakfast",
+          "lunch",
+          "dinner",
+          "restaurant",
+          "menu",
+          "what time .{0,25}(breakfast|dinner|restaurant)",
+          "buffet",
+          "halal",
+          "vegan",
+          "vegetarian",
+          "gluten",
+          "allerg",
+          "bar",
+          "caf[eé]"
+        ],
+        "weight": 3
+      },
+      "actions": ["dining.get_restaurant_hours", "dining.get_menu", "dining.dietary_info"]
+    },
+    {
+      "id": "order-agent",
+      "displayName": { "en": "Orders and tables", "ar": "الطلبات والطاولات" },
+      "routing": { "patterns": ["room service", "order", "hungry", "send .{0,25}(food|meal|breakfast) to", "book .{0,25}table", "reserve .{0,25}table", "table for"], "weight": 3 },
+      "actions": ["dining.order_room_service", "dining.reserve_table"]
+    }
+  ]
+}

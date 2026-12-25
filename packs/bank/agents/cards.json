@@ -1,0 +1,60 @@
+{
+  "id": "cards",
+  "displayName": { "en": "Cards", "ar": "البطاقات" },
+  "description": "Cards, their limits and what to do when one is lost.",
+  "ceiling": "L3",
+  "routing": {
+    "patterns": [
+      "\\bcard\\b",
+      "\\bcards\\b",
+      "covered card",
+      "credit card",
+      "debit card",
+      "\\bfreeze\\b",
+      "unfreeze",
+      "card limit",
+      "lost card",
+      "stolen card",
+      "dispute",
+      "activate .{0,25}card",
+      "بطاقة"
+    ],
+    "weight": 3
+  },
+  "subAgents": [
+    {
+      "id": "card-info-agent",
+      "displayName": { "en": "Card information", "ar": "معلومات البطاقات" },
+      "routing": {
+        "patterns": [
+          "list .{0,25}card",
+          "my cards",
+          "card detail",
+          "show .{0,25}card",
+          "which cards",
+          "what is my card limit",
+          "card limit",
+          "recommend .{0,25}card",
+          "advise .{0,25}card",
+          "best card",
+          "card for travel",
+          "travel .{0,25}card"
+        ],
+        "weight": 3
+      },
+      "actions": ["cards.list_cards", "cards.card_details", "cards.recommend_cards"]
+    },
+    {
+      "id": "card-control-agent",
+      "displayName": { "en": "Card control", "ar": "التحكم بالبطاقات" },
+      "routing": { "patterns": ["\\bfreeze\\b", "unfreeze", "block .{0,25}card", "set .{0,25}limit", "increase .{0,25}limit", "activate .{0,25}card"], "weight": 3 },
+      "actions": ["cards.freeze_card", "cards.unfreeze_card", "cards.set_limit", "cards.activate_card"]
+    },
+    {
+      "id": "card-security-agent",
+      "displayName": { "en": "Card security", "ar": "أمان البطاقات" },
+      "routing": { "patterns": ["lost", "stolen", "card .{0,25}(lost|stolen)", "report .{0,25}card", "dispute", "fraud", "unauthori[sz]ed"], "weight": 3 },
+      "actions": ["cards.report_lost", "cards.dispute_txn"]
+    }
+  ]
+}

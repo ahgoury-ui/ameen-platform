@@ -1,0 +1,22 @@
+{
+  "fixtures": {
+    "dining.get_restaurant_hours": {
+      "default": { "restaurants": [{ "place": "Courtyard", "breakfast": "06:30 to 10:30", "dinner": "18:30 to 22:30" }, { "place": "Pool Cafe", "allDay": "10:00 to 19:00" }] }
+    },
+    "dining.get_menu": {
+      "default": {
+        "currency": "AED",
+        "dishes": [{ "name": "Lentil soup", "price": 35 }, { "name": "Grilled fish with rice", "price": 110 }, { "name": "Vegetable tagine", "price": 75 }]
+      }
+    },
+    "dining.dietary_info": {
+      "default": {
+        "halal": "All meat served is halal.",
+        "vegan": ["Vegetable tagine", "Lentil soup"],
+        "note": "An indication only. Please confirm allergies with the staff before you order."
+      }
+    },
+    "dining.order_room_service": { "default": { "status": "ordered", "inMinutes": 35, "chargedTo": "room" } },
+    "dining.reserve_table": { "default": { "status": "reserved", "place": "Courtyard", "reference": "TB-1001" } }
+  }
+}

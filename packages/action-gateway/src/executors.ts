@@ -9,7 +9,7 @@ import type { Breaker } from './breaker.js';
 import { fail, isText, own } from './common.js';
 import { canPrepare, carriesDelegated } from './connectors/types.js';
 import type { Registry } from './registry.js';
-import type { Deps, ExecutionContext, PackHook, StagedExecutor } from './types.js';
+import type { Deps, ExecutionContext, HookLookup, StagedExecutor } from './types.js';
 
 const noCredential = (reason: string): Error => fail(ErrorCodes.CREDENTIAL_MISSING, reason);
 
@@ -90,11 +90,11 @@ export function createConnectorExecutor(deps: Deps, connectors: Registry<Connect
   };
 }
 
-export function createPackExecutor(hooks: ReadonlyMap<string, PackHook>): StagedExecutor {
+export function createPackExecutor(find: HookLookup): StagedExecutor {
   return {
     kind: 'pack',
     async prepare(scope, context) {
-      const hook = hooks.get(context.binding.target.ref);
+      const hook = await find(scope, context.binding.target.ref);
       if (!hook) throw fail(ErrorCodes.BINDING_MISSING, 'hook_missing');
       const { action, args, params, actor, customer, idempotencyKey } = context;
       return { target: `pack:${context.binding.target.ref}`, run: (signal) => hook(scope, { action, args, params, actor, customer, idempotencyKey, signal }) };

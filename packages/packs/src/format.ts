@@ -1,0 +1,159 @@
+/**
+ * Pack format 2: the files of a pack and what each may hold. Every object is closed. Parts that
+ * the kernel already defines (actions, bindings, disclosures) keep the kernel's names and values,
+ * so a loaded pack hands them on as they are. The format is described in docs/guides/packs.md.
+ */
+import { AUTONOMY_LEVELS, RISK_TIERS } from './kernel.js';
+import { pattern } from './patterns.js';
+import { isTemplate, pointer } from './pointer.js';
+import { boolean, integer, json, jsonObject, list, number, object, oneOf, record, refine, text, type Infer } from './schema.js';
+
+export const PACK_FORMAT = 2;
+/** What every action a tenant adds is called. A pack may not use it, so no version of a pack has an action of the same name. */
+export const ADDED_PREFIX = 'custom.';
+
+const ID = /^[a-z][a-z0-9-]{0,63}$/;
+const NAME = /^[a-z][a-z0-9_-]{0,63}$/;
+const ACTION_ID = /^[a-z][a-z0-9-]{0,47}\.[a-z][a-z0-9_]{0,63}$/;
+const LOCALE = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8}){0,3}$/;
+const SLOT = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
+const VERSION = /^\d{1,5}\.\d{1,5}\.\d{1,5}(-[0-9A-Za-z.]{1,32})?$/;
+
+export const id = text(64, ID, 'an id of lowercase letters, digits and hyphens');
+const name = text(64, NAME, 'a lowercase name');
+const actionId = text(128, ACTION_ID, 'an action id such as orders.track');
+const slotName = text(64, SLOT, 'a slot name of letters, digits and underscores');
+const field = text(64, /^[\p{L}\p{N}_-]{1,64}$/u, 'the name of a field');
+const locale = text(35, LOCALE, 'a language tag');
+const sentence = text(2000);
+export const localized = record(LOCALE, sentence, 32);
+/** A strategy level a pack may name. `L4` needs a customer's signed mandate, which no pack can give. */
+const level = oneOf(['L0', 'L1', 'L2', 'L3'] as const satisfies readonly (typeof AUTONOMY_LEVELS)[number][]);
+
+const patterns = list(pattern, 1, 64);
+/** How strongly a query points at something: the number of patterns that match, times the weight. */
+const hint = object({ patterns, weight: integer(1, 10) });
+
+export const mask = refine(object({ path: pointer({ wildcard: true }), strategy: oneOf(['drop', 'redact', 'partial', 'hash']) }, { keepLast: integer(1, 8) }), (value, path, issues) => {
+  if (value.keepLast !== undefined && value.strategy !== 'partial') issues.add(`${path}.keepLast`, 'belongs to the strategy partial');
+});
+export const masks = list(mask, 0, 128);
+
+const SLOT_TYPES = ['string', 'number', 'integer', 'boolean', 'date', 'datetime', 'enum', 'amount'] as const;
+export const slot = refine(
+  object(
+    { name: slotName, type: oneOf(SLOT_TYPES), required: boolean, description: sentence },
+    { prompt: localized, values: list(text(128), 1, 100), pattern, minimum: number, maximum: number, classification: name, bind: oneOf(['customer.id']) },
+  ),
+  (value, path, issues) => {
+    const numeric = value.type === 'number' || value.type === 'integer' || value.type === 'amount';
+    if ((value.type === 'enum') !== (value.values !== undefined)) issues.add(`${path}.values`, 'belongs to the type enum, which needs it');
+    if (!numeric && (value.minimum !== undefined || value.maximum !== undefined)) issues.add(path, 'bounds belong to a number');
+    if (value.minimum !== undefined && value.maximum !== undefined && value.minimum > value.maximum) issues.add(path, 'the lowest value is above the highest');
+    if (value.bind && (value.type !== 'string' || !value.required)) issues.add(`${path}.bind`, 'belongs to a required slot of type string');
+    if (value.bind && value.prompt) issues.add(`${path}.prompt`, 'is never asked: the gateway sets this slot');
+  },
+);
+
+const mappingRule = refine(object({ to: pointer({}) }, { from: pointer({ root: true }), template: text(2048), value: json }), (value, path, issues) => {
+  if ([value.from, value.template, value.value].filter((part) => part !== undefined).length !== 1) issues.add(path, 'needs exactly one of from, template and value');
+  if (value.template !== undefined && !isTemplate(value.template)) issues.add(`${path}.template`, 'has a placeholder that is not {{/pointer}}');
+});
+const mapping = list(mappingRule, 0, 64);
+
+/** What the action runs on when the tenant has no binding of its own: a hook of this pack, or demonstration data. */
+const binding = object(
+  { target: refine(object({ kind: oneOf(['pack', 'fixture']) }, { ref: name }), (value, path, issues) => {
+    if ((value.kind === 'pack') !== (value.ref !== undefined)) issues.add(`${path}.ref`, 'names the hook, for the kind pack only');
+  }) },
+  { argumentMapping: mapping, resultMapping: mapping, approval: object({ state: oneOf(['draft', 'pending', 'approved', 'rejected', 'revoked']) }) },
+);
+
+/** What helps to fill a slot from what the customer wrote, or to offer choices. */
+const slotHint = object({}, {
+  /** The first pattern that matches gives the value: `value` when it has one, else its first group. */
+  patterns: list(object({ pattern }, { value: text(256) }), 1, 16),
+  /** Choices to offer: the values at `path` in the result of a read action. */
+  options: object({ action: actionId, path: pointer({ wildcard: true }) }),
+});
+
+export const action = object(
+  {
+    id: actionId, title: localized, description: sentence, access: oneOf(['read', 'write']), riskTier: oneOf(RISK_TIERS), minStrategyLevel: level, maxAutonomy: level,
+    slots: list(slot, 0, 64), confirmation: oneOf(['never', 'policy', 'always']), resultMasking: masks, dataClassification: name, idempotent: boolean,
+  },
+  {
+    timeoutMs: integer(100, 60_000), resultSchema: jsonObject, routing: hint, binding,
+    ui: object({ component: name, version: integer(1, 1000) }),
+    personalFields: list(field, 0, 64), plainFields: list(field, 0, 64),
+    slotHints: record(SLOT, slotHint, 64),
+  },
+);
+export const actionsFile = object({ actions: list(action, 1, 200) });
+
+const subAgent = object({ id, displayName: localized, routing: hint, actions: list(actionId, 1, 64) });
+export const agentFile = object({ id, displayName: localized, description: sentence, ceiling: level, routing: hint, subAgents: list(subAgent, 1, 32) });
+
+export const routingRule = object(
+  { id, reason: sentence, all: patterns, agent: id },
+  { none: patterns, subAgent: id, action: actionId, locked: boolean },
+);
+export const routingFile = object({ rules: list(routingRule, 0, 200) });
+
+const step = object(
+  { id, kind: oneOf(['collect', 'action', 'say', 'handoff', 'end']) },
+  { action: actionId, arguments: record(SLOT, object({}, { from: pointer({}), value: json }), 64), slots: list(slot, 1, 32), text: localized, queue: id, next: id, onFailure: id },
+);
+export const workflowFile = object({ id, title: localized, description: sentence, start: id, steps: list(step, 1, 64) }, { patterns });
+
+const disclosure = object({ version: text(64), locale, text: sentence, show: oneOf(['conversation_start', 'every_answer']) });
+export const disclosures = list(disclosure, 1, 64);
+export const retentionRules = record(/^[a-z][a-z0-9_.-]{0,63}$/, integer(1, 36_500), 32);
+const evalSet = object(
+  { id, kind: oneOf(['routing', 'grounding', 'slot_fill', 'multi_intent']), threshold: number, description: sentence },
+  {
+    /** What the previous platform reached, on the cases that ask the same as they did there. */
+    baseline: object({ passed: integer(0, 100_000), total: integer(1, 100_000) }),
+    /** Cases that ask something else than they did there, and what was changed. The baseline does not count them. */
+    changed: record(/^[a-z0-9][a-z0-9._-]{0,63}$/, sentence, 5000),
+  },
+);
+
+export const manifestFile = object(
+  {
+    format: oneOf([PACK_FORMAT]), id, version: text(64, VERSION, 'a version such as 1.2.0'), displayName: localized, description: sentence,
+    locales: list(locale, 1, 32), defaultLocale: locale, autonomy: object({ ceiling: level }), disclosures, retention: object({ rules: retentionRules }),
+    rulebook: list(object({ id: name, text: localized }), 1, 100), evals: list(evalSet, 0, 32),
+  },
+  {
+    demoTenants: list(id, 0, 16), components: list(object({ id: name, version: integer(1, 1000) }), 0, 100), knowledgeLanes: list(id, 0, 32),
+    dataClasses: list(object({ id: name, description: sentence }), 0, 32),
+    /** Fields that never leave in full: demonstration data that holds one must have a mask over it. */
+    maskedFields: list(field, 0, 64),
+  },
+);
+
+const fixture = object({ default: jsonObject }, { cases: list(object({ when: record(SLOT, json, 16), result: jsonObject }), 1, 32) });
+export const fixturesFile = object({ fixtures: record(ACTION_ID, fixture, 200) });
+
+const PATH = /^\/[A-Za-z0-9/_{}.-]{0,255}$/;
+/** What a tenant can start from when it connects its own system. A template: nothing runs on it until the tenant's binding is approved. */
+export const connectionFile = object({
+  id, displayName: localized, kind: name, description: sentence,
+  operations: record(/^[A-Za-z][A-Za-z0-9_-]{0,63}$/, object({ method: oneOf(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']), path: text(256, PATH, 'a path that starts with /') }), 100),
+  bindings: list(object(
+    { actionId, operation: text(64), argumentMapping: mapping, /** What is taken from the answer; the rest of it is left out. */ resultMapping: list(mappingRule, 1, 64) },
+    { /** Masks for the names the system uses, beside those of the action: for the binding's `settings.resultMasking`. */ resultMasking: masks },
+  ), 1, 200),
+});
+
+export type Manifest = Infer<typeof manifestFile>;
+export type ActionDoc = Infer<typeof action>;
+export type SlotDoc = Infer<typeof slot>;
+export type AgentDoc = Infer<typeof agentFile>;
+export type RoutingRule = Infer<typeof routingRule>;
+export type WorkflowDoc = Infer<typeof workflowFile>;
+export type ConnectionDoc = Infer<typeof connectionFile>;
+export type FixtureDoc = Infer<typeof fixture>;
+export type EvalSetDoc = Infer<typeof evalSet>;
+export type DisclosureDoc = Infer<typeof disclosure>;

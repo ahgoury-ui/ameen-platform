@@ -1,0 +1,8 @@
+{
+  "fixtures": {
+    "guest-relations.log_complaint": { "default": { "status": "open", "reference": "GC-1001" } },
+    "guest-relations.request_duty_manager": { "default": { "status": "queued", "queue": "duty-manager", "waitMinutes": 5 } },
+    "guest-relations.submit_feedback": { "default": { "status": "received" } },
+    "guest-relations.report_lost_property": { "default": { "status": "open", "reference": "LP-1001" } }
+  }
+}

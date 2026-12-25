@@ -1,0 +1,39 @@
+{
+  "actions": [
+    {
+      "id": "takaful-insurance.explain_takaful_plans",
+      "title": { "en": "Takaful plans", "ar": "خطط التكافل" },
+      "description": "What takaful is and which plans there are.",
+      "access": "read",
+      "riskTier": "low",
+      "minStrategyLevel": "L0",
+      "maxAutonomy": "L3",
+      "slots": [],
+      "confirmation": "never",
+      "resultMasking": [],
+      "dataClassification": "public",
+      "idempotent": true,
+      "routing": { "patterns": ["\\bwhat is takaful\\b", "\\btakaful plans\\b", "\\bfamily takaful\\b", "\\btakaful coverage\\b"], "weight": 5 },
+      "binding": { "target": { "kind": "fixture" } },
+      "ui": { "component": "info_card", "version": 1 },
+      "plainFields": ["name"]
+    },
+    {
+      "id": "takaful-insurance.takaful_claim_process",
+      "title": { "en": "How to claim", "ar": "كيفية تقديم مطالبة" },
+      "description": "The steps of a claim.",
+      "access": "read",
+      "riskTier": "low",
+      "minStrategyLevel": "L0",
+      "maxAutonomy": "L3",
+      "slots": [],
+      "confirmation": "never",
+      "resultMasking": [],
+      "dataClassification": "public",
+      "idempotent": true,
+      "routing": { "patterns": ["\\btakaful claim\\b", "\\bfile a claim\\b", "\\binsurance claim process\\b"], "weight": 5 },
+      "binding": { "target": { "kind": "fixture" } },
+      "ui": { "component": "info_card", "version": 1 }
+    }
+  ]
+}

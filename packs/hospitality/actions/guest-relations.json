@@ -1,0 +1,93 @@
+{
+  "actions": [
+    {
+      "id": "guest-relations.log_complaint",
+      "title": { "en": "Log a complaint", "ar": "تسجيل شكوى" },
+      "description": "Records a complaint for the duty team.",
+      "access": "write",
+      "riskTier": "medium",
+      "minStrategyLevel": "L3",
+      "maxAutonomy": "L3",
+      "slots": [
+        { "name": "customerId", "type": "string", "required": true, "description": "The authenticated customer. Set by the gateway.", "bind": "customer.id" },
+        { "name": "details", "type": "string", "required": true, "description": "What went wrong.", "prompt": { "en": "What went wrong?", "ar": "ما الذي حدث؟" } }
+      ],
+      "confirmation": "always",
+      "resultMasking": [],
+      "dataClassification": "personal",
+      "idempotent": false,
+      "routing": { "patterns": ["complain", "complaint", "unhappy", "disappoint", "terrible", "awful", "noise", "noisy", "dirty", "rude", "not acceptable"], "weight": 4 },
+      "binding": { "target": { "kind": "fixture" }, "approval": { "state": "approved" } },
+      "ui": { "component": "confirmation", "version": 1 }
+    },
+    {
+      "id": "guest-relations.request_duty_manager",
+      "title": { "en": "Speak to the duty manager", "ar": "التحدث مع المدير المناوب" },
+      "description": "Hands the conversation to the duty manager.",
+      "access": "write",
+      "riskTier": "low",
+      "minStrategyLevel": "L3",
+      "maxAutonomy": "L3",
+      "slots": [{ "name": "customerId", "type": "string", "required": true, "description": "The authenticated customer. Set by the gateway.", "bind": "customer.id" }],
+      "confirmation": "policy",
+      "resultMasking": [],
+      "dataClassification": "personal",
+      "idempotent": false,
+      "routing": { "patterns": ["manager", "speak to (someone|a person|a human|staff)", "talk to (someone|a person|a human)", "human", "real person"], "weight": 4 },
+      "binding": { "target": { "kind": "fixture" }, "approval": { "state": "approved" } },
+      "ui": { "component": "confirmation", "version": 1 }
+    },
+    {
+      "id": "guest-relations.submit_feedback",
+      "title": { "en": "Give feedback", "ar": "إرسال ملاحظات" },
+      "description": "Records feedback about the stay.",
+      "access": "write",
+      "riskTier": "low",
+      "minStrategyLevel": "L3",
+      "maxAutonomy": "L3",
+      "slots": [
+        { "name": "customerId", "type": "string", "required": true, "description": "The authenticated customer. Set by the gateway.", "bind": "customer.id" },
+        {
+          "name": "comment",
+          "type": "string",
+          "required": true,
+          "description": "The feedback.",
+          "prompt": { "en": "What would you like to tell us?", "ar": "ما الذي تود إخبارنا به؟" }
+        }
+      ],
+      "confirmation": "policy",
+      "resultMasking": [],
+      "dataClassification": "personal",
+      "idempotent": false,
+      "routing": { "patterns": ["feedback", "review", "compliment", "suggest", "thank (you|the)"], "weight": 4 },
+      "binding": { "target": { "kind": "fixture" }, "approval": { "state": "approved" } },
+      "ui": { "component": "confirmation", "version": 1 }
+    },
+    {
+      "id": "guest-relations.report_lost_property",
+      "title": { "en": "Report something lost", "ar": "الإبلاغ عن مفقودات" },
+      "description": "Records something a guest left behind.",
+      "access": "write",
+      "riskTier": "medium",
+      "minStrategyLevel": "L3",
+      "maxAutonomy": "L3",
+      "slots": [
+        { "name": "customerId", "type": "string", "required": true, "description": "The authenticated customer. Set by the gateway.", "bind": "customer.id" },
+        {
+          "name": "item",
+          "type": "string",
+          "required": true,
+          "description": "What was lost, and where.",
+          "prompt": { "en": "What did you lose, and where?", "ar": "ما الذي فقدته وأين؟" }
+        }
+      ],
+      "confirmation": "always",
+      "resultMasking": [],
+      "dataClassification": "personal",
+      "idempotent": false,
+      "routing": { "patterns": ["lost", "left .{0,25}(in|behind)", "forgot .{0,25}(in|at)", "missing", "lost property"], "weight": 4 },
+      "binding": { "target": { "kind": "fixture" }, "approval": { "state": "approved" } },
+      "ui": { "component": "confirmation", "version": 1 }
+    }
+  ]
+}

@@ -1,0 +1,86 @@
+{
+  "format": 2,
+  "id": "hospitality",
+  "version": "1.0.0",
+  "displayName": { "en": "Hotels", "ar": "الفنادق" },
+  "description": "An assistant for the guests of a hotel: reservations, services during a stay, dining, the bill, loyalty, facts about the hotel and guest relations.",
+  "locales": ["en", "ar"],
+  "defaultLocale": "en",
+  "autonomy": { "ceiling": "L3" },
+  "demoTenants": ["demo-hotel"],
+  "disclosures": [
+    {
+      "version": "1.en",
+      "locale": "en",
+      "show": "conversation_start",
+      "text": "You are chatting with an automated assistant for guests. Before anything is charged to your room or a booking is changed, you see it and confirm it. You can ask for a member of staff at any time."
+    },
+    {
+      "version": "1.ar",
+      "locale": "ar",
+      "show": "conversation_start",
+      "text": "أنت تتحدث مع مساعد آلي للضيوف. قبل إضافة أي مبلغ إلى غرفتك أو تغيير أي حجز سيُعرض عليك ذلك لتأكيده. يمكنك طلب التحدث مع أحد الموظفين في أي وقت."
+    }
+  ],
+  "retention": { "rules": { "transcripts": 365, "memory": 180, "ledger": 1825 } },
+  "rulebook": [
+    {
+      "id": "confirm_charges",
+      "text": {
+        "en": "Anything that is charged to the room or changes a booking is shown with its amount and confirmed first.",
+        "ar": "يُعرض أي مبلغ يضاف إلى الغرفة أو أي تغيير في الحجز مع قيمته ويؤكده الضيف أولاً."
+      }
+    },
+    {
+      "id": "room_number_privacy",
+      "text": { "en": "A room number, or whether somebody is staying, is never told to anyone.", "ar": "لا يُفصح لأحد عن رقم الغرفة ولا عن وجود أي شخص في الفندق." }
+    },
+    {
+      "id": "allergen_disclaimer",
+      "text": {
+        "en": "What is said about diets and allergens is an indication. The guest is always asked to confirm it with the staff.",
+        "ar": "المعلومات عن الحميات ومسببات الحساسية إرشادية، ويُطلب من الضيف دائماً تأكيدها مع الموظفين."
+      }
+    },
+    {
+      "id": "minimal_data",
+      "text": {
+        "en": "Only what the request needs is asked for. Card numbers are never taken in a conversation.",
+        "ar": "لا يُطلب إلا ما يلزم للطلب، ولا تُقبل أرقام البطاقات في المحادثة أبداً."
+      }
+    },
+    {
+      "id": "human_on_request",
+      "text": {
+        "en": "A request for staff or a manager ends the automated conversation and goes to the duty team.",
+        "ar": "طلب التحدث مع موظف أو مدير ينهي المحادثة الآلية ويُحوَّل إلى الفريق المناوب."
+      }
+    },
+    {
+      "id": "no_web_browse",
+      "text": {
+        "en": "Answers about the hotel and its area come from its approved knowledge only, never from the open web.",
+        "ar": "تأتي الإجابات عن الفندق ومحيطه من المعرفة المعتمدة لديه فقط، وليس من الإنترنت."
+      }
+    }
+  ],
+  "knowledgeLanes": ["property", "dining", "policies", "local-area", "loyalty"],
+  "dataClasses": [{ "id": "public", "description": "What the hotel tells everybody." }, { "id": "personal", "description": "About one guest." }],
+  "maskedFields": ["phone", "email", "cardNumber", "roomNumber", "membershipNumber"],
+  "components": [
+    { "id": "account_balance_summary", "version": 1 },
+    { "id": "confirmation", "version": 1 },
+    { "id": "info_card", "version": 1 },
+    { "id": "offers_showcase", "version": 1 },
+    { "id": "recommendation_card", "version": 1 },
+    { "id": "transactions_list", "version": 1 }
+  ],
+  "evals": [
+    {
+      "id": "routing",
+      "kind": "routing",
+      "threshold": 1,
+      "description": "Where the requests of guests go. Ported from the previous platform, which kept no result of this set."
+    }
+  ]
+}

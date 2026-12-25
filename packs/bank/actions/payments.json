@@ -1,0 +1,368 @@
+{
+  "actions": [
+    {
+      "id": "payments.domestic_transfer",
+      "title": { "en": "Transfer money", "ar": "تحويل الأموال" },
+      "description": "Sends money to a saved beneficiary inside the country.",
+      "access": "write",
+      "riskTier": "high",
+      "minStrategyLevel": "L3",
+      "maxAutonomy": "L3",
+      "slots": [
+        { "name": "customerId", "type": "string", "required": true, "description": "The authenticated customer. Set by the gateway.", "bind": "customer.id" },
+        {
+          "name": "beneficiary",
+          "type": "string",
+          "required": true,
+          "description": "Who receives the money, as saved by the customer.",
+          "prompt": { "en": "Who should receive the money?", "ar": "لمن تريد إرسال المبلغ؟" },
+          "classification": "personal"
+        },
+        {
+          "name": "amount",
+          "type": "amount",
+          "required": true,
+          "description": "How much, in AED.",
+          "prompt": { "en": "How much, in AED?", "ar": "ما المبلغ بالدرهم؟" },
+          "minimum": 1,
+          "classification": "financial"
+        },
+        {
+          "name": "sourceAccount",
+          "type": "string",
+          "required": true,
+          "description": "The account the money is taken from.",
+          "prompt": { "en": "From which account?", "ar": "من أي حساب؟" }
+        }
+      ],
+      "confirmation": "always",
+      "resultMasking": [],
+      "dataClassification": "financial",
+      "idempotent": false,
+      "routing": {
+        "patterns": [
+          "transfer \\d{1,9}",
+          "transfer .{0,25} to",
+          "send (money|aed|\\d).{0,25} to",
+          "send \\d{1,9} to",
+          "pay \\d{1,9} to",
+          "pay (aed )?\\d.{0,25} to",
+          "pay (money|funds|cash) to",
+          "(want|need|would like|wanna) to (pay|send).{0,25} to",
+          "(want|need|would like|wanna) to (pay|send) (aed )?\\d{1,9}"
+        ],
+        "weight": 4
+      },
+      "binding": { "target": { "kind": "fixture" }, "approval": { "state": "approved" } },
+      "ui": { "component": "transfer_confirmation", "version": 1 },
+      "personalFields": ["beneficiary"],
+      "slotHints": {
+        "beneficiary": {
+          "patterns": [{ "pattern": "\\bto ([^\\d\\s][\\p{L} .]{1,40})$" }, { "pattern": "\\b(?:beneficiary|payee) ([^\\d\\s][\\p{L} .]{1,40})$" }],
+          "options": { "action": "payments.list_beneficiaries", "path": "/beneficiaries/*/beneficiary" }
+        },
+        "amount": { "patterns": [{ "pattern": "(?:aed ?)?(\\d{1,9}(?:\\.\\d{1,2})?)(?: ?aed)?" }] },
+        "sourceAccount": {
+          "patterns": [{ "pattern": "\\bfrom .{0,20}\\bcurrent\\b", "value": "Everyday Current" }, { "pattern": "\\bfrom .{0,20}\\bsavings?\\b", "value": "Goal Savings" }],
+          "options": { "action": "accounts.get_account_summary", "path": "/accounts/*/label" }
+        }
+      }
+    },
+    {
+      "id": "payments.internal_transfer",
+      "title": { "en": "Move money between my accounts", "ar": "التحويل بين حساباتي" },
+      "description": "Moves money between two accounts of the customer.",
+      "access": "write",
+      "riskTier": "high",
+      "minStrategyLevel": "L3",
+      "maxAutonomy": "L3",
+      "slots": [
+        { "name": "customerId", "type": "string", "required": true, "description": "The authenticated customer. Set by the gateway.", "bind": "customer.id" },
+        {
+          "name": "sourceAccount",
+          "type": "string",
+          "required": true,
+          "description": "The account the money is taken from.",
+          "prompt": { "en": "From which account?", "ar": "من أي حساب؟" }
+        },
+        {
+          "name": "targetAccount",
+          "type": "string",
+          "required": true,
+          "description": "The account the money goes to.",
+          "prompt": { "en": "To which account?", "ar": "إلى أي حساب؟" }
+        },
+        {
+          "name": "amount",
+          "type": "amount",
+          "required": true,
+          "description": "How much, in AED.",
+          "prompt": { "en": "How much, in AED?", "ar": "ما المبلغ بالدرهم؟" },
+          "minimum": 1,
+          "classification": "financial"
+        }
+      ],
+      "confirmation": "always",
+      "resultMasking": [],
+      "dataClassification": "financial",
+      "idempotent": false,
+      "routing": { "patterns": ["transfer.{0,25}(between|own|my) account", "move .{0,15} between .{0,15} account", "own account transfer"], "weight": 4 },
+      "binding": { "target": { "kind": "fixture" }, "approval": { "state": "approved" } },
+      "ui": { "component": "transfer_confirmation", "version": 1 },
+      "slotHints": {
+        "sourceAccount": {
+          "patterns": [{ "pattern": "\\bfrom .{0,20}\\bcurrent\\b", "value": "Everyday Current" }, { "pattern": "\\bfrom .{0,20}\\bsavings?\\b", "value": "Goal Savings" }],
+          "options": { "action": "accounts.get_account_summary", "path": "/accounts/*/label" }
+        },
+        "targetAccount": {
+          "patterns": [{ "pattern": "\\bto (?:my )?current\\b", "value": "Everyday Current" }, { "pattern": "\\bto (?:my )?savings?\\b", "value": "Goal Savings" }],
+          "options": { "action": "accounts.get_account_summary", "path": "/accounts/*/label" }
+        },
+        "amount": { "patterns": [{ "pattern": "(?:aed ?)?(\\d{1,9}(?:\\.\\d{1,2})?)(?: ?aed)?" }] }
+      }
+    },
+    {
+      "id": "payments.international_transfer",
+      "title": { "en": "Transfer abroad", "ar": "تحويل إلى الخارج" },
+      "description": "Sends money to a saved beneficiary in another country.",
+      "access": "write",
+      "riskTier": "high",
+      "minStrategyLevel": "L3",
+      "maxAutonomy": "L3",
+      "slots": [
+        { "name": "customerId", "type": "string", "required": true, "description": "The authenticated customer. Set by the gateway.", "bind": "customer.id" },
+        {
+          "name": "beneficiary",
+          "type": "string",
+          "required": true,
+          "description": "Who receives the money, as saved by the customer.",
+          "prompt": { "en": "Who should receive the money?", "ar": "لمن تريد إرسال المبلغ؟" },
+          "classification": "personal"
+        },
+        {
+          "name": "amount",
+          "type": "amount",
+          "required": true,
+          "description": "How much, in AED.",
+          "prompt": { "en": "How much, in AED?", "ar": "ما المبلغ بالدرهم؟" },
+          "minimum": 1,
+          "classification": "financial"
+        },
+        {
+          "name": "sourceAccount",
+          "type": "string",
+          "required": true,
+          "description": "The account the money is taken from.",
+          "prompt": { "en": "From which account?", "ar": "من أي حساب؟" }
+        },
+        {
+          "name": "currency",
+          "type": "string",
+          "required": false,
+          "description": "The currency that arrives, as three letters.",
+          "prompt": { "en": "In which currency?", "ar": "بأي عملة؟" },
+          "pattern": "^[A-Z]{3}$"
+        }
+      ],
+      "confirmation": "always",
+      "resultMasking": [],
+      "dataClassification": "financial",
+      "idempotent": false,
+      "routing": {
+        "patterns": ["international transfer", "transfer.{0,25}abroad", "overseas", "\\bswift\\b", "remittance", "wire money", "send.{0,25}(overseas|abroad|internationally)"],
+        "weight": 5
+      },
+      "binding": { "target": { "kind": "fixture" }, "approval": { "state": "approved" } },
+      "ui": { "component": "transfer_confirmation", "version": 1 },
+      "personalFields": ["beneficiary"],
+      "slotHints": {
+        "beneficiary": {
+          "patterns": [{ "pattern": "\\bto ([^\\d\\s][\\p{L} .]{1,40})$" }, { "pattern": "\\b(?:beneficiary|payee) ([^\\d\\s][\\p{L} .]{1,40})$" }],
+          "options": { "action": "payments.list_beneficiaries", "path": "/beneficiaries/*/beneficiary" }
+        },
+        "amount": { "patterns": [{ "pattern": "(?:aed ?)?(\\d{1,9}(?:\\.\\d{1,2})?)(?: ?aed)?" }] },
+        "sourceAccount": {
+          "patterns": [{ "pattern": "\\bfrom .{0,20}\\bcurrent\\b", "value": "Everyday Current" }, { "pattern": "\\bfrom .{0,20}\\bsavings?\\b", "value": "Goal Savings" }],
+          "options": { "action": "accounts.get_account_summary", "path": "/accounts/*/label" }
+        }
+      }
+    },
+    {
+      "id": "payments.list_beneficiaries",
+      "title": { "en": "My beneficiaries", "ar": "المستفيدون" },
+      "description": "Who the customer can send money to, the numbers masked.",
+      "access": "read",
+      "riskTier": "low",
+      "minStrategyLevel": "L1",
+      "maxAutonomy": "L3",
+      "slots": [{ "name": "customerId", "type": "string", "required": true, "description": "The authenticated customer. Set by the gateway.", "bind": "customer.id" }],
+      "confirmation": "never",
+      "resultMasking": [{ "path": "/beneficiaries/*/iban", "strategy": "partial", "keepLast": 4 }],
+      "dataClassification": "personal",
+      "idempotent": true,
+      "routing": {
+        "patterns": ["list .{0,25}benefici", "my benefici", "show .{0,25}benefici", "show .{0,25}(payee|beneficiar)", "beneficiaries", "beneficiearies", "who can i (send|transfer)"],
+        "weight": 4
+      },
+      "binding": { "target": { "kind": "fixture" } },
+      "ui": { "component": "beneficiary_list", "version": 1 },
+      "personalFields": ["iban", "beneficiary"]
+    },
+    {
+      "id": "payments.add_beneficiary",
+      "title": { "en": "Add a beneficiary", "ar": "إضافة مستفيد" },
+      "description": "Saves somebody to send money to. The first transfer is possible after a day.",
+      "access": "write",
+      "riskTier": "high",
+      "minStrategyLevel": "L3",
+      "maxAutonomy": "L3",
+      "slots": [
+        { "name": "customerId", "type": "string", "required": true, "description": "The authenticated customer. Set by the gateway.", "bind": "customer.id" },
+        {
+          "name": "beneficiary",
+          "type": "string",
+          "required": true,
+          "description": "The full name of the beneficiary.",
+          "prompt": { "en": "What is the full name of the beneficiary?", "ar": "ما الاسم الكامل للمستفيد؟" },
+          "classification": "personal"
+        },
+        {
+          "name": "institution",
+          "type": "string",
+          "required": true,
+          "description": "The bank of the beneficiary.",
+          "prompt": { "en": "Which bank do they use?", "ar": "ما البنك الذي يتعامل معه؟" }
+        },
+        {
+          "name": "iban",
+          "type": "string",
+          "required": true,
+          "description": "The IBAN of the beneficiary.",
+          "prompt": { "en": "What is their IBAN?", "ar": "ما رقم الآيبان؟" },
+          "pattern": "^[A-Z]{2}\\d{2}[A-Z0-9]{8,30}$",
+          "classification": "personal"
+        }
+      ],
+      "confirmation": "always",
+      "resultMasking": [],
+      "dataClassification": "personal",
+      "idempotent": false,
+      "routing": { "patterns": ["add .{0,25}beneficiar", "new beneficiar", "add .{0,25}payee", "register .{0,25}(payee|beneficiar)"], "weight": 4 },
+      "binding": { "target": { "kind": "fixture" }, "approval": { "state": "approved" } },
+      "ui": { "component": "confirmation", "version": 1 },
+      "personalFields": ["iban", "beneficiary"],
+      "slotHints": { "iban": { "patterns": [{ "pattern": "\\b([a-z]{2}\\d{2}[a-z0-9]{8,30})\\b" }] } }
+    },
+    {
+      "id": "payments.delete_beneficiary",
+      "title": { "en": "Remove a beneficiary", "ar": "حذف مستفيد" },
+      "description": "Removes a saved beneficiary.",
+      "access": "write",
+      "riskTier": "medium",
+      "minStrategyLevel": "L3",
+      "maxAutonomy": "L3",
+      "slots": [
+        { "name": "customerId", "type": "string", "required": true, "description": "The authenticated customer. Set by the gateway.", "bind": "customer.id" },
+        {
+          "name": "beneficiary",
+          "type": "string",
+          "required": true,
+          "description": "Who receives the money, as saved by the customer.",
+          "prompt": { "en": "Which beneficiary should be removed?", "ar": "أي مستفيد تريد حذفه؟" },
+          "classification": "personal"
+        }
+      ],
+      "confirmation": "always",
+      "resultMasking": [],
+      "dataClassification": "personal",
+      "idempotent": false,
+      "routing": { "patterns": ["delete .{0,25}beneficiar", "remove .{0,25}(payee|beneficiar)"], "weight": 4 },
+      "binding": { "target": { "kind": "fixture" }, "approval": { "state": "approved" } },
+      "ui": { "component": "confirmation", "version": 1 },
+      "personalFields": ["beneficiary"],
+      "slotHints": {
+        "beneficiary": {
+          "patterns": [{ "pattern": "\\bto ([^\\d\\s][\\p{L} .]{1,40})$" }, { "pattern": "\\b(?:beneficiary|payee) ([^\\d\\s][\\p{L} .]{1,40})$" }],
+          "options": { "action": "payments.list_beneficiaries", "path": "/beneficiaries/*/beneficiary" }
+        }
+      }
+    },
+    {
+      "id": "payments.list_billers",
+      "title": { "en": "My billers", "ar": "جهات الفواتير" },
+      "description": "Whose bills the customer can pay here.",
+      "access": "read",
+      "riskTier": "low",
+      "minStrategyLevel": "L1",
+      "maxAutonomy": "L3",
+      "slots": [{ "name": "customerId", "type": "string", "required": true, "description": "The authenticated customer. Set by the gateway.", "bind": "customer.id" }],
+      "confirmation": "never",
+      "resultMasking": [],
+      "dataClassification": "personal",
+      "idempotent": true,
+      "routing": { "patterns": ["list .{0,25}biller", "my bills", "billers", "registered bills", "what bills", "utilities", "which utilities"], "weight": 4 },
+      "binding": { "target": { "kind": "fixture" } },
+      "ui": { "component": "bill_payment_options", "version": 1 }
+    },
+    {
+      "id": "payments.pay_bill",
+      "title": { "en": "Pay a bill", "ar": "دفع فاتورة" },
+      "description": "Pays a registered bill or the bill of a card.",
+      "access": "write",
+      "riskTier": "high",
+      "minStrategyLevel": "L3",
+      "maxAutonomy": "L3",
+      "slots": [
+        { "name": "customerId", "type": "string", "required": true, "description": "The authenticated customer. Set by the gateway.", "bind": "customer.id" },
+        {
+          "name": "biller",
+          "type": "string",
+          "required": true,
+          "description": "Whose bill.",
+          "prompt": { "en": "Which bill would you like to pay?", "ar": "أي فاتورة تريد دفعها؟" }
+        },
+        {
+          "name": "amount",
+          "type": "amount",
+          "required": true,
+          "description": "How much, in AED.",
+          "prompt": { "en": "How much, in AED?", "ar": "ما المبلغ بالدرهم؟" },
+          "minimum": 1,
+          "classification": "financial"
+        },
+        {
+          "name": "sourceAccount",
+          "type": "string",
+          "required": true,
+          "description": "The account the money is taken from.",
+          "prompt": { "en": "From which account?", "ar": "من أي حساب؟" }
+        }
+      ],
+      "confirmation": "always",
+      "resultMasking": [],
+      "dataClassification": "financial",
+      "idempotent": false,
+      "routing": {
+        "patterns": ["pay .{0,25}bill", "pay demo water", "pay .{0,25}(demo telecom|demo toll)", "settle .{0,25}bill", "pay my .{0,25}bill", "credit card bill", "card bill"],
+        "weight": 5
+      },
+      "binding": { "target": { "kind": "fixture" }, "approval": { "state": "approved" } },
+      "ui": { "component": "bill_payment_confirmation", "version": 1 },
+      "slotHints": {
+        "biller": {
+          "patterns": [
+            { "pattern": "demo water|water|electricity", "value": "Demo Water" },
+            { "pattern": "demo telecom|phone bill|internet", "value": "Demo Telecom" },
+            { "pattern": "card bill", "value": "Card" }
+          ],
+          "options": { "action": "payments.list_billers", "path": "/billers/*/biller" }
+        },
+        "amount": { "patterns": [{ "pattern": "(?:aed ?)?(\\d{1,9}(?:\\.\\d{1,2})?)(?: ?aed)?" }] },
+        "sourceAccount": {
+          "patterns": [{ "pattern": "\\bfrom .{0,20}\\bcurrent\\b", "value": "Everyday Current" }, { "pattern": "\\bfrom .{0,20}\\bsavings?\\b", "value": "Goal Savings" }],
+          "options": { "action": "accounts.get_account_summary", "path": "/accounts/*/label" }
+        }
+      }
+    }
+  ]
+}

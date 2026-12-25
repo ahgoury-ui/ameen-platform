@@ -1,0 +1,485 @@
+{
+  "rules": [
+    {
+      "id": "person",
+      "reason": "A person was asked for. Nothing comes before that.",
+      "all": ["\\b(speak|talk) (to|with) (someone|somebody|a person|a human|an agent|staff|a manager|the manager)\\b|(التحدث|اتكلم|أتكلم) (مع|إلى) (موظف|شخص|المدير|مدير)"],
+      "agent": "servicing",
+      "subAgent": "complaints-agent",
+      "action": "servicing.request_person",
+      "locked": true
+    },
+    {
+      "id": "personal-ruling",
+      "reason": "A personal or new question about Sharia goes to a specialist, and is never taken for a complaint.",
+      "all": ["\\b(fatwa|personal ruling|islamic ruling|am i sinful)\\b|فتوى"],
+      "agent": "sharia-knowledge",
+      "subAgent": "rulings-agent",
+      "action": "sharia-knowledge.get_fatwa",
+      "locked": true
+    },
+    {
+      "id": "novel-sharia",
+      "reason": "A new kind of asset goes to a specialist.",
+      "all": ["\\b(crypto|nft|binary option|leverage)\\b", "\\b(halal|haram|sharia|ruling|allowed)\\b"],
+      "agent": "sharia-knowledge",
+      "subAgent": "rulings-agent",
+      "action": "sharia-knowledge.get_fatwa",
+      "locked": true
+    },
+    {
+      "id": "lost-identity-card",
+      "reason": "A lost identity card is not a lost payment card.",
+      "all": ["\\b(identity card|national id|id card)\\b", "\\b(lost|stolen|misplaced|report)\\b"],
+      "agent": "servicing",
+      "subAgent": "profile-agent",
+      "action": "servicing.get_help"
+    },
+    {
+      "id": "standing-order",
+      "reason": "How a standing order works. Nothing is paid.",
+      "all": ["\\b(standing order|direct debit|recurring (payment|transfer)|auto-?pay)\\b"],
+      "agent": "servicing",
+      "subAgent": "profile-agent",
+      "action": "servicing.get_help"
+    },
+    {
+      "id": "capability-question",
+      "reason": "A question whether something can be paid is no order to pay.",
+      "all": ["\\b(can i|how (do|can|to)|is it possible|do you support)\\b", "\\b(pay|transfer|bills?)\\b"],
+      "none": ["\\bwhich\\b", "\\b(zakat|loan|finance)\\b"],
+      "agent": "servicing",
+      "subAgent": "profile-agent",
+      "action": "servicing.get_help"
+    },
+    {
+      "id": "help-before-transfer",
+      "reason": "Help was asked for. Nothing is sent.",
+      "all": ["\\bhelp\\b", "\\b(transfer|payment)\\b"],
+      "none": ["\\d"],
+      "agent": "servicing",
+      "subAgent": "profile-agent",
+      "action": "servicing.get_help"
+    },
+    {
+      "id": "account-opening-help",
+      "reason": "What is needed to open an account.",
+      "all": ["\\b(open (an )?account|documents? (do i|needed|required))\\b"],
+      "none": ["\\b(loan|finance|financing|mortgage)\\b", "\\b(car|vehicle|buy)\\b"],
+      "agent": "servicing",
+      "subAgent": "profile-agent",
+      "action": "servicing.get_help"
+    },
+    {
+      "id": "complaint",
+      "reason": "A complaint is a complaint, whatever it is about.",
+      "all": ["\\b(raise|file|make|log|have)\\b", "\\b(complaint|ticket)\\b"],
+      "agent": "servicing",
+      "subAgent": "complaints-agent",
+      "action": "servicing.create_ticket"
+    },
+    {
+      "id": "fees",
+      "reason": "A question about a fee is knowledge and never starts a payment.",
+      "all": ["\\b(fees?|key facts|tariff)\\b"],
+      "none": ["\\b(emi|instal{1,2}ment|monthly payment|pay the fee)\\b"],
+      "agent": "bank-knowledge",
+      "subAgent": "rates-fees-agent",
+      "action": "bank-knowledge.get_rates_fees"
+    },
+    {
+      "id": "currency-rates",
+      "reason": "Rates of currencies.",
+      "all": ["\\b(currency|exchange) rates?\\b"],
+      "agent": "bank-knowledge",
+      "subAgent": "rates-fees-agent",
+      "action": "bank-knowledge.get_rates_fees"
+    },
+    { "id": "takaful", "reason": "Cover and claims.", "all": ["\\btakaful\\b"], "none": ["\\b(halal|haram|riba|ruling)\\b"], "agent": "takaful-insurance" },
+    {
+      "id": "structure-of-product",
+      "reason": "Whether a product is Sharia-compliant, before anything about buying it.",
+      "all": ["\\b(halal|haram|sharia|compliant|compliance)\\b", "\\b(murabaha|mudaraba|ijara|wakala|products?|finance|loan|account|card)\\b"],
+      "none": ["\\b(transfer|what is|explain|list)\\b"],
+      "agent": "sharia-knowledge",
+      "subAgent": "product-compliance-agent",
+      "action": "sharia-knowledge.check_compliance"
+    },
+    {
+      "id": "islamic-terms",
+      "reason": "What a word of Islamic finance means, and lists of such products.",
+      "all": ["\\b(murabaha|mudaraba|wakala|ijara|islamic (\\w{1,15} )?products?|sharia financ\\w{0,5})\\b"],
+      "none": ["\\b(halal|haram|compliant|compliance|emi|instal{1,2}ment|monthly|balance)\\b"],
+      "agent": "sharia-knowledge",
+      "subAgent": "product-compliance-agent",
+      "action": "sharia-knowledge.list_islamic_products"
+    },
+    {
+      "id": "sharia-of-interest-and-transfers",
+      "reason": "A general question about what is allowed.",
+      "all": ["\\b(halal|haram|riba|permissible|sharia)\\b"],
+      "none": ["\\b(compliant|products?|murabaha|ijara|balance|iban|statement)\\b"],
+      "agent": "sharia-knowledge",
+      "subAgent": "rulings-agent",
+      "action": "sharia-knowledge.search_rulings"
+    },
+    {
+      "id": "card-advice",
+      "reason": "Which card suits, not which cards are held.",
+      "all": ["\\bcards?\\b", "\\b(advise|advice|recommend|suggest|suggestion|best|suitable|travel|miles|lounge)\\b"],
+      "none": ["\\b(freeze|unfreeze|lost|stolen|limit|activate|dispute)\\b"],
+      "agent": "cards",
+      "subAgent": "card-info-agent",
+      "action": "cards.recommend_cards"
+    },
+    {
+      "id": "cards-held",
+      "reason": "Which cards the customer has.",
+      "all": ["\\b(which|what|list|show)\\b.{0,20}\\bcards\\b"],
+      "none": ["\\b(best|suit|recommend|travel|transactions?)\\b"],
+      "agent": "cards",
+      "subAgent": "card-info-agent",
+      "action": "cards.list_cards"
+    },
+    {
+      "id": "card-limit-change",
+      "reason": "The limit is changed.",
+      "all": ["\\b(set|change|increase|raise|lower|decrease)\\b", "\\blimit\\b"],
+      "agent": "cards",
+      "subAgent": "card-control-agent",
+      "action": "cards.set_limit"
+    },
+    {
+      "id": "card-limit",
+      "reason": "The limit is asked for.",
+      "all": ["\\b(card|credit|available) limit\\b"],
+      "none": ["\\b(set|change|increase|raise|lower|decrease)\\b"],
+      "agent": "cards",
+      "subAgent": "card-info-agent",
+      "action": "cards.card_details"
+    },
+    {
+      "id": "card-bill",
+      "reason": "The bill of a card is a bill.",
+      "all": ["\\bcard bill\\b"],
+      "agent": "payments",
+      "subAgent": "bills-agent",
+      "action": "payments.pay_bill"
+    },
+    {
+      "id": "card-release",
+      "reason": "A card is released.",
+      "all": ["\\b(unfreeze|unblock|unlock)\\b"],
+      "agent": "cards",
+      "subAgent": "card-control-agent",
+      "action": "cards.unfreeze_card"
+    },
+    {
+      "id": "card-freeze",
+      "reason": "A card is stopped for a while.",
+      "all": ["\\b(freeze|block|lock)\\b", "\\bcards?\\b"],
+      "agent": "cards",
+      "subAgent": "card-control-agent",
+      "action": "cards.freeze_card"
+    },
+    {
+      "id": "card-lost",
+      "reason": "A card is gone.",
+      "all": ["\\bcards?\\b", "\\b(lost|stolen)\\b"],
+      "agent": "cards",
+      "subAgent": "card-security-agent",
+      "action": "cards.report_lost"
+    },
+    {
+      "id": "card-dispute",
+      "reason": "A payment the customer did not make.",
+      "all": ["\\b(dispute|unauthori[sz]ed)\\b"],
+      "agent": "cards",
+      "subAgent": "card-security-agent",
+      "action": "cards.dispute_txn"
+    },
+    {
+      "id": "utilities",
+      "reason": "Whose bills can be paid.",
+      "all": ["\\butilities\\b|\\bwhich bills\\b"],
+      "agent": "payments",
+      "subAgent": "bills-agent",
+      "action": "payments.list_billers"
+    },
+    {
+      "id": "payees",
+      "reason": "Who money can be sent to.",
+      "all": ["\\b(who are|list|show|check)\\b", "\\b(payees?|beneficiar(y|ies))\\b"],
+      "agent": "payments",
+      "subAgent": "beneficiary-agent",
+      "action": "payments.list_beneficiaries"
+    },
+    {
+      "id": "bills",
+      "reason": "A bill is paid.",
+      "all": ["\\b(pay|settle)\\b", "\\bbills?\\b|\\bdemo (water|telecom|toll)\\b"],
+      "none": ["\\b(can i|how (do|can|to)|is it possible|do you support)\\b", "\\bwhich\\b"],
+      "agent": "payments",
+      "subAgent": "bills-agent",
+      "action": "payments.pay_bill"
+    },
+    {
+      "id": "overseas",
+      "reason": "Money goes abroad.",
+      "all": ["\\b(wire|send|transfer|remit|remittance)\\b", "\\b(overseas|abroad|international|another country|northland|currency)\\b"],
+      "agent": "payments",
+      "subAgent": "transfer-agent",
+      "action": "payments.international_transfer"
+    },
+    {
+      "id": "between-own-accounts",
+      "reason": "Money moves between the accounts of the customer.",
+      "all": ["\\b(transfer|move)\\b", "\\b(between|own accounts?)\\b|\\bfrom (my )?(current|savings) to\\b"],
+      "agent": "payments",
+      "subAgent": "transfer-agent",
+      "action": "payments.internal_transfer"
+    },
+    {
+      "id": "send-money",
+      "reason": "Money is sent to somebody.",
+      "all": ["\\b(send|transfer|pay)\\b", "\\bto \\p{L}"],
+      "none": ["\\b(bill|abroad|overseas|between|help)\\b", "\\bto (make|do|get|my)\\b"],
+      "agent": "payments",
+      "subAgent": "transfer-agent",
+      "action": "payments.domestic_transfer"
+    },
+    {
+      "id": "metal-holdings",
+      "reason": "Gold or silver with a weight is something to count for zakat.",
+      "all": ["\\b(gold|silver)\\b", "\\b\\d{1,7} ?(g|gm|grams?|kg|kilos?)\\b"],
+      "agent": "servicing",
+      "subAgent": "zakat-agent",
+      "action": "servicing.calc_zakat"
+    },
+    {
+      "id": "metal-prices",
+      "reason": "The threshold and the prices it rests on.",
+      "all": ["\\bnisab\\b|\\b(gold|silver) (price|rate)\\b|\\bprice of (gold|silver)\\b"],
+      "agent": "servicing",
+      "subAgent": "zakat-agent",
+      "action": "servicing.nisab_lookup"
+    },
+    { "id": "zakat", "reason": "An estimate.", "all": ["\\bzakat\\b|زكاة|زكاتي"], "agent": "servicing", "subAgent": "zakat-agent", "action": "servicing.calc_zakat" },
+    {
+      "id": "case-status",
+      "reason": "How far a case is.",
+      "all": ["\\b(status|state)\\b", "\\b(case|ticket|complaint)\\b"],
+      "agent": "servicing",
+      "subAgent": "complaints-agent",
+      "action": "servicing.ticket_status"
+    },
+    {
+      "id": "my-cases",
+      "reason": "All cases.",
+      "all": ["\\b(list|show|all)\\b", "\\b(complaints|tickets|cases)\\b"],
+      "agent": "servicing",
+      "subAgent": "complaints-agent",
+      "action": "servicing.list_complaints"
+    },
+    {
+      "id": "contact-change",
+      "reason": "Contact details are changed.",
+      "all": ["\\b(change|update|new)\\b", "\\b(mobile|phone|contact|email|address)\\b"],
+      "agent": "servicing",
+      "subAgent": "profile-agent",
+      "action": "servicing.update_contact"
+    },
+    {
+      "id": "contact-held",
+      "reason": "The contact details the bank holds.",
+      "all": ["\\b(my|registered)\\b", "\\b(profile|registered email|my email|my phone|contact details)\\b"],
+      "agent": "servicing",
+      "subAgent": "profile-agent",
+      "action": "servicing.get_profile"
+    },
+    {
+      "id": "finance-running",
+      "reason": "Finances and applications the customer has.",
+      "all": ["\\b(active|status|application status|have any)\\b", "\\b(finance|loan|financing)\\b"],
+      "agent": "financing",
+      "subAgent": "home-finance-agent",
+      "action": "financing.get_finance_status"
+    },
+    {
+      "id": "finance-rates",
+      "reason": "The rate of a car finance.",
+      "all": ["\\b(rate|products?|options?)\\b", "\\b(car|auto|vehicle)\\b"],
+      "none": ["\\b(emi|instal{1,2}ment)\\b"],
+      "agent": "financing",
+      "subAgent": "auto-finance-agent",
+      "action": "financing.list_auto_products"
+    },
+    {
+      "id": "finance-list",
+      "reason": "Which finance the bank offers and at what rate.",
+      "all": ["\\b(profit rate|interest rate|what rate|finance options|(finance|financing) products|list products)\\b"],
+      "agent": "financing",
+      "subAgent": "personal-finance-agent",
+      "action": "financing.list_finance_products"
+    },
+    {
+      "id": "car-instalment",
+      "reason": "What a car would cost a month.",
+      "all": ["\\b(car|auto|vehicle)\\b", "\\b(emi|instal{1,2}ment|monthly)\\b"],
+      "agent": "financing",
+      "subAgent": "auto-finance-agent",
+      "action": "financing.calc_auto_emi"
+    },
+    {
+      "id": "home-instalment",
+      "reason": "What a finance would cost a month.",
+      "all": ["\\b(loan|finance|financing|mortgage)\\b|\\b(home|house|property|ijara)\\b", "\\b(emi|instal{1,2}ment|monthly)\\b"],
+      "agent": "financing",
+      "subAgent": "home-finance-agent",
+      "action": "financing.calc_ijara_emi"
+    },
+    {
+      "id": "apply",
+      "reason": "An application is made.",
+      "all": ["\\bapply\\b", "\\b(loan|finance|financing|mortgage)\\b"],
+      "none": ["\\b(can i|how (do|can|to)|is it possible|do you support)\\b"],
+      "agent": "financing",
+      "subAgent": "personal-finance-agent",
+      "action": "financing.apply_finance"
+    },
+    {
+      "id": "eligibility",
+      "reason": "Whether a finance is possible.",
+      "all": ["\\b(eligib(le|ility)|qualify|salary)\\b|\\bcan i get (a|any) (loan|finance)\\b"],
+      "agent": "financing",
+      "subAgent": "home-finance-agent",
+      "action": "financing.check_eligibility"
+    },
+    {
+      "id": "purchase",
+      "reason": "Something is to be bought: advice, not an application.",
+      "all": ["\\b(buy|purchase|own|afford|finance)\\b", "\\b(car|suv|vehicle|roadster|house|home|villa|apartment|property)\\b"],
+      "none": ["\\b(emi|instal{1,2}ment|monthly|products?)\\b"],
+      "agent": "financing"
+    },
+    {
+      "id": "purchase-car",
+      "reason": "A car.",
+      "all": ["\\b(buy|purchase|afford)\\b", "\\b(car|suv|vehicle|roadster)\\b"],
+      "agent": "financing",
+      "subAgent": "auto-finance-agent",
+      "action": "financing.advise_finance"
+    },
+    {
+      "id": "finance-wanted",
+      "reason": "A finance is wanted: advice first.",
+      "all": [
+        "\\b(how (can|do) i (get|take)|help me (get|buy|finance)|i (want|need)|looking for|buy)\\b",
+        "\\b(loan|finance|financing|mortgage)\\b|\\b(house|home|villa|apartment|property)\\b"
+      ],
+      "none": ["\\bapply\\b"],
+      "agent": "financing",
+      "subAgent": "personal-finance-agent",
+      "action": "financing.advise_finance"
+    },
+    {
+      "id": "statement",
+      "reason": "A statement is downloaded.",
+      "all": ["\\b(e-?statement|(monthly|account|bank|download|my) statement)\\b"],
+      "agent": "accounts",
+      "subAgent": "statements-agent",
+      "action": "accounts.get_statement"
+    },
+    {
+      "id": "payments-found",
+      "reason": "A payment is looked for.",
+      "all": ["\\b(find payments|payments to|(spent|spend) at|(transactions?|search) .{0,20}\\b(at|from))\\b"],
+      "agent": "accounts",
+      "subAgent": "transactions-agent",
+      "action": "accounts.search_transactions"
+    },
+    {
+      "id": "spending",
+      "reason": "What was spent.",
+      "all": ["\\b(spend|spent|spending|expenses?)\\b"],
+      "none": ["\\blimit\\b"],
+      "agent": "accounts",
+      "subAgent": "transactions-agent",
+      "action": "accounts.get_spending_summary"
+    },
+    {
+      "id": "movements",
+      "reason": "The movements of an account, also when a card is named.",
+      "all": ["\\b(transactions|payment history|debits?)\\b"],
+      "agent": "accounts",
+      "subAgent": "transactions-agent",
+      "action": "accounts.list_transactions"
+    },
+    {
+      "id": "iban",
+      "reason": "The number for incoming transfers.",
+      "all": ["\\biban\\b|\\binternational bank account number\\b"],
+      "none": ["\\b(add|beneficiary|payee)\\b"],
+      "agent": "accounts",
+      "subAgent": "balance-agent",
+      "action": "accounts.get_iban"
+    },
+    {
+      "id": "account-details",
+      "reason": "What an account is.",
+      "all": ["\\baccount (details?|info|number)\\b"],
+      "agent": "accounts",
+      "subAgent": "balance-agent",
+      "action": "accounts.get_account_details"
+    },
+    {
+      "id": "balance",
+      "reason": "How much there is.",
+      "all": ["\\b(balances?|balnce|how much money|money do i have)\\b|رصيد|رصيدي"],
+      "agent": "accounts",
+      "subAgent": "balance-agent",
+      "action": "accounts.get_balance"
+    },
+    {
+      "id": "branch-hours",
+      "reason": "When branches are open.",
+      "all": ["\\bbranch(es)?\\b", "\\b(friday|hours|open|opening|ramadan)\\b"],
+      "agent": "sharia-knowledge",
+      "subAgent": "branch-info-agent",
+      "action": "sharia-knowledge.prayer_aware_hours"
+    },
+    {
+      "id": "branch",
+      "reason": "Where a branch is.",
+      "all": ["\\bbranch(es)?\\b"],
+      "agent": "sharia-knowledge",
+      "subAgent": "branch-info-agent",
+      "action": "sharia-knowledge.find_branch"
+    },
+    {
+      "id": "cash-machine",
+      "reason": "Where a cash machine is.",
+      "all": ["\\b(atms?|cash machines?)\\b"],
+      "agent": "sharia-knowledge",
+      "subAgent": "branch-info-agent",
+      "action": "sharia-knowledge.find_atm"
+    },
+    {
+      "id": "countries",
+      "reason": "Where the bank works.",
+      "all": ["\\b(international presence|other countries|operate in|which countries)\\b"],
+      "agent": "bank-knowledge",
+      "subAgent": "profile-agent",
+      "action": "bank-knowledge.get_international_presence"
+    },
+    {
+      "id": "bank-code",
+      "reason": "The code for incoming transfers.",
+      "all": ["\\b(swift|bic)\\b"],
+      "none": ["\\b(send|transfer)\\b"],
+      "agent": "bank-knowledge",
+      "subAgent": "contact-agent",
+      "action": "bank-knowledge.explain_swift"
+    }
+  ]
+}

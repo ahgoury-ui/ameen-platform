@@ -1,0 +1,69 @@
+/**
+ * The engine's own sentences: short, fixed, and the same for every industry. A pack's texts
+ * (prompts, titles, disclosures) come from the pack. Other languages fall back to English.
+ */
+import type { Locale } from '@ameen/kernel';
+
+const TEXTS = {
+  greeting: { en: 'Hello. How can I help you today?', ar: 'مرحباً. كيف يمكنني مساعدتك اليوم؟' },
+  welcome: { en: 'You are welcome. Is there anything else?', ar: 'على الرحب والسعة. هل من شيء آخر؟' },
+  topics: { en: 'I can help with: {list}.', ar: 'يمكنني المساعدة في: {list}.' },
+  notUnderstood: { en: 'I could not tell what you need.', ar: 'لم أتمكن من معرفة ما تحتاجه.' },
+  whichOne: { en: 'Which of these do you mean?', ar: 'أي من هذه تقصد؟' },
+  found: { en: 'Here is what I found.', ar: 'هذا ما وجدته.' },
+  cancelled: { en: 'Cancelled. Nothing was done.', ar: 'تم الإلغاء. لم يُنفَّذ شيء.' },
+  nothingOpen: { en: 'There is nothing waiting for an answer.', ar: 'لا يوجد طلب بانتظار رد.' },
+  confirmAsk: { en: 'Please confirm: {title}.', ar: 'يرجى التأكيد: {title}.' },
+  confirmHow: { en: 'Reply yes to go ahead or no to cancel.', ar: 'أجب بنعم للمتابعة أو لا للإلغاء.' },
+  declined: { en: 'It was not carried out, as you asked.', ar: 'لم يُنفَّذ الطلب بناءً على رغبتك.' },
+  replaced: { en: 'The request that was waiting for your confirmation was cancelled.', ar: 'تم إلغاء الطلب الذي كان بانتظار تأكيدك.' },
+  done: { en: 'Done: {title}.', ar: 'تم: {title}.' },
+  unknownOutcome: {
+    en: 'It is not known whether this was carried out: {title}. Please check before you try again.',
+    ar: 'لا يُعرف ما إذا كان هذا الطلب قد نُفِّذ: {title}. يرجى التحقق قبل المحاولة مرة أخرى.',
+  },
+  interrupted: { en: 'This request was interrupted and was not completed. Nothing was changed. Please ask again.', ar: 'انقطع هذا الطلب ولم يكتمل. لم يتغير شيء. يرجى إعادة الطلب.' },
+  interruptedUnknown: {
+    en: 'This request was interrupted. It is not known whether everything was carried out. Please check before you try again.',
+    ar: 'انقطع هذا الطلب. لا يُعرف ما إذا كان كل شيء قد نُفِّذ. يرجى التحقق قبل المحاولة مرة أخرى.',
+  },
+  busy: { en: 'Your previous message is still being worked on. Please send this again in a moment.', ar: 'ما زالت رسالتك السابقة قيد المعالجة. يرجى إعادة الإرسال بعد لحظات.' },
+  failed: { en: 'This could not be completed: {title}.', ar: 'تعذر إكمال الطلب: {title}.' },
+  stepUp: { en: 'Please verify your identity again to continue with this: {title}.', ar: 'يرجى التحقق من هويتك مرة أخرى لمتابعة هذا الطلب: {title}.' },
+  handedOff: { en: 'This was passed to a member of staff: {title}.', ar: 'تم تحويل هذا الطلب إلى أحد الموظفين: {title}.' },
+  then: { en: 'Still to do after this: {list}.', ar: 'يتبقى بعد ذلك: {list}.' },
+  limited: { en: 'The assistant is limited at the moment and cannot do this. Please contact a member of staff.', ar: 'المساعد يعمل حالياً بشكل محدود ولا يمكنه تنفيذ هذا الطلب. يرجى التواصل مع أحد الموظفين.' },
+  stopped: { en: 'The assistant is not available at the moment. Please contact a member of staff.', ar: 'المساعد غير متاح حالياً. يرجى التواصل مع أحد الموظفين.' },
+  refusedInput: { en: 'I cannot process that request.', ar: 'لا يمكنني معالجة هذا الطلب.' },
+  notAllowed: { en: 'This is not available here: {title}.', ar: 'هذا غير متاح هنا: {title}.' },
+  badValue: { en: 'That does not fit what is needed.', ar: 'هذه القيمة لا تناسب المطلوب.' },
+  askValue: { en: 'What is the value for: {title}?', ar: 'ما القيمة المطلوبة لـ: {title}؟' },
+  more: { en: 'and {count} more', ar: 'و{count} أخرى' },
+  suggestion: { en: 'Something that may help:', ar: 'اقتراح قد يفيدك:' },
+} as const;
+
+export type MessageId = keyof typeof TEXTS;
+
+/** Every sentence of the engine in every language it has: what an answer may contain without tracing to a result. */
+export const ENGINE_TEXTS: readonly string[] = Object.values(TEXTS).flatMap((text) => Object.values(text));
+
+export function say(id: MessageId, locale: Locale, values: Readonly<Record<string, string | number>> = {}): string {
+  const texts: Readonly<Record<string, string>> = TEXTS[id];
+  const text = texts[locale.split('-')[0] ?? locale] ?? TEXTS[id].en;
+  return text.replace(/\{(\w+)\}/g, (_whole, name: string) => String(values[name] ?? ''));
+}
+
+const YES = /^(y|yes|yep|yeah|ok|okay|confirm|confirmed|go ahead|proceed|sure|please do|do it|نعم|أجل|اجل|موافق|أوافق|اوافق|تأكيد|أكد|اكد|تمام)[.! ]*$/iu;
+const NO = /^(n|no|nope|don'?t|do not|stop|decline|reject|لا|كلا|لا أوافق|لا اوافق|ارفض|أرفض)[.! ]*$/iu;
+const CANCEL = /^(cancel|cancel (it|that|this)|never ?mind|forget it|stop|abort|start over|إلغاء|الغاء|ألغِ|الغ|ألغ|توقف)[.! ]*$/iu;
+const GREETING = /^(hi|hello|hey|hi there|hello there|good (morning|afternoon|evening|day)|greetings|salam|salaam|as-?salam[ou]? ?alaikum|assalam[ou]? ?alaikum|مرحبا|مرحباً|أهلا|اهلا|أهلاً|السلام عليكم|صباح الخير|مساء الخير)[.!? ]*$/iu;
+const THANKS = /^(thanks|thank you|thank you (very|so) much|thx|many thanks|shukran|شكرا|شكراً|شكرا لك|شكراً لك)[.! ]*$/iu;
+
+/** Short fixed sayings, matched on the whole of a short message. They are the engine's own and belong to no pack. */
+export const sayings = {
+  yes: (text: string): boolean => text.length <= 40 && YES.test(text.trim()),
+  no: (text: string): boolean => text.length <= 40 && NO.test(text.trim()),
+  cancel: (text: string): boolean => text.length <= 40 && CANCEL.test(text.trim()),
+  greeting: (text: string): boolean => text.length <= 60 && GREETING.test(text.trim()),
+  thanks: (text: string): boolean => text.length <= 60 && THANKS.test(text.trim()),
+};

@@ -31,7 +31,7 @@ export function unplaced(ctx: TurnContext, intent: Intent): Part {
 
 /** A request that no pattern placed within its agent goes to the agent's first action when that is a read, as the previous platform did. */
 export function byDefault(ctx: TurnContext, intent: Intent): Intent | Part {
-  const first = intent.route.agent ? firstRead(ctx.view, intent.route) : undefined;
+  const first = intent.route.agent && !intent.route.ask ? firstRead(ctx.view, intent.route) : undefined;
   if (!first) return unplaced(ctx, intent);
   const { unsure: _settled, ...route } = intent.route;
   const subAgent = ctx.view.home(first.id)?.subAgent;

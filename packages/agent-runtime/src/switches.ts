@@ -20,9 +20,8 @@ export interface Switches {
   set(scope: TenantScope, change: { readonly mode: RuntimeMode; readonly by: ActorRef; readonly reason: string }): Promise<void>;
 }
 
-export function createSwitches(deps: { readonly kv: KeyValueStore; readonly ledger: Pick<AuditLedgerPort, 'append'>; readonly clock: Clock; readonly platformMode?: () => RuntimeMode }): Switches {
+export function createSwitches(deps: { readonly kv: KeyValueStore; readonly ledger: Pick<AuditLedgerPort, 'append'>; readonly clock: Clock; readonly platformMode: () => RuntimeMode }): Switches {
   const platform = (): RuntimeMode => {
-    if (!deps.platformMode) return 'normal';
     try {
       const mode = deps.platformMode();
       return isMode(mode) ? mode : 'stopped';

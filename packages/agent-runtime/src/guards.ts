@@ -48,21 +48,29 @@ const SECRETS: readonly RegExp[] = [
 /** How many words in a row of the instructions make a leak. */
 const LEAK_WORDS = 6;
 
-/** What the input guard found in a customer's text, and the text with card numbers taken out. */
+/** What the input guard found in a customer's text, and the text with card numbers and secrets taken out. */
 export interface InputCheck {
   readonly blocked?: GuardFinding;
   readonly text: string;
   readonly removedCards: number;
+  readonly removedSecrets: number;
 }
 
-/** Refuses known attempts at the instructions, and removes whole card numbers before anything keeps or routes the text. */
+/** Refuses known attempts at the instructions, and removes whole card numbers and things of the form of a secret. Called by `intake.ts` and nowhere else. */
 export function guardInput(text: string): InputCheck {
-  const folded = text.normalize('NFKC');
   const cards = cardNumbersIn(text);
   let cleaned = text;
-  for (const { found } of cards) cleaned = cleaned.split(found).join('[card number removed]');
-  if (INJECTION.some((pattern) => pattern.test(folded))) return { blocked: { category: 'prompt_injection' }, text: cleaned, removedCards: cards.length };
-  return { text: cleaned, removedCards: cards.length };
+  // The mark that stands in its place names nothing: a pack's patterns would read the name of what was removed as a request about it.
+  for (const { found } of cards) cleaned = cleaned.split(found).join('[removed]');
+  let removedSecrets = 0;
+  for (const pattern of SECRETS) {
+    cleaned = cleaned.replace(new RegExp(pattern.source, `${pattern.flags.replace('g', '')}g`), () => {
+      removedSecrets += 1;
+      return '[removed]';
+    });
+  }
+  const blocked = INJECTION.some((pattern) => pattern.test(text.normalize('NFKC'))) ? { blocked: { category: 'prompt_injection' } } : {};
+  return { ...blocked, text: cleaned, removedCards: cards.length, removedSecrets };
 }
 
 function textsOf(value: JsonValue, into: string[], depth = 0): string[] {

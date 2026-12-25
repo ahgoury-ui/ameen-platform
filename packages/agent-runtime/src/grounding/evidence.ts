@@ -1,97 +1,131 @@
 /**
  * What an answer of a turn may state: the results of the turn's actions, passages it cites, what
  * the customer said, and fixed texts of the pack and the engine. Everything is kept in comparable
- * forms, so a figure is found however it is written.
+ * forms, so a figure is found however it is written. Texts are read with the reader that reads the
+ * answer.
  */
 import type { JsonValue } from '@ameen/kernel';
-import { fold, foldDigits, humanise, wordsOf } from '../text.js';
-import { datesIn, shorterForms, timesIn } from './dates.js';
-import { DIGIT_RUN, NUMBER, canonicalNumber, canonicalOf } from './numbers.js';
+import { fold, humanise, wordsOf } from '../text.js';
+import { shorterForms, weekdayNames } from './dates.js';
+import type { Item } from './forms.js';
+import { canonicalOf } from './numbers.js';
+import { read } from './reader.js';
+import { basesOf, comparable, singular } from './wording.js';
 
 const MAX_DEPTH = 32;
-/** Addresses of pages and of mail, as they are written in running text. */
-export const LINK = /\b(?:https?:\/\/|www\.)[^\s<>"')\]]+|\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+/giu;
+/** What a list without a field name is counted as. */
+const UNNAMED = ['items'];
 
 export interface Evidence {
+  /** Every number, without its sign. */
   readonly numbers: Set<string>;
+  /** The numbers that were negative. */
+  readonly negatives: Set<string>;
   readonly dates: Set<string>;
+  /** Days of the month of the dates. */
+  readonly days: Set<string>;
   readonly times: Set<string>;
   readonly words: Set<string>;
+  /** Plainer forms of the words: `ship` of `shipped`. */
+  readonly stems: Set<string>;
   /** Digits of numbers written in groups, such as telephone numbers. */
   readonly digits: Set<string>;
+  /** Identifiers as they stand, in lower case: `ab-1001`, `****4321`. A masked value gives no number. */
+  readonly tokens: Set<string>;
   /** Addresses of pages and of mail. */
   readonly links: Set<string>;
-  /** A result, a passage or any other data: its values, its field names, and how many items its lists hold. */
+  /** How many items the lists hold, under each word of the list's field name in the singular. */
+  readonly counts: Map<string, Set<string>>;
+  /** A result, a passage or any other data: its values and its field names. */
   add(value: JsonValue): void;
   addText(text: string): void;
 }
 
-const blank = (text: string, index: number, length: number): string => text.slice(0, index) + ' '.repeat(length) + text.slice(index + length);
+type Sets = Omit<Evidence, 'add' | 'addText'>;
 
-/** The figures, dates, times and links of a text, and what is left of the text without them. */
-export function readText(original: string): { readonly numbers: string[]; readonly dates: string[][]; readonly times: string[]; readonly digits: string[]; readonly links: string[]; readonly rest: string } {
-  let rest = foldDigits(original.normalize('NFKC'));
-  const links = [...rest.matchAll(LINK)].map((match) => {
-    rest = blank(rest, match.index, match[0].length);
-    return match[0].toLowerCase().replace(/[.,;:!?]+$/, '');
-  });
-  const dates = datesIn(rest).map(({ index, length, forms }) => {
-    rest = blank(rest, index, length);
-    return [...forms];
-  });
-  const times = timesIn(rest).map(({ index, length, forms }) => {
-    rest = blank(rest, index, length);
-    return forms[0] as string;
-  });
-  const digits: string[] = [];
-  for (const match of rest.matchAll(DIGIT_RUN)) {
-    const run = match[0].replace(/\D/g, '');
-    // Only what is written in groups: one unbroken number is read as a number below.
-    if (run.length < 7 || /^\+?\d+$/.test(match[0])) continue;
-    digits.push(run);
+function addWord(sets: Sets, word: string): void {
+  const plain = comparable(word);
+  sets.words.add(word).add(plain);
+  for (const base of basesOf(plain)) if (base.length >= 3) sets.stems.add(base);
+}
+
+/** A date in every form somebody may write it who leaves the year or the day out, with the names of its month and of its weekday. */
+function addDate(sets: Sets, form: string): void {
+  const [first = '', second = '', third] = form.split('-');
+  if (third === undefined) {
+    sets.dates.add(form);
+    const month = first.length === 4 ? second : first;
+    for (const name of shorterForms(`0000-${month}-01`).monthNames) for (const word of wordsOf(name)) addWord(sets, word);
+    if (first.length === 4) sets.numbers.add(first);
+    else sets.days.add(String(Number(second)));
+    return;
   }
-  const numbers = [...rest.matchAll(NUMBER)].flatMap((match) => canonicalNumber(match[0]) ?? []);
-  return { numbers, dates, times, digits, links, rest };
+  const { forms, monthNames, year } = shorterForms(form);
+  for (const shorter of forms) sets.dates.add(shorter);
+  for (const name of [...monthNames, ...weekdayNames(form)]) for (const word of wordsOf(name)) addWord(sets, word);
+  sets.numbers.add(year);
+  sets.days.add(String(Number(third)));
+}
+
+function collect(sets: Sets, item: Item): void {
+  if (item.kind === 'link') sets.links.add(item.value);
+  else if (item.kind === 'date') for (const form of item.forms) addDate(sets, form);
+  else if (item.kind === 'time') sets.times.add(item.value);
+  else if (item.kind === 'identifier') sets.tokens.add(item.value);
+  else if (item.kind === 'word') addWord(sets, item.value);
+  else if (item.kind === 'digits') {
+    sets.digits.add(item.digits);
+    if (item.value !== undefined) sets.numbers.add(item.value);
+  } else {
+    sets.numbers.add(item.value);
+    if (item.negative) sets.negatives.add(item.value);
+  }
+}
+
+function addCount(sets: Sets, names: readonly string[], length: number): void {
+  for (const name of names) {
+    const key = singular(name);
+    sets.counts.set(key, (sets.counts.get(key) ?? new Set<string>()).add(String(length)));
+  }
 }
 
 export function createEvidence(): Evidence {
-  const evidence = { numbers: new Set<string>(), dates: new Set<string>(), times: new Set<string>(), words: new Set<string>(), digits: new Set<string>(), links: new Set<string>() };
-  const addText = (text: string): void => {
-    const read = readText(text);
-    for (const number of read.numbers) evidence.numbers.add(number);
-    for (const run of read.digits) evidence.digits.add(run);
-    for (const time of read.times) evidence.times.add(time);
-    for (const link of read.links) evidence.links.add(link);
-    for (const forms of read.dates) {
-      for (const full of forms) {
-        const shorter = shorterForms(full);
-        for (const form of shorter.forms) evidence.dates.add(form);
-        for (const name of shorter.monthNames) for (const word of wordsOf(name)) evidence.words.add(word);
-        if (shorter.year.length === 4) evidence.numbers.add(shorter.year);
-      }
-    }
-    for (const word of wordsOf(text)) evidence.words.add(word);
+  const sets: Sets = {
+    numbers: new Set(), negatives: new Set(), dates: new Set(), days: new Set(), times: new Set(), words: new Set(), stems: new Set(), digits: new Set(), tokens: new Set(), links: new Set(), counts: new Map(),
   };
-  const add = (value: JsonValue, depth = 0): void => {
+  const addText = (text: string): void => {
+    for (const word of wordsOf(text)) addWord(sets, word);
+    for (const item of read(text).items) collect(sets, item);
+  };
+  const add = (value: JsonValue, names: readonly string[], depth: number): void => {
     if (typeof value === 'string') addText(value);
     else if (typeof value === 'number') {
       const canonical = canonicalOf(value);
-      if (canonical !== undefined) evidence.numbers.add(canonical);
+      if (canonical !== undefined) sets.numbers.add(canonical);
+      if (canonical !== undefined && value < 0) sets.negatives.add(canonical);
     } else if (Array.isArray(value)) {
-      evidence.numbers.add(String(value.length));
-      if (depth < MAX_DEPTH) for (const item of value) add(item as JsonValue, depth + 1);
+      addCount(sets, names, value.length);
+      if (depth < MAX_DEPTH) for (const item of value) add(item as JsonValue, names, depth + 1);
     } else if (typeof value === 'object' && value !== null && depth < MAX_DEPTH) {
       for (const [key, item] of Object.entries(value)) {
-        for (const word of wordsOf(humanise(key))) evidence.words.add(word);
-        add(item as JsonValue, depth + 1);
+        const words = wordsOf(humanise(key));
+        for (const word of words) addWord(sets, word);
+        add(item as JsonValue, words, depth + 1);
       }
     }
   };
-  return { ...evidence, add: (value) => add(value), addText };
+  return { ...sets, add: (value) => add(value, UNNAMED, 0), addText };
 }
 
-/** Whether a link of an answer is one the evidence holds: the same address, or one that only adds or drops a trailing slash. */
+/** Whether a link of an answer is one the evidence holds: the same address, or one that only adds or drops a trailing slash, or leaves the scheme out. */
 export function knowsLink(evidence: Evidence, link: string): boolean {
   const plain = fold(link).replace(/\/+$/, '');
-  return [...evidence.links].some((known) => known.replace(/\/+$/, '') === plain);
+  return [...evidence.links].map((known) => known.replace(/\/+$/, '')).some((known) => known === plain || known.replace(/^https?:\/\//, '') === plain);
+}
+
+/** Whether the evidence holds a word, lower case: itself, or a plain form of it. */
+export function knowsWord(evidence: Evidence, word: string): boolean {
+  const plain = comparable(word);
+  if (evidence.words.has(word) || evidence.words.has(plain) || evidence.stems.has(plain)) return true;
+  return basesOf(plain).some((base) => evidence.words.has(base) || evidence.stems.has(base));
 }

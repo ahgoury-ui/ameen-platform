@@ -1,15 +1,18 @@
 /**
- * The grounding check: every number, date, time, link and name in an answer must be found in the
- * evidence of the turn. It reads forms, not meaning: what it cannot recognise as one of these it
- * cannot check. The guide lists what that leaves open.
+ * The grounding check. It fails closed: an answer is read into links, dates, times, numbers,
+ * identifiers and words, and each of them must be found in the evidence of the turn. Only words on
+ * a closed list of wording that carries no figure pass without the evidence. What the reader cannot
+ * classify is an identifier and must stand in the evidence as written. The guide lists what stays
+ * open: a true value under the wrong label, and claims that hold no value at all.
  */
-import { foldDigits } from '../text.js';
-import { datesIn, timesIn } from './dates.js';
-import { LINK, knowsLink, type Evidence } from './evidence.js';
-import { DIGIT_RUN, NUMBER, canonicalNumber, canonicalOf, hundredth, numbersInWords } from './numbers.js';
+import { knowsLink, knowsWord, type Evidence } from './evidence.js';
+import type { DigitsItem, Item, NumberItem, WordItem } from './forms.js';
+import { hundredth } from './numbers.js';
+import { read, type Reading } from './reader.js';
+import { isSafe, singular } from './wording.js';
 
 export interface Ungrounded {
-  readonly kind: 'number' | 'date' | 'time' | 'link' | 'name';
+  readonly kind: 'number' | 'date' | 'time' | 'link' | 'name' | 'word' | 'identifier';
   readonly value: string;
 }
 
@@ -18,95 +21,72 @@ export interface Verdict {
   readonly problems: readonly Ungrounded[];
 }
 
-/** Words a sentence may begin with in a capital without being a name. */
-const OPENERS = new Set(
-  ('a an the this that these those it its there here you your yours we our i my me he she they their if when once while after before as at by for from in into of on to with without and but or so then also '
-    + 'however please thank thanks sorry yes no not nothing none all both each every any some is are was were be been do does did can could will would shall should may might must have has had let '
-    + 'what which who whom whose how where why note summary total result results details below above next first second third last finally currently now today hello hi dear sure certainly okay ok done '
-    + 'unfortunately regarding according based overall altogether additionally meanwhile otherwise instead '
-    // What a sentence that tells the customer to do something begins with.
-    + 'see call track visit contact check use go open click tap reply send ask try wait expect keep make get find read choose select enter type confirm cancel pay view review remember bring take give tell show '
-    + 'just only still already soon later per since until because although though whether either neither one two more most many much several few other another such same new old good great welcome').split(' '),
-);
 /** Words written with a capital wherever they stand. */
 const ALWAYS = new Set(['i', 'ok']);
-/** A title before a name, in Arabic script, where a name has no capital to know it by. */
-const TITLE = /(?<![\p{L}])(?:السيد|السيدة|الأستاذ|الاستاذ|الأستاذة|الدكتور|الدكتورة|الشيخ|الآنسة|العميل|العميلة) ([\p{L}]{2,})/gu;
-const CAPITAL = /\p{Lu}[\p{L}\p{M}]*(?:['’-]\p{L}+)*/gu;
-const PERCENT = /^\s?(?:%|٪|percent\b|per cent\b|بالمئة|بالمائة|في المئة|في المائة)/iu;
-/** `1.` or `2)` at the start of a line: the number of an item, not a figure. */
-const LIST_MARK = /(^|\n)[ \t]*(?:[-*•][ \t]*)?\d{1,2}[.)](?=[ \t])/gu;
-/** `1st`, `3rd`: a place in an order. */
-const ORDINAL = /\b\d{1,2}(?:st|nd|rd|th)\b/giu;
-
-const blank = (text: string, index: number, length: number): string => text.slice(0, index) + ' '.repeat(length) + text.slice(index + length);
-
-function knowsNumber(evidence: Evidence, canonical: string, percent: boolean): boolean {
-  return evidence.numbers.has(canonical) || (percent && evidence.numbers.has(hundredth(canonical)));
-}
-
-/** Links, dates and times: each is checked and then taken out, so that its digits are not read again as numbers. */
-function checkForms(text: string, evidence: Evidence, problems: Ungrounded[]): string {
-  let rest = text;
-  for (const match of rest.matchAll(LINK)) {
-    if (!knowsLink(evidence, match[0].replace(/[.,;:!?]+$/, ''))) problems.push({ kind: 'link', value: match[0] });
-    rest = blank(rest, match.index, match[0].length);
-  }
-  for (const { index, length, forms } of datesIn(rest)) {
-    if (!forms.some((form) => evidence.dates.has(form))) problems.push({ kind: 'date', value: rest.slice(index, index + length) });
-    rest = blank(rest, index, length);
-  }
-  for (const { index, length, forms } of timesIn(rest)) {
-    if (!evidence.times.has(forms[0] as string)) problems.push({ kind: 'time', value: rest.slice(index, index + length) });
-    rest = blank(rest, index, length);
-  }
-  return rest;
-}
-
-function checkNumbers(text: string, evidence: Evidence, problems: Ungrounded[]): string {
-  let rest = text.replace(LIST_MARK, (mark) => mark.replace(/\d/g, ' ')).replace(ORDINAL, (mark) => ' '.repeat(mark.length));
-  for (const match of rest.matchAll(DIGIT_RUN)) {
-    const run = match[0].replace(/\D/g, '');
-    if (run.length >= 7 && !/^\+?\d+$/.test(match[0]) && (evidence.digits.has(run) || evidence.numbers.has(canonicalNumber(run) ?? ''))) rest = blank(rest, match.index, match[0].length);
-  }
-  for (const match of rest.matchAll(NUMBER)) {
-    const canonical = canonicalNumber(match[0]);
-    const percent = PERCENT.test(rest.slice(match.index + match[0].length, match.index + match[0].length + 12));
-    if (canonical !== undefined && !knowsNumber(evidence, canonical, percent)) problems.push({ kind: 'number', value: match[0] });
-  }
-  for (const { index, length, value } of numbersInWords(rest)) {
-    const canonical = canonicalOf(value);
-    const percent = PERCENT.test(rest.slice(index + length, index + length + 12));
-    if (canonical !== undefined && !knowsNumber(evidence, canonical, percent)) problems.push({ kind: 'number', value: rest.slice(index, index + length) });
-  }
-  return rest;
-}
 
 function opensSentence(text: string, index: number): boolean {
   const before = text.slice(0, index).replace(/[ \t"'“‘(*_#>•-]+$/u, '');
   return before === '' || /[.!?:؟\n]$/u.test(before);
 }
 
-function checkNames(text: string, evidence: Evidence, problems: Ungrounded[]): void {
-  for (const match of text.matchAll(CAPITAL)) {
-    const parts = match[0].toLowerCase().split(/['’-]/).filter((part) => part !== '');
-    const known = (word: string): boolean => evidence.words.has(word) || ALWAYS.has(word) || /^(s|t|d|m|ll|re|ve)$/.test(word);
-    if (parts.every(known)) continue;
-    if (opensSentence(text, match.index) && parts.every((word) => known(word) || OPENERS.has(word))) continue;
-    problems.push({ kind: 'name', value: match[0] });
-  }
-  for (const match of text.matchAll(TITLE)) {
-    const [, word] = match;
-    if (word !== undefined && !evidence.words.has(word.toLowerCase())) problems.push({ kind: 'name', value: word });
+/** A count of a list is grounded only beside a word of the list's name: `Orders: 2`, `2 orders`. */
+function isCount(item: NumberItem, at: number, reading: Reading, evidence: Evidence): boolean {
+  const [before, after] = [reading.items[at - 1], reading.items[at + 1]];
+  const counted = (word: Item | undefined, between: string, allowed: RegExp): boolean =>
+    word?.kind === 'word' && allowed.test(between) && evidence.counts.get(singular(word.value))?.has(item.value) === true;
+  const label = before === undefined ? '' : reading.text.slice(before.index + before.raw.length, item.index);
+  const noun = after === undefined ? '' : reading.text.slice(item.index + item.raw.length, after.index);
+  return counted(before, label, /^: ?$/) || counted(after, noun, /^ $/);
+}
+
+function knowsNumber(item: NumberItem, at: number, reading: Reading, evidence: Evidence): boolean {
+  const among = (set: ReadonlySet<string>): boolean => set.has(item.value) || (item.percent && set.has(hundredth(item.value)));
+  // A debit may be told as an amount; an amount may not be told as a debit.
+  if (item.negative) return among(evidence.negatives);
+  if (among(evidence.numbers) || (item.ordinal && evidence.days.has(item.value))) return true;
+  // The evidence said the very word: "one moment", "the first".
+  if (item.words.length === 1 && evidence.words.has(item.words[0] as string)) return true;
+  if (/^\d{7,}$/.test(item.value) && evidence.digits.has(item.value)) return true;
+  return !item.percent && isCount(item, at, reading, evidence);
+}
+
+function knowsDigits(item: DigitsItem, evidence: Evidence): boolean {
+  if (item.value !== undefined && evidence.numbers.has(item.value)) return true;
+  return evidence.digits.has(item.digits) || evidence.tokens.has(item.digits) || (!item.digits.startsWith('0') && evidence.numbers.has(item.digits));
+}
+
+/** A word must be in the evidence or be safe wording. Written with a capital inside a sentence it is a name, and only the evidence may give a name. */
+function checkWord(item: WordItem, reading: Reading, evidence: Evidence): Ungrounded | undefined {
+  if (item.need === 'exact' ? evidence.words.has(item.value) : knowsWord(evidence, item.value)) return undefined;
+  const named = item.capital && !ALWAYS.has(item.value) && !opensSentence(reading.text, item.index);
+  if (item.need === 'any' && !named && isSafe(item.value)) return undefined;
+  return { kind: item.capital ? 'name' : 'word', value: item.raw };
+}
+
+function check(item: Item, at: number, reading: Reading, evidence: Evidence): Ungrounded | undefined {
+  const problem = (kind: Ungrounded['kind']): Ungrounded => ({ kind, value: item.raw });
+  switch (item.kind) {
+    case 'link': return knowsLink(evidence, item.value) ? undefined : problem('link');
+    case 'date': return item.forms.some((form) => evidence.dates.has(form)) ? undefined : problem('date');
+    case 'time': return evidence.times.has(item.value) ? undefined : problem('time');
+    case 'number': return knowsNumber(item, at, reading, evidence) ? undefined : problem('number');
+    case 'digits': return knowsDigits(item, evidence) ? undefined : problem('number');
+    case 'identifier': return evidence.tokens.has(item.value) || (/^\d+$/.test(item.value) && evidence.digits.has(item.value)) ? undefined : problem('identifier');
+    default: return checkWord(item, reading, evidence);
   }
 }
 
-/** Whether everything checkable in an answer traces to the evidence. */
+/** Characters that are not seen, and numerals that are no decimal digits: neither can be compared, so neither may be sent. */
+function unreadable(answer: string): Ungrounded[] {
+  const text = answer.normalize('NFKC');
+  const hidden = /\p{Cf}/u.exec(text);
+  const numerals = text.match(/[\p{No}\p{Nl}]+/gu) ?? [];
+  return [...(hidden === null ? [] : [{ kind: 'word', value: `U+${(hidden[0].codePointAt(0) as number).toString(16).toUpperCase().padStart(4, '0')}` } as const]), ...numerals.map((value) => ({ kind: 'number', value }) as const)];
+}
+
+/** Whether everything in an answer traces to the evidence or is safe wording. */
 export function verifyGrounding(answer: string, evidence: Evidence): Verdict {
-  const problems: Ungrounded[] = [];
-  const text = foldDigits(answer.normalize('NFKC'));
-  const afterForms = checkForms(text, evidence, problems);
-  const afterNumbers = checkNumbers(afterForms, evidence, problems);
-  checkNames(afterNumbers, evidence, problems);
+  const reading = read(answer);
+  const problems = [...unreadable(answer), ...reading.items.flatMap((item, at) => check(item, at, reading, evidence) ?? [])];
   return { grounded: problems.length === 0, problems };
 }

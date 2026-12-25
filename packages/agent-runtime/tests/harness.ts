@@ -1,7 +1,7 @@
 /** The engine with small stand-ins for everything it reaches through a port: a store, a ledger, packs, the action gateway and a model. */
 import {
   ErrorCodes, PlatformError, createManualClock, tenantScope, tryCurrentTenantContext,
-  type ActionDef, type ActionGatewayPort, type ActionOutcome, type ActionRequest, type AuditEntry, type ConfirmationSubmission, type JsonObject, type JsonValue, type KvEntry, type ModelRequest, type ModelResponse,
+  type ActionDef, type ActionGatewayPort, type ActionLookup, type ActionOutcome, type ActionRequest, type AuditEntry, type ConfirmationSubmission, type JsonObject, type JsonValue, type KvEntry, type ModelRequest, type ModelResponse,
   type PackRegistryPort, type SlotDef, type StoragePort, type StoredEvent, type Tenant, type TenantId, type TurnInput, type TurnRequest, type TurnResponse, type TurnTrace,
 } from '@ameen/kernel';
 import { createAgentRuntime, type AgentRuntime, type RuntimeOptions } from '../src/index.js';
@@ -80,6 +80,8 @@ export const ACTIONS: readonly ActionDef[] = [
   action('info.hours', 'Opening hours', { minStrategyLevel: 'L0', dataClassification: 'public', slots: [] }),
   action('info.returns', 'Returns', { minStrategyLevel: 'L0', dataClassification: 'public', slots: [] }),
   action('vault.erase', 'Erase everything', { access: 'write', minStrategyLevel: 'L3', idempotent: false, slots: [ME] }),
+  // In no agent of the stand-in pack: a test that wants it puts it into one.
+  action('orders.gift', 'Gift wrapping', { access: 'write', minStrategyLevel: 'L3', idempotent: false, slots: [ME, slot('order'), slot('wrap', { type: 'boolean' }), slot('when', { type: 'datetime', required: false })] }),
   action('help.suggest', 'Something that may help', { slots: [ME, slot('signals'), slot('offered', { required: false })] }),
 ];
 
@@ -129,6 +131,8 @@ export interface Harness {
   readonly modelCalls: ModelRequest[];
   /** The tenant in whose context each call to the gateway and to the model was made. */
   readonly contexts: (string | undefined)[];
+  /** The keys the gateway was asked about. */
+  readonly lookups: string[];
   /** How often each action reached the system behind the gateway. */
   readonly executed: Map<string, number>;
   readonly tenant: Tenant;
@@ -147,6 +151,10 @@ export interface HarnessOptions {
   readonly outcome?: (request: ActionRequest, executed: () => ActionOutcome) => ActionOutcome | Promise<ActionOutcome>;
   /** Changes what the gateway answers when a key comes a second time. Without it: the first outcome. */
   readonly replay?: (request: ActionRequest, first: ActionOutcome) => ActionOutcome;
+  /** Changes what the gateway says became of a key. */
+  readonly lookup?: (key: string) => ActionLookup;
+  /** Actions the gateway's policy asks the customer about, though the action itself does not say so. */
+  readonly asks?: readonly string[];
 }
 
 export function harness(options: HarnessOptions = {}): Harness {
@@ -158,6 +166,7 @@ export function harness(options: HarnessOptions = {}): Harness {
   const [ledger, requests, confirmations, modelCalls]: [AuditEntry[], ActionRequest[], ConfirmationSubmission[], ModelRequest[]] = [[], [], [], []];
   const executed = new Map<string, number>();
   const contexts: (string | undefined)[] = [];
+  const lookups: string[] = [];
   const seen = (): void => void contexts.push(tryCurrentTenantContext()?.tenant.id);
   const byKey = new Map<string, ActionOutcome>();
   const pending = new Map<string, ActionRequest>();
@@ -178,7 +187,8 @@ export function harness(options: HarnessOptions = {}): Harness {
       const definition = ACTIONS.find((one) => one.id === request.actionId) as ActionDef;
       const token = `cfm_${'t'.repeat(20)}${pending.size + 1}`;
       const ask = (): ActionOutcome => (pending.set(token, request), { status: 'confirmation_required', receiptId: `rcpt-ask-${pending.size}`, confirmation: { token, actionId: request.actionId, expiresAt: new Date(clock.now() + 600_000).toISOString(), summary: { component: 'confirmation', version: 1, props: { arguments: request.args }, fallbackText: definition.title['en'] ?? '' } } });
-      const outcome = await (options.outcome ? options.outcome(request, () => (definition.confirmation === 'always' ? ask() : run(request))) : definition.confirmation === 'always' ? ask() : run(request));
+      const first = (): ActionOutcome => (definition.confirmation === 'always' || options.asks?.includes(definition.id) ? ask() : run(request));
+      const outcome = await (options.outcome ? options.outcome(request, first) : first());
       byKey.set(request.idempotencyKey, outcome);
       return outcome;
     },
@@ -188,7 +198,16 @@ export function harness(options: HarnessOptions = {}): Harness {
       const request = pending.get(submission.token);
       pending.delete(submission.token);
       if (!request) return { status: 'failed', receiptId: 'rcpt-none', error: { code: 'confirmation_invalid', message: 'The confirmation is not valid or has expired. Start the action again.', retryable: false } };
-      return submission.accepted ? run(request) : { status: 'declined', receiptId: 'rcpt-no' };
+      const outcome: ActionOutcome = submission.accepted ? run(request) : { status: 'declined', receiptId: 'rcpt-no' };
+      byKey.set(request.idempotencyKey, outcome);
+      return outcome;
+    },
+    async lookup(_scope, query) {
+      lookups.push(query.idempotencyKey);
+      if (options.lookup) return options.lookup(query.idempotencyKey);
+      const outcome = byKey.get(query.idempotencyKey);
+      if (!outcome) return { state: 'none' };
+      return outcome.status === 'confirmation_required' && [...pending.values()].some((request) => request.idempotencyKey === query.idempotencyKey) ? { state: 'awaiting_confirmation' } : { state: 'settled', outcome };
     },
   };
   const model = options.model && {
@@ -200,12 +219,12 @@ export function harness(options: HarnessOptions = {}): Harness {
   };
   const node = (changes: Partial<RuntimeOptions> = {}): AgentRuntime => createAgentRuntime({
     storage, packs, actions, clock, ledger: { append: async (_scope, entry) => (ledger.push(entry), { sequence: ledger.length, hash: { alg: 'sha-256', value: new Uint8Array(32) } as never }) },
-    wait: async (ms) => clock.advance(ms), tenant: async () => tenant, ...(model ? { model } : {}), ...options.runtime, ...changes,
+    wait: async (ms) => clock.advance(ms), tenant: async () => tenant, platformMode: () => 'normal', timeZone: () => 'Asia/Dubai', ...(model ? { model } : {}), ...options.runtime, ...changes,
   });
   const runtime = node();
   const scope = tenantScope(tenant.id);
   return {
-    runtime, clock, storage, ledger, requests, confirmations, modelCalls, contexts, executed, tenant, node,
+    runtime, clock, storage, ledger, requests, confirmations, modelCalls, contexts, lookups, executed, tenant, node,
     async tell(say, changes = {}, by = runtime) {
       const input: TurnInput = typeof say === 'string' ? { kind: 'text', text: say } : say;
       const request: TurnRequest = { tenantId: tenant.id, sessionId: 's-1', customer: { id: 'cust-7', authLevel: 'authenticated' }, channel: { kind: 'web' }, locale: 'en', input, receivedAt: new Date(clock.now()).toISOString(), ...changes };

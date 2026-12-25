@@ -9,6 +9,7 @@ import { EMPTY_DIALOGUE, type Dialogue } from './types.js';
 const SESSIONS = 'runtime.sessions';
 const RESULTS = 'runtime.results';
 const KEYS = 'runtime.turns';
+const MAX_NOTICES = 3;
 
 export interface ActiveTurn {
   readonly turnId: string;
@@ -21,6 +22,22 @@ export interface SessionRecord {
   readonly dialogue: Dialogue;
   /** Turns that ended in this session. */
   readonly turns: number;
+  /** Answers of turns that ended with nobody there to read them: the next answer of the session begins with them. */
+  readonly notices?: readonly Notice[];
+}
+
+/** The answer of a turn that was taken up again after its node stopped. */
+export interface Notice {
+  readonly turnId: string;
+  readonly text: string;
+  readonly receiptIds: readonly string[];
+}
+
+export interface Handover {
+  /** A notice to keep for the next answer. */
+  readonly add?: Notice;
+  /** Turns whose notices were told and are kept no longer. */
+  readonly told?: readonly string[];
 }
 
 export interface SessionStore {
@@ -29,7 +46,9 @@ export interface SessionStore {
   /** Takes the session for a turn. `undefined` when another turn got it first. */
   take(turnId: string, version: number, record: SessionRecord, replaces?: ActiveTurn): Promise<SessionRecord | undefined>;
   /** Gives the session back with the dialogue the turn left. `false` when the turn no longer holds it. */
-  release(turnId: string, dialogue: Dialogue): Promise<boolean>;
+  release(turnId: string, dialogue: Dialogue, handover?: Handover): Promise<boolean>;
+  /** Forgets the notice of a turn whose answer reached the customer another way. */
+  delivered(turnId: string): Promise<void>;
   /** The answer and the dialogue of an ended turn, kept for the same time as the session. */
   keepResult(turnId: string, response: TurnResponse, dialogue: Dialogue): Promise<void>;
   result(turnId: string): Promise<{ readonly response: TurnResponse; readonly dialogue: Dialogue } | undefined>;
@@ -116,13 +135,23 @@ export function openSession(deps: SessionDeps, scope: TenantScope, key: string):
       const taken: SessionRecord = { ...record, active: { turnId, holder: deps.holder, leaseUntil: deps.now() + deps.leaseMs } };
       return (await write(taken, version)) ? taken : undefined;
     },
-    async release(turnId, dialogue) {
+    async release(turnId, dialogue, handover = {}) {
       for (let attempt = 0; attempt < 5; attempt += 1) {
         const { record, version } = await read();
         if (record.active?.turnId !== turnId) return false;
-        if (await write({ dialogue, turns: record.turns + 1 }, version)) return true;
+        const notices = [...(record.notices ?? []).filter((notice) => !(handover.told ?? []).includes(notice.turnId)), ...(handover.add ? [handover.add] : [])].slice(-MAX_NOTICES);
+        if (await write({ dialogue, turns: record.turns + 1, ...(notices.length > 0 ? { notices } : {}) }, version)) return true;
       }
       return false;
+    },
+    async delivered(turnId) {
+      for (let attempt = 0; attempt < 5; attempt += 1) {
+        const { record, version } = await read();
+        if (!(record.notices ?? []).some((notice) => notice.turnId === turnId)) return;
+        const notices = (record.notices ?? []).filter((notice) => notice.turnId !== turnId);
+        const { notices: _old, ...rest } = record;
+        if (await write({ ...rest, ...(notices.length > 0 ? { notices } : {}) }, version)) return;
+      }
     },
     ...resultsOf(deps, scope, key, ttlMs),
   };

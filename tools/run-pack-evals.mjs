@@ -83,7 +83,7 @@ async function runPack(id, sets) {
       const result = await runSet({ runner: world.runtime, traces: world.runtime, scope, customer: { id: 'cust-7', authLevel: 'step_up' }, locale: 'en', newSession: () => `eval-${(sessions += 1)}`, now: () => new Date(world.clock.now()).toISOString() }, evalSet);
       const shortfall = shortfallOf(evalSet, result);
       const baseline = set.baseline ? `, baseline ${set.baseline.passed} of ${set.baseline.total}` : ', no baseline';
-      console.log(`  ${id} ${set.id}: ${result.passed} of ${result.total}${baseline}; ${result.byRules} by rules, ${result.byModel} by the stub${shortfall ? ` -- FAILED: ${shortfall}` : ''}`);
+      console.log(`  ${id} ${set.id}: ${result.passed} of ${result.total}${baseline}; ${result.byRules} by rules, ${result.byModel} by the stub${result.grounding ? `; answers checked against evidence: ${result.grounding.checked}, not checked: ${result.grounding.unchecked}` : ''}${shortfall ? ` -- FAILED: ${shortfall}` : ''}`);
       for (const one of result.results) if (!one.passed || details) console.log(`    ${one.passed ? 'pass' : 'FAIL'} ${one.id} (${one.decidedBy})${one.detail ? `: ${one.detail}` : ''}`);
       if (shortfall) below += 1;
     }

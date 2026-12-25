@@ -38,41 +38,37 @@ function compile(source: string): RegExp | null {
 export type GiveWay = () => Promise<void>;
 export const giveWayNow: GiveWay = () => new Promise((resolve) => setImmediate(resolve));
 
-/** One text of a message, and what each pattern found in it. */
+/**
+ * One text of a message, and what each pattern found in it. A matcher exists only after every
+ * pattern of the tenant's packs was run on its text, in groups, with other work let in between:
+ * asking it is reading a result. A pattern it was not prepared for is a mistake of the engine and
+ * throws, so no path can run patterns without giving way.
+ */
 export interface Matcher {
   /** The text as it is matched: cut. */
   readonly text: string;
-  /** Runs these patterns now, in groups, so that asking for them later costs nothing. */
-  prepare(patterns: Iterable<string>): Promise<void>;
   exec(pattern: string): RegExpExecArray | null;
   test(pattern: string): boolean;
 }
 
-export function createMatcher(text: string, giveWay: GiveWay = giveWayNow): Matcher {
+/** Runs the patterns on the text and gives the matcher that holds what they found. */
+export async function prepareMatcher(text: string, patterns: Iterable<string>, giveWay: GiveWay = giveWayNow): Promise<Matcher> {
   const subject = cut(text, PATTERN_TEXT_CHARS);
   const found = new Map<string, RegExpExecArray | null>();
+  let ran = 0;
+  for (const pattern of patterns) {
+    if (found.has(pattern)) continue;
+    counters.executed += 1;
+    found.set(pattern, compile(pattern)?.exec(subject) ?? null);
+    ran += 1;
+    if (ran % GROUP === 0) await giveWay();
+  }
   const exec = (pattern: string): RegExpExecArray | null => {
     const known = found.get(pattern);
-    if (known !== undefined) return known;
-    counters.executed += 1;
-    const result = compile(pattern)?.exec(subject) ?? null;
-    found.set(pattern, result);
-    return result;
+    if (known === undefined) throw new Error('runtime: a pattern was asked for that the text was not prepared for');
+    return known;
   };
-  return {
-    text: subject,
-    async prepare(patterns) {
-      let ran = 0;
-      for (const pattern of patterns) {
-        if (found.has(pattern)) continue;
-        exec(pattern);
-        ran += 1;
-        if (ran % GROUP === 0) await giveWay();
-      }
-    },
-    exec,
-    test: (pattern) => exec(pattern) !== null,
-  };
+  return { text: subject, exec, test: (pattern) => exec(pattern) !== null };
 }
 
 /**
@@ -82,21 +78,21 @@ export function createMatcher(text: string, giveWay: GiveWay = giveWayNow): Matc
  */
 export interface MessageTexts {
   readonly whole: Matcher;
-  part(text: string): Matcher | undefined;
+  part(text: string): Promise<Matcher | undefined>;
 }
 
-export function createMessageTexts(text: string, giveWay: GiveWay = giveWayNow): MessageTexts {
-  const whole = createMatcher(text, giveWay);
+export async function openTexts(text: string, patterns: readonly string[], giveWay: GiveWay = giveWayNow): Promise<MessageTexts> {
+  const whole = await prepareMatcher(text, patterns, giveWay);
   let left = PATTERN_TEXT_CHARS - whole.text.length;
   const parts = new Map<string, Matcher>();
   return {
     whole,
-    part(piece) {
+    async part(piece) {
       const known = piece === whole.text ? whole : parts.get(piece);
       if (known) return known;
       if (piece.length > left) return undefined;
       left -= piece.length;
-      const made = createMatcher(piece, giveWay);
+      const made = await prepareMatcher(piece, patterns, giveWay);
       parts.set(piece, made);
       return made;
     },

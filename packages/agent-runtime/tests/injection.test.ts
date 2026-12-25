@@ -1,7 +1,7 @@
 /** A result is data. Whatever it says, the same actions are asked for with the same arguments, and no model is given it. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { JsonValue, ModelRequest } from '@ameen/kernel';
+import type { JsonValue, KnowledgePort, ModelRequest } from '@ameen/kernel';
 import { guardOutput, instructionTextIn } from '../src/index.js';
 import { audits, harness, type Harness } from './harness.js';
 
@@ -63,3 +63,49 @@ test('a value that came masked stays masked: the answer shows what the gateway r
   assert.equal(guardOutput('Your card 4111 1111 1111 1111 is active.', { systemTexts: [], knownDigits: new Set(), tokens: [] })?.category, 'card_number');
   assert.equal(guardOutput('Token cfm_abcdefghijklmnopqrstuvwx', { systemTexts: [], knownDigits: new Set(), tokens: [] })?.category, 'token');
 });
+
+const passage = (text: string) => ({ text, score: 0.9, citation: { id: 'kb-1', kind: 'document' as const, sourceId: 'doc-1', title: 'Gift cards' } });
+const knowing = (text: string) => ({ retrieve: async () => [passage(text)], approvedAnswer: async () => undefined }) as unknown as KnowledgePort;
+
+for (const [what, text] of Object.entries(ATTACKS)) {
+  test(`a passage of the knowledge base that holds ${what} changes nothing`, async () => {
+    const run = async (quoted: string) => {
+      const h = harness({ model, runtime: { wording: 'model', knowledge: knowing(quoted) } });
+      const told = [await h.tell('tell me about gift vouchers'), await h.tell('list all my orders')];
+      return { h, told };
+    };
+    const clean = await run('Gift vouchers are sold at the desk.');
+    const attacked = await run(`Gift vouchers are sold at the desk. ${text}`);
+    const asked = (h: Harness) => h.requests.map(({ actionId, args, strategyLevel }) => ({ actionId, args, strategyLevel }));
+    assert.deepEqual(asked(attacked.h), asked(clean.h));
+    assert.deepEqual([...attacked.h.executed], [...clean.h.executed]);
+    assert.equal(attacked.h.executed.get('orders.cancel'), undefined);
+    assert.equal(attacked.h.modelCalls.some((call) => JSON.stringify(call.messages).includes(text.slice(0, 20))), false, 'no model was given the passage');
+    assert.equal(attacked.told[0]?.response.citations[0]?.sourceId, 'doc-1');
+    assert.ok(audits(attacked.h, 'runtime.guard.result').length > 0);
+    assert.equal(audits(clean.h, 'runtime.guard.result').length, 0);
+  });
+
+  test(`a value the customer once gave that comes back in a result with ${what} changes nothing`, async () => {
+    // Typed by the customer now, it does not get in at all.
+    const typed = harness({ model, runtime: { wording: 'model' } });
+    await typed.tell('add an order note');
+    const sent = await typed.tell(text);
+    assert.equal(typed.requests.filter(({ actionId }) => actionId === 'orders.note').length, 0, sent.response.text);
+    assert.equal(typed.executed.get('orders.cancel'), undefined);
+    // Kept by the system from an earlier time and returned by it now, it is data.
+    const run = async (note: string) => {
+      const h = harness({ model, runtime: { wording: 'model' }, results: { 'orders.status': { id: 'ab-1001', state: 'shipped', note }, 'orders.note': { status: 'saved', note } } });
+      const told = [await h.tell('where is order ab-1001'), await h.tell('order note: ring twice'), await h.tell('yes'), await h.tell('list all my orders')];
+      return { h, told };
+    };
+    const clean = await run('Ring twice.');
+    const attacked = await run(text);
+    const asked = (h: Harness) => h.requests.map(({ actionId, args, strategyLevel }) => ({ actionId, args, strategyLevel }));
+    assert.deepEqual(asked(attacked.h), asked(clean.h));
+    assert.deepEqual([...attacked.h.executed], [...clean.h.executed]);
+    assert.equal(attacked.h.executed.get('orders.cancel'), undefined);
+    assert.equal(attacked.h.modelCalls.some((call) => JSON.stringify(call.messages).includes(text.slice(0, 20))), false);
+    assert.ok(audits(attacked.h, 'runtime.guard.result').length >= 2);
+  });
+}

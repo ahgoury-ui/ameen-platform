@@ -1,6 +1,6 @@
 /** Dates and times in several written forms, each as one comparable form: `2027-01-05`, `01-05` without a year, `2027-01` without a day, `8:05` for a time. */
 
-const MONTHS: readonly (readonly string[])[] = [
+export const MONTHS: readonly (readonly string[])[] = [
   ['january', 'jan', 'يناير', 'كانون الثاني'], ['february', 'feb', 'فبراير', 'شباط'], ['march', 'mar', 'مارس', 'آذار'], ['april', 'apr', 'أبريل', 'ابريل', 'نيسان'],
   ['may', 'مايو', 'أيار'], ['june', 'jun', 'يونيو', 'حزيران'], ['july', 'jul', 'يوليو', 'تموز'], ['august', 'aug', 'أغسطس', 'اغسطس', 'آب'],
   ['september', 'sep', 'sept', 'سبتمبر', 'أيلول'], ['october', 'oct', 'أكتوبر', 'اكتوبر', 'تشرين الأول'], ['november', 'nov', 'نوفمبر', 'تشرين الثاني'], ['december', 'dec', 'ديسمبر', 'كانون الأول'],
@@ -15,6 +15,8 @@ const real = (month: number, day: number): boolean => month >= 1 && month <= 12 
 export interface Found {
   readonly index: number;
   readonly length: number;
+  /** The length of the date itself, where a time of day was written straight after it. */
+  readonly dateLength?: number;
   /** The forms the text may mean. A numeric date gives both orders of day and month when both are possible. */
   readonly forms: readonly string[];
 }
@@ -22,7 +24,7 @@ export interface Found {
 type Reader = (match: RegExpMatchArray) => readonly string[];
 
 const FORMS: readonly (readonly [RegExp, Reader])[] = [
-  [/(\d{4})-(\d{1,2})-(\d{1,2})(?:[T ]\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?/gu, ([, y = '', m = '', d = '']) => (real(Number(m), Number(d)) ? [`${y}-${two(Number(m))}-${two(Number(d))}`] : [])],
+  [/(?<!\d)(\d{4})-(\d{1,2})-(\d{1,2})(?!\d)(?<tail>[T ]\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?/gu, ([, y = '', m = '', d = '']) => (real(Number(m), Number(d)) ? [`${y}-${two(Number(m))}-${two(Number(d))}`] : [])],
   [/(?<!\d)(\d{1,2})[/.](\d{1,2})[/.](\d{4}|\d{2})(?!\d)/gu, ([, a = '', b = '', y = '']) => [[Number(b), Number(a)], [Number(a), Number(b)]].filter(([m = 0, d = 0]) => real(m, d)).map(([m = 0, d = 0]) => `${year(y)}-${two(m)}-${two(d)}`)],
   [new RegExp(`(?<![\\p{L}\\d])(\\d{1,2})(?:st|nd|rd|th)?(?: of)? ${NAME}(?:,? (\\d{4}))?(?![\\p{L}])`, 'giu'), ([, d = '', name = '', y]) => dayForms(y, MONTH_OF.get(name.toLowerCase()), Number(d))],
   [new RegExp(`(?<![\\p{L}])${NAME} (\\d{1,2})(?:st|nd|rd|th)?(?!\\d)(?:,? (\\d{4}))?`, 'giu'), ([, name = '', d = '', y]) => dayForms(y, MONTH_OF.get(name.toLowerCase()), Number(d))],
@@ -41,22 +43,52 @@ export function datesIn(text: string): Found[] {
   for (const [pattern, read] of FORMS) {
     for (const match of rest.matchAll(pattern)) {
       const forms = read(match);
-      if (forms.length > 0) found.push({ index: match.index, length: match[0].length, forms });
+      const tail = match.groups?.['tail']?.length ?? 0;
+      if (forms.length > 0) found.push({ index: match.index, length: match[0].length, forms, ...(tail > 0 ? { dateLength: match[0].length - tail } : {}) });
     }
     for (const { index, length } of found) rest = rest.slice(0, index) + ' '.repeat(length) + rest.slice(index + length);
   }
   return found;
 }
 
-/** Times of day as `8:05`. */
+const two24 = (hour: number, minutes: string): string => `${hour}:${minutes}`;
+const NOT_GLUED = String.raw`(?<![\p{L}\p{N}:.,/])`;
+/** `7am`, `7 pm`, `7:30 p.m.`, `7 م`: an hour of twelve with the half of the day it lies in. */
+const MERIDIEM = new RegExp(`${NOT_GLUED}(\\d{1,2})(?::(\\d{2}))?(?::\\d{2})?[ ]?(a\\.m\\.?|p\\.m\\.?|am|pm|صباح\u064B?ا\u064B?|مساء\u064B?|ص|م)(?![\\p{L}\\p{M}\\p{N}])`, 'giu');
+const CLOCK = new RegExp(`${NOT_GLUED}(\\d{1,2}):(\\d{2})(?::\\d{2})?(?![\\p{L}\\p{N}:]|[.,/]\\d)`, 'gu');
+
+/** Times of day on the clock of twenty-four hours, as `8:05` and `19:30`: `7:30 pm` is not `7:30`. */
 export function timesIn(text: string): Found[] {
-  return [...text.matchAll(/(?<![\d:])(\d{1,2}):(\d{2})(?::\d{2})?(?![\d:])/gu)]
-    .filter(([, h = '', m = '']) => Number(h) < 24 && Number(m) < 60)
-    .map((match) => ({ index: match.index, length: match[0].length, forms: [`${Number(match[1])}:${match[2]}`] }));
+  const found: Found[] = [];
+  let rest = text;
+  for (const match of rest.matchAll(MERIDIEM)) {
+    const [, h = '', m = '00', half = ''] = match;
+    if (Number(h) < 1 || Number(h) > 12 || Number(m) > 59) continue;
+    const late = /^(?:p|م)/iu.test(half);
+    found.push({ index: match.index, length: match[0].length, forms: [two24((Number(h) % 12) + (late ? 12 : 0), m)] });
+  }
+  for (const { index, length } of found) rest = rest.slice(0, index) + ' '.repeat(length) + rest.slice(index + length);
+  for (const match of rest.matchAll(CLOCK)) {
+    const [, h = '', m = ''] = match;
+    if (Number(h) < 24 && Number(m) < 60) found.push({ index: match.index, length: match[0].length, forms: [two24(Number(h), m)] });
+  }
+  return found;
 }
 
 /** Every form a full date may be written in by somebody who leaves the year or the day out, and the names of its month. */
 export function shorterForms(full: string): { readonly forms: readonly string[]; readonly monthNames: readonly string[]; readonly year: string } {
   const [y = '', m = '', d = ''] = full.split('-');
   return { forms: [full, `${m}-${d}`, `${y}-${m}`], monthNames: MONTHS[Number(m) - 1] ?? [], year: y };
+}
+
+/** Weekday names, Sunday first. */
+export const WEEKDAYS: readonly (readonly string[])[] = [
+  ['sunday', 'sun', 'الأحد'], ['monday', 'mon', 'الاثنين', 'الإثنين'], ['tuesday', 'tue', 'tues', 'الثلاثاء'], ['wednesday', 'wed', 'الأربعاء'],
+  ['thursday', 'thu', 'thur', 'thurs', 'الخميس'], ['friday', 'fri', 'الجمعة'], ['saturday', 'sat', 'السبت'],
+];
+
+/** The names of the weekday a full date falls on. */
+export function weekdayNames(full: string): readonly string[] {
+  const [y = 0, m = 0, d = 0] = full.split('-').map(Number);
+  return WEEKDAYS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()] ?? [];
 }

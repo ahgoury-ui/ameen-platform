@@ -35,6 +35,7 @@ async function actionByModel(ctx: TurnContext, intent: Intent): Promise<Intent |
 /** Places what rules and patterns left open, with a model when one may be asked. */
 export async function settle(ctx: TurnContext, intent: Intent): Promise<Intent | Part> {
   if (settled(intent)) return intent;
+  if (intent.route.ask) return unplaced(ctx, intent);
   if (!modelAllowed(ctx)) return intent.route.agent ? byDefault(ctx, intent) : ((await fromKnowledge(ctx, intent)) ?? unplaced(ctx, intent));
   const withAgent = intent.route.agent ? intent : await agentByModel(ctx, intent);
   if (settled(withAgent)) return withAgent;

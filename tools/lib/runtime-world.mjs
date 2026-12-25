@@ -102,7 +102,7 @@ export async function createRuntimeWorld(options) {
   const actions = options.wrapActions ? options.wrapActions(gateway) : gateway;
   /** @param {Partial<import('@ameen/agent-runtime').RuntimeOptions>} [changes] a further node on the same store */
   const node = (changes = {}) => createAgentRuntime({
-    storage, ledger: trust.ledger, packs, actions, clock, wait: async (ms) => clock.advance(ms), ...(options.withoutModel ? {} : { model: models.model }),
+    storage, ledger: trust.ledger, packs, actions, clock, wait: async (ms) => clock.advance(ms), platformMode: () => 'normal', timeZone: () => 'Asia/Dubai', ...(options.withoutModel ? {} : { model: models.model }),
     tenant: async (scope) => [...tenants.values()].find(({ id }) => id === scope.tenantId), ...options.runtime, ...changes,
   });
   return {

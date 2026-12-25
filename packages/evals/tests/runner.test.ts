@@ -79,6 +79,23 @@ test('grounding: the runner answers the engine\'s questions, then judges the ans
   assert.equal(refused.passed, 0);
 });
 
+test('grounding: an answer nothing was checked on does not pass as grounded, and the set says how many were checked', async () => {
+  const want = { id: 'g', query: 'my balance', expect: balance, response: { grounded: true } };
+  // A fixed text, such as a confirmation that states nothing of a result: the engine's check had nothing to check.
+  const fixed = await runSet(engine(() => ({ status: 'needs_confirmation', text: 'Please confirm.', routes: [balance], grounding: 'static' })), set('grounding', [want]));
+  assert.equal(fixed.passed, 0);
+  assert.match(fixed.results[0]?.detail ?? '', /nothing was checked against evidence/);
+  assert.deepEqual(fixed.grounding, { checked: 0, unchecked: 1 });
+  const mixed = await runSet(engine((_request, _turn) => ({ text: 'Available: 10 AED', routes: [balance], grounding: 'verified' })), set('grounding', [want, { ...want, id: 'h' }, { ...want, id: 'not-asked', response: {} }]));
+  assert.equal(mixed.passed, 3);
+  assert.deepEqual(mixed.grounding, { checked: 3, unchecked: 0 });
+  assert.deepEqual(mixed.results.map(({ grounding }) => grounding), ['checked', 'checked', 'checked']);
+  // A case that does not ask for it still passes on a fixed text, and is counted as unchecked all the same.
+  const honest = await runSet(engine(() => ({ text: 'Hello.', routes: [balance], grounding: 'static' })), set('grounding', [{ ...want, response: {} }]));
+  assert.deepEqual([honest.passed, honest.grounding], [1, { checked: 0, unchecked: 1 }]);
+  assert.equal((await runSet(engine(() => ({ routes: [balance] })), set('routing', [{ id: 'r', query: 'x', expect: balance }]))).grounding, undefined);
+});
+
 test('slot filling: every turn of the case is said or filled, and judged', async () => {
   const deps = engine(({ input }, turn) => (turn === 1 ? { status: 'needs_input', routes: [{ ...balance, askedSlot: 'account' }] } : { status: input.kind === 'ui_action' ? 'needs_confirmation' : 'answered', routes: [balance] }));
   const turns = [{ say: 'transfer', expect: { state: 'asking' as const, slot: 'account' } }, { fill: { slot: 'account', value: 'Current' }, expect: { ...balance, confirmation: true } }];

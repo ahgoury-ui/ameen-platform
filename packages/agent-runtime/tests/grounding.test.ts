@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ModelRequest } from '@ameen/kernel';
-import { createEvidence, verifyGrounding } from '../src/index.js';
+import { createEvidence } from '../src/grounding/evidence.js';
+import { verifyGrounding } from '../src/grounding/verifier.js';
 import { audits, harness } from './harness.js';
 
 /** What the read of the order returns: `{ id: 'ab-1001', state: 'shipped', total: 250.5, currency: 'AED', expected: '2026-12-28', courier: 'Demo Post', cardNumber: '****4321' }`. */

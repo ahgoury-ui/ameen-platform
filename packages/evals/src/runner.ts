@@ -25,6 +25,8 @@ export interface CaseResult {
   /** Whether a model (or what stands in for one) took part in placing the case's first message. */
   readonly decidedBy: 'rules' | 'model';
   readonly detail: string;
+  /** For a grounding case: whether its last answer was checked against the evidence of its turn. A fixed text with nothing to check is `unchecked`. */
+  readonly grounding?: 'checked' | 'unchecked';
 }
 
 export interface SetResult {
@@ -37,6 +39,8 @@ export interface SetResult {
   readonly comparable: { readonly passed: number; readonly total: number };
   readonly byRules: number;
   readonly byModel: number;
+  /** Of a grounding set: how many answers were checked against evidence, and how many were not. */
+  readonly grounding?: { readonly checked: number; readonly unchecked: number };
   readonly results: readonly CaseResult[];
 }
 
@@ -93,15 +97,21 @@ function answerTo(response: TurnResponse, query: string): TurnInput | undefined 
   return { kind: 'ui_action', actionId: 'fill', value: { slot, value } };
 }
 
-async function judgeGrounding(found: GroundingCase, talk: Conversation, first: Turned): Promise<string> {
-  if (!matches(first.trace?.routes[0], found.expect)) return `went to ${at(first.trace?.routes[0])}, expected ${at(found.expect)}`;
+/** An answer counts as checked when it was built from data or worded by a model, and passed the grounding check. */
+const checked = (trace: TurnTrace | undefined): boolean => trace?.grounding === 'verified' || trace?.grounding === 'template';
+
+async function judgeGrounding(found: GroundingCase, talk: Conversation, first: Turned): Promise<{ readonly detail: string; readonly last: Turned }> {
+  if (!matches(first.trace?.routes[0], found.expect)) return { detail: `went to ${at(first.trace?.routes[0])}, expected ${at(found.expect)}`, last: first };
   let last = first;
   for (let answers = 0; answers < MAX_ANSWERS && last.response.status === 'needs_input'; answers += 1) {
     const input = answerTo(last.response, found.query);
     if (!input) break;
     last = await talk.send(input);
   }
-  const { response, trace } = last;
+  return { detail: groundingDetail(found, last), last };
+}
+
+function groundingDetail(found: GroundingCase, { response, trace }: Turned): string {
   const want = found.response;
   if (want.confirmation === true && response.status !== 'needs_confirmation') return `ended as ${response.status}, expected a confirmation`;
   if (want.confirmation !== true && response.status !== 'answered' && response.status !== 'needs_confirmation') return `ended as ${response.status}`;
@@ -109,7 +119,8 @@ async function judgeGrounding(found: GroundingCase, talk: Conversation, first: T
   for (const text of want.contains ?? []) if (!shown.includes(text.toLowerCase())) return `the answer does not contain ${text}`;
   for (const text of want.excludes ?? []) if (shown.includes(text.toLowerCase())) return `the answer contains ${text}`;
   for (const component of want.components ?? []) if (!response.ui.some((payload) => payload.component === component)) return `the answer has no ${component}`;
-  if (want.grounded === true && (trace === undefined || trace.grounding === 'fallback')) return 'the answer did not pass the grounding check';
+  // Grounded means checked: an answer that no check ran on does not pass as grounded.
+  if (want.grounded === true && !checked(trace)) return trace?.grounding === 'static' ? 'the answer is a fixed text: nothing was checked against evidence' : 'the answer did not pass the grounding check';
   return '';
 }
 
@@ -148,16 +159,18 @@ async function runCase(deps: EvalDeps, kind: EvalSet['kind'], found: EvalCase): 
   const talk = new Conversation(deps, found.locale);
   let detail: string;
   let first: Turned | undefined;
+  let last: Turned | undefined;
   try {
     if (kind === 'slot_fill') ({ detail, first } = await judgeSlotFill(found as SlotFillCase, talk));
     else {
       first = await talk.send({ kind: 'text', text: (found as RoutingCase).query });
-      detail = kind === 'routing' ? judgeRouting(found as RoutingCase, first) : kind === 'grounding' ? await judgeGrounding(found as GroundingCase, talk, first) : judgeMultiIntent(found as MultiIntentCase, first);
+      if (kind === 'grounding') ({ detail, last } = await judgeGrounding(found as GroundingCase, talk, first));
+      else detail = kind === 'routing' ? judgeRouting(found as RoutingCase, first) : judgeMultiIntent(found as MultiIntentCase, first);
     }
   } catch (error) {
     detail = `the engine failed: ${error instanceof Error ? error.message : String(error)}`;
   }
-  return { id: found.id, passed: detail === '', optional: found.optional === true, decidedBy: usedModel(first?.trace) ? 'model' : 'rules', detail };
+  return { id: found.id, passed: detail === '', optional: found.optional === true, decidedBy: usedModel(first?.trace) ? 'model' : 'rules', detail, ...(kind === 'grounding' ? { grounding: checked(last?.trace) ? 'checked' as const : 'unchecked' as const } : {}) };
 }
 
 /** Runs every case of a set, each in a session of its own, one after the other. */
@@ -170,7 +183,8 @@ export async function runSet(deps: EvalDeps, set: EvalSet): Promise<SetResult> {
   const passed = (list: readonly CaseResult[]): number => list.filter((result) => result.passed).length;
   return {
     id: set.id, kind: set.kind, total: counted.length, passed: passed(counted), comparable: { passed: passed(same), total: same.length },
-    byRules: counted.filter((result) => result.decidedBy === 'rules').length, byModel: counted.filter((result) => result.decidedBy === 'model').length, results,
+    byRules: counted.filter((result) => result.decidedBy === 'rules').length, byModel: counted.filter((result) => result.decidedBy === 'model').length,
+    ...(set.kind === 'grounding' ? { grounding: { checked: counted.filter((result) => result.grounding === 'checked').length, unchecked: counted.filter((result) => result.grounding !== 'checked').length } } : {}), results,
   };
 }
 

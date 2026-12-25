@@ -4,6 +4,7 @@
  * else as its system text. A model is never called in safe mode or under a ceiling of `L0`.
  */
 import { autonomyAllows, isPlatformError, withTenant, type ActionDef, type JsonObject, type JsonSchema, type JsonValue, type ModelRequest, type ModelToolCall, type ModelToolDef } from '@ameen/kernel';
+import { permit } from './gate.js';
 import { isRecord, localized } from './text.js';
 import type { TurnContext } from './types.js';
 
@@ -32,7 +33,7 @@ export function systemText(ctx: TurnContext, task: string): string {
 }
 
 export function modelAllowed(ctx: TurnContext): boolean {
-  return ctx.options.model !== undefined && ctx.mode === 'normal' && autonomyAllows(ctx.ceiling, 'L1');
+  return ctx.options.model !== undefined && ctx.mode === 'normal' && !ctx.noModel && autonomyAllows(ctx.ceiling, 'L1');
 }
 
 /** One call. `undefined` when no model may be called, or the call failed: the caller then goes on without one. */
@@ -43,7 +44,8 @@ export async function callModel(ctx: TurnContext, request: Pick<ModelRequest, 't
   ctx.systemTexts.push(system);
   ctx.modelCalls += 1;
   const answer = await ctx.journal.step('model', async () => {
-    await ctx.live();
+    // The mode and the ceiling as they are now: a switch thrown since the turn began holds for this call.
+    if (await permit(ctx, { kind: 'model' })) return { failed: 'held' } as JsonObject;
     try {
       const response = await withTenant(ctx.tenant, () => model.generate(ctx.scope, {
         ...request, system, personalValues: ctx.customerName === undefined ? [] : [ctx.customerName], maxOutputTokens: ctx.limits.maxModelTokens, temperature: 0,

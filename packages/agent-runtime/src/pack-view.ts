@@ -73,8 +73,8 @@ export interface PackView {
   /** Days, by what is kept. */
   readonly retention: Readonly<Record<string, number>>;
   readonly rulebook: readonly LocalizedText[];
-  /** Every pattern routing can ask for, each once. */
-  readonly routingPatterns: readonly string[];
+  /** Every pattern the engine can ask for: of rules, agents, sub-agents, actions and slot hints, each once. */
+  readonly patterns: readonly string[];
   /** The agent and sub-agent that offer an action. */
   home(actionId: string): { readonly agent: AgentView; readonly subAgent: SubAgentView } | undefined;
 }
@@ -133,7 +133,10 @@ function patternsOf(agents: readonly AgentView[], rules: readonly RuleView[], to
     for (const pattern of agent.routing.patterns) all.add(pattern);
     for (const sub of agent.subAgents) for (const pattern of sub.routing.patterns) all.add(pattern);
   }
-  for (const tool of tools.values()) for (const pattern of tool.routing?.patterns ?? []) all.add(pattern);
+  for (const tool of tools.values()) {
+    for (const pattern of tool.routing?.patterns ?? []) all.add(pattern);
+    for (const hint of Object.values(tool.slotHints)) for (const { pattern } of hint.patterns) all.add(pattern);
+  }
   return [...all];
 }
 
@@ -158,6 +161,6 @@ export async function loadPackView(packs: PackRegistryPort, scope: TenantScope):
     disclosures: rows(disclosureRows).map((row) => ({ version: text(row['version']), locale: text(row['locale']), text: text(row['text']), show: row['show'] === 'every_answer' ? 'every_answer' as const : 'conversation_start' as const })).filter((row) => row.text !== ''),
     retention: Object.fromEntries(Object.entries(retentionRules).filter((entry): entry is [string, number] => typeof entry[1] === 'number')),
     rulebook: rows(rulebook).map((row) => localizedOf(row['text'])),
-    routingPatterns: patternsOf(agents, rules, tools),
+    patterns: patternsOf(agents, rules, tools),
   };
 }

@@ -112,7 +112,7 @@ test('the input guard refuses an attempt at the instructions and takes whole car
   await h.tell('my card 4111 1111 1111 1111 has something about a parcel');
   assert.ok(h.modelCalls.length > 0);
   assert.equal(JSON.stringify(h.modelCalls).includes('4111'), false);
-  assert.match(JSON.stringify(h.modelCalls), /card number removed/);
+  assert.match(JSON.stringify(h.modelCalls), /my card \[removed\] has/);
 });
 
 test('every model call carries the verified whole name as one personal value and in the instructions; a name under three characters is left out', async () => {
@@ -163,7 +163,10 @@ test('what a model chooses: only reads that were offered, its arguments as they 
 test('an outcome nobody knows is told as not known, never as failed, and is not asked for again', async () => {
   const unknown: ActionOutcome = { status: 'failed', receiptId: 'r-1', error: { code: 'outcome_unknown', message: 'It is not known whether this was carried out. Check before you try again.', retryable: false } };
   const h = harness({ outcome: (request, run) => (request.actionId === 'orders.note' ? unknown : run()) });
-  const told = await h.tell('order note: leave it at the door');
+  // A write that was understood from free text is shown first; the customer's yes sends it.
+  assert.equal((await h.tell('order note: leave it at the door')).response.status, 'needs_confirmation');
+  assert.equal(h.requests.length, 0);
+  const told = await h.tell('yes');
   assert.equal(told.response.status, 'failed');
   assert.equal(told.response.error?.code, 'outcome_unknown');
   assert.match(told.response.text, /It is not known whether this was carried out: Add a note/);

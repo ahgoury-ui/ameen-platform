@@ -41,6 +41,8 @@ export interface Journal {
   step<T extends JsonValue>(kind: string, run: (info: StepInfo) => Promise<T>): Promise<T>;
   /** Steps that run together: written as started in one write, and as answered in one. */
   stepAll<T extends JsonValue>(kind: string, runs: readonly ((info: StepInfo) => Promise<T>)[]): Promise<T[]>;
+  /** The key the next step will have: known before the step, so that what the step leaves behind can name it. */
+  nextKey(): string;
   /** Ends the turn. After it nothing can be added. */
   complete(data: JsonObject): Promise<void>;
   /** Kinds of the steps that were started, and whether each has an answer. */
@@ -122,6 +124,10 @@ class TurnJournal implements Journal {
     return results;
   }
 
+  nextKey(): string {
+    return `${this.turnId}:${this.#next + 1}`;
+  }
+
   async complete(data: JsonObject): Promise<void> {
     if (this.#ended) throw new TurnLost();
     await this.#append('turn.completed', data);
@@ -153,6 +159,20 @@ export async function openJournal(log: EventLog, scope: TenantScope, turnId: str
   if (how !== 'read' && !completed) await ('first' in how ? append('turn.received', how.first) : append('turn.resumed', { holder: how.resume }));
   const journal = new TurnJournal(turnId, resumed + (resuming ? 1 : 0), recorded, completed !== undefined, append);
   return { journal, ...(completed ? { completed } : {}) };
+}
+
+/**
+ * Closes the record of a turn that never wrote its first event, so that the node that began it and
+ * was too slow cannot write it now. `false` when the record has an event already.
+ */
+export async function abandon(log: EventLog, scope: TenantScope, turnId: string, holder: string): Promise<boolean> {
+  try {
+    await log.append(scope, turnStream(turnId), [{ type: 'turn.abandoned', data: { holder } }], { expectedSequence: 0 });
+    return true;
+  } catch (error) {
+    if (isConflict(error)) return false;
+    throw error;
+  }
 }
 
 /** The request a turn was received with, from its record. */

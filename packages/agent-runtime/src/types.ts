@@ -7,7 +7,9 @@ import type { Evidence } from './grounding/evidence.js';
 import type { Journal } from './journal.js';
 import type { PackView } from './pack-view.js';
 import type { GiveWay, MessageTexts } from './patterns.js';
+import type { Findings } from './intake.js';
 import type { Route } from './router.js';
+import type { When } from './when.js';
 
 /** `normal`: everything the ceilings allow. `safe`: fixed and approved answers only, no model and no write. `stopped`: nothing is answered. */
 export type RuntimeMode = 'normal' | 'safe' | 'stopped';
@@ -35,11 +37,17 @@ export interface RuntimeLimits {
   /** The most requests one message is divided into. */
   readonly maxIntents: number;
   readonly maxInputChars: number;
+  /**
+   * For how long after a turn began the action gateway is trusted to still hold the record of its
+   * requests. Within it, no record means the request never arrived. It must not be longer than the
+   * gateway keeps its records.
+   */
+  readonly lookupMs: number;
 }
 
 export const DEFAULT_LIMITS: RuntimeLimits = Object.freeze({
   leaseMs: 120_000, sessionMs: 24 * 3_600_000, dialogueMs: 15 * 60_000, busyRetries: 20, busyWaitMs: 100, maxResumes: 2,
-  maxToolSteps: 4, maxPlanRounds: 2, maxModelTokens: 800, modelTimeoutMs: 20_000, turnTimeoutMs: 60_000, maxIntents: 4, maxInputChars: 4000,
+  maxToolSteps: 4, maxPlanRounds: 2, maxModelTokens: 800, modelTimeoutMs: 20_000, turnTimeoutMs: 60_000, maxIntents: 4, maxInputChars: 4000, lookupMs: 24 * 3_600_000,
 });
 
 export interface RuntimeOptions {
@@ -57,8 +65,14 @@ export interface RuntimeOptions {
   readonly crypto?: CryptoRegistry;
   readonly wait?: (ms: number) => Promise<void>;
   readonly giveWay?: GiveWay;
-  /** The switch for every tenant of this deployment, kept current by the server. Asked before every step. */
-  readonly platformMode?: () => RuntimeMode;
+  /**
+   * The switch for every tenant of this deployment, kept current by the server. Asked before every
+   * step. It has to be given: a runtime that was built without one refuses to be built, so that a
+   * deployment cannot run without its kill switch by leaving a line out.
+   */
+  readonly platformMode: () => RuntimeMode;
+  /** The tenant's time zone, as an IANA name. Wall-clock times a customer gives are times in it. Without one, only a moment that states its own offset is taken. */
+  readonly timeZone?: (tenant: Tenant) => string | undefined;
   /**
    * The verified full name of the customer of a turn, from the tenant's own identity. It is passed
    * to every model call as one personal value. Never free text the customer chose.
@@ -88,6 +102,8 @@ export interface Filling {
   readonly asked?: string;
   /** The choices that were offered for it. */
   readonly options?: readonly string[];
+  /** The slot that was filled last: what a correction without a name is about. */
+  readonly last?: string;
   /** The last slot that was filled from a choice, and the choices: for "the other one". */
   readonly chosen?: { readonly slot: string; readonly options: readonly string[] };
   readonly decidedBy: TurnRouteTrace['decidedBy'];
@@ -97,10 +113,26 @@ export interface Filling {
 /** A write that waits for the customer's yes or no. */
 export interface Pending {
   readonly token: string;
+  /** The idempotency key of the request the gateway asked about: under it the gateway keeps what became of it. */
+  readonly key?: string;
   readonly action: string;
   readonly expiresAt: string;
   /** The level the write was asked at. */
   readonly level: AutonomyLevel;
+}
+
+/**
+ * A write the runtime understood from what the customer wrote, shown to the customer and not yet
+ * sent anywhere. Only a yes in a later message sends it.
+ */
+export interface Proposal {
+  readonly action: string;
+  readonly args: JsonObject;
+  readonly level: AutonomyLevel;
+  readonly decidedBy: TurnRouteTrace['decidedBy'];
+  readonly ruleId?: string;
+  /** The customer's message, when only the action was shown and its values are still to be found in it or asked for. */
+  readonly text?: string;
 }
 
 /** What a session carries from one turn to the next. It belongs to one tenant, one session and one customer. */
@@ -108,6 +140,7 @@ export interface Dialogue {
   readonly expiresAt: number;
   readonly filling?: Filling;
   readonly pending?: Pending;
+  readonly proposal?: Proposal;
   /** Requests of an earlier message that wait for the one before them: as the customer wrote them. */
   readonly queue: readonly string[];
   /** Values the customer gave in this dialogue. An answer may repeat them. */
@@ -138,6 +171,8 @@ export interface Part {
   readonly error?: PublicError;
   /** Whether a model may reword `text`. Never for a question, a confirmation or a refusal. */
   readonly rewordable?: boolean;
+  /** The gateway carried something out, or may have: the customer is told of it whatever else happens to the turn. */
+  readonly acted?: boolean;
 }
 
 /** Everything one turn works with. */
@@ -157,8 +192,18 @@ export interface TurnContext {
   readonly startedAt: number;
   /** The verified name of the customer, when it is long enough to pass on. */
   readonly customerName?: string;
-  /** Refuses with `unavailable` when the tenant or the platform was stopped since the turn began. */
-  live(): Promise<void>;
+  /** The mode in force at this moment. A switch that cannot be read counts as `stopped`. */
+  modeNow(): Promise<RuntimeMode>;
+  /** When this try of the turn began: the time a turn may take is counted from here. */
+  readonly attemptAt: number;
+  /** The clock and the tenant's zone, for dates and times a customer gives. */
+  readonly when: When;
+  /** What the way in found in the message. */
+  readonly findings: Findings;
+  /** No model is called in this turn: the customer's name could not be had. */
+  readonly noModel: boolean;
+  /** Every part that came from an answer of the gateway, as it was made: what the turn did, whatever becomes of the turn. */
+  readonly told: Part[];
   now(): number;
   /** The dialogue as the turn leaves it. */
   dialogue: Dialogue;

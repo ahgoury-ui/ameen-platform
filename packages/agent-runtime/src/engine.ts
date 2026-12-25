@@ -8,16 +8,18 @@ import {
   ErrorCodes, PlatformError, createIdGenerator, cryptoRegistry, isPlatformError, systemClock, tryCurrentTenantContext, withTenant,
   type ErrorCode, type JsonObject, type Tenant, type TenantScope, type TurnEvent, type TurnRequest, type TurnResponse, type TurnRunnerPort, type TurnTrace, type TurnTracePort,
 } from '@ameen/kernel';
-import { compose } from './compose.js';
+import { compose, draftOf } from './compose.js';
 import { Halted, createContext, endingOf, fixedEnding, traceData, type Ending, type Fixed } from './context.js';
-import { TurnLost, openJournal, receivedOf, turnStream, type Journal } from './journal.js';
+import { brokenParts, withNotices, withoutUnseen } from './ending.js';
+import { takeIn, type Findings } from './intake.js';
+import { TurnLost, abandon, openJournal, receivedOf, turnStream, type Journal } from './journal.js';
 import { say } from './messages.js';
 import { loadPackView } from './pack-view.js';
 import { openSession, sessionKeyOf, type SessionRecord, type SessionStore } from './session.js';
 import { suggestionAfter } from './signals.js';
 import { createSwitches, type Switches } from './switches.js';
 import { conduct } from './turn.js';
-import { DEFAULT_LIMITS, EMPTY_DIALOGUE, type Dialogue, type RuntimeLimits, type RuntimeMode, type RuntimeOptions } from './types.js';
+import { DEFAULT_LIMITS, EMPTY_DIALOGUE, type Dialogue, type RuntimeLimits, type RuntimeMode, type RuntimeOptions, type TurnContext } from './types.js';
 
 /** The queue of jobs that take up turns whose node stopped. The server runs a worker for it. */
 export const RESUME_QUEUE = 'runtime.resume';
@@ -40,10 +42,19 @@ interface Work {
   readonly tenant: Tenant;
   readonly session: SessionStore;
   readonly record: SessionRecord;
+  /** As the way in left it. */
   readonly request: TurnRequest;
+  readonly findings: Findings;
   readonly turnId: string;
   readonly startedAt: number;
 }
+
+interface Outcome {
+  readonly ending: Ending;
+  readonly dialogue: Dialogue;
+}
+
+const NOTHING_FOUND: Findings = { cards: 0, secrets: 0 };
 
 /** The request as it is kept in the record: without the caller's token, which lives for the turn only. */
 function storedRequest(request: TurnRequest): JsonObject {
@@ -73,6 +84,8 @@ class Engine implements AgentRuntime {
   readonly #wait: (ms: number) => Promise<void>;
 
   constructor(options: RuntimeOptions) {
+    // A deployment that leaves its kill switch out does not start.
+    if (typeof options?.platformMode !== 'function') throw new PlatformError(ErrorCodes.VALIDATION_FAILED, 'runtime: platformMode is required');
     const clock = options.clock ?? systemClock;
     this.#options = options;
     this.#limits = { ...DEFAULT_LIMITS, ...options.limits };
@@ -81,7 +94,7 @@ class Engine implements AgentRuntime {
     const ids = options.ids ?? createIdGenerator({ clock });
     this.#newId = () => ids.next('turn');
     this.#holder = options.nodeId ?? ids.next('node');
-    this.switches = createSwitches({ kv: options.storage.kv, ledger: options.ledger, clock, ...(options.platformMode ? { platformMode: options.platformMode } : {}) });
+    this.switches = createSwitches({ kv: options.storage.kv, ledger: options.ledger, clock, platformMode: options.platformMode });
   }
 
   readonly #newId: () => string;
@@ -141,11 +154,13 @@ class Engine implements AgentRuntime {
     return fixedEnding(request, turnId, typeof request.locale === 'string' ? request.locale : 'en', startedAt, this.#now(), fixed).response;
   }
 
-  async #serve(scope: TenantScope, tenant: Tenant, request: TurnRequest): Promise<TurnResponse> {
+  async #serve(scope: TenantScope, tenant: Tenant, raw: TurnRequest): Promise<TurnResponse> {
     const turnId = this.#newId();
     const startedAt = this.#now();
-    const locale = typeof request.locale === 'string' ? request.locale : 'en';
-    if (!soundRequest(request)) return this.#refusal(scope, request, turnId, startedAt, 'invalid', { status: 'refused', text: say('refusedInput', locale), code: ErrorCodes.VALIDATION_FAILED });
+    const locale = typeof raw.locale === 'string' ? raw.locale : 'en';
+    if (!soundRequest(raw)) return this.#refusal(scope, raw, turnId, startedAt, 'invalid', { status: 'refused', text: say('refusedInput', locale), code: ErrorCodes.VALIDATION_FAILED });
+    // From here on nothing sees what the customer sent but as the way in left it.
+    const { request, findings } = takeIn(raw, this.#limits.maxInputChars);
     const mode = await this.switches.mode(scope).catch((): RuntimeMode => 'stopped');
     if (mode === 'stopped' || tenant.status !== 'active') return this.#refusal(scope, request, turnId, startedAt, 'stopped', { status: 'refused', text: say('stopped', locale), code: ErrorCodes.UNAVAILABLE, guard: 'stopped' });
     const session = this.#session(scope, sessionKeyOf(this.#options.crypto ?? cryptoRegistry, request));
@@ -154,7 +169,8 @@ class Engine implements AgentRuntime {
         const owner = await session.claimKey(request.idempotencyKey, turnId);
         if (owner !== turnId) {
           const earlier = await this.#resultOf(scope, tenant, session, owner);
-          if (earlier) return earlier;
+          // The answer of the earlier delivery reaches the customer here: it is not told once more with the next.
+          if (earlier) return (await session.delivered(owner), earlier);
           // The earlier delivery left no record and holds nothing: its node stopped before the turn began. This delivery is the turn.
           const began = (await receivedOf(this.#options.storage.events, scope, owner)) !== undefined || (await session.read()).record.active?.turnId === owner;
           if (began || !(await session.moveKey(request.idempotencyKey, owner, turnId))) return await this.#refusal(scope, request, turnId, startedAt, 'busy', { status: 'failed', text: say('busy', locale), code: ErrorCodes.UNAVAILABLE });
@@ -162,21 +178,29 @@ class Engine implements AgentRuntime {
       }
       const record = await this.#take(scope, tenant, session, turnId);
       if (!record) return await this.#refusal(scope, request, turnId, startedAt, 'busy', { status: 'failed', text: say('busy', locale), code: ErrorCodes.UNAVAILABLE });
-      return await this.#perform({ scope, tenant, session, record, request, turnId, startedAt }, false);
+      return await this.#perform({ scope, tenant, session, record, request, findings, turnId, startedAt }, false);
     } catch (error) {
-      if (error instanceof TurnLost) return (await this.#resultOf(scope, tenant, session, turnId)) ?? fixedEnding(request, turnId, locale, startedAt, this.#now(), { status: 'failed', text: say('busy', locale), code: ErrorCodes.UNAVAILABLE }).response;
+      if (error instanceof TurnLost) return (await this.#told(scope, tenant, session, turnId)) ?? fixedEnding(request, turnId, locale, startedAt, this.#now(), { status: 'failed', text: say('busy', locale), code: ErrorCodes.UNAVAILABLE }).response;
       // The store or the ledger did not answer. Nothing can be recorded, so nothing was done past the last record.
       const code: ErrorCode = isPlatformError(error) && error.code !== ErrorCodes.INTERNAL ? ErrorCodes.UNAVAILABLE : ErrorCodes.INTERNAL;
       return fixedEnding(request, turnId, locale, startedAt, this.#now(), { status: 'failed', text: say('interrupted', locale), code }).response;
     }
   }
 
+  /** The answer of this turn as another node ended it, given to the caller who is still there. */
+  async #told(scope: TenantScope, tenant: Tenant, session: SessionStore, turnId: string): Promise<TurnResponse | undefined> {
+    const found = await this.#resultOf(scope, tenant, session, turnId).catch(() => undefined);
+    if (found) await session.delivered(turnId).catch(() => undefined);
+    return found;
+  }
+
   /** The recorded answer of a turn another node or an earlier delivery ran, waited for while it runs. */
   async #resultOf(scope: TenantScope, tenant: Tenant, session: SessionStore, turnId: string): Promise<TurnResponse | undefined> {
     for (let attempt = 0; attempt <= this.#limits.busyRetries; attempt += 1) {
-      const found = await session.result(turnId);
-      if (found) return found.response;
       const { record, version } = await session.read();
+      // While the turn holds the session it has not ended, whatever answer it may have kept on its way.
+      const found = record.active?.turnId === turnId ? undefined : await session.result(turnId);
+      if (found) return found.response;
       const stale = record.active?.turnId === turnId && record.active.leaseUntil <= this.#now() ? await session.take(turnId, version, record, record.active) : undefined;
       if (stale) await this.#takeUp(scope, tenant, session, stale, turnId);
       else await this.#wait(this.#limits.busyWaitMs);
@@ -205,16 +229,20 @@ class Engine implements AgentRuntime {
 
   /** Ends a turn whose node stopped: with its recorded answer, by running it on from its record, or as failed. */
   async #takeUp(scope: TenantScope, tenant: Tenant, session: SessionStore, record: SessionRecord, turnId: string): Promise<void> {
-    const received = await receivedOf(this.#options.storage.events, scope, turnId);
+    const log = this.#options.storage.events;
+    let received = await receivedOf(log, scope, turnId);
+    // No record of it. Its record is closed before the session is given back, so that a node that was only slow cannot begin it now.
+    if (!received && !(await abandon(log, scope, turnId, this.#holder))) received = await receivedOf(log, scope, turnId);
     const request = received?.['request'] as unknown as TurnRequest | undefined;
-    if (!request) {
-      // No record of it: either it stopped before its first record and did nothing, so the session is as it was; or it had ended, and its record was cut down to how it was handled.
+    if (!received || !request) {
+      // Either it stopped before its first record and did nothing, so the session is as it was; or it had ended, and its record was cut down to how it was handled.
       const done = await session.result(turnId);
       await session.release(turnId, done ? done.dialogue : record.dialogue);
       return;
     }
+    const findings = (received['findings'] as unknown as Findings | undefined) ?? NOTHING_FOUND;
     try {
-      await this.#perform({ scope, tenant, session, record, request, turnId, startedAt: Number(received?.['startedAt'] ?? this.#now()) }, true);
+      await this.#perform({ scope, tenant, session, record, request, findings, turnId, startedAt: Number(received['startedAt'] ?? this.#now()) }, true);
     } catch (error) {
       if (!(error instanceof TurnLost)) throw error;
     }
@@ -223,10 +251,14 @@ class Engine implements AgentRuntime {
   async #perform(work: Work, again: boolean): Promise<TurnResponse> {
     const { scope, request, turnId, session } = work;
     const log = this.#options.storage.events;
-    const { journal, completed } = await openJournal(log, scope, turnId, again ? { resume: this.#holder } : { first: { request: storedRequest(request), startedAt: work.startedAt, sessionKey: session.key } });
+    const first = { request: storedRequest(request), findings: { ...work.findings }, startedAt: work.startedAt, sessionKey: session.key };
+    const { journal, completed } = await openJournal(log, scope, turnId, again ? { resume: this.#holder } : { first });
     const kept = completed ? await session.result(turnId) : undefined;
     if (kept) {
-      await session.release(turnId, kept.dialogue);
+      // It had its answer and its node stopped before it gave the session back. Nobody may have read the answer: it is kept for the next.
+      const own = (completed?.['trace'] as unknown as TurnTrace | undefined)?.resumed === 0;
+      const notice = { turnId, text: kept.response.text, receiptIds: [...kept.response.receiptIds] };
+      await session.release(turnId, kept.dialogue, { add: notice, ...(own ? { told: (work.record.notices ?? []).map((one) => one.turnId) } : {}) });
       return kept.response;
     }
     try {
@@ -241,38 +273,64 @@ class Engine implements AgentRuntime {
   async #finish(work: Work, journal: Journal): Promise<TurnResponse> {
     const { scope, request, turnId, session, record } = work;
     const log = this.#options.storage.events;
-    const firstOfSession = record.turns === 0;
-    let ending: Ending;
-    let dialogue = closed(record.dialogue);
-    if (journal.resumed > this.#limits.maxResumes) ending = this.#failed(work, journal);
-    else {
-      try {
-        const ctx = await this.#context(work, journal);
-        const { parts, text } = await conduct(ctx);
-        const extra = await suggestionAfter(ctx, parts);
-        const all = extra ? [...parts, extra] : parts;
-        ending = endingOf(ctx, all, await compose(ctx, all, text), firstOfSession);
-        if (ending.response.disclosure?.show) await ctx.audit('runtime.disclosure.shown', `session:${request.sessionId}`, { requestId: turnId, version: ending.response.disclosure.version, locale: ending.response.disclosure.locale });
-        await ctx.audit('runtime.turn.completed', `turn:${turnId}`, { requestId: turnId, sessionId: request.sessionId, status: ending.response.status, strategy: ending.trace.strategy, strategyLevel: ending.trace.strategyLevel, grounding: ending.trace.grounding, receipts: [...ending.response.receiptIds] });
-        dialogue = { ...ctx.dialogue, expiresAt: work.startedAt + this.#limits.dialogueMs };
-      } catch (error) {
-        if (error instanceof TurnLost) throw error;
-        ending = error instanceof Halted
-          ? fixedEnding(request, turnId, request.locale, work.startedAt, this.#now(), { status: 'refused', text: say('stopped', request.locale), code: ErrorCodes.UNAVAILABLE, guard: 'stopped', resumed: journal.resumed })
-          : this.#failed(work, journal);
-        await this.#options.ledger.append(scope, { type: 'runtime.turn.failed', actor: { kind: 'system', id: 'agent-runtime' }, subject: `turn:${turnId}`, data: { requestId: turnId, reason: error instanceof Halted ? 'stopped' : isPlatformError(error) ? error.code : 'internal' }, occurredAt: new Date(this.#now()).toISOString() });
-      }
-    }
-    await session.keepResult(turnId, ending.response, dialogue);
-    await journal.complete(traceData(ending.trace, request.sessionId));
-    await session.release(turnId, dialogue);
+    const again = journal.resumed > 0;
+    const { ending, dialogue } = journal.resumed > this.#limits.maxResumes ? await this.#givenUp(work, journal) : await this.#conducted(work, journal);
+    // The answer of a turn that was taken up again is kept for the next answer of the session. Every other answer begins with what was kept.
+    const earlier = again ? [] : (record.notices ?? []);
+    const whole = withNotices(ending, earlier, ending.response.locale);
+    await session.keepResult(turnId, whole.response, dialogue);
+    await journal.complete(traceData(whole.trace, request.sessionId));
+    const { text, receiptIds } = ending.response;
+    await session.release(turnId, dialogue, again ? { add: { turnId, text, receiptIds: [...receiptIds] } } : { told: earlier.map((one) => one.turnId) });
     // What the turn read and was told is not kept past its end: only how it was handled stays.
     await log.trim(scope, turnStream(turnId), (await log.bounds(scope, turnStream(turnId))).last).catch(() => undefined);
-    this.#options.telemetry?.counter?.('runtime.turns', 1, { status: ending.response.status, strategy: ending.trace.strategy });
-    return ending.response;
+    this.#options.telemetry?.counter?.('runtime.turns', 1, { status: whole.response.status, strategy: whole.trace.strategy });
+    return whole.response;
   }
 
-  /** The end of a turn that cannot be finished. It says that nothing changed only when no write was ever started. */
+  async #note(work: Work, reason: string): Promise<void> {
+    const { scope, turnId } = work;
+    await this.#options.ledger.append(scope, { type: 'runtime.turn.failed', actor: { kind: 'system', id: 'agent-runtime' }, subject: `turn:${turnId}`, data: { requestId: turnId, reason }, occurredAt: new Date(this.#now()).toISOString() });
+  }
+
+  /** A turn that was taken up too often is ended, and that is written down. */
+  async #givenUp(work: Work, journal: Journal): Promise<Outcome> {
+    await this.#note(work, 'resumes');
+    return { ending: this.#failed(work, journal), dialogue: closed(work.record.dialogue) };
+  }
+
+  /** The turn, from the message to its answer. However it ends, what the gateway did in it is in the answer. */
+  async #conducted(work: Work, journal: Journal): Promise<Outcome> {
+    const { request, turnId, record } = work;
+    const again = journal.resumed > 0;
+    const firstOfSession = record.turns === 0;
+    let ctx: TurnContext | undefined;
+    try {
+      ctx = await this.#context(work, journal);
+      const { parts, text } = await conduct(ctx);
+      const extra = await suggestionAfter(ctx, parts);
+      const said = extra ? [...parts, extra] : parts;
+      // A turn that is taken up again leaves nothing open: the customer has not seen its questions.
+      const all = again ? await withoutUnseen(ctx, said) : said;
+      if ((await ctx.modeNow()) === 'stopped') throw new Halted();
+      const ending = endingOf(ctx, all, await compose(ctx, all, text), firstOfSession);
+      if (ending.response.disclosure?.show) await ctx.audit('runtime.disclosure.shown', `session:${request.sessionId}`, { requestId: turnId, version: ending.response.disclosure.version, locale: ending.response.disclosure.locale });
+      await ctx.audit('runtime.turn.completed', `turn:${turnId}`, { requestId: turnId, sessionId: request.sessionId, status: ending.response.status, strategy: ending.trace.strategy, strategyLevel: ending.trace.strategyLevel, grounding: ending.trace.grounding, receipts: [...ending.response.receiptIds] });
+      return { ending, dialogue: { ...(again ? closed(ctx.dialogue) : ctx.dialogue), expiresAt: work.startedAt + this.#limits.dialogueMs } };
+    } catch (error) {
+      if (error instanceof TurnLost) throw error;
+      const halted = error instanceof Halted;
+      await this.#note(work, halted ? 'stopped' : isPlatformError(error) ? error.code : 'internal');
+      if (!ctx) return { ending: halted ? fixedEnding(request, turnId, request.locale, work.startedAt, this.#now(), { status: 'refused', text: say('stopped', request.locale), code: ErrorCodes.UNAVAILABLE, guard: 'stopped', resumed: journal.resumed }) : this.#failed(work, journal), dialogue: closed(record.dialogue) };
+      // No model words this: it is built from what the gateway answered.
+      const parts = brokenParts(ctx, halted ? 'stopped' : 'failed');
+      if (halted) ctx.guard = 'stopped';
+      ctx.grounding = parts.some((part) => part.result !== undefined) ? 'template' : 'static';
+      return { ending: endingOf(ctx, parts, draftOf(ctx, parts), firstOfSession), dialogue: closed(ctx.dialogue) };
+    }
+  }
+
+  /** The end of a turn of which nothing is at hand but its record. It says that nothing changed only when no write was ever started. */
   #failed(work: Work, journal: Journal): Ending {
     const wrote = journal.steps().some(({ kind }) => kind === 'action.write' || kind === 'action.confirm');
     const { request } = work;
@@ -281,14 +339,17 @@ class Engine implements AgentRuntime {
     });
   }
 
-  async #context(work: Work, journal: Journal) {
-    const { scope, tenant, request, turnId, startedAt, record } = work;
+  async #context(work: Work, journal: Journal): Promise<TurnContext> {
+    const { scope, tenant, request, turnId, startedAt, record, findings } = work;
     const mode = await this.switches.mode(scope).catch((): RuntimeMode => 'stopped');
-    if (mode === 'stopped') throw new Halted();
+    // A turn that is taken up again while everything is stopped still says what it did: its record is read, and its first new step stops it.
+    if (mode === 'stopped' && journal.resumed === 0) throw new Halted();
     const view = await loadPackView(this.#options.packs, scope);
-    const name = request.customer.id === undefined ? undefined : await this.#options.customerName?.(scope, request).catch(() => undefined);
+    // Without the customer's name it cannot be kept from a model: then no model is called.
+    let noModel = false;
+    const name = request.customer.id === undefined ? undefined : await this.#options.customerName?.(scope, request).catch(() => ((noModel = true), undefined));
     const dialogue = record.dialogue.expiresAt >= startedAt ? record.dialogue : { ...EMPTY_DIALOGUE, offered: record.dialogue.offered, signals: record.dialogue.signals };
-    return createContext({ options: this.#options, limits: this.#limits, scope, tenant, request, turnId, journal, view, mode, startedAt, dialogue, switches: this.switches, now: this.#now, ...(name ? { customerName: name } : {}) });
+    return createContext({ options: this.#options, limits: this.#limits, scope, tenant, request, turnId, journal, view, mode: mode === 'stopped' ? 'safe' : mode, startedAt, dialogue, switches: this.switches, now: this.#now, findings, noModel, ...(name ? { customerName: name } : {}) });
   }
 }
 

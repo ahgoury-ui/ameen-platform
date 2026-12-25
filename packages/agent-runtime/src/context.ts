@@ -1,9 +1,11 @@
 /** Builds what a turn works with, and the response and the trace it ends in. */
 import {
-  ErrorCodes, PlatformError, autonomyCeiling, autonomyRank, isoTimestamp, publicMessageFor,
+  ErrorCodes, autonomyCeiling, autonomyRank, isoTimestamp, publicMessageFor,
   type AutonomyLevel, type Disclosure, type ErrorCode, type JsonObject, type Tenant, type TenantScope, type TurnRequest, type TurnResponse, type TurnStatus, type TurnTrace,
 } from '@ameen/kernel';
+import { Halted } from './gate.js';
 import { createEvidence } from './grounding/evidence.js';
+import type { Findings } from './intake.js';
 import type { Journal } from './journal.js';
 import { ENGINE_TEXTS } from './messages.js';
 import { MIN_NAME_CHARS } from './model.js';
@@ -13,13 +15,6 @@ import type { Switches } from './switches.js';
 import { localized } from './text.js';
 import type { Dialogue, Part, RuntimeLimits, RuntimeMode, RuntimeOptions, TurnContext } from './types.js';
 
-/** The turn was stopped by the kill switch while it ran. */
-export class Halted extends Error {
-  constructor() {
-    super('the assistant was stopped');
-    this.name = 'Halted';
-  }
-}
 
 export interface ContextParts {
   readonly options: RuntimeOptions;
@@ -36,6 +31,9 @@ export interface ContextParts {
   readonly switches: Switches;
   readonly now: () => number;
   readonly customerName?: string;
+  readonly findings: Findings;
+  /** The customer's name could not be had: no model is called. */
+  readonly noModel: boolean;
 }
 
 function evidenceOf(parts: ContextParts, locale: string) {
@@ -48,6 +46,15 @@ function evidenceOf(parts: ContextParts, locale: string) {
   return evidence;
 }
 
+function zoneOf(parts: ContextParts): string | undefined {
+  try {
+    const zone = parts.options.timeZone?.(parts.tenant);
+    return typeof zone === 'string' && zone !== '' ? zone : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function createContext(parts: ContextParts): TurnContext {
   const { options, scope, request, journal, tenant } = parts;
   const locale = tenant.locales.includes(request.locale) || tenant.locales.includes(request.locale.split('-')[0] ?? '') ? request.locale : tenant.defaultLocale;
@@ -58,11 +65,9 @@ export function createContext(parts: ContextParts): TurnContext {
   const ctx: TurnContext = {
     options, limits: parts.limits, scope, tenant, request, turnId: parts.turnId, locale, journal, view: parts.view, ceiling, mode: parts.mode, startedAt: parts.startedAt,
     ...(name !== undefined && name.length >= MIN_NAME_CHARS ? { customerName: name } : {}),
-    async live() {
-      const mode = await parts.switches.mode(scope).catch((): RuntimeMode => 'stopped');
-      if (mode === 'stopped' || (mode === 'safe' && parts.mode === 'normal')) throw new Halted();
-      if (parts.now() - attemptAt > parts.limits.turnTimeoutMs) throw new PlatformError(ErrorCodes.TIMEOUT, 'runtime: the turn ran out of time');
-    },
+    modeNow: () => parts.switches.mode(scope).catch((): RuntimeMode => 'stopped'),
+    attemptAt, findings: parts.findings, noModel: parts.noModel, told: [],
+    when: { now: parts.startedAt, ...(zoneOf(parts) === undefined ? {} : { zone: zoneOf(parts) as string }) },
     now: parts.now,
     dialogue: parts.dialogue,
     evidence: evidenceOf(parts, locale),
@@ -142,4 +147,4 @@ export function endingOf(ctx: TurnContext, parts: readonly Part[], text: string,
 }
 
 export const traceData = (trace: TurnTrace, sessionId: string): JsonObject => ({ trace: trace as unknown as JsonObject, sessionId });
-export { isoTimestamp };
+export { Halted, isoTimestamp };

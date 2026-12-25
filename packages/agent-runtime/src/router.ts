@@ -21,6 +21,12 @@ export interface Route {
   readonly confidence: number;
   /** What the patterns left open: which agent, or which action of the agent. */
   readonly unsure?: 'agent' | 'action';
+  /** The text is no request to change anything: only an action that reads may be chosen for it. */
+  readonly readsOnly?: boolean;
+  /** Which action is meant is asked of the customer: it is not chosen by default, and not by a model. */
+  readonly ask?: boolean;
+  /** A rule placed the text at an action that changes something, and the text does not read as a request to do it: the customer is asked whether that is meant before anything else. */
+  readonly tentative?: boolean;
 }
 
 interface Scored<T> {
@@ -85,6 +91,13 @@ export function routeByData(view: PackView, text: Matcher): Route {
   if (!agents.top || agents.confidence < CONFIDENCE_THRESHOLD) return { decidedBy: 'none', confidence: agents.confidence, unsure: 'agent' };
   const within = routeWithin(view, agents.top, text);
   return { agent: agents.top, ...within, decidedBy: 'score', confidence: Math.round(agents.confidence * within.confidence * 1000) / 1000 };
+}
+
+/** The action of an agent that reads and that the patterns of the actions point to most, when they point to one. */
+export function readWithin(view: PackView, agent: AgentView, text: Matcher): { readonly action: ActionDef; readonly confidence: number } | undefined {
+  const reads = actionsOf(view, agent.subAgents.flatMap(({ actions }) => actions)).filter((action) => action.access === 'read');
+  const found = score(reads, (action) => view.tools.get(action.id)?.routing, text);
+  return found.top ? { action: found.top, confidence: found.confidence } : undefined;
 }
 
 /** The first action of a sub-agent, or of the agent: what the previous platform fell back to. Only ever a read. */

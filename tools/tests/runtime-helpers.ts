@@ -49,6 +49,7 @@ export function watched(log: { requests: ActionRequest[]; confirmations: Confirm
       log.confirmations.push(submission);
       return gateway.confirm(scope, submission);
     },
+    lookup: (scope, query) => gateway.lookup(scope, query),
   });
 }
 

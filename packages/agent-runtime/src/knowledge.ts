@@ -5,6 +5,7 @@
  */
 import type { ApprovedAnswer, JsonValue } from '@ameen/kernel';
 import { basePart, type Intent } from './act.js';
+import { Halted, permit } from './gate.js';
 import { instructionTextIn } from './guards.js';
 import type { Part, TurnContext } from './types.js';
 
@@ -19,8 +20,10 @@ export async function approvedFor(ctx: TurnContext, text: string): Promise<Appro
   if (!knowledge || text === '') return undefined;
   const found = await ctx.journal.step('knowledge.approved', async () => {
     try {
+      if (await permit(ctx, { kind: 'knowledge' })) return null;
       return ((await knowledge.approvedAnswer(ctx.scope, { text, locale: ctx.locale })) ?? null) as unknown as JsonValue;
-    } catch {
+    } catch (error) {
+      if (error instanceof Halted) throw error;
       return null;
     }
   });
@@ -33,8 +36,10 @@ export async function fromKnowledge(ctx: TurnContext, intent: Intent): Promise<P
   if (!knowledge || intent.text === '') return undefined;
   const found = await ctx.journal.step('knowledge.retrieve', async () => {
     try {
+      if (await permit(ctx, { kind: 'knowledge' })) return [];
       return (await knowledge.retrieve(ctx.scope, { text: intent.text, locale: ctx.locale, topK: TOP_K, accessLabels: [] })) as unknown as JsonValue;
-    } catch {
+    } catch (error) {
+      if (error instanceof Halted) throw error;
       return [];
     }
   });

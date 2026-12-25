@@ -15,7 +15,7 @@ import { settled, type Plan, type Strategy } from './strategy.js';
 
 const PLAN_TASK = 'Task: choose the tools whose results answer the customer message. Call only tools that are needed. If none fits, call none.';
 
-const open = (intent: Intent): boolean => intent.route.agent !== undefined && intent.route.unsure === 'action';
+const open = (intent: Intent): boolean => intent.route.agent !== undefined && intent.route.unsure === 'action' && !intent.route.ask;
 
 function readsOf(ctx: TurnContext, intent: Intent): ActionDef[] {
   const pool = intent.route.agent?.subAgents.flatMap(({ actions }) => actions) ?? [];

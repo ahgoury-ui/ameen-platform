@@ -1,19 +1,25 @@
 /**
  * What a session has open: a request that waits for a value, a write that waits for a yes, and
  * requests that wait for those. This file takes the customer's next message as the answer it is:
- * a value, a choice, a correction, a cancellation, a yes or a no.
+ * a value, a choice, a correction, a cancellation, a yes or a no. Or as no answer at all, when it
+ * is plainly another request or a question.
  */
-import { ErrorCodes, isPlatformError, publicMessageFor, withTenant, type ActionDef, type ActionOutcome, type AutonomyLevel, type JsonValue, type PublicError, type SlotDef } from '@ameen/kernel';
-import { basePart, partOf, remember, withoutFilling, type Intent, type Ready } from './act.js';
+import type { ActionDef, JsonValue, SlotDef } from '@ameen/kernel';
+import { remember, withoutFilling, type Intent } from './act.js';
+import { asksSomething } from './cues.js';
 import { say, sayings } from './messages.js';
-import { createMatcher } from './patterns.js';
 import { routeByData, type Route } from './router.js';
 import { askable, choiceFor, fromHints, valueFor } from './slots.js';
 import { isRecord } from './text.js';
 import type { Filling, Part, SlotValue, TurnContext } from './types.js';
+import { lacksTime } from './when.js';
 
-const CORRECTION = /^(no|not|nope|actually|sorry|i meant|i mean|change|make it|rather|لا|بل|أقصد|اقصد|غيّر|غير)\b/iu;
-const OTHER = /^(no[, ]+)?(the )?other( one)?[.! ]*$|^(لا[، ]+)?(الآخر|الأخرى|الاخر|الاخرى)[.! ]*$/iu;
+/** Words a correction begins with. Arabic letters are no word characters for `\b`, so the end is said in letters. */
+const CORRECTION = /^(?:no|not|nope|actually|sorry|i meant|i mean|change it to|change|make it|rather|لا|بل|أقصد|اقصد|غيّر|غير|عفوا|عفواً)(?![\p{L}\p{N}])[\s,،:.-]*/iu;
+const CORRECTION_WORDS = /^(?:(?:no|not|nope|actually|sorry|i meant|i mean|change it to|change|make it|rather|it is|it's|to|لا|بل|أقصد|اقصد|غيّر|غير|عفوا|عفواً|إلى|الى)(?![\p{L}\p{N}])[\s,،:.-]*)+/iu;
+const OTHER = /^(?:no[, ]+)?(?:the )?other(?: one)?[.! ]*$|^(?:لا[، ]+)?(?:الآخر|الأخرى|الاخر|الاخرى)[.! ]*$/iu;
+/** How sure the patterns have to be that a free text is another request before it is not taken as the value that was asked for. */
+const ELSEWHERE = 0.8;
 
 export function routeOfAction(ctx: TurnContext, action: ActionDef, decidedBy: Route['decidedBy'] = 'dialogue', ruleId?: string): Route {
   const home = ctx.view.home(action.id);
@@ -23,16 +29,17 @@ export function routeOfAction(ctx: TurnContext, action: ActionDef, decidedBy: Ro
 /** What the customer sent, as a text and as the press it may have been. */
 export interface Said {
   readonly text: string;
-  readonly press?: { readonly slot?: string; readonly value?: JsonValue; readonly cancel?: boolean; readonly choose?: string; readonly confirm?: boolean };
+  readonly press?: { readonly slot?: string; readonly value?: JsonValue; readonly cancel?: boolean; readonly choose?: string; readonly confirm?: boolean; readonly token?: string };
 }
 
 export function saidOf(ctx: TurnContext): Said {
   const { input } = ctx.request;
   if (input.kind === 'text') return { text: input.text };
-  if (input.kind === 'confirmation') return { text: '', press: { confirm: input.accepted } };
+  if (input.kind === 'confirmation') return { text: '', press: { confirm: input.accepted, token: input.token } };
   const value = input.value;
-  if (input.actionId === 'cancel' && ctx.dialogue.pending) return { text: '', press: { confirm: false } };
-  if (input.actionId === 'confirm' && ctx.dialogue.pending) return { text: '', press: { confirm: true } };
+  const waits = ctx.dialogue.pending !== undefined || ctx.dialogue.proposal !== undefined;
+  if (input.actionId === 'cancel' && waits) return { text: '', press: { confirm: false } };
+  if (input.actionId === 'confirm') return { text: '', press: { confirm: true } };
   if (isRecord(value)) {
     if (value['cancel'] === true) return { text: '', press: { cancel: true } };
     if (typeof value['choose'] === 'string') return { text: '', press: { choose: value['choose'] } };
@@ -41,41 +48,53 @@ export function saidOf(ctx: TurnContext): Said {
   return { text: typeof value === 'string' ? value : '' };
 }
 
-function fits(slot: SlotDef, filling: Filling, written: string): SlotValue | undefined {
+/** A written answer for a slot: one of the choices that were offered for it, or a value of its type, or what the pack's hints for the slot find. */
+function fits(ctx: TurnContext, action: ActionDef, slot: SlotDef, filling: Filling, written: string, hinted: boolean): SlotValue | undefined {
   const options = filling.asked === slot.name ? (filling.options ?? []) : [];
   const chosen = options.length > 0 ? choiceFor(options, written) : undefined;
-  return chosen ?? valueFor(slot, written);
+  if (chosen !== undefined) return slot.type === 'string' ? chosen : valueFor(slot, chosen, ctx.when);
+  const byHint = hinted && ctx.texts ? fromHints(action, ctx.view.tools.get(action.id), ctx.texts.whole, {}, ctx.when, [slot.name])[slot.name] : undefined;
+  // Where choices were offered for a text, any other text is not taken for a value.
+  if (options.length > 0 && slot.type === 'string') return byHint;
+  return valueFor(slot, written, ctx.when) ?? byHint;
 }
 
 /**
- * A typed answer to a question. Where choices were offered for a text, a typed answer has to be one
- * of them or something the pack's hints for the slot know: any other text is not taken for a value.
+ * A typed answer that is plainly something else. A rule of the packs that places it at another
+ * action always counts. Where any text could be the answer, the patterns have to be sure, and a
+ * question is never the value of something that is to be changed.
  */
-function typedValue(ctx: TurnContext, action: ActionDef, slot: SlotDef, filling: Filling, written: string): SlotValue | undefined {
-  const offered = filling.asked === slot.name && (filling.options ?? []).length > 0;
-  if (!offered || slot.type !== 'string') return fits(slot, filling, written);
-  const hinted = ctx.texts ? fromHints(action, ctx.view.tools.get(action.id), ctx.texts.whole, {}, [slot.name])[slot.name] : undefined;
-  return choiceFor(filling.options ?? [], written) ?? hinted;
-}
-
-/**
- * A typed answer that is clearly another request. Where the answer had to be one of the choices
- * offered, any request the packs' rules or patterns place counts; where any text could be the
- * answer, only a rule does.
- */
-function isAnotherRequest(ctx: TurnContext, filling: Filling, text: string, free: boolean): boolean {
-  const matcher = ctx.texts?.whole ?? createMatcher(text);
-  const route = routeByData(ctx.view, matcher);
-  const placed = route.decidedBy === 'rule' || (!free && route.decidedBy === 'score' && route.unsure === undefined);
-  return placed && route.action !== undefined && route.action.id !== filling.action;
+function isSomethingElse(ctx: TurnContext, filling: Filling, action: ActionDef, text: string, value: SlotValue | undefined, free: boolean): boolean {
+  if (!ctx.texts || text.trim() === '') return false;
+  const route = routeByData(ctx.view, ctx.texts.whole);
+  const other = route.action !== undefined && route.action.id !== filling.action;
+  if (other && route.decidedBy === 'rule') return true;
+  const scored = other && route.decidedBy === 'score' && route.unsure === undefined;
+  // No value for the question, and the patterns say it is about something another agent does: it is another request.
+  const elsewhere = route.agent !== undefined && route.decidedBy !== 'none' && route.agent.id !== ctx.view.home(filling.action)?.agent.id;
+  if (value === undefined) return scored || elsewhere;
+  if (!free) return false;
+  return (scored && route.confidence >= ELSEWHERE) || (action.access === 'write' && asksSomething(text));
 }
 
 export type Continued =
-  /** The request, with what is known now: to be asked further or carried out. */
-  | { readonly intent: Intent; readonly bad: boolean }
+  /** The request, with what is known now: to be asked further or carried out. `bad` is what to say when the answer was not taken. */
+  | { readonly intent: Intent; readonly bad?: string }
   /** The message is something else: the open request is dropped. */
-  | { readonly dropped: true }
-  | { readonly part: Part };
+  | { readonly dropped: true };
+
+/** A correction: what the hints find in it, or its value for the slot that was filled last. */
+function corrected(ctx: TurnContext, action: ActionDef, filling: Filling, text: string): Record<string, SlotValue> {
+  const found = ctx.texts ? fromHints(action, ctx.view.tools.get(action.id), ctx.texts.whole, {}, ctx.when) : {};
+  if (Object.keys(found).length > 0) return found;
+  const last = askable(action).find(({ name }) => name === filling.last);
+  const value = last ? valueFor(last, text.trim().replace(CORRECTION_WORDS, ''), ctx.when) : undefined;
+  return last && value !== undefined ? { [last.name]: value } : {};
+}
+
+function badValue(ctx: TurnContext, slot: SlotDef | undefined, text: string): string {
+  return slot?.type === 'datetime' && lacksTime(text, ctx.when) ? say('needTime', ctx.locale) : slot?.type === 'date' || slot?.type === 'datetime' ? say('needDate', ctx.locale) : say('badValue', ctx.locale);
+}
 
 /** Takes a message as the answer to the question that is open. */
 export function continueFilling(ctx: TurnContext, said: Said): Continued {
@@ -85,86 +104,47 @@ export function continueFilling(ctx: TurnContext, said: Said): Continued {
   const intent = (slots: Filling['slots']): Intent => ({ text: said.text, route: routeOfAction(ctx, action, 'dialogue', filling.ruleId), slots });
   const slotsOfAction = askable(action);
   const asked = slotsOfAction.find((slot) => slot.name === filling.asked);
+  const text = said.text.trim();
   let slots = { ...filling.slots };
-  let chosen = filling.chosen;
+  let { chosen, last } = filling;
+  const yesNo = asked?.type === 'boolean' && (sayings.yes(text) || sayings.no(text));
   if (said.press?.slot !== undefined) {
     const slot = slotsOfAction.find(({ name }) => name === said.press?.slot);
-    const value = slot && said.press.value !== undefined && typeof said.press.value !== 'object' ? fits(slot, filling, String(said.press.value)) : undefined;
-    if (!slot || value === undefined) return { intent: intent(slots), bad: true };
+    const value = slot && said.press.value !== undefined && typeof said.press.value !== 'object' ? fits(ctx, action, slot, filling, String(said.press.value), true) : undefined;
+    if (!slot || value === undefined) return { intent: intent(slots), bad: badValue(ctx, slot, String(said.press.value ?? '')) };
     slots[slot.name] = value;
+    last = slot.name;
     if (filling.options && filling.asked === slot.name) chosen = { slot: slot.name, options: filling.options };
-  } else if (chosen && chosen.options.length === 2 && OTHER.test(said.text.trim())) {
+  } else if (chosen && chosen.options.length === 2 && OTHER.test(text)) {
     const other = chosen.options.find((option) => option !== String(slots[chosen?.slot ?? '']));
     if (other !== undefined) slots[chosen.slot] = other;
-  } else if (CORRECTION.test(said.text.trim()) && ctx.texts) {
-    const corrected = fromHints(action, ctx.view.tools.get(action.id), ctx.texts.whole, {});
-    if (Object.keys(corrected).length === 0) return { intent: intent(slots), bad: true };
-    slots = { ...slots, ...corrected };
+  } else if (!yesNo && CORRECTION.test(text)) {
+    const changed = corrected(ctx, action, filling, text);
+    if (Object.keys(changed).length === 0) return { intent: intent(slots), bad: say('badValue', ctx.locale) };
+    slots = { ...slots, ...changed };
   } else {
-    const value = asked ? typedValue(ctx, action, asked, filling, said.text) : undefined;
-    const typed = asked?.type === 'string' && !(filling.options ?? []).some((option) => option === value);
-    if ((value === undefined || typed) && isAnotherRequest(ctx, filling, said.text, value !== undefined)) return { dropped: true };
-    if (!asked || value === undefined) return { intent: intent(slots), bad: true };
+    const value = asked ? fits(ctx, action, asked, filling, said.text, true) : undefined;
+    const free = asked?.type === 'string' && !(filling.options ?? []).some((option) => option === value);
+    if (isSomethingElse(ctx, filling, action, said.text, value, free)) return { dropped: true };
+    // A bare yes or no is the answer to a question that is not open here, never a text somebody wants written down.
+    if (free && (sayings.yes(text) || sayings.no(text))) return { intent: intent(slots), bad: say('badValue', ctx.locale) };
+    if (!asked || value === undefined) return { intent: intent(slots), bad: badValue(ctx, asked, said.text) };
     slots[asked.name] = value;
+    last = asked.name;
     if (filling.options) chosen = { slot: asked.name, options: filling.options };
   }
   remember(ctx, Object.values(slots));
-  ctx.dialogue = { ...ctx.dialogue, filling: { ...filling, slots, ...(chosen ? { chosen } : {}) } };
-  return { intent: intent(slots), bad: false };
+  ctx.dialogue = { ...ctx.dialogue, filling: { ...filling, slots, ...(chosen ? { chosen } : {}), ...(last ? { last } : {}) } };
+  return { intent: intent(slots) };
 }
 
-type Confirmed = ActionOutcome | { readonly status: 'unknown' } | { readonly status: 'interrupted' } | { readonly status: 'error'; readonly error: PublicError };
-
-/**
- * Carries the customer's yes or no to the gateway. Only the customer in person can answer: the
- * gateway holds the answer against the customer and the session the question was asked in. The
- * caller of this turn is passed on, because nothing stored can run a confirmed action as anybody.
- */
-export async function answerConfirmation(ctx: TurnContext, token: string, accepted: boolean, actionId?: string, level: AutonomyLevel = 'L3'): Promise<Part> {
-  const { request } = ctx;
-  const action = actionId === undefined ? undefined : ctx.view.actions.get(actionId);
-  const intent: Intent = { text: '', route: action ? routeOfAction(ctx, action) : { decidedBy: 'dialogue', confidence: 1 }, slots: {} };
-  const { pending: _answered, ...rest } = ctx.dialogue;
-  ctx.dialogue = rest;
-  ctx.tokens.push(token);
-  const customerId = request.customer.id;
-  if (customerId === undefined || (request.actor !== undefined && (request.actor.kind !== 'customer' || request.actor.id !== customerId))) {
-    await ctx.audit('runtime.confirmation.refused', `session:${request.sessionId}`, { requestId: ctx.turnId, reason: 'not_the_customer' });
-    return basePart(intent, { outcome: 'refused', status: 'refused', text: say('notAllowed', ctx.locale, { title: publicMessageFor(ErrorCodes.FORBIDDEN) }), error: { code: ErrorCodes.FORBIDDEN, message: publicMessageFor(ErrorCodes.FORBIDDEN), retryable: false } });
-  }
-  const answer = (await ctx.journal.step('action.confirm', async (info) => {
-    await ctx.live();
-    // Taken up again before the answer was ever sent on: it is not sent now, with nobody there. A no needs nobody.
-    if (accepted && ctx.journal.resumed > 0 && !info.interrupted) return { status: 'interrupted' } as unknown as JsonValue;
-    let outcome: Confirmed;
-    try {
-      outcome = await withTenant(ctx.tenant, () => ctx.options.actions.confirm(ctx.scope, {
-        token, accepted, actor: { kind: 'customer', id: customerId }, customer: request.customer, ...(request.principal ? { principal: request.principal } : {}), sessionId: request.sessionId, turnId: ctx.turnId,
-      }));
-    } catch (error) {
-      outcome = { status: 'error', error: isPlatformError(error) ? error.toPublic() : { code: ErrorCodes.INTERNAL, message: publicMessageFor(ErrorCodes.INTERNAL), retryable: false } };
-    }
-    // Taken up again and the gateway cannot say what became of the first answer: nobody knows whether the yes was carried out.
-    const lost = info.interrupted && accepted && (outcome.status === 'failed' || outcome.status === 'error') && outcome.error.code === ErrorCodes.CONFLICT;
-    return (lost ? { status: 'unknown' } : outcome) as unknown as JsonValue;
-  })) as unknown as Confirmed;
-  if (!action) {
-    if (answer.status === 'declined') return basePart(intent, { outcome: 'answered', status: 'answered', text: say('declined', ctx.locale), level, receiptIds: [answer.receiptId] });
-    const error = 'error' in answer ? answer.error : { code: ErrorCodes.CONFIRMATION_INVALID, message: publicMessageFor(ErrorCodes.CONFIRMATION_INVALID), retryable: false };
-    ctx.evidence.addText(error.message);
-    return basePart(intent, { outcome: answer.status === 'executed' ? 'answered' : 'failed', status: answer.status === 'executed' ? 'answered' : 'failed', text: answer.status === 'executed' ? say('done', ctx.locale, { title: '' }) : error.message, ...(answer.status === 'executed' ? {} : { error }), level, receiptIds: 'receiptId' in answer ? [answer.receiptId] : [] });
-  }
-  const ready: Ready = { intent, action, args: {}, level, agentId: ctx.view.home(action.id)?.agent.id ?? 'agent' };
-  return partOf(ctx, ready, answer);
-}
-
-/** Whether a message answers the write that waits: yes, no, or neither. */
-export function confirmationIn(ctx: TurnContext, said: Said): boolean | undefined {
+/** Whether a message answers what waits for a yes: yes, no, or neither. */
+export function confirmationIn(said: Said): boolean | undefined {
   if (said.press?.confirm !== undefined) return said.press.confirm;
-  if (!ctx.dialogue.pending) return undefined;
   if (sayings.yes(said.text)) return true;
   if (sayings.no(said.text) || sayings.cancel(said.text) || said.press?.cancel) return false;
   return undefined;
 }
 
+export type { Part };
 export { withoutFilling };

@@ -4,13 +4,13 @@
  * bound to the customer's identity is never filled here: the action gateway sets it.
  */
 import type { ActionDef, JsonObject, JsonValue, SlotDef } from '@ameen/kernel';
-import { datesIn } from './grounding/dates.js';
-import { NUMBER, canonicalNumber } from './grounding/numbers.js';
+import { canonicalNumber } from './grounding/numbers.js';
 import { sayings } from './messages.js';
 import type { ToolView } from './pack-view.js';
 import type { Matcher } from './patterns.js';
 import { fold, foldDigits } from './text.js';
 import type { SlotValue } from './types.js';
+import { dateFrom, dateTimeFrom, type When } from './when.js';
 
 /** The slot the runtime fills from the conversation itself (see `signals.ts`). */
 export const SIGNALS_SLOT = 'signals';
@@ -40,37 +40,48 @@ function fitsPattern(pattern: string, value: string): boolean {
   return compiled?.test(value) ?? false;
 }
 
+const WHOLE_NUMBER = /^(?:[A-Z]{3}\s)?([-+−]?)(\d{1,3}(?:[,٬]\d{3})+|\d+)(?:[.٫](\d+))?(?:\s[A-Z]{3})?$/u;
+
+/**
+ * A number, when the text is a number and nothing else: digits of any script, thousands in groups
+ * of three, a decimal point, a sign, and at most a currency code of three capitals beside it.
+ * "about 500", "500 or 600", "2k" and "1,5" are not numbers here: the question is asked again.
+ */
 function numberOf(slot: SlotDef, written: string): SlotValue | undefined {
-  const [first] = foldDigits(written).match(NUMBER) ?? [];
-  const canonical = first === undefined ? undefined : canonicalNumber(first);
+  const match = WHOLE_NUMBER.exec(foldDigits(written).trim());
+  if (!match) return undefined;
+  const [, sign = '', whole = '', fraction] = match;
+  const negative = sign === '-' || sign === '−';
+  const canonical = canonicalNumber(`${whole}${fraction === undefined ? '' : `.${fraction}`}`);
   if (canonical === undefined) return undefined;
-  const value = Number(canonical);
-  if (slot.type === 'integer' && !Number.isInteger(value)) return undefined;
+  const value = Number(canonical) * (negative ? -1 : 1);
+  if (!Number.isFinite(value) || (slot.type === 'integer' && !Number.isSafeInteger(value))) return undefined;
   if ((slot.minimum !== undefined && value < slot.minimum) || (slot.maximum !== undefined && value > slot.maximum)) return undefined;
-  // An amount stays a decimal text, so no digit is lost on the way to the system.
-  return slot.type === 'amount' ? canonical : value;
+  // An amount stays a decimal text, so no digit is lost on the way to the system. It is never negative.
+  if (slot.type === 'amount') return negative ? undefined : canonical;
+  // A number that the system would receive changed is not sent.
+  return String(Math.abs(value)) === canonical ? value : undefined;
 }
 
+/** One of the slot's values, named in the text as a whole word. A text that names two of them names none. */
 function enumOf(slot: SlotDef, written: string): SlotValue | undefined {
   const said = ` ${fold(written).replace(/[_-]/g, ' ')} `;
-  return slot.values?.find((value) => said.includes(` ${fold(value).replace(/[_-]/g, ' ')} `));
+  const named = (slot.values ?? []).filter((value) => said.includes(` ${fold(value).replace(/[_-]/g, ' ')} `));
+  // A value that is part of a longer one that was also named ("card" in "gift card") does not count twice.
+  const longest = named.filter((value) => !named.some((other) => other !== value && fold(other).includes(fold(value))));
+  return longest.length === 1 ? longest[0] : undefined;
 }
 
-function dateOf(slot: SlotDef, written: string): SlotValue | undefined {
-  const full = datesIn(foldDigits(written)).flatMap(({ forms }) => forms).find((form) => /^\d{4}-\d{2}-\d{2}$/.test(form));
-  if (full === undefined) return undefined;
-  return slot.type === 'datetime' ? `${full}T00:00:00Z` : full;
-}
-
-/** A written value as the slot's type takes it, or `undefined` when it does not fit. */
-export function valueFor(slot: SlotDef, written: string): SlotValue | undefined {
+/** A written value as the slot's type takes it, or `undefined` when it does not say exactly one value of that type. */
+export function valueFor(slot: SlotDef, written: string, when: When): SlotValue | undefined {
   const text = written.trim();
   if (text === '') return undefined;
   switch (slot.type) {
     case 'number': case 'integer': case 'amount': return numberOf(slot, text);
     case 'enum': return enumOf(slot, text);
     case 'boolean': return sayings.yes(text) || /^true$/i.test(text) ? true : sayings.no(text) || /^false$/i.test(text) ? false : undefined;
-    case 'date': case 'datetime': return dateOf(slot, text);
+    case 'date': return dateFrom(text, when);
+    case 'datetime': return dateTimeFrom(text, when);
     default: return text.length <= MAX_TEXT && (slot.pattern === undefined || fitsPattern(slot.pattern, text)) ? text : undefined;
   }
 }
@@ -90,14 +101,14 @@ export function choiceFor(options: readonly string[], written: string): string |
 }
 
 /** What the pack's hints find in a text for the slots that are still empty. The first pattern that matches gives the value. */
-export function fromHints(action: ActionDef, tool: ToolView | undefined, text: Matcher, have: Readonly<Record<string, SlotValue>>, only?: readonly string[]): Record<string, SlotValue> {
+export function fromHints(action: ActionDef, tool: ToolView | undefined, text: Matcher, have: Readonly<Record<string, SlotValue>>, when: When, only?: readonly string[]): Record<string, SlotValue> {
   const found: Record<string, SlotValue> = {};
   for (const slot of askable(action)) {
     if (have[slot.name] !== undefined || (only && !only.includes(slot.name))) continue;
     for (const { pattern, value } of tool?.slotHints[slot.name]?.patterns ?? []) {
       const match = text.exec(pattern);
       if (!match) continue;
-      const fitted = valueFor(slot, value ?? match[1] ?? match[0]);
+      const fitted = valueFor(slot, value ?? match[1] ?? match[0], when);
       if (fitted !== undefined) found[slot.name] = fitted;
       break;
     }

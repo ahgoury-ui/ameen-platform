@@ -1,15 +1,18 @@
 /** Small text helpers the engine shares. Nothing here knows a language beyond digits, spaces and letters. */
 import type { JsonValue, Locale, LocalizedText } from '@ameen/kernel';
 
-const DIGIT_ZEROES = [0x0660, 0x06f0, 0x0966, 0xff10] as const;
+const DECIMAL_DIGIT = /\p{Nd}/u;
 
-/** Decimal digits of the Arabic-Indic, Persian, Devanagari and full-width forms as `0` to `9`. Every character stays one character. */
+/** The value of a decimal digit of any script: its place in the run of digits it stands in, which are always tens of `0` to `9`. */
+function digitValue(code: number): number {
+  let start = code;
+  while (code - start < 100 && DECIMAL_DIGIT.test(String.fromCodePoint(start - 1))) start -= 1;
+  return (code - start) % 10;
+}
+
+/** Decimal digits of every script (`\p{Nd}`) as `0` to `9`. Other characters stay as they are. */
 export function foldDigits(text: string): string {
-  return text.replace(/[\u0660-\u0669\u06f0-\u06f9\u0966-\u096f\uff10-\uff19]/g, (digit) => {
-    const code = digit.charCodeAt(0);
-    const zero = DIGIT_ZEROES.find((start) => code >= start && code <= start + 9) as number;
-    return String(code - zero);
-  });
+  return text.replace(/[^\u0000-\u007f]/gu, (char) => (DECIMAL_DIGIT.test(char) ? String(digitValue(char.codePointAt(0) as number)) : char));
 }
 
 /** Lower case, compatibility forms folded, digits folded, spaces single. For comparing, never for showing. */
@@ -61,13 +64,12 @@ export function passesCardCheck(digits: string): boolean {
   return sum % 10 === 0;
 }
 
-/** Card numbers in a text, written in one run or in groups: each as it stands and as digits. */
+/** Card numbers in a text, in digits of any script, written in one run or in groups: each as it stands and as digits. */
 export function cardNumbersIn(text: string): { readonly found: string; readonly digits: string }[] {
-  const folded = foldDigits(text);
   const found: { found: string; digits: string }[] = [];
-  for (const match of folded.matchAll(/\d(?:[ -]?\d){12,18}/g)) {
-    const digits = match[0].replace(/\D/g, '');
-    if (passesCardCheck(digits)) found.push({ found: text.slice(match.index, match.index + match[0].length), digits });
+  for (const match of text.matchAll(/\p{Nd}(?:[ \u00a0._/-]{0,2}\p{Nd}){12,18}/gu)) {
+    const digits = foldDigits(match[0]).replace(/\D/g, '');
+    if (passesCardCheck(digits)) found.push({ found: match[0], digits });
   }
   return found;
 }

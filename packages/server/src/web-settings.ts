@@ -1,0 +1,112 @@
+/**
+ * What a tenant decides about its web channel: the sites that may embed the widget and call the
+ * API, its time zone, and limits below the deployment's own. Kept in the tenant's store and read
+ * for each request, so that a site that is taken off the list is refused at once.
+ */
+import { ErrorCodes, PlatformError, isoTimestamp, type AuditLedgerPort, type Clock, type IdentityPort, type JsonObject, type PlatformConfig, type Principal, type StoragePort, type Tenant, type TenantScope } from '@ameen/kernel';
+
+export interface WebLimits {
+  readonly requestBytes: number;
+  readonly tenantRequestsPerMinute: number;
+  readonly customerRequestsPerMinute: number;
+}
+
+export interface WebSettings {
+  /** Exact origins, such as `https://www.shop.example`. */
+  readonly origins: readonly string[];
+  /** IANA name. */
+  readonly timeZone?: string;
+  readonly limits: Partial<WebLimits>;
+}
+
+export interface WebSettingsStore {
+  get(scope: TenantScope): Promise<WebSettings>;
+  /** Needs `tenant.manage`. Recorded before it takes effect. */
+  set(scope: TenantScope, settings: WebSettings, by: Principal): Promise<WebSettings>;
+  /** The deployment's limits, lowered to the tenant's where it has its own. */
+  limitsOf(settings: WebSettings): WebLimits;
+  /** The time zone the tenant had when its settings were last read here. For the runtime, which asks without waiting. */
+  timeZone(tenant: Tenant): string | undefined;
+}
+
+const NAMESPACE = 'server.settings';
+const KEY = 'web';
+const LIMITS = ['requestBytes', 'tenantRequestsPerMinute', 'customerRequestsPerMinute'] as const;
+const MAX_ORIGINS = 50;
+/** Tenants whose time zone is kept in memory. */
+const MAX_ZONES = 10_000;
+
+/** An origin as browsers write it, `scheme://host[:port]`, or `undefined`. A wildcard, a path and `null` are none. */
+export function normaliseOrigin(value: unknown): string | undefined {
+  if (typeof value !== 'string' || value.length > 300 || !URL.canParse(value)) return undefined;
+  const url = new URL(value);
+  if (!['https:', 'http:'].includes(url.protocol) || url.hostname.includes('*')) return undefined;
+  return url.origin === value.toLowerCase() ? url.origin : undefined;
+}
+
+function isTimeZone(value: unknown): value is string {
+  try {
+    return typeof value === 'string' && value.length <= 64 && new Intl.DateTimeFormat('en', { timeZone: value }) !== undefined;
+  } catch {
+    return false;
+  }
+}
+
+function invalid(what: string): PlatformError {
+  return new PlatformError(ErrorCodes.VALIDATION_FAILED, `web settings: ${what}`);
+}
+
+function checkSettings(value: WebSettings): WebSettings {
+  if (typeof value !== 'object' || value === null || !Object.keys(value).every((key) => ['origins', 'timeZone', 'limits'].includes(key))) throw invalid('only origins, timeZone and limits can be set');
+  if (!Array.isArray(value.origins) || value.origins.length > MAX_ORIGINS) throw invalid(`origins must list up to ${MAX_ORIGINS} origins`);
+  const origins = value.origins.map((origin) => {
+    const known = normaliseOrigin(origin);
+    if (known === undefined) throw invalid('an origin is written as https://host or https://host:port, without a path or a wildcard');
+    return known;
+  });
+  if (value.timeZone !== undefined && !isTimeZone(value.timeZone)) throw invalid('timeZone must be an IANA name such as Asia/Dubai');
+  const limits = value.limits ?? {};
+  const fits = Object.entries(limits).every(([name, limit]) => (LIMITS as readonly string[]).includes(name) && Number.isSafeInteger(limit) && (limit as number) >= 1);
+  if (!fits) throw invalid(`limits are whole numbers for ${LIMITS.join(', ')}`);
+  return { origins: [...new Set(origins)], limits: { ...limits }, ...(value.timeZone === undefined ? {} : { timeZone: value.timeZone }) };
+}
+
+export interface WebSettingsDeps {
+  readonly storage: Pick<StoragePort, 'kv'>;
+  readonly ledger: Pick<AuditLedgerPort, 'append'>;
+  readonly identity: Pick<IdentityPort, 'authorize'>;
+  readonly clock: Clock;
+  readonly limits: PlatformConfig['limits'];
+}
+
+export function createWebSettings({ storage, ledger, identity, clock, limits }: WebSettingsDeps): WebSettingsStore {
+  const zones = new Map<string, string>();
+  const remember = (scope: TenantScope, zone: string | undefined): void => {
+    zones.delete(scope.tenantId);
+    if (zone === undefined) return;
+    if (zones.size >= MAX_ZONES) zones.delete(zones.keys().next().value as string);
+    zones.set(scope.tenantId, zone);
+  };
+  return Object.freeze({
+    async get(scope) {
+      const stored = (await storage.kv.get<JsonObject>(scope, NAMESPACE, KEY))?.value;
+      const settings = stored === undefined ? { origins: [], limits: {} } : checkSettings(stored as unknown as WebSettings);
+      remember(scope, settings.timeZone);
+      return settings;
+    },
+    async set(scope, given, by) {
+      await identity.authorize(scope, by, 'tenant.manage');
+      const settings = checkSettings(given);
+      const data = settings as unknown as JsonObject;
+      await ledger.append(scope, { type: 'server.web.configured', actor: { kind: by.kind, id: by.id }, subject: 'settings:web', data, occurredAt: isoTimestamp(clock) });
+      await storage.kv.set(scope, NAMESPACE, KEY, data);
+      remember(scope, settings.timeZone);
+      return settings;
+    },
+    limitsOf(settings) {
+      const lowest = (name: keyof WebLimits): number => Math.min(limits[name], settings.limits[name] ?? limits[name]);
+      return { requestBytes: lowest('requestBytes'), tenantRequestsPerMinute: lowest('tenantRequestsPerMinute'), customerRequestsPerMinute: lowest('customerRequestsPerMinute') };
+    },
+    timeZone: (tenant) => zones.get(tenant.id),
+  } satisfies WebSettingsStore);
+}

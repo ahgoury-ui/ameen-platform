@@ -1,0 +1,162 @@
+/** One process of the platform: what its role runs, how it starts, and how it stops without losing a turn. */
+import { readFile } from 'node:fs/promises';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import type { Transport } from '@ameen/action-gateway';
+import { createWebChannel } from '@ameen/channels';
+import { createIdGenerator, cryptoRegistry, loadConfig, platformScope, systemClock, type Clock, type PlatformConfig } from '@ameen/kernel';
+import type { HookModules } from '@ameen/packs';
+import { createAddresses } from './http/address.js';
+import { createApi } from './http/api.js';
+import { loadAssets } from './http/assets.js';
+import { createEntrance } from './http/enter.js';
+import { createRateLimits } from './http/limits.js';
+import { createListener, type Listener } from './http/listener.js';
+import { createStreams, type Streams } from './http/stream.js';
+import { createLog, errorFields, type Log } from './log.js';
+import { createModules, type Modules } from './modules.js';
+import { countersOf, createMonitor, type Counters, type Monitor } from './monitor.js';
+import { checkConfig } from './preflight.js';
+import { createRefusals, type Refusals } from './refusals.js';
+import { createSessions } from './sessions.js';
+import { NO_SETTINGS, parseOperatorSettings, type OperatorSettings } from './settings.js';
+import { createWorker, type Worker } from './worker.js';
+
+export interface ServerOptions {
+  /** The configuration as `loadConfig` takes it, such as from `configFromEnv(process.env)`. */
+  readonly config: unknown;
+  /** The code of the packs' hooks this build contains. */
+  readonly hooks?: HookModules;
+  /** What `env:` secret references are read from. */
+  readonly environment?: Readonly<Record<string, string | undefined>>;
+  readonly clock?: Clock;
+  readonly log?: Log;
+  /** For tests, in place of the network. */
+  readonly transport?: Transport;
+}
+
+export interface PlatformServer {
+  /** Where the API is served. A worker serves its health there and nothing else. */
+  readonly address: { readonly host: string; readonly port: number };
+  readonly role: PlatformConfig['role'];
+  /** For administration in the same process, and for tests. */
+  readonly modules: Modules;
+  counters(): Counters;
+  /** Stops without losing a turn. Calling it again gives the same stop. */
+  stop(): Promise<void>;
+}
+
+/** After `/readyz` says no, the balancer in front needs a moment to notice before connections are refused. */
+const NOTICE_MS = 500;
+const MAX_IN_FLIGHT = 1000;
+const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+interface Parts {
+  readonly config: PlatformConfig;
+  readonly modules: Modules;
+  readonly log: Log;
+  readonly listener: Listener;
+  readonly streams: Streams;
+  readonly monitor: Monitor;
+  readonly worker: Worker | undefined;
+  readonly http: Server;
+}
+
+async function settingsOf(config: PlatformConfig): Promise<OperatorSettings> {
+  const { settingsPath } = config.server;
+  return settingsPath === undefined ? NO_SETTINGS : parseOperatorSettings(await readFile(settingsPath, 'utf8'), config.secrets.schemes);
+}
+
+async function listenerOf(modules: Modules, log: Log, refusals: Refusals, streams: Streams): Promise<Listener> {
+  const { config, clock, store, identity, web, runtime, registry, trust, settings } = modules;
+  const now = (): number => clock.now();
+  const channel = createWebChannel();
+  const rates = createRateLimits({ storage: store.storage, crypto: cryptoRegistry, now, onLimit: (scope, limit) => refusals.note(scope, 'server.limit.reached', limit, { limit }) });
+  const sessions = createSessions({ storage: store.storage, crypto: cryptoRegistry, now, onForeign: (scope) => refusals.note(scope, 'server.request.refused', 'session', { reason: 'session_of_another' }) });
+  const entrance = createEntrance({ addresses: createAddresses(config.server.trustedProxies), identity, platform: store.platform, web, rates, refusals, clock, perAddress: config.limits.tenantRequestsPerMinute });
+  const api = createApi({ runtime, channel, sessions, packs: registry, consent: trust.consent, requiredConsent: settings.requiredConsent });
+  const assets = await loadAssets(config.server.widgetDirectory);
+  if (!assets.ready) log('warn', 'widget.not_built', { hint: 'npm run typecheck builds apps/widget' });
+  const openapi = JSON.stringify(JSON.parse(await readFile(new URL('../openapi.json', import.meta.url), 'utf8')));
+  const ready = (): Promise<boolean> => store.platform.ready(platformScope()).then(() => true);
+  return createListener({ entrance, api, assets, streams, channel, openapi, ids: createIdGenerator({ clock }), log, ready, maxInFlight: MAX_IN_FLIGHT });
+}
+
+function httpServer(listener: Listener, role: PlatformConfig['role']): Server {
+  const server = createServer({ requestTimeout: 30_000, headersTimeout: 15_000, keepAliveTimeout: 5000, maxHeaderSize: 32_768 }, (request, response) => {
+    // A worker serves its health and nothing else.
+    if (role === 'worker' && !['/livez', '/readyz'].includes(request.url ?? '')) return void response.writeHead(404).end();
+    listener.handle(request, response);
+  });
+  server.maxConnections = 10_000;
+  return server;
+}
+
+/**
+ * The order matters. First the node says it is not ready, so that nothing new is sent to it. Then it
+ * takes no new request, while the turns that run come to their end. Whatever has not ended in time
+ * stays in the store with its lease, and another node takes it up. The store is closed last.
+ */
+async function drain({ config, modules, log, listener, streams, monitor, worker, http }: Parts): Promise<void> {
+  const graceMs = config.server.shutdownGraceMs;
+  log('info', 'server.stopping', { inFlight: listener.inFlight() });
+  listener.announceStop();
+  const jobs = worker?.stop();
+  await pause(Math.min(NOTICE_MS, graceMs));
+  listener.stopAccepting();
+  const closed = new Promise<void>((resolve) => void http.close(() => resolve()));
+  http.closeIdleConnections();
+  const ended = await Promise.race([Promise.all([listener.idle(), jobs]).then(() => true), pause(graceMs).then(() => false)]);
+  if (!ended) log('warn', 'server.stop.unfinished', { inFlight: listener.inFlight() });
+  streams.endAll();
+  http.closeIdleConnections();
+  // Answers that were just written get a moment to leave; then the connections go.
+  await Promise.race([closed, pause(500)]);
+  http.closeAllConnections();
+  await closed;
+  await monitor.stop();
+  const written = (await Promise.all([modules.identity.settled(5000), modules.refusals.settled(5000)])).every(Boolean);
+  if (!written) log('error', 'server.records.unwritten', {});
+  await modules.store.platform.close(platformScope()).catch((error: unknown) => log('error', 'store.close.failed', errorFields(error)));
+  log('info', 'server.stopped', { clean: ended });
+}
+
+function listen(http: Server, host: string, port: number): Promise<number> {
+  return new Promise((resolve, reject) => {
+    http.once('error', reject);
+    http.listen(port, host, () => {
+      http.off('error', reject);
+      resolve((http.address() as AddressInfo).port);
+    });
+  });
+}
+
+/** Starts one process. Rejects, with everything closed again, when anything it needs is missing or unsafe. Call it outside every tenant's flow. */
+export async function startServer(options: ServerOptions): Promise<PlatformServer> {
+  const config = loadConfig(options.config);
+  checkConfig(config);
+  const clock = options.clock ?? systemClock;
+  const { role, telemetry, server } = config;
+  const log = options.log ?? createLog({ level: telemetry.logLevel, service: telemetry.serviceName, clock });
+  const nodeId = createIdGenerator({ clock }).next('node');
+  const modules = await createModules({ config, settings: await settingsOf(config), environment: options.environment ?? {}, hooks: options.hooks ?? {}, clock, log, nodeId, ...(options.transport ? { transport: options.transport } : {}) });
+  try {
+    await modules.mode.refresh();
+    const refusals = createRefusals(modules.refusals, clock);
+    const streams = createStreams();
+    const listener = await listenerOf(modules, log, refusals, streams);
+    const counters = (): Counters => countersOf(modules, refusals);
+    const monitor = createMonitor({ counters, refresh: () => modules.mode.refresh(), log });
+    const worker = role === 'edge' ? undefined : createWorker({ store: modules.store, runtime: modules.runtime, retention: modules.trust.retention, clock, log, workerId: nodeId, leaseMs: 2 * config.limits.turnTimeoutMs + 60_000 });
+    const http = httpServer(listener, role);
+    const port = await listen(http, server.host, server.port);
+    monitor.start();
+    worker?.start();
+    log('info', 'server.started', { role, environment: config.environment, store: config.store.kind, model: config.model.provider, port, node: nodeId });
+    let stopping: Promise<void> | undefined;
+    return { address: { host: server.host, port }, role, modules, counters, stop: () => (stopping ??= drain({ config, modules, log, listener, streams, monitor, worker, http })) };
+  } catch (error) {
+    await modules.store.platform.close(platformScope()).catch(() => undefined);
+    throw error;
+  }
+}

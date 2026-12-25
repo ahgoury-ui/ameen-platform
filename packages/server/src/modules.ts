@@ -1,0 +1,203 @@
+/**
+ * The composition root: the one place where the modules are given to each other and the concrete
+ * adapters are made. It runs outside every tenant's flow, because what a module keeps for later
+ * runs in the context in which the module was made.
+ */
+import { readFile } from 'node:fs/promises';
+import { createActionGateway, createDnsResolver, createNodeTransport, createOutbound, createPgClientFactory, createTokenExchanger, type ActionGateway, type Outbound, type Transport } from '@ameen/action-gateway';
+import { DEFAULT_LIMITS, createAgentRuntime, type AgentRuntime } from '@ameen/agent-runtime';
+import { createIdentity, createRecorderLines, decodeToken, type Identity, type Recorder } from '@ameen/identity';
+import {
+  bindTenantContext, cryptoRegistry, currentTenant, isoTimestamp, platformScope,
+  type Clock, type PlatformConfig, type PublicKeyRecord, type SigningKey, type Tenant, type TenantScope, type TurnRequest,
+} from '@ameen/kernel';
+import { createModelGateway, loadGatewayConfig, offlineGatewayConfig, type Fetcher, type ModelGateway, type Secrets } from '@ameen/model-gateway';
+import { DEVELOPMENT_KEYS, createOverlays, createPackLoader, createPackRegistry, parseTrustedKeys, type HookModules, type LoadedPack, type Overlays, type PackRegistry } from '@ameen/packs';
+import { createPolicy, type Policy } from '@ameen/policy';
+import { MemoryStore, PostgresStore, SqliteStore, type StoreAdapter } from '@ameen/store';
+import { createLocalSigner, createTrust, type LedgerSigner, type Trust } from '@ameen/trust';
+import { createIdentityReads, type IdentityReads } from './identity-reads.js';
+import { createGuardedKeySetFetcher } from './key-sets.js';
+import { errorFields, type Log } from './log.js';
+import { createPlatformLog } from './platform-log.js';
+import { createPlatformMode, type PlatformMode } from './platform-mode.js';
+import { checkRoutes } from './preflight.js';
+import { makeSigningKeys, openSecrets, parseSigningKeys, readSecret } from './secrets.js';
+import type { OperatorSettings } from './settings.js';
+import { createWebSettings, type WebSettingsStore } from './web-settings.js';
+
+export interface ModulesInput {
+  readonly config: PlatformConfig;
+  readonly settings: OperatorSettings;
+  readonly environment: Readonly<Record<string, string | undefined>>;
+  readonly hooks: HookModules;
+  readonly clock: Clock;
+  readonly log: Log;
+  readonly nodeId: string;
+  /** For tests, in place of the network. */
+  readonly transport?: Transport;
+}
+
+/** What went wrong without anybody being told by a refusal. The monitor watches these. */
+export interface Failures {
+  checkpoints: number;
+  damagedLedgers: number;
+}
+
+export interface Modules {
+  readonly config: PlatformConfig;
+  readonly settings: OperatorSettings;
+  readonly clock: Clock;
+  readonly store: StoreAdapter;
+  readonly secrets: Secrets;
+  readonly outbound: Outbound;
+  readonly trust: Trust;
+  readonly signerKeys: readonly PublicKeyRecord[];
+  readonly identity: Identity;
+  readonly identityReads: IdentityReads;
+  readonly policy: Policy;
+  readonly packs: readonly LoadedPack[];
+  readonly registry: PackRegistry;
+  readonly overlays: Overlays;
+  readonly gateway: ActionGateway;
+  readonly models: ModelGateway;
+  readonly runtime: AgentRuntime;
+  readonly mode: PlatformMode;
+  readonly web: WebSettingsStore;
+  /** Records of requests the server itself refused, written after the answer. */
+  readonly refusals: Recorder;
+  readonly failures: Failures;
+}
+
+const networkFetcher: Fetcher = (url, init) => fetch(url, init);
+
+async function openStore({ config, clock, log }: ModulesInput, secrets: Secrets): Promise<StoreAdapter> {
+  const { kind, path = '', urlRef = '', poolSize } = config.store;
+  const shared = { clock, drainTimeoutMs: 10_000, onError: (error: unknown) => log('error', 'store.background_failure', errorFields(error)) };
+  if (kind === 'memory') return new MemoryStore(shared);
+  if (kind === 'postgres') return new PostgresStore({ ...shared, url: await readSecret(secrets, urlRef, 'the database (store.urlRef)'), poolSize });
+  const store = new SqliteStore({ ...shared, path });
+  // One file on one machine: its schema is brought up to date here. PostgreSQL is migrated by the owner role, before a start.
+  await store.platform.migrate(platformScope());
+  return store;
+}
+
+async function signerOf({ config, log }: ModulesInput, secrets: Secrets): Promise<LedgerSigner> {
+  const ref = config.trust.signingKeyRef;
+  let keys: readonly SigningKey[];
+  if (ref === undefined) {
+    log('warn', 'trust.signing_key.temporary', { hint: 'receipts of this process cannot be checked with the key of the next one' });
+    keys = makeSigningKeys('temporary');
+  } else keys = parseSigningKeys(await readSecret(secrets, ref, 'the signing key (trust.signingKeyRef)'));
+  if (!cryptoRegistry.isAvailable('ml-dsa-65')) log('warn', 'trust.signing_key.classical_only', { hint: 'this runtime has no ML-DSA-65' });
+  return createLocalSigner(keys);
+}
+
+function trustOf(input: ModulesInput, store: StoreAdapter, signer: LedgerSigner, failures: Failures): Trust {
+  const { clock, log } = input;
+  const trust: Trust = createTrust({
+    storage: store.storage, signer, clock, platformLog: createPlatformLog(store.storage),
+    onCheckpointFailure: (ledger, error) => {
+      failures.checkpoints += 1;
+      log('error', 'trust.checkpoint.failed', { ledger, ...errorFields(error) });
+    },
+    // Damage goes where the damaged ledger cannot swallow it: to the platform's own ledger and to the log. A rejection here is counted by the ledger.
+    onIntegrityFailure: async (ledger, error) => {
+      failures.damagedLedgers += 1;
+      log('error', 'trust.ledger.damaged', { ledger, ...errorFields(error) });
+      await trust.ledger.appendPlatform(platformScope(), { type: 'trust.ledger.damaged', actor: { kind: 'system', id: 'server' }, subject: `ledger:${ledger}`, data: { ledger, code: error.code, node: input.nodeId }, occurredAt: isoTimestamp(clock) });
+    },
+  });
+  return trust;
+}
+
+async function loadPacks({ config, hooks, log }: ModulesInput, trust: Trust, clock: Clock): Promise<readonly LoadedPack[]> {
+  const { directory, trustedKeysPath } = config.packs;
+  const production = config.environment === 'production';
+  const own = trustedKeysPath === undefined ? [] : parseTrustedKeys(await readFile(trustedKeysPath, 'utf8'));
+  const keys = production ? own : [...own, ...DEVELOPMENT_KEYS].filter((key, index, all) => cryptoRegistry.isAvailable(key.alg) && all.findIndex((other) => other.kid === key.kid && other.alg === key.alg) === index);
+  const packs = await createPackLoader({ trust: { keys, developmentKeys: production ? 'refuse' : 'accept' }, hooks }).loadAll(directory);
+  for (const pack of packs) {
+    if (pack.signature.notices.length === 0) continue;
+    log('warn', 'packs.signature.notice', { pack: pack.id, notices: pack.signature.notices.length });
+    await trust.ledger.appendPlatform(platformScope(), { type: 'packs.signature.notice', actor: { kind: 'system', id: 'server' }, subject: `pack:${pack.id}`, data: { version: pack.version, digest: pack.signature.digest, notices: [...pack.signature.notices] }, occurredAt: isoTimestamp(clock) });
+  }
+  return packs;
+}
+
+async function modelsOf(input: ModulesInput, parts: { readonly store: StoreAdapter; readonly trust: Trust; readonly identity: Identity; readonly secrets: Secrets }): Promise<ModelGateway> {
+  const { config, clock } = input;
+  const { routesPath } = config.model;
+  const routes = routesPath === undefined ? offlineGatewayConfig(config.region) : loadGatewayConfig(JSON.parse(await readFile(routesPath, 'utf8')) as unknown, { secretSchemes: config.secrets.schemes });
+  checkRoutes(config, routes);
+  return createModelGateway({ config: routes, storage: parts.store.storage, ledger: parts.trust.ledger, identity: parts.identity, secrets: parts.secrets, clock, ...(routesPath === undefined ? {} : { fetcher: networkFetcher }) });
+}
+
+/**
+ * The verified name of a turn's customer: the `name` claim of the token they signed in with, which
+ * identity has checked. A customer who is known but whose token is no longer there, as in a turn
+ * that another node took up, has a name nobody can tell the model gateway to hide. That rejects,
+ * and the runtime then goes on without a model.
+ */
+export async function customerName(_scope: TenantScope, { customer, principal }: TurnRequest): Promise<string | undefined> {
+  if (customer.id === undefined) return undefined;
+  if (principal?.subjectToken === undefined) throw new Error('the token of this customer is no longer there');
+  const name = decodeToken(principal.subjectToken.reveal()).claims['name'];
+  return typeof name === 'string' && name.trim() !== '' && name.length <= 200 ? name.trim() : undefined;
+}
+
+function runtimeOf(input: ModulesInput, parts: Pick<Modules, 'store' | 'trust' | 'registry' | 'gateway' | 'models' | 'mode' | 'web'>): AgentRuntime {
+  const { config, clock, settings, nodeId } = input;
+  const { turnTimeoutMs, modelTimeoutMs, maxToolSteps } = config.limits;
+  const { store, trust, registry, gateway, models, mode, web } = parts;
+  return createAgentRuntime({
+    storage: store.storage, ledger: trust.ledger, packs: registry, actions: gateway, model: models.model, consent: trust.consent, clock, nodeId,
+    platformMode: () => mode.current(), timeZone: (tenant: Tenant) => web.timeZone(tenant), customerName, requiredConsent: settings.requiredConsent,
+    // A turn always runs in its tenant's flow here: the way in and the worker enter it first.
+    limits: { turnTimeoutMs, modelTimeoutMs, maxToolSteps, leaseMs: Math.max(DEFAULT_LIMITS.leaseMs, 2 * turnTimeoutMs) },
+  });
+}
+
+/** Refusals are handed over from inside a tenant's flow and from outside of any; the writing always happens outside, for whichever ledger it is. */
+function refusalsOf(trust: Trust, clock: Clock): Recorder {
+  const lines = createRecorderLines({ clock, write: (scope, entry) => (scope === undefined ? trust.ledger.appendPlatform(platformScope(), entry) : trust.ledger.append(scope, entry)) });
+  return Object.freeze({ ...lines, later: bindTenantContext(lines.later) });
+}
+
+/** Opens the store and puts every module together. When something fails, the store is closed again. */
+export async function createModules(input: ModulesInput): Promise<Modules> {
+  const { config, settings, clock, log } = input;
+  const secrets = openSecrets({ config, settings, environment: input.environment, fetcher: networkFetcher, clock });
+  const store = await openStore(input, secrets);
+  try {
+    await store.platform.ready(platformScope());
+    const { storage, platform } = store;
+    const signer = await signerOf(input, secrets);
+    const failures: Failures = { checkpoints: 0, damagedLedgers: 0 };
+    const trust = trustOf(input, store, signer, failures);
+    const outbound = createOutbound({ transport: input.transport ?? createNodeTransport(), resolver: createDnsResolver(), allow: settings.outbound });
+    const exchanger = createTokenExchanger({ outbound, secrets, services: settings.tokenServices, clock });
+    const identity = createIdentity({ storage, platform, ledger: trust.ledger, clock, crypto: cryptoRegistry, keySetFetcher: createGuardedKeySetFetcher(outbound), reservedHosts: settings.reservedHosts, platformIssuers: settings.platformIssuers, exchangers: { 'token-service': exchanger } });
+    const policy = createPolicy({ storage, ledger: trust.ledger, identity, clock });
+    const packs = await loadPacks(input, trust, clock);
+    // One time for the gateway, the overlays and the registry: an action whose pack names none has the same everywhere.
+    const defaultTimeoutMs = config.limits.actionTimeoutMs;
+    const overlays = createOverlays({ storage, ledger: trust.ledger, identity, packs, clock, crypto: cryptoRegistry, defaultTimeoutMs });
+    policy.approvals.register(overlays.changeKind);
+    const registry = createPackRegistry({ packs, installed: async () => currentTenant().packIds, overlays, defaultTimeoutMs });
+    const gateway = createActionGateway({
+      storage, ledger: trust.ledger, policy: policy.engine, packs: registry, identity, clock, secrets, hooks: registry.hooks, fixtures: registry.fixtures,
+      connectors: { outbound, postgres: createPgClientFactory() }, limits: { defaultTimeoutMs, maxResultBytes: config.limits.resultBytes }, secretSchemes: config.secrets.schemes,
+    });
+    for (const kind of gateway.changeKinds) policy.approvals.register(kind);
+    const models = await modelsOf(input, { store, trust, identity, secrets });
+    const mode = createPlatformMode({ storage, ledger: trust.ledger, clock, log });
+    const web = createWebSettings({ storage, ledger: trust.ledger, identity, clock, limits: config.limits });
+    const runtime = runtimeOf(input, { store, trust, registry, gateway, models, mode, web });
+    const refusals = refusalsOf(trust, clock);
+    return Object.freeze({ config, settings, clock, store, secrets, outbound, trust, signerKeys: await signer.publicKeys(), identity, identityReads: createIdentityReads(identity), policy, packs, registry, overlays, gateway, models, runtime, mode, web, refusals, failures });
+  } catch (error) {
+    await store.platform.close(platformScope()).catch(() => undefined);
+    throw error;
+  }
+}

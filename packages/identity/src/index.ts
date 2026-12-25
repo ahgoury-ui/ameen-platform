@@ -8,7 +8,7 @@ import { createAgents, type Agents } from './agents.js';
 import { createApiKeys, type ApiKeys } from './api-keys.js';
 import { authenticate, createAccess, type Access, type Context } from './authenticate.js';
 import { createOutside, type IdentityDeps } from './common.js';
-import { createRecorder, type Wait } from './recorder.js';
+import { createRecorderLines, type Wait } from './recorder.js';
 import { createExchanges, type Exchanges, type TokenExchangePort } from './exchange.js';
 import { createHosts, type Hosts } from './hosts.js';
 import { checkPlatformIssuers, createIssuers, type Issuers } from './issuers.js';
@@ -67,7 +67,7 @@ export function createIdentity(options: IdentityOptions): Identity {
     const configs = subject.id.startsWith('platform:') ? [...platformIssuers.values()] : await issuers.list(scope);
     return configs.filter((config) => config.subjectKind === subject.kind).flatMap((config) => Object.values(config.roleMap ?? {}));
   });
-  const recorder = createRecorder({
+  const recorder = createRecorderLines({
     clock: options.clock,
     ...(options.wait ? { wait: options.wait } : {}),
     write: (scope, entry) => (scope === undefined ? outside((platform) => deps.ledger.appendPlatform(platform, entry)) : deps.ledger.append(scope, entry)),
@@ -103,7 +103,7 @@ export type { ExchangeSetting, Exchanges, TokenExchangePort, TokenExchangeReques
 export { normaliseHost, type Hosts } from './hosts.js';
 export { checkIssuerConfig, SUBJECT_KINDS, type IssuerConfig, type SubjectKind } from './issuer-config.js';
 export type { Issuers } from './issuers.js';
-export type { Wait } from './recorder.js';
+export { createRecorderLines, type Recorder, type RecorderLinesOptions, type Wait } from './recorder.js';
 export { createFetchKeySetFetcher, createKeySource, type KeySetFetcher, type KeySource, type KeySourceOptions } from './jwks.js';
 export { decodeToken, MAX_TOKEN_CHARS } from './jwt.js';
 export { PERMISSIONS, ROLES, isPermission, permissionsOf, scopeAllows, type Permission, type RoleAssignment, type RoleDef, type Roles } from './roles.js';

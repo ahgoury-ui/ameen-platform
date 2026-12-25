@@ -20,6 +20,7 @@ import {
 } from '@ameen/kernel';
 import type { ChainLog, Target, Witness } from './chain.js';
 import { PLATFORM_LEDGER, isPlainRecord, ledgerOfTenant } from './format.js';
+import { tenantTurnClaim, type TurnClaim } from './turns.js';
 
 /** The stream that holds a ledger, in a tenant's storage and in the platform's. */
 export const LEDGER_STREAM = 'trust.ledger';
@@ -33,6 +34,8 @@ export interface PlatformEventLog {
   read(scope: PlatformScope, stream: string, options?: { readonly afterSequence?: number; readonly limit?: number }): Promise<readonly StoredEvent[]>;
   bounds(scope: PlatformScope, stream: string): Promise<StreamBounds>;
   trim(scope: PlatformScope, stream: string, beforeSequence: number): Promise<number>;
+  /** Lets writers on several nodes take turns at the platform's ledger. Optional. */
+  turn?(scope: PlatformScope): TurnClaim;
 }
 
 /** A tenant's scope, or the platform's for the ledger that has no tenant. */
@@ -76,6 +79,7 @@ export function tenantTarget(storage: StoragePort, scope: TenantScope): Target {
       }
       throw new PlatformError(ErrorCodes.CONFLICT, 'the remembered checkpoint kept changing');
     },
+    turn: tenantTurnClaim(storage, scope, STATE_NAMESPACE),
   };
   return { ledger, log };
 }
@@ -91,6 +95,7 @@ export function platformTarget(platformLog: PlatformEventLog | undefined, scope:
     // The platform has no key-value store of its own; its ledger has no remembered checkpoint.
     readWitness: async () => undefined,
     raiseWitness: async () => undefined,
+    ...(platformLog.turn ? { turn: platformLog.turn(scope) } : {}),
   };
   return { ledger: PLATFORM_LEDGER, log };
 }

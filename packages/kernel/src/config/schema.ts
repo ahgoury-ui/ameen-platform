@@ -18,6 +18,12 @@ export interface PlatformConfig {
     readonly port: number;
     /** How long in-flight turns get to finish on shutdown. */
     readonly shutdownGraceMs: number;
+    /** Addresses or CIDR ranges of the proxies in front of this process. Only their forwarded headers are read; none are by default. */
+    readonly trustedProxies: readonly string[];
+    /** Directory with the built files of the web widget. */
+    readonly widgetDirectory: string;
+    /** File with the operator's settings: outbound allow list, secret stores, token services, issuers and reserved hosts. */
+    readonly settingsPath?: string;
   };
   readonly store: {
     readonly kind: 'memory' | 'sqlite' | 'postgres';
@@ -33,10 +39,14 @@ export interface PlatformConfig {
     readonly endpoint?: string;
     readonly credentialRef?: SecretRef;
     readonly region?: RegionTag;
+    /** File with the model routes of this deployment. Required for any provider other than `mock`. */
+    readonly routesPath?: string;
   };
   readonly secrets: {
     /** Reference schemes this deployment accepts. Each needs a `SecretsPort` adapter. */
     readonly schemes: readonly string[];
+    /** Directory the `file` scheme reads from. */
+    readonly directory?: string;
   };
   readonly trust: {
     /** Reference to the signing key set for receipts and checkpoints. Required in production. Absent elsewhere: a key made at start. */
@@ -96,6 +106,9 @@ export const CONFIG_SPEC: FieldSpec = {
         host: { type: 'string', pattern: /^[A-Za-z0-9.:-]{1,253}$/, expected: 'a host name or address', default: '127.0.0.1' },
         port: integer(0, 65535, 8080),
         shutdownGraceMs: integer(0, 600_000, 25_000),
+        trustedProxies: { type: 'stringList', pattern: /^[0-9A-Fa-f.:]{2,45}(\/\d{1,3})?$/, expected: 'an address or a CIDR range', default: [] },
+        widgetDirectory: { type: 'string', pattern: PATH, expected: 'a directory path', default: './apps/widget/dist' },
+        settingsPath: { type: 'string', pattern: PATH, expected: 'a file path' },
       },
     },
     store: {
@@ -114,6 +127,7 @@ export const CONFIG_SPEC: FieldSpec = {
         endpoint: url,
         credentialRef: { type: 'secretRef' },
         region: slug('a region tag of lowercase letters, digits and hyphens'),
+        routesPath: { type: 'string', pattern: PATH, expected: 'a file path' },
       },
     },
     secrets: {
@@ -125,6 +139,7 @@ export const CONFIG_SPEC: FieldSpec = {
           expected: 'a scheme name of lowercase letters, digits and hyphens',
           default: DEFAULT_SECRET_SCHEMES,
         },
+        directory: { type: 'string', pattern: PATH, expected: 'a directory path' },
       },
     },
     trust: { type: 'object', fields: { signingKeyRef: { type: 'secretRef' } } },
@@ -171,6 +186,9 @@ export const ENVIRONMENT_MAP: readonly (readonly [name: string, path: string, ki
   ['HOST', 'server.host', 'text'],
   ['PORT', 'server.port', 'number'],
   ['SHUTDOWN_GRACE_MS', 'server.shutdownGraceMs', 'number'],
+  ['TRUSTED_PROXIES', 'server.trustedProxies', 'list'],
+  ['WIDGET_DIR', 'server.widgetDirectory', 'text'],
+  ['SETTINGS_PATH', 'server.settingsPath', 'text'],
   ['STORE', 'store.kind', 'text'],
   ['STORE_PATH', 'store.path', 'text'],
   ['STORE_URL_REF', 'store.urlRef', 'text'],
@@ -179,7 +197,9 @@ export const ENVIRONMENT_MAP: readonly (readonly [name: string, path: string, ki
   ['MODEL_ENDPOINT', 'model.endpoint', 'text'],
   ['MODEL_CREDENTIAL_REF', 'model.credentialRef', 'text'],
   ['MODEL_REGION', 'model.region', 'text'],
+  ['MODEL_ROUTES', 'model.routesPath', 'text'],
   ['SECRET_SCHEMES', 'secrets.schemes', 'list'],
+  ['SECRETS_DIR', 'secrets.directory', 'text'],
   ['SIGNING_KEY_REF', 'trust.signingKeyRef', 'text'],
   ['PACKS_TRUSTED_KEYS', 'packs.trustedKeysPath', 'text'],
   ['PACKS_DIR', 'packs.directory', 'text'],

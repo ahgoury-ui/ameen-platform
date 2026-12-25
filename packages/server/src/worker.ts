@@ -1,0 +1,103 @@
+/**
+ * The worker. It takes jobs that are due, of any tenant, and does each inside its tenant's flow:
+ * turns whose node stopped are taken up again, and the retention schedule of a tenant is run. A job
+ * is held by a lease; when this process dies the lease runs out and another worker gets the job.
+ */
+import { RESUME_QUEUE, type AgentRuntime, type ResumeJob } from '@ameen/agent-runtime';
+import { ErrorCodes, isPlatformError, platformScope, tenantScope, withTenant, type Clock, type LeasedJob, type TenantJobLease, type TenantScope } from '@ameen/kernel';
+import type { StoreAdapter } from '@ameen/store';
+import { PURGE_QUEUE, type Retention } from '@ameen/trust';
+import { errorFields, type Log } from './log.js';
+
+export interface WorkerOptions {
+  readonly store: Pick<StoreAdapter, 'storage' | 'platform'>;
+  readonly runtime: Pick<AgentRuntime, 'resume'>;
+  readonly retention: Pick<Retention, 'handlePurgeJob'>;
+  readonly clock: Clock;
+  readonly log: Log;
+  readonly workerId: string;
+  /** Longer than one turn may take, so that a job is not given to a second worker while it runs. */
+  readonly leaseMs: number;
+  readonly pollMs?: number;
+  readonly batch?: number;
+}
+
+export interface Worker {
+  start(): void;
+  /** Takes no more jobs. Resolves when the jobs that run have ended. */
+  stop(): Promise<void>;
+  /** Does the jobs that are due now. Returns how many there were. */
+  once(): Promise<number>;
+}
+
+const RETRY_MS = 5000;
+
+export function createWorker(options: WorkerOptions): Worker {
+  const { store, runtime, retention, clock, log, workerId, leaseMs, pollMs = 1000, batch = 8 } = options;
+  const { jobs } = store.storage;
+  const later = (): string => new Date(clock.now() + RETRY_MS).toISOString();
+  let [running, stopping] = [Promise.resolve(), false];
+  let wake: () => void = () => undefined;
+  let started = false;
+
+  async function resume(scope: TenantScope, job: LeasedJob): Promise<void> {
+    const { sessionKey, turnId } = job.payload as unknown as ResumeJob;
+    const outcome = await runtime.resume(scope, { sessionKey, turnId });
+    if (outcome === 'busy') return jobs.fail(scope, job, { error: 'busy', retryAt: later() });
+    if (outcome === 'done') log('info', 'worker.turn.resumed', { tenant: scope.tenantId, turnId });
+    return jobs.complete(scope, job);
+  }
+
+  async function handle(scope: TenantScope, { lease }: TenantJobLease): Promise<void> {
+    const job = await jobs.claimed(scope, lease);
+    try {
+      if (job.queue === PURGE_QUEUE) await retention.handlePurgeJob(scope, job);
+      else await resume(scope, job);
+    } catch (error) {
+      log('error', 'worker.job.failed', { queue: job.queue, tenant: scope.tenantId, ...errorFields(error) });
+      // Tried again while it has attempts left. When the lease was lost meanwhile, the job is another worker's.
+      await jobs.fail(scope, job, { error: isPlatformError(error) ? error.code : ErrorCodes.INTERNAL, retryAt: later() }).catch(() => undefined);
+    }
+  }
+
+  async function one(leased: TenantJobLease): Promise<void> {
+    try {
+      const tenant = (await store.platform.tenants.get(platformScope(), leased.tenantId))?.tenant;
+      // Jobs of a tenant that is not in service wait for their lease to run out, and are taken up when it is again.
+      if (tenant?.status !== 'active') return;
+      await withTenant(tenant, () => handle(tenantScope(tenant.id), leased));
+    } catch (error) {
+      log('warn', 'worker.job.lost', { tenant: leased.tenantId, ...errorFields(error) });
+    }
+  }
+
+  async function once(): Promise<number> {
+    const leased = await store.platform.leaseJobs(platformScope(), [RESUME_QUEUE, PURGE_QUEUE], { workerId, leaseMs, limit: batch });
+    await Promise.all(leased.map(one));
+    return leased.length;
+  }
+
+  async function loop(): Promise<void> {
+    while (!stopping) {
+      const did = await once().catch((error: unknown) => (log('error', 'worker.lease.failed', errorFields(error)), 0));
+      if (stopping || did >= batch) continue;
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, pollMs);
+        wake = () => (clearTimeout(timer), resolve());
+      });
+    }
+  }
+
+  return {
+    once,
+    start() {
+      if (!started) running = loop();
+      started = true;
+    },
+    async stop() {
+      stopping = true;
+      wake();
+      await running;
+    },
+  };
+}

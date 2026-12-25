@@ -1,1 +1,15 @@
-export {};
+/**
+ * @ameen/server: the composition root and one process of the platform. It reads the configuration,
+ * gives the modules to each other, serves the public API and the widget, runs the worker, and stops
+ * without losing a turn. See docs/guides/server.md.
+ */
+export { startServer, type PlatformServer, type ServerOptions } from './server.js';
+export { runServer, type RunOptions } from './run.js';
+export { RESERVED_TENANT } from './platform-log.js';
+export { createLog, type Log, type LogFields, type LogLevel } from './log.js';
+export type { Counters } from './monitor.js';
+export type { Modules } from './modules.js';
+export type { PlatformMode } from './platform-mode.js';
+export type { IdentityReads } from './identity-reads.js';
+export type { OperatorSettings, SecretStoreSetting } from './settings.js';
+export type { WebLimits, WebSettings, WebSettingsStore } from './web-settings.js';

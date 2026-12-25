@@ -1,0 +1,933 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Ameen public API",
+    "version": "1.0.0",
+    "description": "The customer side of the platform. The tenant of a request is the one its host name is bound to; nothing in a request can name another. A request with an Origin header is answered only when that origin is the host itself or on the tenant's list. Bodies are JSON in UTF-8; an unknown field refuses the body."
+  },
+  "security": [
+    {
+      "customerToken": []
+    },
+    {}
+  ],
+  "paths": {
+    "/v1/disclosure": {
+      "post": {
+        "operationId": "openSession",
+        "summary": "Open a session and get the notice that the customer talks to an AI system",
+        "description": "Send sessionId to go on with a session; leave it out for a new one. A session that has ended, does not exist or belongs to somebody else is answered with not_found.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SessionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The session and the notice.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Session"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error"
+          },
+          "415": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/chat": {
+      "post": {
+        "operationId": "chat",
+        "summary": "Send one message and get the whole answer",
+        "description": "An answer is 200 also when the turn was refused or failed: its status says so. One with error.retryable may be sent again with the same key.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reply"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error"
+          },
+          "415": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/chat/stream": {
+      "post": {
+        "operationId": "chatStream",
+        "summary": "Send one message and get the answer as server-sent events",
+        "description": "Events: status {turnId, stage}, text {turnId, text}, ui {turnId, payload}, then done with a Reply, or error. The text arrives in one piece, after it was checked. A stream that ends without done or error was cut: send the message again with the same key. Lines that start with a colon are signs of life.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The events of the turn.",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error"
+          },
+          "415": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/chat/confirm": {
+      "post": {
+        "operationId": "confirm",
+        "summary": "Answer a confirmation with yes or no",
+        "description": "Give either the token of the confirmation or the question of the button that was pressed. It counts only in the session and for the customer it was asked in, once.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reply"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error"
+          },
+          "415": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/consent": {
+      "get": {
+        "operationId": "consentStatus",
+        "summary": "See the consent texts in force and whether they were agreed to",
+        "description": "Needs a customer who has signed in.",
+        "parameters": [
+          {
+            "name": "purpose",
+            "in": "query",
+            "description": "May be given more than once. Without it, the purposes this deployment requires.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9_.-]{0,63}$"
+              }
+            }
+          },
+          {
+            "name": "locale",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "description": "BCP 47 tag. The nearest of the tenant's own locales is used."
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One entry for each purpose.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsentList"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error"
+          },
+          "415": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "post": {
+        "operationId": "consentChange",
+        "summary": "Agree to a consent text, or withdraw",
+        "description": "Agreement names the version of the text that was shown; conflict when another is in force by now.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConsentRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The state after the change.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Consent"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error"
+          },
+          "415": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/livez": {
+      "get": {
+        "operationId": "live",
+        "summary": "Whether the process runs",
+        "security": [
+          {}
+        ],
+        "responses": {
+          "200": {
+            "description": "It runs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/readyz": {
+      "get": {
+        "operationId": "ready",
+        "summary": "Whether the process takes requests",
+        "security": [
+          {}
+        ],
+        "responses": {
+          "200": {
+            "description": "It does.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "It does not: it stops, or its store does not answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "customerToken": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "A token of an issuer the tenant has set up for its customers. Without one the caller is anonymous, where the tenant allows that."
+      }
+    },
+    "responses": {
+      "Error": {
+        "description": "The request was refused or failed.",
+        "headers": {
+          "Retry-After": {
+            "description": "Seconds to wait, with 429 and 503.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "SessionRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {
+          "sessionId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{20,128}$",
+            "description": "From /v1/disclosure. A secret of the customer it was made for."
+          },
+          "locale": {
+            "type": "string",
+            "description": "BCP 47 tag. The nearest of the tenant's own locales is used."
+          }
+        }
+      },
+      "Session": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "sessionId",
+          "locale",
+          "locales",
+          "disclosure",
+          "signedIn",
+          "requiredConsent"
+        ],
+        "properties": {
+          "sessionId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{20,128}$",
+            "description": "From /v1/disclosure. A secret of the customer it was made for."
+          },
+          "locale": {
+            "type": "string"
+          },
+          "locales": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "disclosure": {
+            "$ref": "#/components/schemas/Disclosure"
+          },
+          "signedIn": {
+            "type": "boolean"
+          },
+          "requiredConsent": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "Disclosure": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "version",
+          "locale",
+          "text",
+          "show"
+        ],
+        "properties": {
+          "version": {
+            "type": "string"
+          },
+          "locale": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "show": {
+            "type": "boolean",
+            "description": "Whether this answer is one that must show it."
+          }
+        }
+      },
+      "ChatRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "sessionId",
+          "idempotencyKey",
+          "input"
+        ],
+        "properties": {
+          "sessionId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{20,128}$",
+            "description": "From /v1/disclosure. A secret of the customer it was made for."
+          },
+          "idempotencyKey": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._:-]{8,128}$",
+            "description": "Chosen by the client for one message. The same key with the same content is carried out once, however often it is sent; every repeat gets the answer of the first."
+          },
+          "locale": {
+            "type": "string",
+            "description": "BCP 47 tag. The nearest of the tenant's own locales is used."
+          },
+          "input": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TextInput"
+              },
+              {
+                "$ref": "#/components/schemas/ActionInput"
+              }
+            ]
+          }
+        }
+      },
+      "TextInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "text"
+        ],
+        "properties": {
+          "kind": {
+            "const": "text"
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 16000
+          }
+        }
+      },
+      "ActionInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "actionId"
+        ],
+        "properties": {
+          "kind": {
+            "const": "ui_action"
+          },
+          "actionId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+            "description": "The id of the button."
+          },
+          "value": {
+            "description": "The value of the button, sent back as it was given."
+          }
+        }
+      },
+      "ConfirmRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "sessionId",
+          "idempotencyKey",
+          "accepted"
+        ],
+        "properties": {
+          "sessionId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{20,128}$",
+            "description": "From /v1/disclosure. A secret of the customer it was made for."
+          },
+          "idempotencyKey": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._:-]{8,128}$",
+            "description": "Chosen by the client for one message. The same key with the same content is carried out once, however often it is sent; every repeat gets the answer of the first."
+          },
+          "locale": {
+            "type": "string",
+            "description": "BCP 47 tag. The nearest of the tenant's own locales is used."
+          },
+          "token": {
+            "type": "string",
+            "description": "confirmation.token of the answer that asked."
+          },
+          "question": {
+            "type": "string",
+            "description": "value.question of the button that was pressed."
+          },
+          "accepted": {
+            "type": "boolean"
+          }
+        },
+        "oneOf": [
+          {
+            "required": [
+              "token"
+            ]
+          },
+          {
+            "required": [
+              "question"
+            ]
+          }
+        ]
+      },
+      "Reply": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "sessionId",
+          "turnId",
+          "status",
+          "locale",
+          "text",
+          "ui",
+          "citations",
+          "receiptIds"
+        ],
+        "properties": {
+          "sessionId": {
+            "type": "string"
+          },
+          "turnId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "answered",
+              "needs_input",
+              "needs_confirmation",
+              "needs_step_up",
+              "handed_off",
+              "refused",
+              "failed"
+            ]
+          },
+          "locale": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string",
+            "description": "Plain text. Show it as text, never as markup."
+          },
+          "ui": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UiPayload"
+            }
+          },
+          "citations": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "receiptIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "disclosure": {
+            "$ref": "#/components/schemas/Disclosure"
+          },
+          "confirmation": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "token",
+              "actionId",
+              "expiresAt",
+              "summary"
+            ],
+            "properties": {
+              "token": {
+                "type": "string"
+              },
+              "actionId": {
+                "type": "string"
+              },
+              "expiresAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "summary": {
+                "$ref": "#/components/schemas/UiPayload"
+              }
+            }
+          },
+          "error": {
+            "$ref": "#/components/schemas/PublicError"
+          }
+        }
+      },
+      "UiPayload": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "component",
+          "version",
+          "props",
+          "fallbackText"
+        ],
+        "properties": {
+          "component": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer"
+          },
+          "props": {
+            "type": "object"
+          },
+          "fallbackText": {
+            "type": "string",
+            "description": "What to show when the component is not known."
+          },
+          "actions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "id",
+                "label",
+                "kind"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "confirm",
+                    "cancel",
+                    "reply",
+                    "link"
+                  ]
+                },
+                "value": {},
+                "href": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "ConsentRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "purpose",
+          "granted"
+        ],
+        "properties": {
+          "purpose": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string",
+            "description": "Required with granted: true."
+          },
+          "granted": {
+            "type": "boolean"
+          },
+          "locale": {
+            "type": "string",
+            "description": "BCP 47 tag. The nearest of the tenant's own locales is used."
+          }
+        }
+      },
+      "Consent": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "purpose",
+          "version",
+          "locale",
+          "text",
+          "granted"
+        ],
+        "properties": {
+          "purpose": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "locale": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "granted": {
+            "type": "boolean"
+          },
+          "grantedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "never_given",
+              "withdrawn",
+              "outdated_version"
+            ]
+          }
+        }
+      },
+      "ConsentList": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Consent"
+            }
+          }
+        }
+      },
+      "PublicError": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "code",
+          "message",
+          "retryable"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "retryable": {
+            "type": "boolean"
+          }
+        }
+      },
+      "Error": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "error",
+          "requestId"
+        ],
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/PublicError"
+          },
+          "requestId": {
+            "type": "string",
+            "description": "Names this request when you report it."
+          }
+        }
+      },
+      "Health": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "alive",
+              "ready",
+              "not_ready"
+            ]
+          }
+        }
+      }
+    }
+  }
+}

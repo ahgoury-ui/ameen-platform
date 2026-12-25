@@ -19,6 +19,7 @@ export { ExportVerifier, verifyLedgerExport } from './verify-export.js';
 export type { ExportVerifierOptions } from './verify-export.js';
 export { LEDGER_STREAM, STATE_NAMESPACE } from './targets.js';
 export type { LedgerScope, PlatformEventLog } from './targets.js';
+export { tenantTurnClaim, type TurnClaim } from './turns.js';
 export { createAuditLedger } from './ledger.js';
 export type { AuditLedger, AuditLedgerOptions, LedgerPage } from './ledger.js';
 export type { LedgerVerifyOptions } from './stored.js';

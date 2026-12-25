@@ -18,7 +18,7 @@ npm run start:demo
 
 1. **The operator.** Set `consoleHost` and `platformIssuers` in the [operator's settings](server.md), with `signIn` on the issuer and the role `platform:owner` in its role map for at least two people. A platform token names the platform by the id `ameen-platform` in the issuer's `tenantClaim`; `signIn.tenantParameter` sends the wanted tenant along to an identity provider that supports it.
 2. **The identity provider.** Register a public client with PKCE and the redirect address `https://<host>/admin/session/callback` for each host. The identity token must hold the subject and the roles, and be at most 3800 characters long.
-3. **A tenant.** In the operator's console: make the tenant (`provisioning`), then its host name and staff issuer under "Sign-in of a tenant", each decided by a second person, then set it to `active`.
+3. **A tenant.** In the operator's console: make the tenant (`provisioning`), then its host name and staff issuer, each decided by a second person, then set it to `active`.
 4. **Its staff** do the rest in their own console: connectors, bindings, the first rule set, consent texts, retention, channel.
 
 `APP_ENV=production` needs `https` in front; the console's cookie is not kept without it.
@@ -72,7 +72,7 @@ API keys, customers, services and agents are refused. Lists take `limit` (at mos
 ## A change that two people make
 
 1. Someone asks: `POST …/changes` with a `reason`. The content is checked and stored; nothing changes.
-2. Someone else looks at it under "Changes", which shows what would come into force beside what is, and approves or rejects it.
+2. Someone else looks at it under "Approvals", which shows what would come into force beside what is, and approves or rejects it.
 3. It is applied, once, and only if what it replaces is still in force. Otherwise it fails and is asked for again.
 
 Which changes need two people, and why: decision [0061](../decisions/0061-which-changes-need-a-second-person.md).
@@ -100,9 +100,9 @@ Backups of the database still hold the tenant until they are replaced.
 
 ## When something went wrong
 
-- **An action whose outcome nobody knows** ("Interrupted actions", alert `unfinishedWrites`): look in the system itself, then record what you found. The platform never sends it again.
+- **An action whose outcome nobody knows** ("Actions with an unknown outcome", alert `unfinishedWrites`): look in the system itself, then record what you found. The platform never sends it again.
 - **A damaged ledger**: the tenant's recorded operations are refused. The operator's console shows the damage. Restore a backup that verifies, or let two people decide to go on with the damage on record (decision [0059](../decisions/0059-recovery-of-a-damaged-ledger.md)).
-- **Stop everything for a tenant**: "Kill switch". One person may. `safe` keeps answers without models and writes, `stopped` refuses every message.
+- **Stop everything for a tenant**: the switch on "Overview". One person may. `safe` keeps answers without models and writes, `stopped` refuses every message.
 - **Nobody of a tenant can sign in**: two of the operator's people set its issuer.
 - **An emergency**: a break-glass grant stands in for the second person for a rule set, and waits for a review afterwards.
 

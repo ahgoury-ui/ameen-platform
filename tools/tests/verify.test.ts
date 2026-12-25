@@ -35,7 +35,7 @@ test('verify passes on a clean tree, offline, and runs every stage in order', as
   const { code, output } = await verify(makeTree(t, CLEAN));
   assert.equal(code, 0, output);
   const stages = [...output.matchAll(/^PASS {2}(.+?) \(/gm)].map((match) => match[1]);
-  assert.deepEqual(stages, ['typecheck', 'boundaries', 'size', 'tests', 'banned words', 'pack evaluations', 'dependency audit']);
+  assert.deepEqual(stages, ['typecheck', 'console', 'boundaries', 'size', 'tests', 'banned words', 'pack evaluations', 'dependency audit']);
   assert.match(output, /fixture test ran/);
   assert.match(output, /no evaluation sets yet/);
   assert.match(output, /skipped: offline/);

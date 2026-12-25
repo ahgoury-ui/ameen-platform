@@ -24,7 +24,7 @@ export interface PlatformConfig {
     readonly trustedProxies: readonly string[];
     /** Directory with the built files of the web widget. */
     readonly widgetDirectory: string;
-    /** Directory with the built files of the admin console. */
+    /** Directory with the built files of the console for staff. */
     readonly consoleDirectory: string;
     /** File with the operator's settings: outbound allow list, secret stores, token services, issuers and reserved hosts. */
     readonly settingsPath?: string;

@@ -91,8 +91,9 @@ export const action = object(
 );
 export const actionsFile = object({ actions: list(action, 1, 200) });
 
-const subAgent = object({ id, displayName: localized, routing: hint, actions: list(actionId, 1, 64) });
-export const agentFile = object({ id, displayName: localized, description: sentence, ceiling: level, routing: hint, subAgents: list(subAgent, 1, 32) });
+/** `signal`: what a request to this agent says is going on in the conversation, such as a complaint. The runtime passes the signals of a session to the pack's suggestion action. */
+const subAgent = object({ id, displayName: localized, routing: hint, actions: list(actionId, 1, 64) }, { signal: name });
+export const agentFile = object({ id, displayName: localized, description: sentence, ceiling: level, routing: hint, subAgents: list(subAgent, 1, 32) }, { signal: name });
 
 export const routingRule = object(
   { id, reason: sentence, all: patterns, agent: id },
@@ -112,7 +113,7 @@ export const retentionRules = record(/^[a-z][a-z0-9_.-]{0,63}$/, integer(1, 36_5
 const evalSet = object(
   { id, kind: oneOf(['routing', 'grounding', 'slot_fill', 'multi_intent']), threshold: number, description: sentence },
   {
-    /** What the previous platform reached, on the cases that ask the same as they did there. */
+    /** An earlier result on the cases that ask the same as they did then: the previous platform's, or this platform's first. The evaluation stage fails below it. */
     baseline: object({ passed: integer(0, 100_000), total: integer(1, 100_000) }),
     /** Cases that ask something else than they did there, and what was changed. The baseline does not count them. */
     changed: record(/^[a-z0-9][a-z0-9._-]{0,63}$/, sentence, 5000),

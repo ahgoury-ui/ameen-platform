@@ -1,0 +1,180 @@
+/**
+ * Slot filling from an action's `slots` alone: which are still missing, what a text says about
+ * them by the pack's hints, and how an answer to a question is read by the slot's type. A slot
+ * bound to the customer's identity is never filled here: the action gateway sets it.
+ */
+import type { ActionDef, JsonObject, JsonValue, SlotDef } from '@ameen/kernel';
+import { arabicFold } from './grounding/arabic.js';
+import { powerOf } from './grounding/number-words.js';
+import { canonicalNumber } from './grounding/numbers.js';
+import { sayings } from './messages.js';
+import type { ToolView } from './pack-view.js';
+import type { Matcher } from './patterns.js';
+import { accountIdSpans, fold, foldDigits } from './text.js';
+import type { SlotValue } from './types.js';
+import { dateFrom, dateTimeFrom, type When } from './when.js';
+
+/** The slot the runtime fills from the conversation itself (see `signals.ts`). */
+export const SIGNALS_SLOT = 'signals';
+const MAX_TEXT = 1000;
+const slotPatterns = new Map<string, RegExp | null>();
+
+/** The slots a customer can be asked for. */
+export function askable(action: ActionDef): SlotDef[] {
+  return action.slots.filter((slot) => slot.bind === undefined && slot.name !== SIGNALS_SLOT);
+}
+
+export function firstMissing(action: ActionDef, slots: Readonly<Record<string, SlotValue>>): SlotDef | undefined {
+  return askable(action).find((slot) => slot.required && slots[slot.name] === undefined);
+}
+
+function fitsPattern(pattern: string, value: string): boolean {
+  let compiled = slotPatterns.get(pattern);
+  if (compiled === undefined) {
+    try {
+      compiled = new RegExp(pattern, 'u');
+    } catch {
+      compiled = null;
+    }
+    if (slotPatterns.size > 5000) slotPatterns.clear();
+    slotPatterns.set(pattern, compiled);
+  }
+  return compiled?.test(value) ?? false;
+}
+
+const WHOLE_NUMBER = /^([-+−]?)(\d{1,3}(?:[,٬]\d{3})+|\d+)(?:[.٫](\d+))?$/u;
+
+/**
+ * A number, when the text is a number and nothing else: digits of any script, thousands in groups
+ * of three, a decimal point and a sign. "about 500", "500 or 600", "2k", "1,5" and "500 USD" are
+ * not numbers here: the question is asked again. A currency beside the figure is not dropped: an
+ * amount in another one than the question asked for is another amount.
+ */
+function numberOf(slot: SlotDef, written: string): SlotValue | undefined {
+  const match = WHOLE_NUMBER.exec(foldDigits(written).trim());
+  if (!match) return undefined;
+  const [, sign = '', whole = '', fraction] = match;
+  const negative = sign === '-' || sign === '−';
+  const canonical = canonicalNumber(`${whole}${fraction === undefined ? '' : `.${fraction}`}`);
+  if (canonical === undefined) return undefined;
+  const value = Number(canonical) * (negative ? -1 : 1);
+  if (!Number.isFinite(value) || (slot.type === 'integer' && !Number.isSafeInteger(value))) return undefined;
+  if ((slot.minimum !== undefined && value < slot.minimum) || (slot.maximum !== undefined && value > slot.maximum)) return undefined;
+  // An amount stays a decimal text, so no digit is lost on the way to the system. It is never negative.
+  if (slot.type === 'amount') return negative ? undefined : canonical;
+  // A number that the system would receive changed is not sent.
+  return String(Math.abs(value)) === canonical ? value : undefined;
+}
+
+/** One of the slot's values, named in the text as a whole word. A text that names two of them names none. */
+function enumOf(slot: SlotDef, written: string): SlotValue | undefined {
+  const said = ` ${fold(written).replace(/[_-]/g, ' ')} `;
+  const named = (slot.values ?? []).filter((value) => said.includes(` ${fold(value).replace(/[_-]/g, ' ')} `));
+  // A value that is part of a longer one that was also named ("card" in "gift card") does not count twice.
+  const longest = named.filter((value) => !named.some((other) => other !== value && fold(other).includes(fold(value))));
+  return longest.length === 1 ? longest[0] : undefined;
+}
+
+/** A written value as the slot's type takes it, or `undefined` when it does not say exactly one value of that type. */
+export function valueFor(slot: SlotDef, written: string, when: When): SlotValue | undefined {
+  const text = written.trim();
+  if (text === '') return undefined;
+  switch (slot.type) {
+    case 'number': case 'integer': case 'amount': return numberOf(slot, text);
+    case 'enum': return enumOf(slot, text);
+    case 'boolean': return sayings.yes(text) || /^true$/i.test(text) ? true : sayings.no(text) || /^false$/i.test(text) ? false : undefined;
+    case 'date': return dateFrom(text, when);
+    case 'datetime': return dateTimeFrom(text, when);
+    default: {
+      if (text.length > MAX_TEXT) return undefined;
+      if (slot.pattern === undefined || fitsPattern(slot.pattern, text)) return text;
+      // An account identifier written in groups is the same one without the spaces. Nothing else is joined: a sentence without its spaces would fit many a pattern.
+      const [id] = accountIdSpans(text);
+      const joined = id?.start === 0 && id.end === text.length ? text.replace(/ /g, '') : text;
+      return joined !== text && fitsPattern(slot.pattern, joined) ? joined : undefined;
+    }
+  }
+}
+
+/** The choice a text means: the same text, the number of the choice, or the one choice that holds every word of it. */
+export function choiceFor(options: readonly string[], written: string): string | undefined {
+  const said = fold(written);
+  const exact = options.find((option) => fold(option) === said);
+  if (exact !== undefined) return exact;
+  if (/^\d{1,2}$/.test(said) && Number(said) >= 1 && Number(said) <= options.length) return options[Number(said) - 1];
+  const words = said.split(' ').filter((word) => word !== '');
+  const holding = options.filter((option) => {
+    const optionWords = fold(option).split(' ');
+    return words.length > 0 && words.every((word) => optionWords.includes(word));
+  });
+  return holding.length === 1 ? holding[0] : undefined;
+}
+
+/** Codes of ISO 4217 in wide use, and words and signs for money, English and Arabic (as `arabicFold` spells them). Language data: it says that a word names a currency, and nothing about any of them. */
+const MONEY = String.raw`(?:\p{Sc}|(?:aed|usd|eur|gbp|sar|qar|kwd|bhd|omr|egp|jod|inr|pkr|bdt|php|lkr|npr|cny|jpy|chf|cad|aud|nzd|sgd|hkd|try|zar|rub|krw|myr|idr|thb|sek|nok|dkk|pln|mad|lbp|iqd|dollars?|bucks?|euros?|pounds?|quid|dirhams?|riyals?|rials?|dinars?|rupees?|yen|yuan|francs?|cents?|(?:بال|ال)?(?:درهما?|دراهم|دولارا?|دولارات|ريالا?|ريالات|دينارا?|دنانير|يورو|جنيها?|جنيهات|روبيه|روبيات))(?![\p{L}\p{N}]))`;
+/** Money right after a figure, or after one word that says whose: "USD", "US dollars", "US$". */
+const MONEY_AFTER = new RegExp(String.raw`^\s{0,2}(?:[\p{L}.]{1,12}\s{1,2})?${MONEY}|^\s{0,2}\p{L}{1,3}\p{Sc}`, 'iu');
+const MONEY_BEFORE = /(\p{Sc}|(?<![\p{L}\p{N}])\p{L}+)[\s:=]{0,3}$/u;
+const MONEY_WORD = new RegExp(String.raw`^${MONEY}$`, 'iu');
+
+/**
+ * Whether what a hint found for a number is one whole number of the text, with nothing beside it
+ * that makes it another value: no further digit or fraction, no minus, no magnitude, and no
+ * currency that the hint itself did not match. "500" in "500 USD", "500k", "-500" and "5000" is
+ * not taken: the question is asked.
+ */
+function wholeFigure(text: string, match: RegExpExecArray, pattern: string): boolean {
+  const before = arabicFold(text.slice(0, match.index));
+  const after = arabicFold(text.slice(match.index + match[0].length));
+  // Digits beside it, also as a group of thousands after a space ("5 000"), and a minus or a dash.
+  if (/\p{N}[.,٫٬]?$/u.test(before) || /^(?:[.,٫٬]?\p{N}|\s\p{N}{3}(?!\p{N}))/u.test(after) || /[\p{Pd}\u2212]\s?$/u.test(before)) return false;
+  const next = /^\s{0,2}(\p{L}+)/u.exec(after)?.[1]?.toLowerCase() ?? '';
+  // After 11 to 99 the Arabic word for a magnitude ends in an alif: "50 ألفا".
+  if (/^(?:k|m|b|grand)$/.test(next) || [next, next.replace(/ا$/u, '')].some((word) => powerOf(word) !== undefined)) return false;
+  const word = MONEY_BEFORE.exec(before)?.[1]?.toLowerCase() ?? '';
+  // A currency that the hint names is the action's own, however it is joined to the figure: "AED: 500".
+  return !MONEY_AFTER.test(after) && !(MONEY_WORD.test(word) && !pattern.toLowerCase().includes(word));
+}
+
+const FIGURES: ReadonlySet<string> = new Set(['number', 'integer', 'amount']);
+
+/** What the pack's hints find in a text for the slots that are still empty. The first pattern that matches gives the value. */
+export function fromHints(action: ActionDef, tool: ToolView | undefined, text: Matcher, have: Readonly<Record<string, SlotValue>>, when: When, only?: readonly string[]): Record<string, SlotValue> {
+  const found: Record<string, SlotValue> = {};
+  for (const slot of askable(action)) {
+    if (have[slot.name] !== undefined || (only && !only.includes(slot.name))) continue;
+    for (const { pattern, value } of tool?.slotHints[slot.name]?.patterns ?? []) {
+      const match = text.exec(pattern);
+      if (!match) continue;
+      if (value === undefined && FIGURES.has(slot.type) && !wholeFigure(text.text, match, pattern)) break;
+      const fitted = valueFor(slot, value ?? match[1] ?? match[0], when);
+      if (fitted !== undefined) found[slot.name] = fitted;
+      break;
+    }
+    if (found[slot.name] === undefined && slot.type === 'enum') {
+      const named = enumOf(slot, text.text);
+      if (named !== undefined) found[slot.name] = named;
+    }
+  }
+  return found;
+}
+
+/** The arguments of a request: the filled slots the action declares, and nothing else. Identity is left to the gateway. */
+export function argumentsOf(action: ActionDef, slots: Readonly<Record<string, SlotValue>>): JsonObject {
+  return Object.fromEntries(action.slots.filter((slot) => slot.bind === undefined && slots[slot.name] !== undefined).map((slot) => [slot.name, slots[slot.name] as SlotValue]));
+}
+
+/** The values at a path such as `/accounts/*​/label` in a result: the texts and numbers found there, as texts, each once. */
+export function valuesAt(result: JsonValue, path: string): string[] {
+  let found: JsonValue[] = [result];
+  for (const part of path.split('/').slice(1)) {
+    const name = part.replace(/~1/g, '/').replace(/~0/g, '~');
+    found = found.flatMap((value): JsonValue[] => {
+      if (Array.isArray(value)) return name === '*' ? [...value] : /^\d+$/.test(name) && value[Number(name)] !== undefined ? [value[Number(name)] as JsonValue] : [];
+      if (typeof value !== 'object' || value === null) return [];
+      const record = value as Readonly<Record<string, JsonValue>>;
+      return name === '*' ? Object.values(record) : Object.hasOwn(record, name) ? [record[name] as JsonValue] : [];
+    });
+  }
+  return [...new Set(found.filter((value): value is string | number => typeof value === 'string' || typeof value === 'number').map(String))].slice(0, 20);
+}

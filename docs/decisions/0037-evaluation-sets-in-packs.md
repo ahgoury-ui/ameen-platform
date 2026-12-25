@@ -4,7 +4,7 @@ Date: 2026-12-25. Work package: WP07.
 
 - A set is a JSON Lines file, `evals/<id>.jsonl`; the manifest gives its kind, its threshold and, where one exists, a baseline. Kinds: `routing`, `grounding`, `slot_fill`, `multi_intent`.
 - Loading a pack parses every case and checks that the agents, actions, slots and components it names exist. A set that names something that was renamed stops the load.
-- **No evaluation is run yet.** There is no runtime to run one on. The stage "pack evaluations" of `npm run verify` loads the packs and reads their sets, prints `NOT RUN`, and the summary lists the evaluations as skipped. WP13 replaces that with a runner.
+- **No evaluation is run yet.** There is no runtime to run one on. The stage "pack evaluations" of `npm run verify` loads the packs and reads their sets, prints `NOT RUN`, and the summary lists the evaluations as skipped. WP13 replaces that with a runner. (Since WP08 the sets are run and the stage fails below a baseline: decision 0046.)
 - **A baseline is a result on the same cases.** A case that asks something else than it did where the result comes from is listed under `changed`, with what was changed. The loader refuses a baseline whose total is not the number of cases left.
 
 The baselines come from the last full report of the old platform (21 July 2026):

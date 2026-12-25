@@ -1,5 +1,6 @@
 {
   "id": "fraud-aml",
+  "signal": "fraud",
   "displayName": { "en": "Fraud reports", "ar": "بلاغات الاحتيال" },
   "description": "Reports of fraud, and why banks make checks.",
   "ceiling": "L3",

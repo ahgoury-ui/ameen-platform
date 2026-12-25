@@ -1,4 +1,4 @@
-import type { TurnEvent, TurnRequest, TurnResponse } from '../contracts/turn.js';
+import type { TurnEvent, TurnRequest, TurnResponse, TurnTrace } from '../contracts/turn.js';
 import type { TenantScope } from '../tenant/scope.js';
 
 /**
@@ -9,4 +9,12 @@ import type { TenantScope } from '../tenant/scope.js';
 export interface TurnRunnerPort {
   run(scope: TenantScope, request: TurnRequest): Promise<TurnResponse>;
   stream(scope: TenantScope, request: TurnRequest): AsyncIterable<TurnEvent>;
+}
+
+/**
+ * How a finished turn was handled: its routes, its strategy and whether a model took part. For
+ * evaluations and operations. `undefined` when the session has no such turn, or it has not ended.
+ */
+export interface TurnTracePort {
+  trace(scope: TenantScope, sessionId: string, turnId: string): Promise<TurnTrace | undefined>;
 }

@@ -1,17 +1,22 @@
 /**
- * Checks every pack under packs/: its form, its references, its signature, and that its evaluation
- * sets can be read and name things that exist. It does NOT run the evaluations: there is no runner
- * yet, and the last line says so. Needs `packages/packs` and `packs` built (`npm run evals` does).
- * Usage: node tools/run-pack-evals.mjs [--root <dir>]
+ * Checks every pack under packs/ (its form, its references, its signature, its evaluation sets),
+ * and then runs every set against the turn engine, composed in memory with the offline model.
+ * A set fails below its threshold, and below the baseline its pack records. Where rules and
+ * patterns leave a request open, a keyword stub stands in for the model; the report counts those
+ * cases apart, and they say nothing about a real model. Needs the packages built (`npm run evals` does).
+ * Usage: node tools/run-pack-evals.mjs [--root <dir>] [--details]
  */
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { PlatformError, cryptoRegistry } from '@ameen/kernel';
+import { CLASSIFIER_STUB_LABEL, candidatesIn, chooseByOverlap, runSet, shortfallOf } from '@ameen/evals';
 import { DEVELOPMENT_KEYS, checkFiles, createPackLoader, readPackFiles } from '@ameen/packs';
 import { listFiles, rootFromArgs } from './lib/files.mjs';
+import { createRuntimeWorld } from './lib/runtime-world.mjs';
 
-const root = rootFromArgs();
+const root = rootFromArgs([], ['details']);
+const details = process.argv.includes('--details');
 
 /** @returns {string[]} directories that hold more than a description */
 function packIds() {
@@ -38,6 +43,8 @@ const ids = packIds();
 let failed = 0;
 let sets = 0;
 let cases = 0;
+/** @type {Map<string, import('@ameen/packs').EvalSet[]>} */
+const loadedSets = new Map();
 for (const id of ids) {
   try {
     const files = await readPackFiles(join(root, 'packs', id));
@@ -47,17 +54,56 @@ for (const id of ids) {
     const available = DEVELOPMENT_KEYS.filter(({ alg }) => cryptoRegistry.isAvailable(alg));
     createPackLoader({ trust: { keys: available, developmentKeys: 'accept' }, hooks }).loadFiles(files, id);
     sets += evals.length;
+    loadedSets.set(id, [...evals]);
     cases += evals.reduce((count, set) => count + set.cases.length, 0);
   } catch (error) {
     failed += 1;
     for (const line of linesOf(error)) console.error(`packs/${id}/${line}`);
   }
 }
+/**
+ * What stands in for a model in this run: the keyword stub for classification, and nothing for
+ * anything else (the built-in offline answers). @type {import('@ameen/model-gateway').MockScript}
+ */
+const stub = (call) => {
+  if (!call.output) return undefined;
+  const text = String(call.messages.findLast((message) => message.role === 'user')?.content ?? '');
+  return { text: JSON.stringify({ choice: chooseByOverlap(text, candidatesIn(call.system ?? '')) }), toolCalls: [], finish: 'stop' };
+};
+
+/** @param {string} id @param {import('@ameen/packs').EvalSet[]} sets */
+async function runPack(id, sets) {
+  const world = await createRuntimeWorld({ packsDir: join(root, 'packs'), packIds: [id], hooks, mock: stub });
+  let below = 0;
+  try {
+    const scope = world.scope(id);
+    let sessions = 0;
+    for (const set of sets) {
+      const evalSet = /** @type {import('@ameen/evals').EvalSet} */ (/** @type {unknown} */ (set));
+      const result = await runSet({ runner: world.runtime, traces: world.runtime, scope, customer: { id: 'cust-7', authLevel: 'step_up' }, locale: 'en', newSession: () => `eval-${(sessions += 1)}`, now: () => new Date(world.clock.now()).toISOString() }, evalSet);
+      const shortfall = shortfallOf(evalSet, result);
+      const baseline = set.baseline ? `, baseline ${set.baseline.passed} of ${set.baseline.total}` : ', no baseline';
+      console.log(`  ${id} ${set.id}: ${result.passed} of ${result.total}${baseline}; ${result.byRules} by rules, ${result.byModel} by the stub${result.grounding ? `; answers checked against evidence: ${result.grounding.checked}, not checked: ${result.grounding.unchecked}` : ''}${shortfall ? ` -- FAILED: ${shortfall}` : ''}`);
+      for (const one of result.results) if (!one.passed || details) console.log(`    ${one.passed ? 'pass' : 'FAIL'} ${one.id} (${one.decidedBy})${one.detail ? `: ${one.detail}` : ''}`);
+      if (shortfall) below += 1;
+    }
+  } finally {
+    await world.close();
+  }
+  return below;
+}
+
 if (failed > 0) {
   console.error(`pack evaluations: ${failed} of ${ids.length} packs do not load. After a change that is meant: npm run packs:sign`);
   process.exitCode = 1;
 } else if (ids.length === 0) {
   console.log('pack evaluations: no evaluation sets yet');
 } else {
-  console.log(`pack evaluations: ${ids.length} packs load; ${sets} evaluation sets with ${cases} cases can be read. NOT RUN: there is no evaluation runner yet`);
+  console.log(`pack evaluations: ${ids.length} packs load; ${sets} evaluation sets with ${cases} cases. Offline model; where rules leave a request open: ${CLASSIFIER_STUB_LABEL}`);
+  let below = 0;
+  for (const [id, evals] of loadedSets) below += await runPack(id, evals);
+  if (below > 0) {
+    console.error(`pack evaluations: ${below} of ${sets} sets are below their threshold or their baseline`);
+    process.exitCode = 1;
+  } else console.log(`pack evaluations: ${sets} sets ran and none is below its threshold or its baseline`);
 }

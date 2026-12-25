@@ -39,6 +39,21 @@ export interface ConfirmationSubmission {
   readonly turnId: string;
 }
 
+export interface ActionLookupQuery {
+  readonly idempotencyKey: string;
+}
+
+/**
+ * - `none`: no record under the key. The request never arrived, or its record is kept no longer.
+ * - `received`: the request arrived and nothing was carried out for it.
+ * - `awaiting_confirmation`: it waits for an answer to its confirmation; nothing was carried out.
+ * - `in_progress`: an executor was started and no outcome is on record. Whether the system acted is not known.
+ * - `settled`: the outcome as it was first returned, also when it came through a confirmation.
+ */
+export type ActionLookup =
+  | { readonly state: 'none' | 'received' | 'awaiting_confirmation' | 'in_progress' }
+  | { readonly state: 'settled'; readonly outcome: ActionOutcome };
+
 /** Every outcome names the receipt that records it. Only `executed` carries a result, already masked. */
 export type ActionOutcome =
   | { readonly status: 'executed'; readonly receiptId: string; readonly result: JsonValue }
@@ -74,6 +89,12 @@ export type ActionOutcome =
 export interface ActionGatewayPort {
   request(scope: TenantScope, request: ActionRequest): Promise<ActionOutcome>;
   confirm(scope: TenantScope, submission: ConfirmationSubmission): Promise<ActionOutcome>;
+  /**
+   * What became of the request with this idempotency key. It reads the request's record and does
+   * nothing else: it starts nothing, repeats nothing and writes no receipt. For a caller that was
+   * interrupted and must not send a write a second time to find out.
+   */
+  lookup(scope: TenantScope, query: ActionLookupQuery): Promise<ActionLookup>;
 }
 
 export interface ExecutionRequest {

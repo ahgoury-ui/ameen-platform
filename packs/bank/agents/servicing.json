@@ -27,6 +27,7 @@
   "subAgents": [
     {
       "id": "complaints-agent",
+      "signal": "complaint",
       "displayName": { "en": "Cases", "ar": "الشكاوى" },
       "routing": { "patterns": ["complaint", "ticket", "having an issue", "problem with", "raise .{0,25}(complaint|ticket)", "case status"], "weight": 3 },
       "actions": ["servicing.create_ticket", "servicing.ticket_status", "servicing.list_complaints", "servicing.request_person"]

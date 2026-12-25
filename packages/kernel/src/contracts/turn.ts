@@ -92,3 +92,44 @@ export type TurnEvent =
   | { readonly kind: 'ui'; readonly turnId: string; readonly payload: UiPayload }
   | { readonly kind: 'done'; readonly turnId: string; readonly response: TurnResponse }
   | { readonly kind: 'error'; readonly turnId: string; readonly error: PublicError };
+
+/** Where one request of a turn went and how that was decided. For evaluation and operations; it is never sent to a customer. */
+export interface TurnRouteTrace {
+  readonly agent?: string;
+  readonly subAgent?: string;
+  readonly action?: string;
+  /**
+   * `rule`: a routing rule of a pack or the tenant; `score`: weighted patterns; `model`: a model
+   * classified or planned it; `dialogue`: a running dialogue was continued; `none`: nothing was found.
+   */
+  readonly decidedBy: 'rule' | 'score' | 'model' | 'dialogue' | 'none';
+  /** The rule that held, for `rule`. */
+  readonly ruleId?: string;
+  /** 0 to 1. */
+  readonly confidence: number;
+  /** What became of the request in this turn. */
+  readonly outcome: 'answered' | 'asked' | 'confirmation' | 'queued' | 'refused' | 'failed' | 'none';
+  /** The slot that was asked for, for `asked`. */
+  readonly askedSlot?: string;
+}
+
+/** How a turn was handled. Identifiers and counts only: no text of the customer and no result. */
+export interface TurnTrace {
+  readonly turnId: string;
+  readonly status: TurnStatus;
+  readonly strategy: 'fast' | 'routed' | 'planned' | 'confirmation' | 'none';
+  readonly strategyLevel: AutonomyLevel;
+  /** One entry for each request the message held, in the order they were said. */
+  readonly routes: readonly TurnRouteTrace[];
+  /** How many times a model was called. */
+  readonly modelCalls: number;
+  /**
+   * `verified`: a model's wording passed the grounding check; `template`: the answer was built from
+   * results without a model; `fallback`: a model's wording failed the check and was not sent; `static`: an approved or fixed text.
+   */
+  readonly grounding: 'verified' | 'template' | 'fallback' | 'static';
+  /** The guard that stopped the turn or replaced its answer, when one did. */
+  readonly guard?: string;
+  /** How often the turn was taken up again after its process stopped. */
+  readonly resumed: number;
+}

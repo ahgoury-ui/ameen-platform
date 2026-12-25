@@ -16,7 +16,7 @@ const MINI = {
   'packs/mini/agents/help.json': JSON.stringify({ id: 'help', displayName: text('Help'), description: 'x', ceiling: 'L2', routing: { patterns: ['help'], weight: 1 }, subAgents: [{ id: 'hours', displayName: text('Hours'), routing: { patterns: ['open'], weight: 1 }, actions: ['help.hours'] }] }),
   'packs/mini/actions/help.json': JSON.stringify({ actions: [{ id: 'help.hours', title: text('Hours'), description: 'x', access: 'read', riskTier: 'low', minStrategyLevel: 'L0', maxAutonomy: 'L2', slots: [], confirmation: 'never', resultMasking: [], dataClassification: 'public', idempotent: true, binding: { target: { kind: 'fixture' } } }] }),
   'packs/mini/fixtures/help.json': JSON.stringify({ fixtures: { 'help.hours': { default: { open: '09:00' } } } }),
-  'packs/mini/evals/routing.jsonl': '{"id":"r-1","query":"when do you open","expect":{"agent":"help"}}\n',
+  'packs/mini/evals/routing.jsonl': '{"id":"r-1","query":"help, when do you open","expect":{"agent":"help","action":"help.hours"}}\n',
 };
 
 test('packs are signed, load, are left alone when signed again, and fail when a file is changed', async (t) => {
@@ -34,13 +34,34 @@ test('packs are signed, load, are left alone when signed again, and fail when a 
 
   const checked = await runTool('run-pack-evals.mjs', root);
   assert.equal(checked.code, 0, checked.output);
-  // Reading a set is not running it, and the output must not let anybody think so.
-  assert.match(checked.output, /1 packs load; 1 evaluation sets with 1 cases can be read\. NOT RUN/);
+  // The set is run against the turn engine, and the output says what stands in for a model.
+  assert.match(checked.output, /1 packs load; 1 evaluation sets with 1 cases\. Offline model; where rules leave a request open: keyword-overlap stub \(not a model\)/);
+  assert.match(checked.output, /mini routing: 1 of 1, no baseline; 1 by rules, 0 by the stub/);
+  assert.match(checked.output, /1 sets ran and none is below its threshold or its baseline/);
 
   writeFileSync(join(root, 'packs/mini/fixtures/help.json'), JSON.stringify({ fixtures: { 'help.hours': { default: { open: '10:00' } } } }));
   const changed = await runTool('run-pack-evals.mjs', root);
   assert.equal(changed.code, 1, changed.output);
   assert.match(changed.output, /fixtures\/help\.json was changed/);
+});
+
+test('a set whose cases the engine does not pass fails the stage: below its threshold, or below the baseline its pack records', async (t) => {
+  const elsewhere = '{"id":"r-1","query":"help, when do you open","expect":{"agent":"help","action":"help.hours"}}\n{"id":"r-2","query":"something else entirely","expect":{"agent":"help"}}\n';
+  const root = makeTree(t, { ...MINI, 'packs/mini/evals/routing.jsonl': elsewhere });
+  await runTool('sign-packs.mjs', root);
+  const below = await runTool('run-pack-evals.mjs', root);
+  assert.equal(below.code, 1, below.output);
+  assert.match(below.output, /mini routing: 1 of 2, no baseline; .* -- FAILED: 1 of 2 is below the threshold of 1/);
+  assert.match(below.output, /FAIL r-2 \(\w+\): went to/);
+  assert.match(below.output, /1 of 1 sets are below their threshold or their baseline/);
+  // With a threshold it meets, the baseline still holds it.
+  const manifest = JSON.parse(MINI['packs/mini/pack.json']) as { evals: { threshold: number; baseline?: unknown }[] };
+  manifest.evals[0] = { ...manifest.evals[0], threshold: 0.5, baseline: { passed: 2, total: 2 } } as (typeof manifest.evals)[number];
+  const held = makeTree(t, { ...MINI, 'packs/mini/evals/routing.jsonl': elsewhere, 'packs/mini/pack.json': JSON.stringify(manifest) });
+  await runTool('sign-packs.mjs', held);
+  const baseline = await runTool('run-pack-evals.mjs', held);
+  assert.equal(baseline.code, 1, baseline.output);
+  assert.match(baseline.output, /FAILED: 1 of 2 is below the baseline of 2 of 2/);
 });
 
 test('a pack that is not valid is named with its mistake, signed or not', async (t) => {

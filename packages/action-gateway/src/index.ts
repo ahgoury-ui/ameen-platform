@@ -35,6 +35,7 @@ import type { Parts } from './execute.js';
 import { createConnectorExecutor, createFixtureExecutor, createPackExecutor, stagedFrom } from './executors.js';
 import type { Outbound } from './outbound/guard.js';
 import { handleRequest } from './pipeline.js';
+import { lookupRequest } from './requests.js';
 import { createRegistry, type ApprovalKind, type Registry } from './registry.js';
 import { DEFAULT_LIMITS, type Deps, type FixtureSource, type GatewayLimits, type HookLookup, type PackHook, type StagedExecutor } from './types.js';
 
@@ -151,6 +152,7 @@ export function createActionGateway(options: ActionGatewayOptions): ActionGatewa
   return Object.freeze({
     request: (scope, request) => handleRequest(deps, parts, scope, request),
     confirm: (scope, submission) => handleConfirmation(deps, parts, scope, submission),
+    lookup: (scope, query) => lookupRequest(deps, scope, query?.idempotencyKey),
     bindings,
     connectors,
     changeKinds: Object.freeze([bindings.changeKind, connectors.changeKind]),

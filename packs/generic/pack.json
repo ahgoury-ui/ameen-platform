@@ -76,7 +76,8 @@
       "id": "routing",
       "kind": "routing",
       "threshold": 1,
-      "description": "Where plain requests to a shop go. Ported from the previous platform, which kept no result of this set."
+      "description": "Where plain requests to a shop go. Ported from the previous platform, which kept no result of this set. The baseline is the first result of this platform's turn engine (25 December 2026), by rules and patterns alone.",
+      "baseline": { "passed": 18, "total": 18 }
     }
   ]
 }

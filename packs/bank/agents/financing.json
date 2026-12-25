@@ -1,5 +1,6 @@
 {
   "id": "financing",
+  "signal": "financing",
   "displayName": { "en": "Finance", "ar": "التمويل" },
   "description": "Home, car and personal finance: products, indications and applications.",
   "ceiling": "L3",

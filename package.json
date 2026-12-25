@@ -22,7 +22,7 @@
     "test:mutation:store": "node tools/mutate-store-tenant-filters.mjs",
     "migrate": "tsc -b packages/store && node tools/migrate.mjs",
     "verify:ledger": "tsc -b packages/trust && node tools/verify-ledger.mjs",
-    "evals": "tsc -b packages/packs packs && node tools/run-pack-evals.mjs",
+    "evals": "tsc -b && node tools/run-pack-evals.mjs",
     "packs:sign": "tsc -b packages/packs && node tools/sign-packs.mjs",
     "audit:deps": "node tools/run-audit.mjs"
   },

@@ -80,7 +80,8 @@
       "id": "routing",
       "kind": "routing",
       "threshold": 1,
-      "description": "Where the requests of guests go. Ported from the previous platform, which kept no result of this set."
+      "description": "Where the requests of guests go. Ported from the previous platform, which kept no result of this set. The baseline is the first result of this platform's turn engine (25 December 2026), by rules and patterns alone.",
+      "baseline": { "passed": 21, "total": 21 }
     }
   ]
 }

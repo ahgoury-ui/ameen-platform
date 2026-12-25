@@ -1,0 +1,61 @@
+{
+  "id": "servicing",
+  "displayName": { "en": "Service", "ar": "خدمة العملاء" },
+  "description": "Cases, profile, help and zakat.",
+  "ceiling": "L3",
+  "routing": {
+    "patterns": [
+      "complaint",
+      "ticket",
+      "having an issue",
+      "problem with",
+      "\\bhelp\\b",
+      "support",
+      "zakat",
+      "nisab",
+      "gold price",
+      "silver price",
+      "national id",
+      "standing order",
+      "direct debit",
+      "profile",
+      "my (email|phone|contact|address)",
+      "update .{0,40}(contact|email|phone|address)"
+    ],
+    "weight": 3
+  },
+  "subAgents": [
+    {
+      "id": "complaints-agent",
+      "displayName": { "en": "Cases", "ar": "الشكاوى" },
+      "routing": { "patterns": ["complaint", "ticket", "having an issue", "problem with", "raise .{0,40}(complaint|ticket)", "case status"], "weight": 3 },
+      "actions": ["servicing.create_ticket", "servicing.ticket_status", "servicing.list_complaints", "servicing.request_person"]
+    },
+    {
+      "id": "zakat-agent",
+      "displayName": { "en": "Zakat", "ar": "الزكاة" },
+      "routing": { "patterns": ["zakat", "nisab", "calculate .{0,40}zakat", "how much zakat", "gold price", "silver price"], "weight": 3 },
+      "actions": ["servicing.calc_zakat", "servicing.nisab_lookup"]
+    },
+    {
+      "id": "profile-agent",
+      "displayName": { "en": "Profile and help", "ar": "الملف والمساعدة" },
+      "routing": {
+        "patterns": [
+          "profile",
+          "my (email|phone|contact|address)",
+          "update .{0,40}(contact|email|phone|address)",
+          "\\bhelp\\b",
+          "support",
+          "how do i",
+          "national id",
+          "standing order",
+          "direct debit",
+          "can i pay"
+        ],
+        "weight": 3
+      },
+      "actions": ["servicing.get_profile", "servicing.update_contact", "servicing.get_help", "servicing.next_best_action"]
+    }
+  ]
+}

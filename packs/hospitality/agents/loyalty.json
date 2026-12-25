@@ -1,0 +1,21 @@
+{
+  "id": "loyalty",
+  "displayName": { "en": "Loyalty programme", "ar": "برنامج الولاء" },
+  "description": "Points, levels and rewards.",
+  "ceiling": "L3",
+  "routing": { "patterns": ["points?", "loyalty", "reward", "tier", "member", "redeem", "gold", "platinum", "status match"], "weight": 3 },
+  "subAgents": [
+    {
+      "id": "points-agent",
+      "displayName": { "en": "Points and levels", "ar": "النقاط والمستويات" },
+      "routing": { "patterns": ["points? balance", "how many points", "my points", "tier", "benefit", "member", "gold", "platinum"], "weight": 3 },
+      "actions": ["loyalty.get_points_balance", "loyalty.explain_tiers"]
+    },
+    {
+      "id": "redemption-agent",
+      "displayName": { "en": "Rewards", "ar": "المكافآت" },
+      "routing": { "patterns": ["redeem", "use my points", "spend .{0,40}points", "free night"], "weight": 3 },
+      "actions": ["loyalty.redeem_points"]
+    }
+  ]
+}

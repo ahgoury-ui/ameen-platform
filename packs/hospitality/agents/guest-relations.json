@@ -1,0 +1,59 @@
+{
+  "id": "guest-relations",
+  "displayName": { "en": "Guest relations", "ar": "علاقات الضيوف" },
+  "description": "Complaints, feedback, lost property and handover to staff.",
+  "ceiling": "L3",
+  "routing": {
+    "patterns": [
+      "complain",
+      "complaint",
+      "unhappy",
+      "disappoint",
+      "terrible",
+      "awful",
+      "noise",
+      "noisy",
+      "dirty",
+      "rude",
+      "feedback",
+      "review",
+      "lost",
+      "left .{0,40}(in|behind)",
+      "manager",
+      "speak to (someone|a person|a human)",
+      "human"
+    ],
+    "weight": 3
+  },
+  "subAgents": [
+    {
+      "id": "complaints-agent",
+      "displayName": { "en": "Complaints", "ar": "الشكاوى" },
+      "routing": {
+        "patterns": [
+          "complain",
+          "complaint",
+          "unhappy",
+          "disappoint",
+          "terrible",
+          "awful",
+          "noise",
+          "noisy",
+          "dirty",
+          "rude",
+          "manager",
+          "speak to (someone|a person|a human)",
+          "human"
+        ],
+        "weight": 3
+      },
+      "actions": ["guest-relations.log_complaint", "guest-relations.request_duty_manager"]
+    },
+    {
+      "id": "feedback-agent",
+      "displayName": { "en": "Feedback and lost property", "ar": "الملاحظات والمفقودات" },
+      "routing": { "patterns": ["feedback", "review", "compliment", "thank", "lost", "left .{0,40}(in|behind)", "forgot", "found"], "weight": 3 },
+      "actions": ["guest-relations.submit_feedback", "guest-relations.report_lost_property"]
+    }
+  ]
+}

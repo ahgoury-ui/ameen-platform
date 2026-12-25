@@ -1,0 +1,64 @@
+{
+  "id": "sharia-knowledge",
+  "displayName": { "en": "Islamic finance and branches", "ar": "التمويل الإسلامي والفروع" },
+  "description": "General information about Islamic finance, and where branches are.",
+  "ceiling": "L2",
+  "routing": {
+    "patterns": [
+      "riba",
+      "halal",
+      "haram",
+      "sharia",
+      "shariah",
+      "fatwa",
+      "islamic",
+      "\\bruling\\b",
+      "compliant",
+      "permissible",
+      "\\bbranch\\b",
+      "\\batm\\b",
+      "prayer",
+      "mudaraba",
+      "mudarba",
+      "murabaha",
+      "wakala",
+      "what is .{0,40}account"
+    ],
+    "weight": 3
+  },
+  "subAgents": [
+    {
+      "id": "rulings-agent",
+      "displayName": { "en": "General questions", "ar": "أسئلة عامة" },
+      "routing": { "patterns": ["riba", "halal", "haram", "\\bruling\\b", "fatwa", "permissible", "is .{0,40} (allowed|permitted|halal|haram)", "sharia"], "weight": 3 },
+      "actions": ["sharia-knowledge.search_rulings", "sharia-knowledge.get_fatwa"]
+    },
+    {
+      "id": "product-compliance-agent",
+      "displayName": { "en": "Product structures", "ar": "هياكل المنتجات" },
+      "routing": {
+        "patterns": [
+          "compliant",
+          "compliance",
+          "is .{0,15} (product|account|card|finance) .{0,15}(halal|sharia|compliant)",
+          "islamic product",
+          "sharia compliant",
+          "list .{0,40}islamic",
+          "mudaraba",
+          "mudarba",
+          "murabaha",
+          "wakala",
+          "what is .{0,40} (account|product|finance|financing)"
+        ],
+        "weight": 4
+      },
+      "actions": ["sharia-knowledge.check_compliance", "sharia-knowledge.list_islamic_products"]
+    },
+    {
+      "id": "branch-info-agent",
+      "displayName": { "en": "Branches", "ar": "الفروع" },
+      "routing": { "patterns": ["\\bbranches?\\b", "\\batms?\\b", "nearest", "location", "opening hours", "ramadan", "prayer", "working hours", "friday", "open on"], "weight": 3 },
+      "actions": ["sharia-knowledge.find_branch", "sharia-knowledge.find_atm", "sharia-knowledge.prayer_aware_hours"]
+    }
+  ]
+}

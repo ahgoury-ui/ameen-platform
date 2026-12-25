@@ -1,0 +1,178 @@
+{
+  "actions": [
+    {
+      "id": "sharia-knowledge.search_rulings",
+      "title": { "en": "General Sharia questions", "ar": "أسئلة شرعية عامة" },
+      "description": "General information from approved texts. Personal or new questions are referred to a specialist. Never a ruling.",
+      "access": "read",
+      "riskTier": "low",
+      "minStrategyLevel": "L0",
+      "maxAutonomy": "L3",
+      "slots": [
+        {
+          "name": "question",
+          "type": "string",
+          "required": true,
+          "description": "The question as the customer put it.",
+          "prompt": { "en": "What would you like to know?", "ar": "ما الذي تود معرفته؟" }
+        }
+      ],
+      "confirmation": "never",
+      "resultMasking": [],
+      "dataClassification": "public",
+      "idempotent": true,
+      "routing": { "patterns": ["riba", "is .{0,40} (halal|haram|permissible|allowed)", "\\bruling\\b", "halal", "haram", "permissible"], "weight": 4 },
+      "binding": { "target": { "kind": "pack", "ref": "guidance" } },
+      "ui": { "component": "info_card", "version": 1 }
+    },
+    {
+      "id": "sharia-knowledge.get_fatwa",
+      "title": { "en": "Ask a Sharia specialist", "ar": "اسأل مختصاً شرعياً" },
+      "description": "Refers a personal question to a specialist. The assistant gives no opinions of its own.",
+      "access": "read",
+      "riskTier": "low",
+      "minStrategyLevel": "L0",
+      "maxAutonomy": "L3",
+      "slots": [
+        {
+          "name": "question",
+          "type": "string",
+          "required": false,
+          "description": "The question as the customer put it.",
+          "prompt": { "en": "What would you like to know?", "ar": "ما الذي تود معرفته؟" }
+        }
+      ],
+      "confirmation": "never",
+      "resultMasking": [],
+      "dataClassification": "public",
+      "idempotent": true,
+      "routing": { "patterns": ["fatwa", "sharia board", "scholar ruling", "official ruling"], "weight": 4 },
+      "binding": { "target": { "kind": "pack", "ref": "specialist-referral" } },
+      "ui": { "component": "info_card", "version": 1 }
+    },
+    {
+      "id": "sharia-knowledge.check_compliance",
+      "title": { "en": "Structure of a product", "ar": "هيكل المنتج" },
+      "description": "How a product of the bank is structured, and the products a customer holds when they are named. Information, not an opinion.",
+      "access": "read",
+      "riskTier": "low",
+      "minStrategyLevel": "L0",
+      "maxAutonomy": "L3",
+      "slots": [
+        {
+          "name": "product",
+          "type": "string",
+          "required": true,
+          "description": "The product, in the words of the customer.",
+          "prompt": { "en": "Which product is it about?", "ar": "ما المنتج المقصود؟" }
+        },
+        { "name": "holdings", "type": "string", "required": false, "description": "Labels of products the customer holds, separated by commas." }
+      ],
+      "confirmation": "never",
+      "resultMasking": [],
+      "dataClassification": "public",
+      "idempotent": true,
+      "routing": {
+        "patterns": ["is .{0,15} (product|account|card|finance) .{0,15}(halal|sharia|compliant)", "sharia compliant", "compliance of", "is .{0,40} compliant"],
+        "weight": 4
+      },
+      "binding": { "target": { "kind": "pack", "ref": "product-structure" } },
+      "ui": { "component": "info_card", "version": 1 },
+      "plainFields": ["name"]
+    },
+    {
+      "id": "sharia-knowledge.list_islamic_products",
+      "title": { "en": "Islamic products explained", "ar": "شرح المنتجات الإسلامية" },
+      "description": "The structures the bank uses and what each word means.",
+      "access": "read",
+      "riskTier": "low",
+      "minStrategyLevel": "L0",
+      "maxAutonomy": "L3",
+      "slots": [],
+      "confirmation": "never",
+      "resultMasking": [],
+      "dataClassification": "public",
+      "idempotent": true,
+      "routing": {
+        "patterns": [
+          "islamic product",
+          "sharia .{0,40}(product|account|financ)",
+          "list .{0,40}islamic",
+          "islamic banking product",
+          "what islamic .{0,40}(account|product)",
+          "mudaraba",
+          "mudarba",
+          "murabaha",
+          "ijara",
+          "wakala",
+          "what is mudar",
+          "what is .{0,40}mudaraba",
+          "what is murabaha",
+          "what is ijara",
+          "what is wakala",
+          "what is sharia financ",
+          "explain murabaha",
+          "explain ijara"
+        ],
+        "weight": 5
+      },
+      "binding": { "target": { "kind": "pack", "ref": "product-structures" } },
+      "ui": { "component": "info_card", "version": 1 },
+      "plainFields": ["name"]
+    },
+    {
+      "id": "sharia-knowledge.find_branch",
+      "title": { "en": "Find a branch", "ar": "البحث عن فرع" },
+      "description": "Branches near a place.",
+      "access": "read",
+      "riskTier": "low",
+      "minStrategyLevel": "L0",
+      "maxAutonomy": "L3",
+      "slots": [{ "name": "place", "type": "string", "required": false, "description": "Where.", "prompt": { "en": "Near which place?", "ar": "بالقرب من أي مكان؟" } }],
+      "confirmation": "never",
+      "resultMasking": [],
+      "dataClassification": "public",
+      "idempotent": true,
+      "routing": { "patterns": ["\\bbranch\\b", "nearest branch", "branch in", "find .{0,40}branch", "where .{0,40}branch"], "weight": 4 },
+      "binding": { "target": { "kind": "fixture" } },
+      "ui": { "component": "info_card", "version": 1 },
+      "plainFields": ["branch", "place"],
+      "slotHints": { "place": { "patterns": [{ "pattern": "\\bin ([\\p{L}][\\p{L} ]{1,40})$" }] } }
+    },
+    {
+      "id": "sharia-knowledge.find_atm",
+      "title": { "en": "Find a cash machine", "ar": "البحث عن صراف آلي" },
+      "description": "Cash machines near a place.",
+      "access": "read",
+      "riskTier": "low",
+      "minStrategyLevel": "L0",
+      "maxAutonomy": "L3",
+      "slots": [{ "name": "place", "type": "string", "required": false, "description": "Where.", "prompt": { "en": "Near which place?", "ar": "بالقرب من أي مكان؟" } }],
+      "confirmation": "never",
+      "resultMasking": [],
+      "dataClassification": "public",
+      "idempotent": true,
+      "routing": { "patterns": ["\\batm\\b", "nearest atm", "cash machine", "find .{0,40}atm", "where .{0,40}atm"], "weight": 4 },
+      "binding": { "target": { "kind": "fixture" } },
+      "ui": { "component": "info_card", "version": 1 },
+      "plainFields": ["place"]
+    },
+    {
+      "id": "sharia-knowledge.prayer_aware_hours",
+      "title": { "en": "Branch hours", "ar": "مواعيد الفروع" },
+      "description": "Branch hours, with Friday and Ramadan.",
+      "access": "read",
+      "riskTier": "low",
+      "minStrategyLevel": "L0",
+      "maxAutonomy": "L3",
+      "slots": [],
+      "confirmation": "never",
+      "resultMasking": [],
+      "dataClassification": "public",
+      "idempotent": true,
+      "routing": { "patterns": ["opening hours", "working hours", "prayer", "branch hours", "ramadan", "when .{0,40}(open|close)"], "weight": 5 },
+      "binding": { "target": { "kind": "fixture" } },
+      "ui": { "component": "info_card", "version": 1 }
+    }
+  ]
+}

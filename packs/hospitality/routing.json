@@ -1,0 +1,137 @@
+{
+  "rules": [
+    {
+      "id": "person",
+      "reason": "A member of staff was asked for. Nothing comes before that.",
+      "all": ["\\b(speak|talk) (to|with) (someone|somebody|a person|a human|staff|a manager|the manager|the duty manager)\\b"],
+      "agent": "guest-relations",
+      "subAgent": "complaints-agent",
+      "action": "guest-relations.request_duty_manager",
+      "locked": true
+    },
+    {
+      "id": "person-ar",
+      "reason": "A member of staff was asked for, in Arabic.",
+      "all": ["(التحدث|اتكلم|أتكلم|التكلم) (مع|إلى) (موظف|شخص|المدير|مدير)"],
+      "agent": "guest-relations",
+      "subAgent": "complaints-agent",
+      "action": "guest-relations.request_duty_manager",
+      "locked": true
+    },
+    {
+      "id": "complaint",
+      "reason": "A complaint is a complaint, whatever it is about.",
+      "all": ["\\bcomplain(t|ts)?\\b"],
+      "agent": "guest-relations",
+      "subAgent": "complaints-agent",
+      "action": "guest-relations.log_complaint"
+    },
+    {
+      "id": "left-behind",
+      "reason": "Something left in the hotel.",
+      "all": ["\\b(left|forgot|lost)\\b", "\\b(my|a|an)\\b"],
+      "agent": "guest-relations",
+      "subAgent": "feedback-agent",
+      "action": "guest-relations.report_lost_property",
+      "none": ["how many", "nights left", "points"]
+    },
+    {
+      "id": "fault",
+      "reason": "Something in the room does not work.",
+      "all": ["\\b(not working|does ?n.?t work|broken|leak(s|ing)?)\\b"],
+      "agent": "guest-services",
+      "subAgent": "maintenance-agent",
+      "action": "guest-services.report_fault"
+    },
+    {
+      "id": "wifi",
+      "reason": "The network of the hotel.",
+      "all": ["\\bwi-?fi\\b"],
+      "agent": "guest-services",
+      "subAgent": "maintenance-agent",
+      "action": "guest-services.wifi_help",
+      "none": ["not working", "broken"]
+    },
+    {
+      "id": "redeem",
+      "reason": "Points are used, not a room booked.",
+      "all": ["\\bredeem\\b|\\buse my points\\b"],
+      "agent": "loyalty",
+      "subAgent": "redemption-agent",
+      "action": "loyalty.redeem_points"
+    },
+    {
+      "id": "charge",
+      "reason": "Why something is on the bill.",
+      "all": ["\\bwhy\\b", "\\bcharge(d|s)?\\b"],
+      "agent": "billing",
+      "subAgent": "folio-agent",
+      "action": "billing.explain_charge"
+    },
+    {
+      "id": "airport",
+      "reason": "A car to or from the airport.",
+      "all": ["\\b(airport|taxi)\\b"],
+      "agent": "guest-services",
+      "subAgent": "concierge-agent",
+      "action": "guest-services.book_airport_transfer"
+    },
+    {
+      "id": "table",
+      "reason": "A table is booked in a restaurant and not as a room.",
+      "all": ["\\b(book|reserve)\\b", "\\btable\\b"],
+      "agent": "dining",
+      "subAgent": "order-agent",
+      "action": "dining.reserve_table"
+    },
+    {
+      "id": "room-service",
+      "reason": "Food to the room.",
+      "all": ["\\broom service\\b"],
+      "agent": "dining",
+      "subAgent": "order-agent",
+      "action": "dining.order_room_service"
+    },
+    {
+      "id": "cancel-booking",
+      "reason": "A booking is cancelled.",
+      "all": ["\\bcancel\\b", "\\b(booking|reservation|stay)\\b"],
+      "agent": "reservations",
+      "subAgent": "booking-agent",
+      "action": "reservations.cancel_booking",
+      "none": ["policy", "terms", "can i cancel"]
+    },
+    {
+      "id": "facility-hours",
+      "reason": "The hours of a facility, not of a restaurant.",
+      "all": ["\\b(pool|gym|spa|beach|kids? club)\\b"],
+      "agent": "hotel-knowledge",
+      "subAgent": "facilities-agent",
+      "action": "hotel-knowledge.get_facilities"
+    },
+    {
+      "id": "pets",
+      "reason": "Whether something is allowed.",
+      "all": ["\\b(allowed|permitted|policy|policies|smoking|pets?)\\b"],
+      "agent": "hotel-knowledge",
+      "subAgent": "policies-agent",
+      "action": "hotel-knowledge.get_policies"
+    },
+    {
+      "id": "diet",
+      "reason": "What a guest may eat.",
+      "all": ["\\b(halal|vegan|vegetarian|gluten|allerg(y|ies|ic|en|ens)|kosher)\\b"],
+      "agent": "dining",
+      "subAgent": "menu-agent",
+      "action": "dining.dietary_info"
+    },
+    {
+      "id": "check-times",
+      "reason": "When to arrive and to leave.",
+      "all": ["\\bwhat time\\b|\\bwhen\\b", "\\bcheck[- ]?(in|out)\\b"],
+      "agent": "reservations",
+      "subAgent": "stay-info-agent",
+      "action": "reservations.checkin_checkout_times"
+    }
+  ]
+}

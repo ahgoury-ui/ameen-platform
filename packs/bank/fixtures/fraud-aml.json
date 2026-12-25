@@ -1,0 +1,6 @@
+{
+  "fixtures": {
+    "fraud-aml.report_suspicious_activity": { "default": { "status": "done", "reference": "FR-1001", "queue": "fraud" } },
+    "fraud-aml.aml_policy_inquiry": { "default": { "about": "Banks check who their customers are and where money comes from. The bank asks for an identity document and proof of address and income." } }
+  }
+}

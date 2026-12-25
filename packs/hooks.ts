@@ -4,5 +4,6 @@
  * never imported, so data cannot bring in code that is not listed. Decision 0036.
  */
 import type { HookModules } from '@ameen/packs';
+import { HOOKS as bank } from './bank/hooks/index.js';
 
-export const PACK_HOOKS: HookModules = Object.freeze({});
+export const PACK_HOOKS: HookModules = Object.freeze({ bank });

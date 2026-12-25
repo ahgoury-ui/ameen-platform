@@ -1,0 +1,33 @@
+{
+  "id": "shop-system",
+  "displayName": { "en": "Shop system", "ar": "نظام المتجر" },
+  "kind": "rest",
+  "description": "A starting point for connecting a shop system over HTTP. Paths are examples; a tenant changes them to its own and has the bindings approved.",
+  "operations": {
+    "listOrders": { "method": "GET", "path": "/customers/{customerId}/orders" },
+    "getInvoice": { "method": "GET", "path": "/customers/{customerId}/orders/{order}/invoice" },
+    "cancelOrder": { "method": "POST", "path": "/customers/{customerId}/orders/{order}/cancel" },
+    "openReturn": { "method": "POST", "path": "/customers/{customerId}/orders/{order}/returns" }
+  },
+  "bindings": [
+    { "actionId": "orders.track_order", "operation": "listOrders", "argumentMapping": [{ "to": "/path/customerId", "from": "/customerId" }], "resultMapping": [] },
+    {
+      "actionId": "orders.get_invoice",
+      "operation": "getInvoice",
+      "argumentMapping": [{ "to": "/path/customerId", "from": "/customerId" }, { "to": "/path/order", "from": "/order" }],
+      "resultMapping": []
+    },
+    {
+      "actionId": "orders.cancel_order",
+      "operation": "cancelOrder",
+      "argumentMapping": [{ "to": "/path/customerId", "from": "/customerId" }, { "to": "/path/order", "from": "/order" }],
+      "resultMapping": []
+    },
+    {
+      "actionId": "orders.request_return",
+      "operation": "openReturn",
+      "argumentMapping": [{ "to": "/path/customerId", "from": "/customerId" }, { "to": "/path/order", "from": "/order" }, { "to": "/body/reason", "from": "/reason" }],
+      "resultMapping": []
+    }
+  ]
+}

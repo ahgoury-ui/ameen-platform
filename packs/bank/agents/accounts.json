@@ -1,0 +1,74 @@
+{
+  "id": "accounts",
+  "displayName": { "en": "Accounts", "ar": "الحسابات" },
+  "description": "Balances, movements, spending and statements.",
+  "ceiling": "L2",
+  "routing": {
+    "patterns": [
+      "balance",
+      "balnce",
+      "account",
+      "e-statement",
+      "monthly statement",
+      "account statement",
+      "download statement",
+      "download.{0,40}statement",
+      "transaction",
+      "\\biban\\b",
+      "how much money",
+      "my money",
+      "payment history",
+      "debits?",
+      "spent",
+      "spend",
+      "spending",
+      "last \\d{1,9}",
+      "رصيد",
+      "حساب"
+    ],
+    "weight": 3
+  },
+  "subAgents": [
+    {
+      "id": "balance-agent",
+      "displayName": { "en": "Balances", "ar": "الأرصدة" },
+      "routing": {
+        "patterns": ["balance", "balnce", "how much money", "available balance", "my money", "account summary", "account detail", "\\biban\\b", "money do i have"],
+        "weight": 3
+      },
+      "actions": ["accounts.get_balance", "accounts.get_account_summary", "accounts.get_account_details", "accounts.get_iban"]
+    },
+    {
+      "id": "transactions-agent",
+      "displayName": { "en": "Movements", "ar": "الحركات" },
+      "routing": {
+        "patterns": [
+          "transaction",
+          "transactions",
+          "last \\d{1,9}",
+          "recent",
+          "spent",
+          "spend",
+          "spending",
+          "expense",
+          "search.{0,40}(payment|transaction)",
+          "history",
+          "payment history",
+          "debits?",
+          "top .{0,40}transaction"
+        ],
+        "weight": 4
+      },
+      "actions": ["accounts.list_transactions", "accounts.search_transactions", "accounts.get_spending_summary"]
+    },
+    {
+      "id": "statements-agent",
+      "displayName": { "en": "Statements", "ar": "كشوف الحساب" },
+      "routing": {
+        "patterns": ["e-statement", "e statement", "monthly statement", "account statement", "download.{0,40}statement", "download statement", "my statement", "bank statement"],
+        "weight": 3
+      },
+      "actions": ["accounts.get_statement"]
+    }
+  ]
+}

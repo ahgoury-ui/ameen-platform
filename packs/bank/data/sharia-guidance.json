@@ -1,0 +1,46 @@
+{
+  "note": "Short general texts written for this demonstration. They quote nobody and are no rulings. A tenant replaces them with texts its own Sharia board approved.",
+  "disclaimer": {
+    "en": "Demonstration content for general information. It is not a ruling, and no scholar or authority has reviewed it.",
+    "ar": "محتوى تجريبي للمعلومات العامة. ليس فتوى، ولم يراجعه أي عالم أو جهة."
+  },
+  "referral": {
+    "en": "This needs a specialist. I can open a case so that the Sharia team of the bank answers you.",
+    "ar": "يحتاج هذا السؤال إلى مختص. يمكنني فتح طلب ليجيبك الفريق الشرعي في البنك."
+  },
+  "referWhen": [
+    "\\b(fatwa|personal ruling|rule for me|am i sinful)\\b",
+    "\\b(crypto|nft|binary option|leverage)\\b",
+    "\\b(divorce|inheritance|medical)\\b",
+    "\\bfor me\\b",
+    "\\bmy (case|situation)\\b",
+    "فتوى|ميراث|طلاق"
+  ],
+  "structureNote": { "en": "This is how the bank describes the product. For an opinion on it, ask for a specialist.", "ar": "هكذا يصف البنك المنتج. للحصول على رأي بشأنه يمكنك طلب مختص." },
+  "topics": [
+    {
+      "id": "interest",
+      "match": ["\\b(riba|interest)\\b", "ربا|فائدة"],
+      "text": {
+        "en": "Riba, usually translated as interest, is widely described as haram in Islamic finance. That is why Islamic products are built on sale, lease or partnership instead.",
+        "ar": "يوصف الربا على نطاق واسع بأنه محرم في التمويل الإسلامي، ولذلك تقوم المنتجات الإسلامية على البيع أو الإجارة أو المشاركة."
+      }
+    },
+    {
+      "id": "transfers",
+      "match": ["\\btransfers?\\b", "تحويل"],
+      "text": {
+        "en": "A transfer moves money from one account to another. General texts discuss the fee for the service apart from interest on a debt.",
+        "ar": "ينقل التحويل المال من حساب إلى آخر، وتتناول النصوص العامة رسم الخدمة بمعزل عن الفائدة على الدين."
+      }
+    },
+    {
+      "id": "zakat",
+      "match": ["\\bzakat\\b", "زكاة"],
+      "text": {
+        "en": "Zakat is commonly worked out as a fortieth of wealth above a threshold that was held for a lunar year. Details differ, and a specialist can help.",
+        "ar": "تُحسب الزكاة عادة بربع العشر من المال الذي بلغ النصاب وحال عليه الحول. تختلف التفاصيل ويمكن لمختص أن يساعدك."
+      }
+    }
+  ]
+}

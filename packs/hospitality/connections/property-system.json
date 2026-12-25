@@ -1,0 +1,46 @@
+{
+  "id": "property-system",
+  "displayName": { "en": "Property system", "ar": "نظام إدارة الفندق" },
+  "kind": "rest",
+  "description": "A starting point for connecting a property management system over HTTP. Paths are examples; a tenant changes them to its own and has the bindings approved.",
+  "operations": {
+    "getFolio": { "method": "GET", "path": "/guests/{customerId}/folio" },
+    "listStays": { "method": "GET", "path": "/guests/{customerId}/reservations" },
+    "createBooking": { "method": "POST", "path": "/guests/{customerId}/reservations" },
+    "cancelBooking": { "method": "DELETE", "path": "/guests/{customerId}/reservations/{booking}" },
+    "searchRooms": { "method": "GET", "path": "/availability" }
+  },
+  "bindings": [
+    { "actionId": "billing.get_folio", "operation": "getFolio", "argumentMapping": [{ "to": "/path/customerId", "from": "/customerId" }], "resultMapping": [] },
+    {
+      "actionId": "reservations.list_my_stays",
+      "operation": "listStays",
+      "argumentMapping": [{ "to": "/path/customerId", "from": "/customerId" }],
+      "resultMapping": []
+    },
+    {
+      "actionId": "reservations.create_booking",
+      "operation": "createBooking",
+      "argumentMapping": [
+        { "to": "/path/customerId", "from": "/customerId" },
+        { "to": "/body/roomType", "from": "/roomType" },
+        { "to": "/body/arriveOn", "from": "/arriveOn" },
+        { "to": "/body/nights", "from": "/nights" },
+        { "to": "/body/guests", "from": "/guests" }
+      ],
+      "resultMapping": []
+    },
+    {
+      "actionId": "reservations.cancel_booking",
+      "operation": "cancelBooking",
+      "argumentMapping": [{ "to": "/path/customerId", "from": "/customerId" }, { "to": "/path/booking", "from": "/booking" }],
+      "resultMapping": []
+    },
+    {
+      "actionId": "reservations.check_availability",
+      "operation": "searchRooms",
+      "argumentMapping": [{ "to": "/query/arriveOn", "from": "/arriveOn" }, { "to": "/query/nights", "from": "/nights" }, { "to": "/query/guests", "from": "/guests" }],
+      "resultMapping": []
+    }
+  ]
+}

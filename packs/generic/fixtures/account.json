@@ -1,0 +1,9 @@
+{
+  "fixtures": {
+    "account.get_profile": { "default": { "fullName": "Noor Sample", "phone": "+00 000 000 417", "email": "noor.sample@mail.example", "loyaltyPoints": 320, "memberSince": "2024-03-01" } },
+    "account.update_contact_details": { "default": { "status": "updated", "reference": "CH-1001" } },
+    "account.reset_login": { "default": { "status": "sent", "note": "A link was sent to the address on file. It is valid for 30 minutes." } },
+    "account.close_account": { "default": { "status": "closing", "effectiveOn": "2027-01-31", "reference": "CL-1001" } },
+    "account.raise_data_request": { "default": { "status": "open", "reference": "DR-1001" } }
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "fixtures": {
+    "loyalty.get_points_balance": { "default": { "membershipNumber": "DR-000-417", "points": 18400, "level": "silver" } },
+    "loyalty.explain_tiers": {
+      "default": {
+        "levels": [{ "level": "silver", "from": 0, "benefits": ["Late checkout when free"] }, { "level": "gold", "from": 25000, "benefits": ["Breakfast", "Late checkout"] }]
+      }
+    },
+    "loyalty.redeem_points": { "default": { "status": "redeemed", "pointsUsed": 15000, "reference": "RW-1001" } }
+  }
+}

@@ -18,7 +18,10 @@ const CACHE_ENTRIES = 256;
 
 export interface RegistryOptions {
   readonly packs: readonly LoadedPack[];
-  /** The ids of the packs the tenant has installed (`Tenant.packIds`), in order. */
+  /**
+   * The ids of the packs the tenant has installed (`Tenant.packIds`), in order. Asked inside the
+   * tenant's own flow, so read them from its context (`currentTenant()`), not in the platform scope.
+   */
   readonly installed: (scope: TenantScope) => Promise<readonly string[]>;
   readonly overlays?: Pick<Overlays, 'active'>;
   readonly crypto?: CryptoRegistry;

@@ -1,0 +1,72 @@
+{
+  "id": "account",
+  "displayName": { "en": "My account", "ar": "حسابي" },
+  "description": "Details, access and data rights of the customer.",
+  "ceiling": "L3",
+  "routing": {
+    "patterns": [
+      "my account",
+      "profile",
+      "my details",
+      "update (my )?(phone|email|number|details)",
+      "change (my )?(phone|email|number)",
+      "password",
+      "login",
+      "sign in",
+      "close (my )?account",
+      "delete (my )?(account|data)",
+      "my data",
+      "loyalty",
+      "points"
+    ],
+    "weight": 3
+  },
+  "subAgents": [
+    {
+      "id": "profile-agent",
+      "displayName": { "en": "Profile", "ar": "الملف الشخصي" },
+      "routing": {
+        "patterns": [
+          "my (account )?details",
+          "account details",
+          "my profile",
+          "my information",
+          "show my account",
+          "loyalty",
+          "points",
+          "update (my )?(phone|email|number|details|contact)",
+          "change (my )?(phone|email|number|contact)",
+          "new (phone|number|email)"
+        ],
+        "weight": 3
+      },
+      "actions": ["account.get_profile", "account.update_contact_details"]
+    },
+    {
+      "id": "access-agent",
+      "displayName": { "en": "Access and data rights", "ar": "الدخول وحقوق البيانات" },
+      "routing": {
+        "patterns": [
+          "password",
+          "login",
+          "log in",
+          "sign in",
+          "locked out",
+          "cannot access",
+          "close (my )?account",
+          "delete (my )?account",
+          "deactivate",
+          "my data",
+          "delete (my )?data",
+          "erase",
+          "copy of my data",
+          "what data do you (have|hold)",
+          "privacy rights",
+          "data protection"
+        ],
+        "weight": 3
+      },
+      "actions": ["account.reset_login", "account.close_account", "account.raise_data_request"]
+    }
+  ]
+}

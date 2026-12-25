@@ -1,0 +1,53 @@
+{
+  "id": "guest-services",
+  "displayName": { "en": "Guest services", "ar": "خدمات الضيوف" },
+  "description": "Requests during a stay: housekeeping, maintenance, concierge.",
+  "ceiling": "L3",
+  "routing": {
+    "patterns": [
+      "towel",
+      "pillow",
+      "housekeep",
+      "clean",
+      "amenit",
+      "toiletr",
+      "broken",
+      "not working",
+      "fix",
+      "maintenance",
+      "air ?con",
+      "wifi",
+      "concierge",
+      "taxi",
+      "transfer",
+      "airport",
+      "wake[- ]?up",
+      "laundry",
+      "iron"
+    ],
+    "weight": 3
+  },
+  "subAgents": [
+    {
+      "id": "housekeeping-agent",
+      "displayName": { "en": "Housekeeping", "ar": "التدبير الفندقي" },
+      "routing": { "patterns": ["towel", "pillow", "blanket", "housekeep", "clean my room", "make up .{0,40}room", "toiletr", "amenit", "laundry", "iron"], "weight": 3 },
+      "actions": ["guest-services.request_amenity", "guest-services.request_housekeeping"]
+    },
+    {
+      "id": "maintenance-agent",
+      "displayName": { "en": "Maintenance", "ar": "الصيانة" },
+      "routing": {
+        "patterns": ["broken", "not working", "doesn'?t work", "fix", "maintenance", "leak", "air ?con", "a/c", "wifi", "wi-fi", "internet", "tv", "remote"],
+        "weight": 3
+      },
+      "actions": ["guest-services.report_fault", "guest-services.wifi_help"]
+    },
+    {
+      "id": "concierge-agent",
+      "displayName": { "en": "Concierge", "ar": "الكونسيرج" },
+      "routing": { "patterns": ["concierge", "taxi", "transfer", "airport", "pick ?up", "wake[- ]?up", "recommend", "things to do", "nearby", "tour", "attraction"], "weight": 3 },
+      "actions": ["guest-services.book_airport_transfer", "guest-services.set_wakeup_call", "guest-services.local_recommendations"]
+    }
+  ]
+}

@@ -1,0 +1,41 @@
+{
+  "actions": [
+    {
+      "id": "fraud-aml.report_suspicious_activity",
+      "title": { "en": "Report something suspicious", "ar": "الإبلاغ عن نشاط مريب" },
+      "description": "Records a report for the fraud team.",
+      "access": "write",
+      "riskTier": "high",
+      "minStrategyLevel": "L3",
+      "maxAutonomy": "L3",
+      "slots": [
+        { "name": "customerId", "type": "string", "required": true, "description": "The authenticated customer. Set by the gateway.", "bind": "customer.id" },
+        { "name": "details", "type": "string", "required": true, "description": "What was noticed.", "prompt": { "en": "What did you notice?", "ar": "ما الذي لاحظته؟" } }
+      ],
+      "confirmation": "always",
+      "resultMasking": [],
+      "dataClassification": "personal",
+      "idempotent": false,
+      "routing": { "patterns": ["report .{0,40}fraud", "suspicious (activity|transaction)", "financial crime", "i think .{0,40}fraud"], "weight": 5 },
+      "binding": { "target": { "kind": "fixture" }, "approval": { "state": "approved" } },
+      "ui": { "component": "fraud_report_card", "version": 1 }
+    },
+    {
+      "id": "fraud-aml.aml_policy_inquiry",
+      "title": { "en": "Why the bank asks for papers", "ar": "لماذا يطلب البنك مستندات" },
+      "description": "General information about checks that banks make.",
+      "access": "read",
+      "riskTier": "low",
+      "minStrategyLevel": "L0",
+      "maxAutonomy": "L3",
+      "slots": [],
+      "confirmation": "never",
+      "resultMasking": [],
+      "dataClassification": "public",
+      "idempotent": true,
+      "routing": { "patterns": ["\\baml\\b", "anti[- ]money laundering", "sanctions? (policy|screening)", "kyc requirement"], "weight": 4 },
+      "binding": { "target": { "kind": "fixture" } },
+      "ui": { "component": "info_card", "version": 1 }
+    }
+  ]
+}

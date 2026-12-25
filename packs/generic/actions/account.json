@@ -1,0 +1,132 @@
+{
+  "actions": [
+    {
+      "id": "account.get_profile",
+      "title": { "en": "My details", "ar": "بياناتي" },
+      "description": "Shows the details the shop holds for the customer, and the loyalty points.",
+      "access": "read",
+      "riskTier": "low",
+      "minStrategyLevel": "L1",
+      "maxAutonomy": "L3",
+      "slots": [{ "name": "customerId", "type": "string", "required": true, "description": "The authenticated customer. Set by the gateway.", "bind": "customer.id" }],
+      "confirmation": "never",
+      "resultMasking": [{ "path": "/phone", "strategy": "partial", "keepLast": 3 }, { "path": "/email", "strategy": "partial", "keepLast": 8 }],
+      "dataClassification": "personal",
+      "idempotent": true,
+      "routing": { "patterns": ["my (account )?details", "account details", "my profile", "my information", "show my account", "loyalty", "points"], "weight": 4 },
+      "binding": { "target": { "kind": "fixture" } },
+      "ui": { "component": "info_card", "version": 1 },
+      "personalFields": ["fullName"]
+    },
+    {
+      "id": "account.update_contact_details",
+      "title": { "en": "Update contact details", "ar": "تحديث بيانات التواصل" },
+      "description": "Changes the phone number or the email address of the customer.",
+      "access": "write",
+      "riskTier": "high",
+      "minStrategyLevel": "L3",
+      "maxAutonomy": "L3",
+      "slots": [
+        { "name": "customerId", "type": "string", "required": true, "description": "The authenticated customer. Set by the gateway.", "bind": "customer.id" },
+        {
+          "name": "field",
+          "type": "enum",
+          "required": true,
+          "description": "What changes.",
+          "prompt": { "en": "What would you like to change: phone or email?", "ar": "ما الذي ترغب في تغييره: الهاتف أم البريد الإلكتروني؟" },
+          "values": ["phone", "email"]
+        },
+        {
+          "name": "newValue",
+          "type": "string",
+          "required": true,
+          "description": "The new phone number or email address.",
+          "prompt": { "en": "What is the new value?", "ar": "ما القيمة الجديدة؟" },
+          "classification": "personal"
+        }
+      ],
+      "confirmation": "always",
+      "resultMasking": [],
+      "dataClassification": "personal",
+      "idempotent": false,
+      "routing": { "patterns": ["update (my )?(phone|email|number|details|contact)", "change (my )?(phone|email|number|contact)", "new (phone|number|email)"], "weight": 4 },
+      "binding": { "target": { "kind": "fixture" }, "approval": { "state": "approved" } },
+      "ui": { "component": "confirmation", "version": 1 },
+      "personalFields": ["newValue"],
+      "slotHints": { "field": { "patterns": [{ "pattern": "phone|mobile|number", "value": "phone" }, { "pattern": "e-?mail", "value": "email" }] } }
+    },
+    {
+      "id": "account.reset_login",
+      "title": { "en": "Login help", "ar": "المساعدة في تسجيل الدخول" },
+      "description": "Sends a link to set a new password to the address on file. Never shows or takes a password.",
+      "access": "write",
+      "riskTier": "low",
+      "minStrategyLevel": "L3",
+      "maxAutonomy": "L3",
+      "slots": [{ "name": "customerId", "type": "string", "required": true, "description": "The authenticated customer. Set by the gateway.", "bind": "customer.id" }],
+      "confirmation": "policy",
+      "resultMasking": [],
+      "dataClassification": "personal",
+      "idempotent": false,
+      "routing": { "patterns": ["password", "login", "log in", "sign in", "locked out", "cannot access"], "weight": 4 },
+      "binding": { "target": { "kind": "fixture" }, "approval": { "state": "approved" } },
+      "ui": { "component": "confirmation", "version": 1 }
+    },
+    {
+      "id": "account.close_account",
+      "title": { "en": "Close account", "ar": "إغلاق الحساب" },
+      "description": "Closes the customer account after open orders are finished.",
+      "access": "write",
+      "riskTier": "high",
+      "minStrategyLevel": "L3",
+      "maxAutonomy": "L3",
+      "slots": [
+        { "name": "customerId", "type": "string", "required": true, "description": "The authenticated customer. Set by the gateway.", "bind": "customer.id" },
+        { "name": "reason", "type": "string", "required": false, "description": "Why, if the customer says." }
+      ],
+      "confirmation": "always",
+      "resultMasking": [],
+      "dataClassification": "personal",
+      "idempotent": false,
+      "routing": { "patterns": ["close (my )?account", "delete (my )?account", "deactivate"], "weight": 4 },
+      "binding": { "target": { "kind": "fixture" }, "approval": { "state": "approved" } },
+      "ui": { "component": "confirmation", "version": 1 }
+    },
+    {
+      "id": "account.raise_data_request",
+      "title": { "en": "Request about my data", "ar": "طلب بشأن بياناتي" },
+      "description": "Opens a request for access to, correction or erasure of the data of the customer. Staff answer it within the time the law sets.",
+      "access": "write",
+      "riskTier": "medium",
+      "minStrategyLevel": "L3",
+      "maxAutonomy": "L3",
+      "slots": [
+        { "name": "customerId", "type": "string", "required": true, "description": "The authenticated customer. Set by the gateway.", "bind": "customer.id" },
+        {
+          "name": "kind",
+          "type": "enum",
+          "required": true,
+          "description": "What is asked.",
+          "prompt": { "en": "Would you like a copy, a correction or erasure of your data?", "ar": "هل ترغب في نسخة من بياناتك أم تصحيحها أم محوها؟" },
+          "values": ["access", "correction", "erasure"]
+        }
+      ],
+      "confirmation": "always",
+      "resultMasking": [],
+      "dataClassification": "personal",
+      "idempotent": false,
+      "routing": { "patterns": ["my data", "delete (my )?data", "erase", "copy of my data", "what data do you (have|hold)", "privacy rights", "data protection"], "weight": 4 },
+      "binding": { "target": { "kind": "fixture" }, "approval": { "state": "approved" } },
+      "ui": { "component": "confirmation", "version": 1 },
+      "slotHints": {
+        "kind": {
+          "patterns": [
+            { "pattern": "delete|erase", "value": "erasure" },
+            { "pattern": "correct|wrong", "value": "correction" },
+            { "pattern": "copy|what data|access", "value": "access" }
+          ]
+        }
+      }
+    }
+  ]
+}

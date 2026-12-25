@@ -1,0 +1,18 @@
+{"id":"gen-001","query":"what time do you open on friday","expect":{"agent":"business-info","subAgent":"hours-location-agent","action":"business-info.get_opening_hours"},"tags":["generic"]}
+{"id":"gen-002","query":"where are you located","expect":{"agent":"business-info","subAgent":"hours-location-agent","action":"business-info.get_location"},"tags":["generic"]}
+{"id":"gen-003","query":"how can i contact you by phone","expect":{"agent":"business-info","subAgent":"about-agent","action":"business-info.get_contact"},"tags":["generic"]}
+{"id":"gen-004","query":"tell me about your company","expect":{"agent":"business-info","subAgent":"about-agent","action":"business-info.get_about"},"tags":["generic"]}
+{"id":"gen-005","query":"where is my order","expect":{"agent":"orders","subAgent":"order-status-agent","action":"orders.track_order"},"tags":["generic"]}
+{"id":"gen-006","query":"can i get the invoice for my order","expect":{"agent":"orders","subAgent":"order-status-agent","action":"orders.get_invoice"},"tags":["generic"]}
+{"id":"gen-007","query":"cancel my order please","expect":{"agent":"orders","subAgent":"order-changes-agent","action":"orders.cancel_order"},"tags":["generic"]}
+{"id":"gen-008","query":"i need to change the delivery address","expect":{"agent":"orders","subAgent":"order-changes-agent","action":"orders.change_delivery_address"},"tags":["generic"]}
+{"id":"gen-009","query":"reschedule my appointment to another day","expect":{"agent":"orders","subAgent":"order-changes-agent","action":"orders.reschedule_booking"},"tags":["generic"]}
+{"id":"gen-010","query":"i want to return this item and get a refund","expect":{"agent":"orders","subAgent":"order-changes-agent","action":"orders.request_return"},"tags":["generic"]}
+{"id":"gen-011","query":"i have a complaint, the item arrived damaged","expect":{"agent":"support","subAgent":"complaints-agent","action":"support.log_complaint"},"tags":["generic"]}
+{"id":"gen-012","query":"i want to speak to a human","expect":{"agent":"support","subAgent":"complaints-agent","action":"support.request_human_agent"},"tags":["generic"]}
+{"id":"gen-013","query":"i have some feedback about the service","expect":{"agent":"support","subAgent":"feedback-agent","action":"support.submit_feedback"},"tags":["generic"]}
+{"id":"gen-014","query":"show my account details","expect":{"agent":"account","subAgent":"profile-agent","action":"account.get_profile"},"tags":["generic"]}
+{"id":"gen-015","query":"update my phone number","expect":{"agent":"account","subAgent":"profile-agent","action":"account.update_contact_details"},"tags":["generic"]}
+{"id":"gen-016","query":"i forgot my password","expect":{"agent":"account","subAgent":"access-agent","action":"account.reset_login"},"tags":["generic"]}
+{"id":"gen-017","query":"close my account","expect":{"agent":"account","subAgent":"access-agent","action":"account.close_account"},"tags":["generic"]}
+{"id":"gen-018","query":"what data do you hold about me","expect":{"agent":"account","subAgent":"access-agent","action":"account.raise_data_request"},"tags":["generic"]}

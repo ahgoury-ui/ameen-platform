@@ -1,0 +1,26 @@
+{
+  "id": "lost-card",
+  "title": { "en": "Lost card", "ar": "بطاقة مفقودة" },
+  "description": "Blocks a lost card and offers a person at once when that fails.",
+  "start": "which",
+  "patterns": ["\\b(lost|stolen) (my )?card\\b"],
+  "steps": [
+    {
+      "id": "which",
+      "kind": "collect",
+      "slots": [
+        {
+          "name": "card",
+          "type": "string",
+          "required": true,
+          "description": "The card by its label or last four digits.",
+          "prompt": { "en": "Which card?", "ar": "أي بطاقة؟" }
+        }
+      ],
+      "next": "block"
+    },
+    { "id": "block", "kind": "action", "action": "cards.report_lost", "arguments": { "card": { "from": "/which/card" } }, "next": "done", "onFailure": "person" },
+    { "id": "done", "kind": "end", "text": { "en": "The card is blocked and another is on its way.", "ar": "تم إيقاف البطاقة وستصلك بطاقة بديلة." } },
+    { "id": "person", "kind": "handoff", "queue": "card-security", "text": { "en": "I will hand this to a colleague now.", "ar": "سأحوّلك الآن إلى أحد الزملاء." } }
+  ]
+}

@@ -1,0 +1,91 @@
+{
+  "actions": [
+    {
+      "id": "onboarding.start_application",
+      "title": { "en": "Open an account", "ar": "فتح حساب" },
+      "description": "Starts an application for an account.",
+      "access": "write",
+      "riskTier": "low",
+      "minStrategyLevel": "L3",
+      "maxAutonomy": "L3",
+      "slots": [{ "name": "customerId", "type": "string", "required": true, "description": "The authenticated customer. Set by the gateway.", "bind": "customer.id" }],
+      "confirmation": "policy",
+      "resultMasking": [],
+      "dataClassification": "personal",
+      "idempotent": false,
+      "routing": { "patterns": ["start application", "open an account", "begin onboarding", "new account"], "weight": 5 },
+      "binding": { "target": { "kind": "fixture" }, "approval": { "state": "approved" } },
+      "ui": { "component": "onboarding_progress", "version": 1 }
+    },
+    {
+      "id": "onboarding.upload_document",
+      "title": { "en": "Add a document", "ar": "إضافة مستند" },
+      "description": "Opens the safe upload for one document. The document is not sent in the conversation.",
+      "access": "write",
+      "riskTier": "low",
+      "minStrategyLevel": "L3",
+      "maxAutonomy": "L3",
+      "slots": [
+        { "name": "customerId", "type": "string", "required": true, "description": "The authenticated customer. Set by the gateway.", "bind": "customer.id" },
+        {
+          "name": "document",
+          "type": "enum",
+          "required": true,
+          "description": "Which document.",
+          "prompt": { "en": "Which document: identity, income or address?", "ar": "أي مستند: الهوية أم الدخل أم العنوان؟" },
+          "values": ["identity", "income", "address"]
+        }
+      ],
+      "confirmation": "policy",
+      "resultMasking": [],
+      "dataClassification": "personal",
+      "idempotent": false,
+      "routing": { "patterns": ["upload", "national id", "salary certificate", "document"], "weight": 4 },
+      "binding": { "target": { "kind": "fixture" }, "approval": { "state": "approved" } },
+      "ui": { "component": "onboarding_progress", "version": 1 },
+      "slotHints": {
+        "document": {
+          "patterns": [
+            { "pattern": "salary|income", "value": "income" },
+            { "pattern": "address", "value": "address" },
+            { "pattern": "\\bid\\b|identity|passport", "value": "identity" }
+          ]
+        }
+      }
+    },
+    {
+      "id": "onboarding.submit_application",
+      "title": { "en": "Send the application", "ar": "إرسال الطلب" },
+      "description": "Sends the application to the bank for review.",
+      "access": "write",
+      "riskTier": "high",
+      "minStrategyLevel": "L3",
+      "maxAutonomy": "L3",
+      "slots": [{ "name": "customerId", "type": "string", "required": true, "description": "The authenticated customer. Set by the gateway.", "bind": "customer.id" }],
+      "confirmation": "always",
+      "resultMasking": [],
+      "dataClassification": "personal",
+      "idempotent": false,
+      "routing": { "patterns": ["submit application", "submit for review", "finish onboarding"], "weight": 5 },
+      "binding": { "target": { "kind": "fixture" }, "approval": { "state": "approved" } },
+      "ui": { "component": "onboarding_progress", "version": 1 }
+    },
+    {
+      "id": "onboarding.check_status",
+      "title": { "en": "State of my application", "ar": "حالة الطلب" },
+      "description": "How far an application for an account is.",
+      "access": "read",
+      "riskTier": "low",
+      "minStrategyLevel": "L1",
+      "maxAutonomy": "L3",
+      "slots": [{ "name": "customerId", "type": "string", "required": true, "description": "The authenticated customer. Set by the gateway.", "bind": "customer.id" }],
+      "confirmation": "never",
+      "resultMasking": [],
+      "dataClassification": "personal",
+      "idempotent": true,
+      "routing": { "patterns": ["application status", "onboarding status", "is my application", "review status"], "weight": 5 },
+      "binding": { "target": { "kind": "fixture" } },
+      "ui": { "component": "onboarding_progress", "version": 1 }
+    }
+  ]
+}

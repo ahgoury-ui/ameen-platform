@@ -1,0 +1,45 @@
+{
+  "id": "reservations",
+  "displayName": { "en": "Reservations", "ar": "الحجوزات" },
+  "description": "Free rooms, prices, bookings and changes to them.",
+  "ceiling": "L3",
+  "routing": {
+    "patterns": ["\\bbook(ing)?\\b", "reserv", "availab", "\\broom(s)?\\b", "check[- ]?in", "check[- ]?out", "cancel", "nights?", "\\brate(s)?\\b", "suite", "my stay"],
+    "weight": 3
+  },
+  "subAgents": [
+    {
+      "id": "availability-agent",
+      "displayName": { "en": "Rooms and prices", "ar": "الغرف والأسعار" },
+      "routing": {
+        "patterns": ["availab", "do you have .{0,40}room", "any rooms?", "how much (is|for) .{0,40}(room|night|suite)", "rate", "price", "room types?", "suite"],
+        "weight": 3
+      },
+      "actions": ["reservations.check_availability", "reservations.quote_rate", "reservations.list_room_types"]
+    },
+    {
+      "id": "booking-agent",
+      "displayName": { "en": "Booking", "ar": "الحجز" },
+      "routing": { "patterns": ["\\bbook\\b", "make .{0,40}reserv", "reserve", "change .{0,40}(booking|reservation|dates?)", "extend .{0,40}stay", "cancel"], "weight": 3 },
+      "actions": ["reservations.create_booking", "reservations.modify_booking", "reservations.cancel_booking"]
+    },
+    {
+      "id": "stay-info-agent",
+      "displayName": { "en": "My stay", "ar": "إقامتي" },
+      "routing": {
+        "patterns": [
+          "my (booking|reservation|stay)",
+          "upcoming",
+          "confirmation (number|code)",
+          "when (can|do) i check",
+          "check[- ]?in time",
+          "what time .{0,40}check[- ]?(in|out)",
+          "check[- ]?(in|out) (is|at|from|until|by)",
+          "check[- ]?out time"
+        ],
+        "weight": 3
+      },
+      "actions": ["reservations.get_booking", "reservations.list_my_stays", "reservations.checkin_checkout_times"]
+    }
+  ]
+}

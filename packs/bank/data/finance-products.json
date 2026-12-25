@@ -1,0 +1,55 @@
+{
+  "note": "Invented products and figures. None is taken from an institution.",
+  "currency": "AED",
+  "incomeShare": 0.5,
+  "disclaimer": {
+    "en": "An indication from invented demonstration figures. The bank decides about every application.",
+    "ar": "تقدير يستند إلى أرقام تجريبية مختلقة. البنك هو من يقرر بشأن كل طلب."
+  },
+  "products": [
+    {
+      "code": "DEMO_AUTO",
+      "kind": "auto",
+      "name": "Demo Auto Finance",
+      "structure": "Murabaha: the bank buys the car and sells it on at a stated price",
+      "ratePct": 4.6,
+      "usedRatePct": 5.4,
+      "maxAmount": { "citizen": 900000, "resident": 700000 },
+      "maxYears": 4,
+      "minIncome": 6000,
+      "downPaymentPct": 15,
+      "documents": ["Identity document", "Proof of income", "Quotation of the dealer"],
+      "highlights": ["Fixed instalment", "New and used cars"],
+      "match": ["\\b(car|auto|vehicle|suv)\\b", "سيارة"]
+    },
+    {
+      "code": "DEMO_HOME",
+      "kind": "home",
+      "name": "Demo Home Finance",
+      "structure": "Ijara: the bank buys the home and leases it until it is paid",
+      "ratePct": 5.25,
+      "maxAmount": { "citizen": 3500000, "resident": 2800000 },
+      "maxYears": 20,
+      "minIncome": 12000,
+      "downPaymentPct": 25,
+      "documents": ["Identity document", "Proof of income", "Papers of the property"],
+      "highlights": ["Up to 20 years", "Early settlement possible"],
+      "match": ["\\b(home|house|villa|apartment|flat|property|mortgage|ijara)\\b", "منزل|بيت|عقار"]
+    },
+    {
+      "code": "DEMO_PERSONAL",
+      "kind": "personal",
+      "name": "Demo Personal Finance",
+      "structure": "Goods Murabaha: the bank sells goods at a stated price, paid over time",
+      "ratePct": 7.2,
+      "maxAmount": { "citizen": 600000, "resident": 350000 },
+      "maxYears": 3,
+      "minIncome": 4500,
+      "downPaymentPct": 0,
+      "documents": ["Identity document", "Proof of income"],
+      "highlights": ["No down payment"],
+      "match": ["\\b(personal|cash|goods|wedding|education)\\b", "شخصي"]
+    }
+  ],
+  "vehicles": [{ "label": "Demo Roadster", "match": ["\\bdemo roadster\\b"], "price": 300000 }, { "label": "Family SUV", "match": ["\\bfamily (suv|car)\\b"], "price": 120000 }]
+}

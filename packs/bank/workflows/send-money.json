@@ -1,0 +1,50 @@
+{
+  "id": "send-money",
+  "title": { "en": "Send money", "ar": "إرسال الأموال" },
+  "description": "Asks who, how much and from where, sends the money after confirmation, and hands over to staff when that fails.",
+  "start": "ask",
+  "patterns": ["^(please )?(send|transfer) money( please)?$"],
+  "steps": [
+    {
+      "id": "ask",
+      "kind": "collect",
+      "slots": [
+        {
+          "name": "beneficiary",
+          "type": "string",
+          "required": true,
+          "description": "Who receives the money, as saved by the customer.",
+          "prompt": { "en": "Who should receive the money?", "ar": "لمن تريد إرسال المبلغ؟" },
+          "classification": "personal"
+        },
+        {
+          "name": "amount",
+          "type": "amount",
+          "required": true,
+          "description": "How much, in AED.",
+          "prompt": { "en": "How much, in AED?", "ar": "ما المبلغ بالدرهم؟" },
+          "minimum": 1,
+          "classification": "financial"
+        },
+        {
+          "name": "sourceAccount",
+          "type": "string",
+          "required": true,
+          "description": "The account the money is taken from.",
+          "prompt": { "en": "From which account?", "ar": "من أي حساب؟" }
+        }
+      ],
+      "next": "send"
+    },
+    {
+      "id": "send",
+      "kind": "action",
+      "action": "payments.domestic_transfer",
+      "arguments": { "beneficiary": { "from": "/ask/beneficiary" }, "amount": { "from": "/ask/amount" }, "sourceAccount": { "from": "/ask/sourceAccount" } },
+      "next": "done",
+      "onFailure": "person"
+    },
+    { "id": "done", "kind": "end", "text": { "en": "The money was sent.", "ar": "تم إرسال المبلغ." } },
+    { "id": "person", "kind": "handoff", "queue": "payments", "text": { "en": "I will hand this to a colleague.", "ar": "سأحوّل طلبك إلى أحد الزملاء." } }
+  ]
+}

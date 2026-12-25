@@ -1,0 +1,57 @@
+{
+  "id": "support",
+  "displayName": { "en": "Customer support", "ar": "دعم العملاء" },
+  "description": "Complaints, feedback and handover to staff.",
+  "ceiling": "L3",
+  "routing": {
+    "patterns": [
+      "complain",
+      "complaint",
+      "unhappy",
+      "problem",
+      "issue",
+      "not working",
+      "broken",
+      "damaged",
+      "late",
+      "feedback",
+      "speak to (someone|a person|a human|an agent)",
+      "human",
+      "manager",
+      "help"
+    ],
+    "weight": 3
+  },
+  "subAgents": [
+    {
+      "id": "complaints-agent",
+      "displayName": { "en": "Complaints and handover", "ar": "الشكاوى والتحويل" },
+      "routing": {
+        "patterns": [
+          "complain",
+          "complaint",
+          "unhappy",
+          "damaged",
+          "broken",
+          "late",
+          "not acceptable",
+          "problem",
+          "issue",
+          "speak to (someone|a person|a human|an agent)",
+          "human",
+          "real person",
+          "manager",
+          "agent"
+        ],
+        "weight": 3
+      },
+      "actions": ["support.log_complaint", "support.request_human_agent"]
+    },
+    {
+      "id": "feedback-agent",
+      "displayName": { "en": "Feedback", "ar": "الملاحظات" },
+      "routing": { "patterns": ["feedback", "suggest", "review", "compliment", "thank"], "weight": 3 },
+      "actions": ["support.submit_feedback"]
+    }
+  ]
+}

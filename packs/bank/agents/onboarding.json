@@ -1,0 +1,15 @@
+{
+  "id": "onboarding",
+  "displayName": { "en": "New customers", "ar": "العملاء الجدد" },
+  "description": "Opening an account, step by step.",
+  "ceiling": "L3",
+  "routing": { "patterns": ["\\bonboard", "open an account", "open a new account", "account opening", "new account", "start application", "national id", "kyc"], "weight": 4 },
+  "subAgents": [
+    {
+      "id": "onboarding-journey-agent",
+      "displayName": { "en": "Opening an account", "ar": "فتح حساب" },
+      "routing": { "patterns": ["\\bonboard", "open an account", "start application", "upload", "submit application", "application status", "kyc"], "weight": 4 },
+      "actions": ["onboarding.start_application", "onboarding.upload_document", "onboarding.submit_application", "onboarding.check_status"]
+    }
+  ]
+}

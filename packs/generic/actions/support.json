@@ -1,0 +1,67 @@
+{
+  "actions": [
+    {
+      "id": "support.log_complaint",
+      "title": { "en": "Log a complaint", "ar": "تسجيل شكوى" },
+      "description": "Records a complaint for staff, who answer within two working days.",
+      "access": "write",
+      "riskTier": "medium",
+      "minStrategyLevel": "L3",
+      "maxAutonomy": "L3",
+      "slots": [
+        { "name": "customerId", "type": "string", "required": true, "description": "The authenticated customer. Set by the gateway.", "bind": "customer.id" },
+        { "name": "details", "type": "string", "required": true, "description": "What went wrong.", "prompt": { "en": "What went wrong?", "ar": "ما الذي حدث؟" } }
+      ],
+      "confirmation": "always",
+      "resultMasking": [],
+      "dataClassification": "personal",
+      "idempotent": false,
+      "routing": { "patterns": ["complain", "complaint", "unhappy", "damaged", "broken", "late", "not acceptable", "problem", "issue"], "weight": 4 },
+      "binding": { "target": { "kind": "fixture" }, "approval": { "state": "approved" } },
+      "ui": { "component": "confirmation", "version": 1 }
+    },
+    {
+      "id": "support.request_human_agent",
+      "title": { "en": "Speak to a person", "ar": "التحدث مع موظف" },
+      "description": "Hands the conversation to staff.",
+      "access": "write",
+      "riskTier": "low",
+      "minStrategyLevel": "L3",
+      "maxAutonomy": "L3",
+      "slots": [{ "name": "customerId", "type": "string", "required": true, "description": "The authenticated customer. Set by the gateway.", "bind": "customer.id" }],
+      "confirmation": "policy",
+      "resultMasking": [],
+      "dataClassification": "personal",
+      "idempotent": false,
+      "routing": { "patterns": ["speak to (someone|a person|a human|an agent)", "human", "real person", "manager", "agent"], "weight": 4 },
+      "binding": { "target": { "kind": "fixture" }, "approval": { "state": "approved" } },
+      "ui": { "component": "confirmation", "version": 1 }
+    },
+    {
+      "id": "support.submit_feedback",
+      "title": { "en": "Give feedback", "ar": "إرسال ملاحظات" },
+      "description": "Records feedback about the service.",
+      "access": "write",
+      "riskTier": "low",
+      "minStrategyLevel": "L3",
+      "maxAutonomy": "L3",
+      "slots": [
+        { "name": "customerId", "type": "string", "required": true, "description": "The authenticated customer. Set by the gateway.", "bind": "customer.id" },
+        {
+          "name": "comment",
+          "type": "string",
+          "required": true,
+          "description": "The feedback.",
+          "prompt": { "en": "What would you like to tell us?", "ar": "ما الذي تود إخبارنا به؟" }
+        }
+      ],
+      "confirmation": "policy",
+      "resultMasking": [],
+      "dataClassification": "personal",
+      "idempotent": false,
+      "routing": { "patterns": ["feedback", "suggest", "review", "compliment", "thank"], "weight": 4 },
+      "binding": { "target": { "kind": "fixture" }, "approval": { "state": "approved" } },
+      "ui": { "component": "confirmation", "version": 1 }
+    }
+  ]
+}

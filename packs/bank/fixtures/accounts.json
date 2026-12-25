@@ -1,0 +1,62 @@
+{
+  "fixtures": {
+    "accounts.get_balance": {
+      "default": {
+        "currency": "AED",
+        "accounts": [
+          { "label": "Everyday Current", "accountNumber": "000000001234", "available": 18250.4 },
+          { "label": "Goal Savings", "accountNumber": "000000005678", "available": 64000 }
+        ]
+      },
+      "cases": [
+        {
+          "when": { "account": "Everyday Current" },
+          "result": { "currency": "AED", "accounts": [{ "label": "Everyday Current", "accountNumber": "000000001234", "available": 18250.4 }] }
+        },
+        {
+          "when": { "account": "Goal Savings" },
+          "result": { "currency": "AED", "accounts": [{ "label": "Goal Savings", "accountNumber": "000000005678", "available": 64000 }] }
+        }
+      ]
+    },
+    "accounts.get_account_summary": {
+      "default": {
+        "currency": "AED",
+        "available": 82250.4,
+        "accounts": [{ "label": "Everyday Current", "available": 18250.4 }, { "label": "Goal Savings", "available": 64000 }],
+        "cards": 2,
+        "finances": 1
+      }
+    },
+    "accounts.get_account_details": { "default": { "label": "Everyday Current", "accountNumber": "000000001234", "branch": "Harbour Square", "openedOn": "2021-04-11", "state": "active" } },
+    "accounts.get_iban": { "default": { "label": "Everyday Current", "iban": "XD00000000000000001234", "whereInFull": "In the app, under Accounts, Share details" } },
+    "accounts.list_transactions": {
+      "default": {
+        "currency": "AED",
+        "transactions": [
+          { "on": "2026-12-23", "merchant": "Demo Market", "amount": -212.3 },
+          { "on": "2026-12-22", "merchant": "Demo Water", "amount": -340 },
+          { "on": "2026-12-20", "merchant": "Salary", "amount": 14000 },
+          { "on": "2026-12-19", "merchant": "Sample Cafe", "amount": -38 },
+          { "on": "2026-12-18", "merchant": "Demo Grocer", "amount": -154.75 }
+        ]
+      }
+    },
+    "accounts.search_transactions": {
+      "default": {
+        "currency": "AED",
+        "transactions": [{ "on": "2026-12-23", "merchant": "Demo Market", "amount": -212.3 }, { "on": "2026-12-09", "merchant": "Demo Market", "amount": -98.1 }],
+        "total": -310.4
+      }
+    },
+    "accounts.get_spending_summary": {
+      "default": {
+        "currency": "AED",
+        "month": "2026-12",
+        "total": 4310,
+        "categories": [{ "category": "Groceries", "amount": 1420 }, { "category": "Bills", "amount": 990 }, { "category": "Transport", "amount": 610 }]
+      }
+    },
+    "accounts.get_statement": { "default": { "month": "2026-11", "state": "ready", "whereToGet": "In the app, under Accounts, Statements" } }
+  }
+}

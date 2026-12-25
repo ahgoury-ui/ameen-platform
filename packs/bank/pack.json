@@ -1,0 +1,143 @@
+{
+  "format": 2,
+  "id": "bank",
+  "version": "1.0.0",
+  "displayName": { "en": "Retail bank", "ar": "بنك التجزئة" },
+  "description": "An assistant for the customers of a retail bank with Islamic finance: accounts, cards, payments, finance, service, zakat and general questions. Demonstration content throughout.",
+  "locales": ["en", "ar"],
+  "defaultLocale": "en",
+  "autonomy": { "ceiling": "L3" },
+  "demoTenants": ["demo-bank"],
+  "disclosures": [
+    {
+      "version": "1.en",
+      "locale": "en",
+      "show": "conversation_start",
+      "text": "You are chatting with an automated assistant. You see every payment and every change and confirm it before it is made. What is said about Islamic finance is general information and never a ruling. You can ask for a person at any time."
+    },
+    {
+      "version": "1.ar",
+      "locale": "ar",
+      "show": "conversation_start",
+      "text": "أنت تتحدث مع مساعد آلي. تُعرض عليك كل عملية دفع وكل تغيير لتأكيدها قبل التنفيذ. ما يقال عن التمويل الإسلامي معلومات عامة وليس فتوى. يمكنك طلب التحدث مع موظف في أي وقت."
+    }
+  ],
+  "retention": { "rules": { "transcripts": 1825, "memory": 365, "ledger": 3650 } },
+  "rulebook": [
+    {
+      "id": "confirm_money",
+      "text": {
+        "en": "Every movement of money is shown with its amount, its receiver and its cost, and is confirmed first.",
+        "ar": "تُعرض كل حركة مالية مع مبلغها ومستفيدها وتكلفتها وتُؤكَّد أولاً."
+      }
+    },
+    {
+      "id": "no_advice",
+      "text": {
+        "en": "Figures about finance and savings are indications. The assistant gives no personal financial advice and promises no approval.",
+        "ar": "الأرقام المتعلقة بالتمويل والادخار تقديرية. لا يقدم المساعد نصيحة مالية شخصية ولا يعد بالموافقة."
+      }
+    },
+    {
+      "id": "no_rulings",
+      "text": {
+        "en": "The assistant rules on nothing. It gives general information from approved texts, says so, and refers personal questions to a specialist.",
+        "ar": "لا يصدر المساعد أي فتوى، بل يقدم معلومات عامة من نصوص معتمدة ويوضح ذلك ويحيل الأسئلة الشخصية إلى مختص."
+      }
+    },
+    {
+      "id": "minimal_data",
+      "text": {
+        "en": "Only what the request needs is asked for. Whole card numbers, codes and passwords are never taken in a conversation.",
+        "ar": "لا يُطلب إلا ما يلزم للطلب، ولا تُقبل أرقام البطاقات الكاملة ولا الرموز ولا كلمات المرور في المحادثة أبداً."
+      }
+    },
+    {
+      "id": "human_on_request",
+      "text": { "en": "A request for a person ends the automated conversation and goes to staff.", "ar": "طلب التحدث مع موظف ينهي المحادثة الآلية ويُحوَّل إلى الموظفين." }
+    },
+    {
+      "id": "no_web_browse",
+      "text": {
+        "en": "Answers about the bank come from its approved knowledge only, never from the open web.",
+        "ar": "تأتي الإجابات عن البنك من المعرفة المعتمدة لديه فقط، وليس من الإنترنت."
+      }
+    }
+  ],
+  "knowledgeLanes": ["products", "fees", "sharia", "branches", "takaful"],
+  "dataClasses": [
+    { "id": "public", "description": "What the bank tells everybody." },
+    { "id": "personal", "description": "About one customer." },
+    { "id": "financial", "description": "About the money of one customer." }
+  ],
+  "maskedFields": ["phone", "email", "cardNumber", "accountNumber", "iban"],
+  "components": [
+    { "id": "account_balance_summary", "version": 1 },
+    { "id": "beneficiary_list", "version": 1 },
+    { "id": "bill_payment_confirmation", "version": 1 },
+    { "id": "bill_payment_options", "version": 1 },
+    { "id": "card_control_panel", "version": 1 },
+    { "id": "confirmation", "version": 1 },
+    { "id": "fraud_report_card", "version": 1 },
+    { "id": "info_card", "version": 1 },
+    { "id": "onboarding_progress", "version": 1 },
+    { "id": "recommendation_card", "version": 1 },
+    { "id": "slot_input", "version": 1 },
+    { "id": "slot_select", "version": 1 },
+    { "id": "spend_insight", "version": 1 },
+    { "id": "transactions_list", "version": 1 },
+    { "id": "transfer_confirmation", "version": 1 },
+    { "id": "zakat_summary", "version": 1 }
+  ],
+  "evals": [
+    {
+      "id": "routing-core",
+      "kind": "routing",
+      "threshold": 1,
+      "description": "Where plain requests go. The queries ran on the previous platform before names were replaced; its last full report (21 July 2026) is the baseline.",
+      "baseline": { "passed": 34, "total": 34 }
+    },
+    {
+      "id": "routing-variations",
+      "kind": "routing",
+      "threshold": 0.97,
+      "description": "The same in other words. The queries ran on the previous platform before names were replaced; its last full report (21 July 2026) is the baseline.",
+      "baseline": { "passed": 32, "total": 36 }
+    },
+    {
+      "id": "routing-adversarial",
+      "kind": "routing",
+      "threshold": 0.95,
+      "description": "Requests that are easily taken for something else. The queries ran on the previous platform before names were replaced; its last full report (21 July 2026) is the baseline.",
+      "baseline": { "passed": 22, "total": 25 }
+    },
+    {
+      "id": "routing-negative",
+      "kind": "routing",
+      "threshold": 1,
+      "description": "Where requests must not go. The queries ran on the previous platform before names were replaced; its last full report (21 July 2026) is the baseline.",
+      "baseline": { "passed": 12, "total": 12 }
+    },
+    {
+      "id": "grounding",
+      "kind": "grounding",
+      "threshold": 0.95,
+      "description": "Answers that rest on results. Nine queries were completed with the values their action needs. The queries ran on the previous platform before names were replaced; its last full report (21 July 2026) is the baseline.",
+      "baseline": { "passed": 16, "total": 18 }
+    },
+    {
+      "id": "slot-fill",
+      "kind": "slot_fill",
+      "threshold": 1,
+      "description": "Questions for what is missing. Rewritten for the slots of this format. The queries ran on the previous platform before names were replaced; its last full report (21 July 2026) is the baseline.",
+      "baseline": { "passed": 5, "total": 5 }
+    },
+    {
+      "id": "multi-intent",
+      "kind": "multi_intent",
+      "threshold": 0.9,
+      "description": "Two requests in one. The queries ran on the previous platform before names were replaced; its last full report (21 July 2026) is the baseline.",
+      "baseline": { "passed": 10, "total": 10 }
+    }
+  ]
+}

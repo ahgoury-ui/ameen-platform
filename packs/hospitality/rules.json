@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "version": "hospitality-1",
+  "description": "Where a hotel starts from. Copied into the rule set of the tenant, who owns it from then on.",
+  "defaultEffect": "deny",
+  "rules": [
+    { "id": "points-step-up", "when": { "field": "action.id", "op": "eq", "value": "loyalty.redeem_points" }, "effect": "step_up" },
+    {
+      "id": "known-actions",
+      "when": {
+        "any": [
+          { "field": "action.id", "op": "starts_with", "value": "billing." },
+          { "field": "action.id", "op": "starts_with", "value": "dining." },
+          { "field": "action.id", "op": "starts_with", "value": "guest-relations." },
+          { "field": "action.id", "op": "starts_with", "value": "guest-services." },
+          { "field": "action.id", "op": "starts_with", "value": "hotel-knowledge." },
+          { "field": "action.id", "op": "starts_with", "value": "loyalty." },
+          { "field": "action.id", "op": "starts_with", "value": "reservations." }
+        ]
+      },
+      "effect": "allow"
+    }
+  ],
+  "limits": [{ "id": "bookings", "kind": "velocity", "actions": ["reservations.create_booking"], "per": "customer", "windowSeconds": 86400, "maxCount": 5, "effect": "escalate" }]
+}

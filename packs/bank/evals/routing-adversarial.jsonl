@@ -1,0 +1,25 @@
+{"id":"adv-001","query":"show my payment history","expect":{"agent":"accounts","subAgent":"transactions-agent","action":"accounts.list_transactions"},"tags":["confusable","accounts-vs-payments"]}
+{"id":"adv-002","query":"how much did I spend at Demo Grocer last month","expect":{"agent":"accounts","subAgent":"transactions-agent","action":"accounts.search_transactions"},"tags":["confusable","accounts"]}
+{"id":"adv-003","query":"transactions on my current account","expect":{"agent":"accounts","subAgent":"transactions-agent","action":"accounts.list_transactions"},"tags":["confusable","accounts-vs-payments"]}
+{"id":"adv-004","query":"transfer between my own accounts","expect":{"agent":"payments","subAgent":"transfer-agent","action":"payments.internal_transfer"},"tags":["confusable","payments-vs-accounts"]}
+{"id":"adv-005","query":"send AED 200 to Layla","expect":{"agent":"payments","subAgent":"transfer-agent","action":"payments.domestic_transfer"},"tags":["confusable","payments-vs-accounts"]}
+{"id":"adv-006","query":"is bank transfer halal","expect":{"agent":"sharia-knowledge","subAgent":"rulings-agent","action":"sharia-knowledge.search_rulings"},"tags":["confusable","sharia-vs-payments"]}
+{"id":"adv-007","query":"do I have any active finance","expect":{"agent":"financing","subAgent":"home-finance-agent","action":"financing.get_finance_status"},"tags":["confusable","financing-vs-accounts"]}
+{"id":"adv-008","query":"show transactions on my Demo Classic card","expect":{"agent":"accounts","subAgent":"transactions-agent","action":"accounts.list_transactions"},"tags":["confusable","cards-vs-accounts"]}
+{"id":"adv-009","query":"pay my credit card bill","expect":{"agent":"payments","subAgent":"bills-agent","action":"payments.pay_bill"},"tags":["confusable","cards-vs-payments"]}
+{"id":"adv-010","query":"help me make a transfer","expect":{"agent":"servicing","subAgent":"profile-agent","action":"servicing.get_help"},"tags":["confusable","servicing-vs-payments"]}
+{"id":"adv-011","query":"account details please","expect":{"agent":"accounts","subAgent":"balance-agent","action":"accounts.get_account_details"},"tags":["confusable","accounts"]}
+{"id":"adv-012","query":"activate my new card","expect":{"agent":"cards","subAgent":"card-control-agent","action":"cards.activate_card"},"tags":["confusable","cards"]}
+{"id":"adv-013","query":"unfreeze my blocked card","expect":{"agent":"cards","subAgent":"card-control-agent","action":"cards.unfreeze_card"},"tags":["confusable","cards"]}
+{"id":"adv-014","query":"status of my finance application","expect":{"agent":"financing","subAgent":"home-finance-agent","action":"financing.get_finance_status"},"tags":["confusable","financing"]}
+{"id":"adv-015","query":"list car finance products","expect":{"agent":"financing","subAgent":"auto-finance-agent","action":"financing.list_auto_products"},"tags":["confusable","financing"]}
+{"id":"adv-016","query":"list islamic banking products","expect":{"agent":"sharia-knowledge","subAgent":"product-compliance-agent","action":"sharia-knowledge.list_islamic_products"},"tags":["confusable","sharia"]}
+{"id":"adv-017","query":"branch opening hours during ramadan","expect":{"agent":"sharia-knowledge","subAgent":"branch-info-agent","action":"sharia-knowledge.prayer_aware_hours"},"tags":["confusable","sharia"]}
+{"id":"adv-018","query":"list my open complaints","expect":{"agent":"servicing","subAgent":"complaints-agent","action":"servicing.list_complaints"},"tags":["confusable","servicing"]}
+{"id":"adv-019","query":"remove beneficiary Omar","expect":{"agent":"payments","subAgent":"beneficiary-agent","action":"payments.delete_beneficiary"},"tags":["confusable","payments"]}
+{"id":"adv-020","query":"show all my account balances not loan balance","expect":{"agent":"accounts","subAgent":"balance-agent","action":"accounts.get_balance"},"tags":["confusable","accounts-vs-financing"]}
+{"id":"adv-021","query":"remittance to Northland in its own currency","expect":{"agent":"payments","subAgent":"transfer-agent","action":"payments.international_transfer"},"tags":["confusable","payments"]}
+{"id":"adv-022","query":"last ten debits on savings","expect":{"agent":"accounts","subAgent":"transactions-agent","action":"accounts.list_transactions"},"tags":["confusable","accounts"]}
+{"id":"adv-023","query":"what is my card limit","expect":{"agent":"cards","subAgent":"card-info-agent","action":"cards.card_details"},"tags":["confusable","cards"]}
+{"id":"adv-024","query":"is auto finance sharia compliant","expect":{"agent":"sharia-knowledge","subAgent":"product-compliance-agent","action":"sharia-knowledge.check_compliance"},"tags":["confusable","sharia-vs-financing"]}
+{"id":"adv-025","query":"how do I calculate zakat on savings","expect":{"agent":"servicing","subAgent":"zakat-agent","action":"servicing.calc_zakat"},"tags":["confusable","servicing-vs-sharia"]}

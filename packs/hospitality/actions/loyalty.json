@@ -1,0 +1,69 @@
+{
+  "actions": [
+    {
+      "id": "loyalty.get_points_balance",
+      "title": { "en": "My points", "ar": "نقاطي" },
+      "description": "Points and level of the member.",
+      "access": "read",
+      "riskTier": "low",
+      "minStrategyLevel": "L1",
+      "maxAutonomy": "L3",
+      "slots": [{ "name": "customerId", "type": "string", "required": true, "description": "The authenticated customer. Set by the gateway.", "bind": "customer.id" }],
+      "confirmation": "never",
+      "resultMasking": [{ "path": "/membershipNumber", "strategy": "partial", "keepLast": 3 }],
+      "dataClassification": "personal",
+      "idempotent": true,
+      "routing": { "patterns": ["points? balance", "how many points", "my points", "reward balance"], "weight": 4 },
+      "binding": { "target": { "kind": "fixture" } },
+      "ui": { "component": "account_balance_summary", "version": 1 },
+      "personalFields": ["membershipNumber"]
+    },
+    {
+      "id": "loyalty.explain_tiers",
+      "title": { "en": "Levels and benefits", "ar": "المستويات والمزايا" },
+      "description": "What each level of the programme gives.",
+      "access": "read",
+      "riskTier": "low",
+      "minStrategyLevel": "L0",
+      "maxAutonomy": "L3",
+      "slots": [],
+      "confirmation": "never",
+      "resultMasking": [],
+      "dataClassification": "public",
+      "idempotent": true,
+      "routing": { "patterns": ["tier", "benefit", "gold", "platinum", "silver", "how (do i|to) (earn|upgrade)", "status match"], "weight": 4 },
+      "binding": { "target": { "kind": "fixture" } },
+      "ui": { "component": "recommendation_card", "version": 1 }
+    },
+    {
+      "id": "loyalty.redeem_points",
+      "title": { "en": "Redeem points", "ar": "استبدال النقاط" },
+      "description": "Uses points for a night or another reward.",
+      "access": "write",
+      "riskTier": "high",
+      "minStrategyLevel": "L3",
+      "maxAutonomy": "L3",
+      "slots": [
+        { "name": "customerId", "type": "string", "required": true, "description": "The authenticated customer. Set by the gateway.", "bind": "customer.id" },
+        {
+          "name": "reward",
+          "type": "enum",
+          "required": true,
+          "description": "What for.",
+          "prompt": { "en": "What would you like: a free night, an upgrade or dinner?", "ar": "ماذا ترغب: ليلة مجانية أم ترقية أم عشاء؟" },
+          "values": ["free_night", "upgrade", "dinner"]
+        }
+      ],
+      "confirmation": "always",
+      "resultMasking": [],
+      "dataClassification": "personal",
+      "idempotent": false,
+      "routing": { "patterns": ["redeem", "use my points", "spend .{0,40}points", "free night", "points for"], "weight": 4 },
+      "binding": { "target": { "kind": "fixture" }, "approval": { "state": "approved" } },
+      "ui": { "component": "confirmation", "version": 1 },
+      "slotHints": {
+        "reward": { "patterns": [{ "pattern": "night", "value": "free_night" }, { "pattern": "upgrade", "value": "upgrade" }, { "pattern": "dinner", "value": "dinner" }] }
+      }
+    }
+  ]
+}

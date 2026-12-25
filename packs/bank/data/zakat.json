@@ -1,0 +1,12 @@
+{
+  "note": "Invented prices. The method is the common one: a fortieth above the worth of 85 grams of gold.",
+  "currency": "AED",
+  "rate": 0.025,
+  "thresholdGoldGrams": 85,
+  "goldPerGram": 250,
+  "silverPerGram": 3,
+  "disclaimer": {
+    "en": "An estimate from invented prices. It is not a ruling: ask a specialist about your own case.",
+    "ar": "تقدير يستند إلى أسعار مختلقة، وليس فتوى: اسأل مختصاً عن حالتك."
+  }
+}

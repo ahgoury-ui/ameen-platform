@@ -1,0 +1,46 @@
+{
+  "id": "return-item",
+  "title": { "en": "Return an item", "ar": "إرجاع منتج" },
+  "description": "Asks which order and why, opens the return, and hands over to staff when that fails.",
+  "start": "which",
+  "patterns": ["\\breturn (an|the|my|this) (item|order)\\b"],
+  "steps": [
+    {
+      "id": "which",
+      "kind": "collect",
+      "slots": [
+        {
+          "name": "order",
+          "type": "string",
+          "required": true,
+          "description": "The number of the order.",
+          "prompt": { "en": "Which order? Please give its number.", "ar": "أي طلب؟ يرجى ذكر رقمه." },
+          "pattern": "^[A-Za-z0-9-]{3,24}$"
+        },
+        {
+          "name": "reason",
+          "type": "enum",
+          "required": true,
+          "description": "Why it comes back.",
+          "prompt": { "en": "What is the reason: damaged, wrong item, not needed or other?", "ar": "ما السبب: تالف أم منتج خاطئ أم غير مطلوب أم سبب آخر؟" },
+          "values": ["damaged", "wrong_item", "not_needed", "other"]
+        }
+      ],
+      "next": "open"
+    },
+    {
+      "id": "open",
+      "kind": "action",
+      "action": "orders.request_return",
+      "arguments": { "order": { "from": "/which/order" }, "reason": { "from": "/which/reason" } },
+      "next": "done",
+      "onFailure": "person"
+    },
+    {
+      "id": "done",
+      "kind": "end",
+      "text": { "en": "The return is open. The label was sent to your address on file.", "ar": "تم فتح طلب الإرجاع، وأُرسل الملصق إلى عنوانك المسجل." }
+    },
+    { "id": "person", "kind": "handoff", "queue": "service", "text": { "en": "I will hand this to a colleague.", "ar": "سأحوّل طلبك إلى أحد الزملاء." } }
+  ]
+}

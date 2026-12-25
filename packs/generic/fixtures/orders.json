@@ -1,0 +1,26 @@
+{
+  "fixtures": {
+    "orders.track_order": {
+      "default": {
+        "orders": [{ "order": "DS-20417", "state": "out for delivery", "expectedOn": "2026-12-27" }, { "order": "DS-20388", "state": "delivered", "deliveredOn": "2026-12-12" }]
+      },
+      "cases": [
+        { "when": { "order": "DS-20417" }, "result": { "orders": [{ "order": "DS-20417", "state": "out for delivery", "expectedOn": "2026-12-27" }] } },
+        { "when": { "order": "DS-20388" }, "result": { "orders": [{ "order": "DS-20388", "state": "delivered", "deliveredOn": "2026-12-12" }] } }
+      ]
+    },
+    "orders.get_invoice": {
+      "default": {
+        "order": "DS-20417",
+        "total": 184.5,
+        "currency": "AED",
+        "paidWith": { "scheme": "Demo Card", "cardNumber": "0000000000001234" },
+        "lines": [{ "item": "Desk lamp", "price": 120 }, { "item": "Light bulb", "price": 64.5 }]
+      }
+    },
+    "orders.cancel_order": { "default": { "status": "cancelled", "refund": "Within five working days to the card used" } },
+    "orders.change_delivery_address": { "default": { "status": "changed", "expectedOn": "2026-12-28" } },
+    "orders.reschedule_booking": { "default": { "status": "moved", "booking": "BK-311" } },
+    "orders.request_return": { "default": { "status": "open", "reference": "RT-1001", "label": "Sent to the address on file" } }
+  }
+}

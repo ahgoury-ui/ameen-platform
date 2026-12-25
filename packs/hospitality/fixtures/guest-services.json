@@ -1,0 +1,11 @@
+{
+  "fixtures": {
+    "guest-services.request_amenity": { "default": { "status": "on_the_way", "inMinutes": 15 } },
+    "guest-services.request_housekeeping": { "default": { "status": "planned", "inMinutes": 40 } },
+    "guest-services.report_fault": { "default": { "status": "open", "reference": "MT-1001", "inMinutes": 30 } },
+    "guest-services.wifi_help": { "default": { "network": "DemoHotel-Guest", "howTo": "Choose the network and enter the key printed on your key card." } },
+    "guest-services.book_airport_transfer": { "default": { "status": "booked", "price": 140, "currency": "AED", "reference": "TR-1001" } },
+    "guest-services.set_wakeup_call": { "default": { "status": "set" } },
+    "guest-services.local_recommendations": { "default": { "places": [{ "name": "Old Harbour walk", "distance": "10 minutes on foot" }, { "name": "Sample Museum", "distance": "15 minutes by car" }] } }
+  }
+}

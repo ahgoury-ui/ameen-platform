@@ -1,0 +1,76 @@
+{
+  "id": "hotel-knowledge",
+  "displayName": { "en": "Hotel information", "ar": "معلومات الفندق" },
+  "description": "Public facts about the hotel, from its approved knowledge.",
+  "ceiling": "L2",
+  "routing": {
+    "patterns": [
+      "\\bpool\\b",
+      "gym",
+      "spa",
+      "beach",
+      "parking",
+      "facilit",
+      "kids? club",
+      "pet",
+      "smok",
+      "policy",
+      "policies",
+      "where (is|are) (the|you)",
+      "address",
+      "directions?",
+      "how (do|can) i get",
+      "contact",
+      "phone",
+      "reception",
+      "front desk",
+      "about (the )?hotel",
+      "prayer",
+      "mosque",
+      "shuttle"
+    ],
+    "weight": 3
+  },
+  "subAgents": [
+    {
+      "id": "facilities-agent",
+      "displayName": { "en": "Facilities", "ar": "المرافق" },
+      "routing": {
+        "patterns": [
+          "\\bpool\\b",
+          "gym",
+          "fitness",
+          "spa",
+          "beach",
+          "parking",
+          "facilit",
+          "kids? club",
+          "playground",
+          "accessib",
+          "wheelchair",
+          "prayer",
+          "mosque",
+          "shuttle",
+          "business cent"
+        ],
+        "weight": 3
+      },
+      "actions": ["hotel-knowledge.get_facilities", "hotel-knowledge.get_accessibility_info"]
+    },
+    {
+      "id": "policies-agent",
+      "displayName": { "en": "Policies", "ar": "السياسات" },
+      "routing": { "patterns": ["policy", "policies", "pet", "smok", "cancellation policy", "children", "age", "deposit policy", "id required", "passport"], "weight": 3 },
+      "actions": ["hotel-knowledge.get_policies"]
+    },
+    {
+      "id": "contact-agent",
+      "displayName": { "en": "Place and contact", "ar": "الموقع والتواصل" },
+      "routing": {
+        "patterns": ["where (is|are) (the|you)", "address", "directions?", "how (do|can) i get", "contact", "phone", "reception", "front desk", "about (the )?hotel", "location"],
+        "weight": 3
+      },
+      "actions": ["hotel-knowledge.get_property_info", "hotel-knowledge.find_contact"]
+    }
+  ]
+}

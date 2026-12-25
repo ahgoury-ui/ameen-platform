@@ -1,0 +1,89 @@
+{
+  "id": "core-system",
+  "displayName": { "en": "Core banking system", "ar": "النظام المصرفي الأساسي" },
+  "kind": "rest",
+  "description": "A starting point for connecting a core system over HTTP. Paths are examples; a tenant changes them to its own and has the bindings approved.",
+  "operations": {
+    "listAccounts": { "method": "GET", "path": "/customers/{customerId}/accounts" },
+    "listTransactions": { "method": "GET", "path": "/customers/{customerId}/transactions" },
+    "listCards": { "method": "GET", "path": "/customers/{customerId}/cards" },
+    "listBeneficiaries": { "method": "GET", "path": "/customers/{customerId}/beneficiaries" },
+    "listBillers": { "method": "GET", "path": "/customers/{customerId}/billers" },
+    "listFinances": { "method": "GET", "path": "/customers/{customerId}/finances" },
+    "getProfile": { "method": "GET", "path": "/customers/{customerId}" },
+    "createTransfer": { "method": "POST", "path": "/customers/{customerId}/transfers" },
+    "payBill": { "method": "POST", "path": "/customers/{customerId}/bill-payments" },
+    "addBeneficiary": { "method": "POST", "path": "/customers/{customerId}/beneficiaries" },
+    "freezeCard": { "method": "POST", "path": "/customers/{customerId}/cards/{card}/freeze" },
+    "openCase": { "method": "POST", "path": "/customers/{customerId}/cases" }
+  },
+  "bindings": [
+    { "actionId": "accounts.get_balance", "operation": "listAccounts", "argumentMapping": [{ "to": "/path/customerId", "from": "/customerId" }], "resultMapping": [] },
+    {
+      "actionId": "accounts.list_transactions",
+      "operation": "listTransactions",
+      "argumentMapping": [{ "to": "/path/customerId", "from": "/customerId" }, { "to": "/query/account", "from": "/account" }, { "to": "/query/count", "from": "/count" }],
+      "resultMapping": []
+    },
+    { "actionId": "cards.list_cards", "operation": "listCards", "argumentMapping": [{ "to": "/path/customerId", "from": "/customerId" }], "resultMapping": [] },
+    {
+      "actionId": "payments.list_beneficiaries",
+      "operation": "listBeneficiaries",
+      "argumentMapping": [{ "to": "/path/customerId", "from": "/customerId" }],
+      "resultMapping": []
+    },
+    { "actionId": "payments.list_billers", "operation": "listBillers", "argumentMapping": [{ "to": "/path/customerId", "from": "/customerId" }], "resultMapping": [] },
+    {
+      "actionId": "financing.get_finance_status",
+      "operation": "listFinances",
+      "argumentMapping": [{ "to": "/path/customerId", "from": "/customerId" }],
+      "resultMapping": []
+    },
+    { "actionId": "servicing.get_profile", "operation": "getProfile", "argumentMapping": [{ "to": "/path/customerId", "from": "/customerId" }], "resultMapping": [] },
+    {
+      "actionId": "payments.domestic_transfer",
+      "operation": "createTransfer",
+      "argumentMapping": [
+        { "to": "/path/customerId", "from": "/customerId" },
+        { "to": "/body/beneficiary", "from": "/beneficiary" },
+        { "to": "/body/amount", "from": "/amount" },
+        { "to": "/body/sourceAccount", "from": "/sourceAccount" }
+      ],
+      "resultMapping": []
+    },
+    {
+      "actionId": "payments.pay_bill",
+      "operation": "payBill",
+      "argumentMapping": [
+        { "to": "/path/customerId", "from": "/customerId" },
+        { "to": "/body/biller", "from": "/biller" },
+        { "to": "/body/amount", "from": "/amount" },
+        { "to": "/body/sourceAccount", "from": "/sourceAccount" }
+      ],
+      "resultMapping": []
+    },
+    {
+      "actionId": "payments.add_beneficiary",
+      "operation": "addBeneficiary",
+      "argumentMapping": [
+        { "to": "/path/customerId", "from": "/customerId" },
+        { "to": "/body/beneficiary", "from": "/beneficiary" },
+        { "to": "/body/institution", "from": "/institution" },
+        { "to": "/body/iban", "from": "/iban" }
+      ],
+      "resultMapping": []
+    },
+    {
+      "actionId": "cards.freeze_card",
+      "operation": "freezeCard",
+      "argumentMapping": [{ "to": "/path/customerId", "from": "/customerId" }, { "to": "/path/card", "from": "/card" }],
+      "resultMapping": []
+    },
+    {
+      "actionId": "servicing.create_ticket",
+      "operation": "openCase",
+      "argumentMapping": [{ "to": "/path/customerId", "from": "/customerId" }, { "to": "/body/details", "from": "/details" }],
+      "resultMapping": []
+    }
+  ]
+}

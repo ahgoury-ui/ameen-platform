@@ -1,0 +1,43 @@
+{
+  "id": "orders",
+  "displayName": { "en": "Orders and bookings", "ar": "الطلبات والحجوزات" },
+  "description": "Orders, bookings, returns and invoices.",
+  "ceiling": "L3",
+  "routing": {
+    "patterns": ["order", "delivery", "deliver", "track", "tracking", "shipment", "booking", "appointment", "reschedule", "cancel", "return", "refund", "invoice", "receipt"],
+    "weight": 3
+  },
+  "subAgents": [
+    {
+      "id": "order-status-agent",
+      "displayName": { "en": "Order status", "ar": "حالة الطلب" },
+      "routing": {
+        "patterns": ["track", "tracking", "where is my (order|delivery|package)", "order status", "status of my order", "shipment", "invoice", "receipt", "bill for my order"],
+        "weight": 3
+      },
+      "actions": ["orders.track_order", "orders.get_invoice"]
+    },
+    {
+      "id": "order-changes-agent",
+      "displayName": { "en": "Order changes", "ar": "تعديل الطلب" },
+      "routing": {
+        "patterns": [
+          "cancel (my )?(order|booking|appointment)",
+          "cancel",
+          "change (the |my )?(delivery )?address",
+          "deliver to a different",
+          "new address",
+          "reschedule",
+          "move my (booking|appointment)",
+          "another (day|time|slot)",
+          "return",
+          "refund",
+          "send (it )?back",
+          "exchange"
+        ],
+        "weight": 3
+      },
+      "actions": ["orders.cancel_order", "orders.change_delivery_address", "orders.reschedule_booking", "orders.request_return"]
+    }
+  ]
+}

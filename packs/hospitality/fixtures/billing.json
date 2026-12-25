@@ -1,0 +1,27 @@
+{
+  "fixtures": {
+    "billing.get_folio": {
+      "default": {
+        "booking": "DH-50721",
+        "roomNumber": "000",
+        "currency": "AED",
+        "total": 1312,
+        "lines": [
+          { "on": "2026-12-23", "item": "Room, sea view", "amount": 900 },
+          { "on": "2026-12-23", "item": "City tax", "amount": 12 },
+          { "on": "2026-12-24", "item": "Dinner, Courtyard", "amount": 400 }
+        ],
+        "cardOnFile": { "scheme": "Demo Card", "cardNumber": "0000000000005678" }
+      }
+    },
+    "billing.explain_charge": {
+      "default": { "explanation": "Each line of the bill is a service you used or a charge that applies to every stay." },
+      "cases": [
+        { "when": { "charge": "city_tax" }, "result": { "explanation": "The city tax is AED 12 a night in this demonstration. It applies to every room." } },
+        { "when": { "charge": "deposit" }, "result": { "explanation": "The deposit of AED 300 is released at checkout and is back on the card within seven days." } }
+      ]
+    },
+    "billing.request_invoice": { "default": { "status": "sent", "note": "Sent to the address on file." } },
+    "billing.express_checkout": { "default": { "status": "checked_out", "total": 1312, "currency": "AED", "reference": "CO-1001" } }
+  }
+}

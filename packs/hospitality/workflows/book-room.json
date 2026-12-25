@@ -1,0 +1,65 @@
+{
+  "id": "book-room",
+  "title": { "en": "Book a room", "ar": "حجز غرفة" },
+  "description": "Asks for the days and the room, looks for a free one, books it after confirmation, and hands over to staff when that fails.",
+  "start": "stay",
+  "patterns": ["\\bbook (a|the|another) room\\b"],
+  "steps": [
+    {
+      "id": "stay",
+      "kind": "collect",
+      "slots": [
+        {
+          "name": "arriveOn",
+          "type": "date",
+          "required": true,
+          "description": "Day of arrival.",
+          "prompt": { "en": "On which day do you arrive?", "ar": "ما تاريخ الوصول؟" }
+        },
+        {
+          "name": "nights",
+          "type": "integer",
+          "required": true,
+          "description": "Number of nights.",
+          "prompt": { "en": "For how many nights?", "ar": "لكم ليلة؟" },
+          "minimum": 1,
+          "maximum": 60
+        }
+      ],
+      "next": "look"
+    },
+    {
+      "id": "look",
+      "kind": "action",
+      "action": "reservations.check_availability",
+      "arguments": { "arriveOn": { "from": "/stay/arriveOn" }, "nights": { "from": "/stay/nights" } },
+      "next": "choose",
+      "onFailure": "person"
+    },
+    {
+      "id": "choose",
+      "kind": "collect",
+      "slots": [
+        {
+          "name": "roomType",
+          "type": "enum",
+          "required": true,
+          "description": "The type of room.",
+          "prompt": { "en": "Which room: classic, garden, sea view or family suite?", "ar": "أي غرفة: كلاسيكية أم مطلة على الحديقة أم على البحر أم جناح عائلي؟" },
+          "values": ["classic", "garden", "sea_view", "family_suite"]
+        }
+      ],
+      "next": "book"
+    },
+    {
+      "id": "book",
+      "kind": "action",
+      "action": "reservations.create_booking",
+      "arguments": { "roomType": { "from": "/choose/roomType" }, "arriveOn": { "from": "/stay/arriveOn" }, "nights": { "from": "/stay/nights" } },
+      "next": "done",
+      "onFailure": "person"
+    },
+    { "id": "done", "kind": "end", "text": { "en": "Your room is booked.", "ar": "تم حجز غرفتك." } },
+    { "id": "person", "kind": "handoff", "queue": "reservations", "text": { "en": "I will hand this to a colleague.", "ar": "سأحوّل طلبك إلى أحد الزملاء." } }
+  ]
+}

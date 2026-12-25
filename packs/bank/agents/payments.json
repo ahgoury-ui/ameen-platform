@@ -1,0 +1,72 @@
+{
+  "id": "payments",
+  "displayName": { "en": "Payments", "ar": "المدفوعات" },
+  "description": "Transfers, beneficiaries and bills.",
+  "ceiling": "L3",
+  "routing": {
+    "patterns": [
+      "transfer",
+      "send (money|aed|\\d{1,9})",
+      "send \\d{1,9}",
+      "pay \\d{1,9} to",
+      "pay (aed )?\\d{1,9}",
+      "pay (money|funds|cash)( to)?",
+      "(want|need|would like|wanna) to (pay|send|transfer)",
+      "move money",
+      "remit",
+      "wire money",
+      "transfer.{0,40}between",
+      "between my account",
+      "beneficiar",
+      "benefici",
+      "payee",
+      "\\bbill\\b",
+      "biller",
+      "utilities",
+      "pay .{0,40}(demo water|demo telecom|bill|card bill)",
+      "تحويل",
+      "فاتورة"
+    ],
+    "weight": 3
+  },
+  "subAgents": [
+    {
+      "id": "transfer-agent",
+      "displayName": { "en": "Transfers", "ar": "التحويلات" },
+      "routing": {
+        "patterns": [
+          "transfer",
+          "send (money|aed|\\d{1,9})",
+          "send \\d{1,9}",
+          "pay \\d{1,9} to",
+          "pay (money|funds|cash)( to)?",
+          "(want|need|would like|wanna) to (pay|send|transfer)",
+          "move money",
+          "remit",
+          "remittance",
+          "wire money",
+          "overseas",
+          "abroad",
+          "swift",
+          "transfer.{0,40}between",
+          "between my account",
+          "own account"
+        ],
+        "weight": 3
+      },
+      "actions": ["payments.internal_transfer", "payments.domestic_transfer", "payments.international_transfer"]
+    },
+    {
+      "id": "beneficiary-agent",
+      "displayName": { "en": "Beneficiaries", "ar": "المستفيدون" },
+      "routing": { "patterns": ["beneficiar", "benefici", "payee", "recipient"], "weight": 3 },
+      "actions": ["payments.list_beneficiaries", "payments.add_beneficiary", "payments.delete_beneficiary"]
+    },
+    {
+      "id": "bills-agent",
+      "displayName": { "en": "Bills", "ar": "الفواتير" },
+      "routing": { "patterns": ["\\bbill\\b", "biller", "utility", "utilities", "demo water", "demo telecom", "demo mobile", "demo toll", "card bill"], "weight": 3 },
+      "actions": ["payments.list_billers", "payments.pay_bill"]
+    }
+  ]
+}

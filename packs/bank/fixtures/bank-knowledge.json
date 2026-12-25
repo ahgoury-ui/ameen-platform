@@ -1,0 +1,26 @@
+{
+  "fixtures": {
+    "bank-knowledge.get_bank_profile": {
+      "default": {
+        "about": "Demo Bank is an invented bank for demonstrations. It offers accounts, cards and finance in Sharia-based structures.",
+        "founded": "In this demonstration, 2001"
+      }
+    },
+    "bank-knowledge.get_international_presence": { "default": { "countries": ["Harbourland", "Northland"], "note": "Invented countries for a demonstration." } },
+    "bank-knowledge.get_ir_summary": { "default": { "year": 2025, "note": "This demonstration has no results. A tenant connects its published reports." } },
+    "bank-knowledge.get_rates_fees": {
+      "default": {
+        "currency": "AED",
+        "fees": [
+          { "name": "Transfer inside the country", "amount": 1 },
+          { "name": "Transfer abroad", "amount": 40 },
+          { "name": "Replacement card", "amount": 50 },
+          { "name": "Processing of a home finance", "amount": 900 }
+        ],
+        "note": "Invented figures for a demonstration."
+      }
+    },
+    "bank-knowledge.find_contact": { "default": { "servicePhone": "+00 000 000 300", "serviceEmail": "service@demo-bank.example", "hours": "All day and night" } },
+    "bank-knowledge.explain_swift": { "default": { "code": "DEMOXDXX", "use": "Give it with your IBAN to whoever sends you money from another country." } }
+  }
+}

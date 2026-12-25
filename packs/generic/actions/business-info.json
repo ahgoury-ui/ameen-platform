@@ -1,0 +1,77 @@
+{
+  "actions": [
+    {
+      "id": "business-info.get_opening_hours",
+      "title": { "en": "Opening hours", "ar": "ساعات العمل" },
+      "description": "Opening hours for each day.",
+      "access": "read",
+      "riskTier": "low",
+      "minStrategyLevel": "L0",
+      "maxAutonomy": "L3",
+      "slots": [],
+      "confirmation": "never",
+      "resultMasking": [],
+      "dataClassification": "public",
+      "idempotent": true,
+      "routing": { "patterns": ["open", "hours", "opening", "close", "closing", "what time"], "weight": 4 },
+      "binding": { "target": { "kind": "fixture" } },
+      "ui": { "component": "info_card", "version": 1 }
+    },
+    {
+      "id": "business-info.get_location",
+      "title": { "en": "Location and directions", "ar": "الموقع والاتجاهات" },
+      "description": "Where the shop is, and parking.",
+      "access": "read",
+      "riskTier": "low",
+      "minStrategyLevel": "L0",
+      "maxAutonomy": "L3",
+      "slots": [],
+      "confirmation": "never",
+      "resultMasking": [],
+      "dataClassification": "public",
+      "idempotent": true,
+      "routing": { "patterns": ["location", "where are you", "address", "directions", "parking", "how (do|can) i get", "branches"], "weight": 4 },
+      "binding": { "target": { "kind": "fixture" } },
+      "ui": { "component": "info_card", "version": 1 },
+      "plainFields": ["place"]
+    },
+    {
+      "id": "business-info.get_contact",
+      "title": { "en": "Contact details", "ar": "بيانات التواصل" },
+      "description": "How to reach the shop. These are details of the business, not of a person.",
+      "access": "read",
+      "riskTier": "low",
+      "minStrategyLevel": "L0",
+      "maxAutonomy": "L3",
+      "slots": [],
+      "confirmation": "never",
+      "resultMasking": [],
+      "dataClassification": "public",
+      "idempotent": true,
+      "routing": { "patterns": ["contact", "phone", "call", "email", "whatsapp", "reach"], "weight": 4 },
+      "binding": { "target": { "kind": "fixture" } },
+      "ui": { "component": "info_card", "version": 1 },
+      "plainFields": ["shopPhone", "shopEmail"]
+    },
+    {
+      "id": "business-info.get_about",
+      "title": { "en": "About us", "ar": "من نحن" },
+      "description": "What the business does.",
+      "access": "read",
+      "riskTier": "low",
+      "minStrategyLevel": "L0",
+      "maxAutonomy": "L3",
+      "slots": [],
+      "confirmation": "never",
+      "resultMasking": [],
+      "dataClassification": "public",
+      "idempotent": true,
+      "routing": {
+        "patterns": ["about (you|your|the) (company|business|shop|store)", "who are you", "what do you do", "your services", "company history", "tell me about your"],
+        "weight": 4
+      },
+      "binding": { "target": { "kind": "fixture" } },
+      "ui": { "component": "info_card", "version": 1 }
+    }
+  ]
+}

@@ -9,6 +9,7 @@ import { notFound } from './identity.js';
 
 const REQUEST_STATUSES: readonly RequestStatus[] = ['open', 'in_progress', 'completed', 'rejected'];
 const CONVERSATIONS = { what: 'conversations', clearWith: 'conversations.handle' } as const;
+const HELD = { what: 'held-actions', clearWith: 'actions.confirm' } as const;
 const REQUESTS_READ = { what: 'data-requests', clearWith: 'privacy.manage' } as const;
 
 function conversationRoutes({ runtime, gateway }: ControlPlaneDeps): readonly Route[] {
@@ -17,8 +18,8 @@ function conversationRoutes({ runtime, gateway }: ControlPlaneDeps): readonly Ro
       method: 'POST', path: '/conversations/search', permission: ['conversations.read'], writes: false, personal: CONVERSATIONS, input: { sessionId: 'text?', before: 'text?', limit: 'integer?' }, summary: 'How messages were handled, newest first, of one conversation or of all. No text of a customer is kept once a message is answered.',
       run: async ({ scope, input }) => runtime.turns(scope, { limit: input.page().limit, ...(input.has('sessionId') ? { sessionId: input.text('sessionId') } : {}), ...(input.has('before') ? { before: input.text('before') } : {}) }),
     },
-    { method: 'GET', path: '/held-actions', permission: ['actions.confirm', 'conversations.handle', 'audit.read'], writes: false, personal: { what: 'held-actions', clearWith: 'actions.confirm' }, input: PAGE, summary: 'Actions that wait for a second person.', run: async ({ scope, input }) => gateway.held.list(scope, input.page()) },
-    { method: 'POST', path: '/held-actions/:id', permission: ['actions.confirm'], writes: true, input: { accepted: 'flag' }, summary: 'Lets a held action run, or refuses it. Never by anyone the request counts as.', run: async ({ scope, params, input, by }) => ({ outcome: await gateway.held.answer(scope, params['id'] as string, { principal: by, accepted: input.flag('accepted') }) }) },
+    { method: 'GET', path: '/held-actions', permission: ['actions.confirm', 'conversations.handle', 'audit.read'], writes: false, personal: HELD, input: PAGE, summary: 'Actions that wait for a second person.', run: async ({ scope, input }) => gateway.held.list(scope, input.page()) },
+    { method: 'POST', path: '/held-actions/:id', permission: ['actions.confirm'], writes: true, personal: HELD, input: { accepted: 'flag' }, summary: 'Lets a held action run, or refuses it. Never by anyone the request counts as.', run: async ({ scope, params, input, by }) => ({ outcome: await gateway.held.answer(scope, params['id'] as string, { principal: by, accepted: input.flag('accepted') }) }) },
     { method: 'GET', path: '/unfinished-actions', permission: ['actions.settle', 'audit.read'], writes: false, personal: { what: 'unfinished-actions', clearWith: 'actions.settle' }, input: PAGE, summary: 'Changes in a tenant\'s system whose outcome nobody knows. They are never sent again.', run: async ({ scope, input }) => gateway.unfinished.list(scope, input.page()) },
     { method: 'POST', path: '/unfinished-actions/:id', permission: ['actions.settle'], writes: true, input: { carriedOut: 'flag', note: 'reason' }, summary: 'Records what staff found in the system itself. Nothing is sent to it.', run: async ({ scope, params, input, by }) => ({ outcome: await gateway.unfinished.settle(scope, params['id'] as string, { principal: by, carriedOut: input.flag('carriedOut'), note: input.text('note') }) }) },
   ]);
@@ -57,17 +58,17 @@ function requestRoutes({ trust: { requests } }: ControlPlaneDeps): readonly Rout
       },
     },
     {
-      method: 'POST', path: '/data-requests', permission: ['privacy.manage'], writes: true, input: { subjectId: 'text', type: 'text', channel: 'text' }, summary: 'Records a request. Its clock starts now.',
+      method: 'POST', path: '/data-requests', permission: ['privacy.manage'], writes: true, personal: REQUESTS_READ, input: { subjectId: 'text', type: 'text', channel: 'text' }, summary: 'Records a request. Its clock starts now.',
       async run({ scope, input, by }) {
         const type = input.text('type');
         if (!(REQUEST_TYPES as readonly string[]).includes(type)) throw invalid('there is no such type of request');
         return { request: withClock(await requests.open(scope, { subjectId: input.text('subjectId'), type: type as RequestType, channel: input.text('channel'), actor: actorOf(by) })) };
       },
     },
-    { method: 'POST', path: '/data-requests/:id/assign', permission: ['privacy.manage'], writes: true, input: { assignee: 'text' }, summary: 'Gives a request to a member of staff.', run: async (call) => ({ request: withClock(await requests.assign(call.scope, id(call), { assignee: call.input.text('assignee'), actor: actorOf(call.by) })) }) },
-    { method: 'POST', path: '/data-requests/:id/note', permission: ['privacy.manage'], writes: true, input: { text: 'text' }, summary: 'Adds a note.', run: async (call) => ({ request: withClock(await requests.note(call.scope, id(call), { text: call.input.text('text'), actor: actorOf(call.by) })) }) },
+    { method: 'POST', path: '/data-requests/:id/assign', permission: ['privacy.manage'], writes: true, personal: REQUESTS_READ, input: { assignee: 'text' }, summary: 'Gives a request to a member of staff.', run: async (call) => ({ request: withClock(await requests.assign(call.scope, id(call), { assignee: call.input.text('assignee'), actor: actorOf(call.by) })) }) },
+    { method: 'POST', path: '/data-requests/:id/note', permission: ['privacy.manage'], writes: true, personal: REQUESTS_READ, input: { text: 'text' }, summary: 'Adds a note.', run: async (call) => ({ request: withClock(await requests.note(call.scope, id(call), { text: call.input.text('text'), actor: actorOf(call.by) })) }) },
     { method: 'POST', path: '/data-requests/:id/fulfil', permission: ['privacy.manage'], writes: true, personal: REQUESTS_READ, input: { summary: 'text?' }, summary: 'Carries a request out. For access and portability the answer holds what is held about the person, once.', run: async (call) => requests.fulfil(call.scope, id(call), { actor: actorOf(call.by), ...(call.input.has('summary') ? { summary: call.input.text('summary') } : {}) }) },
-    { method: 'POST', path: '/data-requests/:id/reject', permission: ['privacy.manage'], writes: true, input: { reason: 'reason' }, summary: 'Refuses a request, with the reason.', run: async (call) => ({ request: withClock(await requests.reject(call.scope, id(call), { reason: call.input.text('reason'), actor: actorOf(call.by) })) }) },
+    { method: 'POST', path: '/data-requests/:id/reject', permission: ['privacy.manage'], writes: true, personal: REQUESTS_READ, input: { reason: 'reason' }, summary: 'Refuses a request, with the reason.', run: async (call) => ({ request: withClock(await requests.reject(call.scope, id(call), { reason: call.input.text('reason'), actor: actorOf(call.by) })) }) },
   ]);
 }
 

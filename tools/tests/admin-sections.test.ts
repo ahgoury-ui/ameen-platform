@@ -206,7 +206,10 @@ test('the sections of the admin API', async (t) => {
     assert.equal(JSON.stringify(masked).includes('cust-1') || JSON.stringify(masked).includes('DS-20417'), false, JSON.stringify(masked));
     // The connection breaks while the system works.
     system = async () => Promise.reject(new Error('gone'));
+    const readings = async (): Promise<number> => (await world.ledger(SHOP, 'admin.personal_data.read')).filter(({ data }) => data['route'] === 'POST /held-actions/:id').length;
+    assert.equal(await readings(), 0);
     const answered = await ok('demo-operations', `/held-actions/${held.id}`, { accepted: true });
+    assert.equal(await readings(), 1, 'what the system answered can be about the customer');
     assert.notEqual(answered.outcome.status, 'executed');
     ahead += 10 * MINUTE;
     const { items: [lost] } = await ok('demo-operations', '/unfinished-actions');

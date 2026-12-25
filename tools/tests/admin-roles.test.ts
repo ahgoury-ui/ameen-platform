@@ -6,6 +6,7 @@ import { ROLES } from '@ameen/identity';
 import { SecretValue, tenantScope } from '@ameen/kernel';
 import { CONSOLE_HOST, PLATFORM_STAFF, TENANT_STAFF } from '../lib/demo-staff.mjs';
 import { send } from '../lib/http-client.mjs';
+import { ACCESS, LETTERS } from './admin-access.js';
 import { PLATFORM, adminWorld, hostOf } from './admin-helpers.js';
 
 const SHOP = 'demo-shop';
@@ -34,14 +35,19 @@ test('every route names a permission, says what it does, and is in the descripti
   assert.deepEqual(operations, routes.map((route) => `${route.method} /admin/api${route.path.replace(/:([a-z]+)/gi, '{$1}')} ${needs(route).join()}`).sort());
 });
 
-test('each role reaches exactly the routes one of whose permissions it holds, and the auditors reach none that writes', async (t) => {
+test('each role reaches exactly the routes that are written down for it, and the auditors reach none that writes', async (t) => {
   const world = await adminWorld(t);
   const { routes } = world.server.modules.controlPlane;
+  assert.deepEqual(routes.map(({ method, path }) => `${method} ${path}`).sort(), Object.keys(ACCESS).sort(), 'every route is written down, and every one that is written down is there');
   for (const [where, people, level] of [[SHOP, TENANT_STAFF, 'tenant'], [PLATFORM, PLATFORM_STAFF, 'platform']] as const) {
     for (const { id, role } of people) {
       const held = new Set<string>(ROLES[role]?.permissions);
+      const letter = (LETTERS[level] as Readonly<Record<string, string>>)[role] as string;
       for (const route of routes.filter((one) => one.level === level)) {
-        const allowed = route.permission === 'signed-in' || needs(route).some((permission) => held.has(permission));
+        const [reach, clear] = ACCESS[`${route.method} ${route.path}`] as readonly [string, string?];
+        const allowed = reach.includes(letter);
+        assert.equal(route.personal !== undefined, clear !== undefined, `personal data: ${route.path}`);
+        if (allowed && route.personal && clear !== undefined) assert.equal(held.has(route.personal.clearWith), clear.includes(letter), `${role} ${route.path}: sees people`);
         if (role.endsWith('auditor') && route.writes) assert.equal(allowed, false, `${role} could write with ${route.method} ${route.path}`);
         const answer = await world.ask(where, id, `${pathOf(route)}${route.method === 'GET' ? '?no-such-field=1' : ''}`, { method: route.method, ...(route.method === 'GET' ? {} : { body: NONSENSE }) });
         // Past the permission it is the nonsense that is refused.

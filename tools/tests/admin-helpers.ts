@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
 import type { JsonObject } from '@ameen/kernel';
 import type { ServerOptions } from '@ameen/server';
+import type { StoreAdapter } from '@ameen/store';
 import { CONSOLE_HOST, createDemoStaff, type DemoStaff } from '../lib/demo-staff.mjs';
 import { send, type Answer } from '../lib/http-client.mjs';
 import { worldOf, type World } from './server-helpers.js';
@@ -29,12 +30,24 @@ export interface AdminWorld extends World {
 
 export const hostOf = (where: string): string => (where === PLATFORM ? CONSOLE_HOST : `${where}.localhost`);
 
-export async function adminWorld(t: TestContext, options: Omit<Parameters<typeof worldOf>[1] & object, 'staff'> & { readonly settings?: Record<string, unknown>; readonly site?: string } = {}): Promise<AdminWorld> {
-  const { settings = {}, site = 'http://localhost:1', server: more = {}, ...rest } = options;
+/** Told of every call to the store before it is made, such as `documents.put`. It may refuse it by throwing, or answer in its place. */
+export type Before = (call: string, args: readonly any[]) => { readonly instead: unknown } | void;
+
+export function watched(before: Before): (store: StoreAdapter) => StoreAdapter {
+  const around = <T extends object>(name: string, part: T): T => Object.fromEntries(Object.entries(part).map(([method, run]) => [method, typeof run !== 'function' ? run : async (...args: unknown[]) => {
+    const answer = before(`${name}.${method}`, args);
+    return answer ? answer.instead : run.apply(part, args);
+  }])) as T;
+  const parts = <T extends object>(whole: T): T => Object.fromEntries(Object.entries(whole).map(([name, part]) => [name, typeof part === 'object' ? around(name, part as object) : part])) as T;
+  return (store) => ({ storage: { ...parts(store.storage), events: { ...around('events', store.storage.events), subscribe: store.storage.events.subscribe } }, platform: parts(store.platform) });
+}
+
+export async function adminWorld(t: TestContext, options: Omit<Parameters<typeof worldOf>[1] & object, 'staff'> & { readonly settings?: Record<string, unknown>; readonly site?: string; readonly claims?: () => Record<string, unknown> } = {}): Promise<AdminWorld> {
+  const { claims = () => ({}), settings = {}, site = 'http://localhost:1', server: more = {}, ...rest } = options;
   const staff = createDemoStaff(site);
   const server: Partial<ServerOptions> = { settings: { consoleHost: CONSOLE_HOST, platformIssuers: [staff.platformIssuer()], ...settings }, ...more };
   const world = await worldOf(t, { ...rest, staff, server });
-  const ask: AdminWorld['ask'] = (where, who, path, { body, method, headers = {} } = {}) => send(world.server.address, hostOf(where), `/admin/api${path}`, { token: staff.token(where, who), headers, ...(body === undefined ? {} : { body }), ...(method === undefined ? {} : { method }) });
+  const ask: AdminWorld['ask'] = (where, who, path, { body, method, headers = {} } = {}) => send(world.server.address, hostOf(where), `/admin/api${path}`, { token: staff.token(where, who, claims()), headers, ...(body === undefined ? {} : { body }), ...(method === undefined ? {} : { method }) });
   const ok: AdminWorld['ok'] = async (where, who, path, one) => {
     const answer = await ask(where, who, path, one);
     assert.equal(answer.status, 200, `${who} ${one?.method ?? ''} ${path}: ${answer.status} ${answer.text}`);

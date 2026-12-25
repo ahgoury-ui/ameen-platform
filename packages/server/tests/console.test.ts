@@ -64,6 +64,7 @@ test('a host name is proven by a record that says exactly what was asked for; on
 test('the caretaker looks after every tenant in service, and one in trouble does not keep it from the next', async () => {
   const visited: string[] = [];
   const events: [string, unknown][] = [];
+  let tidied = 0;
   const tenants = ['a-shop', 'b-shop', 'c-shop', 'd-shop'].map((id) => ({ id, status: id === 'c-shop' ? 'suspended' : 'active' }) as unknown as Tenant);
   const options = {
     platform: { tenants: { list: async (_scope: unknown, { cursor }: { cursor?: string }) => (cursor === undefined ? { items: tenants.slice(0, 2), cursor: 'more' } : { items: tenants.slice(2) }) } },
@@ -72,6 +73,7 @@ test('the caretaker looks after every tenant in service, and one in trouble does
       requests: { sweepOverdue: async () => [{}] },
     },
     gateway: { unfinished: { list: async (_scope: unknown, { cursor }: { cursor?: string }) => (cursor === undefined ? { items: [{}, {}], cursor: 'x' } : { items: [{}] }) } },
+    tidy: async () => (tidied += 1),
     log: (_level: string, event: string, fields: unknown) => void events.push([event, fields]),
   } as unknown as CaretakerOptions;
   const caretaker = createCaretaker(options);
@@ -79,5 +81,6 @@ test('the caretaker looks after every tenant in service, and one in trouble does
   assert.deepEqual(visited, ['b-shop', 'd-shop']);
   assert.deepEqual((await caretaker.round(), caretaker.found()), { unfinishedWrites: 6, lateRequests: 4 }, 'unfinished as they are now, late ones since the start');
   assert.deepEqual(events.filter(([event]) => event === 'caretaker.tenant.failed').map(([, fields]) => (fields as { tenant: string }).tenant), ['a-shop', 'a-shop']);
+  assert.equal(tidied, 2, 'what the platform kept for requests that are over goes as well');
   await caretaker.stop();
 });

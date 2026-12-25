@@ -1,6 +1,6 @@
 /** Rules, limits on models, and changes that wait for a second person, with the way around one in an emergency. */
 import { USAGE_STREAM, type TenantModelSettings } from '@ameen/model-gateway';
-import type { ChangeStatus } from '@ameen/policy';
+import type { ChangeRequest, ChangeStatus } from '@ameen/policy';
 import type { ControlPlaneDeps } from '../deps.js';
 import { NONE, PAGE, invalid } from '../input.js';
 import { MODELS_KIND } from '../kinds.js';
@@ -61,6 +61,14 @@ function modelRoutes({ models, policy, storage }: ControlPlaneDeps): readonly Ro
 export function changeRoutes(deps: ControlPlaneDeps, sources: ContentSources, level: Route['level'], prefix = ''): readonly Route[] {
   const { approvals } = deps.policy;
   const contentOf = createChangeContent(deps, sources);
+  /** A bundle nobody waits for any more goes at once; what is left behind by a failure here goes at the next round of the server's caretaker. */
+  const settled = async (change: Promise<ChangeRequest>): Promise<{ readonly change: ChangeRequest }> => {
+    try {
+      return { change: await change };
+    } finally {
+      if (level === 'platform') await sources.platformKinds.shelf.tidy().catch(() => 0);
+    }
+  };
   const section: Section = level === 'platform' ? 'platform' : 'approvals';
   const see: Route['permission'] = level === 'platform' ? ['platform.tenants.read', 'platform.audit.read'] : ['config.read', 'policy.read', 'identity.read', 'audit.read'];
   const decide: Route['permission'] = level === 'platform' ? ['platform.tenants.manage'] : ['config.approve', 'policy.approve', 'identity.manage'];
@@ -85,9 +93,9 @@ export function changeRoutes(deps: ControlPlaneDeps, sources: ContentSources, le
     },
     {
       method: 'POST', path: `${prefix}/changes/:id/decision`, permission: decide, writes: true, input: { approve: 'flag', note: 'text?' }, summary: 'Approves or rejects a change. Never by whoever asked for it, and only with the permission its kind needs.',
-      run: async ({ scope, params, input, by }) => ({ change: await approvals.decide(scope, params['id'] as string, { checker: by, approve: input.flag('approve'), ...(input.has('note') ? { note: input.text('note') } : {}) }) }),
+      run: ({ scope, params, input, by }) => settled(approvals.decide(scope, params['id'] as string, { checker: by, approve: input.flag('approve'), ...(input.has('note') ? { note: input.text('note') } : {}) })),
     },
-    { method: 'POST', path: `${prefix}/changes/:id/apply`, permission: carryOut, writes: true, input: NONE, summary: 'Carries out an approved change, once, if what it was approved over still holds.', run: async ({ scope, params, by }) => ({ change: await approvals.apply(scope, params['id'] as string, { by }) }) },
+    { method: 'POST', path: `${prefix}/changes/:id/apply`, permission: carryOut, writes: true, input: NONE, summary: 'Carries out an approved change, once, if what it was approved over still holds.', run: ({ scope, params, by }) => settled(approvals.apply(scope, params['id'] as string, { by })) },
   ]);
 }
 

@@ -38,6 +38,8 @@ export interface ControlPlane {
   knows(level: Route['level'], path: string): boolean;
   /** How long the body of a request may be. */
   bodyLimit(level: Route['level'], method: string, path: string): number;
+  /** Removes what the platform kept for requests that are over: carried out, refused or run out. */
+  tidy(): Promise<number>;
   /** Serves one request, or throws: `not_found`, `forbidden`, `validation_failed` and what the modules throw. */
   handle(request: AdminRequest): Promise<JsonValue>;
 }
@@ -75,6 +77,7 @@ export function createControlPlane(deps: ControlPlaneDeps): ControlPlane {
       return typeof found === 'object' && found.route.large === true ? LARGE_BYTES : BODY_BYTES;
     },
     knows: (level: Route['level'], path: string) => match(level, 'GET', path) !== undefined,
+    tidy: () => platformKinds.shelf.tidy(),
     async handle(request: AdminRequest): Promise<JsonValue> {
       const { level, method, path, scope, by } = request;
       // A customer, an API key and an agent have no business here, whatever roles they were given.

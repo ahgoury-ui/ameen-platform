@@ -18,6 +18,18 @@ export interface Decided {
 
 const ERASED = 'control.erased';
 
+/** The note of an erasure. It is for the one tenant that is made next under the id, and used up when that one's ledger has begun. */
+interface Erased extends Decided {
+  readonly at: string;
+  readonly changeId: string;
+  /** When the tenant it is for was made. */
+  readonly usedBy?: string;
+  readonly done?: true;
+}
+
+/** A tenant never goes back to `provisioning`, the state in which it may be written over by a bundle. `deleted` is not reached here. */
+const NEXT: Readonly<Record<string, readonly string[]>> = { provisioning: ['provisioning', 'active', 'suspended'], active: ['active', 'suspended'], suspended: ['suspended', 'active'] };
+
 export interface Tenants {
   /** `not_found` for an id nobody has, and for the platform's own. */
   known(id: string): Promise<Known>;
@@ -27,10 +39,12 @@ export interface Tenants {
   /** Someone of the operator's, as the modules of one tenant see them. */
   actingIn(by: Principal, tenant: Tenant): Principal;
   record(type: string, by: Principal, subject: string, data: JsonObject): Promise<unknown>;
-  /** Remembers that a tenant is being erased and who decided it, so that a later one with its id begins a ledger of its own. */
-  noteErasure(id: Tenant['id'], decided: Decided): Promise<void>;
-  /** Begins the ledger of a tenant that was just made, if one with its id was erased. */
-  beginAgain(tenant: Tenant): Promise<void>;
+  /** Remembers that a tenant is being erased and who decided it, so that the next one with its id, and only that, begins a ledger of its own. */
+  noteErasure(id: Tenant['id'], decided: Decided & { readonly changeId: string }): Promise<void>;
+  /** Writes the record of a tenant over the one that was found, or makes the tenant when none was. Returns the version. */
+  write(tenant: Tenant, found: Known | undefined): Promise<number>;
+  /** What is at an id: the record, if there is one, and the last erasure. For a request that is made for a place as it is. */
+  placeOf(id: Tenant['id']): Promise<JsonObject>;
   /** Refuses the id under which the platform keeps its own data. */
   checkId(id: string): Tenant['id'];
 }
@@ -56,14 +70,37 @@ export function createTenants(deps: ControlPlaneDeps): Tenants {
     }
   }
 
-  const noteErasure: Tenants['noteErasure'] = async (id, { reason, approvedBy }) => void (await storage.documents.put(reservedScope(platformScope()), ERASED, id, { reason, approvedBy: [...approvedBy], at: isoTimestamp(clock) }));
-  const beginAgain: Tenants['beginAgain'] = async (tenant) => {
-    const erased = (await storage.documents.get<JsonObject>(reservedScope(platformScope()), ERASED, tenant.id))?.value as unknown as Decided | undefined;
-    if (erased) await inside(tenant, (scope) => trust.ledger.begin(scope, erased));
+  const noteOf = async (id: string): Promise<{ readonly note: Erased; readonly version: number } | undefined> => {
+    const found = await storage.documents.get<JsonObject>(reservedScope(platformScope()), ERASED, id);
+    return found && { note: found.value as unknown as Erased, version: found.version };
+  };
+  const keepNote = async (id: string, note: Erased, ifVersion?: number): Promise<number> => (await storage.documents.put(reservedScope(platformScope()), ERASED, id, note as unknown as JsonObject, ifVersion === undefined ? {} : { ifVersion })).version;
+
+  /**
+   * The ledger of a tenant that was erased begins again once, for the tenant made next. The note is
+   * given to that tenant before it exists; only a creation that was cut off is finished later. A
+   * ledger that is found empty at any other time is damaged, whatever was erased before.
+   */
+  const write: Tenants['write'] = async (tenant, found) => {
+    const erased = await noteOf(tenant.id);
+    const open = erased !== undefined && erased.note.done === undefined && (found === undefined || erased.note.usedBy === tenant.createdAt);
+    const mine = open ? { ...erased.note, usedBy: tenant.createdAt } : undefined;
+    const noted = mine && (await keepNote(tenant.id, mine, erased?.version));
+    const version = await platform.tenants.put(platformScope(), tenant, { ifVersion: found?.version ?? 0 });
+    if (mine) {
+      await inside(tenant, (scope) => trust.ledger.begin(scope, { reason: mine.reason, approvedBy: mine.approvedBy }));
+      await keepNote(tenant.id, { ...mine, done: true }, noted);
+    }
+    return version;
   };
 
   return Object.freeze({
-    inside, record, checkId, noteErasure, beginAgain,
+    inside, record, checkId, write,
+    noteErasure: async (id, { reason, approvedBy, changeId }) => void (await keepNote(id, { reason, approvedBy: [...approvedBy], changeId, at: isoTimestamp(clock) })),
+    async placeOf(id) {
+      const [found, erased] = [await platform.tenants.get(platformScope(), id), await noteOf(id)];
+      return { record: found ? { madeAt: found.tenant.createdAt, version: found.version } : null, erased: erased?.note.changeId ?? null };
+    },
     actingIn: (by, tenant) => Object.freeze({ ...by, tenantId: tenant.id }),
     async known(id) {
       const found = await platform.tenants.get(platformScope(), checkId(id));
@@ -78,13 +115,12 @@ export function createTenants(deps: ControlPlaneDeps): Tenants {
       if (found?.tenant.status === 'deleted') throw new PlatformError(ErrorCodes.CONFLICT, 'control plane: this tenant is being erased');
       // Making one ready and putting it into service are two steps, so that nothing is served that was never looked at.
       if (!found && checked.status !== 'provisioning') throw new PlatformError(ErrorCodes.VALIDATION_FAILED, 'control plane: a new tenant starts as provisioning');
+      if (found && !NEXT[found.tenant.status]?.includes(checked.status)) throw new PlatformError(ErrorCodes.CONFLICT, `control plane: a tenant that is ${found.tenant.status} does not become ${checked.status}`);
       if (found) await checkFit(found, checked.packIds);
       const now = isoTimestamp(clock);
       const tenant: Tenant = { id: tenantId, ...checked, createdAt: found?.tenant.createdAt ?? now, updatedAt: now };
       await record(found ? 'platform.tenant.changed' : 'platform.tenant.created', by, `tenant:${tenantId}`, { status: tenant.status, mode: tenant.mode, packIds: [...tenant.packIds], residency: tenant.residency as unknown as JsonObject, autonomyCeiling: tenant.autonomyCeiling });
-      const written = await platform.tenants.put(platformScope(), tenant, { ifVersion: version });
-      await beginAgain(tenant);
-      return { tenant, version: written };
+      return { tenant, version: await write(tenant, found) };
     },
   } satisfies Tenants);
 }

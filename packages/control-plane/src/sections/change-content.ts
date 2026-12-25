@@ -4,6 +4,7 @@
  */
 import { BINDING_KIND, CONNECTOR_KIND, type Registry } from '@ameen/action-gateway';
 import type { JsonObject } from '@ameen/kernel';
+import { HOST_CHANGE, ISSUER_CHANGE } from '@ameen/identity';
 import { OVERLAY_KIND } from '@ameen/packs';
 import type { ChangeRequest } from '@ameen/policy';
 import type { Bundles } from '../bundle/import.js';
@@ -11,11 +12,11 @@ import { IMPORT_KIND } from '../bundle/import.js';
 import type { ControlPlaneDeps } from '../deps.js';
 import { CONSENT_KIND, MODELS_KIND, RETENTION_KIND } from '../kinds.js';
 import type { PlatformKinds } from '../platform/kinds.js';
-import { TENANT_RESTORE } from '../platform/kinds.js';
 import type { Call } from '../route.js';
+import { identityContent } from './identity-content.js';
 
 /** Either both sides of one thing, or a list of parts that differ. */
-export type ChangeContent = { readonly wanted: unknown; readonly current: unknown } | { readonly parts: readonly object[] };
+export type ChangeContent = { readonly wanted: unknown; readonly current: unknown; readonly outdated?: true } | { readonly parts: readonly object[] };
 export interface ContentSources {
   readonly bundles: Bundles;
   readonly platformKinds: PlatformKinds;
@@ -38,7 +39,7 @@ export async function comparedFor(bundles: Bundles, { scope, holds }: Call, dige
 }
 
 function readersOf(deps: ControlPlaneDeps, { bundles, platformKinds }: ContentSources): Readonly<Record<string, Reader>> {
-  const { gateway, overlays, policy: { ruleSets }, trust, models } = deps;
+  const { gateway, overlays, identity, policy: { ruleSets }, trust, models } = deps;
   return {
     [BINDING_KIND]: ofRegistry(gateway.bindings),
     [CONNECTOR_KIND]: ofRegistry(gateway.connectors),
@@ -52,7 +53,8 @@ function readersOf(deps: ControlPlaneDeps, { bundles, platformKinds }: ContentSo
     [RETENTION_KIND]: async ({ scope }, payload) => ({ current: (await trust.retention.getSchedule(scope))?.rules ?? null, wanted: payload['rules'] ?? null }),
     [MODELS_KIND]: async ({ scope }, payload) => ({ current: (await models.settings.get(scope)).own ?? null, wanted: payload['settings'] ?? null }),
     [IMPORT_KIND]: async (call, payload) => ({ parts: await comparedFor(bundles, call, text(payload, 'bundle')) }),
-    [TENANT_RESTORE]: async ({ holds }, payload) => (holds('platform.tenants.manage') ? { current: null, wanted: await platformKinds.contentOf(text(payload, 'tenantId'), text(payload, 'bundle')) } : undefined),
+    ...Object.fromEntries([ISSUER_CHANGE, HOST_CHANGE].map((kind) => [kind, (({ scope }, payload) => identityContent(identity, scope, kind, payload)) satisfies Reader])),
+    ...Object.fromEntries(Object.entries(platformKinds.contents).map(([kind, look]) => [kind, (async ({ holds }, payload) => (holds('platform.tenants.manage') ? look(payload) : undefined)) satisfies Reader])),
   };
 }
 

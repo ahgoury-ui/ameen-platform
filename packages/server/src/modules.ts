@@ -42,6 +42,8 @@ export interface ModulesInput {
   readonly transport?: Transport;
   /** For tests, in place of the DNS. */
   readonly txt?: TxtResolver;
+  /** For tests: stands between the modules and the store. */
+  readonly wrapStore?: (store: StoreAdapter) => StoreAdapter;
 }
 
 /** What went wrong without anybody being told by a refusal. The monitor watches these. */
@@ -195,7 +197,8 @@ export async function createModules(input: ModulesInput): Promise<Modules> {
   const { config, settings, clock, log } = input;
   const secrets = openSecrets({ config, settings, environment: input.environment, fetcher: networkFetcher, clock });
   input.onStage('store');
-  const store = await openStore(input, secrets);
+  const opened = await openStore(input, secrets);
+  const store = input.wrapStore?.(opened) ?? opened;
   try {
     await store.platform.ready(platformScope());
     const { storage, platform } = store;

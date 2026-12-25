@@ -13,6 +13,8 @@ export interface CaretakerOptions {
   readonly platform: Pick<StoreAdapter['platform'], 'tenants'>;
   readonly trust: Pick<Trust, 'retention' | 'requests'>;
   readonly gateway: Pick<ActionGateway, 'unfinished'>;
+  /** Removes what the platform kept for requests that are over. */
+  readonly tidy: () => Promise<number>;
   readonly log: Log;
   /** Time between two rounds. Default 5 minutes. */
   readonly everyMs?: number;
@@ -82,6 +84,7 @@ export function createCaretaker(options: CaretakerOptions): Caretaker {
       }
       cursor = page.cursor;
     } while (cursor !== undefined && !stopped);
+    await options.tidy();
     return (now = { unfinishedWrites: unfinished, lateRequests: now.lateRequests + late });
   }
   const next = (wait: number): void => {

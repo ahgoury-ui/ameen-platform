@@ -1,6 +1,7 @@
 /** What the operator's people do at the platform's own host. */
 import { HOST_ASSIGN, HOST_CHANGE, ISSUER_CHANGE } from '@ameen/identity';
 import { ErrorCodes, PlatformError, platformScope, type JsonObject } from '@ameen/kernel';
+import type { ChangeRequest } from '@ameen/policy';
 import type { LedgerDamage } from '@ameen/trust';
 import type { Bundles } from '../bundle/import.js';
 import { BundleRefused } from '../bundle/format.js';
@@ -37,9 +38,9 @@ function tenantRecordRoutes({ platform, trust, reservedScope }: ControlPlaneDeps
   ];
 }
 
-function requestRoutes(deps: ControlPlaneDeps, tenants: Tenants, bundles: Bundles, { takeBundle }: PlatformKinds): Omit<Route, 'level' | 'section'>[] {
+function requestRoutes(deps: ControlPlaneDeps, tenants: Tenants, bundles: Bundles, { shelf }: PlatformKinds): Omit<Route, 'level' | 'section'>[] {
   const { policy, identity, trust } = deps;
-  const submit = async ({ scope, by, input }: Call, kind: string, payload: JsonObject): Promise<object> => ({ change: await policy.approvals.submit(scope, { kind, payload, reason: input.text('reason'), maker: by }) });
+  const submit = async ({ scope, by, input }: Call, kind: string, payload: JsonObject): Promise<{ readonly change: ChangeRequest }> => ({ change: await policy.approvals.submit(scope, { kind, payload, reason: input.text('reason'), maker: by }) });
   const ask = { method: 'POST', permission: ['platform.tenants.manage'], writes: true } as const;
   return [
     {
@@ -48,9 +49,10 @@ function requestRoutes(deps: ControlPlaneDeps, tenants: Tenants, bundles: Bundle
         const { tenant } = await tenants.known(idOf(call));
         const { input } = call;
         const wanted = input.text('change');
-        const about = (change: string, content: JsonObject): Promise<object> => submit(call, TENANT_IDENTITY, { tenantId: tenant.id, change, content });
-        if (wanted === 'assign-host' && input.has('host')) return about(HOST_ASSIGN, { host: input.text('host') });
-        if (wanted === 'release-host' && input.has('host')) return about(HOST_CHANGE, { action: 'unbind', host: input.text('host') });
+        const about = (change: string, content: JsonObject): Promise<object> => submit(call, TENANT_IDENTITY, { tenantId: tenant.id, madeAt: tenant.createdAt, change, content });
+        const host = (action: 'assign' | 'unbind'): Promise<JsonObject> => tenants.inside(tenant, (scope) => identity.changes.host(scope, { action, host: input.text('host') }));
+        if (wanted === 'assign-host' && input.has('host')) return about(HOST_ASSIGN, await host('assign'));
+        if (wanted === 'release-host' && input.has('host')) return about(HOST_CHANGE, await host('unbind'));
         if (wanted === 'set-issuer' && input.has('config')) return about(ISSUER_CHANGE, await tenants.inside(tenant, (scope) => identity.changes.issuer(scope, { config: input.json('config') })));
         if (wanted === 'remove-issuer' && input.has('issuer')) return about(ISSUER_CHANGE, await tenants.inside(tenant, (scope) => identity.changes.issuer(scope, { remove: input.text('issuer') })));
         throw invalid('the change is assign-host or release-host with a host, set-issuer with a config, or remove-issuer with an issuer');
@@ -65,16 +67,21 @@ function requestRoutes(deps: ControlPlaneDeps, tenants: Tenants, bundles: Bundle
         return { bundle };
       },
     },
-    { ...ask, path: '/platform/tenants/:id/erase', input: { version: 'integer', reason: 'reason' }, summary: 'Asks to erase a suspended tenant with everything it holds. A second person decides.', run: async (call) => submit(call, TENANT_ERASE, { tenantId: idOf(call), version: call.input.integer('version') }) },
+    { ...ask, path: '/platform/tenants/:id/erase', input: { version: 'integer', reason: 'reason' }, summary: 'Asks to erase a suspended tenant with everything it holds. A second person decides.', run: async (call) => submit(call, TENANT_ERASE, await tenants.known(idOf(call)).then(({ tenant }) => ({ tenantId: tenant.id, madeAt: tenant.createdAt, version: call.input.integer('version') }))) },
     {
       ...ask, path: '/platform/tenants/:id/restore', large: true, input: { bundle: 'json', reason: 'reason' }, summary: 'Asks to make a tenant again from a bundle, into an empty place. A second person decides, and putting it into service is a step of its own.',
       async run(call) {
         const tenantId = tenants.checkId(idOf(call));
-        const digest = await takeBundle(tenantId, call.input.json('bundle')).catch(async (error: unknown) => {
+        const digest = await shelf.take(tenantId, call.input.json('bundle')).catch(async (error: unknown) => {
           if (error instanceof PlatformError) await tenants.record('platform.bundle.refused', call.by, `tenant:${tenantId}`, { reason: error instanceof BundleRefused ? error.reason : 'not_a_bundle' });
           throw error;
         });
-        return submit(call, TENANT_RESTORE, { tenantId, bundle: digest });
+        const asked = await submit(call, TENANT_RESTORE, { tenantId, bundle: digest, over: await tenants.placeOf(tenantId) }).catch(async (error: unknown) => {
+          await shelf.drop(tenantId, digest).catch(() => undefined);
+          throw error;
+        });
+        await shelf.keepFor(tenantId, digest, asked.change.id);
+        return asked;
       },
     },
     {
@@ -83,7 +90,7 @@ function requestRoutes(deps: ControlPlaneDeps, tenants: Tenants, bundles: Bundle
         const { tenant } = await tenants.known(idOf(call));
         const { damaged } = await tenants.inside(tenant, (scope) => trust.ledger.damage(scope));
         if (!damaged) throw new PlatformError(ErrorCodes.CONFLICT, 'control plane: this ledger is not damaged');
-        return submit(call, LEDGER_RECOVER, { tenantId: tenant.id, state: call.input.json('state') });
+        return submit(call, LEDGER_RECOVER, { tenantId: tenant.id, madeAt: tenant.createdAt, state: call.input.json('state') });
       },
     },
   ];

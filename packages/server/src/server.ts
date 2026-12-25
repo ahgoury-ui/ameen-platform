@@ -25,6 +25,7 @@ import { countersOf, createMonitor, type Counters, type Monitor } from './monito
 import { checkConfig } from './preflight.js';
 import { createRefusals, type Refusals } from './refusals.js';
 import { createSessions } from './sessions.js';
+import type { StoreAdapter } from '@ameen/store';
 import { NO_SETTINGS, parseOperatorSettings, type OperatorSettings } from './settings.js';
 import { createWorker, type Worker } from './worker.js';
 
@@ -43,6 +44,8 @@ export interface ServerOptions {
   readonly transport?: Transport;
   /** For tests, in place of the DNS. */
   readonly txt?: TxtResolver;
+  /** For tests: stands between the modules and the store, such as to let a write fail. */
+  readonly wrapStore?: (store: StoreAdapter) => StoreAdapter;
   /** The operator's settings as a value, in place of their file. For tests and the demonstration: refused in production. */
   readonly settings?: Readonly<Record<string, unknown>>;
 }
@@ -172,13 +175,13 @@ export async function startServer(options: ServerOptions): Promise<PlatformServe
     log('info', 'server.start.stage', { stage, ms: Math.round(performance.now() - began) });
   };
   onStage('settings');
-  const modules = await createModules({ onStage, config, settings: await settingsOf(config, options.settings), environment: options.environment ?? {}, hooks: options.hooks ?? {}, clock, log, nodeId, ...(options.transport ? { transport: options.transport } : {}), ...(options.txt ? { txt: options.txt } : {}) });
+  const modules = await createModules({ onStage, config, settings: await settingsOf(config, options.settings), environment: options.environment ?? {}, hooks: options.hooks ?? {}, clock, log, nodeId, ...(options.transport ? { transport: options.transport } : {}), ...(options.txt ? { txt: options.txt } : {}), ...(options.wrapStore ? { wrapStore: options.wrapStore } : {}) });
   try {
     onStage('switch');
     await modules.mode.refresh();
     onStage('listener');
     const refusals = createRefusals(modules.refusals, clock);
-    const caretaker = createCaretaker({ platform: modules.store.platform, trust: modules.trust, gateway: modules.gateway, log });
+    const caretaker = createCaretaker({ platform: modules.store.platform, trust: modules.trust, gateway: modules.gateway, tidy: () => modules.controlPlane.tidy(), log });
     const streams = createStreams();
     const listener = await listenerOf(modules, log, refusals, streams);
     const counters = (): Counters => countersOf(modules, refusals, caretaker);

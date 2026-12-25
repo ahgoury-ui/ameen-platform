@@ -22,6 +22,8 @@ export interface Part {
   /** What the person who asks and the person who approves must hold for this part to change: the same as for changing it alone. */
   readonly maker: Permission;
   readonly checker: Permission;
+  /** What a person must hold to read this part by itself, and so in a bundle. Whoever may approve the part holds it. */
+  readonly reader: Permission;
   /** What tells the items of a part apart, where some of them may stay as they are. */
   readonly key?: (item: JsonObject) => string;
   collect(scope: TenantScope): Promise<JsonValue>;

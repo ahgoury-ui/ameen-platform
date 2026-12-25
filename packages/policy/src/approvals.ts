@@ -107,6 +107,8 @@ export interface SubmitInput {
 export interface Approvals {
   /** Called at composition, once per kind. */
   register(kind: ChangeKind): void;
+  /** The names of all that are registered. */
+  kinds(): readonly string[];
   submit(scope: TenantScope, input: SubmitInput): Promise<ChangeRequest>;
   /** Approves or rejects. `forbidden` unless the checker is a member of staff other than the maker and whoever the maker acted for. */
   decide(scope: TenantScope, id: string, input: DecideInput): Promise<ChangeRequest>;
@@ -326,6 +328,7 @@ export function createApprovals(deps: PolicyDeps, options: ApprovalOptions = {})
       if (context.kinds.has(kind.kind)) throw conflict('this kind of change is already registered');
       context.kinds.set(kind.kind, kind);
     },
+    kinds: () => [...context.kinds.keys()],
     kindOf: (name) => kindOf(context, name),
     submit: (scope, input) => submit(context, scope, input),
     decide: (scope, id, input) => decide(context, scope, id, input),

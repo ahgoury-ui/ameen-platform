@@ -13,6 +13,47 @@ export const LETTERS = {
 
 const EVERYONE = 'AEBORPSU';
 
+export interface ChangeAccess {
+  readonly propose: string;
+  readonly approve: string;
+  readonly apply: string;
+  /** Who sees what it is about: exactly those who can read the thing itself. */
+  readonly see: string;
+}
+const CONFIGURED: ChangeAccess = { propose: 'AEB', approve: 'ARS', apply: 'AEB', see: EVERYONE };
+const PRIVACY: ChangeAccess = { propose: 'AP', approve: 'ARS', apply: 'AP', see: EVERYONE };
+const OWNERS: ChangeAccess = { propose: 'W', approve: 'W', apply: 'W', see: 'W' };
+
+/** Every kind of change that needs a second person, by the level it is asked for at. */
+export const CHANGES: Readonly<Record<'tenant' | 'platform', Readonly<Record<string, ChangeAccess>>>> = {
+  tenant: {
+    'action.connector.activate': CONFIGURED,
+    'action.binding.activate': CONFIGURED,
+    'pack.overlay.activate': CONFIGURED,
+    'config.bundle.import': CONFIGURED,
+    'policy.rule_set.activate': { propose: 'AR', approve: 'AR', apply: 'AR', see: 'AERU' },
+    'consent.version.activate': PRIVACY,
+    'retention.schedule.set': PRIVACY,
+    'model.settings.loosen': { propose: 'AE', approve: 'ARS', apply: 'AE', see: EVERYONE },
+    'identity.issuer.change': { propose: 'AS', approve: 'AS', apply: 'AS', see: 'AESU' },
+    'identity.host.change': { propose: 'A', approve: 'AS', apply: 'A', see: 'AESU' },
+    // Only the operator gives a name without a proof, and does it at the platform's own host.
+    'identity.host.assign': { propose: '', approve: '', apply: '', see: 'AESU' },
+  },
+  platform: {
+    'platform.tenant.identity': OWNERS,
+    'platform.tenant.restore': OWNERS,
+    'platform.tenant.erase': { ...OWNERS, see: 'WOU' },
+    'platform.ledger.recover': { ...OWNERS, see: 'WU' },
+  },
+};
+
+/** Who sees the content of each part of a bundle. */
+export const PARTS: Readonly<Record<string, string>> = {
+  hosts: 'AESU', issuers: 'AESU', exchanges: 'AESU', agents: 'AESU', roles: 'ASU', policies: 'AERU',
+  connectors: EVERYONE, bindings: EVERYONE, overlays: EVERYONE, consent: EVERYONE, retention: EVERYONE, models: EVERYONE, channel: EVERYONE,
+};
+
 /** Endpoint, who reaches it, and, where the answer can hold personal data, who of them sees it unmasked. */
 export const ACCESS: Readonly<Record<string, readonly [reach: string, clear?: string]>> = {
   'GET /me': [EVERYONE],

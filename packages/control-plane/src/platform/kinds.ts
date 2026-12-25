@@ -3,7 +3,7 @@
  * tenant, bring one back from a bundle, and let a damaged ledger go on. The requests, the approvals
  * and the records are the platform's own, so that they outlive the tenant. See decision 0060.
  */
-import { HOST_ASSIGN, HOST_CHANGE, ISSUER_CHANGE } from '@ameen/identity';
+import { HOST_ASSIGN, HOST_CHANGE, ISSUER_CHANGE, type Permission } from '@ameen/identity';
 import { ErrorCodes, PlatformError, canonicalJson, isoTimestamp, platformScope, type Digest, type JsonObject, type JsonValue, type Tenant } from '@ameen/kernel';
 import type { ChangeKind } from '@ameen/policy';
 import type { Bundle, BundleContent } from '../bundle/format.js';
@@ -37,7 +37,7 @@ export interface PlatformKinds {
   /** Bundles of tenants that are not there. */
   readonly shelf: BundleShelf;
   /** What a change would do and what is there now, for whoever decides on it. Nothing for one whose tenant or bundle is gone. */
-  readonly contents: Readonly<Record<string, (payload: JsonObject) => Promise<SeenChange | undefined>>>;
+  readonly contents: Readonly<Record<string, { readonly reads: readonly Permission[]; readonly look: (payload: JsonObject) => Promise<SeenChange | undefined> }>>;
 }
 
 /**
@@ -208,17 +208,22 @@ function contentsOf(deps: ControlPlaneDeps, tenants: Tenants, shelf: BundleShelf
     return known && look(known);
   };
   return {
-    [TENANT_IDENTITY]: (payload) => about(payload, ({ tenant }) => tenants.inside(tenant, (scope) => identityContent(identity, scope, textOf(payload, 'change'), inner(payload).content))),
-    [TENANT_ERASE]: (payload) => about(payload, async ({ tenant, version }) => ({ current: tenant, wanted: null, ...(version === payload['version'] ? {} : { outdated: true }) })),
-    [TENANT_RESTORE]: async (payload) => {
+    // Who signs in at a tenant, and a whole bundle, nobody of the operator's reads by themselves: they are for those who may decide.
+    [TENANT_IDENTITY]: { reads: ['platform.tenants.manage'], look: (payload) => {
+      // Read before the tenant is entered: in there nothing of the platform can be asked.
+      const [kind, { content }] = [textOf(payload, 'change'), inner(payload)];
+      return about(payload, ({ tenant }) => tenants.inside(tenant, (scope) => identityContent(identity, scope, kind, content)));
+    } },
+    [TENANT_ERASE]: { reads: ['platform.tenants.read'], look: (payload) => about(payload, async ({ tenant, version }) => ({ current: tenant, wanted: null, ...(version === payload['version'] ? {} : { outdated: true }) })) },
+    [TENANT_RESTORE]: { reads: ['platform.tenants.manage'], look: async (payload) => {
       const id = tenants.checkId(textOf(payload, 'tenantId'));
       const wanted: BundleContent | undefined = await shelf.load(id, textOf(payload, 'bundle')).then(({ content }) => content, gone);
       return wanted && { current: null, wanted, ...(canonicalJson(await tenants.placeOf(id)) === canonicalJson(payload['over'] ?? null) ? {} : { outdated: true }) };
-    },
-    [LEDGER_RECOVER]: (payload) => about(payload, async ({ tenant }) => {
+    } },
+    [LEDGER_RECOVER]: { reads: ['platform.audit.read'], look: (payload) => about(payload, async ({ tenant }) => {
       const damage = await tenants.inside(tenant, (scope) => trust.ledger.damage(scope));
       return { current: damage, wanted: null, ...(canonicalJson(damage.state as unknown as JsonValue) === canonicalJson(payload['state'] ?? null) ? {} : { outdated: true }) };
-    }),
+    }) },
   };
 }
 

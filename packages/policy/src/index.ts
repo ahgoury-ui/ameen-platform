@@ -64,7 +64,7 @@ export function createPolicy(options: PolicyOptions): Policy {
   const internals = createApprovals(deps, options.approvals);
   const ruleSets = createRuleSets(deps, internals);
   const breakGlass = createBreakGlass(deps, internals, options.breakGlass);
-  const { register, submit, decide, apply, get, list } = internals;
-  const approvals: Approvals = Object.freeze({ register, submit, decide, apply, get, list });
+  const { register, kinds, submit, decide, apply, get, list } = internals;
+  const approvals: Approvals = Object.freeze({ register, kinds, submit, decide, apply, get, list });
   return Object.freeze({ engine: createPolicyEngine(deps, ruleSets, options.engine), ruleSets, approvals, breakGlass });
 }

@@ -223,7 +223,7 @@ test('a change request belongs to one tenant', async () => {
 
 test('the way around the second person is not part of what the package hands out', () => {
   const w = world();
-  assert.deepEqual(Object.keys(w.approvals).sort(), ['apply', 'decide', 'get', 'list', 'register', 'submit']);
+  assert.deepEqual(Object.keys(w.approvals).sort(), ['apply', 'decide', 'get', 'kinds', 'list', 'register', 'submit']);
 });
 
 test('a request is checked before it is stored', async () => {

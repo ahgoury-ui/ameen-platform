@@ -5,7 +5,7 @@ import type { ControlPlaneDeps } from '../deps.js';
 import { NONE, PAGE, invalid } from '../input.js';
 import { MODELS_KIND } from '../kinds.js';
 import { routes, type Call, type Route, type Section } from '../route.js';
-import { createChangeContent, type ContentSources } from './change-content.js';
+import { createChangeViews, type ContentSources } from './change-content.js';
 import { changed, notFound } from './identity.js';
 
 const STATUSES: readonly ChangeStatus[] = ['pending', 'approved', 'rejected', 'applying', 'applied', 'failed', 'expired'];
@@ -61,7 +61,7 @@ function modelRoutes({ models, policy, storage }: ControlPlaneDeps): readonly Ro
 /** The same at both levels: the platform's own changes are kept in its reserved scope. */
 export function changeRoutes(deps: ControlPlaneDeps, sources: ContentSources, level: Route['level'], prefix = ''): readonly Route[] {
   const { approvals } = deps.policy;
-  const contentOf = createChangeContent(deps, sources);
+  const views = createChangeViews(deps, sources);
   /** A bundle nobody waits for any more goes at once; what is left behind by a failure here goes at the next round of the server's caretaker. */
   const settled = async (change: Promise<ChangeRequest>): Promise<{ readonly change: ChangeRequest }> => {
     try {
@@ -77,19 +77,21 @@ export function changeRoutes(deps: ControlPlaneDeps, sources: ContentSources, le
   return routes(level, section, [
     {
       method: 'GET', path: `${prefix}/changes`, permission: see, writes: false, input: { ...PAGE, status: 'text?' }, summary: 'Changes that wait for a second person, and what became of earlier ones.',
-      async run({ scope, input }) {
+      async run(call) {
+        const { scope, input } = call;
         const status = input.optionalText('status');
         if (status !== undefined && !(STATUSES as readonly string[]).includes(status)) throw invalid('there is no such status');
-        return approvals.list(scope, { ...input.page(), ...(status === undefined ? {} : { status: status as ChangeStatus }) });
+        const page = await approvals.list(scope, { ...input.page(), ...(status === undefined ? {} : { status: status as ChangeStatus }) });
+        return { ...page, items: page.items.map((change) => views.of(call, change)) };
       },
     },
     {
-      method: 'GET', path: `${prefix}/changes/:id`, permission: see, writes: false, input: NONE, summary: 'One change, with what it would put in force and what is in force now.',
+      method: 'GET', path: `${prefix}/changes/:id`, permission: see, writes: false, input: NONE, summary: 'One change, with what it would put in force and what is in force now, for whoever may read that by itself.',
       async run(call) {
         const change = await approvals.get(call.scope, call.params['id'] as string);
         if (!change) throw notFound();
-        const content = await contentOf(call, change);
-        return { change, ...(content === undefined ? {} : { content }) };
+        const content = await views.content(call, change);
+        return { change: views.of(call, change), ...(content === undefined ? {} : { content }) };
       },
     },
     {

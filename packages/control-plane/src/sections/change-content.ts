@@ -4,7 +4,7 @@
  */
 import { BINDING_KIND, CONNECTOR_KIND, type Registry } from '@ameen/action-gateway';
 import type { JsonObject } from '@ameen/kernel';
-import { HOST_CHANGE, ISSUER_CHANGE } from '@ameen/identity';
+import { HOST_ASSIGN, HOST_CHANGE, ISSUER_CHANGE, type Permission } from '@ameen/identity';
 import { OVERLAY_KIND } from '@ameen/packs';
 import type { ChangeRequest } from '@ameen/policy';
 import type { Bundles } from '../bundle/import.js';
@@ -22,6 +22,14 @@ export interface ContentSources {
   readonly platformKinds: PlatformKinds;
 }
 type Reader = (call: Call, payload: JsonObject) => Promise<ChangeContent | undefined>;
+/** Any one of the permissions with which the thing itself can be read, and what a change of it would do. */
+interface Shown {
+  readonly reads: readonly Permission[];
+  readonly look: Reader;
+}
+
+/** A change as everybody sees it who may see that there is one. Neither its subject, which can name what is protected, nor its content. */
+export type ConcealedChange = Omit<ChangeRequest, 'subject' | 'payload' | 'payloadDigest' | 'persons'> & { readonly concealed: true };
 
 const text = (payload: JsonObject, key: string): string => String(payload[key]);
 
@@ -32,34 +40,56 @@ function ofRegistry<T>(registry: Registry<T>): Reader {
   };
 }
 
-/** What a bundle would change. The content of a part is for whoever may ask for it or decide on it. */
+/** What a bundle would change. The content of a part is for whoever may read that part by itself. */
 export async function comparedFor(bundles: Bundles, { scope, holds }: Call, digest: string): Promise<readonly object[]> {
   const parts = new Map(bundles.parts.map((part) => [part.name, part]));
-  return (await bundles.compare(scope, digest)).map((one) => ((part) => (part === undefined || holds(part.maker) || holds(part.checker) ? one : { part: one.part }))(parts.get(one.part)));
+  return (await bundles.compare(scope, digest)).map((one) => ((part) => (part !== undefined && holds(part.reader) ? one : { part: one.part }))(parts.get(one.part)));
 }
 
-function readersOf(deps: ControlPlaneDeps, { bundles, platformKinds }: ContentSources): Readonly<Record<string, Reader>> {
+function readersOf(deps: ControlPlaneDeps, { bundles, platformKinds }: ContentSources): Readonly<Record<string, Shown>> {
   const { gateway, overlays, identity, policy: { ruleSets }, trust, models } = deps;
+  const config = (look: Reader): Shown => ({ reads: ['config.read'], look });
   return {
-    [BINDING_KIND]: ofRegistry(gateway.bindings),
-    [CONNECTOR_KIND]: ofRegistry(gateway.connectors),
-    [OVERLAY_KIND]: async ({ scope }, payload) => ({ current: (await overlays.active(scope, text(payload, 'pack')))?.overlay ?? null, wanted: payload['digest'] === null ? null : ((await overlays.proposal(scope, text(payload, 'pack'), text(payload, 'digest'))) ?? null) }),
-    [ruleSets.changeKind.kind]: async ({ scope, holds }, payload) => {
-      if (!holds('policy.read')) return undefined;
-      const active = await ruleSets.active(scope);
-      return { current: active ? ((await ruleSets.get(scope, active.version))?.content ?? null) : null, wanted: (await ruleSets.get(scope, text(payload, 'version')))?.content ?? null };
+    [BINDING_KIND]: config(ofRegistry(gateway.bindings)),
+    [CONNECTOR_KIND]: config(ofRegistry(gateway.connectors)),
+    [OVERLAY_KIND]: config(async ({ scope }, payload) => ({ current: (await overlays.active(scope, text(payload, 'pack')))?.overlay ?? null, wanted: payload['digest'] === null ? null : ((await overlays.proposal(scope, text(payload, 'pack'), text(payload, 'digest'))) ?? null) })),
+    [ruleSets.changeKind.kind]: {
+      reads: ['policy.read'],
+      async look({ scope }, payload) {
+        const active = await ruleSets.active(scope);
+        return { current: active ? ((await ruleSets.get(scope, active.version))?.content ?? null) : null, wanted: (await ruleSets.get(scope, text(payload, 'version')))?.content ?? null };
+      },
     },
-    [CONSENT_KIND]: async ({ scope }, payload) => ({ current: (await trust.consent.activeVersion(scope, text(payload, 'purpose'))) ?? null, wanted: (await trust.consent.getVersion(scope, text(payload, 'purpose'), text(payload, 'version'))) ?? null }),
-    [RETENTION_KIND]: async ({ scope }, payload) => ({ current: (await trust.retention.getSchedule(scope))?.rules ?? null, wanted: payload['rules'] ?? null }),
-    [MODELS_KIND]: async ({ scope }, payload) => ({ current: (await models.settings.get(scope)).own ?? null, wanted: payload['settings'] ?? null }),
-    [IMPORT_KIND]: async (call, payload) => ({ parts: await comparedFor(bundles, call, text(payload, 'bundle')) }),
-    ...Object.fromEntries([ISSUER_CHANGE, HOST_CHANGE].map((kind) => [kind, (({ scope }, payload) => identityContent(identity, scope, kind, payload)) satisfies Reader])),
-    ...Object.fromEntries(Object.entries(platformKinds.contents).map(([kind, look]) => [kind, (async ({ holds }, payload) => (holds('platform.tenants.manage') ? look(payload) : undefined)) satisfies Reader])),
+    [CONSENT_KIND]: config(async ({ scope }, payload) => ({ current: (await trust.consent.activeVersion(scope, text(payload, 'purpose'))) ?? null, wanted: (await trust.consent.getVersion(scope, text(payload, 'purpose'), text(payload, 'version'))) ?? null })),
+    [RETENTION_KIND]: config(async ({ scope }, payload) => ({ current: (await trust.retention.getSchedule(scope))?.rules ?? null, wanted: payload['rules'] ?? null })),
+    [MODELS_KIND]: { reads: ['config.read', 'usage.read'], look: async ({ scope }, payload) => ({ current: (await models.settings.get(scope)).own ?? null, wanted: payload['settings'] ?? null }) },
+    // The request holds digests only; each part is shown to whoever may read it.
+    [IMPORT_KIND]: config(async (call, payload) => ({ parts: await comparedFor(bundles, call, text(payload, 'bundle')) })),
+    ...Object.fromEntries([ISSUER_CHANGE, HOST_CHANGE, HOST_ASSIGN].map((kind) => [kind, { reads: ['identity.read'], look: ({ scope }, payload) => identityContent(identity, scope, kind, payload) } satisfies Shown])),
+    ...Object.fromEntries(Object.entries(platformKinds.contents).map(([kind, { reads, look }]) => [kind, { reads, look: (_call, payload) => look(payload) } satisfies Shown])),
   };
 }
 
-/** Nothing for a kind whose request already holds all there is to see. */
-export function createChangeContent(deps: ControlPlaneDeps, sources: ContentSources): (call: Call, change: ChangeRequest) => Promise<ChangeContent | undefined> {
+export interface ChangeViews {
+  /** The change as this caller may see it. */
+  of(call: Call, change: ChangeRequest): ChangeRequest | ConcealedChange;
+  /** What it would put in force and what is in force now, unless that is concealed from this caller or gone. */
+  content(call: Call, change: ChangeRequest): Promise<ChangeContent | undefined>;
+}
+
+/** A change shows no more than the caller can read without it. One of a kind that is not listed here is concealed from everybody. */
+export function createChangeViews(deps: ControlPlaneDeps, sources: ContentSources): ChangeViews {
   const readers = readersOf(deps, sources);
-  return async (call, { kind, payload }) => (Object.hasOwn(readers, kind) ? readers[kind]?.(call, payload) : undefined);
+  const shownTo = ({ holds }: Call, { kind }: ChangeRequest): Shown | undefined => {
+    const shown = Object.hasOwn(readers, kind) ? readers[kind] : undefined;
+    return shown?.reads.some((permission) => holds(permission)) ? shown : undefined;
+  };
+  return {
+    of(call, change) {
+      if (shownTo(call, change)) return change;
+      const { subject: _subject, payload: _payload, payloadDigest: _digest, persons: _persons, ...rest } = change;
+      return { ...rest, concealed: true };
+    },
+    content: async (call, change) => shownTo(call, change)?.look(call, change.payload),
+  };
 }

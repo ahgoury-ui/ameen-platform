@@ -26,7 +26,7 @@ function identityKind({ identity }: ControlPlaneDeps, name: string): IdentityCha
 }
 
 const hosts: PartOf = (deps) => ({
-  name: 'hosts', maker: 'tenant.manage', checker: 'identity.manage',
+  name: 'hosts', maker: 'tenant.manage', checker: 'identity.manage', reader: 'identity.read',
   collect: async (scope) => [...(await deps.identity.hosts.list(scope))].sort(),
   async apply(acting, wanted, current) {
     const [want, have] = [wanted as string[], current as string[]];
@@ -44,7 +44,7 @@ const issuers: PartOf = (deps) => {
   const kind = identityKind(deps, ISSUER_CHANGE);
   const payloadOf = (scope: TenantScope, { wanted, key: issuer }: { readonly wanted?: JsonObject; readonly key: string }): Promise<JsonObject> => deps.identity.changes.issuer(scope, wanted ? { config: wanted } : { remove: issuer });
   return {
-    name: 'issuers', maker: 'identity.manage', checker: 'identity.manage',
+    name: 'issuers', maker: 'identity.manage', checker: 'identity.manage', reader: 'identity.read',
     collect: async (scope) => listed(await deps.identity.issuers.list(scope), key),
     async permits(scope, who, wanted, current) {
       // The same question an issuer's own change asks: nobody maps a role they do not hold.
@@ -64,7 +64,7 @@ function registryPart<T>(name: string, of: (deps: ControlPlaneDeps) => Registry<
     const registry = of(deps);
     const key = (item: JsonObject): string => text(item['id']);
     return {
-      name, maker: 'config.propose', checker: 'config.approve',
+      name, maker: 'config.propose', checker: 'config.approve', reader: 'config.read',
       async collect(scope) {
         const all = await allOf((cursor) => registry.list(scope, { limit: 100, ...(cursor === undefined ? {} : { cursor }) }));
         return listed(all.filter(({ state }) => showsRevoked || state === 'approved').map(({ id, value, state }) => ({ id, value: value as object, state })), key);
@@ -89,7 +89,7 @@ function registryPart<T>(name: string, of: (deps: ControlPlaneDeps) => Registry<
 const overlays: PartOf = ({ overlays: store, registry }) => {
   const key = (item: JsonObject): string => text(item['pack']);
   return {
-    name: 'overlays', maker: 'config.propose', checker: 'config.approve',
+    name: 'overlays', maker: 'config.propose', checker: 'config.approve', reader: 'config.read',
     async collect(scope) {
       const active = await Promise.all((await registry.packs(scope)).map(({ id }) => store.active(scope, id)));
       return listed(active.flatMap((one) => (one ? [one.overlay] : [])), key);
@@ -104,7 +104,7 @@ const overlays: PartOf = ({ overlays: store, registry }) => {
 };
 
 const policies: PartOf = ({ policy: { ruleSets } }) => ({
-  name: 'policies', maker: 'policy.propose', checker: 'policy.approve',
+  name: 'policies', maker: 'policy.propose', checker: 'policy.approve', reader: 'policy.read',
   async collect(scope) {
     const active = await ruleSets.active(scope);
     return active ? asJson((await ruleSets.loadActive(scope)).content) : null;
@@ -120,7 +120,7 @@ const policies: PartOf = ({ policy: { ruleSets } }) => ({
 const consent: PartOf = ({ trust: { consent: register } }) => {
   const key = (item: JsonObject): string => text(item['purpose']);
   return {
-    name: 'consent', maker: 'privacy.manage', checker: 'config.approve', key,
+    name: 'consent', maker: 'privacy.manage', checker: 'config.approve', reader: 'config.read', key,
     async collect(scope) {
       const all = await allOf((cursor) => register.versions(scope, { limit: 100, ...(cursor === undefined ? {} : { cursor }) }));
       const active = await Promise.all([...new Set(all.map(({ purpose }) => purpose))].map((purpose) => register.activeVersion(scope, purpose)));
@@ -147,7 +147,7 @@ const consent: PartOf = ({ trust: { consent: register } }) => {
 };
 
 const retention: PartOf = (deps) => ({
-  name: 'retention', maker: 'privacy.manage', checker: 'config.approve',
+  name: 'retention', maker: 'privacy.manage', checker: 'config.approve', reader: 'config.read',
   collect: async (scope) => ({ ...(await deps.trust.retention.getSchedule(scope))?.rules }),
   async apply({ scope, actor }, wanted, current) {
     const { retention: schedule } = deps.trust;
@@ -163,7 +163,7 @@ const retention: PartOf = (deps) => ({
 const UNTOUCHED: TenantModelSettings = { allowedRoutes: '*', budgets: 'unlimited' };
 
 const models: PartOf = ({ models: { settings } }) => ({
-  name: 'models', maker: 'models.manage', checker: 'config.approve',
+  name: 'models', maker: 'models.manage', checker: 'config.approve', reader: 'config.read',
   collect: async (scope) => asJson((await settings.get(scope)).own ?? UNTOUCHED),
   async apply({ scope, by }, wanted) {
     await settings.put(scope, wanted as unknown as TenantModelSettings, { by, ifVersion: (await settings.get(scope)).version });
@@ -171,7 +171,7 @@ const models: PartOf = ({ models: { settings } }) => ({
 });
 
 const channel: PartOf = ({ web, identity }) => ({
-  name: 'channel', maker: 'tenant.manage', checker: 'config.approve',
+  name: 'channel', maker: 'tenant.manage', checker: 'config.approve', reader: 'config.read',
   collect: async (scope) => asJson({ web: await web.get(scope), access: await identity.access.get(scope) }),
   async apply({ scope, by }, wanted, current) {
     const [next, now] = [wanted as JsonObject, current as JsonObject];
@@ -183,7 +183,8 @@ const channel: PartOf = ({ web, identity }) => ({
 const agents: PartOf = ({ identity }) => {
   const key = (item: JsonObject): string => text(item['id']);
   return {
-    name: 'agents', maker: 'actions.manage', checker: 'config.approve',
+    // Alone it needs no second person. In a bundle that person must be one who may read it.
+    name: 'agents', maker: 'actions.manage', checker: 'identity.manage', reader: 'identity.read',
     // An agent that is disabled can do as much as one that was never registered: nothing.
     collect: async (scope) => listed((await allOf((cursor) => identity.agents.list(scope, { limit: 100, ...(cursor === undefined ? {} : { cursor }) }))).filter(({ status }) => status === 'active').map(({ id, displayName, scopes }) => ({ id, displayName, scopes })), key),
     async apply({ scope, by }, wanted, current) {
@@ -198,7 +199,7 @@ const agents: PartOf = ({ identity }) => {
 const exchanges: PartOf = ({ identity }) => {
   const key = (item: JsonObject): string => text(item['audience']);
   return {
-    name: 'exchanges', maker: 'identity.manage', checker: 'identity.manage',
+    name: 'exchanges', maker: 'identity.manage', checker: 'identity.manage', reader: 'identity.read',
     collect: async (scope) => listed((await identity.exchanges.list(scope)).map(({ audience, exchanger, settings }) => ({ audience, exchanger, settings })), key),
     async apply({ scope, by }, wanted, current) {
       for (const { key: audience, wanted: next } of differences(wanted, current, key)) {
@@ -213,7 +214,7 @@ const roles: PartOf = ({ identity }) => {
   const key = (item: JsonObject): string => ((subject) => `${text(subject['kind'])}:${text(subject['id'])}`)(item['subject'] as JsonObject);
   const mine = (who: Principal): string[] => [`${who.kind}:${who.id}`, ...(who.responsible ? [`${who.responsible.kind}:${who.responsible.id}`] : [])];
   return {
-    name: 'roles', maker: 'roles.manage', checker: 'roles.manage',
+    name: 'roles', maker: 'roles.manage', checker: 'roles.manage', reader: 'roles.read',
     // Someone with no role who is not shut out holds what somebody nobody ever named holds.
     collect: async (scope) => listed((await allOf((cursor) => identity.roles.list(scope, { limit: 100, ...(cursor === undefined ? {} : { cursor }) }))).filter(({ roles: held, status }) => held.length > 0 || status === 'disabled').map(({ subject, roles: held, status }) => ({ subject, roles: [...held].sort(), status })), key),
     async permits(_scope, who, wanted, current) {

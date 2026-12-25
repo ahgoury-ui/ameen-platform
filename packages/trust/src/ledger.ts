@@ -28,6 +28,7 @@ import { checkEntry, checkText, checkTime, invalid } from './checks.js';
 import { exportLines } from './export.js';
 import { isHashAlgorithm, type LedgerRecord } from './format.js';
 import { purgeChain, type LedgerPurgeResult } from './purge.js';
+import { inspectLedger, recoverLedger, type LedgerDamage, type LedgerRecovery } from './recovery.js';
 import { forgetReceipts, readReceipt, writeReceipt } from './receipts.js';
 import type { LedgerSigner } from './signer.js';
 import { verifyStored, type LedgerVerifyOptions, type VerifiedLedger } from './stored.js';
@@ -81,6 +82,13 @@ export interface AuditLedger extends AuditLedgerPort {
   export(scope: LedgerScope): AsyncIterable<string>;
   /** Removes the records written before `before`, leaving a signed statement of what was removed. Refused unless the whole ledger verifies. */
   purge(scope: LedgerScope, options: { readonly before: IsoTimestamp; readonly reason?: string }): Promise<LedgerPurgeResult>;
+  /** What is wrong with the ledger, if anything, and the digest that names it. Changes nothing and reports nothing. */
+  damage(scope: LedgerScope): Promise<LedgerDamage>;
+  /**
+   * Lets a damaged ledger go on, with a signed record of the damage in it. The caller makes sure
+   * that two people decided it on exactly this damage; the record names them.
+   */
+  recover(scope: LedgerScope, recovery: LedgerRecovery): Promise<LedgerVerification>;
   publicKeys(): Promise<readonly PublicKeyRecord[]>;
   /**
    * How many refusals for damage `onIntegrityFailure` did not take, because it threw or rejected,
@@ -148,6 +156,8 @@ export function createAuditLedger(options: AuditLedgerOptions): AuditLedger {
   const verify = (to: Target, verifyOptions: LedgerVerifyOptions = {}): Promise<VerifiedLedger> => verifyStored(to, { signer, crypto, maxUnsigned }, verifyOptions);
   const receipts = { storage, signer, writer, crypto, now: () => clock.now() };
 
+  const recovery = { writer, signer, crypto, hashAlgorithm, verify, now: () => isoTimestamp(clock) };
+
   const appendEntry = async (to: Target, body: JsonObject): Promise<{ sequence: number; hash: LedgerRecord['hash'] }> => {
     const [record] = await writer.append(to, [() => ({ kind: 'entry', body })]);
     if (!record) throw new PlatformError(ErrorCodes.INTERNAL, 'no record was written');
@@ -180,6 +190,12 @@ export function createAuditLedger(options: AuditLedgerOptions): AuditLedger {
       const { receiptIds, ...result } = await purgeChain({ writer, signer, crypto, verify, now: () => isoTimestamp(clock) }, to, cutoff, checkText(reason, 'reason'));
       if (!PlatformScope.is(scope)) await forgetReceipts(storage, scope, receiptIds);
       return result;
+    },
+    damage: async (scope) => inspectLedger(recovery, target(scope)),
+    async recover(scope, { state, reason, approvedBy }) {
+      const people = approvedBy.map((person) => checkText(person, 'approver'));
+      if (new Set(people).size < 2) throw invalid('a recovery is decided by two people');
+      return recoverLedger(recovery, target(scope), { state, reason: checkText(reason, 'reason'), approvedBy: people });
     },
     publicKeys: () => signer.publicKeys(),
     unreportedRefusals: () => writer.unreported,

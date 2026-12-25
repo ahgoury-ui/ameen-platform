@@ -23,12 +23,13 @@ export const RECORD_LABEL = 'ameen.ledger-record-v1';
 export const GENESIS_LABEL = 'ameen.ledger-genesis-v1';
 export const CHECKPOINT_LABEL = 'ameen.ledger-checkpoint-v1';
 export const PURGE_LABEL = 'ameen.ledger-purge-v1';
+export const RECOVERY_LABEL = 'ameen.ledger-recovery-v1';
 export const EXPORT_FORMAT = 'ameen.ledger-export-v1';
 
 /** The ledger of the events that have no tenant. */
 export const PLATFORM_LEDGER = 'platform';
 
-export const RECORD_KINDS = Object.freeze(['entry', 'receipt', 'checkpoint', 'purge'] as const);
+export const RECORD_KINDS = Object.freeze(['entry', 'receipt', 'checkpoint', 'purge', 'recovery'] as const);
 export type RecordKind = (typeof RECORD_KINDS)[number];
 
 /** A signature as the signer produced it: one algorithm, or several bound together. */
@@ -68,6 +69,32 @@ export interface PurgeStatement {
   readonly anchor: Digest;
   readonly reason: string;
   readonly purgedAt: IsoTimestamp;
+}
+
+/** One piece of damage a recovery accepts: what is wrong, at which record, and that record exactly as it was found. */
+export interface AcceptedDamage {
+  readonly code: string;
+  readonly sequence: number;
+  /** The digest of the record as it was found, with what stood before it where that matters. The same finding on another content is new damage. */
+  readonly found: Digest;
+}
+
+/** What a recovery signs: the ledger was found damaged, two people decided, and it is continued from here. */
+export interface RecoveryStatement {
+  readonly ledger: string;
+  /** The record the ledger is continued from: the one before the recovery record itself. 0 when nothing was left. */
+  readonly sequence: number;
+  readonly hash: Digest;
+  readonly accepted: readonly AcceptedDamage[];
+  /** What else was wrong and ends with the recovery: the codes of findings about the ledger's end or its remembered checkpoint. */
+  readonly noted: readonly string[];
+  /** The last record the ledger is known to have had, when it ended before it: what lay between is lost. */
+  readonly lostThrough?: number;
+  /** The digest of the damage as it was put before the people who decided. */
+  readonly state: Digest;
+  readonly reason: string;
+  readonly approvedBy: readonly string[];
+  readonly recoveredAt: IsoTimestamp;
 }
 
 /** What the signature of an export covers. */
@@ -118,6 +145,10 @@ export function checkpointMessage(statement: CheckpointStatement): string {
 
 export function purgeMessage(statement: PurgeStatement): string {
   return `${PURGE_LABEL}\n${canonicalJson(statement)}`;
+}
+
+export function recoveryMessage(statement: RecoveryStatement): string {
+  return `${RECOVERY_LABEL}\n${canonicalJson(statement)}`;
 }
 
 export function manifestMessage(manifest: ExportManifest): string {

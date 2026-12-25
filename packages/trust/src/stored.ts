@@ -5,8 +5,9 @@
  */
 import { ErrorCodes, PlatformError, isPlatformError, type CryptoRegistry, type Digest, type PublicKeyRecord, type SignatureAlgorithm } from '@ameen/kernel';
 import { snapshot, type Target, type Witness } from './chain.js';
+import type { AcceptedDamage } from './format.js';
 import type { LedgerSigner } from './signer.js';
-import { ChainVerifier, type Finding, type LedgerVerification } from './verify.js';
+import { ChainVerifier, type SeenRecovery, type Finding, type LedgerVerification } from './verify.js';
 
 export interface LedgerVerifyOptions {
   /** Keys to trust instead of the signer's own published keys. */
@@ -39,6 +40,17 @@ async function look(target: Target): Promise<{ last: number; firstRetained: numb
 export interface VerifiedLedger {
   readonly result: LedgerVerification;
   readonly end: Digest | undefined;
+  /** The remembered checkpoint and the last record, as they were when the ledger was read. */
+  readonly witness: Witness | undefined;
+  readonly stored: { readonly last: number };
+  /** The findings a recovery could accept, tied to the records as they were found. */
+  readonly accepted: readonly AcceptedDamage[];
+  /** The last valid recovery in the ledger. */
+  readonly recovery: SeenRecovery | undefined;
+  /** An event does not hold the record of its own sequence, or holds no record. */
+  readonly unplaced: boolean;
+  /** Something was found beyond the most findings that are listed. */
+  readonly more: boolean;
 }
 
 export async function verifyStored(target: Target, deps: StoredDeps, options: LedgerVerifyOptions = {}): Promise<VerifiedLedger> {
@@ -54,18 +66,31 @@ export async function verifyStored(target: Target, deps: StoredDeps, options: Le
       maxUnsignedTail: deps.maxUnsigned,
       crypto: deps.crypto,
     });
+    let unplaced = false;
     let after = firstRetained - 1;
     while (after < last) {
       const events = await log.read(after, Math.min(PAGE, last - after));
       const end = events.at(-1);
       if (!end || end.sequence <= after) break;
-      for (const event of events) verifier.add(event.data);
+      for (const event of events) {
+        verifier.add(event.data);
+        if ((event.data as { readonly sequence?: unknown } | null)?.sequence !== event.sequence) unplaced = true;
+      }
       after = end.sequence;
     }
     // A purge by another writer removed records while they were read: what was read is not one state of the ledger.
     if ((await log.bounds()).firstRetained !== firstRetained) continue;
     const result = verifier.finish();
-    return { result: unreadable ? { ...result, ok: false, findings: [unreadable, ...result.findings] } : result, end: verifier.end };
+    return {
+      result: unreadable ? { ...result, ok: false, findings: [unreadable, ...result.findings] } : result,
+      end: verifier.end,
+      witness,
+      stored: { last },
+      accepted: verifier.acceptable(),
+      recovery: verifier.recovery,
+      unplaced,
+      more: verifier.more,
+    };
   }
   throw new PlatformError(ErrorCodes.CONFLICT, 'the ledger kept changing while it was checked; check it again');
 }

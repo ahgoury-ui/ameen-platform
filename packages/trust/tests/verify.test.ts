@@ -32,7 +32,7 @@ test('an untouched export verifies with the published keys and says what it hold
   assert.deepEqual(result.findings, []);
   assert.deepEqual(
     { ...result, notices: [], findings: [] },
-    { ok: true, ledger: 'tenant/demo-shop', firstSequence: 1, lastSequence: 9, records: 9, checkpoints: 2, receipts: 1, purges: 0, checkpointedThrough: 8, findings: [], notices: [] },
+    { ok: true, ledger: 'tenant/demo-shop', firstSequence: 1, lastSequence: 9, records: 9, checkpoints: 2, receipts: 1, purges: 0, recoveries: 0, checkpointedThrough: 8, findings: [], accepted: [], notices: [] },
   );
 });
 

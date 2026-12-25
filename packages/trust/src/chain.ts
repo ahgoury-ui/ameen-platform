@@ -12,12 +12,8 @@ import {
   isoTimestamp,
   type Clock,
   type CryptoRegistry,
-  type Digest,
   type HashAlgorithm,
   type JsonObject,
-  type NewEvent,
-  type StoredEvent,
-  type StreamBounds,
 } from '@ameen/kernel';
 import {
   checkpointMessage,
@@ -25,48 +21,18 @@ import {
   isHashAlgorithm,
   recordDigest,
   sameDigest,
-  storedRecord,
   type CheckpointStatement,
   type LedgerRecord,
   type RecordKind,
   type UnhashedRecord,
 } from './format.js';
+import { recoveryAt } from './recovery-record.js';
 import type { LedgerSigner } from './signer.js';
-import { LOOK_EVERY, Turn, type TurnClaim } from './turns.js';
+import { LOOK_EVERY, Turn } from './turns.js';
+import { readRecords, snapshot, type ChainLog, type Position, type Target, type Witness } from './chain-log.js';
 
-/**
- * The last checkpoint record a ledger is known to have had, kept beside the stream: its sequence
- * and its hash. A ledger that ends below it, or holds another record there, was cut or rewritten.
- */
-export interface Witness {
-  readonly sequence: number;
-  readonly hash: Digest;
-}
-
-/** One ledger's stream, already bound to its tenant scope or to the platform scope. */
-export interface ChainLog {
-  append(events: readonly NewEvent[], expectedSequence: number): Promise<number>;
-  read(afterSequence: number, limit: number): Promise<readonly StoredEvent[]>;
-  bounds(): Promise<StreamBounds>;
-  trim(beforeSequence: number): Promise<number>;
-  /** Rejects with `integrity_failed` when something is stored there that is not a witness. */
-  readWitness(): Promise<Witness | undefined>;
-  /** Remembers a later checkpoint. It never replaces a witness by an earlier one, whoever writes last. */
-  raiseWitness(witness: Witness): Promise<void>;
-  /** Lets writers on several nodes take turns. Absent: only the retries of `write`. */
-  readonly turn?: TurnClaim;
-}
-
-export interface Target {
-  readonly ledger: string;
-  readonly log: ChainLog;
-}
-
-/** Where a chain ends. */
-export interface Position {
-  readonly sequence: number;
-  readonly hash: Digest;
-}
+export { readRecords, recordOf, snapshot } from './chain-log.js';
+export type { ChainLog, Position, Target, Witness } from './chain-log.js';
 
 interface Head extends Position {
   readonly kind: RecordKind | 'genesis';
@@ -108,35 +74,13 @@ function damaged(detail: string): PlatformError {
   return new PlatformError(ErrorCodes.INTEGRITY_FAILED, `${detail}; nothing is written to a ledger in this state, so that the damage stays visible`);
 }
 
-/**
- * The bounds of a stream and its witness, read so that they belong together. The witness is read
- * first, because a writer stores the record before the witness; and when a purge by another writer
- * moved the start past the witness in between, both are read again.
- */
-export async function snapshot(log: ChainLog): Promise<{ readonly bounds: StreamBounds; readonly witness: Witness | undefined }> {
-  for (let attempt = 0; ; attempt += 1) {
-    const witness = await log.readWitness();
-    const bounds = await log.bounds();
-    if (!witness || witness.sequence >= bounds.firstRetained || attempt >= 2) return { bounds, witness };
-  }
-}
-
-/** The record an event holds. An event that is not the record of its own sequence is damage. */
-export function recordOf(event: StoredEvent): LedgerRecord {
-  const record = storedRecord(event.data);
-  if (record.sequence !== event.sequence) throw new PlatformError(ErrorCodes.INTEGRITY_FAILED, 'the stored ledger is damaged: a record is not at its own sequence');
-  return record;
-}
-
-export async function readRecords(log: ChainLog, afterSequence: number, limit: number): Promise<LedgerRecord[]> {
-  return (await log.read(afterSequence, limit)).map(recordOf);
-}
-
 export class ChainWriter {
   readonly #settings: ChainSettings;
   readonly #heads = new Map<string, Head>();
   /** The furthest end of each ledger this process has seen. Kept when a cached head is dropped: a ledger never ends before it. */
   readonly #seen = new Map<string, Position>();
+  /** The recovery each ledger had when this process last read it: what it saw before a later one no longer counts. */
+  readonly #recoveries = new Map<string, number>();
   readonly #queues = new Map<string, Promise<unknown>>();
   /** Appends in a row that no other writer got in between, per ledger. */
   readonly #streaks = new Map<string, number>();
@@ -208,10 +152,56 @@ export class ChainWriter {
     }
   }
 
+  /** What this process saw of the ledger, unless a signed recovery that it did not know of has replaced that end since. */
+  async #seenSince(ledger: string, log: ChainLog, witness: Witness | undefined): Promise<Position | undefined> {
+    const recovery = witness?.recovery;
+    if (recovery === undefined || recovery === this.#recoveries.get(ledger)) return this.#seen.get(ledger);
+    if (this.#seen.has(ledger) && (await recoveryAt(log, ledger, recovery, this.#settings))) this.#seen.delete(ledger);
+    if (!this.#seen.has(ledger)) this.#recoveries.set(ledger, recovery);
+    return this.#seen.get(ledger);
+  }
+
+  /** Why nothing can be written to this ledger now; undefined when it can. It is not reported: whoever asks is looking at the damage. Call inside `exclusive`. */
+  async refusal(target: Target): Promise<string | undefined> {
+    this.#heads.delete(target.ledger);
+    try {
+      this.#remember(target.ledger, await this.#loadHead(target));
+      return undefined;
+    } catch (error) {
+      if (!isPlatformError(error) || error.code !== ErrorCodes.INTEGRITY_FAILED) throw error;
+      return error.message;
+    }
+  }
+
+  /** The furthest record this process has itself seen in the ledger. */
+  reached(ledger: string): number {
+    return this.#seen.get(ledger)?.sequence ?? 0;
+  }
+
+  /**
+   * Continues a ledger from an end that ordinary work refuses, with a checkpoint after the records
+   * the step makes, and remembers that end everywhere. Only a recovery does this. Rejects with
+   * `conflict` when the ledger no longer ends there. Call inside `exclusive`.
+   */
+  async continueFrom(target: Target, end: Position, step: Step): Promise<void> {
+    const { ledger, log } = target;
+    const [recovery, checkpoint] = (await this.#link(ledger, { ...end, kind: 'genesis', sinceCheckpoint: 0 }, [step, this.checkpointStep(ledger)], false)) as [LedgerRecord, LedgerRecord];
+    await log.append([recovery, checkpoint].map((record) => ({ type: `ledger.${record.kind}`, data: record as unknown as JsonObject })), end.sequence);
+    await this.startAgain(target, recovery.sequence, checkpoint);
+  }
+
+  /** Remembers the checkpoint of a recovery as the end that counts, in the store and in this process. Call inside `exclusive`. */
+  async startAgain({ ledger, log }: Target, recovery: number, checkpoint: Position): Promise<void> {
+    await log.resetWitness({ sequence: checkpoint.sequence, hash: checkpoint.hash, recovery });
+    this.#heads.delete(ledger);
+    this.#seen.set(ledger, { sequence: checkpoint.sequence, hash: checkpoint.hash });
+    this.#recoveries.set(ledger, recovery);
+  }
+
   async #checkedHead({ ledger, log }: Target, { bounds, witness }: Awaited<ReturnType<typeof snapshot>>): Promise<Head> {
     const { crypto, hashAlgorithm, checkpointEvery, maxUnsigned } = this.#settings;
     const { last, firstRetained } = bounds;
-    const seen = this.#seen.get(ledger);
+    const seen = await this.#seenSince(ledger, log, witness);
     const reached = Math.max(witness?.sequence ?? 0, seen?.sequence ?? 0);
     if (last < reached) throw damaged(`the stored ledger ends at record ${last}, but it reached record ${reached}`);
     if (last === 0) return { sequence: 0, hash: genesisDigest(crypto, hashAlgorithm, ledger), kind: 'genesis', sinceCheckpoint: 0 };

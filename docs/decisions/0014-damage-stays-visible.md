@@ -63,6 +63,8 @@ Decision 0010 said that `checkpointEvery` "bounds that window". That is true aga
 
 ## After damage: there is no recovery step yet
 
+> Since WP10 there is one: decision 0059.
+
 This is the fail-closed choice, and it has a price that an operator must know:
 
 - **After real damage, every append for that tenant is refused, for good.** Entries, receipts, checkpoints, exports and purges all reject with `integrity_failed`. Actions that must be recorded can therefore not run for that tenant: one corrupted row of its ledger stops them all. Other tenants are not affected. Nothing in this package lifts the refusal: deleting the witness by hand is exactly what an attacker would do, and must not become the procedure.

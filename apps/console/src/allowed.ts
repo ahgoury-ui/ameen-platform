@@ -50,7 +50,7 @@ export function accessOf(endpoints: ReadonlyMap<string, Endpoint>, { permissions
   };
 }
 
-const permitted = (access: Access, actions: readonly Action[] = []): readonly Action[] => actions.filter((action) => access.may(action) && (action.first === undefined || access.may(action.first)));
+const permitted = (access: Access, actions: readonly Action[] = []): readonly Action[] => actions.filter((action) => access.may(action) && [action.first, action.check].every((read) => read === undefined || access.may(read)));
 
 function blockFor(access: Access, block: Block): Block | undefined {
   const actions = permitted(access, block.actions);

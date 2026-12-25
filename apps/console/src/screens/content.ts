@@ -66,7 +66,7 @@ export const contentScreens: readonly Screen[] = [
     blocks: [{
       kind: 'facts', id: 'limits', title: 's.limits', read: get('/models'),
       facts: [col('l.inForce', 'settings', 'code'), col('l.own', 'own', 'code'), col('l.tokensToday', 'spent.day.tokens', 'count'), col('l.costToday', 'spent.day.cost'), col('l.tokensMonth', 'spent.month.tokens', 'count'), col('l.costMonth', 'spent.month.cost')],
-      actions: [{ id: 'set', method: 'PUT', path: '/models', title: 'a.setLimits', hint: 'h.setLimits', fields: [{ name: 'settings', label: 'l.limits', kind: 'json', from: 'own', start: KINDS_OF_ROUTE }, REASON] }],
+      actions: [{ id: 'set', method: 'PUT', path: '/models', title: 'a.setLimits', hint: 'h.setLimits', fixed: { version: '$version' }, fields: [{ name: 'settings', label: 'l.limits', kind: 'json', from: 'own', start: KINDS_OF_ROUTE }, REASON] }],
     }],
   },
   {

@@ -2,7 +2,7 @@
 import type { ActionGateway } from '@ameen/action-gateway';
 import type { AgentRuntime, RuntimeMode } from '@ameen/agent-runtime';
 import type { Identity } from '@ameen/identity';
-import type { ActorRef, AuditLedgerPort, Clock, CryptoRegistry, JsonObject, PlatformScope, Principal, StoragePort, Tenant, TenantScope } from '@ameen/kernel';
+import type { ActorRef, AuditLedgerPort, Clock, CryptoRegistry, JsonObject, PlatformScope, Principal, StoragePort, Tenant, TenantScope, WriteCondition } from '@ameen/kernel';
 import type { ModelGateway } from '@ameen/model-gateway';
 import type { LoadedPack, Overlays, PackRegistry } from '@ameen/packs';
 import type { Policy } from '@ameen/policy';
@@ -12,7 +12,8 @@ import type { LedgerSigner, Trust } from '@ameen/trust';
 /** The settings of a tenant's web channel, kept by the server. Its content is the server's business. */
 export interface WebSettingsPort {
   get(scope: TenantScope): Promise<object>;
-  set(scope: TenantScope, settings: never, by: Principal): Promise<object>;
+  read(scope: TenantScope): Promise<{ readonly settings: object; readonly version: number }>;
+  set(scope: TenantScope, settings: never, by: Principal, over?: WriteCondition): Promise<object>;
 }
 
 /** The switch of the whole deployment, kept by the server. */

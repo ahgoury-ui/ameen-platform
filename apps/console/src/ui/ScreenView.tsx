@@ -1,6 +1,6 @@
 /** @jsxRuntime automatic */
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import type { Action, Json, Row, Screen } from '../definition.js';
+import type { Action, Column, Json, Row, Screen } from '../definition.js';
 import { ActionDialog } from './ActionDialog.js';
 import { BlockView } from './BlockView.js';
 import { useAround } from './context.js';
@@ -9,7 +9,7 @@ import { useAround } from './context.js';
 export function ScreenView({ screen, focus }: { readonly screen: Screen; readonly focus: boolean }): ReactNode {
   const { texts } = useAround();
   const heading = useRef<HTMLHeadingElement>(null);
-  const [chosen, setChosen] = useState<{ readonly action: Action; readonly row: Row | undefined } | undefined>(undefined);
+  const [chosen, setChosen] = useState<{ readonly action: Action; readonly row: Row | undefined; readonly columns: readonly Column[] } | undefined>(undefined);
   const [last, setLast] = useState<Json | undefined>(undefined);
   const [round, setRound] = useState(0);
   // Whoever chose another section is taken to its heading, and hears it.
@@ -20,10 +20,10 @@ export function ScreenView({ screen, focus }: { readonly screen: Screen; readonl
     <>
       <h1 ref={heading} tabIndex={-1}>{texts[screen.title]}</h1>
       <p className="intro">{texts[screen.intro]}</p>
-      {screen.blocks.map((block) => <BlockView key={block.id} block={block} round={round} onChoose={(action, row) => setChosen({ action, row })} />)}
+      {screen.blocks.map((block) => <BlockView key={block.id} block={block} round={round} onChoose={(action, row) => setChosen({ action, row, columns: block.kind === 'list' && row !== undefined ? block.columns : [] })} />)}
       {chosen !== undefined && (
         <ActionDialog
-          key={`${chosen.action.id}-${round}`} action={chosen.action} row={chosen.row} last={last}
+          key={`${chosen.action.id}-${round}`} action={chosen.action} row={chosen.row} columns={chosen.columns} last={last}
           onClose={(answer) => {
             setChosen(undefined);
             if (answer === undefined || chosen.action.method === 'GET') return;

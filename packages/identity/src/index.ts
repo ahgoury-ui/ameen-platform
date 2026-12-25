@@ -112,6 +112,7 @@ export type { Access, AccessSettings, AuthenticateOptions } from './authenticate
 export type { AgentIdentity, Agents } from './agents.js';
 export { HOST_ASSIGN, HOST_CHANGE, ISSUER_CHANGE, type HostChallenge, type HostProof, type IdentityChangeKind, type IdentityChanges } from './changes.js';
 export type { ExchangeSetting, Exchanges, TokenExchangePort, TokenExchangeRequest } from './exchange.js';
+export type { Stored } from './common.js';
 export { normaliseHost, type Hosts } from './hosts.js';
 export { checkIssuerConfig, SUBJECT_KINDS, type IssuerConfig, type IssuerSignIn, type SubjectKind } from './issuer-config.js';
 export type { Issuers } from './issuers.js';

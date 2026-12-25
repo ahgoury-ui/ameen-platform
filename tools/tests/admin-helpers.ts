@@ -22,6 +22,10 @@ export interface AdminWorld extends World {
   ask(where: string, who: string, path: string, one?: Ask): Promise<Answer>;
   /** The same, and the answer must be 200. */
   ok(where: string, who: string, path: string, one?: Ask): Promise<any>;
+  /** Replaces something, over the version it has now, as somebody does who has just looked at it. */
+  put(where: string, who: string, path: string, body: JsonObject): Promise<any>;
+  /** The body with the version of what it replaces, for the endpoints that ask for one. */
+  overSeen(where: string, who: string, path: string, body: JsonObject): Promise<JsonObject>;
   /** Carries a request for a change through a second person and into effect. Returns the change. */
   twoPeople(where: string, maker: string, checker: string, path: string, body: JsonObject): Promise<any>;
   /** The second half alone. */
@@ -53,10 +57,21 @@ export async function adminWorld(t: TestContext, options: Omit<Parameters<typeof
     assert.equal(answer.status, 200, `${who} ${one?.method ?? ''} ${path}: ${answer.status} ${answer.text}`);
     return answer.json;
   };
+  const seen = async (where: string, who: string, path: string, body: any): Promise<number | undefined> => {
+    if (path.startsWith('/tenant/')) return (await ok(where, who, '/tenant')).versions[path.slice('/tenant/'.length)];
+    if (path === '/models') return (await ok(where, who, path)).version;
+    const same: Record<string, (one: any) => boolean> = { '/roles': ({ subject }) => subject.kind === body.kind && subject.id === body.subject, '/agents': ({ id }) => id === body.id, '/exchanges': ({ audience }) => audience === body.audience };
+    return same[path] && ((await ok(where, who, path)).items.find(same[path])?.version ?? 0);
+  };
+  const overSeen: AdminWorld['overSeen'] = async (where, who, path, body) => {
+    const version = await seen(where, who, path, body);
+    return version === undefined ? body : { ...body, version };
+  };
+  const put: AdminWorld['put'] = async (where, who, path, body) => ok(where, who, path, { method: 'PUT', body: await overSeen(where, who, path, body) });
   const changes = (where: string): string => (where === PLATFORM ? '/platform/changes' : '/changes');
   const decide: AdminWorld['decide'] = async (where, maker, checker, id) => {
     await ok(where, checker, `${changes(where)}/${id}/decision`, { body: { approve: true } });
     return (await ok(where, maker, `${changes(where)}/${id}/apply`, { body: {} })).change;
   };
-  return { ...world, staff, ask, ok, decide, twoPeople: async (where, maker, checker, path, body) => decide(where, maker, checker, (await ok(where, maker, path, { body: { reason: 'for the test', ...body } })).change.id) };
+  return { ...world, staff, ask, ok, put, overSeen, decide, twoPeople: async (where, maker, checker, path, body) => decide(where, maker, checker, (await ok(where, maker, path, { body: { reason: 'for the test', ...body } })).change.id) };
 }

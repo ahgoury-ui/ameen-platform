@@ -24,10 +24,13 @@ export function tenantRoutes(deps: ControlPlaneDeps): readonly Route[] {
     ...routes('tenant', 'tenant', [
       {
         method: 'GET', path: '/tenant', permission: ['tenant.read', 'config.read'], writes: false, input: NONE, summary: 'What the operator has set for this tenant, and what it has set for its channel.',
-        run: async ({ scope }) => ({ tenant: currentTenant(), web: await web.get(scope), access: await identity.access.get(scope) }),
+        async run({ scope }) {
+          const [{ settings, version }, { version: access, ...rest }] = [await web.read(scope), await identity.access.read(scope)];
+          return { tenant: currentTenant(), web: settings, access: rest, versions: { web: version, access } };
+        },
       },
-      { method: 'PUT', path: '/tenant/web', permission: ['tenant.manage'], writes: true, input: { settings: 'json' }, summary: 'Sets which sites may embed the channel, the time zone and the limits below those of the deployment.', run: async ({ scope, input, by }) => ({ web: await web.set(scope, input.json('settings') as never, by) }) },
-      { method: 'PUT', path: '/tenant/access', permission: ['tenant.manage'], writes: true, input: { anonymousCustomers: 'flag' }, summary: 'Sets whether customers are served who have not signed in.', run: async ({ scope, input, by }) => ({ access: await identity.access.set(scope, { anonymousCustomers: input.flag('anonymousCustomers') }, by) }) },
+      { method: 'PUT', path: '/tenant/web', permission: ['tenant.manage'], writes: true, input: { settings: 'json', version: 'integer' }, summary: 'Sets which sites may embed the channel, the time zone and the limits below those of the deployment, in place of the version that was seen.', run: async ({ scope, input, by }) => ({ web: await web.set(scope, input.json('settings') as never, by, { ifVersion: input.integer('version') }) }) },
+      { method: 'PUT', path: '/tenant/access', permission: ['tenant.manage'], writes: true, input: { anonymousCustomers: 'flag', version: 'integer' }, summary: 'Sets whether customers are served who have not signed in, in place of the version that was seen.', run: async ({ scope, input, by }) => ({ access: await identity.access.set(scope, { anonymousCustomers: input.flag('anonymousCustomers') }, by, { ifVersion: input.integer('version') }) }) },
     ]),
     ...routes('tenant', 'switches', [
       { method: 'GET', path: '/switches', permission: ['config.read', 'switches.set', 'audit.read'], writes: false, input: NONE, summary: 'The mode in force: normal, safe or stopped.', run: async ({ scope }) => ({ mode: await runtime.switches.mode(scope) }) },

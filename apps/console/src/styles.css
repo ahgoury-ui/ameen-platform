@@ -35,7 +35,8 @@ h1:focus, main:focus { outline: none; }
 .shell > main { padding: 1.5rem; min-width: 0; }
 .intro { color: var(--soft); max-width: 60rem; margin: 0 0 1rem; }
 .note { background: var(--warn-page); border-inline-start: 4px solid var(--warn); padding: .5rem 1rem; margin: 0 0 1rem; }
-.said:empty { display: none; }
+.said:empty { border: 0; padding: 0; margin: 0; }
+.about { border-inline-start: 4px solid var(--edge); padding-inline-start: 1rem; margin-block: 0 1rem; }
 .said { background: var(--good-page); color: var(--good); border-inline-start: 4px solid var(--good); padding: .5rem 1rem; margin: 0 0 1rem; }
 
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 1rem; margin-block-end: 1rem; }

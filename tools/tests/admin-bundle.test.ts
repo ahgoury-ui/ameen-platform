@@ -47,9 +47,9 @@ test('a bundle is no way around the approval of what is in it: roles, issuers an
   const { ok, ask } = world;
   const take = async (): Promise<string> => (await ok(SHOP, 'demo-admin', '/bundle', { body: { bundle: (await ok(SHOP, 'demo-admin', '/bundle/export', { body: {} })).bundle } })).digest;
   const plain = await take();
-  await ok(SHOP, 'demo-admin', '/roles', { method: 'PUT', body: { kind: 'staff', subject: 'demo-engineer', roles: ['tenant_admin'] } });
+  await world.put(SHOP, 'demo-admin', '/roles', { kind: 'staff', subject: 'demo-engineer', roles: ['tenant_admin'] });
   const withRole = await take();
-  await ok(SHOP, 'demo-admin', '/roles', { method: 'PUT', body: { kind: 'staff', subject: 'demo-engineer', roles: [] } });
+  await world.put(SHOP, 'demo-admin', '/roles', { kind: 'staff', subject: 'demo-engineer', roles: [] });
   const request = (who: string, digest: string) => ask(SHOP, who, '/bundle/changes', { body: { digest, reason: 'for the test' } });
 
   // Whoever may propose a change of settings, and not hand out roles, may not do it with a bundle, nor approve it.
@@ -63,7 +63,7 @@ test('a bundle is no way around the approval of what is in it: roles, issuers an
 
   // The approved one does not hold any more once something else was changed, not even something small.
   await ok(SHOP, 'demo-admin-2', `/changes/${change.id}/decision`, { body: { approve: true } });
-  await ok(SHOP, 'demo-admin', '/tenant/access', { method: 'PUT', body: { anonymousCustomers: false } });
+  await world.put(SHOP, 'demo-admin', '/tenant/access', { anonymousCustomers: false });
   assert.equal((await ask(SHOP, 'demo-admin', `/changes/${change.id}/apply`, { body: {} })).status, 409);
   assert.equal((await ok(SHOP, 'demo-admin', '/roles')).items.find((one: any) => one.subject.id === 'demo-engineer').roles.length, 0);
 

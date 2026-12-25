@@ -1,7 +1,9 @@
 /** Who may reach the platform on behalf of a tenant, and what the tenant is. */
-import { BY_CURSOR, REASON, col, get, type Row, type Screen } from '../definition.js';
+import { BY_CURSOR, REASON, col, get, type Field, type Row, type Screen } from '../definition.js';
 
 const ISSUER = '{\n  "issuer": "https://sign-in.example",\n  "audiences": ["console"],\n  "algorithms": ["ES256"],\n  "jwksUri": "https://sign-in.example/keys",\n  "subjectKind": "staff",\n  "roleClaim": "roles",\n  "roleMap": {}\n}';
+/** Set for whoever is disabled now, so that a form nobody changed lets nobody back in. */
+const SHUT_OUT: Field = { name: 'disabled', label: 'l.disabled', kind: 'flag', from: 'status', is: 'disabled' };
 const usable = ({ status }: Row): boolean => status === 'active';
 
 export const accessScreens: readonly Screen[] = [
@@ -19,9 +21,10 @@ export const accessScreens: readonly Screen[] = [
           {
             id: 'web', method: 'PUT', path: '/tenant/web', title: 'a.setChannel', hint: 'h.setChannel',
             fields: [{ name: 'origins', label: 'l.sites', kind: 'lines', hint: 'h.sites', from: 'web.origins', optional: true }, { name: 'timeZone', label: 'l.timeZone', kind: 'text', from: 'web.timeZone', optional: true }, { name: 'limits', label: 'l.limits', kind: 'json', hint: 'h.channelLimits', from: 'web.limits', start: '{}' }],
-            body: ({ origins, timeZone, limits }) => ({ settings: { origins: origins ?? [], limits: limits ?? {}, ...(timeZone === undefined ? {} : { timeZone }) } }),
+            fixed: { version: '$versions.web' },
+            body: ({ origins, timeZone, limits, version }) => ({ version: version ?? 0, settings: { origins: origins ?? [], limits: limits ?? {}, ...(timeZone === undefined ? {} : { timeZone }) } }),
           },
-          { id: 'access', method: 'PUT', path: '/tenant/access', title: 'a.setAccess', hint: 'h.setAccess', fields: [{ name: 'anonymousCustomers', label: 'l.anonymous', kind: 'flag', from: 'access.anonymousCustomers' }] },
+          { id: 'access', method: 'PUT', path: '/tenant/access', title: 'a.setAccess', hint: 'h.setAccess', fixed: { version: '$versions.access' }, fields: [{ name: 'anonymousCustomers', label: 'l.anonymous', kind: 'flag', from: 'access.anonymousCustomers' }] },
         ],
       },
     ],
@@ -61,8 +64,11 @@ export const accessScreens: readonly Screen[] = [
       {
         kind: 'list', id: 'exchanges', title: 's.exchanges', hint: 'h.exchanges', read: get('/exchanges'),
         columns: [col('l.system', 'audience', 'code'), col('l.exchanger', 'exchanger', 'code'), col('l.settings', 'settings', 'code'), col('l.setBy', 'updatedBy.id'), col('l.since', 'updatedAt', 'time')],
-        actions: [{ id: 'set', method: 'PUT', path: '/exchanges', title: 'a.setExchange', fields: [{ name: 'audience', label: 'l.system', kind: 'text' }, { name: 'exchanger', label: 'l.exchanger', kind: 'text', start: 'token-service' }, { name: 'settings', label: 'l.settings', kind: 'json', optional: true, start: '{ "service": "main" }' }] }],
-        rowActions: [{ id: 'remove', method: 'POST', path: '/exchanges/remove', title: 'a.remove', grave: true, fixed: { audience: '$audience' } }],
+        actions: [{ id: 'set', method: 'PUT', path: '/exchanges', title: 'a.setExchange', fixed: { version: 0 }, fields: [{ name: 'audience', label: 'l.system', kind: 'text' }, { name: 'exchanger', label: 'l.exchanger', kind: 'text', start: 'token-service' }, { name: 'settings', label: 'l.settings', kind: 'json', start: '{ "service": "main" }' }] }],
+        rowActions: [
+          { id: 'change', method: 'PUT', path: '/exchanges', title: 'a.change', fixed: { audience: '$audience', version: '$version' }, fields: [{ name: 'exchanger', label: 'l.exchanger', kind: 'text', from: 'exchanger' }, { name: 'settings', label: 'l.settings', kind: 'json', from: 'settings' }] },
+          { id: 'remove', method: 'POST', path: '/exchanges/remove', title: 'a.remove', grave: true, fixed: { audience: '$audience' } },
+        ],
       },
     ],
   },
@@ -72,8 +78,8 @@ export const accessScreens: readonly Screen[] = [
       {
         kind: 'list', id: 'people', title: 's.assignments', hint: 'h.assignments', read: get('/roles'), next: BY_CURSOR,
         columns: [col('l.who', 'subject.id'), col('l.kind', 'subject.kind', 'state'), col('l.roles', 'roles', 'list'), col('l.status', 'status', 'state'), col('l.setBy', 'updatedBy.id'), col('l.since', 'updatedAt', 'time')],
-        actions: [{ id: 'assign', method: 'PUT', path: '/roles', title: 'a.assignRoles', hint: 'h.assignRoles', fields: [{ name: 'kind', label: 'l.kind', kind: 'choice', choices: ['staff', 'service', 'external_agent'] }, { name: 'subject', label: 'l.who', kind: 'text' }, { name: 'roles', label: 'l.roles', kind: 'lines', optional: true }, { name: 'disabled', label: 'l.disabled', kind: 'flag' }] }],
-        rowActions: [{ id: 'change', method: 'PUT', path: '/roles', title: 'a.change', hint: 'h.assignRoles', fixed: { kind: '$subject.kind', subject: '$subject.id' }, fields: [{ name: 'roles', label: 'l.roles', kind: 'lines', from: 'roles', optional: true }, { name: 'disabled', label: 'l.disabled', kind: 'flag' }] }],
+        actions: [{ id: 'assign', method: 'PUT', path: '/roles', title: 'a.assignRoles', hint: 'h.assignRoles', fixed: { version: 0 }, fields: [{ name: 'kind', label: 'l.kind', kind: 'choice', choices: ['staff', 'service'] }, { name: 'subject', label: 'l.who', kind: 'text' }, { name: 'roles', label: 'l.roles', kind: 'lines', optional: true }, { name: 'disabled', label: 'l.disabled', kind: 'flag' }] }],
+        rowActions: [{ id: 'change', method: 'PUT', path: '/roles', title: 'a.change', hint: 'h.assignRoles', fixed: { kind: '$subject.kind', subject: '$subject.id', version: '$version' }, fields: [{ name: 'roles', label: 'l.roles', kind: 'lines', from: 'roles', optional: true }, SHUT_OUT] }],
       },
       { kind: 'list', id: 'catalogue', title: 's.catalogue', read: get('/roles'), items: 'catalogue', columns: [col('l.role', 'name', 'code'), col('l.permissions', 'permissions', 'list')] },
     ],
@@ -83,8 +89,8 @@ export const accessScreens: readonly Screen[] = [
     blocks: [{
       kind: 'list', id: 'agents', title: 's.agents', read: get('/agents'), next: BY_CURSOR,
       columns: [col('l.name', 'displayName'), col('l.id', 'id', 'code'), col('l.scopes', 'scopes', 'list'), col('l.status', 'status', 'state'), col('l.setBy', 'updatedBy.id'), col('l.since', 'updatedAt', 'time')],
-      actions: [{ id: 'register', method: 'PUT', path: '/agents', title: 'a.registerAgent', fields: [{ name: 'id', label: 'l.id', kind: 'text' }, { name: 'displayName', label: 'l.name', kind: 'text' }, { name: 'scopes', label: 'l.scopes', kind: 'lines', hint: 'h.scopes', optional: true }, { name: 'disabled', label: 'l.disabled', kind: 'flag' }] }],
-      rowActions: [{ id: 'change', method: 'PUT', path: '/agents', title: 'a.change', fixed: { id: '$id' }, fields: [{ name: 'displayName', label: 'l.name', kind: 'text', from: 'displayName' }, { name: 'scopes', label: 'l.scopes', kind: 'lines', hint: 'h.scopes', from: 'scopes', optional: true }, { name: 'disabled', label: 'l.disabled', kind: 'flag' }] }],
+      actions: [{ id: 'register', method: 'PUT', path: '/agents', title: 'a.registerAgent', fixed: { version: 0 }, fields: [{ name: 'id', label: 'l.id', kind: 'text' }, { name: 'displayName', label: 'l.name', kind: 'text' }, { name: 'scopes', label: 'l.scopes', kind: 'lines', hint: 'h.scopes', optional: true }, { name: 'disabled', label: 'l.disabled', kind: 'flag' }] }],
+      rowActions: [{ id: 'change', method: 'PUT', path: '/agents', title: 'a.change', fixed: { id: '$id', version: '$version' }, fields: [{ name: 'displayName', label: 'l.name', kind: 'text', from: 'displayName' }, { name: 'scopes', label: 'l.scopes', kind: 'lines', hint: 'h.scopes', from: 'scopes', optional: true }, SHUT_OUT] }],
     }],
   },
   {

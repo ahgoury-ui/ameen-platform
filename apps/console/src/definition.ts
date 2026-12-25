@@ -28,6 +28,8 @@ export interface Field {
   /** What the field starts with: a text, or a path into the row the action is about. */
   readonly start?: string;
   readonly from?: string;
+  /** For a flag that starts from a state: the state in which it is set. */
+  readonly is?: string;
 }
 
 /** How a value is shown. */
@@ -52,6 +54,10 @@ export interface Action extends Read {
   readonly body?: (values: Row, row: Row | undefined) => Row;
   /** Read and shown before the question is answered: nobody decides on what they have not seen. */
   readonly first?: Read;
+  /** What of it to show, by paths that begin with `first`. A change is shown as one; anything else without this, as it is. */
+  readonly shows?: readonly Column[];
+  /** Read and shown once the form is filled in and before it is sent, for what is named only there. `:id` is what was typed into the field `typed`. */
+  readonly check?: Read & { readonly typed: string };
   /** For which rows it can be asked for at all. */
   readonly when?: (row: Row) => boolean;
   /** Takes something away or cannot be taken back. */

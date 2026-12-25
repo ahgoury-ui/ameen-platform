@@ -12,12 +12,12 @@ export function Code({ value, label }: { readonly value: Json; readonly label: s
   return <pre dir="ltr" tabIndex={0} role="region" aria-label={label}>{typeof value === 'string' ? value : JSON.stringify(value, null, 2)}</pre>;
 }
 
-export function Value({ row, column }: { readonly row: Row; readonly column: Column }): ReactNode {
+export function Value({ row, column, whole = false }: { readonly row: Row; readonly column: Column; /** All of it at once, where something is decided on it. */ readonly whole?: boolean }): ReactNode {
   const { texts, locale } = useAround();
   const raw = at(row, column.path);
   const text = shown(raw, column.show ?? 'text', locale, texts);
   if (text === undefined) return <span className="none"><span aria-hidden="true">–</span><span className="unseen">{texts['u.none']}</span></span>;
-  if (text.length > LONG && raw !== undefined) return <details><summary dir="auto">{text.slice(0, LONG)}…</summary><Code value={raw} label={texts[column.label]} /></details>;
+  if (text.length > LONG && raw !== undefined) return <details open={whole}><summary dir="auto">{text.slice(0, LONG)}…</summary><Code value={raw} label={texts[column.label]} /></details>;
   if (column.show === 'code') return <code dir="ltr">{text}</code>;
   if (column.show === 'state') return <span className={`state state-${typeof raw === 'string' && /^[a-z_]+$/.test(raw) ? raw : 'other'}`}>{text}</span>;
   if (column.show === 'time' && typeof raw === 'string') return <time dateTime={raw}>{text}</time>;

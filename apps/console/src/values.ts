@@ -46,12 +46,16 @@ export interface Difference {
   readonly after: string | undefined;
 }
 
-/** The values inside a value, by the way to each. */
+/** The name of a member as a part of a way. What a way is made of is marked where it is part of a name, so that two ways are never written as one. */
+const named = (name: string): string => (name === '' ? '""' : name.replace(/[\\."[\]]/g, '\\$&'));
+
+/** The values inside a value, by the way to each: `a.b` for the member of an object, `a[0]` for the item of a list. */
 function leaves(value: Json | undefined, path: string, into: Map<string, string>): void {
-  const inside = isRow(value) || Array.isArray(value) ? Object.entries(value) : [];
   if (value === undefined) return;
+  if (Array.isArray(value) && value.length > 0) return value.forEach((item, index) => leaves(item as Json, `${path}[${index}]`, into));
+  const inside = isRow(value) ? Object.entries(value) : [];
   if (inside.length === 0) return void into.set(path, JSON.stringify(value));
-  for (const [name, item] of inside) leaves(item as Json, path === '' ? name : `${path}.${name}`, into);
+  for (const [name, item] of inside) leaves(item, path === '' ? named(name) : `${path}.${named(name)}`, into);
 }
 
 /** What is different between two values, in the order of their names. */

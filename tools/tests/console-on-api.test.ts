@@ -9,6 +9,7 @@ import { SCREENS } from '../../apps/console/src/screens/index.js';
 import { inputOf } from '../../apps/console/src/ui/BlockView.js';
 import { PLATFORM_STAFF, TENANT_STAFF } from '../lib/demo-staff.mjs';
 import { PLATFORM, adminWorld, type AdminWorld } from './admin-helpers.js';
+import { SETTINGS, furnish, reply } from './admin-tenant.js';
 
 const SHOP = 'demo-shop';
 const actionsOf = (block: Block): readonly Action[] => [...(block.actions ?? []), ...(block.kind === 'list' ? (block.rowActions ?? []) : [])];
@@ -37,7 +38,7 @@ test('the console and the table of endpoints say the same', async (t) => {
   const used = new Set<string>(['GET /me', 'GET /platform/me']);
   for (const screen of SCREENS) {
     for (const block of screen.blocks) {
-      for (const read of [...(block.kind === 'ask' ? [] : [block.read]), ...actionsOf(block).flatMap((action) => [action, ...(action.first ? [action.first] : [])])]) {
+      for (const read of [...(block.kind === 'ask' ? [] : [block.read]), ...actionsOf(block).flatMap((action) => [action, ...(action.first ? [action.first] : []), ...(action.check ? [action.check] : [])])]) {
         const route = known.get(named(read));
         assert.ok(route, `${screen.id}/${block.id} names ${named(read)}, which is no endpoint`);
         assert.equal(route.level, screen.level);
@@ -47,7 +48,7 @@ test('the console and the table of endpoints say the same', async (t) => {
       for (const action of actionsOf(block)) {
         const input = known.get(named(action))?.input ?? {};
         // Values that come from a row or from what was read first are there as the API gives them.
-        const context = contextOf({ id: 'x', version: 'x', purpose: 'x', value: 'x', issuer: 'x', audience: 'x', before: 'x', subject: { kind: 'x', id: 'x' } }, { version: 1, tenant: {}, damage: { state: {} } }, { digest: 'x' });
+        const context = contextOf({ id: 'x', version: 1, versions: { web: 1, access: 1 }, exchanger: 'x', settings: {}, status: 'active', purpose: 'x', value: 'x', issuer: 'x', audience: 'x', before: 'x', subject: { kind: 'x', id: 'x' } }, { version: 1, tenant: {}, damage: { state: {} } }, { digest: 'x' });
         const request = requestOf(action, filled(action), context);
         assert.ok('input' in request, `${screen.id}/${action.id}: ${JSON.stringify(request)}`);
         for (const name of Object.keys(request.input)) assert.ok(Object.hasOwn(input, name), `${screen.id}/${action.id} sends ${name}`);
@@ -77,6 +78,42 @@ test('each member of staff sees only what answers, and the auditor nothing that 
   assert.deepEqual(screens.map(({ id }) => id).sort(), SCREENS.filter(({ level }) => level === 'tenant').map(({ id }) => id).sort(), 'the auditor sees every section');
 });
 
+const rowOf = (answer: Json, id: string): Row => (at(answer, 'items') as readonly Row[]).find((one) => at(one, 'subject.id') === id || one['id'] === id || one['audience'] === id) as Row;
+
+test('a form nobody changed changes nothing when it is sent, also about whoever is shut out', async (t) => {
+  const world = await adminWorld(t, { settings: SETTINGS, server: { transport: async () => reply, environment: { 'demo-shop_KEY': 'very-secret-value' } } });
+  await furnish(world);
+  await world.put(SHOP, 'demo-admin', '/roles', { kind: 'staff', subject: 'shut-out', roles: ['risk'], disabled: true });
+  await world.put(SHOP, 'demo-admin', '/agents', { id: 'shut-out', displayName: 'Out', scopes: ['action:orders.*'], disabled: true });
+  const without = (value: Json): Json => JSON.parse(JSON.stringify(value, (key, inner: unknown) => (['version', 'versions', 'updatedAt', 'updatedBy'].includes(key) ? undefined : inner))) as Json;
+  const tried: string[] = [];
+  for (const [where, who, level] of [[SHOP, 'demo-admin', 'tenant'], [PLATFORM, 'demo-owner', 'platform']] as const) {
+    const api = apiOf(world, where, who);
+    for (const screen of SCREENS.filter((one) => one.level === level)) for (const block of screen.blocks) {
+      if (block.kind === 'ask') continue;
+      const read = (): Promise<Json> => api.call(block.read.method, block.read.path, inputOf(block, { typed: {} }));
+      for (const action of (block.kind === 'list' ? (block.rowActions ?? []) : (block.actions ?? [])).filter(({ method, path }) => method === 'PUT' && !path.endsWith('/switches'))) {
+        const before = await read();
+        const rows = block.kind === 'facts' ? [before as Row] : (at(before, 'items') as readonly Row[]);
+        assert.ok(rows.length > 0, `${screen.id}/${block.id}: nothing to try it on`);
+        for (const row of rows) {
+          const first = action.first ? await api.call(action.first.method, pathFor(action.first.path, contextOf(row))) : undefined;
+          const context = contextOf(row, first);
+          const request = requestOf(action, { ...startsOf(action.fields ?? [], context), ...(action.fields?.some(({ name }) => name === 'reason') ? { reason: 'nothing changes' } : {}) }, context);
+          assert.ok('path' in request, `${screen.id}/${action.id}: ${JSON.stringify(request)}`);
+          // Nobody sets their own roles, changed or not.
+          if (at(row, 'subject.id') === who) continue;
+          await api.call(action.method, request.path, request.input).catch((error: Error) => assert.fail(`${screen.id}/${action.id}: ${error.message} ${JSON.stringify(request)}`));
+        }
+        assert.deepEqual(without(await read()), without(before), `${screen.id}/${action.id}`);
+        tried.push(`${screen.id}/${action.id}`);
+      }
+    }
+  }
+  assert.deepEqual(tried.sort(), ['agents/change', 'models/set', 'roles/change', 'sign-in/change', 'tenant/access', 'tenant/web', 'tenants/edit']);
+  assert.equal(rowOf(await apiOf(world, SHOP, 'demo-admin').call('GET', '/agents'), 'shut-out')['status'], 'disabled');
+});
+
 test('one person asks in the console, a second reads what it is about and decides, the first carries it out', async (t) => {
   const world = await adminWorld(t, {});
   const find = (screen: string, block: string, id: string): Action => {
@@ -99,6 +136,6 @@ test('one person asks in the console, a second reads what it is about and decide
   assert.equal(at(await does('demo-business', find('approvals', 'changes', 'apply'), {}, row), 'change.status'), 'applied');
   assert.deepEqual(at(await apiOf(world, SHOP, 'demo-auditor').call('GET', '/packs'), 'items.0.overlay.overlay.actions.disable'), ['orders.get_invoice']);
   // Roles change by the row itself, and the agent is registered under the id that was typed.
-  await does('demo-admin', find('roles', 'people', 'change'), { roles: 'engineer', disabled: '' }, { subject: { kind: 'staff', id: 'demo-alice' }, roles: ['risk'] });
+  await does('demo-admin', find('roles', 'people', 'change'), { roles: 'engineer' }, rowOf(await apiOf(world, SHOP, 'demo-admin').call('GET', '/roles'), 'demo-alice'));
   assert.equal(at(await does('demo-admin', find('agents', 'agents', 'register'), { id: 'partner', displayName: 'Partner', scopes: 'action:orders.*\n' }), 'agent.scopes.0'), 'action:orders.*');
 });

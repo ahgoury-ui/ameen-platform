@@ -5,6 +5,10 @@ import { switchAction } from './watch.js';
 
 const RECORD = '{\n  "displayName": "",\n  "mode": "demo",\n  "status": "provisioning",\n  "residency": { "restrict": false, "home": "local", "allowed": [] },\n  "autonomyCeiling": "L3",\n  "defaultLocale": "en",\n  "locales": ["en", "ar"],\n  "packIds": ["generic"],\n  "privacy": { "anonymiseModelInput": true }\n}';
 const first = get('/platform/tenants/:id');
+/** What two people decide on when a ledger is to go on. The request names the digest of exactly this. */
+const DAMAGE = [col('l.findings', 'first.damage.verification.findings', 'code'), col('l.refused', 'first.damage.refused'), col('l.lostThrough', 'first.damage.lostThrough'), col('l.beyondRecovery', 'first.damage.beyondRecovery'), col('l.digest', 'first.damage.state', 'code')];
+/** The record that goes, in the version the request names. */
+const ERASED = [col('l.record', 'first.tenant', 'code'), col('l.version', 'first.version')];
 /** The record without what the platform sets itself. */
 const editable = (tenant: Json | undefined): Json => {
   const { id: _id, createdAt: _createdAt, updatedAt: _updatedAt, ...rest } = (tenant ?? {}) as Row;
@@ -20,8 +24,8 @@ const tenantActions: readonly Action[] = [
   identityChange('set-issuer', 'a.setIssuer', 'set-issuer', [{ name: 'config', label: 'l.issuerSettings', kind: 'json' }]),
   identityChange('remove-issuer', 'a.removeIssuer', 'remove-issuer', [{ name: 'issuer', label: 'l.issuer', kind: 'text' }]),
   { id: 'export', method: 'POST', path: '/platform/tenants/:id/export', title: 'a.export', hint: 'h.export', answer: 'file' },
-  { id: 'recover', method: 'POST', path: '/platform/tenants/:id/ledger/recovery', title: 'a.recoverLedger', hint: 'h.recoverLedger', grave: true, first: get('/platform/tenants/:id/ledger'), fixed: { state: '$first.damage.state' }, fields: [REASON] },
-  { id: 'erase', method: 'POST', path: '/platform/tenants/:id/erase', title: 'a.eraseTenant', hint: 'h.eraseTenant', grave: true, first, when: ({ status }) => status === 'suspended' || status === 'deleted', fixed: { version: '$first.version' }, fields: [REASON] },
+  { id: 'recover', method: 'POST', path: '/platform/tenants/:id/ledger/recovery', title: 'a.recoverLedger', hint: 'h.recoverLedger', grave: true, first: get('/platform/tenants/:id/ledger'), shows: DAMAGE, fixed: { state: '$first.damage.state' }, fields: [REASON] },
+  { id: 'erase', method: 'POST', path: '/platform/tenants/:id/erase', title: 'a.eraseTenant', hint: 'h.eraseTenant', grave: true, first, shows: ERASED, when: ({ status }) => status === 'suspended' || status === 'deleted', fixed: { version: '$first.version' }, fields: [REASON] },
 ];
 
 export const platformScreens: readonly Screen[] = [

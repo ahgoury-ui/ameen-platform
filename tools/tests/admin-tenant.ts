@@ -13,9 +13,9 @@ const RULES = JSON.parse(readFileSync(join(ROOT, 'packs/generic/rules.json'), 'u
 export type Bundle = JsonObject & { readonly manifest: JsonObject; readonly content: Record<string, any>; readonly signature: JsonObject };
 
 /** Something in every part of the configuration, made by the people whose task it is. */
-export async function furnish({ ok, twoPeople }: AdminWorld): Promise<void> {
+export async function furnish({ ok, put: replace, twoPeople }: AdminWorld): Promise<void> {
   const change = (maker: string, checker: string, path: string, body: JsonObject): Promise<unknown> => twoPeople(SHOP, maker, checker, path, body);
-  const put = (who: string, path: string, body: JsonObject): Promise<unknown> => ok(SHOP, who, path, { method: 'PUT', body });
+  const put = (who: string, path: string, body: JsonObject): Promise<unknown> => replace(SHOP, who, path, body);
   await put('demo-admin', '/tenant/web', { settings: { origins: ['https://www.demo-shop.example'], timeZone: 'Asia/Riyadh', limits: { customerRequestsPerMinute: 50 } } });
   await put('demo-admin', '/roles', { kind: 'staff', subject: 'colleague', roles: ['auditor', 'operations'] });
   await put('demo-admin', '/roles', { kind: 'staff', subject: 'former-colleague', disabled: true });

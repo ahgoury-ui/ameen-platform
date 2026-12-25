@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Route } from '@ameen/control-plane';
 import { ROLES } from '@ameen/identity';
-import { SecretValue, tenantScope } from '@ameen/kernel';
+import { SecretValue, tenantScope, type JsonObject } from '@ameen/kernel';
 import { CONSOLE_HOST, PLATFORM_STAFF, TENANT_STAFF } from '../lib/demo-staff.mjs';
 import { send } from '../lib/http-client.mjs';
 import { ACCESS, LETTERS } from './admin-access.js';
@@ -97,8 +97,30 @@ test('a customer, an API key, staff of another tenant and nobody get nowhere, wh
 
 test('someone whose sign-in was disabled, or whose role was taken away, is stopped at the next request', async (t) => {
   const world = await adminWorld(t);
-  await world.ok(SHOP, 'demo-admin', '/roles', { method: 'PUT', body: { kind: 'staff', subject: 'demo-engineer', disabled: true } });
+  await world.put(SHOP, 'demo-admin', '/roles', { kind: 'staff', subject: 'demo-engineer', disabled: true });
   assert.equal((await world.ask(SHOP, 'demo-engineer', '/me')).status, 403);
   // Nobody changes their own.
-  assert.equal((await world.ask(SHOP, 'demo-admin', '/roles', { method: 'PUT', body: { kind: 'staff', subject: 'demo-admin', roles: ['tenant_admin', 'risk'] } })).status, 403);
+  assert.equal((await world.ask(SHOP, 'demo-admin', '/roles', { method: 'PUT', body: { kind: 'staff', subject: 'demo-admin', roles: ['tenant_admin', 'risk'], version: 0 } })).status, 403);
+});
+
+test('nothing that is replaced as a whole is replaced by somebody who did not see what is there now', async (t) => {
+  const world = await adminWorld(t, { settings: { tokenServices: { main: { tokenEndpoint: 'https://93.184.215.14/token', clientId: 'ameen', audiences: ['orders'] } } } });
+  const bodies: Readonly<Record<string, readonly [who: string, body: JsonObject]>> = {
+    '/tenant/web': ['demo-admin', { settings: { origins: ['https://www.demo-shop.example'], limits: {} } }],
+    '/tenant/access': ['demo-admin', { anonymousCustomers: false }],
+    '/roles': ['demo-admin', { kind: 'staff', subject: 'somebody', roles: ['auditor'], disabled: false }],
+    '/agents': ['demo-engineer', { id: 'partner', displayName: 'Partner', scopes: [], disabled: false }],
+    '/exchanges': ['demo-security', { audience: 'orders', exchanger: 'token-service', settings: { service: 'main' } }],
+    '/models': ['demo-engineer', { settings: { allowedRoutes: '*', budgets: 'unlimited', maxOutputTokens: 100 }, reason: 'shorter answers' }],
+  };
+  const replacing = world.server.modules.controlPlane.routes.filter(({ method, level, path }) => method === 'PUT' && level === 'tenant' && path !== '/switches').map(({ path }) => path);
+  assert.deepEqual(replacing.sort(), Object.keys(bodies).sort());
+  for (const [path, [who, body]] of Object.entries(bodies)) {
+    const ask = async (version?: number): Promise<number> => (await world.ask(SHOP, who, path, { method: 'PUT', body: { ...body, ...(version === undefined ? {} : { version }) } })).status;
+    assert.equal(await ask(), 400, `${path}: without a version`);
+    const { version: seen } = await world.overSeen(SHOP, who, path, body) as { version: number };
+    assert.equal(await ask(seen + 1), 409, `${path}: one that is not there`);
+    assert.equal(await ask(seen), 200, path);
+    assert.equal(await ask(seen), 409, `${path}: the same form sent again after somebody else's`);
+  }
 });

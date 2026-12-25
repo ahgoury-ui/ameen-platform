@@ -3,8 +3,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { LANGUAGES, type Language } from '../src/App.js';
-import type { Action, Block, Column, Json, Row } from '../src/definition.js';
-import { contextOf } from '../src/form.js';
+import { get, type Action, type Block, type Column, type Json, type Row } from '../src/definition.js';
+import { checkPath, contextOf, startsOf } from '../src/form.js';
 import { SCREENS } from '../src/screens/index.js';
 import { ActionForm } from '../src/ui/ActionDialog.js';
 import { Answer } from '../src/ui/Answer.js';
@@ -32,6 +32,7 @@ const valueOf = ({ show: how }: Column): Json => (how === 'time' ? '2026-01-02T0
 const answerFor = (block: Block): Json => (block.kind === 'list' ? { [block.items ?? 'items']: [rowFor(block.columns, valueOf)], ...(block.next ? { [block.next.from]: 'further' } : {}) } : block.kind === 'facts' ? rowFor(block.facts, valueOf) : {});
 const actionsOf = (block: Block): readonly Action[] => [...(block.actions ?? []), ...(block.kind === 'list' ? (block.rowActions ?? []) : [])];
 const nothing = (): void => undefined;
+const still = { busy: false, problem: undefined, checked: undefined, onStep: nothing, onCancel: nothing } as const;
 
 for (const language of languages) {
   const { texts } = LANGUAGES[language];
@@ -47,7 +48,8 @@ for (const language of languages) {
         for (const column of block.kind === 'list' ? block.columns : block.kind === 'facts' ? block.facts : []) assert.ok(full.includes(texts[column.label]), column.label);
         for (const loaded of [{ at: 'loading' }, { at: 'failed', problem: new Error('x') }, { at: 'ready', answer: {} }] as const) assert.deepEqual(unreadable(show(<BlockBody {...props} loaded={loaded} />, language)), []);
         for (const action of actionsOf(block)) {
-          const form = show(<ActionForm action={action} context={contextOf(rowFor(block.kind === 'list' ? block.columns : [], valueOf))} busy={false} problem={undefined} onSend={nothing} onCancel={nothing} />, language);
+          const columns = block.kind === 'list' && !(block.actions ?? []).includes(action) ? block.columns : [];
+          const form = show(<ActionForm {...still} action={action} columns={columns} context={contextOf(rowFor(columns, valueOf))} />, language);
           assert.deepEqual(unreadable(form), [], `${block.id} ${action.id}`);
           assert.equal(tagsOf(form, 'img').length, 0);
           assert.equal(tagsOf(form, 'input', 'select', 'textarea').length, action.fields?.length ?? 0);
@@ -93,4 +95,89 @@ test('whoever decides sees what would be different, part by part, and what they 
   assert.match(many, /You do not see the content of this part/);
   assert.deepEqual(unreadable(`<h2></h2>${one}`).concat(unreadable(`<h2></h2>${many}`)), []);
   assert.match(show(<Answer action={{ ...look, method: 'POST', answer: 'secret' }} answer={{ secret: 'amk1.x', key: {} }} />), /shown this once.*amk1\.x/s);
+});
+
+const CHANGE = { change: { kind: 'identity.host.change', subject: 'host:x', payload: { digest: 'sha-256:abc' }, reason: 'because', maker: { id: 'alice' }, status: 'pending', createdAt: '2026-01-02T03:04:05.000Z' }, content: { current: { host: 'was-there' }, wanted: { host: 'will-be-there' } } };
+const HELD = { id: 'h', action: { id: 'orders.cancel_order', riskTier: 'high' }, args: { order: 'DS-20417' }, customerId: '[masked]', createdAt: '2026-01-02T03:04:05.000Z', expiresAt: '2026-01-02T04:04:05.000Z' };
+const LEDGER = { damage: { damaged: true, state: { alg: 'sha-256', value: 'the-state' }, lostThrough: 4711, refused: 'the end is lost', verification: { ok: false, findings: [{ code: 'hash_mismatch', sequence: 3 }] } } };
+const TENANT = { tenant: { id: 'demo-shop', displayName: 'The shop that goes', packIds: ['generic@1.0.0'], status: 'suspended' }, version: 12 };
+
+/** Written by hand: where something is decided, what is read for it, and what whoever decides must have before their eyes. */
+const DECISIONS: readonly (readonly [screen: string, block: string, action: string, read: string | undefined, given: { readonly row?: Row; readonly first?: Json; readonly checked?: Json }, seen: readonly string[]])[] = [
+  ['approvals', 'changes', 'decide', '/changes/:id', { row: { id: 'c' }, first: CHANGE }, ['was-there', 'will-be-there', 'alice', 'because']],
+  ['approvals', 'changes', 'apply', '/changes/:id', { row: { id: 'c' }, first: CHANGE }, ['was-there', 'will-be-there', 'alice', 'because']],
+  ['overview', 'waiting', 'decide', '/changes/:id', { row: { id: 'c' }, first: CHANGE }, ['was-there', 'will-be-there', 'alice', 'because']],
+  ['platform-approvals', 'changes', 'decide', '/platform/changes/:id', { row: { id: 'c' }, first: CHANGE }, ['was-there', 'will-be-there', 'alice', 'because']],
+  ['platform-approvals', 'changes', 'apply', '/platform/changes/:id', { row: { id: 'c' }, first: CHANGE }, ['was-there', 'will-be-there', 'alice', 'because']],
+  ['deployment', 'waiting', 'decide', '/platform/changes/:id', { row: { id: 'c' }, first: CHANGE }, ['was-there', 'will-be-there', 'alice', 'because']],
+  ['overview', 'held', 'answer', undefined, { row: HELD }, ['orders.cancel_order', 'DS-20417', '[masked]']],
+  ['conversations', 'held', 'answer', undefined, { row: HELD }, ['orders.cancel_order', 'DS-20417', '[masked]']],
+  ['break-glass', 'grants', 'use', '/changes/:id', { row: { id: 'g', kind: 'identity.host.change', reason: 'nobody else is here' }, checked: CHANGE }, ['was-there', 'will-be-there', 'alice', 'nobody else is here']],
+  ['tenants', 'tenants', 'recover', '/platform/tenants/:id/ledger', { row: { id: 'demo-shop' }, first: LEDGER }, ['hash_mismatch', '4711', 'the end is lost', 'the-state']],
+  ['tenants', 'tenants', 'erase', '/platform/tenants/:id', { row: { id: 'demo-shop' }, first: TENANT }, ['The shop that goes', 'generic@1.0.0', '12']],
+];
+const actionAt = (screen: string, id: string, action: string): readonly [Block, Action] => {
+  const block = SCREENS.find((one) => one.id === screen)?.blocks.find((one) => one.id === id) as Block;
+  return [block, actionsOf(block).find((one) => one.id === action) as Action];
+};
+
+test('wherever something is decided, all of what it is about is before the eyes of whoever decides', () => {
+  for (const [screen, id, name, read, { row, first, checked }, seen] of DECISIONS) {
+    const [block, action] = actionAt(screen, id, name);
+    const where = `${screen}/${id}/${name}`;
+    assert.equal((action.first ?? action.check)?.path, read, where);
+    const context = contextOf(row, first);
+    const before = { path: checkPath(action, startsOf(action.fields ?? [], context)) ?? '', answer: checked ?? null };
+    const html = show(<ActionForm {...still} action={action} columns={block.kind === 'list' ? block.columns : []} context={context} checked={checked === undefined ? undefined : before} />);
+    for (const text of seen) assert.ok(html.includes(text), `${where} does not show ${text}`);
+    assert.doesNotMatch(html, /<details><summary dir/, `${where}: nothing long is folded away`);
+  }
+  // What needs a second person or cannot be taken back, and is not in the list above, has at least the row it is about.
+  for (const { blocks } of SCREENS) for (const block of blocks) if (block.kind === 'list') for (const action of block.rowActions ?? []) {
+    const html = show(<ActionForm {...still} action={action} columns={block.columns} context={contextOf(rowFor(block.columns, ({ path }) => `at-${path}`))} />);
+    for (const { path, show: how } of block.columns) if (how !== 'flag') assert.ok(html.includes(`at-${path}`), `${block.id}/${action.id}: ${path}`);
+  }
+});
+
+test('something that was read first and that nobody said how to show is shown as it is', () => {
+  const html = show(<ActionForm {...still} action={{ id: 'x', method: 'POST', path: '/x', title: 'a.apply', first: get('/y') }} columns={[]} context={contextOf({ id: 'r' }, { a: 'nobody thought of this' })} />);
+  assert.match(html, /nobody thought of this/);
+});
+
+test('what an emergency use is about is shown before it can be sent, and again when another change is named', () => {
+  const [, use] = actionAt('break-glass', 'grants', 'use');
+  const { texts } = LANGUAGES.en;
+  const form = (checked: { readonly path: string; readonly answer: Json } | undefined): string => show(<ActionForm {...still} action={{ ...use, fields: (use.fields ?? []).map((field) => ({ ...field, start: 'change_1' })) }} columns={[]} context={contextOf({ id: 'g' })} checked={checked} />);
+  assert.ok(form(undefined).includes(`>${texts['u.lookFirst']}</button>`));
+  assert.ok(form({ path: '/changes/change_1', answer: CHANGE }).includes(`>${texts['u.send']}</button>`));
+  const other = form({ path: '/changes/change_2', answer: CHANGE });
+  assert.ok(other.includes(`>${texts['u.lookFirst']}</button>`) && !other.includes('will-be-there'));
+});
+
+test('however much a change takes away, all of it can be seen, and how much goes is said first', () => {
+  const look: Action = { id: 'look', method: 'GET', path: '/changes/:id', title: 'a.look', answer: 'show' };
+  const current = Object.fromEntries(Array.from({ length: 500 }, (_, n) => [`z${String(n).padStart(3, '0')}`, `goes-${n}`]));
+  const wanted = Object.fromEntries(Array.from({ length: 450 }, (_, n) => [`a${String(n).padStart(3, '0')}`, `comes-${n}`]));
+  const html = show(<Answer action={look} answer={{ change: CHANGE.change, content: { current, wanted } }} />);
+  assert.match(html, /Values that differ: 950\. Taken away: 500\. Added: 450\./);
+  assert.match(html, /Later ones<\/button>/);
+  for (const n of [0, 250, 499]) assert.ok(html.includes(`goes-${n}&quot;`), `what is there now is whole: ${n}`);
+  for (const n of [0, 449]) assert.ok(html.includes(`comes-${n}&quot;`));
+});
+
+test('facts can be changed only once they are there; a list that is being read again does nothing; a page without a match says there is more', () => {
+  const channel = actionAt('tenant', 'channel', 'web')[0];
+  const answer = answerFor(channel);
+  const props = { asked: { typed: {} }, onAsk: nothing, onChoose: nothing };
+  const buttons = (html: string): string[] => tagsOf(html, 'button');
+  for (const loaded of [{ at: 'loading' }, { at: 'failed', problem: new Error('x') }] as const) assert.deepEqual(buttons(show(<BlockBody {...props} block={channel} loaded={loaded} />)), []);
+  const ready = buttons(show(<BlockBody {...props} block={channel} loaded={{ at: 'ready', answer }} />));
+  assert.deepEqual([ready.length, ready.some((tag) => tag.includes('aria-disabled="true"'))], [2, false]);
+  assert.ok(buttons(show(<BlockBody {...props} block={channel} loaded={{ at: 'ready', answer, stale: true }} />)).every((tag) => tag.includes('aria-disabled="true"')));
+  const people = actionAt('roles', 'people', 'change')[0];
+  const rows = (stale: boolean): string[] => buttons(show(<BlockBody {...props} block={people} loaded={{ at: 'ready', answer: answerFor(people), stale }} />)).filter((tag) => tag.includes('aria-label='));
+  assert.deepEqual([rows(false), rows(true)].map((tags) => tags.map((tag) => tag.includes('aria-disabled="true"'))), [[false], [true]]);
+  const { texts } = LANGUAGES.en;
+  const empty = show(<BlockBody {...props} block={people} loaded={{ at: 'ready', answer: { items: [], cursor: 'further' } }} />);
+  assert.ok(empty.includes(texts['u.emptyPage']) && !empty.includes(texts['u.empty']) && empty.includes(texts['u.nextPage']));
 });

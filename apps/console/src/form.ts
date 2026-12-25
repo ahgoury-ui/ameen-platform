@@ -1,6 +1,6 @@
 /** What was typed into a form, as what the API takes. */
 import { segment } from './api.js';
-import { at, type Action, type Field, type Json, type Row } from './definition.js';
+import { at, type Action, type Column, type Field, type Json, type Row } from './definition.js';
 import type { TextKey } from './texts/en.js';
 
 /** What an action is about: the row, with `row`, `first` and `last` in it as names of their own. */
@@ -18,6 +18,7 @@ const pretty = (value: Json): string => JSON.stringify(value, null, 2);
 export function startOf(field: Field, context: Context): string {
   const found = field.from === undefined ? undefined : at(context, field.from);
   if (found === undefined || found === null) return field.start ?? '';
+  if (field.is !== undefined) return String(found === field.is);
   if (field.kind === 'json') return pretty(found);
   if (field.kind === 'lines') return Array.isArray(found) ? found.join('\n') : String(found);
   return typeof found === 'object' ? pretty(found) : String(found);
@@ -36,7 +37,8 @@ function readJson(text: string): { readonly value: Json } | { readonly mistake: 
 
 function readField({ kind, optional }: Field, typed: string): { readonly value?: Json } | { readonly mistake: TextKey } {
   if (kind === 'flag') return { value: typed === 'true' };
-  if (typed.trim() === '') return optional ? {} : { mistake: 'e.required' };
+  // A list that was emptied is an empty list, and not one that nobody mentioned.
+  if (typed.trim() === '') return !optional ? { mistake: 'e.required' } : kind === 'lines' ? { value: [] } : {};
   switch (kind) {
     case 'number':
       return /^\s*\d{1,15}\s*$/.test(typed) ? { value: Number(typed) } : { mistake: 'e.number' };
@@ -80,3 +82,44 @@ export function requestOf(action: Action, typed: Typed, context: Context): Reque
 
 /** The path of something that is read about a row. */
 export const pathFor = (path: string, context: Context): string => path.replace(/:([a-z]+)/gi, (_, name: string) => segment(String(at(context, name) ?? '')));
+
+/** What was read after the form was filled in, and what for. */
+export interface Checked {
+  readonly path: string;
+  readonly answer: Json;
+}
+export type Step = { readonly at: 'fix'; readonly mistakes: Mistakes } | { readonly at: 'check'; readonly path: string } | { readonly at: 'send'; readonly path: string; readonly input: Row };
+
+/** What pressing the button does: nothing is sent before what it is about was read, and what was read for other values does not count. */
+export function stepOf(action: Action, typed: Typed, context: Context, checked: Checked | undefined): Step {
+  const request = requestOf(action, typed, context);
+  if ('mistakes' in request) return { at: 'fix', mistakes: request.mistakes };
+  const path = checkPath(action, typed);
+  return path !== undefined && checked?.path !== path ? { at: 'check', path } : { at: 'send', ...request };
+}
+
+export const checkPath = ({ check }: Action, typed: Typed): string | undefined => check && pathFor(check.path, { id: typed[check.typed] ?? '' });
+
+export interface About {
+  /** A change, with what would be different. */
+  readonly changes: readonly Row[];
+  readonly facts: readonly Column[];
+  /** Whatever was read and has no form of its own. */
+  readonly rest: Json | undefined;
+}
+
+const isChange = (value: Json | undefined): value is Row => typeof value === 'object' && value !== null && !Array.isArray(value) && 'change' in value;
+
+/** Everything that is shown above the question: the row it is about, and what was read for it. Nothing that was read is left out in silence. */
+export function aboutOf(action: Action, context: Context, columns: readonly Column[], checked: Json | undefined): About {
+  const first = context['first'];
+  const inFields = (action.fields ?? []).some(({ from }) => from?.startsWith('first.'));
+  return {
+    changes: [first, checked].filter(isChange),
+    facts: [...columns, ...(action.shows ?? [])],
+    rest: checked !== undefined && !isChange(checked) ? checked : first !== undefined && !isChange(first) && action.shows === undefined && !inFields ? first : undefined,
+  };
+}
+
+/** Whether a dialog may go. A request that is under way may bring something that is shown only once, and so may what is shown now. */
+export const mayClose = (stage: 'preparing' | 'busy' | 'asking' | 'answered' | 'stuck', action: Action, meant: boolean): boolean => stage !== 'busy' && (stage !== 'answered' || action.answer !== 'secret' || meant);

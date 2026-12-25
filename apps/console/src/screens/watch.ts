@@ -49,7 +49,7 @@ export const watchScreens: readonly Screen[] = [
         columns: [col('l.who', 'by.id'), col('l.kind', 'kind', 'code'), col('l.reason', 'reason'), col('l.time', 'createdAt', 'time'), col('l.until', 'expiresAt', 'time'), col('l.uses', 'uses', 'count'), col('l.review', 'review', 'state'), col('l.reviewedBy', 'reviewed.by.id')],
         actions: [{ id: 'open', method: 'POST', path: '/break-glass', title: 'a.openGrant', hint: 'h.openGrant', grave: true, fields: [{ name: 'kind', label: 'l.kindOfChange', kind: 'text', start: 'policy.rule_set.activate' }, { name: 'subject', label: 'l.subject', kind: 'text', optional: true }, { name: 'reason', label: 'l.reason', kind: 'long' }, { name: 'minutes', label: 'l.minutes', kind: 'number', optional: true }] }],
         rowActions: [
-          { id: 'use', method: 'POST', path: '/break-glass/:id/use', title: 'a.useGrant', hint: 'h.useGrant', grave: true, when: ({ closedAt, uses, maxUses }) => closedAt === undefined && Number(uses) < Number(maxUses), fields: [{ name: 'changeId', label: 'l.change', kind: 'text' }] },
+          { id: 'use', method: 'POST', path: '/break-glass/:id/use', title: 'a.useGrant', hint: 'h.useGrant', grave: true, check: { ...get('/changes/:id'), typed: 'changeId' }, when: ({ closedAt, uses, maxUses }) => closedAt === undefined && Number(uses) < Number(maxUses), fields: [{ name: 'changeId', label: 'l.change', kind: 'text' }] },
           { id: 'close', method: 'POST', path: '/break-glass/:id/close', title: 'a.closeGrant', when: ({ closedAt }) => closedAt === undefined },
         ],
       },

@@ -29,7 +29,7 @@ test('a new tenant: made by one, given its host and its staff by two, and then r
   const { ruleSet } = await ok('new-shop', 'demo-risk', '/policies', { body: { content: { schema: 1, version: 'first', defaultEffect: 'deny', rules: [{ id: 'all', when: { field: 'action.id', op: 'starts_with', value: 'orders.' }, effect: 'allow' }] } } });
   assert.equal((await ok('new-shop', 'demo-risk', `/policies/${ruleSet.version}/first`, { body: {} })).active.version, 'first');
   assert.equal((await ask('new-shop', 'demo-risk', `/policies/${ruleSet.version}/first`, { body: {} })).status, 409);
-  await ok('new-shop', 'demo-admin', '/tenant/access', { method: 'PUT', body: { anonymousCustomers: true } });
+  await world.put('new-shop', 'demo-admin', '/tenant/access', { anonymousCustomers: true });
   assert.equal((await world.call('new-shop', '/v1/disclosure', { body: {} })).status, 200);
   // What two of the operator's decided is on the platform's record; the tenant's own record has what became of it.
   assert.ok((await world.ledger('new-shop')).some(({ type }) => type.startsWith('identity.issuer')));

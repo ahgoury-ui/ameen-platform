@@ -5,8 +5,8 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { accessOf, endpointsOf, isReadOnly, screensFor } from '../src/allowed.js';
 import { ApiError, createApi } from '../src/api.js';
-import type { Action } from '../src/definition.js';
-import { contextOf, requestOf, startsOf } from '../src/form.js';
+import type { Action, Json, Row } from '../src/definition.js';
+import { contextOf, mayClose, requestOf, startsOf, stepOf } from '../src/form.js';
 import { SCREENS } from '../src/screens/index.js';
 import { ar } from '../src/texts/ar.js';
 import { en } from '../src/texts/en.js';
@@ -62,8 +62,43 @@ test('the next page is asked for with the same filter, and an empty filter is no
 });
 
 test('differences are found at the end of every way, with what goes and what comes', () => {
-  assert.deepEqual(differencesOf({ a: { b: 1 }, c: [1, 2], d: {} }, { a: { b: 2 }, c: [1], d: {}, e: null }), [{ path: 'a.b', now: '1', after: '2' }, { path: 'c.1', now: '2', after: undefined }, { path: 'e', now: undefined, after: 'null' }]);
+  assert.deepEqual(differencesOf({ a: { b: 1 }, c: [1, 2], d: {} }, { a: { b: 2 }, c: [1], d: {}, e: null }), [{ path: 'a.b', now: '1', after: '2' }, { path: 'c[1]', now: '2', after: undefined }, { path: 'e', now: undefined, after: 'null' }]);
   assert.deepEqual([differencesOf(null, null), differencesOf({ a: 1 }, null)], [[], [{ path: 'a', now: '1', after: undefined }]]);
+});
+
+test('two ways to a value are never written as one, so no difference is shown as none', () => {
+  const pairs: readonly (readonly [Json, Json])[] = [
+    [{ 'a.b': 1 }, { a: { b: 1 } }], [{ a: ['x'] }, { a: { 0: 'x' } }], [['x'], { 0: 'x' }], [['x'], { '[0]': 'x' }], [{ a: ['x'] }, { 'a[0]': 'x' }], [{ '': 1 }, 1], [{ '""': 1 }, { '': 1 }],
+    [{ 'a\\': { b: 1 } }, { 'a\\.b': 1 }], [{ a: [] }, { a: {} }], [{ a: '1' }, { a: 1 }], [{ a: null }, {}], [{ a: { '': 1 } }, { a: 1 }],
+  ];
+  for (const [one, other] of pairs) assert.notDeepEqual(differencesOf(one, other), [], `${JSON.stringify(one)} and ${JSON.stringify(other)}`);
+});
+
+test('nothing is sent before what is named in the form was read, and a dialog that may bring a key does not go by accident', () => {
+  const use: Action = { id: 'use', method: 'POST', path: '/grants/:id/use', title: 'a.useGrant', check: { method: 'GET', path: '/changes/:id', typed: 'changeId' }, fields: [{ name: 'changeId', label: 'l.change', kind: 'text' }] };
+  const context = contextOf({ id: 'g' });
+  assert.deepEqual(stepOf(use, { changeId: '' }, context, undefined), { at: 'fix', mistakes: { changeId: 'e.required' } });
+  assert.deepEqual(stepOf(use, { changeId: 'c/1' }, context, undefined), { at: 'check', path: '/changes/c%2F1' });
+  assert.deepEqual(stepOf(use, { changeId: 'c2' }, context, { path: '/changes/c%2F1', answer: {} }), { at: 'check', path: '/changes/c2' });
+  assert.deepEqual(stepOf(use, { changeId: 'c2' }, context, { path: '/changes/c2', answer: {} }), { at: 'send', path: '/grants/g/use', input: { changeId: 'c2' } });
+  const issue: Action = { id: 'issue', method: 'POST', path: '/keys', title: 'a.issueKey', answer: 'secret' };
+  assert.deepEqual((['busy', 'asking', 'answered'] as const).map((stage) => [mayClose(stage, issue, false), mayClose(stage, issue, true), mayClose(stage, use, false)]), [[false, false, false], [true, true, true], [false, true, true]]);
+});
+
+test('a form that is about something that is there starts with all of it', () => {
+  for (const { id, blocks } of SCREENS) for (const block of blocks) {
+    const about = [...(block.kind === 'list' ? (block.rowActions ?? []) : []), ...(block.kind === 'facts' ? (block.actions ?? []) : [])];
+    for (const one of about) {
+      const fields = one.fields ?? [];
+      if (one.method !== 'PUT' && !fields.some(({ from }) => from !== undefined)) continue;
+      for (const { name, from } of fields) assert.ok(name === 'reason' || from !== undefined, `${id}/${one.id}: ${name} starts empty although there is a value`);
+      if (one.method === 'PUT' && !one.path.endsWith('/switches')) assert.ok(String(one.fixed?.['version']).startsWith('$'), `${id}/${one.id} names no version`);
+    }
+  }
+  const disabled = contextOf({ subject: { kind: 'staff', id: 'gone' }, roles: ['risk'], status: 'disabled', version: 4 });
+  const change = SCREENS.flatMap(({ blocks }) => blocks).flatMap((block) => (block.kind === 'list' && block.id === 'people' ? (block.rowActions ?? []) : [])).find((one) => one.id === 'change') as Action;
+  assert.deepEqual(requestOf(change, startsOf(change.fields ?? [], disabled), disabled), { path: '/roles', input: { kind: 'staff', subject: 'gone', version: 4, roles: ['risk'], disabled: true } });
+  assert.deepEqual((requestOf(change, { ...startsOf(change.fields ?? [], disabled), roles: '' }, disabled) as { input: Row }).input['roles'], [], 'a list that was emptied is sent as empty');
 });
 
 test('what is shown follows from what the API asks for each endpoint, and an endpoint nobody named is not there', () => {

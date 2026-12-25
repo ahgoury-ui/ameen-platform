@@ -7,11 +7,16 @@ import { routes, type Call, type Route } from '../route.js';
 
 export const notFound = (): PlatformError => new PlatformError(ErrorCodes.NOT_FOUND, 'control plane: there is no such item');
 
+export const changed = (): PlatformError => new PlatformError(ErrorCodes.CONFLICT, 'control plane: this was changed since it was looked at');
+
 function subjectOf(call: Call): RoleAssignment['subject'] {
   const kind = call.input.text('kind');
-  if (kind !== 'staff' && kind !== 'service' && kind !== 'external_agent') throw invalid('roles are given to staff, to a service or to an external agent');
+  if (kind !== 'staff' && kind !== 'service') throw invalid('roles are given to staff or to a service');
   return { kind: kind as ActorKind, id: call.input.text('subject') };
 }
+
+/** Whether it is to be disabled. When the request does not say, it stays as it is: nobody is let back in by a request that does not mention it. */
+const statusOf = ({ input }: Call, now: AgentIdentity['status'] | undefined): AgentIdentity['status'] => (input.has('disabled') ? (input.flag('disabled') ? 'disabled' : 'active') : (now ?? 'active'));
 
 function hostAction({ input }: Call): 'bind' | 'unbind' {
   const action = input.text('action');
@@ -58,8 +63,8 @@ export function identityRoutes(deps: ControlPlaneDeps): readonly Route[] {
       { method: 'POST', path: '/hosts/changes', permission: ['tenant.manage'], writes: true, input: { action: 'text', host: 'text', reason: 'reason' }, summary: 'Asks for a host name to be bound or released. A second person decides.', run: async (call) => submit(call, HOST_CHANGE, await identity.changes.host(call.scope, { action: hostAction(call), host: call.input.text('host') })) },
       { method: 'GET', path: '/exchanges', permission: ['identity.read'], writes: false, input: NONE, summary: 'How customers\' tokens are exchanged for each system.', run: async ({ scope }) => ({ items: await identity.exchanges.list(scope) }) },
       {
-        method: 'PUT', path: '/exchanges', permission: ['identity.manage'], writes: true, input: { audience: 'text', exchanger: 'text', settings: 'json?' }, summary: 'Sets how a customer\'s token is exchanged for one system, at a service the operator set up.',
-        run: async ({ scope, input, by }) => ({ exchange: await identity.exchanges.configure(scope, { audience: input.text('audience'), exchanger: input.text('exchanger'), ...(input.has('settings') ? { settings: input.json('settings') } : {}), by }) }),
+        method: 'PUT', path: '/exchanges', permission: ['identity.manage'], writes: true, input: { audience: 'text', exchanger: 'text', settings: 'json', version: 'integer' }, summary: 'Sets how a customer\'s token is exchanged for one system, at a service the operator set up. The version is the one that was seen, or 0 for a new one.',
+        run: async ({ scope, input, by }) => ({ exchange: await identity.exchanges.configure(scope, { audience: input.text('audience'), exchanger: input.text('exchanger'), settings: input.json('settings'), by }, { ifVersion: input.integer('version') }) }),
       },
       { method: 'POST', path: '/exchanges/remove', permission: ['identity.manage'], writes: true, input: { audience: 'text' }, summary: 'Removes an exchange.', run: async ({ scope, input, by }) => ({ removed: await identity.exchanges.remove(scope, input.text('audience'), by) }) },
     ]),
@@ -69,15 +74,23 @@ export function identityRoutes(deps: ControlPlaneDeps): readonly Route[] {
         run: async ({ scope, input }) => ({ ...(await identity.roles.list(scope, input.page())), catalogue: Object.entries(ROLES).filter(([, { level }]) => level === 'tenant').map(([name, { permissions }]) => ({ name, permissions })) }),
       },
       {
-        method: 'PUT', path: '/roles', permission: ['roles.manage'], writes: true, input: { kind: 'text', subject: 'text', roles: 'texts?', disabled: 'flag?' }, summary: 'Sets the roles of a person or a service, or disables them. Nobody sets their own.',
-        run: async (call) => ({ assignment: await identity.roles.assign(call.scope, { subject: subjectOf(call), roles: call.input.texts('roles') ?? [], status: call.input.flag('disabled') ? 'disabled' : 'active', by: call.by }) }),
+        method: 'PUT', path: '/roles', permission: ['roles.manage'], writes: true, input: { kind: 'text', subject: 'text', roles: 'texts?', disabled: 'flag?', version: 'integer' }, summary: 'Sets the roles of a person or a service, or disables them. Nobody sets their own. The version is the one that was seen, or 0 for somebody new; what is not given stays as it is.',
+        async run(call) {
+          const subject = subjectOf(call);
+          const now = await identity.roles.assignment(call.scope, subject);
+          return { assignment: await identity.roles.assign(call.scope, { subject, roles: call.input.texts('roles') ?? now?.roles ?? [], status: statusOf(call, now?.status), by: call.by }, { ifVersion: call.input.integer('version') }) };
+        },
       },
     ]),
     ...routes('tenant', 'agents', [
       { method: 'GET', path: '/agents', permission: ['identity.read'], writes: false, input: PAGE, summary: 'The agents of this tenant and what each may ask for.', run: async ({ scope, input }) => identity.agents.list(scope, input.page()) },
       {
-        method: 'PUT', path: '/agents', permission: ['actions.manage'], writes: true, input: { id: 'text', displayName: 'text', scopes: 'texts?', disabled: 'flag?' }, summary: 'Registers an agent with the actions it may ask for, or disables it.',
-        run: async ({ scope, input, by }) => ({ agent: await identity.agents.register(scope, { id: input.text('id'), displayName: input.text('displayName'), scopes: input.texts('scopes') ?? [], status: (input.flag('disabled') ? 'disabled' : 'active') satisfies AgentIdentity['status'], by }) }),
+        method: 'PUT', path: '/agents', permission: ['actions.manage'], writes: true, input: { id: 'text', displayName: 'text', scopes: 'texts?', disabled: 'flag?', version: 'integer' }, summary: 'Registers an agent with the actions it may ask for, or disables it. The version is the one that was seen, or 0 for a new one; what is not given stays as it is.',
+        async run(call) {
+          const { scope, input, by } = call;
+          const now = await identity.agents.get(scope, input.text('id'));
+          return { agent: await identity.agents.register(scope, { id: input.text('id'), displayName: input.text('displayName'), scopes: input.texts('scopes') ?? now?.scopes ?? [], status: statusOf(call, now?.status), by }, { ifVersion: input.integer('version') }) };
+        },
       },
     ]),
   ];

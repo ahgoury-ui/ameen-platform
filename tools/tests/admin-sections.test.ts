@@ -33,7 +33,7 @@ test('the sections of the admin API', async (t) => {
     used.add(`${route.method} ${route.path}`);
     return world.ok(where, who, path, { ...one, method, ...(body === undefined ? {} : { body }) });
   };
-  const put = (who: string, path: string, body: JsonObject, where = SHOP): Promise<any> => ok(who, path, body, { method: 'PUT' }, where);
+  const put = async (who: string, path: string, body: JsonObject, where = SHOP): Promise<any> => ok(who, path, where === SHOP ? await world.overSeen(where, who, path, body) : body, { method: 'PUT' }, where);
   const refused = async (status: number, who: string, path: string, body?: JsonObject, where = SHOP): Promise<string> => {
     const answer = await world.ask(where, who, path, body === undefined ? {} : { body });
     assert.equal(answer.status, status, `${who} ${path}: ${answer.text}`);
@@ -44,7 +44,7 @@ test('the sections of the admin API', async (t) => {
     const { change: asked } = await ok(maker, path, { reason: 'for the test', ...body });
     assert.equal(asked.status, 'pending');
     const { content } = await ok(checker, `/changes/${asked.id}`);
-    assert.ok(asked.kind.startsWith('identity.') || content.parts?.length > 0 || (typeof content.wanted === 'object' && content.wanted !== null), `${asked.kind}: whoever decides sees what would be put in force`);
+    assert.ok(content?.parts?.length > 0 || (content !== undefined && 'current' in content && 'wanted' in content && JSON.stringify(content.current) !== JSON.stringify(content.wanted)), `${asked.kind}: whoever decides sees what would be put in force`);
     await ok(checker, `/changes/${asked.id}/decision`, { approve: true, note: 'seen' });
     const { change: done } = await ok(maker, `/changes/${asked.id}/apply`, {});
     assert.equal(done.status, 'applied', JSON.stringify(done));
@@ -87,7 +87,9 @@ test('the sections of the admin API', async (t) => {
     assert.equal((await world.server.modules.store.storage.kv.list((await import('@ameen/kernel')).tenantScope(SHOP), 'identity.api-keys')).items.every(({ value }) => JSON.stringify(value).includes('"kid":"pepper-')), true, 'hashed with the operator\'s secret');
     await put('demo-admin', '/roles', { kind: 'staff', subject: 'demo-security', disabled: true });
     assert.notEqual((await authenticates(rotated.secret)).slice(0, 8), 'api-key:', 'whoever answers for the key is gone');
-    await put('demo-admin', '/roles', { kind: 'staff', subject: 'demo-security' });
+    await put('demo-admin', '/roles', { kind: 'staff', subject: 'demo-security', roles: [] });
+    assert.notEqual((await authenticates(rotated.secret)).slice(0, 8), 'api-key:', 'nobody is let back in by a request that does not say so');
+    await put('demo-admin', '/roles', { kind: 'staff', subject: 'demo-security', disabled: false });
     await ok('demo-security', `/keys/${issued.key.id}/revoke`, {});
     assert.equal(await authenticates(issued.secret), 'unauthenticated');
     await refused(403, 'demo-security', '/keys', { name: 'x', roles: ['tenant_admin'] });
@@ -118,10 +120,13 @@ test('the sections of the admin API', async (t) => {
     await put('demo-admin', '/roles', { kind: 'staff', subject: 'new-colleague', roles: ['auditor'] });
     const { items, catalogue } = await ok('demo-auditor', '/roles');
     assert.ok(items.some((one: any) => one.subject.id === 'new-colleague' && one.roles.includes('auditor')) && catalogue.length > 5);
-    assert.equal((await world.ask(SHOP, 'demo-security', '/roles', { method: 'PUT', body: { kind: 'staff', subject: 'new-colleague', roles: ['tenant_admin'] } })).status, 403);
+    assert.equal((await world.ask(SHOP, 'demo-security', '/roles', { method: 'PUT', body: { kind: 'staff', subject: 'new-colleague', roles: ['tenant_admin'], version: items.find((one: any) => one.subject.id === 'new-colleague').version } })).status, 403);
     await put('demo-admin', '/agents', { id: 'partner-agent', displayName: 'Partner', scopes: ['action:orders.*'] });
     assert.deepEqual((await ok('demo-auditor', '/agents')).items.find((one: any) => one.id === 'partner-agent').scopes, ['action:orders.*']);
     await put('demo-admin', '/agents', { id: 'partner-agent', displayName: 'Partner', disabled: true });
+    await put('demo-admin', '/agents', { id: 'partner-agent', displayName: 'Partner of ours' });
+    const agent = (await ok('demo-auditor', '/agents')).items.find((one: any) => one.id === 'partner-agent');
+    assert.deepEqual([agent.status, agent.scopes, agent.displayName], ['disabled', ['action:orders.*'], 'Partner of ours'], 'what is not said stays as it is');
   });
 
   await t.test('packs: an overlay of two people changes what a customer can do, and it is tried on every version', async () => {

@@ -6,7 +6,7 @@ import { NONE, PAGE, invalid } from '../input.js';
 import { MODELS_KIND } from '../kinds.js';
 import { routes, type Call, type Route, type Section } from '../route.js';
 import { createChangeContent, type ContentSources } from './change-content.js';
-import { notFound } from './identity.js';
+import { changed, notFound } from './identity.js';
 
 const STATUSES: readonly ChangeStatus[] = ['pending', 'approved', 'rejected', 'applying', 'applied', 'failed', 'expired'];
 
@@ -32,10 +32,11 @@ function modelRoutes({ models, policy, storage }: ControlPlaneDeps): readonly Ro
     ...routes('tenant', 'models', [
       { method: 'GET', path: '/models', permission: ['config.read', 'usage.read'], writes: false, input: NONE, summary: 'Which routes may be used, the budgets, and what was spent.', run: async ({ scope }) => ({ ...(await models.settings.get(scope)), spent: await models.spent(scope) }) },
       {
-        method: 'PUT', path: '/models', permission: ['models.manage'], writes: true, input: { settings: 'json', reason: 'reason' }, summary: 'Sets the tenant\'s limits on models. What only takes away takes effect at once; anything else waits for a second person.',
+        method: 'PUT', path: '/models', permission: ['models.manage'], writes: true, input: { settings: 'json', version: 'integer', reason: 'reason' }, summary: 'Sets the tenant\'s limits on models, in place of the version that was seen. What only takes away takes effect at once; anything else waits for a second person.',
         async run({ scope, input, by }) {
           const settings = input.json('settings');
           const { tightens, version } = await models.settings.preview(scope, settings);
+          if (version !== input.integer('version')) throw changed();
           if (tightens) return { applied: await models.settings.put(scope, settings as unknown as TenantModelSettings, { by, ifVersion: version }) };
           return { change: await policy.approvals.submit(scope, { kind: MODELS_KIND, payload: { settings, replaces: version }, reason: input.text('reason'), maker: by }) };
         },

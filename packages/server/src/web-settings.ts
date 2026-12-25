@@ -3,7 +3,7 @@
  * API, its time zone, and limits below the deployment's own. Kept in the tenant's store and read
  * for each request, so that a site that is taken off the list is refused at once.
  */
-import { ErrorCodes, PlatformError, isoTimestamp, type AuditLedgerPort, type Clock, type IdentityPort, type JsonObject, type PlatformConfig, type Principal, type StoragePort, type Tenant, type TenantScope } from '@ameen/kernel';
+import { ErrorCodes, PlatformError, isoTimestamp, type AuditLedgerPort, type Clock, type IdentityPort, type JsonObject, type PlatformConfig, type Principal, type StoragePort, type Tenant, type TenantScope, type WriteCondition } from '@ameen/kernel';
 
 export interface WebLimits {
   readonly requestBytes: number;
@@ -21,8 +21,10 @@ export interface WebSettings {
 
 export interface WebSettingsStore {
   get(scope: TenantScope): Promise<WebSettings>;
+  /** With the version to name when they are replaced; 0 when nothing was ever set. */
+  read(scope: TenantScope): Promise<{ readonly settings: WebSettings; readonly version: number }>;
   /** Needs `tenant.manage`. Recorded before it takes effect. */
-  set(scope: TenantScope, settings: WebSettings, by: Principal): Promise<WebSettings>;
+  set(scope: TenantScope, settings: WebSettings, by: Principal, over?: WriteCondition): Promise<WebSettings>;
   /** The deployment's limits, lowered to the tenant's where it has its own. */
   limitsOf(settings: WebSettings): WebLimits;
   /** The time zone the tenant had when its settings were last read here. For the runtime, which asks without waiting. */
@@ -87,19 +89,22 @@ export function createWebSettings({ storage, ledger, identity, clock, limits }: 
     if (zones.size >= MAX_ZONES) zones.delete(zones.keys().next().value as string);
     zones.set(scope.tenantId, zone);
   };
+  const read: WebSettingsStore['read'] = async (scope) => {
+    const stored = await storage.kv.get<JsonObject>(scope, NAMESPACE, KEY);
+    const settings = stored === undefined ? { origins: [], limits: {} } : checkSettings(stored.value as unknown as WebSettings);
+    remember(scope, settings.timeZone);
+    return { settings, version: stored?.version ?? 0 };
+  };
   return Object.freeze({
-    async get(scope) {
-      const stored = (await storage.kv.get<JsonObject>(scope, NAMESPACE, KEY))?.value;
-      const settings = stored === undefined ? { origins: [], limits: {} } : checkSettings(stored as unknown as WebSettings);
-      remember(scope, settings.timeZone);
-      return settings;
-    },
-    async set(scope, given, by) {
+    read,
+    get: async (scope) => (await read(scope)).settings,
+    async set(scope, given, by, { ifVersion } = {}) {
       await identity.authorize(scope, by, 'tenant.manage');
       const settings = checkSettings(given);
+      if (ifVersion !== undefined && ((await storage.kv.get(scope, NAMESPACE, KEY))?.version ?? 0) !== ifVersion) throw new PlatformError(ErrorCodes.CONFLICT, 'web settings: they were changed since they were looked at');
       const data = settings as unknown as JsonObject;
       await ledger.append(scope, { type: 'server.web.configured', actor: { kind: by.kind, id: by.id }, subject: 'settings:web', data, occurredAt: isoTimestamp(clock) });
-      await storage.kv.set(scope, NAMESPACE, KEY, data);
+      await storage.kv.set(scope, NAMESPACE, KEY, data, ifVersion === undefined ? {} : { ifVersion });
       remember(scope, settings.timeZone);
       return settings;
     },

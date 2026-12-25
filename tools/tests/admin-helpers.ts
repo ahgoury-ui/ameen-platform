@@ -31,11 +31,11 @@ export interface AdminWorld extends World {
 export const hostOf = (where: string): string => (where === PLATFORM ? CONSOLE_HOST : `${where}.localhost`);
 
 /** Told of every call to the store before it is made, such as `documents.put`. It may refuse it by throwing, or answer in its place. */
-export type Before = (call: string, args: readonly any[]) => { readonly instead: unknown } | void;
+export type Before = (call: string, args: readonly any[]) => { readonly instead: unknown } | void | Promise<void>;
 
 export function watched(before: Before): (store: StoreAdapter) => StoreAdapter {
   const around = <T extends object>(name: string, part: T): T => Object.fromEntries(Object.entries(part).map(([method, run]) => [method, typeof run !== 'function' ? run : async (...args: unknown[]) => {
-    const answer = before(`${name}.${method}`, args);
+    const answer = await before(`${name}.${method}`, args);
     return answer ? answer.instead : run.apply(part, args);
   }])) as T;
   const parts = <T extends object>(whole: T): T => Object.fromEntries(Object.entries(whole).map(([name, part]) => [name, typeof part === 'object' ? around(name, part as object) : part])) as T;

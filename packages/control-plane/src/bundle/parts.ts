@@ -120,7 +120,7 @@ const policies: PartOf = ({ policy: { ruleSets } }) => ({
 const consent: PartOf = ({ trust: { consent: register } }) => {
   const key = (item: JsonObject): string => text(item['purpose']);
   return {
-    name: 'consent', maker: 'privacy.manage', checker: 'config.approve',
+    name: 'consent', maker: 'privacy.manage', checker: 'config.approve', key,
     async collect(scope) {
       const all = await allOf((cursor) => register.versions(scope, { limit: 100, ...(cursor === undefined ? {} : { cursor }) }));
       const active = await Promise.all([...new Set(all.map(({ purpose }) => purpose))].map((purpose) => register.activeVersion(scope, purpose)));
@@ -129,14 +129,14 @@ const consent: PartOf = ({ trust: { consent: register } }) => {
     async apply({ scope, actor, keeps }, wanted, current) {
       for (const { key: purpose, wanted: next } of differences(wanted, current, key)) {
         if (!next) {
-          keeps(`consent for ${purpose}: the text in force stays, because people agreed to it`);
+          keeps(`consent for ${purpose}: the text in force stays, because people agreed to it`, purpose);
           continue;
         }
         const [version, texts] = [text(next['version']), next['texts'] as LocalizedText];
         const known = await register.getVersion(scope, purpose, version);
         if (known && !same(known.texts, texts)) throw conflict(`the consent version ${version} is already stored with another text`);
         if (known?.status === 'retired') {
-          keeps(`consent for ${purpose}: the text in force stays, because one that was replaced never comes back`);
+          keeps(`consent for ${purpose}: the text in force stays, because one that was replaced never comes back`, purpose);
           continue;
         }
         if (!known) await register.draftVersion(scope, { purpose, version, texts, actor });
@@ -149,9 +149,13 @@ const consent: PartOf = ({ trust: { consent: register } }) => {
 const retention: PartOf = (deps) => ({
   name: 'retention', maker: 'privacy.manage', checker: 'config.approve',
   collect: async (scope) => ({ ...(await deps.trust.retention.getSchedule(scope))?.rules }),
-  async apply({ scope, actor }, wanted) {
+  async apply({ scope, actor }, wanted, current) {
+    const { retention: schedule } = deps.trust;
+    const now = await schedule.getSchedule(scope);
+    if (!same({ ...now?.rules }, current)) throw conflict('the retention schedule was changed meanwhile');
     await checkRetention(deps, scope, wanted as JsonObject);
-    await deps.trust.retention.setSchedule(scope, wanted as Record<string, number>, actor);
+    await schedule.setSchedule(scope, wanted as Record<string, number>, actor, { ifVersion: now?.version ?? 0 });
+    await schedule.schedulePurge(scope);
   },
 });
 

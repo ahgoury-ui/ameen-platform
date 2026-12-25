@@ -10,7 +10,7 @@ import { actorOf, type ControlPlaneDeps } from '../deps.js';
 import { invalid } from '../input.js';
 import { digestText, only } from '../kinds.js';
 import { BundleRefused, asJson, openBundle, sealBundle, type Bundle, type BundleContent } from './format.js';
-import { same, type Part } from './part.js';
+import { differences, same, type Part } from './part.js';
 import { checkParts, partsOf } from './parts.js';
 
 export const IMPORT_KIND = 'config.bundle.import';
@@ -98,6 +98,12 @@ async function allowed({ identity }: ControlPlaneDeps, { changed }: Reader, scop
   }
 }
 
+/** Whether all that differs in a part is what was left as it is on purpose. */
+function isSpared({ name, key }: Part, items: Set<string> | 'all' | undefined, wanted: BundleContent, reached: BundleContent): boolean {
+  if (items === undefined || items === 'all' || !key) return items === 'all';
+  return differences(wanted[name] as JsonValue, reached[name] as JsonValue, key).every((one) => items.has(one.key));
+}
+
 function applierOf(deps: ControlPlaneDeps, reader: Reader): Bundles['putInForce'] {
   const { storage, trust, clock, crypto } = deps;
   return async ({ scope, bundle, by, changeId, platform }) => {
@@ -106,6 +112,13 @@ function applierOf(deps: ControlPlaneDeps, reader: Reader): Bundles['putInForce'
     // Whoever carries it out is asked as whoever proposed it was, before anything changes.
     await allowed(deps, reader, scope, by, wanted, current, 'maker');
     const [at, actor, kept] = [isoTimestamp(clock), actorOf(by), [] as string[]];
+    /** The parts of which something stays: which of its items, or all of it. */
+    const spared = new Map<string, Set<string> | 'all'>();
+    const keeps = (part: string) => (note: string, item?: string): void => {
+      kept.push(note);
+      const items = spared.get(part);
+      spared.set(part, item === undefined || items === 'all' ? 'all' : new Set([...(items ?? []), item]));
+    };
     const before = await keep(scope, await sealBundle(deps, scope.tenantId, at, current));
     // By time; one change is applied once.
     const id = `${String(clock.now()).padStart(15, '0')}.${changeId}`;
@@ -113,12 +126,14 @@ function applierOf(deps: ControlPlaneDeps, reader: Reader): Bundles['putInForce'
     await trust.ledger.append(scope, { type: 'config.bundle.applying', actor, subject: `bundle:${entry.wanted}`, data: { changeId, before, parts: changed(wanted, current).map(({ name }) => name) }, occurredAt: at });
     await storage.documents.put(scope, IMPORTS, id, { ...entry, state: 'started', kept }, { ifVersion: 0 });
     for (const part of changed(wanted, current)) {
-      await part.apply({ scope, by, actor, changeId, platform, keeps: (note) => void kept.push(note) }, wanted[part.name] as JsonValue, current[part.name] as JsonValue);
+      if (!same(await part.collect(scope), current[part.name])) throw conflict(`${part.name} was changed meanwhile`);
+      await part.apply({ scope, by, actor, changeId, platform, keeps: keeps(part.name) }, wanted[part.name] as JsonValue, current[part.name] as JsonValue);
     }
     if (!same((wanted['tenant'] as JsonObject), current['tenant'])) kept.push('tenant: what the operator of the platform sets stays as it is');
     const reached = await collect(scope);
     const after = digestText({ crypto }, reached);
-    if (after !== entry.wanted && kept.length === 0) throw conflict(`the configuration is not what the bundle holds in ${changed(wanted, reached).map(({ name }) => name).join(', ')}; it was changed meanwhile`);
+    const wrong = changed(wanted, reached).filter((part) => !isSpared(part, spared.get(part.name), wanted, reached));
+    if (wrong.length > 0) throw conflict(`the configuration is not what the bundle holds in ${wrong.map(({ name }) => name).join(', ')}; it was changed meanwhile`);
     await trust.ledger.append(scope, { type: 'config.bundle.applied', actor, subject: `bundle:${entry.wanted}`, data: { changeId, after, kept }, occurredAt: isoTimestamp(clock) });
     await storage.documents.put(scope, IMPORTS, id, { ...entry, state: 'applied', kept });
     return kept;
@@ -191,7 +206,13 @@ export function createBundles(deps: ControlPlaneDeps): Bundles {
       return { items: found.items.map(({ value }) => (({ order: _order, ...entry }) => entry as unknown as ImportEntry)(value)), ...(found.cursor === undefined ? {} : { cursor: found.cursor }) };
     },
     async previous(scope: TenantScope) {
-      return (await storage.documents.query<JsonObject>(scope, IMPORTS, { ...NEWEST, limit: 1 })).items[0]?.value['before'] as string | undefined;
+      // One that was cut off, and asked for again, began where the first of them began: what they left half done was never in force as a whole.
+      let before: string | undefined;
+      for (const { value: entry } of (await storage.documents.query<JsonObject>(scope, IMPORTS, { ...NEWEST, limit: 100 })).items) {
+        if (before !== undefined && entry['state'] === 'applied') break;
+        before = entry['before'] as string;
+      }
+      return before;
     },
   } satisfies Bundles);
 }

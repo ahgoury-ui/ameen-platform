@@ -13,8 +13,8 @@ export interface Acting {
   readonly changeId: string;
   /** Two of the operator's people decided, so a host name needs no proof in the DNS. */
   readonly platform: boolean;
-  /** Told what stays as it is although the bundle has it otherwise. */
-  readonly keeps: (note: string) => void;
+  /** Told what stays as it is although the bundle has it otherwise: one item of a part that has a `key`, or the whole part. */
+  readonly keeps: (note: string, item?: string) => void;
 }
 
 export interface Part {
@@ -22,6 +22,8 @@ export interface Part {
   /** What the person who asks and the person who approves must hold for this part to change: the same as for changing it alone. */
   readonly maker: Permission;
   readonly checker: Permission;
+  /** What tells the items of a part apart, where some of them may stay as they are. */
+  readonly key?: (item: JsonObject) => string;
   collect(scope: TenantScope): Promise<JsonValue>;
   /** Further conditions on whoever asks or approves, for exactly this content. */
   permits?(scope: TenantScope, who: Principal, wanted: JsonValue, current: JsonValue, as: 'maker' | 'checker'): Promise<void>;

@@ -55,7 +55,8 @@ export function registerErasure(database: TestDatabase): void {
       await refused(storage.kv.set(a, 'n', 'k', 2), ErrorCodes.UNAVAILABLE);
       // The client itself gives up only two seconds after that, and leaves the server waiting.
       assert.ok(Date.now() - began < 2000, String(Date.now() - began));
-      assert.deepEqual(await query(database.admin, 'SELECT 1 FROM pg_locks WHERE NOT granted'), []);
+      // Of this database only: other test files wait for locks in theirs.
+      assert.deepEqual(await query(database.admin, "SELECT 1 FROM pg_locks WHERE NOT granted AND locktype = 'advisory' AND database = (SELECT oid FROM pg_database WHERE datname = current_database())"), []);
       await storage.kv.set(b, 'n', 'k', 2);
     } finally {
       await letGo(holder);

@@ -40,15 +40,29 @@ export function compileMasks(rules: unknown): Masks {
   });
 }
 
-/** The last characters of a text or a number; anything too short to hide, or not a single value, is hidden whole. */
-function partial(value: unknown, keepLast: number): string {
+/** The characters of a value that `partial` would leave to be seen: its last ones, or none when it is too short to hide or not a single value. */
+function keptOf(value: unknown, keepLast: number): readonly string[] {
   const text = typeof value === 'string' ? value : typeof value === 'number' ? String(value) : '';
   const units = [...text];
-  return units.length >= keepLast * 2 ? `****${units.slice(-keepLast).join('')}` : REDACTED;
+  return units.length >= keepLast * 2 ? units.slice(-keepLast) : [];
 }
 
-/** When two rules name the same value, the one that hides more decides. */
+function partial(value: unknown, keepLast: number): string {
+  const kept = keptOf(value, keepLast);
+  return kept.length > 0 ? `****${kept.join('')}` : REDACTED;
+}
+
 const STRENGTH: Readonly<Record<MaskRule['strategy'], number>> = { partial: 0, hash: 1, redact: 2, drop: 3 };
+
+/**
+ * Whether a rule hides more of this value than another: by its kind first, and between two rules
+ * that keep an end, the one that leaves fewer characters of this value to be seen. So of an
+ * action's rule and a binding's on one value the stricter decides, whichever is written first.
+ */
+function hidesMore(rule: Compiled, other: Compiled, raw: unknown): boolean {
+  if (rule.strategy !== other.strategy) return STRENGTH[rule.strategy] > STRENGTH[other.strategy];
+  return rule.strategy === 'partial' && keptOf(raw, rule.keepLast).length < keptOf(raw, other.keepLast).length;
+}
 
 /**
  * A value that a rule hides, standing in the place of that value. What it hides is in private
@@ -68,7 +82,7 @@ export class Hidden {
 
   /** This, or the same value under the other rule when that one hides more. Never a mask of a mask. */
   under(rule: Compiled): Hidden {
-    return STRENGTH[rule.strategy] > STRENGTH[this.#rule.strategy] ? new Hidden(this.#raw, rule, this.#crypto) : this;
+    return hidesMore(rule, this.#rule, this.#raw) ? new Hidden(this.#raw, rule, this.#crypto) : this;
   }
 
   /** What may be seen in its place, or `undefined` when the place is to go altogether. */
@@ -110,7 +124,7 @@ export function mark(crypto: CryptoRegistry, masks: Masks, tree: unknown): unkno
     visitAt(copy, mask.path, (holder, key) => {
       const keys = places.get(holder) ?? new Map<string | number, Compiled>();
       const other = keys.get(key);
-      if (!other || STRENGTH[mask.strategy] > STRENGTH[other.strategy]) keys.set(key, mask);
+      if (!other || hidesMore(mask, other, Hidden.rawOf((holder as Record<string | number, unknown>)[key]))) keys.set(key, mask);
       places.set(holder, keys);
     });
   }

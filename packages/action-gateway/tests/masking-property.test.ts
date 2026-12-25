@@ -39,7 +39,8 @@ function seeded(seed: number): () => number {
 
 const pointer = (path: Path): string => path.map((token) => `/${token}`).join('');
 const STRENGTH = { partial: 0, hash: 1, redact: 2, drop: 3 } as const;
-const KEEP = 3;
+/** How many characters of a value a rule that keeps an end leaves to be seen: none when the value is too short for it, or not a single value. */
+const kept = (value: JsonValue, keepLast: number): number => (typeof value === 'string' && value.length >= keepLast * 2 ? keepLast : 0);
 
 function generate(random: () => number): Case {
   const pick = <T>(items: readonly T[]): T => items[Math.floor(random() * items.length)] as T;
@@ -88,7 +89,7 @@ function generate(random: () => number): Case {
     const path = [`t${index}`, ...rest];
     return random() < 0.25 ? wild(path) : path;
   };
-  const masks = Array.from({ length: upTo(4) }, (): MaskRule => ({ path: pointer(maskPath()), strategy: pick(['drop', 'redact', 'partial', 'hash'] as const), keepLast: KEEP }));
+  const masks = Array.from({ length: upTo(4) }, (): MaskRule => ({ path: pointer(maskPath()), strategy: pick(['drop', 'redact', 'partial', 'partial', 'hash'] as const), keepLast: pick([2, 4, 6, 7]) }));
   const cut = Math.floor(random() * (masks.length + 1));
   return { answer, actionMasks: masks.slice(0, cut), bindingMasks: masks.slice(cut), mapping };
 }
@@ -97,7 +98,12 @@ function generate(random: () => number): Case {
 function expected(made: Case, secrets: Set<string>): JsonValue {
   const rules = [...made.actionMasks, ...made.bindingMasks].map((rule) => ({ ...rule, tokens: rule.path.slice(1).split('/') }));
   const naming = (path: Path | undefined): typeof rules => (path === undefined ? [] : rules.filter((rule) => rule.tokens.length === path.length && rule.tokens.every((token, index) => token === '*' || token === path[index])));
-  const strongest = (found: typeof rules): MaskRule | undefined => found.reduce<MaskRule | undefined>((best, rule) => (!best || STRENGTH[rule.strategy] > STRENGTH[best.strategy] ? rule : best), undefined);
+  /** The rule that hides most of this value: by kind, and between two that keep an end, the one that shows fewer characters of it. */
+  const strongest = (found: typeof rules, value: JsonValue): MaskRule | undefined =>
+    found.reduce<MaskRule | undefined>((best, rule) => {
+      if (!best || STRENGTH[rule.strategy] > STRENGTH[best.strategy]) return rule;
+      return rule.strategy === 'partial' && best.strategy === 'partial' && kept(value, rule.keepLast ?? 4) < kept(value, best.keepLast ?? 4) ? rule : best;
+    }, undefined);
   const hide = (value: JsonValue): void => {
     if (typeof value === 'string') secrets.add(value);
     else if (Array.isArray(value)) value.forEach(hide);
@@ -108,11 +114,12 @@ function expected(made: Case, secrets: Set<string>): JsonValue {
     if (rule.strategy === 'drop') return GONE;
     if (rule.strategy === 'redact') return REDACTED;
     if (rule.strategy === 'hash') return cryptoRegistry.formatDigest(cryptoRegistry.hash('sha-256', canonicalJson(value)));
-    return typeof value === 'string' && value.length >= KEEP * 2 ? `****${value.slice(-KEEP)}` : REDACTED;
+    const shows = kept(value, rule.keepLast ?? 4);
+    return shows > 0 ? `****${(value as string).slice(-shows)}` : REDACTED;
   };
   /** A value with its place in the answer and, when it was mapped, its place in the mapped result. */
   const out = (value: JsonValue, raw: Path, mapped: Path | undefined): JsonValue | typeof GONE => {
-    const rule = strongest([...naming(raw), ...naming(mapped)]);
+    const rule = strongest([...naming(raw), ...naming(mapped)], value);
     if (rule) return hide(value), shown(rule, value);
     const below = (key: string, item: JsonValue): JsonValue | typeof GONE => out(item, [...raw, key], mapped && [...mapped, key]);
     if (Array.isArray(value)) return value.map((item, index) => below(String(index), item)).filter((item) => item !== GONE) as JsonValue;
@@ -134,7 +141,7 @@ function expected(made: Case, secrets: Set<string>): JsonValue {
     else {
       const parts = (rule.template as string).split(' and ').map((part) => read(part.slice(3, -2).split('/'), undefined));
       const text = parts.includes(GONE) ? GONE : parts.join(' and ');
-      const over = strongest(naming(target));
+      const over = text === GONE ? undefined : strongest(naming(target), text as string);
       value = text === GONE ? GONE : over ? shown(over, text as string) : text;
     }
     if (value !== GONE) result[`t${index}`] = value;

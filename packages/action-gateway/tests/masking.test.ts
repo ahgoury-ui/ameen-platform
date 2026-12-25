@@ -134,6 +134,22 @@ test('a value is masked once, however often its rule applies on the way', async 
   assert.deepEqual(await through({ id }, [redact('/id'), { path: '/shown', strategy: 'partial' }], [copy('/shown', '/id')]), { shown: REDACTED });
 });
 
+test('of two rules that keep an end of one value, the one that shows less decides, wherever and in whatever order they are written', async () => {
+  const id = '1234567890123456';
+  const keep = (path: string, keepLast: number): MaskRule => ({ path, strategy: 'partial', keepLast });
+  assert.deepEqual(masked([keep('/id', 8), keep('/id', 4)], { id }), { id: '****3456' });
+  assert.deepEqual(masked([keep('/id', 4), keep('/id', 8)], { id }), { id: '****3456' });
+  // One on the action and one on the binding, either way round.
+  assert.deepEqual(await through({ id }, [keep('/id', 8)], [], [keep('/id', 4)]), { id: '****3456' });
+  assert.deepEqual(await through({ id }, [keep('/id', 4)], [], [keep('/id', 8)]), { id: '****3456' });
+  // One where the value comes from and one where the mapping puts it, either way round.
+  assert.deepEqual(await through({ id }, [keep('/id', 8)], [copy('/shown', '/id')], [keep('/shown', 4)]), { shown: '****3456' });
+  assert.deepEqual(await through({ id }, [keep('/id', 4)], [copy('/shown', '/id')], [keep('/shown', 8)]), { shown: '****3456' });
+  // A value too short for one of them to keep an end of is hidden whole: that shows less than any end.
+  assert.deepEqual(masked([keep('/id', 4), keep('/id', 8)], { id: '1234567890' }), { id: REDACTED });
+  assert.deepEqual(await through({ id: '1234567890' }, [keep('/id', 8)], [copy('/shown', '/id')], [keep('/shown', 4)]), { shown: REDACTED });
+});
+
 test('nothing reads into a hidden value, writes into one, or gets it by copying', async () => {
   const answer = { customer: { card: CARD, name: 'Pat' }, status: 'paid' };
   // A pointer into something hidden finds nothing; a text made with a dropped value is not made.

@@ -115,6 +115,24 @@ const ES256 = {
   issuedAt: 1_900_000_000,
 };
 
+test('the chat API takes no token of staff at all, so one that was signed out opens nothing there', async (t) => {
+  const world = await adminWorld(t);
+  const { server, staff } = world;
+  const token = staff.token(SHOP, 'demo-admin');
+  const asked = async (): Promise<readonly number[]> => {
+    const answers = [];
+    for (const [method, path] of [['POST', '/v1/disclosure'], ['POST', '/v1/chat'], ['POST', '/v1/sessions'], ['GET', '/v1/sessions/none']] as const) answers.push(await send(server.address, hostOf(SHOP), path, { method, token, ...(method === 'GET' ? {} : { body: {} }) }));
+    for (const answer of answers) assert.doesNotMatch(answer.text, /demo-admin/);
+    return answers.map(({ status }) => status);
+  };
+  const before = await asked();
+  assert.deepEqual(before.filter((status) => status < 400), [], before.join());
+  assert.equal(before[0], 403);
+  assert.equal((await send(server.address, hostOf(SHOP), '/admin/session/end', { method: 'POST', headers: { cookie: `${SESSION}=${token}`, 'x-ameen-console': '1', origin: `http://${hostOf(SHOP)}` } })).status, 204);
+  assert.equal((await send(server.address, hostOf(SHOP), '/admin/api/me', { token })).status, 401);
+  assert.deepEqual(await asked(), before);
+});
+
 test('signing out ends a sign-in however its token is written, remembers nothing of what signs nobody in, and forgets with the token\'s own end', async (t) => {
   let now = (ES256.issuedAt + 10) * 1000;
   const issuer = { issuer: 'https://staff.es256.example', audiences: ['console'], algorithms: ['ES256'], jwks: { keys: [ES256.key] }, subjectKind: 'staff', roleClaim: 'roles', roleMap: { 'platform:owner': 'platform:owner' }, tenantClaim: 'tenant' };

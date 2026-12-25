@@ -97,6 +97,11 @@ const summaryOf = (gap: Gap, now: number): Waiting => ({
 /** A gap whose summary could not be written, with what was dropped since. */
 const merged = (gap: Gap, since: Gap | undefined): Gap => (since ? { scope: gap.scope, count: gap.count + since.count, from: gap.from, to: since.to } : gap);
 
+async function untilNone(working: () => Promise<void> | undefined): Promise<boolean> {
+  for (let now = working(); now; now = working()) await now;
+  return true;
+}
+
 export function createRecorder(options: RecorderOptions): Recorder {
   const { clock } = options;
   const [wait, maxWaiting, writeTimeoutMs] = [options.wait ?? runtimeWait, options.maxWaiting ?? 1024, options.writeTimeoutMs ?? 30_000];
@@ -146,13 +151,7 @@ export function createRecorder(options: RecorderOptions): Recorder {
       } else line.push({ scope, entry: { type, actor: SYSTEM, subject, data, occurredAt: iso(clock.now()) } });
       working ??= work();
     },
-    async settled(limitMs = 60_000) {
-      const all = (async (): Promise<boolean> => {
-        while (working) await working;
-        return true;
-      })();
-      return (await within(wait, limitMs, all)) === true;
-    },
+    settled: async (limitMs = 60_000) => (await within(wait, limitMs, untilNone(() => working))) === true,
     dropped: () => dropped,
     failed: () => failed,
     idle: () => working === undefined,

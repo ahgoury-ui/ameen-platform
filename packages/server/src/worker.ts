@@ -32,13 +32,10 @@ export interface Worker {
 
 const RETRY_MS = 5000;
 
-export function createWorker(options: WorkerOptions): Worker {
-  const { store, runtime, retention, clock, log, workerId, leaseMs, pollMs = 1000, batch = 8 } = options;
+/** Does one job in the flow of its tenant. What goes wrong is logged; the job is tried again. */
+function jobRunner({ store, runtime, retention, clock, log }: WorkerOptions): (leased: TenantJobLease) => Promise<void> {
   const { jobs } = store.storage;
   const later = (): string => new Date(clock.now() + RETRY_MS).toISOString();
-  let [running, stopping] = [Promise.resolve(), false];
-  let wake: () => void = () => undefined;
-  let started = false;
 
   async function resume(scope: TenantScope, job: LeasedJob): Promise<void> {
     const { sessionKey, turnId } = job.payload as unknown as ResumeJob;
@@ -60,7 +57,7 @@ export function createWorker(options: WorkerOptions): Worker {
     }
   }
 
-  async function one(leased: TenantJobLease): Promise<void> {
+  return async (leased) => {
     try {
       const tenant = (await store.platform.tenants.get(platformScope(), leased.tenantId))?.tenant;
       // Jobs of a tenant that is not in service wait for their lease to run out, and are taken up when it is again.
@@ -69,7 +66,15 @@ export function createWorker(options: WorkerOptions): Worker {
     } catch (error) {
       log('warn', 'worker.job.lost', { tenant: leased.tenantId, ...errorFields(error) });
     }
-  }
+  };
+}
+
+export function createWorker(options: WorkerOptions): Worker {
+  const { store, log, workerId, leaseMs, pollMs = 1000, batch = 8 } = options;
+  const one = jobRunner(options);
+  let [running, stopping] = [Promise.resolve(), false];
+  let wake: () => void = () => undefined;
+  let started = false;
 
   async function once(): Promise<number> {
     const leased = await store.platform.leaseJobs(platformScope(), [RESUME_QUEUE, PURGE_QUEUE], { workerId, leaseMs, limit: batch });

@@ -1,6 +1,7 @@
 /** @jsxRuntime automatic */
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import type { Action, Column, Json, Row, Screen } from '../definition.js';
+import type { Action, Column, Row, Screen } from '../definition.js';
+import { afterDialog, type Shown } from '../form.js';
 import { ActionDialog } from './ActionDialog.js';
 import { BlockView } from './BlockView.js';
 import { useAround } from './context.js';
@@ -10,8 +11,7 @@ export function ScreenView({ screen, focus }: { readonly screen: Screen; readonl
   const { texts } = useAround();
   const heading = useRef<HTMLHeadingElement>(null);
   const [chosen, setChosen] = useState<{ readonly action: Action; readonly row: Row | undefined; readonly columns: readonly Column[] } | undefined>(undefined);
-  const [last, setLast] = useState<Json | undefined>(undefined);
-  const [round, setRound] = useState(0);
+  const [{ round, last }, setShown] = useState<Shown>({ round: 0, last: undefined });
   // Whoever chose another section is taken to its heading, and hears it.
   useEffect(() => {
     if (focus) heading.current?.focus();
@@ -24,12 +24,9 @@ export function ScreenView({ screen, focus }: { readonly screen: Screen; readonl
       {chosen !== undefined && (
         <ActionDialog
           key={`${chosen.action.id}-${round}`} action={chosen.action} row={chosen.row} columns={chosen.columns} last={last}
-          onClose={(answer) => {
+          onClose={(answer, sent) => {
             setChosen(undefined);
-            if (answer === undefined || chosen.action.method === 'GET') return;
-            // The digest of a file that was checked is asked for by what comes next. A secret is never kept.
-            if (typeof answer === 'object' && answer !== null && 'digest' in answer) setLast({ digest: answer['digest'] });
-            setRound((now) => now + 1);
+            setShown((now) => afterDialog(now, chosen.action, answer, sent));
           }}
         />
       )}

@@ -78,11 +78,11 @@ export interface DialogProps {
   readonly row: Row | undefined;
   readonly columns: readonly Column[];
   readonly last: Json | undefined;
-  /** Closed; with the answer when there was one. */
-  onClose(answer: Json | undefined): void;
+  /** Closed; with the answer when there was one. `sent`: the request was made, whatever came of it. */
+  onClose(answer: Json | undefined, sent: boolean): void;
 }
 
-type Asking = { readonly at: 'asking'; readonly context: Context; readonly busy: boolean; readonly problem: unknown; readonly checked?: Checked };
+type Asking = { readonly at: 'asking'; readonly context: Context; readonly busy: boolean; readonly problem: unknown; readonly sent?: true; readonly checked?: Checked };
 type Stage = { readonly at: 'preparing' } | Asking | { readonly at: 'answered'; readonly answer: Json } | { readonly at: 'stuck'; readonly problem: unknown };
 
 /** Reads what must be seen first, asks, sends, and shows what came of it. */
@@ -98,7 +98,7 @@ function useStages({ action, row, last }: DialogProps, say: (text: string) => vo
     say(texts['u.sending']);
     const refused = (problem: unknown): void => {
       say('');
-      failed(problem, (why) => ({ ...asking, busy: false, problem: why }));
+      failed(problem, (why) => ({ ...asking, busy: false, problem: why, ...(step.at === 'send' ? { sent: true } : {}) }));
     };
     if (step.at === 'check') {
       api.call('GET', step.path).then((answer) => {
@@ -151,7 +151,7 @@ export function ActionDialog(props: DialogProps): ReactNode {
     // A browser may close it whatever is said to Escape. What is under way, or shown only once, is not lost by that.
     if (!free()) return dialog.current?.showModal();
     if (stage.at === 'answered' && action.method !== 'GET') around.say(texts[isWaiting(stage.answer) ? 'u.waits' : 'u.done']);
-    onClose(stage.at === 'answered' ? stage.answer : undefined);
+    onClose(stage.at === 'answered' ? stage.answer : undefined, stage.at === 'answered' || (stage.at === 'asking' && stage.sent === true));
   };
   return (
     <dialog ref={dialog} aria-labelledby={id} onCancel={(event) => (free() ? undefined : event.preventDefault())} onClose={closed}>

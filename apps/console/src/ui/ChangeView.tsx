@@ -78,11 +78,15 @@ export function ChangeView({ answer }: { readonly answer: Row }): ReactNode {
   const { texts } = useAround();
   const change = answer['change'] as Row;
   const parts = at(answer, 'content.parts');
+  const caption = texts[answer['content'] === undefined ? 'u.payload' : 'u.contentShown'];
+  // Once it was carried out, what is there is of course not what it was asked over.
+  const late = at(answer, 'content.outdated') === true && (change['status'] === 'pending' || change['status'] === 'approved');
   return (
     <div className="change">
       <dl className="facts">{FACTS.filter(({ path }) => at(change, path) !== undefined).map((fact) => <div key={fact.path}><dt>{texts[fact.label]}</dt><dd><Value row={change} column={fact} /></dd></div>)}</dl>
-      <h3>{texts[answer['content'] === undefined ? 'u.payload' : 'u.contentShown']}</h3>
-      {answer['content'] === undefined
+      {late && <p className="problem" role="alert">{texts['u.outdated']}</p>}
+      <h3>{caption}</h3>
+      {change['concealed'] === true ? <p>{texts['u.concealed']}</p> : answer['content'] === undefined
         ? <Code value={change['payload'] ?? null} label={texts['u.payload']} />
         : Array.isArray(parts) ? <PartsView parts={parts} /> : <Differences now={at(answer, 'content.current')} after={at(answer, 'content.wanted')} caption={texts['u.contentShown']} />}
     </div>

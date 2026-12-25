@@ -122,4 +122,18 @@ export function aboutOf(action: Action, context: Context, columns: readonly Colu
 }
 
 /** Whether a dialog may go. A request that is under way may bring something that is shown only once, and so may what is shown now. */
+/** What a screen shows and remembers. A new round reads its blocks again. */
+export interface Shown {
+  readonly round: number;
+  readonly last: Json | undefined;
+}
+
+/** After a dialog was closed. `sent`: something was asked for that writes. Refused or not, what the screen shows may not be what is there. */
+export function afterDialog(now: Shown, action: Action, answer: Json | undefined, sent: boolean): Shown {
+  if (action.method === 'GET' || (answer === undefined && !sent)) return now;
+  // The digest of a file that was checked is asked for by what comes next. A secret is never kept.
+  const kept = typeof answer === 'object' && answer !== null && 'digest' in answer ? { digest: answer['digest'] as Json } : now.last;
+  return { round: now.round + 1, last: kept };
+}
+
 export const mayClose = (stage: 'preparing' | 'busy' | 'asking' | 'answered' | 'stuck', action: Action, meant: boolean): boolean => stage !== 'busy' && (stage !== 'answered' || action.answer !== 'secret' || meant);

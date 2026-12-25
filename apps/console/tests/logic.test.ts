@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { accessOf, endpointsOf, isReadOnly, screensFor } from '../src/allowed.js';
 import { ApiError, createApi } from '../src/api.js';
 import type { Action, Json, Row } from '../src/definition.js';
-import { contextOf, mayClose, requestOf, startsOf, stepOf } from '../src/form.js';
+import { afterDialog, contextOf, mayClose, requestOf, startsOf, stepOf } from '../src/form.js';
 import { SCREENS } from '../src/screens/index.js';
 import { ar } from '../src/texts/ar.js';
 import { en } from '../src/texts/en.js';
@@ -83,6 +83,16 @@ test('nothing is sent before what is named in the form was read, and a dialog th
   assert.deepEqual(stepOf(use, { changeId: 'c2' }, context, { path: '/changes/c2', answer: {} }), { at: 'send', path: '/grants/g/use', input: { changeId: 'c2' } });
   const issue: Action = { id: 'issue', method: 'POST', path: '/keys', title: 'a.issueKey', answer: 'secret' };
   assert.deepEqual((['busy', 'asking', 'answered'] as const).map((stage) => [mayClose(stage, issue, false), mayClose(stage, issue, true), mayClose(stage, use, false)]), [[false, false, false], [true, true, true], [false, true, true]]);
+});
+
+test('after anything that was sent the screen is read again, refused or not, so that a form is not sent over the same old version for ever', () => {
+  const change: Action = { id: 'change', method: 'PUT', path: '/roles', title: 'a.change' };
+  const now = { round: 3, last: undefined };
+  assert.equal(afterDialog(now, change, undefined, true).round, 4, 'refused, such as with 409');
+  assert.equal(afterDialog(now, change, { ok: true }, true).round, 4);
+  assert.deepEqual(afterDialog(now, change, undefined, false), now, 'nothing was sent');
+  assert.deepEqual(afterDialog(now, { ...change, method: 'GET' }, { id: 'x' }, true), now, 'it was only looked at');
+  assert.deepEqual(afterDialog(now, change, { digest: 'sha-256:x', secret: 's' }, true), { round: 4, last: { digest: 'sha-256:x' } });
 });
 
 test('a form that is about something that is there starts with all of it', () => {

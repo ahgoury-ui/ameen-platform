@@ -121,6 +121,19 @@ const actionAt = (screen: string, id: string, action: string): readonly [Block, 
   return [block, actionsOf(block).find((one) => one.id === action) as Action];
 };
 
+test('whoever decides is told when a change can no longer be carried out, and nobody is shown an empty request in place of one that is concealed', () => {
+  const [block, action] = actionAt('approvals', 'changes', 'decide');
+  const decide = (status: string, more: Row): string => show(<ActionForm {...still} action={action} columns={block.kind === 'list' ? block.columns : []} context={contextOf({ id: 'c' }, { change: { ...CHANGE.change, status }, content: { ...CHANGE.content, ...more } })} />);
+  assert.match(decide('pending', { outdated: true }), /role="alert">This can no longer be carried out/);
+  assert.match(decide('approved', { outdated: true }), /can no longer be carried out/);
+  for (const html of [decide('applied', { outdated: true }), decide('pending', {})]) assert.doesNotMatch(html, /can no longer be carried out/);
+  const look: Action = { id: 'look', method: 'GET', path: '/changes/:id', title: 'a.look', answer: 'show' };
+  const { subject: _subject, payload: _payload, ...rest } = CHANGE.change;
+  const html = show(<Answer action={look} answer={{ change: { ...rest, concealed: true } }} />);
+  assert.match(html, /your role may not read it/);
+  assert.ok(html.includes('alice') && !html.includes('null'));
+});
+
 test('wherever something is decided, all of what it is about is before the eyes of whoever decides', () => {
   for (const [screen, id, name, read, { row, first, checked }, seen] of DECISIONS) {
     const [block, action] = actionAt(screen, id, name);

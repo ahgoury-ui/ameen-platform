@@ -25,7 +25,7 @@ export interface HookModule {
   /** Makes the hooks from the pack's own tables (`data/*.json`), which were verified with the pack. Throws when a table is not usable. */
   create(tables: Readonly<Record<string, JsonValue>>): Readonly<Record<string, PackHook>>;
 }
-/** Hook modules by pack id. */
+/** Hook modules by pack id, or by `id@version` where several versions of a pack are loaded. */
 export type HookModules = Readonly<Record<string, HookModule>>;
 
 const NAME = /^[a-z][a-z0-9_-]{0,63}$/;
@@ -35,7 +35,7 @@ export const hookRef = (packId: string, name: string): string => `${packId}.${na
 
 export function createHooks(modules: HookModules, pack: { readonly id: string; readonly version: string }, tables: Readonly<Record<string, JsonValue>>): ReadonlyMap<string, PackHook> {
   const refuse = (detail: string, cause?: unknown): PlatformError => new PlatformError(ErrorCodes.VALIDATION_FAILED, `the hooks of ${pack.id}: ${detail}`, cause === undefined ? {} : { cause });
-  const module = Object.hasOwn(modules, pack.id) ? modules[pack.id] : undefined;
+  const module = [`${pack.id}@${pack.version}`, pack.id].map((key) => (Object.hasOwn(modules, key) ? modules[key] : undefined)).find((found) => found !== undefined);
   if (!module) return new Map();
   if (module.pack !== pack.id || module.version !== pack.version) throw refuse(`were written for ${module.pack} ${module.version}, and this is ${pack.id} ${pack.version}`);
   let made: Readonly<Record<string, PackHook>>;

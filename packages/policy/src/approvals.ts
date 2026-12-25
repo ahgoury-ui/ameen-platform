@@ -52,6 +52,8 @@ export interface AppliedChange {
   readonly subject: string;
   readonly payload: JsonObject;
   readonly appliedBy: ActorRef;
+  /** The person who applies it, for a kind whose change is made through interfaces that ask for the permission of whoever calls. */
+  readonly by: Principal;
 }
 
 /** A kind of change that needs a second person, and how it is carried out once approved. */
@@ -294,7 +296,7 @@ async function apply(context: Context, scope: TenantScope, id: string, input: { 
   const started = await record(deps, scope, 'approval.applying', by, `change:${id}`, facts);
   const applying = await settle(context, scope, { ...change, status: 'applying', appliedBy: by, applyingSince: iso(deps.clock.now()) }, version, by, started.sequence);
   try {
-    await kind.apply(scope, { id, subject: change.subject, payload: change.payload, appliedBy: by });
+    await kind.apply(scope, { id, subject: change.subject, payload: change.payload, appliedBy: by, by: input.by });
   } catch (error) {
     const failure = error instanceof PlatformError ? error.code : ErrorCodes.INTERNAL;
     await recordQuietly(deps, scope, 'approval.apply_failed', by, `change:${id}`, { ...facts, failure });

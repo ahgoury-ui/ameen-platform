@@ -70,8 +70,11 @@ async function look({ writer, crypto, hashAlgorithm, verify }: RecoveryDeps, tar
   const { accepted } = verified;
   const beyondRecovery = beyond(verified);
   const noted = result.findings.filter((finding: Finding) => !accepted.some(({ code, sequence }) => code === finding.code && sequence === finding.sequence)).map(({ code }) => code);
-  // Records added since to a ledger that is damaged further back do not make it another damage.
-  const about = { ledger: target.ledger, accepted, noted, refused: refused !== undefined, ...(lost.lostThrough === undefined ? {} : { ...lost, end: stored.last }) };
+  const end: Position = { sequence: stored.last, hash: verified.end ?? genesisDigest(crypto, hashAlgorithm, target.ledger) };
+  // Records added since to a ledger that is damaged further back do not make it another damage. Where the end itself
+  // is lost or not as it was seen, no finding names what is there now, so the end is named as it was looked at.
+  const atTheEnd = refused !== undefined || noted.length > 0 || lost.lostThrough !== undefined;
+  const about = { ledger: target.ledger, accepted, noted, refused: refused !== undefined, ...lost, ...(atTheEnd ? { end: { sequence: end.sequence, hash: end.hash } } : {}) };
   const damage: LedgerDamage = {
     damaged: refused !== undefined || !result.ok,
     verification: result,
@@ -80,7 +83,6 @@ async function look({ writer, crypto, hashAlgorithm, verify }: RecoveryDeps, tar
     state: crypto.hash('sha-256', canonicalJson(about)),
     ...(beyondRecovery === undefined ? {} : { beyondRecovery }),
   };
-  const end: Position = { sequence: stored.last, hash: verified.end ?? genesisDigest(crypto, hashAlgorithm, target.ledger) };
   return { damage, verified, end, accepted, noted };
 }
 

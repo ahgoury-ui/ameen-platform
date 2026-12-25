@@ -141,6 +141,28 @@ test('a recovery is refused with one person, on a healthy ledger, on other damag
   assert.equal(g.stream().last, 9);
 });
 
+test('a decision about a ledger whose end is lost or not as it was seen names that end: records without a signature that are rewritten meanwhile make it stale', async () => {
+  const forgeAfter = (f: Fixture, from: number, subject: string): void => {
+    const stream = f.stream();
+    const kept = recordsIn(f).slice(0, from);
+    const before = kept.at(-1) as LedgerRecord;
+    const forged = forgeChain(LEDGER, stream.events.slice(from).map(() => ({ body: { ...entry(1), subject } as never })), before);
+    stream.events = stream.events.map((event, n) => (n < from ? event : { ...event, data: forged[n - from] as unknown as JsonObject }));
+  };
+  for (const cut of [1, 0]) {
+    const f = await written();
+    // Records 7 to 9 came after the last checkpoint. The last may be gone; what is left of them is changed.
+    f.stream().events.splice(9 - cut);
+    f.stream().last = 9 - cut;
+    if (cut === 0) forgeAfter(f, 6, 'forged once');
+    const { damaged, state } = await f.ledger.damage(f.shop);
+    assert.equal(damaged, true);
+    forgeAfter(f, 6, 'forged after the decision');
+    await rejectsWith(() => f.ledger.recover(f.shop, { ...decided, state }), ErrorCodes.CONFLICT);
+    await recover(f);
+  }
+});
+
 test('records added to a ledger damaged further back do not make the decision stale', async () => {
   const f = await written();
   alter(f, 3);

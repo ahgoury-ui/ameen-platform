@@ -75,7 +75,7 @@ API keys, customers, services and agents are refused. Lists take `limit` (at mos
 2. Someone else looks at it under "Approvals", which shows every value that would change beside what is there now, with how many go and how many come, and approves or rejects it. A change names what it was asked for: the version it replaces, and at the platform the very tenant, so that it is not carried out on a later one with the same id.
 3. It is applied, once, and only if what it replaces is still in force. Otherwise it fails and is asked for again. The console says so beforehand where who signs in, a host name or a tenant is no longer what it was asked for.
 
-Whoever may open a change sees what it is about only if they can read the thing itself. Who may read rules sees a change of rules, who may read sign-in and hosts a change of those; the others see that there is one, its kind, who asked, why, and what became of it. The same holds for each part of a bundle. Whoever may approve a kind can always see it. In a bundle, a change of agents is approved by somebody with `identity.manage`.
+Whoever may open a change sees what it is about only if they can read the thing itself. Who may read rules sees a change of rules, who may read sign-in and hosts a change of those; the others see that there is one, its kind, who asked, why, and what became of it. The audit trail names the subject of a change, so whoever reads it (`audit.read`) also sees the host name a change was about. The same holds for each part of a bundle. Whoever may approve a kind can always see it. In a bundle, a change of agents is approved by somebody with `identity.manage`.
 
 Which changes need two people, and why: decision [0061](../decisions/0061-which-changes-need-a-second-person.md).
 

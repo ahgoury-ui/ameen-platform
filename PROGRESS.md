@@ -23,7 +23,7 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 
 | WP | Title | Builder | Reviewer | Status | Date |
 |---|---|---|---|---|---|
-| WP10 | Control plane and console | Opus | Fable | not started | |
+| WP10 | Control plane and console | Opus | Fable (console and store: Sonnet) | done | 2026-12-25 |
 | WP11 | Connect your own systems | Opus | Fable | not started | |
 | WP12 | Knowledge | Opus | Fable | not started | |
 | WP13 | Evaluations and model upgrade pipeline | Opus | Fable | not started | |
@@ -57,12 +57,26 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 3. **Delete `D:\ameen-wp00-tmp`** when no build session is running (npm cache, temp files and review fixtures; nothing depends on it).
 4. **Before production: one live exchange with each model provider family and each secret store you will use** (OpenAI-compatible, Azure, Anthropic, Google; Azure Key Vault, AWS Secrets Manager, Google Secret Manager, Vault). No fixture in WP05 was recorded from a real service; only plain non-streaming chat for OpenAI-compatible and Azure follows the old repository's working code. This needs accounts and keys, which only the owner has.
 5. **Decide whether SQL Server and Excel connectors need a real driver.** WP06 ships them with injected clients only, because a driver (`tedious` or `mssql`) and a parser (`exceljs`) are outside the allowed dependency list. REST, PostgreSQL and CSV work without this. Nothing in Milestone A depends on it.
-6. **Have the demo texts reviewed before showing them to a customer:** the Arabic texts of the three packs by a native speaker, and the bank pack's Sharia guidance by a scholar. They are invented demo content with disclaimers; nobody qualified has read them.
+6. **Have the demo texts reviewed before showing them to a customer:** the Arabic texts of the three packs and of the console by a native speaker, and the bank pack's Sharia guidance by a scholar. They are invented demo content with disclaimers; nobody qualified has read them.
 7. **Try the agent with a real model before any customer sees it.** Every evaluation so far ran offline: routing is decided by pack rules and a keyword stub, and no real model classified or worded anything. On the reviewer's own paraphrases the rules placed bank 15 of 40, and Arabic 1 of 10. This needs a provider account and key (see action 4), then the sets and paraphrases run with it (WP13 builds the pipeline).
 
 Done: container runtime installed (Podman, 2026-12-24); GitHub repository created and `main` pushed, verify workflow green (2026-12-23).
 
 ## Log
+
+### WP10 — Control plane and console — done 2026-12-25
+
+- **Built:** `packages/control-plane`: the admin API from one table of routes, which also drives its description, the console and the role tests; changes that two people make, for 15 kinds; a tenant's configuration as a signed bundle with export, compare, import, rollback, erase and restore. `packages/server`: staff sign-in (authorization code with PKCE, cookie, protection against cross-site requests, strict content policy), host names proven in the DNS, and a caretaker that alerts on writes nobody knows the end of and on late data requests and schedules retention. `apps/console`: React, for staff, auditors and operators, English and Arabic. Demo staff for every role. Guide: `docs/guides/control-plane.md`.
+- **Handed-forward items:** all done, except that an issuer's name has no proof of ownership (0058; it gains no access, and the operator can take the name away).
+- **Left out:** complaints (no register exists, only pack actions) and guardrail settings (built in, nothing to set). Both are in the plan's list; the plan also says that sections exist only where a runtime does, and the reviewer agreed.
+- **Lower packages changed:** kernel, store (listing and erasing a tenant, migration `0002_erasures`), trust (signed recovery), identity, policy, packs (several versions at once), action gateway, model gateway, agent runtime. The second person on a held action now needs `actions.confirm`, not `conversations.handle`.
+- **Decisions:** 0056 to 0065. New packages for the console only: `react`, `react-dom`, `vite`, with types and the React plugin (0064).
+- **Review:** three rounds. Fable for the security core, Sonnet for console, store, packs and tests, split to spare the Fable quota (a deviation from Part 4 for that half). Round 1: 20 items, among them a disabled person enabled again by an unchanged form, approvals that did not show the whole change, an approval used for a later tenant with the same id, and a copied token that worked after sign-out. Round 2: nothing blocking, 10 smaller items, one of them a leak opened by a fix. Round 3: Fable, fit to merge. All fixed or recorded.
+- **Verify at `af2c820`:** lead, offline: 2323 tests, 2314 pass, 0 fail, 9 skipped; `npm run e2e`: four demo tenants, and a change made by two people in the console. Builder: PostgreSQL 214 of 214. The run on GitHub is noted below when it is in.
+- **Not verified:** no real identity provider and no real DNS zone; no screen reader or accessibility audit; the Arabic of the console was read by no native speaker (owner action 6).
+- **Known limits:** an import is not one transaction: cut off, it is completed or undone by one more approved step (tried at each of its 57 writes). Platform changes need two owners, so an operator with one can make none. Roles are changed by one person. No endpoint takes an API key yet. Nodes that disagree about damage to a ledger need a restart (guide). A narrow gap when a ledger begins again (0060). A request body far over the limit may end in a closed connection instead of a 413. A tenant is erased only when every node runs this version. `npm install` drops `pg` from the lock file; `tools/tests/lock-file.test.ts` catches it.
+- **Found on the way, before WP10:** two tests depended on chance and failed one run on GitHub (`80a6dff`); both made dependable in `9995fe8`.
+- **Handed forward:** WP11: the onboarding wizard, OpenAPI import, the `mcp` executor and `resultSchema`, renaming inside list items. WP14: a browser test of the console beside that of the widget; release signing key.
 
 ### WP09 — Server, web channel, widget — done 2026-12-25
 

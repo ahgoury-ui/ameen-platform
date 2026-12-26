@@ -3,7 +3,7 @@ import test from 'node:test';
 import type { Extracted } from '../src/extract/blocks.js';
 import { extractFile } from '../src/reading/read.js';
 import { passagesOf } from '../src/chunk.js';
-import { place, pptx, shape, slideTable } from './make-office.js';
+import { NS, place, pptx, relations, shape, slideTable } from './make-office.js';
 import { reasonIs } from './reason.js';
 
 const read = async (...given: Parameters<typeof pptx>): Promise<Extracted> => extractFile(pptx(...given), 'pptx', 300_000);
@@ -38,7 +38,7 @@ for (const [what, slide] of Object.entries(HIDDEN)) {
 
 test('what may be hidden is taken, and an approver is told', async () => {
   const picture = `<p:pic><p:nvPicPr><p:cNvPr id="3" name="p"/></p:nvPicPr><p:spPr>${place([0, 0, 10, 7.5])}</p:spPr></p:pic>`;
-  const { blocks, unreadStyles, pictures } = await read([{ shapes: shape({ text: 'under a picture', box: [1, 1, 3, 1] }) + picture + shape({ text: 'white', look: '<a:solidFill><a:schemeClr val="bg1"/></a:solidFill>' }) }]);
+  const { blocks, unreadStyles, pictures } = await read([{ shapes: shape({ text: 'under a picture', box: [1, 1, 3, 1] }) + picture + shape({ text: 'white', box: [1, 3, 3, 1], look: '<a:solidFill><a:schemeClr val="bg1"/></a:solidFill>' }) }]);
   assert.deepEqual([blocks.map(({ text }) => text), unreadStyles, pictures], [['under a picture', 'white'], 2, 1]);
 });
 
@@ -60,4 +60,46 @@ test('merged cells of a table on a slide', async () => {
 
 test('a slide show that names slides it does not hold is refused', async () => {
   await assert.rejects(async () => read([{ shapes: shape({ text: 'x' }) }], [{ name: 'ppt/_rels/presentation.xml.rels', content: '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"/>' }]), reasonIs('malformed'));
+});
+
+const told = async (shapes: string, more: Parameters<typeof pptx>[1] = []): Promise<readonly [string[], number]> => (({ blocks, unreadStyles }) => [blocks.map(({ text }) => text), unreadStyles] as const)(await read([{ shapes }], more));
+const at = (text: string, x: number, y: number, width = 3, height = 0.5): string => shape({ text, box: [x, y, width, height] });
+
+test('boxes are read from above to below and from the side the writing begins on, whatever order the file has them in', async () => {
+  const stack = ['Classic card', 'Annual fee 100 riyals.', 'Gold card', 'Annual fee 500 riyals.'];
+  assert.deepEqual(await told(at('Classic card', 1, 1) + at('Gold card', 1, 3) + at('Annual fee 500 riyals.', 1, 3.6) + at('Annual fee 100 riyals.', 1, 1.6)), [stack, 0]);
+  assert.deepEqual(await told(at('100 SAR', 5, 1) + at('Annual fee', 1, 1)), [['Annual fee', '100 SAR'], 0]);
+  assert.deepEqual(await told(at('١٠٠ ريال', 1, 1) + at('الرسوم السنوية', 5, 1)), [['الرسوم السنوية', '١٠٠ ريال'], 0]);
+});
+
+test('boxes in rows and in columns at once are told of, because nobody can say which belong together', async () => {
+  // Two cards side by side, each with its fee below it.
+  assert.deepEqual(await told(at('Classic', 1, 1) + at('Gold', 6, 1) + at('100 SAR', 1, 1.6) + at('500 SAR', 6, 1.6)), [['Classic', '100 SAR', 'Gold', '500 SAR'], 1]);
+  assert.deepEqual((await told(at('One', 1, 1) + at('Two', 2, 1.2)))[1], 1);
+  // What is a group belongs together.
+  const group = (x: number, inside: string): string => `<p:grpSp><p:nvGrpSpPr><p:cNvPr id="1" name="g"/></p:nvGrpSpPr><p:grpSpPr>${place([x, 1, 3, 2]).replace('</a:xfrm>', `<a:chOff x="${x * 914_400}" y="914400"/><a:chExt cx="${3 * 914_400}" cy="${2 * 914_400}"/></a:xfrm>`)}</p:grpSpPr>${inside}</p:grpSp>`;
+  assert.deepEqual(await told(group(6, at('500 SAR', 6, 1.6) + at('Gold', 6, 1)) + group(1, at('Classic', 1, 1) + at('100 SAR', 1, 1.6))), [['Classic', '100 SAR', 'Gold', '500 SAR'], 0]);
+});
+
+test('a box that takes its place from the layout is read where the layout has it, and words of the layout are counted', async () => {
+  const layout = (inside: string): Parameters<typeof pptx>[1] => [
+    { name: 'ppt/slides/_rels/slide1.xml.rels', content: relations([['rId1', 'slideLayout', '../slideLayouts/slideLayout1.xml']]) },
+    { name: 'ppt/slideLayouts/slideLayout1.xml', content: `<p:sldLayout ${NS}><p:cSld><p:spTree>${inside}</p:spTree></p:cSld></p:sldLayout>` },
+  ];
+  const shapes = at('Below.', 1, 5) + shape({ text: ['Blue', 'Green'], bullets: true });
+  const holder = shape({ text: 'Click here', bullets: true, box: [1, 2, 8, 2] });
+  assert.deepEqual(await told(shapes, layout(holder)), [['Blue', 'Green', 'Below.'], 0]);
+  assert.equal((await read([{ shapes }], layout(holder + shape({ text: 'Only until June' })))).pictures, 1);
+  assert.equal((await told(shapes))[1], 1);
+});
+
+test('letters on a slide that are struck through, or above their line', async () => {
+  const { blocks, hiddenParts, unreadStyles } = await read([{ shapes: shape({ text: '500 SAR', look: 'strike="sngStrike"' }).replace('</a:p>', '<a:r><a:rPr/><a:t>800 SAR for 10</a:t></a:r><a:r><a:rPr baseline="30000"/><a:t>2</a:t></a:r></a:p>') }]);
+  assert.deepEqual([blocks.map(({ text }) => text), hiddenParts, unreadStyles], [['800 SAR for 10 ²'], 1, 1]);
+});
+
+test('names of a table on a slide that hold figures like those below them are no names', async () => {
+  assert.deepEqual(await told(slideTable([['Suite', '2000 SAR'], ['Double', '900 SAR']])), [['Suite; 2000 SAR', 'Double; 900 SAR'], 1]);
+  const covered = '<a:tc hMerge="1"><a:txBody><a:p><a:r><a:t>SECRET</a:t></a:r></a:p></a:txBody></a:tc>';
+  assert.equal((await read([{ shapes: slideTable([['Room', 'Day', 'Price'], ['Sea', '<a:tc gridSpan="2"><a:txBody><a:p><a:r><a:t>any</a:t></a:r></a:p></a:txBody></a:tc>', covered]]) }])).hiddenParts, 1);
 });

@@ -2,14 +2,11 @@
 import type { Collector } from '../../extract/blocks.js';
 import { refused } from '../../reading/refused.js';
 import { isOn, unshaped } from '../packed/package.js';
+import { withRaised, type Stand } from '../../text/raised.js';
+import { leaning } from '../pdf/logical.js';
+import { Order, around, type Box, type Placed } from './order.js';
 import { Grid, TINY, isColour, sight, spanOf, type Attributes, type Handler } from '../packed/seen.js';
 
-export interface Box {
-  readonly left: number;
-  readonly top: number;
-  readonly right: number;
-  readonly bottom: number;
-}
 interface Line {
   text: string;
   depth: number;
@@ -26,6 +23,8 @@ interface Table {
 interface Shape {
   hidden: boolean;
   kind: string;
+  /** Which box of its layout it is. */
+  index: string;
   box: Box | undefined;
   fill: string | undefined;
   readonly lines: Line[];
@@ -38,7 +37,9 @@ interface Group {
   move(box: Box): Box;
   outer: number[];
   inner: number[];
+  readonly holds: (Shape | Group)[];
 }
+const isShape = (one: Shape | Group): one is Shape => 'lines' in one;
 
 /** On one slide. Each is held against all that lie over it. */
 const MOST_SHAPES = 5000;
@@ -49,17 +50,19 @@ const covers = (over: Box, under: Box): boolean => over.left <= under.left && ov
 
 export class Slide implements Handler {
   readonly #shapes: Shape[] = [];
+  /** The same, as they stand in groups. */
+  readonly #tree: (Shape | Group)[] = [];
   readonly #groups: Group[] = [];
   #shape: Shape | undefined;
   #line: Line | undefined;
   /** Names of the elements that are open. */
   readonly #path: string[] = [];
   #numbers: number[] = [];
-  #look: { points?: number; colour?: string } = {};
+  #look: { points?: number; colour?: string; struck?: boolean; stand?: Stand } = {};
   #skipping = 0;
   #ground: string | undefined;
 
-  constructor(private readonly into: Collector, private readonly size: Box) {}
+  constructor(private readonly into: Collector, private readonly size: Box, private readonly usual: (type: string, index: string) => Box | undefined = () => undefined) {}
 
   open(name: string, given: Attributes): void {
     if (this.#skipping > 0) {
@@ -75,7 +78,7 @@ export class Slide implements Handler {
     const above = this.#path.at(-1) ?? '';
     this.#path.push(name);
     if (name === 'p:grpSp') this.#openGroup();
-    else if (SHAPES.has(name)) this.#shape = { hidden: this.#groups.at(-1)?.hidden ?? false, kind: '', box: undefined, fill: undefined, lines: [], table: undefined, picture: name === 'p:pic' };
+    else if (SHAPES.has(name)) this.#shape = { hidden: this.#groups.at(-1)?.hidden ?? false, kind: '', index: '', box: undefined, fill: undefined, lines: [], table: undefined, picture: name === 'p:pic' };
     else if (name === 'p:cNvPr') this.#named(given, above);
     else if (name === 'a:off' || name === 'a:ext' || name === 'a:chOff' || name === 'a:chExt') this.#numbers.push(Number(given.get(name.endsWith('ff') ? 'x' : 'cx')), Number(given.get(name.endsWith('ff') ? 'y' : 'cy')));
     else if (name === 'a:srgbClr' || name === 'a:schemeClr') this.#coloured(given.get('val') ?? '', name === 'a:schemeClr', above);
@@ -92,7 +95,10 @@ export class Slide implements Handler {
     if (name === 'p:grpSp') this.#groups.pop();
     else if (name === 'a:xfrm' || name === 'p:xfrm') this.#placed();
     else if (SHAPES.has(name)) {
-      if (this.#shape) this.#shapes.push(this.#shape);
+      if (this.#shape) {
+        this.#shapes.push(this.#shape);
+        (this.#groups.at(-1)?.holds ?? this.#tree).push(this.#shape);
+      }
       if (this.#shapes.length > MOST_SHAPES) throw refused('too_large');
       this.#shape = undefined;
     } else if (name === 'a:p') this.#line = undefined;
@@ -110,7 +116,7 @@ export class Slide implements Handler {
   #openGroup(): void {
     const outer = this.#groups.at(-1);
     const group: Group = {
-      hidden: outer?.hidden ?? false, outer: [], inner: [],
+      hidden: outer?.hidden ?? false, outer: [], inner: [], holds: [],
       move(box) {
         const [x = 0, y = 0, width = 0, height = 0] = group.outer;
         const [fromX = x, fromY = y, fromWidth = width, fromHeight = height] = group.inner;
@@ -119,6 +125,7 @@ export class Slide implements Handler {
         return outer ? outer.move(moved) : moved;
       },
     };
+    (outer?.holds ?? this.#tree).push(group);
     this.#groups.push(group);
   }
 
@@ -151,13 +158,13 @@ export class Slide implements Handler {
 
   #inShape(name: string, given: Attributes, shape: Shape): void {
     const { table } = shape;
-    if (name === 'p:ph') shape.kind = given.get('type') ?? 'body';
+    if (name === 'p:ph') [shape.kind, shape.index] = [given.get('type') ?? 'body', given.get('idx') ?? ''];
     else if (name === 'a:p') shape.lines.push((this.#line = { text: '', depth: 0, marked: undefined }));
     else if (name === 'a:pPr' && this.#line) this.#line.depth = Math.min(8, Math.max(0, Number(given.get('lvl') ?? 0) || 0));
     else if ((name === 'a:buChar' || name === 'a:buAutoNum' || name === 'a:buBlip') && this.#line) this.#line.marked = true;
     else if (name === 'a:buNone' && this.#line) this.#line.marked = false;
     else if (name === 'a:r' || name === 'a:fld') this.#look = {};
-    else if (name === 'a:rPr' && given.has('sz')) this.#look.points = Number(given.get('sz')) / 100;
+    else if (name === 'a:rPr') this.#lookOf(given);
     else if (name === 'a:br') this.#write(' ');
     else if (name === 'a:tbl') shape.table = { grid: new Grid(), firstNames: false, rows: 0, cells: 0, cell: undefined };
     else if (name === 'a:graphicData' && !/\/table$/.test(given.get('uri') ?? '/table')) shape.picture = true;
@@ -172,12 +179,21 @@ export class Slide implements Handler {
     }
   }
 
+  #lookOf(given: Attributes): void {
+    if (given.has('sz')) this.#look.points = Number(given.get('sz')) / 100;
+    if ((given.get('strike') ?? 'noStrike') !== 'noStrike') this.#look.struck = true;
+    const lift = Number.parseFloat(given.get('baseline') ?? '0');
+    if (lift !== 0 && Number.isFinite(lift)) this.#look.stand = lift > 0 ? 'up' : 'down';
+  }
+
   #endCell(): void {
     const { table, lines = [] } = this.#shape ?? {};
     if (!table?.cell) return;
     const { span, goesOn, merged } = table.cell;
     // What a cell over several columns covers is there as cells of its own, without text.
-    if (!merged) table.grid.cell(lines.map(({ text }) => text.trim()).filter((text) => text !== '').join(' '), span, goesOn);
+    const text = lines.map((line) => line.text.trim()).filter((one) => one !== '').join(' ');
+    if (!merged) table.grid.cell(text, span, goesOn);
+    else if (text !== '') this.into.hiddenParts += 1;
     lines.length = 0;
     table.cell = undefined;
   }
@@ -185,15 +201,15 @@ export class Slide implements Handler {
   #write(raw: string): void {
     if (!this.#line || !this.#shape) return;
     if (raw.trim() !== '') {
-      const { points, colour } = this.#look;
+      const { points, colour, struck } = this.#look;
       const seen = sight(colour, this.#shape.table ? '?' : (this.#shape.fill ?? this.#ground));
-      if (seen === 'hidden' || (points !== undefined && points < TINY)) {
+      if (seen === 'hidden' || struck || (points !== undefined && points < TINY)) {
         this.into.hiddenParts += 1;
         return;
       }
       if (seen === 'doubt') this.into.unreadStyles += 1;
     }
-    this.#line.text += unshaped(raw);
+    this.#line.text = withRaised(this.#line.text, unshaped(raw), this.#look.stand);
   }
 
   /** Whether a shape is seen where it stands, with what lies over it. */
@@ -209,7 +225,23 @@ export class Slide implements Handler {
     return true;
   }
 
+  /** The shapes that say something, in the order they are read. */
+  #ordered(said: ReadonlySet<Shape>): Shape[] {
+    const placed = (one: Shape | Group): Placed<Shape>[] => {
+      if (isShape(one)) return said.has(one) ? [{ box: one.box, holds: one }] : [];
+      const holds = one.holds.flatMap(placed);
+      const boxes = holds.map(({ box }) => box).filter((box) => box !== undefined);
+      return holds.length === 0 ? [] : [{ box: boxes.length < holds.length ? undefined : around(boxes), holds }];
+    };
+    const text = [...said].flatMap(({ lines, table }) => [...lines.map((line) => line.text), table?.grid.flat() ?? '']).join('');
+    const order = new Order<Shape>(leaning(text) > 0, (holds): holds is Shape => !Array.isArray(holds));
+    const shapes = order.of(this.#tree.flatMap(placed));
+    if (order.doubt) this.into.unreadStyles += 1;
+    return shapes;
+  }
+
   write(): void {
+    for (const shape of this.#shapes) if (shape.kind !== '') shape.box ??= this.usual(shape.kind === 'body' ? '' : shape.kind, shape.index);
     const said = this.#shapes.map((shape, index) => ({ shape, index })).filter(({ shape }) => shape.table || shape.lines.some(({ text }) => text.trim() !== '')).filter(({ shape, index }) => {
       const seen = this.#isSeen(shape, index);
       if (!seen) this.into.hiddenParts += 1;
@@ -217,7 +249,7 @@ export class Slide implements Handler {
     }).map(({ shape }) => shape).filter(({ kind }) => kind !== 'sldNum');
     this.into.pictures += this.#shapes.filter(({ picture, hidden }) => picture && !hidden).length;
     const isTitle = ({ kind }: Shape): boolean => kind === 'title' || kind === 'ctrTitle';
-    for (const shape of [...said.filter(isTitle), ...said.filter((one) => !isTitle(one))]) this.#say(shape, isTitle(shape));
+    for (const shape of [...said.filter(isTitle), ...this.#ordered(new Set(said.filter((one) => !isTitle(one))))]) this.#say(shape, isTitle(shape));
   }
 
   #say({ kind, lines, table }: Shape, title: boolean): void {

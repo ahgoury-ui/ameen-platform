@@ -1,8 +1,10 @@
 /** Goes over the text of a Word file: its paragraphs, lists and tables, and what of them a reader does not see. */
 import type { Collector } from '../../extract/blocks.js';
+import { withRaised } from '../../text/raised.js';
 import { isOn, unshaped } from '../packed/package.js';
 import { Grid, ONLY_PAGE, sight, spanOf, type Attributes, type Handler } from '../packed/seen.js';
-import { isTiny, levelOf, lookOf, type Look, type Numbers, type Styles } from './styles.js';
+import type { Numbers } from './numbers.js';
+import { isTiny, levelOf, lookOf, type Look, type Styles } from './styles.js';
 
 /** What a page does not show, whatever is in it: orders to Word, and what was deleted. */
 const UNSHOWN = new Set(['w:delText', 'w:delInstrText', 'w:fldData', 'w:rt', 'w:sectPrChange', 'w:pPrChange', 'w:rPrChange', 'w:tblPrChange', 'w:tcPrChange', 'w:trPrChange', 'w:tblGridChange', 'w:tblPrExChange', 'w:numberingChange', 'w:docPartPr', 'w:placeholder']);
@@ -19,6 +21,8 @@ interface Paragraph {
   depth: number | undefined;
   /** What it says of the look of its letters, for all of them. */
   ground: string | undefined;
+  /** The sign that ends it is hidden or deleted, and with it its number. */
+  gone: boolean;
 }
 
 interface Table {
@@ -26,8 +30,19 @@ interface Table {
   /** Whether its style may colour its cells, which then are of a colour that is not known. */
   coloured: boolean;
   cell: { readonly parts: string[]; span: number; goesOn: boolean; ground: string | undefined } | undefined;
-  row: { names: boolean; before: number; hidden: boolean; deleted: boolean; cells: number };
+  row: Row;
 }
+interface Row {
+  names: boolean;
+  before: number;
+  hidden: boolean;
+  deleted: boolean;
+  cells: number;
+  /** Letters of it that are bold, and others. */
+  bold: boolean;
+  plain: boolean;
+}
+const newRow = (): Row => ({ names: false, before: 0, hidden: false, deleted: false, cells: 0, bold: false, plain: false });
 
 export interface Around {
   readonly styles: Styles;
@@ -117,16 +132,17 @@ export class Body implements Handler {
     const table = this.#tables.at(-1);
     const ground = look.ground ?? this.#paragraph.ground ?? table?.cell?.ground ?? (table?.coloured || this.#outer.length > 0 ? '?' : (page ?? 'FFFFFF'));
     const seen = sight(look.colour, ground);
-    if (look.hidden || isTiny(look) || seen === 'hidden') {
+    if (look.hidden || look.struck || isTiny(look) || seen === 'hidden') {
       this.into.hiddenParts += 1;
       return;
     }
     if (seen === 'doubt') this.into.unreadStyles += 1;
-    this.#paragraph.text += unshaped(raw);
+    this.#paragraph.text = withRaised(this.#paragraph.text, unshaped(raw), look.stand);
+    if (table) table.row[look.bold ? 'bold' : 'plain'] = true;
   }
 
   #element(name: string, given: Attributes): void {
-    if (name === 'w:p') this.#paragraph = { text: '', numbersPage: false, style: undefined, level: undefined, list: undefined, depth: undefined, ground: undefined };
+    if (name === 'w:p') this.#paragraph = { text: '', numbersPage: false, style: undefined, level: undefined, list: undefined, depth: undefined, ground: undefined, gone: false };
     else if (name === 'w:r') [this.#look, this.#runStyle] = [{}, undefined];
     else if (name === 'w:t') this.#inText = true;
     else if (name === 'w:instrText') this.#inOrder = true;
@@ -148,10 +164,10 @@ export class Body implements Handler {
       this.#paragraph = undefined;
     } else if (name === 'w:tbl') {
       // What stands in a table within a cell is said in the cell.
-      this.#tables.push({ grid: new Grid(), coloured: false, cell: undefined, row: { names: false, before: 0, hidden: false, deleted: false, cells: 0 } });
+      this.#tables.push({ grid: new Grid(), coloured: false, cell: undefined, row: newRow() });
     } else if (name === 'w:tr') {
       const table = this.#tables.at(-1);
-      if (table) table.row = { names: false, before: 0, hidden: false, deleted: false, cells: 0 };
+      if (table) table.row = newRow();
     } else if (name === 'w:tc') {
       const table = this.#tables.at(-1);
       if (table) table.cell = { parts: [], span: 1, goesOn: false, ground: undefined };
@@ -183,7 +199,10 @@ export class Body implements Handler {
     const table = this.#tables.at(-1);
     if (this.#properties.includes('w:rPr')) {
       // Within `pPr` it is the look of the sign that ends the paragraph, which nobody sees.
-      if (of !== 'w:rPr') return;
+      if (of !== 'w:rPr') {
+        if (this.#paragraph && (DELETED.has(name) || lookOf(name, given).hidden)) this.#paragraph.gone = true;
+        return;
+      }
       if (name === 'w:rStyle') this.#runStyle = value;
       else this.#look = { ...this.#look, ...lookOf(name, given) };
     } else if (of === 'w:pPr' && this.#paragraph) {
@@ -212,8 +231,12 @@ export class Body implements Handler {
     if (!paragraph) return;
     const style = this.around.styles.get(paragraph.style ?? this.around.styles.usual);
     const [list, level] = [paragraph.list ?? style.list ?? '0', paragraph.level ?? style.level];
-    const depth = Math.min(8, Math.max(0, paragraph.depth ?? style.depth ?? 0));
-    const mark = list === '0' || paragraph.text.trim() === '' ? undefined : this.around.numbers.next(list, depth);
+    const { numbers } = this.around;
+    const depth = Math.min(8, Math.max(0, paragraph.depth ?? style.depth ?? numbers.depthOf(list, paragraph.style) ?? 0));
+    const empty = paragraph.text.trim() === '';
+    // An empty paragraph has its number as well, unless it is not there for a reader.
+    const mark = list === '0' || (empty && paragraph.gone) ? undefined : numbers.next(list, depth);
+    if (empty) return;
     const text = `${mark === undefined || mark === '' ? '' : `${mark} `}${paragraph.text}`;
     if (this.#hiddenBox !== undefined && this.#outer.length > this.#hiddenBox) return;
     if (paragraph.numbersPage && ONLY_PAGE.test(text)) return;
@@ -224,13 +247,13 @@ export class Body implements Handler {
       return;
     }
     if (level) this.into.add(text, level);
-    else if (mark !== undefined) this.into.item(text, depth);
+    else if (mark !== undefined) this.into.item(text, depth, list);
     else this.into.add(text);
     if (this.#outer.length === 0) this.#endNotes();
   }
 
   #endNotes(): void {
-    for (const note of this.#notes.splice(0)) this.into.add(note);
+    for (const note of this.#notes.splice(0)) this.into.aside(note);
   }
 
   #endCell(): void {
@@ -239,7 +262,9 @@ export class Body implements Handler {
     const { parts, span, goesOn } = table.cell;
     if (table.row.cells === 0) table.grid.row(table.row.before);
     table.row.cells += 1;
-    table.grid.cell(parts.join(' '), span, goesOn);
+    // A note holds for its cell. One of a name stands below the table: it would else be said with every row.
+    const notes = table.grid.rows > 1 ? this.#notes.splice(0).map((note) => `(${note.trim()})`) : [];
+    table.grid.cell([...parts, ...notes].join(' '), span, goesOn);
     table.cell = undefined;
   }
 
@@ -251,7 +276,7 @@ export class Body implements Handler {
       table.grid.drop();
       return;
     }
-    table.grid.ended({ names: table.row.names, whole: table.row.cells === 1 });
+    table.grid.ended({ names: table.row.names, looks: table.row.bold && !table.row.plain, whole: table.row.cells === 1 });
   }
 
   #endTable(): void {

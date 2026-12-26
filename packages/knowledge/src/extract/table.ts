@@ -33,17 +33,20 @@ const isWhole = ({ cells, whole }: Row): boolean => whole === true || cells.leng
 const startOf = ({ from }: Row, column: number): number => from?.[column] ?? column;
 const goesOver = (row: Row): boolean => !isWhole(row) && row.cells.some((_, column) => startOf(row, column) !== column);
 
-/** A name may hold a year: "Fee 2026" over figures. "2000 SAR" over "900 SAR" is a figure like those. */
-function yearNames(cells: readonly string[], below: readonly Row[], looks: boolean): boolean {
+/** Whether names that hold figures are names all the same: "Fee 2026" over figures is. "2000 SAR" over "900 SAR" is a figure like those. */
+function namesWithFigures(cells: readonly string[], below: readonly Row[], looks: boolean): 'yes' | 'maybe' | 'no' {
   const years = cells.filter((cell) => hasFigure(cell) && cell.replace(YEAR, '').trim() === '').map((cell) => Number(cell.trim().replace(/[٠-٩]/g, (sign) => String(sign.charCodeAt(0) - 0x660))));
-  if (years.length > 0 && !(looks && years.length > 1 && years.every((year, index) => index === 0 || Math.abs(year - (years[index - 1] as number)) === 1))) return false;
+  if (years.length > 0 && !(looks && years.length > 1 && years.every((year, index) => index === 0 || Math.abs(year - (years[index - 1] as number)) === 1))) return 'no';
   const shape = (cell: string): string => cell.replace(/\p{N}+(?:[.,]\p{N}+)*/gu, '#').trim();
-  return cells.every((cell, column) => {
-    if (!hasFigure(cell)) return true;
+  const found = cells.map((cell, column) => {
+    if (!hasFigure(cell)) return 'yes';
     const rest = cell.replace(YEAR, '');
-    if (hasFigure(rest)) return false;
-    return rest.trim() === '' || !below.some((row) => !isBlank(row.cells[column]) && shape(row.cells[column] as string) === shape(cell));
+    if (rest.trim() === '') return 'yes';
+    if (!/\p{L}/u.test(rest) || below.some((row) => !isBlank(row.cells[column]) && shape(row.cells[column] as string) === shape(cell))) return 'no';
+    // "Up to 5 kg" may name a column, where it looks like a name.
+    return hasFigure(rest) ? (looks ? 'maybe' : 'no') : 'yes';
   });
+  return found.includes('no') ? 'no' : found.includes('maybe') ? 'maybe' : 'yes';
 }
 
 interface Heads {
@@ -65,8 +68,9 @@ export function namesFirst(rows: readonly Row[], loose = false): Heads {
   if (!filled && !looks) return none;
   const below = rest.filter((row) => !isWhole(row));
   const figures = hasDigits(first.cells);
-  if (figures && !yearNames(first.cells, below, looks)) return { rows: 0, doubt: looks };
-  if (looks) return { rows: 1, doubt: false };
+  const named = figures ? namesWithFigures(first.cells, below, looks) : 'yes';
+  if (named === 'no') return { rows: 0, doubt: looks };
+  if (looks) return { rows: 1, doubt: named === 'maybe' };
   return next !== undefined && (loose ? hasDigits(next.cells) : below.every(({ cells }) => hasDigits(cells))) ? { rows: 1, doubt: true } : none;
 }
 
@@ -77,7 +81,7 @@ function headsOf(rows: readonly Row[], loose: boolean): Heads {
   if (over === 0) return namesFirst(rows, loose);
   const last = rows[over] as Row;
   // Below the names over several columns stand their own, or the first figures.
-  if (last.names || !hasDigits(last.cells) || yearNames(last.cells, rows.slice(over + 1), true)) return { rows: over + 1, doubt: false };
+  if (last.names || !hasDigits(last.cells) || namesWithFigures(last.cells, rows.slice(over + 1), true) === 'yes') return { rows: over + 1, doubt: false };
   return { rows: over, doubt: false };
 }
 

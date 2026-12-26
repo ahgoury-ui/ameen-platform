@@ -89,3 +89,52 @@ test('styles that rest on each other in a circle are refused', async () => {
 test('a file with nothing but a picture has no text', async () => {
   await assert.rejects(async () => read(para('<w:r><w:drawing/></w:r>')), reasonIs('no_text'));
 });
+
+const FEET = { name: 'word/footnotes.xml', content: `<w:footnotes ${NS}><w:footnote w:id="2">${para('Rivers are listed in the annex.')}</w:footnote><w:footnote w:id="3">${para(`${run('Only in 2026, not for ')}${run('SECRET', '<w:strike/>')}${run('groups.')}`)}</w:footnote></w:footnotes>` };
+const foot = (id: number): string => `<w:r><w:footnoteReference w:id="${id}"/></w:r>`;
+const withFeet = async (body: string): Promise<Extracted> => read(body, [FEET], [['rId9', 'footnotes', 'footnotes.xml']]);
+
+test('a note on an item or on the sentence before a list does not take from the items what they are items of', async () => {
+  const one = item('flood damage').replace('</w:p>', `${foot(2)}</w:p>`);
+  const { blocks } = await withFeet(para('We do not cover:') + one + item('war damage'));
+  assert.deepEqual(blocks.map(({ text, line }) => [text, line?.lead]), [['We do not cover:', undefined], ['flood damage', 'We do not cover:'], ['Rivers are listed in the annex.', undefined], ['war damage', 'We do not cover:']]);
+  const before = await withFeet(para(`${run('We do not cover:')}${foot(2)}`) + item('war damage'));
+  assert.equal(before.blocks.at(-1)?.line?.lead, 'We do not cover:');
+  // A paragraph between two items may belong to the first: the list goes on, and an approver is told.
+  const broken = await read(para('We do not cover:') + item('flood damage') + para('This means rivers.') + item('war damage') + para('We cover:') + item('fire'));
+  assert.deepEqual([broken.blocks.filter(({ line }) => line).map(({ line }) => line?.lead), broken.unreadStyles], [['We do not cover:', 'We do not cover:', 'We cover:'], 1]);
+});
+
+test('a note in a cell is said with its cell', async () => {
+  const { blocks, hiddenParts } = await withFeet(table([['<w:trPr><w:tblHeader/></w:trPr>', cell('Room'), 'Price'], ['Garden', cell(para(`${run('20')}${foot(3)}`))], ['Sea', '30']]));
+  assert.deepEqual([blocks.map(({ text }) => text), hiddenParts], [['Room: Garden; Price: 20 (Only in 2026, not for groups.)', 'Room: Sea; Price: 30'], 2]);
+});
+
+test('letters above and below the line, and those struck through', async () => {
+  const { blocks, hiddenParts, unreadStyles } = await read(para(`${run('The limit is 10')}${run('6', '<w:vertAlign w:val="superscript"/>')}${run(' riyals for ')}${run('500 SAR', '<w:strike/>')}${run('600 SAR', '<w:dstrike/>')}${run('800 SAR, 30 m')}${run('2', '<w:position w:val="8"/>')}${run(' and CO')}${run('2', '<w:vertAlign w:val="subscript"/>')}`));
+  assert.deepEqual([blocks[0]?.text, hiddenParts, unreadStyles], ['The limit is 10 ⁶ riyals for 800 SAR, 30 m² and CO₂', 2, 1]);
+});
+
+test('paragraphs are numbered as Word numbers them', async () => {
+  const level = (format: string, text: string, at = 0, more = ''): string => `<w:lvl w:ilvl="${at}"><w:start w:val="1"/><w:numFmt w:val="${format}"/>${more}<w:lvlText w:val="${text}"/></w:lvl>`;
+  const numbering = (kinds: readonly string[], lists: string): Part => ({ name: 'word/numbering.xml', content: `<w:numbering ${NS}>${kinds.map((levels, index) => `<w:abstractNum w:abstractNumId="${index}">${levels}</w:abstractNum>`).join('')}${lists}</w:numbering>` });
+  const list = (id: number, kind: number, more = ''): string => `<w:num w:numId="${id}"><w:abstractNumId w:val="${kind}"/>${more}</w:num>`;
+  const numbered = async (kinds: readonly string[], lists: string, body: string): Promise<readonly [string, number]> => (({ blocks, unreadStyles }) => [blocks.map(({ text }) => text).join('|'), unreadStyles] as const)(await read(body, [numbering(kinds, lists)]));
+  const anew = '<w:lvlOverride w:ilvl="0"><w:startOverride w:val="1"/></w:lvlOverride>';
+  assert.deepEqual(await numbered([level('decimal', 'Article %1')], list(1, 0) + list(2, 0, anew), item('a') + item('b') + item('c', 0, 2) + item('d', 0, 2) + item('e')), ['Article 1 a|Article 2 b|Article 1 c|Article 2 d|Article 3 e', 0]);
+  // An empty paragraph has a number as well; one that was deleted with its end has none.
+  const gone = item('').replace('</w:pPr>', '<w:rPr><w:del w:id="1"/></w:rPr></w:pPr>');
+  assert.deepEqual(await numbered([level('upperRoman', 'Chapter %1')], list(1, 0), item('a') + item('') + gone + item('b')), ['Chapter I a|Chapter III b', 0]);
+  assert.deepEqual(await numbered([level('decimal', 'Part %1') + level('lowerLetter', 'Part %1%2', 1)], list(1, 0), item('a') + item('b', 1) + item('c', 1) + item('d') + item('e', 1)), ['Part 1 a|Part 1a b|Part 1b c|Part 2 d|Part 2a e', 0]);
+  assert.deepEqual(await numbered([level('arabicAbjad', 'المادة %1')], list(1, 0), item('a') + item('b') + item('c')), ['المادة أ a|المادة ب b|المادة ج c', 0]);
+  assert.deepEqual(await numbered([level('decimal', 'Rule %1')], list(1, 0, `<w:lvlOverride w:ilvl="0">${level('upperLetter', 'Rule %1')}</w:lvlOverride>`), item('a') + item('b')), ['Rule A a|Rule B b', 0]);
+  assert.deepEqual(await numbered([level('koreanCounting', 'Article %1')], list(1, 0), item('a') + item('b')), ['a|b', 2]);
+});
+
+test('a cell over several columns is said of each, and what stands in a cell that is covered is left out', async () => {
+  const { blocks, hiddenParts, unreadStyles } = await read(table([['Fee', 'Classic', 'Gold'].map((text) => cell(para(run(text, '<w:b/>')))), ['Annual', cell('100', '<w:gridSpan w:val="2"/>')], [cell('Late', '<w:vMerge w:val="restart"/>'), '5', '6'], [cell('SECRET', '<w:vMerge/>'), '7', '8']]));
+  assert.deepEqual([blocks.map(({ text }) => text), hiddenParts, unreadStyles], [['Fee: Annual; Classic: 100; Gold: 100', 'Fee: Late; Classic: 5; Gold: 6', 'Fee: Late; Classic: 7; Gold: 8'], 1, 0]);
+  // Names of their own below a name over two columns, and borders that are not quite in line.
+  assert.equal(await textOf(table([['Room', cell('Price', '<w:gridSpan w:val="2"/>')], ['', 'Weekday', 'Weekend'], ['Sea', '20', '30']])), 'Room: Sea; Price Weekday: 20; Price Weekend: 30');
+  assert.equal(await textOf(table([['Card', cell('Fee', '<w:gridSpan w:val="2"/>'), 'Limit'], [cell('Blue', '<w:gridSpan w:val="2"/>'), '25', '500']])), 'Card: Blue; Fee: 25; Limit: 500');
+});

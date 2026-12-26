@@ -4,7 +4,9 @@ import { refused } from '../../reading/refused.js';
 import { OfficeFile, isOn } from '../packed/package.js';
 import { chosen } from '../packed/seen.js';
 import { walk } from '../packed/xml.js';
-import { Slide, type Box } from './shapes.js';
+import { Layouts } from './layout.js';
+import type { Box } from './order.js';
+import { Slide } from './shapes.js';
 
 const MOST_SLIDES = 5000;
 
@@ -50,6 +52,7 @@ function countBeside(file: OfficeFile, slide: string, into: Collector): void {
 export async function readSlides(bytes: Uint8Array, into: Collector): Promise<void> {
   const file = new OfficeFile(bytes, 'slides');
   const { parts, size } = slidesOf(file);
+  const layouts = new Layouts(file);
   for (const [index, part] of parts.entries()) {
     const xml = file.need(part);
     let shown = true;
@@ -60,12 +63,12 @@ export async function readSlides(bytes: Uint8Array, into: Collector): Promise<vo
       continue;
     }
     into.place = { kind: 'slide', number: index + 1 };
-    const slide = new Slide(into, size);
+    const slide = new Slide(into, size, layouts.of(part));
     walk(xml, chosen(slide, into));
     slide.write();
   }
   // Pictures were counted where they stand on a slide.
   const before = into.pictures;
   file.countLeft(into);
-  into.pictures = before === 0 ? into.pictures : before;
+  into.pictures = (before === 0 ? into.pictures : before) + layouts.written;
 }

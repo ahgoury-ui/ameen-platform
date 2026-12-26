@@ -109,8 +109,8 @@ export class Grid {
   }
 
   /** All of it in one line, for a table within a cell of another. */
-  flat(into: Collector): string {
-    into.hiddenParts += this.#covered;
+  flat(into?: Collector): string {
+    if (into) into.hiddenParts += this.#covered;
     return this.#rows.map(({ cells, from }) => cells.filter((cell, column) => cell !== '' && from[column] === column).join(', ')).join('; ');
   }
 

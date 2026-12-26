@@ -4,20 +4,26 @@
  */
 import type { Collector } from '../../extract/blocks.js';
 import { OfficeFile, isOn, unshaped } from '../packed/package.js';
-import { chosen, isColour } from '../packed/seen.js';
+import { withRaised } from '../../text/raised.js';
+import { chosen, isColour, sight } from '../packed/seen.js';
 import { walk } from '../packed/xml.js';
 import { Body, type Around } from './body.js';
-import { Numbers, Styles } from './styles.js';
+import { Numbers } from './numbers.js';
+import { Styles, isTiny, lookOf, type Look } from './styles.js';
 
 /** The notes of a file by their numbers. Each is read when the text names it: one that no text names is not shown. */
-function notesOf(file: OfficeFile, kind: 'footnote' | 'endnote'): Map<string, string> {
+function notesOf(file: OfficeFile, kind: 'footnote' | 'endnote', styles: Styles, into: Collector): Map<string, string> {
   const notes = new Map<string, string>();
   const xml = file.text(file.related(file.main, `${kind}s`));
   if (xml === undefined) return notes;
   let [id, text, reading, left]: [string | undefined, string, boolean, number] = [undefined, '', false, 0];
+  let [look, inLook]: [Look, boolean] = [{}, false];
   walk(xml, {
     open(name, given) {
       if (left > 0 || name === 'w:del' || name === 'w:moveFrom') left += 1;
+      else if (name === 'w:r') look = {};
+      else if (name === 'w:rPr') inLook = true;
+      else if (inLook) look = { ...look, ...(name === 'w:rStyle' ? styles.get(given.get('w:val')).look : lookOf(name, given)) };
       else if (name === `w:${kind}` && (given.get('w:type') ?? 'normal') === 'normal') [id, text] = [given.get('w:id'), ''];
       else if (name === 'w:t') reading = true;
       else if (name === 'w:p' || name === 'w:tab' || name === 'w:br') text += ' ';
@@ -25,13 +31,16 @@ function notesOf(file: OfficeFile, kind: 'footnote' | 'endnote'): Map<string, st
     close(name) {
       if (left > 0) left -= 1;
       else if (name === 'w:t') reading = false;
+      else if (name === 'w:rPr') inLook = false;
       else if (name === `w:${kind}` && id !== undefined) {
         notes.set(id, unshaped(text));
         id = undefined;
       }
     },
     text(part) {
-      if (reading && left === 0) text += part;
+      if (!reading || left > 0) return;
+      if (part.trim() !== '' && (look.hidden || look.struck || isTiny(look) || sight(look.colour, look.ground ?? 'FFFFFF') === 'hidden')) into.hiddenParts += 1;
+      else text = withRaised(text, part, look.stand);
     },
   });
   return notes;
@@ -73,10 +82,12 @@ export async function readWord(bytes: Uint8Array, into: Collector): Promise<void
   const file = new OfficeFile(bytes, 'word');
   const xml = file.need(file.main);
   const { around, page } = frameOf(file, xml);
-  const notes = { footnote: notesOf(file, 'footnote'), endnote: notesOf(file, 'endnote') };
+  const styles = new Styles(file);
+  const notes = { footnote: notesOf(file, 'footnote', styles, into), endnote: notesOf(file, 'endnote', styles, into) };
+  const numbers = new Numbers(file, styles);
   const beside: Around = {
-    styles: new Styles(file),
-    numbers: new Numbers(file),
+    styles,
+    numbers,
     page,
     note(kind, id) {
       const text = notes[kind].get(id) ?? '';
@@ -97,6 +108,7 @@ export async function readWord(bytes: Uint8Array, into: Collector): Promise<void
   }
   walk(xml, chosen(new Body(into, beside), into));
   into.hiddenParts += notes.footnote.size + notes.endnote.size + commentsIn(file);
+  into.unreadStyles += numbers.untold;
   file.countLeft(into);
 }
 

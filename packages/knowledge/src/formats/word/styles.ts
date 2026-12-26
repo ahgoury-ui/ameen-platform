@@ -1,4 +1,5 @@
-/** What the styles and the numbers of a Word file say of its paragraphs and letters. */
+/** What the styles of a Word file say of its paragraphs and letters. */
+import type { Stand } from '../../text/raised.js';
 import { refused } from '../../reading/refused.js';
 import { isOn, type OfficeFile } from '../packed/package.js';
 import { TINY, isColour, type Attributes } from '../packed/seen.js';
@@ -12,6 +13,9 @@ export interface Look {
   readonly ground?: string;
   readonly points?: number;
   readonly bold?: boolean;
+  /** Struck through: it does not hold any more. */
+  readonly struck?: boolean;
+  readonly stand?: Stand | undefined;
 }
 
 export interface Style {
@@ -29,6 +33,10 @@ export function lookOf(name: string, given: Attributes): Look {
   if (name === 'w:vanish' || name === 'w:specVanish') return { hidden: isOn(value) };
   if (name === 'w:color') return { colour: value ?? 'auto' };
   if (name === 'w:sz') return { points: Number(value) / 2 };
+  if (name === 'w:strike' || name === 'w:dstrike') return { struck: isOn(value) };
+  if (name === 'w:vertAlign') return { stand: value === 'superscript' ? 'up' : value === 'subscript' ? 'down' : undefined };
+  // Letters lifted by hand, in halves of a point.
+  if (name === 'w:position') return Math.abs(Number(value)) >= 4 ? { stand: Number(value) > 0 ? 'up' : 'down' } : {};
   if (name === 'w:b') return { bold: isOn(value) };
   if (name === 'w:highlight' && value !== undefined && value !== 'none') return { ground: HIGHLIGHTS[value] ?? '?' };
   if (name === 'w:shd') {
@@ -101,59 +109,5 @@ export class Styles {
     const style = Object.assign({}, this.#usual, ...chain, { look: Object.assign({}, this.#usual.look, ...chain.map(({ look }) => look)) }) as Style;
     this.#ready.set(key, style);
     return style;
-  }
-}
-
-interface Step {
-  format: string;
-  text: string;
-  start: number;
-}
-
-/** Counts what is numbered, for the numbers that have words: a customer asks for "Article 5". */
-export class Numbers {
-  readonly #kinds = new Map<string, Map<number, Step>>();
-  readonly #lists = new Map<string, string>();
-  readonly #counts = new Map<string, number[]>();
-
-  constructor(file: OfficeFile) {
-    const xml = file.text(file.related(file.main, 'numbering'));
-    if (xml === undefined) return;
-    let [kind, step, list]: [Map<number, Step> | undefined, Step | undefined, string | undefined] = [undefined, undefined, undefined];
-    walk(xml, {
-      open: (name, given) => {
-        const value = given.get('w:val') ?? '';
-        if (name === 'w:abstractNum') this.#kinds.set(given.get('w:abstractNumId') ?? '', (kind = new Map<number, Step>()));
-        else if (name === 'w:lvl' && kind) kind.set(Number(given.get('w:ilvl')), (step = { format: 'decimal', text: '', start: 1 }));
-        else if (name === 'w:num') list = given.get('w:numId');
-        else if (name === 'w:abstractNumId' && list !== undefined) this.#lists.set(list, value);
-        else if (!step) return;
-        else if (name === 'w:numFmt') step.format = value;
-        else if (name === 'w:lvlText') step.text = value;
-        else if (name === 'w:start') step.start = Number(value) || 0;
-      },
-      close: (name) => {
-        if (name === 'w:abstractNum') kind = undefined;
-        if (name === 'w:lvl') step = undefined;
-      },
-    });
-  }
-
-  /** What stands before a paragraph of a list. `undefined`: it is no item, because nothing marks it as one. */
-  next(list: string, depth: number): string | undefined {
-    const kind = this.#lists.get(list) ?? '';
-    const steps = this.#kinds.get(kind);
-    const step = steps?.get(depth);
-    if (!steps || !step) return '';
-    const counts = this.#counts.get(kind) ?? [];
-    this.#counts.set(kind, counts);
-    counts[depth] = (counts[depth] ?? step.start - 1) + 1;
-    counts.length = depth + 1;
-    if (step.format === 'none' && step.text === '') return undefined;
-    if (step.format === 'bullet' || !/\p{L}{2}/u.test(step.text)) return '';
-    return step.text.replace(/%([1-9])/g, (_all, level: string) => {
-      const at = Number(level) - 1;
-      return steps.get(at)?.format === 'decimal' ? String(counts[at] ?? steps.get(at)?.start ?? 1) : '';
-    }).trim();
   }
 }

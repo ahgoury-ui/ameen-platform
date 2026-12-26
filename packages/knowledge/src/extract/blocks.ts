@@ -104,6 +104,9 @@ export class Collector {
   add(raw: string, level?: number): void {
     const line = this.#taken(raw);
     if (line === '') return;
+    // A paragraph between two items of one list may be a part of the first.
+    if (level !== undefined) this.#left = undefined;
+    else if (this.#after === 'item' && this.#listed !== undefined && this.#before !== '') this.#left = { list: this.#listed, before: this.#before, at: this.#beforeAt };
     this.apart();
     this.#before = level === undefined ? lastSentenceOf(line, MAX_LEAD) : '';
     this.#beforeAt = this.place;
@@ -147,10 +150,20 @@ export class Collector {
     return false;
   }
   #told = false;
+  /** The list of the last item, and the sentence before a list that a paragraph has broken off. */
+  #listed: string | undefined;
+  #left: { readonly list: string; readonly before: string; readonly at: DocumentPlace | undefined } | undefined;
 
-  item(raw: string, depth = 0): void {
+  /** `list`: which one it is of, where the file says so. */
+  item(raw: string, depth = 0, list?: string): void {
     const text = this.#taken(raw);
     if (text === '') return;
+    if (list !== undefined && this.#left?.list === list && this.#after === undefined && /[:：]$/.test(this.#left.before) && !/[:：]$/.test(this.#before)) {
+      // The list goes on, and its items are still items of the sentence before it. That sentence may have been about the first of them only.
+      [this.#before, this.#beforeAt] = [this.#left.before, this.#left.at];
+      this.unreadStyles += 1;
+    }
+    this.#listed = list;
     const sentence = this.#leadsTo('item');
     const at = Math.min(depth, MAX_DEPTH, this.#above.length);
     this.#above.length = at;

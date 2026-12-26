@@ -135,6 +135,7 @@ test('names of columns may hold a year, and a row that only may be names is told
   assert.deepEqual([lines.length, lines.at(-1)], [30, 'Card: Card model number 29; Fee 2025: 129; Fee 2026: 229']);
   assert.deepEqual((await known([{ name: 'Sheet1', rows: [[bold('Card'), bold('2025'), bold('2026')], ['Blue', 5, 6]] }], LOOKS)).slice(0, 3), [['Card: Blue; 2025: 5; 2026: 6'], 0, 0]);
   assert.deepEqual(await known([{ name: 'Sheet1', rows: [[bold('Suite'), bold('2000 SAR')], ['Double', '900 SAR']] }], LOOKS), [['Suite; 2000 SAR', 'Double; 900 SAR'], 0, 1]);
+  assert.deepEqual(await known([{ name: 'Sheet1', rows: [[bold('Card'), bold('Up to 5 kg')], ['Blue', 9]] }], LOOKS), [['Card: Blue; Up to 5 kg: 9'], 0, 1]);
   assert.deepEqual(await known([{ name: 'Sheet1', rows: [['Wifi', 'free'], ['Parking', 20]] }]), [['Wifi: Parking; free: 20'], 0, 1]);
 });
 

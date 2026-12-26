@@ -24,7 +24,7 @@ export function AssistantStep({ work }: { readonly work: Work }): ReactNode {
       <p>{texts['c.pack']}: <strong><bdi>{pack ? nameIn(pack.name, locale) : content.pack}</bdi></strong></p>
       <TextBox label={texts['c.brandName']} hint={texts['c.brandHint']} value={brand?.name ?? ''} mistake={brand !== null && brand.name.trim() === '' ? texts['e.required'] : undefined} onType={(name) => setBrand(name, color)} />
       <TextBox label={texts['c.brandColor']} hint={texts['c.brandColorHint']} plain value={color} mistake={color !== '' && !COLOR.test(color) ? texts['c.colorWrong'] : undefined} onType={(next) => setBrand(brand?.name ?? '', next)} />
-      {pack && <div className="about"><h4>{texts['c.packNotice']}</h4>{pack.notices.map(({ locale: one, text }) => <p key={one} lang={one} dir="auto">{text}</p>)}</div>}
+      {pack && <div className="about"><h4>{texts['c.packNotice']}</h4>{pack.notices.map(({ locale: one, text }) => <p key={one} lang={one} dir="auto">{text}</p>)}<p className="note">{texts['c.neverHuman']}</p></div>}
       <InLanguages label={texts['c.notice']} hint={texts['c.noticeHint']} long texts={notices} locales={pack?.locales ?? ['en']} onType={(next) => edit({ ...content, notices: next })} />
     </fieldset>
   );

@@ -52,7 +52,7 @@ export const contentScreens: readonly Screen[] = [
       {
         kind: 'list', id: 'stored', title: 's.storedRules', read: get('/policies'), next: BY_CURSOR,
         columns: [col('l.version', 'version', 'code'), col('l.digest', 'digest', 'code'), col('l.writtenBy', 'storedBy.id'), col('l.time', 'storedAt', 'time')],
-        actions: [{ id: 'store', method: 'POST', path: '/policies', title: 'a.storeRules', hint: 'h.storeRules', fields: [{ name: 'content', label: 'l.ruleSet', kind: 'json', start: '{\n  "schema": 1,\n  "version": "2",\n  "limits": [],\n  "defaultEffect": "deny",\n  "rules": []\n}' }] }],
+        actions: [{ id: 'store', method: 'POST', path: '/policies', title: 'a.storeRules', hint: 'h.storeRules', first: get('/policy-start'), shows: [col('l.startsFrom', 'first.from', 'state')], fields: [{ name: 'content', label: 'l.ruleSet', kind: 'json', from: 'first.start' }] }],
         rowActions: [
           { id: 'look', method: 'GET', path: '/policies/:version', title: 'a.look', answer: 'show' },
           { id: 'activate', method: 'POST', path: '/policies/:version/changes', title: 'a.activateRules', hint: 'h.secondPerson', fields: [REASON] },

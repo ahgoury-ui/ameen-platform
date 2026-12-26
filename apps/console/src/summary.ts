@@ -12,6 +12,13 @@ export interface Move {
   readonly from: string | null;
   readonly to: string | null;
 }
+/** A rule that is added, or that becomes another one. */
+export interface RuleChange {
+  readonly rule: string;
+  readonly action: string;
+  readonly from: string | null;
+  readonly to: string;
+}
 export interface SystemSummary {
   readonly id: string;
   readonly name: string;
@@ -56,9 +63,11 @@ export interface Summary {
     readonly brand: { readonly name: string; readonly color?: string } | null;
     readonly brandNow: { readonly name: string; readonly color?: string } | null;
     readonly notices: readonly { readonly locale: string; readonly text: string }[];
+    /** Those of the name and the notices that speak of people. No judgement: where to look first. */
+    readonly speaksOfPerson: readonly string[];
     readonly alwaysSaid: readonly { readonly locale: string; readonly text: string }[];
   };
-  readonly rules: { readonly firstOfTenant: boolean; readonly kept: readonly string[] };
+  readonly rules: { readonly firstOfTenant: boolean; readonly kept: readonly string[]; readonly changes: readonly RuleChange[] };
   readonly moves: readonly Move[];
 }
 

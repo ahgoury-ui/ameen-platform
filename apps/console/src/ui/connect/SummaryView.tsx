@@ -2,7 +2,7 @@
 import type { ReactNode } from 'react';
 import { nameIn, wordFor } from '../../connect.js';
 import type { Json } from '../../definition.js';
-import { PLACE_CHANGES, WHOSE, type ActionSummary, type Move, type Summary, type SystemSummary } from '../../summary.js';
+import { PLACE_CHANGES, WHOSE, type ActionSummary, type Move, type RuleChange, type Summary, type SystemSummary } from '../../summary.js';
 import { compact } from '../../values.js';
 import { useAround } from '../context.js';
 
@@ -96,7 +96,7 @@ function ActionView({ action }: { readonly action: ActionSummary }): ReactNode {
 /** The name and the notices beside what is always said: only somebody who reads both sees that one takes back the other. */
 function AssistantView({ assistant }: Pick<Summary, 'assistant'>): ReactNode {
   const { texts } = useAround();
-  const { brand, brandNow, notices, alwaysSaid } = assistant;
+  const { brand, brandNow, notices, alwaysSaid, speaksOfPerson } = assistant;
   if (!brand && notices.length === 0) return null;
   return (
     <section aria-label={texts['c.sumAssistant']}>
@@ -107,7 +107,21 @@ function AssistantView({ assistant }: Pick<Summary, 'assistant'>): ReactNode {
         {notices.length > 0 && <Fact name={texts['c.notice']}>{notices.map(({ locale, text }) => <p key={locale} lang={locale} dir="auto">{text}</p>)}</Fact>}
         <Fact name={texts['c.packNotice']}>{alwaysSaid.map(({ locale, text }) => <p key={`${locale} ${text}`} lang={locale} dir="auto">{text}</p>)}</Fact>
       </dl>
+      {speaksOfPerson.length > 0 && <div className="note"><p><strong>{texts['c.speaksOfPerson']}</strong></p><ul>{speaksOfPerson.map((text) => <li key={text}>«<bdi>{text}</bdi>»</li>)}</ul></div>}
     </section>
+  );
+}
+
+/** Every rule that is added or becomes another one, in words. */
+function RulesView({ changes }: { readonly changes: readonly RuleChange[] }): ReactNode {
+  const { texts } = useAround();
+  const effect = (name: string): ReactNode => (name === 'allow' ? texts['c.ruleAllow'] : name === 'confirm' ? texts['c.ruleConfirm'] : <Way>{name}</Way>);
+  if (changes.length === 0) return null;
+  return (
+    <>
+      <p>{texts['c.ruleChanges']}</p>
+      <ul>{changes.map(({ rule, action, from, to }) => <li key={rule}><Way>{rule}</Way> (<Way>{action}</Way>): {from !== null && <>{texts['u.now']} {effect(from)}, {texts['u.after']} </>}{effect(to)}</li>)}</ul>
+    </>
   );
 }
 
@@ -122,6 +136,7 @@ export function SummaryView({ summary }: { readonly summary: Summary }): ReactNo
       <MovesView moves={moves} />
       <AssistantView assistant={assistant} />
       {actions.length > 0 && rules.firstOfTenant && <p>{texts['c.firstRules']}</p>}
+      <RulesView changes={rules.changes} />
       {rules.kept.length > 0 && <p className="note">{texts['c.rulesKept']}: <Several values={rules.kept} /></p>}
       <p className="small">{texts['c.preparedBy']}: <bdi>{summary.preparedBy}</bdi></p>
     </div>

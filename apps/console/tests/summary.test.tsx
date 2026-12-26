@@ -19,8 +19,8 @@ const SUMMARY: Summary = {
     always: [{ field: '/body/channel', value: 'chat' }], notSent: ['/body/note'], shows: [{ from: '/card', as: 'card', masked: true, personal: true }], notShown: ['/token'],
     departures: [{ code: 'lower_risk' }, { code: 'asked_for_a_person', field: '/body/account' }, { code: 'code_of_tomorrow' }], described: { title: EVIL, description: EVIL },
   }],
-  assistant: { brand: { name: 'Mira' }, brandNow: { name: 'Before' }, notices: [{ locale: 'en', text: EVIL }], alwaysSaid: [{ locale: 'en', text: 'You are talking to an automated assistant.' }] },
-  rules: { firstOfTenant: true, kept: ['own-move'] }, moves: [{ text: 'close my account', from: 'generic.close', to: 'custom.move' }],
+  assistant: { brand: { name: 'Mira' }, brandNow: { name: 'Before' }, notices: [{ locale: 'en', text: EVIL }], speaksOfPerson: ['Live support, Mira'], alwaysSaid: [{ locale: 'en', text: 'You are talking to an automated assistant.' }] },
+  rules: { firstOfTenant: true, kept: ['own-move'], changes: [{ rule: 'own-look', action: 'custom.look', from: 'allow', to: 'confirm' }] }, moves: [{ text: 'close my account', from: 'generic.close', to: 'custom.move' }],
 };
 const answer = (parts: readonly object[], status = 'pending'): Row => ({ change: { id: 'chg_1', kind: 'connect.publish', status, payload: { draft: 'd', plan: 'p' }, maker: { id: 'alice' } }, content: { parts } }) as unknown as Row;
 const PARTS = [{ part: 'summary', current: null, wanted: SUMMARY }, { part: 'connectors', current: [], wanted: [{ id: 'raw-connector' }] }];
@@ -33,8 +33,8 @@ for (const language of Object.keys(LANGUAGES) as Language[]) {
     assert.equal(tagsOf(html, 'img').length, 0);
     assert.doesNotMatch(html, /undefined|\[object Object\]|>[a-z]\.[A-Za-z_]+</);
     const said = (...found: readonly string[]): void => found.forEach((text) => assert.ok(html.includes(text), text));
-    said('https://deliveries.example', 'env:DELIVERIES_KEY', 'x-api-key', 'runAs: caller', 'custom.move', 'POST /move', 'move my delivery', '/path/customerId', '/body/channel: chat', '/body/note', '/token', 'own-move', 'code_of_tomorrow', 'close my account', 'You are talking to an automated assistant.', 'early', 'late');
-    said(...(['c.systemInUse', 'c.changeAdded', 'c.whoseBoth', 'c.couldNamePerson', 'c.alwaysConfirmed', 'd.lower_risk', 'd.asked_for_a_person', 'c.neverHuman', 'c.firstRules', 'c.moves', 'c.maskedValue'] as const).map((key) => texts[key]));
+    said('https://deliveries.example', 'env:DELIVERIES_KEY', 'x-api-key', 'runAs: caller', 'custom.move', 'POST /move', 'move my delivery', '/path/customerId', '/body/channel: chat', '/body/note', '/token', 'own-move', 'own-look', 'custom.look', 'Live support, Mira', 'code_of_tomorrow', 'close my account', 'You are talking to an automated assistant.', 'early', 'late');
+    said(...(['c.systemInUse', 'c.changeAdded', 'c.whoseBoth', 'c.couldNamePerson', 'c.alwaysConfirmed', 'd.lower_risk', 'd.asked_for_a_person', 'c.neverHuman', 'c.firstRules', 'c.moves', 'c.maskedValue', 'c.speaksOfPerson', 'c.ruleChanges', 'c.ruleAllow', 'c.ruleConfirm', 'c.rulesKept'] as const).map((key) => texts[key]));
     // The system and its credential first, the settings themselves last and still there.
     const at = (text: string): number => html.indexOf(text);
     assert.ok(at('env:DELIVERIES_KEY') < at('POST /move') && at('POST /move') < at(texts['c.neverHuman']) && at(texts['c.neverHuman']) < at(texts['u.rawParts']) && at(texts['u.rawParts']) < at('raw-connector'));

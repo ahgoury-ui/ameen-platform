@@ -179,7 +179,9 @@ export class Chat {
     if (reply.confirmation && !asked) parts.push(...this.#confirmation(reply.confirmation));
     const sources = (reply.citations ?? []).flatMap(({ title, uri }) => {
       const address = webAddress(uri);
-      return address === undefined ? [] : [element(document, 'li', {}, [link(document, address, title ?? new URL(address).host, this.#texts.opensNew)])];
+      // A document that is no page of the web is named, and leads nowhere.
+      if (address === undefined) return title === undefined || title.trim() === '' ? [] : [element(document, 'li', { text: title, attributes: { dir: 'auto' } })];
+      return [element(document, 'li', {}, [link(document, address, title ?? new URL(address).host, this.#texts.opensNew)])];
     });
     if (sources.length > 0) parts.push(element(document, 'section', { className: 'sources' }, [element(document, 'h3', { text: this.#texts.sources }), element(document, 'ul', {}, sources)]));
     if (reply.error?.retryable) parts.push(this.#againButton(this.#texts.again, again));

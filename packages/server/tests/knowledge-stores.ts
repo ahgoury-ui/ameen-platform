@@ -1,4 +1,4 @@
-/** The same test on each store: in memory, SQLite, and PostgreSQL where one is given. */
+/** The same test on each store: in memory and SQLite, and on PostgreSQL from tools/tests/postgres-knowledge.test.ts, which puts its own stores here first. */
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -6,22 +6,32 @@ import { test } from 'node:test';
 import { platformScope, type StoragePort, type TenantScope } from '@ameen/kernel';
 import { MemoryStore, SqliteStore, type StoreAdapter } from '@ameen/store';
 
-async function sqlite(): Promise<{ readonly store: StoreAdapter; readonly done: () => void }> {
+interface Opened {
+  readonly store: StoreAdapter;
+  done(): Promise<void>;
+}
+
+async function sqlite(): Promise<Opened> {
   const directory = mkdtempSync(join(tmpdir(), 'ameen-knowledge-'));
   const store = new SqliteStore({ path: join(directory, 'store.db') });
   await store.platform.migrate(platformScope());
-  return { store, done: () => rmSync(directory, { recursive: true, force: true }) };
+  return { store, done: async () => (await store.platform.close(platformScope()), rmSync(directory, { recursive: true, force: true })) };
 }
 
+/** How each store is opened, empty, for one test. */
+export const STORES = new Map<string, () => Promise<Opened>>([
+  ['memory', async () => ((store) => ({ store, done: async () => store.platform.close(platformScope()) }))(new MemoryStore())],
+  ['sqlite', sqlite],
+]);
+
 export function everyStore(name: string, body: (storage: StoragePort) => Promise<void>): void {
-  for (const kind of ['memory', 'sqlite'] as const) {
+  for (const [kind, open] of STORES) {
     test(`${name} (${kind})`, async () => {
-      const { store, done } = kind === 'memory' ? { store: new MemoryStore(), done: () => undefined } : await sqlite();
+      const { store, done } = await open();
       try {
         await body(store.storage);
       } finally {
-        await store.platform.close(platformScope());
-        done();
+        await done();
       }
     });
   }

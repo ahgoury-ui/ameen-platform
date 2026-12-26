@@ -146,6 +146,7 @@ A deployment may load several versions of one pack. A tenant names a pack as `ba
 | `grounding` | `query`, `expect`, and what the answer must hold: `contains`, `excludes`, `components`, `confirmation`, `grounded` |
 | `slot_fill` | `turns`: what the customer says or fills in, and what is asked next |
 | `multi_intent` | `query` and the `steps` it must lead to |
+| `retrieval` | `query`, and `finds` (`source`, `contains`) or `nothing: true`. The documents are beside it in `evals/<id>.documents.jsonl`: `id`, `title`, `locale`, `text`. Decision 0076 |
 
 Each pack has a set `routing-arabic` of its own, in dialect too. Without a model the packs reach few of them (1 of 20, 1 of 24 and 4 of 32), and its threshold says so; the runtime then asks the customer back.
 

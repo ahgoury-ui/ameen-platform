@@ -23,6 +23,10 @@ Only the server constructs the things it is given. `storage`, `ledger`, `packs`,
 | `suggestions` | After a plain answer, ask the pack's suggestion action |
 | `limits` | Times and bounds, see `DEFAULT_LIMITS`. `lookupMs` (24 hours) is how long after a turn began the gateway is trusted to still hold the record of its requests; it must not be longer than the gateway's `requestRetentionMs` (7 days) |
 
+## Documents
+
+With a `knowledge` port an approved answer is given before anything else. What rules and patterns place at an action goes there. Any other request goes to the tenant's documents before an action is guessed or, for a question, before the customer is asked which one is meant; not where somebody asks about what is theirs. The answer cites the passage. With `wording: 'model'` each sentence must be supported by the passage it names, or the passage is quoted instead (decision [0077](../decisions/0077-each-sentence-and-its-source.md)).
+
 ## What comes back
 
 | Status | Meaning |

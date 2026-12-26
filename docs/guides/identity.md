@@ -66,6 +66,7 @@ await identity.issuers.put(scope, {
   jwksUri: 'https://id.demo-bank.example/keys',   // or jwks: { keys: [...] }
   subjectKind: 'staff',                  // staff | customer | external_agent | service; one issuer per kind
   roleClaim: 'groups', roleMap: { 'risk-team': 'risk' },
+  labelClaim: 'groups', labelMap: { 'gold-tier': 'members' },   // which documents they may be answered from: guide "Knowledge"
   signIn: { clientId: 'ameen', authorizationEndpoint: 'https://id.demo-bank.example/authorize', tokenEndpoint: 'https://id.demo-bank.example/token' },   // staff only: signs them in to the console
   stepUpAcr: ['mfa'], clockSkewSeconds: 60, maxTokenAgeSeconds: 86400,
 }, operator);   // platform staff signed in for this tenant: a new issuer and every change to one

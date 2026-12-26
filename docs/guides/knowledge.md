@@ -75,9 +75,11 @@ What a person sees in the file is read, and nothing else. The console says how m
 
 Numbers of an Excel file are written as the sheet shows them, dates always year first (`2026-03-04`). Nothing is calculated: a file whose formulas have no saved results is refused until it was saved in Excel once.
 
-Where it is not certain which name a figure stands under, the figure is told without one: "Annual; 100; 300" in place of "Fee: Annual; Classic: 100; Gold: 300". A first row that is not marked and not bold is never taken for names, however much it reads like them. So that every figure has its name:
+Where it is not certain which name a figure stands under, the figure is told without one: "Annual; 100; 300" in place of "Fee: Annual; Classic: 100; Gold: 300". An empty cell in such a row is a dash. In a PDF, dots between the cells, "Annual … 100", say that some may be empty and it is not known which. A first row that is not marked and not bold is never taken for names, however much it reads like them. So that every figure has its name:
 
-- give each table one row of names, in bold letters, or marked: `th` in a page, "Repeat Header Rows" in Word, "Header Row" in PowerPoint. The first row of a CSV names its columns, so put one table into each file. Of the rows below only a total may be bold;
+- give each table one row of names, in bold letters, or marked: `th` in a page, "Repeat Header Rows" in Word, "Header Row" in PowerPoint, "Format as Table" in Excel. The first row of a CSV names its columns, so put one table into each file. No row below may be bold: a bold total, too, ends the names;
+- keep one kind of value in a column: from a row on where amounts turn into "Free" or percentages, no names are said. Write "0" or give such a row a table of its own;
+- put the currency into the cells ("SAR 25") and not only into the name of the column;
 - leave no empty row or column in it, and put a heading before the next table;
 - give each thing a row of its own, and do not merge cells over rows with figures;
 - where a table of a PDF goes on over the page, repeat its names there, and set the names of columns over their figures and not at the other side;

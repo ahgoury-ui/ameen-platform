@@ -21,11 +21,15 @@ function depthOf(text: string): number {
   return deepest;
 }
 
+const dropped = (key: string, value: unknown): unknown => (key === '__proto__' ? undefined : value);
+/** Whether a member could be called `__proto__`: written so, or with escapes. Looking at every member costs several times as much as reading them. */
+const mayName = (text: string): boolean => text.includes('__proto__') || text.includes('\\u');
+
 /** The value, or `undefined` when the text is not one JSON value of an allowed depth. A member called `__proto__` is dropped. */
 export function readJson(text: string, maxDepth = MAX_JSON_DEPTH): JsonValue | undefined {
   if (depthOf(text) > maxDepth) return undefined;
   try {
-    return JSON.parse(text, (key, value: unknown) => (key === '__proto__' ? undefined : value)) as JsonValue;
+    return (mayName(text) ? JSON.parse(text, dropped) : JSON.parse(text)) as JsonValue;
   } catch {
     return undefined;
   }

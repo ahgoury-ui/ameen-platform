@@ -179,6 +179,9 @@ export async function readMarkdown(text: string, into: Collector): Promise<void>
   flush();
 }
 
+/** "- 50" may be an item or less than nothing. Markdown says which; a plain text does not, and keeps its sign. */
+const BELOW = /^[-–]\s+\p{Nd}/u;
+
 export async function readPlain(text: string, into: Collector): Promise<void> {
   let [paragraph, item]: [string[], boolean] = [[], false];
   const flush = (): void => {
@@ -191,7 +194,7 @@ export async function readPlain(text: string, into: Collector): Promise<void> {
     const bare = line.trim();
     if (bare === '' || ITEM.test(bare)) flush();
     if (ITEM.test(bare)) item = true;
-    if (bare !== '') paragraph.push(item && paragraph.length === 0 ? bare.replace(ITEM, '') : bare);
+    if (bare !== '') paragraph.push(item && paragraph.length === 0 && !BELOW.test(bare) ? bare.replace(ITEM, '') : bare);
   }
   flush();
 }

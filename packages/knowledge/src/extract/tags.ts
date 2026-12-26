@@ -89,7 +89,7 @@ function isHidden(found: ReadonlyMap<string, string>, read: (name: string) => st
   if (found.has('hidden') || found.has('popover') || !['false', '', 'undefined'].includes(read('aria-hidden')?.trim().toLowerCase() ?? '')) return true;
   const colour = read('color');
   // Letters of a class that stand there as an entity nobody reads can spell any class.
-  return HIDING_CLASS.test(read('class') ?? '') || /&[a-z]\w*;/i.test(read('class') ?? '') || styleHides(read('style') ?? '') || /text-decoration[\w-]*\s*:[^;]*line-through/i.test(read('style') ?? '') || (colour !== undefined && isUnseenColour(oldColour(colour)));
+  return HIDING_CLASS.test(read('class') ?? '') || /&[a-z]\w*;/i.test(read('class') ?? '') || styleHides(read('style') ?? '') || (colour !== undefined && isUnseenColour(oldColour(colour)));
 }
 
 /** A tag that says nothing of itself. */

@@ -16,7 +16,7 @@ Date: 2026-12-26. Work package: WP12b, part 1.
 | Known vulnerabilities | three advisories in OSV, none for this version. The one that let a font run code of the file is closed since 4.2.67, and `eval` is switched off in the process as well |
 | Offline | yes. All that fetches is switched off, and the process has no network by any door of JavaScript |
 
-It is loaded only in the reading process (decision [0081](0081-documents-are-read-in-a-process-of-their-own.md)) and only when a PDF is there. It is asked for the drawing orders of a page and for nothing else: no script of the file runs, nothing is drawn, no form is filled. The names of the packings of pictures are made unknown before it sees the file, so that none of its picture decoders runs: they are the slowest part and had the most faults, and nobody reads pictures here yet.
+It is loaded only in the reading process (decision [0081](0081-documents-are-read-in-a-process-of-their-own.md)) and only when a PDF is there. It is asked for the drawing orders of a page and for nothing else: no script of the file runs, nothing is drawn, no form is filled. The names of the packings of pictures are made unknown before it sees the file, where they stand in the open, as they do in nearly every file: then none of its picture decoders runs. They are the slowest part and had the most faults, and nobody reads pictures here yet. This is no wall. A file can hide such a name in a packed part or spell it in another way; then the library may unpack that picture, in JavaScript, within the limits of time and memory of the process and without WebAssembly.
 
 It is told to stop at errors. A page it would show with a part missing is refused as damaged, because an approver could not know what is missing.
 

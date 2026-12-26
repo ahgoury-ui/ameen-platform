@@ -53,8 +53,8 @@ export function argumentsFor({ entry, files }: Program, memoryMb: number): strin
 const SPARE_SECONDS = 5;
 /** What it ends with when the system took it down for its processor time. */
 const OVER_TIME = 'SIGXCPU';
-/** The words of this script are fixed. The limit and the command are given to it apart, and it becomes the command: there is no second process. */
-const LIMITED = 'ulimit -c 0; ulimit -t "$1"; shift; exec "$@"';
+/** The system says so first (`SIGXCPU`), and a second later it ends the process whatever that does. The words of this script are fixed. The limit and the command are given to it apart, and it becomes the command: there is no second process. */
+const LIMITED = 'ulimit -c 0; ulimit -H -t "$2"; ulimit -S -t "$1"; shift 2; exec "$@"';
 const SHELL = '/bin/sh';
 
 /**
@@ -65,7 +65,8 @@ const SHELL = '/bin/sh';
 export function commandFor(program: Program, { timeoutMs, memoryMb }: Pick<ProcessLimits, 'timeoutMs' | 'memoryMb'>): readonly [command: string, args: string[]] {
   const args = argumentsFor(program, memoryMb);
   if (process.platform !== 'linux' || !existsSync(SHELL)) return [process.execPath, args];
-  return [SHELL, ['-c', LIMITED, 'sh', String(Math.ceil(timeoutMs / 1000) + SPARE_SECONDS), process.execPath, ...args]];
+  const seconds = Math.ceil(timeoutMs / 1000) + SPARE_SECONDS;
+  return [SHELL, ['-c', LIMITED, 'sh', String(seconds), String(seconds + 1), process.execPath, ...args]];
 }
 
 /** Reads what the process says: a line with a length, and so many bytes. */

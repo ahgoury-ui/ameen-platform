@@ -69,11 +69,18 @@ What a person sees in the file is read, and nothing else. The console says how m
 
 | | |
 |---|---|
-| Left out and counted as hidden | hidden, deleted, tiny and white text, text off the page or painted over; comments, notes of the speaker; hidden slides, sheets, rows and columns; macros and files within the file |
-| Counted as doubtful, and read | what may be hidden, such as white text on a ground that comes from a theme: compare it with the file |
-| Counted as not read | pictures, charts, formulas, scanned pages, fields that were filled in: give what is written in them as text |
+| Left out and counted as hidden | hidden, deleted, struck-through, tiny and white text, what a merged cell covers, text off the page or painted over; comments, notes of the speaker; hidden slides, sheets, rows and columns; macros and files within the file |
+| Counted as places in doubt, and read | what may be hidden, such as white text on a ground that comes from a theme; raised marks beside a figure (`100 ¹`); names of columns that the file does not mark as such; tables with a gap in them; boxes of a slide that could be read in rows or in columns; what stands at the head or foot of all pages. Compare these with the file before you approve, above all the figures |
+| Counted as not read | pictures, words on the layout of a slide, charts, formulas, scanned pages, fields that were filled in: give what is written in them as text |
 
-Numbers of an Excel file are written as the sheet shows them, dates always year first (`2026-03-04`). Nothing is calculated: a file whose formulas have no saved results is refused until it was saved in Excel once. A table is best with one row of names above it and no empty rows in it.
+Numbers of an Excel file are written as the sheet shows them, dates always year first (`2026-03-04`). Nothing is calculated: a file whose formulas have no saved results is refused until it was saved in Excel once.
+
+Where it is not certain which name a figure stands under, the figure is told without one. So that every figure has its name:
+
+- give each table one row of names, bold, or in Word marked as "Repeat Header Rows", and leave no empty row or column in it;
+- give each thing a row of its own, and do not merge cells over rows with figures;
+- write an exception into the row it is about, and not as a raised mark with a note below;
+- take out what does not hold any more, instead of striking it through.
 
 The text of a PDF is put together from the places of its letters. Look at tables and columns before you approve them. If you have the document it was made from, give that one.
 
@@ -90,7 +97,7 @@ With the API, `POST /knowledge/sources` takes such a file as `data`, in Base64, 
 
 ### How files are read
 
-Every document, a page and a text as well, is read in a process of its own that ends after it. It has no access to files, to other programs, to settings or keys, and is not told whose document it reads. When a document takes too long, needs too much memory or brings its reader down, only that process ends, and the staff are told. Two are read at once on a node and tenants take turns. The operator may change that:
+Every document, a page and a text as well, is read in a process of its own that ends after it. It has no access to files, to other programs, to settings or keys, and is not told whose document it reads. When a document takes too long, needs too much memory or brings its reader down, only that process ends, and the staff are told. Should the server be killed while it reads, Windows ends the process with it; on Linux the system ends it once it has used the time it may take and 5 seconds more of processor time, for which the server needs `/bin/sh`. Two are read at once on a node and tenants take turns; 4 of one tenant and 16 in all may wait. "The server cannot read documents at this moment" is about the server and not about the document: look for `knowledge.reader.ended` in its log. The operator may change that:
 
 ```json
 { "knowledge": { "reading": { "atOnce": 2, "timeoutMs": 30000, "memoryMb": 512 } } }

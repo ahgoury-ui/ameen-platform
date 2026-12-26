@@ -73,6 +73,9 @@ const place = (value: string): boolean => isFar(value);
 const room = (value: string): boolean => isTiny(value, 4);
 const HIDES: Readonly<Record<string, (value: string) => boolean>> = {
   display: (value) => value === 'none',
+  // Seen, and said not to hold any more.
+  'text-decoration': (value) => value.includes('line-through'),
+  'text-decoration-line': (value) => value.includes('line-through'),
   visibility: (value) => value !== 'visible',
   'content-visibility': (value) => value !== 'visible',
   opacity: isFaint,

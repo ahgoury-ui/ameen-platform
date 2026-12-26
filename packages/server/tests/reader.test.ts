@@ -18,13 +18,6 @@ const [SHOP, HOTEL, BANK] = [T('demo-shop'), T('demo-hotel'), T('demo-bank')];
 const SHELL_ADDS = process.platform === 'linux' ? ['PWD', 'OLDPWD', 'SHLVL', '_'] : [];
 const encode = (text: string): Uint8Array => new TextEncoder().encode(text);
 const request = (does: string, over: { limits?: ReadLimits; format?: Format; bytes?: Uint8Array } = {}) => ({ bytes: encode('SECRET of the document'), format: 'text' as Format, charset: does, limits: LIMITS, ...over });
-const isThere = (pid: number): boolean => {
-  try {
-    return process.kill(pid, 0);
-  } catch {
-    return false;
-  }
-};
 
 function readerFor(t: TestContext, options: Partial<ProcessReaderOptions> = {}) {
   const lines: string[] = [];
@@ -58,6 +51,8 @@ test('a reader that never ends, fills the memory, falls over, floods or talks no
   assert.ok(lines.length >= 9);
   assert.doesNotMatch(lines.join(), /SECRET|\.mjs|demo-shop/);
   const hows = new Set(lines.map((line) => (JSON.parse(line) as [string, string, { how: string }])[2].how));
+  // On Linux the server itself sees that a process holds too much, and may be there before the process falls over.
+  if (process.platform === 'linux') hows.delete('memory');
   assert.deepEqual([...hows].sort(), ['crash', 'flood', 'nonsense', 'timeout']);
 });
 
@@ -158,5 +153,5 @@ test('a stop ends every reader, and nothing is started after it', async () => {
   assert.equal(reader.running(), 0);
   for (const result of await reads) assert.ok(result.status === 'rejected' && reasonIs('stopping')(result.reason));
   await assert.rejects(reader.read(SHOP, request('slow')), reasonIs('stopping'));
-  assert.ok(!isThere(-1) && readdirSync(PROGRAMS).length === 1, 'no file is left');
+  assert.deepEqual(readdirSync(PROGRAMS), ['reader-gone-bad.mjs'], 'no file is left');
 });

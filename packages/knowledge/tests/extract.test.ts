@@ -316,8 +316,14 @@ test('a mark that stands above its line is never put to the figure before it', a
 test('what is struck through does not hold any more: it is left out and counted', async () => {
   const { lines, hidden } = await told('<p>The price is <s>500</s> <del>600</del> <span style="text-decoration: line-through">700</span> 800 SAR.');
   assert.deepEqual([lines, hidden], [['The price is 800 SAR.'], 3]);
-  const { blocks, hiddenParts } = await read('The price is ~~500~~ 800 SAR.\n\nOr ~~600\n700~~ SAR.', 'markdown');
-  assert.deepEqual([blocks.map(({ text }) => text), hiddenParts], [['The price is 800 SAR.', 'Or 600 700 SAR.'], 1]);
+  const sheet = await told('<style>.old { text-decoration: line-through red } .was { text-decoration-line: line-through } a { text-decoration: none }</style><p>Now <b class="old">500</b> <b class="was">600</b> <a>800</a> SAR.');
+  assert.deepEqual([sheet.lines, sheet.hidden], [['Now 800 SAR.'], 2]);
+  const { blocks, hiddenParts, unreadStyles } = await read('The price is ~~500~~ 800 SAR.\n\nOr ~~600\n700~~ SAR.', 'markdown');
+  assert.deepEqual([blocks.map(({ text }) => text), hiddenParts, unreadStyles], [['The price is 800 SAR.', 'Or 600 700 SAR.'], 1, 2]);
+});
+
+test('a sign before a figure in a plain text stays, because nobody can say whether it begins an item', async () => {
+  assert.deepEqual((await read('Change in degrees:\n- 5\n- mild', 'text')).blocks.map(({ text }) => text), ['Change in degrees:', '- 5', 'mild']);
 });
 
 test('a row of a table names its columns only where that is certain or an approver is told', async () => {

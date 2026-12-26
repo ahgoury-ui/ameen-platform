@@ -83,6 +83,11 @@ const rowOf = (answer: Json, id: string): Row => (at(answer, 'items') as readonl
 test('a form nobody changed changes nothing when it is sent, also about whoever is shut out', async (t) => {
   const world = await adminWorld(t, { settings: SETTINGS, server: { transport: async () => reply, environment: { 'demo-shop_KEY': 'very-secret-value' } } });
   await furnish(world);
+  // The vectors of the document are made beside this, and count as use: not while two readings are compared.
+  for (const end = Date.now() + 60_000; !(await world.ok(SHOP, 'demo-business', '/knowledge/sources')).items.every(({ byMeaning }: { readonly byMeaning: boolean }) => byMeaning); ) {
+    assert.ok(Date.now() < end, 'the vectors are made');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
   await world.put(SHOP, 'demo-admin', '/roles', { kind: 'staff', subject: 'shut-out', roles: ['risk'], disabled: true });
   await world.put(SHOP, 'demo-admin', '/agents', { id: 'shut-out', displayName: 'Out', scopes: ['action:orders.*'], disabled: true });
   const without = (value: Json): Json => JSON.parse(JSON.stringify(value, (key, inner: unknown) => (['version', 'versions', 'updatedAt', 'updatedBy'].includes(key) ? undefined : inner))) as Json;

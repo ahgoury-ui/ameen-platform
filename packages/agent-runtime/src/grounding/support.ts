@@ -97,7 +97,9 @@ export function quotationsOf(claims: readonly Claim[], passages: readonly Suppor
   return [...new Set(claims.flatMap(({ sources }) => sources))].flatMap((source) => {
     const passage = passages[source] as Support;
     const sentences = sentencesIn(passage.text);
+    // Shown with its own line breaks. They are set aside for comparing only, and part the text at the same places.
+    const shown = sentencesOf(passage.text.trim());
     const chosen = claims.filter(({ sources }) => sources.includes(source)).flatMap(({ text }) => sentencesIn(text)).flatMap((sentence) => placesOf(sentence, sentences));
-    return chosen.length === 0 ? [] : [{ text: headed(passage, together(chosen, sentences).map((at) => sentences[at]).join(' ')), sources: [source] }];
+    return chosen.length === 0 ? [] : [{ text: headed(passage, together(chosen, sentences).map((at) => shown[at] as string).reduce((all, one) => `${all}${one.startsWith('- ') ? '\n' : ' '}${one}`)), sources: [source] }];
   });
 }

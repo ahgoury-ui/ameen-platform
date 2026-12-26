@@ -37,9 +37,9 @@ function plainly(word: string): string {
 }
 const wordsIn = (text: string): readonly string[] => text.normalize('NFKC').toLowerCase().replace(/[\u064b-\u065f\u0670\u0640]/g, '').split(/[^\p{L}\p{N}]+/u).filter((word) => word !== '').map(plainly);
 
-/** Plain requests of a pack: what its own evaluation sets ask about one thing at a time. */
+/** Plain requests of a pack: what its own evaluation sets ask about one thing at a time, and have a place for. One that says only that no document answers it belongs to nobody yet. */
 function requestsOf(pack: LoadedPack): readonly string[] {
-  return [...new Set((pack.content.evals ?? []).filter(({ kind }) => kind === 'routing').flatMap(({ cases }) => cases.flatMap((one) => ('query' in one ? [one.query] : []))))];
+  return [...new Set((pack.content.evals ?? []).filter(({ kind }) => kind === 'routing').flatMap(({ cases }) => cases.flatMap((one) => ('query' in one && !('noDocument' in one) ? [one.query] : []))))];
 }
 
 const known = new WeakMap<LoadedPack, ReadonlySet<string>>();

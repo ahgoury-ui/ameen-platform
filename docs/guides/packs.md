@@ -154,7 +154,7 @@ A deployment may load several versions of one pack. A tenant names a pack as `ba
 
 Each pack has a set `routing-arabic` of its own, in dialect too. Without a model the packs reach few of them (1 of 20, 1 of 24 and 4 of 32), and its threshold says so; the runtime then asks the customer back.
 
-`optional: true` leaves a case out of the threshold. A `baseline` in the manifest is an earlier result on the same cases; those that were altered since are listed under `changed` and not counted in it. `npm run evals` runs every set against the agent runtime, offline, and fails when a set is below its threshold or its baseline (decision 0046).
+`optional: true` leaves a case out of the threshold. A `routing` case with `noDocument: true` fails when it is answered from a document, and so does every case that expects an action (decision 0079). A `baseline` in the manifest is an earlier result on the same cases; those that were altered since are listed under `changed` and not counted in it. `npm run evals` runs every set against the agent runtime, offline, and fails when a set is below its threshold or its baseline (decision 0046).
 
 ## Signals and the suggestion action
 

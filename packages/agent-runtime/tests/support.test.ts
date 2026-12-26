@@ -68,6 +68,8 @@ test('what is sent is the passage\'s own sentence, with every sentence it belong
   ] as const) assert.equal(sent(text, claim), text);
   // One that says more of the same thing goes along, wherever it stands.
   assert.equal(sent('Parking is free for all visitors. The garden closes at sunset. Parking at weekends costs five dinars.', 'Parking is free for all visitors.'), 'Parking is free for all visitors. Parking at weekends costs five dinars.');
+  // A list stays one, also where its items are sentences of their own.
+  for (const list of ['Bring these papers:\n- a passport\n- two photos', 'Bring these papers.\n- A passport.\n- Two photos.']) assert.equal(sent(list, list.replace(/\s+/g, ' ')), list);
   // What a sentence is about can stand in the heading alone.
   assert.equal(sent('The fee is 5 dinars a year.', 'The fee is 5 dinars a year.', { heading: 'Cards › Silver card' }), 'Cards › Silver card: The fee is 5 dinars a year.');
   assert.equal(sent('The silver card has a fee.', 'The silver card has a fee.', { heading: 'Notes › Silver card' }), 'The silver card has a fee.');

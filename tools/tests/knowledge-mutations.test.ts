@@ -54,8 +54,11 @@ test('no sentence of a document that was bent in one place passes, and what is s
         assert.deepEqual(unsupportedIn([{ text: sentence, sources: [0] }], [support]), [], sentence);
         const sent = quotationsOf([{ text: sentence, sources: [0] }], [support])[0]?.text ?? '';
         assert.ok(sent.includes(sentence), `${sentence} is sent whole`);
-        const body = sent.startsWith(`${passage.heading}: `) ? sent.slice(passage.heading.length + 2) : sent;
-        assert.ok(sentencesOf(body).every((one) => own.includes(one) || passage.heading.split(' › ').some((part) => one.includes(`${part}: `))), sent);
+        // Before it there may be headings of the passage, and nothing else.
+        const headings = [title, passage.heading, ...passage.heading.split(' › ').map((_, index, all) => all.slice(index).join(' › '))];
+        const above = headings.find((heading) => heading !== '' && sent.startsWith(`${heading}:`));
+        const body = above === undefined ? sent : sent.slice(above.length + 1).trimStart();
+        assert.ok(sentencesOf(body).every((one) => own.includes(one)), sent);
         // Figures and words of the same passage are the likeliest to be put in a wrong place.
         const others = [...new Set([...OTHERS, ...passage.text.split(/\s+/).filter((word) => /\p{N}/u.test(word)), ...title.split(' ')])];
         for (const mutant of mutantsOf(sentence, others)) {

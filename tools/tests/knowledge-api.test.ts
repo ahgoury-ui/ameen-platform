@@ -34,7 +34,7 @@ async function site(t: TestContext, limits: JsonObject = {}, settings: JsonObjec
   const asked: Site['asked'] = [];
   const used: Site['used'] = new Set();
   const world = await adminWorld(t, {
-    tenants: [SHOP, HOTEL], claims, settings: { ...settings, knowledge: { limits, ...knowledge } },
+    tenants: [SHOP, HOTEL], claims, settings: { ...settings, knowledge: { addresses: true, limits, ...knowledge } },
     server: { clock: { now }, transport: async ({ url, headers }) => {
       asked.push({ url, headers });
       const page = pages.get(url);
@@ -144,6 +144,20 @@ test('an address inside the network is never asked, now or at a refresh, and the
   }
   assert.equal(asked.length, 0);
   assert.equal((await refused('demo-business', '/knowledge/sources', { source: 'plain', title: 'Plain', url: 'http://93.184.215.14/' }))[0], 400);
+});
+
+test('where the operator has not switched addresses on, none is read, and files work as always', async (t) => {
+  const { world, pages, asked, staff, refused, file, says } = await site(t, {}, {}, { addresses: false });
+  pages.set(ADDRESS, html('<p>Unused goods are taken back within 21 days.</p>'));
+  const [status, text] = await refused('demo-business', '/knowledge/sources', { source: 'returns', title: 'Returns', url: ADDRESS });
+  assert.equal(status, 400, text);
+  assert.match(text, /not read here: save the page/);
+  const { addresses, items } = await staff('demo-auditor', '/knowledge/sources');
+  assert.deepEqual([addresses, items], [false, []]);
+  await file('garden', 'The roof garden is free on weekends.');
+  assert.match((await says('Is the roof garden free on weekends?')).text, /free on weekends/);
+  await world.server.caretaker.round();
+  assert.equal(asked.length, 0);
 });
 
 test('a document for some is no document for the others, and another tenant has neither', async (t) => {

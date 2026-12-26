@@ -58,7 +58,7 @@ export interface Action extends Read {
   readonly shows?: readonly Column[];
   /** Read and shown once the form is filled in and before it is sent, for what is named only there. `:id` is what was typed into the field `typed`. */
   readonly check?: Read & { readonly typed: string };
-  /** For which rows it can be asked for at all. */
+  /** For which rows it can be asked for at all. For an action of a whole block: for which answer of what the block reads. */
   readonly when?: (row: Row) => boolean;
   /** Takes something away or cannot be taken back. */
   readonly grave?: true;

@@ -146,6 +146,8 @@ export function ruleHides(style: string): 'hides' | 'unsure' | 'shows' {
 }
 
 const NO_COLOUR = new Set([...KEPT, 'transparent', 'currentcolor', '0', '0 0']);
+/** A shadow that falls inwards by more than an edge can paint all that is behind the letters. */
+const fills = (value: string): boolean => value.includes('inset') && (lengthsIn(value.replace(/\([^()]*\)|#[0-9a-f]+/g, ''))?.some((length) => length >= 20) ?? true);
 const isPale = (value: string): boolean => ((colour) => colour !== undefined && alike(colour, [255, 255, 255]))(colourOf(value));
 
 /**
@@ -161,8 +163,9 @@ export class Colours {
     if (this.unknown) return;
     const set = declaredIn(style).filter(([, value]) => !NO_COLOUR.has(value));
     const grounds = set.filter(([name]) => ['background', 'background-color', 'background-image'].includes(name));
-    this.#ground ||= grounds.some(([, value]) => !isPale(value));
-    this.#apart ||= set.some(([name]) => isColour(name)) !== grounds.length > 0;
+    const filled = set.some(([name, value]) => name.endsWith('box-shadow') && fills(value));
+    this.#ground ||= filled || grounds.some(([, value]) => !isPale(value));
+    this.#apart ||= filled || set.some(([name]) => isColour(name)) !== grounds.length > 0;
   }
 
   get unknown(): boolean {

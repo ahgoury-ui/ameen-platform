@@ -71,6 +71,38 @@ for (const [what, [format, cases]] of Object.entries(CASES)) {
   });
 }
 
+/** How long a document takes in all, and the longest piece of it in which nothing else could run. */
+async function piecesOf(text: string, format: Format, limits: typeof DEFAULT_KNOWLEDGE_LIMITS): Promise<readonly [all: number, longest: number]> {
+  const start = performance.now();
+  let [last, longest] = [start, 0];
+  const stop = (): void => void (longest = Math.max(longest, performance.now() - last));
+  const giveWay = async (): Promise<void> => {
+    stop();
+    await new Promise<void>((done) => setImmediate(done));
+    last = performance.now();
+  };
+  await extract(text, format, limits, giveWay).catch((error: { code?: string }) => assert.equal(error.code, 'validation_failed', String(error)));
+  stop();
+  return [performance.now() - start, longest];
+}
+
+test('a table of very many wide rows that are all but empty takes little time, and never much of it at once', async () => {
+  const names = (sign: string, name: string): string => Array.from({ length: 199 }, () => name).join(sign);
+  const [plain, marked] = ['word '.repeat(40).trim(), 'e\u0301\u0323'.repeat(66)];
+  const cases: readonly (readonly [string, Format, string])[] = [plain, marked].flatMap((name, index) => [
+    [`CSV ${index}`, 'csv', filled(`${names(';', name)}\n`, `x${';'.repeat(198)}\n`)(FULL)],
+    [`Markdown ${index}`, 'markdown', filled(`|${names('|', name)}|\n|${'-|'.repeat(199)}\n`, `|x${'|'.repeat(198)}\n`)(FULL)],
+    [`Markdown with every cell filled ${index}`, 'markdown', filled(`|${names('|', name)}|\n|${'-|'.repeat(199)}\n`, `|${'x|'.repeat(199)}\n`)(FULL)],
+    [`HTML ${index}`, 'html', filled(`<table><tr>${`<th>${name}</th>`.repeat(199)}</tr>`, `<tr><td>x</td>${'<td></td>'.repeat(198)}</tr>`, '</table>')(FULL)],
+  ] as const);
+  for (const limits of [DEFAULT_KNOWLEDGE_LIMITS, { ...DEFAULT_KNOWLEDGE_LIMITS, maxSourceCharacters: FULL }]) for (const [name, format, text] of cases) {
+    let [all, longest] = await piecesOf(text, format, limits);
+    // Other work on this machine may have come in between.
+    if (all > 4000 || longest > 400) [all, longest] = (([a, b]) => [Math.min(a, all), Math.min(b, longest)])(await piecesOf(text, format, limits));
+    assert.ok(all <= 4000 && longest <= 400, `${name}: ${all} ms in all, ${longest} ms at once`);
+  }
+});
+
 test('of the sheets of a page only so much is read, other work runs in between, and what was left out is told', async () => {
   const rule = '.x{display:none}';
   let turns = 0;

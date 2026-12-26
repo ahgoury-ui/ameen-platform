@@ -103,7 +103,8 @@ export function knowledgeRoutes(deps: ControlPlaneDeps): readonly Route[] {
       async run({ scope }) {
         const records = [...(await library.parts.shelf.all(scope))].sort((a, b) => (a.id < b.id ? -1 : 1));
         const held = records.flatMap(({ active, waiting }) => [active, waiting]).reduce((sum, version) => sum + (version?.characters ?? 0), 0);
-        return { items: records.map((record) => viewOf(record, clock.now())), usage: { sources: records.filter(({ state }) => state !== 'withdrawn').length, maxSources: limits.maxSources, characters: held, maxCharacters: limits.maxTenantCharacters } };
+        const { addresses } = library.parts;
+        return { items: records.map((record) => ({ ...viewOf(record, clock.now()), addresses })), addresses, usage: { sources: records.filter(({ state }) => state !== 'withdrawn').length, maxSources: limits.maxSources, characters: held, maxCharacters: limits.maxTenantCharacters } };
       },
     },
     {

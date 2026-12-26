@@ -107,7 +107,7 @@ export class KnowledgeWork {
   async #read(scope: TenantScope, id: string, terms: Terms, by: ActorRef): Promise<Version> {
     const { library, fetcher } = this.parts;
     const { limits } = library.parts;
-    if (terms.origin.kind !== 'url' || !fetcher) throw refusal('address_refused', 'addresses are not read here');
+    if (terms.origin.kind !== 'url' || !fetcher) throw refusal('addresses_off', 'addresses are not read here');
     const { status, contentType, body } = await fetcher(scope, terms.origin.url, { maxBytes: limits.maxFetchBytes, timeoutMs: limits.fetchTimeoutMs });
     if (status !== 200) throw refusal('http_status', `the address answered ${status}`);
     const { format, charset } = formatOfType(contentType);
@@ -169,7 +169,8 @@ export class KnowledgeWork {
     const now = clock.now();
     const records = await shelf.all(scope);
     if (records.length === 0) return;
-    const due = records.flatMap((record) => ((at) => (at !== undefined && at <= now && !isExpired((record.wanted?.terms ?? record.active?.terms)?.expiresAt ?? null, now) ? [{ id: record.id, at }] : []))(dueAt(record)));
+    // Where addresses are not read, what came from one stays in use as it is and shows its age.
+    const due = (this.parts.fetcher ? records : []).flatMap((record) => ((at) => (at !== undefined && at <= now && !isExpired((record.wanted?.terms ?? record.active?.terms)?.expiresAt ?? null, now) ? [{ id: record.id, at }] : []))(dueAt(record)));
     for (const { id } of due.sort((a, b) => a.at - b.at).slice(0, DUE_AT_ONCE)) await library.enqueue(scope, { task: 'fetch', source: id });
     const mayEmbed = await this.parts.mayCallModel(scope);
     for (const { id, state, active, embedded, embedding } of mayEmbed ? records : []) {

@@ -206,7 +206,7 @@ test('a page\'s own style sheets hide text as a browser would, and what cannot b
     '<style>.a{.x{display:none}}</style>', '<style>.x{display:var(--d)}</style>', '<style>.x{color:#fff}</style>', '<svg><style>.x{display:none}</style></svg>',
   ]) assert.equal((await read(`${head}${seen}`, 'html')).unreadStyles, 1, head);
   // Nothing of this hides text, and nobody is told that it might.
-  for (const sheet of ['.x{display:flex}', '@media print{p{display:none}}', '[hidden]{display:none}', 'p::before{display:none}', '@keyframes a{from{opacity:0}}', ':root{--d:none}', 'p{color:#222;background:#fff}', '']) {
+  for (const sheet of ['.x{display:flex}', '@media print{p{display:none}}', '[hidden]{display:none}', 'p::before{display:none}', 'p:after{display:none}', 'p::-webkit-scrollbar{display:none}', 'p:-ms-input-placeholder{color:#fff;opacity:0}', 'p{box-shadow:0 1px 2px #000}', 'p{color:#222;box-shadow:inset 0 1px 1px rgba(0,0,0,.075)}', '@keyframes a{from{opacity:0}}', ':root{--d:none}', 'p{color:#222;background:#fff}', '']) {
     const { blocks, hiddenParts, unreadStyles } = await read(`<style>${sheet}</style><p class=x>seen`, 'html');
     assert.deepEqual([blocks.length, hiddenParts, unreadStyles], [1, 0, 0], sheet);
   }
@@ -220,7 +220,8 @@ test('what may hide text and cannot be judged is told: a very long attribute, th
     `<style>.x{display:none}</style><p class="${'a '.repeat(10_050)}x">maybe`, `<style>#x{display:none}</style><p id="${' '.repeat(10_050)}x">maybe`, `<link rel="${' '.repeat(10_050)}stylesheet" href=a.css>maybe`,
     ...['::first-line', ':first-line', '::first-letter', ':first-letter'].map((part) => `<style>p${part}{font-size:0}</style><p>maybe`),
     `<style>${dark}.x{color:#000}</style><p class=x>maybe`, `<style>${dark}</style><p style="color:#000">maybe`, `<style>${dark}</style><p>maybe`, '<body bgcolor=black><p style="color:#000">maybe', '<body bgcolor="000000"><font color="000000">maybe', '<body background="night.png"><font color=black>maybe',
-    '<div style="background:#000;color:#fff"><p style="color:#000">maybe</div>', '<style>.a{background-color:var(--dark)}.x{color:#111}</style><p>maybe', '<style>.a{background:#000;color:#fff}.x{background:#fff}</style><p>maybe', '<style>.a{background-image:url(a.png)}</style><p>maybe',
+    '<div style="background:#000;color:#fff"><p style="color:#000">maybe</div>', '<style>.a{background-color:var(--dark)}.x{color:#111}</style><p>maybe', '<style>.a{background:#000;color:#fff}.x{background:#fff}</style><p>maybe', '<style>.a{background-image:url(a.png)}</style><p>maybe', '<style>p{color:#000;box-shadow:inset 0 0 0 999px #000}</style><p>maybe',
+    ...[':-webkit-any-link', ':-moz-any-link', 'a:-webkit-any-link'].map((link) => `<style>${link}{display:none}</style><p>seen <a href=x>maybe</a>`),
     '<style>/* .x{display:none}</style><p>maybe', '<style>.a{content:".x{display:none}</style><p>maybe', '<style>.a{cursor:url(.x{display:none}</style><p>maybe',
   ]) assert.equal(await count(page), 1, page.slice(0, 60) + page.slice(-60));
   for (const page of ['<style>body{background:#fff}.x{color:#222}</style><p>seen', '<style>.a{background:#003366;color:#fff}</style><p>seen', '<p style="color:#222">seen', '<style>a{background:none;color:#036}b{background:transparent}</style><p>seen', '<body bgcolor=ffffff><font color="222222">seen']) assert.equal(await count(page), 0, page);

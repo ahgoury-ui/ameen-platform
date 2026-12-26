@@ -23,7 +23,7 @@ const MOST_NESTED = 32;
 const NOT_FOR_TEXT = /^@(?:font-face|(?:-\w+-)?keyframes|page|property|counter-style|font-feature-values|charset|namespace|media\s+print\s*$)/;
 const SIMPLE = /^(\*|[a-z][\w-]*)?((?:[.#][\w\u0080-\uffff-]+)*)$/;
 /** What is no text of the page or not its look at rest, and marks the reader knows by itself. */
-const NO_TEXT = /::?(?:before|after|marker|placeholder|selection|backdrop|file-selector-button|-(?:webkit|moz|ms|o)-[\w-]+)$|^(?:\w+)?\[(?:hidden|aria-hidden(?:=["']?true["']?)?)\]$/;
+const NO_TEXT = /(?::(?:before|after|-moz-placeholder|-ms-input-placeholder)|::(?:marker|placeholder|selection|backdrop|file-selector-button|-(?:webkit|moz|ms|o)-[\w-]+))$|^(?:\w+)?\[(?:hidden|aria-hidden(?:=["']?true["']?)?)\]$/;
 
 /** What is read of all sheets of one page, in characters; the names of a rule count again for every block within it. */
 export const MOST_READ = 1_000_000;

@@ -1,6 +1,6 @@
 # Knowledge
 
-A tenant gives the assistant documents and pages to answer from, and answers written by people. It is done in the console under **Knowledge**. Decisions [0073](../decisions/0073-sources-and-their-versions.md) to [0079](../decisions/0079-what-may-go-to-documents.md).
+A tenant gives the assistant documents to answer from, and answers written by people. It is done in the console under **Knowledge**. Decisions [0073](../decisions/0073-sources-and-their-versions.md) to [0080](../decisions/0080-web-addresses-are-off.md).
 
 ## Try it with the demo
 
@@ -38,10 +38,18 @@ Where customers have other words for something, add them as `synonyms` in the ov
 | | |
 |---|---|
 | Files | text, Markdown, HTML, JSON, CSV in UTF-8. PDF and Word are refused: save them as text first |
-| Pages | one address that begins with `https://` and is open to everybody. A private address needs an entry of the operator under `knowledge.outbound`. No link is followed, and no redirect: give the address it leads to |
+| Pages | only where the operator switched them on, see below. One address that begins with `https://` and is open to everybody. A private address needs an entry of the operator under `knowledge.outbound`. No link is followed, and no redirect: give the address it leads to |
 | Only for | labels of callers. Empty: everybody |
 | Not after | a date from which it is not used |
 | Read again | every so many hours, or only when somebody asks. Changed text always waits for a second person |
+
+**Web pages are off by default.** Without them, save the page and add it as a file. The operator switches them on for all tenants:
+
+```json
+{ "knowledge": { "addresses": true } }
+```
+
+A page is read in the same process that answers customers, and whoever owns the page decides what is in it. Its size, the time of reading and the work are limited, and nothing of it is used before a person approved it; still, switch it on only where tenants name pages you trust. Switched off again, what came from a page stays in use, is not read again, and its next version is a file.
 
 Nothing is used before a second person approved its text. Withdrawing needs one person and works at once, also for the approved answers that rest on the source.
 

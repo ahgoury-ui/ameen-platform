@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { canonicalJson } from '@ameen/kernel';
+import { KNOWLEDGE_QUEUE, createKnowledge } from '@ameen/knowledge';
 import { MemoryStore } from '@ameen/store';
 import { kit, T, CHECKER, MAKER, fileTerms, reasonIs, urlTerms, type Kit } from './knowledge-kit.js';
 import { everyStore } from './knowledge-stores.js';
@@ -210,4 +211,22 @@ test('what a node left that stopped while it made vectors is removed however muc
   k.clock.advance(2 * HOUR);
   await k.knowledge.tend(SHOP);
   assert.deepEqual((await k.storage.documents.query(SHOP, 'knowledge.indexing', { limit: 500 })).items, []);
+});
+
+test('where addresses are switched off again, what came from one stays in use, nobody asks for it, and it can be withdrawn', async () => {
+  const on = kit();
+  on.pages.set(URL_, page('A copy costs five.'));
+  await on.knowledge.library.add(SHOP, { id: 'fees', terms: urlTerms(URL_, { refreshHours: 1 }), replace: false, by: MAKER });
+  await on.run(SHOP);
+  await on.knowledge.library.use(SHOP, await on.knowledge.library.proposal(SHOP, 'fees'), CHECKER);
+  await on.run(SHOP);
+  const off = createKnowledge({ storage: on.storage, clock: on.clock, model: { embed: async () => Promise.reject(new Error('no model')) }, ledger: { append: async () => ({}) as never } });
+  on.clock.advance(3 * 3_600_000);
+  await off.tend(SHOP);
+  assert.deepEqual(await on.storage.jobs.lease(SHOP, KNOWLEDGE_QUEUE, { workerId: 'test', leaseMs: 1000, limit: 10 }), []);
+  assert.equal((await off.retrieve(SHOP, { text: 'what does a copy cost', locale: 'en', topK: 5, accessLabels: [] })).length, 1);
+  await assert.rejects(off.library.askAgain(SHOP, 'fees', MAKER), reasonIs('addresses_off'));
+  await assert.rejects(off.library.add(SHOP, { id: 'fees', terms: urlTerms(URL_), replace: true, by: MAKER }), reasonIs('addresses_off'));
+  await off.library.withdraw(SHOP, 'fees', { by: MAKER, reason: 'old' });
+  assert.equal((await off.retrieve(SHOP, { text: 'what does a copy cost', locale: 'en', topK: 5, accessLabels: [] })).length, 0);
 });

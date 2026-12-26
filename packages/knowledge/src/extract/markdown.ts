@@ -60,31 +60,49 @@ function withoutEnd(title: string): string {
 function cellsOf(row: string): string[] {
   const cells = row.replace(/^\||\|$/g, '').split(/(?<!\\)\|/, MAX_FIELDS + 1);
   if (cells.length > MAX_FIELDS) throw refusal('malformed', `a row of a table has more than ${MAX_FIELDS} fields`);
-  return cells.map((cell) => inline(cell.replace(/\\\|/g, '|')).trim());
+  return cells.map((cell) => (cell === '' ? '' : inline(cell.replace(/\\\|/g, '|')).trim()));
 }
 
-/** A table by its lines. Its first row names the columns when the line of dashes follows it. */
+/** A table by its lines. Its first row names the columns when the line of dashes follows it. Every other row is handed on as it comes, so that a long table is read a line at a time like the rest. */
 class Table {
   #names: string[] | undefined;
-  #rows: string[][] = [];
+  /** The first row, until the next line says what it is. */
+  #first: string[] | undefined;
+  #begun = false;
 
   constructor(private readonly into: Collector) {}
 
   get open(): boolean {
-    return this.#rows.length > 0 || this.#names !== undefined;
+    return this.#begun || this.#first !== undefined || this.#names !== undefined;
+  }
+
+  #row(cells: readonly string[]): void {
+    if (!this.#begun) this.into.apart();
+    this.#begun = true;
+    this.into.row(cells, this.#names);
+  }
+
+  #release(): void {
+    if (this.#first) this.#row(this.#first);
+    this.#first = undefined;
   }
 
   line(row: string): void {
-    if (!/^[|\s:-]+$/.test(row)) this.#rows.push(cellsOf(row));
-    else if (this.#names === undefined && this.#rows.length === 1) this.#names = this.#rows.pop();
+    if (/^[|\s:-]+$/.test(row)) {
+      if (this.#first) [this.#names, this.#first] = [this.#first, undefined];
+      return;
+    }
+    const cells = cellsOf(row);
+    this.#release();
+    if (this.open) this.#row(cells);
+    else this.#first = cells;
   }
 
   end(): void {
-    if (this.#rows.length > 0) this.into.apart();
+    this.#release();
     // A table of names alone is a line like any other.
-    else if (this.#names) this.into.row(this.#names);
-    for (const row of this.#rows) this.into.row(row, this.#names);
-    [this.#names, this.#rows] = [undefined, []];
+    if (!this.#begun && this.#names) this.into.row(this.#names);
+    [this.#names, this.#begun] = [undefined, false];
   }
 }
 

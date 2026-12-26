@@ -166,10 +166,10 @@ export async function customerName(_scope: TenantScope, { customer, principal }:
  * question goes to a model for a tenant that is in safe mode, is stopped, or may not have one at all.
  */
 function knowledgeOf({ settings, clock }: ModulesInput, { store, trust, models, registry, transport }: Pick<Modules, 'store' | 'trust' | 'models' | 'registry'> & { readonly transport: Transport }, modeOf: (scope: TenantScope) => Promise<RuntimeMode>): Knowledge {
-  const { limits, nearness, outbound: allow } = settings.knowledge;
+  const { addresses, limits, nearness, outbound: allow } = settings.knowledge;
   return createKnowledge({
     storage: store.storage, model: models.model, ledger: trust.ledger, clock, crypto: cryptoRegistry, limits, nearness, wordsOf: synonymsOf(registry),
-    fetcher: createKnowledgeFetcher(createOutbound({ transport, resolver: createDnsResolver(), allow })),
+    ...(addresses ? { fetcher: createKnowledgeFetcher(createOutbound({ transport, resolver: createDnsResolver(), allow })) } : {}),
     mayCallModel: mayCallModelOf(registry, modeOf),
   });
 }

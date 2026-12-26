@@ -19,6 +19,8 @@ export interface LibraryParts {
   readonly clock: Clock;
   readonly limits: KnowledgeLimits;
   readonly giveWay?: GiveWay;
+  /** Whether addresses are read here at all. */
+  readonly addresses: boolean;
 }
 
 export interface NewSource {
@@ -107,6 +109,10 @@ export class Library {
     if (new Set([...held.map((version) => audienceOf(version.terms.labels)), audienceOf(terms.labels)]).size > limits.maxAudiences) throw refusal('quota_audiences', `the sources of a tenant have up to ${limits.maxAudiences} different sets of labels`);
   }
 
+  #assertAddresses(): void {
+    if (!this.parts.addresses) throw refusal('addresses_off', 'web addresses are not read here: save the page and add it as a file, or ask the operator');
+  }
+
   async add(scope: TenantScope, { id, terms: given, content, replace, by }: NewSource): Promise<SourceRecord> {
     checkId(id);
     const terms = checkTerms(given);
@@ -119,6 +125,7 @@ export class Library {
     const base = known && before ? before.record : empty(id, this.now());
     let record: SourceRecord;
     if (terms.origin.kind === 'url') {
+      this.#assertAddresses();
       await this.#fits(scope, id, terms, { characters: 0, instead: false });
       record = { ...base, wanted: { terms, by }, attempt: null, changedAt: this.now() };
     } else record = { ...base, waiting: await this.lay(scope, id, { text: content as string, format: formatOfName(terms.origin.name), terms, by }), wanted: null, attempt: null, changedAt: this.now() };
@@ -134,6 +141,7 @@ export class Library {
     const { record } = await this.parts.shelf.need(scope, id);
     const terms = record.wanted?.terms ?? record.active?.terms ?? record.waiting?.terms;
     if (record.state === 'withdrawn' || terms?.origin.kind !== 'url') throw refusal('withdrawn', 'only an address that is not withdrawn is read again');
+    this.#assertAddresses();
     if (!record.wanted && !record.active) await this.parts.shelf.change(scope, id, (now) => (now.wanted || now.active ? undefined : { ...now, wanted: { terms, by } }));
     await this.note(scope, 'source.refresh_asked', by, id, {});
     await this.enqueue(scope, { task: 'fetch', source: id });

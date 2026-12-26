@@ -56,10 +56,14 @@ export class Collector {
   #before = '';
   /** The items above the next one, by depth. */
   #above: string[] = [];
+  /** The names of the table that is read, made ready once: it says them again with every row. */
+  #names: { readonly raw: readonly string[]; readonly ready: readonly string[] } = { raw: [], ready: [] };
+  #under = { raw: '', ready: '' };
 
   constructor(private readonly most: number, readonly pace: Pace) {}
 
   #taken(raw: string): string {
+    if (raw === '') return '';
     const { text, unseen } = clean(raw);
     this.unseenCharacters += unseen;
     const line = oneLine(text);
@@ -95,14 +99,20 @@ export class Collector {
 
   /** One row: each field by the name of its column, where it has one. `under`: the row that heads those below it. */
   row(cells: readonly string[], names: readonly string[] = [], under = ''): void {
+    if (names.length > 0 && this.#names.raw !== names) this.#names = { raw: names, ready: names.map(nameOf) };
+    const ready = names.length > 0 ? this.#names.ready : [];
     const fields = cells.flatMap((cell, index) => {
-      const [value, name] = [this.#taken(cell), nameOf(names[index])];
+      const [value, name = ''] = [this.#taken(cell), ready[index]];
       return value === '' ? [] : [name === '' ? value : `${name}: ${value}`];
     });
+    // Whoever reads the rows asks after each whether to give way: a wide row is much work, however short it is.
+    this.pace.due(16 * cells.length);
     if (fields.length === 0) return;
-    const above = nameOf(under);
+    if (under !== this.#under.raw) this.#under = { raw: under, ready: nameOf(under) };
+    const above = this.#under.ready;
     const text = `${above === '' ? '' : `${above} – `}${fields.join('; ')}`;
     this.#repeated += text.length;
+    this.pace.due(text.length);
     if (this.#repeated > MOST_REPEATED * this.most) throw refusal('too_large', `the rows of the document hold more than ${MOST_REPEATED * this.most} characters with the names of their columns`);
     this.blocks.push({ text, line: { kind: 'row', of: this.#list, lead: this.#before, depth: 0 } });
   }

@@ -29,7 +29,7 @@ export const DEFAULT_KNOWLEDGE_LIMITS: KnowledgeLimits = Object.freeze({
 /** Why something was refused, as a word that a person's screen can explain. */
 export type Reason =
   | 'format_unsupported' | 'type_refused' | 'encoding_unknown' | 'encoding_broken' | 'too_large' | 'too_deep' | 'malformed' | 'no_text' | 'too_many_passages'
-  | 'quota_sources' | 'quota_characters' | 'quota_answers' | 'quota_audiences' | 'address_refused' | 'field' | 'not_waiting' | 'withdrawn' | 'expired' | 'changed' | 'exists' | 'unknown_source'
+  | 'quota_sources' | 'quota_characters' | 'quota_answers' | 'quota_audiences' | 'address_refused' | 'addresses_off' | 'field' | 'not_waiting' | 'withdrawn' | 'expired' | 'changed' | 'exists' | 'unknown_source'
   | 'source_not_in_use' | 'source_labels' | 'question_taken' | 'needs_tool' | 'http_status' | 'unknown';
 
 export function refusal(reason: Reason, detail: string, code: ErrorCode = ErrorCodes.VALIDATION_FAILED): PlatformError {

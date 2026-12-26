@@ -48,7 +48,7 @@ export function createKnowledge(options: KnowledgeOptions): Knowledge {
   for (const { none, full } of Object.values(nearness)) if (!(none >= 0 && none < full && full <= 1)) throw new RangeError('what nearness is worth goes from none to full, between 0 and 1');
   const limits = { ...DEFAULT_KNOWLEDGE_LIMITS, ...options.limits };
   const shelf = new Shelf(storage, crypto);
-  const library = new Library({ storage, shelf, ledger, clock, limits, ...(giveWay ? { giveWay } : {}) });
+  const library = new Library({ storage, shelf, ledger, clock, limits, addresses: fetcher !== undefined, ...(giveWay ? { giveWay } : {}) });
   const answers = new Answers(storage, library);
   const work = new KnowledgeWork({ library, model, embedTimeoutMs, mayCallModel, ...(giveWay ? { giveWay } : {}), ...(fetcher ? { fetcher } : {}) });
   const search = new Search({

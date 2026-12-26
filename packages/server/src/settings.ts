@@ -28,11 +28,11 @@ export interface OperatorSettings {
   readonly apiKeyPeppers: readonly string[];
   /** Purposes a customer must have agreed to before an action that is not public runs for them. */
   readonly requiredConsent: readonly string[];
-  /** How much knowledge one tenant may hold, what nearness is worth for each embedding model, and the private or plain origins whose pages may be read as documents: never those of `outbound`. */
-  readonly knowledge: { readonly outbound: readonly AllowEntry[]; readonly limits: Partial<KnowledgeLimits>; readonly nearness: Readonly<Record<string, Nearness>> };
+  /** How much knowledge one tenant may hold, what nearness is worth for each embedding model, and the private or plain origins whose pages may be read as documents: never those of `outbound`. `addresses`: whether web addresses are read as documents at all. */
+  readonly knowledge: { readonly addresses: boolean; readonly outbound: readonly AllowEntry[]; readonly limits: Partial<KnowledgeLimits>; readonly nearness: Readonly<Record<string, Nearness>> };
 }
 
-export const NO_SETTINGS: OperatorSettings = Object.freeze({ outbound: [], tokenServices: {}, secretStores: [], tenantSecretPrefixes: {}, platformIssuers: [], reservedHosts: [], apiKeyPeppers: [], requiredConsent: [], knowledge: Object.freeze({ outbound: [], limits: {}, nearness: {} }) });
+export const NO_SETTINGS: OperatorSettings = Object.freeze({ outbound: [], tokenServices: {}, secretStores: [], tenantSecretPrefixes: {}, platformIssuers: [], reservedHosts: [], apiKeyPeppers: [], requiredConsent: [], knowledge: Object.freeze({ addresses: false, outbound: [], limits: {}, nearness: {} }) });
 
 type Plain = Record<string, unknown>;
 const isPlain = (value: unknown): value is Plain => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -77,7 +77,8 @@ function readStores(value: unknown, schemes: readonly string[]): readonly Secret
 }
 
 function readKnowledge(value: unknown): OperatorSettings['knowledge'] {
-  const { outbound = [], limits = {}, nearness = {} } = only(value, 'knowledge', ['outbound', 'limits', 'nearness']);
+  const { addresses = false, outbound = [], limits = {}, nearness = {} } = only(value, 'knowledge', ['addresses', 'outbound', 'limits', 'nearness']);
+  if (typeof addresses !== 'boolean') throw invalid('knowledge.addresses', 'must be true or false');
   const wanted = only(limits, 'knowledge.limits', Object.keys(DEFAULT_KNOWLEDGE_LIMITS));
   if (Object.values(wanted).some((limit) => !Number.isSafeInteger(limit) || (limit as number) < 1)) throw invalid('knowledge.limits', 'must hold whole numbers above zero');
   if (!isPlain(nearness)) throw invalid('knowledge.nearness', 'must be an object');
@@ -85,7 +86,7 @@ function readKnowledge(value: unknown): OperatorSettings['knowledge'] {
     const { none, full } = only(measure, `knowledge.nearness.${model.slice(0, 40)}`, ['none', 'full']);
     if (typeof none !== 'number' || typeof full !== 'number' || !(none >= 0 && none < full && full <= 1)) throw invalid(`knowledge.nearness.${model.slice(0, 40)}`, 'must go from none to full, between 0 and 1');
   }
-  return { outbound: readAllow(outbound, 'knowledge.outbound'), limits: wanted as Partial<KnowledgeLimits>, nearness: nearness as Record<string, Nearness> };
+  return { addresses, outbound: readAllow(outbound, 'knowledge.outbound'), limits: wanted as Partial<KnowledgeLimits>, nearness: nearness as Record<string, Nearness> };
 }
 
 /** Reads the settings file's text. Unknown settings are refused, so that a misspelled one is noticed. */

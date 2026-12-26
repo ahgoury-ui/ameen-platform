@@ -6,6 +6,7 @@ import type { Action, Block, Row } from '../src/definition.js';
 import { contextOf, requestOf, startsOf } from '../src/form.js';
 import { SCREENS } from '../src/screens/index.js';
 import { ActionForm } from '../src/ui/ActionDialog.js';
+import { BlockBody } from '../src/ui/BlockView.js';
 import { Answer } from '../src/ui/Answer.js';
 import { Differences } from '../src/ui/ChangeView.js';
 import { show, tagsOf, unreadable } from './helpers.js';
@@ -52,6 +53,15 @@ test('what differs in a change stands in the direction of its own language', () 
   const html = show(<Differences now={{ text: ['The old text.'] }} after={{ text: ['تُعاد البضائع خلال 21 يومًا.'] }} caption="x" />);
   assert.match(html, /<code dir="auto">[^<]*تُعاد البضائع خلال 21 يومًا\.[^<]*<\/code>/);
   assert.equal(tagsOf(html, 'pre').filter((tag) => !tag.includes('dir="auto"')).length, 0);
+});
+
+test('a page is offered only where pages are read; elsewhere the next version of one is a file', () => {
+  const offered = (row: Row): string[] => ['refresh', 'next-page', 'next-file'].filter((id) => actionAt('sources', id).when?.(row) === true);
+  assert.deepEqual([offered({ address: 'https://a.example/', addresses: true }), offered({ address: 'https://a.example/', addresses: false }), offered({ address: null, addresses: true })], [['refresh', 'next-page'], ['next-file'], ['next-file']]);
+  const list = blocks.find(({ id }) => id === 'sources') as Block;
+  const view = (loaded: Parameters<typeof BlockBody>[0]['loaded']): string => show(<BlockBody block={list} loaded={loaded} asked={{ typed: {} }} onAsk={nothing} onChoose={nothing} />);
+  assert.ok(view({ at: 'ready', answer: { items: [], addresses: true } }).includes('Add a page'));
+  for (const loaded of [{ at: 'ready', answer: { items: [], addresses: false } }, { at: 'loading' }] as const) assert.deepEqual([view(loaded).includes('Add a file'), view(loaded).includes('Add a page')], [true, false]);
 });
 
 test('a file goes with its name, and the terms of a page that nobody changed are sent as they are', () => {

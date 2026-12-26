@@ -5,6 +5,7 @@ import { Joined, type Stand } from '../text/raised.js';
 import { MAX_FIELDS } from './data.js';
 import { decodeEntities } from './entities.js';
 import { Colours } from './styles.js';
+import { writeLines, type Line } from './table.js';
 import { Open, RAW, STRUCK, readTag, skipDeclaration, skipRaw } from './tags.js';
 
 /** Without tags, comments and scripts, and without what a tag hides: HTML in Markdown is a part of the page like any other. Lines stay lines. */
@@ -79,46 +80,25 @@ function cellsOf(row: string): string[] {
   return cells.map((cell) => (cell === '' ? '' : inline(cell.replace(/\\\|/g, '|')).trim()));
 }
 
-/** A table by its lines. Its first row names the columns when the line of dashes follows it. Every other row is handed on as it comes, so that a long table is read a line at a time like the rest. */
+/** A table by its lines. The row above a line of dashes names the columns. */
 class Table {
-  #names: string[] | undefined;
-  /** The first row, until the next line says what it is. */
-  #first: string[] | undefined;
-  #begun = false;
+  #lines: Line[] = [];
 
   constructor(private readonly into: Collector) {}
 
   get open(): boolean {
-    return this.#begun || this.#first !== undefined || this.#names !== undefined;
-  }
-
-  #row(cells: readonly string[]): void {
-    if (!this.#begun) this.into.apart();
-    this.#begun = true;
-    this.into.row(cells, this.#names);
-  }
-
-  #release(): void {
-    if (this.#first) this.#row(this.#first);
-    this.#first = undefined;
+    return this.#lines.length > 0;
   }
 
   line(row: string): void {
-    if (/^[|\s:-]+$/.test(row)) {
-      if (this.#first) [this.#names, this.#first] = [this.#first, undefined];
-      return;
-    }
-    const cells = cellsOf(row);
-    this.#release();
-    if (this.open) this.#row(cells);
-    else this.#first = cells;
+    const last = this.#lines.at(-1);
+    if (!/^[|\s:-]+$/.test(row)) this.#lines.push({ cells: cellsOf(row), names: false });
+    else if (last) last.names = true;
   }
 
-  end(): void {
-    this.#release();
-    // A table of names alone is a line like any other.
-    if (!this.#begun && this.#names) this.into.row(this.#names);
-    [this.#names, this.#begun] = [undefined, false];
+  async end(): Promise<void> {
+    if (this.#lines.length > 0) await writeLines(this.into, this.#lines);
+    this.#lines = [];
   }
 }
 
@@ -134,8 +114,8 @@ export async function readMarkdown(text: string, into: Collector): Promise<void>
   /** How far the item that is being read stands in, where it is one, and how far those above it. */
   let item: number | undefined;
   let insets: number[] = [];
-  const flush = (): void => {
-    table.end();
+  const flush = async (): Promise<void> => {
+    await table.end();
     if (paragraph.length > 0 && item !== undefined) into.item(paragraph.join(' '), item);
     else if (paragraph.length > 0) into.add(paragraph.join(' '));
     [paragraph, item] = [[], undefined];
@@ -145,7 +125,7 @@ export async function readMarkdown(text: string, into: Collector): Promise<void>
     if (into.pace.due(line.length + 8)) await into.pace.rest();
     const bare = line.trim();
     if (/^(```|~~~)/.test(bare)) {
-      flush();
+      await flush();
       fenced = !fenced;
       continue;
     }
@@ -156,17 +136,17 @@ export async function readMarkdown(text: string, into: Collector): Promise<void>
     const inset = line.replace(/\t/g, '    ').search(/\S/);
     const heading = /^(#{1,6})\s+(.*)$/.exec(bare);
     if (heading) {
-      flush();
+      await flush();
       const words = inline(withoutEnd(heading[2] as string));
       into.title ??= heading[1] === '#' ? words.trim().slice(0, 300) || undefined : undefined;
       into.add(words, (heading[1] as string).length);
       insets = [];
-    } else if (bare === '' || /^([-*_])(?:\s*\1){2,}$/.test(bare.slice(0, 200)) || /^\[[^\]]{1,200}\]:\s/.test(bare)) flush();
+    } else if (bare === '' || /^([-*_])(?:\s*\1){2,}$/.test(bare.slice(0, 200)) || /^\[[^\]]{1,200}\]:\s/.test(bare)) await flush();
     else if (bare.startsWith('|') || (bare.includes('|') && (table.open || DASHES.test((lines[at + 1] ?? '').trim().slice(0, 500))))) {
-      if (paragraph.length > 0) flush();
+      if (paragraph.length > 0) await flush();
       table.line(bare);
     } else if (ITEM.test(bare)) {
-      flush();
+      await flush();
       insets = [...insets.filter((one) => one < inset), inset];
       item = insets.length - 1;
       paragraph.push(inline(bare.replace(ITEM, '')));
@@ -176,7 +156,7 @@ export async function readMarkdown(text: string, into: Collector): Promise<void>
       paragraph.push(inline(bare.replace(/^>+\s?/, '')));
     }
   }
-  flush();
+  await flush();
 }
 
 /** "- 50" may be an item or less than nothing. Markdown says which; a plain text does not, and keeps its sign. */

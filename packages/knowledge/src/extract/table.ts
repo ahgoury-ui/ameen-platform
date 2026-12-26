@@ -68,13 +68,18 @@ class Written {
   /** For each column, its last row with a figure. */
   readonly #figures: number[] = [];
 
-  constructor(private readonly into: Collector, private readonly rows: readonly Row[], private readonly told: Told) {
+  constructor(private readonly into: Collector, private readonly rows: readonly Row[], private readonly told: Told) {}
+
+  /** Looks at every row from the last to the first. */
+  *#look(): Generator<Row> {
+    const { rows } = this;
     let below: Row | undefined;
     for (let index = rows.length - 1; index >= 0; index -= 1) {
       this.#below[index] = below;
       const row = rows[index] as Row;
       if (!isWhole(row) && filled(row).length > 1) below = row;
       for (const [column, cell] of row.cells.entries()) if (this.#figures[column] === undefined && !isWhole(row) && hasDigits([cell])) this.#figures[column] = index;
+      yield row;
     }
   }
 
@@ -125,13 +130,14 @@ class Written {
     const fields = this.#names && this.#fieldsOf(row, index, this.#names);
     if (this.#names && !fields) this.#end();
     const { values, names } = fields ?? bare(row);
-    if (fields) this.#untold = [];
+    if (fields?.values.some((value, at) => !isBlank(value) && (fields.names[at] ?? '') !== '')) this.#untold = [];
     this.into.row(values, names, this.#under);
     if (filled(row).length > 1) this.#above = row;
   }
 
-  /** Says whether it has names. */
-  write(): boolean {
+  /** Says whether it has names. Gives each row it has worked at, so that others may have a turn. */
+  *write(): Generator<Row, boolean> {
+    yield* this.#look();
     const { rows, told: { at, strict = false, wanted = strict } } = this;
     let next = this.#begin(0);
     const named = next > 0;
@@ -139,12 +145,16 @@ class Written {
       const [row, before] = [rows[next] as Row, rows[next - 1]];
       // Where the file marks names once more, they hold from there on.
       if (row.names && before && !before.names && !isWhole(row)) {
-        const count = this.#begin(next);
+        // A row above that may be the upper part of these names: how far each of its cells goes, nobody can say.
+        const isUpper = (!hasDigits(before.cells) && filled(before).some((column) => column > 0)) || mayName(before, rows[next - 2], row, (column) => (this.#figures[column] ?? -1) > next);
+        const count = isUpper ? 0 : this.#begin(next);
+        if (isUpper) this.#end();
         this.#doubt ||= count === 0;
         next += count;
       }
       at?.(next);
       this.#row(rows[next] as Row, next);
+      yield rows[next] as Row;
     }
     this.#tellNames();
     const isWide = rows.some((row) => filled(row).length > (wanted ? 1 : 2));
@@ -153,7 +163,31 @@ class Written {
   }
 }
 
+/** A row of a table that is written as lines of text. */
+export interface Line {
+  readonly cells: readonly string[];
+  names: boolean;
+}
+
+/** Writes such a table. A row that is shorter than its names has the rest empty. */
+export async function writeLines(into: Collector, lines: readonly Line[]): Promise<void> {
+  const wide = (lines.find(({ names }) => names) ?? lines[0])?.cells.length ?? 0;
+  const rows = lines.map(({ cells, names }): Row => {
+    let end = cells.length;
+    while (end > wide && isBlank(cells[end - 1])) end -= 1;
+    return { cells: [...cells.slice(0, end), ...Array.from({ length: Math.max(0, wide - end) }, () => '')], names };
+  });
+  for (const { cells } of stepsOf(into, rows)) if (into.pace.due(cells.reduce((sum, cell) => sum + cell.length + 8, 0))) await into.pace.rest();
+}
+
 export function writeTable(into: Collector, all: readonly Row[], told: Told = {}): boolean {
+  const steps = stepsOf(into, all, told);
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
+}
+
+function* stepsOf(into: Collector, all: readonly Row[], told: Told = {}): Generator<Row, boolean> {
   // What stands over the whole table before its names is said of it as a sentence is.
   const begins = all.findIndex((row) => !isWhole(row));
   const titles = begins < all.length - 1 ? Math.max(0, begins) : 0;
@@ -166,7 +200,7 @@ export function writeTable(into: Collector, all: readonly Row[], told: Told = {}
   const full = (row: Row): Row => (row.cells.length === 1 && wide > 1 && row.whole !== true ? { ...row, cells: [...row.cells, ...Array.from({ length: wide - 1 }, () => '')], ...(row.from ? { from: Array.from({ length: wide }, (_, column) => column) } : {}) } : row);
   const [rows, { at }] = [all.slice(titles).map(full), told];
   if (rows.length > 0) into.apart();
-  const named = new Written(into, rows, { ...told, ...(at ? { at: (row) => at(titles + row) } : {}) }).write();
+  const named = yield* new Written(into, rows, { ...told, ...(at ? { at: (row) => at(titles + row) } : {}) }).write();
   into.apart();
   return named;
 }

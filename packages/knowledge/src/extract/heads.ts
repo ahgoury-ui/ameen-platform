@@ -30,7 +30,7 @@ const AMOUNT = new RegExp(`^${CURRENCY}?\\s*[-+]?\\p{N}[\\p{N}.,٫٬]*\\s*${CURR
 const isYear = (cell: string): boolean => /^\s*(?:19|20|١٩|٢٠)[\d٠-٩]{2}\s*$/u.test(cell);
 const yearOf = (cell: string): number => Number(cell.trim().replace(/[٠-٩]/g, (sign) => String(sign.charCodeAt(0) - 0x660)));
 /** What stands in the place of a figure and never names a column. */
-const VALUES = /^(?:[-–—✓✔✗✘×/]+|free(?: of charge)?|none|nil|yes|no|n\/?a|unlimited|on request|not available|مجان[ًا]*|مجاني|نعم|لا|لا يوجد|بدون|غير محدود|عند الطلب|غير متوفر)$/iu;
+const VALUES = /^(?:[-–—✓✔✗✘×/]+|free(?: of charge)?|none|nil|yes|no|n\/?a|unlimited|included|on request|not available|مجان[ًا]*|مجاني|نعم|لا|لا يوجد|بدون|مشمول|غير محدود|عند الطلب|غير متوفر)$/iu;
 
 export const isBlank = (text: string | undefined): boolean => text === undefined || text.trim() === '';
 export const hasDigits = (cells: readonly string[]): boolean => cells.some(hasFigure);
@@ -70,6 +70,13 @@ export function mayName(row: Row, above: Row | undefined, below: Row | undefined
   if (!figures.every((column) => canName(row.cells[column] as string))) return false;
   const isOther = (column: number): boolean => ((own) => own !== shape(above?.cells[column]) && own !== shape(below?.cells[column]))(shape(row.cells[column]));
   return row.looks === true ? figures.some(isOther) : figures.every(isOther) && values.some(isOver);
+}
+
+/** Whether the first row of a file that has no marks can be its names: they differ, and nothing in it is an amount, a value or a long text, or begins with a figure that is no year. */
+export function canHead(cells: readonly string[]): boolean {
+  const said = cells.filter((cell) => !isBlank(cell));
+  const isName = (cell: string): boolean => cell.length <= MAX_NAME && !VALUES.test(cell.trim()) && (!hasFigure(cell) || isYear(cell) || (canName(cell) && !/^\P{L}*\p{N}/u.test(cell)));
+  return new Set(said).size === said.length && said.every(isName);
 }
 
 export interface Heads {

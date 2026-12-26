@@ -10,7 +10,7 @@ import type { Extracted } from '../src/extract/blocks.js';
 import { DEFAULT_KNOWLEDGE_LIMITS } from '../src/common.js';
 import { extract } from '../src/extract/index.js';
 import { extractFile } from '../src/reading/read.js';
-import { asExcel, asHtml, asPdf, asSlides, asWord } from './draw-tables.js';
+import { asExcel, asHtml, asLines, asPdf, asSlides, asWord } from './draw-tables.js';
 import { Dice, Maker, compared, type Document, type Told, type Wishes } from './make-tables.js';
 
 type Script = 'latin' | 'arabic';
@@ -18,12 +18,20 @@ const read = (bytes: Uint8Array<ArrayBuffer>, format: Parameters<typeof extractF
 interface Format {
   readonly documents: number;
   readonly most?: number;
+  /** No cell goes over several columns or rows. */
+  readonly single?: boolean;
+  /** Only the first table of a file can have names. */
+  readonly alone?: boolean;
   /** The share of figures in plain tables that have to be told with the name of their column. */
   readonly named: number;
   readonly read: (document: Document, dice: Dice, script: Script, plain: boolean) => Promise<Extracted>;
 }
 const FORMATS: Readonly<Record<string, Format>> = {
   HTML: { documents: 400, named: 0.9, read: (document, dice) => extract(asHtml(document, dice), 'html', DEFAULT_KNOWLEDGE_LIMITS) },
+  // Neither says that a cell goes over others.
+  Markdown: { documents: 400, named: 0.9, single: true, read: (document) => extract(asLines(document, true), 'markdown', DEFAULT_KNOWLEDGE_LIMITS) },
+  // Only its first row names the columns, and not where a name begins with a figure, as many of these do.
+  CSV: { documents: 400, named: 0.5, single: true, alone: true, read: (document) => extract(asLines(document, false), 'csv', DEFAULT_KNOWLEDGE_LIMITS) },
   Word: { documents: 300, named: 0.9, read: (document, dice) => read(asWord(document, dice), 'docx') },
   Excel: { documents: 300, named: 0.8, read: (document, dice) => read(asExcel(document, dice), 'xlsx') },
   PowerPoint: { documents: 300, named: 0.9, read: (document, dice) => read(asSlides(document, dice), 'pptx') },
@@ -33,7 +41,7 @@ const FORMATS: Readonly<Record<string, Format>> = {
 
 async function told(format: Format, seed: number, script: Script, wishes: Wishes): Promise<Told> {
   const dice = new Dice(seed);
-  const document = new Maker(dice, { ...wishes, script }).document(1 + dice.below(4), format.most);
+  const document = new Maker(dice, { ...wishes, script }).document(wishes.plain && format.alone ? 1 : 1 + dice.below(4), format.most);
   const { blocks } = await format.read(document, dice, script, wishes.plain === true);
   return compared(document, blocks);
 }
@@ -42,7 +50,7 @@ for (const [name, format] of Object.entries(FORMATS)) for (const script of ['lat
   test(`no figure of an invented table is told under a name, a row or a heading of another: ${name}, ${script}`, async () => {
     let found = 0;
     for (let seed = 1; seed <= format.documents; seed += 1) {
-      const { wrong, found: some } = await told(format, seed, script, { merged: true, drawn: name === 'PDF' });
+      const { wrong, found: some } = await told(format, seed, script, { merged: format.single !== true, drawn: name === 'PDF' });
       assert.deepEqual(wrong, [], `document ${seed}`);
       found += some;
     }

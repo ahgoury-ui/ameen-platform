@@ -62,7 +62,11 @@ test('characters nobody sees are taken out and counted', async () => {
 
 test('records of JSON and CSV say each field by its name', async () => {
   assert.equal(await textOf(JSON.stringify({ rooms: [{ roomType: 'Suite', price: 120, tags: ['quiet', 'sea'], detail: { max_guests: 3 } }] }), 'json'), 'rooms – room Type: Suite; price: 120\ntags: quiet, sea\ndetail – max guests: 3');
-  assert.equal(await textOf('\ufeffName;Fee\r\n"Copy; ""stamped""\nsecond line";5\r\n;\r\nPlain;=1+1\r\n', 'csv'), 'Name: Copy; "stamped" second line; Fee: 5\nName: Plain; Fee: =1+1');
+  assert.equal(await textOf('\ufeffName;Fee\r\n"Copy; ""stamped""\nsecond line";5\r\nPlain;=1+1\r\n', 'csv'), 'Name: Copy; "stamped" second line; Fee: 5\nName: Plain; Fee: =1+1');
+  // Behind an empty row, a title or a row of other fields may stand another table. A title above the names is a sentence, and a figure with a comma is one figure.
+  for (const between of [';', '', 'Rooms', 'Rooms;Price;Tax']) assert.ok((await textOf(`Fees 2026\nName;Fee\nCopy;1,500\n${between}\nSea;1,200\n`, 'csv')).endsWith('Sea; 1,200'), between);
+  assert.equal(await textOf('Fees 2026\nName;Fee\nCopy;1,500\nSea;1,200\n', 'csv'), 'Fees 2026\nName: Copy; Fee: 1,500\nName: Sea; Fee: 1,200');
+  assert.equal(await textOf('Blue;25\nGreen;40\n', 'csv'), 'Blue; 25\nGreen; 40');
 });
 
 test('what cannot be read is refused with its reason', async () => {

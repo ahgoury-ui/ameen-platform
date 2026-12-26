@@ -59,4 +59,5 @@ export function apartFromFigures(text: string): { readonly text: string; readonl
 }
 
 /** Whether a text holds a figure, marks for notes apart. */
-export const hasFigure = (text: string): boolean => /\p{N}/u.test(text.replace(new RegExp(`[${SHIFTED}]`, 'gu'), ''));
+const FIGURE = new RegExp(`(?![${SHIFTED}])\\p{N}`, 'u');
+export const hasFigure = (text: string): boolean => FIGURE.test(text);

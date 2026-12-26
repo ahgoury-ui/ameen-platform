@@ -98,6 +98,6 @@ test('a note with no room left beside a line stays behind its list, and cutting 
 });
 
 test('names of columns are said again with every row only up to a limit', async () => {
-  const table = `${'a column with quite a long name;'.repeat(20)}\n${`${'1;'.repeat(20)}\n`.repeat(6000)}`;
+  const table = `${Array.from({ length: 20 }, (_, column) => `a column with quite a long name ${column};`).join('')}\n${`${'1;'.repeat(20)}\n`.repeat(6000)}`;
   await assert.rejects(extract(table, 'csv', DEFAULT_KNOWLEDGE_LIMITS), (error: { details?: { reason?: string } }) => error.details?.reason === 'too_large');
 });

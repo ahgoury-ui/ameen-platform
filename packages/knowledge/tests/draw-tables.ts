@@ -20,6 +20,18 @@ export function asHtml({ tables }: Document, dice: Dice): string {
   }).join('\n');
 }
 
+/** `dashes`: rows of Markdown, the names above a line of dashes; else rows of a CSV, where the first names the columns. */
+export function asLines({ tables }: Document, dashes: boolean): string {
+  return tables.map((table) => {
+    const rows = table.rows.map((row, at) => {
+      const cells = row.cells.map((one) => one?.text ?? '');
+      return dashes ? `| ${cells.join(' | ')} |${isMarked(table, at) && at === table.heads - 1 ? `\n|${'---|'.repeat(cells.length)}` : ''}` : cells.join(';');
+    });
+    // Without a line between them, two tables are one.
+    return [...(table.heading === undefined ? [] : [dashes ? `\n## ${table.heading}\n` : table.heading]), ...rows].join('\n');
+  }).join('\n\n');
+}
+
 export function asWord({ tables }: Document, dice: Dice): Uint8Array<ArrayBuffer> {
   return docx(tables.map((table) => {
     const marks = dice.is(0.5);

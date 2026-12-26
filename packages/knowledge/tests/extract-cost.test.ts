@@ -24,6 +24,7 @@ const CASES: Readonly<Record<string, readonly [Format, readonly (readonly [strin
     ...each(SHEETS, (part) => filled('<style>', part, '{display:none}</style><p class=x>seen')),
     ...each(['1', 'a', 'a(', '1px '], (part) => filled('<style>.x{left:', part, ';}</style><p class=x>seen')), ...each(['a', 'a('], (part) => filled('<style>.x{transform:', part, ';}</style><p class=x>seen')),
     ['a long ground of many letters', both('<style>.x{background:rgb(', '1 ', ');', 'color:#123;', '}</style><p>seen')], ['a rule for many with many blocks', both('<style>', '.a,', '.b{', '@media x{display:none}', '}</style><p>seen')],
+    ['a rule of many classes for many elements', both('<style>.x', '.a', '{display:none}</style>', '<p class="a x">a')],
     ['many rules and many classes', (length) => `<style>${Array.from({ length: length / 60 }, (_, n) => `.c${n}.z{display:none}`).join('')}</style>${`<p class="${Array.from({ length: 1200 }, (_, n) => `c${n}`).join(' ')}">a`.repeat(length / 2 / 7000)}`],
   ]],
   'a tag': ['html', [
@@ -37,7 +38,7 @@ const CASES: Readonly<Record<string, readonly [Format, readonly (readonly [strin
     ...each(['[', '[](', '[a](b "', '![', '*', '`', '\\', '|', '-|', '- - ', '#', '>', '- a\n', '|-', '<a ', '***', '[a]:'], (part) => filled('seen\n\n', part)),
     ['a long name of a column', both('|', 'word ', '| b |\n|---|---|\n', '| 1 | 2 |\n')], ['a long item above many', both('x\n\n- ', 'word. ', '\n', '  - a\n')],
   ]],
-  CSV: ['csv', [...each(['"', '"a', ' "', 'a"', ';', '"a" "b"'], (part) => filled('a;b\n', part)), ['a long blank before quotes', both('a;b\n', ' ', 'x', 'x"')], ['a long name of a column', both('', 'word ', ';b\n', '1;2\n')]]],
+  CSV: ['csv', [...each(['"', '"a', ' "', 'a"', ';', '"a" "b"'], (part) => filled('a;b\n', part)), ['a long blank before quotes', both('a;b\n', ' ', 'x', 'x"')], ['a long name of a column', both('', 'word ', ';b\n', '1;2\n')], ['a long name over empty fields', both('b;', 'word ', '\n', '1;\n')]]],
   JSON: ['json', [
     ['a long name above many', both('{"', 'k ', '":[', '{"a":1},', '{"a":1}]}')], ['depth', (length) => '['.repeat(length / 2) + ']'.repeat(length / 2)], ['lists', filled('[', '[1],', '[1]]')], ['a name of capitals', filled('{"', 'aB', '":1}')], ['quotes', filled('["', '\\"', '"]')],
   ]],

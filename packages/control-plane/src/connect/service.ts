@@ -8,7 +8,7 @@ import type { Part } from '../bundle/part.js';
 import { listOf } from '../bundle/part.js';
 import type { ControlPlaneDeps } from '../deps.js';
 import { invalid } from '../input.js';
-import { digestText } from '../kinds.js';
+import { shortDigest } from '../kinds.js';
 import { resultsOf } from './classify.js';
 import { choiceOf, compileDraft, inForce, type Compiled, type CompiledAction, type Problem, type State } from './compile.js';
 import { plain, type Draft } from './draft.js';
@@ -16,7 +16,7 @@ import { explained } from './explain.js';
 import { nameAt, vocabularyOf } from './names.js';
 import { checkPlace, connectorOf, type Chosen } from './place.js';
 import { createPublishing, CONNECT_KIND, type Publishing } from './publish.js';
-import { movesOf, type Move } from './routing.js';
+import { movesOf, standingOf, type Move } from './routing.js';
 import { sampleOf, type SandboxInput, type SandboxReply, type SandboxTurn } from './sandbox.js';
 import { createTrialLimit } from './trials.js';
 import { summaryOf } from './summary.js';
@@ -46,13 +46,16 @@ export interface Connecting {
 }
 
 /** What a trial may leave open: how it is called, what customers say, and that somebody looked. */
-const OPEN_IN_TRIAL: ReadonlySet<string> = new Set(['not_reviewed', 'phrase_missing', 'phrase_unusable', 'title_missing', 'phrase_common', 'nothing_shown', 'action_taken', 'agent_missing', 'says_human', 'brand_unusable', 'rules_of_several_packs']);
+const OPEN_IN_TRIAL: ReadonlySet<string> = new Set(['not_reviewed', 'phrase_missing', 'phrase_unusable', 'title_missing', 'phrase_common', 'phrase_answered', 'credential_not_for_tenant', 'nothing_shown', 'action_taken', 'agent_missing', 'says_human', 'brand_unusable', 'rules_of_several_packs']);
 
 /** An action as the gateway takes it, without what is for the runtime. */
 export function definitionOf({ definition }: CompiledAction): ActionDef {
   const { personalFields: _personal, plainFields: _plain, routing: _routing, binding: _binding, ui: _ui, slotHints: _hints, ...def } = definition;
   return { ...def, version: 'draft' } as ActionDef;
 }
+
+/** What customers say for the operations that are used. */
+const phrasesOf = (draft: Draft): readonly string[] => [...new Set((draft.source?.operations ?? []).flatMap(({ name }) => ((choice) => (choice?.use ? choice.phrases : []))(choiceOf(draft, name))))];
 
 /** What every request needs: the packs, and the draft as the configuration it stands for. */
 function kitOf(deps: ControlPlaneDeps, publishing: Publishing) {
@@ -64,10 +67,15 @@ function kitOf(deps: ControlPlaneDeps, publishing: Publishing) {
     if (!pack) throw invalid('this tenant does not have that pack; the operator of the platform installs packs');
     return pack;
   };
-  const versionOf = (value: unknown): string => digestText(deps, plain(value)).slice('sha-256:'.length, 'sha-256:'.length + 16).replace(/[^A-Za-z0-9]/g, '0');
+  const versionOf = (value: unknown): string => shortDigest(deps, value);
+  /** Whether a credential could ever be used for this tenant. It says nothing about whether there is one. What is no reference at all is refused with the connection. */
+  const usable = (scope: TenantScope, { connection }: Draft): boolean => !/^[^:\s]+:./.test(connection?.credentialRef ?? '') || deps.credentials.mayUse(scope, connection?.credentialRef ?? '');
   const compile = async (scope: TenantScope, draft: Draft): Promise<{ readonly state: State; readonly compiled: Compiled; readonly pack: LoadedPack }> => {
     const [state, pack] = [await publishing.state(scope), packOf(draft.pack)];
-    return { state, pack, compiled: compileDraft({ draft, pack, packs: installed().length, state, versionOf }) };
+    const current = listOf(state.overlays).find((item) => item['pack'] === pack.id) as Overlay | undefined;
+    const standing = await standingOf(deps, scope, current, phrasesOf(draft));
+    const compiled = compileDraft({ draft, pack, packs: installed().length, state, versionOf, standing });
+    return { state, pack, compiled: usable(scope, draft) ? compiled : { ...compiled, problems: [...compiled.problems, { code: 'credential_not_for_tenant' }] } };
   };
   /** What the modules that will take it say of it now, so that nobody approves what could not be put in force. */
   const refusals = ({ connector, actions, wanted }: Compiled, pack: LoadedPack): readonly Problem[] => {
@@ -87,14 +95,14 @@ function kitOf(deps: ControlPlaneDeps, publishing: Publishing) {
     ];
   };
   /** Requests the packs answer today that would go elsewhere: named to whoever drafts and to whoever decides. */
-  const moves = async (scope: TenantScope, { actions, wanted }: Compiled, pack: LoadedPack): Promise<readonly Move[]> => (actions.length === 0 || refusals({ connector: null, actions, wanted, problems: [], rulesKept: [] }, pack).some(({ code }) => code === 'actions_refused') ? [] : movesOf(deps, scope, overlayOf(wanted, pack)));
+  const moves = async (scope: TenantScope, { actions, wanted }: Compiled, pack: LoadedPack, draft: Draft): Promise<readonly Move[]> => (actions.length === 0 || refusals({ connector: null, actions, wanted, problems: [], rulesKept: [], ruleChanges: [] }, pack).some(({ code }) => code === 'actions_refused') ? [] : movesOf(deps, scope, overlayOf(wanted, pack), phrasesOf(draft)));
   const inputOf = ({ connector, actions, wanted }: Compiled, draft: Draft, pack: LoadedPack): SandboxInput => ({
     tenant: currentTenant(), overlay: overlayOf(wanted, pack), rules: wanted.policies as JsonObject | null,
     // Only what the draft is about: in the sandbox the tenant's other systems are not there.
     connectors: connector ? [inSandbox(connector)] : [], bindings: actions.map(({ binding }) => binding as ActionBinding),
     samples: Object.fromEntries((draft.source?.operations ?? []).flatMap((operation) => ((choice) => (choice?.use ? [[`${connector?.id ?? ''}/${operation.name}`, sampleOf(operation, choice)]] : []))(choiceOf(draft, operation.name)))),
   });
-  return { installed, packOf, compile, refusals, moves, inputOf };
+  return { installed, packOf, usable, compile, refusals, moves, inputOf };
 }
 
 /** Nobody has a credential of their own in the sandbox, so a connection that runs as the caller is tried without that. */
@@ -119,7 +127,7 @@ function onlyOne(draft: Draft, operation: string): Draft {
 const notReady = (code: string): Error => invalid(`the draft is not ready: ${code}`);
 
 /** The two requests for a second person. Each is for the draft exactly as whoever asks has seen it. */
-function requestsOf(deps: ControlPlaneDeps, { compile, refusals, moves }: ReturnType<typeof kitOf>, drafts: Drafts, publishing: Publishing): Pick<Connecting, 'askConnection' | 'submit'> {
+function requestsOf(deps: ControlPlaneDeps, { compile, usable, refusals, moves }: ReturnType<typeof kitOf>, drafts: Drafts, publishing: Publishing): Pick<Connecting, 'askConnection' | 'submit'> {
   const { gateway, policy: { approvals } } = deps;
   const submitted = async (scope: TenantScope, id: string, version: number): Promise<Draft> => {
     const kept = await drafts.get(scope, id);
@@ -130,6 +138,7 @@ function requestsOf(deps: ControlPlaneDeps, { compile, refusals, moves }: Return
     async askConnection(scope, by, id, version, reason) {
       const draft = await submitted(scope, id, version);
       if (!draft.connection) throw invalid('the draft names no connection');
+      if (!usable(scope, draft)) throw notReady('credential_not_for_tenant');
       const reads: Chosen = (draft.source?.operations ?? []).flatMap((operation) => ((choice) => (choice?.use && choice.reviewed && choice.access === 'read' ? [[operation, choice] as const] : []))(choiceOf(draft, operation.name)));
       const state = await publishing.state(scope);
       const now = inForce(state, draft.connection.id);
@@ -144,7 +153,7 @@ function requestsOf(deps: ControlPlaneDeps, { compile, refusals, moves }: Return
       const { compiled, state, pack } = await compile(scope, draft);
       const [problem] = compiled.problems.length > 0 ? compiled.problems : refusals(compiled, pack);
       if (problem) throw notReady(problem.code);
-      const summary = summaryOf({ draft, compiled, state, pack, moves: await moves(scope, compiled, pack) });
+      const summary = summaryOf({ draft, compiled, state, pack, moves: await moves(scope, compiled, pack, draft) });
       const asked = { kind: CONNECT_KIND, payload: await publishing.plan(scope, id, summary, state, compiled.wanted) };
       try {
         return await approvals.submit(scope, { ...asked, reason, maker: by });
@@ -170,7 +179,7 @@ export function createConnecting(deps: ControlPlaneDeps, parts: readonly Part[])
       const { compiled, pack, state } = await compile(scope, draft);
       const problems = compiled.problems.length > 0 ? compiled.problems : refusals(compiled, pack);
       const approved = compiled.connector !== null && refusals({ ...compiled, actions: [] }, pack).every(({ code }) => code !== 'connection_refused') && (await gateway.explore.inForce(scope, compiled.connector));
-      return plain({ draft, version, problems, connectionApproved: approved, summary: summaryOf({ draft, compiled, state, pack, moves: await moves(scope, compiled, pack) }) }) as JsonObject;
+      return plain({ draft, version, problems, connectionApproved: approved, summary: summaryOf({ draft, compiled, state, pack, moves: await moves(scope, compiled, pack, draft) }) }) as JsonObject;
     },
     async preview(scope, by, id, { operation, args, customerId, real }) {
       await takeTrial(scope);

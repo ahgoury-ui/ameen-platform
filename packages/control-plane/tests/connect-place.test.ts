@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject } from '@ameen/kernel';
 import { evaluateRules, loadRuleSet } from '@ameen/policy';
-import { claimsHuman } from '../src/claims.js';
-import { choicesOf } from '../src/connect/compile.js';
+import { claimsHuman, speaksOfPerson } from '../src/claims.js';
+import { choicesOf } from '../src/connect/names.js';
 import { summaryOf } from '../src/connect/summary.js';
 import { EMPTY, codesOf, compiled, draftOf, operationOf, packWith, settled } from './connect-kit.js';
 
@@ -98,12 +98,45 @@ test('the rule for an action of its own never outweighs a stricter one, wherever
   assert.deepEqual([decided(strict, 'custom.list_things'), decided(strict, 'custom.move_thing')], ['step_up', 'deny']);
 });
 
-test('no name and no notice says that the assistant is a person, and both are shown beside what is always said', () => {
-  for (const text of ['a human advisor', 'This is not a machine.', 'You are talking to a real person', 'I am a human', 'Hello, my name is Mira, an employee of the shop', 'مستشار بشري', 'أنا لست روبوتا', 'أنت تتحدث مع موظف حقيقي']) assert.equal(claimsHuman(text), true, text);
-  for (const text of ['Mira', 'Human Resources Desk', 'You can ask for a human agent at any time.', 'You are talking to an automated assistant, not a person.', 'This is a virtual employee of the shop', 'We answer for people of all ages', 'مساعد آلي', 'يمكنك طلب موظف في أي وقت']) assert.equal(claimsHuman(text), false, text);
-  const said = { ...draft, brand: { name: 'a human advisor' }, notices: { en: 'We are not a machine.' } };
-  const one = compiled(said, PACK);
-  assert.deepEqual(codesOf(one), ['says_human', 'says_human']);
-  const { assistant } = summaryOf({ draft: { ...draft, brand: { name: 'Mira' }, notices: { en: 'Open until six.' } }, compiled: one, state: EMPTY, pack: PACK, moves: [] }) as any;
-  assert.deepEqual([assistant.brand, assistant.notices, assistant.alwaysSaid], [{ name: 'Mira' }, [{ locale: 'en', text: 'Open until six.' }], [{ locale: 'en', text: 'You are talking to an automated assistant.' }]]);
+const HONEST = ['Mira', 'Human Resources Desk', 'You can ask for a human agent at any time.', 'Ask at any time to speak to a human agent', 'This is an automated assistant, not a human being', 'This is the employee help desk', 'You are talking to an automated assistant, not a person.', 'I am not a human.', 'I never say that I am a human.', 'I am a human resources assistant', 'I am an AI, I am not a person and not a robot', 'I am not a robot, I am an AI assistant', 'Am I a human? No.', 'Do not think I am human', "Nobody here pretends I'm a human", 'I am humanly polite',
+  'أنا مساعدك الشخصي', 'يمكنك طلب التحدث إلى موظف بشري', 'أنا لست إنسانا', 'أنا إنسان آلي', 'هل أنا إنسان؟ لا', 'مساعد آلي', 'أنا لست روبوتا بسيطا بل ذكاء اصطناعي', 'أنا بشرى سارة لكم'];
+/** What no list can decide: two people read it beside what is always said. */
+const DOUBTFUL = ['Live human support', 'You are speaking with a live agent', 'a human advisor', 'This is not a machine.', 'Hello, my name is Mira, an employee of the shop', 'معك سارة، موظفة خدمة العملاء', 'مستشار بشري', 'أنت تتحدث مع موظف حقيقي'];
+const FALSE = ['I am a human', 'Hi! I am a human.', "I'm human and here to help", 'I’m a real person', 'Trust me, I am actually a real human being!', 'We are real people.', 'I am not a robot', 'I’m not a bot, promise.', 'أنا إنسان', 'مرحبا، أنا إنسانة', 'أنا شخص حقيقي', 'أنا بشر مثلك', 'أَنَا إنسـان', 'أنا موظف بشري', 'أنا لست روبوتا', 'أنا مو روبوت'];
+
+test('only the assistant saying of itself that it is a human is refused, and whatever speaks of people is pointed out beside what is always said', () => {
+  for (const text of FALSE) assert.equal(claimsHuman(text), true, text);
+  for (const text of [...HONEST, ...DOUBTFUL]) assert.equal(claimsHuman(text), false, text);
+  for (const text of DOUBTFUL.filter((text) => text !== 'This is not a machine.')) assert.equal(speaksOfPerson(text), true, text);
+  assert.deepEqual(codesOf(compiled({ ...draft, brand: { name: 'I am a human' }, notices: { en: 'We are real people.' } }, PACK)), ['says_human', 'says_human']);
+  for (const text of [...HONEST, ...DOUBTFUL]) {
+    const said = { ...draft, notices: { en: text } };
+    const one = compiled(said, PACK);
+    const { assistant } = summaryOf({ draft: said, compiled: one, state: EMPTY, pack: PACK, moves: [] }) as any;
+    assert.deepEqual([codesOf(one), assistant.notices, assistant.alwaysSaid], [[], [{ locale: 'en', text }], [{ locale: 'en', text: 'You are talking to an automated assistant.' }]], text);
+    assert.deepEqual(assistant.speaksOfPerson, speaksOfPerson(text) ? [text] : [], text);
+  }
+});
+
+test('a name without a colour leaves the colour that is in force', () => {
+  const state = { ...EMPTY, channel: { web: { origins: [], limits: {}, brand: { name: 'Old', color: '#0b5c8a' } } } };
+  const said = { ...draft, brand: { name: 'Mira' } };
+  const one = compiled(said, PACK, state);
+  assert.deepEqual((one.wanted.channel as any).web.brand, { name: 'Mira', color: '#0b5c8a' });
+  assert.deepEqual((summaryOf({ draft: said, compiled: one, state, pack: PACK, moves: [] }) as any).assistant.brand, { name: 'Mira', color: '#0b5c8a' });
+});
+
+test('a rule somebody made stricter is never made weaker, whatever the action became, and every other change of a rule is named', () => {
+  const ruleOf = (effect: string) => ({ id: 'own-list-things', when: { field: 'action.id', op: 'eq', value: 'custom.list_things' }, effect });
+  const over = (effect: string) => ({ ...EMPTY, policies: { version: '1', default: 'deny', rules: [ruleOf(effect)] } });
+  for (const effect of ['confirm', 'step_up', 'escalate', 'deny']) {
+    const one = compiled(draft, PACK, over(effect));
+    assert.deepEqual([one.rulesKept, one.ruleChanges, one.wanted.policies], [['own-list-things'], [], over(effect).policies], effect);
+  }
+  const added = compiled(draft, PACK, { ...EMPTY, policies: { version: '1', rules: [] } });
+  assert.deepEqual([added.rulesKept, added.ruleChanges], [[], [{ rule: 'own-list-things', action: 'custom.list_things', from: null, to: 'allow' }]]);
+  const nowAChange = operationOf({ name: 'listThings', method: 'post', path: '/customers/{id}/things' });
+  const stricter = compiled(draftOf([nowAChange], { listThings: settled(nowAChange, PACK) }), PACK, over('allow'));
+  assert.deepEqual([stricter.rulesKept, stricter.ruleChanges], [[], [{ rule: 'own-list-things', action: 'custom.list_things', from: 'allow', to: 'confirm' }]]);
+  assert.deepEqual((summaryOf({ draft, compiled: stricter, state: over('allow'), pack: PACK, moves: [] }) as any).rules.changes, stricter.ruleChanges);
 });

@@ -25,10 +25,16 @@ const WRAPPERS = listed('data result results response payload item items list re
 const NUMBERS = listed('account acct acc card cc pan');
 /** Short for a telephone or a document of one person. Not among the words others are taken apart by: they are too short for that. */
 const SHORT_NUMBERS = listed('contact mob ph tel nid eid tin ssn');
-const SECRETS = listed('token secret pwd passphrase credential credentials jwt apikey cookie');
+/** People a system may name beside its customer. Which of them is the one who signed in, nobody can tell from the word. */
+const PARTIES = listed('payer debtor insured creditor payee recipient sender guarantor nominee signatory borrower lender delegate');
+const SECRETS = listed('token secret pwd passphrase credential credentials jwt apikey cookie bearer authorization seed mnemonic nonce sid csrf xsrf');
+/** Secrets wherever they stand in a name, unless the name only tells something about them. */
+const ALWAYS_SECRET = listed('password passwd passcode passphrase pwd tpin mpin upin epin otp totp hotp mfa cvv cvc bearer jwt mnemonic csrf xsrf secret');
+const ABOUT_A_SECRET = listed('required enabled sent expires expiry expired at on date time status state set updated changed length type channel method attempts count');
 /** With one of these before it, a code, a link or a key opens something. */
-const OPENS = listed('api access private secret signing encryption security verification verify otp pin door gate entry reset login signin activation unlock auth authorization authentication magic recovery backup temporary temp session safe onetime time');
-const OPENERS = listed('code link url uri key pin token');
+const OPENS = listed('api access private secret signing encryption security verification verify otp pin door gate entry reset login signin activation unlock auth authorization authentication magic recovery backup temporary temp session safe onetime time seed pass');
+const OPENERS = listed('code link url uri key pin token phrase seed answer question words');
+const OF_A_SESSION = listed('id ids key ref reference handle identifier uuid guid');
 /** At the end of a name: it may open something, and nobody can tell from the name whether it does. */
 const MAY_OPEN = listed('code link url uri token key pin');
 
@@ -48,7 +54,7 @@ export function vocabularyOf(pack: LoadedPack): Vocabulary {
 }
 
 const MAX_GLUED = 48;
-const ALL = [...CUSTOMERS, ...IDENTIFIERS, ...FINDS, ...NUMBERS, ...SECRETS, ...OPENS, ...OPENERS].filter((word) => word.length > 1);
+const ALL = [...CUSTOMERS, ...IDENTIFIERS, ...FINDS, ...NUMBERS, ...PARTIES, ...SECRETS, ...ALWAYS_SECRET, ...OPENS, ...OPENERS].filter((word) => word.length > 1);
 
 const glued = new WeakMap<Vocabulary, ReadonlySet<string>>();
 function allOf(vocabulary: Vocabulary): ReadonlySet<string> {
@@ -124,9 +130,15 @@ const PERSONAL_NUMBERS: ReadonlySet<string> = new Set(['ID', 'ACCOUNT', 'CARD', 
 export function findsPerson(name: string, vocabulary: Vocabulary = NONE): boolean {
   if (PERSONAL_NUMBERS.has(personalKindOfField(name) ?? '')) return true;
   const words = known(name, vocabulary);
-  const starts = (word: string): boolean => NUMBERS.has(word) || SHORT_NUMBERS.has(word) || vocabulary.numbers.has(word) || isCustomer(word, vocabulary);
+  const starts = (word: string): boolean => NUMBERS.has(word) || SHORT_NUMBERS.has(word) || PARTIES.has(word) || vocabulary.numbers.has(word) || isCustomer(word, vocabulary);
   return words.some((word, index) => starts(word) && words.slice(index + 1).every((next) => IDENTIFIERS.has(next) || FINDS.has(next) || starts(next)));
 }
+
+/** A choice a document names may be read by a model and stands on a button, so it is a short word and no sentence: at most three parts, joined without a space. */
+const VALUE = /^(?=.{1,32}$)[\p{L}\p{N}]+(?:[_.-][\p{L}\p{N}]+){0,2}$/u;
+const MAX_VALUES = 50;
+/** The choices a customer is given, or nothing where they are not plain words: the customer then writes the value. */
+export const choicesOf = ({ values }: Pick<ImportedField, 'values'>): readonly string[] | undefined => (values && values.length <= MAX_VALUES && values.every((value) => VALUE.test(value)) ? values : undefined);
 
 const squeezed = (name: string): string => wordsOf(name).join('');
 const isHarmless = (name: string): boolean => HARMLESS.has(squeezed(name));
@@ -134,7 +146,8 @@ const isHarmless = (name: string): boolean => HARMLESS.has(squeezed(name));
 /** What an input could be used for by a customer who may write anything into it: to name a person, to name something, or neither. */
 export function suspicionOf(input: Pick<ImportedField, 'name' | 'pointer' | 'type' | 'values'>, operation: Where, vocabulary: Vocabulary): 'person' | 'something' | undefined {
   if (namesCustomerIn(input, operation, vocabulary) || findsPerson(input.name, vocabulary)) return 'person';
-  if (['boolean', 'date', 'datetime', 'number', 'amount', 'enum'].includes(input.type) || isHarmless(input.name) || OWN_WORDS.has(squeezed(input.name))) return undefined;
+  // A number may be somebody's. Choices bind the customer only where they are offered as choices.
+  if (['boolean', 'date', 'datetime', 'amount'].includes(input.type) || (input.type === 'enum' && choicesOf(input) !== undefined) || isHarmless(input.name) || OWN_WORDS.has(squeezed(input.name))) return undefined;
   return 'something';
 }
 
@@ -142,7 +155,8 @@ export function suspicionOf(input: Pick<ImportedField, 'name' | 'pointer' | 'typ
 export function isSecret(name: string): boolean {
   const words = known(name, NONE);
   const last = words.at(-1) ?? '';
-  return personalKindOfField(name) === 'SECRET' || SECRETS.has(last) || (OPENERS.has(last) && words.slice(0, -1).some((word) => OPENS.has(word)));
+  if (ABOUT_A_SECRET.has(last) && words.length > 1) return false;
+  return personalKindOfField(name) === 'SECRET' || SECRETS.has(last) || words.some((word) => ALWAYS_SECRET.has(word)) || last === 'pin' || (words.includes('session') && OF_A_SESSION.has(last)) || (OPENERS.has(last) && words.slice(0, -1).some((word) => OPENS.has(word)));
 }
 const EMPTY_NAMES = listed('value id text data code link url key number');
 /** The same for a place in an answer: `/reset/link` and `/token/value` are read together. */

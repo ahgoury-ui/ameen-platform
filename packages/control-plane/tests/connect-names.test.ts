@@ -3,12 +3,12 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { proposalFor, proposedFor } from '../src/connect/classify.js';
 import { summaryOf } from '../src/connect/summary.js';
-import { vocabularyOf } from '../src/connect/names.js';
+import { isSecret, vocabularyOf } from '../src/connect/names.js';
 import { EMPTY, PLACE, codesOf, compiled, draftOf, operationOf, packWith, settled, type Shape } from './connect-kit.js';
 
 const TEXT = { type: 'string' };
 const PLAIN = packWith();
-const CARE = packWith({ fieldWords: { customer: ['patient', 'mrn'], number: ['iban', 'policy'] } });
+const CARE = packWith({ fieldWords: { customer: ['patient', 'mrn'], number: ['iban', 'policy', 'beneficiary'] } });
 const usesOf = (shape: Shape, pack = PLAIN): Record<string, string> => Object.fromEntries(Object.entries(proposalFor(operationOf(shape), PLACE, vocabularyOf(pack)).inputs).map(([at, { use }]) => [at, use]));
 
 test('who the customer is is seen in the whole name and in what stands around it', () => {
@@ -71,4 +71,34 @@ test('showing what the import would have masked or left out is named to who appr
     for (const one of Object.values(c.results) as any[]) Object.assign(one, { use: 'show', personal: false });
   });
   assert.deepEqual(action.departures, [{ code: 'shown_unmasked', field: '/cardNumber' }, { code: 'called_plain', field: '/cardNumber' }, { code: 'shown_may_open', field: '/trackingLink' }, { code: 'called_plain', field: '/trackingLink' }]);
+});
+
+test('what lets somebody in is never shown and never asked for in the chat, however it is written', () => {
+  const names = ['tpin', 'mpin', 'atmPin', 'userPIN', 'totpSeed', 'totp', 'recoveryPhrase', 'seedPhrase', 'recovery_code', 'backupCodes', 'sessionId', 'session_id', 'sid', 'bearer', 'bearerToken', 'authorization', 'Authorization', 'passphrase', 'password', 'pwd', 'cvv', 'cvv2', 'clientSecret', 'apiKey', 'api_key', 'privateKey', 'accessToken', 'refresh_token', 'jwt', 'otp', 'securityAnswer', 'credentials'];
+  for (const name of names) {
+    assert.equal(isSecret(name), true, name);
+    assert.equal(proposedFor(`/${name}`).use, 'leave_out', name);
+    const asking = operationOf({ name: 'moveThing', method: 'post', path: '/things', body: { [name]: TEXT } });
+    const asked = compiled(draftOf([asking], { moveThing: settled(asking, PLAIN, (c) => Object.assign(c.inputs[`/body/${name}`], { use: 'ask', name: 'word', prompts: { en: 'Which?' } })) }), PLAIN);
+    assert.ok(asked.problems.length > 0 && codesOf(asked).every((code) => code !== 'prompt_missing'), `${name} is asked for: ${JSON.stringify(asked.problems)}`);
+    const answering = operationOf({ answer: { [name]: TEXT, status: TEXT } });
+    const shown = compiled(draftOf([answering], { lookUp: settled(answering, PLAIN, (c) => Object.assign(c.results[`/${name}`], { use: 'show', name: 'word' })) }), PLAIN);
+    assert.ok(shown.problems.length > 0, `${name} is shown`);
+  }
+  for (const name of ['pinCount', 'shipping', 'opinion', 'spinner', 'sessionCount', 'passengers', 'authorName', 'phrase', 'seedType', 'status']) assert.equal(isSecret(name), false, name);
+});
+
+test('a number, and a choice whose words cannot be offered, could be somebody else\'s like any other text', () => {
+  const suspected = (field: string, schema: object): unknown => actionsOf(operationOf({ query: { customerId: TEXT, [field]: schema } }), CARE)[0].asksFor[0]?.couldName;
+  for (const type of ['string', 'integer', 'number']) assert.equal(suspected('beneficiaryNo', { type }), 'person', type);
+  for (const type of ['string', 'integer', 'number']) assert.equal(suspected('reference', { type }), 'something', type);
+  assert.equal(suspected('reference', { type: 'string', enum: ['Sara Ahmad of Dubai Marina', 'somebody else entirely now'] }), 'something', 'the customer writes it freely');
+  assert.equal(suspected('reference', { type: 'string', enum: ['early', 'late'] }), undefined);
+});
+
+test('whoever pays, owes or is insured is a person', () => {
+  for (const name of ['payerId', 'debtorId', 'insuredId', 'payer_no', 'creditorId', 'payeeId', 'beneficiaryId', 'recipientId']) {
+    const [action] = actionsOf(operationOf({ query: { customerId: TEXT, [name]: TEXT } }), CARE);
+    assert.deepEqual([action.asksFor.map((one: any) => one.couldName), action.customerFrom], [['person'], 'sign-in-and-asked'], name);
+  }
 });

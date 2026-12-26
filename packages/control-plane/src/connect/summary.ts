@@ -7,11 +7,12 @@
 import type { ImportedOperation } from '@ameen/action-gateway';
 import type { ActionBinding, JsonObject } from '@ameen/kernel';
 import type { LoadedPack } from '@ameen/packs';
+import { speaksOfPerson } from '../claims.js';
 import { listOf } from '../bundle/part.js';
 import { proposedFor, riskOf } from './classify.js';
-import { RISKS, choiceOf, choicesOf, inForce, type Compiled, type CompiledAction, type State } from './compile.js';
+import { RISKS, choiceOf, inForce, type Compiled, type CompiledAction, type State } from './compile.js';
 import { plain, type Choice, type Draft } from './draft.js';
-import { namesCustomerIn, suspicionOf, vocabularyOf, type Vocabulary } from './names.js';
+import { choicesOf, namesCustomerIn, suspicionOf, vocabularyOf, type Vocabulary } from './names.js';
 import { placeChanges } from './place.js';
 import type { Move } from './routing.js';
 
@@ -108,9 +109,10 @@ export function summaryOf(input: SummaryInput): JsonObject {
       return operation && choice ? [actionSummary(operation, choice, action, state, pack)] : [];
     }),
     assistant: {
-      brand: draft.brand, brandNow: web?.['brand'] ?? null, notices: Object.entries(draft.notices).filter(([locale]) => locales.includes(locale)).map(([locale, text]) => ({ locale, text })),
+      brand: draft.brand && ((color) => ({ name: draft.brand?.name ?? '', ...(color === undefined ? {} : { color }) }))(draft.brand.color ?? (web?.['brand'] as JsonObject | undefined)?.['color']), brandNow: web?.['brand'] ?? null, notices: Object.entries(draft.notices).filter(([locale]) => locales.includes(locale)).map(([locale, text]) => ({ locale, text })),
+      speaksOfPerson: [...(draft.brand ? [draft.brand.name] : []), ...Object.entries(draft.notices).filter(([locale]) => locales.includes(locale)).map(([, text]) => text)].filter(speaksOfPerson),
       alwaysSaid: pack.content.manifest.disclosures.map(({ locale, text }) => ({ locale, text })),
     },
-    rules: { firstOfTenant: state.policies === null, kept: compiled.rulesKept }, moves,
+    rules: { firstOfTenant: state.policies === null, kept: compiled.rulesKept, changes: compiled.ruleChanges }, moves,
   }) as JsonObject;
 }

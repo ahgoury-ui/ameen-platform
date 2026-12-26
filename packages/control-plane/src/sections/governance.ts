@@ -1,18 +1,30 @@
 /** Rules, limits on models, and changes that wait for a second person, with the way around one in an emergency. */
+import { currentTenant, type JsonObject } from '@ameen/kernel';
+import { createShelf } from '@ameen/packs';
 import { USAGE_STREAM, type TenantModelSettings } from '@ameen/model-gateway';
 import type { ChangeRequest, ChangeStatus } from '@ameen/policy';
 import type { ControlPlaneDeps } from '../deps.js';
 import { NONE, PAGE, invalid } from '../input.js';
-import { MODELS_KIND } from '../kinds.js';
+import { startingRules } from '../connect/starting-rules.js';
+import { MODELS_KIND, shortDigest } from '../kinds.js';
 import { routes, type Call, type Route, type Section } from '../route.js';
 import { createChangeViews, type ContentSources } from './change-content.js';
 import { changed, notFound } from './identity.js';
 
 const STATUSES: readonly ChangeStatus[] = ['pending', 'approved', 'rejected', 'applying', 'applied', 'failed', 'expired'];
 
-function policyRoutes({ policy: { ruleSets } }: ControlPlaneDeps): readonly Route[] {
+function policyRoutes(deps: ControlPlaneDeps): readonly Route[] {
+  const { policy: { ruleSets }, packs } = deps;
   return routes('tenant', 'policies', [
     { method: 'GET', path: '/policies', permission: ['policy.read'], writes: false, input: PAGE, summary: 'The stored rule sets, and which one decides.', run: async ({ scope, input }) => ({ ...(await ruleSets.list(scope, input.page())), active: (await ruleSets.active(scope)) ?? null }) },
+    {
+      method: 'GET', path: '/policy-start', permission: ['policy.read'], writes: false, input: NONE, summary: 'Where a new rule set starts from: the rules in force, or those of all packs of the tenant put together. To be looked at and stored; it decides nothing.',
+      async run({ scope }) {
+        const active = await ruleSets.active(scope);
+        const shelf = createShelf(packs);
+        return startingRules(active && ((await ruleSets.get(scope, active.version))?.content as JsonObject | undefined), currentTenant().packIds.flatMap((id) => shelf.find(id) ?? []), (value) => shortDigest(deps, value));
+      },
+    },
     {
       method: 'GET', path: '/policies/:version', permission: ['policy.read'], writes: false, input: NONE, summary: 'One rule set.',
       async run({ scope, params }) {

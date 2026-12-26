@@ -6,7 +6,7 @@
  * so no agent can choose one before what it runs on is there. A plan holds the configuration and who
  * prepared it, and goes when nobody waits for it any more. Decision 0069.
  */
-import { ErrorCodes, PlatformError, isPlatformError, isoTimestamp, type JsonObject, type JsonValue, type Principal, type TenantScope } from '@ameen/kernel';
+import { ErrorCodes, PlatformError, canonicalJson, currentTenant, isPlatformError, isoTimestamp, type JsonObject, type JsonValue, type Principal, type TenantScope } from '@ameen/kernel';
 import type { ChangeKind, ChangeRequest } from '@ameen/policy';
 import type { Call } from '../route.js';
 import type { Part } from '../bundle/part.js';
@@ -31,6 +31,8 @@ export interface Plan {
   readonly wanted: Partial<State>;
   /** The digest of each of them as it was. */
   readonly over: Readonly<Record<string, string>>;
+  /** The packs of the tenant when it was asked for: the first rules of a tenant are for all of them. */
+  readonly packs?: readonly string[];
 }
 
 export interface Publishing {
@@ -69,7 +71,8 @@ function planReader({ storage: { documents }, identity, crypto }: ControlPlaneDe
     return stored as unknown as Plan;
   };
   /** Each part that is still to change, with what it is now. One that is as wanted already was done by an attempt that was cut off. */
-  const pending = async (scope: TenantScope, { wanted, over }: Plan): Promise<readonly (readonly [Part, JsonValue, JsonValue])[]> => {
+  const pending = async (scope: TenantScope, { wanted, over, packs = [] }: Plan): Promise<readonly (readonly [Part, JsonValue, JsonValue])[]> => {
+    if (canonicalJson([...packs]) !== canonicalJson([...currentTenant().packIds])) throw conflict('the packs of this tenant were changed since this was asked for');
     const found: (readonly [Part, JsonValue, JsonValue])[] = [];
     for (const part of parts) {
       const next = wanted[part.name];
@@ -135,7 +138,7 @@ export function createPublishing(deps: ControlPlaneDeps, all: readonly Part[]): 
     async plan(scope: TenantScope, draft: string, summary: JsonObject, state: State, wanted: State) {
       const changed = TOUCHED.filter((name) => !same(state[name], wanted[name]));
       if (changed.length === 0) throw conflict('everything in this draft is in force already');
-      const plan = plain({ draft, summary, wanted: Object.fromEntries(changed.map((name) => [name, wanted[name]])), over: Object.fromEntries(changed.map((name) => [name, digest(state[name])])) }) as JsonObject;
+      const plan = plain({ draft, summary, packs: currentTenant().packIds, wanted: Object.fromEntries(changed.map((name) => [name, wanted[name]])), over: Object.fromEntries(changed.map((name) => [name, digest(state[name])])) }) as JsonObject;
       const key = digest(plan);
       await documents.put(scope, PLANS, idOf(key), { at: isoTimestamp(deps.clock), plan });
       return { draft, plan: key };

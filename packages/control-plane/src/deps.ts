@@ -41,6 +41,8 @@ export interface ControlPlaneDeps {
   readonly mode: PlatformSwitchPort;
   /** Where a draft is tried without touching anything. */
   readonly sandbox: SandboxPort;
+  /** Whether a reference to a credential lies where this tenant's may lie. It looks at the reference and at nothing else. */
+  readonly credentials: { mayUse(scope: TenantScope, ref: string): boolean };
   /** The scope the platform's own ledger, approvals and switch are kept in. Refuses inside a tenant's flow. */
   readonly reservedScope: (scope: PlatformScope) => TenantScope;
   /** The region this deployment runs in: a tenant whose data may not be here is not made here. */

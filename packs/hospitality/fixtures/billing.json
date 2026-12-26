@@ -9,7 +9,7 @@
         "lines": [
           { "on": "2026-12-23", "item": "Room, sea view", "amount": 900 },
           { "on": "2026-12-23", "item": "City tax", "amount": 12 },
-          { "on": "2026-12-24", "item": "Dinner, Courtyard", "amount": 400 }
+          { "on": "2026-12-24", "item": "Dinner, Garden restaurant", "amount": 400 }
         ],
         "cardOnFile": { "scheme": "Demo Card", "cardNumber": "0000000000005678" }
       }

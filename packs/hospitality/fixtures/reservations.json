@@ -32,6 +32,6 @@
         ]
       }
     },
-    "reservations.checkin_checkout_times": { "default": { "checkIn": "from 15:00", "checkOut": "until 12:00", "late": "Until 16:00 when the room is free, for AED 150" } }
+    "reservations.checkin_checkout_times": { "default": { "checkIn": "from 15:00", "checkOut": "until 12:00", "late": "Until 16:00 when the room is free, for half of the price of a night" } }
   }
 }

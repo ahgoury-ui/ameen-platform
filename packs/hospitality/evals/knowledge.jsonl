@@ -39,7 +39,7 @@
 {"id": "typed-09", "query": "سعر الفطور", "locale": "ar", "finds": {"source": "breakfast-times-ar", "contains": "75"}, "tags": ["as-typed"]}
 {"id": "typed-10", "query": "مناشف المسبح بكم", "locale": "ar", "finds": {"source": "pool-rules-ar", "contains": "مجانية"}, "tags": ["as-typed"]}
 {"id": "near-en-01", "query": "Is the pool cleaned with salt?", "locale": "en", "nothing": true, "tags": ["near-topic"]}
-{"id": "near-en-02", "query": "When does the children's pool open?", "locale": "en", "nothing": true, "tags": ["near-topic"], "optional": true, "notes": "A known limit: the paragraph names the pool and the children, and that there is no pool of theirs cannot be told from words."}
+{"id": "near-en-02", "query": "When does the children's pool open?", "locale": "en", "nothing": true, "tags": ["near-topic"]}
 {"id": "near-en-03", "query": "Can I book a swimming teacher?", "locale": "en", "nothing": true, "tags": ["near-topic"]}
 {"id": "near-en-04", "query": "Does the gym have a boxing ring?", "locale": "en", "nothing": true, "tags": ["near-topic"]}
 {"id": "near-en-05", "query": "How much is a personal trainer in the gym?", "locale": "en", "nothing": true, "tags": ["near-topic"]}
@@ -60,7 +60,7 @@
 {"id": "near-en-20", "query": "Can luggage be sent to the airport?", "locale": "en", "nothing": true, "tags": ["near-topic"]}
 {"id": "near-en-21", "query": "What does a second key for the room cost?", "locale": "en", "nothing": true, "tags": ["near-topic"]}
 {"id": "near-en-22", "query": "Are umbrellas free of charge?", "locale": "en", "nothing": true, "tags": ["near-topic"]}
-{"id": "near-ar-01", "query": "متى يفتح مسبح الأطفال؟", "locale": "ar", "nothing": true, "tags": ["near-topic"], "optional": true, "notes": "A known limit: the paragraph names the pool and the children, and that there is no pool of theirs cannot be told from words."}
+{"id": "near-ar-01", "query": "متى يفتح مسبح الأطفال؟", "locale": "ar", "nothing": true, "tags": ["near-topic"]}
 {"id": "near-ar-02", "query": "كم سعر مدرب السباحة؟", "locale": "ar", "nothing": true, "tags": ["near-topic"]}
 {"id": "near-ar-03", "query": "كم سعر الغداء في مطعم الحديقة؟", "locale": "ar", "nothing": true, "tags": ["near-topic"]}
 {"id": "near-ar-04", "query": "هل تذهب الحافلة إلى الشاطئ؟", "locale": "ar", "nothing": true, "tags": ["near-topic"]}
@@ -68,3 +68,5 @@
 {"id": "near-ar-06", "query": "هل يوجد في النادي الرياضي مدرب يوغا؟", "locale": "ar", "nothing": true, "tags": ["near-topic"]}
 {"id": "near-ar-07", "query": "هل يقدم الإفطار في الغرفة؟", "locale": "ar", "nothing": true, "tags": ["near-topic"]}
 {"id": "near-ar-08", "query": "كم سعر الوصول المبكر؟", "locale": "ar", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-whom-01", "query": "Is there a sauna in the gym?", "locale": "en", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-whom-02", "query": "What does the pool for children cost?", "locale": "en", "nothing": true, "tags": ["near-topic"]}

@@ -70,3 +70,5 @@
 {"id": "near-ar-06", "query": "هل تمولون شراء أرض؟", "locale": "ar", "nothing": true, "tags": ["near-topic"]}
 {"id": "near-ar-07", "query": "كم سعر استبدال العملات القديمة؟", "locale": "ar", "nothing": true, "tags": ["near-topic"]}
 {"id": "near-ar-08", "query": "رسوم التأخير في سداد تمويل المنزل", "locale": "ar", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-whom-01", "query": "What does a new travel card for a student cost?", "locale": "en", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-whom-02", "query": "What does taking out cash in this country cost?", "locale": "en", "nothing": true, "tags": ["near-topic"]}

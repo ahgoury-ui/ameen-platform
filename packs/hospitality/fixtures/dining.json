@@ -1,7 +1,7 @@
 {
   "fixtures": {
     "dining.get_restaurant_hours": {
-      "default": { "restaurants": [{ "place": "Courtyard", "breakfast": "06:30 to 10:30", "dinner": "18:30 to 22:30" }, { "place": "Pool Cafe", "allDay": "10:00 to 19:00" }] }
+      "default": { "restaurants": [{ "place": "Garden restaurant", "breakfast": "06:30 to 10:30", "dinner": "18:30 to 22:30" }, { "place": "Pool Cafe", "allDay": "10:00 to 19:00" }] }
     },
     "dining.get_menu": {
       "default": {
@@ -17,6 +17,6 @@
       }
     },
     "dining.order_room_service": { "default": { "status": "ordered", "inMinutes": 35, "chargedTo": "room" } },
-    "dining.reserve_table": { "default": { "status": "reserved", "place": "Courtyard", "reference": "TB-1001" } }
+    "dining.reserve_table": { "default": { "status": "reserved", "place": "Garden restaurant", "reference": "TB-1001" } }
   }
 }

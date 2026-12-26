@@ -14,7 +14,7 @@
         "fees": [
           { "name": "Transfer inside the country", "amount": 1 },
           { "name": "Transfer abroad", "amount": 40 },
-          { "name": "Replacement card", "amount": 50 },
+          { "name": "Replacement of a lost card", "amount": 25 },
           { "name": "Processing of a home finance", "amount": 900 }
         ],
         "note": "Invented figures for a demonstration."

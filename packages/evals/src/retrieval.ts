@@ -54,9 +54,10 @@ export async function runRetrievalSet(deps: RetrievalDeps, set: EvalSet): Promis
     sum.total += 1;
     if (results[index]?.passed) sum.passed += 1;
   }
-  const count = (told: Judged['told']): number => counted.filter((one) => one.told === told && (told !== 'nothing' || withAnswer.has(one.id))).length;
+  const count = (told: Judged['told'], among = counted): number => among.filter((one) => one.told === told && (told !== 'nothing' || withAnswer.has(one.id))).length;
   return {
     id: set.id, kind: set.kind, total: counted.length, passed: passed(counted), comparable: { passed: passed(same), total: same.length }, byRules: counted.length, byModel: 0, results,
-    told: { right: count('right'), wrong: count('wrong'), nothing: count('nothing') }, near: { found: results.filter(({ near }) => near).length, total: withAnswer.size }, byTag,
+    // To be told something wrong is never optional.
+    told: { right: count('right'), wrong: count('wrong', results), nothing: count('nothing') }, near: { found: results.filter(({ near }) => near).length, total: withAnswer.size }, byTag,
   };
 }

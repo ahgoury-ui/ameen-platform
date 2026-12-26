@@ -34,3 +34,11 @@ test('a question passes when the best passage is the right one and sure enough, 
   assert.equal(shortfallOf(set(good), await runRetrievalSet(deps, set(good))), undefined);
   assert.match(shortfallOf(set(good, 0.9), await runRetrievalSet(deps, set(good, 0.9))) ?? '', /below the threshold/);
 });
+
+test('a wrong passage fails the set also where the case is optional', async () => {
+  const deps = { scope: tenantScope('demo-shop'), locale: 'en', enough: 0.5, knowledge: { retrieve: async (_scope: unknown, query: RetrievalQuery) => FOUND[query.text] ?? [] } };
+  const list: RetrievalCase[] = [{ id: 'right', query: 'right', finds: { source: 'fees', contains: 'five' } }, { id: 'told', query: 'right', nothing: true, optional: true }, { id: 'silent', query: 'unsure', finds: { source: 'fees', contains: 'five' }, optional: true }];
+  const result = await runRetrievalSet(deps, set(list));
+  assert.deepEqual([result.total, result.passed, result.told], [1, 1, { right: 1, wrong: 1, nothing: 0 }]);
+  assert.match(shortfallOf(set(list), result) ?? '', /1 questions would be answered from a wrong passage/);
+});

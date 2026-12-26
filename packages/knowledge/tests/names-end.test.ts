@@ -63,6 +63,15 @@ test('where nothing marks a row, another kind of value or one form in all column
   assert.equal(await ends(['From', '01/02/2026', '01/03/2026']), true, 'dates');
 });
 
+test('where names end, those a value was told with are not said once more, as if they named what follows', async () => {
+  const rows = [['Card', 'Annual fee', 'Cash fee', 'Notes'], ['Classic', '100', '45', ''], ['Gold', '300', '45', ''], ['Loans', '1 year', '3 years', ''], ['Personal', '500', '900', '']];
+  for (const [format, bold] of [['Excel', [0]], ['Word', [0, 3]]] as const) {
+    const said = linesOf(await (READ[format] as (typeof READ)[string])({ rows, bold }));
+    assert.deepEqual(said.slice(2, 4), ['Notes', 'Loans; 1 year; 3 years'], format);
+    assert.equal(said.filter((text) => text.includes('Annual fee')).length, 2, format);
+  }
+});
+
 test('a cell in bold letters among others that are not ends the names, a column that has always been bold does not', async () => {
   const cells = (rows: readonly (readonly string[])[]): Promise<Extracted> => extract(`<table>${rows.map((row, at) => `<tr>${row.map((text) => `<${at === 0 ? 'th' : 'td'}>${text}`).join('')}</tr>`).join('')}</table>`, 'html', DEFAULT_KNOWLEDGE_LIMITS);
   assert.deepEqual(linesOf(await cells([NAMES, ['Basic', '15', '<b>150</b>'], ['Plus', '25', '<b>250</b>']])).at(-1), 'Account: Plus; Monthly fee: 25; Annual fee: 250');

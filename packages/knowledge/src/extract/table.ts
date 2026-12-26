@@ -104,9 +104,12 @@ class Written {
     return heads.rows;
   }
 
-  /** Names are said as they stand where one of them was told with no value. */
+  /** Names no value was told with are said as they stand. The others were said, and are not said again: they would seem to name what follows. */
   #tellNames(): void {
-    if (this.#untold.size > 0) for (const row of this.#heads) this.into.row(bare(row).values);
+    if (this.#untold.size === 0) return;
+    const all = new Set(this.#names?.filter((name) => name !== ''));
+    if (this.#untold.size === all.size) for (const row of this.#heads) this.into.row(bare(row).values);
+    else for (const name of this.#untold) this.into.row([name]);
     this.#untold.clear();
   }
 

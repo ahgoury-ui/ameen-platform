@@ -1,18 +1,30 @@
 /** Rules, limits on models, and changes that wait for a second person, with the way around one in an emergency. */
+import { currentTenant, type JsonObject } from '@ameen/kernel';
+import { createShelf } from '@ameen/packs';
 import { USAGE_STREAM, type TenantModelSettings } from '@ameen/model-gateway';
 import type { ChangeRequest, ChangeStatus } from '@ameen/policy';
 import type { ControlPlaneDeps } from '../deps.js';
 import { NONE, PAGE, invalid } from '../input.js';
-import { MODELS_KIND } from '../kinds.js';
+import { startingRules } from '../connect/starting-rules.js';
+import { MODELS_KIND, shortDigest } from '../kinds.js';
 import { routes, type Call, type Route, type Section } from '../route.js';
 import { createChangeViews, type ContentSources } from './change-content.js';
 import { changed, notFound } from './identity.js';
 
 const STATUSES: readonly ChangeStatus[] = ['pending', 'approved', 'rejected', 'applying', 'applied', 'failed', 'expired'];
 
-function policyRoutes({ policy: { ruleSets } }: ControlPlaneDeps): readonly Route[] {
+function policyRoutes(deps: ControlPlaneDeps): readonly Route[] {
+  const { policy: { ruleSets }, packs } = deps;
   return routes('tenant', 'policies', [
     { method: 'GET', path: '/policies', permission: ['policy.read'], writes: false, input: PAGE, summary: 'The stored rule sets, and which one decides.', run: async ({ scope, input }) => ({ ...(await ruleSets.list(scope, input.page())), active: (await ruleSets.active(scope)) ?? null }) },
+    {
+      method: 'GET', path: '/policy-start', permission: ['policy.read'], writes: false, input: NONE, summary: 'Where a new rule set starts from: the rules in force, or those of all packs of the tenant put together. To be looked at and stored; it decides nothing.',
+      async run({ scope }) {
+        const active = await ruleSets.active(scope);
+        const shelf = createShelf(packs);
+        return startingRules(active && ((await ruleSets.get(scope, active.version))?.content as JsonObject | undefined), currentTenant().packIds.flatMap((id) => shelf.find(id) ?? []), (value) => shortDigest(deps, value));
+      },
+    },
     {
       method: 'GET', path: '/policies/:version', permission: ['policy.read'], writes: false, input: NONE, summary: 'One rule set.',
       async run({ scope, params }) {
@@ -62,12 +74,13 @@ function modelRoutes({ models, policy, storage }: ControlPlaneDeps): readonly Ro
 export function changeRoutes(deps: ControlPlaneDeps, sources: ContentSources, level: Route['level'], prefix = ''): readonly Route[] {
   const { approvals } = deps.policy;
   const views = createChangeViews(deps, sources);
-  /** A bundle nobody waits for any more goes at once; what is left behind by a failure here goes at the next round of the server's caretaker. */
-  const settled = async (change: Promise<ChangeRequest>): Promise<{ readonly change: ChangeRequest }> => {
+  /** What was kept for a request nobody waits for any more goes at once, a bundle or a plan; what is left behind by a failure here goes at the next round of the server's caretaker. */
+  const settled = async ({ scope, params }: Call, change: Promise<ChangeRequest>): Promise<{ readonly change: ChangeRequest }> => {
     try {
       return { change: await change };
     } finally {
       if (level === 'platform') await sources.platformKinds.shelf.tidy().catch(() => 0);
+      else await approvals.get(scope, params['id'] as string).then((now) => now && sources.connecting.publishing.release(scope, now)).catch(() => undefined);
     }
   };
   const section: Section = level === 'platform' ? 'platform' : 'approvals';
@@ -96,9 +109,9 @@ export function changeRoutes(deps: ControlPlaneDeps, sources: ContentSources, le
     },
     {
       method: 'POST', path: `${prefix}/changes/:id/decision`, permission: decide, writes: true, input: { approve: 'flag', note: 'text?' }, summary: 'Approves or rejects a change. Never by whoever asked for it, and only with the permission its kind needs.',
-      run: ({ scope, params, input, by }) => settled(approvals.decide(scope, params['id'] as string, { checker: by, approve: input.flag('approve'), ...(input.has('note') ? { note: input.text('note') } : {}) })),
+      run: (call) => settled(call, approvals.decide(call.scope, call.params['id'] as string, { checker: call.by, approve: call.input.flag('approve'), ...(call.input.has('note') ? { note: call.input.text('note') } : {}) })),
     },
-    { method: 'POST', path: `${prefix}/changes/:id/apply`, permission: carryOut, writes: true, input: NONE, summary: 'Carries out an approved change, once, if what it was approved over still holds.', run: ({ scope, params, by }) => settled(approvals.apply(scope, params['id'] as string, { by })) },
+    { method: 'POST', path: `${prefix}/changes/:id/apply`, permission: carryOut, writes: true, input: NONE, summary: 'Carries out an approved change, once, if what it was approved over still holds.', run: (call) => settled(call, approvals.apply(call.scope, call.params['id'] as string, { by: call.by })) },
   ]);
 }
 

@@ -157,9 +157,19 @@ await identity.exchanges.configure(scope, { audience: 'https://orders.demo-shop.
 
 The tenant's settings name one of the operator's services and may add a `scope`. An address in them is ignored.
 
+## Tool servers
+
+A connector of kind `mcp` calls the tools of a tool server over Streamable HTTP, and only those its `settings.tools` names, as they were when they were approved. A tool that is defined otherwise since is refused with `tool_changed`. Example: [Connect your own system](connect-systems.md); decision [0066](../decisions/0066-tool-servers.md).
+
+`gateway.explore` is for whoever connects a system: it reads a document or a list of tools, and tries one read of a drafted binding. It uses a credential only for a connection that was approved as it stands.
+
+## The shape of a result
+
+An action may have a `resultSchema`, in the words `type`, `properties`, `required`, `additionalProperties` (yes or no), `items`, `enum`, `const` and bounds. The mapped result is checked against it before the masks. One that does not fit is not returned; a write stays recorded as carried out. Decision [0067](../decisions/0067-shape-of-a-result.md).
+
 ## Limits of this package
 
-- Not built: an SQL Server driver, an Excel parser, the `mcp` executor (WP11), mandates for level L4, enforcement of an action's `resultSchema`.
+- Not built: an SQL Server driver, an Excel parser, mandates for level L4.
 - SQL Server and Excel are injected-only by decision: no driver or parser is a dependency.
 - The token exchange adapter was not tried against a real token service in this work package. The PostgreSQL connector's test against a real database runs only with `TEST_POSTGRES_URL`.
 - Masking cannot know that a field is sensitive when no rule names it or anything mapped from it.

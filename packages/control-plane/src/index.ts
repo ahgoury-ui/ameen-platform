@@ -8,6 +8,7 @@ import { ErrorCodes, PlatformError, isoTimestamp, type JsonObject, type JsonValu
 import type { ChangeKind } from '@ameen/policy';
 import { MAX_BUNDLE_CHARS } from './bundle/format.js';
 import { createBundles } from './bundle/import.js';
+import { createConnecting } from './connect/service.js';
 import { actorOf, type ControlPlaneDeps } from './deps.js';
 import { Input } from './input.js';
 import { personDigest, tenantKinds } from './kinds.js';
@@ -40,6 +41,8 @@ export interface ControlPlane {
   bodyLimit(level: Route['level'], method: string, path: string): number;
   /** Removes what the platform kept for requests that are over: carried out, refused or run out. */
   tidy(): Promise<number>;
+  /** Removes what was kept for requests of this tenant that nobody waits for any more. Within the tenant's own context. */
+  tidyTenant(scope: TenantScope): Promise<number>;
   /** Serves one request, or throws: `not_found`, `forbidden`, `validation_failed` and what the modules throw. */
   handle(request: AdminRequest): Promise<JsonValue>;
 }
@@ -58,7 +61,8 @@ export function createControlPlane(deps: ControlPlaneDeps): ControlPlane {
   const tenants = createTenants(deps);
   const bundles = createBundles(deps);
   const platformKinds = createPlatformKinds(deps, tenants, bundles);
-  const table = tableOf(deps, { tenants, bundles, platformKinds });
+  const connecting = createConnecting(deps, bundles.parts);
+  const table = tableOf(deps, { tenants, bundles, platformKinds, connecting });
   const match = createMatcher(table);
 
   /** Reading what is held about people is itself on record, before it is shown. */
@@ -71,13 +75,14 @@ export function createControlPlane(deps: ControlPlaneDeps): ControlPlane {
 
   return Object.freeze({
     routes: table,
-    kinds: Object.freeze([...tenantKinds(deps), bundles.kind, ...platformKinds.kinds]),
+    kinds: Object.freeze([...tenantKinds(deps), bundles.kind, connecting.publishing.kind, ...platformKinds.kinds]),
     bodyLimit(level: Route['level'], method: string, path: string) {
       const found = match(level, method, path);
       return typeof found === 'object' && found.route.large === true ? LARGE_BYTES : BODY_BYTES;
     },
     knows: (level: Route['level'], path: string) => match(level, 'GET', path) !== undefined,
     tidy: () => platformKinds.shelf.tidy(),
+    tidyTenant: (scope: TenantScope) => connecting.publishing.tidy(scope),
     async handle(request: AdminRequest): Promise<JsonValue> {
       const { level, method, path, scope, by } = request;
       // A customer, an API key and an agent have no business here, whatever roles they were given.
@@ -104,5 +109,7 @@ export { MASKED, maskAnswer } from './mask.js';
 export type { ControlPlaneDeps, PlatformSwitchPort, WebSettingsPort } from './deps.js';
 export { BUNDLE_FORMAT, MAX_BUNDLE_CHARS, type Bundle } from './bundle/format.js';
 export { CONSENT_KIND, MODELS_KIND, RETENTION_KIND } from './kinds.js';
+export { CONNECT_KIND } from './connect/publish.js';
+export { SANDBOX_CUSTOMER, type SandboxInput, type SandboxPort, type SandboxReply, type SandboxTurn } from './connect/sandbox.js';
 export { IMPORT_KIND } from './bundle/import.js';
 export { LEDGER_RECOVER, QUIET_MS, TENANT_ERASE, TENANT_IDENTITY, TENANT_RESTORE } from './platform/kinds.js';

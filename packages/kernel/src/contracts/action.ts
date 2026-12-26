@@ -72,6 +72,7 @@ export interface ActionDef {
   readonly dataClassification: DataClassification;
   /** Whether repeating the call with the same arguments is harmless. Only such reads are retried. */
   readonly idempotent: boolean;
+  /** What the result looks like after the binding's mapping, in the words of `resultSchemaProblem`. A result that is not that is not returned. */
   readonly resultSchema?: JsonSchema;
   readonly timeoutMs?: number;
 }
@@ -98,6 +99,8 @@ export interface MappingRule {
   /** Text with `{{/pointer}}` placeholders. */
   readonly template?: string;
   readonly value?: JsonValue;
+  /** With `from`, which then names a list: a list is written whose items are built from the items there by these rules. Their pointers start at the item. */
+  readonly each?: readonly MappingRule[];
 }
 
 export type ApprovalState = 'draft' | 'pending' | 'approved' | 'rejected' | 'revoked';

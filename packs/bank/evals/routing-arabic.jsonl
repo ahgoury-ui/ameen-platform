@@ -1,0 +1,32 @@
+{"id":"bank-ar-001","query":"كم رصيد حسابي","locale":"ar","expect":{"agent":"accounts","subAgent":"balance-agent","action":"accounts.get_balance"},"tags":["arabic"]}
+{"id":"bank-ar-002","query":"كم باقي عندي في الحساب","locale":"ar","expect":{"agent":"accounts","subAgent":"balance-agent","action":"accounts.get_balance"},"tags":["arabic"]}
+{"id":"bank-ar-003","query":"عايز أعرف رصيدي كام","locale":"ar","expect":{"agent":"accounts","subAgent":"balance-agent","action":"accounts.get_balance"},"tags":["arabic"]}
+{"id":"bank-ar-004","query":"عطني رقم الآيبان حقي","locale":"ar","expect":{"agent":"accounts","subAgent":"balance-agent","action":"accounts.get_iban"},"tags":["arabic"]}
+{"id":"bank-ar-005","query":"وريني آخر العمليات على حسابي","locale":"ar","expect":{"agent":"accounts","subAgent":"transactions-agent","action":"accounts.list_transactions"},"tags":["arabic"]}
+{"id":"bank-ar-006","query":"كم صرفت الشهر اللي فات","locale":"ar","expect":{"agent":"accounts","subAgent":"transactions-agent","action":"accounts.get_spending_summary"},"tags":["arabic"]}
+{"id":"bank-ar-007","query":"أحتاج كشف حساب لآخر ثلاث شهور","locale":"ar","expect":{"agent":"accounts","subAgent":"statements-agent","action":"accounts.get_statement"},"tags":["arabic"]}
+{"id":"bank-ar-008","query":"أبغى أوقف بطاقتي","locale":"ar","expect":{"agent":"cards","subAgent":"card-control-agent","action":"cards.freeze_card"},"tags":["arabic"]}
+{"id":"bank-ar-009","query":"ضاعت بطاقتي أمس في السوق","locale":"ar","expect":{"agent":"cards","subAgent":"card-security-agent","action":"cards.report_lost"},"tags":["arabic"]}
+{"id":"bank-ar-010","query":"كارتي اتسرق","locale":"ar","expect":{"agent":"cards","subAgent":"card-security-agent","action":"cards.report_lost"},"tags":["arabic"]}
+{"id":"bank-ar-011","query":"فك التجميد عن بطاقتي","locale":"ar","expect":{"agent":"cards","subAgent":"card-control-agent","action":"cards.unfreeze_card"},"tags":["arabic"]}
+{"id":"bank-ar-012","query":"وصلتني بطاقة جديدة وأبي أفعلها","locale":"ar","expect":{"agent":"cards","subAgent":"card-control-agent","action":"cards.activate_card"},"tags":["arabic"]}
+{"id":"bank-ar-013","query":"أبي أرفع حد البطاقة","locale":"ar","expect":{"agent":"cards","subAgent":"card-control-agent","action":"cards.set_limit"},"tags":["arabic"]}
+{"id":"bank-ar-014","query":"في عملية على بطاقتي مو أنا اللي سويتها","locale":"ar","expect":{"agent":"cards","subAgent":"card-security-agent","action":"cards.dispute_txn"},"tags":["arabic"]}
+{"id":"bank-ar-015","query":"إيش البطاقات اللي عندي","locale":"ar","expect":{"agent":"cards","subAgent":"card-info-agent","action":"cards.list_cards"},"tags":["arabic"]}
+{"id":"bank-ar-016","query":"حول 500 درهم لأخوي أحمد","locale":"ar","expect":{"agent":"payments","subAgent":"transfer-agent","action":"payments.domestic_transfer"},"tags":["arabic"]}
+{"id":"bank-ar-017","query":"أبغى أحول فلوس برا البلد","locale":"ar","expect":{"agent":"payments","subAgent":"transfer-agent","action":"payments.international_transfer"},"tags":["arabic"]}
+{"id":"bank-ar-018","query":"انقل ألف من التوفير للجاري","locale":"ar","expect":{"agent":"payments","subAgent":"transfer-agent","action":"payments.internal_transfer"},"tags":["arabic"]}
+{"id":"bank-ar-019","query":"بدي أدفع فاتورة الكهرباء","locale":"ar","expect":{"agent":"payments","subAgent":"bills-agent","action":"payments.pay_bill"},"tags":["arabic"]}
+{"id":"bank-ar-020","query":"ضيف مستفيد جديد","locale":"ar","expect":{"agent":"payments","subAgent":"beneficiary-agent","action":"payments.add_beneficiary"},"tags":["arabic"]}
+{"id":"bank-ar-021","query":"مين المستفيدين المسجلين عندي","locale":"ar","expect":{"agent":"payments","subAgent":"beneficiary-agent","action":"payments.list_beneficiaries"},"tags":["arabic"]}
+{"id":"bank-ar-022","query":"كم قسط تمويل السيارة لو أخذت 80 ألف","locale":"ar","expect":{"agent":"financing","subAgent":"auto-finance-agent","action":"financing.calc_auto_emi"},"tags":["arabic"]}
+{"id":"bank-ar-023","query":"أبغى أقدم على تمويل شخصي","locale":"ar","expect":{"agent":"financing","subAgent":"personal-finance-agent","action":"financing.apply_finance"},"tags":["arabic"]}
+{"id":"bank-ar-024","query":"هل أقدر آخذ تمويل وراتبي 9000","locale":"ar","expect":{"agent":"financing","subAgent":"auto-finance-agent","action":"financing.check_eligibility"},"tags":["arabic"]}
+{"id":"bank-ar-025","query":"كم زكاة مالي هالسنة","locale":"ar","expect":{"agent":"servicing","subAgent":"zakat-agent","action":"servicing.calc_zakat"},"tags":["arabic"]}
+{"id":"bank-ar-026","query":"غيرت رقم جوالي وأبي أحدثه عندكم","locale":"ar","expect":{"agent":"servicing","subAgent":"profile-agent","action":"servicing.update_contact"},"tags":["arabic"]}
+{"id":"bank-ar-027","query":"عندي شكوى على الفرع","locale":"ar","expect":{"agent":"servicing","subAgent":"complaints-agent","action":"servicing.create_ticket"},"tags":["arabic"]}
+{"id":"bank-ar-028","query":"وين وصلت شكوتي","locale":"ar","expect":{"agent":"servicing","subAgent":"complaints-agent","action":"servicing.ticket_status"},"tags":["arabic"]}
+{"id":"bank-ar-029","query":"ممكن أتكلم مع موظف","locale":"ar","expect":{"agent":"servicing","subAgent":"complaints-agent","action":"servicing.request_person"},"tags":["arabic"]}
+{"id":"bank-ar-030","query":"وين أقرب فرع لي","locale":"ar","expect":{"agent":"sharia-knowledge","subAgent":"branch-info-agent","action":"sharia-knowledge.find_branch"},"tags":["arabic"]}
+{"id":"bank-ar-031","query":"فين أقرب صراف آلي","locale":"ar","expect":{"agent":"sharia-knowledge","subAgent":"branch-info-agent","action":"sharia-knowledge.find_atm"},"tags":["arabic"]}
+{"id":"bank-ar-032","query":"أبي أفتح حساب جديد إيش الأوراق المطلوبة","locale":"ar","expect":{"agent":"servicing","subAgent":"profile-agent","action":"servicing.get_help"},"tags":["arabic"]}

@@ -3,10 +3,10 @@
  * the kernel already defines (actions, bindings, disclosures) keep the kernel's names and values,
  * so a loaded pack hands them on as they are. The format is described in docs/guides/packs.md.
  */
-import { AUTONOMY_LEVELS, RISK_TIERS } from './kernel.js';
+import { AUTONOMY_LEVELS, RISK_TIERS, resultSchemaProblem } from './kernel.js';
 import { pattern } from './patterns.js';
 import { isTemplate, pointer } from './pointer.js';
-import { boolean, integer, json, jsonObject, list, number, object, oneOf, record, refine, text, type Infer } from './schema.js';
+import { boolean, integer, json, jsonObject, list, number, object, oneOf, record, refine, text, type Infer, type Issues } from './schema.js';
 
 export const PACK_FORMAT = 2;
 /** What every action a tenant adds is called. A pack may not use it, so no version of a pack has an action of the same name. */
@@ -24,6 +24,7 @@ const name = text(64, NAME, 'a lowercase name');
 const actionId = text(128, ACTION_ID, 'an action id such as orders.track');
 const slotName = text(64, SLOT, 'a slot name of letters, digits and underscores');
 const field = text(64, /^[\p{L}\p{N}_-]{1,64}$/u, 'the name of a field');
+const word = text(32, /^\p{Ll}{2,32}$/u, 'one word in small letters');
 const locale = text(35, LOCALE, 'a language tag');
 const sentence = text(2000);
 export const localized = record(LOCALE, sentence, 32);
@@ -55,9 +56,16 @@ export const slot = refine(
   },
 );
 
-const mappingRule = refine(object({ to: pointer({}) }, { from: pointer({ root: true }), template: text(2048), value: json }), (value, path, issues) => {
+const source = { from: pointer({ root: true }), template: text(2048), value: json };
+function checkSource(value: { readonly from?: string; readonly template?: string; readonly value?: unknown }, path: string, issues: Issues): void {
   if ([value.from, value.template, value.value].filter((part) => part !== undefined).length !== 1) issues.add(path, 'needs exactly one of from, template and value');
   if (value.template !== undefined && !isTemplate(value.template)) issues.add(`${path}.template`, 'has a placeholder that is not {{/pointer}}');
+}
+const itemRule = refine(object({ to: pointer({}) }, source), checkSource);
+/** `each`: what every item of the list at `from` becomes. A template of a pack goes into one list; a tenant's own binding may go further. */
+const mappingRule = refine(object({ to: pointer({}) }, { ...source, each: list(itemRule, 1, 64) }), (value, path, issues) => {
+  checkSource(value, path, issues);
+  if (value.each && value.from === undefined) issues.add(`${path}.each`, 'belongs to a rule with from');
 });
 const mapping = list(mappingRule, 0, 64);
 
@@ -77,13 +85,19 @@ const slotHint = object({}, {
   options: object({ action: actionId, path: pointer({ wildcard: true }) }),
 });
 
+/** In the words the kernel can check, and no others: a schema that is not enforced would only look as if it held. */
+const resultSchema = refine(jsonObject, (value, path, issues) => {
+  const problem = resultSchemaProblem(value);
+  if (problem !== undefined) issues.add(path, problem);
+});
+
 export const action = object(
   {
     id: actionId, title: localized, description: sentence, access: oneOf(['read', 'write']), riskTier: oneOf(RISK_TIERS), minStrategyLevel: level, maxAutonomy: level,
     slots: list(slot, 0, 64), confirmation: oneOf(['never', 'policy', 'always']), resultMasking: masks, dataClassification: name, idempotent: boolean,
   },
   {
-    timeoutMs: integer(100, 60_000), resultSchema: jsonObject, routing: hint, binding,
+    timeoutMs: integer(100, 60_000), resultSchema, routing: hint, binding,
     ui: object({ component: name, version: integer(1, 1000) }),
     personalFields: list(field, 0, 64), plainFields: list(field, 0, 64),
     slotHints: record(SLOT, slotHint, 64),
@@ -97,7 +111,11 @@ export const agentFile = object({ id, displayName: localized, description: sente
 
 export const routingRule = object(
   { id, reason: sentence, all: patterns, agent: id },
-  { none: patterns, subAgent: id, action: actionId, locked: boolean },
+  {
+    none: patterns, subAgent: id, action: actionId, locked: boolean,
+    /** Asked only where the packs' own rules, or their rules and patterns, have found no action. What the wizard makes of the words of a tenant stands there. */
+    after: oneOf(['rules', 'patterns']),
+  },
 );
 export const routingFile = object({ rules: list(routingRule, 0, 200) });
 
@@ -131,6 +149,11 @@ export const manifestFile = object(
     dataClasses: list(object({ id: name, description: sentence }), 0, 32),
     /** Fields that never leave in full: demonstration data that holds one must have a mask over it. */
     maskedFields: list(field, 0, 64),
+    /**
+     * What systems of this industry call a customer (`customer`) and the numbers one is found by (`number`), each as one
+     * word in small letters. The import of a tenant's own system reads the names of fields with them.
+     */
+    fieldWords: object({}, { customer: list(word, 1, 64), number: list(word, 1, 64) }),
   },
 );
 

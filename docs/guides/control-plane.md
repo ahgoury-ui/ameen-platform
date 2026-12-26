@@ -19,7 +19,7 @@ npm run start:demo
 1. **The operator.** Set `consoleHost` and `platformIssuers` in the [operator's settings](server.md), with `signIn` on the issuer and the role `platform:owner` in its role map for at least two people. A platform token names the platform by the id `ameen-platform` in the issuer's `tenantClaim`; `signIn.tenantParameter` sends the wanted tenant along to an identity provider that supports it.
 2. **The identity provider.** Register a public client with PKCE and the redirect address `https://<host>/admin/session/callback` for each host. The identity token must hold the subject and the roles, and be at most 3800 characters long.
 3. **A tenant.** In the operator's console: make the tenant (`provisioning`), then its host name and staff issuer, each decided by a second person, then set it to `active`.
-4. **Its staff** do the rest in their own console: connectors, bindings, the first rule set, consent texts, retention, channel.
+4. **Its staff** do the rest in their own console: connectors, bindings, the first rule set, consent texts, retention, channel. A system the pack does not know is connected with the [wizard](connect-systems.md).
 
 `APP_ENV=production` needs `https` in front; the console's cookie is not kept without it.
 
@@ -61,6 +61,7 @@ API keys, customers, services and agents are refused. Lists take `limit` (at mos
 | Roles, agents | `/roles`, `/agents` |
 | Packs | `/packs`, `/overlays` |
 | Actions, connectors | `/actions`, `/bindings`, `/connectors` |
+| Connecting a system | `/connect/drafts`; see [Connect your own system](connect-systems.md) |
 | Policies, models, usage | `/policies`, `/models`, `/usage` |
 | Approvals, emergencies | `/changes`, `/break-glass` |
 | Conversations | `/conversations/search`, `/held-actions`, `/unfinished-actions` |
@@ -147,7 +148,7 @@ The way back is the same way: move the tenants back first, then the image. A ser
 
 - **Complaints**: a pack can have an action that takes one to the tenant's own system. The platform keeps no register of them, so there is nothing to show.
 - **Guardrails**: the guards are built in and have no settings. What they did is in the trace of a conversation.
-- **Knowledge**, the onboarding wizard, imports of API descriptions: later work packages.
+- **Knowledge**: a later work package.
 
 ## Known limits
 

@@ -1,0 +1,20 @@
+{"id":"gen-ar-001","query":"متى تفتحون يوم الجمعة","locale":"ar","expect":{"agent":"business-info","subAgent":"hours-location-agent","action":"business-info.get_opening_hours"},"tags":["arabic"]}
+{"id":"gen-ar-002","query":"لحد الساعة كام فاتحين النهارده","locale":"ar","expect":{"agent":"business-info","subAgent":"hours-location-agent","action":"business-info.get_opening_hours"},"tags":["arabic"]}
+{"id":"gen-ar-003","query":"وين موقعكم بالضبط","locale":"ar","expect":{"agent":"business-info","subAgent":"hours-location-agent","action":"business-info.get_location"},"tags":["arabic"]}
+{"id":"gen-ar-004","query":"ممكن رقم تلفونكم أتواصل معكم","locale":"ar","expect":{"agent":"business-info","subAgent":"about-agent","action":"business-info.get_contact"},"tags":["arabic"]}
+{"id":"gen-ar-005","query":"عايز أعرف عن الشركة بتاعتكم","locale":"ar","expect":{"agent":"business-info","subAgent":"about-agent","action":"business-info.get_about"},"tags":["arabic"]}
+{"id":"gen-ar-006","query":"وين طلبي؟ له يومين ما وصل","locale":"ar","expect":{"agent":"orders","subAgent":"order-status-agent","action":"orders.track_order"},"tags":["arabic"]}
+{"id":"gen-ar-007","query":"طلبي وصل لحد فين","locale":"ar","expect":{"agent":"orders","subAgent":"order-status-agent","action":"orders.track_order"},"tags":["arabic"]}
+{"id":"gen-ar-008","query":"أبي فاتورة الطلب الأخير","locale":"ar","expect":{"agent":"orders","subAgent":"order-status-agent","action":"orders.get_invoice"},"tags":["arabic"]}
+{"id":"gen-ar-009","query":"أبغى ألغي الطلب لو سمحت","locale":"ar","expect":{"agent":"orders","subAgent":"order-changes-agent","action":"orders.cancel_order"},"tags":["arabic"]}
+{"id":"gen-ar-010","query":"بدي أغير عنوان التوصيل","locale":"ar","expect":{"agent":"orders","subAgent":"order-changes-agent","action":"orders.change_delivery_address"},"tags":["arabic"]}
+{"id":"gen-ar-011","query":"ممكن نأجل الموعد ليوم ثاني","locale":"ar","expect":{"agent":"orders","subAgent":"order-changes-agent","action":"orders.reschedule_booking"},"tags":["arabic"]}
+{"id":"gen-ar-012","query":"عايز أرجع المنتج وآخد فلوسي","locale":"ar","expect":{"agent":"orders","subAgent":"order-changes-agent","action":"orders.request_return"},"tags":["arabic"]}
+{"id":"gen-ar-013","query":"عندي شكوى المنتج وصلني مكسور","locale":"ar","expect":{"agent":"support","subAgent":"complaints-agent","action":"support.log_complaint"},"tags":["arabic"]}
+{"id":"gen-ar-014","query":"أبغى أتكلم مع موظف","locale":"ar","expect":{"agent":"support","subAgent":"complaints-agent","action":"support.request_human_agent"},"tags":["arabic"]}
+{"id":"gen-ar-015","query":"حاب أعطيكم ملاحظة على الخدمة","locale":"ar","expect":{"agent":"support","subAgent":"feedback-agent","action":"support.submit_feedback"},"tags":["arabic"]}
+{"id":"gen-ar-016","query":"وريني بيانات حسابي","locale":"ar","expect":{"agent":"account","subAgent":"profile-agent","action":"account.get_profile"},"tags":["arabic"]}
+{"id":"gen-ar-017","query":"غيرت جوالي وأبي أحدث الرقم عندكم","locale":"ar","expect":{"agent":"account","subAgent":"profile-agent","action":"account.update_contact_details"},"tags":["arabic"]}
+{"id":"gen-ar-018","query":"نسيت كلمة السر ومش قادر أدخل","locale":"ar","expect":{"agent":"account","subAgent":"access-agent","action":"account.reset_login"},"tags":["arabic"]}
+{"id":"gen-ar-019","query":"أبغى أقفل حسابي نهائيا","locale":"ar","expect":{"agent":"account","subAgent":"access-agent","action":"account.close_account"},"tags":["arabic"]}
+{"id":"gen-ar-020","query":"إيش البيانات اللي عندكم عني","locale":"ar","expect":{"agent":"account","subAgent":"access-agent","action":"account.raise_data_request"},"tags":["arabic"]}

@@ -70,6 +70,7 @@
   "knowledgeLanes": ["business", "products", "policies", "faq"],
   "dataClasses": [{ "id": "public", "description": "What the business tells everybody." }, { "id": "personal", "description": "About one customer." }],
   "maskedFields": ["phone", "email", "cardNumber"],
+  "fieldWords": { "customer": ["patient", "mrn", "student", "passenger", "attendee", "policyholder"], "number": ["iban", "policy", "membership", "licence", "license"] },
   "components": [{ "id": "confirmation", "version": 1 }, { "id": "info_card", "version": 1 }],
   "evals": [
     {
@@ -78,6 +79,13 @@
       "threshold": 1,
       "description": "Where plain requests to a shop go. Ported from the previous platform, which kept no result of this set. The baseline is the first result of this platform's turn engine (25 December 2026), by rules and patterns alone.",
       "baseline": { "passed": 18, "total": 18 }
+    },
+    {
+      "id": "routing-arabic",
+      "kind": "routing",
+      "threshold": 0.05,
+      "description": "Plain requests in Arabic, in the words customers use, dialect included. Written for this platform. This pack has few patterns in Arabic, so without a model most of them are placed nowhere and the customer is asked: the threshold is what is reached today and no aim. The baseline is the first result (26 December 2026), by rules and patterns alone. The set also tells the wizard which words belong to the pack.",
+      "baseline": { "passed": 1, "total": 20 }
     }
   ]
 }

@@ -34,6 +34,8 @@ import { POSTGRES, SQL_SERVER, createSqlAdapter, type SqlClientFactory } from '.
 import type { Parts } from './execute.js';
 import { createConnectorExecutor, createFixtureExecutor, createPackExecutor, stagedFrom } from './executors.js';
 import type { Outbound } from './outbound/guard.js';
+import { createExplorer, type Explorer } from './explore.js';
+import { createMcpAdapter } from './mcp/adapter.js';
 import { createHeld, type HeldActions } from './held.js';
 import { handleRequest } from './pipeline.js';
 import { lookupRequest } from './requests.js';
@@ -43,7 +45,7 @@ import { createUnfinished, type UnfinishedWrites } from './unfinished.js';
 
 /** The connectors that are built in, and what each needs before it is offered. */
 export interface ConnectorOptions {
-  /** The outbound guard. Without it there is no REST connector and no database connector. */
+  /** The outbound guard. Without it there is no REST connector, no tool server and no database connector. */
   readonly outbound?: Outbound;
   /** Opens PostgreSQL connections; `createPgClientFactory()` uses the optional `pg` package. */
   readonly postgres?: SqlClientFactory;
@@ -71,7 +73,7 @@ export interface ActionGatewayOptions {
   readonly connectors?: ConnectorOptions;
   /** Pack hooks, by the id a binding names: a lookup that is asked with the tenant, or a map that is the same for every tenant. */
   readonly hooks?: Readonly<Record<string, PackHook>> | HookLookup;
-  /** Executors of further kinds, such as one for tool servers. A built-in kind cannot be replaced. */
+  /** Executors of further kinds, or one for tool servers in place of the one built in. The other built-in kinds cannot be replaced. */
   readonly executors?: readonly ActionExecutor[];
   readonly clock?: Clock;
   readonly crypto?: CryptoRegistry;
@@ -87,6 +89,8 @@ export interface ActionGateway extends ActionGatewayPort {
   readonly bindings: Registry<ActionBinding>;
   /** A tenant's connectors. One takes effect through an approved change of kind `action.connector.activate`. */
   readonly connectors: Registry<ConnectorDef>;
+  /** For a person who connects a system: its document, its tools, and a read to see what comes back. */
+  readonly explore: Explorer;
   /** Actions that wait for a second person. */
   readonly held: HeldActions;
   /** Writes whose outcome nobody knows. */
@@ -112,6 +116,7 @@ function adaptersOf(deps: Deps, options: ConnectorOptions): ReadonlyMap<string, 
   const maxRows = options.maxRows ?? 1000;
   if (outbound) {
     add(createRestAdapter({ outbound, secrets, maxResponseBytes: deps.limits.maxResultBytes, clock }));
+    add(createMcpAdapter({ outbound, secrets, crypto: deps.crypto, clock }));
     if (options.postgres) add(createSqlAdapter({ dialect: POSTGRES, connect: options.postgres, outbound, secrets, maxRows, clock }));
     if (options.sqlServer) add(createSqlAdapter({ dialect: SQL_SERVER, connect: options.sqlServer, outbound, secrets, maxRows, clock }));
   }
@@ -150,8 +155,10 @@ export function createActionGateway(options: ActionGatewayOptions): ActionGatewa
   const connectors = createRegistry<ConnectorDef>(deps, { name: 'connector', collection: CONNECTORS, kind: CONNECTOR_KIND, idOf: (connector) => connector.id, check: (value) => checkConnector(deps, value) });
   const breaker = createBreaker(deps.clock, deps.limits.breakerFailures, deps.limits.breakerOpenMs);
   const executors = new Map<ExecutorKind, StagedExecutor>();
+  const adapters = adaptersOf(deps, options.connectors ?? {});
+  executors.set('mcp', createConnectorExecutor(deps, connectors, adapters, breaker, 'mcp'));
   for (const executor of options.executors ?? []) executors.set(executor.kind, stagedFrom(executor));
-  executors.set('connector', createConnectorExecutor(deps, connectors, adaptersOf(deps, options.connectors ?? {}), breaker));
+  executors.set('connector', createConnectorExecutor(deps, connectors, adapters, breaker));
   executors.set('pack', createPackExecutor(lookupOf(options.hooks ?? {})));
   executors.set('fixture', createFixtureExecutor(deps));
   const parts: Parts = { bindings, executors, breaker };
@@ -161,6 +168,7 @@ export function createActionGateway(options: ActionGatewayOptions): ActionGatewa
     lookup: (scope, query) => lookupRequest(deps, scope, query?.idempotencyKey),
     bindings,
     connectors,
+    explore: createExplorer(deps, { connectors, adapters, outbound: options.connectors?.outbound }),
     held: createHeld(deps, parts),
     unfinished: createUnfinished(deps),
     changeKinds: Object.freeze([bindings.changeKind, connectors.changeKind]),
@@ -189,3 +197,9 @@ export type { FileAccess, SheetReader } from './connectors/files.js';
 export type { PreparedCall, PreparingConnectorAdapter } from './connectors/types.js';
 export { createTokenExchanger } from './exchange.js';
 export type { ExchangeRequest, TokenExchanger, TokenExchangerOptions, TokenService } from './exchange.js';
+export type { Explorer, SeenField, Trial, TrialInput } from './explore.js';
+export { readOpenApi } from './import/openapi.js';
+export type { ImportedDocument } from './import/openapi.js';
+export type { ImportedField, LeftOut } from './import/fields.js';
+export type { ImportedOperation, ProposedAccess, SkippedOperation } from './import/operations.js';
+export { shownText } from './import/fields.js';

@@ -10,7 +10,7 @@ A pack is what an industry adds to the engine: agents, actions, routing, rules, 
 | `agents/<id>.json` | One agent: ceiling, routing patterns, sub-agents and the actions each offers |
 | `actions/<name>.json` | Actions: the kernel's `ActionDef` without its version, and the parts below |
 | `fixtures/<name>.json` | Demonstration answers by action; `cases` give another answer for given arguments |
-| `routing.json` | Rules that come before scoring, in order |
+| `routing.json` | Rules that come before scoring, in order. A rule with `"after": "rules"` is asked after all others, one with `"after": "patterns"` only when scoring finds no action ([0072](../decisions/0072-what-a-draft-may-take-over.md)) |
 | `rules.json` | A rule set for the policy module, to start a tenant from |
 | `workflows/<id>.json` | Steps: `collect`, `action`, `say`, `handoff`, `end` |
 | `connections/<id>.json` | Templates of operations, mappings and masks, for a tenant that connects its own system |
@@ -38,11 +38,16 @@ Every object of the format is closed: an unknown key or file is refused. The exa
 
 ### Connecting a tenant's own system
 
+This is about the templates of a pack. To connect a system the pack does not know, use the wizard: [Connect your own system](connect-systems.md).
+
+`fieldWords` in `pack.json` tells the wizard how the industry calls its customers and their numbers: `{ "customer": ["patient"], "number": ["policy"] }`, single words in small letters. An input whose name says one of the first is taken for the customer; a field with one of the second is masked ([0071](../decisions/0071-what-a-name-tells.md)).
+
 `connections/` holds what a tenant can start from. For each action: the operation, `argumentMapping`, `resultMapping` and `resultMasking`. The last goes into the binding's `settings.resultMasking`. A template does nothing until the tenant has made a binding of it and a second person approved that.
 
 - **A mask holds only for the names it gives.** An action masks its own names, such as `/accounts/*/accountNumber`. A system that calls the field `acct_no` sends it out in full, unless the binding maps it to the name of the action or masks `/accounts/*/acct_no` as well.
 - A `resultMapping` takes what it names and leaves out the rest, so name fields one by one where you can.
-- A list is copied whole. A mapping cannot rename a field of every item, so the items keep the names of the system. The templates therefore mask the names that systems commonly give such numbers. **Check the list against what your system really returns before you approve the binding.**
+- To name the fields of every item, give the rule `each`: `{ "to": "/orders", "from": "/data", "each": [{ "to": "/orderId", "from": "/order_no" }] }`. Only what is named comes through.
+- Without `each` a list is copied whole and the items keep the names of the system. The templates that do so mask the names that systems commonly give such numbers. **Check the list against what your system really returns before you approve the binding.**
 - The loader refuses a template that does not say where a masked field comes from, or that copies a list or an object with a masked field in it and masks nothing under the system's names. It cannot know those names.
 
 ### Routing
@@ -141,6 +146,8 @@ A deployment may load several versions of one pack. A tenant names a pack as `ba
 | `grounding` | `query`, `expect`, and what the answer must hold: `contains`, `excludes`, `components`, `confirmation`, `grounded` |
 | `slot_fill` | `turns`: what the customer says or fills in, and what is asked next |
 | `multi_intent` | `query` and the `steps` it must lead to |
+
+Each pack has a set `routing-arabic` of its own, in dialect too. Without a model the packs reach few of them (1 of 20, 1 of 24 and 4 of 32), and its threshold says so; the runtime then asks the customer back.
 
 `optional: true` leaves a case out of the threshold. A `baseline` in the manifest is an earlier result on the same cases; those that were altered since are listed under `changed` and not counted in it. `npm run evals` runs every set against the agent runtime, offline, and fails when a set is below its threshold or its baseline (decision 0046).
 

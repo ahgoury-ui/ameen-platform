@@ -128,3 +128,9 @@ test('a change of the overlay is seen on the next call', async () => {
   overlays['demo-shop'] = active({ actions: { change: { 'orders.track': { confirmation: 'policy' } } } });
   assert.equal((await packs.action(ALPHA, 'orders.track'))?.confirmation, 'policy');
 });
+
+test('what a tenant adds to the notice at the start is said after what the pack says there, never in its place', async () => {
+  const overlay = { digest: `sha-256:${'d'.repeat(43)}`, overlay: { format: 1, pack: 'shop', packVersion: '1.0.0', disclosures: [{ version: 'own', locale: 'en', text: 'Calls are recorded.', show: 'conversation_start' }] } } as const;
+  const notices = (await createPackRegistry({ packs: [shop], installed: async () => ['shop'], overlays: { active: async () => overlay } }).section(ALPHA, 'disclosures'))?.content as { locale: string; version: string; text: string }[];
+  assert.deepEqual(notices.map(({ locale, version, text }) => [locale, version, text]), [['en', '1+own', 'An assistant (en).\nCalls are recorded.'], ['ar', '1', 'An assistant (ar).']]);
+});

@@ -3,6 +3,7 @@
  * tests try all come from here, so that there is no endpoint outside it and none without a permission.
  */
 import type { Bundles } from './bundle/import.js';
+import type { Connecting } from './connect/service.js';
 import type { ControlPlaneDeps } from './deps.js';
 import type { PlatformKinds } from './platform/kinds.js';
 import { platformRoutes } from './platform/routes.js';
@@ -10,16 +11,17 @@ import type { Tenants } from './platform/tenants.js';
 import type { Route } from './route.js';
 import { auditRoutes } from './sections/audit.js';
 import { configurationRoutes } from './sections/configuration.js';
+import { connectRoutes } from './sections/connect.js';
 import { contentRoutes } from './sections/content.js';
 import { governanceRoutes } from './sections/governance.js';
 import { identityRoutes } from './sections/identity.js';
 import { peopleRoutes } from './sections/people.js';
 import { tenantRoutes } from './sections/tenant.js';
 
-export function tableOf(deps: ControlPlaneDeps, parts: { readonly tenants: Tenants; readonly bundles: Bundles; readonly platformKinds: PlatformKinds }): readonly Route[] {
+export function tableOf(deps: ControlPlaneDeps, parts: { readonly tenants: Tenants; readonly bundles: Bundles; readonly platformKinds: PlatformKinds; readonly connecting: Connecting }): readonly Route[] {
   return Object.freeze([
-    ...tenantRoutes(deps), ...identityRoutes(deps), ...contentRoutes(deps), ...governanceRoutes(deps, parts), ...peopleRoutes(deps), ...auditRoutes(deps), ...configurationRoutes(deps, parts.bundles),
-    ...platformRoutes(deps, parts.tenants, parts.bundles, parts.platformKinds),
+    ...tenantRoutes(deps), ...identityRoutes(deps), ...contentRoutes(deps), ...governanceRoutes(deps, parts), ...peopleRoutes(deps), ...auditRoutes(deps), ...configurationRoutes(deps, parts.bundles), ...connectRoutes(parts.connecting),
+    ...platformRoutes(deps, parts.tenants, parts.bundles, parts.platformKinds, parts.connecting),
   ]);
 }
 

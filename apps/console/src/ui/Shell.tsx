@@ -1,8 +1,9 @@
 /** @jsxRuntime automatic */
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { isReadOnly, type Me } from '../allowed.js';
 import type { Session } from '../api.js';
 import type { Group, Screen } from '../definition.js';
+import { mayLeave } from '../leaving.js';
 import type { Texts } from '../texts/en.js';
 import { ScreenView } from './ScreenView.js';
 
@@ -41,15 +42,23 @@ function Menu({ texts, screens, current }: { readonly texts: Texts; readonly scr
 export function Shell({ texts, session, me, screens, said, language, initial, onMove, onSignOut }: ShellProps): ReactNode {
   const [hash, setHash] = useState(initial);
   const [moved, setMoved] = useState(false);
+  const here = useRef(initial);
   useEffect(() => {
     const follow = (): void => {
+      if (window.location.hash === here.current) return;
+      // Whoever says no is where they were, with everything they typed.
+      if (!mayLeave(texts['u.leaveSure'])) {
+        window.history.replaceState(null, '', here.current === '' ? window.location.pathname : here.current);
+        return;
+      }
+      here.current = window.location.hash;
       setHash(window.location.hash);
       setMoved(true);
       onMove();
     };
     window.addEventListener('hashchange', follow);
     return () => window.removeEventListener('hashchange', follow);
-  }, []);
+  }, [texts]);
   const current = screens.find(({ id }) => id === idOf(hash)) ?? screens[0];
   const place = session.level === 'platform' ? texts['u.ofPlatform'] : (session.displayName ?? me.tenantId);
   const title = current === undefined ? texts['u.console'] : texts[current.title];
@@ -64,7 +73,7 @@ export function Shell({ texts, session, me, screens, said, language, initial, on
         {isReadOnly(screens) && screens.length > 0 && <p className="read-only">{texts['u.readOnly']}</p>}
         <p className="who">{texts['u.signedInAs']} <bdi>{me.id}</bdi> <span className="small" dir="ltr">({me.roles.join(', ')})</span></p>
         {language}
-        <button type="button" onClick={onSignOut}>{texts['u.signOut']}</button>
+        <button type="button" onClick={() => (mayLeave(texts['u.leaveSure']) ? onSignOut() : undefined)}>{texts['u.signOut']}</button>
       </header>
       <Menu texts={texts} screens={screens} current={current} />
       <main id="main" tabIndex={-1}>

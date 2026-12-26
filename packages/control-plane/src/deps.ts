@@ -7,6 +7,7 @@ import type { ModelGateway } from '@ameen/model-gateway';
 import type { LoadedPack, Overlays, PackRegistry } from '@ameen/packs';
 import type { Policy } from '@ameen/policy';
 import type { StoreAdapter } from '@ameen/store';
+import type { SandboxPort } from './connect/sandbox.js';
 import type { LedgerSigner, Trust } from '@ameen/trust';
 
 /** The settings of a tenant's web channel, kept by the server. Its content is the server's business. */
@@ -38,6 +39,10 @@ export interface ControlPlaneDeps {
   readonly runtime: AgentRuntime;
   readonly web: WebSettingsPort;
   readonly mode: PlatformSwitchPort;
+  /** Where a draft is tried without touching anything. */
+  readonly sandbox: SandboxPort;
+  /** Whether a reference to a credential lies where this tenant's may lie. It looks at the reference and at nothing else. */
+  readonly credentials: { mayUse(scope: TenantScope, ref: string): boolean };
   /** The scope the platform's own ledger, approvals and switch are kept in. Refuses inside a tenant's flow. */
   readonly reservedScope: (scope: PlatformScope) => TenantScope;
   /** The region this deployment runs in: a tenant whose data may not be here is not made here. */

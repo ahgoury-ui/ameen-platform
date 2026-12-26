@@ -4,6 +4,7 @@ import type { Route } from './route.js';
 
 const TYPES: Readonly<Record<string, object>> = {
   text: { type: 'string', minLength: 1, maxLength: 4096 },
+  document: { type: 'string', minLength: 1, maxLength: 2_000_000 },
   reason: { type: 'string', minLength: 3, maxLength: 2000 },
   integer: { type: 'integer', minimum: 0 },
   flag: { type: 'boolean' },

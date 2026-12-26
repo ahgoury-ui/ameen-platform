@@ -3,6 +3,7 @@ import { readChatBody, readConfirmBody, readConsentBody, readSessionBody, type C
 import { ErrorCodes, PlatformError, type JsonObject, type PackRegistryPort, type Tenant, type TurnEvent, type TurnRequest, type TurnRunnerPort } from '@ameen/kernel';
 import type { Trust } from '@ameen/trust';
 import type { Sessions } from '../sessions.js';
+import type { WebSettingsStore } from '../web-settings.js';
 import type { Visit } from './enter.js';
 
 export interface ApiOptions {
@@ -12,6 +13,7 @@ export interface ApiOptions {
   readonly packs: Pick<PackRegistryPort, 'section'>;
   readonly consent: Trust['consent'];
   readonly requiredConsent: readonly string[];
+  readonly web: Pick<WebSettingsStore, 'get'>;
 }
 
 export interface Api {
@@ -46,7 +48,7 @@ function subjectOf({ principal }: Visit): string {
 }
 
 export function createApi(options: ApiOptions): Api {
-  const { runtime, channel, sessions, packs, consent, requiredConsent } = options;
+  const { runtime, channel, sessions, packs, consent, requiredConsent, web } = options;
 
   async function turnOf(visit: Visit, body: ChatBody): Promise<TurnRequest> {
     const { scope, tenant, principal, receivedAt } = visit;
@@ -77,8 +79,9 @@ export function createApi(options: ApiOptions): Api {
       const notice = notices.find((one) => one['locale'] === locale) ?? notices.find((one) => one['locale'] === language) ?? notices[0];
       // No notice, no conversation: a tenant whose packs name none is not served.
       if (!notice) throw new PlatformError(ErrorCodes.UNAVAILABLE, 'server: the packs of this tenant have no disclosure');
+      const { brand } = await web.get(scope);
       const sessionId = given.sessionId ?? (await sessions.open(scope, principal));
-      return { sessionId, locale, locales: [...tenant.locales], disclosure: { version: String(notice['version']), locale: String(notice['locale']), text: String(notice['text']), show: true }, signedIn: principal.authLevel !== 'anonymous', requiredConsent: [...requiredConsent] };
+      return { sessionId, locale, locales: [...tenant.locales], disclosure: { version: String(notice['version']), locale: String(notice['locale']), text: String(notice['text']), show: true }, ...(brand ? { brand: { ...brand } } : {}), signedIn: principal.authLevel !== 'anonymous', requiredConsent: [...requiredConsent] };
     },
     async consentStatus(visit, query) {
       const asked = query.getAll('purpose');

@@ -40,6 +40,8 @@ export interface RuleView {
   readonly agent: string;
   readonly subAgent?: string;
   readonly action?: string;
+  /** Asked only after all rules without this, or after the weighted patterns as well where they found no action. */
+  readonly after?: 'rules' | 'patterns';
 }
 
 export interface SlotHintView {
@@ -101,7 +103,7 @@ function agentOf(row: Readonly<Record<string, JsonValue>>): AgentView {
 
 function ruleOf(row: Readonly<Record<string, JsonValue>>): RuleView {
   const [subAgent, action] = [text(row['subAgent']), text(row['action'])];
-  return { id: text(row['id']), all: texts(row['all']), none: texts(row['none']), agent: text(row['agent']), ...(subAgent ? { subAgent } : {}), ...(action ? { action } : {}) };
+  return { id: text(row['id']), all: texts(row['all']), none: texts(row['none']), agent: text(row['agent']), ...(subAgent ? { subAgent } : {}), ...(action ? { action } : {}), ...(row['after'] === 'rules' || row['after'] === 'patterns' ? { after: row['after'] } : {}) };
 }
 
 /** A workflow that names how it is asked for leads to its first action; running its other steps is not this engine's work. */

@@ -60,7 +60,7 @@ A JSON file. Unknown settings are refused. Secrets are references.
 
 ### Per tenant
 
-`modules.web.set(scope, { origins, timeZone, limits }, by)`: the sites that may embed the widget and call the API, the time zone for dates a customer gives, and limits lower than the deployment's. The host name is bound with `modules.identity.hosts.bind`. In a running deployment this is done in the console.
+`modules.web.set(scope, { origins, timeZone, limits, brand }, by)`: the sites that may embed the widget and call the API, the time zone for dates a customer gives, limits lower than the deployment's, and `brand: { name, color }`, the name and the color of the chat. The widget chooses the color of the text on it so that it can be read. The host name is bound with `modules.identity.hosts.bind`. In a running deployment this is done in the console.
 
 Retention runs as jobs, which the caretaker schedules for every tenant that has set how long data is kept; the worker does them.
 

@@ -92,6 +92,8 @@ export interface PreparedExecution {
   /** Names the circuit this execution counts towards. */
   readonly circuit?: string;
   run(signal: AbortSignal): Promise<JsonValue>;
+  /** Gives back what was opened for the call, where it does not take place after all. */
+  release?(): Promise<void>;
 }
 
 /**

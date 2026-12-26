@@ -3,7 +3,7 @@
  * prepare the executor, run it once, map and mask the result, write the receipt. The same code
  * serves a request that was allowed and one that was confirmed.
  */
-import { ErrorCodes, isPlatformError, isRegionAllowed, type ActionBinding, type ActionDef, type ActionOutcome, type ConfirmationProof, type CustomerRef, type Digest, type ErrorCode, type ExecutorKind, type JsonObject, type JsonValue, type Principal, type ReceiptPolicy, type RegionTag, type Tenant, type TenantScope } from '@ameen/kernel';
+import { ErrorCodes, fitsResultSchema, isPlatformError, isRegionAllowed, resultSchemaProblem, type ActionBinding, type ActionDef, type ActionOutcome, type ConfirmationProof, type CustomerRef, type Digest, type ErrorCode, type ExecutorKind, type JsonObject, type JsonValue, type Principal, type ReceiptPolicy, type RegionTag, type Tenant, type TenantScope } from '@ameen/kernel';
 import { bindingMasks, resolveBinding } from './bindings.js';
 import type { Breaker } from './breaker.js';
 import { codeOf, digestOf, fail, isCompleted, iso, jsonBytes, keyOf, own, publicError, reasonOf } from './common.js';
@@ -66,6 +66,7 @@ interface Ready {
   readonly prepared: PreparedExecution;
   readonly resultMapping: Mapping;
   readonly masks: Masks;
+  readonly schema: JsonObject | undefined;
   readonly timeoutMs: number;
   readonly region: RegionTag | undefined;
 }
@@ -83,6 +84,8 @@ async function makeReady(deps: Deps, parts: Parts, scope: TenantScope, flow: Aut
     // Rules that cannot be read hide nothing, so they stop the request before anything is fetched.
     masks = [...compileMasks(action.resultMasking), ...bindingMasks(binding)];
     checkMaskedSources(resultMapping, masks);
+    // The same for a schema that says something nobody can check.
+    if (action.resultSchema !== undefined && resultSchemaProblem(action.resultSchema) !== undefined) throw fail(ErrorCodes.BINDING_MISSING, 'result_schema_unusable');
   } catch {
     throw fail(ErrorCodes.BINDING_MISSING, 'binding_unusable');
   }
@@ -98,9 +101,15 @@ async function makeReady(deps: Deps, parts: Parts, scope: TenantScope, flow: Aut
   const idempotencyKey = `ameen-${keyOf(deps.crypto, tenant.id, flow.handle.record.requestId, flow.argumentHash.value)}`;
   const prepared = await executor.prepare(scope, { tenant, action, binding, args, params, actor: flow.envelope.actor, customer: flow.customer, idempotencyKey, timeoutMs, ...(flow.principal ? { principal: flow.principal } : {}) });
   // Whatever the executor found out about where the call goes is held to the tenant's regions here as well.
-  if (!permitted(prepared.region)) throw fail(ErrorCodes.RESIDENCY_VIOLATION, 'target_region_not_allowed');
-  return { binding, prepared, resultMapping, masks, timeoutMs, region: prepared.region ?? binding.target.region };
+  if (!permitted(prepared.region)) {
+    await release(prepared);
+    throw fail(ErrorCodes.RESIDENCY_VIOLATION, 'target_region_not_allowed');
+  }
+  return { binding, prepared, resultMapping, masks, schema: action.resultSchema, timeoutMs, region: prepared.region ?? binding.target.region };
 }
+
+/** A call that was prepared and does not take place leaves nothing open behind it. */
+const release = async (prepared: PreparedExecution): Promise<void> => void (await prepared.release?.().catch(() => undefined));
 
 async function once(deps: Deps, prepared: PreparedExecution, timeoutMs: number): Promise<JsonValue> {
   const stop = new AbortController();
@@ -153,8 +162,8 @@ async function run(deps: Deps, parts: Parts, action: ActionDef, prepared: Prepar
  * and carries hidden values along as they are, and the rules are applied again to what was mapped,
  * where a value that is hidden already is not masked a second time (./mask.ts).
  */
-function finish(deps: Deps, ready: Ready, raw: JsonValue): { readonly result: JsonValue; readonly resultHash: Digest } {
-  const { resultMapping, masks } = ready;
+export function finish(deps: Pick<Deps, 'crypto' | 'limits'>, ready: Pick<Ready, 'resultMapping' | 'masks' | 'schema'>, raw: JsonValue): { readonly result: JsonValue; readonly resultHash: Digest } {
+  const { resultMapping, masks, schema } = ready;
   const within = (value: unknown): void => {
     const size = jsonBytes(value);
     if (size === undefined) throw fail(ErrorCodes.UNAVAILABLE, 'result_not_json');
@@ -162,6 +171,8 @@ function finish(deps: Deps, ready: Ready, raw: JsonValue): { readonly result: Js
   };
   const unmasked = resultMapping.length === 0 ? raw : applyMapping(resultMapping, raw);
   within(unmasked);
+  // Checked as the action describes it: after the mapping, and before a mask turns a number into a text.
+  if (schema !== undefined && !fitsResultSchema(schema, unmasked)) throw fail(ErrorCodes.UNAVAILABLE, 'result_not_as_described');
   const hidden = mark(deps.crypto, masks, raw);
   const result = reveal(resultMapping.length === 0 ? hidden : mark(deps.crypto, masks, mapTree(resultMapping, hidden)));
   within(result);
@@ -171,11 +182,12 @@ function finish(deps: Deps, ready: Ready, raw: JsonValue): { readonly result: Js
 export async function runAuthorised(deps: Deps, parts: Parts, scope: TenantScope, flow: Authorised): Promise<ActionOutcome> {
   const { action, envelope } = flow;
   const authorised: JsonObject = { action: actionPart(action), policy: flow.policy, ...(flow.confirmation ? { confirmation: flow.confirmation } : {}) } as unknown as JsonObject;
-  const refuse = (handle: RequestHandle, error: unknown): Promise<ActionOutcome> => {
+  let ready: Ready | undefined;
+  const refuse = async (handle: RequestHandle, error: unknown): Promise<ActionOutcome> => {
+    if (ready) await release(ready.prepared);
     const code = codeOf(error, BINDING_CODES);
     return settle(deps, scope, handle, envelope, refusedFields('binding', code, authorised), failedOutcome(code));
   };
-  let ready: Ready;
   try {
     ready = await makeReady(deps, parts, scope, flow);
   } catch (error) {

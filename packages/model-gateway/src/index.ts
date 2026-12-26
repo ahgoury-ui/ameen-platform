@@ -24,6 +24,7 @@ export { USAGE_STREAM } from './usage.js';
 export type { StoredUsage, UsageLedger, UsageRecord } from './usage.js';
 export { detectPersonalData } from './privacy/detect.js';
 export type { PersonalKind, Span } from './privacy/detect.js';
+export { personalKindOfField } from './privacy/fields.js';
 export { createSecrets } from './secrets/router.js';
 export type { Secrets, SecretsOptions } from './secrets/router.js';
 export type { LocalSecrets, RemoteOptions, SecretAdapter } from './secrets/types.js';

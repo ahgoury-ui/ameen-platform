@@ -38,6 +38,9 @@ const SPOILED: readonly [title: string, spoil: (tree: Tree) => void, message: Re
   ['a template that would run something', (t) => (act(t, 'orders.track').binding.resultMapping = [{ to: '/a', template: '{{a()}}' }]), /placeholder that is not/],
   ['a binding to a hook without its name', (t) => delete act(t, 'orders.advise').binding.target.ref, /names the hook, for the kind pack only/],
   ['a mapping to many places', (t) => (act(t, 'orders.track').binding.resultMapping = [{ to: '/a/*', from: '/b' }]), /may not hold \*/],
+  ['rules for items without a list', (t) => (act(t, 'orders.track').binding.resultMapping = [{ to: '/a', value: 1, each: [{ to: '/b', from: '/b' }] }]), /belongs to a rule with from/],
+  ['a list inside a list in a template', (t) => (act(t, 'orders.track').binding.resultMapping = [{ to: '/a', from: '/a', each: [{ to: '/b', from: '/b', each: [] }] }]), /each: unknown key/],
+  ['a description of the result that nobody checks', (t) => (act(t, 'orders.track').resultSchema = { type: 'object', oneOf: [] }), /resultSchema: oneOf is not a word/],
   // Texts
   ['a default locale that is not offered', (t) => (t['pack.json'].defaultLocale = 'fr'), /defaultLocale: is not among the locales/],
   ['a disclosure in a language of no use', (t) => t['pack.json'].disclosures.push({ version: '1', locale: 'fr', text: 'x', show: 'every_answer' }), /disclosures: has a text in fr/],
@@ -126,4 +129,15 @@ test('a pattern the pack gave a slot cannot be replaced', () => {
   const { content, hooks } = loadTree(tree);
   const overlay = readOverlay({ format: 1, pack: 'shop', packVersion: '1.0.0', ...change('orders.track', { slots: { order: { pattern: '.' } } }) });
   assert.throws(() => applyOverlay(content, overlay, new Set(hooks.keys())), codeOf('validation_failed', /cannot be replaced/));
+});
+
+test('a template may give the items of a list other names, and still says where each masked place comes from', () => {
+  const tree = samplePack();
+  act(tree, 'orders.track').resultMasking.push({ path: '/lines/*/phone', strategy: 'redact' });
+  tree['fixtures/orders.json'].fixtures['orders.track'].default.lines = [{ phone: '1' }];
+  const { resultMapping } = system(tree).bindings[0];
+  resultMapping.push({ to: '/lines', from: '/rows', each: [{ to: '/sku', from: '/s' }] });
+  assert.throws(() => loadTree(tree), /does not say where \/lines\/\*\/phone comes from/);
+  resultMapping[resultMapping.length - 1].each.push({ to: '/phone', from: '/tel' });
+  assert.doesNotThrow(() => loadTree(tree));
 });

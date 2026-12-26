@@ -2,6 +2,7 @@
 import { ErrorCodes, type JsonObject, type JsonValue, type ModelRequest, type ModelToolDef } from '@ameen/kernel';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { personalKindOfField } from '../src/index.js';
 import { ADMIN, configOf, json, refuses, world, chat, type World } from './fakes.js';
 
 const NAME = 'Zubaida Khalifa';
@@ -121,4 +122,8 @@ test('a result that lists many people is sent; beyond the bound the refusal says
   await refuses(w.ask(withResult(people(8000))), ErrorCodes.VALIDATION_FAILED, 'too_many_personal_values');
   await refuses(w.ask({ personalValues: Array.from({ length: 20_001 }, (_, i) => `name${i}`) }), ErrorCodes.VALIDATION_FAILED, 'too_many_personal_values');
   assert.equal(w.net.sent.length, 2);
+});
+
+test('the rule about names can be asked for one name, for whoever classifies fields before there is a value', () => {
+  assert.deepEqual(['customerEmail', 'phone', 'account_number', 'cardNumber', 'firstName', 'password', 'state', 'sku'].map(personalKindOfField), ['EMAIL', 'PHONE', 'ACCOUNT', 'CARD', 'PERSON', 'SECRET', undefined, undefined]);
 });

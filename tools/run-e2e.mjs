@@ -1,14 +1,14 @@
 /**
  * The end-to-end script: starts the real server as a process of its own, offline, and goes through a
  * conversation of a customer with every demo tenant over HTTP, as the widget does, and through what
- * two members of staff do in the console.
+ * two members of staff do in the console, there also with the wizard that connects a system.
  * Usage: npm run e2e, or node tools/run-e2e.mjs where everything is built. Also run by the tests.
  */
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { join } from 'node:path';
 import { repoRoot } from './lib/files.mjs';
-import { visitConsole } from './lib/console-visit.mjs';
+import { visitConsole, visitWizard } from './lib/console-visit.mjs';
 import { eventsOf, send } from './lib/http-client.mjs';
 
 /** What each tenant's customer does: a look at something, and a change that is confirmed, repeated with the same key, and declined. */
@@ -60,7 +60,7 @@ async function visit({ api, site }, tenant) {
   assert.ok(page.text.includes(`<script src="http://${host}/widget.js" async></script>`));
   assert.match((await ask('/widget.js')).text, /ameenChat/);
   assert.match(String((await ask('/widget')).headers['content-security-policy']), new RegExp(`frame-ancestors 'self' ${origin}$`));
-  for (const file of ['frame', 'chat', 'cards', 'client', 'bridge', 'dom', 'style', 'texts']) await ask(`/widget/${file}.js`);
+  for (const file of ['frame', 'chat', 'brand', 'cards', 'client', 'bridge', 'dom', 'style', 'texts']) await ask(`/widget/${file}.js`);
 
   const token = (await send({ host: '127.0.0.1', port: site }, 'localhost', `/token/${tenant}`, { method: 'POST' })).text;
   const opened = (await ask('/v1/disclosure', { token, body: { locale } })).json;
@@ -102,6 +102,7 @@ export async function runEndToEnd() {
     const tenants = /** @type {(keyof typeof JOURNEYS)[]} */ (Object.keys(JOURNEYS));
     const lines = await Promise.all(tenants.map(async (tenant) => `${tenant}: ${await visit(server, tenant)} messages, as expected`));
     lines.push(await visitConsole(server));
+    lines.push(await visitWizard(server));
     server.child.send('shutdown');
     const timer = setTimeout(() => server.child.kill('SIGKILL'), STOPPED_WITHIN_MS);
     assert.equal(await server.exited, 0, 'the server stops cleanly');

@@ -17,6 +17,14 @@ export interface WebSettings {
   /** IANA name. */
   readonly timeZone?: string;
   readonly limits: Partial<WebLimits>;
+  /** What the assistant is called and its colour in the widget. */
+  readonly brand?: WebBrand;
+}
+
+export interface WebBrand {
+  readonly name: string;
+  /** `#rrggbb`. */
+  readonly color?: string;
 }
 
 export interface WebSettingsStore {
@@ -58,8 +66,18 @@ function invalid(what: string): PlatformError {
   return new PlatformError(ErrorCodes.VALIDATION_FAILED, `web settings: ${what}`);
 }
 
+/** A name on one line, without anything that cannot be seen or that turns the text around it. */
+const BRAND_NAME = /^[^\p{C}\p{Zl}\p{Zp}]{1,60}$/u;
+
+function checkBrand(brand: unknown): WebBrand {
+  const { name, color, ...rest } = (typeof brand === 'object' && brand !== null ? brand : {}) as Record<string, unknown>;
+  if (Object.keys(rest).length > 0 || typeof name !== 'string' || name.trim() === '' || !BRAND_NAME.test(name)) throw invalid('brand needs a name of 1 to 60 characters on one line, and takes a color beside it');
+  if (color !== undefined && (typeof color !== 'string' || !/^#[0-9a-f]{6}$/i.test(color))) throw invalid('the color of the brand is written as #rrggbb');
+  return { name: name.trim(), ...(color === undefined ? {} : { color: color.toLowerCase() }) };
+}
+
 function checkSettings(value: WebSettings): WebSettings {
-  if (typeof value !== 'object' || value === null || !Object.keys(value).every((key) => ['origins', 'timeZone', 'limits'].includes(key))) throw invalid('only origins, timeZone and limits can be set');
+  if (typeof value !== 'object' || value === null || !Object.keys(value).every((key) => ['origins', 'timeZone', 'limits', 'brand'].includes(key))) throw invalid('only origins, timeZone, limits and brand can be set');
   if (!Array.isArray(value.origins) || value.origins.length > MAX_ORIGINS) throw invalid(`origins must list up to ${MAX_ORIGINS} origins`);
   const origins = value.origins.map((origin) => {
     const known = normaliseOrigin(origin);
@@ -70,7 +88,7 @@ function checkSettings(value: WebSettings): WebSettings {
   const limits = value.limits ?? {};
   const fits = Object.entries(limits).every(([name, limit]) => (LIMITS as readonly string[]).includes(name) && Number.isSafeInteger(limit) && (limit as number) >= 1);
   if (!fits) throw invalid(`limits are whole numbers for ${LIMITS.join(', ')}`);
-  return { origins: [...new Set(origins)], limits: { ...limits }, ...(value.timeZone === undefined ? {} : { timeZone: value.timeZone }) };
+  return { origins: [...new Set(origins)], limits: { ...limits }, ...(value.timeZone === undefined ? {} : { timeZone: value.timeZone }), ...(value.brand === undefined ? {} : { brand: checkBrand(value.brand) }) };
 }
 
 export interface WebSettingsDeps {

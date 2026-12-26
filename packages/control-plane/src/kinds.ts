@@ -99,3 +99,5 @@ export const tenantKinds = (deps: ControlPlaneDeps): readonly ChangeKind[] => [c
 /** How a person is named where their identifier must not stand. */
 export const personDigest = (deps: Pick<ControlPlaneDeps, 'crypto'>, scope: TenantScope, subjectId: string): string => deps.crypto.formatDigest(subjectDigest(deps.crypto, scope.tenantId, subjectId));
 export const digestText = (deps: Pick<ControlPlaneDeps, 'crypto'>, value: unknown): string => deps.crypto.formatDigest(deps.crypto.hash('sha-256', canonicalJson(value)));
+/** A short name for a content: the same for the same. */
+export const shortDigest = (deps: Pick<ControlPlaneDeps, 'crypto'>, value: unknown): string => digestText(deps, JSON.parse(JSON.stringify(value))).slice('sha-256:'.length, 'sha-256:'.length + 16).replace(/[^A-Za-z0-9]/g, '0');

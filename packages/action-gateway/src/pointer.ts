@@ -9,6 +9,8 @@ import { invalid, isRecord } from './common.js';
 const MAX_TOKENS = 16;
 const MAX_POINTER_CHARS = 512;
 const FORBIDDEN_KEYS: ReadonlySet<string> = new Set(['__proto__', 'constructor', 'prototype']);
+/** Whether a name can be no key here: every object has it, or it changes what an object is. */
+export const isForbiddenKey = (name: string): boolean => FORBIDDEN_KEYS.has(name);
 
 /** The tokens of a pointer. `''` is the whole value. `validation_failed` for anything that is not a pointer. */
 export function parsePointer(pointer: unknown): readonly string[] {

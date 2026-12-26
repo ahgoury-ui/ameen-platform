@@ -4,6 +4,8 @@ import type { ConnectorAdapter, ConnectorCall, ConnectorDef, ConnectorResult, Te
 /** A call that is ready to go: destination checked and pinned, credentials at hand, nothing sent. */
 export interface PreparedCall {
   send(signal: AbortSignal | undefined): Promise<ConnectorResult>;
+  /** Gives back what was opened for the call, where the call does not take place. */
+  release?(): Promise<void>;
 }
 
 /**
@@ -13,6 +15,8 @@ export interface PreparedCall {
  */
 export interface PreparingConnectorAdapter extends ConnectorAdapter {
   readonly carriesDelegated?: true;
+  /** Its `prepare` talks to the system, so a system that is silent there counts as one that is down. */
+  readonly reachesOut?: true;
   prepare(scope: TenantScope, connector: ConnectorDef, call: ConnectorCall): Promise<PreparedCall>;
 }
 

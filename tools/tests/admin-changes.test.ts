@@ -9,6 +9,7 @@ import { partsOf } from '../../packages/control-plane/src/bundle/parts.js';
 import { demoStaff } from '../lib/demo.mjs';
 import { PLATFORM_STAFF, TENANT_STAFF } from '../lib/demo-staff.mjs';
 import { ACCESS, CHANGES, LETTERS, PARTS, type ChangeAccess } from './admin-access.js';
+import { contentOf } from '../lib/connect-journey.mjs';
 import { PLATFORM, adminWorld, type AdminWorld } from './admin-helpers.js';
 import { QUIET, SETTINGS, SHOP, furnish, reply, type Bundle } from './admin-tenant.js';
 
@@ -82,12 +83,17 @@ test('each role asks for, approves, carries out and sees exactly the changes of 
   const { digest } = await ok(SHOP, 'demo-admin', '/bundle', { body: { bundle } });
   const { change: imported } = await ok(SHOP, 'demo-admin', '/bundle/changes', { body: { digest, reason: 'the same again' } });
   const { tenant } = (await store.platform.tenants.get(platformScope(), scope.tenantId)) as { tenant: Tenant };
+  // The rules were replaced since the tenant's own system was connected: the same draft again, and another name for the assistant.
+  const at = `/connect/drafts/${(await ok(SHOP, 'demo-admin', '/connect/drafts')).items.find(({ title }: any) => title === 'Deliveries').id}`;
+  const { draft, version } = await ok(SHOP, 'demo-admin', at);
+  const renamed = await ok(SHOP, 'demo-admin', at, { method: 'PUT', body: { version, content: { ...contentOf(draft), brand: { name: 'Nova' } } } });
+  const { change: connected } = await ok(SHOP, 'demo-admin', `${at}/changes`, { body: { version: renamed.version, reason: 'the same again' } });
   await withTenant(tenant, async () => {
     const payloads: Record<string, JsonObject> = {
       [ISSUER_CHANGE]: await identity.changes.issuer(scope, { config: OWN_SYSTEMS }), [HOST_CHANGE]: await identity.changes.host(scope, { action: 'bind', host: 'pay.demo-shop.example' }),
       [HOST_ASSIGN]: await identity.changes.host(scope, { action: 'assign', host: 'pay.demo-shop.example' }), [models.kind]: models.payload, [imported.kind]: imported.payload,
     };
-    for (const { kind, payload } of (await policy.approvals.list(scope, { status: 'applied', limit: 100 })).items) payloads[kind] = payload;
+    for (const { kind, payload } of (await policy.approvals.list(scope, { status: 'applied', limit: 100 })).items) payloads[kind] = kind === connected.kind ? connected.payload : payload;
     assert.deepEqual(Object.keys(payloads).sort(), Object.keys(CHANGES.tenant).sort());
     for (const [kind, payload] of Object.entries(payloads)) await tried(world, tenant, scope, kind, payload, CHANGES.tenant[kind] as ChangeAccess);
   });

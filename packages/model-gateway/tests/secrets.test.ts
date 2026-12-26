@@ -140,7 +140,10 @@ test('a tenant reaches only what lies under its own prefix', async () => {
   await secrets.resolve(platformScope(), 'vault:kv/platform#key');
   for (const ref of ['vault:kv/platform#key', 'vault:kv/tenants/demo-hotel/crm#key', `vault:kv/tenants/${SHOP}-2/crm#key`, `vault:kv/tenants/${SHOP}/../demo-hotel/crm#key`, `vault:kv/tenants/${SHOP}/%2e%2e/x#key`, 'env:APP_TOKEN']) {
     await refuses(get(ref), ErrorCodes.CREDENTIAL_MISSING, 'secret_not_for_tenant');
+    assert.equal(secrets.mayUse(tenantScope(SHOP), ref), false, ref);
   }
+  // Whether there is one is not asked and not said.
+  for (const [ref, may] of [[`vault:kv/tenants/${SHOP}/crm#key`, true], [`vault:kv/tenants/${SHOP}/no-such#key`, true], ['no reference', false], ['other:kv/x', false]] as const) assert.equal(secrets.mayUse(tenantScope(SHOP), ref), may, ref);
   assert.equal(seen.length, 2);
   for (const prefix of ['kv/tenants/{tenant}', 'kv/{tenant}-x/', 'kv/']) assert.throws(() => createSecrets({ adapters: [adapter], tenantPrefixes: { vault: prefix } }), prefix);
 });

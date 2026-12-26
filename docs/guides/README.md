@@ -12,4 +12,5 @@ Work packages add task guides here for the behaviour they introduce.
 - [Packs](packs.md): the files of a pack, signing and keys, hooks, tenant overlays, evaluation sets.
 - [Agent runtime](agent-runtime.md): turns and their statuses, strategies and ceilings, questions and confirmations, interrupted turns, kill switch and safe mode, audit records, limits.
 - [Control plane and console](control-plane.md): signing in, roles, changes that need two people, bundles, erasing and restoring a tenant, the auditor, what is recorded.
+- [Connect your own system](connect-systems.md): the wizard, OpenAPI documents, tool servers, the sandbox, approval, trying it in the demo.
 - [Server](server.md): starting it, settings, the public API, the widget, restarts, what to watch, demo tenants.

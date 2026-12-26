@@ -11,6 +11,7 @@ import { test, type TestContext } from 'node:test';
 import type { ActionOutcome, JsonObject, JsonValue } from '@ameen/kernel';
 import { createNodeTransport } from '../src/index.js';
 import { CARD, CONNECTOR, EMAIL, HOTEL, LOOKUP_BINDING, NATIONAL_ID, REFUND_BINDING, SHOP, bench, everythingKept, tokenOf, type Bench } from './fakes.js';
+import { LOOKUP_BY_TOOL, LOOKUP_TOOL, REFUND_TOOL, TOOLS } from './tool-server.js';
 
 interface Seen {
   readonly method: string;
@@ -153,4 +154,35 @@ test('the connection goes to the pinned address, whatever the name would resolve
   assert.equal(outcome.status, 'executed');
   assert.deepEqual(made.resolved, [name]);
   assert.equal(listener.seen[0]?.host, `${name}:${listener.port}`, 'the system is still addressed by its name');
+});
+
+test('the answer of a tool is taken from a stream that never ends, over a real connection', async (t) => {
+  let open = 0;
+  const server: Server = createServer((request, response) => {
+    let body = '';
+    request.on('data', (part: Buffer) => (body += part.toString('utf8')));
+    request.on('end', () => {
+      if (request.method === 'DELETE') return void response.writeHead(204).end();
+      const { method, id } = JSON.parse(body) as { method: string; id?: number };
+      if (id === undefined) return void response.writeHead(202).end();
+      const result = method === 'initialize' ? { protocolVersion: '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'm', version: '1' } } : method === 'tools/list' ? { tools: [LOOKUP_TOOL, REFUND_TOOL] } : { content: [], structuredContent: { id: 'o-1' } };
+      open += 1;
+      response.on('close', () => (open -= 1));
+      response.writeHead(200, { 'content-type': 'text/event-stream', 'mcp-session-id': 's-1' });
+      const text = `: hello\n\nid: 1\ndata: ${JSON.stringify({ jsonrpc: '2.0', id, result })}\n\n`;
+      // In two parts, with the line between them in the middle of a word; and then nothing more, ever.
+      response.write(text.slice(0, 40));
+      setTimeout(() => response.write(text.slice(40)), 5);
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise<void>((resolve) => void (server.closeAllConnections(), server.close(() => resolve()))));
+  const { port } = server.address() as AddressInfo;
+  const made = bench({ transport: createNodeTransport(), allow: [{ origin: `http://127.0.0.1:${port}` }] });
+  await made.installConnector({ ...TOOLS, location: `http://127.0.0.1:${port}/mcp` });
+  await made.installBinding(LOOKUP_BY_TOOL);
+  const outcome = await made.request();
+  assert.deepEqual(outcome.status === 'executed' && outcome.result, { id: 'o-1' });
+  for (let waited = 0; open > 0 && waited < 100; waited += 1) await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(open, 0, 'no connection is left open');
 });

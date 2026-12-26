@@ -4,12 +4,15 @@
  * that is missing, disabled, read-only, outside the tenant's region or left alone by its circuit,
  * and a caller's credential that cannot be had.
  */
-import { ErrorCodes, isRegionAllowed, type ActionExecutor, type ConnectorAdapter, type ConnectorCall, type ConnectorDef, type DelegatedCredential, type TenantScope } from '@ameen/kernel';
+import { ErrorCodes, isPlatformError, isRegionAllowed, type ActionExecutor, type ConnectorAdapter, type ConnectorCall, type ConnectorDef, type DelegatedCredential, type TenantScope } from '@ameen/kernel';
 import type { Breaker } from './breaker.js';
 import { fail, isText, own } from './common.js';
-import { canPrepare, carriesDelegated } from './connectors/types.js';
+import { canPrepare, carriesDelegated, type PreparedCall } from './connectors/types.js';
 import type { Registry } from './registry.js';
 import type { Deps, ExecutionContext, HookLookup, StagedExecutor } from './types.js';
+
+/** The kind of connector that is a tool server. */
+export const TOOL_SERVER = 'mcp';
 
 const noCredential = (reason: string): Error => fail(ErrorCodes.CREDENTIAL_MISSING, reason);
 
@@ -59,15 +62,32 @@ async function checkDeclared(adapter: ConnectorAdapter, scope: TenantScope, conn
   if (declared.access !== 'read' && call.access !== 'write') throw fail(ErrorCodes.FORBIDDEN, 'operation_is_a_write');
 }
 
-export function createConnectorExecutor(deps: Deps, connectors: Registry<ConnectorDef>, adapters: ReadonlyMap<string, ConnectorAdapter>, breaker: Breaker): StagedExecutor {
+/** `prepare` of an adapter, or nothing for one that has only the kernel's contract. A system that did not answer there counts towards its circuit. */
+async function prepareCall(adapter: ConnectorAdapter, scope: TenantScope, connector: ConnectorDef, call: ConnectorCall, silent: () => void): Promise<PreparedCall | undefined> {
+  if (!canPrepare(adapter)) return void (await checkDeclared(adapter, scope, connector, call));
+  try {
+    return await adapter.prepare(scope, connector, call);
+  } catch (error) {
+    if (adapter.reachesOut === true && isPlatformError(error) && (error.code === ErrorCodes.TIMEOUT || error.code === ErrorCodes.UNAVAILABLE)) silent();
+    throw error;
+  }
+}
+
+/**
+ * Tenant systems. A tool server is one too, but it is reached only by a binding that says so
+ * (`mcp`), and such a binding reaches nothing else: what a second person approved as a tool is
+ * never carried out as something of another kind.
+ */
+export function createConnectorExecutor(deps: Deps, connectors: Registry<ConnectorDef>, adapters: ReadonlyMap<string, ConnectorAdapter>, breaker: Breaker, kind: 'connector' | 'mcp' = 'connector'): StagedExecutor {
   return {
-    kind: 'connector',
+    kind,
     runsAsCaller: true,
     async prepare(scope, context) {
       const { action, binding, tenant } = context;
       const entry = await connectors.active(scope, binding.target.ref);
       if (!entry || entry.state !== 'approved') throw fail(ErrorCodes.BINDING_MISSING, 'connector_missing');
       const connector = entry.value;
+      if ((connector.kind === TOOL_SERVER) !== (kind === 'mcp')) throw fail(ErrorCodes.BINDING_MISSING, 'connector_of_another_kind');
       if (!connector.enabled) throw fail(ErrorCodes.BINDING_MISSING, 'connector_disabled');
       const adapter = adapters.get(connector.kind);
       if (!adapter) throw fail(ErrorCodes.BINDING_MISSING, 'connector_kind_unsupported');
@@ -78,13 +98,13 @@ export function createConnectorExecutor(deps: Deps, connectors: Registry<Connect
       if (!breaker.allow(circuit)) throw fail(ErrorCodes.UNAVAILABLE, 'circuit_open');
       const delegated = await delegatedFor(deps, scope, context, connector, adapter);
       const call: ConnectorCall = { operation: binding.target.operation ?? '', access: action.access, params: context.params, idempotencyKey: context.idempotencyKey, timeoutMs: context.timeoutMs, ...(delegated ? { delegated } : {}) };
-      if (!canPrepare(adapter)) await checkDeclared(adapter, scope, connector, call);
-      const prepared = canPrepare(adapter) ? await adapter.prepare(scope, connector, call) : undefined;
+      const prepared = await prepareCall(adapter, scope, connector, call, () => breaker.failure(circuit));
       return {
         target: `${connector.kind}:${connector.id}${call.operation === '' ? '' : `/${call.operation}`}`,
         region: connector.region,
         circuit,
         run: async (signal) => (prepared ? await prepared.send(signal) : await adapter.invoke(scope, connector, { ...call, signal })).data,
+        ...(prepared?.release ? { release: () => prepared.release?.() ?? Promise.resolve() } : {}),
       };
     },
   };

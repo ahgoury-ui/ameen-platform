@@ -21,6 +21,8 @@ export interface SecretsOptions {
 export interface Secrets extends SecretsPort {
   /** Drops what is kept for a reference, as after a rotation or when the value was refused. */
   forget(ref: SecretRef): void;
+  /** Whether a reference lies where this tenant's may lie. Nothing is looked up, so it does not tell whether there is a secret. */
+  mayUse(scope: TenantScope, ref: string): boolean;
 }
 
 const KEEP_MS = 300_000;
@@ -33,6 +35,15 @@ const DETOUR = /\.\.|%|\/\/|\\/;
 interface Kept {
   readonly value: Promise<SecretValue>;
   readonly until: number;
+}
+
+function passes(check: () => void): boolean {
+  try {
+    check();
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function createSecrets(options: SecretsOptions): Secrets {
@@ -86,5 +97,6 @@ export function createSecrets(options: SecretsOptions): Secrets {
       return entry.value;
     },
     forget: (ref) => void kept.delete(ref),
+    mayUse: (scope, ref) => passes(() => ((parsed) => checkTenant(scope, parsed.scheme, parsed.locator))(parse(ref as SecretRef))),
   };
 }

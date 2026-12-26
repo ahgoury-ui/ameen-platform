@@ -90,7 +90,8 @@ test('a form nobody changed changes nothing when it is sent, also about whoever 
   for (const [where, who, level] of [[SHOP, 'demo-admin', 'tenant'], [PLATFORM, 'demo-owner', 'platform']] as const) {
     const api = apiOf(world, where, who);
     for (const screen of SCREENS.filter((one) => one.level === level)) for (const block of screen.blocks) {
-      if (block.kind === 'ask') continue;
+      // The wizard is no dialog: connect-console.test.ts.
+      if (block.kind === 'ask' || block.kind === 'wizard') continue;
       const read = (): Promise<Json> => api.call(block.read.method, block.read.path, inputOf(block, { typed: {} }));
       for (const action of (block.kind === 'list' ? (block.rowActions ?? []) : (block.actions ?? [])).filter(({ method, path }) => method === 'PUT' && !path.endsWith('/switches'))) {
         const before = await read();
@@ -136,7 +137,10 @@ test('one person asks in the console, a second reads what it is about and decide
   assert.equal(at(await does('demo-business', find('approvals', 'changes', 'apply'), {}, row), 'change.status'), 'applied');
   assert.deepEqual(at(await apiOf(world, SHOP, 'demo-auditor').call('GET', '/packs'), 'items.0.overlay.overlay.actions.disable'), ['orders.get_invoice']);
   // What a form starts with is of the right form, so that whoever changes one line of it gets no further than that line.
-  assert.equal(at(await does('demo-risk', find('policies', 'stored', 'store'), {}), 'ruleSet.version'), '2');
+  const inForce = at(await apiOf(world, SHOP, 'demo-risk').call('GET', '/policies'), 'active.version') as string;
+  const { version: stored, ...rules } = at(await does('demo-risk', find('policies', 'stored', 'store'), {}), 'ruleSet.content') as Row;
+  const { version: _decides, ...decide } = at(await apiOf(world, SHOP, 'demo-risk').call('GET', `/policies/${inForce}`), 'ruleSet.content') as Row;
+  assert.deepEqual([rules, stored !== inForce], [decide, true], 'it starts from the rules in force, under a name of its own');
   // Roles change by the row itself, and the agent is registered under the id that was typed.
   await does('demo-admin', find('roles', 'people', 'change'), { roles: 'engineer' }, rowOf(await apiOf(world, SHOP, 'demo-admin').call('GET', '/roles'), 'demo-alice'));
   assert.equal(at(await does('demo-admin', find('agents', 'agents', 'register'), { id: 'partner', displayName: 'Partner', scopes: 'action:orders.*\n' }), 'agent.scopes.0'), 'action:orders.*');

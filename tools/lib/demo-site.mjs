@@ -1,12 +1,13 @@
 /**
  * The site of a demo tenant, as its own web server would be: one page per tenant with the script tag
  * of the widget, a sign-in that gives a token for a made-up customer, and one for made-up staff of
- * the consoles. For demonstrations only. It is there before the server, whose settings name it.
+ * the consoles. Below /systems/ are two made-up systems to connect. For demonstrations only. It is there before the server, whose settings name it.
  */
 import { createServer } from 'node:http';
 import { DEMO_TENANTS, createDemoSignIn, seedDemoTenant } from './demo.mjs';
 import { createStaffPages } from './demo-sign-in.mjs';
 import { CONSOLE_HOST, createDemoStaff } from './demo-staff.mjs';
+import { createDemoSystems } from './demo-systems.mjs';
 
 const CUSTOMER = 'cust-demo';
 const MAX_FORM = 16_384;
@@ -31,11 +32,18 @@ document.getElementById('in').onclick = () => ameenChat.signIn(async () => (awai
 document.getElementById('out').onclick = () => ameenChat.signOut();
 </script>`);
 
-/** @param {readonly string[]} tenants @param {number} port */
-const homePage = (tenants, port) => page('Demo tenants', `<h1>Demo tenants</h1>
+/** @param {readonly string[]} tenants @param {number} port @param {string} site */
+const homePage = (tenants, port, site) => page('Demo tenants', `<h1>Demo tenants</h1>
 <ul>${tenants.map((tenant) => `<li><a href="/${tenant}">${tenant}</a> – <a href="http://${tenant}.localhost:${port}/admin">its console</a></li>`).join('')}</ul>
 <p><a href="http://${CONSOLE_HOST}:${port}/admin">The console of the platform's operator</a></p>
-<p>Whoever signs in to a console here is made up, and chosen from a list.</p>`);
+<p>Whoever signs in to a console here is made up, and chosen from a list.</p>
+<h2>Two systems to connect</h2>
+<p>Sign in to the console of demo-shop as demo-admin, open <em>Connect a system</em>, and give one of these. A second person, demo-admin-2, approves it.</p>
+<ul>
+<li>An API described by an OpenAPI document: <code>${site}/systems/deliveries/openapi.json</code>, served at <code>${site}/systems/deliveries</code></li>
+<li>A tool server (MCP): <code>${site}/systems/points</code></li>
+</ul>
+<p><a href="/systems/changes">Every change that reached them</a></p>`);
 
 /** @param {import('node:http').IncomingMessage} request @returns {Promise<URLSearchParams>} */
 async function formOf(request) {
@@ -68,19 +76,22 @@ export async function openDemoSite(port) {
   const tenants = /** @type {(keyof typeof DEMO_TENANTS)[]} */ (Object.keys(DEMO_TENANTS));
   /** @type {ReturnType<typeof createStaffPages>} */
   let pages;
-  let api = 0;
+  const systems = createDemoSystems();
+  let [api, base] = [0, ''];
   /** @param {import('node:http').IncomingMessage} request @returns {Promise<import('./demo-sign-in.mjs').Reply>} */
   const answer = async (request) => {
     const { pathname, searchParams } = new URL(request.url ?? '/', 'http://localhost');
     const [first = '', second = ''] = pathname.slice(1).split('/');
     const at = `${request.method} ${pathname}`;
+    const system = await systems.answer(request, base);
+    if (system) return system;
     /** @param {string} text */
     const html = (text) => ({ status: 200, type: 'text/html', text });
     if (at === 'POST /staff/token') return pages.exchange(await formOf(request));
     if (at === 'GET /staff' || at === 'GET /staff/operator') return pages.choose(searchParams, second === 'operator');
     if (at === 'POST /staff' || at === 'POST /staff/operator') return pages.chosen(await formOf(request), second === 'operator');
     if (request.method === 'POST' && first === 'token' && tenants.some((tenant) => tenant === second)) return { status: 200, type: 'text/plain', text: signIn.token(second, CUSTOMER) };
-    if (at === 'GET /') return html(homePage(tenants, api));
+    if (at === 'GET /') return html(homePage(tenants, api, base));
     if (request.method === 'GET' && second === '' && tenants.some((tenant) => tenant === first)) return html(tenantPage(first, api));
     return { status: 404, type: 'text/plain', text: 'not found' };
   };
@@ -94,6 +105,7 @@ export async function openDemoSite(port) {
   // `localhost` stands for both addresses, and the server asks at the first it is given. A machine without IPv6 has only the other.
   await listenAt(listener, own, '::1').catch(() => own);
   const url = `http://localhost:${own}`;
+  base = url;
   const staff = createDemoStaff(url);
   pages = createStaffPages(staff, tenants, page);
   return Object.freeze({

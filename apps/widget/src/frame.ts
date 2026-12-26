@@ -16,7 +16,10 @@ export function startFrame(window: Window & typeof globalThis): void {
     newKey: () => `w-${window.crypto.randomUUID()}`,
     wait: (ms) => new Promise((resolve) => void window.setTimeout(resolve, ms)),
   });
-  const chat = new Chat({ document, client, onClose: () => bridge.close() });
+  const chat = new Chat({ document, client, onClose: () => bridge.close(), onPaint: ({ fill, on }) => {
+    document.documentElement.style.setProperty('--fill', fill);
+    document.documentElement.style.setProperty('--on-fill', on);
+  } });
   // Opened by itself, without a page around it, there is nobody to sign in with.
   if (window.parent === window) void chat.start(window.navigator.language);
 }

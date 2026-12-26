@@ -89,6 +89,18 @@ dialog::backdrop { background: rgb(16 24 21 / .6); }
 .sign-in { max-width: 30rem; margin: 10vh auto; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 2rem; display: grid; gap: 1rem; justify-items: start; }
 .sign-in p { margin: 0; }
 
+.wizard fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.wizard h3:focus { outline: none; } .wizard h4 { margin: 1rem 0 .25rem; } .wizard h5 { margin: .5rem 0 .25rem; font-size: 1rem; }
+.steps ol { list-style: none; display: flex; flex-wrap: wrap; gap: .5rem; padding: 0; margin: 0 0 1rem; }
+.steps button[aria-current] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+.operation { border: 1px solid var(--line); border-radius: var(--radius); padding: .75rem 1rem; margin-block-end: .75rem; }
+.wizard code { overflow-wrap: anywhere; }
+.fields { list-style: none; padding: 0; margin: 0; } .fields > li { border-block-start: 1px solid var(--line); padding-block: .75rem; } .fields p { margin: 0 0 .5rem; }
+.preview { border: 1px solid var(--edge); border-radius: var(--radius); padding: 0 1rem 1rem; margin-block: 1rem; }
+.talk { list-style: none; padding: 0; margin: 1rem 0; max-width: 48rem; }
+.talk p { padding: .5rem .75rem; border-radius: var(--radius); margin: 0 0 .5rem; width: fit-content; max-width: 85%; white-space: pre-wrap; overflow-wrap: anywhere; }
+.talk .mine { background: var(--accent); color: var(--on-accent); margin-inline-start: auto; } .talk .theirs { background: var(--page); border: 1px solid var(--line); }
+
 @media (max-width: 50rem) {
   .shell { grid-template-columns: minmax(0, 1fr); }
   .shell > main { padding: 1rem; }

@@ -71,6 +71,7 @@
     { "id": "financial", "description": "About the money of one customer." }
   ],
   "maskedFields": ["phone", "email", "cardNumber", "accountNumber", "iban"],
+  "fieldWords": { "customer": ["cif", "cardholder", "accountholder", "borrower", "policyholder"], "number": ["iban", "bban", "policy", "loan", "beneficiary"] },
   "components": [
     { "id": "account_balance_summary", "version": 1 },
     { "id": "beneficiary_list", "version": 1 },
@@ -141,6 +142,13 @@
       "threshold": 0.9,
       "description": "Two requests in one. The cases ran on the previous platform; only names were replaced since. Its last full report (21 July 2026) is the baseline.",
       "baseline": { "passed": 10, "total": 10 }
+    },
+    {
+      "id": "routing-arabic",
+      "kind": "routing",
+      "threshold": 0.12,
+      "description": "Plain requests in Arabic, in the words customers use, dialect included. Written for this platform. This pack has few patterns in Arabic, so without a model most of them are placed nowhere and the customer is asked: the threshold is what is reached today and no aim. The baseline is the first result (26 December 2026), by rules and patterns alone. The set also tells the wizard which words belong to the pack.",
+      "baseline": { "passed": 4, "total": 32 }
     }
   ]
 }

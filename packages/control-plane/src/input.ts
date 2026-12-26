@@ -5,7 +5,7 @@
  */
 import { ErrorCodes, PlatformError, type JsonObject } from '@ameen/kernel';
 
-export type FieldKind = 'text' | 'text?' | 'reason' | 'integer' | 'integer?' | 'flag' | 'flag?' | 'json' | 'json?' | 'texts?';
+export type FieldKind = 'text' | 'text?' | 'reason' | 'integer' | 'integer?' | 'flag' | 'flag?' | 'json' | 'json?' | 'texts?' | 'document?';
 export type Shape = Readonly<Record<string, FieldKind>>;
 
 /** For routes that give a list a page at a time. */
@@ -14,6 +14,8 @@ export const NONE: Shape = Object.freeze({});
 
 export const MAX_DEPTH = 32;
 const MAX_TEXT = 4096;
+/** A description of somebody's system, pasted as it is. */
+const MAX_DOCUMENT = 2_000_000;
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
 export const invalid = (detail: string): PlatformError => new PlatformError(ErrorCodes.VALIDATION_FAILED, `control plane: ${detail}`);
@@ -98,6 +100,9 @@ function readField(key: string, kind: FieldKind, value: unknown): unknown {
   switch (kind.replace('?', '')) {
     case 'text':
       if (typeof value !== 'string' || value === '' || value.length > MAX_TEXT) throw wrong('a usable text');
+      return value;
+    case 'document':
+      if (typeof value !== 'string' || value === '' || value.length > MAX_DOCUMENT) throw wrong('a document of a usable length');
       return value;
     case 'reason':
       if (typeof value !== 'string' || value.trim().length < 3 || value.length > 2000) throw wrong('a reason of 3 to 2000 characters');

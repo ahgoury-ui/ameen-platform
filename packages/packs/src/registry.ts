@@ -11,7 +11,7 @@ import type { PackHook } from './hooks.js';
 import { hookRef } from './hooks.js';
 import type { LoadedPack } from './loader.js';
 import type { ActiveOverlay, Overlays } from './overlay-store.js';
-import { applyOverlay, type OverlayLimits } from './overlay.js';
+import { applyOverlay, type Overlay, type OverlayLimits } from './overlay.js';
 import { MAX_PACKS_COST } from './patterns.js';
 import { createShelf } from './shelf.js';
 import { SECTIONS, answerOf, serve, type SectionName, type Served } from './served.js';
@@ -37,6 +37,8 @@ export interface PackRegistry extends PackRegistryPort {
    * of service. With a scope over the overlays that are in force there, else over the packs as shipped.
    */
   tryPacks(references: readonly string[], scope?: TenantScope): Promise<void>;
+  /** The same packs with this overlay in the place of the one in force for its pack: to look at what a proposal would do. Nothing is kept. */
+  over(overlay: Overlay): PackRegistryPort;
   /** The hook a binding names, for a tenant that has the pack of the hook installed. For the action gateway. */
   readonly hooks: (scope: TenantScope, ref: string) => Promise<PackHook | undefined>;
   /** Demonstration data of the tenant's packs. The action gateway asks it only for a tenant in demonstration mode. */
@@ -158,6 +160,7 @@ export function createPackRegistry(options: RegistryOptions): PackRegistry {
 
   return Object.freeze({
     tryPacks,
+    over: (overlay: Overlay) => createPackRegistry({ ...options, overlays: { active: async (scope, pack) => (pack === overlay.pack ? { overlay, digest: crypto.formatDigest(crypto.hash('sha-256', canonicalJson(overlay))) } : options.overlays?.active(scope, pack)) } }),
     packs: async (scope: TenantScope) => (await effective(scope)).summaries,
     actions: async (scope: TenantScope) => [...(await effective(scope)).actions.values()],
     action: async (scope: TenantScope, actionId: string) => (await effective(scope)).actions.get(actionId),

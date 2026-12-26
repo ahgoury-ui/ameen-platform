@@ -20,6 +20,12 @@ export interface ResolvedAddress {
 /** Every address a host name stands for. */
 export type Resolver = (hostname: string) => Promise<readonly ResolvedAddress[]>;
 
+/**
+ * Given each part of an answer as it comes, with the answer's content type. When it says yes the
+ * rest is not waited for: for answers that arrive as a stream which need not end.
+ */
+export type Enough = (part: Uint8Array, contentType: string) => boolean;
+
 export interface TransportRequest {
   readonly url: string;
   /** The only address the connection may go to. */
@@ -30,6 +36,7 @@ export interface TransportRequest {
   readonly body?: string;
   readonly maxResponseBytes: number;
   readonly signal: AbortSignal;
+  readonly enough?: Enough;
 }
 
 export interface TransportReply {
@@ -74,6 +81,7 @@ export interface OutboundRequest {
   readonly maxResponseBytes: number;
   readonly timeoutMs: number;
   readonly signal?: AbortSignal;
+  readonly enough?: Enough;
 }
 
 export interface Outbound {
@@ -154,7 +162,7 @@ async function sendPinned(transport: Transport | undefined, wait: Wait, pinned: 
   });
   try {
     const { body, ...rest } = request;
-    const sending = transport({ url: pinned.url, address: pinned.address, family: pinned.family, method: rest.method, headers: rest.headers, maxResponseBytes: rest.maxResponseBytes, signal: stop.signal, ...(body === undefined ? {} : { body }) });
+    const sending = transport({ url: pinned.url, address: pinned.address, family: pinned.family, method: rest.method, headers: rest.headers, maxResponseBytes: rest.maxResponseBytes, signal: stop.signal, ...(body === undefined ? {} : { body }), ...(rest.enough ? { enough: rest.enough } : {}) });
     sending.catch(() => undefined);
     const reply = await Promise.race([sending, timeout]);
     // Both refusals say which status came with them: the request was received, and its sender may need to know how it was answered.

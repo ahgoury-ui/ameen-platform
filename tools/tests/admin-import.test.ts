@@ -1,7 +1,7 @@
 /** An import of a bundle that is cut off, or meets a change of somebody else's: what is in force afterwards, and how one goes on. */
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
-import { tenantScope, type JsonObject } from '@ameen/kernel';
+import { tenantScope, tryCurrentTenantContext, type JsonObject } from '@ameen/kernel';
 import { adminWorld, watched, type AdminWorld, type Before } from './admin-helpers.js';
 import { SETTINGS, SHOP, furnish, reply } from './admin-tenant.js';
 
@@ -15,6 +15,8 @@ interface Two {
   readonly plain: string;
   readonly full: string;
   before: Before;
+  /** As if time went by: one person may only ask so often in a minute. */
+  wait(ms: number): void;
   /** Asks for a bundle by its digest, or for what was in force before, lets a second person approve it, and applies it. The status of that. */
   bring(digest?: string): Promise<number>;
   /** The parts that are not as in this bundle. */
@@ -22,9 +24,12 @@ interface Two {
 }
 
 async function twoStates(t: TestContext): Promise<Two> {
-  const two = { before: () => undefined } as unknown as Two;
+  let ahead = 0;
+  const now = (): number => Date.now() + ahead;
+  const claims = (): Record<string, number> => ({ iat: Math.floor(now() / 1000), exp: Math.floor(now() / 1000) + 600 });
+  const two = { before: () => undefined, wait: (ms: number) => void (ahead += ms) } as unknown as Two;
   const records = new Map<string, string>();
-  const world = await adminWorld(t, { settings: SETTINGS, server: { transport: async () => reply, txt: async (name) => [records.get(name) ?? ''], environment: { 'demo-shop_KEY': 'very-secret-value' }, wrapStore: watched((call, args) => two.before(call, args)) } });
+  const world = await adminWorld(t, { settings: SETTINGS, claims, server: { clock: { now }, transport: async () => reply, txt: async (name) => [records.get(name) ?? ''], environment: { 'demo-shop_KEY': 'very-secret-value' }, wrapStore: watched((call, args) => two.before(call, args)) } });
   const { ok, ask, staff } = world;
   const keep = async (): Promise<string> => (await ok(SHOP, 'demo-admin', '/bundle', { body: { bundle: (await ok(SHOP, 'demo-admin', '/bundle/export', { body: {} })).bundle } })).digest;
   const plain = await keep();
@@ -55,19 +60,34 @@ test('an import that is cut off at any write is completed by asking again, and u
   assert.equal(await bring(plain), 200);
   assert.deepEqual(await differs(plain), ['consent']);
 
-  let written = 0;
-  two.before = (call) => void (WRITES.test(call) && (written += 1));
+  const begins = (call: string, args: readonly any[]): boolean => call === 'events.append' && args[2].some(({ data }: any) => data?.body?.type === 'approval.applying');
+  // What each write is about: the call, and which records or which kind of entry.
+  const kindOf = (call: string, args: readonly any[]): string => `${call} ${call === 'events.append' ? args[2].map(({ type, data }: any) => data?.body?.type ?? type).join() : typeof args[1] === 'string' ? args[1] : args[1]?.queue}`;
+  // A checkpoint of the ledger comes after so many entries, whoever writes them. It is no step of an import, and does not shift the count.
+  const isStep = (call: string, args: readonly any[]): boolean => WRITES.test(call) && kindOf(call, args) !== 'events.append ledger.checkpoint';
+  // The request that carries it out, by the tenant its flow was opened with; the directory is the platform's, outside every flow. What the worker writes meanwhile, by the clock, is no step either.
+  const isOf = (flow: unknown, call: string): boolean => call.startsWith('directory.') || tryCurrentTenantContext()?.tenant === flow;
+  const writes: string[] = [];
+  let flow: unknown;
+  two.before = (call, args) => {
+    if (begins(call, args)) flow = tryCurrentTenantContext()?.tenant;
+    if (flow !== undefined && isStep(call, args) && isOf(flow, call)) writes.push(kindOf(call, args));
+  };
   assert.equal(await bring(full), 200);
   two.before = () => undefined;
   assert.deepEqual(await differs(full), []);
-  const reached = new Set<number>();
+  const [reached, tried] = [new Set<number>(), new Set<string>()];
   // As if the process ended at the n-th write: that one and all after it fail, also those that would say that it failed.
   const cutAt = async (n: number, digest: string): Promise<void> => {
     let count = 0;
-    let applying = false;
+    let applying: unknown;
     two.before = (call, args) => {
-      if (call === 'events.append' && args[2].some(({ data }: any) => data?.body?.type === 'approval.applying')) applying = true;
-      if (applying && WRITES.test(call) && (count += 1) >= n) throw new Error('the process ended');
+      if (begins(call, args)) applying = tryCurrentTenantContext()?.tenant;
+      if (applying === undefined || !WRITES.test(call) || !isOf(applying, call)) return;
+      if (isStep(call, args)) count += 1;
+      if (count < n) return;
+      if (count === n && isStep(call, args)) tried.add(kindOf(call, args));
+      throw new Error('the process ended');
     };
     const status = await bring(digest);
     two.before = () => undefined;
@@ -75,25 +95,26 @@ test('an import that is cut off at any write is completed by asking again, and u
     reached.add((await differs(digest)).length);
   };
   const imports = async (): Promise<string> => (await two.world.ok(SHOP, 'demo-admin', '/bundle/history')).items[0].changeId;
-  let known = '';
-  const begun = async (): Promise<boolean> => (await imports()) !== known;
-  const step = Math.max(1, Math.floor(written / 60));
-  for (let n = 4; n < written - 12; n += step) {
+  // Every write there is, and both ways on from each: none is left out, so nothing hangs on which ones are picked or on how fast this runs.
+  for (let n = 1; n <= writes.length; n += 1) for (const way of ['again', 'back'] as const) {
+    // A round is a dozen requests of one person, who may send 600 in a minute: the clock goes on as it would for them.
+    two.wait(5_000);
     assert.equal(await bring(plain), 200);
-    known = await imports();
+    const known = await imports();
     await cutAt(n, full);
-    if (n % 2 === 0) {
-      assert.equal(await bring(full), 200, `write ${n}: again`);
+    const begun = (await imports()) !== known;
+    if (way === 'again') {
+      // With everything done but the last word of it, there is nothing left to ask for.
+      if ((await differs(full)).length > 0) assert.equal(await bring(full), 200, `write ${n}: again`);
       assert.deepEqual(await differs(full), [], `write ${n}: again`);
-    }
-    if (!(await begun())) {
-      assert.deepEqual(await differs(plain), ['consent'], `write ${n}: nothing was begun`);
       continue;
     }
-    assert.equal(await bring(), 200, `write ${n}: back`);
-    assert.deepEqual(await differs(plain), ['consent'], `write ${n}: back`);
+    if (begun) assert.equal(await bring(), 200, `write ${n}: back`);
+    assert.deepEqual(await differs(plain), ['consent'], `write ${n}: ${begun ? 'back' : 'nothing was begun'}`);
   }
-  t.diagnostic(`${written} writes, cut at every ${step}; parts left to do: ${[...reached].sort((a, b) => a - b).join(' ')}`);
+  t.diagnostic(`${writes.length} writes of ${new Set(writes).size} kinds, cut at each; parts left to do: ${[...reached].sort((a, b) => a - b).join(' ')}`);
+  assert.deepEqual([...tried].sort(), [...new Set(writes)].sort(), 'no kind of write was left out');
+  assert.ok(tried.has('directory.bind host') && tried.has('jobs.enqueue trust.purge') && tried.has('events.append approval.applied'));
   for (let left = 1; left < PARTS; left += 1) assert.ok(reached.has(left), `cut off with ${left} parts to go`);
 });
 

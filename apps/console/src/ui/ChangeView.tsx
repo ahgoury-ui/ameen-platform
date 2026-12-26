@@ -1,7 +1,9 @@
 /** @jsxRuntime automatic */
 import { useState, type ReactNode } from 'react';
 import { at, col, type Json, type Row } from '../definition.js';
+import { summaryOf, type Move, type Summary } from '../summary.js';
 import { differencesOf, type Difference } from '../values.js';
+import { MovesView, SummaryView } from './connect/SummaryView.js';
 import { useAround } from './context.js';
 import { Code, Value } from './parts.js';
 
@@ -73,11 +75,38 @@ export function PartsView({ parts }: { readonly parts: readonly Json[] }): React
   });
 }
 
+/** A connected system in words, and below it the same as what it changes in each part of the configuration. */
+function InWords({ parts, summary }: { readonly parts: readonly Json[]; readonly summary: Summary }): ReactNode {
+  const { texts } = useAround();
+  return (
+    <>
+      <SummaryView summary={summary} />
+      <details><summary>{texts['u.rawParts']}</summary><PartsView parts={parts.filter((part) => (part as Row)['part'] !== 'summary')} /></details>
+    </>
+  );
+}
+
+function Content({ answer, change }: { readonly answer: Row; readonly change: Row }): ReactNode {
+  const { texts } = useAround();
+  const parts = at(answer, 'content.parts');
+  if (change['concealed'] === true) return <p>{texts['u.concealed']}</p>;
+  if (answer['content'] === undefined) return <>{change['kind'] === 'connect.publish' && !['pending', 'approved', 'applying'].includes(String(change['status'])) && <p>{texts['u.contentGone']}</p>}<MovesView moves={(answer['moves'] ?? []) as unknown as readonly Move[]} /><Code value={change['payload'] ?? null} label={texts['u.payload']} /></>;
+  if (Array.isArray(parts)) {
+    const summary = summaryOf((parts as readonly Json[]).map((part) => part as Row).find(({ part }) => part === 'summary')?.['wanted']);
+    return summary ? <InWords parts={parts} summary={summary} /> : <PartsView parts={parts} />;
+  }
+  return (
+    <>
+      <MovesView moves={(at(answer, 'content.moves') ?? []) as unknown as readonly Move[]} />
+      <Differences now={at(answer, 'content.current')} after={at(answer, 'content.wanted')} caption={texts['u.contentShown']} />
+    </>
+  );
+}
+
 /** Everything somebody needs who decides on a change: who asks, why, and what would be different. */
 export function ChangeView({ answer }: { readonly answer: Row }): ReactNode {
   const { texts } = useAround();
   const change = answer['change'] as Row;
-  const parts = at(answer, 'content.parts');
   const caption = texts[answer['content'] === undefined ? 'u.payload' : 'u.contentShown'];
   // Once it was carried out, what is there is of course not what it was asked over.
   const late = at(answer, 'content.outdated') === true && (change['status'] === 'pending' || change['status'] === 'approved');
@@ -86,9 +115,7 @@ export function ChangeView({ answer }: { readonly answer: Row }): ReactNode {
       <dl className="facts">{FACTS.filter(({ path }) => at(change, path) !== undefined).map((fact) => <div key={fact.path}><dt>{texts[fact.label]}</dt><dd><Value row={change} column={fact} /></dd></div>)}</dl>
       {late && <p className="problem" role="alert">{texts['u.outdated']}</p>}
       <h3>{caption}</h3>
-      {change['concealed'] === true ? <p>{texts['u.concealed']}</p> : answer['content'] === undefined
-        ? <Code value={change['payload'] ?? null} label={texts['u.payload']} />
-        : Array.isArray(parts) ? <PartsView parts={parts} /> : <Differences now={at(answer, 'content.current')} after={at(answer, 'content.wanted')} caption={texts['u.contentShown']} />}
+      <Content answer={answer} change={change} />
     </div>
   );
 }

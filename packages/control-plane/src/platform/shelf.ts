@@ -4,16 +4,14 @@
  * included, so it goes as soon as nothing waits for it, and with the tenant when that is erased.
  */
 import { ErrorCodes, PlatformError, canonicalJson, isoTimestamp, platformScope, type JsonObject, type JsonValue } from '@ameen/kernel';
-import type { ChangeRequest } from '@ameen/policy';
 import { openBundle, type Bundle } from '../bundle/format.js';
 import type { Bundles } from '../bundle/import.js';
 import { checkParts } from '../bundle/parts.js';
 import { allOf, type ControlPlaneDeps } from '../deps.js';
 import { invalid } from '../input.js';
+import { CUT_OFF_MS, waitingChanges } from '../waiting.js';
 
 const BUNDLES = 'control.bundles';
-/** From here on an upload whose request was never made, or an application that never ended, is taken to have been cut off. */
-const CUT_OFF_MS = 60 * 60_000;
 
 interface Entry {
   readonly tenantId: string;
@@ -41,18 +39,9 @@ export interface BundleShelf {
 }
 
 /** Whether an open request names a bundle that is kept. Asked of the requests: one whose entry here was not marked, because the server stopped, needs its bundle too. */
-async function neededBy({ reservedScope, policy, clock }: ControlPlaneDeps, of: (tenantId: string, digest: string) => string): Promise<(id: string, since: string) => boolean> {
-  const scope = reservedScope(platformScope());
-  const waited = (change: ChangeRequest): boolean => {
-    const before = (time: string | undefined): boolean => clock.now() < Date.parse(time ?? '');
-    if (change.status === 'pending') return before(change.expiresAt);
-    if (change.status === 'approved') return before(change.applyBy);
-    return change.status === 'applying' && clock.now() - Date.parse(change.applyingSince ?? '') < CUT_OFF_MS;
-  };
-  const open: ChangeRequest[] = [];
-  // One after the other, in the order a request goes through them, so that none is missed on its way.
-  for (const status of ['pending', 'approved', 'applying'] as const) open.push(...(await allOf((cursor) => policy.approvals.list(scope, { status, limit: 100, ...(cursor === undefined ? {} : { cursor }) }))));
-  return (id, since) => open.some((change) => waited(change) && change.createdAt >= since && of(String(change.payload['tenantId']), String(change.payload['bundle'])) === id);
+async function neededBy(deps: ControlPlaneDeps, of: (tenantId: string, digest: string) => string): Promise<(id: string, since: string) => boolean> {
+  const open = await waitingChanges(deps, deps.reservedScope(platformScope()));
+  return (id, since) => open.some(({ createdAt, payload }) => createdAt >= since && of(String(payload['tenantId']), String(payload['bundle'])) === id);
 }
 
 export function createBundleShelf(deps: ControlPlaneDeps, bundles: Bundles): BundleShelf {

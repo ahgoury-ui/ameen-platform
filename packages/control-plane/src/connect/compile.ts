@@ -13,7 +13,7 @@ import { listOf } from '../bundle/part.js';
 import { claimsHuman } from '../claims.js';
 import { CUSTOMER_SLOT } from './classify.js';
 import { plain, type Choice, type Connection, type Draft, type InputChoice } from './draft.js';
-import { isSecretAt, namesCustomer, namesCustomerIn, suspicionOf, vocabularyOf } from './names.js';
+import { isReservedName, isSecretAt, namesCustomer, namesCustomerIn, suspicionOf, vocabularyOf } from './names.js';
 import { checkPlace, connectorOf, type Chosen } from './place.js';
 import { isResultName, resultPlan, type ResultPlan } from './results.js';
 import { isCommon } from './routing.js';
@@ -109,7 +109,7 @@ function readInput(field: ImportedField, choice: InputChoice, operation: Importe
   }
   if (namesCustomerIn(field, operation, words) || namesCustomer(choice.name, words)) tell('customer_is_asked', pointer);
   if (isSecretAt(pointer)) tell('secret_is_asked', pointer);
-  if (!SLOT.test(choice.name) || choice.name === CUSTOMER_SLOT || choice.name === 'signals') tell('slot_name', pointer);
+  if (!SLOT.test(choice.name) || isReservedName(choice.name) || choice.name === CUSTOMER_SLOT || choice.name === 'signals') tell('slot_name', pointer);
   return { slot: slotOf(field, choice, pack, tell), rule: { to: pointer, from: `/${choice.name}` } };
 }
 

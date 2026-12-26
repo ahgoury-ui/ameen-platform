@@ -1,6 +1,7 @@
 /** From the fields a person chose to what the gateway needs: a mapping that takes those and nothing else, their masks, and the shape of the outcome. */
 import type { JsonObject, MappingRule, MaskRule } from '@ameen/kernel';
 import type { ResultChoice } from './draft.js';
+import { isReservedName } from './names.js';
 
 export interface ResultPlan {
   readonly mapping: readonly MappingRule[];
@@ -54,7 +55,7 @@ function build(fields: readonly Field[]): Built {
       continue;
     }
     const found = from.split('/').at(-1) ?? '';
-    const wanted = NAME.test(found) && !['constructor', 'prototype'].includes(found) ? found : 'items';
+    const wanted = isResultName(found) ? found : 'items';
     let name = wanted;
     for (let next = 2; Object.hasOwn(built.properties, name); next += 1) name = `${wanted}${next}`;
     const item = build(inside);
@@ -71,4 +72,4 @@ export function resultPlan(chosen: Readonly<Record<string, ResultChoice>>): Resu
   if (rules.length === 0) return { mapping: [{ to: '/done', value: true }], masks: [], schema: objectOf({ done: { type: 'boolean' } }), twice };
   return { mapping: rules, masks, schema: objectOf(properties), twice };
 }
-export const isResultName = (name: string): boolean => NAME.test(name) && !['constructor', 'prototype'].includes(name);
+export const isResultName = (name: string): boolean => NAME.test(name) && !isReservedName(name);

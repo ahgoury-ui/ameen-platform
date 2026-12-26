@@ -8,6 +8,7 @@ import { ErrorCodes, type JsonObject, type JsonValue } from '@ameen/kernel';
 import { fail, isRecord } from '../common.js';
 import { isHeaderName, setsMethod } from '../connectors/rest-request.js';
 import { readJson } from '../json-text.js';
+import { isForbiddenKey } from '../pointer.js';
 import { Budget, flatten, resolve, shownText, type Flat, type ImportedField, type LeftOut } from './fields.js';
 import { Names, takesKey, verbOf, wordsIn, type ImportedOperation, type ProposedAccess, type SkippedOperation } from './operations.js';
 
@@ -69,7 +70,7 @@ function pathOf(given: string): { readonly path: string; readonly places: Readon
   if (segments.some((segment) => !SEGMENT.test(segment) || segment === '.' || segment === '..') && given !== '/') return undefined;
   const path = given.replace(/(.)\/$/, '$1').replace(/\{([^{}/]+)\}/g, (_match, name: string) => {
     const base = name.replace(/[^A-Za-z0-9]+/g, '_').replace(/^[^A-Za-z]+/, '') || 'part';
-    let place = base;
+    let place = isForbiddenKey(base) ? `${base}_1` : base;
     for (let next = 2; [...places.values()].includes(place) && places.get(name) !== place; next += 1) place = `${base}_${next}`;
     places.set(name, place);
     return `{${place}}`;
@@ -104,7 +105,7 @@ function takeParameter({ root, budget }: Reading, parameter: JsonObject, places:
     return undefined;
   }
   if (where !== 'path' && where !== 'query') return required ? 'cookie_not_allowed' : undefined;
-  if (!usable || place === undefined || (where === 'query' && (!QUERY.test(place) || setsMethod(place)))) {
+  if (!usable || place === undefined || (where === 'query' && (!QUERY.test(place) || isForbiddenKey(place) || setsMethod(place)))) {
     if (!required) into.leftOut.push({ pointer: `/${where}/${shownText(name, 64)}`, reason: flat.leftOut[0]?.reason ?? 'name_unusable', required });
     return required ? 'parameter_unusable' : undefined;
   }

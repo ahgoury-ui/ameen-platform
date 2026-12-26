@@ -6,7 +6,7 @@
 import type { ImportedField, ImportedOperation } from '@ameen/action-gateway';
 import type { RiskTier } from '@ameen/kernel';
 import type { Choice, InputChoice, ResultChoice } from './draft.js';
-import { NONE, findsPerson, isPersonal, isSecretAt, mayOpen, nameAt, namesCustomerIn, suspicionOf, wordsOf, type Vocabulary } from './names.js';
+import { NONE, findsPerson, isPersonal, isReservedName, isSecretAt, mayOpen, nameAt, namesCustomerIn, suspicionOf, wordsOf, type Vocabulary } from './names.js';
 
 const listed = (words: string): ReadonlySet<string> => new Set(words.split(' '));
 /** Changes that take something away, move money or cannot be taken back. */
@@ -19,7 +19,7 @@ const sentence = (words: readonly string[]): string => ((text) => text.charAt(0)
 function identifier(words: readonly string[], joined: 'camel' | 'under', instead: string): string {
   const clean = words.map((word) => word.replace(/[^a-z0-9]/g, '')).filter((word) => word !== '');
   const name = joined === 'camel' ? clean.map((word, index) => (index === 0 ? word : word.charAt(0).toUpperCase() + word.slice(1))).join('') : clean.join('_');
-  return /^[a-z]/.test(name) ? name.slice(0, 40).replace(/_+$/, '') : instead;
+  return /^[a-z]/.test(name) && !isReservedName(name) ? name.slice(0, 40).replace(/_+$/, '') : instead;
 }
 
 function unique(name: string, taken: Set<string>): string {

@@ -56,7 +56,8 @@ test('a choice of a document is a short word or none: no sentence of it stands o
 
 test('names that every object has are names like others', () => {
   for (const name of ['constructor', 'toString', 'hasOwnProperty', 'valueOf']) {
-    const operation = operationOf({ name, path: '/customers/{id}/things' });
+    // The import itself gives an operation another name where a store could not keep this one.
+    const operation = { ...operationOf({ name, path: '/customers/{id}/things' }), name };
     assert.deepEqual(codesOf(compiled(draftOf([operation], {}), PACK)), ['no_operation'], name);
     const one = compiled(draftOf([operation], { [name]: settled(operation, PACK, (c) => (c.action = 'look_up')) }), PACK);
     assert.deepEqual([codesOf(one), Object.keys(one.connector?.settings['operations'] as object)], [[], [name]]);

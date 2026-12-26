@@ -158,3 +158,6 @@ export function isPersonal(pointer: string, vocabulary: Vocabulary = NONE): bool
   const parents = tokens.filter((token) => token !== '*').slice(0, -1);
   return parents.some((parent) => namesCustomer(parent, vocabulary) || findsPerson(parent, vocabulary)) || tokens.slice(0, -1).some((token, index) => token !== '*' && tokens[index + 1] !== '*' && !WRAPPERS.has(squeezed(token)));
 }
+
+/** Whether a slot or a result may not be called so: every object has these, and a mapping refuses them. */
+export const isReservedName = (name: string): boolean => ['constructor', 'prototype', '__proto__'].includes(name);

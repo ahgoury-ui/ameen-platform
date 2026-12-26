@@ -5,6 +5,7 @@
  */
 import type { JsonObject } from '@ameen/kernel';
 import { isRecord } from '../common.js';
+import { isForbiddenKey } from '../pointer.js';
 import { TOOL_NAME, type ToolDefinition } from '../mcp/tools.js';
 import { Budget, flatten, shownText } from './fields.js';
 import { takesKey, verbOf, wordsIn, type ImportedOperation, type SkippedOperation } from './operations.js';
@@ -12,7 +13,7 @@ import { takesKey, verbOf, wordsIn, type ImportedOperation, type SkippedOperatio
 const MAX_INPUTS = 40;
 
 function readTool({ name, digest, definition }: ToolDefinition, budget: Budget): ImportedOperation | string {
-  if (!TOOL_NAME.test(name)) return 'name_unusable';
+  if (!TOOL_NAME.test(name) || isForbiddenKey(name)) return 'name_unusable';
   const schema = definition['inputSchema'];
   if (!isRecord(schema)) return 'parameter_unusable';
   const empty = !isRecord(schema['properties']) || Object.keys(schema['properties']).length === 0;

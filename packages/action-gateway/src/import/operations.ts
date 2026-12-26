@@ -1,4 +1,5 @@
 /** What an import finds: operations of a system, each with what it takes and gives, and a first guess at what it does. */
+import { isForbiddenKey } from '../pointer.js';
 import type { ImportedField, LeftOut } from './fields.js';
 
 /** `unclear`: a person has to say. Nothing is a read because its own author says so, or because of its method alone. */
@@ -51,7 +52,7 @@ export class Names {
   unique(wanted: string, instead: string): string {
     const clean = (text: string): string => text.replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 48);
     // A name with letters of another script is not made to look like one without them.
-    const base = (/^[A-Za-z][A-Za-z0-9 ._/-]*$/.test(wanted) ? clean(wanted) : '') || clean(instead) || 'operation';
+    const base = (/^[A-Za-z][A-Za-z0-9 ._/-]*$/.test(wanted) && !isForbiddenKey(clean(wanted)) ? clean(wanted) : '') || clean(instead) || 'operation';
     let name = /^[A-Za-z]/.test(base) ? base : `op_${base}`;
     for (let next = 2; this.#taken.has(name.toLowerCase()); next += 1) name = `${base}_${next}`;
     this.#taken.add(name.toLowerCase());

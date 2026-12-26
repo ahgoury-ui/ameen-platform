@@ -119,3 +119,31 @@ test('a word that takes requests from the pack is refused when it is common, and
   assert.ok(asked.moves.some(({ rule, to }: any) => rule === 'by-hand' && to === 'custom.list_deliveries'), JSON.stringify(asked.moves));
   assert.deepEqual((await second(`/changes/${asked.change.id}`)).content.moves, asked.moves);
 });
+
+test('an operation and a field with a name that every object has go through the whole wizard', async (t) => {
+  const world = await connectWorld(t);
+  const admin = world.person('demo-admin');
+  const text = { type: 'string' };
+  const operation = (operationId: string, field: string): object => ({ get: { operationId, parameters: [{ name: 'customerId', in: 'path', required: true, schema: text }, { name: field, in: 'query', schema: text }], responses: { 200: { description: 'x', content: { 'application/json': { schema: { type: 'object', properties: { status: text, [field]: text } } } } } } } });
+  const names = ['constructor', 'prototype', 'toString', 'hasOwnProperty', 'valueOf'];
+  const document = JSON.stringify({ openapi: '3.0.3', info: { title: 'x', version: '1' }, paths: { ...Object.fromEntries(names.map((name, index) => [`/customers/{customerId}/t${index}`, operation(name, name)])), '/customers/{customerId}/t9': JSON.parse(JSON.stringify(operation('PROTO', 'PROTO')).replaceAll('PROTO', '__proto__')), '/customers/{customerId}/{constructor}': operation('last', 'page') } });
+  const { draft: { id }, version } = await admin('/connect/drafts', { title: 'Names', pack: 'generic' });
+  let kept = await admin(`/connect/drafts/${id}/source`, { version, document });
+  assert.deepEqual([kept.draft.source.operations.length, kept.draft.source.skipped], [7, []]);
+  const content = structuredClone(contentOf(kept.draft)) as any;
+  content.connection = { id: 'names', kind: 'rest', displayName: 'Names', region: 'local', location: `${world.systems}/deliveries` };
+  Object.values(content.choices).forEach((choice: any, index) => Object.assign(choice, { use: true, reviewed: true, phrases: [`give me thing ${'abcdefg'[index]}`] }));
+  kept = await admin(`/connect/drafts/${id}`, { version: kept.version, content }, 'PUT');
+  assert.deepEqual(kept.problems, []);
+  const typed = structuredClone(content);
+  typed.choices.last.inputs['/path/constructor_1'].name = 'constructor';
+  kept = await admin(`/connect/drafts/${id}`, { version: kept.version, content: typed }, 'PUT');
+  assert.ok(kept.problems.some(({ code }: any) => code === 'slot_name'), 'a name typed by hand is told apart by its own problem');
+  kept = await admin(`/connect/drafts/${id}`, { version: kept.version, content }, 'PUT');
+  for (const { name } of kept.draft.source.operations) {
+    const args = name === 'last' ? { [kept.draft.choices.last.inputs['/path/constructor_1'].name]: 'v' } : {};
+    assert.equal((await admin(`/connect/drafts/${id}/preview`, { operation: name, arguments: args })).from, 'sample', name);
+  }
+  assert.equal((await admin(`/connect/drafts/${id}/changes`, { version: kept.version, reason: 'all of them' })).change.status, 'pending');
+  await assert.rejects(admin(`/connect/drafts/${id}/preview`, { operation: 'isPrototypeOf', arguments: {} }), /no such operation/);
+});

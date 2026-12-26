@@ -114,8 +114,8 @@ test('damaged, locked, false and foreign files of each format are refused with w
 
 test('pictures, hidden parts and doubts of a file are told to whoever approves it', { timeout: 60_000 }, async (t) => {
   const { add, use, ok } = await shop(t);
-  await add('terms', 'terms.docx', office.docx(office.para(EN) + office.para(office.run('SECRET', '<w:vanish/>')) + office.table([[office.cell(office.para(office.run('Card', '<w:color w:val="FFFFFF"/>'))), 'Fee'], ['Blue', '25']], '<w:tblStyle w:val="Fancy"/>'), [{ name: 'word/media/image1.png', content: 'x' }]));
+  await add('terms', 'terms.docx', office.docx(office.para(EN) + office.para(office.run('SECRET', '<w:vanish/>')) + office.table([['<w:trPr><w:tblHeader/></w:trPr>', office.cell(office.para(office.run('Card', '<w:color w:val="FFFFFF"/>'))), 'Fee'], ['Blue', '25']], '<w:tblStyle w:val="Fancy"/>'), [{ name: 'word/media/image1.png', content: 'x' }]));
   const { waiting } = (await ok('demo-auditor', '/knowledge/sources/terms')).source;
   assert.deepEqual([waiting.hiddenParts, waiting.unreadStyles, waiting.pictures], [1, 1, 1]);
-  assert.match(JSON.stringify(await use('terms')), /"picturesNotRead":1/);
+  assert.match(JSON.stringify(await use('terms')), /"placesInDoubt":1,"picturesNotRead":1/);
 });

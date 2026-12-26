@@ -1,6 +1,7 @@
 /** What two nodes do at the same time, what a node leaves that stops half way, and what is left of a tenant that is erased. On every store. */
 import assert from 'node:assert/strict';
 import { platformScope, type JsonObject, type StoragePort, type Tenant, type TenantScope } from '@ameen/kernel';
+import { createTextReader, type DocumentReader } from '@ameen/knowledge';
 import { CHECKER, MAKER, T, fileTerms, kit, reasonIs, urlTerms, type Kit } from './knowledge-kit.js';
 import { everyStore } from './knowledge-stores.js';
 
@@ -48,6 +49,26 @@ everyStore('use and withdrawal at the same moment, on two nodes, twenty times: w
   one.clock.advance(2 * HOUR);
   await one.knowledge.tend(SHOP);
   assert.deepEqual(await texts(storage), []);
+});
+
+everyStore('while a file is read the vectors of the text in use are made, and the file is taken; a withdrawal or another file in that time is a conflict', async (storage) => {
+  const two = kit({}, { storage });
+  let meanwhile = async (): Promise<unknown> => undefined;
+  const reads = createTextReader();
+  const reader: DocumentReader = { read: async (scope, request) => (await meanwhile(), reads.read(scope, request)) };
+  const one = kit({ reader }, { storage });
+  const add = (content: string, k = one, replace = true) => k.knowledge.library.add(SHOP, { id: 'fees', terms: fileTerms(), content, replace, by: MAKER });
+  await add('A copy costs five.', one, false);
+  await one.knowledge.library.use(SHOP, await one.knowledge.library.proposal(SHOP, 'fees'), CHECKER);
+  meanwhile = () => two.run(SHOP);
+  await add('A copy costs six.');
+  const { embedded, active, waiting } = await recordOf(one);
+  assert.ok(embedded && embedded.version === active?.id && waiting);
+  for (const other of [() => add('A copy costs seven.', two), () => two.knowledge.library.withdraw(SHOP, 'fees', REASON)]) {
+    meanwhile = other;
+    await assert.rejects(add('A copy costs eight.'), reasonIs('changed'));
+  }
+  assert.equal((await recordOf(one)).state, 'withdrawn');
 });
 
 everyStore('an address that is read while its source is withdrawn or given other terms by the other node', async (storage) => {

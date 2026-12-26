@@ -152,9 +152,17 @@ export class Library {
       record = { ...base, wanted: { terms, by }, attempt: null, changedAt: this.now() };
     } else {
       const format = formatOfName(terms.origin.name);
-      record = { ...base, waiting: await this.lay(scope, id, { text: this.#contentOf(content as string | Uint8Array, format), format, terms, by }), wanted: null, attempt: null, changedAt: this.now() };
+      const waiting = await this.lay(scope, id, { text: this.#contentOf(content as string | Uint8Array, format), format, terms, by });
+      const laid = (over: SourceRecord): SourceRecord => ({ ...over, waiting, wanted: null, attempt: null, changedAt: this.now() });
+      // Reading takes a while, and in it the vectors of the text in use may have been made: that is no reason to refuse. What another person did is.
+      if (known) {
+        record = await shelf.change(scope, id, (now) => {
+          if (now.state === 'withdrawn' || now.active?.id !== base.active?.id || now.waiting?.id !== base.waiting?.id || JSON.stringify(now.wanted) !== JSON.stringify(base.wanted)) throw refusal('changed', 'the source changed while the file was read', ErrorCodes.CONFLICT);
+          return laid(now);
+        });
+      } else record = laid(base);
     }
-    await shelf.put(scope, record, before?.revision ?? 0);
+    if (terms.origin.kind === 'url' || !known) await shelf.put(scope, record, before?.revision ?? 0);
     await this.discard(scope, id, base.waiting);
     await this.note(scope, 'source.added', by, id, { kind: terms.origin.kind, replace, ...(record.waiting ? { version: record.waiting.id } : {}) });
     if (record.wanted) await this.enqueue(scope, { task: 'fetch', source: id });

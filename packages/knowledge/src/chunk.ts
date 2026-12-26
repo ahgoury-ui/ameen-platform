@@ -137,15 +137,18 @@ class Cutter {
 
   paragraph(text: string, place?: DocumentPlace): void {
     const back = pointsBack(text);
+    // What only happens to be short and stands on the next page is cited with that page alone.
+    const before = this.#places.at(-1)?.place;
+    if (!back && place?.kind === 'page' && before?.kind === 'page' && place.number > (before.to ?? before.number) && text !== this.#note) this.flush();
     for (const [index, piece] of piecesOf(text).entries()) {
       const joined = (before: string): string => `${ended(before)}\n\n${piece}`;
       const most = index === 0 && (back || (this.#open !== undefined && piece === this.#note)) ? MAX_PASSAGE : TARGET;
       if (this.#current !== '' && joined(this.#current).length > most) {
-        const [before, last] = [this.#current.slice(0, this.#last).trimEnd(), this.#current.slice(this.#last)];
+        const [head, last] = [this.#current.slice(0, this.#last).trimEnd(), this.#current.slice(this.#last)];
         // The rule goes along with its exception, and what stands before the rule stays behind.
-        const along = index === 0 && back && this.#open === undefined && before !== '' && joined(last).length <= MAX_PASSAGE;
+        const along = index === 0 && back && this.#open === undefined && head !== '' && joined(last).length <= MAX_PASSAGE;
         const [stays, goes] = [this.#places.filter(({ at }) => at < this.#last), this.#places.filter(({ at }) => at >= this.#last)];
-        if (along) [this.#current, this.#places] = [before, stays];
+        if (along) [this.#current, this.#places] = [head, stays];
         this.flush();
         if (along) [this.#current, this.#places] = [last, goes.map((one) => ({ ...one, at: 0 }))];
       }

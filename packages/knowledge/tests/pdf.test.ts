@@ -107,10 +107,10 @@ for (const [what, [content, options]] of Object.entries(HIDDEN)) {
   });
 }
 
-test('what is seen is taken: white on dark, struck through, in a frame, in a part of its own', async () => {
-  const content = `${fill('50 690 300 30', '0 0.2 0.4')}1 g ${line(60, 700, 'White on dark.')} 0 g ${line(60, 650, 'Struck through.')} 60 653 80 0.6 re f ${line(60, 600, 'In a frame.')} 50 590 200 30 re 52 592 196 26 re f* 50 540 200 30 re S ${line(60, 550, 'In a box.')} /Fm Do`;
+test('what is seen is taken: white on dark, in a frame, in a part of its own', async () => {
+  const content = `${fill('50 690 300 30', '0 0.2 0.4')}1 g ${line(60, 700, 'White on dark.')} 0 g ${line(60, 650, 'Underlined.')} 60 648 80 0.6 re f ${line(60, 600, 'In a frame.')} 50 590 200 30 re 52 592 196 26 re f* 50 540 200 30 re S ${line(60, 550, 'In a box.')} /Fm Do`;
   const { blocks, hiddenParts } = await read([content], { objects: [form(line(60, 450, 'In a part.'))], resources: '/XObject << /Fm 10 0 R >>' });
-  assert.deepEqual([blocks.map(({ text }) => text).join(' '), hiddenParts], ['White on dark. Struck through. In a frame. In a box. In a part.', 0]);
+  assert.deepEqual([blocks.map(({ text }) => text).join(' '), hiddenParts], ['White on dark. Underlined. In a frame. In a box. In a part.', 0]);
 });
 
 const picture = (more = ''): string => `<< /Type /XObject /Subtype /Image /Width 900 /Height 900 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /DCTDecode ${more} /Length 3 >>\nstream\nabc\nendstream`;
@@ -167,4 +167,79 @@ test('a file whose parts lead round in circles ends', { timeout: 30_000 }, async
   await read(['/Fm Do'], circle).then(({ blocks }) => assert.ok(blocks.length < 100), (error: unknown) => assert.ok(reasonIs('malformed')(error) || reasonIs('no_text')(error), String(error)));
   const text = Buffer.from(pdf([S])).toString('latin1').replace(/\/Kids \[[^\]]*\]/, (kids) => '/Kids [2 0 R]'.padEnd(kids.length));
   await assert.rejects(async () => extractFile(new Uint8Array(Buffer.from(text, 'latin1')), 'pdf', 1000), reasonIs('malformed'));
+});
+
+const known = async (...given: Parameters<typeof pdf>): Promise<readonly [string[], number, number]> => (({ blocks, hiddenParts, unreadStyles }) => [blocks.map(({ text }) => text), hiddenParts, unreadStyles] as const)(await read(...given));
+
+test('lines that differ in a figure are no heads of pages: the fee of each card is said', async () => {
+  const card = (name: string, fee: number): string => line(60, 780, `${name} card`) + line(60, 740, 'Ask for it at any branch of ours.') + line(60, 700, `Annual fee: ${fee} SAR.`);
+  assert.deepEqual(await known([card('Classic', 100), card('Gold', 500)]), [['Classic card', 'Ask for it at any branch of ours.', 'Annual fee: 100 SAR.', 'Gold card', 'Ask for it at any branch of ours.', 'Annual fee: 500 SAR.'], 0, 0]);
+  // The same fee of two cards is said of both.
+  assert.deepEqual((await linesOf([card('Classic', 100), card('Gold', 100), card('Blue', 100)])).filter((text) => text.startsWith('Annual')).length, 3);
+  // Rows of a table over several pages, of which some are the same.
+  const rows = Array.from({ length: 60 }, (_, index) => [`Model ${index + 1}`, `${index % 20 === 19 ? 5 : 10 * index} SAR`]);
+  const lines = await linesOf([0, 20, 40].map((from) => grid(rows.slice(from, from + 20), 780, [60, 300])));
+  assert.deepEqual(lines, rows.map((cells) => cells.join('; ')));
+});
+
+test('a head of every page is said once and counted, also where it names the page', async () => {
+  const page = (number: number, text: string): string => line(60, 780, 'Terms of the shop') + line(60, 600, text) + line(60, 585, `${text} It holds for all.`) + line(60, 20, `Fees 2026, page ${number} of 2`);
+  assert.deepEqual(await known([page(1, 'One.'), page(2, 'Two.')]), [['Terms of the shop', 'Fees 2026, page 1 of 2', 'One.', 'One. It holds for all.', 'Two.', 'Two. It holds for all.'], 2, 0]);
+  // Rooms are not pages.
+  assert.deepEqual((await linesOf([1, 2, 3].map((room) => line(60, 780, `Room ${room}`) + line(60, 600, 'It has a view.')))).filter((text) => text.startsWith('Room')), ['Room 1', 'Room 2', 'Room 3']);
+});
+
+test('a mark above the line is never put to the figure before it', async () => {
+  const wide = 11 * 0.5;
+  for (const rise of [3, 4, 5, 6]) {
+    const marked = seen(60, 700, 'SAR 100') + seen(60 + 7 * wide, 700 + rise, '1', 6) + seen(60 + 7 * wide + 3, 700, ' per card');
+    assert.deepEqual(await known([marked]), [['SAR 100 ¹ per card'], 0, 1], `raised by ${rise}`);
+  }
+  assert.deepEqual(await known([seen(60, 700, '30 m') + seen(60 + 4 * wide, 704, '2', 6) + seen(60 + 4 * wide + 3, 700, ' and CO') + seen(60 + 11 * wide + 3, 698, '2', 6)]), [['30 m² and CO₂'], 0, 0]);
+  const arabicLine = arabic(500, 700, 'الرسوم 100') + seen(500 - 10 * wide - 4, 704, '1', 6);
+  assert.deepEqual(await linesOf([arabicLine]), ['الرسوم 100 ¹']);
+  // Small lines beside a large figure are not mixed with each other.
+  assert.deepEqual((await linesOf([line(60, 700, '100', 40) + line(130, 712, 'SAR', 9) + line(130, 700, 'monthly', 9)])).join(' ').includes('SmA'), false);
+});
+
+test('what is struck through is left out and counted, a word in part as a whole', async () => {
+  const text = (rule: string): string => `${seen(60, 700, 'price 500 SAR 800 SAR')}${rule} f\n`;
+  assert.deepEqual(await known([text('93 703 38 0.6 re')]), [['price 800 SAR'], 1, 0]);
+  assert.deepEqual(await known([text('99 703 32 0.6 re')]), [['price 800 SAR'], 1, 1]);
+  // A line that goes far beyond the text need not be about it.
+  assert.deepEqual(await known([text('10 703 500 0.6 re')]), [['price 500 SAR 800 SAR'], 0, 1]);
+});
+
+test('rows of a table without lines are not put together where they hold figures', async () => {
+  const rows = [['Plan', 'Period', 'Price'], ['Basic', 'Monthly', '10'], ['', 'Yearly', '100'], ['Plus', 'Monthly', '20'], ['', 'Yearly', '200']];
+  const { blocks, unreadStyles } = await read([rows.map((cells, row) => cells.map((text, column) => (text === '' ? '' : line([60, 200, 330][column] as number, 700 - 16 * row, text))).join('')).join('')]);
+  assert.deepEqual([blocks.map(({ text }) => text), unreadStyles], [['Plan: Basic; Period: Monthly; Price: 10', 'Period: Yearly; Price: 100', 'Plan: Plus; Period: Monthly; Price: 20', 'Period: Yearly; Price: 200'], 2]);
+  // Lines that part groups of rows do not make one row of each group.
+  const ruled = [710, 690, 650].map((y) => `60 ${y} 340 0.5 re f\n`).join('');
+  assert.deepEqual((await linesOf([ruled + grid([['Card', 'Fee', 'Limit'], ['Blue', '25', '5000'], ['Green', '40', '9000'], ['Red', '50', '100']], 700)])), ['Card: Blue; Fee: 25; Limit: 5000', 'Card: Green; Fee: 40; Limit: 9000', 'Card: Red; Fee: 50; Limit: 100']);
+});
+
+const uprights = (xs: readonly number[], top: number, bottom: number): string => xs.map((x) => `${x} ${bottom} 0.5 ${top - bottom} re f\n`).join('');
+test('a cell between lines that goes over several columns is said of each', async () => {
+  const frame = [715, 695, 675, 655].map((y) => `50 ${y} 350 0.5 re f\n`).join('') + uprights([50, 190, 400], 715, 655) + uprights([320], 715, 695) + uprights([320], 675, 655);
+  assert.deepEqual(await linesOf([frame + grid([['Fee', 'Classic', 'Gold']]) + line(60, 680, 'Annual') + line(300, 680, '100') + grid([['Late', '5', '6']], 660)]), ['Fee: Annual; Classic: 100; Gold: 100', 'Fee: Late; Classic: 5; Gold: 6']);
+  // Without lines nobody can say what a figure between two columns is of.
+  assert.equal((await read([grid([['Fee', 'Classic', 'Gold'], ['Late', '5', '6'], ['Other', '7', '8']]) + line(60, 640, 'Annual') + line(212, 640, '100')])).unreadStyles, 2);
+});
+
+test('names of columns hold for their own table, also where the next one stands right below it or on the next page', async () => {
+  const cards = [['Card', 'Fee'], ['Blue', '25'], ['Green', '40']];
+  const rooms = [['Room', 'Price'], ['Sea', '300'], ['Garden', '200']];
+  const expected = ['Card: Blue; Fee: 25', 'Card: Green; Fee: 40', 'Room: Sea; Price: 300', 'Room: Garden; Price: 200'];
+  assert.deepEqual(await linesOf([grid(cards) + grid(rooms, 605)]), expected);
+  assert.deepEqual(await linesOf([grid(cards, 120), grid(rooms, 760)]), expected);
+  // Behind a gap, and without names of its own.
+  assert.deepEqual((await linesOf([grid(cards) + grid(rooms.slice(1), 605)])).slice(2), ['Sea; 300', 'Garden; 200']);
+  // Rows that go on over the page, with the columns where they were: the names are said, and an approver is told.
+  assert.deepEqual(await known([grid(cards, 120), grid(rooms.slice(1), 760)]), [['Card: Blue; Fee: 25', 'Card: Green; Fee: 40', 'Card: Sea; Fee: 300', 'Card: Garden; Fee: 200'], 0, 2]);
+});
+
+test('two figures side by side stay two, and a sign before one stays', async () => {
+  assert.deepEqual(await linesOf([line(60, 700, '1') + line(90, 700, '500 SAR') + line(60, 660, 'This is a line of text.')]), ['1; 500 SAR', 'This is a line of text.']);
+  assert.deepEqual(await linesOf([line(60, 700, 'Changes:') + line(60, 680, '- 50 SAR')]), ['Changes:', '- 50 SAR']);
 });

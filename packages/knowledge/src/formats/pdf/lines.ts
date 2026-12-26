@@ -1,4 +1,6 @@
 /** Puts the letters of a page together to rows, and the rows apart where a wide gap or a line of a table is. */
+import { before, shifted } from '../../text/raised.js';
+import { isBlank, isCombining, rowsOf, type Counts, type OnLine } from './levels.js';
 import { leaning, logical } from './logical.js';
 import type { Box } from './paint.js';
 import type { Letter, Rule } from './shown.js';
@@ -17,6 +19,8 @@ export interface Row {
   readonly pieces: readonly Piece[];
   readonly down: number;
   readonly size: number;
+  /** One text over the columns of the table it stands in. */
+  readonly over?: boolean;
 }
 
 /** The signs that stand before an item of a list, those of the fonts of signs included. */
@@ -26,8 +30,6 @@ export const NUMBERED = /^\s*[([]?(?:[0-9٠-٩]{1,3}|[a-zA-Z]|[اأبجدهوز�
 const MARK_ALONE = /^\s*(?:o|[([]?[0-9٠-٩]{1,3}(?:\.[0-9]{1,3}){0,3}[.)\]]?)\s*$/;
 const isMark = (text: string): boolean => (BULLET.test(text) && text.trim().length === 1) || MARK_ALONE.test(text) || (NUMBERED.test(text) && text.trim().length <= 5);
 
-/** What has no width of its own, as U+FEFF, is no space: whoever cleans the text counts it. */
-const isBlank = (text: string): boolean => /^[^\S\ufeff]*$/u.test(text);
 const middle = (values: readonly number[]): number => [...values].sort((a, b) => a - b)[values.length >> 1] ?? 0;
 
 /** The writing and the size of most of the letters, told by letter so that one large sign does not count for a word. */
@@ -36,32 +38,15 @@ const usual = (letters: readonly Letter[]): { readonly size: number; readonly bo
   return { size: middle(inked.map(({ size }) => size)), bold: inked.filter(({ bold }) => bold).length * 2 > inked.length };
 };
 
-/** Letters on one level, from left to right. Smaller ones a little above or below belong to the line: they are marks, or stand at the head of a number. */
-function rowsOf(letters: readonly Letter[]): Letter[][] {
-  const rows: { down: number; size: number; letters: Letter[] }[] = [];
-  const inked = [...letters].sort((a, b) => a.down - b.down);
-  for (const letter of inked) {
-    const last = rows.at(-1);
-    const near = last && Math.abs(letter.down - last.down) <= 0.35 * Math.max(letter.size, last.size);
-    if (near) {
-      last.letters.push(letter);
-      if (letter.size > last.size && !isBlank(letter.text)) [last.down, last.size] = [letter.down, letter.size];
-    } else rows.push({ down: letter.down, size: letter.size, letters: [letter] });
-  }
-  return rows.map((row) => row.letters.sort((a, b) => a.from - b.from || a.to - b.to));
-}
-
-const isCombining = (text: string): boolean => /^\p{M}+$/u.test(text) || /^[\ufc5e-\ufc63\ufe70-\ufe7f]$/u.test(text);
-
 interface Sign {
   text: string;
   readonly from: number;
   to: number;
-  readonly letter: Letter;
+  readonly letter: OnLine;
 }
 
 /** Each letter with the marks that stand over it, and spaces where there is room for one. */
-function signsOf(row: readonly Letter[]): Sign[] {
+function signsOf(row: readonly OnLine[]): Sign[] {
   const signs: Sign[] = [];
   const marks: Letter[] = [];
   for (const letter of row) {
@@ -83,18 +68,41 @@ function signsOf(row: readonly Letter[]): Sign[] {
     }
     if (best) best.text += mark.text.normalize('NFKC').trim();
   }
-  return signs;
+  return raisedOf(signs);
 }
 
-function pieceOf(signs: readonly Sign[], fromRight: boolean): Piece | undefined {
+/** Figures that stand above or below the line one beside the other are one sign, in the form they have there. */
+function raisedOf(signs: readonly Sign[]): Sign[] {
+  const all: Sign[] = [];
+  for (const sign of signs) {
+    const [last, { stand }] = [all.at(-1), sign.letter];
+    if (stand === undefined || isBlank(sign.text) || leaning(sign.text) > 0) all.push(sign);
+    else if (last && last.letter.stand === stand && !isBlank(last.text) && leaning(last.text) <= 0 && sign.from - last.to < 0.3 * sign.letter.size) [last.text, last.to] = [last.text + shifted(sign.text, stand), Math.max(last.to, sign.to)];
+    else all.push({ ...sign, text: shifted(sign.text, stand) });
+  }
+  return all;
+}
+
+const isFigure = (text: string | undefined): boolean => text !== undefined && /^\p{Nd}/u.test(text);
+
+/** Whether a space is between two signs that stand near each other: a raised one is apart from a figure on either side. */
+function isApart(row: readonly string[], last: Sign, sign: Sign): boolean {
+  const { stand } = sign.letter;
+  if (stand !== undefined && last.letter.stand === undefined) return before(row.slice(-6).join(''), sign.text, stand) === ' ';
+  return stand === undefined && last.letter.stand !== undefined && (isFigure(sign.text) || leaning(sign.text) > 0);
+}
+
+function pieceOf(signs: readonly Sign[], fromRight: boolean, counts: Counts): Piece | undefined {
   const row: string[] = [];
   let last: Sign | undefined;
   for (const sign of signs) {
     const blank = isBlank(sign.text);
-    if (blank || (last && sign.from - last.to > 0.25 * Math.min(sign.letter.size, last.letter.size))) {
+    if (blank || (last && (sign.from - last.to > 0.25 * Math.min(sign.letter.size, last.letter.size) || isApart(row, last, sign)))) {
       if (row.length > 0 && row.at(-1) !== ' ') row.push(' ');
     }
     if (!blank) {
+      // "1   500" may be two figures and not one.
+      if (last && isFigure(last.text) && isFigure(sign.text) && sign.from - last.to > 0.7 * sign.letter.size) counts.unreadStyles += 1;
       row.push(sign.text);
       last = sign;
     }
@@ -102,8 +110,10 @@ function pieceOf(signs: readonly Sign[], fromRight: boolean): Piece | undefined 
   const inked = signs.filter(({ text }) => !isBlank(text));
   if (inked.length === 0) return undefined;
   const lean = leaning(inked.map(({ text }) => text).join(''));
+  // On a line read from the right, a sign before a figure is one below zero, or stands behind the number of an item.
+  if ((lean === 0 ? fromRight : lean > 0) && row.some((sign, at) => /^[-\u2212]$/.test(sign) && isFigure(row[at + 1]) && at > 0 && row[at - 1] === ' ' && !row.slice(at + 1).every((one) => isFigure(one)))) counts.unreadStyles += 1;
   const text = logical(row, lean === 0 ? fromRight : lean > 0).replace(/\s+/g, ' ').trim();
-  const letters = inked.map(({ letter }) => letter);
+  const letters = (inked.some(({ letter }) => letter.stand === undefined) ? inked.filter(({ letter }) => letter.stand === undefined) : inked).map(({ letter }) => letter);
   return { text, from: (inked[0] as Sign).from, to: Math.max(...inked.map(({ to }) => to)), down: middle(letters.map(({ down }) => down)), ...usual(letters) };
 }
 
@@ -118,7 +128,7 @@ interface Level {
   readonly gaps: readonly Gap[];
 }
 
-function levelOf(row: readonly Letter[]): Level | undefined {
+function levelOf(row: readonly OnLine[]): Level | undefined {
   const signs = signsOf(row).filter(({ text }) => text !== '');
   const inked = signs.filter(({ text }) => !isBlank(text));
   if (inked.length === 0) return undefined;
@@ -133,7 +143,7 @@ function parts({ from, to }: Gap, level: Level, near: readonly (Level | undefine
   return to - from > 0.9 * level.size && near.some((other) => other?.gaps.some((gap) => gap.to - gap.from > 0.9 * level.size && (Math.abs(gap.to - to) < 1 || Math.abs(gap.from - from) < 1)));
 }
 
-export function toRows(letters: readonly Letter[], rules: readonly Rule[], dots: readonly Box[] = []): Row[] {
+export function toRows(letters: readonly Letter[], rules: readonly Rule[], counts: Counts, dots: readonly Box[] = []): Row[] {
   const upright = rules.filter(({ level }) => !level);
   const fromRight = leaning(letters.map(({ text }) => text).join('')) > 0;
   const levels = rowsOf(letters).map(levelOf).filter((level) => level !== undefined);
@@ -147,7 +157,7 @@ export function toRows(letters: readonly Letter[], rules: readonly Rule[], dots:
       if (!isBlank(sign.text) && sign.from === cuts[cells.length - 1]) cells.push([]);
       (cells.at(-1) as Sign[]).push(sign);
     }
-    return { pieces: withMarks(cells.map((cell) => pieceOf(cell, fromRight)).filter((piece) => piece !== undefined), fromRight), down, size };
+    return { pieces: withMarks(cells.map((cell) => pieceOf(cell, fromRight, counts)).filter((piece) => piece !== undefined), fromRight), down, size };
   });
   return dots.length === 0 ? rows : rows.map((row) => dotted(row, dots));
 }
@@ -182,6 +192,8 @@ function withMarks(pieces: readonly Piece[], usually: boolean): Piece[] {
   const fromRight = lean === 0 ? usually : lean > 0;
   const [mark, item] = fromRight ? [pieces.at(-1) as Piece, pieces.at(-2) as Piece] : [pieces[0] as Piece, pieces[1] as Piece];
   const gap = fromRight ? mark.from - item.to : item.from - mark.to;
+  // A figure alone before another is a value and no mark, and so is one far from what follows it.
+  if (/\p{N}\s*$/u.test(mark.text) && !/^\s*[\p{L}«"'“(]/u.test(item.text)) return [...pieces];
   if (!isMark(mark.text) || gap > 4 * item.size || (pieces.length > 2 && !BULLET.test(mark.text))) return [...pieces];
   const both: Piece = { ...item, text: `${mark.text === 'o' ? '•' : mark.text} ${item.text}`, from: Math.min(mark.from, item.from), to: Math.max(mark.to, item.to) };
   return fromRight ? [...pieces.slice(0, -2), both] : [both, ...pieces.slice(2)];

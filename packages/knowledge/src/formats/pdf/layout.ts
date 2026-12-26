@@ -1,7 +1,9 @@
 /** Makes of the rows of a page what they are: columns of a text one after the other, or a table. */
 import { BULLET, NUMBERED, type Piece, type Row } from './lines.js';
 import { leaning } from './logical.js';
+import type { Counts } from './levels.js';
 import type { Rule } from './shown.js';
+import { overlaps, tablesOf, type Band, type Span, type Table } from './table.js';
 
 /** A line of a text, with the edges of the column it stands in. */
 export interface Line extends Piece {
@@ -10,27 +12,14 @@ export interface Line extends Piece {
   readonly right: number;
   /** Another part of the page begins with it. */
   readonly apart: boolean;
-}
-export interface Table {
-  readonly kind: 'table';
-  readonly rows: readonly { readonly cells: readonly string[]; readonly bold: boolean }[];
-  /** Where its columns are, to know it again on the next page. */
-  readonly columns: readonly Span[];
+  /** It stands at the head or foot of the pages. */
+  readonly frame?: boolean;
 }
 export type Part = Line | Table;
-interface Span {
-  readonly from: number;
-  readonly to: number;
-}
-interface Band {
-  readonly rows: Row[];
-  columns: Span[];
-}
 
 /** Letters in one line of a column of text, at least: cells of a table are shorter. */
 const TEXT = 28;
 const MOST_COLUMNS = 200;
-const overlaps = (a: Span, b: Span): boolean => a.from < b.to && b.from < a.to;
 const widen = (a: Span, b: Span): Span => ({ from: Math.min(a.from, b.from), to: Math.max(a.to, b.to) });
 
 /** Puts a row to the columns above it. `undefined`: one of its pieces goes over two of them. */
@@ -50,6 +39,13 @@ function fitted(columns: readonly Span[], { pieces }: Row): Span[] | undefined {
   }
   next.sort((a, b) => a.from - b.from);
   return next.some((column, index) => index > 0 && overlaps(column, next[index - 1] as Span)) || next.length > MOST_COLUMNS ? undefined : next;
+}
+
+/** One text over several columns, with rows of the same table above and below it: it heads those below. */
+function isOver(band: Band, row: Row, wide: number, next: Row | undefined): boolean {
+  if (row.pieces.length > 1 || band.rows.length < 2 || !next || next.pieces.length < 2 || /[.;,،؛]$/.test(row.pieces[0]?.text ?? '')) return false;
+  const usual = pitchOf(band.rows.slice(-20));
+  return wide < 1.6 * usual && next.down - row.down < 1.6 * usual && fitted(band.columns, next)?.length === band.columns.length;
 }
 
 function bandsOf(rows: readonly Row[]): Band[] {
@@ -74,6 +70,7 @@ function bandsOf(rows: readonly Row[]): Band[] {
       last.rows.push(row);
       last.columns = [widen(last.columns[0] as Span, row.pieces[0] as Piece)];
     }
+    else if (last && last.columns.length > 1 && isOver(last, row, wide, rows[index + 1])) last.rows.push({ ...row, over: true });
     else bands.push({ rows: [row], columns: row.pieces.map(({ from, to }) => ({ from, to })) });
   }
   for (const [index, band] of bands.entries()) pullUp(bands[index - 1], band);
@@ -105,27 +102,6 @@ function tailOf(band: Band, ruled: readonly Rule[]): Row[] {
   return far && !ruled.some(({ at }) => at > next.down) ? rows.splice(end) : [];
 }
 
-/** Rows that are one row of the table: those between two lines of it, or those that go on in cells whose first is empty. */
-function tableOf(band: Band, ruled: readonly Rule[], fromRight: boolean): Table {
-  const columns = fromRight ? [...band.columns].reverse() : band.columns;
-  const rows: { cells: string[]; bold: boolean; down: number }[] = [];
-  const lines = ruled.map(({ at }) => at).sort((a, b) => a - b);
-  // Lines stand between its rows only if there are about as many of them.
-  const parted = lines.filter((at) => at > (band.rows[0] as Row).down && at < (band.rows.at(-1) as Row).down).length >= 2;
-  for (const row of band.rows) {
-    const cells = columns.map((column) => row.pieces.filter((piece) => overlaps(column, piece)).map(({ text }) => text).join(' '));
-    const last = rows.at(-1);
-    const bold = row.pieces.every((piece) => piece.bold);
-    const goesOn = last && (parted ? !lines.some((at) => at > last.down - 0.2 * row.size && at < row.down) : cells[0] === '' && row.down - last.down <= 1.5 * row.size && row.pieces.length < columns.length);
-    if (last && goesOn) {
-      last.cells = last.cells.map((cell, index) => `${cell} ${cells[index] as string}`.trim());
-      last.down = row.down;
-      last.bold &&= bold;
-    } else rows.push({ cells, bold, down: row.down });
-  }
-  return { kind: 'table', rows, columns: band.columns };
-}
-
 function linesOf(rows: readonly Row[], column: Span): Line[] {
   return rows.flatMap(({ pieces }, index) => pieces.map((piece): Line => ({ ...piece, kind: 'line', left: column.from, right: column.to, apart: index === 0 })));
 }
@@ -141,9 +117,9 @@ function isText({ rows, columns }: Band): boolean {
 
 const isList = ({ rows }: Band): boolean => rows.every(({ pieces }) => pieces.every(({ text }) => BULLET.test(text) || NUMBERED.test(text)));
 
-export function partsOf(rows: readonly Row[], rules: readonly Rule[]): Part[] {
+export function partsOf(rows: readonly Row[], rules: readonly Rule[], counts: Counts): Part[] {
   const parts: Part[] = [];
-  const level = rules.filter((rule) => rule.level);
+  const [level, upright] = [rules.filter((rule) => rule.level), rules.filter((rule) => !rule.level)];
   for (const band of bandsOf(rows)) {
     const width = band.columns.reduce(widen);
     if (band.columns.length === 1) {
@@ -154,6 +130,8 @@ export function partsOf(rows: readonly Row[], rules: readonly Rule[]): Part[] {
     const first = (band.rows[0] as Row).down - 3 * (band.rows[0] as Row).size;
     const ruled = level.filter(({ at, from, to }) => at > first && at < (band.rows.at(-1) as Row).down + 3 * (band.rows.at(-1) as Row).size && to - from > 0.5 * (width.to - width.from));
     if ((isText(band) && ruled.length < 3) || isList(band)) {
+      // Lines between texts that stand side by side: they may be cells of a table.
+      if (ruled.length > 0) counts.unreadStyles += 1;
       const columns = fromRight ? [...band.columns].reverse() : band.columns;
       for (const column of columns) parts.push(...linesOf(band.rows.flatMap((row) => ((pieces) => (pieces.length === 0 ? [] : [{ ...row, pieces }]))(row.pieces.filter((piece) => overlaps(column, piece)))), column));
       continue;
@@ -161,7 +139,12 @@ export function partsOf(rows: readonly Row[], rules: readonly Rule[]): Part[] {
     const tail = tailOf(band, ruled);
     // One row of pieces is a line with wide gaps in it: a name and what it stands for.
     if (band.rows.length === 1) parts.push(...oneLine(band.rows[0] as Row, width, fromRight));
-    else parts.push(tableOf(band, ruled, fromRight));
+    else {
+      const [top, bottom] = [first, (band.rows.at(-1) as Row).down];
+      // Those around it as well: the last column may be much wider than what stands in it.
+      const beside = upright.filter(({ at, from, to }) => at > width.from - 150 && at < width.to + 150 && from < bottom && to > top);
+      parts.push(...tablesOf(band, { level: ruled.map(({ at }) => at), upright: beside }, fromRight, counts));
+    }
     parts.push(...linesOf(tail, width));
   }
   return parts;
@@ -170,6 +153,6 @@ export function partsOf(rows: readonly Row[], rules: readonly Rule[]): Part[] {
 function oneLine({ pieces }: Row, width: Span, fromRight: boolean): Line[] {
   const [first] = pieces;
   if (!first) return [];
-  const text = (fromRight ? [...pieces].reverse() : pieces).map((piece) => piece.text).join(' ');
+  const text = (fromRight ? [...pieces].reverse() : pieces).map((piece) => piece.text).reduce((before, piece) => `${before}${/\p{Nd}$/u.test(before) && /^\p{Nd}/u.test(piece) ? ';' : ''} ${piece}`);
   return [{ ...first, text, from: width.from, to: width.to, bold: pieces.every(({ bold }) => bold), kind: 'line', left: width.from, right: width.to, apart: true }];
 }

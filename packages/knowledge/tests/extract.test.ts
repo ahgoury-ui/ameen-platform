@@ -301,6 +301,9 @@ test('a table within an item or between two lists does not take from the items w
   assert.deepEqual([nested.lines.slice(1), nested.leads], [['water damage', 'Cause: Pipe; Limit: 5', 'war damage'], ['We do not cover the following:', 'We do not cover the following: water damage', 'We do not cover the following:']]);
   const spacer = await told('<p>We do not cover the following:</p><ul><li>water damage</li></ul><table><tr><td>spacer</td></tr></table><ul><li>war damage</li></ul>');
   assert.deepEqual([spacer.leads, spacer.doubts], [['We do not cover the following:', '', 'We do not cover the following:'], 1]);
+  // A table of its own ends what the sentence holds for, and an approver is told.
+  const table = await told('<p>We do not cover:</p><ul><li>water</li></ul><table><tr><th>Card<th>Fee<tr><td>Blue<td>25<tr><td>Green<td>40</table><ol><li>First you ask.</ol>');
+  assert.deepEqual([table.leads, table.doubts], [['We do not cover:', '', '', ''], 1]);
 });
 
 test('a mark that stands above its line is never put to the figure before it', async () => {

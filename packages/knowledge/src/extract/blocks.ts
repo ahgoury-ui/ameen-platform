@@ -110,7 +110,7 @@ export class Collector {
     this.apart();
     this.#before = level === undefined ? lastSentenceOf(line, MAX_LEAD) : '';
     this.#beforeAt = this.place;
-    [this.#after, this.#told] = [undefined, false];
+    [this.#after, this.#others] = [undefined, 0];
     this.#push(level === undefined ? { text: line } : { level, text: line });
   }
 
@@ -129,7 +129,7 @@ export class Collector {
   /** What `write` gives stands within the item above it, and the list goes on behind it. */
   within(write: () => void): void {
     const above = [...this.#above];
-    this.#within = { lead: this.#leads(above, this.#after !== 'row').lead, at: this.#beforeAt };
+    this.#within = { lead: this.#leads(above, this.#after !== 'row' && this.#others < 2).lead, at: this.#beforeAt };
     write();
     this.#within = undefined;
     this.#above = above;
@@ -140,16 +140,17 @@ export class Collector {
     return { lead: leads.map((part) => part.text).join(' ').slice(-2 * MAX_LEAD), at: leads[0]?.at };
   }
 
-  /** A sentence belongs to the lists after it and not to a table between or behind them, nor the other way round. */
+  /** A sentence belongs to the list after it and not to a table after that list, nor the other way round. A row by itself only parts two lists, a table ends what the sentence holds for. */
   #leadsTo(kind: Line['kind']): boolean {
     this.#after ??= kind;
-    if (this.#after === kind) return true;
+    if (this.#after === kind) return this.#others < 2;
     // "We do not cover:" may have been said of both.
-    if (!this.#told && /[:：]$/.test(this.#before)) this.unreadStyles += 1;
-    this.#told = true;
+    if (this.#others === 0 && /[:：]$/.test(this.#before)) this.unreadStyles += 1;
+    this.#others += 1;
     return false;
   }
-  #told = false;
+  /** Lines of the other kind since that sentence. */
+  #others = 0;
   /** The list of the last item, and the sentence before a list that a paragraph has broken off. */
   #listed: string | undefined;
   #left: { readonly list: string; readonly before: string; readonly at: DocumentPlace | undefined } | undefined;

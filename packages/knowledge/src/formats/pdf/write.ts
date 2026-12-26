@@ -1,10 +1,11 @@
 /** Makes headings, paragraphs, lists and tables of the lines of all pages, across their ends as well. */
 import type { DocumentPlace } from '@ameen/kernel';
 import type { Collector } from '../../extract/blocks.js';
-import { writeTable } from '../../extract/table.js';
+import { hasDigits, namesFirst, writeTable, type Row } from '../../extract/table.js';
 import { BULLET, NUMBERED } from './lines.js';
 import { leaning } from './logical.js';
-import type { Line, Part, Table } from './layout.js';
+import type { Line, Part } from './layout.js';
+import { overlaps, type Span, type Table, type TableRow } from './table.js';
 
 const MAX_HEADING = 200;
 const ENDS = /[.!?؟۔:;؛][)"'»”]*$/;
@@ -19,7 +20,13 @@ interface Text {
   to: number;
   readonly level?: number;
 }
-type Open = Text | { readonly kind: 'table'; readonly table: Table; readonly rows: { readonly cells: readonly string[]; readonly bold: boolean; readonly page: number }[]; to: number };
+type Open = Text | { readonly kind: 'table'; readonly table: Table; readonly rows: Paged[]; to: number };
+interface Paged extends TableRow {
+  readonly page: number;
+}
+/** The rows of a table for whoever writes it: a row of bold letters looks like names. */
+const rowsOf = (rows: readonly TableRow[]): Row[] => rows.map(({ cells, from, bold, whole }) => ({ cells: [...cells], from, names: false, looks: bold, whole }));
+const isSame = (a: readonly string[] | undefined, b: readonly string[] | undefined): boolean => JSON.stringify(a) === JSON.stringify(b);
 
 /** The size most letters have, and the larger ones from the largest down. */
 function sizesOf(pages: readonly (readonly Part[])[]): { readonly usual: number; readonly larger: readonly number[] } {
@@ -41,7 +48,14 @@ export class PdfWriter {
   }
 
   write(): void {
-    for (const [index, parts] of this.pages.entries()) {
+    for (const [index, all] of this.pages.entries()) {
+      // What frames the pages does not part what goes on from one to the next.
+      for (const part of all) {
+        if (part.kind !== 'line' || part.frame !== true) continue;
+        this.into.place = this.#place(index + 1);
+        this.into.aside(part.text);
+      }
+      const parts = all.filter((part) => part.kind === 'table' || part.frame !== true);
       for (const [at, part] of parts.entries()) {
         if (part.kind === 'table') this.#table(part, index + 1, at === 0);
         else this.#line(part, index + 1, at === 0, parts[at + 1]);
@@ -59,27 +73,43 @@ export class PdfWriter {
     this.#open = undefined;
     if (!open) return;
     if (open.kind === 'table') {
-      const names = open.rows[0]?.bold === true && open.rows[1]?.bold !== true;
-      writeTable(this.into, open.rows.map(({ cells }, index) => ({ cells: [...cells], names: index === 0 && names })), { at: (row) => void (this.into.place = this.#place(open.rows[row]?.page ?? open.to)) });
+      const rows = rowsOf(open.rows);
+      // Without names and without lines, what stands beside a figure need not be what it is of.
+      if (!open.table.ruled && rows.length > 1 && namesFirst(rows).rows === 0 && rows.some(({ cells }) => hasDigits(cells))) this.into.unreadStyles += 1;
+      writeTable(this.into, rows, { at: (row) => void (this.into.place = this.#place(open.rows[row]?.page ?? open.to)) });
       return;
     }
     this.into.place = this.#place(open.from, open.to);
-    if (open.kind === 'item') this.into.item(open.text.replace(BULLET, ''), this.#depth(open.first));
+    if (open.kind === 'item') {
+      // "- 50" may be an item, or less than nothing: the sign stays.
+      const isBelow = /^\s*[–—-]\s*\p{Nd}/u.test(open.text);
+      this.into.item(isBelow ? open.text : open.text.replace(BULLET, ''), this.#depth(open.first), 'page');
+    }
     else this.into.add(open.text, open.level);
   }
 
   #table(table: Table, page: number, first: boolean): void {
     const open = this.#open;
     const rows = table.rows.map((row) => ({ ...row, page }));
-    // It goes on from the page before, with its columns where they were.
-    if (first && open?.kind === 'table' && open.to === page - 1 && open.table.columns.length === table.columns.length && open.table.columns.every(({ from, to }, index) => ((next) => next !== undefined && from < next.to && next.from < to)(table.columns[index]))) {
-      const again = JSON.stringify(rows[0]?.cells) === JSON.stringify(open.rows[0]?.cells);
-      open.rows.push(...(again ? rows.slice(1) : rows));
+    if (first && open?.kind === 'table' && open.to === page - 1 && this.#isMore(open, table)) {
+      open.rows.push(...(isSame(rows[0]?.cells, open.rows[0]?.cells) && namesFirst(rowsOf(open.rows)).rows > 0 ? rows.slice(1) : rows));
       open.to = page;
       return;
     }
     this.#end();
     this.#open = { kind: 'table', table, rows, to: page };
+  }
+
+  /** Whether a table at the head of a page goes on with the one at the end of the page before, with its columns where they were. */
+  #isMore(open: { readonly table: Table; readonly rows: readonly Paged[] }, table: Table): boolean {
+    const known = open.table.columns;
+    if (known.length !== table.columns.length || !known.every((column, index) => overlaps(column, table.columns[index] as Span))) return false;
+    if (isSame(table.rows[0]?.cells, open.rows[0]?.cells)) return true;
+    // With names of its own it is another one.
+    if (namesFirst(rowsOf(table.rows)).rows > 0) return false;
+    // The names of the page before hold for it only if it is the same table, and its columns do not say that for certain.
+    this.into.unreadStyles += 1;
+    return known.every(({ from, to }, index) => Math.abs(from - (table.columns[index] as Span).from) < 3 || Math.abs(to - (table.columns[index] as Span).to) < 3);
   }
 
   #level(line: Line, next: Part | undefined): number | undefined {

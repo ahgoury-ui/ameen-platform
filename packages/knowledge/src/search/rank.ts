@@ -64,7 +64,7 @@ function* passagesOf(units: Iterable<number>, firstUnit: readonly number[]): Gen
 }
 
 /** One way of saying it. A place earns it when it holds all of its words, itself or above it, and as much as for the least of them. */
-function earn(way: readonly Said[], { firstUnit }: Segment, times: number, into: Earned): void {
+async function earn(way: readonly Said[], { firstUnit }: Segment, times: number, into: Earned, work: Work): Promise<void> {
   const below = way.filter(({ title }) => !title);
   if (below.length === 0) into.whole = Math.max(into.whole, ABOVE * times);
   const headed = new Map<number, number>();
@@ -72,7 +72,10 @@ function earn(way: readonly Said[], { firstUnit }: Segment, times: number, into:
   for (const [passage, count] of headed) if (count === below.length) raise(into.passages, passage, ABOVE * times);
   if (way.length === 1) {
     const [{ units, worth }] = way as readonly [Said];
-    for (let index = 0; index < units.length; index += 1) raise(into.units, units[index] as number, (worth[index] as number) * times);
+    for (let index = 0; index < units.length; index += 1) {
+      raise(into.units, units[index] as number, (worth[index] as number) * times);
+      if (work.due(1)) await work.rest();
+    }
     return;
   }
   /** Of each part: how many of the words it says itself, how many of those stand nowhere above it, and the least it earns for one. */
@@ -87,11 +90,13 @@ function earn(way: readonly Said[], { firstUnit }: Segment, times: number, into:
       part.least = Math.min(part.least, worth[index] as number);
       parts.set(unit, part);
       index += 1;
+      if (work.due(1)) await work.rest();
     }
   }
   for (const [unit, passage] of passagesOf([...parts.keys()].sort((a, b) => a - b), firstUnit)) {
     const { says, alone, least } = parts.get(unit) as { says: number; alone: number; least: number };
     if ((headed.get(passage) ?? 0) + alone === below.length) raise(into.units, unit, (says === way.length ? least : ABOVE) * times);
+    if (work.due(1)) await work.rest();
   }
 }
 
@@ -104,9 +109,9 @@ async function earnedFor({ stands }: Part, seen: readonly Seen[], work: Work): P
     for (const [index, terms] of stands.entries()) {
       const way = terms.map((term) => segment.terms.get(term));
       if (!way.every((said) => said !== undefined)) continue;
-      if (!(await work.may(way.reduce((sum, { headings, units }) => sum + headings.length + units.length, 1)))) return undefined;
+      if (!work.may(way.reduce((sum, { headings, units }) => sum + headings.length + units.length, 1))) return undefined;
       // The word itself goes before another word for it.
-      earn(way, segment, index === 0 ? 1 : OTHER_WORD, into);
+      await earn(way, segment, index === 0 ? 1 : OTHER_WORD, into, work);
     }
   }
   return found;
@@ -121,16 +126,19 @@ class Sum {
   constructor(private readonly segment: Segment) {}
 
   /** In how many parts of passages something is said. */
-  count({ whole, passages, units }: Earned): number {
+  async count({ whole, passages, units }: Earned, work: Work): Promise<number> {
     const { firstUnit } = this.segment;
     if (whole > 0) return this.segment.units;
     let count = 0;
     for (const passage of passages.keys()) count += (firstUnit[passage + 1] as number) - (firstUnit[passage] as number);
-    for (const [, passage] of passagesOf(sorted(units), firstUnit)) if (!passages.has(passage)) count += 1;
+    for (const [, passage] of passagesOf(sorted(units), firstUnit)) {
+      if (!passages.has(passage)) count += 1;
+      if (work.due(1)) await work.rest();
+    }
     return count;
   }
 
-  add({ whole, passages, units }: Earned, weight: number, needed: boolean): void {
+  async add({ whole, passages, units }: Earned, weight: number, needed: boolean, work: Work): Promise<void> {
     const more = (into: Map<number, { score: number; held: number }>, at: number, worth: number, under: number): void => {
       if (worth <= under) return;
       const now = into.get(at) ?? { score: 0, held: 0 };
@@ -141,11 +149,14 @@ class Sum {
     this.#whole.score += weight * whole;
     if (needed && whole > 0) this.#whole.held += 1;
     for (const [passage, worth] of passages) more(this.#passages, passage, worth, whole);
-    for (const [unit, passage] of passagesOf(sorted(units), this.segment.firstUnit)) more(this.#units, unit, units.get(unit) as number, Math.max(whole, passages.get(passage) ?? 0));
+    for (const [unit, passage] of passagesOf(sorted(units), this.segment.firstUnit)) {
+      more(this.#units, unit, units.get(unit) as number, Math.max(whole, passages.get(passage) ?? 0));
+      if (work.due(1)) await work.rest();
+    }
   }
 
   /** The best part of each passage that holds anything. */
-  best(needed: number, total: number, into: (passage: number, score: number) => void): void {
+  async best(needed: number, total: number, into: (passage: number, score: number) => void, work: Work): Promise<void> {
     const scoreOf = (score: number, held: number): number => (held === needed ? ANSWERS + ((1 - ANSWERS) * score) / total : (LACKING * score) / total);
     const best = new Map<number, number>();
     const { score, held } = this.#whole;
@@ -154,6 +165,7 @@ class Sum {
     for (const [unit, passage] of passagesOf(sorted(this.#units), this.segment.firstUnit)) {
       const [own, above] = [this.#units.get(unit) as { score: number; held: number }, this.#passages.get(passage) ?? { score: 0, held: 0 }];
       raise(best, passage, scoreOf(score + above.score + own.score, held + above.held + own.held));
+      if (work.due(1)) await work.rest();
     }
     for (const [passage, value] of best) into(passage, value);
   }
@@ -170,13 +182,14 @@ export async function byWords(parts: readonly Part[], seen: readonly Seen[], wor
   for (const part of parts) {
     const earned = await earnedFor(part, seen, work);
     if (!earned) return new Map();
-    const places = sums.reduce((count, sum, index) => count + sum.count(earned[index] as Earned), 0);
+    let places = 0;
+    for (const [index, sum] of sums.entries()) places += await sum.count(earned[index] as Earned, work);
     const weight = (Math.log(1 + (all - places + 0.5) / (places + 0.5)) + 0.5) * (part.needed ? 1 : CARRIES);
     total += weight;
-    for (const [index, sum] of sums.entries()) sum.add(earned[index] as Earned, weight, part.needed);
+    for (const [index, sum] of sums.entries()) await sum.add(earned[index] as Earned, weight, part.needed, work);
   }
   const needed = parts.filter((part) => part.needed).length;
-  for (const [index, { key }] of seen.entries()) (sums[index] as Sum).best(needed, total, (passage, score) => scores.set(placeOf(key, passage), score));
+  for (const [index, { key }] of seen.entries()) await (sums[index] as Sum).best(needed, total, (passage, score) => scores.set(placeOf(key, passage), score), work);
   return scores;
 }
 

@@ -50,7 +50,7 @@ test('letters after a box are judged by their own look and not by that of the bo
 });
 
 test('white letters on a ground nobody can tell are taken, and an approver is told', async () => {
-  const { blocks, unreadStyles, hiddenParts } = await read(table([[cell(para(run('Card', '<w:color w:val="FFFFFF"/>'))), 'Fee'], ['Blue', '25']], '<w:tblStyle w:val="Fancy"/>'));
+  const { blocks, unreadStyles, hiddenParts } = await read(table([['<w:trPr><w:tblHeader/></w:trPr>', cell(para(run('Card', '<w:color w:val="FFFFFF"/>'))), 'Fee'], ['Blue', '25']], '<w:tblStyle w:val="Fancy"/>'));
   assert.deepEqual([blocks[0]?.text, unreadStyles, hiddenParts], ['Card: Blue; Fee: 25', 1, 0]);
 });
 

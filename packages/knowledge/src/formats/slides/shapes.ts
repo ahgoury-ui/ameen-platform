@@ -99,7 +99,7 @@ export class Slide implements Handler {
     else if (name === 'a:tc') this.#endCell();
     else if (name === 'a:tr' && this.#shape?.table) {
       const { table } = this.#shape;
-      table.grid.named(table.firstNames && table.rows === 1);
+      table.grid.ended({ looks: table.firstNames && table.rows === 1 });
     }
   }
 
@@ -165,7 +165,7 @@ export class Slide implements Handler {
     else if (name === 'a:tblPr') table.firstNames = given.has('firstRow') && isOn(given.get('firstRow'));
     else if (name === 'a:tr') {
       table.rows += 1;
-      table.grid.row(false);
+      table.grid.row();
     } else if (name === 'a:tc') {
       table.cell = { span: spanOf(given.get('gridSpan')), goesOn: given.has('vMerge') && isOn(given.get('vMerge')), merged: given.has('hMerge') && isOn(given.get('hMerge')) };
       shape.lines.length = 0;

@@ -290,3 +290,36 @@ test('a passage says when its document goes on', async () => {
   assert.deepEqual(await more(`# A\n\n${'A sentence that goes on for a while. '.repeat(20)}`), [true, true]);
   assert.deepEqual(await more('# A\n\nOne.\n\n## Fees\n\nTwo.\n\n## Exceptions\n\nThree.'), [true, true, false]);
 });
+
+const told = async (html: string): Promise<{ readonly lines: string[]; readonly leads: (string | undefined)[]; readonly doubts: number; readonly hidden: number }> => {
+  const { blocks, unreadStyles, hiddenParts } = await read(html, 'html');
+  return { lines: blocks.map(({ text }) => text), leads: blocks.filter(({ line }) => line).map(({ line }) => line?.lead), doubts: unreadStyles, hidden: hiddenParts };
+};
+
+test('a table within an item or between two lists does not take from the items what they are items of', async () => {
+  const nested = await told('<p>We do not cover the following:</p><ul><li>water damage<table><tr><th>Cause<th>Limit<tr><td>Pipe<td>5</table></li><li>war damage</li></ul>');
+  assert.deepEqual([nested.lines.slice(1), nested.leads], [['water damage', 'Cause: Pipe; Limit: 5', 'war damage'], ['We do not cover the following:', 'We do not cover the following: water damage', 'We do not cover the following:']]);
+  const spacer = await told('<p>We do not cover the following:</p><ul><li>water damage</li></ul><table><tr><td>spacer</td></tr></table><ul><li>war damage</li></ul>');
+  assert.deepEqual([spacer.leads, spacer.doubts], [['We do not cover the following:', '', 'We do not cover the following:'], 1]);
+});
+
+test('a mark that stands above its line is never put to the figure before it', async () => {
+  const { lines, doubts } = await told('<p>The fee is SAR 100<sup>1</sup> per card<sup>2</sup>.<p>Up to 10<sup>6</sup> riyals.<p>A room of 30 m<sup>2</sup> on the 5<sup>th</sup> floor.<p>Air without CO<sub>2</sub>.<p>From 20² or 5½ on.');
+  assert.deepEqual(lines, ['The fee is SAR 100 ¹ per card ².', 'Up to 10 ⁶ riyals.', 'A room of 30 m² on the 5th floor.', 'Air without CO₂.', 'From 20 ² or 5 ½ on.']);
+  assert.equal(doubts, 3);
+  assert.deepEqual((await read('The fee is 100<sup>1</sup>.', 'markdown')).blocks.map(({ text }) => text), ['The fee is 100 ¹.']);
+});
+
+test('what is struck through does not hold any more: it is left out and counted', async () => {
+  const { lines, hidden } = await told('<p>The price is <s>500</s> <del>600</del> <span style="text-decoration: line-through">700</span> 800 SAR.');
+  assert.deepEqual([lines, hidden], [['The price is 800 SAR.'], 3]);
+  const { blocks, hiddenParts } = await read('The price is ~~500~~ 800 SAR.\n\nOr ~~600\n700~~ SAR.', 'markdown');
+  assert.deepEqual([blocks.map(({ text }) => text), hiddenParts], [['The price is 800 SAR.', 'Or 600 700 SAR.'], 1]);
+});
+
+test('a row of a table names its columns only where that is certain or an approver is told', async () => {
+  const table = (rows: readonly (readonly string[])[]): string => `<table>${rows.map((cells) => `<tr>${cells.map((cell) => `<td>${cell}`).join('')}`).join('')}</table>`;
+  assert.deepEqual(await told(table([['Card', 'Fee 2025', 'Fee 2026'], ['Blue', '25', '30']])).then(({ lines, doubts }) => [lines, doubts]), [['Card: Blue; Fee 2025: 25; Fee 2026: 30'], 1]);
+  assert.deepEqual((await told(table([['Suite', '2000 SAR'], ['Double', '900 SAR']]))).lines, ['Suite; 2000 SAR', 'Double; 900 SAR']);
+  assert.deepEqual((await told(table([['', 'Blue', 'Green'], ['Fee', '25', '30']]))).lines, ['Fee; Blue: 25; Green: 30']);
+});

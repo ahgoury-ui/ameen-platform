@@ -237,7 +237,7 @@ export class Body implements Handler {
     const table = this.#tables.at(-1);
     if (!table?.cell) return;
     const { parts, span, goesOn } = table.cell;
-    if (table.row.cells === 0) table.grid.row(false, table.row.before);
+    if (table.row.cells === 0) table.grid.row(table.row.before);
     table.row.cells += 1;
     table.grid.cell(parts.join(' '), span, goesOn);
     table.cell = undefined;
@@ -251,8 +251,7 @@ export class Body implements Handler {
       table.grid.drop();
       return;
     }
-    table.grid.named(table.row.names);
-    if (table.row.cells === 1) table.grid.whole();
+    table.grid.ended({ names: table.row.names, whole: table.row.cells === 1 });
   }
 
   #endTable(): void {
@@ -260,7 +259,7 @@ export class Body implements Handler {
     const outer = this.#tables.at(-1);
     if (!table) return;
     if (outer) {
-      outer.cell?.parts.push(table.grid.flat());
+      outer.cell?.parts.push(table.grid.flat(this.into));
       return;
     }
     table.grid.write(this.into);

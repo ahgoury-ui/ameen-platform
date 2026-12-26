@@ -60,7 +60,7 @@ export class PdfWriter {
     if (!open) return;
     if (open.kind === 'table') {
       const names = open.rows[0]?.bold === true && open.rows[1]?.bold !== true;
-      writeTable(this.into, open.rows.map(({ cells }, index) => ({ cells: [...cells], names: index === 0 && names })), (row) => void (this.into.place = this.#place(open.rows[row]?.page ?? open.to)));
+      writeTable(this.into, open.rows.map(({ cells }, index) => ({ cells: [...cells], names: index === 0 && names })), { at: (row) => void (this.into.place = this.#place(open.rows[row]?.page ?? open.to)) });
       return;
     }
     this.into.place = this.#place(open.from, open.to);

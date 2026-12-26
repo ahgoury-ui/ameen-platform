@@ -18,6 +18,8 @@ const SPECIAL = new Set([...BREAKS, 'td', 'th', 'nav', 'footer', 'button', 'dial
 const ENDS_ITSELF = new Set(['p', 'li', 'dt', 'dd', 'tr', 'td', 'th', 'option']);
 /** Blocks inside a paragraph: a browser ends the paragraph there. */
 const NOT_IN_P = new Set([...BREAKS].filter((name) => !['tr', 'thead', 'tbody', 'tfoot', 'caption', 'legend', 'body', 'html', 'head', 'title'].includes(name)));
+/** What is struck through does not hold any more. */
+export const STRUCK: ReadonlySet<string> = new Set(['del', 's', 'strike']);
 /** Elements a browser opens again after the block they were left open in. */
 const COMES_BACK = new Set(['a', 'b', 'big', 'code', 'em', 'font', 'i', 'nobr', 's', 'small', 'strike', 'strong', 'tt', 'u']);
 const CELLS = new Set(['td', 'th', 'tr', 'thead', 'tbody', 'tfoot', 'caption']);
@@ -87,7 +89,7 @@ function isHidden(found: ReadonlyMap<string, string>, read: (name: string) => st
   if (found.has('hidden') || found.has('popover') || !['false', '', 'undefined'].includes(read('aria-hidden')?.trim().toLowerCase() ?? '')) return true;
   const colour = read('color');
   // Letters of a class that stand there as an entity nobody reads can spell any class.
-  return HIDING_CLASS.test(read('class') ?? '') || /&[a-z]\w*;/i.test(read('class') ?? '') || styleHides(read('style') ?? '') || (colour !== undefined && isUnseenColour(oldColour(colour)));
+  return HIDING_CLASS.test(read('class') ?? '') || /&[a-z]\w*;/i.test(read('class') ?? '') || styleHides(read('style') ?? '') || /text-decoration[\w-]*\s*:[^;]*line-through/i.test(read('style') ?? '') || (colour !== undefined && isUnseenColour(oldColour(colour)));
 }
 
 /** A tag that says nothing of itself. */

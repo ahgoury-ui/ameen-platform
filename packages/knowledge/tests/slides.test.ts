@@ -55,7 +55,7 @@ test('the number of a slide is no text, a drawing is counted', async () => {
 
 test('merged cells of a table on a slide', async () => {
   const tc = (text: string, says = ''): string => `<a:tc ${says}><a:txBody><a:p><a:r><a:t>${text}</a:t></a:r></a:p></a:txBody></a:tc>`;
-  assert.equal(await textOf([{ shapes: slideTable([['Room', 'Day', 'Price'], [tc('Garden', 'rowSpan="2"'), 'Monday', '20'], [tc('', 'vMerge="1"'), 'Friday', '30'], ['Sea', tc('any', 'gridSpan="2"'), tc('', 'hMerge="1"')]]) }]), 'Room: Garden; Day: Monday; Price: 20\nRoom: Garden; Day: Friday; Price: 30\nRoom: Sea; Day: any');
+  assert.equal(await textOf([{ shapes: slideTable([['Room', 'Day', 'Price'], [tc('Garden', 'rowSpan="2"'), 'Monday', '20'], [tc('', 'vMerge="1"'), 'Friday', '30'], ['Sea', tc('any', 'gridSpan="2"'), tc('', 'hMerge="1"')]]) }]), 'Room: Garden; Day: Monday; Price: 20\nRoom: Garden; Day: Friday; Price: 30\nRoom: Sea; Day: any; Price: any');
 });
 
 test('a slide show that names slides it does not hold is refused', async () => {

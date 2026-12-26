@@ -3,6 +3,7 @@ import type { DocumentPlace } from '@ameen/kernel';
 import type { Pace } from '../pace.js';
 import { refused } from '../reading/refused.js';
 import { clean, oneLine } from '../text/clean.js';
+import { apartFromFigures } from '../text/raised.js';
 import { lastSentenceOf } from '../text/sentences.js';
 
 /** One item of a list, or one row of a table with the names of its columns. */
@@ -32,7 +33,7 @@ export interface Extracted {
   readonly blocks: readonly Block[];
   /** Parts a visitor of the page would not have seen: they are never used, and an approver is told. */
   readonly hiddenParts: number;
-  /** Style sheets and rules that may hide text and could not be read: hidden text may be among the blocks, and an approver is told. */
+  /** Places where the look or the layout leaves open what a reader sees, or what belongs together: the approver is told to compare. */
   readonly unreadStyles: number;
   /** Characters without a shape that were taken out. */
   readonly unseenCharacters: number;
@@ -47,7 +48,7 @@ const MAX_LEAD = 200;
 /** How often the text of a document may stand in its rows, which say the names of their columns each time. */
 const MOST_REPEATED = 4;
 /** The name of a column, or what heads some rows. It is said again with every row, so it is short. */
-const nameOf = (raw = ''): string => oneLine(clean(raw.slice(0, MAX_LEAD)).text);
+const nameOf = (raw = ''): string => apartFromFigures(oneLine(clean(raw.slice(0, MAX_LEAD)).text)).text;
 
 /** Collects blocks within a limit. */
 export class Collector {
@@ -68,6 +69,8 @@ export class Collector {
   #beforeAt: DocumentPlace | undefined;
   /** What came after that sentence. */
   #after: Line['kind'] | undefined;
+  /** What the rows of a table within an item are rows of. */
+  #within: { readonly lead: string; readonly at: DocumentPlace | undefined } | undefined;
   /** The items above the next one, by depth. */
   #above: { readonly text: string; readonly at: DocumentPlace | undefined }[] = [];
   /** The names of the table that is read, made ready once: it says them again with every row. */
@@ -89,7 +92,9 @@ export class Collector {
     if (raw === '') return '';
     const { text, unseen } = clean(raw);
     this.unseenCharacters += unseen;
-    const line = oneLine(text);
+    const { text: line, times } = apartFromFigures(oneLine(text));
+    // Whether it is a mark or a power, only a reader can say.
+    this.unreadStyles += times;
     this.#characters += line.length;
     if (this.#characters > this.most) throw refused('too_large', `the document holds more than ${this.most} characters of text`);
     return line;
@@ -102,7 +107,7 @@ export class Collector {
     this.apart();
     this.#before = level === undefined ? lastSentenceOf(line, MAX_LEAD) : '';
     this.#beforeAt = this.place;
-    this.#after = undefined;
+    [this.#after, this.#told] = [undefined, false];
     this.#push(level === undefined ? { text: line } : { level, text: line });
   }
 
@@ -112,21 +117,45 @@ export class Collector {
     this.#above = [];
   }
 
-  /** A sentence belongs to the list after it and not to a table after that list, nor the other way round. */
-  #leadOf(kind: Line['kind']): void {
-    if (this.#after !== undefined && this.#after !== kind) this.#before = '';
-    this.#after = kind;
+  /** What is said of the line before it: a note at the foot of the page, say. The list it stands in goes on. */
+  aside(raw: string): void {
+    const text = this.#taken(raw);
+    if (text !== '') this.#push({ text });
   }
+
+  /** What `write` gives stands within the item above it, and the list goes on behind it. */
+  within(write: () => void): void {
+    const above = [...this.#above];
+    this.#within = { lead: this.#leads(above, this.#after !== 'row').lead, at: this.#beforeAt };
+    write();
+    this.#within = undefined;
+    this.#above = above;
+  }
+
+  #leads(above: readonly { readonly text: string; readonly at: DocumentPlace | undefined }[], sentence: boolean): { readonly lead: string; readonly at: DocumentPlace | undefined } {
+    const leads = [{ text: sentence ? this.#before : '', at: this.#beforeAt }, ...above].filter((part) => part.text !== '');
+    return { lead: leads.map((part) => part.text).join(' ').slice(-2 * MAX_LEAD), at: leads[0]?.at };
+  }
+
+  /** A sentence belongs to the lists after it and not to a table between or behind them, nor the other way round. */
+  #leadsTo(kind: Line['kind']): boolean {
+    this.#after ??= kind;
+    if (this.#after === kind) return true;
+    // "We do not cover:" may have been said of both.
+    if (!this.#told && /[:：]$/.test(this.#before)) this.unreadStyles += 1;
+    this.#told = true;
+    return false;
+  }
+  #told = false;
 
   item(raw: string, depth = 0): void {
     const text = this.#taken(raw);
     if (text === '') return;
-    this.#leadOf('item');
+    const sentence = this.#leadsTo('item');
     const at = Math.min(depth, MAX_DEPTH, this.#above.length);
     this.#above.length = at;
-    const leads = [{ text: this.#before, at: this.#beforeAt }, ...this.#above].filter((part) => part.text !== '');
-    const lead = leads.map((part) => part.text).join(' ').slice(-2 * MAX_LEAD);
-    this.#push({ text, line: { kind: 'item', of: this.#list, lead, depth: at, ...this.#leadAt(leads[0]?.at) } });
+    const { lead, at: leadAt } = this.#leads(this.#above, sentence);
+    this.#push({ text, line: { kind: 'item', of: this.#list, lead, depth: at, ...this.#leadAt(leadAt) } });
     this.#above.push({ text: lastSentenceOf(text, MAX_LEAD), at: this.place });
   }
 
@@ -142,13 +171,13 @@ export class Collector {
     this.pace.due(16 * cells.length);
     if (fields.length === 0) return;
     if (under !== this.#under.raw) this.#under = { raw: under, ready: nameOf(under) };
-    this.#leadOf('row');
+    const { lead, at } = this.#within ?? (this.#leadsTo('row') ? { lead: this.#before, at: this.#beforeAt } : { lead: '', at: undefined });
     const above = this.#under.ready;
     const text = `${above === '' ? '' : `${above} – `}${fields.join('; ')}`;
     this.#repeated += text.length;
     this.pace.due(text.length);
     if (this.#repeated > MOST_REPEATED * this.most) throw refused('too_large', `the rows of the document hold more than ${MOST_REPEATED * this.most} characters with the names of their columns`);
-    this.#push({ text, line: { kind: 'row', of: this.#list, lead: this.#before, depth: 0, ...(this.#before === '' ? {} : this.#leadAt(this.#beforeAt)) } });
+    this.#push({ text, line: { kind: 'row', of: this.#list, lead, depth: 0, ...(lead === '' ? {} : this.#leadAt(at)) } });
   }
 
   done(): Extracted {

@@ -91,3 +91,60 @@ test('a million texts in the workbook are read in a moment, and a value merged o
   assert.deepEqual(await linesOf([{ name: 'Sheet1', rows: [['x', 1], [undefined, 2]], behind: '<mergeCells><mergeCell ref="A1:A1048576"/></mergeCells>' }], { shared: '<si><t>a</t></si>'.repeat(1_000_000) }), ['x; 1', 'x; 2']);
   assert.equal(columnName(16_383), 'XFD');
 });
+
+/** Styles for the cells below, by number: 1 bold, 2 struck through, 3 white. */
+const LOOKS = { styles: '<fonts><font/><font><b/></font><font><strike/></font><font><color rgb="FFFFFFFF"/></font></fonts><fills><fill/></fills><cellXfs>' + [0, 1, 2, 3].map((font) => `<xf numFmtId="0" fontId="${font}" fillId="0"/>`).join('') + '</cellXfs>' };
+const bold = (text: string): string => styled(1, text);
+const known = async (...given: Parameters<typeof read>): Promise<readonly [string[], number, number]> => (({ blocks, hiddenParts, unreadStyles }) => [blocks.map(({ text }) => text), hiddenParts, unreadStyles] as const)(await read(...given));
+
+test('a table behind a gap has its own names or none, and never those of the table above it', async () => {
+  const first = [[bold('Card'), bold('Annual fee')], ['Classic', 100], ['Gold', 200], []];
+  assert.deepEqual(await known([{ name: 'Sheet1', rows: [...first, [bold('Room'), bold('Price 2026')], ['Single', 300], ['Double', 450]] }], LOOKS), [['Card: Classic; Annual fee: 100', 'Card: Gold; Annual fee: 200', 'Room: Single; Price 2026: 300', 'Room: Double; Price 2026: 450'], 0, 0]);
+  // Whether the names go on behind the gap nobody can say.
+  assert.deepEqual(await known([{ name: 'Sheet1', rows: [...first, ['Single', 300], ['Double', 450]] }], LOOKS), [['Card: Classic; Annual fee: 100', 'Card: Gold; Annual fee: 200', 'Single; 300', 'Double; 450'], 0, 1]);
+  // Names of a second table right below the first.
+  assert.deepEqual((await known([{ name: 'Sheet1', rows: [...first.slice(0, 3), [bold('Room'), bold('Price')], ['Single', 300]] }], LOOKS))[0].at(-1), 'Room: Single; Price: 300');
+  // A row that is hidden is no gap.
+  assert.deepEqual((await known([{ name: 'Sheet1', rows: [...first.slice(0, 2), ['Silver', 5], ['Gold', 200]], rowSays: { 3: 'hidden="1"' } }], LOOKS))[0], ['Card: Classic; Annual fee: 100', 'Card: Gold; Annual fee: 200']);
+});
+
+test('a value merged over several columns is said of each of them, and what lies under it is left out', async () => {
+  const names = [bold('Fee'), bold('Classic'), bold('Gold'), bold('Platinum')];
+  assert.deepEqual(await known([{ name: 'Sheet1', rows: [names, ['Annual fee', 100, 'old price 90', undefined], ['Late fee', 5, 6, 7]], behind: '<mergeCells><mergeCell ref="B2:D2"/></mergeCells>' }], LOOKS), [['Fee: Annual fee; Classic: 100; Gold: 100; Platinum: 100', 'Fee: Late fee; Classic: 5; Gold: 6; Platinum: 7'], 1, 0]);
+  // Without names it is said once.
+  assert.deepEqual((await known([{ name: 'Sheet1', rows: [['Annual fee 1', 100, undefined], ['Late fee 2', 5, 6]], behind: '<mergeCells><mergeCell ref="B1:C1"/></mergeCells>' }]))[0], ['Annual fee 1; 100', 'Late fee 2; 5; 6']);
+  // Below a name over two columns the first figures are no names.
+  assert.deepEqual((await known([{ name: 'Sheet1', rows: [['Card', 'Fee', undefined], ['Blue', 5, 6], ['Green', 7, 8]], behind: '<mergeCells><mergeCell ref="B1:C1"/></mergeCells>' }]))[0], ['Card: Blue; Fee: 5; Fee: 6', 'Card: Green; Fee: 7; Fee: 8']);
+});
+
+test('a formula whose result was saved as nothing is refused, one that gives an empty text is not', async () => {
+  await assert.rejects(async () => read([{ name: 'A', rows: [['Total', '<c r="@"><f>20+5</f><v></v></c>']] }]), reasonIs('not_calculated'));
+  await assert.rejects(async () => read([{ name: 'A', rows: [['Total', '<c r="@"><f>20+5</f><v/></c>']] }]), reasonIs('not_calculated'));
+  assert.deepEqual(await linesOf([{ name: 'Sheet1', rows: [['Total', '<c r="@" t="str"><f>""</f><v></v></c>']] }]), ['Total']);
+});
+
+test('letters within a cell are seen or not each by themselves', async () => {
+  const shared = '<si><r><t>100 SAR </t></r><r><rPr><color rgb="FFFFFFFF"/></rPr><t>staff only </t></r><r><rPr><sz val="1"/></rPr><t>999</t></r><r><rPr><strike/><sz val="11"/></rPr><t>80</t></r></si><si><r><t>SAR 10</t></r><r><rPr><vertAlign val="superscript"/></rPr><t>2</t></r><r><t> monthly</t></r></si>';
+  const rows = [[bold('Item'), bold('Fee')], ['Card', '<c r="@" t="s"><v>0</v></c>'], ['Loan', '<c r="@" t="s"><v>1</v></c>'], ['Safe', `<c r="@" t="inlineStr"><is><r><t>SAR 5</t></r><r><rPr><color rgb="FFFFFFFF"/></rPr><t>7</t></r></is></c>`], ['Box', styled(2, 'SAR 70')]];
+  assert.deepEqual(await known([{ name: 'Sheet1', rows }], { ...LOOKS, shared }), [['Item: Card; Fee: 100 SAR', 'Item: Loan; Fee: SAR 10 ² monthly', 'Item: Safe; Fee: SAR 5', 'Item: Box'], 5, 1]);
+});
+
+test('names of columns may hold a year, and a row that only may be names is told of', async () => {
+  const cards = Array.from({ length: 30 }, (_, index) => [`Card model number ${index}`, 100 + index, 200 + index]);
+  const lines = await linesOf([{ name: 'Sheet1', rows: [[bold('Card'), bold('Fee 2025'), bold('Fee 2026')], ...cards] }], LOOKS);
+  assert.deepEqual([lines.length, lines.at(-1)], [30, 'Card: Card model number 29; Fee 2025: 129; Fee 2026: 229']);
+  assert.deepEqual((await known([{ name: 'Sheet1', rows: [[bold('Card'), bold('2025'), bold('2026')], ['Blue', 5, 6]] }], LOOKS)).slice(0, 3), [['Card: Blue; 2025: 5; 2026: 6'], 0, 0]);
+  assert.deepEqual(await known([{ name: 'Sheet1', rows: [[bold('Suite'), bold('2000 SAR')], ['Double', '900 SAR']] }], LOOKS), [['Suite; 2000 SAR', 'Double; 900 SAR'], 0, 1]);
+  assert.deepEqual(await known([{ name: 'Sheet1', rows: [['Wifi', 'free'], ['Parking', 20]] }]), [['Wifi: Parking; free: 20'], 0, 1]);
+});
+
+test('a number keeps what only its colour or its pattern says of it', () => {
+  const formats = new Formats(false);
+  const shown: readonly (readonly [number, string, string, boolean?])[] = [
+    [-250, '#,##0;[Red]#,##0', '-250'], [-250.5, '$#,##0.00;[Red]$#,##0.00', '-$250.50'], [-250, '#,##0;[Red](#,##0)', '(250)'], [-250, '#,##0;#,##0', '250'], [-250, '[Blue]0;[Red]0" short"', '250 short'], [5, '[White]0', ''],
+    [5551234567, '000-000-0000', '555-123-4567'], [1234, '# ##0', '1 234'], [34, '# ##0', '34'], [5, '0 "of" 10', '0 of 15'], [-1234567, '000-0000', '-123-4567'],
+    [330 / 86_400, 'mm:ss', '05:30'], [3930 / 86_400, 'mm:ss', '1:05:30', true], [1.5, 'h:mm', '36:00', true], [46023, 'mmm yyyy', '2026-01'], [46023, 'yyyy', '2026'], [46023, 'd mmm', '2026-01-01', true], [0.5, '[<1]0%;0', '0.5', true], [12, '[<100]0;0.0', '12'],
+    [0.125, '0%', '13%'], [0.0375, '0.00%', '3.75%'], [1234.5, '#,##0.00\\ "€"', '1,234.50 €'], [2.5, '0', '3'], [1.005, '#,##0.00', '1.01'], [-0.4, '0', '-0'],
+  ];
+  for (const [value, format, text, doubt = false] of shown) assert.deepEqual([formats.number(value, format), formats.doubt], [text, doubt], `${value} as ${format}`);
+});

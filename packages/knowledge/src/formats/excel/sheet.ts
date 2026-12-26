@@ -3,7 +3,8 @@ import type { Collector } from '../../extract/blocks.js';
 import { refused } from '../../reading/refused.js';
 import { isOn, unshaped } from '../packed/package.js';
 import type { Attributes, Handler } from '../packed/xml.js';
-import type { CellLook } from './book.js';
+import { withRaised } from '../../text/raised.js';
+import { TextReader, seenOn, type CellLook, type CellText } from './book.js';
 import type { Formats } from './numbers.js';
 
 export interface Cell {
@@ -13,6 +14,8 @@ export interface Cell {
 export interface SheetRow {
   readonly number: number;
   readonly cells: Map<number, Cell>;
+  /** A cell of it is not seen: it is a row all the same, and no sentence. */
+  left?: boolean;
 }
 export interface Merge {
   readonly top: number;
@@ -22,7 +25,7 @@ export interface Merge {
 }
 
 const [MOST_CELLS, MOST_COLUMN, MOST_ROW, MOST_MERGES] = [400_000, 16_384, 1_048_576, 20_000];
-const USUAL: CellLook = { format: 'General', bold: false, seen: 'seen' };
+const USUAL: CellLook = { format: 'General', bold: false, seen: 'seen', ground: 'FFFFFF' };
 
 /** `B7` as its column and its row, both from 1. */
 export function placeOf(reference: string): readonly [column: number, row: number] {
@@ -35,7 +38,7 @@ export function placeOf(reference: string): readonly [column: number, row: numbe
 }
 
 export interface Book {
-  readonly texts: readonly string[];
+  readonly texts: readonly CellText[];
   readonly looks: readonly CellLook[];
   readonly formats: Formats;
 }
@@ -45,21 +48,24 @@ export class Sheet implements Handler {
   readonly merges: Merge[] = [];
   readonly #hiddenColumns: (readonly [from: number, to: number])[] = [];
   #rowsHidden = false;
-  #row: { readonly number: number; readonly hidden: boolean; readonly cells: Map<number, Cell>; last: number } | undefined;
+  #row: { readonly number: number; readonly hidden: boolean; readonly cells: Map<number, Cell>; last: number; left?: boolean } | undefined;
   #cell: { readonly column: number; readonly type: string; readonly look: CellLook; value: string; formula: boolean; valued: boolean } | undefined;
   #reading = false;
-  #aside = false;
+  /** The text that stands in the cell itself. */
+  readonly #own = new TextReader();
+  /** Rows that are there and not shown: they leave no gap between the others. */
+  readonly hiddenRows: number[] = [];
   #cells = 0;
 
   constructor(private readonly into: Collector, private readonly book: Book) {}
 
   open(name: string, given: Attributes): void {
     if (name === 'x:c') this.#openCell(given);
-    else if (name === 'x:v' || name === 'x:t') {
-      this.#reading = this.#cell !== undefined && !this.#aside;
+    else if (name === 'x:v') {
+      this.#reading = this.#cell !== undefined;
       if (this.#cell) this.#cell.valued = true;
     } else if (name === 'x:f' && this.#cell) this.#cell.formula = true;
-    else if (name === 'x:rPh') this.#aside = true;
+    else if (this.#cell) this.#own.open(name, given);
     else if (name === 'x:row') this.#openRow(given);
     else if (name === 'x:sheetFormatPr') this.#rowsHidden = given.has('zeroHeight') && isOn(given.get('zeroHeight'));
     else if (name === 'x:col') {
@@ -93,35 +99,74 @@ export class Sheet implements Handler {
   }
 
   close(name: string): void {
-    if (name === 'x:v' || name === 'x:t') this.#reading = false;
-    else if (name === 'x:rPh') this.#aside = false;
+    if (name === 'x:v') this.#reading = false;
     else if (name === 'x:c') this.#endCell();
     else if (name === 'x:row') {
       if (this.#row && this.#row.cells.size > 0) this.rows.push(this.#row);
-    }
+      else if (this.#row?.hidden) this.hiddenRows.push(this.#row.number);
+    } else if (this.#cell) this.#own.close(name);
   }
 
   text(text: string): void {
     if (this.#reading && this.#cell) this.#cell.value += text;
+    else if (this.#cell) this.#own.text(text);
+  }
+
+  /** Whether rows nobody uses are hidden, so that a gap between two rows is not seen. */
+  get gapsHidden(): boolean {
+    return this.#rowsHidden;
   }
 
   #endCell(): void {
-    const [row, cell] = [this.#row, this.#cell];
+    const [row, cell, own] = [this.#row, this.#cell, this.#own.take()];
     this.#cell = undefined;
     if (!row || !cell) return;
-    if (cell.formula && !cell.valued) throw refused('not_calculated');
-    if (cell.value === '') return;
+    // Text may be the result of a formula and empty. A number may not: the result was never saved.
+    if (cell.formula && (!cell.valued || (cell.value === '' && cell.type !== 'str'))) throw refused('not_calculated');
     const { look, column } = cell;
-    const text = this.#shown(cell).trim();
-    if (row.hidden || look.seen === 'hidden' || text === '' || this.#hiddenColumns.some(([from, to]) => column >= from && column <= to)) {
-      if (cell.value.trim() !== '') this.into.hiddenParts += 1;
+    const said = cell.type === 'inlineStr' ? own : cell.type === 's' ? this.#shared(cell.value) : cell.value;
+    if (said === '' || said === undefined) return;
+    if (row.hidden || this.#hiddenColumns.some(([from, to]) => column >= from && column <= to)) {
+      if (typeof said !== 'string' || said.trim() !== '') this.into.hiddenParts += 1;
       return;
     }
-    if (look.seen === 'doubt') this.into.unreadStyles += 1;
-    row.cells.set(column, { text, bold: look.bold });
+    const text = (typeof said === 'string' ? this.#whole(said, cell) : this.#runs(said, look)).trim();
+    if (text !== '') row.cells.set(column, { text, bold: look.bold });
+    else row.left = true;
   }
 
-  #shown({ type, value, look }: { readonly type: string; readonly value: string; readonly look: CellLook }): string {
+  #shared(value: string): CellText | undefined {
+    if (value === '') return undefined;
+    const text = /^\d+$/.test(value) ? this.book.texts[Number(value)] : undefined;
+    if (text === undefined) throw refused('malformed');
+    return text;
+  }
+
+  /** A cell whose letters look alike. */
+  #whole(said: string, { type, look }: { readonly type: string; readonly look: CellLook }): string {
+    const text = this.#shown(type, said, look);
+    if (look.seen === 'hidden' || text.trim() === '') {
+      if (said.trim() !== '') this.into.hiddenParts += 1;
+      return '';
+    }
+    if (look.seen === 'doubt' || (type === 'n' && this.book.formats.doubt)) this.into.unreadStyles += 1;
+    return text;
+  }
+
+  /** A cell whose parts look different: each is seen or not. */
+  #runs(runs: Exclude<CellText, string>, look: CellLook): string {
+    let text = '';
+    for (const { text: part, look: own } of runs) {
+      const seen = own ? seenOn(own, look.ground) : look.seen;
+      if (part.trim() !== '' && seen !== 'seen') this.into[seen === 'hidden' ? 'hiddenParts' : 'unreadStyles'] += 1;
+      if (seen !== 'hidden') text = withRaised(text, part, own?.stand);
+    }
+    const shown = this.book.formats.text(text, look.format);
+    if (shown.trim() === '' && text.trim() !== '') this.into.hiddenParts += 1;
+    return shown;
+  }
+
+  #shown(type: string, value: string, look: CellLook): string {
     if (type === 'n') {
       const number = Number(value);
       if (value.trim() === '' || !Number.isFinite(number)) throw refused('malformed');
@@ -130,8 +175,6 @@ export class Sheet implements Handler {
     if (type === 'b') return value === '1' ? 'TRUE' : 'FALSE';
     if (type === 'e') return value;
     if (type === 'd') return value.replace('T', ' ').replace(/ 00:00(?::00(?:\.0+)?)?Z?$/, '');
-    const text = type === 's' ? (/^\d+$/.test(value) ? this.book.texts[Number(value)] : undefined) : unshaped(value);
-    if (text === undefined) throw refused('malformed');
-    return this.book.formats.text(text, look.format);
+    return this.book.formats.text(unshaped(value), look.format);
   }
 }

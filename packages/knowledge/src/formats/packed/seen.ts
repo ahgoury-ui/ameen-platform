@@ -1,6 +1,6 @@
 /** What is shared by the readers of Office files about whether a person would see a text, and about tables. */
 import type { Collector } from '../../extract/blocks.js';
-import { writeTable, type Row } from '../../extract/table.js';
+import { writeTable } from '../../extract/table.js';
 import { refused } from '../../reading/refused.js';
 import type { Attributes, Handler } from './xml.js';
 
@@ -61,20 +61,34 @@ export const spanOf = (value: string | undefined): number => {
   return Math.max(1, span);
 };
 
-/** A table whose cells may go over several columns or rows. What goes over several rows is said in each. */
+interface GridRow {
+  readonly cells: string[];
+  readonly from: number[];
+  names: boolean;
+  looks: boolean;
+  whole: boolean;
+}
+
+/** A table whose cells may go over several columns or rows. What they hold is said for each of them. */
 export class Grid {
-  readonly #rows: Row[] = [];
+  readonly #rows: GridRow[] = [];
   /** A part of the page put into a table to arrange it: headings stand in it. */
   arranges = false;
+  /** Texts in cells that another one covers. */
+  #covered = 0;
 
-  row(names: boolean, before = 0): void {
-    this.#rows.push({ cells: Array.from({ length: before }, () => ''), names });
+  row(before = 0): void {
+    this.#rows.push({ cells: Array.from({ length: before }, () => ''), from: Array.from({ length: before }, (_, column) => column), names: false, looks: false, whole: false });
   }
 
-  /** Whether the row that is read names the columns, which is known only when it is over. */
-  named(names: boolean): void {
+  get rows(): number {
+    return this.#rows.length;
+  }
+
+  /** What is known of a row only when it is over: whether it names the columns, looks as if it did, or is one cell. */
+  ended(row: { readonly names?: boolean; readonly looks?: boolean; readonly whole?: boolean }): void {
     const last = this.#rows.at(-1);
-    if (last) last.names = names;
+    if (last) Object.assign(last, row);
   }
 
   drop(): void {
@@ -84,27 +98,28 @@ export class Grid {
   cell(text: string, span: number, goesOn: boolean): void {
     const row = this.#rows.at(-1);
     if (!row) return;
-    const above = goesOn ? this.#rows.at(-2)?.cells[row.cells.length] : undefined;
-    row.cells.push(above ?? text, ...Array.from({ length: span - 1 }, () => ''));
+    const start = row.cells.length;
+    const above = goesOn ? this.#rows.at(-2)?.cells[start] : undefined;
+    if (above !== undefined && text.trim() !== '' && text.trim() !== above.trim()) this.#covered += 1;
+    for (let column = 0; column < span; column += 1) {
+      row.cells.push(above ?? text);
+      row.from.push(start);
+    }
     if (row.cells.length > MOST_COLUMNS) throw refused('malformed');
   }
 
   /** All of it in one line, for a table within a cell of another. */
-  flat(): string {
-    return this.#rows.map(({ cells }) => cells.filter((cell) => cell !== '').join(', ')).join('; ');
+  flat(into: Collector): string {
+    into.hiddenParts += this.#covered;
+    return this.#rows.map(({ cells, from }) => cells.filter((cell, column) => cell !== '' && from[column] === column).join(', ')).join('; ');
   }
 
   write(into: Collector): void {
+    into.hiddenParts += this.#covered;
     const wide = this.#rows.reduce((most, { cells }) => Math.max(most, cells.length), 0);
-    if (this.arranges || wide < 2) for (const cell of this.#rows.flatMap(({ cells }) => cells)) into.add(cell);
+    if (this.arranges || wide < 2) for (const cell of this.#rows.flatMap(({ cells, from }) => cells.filter((_, column) => from[column] === column))) into.add(cell);
     // One cell over all columns says what the rows below it are.
-    else writeTable(into, this.#rows.map((row, index) => (index > 0 && row.cells.length === wide && row.cells.slice(1).every((cell) => cell === '') && this.#whole.has(index) ? { ...row, cells: row.cells.slice(0, 1) } : row)));
-  }
-
-  readonly #whole = new Set<number>();
-  /** The row that is read is one cell. */
-  whole(): void {
-    this.#whole.add(this.#rows.length - 1);
+    else writeTable(into, this.#rows.map((row) => ({ ...row, whole: row.whole && row.cells.length === wide })));
   }
 }
 

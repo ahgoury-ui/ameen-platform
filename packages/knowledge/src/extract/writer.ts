@@ -1,4 +1,5 @@
 /** Puts the text of a page together: which of it is a paragraph, an item of a list or a row of a table. */
+import { withRaised, type Stand } from '../text/raised.js';
 import type { Collector } from './blocks.js';
 import { writeTable, type Row } from './table.js';
 import type { Tag } from './tags.js';
@@ -15,11 +16,14 @@ export class Writer {
   #lists = 0;
   #rows: Row[] | undefined;
   #inCell = false;
+  /** Whether what comes stands above or below its line. */
+  #stand: Stand | undefined;
 
   constructor(private readonly into: Collector) {}
 
   write(text: string): void {
-    this.#parts.push(text);
+    if (this.#stand === undefined) this.#parts.push(text);
+    else this.#parts.push(withRaised(this.#parts.pop() ?? '', text, this.#stand));
   }
 
   #take(): string {
@@ -60,13 +64,17 @@ export class Writer {
       if (inCell) this.write(rest);
       return;
     }
-    writeTable(this.into, rows);
+    // A table within an item says something of that item, and the list goes on behind it.
+    if (this.#items.length > 0) this.into.within(() => writeTable(this.into, rows));
+    else writeTable(this.into, rows);
     this.write(rest);
   }
 
   enter({ name, closing }: Tag, breaks: boolean): void {
     if (this.#rows && (ARRANGES.has(name) && !(closing && name === 'table'))) this.#endTable(true);
     if (breaks && !['tr', 'td', 'th'].includes(name)) this.flush();
+    if (name === 'sup' || name === 'sub') this.#stand = closing ? undefined : name === 'sup' ? 'up' : 'down';
+    else if (breaks) this.#stand = undefined;
     if (name === 'title') this.inTitle = !closing;
     if (/^h[1-6]$/.test(name)) this.level = closing ? undefined : Number(name[1]);
     if (name === 'br') this.write(' ');

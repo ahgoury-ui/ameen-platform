@@ -1,15 +1,20 @@
 /** Reads Markdown and plain text, a line at a time. Links and pictures give their words, and never their address. */
 import { refused } from '../reading/refused.js';
 import type { Collector } from './blocks.js';
+import { withRaised, type Stand } from '../text/raised.js';
 import { MAX_FIELDS } from './data.js';
 import { decodeEntities } from './entities.js';
 import { Colours } from './styles.js';
-import { Open, RAW, readTag, skipDeclaration, skipRaw } from './tags.js';
+import { Open, RAW, STRUCK, readTag, skipDeclaration, skipRaw } from './tags.js';
 
 /** Without tags, comments and scripts, and without what a tag hides: HTML in Markdown is a part of the page like any other. Lines stay lines. */
 async function withoutMarkup(text: string, into: Collector): Promise<string> {
   const [out, open, ends, colours]: [string[], Open, Map<string, number>, Colours] = [[], new Open(), new Map(), new Colours()];
-  const write = (part: string): void => void out.push(open.hiding === 0 ? part : part.replace(/[^\n]+/g, ''));
+  let stand: Stand | undefined;
+  const write = (part: string): void => {
+    const seen = open.hiding === 0 ? part : part.replace(/[^\n]+/g, '');
+    out.push(stand === undefined ? seen : withRaised(out.pop() ?? '', seen, stand));
+  };
   let at = 0;
   while (at < text.length) {
     const next = text.indexOf('<', at);
@@ -26,6 +31,7 @@ async function withoutMarkup(text: string, into: Collector): Promise<string> {
       at = tag ? text.length : next + 1;
     } else {
       at = tag.end;
+      if (tag.name === 'sup' || tag.name === 'sub') stand = tag.closing ? undefined : tag.name === 'sup' ? 'up' : 'down';
       if (tag.closing) open.close(tag.name);
       else if (RAW.has(tag.name)) {
         into.hiddenParts += 1;
@@ -33,10 +39,11 @@ async function withoutMarkup(text: string, into: Collector): Promise<string> {
         if (tag.name === 'style') into.unreadStyles += 1;
         at = skipRaw(text, tag.name, tag.end, ends);
       } else {
-        if (tag.hidden) into.hiddenParts += 1;
+        const hidden = tag.hidden || STRUCK.has(tag.name);
+        if (hidden) into.hiddenParts += 1;
         if (tag.unread) into.unreadStyles += 1;
         if (tag.colours !== '') colours.add(tag.colours);
-        open.open(tag.name, tag.hidden);
+        open.open(tag.name, hidden);
       }
       if (into.pace.due(tag.end - next)) await into.pace.rest();
     }
@@ -49,6 +56,15 @@ async function withoutMarkup(text: string, into: Collector): Promise<string> {
 const inline = (line: string): string => decodeEntities(line
   .replace(/!?\[([^[\]]{0,1000})\](?:\([^()\s]{0,2048}(?:\s+"[^"]{0,300}")?\)|\[[^[\]]{0,200}\])/g, '$1')
   .replace(/(\*\*|__|~~|`)/g, '').replace(/(^|[\s(])[*_](?=\S)/g, '$1').replace(/(\S)[*_](?=[\s).,;:!?]|$)/g, '$1').replace(/\\([\\`*_{}[\]()#+.!|-])/g, '$1'));
+
+/** What is struck through does not hold any more. */
+function withoutStruck(line: string, into: Collector): string {
+  if (!line.includes('~~') || /^\s*~~~/.test(line)) return line;
+  const kept = line.replace(/~~(?=\S)([^~]{1,2000})~~/g, () => ((into.hiddenParts += 1), ''));
+  // One that goes over several lines is not looked for.
+  if (kept.includes('~~')) into.unreadStyles += 1;
+  return kept;
+}
 
 /** `## Title ##` is the same as `## Title`. */
 function withoutEnd(title: string): string {
@@ -112,7 +128,7 @@ const DASHES = /^:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*){1,64}$/;
 
 /** Paragraphs are apart by an empty line; list items and rows of a table are lines of their own. */
 export async function readMarkdown(text: string, into: Collector): Promise<void> {
-  const lines = (await withoutMarkup(text, into)).split('\n');
+  const lines = (await withoutMarkup(text, into)).split('\n').map((line) => withoutStruck(line, into));
   const table = new Table(into);
   let paragraph: string[] = [];
   /** How far the item that is being read stands in, where it is one, and how far those above it. */

@@ -18,6 +18,7 @@ import { checkPlace, connectorOf, type Chosen } from './place.js';
 import { createPublishing, CONNECT_KIND, type Publishing } from './publish.js';
 import { movesOf, type Move } from './routing.js';
 import { sampleOf, type SandboxInput, type SandboxReply, type SandboxTurn } from './sandbox.js';
+import { createTrialLimit } from './trials.js';
 import { summaryOf } from './summary.js';
 import { createDrafts, type Drafts, type Kept } from './store.js';
 
@@ -160,6 +161,7 @@ export function createConnecting(deps: ControlPlaneDeps, parts: readonly Part[])
   const drafts = createDrafts(deps);
   const publishing = createPublishing(deps, parts);
   const kit = kitOf(deps, publishing);
+  const takeTrial = createTrialLimit(deps);
   const { packOf, compile, refusals, moves, inputOf } = kit;
   return Object.freeze({
     drafts, publishing, packOf,
@@ -171,6 +173,7 @@ export function createConnecting(deps: ControlPlaneDeps, parts: readonly Part[])
       return plain({ draft, version, problems, connectionApproved: approved, summary: summaryOf({ draft, compiled, state, pack, moves: await moves(scope, compiled, pack) }) }) as JsonObject;
     },
     async preview(scope, by, id, { operation, args, customerId, real }) {
+      await takeTrial(scope);
       const { draft } = await drafts.get(scope, id);
       const one = onlyOne(draft, operation);
       const { compiled, pack } = await compile(scope, one);
@@ -188,6 +191,7 @@ export function createConnecting(deps: ControlPlaneDeps, parts: readonly Part[])
       return { from: real ? 'system' : 'sample', result: trial.result, found: plain(Object.fromEntries(Object.entries(found).filter(([pointer]) => !Object.hasOwn(have, pointer)))) as JsonObject };
     },
     async chat(scope, id, talk) {
+      await takeTrial(scope);
       const { draft } = await drafts.get(scope, id);
       const { compiled, pack } = await compile(scope, draft);
       const [problem] = compiled.problems.filter(({ code }) => code !== 'not_reviewed').concat(compiled.problems.length > 0 ? [] : refusals(compiled, pack));

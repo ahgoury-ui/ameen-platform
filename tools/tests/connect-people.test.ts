@@ -186,3 +186,35 @@ test('nothing is taken that has no meaning, holds a secret, or was not looked at
   await admin(`${at}/remove`, { version: kept.version });
   assert.equal(await status(admin(at)), 404);
 });
+
+test('trials of a tenant have a limit of their own, and the rest of its console none of that', async (t) => {
+  // The time stands still: all of it is in one minute, however long it takes.
+  const now = Date.now();
+  const { world, admin, ready: { at } } = await prepared(t, 'demo-admin', { server: { clock: { now: () => now } } });
+  const talk = { talk: { turns: [{ text: 'my deliveries' }] } };
+  const statuses: number[] = [];
+  for (let count = 0; count < 31; count += 1) statuses.push(await status(world.person(count % 2 ? 'demo-admin' : 'demo-engineer')(`${at}/sandbox`, talk)));
+  assert.equal(statuses[0], 200);
+  assert.equal(statuses.at(-1), 429, 'counted for the tenant and not for each of its people');
+  assert.equal(await status(admin(`${at}/preview`, { operation: 'listDeliveries', arguments: {} })), 429);
+  assert.equal(await status(admin(at)), 200);
+  const other = world.person('demo-admin', 'demo-shop');
+  const { draft: { id } } = await other('/connect/drafts', { title: 'Mine', pack: 'generic' });
+  assert.equal(await status(other(`/connect/drafts/${id}/sandbox`, talk)), 400, 'another tenant is refused for what its draft lacks, and not for the number');
+});
+
+test('a connection is given no secret but one the operator meant for this tenant, whoever approved it', async (t) => {
+  const environment = { PLATFORM_KEY: 'secret-of-the-platform', 'demo-shop_KEY': 'secret-of-another', [`${NEW}_KEY`]: 'own-secret' };
+  for (const [reference, wanted] of [['env:PLATFORM_KEY', 'credential_unresolved'], ['env:demo-shop_KEY', 'credential_unresolved'], [`env:${NEW}_KEY`, undefined]] as const) {
+    const world = await connectWorld(t, { settings: { tenantSecretPrefixes: { env: '{tenant}_' } }, server: { environment } });
+    const [admin, second] = [world.person('demo-admin'), world.person('demo-admin-2')];
+    const { at, draft, version } = await prepareSystem(admin, journeys(world.systems).openapi, 'generic');
+    const kept = await admin(at, { version, content: { ...contentOf(draft), connection: { ...draft.connection, credentialRef: reference } } }, 'PUT');
+    const { change: { id } } = await admin(`${at}/connection`, { version: kept.version, reason: 'with a secret' });
+    await second(`/changes/${id}/decision`, { approve: true });
+    await admin(`/changes/${id}/apply`, {});
+    const before = world.seen.length;
+    assert.equal(await refusal(admin(`${at}/preview`, { operation: 'listDeliveries', arguments: {}, subjectId: 'cust-7', real: true })), wanted, reference);
+    assert.equal(world.seen.length - before, wanted === undefined ? 1 : 0, `${reference}: the system hears of nothing it is not to have`);
+  }
+});

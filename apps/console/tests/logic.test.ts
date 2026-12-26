@@ -101,7 +101,8 @@ test('a form that is about something that is there starts with all of it', () =>
     for (const one of about) {
       const fields = one.fields ?? [];
       if (one.method !== 'PUT' && !fields.some(({ from }) => from !== undefined)) continue;
-      for (const { name, from } of fields) assert.ok(name === 'reason' || from !== undefined, `${id}/${one.id}: ${name} starts empty although there is a value`);
+      // A file is chosen from the reader's own device, and no page may fill one in: it is the new value.
+      for (const { name, from, kind } of fields) assert.ok(name === 'reason' || kind === 'document' || from !== undefined, `${id}/${one.id}: ${name} starts empty although there is a value`);
       if (one.method === 'PUT' && !one.path.endsWith('/switches')) assert.ok(String(one.fixed?.['version']).startsWith('$'), `${id}/${one.id} names no version`);
     }
   }

@@ -8,6 +8,12 @@ import { useAround } from './context.js';
 /** As much as the API takes. */
 const MAX_FILE = 6 * 1024 * 1024;
 
+/** A document with its name, as the form keeps it. One that is no text in UTF-8, such as a PDF, is none. */
+async function documentOf(file: File): Promise<string> {
+  const content = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer());
+  return content.includes('\0') ? '' : JSON.stringify({ name: file.name, content });
+}
+
 export interface FieldInputProps {
   readonly field: Field;
   readonly typed: string;
@@ -42,13 +48,14 @@ function Input({ field, typed, onType, common }: Omit<FieldInputProps, 'mistake'
     case 'lines':
       return <textarea {...common} dir="auto" rows={3} value={typed} onChange={(event) => onType(event.target.value)} />;
     case 'file':
+    case 'document':
       return (
         <input
-          {...common} type="file" accept="application/json,.json"
+          {...common} type="file" accept={field.kind === 'file' ? 'application/json,.json' : '.txt,.md,.markdown,.html,.htm,.json,.csv'}
           onChange={(event) => {
             const file = event.target.files?.[0];
             if (!file || file.size > MAX_FILE) return onType('');
-            void file.text().then(onType, () => onType(''));
+            void (field.kind === 'file' ? file.text() : documentOf(file)).then(onType, () => onType(''));
           }}
         />
       );
@@ -64,7 +71,7 @@ export function FieldInput({ field, typed, mistake, onType }: FieldInputProps): 
   const hint = field.hint === undefined ? (field.kind === 'lines' ? texts['u.oneLine'] : undefined) : texts[field.hint];
   const describedBy = [hint === undefined ? '' : `${id}-hint`, mistake === undefined ? '' : `${id}-mistake`].filter((part) => part !== '').join(' ');
   const common: Common = { id, name: field.name, 'aria-describedby': describedBy === '' ? undefined : describedBy, 'aria-invalid': mistake === undefined ? undefined : true, 'aria-required': field.optional || field.kind === 'flag' ? undefined : true };
-  const wrong = mistake === undefined ? undefined : field.kind === 'file' ? texts['e.file'] : texts[mistake];
+  const wrong = mistake === undefined ? undefined : field.kind === 'file' ? texts['e.file'] : field.kind === 'document' ? texts['e.document'] : texts[mistake];
   return (
     <div className={`field field-${field.kind}`}>
       <label htmlFor={id}>{texts[field.label]}{field.optional && <span className="small"> ({texts['u.optional']})</span>}</label>

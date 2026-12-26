@@ -16,7 +16,7 @@ export interface Read {
   readonly path: string;
 }
 
-export type FieldKind = 'text' | 'long' | 'number' | 'flag' | 'choice' | 'lines' | 'json' | 'file';
+export type FieldKind = 'text' | 'long' | 'number' | 'flag' | 'choice' | 'lines' | 'json' | 'file' | 'document';
 export interface Field {
   /** The member of the request's body, or of its query. */
   readonly name: string;
@@ -63,7 +63,7 @@ export interface Action extends Read {
   /** Takes something away or cannot be taken back. */
   readonly grave?: true;
   /** What becomes of the answer. By default only that it was done. */
-  readonly answer?: 'show' | 'secret' | 'file';
+  readonly answer?: 'show' | 'secret' | 'file' | 'passages';
 }
 
 interface Base {

@@ -6,6 +6,7 @@ import { Answer, isWaiting, saveFile } from './Answer.js';
 import { ChangeView } from './ChangeView.js';
 import { Around, isEnded, useAround } from './context.js';
 import { FieldInput } from './FieldInput.js';
+import { Passages, isPassages } from './Passages.js';
 import { Code, Problem, Value } from './parts.js';
 
 type Ready = Exclude<Step, { readonly at: 'fix' }>;
@@ -32,7 +33,7 @@ function AboutView({ action, context, columns, checked }: Pick<FormProps, 'actio
       <h3>{texts['u.about']}</h3>
       {facts.length > 0 && <dl className="facts">{facts.map((fact) => <div key={fact.path}><dt>{texts[fact.label]}</dt><dd><Value row={context} column={fact} whole /></dd></div>)}</dl>}
       {changes.map((change, index) => <ChangeView key={index} answer={change} />)}
-      {rest !== undefined && <Code value={rest} label={texts['u.about']} />}
+      {rest !== undefined && (isPassages(rest) ? <Passages answer={rest} /> : <Code value={rest} label={texts['u.about']} />)}
     </div>
   );
 }

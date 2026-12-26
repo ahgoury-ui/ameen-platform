@@ -2,8 +2,9 @@ import type { Screen } from '../definition.js';
 import { accessScreens } from './access.js';
 import { connectScreens } from './connect.js';
 import { contentScreens } from './content.js';
+import { knowledgeScreens } from './knowledge.js';
 import { platformScreens } from './platform.js';
 import { serveScreens } from './serve.js';
 import { watchScreens } from './watch.js';
 
-export const SCREENS: readonly Screen[] = Object.freeze([...watchScreens, ...serveScreens, ...connectScreens, ...contentScreens, ...accessScreens, ...platformScreens]);
+export const SCREENS: readonly Screen[] = Object.freeze([...watchScreens, ...serveScreens, ...connectScreens, ...contentScreens, ...knowledgeScreens, ...accessScreens, ...platformScreens]);

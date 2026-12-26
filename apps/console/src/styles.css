@@ -61,8 +61,8 @@ thead th { color: var(--soft); font-size: .875rem; }
 tbody th { font-weight: 600; }
 .none { color: var(--soft); }
 .state { display: inline-block; border-radius: 99px; padding: 0 .6rem; border: 1px solid var(--line); white-space: nowrap; }
-.state-active, .state-applied, .state-approved, .state-normal, .state-completed, .state-done, .state-answered { color: var(--good); background: var(--good-page); border-color: var(--good); }
-.state-pending, .state-safe, .state-provisioning, .state-due, .state-high, .state-in_progress { color: var(--warn); background: var(--warn-page); border-color: var(--warn); }
+.state-active, .state-in_use, .state-given, .state-applied, .state-approved, .state-normal, .state-completed, .state-done, .state-answered { color: var(--good); background: var(--good-page); border-color: var(--good); }
+.state-pending, .state-waits_for_approval, .state-being_read, .state-expired, .state-safe, .state-provisioning, .state-due, .state-high, .state-in_progress { color: var(--warn); background: var(--warn-page); border-color: var(--warn); }
 .state-failed, .state-rejected, .state-stopped, .state-revoked, .state-suspended, .state-overdue, .state-critical, .state-disabled { color: var(--bad); background: var(--bad-page); border-color: var(--bad); }
 .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: .75rem 1.5rem; margin: .5rem 0 0; }
 .facts dt { color: var(--soft); font-size: .875rem; } .facts dd { margin: 0; overflow-wrap: anywhere; }
@@ -107,3 +107,4 @@ dialog::backdrop { background: rgb(16 24 21 / .6); }
 }
 @media (prefers-reduced-motion: no-preference) { button, .button { transition: border-color .1s; } }
 @media (forced-colors: active) { .shell > nav a[aria-current] { border: 2px solid; } }
+.passages { padding-inline-start: 1.5rem; } .passages li { margin-block-end: .75rem; overflow-wrap: anywhere; } .passages p { margin: 0 0 .25rem; white-space: pre-line; }

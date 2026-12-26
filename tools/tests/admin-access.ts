@@ -102,6 +102,7 @@ export const ACCESS: Readonly<Record<string, readonly [reach: string, clear?: st
   'POST /connect/drafts/:id/sandbox': ['AEB'],
   'POST /connect/drafts/:id/changes': ['AEB'],
   'GET /policies': ['AERU'],
+  'GET /policy-start': ['AERU'],
   'GET /policies/:version': ['AERU'],
   'POST /policies': ['AR'],
   'POST /policies/:version/changes': ['AR'],

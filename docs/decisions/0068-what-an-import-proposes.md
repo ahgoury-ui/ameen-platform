@@ -19,7 +19,7 @@ Date: 2026-12-26. Work package: WP11.
 - **Risk.** A change is never `low`; one that cancels, deletes or moves money is proposed `high`. A person may go below the proposal for a change, but not below `medium`.
 - **A read without a verified customer** is possible only when a person declares that the answer is the same for everybody, and then nothing in it may be personal.
 - **What comes through is a list of what was chosen.** Each chosen field is one value; a field that the system adds later stays out ([0067](0067-shape-of-a-result.md)).
-- **Headers, query values and fields that change the method or the address** (`X-HTTP-Method-Override`, `X-Original-URL`, `_method`) are left out by the import and refused by the gateway, also in a connection written by hand.
+- **Headers, query values and fields that change the method or the address** (`X-HTTP-Method-Override`, `X-Original-URL`, `_method`) are left out by the import and refused by the gateway, also in a connection written by hand. When this list grows, an operation of a connection in force that declares such a header goes out of use (`operation_header_refused`, and `findings` in `GET /connectors`); the other operations of that connection keep working.
 - **The words of the document go no further than its reader.** Choices of an input are offered in a chat only when each is a short plain token; otherwise the customer writes the value.
 - **A name can be any name.** `constructor` or `__proto__` as an operation or a field is renamed or left out by name; it breaks nothing.
 - **The second person sees** each place where somebody went below a proposal.

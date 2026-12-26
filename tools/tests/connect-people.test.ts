@@ -221,16 +221,30 @@ test('trials of a tenant have a limit of their own, and the rest of its console 
 
 test('a connection is given no secret but one the operator meant for this tenant, whoever approved it', async (t) => {
   const environment = { PLATFORM_KEY: 'secret-of-the-platform', 'demo-shop_KEY': 'secret-of-another', [`${NEW}_KEY`]: 'own-secret' };
-  for (const [reference, wanted] of [['env:PLATFORM_KEY', 'credential_unresolved'], ['env:demo-shop_KEY', 'credential_unresolved'], [`env:${NEW}_KEY`, undefined]] as const) {
+  for (const [reference, usable] of [['env:PLATFORM_KEY', false], ['env:demo-shop_KEY', false], ['env:NO_SUCH_KEY', false], [`env:${NEW}_KEY`, true]] as const) {
     const world = await connectWorld(t, { settings: { tenantSecretPrefixes: { env: '{tenant}_' } }, server: { environment } });
     const [admin, second] = [world.person('demo-admin'), world.person('demo-admin-2')];
     const { at, draft, version } = await prepareSystem(admin, journeys(world.systems).openapi, 'generic');
     const kept = await admin(at, { version, content: { ...contentOf(draft), connection: { ...draft.connection, credentialRef: reference } } }, 'PUT');
+    // By hand in the same way, for a connection and for a binding.
+    const byHand = await status(admin('/connectors/changes', { connector: { id: 'by-hand', kind: 'rest', displayName: 'x', region: 'local', location: `${world.systems}/deliveries`, credentialRef: reference, readOnly: true, enabled: true, settings: { operations: { a: { method: 'GET', path: '/a' } } } }, reason: 'by hand' }));
+    const binding = { actionId: 'orders.get_invoice', version: '1.0.0', source: 'tenant', target: { kind: 'rest', operation: 'a', connectorId: 'by-hand' }, argumentMapping: [], resultMapping: [], approval: { state: 'pending' }, secrets: { key: reference }, settings: {} };
+    const bound = await admin('/bindings/changes', { binding, reason: 'by hand' }).then(() => 'taken', (error: Error) => error.message);
+    assert.equal(bound.includes('this is not where the credentials of this tenant lie'), !usable, bound);
+    if (!usable) {
+      // Refused as soon as it is written, in the same words whether there is a secret or not, and nobody is asked to approve it.
+      assert.deepEqual([kept.problems, byHand], [[{ code: 'credential_not_for_tenant' }], 400], reference);
+      for (const path of ['connection', 'changes']) assert.match(await admin(`${at}/${path}`, { version: kept.version, reason: 'with a secret' }).then(() => 'taken', (error: Error) => error.message), /: 400 .*credential_not_for_tenant/, path);
+      assert.equal(await refusal(admin(`${at}/preview`, { operation: 'listDeliveries', arguments: {}, subjectId: 'cust-7', real: true })), 'connection_not_approved');
+      assert.deepEqual([world.seen.length, (await admin('/changes')).items.length], [1, 1], 'only the description was read, and only the sign-in was ever asked for');
+      continue;
+    }
+    assert.deepEqual([kept.problems, byHand], [[], 200]);
     const { change: { id } } = await admin(`${at}/connection`, { version: kept.version, reason: 'with a secret' });
     await second(`/changes/${id}/decision`, { approve: true });
     await admin(`/changes/${id}/apply`, {});
     const before = world.seen.length;
-    assert.equal(await refusal(admin(`${at}/preview`, { operation: 'listDeliveries', arguments: {}, subjectId: 'cust-7', real: true })), wanted, reference);
-    assert.equal(world.seen.length - before, wanted === undefined ? 1 : 0, `${reference}: the system hears of nothing it is not to have`);
+    assert.equal(await refusal(admin(`${at}/preview`, { operation: 'listDeliveries', arguments: {}, subjectId: 'cust-7', real: true })), undefined, reference);
+    assert.equal(world.seen.length - before, 1);
   }
 });

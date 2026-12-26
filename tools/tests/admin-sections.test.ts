@@ -157,6 +157,8 @@ test('the sections of the admin API', async (t) => {
 
   await t.test('policies: a rule set decides once two people have said so', async () => {
     const wanted = { ...RULES, version: 'two-people', rules: [{ id: 'cancel-by-two', when: { field: 'action.id', op: 'eq', value: 'orders.cancel_order' }, effect: 'confirm', confirmation: { dualControl: true } }, ...RULES.rules] };
+    const { from, start } = await ok('demo-auditor', '/policy-start');
+    assert.deepEqual([from, start.rules], ['rules_in_force', RULES.rules]);
     await ok('demo-risk', '/policies', { content: wanted });
     assert.equal((await ok('demo-auditor', '/policies/two-people')).ruleSet.version, 'two-people');
     await change('demo-risk', 'demo-admin', '/policies/two-people/changes', {});

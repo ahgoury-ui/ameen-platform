@@ -99,9 +99,13 @@ test('a word that takes requests from the pack is refused when it is common, and
     return content;
   };
   let kept = await admin(at, { version, content: saying(['account', 'invoice', 'the']) }, 'PUT');
-  assert.deepEqual(kept.problems.map(({ code, field }: any) => [code, field]), [['phrase_common', 'account'], ['phrase_common', 'invoice'], ['phrase_common', 'the']]);
-  // The words of a request the pack answers today, in more than one word: that may be meant, so it is named.
+  assert.deepEqual(kept.problems.filter(({ code }: any) => code === 'phrase_common').map(({ field }: any) => field), ['account', 'invoice', 'the']);
+  // What a rule of the pack answers stays with the pack: the phrase would never be asked.
   kept = await admin(at, { version: kept.version, content: saying(['invoice for my order', 'my deliveries']) }, 'PUT');
+  assert.deepEqual(kept.problems, [{ code: 'phrase_answered', operation: 'listDeliveries', field: 'invoice for my order (orders.get_invoice)' }]);
+  assert.deepEqual(kept.summary.moves, []);
+  // Words that only the pack's patterns take, in more than one word: that may be meant, so it is named.
+  kept = await admin(at, { version: kept.version, content: saying(['my points', 'my deliveries']) }, 'PUT');
   assert.deepEqual(kept.problems, []);
   const taken = kept.summary.moves;
   assert.ok(taken.length > 0 && taken.every(({ from, to, text }: any) => from !== to && to === 'custom.list_deliveries' && typeof text === 'string'), JSON.stringify(taken));

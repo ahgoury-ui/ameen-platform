@@ -12,6 +12,8 @@ Date: 2026-12-26. Work package: WP11.
 
 They are the same kinds of things as those made by hand, so bundles, the export, erasing, restoring and version changes needed nothing new. The tenant's own notice is added after the pack's and never replaces it.
 
+**What a request is for.** The plan also holds which packs the tenant had. If they are others when it is carried out, it is a conflict: the check for several packs was made for the old ones.
+
 **Decision: a draft is work in progress.** It is stored for the tenant with a version. It survives a reload, and anybody with `config.propose` can go on with it. No part of the platform reads it for a customer. It holds the name of a credential and never the credential. It is not in a bundle: a bundle is what is in force.
 
 **Decision: `connect.publish` is one change.**

@@ -66,7 +66,10 @@ test('every code the wizard can be given has a word, and no word is about nothin
   // Where a person decided otherwise is said in the summary alone, in words of its own.
   const codesIn = (source: string): readonly string[] => [...source.matchAll(/(?:\btell\((?:[^()']*\? )?|\bcode: |\btried\(|\? )'([a-z]+(?:_[a-z]+)+)'(?: : '([a-z]+(?:_[a-z]+)+)')?/g)].flatMap(([, one, other]) => [one, other]).filter((code): code is string => code !== undefined && !['leave_out', 'address_not_reachable'].includes(code));
   const summary = readFileSync(join(ROOT, 'packages/control-plane/src/connect/summary.ts'), 'utf8');
-  const [told, departed] = [codesIn(wizard.replace(summary, '')), codesIn(summary)];
+  // Where rules start from is a state and no problem.
+  const startingRules = readFileSync(join(ROOT, 'packages/control-plane/src/connect/starting-rules.ts'), 'utf8');
+  assert.ok(['rules_in_force', 'packs', 'nothing'].every((from) => startingRules.includes(`'${from}'`) && Object.hasOwn(en, `v.${from}`)));
+  const [told, departed] = [codesIn(wizard.replace(summary, '').replace(startingRules, '')), codesIn(summary)];
   assert.ok(departed.length > 9, String(departed.length));
   assert.deepEqual([...new Set(departed)].filter((code) => !Object.hasOwn(en, `d.${code}`)), []);
   assert.ok(told.length > 35, String(told.length));

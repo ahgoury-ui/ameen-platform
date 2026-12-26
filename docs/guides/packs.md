@@ -10,7 +10,7 @@ A pack is what an industry adds to the engine: agents, actions, routing, rules, 
 | `agents/<id>.json` | One agent: ceiling, routing patterns, sub-agents and the actions each offers |
 | `actions/<name>.json` | Actions: the kernel's `ActionDef` without its version, and the parts below |
 | `fixtures/<name>.json` | Demonstration answers by action; `cases` give another answer for given arguments |
-| `routing.json` | Rules that come before scoring, in order |
+| `routing.json` | Rules that come before scoring, in order. A rule with `"after": "rules"` is asked after all others, one with `"after": "patterns"` only when scoring finds no action ([0072](../decisions/0072-what-a-draft-may-take-over.md)) |
 | `rules.json` | A rule set for the policy module, to start a tenant from |
 | `workflows/<id>.json` | Steps: `collect`, `action`, `say`, `handoff`, `end` |
 | `connections/<id>.json` | Templates of operations, mappings and masks, for a tenant that connects its own system |
@@ -146,6 +146,8 @@ A deployment may load several versions of one pack. A tenant names a pack as `ba
 | `grounding` | `query`, `expect`, and what the answer must hold: `contains`, `excludes`, `components`, `confirmation`, `grounded` |
 | `slot_fill` | `turns`: what the customer says or fills in, and what is asked next |
 | `multi_intent` | `query` and the `steps` it must lead to |
+
+Each pack has a set `routing-arabic` of its own, in dialect too. Without a model the packs reach few of them (1 of 20, 1 of 24 and 4 of 32), and its threshold says so; the runtime then asks the customer back.
 
 `optional: true` leaves a case out of the threshold. A `baseline` in the manifest is an earlier result on the same cases; those that were altered since are listed under `changed` and not counted in it. `npm run evals` runs every set against the agent runtime, offline, and fails when a set is below its threshold or its baseline (decision 0046).
 

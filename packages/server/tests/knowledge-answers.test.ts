@@ -21,6 +21,13 @@ test('spelling, punctuation and politeness do not matter; every other word does'
   assert.equal(await ask(k, 'Can I return the blue jacket within 14 days?', 'en-GB'), 'Yes.');
 });
 
+test('a sign between two figures is a word of the question', async () => {
+  const k = kit();
+  await approve(k, 'under', { questions: ['Is an order < 100 free to send?'], text: 'No.' });
+  assert.equal(await ask(k, 'is an order < 100 free to send'), 'No.');
+  for (const other of ['Is an order > 100 free to send?', 'Is an order 100 free to send?', 'Is an order = 100 free to send?', 'Is an order ≤ 100 free to send?']) assert.equal(await ask(k, other), undefined, other);
+});
+
 test('Arabic questions meet in their spellings, and not with another meaning', async () => {
   const k = kit();
   await approve(k, 'ar', { locale: 'ar', questions: ['هل يمكنني إرجاع السترة خلال ١٤ يومًا؟'], text: 'نعم.' });

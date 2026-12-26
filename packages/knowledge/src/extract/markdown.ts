@@ -1,29 +1,41 @@
 /** Reads Markdown and plain text, a line at a time. Links and pictures give their words, and never their address. */
 import type { Collector } from './blocks.js';
 import { decodeEntities } from './entities.js';
+import { Open, RAW, readTag, skipDeclaration, skipRaw } from './tags.js';
 
-/** Without what stands between `<!--` and `-->`, and without tags. Lines stay lines. */
-function withoutMarkup(text: string, into: Collector): string {
-  let out = '';
+/** Without tags, comments and scripts, and without what a tag hides: HTML in Markdown is a part of the page like any other. Lines stay lines. */
+async function withoutMarkup(text: string, into: Collector): Promise<string> {
+  const [out, open, ends]: [string[], Open, Map<string, number>] = [[], new Open(), new Map()];
+  const write = (part: string): void => void out.push(open.hiding === 0 ? part : part.replace(/[^\n]+/g, ''));
   let at = 0;
   while (at < text.length) {
     const next = text.indexOf('<', at);
-    if (next < 0) return out + text.slice(at);
-    out += text.slice(at, next);
+    if (next < 0) break;
+    write(text.slice(at, next));
+    if (into.pace.due(next - at + 16)) await into.pace.rest();
+    const tag = readTag(text, next);
     if (text.startsWith('<!--', next)) {
-      const end = text.indexOf('-->', next + 4);
       into.hiddenParts += 1;
-      at = end < 0 ? text.length : end + 3;
-    } else if (/^<\/?[A-Za-z]/.test(text.slice(next, next + 3))) {
-      const end = text.indexOf('>', next);
-      if (end < 0) return out + text.slice(next + 1);
-      at = end + 1;
+      at = skipDeclaration(text, next);
+    } else if (!tag || tag.end < 0) {
+      // Not a tag, or one that never ends: then the rest holds no other either.
+      write(tag ? text.slice(next + 1) : '<');
+      at = tag ? text.length : next + 1;
     } else {
-      out += '<';
-      at = next + 1;
+      at = tag.end;
+      if (tag.closing) open.close(tag.name);
+      else if (RAW.has(tag.name)) {
+        into.hiddenParts += 1;
+        at = skipRaw(text, tag.name, tag.end, ends);
+      } else {
+        if (tag.hidden) into.hiddenParts += 1;
+        open.open(tag.name, tag.hidden);
+      }
+      if (into.pace.due(tag.end - next)) await into.pace.rest();
     }
   }
-  return out;
+  write(text.slice(at));
+  return out.join('');
 }
 
 const inline = (line: string): string => decodeEntities(line
@@ -39,8 +51,7 @@ function withoutEnd(title: string): string {
 
 /** Paragraphs are apart by an empty line; list items and rows of a table are blocks of their own. */
 export async function readMarkdown(text: string, into: Collector): Promise<void> {
-  // Raw HTML holding script or hidden parts is not Markdown's to carry: such a page is given as HTML.
-  const lines = withoutMarkup(text.replace(/<(script|style|template)\b[^>]{0,300}>/gi, '<!--').replace(/<\/(script|style|template)\s{0,20}>/gi, '-->'), into).split('\n');
+  const lines = (await withoutMarkup(text, into)).split('\n');
   let paragraph: string[] = [];
   const flush = (): void => {
     if (paragraph.length > 0) into.add(paragraph.join(' '));

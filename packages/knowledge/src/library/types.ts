@@ -77,6 +77,8 @@ export interface Stored {
 
 export const SOURCES = 'knowledge.sources';
 export const ANSWERS = 'knowledge.answers';
+/** Versions whose vectors are being made: written before the first of them and removed when it is settled what becomes of them, so that what a stopped node left is found. */
+export const INDEXING = 'knowledge.indexing';
 export const KNOWLEDGE_QUEUE = 'knowledge';
 export const VECTORS = 'knowledge.vectors.';
 export const PUBLIC = 'public';

@@ -6,11 +6,17 @@
 import { ErrorCodes, PlatformError, canonicalJson, type CryptoRegistry, type StoragePort, type TenantScope } from '@ameen/kernel';
 import type { Passage } from '../chunk.js';
 import { refusal } from '../common.js';
-import { SOURCES, VECTORS, blobKey, vectorId, type SourceRecord, type Stored } from './types.js';
+import { INDEXING, SOURCES, VECTORS, blobKey, vectorId, type SourceRecord, type Stored } from './types.js';
 
 export interface Content {
   readonly title: string;
   readonly passages: readonly Passage[];
+}
+
+/** A version whose vectors are made. */
+interface Indexed {
+  readonly source: string;
+  readonly version: string;
 }
 
 const TRIES = 6;
@@ -80,7 +86,14 @@ export class Shelf {
 
   /** Every collection of vectors this tenant has here: one for each model that was in use. */
   async collections(scope: TenantScope): Promise<readonly string[]> {
-    return (await this.storage.holdings.list(scope, 'vectors', { prefix: VECTORS, limit: 100 })).items;
+    const names: string[] = [];
+    let cursor: string | undefined;
+    do {
+      const page: Awaited<ReturnType<StoragePort['holdings']['list']>> = await this.storage.holdings.list(scope, 'vectors', { prefix: VECTORS, limit: 100, ...(cursor === undefined ? {} : { cursor }) });
+      names.push(...page.items);
+      cursor = page.cursor;
+    } while (cursor !== undefined);
+    return names;
   }
 
   /** Removes the vectors of a version, everywhere but in `except`. */
@@ -101,6 +114,28 @@ export class Shelf {
       // The vectors go first: the text is what says how many there are.
       await this.dropVectors(scope, source, id, passages);
       await this.storage.blobs.delete(scope, blobKey(source, id));
+    }
+  }
+
+  /** Says that vectors of a version are about to be made. */
+  async markIndexing(scope: TenantScope, { source, version }: Indexed, passages: number, at: string): Promise<void> {
+    await this.storage.documents.put(scope, INDEXING, `${source}.${version}`, { source, version, passages, at });
+  }
+
+  /** Removes every vector of a version but those its record names, and with them the note that they were being made. */
+  async settleIndexing(scope: TenantScope, { source, version }: Indexed, passages: number): Promise<void> {
+    const record = (await this.get(scope, source))?.record;
+    const embedded = record?.active?.id === version && record.embedded?.version === version ? record.embedded.collection : undefined;
+    await this.dropVectors(scope, source, version, passages, embedded);
+    await this.storage.documents.delete(scope, INDEXING, `${source}.${version}`);
+  }
+
+  /** The same for what a node left that stopped while it made vectors. */
+  async sweepIndexing(scope: TenantScope, now: number, graceMs: number): Promise<void> {
+    const { items } = await this.storage.documents.query(scope, INDEXING, { limit: 200 });
+    for (const { value } of items) {
+      const { source, version, passages, at } = value as unknown as Indexed & { readonly passages: number; readonly at: string };
+      if (Date.parse(at) + graceMs <= now) await this.settleIndexing(scope, { source, version }, passages);
     }
   }
 

@@ -83,9 +83,10 @@ test('the operator\'s settings: a misspelled setting, a secret in place of a ref
 
 test('the operator\'s settings: room for knowledge, and what nearness is worth for a model', () => {
   const read = (knowledge: unknown) => parseOperatorSettings(JSON.stringify({ knowledge }), []).knowledge;
-  assert.deepEqual(read({ limits: { maxSources: 20 }, nearness: { 'embed-small': { none: 0.3, full: 0.7 } } }), { limits: { maxSources: 20 }, nearness: { 'embed-small': { none: 0.3, full: 0.7 } } });
-  assert.deepEqual(parseOperatorSettings('{}', []).knowledge, { limits: {}, nearness: {} });
-  for (const wrong of [{ limit: {} }, { limits: { maxSource: 1 } }, { limits: { maxSources: 0 } }, { limits: { maxSources: '5' } }, { nearness: { m: { none: 0.7, full: 0.3 } } }, { nearness: { m: { none: 0.1 } } }, { nearness: { m: { none: 0.1, full: 2 } } }, { nearness: [] }]) assert.throws(() => read(wrong), /knowledge/, JSON.stringify(wrong));
+  assert.deepEqual(read({ limits: { maxSources: 20 }, nearness: { 'embed-small': { none: 0.3, full: 0.7 } } }), { outbound: [], limits: { maxSources: 20 }, nearness: { 'embed-small': { none: 0.3, full: 0.7 } } });
+  assert.deepEqual(read({ outbound: [{ origin: 'https://wiki.internal', tenants: ['demo-shop'] }] }).outbound, [{ origin: 'https://wiki.internal', tenants: ['demo-shop'] }]);
+  assert.deepEqual(parseOperatorSettings('{}', []).knowledge, { outbound: [], limits: {}, nearness: {} });
+  for (const wrong of [{ outbound: {} }, { outbound: ['https://wiki.internal'] }, { limit: {} }, { limits: { maxSource: 1 } }, { limits: { maxSources: 0 } }, { limits: { maxSources: '5' } }, { nearness: { m: { none: 0.7, full: 0.3 } } }, { nearness: { m: { none: 0.1 } } }, { nearness: { m: { none: 0.1, full: 2 } } }, { nearness: [] }]) assert.throws(() => read(wrong), /knowledge/, JSON.stringify(wrong));
 });
 
 test('work on documents has a lane of its own: a turn is taken up while every place for documents is busy, and one tenant\'s trouble stays its own', async () => {

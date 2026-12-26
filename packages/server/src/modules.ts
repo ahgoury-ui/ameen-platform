@@ -5,10 +5,10 @@
  */
 import { readFile } from 'node:fs/promises';
 import { createActionGateway, createDnsResolver, createNodeTransport, createOutbound, createPgClientFactory, createTokenExchanger, type ActionGateway, type Outbound, type Transport } from '@ameen/action-gateway';
-import { DEFAULT_LIMITS, createAgentRuntime, type AgentRuntime } from '@ameen/agent-runtime';
+import { DEFAULT_LIMITS, createAgentRuntime, type AgentRuntime, type RuntimeMode } from '@ameen/agent-runtime';
 import { createIdentity, createRecorderLines, decodeToken, type Identity, type Recorder } from '@ameen/identity';
 import {
-  bindTenantContext, cryptoRegistry, currentTenant, isoTimestamp, platformScope,
+  autonomyAllows, bindTenantContext, cryptoRegistry, currentTenant, isoTimestamp, platformScope, tryCurrentTenantContext,
   type Clock, type MacKey, type PlatformConfig, type PublicKeyRecord, type SecretRef, type SecretsPort, type SigningKey, type Tenant, type TenantScope, type TurnRequest,
 } from '@ameen/kernel';
 import { createKnowledge, type Knowledge } from '@ameen/knowledge';
@@ -159,6 +159,20 @@ export async function customerName(_scope: TenantScope, { customer, principal }:
   return typeof name === 'string' && name.trim() !== '' && name.length <= 200 ? name.trim() : undefined;
 }
 
+/**
+ * Knowledge has a way out of its own. An address the operator opened for connectors is not open to
+ * documents by that: here one person names a path and reads what it answers. No document and no
+ * question goes to a model for a tenant that is in safe mode, is stopped, or may not have one at all.
+ */
+function knowledgeOf({ settings, clock }: ModulesInput, { store, trust, models, transport }: Pick<Modules, 'store' | 'trust' | 'models'> & { readonly transport: Transport }, modeOf: (scope: TenantScope) => Promise<RuntimeMode>): Knowledge {
+  const { limits, nearness, outbound: allow } = settings.knowledge;
+  return createKnowledge({
+    storage: store.storage, model: models.model, ledger: trust.ledger, clock, crypto: cryptoRegistry, limits, nearness,
+    fetcher: createKnowledgeFetcher(createOutbound({ transport, resolver: createDnsResolver(), allow })),
+    mayCallModel: async (scope) => autonomyAllows(tryCurrentTenantContext()?.tenant.autonomyCeiling ?? 'L1', 'L1') && (await modeOf(scope).catch((): RuntimeMode => 'stopped')) === 'normal',
+  });
+}
+
 function runtimeOf(input: ModulesInput, parts: Pick<Modules, 'store' | 'trust' | 'registry' | 'gateway' | 'models' | 'knowledge' | 'mode' | 'web'>): AgentRuntime {
   const { config, clock, settings, nodeId } = input;
   const { turnTimeoutMs, modelTimeoutMs, maxToolSteps } = config.limits;
@@ -210,7 +224,8 @@ export async function createModules(input: ModulesInput): Promise<Modules> {
     const signer = await signerOf(input, secrets);
     const failures: Failures = { checkpoints: 0, damagedLedgers: 0 };
     const trust = trustOf(input, store, signer, failures);
-    const outbound = createOutbound({ transport: input.transport ?? createNodeTransport(), resolver: createDnsResolver(), allow: settings.outbound });
+    const transport = input.transport ?? createNodeTransport();
+    const outbound = createOutbound({ transport, resolver: createDnsResolver(), allow: settings.outbound });
     const identity = identityOf(input, { store, trust, secrets, outbound, peppers: await readPeppers(secrets, settings.apiKeyPeppers) });
     const policy = createPolicy({ storage, ledger: trust.ledger, identity, clock });
     if (config.environment === 'production' && settings.apiKeyPeppers.length === 0) log('warn', 'identity.api_key_peppers.none', { hint: 'apiKeyPeppers in the operator settings names the secrets mixed into the hashes of API keys' });
@@ -228,10 +243,10 @@ export async function createModules(input: ModulesInput): Promise<Modules> {
     for (const kind of gateway.changeKinds) policy.approvals.register(kind);
     input.onStage('models');
     const models = await modelsOf(input, { store, trust, identity, secrets });
-    const knowledge = createKnowledge({ storage, model: models.model, ledger: trust.ledger, clock, crypto: cryptoRegistry, fetcher: createKnowledgeFetcher(outbound), limits: settings.knowledge.limits, nearness: settings.knowledge.nearness });
+    const knowledge = knowledgeOf(input, { store, trust, models, transport }, (scope) => runtime.switches.mode(scope));
     const mode = createPlatformMode({ storage, ledger: trust.ledger, clock, log });
     const web = createWebSettings({ storage, ledger: trust.ledger, identity, clock, limits: config.limits });
-    const runtime = runtimeOf(input, { store, trust, registry, gateway, models, knowledge, mode, web });
+    const runtime: AgentRuntime = runtimeOf(input, { store, trust, registry, gateway, models, knowledge, mode, web });
     const controlPlane = createControlPlane({ storage, platform, trust, signer, identity, policy, packs, registry, overlays, gateway, models, knowledge, runtime, web, mode, credentials: secrets, sandbox: createSandbox({ packs, clock, defaultTimeoutMs, secretSchemes: config.secrets.schemes }), reservedScope, clock, crypto: cryptoRegistry, ...(config.region === undefined ? {} : { region: config.region }) });
     for (const kind of [...identity.changes.kinds, ...controlPlane.kinds]) policy.approvals.register(kind);
     const refusals = refusalsOf(trust, clock);

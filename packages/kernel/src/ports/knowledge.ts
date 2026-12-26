@@ -8,10 +8,16 @@ export interface RetrievalQuery {
   readonly topK: number;
   /** Only passages carrying at least one of these labels are returned. Empty means public passages only. */
   readonly accessLabels: readonly string[];
+  /** No model may be called for this question: passages are found by their words alone. */
+  readonly wordsOnly?: boolean;
+  /** As in `ModelRequest`: what is known to be personal in the text, for the case that it goes to a model. */
+  readonly personalValues?: readonly string[];
 }
 
 export interface RetrievedPassage {
   readonly text: string;
+  /** The headings it stands under in its document, outermost first, as `Gold card › Fees`. */
+  readonly heading?: string;
   /** 0 to 1; higher is more relevant. */
   readonly score: number;
   readonly citation: Citation;

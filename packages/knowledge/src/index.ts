@@ -4,7 +4,7 @@
  * gives, and data only through the tenant's storage. See docs/guides/knowledge.md.
  */
 import { cryptoRegistry, type AuditLedgerPort, type Clock, type CryptoRegistry, type KnowledgePort, type LeasedJob, type ModelPort, type StoragePort, type TenantScope } from '@ameen/kernel';
-import { DEFAULT_KNOWLEDGE_LIMITS, type GiveWay, type KnowledgeLimits } from './common.js';
+import { DEFAULT_KNOWLEDGE_LIMITS, type GiveWay, type KnowledgeLimits, type MayCallModel } from './common.js';
 import { Answers } from './library/answers.js';
 import { Library } from './library/library.js';
 import { Shelf } from './library/shelf.js';
@@ -27,6 +27,8 @@ export interface KnowledgeOptions {
   readonly questionTimeoutMs?: number;
   readonly embedTimeoutMs?: number;
   readonly giveWay?: GiveWay;
+  /** Asked before every call to a model, for a question and for a document. Where it says no, words alone find the passages, and vectors are made later. */
+  readonly mayCallModel?: MayCallModel;
 }
 
 export interface Knowledge extends KnowledgePort {
@@ -40,15 +42,15 @@ export interface Knowledge extends KnowledgePort {
 }
 
 export function createKnowledge(options: KnowledgeOptions): Knowledge {
-  const { storage, model, ledger, clock, crypto = cryptoRegistry, fetcher, giveWay, nearness = {}, questionTimeoutMs = 5000, embedTimeoutMs = 30_000 } = options;
+  const { storage, model, ledger, clock, crypto = cryptoRegistry, fetcher, giveWay, nearness = {}, questionTimeoutMs = 5000, embedTimeoutMs = 30_000, mayCallModel = async () => true } = options;
   for (const { none, full } of Object.values(nearness)) if (!(none >= 0 && none < full && full <= 1)) throw new RangeError('what nearness is worth goes from none to full, between 0 and 1');
   const limits = { ...DEFAULT_KNOWLEDGE_LIMITS, ...options.limits };
   const shelf = new Shelf(storage, crypto);
   const library = new Library({ storage, shelf, ledger, clock, limits, ...(giveWay ? { giveWay } : {}) });
   const answers = new Answers(storage, library);
-  const work = new KnowledgeWork({ library, model, embedTimeoutMs, ...(fetcher ? { fetcher } : {}) });
+  const work = new KnowledgeWork({ library, model, embedTimeoutMs, mayCallModel, ...(giveWay ? { giveWay } : {}), ...(fetcher ? { fetcher } : {}) });
   const search = new Search({
-    storage, shelf, model, clock, nearness, embedTimeoutMs: questionTimeoutMs, crypto: { nameOf: (value) => shelf.nameOf(value) },
+    storage, shelf, model, clock, nearness, mayCallModel, embedTimeoutMs: questionTimeoutMs, crypto: { nameOf: (value) => shelf.nameOf(value) },
     segments: new Segments(limits.maxCachedCharacters, () => clock.now(), giveWay),
     onOtherModel: async (scope, sources) => {
       for (const source of sources) await library.enqueue(scope, { task: 'embed', source });
@@ -63,7 +65,7 @@ export function createKnowledge(options: KnowledgeOptions): Knowledge {
   } satisfies Knowledge);
 }
 
-export { DEFAULT_KNOWLEDGE_LIMITS, type KnowledgeLimits } from './common.js';
+export { DEFAULT_KNOWLEDGE_LIMITS, type KnowledgeLimits, type MayCallModel } from './common.js';
 export { sentencesOf, type Passage } from './chunk.js';
 export { FORMATS, type Format } from './extract/index.js';
 export type { AnswerPayload, AnswerRecord, AnswerState, AnswerValue } from './library/answers.js';
@@ -72,5 +74,5 @@ export { checkTerms } from './library/terms.js';
 export { KNOWLEDGE_QUEUE, isExpired, type SourceRecord, type Terms, type Version } from './library/types.js';
 export { dueAt, type KnowledgeFetcher } from './library/work.js';
 export type { Nearness } from './search/rank.js';
-export { foldWord, foldedWords, isEmptyWord, termsOf } from './text/words.js';
-export { questionKey, signsAsWords } from './text/question.js';
+export { foldWord, foldedWords, termsOf } from './text/words.js';
+export { questionKey } from './text/question.js';

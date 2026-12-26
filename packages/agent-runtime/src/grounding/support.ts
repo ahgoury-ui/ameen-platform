@@ -1,12 +1,14 @@
 /**
- * The citation check: whether each sentence of an answer is supported by the very passage it
- * cites. The check of the whole answer (`verifier.ts`) sees to it that no value is invented; this
- * one sees to it that a value is not told of something else. It fails closed. A sentence is
- * supported when one sentence of its passage says every word of it in the same order, without a
- * figure, a condition or a "not" left out, added or passed over. That refuses many a true
- * rewording too; what is refused is not sent, and the passage itself is quoted instead.
+ * The citation check. What a model takes from documents is whole sentences of the passage it
+ * names, in the passage's own words: it chooses, and does not word. Only the spelling is set
+ * aside (capitals, vowel marks, the forms of digits and quotation marks), and what is sent is not
+ * the model's copy but the passage's own sentence. So no word, figure, unit or clause can be
+ * dropped, swapped or replaced on the way. Decision 0077.
+ *
+ * A sentence can also mislead by standing alone. It is sent with every sentence of its passage it
+ * belongs together with, and it belongs together with the others unless it plainly does not.
  */
-import { foldedWords, isEmptyWord, sentencesOf, signsAsWords, termsOf } from '@ameen/knowledge';
+import { sentencesOf, termsOf } from '@ameen/knowledge';
 
 /** One sentence of an answer and the passages it names, by number. */
 export interface Claim {
@@ -15,7 +17,10 @@ export interface Claim {
 }
 
 export interface Support {
-  readonly heading: string;
+  /** The title of the document, which is shown with the answer as its source. */
+  readonly title: string;
+  /** The headings the passage stands under, outermost first, as `Gold card › Fees`. */
+  readonly heading?: string;
   readonly text: string;
 }
 
@@ -24,73 +29,71 @@ export interface Unsupported {
   readonly text: string;
 }
 
-const NOT = new Set(['not', 'no', 'never', 'none', 'neither', 'nor', 'without', 'nothing', 'nobody', 'لا', 'لم', 'لن', 'ليس', 'ليست', 'ليسوا', 'غير', 'دون', 'بدون', 'بلا', 'عدم', 'الا', 'سوي']);
-/** Words that make a statement hold for more, for less, at another time or under a condition. */
-const TURNS = new Set(('only unless except if when until till before after than least most maximum minimum over under above below more less up all every each some any many few both either or must may might should can could will would from to by '
-  + 'فقط اذا لو قبل بعد حتي منذ من الي اقل اكثر كل جميع بعض اي او يجب يمكن قد عند فوق تحت خلال').split(' '));
-
-type Kind = 'word' | 'figure' | 'turn';
-interface Token {
-  readonly value: string;
-  readonly kind: Kind;
-}
-
-function tokenOf(word: string): Token | undefined {
-  const bare = word.length > 2 ? word.replace(/^[وف](?=لا$|لم$|لن$|ليس|غير$|من$|الي$|بعد$|قبل$|حتي$)/u, '') : word;
-  if (NOT.has(bare)) return { value: 'not', kind: 'turn' };
-  if (TURNS.has(bare)) return { value: bare, kind: 'turn' };
-  if (/^\p{N}/u.test(word) || /^(?:percent|minus|plus|sign[a-z]+)$/.test(word)) return { value: word, kind: 'figure' };
-  if (isEmptyWord(word)) return undefined;
-  return { value: termsOf(word)[0] ?? word, kind: 'word' };
-}
-
-const tokensOf = (text: string): Token[] => foldedWords(signsAsWords(text)).flatMap((word) => tokenOf(word) ?? []);
-
-/** Whether the tokens of a claim stand in a sentence from `start` on in their order, and nothing that matters was passed over between them. */
-function followsFrom(claim: readonly Token[], sentence: readonly Token[], start: number): boolean {
-  const own = new Set(claim.map(({ value }) => value));
-  let at = start;
-  for (const [index, wanted] of claim.entries()) {
-    while (at < sentence.length && sentence[at]?.value !== wanted.value) {
-      const passed = sentence[at] as Token;
-      // Before its first word nothing is passed over; after it, a figure, a turn or a word the claim uses elsewhere would be.
-      if (index > 0 && (passed.kind !== 'word' || own.has(passed.value))) return false;
-      at += 1;
-    }
-    if (at >= sentence.length) return false;
-    at += 1;
-  }
-  return true;
-}
-
-function says(sentence: readonly Token[], above: ReadonlySet<string>, claim: readonly Token[]): boolean {
-  const held = new Set(sentence.map(({ value }) => value));
-  // A word of the heading says what the sentence is about, and stands nowhere in it.
-  const inSentence = claim.filter(({ value, kind }) => held.has(value) || !(kind === 'word' && above.has(value)));
-  if (!inSentence.some(({ kind }) => kind !== 'turn')) return false;
-  const turns = (tokens: readonly Token[]): string => tokens.filter(({ kind }) => kind === 'turn').map(({ value }) => value).sort().join();
-  if (turns(inSentence) !== turns(sentence)) return false;
-  return sentence.some(({ value }, start) => value === inSentence[0]?.value && followsFrom(inSentence, sentence, start));
+/** Every word and sign in its place; only how it is spelled is set aside. */
+function spelled(text: string): string {
+  return text.normalize('NFKC').toLowerCase().replace(/[\u064b-\u065f\u0670\u0640]/g, '')
+    .replace(/[\u0660-\u0669]/g, (digit) => String(digit.charCodeAt(0) - 0x660)).replace(/[\u06f0-\u06f9]/g, (digit) => String(digit.charCodeAt(0) - 0x6f0))
+    .replace(/[’ʼ‘]/g, "'").replace(/[“”„«»]/g, '"').replace(/\s+/gu, ' ').trim().replace(/\s*[.!…۔]+$/u, '');
 }
 
 const plain = (text: string): string => text.split(/\s+/u).join(' ').trim();
+const sentencesIn = (text: string): string[] => sentencesOf(plain(text));
 
-function isSupported(sentence: string, { heading, text }: Support): boolean {
-  // Word for word: a quotation.
-  if (sentencesOf(plain(text)).some((own) => own === sentence)) return true;
-  const claim = tokensOf(sentence);
-  const above = new Set(tokensOf(heading).map(({ value }) => value));
-  return claim.length > 0 && sentencesOf(text).some((own) => says(tokensOf(own), above, claim));
+/** Where a sentence stands in a passage. More than one place where the passage says it more than once. */
+function placesOf(sentence: string, passage: readonly string[]): number[] {
+  const wanted = spelled(sentence);
+  return wanted === '' ? [] : passage.flatMap((own, index) => (spelled(own) === wanted ? [index] : []));
 }
 
-/** What of an answer its citations do not support. Empty: every sentence stands on a passage it names. */
+/** What of an answer its citations do not support. Empty: every sentence is one of a passage it names. */
 export function unsupportedIn(claims: readonly Claim[], passages: readonly Support[]): readonly Unsupported[] {
   return claims.flatMap(({ text, sources }): Unsupported[] => {
     if (sources.length === 0) return [{ kind: 'uncited', text }];
     const cited = sources.map((source) => passages[source]);
     if (cited.some((passage) => passage === undefined)) return [{ kind: 'unknown_source', text }];
-    const sentences = sentencesOf(plain(text));
+    const sentences = sentencesIn(text);
     if (sentences.length === 0) return [{ kind: 'unsupported', text }];
-    return sentences.filter((sentence) => !cited.some((passage) => isSupported(sentence, passage as Support))).map((sentence) => ({ kind: 'unsupported', text: sentence }));
+    return sentences.filter((sentence) => !cited.some((passage) => placesOf(sentence, sentencesIn((passage as Support).text)).length > 0)).map((sentence) => ({ kind: 'unsupported', text: sentence }));
+  });
+}
+
+/** Whether a sentence is English, the one language in which it can be told here that nothing in it points elsewhere. In Arabic a pronoun is part of a word. */
+const ENGLISH = /(?<![\p{L}\p{N}])(?:the|is|are|of|and|for|with|be|to|costs?)(?![\p{L}\p{N}])/iu;
+/** Words that point to another sentence, or limit what one says. */
+const LEANS = new Set(('it its they them their theirs this these that those he him his she her hers there here then thus therefore hence so such same other others another both either neither each former latter above below also too otherwise instead '
+  + 'however but yet though although except excluding unless only not no never nor none without if when while until till after before once afterwards because one ones else even still rather additionally furthermore moreover which who whose').split(' '));
+/** A sentence with fewer words of its own than this says too little to stand alone: "Fridays: closed." */
+const ENOUGH_WORDS = 3;
+
+/** Whether a sentence can be left out, or stand, without the one before it. In doubt it cannot. */
+function standsAlone(sentence: string): boolean {
+  if (!ENGLISH.test(sentence) || /[|:;]/.test(sentence) || termsOf(sentence).length < ENOUGH_WORDS) return false;
+  return !(sentence.toLowerCase().match(/\p{L}+/gu) ?? []).some((word) => LEANS.has(word));
+}
+
+/** The chosen sentences with all they belong together with, in the order of the passage. */
+function together(chosen: readonly number[], sentences: readonly string[]): number[] {
+  const alone = sentences.map(standsAlone);
+  const terms = sentences.map((sentence) => new Set(termsOf(sentence)));
+  const linked = (a: number, b: number): boolean => (b === a + 1 && !(alone[a] && alone[b])) || [...(terms[a] as Set<string>)].some((term) => terms[b]?.has(term));
+  const kept = new Set(chosen);
+  for (const at of kept) for (let other = 0; other < sentences.length; other += 1) if (other !== at && linked(Math.min(at, other), Math.max(at, other))) kept.add(other);
+  return [...kept].sort((a, b) => a - b);
+}
+
+/** A text of a passage under the headings that say what it is about, where it does not say so itself. The title of its document is shown with it in any case. */
+export function headed({ title, heading = '' }: Support, text: string): string {
+  const said = new Set(termsOf(text));
+  const path = heading.split(' › ').filter((part) => part.trim() !== '' && spelled(part) !== spelled(title));
+  return path.some((part) => termsOf(part).some((term) => !said.has(term))) ? `${path.join(' › ')}: ${text}` : text;
+}
+
+/** What is sent for claims that are supported: for each passage they name, its own sentences. */
+export function quotationsOf(claims: readonly Claim[], passages: readonly Support[]): readonly Claim[] {
+  return [...new Set(claims.flatMap(({ sources }) => sources))].flatMap((source) => {
+    const passage = passages[source] as Support;
+    const sentences = sentencesIn(passage.text);
+    const chosen = claims.filter(({ sources }) => sources.includes(source)).flatMap(({ text }) => sentencesIn(text)).flatMap((sentence) => placesOf(sentence, sentences));
+    return chosen.length === 0 ? [] : [{ text: headed(passage, together(chosen, sentences).map((at) => sentences[at]).join(' ')), sources: [source] }];
   });
 }

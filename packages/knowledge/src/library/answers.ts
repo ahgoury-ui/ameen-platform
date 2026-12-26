@@ -39,6 +39,8 @@ export type AnswerState = 'given' | 'expired' | 'source_gone';
 
 const MAX_QUESTIONS = 20;
 const MAX_ANSWER = 2000;
+/** A time at which nothing has run out yet. */
+const WHENEVER = 0;
 
 const paragraphs = (text: string): string => clean(text).text.split('\n').map(oneLine).filter((line) => line !== '').join('\n');
 const languageOf = (locale: Locale): string => (locale.split('-')[0] as string).toLowerCase();
@@ -63,8 +65,14 @@ export class Answers {
   constructor(private readonly storage: StoragePort, private readonly library: Library) {}
 
   async all(scope: TenantScope): Promise<readonly { readonly record: AnswerRecord; readonly revision: number }[]> {
-    const { items } = await this.storage.documents.query(scope, ANSWERS, { limit: this.library.parts.limits.maxAnswers });
-    return items.map(({ value, version }) => ({ record: value as unknown as AnswerRecord, revision: version }));
+    const found: { readonly record: AnswerRecord; readonly revision: number }[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await this.storage.documents.query(scope, ANSWERS, { limit: 500, ...(cursor === undefined ? {} : { cursor }) });
+      found.push(...page.items.map(({ value, version }) => ({ record: value as unknown as AnswerRecord, revision: version })));
+      cursor = page.cursor;
+    } while (cursor !== undefined);
+    return found;
   }
 
   /** Whether each source is in use in that version now. */
@@ -97,9 +105,9 @@ export class Answers {
   }
 
   /** What is put to a second person. `sources` are names; their versions are those in use now. */
-  async proposal(scope: TenantScope, id: string, input: { readonly locale: unknown; readonly questions: unknown; readonly text: unknown; readonly labels: unknown; readonly expiresAt: unknown; readonly sources: readonly string[] }): Promise<AnswerPayload> {
+  async proposal(scope: TenantScope, id: string, input: { readonly locale: unknown; readonly questions: unknown; readonly text: unknown; readonly labels: unknown; readonly expiresAt: unknown; readonly sources: readonly string[] }, at = this.library.parts.clock.now()): Promise<AnswerPayload> {
     checkId(id);
-    const using = inUse(await this.library.parts.shelf.all(scope), this.library.parts.clock.now());
+    const using = inUse(await this.library.parts.shelf.all(scope), at);
     const sources = [...new Set(input.sources)].map((name) => {
       const version = using.find(({ record }) => record.id === name)?.version;
       if (!version) throw refusal('source_not_in_use', 'an answer rests on sources that are in use');
@@ -107,12 +115,12 @@ export class Answers {
     });
     const value = checkAnswer({ ...input, sources });
     const payload = { answer: id, value, replaces: (await this.all(scope)).find(({ record }) => record.id === id)?.revision ?? 0 };
-    await this.assertUsable(scope, payload);
+    await this.assertUsable(scope, payload, at);
     return payload;
   }
 
-  async assertUsable(scope: TenantScope, { answer, value, replaces }: AnswerPayload): Promise<void> {
-    const { clock, limits, shelf } = this.library.parts;
+  async assertUsable(scope: TenantScope, { answer, value, replaces }: AnswerPayload, at = this.library.parts.clock.now()): Promise<void> {
+    const { limits, shelf } = this.library.parts;
     checkId(answer);
     checkAnswer(value);
     const all = await this.all(scope);
@@ -120,8 +128,8 @@ export class Answers {
     if (replaces === 0 && all.length >= limits.maxAnswers) throw refusal('quota_answers', `a tenant has up to ${limits.maxAnswers} approved answers`);
     const size = (one: AnswerValue): number => canonicalJson(asJson(one)).length;
     if (all.reduce((sum, { record }) => sum + (record.id === answer ? 0 : size(record)), size(value)) > limits.maxAnswerCharacters) throw refusal('quota_answers', `the approved answers of a tenant hold up to ${limits.maxAnswerCharacters} characters together`);
-    if (isExpired(value.expiresAt, clock.now())) throw refusal('expired', 'the expiry has passed already');
-    const using = inUse(await shelf.all(scope), clock.now());
+    if (isExpired(value.expiresAt, at)) throw refusal('expired', 'the expiry has passed already');
+    const using = inUse(await shelf.all(scope), at);
     if (!this.#stands(value, using)) throw refusal('source_not_in_use', 'a source of this answer is not in use in that version', ErrorCodes.CONFLICT);
     for (const { id } of value.sources) {
       const labels = using.find(({ record }) => record.id === id)?.version.terms.labels ?? [];
@@ -133,8 +141,8 @@ export class Answers {
     if (taken) throw refusal('question_taken', 'another approved answer is given for one of these questions');
   }
 
-  async use(scope: TenantScope, payload: AnswerPayload, by: ActorRef): Promise<void> {
-    await this.assertUsable(scope, payload);
+  async use(scope: TenantScope, payload: AnswerPayload, by: ActorRef, at?: number): Promise<void> {
+    await this.assertUsable(scope, payload, at);
     const { answer, value, replaces } = payload;
     await this.storage.documents.put(scope, ANSWERS, answer, asJson({ id: answer, ...value, approvedAt: this.library.now() }) as JsonObject, { ifVersion: replaces });
     await this.library.note(scope, 'answer.used', by, answer, { locale: value.locale, digest: this.library.parts.shelf.nameOf(value) });
@@ -147,8 +155,9 @@ export class Answers {
 
   /** Answers as a bundle carries them: their sources by name, because versions are made where they are used. */
   async exported(scope: TenantScope): Promise<readonly JsonObject[]> {
-    const states = await this.states(scope);
-    return (await this.all(scope)).filter(({ record }) => states.get(record.id) !== 'source_gone').map(({ record: { id, approvedAt: _approvedAt, sources, ...value } }) => asJson({ id, ...value, sources: sources.map((source) => source.id) }));
+    // One that has run out, or whose source has, is still what two people approved.
+    const using = inUse(await this.library.parts.shelf.all(scope), WHENEVER);
+    return (await this.all(scope)).filter(({ record }) => this.#stands(record, using)).map(({ record: { id, approvedAt: _approvedAt, sources, ...value } }) => asJson({ id, ...value, sources: sources.map((source) => source.id) }));
   }
 
   checkExport(item: unknown): { readonly id: string; readonly value: Omit<AnswerValue, 'sources'>; readonly sources: readonly string[] } {
@@ -158,9 +167,9 @@ export class Answers {
     return { id: checkId(id), value, sources: sources.map(checkId) };
   }
 
+  /** Puts an answer of a bundle in the place of the one that is there, also where it has run out since: then none is given, and not another than the bundle holds. */
   async restore(scope: TenantScope, item: unknown, by: ActorRef): Promise<void> {
     const { id, value, sources } = this.checkExport(item);
-    if (isExpired(value.expiresAt, this.library.parts.clock.now())) return;
-    await this.use(scope, await this.proposal(scope, id, { ...value, sources }), by);
+    await this.use(scope, await this.proposal(scope, id, { ...value, sources }, WHENEVER), by, WHENEVER);
   }
 }

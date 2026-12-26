@@ -8,6 +8,7 @@ import { type Citation, type Clock, type ModelPort, type RetrievalQuery, type Re
 import type { Shelf } from '../library/shelf.js';
 import { VECTORS, audienceOf, isExpired, maySee, type SourceRecord, type Version } from '../library/types.js';
 import { termsOfQuestion } from '../text/words.js';
+import type { MayCallModel } from '../common.js';
 import { byWords, together, type Nearness, type Seen } from './rank.js';
 import type { Segments } from './segment.js';
 
@@ -21,6 +22,8 @@ export interface SearchParts {
   /** What nearness is worth, by the name of the embedding model. */
   readonly nearness: Readonly<Record<string, Nearness>>;
   readonly embedTimeoutMs: number;
+  /** Whether a model may be called for this tenant at this moment. */
+  readonly mayCallModel: MayCallModel;
   /** A source in use whose vectors are of another model than questions get now. */
   readonly onOtherModel: (scope: TenantScope, sources: readonly string[]) => Promise<void>;
 }
@@ -63,23 +66,24 @@ export class Search {
       // A version whose text was removed this moment is one that was replaced or withdrawn.
       if (segment) seen.push({ key: keyOf(record.id, version.id), segment });
     }
-    const { near, model } = await this.#byMeaning(scope, text, visible, most);
+    const { near, model } = await this.#byMeaning(scope, { ...query, text }, visible, most);
     const byKey = new Map(visible.map((one) => [keyOf(one.record.id, one.version.id), one]));
     const contents = new Map(seen.map(({ key, segment }) => [key, segment.content]));
     return together(byWords(terms, seen), near, model === undefined ? undefined : nearness[model], most).flatMap(({ key, passage, score }) => {
       const [one, content] = [byKey.get(key), contents.get(key)];
       const found = content?.passages[passage];
-      return one && found ? [{ text: found.text, score: Math.min(1, score), citation: citationOf(one, passage, found.text) }] : [];
+      return one && found ? [{ text: found.text, ...(found.heading === '' ? {} : { heading: found.heading }), score: Math.min(1, score), citation: citationOf(one, passage, found.text) }] : [];
     });
   }
 
   /** Nearness by passage. The question goes to a model only when there is something to compare it with; when that is refused or fails, words alone decide. */
-  async #byMeaning(scope: TenantScope, text: string, visible: readonly InUse[], most: number): Promise<{ readonly near: ReadonlyMap<string, number>; readonly model?: string }> {
+  async #byMeaning(scope: TenantScope, { text, wordsOnly = false, personalValues = [] }: RetrievalQuery, visible: readonly InUse[], most: number): Promise<{ readonly near: ReadonlyMap<string, number>; readonly model?: string }> {
     const near = new Map<string, number>();
     const embedded = visible.filter(({ record, version }) => record.embedded?.version === version.id);
-    if (embedded.length === 0) return { near };
+    if (embedded.length === 0 || wordsOnly) return { near };
     try {
-      const { vectors: [vector], route } = await this.parts.model.embed(scope, { texts: [text], timeoutMs: this.parts.embedTimeoutMs });
+      if (!(await this.parts.mayCallModel(scope))) return { near };
+      const { vectors: [vector], route } = await this.parts.model.embed(scope, { texts: [text], personalValues, timeoutMs: this.parts.embedTimeoutMs });
       if (!vector) return { near };
       const collection = collectionOf(this.parts.crypto.nameOf, route.modelRef, vector.length);
       const other = embedded.filter(({ record }) => record.embedded?.collection !== collection);

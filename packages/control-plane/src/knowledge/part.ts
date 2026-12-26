@@ -35,7 +35,7 @@ export const knowledgePart: PartOf = (deps) => {
       // An answer rests on a version of a source: where that was replaced, it is approved again with the bundle.
       const states = await answers.states(scope);
       for (const id of states.keys()) if (!want.answers.some((answer) => idOf(answer) === id)) await answers.withdraw(scope, id, { by: actor, reason: REASON });
-      for (const answer of want.answers) if (!known(answer, have.answers) || states.get(idOf(answer)) !== 'given') await answers.restore(scope, answer, actor);
+      for (const answer of want.answers) if (!known(answer, have.answers) || !['given', 'expired'].includes(states.get(idOf(answer)) ?? '')) await answers.restore(scope, answer, actor);
     },
   };
 };

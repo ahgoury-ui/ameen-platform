@@ -24,12 +24,12 @@ export const STORES = new Map<string, () => Promise<Opened>>([
   ['sqlite', sqlite],
 ]);
 
-export function everyStore(name: string, body: (storage: StoragePort) => Promise<void>): void {
+export function everyStore(name: string, body: (storage: StoragePort, platform: StoreAdapter['platform']) => Promise<void>): void {
   for (const [kind, open] of STORES) {
     test(`${name} (${kind})`, async () => {
       const { store, done } = await open();
       try {
-        await body(store.storage);
+        await body(store.storage, store.platform);
       } finally {
         await done();
       }

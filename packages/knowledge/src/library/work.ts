@@ -4,8 +4,7 @@
  * removes what nothing names any more. Whatever fails here leaves answers as they are.
  */
 import { isPlatformError, type ActorRef, type LeasedJob, type ModelPort, type TenantScope } from '@ameen/kernel';
-import type { GiveWay } from '../common.js';
-import { refusal } from '../common.js';
+import { refusal, type GiveWay, type MayCallModel } from '../common.js';
 import { decodeBytes } from '../extract/decode.js';
 import { formatOfType } from '../extract/index.js';
 import { collectionOf } from '../search/search.js';
@@ -23,6 +22,7 @@ export interface WorkParts {
   readonly model: Pick<ModelPort, 'embed'>;
   readonly fetcher?: KnowledgeFetcher;
   readonly embedTimeoutMs: number;
+  readonly mayCallModel: MayCallModel;
   readonly giveWay?: GiveWay;
 }
 
@@ -134,20 +134,25 @@ export class KnowledgeWork {
     const record = (await shelf.get(scope, id))?.record;
     const version = record?.active;
     if (!record || !version || record.state !== 'active') return;
+    // In safe mode and when stopped no document goes to a model. The caretaker asks again when that is over.
+    if (!(await this.parts.mayCallModel(scope))) return;
     const content = await shelf.read(scope, id, version.id);
     if (!content) return;
+    const mark = { source: id, version: version.id };
+    await shelf.markIndexing(scope, mark, version.passages, library.now());
     let embedded: Embedded;
     try {
       embedded = await this.#vectors(scope, id, version, content.passages.map(({ heading, text }) => `${content.title}${heading === '' ? '' : ` › ${heading}`}\n${text}`));
     } catch (error) {
       const reason = reasonOf(error);
       await shelf.change(scope, id, (now) => (now.active?.id === version.id ? { ...now, embedding: { at: library.now(), reason } } : undefined));
+      // What was made so far belongs to nothing. A complete set of another model, if there is one, is still searched.
+      await shelf.settleIndexing(scope, mark, version.passages);
       return;
     }
-    const after = await shelf.change(scope, id, (now) => (now.active?.id === version.id ? { ...now, embedded, embedding: null } : undefined));
-    // Withdrawn or replaced meanwhile: its vectors must not stay behind.
-    if (after.active?.id !== version.id) await shelf.dropVectors(scope, id, version.id, version.passages);
-    else await shelf.dropVectors(scope, id, version.id, version.passages, embedded.collection);
+    await shelf.change(scope, id, (now) => (now.active?.id === version.id ? { ...now, embedded, embedding: null } : undefined));
+    // Withdrawn or replaced meanwhile, or made before by another model: only what the record names stays.
+    await shelf.settleIndexing(scope, mark, version.passages);
   }
 
   async #vectors(scope: TenantScope, id: string, version: Version, texts: readonly string[]): Promise<Embedded> {
@@ -175,11 +180,13 @@ export class KnowledgeWork {
     if (records.length === 0) return;
     const due = records.flatMap((record) => ((at) => (at !== undefined && at <= now && !isExpired((record.wanted?.terms ?? record.active?.terms)?.expiresAt ?? null, now) ? [{ id: record.id, at }] : []))(dueAt(record)));
     for (const { id } of due.sort((a, b) => a.at - b.at).slice(0, DUE_AT_ONCE)) await library.enqueue(scope, { task: 'fetch', source: id });
-    for (const { id, state, active, embedded, embedding } of records) {
+    const mayEmbed = await this.parts.mayCallModel(scope);
+    for (const { id, state, active, embedded, embedding } of mayEmbed ? records : []) {
       if (state !== 'active' || !active || embedded?.version === active.id || (embedding && Date.parse(embedding.at) + HOUR > now)) continue;
       await library.enqueue(scope, { task: 'embed', source: id });
     }
     await shelf.sweep(scope, now, GRACE_MS);
+    await shelf.sweepIndexing(scope, now, GRACE_MS);
     for (const { id, state, changedAt } of records) {
       if (state !== 'withdrawn' || Date.parse(changedAt) + KEEP_WITHDRAWN_MS > now) continue;
       const found = await shelf.get(scope, id);

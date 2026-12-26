@@ -21,6 +21,14 @@ const HIDDEN = {
   'no display': '<p style="display : none">SECRET</p>', 'an important rule': "<p style='color:red;DISPLAY:NONE !important'>SECRET</p>", 'a rule with entities': '<p style="display&#58;none">SECRET</p>', 'a rule with a comment': '<p style="display:/**/none">SECRET</p>',
   'no visibility': '<p style="visibility:hidden">SECRET</p>', 'no opacity': '<p style="opacity:0">SECRET</p>', 'no size': '<p style="font-size:0px">SECRET</p>', 'off the screen': '<p style="position:absolute;left:-9999px">SECRET</p>', 'indented away': '<p style="text-indent:-5000px">SECRET</p>',
   'a deep child': '<div style="display:none"><ul><li><b>SECRET</b></li></ul></div>', 'an attribute': '<p title="SECRET" data-x="SECRET">seen</p>', 'a picture': '<svg><text>SECRET</text></svg>', 'a frame': '<iframe>SECRET</iframe>', 'a link that runs': '<a href="javascript:SECRET">seen</a>', 'a link that carries': '<a href="data:text/html,SECRET">seen</a>',
+  'very long attributes': `<div data-a="${'x'.repeat(20_100)}" hidden>SECRET</div>`, 'space before an equals sign': `<div style${' '.repeat(30)}="display:none">SECRET</div>`, 'space behind an equals sign, and an end within quotes': `<span title=${' '.repeat(30)}">" hidden>SECRET</span>`, 'an attribute behind a slash': '<div/x/hidden>SECRET</div>', 'attributes without space': '<div title="a"hidden>SECRET</div>', 'a second style': '<div style="display:none" style="">SECRET</div>',
+  'an escape in a style': '<div style="display:n\\6fne">SECRET</div>', 'an escape in a name': '<div style="d\\isplay:none">SECRET</div>', 'a style of great length': `<div style="${'a:b;'.repeat(2000)}display:none">SECRET</div>`, 'a value from elsewhere': '<div style="display:block;opacity:var(--x)">SECRET</div>',
+  'the end of another element': '<p>seen</p><span><div hidden>first</span>SECRET</div>', 'the end of a paragraph around it': '<p><div hidden>a</p>SECRET</div>', 'the end of a table that is not open there': '<div hidden><table></div>SECRET</table></div>', 'an element that comes back': '<p><b hidden>x</p><p>SECRET</b></p>', 'one that comes back behind another': '<span><b hidden>x</span>SECRET</b>',
+  'a script in a script': '<script><!--<script></script>SECRET</script>', 'a script in a comment that ended': '<script><!-- <script> --></script><div hidden>SECRET</div>', 'a tag that never ends': 'seen <a title="SECRET',
+  'no colour': '<div style="color:transparent">SECRET</div>', 'hardly any colour': '<div style="color:rgba(0,0,0,.05)">SECRET</div>', 'white on white': '<div style="color:#fff">SECRET</div>', 'the colour of its ground': '<div style="background-color:#112233;color:rgb(17, 34, 51)">SECRET</div>', 'an old colour': '<font color="FFFFFF">SECRET</font>', 'a colour written in an uncommon way': '<div style="color:hsl(0 0% 100%)">SECRET</div>',
+  'one pixel high': '<div style="font-size:1px">SECRET</div>', 'the short form of a font': '<div style="font:0/0 a">SECRET</div>', 'a hundredth of it': '<div style="opacity:.01">SECRET</div>', 'a little to the left': '<div style="position:absolute;left:-99em">SECRET</div>', 'a screen to the right': '<div style="position:fixed;left:100vw">SECRET</div>',
+  'cut away': '<div style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(1px,1px,1px,1px)">SECRET</div>', 'cut to a shape': '<div style="clip-path:circle(0)">SECRET</div>', 'content that is not shown': '<div style="content-visibility:hidden">SECRET</div>', 'made small': '<div style="transform:scale(0.01)">SECRET</div>', 'moved by a transformation': '<div style="transform:translateX(-200%)">SECRET</div>', 'behind the page': '<div style="position:absolute;z-index:-1">SECRET</div>', 'a filter': '<div style="filter:opacity(0)">SECRET</div>', 'no lines': '<div style="line-height:0">SECRET</div>',
+  'a name for screen readers': '<span class="a sr-only">SECRET</span>', 'a part that opens later': '<div popover>SECRET</div>',
   'menus': '<nav>SECRET</nav>', 'a comment that never ends': 'x<!-- SECRET', 'a declaration': '<?php SECRET ?>',
 };
 for (const [what, html] of Object.entries(HIDDEN)) {
@@ -102,4 +110,25 @@ test('a passage is no longer than what is quoted, ends with a sentence and knows
   assert.ok(passages.some(({ heading, text }) => heading === 'A › C' && text === 'Short one. Short two'));
   assert.deepEqual(sentencesOf('It costs 1.5 a day, e.g. on Monday. Is it so? نعم؟ لا.'), ['It costs 1.5 a day, e.g. on Monday.', 'Is it so?', 'نعم؟', 'لا.']);
   assert.throws(() => passagesOf(Array.from({ length: 30 }, () => ({ text: 'x'.repeat(500) })), 10), reasonIs('too_many_passages'));
+});
+
+test('hidden parts are counted, in a page and in Markdown, so that an approver is told', async () => {
+  for (const [text, format, parts] of [
+    ['<p>seen</p><div data-a="x" style="opacity:.01">SECRET</div><i hidden>SECRET</i>', 'html', 2], ['seen <a title="SECRET', 'html', 1],
+    ['seen\n\n<div hidden>\n\nSECRET\n\n</div>\n\nseen too', 'markdown', 1], ['seen <span style="color:transparent">SECRET</span> seen', 'markdown', 1], ['seen\n\n<style>\nSECRET\n</style>\n<script>\nSECRET</script>', 'markdown', 2], ['seen <!-- SECRET --> seen', 'markdown', 1],
+  ] as const) {
+    const { blocks, hiddenParts } = await read(text, format);
+    assert.deepEqual([hiddenParts, JSON.stringify(blocks).includes('SECRET'), JSON.stringify(blocks).includes('seen')], [parts, false, true], text);
+  }
+  assert.equal(await textOf('seen\n\n<div hidden>\n\nSECRET\n\n</div>\n\nseen too', 'markdown'), 'seen\nseen too', 'what follows is there');
+});
+
+test('what an ordinary page does with styles hides nothing', async () => {
+  for (const style of ['margin:0 auto', 'position:absolute;top:50%;left:50%;transform:translate(-50%,-50%)', 'font:italic 700 14px/1.4 Arial, sans-serif', 'font-size:90%', 'font-size:0.875rem', 'color:#333', 'color:rgb(20 20 20 / 90%)', 'color:white;background:#003366', 'color:inherit', 'opacity:.9', 'width:100%;max-width:640px', 'margin-left:-15px', 'letter-spacing:.02em', 'line-height:1.5', 'display:flex', 'text-indent:1em', 'transform:none', 'z-index:10', 'height:auto']) {
+    const { blocks, hiddenParts } = await read(`<div style="${style}">seen</div>`, 'html');
+    assert.deepEqual([blocks.map(({ text }) => text), hiddenParts], [['seen'], 0], style);
+  }
+  // A visitor opens these by a click: their text is part of the page.
+  assert.equal(await textOf('<details><summary>How?</summary>So.</details>', 'html'), 'How?\nSo.');
+  assert.equal(await textOf('<p>one <b>two</p><p>three</b> four</p><div><span>five</div>six', 'html'), 'one two\nthree four\nfive\nsix');
 });

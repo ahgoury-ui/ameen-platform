@@ -10,7 +10,7 @@ import { platformScope, tenantScope, withTenant } from '@ameen/kernel';
 /** @typedef {{ id: string, locale: string, questions: string[], text: string }} Answer */
 
 /** @type {readonly Document[]} */
-const CLINIC = [
+export const CLINIC = [
   { id: 'before-a-test', title: 'Before a blood test', locale: 'en', text: '# Before a blood test\n\nDo not eat for ten hours before the test. Water is allowed.\n\nBring your referral letter. Results are ready after two working days.' },
   { id: 'visitors', title: 'Visitors', locale: 'en', text: '# Visitors\n\nVisitors are welcome from 16:00 to 20:00. No more than two visitors may be in a room.\n\nThe cafe on the ground floor is open until 19:00.' },
   { id: 'before-a-test-ar', title: 'قبل تحليل الدم', locale: 'ar', text: '# قبل تحليل الدم\n\nلا تأكل قبل التحليل بعشر ساعات، ويسمح بشرب الماء.\n\nأحضر خطاب الإحالة. تظهر النتائج بعد يومي عمل.' },

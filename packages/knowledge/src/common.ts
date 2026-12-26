@@ -1,5 +1,5 @@
 /** What the parts of this module share: limits, errors, and a way to let other work run. */
-import { ErrorCodes, PlatformError, type ErrorCode } from '@ameen/kernel';
+import { ErrorCodes, PlatformError, type ErrorCode, type TenantScope } from '@ameen/kernel';
 
 export interface KnowledgeLimits {
   /** Characters of one document as it is given: a page with its markup, a file. */
@@ -35,6 +35,9 @@ export type Reason =
 export function refusal(reason: Reason, detail: string, code: ErrorCode = ErrorCodes.VALIDATION_FAILED): PlatformError {
   return new PlatformError(code, `knowledge: ${detail}`, { details: { reason, detail } });
 }
+
+/** Whether a model may be called for a tenant now: not in safe mode, not when stopped. Asked before every call, whoever caused it. */
+export type MayCallModel = (scope: TenantScope) => Promise<boolean>;
 
 /** Lets everything else that waits in this process run first. */
 export type GiveWay = () => Promise<void>;

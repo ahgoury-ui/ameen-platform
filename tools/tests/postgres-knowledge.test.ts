@@ -17,5 +17,5 @@ await withPostgres('PostgreSQL: the knowledge of a tenant', async () => {
     await opener.closeAll();
     for (const database of databases) await database.drop();
   });
-  for (const file of ['search', 'life']) await import(`../../packages/server/tests/knowledge-${file}.test.js`);
+  for (const file of ['search', 'life', 'races']) await import(`../../packages/server/tests/knowledge-${file}.test.js`);
 });

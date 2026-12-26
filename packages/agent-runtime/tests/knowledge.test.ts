@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { KnowledgePort, ModelRequest, RetrievalQuery } from '@ameen/kernel';
 import { asksAboutOwn, isQuestion } from '../src/index.js';
-import { audits, harness } from './harness.js';
+import { audits, harness, type HarnessOptions } from './harness.js';
 
 const passage = (id: string, text: string, score = 0.9) => ({ text, score, citation: { id: `knowledge:${id}:v1:0`, kind: 'knowledge' as const, sourceId: id, title: `About ${id}` } });
 const FOUND = [passage('vouchers', 'Gift vouchers are sold at the desk for 50 AED. They are valid for 12 months.'), passage('desk', 'The desk is on the ground floor.', 0.6), passage('cafe', 'The cafe sells tea.', 0.3)];
@@ -21,19 +21,20 @@ test('without a model the best passage is quoted and it alone is cited', async (
   assert.deepEqual(response.citations.map(({ sourceId }) => sourceId), ['vouchers']);
 });
 
-test('a model may say it shorter, with the source of each sentence', async () => {
-  const h = harness({ model: says({ text: 'Gift vouchers are sold for 50 AED.', passage: 1 }, { text: 'The desk is on the ground floor.', passage: 2 }), runtime: { wording: 'model', knowledge: base().port } });
+test('a model may choose among the sentences, and the documents\' own text is sent, with its sources', async () => {
+  const h = harness({ model: says({ text: 'the desk is on the ground floor', passage: 2 }, { text: 'Gift vouchers are sold at the desk for 50 AED.', passage: 1 }), runtime: { wording: 'model', knowledge: base().port } });
   const { response } = await h.tell(QUESTION);
-  assert.equal(response.text, 'Gift vouchers are sold for 50 AED. The desk is on the ground floor.');
-  assert.deepEqual(response.citations.map(({ sourceId }) => sourceId), ['vouchers', 'desk']);
+  assert.equal(response.text, `The desk is on the ground floor. ${FOUND[0]?.text}`);
+  assert.deepEqual(response.citations.map(({ sourceId }) => sourceId), ['desk', 'vouchers']);
   assert.equal(h.modelCalls.some((call) => JSON.stringify(call.messages).includes('sells tea')), false, 'a passage that does not fit is given to nobody');
 });
 
 const BENT: Readonly<Record<string, readonly [{ text: string; passage: number }[], string]>> = {
-  'an uncited claim': [[{ text: 'Gift vouchers are sold for 50 AED.', passage: 1 }, { text: 'They are valid for 12 months.', passage: undefined as never }], 'uncited'],
-  'a source that was not found': [[{ text: 'Gift vouchers are sold for 50 AED.', passage: 9 }], 'unknown_source'],
+  'an uncited claim': [[{ text: 'Gift vouchers are sold at the desk for 50 AED.', passage: 1 }, { text: 'They are valid for 12 months.', passage: undefined as never }], 'uncited'],
+  'a source that was not found': [[{ text: 'Gift vouchers are sold at the desk for 50 AED.', passage: 9 }], 'unknown_source'],
   'the passage below the threshold': [[{ text: 'The cafe sells tea.', passage: 3 }], 'unknown_source'],
-  'the wrong source': [[{ text: 'Gift vouchers are sold for 50 AED.', passage: 2 }], 'unsupported'],
+  'the wrong source': [[{ text: 'Gift vouchers are sold at the desk for 50 AED.', passage: 2 }], 'unsupported'],
+  'a sentence with a part left out': [[{ text: 'Gift vouchers are sold for 50 AED.', passage: 1 }], 'unsupported'],
   'another figure': [[{ text: 'They are valid for 50 months.', passage: 1 }], 'unsupported'],
   'a negation': [[{ text: 'Gift vouchers are not sold at the desk for 50 AED.', passage: 1 }], 'unsupported'],
 };
@@ -84,4 +85,50 @@ test('a question goes to the documents before it is asked which action is meant;
   assert.match(await told('cancel or note a parcel'), /Which order/);
   for (const text of ['How long is it valid?', 'opening hours?', 'can I pay', 'كم السعر', 'السعر؟']) assert.ok(isQuestion(text), text);
   for (const text of ['cancel my order', 'whatever you say', 'منتج جديد', 'home finance']) assert.ok(!isQuestion(text), text);
+});
+
+test('the heading that says what a passage is about is told with it', async () => {
+  const silver = { ...passage('cards', 'The fee is 5 dinars a year for gift vouchers.'), heading: 'Cards › Silver card' };
+  const { response } = await harness({ runtime: { knowledge: base([silver]).port } }).tell(QUESTION);
+  assert.equal(response.text, 'Cards › Silver card: The fee is 5 dinars a year for gift vouchers.');
+});
+
+test('a question goes to no model where none may be called: not to be compared by its meaning either', async () => {
+  const asked = async (options: HarnessOptions, request = {}): Promise<RetrievalQuery> => {
+    const { port, asked: seen } = base();
+    await harness({ model: says(), ...options, runtime: { knowledge: port, customerName: async () => 'Mariam Haddad', ...options.runtime } }).tell(QUESTION, request);
+    return seen[0] as RetrievalQuery;
+  };
+  const usual = await asked({});
+  assert.deepEqual([usual.wordsOnly, usual.personalValues], [undefined, ['Mariam Haddad']], 'the name goes along, so that it can be taken out');
+  assert.equal((await asked({ runtime: { platformMode: () => 'safe' } })).wordsOnly, true, 'safe mode');
+  assert.equal((await asked({ tenant: { autonomyCeiling: 'L0' } })).wordsOnly, true, 'a ceiling of L0');
+  assert.equal((await asked({ runtime: { customerName: async () => { throw new Error('not to be had'); } } })).wordsOnly, true, 'a name that could not be read');
+  let asks = 0;
+  assert.equal((await asked({ runtime: { platformMode: () => ((asks += 1) > 2 ? 'safe' : 'normal') } })).wordsOnly, true, 'safe mode that began during the turn');
+});
+
+test('a turn that is taken up again does not tell what was withdrawn since', async () => {
+  for (const approved of [false, true]) {
+    let there = true;
+    const answer = { id: 'v', text: 'Vouchers cost 50 AED.', ui: [], confidence: 1, citation: { id: 'answer:v', kind: 'approved_answer' as const, sourceId: 'v', title: 'Vouchers' } };
+    const port: KnowledgePort = { retrieve: async () => (there && !approved ? FOUND : []), approvedAnswer: async () => (there && approved ? answer : undefined) };
+    let replayed = 0;
+    // The first node stops at each write of the turn in turn; the source goes before the second takes it up.
+    for (let failAt = 1; failAt <= 12; failAt += 1) {
+      there = true;
+      const h = harness({ runtime: { knowledge: port } });
+      h.storage.failAt = h.storage.writes + failAt;
+      const dead = await h.tell(QUESTION, { idempotencyKey: 'm-1' });
+      h.storage.failAt = undefined;
+      if (dead.response.status === 'answered') break;
+      h.clock.advance(120_001);
+      there = false;
+      const taken = await h.tell(QUESTION, { idempotencyKey: 'm-1' }, h.node({ nodeId: 'node-2' }));
+      if (taken.trace?.resumed) replayed += 1;
+      assert.ok(!taken.response.text.includes('50 AED'), `stopped at write ${failAt}: ${taken.response.text}`);
+      assert.deepEqual(taken.response.citations, []);
+    }
+    assert.ok(replayed > 0, 'some turn was taken up');
+  }
 });

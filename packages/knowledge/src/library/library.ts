@@ -48,6 +48,8 @@ export interface SourceExport {
   readonly terms: Terms;
   readonly format: Format;
   readonly passages: readonly Passage[];
+  /** How many parts of the document were left out as hidden: whoever approves the bundle is told, as with the document itself. */
+  readonly hiddenParts: number;
 }
 
 export type KnowledgeJob = { readonly task: 'fetch' | 'embed'; readonly source: string };
@@ -80,22 +82,24 @@ export class Library {
     return this.#keep(scope, source, input, passagesOf(blocks, limits.maxSourcePassages), { hiddenParts, unseenCharacters });
   }
 
-  async #keep(scope: TenantScope, source: string, { format, terms, by }: { readonly format: Format; readonly terms: Terms; readonly by: ActorRef }, passages: readonly Passage[], left: { readonly hiddenParts: number; readonly unseenCharacters: number }): Promise<Version> {
+  async #keep(scope: TenantScope, source: string, { format, terms, by }: { readonly format: Format; readonly terms: Terms; readonly by: ActorRef }, passages: readonly Passage[], left: { readonly hiddenParts: number; readonly unseenCharacters: number }, instead = false): Promise<Version> {
     const content: Content = { title: terms.title, passages };
     const characters = sizeOf(passages);
-    await this.#fits(scope, source, terms, characters);
     const id = this.parts.shelf.nameOf({ ...content, locale: terms.locale, labels: terms.labels });
+    await this.#fits(scope, source, terms, { id, characters, instead });
     await this.parts.shelf.write(scope, source, id, content);
     const at = this.now();
     return { id, terms, format, passages: passages.length, characters, ...left, checkedAt: at, addedAt: at, addedBy: by };
   }
 
-  /** The quotas of a tenant: every version that is in use or waits counts. */
-  async #fits(scope: TenantScope, source: string, terms: Terms, characters: number): Promise<void> {
+  /** The quotas of a tenant: every version that is in use or waits counts, and so does the one in use beside its own next version, unless that takes its place at once. */
+  async #fits(scope: TenantScope, source: string, terms: Terms, { id: next, characters, instead }: { readonly id?: string; readonly characters: number; readonly instead: boolean }): Promise<void> {
     const { limits, shelf } = this.parts;
-    const others = (await shelf.all(scope)).filter(({ id, state }) => id !== source && state !== 'withdrawn');
+    const all = (await shelf.all(scope)).filter(({ state }) => state !== 'withdrawn');
+    const others = all.filter(({ id }) => id !== source);
+    const own = instead ? undefined : all.find(({ id }) => id === source)?.active;
     if (others.length >= limits.maxSources) throw refusal('quota_sources', `a tenant has up to ${limits.maxSources} sources`);
-    const held = others.flatMap(({ active, waiting }) => [active, waiting].filter((version) => version !== null));
+    const held = [...others.flatMap(({ active, waiting }) => [active, waiting].filter((version) => version !== null)), ...(own && own.id !== next ? [own] : [])];
     if (held.reduce((sum, version) => sum + version.characters, characters) > limits.maxTenantCharacters) throw refusal('quota_characters', `the sources of a tenant hold up to ${limits.maxTenantCharacters} characters together`);
     if (new Set([...held.map((version) => audienceOf(version.terms.labels)), audienceOf(terms.labels)]).size > limits.maxAudiences) throw refusal('quota_audiences', `the sources of a tenant have up to ${limits.maxAudiences} different sets of labels`);
   }
@@ -112,7 +116,7 @@ export class Library {
     const base = known && before ? before.record : empty(id, this.now());
     let record: SourceRecord;
     if (terms.origin.kind === 'url') {
-      await this.#fits(scope, id, terms, 0);
+      await this.#fits(scope, id, terms, { characters: 0, instead: false });
       record = { ...base, wanted: { terms, by }, attempt: null, changedAt: this.now() };
     } else record = { ...base, waiting: await this.lay(scope, id, { text: content as string, format: formatOfName(terms.origin.name), terms, by }), wanted: null, attempt: null, changedAt: this.now() };
     await shelf.put(scope, record, before?.revision ?? 0);
@@ -187,19 +191,19 @@ export class Library {
     const records = (await this.parts.shelf.all(scope)).filter(({ state, active }) => state === 'active' && active !== null);
     const items: SourceExport[] = [];
     for (const { id, active } of records) {
-      const { id: version, terms, format } = active as Version;
+      const { id: version, terms, format, hiddenParts } = active as Version;
       const content = await this.parts.shelf.read(scope, id, version);
       if (!content) throw refusal('changed', 'a source changed while it was read', ErrorCodes.CONFLICT);
-      items.push({ id, terms, format, passages: content.passages });
+      items.push({ id, terms, format, passages: content.passages, hiddenParts });
     }
     return items;
   }
 
   /** Checks an exported source whole, as if somebody had written it by hand. */
   checkExport(value: unknown): SourceExport {
-    const { id, terms, format, passages } = onlyKeys(value, 'a source of a bundle', ['id', 'terms', 'format', 'passages']);
+    const { id, terms, format, passages, hiddenParts } = onlyKeys(value, 'a source of a bundle', ['id', 'terms', 'format', 'passages', 'hiddenParts']);
     const { maxSourcePassages, maxSourceCharacters } = this.parts.limits;
-    if (!(FORMATS as readonly unknown[]).includes(format)) throw wrong('a source of the bundle is not usable');
+    if (!(FORMATS as readonly unknown[]).includes(format) || !Number.isSafeInteger(hiddenParts) || (hiddenParts as number) < 0) throw wrong('a source of the bundle is not usable');
     if (!Array.isArray(passages) || passages.length === 0 || passages.length > maxSourcePassages) throw wrong('a source of the bundle has no usable passages');
     let characters = 0;
     const list = passages.map((passage): Passage => {
@@ -210,21 +214,21 @@ export class Library {
       return { heading, text };
     });
     if (characters > maxSourceCharacters) throw refusal('too_large', 'a source of the bundle is too large');
-    return { id: checkId(id), terms: checkTerms(terms), format: format as Format, passages: list };
+    return { id: checkId(id), terms: checkTerms(terms), format: format as Format, passages: list, hiddenParts: hiddenParts as number };
   }
 
   /** Puts a source of a bundle to use. The bundle itself was approved by a second person. An address is read again soon, because a bundle can be old. */
   async restore(scope: TenantScope, value: unknown, by: ActorRef): Promise<void> {
-    const { id, terms, format, passages } = this.checkExport(value);
+    const { id, terms, format, passages, hiddenParts } = this.checkExport(value);
     const { shelf } = this.parts;
     const before = await shelf.get(scope, id);
-    const version = await this.#keep(scope, id, { format, terms, by }, passages, { hiddenParts: 0, unseenCharacters: 0 });
+    const version = await this.#keep(scope, id, { format, terms, by }, passages, { hiddenParts, unseenCharacters: 0 }, true);
     const base = before?.record ?? empty(id, this.now());
-    if (base.active?.id === version.id && same(base.active.terms, terms)) return;
+    if (base.active?.id === version.id && same(base.active.terms, terms) && base.active.hiddenParts === hiddenParts) return;
     await shelf.put(scope, { ...base, state: 'active', active: version, waiting: null, wanted: null, attempt: null, changedAt: this.now() }, before?.revision ?? 0);
     await this.note(scope, 'source.used', by, id, { version: version.id, replaces: base.active?.id ?? null, labels: [...terms.labels] });
     await this.enqueue(scope, { task: 'embed', source: id });
-    if (terms.origin.kind === 'url' && terms.origin.refreshHours !== null) await this.enqueue(scope, { task: 'fetch', source: id });
+    if (terms.origin.kind === 'url') await this.enqueue(scope, { task: 'fetch', source: id });
     await this.discard(scope, id, base.active, base.waiting);
   }
 }

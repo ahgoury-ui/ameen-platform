@@ -126,7 +126,7 @@ function factsOf(deps: IdentityDeps, config: IssuerConfig): JsonObject {
   return {
     issuer: config.issuer, subjectKind: config.subjectKind, algorithms: [...config.algorithms], audiences: [...config.audiences],
     keys: config.jwksUri ?? 'inline', keysDigest: digest(config.jwksUri ?? config.jwks ?? null),
-    roleClaim: config.roleClaim ?? null, roleMapDigest: digest(config.roleMap ?? {}), roleMapSize: Object.keys(config.roleMap ?? {}).length,
+    roleClaim: config.roleClaim ?? null, roleMapDigest: digest(config.roleMap ?? {}), roleMapSize: Object.keys(config.roleMap ?? {}).length, labelClaim: config.labelClaim ?? null, labelMapDigest: digest(config.labelMap ?? {}),
     configDigest: digest(config),
   };
 }

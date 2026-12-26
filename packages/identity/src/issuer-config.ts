@@ -37,6 +37,10 @@ export interface IssuerConfig {
   readonly roleClaim?: string;
   /** From a role name at the issuer to a role of the platform. */
   readonly roleMap?: Readonly<Record<string, string>>;
+  /** The claim that lists what groups the subject belongs to at the issuer. Only names in `labelMap` count. */
+  readonly labelClaim?: string;
+  /** From a group's name at the issuer to a label of documents: whoever has the label may be told what they hold. */
+  readonly labelMap?: Readonly<Record<string, string>>;
   /** The claim that holds scopes, as a space-separated text or a list. Default `scope`. */
   readonly scopeClaim?: string;
   /**
@@ -59,10 +63,12 @@ export interface IssuerSignIn {
   readonly tenantParameter?: string;
 }
 
-const KEYS = ['issuer', 'audiences', 'algorithms', 'jwksUri', 'jwks', 'subjectKind', 'authLevel', 'stepUpAcr', 'clockSkewSeconds', 'maxTokenAgeSeconds', 'authorizedParties', 'roleClaim', 'roleMap', 'scopeClaim', 'tenantClaim', 'signIn'];
+const KEYS = ['issuer', 'audiences', 'algorithms', 'jwksUri', 'jwks', 'subjectKind', 'authLevel', 'stepUpAcr', 'clockSkewSeconds', 'maxTokenAgeSeconds', 'authorizedParties', 'roleClaim', 'roleMap', 'labelClaim', 'labelMap', 'scopeClaim', 'tenantClaim', 'signIn'];
 const SIGN_IN_KEYS = ['clientId', 'authorizationEndpoint', 'tokenEndpoint', 'scope', 'tenantParameter'];
 const CLAIM_NAME = /^[A-Za-z0-9_.:/-]{1,128}$/;
 const ROLE_NAME = /^[a-z][a-z0-9_]{0,31}(:[a-z][a-z0-9_]{0,31})?$/;
+/** As the labels of documents are written. `public` is what everybody has, so nobody is given it. */
+const LABEL_NAME = /^(?!public$)[a-z][a-z0-9_-]{0,31}$/;
 const MAX_INLINE_KEYS = 16;
 export const MAX_SKEW_SECONDS = 300;
 
@@ -109,18 +115,18 @@ function checkInlineKeys(value: unknown): { keys: JsonObject[] } {
   return { keys: JSON.parse(JSON.stringify(keys)) as JsonObject[] };
 }
 
-function checkRoleMap(value: unknown): Record<string, string> {
-  if (!isObject(value) || Object.keys(value).length > 64) throw invalid('roleMap must map up to 64 names');
+function checkMap(name: 'roleMap' | 'labelMap', value: unknown): Record<string, string> {
+  if (!isObject(value) || Object.keys(value).length > 64) throw invalid(`${name} must map up to 64 names`);
   const map: Record<string, string> = {};
   for (const [from, to] of Object.entries(value)) {
-    if (!isText(from, 256) || typeof to !== 'string' || !ROLE_NAME.test(to)) throw invalid('roleMap must map issuer role names to platform role names');
+    if (!isText(from, 256) || typeof to !== 'string' || !(name === 'roleMap' ? ROLE_NAME : LABEL_NAME).test(to)) throw invalid(name === 'roleMap' ? 'roleMap must map issuer role names to platform role names' : 'labelMap must map names at the issuer to labels of documents');
     map[from] = to;
   }
   return map;
 }
 
 function optionalParts(input: Record<string, unknown>): Partial<IssuerConfig> {
-  const claim = (name: 'roleClaim' | 'scopeClaim' | 'tenantClaim'): Partial<IssuerConfig> => {
+  const claim = (name: 'roleClaim' | 'labelClaim' | 'scopeClaim' | 'tenantClaim'): Partial<IssuerConfig> => {
     const value = input[name];
     if (value === undefined) return {};
     if (typeof value !== 'string' || !CLAIM_NAME.test(value)) throw invalid(`${name} must be a claim name`);
@@ -134,8 +140,10 @@ function optionalParts(input: Record<string, unknown>): Partial<IssuerConfig> {
     ...(input['clockSkewSeconds'] === undefined ? {} : { clockSkewSeconds: whole(input['clockSkewSeconds'], 'clockSkewSeconds', 0, MAX_SKEW_SECONDS) }),
     ...(input['maxTokenAgeSeconds'] === undefined ? {} : { maxTokenAgeSeconds: whole(input['maxTokenAgeSeconds'], 'maxTokenAgeSeconds', 60, 31 * 86_400) }),
     ...(input['authorizedParties'] === undefined ? {} : { authorizedParties: textList(input['authorizedParties'], 'authorizedParties', 1, 16) }),
-    ...(input['roleMap'] === undefined ? {} : { roleMap: checkRoleMap(input['roleMap']) }),
+    ...(input['roleMap'] === undefined ? {} : { roleMap: checkMap('roleMap', input['roleMap']) }),
+    ...(input['labelMap'] === undefined ? {} : { labelMap: checkMap('labelMap', input['labelMap']) }),
     ...claim('roleClaim'),
+    ...claim('labelClaim'),
     ...claim('scopeClaim'),
     ...claim('tenantClaim'),
   };

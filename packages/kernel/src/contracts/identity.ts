@@ -14,6 +14,12 @@ export interface Principal {
   readonly roles: readonly string[];
   /** What an agent or a delegated caller may do. */
   readonly scopes: readonly string[];
+  /**
+   * Which labelled documents this caller may be told about. Set by the identity module from a
+   * verified token, by the issuer's own configuration; never from anything else a caller sends.
+   * Absent: public documents only.
+   */
+  readonly accessLabels?: readonly string[];
   readonly authenticatedAt: IsoTimestamp;
   readonly expiresAt?: IsoTimestamp;
   /**

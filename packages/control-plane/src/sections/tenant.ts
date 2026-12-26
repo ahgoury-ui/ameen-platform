@@ -2,6 +2,7 @@
 import { currentTenant, type JsonObject } from '@ameen/kernel';
 import { permissionsOf } from '@ameen/identity';
 import type { RuntimeMode } from '@ameen/agent-runtime';
+import { claimsHuman } from '../claims.js';
 import { actorOf, type ControlPlaneDeps } from '../deps.js';
 import { NONE, invalid } from '../input.js';
 import { routes, type Call, type Route } from '../route.js';
@@ -29,7 +30,12 @@ export function tenantRoutes(deps: ControlPlaneDeps): readonly Route[] {
           return { tenant: currentTenant(), web: settings, access: rest, versions: { web: version, access } };
         },
       },
-      { method: 'PUT', path: '/tenant/web', permission: ['tenant.manage'], writes: true, input: { settings: 'json', version: 'integer' }, summary: 'Sets which sites may embed the channel, the time zone and the limits below those of the deployment, in place of the version that was seen.', run: async ({ scope, input, by }) => ({ web: await web.set(scope, input.json('settings') as never, by, { ifVersion: input.integer('version') }) }) },
+      { method: 'PUT', path: '/tenant/web', permission: ['tenant.manage'], writes: true, input: { settings: 'json', version: 'integer' }, summary: 'Sets which sites may embed the channel, the time zone and the limits below those of the deployment, in place of the version that was seen.', run: async ({ scope, input, by }) => {
+        const settings = input.json('settings');
+        const name = (settings['brand'] as JsonObject | undefined)?.['name'];
+        if (typeof name === 'string' && claimsHuman(name)) throw invalid('the name says that the assistant is a person');
+        return { web: await web.set(scope, settings as never, by, { ifVersion: input.integer('version') }) };
+      } },
       { method: 'PUT', path: '/tenant/access', permission: ['tenant.manage'], writes: true, input: { anonymousCustomers: 'flag', version: 'integer' }, summary: 'Sets whether customers are served who have not signed in, in place of the version that was seen.', run: async ({ scope, input, by }) => ({ access: await identity.access.set(scope, { anonymousCustomers: input.flag('anonymousCustomers') }, by, { ifVersion: input.integer('version') }) }) },
     ]),
     ...routes('tenant', 'switches', [

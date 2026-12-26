@@ -71,6 +71,7 @@
     { "id": "financial", "description": "About the money of one customer." }
   ],
   "maskedFields": ["phone", "email", "cardNumber", "accountNumber", "iban"],
+  "fieldWords": { "customer": ["cif", "cardholder", "accountholder", "borrower", "policyholder"], "number": ["iban", "bban", "policy", "loan", "beneficiary"] },
   "components": [
     { "id": "account_balance_summary", "version": 1 },
     { "id": "beneficiary_list", "version": 1 },

@@ -70,6 +70,7 @@
   "knowledgeLanes": ["business", "products", "policies", "faq"],
   "dataClasses": [{ "id": "public", "description": "What the business tells everybody." }, { "id": "personal", "description": "About one customer." }],
   "maskedFields": ["phone", "email", "cardNumber"],
+  "fieldWords": { "customer": ["patient", "mrn", "student", "passenger", "attendee", "policyholder"], "number": ["iban", "policy", "membership", "licence", "license"] },
   "components": [{ "id": "confirmation", "version": 1 }, { "id": "info_card", "version": 1 }],
   "evals": [
     {

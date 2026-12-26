@@ -41,6 +41,8 @@ export interface ControlPlane {
   bodyLimit(level: Route['level'], method: string, path: string): number;
   /** Removes what the platform kept for requests that are over: carried out, refused or run out. */
   tidy(): Promise<number>;
+  /** Removes what was kept for requests of this tenant that nobody waits for any more. Within the tenant's own context. */
+  tidyTenant(scope: TenantScope): Promise<number>;
   /** Serves one request, or throws: `not_found`, `forbidden`, `validation_failed` and what the modules throw. */
   handle(request: AdminRequest): Promise<JsonValue>;
 }
@@ -80,6 +82,7 @@ export function createControlPlane(deps: ControlPlaneDeps): ControlPlane {
     },
     knows: (level: Route['level'], path: string) => match(level, 'GET', path) !== undefined,
     tidy: () => platformKinds.shelf.tidy(),
+    tidyTenant: (scope: TenantScope) => connecting.publishing.tidy(scope),
     async handle(request: AdminRequest): Promise<JsonValue> {
       const { level, method, path, scope, by } = request;
       // A customer, an API key and an agent have no business here, whatever roles they were given.

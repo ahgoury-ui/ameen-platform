@@ -67,6 +67,7 @@
   "knowledgeLanes": ["property", "dining", "policies", "local-area", "loyalty"],
   "dataClasses": [{ "id": "public", "description": "What the hotel tells everybody." }, { "id": "personal", "description": "About one guest." }],
   "maskedFields": ["phone", "email", "cardNumber", "roomNumber", "membershipNumber"],
+  "fieldWords": { "customer": ["traveller", "traveler", "occupant", "patron", "passenger"], "number": ["iban", "membership", "loyalty", "folio"] },
   "components": [
     { "id": "account_balance_summary", "version": 1 },
     { "id": "confirmation", "version": 1 },

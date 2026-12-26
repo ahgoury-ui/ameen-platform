@@ -1,9 +1,11 @@
 /** What a tenant's packs offer, how it adapts them, and how their actions reach its systems. */
 import { BINDING_KIND, CONNECTOR_KIND, type Registry } from '@ameen/action-gateway';
 import { currentTenant, type ActionBinding, type ConnectorDef, type JsonObject } from '@ameen/kernel';
-import { OVERLAY_KIND } from '@ameen/packs';
+import { OVERLAY_KIND, readOverlay } from '@ameen/packs';
+import { claimsHuman } from '../claims.js';
+import { movesOf } from '../connect/routing.js';
 import type { ControlPlaneDeps } from '../deps.js';
-import { NONE, PAGE } from '../input.js';
+import { NONE, PAGE, invalid } from '../input.js';
 import { packsOf } from '../pack-fit.js';
 import { routes, type Call, type Route } from '../route.js';
 
@@ -11,6 +13,12 @@ export function contentRoutes(deps: ControlPlaneDeps): readonly Route[] {
   const { registry, overlays, gateway, policy } = deps;
   const submit = async ({ scope, input, by }: Call, kind: string, payload: JsonObject): Promise<object> => ({ change: await policy.approvals.submit(scope, { kind, payload, reason: input.text('reason'), maker: by }) });
   const propose = <T>(from: Registry<T>, field: string, kind: string) => async (call: Call): Promise<object> => submit(call, kind, (await from.propose(call.scope, call.input.json(field) as unknown as T, call.by)).payload);
+  const proposeOverlay = async (call: Call): Promise<object> => {
+    const overlay = readOverlay(call.input.json('overlay'));
+    if ((overlay.disclosures ?? []).some(({ text }) => claimsHuman(text))) throw invalid('a notice says that the assistant is a person');
+    const { payload } = await overlays.propose(call.scope, overlay as unknown as JsonObject, call.by);
+    return { ...(await submit(call, OVERLAY_KIND, payload)), moves: await movesOf(deps, call.scope, overlay) };
+  };
   return [
     ...routes('tenant', 'packs', [
       {
@@ -18,7 +26,7 @@ export function contentRoutes(deps: ControlPlaneDeps): readonly Route[] {
         run: async ({ scope }) => packsOf(deps, scope, currentTenant().packIds),
       },
       { method: 'GET', path: '/overlays/proposals', permission: ['config.read'], writes: false, input: PAGE, summary: 'Overlays that were proposed.', run: async ({ scope, input }) => overlays.proposals(scope, input.page()) },
-      { method: 'POST', path: '/overlays/changes', permission: ['config.propose'], writes: true, input: { overlay: 'json', reason: 'reason' }, summary: 'Checks an overlay and asks for it to take effect. A second person decides.', run: async (call) => submit(call, OVERLAY_KIND, (await overlays.propose(call.scope, call.input.json('overlay'), call.by)).payload) },
+      { method: 'POST', path: '/overlays/changes', permission: ['config.propose'], writes: true, input: { overlay: 'json', reason: 'reason' }, summary: 'Checks an overlay and asks for it to take effect. A second person decides. Names plain requests that would go elsewhere than they do now.', run: proposeOverlay },
     ]),
     ...routes('tenant', 'actions', [
       {

@@ -181,7 +181,7 @@ export async function startServer(options: ServerOptions): Promise<PlatformServe
     await modules.mode.refresh();
     onStage('listener');
     const refusals = createRefusals(modules.refusals, clock);
-    const caretaker = createCaretaker({ platform: modules.store.platform, trust: modules.trust, gateway: modules.gateway, tidy: () => modules.controlPlane.tidy(), log });
+    const caretaker = createCaretaker({ platform: modules.store.platform, trust: modules.trust, gateway: modules.gateway, tidy: () => modules.controlPlane.tidy(), tidyTenant: (scope) => modules.controlPlane.tidyTenant(scope), log });
     const streams = createStreams();
     const listener = await listenerOf(modules, log, refusals, streams);
     const counters = (): Counters => countersOf(modules, refusals, caretaker);

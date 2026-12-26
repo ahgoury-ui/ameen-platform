@@ -15,6 +15,8 @@ export interface CaretakerOptions {
   readonly gateway: Pick<ActionGateway, 'unfinished'>;
   /** Removes what the platform kept for requests that are over. */
   readonly tidy: () => Promise<number>;
+  /** The same for one tenant. */
+  readonly tidyTenant: (scope: TenantScope) => Promise<number>;
   readonly log: Log;
   /** Time between two rounds. Default 5 minutes. */
   readonly everyMs?: number;
@@ -59,6 +61,7 @@ export function createCaretaker(options: CaretakerOptions): Caretaker {
   async function visit(scope: TenantScope): Promise<{ readonly unfinished: number; readonly late: number }> {
     // The job has a key of its interval, so asking again queues nothing twice.
     if (await trust.retention.getSchedule(scope)) await trust.retention.schedulePurge(scope);
+    await options.tidyTenant(scope);
     const late = (await trust.requests.sweepOverdue(scope)).length;
     const unfinished = await countUnfinished(options, scope);
     if (unfinished > 0) log('warn', 'actions.unfinished', { tenant: scope.tenantId, count: unfinished });

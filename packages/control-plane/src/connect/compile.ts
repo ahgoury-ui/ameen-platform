@@ -9,11 +9,15 @@ import type { ImportedField, ImportedOperation } from '@ameen/action-gateway';
 import type { ActionBinding, ConnectorDef, JsonObject, JsonValue, MappingRule } from '@ameen/kernel';
 import { personalKindOfField } from '@ameen/model-gateway';
 import { ADDED_PREFIX, OVERLAY_FORMAT, patternProblem, type ActionDoc, type LoadedPack, type Overlay, type SlotDoc } from '@ameen/packs';
-import type { RuleSet } from '@ameen/policy';
 import { listOf } from '../bundle/part.js';
-import { CUSTOMER_SLOT, isPersonal, isSecret, namesCustomer, riskOf } from './classify.js';
+import { claimsHuman } from '../claims.js';
+import { CUSTOMER_SLOT } from './classify.js';
 import { plain, type Choice, type Connection, type Draft, type InputChoice } from './draft.js';
+import { isSecretAt, namesCustomer, namesCustomerIn, suspicionOf, vocabularyOf } from './names.js';
+import { checkPlace, connectorOf, type Chosen } from './place.js';
 import { isResultName, resultPlan, type ResultPlan } from './results.js';
+import { isCommon } from './routing.js';
+import { rulesWith } from './rules.js';
 
 /** Something a person has to settle first. Codes, worded by whoever shows them. */
 export interface Problem {
@@ -40,6 +44,8 @@ export interface Compiled {
   readonly actions: readonly CompiledAction[];
   /** What each part would be. A part that stays as it is is as it was given. */
   readonly wanted: State;
+  /** Rules a person wrote for one of these actions, which stay. */
+  readonly rulesKept: readonly string[];
 }
 
 type Tell = (code: string, field?: string) => void;
@@ -48,8 +54,10 @@ const PHRASE = /^[\p{L}\p{N}][\p{L}\p{N}' ]{2,79}$/u;
 /** As the settings of the web channel take it. */
 const BRAND_NAME = /^[^\p{C}\p{Zl}\p{Zp}]{1,60}$/u;
 const SLOT = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
-const VALUE = /^[\p{L}\p{N}][\p{L}\p{N} _.:+/-]{0,127}$/u;
-const RISKS = ['low', 'medium', 'high', 'critical'] as const;
+/** A choice a document names may be read by a model and stands on a button, so it is a short word and no sentence: at most three parts, joined without a space. */
+const VALUE = /^(?=.{1,32}$)[\p{L}\p{N}]+(?:[_.-][\p{L}\p{N}]+){0,2}$/u;
+const MAX_VALUES = 50;
+export const RISKS = ['low', 'medium', 'high', 'critical'] as const;
 const single = (field: ImportedField): boolean => field.type === 'string';
 
 /** What customers say, as a pattern: these words, one after the other. Messages are compared in small letters with one space between words. Anything freer costs so much time that few of them would fit. */
@@ -63,11 +71,14 @@ function promptsOf({ prompts }: InputChoice, pack: LoadedPack): Record<string, s
   return Object.fromEntries(Object.entries(prompts).filter(([locale]) => pack.content.manifest.locales.includes(locale)));
 }
 
+/** The choices a customer is given, or nothing where they are not plain words: the customer then writes the value. */
+export const choicesOf = ({ values }: Pick<ImportedField, 'values'>): readonly string[] | undefined => (values && values.length <= MAX_VALUES && values.every((value) => VALUE.test(value)) ? values : undefined);
+
 function slotOf(field: ImportedField, choice: InputChoice, pack: LoadedPack, tell: Tell): SlotDoc {
   const prompt = promptsOf(choice, pack);
   const { defaultLocale } = pack.content.manifest;
   if (prompt[defaultLocale] === undefined) tell('prompt_missing', field.pointer);
-  const values = field.values?.every((value) => VALUE.test(value)) ? field.values : undefined;
+  const values = choicesOf(field);
   return {
     name: choice.name, type: field.type === 'enum' && !values ? 'string' : field.type, required: field.required,
     // Worded by the tenant's own people: nothing a document says about a field is handed to a model.
@@ -85,18 +96,19 @@ interface Inputs {
 /** One input as the action takes it. Whatever could name a customer is the verified one or nothing. */
 function readInput(field: ImportedField, choice: InputChoice, operation: ImportedOperation, pack: LoadedPack, tell: Tell): { readonly slot?: SlotDoc; readonly rule?: MappingRule } {
   const { pointer, name } = field;
+  const words = vocabularyOf(pack);
   if (choice.use === 'leave_out') return field.required ? (tell('input_needed', pointer), {}) : {};
   if (choice.use === 'customer') {
     if (!single(field) && !/^\/(path|query)\//.test(operation.rest ? pointer : '')) tell('customer_not_text', pointer);
     return { rule: { to: pointer, from: `/${CUSTOMER_SLOT}` } };
   }
   if (choice.use === 'fixed') {
-    if (namesCustomer(name) || personalKindOfField(name) !== undefined) tell('fixed_is_personal', pointer);
+    if (suspicionOf(field, operation, words) === 'person' || personalKindOfField(name) !== undefined) tell('fixed_is_personal', pointer);
     if (choice.value === undefined || choice.value === '') return (tell('fixed_missing', pointer), {});
     return { rule: { to: pointer, value: choice.value } };
   }
-  if (namesCustomer(name) || namesCustomer(choice.name)) tell('customer_is_asked', pointer);
-  if (isSecret(name)) tell('secret_is_asked', pointer);
+  if (namesCustomerIn(field, operation, words) || namesCustomer(choice.name, words)) tell('customer_is_asked', pointer);
+  if (isSecretAt(pointer)) tell('secret_is_asked', pointer);
   if (!SLOT.test(choice.name) || choice.name === CUSTOMER_SLOT || choice.name === 'signals') tell('slot_name', pointer);
   return { slot: slotOf(field, choice, pack, tell), rule: { to: pointer, from: `/${choice.name}` } };
 }
@@ -126,9 +138,8 @@ function checkResults(choice: Choice, bound: boolean, tell: Tell): ResultPlan {
   if (shown.length === 0 && choice.access === 'read') tell('nothing_shown');
   if (shown.length > MAX_SHOWN) tell('too_much_shown');
   for (const [pointer, { name, use, personal }] of shown) {
-    const field = pointer.split('/').filter((token) => token !== '*').at(-1) ?? '';
     if (!isResultName(name)) tell('result_name', pointer);
-    if (isSecret(field)) tell('secret_is_shown', pointer);
+    if (isSecretAt(pointer)) tell('secret_is_shown', pointer);
     // Without a customer nobody knows whose data it is, so an answer for anybody holds none.
     if (choice.open && (personal || use === 'mask')) tell('open_shows_personal', pointer);
   }
@@ -151,6 +162,7 @@ function checkChoice(operation: ImportedOperation, choice: Choice, pack: LoadedP
   else if (choice.access === 'write' && agent.ceiling !== 'L3') tell('agent_only_reads');
   if (choice.phrases.length === 0) tell('phrase_missing');
   for (const phrase of choice.phrases) if (!PHRASE.test(phrase) || patternProblem(patternOf(phrase)) !== undefined) tell('phrase_unusable', phrase);
+    else if (isCommon(phrase, pack)) tell('phrase_common', phrase);
 }
 
 function definitionOf(choice: Choice, id: string, inputs: Inputs, results: ResultPlan, pack: LoadedPack): ActionDoc {
@@ -173,7 +185,7 @@ function actionOf(operation: ImportedOperation, choice: Choice, where: Connectio
   const inputs = inputsOf(operation, choice, pack, tell);
   const results = checkResults(choice, inputs.bound, tell);
   // Who gives a phone number or an e-mail address asks about a person, whatever comes back is called.
-  if (choice.open) for (const { name, pointer } of operation.inputs) if (choice.inputs[pointer]?.use === 'ask' && personalKindOfField(name) !== undefined) tell('open_asks_personal', pointer);
+  if (choice.open) for (const field of operation.inputs) if (choice.inputs[field.pointer]?.use === 'ask' && (suspicionOf(field, operation, vocabularyOf(pack)) === 'person' || personalKindOfField(field.name) !== undefined)) tell('open_asks_personal', field.pointer);
   const id = `${ADDED_PREFIX}${choice.action}`;
   return {
     operation: operation.name, id, definition: definitionOf(choice, id, inputs, results, pack),
@@ -184,78 +196,51 @@ function actionOf(operation: ImportedOperation, choice: Choice, where: Connectio
   };
 }
 
-/** What the connection may do for this operation. */
-function permitted({ rest, tool, idempotency }: ImportedOperation, { access }: Choice): JsonObject {
-  if (rest) return { method: rest.method, path: rest.path, access, ...(rest.headers.length > 0 ? { headers: [...rest.headers] } : {}), ...(idempotency === undefined || access === 'read' ? {} : { idempotencyHeader: idempotency.toLowerCase() }) };
-  return { access, digest: tool?.digest ?? '', ...(idempotency === undefined || access === 'read' ? {} : { idempotencyArgument: idempotency }) };
-}
-
-const PLACE = { rest: 'operations', mcp: 'tools' } as const;
-const settingsOf = (value: JsonObject | undefined, place: string): Record<string, JsonValue> => ({ ...((value?.['settings'] as JsonObject | undefined)?.[place] as JsonObject | undefined) });
-
-/** The connection with the operations given to it, and those that are approved on it already. */
-export function connectorOf(where: Connection, operations: readonly (readonly [ImportedOperation, Choice])[], now: JsonObject | undefined): ConnectorDef {
-  const place = PLACE[where.kind];
-  const { auth, credentialRef, id, kind, displayName, region, location } = where;
-  return {
-    id, kind, displayName, region: region as ConnectorDef['region'], location, ...(credentialRef === undefined ? {} : { credentialRef: credentialRef as NonNullable<ConnectorDef['credentialRef']> }), readOnly: false, enabled: true,
-    settings: plain({ ...(auth ? { auth } : {}), [place]: { ...settingsOf(now, place), ...Object.fromEntries(operations.map(([operation, choice]) => [operation.name, permitted(operation, choice)])) } }) as JsonObject,
-  };
-}
-
 const byId = (list: JsonValue, key: string, id: string): JsonObject | undefined => listOf(list).find((item) => item[key] === id);
 const replaced = (list: JsonValue, key: string, items: readonly JsonObject[]): JsonValue => [...listOf(list).filter((item) => !items.some((one) => one[key] === item[key])), ...items].sort((a, b) => (String(a[key]) < String(b[key]) ? -1 : 1));
 const itemOf = (id: string, value: unknown): JsonObject => ({ id, value: plain(value), state: 'approved' });
 
-/** The rule set in force, or the pack's for a tenant without one, with a rule for each action: a read may run, a change is confirmed. */
-function rulesWith(current: JsonValue, pack: LoadedPack, actions: readonly CompiledAction[], versionOf: (value: unknown) => string): JsonValue {
-  const base = (current ?? pack.content.rules ?? null) as RuleSet | null;
-  if (base === null) return current;
-  const rules = actions.map(({ id, definition }) => ({ id: `own-${id.slice(ADDED_PREFIX.length).replace(/_/g, '-')}`, when: { field: 'action.id', op: 'eq', value: id }, effect: definition.access === 'read' ? 'allow' : 'confirm' }));
-  const next = { ...base, rules: [...base.rules.filter(({ id }) => !rules.some((rule) => rule.id === id)), ...rules] };
-  // The same rules under another version would be a change of nothing.
-  const same = current !== null && JSON.stringify(plain(rules)) === JSON.stringify(rules.map(({ id }) => plain(base.rules.find((rule) => rule.id === id) ?? null)));
-  return same ? current : (plain({ ...next, version: `own-${versionOf(next.rules)}` }));
-}
+/** The choice of an operation. A name in a draft is somebody else's word, and may be one that every object has. */
+export const choiceOf = ({ choices }: Pick<Draft, 'choices'>, operation: string): Choice | undefined => (Object.hasOwn(choices, operation) ? choices[operation] : undefined);
 
 function overlayWith(current: JsonObject | undefined, draft: Draft, pack: LoadedPack, actions: readonly CompiledAction[], versionOf: (value: unknown) => string): JsonObject {
+  const placed = (operation: string): { readonly agent: string; readonly subAgent: string } => ((choice) => ({ agent: choice?.agent ?? '', subAgent: choice?.subAgent ?? '' }))(choiceOf(draft, operation));
   const base = (current ?? { format: OVERLAY_FORMAT, pack: pack.id, packVersion: pack.version }) as unknown as Overlay;
   const own = (id: string): string => `own-${id.slice(ADDED_PREFIX.length).replace(/_/g, '-')}-`;
-  const add = [...(base.actions?.add ?? []).filter(({ action }) => !actions.some(({ id }) => id === action.id)), ...actions.map(({ operation, definition }) => ({ agent: draft.choices[operation]?.agent ?? '', subAgent: draft.choices[operation]?.subAgent ?? '', action: definition }))];
+  const add = [...(base.actions?.add ?? []).filter(({ action }) => !actions.some(({ id }) => id === action.id)), ...actions.map(({ operation, definition }) => ({ ...placed(operation), action: definition }))];
   const routing = [
     ...(base.routing ?? []).filter(({ id }) => !actions.some((action) => id.startsWith(own(action.id)) && /^\d+$/.test(id.slice(own(action.id).length)))),
-    ...actions.flatMap(({ operation, id }) => (draft.choices[operation]?.phrases ?? []).map((phrase, index) => ({ id: `${own(id)}${index + 1}`, reason: `The business said that customers ask for ${id} like this.`, all: [patternOf(phrase)], agent: draft.choices[operation]?.agent ?? '', subAgent: draft.choices[operation]?.subAgent ?? '', action: id }))),
+    ...actions.flatMap(({ operation, id }) => (choiceOf(draft, operation)?.phrases ?? []).map((phrase, index) => ({ id: `${own(id)}${index + 1}`, reason: `The business said that customers ask for ${id} like this.`, all: [patternOf(phrase)], ...placed(operation), action: id }))),
   ];
   const notices = Object.entries(draft.notices).filter(([locale]) => pack.content.manifest.locales.includes(locale)).map(([locale, text]) => ({ version: `own-${versionOf([locale, text])}`, locale, text, show: 'conversation_start' as const }));
   const disclosures = [...(base.disclosures ?? []).filter(({ locale, version }) => !(version.startsWith('own-') && notices.some((one) => one.locale === locale))), ...notices];
   return plain({ ...base, ...(add.length > 0 ? { actions: { ...base.actions, add } } : {}), ...(routing.length > 0 ? { routing } : {}), ...(disclosures.length > 0 ? { disclosures } : {}) }) as JsonObject;
 }
 
-function checkPlace(where: Connection, state: State, actions: readonly CompiledAction[], operations: ReadonlyMap<string, ImportedOperation>, problems: Problem[]): void {
-  const active = byId(state.connectors, 'id', where.id)?.['value'] as JsonObject | undefined;
-  const parts = (value: JsonObject): string => JSON.stringify([value['kind'], value['location'], value['region'], value['credentialRef'] ?? null, plain((value['settings'] as JsonObject | undefined)?.['auth'] ?? (value['auth'] ?? null))]);
-  // Another address under a name in use would lead what runs today to another system.
-  if (active && parts(active) !== parts(plain(where) as JsonObject)) problems.push({ code: 'connection_differs' });
-  const bound = listOf(state.bindings).map((item) => item['value'] as unknown as ActionBinding);
-  for (const { id, operation } of actions) {
-    const taken = bound.find(({ actionId }) => actionId === id);
-    if (taken && (taken.target.ref !== where.id || taken.target.operation !== operation)) problems.push({ code: 'action_taken', operation });
-    const now = settingsOf(active, PLACE[where.kind])[operation] as JsonObject | undefined;
-    const next = operations.get(operation);
-    const used = bound.some(({ actionId, target }) => target.ref === where.id && target.operation === operation && actionId !== id);
-    if (used && next?.rest && (now?.['method'] !== next.rest.method || now['path'] !== next.rest.path)) problems.push({ code: 'operation_taken', operation });
-  }
-}
-
 export interface CompileInput {
   readonly draft: Draft;
   readonly pack: LoadedPack;
+  /** How many packs the tenant has. */
+  readonly packs?: number;
   readonly state: State;
   /** A short name for a content: the same for the same. */
   readonly versionOf: (value: unknown) => string;
 }
 
-export function compileDraft({ draft, pack, state, versionOf }: CompileInput): Compiled {
+/** What a draft wants of a connection in force, of the actions there are, and of the rules. */
+function checkTaken(where: Connection, chosen: Chosen, state: State, actions: readonly CompiledAction[], problems: Problem[]): void {
+  const bindings = listOf(state.bindings).map((item) => item['value'] as unknown as ActionBinding);
+  for (const { id, operation } of actions) {
+    const taken = bindings.find(({ actionId }) => actionId === id);
+    if ((taken && (taken.target.ref !== where.id || taken.target.operation !== operation)) || actions.some((other) => other.id === id && other.operation !== operation)) problems.push({ code: 'action_taken', operation });
+  }
+  checkPlace(where, chosen, inForce(state, where.id), bindings, (name) => actions.find(({ operation }) => operation === name)?.id, (code, operation) => void problems.push({ code, ...(operation === undefined ? {} : { operation }) }));
+}
+
+/** The connection of this name that is in force. */
+export const inForce = (state: Pick<State, 'connectors'>, id: string): JsonObject | undefined => byId(state.connectors, 'id', id)?.['value'] as JsonObject | undefined;
+
+export function compileDraft({ draft, pack, packs = 1, state, versionOf }: CompileInput): Compiled {
   const problems: Problem[] = [];
   const operations = new Map((draft.source?.operations ?? []).map((operation) => [operation.name, operation]));
   const chosen = Object.entries(draft.choices).filter(([, { use }]) => use).flatMap(([name, choice]): (readonly [ImportedOperation, Choice])[] => {
@@ -265,33 +250,25 @@ export function compileDraft({ draft, pack, state, versionOf }: CompileInput): C
   });
   const { connection, brand } = draft;
   if (brand && (!BRAND_NAME.test(brand.name) || (brand.color !== undefined && !/^#[0-9a-f]{6}$/i.test(brand.color)))) problems.push({ code: 'brand_unusable' });
+  if (brand && claimsHuman(brand.name)) problems.push({ code: 'says_human', field: brand.name });
+  for (const notice of Object.values(draft.notices)) if (claimsHuman(notice)) problems.push({ code: 'says_human', field: notice.slice(0, 200) });
   if (!connection) problems.push({ code: 'connection_missing' });
   if (chosen.length === 0) problems.push({ code: 'no_operation' });
   const actions = connection ? chosen.map(([operation, choice]) => actionOf(operation, choice, connection, pack, (code, field) => void problems.push({ code, operation: operation.name, ...(field === undefined ? {} : { field }) }))) : [];
-  for (const { id, operation } of actions) if (actions.some((other) => other.id === id && other.operation !== operation)) problems.push({ code: 'action_taken', operation });
-  if (connection) checkPlace(connection, state, actions, operations, problems);
-  const now = connection ? (byId(state.connectors, 'id', connection.id)?.['value'] as JsonObject | undefined) : undefined;
-  const connector = connection ? connectorOf(connection, chosen, now) : null;
+  if (connection) checkTaken(connection, chosen, state, actions, problems);
+  // The rules of one pack say nothing about another, and the first rule set of a tenant is for all of it: that is decided under Rules, not on the way.
+  if (packs > 1 && state.policies === null) problems.push({ code: 'rules_of_several_packs' });
+  const connector = connection ? connectorOf(connection, chosen, inForce(state, connection.id)) : null;
+  const { wanted: policies, kept: rulesKept } = rulesWith(state.policies, pack, actions, versionOf);
   const channel = state.channel as { readonly web: JsonObject };
   return {
-    problems, connector, actions,
+    problems, connector, actions, rulesKept,
     wanted: {
       connectors: connector ? replaced(state.connectors, 'id', [itemOf(connector.id, connector)]) : state.connectors,
       bindings: replaced(state.bindings, 'id', actions.map(({ id, binding }) => itemOf(id, binding))),
-      policies: actions.length > 0 ? rulesWith(state.policies, pack, actions, versionOf) : state.policies,
+      policies,
       overlays: replaced(state.overlays, 'pack', [overlayWith(byId(state.overlays, 'pack', pack.id), draft, pack, actions, versionOf)]),
       channel: brand ? (plain({ ...channel, web: { ...channel.web, brand: { name: brand.name.trim(), ...(brand.color === undefined ? {} : { color: brand.color.toLowerCase() }) } } })) : state.channel,
     },
   };
-}
-
-/** Which of the suggestions of the import a person went below or against, for the second person. */
-export function departures(operation: ImportedOperation, choice: Choice): readonly string[] {
-  return [
-    ...(operation.access !== 'read' && choice.access === 'read' ? ['called_a_read'] : []),
-    ...(choice.access === 'write' && RISKS.indexOf(choice.risk) < RISKS.indexOf(riskOf({ ...operation, access: 'write' })) ? ['lower_risk'] : []),
-    ...(choice.access === 'write' && operation.idempotency === undefined && !operation.rest ? ['no_idempotency_key'] : []),
-    ...Object.entries(choice.results).filter(([pointer, { use, personal }]) => use === 'show' && !personal && isPersonal(pointer.split('/').filter((token) => token !== '*').at(-1) ?? '')).map(([pointer]) => `called_plain:${pointer}`),
-    ...(choice.open ? ['for_anybody'] : []),
-  ];
 }

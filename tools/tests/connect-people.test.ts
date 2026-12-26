@@ -42,7 +42,7 @@ test('one prepares, another takes over, and only who may do each part alone asks
   assert.equal(taken.draft.updatedBy, 'demo-engineer');
 
   for (const person of [business, engineer]) assert.equal(await status(person(`${at}/changes`, { version: taken.version, reason: 'mine alone' })), 403, 'nobody asks for more than they may do part by part');
-  assert.equal(await status(admin(`${at}/changes`, { version, reason: 'an old look' })), 400, 'what is sent is what was seen');
+  assert.equal(await status(admin(`${at}/changes`, { version, reason: 'an old look' })), 409, 'what is sent is what was seen');
   const { change: { id } } = await admin(`${at}/changes`, { version: taken.version, reason: 'connect' });
   assert.equal(await status(admin(`/changes/${id}/decision`, { approve: true })), 403, 'not by who asked');
   assert.equal(await status(admin(`/changes/${id}/apply`, {})), 409, 'not before a second person');
@@ -52,7 +52,10 @@ test('one prepares, another takes over, and only who may do each part alone asks
   assert.equal(summary.part, 'summary');
   const [read, write] = summary.wanted.actions;
   assert.deepEqual([read.does, read.confirmation, write.does, write.confirmation, write.calls], ['read', 'never', 'write', 'always', 'POST /customers/{customerId}/deliveries/{deliveryId}/move']);
-  assert.deepEqual([read.customerFrom, write.customerFrom, write.asksFor], ['sign-in', 'sign-in', ['deliveryId', 'newDate']]);
+  assert.deepEqual([read.customerFrom, write.customerFrom, write.asksFor.map(({ name, couldName }: any) => [name, couldName])], ['sign-in', 'sign-in', [['deliveryId', 'something'], ['newDate', undefined]]]);
+  assert.deepEqual(write.departures, [{ code: 'asked_for_a_reference', field: '/path/deliveryId' }], 'that the customer says which one it is');
+  assert.deepEqual([summary.wanted.system.address, summary.wanted.system.credential, summary.wanted.system.isNew], [`${world.systems}/deliveries`, null, true]);
+  assert.deepEqual([summary.wanted.assistant.brand.name, summary.wanted.assistant.alwaysSaid.length > 0, summary.wanted.moves], ['Mira', true, []]);
   assert.ok(read.shows.some(({ from, masked }: any) => from === '/deliveries/*/courierPhone' && masked) && !JSON.stringify(read.shows).includes('routeNotes'));
   await second(`/changes/${id}/decision`, { approve: true });
   assert.equal(await status(engineer(`/changes/${id}/apply`, {})), 403, 'an approval does not lend a permission');

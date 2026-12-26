@@ -7,7 +7,9 @@ import { actorOf, type ControlPlaneDeps } from '../deps.js';
 import { invalid } from '../input.js';
 import { digestText } from '../kinds.js';
 import { proposalFor } from './classify.js';
-import { connectorOf } from './compile.js';
+import { choiceOf } from './compile.js';
+import { vocabularyOf } from './names.js';
+import { connectorOf } from './place.js';
 import { explained } from './explain.js';
 import { plain, readContent, type Choice, type Draft, type Source } from './draft.js';
 
@@ -44,7 +46,7 @@ function placeIn(pack: LoadedPack): { readonly agent: string; readonly subAgent:
 function choicesFor(draft: Draft, operations: readonly ImportedOperation[], pack: LoadedPack): Record<string, Choice> {
   const before = new Map((draft.source?.operations ?? []).map((operation) => [operation.name, canonicalJson(operation)]));
   return Object.fromEntries(operations.map((operation) => {
-    const [known, proposal] = [draft.choices[operation.name], proposalFor(operation, placeIn(pack))];
+    const [known, proposal] = [choiceOf(draft, operation.name), proposalFor(operation, placeIn(pack), vocabularyOf(pack))];
     if (!known) return [operation.name, proposal];
     if (before.get(operation.name) === canonicalJson(operation)) return [operation.name, known];
     return [operation.name, { ...known, reviewed: false, inputs: { ...proposal.inputs, ...Object.fromEntries(Object.entries(known.inputs).filter(([pointer]) => Object.hasOwn(proposal.inputs, pointer))) }, results: { ...proposal.results, ...known.results } }];

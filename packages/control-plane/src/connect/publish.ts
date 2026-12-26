@@ -3,16 +3,18 @@
  * digest: what every part of the configuration it touches will be, and what each was when it was
  * asked for. Whoever asks and whoever approves must hold what each part needs alone, and see the
  * whole content; it is applied only over exactly what they saw. The tenant's own actions come last,
- * so no agent can choose one before what it runs on is there. Decision 0069.
+ * so no agent can choose one before what it runs on is there. A plan holds the configuration and who
+ * prepared it, and goes when nobody waits for it any more. Decision 0069.
  */
-import { ErrorCodes, PlatformError, type JsonObject, type JsonValue, type Principal, type TenantScope } from '@ameen/kernel';
-import type { ChangeKind } from '@ameen/policy';
+import { ErrorCodes, PlatformError, isPlatformError, isoTimestamp, type JsonObject, type JsonValue, type Principal, type TenantScope } from '@ameen/kernel';
+import type { ChangeKind, ChangeRequest } from '@ameen/policy';
 import type { Call } from '../route.js';
 import type { Part } from '../bundle/part.js';
 import { differences, same } from '../bundle/part.js';
-import { actorOf, type ControlPlaneDeps } from '../deps.js';
+import { actorOf, allOf, type ControlPlaneDeps } from '../deps.js';
 import { invalid } from '../input.js';
 import { digestText, only } from '../kinds.js';
+import { CUT_OFF_MS, waitingChanges } from '../waiting.js';
 import { TOUCHED, type State, type TouchedPart } from './compile.js';
 import { plain } from './draft.js';
 
@@ -36,11 +38,17 @@ export interface Publishing {
   state(scope: TenantScope): Promise<State>;
   /** Keeps the plan and returns the content of the change to submit. `conflict` when it would change nothing. */
   plan(scope: TenantScope, draft: string, summary: JsonObject, state: State, wanted: State): Promise<JsonObject>;
-  /** The summary, and for each part what differs, as far as the caller may read that part. */
-  content(call: Pick<Call, 'scope' | 'holds'>, payload: JsonObject): Promise<readonly object[]>;
+  /** The summary, and for each part what differs, as far as the caller may read that part. Nothing once the plan is gone. */
+  content(call: Pick<Call, 'scope' | 'holds'>, payload: JsonObject): Promise<readonly object[] | undefined>;
+  /** Removes the plan of a request that is over, unless another request is for the same. */
+  release(scope: TenantScope, change: Pick<ChangeRequest, 'kind' | 'payload'>): Promise<void>;
+  /** Removes every plan no request waits for any more: refused, run out, carried out, or never asked for. Returns how many went. */
+  tidy(scope: TenantScope): Promise<number>;
 }
 
 const conflict = (detail: string): PlatformError => new PlatformError(ErrorCodes.CONFLICT, `control plane: ${detail}`);
+
+const idOf = (plan: string): string => plan.slice('sha-256:'.length);
 
 type Mine = Part & { readonly name: TouchedPart };
 
@@ -55,8 +63,8 @@ function planReader({ storage: { documents }, identity, crypto }: ControlPlaneDe
   };
   const load = async (scope: TenantScope, payload: JsonObject): Promise<Plan> => {
     const { plan } = read(payload);
-    const stored = (await documents.get<JsonObject>(scope, PLANS, plan.slice('sha-256:'.length)))?.value;
-    if (!stored) throw new PlatformError(ErrorCodes.NOT_FOUND, 'control plane: there is no such plan');
+    const stored = (await documents.get<JsonObject>(scope, PLANS, idOf(plan)))?.value['plan'];
+    if (stored === undefined) throw new PlatformError(ErrorCodes.NOT_FOUND, 'control plane: there is no such plan');
     if (digest(stored) !== plan) throw new PlatformError(ErrorCodes.INTEGRITY_FAILED, 'control plane: the plan is not what was asked for');
     return stored as unknown as Plan;
   };
@@ -80,6 +88,33 @@ function planReader({ storage: { documents }, identity, crypto }: ControlPlaneDe
   return { digest, read, load, pending, allowed };
 }
 
+/** What becomes of plans nobody waits for. */
+function planKeeper(deps: ControlPlaneDeps, read: (payload: JsonObject) => { readonly plan: string }): Pick<Publishing, 'release' | 'tidy'> {
+  const { clock, storage: { documents } } = deps;
+  const needed = async (scope: TenantScope): Promise<ReadonlySet<string>> => new Set((await waitingChanges(deps, scope)).filter(({ kind }) => kind === CONNECT_KIND).map(({ payload }) => idOf(read(payload).plan)));
+  // Asked for again in this moment, it has another version and stays.
+  const remove = (scope: TenantScope, id: string, version: number): Promise<boolean> => documents.delete(scope, PLANS, id, { ifVersion: version }).catch(() => false);
+  return {
+    async release(scope, { kind, payload }) {
+      if (kind !== CONNECT_KIND) return;
+      const id = idOf(read(payload).plan);
+      const found = await documents.get<JsonObject>(scope, PLANS, id);
+      if (found && !(await needed(scope)).has(id)) await remove(scope, id, found.version);
+    },
+    async tidy(scope) {
+      const kept = await allOf((cursor) => documents.query<JsonObject>(scope, PLANS, { limit: 20, ...(cursor === undefined ? {} : { cursor }) }));
+      if (kept.length === 0) return 0;
+      const waited = await needed(scope);
+      let gone = 0;
+      for (const { id, value, version } of kept) {
+        if (waited.has(id) || clock.now() - Date.parse(String(value['at'])) < CUT_OFF_MS) continue;
+        if (await remove(scope, id, version)) gone += 1;
+      }
+      return gone;
+    },
+  };
+}
+
 export function createPublishing(deps: ControlPlaneDeps, all: readonly Part[]): Publishing {
   const { documents } = deps.storage;
   const parts = TOUCHED.map((name) => all.find((part) => part.name === name) as Mine);
@@ -95,17 +130,22 @@ export function createPublishing(deps: ControlPlaneDeps, all: readonly Part[]): 
         for (const [part, next, now] of await pending(scope, plan)) await part.apply({ scope, by, actor: actorOf(by), changeId: id, platform: false, keeps: () => undefined }, next, now);
       },
     } satisfies ChangeKind,
+    ...planKeeper(deps, read),
     state: async (scope: TenantScope) => Object.fromEntries(await Promise.all(parts.map(async (part) => [part.name, await part.collect(scope)] as const))) as State,
     async plan(scope: TenantScope, draft: string, summary: JsonObject, state: State, wanted: State) {
       const changed = TOUCHED.filter((name) => !same(state[name], wanted[name]));
       if (changed.length === 0) throw conflict('everything in this draft is in force already');
       const plan = plain({ draft, summary, wanted: Object.fromEntries(changed.map((name) => [name, wanted[name]])), over: Object.fromEntries(changed.map((name) => [name, digest(state[name])])) }) as JsonObject;
       const key = digest(plan);
-      await documents.put(scope, PLANS, key.slice('sha-256:'.length), plan);
+      await documents.put(scope, PLANS, idOf(key), { at: isoTimestamp(deps.clock), plan });
       return { draft, plan: key };
     },
     async content({ scope, holds }: Pick<Call, 'scope' | 'holds'>, payload: JsonObject) {
-      const plan = await load(scope, payload);
+      const plan = await load(scope, payload).catch((error: unknown) => {
+        if (isPlatformError(error) && error.code === ErrorCodes.NOT_FOUND) return undefined;
+        throw error;
+      });
+      if (!plan) return undefined;
       const shown = await Promise.all(parts.filter(({ name }) => plan.wanted[name] !== undefined).map(async (part) => {
         if (!holds(part.reader)) return [{ part: part.name }];
         const [next, now, key] = [plan.wanted[part.name] as JsonValue, await part.collect(scope), KEYS[part.name]];

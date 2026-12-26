@@ -4,11 +4,13 @@ import { test } from 'node:test';
 import { readOpenApi, type ImportedOperation } from '@ameen/action-gateway';
 import type { JsonObject, JsonValue } from '@ameen/kernel';
 import { readOverlay, type LoadedPack } from '@ameen/packs';
-import { isPersonal, isSecret, namesCustomer, proposalFor, riskOf } from '../src/connect/classify.js';
-import { compileDraft, departures, patternOf, type Compiled, type State } from '../src/connect/compile.js';
+import { proposalFor, riskOf } from '../src/connect/classify.js';
+import { compileDraft, patternOf, type Compiled, type State } from '../src/connect/compile.js';
 import { readContent, type Choice, type Draft } from '../src/connect/draft.js';
+import { isPersonal, isSecret, namesCustomer } from '../src/connect/names.js';
 import { resultPlan } from '../src/connect/results.js';
 import { sampleOf } from '../src/connect/sandbox.js';
+import { departures } from '../src/connect/summary.js';
 
 const PACK = {
   id: 'generic', version: '1.0.0', hooks: new Map(),
@@ -59,13 +61,13 @@ const codes = (choices: Record<string, Choice>, more?: Partial<Draft>, state?: S
 test('a field nobody knows is called personal, and whatever could name a customer is the one who signed in', () => {
   for (const name of ['customer_id', 'customerId', 'CustomerNo', 'userEmail', 'client-ref', 'memberNumber', 'uid', 'account_holder', 'onBehalfOf', 'guest']) assert.equal(namesCustomer(name), true, name);
   for (const name of ['orderId', 'customerNote', 'newDate', 'userAgent', 'guestCount']) assert.equal(namesCustomer(name), false, name);
-  for (const name of ['remark', 'blood_group', 'xyz', 'phone', 'diagnosis', 'nationalId', '备注']) assert.equal(isPersonal(name), true, name);
-  for (const name of ['status', 'total', 'expectedDate', 'orderStatus']) assert.equal(isPersonal(name), false, name);
+  for (const name of ['remark', 'blood_group', 'xyz', 'phone', 'diagnosis', 'nationalId', '备注', 'total', 'orderStatus']) assert.equal(isPersonal(`/${name}`), true, name);
+  for (const name of ['status', 'quantity', 'expectedDate']) assert.equal(isPersonal(`/${name}`), false, name);
   for (const name of ['apiToken', 'client_secret', 'password', 'X-Api-Key', 'cvv']) assert.equal(isSecret(name), true, name);
   for (const name of ['idempotencyKey', 'orderKey', 'tokens_left', 'status']) assert.equal(isSecret(name), false, name);
   const { inputs, results } = proposalFor(named('listVisits'), PLACE);
   assert.deepEqual([inputs['/query/customer_id']?.use, inputs['/query/page']?.use], ['customer', 'leave_out']);
-  assert.deepEqual(Object.fromEntries(Object.entries(results).map(([at, { use, personal }]) => [at, [use, personal]])), { '/visits/*/status': ['show', false], '/visits/*/guestPhone': ['mask', true], '/visits/*/apiToken': ['leave_out', true], '/visits/*/remark': ['show', true], '/total': ['show', false] });
+  assert.deepEqual(Object.fromEntries(Object.entries(results).map(([at, { use, personal }]) => [at, [use, personal]])), { '/visits/*/status': ['show', false], '/visits/*/guestPhone': ['mask', true], '/visits/*/apiToken': ['leave_out', true], '/visits/*/remark': ['show', true], '/total': ['show', true] });
 });
 
 test('nothing is used before somebody says so, no change is a low risk, and a word is not enough to be a read', () => {
@@ -149,11 +151,14 @@ test('only chosen fields come through, each as one value, under the name a perso
 test('the second person sees where somebody went against the suggestion', () => {
   const list = named('listVisits');
   assert.deepEqual(departures(list, settled(list)), []);
-  assert.deepEqual(departures(list, settled(list, (c) => (c.results['/visits/*/remark'].personal = false))), ['called_plain:/visits/*/remark']);
+  assert.deepEqual(departures(list, settled(list, (c) => (c.results['/visits/*/remark'].personal = false))), [{ code: 'called_plain', field: '/visits/*/remark' }]);
   const cancel = named('cancelVisit');
-  assert.deepEqual(departures(cancel, settled(cancel, (c) => (c.risk = 'medium'))), ['lower_risk']);
+  // Which visit it is is the customer's word: whoever approves is told, and that the system knows no key for a change.
+  const asked = [{ code: 'no_idempotency_key' }, { code: 'asked_for_a_reference', field: '/path/visitId' }];
+  assert.deepEqual(departures(cancel, settled(cancel)), asked);
+  assert.deepEqual(departures(cancel, settled(cancel, (c) => (c.risk = 'medium'))), [{ code: 'lower_risk' }, ...asked]);
   const tool = toolNamed('get_things', 'server_says_reads');
-  assert.deepEqual(departures(tool, settled(tool, (c) => Object.assign(c, { access: 'read', open: true }))), ['called_a_read', 'for_anybody']);
+  assert.deepEqual(departures(tool, settled(tool, (c) => Object.assign(c, { access: 'read', open: true }))), [{ code: 'called_a_read' }, { code: 'for_anybody' }]);
 });
 
 test('words of a customer become a pattern of those words, and a made-up answer has every field', () => {

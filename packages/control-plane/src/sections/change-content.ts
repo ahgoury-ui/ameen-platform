@@ -5,11 +5,12 @@
 import { BINDING_KIND, CONNECTOR_KIND, type Registry } from '@ameen/action-gateway';
 import type { JsonObject } from '@ameen/kernel';
 import { HOST_ASSIGN, HOST_CHANGE, ISSUER_CHANGE, type Permission } from '@ameen/identity';
-import { OVERLAY_KIND } from '@ameen/packs';
+import { OVERLAY_KIND, readOverlay } from '@ameen/packs';
 import type { ChangeRequest } from '@ameen/policy';
 import type { Bundles } from '../bundle/import.js';
 import { IMPORT_KIND } from '../bundle/import.js';
 import { CONNECT_KIND } from '../connect/publish.js';
+import { movesOf, type Move } from '../connect/routing.js';
 import type { Connecting } from '../connect/service.js';
 import type { ControlPlaneDeps } from '../deps.js';
 import { CONSENT_KIND, MODELS_KIND, RETENTION_KIND } from '../kinds.js';
@@ -18,7 +19,7 @@ import type { Call } from '../route.js';
 import { identityContent } from './identity-content.js';
 
 /** Either both sides of one thing, or a list of parts that differ. */
-export type ChangeContent = { readonly wanted: unknown; readonly current: unknown; readonly outdated?: true } | { readonly parts: readonly object[] };
+export type ChangeContent = { readonly wanted: unknown; readonly current: unknown; readonly outdated?: true; readonly moves?: readonly Move[] } | { readonly parts: readonly object[] };
 export interface ContentSources {
   readonly bundles: Bundles;
   readonly platformKinds: PlatformKinds;
@@ -55,7 +56,11 @@ function readersOf(deps: ControlPlaneDeps, { bundles, platformKinds, connecting 
   return {
     [BINDING_KIND]: config(ofRegistry(gateway.bindings)),
     [CONNECTOR_KIND]: config(ofRegistry(gateway.connectors)),
-    [OVERLAY_KIND]: config(async ({ scope }, payload) => ({ current: (await overlays.active(scope, text(payload, 'pack')))?.overlay ?? null, wanted: payload['digest'] === null ? null : ((await overlays.proposal(scope, text(payload, 'pack'), text(payload, 'digest'))) ?? null) })),
+    [OVERLAY_KIND]: config(async ({ scope }, payload) => {
+      const wanted = payload['digest'] === null ? undefined : await overlays.proposal(scope, text(payload, 'pack'), text(payload, 'digest'));
+      const moves = wanted ? await movesOf(deps, scope, readOverlay(wanted)) : [];
+      return { current: (await overlays.active(scope, text(payload, 'pack')))?.overlay ?? null, wanted: wanted ?? null, ...(moves.length > 0 ? { moves } : {}) };
+    }),
     [ruleSets.changeKind.kind]: {
       reads: ['policy.read'],
       async look({ scope }, payload) {
@@ -68,7 +73,7 @@ function readersOf(deps: ControlPlaneDeps, { bundles, platformKinds, connecting 
     [MODELS_KIND]: { reads: ['config.read', 'usage.read'], look: async ({ scope }, payload) => ({ current: (await models.settings.get(scope)).own ?? null, wanted: payload['settings'] ?? null }) },
     // The request holds digests only; each part is shown to whoever may read it.
     [IMPORT_KIND]: config(async (call, payload) => ({ parts: await comparedFor(bundles, call, text(payload, 'bundle')) })),
-    [CONNECT_KIND]: config(async (call, payload) => ({ parts: await connecting.publishing.content(call, payload) })),
+    [CONNECT_KIND]: config(async (call, payload) => ((parts) => (parts ? { parts } : undefined))(await connecting.publishing.content(call, payload))),
     ...Object.fromEntries([ISSUER_CHANGE, HOST_CHANGE, HOST_ASSIGN].map((kind) => [kind, { reads: ['identity.read'], look: ({ scope }, payload) => identityContent(identity, scope, kind, payload) } satisfies Shown])),
     ...Object.fromEntries(Object.entries(platformKinds.contents).map(([kind, { reads, look }]) => [kind, { reads, look: (_call, payload) => look(payload) } satisfies Shown])),
   };

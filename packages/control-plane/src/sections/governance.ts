@@ -62,12 +62,13 @@ function modelRoutes({ models, policy, storage }: ControlPlaneDeps): readonly Ro
 export function changeRoutes(deps: ControlPlaneDeps, sources: ContentSources, level: Route['level'], prefix = ''): readonly Route[] {
   const { approvals } = deps.policy;
   const views = createChangeViews(deps, sources);
-  /** A bundle nobody waits for any more goes at once; what is left behind by a failure here goes at the next round of the server's caretaker. */
-  const settled = async (change: Promise<ChangeRequest>): Promise<{ readonly change: ChangeRequest }> => {
+  /** What was kept for a request nobody waits for any more goes at once, a bundle or a plan; what is left behind by a failure here goes at the next round of the server's caretaker. */
+  const settled = async ({ scope, params }: Call, change: Promise<ChangeRequest>): Promise<{ readonly change: ChangeRequest }> => {
     try {
       return { change: await change };
     } finally {
       if (level === 'platform') await sources.platformKinds.shelf.tidy().catch(() => 0);
+      else await approvals.get(scope, params['id'] as string).then((now) => now && sources.connecting.publishing.release(scope, now)).catch(() => undefined);
     }
   };
   const section: Section = level === 'platform' ? 'platform' : 'approvals';
@@ -96,9 +97,9 @@ export function changeRoutes(deps: ControlPlaneDeps, sources: ContentSources, le
     },
     {
       method: 'POST', path: `${prefix}/changes/:id/decision`, permission: decide, writes: true, input: { approve: 'flag', note: 'text?' }, summary: 'Approves or rejects a change. Never by whoever asked for it, and only with the permission its kind needs.',
-      run: ({ scope, params, input, by }) => settled(approvals.decide(scope, params['id'] as string, { checker: by, approve: input.flag('approve'), ...(input.has('note') ? { note: input.text('note') } : {}) })),
+      run: (call) => settled(call, approvals.decide(call.scope, call.params['id'] as string, { checker: call.by, approve: call.input.flag('approve'), ...(call.input.has('note') ? { note: call.input.text('note') } : {}) })),
     },
-    { method: 'POST', path: `${prefix}/changes/:id/apply`, permission: carryOut, writes: true, input: NONE, summary: 'Carries out an approved change, once, if what it was approved over still holds.', run: ({ scope, params, by }) => settled(approvals.apply(scope, params['id'] as string, { by })) },
+    { method: 'POST', path: `${prefix}/changes/:id/apply`, permission: carryOut, writes: true, input: NONE, summary: 'Carries out an approved change, once, if what it was approved over still holds.', run: (call) => settled(call, approvals.apply(call.scope, call.params['id'] as string, { by: call.by })) },
   ]);
 }
 

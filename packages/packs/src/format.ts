@@ -24,6 +24,7 @@ const name = text(64, NAME, 'a lowercase name');
 const actionId = text(128, ACTION_ID, 'an action id such as orders.track');
 const slotName = text(64, SLOT, 'a slot name of letters, digits and underscores');
 const field = text(64, /^[\p{L}\p{N}_-]{1,64}$/u, 'the name of a field');
+const word = text(32, /^\p{Ll}{2,32}$/u, 'one word in small letters');
 const locale = text(35, LOCALE, 'a language tag');
 const sentence = text(2000);
 export const localized = record(LOCALE, sentence, 32);
@@ -144,6 +145,11 @@ export const manifestFile = object(
     dataClasses: list(object({ id: name, description: sentence }), 0, 32),
     /** Fields that never leave in full: demonstration data that holds one must have a mask over it. */
     maskedFields: list(field, 0, 64),
+    /**
+     * What systems of this industry call a customer (`customer`) and the numbers one is found by (`number`), each as one
+     * word in small letters. The import of a tenant's own system reads the names of fields with them.
+     */
+    fieldWords: object({}, { customer: list(word, 1, 64), number: list(word, 1, 64) }),
   },
 );
 

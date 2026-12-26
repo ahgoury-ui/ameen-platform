@@ -1,5 +1,6 @@
 /** What a reader gives is checked before anything is made of it, and checking it holds nobody up. */
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import { checkRead, type ReadLimits } from '../src/reading/port.js';
 import { reasonIs } from './reason.js';
@@ -39,4 +40,18 @@ test('the longest document of the slowest text is checked in short pieces', asyn
 test('a passage with signs nobody sees or too many on one letter is refused; a line break is none', async () => {
   for (const text of ['a\u200bb', 'a\u0000b', 'a\ufe0fb', `a${'\u0301'.repeat(9)}`]) await assert.rejects(checkRead(answer(1, text), LIMITS), reasonIs('reading_failed'), JSON.stringify(text));
   for (const text of ['a\r\nb', 'a\tb', `a${'\u0301'.repeat(8)}`, 'النص العربيّ']) assert.equal((await checkRead(answer(1, text), LIMITS)).passages[0]?.text, text);
+});
+
+test('in its process the reader has no door of JavaScript to the network, and makes no WebAssembly', () => {
+  const program = `
+    const { closeNetwork, withoutWebAssembly } = await import(${JSON.stringify(new URL('../src/reading/alone.ts', import.meta.url).href)});
+    closeNetwork(); withoutWebAssembly();
+    const [net, http, dgram, dns] = await Promise.all(['net', 'http', 'dgram', 'dns'].map((name) => import('node:' + name)));
+    const doors = { fetch: () => fetch('http://127.0.0.1:9'), connect: () => net.connect(9), socket: () => new net.Socket().connect(9), http: () => http.get('http://127.0.0.1:9'), dgram: () => dgram.createSocket('udp4'), dns: () => dns.lookup('x', () => {}) };
+    const open = [];
+    for (const [name, run] of Object.entries(doors)) try { await run(); open.push(name); } catch (error) { if (error.message !== 'there is no network here') open.push(name + ' ' + error.message); }
+    console.log(JSON.stringify([open, typeof WebAssembly]));
+    process.exit(0);`;
+  const { stdout, stderr } = spawnSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', program], { encoding: 'utf8' });
+  assert.deepEqual(JSON.parse(stdout || 'null'), [[], 'undefined'], stderr);
 });

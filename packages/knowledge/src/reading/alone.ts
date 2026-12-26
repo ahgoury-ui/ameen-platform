@@ -30,6 +30,14 @@ export function closeNetwork(): void {
   for (const name of ['fetch', 'WebSocket', 'EventSource']) Object.defineProperty(globalThis, name, { value: closed });
 }
 
+/**
+ * Node lets code of this kind be made even where making code out of text is off. Only what unpacks
+ * pictures would use it, and its memory is counted by nobody here.
+ */
+export function withoutWebAssembly(): void {
+  Reflect.deleteProperty(globalThis, 'WebAssembly');
+}
+
 /** Libraries write warnings, and a warning can quote the document. */
 export function silence(): void {
   for (const name of ['log', 'info', 'warn', 'error', 'debug', 'trace', 'dir'] as const) console[name] = () => undefined;

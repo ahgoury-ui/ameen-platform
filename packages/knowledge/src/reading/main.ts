@@ -3,7 +3,7 @@
  * JSON that says what comes, and then the bytes of the document; it gives one line with the length
  * of its answer, and then the answer. Nothing else is said to anybody, whatever goes wrong.
  */
-import { closeNetwork, limitMemory, silence, EXIT_LEFT_ALONE } from './alone.js';
+import { closeNetwork, limitMemory, silence, withoutWebAssembly, EXIT_LEFT_ALONE } from './alone.js';
 import type { ReadRequest } from './port.js';
 import { readDocument } from './read.js';
 import { Refused } from './refused.js';
@@ -33,6 +33,7 @@ async function work(told: Told, bytes: Uint8Array): Promise<void> {
 
 silence();
 closeNetwork();
+withoutWebAssembly();
 process.on('uncaughtException', () => answer({ refused: 'reading_failed' }));
 
 const parts: Buffer[] = [];

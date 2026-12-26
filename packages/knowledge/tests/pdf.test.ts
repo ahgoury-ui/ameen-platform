@@ -52,7 +52,9 @@ test('columns whose lines are not level, points that are drawn, and letters of P
   assert.deepEqual(await linesOf([arabic(540, 700, 'يهتم به', 11, false)], {}, new Map([['ي', 'ی'], ['ه', 'ھ']])), ['يهتم به']);
 });
 
-const grid = (rows: readonly (readonly string[])[], y = 700, xs = [60, 200, 330]): string => rows.map((cells, row) => cells.map((text, column) => (text === '' ? '' : line(xs[column] as number, y - 20 * row, text))).join('')).join('');
+/** `names`: the first row stands in bold letters. */
+const grid = (rows: readonly (readonly string[])[], y = 700, xs = [60, 200, 330], names = true): string => rows.map((cells, row) => cells.map((text, column) => (text === '' ? '' : line(xs[column] as number, y - 20 * row, text, 11, names && row === 0))).join('')).join('');
+const plain = (rows: readonly (readonly string[])[], y = 700): string => grid(rows, y, undefined, false);
 
 test('a table says the names of its columns with each row, with lines drawn and without, and from the right', async () => {
   const rows = [['Card', 'Fee', 'Limit'], ['Blue', '25', '5000'], ['Green', '40', '9000']];
@@ -61,10 +63,10 @@ test('a table says the names of its columns with each row, with lines drawn and 
   const { blocks } = await read([line(60, 740, 'Fees for one month:') + grid(rows) + lines(60, 610, ['All fees may change without a word to anybody.'])]);
   assert.deepEqual(blocks.map(({ text }) => text), ['Fees for one month:', ...expected, 'All fees may change without a word to anybody.']);
   assert.equal(blocks[1]?.line?.lead, 'Fees for one month:');
-  assert.deepEqual(await linesOf([arabic(500, 700, 'البطاقة') + arabic(300, 700, 'الرسوم') + arabic(500, 680, 'الزرقاء') + arabic(300, 680, '25')]), ['البطاقة: الزرقاء; الرسوم: 25']);
+  assert.deepEqual(await linesOf([arabic(500, 700, 'البطاقة', 11, true, true) + arabic(300, 700, 'الرسوم', 11, true, true) + arabic(500, 680, 'الزرقاء') + arabic(300, 680, '25')]), ['البطاقة: الزرقاء; الرسوم: 25']);
   // Cells of two lines between drawn lines are one row.
   const ruled = [710, 690, 650, 630].map((y) => `60 ${y} 340 0.5 re f\n`).join('');
-  assert.deepEqual(await linesOf([ruled + grid([['Card', 'Fee', 'Limit']]) + line(60, 676, 'Blue') + line(200, 676, '25 for') + line(330, 676, '5000') + line(60, 660, 'card') + line(200, 660, 'a month') + grid([['Green', '40', '9000']], 636)]), ['Card: Blue card; Fee: 25 for a month; Limit: 5000', 'Card: Green; Fee: 40; Limit: 9000']);
+  assert.deepEqual(await linesOf([ruled + grid([['Card', 'Fee', 'Limit']]) + line(60, 676, 'Blue') + line(200, 676, '25 for') + line(330, 676, '5000') + line(60, 660, 'card') + line(200, 660, 'a month') + plain([['Green', '40', '9000']], 636)]), ['Card: Blue card; Fee: 25 for a month; Limit: 5000', 'Card: Green; Fee: 40; Limit: 9000']);
 });
 
 test('a table and a paragraph go on over the end of a page, and each passage knows its pages', async () => {
@@ -74,7 +76,8 @@ test('a table and a paragraph go on over the end of a page, and each passage kno
     grid([['Card', 'Fee'], ['Green', '40']], 760) + line(60, 650, 'The end of it.'),
   ]);
   assert.deepEqual(blocks.map(({ text, place }) => [text, place?.number, place?.to]), [['Cards', 1, undefined], ['A card that was sold in one of our branches is valid for one year, and it is not refunded after that year.', 1, 2], ['Card: Blue; Fee: 25', 2, undefined], ['Card: Green; Fee: 40', 3, undefined], ['The end of it.', 3, undefined]]);
-  assert.deepEqual(passagesOf(blocks, 99).map(({ place }) => place), [{ kind: 'page', number: 1, to: 3 }]);
+  // Two tables, one on each page: each has a passage of its own.
+  assert.deepEqual(passagesOf(blocks, 99).map(({ place }) => place), [{ kind: 'page', number: 1, to: 3 }, { kind: 'page', number: 1, to: 3 }]);
 });
 
 test('what stands on every page is said once, and the number of a page is not said', async () => {
@@ -213,18 +216,20 @@ test('what is struck through is left out and counted, a word in part as a whole'
 test('rows of a table without lines are not put together where they hold figures', async () => {
   const rows = [['Plan', 'Period', 'Price'], ['Basic', 'Monthly', '10'], ['', 'Yearly', '100'], ['Plus', 'Monthly', '20'], ['', 'Yearly', '200']];
   const { blocks, unreadStyles } = await read([rows.map((cells, row) => cells.map((text, column) => (text === '' ? '' : line([60, 200, 330][column] as number, 700 - 16 * row, text))).join('')).join('')]);
-  assert.deepEqual([blocks.map(({ text }) => text), unreadStyles], [['Plan: Basic; Period: Monthly; Price: 10', 'Period: Yearly; Price: 100', 'Plan: Plus; Period: Monthly; Price: 20', 'Period: Yearly; Price: 200'], 2]);
+  // Nor do they say which rows name the columns, or what an empty place stands for.
+  const as = (lines: readonly string[]): readonly unknown[] => [lines, 1];
+  assert.deepEqual([blocks.map(({ text }) => text), unreadStyles], as(['Plan; Period; Price', 'Basic; Monthly; 10', 'Yearly; 100', 'Plus; Monthly; 20', 'Yearly; 200']));
   // Lines that part groups of rows do not make one row of each group.
   const ruled = [710, 690, 650].map((y) => `60 ${y} 340 0.5 re f\n`).join('');
   assert.deepEqual((await linesOf([ruled + grid([['Card', 'Fee', 'Limit'], ['Blue', '25', '5000'], ['Green', '40', '9000'], ['Red', '50', '100']], 700)])), ['Card: Blue; Fee: 25; Limit: 5000', 'Card: Green; Fee: 40; Limit: 9000', 'Card: Red; Fee: 50; Limit: 100']);
 });
 
 const uprights = (xs: readonly number[], top: number, bottom: number): string => xs.map((x) => `${x} ${bottom} 0.5 ${top - bottom} re f\n`).join('');
-test('a cell between lines that goes over several columns is said of each', async () => {
+test('a cell between lines that goes over several columns ends the names, and so does a figure between two columns', async () => {
   const frame = [715, 695, 675, 655].map((y) => `50 ${y} 350 0.5 re f\n`).join('') + uprights([50, 190, 400], 715, 655) + uprights([320], 715, 695) + uprights([320], 675, 655);
-  assert.deepEqual(await linesOf([frame + grid([['Fee', 'Classic', 'Gold']]) + line(60, 680, 'Annual') + line(300, 680, '100') + grid([['Late', '5', '6']], 660)]), ['Fee: Annual; Classic: 100; Gold: 100', 'Fee: Late; Classic: 5; Gold: 6']);
+  assert.deepEqual(await linesOf([frame + grid([['Fee', 'Classic', 'Gold']]) + line(60, 680, 'Annual') + line(300, 680, '100') + plain([['Late', '5', '6']], 660)]), ['Fee; Classic; Gold', 'Annual; 100', 'Late; 5; 6']);
   // Without lines nobody can say what a figure between two columns is of.
-  assert.equal((await read([grid([['Fee', 'Classic', 'Gold'], ['Late', '5', '6'], ['Other', '7', '8']]) + line(60, 640, 'Annual') + line(212, 640, '100')])).unreadStyles, 2);
+  assert.equal((await read([grid([['Fee', 'Classic', 'Gold'], ['Late', '5', '6'], ['Other', '7', '8']]) + line(60, 640, 'Annual') + line(212, 640, '100')])).unreadStyles, 1);
 });
 
 test('names of columns hold for their own table, also where the next one stands right below it or on the next page', async () => {
@@ -234,9 +239,9 @@ test('names of columns hold for their own table, also where the next one stands 
   assert.deepEqual(await linesOf([grid(cards) + grid(rooms, 605)]), expected);
   assert.deepEqual(await linesOf([grid(cards, 120), grid(rooms, 760)]), expected);
   // Behind a gap, and without names of its own.
-  assert.deepEqual((await linesOf([grid(cards) + grid(rooms.slice(1), 605)])).slice(2), ['Sea; 300', 'Garden; 200']);
-  // Rows that go on over the page, with the columns where they were: the names are said, and an approver is told.
-  assert.deepEqual(await known([grid(cards, 120), grid(rooms.slice(1), 760)]), [['Card: Blue; Fee: 25', 'Card: Green; Fee: 40', 'Card: Sea; Fee: 300', 'Card: Garden; Fee: 200'], 0, 2]);
+  assert.deepEqual((await linesOf([grid(cards) + plain(rooms.slice(1), 605)])).slice(2), ['Sea; 300', 'Garden; 200']);
+  // Rows that go on over the page: whether the names hold there, the file does not say.
+  assert.deepEqual(await known([grid(cards, 120), plain(rooms.slice(1), 760)]), [['Card: Blue; Fee: 25', 'Card: Green; Fee: 40', 'Sea; 300', 'Garden; 200'], 0, 1]);
 });
 
 test('two figures side by side stay two, and a sign before one stays', async () => {

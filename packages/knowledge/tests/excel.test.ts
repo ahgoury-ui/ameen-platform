@@ -11,10 +11,10 @@ const linesOf = async (...given: Parameters<typeof read>): Promise<string[]> => 
 
 test('each sheet is a place, its rows say the names of their columns', async () => {
   const { blocks } = await read([
-    { name: 'Card fees', rows: [['All fees are for one month.'], [], ['Card', 'Fee', 'Limit'], ['Blue', 25, 5000], ['Green', 40, undefined], [], ['Fees may change.']] },
+    { name: 'Card fees', rows: [['All fees are for one month.'], [], ['Card', 'Fee', 'Limit'].map(bold), ['Blue', 25, 5000], ['Green', 40, undefined], [], ['Fees may change.']] },
     { name: 'Sheet2', rows: [['Loose', 'words', 'only']] },
-    { name: 'أوقات العمل', rows: [['اليوم', 'من', 'إلى'], ['الاثنين', '٩:٠٠', '١٧:٠٠']] },
-  ]);
+    { name: 'أوقات العمل', rows: [['اليوم', 'من', 'إلى'].map(bold), ['الاثنين', '٩:٠٠', '١٧:٠٠']] },
+  ], LOOKS);
   assert.deepEqual(blocks.map(({ level, text, place }) => [level, text, place?.number, place?.name]), [
     [1, 'Card fees', 1, 'Card fees'], [undefined, 'All fees are for one month.', 1, 'Card fees'], [undefined, 'Card: Blue; Fee: 25; Limit: 5000', 1, 'Card fees'], [undefined, 'Card: Green; Fee: 40', 1, 'Card fees'], [undefined, 'Fees may change.', 1, 'Card fees'],
     [undefined, 'Loose; words; only', 2, 'Sheet2'],
@@ -70,9 +70,9 @@ test('a value in a format that shows nothing is left out, white on dark is not',
 });
 
 test('merged cells are said in each row they go over, and names over several columns with the names below them', async () => {
-  const rows = [['Room', 'Price', undefined], [undefined, 'Weekday', 'Weekend'], ['Garden', 20, 30], ['Sea', 40, 50]];
-  assert.deepEqual(await linesOf([{ name: 'Sheet1', rows, behind: '<mergeCells><mergeCell ref="B1:C1"/><mergeCell ref="A1:A2"/></mergeCells>' }]), ['Room: Garden; Price Weekday: 20; Price Weekend: 30', 'Room: Sea; Price Weekday: 40; Price Weekend: 50']);
-  assert.deepEqual(await linesOf([{ name: 'Sheet1', rows: [['Room', 'Day', 'Price'], ['Garden', 'Monday', 20], [undefined, 'Friday', 30]], behind: '<mergeCells><mergeCell ref="A2:A3"/></mergeCells>' }]), ['Room: Garden; Day: Monday; Price: 20', 'Room: Garden; Day: Friday; Price: 30']);
+  const rows = [[bold('Room'), bold('Price'), undefined], [undefined, bold('Weekday'), bold('Weekend')], ['Garden', 20, 30], ['Sea', 40, 50]];
+  assert.deepEqual(await linesOf([{ name: 'Sheet1', rows, behind: '<mergeCells><mergeCell ref="B1:C1"/><mergeCell ref="A1:A2"/></mergeCells>' }], LOOKS), ['Room: Garden; Price Weekday: 20; Price Weekend: 30', 'Room: Sea; Price Weekday: 40; Price Weekend: 50']);
+  assert.deepEqual(await linesOf([{ name: 'Sheet1', rows: [['Room', 'Day', 'Price'].map(bold), ['Garden', 'Monday', 20], [undefined, 'Friday', 30]], behind: '<mergeCells><mergeCell ref="A2:A3"/></mergeCells>' }], LOOKS), ['Room: Garden; Day: Monday; Price: 20', 'Room: Garden; Day: Friday; Price: 30']);
 });
 
 test('comments and what a sheet draws are counted', async () => {
@@ -102,8 +102,8 @@ test('a table behind a gap has its own names or none, and never those of the tab
   assert.deepEqual(await known([{ name: 'Sheet1', rows: [...first, [bold('Room'), bold('Price 2026')], ['Single', 300], ['Double', 450]] }], LOOKS), [['Card: Classic; Annual fee: 100', 'Card: Gold; Annual fee: 200', 'Room: Single; Price 2026: 300', 'Room: Double; Price 2026: 450'], 0, 0]);
   // Whether the names go on behind the gap nobody can say.
   assert.deepEqual(await known([{ name: 'Sheet1', rows: [...first, ['Single', 300], ['Double', 450]] }], LOOKS), [['Card: Classic; Annual fee: 100', 'Card: Gold; Annual fee: 200', 'Single; 300', 'Double; 450'], 0, 1]);
-  // Names of a second table right below the first.
-  assert.deepEqual((await known([{ name: 'Sheet1', rows: [...first.slice(0, 3), [bold('Room'), bold('Price')], ['Single', 300]] }], LOOKS))[0].at(-1), 'Room: Single; Price: 300');
+  // Where a second table stands right below the first, no names are said.
+  assert.deepEqual((await known([{ name: 'Sheet1', rows: [...first.slice(0, 3), [bold('Room'), bold('Price')], ['Single', 300]] }], LOOKS))[0].slice(-2), ['Room; Price', 'Single; 300']);
   // A row that is hidden is no gap.
   assert.deepEqual((await known([{ name: 'Sheet1', rows: [...first.slice(0, 2), ['Silver', 5], ['Gold', 200]], rowSays: { 3: 'hidden="1"' } }], LOOKS))[0], ['Card: Classic; Annual fee: 100', 'Card: Gold; Annual fee: 200']);
 });
@@ -114,7 +114,7 @@ test('a value merged over several columns is said of each of them, and what lies
   // Without names it is said once.
   assert.deepEqual((await known([{ name: 'Sheet1', rows: [['Annual fee 1', 100, undefined], ['Late fee 2', 5, 6]], behind: '<mergeCells><mergeCell ref="B1:C1"/></mergeCells>' }]))[0], ['Annual fee 1; 100', 'Late fee 2; 5; 6']);
   // Below a name over two columns the first figures are no names.
-  assert.deepEqual((await known([{ name: 'Sheet1', rows: [['Card', 'Fee', undefined], ['Blue', 5, 6], ['Green', 7, 8]], behind: '<mergeCells><mergeCell ref="B1:C1"/></mergeCells>' }]))[0], ['Card: Blue; Fee: 5; Fee: 6', 'Card: Green; Fee: 7; Fee: 8']);
+  assert.deepEqual((await known([{ name: 'Sheet1', rows: [[bold('Card'), bold('Fee'), undefined], ['Blue', 5, 6], ['Green', 7, 8]], behind: '<mergeCells><mergeCell ref="B1:C1"/></mergeCells>' }], LOOKS))[0], ['Card: Blue; Fee: 5; Fee: 6', 'Card: Green; Fee: 7; Fee: 8']);
 });
 
 test('a formula whose result was saved as nothing is refused, one that gives an empty text is not', async () => {
@@ -126,17 +126,20 @@ test('a formula whose result was saved as nothing is refused, one that gives an 
 test('letters within a cell are seen or not each by themselves', async () => {
   const shared = '<si><r><t>100 SAR </t></r><r><rPr><color rgb="FFFFFFFF"/></rPr><t>staff only </t></r><r><rPr><sz val="1"/></rPr><t>999</t></r><r><rPr><strike/><sz val="11"/></rPr><t>80</t></r></si><si><r><t>SAR 10</t></r><r><rPr><vertAlign val="superscript"/></rPr><t>2</t></r><r><t> monthly</t></r></si>';
   const rows = [[bold('Item'), bold('Fee')], ['Card', '<c r="@" t="s"><v>0</v></c>'], ['Loan', '<c r="@" t="s"><v>1</v></c>'], ['Safe', `<c r="@" t="inlineStr"><is><r><t>SAR 5</t></r><r><rPr><color rgb="FFFFFFFF"/></rPr><t>7</t></r></is></c>`], ['Box', styled(2, 'SAR 70')]];
-  assert.deepEqual(await known([{ name: 'Sheet1', rows }], { ...LOOKS, shared }), [['Item: Card; Fee: 100 SAR', 'Item: Loan; Fee: SAR 10 ² monthly', 'Item: Safe; Fee: SAR 5', 'Item: Box'], 5, 1]);
+  // "SAR 10 monthly" between two other amounts may be a name: from there on none is said.
+  assert.deepEqual(await known([{ name: 'Sheet1', rows }], { ...LOOKS, shared }), [['Item: Card; Fee: 100 SAR', 'Loan; SAR 10 ² monthly', 'Safe; SAR 5', 'Box'], 5, 2]);
 });
 
-test('names of columns may hold a year, and a row that only may be names is told of', async () => {
+test('names of columns may hold a year, and a row that only may be names is none or told of', async () => {
   const cards = Array.from({ length: 30 }, (_, index) => [`Card model number ${index}`, 100 + index, 200 + index]);
   const lines = await linesOf([{ name: 'Sheet1', rows: [[bold('Card'), bold('Fee 2025'), bold('Fee 2026')], ...cards] }], LOOKS);
   assert.deepEqual([lines.length, lines.at(-1)], [30, 'Card: Card model number 29; Fee 2025: 129; Fee 2026: 229']);
   assert.deepEqual((await known([{ name: 'Sheet1', rows: [[bold('Card'), bold('2025'), bold('2026')], ['Blue', 5, 6]] }], LOOKS)).slice(0, 3), [['Card: Blue; 2025: 5; 2026: 6'], 0, 0]);
   assert.deepEqual(await known([{ name: 'Sheet1', rows: [[bold('Suite'), bold('2000 SAR')], ['Double', '900 SAR']] }], LOOKS), [['Suite; 2000 SAR', 'Double; 900 SAR'], 0, 1]);
   assert.deepEqual(await known([{ name: 'Sheet1', rows: [[bold('Card'), bold('Up to 5 kg')], ['Blue', 9]] }], LOOKS), [['Card: Blue; Up to 5 kg: 9'], 0, 1]);
-  assert.deepEqual(await known([{ name: 'Sheet1', rows: [['Wifi', 'free'], ['Parking', 20]] }]), [['Wifi: Parking; free: 20'], 0, 1]);
+  // A first row that looks like the others is one of them.
+  assert.deepEqual(await known([{ name: 'Sheet1', rows: [['Wifi', 'free'], ['Parking', 20]] }]), [['Wifi; free', 'Parking; 20'], 0, 0]);
+  assert.deepEqual(await known([{ name: 'Sheet1', rows: [['Card', 'Fee', 'Limit'], ['Blue', 25, 5000]] }]), [['Card; Fee; Limit', 'Blue; 25; 5000'], 0, 1]);
 });
 
 test('a number keeps what only its colour or its pattern says of it', () => {

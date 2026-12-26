@@ -1,6 +1,6 @@
 /** Goes over the text of a Word file: its paragraphs, lists and tables, and what of them a reader does not see. */
 import type { Collector } from '../../extract/blocks.js';
-import { withRaised } from '../../text/raised.js';
+import { Joined } from '../../text/raised.js';
 import { isOn, unshaped } from '../packed/package.js';
 import { Grid, ONLY_PAGE, sight, spanOf, type Attributes, type Handler } from '../packed/seen.js';
 import type { Numbers } from './numbers.js';
@@ -13,7 +13,7 @@ const DELETED = new Set(['w:del', 'w:moveFrom']);
 const SIGNS: Readonly<Record<string, string>> = { F0FC: '✓', F0FB: '✗', F0FE: '☑', F0A8: '☐' };
 
 interface Paragraph {
-  text: string;
+  readonly said: Joined;
   numbersPage: boolean;
   style: string | undefined;
   level: number | undefined;
@@ -29,6 +29,9 @@ interface Table {
   readonly grid: Grid;
   /** Whether its style may colour its cells, which then are of a colour that is not known. */
   coloured: boolean;
+  style: string | undefined;
+  /** Its first row looks as its style says of one. */
+  heads: boolean;
   cell: { readonly parts: string[]; span: number; goesOn: boolean; ground: string | undefined } | undefined;
   row: Row;
 }
@@ -38,11 +41,13 @@ interface Row {
   hidden: boolean;
   deleted: boolean;
   cells: number;
+  /** The first of its table. */
+  readonly first: boolean;
   /** Letters of it that are bold, and others. */
   bold: boolean;
   plain: boolean;
 }
-const newRow = (): Row => ({ names: false, before: 0, hidden: false, deleted: false, cells: 0, bold: false, plain: false });
+const newRow = (first = false): Row => ({ first, names: false, before: 0, hidden: false, deleted: false, cells: 0, bold: false, plain: false });
 
 export interface Around {
   readonly styles: Styles;
@@ -123,7 +128,7 @@ export class Body implements Handler {
   #write(raw: string): void {
     if (!this.#paragraph) return;
     if (raw.trim() === '') {
-      this.#paragraph.text += raw;
+      this.#paragraph.said.add(raw);
       return;
     }
     const { styles, page } = this.around;
@@ -137,12 +142,12 @@ export class Body implements Handler {
       return;
     }
     if (seen === 'doubt') this.into.unreadStyles += 1;
-    this.#paragraph.text = withRaised(this.#paragraph.text, unshaped(raw), look.stand);
-    if (table) table.row[look.bold ? 'bold' : 'plain'] = true;
+    this.#paragraph.said.add(unshaped(raw), look.stand);
+    if (table) table.row[(look.bold ?? (table.row.first && table.heads && styles.get(table.style).boldHead === true)) ? 'bold' : 'plain'] = true;
   }
 
   #element(name: string, given: Attributes): void {
-    if (name === 'w:p') this.#paragraph = { text: '', numbersPage: false, style: undefined, level: undefined, list: undefined, depth: undefined, ground: undefined, gone: false };
+    if (name === 'w:p') this.#paragraph = { said: new Joined(), numbersPage: false, style: undefined, level: undefined, list: undefined, depth: undefined, ground: undefined, gone: false };
     else if (name === 'w:r') [this.#look, this.#runStyle] = [{}, undefined];
     else if (name === 'w:t') this.#inText = true;
     else if (name === 'w:instrText') this.#inOrder = true;
@@ -164,10 +169,10 @@ export class Body implements Handler {
       this.#paragraph = undefined;
     } else if (name === 'w:tbl') {
       // What stands in a table within a cell is said in the cell.
-      this.#tables.push({ grid: new Grid(), coloured: false, cell: undefined, row: newRow() });
+      this.#tables.push({ grid: new Grid(), coloured: false, style: undefined, heads: false, cell: undefined, row: { ...newRow(), cells: -1 } });
     } else if (name === 'w:tr') {
       const table = this.#tables.at(-1);
-      if (table) table.row = newRow();
+      if (table) table.row = newRow(table.row.cells < 0);
     } else if (name === 'w:tc') {
       const table = this.#tables.at(-1);
       if (table) table.cell = { parts: [], span: 1, goesOn: false, ground: undefined };
@@ -212,7 +217,8 @@ export class Body implements Handler {
       else if (name === 'w:ilvl') this.#paragraph.depth = Number(value) || 0;
       else if (name === 'w:shd') this.#paragraph.ground = lookOf(name, given).ground;
     } else if (of === 'w:tblPr' && table) {
-      if (name === 'w:tblStyle') table.coloured = !/^(?:TableGrid|TableNormal)$/i.test(value ?? '');
+      if (name === 'w:tblStyle') [table.coloured, table.style] = [!/^(?:TableGrid|TableNormal)$/i.test(value ?? ''), value];
+      else if (name === 'w:tblLook') table.heads = given.has('w:firstRow') ? isOn(given.get('w:firstRow')) : (Number.parseInt(value ?? '0', 16) & 0x20) !== 0;
     } else if (of === 'w:trPr' && table) {
       if (name === 'w:tblHeader') table.row.names = isOn(value);
       else if (name === 'w:gridBefore') table.row.before = spanOf(value);
@@ -233,11 +239,12 @@ export class Body implements Handler {
     const [list, level] = [paragraph.list ?? style.list ?? '0', paragraph.level ?? style.level];
     const { numbers } = this.around;
     const depth = Math.min(8, Math.max(0, paragraph.depth ?? style.depth ?? numbers.depthOf(list, paragraph.style) ?? 0));
-    const empty = paragraph.text.trim() === '';
+    const said = paragraph.said.take();
+    const empty = said.trim() === '';
     // An empty paragraph has its number as well, unless it is not there for a reader.
     const mark = list === '0' || (empty && paragraph.gone) ? undefined : numbers.next(list, depth);
     if (empty) return;
-    const text = `${mark === undefined || mark === '' ? '' : `${mark} `}${paragraph.text}`;
+    const text = `${mark === undefined || mark === '' ? '' : `${mark} `}${said}`;
     if (this.#hiddenBox !== undefined && this.#outer.length > this.#hiddenBox) return;
     if (paragraph.numbersPage && ONLY_PAGE.test(text)) return;
     const table = this.#tables.at(-1);

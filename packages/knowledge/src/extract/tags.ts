@@ -37,11 +37,14 @@ export interface Tag {
   readonly unread: boolean;
   /** What it says of its colours, as a style. */
   readonly colours: string;
+  /** Over how many columns and rows a cell goes. */
+  readonly across: number;
+  readonly down: number;
   /** Where the text after it begins. -1: it never ends, and nobody can say what it holds. */
   readonly end: number;
 }
 
-const LOOKED_AT = new Set(['hidden', 'aria-hidden', 'popover', 'style', 'class', 'color', 'id', 'rel', 'bgcolor', 'background', 'text']);
+const LOOKED_AT = new Set(['hidden', 'aria-hidden', 'popover', 'style', 'class', 'color', 'id', 'rel', 'bgcolor', 'background', 'text', 'colspan', 'rowspan']);
 /** Of one attribute no more than this is looked at. */
 const MOST_OF_ONE = 10_000;
 /** A colour as it is written outside a style. */
@@ -93,7 +96,14 @@ function isHidden(found: ReadonlyMap<string, string>, read: (name: string) => st
 }
 
 /** A tag that says nothing of itself. */
-const PLAIN = { hidden: false, id: '', classes: new Set<string>(), unread: false, colours: '' };
+const PLAIN = { hidden: false, id: '', classes: new Set<string>(), unread: false, colours: '', across: 1, down: 1 };
+
+/** A number as a browser reads it: what does not begin with one is 1, and 0 is all there are. */
+const spanIn = (value: string, most: number): number => {
+  const [, digits] = /^\s*\+?(\d+)/.exec(value.slice(0, 30)) ?? [];
+  return digits === undefined ? 1 : Number(digits) === 0 ? most : Math.min(most, Number(digits));
+};
+const [MOST_ACROSS, MOST_DOWN] = [1000, 65_534];
 
 /** The tag that begins at `at`. `undefined`: the sign there begins none. */
 export function readTag(html: string, at: number): Tag | undefined {
@@ -109,7 +119,7 @@ export function readTag(html: string, at: number): Tag | undefined {
   const read = (attribute: string): string => (decoded.get(attribute) ?? '').toLowerCase();
   const colours = [['style', ''], ['bgcolor', 'background:'], ['background', 'background:url()'], ['color', 'color:'], ['text', 'color:']].flatMap(([attribute = '', name = '']) => (found.has(attribute) ? [`${name}${name === '' ? read(attribute) : oldColour(read(attribute))}`] : [])).join(';');
   const unread = ((name === 'link' && /(?:^|\s)stylesheet(?:\s|$)/.test(read('rel'))) || [...found.values()].some((value) => value.length > MOST_OF_ONE));
-  return { name, closing, hidden: isHidden(found, (attribute) => decoded.get(attribute)), id: read('id').trim(), classes: new Set(read('class').split(/\s+/).filter((one) => one !== '')), unread, colours, end };
+  return { name, closing, hidden: isHidden(found, (attribute) => decoded.get(attribute)), id: read('id').trim(), classes: new Set(read('class').split(/\s+/).filter((one) => one !== '')), unread, colours, across: read('colspan').trim() === '0' ? 1 : spanIn(read('colspan'), MOST_ACROSS), down: spanIn(read('rowspan'), MOST_DOWN), end };
 }
 
 /** Where a comment, a declaration or a processing instruction ends. */

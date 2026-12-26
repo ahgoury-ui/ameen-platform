@@ -21,6 +21,9 @@ interface List {
   readonly starts: Map<number, number>;
   used: boolean;
 }
+/** What Word has at most: levels of a list, and letters before a paragraph. */
+const [LEVELS, MOST_TEXT] = [9, 255];
+const levelOf = (given: ReadonlyMap<string, string>): number => ((level) => (Number.isInteger(level) && level >= 0 && level < LEVELS ? level : LEVELS))(Number(given.get('w:ilvl')));
 type Steps = ReadonlyMap<number, Step>;
 
 const ALPHA = 'أبتثجحخدذرزسشصضطظعغفقكلمنهوي';
@@ -70,12 +73,12 @@ export class Numbers {
         else if (name === 'w:num') this.#lists.set(given.get('w:numId') ?? '', (list = { kind: '', own: new Map<number, Step>(), starts: new Map<number, number>(), used: false }));
         else if (name === 'w:numStyleLink' && kind) this.#linked.set(id, value);
         else if (name === 'w:abstractNumId' && list) list.kind = value;
-        else if (name === 'w:lvlOverride') level = Number(given.get('w:ilvl'));
+        else if (name === 'w:lvlOverride') level = levelOf(given);
         else if (name === 'w:startOverride' && list) list.starts.set(level, Number(value) || 0);
-        else if (name === 'w:lvl') (kind ?? list?.own)?.set(Number(given.get('w:ilvl')), (step = { format: 'decimal', text: '', start: 1, goesOn: false, digits: false, style: undefined }));
+        else if (name === 'w:lvl') (kind ?? list?.own)?.set(levelOf(given), (step = { format: 'decimal', text: '', start: 1, goesOn: false, digits: false, style: undefined }));
         else if (!step) return;
         else if (name === 'w:numFmt') step.format = value;
-        else if (name === 'w:lvlText') step.text = value;
+        else if (name === 'w:lvlText') step.text = value.slice(0, MOST_TEXT);
         else if (name === 'w:start') step.start = Number(value) || 0;
         else if (name === 'w:lvlRestart') step.goesOn = value === '0';
         else if (name === 'w:isLgl') step.digits = isOn(given.get('w:val'));

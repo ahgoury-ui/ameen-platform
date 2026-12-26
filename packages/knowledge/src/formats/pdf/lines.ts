@@ -1,4 +1,5 @@
 /** Puts the letters of a page together to rows, and the rows apart where a wide gap or a line of a table is. */
+import { refused } from '../../reading/refused.js';
 import { before, shifted } from '../../text/raised.js';
 import { isBlank, isCombining, rowsOf, type Counts, type OnLine } from './levels.js';
 import { leaning, logical } from './logical.js';
@@ -13,14 +14,14 @@ export interface Piece {
   readonly down: number;
   readonly size: number;
   readonly bold: boolean;
+  /** There is more room between two of its words than a space takes: they may be of two cells. */
+  readonly loose?: boolean;
 }
 export interface Row {
   /** From left to right. */
   readonly pieces: readonly Piece[];
   readonly down: number;
   readonly size: number;
-  /** One text over the columns of the table it stands in. */
-  readonly over?: boolean;
 }
 
 /** The signs that stand before an item of a list, those of the fonts of signs included. */
@@ -30,6 +31,9 @@ export const NUMBERED = /^\s*[([]?(?:[0-9٠-٩]{1,3}|[a-zA-Z]|[اأبجدهوز�
 const MARK_ALONE = /^\s*(?:o|[([]?[0-9٠-٩]{1,3}(?:\.[0-9]{1,3}){0,3}[.)\]]?)\s*$/;
 const isMark = (text: string): boolean => (BULLET.test(text) && text.trim().length === 1) || MARK_ALONE.test(text) || (NUMBERED.test(text) && text.trim().length <= 5);
 
+/** Raised signs that are put together to one, at most. */
+const MOST_RAISED = 64;
+const MOST_WORK = 200_000_000;
 const middle = (values: readonly number[]): number => [...values].sort((a, b) => a - b)[values.length >> 1] ?? 0;
 
 /** The writing and the size of most of the letters, told by letter so that one large sign does not count for a word. */
@@ -43,6 +47,17 @@ interface Sign {
   readonly from: number;
   to: number;
   readonly letter: OnLine;
+}
+
+/** The place of the first in a sorted row for which something holds, and holds for all behind it. */
+function firstOf<T>(row: readonly T[], holds: (one: T) => boolean): number {
+  let [low, high] = [0, row.length];
+  while (low < high) {
+    const at = (low + high) >> 1;
+    if (holds(row[at] as T)) high = at;
+    else low = at + 1;
+  }
+  return low;
 }
 
 /** Each letter with the marks that stand over it, and spaces where there is room for one. */
@@ -59,7 +74,9 @@ function signsOf(row: readonly OnLine[]): Sign[] {
   for (const mark of marks) {
     const at = (mark.from + mark.to) / 2;
     let [best, distance] = [undefined as Sign | undefined, Infinity];
-    for (const sign of signs) {
+    // They stand from left to right: only those near it can be under it.
+    const near = firstOf(signs, ({ from }) => from >= at);
+    for (const sign of signs.slice(Math.max(0, near - 16), near + 16)) {
       if (isBlank(sign.text)) continue;
       // A mark without width stands where its letter begins, which is where the one beside it ends.
       const edge = 0.05 * sign.letter.size;
@@ -77,7 +94,7 @@ function raisedOf(signs: readonly Sign[]): Sign[] {
   for (const sign of signs) {
     const [last, { stand }] = [all.at(-1), sign.letter];
     if (stand === undefined || isBlank(sign.text) || leaning(sign.text) > 0) all.push(sign);
-    else if (last && last.letter.stand === stand && !isBlank(last.text) && leaning(last.text) <= 0 && sign.from - last.to < 0.3 * sign.letter.size) [last.text, last.to] = [last.text + shifted(sign.text, stand), Math.max(last.to, sign.to)];
+    else if (last && last.letter.stand === stand && last.text.length < MOST_RAISED && !isBlank(last.text) && leaning(last.text) <= 0 && sign.from - last.to < 0.3 * sign.letter.size) [last.text, last.to] = [last.text + shifted(sign.text, stand), Math.max(last.to, sign.to)];
     else all.push({ ...sign, text: shifted(sign.text, stand) });
   }
   return all;
@@ -95,6 +112,7 @@ function isApart(row: readonly string[], last: Sign, sign: Sign): boolean {
 function pieceOf(signs: readonly Sign[], fromRight: boolean, counts: Counts): Piece | undefined {
   const row: string[] = [];
   let last: Sign | undefined;
+  let loose = false;
   for (const sign of signs) {
     const blank = isBlank(sign.text);
     if (blank || (last && (sign.from - last.to > 0.25 * Math.min(sign.letter.size, last.letter.size) || isApart(row, last, sign)))) {
@@ -103,6 +121,7 @@ function pieceOf(signs: readonly Sign[], fromRight: boolean, counts: Counts): Pi
     if (!blank) {
       // "1   500" may be two figures and not one.
       if (last && isFigure(last.text) && isFigure(sign.text) && sign.from - last.to > 0.7 * sign.letter.size) counts.unreadStyles += 1;
+      loose ||= last !== undefined && sign.from - last.to > 0.6 * sign.letter.size;
       row.push(sign.text);
       last = sign;
     }
@@ -112,9 +131,10 @@ function pieceOf(signs: readonly Sign[], fromRight: boolean, counts: Counts): Pi
   const lean = leaning(inked.map(({ text }) => text).join(''));
   // On a line read from the right, a sign before a figure is one below zero, or stands behind the number of an item.
   if ((lean === 0 ? fromRight : lean > 0) && row.some((sign, at) => /^[-\u2212]$/.test(sign) && isFigure(row[at + 1]) && at > 0 && row[at - 1] === ' ' && !row.slice(at + 1).every((one) => isFigure(one)))) counts.unreadStyles += 1;
+  // "-10%" by itself in a text read from the right is drawn with its sign at the right.
   const text = logical(row, lean === 0 ? fromRight : lean > 0).replace(/\s+/g, ' ').trim();
   const letters = (inked.some(({ letter }) => letter.stand === undefined) ? inked.filter(({ letter }) => letter.stand === undefined) : inked).map(({ letter }) => letter);
-  return { text, from: (inked[0] as Sign).from, to: Math.max(...inked.map(({ to }) => to)), down: middle(letters.map(({ down }) => down)), ...usual(letters) };
+  return { text: lean === 0 && fromRight ? text.replace(/^([\p{Nd}.,]*\p{Nd}%?) ?([-+\u2212])$/u, '$2$1') : text, from: (inked[0] as Sign).from, to: Math.max(...inked.map(({ to }) => to)), down: middle(letters.map(({ down }) => down)), ...usual(letters), loose };
 }
 
 interface Gap {
@@ -139,14 +159,22 @@ function levelOf(row: readonly OnLine[]): Level | undefined {
 
 /** Whether a gap parts two columns or cells: by its width, by a line drawn in it, or because the next rows begin or end at the same place. */
 function parts({ from, to }: Gap, level: Level, near: readonly (Level | undefined)[], beside: readonly Rule[]): boolean {
-  if (to - from > 1.4 * level.size || beside.some(({ at }) => at >= from - 1 && at <= to + 1)) return true;
-  return to - from > 0.9 * level.size && near.some((other) => other?.gaps.some((gap) => gap.to - gap.from > 0.9 * level.size && (Math.abs(gap.to - to) < 1 || Math.abs(gap.from - from) < 1)));
+  if (to - from > 1.4 * level.size || (beside[firstOf(beside, ({ at }) => at >= from - 1)]?.at ?? Infinity) <= to + 1) return true;
+  if (to - from <= 0.9 * level.size) return false;
+  // Gaps stand from left to right, and those that are wide do not lie in one another.
+  return near.some((other) => (['from', 'to'] as const).some((edge) => {
+    const gaps = other?.gaps ?? [];
+    const [least, most] = [{ from, to }[edge] - 1, { from, to }[edge] + 1];
+    for (let at = firstOf(gaps, (gap) => gap[edge] > least); at < gaps.length && (gaps[at] as Gap)[edge] < most; at += 1) if ((gaps[at] as Gap).to - (gaps[at] as Gap).from > 0.9 * level.size) return true;
+    return false;
+  }));
 }
 
 export function toRows(letters: readonly Letter[], rules: readonly Rule[], counts: Counts, dots: readonly Box[] = []): Row[] {
-  const upright = rules.filter(({ level }) => !level);
+  const upright = rules.filter(({ level }) => !level).sort((a, b) => a.at - b.at);
   const fromRight = leaning(letters.map(({ text }) => text).join('')) > 0;
   const levels = rowsOf(letters).map(levelOf).filter((level) => level !== undefined);
+  if (levels.length * (upright.length + dots.length) > MOST_WORK) throw refused('too_large');
   const rows = levels.map((level, index): Row => {
     const { signs, down, size, gaps } = level;
     const beside = upright.filter(({ from, to }) => from <= down - 0.2 * size && to >= down - 0.3 * size);

@@ -3,7 +3,9 @@ import { BULLET, NUMBERED, type Piece, type Row } from './lines.js';
 import { leaning } from './logical.js';
 import type { Counts } from './levels.js';
 import type { Rule } from './shown.js';
-import { overlaps, tablesOf, type Band, type Span, type Table } from './table.js';
+import { edgesOf, type Edge } from './edges.js';
+import { drawnOf } from './drawn.js';
+import { fitted, isNear, overlaps, tablesOf, widen, type Band, type Span, type Table } from './table.js';
 
 /** A line of a text, with the edges of the column it stands in. */
 export interface Line extends Piece {
@@ -14,41 +16,21 @@ export interface Line extends Piece {
   readonly apart: boolean;
   /** It stands at the head or foot of the pages. */
   readonly frame?: boolean;
+  /** A name and what it stands for, with room between them. */
+  readonly pair?: boolean;
+  /** It may be a name of columns: no heading, however it looks. */
+  readonly names?: boolean;
 }
 export type Part = Line | Table;
 
 /** Letters in one line of a column of text, at least: cells of a table are shorter. */
 const TEXT = 28;
-const MOST_COLUMNS = 200;
-const widen = (a: Span, b: Span): Span => ({ from: Math.min(a.from, b.from), to: Math.max(a.to, b.to) });
+const MOST_WORK = 20_000_000;
 
-/** Puts a row to the columns above it. `undefined`: one of its pieces goes over two of them. */
-function fitted(columns: readonly Span[], { pieces }: Row): Span[] | undefined {
-  // As many pieces as there are columns: each is of its own, also where a short name stands in the middle and nothing below it is under it.
-  if (pieces.length === columns.length) {
-    const each = columns.map((column, index) => widen(column, pieces[index] as Piece));
-    if (!each.some((column, index) => index > 0 && overlaps(column, each[index - 1] as Span))) return each;
-  }
-  const next = [...columns];
-  for (const piece of pieces) {
-    const over = next.flatMap((column, index) => (overlaps(column, piece) ? [index] : []));
-    if (over.length > 1) return undefined;
-    const [index] = over;
-    if (index === undefined) next.push({ from: piece.from, to: piece.to });
-    else next[index] = widen(next[index] as Span, piece);
-  }
-  next.sort((a, b) => a.from - b.from);
-  return next.some((column, index) => index > 0 && overlaps(column, next[index - 1] as Span)) || next.length > MOST_COLUMNS ? undefined : next;
-}
-
-/** One text over several columns, with rows of the same table above and below it: it heads those below. */
-function isOver(band: Band, row: Row, wide: number, next: Row | undefined): boolean {
-  if (row.pieces.length > 1 || band.rows.length < 2 || !next || next.pieces.length < 2 || /[.;,،؛]$/.test(row.pieces[0]?.text ?? '')) return false;
-  const usual = pitchOf(band.rows.slice(-20));
-  return wide < 1.6 * usual && next.down - row.down < 1.6 * usual && fitted(band.columns, next)?.length === band.columns.length;
-}
+const leansRight = (rows: readonly Row[]): boolean => leaning(rows.flatMap(({ pieces }) => pieces.map(({ text }) => text)).join('')) > 0;
 
 function bandsOf(rows: readonly Row[]): Band[] {
+  const fromRight = leansRight(rows);
   const bands: Band[] = [];
   for (const [index, row] of rows.entries()) {
     const [last, above] = [bands.at(-1), rows[index - 1]];
@@ -61,45 +43,30 @@ function bandsOf(rows: readonly Row[]): Band[] {
       bands.push({ rows: [above, row], columns: [one, other].map(({ from, to }) => ({ from, to })).sort((a, b) => a.from - b.from) });
       continue;
     }
-    const columns = last && last.columns.length > 1 ? fitted(last.columns, row) : undefined;
-    // A row over several columns, or far below, is not of the table above it.
+    const columns = last && last.columns.length > 1 ? fitted(last.columns, row, fromRight) : undefined;
+    // A row over several columns, or far below, is not of those above it.
     if (last && columns && !(columns.length > last.columns.length && row.pieces.length === 1) && wide < 4 * row.size) {
       last.rows.push(row);
       last.columns = columns;
     } else if (last && last.columns.length === 1 && row.pieces.length === 1) {
       last.rows.push(row);
       last.columns = [widen(last.columns[0] as Span, row.pieces[0] as Piece)];
-    }
-    else if (last && last.columns.length > 1 && isOver(last, row, wide, rows[index + 1])) last.rows.push({ ...row, over: true });
-    else bands.push({ rows: [row], columns: row.pieces.map(({ from, to }) => ({ from, to })) });
+    } else bands.push({ rows: [row], columns: row.pieces.map(({ from, to }) => ({ from, to })) });
   }
-  for (const [index, band] of bands.entries()) pullUp(bands[index - 1], band);
+  for (const [index, band] of bands.entries()) pullUp(bands[index - 1], band, fromRight);
   return bands.filter((band) => band.rows.length > 0);
 }
 
 /** A column may begin above the one beside it: its first lines were taken for a text over both. */
-function pullUp(above: Band | undefined, band: Band): void {
+function pullUp(above: Band | undefined, band: Band, fromRight: boolean): void {
   if (!above || above.columns.length > 1 || band.columns.length < 2 || !isText(band)) return;
   for (let row = above.rows.at(-1); row; row = above.rows.at(-1)) {
-    const [next, columns] = [band.rows[0] as Row, fitted(band.columns, row)];
+    const [next, columns] = [band.rows[0] as Row, fitted(band.columns, row, fromRight)];
     if (columns?.length !== band.columns.length || next.down - row.down > 1.5 * row.size || Math.abs(row.size - next.size) > 0.1 * row.size) return;
     band.rows.unshift(row);
     band.columns = columns;
     above.rows.pop();
   }
-}
-
-const pitchOf = (rows: readonly Row[]): number => rows.slice(1).map((row, index) => row.down - (rows[index] as Row).down).sort((a, b) => a - b)[(rows.length - 1) >> 1] ?? 0;
-
-/** What stands below a table in its first column only, a little further away, is a text again. */
-function tailOf(band: Band, ruled: readonly Rule[]): Row[] {
-  const { rows } = band;
-  let end = rows.length;
-  while (end > 1 && (rows[end - 1] as Row).pieces.length === 1) end -= 1;
-  const [last, next] = [rows[end - 1], rows[end]];
-  if (!last || !next) return [];
-  const far = next.down - last.down > 1.4 * Math.max(pitchOf(rows.slice(0, end)), last.size) || ruled.some(({ at }) => at > last.down && at < next.down - 0.3 * next.size);
-  return far && !ruled.some(({ at }) => at > next.down) ? rows.splice(end) : [];
 }
 
 function linesOf(rows: readonly Row[], column: Span): Line[] {
@@ -117,42 +84,68 @@ function isText({ rows, columns }: Band): boolean {
 
 const isList = ({ rows }: Band): boolean => rows.every(({ pieces }) => pieces.every(({ text }) => BULLET.test(text) || NUMBERED.test(text)));
 
-export function partsOf(rows: readonly Row[], rules: readonly Rule[], counts: Counts): Part[] {
+/** Whether a text alone right above a table looks like the texts in it: a label with nothing beside it, and no heading. */
+const isLike = (above: Row | undefined, { rows }: Band): boolean => above?.pieces.length === 1 && above.pieces[0]?.bold === false && above.size <= 1.1 * (rows[0] as Row).size && isNear(above, rows);
+
+/** Whether a row stands as near above a table as its rows to each other, and not where their names begin: it may be the upper of two rows of names. */
+function isOver(above: Row | undefined, { rows, columns }: Band, fromRight: boolean): boolean {
+  const [first, side] = [rows[0] as Row, columns.at(fromRight ? -1 : 0) as Span];
+  if (!above || Math.abs(above.size - first.size) > 0.15 * first.size) return false;
+  return isNear(above, rows) && (above.pieces.length > 1 || !overlaps(side, above.pieces[0] as Piece));
+}
+
+/** What rows are that no lines are drawn around. */
+function looseOf(rows: readonly Row[], levels: readonly Rule[], lines: readonly Edge[], counts: Counts): Part[] {
   const parts: Part[] = [];
-  const [level, upright] = [rules.filter((rule) => rule.level), rules.filter((rule) => !rule.level)];
+  let above: Row | undefined;
+  let next: Row | undefined;
   for (const band of bandsOf(rows)) {
+    [above, next] = [next, band.rows.at(-1)];
     const width = band.columns.reduce(widen);
     if (band.columns.length === 1) {
       parts.push(...linesOf(band.rows, width));
       continue;
     }
-    const fromRight = leaning(band.rows.flatMap(({ pieces }) => pieces.map(({ text }) => text)).join('')) > 0;
-    const first = (band.rows[0] as Row).down - 3 * (band.rows[0] as Row).size;
-    const ruled = level.filter(({ at, from, to }) => at > first && at < (band.rows.at(-1) as Row).down + 3 * (band.rows.at(-1) as Row).size && to - from > 0.5 * (width.to - width.from));
-    if ((isText(band) && ruled.length < 3) || isList(band)) {
+    const fromRight = leansRight(band.rows);
+    const [first, last] = [band.rows[0] as Row, band.rows.at(-1) as Row];
+    const ruled = levels.filter(({ at, from, to }) => at > first.down - 3 * first.size && at < last.down + 3 * last.size && to - from > 0.5 * (width.to - width.from)).length;
+    if ((isText(band) && ruled < 3) || isList(band)) {
       // Lines between texts that stand side by side: they may be cells of a table.
-      if (ruled.length > 0) counts.unreadStyles += 1;
+      if (ruled > 0) counts.unreadStyles += 1;
       const columns = fromRight ? [...band.columns].reverse() : band.columns;
       for (const column of columns) parts.push(...linesOf(band.rows.flatMap((row) => ((pieces) => (pieces.length === 0 ? [] : [{ ...row, pieces }]))(row.pieces.filter((piece) => overlaps(column, piece)))), column));
       continue;
     }
-    const tail = tailOf(band, ruled);
     // One row of pieces is a line with wide gaps in it: a name and what it stands for.
-    if (band.rows.length === 1) parts.push(...oneLine(band.rows[0] as Row, width, fromRight));
+    if (band.rows.length === 1) parts.push(...oneLine(first, width, fromRight));
     else {
-      const [top, bottom] = [first, (band.rows.at(-1) as Row).down];
-      // Those around it as well: the last column may be much wider than what stands in it.
-      const beside = upright.filter(({ at, from, to }) => at > width.from - 150 && at < width.to + 150 && from < bottom && to > top);
-      parts.push(...tablesOf(band, { level: ruled.map(({ at }) => at), upright: beside }, fromRight, counts));
+      const [unnamed, last] = [isOver(above, band, fromRight), parts.at(-1)];
+      if ((unnamed || isLike(above, band)) && last?.kind === 'line') parts[parts.length - 1] = { ...last, names: true };
+      for (const [index, piece] of tablesOf(band, fromRight, lines, counts).entries()) parts.push(...('table' in piece ? [index === 0 && unnamed ? { ...piece.table, unnamed } : piece.table] : linesOf([piece.alone], width).map((line) => ({ ...line, names: piece.names }))));
     }
-    parts.push(...linesOf(tail, width));
   }
   return parts;
+}
+
+export function partsOf(rows: readonly Row[], rules: readonly Rule[], counts: Counts): Part[] {
+  const parts: Part[] = [];
+  let levels = rules.filter(({ level }) => level);
+  if (levels.length * rows.length > MOST_WORK) {
+    levels = [];
+    counts.unreadStyles += 1;
+  }
+  const lines = edgesOf(levels, 1.5);
+  let at = 0;
+  for (const { from, to, table } of drawnOf(rows, rules, leansRight, counts)) {
+    parts.push(...looseOf(rows.slice(at, from), levels, lines, counts), table);
+    at = to;
+  }
+  return [...parts, ...looseOf(rows.slice(at), levels, lines, counts)];
 }
 
 function oneLine({ pieces }: Row, width: Span, fromRight: boolean): Line[] {
   const [first] = pieces;
   if (!first) return [];
-  const text = (fromRight ? [...pieces].reverse() : pieces).map((piece) => piece.text).reduce((before, piece) => `${before}${/\p{Nd}$/u.test(before) && /^\p{Nd}/u.test(piece) ? ';' : ''} ${piece}`);
-  return [{ ...first, text, from: width.from, to: width.to, bold: pieces.every(({ bold }) => bold), kind: 'line', left: width.from, right: width.to, apart: true }];
+  const text = (fromRight ? [...pieces].reverse() : pieces).map((piece) => piece.text).reduce((before, piece) => `${before}${/\p{Nd}$/u.test(before.slice(-1)) && /^\p{Nd}/u.test(piece) ? ';' : ''} ${piece}`);
+  return [{ ...first, text, from: width.from, to: width.to, bold: pieces.every(({ bold }) => bold), kind: 'line', left: width.from, right: width.to, apart: true, pair: pieces.length > 1 }];
 }

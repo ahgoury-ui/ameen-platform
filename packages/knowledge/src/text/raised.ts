@@ -32,11 +32,24 @@ export function before(text: string, raised: string, stand: Stand): '' | ' ' {
   return HAS_SHIFTED.test(raised) && stand === 'up' && !UNIT.test(text) ? ' ' : '';
 }
 
-/** `text` with what stands raised behind it. */
-export function withRaised(text: string, raw: string, stand: Stand | undefined): string {
-  if (stand === undefined || raw.trim() === '') return text + raw;
-  const raised = shifted(raw, stand);
-  return `${text}${before(text, raised.trim(), stand)}${raised}`;
+/** A text that is put together of parts, some of which stand raised. Only its end is looked at, however long it is. */
+export class Joined {
+  #parts: string[] = [];
+  #end = '';
+
+  add(raw: string, stand?: Stand): void {
+    const raised = stand === undefined || raw.trim() === '' ? raw : shifted(raw, stand);
+    const part = stand === undefined || raw.trim() === '' ? raw : `${before(this.#end, raised.trim(), stand)}${raised}`;
+    this.#parts.push(part);
+    this.#end = `${this.#end}${part.slice(-16)}`.slice(-16);
+  }
+
+  /** All of it, and begins anew. */
+  take(): string {
+    const text = this.#parts.join('');
+    [this.#parts, this.#end] = [[], ''];
+    return text;
+  }
 }
 
 /** Sets raised signs apart from the figures beside them, and says how often that was. */

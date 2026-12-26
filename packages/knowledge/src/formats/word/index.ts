@@ -4,7 +4,7 @@
  */
 import type { Collector } from '../../extract/blocks.js';
 import { OfficeFile, isOn, unshaped } from '../packed/package.js';
-import { withRaised } from '../../text/raised.js';
+import { Joined } from '../../text/raised.js';
 import { chosen, isColour, sight } from '../packed/seen.js';
 import { walk } from '../packed/xml.js';
 import { Body, type Around } from './body.js';
@@ -16,7 +16,7 @@ function notesOf(file: OfficeFile, kind: 'footnote' | 'endnote', styles: Styles,
   const notes = new Map<string, string>();
   const xml = file.text(file.related(file.main, `${kind}s`));
   if (xml === undefined) return notes;
-  let [id, text, reading, left]: [string | undefined, string, boolean, number] = [undefined, '', false, 0];
+  let [id, text, reading, left]: [string | undefined, Joined, boolean, number] = [undefined, new Joined(), false, 0];
   let [look, inLook]: [Look, boolean] = [{}, false];
   walk(xml, {
     open(name, given) {
@@ -24,23 +24,23 @@ function notesOf(file: OfficeFile, kind: 'footnote' | 'endnote', styles: Styles,
       else if (name === 'w:r') look = {};
       else if (name === 'w:rPr') inLook = true;
       else if (inLook) look = { ...look, ...(name === 'w:rStyle' ? styles.get(given.get('w:val')).look : lookOf(name, given)) };
-      else if (name === `w:${kind}` && (given.get('w:type') ?? 'normal') === 'normal') [id, text] = [given.get('w:id'), ''];
+      else if (name === `w:${kind}` && (given.get('w:type') ?? 'normal') === 'normal') [id, text] = [given.get('w:id'), new Joined()];
       else if (name === 'w:t') reading = true;
-      else if (name === 'w:p' || name === 'w:tab' || name === 'w:br') text += ' ';
+      else if (name === 'w:p' || name === 'w:tab' || name === 'w:br') text.add(' ');
     },
     close(name) {
       if (left > 0) left -= 1;
       else if (name === 'w:t') reading = false;
       else if (name === 'w:rPr') inLook = false;
       else if (name === `w:${kind}` && id !== undefined) {
-        notes.set(id, unshaped(text));
+        notes.set(id, unshaped(text.take()));
         id = undefined;
       }
     },
     text(part) {
       if (!reading || left > 0) return;
       if (part.trim() !== '' && (look.hidden || look.struck || isTiny(look) || sight(look.colour, look.ground ?? 'FFFFFF') === 'hidden')) into.hiddenParts += 1;
-      else text = withRaised(text, part, look.stand);
+      else text.add(part, look.stand);
     },
   });
   return notes;

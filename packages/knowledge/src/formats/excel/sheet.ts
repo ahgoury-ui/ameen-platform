@@ -3,7 +3,7 @@ import type { Collector } from '../../extract/blocks.js';
 import { refused } from '../../reading/refused.js';
 import { isOn, unshaped } from '../packed/package.js';
 import type { Attributes, Handler } from '../packed/xml.js';
-import { withRaised } from '../../text/raised.js';
+import { Joined } from '../../text/raised.js';
 import { TextReader, seenOn, type CellLook, type CellText } from './book.js';
 import type { Formats } from './numbers.js';
 
@@ -25,6 +25,7 @@ export interface Merge {
 }
 
 const [MOST_CELLS, MOST_COLUMN, MOST_ROW, MOST_MERGES] = [400_000, 16_384, 1_048_576, 20_000];
+const MOST_LETTERS = 32_000_000;
 const USUAL: CellLook = { format: 'General', bold: false, seen: 'seen', ground: 'FFFFFF' };
 
 /** `B7` as its column and its row, both from 1. */
@@ -46,7 +47,11 @@ export interface Book {
 export class Sheet implements Handler {
   readonly rows: SheetRow[] = [];
   readonly merges: Merge[] = [];
-  readonly #hiddenColumns: (readonly [from: number, to: number])[] = [];
+  readonly #hiddenRanges: (readonly [from: number, to: number])[] = [];
+  /** For each column whether it is hidden. */
+  #hiddenColumns: readonly boolean[] | undefined;
+  /** Letters of all its cells. */
+  #letters = 0;
   #rowsHidden = false;
   #row: { readonly number: number; readonly hidden: boolean; readonly cells: Map<number, Cell>; last: number; left?: boolean } | undefined;
   #cell: { readonly column: number; readonly type: string; readonly look: CellLook; value: string; formula: boolean; valued: boolean } | undefined;
@@ -69,8 +74,10 @@ export class Sheet implements Handler {
     else if (name === 'x:row') this.#openRow(given);
     else if (name === 'x:sheetFormatPr') this.#rowsHidden = given.has('zeroHeight') && isOn(given.get('zeroHeight'));
     else if (name === 'x:col') {
-      if ((given.has('hidden') && isOn(given.get('hidden'))) || (given.has('width') && Number(given.get('width')) < 0.3)) this.#hiddenColumns.push([Number(given.get('min')), Number(given.get('max'))]);
-      if (this.#hiddenColumns.length > MOST_COLUMN) throw refused('malformed');
+      // They stand before all rows.
+      if (this.#row) throw refused('malformed');
+      if ((given.has('hidden') && isOn(given.get('hidden'))) || (given.has('width') && Number(given.get('width')) < 0.3)) this.#hiddenRanges.push([Number(given.get('min')), Number(given.get('max'))]);
+      if (this.#hiddenRanges.length > MOST_COLUMN) throw refused('malformed');
     } else if (name === 'x:mergeCell') {
       const [from = '', to = from] = (given.get('ref') ?? '').split(':');
       const [[left, top], [right, bottom]] = [placeOf(from), placeOf(to)];
@@ -126,13 +133,30 @@ export class Sheet implements Handler {
     const { look, column } = cell;
     const said = cell.type === 'inlineStr' ? own : cell.type === 's' ? this.#shared(cell.value) : cell.value;
     if (said === '' || said === undefined) return;
-    if (row.hidden || this.#hiddenColumns.some(([from, to]) => column >= from && column <= to)) {
+    // One text may stand in many cells.
+    this.#letters += typeof said === 'string' ? said.length : said.reduce((sum, { text: part }) => sum + part.length + 8, 0);
+    if (this.#letters > MOST_LETTERS) throw refused('too_large');
+    if (row.hidden || this.#isHidden(column)) {
       if (typeof said !== 'string' || said.trim() !== '') this.into.hiddenParts += 1;
       return;
     }
     const text = (typeof said === 'string' ? this.#whole(said, cell) : this.#runs(said, look)).trim();
     if (text !== '') row.cells.set(column, { text, bold: look.bold });
     else row.left = true;
+  }
+
+  #isHidden(column: number): boolean {
+    if (this.#hiddenColumns) return this.#hiddenColumns[column] === true;
+    const steps = Array.from({ length: MOST_COLUMN + 2 }, () => 0);
+    for (const [from, to] of this.#hiddenRanges) {
+      if (!(from >= 1 && from <= to && from <= MOST_COLUMN)) continue;
+      steps[Math.ceil(from)] = (steps[Math.ceil(from)] as number) + 1;
+      const end = Math.min(MOST_COLUMN, Math.floor(to)) + 1;
+      steps[end] = (steps[end] as number) - 1;
+    }
+    let open = 0;
+    this.#hiddenColumns = steps.map((step) => (open += step) > 0);
+    return this.#hiddenColumns[column] === true;
   }
 
   #shared(value: string): CellText | undefined {
@@ -155,12 +179,13 @@ export class Sheet implements Handler {
 
   /** A cell whose parts look different: each is seen or not. */
   #runs(runs: Exclude<CellText, string>, look: CellLook): string {
-    let text = '';
+    const joined = new Joined();
     for (const { text: part, look: own } of runs) {
       const seen = own ? seenOn(own, look.ground) : look.seen;
       if (part.trim() !== '' && seen !== 'seen') this.into[seen === 'hidden' ? 'hiddenParts' : 'unreadStyles'] += 1;
-      if (seen !== 'hidden') text = withRaised(text, part, own?.stand);
+      if (seen !== 'hidden') joined.add(part, own?.stand);
     }
+    const text = joined.take();
     const shown = this.book.formats.text(text, look.format);
     if (shown.trim() === '' && text.trim() !== '') this.into.hiddenParts += 1;
     return shown;

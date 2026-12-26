@@ -74,7 +74,7 @@ export class Collector {
   /** The items above the next one, by depth. */
   #above: { readonly text: string; readonly at: DocumentPlace | undefined }[] = [];
   /** The names of the table that is read, made ready once: it says them again with every row. */
-  #names: { readonly raw: readonly string[]; readonly ready: readonly string[] } = { raw: [], ready: [] };
+  readonly #names = new Map<string, string>();
   #under = { raw: '', ready: '' };
 
   constructor(private readonly most: number, readonly pace: Pace) {}
@@ -118,6 +118,7 @@ export class Collector {
   apart(): void {
     this.#list += 1;
     this.#above = [];
+    this.#names.clear();
   }
 
   /** What is said of the line before it: a note at the foot of the page, say. The list it stands in goes on. */
@@ -175,11 +176,12 @@ export class Collector {
 
   /** One row: each field by the name of its column, where it has one. `under`: the row that heads those below it. */
   row(cells: readonly string[], names: readonly string[] = [], under = ''): void {
-    if (names.length > 0 && this.#names.raw !== names) this.#names = { raw: names, ready: names.map(nameOf) };
-    const ready = names.length > 0 ? this.#names.ready : [];
     const fields = cells.flatMap((cell, index) => {
-      const [value, name = ''] = [this.#taken(cell), ready[index]];
-      return value === '' ? [] : [name === '' ? value : `${name}: ${value}`];
+      const [value, name = ''] = [this.#taken(cell), names[index]];
+      if (value === '' || name === '') return value === '' ? [] : [value];
+      const ready = this.#names.get(name) ?? nameOf(name);
+      this.#names.set(name, ready);
+      return [ready === '' ? value : `${ready}: ${value}`];
     });
     // Whoever reads the rows asks after each whether to give way: a wide row is much work, however short it is.
     this.pace.due(16 * cells.length);

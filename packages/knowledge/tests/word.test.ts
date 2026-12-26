@@ -8,15 +8,18 @@ import { reasonIs } from './reason.js';
 const read = async (body: string, more: readonly Part[] = [], links: Parameters<typeof docx>[2] = []): Promise<Extracted> => extractFile(docx(body, more, links), 'docx', 300_000);
 const textOf = async (...given: Parameters<typeof read>): Promise<string> => (await read(...given)).blocks.map(({ text }) => text).join('\n');
 
+/** A cell in bold letters. */
+const name = (text: string, look: string | number = ''): string => cell(para(run(text, '<w:b/>')), typeof look === 'string' ? look : '');
+
 test('a Word file gives its headings, paragraphs, lists and tables in their order', async () => {
-  const { blocks } = await read(heading('Gift cards') + para('We sell cards.') + heading('Not covered', 2) + para('We do not refund:') + item('used cards') + item('torn cards', 1) + table([['Card', 'Fee'], ['Blue', '25'], ['Green', '40']]) + para(`${run('One ')}${run('sentence', '<w:b/>')}<w:r><w:tab/></w:r>${run('more.')}`));
+  const { blocks } = await read(heading('Gift cards') + para('We sell cards.') + heading('Not covered', 2) + para('We do not refund:') + item('used cards') + item('torn cards', 1) + table([['Card', 'Fee'].map(name), ['Blue', '25'], ['Green', '40']]) + para(`${run('One ')}${run('sentence', '<w:b/>')}<w:r><w:tab/></w:r>${run('more.')}`));
   assert.deepEqual(blocks.map(({ level, text, line }) => [level ?? line?.kind, text]), [[1, 'Gift cards'], [undefined, 'We sell cards.'], [2, 'Not covered'], [undefined, 'We do not refund:'], ['item', 'used cards'], ['item', 'torn cards'], ['row', 'Card: Blue; Fee: 25'], ['row', 'Card: Green; Fee: 40'], [undefined, 'One sentence more.']]);
   assert.equal(blocks[5]?.line?.lead, 'We do not refund: used cards');
   assert.ok(blocks.every(({ place }) => place === undefined));
 });
 
 test('Arabic of a Word file keeps its order, and its drawn forms are letters', async () => {
-  const { blocks } = await read(heading('بطاقات الهدايا') + para('رسوم البطاقة الزرقاء 25 درهمًا (شهريًا).') + para('ﺍﻟﺮﺳﻮﻡ ﻻ ﺗﺮﺩ') + table([['البطاقة', 'الرسم'], ['الزرقاء', '٢٥']]));
+  const { blocks } = await read(heading('بطاقات الهدايا') + para('رسوم البطاقة الزرقاء 25 درهمًا (شهريًا).') + para('ﺍﻟﺮﺳﻮﻡ ﻻ ﺗﺮﺩ') + table([['البطاقة', 'الرسم'].map(name), ['الزرقاء', '٢٥']]));
   assert.deepEqual(blocks.map(({ text }) => text), ['بطاقات الهدايا', 'رسوم البطاقة الزرقاء 25 درهمًا (شهريًا).', 'الرسوم لا ترد', 'البطاقة: الزرقاء; الرسم: ٢٥']);
 });
 
@@ -75,7 +78,7 @@ test('numbers with words are said, and those without are not', async () => {
 });
 
 test('cells over several rows are said in each of them, and a cell over all columns heads the rows below', async () => {
-  const merged = table([['Room', 'Day', 'Price'], [cell('Garden', '<w:vMerge w:val="restart"/>'), 'Monday', '20'], [cell('', '<w:vMerge/>'), 'Friday', '30'], [cell('Summer 2', '<w:gridSpan w:val="3"/>')], ['Sea', 'Monday', '50']]);
+  const merged = table([['Room', 'Day', 'Price'].map(name), [cell('Garden', '<w:vMerge w:val="restart"/>'), 'Monday', '20'], [cell('', '<w:vMerge/>'), 'Friday', '30'], [cell('Summer 2', '<w:gridSpan w:val="3"/>')], ['Sea', 'Monday', '50']]);
   assert.equal(await textOf(merged), 'Room: Garden; Day: Monday; Price: 20\nRoom: Garden; Day: Friday; Price: 30\nSummer 2\nSummer 2 – Room: Sea; Day: Monday; Price: 50');
   await assert.rejects(async () => read(table([[cell('a', '<w:gridSpan w:val="100000000"/>')]])), reasonIs('malformed'));
   assert.equal(await textOf(table([[cell(heading('A') + para('left')), cell(heading('B') + para('right'))]])), 'A left\nB right');
@@ -106,8 +109,8 @@ test('a note on an item or on the sentence before a list does not take from the 
 });
 
 test('a note in a cell is said with its cell', async () => {
-  const { blocks, hiddenParts } = await withFeet(table([['<w:trPr><w:tblHeader/></w:trPr>', cell('Room'), 'Price'], ['Garden', cell(para(`${run('20')}${foot(3)}`))], ['Sea', '30']]));
-  assert.deepEqual([blocks.map(({ text }) => text), hiddenParts], [['Room: Garden; Price: 20 (Only in 2026, not for groups.)', 'Room: Sea; Price: 30'], 2]);
+  const { blocks, hiddenParts } = await withFeet(table([['<w:trPr><w:tblHeader/></w:trPr>', cell('Room'), 'Price'], ['Sea', '30'], ['Garden', cell(para(`${run('20')}${foot(3)}`))]]));
+  assert.deepEqual([blocks.map(({ text }) => text), hiddenParts], [['Room: Sea; Price: 30', 'Room: Garden; Price: 20 (Only in 2026, not for groups.)'], 2]);
 });
 
 test('letters above and below the line, and those struck through', async () => {
@@ -132,9 +135,9 @@ test('paragraphs are numbered as Word numbers them', async () => {
 });
 
 test('a cell over several columns is said of each, and what stands in a cell that is covered is left out', async () => {
-  const { blocks, hiddenParts, unreadStyles } = await read(table([['Fee', 'Classic', 'Gold'].map((text) => cell(para(run(text, '<w:b/>')))), ['Annual', cell('100', '<w:gridSpan w:val="2"/>')], [cell('Late', '<w:vMerge w:val="restart"/>'), '5', '6'], [cell('SECRET', '<w:vMerge/>'), '7', '8']]));
+  const { blocks, hiddenParts, unreadStyles } = await read(table([['Fee', 'Classic', 'Gold'].map((text) => name(text)), ['Annual', cell('100', '<w:gridSpan w:val="2"/>')], [cell('Late', '<w:vMerge w:val="restart"/>'), '5', '6'], [cell('SECRET', '<w:vMerge/>'), '7', '8']]));
   assert.deepEqual([blocks.map(({ text }) => text), hiddenParts, unreadStyles], [['Fee: Annual; Classic: 100; Gold: 100', 'Fee: Late; Classic: 5; Gold: 6', 'Fee: Late; Classic: 7; Gold: 8'], 1, 0]);
   // Names of their own below a name over two columns, and borders that are not quite in line.
-  assert.equal(await textOf(table([['Room', cell('Price', '<w:gridSpan w:val="2"/>')], ['', 'Weekday', 'Weekend'], ['Sea', '20', '30']])), 'Room: Sea; Price Weekday: 20; Price Weekend: 30');
-  assert.equal(await textOf(table([['Card', cell('Fee', '<w:gridSpan w:val="2"/>'), 'Limit'], [cell('Blue', '<w:gridSpan w:val="2"/>'), '25', '500']])), 'Card: Blue; Fee: 25; Limit: 500');
+  assert.equal(await textOf(table([[name('Room'), name('Price', '<w:gridSpan w:val="2"/>')], [cell('', '<w:vMerge/>'), name('Weekday'), name('Weekend')], ['Sea', '20', '30']])), 'Room: Sea; Price Weekday: 20; Price Weekend: 30');
+  assert.equal(await textOf(table([[name('Card'), name('Fee', '<w:gridSpan w:val="2"/>'), name('Limit')], [cell('Blue', '<w:gridSpan w:val="2"/>'), '25', '500']])), 'Card: Blue; Fee: 25; Limit: 500');
 });

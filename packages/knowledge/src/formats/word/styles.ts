@@ -20,6 +20,8 @@ export interface Look {
 
 export interface Style {
   readonly look: Look;
+  /** Of a table: the letters of its first row are bold. */
+  readonly boldHead?: boolean;
   readonly level?: number;
   readonly list?: string;
   readonly depth?: number;
@@ -48,6 +50,7 @@ export function lookOf(name: string, given: Attributes): Look {
 export const isTiny = ({ points }: Look): boolean => points !== undefined && points > 0 && points < TINY;
 
 interface Raw {
+  boldHead?: boolean;
   based?: string;
   look: Look;
   level?: number;
@@ -69,6 +72,8 @@ export class Styles {
     const xml = file.text(file.related(file.main, 'styles'));
     if (xml === undefined) return;
     let current: Raw | undefined;
+    /** The part of a table that is described. */
+    let part: string | undefined;
     walk(xml, {
       open: (name, given) => {
         const value = given.get('w:val');
@@ -79,6 +84,10 @@ export class Styles {
           this.#raw.set(id, current);
           if (given.get('w:type') === 'paragraph' && given.has('w:default') && isOn(given.get('w:default'))) this.usual = id;
         } else if (!current) return;
+        else if (name === 'w:tblStylePr') part = given.get('w:type') ?? '';
+        else if (part !== undefined) {
+          if (part === 'firstRow' && name === 'w:b') current.boldHead = isOn(value);
+        }
         else if (name === 'w:name') {
           const [, heading] = /^heading ([1-9])$/i.exec(value ?? '') ?? [];
           const level = /^title$/i.test(value ?? '') ? 1 : heading === undefined ? undefined : Math.min(6, Number(heading));
@@ -92,6 +101,7 @@ export class Styles {
         else current.look = { ...current.look, ...lookOf(name, given) };
       },
       close: (name) => {
+        if (name === 'w:tblStylePr') part = undefined;
         if (name === 'w:style' || name === 'w:rPrDefault') current = undefined;
       },
     });

@@ -13,7 +13,7 @@ export interface PdfOptions {
 }
 
 /** Every character that a test may write through the font `/U`: its number there is its place in the list. */
-const UNICODE = [...new Set([...'﻿ ابتثجحخدذرزسشصضطظعغفقكلمنهويىةءآأإؤئ٠١٢٣٤٥٦٧٨٩،؟.()0123456789:-abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ%/', ...Array.from({ length: 0x8d }, (_, n) => String.fromCodePoint(0xfe70 + n)), '\u064b', '\u064e', '\u0651', '\ue001', '\u200b'])];
+const UNICODE = [...new Set([...'﻿ ابتثجحخدذرزسشصضطظعغفقكلمنهويىةءآأإؤئ٠١٢٣٤٥٦٧٨٩،؟.()0123456789:-abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ%/', ...Array.from({ length: 0x8d }, (_, n) => String.fromCodePoint(0xfe70 + n)), '\u064b', '\u064e', '\u0651', '\ue001', '\u200b', ','])];
 const hex = (code: number): string => code.toString(16).padStart(4, '0');
 /** `mapped`: what the font says a character is, where a test lets it say something else than what is drawn. */
 const toUnicode = (mapped: ReadonlyMap<string, string>): string => {
@@ -33,12 +33,15 @@ export function pdf(pages: readonly string[], options: PdfOptions = {}, mapped: 
   objects.set(3, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');
   objects.set(4, '<< /Type /Font /Subtype /Type0 /BaseFont /Invented /Encoding /Identity-H /DescendantFonts [5 0 R] /ToUnicode 6 0 R >>');
   objects.set(5, '<< /Type /Font /Subtype /CIDFontType2 /BaseFont /Invented /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /DW 500 /FontDescriptor 7 0 R >>');
+  // The same, bold.
+  objects.set(8, '<< /Type /Font /Subtype /Type0 /BaseFont /Invented-Bold /Encoding /Identity-H /DescendantFonts [9 0 R] /ToUnicode 6 0 R >>');
+  objects.set(9, '<< /Type /Font /Subtype /CIDFontType2 /BaseFont /Invented-Bold /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /DW 500 /FontDescriptor << /Type /FontDescriptor /FontName /Invented-Bold /Flags 4 /FontBBox [0 -200 1000 900] /ItalicAngle 0 /Ascent 900 /Descent -200 /CapHeight 700 /StemV 80 >> >>');
   objects.set(6, stream(toUnicode(mapped)));
   objects.set(7, '<< /Type /FontDescriptor /FontName /Invented /Flags 4 /FontBBox [0 -200 1000 900] /ItalicAngle 0 /Ascent 900 /Descent -200 /CapHeight 700 /StemV 80 >>');
   options.objects?.forEach((body, index) => objects.set(10 + index, body));
   pages.forEach((content, index) => {
     const at = first + 2 * index;
-    objects.set(at, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Contents ${at + 1} 0 R /Resources << /Font << /F 3 0 R /U 4 0 R ${options.fonts ?? ''} >> ${options.resources ?? ''} >> ${options.page ?? ''} >>`);
+    objects.set(at, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Contents ${at + 1} 0 R /Resources << /Font << /F 3 0 R /U 4 0 R /V 8 0 R /B << /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >> ${options.fonts ?? ''} >> ${options.resources ?? ''} >> ${options.page ?? ''} >>`);
     objects.set(at + 1, stream(content));
   });
   let [file, table] = ['%PDF-1.7\n', ''];
@@ -52,10 +55,10 @@ export function pdf(pages: readonly string[], options: PdfOptions = {}, mapped: 
 }
 
 /** A line of Latin letters. */
-export const line = (x: number, y: number, text: string, size = 11): string => `BT /F ${size} Tf ${x} ${y} Td (${text.replace(/[\\()]/g, '\\$&')}) Tj ET\n`;
+export const line = (x: number, y: number, text: string, size = 11, bold = false): string => `BT /${bold ? 'B' : 'F'} ${size} Tf ${x} ${y} Td (${text.replace(/[\\()]/g, '\\$&')}) Tj ET\n`;
 
 /** A line of any letters as it is seen, from left to right. Each letter is half as wide as the line is high. */
-export const seen = (x: number, y: number, text: string, size = 11): string => `BT /U ${size} Tf ${x} ${y} Td <${[...text].map((sign) => {
+export const seen = (x: number, y: number, text: string, size = 11, bold = false): string => `BT /${bold ? 'V' : 'U'} ${size} Tf ${x} ${y} Td <${[...text].map((sign) => {
   const at = UNICODE.indexOf(sign);
   if (at < 0) throw new Error(`the font has no ${sign}`);
   return hex(at);
@@ -79,4 +82,4 @@ export function drawn(text: string, forms = true): string {
   return [...shaped].reverse().join('').replace(/[0-9A-Za-z][0-9A-Za-z .,:%/-]*[A-Za-z]|%?[0-9٠-٩A-Za-z][0-9٠-٩A-Za-z.,:%/-]*[0-9٠-٩A-Za-z%]|[0-9٠-٩]/g, (part) => [...part].reverse().join('')).replace(/[()]/g, (sign) => (sign === '(' ? ')' : '('));
 }
 /** The same line where a page has it, ending at the right. */
-export const arabic = (right: number, y: number, text: string, size = 11, forms = true): string => ((shown) => seen(right - ([...shown].length * size) / 2, y, shown, size))(drawn(text, forms));
+export const arabic = (right: number, y: number, text: string, size = 11, forms = true, bold = false): string => ((shown) => seen(right - ([...shown].length * size) / 2, y, shown, size, bold))(drawn(text, forms));

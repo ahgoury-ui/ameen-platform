@@ -1,227 +1,163 @@
 /**
- * Makes a table of rows whose pieces stand under each other. A PDF does not say what a cell is:
- * drawn lines do, where there are any. Figures are never put together by a guess: what may be a
- * row of its own is one, and an approver is told.
+ * Makes tables of rows whose pieces stand under each other and have no lines around them. A PDF
+ * does not say what a cell is, so a table is one uninterrupted run of rows with the same columns:
+ * a heading, a line by itself or a gap ends it, and what does not stand clearly under the first
+ * row does not fit. Figures are never put together by a guess.
  */
-import { hasDigits } from '../../extract/table.js';
 import { hasFigure } from '../../text/raised.js';
 import type { Counts } from './levels.js';
-import type { Piece, Row } from './lines.js';
-import type { Rule } from './shown.js';
+import { covers, heightOf, type Edge } from './edges.js';
+import type { Row } from './lines.js';
 
+export type { Counts };
 export interface Span {
   readonly from: number;
   readonly to: number;
 }
 export interface TableRow {
   readonly cells: readonly string[];
-  /** For each column, the one its cell begins in. */
-  readonly from: readonly number[];
   readonly bold: boolean;
-  readonly whole: boolean;
+  /** Each of its cells stands clearly in one column of the first row. */
+  readonly fits: boolean;
 }
 export interface Table {
   readonly kind: 'table';
   readonly rows: readonly TableRow[];
-  /** Where its columns are, to know it again on the next page. */
-  readonly columns: readonly Span[];
-  /** Lines are drawn around its cells. */
-  readonly ruled: boolean;
+  readonly size: number;
+  /** Something stands right above it that may name its columns as well: none of its rows can be said to. */
+  readonly unnamed?: boolean;
 }
 export interface Band {
   readonly rows: Row[];
   columns: Span[];
 }
-interface Open extends TableRow {
-  cells: string[];
-  from: number[];
-  bold: boolean;
-  first: number;
-  down: number;
-}
 
+const MOST_COLUMNS = 200;
+/** Whether a row stands as near above others as the first two of them to each other. */
+export const isNear = (above: Row, [first, second]: readonly Row[]): boolean => first !== undefined && first.down - above.down < 1.6 * ((second?.down ?? Infinity) - first.down);
+export const widen = (a: Span, b: Span): Span => ({ from: Math.min(a.from, b.from), to: Math.max(a.to, b.to) });
 export const overlaps = (a: Span, b: Span): boolean => a.from < b.to && b.from < a.to;
-const MOST_WORK = 5_000_000;
-const middleOf = ({ from, to }: Span): number => (from + to) / 2;
 const middle = (values: readonly number[]): number => [...values].sort((a, b) => a - b)[values.length >> 1] ?? 0;
 
-/** The lines within a table: those between its rows, and those between its columns. */
-export interface Lines {
-  readonly level: readonly number[];
-  readonly upright: readonly Rule[];
+/** Two texts of one cell. Two figures stay two. */
+export function join(before: string, text: string, counts: Counts): string {
+  if (before === '' || text === '') return before + text;
+  const both = hasFigure(before) && hasFigure(text);
+  if (both) counts.unreadStyles += 1;
+  return `${before}${both ? ';' : ''} ${text}`;
 }
 
-class Maker {
-  readonly #columns: readonly Span[];
-  /** Whether each cell stands in a box of its own. */
-  readonly #boxed: boolean;
-  /** Lines stand between its rows only if there are about as many of them. */
-  readonly #parted: boolean;
-  readonly #pitch: number;
-  #doubt = false;
-  /** The row that is read. */
-  #at = 0;
-  readonly #many: boolean;
+/** Rows that belong together, or one that stands by itself between two tables. */
+export type Piecewise = { readonly table: Table } | { readonly alone: Row; readonly names: boolean };
 
-  constructor(private readonly band: Band, private readonly lines: Lines, private readonly fromRight: boolean) {
-    this.#many = lines.upright.length * band.rows.length * band.columns.length > MOST_WORK;
-    this.#doubt = this.#many;
-    const columns = this.#many ? band.columns : this.#withoutBetween(band.columns);
-    this.#columns = fromRight ? [...columns].reverse() : columns;
-    const [first, last] = [band.rows[0] as Row, band.rows.at(-1) as Row];
-    this.#parted = lines.level.filter((at) => at > first.down && at < last.down).length >= 2;
-    const between = columns.slice(1).filter((column, index) => lines.upright.some(({ at }) => at > middleOf(columns[index] as Span) && at < middleOf(column)));
-    this.#boxed = this.#parted && between.length === columns.length - 1;
-    this.#pitch = middle(band.rows.slice(1).map((row, index) => row.down - (band.rows[index] as Row).down));
-  }
-
-  /** The lines on both sides of a piece. */
-  #boxOf(piece: Piece, row: Row): Span | undefined {
-    const y = row.down - 0.3 * row.size;
-    let [left, right] = [-Infinity, Infinity];
-    for (const { at, from, to } of this.lines.upright) {
-      if (from > y || to < y) continue;
-      if (at <= piece.from + 1) left = Math.max(left, at);
-      if (at >= piece.to - 1) right = Math.min(right, at);
-    }
-    return left === -Infinity || right === Infinity ? undefined : { from: left, to: right };
-  }
-
-  /** What stands in the middle of a cell over two columns makes no third one between them. */
-  #withoutBetween(columns: readonly Span[]): readonly Span[] {
-    if (this.lines.upright.length === 0) return columns;
-    const within = new Map(columns.map((column) => [column, { all: 0, over: 0 }]));
-    for (const row of this.band.rows) {
-      for (const piece of row.pieces) {
-        const column = columns.find((one) => overlaps(one, piece));
-        const count = column && within.get(column);
-        if (!count) continue;
-        const box = this.#boxOf(piece, row);
-        count.all += 1;
-        if (box && columns.filter((one) => one !== column && middleOf(one) > box.from && middleOf(one) < box.to).length > 1) count.over += 1;
-      }
-    }
-    return columns.filter((column) => ((count) => count === undefined || count.all === 0 || count.over < count.all)(within.get(column)));
-  }
-
-  /** The columns a piece goes over: those in one box with it, where other rows have lines between them. */
-  #over(piece: Piece, row: Row): number[] {
-    const own = this.#columns.flatMap((column, index) => (overlaps(column, piece) ? [index] : []));
-    if (row.pieces.length >= this.#columns.length || this.lines.upright.length === 0 || this.#many) return own;
-    const box = this.#boxOf(piece, row);
-    if (!box) return own;
-    const { from: left, to: right } = box;
-    const all = this.#columns.flatMap((column, index) => (middleOf(column) > left && middleOf(column) < right ? [index] : []));
-    const isParted = all.slice(1).every((index, at) => {
-      const [a, b] = [middleOf(this.#columns[index] as Span), middleOf(this.#columns[all[at] as number] as Span)];
-      return this.lines.upright.some((line) => line.at > Math.min(a, b) && line.at < Math.max(a, b));
-    });
-    return all.length > 1 && isParted && !row.pieces.some((other) => other !== piece && overlaps(box, other)) ? all : own;
-  }
-
-  /** Whether a lone piece stands as others of its column do: at one of its edges, or in its middle. */
-  #isAligned(piece: Piece, row: Row): boolean {
-    const at = this.band.rows.indexOf(row, this.#at);
-    const others = this.band.rows.slice(Math.max(0, at - 25), at + 25).flatMap((one) => (one === row ? [] : one.pieces.filter((other) => overlaps(other, piece))));
-    return others.length === 0 || others.some((other) => Math.abs(other.from - piece.from) < 3 || Math.abs(other.to - piece.to) < 3 || Math.abs(middleOf(other) - middleOf(piece)) < 3);
-  }
-
-  #opened(row: Row): Open {
-    const [cells, from] = [this.#columns.map(() => ''), this.#columns.map((_, index) => index)];
-    const bold = row.pieces.every((piece) => piece.bold);
-    const [only] = row.pieces;
-    if (row.over && only) return { cells: cells.map((_, index) => (index === 0 ? only.text : '')), from, bold, whole: true, first: row.down, down: row.down };
-    for (const piece of this.fromRight ? [...row.pieces].reverse() : row.pieces) {
-      const over = this.#over(piece, row);
-      const [first = 0] = over;
-      if (over.length === 1 && row.pieces.length < this.#columns.length && first > 0 && !this.#isAligned(piece, row)) this.#doubt = true;
-      for (const index of over) {
-        cells[index] = this.#put(cells[index] as string, piece.text);
-        if (over.length > 1) from[index] = first;
-      }
-    }
-    return { cells, from, bold, whole: false, first: row.down, down: row.down };
-  }
-
-  #put(before: string, text: string): string {
-    if (before === '' || text === '') return before + text;
-    // Two figures in one cell stay two.
-    const both = hasFigure(before) && hasFigure(text);
-    if (both) this.#doubt = true;
-    return `${before}${both ? ';' : ''} ${text}`;
-  }
-
-  #goesOn(last: Open, next: Open, row: Row): boolean {
-    if (last.whole || next.whole) return false;
-    const both = next.cells.some((cell, index) => hasFigure(cell) && hasFigure(last.cells[index] as string));
-    if (this.#parted) {
-      if (this.lines.level.some((at) => at > last.down - 0.2 * row.size && at < row.down)) return false;
-      if (this.#boxed) return true;
-      // Lines may part groups of rows and not each of them.
-      const rows = both || (last.cells[0] !== '' && next.cells[0] !== '' && hasDigits(last.cells.slice(1)) && hasDigits(next.cells.slice(1)));
-      this.#doubt ||= rows;
-      return !rows;
-    }
-    if (next.cells[0] !== '') return false;
-    // A row whose first cell is empty is one of its own, or goes on in the cells of the one above.
-    const step = row.down - last.down;
-    if (step > 1.5 * row.size || row.pieces.length > 1 || hasDigits(next.cells)) {
-      this.#doubt ||= hasDigits(next.cells);
-      return false;
-    }
-    if (step > 0.9 * this.#pitch) this.#doubt = true;
-    return true;
-  }
-
-  rows(): Open[] {
-    const rows: Open[] = [];
-    for (const [at, row] of this.band.rows.entries()) {
-      this.#at = at;
-      const [next, last] = [this.#opened(row), rows.at(-1)];
-      if (last && this.#goesOn(last, next, row)) {
-        last.cells = last.cells.map((cell, index) => this.#put(cell, next.cells[index] as string));
-        last.from = last.from.map((from, index) => Math.min(from, next.from[index] as number));
-        last.down = next.down;
-        last.bold &&= next.bold;
-      } else rows.push(next);
-    }
-    return rows;
-  }
-
-  /** From left to right. */
-  get columns(): readonly Span[] {
-    return this.fromRight ? [...this.#columns].reverse() : this.#columns;
-  }
-
-  get doubt(): boolean {
-    return this.#doubt;
-  }
-}
-
-/** Where another table begins, right below or a little further down: it has names of its own, or stands far away. */
-function begins(rows: readonly Open[], index: number, pitch: number, isRuled: boolean): 'names' | 'gap' | undefined {
-  const [row, before, below] = [rows[index] as Open, rows[index - 1] as Open, rows[index + 1]];
-  if (index < 2 || below === undefined) return undefined;
-  const isFull = row.cells.filter((cell) => cell !== '').length > 1 && !row.whole;
-  if (isFull && row.bold && !below.bold && !rows.slice(1, index).some(({ bold }) => bold) && !hasDigits(row.cells)) return 'names';
-  if (isRuled || row.first - before.down <= Math.max(1.8 * pitch, 24)) return undefined;
-  return isFull && !hasDigits(row.cells) && hasDigits(below.cells) ? 'names' : 'gap';
-}
-
-export function tablesOf(band: Band, lines: Lines, fromRight: boolean, counts: Counts): Table[] {
-  const maker = new Maker(band, lines, fromRight);
-  const rows = maker.rows();
-  const pitch = middle(rows.slice(1).map((row, index) => row.first - (rows[index] as Open).down));
-  const isRuled = lines.level.length > 2 || lines.upright.length > 1;
-  const tables: Open[][] = [];
-  let doubt = maker.doubt;
+/**
+ * Which rows go on in the cells of the row above them, where a line parts each row from the next:
+ * those with no line before them. Where two rows with figures stand between two lines, the lines
+ * part something else.
+ */
+function goingOn({ rows, columns }: Band, fromRight: boolean, lines: readonly Edge[]): ReadonlySet<Row> {
+  const [from, to] = [Math.min(...columns.map((column) => column.from)) + 5, Math.max(...columns.map((column) => column.to)) - 5];
+  const over = lines.filter((line) => covers(line, from, to)).map(({ at }) => at);
+  const side = columns.at(fromRight ? -1 : 0) as Span;
+  const figuresOf = ({ pieces }: Row): number[] => pieces.filter(({ text }) => hasFigure(text)).map((piece) => columns.findIndex((column) => overlaps(column, piece)));
+  const going = new Set<Row>();
+  let [next, parted, begun]: [number, number, Set<number>] = [0, 0, new Set()];
   for (const [index, row] of rows.entries()) {
-    const why = begins(rows, index, pitch, isRuled);
-    // Whether the names above hold behind a gap nobody can say: they are not said.
-    if (why === 'gap') doubt = true;
-    if (index === 0 || why !== undefined) tables.push([]);
-    (tables.at(-1) as Open[]).push(row);
+    const [above, before, figures] = [rows[index - 1], next, figuresOf(row)];
+    while (next < over.length && (over[next] as number) < heightOf(row)) next += 1;
+    if (index === 0 || next > before) [parted, begun] = [parted + 1, new Set()];
+    else if (above && (row.down - above.down > 1.6 * row.size || row.pieces.length >= columns.length || figures.some((column) => begun.has(column)) || (figures.length > 0 && begun.size > 0 && row.pieces.some((piece) => overlaps(piece, side))))) return new Set();
+    else going.add(row);
+    for (const column of figures) begun.add(column);
   }
-  if (doubt) counts.unreadStyles += 1;
-  return tables.map((some) => ({ kind: 'table', rows: some, columns: maker.columns, ruled: isRuled }));
+  return parted > 2 ? going : new Set();
+}
+
+/** Puts a row to the columns above it. `undefined`: one of its pieces goes over two of them, or two stand in one. */
+export function fitted(columns: readonly Span[], { pieces }: Row, fromRight: boolean): Span[] | undefined {
+  if (pieces.length > MOST_COLUMNS || columns.length > MOST_COLUMNS) return undefined;
+  // As many pieces as there are columns, from the same one on: each is of its own, also where a short name stands in the middle and nothing below it is under it.
+  const side = fromRight ? -1 : 0;
+  if (pieces.length === columns.length && overlaps(columns.at(side) as Span, pieces.at(side) as Span)) {
+    const each = columns.map((column, index) => widen(column, pieces[index] as Span));
+    if (!each.some((column, index) => index > 0 && overlaps(column, each[index - 1] as Span))) return each;
+  }
+  const next = [...columns];
+  const taken = new Set<number>();
+  for (const piece of pieces) {
+    const over = columns.flatMap((column, index) => (overlaps(column, piece) ? [index] : []));
+    const [index] = over;
+    if (over.length > 1 || (index !== undefined && taken.has(index))) return undefined;
+    if (index === undefined) next.push({ from: piece.from, to: piece.to });
+    else {
+      taken.add(index);
+      next[index] = widen(next[index] as Span, piece);
+    }
+  }
+  next.sort((a, b) => a.from - b.from);
+  return next.some((column, index) => index > 0 && overlaps(column, next[index - 1] as Span)) || next.length > MOST_COLUMNS ? undefined : next;
+}
+
+/** One table of rows that stand under each other: `under` are the columns of the first of them, and those that were found below it. */
+function tableOf(rows: readonly Row[], size: number, going: ReadonlySet<Row>, fromRight: boolean, counts: Counts): Table {
+  const spans = (row: Row): Span[] => row.pieces.map(({ from, to }) => ({ from, to }));
+  const all = rows.reduce<Span[]>((columns, row) => (going.has(row) ? columns : (fitted(columns, row, fromRight) ?? columns)), spans(rows[0] as Row));
+  let under = spans(rows[0] as Row);
+  const said: { cells: string[]; bold: boolean; fits: boolean }[] = [];
+  const isClear = ({ pieces }: Row): boolean => pieces.every((one) => one.loose !== true && under.filter((span) => overlaps(span, one)).length === 1);
+  for (const row of rows) {
+    const last = said.at(-1);
+    const goesOn = last !== undefined && going.has(row);
+    const fits = isClear(row) && (goesOn || row.pieces.length === under.length) && (goesOn || row.pieces.every((one, index) => overlaps(under[index] as Span, one)));
+    if (fits && !goesOn) under = under.map((span, index) => widen(span, row.pieces[index] as Span));
+    const cells = goesOn ? last.cells : all.map(() => '');
+    for (const one of row.pieces) {
+      const at = Math.max(0, all.findIndex((column) => overlaps(column, one)));
+      cells[at] = join(cells[at] as string, one.text, counts);
+    }
+    const bold = row.pieces.every((one) => one.bold);
+    if (goesOn) [last.bold, last.fits] = [last.bold && bold, last.fits && fits];
+    else said.push({ cells, bold, fits });
+  }
+  return { kind: 'table', size, rows: fromRight ? said.map((row) => ({ ...row, cells: [...row.cells].reverse() })) : said };
+}
+
+export function tablesOf(band: Band, fromRight: boolean, lines: readonly Edge[], counts: Counts): Piecewise[] {
+  const { rows, columns } = band;
+  const found: (Extract<Piecewise, { readonly table: Table }> | { readonly alone: Row; names: boolean })[] = [];
+  const going = new Set(goingOn(band, fromRight, lines));
+  const size = middle(rows.map((row) => row.size));
+  // From the last line of a row to the first of the next one: the least there is is what parts two rows.
+  const steps = rows.slice(1).flatMap((row, index) => (row.pieces.length > 1 && !going.has(row) ? [row.down - (rows[index] as Row).down] : []));
+  const pitch = steps.reduce((least, step) => Math.min(least, step), Infinity);
+  let open: Row[] = [];
+  const side = columns.at(fromRight ? -1 : 0) as Span;
+  const end = (): void => {
+    const [first, above] = [open[0], found.at(-1)];
+    if (first) {
+      // A line right above that does not stand where the names begin may be the upper of two rows of them.
+      const unnamed = above !== undefined && 'alone' in above && isNear(above.alone, open) && !above.alone.pieces.some((piece) => overlaps(side, piece));
+      if (unnamed) above.names = true;
+      const table = tableOf(open, size, going, fromRight, counts);
+      found.push({ table: unnamed ? { ...table, unnamed } : table });
+    }
+    open = [];
+  };
+  for (const row of rows) {
+    const [piece, last] = [row.pieces[0], open.at(-1)];
+    const step = last ? row.down - last.down : 0;
+    if (row.pieces.length === 1 && piece && !going.has(row)) {
+      const isUnder = last?.pieces.some((one) => one.bold === piece.bold && !hasFigure(one.text) && overlaps(one, piece)) === true;
+      // A text right below a text, alone in its row, goes on in it.
+      if (isUnder && !overlaps(side, piece) && step <= Math.min(1.5 * row.size, 0.9 * pitch) && !hasFigure(piece.text)) going.add(row);
+      else if (!last || piece.bold || piece.size > 1.1 * size || step > 1.4 * Math.min(pitch, 2 * row.size)) {
+        end();
+        found.push({ alone: row, names: !piece.bold && piece.size <= 1.1 * Math.max(size, last?.size ?? 0) });
+        continue;
+      }
+    } else if (last && step > 1.5 * pitch + 1) end();
+    open.push(row);
+  }
+  end();
+  return found;
 }

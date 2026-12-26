@@ -2,12 +2,14 @@
 import type { Collector } from '../../extract/blocks.js';
 import { refused } from '../../reading/refused.js';
 import { isOn, unshaped } from '../packed/package.js';
-import { withRaised, type Stand } from '../../text/raised.js';
+import { Joined, type Stand } from '../../text/raised.js';
 import { leaning } from '../pdf/logical.js';
 import { Order, around, type Box, type Placed } from './order.js';
 import { Grid, TINY, isColour, sight, spanOf, type Attributes, type Handler } from '../packed/seen.js';
 
 interface Line {
+  /** Its text while it is read, and when it is over. */
+  readonly said: Joined;
   text: string;
   depth: number;
   /** `true`: a sign stands before it; `undefined`: its place on the slide decides. */
@@ -101,7 +103,10 @@ export class Slide implements Handler {
       }
       if (this.#shapes.length > MOST_SHAPES) throw refused('too_large');
       this.#shape = undefined;
-    } else if (name === 'a:p') this.#line = undefined;
+    } else if (name === 'a:p' && this.#line) {
+      this.#line.text = this.#line.said.take();
+      this.#line = undefined;
+    }
     else if (name === 'a:tc') this.#endCell();
     else if (name === 'a:tr' && this.#shape?.table) {
       const { table } = this.#shape;
@@ -159,7 +164,7 @@ export class Slide implements Handler {
   #inShape(name: string, given: Attributes, shape: Shape): void {
     const { table } = shape;
     if (name === 'p:ph') [shape.kind, shape.index] = [given.get('type') ?? 'body', given.get('idx') ?? ''];
-    else if (name === 'a:p') shape.lines.push((this.#line = { text: '', depth: 0, marked: undefined }));
+    else if (name === 'a:p') shape.lines.push((this.#line = { said: new Joined(), text: '', depth: 0, marked: undefined }));
     else if (name === 'a:pPr' && this.#line) this.#line.depth = Math.min(8, Math.max(0, Number(given.get('lvl') ?? 0) || 0));
     else if ((name === 'a:buChar' || name === 'a:buAutoNum' || name === 'a:buBlip') && this.#line) this.#line.marked = true;
     else if (name === 'a:buNone' && this.#line) this.#line.marked = false;
@@ -209,7 +214,7 @@ export class Slide implements Handler {
       }
       if (seen === 'doubt') this.into.unreadStyles += 1;
     }
-    this.#line.text = withRaised(this.#line.text, unshaped(raw), this.#look.stand);
+    this.#line.said.add(unshaped(raw), this.#look.stand);
   }
 
   /** Whether a shape is seen where it stands, with what lies over it. */

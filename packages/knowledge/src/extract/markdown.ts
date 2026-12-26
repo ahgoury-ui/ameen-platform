@@ -1,7 +1,7 @@
 /** Reads Markdown and plain text, a line at a time. Links and pictures give their words, and never their address. */
 import { refused } from '../reading/refused.js';
 import type { Collector } from './blocks.js';
-import { withRaised, type Stand } from '../text/raised.js';
+import { Joined, type Stand } from '../text/raised.js';
 import { MAX_FIELDS } from './data.js';
 import { decodeEntities } from './entities.js';
 import { Colours } from './styles.js';
@@ -9,11 +9,11 @@ import { Open, RAW, STRUCK, readTag, skipDeclaration, skipRaw } from './tags.js'
 
 /** Without tags, comments and scripts, and without what a tag hides: HTML in Markdown is a part of the page like any other. Lines stay lines. */
 async function withoutMarkup(text: string, into: Collector): Promise<string> {
-  const [out, open, ends, colours]: [string[], Open, Map<string, number>, Colours] = [[], new Open(), new Map(), new Colours()];
+  const [out, open, ends, colours]: [Joined, Open, Map<string, number>, Colours] = [new Joined(), new Open(), new Map(), new Colours()];
   let stand: Stand | undefined;
   const write = (part: string): void => {
     const seen = open.hiding === 0 ? part : part.replace(/[^\n]+/g, '');
-    out.push(stand === undefined ? seen : withRaised(out.pop() ?? '', seen, stand));
+    out.add(seen, stand);
   };
   let at = 0;
   while (at < text.length) {
@@ -50,7 +50,7 @@ async function withoutMarkup(text: string, into: Collector): Promise<string> {
   }
   write(text.slice(at));
   if (colours.unknown) into.unreadStyles += 1;
-  return out.join('');
+  return out.take();
 }
 
 const inline = (line: string): string => decodeEntities(line

@@ -59,9 +59,13 @@ export class Layouts {
     const layout = this.file.related(slide, 'slideLayout');
     const master = layout === undefined ? undefined : this.#masterOf(layout);
     const [near, far] = [layout, master].map((part) => (part === undefined ? [] : this.#placesIn(part)));
+    // The first of each kind and number.
+    const byKind = (places: readonly Place[] = []): ReadonlyMap<string, Place> => new Map([...places].reverse().map((one) => [same(one.type), one]));
+    const numbered = new Map([...(near ?? [])].reverse().map((one) => [one.index, one]));
+    const [nearKinds, farKinds] = [byKind(near), byKind(far)];
     return (type, index) => {
-      const named = near?.find((one) => (index !== '' && one.index === index) || (index === '' && same(one.type) === same(type)));
-      return named?.box ?? far?.find((one) => same(one.type) === same(named?.type ?? type))?.box;
+      const named = index === '' ? nearKinds.get(same(type)) : numbered.get(index);
+      return named?.box ?? farKinds.get(same(named?.type ?? type))?.box;
     };
   }
 }

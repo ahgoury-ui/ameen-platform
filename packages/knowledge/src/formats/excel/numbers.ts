@@ -101,14 +101,15 @@ function dated(serial: number, section: Section, from1904: boolean): Written | u
 function masked(value: number, mask: readonly string[]): string {
   const signs = [...String(Math.round(value))];
   const first = mask.findIndex((sign) => !sign.startsWith("'"));
+  const zero = mask.indexOf('0');
   const out: string[] = [];
   for (let at = mask.length - 1; at >= 0; at -= 1) {
     const sign = mask[at] as string;
-    if (sign.startsWith("'")) out.unshift(at > first && signs.length === 0 && !mask.slice(0, at).includes('0') ? '' : sign.slice(1));
-    else if (at === first) out.unshift(signs.length > 0 ? signs.splice(0).join('') : sign === '0' ? '0' : '');
-    else out.unshift(signs.pop() ?? (sign === '0' ? '0' : ''));
+    if (sign.startsWith("'")) out.push(at > first && signs.length === 0 && !(zero >= 0 && zero < at) ? '' : sign.slice(1));
+    else if (at === first) out.push(signs.length > 0 ? signs.splice(0).join('') : sign === '0' ? '0' : '');
+    else out.push(signs.pop() ?? (sign === '0' ? '0' : ''));
   }
-  return out.join('').trim();
+  return out.reverse().join('').trim();
 }
 
 function digits(value: number, pattern: string): string {

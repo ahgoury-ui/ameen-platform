@@ -76,6 +76,8 @@ interface Level {
   down: number;
   size: number;
   letters: Letter[];
+  /** Those of its letters that take room. */
+  inked: Letter[];
 }
 
 /** Letters whose feet are at one height. */
@@ -86,15 +88,17 @@ function levelsOf(letters: readonly Letter[]): Level[] {
     if (last && Math.abs(letter.down - last.down) <= 0.1 * Math.max(letter.size, last.size)) {
       last.letters.push(letter);
       if (letter.size > last.size && !isBlank(letter.text)) [last.down, last.size] = [letter.down, letter.size];
-    } else levels.push({ down: letter.down, size: letter.size, letters: [letter] });
+    } else levels.push({ down: letter.down, size: letter.size, letters: [letter], inked: [] });
   }
-  for (const level of levels) level.letters.sort((a, b) => a.from - b.from || a.to - b.to);
+  for (const level of levels) {
+    level.letters.sort((a, b) => a.from - b.from || a.to - b.to);
+    level.inked = level.letters.filter(({ text }) => !isBlank(text) && !isCombining(text));
+  }
   return levels;
 }
 
 /** Whether letters of two heights stand over each other, and how near the nearest of them are side by side. */
-function beside(one: readonly Letter[], other: readonly Letter[]): { readonly over: boolean; readonly space: number } {
-  const [a, b] = [one, other].map((letters) => letters.filter(({ text }) => !isBlank(text) && !isCombining(text))) as [Letter[], Letter[]];
+function beside({ inked: a }: Level, { inked: b }: Level): { readonly over: boolean; readonly space: number } {
   let [left, right, space] = [0, 0, Infinity];
   while (left < a.length && right < b.length) {
     const [x, y] = [a[left] as Letter, b[right] as Letter];
@@ -112,8 +116,8 @@ function areOne(above: Level, below: Level): boolean {
   const [large, small] = above.size > below.size ? [above, below] : [below, above];
   const away = Math.abs(above.down - below.down);
   if (away > (small.size <= 0.8 * large.size ? 0.65 : 0.35) * large.size) return false;
-  if (small.letters.every(({ text }) => isBlank(text) || isCombining(text))) return away <= 0.35 * large.size;
-  const { over, space } = beside(above.letters, below.letters);
+  if (small.inked.length === 0) return away <= 0.35 * large.size;
+  const { over, space } = beside(above, below);
   return !over && (away <= 0.35 * large.size || space < 0.4 * large.size);
 }
 
@@ -121,9 +125,14 @@ function areOne(above: Level, below: Level): boolean {
 export function rowsOf(letters: readonly Letter[]): OnLine[][] {
   const rows: Level[][] = [];
   const mainOf = (row: readonly Level[]): Level => row.reduce((most, level) => (level.size > most.size ? level : most));
+  let work = 0;
   for (const level of levelsOf(letters)) {
     const last = rows.at(-1);
-    if (last && areOne(mainOf(last), level) && !last.some((one) => one !== mainOf(last) && beside(one.letters, level.letters).over)) last.push(level);
+    const main = last && mainOf(last);
+    // Many small heights beside one long line are drawn by no program that writes text.
+    if (last) work += last.reduce((sum, { inked }) => sum + inked.length + 1, level.inked.length);
+    if (work > MOST_WORK) throw refused('too_large');
+    if (last && main && areOne(main, level) && !last.some((one) => one !== main && beside(one, level).over)) last.push(level);
     else rows.push([level]);
   }
   return rows.map((levels) => {

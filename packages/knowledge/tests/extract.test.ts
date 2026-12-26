@@ -155,7 +155,7 @@ const TABLES = {
   markdown: `# Plans\n\nPrices without tax:\n\n| Plan | Monthly fee | Transfer fee |\n|---|---|---|\n${ROWS.map((row) => `| ${row.join(' | ')} |`).join('\n')}`,
   'markdown without edges': `# Plans\n\nPrices without tax:\n\nPlan | Monthly fee | Transfer fee\n--- | --- | ---\n${ROWS.map((row) => row.join(' | ')).join('\n')}`,
   html: `<h1>Plans</h1><p>Prices without tax:</p><table><thead><tr><th>Plan<th>Monthly fee<th>Transfer fee</thead>${ROWS.map((row) => `<tr><td>${row.join('</td><td><p>')}</td></tr>`).join('')}</table>`,
-  'html that marks no names': `<h1>Plans</h1><p>Prices without tax:</p><table><tr><td>Plan<td>Monthly fee<td>Transfer fee${ROWS.map((row) => `<tr><td>${row.join('<td>')}`).join('')}</table>`,
+  'html whose names are bold': `<h1>Plans</h1><p>Prices without tax:</p><table><tr><td><b>Plan</b><td><strong>Monthly fee</strong><td><b>Transfer fee</b>${ROWS.map((row) => `<tr><td>${row.join('<td>')}`).join('')}</table>`,
   csv: `Plan;Monthly fee;Transfer fee\n${ROWS.map((row) => row.join(';')).join('\n')}`,
 };
 for (const [name, text] of Object.entries(TABLES)) {
@@ -326,9 +326,10 @@ test('a sign before a figure in a plain text stays, because nobody can say wheth
   assert.deepEqual((await read('Change in degrees:\n- 5\n- mild', 'text')).blocks.map(({ text }) => text), ['Change in degrees:', '- 5', 'mild']);
 });
 
-test('a row of a table names its columns only where that is certain or an approver is told', async () => {
+test('a row of a table names its columns only where the page shows that it does', async () => {
   const table = (rows: readonly (readonly string[])[]): string => `<table>${rows.map((cells) => `<tr>${cells.map((cell) => `<td>${cell}`).join('')}`).join('')}</table>`;
-  assert.deepEqual(await told(table([['Card', 'Fee 2025', 'Fee 2026'], ['Blue', '25', '30']])).then(({ lines, doubts }) => [lines, doubts]), [['Card: Blue; Fee 2025: 25; Fee 2026: 30'], 1]);
+  assert.deepEqual(await told(table([['Card', 'Fee 2025', 'Fee 2026'], ['Blue', '25', '30']])).then(({ lines, doubts }) => [lines, doubts]), [['Card; Fee 2025; Fee 2026', 'Blue; 25; 30'], 1]);
+  assert.deepEqual(await told(table([['<b>Card</b>', '<b>Fee 2025</b>', '<b>Fee 2026</b>'], ['Blue', '25', '30']])).then(({ lines, doubts }) => [lines, doubts]), [['Card: Blue; Fee 2025: 25; Fee 2026: 30'], 0]);
   assert.deepEqual((await told(table([['Suite', '2000 SAR'], ['Double', '900 SAR']]))).lines, ['Suite; 2000 SAR', 'Double; 900 SAR']);
-  assert.deepEqual((await told(table([['', 'Blue', 'Green'], ['Fee', '25', '30']]))).lines, ['Fee; Blue: 25; Green: 30']);
+  assert.deepEqual((await told(table([['', '<b>Blue</b>', '<b>Green</b>'], ['Fee', '25', '30']]))).lines, ['Fee; Blue: 25; Green: 30']);
 });

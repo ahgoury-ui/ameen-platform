@@ -23,7 +23,7 @@ const textOf = (row: Row): string => row.pieces.map(({ text }) => text).join(' '
 
 /** The text of a line without the number of its page, where it names that: "Fees 2026 – page 3 of 9". */
 function withoutPage(text: string, page: number, pages: number): string {
-  return text.replace(NUMBER, (digits, at: number) => (valueOf(digits) === page && (PAGE_WORD.test(text.slice(0, at)) || new RegExp(`^\\s*(?:/|of|من)\\s*(?:${pages}|${[...String(pages)].map((sign) => String.fromCharCode(0x630 + sign.charCodeAt(0))).join('')})(?!\\p{N})`, 'iu').test(text.slice(at + digits.length))) ? '#' : digits));
+  return text.replace(NUMBER, (digits, at: number) => (valueOf(digits) === page && (PAGE_WORD.test(text.slice(Math.max(0, at - 40), at)) || new RegExp(`^\\s*(?:/|of|من)\\s*(?:${pages}|${[...String(pages)].map((sign) => String.fromCharCode(0x630 + sign.charCodeAt(0))).join('')})(?!\\p{N})`, 'iu').test(text.slice(at + digits.length, at + digits.length + 40))) ? '#' : digits));
 }
 
 /** Rows at the edges of a page, and whether a space sets them apart from the rest of it. */

@@ -1,6 +1,6 @@
 /** Reads an Excel file: its sheets one after the other, each a place of its own. Nothing is calculated. */
 import type { Collector } from '../../extract/blocks.js';
-import { hasDigits, namesFirst, writeTable, type Row } from '../../extract/table.js';
+import { writeTable, type Row } from '../../extract/table.js';
 import { refused } from '../../reading/refused.js';
 import { MAX_NAME } from '../../reading/place.js';
 import { OfficeFile } from '../packed/package.js';
@@ -47,6 +47,7 @@ function merged({ rows, merges }: Sheet, into: Collector): ReadonlyMap<string, n
   return wide;
 }
 
+const leftOf = ({ cells }: SheetRow): number => Math.min(...cells.keys());
 type Texts = readonly string[];
 const textsIn = (row: SheetRow): Texts => [...row.cells.values()].map(({ text }) => text);
 const isBold = (row: SheetRow): boolean => [...row.cells.values()].every(({ bold }: Cell) => bold);
@@ -58,7 +59,7 @@ class Region {
   constructor(private readonly wide: ReadonlyMap<string, number>) {}
 
   #rowsOf(rows: readonly SheetRow[], columns: readonly number[]): Row[] {
-    return rows.map((row) => {
+    const all = rows.map((row): Row => {
       const [cells, from]: [string[], number[]] = [[], []];
       let [until, start] = [0, 0];
       for (const [index, column] of columns.entries()) {
@@ -67,36 +68,30 @@ class Region {
         cells.push(own?.text ?? (start === index ? '' : (cells[start] as string)));
         from.push(start);
       }
-      const [first] = columns;
+      const [side] = columns;
       // One cell at the beginning heads those below it when it is bold or goes over the others.
-      const whole = columns.length > 1 && row.cells.size === 1 && (from.at(-1) === 0 || (first !== undefined && row.cells.get(first)?.bold === true));
+      const whole = columns.length > 1 && row.cells.size === 1 && (from.at(-1) === 0 || (side !== undefined && row.cells.get(side)?.bold === true));
       return { cells: whole ? [textsIn(row)[0] as string, ...cells.slice(1)] : cells, from, names: false, looks: isBold(row), whole };
     });
+    // A cell beside those of the first row is of another table that stands right below it.
+    const first = all.find((_, index) => (rows[index] as SheetRow).cells.size > 1);
+    return first ? all.map((row) => ({ ...row, fits: row.cells.every((cell, index) => index === 0 || cell === '' || first.cells[index] !== '') })) : all;
   }
 
   #columns(rows: readonly SheetRow[]): number[] {
     return [...new Set(rows.flatMap(({ cells }) => [...cells.keys()]))].sort((a, b) => a - b);
   }
 
-  /** Whether the names in these rows are known. */
-  get named(): boolean {
-    return namesFirst(this.#rowsOf(this.rows, this.#columns(this.rows)), true).rows > 0;
-  }
-
-  /** Whether this row looks like the names of another table, though it stands right below this one. */
-  begins(row: SheetRow, below: SheetRow | undefined): boolean {
-    return this.rows.length > 1 && below !== undefined && row.cells.size > 1 && isBold(row) && !isBold(below) && !this.rows.slice(1).some(isBold) && !hasDigits(textsIn(row)) && hasDigits(textsIn(below));
-  }
-
-  write(into: Collector): void {
+  /** `wanted`: a table above it has names. Says whether it has some itself. */
+  write(into: Collector, wanted: boolean): boolean {
     const { rows } = this;
-    if (rows.length === 0) return;
+    if (rows.length === 0) return false;
     const columns = this.#columns(rows);
     if (columns.length > MOST_COLUMNS) throw refused('malformed');
     // Two tables side by side, or one with an empty column in it: its rows are said as the sheet has them.
     const apart = columns.filter((column, index) => index > 1 && index < columns.length - 1 && column > (columns[index - 1] as number) + 1 && !rows.some((row) => (this.wide.get(`${row.number}:${columns[index - 1] as number}`) ?? 0) >= column - 1));
     if (apart.length > 0) into.unreadStyles += 1;
-    writeTable(into, this.#rowsOf(rows, columns), { loose: true });
+    return writeTable(into, this.#rowsOf(rows, columns), { wanted });
   }
 }
 
@@ -119,24 +114,24 @@ function writeSheet(into: Collector, sheet: Sheet): void {
   const wide = merged(sheet, into);
   const { rows } = sheet;
   let region = new Region(wide);
-  let lost = false;
-  const end = (gap: boolean): void => {
-    // Behind a gap the names of the table above may hold or not. They are not said, and an approver is told.
-    if (lost && region.rows.some(({ cells }) => cells.size > 1) && !region.named) into.unreadStyles += 1;
-    lost = gap && region.rows.length > 1 && (region.named || lost);
-    region.write(into);
+  let named = false;
+  // Behind a gap the names of the table above may hold or not: they are not said.
+  const end = (): void => {
+    named = region.write(into, named) || named;
     region = new Region(wide);
   };
   for (const [index, row] of rows.entries()) {
     const [before, below] = [rows[index - 1], rows[index + 1]];
     const gap = before !== undefined && isGap(sheet, before.number, row.number);
     // A line by itself, above a table or below one, is a sentence and no row.
-    const alone = row.cells.size === 1 && row.left !== true && (region.rows.length === 0 || gap || below === undefined || isGap(sheet, row.number, below.number)) && !(region.rows.length > 0 && !gap && region.rows.every(({ cells }) => cells.size === 1));
-    if (alone || gap || region.begins(row, below)) end(gap);
+    // Beside an empty corner it may be the name of some of its columns.
+    const isBeside = (region.rows.length === 0 || gap) && below !== undefined && !isGap(sheet, row.number, below.number) && Math.min(leftOf(below), ...rows.slice(index + 2, index + 4).map(leftOf)) < leftOf(row);
+    const alone = row.cells.size === 1 && !isBeside && row.left !== true && (region.rows.length === 0 || gap || below === undefined || isGap(sheet, row.number, below.number)) && !(region.rows.length > 0 && !gap && region.rows.every(({ cells }) => cells.size === 1));
+    if (alone || gap) end();
     if (alone) into.add(textsIn(row)[0] as string);
     else region.rows.push(row);
   }
-  end(false);
+  end();
 }
 
 export async function readExcel(bytes: Uint8Array, into: Collector): Promise<void> {

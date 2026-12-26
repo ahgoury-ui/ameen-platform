@@ -19,8 +19,6 @@ export type Origin =
     readonly kind: 'url'; readonly url: string;
     /** How often the address is asked again. `null`: only when somebody asks for it. */
     readonly refreshHours: number | null;
-    /** What happens to text that changed: a person looks at it first, or it is used at once. */
-    readonly onChange: 'review' | 'use';
   };
 
 export interface Version {

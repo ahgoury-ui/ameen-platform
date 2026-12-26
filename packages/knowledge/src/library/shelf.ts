@@ -6,7 +6,8 @@
 import { ErrorCodes, PlatformError, canonicalJson, type CryptoRegistry, type StoragePort, type TenantScope } from '@ameen/kernel';
 import type { Passage } from '../chunk.js';
 import { refusal } from '../common.js';
-import { INDEXING, SOURCES, VECTORS, blobKey, vectorId, type SourceRecord, type Stored } from './types.js';
+import { withoutChoice } from './terms.js';
+import { INDEXING, SOURCES, VECTORS, blobKey, vectorId, type SourceRecord, type Stored, type Terms } from './types.js';
 
 export interface Content {
   readonly title: string;
@@ -22,6 +23,13 @@ interface Indexed {
 const TRIES = 6;
 const VECTORS_AT_ONCE = 500;
 
+/** A record as it is stored, without what sources do not say any more. */
+function recordIn(value: unknown): SourceRecord {
+  const record = value as SourceRecord;
+  const read = <T extends { readonly terms: Terms } | null>(one: T): T => one && { ...one, terms: { ...one.terms, origin: withoutChoice(one.terms.origin) } };
+  return { ...record, active: read(record.active), waiting: read(record.waiting), wanted: read(record.wanted) };
+}
+
 export class Shelf {
   constructor(private readonly storage: StoragePort, private readonly crypto: CryptoRegistry) {}
 
@@ -32,7 +40,7 @@ export class Shelf {
 
   async get(scope: TenantScope, id: string): Promise<Stored | undefined> {
     const found = await this.storage.documents.get(scope, SOURCES, id);
-    return found && { record: found.value as unknown as SourceRecord, revision: found.version };
+    return found && { record: recordIn(found.value), revision: found.version };
   }
 
   async need(scope: TenantScope, id: string): Promise<Stored> {
@@ -46,7 +54,7 @@ export class Shelf {
     let cursor: string | undefined;
     do {
       const page = await this.storage.documents.query(scope, SOURCES, { limit: 500, ...(cursor === undefined ? {} : { cursor }) });
-      records.push(...page.items.map(({ value }) => value as unknown as SourceRecord));
+      records.push(...page.items.map(({ value }) => recordIn(value)));
       cursor = page.cursor;
     } while (cursor !== undefined);
     return records;

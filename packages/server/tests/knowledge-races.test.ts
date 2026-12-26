@@ -58,7 +58,7 @@ everyStore('an address that is read while its source is withdrawn or given other
     await meanwhile();
     return { status: 200, contentType: 'text/html', body: new TextEncoder().encode(body) };
   } }, { storage });
-  const terms = urlTerms(URL_, { onChange: 'use', refreshHours: 24 });
+  const terms = urlTerms(URL_, { refreshHours: 24 });
   await one.knowledge.library.add(SHOP, { id: 'fees', terms, replace: false, by: MAKER });
   await one.run(SHOP);
   await one.knowledge.library.use(SHOP, await one.knowledge.library.proposal(SHOP, 'fees'), CHECKER);

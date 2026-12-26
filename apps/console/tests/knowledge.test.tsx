@@ -59,7 +59,7 @@ test('a file goes with its name, and the terms of a page that nobody changed are
   const typed = { source: 'hours', title: 'Hours', file: '{"name":"hours.md","content":"We open at nine."}', labels: 'members\n' };
   assert.deepEqual(requestOf(add, typed, {}), { path: '/knowledge/sources', input: { source: 'hours', title: 'Hours', name: 'hours.md', content: 'We open at nine.', labels: ['members'] } });
   assert.deepEqual(requestOf(add, { ...typed, file: '' }, {}), { mistakes: { file: 'e.required' } });
-  const row: Row = { id: 'returns', title: 'Returns', address: 'https://a.example/', refreshHours: 24, useChanges: true, locale: 'ar', labels: ['members'], expiresAt: null };
+  const row: Row = { id: 'returns', title: 'Returns', address: 'https://a.example/', refreshHours: 24, locale: 'ar', labels: ['members'], expiresAt: null };
   const change = actionAt('sources', 'next-page');
-  assert.deepEqual(requestOf(change, startsOf(change.fields ?? [], contextOf(row)), contextOf(row)), { path: '/knowledge/sources', input: { source: 'returns', replace: true, title: 'Returns', url: 'https://a.example/', refreshHours: 24, useChanges: true, locale: 'ar', labels: ['members'] } });
+  assert.deepEqual(requestOf(change, startsOf(change.fields ?? [], contextOf(row)), contextOf(row)), { path: '/knowledge/sources', input: { source: 'returns', replace: true, title: 'Returns', url: 'https://a.example/', refreshHours: 24, locale: 'ar', labels: ['members'] } });
 });

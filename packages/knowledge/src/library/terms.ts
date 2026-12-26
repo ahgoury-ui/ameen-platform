@@ -54,12 +54,15 @@ export function checkUrl(value: unknown): string {
   return url.href;
 }
 
+/** A source could once say that changed text is used at once. Every change waits for a person now, whatever it says. */
+export const withoutChoice = <T extends object>({ onChange: _said, ...origin }: T & { readonly onChange?: unknown }): Omit<T, 'onChange'> => origin;
+
 function checkOrigin(value: unknown): Origin {
   if (isObject(value) && value['kind'] === 'file') return { kind: 'file', name: checkLine(onlyKeys(value, 'the origin', ['kind', 'name'])['name'], 'the name of the file', 200) };
-  const { kind, url, refreshHours, onChange } = onlyKeys(value, 'the origin', ['kind', 'url', 'refreshHours', 'onChange']);
-  if (kind !== 'url' || (onChange !== 'review' && onChange !== 'use')) throw wrong('an origin is a file or an address, and changed text is for review or for use');
+  const { kind, url, refreshHours } = onlyKeys(isObject(value) ? withoutChoice(value) : value, 'the origin', ['kind', 'url', 'refreshHours']);
+  if (kind !== 'url') throw wrong('an origin is a file or an address');
   if (refreshHours !== null && (!Number.isSafeInteger(refreshHours) || (refreshHours as number) < 1 || (refreshHours as number) > 8760)) throw wrong('an address is asked again every 1 to 8760 hours');
-  return { kind, url: checkUrl(url), refreshHours: refreshHours as number | null, onChange };
+  return { kind, url: checkUrl(url), refreshHours: refreshHours as number | null };
 }
 
 export function checkTerms(value: unknown): Terms {

@@ -41,8 +41,7 @@ Where customers have other words for something, add them as `synonyms` in the ov
 | Pages | one address that begins with `https://` and is open to everybody. A private address needs an entry of the operator under `knowledge.outbound`. No link is followed, and no redirect: give the address it leads to |
 | Only for | labels of callers. Empty: everybody |
 | Not after | a date from which it is not used |
-| Read again | every so many hours, or only when somebody asks |
-| Use changes at once | off unless you ask for it: changed text waits for a second person. See below |
+| Read again | every so many hours, or only when somebody asks. Changed text always waits for a second person |
 
 Nothing is used before a second person approved its text. Withdrawing needs one person and works at once, also for the approved answers that rest on the source.
 
@@ -50,7 +49,7 @@ States: `being_read`, `waits_for_approval`, `in_use`, `failed` (never read), `ex
 
 While a next version waits, the console shows both: the text in use and the one that waits.
 
-**Use changes at once** is for pages whose wording changes often and does not matter. Even with it a change waits when a sentence with a figure, an amount, a time, a condition, a permission or a refusal came, went or changed, when the page became much shorter or longer, and when more of it may be hidden. **Everything else is used with nobody looking**: "for our guests" can become "for our members", and one product can take the place of another. If a page is written by somebody you would not let answer your customers, leave it off.
+When a page changed, its new text waits for a second person like the first one, whatever the change is, and answers stay with the text in use until then. When it is the same, only the date it was last known to be right moves on.
 
 Read the whole text before you approve it, above all of a page of somebody else. The change shows all of it in pages, what is new or changed first. Hidden text is left out where it can be seen to be hidden, and the console says so. It also says when the page has styles that could not be read, as most pages have: then compare the text with the page, because text that a visitor does not see may be among it. Do not add documents about persons: everything here may be told to customers.
 
@@ -82,7 +81,7 @@ The offline model knows no meaning. `npm run evals` says what it reaches for eac
 
 ## Limits
 
-For one tenant 200 sources, 1,000,000 characters in them, 500 approved answers with 300,000 characters and 32 different sets of labels; 2 MB for a page and 300,000 characters for a source. The operator may set `limits` to other figures; a bundle that would be too large is refused at the export.
+For one tenant 200 sources, 1,000,000 characters in them, 500 approved answers with 300,000 characters and 32 different sets of labels; 2 MB for a page and 300,000 characters for a source; 1,000,000 characters of the style sheets in one page, of which more is counted as not read, and 200 columns in a table. The operator may set `limits` to other figures; a bundle that would be too large is refused at the export.
 
 ## Leaving
 

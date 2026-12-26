@@ -24,7 +24,7 @@ function viewOf(record: SourceRecord, now: number): object {
   const terms = active?.terms ?? waiting?.terms ?? wanted?.terms;
   const origin = terms?.origin;
   return {
-    id, state: stateOf(record, now), inUse: record.state !== 'withdrawn' && active !== null, changedAt, title: terms?.title ?? id, locale: terms?.locale ?? null, labels: terms?.labels ?? [], expiresAt: terms?.expiresAt ?? null, address: origin?.kind === 'url' ? origin.url : null, refreshHours: origin?.kind === 'url' ? origin.refreshHours : null, useChanges: origin?.kind === 'url' && origin.onChange === 'use',
+    id, state: stateOf(record, now), inUse: record.state !== 'withdrawn' && active !== null, changedAt, title: terms?.title ?? id, locale: terms?.locale ?? null, labels: terms?.labels ?? [], expiresAt: terms?.expiresAt ?? null, address: origin?.kind === 'url' ? origin.url : null, refreshHours: origin?.kind === 'url' ? origin.refreshHours : null,
     checkedAt: active?.checkedAt ?? null, lastTry: attempt?.outcome ?? null, lastTryAt: attempt?.at ?? null, problem: attempt?.reason ?? (active && embedded?.version !== active.id ? (embedding?.reason ?? null) : null),
     byMeaning: active !== null && embedded?.version === active.id, active: shown(active), waiting: shown(waiting), waits: waiting !== null,
   };
@@ -53,7 +53,7 @@ function handlersOf(deps: ControlPlaneDeps) {
   async function add({ scope, by, input }: Call): Promise<object> {
     const [url, content, name] = [input.optionalText('url'), input.optionalText('content'), input.optionalText('name')];
     if ((url === undefined) === (content === undefined) || (content === undefined) !== (name === undefined)) throw invalid('give a file with its name, or an address, and one of them only');
-    const origin = url === undefined ? { kind: 'file', name: name as string } : { kind: 'url', url, refreshHours: input.optionalInteger('refreshHours') || null, onChange: input.flag('useChanges') ? 'use' : 'review' };
+    const origin = url === undefined ? { kind: 'file', name: name as string } : { kind: 'url', url, refreshHours: input.optionalInteger('refreshHours') || null };
     const terms = { title: input.text('title'), locale: input.optionalText('locale') ?? currentTenant().defaultLocale, labels: input.texts('labels') ?? [], expiresAt: input.optionalText('expiresAt') ?? null, origin };
     const id = input.text('source');
     await library.add(scope, { id, terms, replace: input.flag('replace'), by: actorOf(by), ...(content === undefined ? {} : { content }) });
@@ -108,7 +108,7 @@ export function knowledgeRoutes(deps: ControlPlaneDeps): readonly Route[] {
     },
     {
       method: 'POST', path: '/knowledge/sources', permission: ['knowledge.manage'], writes: true, large: true, summary: 'Adds a file or an address, or the next version of one. Its text is used in no answer before a second person approved it.', run: add,
-      input: { source: 'text', title: 'text', locale: 'text?', labels: 'texts?', expiresAt: 'text?', name: 'text?', content: 'document?', url: 'text?', refreshHours: 'integer?', useChanges: 'flag?', replace: 'flag?' },
+      input: { source: 'text', title: 'text', locale: 'text?', labels: 'texts?', expiresAt: 'text?', name: 'text?', content: 'document?', url: 'text?', refreshHours: 'integer?', replace: 'flag?' },
     },
     { method: 'GET', path: '/knowledge/sources/:id', permission: ['config.read'], writes: false, input: NONE, summary: 'One source.', run: async (call) => one(call.scope, idOf(call)) },
     { method: 'GET', path: '/knowledge/sources/:id/text', permission: ['config.read'], writes: false, input: { version: 'text?' }, summary: 'The text that was read, as answers would quote it: of the version that waits, or of the one in use.', run: text },

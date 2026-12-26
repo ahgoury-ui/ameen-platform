@@ -8,7 +8,6 @@ import { refusal, type GiveWay, type MayCallModel } from '../common.js';
 import { decodeBytes } from '../extract/decode.js';
 import { formatOfType } from '../extract/index.js';
 import { collectionOf } from '../search/search.js';
-import { weighTheSame } from './weighs.js';
 import { sameValue, type KnowledgeJob, type Library } from './library.js';
 import { isExpired, audienceOf, vectorId, type Embedded, type SourceRecord, type Terms, type Version } from './types.js';
 
@@ -53,11 +52,8 @@ export function dueAt(record: SourceRecord): number | undefined {
   return Math.max(last + active.terms.origin.refreshHours * HOUR, failed ?? 0);
 }
 
-/** A page that changed beyond recognition, such as one that now says it is being maintained, or that may hide more than before, is not used without a person, whatever was agreed. */
-const isAlike = (before: Version, after: Version): boolean => after.characters * 2 >= before.characters && after.characters <= before.characters * 2 && after.hiddenParts <= before.hiddenParts && after.unreadStyles <= before.unreadStyles;
-
-/** The record with what an address gave. `sameAs`: the version in use whose figures, times, conditions and refusals are those of the new one; only in its place may the new one be used by itself. */
-export function arrived(record: SourceRecord, version: Version, asked: Terms, at: string, sameAs?: string): SourceRecord | undefined {
+/** The record with what an address gave. The same text as in use is known to be right for longer; any other waits for a person. */
+export function arrived(record: SourceRecord, version: Version, asked: Terms, at: string): SourceRecord | undefined {
   if (record.state === 'withdrawn') return undefined;
   if (record.wanted) {
     if (!sameValue(record.wanted.terms, asked)) return undefined;
@@ -67,10 +63,8 @@ export function arrived(record: SourceRecord, version: Version, asked: Terms, at
   if (!active || !sameValue(active.terms, asked)) return undefined;
   const ownWaiting = waiting !== null && sameValue(waiting.terms, asked);
   if (active.id === version.id) return { ...record, active: { ...active, checkedAt: at }, waiting: ownWaiting ? null : waiting, attempt: { at, outcome: 'unchanged' } };
-  const changed: SourceRecord = { ...record, attempt: { at, outcome: 'changed' }, changedAt: at };
-  if (asked.origin.kind === 'url' && asked.origin.onChange === 'use' && active.id === sameAs && isAlike(active, version)) return { ...changed, active: version, waiting: ownWaiting ? null : waiting };
   // New terms that wait are a person's work: they are not pushed aside.
-  return waiting === null || ownWaiting ? { ...changed, waiting: version } : { ...record, attempt: { at, outcome: 'changed' } };
+  return waiting === null || ownWaiting ? { ...record, waiting: version, attempt: { at, outcome: 'changed' }, changedAt: at } : { ...record, attempt: { at, outcome: 'changed' } };
 }
 
 export class KnowledgeWork {
@@ -101,26 +95,13 @@ export class KnowledgeWork {
         await library.note(scope, 'source.fetch_failed', SYSTEM, id, { reason });
         return;
       }
-      const usedBefore = record.active?.id;
-      const sameAs = await this.#weighsAs(scope, id, record.active, version);
       let taken = false;
-      const after = await shelf.change(scope, id, (now) => ((next) => ((taken = next !== undefined), next))(arrived(now, version, terms, library.now(), sameAs)));
+      const after = await shelf.change(scope, id, (now) => ((next) => ((taken = next !== undefined), next))(arrived(now, version, terms, library.now())));
       if (!taken) continue;
-      if (after.active?.id === version.id && usedBefore !== version.id) {
-        await library.note(scope, 'source.used', SYSTEM, id, { version: version.id, replaces: usedBefore ?? null, labels: [...terms.labels] });
-        await library.enqueue(scope, { task: 'embed', source: id });
-      } else if (after.waiting?.id === version.id) await library.note(scope, 'source.fetched', SYSTEM, id, { version: version.id });
+      if (after.waiting?.id === version.id) await library.note(scope, 'source.fetched', SYSTEM, id, { version: version.id });
       await library.discard(scope, id, record.active, record.waiting);
       return;
     }
-  }
-
-  /** The version in use, when the new one tells nothing else that weighs. */
-  async #weighsAs(scope: TenantScope, id: string, active: Version | null, next: Version): Promise<string | undefined> {
-    if (active?.terms.origin.kind !== 'url' || active.terms.origin.onChange !== 'use') return undefined;
-    const { shelf } = this.parts.library.parts;
-    const [before, after] = [await shelf.read(scope, id, active.id), await shelf.read(scope, id, next.id)];
-    return before && after && weighTheSame(before.passages, after.passages) ? active.id : undefined;
   }
 
   async #read(scope: TenantScope, id: string, terms: Terms, by: ActorRef): Promise<Version> {

@@ -92,28 +92,6 @@ test('a refresh: unchanged text is fresh again, changed text waits, and a failur
   assert.deepEqual(await k.texts(SHOP, 'copy cost'), ['A copy costs six.']);
 });
 
-test('changed text is used at once only where that was approved, and never when little is left of the page', async () => {
-  const k = kit();
-  const long = 'The desk is open every day. The door is on the left. Bring your card.';
-  k.pages.set(URL_, page(long));
-  await k.knowledge.library.add(SHOP, { id: 'desk', terms: urlTerms(URL_, { refreshHours: 1, onChange: 'use' }), replace: false, by: MAKER });
-  await k.run(SHOP);
-  assert.deepEqual(await k.texts(SHOP, 'where is the door'), [], 'the first text waits in any case');
-  await use(k, 'desk');
-  k.pages.set(URL_, page(long.replace('left', 'right')));
-  k.clock.advance(HOUR);
-  await k.knowledge.tend(SHOP);
-  await k.run(SHOP);
-  assert.match((await k.texts(SHOP, 'where is the door'))[0] ?? '', /on the right/);
-  assert.equal((await recordOf(k, 'desk')).embedded?.version, (await recordOf(k, 'desk')).active?.id);
-  k.pages.set(URL_, page('We are closed.'));
-  k.clock.advance(HOUR);
-  await k.knowledge.tend(SHOP);
-  await k.run(SHOP);
-  assert.match((await k.texts(SHOP, 'where is the door'))[0] ?? '', /on the right/);
-  assert.ok(((await recordOf(k, 'desk')).waiting?.characters ?? 0) < 80, 'the short page is what waits');
-});
-
 test('a source withdrawn while its address is read or its vectors are made stays withdrawn, and leaves nothing behind', async () => {
   const k: Kit = kit({ fetcher: async () => {
     await k.knowledge.library.withdraw(SHOP, 'fees', { by: MAKER, reason: 'no' });
@@ -181,25 +159,47 @@ test('what is recorded names sources and versions, and never their text or addre
   assert.deepEqual(k.entries.at(-1)?.entry.data?.['reason'], 'no longer so', 'an auditor can read why it was taken out');
 });
 
-test('a changed price, day or refusal of an address waits for a person, also where changed text may be used', async () => {
-  const text = 'The desk is open every day. Deposits are refundable. The door is on the left. Bring your card along.';
-  for (const [from, to] of [['refundable', 'non-refundable'], ['every day', 'on Mondays'], ['on the left', 'on the left and costs 5 AED'], ['Bring your card along.', 'Cards are refused.']] as const) {
+test('no change of a page goes into use without a person, whatever a source says of it, and the same text only renews its age', async () => {
+  const text = 'The desk is open every day. Pets are welcome. The door is on the left. Bring your card along.';
+  const old = { ...urlTerms(URL_), origin: { kind: 'url', url: URL_, refreshHours: 1, onChange: 'use' } };
+  const changes = [
+    ['Pets are welcome.', 'We prohibit pets.'], ['left', 'right'], ['your card', 'your cards'], ['every day', 'every  day.'], ['every day', 'on Mondays'], ['on the left', 'on the left and costs 5 AED'], ['Pets are welcome. ', ''], ['along.', 'along. Thank you.'], ['Pets', 'pets'],
+    [text, 'We are closed.'], [text, `${text} ${text}`], [text, `<h2>Desk</h2>${text}`],
+  ] as const;
+  // As it is added, as it was stored before, and as a bundle brings it.
+  for (const way of ['added', 'stored', 'restored'] as const) {
     const k = kit();
     k.pages.set(URL_, page(text));
-    await k.knowledge.library.add(SHOP, { id: 'desk', terms: urlTerms(URL_, { refreshHours: 1, onChange: 'use' }), replace: false, by: MAKER });
+    await k.knowledge.library.add(SHOP, { id: 'desk', terms: old, replace: false, by: MAKER });
     await k.run(SHOP);
     await use(k, 'desk');
-    const before = (await recordOf(k, 'desk')).active?.id;
+    if (way === 'restored') {
+      const [item] = await k.knowledge.library.exported(SHOP);
+      await k.knowledge.library.restore(SHOP, { ...item, terms: { ...item?.terms, origin: old.origin } }, CHECKER);
+      await k.run(SHOP);
+    } else if (way === 'stored') {
+      const found = await k.storage.documents.get(SHOP, 'knowledge.sources', 'desk');
+      const { active, ...rest } = found?.value as { active: { terms: object } };
+      await k.storage.documents.put(SHOP, 'knowledge.sources', 'desk', { ...rest, active: { ...active, terms: { ...active.terms, origin: old.origin } } } as never);
+    }
+    const first = (await recordOf(k, 'desk')).active;
+    assert.ok(first && !JSON.stringify(await k.knowledge.library.parts.shelf.all(SHOP)).includes('onChange'), way);
     const round = async (body: string): Promise<void> => {
       k.pages.set(URL_, page(body));
       k.clock.advance(HOUR);
       await k.knowledge.tend(SHOP);
       await k.run(SHOP);
     };
-    await round(text.replace(from, to));
+    for (const [from, to] of changes) {
+      await round(text.replace(from, to));
+      const { active, waiting } = await recordOf(k, 'desk');
+      assert.equal(active?.id, first.id, `${way}: ${to}`);
+      assert.ok(waiting && waiting.id !== first.id, `${way}: ${to} waits`);
+    }
+    await round(text);
     const { active, waiting } = await recordOf(k, 'desk');
-    assert.equal(active?.id, before, to);
-    assert.ok(waiting, 'it waits');
+    assert.deepEqual([active?.id, waiting, active?.checkedAt], [first.id, null, new Date(k.clock.now()).toISOString()], way);
+    assert.equal(k.entries.filter(({ entry }) => entry.type === 'knowledge.source.used' && entry.actor.kind !== 'staff').length, 0, way);
   }
 });
 

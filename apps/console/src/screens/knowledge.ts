@@ -9,7 +9,6 @@ const TITLE: Field = { name: 'title', label: 'l.title', kind: 'text', from: 'tit
 const FILE: Field = { name: 'file', label: 'l.document', kind: 'document', hint: 'h.document' };
 const ADDRESS: readonly Field[] = [
   { name: 'url', label: 'l.address', kind: 'text', from: 'address', hint: 'h.pageAddress' }, { name: 'refreshHours', label: 'l.refreshHours', kind: 'number', from: 'refreshHours', hint: 'h.refreshHours', optional: true },
-  { name: 'useChanges', label: 'l.useChanges', kind: 'flag', from: 'useChanges', hint: 'h.useChanges' },
 ];
 const REPLACE = { source: '$id', replace: true } as const;
 /** The name of a file and its text are asked for as one. */

@@ -173,7 +173,7 @@ export class Library {
   }
 
   #assertSame({ state, active, waiting }: SourceRecord, payload: UsePayload): void {
-    const changed = state === 'withdrawn' || waiting?.id !== payload.version || (active?.id ?? null) !== payload.replaces || !same(waiting.terms, payload.terms);
+    const changed = state === 'withdrawn' || waiting?.id !== payload.version || (active?.id ?? null) !== payload.replaces || !same(waiting.terms, checkTerms(payload.terms));
     if (changed) throw refusal('changed', 'the source is no longer what was put forward', ErrorCodes.CONFLICT);
     if (isExpired(payload.terms.expiresAt, this.parts.clock.now())) throw refusal('expired', 'the source has run out');
   }

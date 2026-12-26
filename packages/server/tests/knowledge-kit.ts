@@ -37,8 +37,8 @@ export function vectorOf(text: string): number[] {
 export const T = (id: string): TenantScope => tenantScope(id);
 export const fileTerms = (over: Partial<{ title: string; locale: string; labels: string[]; expiresAt: string | null; name: string }> = {}) =>
   ({ title: over.title ?? 'Notes', locale: over.locale ?? 'en', labels: over.labels ?? [], expiresAt: over.expiresAt ?? null, origin: { kind: 'file', name: over.name ?? 'notes.md' } });
-export const urlTerms = (url: string, over: Partial<{ title: string; labels: string[]; expiresAt: string | null; refreshHours: number | null; onChange: string }> = {}) =>
-  ({ title: over.title ?? 'Page', locale: 'en', labels: over.labels ?? [], expiresAt: over.expiresAt ?? null, origin: { kind: 'url', url, refreshHours: over.refreshHours ?? null, onChange: over.onChange ?? 'review' } });
+export const urlTerms = (url: string, over: Partial<{ title: string; labels: string[]; expiresAt: string | null; refreshHours: number | null }> = {}) =>
+  ({ title: over.title ?? 'Page', locale: 'en', labels: over.labels ?? [], expiresAt: over.expiresAt ?? null, origin: { kind: 'url', url, refreshHours: over.refreshHours ?? null } });
 
 export function kit(options: Partial<KnowledgeOptions> = {}, shared: { storage?: StoragePort } = {}): Kit {
   const clock = createManualClock(START);

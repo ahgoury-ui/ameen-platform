@@ -111,7 +111,11 @@ export const agentFile = object({ id, displayName: localized, description: sente
 
 export const routingRule = object(
   { id, reason: sentence, all: patterns, agent: id },
-  { none: patterns, subAgent: id, action: actionId, locked: boolean },
+  {
+    none: patterns, subAgent: id, action: actionId, locked: boolean,
+    /** Asked only where the packs' own rules, or their rules and patterns, have found no action. What the wizard makes of the words of a tenant stands there. */
+    after: oneOf(['rules', 'patterns']),
+  },
 );
 export const routingFile = object({ rules: list(routingRule, 0, 200) });
 

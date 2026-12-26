@@ -83,6 +83,13 @@
       "threshold": 1,
       "description": "Where the requests of guests go. Ported from the previous platform, which kept no result of this set. The baseline is the first result of this platform's turn engine (25 December 2026), by rules and patterns alone.",
       "baseline": { "passed": 21, "total": 21 }
+    },
+    {
+      "id": "routing-arabic",
+      "kind": "routing",
+      "threshold": 0.04,
+      "description": "Plain requests in Arabic, in the words customers use, dialect included. Written for this platform. This pack has few patterns in Arabic, so without a model most of them are placed nowhere and the customer is asked: the threshold is what is reached today and no aim. The baseline is the first result (26 December 2026), by rules and patterns alone. The set also tells the wizard which words belong to the pack.",
+      "baseline": { "passed": 1, "total": 24 }
     }
   ]
 }

@@ -1,0 +1,24 @@
+{"id":"hosp-ar-001","query":"في غرفة فاضية يوم الخميس لليلتين","locale":"ar","expect":{"agent":"reservations","subAgent":"availability-agent","action":"reservations.check_availability"},"tags":["arabic"]}
+{"id":"hosp-ar-002","query":"بكم الليلة في الغرفة المطلة على البحر","locale":"ar","expect":{"agent":"reservations","subAgent":"availability-agent","action":"reservations.quote_rate"},"tags":["arabic"]}
+{"id":"hosp-ar-003","query":"أبي أحجز غرفة لشخصين","locale":"ar","expect":{"agent":"reservations","subAgent":"booking-agent","action":"reservations.create_booking"},"tags":["arabic"]}
+{"id":"hosp-ar-004","query":"لو سمحت ألغي حجزي","locale":"ar","expect":{"agent":"reservations","subAgent":"booking-agent","action":"reservations.cancel_booking"},"tags":["arabic"]}
+{"id":"hosp-ar-005","query":"ممكن أمدد إقامتي ليلة زيادة","locale":"ar","expect":{"agent":"reservations","subAgent":"booking-agent","action":"reservations.modify_booking"},"tags":["arabic"]}
+{"id":"hosp-ar-006","query":"وريني تفاصيل حجزي","locale":"ar","expect":{"agent":"reservations","subAgent":"stay-info-agent","action":"reservations.get_booking"},"tags":["arabic"]}
+{"id":"hosp-ar-007","query":"الساعة كام تسجيل الدخول","locale":"ar","expect":{"agent":"reservations","subAgent":"stay-info-agent","action":"reservations.checkin_checkout_times"},"tags":["arabic"]}
+{"id":"hosp-ar-008","query":"نحتاج مناشف زيادة ومخدة","locale":"ar","expect":{"agent":"guest-services","subAgent":"housekeeping-agent","action":"guest-services.request_amenity"},"tags":["arabic"]}
+{"id":"hosp-ar-009","query":"ممكن حد ينظف غرفتي الحين","locale":"ar","expect":{"agent":"guest-services","subAgent":"housekeeping-agent","action":"guest-services.request_housekeeping"},"tags":["arabic"]}
+{"id":"hosp-ar-010","query":"المكيف في غرفتي خربان","locale":"ar","expect":{"agent":"guest-services","subAgent":"maintenance-agent","action":"guest-services.report_fault"},"tags":["arabic"]}
+{"id":"hosp-ar-011","query":"إيش باسورد الواي فاي","locale":"ar","expect":{"agent":"guest-services","subAgent":"maintenance-agent","action":"guest-services.wifi_help"},"tags":["arabic"]}
+{"id":"hosp-ar-012","query":"أبغى سيارة توصلني المطار الصبح","locale":"ar","expect":{"agent":"guest-services","subAgent":"concierge-agent","action":"guest-services.book_airport_transfer"},"tags":["arabic"]}
+{"id":"hosp-ar-013","query":"متى الفطور","locale":"ar","expect":{"agent":"dining","subAgent":"menu-agent","action":"dining.get_restaurant_hours"},"tags":["arabic"]}
+{"id":"hosp-ar-014","query":"الأكل عندكم حلال؟","locale":"ar","expect":{"agent":"dining","subAgent":"menu-agent","action":"dining.dietary_info"},"tags":["arabic"]}
+{"id":"hosp-ar-015","query":"عايز أطلب أكل للغرفة","locale":"ar","expect":{"agent":"dining","subAgent":"order-agent","action":"dining.order_room_service"},"tags":["arabic"]}
+{"id":"hosp-ar-016","query":"كم وصلت فاتورتي","locale":"ar","expect":{"agent":"billing","subAgent":"folio-agent","action":"billing.get_folio"},"tags":["arabic"]}
+{"id":"hosp-ar-017","query":"ليش خصمتوا مني ضريبة","locale":"ar","expect":{"agent":"billing","subAgent":"folio-agent","action":"billing.explain_charge"},"tags":["arabic"]}
+{"id":"hosp-ar-018","query":"كم نقطة عندي","locale":"ar","expect":{"agent":"loyalty","subAgent":"points-agent","action":"loyalty.get_points_balance"},"tags":["arabic"]}
+{"id":"hosp-ar-019","query":"أبغى أستبدل نقاطي بليلة مجانية","locale":"ar","expect":{"agent":"loyalty","subAgent":"redemption-agent","action":"loyalty.redeem_points"},"tags":["arabic"]}
+{"id":"hosp-ar-020","query":"المسبح يفتح متى","locale":"ar","expect":{"agent":"hotel-knowledge","subAgent":"facilities-agent","action":"hotel-knowledge.get_facilities"},"tags":["arabic"]}
+{"id":"hosp-ar-021","query":"مسموح أجيب قطتي معي","locale":"ar","expect":{"agent":"hotel-knowledge","subAgent":"policies-agent","action":"hotel-knowledge.get_policies"},"tags":["arabic"]}
+{"id":"hosp-ar-022","query":"الغرفة اللي جنبنا إزعاج وأبي أشتكي","locale":"ar","expect":{"agent":"guest-relations","subAgent":"complaints-agent","action":"guest-relations.log_complaint"},"tags":["arabic"]}
+{"id":"hosp-ar-023","query":"أبغى أتكلم مع المدير","locale":"ar","expect":{"agent":"guest-relations","subAgent":"complaints-agent","action":"guest-relations.request_duty_manager"},"tags":["arabic"]}
+{"id":"hosp-ar-024","query":"نسيت ساعتي في الغرفة أمس","locale":"ar","expect":{"agent":"guest-relations","subAgent":"feedback-agent","action":"guest-relations.report_lost_property"},"tags":["arabic"]}

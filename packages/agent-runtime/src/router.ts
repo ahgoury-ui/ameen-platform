@@ -1,6 +1,7 @@
 /**
  * Routing by the packs' data alone: rules first, in order, then weighted patterns for agents,
- * sub-agents and actions. Nothing here calls a model. The same text and the same packs always give
+ * sub-agents and actions. A rule may stand behind the others, or behind the patterns: so what a
+ * pack answers stays with it, whatever words a tenant adds. Nothing here calls a model. The same text and the same packs always give
  * the same route.
  */
 import type { ActionDef, TurnRouteTrace } from '@ameen/kernel';
@@ -72,8 +73,9 @@ export function routeWithin(view: PackView, agent: AgentView, text: Matcher, fix
   return { ...(home ? { subAgent: home } : {}), action: found.top, confidence: (subAgent === subs.top ? subs.confidence || 1 : 1) * found.confidence };
 }
 
-function routeByRule(view: PackView, text: Matcher): Route | undefined {
+function routeByRule(view: PackView, text: Matcher, after?: 'rules' | 'patterns'): Route | undefined {
   for (const rule of view.rules) {
+    if (rule.after !== after) continue;
     if (!rule.all.every((pattern) => text.test(pattern)) || rule.none.some((pattern) => text.test(pattern))) continue;
     const agent = view.agents.find(({ id }) => id === rule.agent);
     if (!agent) continue;
@@ -85,8 +87,13 @@ function routeByRule(view: PackView, text: Matcher): Route | undefined {
 
 /** Where a text goes by rules and patterns. `unsure` says what they left open. */
 export function routeByData(view: PackView, text: Matcher): Route {
-  const byRule = routeByRule(view, text);
+  const byRule = routeByRule(view, text) ?? routeByRule(view, text, 'rules');
   if (byRule) return byRule;
+  const byPatterns = routeByPatterns(view, text);
+  return byPatterns.action ? byPatterns : (routeByRule(view, text, 'patterns') ?? byPatterns);
+}
+
+function routeByPatterns(view: PackView, text: Matcher): Route {
   const agents = score(view.agents, (agent) => agent.routing, text);
   if (!agents.top || agents.confidence < CONFIDENCE_THRESHOLD) return { decidedBy: 'none', confidence: agents.confidence, unsure: 'agent' };
   const within = routeWithin(view, agents.top, text);

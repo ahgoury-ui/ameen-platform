@@ -26,7 +26,10 @@ A passage answers only when it holds everything that tells the thing asked about
 
 - give each thing its own heading, and say in it what it is about;
 - keep what belongs together in one paragraph, one list item or one row. A list item is quoted with the sentence before the list, a row with the names of its columns;
-- put a limit into the same paragraph as what it limits. A limit elsewhere may not be told.
+- put a limit into the same paragraph as what it limits, or right after it in one that begins with "This", "Except" or the like. A note directly under a table or list is told with every row. A limit elsewhere is not told; the assistant then only says that the document says more;
+- say whom something is for: "the pool for children". Asked for it, the assistant does not tell the hours of the other pool.
+
+The passage is told whole and as what its document says, not as the answer: "This is what the document “Gift cards” says: … If this does not answer your question, a member of staff can help you." A model, where one is used, only chooses which of the found passages that is.
 
 Where customers have other words for something, add them as `synonyms` in the overlay of the pack: `{ "synonyms": [["loyalty points", "stars"]] }`. A second person approves that, because two words that are not the same make wrong answers. A small slip in a longer word is forgiven.
 
@@ -39,7 +42,7 @@ Where customers have other words for something, add them as `synonyms` in the ov
 | Only for | labels of callers. Empty: everybody |
 | Not after | a date from which it is not used |
 | Read again | every so many hours, or only when somebody asks |
-| Use changes at once | without a second person, while the page stays much the same. Otherwise changed text waits |
+| Use changes at once | off unless you ask for it: changed text waits for a second person. See below |
 
 Nothing is used before a second person approved its text. Withdrawing needs one person and works at once, also for the approved answers that rest on the source.
 
@@ -47,7 +50,9 @@ States: `being_read`, `waits_for_approval`, `in_use`, `failed` (never read), `ex
 
 While a next version waits, the console shows both: the text in use and the one that waits.
 
-Read the whole text before you approve it, above all of a page of somebody else. The change shows all of it in pages, what is new or changed first. Hidden text is left out where it can be seen to be hidden, and the console says so. Do not add documents about persons: everything here may be told to customers.
+**Use changes at once** is for pages whose wording changes often and does not matter. Even with it a change waits when a sentence with a figure, an amount, a time, a condition, a permission or a refusal came, went or changed, when the page became much shorter or longer, and when more of it may be hidden. **Everything else is used with nobody looking**: "for our guests" can become "for our members", and one product can take the place of another. If a page is written by somebody you would not let answer your customers, leave it off.
+
+Read the whole text before you approve it, above all of a page of somebody else. The change shows all of it in pages, what is new or changed first. Hidden text is left out where it can be seen to be hidden, and the console says so. It also says when the page has styles that could not be read, as most pages have: then compare the text with the page, because text that a visitor does not see may be among it. Do not add documents about persons: everything here may be told to customers.
 
 ## Approved answers
 
@@ -71,7 +76,7 @@ Words find a passage without any model. Vectors of an embedding model can find w
 { "knowledge": { "nearness": { "the-embedding-model": { "none": 0.35, "full": 0.75 } }, "limits": { "maxSources": 200 } } }
 ```
 
-The name is the one the model is reported with in the usage. Those figures are an example. From `full` on, a passage may answer although a word of the question is not in it, so measure it: take questions with an answer in your documents, and questions beside them (another card, another room, another country), look at the cosine of each with its nearest passage, and set `full` above all that have no answer. When the two cannot be told apart, leave the model out of `nearness`. Embedding goes through the model gateway: residency, redaction and budget hold for it as for every call, and its costs are in the usage. When it is refused, words go on finding. While a tenant is in safe mode or stopped, or held at L0, nothing goes to an embedding model, neither questions nor documents; pages are still read again, and their vectors are made afterwards.
+The name is the one the model is reported with in the usage. Those figures are an example. From `full` on, a passage may answer although a word of the question is not in it, so measure it: take questions with an answer in your documents, and questions beside them (another card, another room, another country), look at the cosine of each with its nearest passage, and set `full` above all that have no answer. When the two cannot be told apart, leave the model out of `nearness`. Embedding goes through the model gateway: residency, redaction and budget hold for it as for every call, and its costs are in the usage. When it is refused, words go on finding. While a tenant is in safe mode or stopped, or held at L0 by its record, a pack or an overlay, nothing goes to an embedding model, neither questions nor documents; pages are still read again, and their vectors are made afterwards.
 
 The offline model knows no meaning. `npm run evals` says what it reaches for each pack.
 
@@ -81,7 +86,7 @@ For one tenant 200 sources, 1,000,000 characters in them, 500 approved answers w
 
 ## Leaving
 
-Text in use and approved answers are part of the configuration of a tenant: they are in its bundle, are compared and put into force with it, and are erased with the tenant. Vectors are made again. A page is read again after a restore and until then carries the time of the restore.
+Text in use and approved answers are part of the configuration of a tenant: they are in its bundle, are compared source by source and put into force with it, and are erased with the tenant. Vectors are made again. A page is read again after a restore and until then carries the time of the restore.
 
 ## What is recorded
 

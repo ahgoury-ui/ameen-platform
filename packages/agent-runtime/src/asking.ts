@@ -9,7 +9,7 @@ import { foldText } from '@ameen/knowledge';
 const word = (inside: string, flags = 'u'): RegExp => new RegExp(`(?<![\\p{L}\\p{N}])(?:${inside})(?![\\p{L}\\p{N}])`, flags);
 const START = '^\\s*(?:(?:hi|hello|hey|good (?:morning|evening|afternoon)|please|excuse me|ok|okay|and|so|also|sorry|مرحبا|اهلا|السلام عليكم|صباح الخير|مساء الخير|لو سمحت|من فضلك|طيب)[\\s,.!،]+)*';
 
-/** Whom and what somebody may bring along. No business keeps it as theirs, unless it only says which of their things is meant: "my dog", and not "my car loan" or "my home address". */
+/** Whom and what somebody may bring along. No business keeps it as theirs, unless it only says which of their things is meant: "my dog", and not "my car insurance" or "my home address". */
 const BROUGHT = 'dogs?|cats?|pets?|child(?:ren)?|kids?|baby|babies|toddlers?|teenagers?|sons?|daughters?|wife|husband|partner|parents?|mother|father|family|friends?|guests?|cars?|bikes?|bicycles?|luggage|suitcases?|bags?|baggage|laptop|devices?|phone|money back';
 /** What follows such a word where it stands for itself: the end, a sign, or a word that is no name of a thing. */
 const ITSELF = '(?=\\s*(?:$|[.,;:!?؟،]))|(?= (?:is|are|be|can|could|may|might|must|will|would|should|do|does|has|have|need|needs|gets?|got|stays?|sleeps?|swims?|eats?|plays?|comes?|goes|go|enters?|pays?|joins?|uses?|travels?|with|without|in|into|inside|outside|on|onto|at|to|for|from|of|off|and|or|but|if|when|while|where|as|by|too|also|along|alone|here|there|during|until|after|before|under|over|near|not|free|allowed|there|that|who|i|we|abroad|today|tomorrow|tonight|overnight|safely|anywhere|somewhere)(?![\\p{L}]))';

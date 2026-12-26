@@ -55,15 +55,18 @@ const cutAt = (text: string, most: number): string[] => {
 function piecesOf(text: string, most = MAX_PASSAGE): string[] {
   if (text.length <= most) return [text];
   const pieces: string[] = [];
-  let current = '';
+  let current: string[] = [];
+  const size = (sentences: readonly string[]): number => sentences.reduce((sum, one) => sum + one.length + 1, -1);
   for (const sentence of sentencesOf(text).flatMap((one) => cutAt(one, most))) {
-    if (current !== '' && current.length + 1 + sentence.length > most) {
-      pieces.push(current);
-      current = '';
+    if (current.length > 0 && size([...current, sentence]) > most) {
+      // One that points back is not cut from the one before it.
+      const along = pointsBack(sentence) && current.length > 1 && size([current.at(-1) as string, sentence]) <= most ? current.splice(-1) : [];
+      pieces.push(current.join(' '));
+      current = along;
     }
-    current = current === '' ? sentence : `${current} ${sentence}`;
+    current.push(sentence);
   }
-  return current === '' ? pieces : [...pieces, current];
+  return current.length === 0 ? pieces : [...pieces, current.join(' ')];
 }
 
 /** A text that ends without a sign is a sentence of its own all the same. */

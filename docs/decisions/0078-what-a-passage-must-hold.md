@@ -14,6 +14,10 @@ A passage that lacks a needed part scores below 0.5 and answers nothing, however
 
 **Decision: together, and in its place.** The parts have to be in one paragraph, one item of a list or one row of a table, not one here and another there. The title and the headings above count for each. A list item keeps the sentence that leads the list in, a row its column names; both are part of what is quoted. Rows of a table that is longer than one passage are a passage each.
 
+**Decision: whom it is for, and which one.** "The children's pool" is not the pool of a paragraph that says in its next sentence that children need an adult. A thing asked about as somebody's has to be said to be theirs ("children's pool", "pool for children", مسبح الأطفال), and a thing for somebody has to stand in one sentence with them. The words for people are a closed list. New, here and abroad, check-in and check-out are needed words like others. A heading that names two things, such as "Pool and gym", says neither of a paragraph that speaks of the other.
+
+**Decision: a bound for one question.** Anybody may ask, so the cost is counted. A question is read up to 2,000 characters and 400 words, equal parts are one part, and more than 24 different needed parts are answered by no passage. For each part a word is looked up in an index of the source, and each place where it stands counts as one; above 3,000,000 places nothing is found by words. Up to 8 unknown words are compared with up to 200,000 words that begin and are as long as they, for a slip. The work gives way in between. Over a tenant at its full quota (1,000,000 characters in lines of 12) the worst questions we could make cost 410,000 places and 0.14 seconds; before, one such question held a node for 12 seconds. Approved answers are compared by keys that are made once, and the guard before the documents (decision [0079](0079-what-may-go-to-documents.md)) reads a message in time that grows with its length alone.
+
 **Decision: words that ask for the same.** Words are compared at a light stem. A word of six letters or more that no document holds, and that is one slip of a letter away from exactly one that a document holds, counts as that one. Only documents the caller may see count for this. A short general list ("cost", "price", "fee") is in the engine. A pack adds the words of its industry as `synonyms`, a tenant its own in its overlay, which a second person approves: **two words that are not the same make a wrong answer**, because a passage about the one then answers for the other.
 
 **Decision: nearness alone.** A passage that lacks a part answers only when its vector is at least as near as the operator's `full` for that model. So `full` has to be measured with questions *beside* the documents ("platinum card" where there is only a classic one) and set above the nearest of them.
@@ -34,6 +38,6 @@ The search was built with the first two groups at hand. The third was written af
 **Consequences and known limits.**
 
 - A question in words that neither the documents nor a list hold finds nothing. That is meant: no answer is better than another thing's answer.
-- A name is told apart by its words only. "When does the children's pool open?" is still told the hours of the pool where the passage about the pool also speaks of children. Two cases of the hospitality set keep this in view; they count towards no threshold.
-- That a passage restricts what it says to somebody else in another sentence is not noticed.
+- A name is told apart by its words only, and people by a closed list of words.
+- A paragraph under a heading of two things that speaks of one of them finds nothing for the other, also where it means both: under "Guarantee and repair", "Repairs take ten days. Damage by water is not covered." is not found for "is it covered by the guarantee?".
 - The words are written for English and Arabic. Another language was not tried.

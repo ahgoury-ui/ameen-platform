@@ -245,6 +245,12 @@ test('a paragraph that points back stays with the rule before it, and a note und
   const arabic = ['يمكن لكل عضو ترك قارب واحد عند الرصيف طوال الموسم.', 'ولا ينطبق ذلك على القوارب الطويلة.', 'هذا للأعضاء فقط.', 'باستثناء القوارب الطويلة.'];
   for (const exception of arabic.slice(1)) assert.ok(passagesOf((await read(`${'كلمات عن شيء آخر تملأ المقطع حتى يمتلئ. '.repeat(11)}\n\n${arabic[0]}\n\n${exception}`, 'markdown')).blocks, 50).some(({ text }) => text.includes(arabic[0] as string) && text.includes(exception)), exception);
 
+  // Within one long paragraph as well.
+  for (let words = 40; words < 90; words += 1) {
+    const long = `${'word '.repeat(words).trim()}. ${'text '.repeat(20).trim()}. ${RULE} This does not apply to long boats. ${'more '.repeat(40).trim()}.`;
+    assert.ok(passagesOf((await read(long, 'markdown')).blocks, 50).some((passage) => passage.text.includes(`${RULE} This does not apply`)), String(words));
+  }
+
   const note = 'All these fees are doubled during the regatta week.';
   for (const [format, text] of Object.entries({ markdown: `${TABLES.markdown}\n\n${note}`, html: `${TABLES.html}<p>${note}</p>` })) {
     const rows = passagesOf((await read(text, format as Format)).blocks, 100).filter((passage) => passage.text.includes('Monthly fee'));

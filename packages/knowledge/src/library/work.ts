@@ -5,8 +5,7 @@
  */
 import { isPlatformError, type ActorRef, type LeasedJob, type ModelPort, type TenantScope } from '@ameen/kernel';
 import { refusal, type GiveWay, type MayCallModel } from '../common.js';
-import { decodeBytes } from '../extract/decode.js';
-import { formatOfType } from '../extract/index.js';
+import { formatOfType } from '../reading/names.js';
 import { collectionOf } from '../search/search.js';
 import { sameValue, type KnowledgeJob, type Library } from './library.js';
 import { isExpired, audienceOf, vectorId, type Embedded, type SourceRecord, type Terms, type Version } from './types.js';
@@ -111,7 +110,7 @@ export class KnowledgeWork {
     const { status, contentType, body } = await fetcher(scope, terms.origin.url, { maxBytes: limits.maxFetchBytes, timeoutMs: limits.fetchTimeoutMs });
     if (status !== 200) throw refusal('http_status', `the address answered ${status}`);
     const { format, charset } = formatOfType(contentType);
-    return library.lay(scope, id, { text: decodeBytes(body, charset), format, terms, by });
+    return library.lay(scope, id, { text: body, format, terms, by, ...(charset === undefined ? {} : { charset }) });
   }
 
   /**

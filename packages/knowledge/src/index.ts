@@ -6,6 +6,7 @@
 import { cryptoRegistry, type AuditLedgerPort, type Clock, type CryptoRegistry, type KnowledgePort, type LeasedJob, type ModelPort, type StoragePort, type TenantScope } from '@ameen/kernel';
 import { DEFAULT_KNOWLEDGE_LIMITS, type GiveWay, type KnowledgeLimits, type MayCallModel, type WordsOf } from './common.js';
 import { Answers } from './library/answers.js';
+import type { DocumentReader } from './reading/port.js';
 import { Library } from './library/library.js';
 import { Shelf } from './library/shelf.js';
 import { KnowledgeWork, type KnowledgeFetcher } from './library/work.js';
@@ -27,6 +28,8 @@ export interface KnowledgeOptions {
   readonly questionTimeoutMs?: number;
   readonly embedTimeoutMs?: number;
   readonly giveWay?: GiveWay;
+  /** Who reads the documents: the server's, in a process of its own, or `createTextReader` for texts one wrote oneself. */
+  readonly reader: DocumentReader;
   /** Asked before every call to a model, for a question and for a document. Where it says no, words alone find the passages, and vectors are made later. */
   readonly mayCallModel?: MayCallModel;
   /** Asked for every question. Beside these there are general words of English and Arabic. */
@@ -44,11 +47,11 @@ export interface Knowledge extends KnowledgePort {
 }
 
 export function createKnowledge(options: KnowledgeOptions): Knowledge {
-  const { storage, model, ledger, clock, crypto = cryptoRegistry, fetcher, giveWay, nearness = {}, questionTimeoutMs = 5000, embedTimeoutMs = 30_000, mayCallModel = async () => true, wordsOf = async () => [] } = options;
+  const { storage, model, ledger, clock, crypto = cryptoRegistry, fetcher, reader, giveWay, nearness = {}, questionTimeoutMs = 5000, embedTimeoutMs = 30_000, mayCallModel = async () => true, wordsOf = async () => [] } = options;
   for (const { none, full } of Object.values(nearness)) if (!(none >= 0 && none < full && full <= 1)) throw new RangeError('what nearness is worth goes from none to full, between 0 and 1');
   const limits = { ...DEFAULT_KNOWLEDGE_LIMITS, ...options.limits };
   const shelf = new Shelf(storage, crypto);
-  const library = new Library({ storage, shelf, ledger, clock, limits, addresses: fetcher !== undefined, ...(giveWay ? { giveWay } : {}) });
+  const library = new Library({ storage, shelf, ledger, clock, limits, addresses: fetcher !== undefined, reader, ...(giveWay ? { giveWay } : {}) });
   const answers = new Answers(storage, library);
   const work = new KnowledgeWork({ library, model, embedTimeoutMs, mayCallModel, ...(giveWay ? { giveWay } : {}), ...(fetcher ? { fetcher } : {}) });
   const search = new Search({
@@ -71,7 +74,10 @@ export function createKnowledge(options: KnowledgeOptions): Knowledge {
 export { DEFAULT_KNOWLEDGE_LIMITS, type KnowledgeLimits, type MayCallModel, type WordsOf } from './common.js';
 export type { Passage } from './chunk.js';
 export { sentencesOf } from './text/sentences.js';
-export { FORMATS, type Format } from './extract/index.js';
+export { FORMATS, isFileFormat, type FileFormat, type Format } from './reading/kinds.js';
+export { checkRead, readerBusy, refusedReading, type DocumentRead, type DocumentReader, type ReadLimits, type ReadRequest } from './reading/port.js';
+export { READER_ENTRY, READER_FILES } from './reading/entry.js';
+export { createTextReader } from './reading/here.js';
 export type { AnswerPayload, AnswerRecord, AnswerState, AnswerValue } from './library/answers.js';
 export { payloadOf, type KnowledgeJob, type SourceExport, type UsePayload } from './library/library.js';
 export { checkTerms } from './library/terms.js';

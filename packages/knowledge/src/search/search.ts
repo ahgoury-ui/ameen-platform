@@ -5,6 +5,7 @@
  * without a label gets the same answer as if the source did not exist.
  */
 import { type Citation, type Clock, type ModelPort, type RetrievalQuery, type RetrievedPassage, type StoragePort, type TenantScope } from '@ameen/kernel';
+import type { Passage } from '../chunk.js';
 import type { Shelf } from '../library/shelf.js';
 import { VECTORS, audienceOf, isExpired, maySee, type SourceRecord, type Version } from '../library/types.js';
 import { askedIn } from '../text/asked.js';
@@ -80,7 +81,7 @@ export class Search {
     return together(words, near, model === undefined ? undefined : nearness[model], most).flatMap(({ key, passage, score }) => {
       const [one, content] = [byKey.get(key), contents.get(key)];
       const found = content?.passages[passage];
-      return one && found ? [{ text: found.text, ...(found.heading === '' ? {} : { heading: found.heading }), ...(found.more ? { more: true as const } : {}), score: Math.min(1, score), citation: citationOf(one, passage, found.text) }] : [];
+      return one && found ? [{ text: found.text, ...(found.heading === '' ? {} : { heading: found.heading }), ...(found.more ? { more: true as const } : {}), score: Math.min(1, score), citation: citationOf(one, passage, found) }] : [];
     });
   }
 
@@ -123,10 +124,11 @@ export class Search {
   }
 }
 
-function citationOf({ record, version }: InUse, passage: number, text: string): Citation {
+function citationOf({ record, version }: InUse, passage: number, { text, place }: Passage): Citation {
   const { terms, checkedAt } = version;
   return {
     id: `knowledge:${record.id}:${version.id}:${passage}`, kind: 'knowledge', sourceId: record.id, title: terms.title, snippet: text.length > 200 ? `${text.slice(0, 199)}…` : text, retrievedAt: checkedAt,
+    ...(place ? { place } : {}),
     ...(terms.origin.kind === 'url' ? { uri: terms.origin.url } : {}),
   };
 }

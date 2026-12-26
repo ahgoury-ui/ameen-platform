@@ -104,6 +104,17 @@ export interface ChannelRef {
 }
 
 /** Where a statement in an answer comes from. */
+/** Where in a document something stands, as somebody who opens the file finds it. */
+export interface DocumentPlace {
+  readonly kind: 'page' | 'sheet' | 'slide';
+  /** Counted from 1 in the order of the file, whatever number is printed on it. */
+  readonly number: number;
+  /** The last page, where it goes over more than one. */
+  readonly to?: number;
+  /** What a sheet is called. */
+  readonly name?: string;
+}
+
 export interface Citation {
   readonly id: string;
   readonly kind: 'knowledge' | 'action_result' | 'approved_answer';
@@ -113,4 +124,6 @@ export interface Citation {
   readonly uri?: string;
   readonly snippet?: string;
   readonly retrievedAt?: IsoTimestamp;
+  /** For a passage of a document that has pages, sheets or slides. */
+  readonly place?: DocumentPlace;
 }

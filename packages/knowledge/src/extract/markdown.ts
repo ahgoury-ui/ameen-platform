@@ -1,5 +1,5 @@
 /** Reads Markdown and plain text, a line at a time. Links and pictures give their words, and never their address. */
-import { refusal } from '../common.js';
+import { refused } from '../reading/refused.js';
 import type { Collector } from './blocks.js';
 import { MAX_FIELDS } from './data.js';
 import { decodeEntities } from './entities.js';
@@ -59,7 +59,7 @@ function withoutEnd(title: string): string {
 
 function cellsOf(row: string): string[] {
   const cells = row.replace(/^\||\|$/g, '').split(/(?<!\\)\|/, MAX_FIELDS + 1);
-  if (cells.length > MAX_FIELDS) throw refusal('malformed', `a row of a table has more than ${MAX_FIELDS} fields`);
+  if (cells.length > MAX_FIELDS) throw refused('malformed', `a row of a table has more than ${MAX_FIELDS} fields`);
   return cells.map((cell) => (cell === '' ? '' : inline(cell.replace(/\\\|/g, '|')).trim()));
 }
 

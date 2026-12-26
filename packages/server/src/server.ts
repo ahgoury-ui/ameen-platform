@@ -137,6 +137,8 @@ async function drain({ config, modules, log, listener, streams, monitor, worker,
   http.closeIdleConnections();
   const ended = await Promise.race([Promise.all([listener.idle(), jobs]).then(() => true), pause(graceMs).then(() => false)]);
   if (!ended) log('warn', 'server.stop.unfinished', { inFlight: listener.inFlight() });
+  // Nobody waits any longer for a document that is still being read, and no process outlives this one.
+  await modules.reader.close();
   streams.endAll();
   http.closeIdleConnections();
   // Answers that were just written get a moment to leave; then the connections go.

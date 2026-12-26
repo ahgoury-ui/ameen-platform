@@ -1,5 +1,5 @@
 /** Reads JSON and CSV: every record becomes one text that says each field by its name. */
-import { refusal } from '../common.js';
+import { refused } from '../reading/refused.js';
 import type { Collector } from './blocks.js';
 
 const MAX_DEPTH = 32;
@@ -22,7 +22,7 @@ function recordOf({ value, path }: Step, into: Collector): Step[] {
     return [];
   }
   if (typeof value !== 'object' || value === null) return [];
-  if (path.length >= MAX_DEPTH) throw refusal('too_deep', `the data nests deeper than ${MAX_DEPTH} levels`);
+  if (path.length >= MAX_DEPTH) throw refused('too_deep', `the data nests deeper than ${MAX_DEPTH} levels`);
   if (Array.isArray(value)) {
     const plain = value.length <= MAX_FIELDS && value.every((item) => scalar(item) !== undefined);
     if (!plain) return value.map((item: unknown) => ({ value: item, path: [...path, ''] }));
@@ -41,7 +41,7 @@ export async function readJson(text: string, into: Collector): Promise<void> {
   try {
     value = JSON.parse(text);
   } catch {
-    throw refusal('malformed', 'the file is not valid JSON');
+    throw refused('malformed', 'the file is not valid JSON');
   }
   const rest: Step[] = [{ value, path: [] }];
   for (let next = rest.pop(); next; next = rest.pop()) {
@@ -65,7 +65,7 @@ async function* rowsOf(text: string, into: Collector): AsyncGenerator<string[]> 
   for (let at = 0; at <= text.length; at += 1) {
     const sign = text[at];
     if (quoted) {
-      if (sign === undefined) throw refusal('malformed', 'a quoted field of the table is never closed');
+      if (sign === undefined) throw refused('malformed', 'a quoted field of the table is never closed');
       if (sign !== '"') continue;
       field += text.slice(from, at);
       from = at + 1;
@@ -83,7 +83,7 @@ async function* rowsOf(text: string, into: Collector): AsyncGenerator<string[]> 
     }
     row.push((field + text.slice(from, at)).trim());
     [field, from, blank] = ['', at + 1, true];
-    if (row.length > MAX_FIELDS) throw refusal('malformed', `a row of the table has more than ${MAX_FIELDS} fields`);
+    if (row.length > MAX_FIELDS) throw refused('malformed', `a row of the table has more than ${MAX_FIELDS} fields`);
     if (sign === separator) continue;
     if (row.some((item) => item !== '')) yield row;
     row = [];

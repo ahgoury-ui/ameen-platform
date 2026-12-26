@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { canonicalJson } from '@ameen/kernel';
-import { KNOWLEDGE_QUEUE, createKnowledge } from '@ameen/knowledge';
+import { KNOWLEDGE_QUEUE, createKnowledge, createTextReader } from '@ameen/knowledge';
 import { MemoryStore } from '@ameen/store';
 import { kit, T, CHECKER, MAKER, fileTerms, reasonIs, urlTerms, type Kit } from './knowledge-kit.js';
 import { everyStore } from './knowledge-stores.js';
@@ -220,7 +220,7 @@ test('where addresses are switched off again, what came from one stays in use, n
   await on.run(SHOP);
   await on.knowledge.library.use(SHOP, await on.knowledge.library.proposal(SHOP, 'fees'), CHECKER);
   await on.run(SHOP);
-  const off = createKnowledge({ storage: on.storage, clock: on.clock, model: { embed: async () => Promise.reject(new Error('no model')) }, ledger: { append: async () => ({}) as never } });
+  const off = createKnowledge({ storage: on.storage, clock: on.clock, model: { embed: async () => Promise.reject(new Error('no model')) }, ledger: { append: async () => ({}) as never }, reader: createTextReader() });
   on.clock.advance(3 * 3_600_000);
   await off.tend(SHOP);
   assert.deepEqual(await on.storage.jobs.lease(SHOP, KNOWLEDGE_QUEUE, { workerId: 'test', leaseMs: 1000, limit: 10 }), []);

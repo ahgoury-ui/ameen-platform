@@ -3,7 +3,7 @@
  * whether one of them hides what is in it. Where a page leaves room for doubt, text counts as
  * hidden. Every part of a page is gone over once, whatever is in it.
  */
-import { refusal } from '../common.js';
+import { refused } from '../reading/refused.js';
 import { decodeEntities } from './entities.js';
 import { isUnseenColour, styleHides } from './styles.js';
 
@@ -169,7 +169,7 @@ export class Open {
     if (VOID.has(name)) return;
     if (ENDS_ITSELF.has(name) && this.#stack.at(-1)?.name === name) this.#pop();
     else if (NOT_IN_P.has(name)) this.close('p');
-    if (this.#stack.length >= MAX_DEPTH) throw refusal('too_deep', `the page nests deeper than ${MAX_DEPTH} elements`);
+    if (this.#stack.length >= MAX_DEPTH) throw refused('too_deep', `the page nests deeper than ${MAX_DEPTH} elements`);
     this.#stack.push({ name, hides });
     this.#counts.set(name, (this.#counts.get(name) ?? 0) + 1);
     if (hides) this.hiding += 1;

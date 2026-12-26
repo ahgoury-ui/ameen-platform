@@ -12,6 +12,7 @@
     }
   },
   "dependencies": {
-    "@ameen/kernel": "0.0.0"
+    "@ameen/kernel": "0.0.0",
+    "pdfjs-dist": "6.5.438"
   }
 }

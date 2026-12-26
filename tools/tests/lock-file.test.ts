@@ -31,3 +31,11 @@ test('every package this repository asks for is in the lock file, in the version
   assert.deepEqual(missing, []);
   assert.ok(seen > 5);
 });
+
+test('the library for PDF comes without the native code it can do without', () => {
+  // `npm install` puts it back whenever it writes the lock file: take the entries of @napi-rs and the optional dependency of pdfjs-dist out again. Decision 0082.
+  const { packages } = JSON.parse(readFileSync(join(root, 'package-lock.json'), 'utf8')) as { readonly packages: Readonly<Record<string, Manifest & { readonly hasInstallScript?: boolean }>> };
+  assert.deepEqual(Object.keys(packages).filter((path) => path.includes('@napi-rs')), []);
+  const library = packages['node_modules/pdfjs-dist'];
+  assert.deepEqual([library?.version, library?.dependencies, library?.optionalDependencies, library?.hasInstallScript], ['6.5.438', undefined, undefined, undefined]);
+});

@@ -8,7 +8,7 @@ import { SecretValue, createManualClock, cryptoRegistry, currentTenant, platform
 import { BINDING_KIND, CONNECTOR_KIND, createActionGateway, createOutbound } from '@ameen/action-gateway';
 import { createAgentRuntime } from '@ameen/agent-runtime';
 import { createIdentity } from '@ameen/identity';
-import { createKnowledge } from '@ameen/knowledge';
+import { createKnowledge, createTextReader } from '@ameen/knowledge';
 import { createModelGateway, offlineGatewayConfig } from '@ameen/model-gateway';
 import { DEVELOPMENT_KEYS, createOverlays, createPackLoader, createPackRegistry, synonymsOf } from '@ameen/packs';
 import { createPolicy } from '@ameen/policy';
@@ -70,7 +70,7 @@ async function modulesOf(options) {
   const gateway = createActionGateway({ storage: store.storage, ledger: trust.ledger, policy: policy.engine, packs, identity, clock, hooks: packs.hooks, fixtures: packs.fixtures, connectors: { outbound }, secrets: { resolve: async () => new SecretValue('unused') } });
   for (const kind of gateway.changeKinds) policy.approvals.register(kind);
   const models = createModelGateway({ config: offlineGatewayConfig(), storage: store.storage, ledger: trust.ledger, identity, clock, ...(options.mock ? { mock: options.mock } : {}) });
-  const knowledge = createKnowledge({ storage: store.storage, model: models.model, ledger: trust.ledger, clock, crypto: cryptoRegistry, wordsOf: synonymsOf(packs) });
+  const knowledge = createKnowledge({ storage: store.storage, model: models.model, ledger: trust.ledger, clock, crypto: cryptoRegistry, wordsOf: synonymsOf(packs), reader: createTextReader() });
   return { clock, store, storage, trust, identity, policy, loaded, packs, gateway, models, knowledge };
 }
 

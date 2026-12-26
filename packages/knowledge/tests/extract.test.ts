@@ -4,7 +4,8 @@ import { DEFAULT_KNOWLEDGE_LIMITS } from '../src/common.js';
 import { MAX_PASSAGE, passagesOf, unitsOf } from '../src/chunk.js';
 import { sentencesOf } from '../src/text/sentences.js';
 import { decodeBytes } from '../src/extract/decode.js';
-import { extract, formatOfName, formatOfType, type Format } from '../src/extract/index.js';
+import { extract, type TextFormat as Format } from '../src/extract/index.js';
+import { formatOfName, formatOfType } from '../src/reading/names.js';
 import { reasonIs } from './reason.js';
 
 const read = async (text: string, format: Format) => extract(text, format, DEFAULT_KNOWLEDGE_LIMITS);
@@ -60,7 +61,7 @@ test('records of JSON and CSV say each field by its name', async () => {
 });
 
 test('what cannot be read is refused with its reason', async () => {
-  for (const name of ['a.pdf', 'a.docx', 'a.doc', 'a', 'a.exe', 'a.md.zip']) assert.throws(() => formatOfName(name), reasonIs('format_unsupported'), name);
+  for (const name of ['a.doc', 'a.docm', 'a.xls', 'a.ppt', 'a.odt', 'a.rtf', 'a.eml', 'a.png', 'a.constructor', 'a', 'a.exe', 'a.md.zip']) assert.throws(() => formatOfName(name), reasonIs('format_unsupported'), name);
   assert.throws(() => formatOfType('application/pdf'), reasonIs('type_refused'));
   assert.throws(() => formatOfType('image/svg+xml'), reasonIs('type_refused'));
   assert.deepEqual(formatOfType('Text/HTML; Charset="windows-1256"'), { format: 'html', charset: 'windows-1256' });

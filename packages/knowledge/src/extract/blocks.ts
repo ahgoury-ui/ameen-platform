@@ -1,5 +1,7 @@
 /** What every reader of a format gives: headings and texts in their order, and what it left out. */
-import { Pace, refusal } from '../common.js';
+import type { DocumentPlace } from '@ameen/kernel';
+import type { Pace } from '../pace.js';
+import { refused } from '../reading/refused.js';
 import { clean, oneLine } from '../text/clean.js';
 import { lastSentenceOf } from '../text/sentences.js';
 
@@ -12,6 +14,8 @@ export interface Line {
   readonly lead: string;
   /** How deep it stands in lists within lists. */
   readonly depth: number;
+  /** Where its lead stands, when that is on another page. */
+  readonly leadAt?: DocumentPlace;
 }
 
 export interface Block {
@@ -19,6 +23,8 @@ export interface Block {
   readonly level?: number;
   readonly text: string;
   readonly line?: Line;
+  /** Where in the file it stands, for one that has pages, sheets or slides. */
+  readonly place?: DocumentPlace;
 }
 
 export interface Extracted {
@@ -30,6 +36,8 @@ export interface Extracted {
   readonly unreadStyles: number;
   /** Characters without a shape that were taken out. */
   readonly unseenCharacters: number;
+  /** Pictures, drawings and pages without text: what is written in them was not read, and an approver is told. */
+  readonly pictures: number;
 }
 
 const MAX_DEPTH = 6;
@@ -47,6 +55,9 @@ export class Collector {
   hiddenParts = 0;
   unreadStyles = 0;
   unseenCharacters = 0;
+  pictures = 0;
+  /** Where the text that comes stands. */
+  place: DocumentPlace | undefined;
   title: string | undefined;
   #characters = 0;
   /** What stands in the rows a second time: the names of columns, and the row above. */
@@ -54,13 +65,23 @@ export class Collector {
   #list = 0;
   /** The sentence right before the list that may come. */
   #before = '';
+  #beforeAt: DocumentPlace | undefined;
   /** The items above the next one, by depth. */
-  #above: string[] = [];
+  #above: { readonly text: string; readonly at: DocumentPlace | undefined }[] = [];
   /** The names of the table that is read, made ready once: it says them again with every row. */
   #names: { readonly raw: readonly string[]; readonly ready: readonly string[] } = { raw: [], ready: [] };
   #under = { raw: '', ready: '' };
 
   constructor(private readonly most: number, readonly pace: Pace) {}
+
+  #push(block: Block): void {
+    this.blocks.push(this.place === undefined ? block : { ...block, place: this.place });
+  }
+
+  /** Of what stands before a line: where it is, unless that is where the line is. */
+  #leadAt(at: DocumentPlace | undefined): { readonly leadAt?: DocumentPlace } {
+    return at === undefined || at.number === this.place?.number ? {} : { leadAt: at };
+  }
 
   #taken(raw: string): string {
     if (raw === '') return '';
@@ -68,7 +89,7 @@ export class Collector {
     this.unseenCharacters += unseen;
     const line = oneLine(text);
     this.#characters += line.length;
-    if (this.#characters > this.most) throw refusal('too_large', `the document holds more than ${this.most} characters of text`);
+    if (this.#characters > this.most) throw refused('too_large', `the document holds more than ${this.most} characters of text`);
     return line;
   }
 
@@ -78,7 +99,8 @@ export class Collector {
     if (line === '') return;
     this.apart();
     this.#before = level === undefined ? lastSentenceOf(line, MAX_LEAD) : '';
-    this.blocks.push(level === undefined ? { text: line } : { level, text: line });
+    this.#beforeAt = this.place;
+    this.#push(level === undefined ? { text: line } : { level, text: line });
   }
 
   /** What comes is another list or table. */
@@ -92,9 +114,10 @@ export class Collector {
     if (text === '') return;
     const at = Math.min(depth, MAX_DEPTH, this.#above.length);
     this.#above.length = at;
-    const lead = [this.#before, ...this.#above].filter((part) => part !== '').join(' ').slice(-2 * MAX_LEAD);
-    this.blocks.push({ text, line: { kind: 'item', of: this.#list, lead, depth: at } });
-    this.#above.push(lastSentenceOf(text, MAX_LEAD));
+    const leads = [{ text: this.#before, at: this.#beforeAt }, ...this.#above].filter((part) => part.text !== '');
+    const lead = leads.map((part) => part.text).join(' ').slice(-2 * MAX_LEAD);
+    this.#push({ text, line: { kind: 'item', of: this.#list, lead, depth: at, ...this.#leadAt(leads[0]?.at) } });
+    this.#above.push({ text: lastSentenceOf(text, MAX_LEAD), at: this.place });
   }
 
   /** One row: each field by the name of its column, where it has one. `under`: the row that heads those below it. */
@@ -113,13 +136,13 @@ export class Collector {
     const text = `${above === '' ? '' : `${above} – `}${fields.join('; ')}`;
     this.#repeated += text.length;
     this.pace.due(text.length);
-    if (this.#repeated > MOST_REPEATED * this.most) throw refusal('too_large', `the rows of the document hold more than ${MOST_REPEATED * this.most} characters with the names of their columns`);
-    this.blocks.push({ text, line: { kind: 'row', of: this.#list, lead: this.#before, depth: 0 } });
+    if (this.#repeated > MOST_REPEATED * this.most) throw refused('too_large', `the rows of the document hold more than ${MOST_REPEATED * this.most} characters with the names of their columns`);
+    this.#push({ text, line: { kind: 'row', of: this.#list, lead: this.#before, depth: 0, ...(this.#before === '' ? {} : this.#leadAt(this.#beforeAt)) } });
   }
 
   done(): Extracted {
-    const { blocks, hiddenParts, unreadStyles, unseenCharacters, title } = this;
-    if (!blocks.some(({ level }) => level === undefined)) throw refusal('no_text', 'the document holds no text that can be searched');
-    return { blocks, hiddenParts, unreadStyles, unseenCharacters, ...(title === undefined ? {} : { title }) };
+    const { blocks, hiddenParts, unreadStyles, unseenCharacters, pictures, title } = this;
+    if (!blocks.some(({ level }) => level === undefined)) throw refused('no_text', 'the document holds no text that can be searched');
+    return { blocks, hiddenParts, unreadStyles, unseenCharacters, pictures, ...(title === undefined ? {} : { title }) };
   }
 }

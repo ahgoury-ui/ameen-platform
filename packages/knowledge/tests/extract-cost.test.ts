@@ -9,7 +9,7 @@ import test from 'node:test';
 import { MAX_PASSAGE, passagesOf } from '../src/chunk.js';
 import { DEFAULT_KNOWLEDGE_LIMITS } from '../src/common.js';
 import { MOST_READ } from '../src/extract/sheets.js';
-import { extract, type Format } from '../src/extract/index.js';
+import { extract, type TextFormat as Format } from '../src/extract/index.js';
 
 const FULL = DEFAULT_KNOWLEDGE_LIMITS.maxDocumentCharacters;
 type Build = (length: number) => string;

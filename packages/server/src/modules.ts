@@ -24,6 +24,7 @@ import { createIdentityReads, type IdentityReads } from './identity-reads.js';
 import { createGuardedKeySetFetcher } from './key-sets.js';
 import { createKnowledgeFetcher } from './knowledge-fetch.js';
 import { errorFields, type Log } from './log.js';
+import { createProcessReader, type ProcessReader } from './reader/index.js';
 import { RESERVED_TENANT, createPlatformLog, reservedScope } from './platform-log.js';
 import { createPlatformMode, type PlatformMode } from './platform-mode.js';
 import { checkRoutes } from './preflight.js';
@@ -74,6 +75,8 @@ export interface Modules {
   readonly gateway: ActionGateway;
   readonly models: ModelGateway;
   readonly knowledge: Knowledge;
+  /** Reads documents, each in a process of its own. Closed before the store. */
+  readonly reader: ProcessReader;
   readonly runtime: AgentRuntime;
   readonly mode: PlatformMode;
   readonly web: WebSettingsStore;
@@ -165,10 +168,10 @@ export async function customerName(_scope: TenantScope, { customer, principal }:
  * documents by that: here one person names a path and reads what it answers. No document and no
  * question goes to a model for a tenant that is in safe mode, is stopped, or may not have one at all.
  */
-function knowledgeOf({ settings, clock }: ModulesInput, { store, trust, models, registry, transport }: Pick<Modules, 'store' | 'trust' | 'models' | 'registry'> & { readonly transport: Transport }, modeOf: (scope: TenantScope) => Promise<RuntimeMode>): Knowledge {
+function knowledgeOf({ settings, clock }: ModulesInput, { store, trust, models, registry, reader, transport }: Pick<Modules, 'store' | 'trust' | 'models' | 'registry' | 'reader'> & { readonly transport: Transport }, modeOf: (scope: TenantScope) => Promise<RuntimeMode>): Knowledge {
   const { addresses, limits, nearness, outbound: allow } = settings.knowledge;
   return createKnowledge({
-    storage: store.storage, model: models.model, ledger: trust.ledger, clock, crypto: cryptoRegistry, limits, nearness, wordsOf: synonymsOf(registry),
+    storage: store.storage, model: models.model, ledger: trust.ledger, clock, crypto: cryptoRegistry, limits, nearness, reader, wordsOf: synonymsOf(registry),
     ...(addresses ? { fetcher: createKnowledgeFetcher(createOutbound({ transport, resolver: createDnsResolver(), allow })) } : {}),
     mayCallModel: mayCallModelOf(registry, modeOf),
   });
@@ -244,14 +247,15 @@ export async function createModules(input: ModulesInput): Promise<Modules> {
     for (const kind of gateway.changeKinds) policy.approvals.register(kind);
     input.onStage('models');
     const models = await modelsOf(input, { store, trust, identity, secrets });
-    const knowledge = knowledgeOf(input, { store, trust, models, registry, transport }, (scope) => runtime.switches.mode(scope));
+    const reader = createProcessReader({ settings: settings.knowledge.reading, log });
+    const knowledge = knowledgeOf(input, { store, trust, models, registry, reader, transport }, (scope) => runtime.switches.mode(scope));
     const mode = createPlatformMode({ storage, ledger: trust.ledger, clock, log });
     const web = createWebSettings({ storage, ledger: trust.ledger, identity, clock, limits: config.limits });
     const runtime: AgentRuntime = runtimeOf(input, { store, trust, registry, gateway, models, knowledge, mode, web });
     const controlPlane = createControlPlane({ storage, platform, trust, signer, identity, policy, packs, registry, overlays, gateway, models, knowledge, runtime, web, mode, credentials: secrets, sandbox: createSandbox({ packs, clock, defaultTimeoutMs, secretSchemes: config.secrets.schemes }), reservedScope, clock, crypto: cryptoRegistry, ...(config.region === undefined ? {} : { region: config.region }) });
     for (const kind of [...identity.changes.kinds, ...controlPlane.kinds]) policy.approvals.register(kind);
     const refusals = refusalsOf(trust, clock);
-    return Object.freeze({ config, settings, clock, store, secrets, outbound, trust, signerKeys: await signer.publicKeys(), identity, identityReads: createIdentityReads(identity), policy, packs, registry, overlays, gateway, models, knowledge, runtime, mode, web, controlPlane, refusals, failures });
+    return Object.freeze({ config, settings, clock, store, secrets, outbound, trust, signerKeys: await signer.publicKeys(), identity, identityReads: createIdentityReads(identity), policy, packs, registry, overlays, gateway, models, knowledge, reader, runtime, mode, web, controlPlane, refusals, failures });
   } catch (error) {
     await store.platform.close(platformScope()).catch(() => undefined);
     throw error;

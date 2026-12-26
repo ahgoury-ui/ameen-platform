@@ -1,6 +1,6 @@
 /** What the library holds about a source. The text of a version lies beside it, as one blob. */
 import type { ActorRef, IsoTimestamp, JsonValue, Locale } from '@ameen/kernel';
-import type { Format } from '../extract/index.js';
+import type { Format } from '../reading/kinds.js';
 
 /** What a person decides about a source. It belongs to a version, so that text and terms change together. */
 export interface Terms {
@@ -33,6 +33,8 @@ export interface Version {
   /** Style sheets and rules that may hide more of it and could not be read. */
   readonly unreadStyles: number;
   readonly unseenCharacters: number;
+  /** Pictures and pages without text, where there are any: what is written in them was not read. */
+  readonly pictures?: number;
   /** When its text was last known to be what the origin says. */
   readonly checkedAt: IsoTimestamp;
   readonly addedAt: IsoTimestamp;

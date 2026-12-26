@@ -11,11 +11,11 @@ import { ROOT, worldOf } from './server-helpers.js';
 const flags = process.execArgv.filter((flag) => !flag.startsWith('--test'));
 const tool = (name: string, args: string[], env: Record<string, string> = {}) => spawnSync(process.execPath, [...flags, join(ROOT, 'tools', name), ...args], { cwd: ROOT, encoding: 'utf8', timeout: 60_000, env: { ...process.env, ...env } });
 
-test('a customer of each demo tenant: the page of the site, a look, a change declined, a change confirmed once; two members of staff in the console; and two systems connected with the wizard', async () => {
+test('a customer of each demo tenant: the page of the site, a look, a change declined, a change confirmed once; two members of staff in the console; a document that comes and goes; and two systems connected with the wizard', async () => {
   assert.ok(existsSync(join(ROOT, 'apps/widget/dist/frame.js')), 'the widget is not built: run npm run typecheck first');
   assert.ok(existsSync(join(ROOT, 'apps/console/dist/index.html')), 'the console is not built: run npm run build:console first');
   const lines = await runEndToEnd();
-  assert.deepEqual(lines.map((line) => line.split(':', 1)[0]), ['demo-bank', 'demo-hotel', 'demo-shop', 'demo-clinic', 'console', 'wizard']);
+  assert.deepEqual(lines.map((line) => line.split(':', 1)[0]), ['demo-bank', 'demo-hotel', 'demo-shop', 'demo-clinic', 'console', 'knowledge', 'wizard']);
 });
 
 test('the demo is refused in production', () => {

@@ -16,7 +16,7 @@ import { CLASSIFIER_STUB_LABEL, candidatesIn, chooseByOverlap, runRetrievalSet, 
 import { DEVELOPMENT_KEYS, checkFiles, createPackLoader, readPackFiles } from '@ameen/packs';
 import { listFiles, rootFromArgs } from './lib/files.mjs';
 import { createRuntimeWorld } from './lib/runtime-world.mjs';
-import { nearestByOfflineVectors, putInUse } from './lib/eval-documents.mjs';
+import { askedOfEngine, nearestByOfflineVectors, putInUse } from './lib/eval-documents.mjs';
 
 const root = rootFromArgs([], ['details']);
 const details = process.argv.includes('--details');
@@ -83,10 +83,12 @@ const stub = (call) => {
  */
 async function retrievalLines(world, id, set, { told, near, byTag }) {
   const alone = await world.as(id, () => nearestByOfflineVectors(world, world.scope(id), set));
+  const engine = await askedOfEngine(world, world.scope(id), set);
   return [
     `told right ${told.right}, told wrong ${told.wrong}, told nothing although there is an answer ${told.nothing}; the right passage among the first three for ${near.found} of ${near.total}`,
     Object.entries(byTag).map(([tag, { passed, total }]) => `${tag} ${passed} of ${total}`).join(', '),
     `the offline vectors alone put the right passage first for ${alone.right} of ${alone.total}: they are made from letters and know no meaning, so words carry this result`,
+    `asked of the whole engine ${engine.right} of ${engine.total} are answered from the right document; an action of the pack is taken for ${engine.elsewhere.length}${engine.elsewhere.length > 0 ? ` (${engine.elsewhere.join(', ')})` : ''}`,
   ];
 }
 

@@ -54,3 +54,25 @@ export async function nearestByOfflineVectors({ knowledge, models }, scope, { ca
   }
   return { right, total };
 }
+
+/**
+ * The questions of a set put to the whole engine, as a customer does: how many it answers from the
+ * right document, and which it takes for a request to one of the pack's actions before it looks there.
+ * @param {World} world
+ * @param {TenantScope} scope
+ * @param {import('@ameen/evals').EvalSet} set
+ */
+export async function askedOfEngine({ runtime, clock }, scope, { cases }) {
+  let [right, total, count] = [0, 0, 0];
+  /** @type {string[]} */
+  const elsewhere = [];
+  for (const one of cases) {
+    const { id, query, locale = 'en', finds } = /** @type {import('@ameen/evals').RetrievalCase} */ (one);
+    if (!finds) continue;
+    total += 1;
+    const { turnId, text, citations } = await runtime.run(scope, { tenantId: /** @type {import('@ameen/kernel').TenantId} */ (scope.tenantId), sessionId: `asked-${(count += 1)}`, customer: { id: 'cust-7', authLevel: 'step_up' }, channel: { kind: 'eval' }, locale, input: { kind: 'text', text: query }, receivedAt: new Date(clock.now()).toISOString() });
+    if (citations.some(({ sourceId }) => sourceId === finds.source) && text.includes(finds.contains)) right += 1;
+    else if ((await runtime.trace(scope, `asked-${count}`, turnId))?.routes.some(({ action }) => action !== undefined)) elsewhere.push(id);
+  }
+  return { right, total, elsewhere };
+}

@@ -10,5 +10,5 @@ export { PATTERN_TEXT_CHARS, patternCounters } from './patterns.js';
 export { STRATEGIES, pickStrategy, type Plan, type Strategy } from './strategies/index.js';
 export { CONFIDENCE_THRESHOLD } from './router.js';
 export { placesOf, type TextPlace } from './places.js';
-export { ENOUGH, asksAboutOwn } from './knowledge.js';
+export { ENOUGH, asksAboutOwn, isQuestion } from './knowledge.js';
 export { MIN_NAME_CHARS } from './model.js';

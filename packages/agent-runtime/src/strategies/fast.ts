@@ -4,7 +4,7 @@
  * other strategy may run: it then asks which request is meant, or says that it cannot tell.
  */
 import { carryOut, basePart, type Intent } from '../act.js';
-import { asksAboutOwn, fromKnowledge } from '../knowledge.js';
+import { asksAboutOwn, fromKnowledge, isQuestion } from '../knowledge.js';
 import { say } from '../messages.js';
 import { uiOfChoices } from '../render.js';
 import { firstRead } from '../router.js';
@@ -41,10 +41,11 @@ export function byDefault(ctx: TurnContext, intent: Intent): Intent | Part {
 
 /**
  * A request that belongs to an agent, whose action nothing placed: what the documents say about it
- * goes before a guess at an action. Not where somebody asks about what is theirs: that only a tool can answer.
+ * goes before a guess at an action. So it does before asking which action is meant, where a question was
+ * put. Not where somebody asks about what is theirs: that only a tool can answer.
  */
 export async function documentsFirst(ctx: TurnContext, intent: Intent): Promise<Intent | Part> {
-  if (intent.route.ask) return unplaced(ctx, intent);
+  if (intent.route.ask) return (isQuestion(intent.text) && !asksAboutOwn(intent.text) ? await fromKnowledge(ctx, intent) : undefined) ?? unplaced(ctx, intent);
   if (!intent.route.agent) return (await fromKnowledge(ctx, intent)) ?? unplaced(ctx, intent);
   return (asksAboutOwn(intent.text) ? undefined : await fromKnowledge(ctx, intent)) ?? byDefault(ctx, intent);
 }

@@ -44,6 +44,10 @@ const OWN = /(?:^|[^\p{L}])(?:my|mine|our|ours)(?![\p{L}])|(?:^|[^\p{L}])(?:رص
 /** Whether somebody asks about what is theirs. Documents say what holds for everybody: only a tool knows what holds for one customer. */
 export const asksAboutOwn = (text: string): boolean => OWN.test(text);
 
+const QUESTION = /[?؟]\s*$|^\s*(?:what|when|where|which|who|whose|how|why|is|are|do|does|can|may|must)(?![\p{L}])|^\s*(?:هل|ما|ماذا|متى|كم|أين|اين|كيف|لماذا|من)(?![\p{L}])/iu;
+/** Whether something is asked, and not only named or ordered. */
+export const isQuestion = (text: string): boolean => QUESTION.test(text);
+
 const TASK = [
   'Task: answer the question with the numbered passages, in one to three short sentences.',
   'Each sentence must repeat what one sentence of a passage says, in its words and in their order, with its figures and its conditions, and name the number of that passage.',

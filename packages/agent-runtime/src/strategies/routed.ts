@@ -7,7 +7,7 @@ import { carryOut, allowedAt, levelFor, type Intent } from '../act.js';
 import { classify, modelAllowed } from '../model.js';
 import { routeWithin } from '../router.js';
 import type { Part, TurnContext } from '../types.js';
-import { documentsFirst, unplaced } from './fast.js';
+import { documentsFirst } from './fast.js';
 import { settled, type Strategy } from './strategy.js';
 
 async function agentByModel(ctx: TurnContext, intent: Intent): Promise<Intent> {
@@ -34,8 +34,7 @@ async function actionByModel(ctx: TurnContext, intent: Intent): Promise<Intent |
 /** Places what rules and patterns left open, with a model when one may be asked. */
 export async function settle(ctx: TurnContext, intent: Intent): Promise<Intent | Part> {
   if (settled(intent)) return intent;
-  if (intent.route.ask) return unplaced(ctx, intent);
-  if (!modelAllowed(ctx)) return documentsFirst(ctx, intent);
+  if (intent.route.ask || !modelAllowed(ctx)) return documentsFirst(ctx, intent);
   const withAgent = intent.route.agent ? intent : await agentByModel(ctx, intent);
   if (settled(withAgent)) return withAgent;
   return withAgent.route.agent ? actionByModel(ctx, withAgent) : documentsFirst(ctx, withAgent);

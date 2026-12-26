@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { KnowledgePort, ModelRequest, RetrievalQuery } from '@ameen/kernel';
-import { asksAboutOwn } from '../src/index.js';
+import { asksAboutOwn, isQuestion } from '../src/index.js';
 import { audits, harness } from './harness.js';
 
 const passage = (id: string, text: string, score = 0.9) => ({ text, score, citation: { id: `knowledge:${id}:v1:0`, kind: 'knowledge' as const, sourceId: id, title: `About ${id}` } });
@@ -73,4 +73,15 @@ test('the labels of a search are those of the verified caller who speaks in pers
 test('what is the customer\'s own is not looked for in documents first', () => {
   for (const own of ['what is my balance', 'show our orders', 'كم رصيدي', 'هل لدي طلبات']) assert.ok(asksAboutOwn(own), own);
   for (const general of ['what does a voucher cost', 'myrtle opening hours', 'كم سعر القسيمة', 'متى يفتح المكتب']) assert.ok(!asksAboutOwn(general), general);
+});
+
+test('a question goes to the documents before it is asked which action is meant; an order, or what is theirs, does not', async () => {
+  const told = async (text: string, found = FOUND): Promise<string> => (await harness({ runtime: { knowledge: base(found).port } }).tell(text)).response.text;
+  const question = 'how do I add a note and cancel an order?';
+  assert.equal(await told(question), FOUND[0]?.text);
+  assert.notEqual(await told(question, []), FOUND[0]?.text);
+  assert.match(await told('can I cancel or note my parcel?'), /Which order/);
+  assert.match(await told('cancel or note a parcel'), /Which order/);
+  for (const text of ['How long is it valid?', 'opening hours?', 'can I pay', 'كم السعر', 'السعر؟']) assert.ok(isQuestion(text), text);
+  for (const text of ['cancel my order', 'whatever you say', 'منتج جديد', 'home finance']) assert.ok(!isQuestion(text), text);
 });

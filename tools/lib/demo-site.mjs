@@ -5,6 +5,7 @@
  */
 import { createServer } from 'node:http';
 import { DEMO_TENANTS, createDemoSignIn, seedDemoTenant } from './demo.mjs';
+import { seedDemoKnowledge } from './demo-knowledge.mjs';
 import { createStaffPages } from './demo-sign-in.mjs';
 import { CONSOLE_HOST, createDemoStaff } from './demo-staff.mjs';
 import { createDemoSystems } from './demo-systems.mjs';
@@ -43,6 +44,8 @@ const homePage = (tenants, port, site) => page('Demo tenants', `<h1>Demo tenants
 <li>An API described by an OpenAPI document: <code>${site}/systems/deliveries/openapi.json</code>, served at <code>${site}/systems/deliveries</code></li>
 <li>A tool server (MCP): <code>${site}/systems/points</code></li>
 </ul>
+<h2>Questions to try</h2>
+<p>Each tenant has a few invented documents. Ask demo-shop <q>How long are gift cards valid?</q>, <q>Do you wrap gifts?</q> or, signed in as a member, <q>When do members see the winter collection?</q> Its console shows them under <em>Knowledge</em>.</p>
 <p><a href="/systems/changes">Every change that reached them</a></p>`);
 
 /** @param {import('node:http').IncomingMessage} request @returns {Promise<URLSearchParams>} */
@@ -90,7 +93,7 @@ export async function openDemoSite(port) {
     if (at === 'POST /staff/token') return pages.exchange(await formOf(request));
     if (at === 'GET /staff' || at === 'GET /staff/operator') return pages.choose(searchParams, second === 'operator');
     if (at === 'POST /staff' || at === 'POST /staff/operator') return pages.chosen(await formOf(request), second === 'operator');
-    if (request.method === 'POST' && first === 'token' && tenants.some((tenant) => tenant === second)) return { status: 200, type: 'text/plain', text: signIn.token(second, CUSTOMER) };
+    if (request.method === 'POST' && first === 'token' && tenants.some((tenant) => tenant === second)) return { status: 200, type: 'text/plain', text: signIn.token(second, CUSTOMER, { groups: ['members'] }) };
     if (at === 'GET /') return html(homePage(tenants, api, base));
     if (request.method === 'GET' && second === '' && tenants.some((tenant) => tenant === first)) return html(tenantPage(first, api));
     return { status: 404, type: 'text/plain', text: 'not found' };
@@ -116,7 +119,10 @@ export async function openDemoSite(port) {
     /** @param {import('@ameen/server').PlatformServer} server */
     async seed({ modules, address }) {
       api = address.port;
-      for (const tenant of tenants) await seedDemoTenant(modules, { tenant, pack: DEMO_TENANTS[tenant], signIn, staff, origins: [url] });
+      for (const tenant of tenants) {
+        const people = await seedDemoTenant(modules, { tenant, pack: DEMO_TENANTS[tenant], signIn, staff, origins: [url] });
+        await seedDemoKnowledge(modules, { tenant, pack: DEMO_TENANTS[tenant], people });
+      }
     },
   });
 }

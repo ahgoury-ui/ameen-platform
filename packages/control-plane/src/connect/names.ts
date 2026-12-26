@@ -23,6 +23,8 @@ const OWN_WORDS = listed('note notes reason comment comments remark remarks mess
 /** Objects that only hold the answer. */
 const WRAPPERS = listed('data result results response payload item items list record records entry entries body');
 const NUMBERS = listed('account acct acc card cc pan');
+/** Short for a telephone or a document of one person. Not among the words others are taken apart by: they are too short for that. */
+const SHORT_NUMBERS = listed('contact mob ph tel nid eid tin ssn');
 const SECRETS = listed('token secret pwd passphrase credential credentials jwt apikey cookie');
 /** With one of these before it, a code, a link or a key opens something. */
 const OPENS = listed('api access private secret signing encryption security verification verify otp pin door gate entry reset login signin activation unlock auth authorization authentication magic recovery backup temporary temp session safe onetime time');
@@ -122,7 +124,7 @@ const PERSONAL_NUMBERS: ReadonlySet<string> = new Set(['ID', 'ACCOUNT', 'CARD', 
 export function findsPerson(name: string, vocabulary: Vocabulary = NONE): boolean {
   if (PERSONAL_NUMBERS.has(personalKindOfField(name) ?? '')) return true;
   const words = known(name, vocabulary);
-  const starts = (word: string): boolean => NUMBERS.has(word) || vocabulary.numbers.has(word) || isCustomer(word, vocabulary);
+  const starts = (word: string): boolean => NUMBERS.has(word) || SHORT_NUMBERS.has(word) || vocabulary.numbers.has(word) || isCustomer(word, vocabulary);
   return words.some((word, index) => starts(word) && words.slice(index + 1).every((next) => IDENTIFIERS.has(next) || FINDS.has(next) || starts(next)));
 }
 

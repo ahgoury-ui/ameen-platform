@@ -40,6 +40,8 @@ Every object of the format is closed: an unknown key or file is refused. The exa
 
 This is about the templates of a pack. To connect a system the pack does not know, use the wizard: [Connect your own system](connect-systems.md).
 
+`fieldWords` in `pack.json` tells the wizard how the industry calls its customers and their numbers: `{ "customer": ["patient"], "number": ["policy"] }`, single words in small letters. An input whose name says one of the first is taken for the customer; a field with one of the second is masked ([0071](../decisions/0071-what-a-name-tells.md)).
+
 `connections/` holds what a tenant can start from. For each action: the operation, `argumentMapping`, `resultMapping` and `resultMasking`. The last goes into the binding's `settings.resultMasking`. A template does nothing until the tenant has made a binding of it and a second person approved that.
 
 - **A mask holds only for the names it gives.** An action masks its own names, such as `/accounts/*/accountNumber`. A system that calls the field `acct_no` sends it out in full, unless the binding maps it to the name of the action or masks `/accounts/*/acct_no` as well.

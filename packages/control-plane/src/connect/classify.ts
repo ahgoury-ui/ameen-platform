@@ -55,7 +55,7 @@ export function proposedFor(pointer: string, vocabulary: Vocabulary = NONE): Pic
 }
 
 function resultOf({ name, pointer }: Pick<ImportedField, 'name' | 'pointer'>, vocabulary: Vocabulary, taken: Set<string>, index: number): ResultChoice {
-  const label = unique(/^\p{L}[\p{L}\p{N}_-]{0,59}$/u.test(name) && !['constructor', 'prototype'].includes(name) ? name : identifier(wordsOf(name), 'camel', 'value'), taken);
+  const label = unique(/^\p{L}[\p{L}\p{N}_-]{0,59}$/u.test(name) && !isReservedName(name) ? name : identifier(wordsOf(name), 'camel', 'value'), taken);
   const { use, personal } = proposedFor(pointer, vocabulary);
   return { use: index >= SHOWN_AT_FIRST ? 'leave_out' : use, personal, name: label };
 }

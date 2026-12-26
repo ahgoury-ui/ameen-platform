@@ -59,7 +59,7 @@ test('of an answer only a short closed list is harmless; numbers of accounts are
   const say = (name: string): [string, boolean] => (({ use, personal }) => [use, personal] as [string, boolean])(proposedFor(`/${name}`, words));
   for (const name of ['status', 'quantity', 'currency', 'createdAt']) assert.deepEqual(say(name), ['show', false], name);
   for (const name of 'salaryAmount loanAmount creditScore riskRating hivStatus maritalStatus transactionDescription message title description total balance orderStatus whateverThisIs'.split(' ')) assert.deepEqual(say(name), ['show', true], name);
-  for (const name of 'iban pan cardPan bankAccount acctNo account_number cardNo cc_number policyNumber msisdn emiratesId userEmail'.split(' ')) assert.deepEqual(say(name), ['mask', true], name);
+  for (const name of 'iban pan cardPan bankAccount acctNo account_number cardNo cc_number policyNumber msisdn emiratesId userEmail contactNo phNo mob_no nid tin'.split(' ')) assert.deepEqual(say(name), ['mask', true], name);
   for (const name of 'securityCode accessCode verificationCode doorCode otpCode resetLink paymentLink magicLink downloadUrl sessionToken pinCode diagnosisCode'.split(' ')) assert.deepEqual(say(name), ['leave_out', true], name);
   // The same by what stands above it.
   for (const at of ['/reset/link', '/token/value', '/door/code']) assert.equal(proposedFor(at).use, 'leave_out', at);

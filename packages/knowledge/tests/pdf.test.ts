@@ -248,3 +248,15 @@ test('two figures side by side stay two, and a sign before one stays', async () 
   assert.deepEqual(await linesOf([line(60, 700, '1') + line(90, 700, '500 SAR') + line(60, 660, 'This is a line of text.')]), ['1; 500 SAR', 'This is a line of text.']);
   assert.deepEqual(await linesOf([line(60, 700, 'Changes:') + line(60, 680, '- 50 SAR')]), ['Changes:', '- 50 SAR']);
 });
+
+test('a figure at the start of a line begins an item only where a sentence is over or a list goes on', async () => {
+  const wrapped = ['Large appliances are placed in the room you choose. Installation of an oven costs SAR', '180. Old appliances are taken away for SAR 50 each when you ask at the time of the order.', 'We do not move furniture.'];
+  assert.deepEqual(await linesOf([lines(60, 700, wrapped)]), [wrapped.join(' ')]);
+  const items = ['1. The least balance is SAR 1,000 and a charge of SAR 25 is made in each month it is not', '2. Two payments a month are free', '3. The account ends after 24 months'];
+  assert.equal((await read([lines(60, 700, ['The terms are these:', ...items])])).blocks.filter(({ line: of }) => of?.kind === 'item').length, 3);
+});
+
+test('a sign and a percent beside a figure in Arabic stand where they are read', async () => {
+  const said = ['خصم -10%', 'خصم 15%'];
+  assert.deepEqual(await linesOf([said.map((text, index) => arabic(540, 700 - 40 * index, text)).join('')]), said);
+});

@@ -141,3 +141,10 @@ test('a cell over several columns is said of each, and what stands in a cell tha
   assert.equal(await textOf(table([[name('Room'), name('Price', '<w:gridSpan w:val="2"/>')], [cell('', '<w:vMerge/>'), name('Weekday'), name('Weekend')], ['Sea', '20', '30']])), 'Room: Sea; Price Weekday: 20; Price Weekend: 30');
   assert.equal(await textOf(table([[name('Card'), name('Fee', '<w:gridSpan w:val="2"/>'), name('Limit')], [cell('Blue', '<w:gridSpan w:val="2"/>'), '25', '500']])), 'Card: Blue; Fee: 25; Limit: 500');
 });
+
+test('names of columns are bold also where the style of the table says so, and only if the table takes that from it', async () => {
+  const styles = { name: 'word/styles.xml', content: `<w:styles ${NS}><w:style w:type="table" w:styleId="Fees"><w:tblStylePr w:type="firstRow"><w:rPr><w:b/></w:rPr></w:tblStylePr></w:style></w:styles>` };
+  const of = async (look: string): Promise<readonly [string[], number]> => (({ blocks, unreadStyles }) => [blocks.map(({ text }) => text), unreadStyles] as const)(await read(table([['Card', 'Fee', 'Limit'], ['Blue', '25', '500']], `<w:tblStyle w:val="Fees"/>${look}`), [styles]));
+  for (const look of ['<w:tblLook w:firstRow="1"/>', '<w:tblLook w:val="04A0"/>']) assert.deepEqual(await of(look), [['Card: Blue; Fee: 25; Limit: 500'], 0], look);
+  assert.deepEqual(await of('<w:tblLook w:firstRow="0"/>'), [['Card; Fee; Limit', 'Blue; 25; 500'], 1]);
+});

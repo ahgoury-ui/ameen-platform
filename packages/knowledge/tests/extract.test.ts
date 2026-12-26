@@ -333,3 +333,20 @@ test('a row of a table names its columns only where the page shows that it does'
   assert.deepEqual((await told(table([['Suite', '2000 SAR'], ['Double', '900 SAR']]))).lines, ['Suite; 2000 SAR', 'Double; 900 SAR']);
   assert.deepEqual((await told(table([['', '<b>Blue</b>', '<b>Green</b>'], ['Fee', '25', '30']]))).lines, ['Fee; Blue: 25; Green: 30']);
 });
+
+test('cells of a page that go over rows and columns are said of each, however far they say they go', async () => {
+  const names = '<tr><th rowspan=2>Room<th colspan=2>Low season<th colspan=2>High season</tr><tr><th>Weekday<th>Weekend<th>Weekday<th>Weekend</tr>';
+  const { lines, doubts } = await told(`<table>${names}<tr><td>Standard<td>350<td>420<td>500<td>600</tr><tr><td>Suite<td>900<td colspan=3>on request</tr></table>`);
+  assert.deepEqual([lines, doubts], [[
+    'Room: Standard; Low season Weekday: 350; Low season Weekend: 420; High season Weekday: 500; High season Weekend: 600',
+    'Room: Suite; Low season Weekday: 900; Low season Weekend: on request; High season Weekday: on request; High season Weekend: on request',
+  ], 0]);
+  assert.deepEqual((await told('<table><tr><th>Board<th>Meal<th>Price<tr><td rowspan=2>Half board<td>Breakfast<td>85<tr><td>Dinner<td>140<tr><td>Full board<td>All three<td>310</table>')).lines, ['Board: Half board; Meal: Breakfast; Price: 85', 'Board: Half board; Meal: Dinner; Price: 140', 'Board: Full board; Meal: All three; Price: 310']);
+  const far = async (span: string): Promise<readonly string[]> => (await told(`<table><tr><th>Card<th>Fee<tr><td>Blue<td>25<tr><td ${span}>Green<tr><td>Red<td>70</table>`)).lines;
+  for (const many of ['1000000', '99999999999999999999']) {
+    assert.deepEqual(await far(`colspan=${many}`), ['Card: Blue; Fee: 25', 'Green', 'Green – Card: Red; Fee: 70']);
+    // A cell that goes down for good moves what stands below it to the side: no figure there is told as a fee.
+    assert.ok((await far(`rowspan=${many}`)).every((line) => !line.includes('Fee: 70')));
+  }
+  for (const none of ['0', '-3', 'x']) assert.equal((await far(`colspan=${none}`)).at(-1), 'Card: Red; Fee: 70', none);
+});

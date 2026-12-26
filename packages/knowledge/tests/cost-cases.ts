@@ -18,6 +18,13 @@ export const CASES: Readonly<Record<string, readonly [Format, readonly (readonly
     ['a rule of many classes for many elements', both('<style>.x', '.a', '{display:none}</style>', '<p class="a x">a')],
     ['many rules and many classes', (length) => `<style>${Array.from({ length: length / 60 }, (_, n) => `.c${n}.z{display:none}`).join('')}</style>${`<p class="${Array.from({ length: 1200 }, (_, n) => `c${n}`).join(' ')}">a`.repeat(length / 2 / 7000)}`],
   ]],
+  'a table': ['html', [
+    ['names with figures over many rows', (length) => `<table><tr>${'<th>Fee 2026 in all'.repeat(150)}${`<tr>${'<td>1'.repeat(150)}`.repeat((length - 3000) / 760)}`],
+    ['bold rows only', (length) => `<table>${`<tr>${'<td><b>Fee 2</b>'.repeat(50)}`.repeat(length / 810)}`], ['a name that is very long', both('<table><tr><th>', 'fee 2 ', '<th>B', '<tr><td>1<td>2')],
+    ['cells that go over all', filled('<table>', '<tr><td colspan=1000000 rowspan=1000000>1')], ['cells that go down', filled('<table>', '<td rowspan=60000>1<tr>')],
+    ['a long text over many rows', both('<table><tr><th>A<th>B<tr><td rowspan=60000>', 'word ', '<td>1', '<tr><td>2')], ['many tables', filled('', '<table><tr><th>A<th>B<tr><td>1<td>2</table>')],
+  ]],
+  'raised signs': ['html', [['many', filled('<p>1', '<sup>2</sup>')], ['many beside words', filled('<p>1', 'a<sup>2</sup> 3<sub>b</sub>')], ['many in Markdown', filled('<p>', '1<sup> </sup>')]]],
   'a tag': ['html', [
     ...each(['<', '</', '<a "', '<a b="', '<a =', '<!--', '<!', '<script>', '<script><!--', '<svg>', '<style></style>', '</b>', '<p><b>', '<td>', '<table><tr><td>a</table>', '<title></title>', '&#', '&a'], (part) => filled('<p>seen', part)),
     ...each(['left:', 'transform:', 'font:'], (name) => (length) => `<p style="${name}${'1'.repeat(3900)}">a`.repeat(length / 3930)), ['many colours', (length) => `<p style="${'color:#333;'.repeat(350)}">a`.repeat(length / 3870)],
@@ -29,7 +36,7 @@ export const CASES: Readonly<Record<string, readonly [Format, readonly (readonly
     ...each(['[', '[](', '[a](b "', '![', '*', '`', '\\', '|', '-|', '- - ', '#', '>', '- a\n', '|-', '<a ', '***', '[a]:'], (part) => filled('seen\n\n', part)),
     ['a long name of a column', both('|', 'word ', '| b |\n|---|---|\n', '| 1 | 2 |\n')], ['a long item above many', both('x\n\n- ', 'word. ', '\n', '  - a\n')],
   ]],
-  CSV: ['csv', [...each(['"', '"a', ' "', 'a"', ';', '"a" "b"'], (part) => filled('a;b\n', part)), ['a long blank before quotes', both('a;b\n', ' ', 'x', 'x"')], ['a long name of a column', both('', 'word ', ';b\n', '1;2\n')], ['a long name over empty fields', both('b;', 'word ', '\n', '1;\n')]]],
+  CSV: ['csv', [...each(['"', '"a', ' "', 'a"', ';', '"a" "b"'], (part) => filled('a;b\n', part)), ['a long blank before quotes', both('a;b\n', ' ', 'x', 'x"')], ['a long name of a column', both('', 'word ', ';b\n', '1;2\n')], ['names with figures over many rows', (length) => `${'Fee 2026;'.repeat(150)}\n${`${'1;'.repeat(150)}\n`.repeat((length - 1400) / 301)}`], ['a long name over empty fields', both('b;', 'word ', '\n', '1;\n')]]],
   JSON: ['json', [
     ['a long name above many', both('{"', 'k ', '":[', '{"a":1},', '{"a":1}]}')], ['depth', (length) => '['.repeat(length / 2) + ']'.repeat(length / 2)], ['lists', filled('[', '[1],', '[1]]')], ['a name of capitals', filled('{"', 'aB', '":1}')], ['quotes', filled('["', '\\"', '"]')],
   ]],

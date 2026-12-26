@@ -161,7 +161,10 @@ export function writeTable(into: Collector, all: readonly Row[], told: Told = {}
     told.at?.(index);
     into.add(cells[0] ?? '');
   }
-  const [rows, { at }] = [all.slice(titles), told];
+  const wide = all.reduce((most, { cells }) => Math.max(most, cells.length), 0);
+  // A row that ends after its first cell has the others empty. It is no cell over all columns, and heads nothing.
+  const full = (row: Row): Row => (row.cells.length === 1 && wide > 1 && row.whole !== true ? { ...row, cells: [...row.cells, ...Array.from({ length: wide - 1 }, () => '')], ...(row.from ? { from: Array.from({ length: wide }, (_, column) => column) } : {}) } : row);
+  const [rows, { at }] = [all.slice(titles).map(full), told];
   if (rows.length > 0) into.apart();
   const named = new Written(into, rows, { ...told, ...(at ? { at: (row) => at(titles + row) } : {}) }).write();
   into.apart();

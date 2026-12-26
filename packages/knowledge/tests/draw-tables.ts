@@ -8,10 +8,12 @@ const isMarked = ({ heads }: Made, at: number): boolean => at < heads;
 
 export function asHtml({ tables }: Document, dice: Dice): string {
   return tables.map((table) => {
-    const marks = dice.is(0.6);
+    // Many pages leave out the empty cells at the end of a row.
+    const [marks, short] = [dice.is(0.6), dice.is(0.3)];
     const rows = table.rows.map((row, at) => {
       const tag = marks && isMarked(table, at) ? 'th' : 'td';
-      return `<tr>${row.cells.map((one) => (one ? `<${tag}${spans(one)}>${row.bold && tag === 'td' && one.text !== '' ? `<b>${one.text}</b>` : one.text}</${tag}>` : '')).join('')}</tr>`;
+      const last = short ? row.cells.findLastIndex((one) => !one || one.text !== '' || (one.down ?? 1) > 1) : row.cells.length;
+      return `<tr>${row.cells.slice(0, last + 1).map((one) => (one ? `<${tag}${spans(one)}>${row.bold && tag === 'td' && one.text !== '' ? `<b>${one.text}</b>` : one.text}</${tag}>` : '')).join('')}</tr>`;
     });
     const [head, body] = [rows.slice(0, table.heads).join(''), rows.slice(table.heads).join('')];
     return `${table.heading === undefined ? '' : `<h2>${table.heading}</h2>`}<table>${marks && head !== '' && dice.is(0.5) ? `<thead>${head}</thead><tbody>${body}</tbody>` : head + body}</table>`;

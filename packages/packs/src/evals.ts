@@ -14,8 +14,9 @@ const place = { agent: short, subAgent: short, action: short };
 const target = object({ agent: short }, { subAgent: short, action: short });
 const common = { tags: list(short, 0, 16), notes: text(1000), customer: short, /** Counts towards no threshold. */ optional: boolean, locale: short };
 
-const routingCase = refine(object({ id: caseId, query }, { ...common, expect: target, reject: object({}, place), allowNoRoute: boolean }), (value, path, issues) => {
-  if ((value.expect === undefined) === (value.reject === undefined)) issues.add(path, 'needs exactly one of expect and reject');
+const routingCase = refine(object({ id: caseId, query }, { ...common, expect: target, reject: object({}, place), allowNoRoute: boolean, /** It must not be answered from a document. That holds without saying for a case whose action is expected. */ noDocument: oneOf([true]) }), (value, path, issues) => {
+  if (value.expect && value.reject) issues.add(path, 'needs exactly one of expect and reject, and not both');
+  if (!value.expect && !value.reject && !value.noDocument) issues.add(path, 'needs exactly one of expect and reject, or noDocument alone');
   if (value.reject && Object.keys(value.reject).length === 0) issues.add(`${path}.reject`, 'names nothing');
 });
 const groundingCase = object(

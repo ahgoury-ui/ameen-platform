@@ -67,7 +67,9 @@ tbody th { font-weight: 600; }
 .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: .75rem 1.5rem; margin: .5rem 0 0; }
 .facts dt { color: var(--soft); font-size: .875rem; } .facts dd { margin: 0; overflow-wrap: anywhere; }
 code, pre, textarea.code { font-family: ui-monospace, Consolas, monospace; font-size: .875rem; }
-pre { background: var(--page); border: 1px solid var(--line); border-radius: var(--radius); padding: .75rem; overflow: auto; max-height: 24rem; margin: .5rem 0; text-align: left; }
+pre { background: var(--page); border: 1px solid var(--line); border-radius: var(--radius); padding: .75rem; overflow: auto; max-height: 24rem; margin: .5rem 0; text-align: start; unicode-bidi: plaintext; }
+.passages p { white-space: pre-line; }
+td code { white-space: pre-wrap; unicode-bidi: plaintext; }
 summary { cursor: pointer; }
 
 .field { margin-block-end: 1rem; }

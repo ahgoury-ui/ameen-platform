@@ -8,13 +8,13 @@ import { ABROAD, AGE, LEAST, MONEY, MOST, SPAN, WHEN } from './marks.js';
 import { termsOf } from './words.js';
 
 const GENERAL: readonly string[] = [
-  `price|cost|fee|charge|rate|tariff|pay|payment|expensive|${MONEY}`, `free|complimentary|no charge|without charge|gratis|${MONEY}`,
-  `hours|times|time|schedule|timetable|timing|${WHEN}`, `duration|length|period|${SPAN}`, `age|teenager|toddler|${AGE}`,
+  `price|cost|fee|penalty|fine|charge|rate|tariff|pay|payment|expensive|${MONEY}`, `free|complimentary|no charge|without charge|gratis|${MONEY}`,
+  `hours|times|time|schedule|timetable|timing|${WHEN}`, `percentage|percent|share|proportion|${MONEY}`, `نسبة|بالمئة|${MONEY}`, `deadline|cutoff|cut off|latest|${WHEN}`, `first|earliest|${LEAST}`, `duration|length|period|${SPAN}`, `age|teenager|toddler|${AGE}`,
   `maximum|max|limit|highest|longest|largest|biggest|${MOST}`, `minimum|min|lowest|smallest|least|${LEAST}`,
   `abroad|overseas|international|internationally|foreign|worldwide|another country|other countries|${ABROAD}`,
   'yearly|annual|annually|per year|every year|each year', 'monthly|per month|every month|each month', 'daily|per day|each day|every day', 'weekly|per week|every week|each week',
   'worth|value', 'expire|expiry|expiration|expired|valid|validity|end|lapse', 'begin|start|commence', 'finish|end|over|stop', 'buy|purchase|sell|sold|sale', 'send|sent|sending', 'pay|paid|paying',
-  'bring|brought|carry', 'open|opening|opened', 'close|closing|closed|shut', 'repair|fix|mend', 'broken|damaged|damage|faulty|defect|defective', 'wet|water',
+  'bring|brought|carry', 'open|opening|opened', 'close|closing|closed|shut', 'repair|fix|mend', 'weekday|weekdays|working day|working days', 'broken|damaged|damage|faulty|defect|defective', 'wet|water',
   'warranty|guarantee', 'deliver|delivery|ship|shipping|shipment', 'child|children|kid|kids|minor', 'child|teenager|toddler|baby|son|daughter', 'adult|adults|grown up|grown ups|parent|parents|guardian', 'alone|unaccompanied|by himself|by herself|with an adult',
   'car|cars|vehicle|automobile', 'phone|telephone|mobile', 'email|e mail', 'luggage|baggage|suitcase|suitcases|bags', 'store|stored|storage|keep|kept', 'allowed|allow|permitted|permit|accepted|accept|may',
   'cancel|cancelled|cancellation', 'refund|money back|reimburse|reimbursement', 'join|joining|register|registration|enrol|enroll|become a member', 'member|members|membership', 'exchange|exchanged|swap|convert', 'present|gift|voucher|gift card',

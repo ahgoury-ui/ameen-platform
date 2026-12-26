@@ -8,7 +8,7 @@ import { test, type TestContext } from 'node:test';
 import type { LogFields } from '../src/log.js';
 import { runServer } from '../src/run.js';
 
-const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+const turnOfTheLoop = (): Promise<void> => new Promise((resolve) => void setImmediate(resolve));
 const PACKS = join(fileURLToPath(import.meta.url), '../../../../packs');
 
 /** A process whose database accepts connections and never says a word. */
@@ -31,17 +31,22 @@ async function stalled(t: TestContext, server: object = {}) {
   });
   return { own, exits, log };
 }
-const until = async (what: () => boolean, within = 8000): Promise<void> => {
-  for (const end = Date.now() + within; !what() && Date.now() < end; ) await pause(10);
+/** Goes round the event loop until something is so. The time only ends a test that hangs, so a busy machine changes nothing. */
+const until = async (what: () => boolean, within = 60_000): Promise<void> => {
+  for (const end = Date.now() + within; !what() && Date.now() < end; ) await turnOfTheLoop();
 };
 
 test('a start that stalls ends the process in time, and the log says how far it came', async (t) => {
+  // The test moves the clock of the timers: how long this machine takes to come as far as the store does not count.
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const { exits, log } = await stalled(t, { startTimeoutMs: 1000 });
   assert.equal(log[0]?.event, 'server.starting', 'the first line comes before any work');
-  const started = Date.now();
-  await until(() => exits.length > 0);
-  assert.deepEqual(exits, [1]);
-  assert.ok(Date.now() - started < 3000);
+  await until(() => log.some(({ fields }) => fields['stage'] === 'store'));
+  t.mock.timers.tick(999);
+  assert.deepEqual(exits, [], 'not before its time');
+  t.mock.timers.tick(1);
+  assert.deepEqual(exits, [1], 'and not a moment later');
+  t.mock.timers.reset();
   const stages = log.filter(({ event }) => event === 'server.start.stage').map(({ fields }) => fields['stage']);
   assert.equal(stages.at(-1), 'store');
   assert.deepEqual(log.find(({ event }) => event === 'server.start.timeout')?.fields['stage'], 'store');
@@ -50,11 +55,8 @@ test('a start that stalls ends the process in time, and the log says how far it 
 test('a signal during the start ends it at once', async (t) => {
   const { own, exits, log } = await stalled(t);
   await until(() => log.some(({ fields }) => fields['stage'] === 'store'));
-  const asked = Date.now();
   own.emit('SIGTERM', 'SIGTERM');
   own.emit('SIGTERM', 'SIGTERM');
-  await until(() => exits.length > 0);
-  assert.deepEqual(exits, [0]);
-  assert.ok(Date.now() - asked < 1000);
+  assert.deepEqual(exits, [0], 'at once, and once');
   assert.ok(log.some(({ event, fields }) => event === 'server.stopped' && fields['during'] === 'start'));
 });

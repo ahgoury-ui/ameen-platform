@@ -77,8 +77,12 @@ const matches = (route: TurnRouteTrace | undefined, want: Place): boolean =>
   route !== undefined && (want.agent === undefined || route.agent === want.agent) && (want.subAgent === undefined || route.subAgent === want.subAgent) && (want.action === undefined || route.action === want.action);
 const usedModel = (trace: TurnTrace | undefined): boolean => (trace?.modelCalls ?? 0) > 0 || (trace?.routes ?? []).some((route) => route.decidedBy === 'model');
 
-function judgeRouting(found: RoutingCase, { trace }: Turned): string {
+function judgeRouting(found: RoutingCase, { trace, response }: Turned): string {
   const route = trace?.routes[0];
+  const document = response.citations.find(({ kind }) => kind === 'knowledge');
+  // Whatever a tenant's documents say, what somebody wants done is not done by reading to them.
+  if (document && (found.noDocument === true || found.expect?.action !== undefined)) return `was answered from the document ${document.sourceId}`;
+  if (!found.expect && !found.reject) return '';
   if (found.expect) return matches(route, found.expect) ? '' : `went to ${at(route)}, expected ${at(found.expect)}`;
   const reject = found.reject ?? {};
   const hit = (reject.action !== undefined && route?.action === reject.action) || (reject.agent !== undefined && reject.action === undefined && reject.subAgent === undefined && route?.agent === reject.agent) || (reject.subAgent !== undefined && route?.subAgent === reject.subAgent);

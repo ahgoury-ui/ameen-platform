@@ -7,6 +7,7 @@ import { contextOf, requestOf, startsOf } from '../src/form.js';
 import { SCREENS } from '../src/screens/index.js';
 import { ActionForm } from '../src/ui/ActionDialog.js';
 import { Answer } from '../src/ui/Answer.js';
+import { Differences } from '../src/ui/ChangeView.js';
 import { show, tagsOf, unreadable } from './helpers.js';
 
 const nothing = (): void => undefined;
@@ -32,6 +33,25 @@ test('a question that is tried shows the approved answer, the passages with thei
   const found = show(<Answer action={action} answer={{ approved: { answer: 'wrap', text: 'Yes.' }, items: [{ number: 1, title: 'Returns', source: 'returns', text: 'Within 21 days.', score: 0.734, enough: true, address: 'https://a.example/', checkedAt: '2027-01-02T03:04:05.000Z' }] }} />);
   for (const words of ['Yes.', 'Returns', 'Within 21 days.', '73%', 'enough for an answer', 'https://a.example/', 'dateTime="2027-01-02T03:04:05.000Z"']) assert.ok(found.includes(words), words);
   assert.match(show(<Answer action={action} answer={{ approved: null, items: [] }} />), /Nothing was found/);
+});
+
+test('the text in use can be read while a next one waits', () => {
+  const action = actionAt('sources', 'read-used');
+  assert.deepEqual([{ waits: true, inUse: true }, { waits: true, inUse: false }, { waits: false, inUse: true }].map((row) => action.when?.(row)), [true, false, false]);
+  assert.deepEqual(requestOf(action, {}, contextOf({ id: 'returns' })), { path: '/knowledge/sources/returns/text', input: { version: 'active' } });
+});
+
+test('whoever tries a question is told when the assistant would do something else with it', () => {
+  const view = (more: Row): string => show(<Answer action={actionAt('try', 'try')} answer={{ approved: null, items: [{ number: 1, title: 'Returns', source: 'returns', text: 'Within 21 days.', score: 0.9, enough: true }], ...more }} />);
+  assert.match(view({ instead: 'action', action: 'orders.track_order' }), /would carry out this action:.*orders\.track_order/s);
+  assert.match(view({ instead: 'no_question', action: null }), /it is a request, a report, or about something of the customer/);
+  assert.doesNotMatch(view({ instead: null, action: null }), /would/);
+});
+
+test('what differs in a change stands in the direction of its own language', () => {
+  const html = show(<Differences now={{ text: ['The old text.'] }} after={{ text: ['تُعاد البضائع خلال 21 يومًا.'] }} caption="x" />);
+  assert.match(html, /<code dir="auto">[^<]*تُعاد البضائع خلال 21 يومًا\.[^<]*<\/code>/);
+  assert.equal(tagsOf(html, 'pre').filter((tag) => !tag.includes('dir="auto"')).length, 0);
 });
 
 test('a file goes with its name, and the terms of a page that nobody changed are sent as they are', () => {

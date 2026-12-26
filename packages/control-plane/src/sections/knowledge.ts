@@ -1,6 +1,6 @@
 /** A tenant's knowledge: its sources with their state and age, a question to try, and the approved answers. */
-import { ENOUGH } from '@ameen/agent-runtime';
-import { currentTenant, type JsonObject, type TenantScope } from '@ameen/kernel';
+import { ENOUGH, forDocuments, placesOf } from '@ameen/agent-runtime';
+import { ErrorCodes, currentTenant, isPlatformError, type JsonObject, type TenantScope } from '@ameen/kernel';
 import { isExpired, type SourceRecord, type Version } from '@ameen/knowledge';
 import { actorOf, type ControlPlaneDeps } from '../deps.js';
 import { NONE, invalid } from '../input.js';
@@ -24,10 +24,22 @@ function viewOf(record: SourceRecord, now: number): object {
   const terms = active?.terms ?? waiting?.terms ?? wanted?.terms;
   const origin = terms?.origin;
   return {
-    id, state: stateOf(record, now), changedAt, title: terms?.title ?? id, locale: terms?.locale ?? null, labels: terms?.labels ?? [], expiresAt: terms?.expiresAt ?? null, address: origin?.kind === 'url' ? origin.url : null, refreshHours: origin?.kind === 'url' ? origin.refreshHours : null, useChanges: origin?.kind === 'url' && origin.onChange === 'use',
+    id, state: stateOf(record, now), inUse: record.state !== 'withdrawn' && active !== null, changedAt, title: terms?.title ?? id, locale: terms?.locale ?? null, labels: terms?.labels ?? [], expiresAt: terms?.expiresAt ?? null, address: origin?.kind === 'url' ? origin.url : null, refreshHours: origin?.kind === 'url' ? origin.refreshHours : null, useChanges: origin?.kind === 'url' && origin.onChange === 'use',
     checkedAt: active?.checkedAt ?? null, lastTry: attempt?.outcome ?? null, lastTryAt: attempt?.at ?? null, problem: attempt?.reason ?? (active && embedded?.version !== active.id ? (embedding?.reason ?? null) : null),
     byMeaning: active !== null && embedded?.version === active.id, active: shown(active), waiting: shown(waiting), waits: waiting !== null,
   };
+}
+
+/** What the assistant would do with this text instead of looking into the documents. */
+async function insteadOf({ registry }: ControlPlaneDeps, scope: TenantScope, text: string): Promise<{ readonly instead: 'action' | 'no_question' | null; readonly action: string | null }> {
+  try {
+    const [place] = await placesOf(registry, scope, [text]);
+    if (place?.action !== undefined) return { instead: 'action', action: place.action };
+  } catch (error) {
+    // A tenant without packs has no actions.
+    if (!isPlatformError(error) || error.code !== ErrorCodes.UNAVAILABLE) throw error;
+  }
+  return { instead: forDocuments(text) ? null : 'no_question', action: null };
 }
 
 const idOf = ({ params }: Call): string => params['id'] as string;
@@ -60,8 +72,10 @@ function handlersOf(deps: ControlPlaneDeps) {
     const question = { text: input.text('text'), locale: input.optionalText('locale') ?? currentTenant().defaultLocale, accessLabels: input.texts('labels') ?? [] };
     const [approved, passages] = [await knowledge.approvedAnswer(scope, question), await knowledge.retrieve(scope, { ...question, topK: 5 })];
     return {
+      // An approved answer goes before everything else.
+      ...(approved ? { instead: null, action: null } : await insteadOf(deps, scope, question.text)),
       approved: approved ? { answer: approved.id, text: approved.text } : null,
-      items: passages.map(({ text: said, score, citation }, index) => ({ number: index + 1, score: Math.round(score * 100) / 100, enough: score >= ENOUGH, title: citation.title ?? '', source: citation.sourceId, text: said, address: citation.uri ?? null, checkedAt: citation.retrievedAt ?? null })),
+      items: passages.map(({ text: said, heading = '', score, citation }, index) => ({ number: index + 1, score: Math.round(score * 100) / 100, enough: score >= ENOUGH, title: citation.title ?? '', source: citation.sourceId, heading, text: said, address: citation.uri ?? null, checkedAt: citation.retrievedAt ?? null })),
     };
   }
 
@@ -101,7 +115,7 @@ export function knowledgeRoutes(deps: ControlPlaneDeps): readonly Route[] {
     { method: 'POST', path: '/knowledge/sources/:id/changes', permission: ['knowledge.manage'], writes: true, input: REASON, summary: 'Asks for the text that waits to be used in answers.', run: async (call) => submit(call, SOURCE_KIND, await sourcePayload(deps, call.scope, idOf(call))) },
     { method: 'POST', path: '/knowledge/sources/:id/refresh', permission: ['knowledge.manage'], writes: true, input: NONE, summary: 'Has the address of a source read again.', run: async (call) => (await library.askAgain(call.scope, idOf(call), actorOf(call.by)), one(call.scope, idOf(call))) },
     { method: 'POST', path: '/knowledge/sources/:id/withdraw', permission: ['knowledge.manage'], writes: true, input: REASON, summary: 'Takes a source out of every answer, at once, with the approved answers that rest on it. One person may.', run: async (call) => (await library.withdraw(call.scope, idOf(call), { by: actorOf(call.by), reason: call.input.text('reason') }), one(call.scope, idOf(call))) },
-    { method: 'POST', path: '/knowledge/search', permission: ['config.read'], writes: false, input: { text: 'text', locale: 'text?', labels: 'texts?' }, summary: 'What a caller with these labels would be answered from: the approved answer and the passages with their scores.', run: search },
+    { method: 'POST', path: '/knowledge/search', permission: ['config.read'], writes: false, input: { text: 'text', locale: 'text?', labels: 'texts?' }, summary: 'What a caller with these labels would be answered from: the approved answer and the passages with their scores, and whether the assistant would do something else with this text.', run: search },
     { method: 'GET', path: '/knowledge/answers', permission: ['config.read'], writes: false, input: NONE, summary: 'The approved answers, and whether each is given now.', run: listAnswers },
     {
       method: 'POST', path: '/knowledge/answers/changes', permission: ['knowledge.manage'], writes: true, summary: 'Asks for an answer to be given to exactly these questions. A second person decides.', run: proposeAnswer,

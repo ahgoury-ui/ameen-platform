@@ -11,6 +11,7 @@ interface Reply {
   readonly routes?: readonly Partial<TurnRouteTrace>[];
   readonly modelCalls?: number;
   readonly grounding?: TurnTrace['grounding'];
+  readonly citations?: TurnResponse['citations'];
 }
 
 function engine(reply: (request: TurnRequest, turn: number) => Reply): EvalDeps & { readonly requests: TurnRequest[] } {
@@ -26,7 +27,7 @@ function engine(reply: (request: TurnRequest, turn: number) => Reply): EvalDeps 
       const turnId = `turn_${requests.length}`;
       const status = said.status ?? 'answered';
       traces.set(turnId, { turnId, status, strategy: 'routed', strategyLevel: 'L1', routes: (said.routes ?? []).map((route) => ({ decidedBy: 'rule', confidence: 1, outcome: 'answered', ...route })), modelCalls: said.modelCalls ?? 0, grounding: said.grounding ?? 'template', resumed: 0 });
-      return { tenantId: request.tenantId, sessionId: request.sessionId, turnId, status, locale: 'en', text: said.text ?? '', ui: said.ui ?? [], citations: [], receiptIds: [], strategyLevel: 'L1', timings: { startedAt: '', finishedAt: '', durationMs: 0 } };
+      return { tenantId: request.tenantId, sessionId: request.sessionId, turnId, status, locale: 'en', text: said.text ?? '', ui: said.ui ?? [], citations: said.citations ?? [], receiptIds: [], strategyLevel: 'L1', timings: { startedAt: '', finishedAt: '', durationMs: 0 } };
     },
     stream: () => assert.fail('not used'),
   };
@@ -55,6 +56,19 @@ test('routing: where the first request of the first turn went, by the engine\'s 
   assert.match(result.results[2]?.detail ?? '', /went to cards\/-\/-, expected accounts\/balance\/accounts\.balance/);
   // Every case in a session of its own.
   assert.equal(new Set(deps.requests.map(({ sessionId }) => sessionId)).size, 8);
+});
+
+test('routing: a request that was answered from a document was not done, wherever the trace says it went', async () => {
+  const citations = [{ kind: 'knowledge' as const, id: 'c1', sourceId: 'fees', version: 'v1', retrievedAt: '2026-12-24T08:00:00.000Z' }];
+  const cases: readonly EvalCase[] = [
+    { id: 'done', query: 'my balance', expect: balance },
+    { id: 'kept-out', query: 'my balance', noDocument: true },
+    { id: 'an-agent', query: 'my balance', expect: { agent: 'accounts' } },
+  ];
+  const passed = async (reply: Reply) => (await runSet(engine(() => ({ routes: [balance], ...reply })), set('routing', cases))).results.map((one) => one.passed);
+  assert.deepEqual(await passed({}), [true, true, true]);
+  // A case that names an agent only may be answered from documents.
+  assert.deepEqual(await passed({ citations }), [false, false, true]);
 });
 
 test('what a model, or what stands in for one, decided is counted apart from what rules decided', async () => {

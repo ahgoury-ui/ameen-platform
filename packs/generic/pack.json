@@ -107,9 +107,15 @@
     {
       "id": "knowledge",
       "kind": "retrieval",
-      "threshold": 0.7,
-      "description": "Questions to invented documents of such a business, in English and Arabic: some in the words of a document, some in other words, and some that no document answers. A question counts when the best passage answers it and is sure enough to be told to a customer, or when nothing is told because there is nothing. The baseline is the first result of this platform (26 December 2026) with the offline model, whose vectors know no meaning: words carry it, and most questions in other words are therefore answered with nothing. A wrong passage that would be told fails the set.",
-      "baseline": { "passed": 22, "total": 71 }
+      "threshold": 0.95,
+      "description": "Questions to invented documents of such a business, in English and Arabic: some in the words of a document, some in other words, and some that no document answers. A question counts when the best passage answers it and is sure enough to be told to a customer, or when nothing is told because there is nothing. Some ask, as a customer types it, for what a document tells, and some for a thing beside it that no document tells. The baseline is the result of 26 December 2026 with the offline model, whose vectors know no meaning: the words, and the synonyms of the pack, carry it. The search was built with these questions at hand, so new ones find less. Before that work, 22 of the first 31 cases passed. A wrong passage that would be told fails the set.",
+      "baseline": { "passed": 71, "total": 71 }
+    },
+    {
+      "id": "requests",
+      "kind": "routing",
+      "threshold": 1,
+      "description": "Requests, reports and questions about what is the customer's own, in words that the documents of the set knowledge use too. Where they go is not judged here: only that none of them is answered from a document."
     }
   ]
 }

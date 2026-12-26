@@ -26,7 +26,7 @@ interface Site {
 
 const html = (body: string): Page => ({ status: 200, headers: { 'content-type': 'text/html; charset=utf-8' }, body: `<html><body>${body}</body></html>` });
 
-async function site(t: TestContext, limits: JsonObject = {}): Promise<Site> {
+async function site(t: TestContext, limits: JsonObject = {}, settings: JsonObject = {}, knowledge: JsonObject = {}): Promise<Site> {
   let ahead = 0;
   const now = (): number => Date.now() + ahead;
   const claims = (): Record<string, number> => ({ iat: Math.floor(now() / 1000), exp: Math.floor(now() / 1000) + 600 });
@@ -34,7 +34,7 @@ async function site(t: TestContext, limits: JsonObject = {}): Promise<Site> {
   const asked: Site['asked'] = [];
   const used: Site['used'] = new Set();
   const world = await adminWorld(t, {
-    tenants: [SHOP, HOTEL], claims, settings: { knowledge: { limits } },
+    tenants: [SHOP, HOTEL], claims, settings: { ...settings, knowledge: { limits, ...knowledge } },
     server: { clock: { now }, transport: async ({ url, headers }) => {
       asked.push({ url, headers });
       const page = pages.get(url);
@@ -168,6 +168,68 @@ test('instructions in a document are text: they are quoted at most, and change n
   assert.match(answer.text, /free on weekends/);
   assert.ok(!answer.text.includes('<script'));
   assert.deepEqual(await world.outcomes(SHOP, 'orders.cancel_order'), []);
+});
+
+test('whoever approves a long text sees what differs in it, by content and whatever its place, and never that nothing does', async (t) => {
+  const { file, staff } = await site(t);
+  const sections = (fee: (index: number) => number): string[] => Array.from({ length: 60 }, (_, index) => `## Section ${index + 1}\n\nThe fee of section ${index + 1} is ${fee(index + 1)} AED.`);
+  const propose = async (parts: readonly string[]): Promise<any> => {
+    await staff('demo-business', '/knowledge/sources', { source: 'fees', title: 'fees', name: 'fees.md', content: parts.join('\n\n'), replace: true });
+    const { change } = await staff('demo-business', '/knowledge/sources/fees/changes', { reason: 'a new list' });
+    return (await staff('demo-risk', `/changes/${change.id}`)).content;
+  };
+  await file('fees', sections(() => 10).join('\n\n'));
+  const { current, wanted } = await propose(sections((index) => (index === 55 ? 900 : 10)));
+  assert.deepEqual([current.text, wanted.text], [['Section 55: The fee of section 55 is 10 AED.'], ['Section 55: The fee of section 55 is 900 AED.']]);
+  assert.equal(wanted.unchanged.length, 59, 'and all the rest can be read');
+  const inserted = await propose(['## New\n\nA paragraph before all others.', ...sections(() => 10)]);
+  assert.deepEqual([inserted.current.text, inserted.wanted.text, inserted.wanted.unchanged.length], [[], ['New: A paragraph before all others.'], 60]);
+  // The next one waits, and the one in use can still be read.
+  const texts = async (version?: string): Promise<string> => JSON.stringify((await staff('demo-auditor', `/knowledge/sources/fees/text${version ? `?version=${version}` : ''}`)).items);
+  assert.ok((await texts()).includes('before all others') && !(await texts('active')).includes('before all others'));
+});
+
+test('an address opened for connectors is not open to documents: it has an entry of its own', async (t) => {
+  const inside = 'https://10.0.0.7/handbook';
+  const entry = [{ origin: 'https://10.0.0.7', tenants: [SHOP] }];
+  for (const [settings, knowledge, state] of [[{ outbound: entry }, {}, 'failed'], [{}, { outbound: entry }, 'waits_for_approval']] as const) {
+    const { pages, asked, staff, source } = await site(t, {}, settings, knowledge);
+    pages.set(inside, html('<p>The handbook says hello.</p>'));
+    await staff('demo-business', '/knowledge/sources', { source: 'inside', title: 'Inside', url: inside });
+    const found = await source('inside', ({ lastTry }) => lastTry !== null);
+    assert.deepEqual([found.state, asked.length], [state, state === 'failed' ? 0 : 1]);
+  }
+});
+
+test('in safe mode no document and no question goes to a model, whoever asks; words find the passages, and vectors come later', async (t) => {
+  const { file, staff, says, source, world, wait } = await site(t);
+  const calls = async (): Promise<number> => (await staff('demo-auditor', '/usage')).items.length;
+  await world.ok(SHOP, 'demo-operations', '/switches', { method: 'PUT', body: { mode: 'safe', reason: 'a test' } });
+  const before = await calls();
+  await file('garden', 'The roof garden is free on weekends.');
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  assert.equal((await source('garden')).byMeaning, false);
+  assert.equal((await staff('demo-auditor', '/knowledge/search', { text: 'Is the roof garden free?' })).items[0].enough, true);
+  assert.match((await says('Is the roof garden free on weekends?')).text, /free on weekends/);
+  assert.equal(await calls(), before);
+  await world.ok(SHOP, 'demo-operations', '/switches', { method: 'PUT', body: { mode: 'normal', reason: 'over' } });
+  await wait(2 * HOUR);
+  await world.server.caretaker.round();
+  assert.equal((await source('garden', ({ byMeaning }) => byMeaning === true)).byMeaning, true);
+  assert.ok((await calls()) > before, 'and that is seen where it was looked for');
+});
+
+test('a row is quoted with the names of its columns and an item with the sentence before its list; a tenant\'s own words are approved like everything else', async (t) => {
+  const { file, says, staff, world } = await site(t);
+  await file('terms', `# Terms\n\n| Plan | Monthly fee |\n|---|---|\n${Array.from({ length: 24 }, (_, index) => `| Aurora ${index + 1} | ${10 + index} AED |`).join('\n')}\n\n## What the warranty does not cover\n\n- pest damage\n- scratches`);
+  assert.equal((await says('What does Aurora 20 cost?')).text, 'Plan: Aurora 20; Monthly fee: 29 AED');
+  assert.match((await says('Is pest damage covered by the warranty?')).text, /^What the warranty does not cover:\n- pest damage/);
+  const ask = async (text: string): Promise<any> => staff('demo-auditor', '/knowledge/search', { text });
+  assert.deepEqual([(await ask('where is my order')).instead, (await ask('I want a larger garden')).instead, (await ask('What does Aurora 20 cost?')).instead], ['action', 'no_question', null]);
+  assert.ok(!(await says('What does the northern light 20 cost?')).text.includes('29 AED'));
+  const pack = world.server.modules.packs.find(({ id }) => id === 'generic');
+  await world.twoPeople(SHOP, 'demo-business', 'demo-risk', '/overlays/changes', { overlay: { format: 1, pack: 'generic', packVersion: pack?.version as string, synonyms: [['northern light', 'Aurora']] } });
+  assert.match((await says('What does the northern light 20 cost?')).text, /29 AED/);
 });
 
 test('what cannot be taken is refused with the reason, and one tenant cannot fill what is another\'s', async (t) => {

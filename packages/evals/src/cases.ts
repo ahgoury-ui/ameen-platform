@@ -17,6 +17,8 @@ export interface RoutingCase extends Common {
   readonly expect?: Place;
   readonly reject?: Place;
   readonly allowNoRoute?: boolean;
+  /** A request, a report or what is the customer's own: a document must not answer it. */
+  readonly noDocument?: true;
 }
 
 export interface GroundingCase extends Common {

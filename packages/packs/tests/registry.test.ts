@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { tenantIdOf, tenantScope, type TenantScope } from '@ameen/kernel';
-import { SECTIONS, createPackRegistry, readOverlay, type ActiveOverlay, type LoadedPack } from '../src/index.js';
+import { SECTIONS, createPackRegistry, readOverlay, synonymsOf, type ActiveOverlay, type LoadedPack } from '../src/index.js';
 import { HOOKS, codeOf, loadTree, samplePack, type Tree } from './helpers.js';
 
 const shop = loadTree(samplePack());
@@ -93,6 +93,20 @@ test('the overlay of one tenant changes nothing for another', async () => {
   assert.deepEqual([own?.version, other?.version, (await packs.action(ALPHA, 'orders.list'))?.version], ['1.0.0+0123456789ab', '1.0.0', '1.0.0']);
   assert.equal(await packs.defaultBinding(ALPHA, 'orders.advise'), undefined);
   assert.ok(await packs.defaultBinding(BETA, 'orders.advise'));
+});
+
+test('words that mean the same are those of the packs and those the tenant added, for that tenant only', async () => {
+  const tree = samplePack();
+  tree['pack.json'].synonyms = [['parcel', 'package']];
+  const own = loadTree(tree);
+  const packs = registry({ 'demo-shop': ['shop'], 'demo-hotel': ['shop'] }, { 'demo-shop': active({ synonyms: [['pouch', 'gift bag']] }) }, [own]);
+  const wordsOf = synonymsOf(packs);
+  assert.deepEqual(await wordsOf(ALPHA), [['parcel', 'package'], ['pouch', 'gift bag']]);
+  assert.deepEqual(await wordsOf(BETA), [['parcel', 'package']]);
+  assert.deepEqual(own.content.manifest.synonyms, [['parcel', 'package']], 'the pack stays as it was');
+  // A tenant without packs, or whose packs cannot be served, has none, and its search goes on.
+  assert.deepEqual(await wordsOf(tenantScope('demo-bank')), []);
+  assert.deepEqual(await synonymsOf({ section: () => Promise.reject(new Error('down')) })(ALPHA), []);
 });
 
 test('an added action has no default binding: the tenant binds it', async () => {

@@ -32,6 +32,7 @@ export const knowledgeScreens: readonly Screen[] = [{
       ],
       rowActions: [
         { id: 'read', method: 'GET', path: '/knowledge/sources/:id/text', title: 'a.readText', answer: 'passages', when: there },
+        { id: 'read-used', method: 'GET', path: '/knowledge/sources/:id/text', title: 'a.readUsed', answer: 'passages', fixed: { version: 'active' }, when: ({ waits, inUse }) => waits === true && inUse === true },
         { id: 'use', method: 'POST', path: '/knowledge/sources/:id/changes', title: 'a.useSource', hint: 'h.useSource', first: TEXT, when: ({ waits }) => waits === true, fields: [REASON] },
         { id: 'refresh', method: 'POST', path: '/knowledge/sources/:id/refresh', title: 'a.refresh', hint: 'h.refresh', when: (row) => there(row) && row['address'] !== null },
         { id: 'next-file', method: 'POST', path: '/knowledge/sources', title: 'a.nextFile', hint: 'h.nextVersion', when: (row) => there(row) && row['address'] === null, fixed: REPLACE, fields: [TITLE, FILE, LANGUAGE, LABELS, UNTIL], body: withFile },

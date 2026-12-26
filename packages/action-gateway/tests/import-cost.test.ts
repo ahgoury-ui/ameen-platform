@@ -37,14 +37,26 @@ const USES: Readonly<Record<string, Use>> = {
   'every parameter of every operation': (schemas) => ({ openapi: '3.0.0', paths: Object.fromEntries(many(300, (index) => [`/x${index}`, { $ref: '#/components/item' }])), components: { schemas, item: { post: { parameters: many(40, (index) => ({ name: `q${index}`, in: 'query', schema: ref('S') })) } } } }),
 };
 
+/**
+ * What reading costs this thread, in milliseconds of a processor. The time on the clock would also
+ * count whatever else the machine does meanwhile. A crowded processor can only make it look
+ * dearer, never cheaper, so what is too much has to be too much each time.
+ */
 function timed(read: () => unknown): number {
-  const began = performance.now();
+  let least = Infinity;
+  for (let attempt = 0; attempt < 5 && least >= MOST_MS; attempt += 1) least = Math.min(least, once(read));
+  return least;
+}
+
+function once(read: () => unknown): number {
+  const began = process.threadCpuUsage();
   try {
     read();
   } catch (error) {
     assert.match(String((error as { details?: { reason?: string } }).details?.reason), /^document_/);
   }
-  return performance.now() - began;
+  const { user, system } = process.threadCpuUsage(began);
+  return (user + system) / 1000;
 }
 
 const SIZE = 1_700_000;

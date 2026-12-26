@@ -134,11 +134,13 @@ test('an answer in very many parts costs no more than in one, and one in too man
     for (const size of sizes) reader.feed(bytes.subarray(at, (at += size)));
     return { got, over: reader.isOver() };
   };
-  const began = performance.now();
+  // Of a processor, not of the clock: that would count what else the machine does.
+  const began = process.threadCpuUsage();
   const last = 15_000;
   const [first] = read([bytes.length - last, ...Array.from({ length: last }, () => 1)]).got;
   assert.equal(first?.length, text.length - 8);
-  assert.ok(performance.now() - began < 1000, `${Math.round(performance.now() - began)} ms`);
+  const { user, system } = process.threadCpuUsage(began);
+  assert.ok(user + system < 1_000_000, `${user + system} µs`);
   assert.deepEqual(read(Array.from({ length: 30_000 }, () => 1)), { got: [], over: true });
   // A line that ends in the middle of a character and of an end of line is still that line.
   const parts: string[] = [];

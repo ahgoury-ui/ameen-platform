@@ -13,6 +13,7 @@ export interface ConnectWorld extends AdminWorld {
   /** Where the systems are, such as `http://127.0.0.1:4000/systems`. */
   readonly systems: string;
   readonly changes: ReturnType<typeof createDemoSystems>['changes'];
+  readonly arrivals: ReturnType<typeof createDemoSystems>['arrivals'];
   /** Every request that reached one of the systems. */
   readonly seen: string[];
   /** One member of staff at the admin API of the tenant. */
@@ -21,7 +22,7 @@ export interface ConnectWorld extends AdminWorld {
   customer(id: string, tenant?: string): (path: string, body: unknown) => Promise<any>;
 }
 
-export async function demoSystems(t: TestContext): Promise<Pick<ConnectWorld, 'systems' | 'changes' | 'seen'>> {
+export async function demoSystems(t: TestContext): Promise<Pick<ConnectWorld, 'systems' | 'changes' | 'arrivals' | 'seen'>> {
   const systems = createDemoSystems();
   const seen: string[] = [];
   let base = '';
@@ -33,7 +34,7 @@ export async function demoSystems(t: TestContext): Promise<Pick<ConnectWorld, 's
   t.after(() => server.close());
   const address = server.address();
   base = `http://127.0.0.1:${typeof address === 'object' && address ? address.port : 0}`;
-  return { systems: `${base}/systems`, changes: systems.changes, seen };
+  return { systems: `${base}/systems`, changes: systems.changes, arrivals: systems.arrivals, seen };
 }
 
 export async function connectWorld(t: TestContext, options: Parameters<typeof adminWorld>[1] = {}): Promise<ConnectWorld> {

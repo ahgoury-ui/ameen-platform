@@ -90,7 +90,8 @@ export async function visitWizard(places) {
     const { opened } = await talkAsCustomer(customer, journey, `wizard-${name}`);
     assert.equal(opened.brand.name, 'Mira');
   }
-  const { changes } = (await send({ host: '127.0.0.1', port: site }, 'localhost', '/systems/changes')).json;
-  assert.deepEqual(changes.map((/** @type {any} */ { system, does, customer: whose }) => `${system}: ${does} for ${whose}`), ['deliveries: move DL-1001 to 2030-01-20 for cust-demo', 'points: donate 50 points for cust-demo']);
+  const { arrivals } = (await send({ host: '127.0.0.1', port: site }, 'localhost', '/systems/changes')).json;
+  // Every request for a change, also one that did nothing because its key was known: each arrived once.
+  assert.deepEqual(arrivals.map((/** @type {any} */ { system, does, customer: whose }) => `${system}: ${does} for ${whose}`), ['deliveries: move DL-1001 to 2030-01-20 for cust-demo', 'points: donate 50 points for cust-demo']);
   return 'wizard: an API and a tool server connected by two people, and one change in each by a customer';
 }

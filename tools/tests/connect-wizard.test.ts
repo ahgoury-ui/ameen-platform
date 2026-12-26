@@ -19,7 +19,9 @@ for (const kind of ['openapi', 'tools'] as const) {
     const { opened, replies } = await talkAsCustomer(world.customer('cust-1'), journey, kind);
     assert.match(opened.disclosure.text, /automated assistant.*\nWe keep this conversation for 30 days\./s);
     assert.deepEqual(opened.brand, { name: 'Mira', color: '#0b5c8a' });
-    assert.equal(world.changes().length, 1, JSON.stringify(world.changes()));
+    // Counted as they arrive: a system that knows the key does nothing twice, and would hide that it was sent twice.
+    assert.deepEqual(world.arrivals(), world.changes());
+    assert.equal(world.arrivals().length, 1, JSON.stringify(world.arrivals()));
     const [change] = world.changes();
     assert.ok(change && change.customer === 'cust-1' && change.key !== '', 'for the customer who signed in, with a key of its own');
     assert.doesNotMatch(JSON.stringify(replies), /971500000123|routeNotes|ring twice/, 'what was masked and what was left out is nowhere in the answers');

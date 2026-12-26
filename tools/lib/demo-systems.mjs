@@ -1,8 +1,9 @@
 /**
  * Two made-up systems of a small business, for the wizard that connects a tenant's own system: one
  * with a web API and an OpenAPI document that describes it, and one tool server (MCP). Both keep
- * what they have in memory, know no real person, and list every change that reached them, so that
- * anybody can see that a change that was confirmed arrived once. For demonstrations and tests.
+ * what they have in memory and know no real person. Every request for a change is counted as it
+ * arrives, before its key is looked at: the key keeps a second one from doing anything, so only the
+ * count shows whether a change that was confirmed was sent once. For demonstrations and tests.
  */
 
 /** @typedef {{ status: number, type: string, text: string, location?: string }} Reply */
@@ -61,6 +62,8 @@ async function bodyOf(request) {
 function createState() {
   /** @type {Change[]} */
   const changes = [];
+  /** Every request for a change, also one that did nothing because its key was known. @type {Change[]} */
+  const arrivals = [];
   /** What was answered to a key: the same key again changes nothing. @type {Map<string, unknown>} */
   const known = new Map();
   /** @type {Map<string, Map<string, { deliveryId: string, status: string, expectedDate: string, courierPhone: string, routeNotes: string }>>} */
@@ -71,9 +74,11 @@ function createState() {
   /** Carries a change out once for each key. @param {Omit<Change, 'at'>} change @param {() => unknown} run */
   const once = (change, run) => {
     const id = `${change.system} ${change.key}`;
+    const entry = { at: new Date().toISOString(), ...change };
+    arrivals.push(entry);
     if (change.key !== '' && known.has(id)) return known.get(id);
     const result = run();
-    changes.push({ at: new Date().toISOString(), ...change });
+    changes.push(entry);
     known.set(id, result);
     return result;
   };
@@ -107,12 +112,12 @@ function createState() {
       return { status: 'moved', expectedDate: newDate, reference: `MV-${changes.length + 1}` };
     });
   };
-  return { changes, deliveriesOf, call, move };
+  return { changes, arrivals, deliveriesOf, call, move };
 }
 
 /** The systems, below `/systems/`. A path that is none of theirs has no answer. */
 export function createDemoSystems() {
-  const { changes, deliveriesOf, call, move } = createState();
+  const { changes, arrivals, deliveriesOf, call, move } = createState();
   /** @param {any} message @returns {Reply} */
   const speak = ({ id, method, params = {} }) => {
     if (id === undefined) return { status: 202, type: 'application/json', text: '' };
@@ -125,15 +130,17 @@ export function createDemoSystems() {
   };
 
   return Object.freeze({
-    /** Every change that reached one of the systems. */
+    /** Every change one of the systems carried out. */
     changes: () => [...changes],
+    /** Every request for a change that reached one of them. */
+    arrivals: () => [...arrivals],
     /** @param {import('node:http').IncomingMessage} request @param {string} base where the systems are, such as `http://localhost:8090` @returns {Promise<Reply | undefined>} */
     async answer(request, base) {
       const { pathname } = new URL(request.url ?? '/', base);
       const [root, system, ...rest] = pathname.slice(1).split('/').map(decodeURIComponent);
       const at = request.method;
       if (root !== 'systems') return undefined;
-      if (at === 'GET' && system === 'changes') return json(200, { changes });
+      if (at === 'GET' && system === 'changes') return json(200, { changes, arrivals });
       if (system === 'points') return at === 'POST' ? speak(await bodyOf(request)) : { status: at === 'DELETE' ? 200 : 405, type: 'application/json', text: '' };
       if (system !== 'deliveries') return json(404, {});
       const [what = '', customer = '', list, delivery = '', verb] = rest;

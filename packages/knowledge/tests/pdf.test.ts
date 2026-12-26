@@ -74,7 +74,7 @@ test('a table and a paragraph go on over the end of a page, and each passage kno
     grid([['Card', 'Fee'], ['Green', '40']], 760) + line(60, 650, 'The end of it.'),
   ]);
   assert.deepEqual(blocks.map(({ text, place }) => [text, place?.number, place?.to]), [['Cards', 1, undefined], ['A card that was sold in one of our branches is valid for one year, and it is not refunded after that year.', 1, 2], ['Card: Blue; Fee: 25', 2, undefined], ['Card: Green; Fee: 40', 3, undefined], ['The end of it.', 3, undefined]]);
-  assert.deepEqual(passagesOf(blocks, 99).map(({ place }) => place), [{ kind: 'page', number: 1, to: 3 }, { kind: 'page', number: 3 }].slice(0, passagesOf(blocks, 99).length));
+  assert.deepEqual(passagesOf(blocks, 99).map(({ place }) => place), [{ kind: 'page', number: 1, to: 3 }]);
 });
 
 test('what stands on every page is said once, and the number of a page is not said', async () => {
@@ -153,6 +153,13 @@ test('a locked file is refused as locked, and a damaged one as damaged', async (
   const whole = pdf([line(60, 700, 'x')]);
   await assert.rejects(async () => extractFile(new TextEncoder().encode('%PDF-1.7\nnothing'), 'pdf', 1000), reasonIs('malformed'));
   await assert.rejects(async () => extractFile(whole.slice(0, 200), 'pdf', 1000), reasonIs('malformed'));
+});
+
+test('a page of which a part cannot be read is refused, and never given without it', async () => {
+  const huge = { objects: ['<< /Type /XObject /Subtype /Image /Width 60000 /Height 60000 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Length 3 >>\nstream\nabc\nendstream'], resources: '/XObject << /Im 10 0 R >>' };
+  // What the library gives in pieces is given before it comes to the fault.
+  const much = line(60, 700, 'Entry is free.').repeat(900);
+  for (const content of [`${line(60, 700, 'Entry is free.')} /Im Do`, `${much} /Im Do ${line(60, 600, 'Except on Sundays.')}`, `${much} /Nothere Do ${line(60, 600, 'Except on Sundays.')}`]) await assert.rejects(async () => read([line(60, 700, 'First.'), content], huge), reasonIs('malformed'));
 });
 
 test('a file whose parts lead round in circles ends', { timeout: 30_000 }, async () => {

@@ -1,5 +1,6 @@
 /** Goes over what a page of a PDF draws, in its order, and tells each letter that is seen, where it stands, and how large it is. */
 import type { OPS } from 'pdfjs-dist';
+import { refused } from '../../reading/refused.js';
 import { TINY, sight } from '../packed/seen.js';
 import { Ground, around, at, common, times, type Box, type Colour, type Matrix } from './paint.js';
 import { figuresOf } from './path.js';
@@ -90,6 +91,8 @@ interface Written {
 }
 const MOST_LETTERS = 300_000;
 const MOST_RULES = 20_000;
+/** States within each other. Programs that write PDF use a few dozen. */
+const MOST_SAVED = 10_000;
 const [UNSEEN, TO_CLIP] = [3, 7];
 const NAMES: Readonly<Record<string, string>> = { zero: '0', one: '1', two: '2', three: '3', four: '4', five: '5', six: '6', seven: '7', eight: '8', nine: '9' };
 const numberIn = (value: unknown, usual = 0): number => (typeof value === 'number' && Number.isFinite(value) ? value : usual);
@@ -148,6 +151,7 @@ export class Drawing {
   }
 
   #save(): void {
+    if (this.#saved.length >= MOST_SAVED) throw refused('too_deep');
     this.#saved.push({ ...this.#state });
   }
 

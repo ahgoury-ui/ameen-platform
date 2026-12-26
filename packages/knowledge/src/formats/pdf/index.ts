@@ -53,7 +53,7 @@ async function sheetOf(library: Library, document: PDFDocumentProxy, page: PDFPa
   const [main, ...others] = [...byAngle].sort((a, b) => b[1].length - a[1].length);
   const rows = main ? toRows(main[1], ...(main[0] === 0 ? [shown.rules, shown.dots] as const : [[], []] as const)) : [];
   // A page without a letter is a picture as a whole.
-  into.pictures += Math.max(shown.pictures, rows.length === 0 && shown.hidden === 0 && steps.fnArray.length > 0 ? 1 : 0);
+  into.pictures += Math.max(shown.pictures, rows.length === 0 && shown.hidden === 0 ? 1 : 0);
   await countBeside(page, into);
   return { sheet: { rows, rules: main?.[0] === 0 ? shown.rules : [], turned: others.map(([, letters]) => toRows(letters, [])) }, letters: shown.letters.length };
 }
@@ -91,7 +91,7 @@ function withoutFrames(sheets: readonly Sheet[]): void {
 }
 
 export async function readPdf(bytes: Uint8Array, into: Collector): Promise<void> {
-  const { document, library } = await openPdf(bytes, into);
+  const { document, library, wire } = await openPdf(bytes, into);
   const sheets: Sheet[] = [];
   let all = 0;
   for (let number = 1; number <= document.numPages; number += 1) {
@@ -99,6 +99,8 @@ export async function readPdf(bytes: Uint8Array, into: Collector): Promise<void>
       const page = await document.getPage(number);
       const read = await sheetOf(library, document, page, into);
       page.cleanup();
+      // A page that is not whole is worse than none.
+      if (wire.faults > 0) throw refused('malformed');
       return read;
     });
     all += letters;

@@ -1,5 +1,6 @@
 /** Reads what is on one slide: its shapes in their order, with what of them nobody would see. */
 import type { Collector } from '../../extract/blocks.js';
+import { refused } from '../../reading/refused.js';
 import { isOn, unshaped } from '../packed/package.js';
 import { Grid, TINY, isColour, sight, spanOf, type Attributes, type Handler } from '../packed/seen.js';
 
@@ -39,6 +40,8 @@ interface Group {
   inner: number[];
 }
 
+/** On one slide. Each is held against all that lie over it. */
+const MOST_SHAPES = 5000;
 const THEME: Readonly<Record<string, string>> = { bg1: 'FFFFFF', lt1: 'FFFFFF' };
 const SHAPES = new Set(['p:sp', 'p:pic', 'p:graphicFrame', 'p:cxnSp']);
 const boxOf = ([x = 0, y = 0, width = 0, height = 0]: readonly number[]): Box => ({ left: x, top: y, right: x + width, bottom: y + height });
@@ -90,6 +93,7 @@ export class Slide implements Handler {
     else if (name === 'a:xfrm' || name === 'p:xfrm') this.#placed();
     else if (SHAPES.has(name)) {
       if (this.#shape) this.#shapes.push(this.#shape);
+      if (this.#shapes.length > MOST_SHAPES) throw refused('too_large');
       this.#shape = undefined;
     } else if (name === 'a:p') this.#line = undefined;
     else if (name === 'a:tc') this.#endCell();
@@ -193,12 +197,12 @@ export class Slide implements Handler {
   }
 
   /** Whether a shape is seen where it stands, with what lies over it. */
-  #isSeen(shape: Shape, above: readonly Shape[]): boolean {
+  #isSeen(shape: Shape, index: number): boolean {
     const { box, hidden } = shape;
     if (hidden) return false;
     if (box && (box.right <= this.size.left || box.bottom <= this.size.top || box.left >= this.size.right || box.top >= this.size.bottom)) return false;
     // A shape that takes its place from the layout is somewhere on the slide.
-    const over = above.filter((one) => !one.hidden && one.box && covers(one.box, box ?? this.size));
+    const over = this.#shapes.filter((one, at) => at > index && !one.hidden && one.box && covers(one.box, box ?? this.size));
     if (over.some(({ fill, picture }) => fill !== undefined && !picture)) return false;
     // A picture may let through what is behind it.
     if (over.length > 0 && over.some(({ picture }) => picture)) this.into.unreadStyles += 1;
@@ -206,9 +210,8 @@ export class Slide implements Handler {
   }
 
   write(): void {
-    const shapes = this.#shapes.map((shape, index) => ({ shape, above: this.#shapes.slice(index + 1) }));
-    const said = shapes.filter(({ shape }) => shape.table || shape.lines.some(({ text }) => text.trim() !== '')).filter(({ shape, above }) => {
-      const seen = this.#isSeen(shape, above);
+    const said = this.#shapes.map((shape, index) => ({ shape, index })).filter(({ shape }) => shape.table || shape.lines.some(({ text }) => text.trim() !== '')).filter(({ shape, index }) => {
+      const seen = this.#isSeen(shape, index);
       if (!seen) this.into.hiddenParts += 1;
       return seen;
     }).map(({ shape }) => shape).filter(({ kind }) => kind !== 'sldNum');

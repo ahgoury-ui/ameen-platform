@@ -6,6 +6,8 @@ import type { PDFDocumentProxy } from 'pdfjs-dist';
 import type { Collector } from '../../extract/blocks.js';
 import { Refused, refused } from '../../reading/refused.js';
 
+import { Wire } from './wire.js';
+
 export type Library = typeof import('pdfjs-dist');
 /** More than a page of A4 scanned at 600 dots an inch. */
 const MOST_DOTS = 40_000_000;
@@ -33,14 +35,19 @@ export async function guarded<T>(work: () => Promise<T>): Promise<T> {
   }
 }
 
-export async function openPdf(bytes: Uint8Array, into: Collector): Promise<{ readonly document: PDFDocumentProxy; readonly library: Library }> {
+export async function openPdf(bytes: Uint8Array, into: Collector): Promise<{ readonly document: PDFDocumentProxy; readonly library: Library; readonly wire: Wire }> {
   const library = await import('pdfjs-dist/legacy/build/pdf.mjs') as unknown as Library;
+  const { WorkerMessageHandler } = await import('pdfjs-dist/legacy/build/pdf.worker.mjs' as string) as { readonly WorkerMessageHandler: { initializeFromPort(port: unknown): void } };
+  const wire = new Wire();
+  const worker = new library.PDFWorker({ port: wire as never, verbosity: 0 });
+  WorkerMessageHandler.initializeFromPort(wire);
   const document = await guarded(async () => library.getDocument({
+    worker,
     data: withoutPictures(bytes), verbosity: 0, stopAtErrors: true, maxImageSize: MOST_DOTS, isEvalSupported: false, enableXfa: false, useWasm: false, useWorkerFetch: false, useSystemFonts: false, disableFontFace: true, fontExtraProperties: true, isOffscreenCanvasSupported: false, isImageDecoderSupported: false, disableAutoFetch: true, disableStream: true, disableRange: true,
   } as Parameters<Library['getDocument']>[0]).promise);
   if (document.numPages > MOST_PAGES) throw refused('too_large');
   // Files within the file are what they are in every other format: there, and never opened.
   const files: unknown = await document.getAttachments().catch(() => undefined);
   into.hiddenParts += files instanceof Map ? files.size : typeof files === 'object' && files !== null ? Object.keys(files).length : 0;
-  return { document, library };
+  return { document, library, wire };
 }

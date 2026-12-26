@@ -1,6 +1,6 @@
 # Knowledge
 
-A tenant gives the assistant documents to answer from, and answers written by people. It is done in the console under **Knowledge**. Decisions [0073](../decisions/0073-sources-and-their-versions.md) to [0080](../decisions/0080-web-addresses-are-off.md).
+A tenant gives the assistant documents to answer from, and answers written by people. It is done in the console under **Knowledge**. Decisions [0073](../decisions/0073-sources-and-their-versions.md) to [0084](../decisions/0084-page-sheet-and-slide.md).
 
 ## Try it with the demo
 
@@ -12,7 +12,7 @@ Each demo tenant has a few invented documents in English and Arabic.
 
 1. Open `http://localhost:8090/demo-shop` and ask "How long are gift cards valid?". The answer names its source. "Do you wrap gifts?" is an approved answer, given word for word.
 2. Ask "When do members see the winter collection?". Nothing is found. Sign in as the customer, who is a member, and ask again.
-3. Open `http://demo-shop.localhost:8080/admin`, sign in as `demo-business` and open **Knowledge**. **Add a file** with a sentence of your own. **Read the text**, then **Ask to use it in answers**. The assistant does not know it yet.
+3. Open `http://demo-shop.localhost:8080/admin`, sign in as `demo-business` and open **Knowledge**. **Add a file** with a sentence of your own: text, or a PDF, Word, Excel or PowerPoint file. **Read the text**, then **Ask to use it in answers**. The assistant does not know it yet.
 4. Sign in as `demo-risk`, open **Approvals**, look and approve. Back as `demo-business`, carry it out there. Ask the assistant again.
 5. **Withdraw** it. It is gone with the next question.
 
@@ -37,7 +37,7 @@ Where customers have other words for something, add them as `synonyms` in the ov
 
 | | |
 |---|---|
-| Files | text, Markdown, HTML, JSON, CSV in UTF-8. PDF and Word are refused: save them as text first |
+| Files | PDF, Word (`.docx`), Excel (`.xlsx`), PowerPoint (`.pptx`), up to 4 MB; text, Markdown, HTML, JSON, CSV in UTF-8. See below |
 | Pages | only where the operator switched them on, see below. One address that begins with `https://` and is open to everybody. A private address needs an entry of the operator under `knowledge.outbound`. No link is followed, and no redirect: give the address it leads to |
 | Only for | labels of callers. Empty: everybody |
 | Not after | a date from which it is not used |
@@ -49,7 +49,7 @@ Where customers have other words for something, add them as `synonyms` in the ov
 { "knowledge": { "addresses": true } }
 ```
 
-A page is read in the same process that answers customers, and whoever owns the page decides what is in it. Its size, the time of reading and the work are limited, and nothing of it is used before a person approved it; still, switch it on only where tenants name pages you trust. Switched off again, what came from a page stays in use, is not read again, and its next version is a file.
+A page is read in a process apart from the one that answers customers, like every document, so it cannot hold that one up. Whoever owns the page decides what is in it, though, and nothing of it is used before a person approved it: switch it on where tenants name pages you trust. Switched off again, what came from a page stays in use, is not read again, and its next version is a file.
 
 Nothing is used before a second person approved its text. Withdrawing needs one person and works at once, also for the approved answers that rest on the source.
 
@@ -60,6 +60,43 @@ While a next version waits, the console shows both: the text in use and the one 
 When a page changed, its new text waits for a second person like the first one, whatever the change is, and answers stay with the text in use until then. When it is the same, only the date it was last known to be right moves on.
 
 Read the whole text before you approve it, above all of a page of somebody else. The change shows all of it in pages, what is new or changed first. Hidden text is left out where it can be seen to be hidden, and the console says so. It also says when the page has styles that could not be read, as most pages have: then compare the text with the page, because text that a visitor does not see may be among it. Do not add documents about persons: everything here may be told to customers.
+
+## Files
+
+A file is known by its content as well as by its name; where they disagree it is refused. The answer to a customer, the search and the approver are told the **page** of a PDF, the **sheet** of an Excel file and the **slide** of a PowerPoint file. A Word file has no fixed pages, so its headings say where a text stands. Give a file headings, titles of slides and names of sheets that say what they are about.
+
+What a person sees in the file is read, and nothing else. The console says how many parts were left out or not read:
+
+| | |
+|---|---|
+| Left out and counted as hidden | hidden, deleted, tiny and white text, text off the page or painted over; comments, notes of the speaker; hidden slides, sheets, rows and columns; macros and files within the file |
+| Counted as doubtful, and read | what may be hidden, such as white text on a ground that comes from a theme: compare it with the file |
+| Counted as not read | pictures, charts, formulas, scanned pages, fields that were filled in: give what is written in them as text |
+
+Numbers of an Excel file are written as the sheet shows them, dates always year first (`2026-03-04`). Nothing is calculated: a file whose formulas have no saved results is refused until it was saved in Excel once. A table is best with one row of names above it and no empty rows in it.
+
+The text of a PDF is put together from the places of its letters. Look at tables and columns before you approve them. If you have the document it was made from, give that one.
+
+| Refused | What to do |
+|---|---|
+| `doc`, `xls`, `ppt`, OpenDocument, RTF | save it as `docx`, `xlsx`, `pptx` or PDF |
+| files with macros (`docm`, `xlsm`, `pptm`) | save it without them |
+| a locked file | save it without a password |
+| a damaged one, or one of which a part cannot be read | open it where it was made and save it again |
+| a scan without text | give the text. Reading pictures comes later |
+| e-mail | it is about persons. Put what customers may be told into a document of its own |
+
+With the API, `POST /knowledge/sources` takes such a file as `data`, in Base64, in place of `content`.
+
+### How files are read
+
+Every document, a page and a text as well, is read in a process of its own that ends after it. It has no access to files, to other programs, to settings or keys, and is not told whose document it reads. When a document takes too long, needs too much memory or brings its reader down, only that process ends, and the staff are told. Two are read at once on a node and tenants take turns. The operator may change that:
+
+```json
+{ "knowledge": { "reading": { "atOnce": 2, "timeoutMs": 30000, "memoryMb": 512 } } }
+```
+
+Each document that is read takes up to `memoryMb` beside the server: leave room for `atOnce` of them. What this does not do: Node 24 cannot take the network away from a process. The reader closes it for itself, which holds for everything it is made of; to close it for whatever else might run there, run the server where it can reach only what it needs. Do not let the system write core dumps of it. Decision [0081](../decisions/0081-documents-are-read-in-a-process-of-their-own.md) says the rest.
 
 ## Approved answers
 
@@ -89,7 +126,7 @@ The offline model knows no meaning. `npm run evals` says what it reaches for eac
 
 ## Limits
 
-For one tenant 200 sources, 1,000,000 characters in them, 500 approved answers with 300,000 characters and 32 different sets of labels; 2 MB for a page and 300,000 characters for a source; 1,000,000 characters of the style sheets in one page, of which more is counted as not read, and 200 columns in a table. The operator may set `limits` to other figures; a bundle that would be too large is refused at the export.
+For one tenant 200 sources, 1,000,000 characters in them, 500 approved answers with 300,000 characters and 32 different sets of labels; 2 MB for a page, 4 MB for a file and 300,000 characters for a source; 1,000,000 characters of the style sheets in one page, of which more is counted as not read, and 200 columns in a table. The operator may set `limits` to other figures; a bundle that would be too large is refused at the export.
 
 ## Leaving
 

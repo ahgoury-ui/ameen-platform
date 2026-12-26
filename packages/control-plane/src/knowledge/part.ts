@@ -19,7 +19,7 @@ function sourceShown(source: JsonObject, other: JsonObject | undefined): JsonObj
   const { id: _id, passages, hiddenParts, unreadStyles, pictures, ...rest } = source;
   const passagesOf = (one: JsonValue | undefined): Parameters<typeof apart>[0] => listOf(one ?? []) as unknown as Parameters<typeof apart>[0];
   const { only, both } = apart(passagesOf(passages), passagesOf(other?.['passages']));
-  return asJson({ ...rest, hiddenPartsLeftOut: hiddenParts, hiddenTextMayBeAmongIt: unreadStyles, ...(pictures === undefined ? {} : { picturesNotRead: pictures }), text: only, unchanged: both }) as JsonObject;
+  return asJson({ ...rest, hiddenPartsLeftOut: hiddenParts, placesInDoubt: unreadStyles, ...(pictures === undefined ? {} : { picturesNotRead: pictures }), text: only, unchanged: both }) as JsonObject;
 }
 
 /** Both sides by name, and of what is the same on both the names alone: whoever decides reads all text that comes and all that goes, and is not shown text as new because something was put before it. */

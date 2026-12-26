@@ -9,7 +9,7 @@ import { ActionForm } from '../src/ui/ActionDialog.js';
 import { BlockBody } from '../src/ui/BlockView.js';
 import { Answer } from '../src/ui/Answer.js';
 import { Differences } from '../src/ui/ChangeView.js';
-import { documentOf } from '../src/ui/FieldInput.js';
+import { documentOf, troubleWith } from '../src/ui/FieldInput.js';
 import { show, tagsOf, unreadable } from './helpers.js';
 
 const nothing = (): void => undefined;
@@ -27,7 +27,7 @@ test('whoever asks for a text to be used has all of it before their eyes, each p
   assert.ok(html.includes('&lt;img src=x'));
   assert.equal(tagsOf(html, 'img', 'a', 'pre').length, 0);
   assert.deepEqual(unreadable(html), []);
-  assert.match(show(<Answer action={actionAt('sources', 'read')} answer={TEXT} />), /not used yet.*holds text that a reader does not see/s);
+  assert.match(show(<Answer action={actionAt('sources', 'read')} answer={TEXT} />).replaceAll('<!-- -->', ''), /not used yet.*Left out: text that a reader does not see.*Places: 2/s);
   assert.doesNotMatch(show(<Answer action={actionAt('sources', 'read')} answer={TEXT} />), /pictures, drawings/);
 });
 
@@ -37,6 +37,17 @@ test('whoever approves is told on which page, sheet or slide a passage stands, a
   assert.deepEqual([...(html as string).matchAll(/<p class="small">(.*?)<\/p>/g)].map(([, said = '']) => said.replaceAll('<!-- -->', '')), ['Page 3–4', 'Sheet 2: <bdi>&lt;b&gt;Fees&lt;/b&gt;</bdi>', 'Slide 5']);
   assert.match(html as string, /pictures, drawings or pages without text/);
   assert.match((arabic as string).replaceAll('<!-- -->', ''), /صفحة [3٣]–[4٤]/);
+});
+
+test('what is in doubt is said with how often, and does not speak of styles', () => {
+  const html = show(<Answer action={actionAt('sources', 'read')} answer={{ ...TEXT, hiddenParts: 0, unreadStyles: 7 }} />).replaceAll('<!-- -->', '');
+  assert.match(html, /In doubt: the look or the layout[^<]* Places: 7</);
+  assert.doesNotMatch(html, /Left out|styles/);
+});
+
+test('a file that is not taken is told what to do about it', () => {
+  const said = (name: string, size = 10) => troubleWith({ name, size });
+  assert.deepEqual([said('old.doc'), said('Fees.XLSM'), said('fees.xls'), said('a.odt'), said('scan.jpg'), said('big.pdf', 4 * 1024 * 1024 + 1), said('none.pdf', 0), said('ok.docx'), said('ok.md', 5_000_000)], ['e.fileOther', 'e.fileMacros', 'e.fileOther', 'e.fileOther', 'e.filePicture', 'e.fileLarge', 'e.fileEmpty', undefined, undefined]);
 });
 
 test('a PDF or an Office file goes as its bytes, everything else as its text, and what is neither does not go', async () => {

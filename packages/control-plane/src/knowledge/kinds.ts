@@ -101,7 +101,7 @@ export async function sourceContent(deps: ControlPlaneDeps, scope: TenantScope, 
   return {
     current: active ? { terms: active.terms, text: goes.only, unchanged: goes.both } : null,
     // All of it, whatever its length: a person approves what they could read. Where the text is gone, that is said, and the change can no longer be carried out.
-    wanted: { terms, ...(hiddenParts > 0 ? { hiddenPartsLeftOut: hiddenParts } : {}), ...(unreadStyles > 0 ? { hiddenTextMayBeAmongIt: unreadStyles } : {}), ...(pictures > 0 ? { picturesNotRead: pictures } : {}), ...(next ? { text: comes.only, unchanged: comes.both } : { textGone: true }) },
+    wanted: { terms, ...(hiddenParts > 0 ? { hiddenPartsLeftOut: hiddenParts } : {}), ...(unreadStyles > 0 ? { placesInDoubt: unreadStyles } : {}), ...(pictures > 0 ? { picturesNotRead: pictures } : {}), ...(next ? { text: comes.only, unchanged: comes.both } : { textGone: true }) },
   };
 }
 

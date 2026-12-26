@@ -37,6 +37,13 @@ function Place({ item }: { readonly item: Row }): ReactNode {
   return <p className="small">{texts[label]} {shown(number)}{typeof to === 'number' && <>–{shown(to)}</>}{name !== undefined && <>: <bdi>{name}</bdi></>}</p>;
 }
 
+/** What of the document was left out or is in doubt, and how often. */
+function Note({ said, times }: { readonly said: string; readonly times: Json | undefined }): ReactNode {
+  const { texts, locale } = useAround();
+  if (typeof times !== 'number' || times <= 0) return null;
+  return <p className="note">{said} {texts['l.howOften']}: {new Intl.NumberFormat(locale).format(times)}</p>;
+}
+
 export function Passages({ answer }: { readonly answer: Json }): ReactNode {
   const { texts } = useAround();
   const items = (at(answer, 'items') ?? []) as readonly Row[];
@@ -45,9 +52,9 @@ export function Passages({ answer }: { readonly answer: Json }): ReactNode {
   return (
     <div>
       {typeof inUse === 'boolean' && items.length > 0 && <p><strong>{texts[inUse ? 'u.textInUse' : 'u.textWaits']}</strong></p>}
-      {typeof hidden === 'number' && hidden > 0 && <p className="note">{texts['u.hiddenLeftOut']}</p>}
-      {typeof unread === 'number' && unread > 0 && <p className="note">{texts['u.hiddenMaybe']}</p>}
-      {typeof pictures === 'number' && pictures > 0 && <p className="note">{texts['u.pictures']}</p>}
+      <Note said={texts['u.hiddenLeftOut']} times={hidden} />
+      <Note said={texts['u.inDoubt']} times={unread} />
+      <Note said={texts['u.pictures']} times={pictures} />
       {approved !== undefined && <><p><strong>{texts['u.approvedGiven']}</strong> (<code dir="ltr">{textAt(answer, 'approved.answer')}</code>)</p><p dir="auto">{approved}</p></>}
       {instead === 'action' && <p className="note">{texts['u.insteadAction']} <code dir="ltr">{action}</code></p>}
       {instead === 'no_question' && <p className="note">{texts['u.insteadNoQuestion']}</p>}

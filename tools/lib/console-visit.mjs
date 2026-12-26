@@ -89,7 +89,7 @@ export async function visitKnowledge(places) {
   await risk(`/changes/${change.id}/decision`, { approve: true });
   await business(`/changes/${change.id}/apply`, {});
   const answered = await asks();
-  assert.deepEqual([answered.text, answered.citations[0]?.title], ['The terrace is heated in winter.', 'Terrace']);
+  assert.deepEqual([answered.text, answered.citations[0]?.title], ['This is what the document “Terrace” says:\nThe terrace is heated in winter.\nIf this does not answer your question, a member of staff can help you.', 'Terrace']);
   await business('/knowledge/sources/terrace/withdraw', { reason: 'the heater broke' });
   assert.equal((await asks()).text, before.text);
   return 'knowledge: a document approved by a second person, cited to a customer, and withdrawn';

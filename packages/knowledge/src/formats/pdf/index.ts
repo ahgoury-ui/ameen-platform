@@ -7,7 +7,7 @@ import type { Collector } from '../../extract/blocks.js';
 import { refused } from '../../reading/refused.js';
 import { ONLY_PAGE } from '../packed/seen.js';
 import { partsOf, type Part } from './layout.js';
-import { toRows, type Row } from './lines.js';
+import { arabicOnly, toRows, type Row } from './lines.js';
 import { guarded, openPdf, type Library } from './open.js';
 import type { Matrix } from './paint.js';
 import { Drawing, type Font, type Letter, type Rule } from './shown.js';
@@ -51,7 +51,7 @@ async function sheetOf(library: Library, document: PDFDocumentProxy, page: PDFPa
     else byAngle.set(letter.turned, [letter]);
   }
   const [main, ...others] = [...byAngle].sort((a, b) => b[1].length - a[1].length);
-  const rows = main ? toRows(main[1], main[0] === 0 ? shown.rules : []) : [];
+  const rows = main ? toRows(main[1], ...(main[0] === 0 ? [shown.rules, shown.dots] as const : [[], []] as const)) : [];
   // A page without a letter is a picture as a whole.
   into.pictures += Math.max(shown.pictures, rows.length === 0 && shown.hidden === 0 && steps.fnArray.length > 0 ? 1 : 0);
   await countBeside(page, into);
@@ -106,6 +106,6 @@ export async function readPdf(bytes: Uint8Array, into: Collector): Promise<void>
     sheets.push(sheet);
   }
   withoutFrames(sheets);
-  const pages = sheets.map(({ rows, rules, turned }): Part[] => [...partsOf(rows, rules), ...turned.flatMap((others) => partsOf(others, []))]);
+  const pages = sheets.map(({ rows, rules, turned }): Part[] => [...partsOf(arabicOnly(rows), rules), ...turned.flatMap((others) => partsOf(arabicOnly(others), []))]);
   new PdfWriter(into, pages).write();
 }

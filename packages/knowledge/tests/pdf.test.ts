@@ -42,6 +42,16 @@ test('columns of a text are read one after the other, from the right where the t
   assert.deepEqual(await linesOf([column(280, second) + column(550, first)]), [first.join(' '), second.join(' ')]);
 });
 
+test('columns whose lines are not level, points that are drawn, and letters of Persian within Arabic', async () => {
+  const left = ['The first column says that cards', 'are sold in every branch of the', 'shop and that they never end.'];
+  const right = ['The second column says that no', 'card is refunded once it was in', 'use, not even for a day at all.'];
+  assert.deepEqual(await linesOf([line(60, 750, 'A line above both of them that goes over the whole width of this page here.') + lines(50, 700, left) + lines(320, 695, right)]), ['A line above both of them that goes over the whole width of this page here.', left.join(' '), right.join(' ')]);
+  const dot = (x: number, y: number): string => `${x} ${y} m ${x + 2} ${y + 3} ${x + 3} ${y + 3} ${x + 4} ${y} c ${x + 3} ${y - 1} ${x + 2} ${y - 1} ${x} ${y} c f\n`;
+  const { blocks } = await read([dot(50, 702) + line(60, 700, 'used') + dot(50, 682) + line(60, 680, 'torn') + dot(545, 642) + arabic(540, 640, 'بطاقة')]);
+  assert.deepEqual(blocks.map(({ text, line: of }) => [text, of?.kind]), [['used', 'item'], ['torn', 'item'], ['بطاقة', 'item']]);
+  assert.deepEqual(await linesOf([arabic(540, 700, 'يهتم به', 11, false)], {}, new Map([['ي', 'ی'], ['ه', 'ھ']])), ['يهتم به']);
+});
+
 const grid = (rows: readonly (readonly string[])[], y = 700, xs = [60, 200, 330]): string => rows.map((cells, row) => cells.map((text, column) => (text === '' ? '' : line(xs[column] as number, y - 20 * row, text))).join('')).join('');
 
 test('a table says the names of its columns with each row, with lines drawn and without, and from the right', async () => {

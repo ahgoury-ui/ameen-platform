@@ -17,6 +17,11 @@ test('a page gives its headings and the text a visitor sees', async () => {
   assert.deepEqual(blocks.map(({ level, text }) => [level, text]), [[1, 'Hours'], [undefined, 'We open at 9:00.'], [undefined, 'We close at 17:00.'], [undefined, 'Friday: closed'], [undefined, 'Saturday: 10–14'], [undefined, 'Day: Monday; Until: 18:00']]);
 });
 
+test('a sentence belongs to the list after it and not to the table after that list', async () => {
+  const { blocks } = await read('<p>We do not cover:</p><ul><li>water</li></ul><table><tr><th>Card<th>Fee<tr><td>Blue<td>25</table>', 'html');
+  assert.deepEqual(blocks.map(({ line }) => line?.lead), [undefined, 'We do not cover:', '']);
+});
+
 const HIDDEN = {
   'a comment': '<!-- SECRET -->', 'a script': '<script>SECRET</script>', 'a script with an odd end': '<script>var a="</scr"+"ipt>"; SECRET</script >', 'a style': '<style>p{content:"SECRET"}</style>', 'a template': '<template><p>SECRET</p></template>',
   'a hidden element': '<div hidden><p>SECRET</p></div>', 'a hidden element in capitals': '<DIV HIDDEN="">SECRET</DIV>', 'an element for no reader': '<span aria-hidden="true">SECRET</span>',

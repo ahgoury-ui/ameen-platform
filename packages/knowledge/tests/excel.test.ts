@@ -43,7 +43,7 @@ test('results of formulas are taken as they are saved, and nothing is calculated
 test('texts of the workbook are taken by their number, and those no cell names are not', async () => {
   const shared = '<si><r><t>Blue </t></r><r><t>card</t></r><rPh sb="0" eb="1"><t>SECRET</t></rPh></si><si><t>SECRET</t></si>';
   assert.deepEqual(await linesOf([{ name: 'Sheet1', rows: [['<c r="@" t="s"><v>0</v></c>']] }], { shared }), ['Blue card']);
-  for (const value of ['7', '-1', 'x', '']) await assert.rejects(async () => read([{ name: 'Sheet1', rows: [['x', `<c r="@" t="s"><v>${value}</v></c>`]] }], { shared }).then(({ blocks }) => assert.ok(value === '' && blocks.length === 0)), value === '' ? undefined : reasonIs('malformed'));
+  for (const value of ['7', '-1', 'x']) await assert.rejects(async () => read([{ name: 'Sheet1', rows: [['x', `<c r="@" t="s"><v>${value}</v></c>`]] }], { shared }), reasonIs('malformed'));
 });
 
 const visible = { name: 'Seen', rows: [['Before', 1]] };

@@ -35,6 +35,11 @@ const widen = (a: Span, b: Span): Span => ({ from: Math.min(a.from, b.from), to:
 
 /** Puts a row to the columns above it. `undefined`: one of its pieces goes over two of them. */
 function fitted(columns: readonly Span[], { pieces }: Row): Span[] | undefined {
+  // As many pieces as there are columns: each is of its own, also where a short name stands in the middle and nothing below it is under it.
+  if (pieces.length === columns.length) {
+    const each = columns.map((column, index) => widen(column, pieces[index] as Piece));
+    if (!each.some((column, index) => index > 0 && overlaps(column, each[index - 1] as Span))) return each;
+  }
   const next = [...columns];
   for (const piece of pieces) {
     const over = next.flatMap((column, index) => (overlaps(column, piece) ? [index] : []));
@@ -52,15 +57,39 @@ function bandsOf(rows: readonly Row[]): Band[] {
   for (const [index, row] of rows.entries()) {
     const [last, above] = [bands.at(-1), rows[index - 1]];
     const wide = above ? row.down - above.down : 0;
+    // Too near to stand below the row above it: the lines of two columns that are not level.
+    const [one, other] = [row.pieces[0] as Piece, above?.pieces[0]];
+    if (last && last.columns.length === 1 && above && other && row.pieces.length === 1 && wide < 0.95 * row.size && !overlaps(one, other)) {
+      last.rows.pop();
+      if (last.rows.length === 0) bands.pop();
+      bands.push({ rows: [above, row], columns: [one, other].map(({ from, to }) => ({ from, to })).sort((a, b) => a.from - b.from) });
+      continue;
+    }
     const columns = last && last.columns.length > 1 ? fitted(last.columns, row) : undefined;
     // A row over several columns, or far below, is not of the table above it.
     if (last && columns && !(columns.length > last.columns.length && row.pieces.length === 1) && wide < 4 * row.size) {
       last.rows.push(row);
       last.columns = columns;
-    } else if (last && last.columns.length === 1 && row.pieces.length === 1) last.rows.push(row);
+    } else if (last && last.columns.length === 1 && row.pieces.length === 1) {
+      last.rows.push(row);
+      last.columns = [widen(last.columns[0] as Span, row.pieces[0] as Piece)];
+    }
     else bands.push({ rows: [row], columns: row.pieces.map(({ from, to }) => ({ from, to })) });
   }
-  return bands;
+  for (const [index, band] of bands.entries()) pullUp(bands[index - 1], band);
+  return bands.filter((band) => band.rows.length > 0);
+}
+
+/** A column may begin above the one beside it: its first lines were taken for a text over both. */
+function pullUp(above: Band | undefined, band: Band): void {
+  if (!above || above.columns.length > 1 || band.columns.length < 2 || !isText(band)) return;
+  for (let row = above.rows.at(-1); row; row = above.rows.at(-1)) {
+    const [next, columns] = [band.rows[0] as Row, fitted(band.columns, row)];
+    if (columns?.length !== band.columns.length || next.down - row.down > 1.5 * row.size || Math.abs(row.size - next.size) > 0.1 * row.size) return;
+    band.rows.unshift(row);
+    band.columns = columns;
+    above.rows.pop();
+  }
 }
 
 const pitchOf = (rows: readonly Row[]): number => rows.slice(1).map((row, index) => row.down - (rows[index] as Row).down).sort((a, b) => a - b)[(rows.length - 1) >> 1] ?? 0;

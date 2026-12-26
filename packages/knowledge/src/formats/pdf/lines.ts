@@ -1,5 +1,6 @@
 /** Puts the letters of a page together to rows, and the rows apart where a wide gap or a line of a table is. */
 import { leaning, logical } from './logical.js';
+import type { Box } from './paint.js';
 import type { Letter, Rule } from './shown.js';
 
 /** What stands together on one row: a line of a text, or a cell. */
@@ -75,7 +76,9 @@ function signsOf(row: readonly Letter[]): Sign[] {
     let [best, distance] = [undefined as Sign | undefined, Infinity];
     for (const sign of signs) {
       if (isBlank(sign.text)) continue;
-      const away = at >= sign.from && at <= sign.to ? 0 : Math.min(Math.abs(at - sign.from), Math.abs(at - sign.to));
+      // A mark without width stands where its letter begins, which is where the one beside it ends.
+      const edge = 0.05 * sign.letter.size;
+      const away = at >= sign.from - edge && at < sign.to - edge ? 0 : Math.min(Math.abs(at - sign.from), Math.abs(at - sign.to));
       if (away < distance || (away === distance && best && Math.abs((sign.from + sign.to) / 2 - at) < Math.abs((best.from + best.to) / 2 - at))) [best, distance] = [sign, away];
     }
     if (best) best.text += mark.text.normalize('NFKC').trim();
@@ -104,35 +107,79 @@ function pieceOf(signs: readonly Sign[], fromRight: boolean): Piece | undefined 
   return { text, from: (inked[0] as Sign).from, to: Math.max(...inked.map(({ to }) => to)), down: middle(letters.map(({ down }) => down)), ...usual(letters) };
 }
 
-export function toRows(letters: readonly Letter[], rules: readonly Rule[]): Row[] {
+interface Gap {
+  readonly from: number;
+  readonly to: number;
+}
+interface Level {
+  readonly signs: readonly Sign[];
+  readonly size: number;
+  readonly down: number;
+  readonly gaps: readonly Gap[];
+}
+
+function levelOf(row: readonly Letter[]): Level | undefined {
+  const signs = signsOf(row).filter(({ text }) => text !== '');
+  const inked = signs.filter(({ text }) => !isBlank(text));
+  if (inked.length === 0) return undefined;
+  const { size } = usual(inked.map(({ letter }) => letter));
+  const gaps = inked.slice(1).map((sign, index) => ({ from: (inked[index] as Sign).to, to: sign.from })).filter(({ from, to }) => to - from > 0);
+  return { signs, size, down: middle(inked.map(({ letter }) => letter.down)), gaps };
+}
+
+/** Whether a gap parts two columns or cells: by its width, by a line drawn in it, or because the next rows begin or end at the same place. */
+function parts({ from, to }: Gap, level: Level, near: readonly (Level | undefined)[], beside: readonly Rule[]): boolean {
+  if (to - from > 1.4 * level.size || beside.some(({ at }) => at >= from - 1 && at <= to + 1)) return true;
+  return to - from > 0.9 * level.size && near.some((other) => other?.gaps.some((gap) => gap.to - gap.from > 0.9 * level.size && (Math.abs(gap.to - to) < 1 || Math.abs(gap.from - from) < 1)));
+}
+
+export function toRows(letters: readonly Letter[], rules: readonly Rule[], dots: readonly Box[] = []): Row[] {
   const upright = rules.filter(({ level }) => !level);
   const fromRight = leaning(letters.map(({ text }) => text).join('')) > 0;
-  return rowsOf(letters).flatMap((row) => {
-    const signs = signsOf(row).filter(({ text }) => text !== '');
-    const inked = signs.filter(({ text }) => !isBlank(text));
-    if (inked.length === 0) return [];
-    const { size } = usual(inked.map(({ letter }) => letter));
-    const down = middle(inked.map(({ letter }) => letter.down));
+  const levels = rowsOf(letters).map(levelOf).filter((level) => level !== undefined);
+  const rows = levels.map((level, index): Row => {
+    const { signs, down, size, gaps } = level;
     const beside = upright.filter(({ from, to }) => from <= down - 0.2 * size && to >= down - 0.3 * size);
-    const parts: Sign[][] = [[]];
-    let last: Sign | undefined;
+    const near = [levels[index - 2], levels[index - 1], levels[index + 1], levels[index + 2]];
+    const cuts = gaps.filter((gap) => parts(gap, level, near, beside)).map(({ to }) => to);
+    const cells: Sign[][] = [[]];
     for (const sign of signs) {
-      const blank = isBlank(sign.text);
-      if (!blank && last) {
-        const [end, start] = [last.to, sign.from];
-        if (start - end > 1.4 * size || beside.some(({ at }) => at >= end - 1 && at <= start + 1)) parts.push([]);
-      }
-      (parts.at(-1) as Sign[]).push(sign);
-      if (!blank) last = sign;
+      if (!isBlank(sign.text) && sign.from === cuts[cells.length - 1]) cells.push([]);
+      (cells.at(-1) as Sign[]).push(sign);
     }
-    const pieces = parts.map((part) => pieceOf(part, fromRight)).filter((piece) => piece !== undefined);
-    return [{ pieces: withMarks(pieces, fromRight), down, size }];
+    return { pieces: withMarks(cells.map((cell) => pieceOf(cell, fromRight)).filter((piece) => piece !== undefined), fromRight), down, size };
   });
+  return dots.length === 0 ? rows : rows.map((row) => dotted(row, dots));
+}
+
+/** Many programs draw the point before an item and do not write it. */
+function dotted(row: Row, dots: readonly Box[]): Row {
+  const { size, down } = row;
+  const level = dots.filter(({ top, bottom }) => (top + bottom) / 2 < down && (top + bottom) / 2 > down - 0.8 * size);
+  if (level.length === 0) return row;
+  return { ...row, pieces: row.pieces.map((piece) => {
+    const fromRight = leaning(piece.text) > 0;
+    const isBefore = ({ left, right }: Box): boolean => (fromRight ? left >= piece.to && left - piece.to < 2.5 * size : right <= piece.from && piece.from - right < 2.5 * size);
+    const dot = BULLET.test(piece.text) ? undefined : level.find(isBefore);
+    return dot ? { ...piece, text: `• ${piece.text}`, from: Math.min(piece.from, dot.left), to: Math.max(piece.to, dot.right) } : piece;
+  }) };
+}
+
+/** Letters of Persian and Urdu that Arabic does not have. */
+const PERSIAN = /[\u0679\u067e\u0686\u0688\u0691\u0698\u06af\u06ba\u06d2]/;
+/** Within a word, some letters of Arabic look the same as others of Persian, and a font that knows both often names the wrong one. */
+export function arabicOnly(rows: readonly Row[]): Row[] {
+  const texts = rows.flatMap(({ pieces }) => pieces);
+  if (!texts.some(({ text }) => /[\u06cc\u06be\u06a9\u06c1]/.test(text)) || texts.some(({ text }) => PERSIAN.test(text))) return [...rows];
+  const plain = (text: string): string => text.replace(/\u06cc(?=\p{M}*\p{L})/gu, '\u064a').replace(/\u06cc/g, '\u0649').replace(/[\u06be\u06c1]/g, '\u0647').replace(/\u06a9/g, '\u0643');
+  return rows.map((row) => ({ ...row, pieces: row.pieces.map((piece) => ({ ...piece, text: plain(piece.text) })) }));
 }
 
 /** A sign before an item stands a little apart from it and belongs to it. */
-function withMarks(pieces: readonly Piece[], fromRight: boolean): Piece[] {
+function withMarks(pieces: readonly Piece[], usually: boolean): Piece[] {
   if (pieces.length < 2) return [...pieces];
+  const lean = leaning(pieces.map(({ text }) => text).join(''));
+  const fromRight = lean === 0 ? usually : lean > 0;
   const [mark, item] = fromRight ? [pieces.at(-1) as Piece, pieces.at(-2) as Piece] : [pieces[0] as Piece, pieces[1] as Piece];
   const gap = fromRight ? mark.from - item.to : item.from - mark.to;
   if (!isMark(mark.text) || gap > 4 * item.size || (pieces.length > 2 && !BULLET.test(mark.text))) return [...pieces];

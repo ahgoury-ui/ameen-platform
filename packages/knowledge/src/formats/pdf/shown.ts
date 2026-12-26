@@ -25,6 +25,8 @@ export interface Rule {
 export interface Shown {
   readonly letters: readonly Letter[];
   readonly rules: readonly Rule[];
+  /** Small round or square signs, as they stand before the items of a list. */
+  readonly dots: readonly Box[];
   readonly hidden: number;
   readonly doubts: number;
   readonly pictures: number;
@@ -97,6 +99,7 @@ export class Drawing {
   readonly #saved: State[] = [];
   readonly #written: Written[] = [];
   readonly #rules: Rule[] = [];
+  readonly #dots: Box[] = [];
   readonly #ground: Ground;
   readonly #page: Box;
   /** For each marked part that is open: whether it is shown. */
@@ -207,6 +210,8 @@ export class Drawing {
       const strokes = [o.stroke, o.closeStroke, o.fillStroke, o.eoFillStroke, o.closeFillStroke, o.closeEOFillStroke].includes(step as never);
       for (const { box, plain } of figures) {
         if (fills) this.#paint(box, plain ? state.fill : '?', plain && state.alpha * state.through >= 0.9);
+        const [wide, high] = [box.right - box.left, box.bottom - box.top];
+        if (this.#dots.length < 2000 && wide > 1.5 && wide < 8 && Math.abs(wide - high) < 0.2 * wide) this.#dots.push(box);
         this.#rule(box, plain && strokes, fills);
       }
     }
@@ -303,6 +308,6 @@ export class Drawing {
       if (found === 'hidden') hidden.add(go);
       if (found === 'doubt') doubts.add(go);
     }
-    return { letters, rules: this.#rules, hidden: hidden.size, doubts: doubts.size + this.#strange.size, pictures: this.#pictures };
+    return { letters, rules: this.#rules, dots: this.#dots, hidden: hidden.size, doubts: doubts.size + this.#strange.size, pictures: this.#pictures };
   }
 }

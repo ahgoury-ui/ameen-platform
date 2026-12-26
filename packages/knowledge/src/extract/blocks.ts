@@ -66,6 +66,8 @@ export class Collector {
   /** The sentence right before the list that may come. */
   #before = '';
   #beforeAt: DocumentPlace | undefined;
+  /** What came after that sentence. */
+  #after: Line['kind'] | undefined;
   /** The items above the next one, by depth. */
   #above: { readonly text: string; readonly at: DocumentPlace | undefined }[] = [];
   /** The names of the table that is read, made ready once: it says them again with every row. */
@@ -100,6 +102,7 @@ export class Collector {
     this.apart();
     this.#before = level === undefined ? lastSentenceOf(line, MAX_LEAD) : '';
     this.#beforeAt = this.place;
+    this.#after = undefined;
     this.#push(level === undefined ? { text: line } : { level, text: line });
   }
 
@@ -109,9 +112,16 @@ export class Collector {
     this.#above = [];
   }
 
+  /** A sentence belongs to the list after it and not to a table after that list, nor the other way round. */
+  #leadOf(kind: Line['kind']): void {
+    if (this.#after !== undefined && this.#after !== kind) this.#before = '';
+    this.#after = kind;
+  }
+
   item(raw: string, depth = 0): void {
     const text = this.#taken(raw);
     if (text === '') return;
+    this.#leadOf('item');
     const at = Math.min(depth, MAX_DEPTH, this.#above.length);
     this.#above.length = at;
     const leads = [{ text: this.#before, at: this.#beforeAt }, ...this.#above].filter((part) => part.text !== '');
@@ -132,6 +142,7 @@ export class Collector {
     this.pace.due(16 * cells.length);
     if (fields.length === 0) return;
     if (under !== this.#under.raw) this.#under = { raw: under, ready: nameOf(under) };
+    this.#leadOf('row');
     const above = this.#under.ready;
     const text = `${above === '' ? '' : `${above} – `}${fields.join('; ')}`;
     this.#repeated += text.length;

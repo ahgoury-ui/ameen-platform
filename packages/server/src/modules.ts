@@ -5,21 +5,24 @@
  */
 import { readFile } from 'node:fs/promises';
 import { createActionGateway, createDnsResolver, createNodeTransport, createOutbound, createPgClientFactory, createTokenExchanger, type ActionGateway, type Outbound, type Transport } from '@ameen/action-gateway';
-import { DEFAULT_LIMITS, createAgentRuntime, type AgentRuntime } from '@ameen/agent-runtime';
+import { DEFAULT_LIMITS, createAgentRuntime, type AgentRuntime, type RuntimeMode } from '@ameen/agent-runtime';
 import { createIdentity, createRecorderLines, decodeToken, type Identity, type Recorder } from '@ameen/identity';
 import {
   bindTenantContext, cryptoRegistry, currentTenant, isoTimestamp, platformScope,
   type Clock, type MacKey, type PlatformConfig, type PublicKeyRecord, type SecretRef, type SecretsPort, type SigningKey, type Tenant, type TenantScope, type TurnRequest,
 } from '@ameen/kernel';
+import { createKnowledge, type Knowledge } from '@ameen/knowledge';
 import { createModelGateway, loadGatewayConfig, offlineGatewayConfig, type Fetcher, type ModelGateway, type Secrets } from '@ameen/model-gateway';
-import { DEVELOPMENT_KEYS, createOverlays, createPackLoader, createPackRegistry, parseTrustedKeys, type HookModules, type LoadedPack, type Overlays, type PackRegistry } from '@ameen/packs';
+import { DEVELOPMENT_KEYS, createOverlays, createPackLoader, createPackRegistry, parseTrustedKeys, synonymsOf, type HookModules, type LoadedPack, type Overlays, type PackRegistry } from '@ameen/packs';
 import { createPolicy, type Policy } from '@ameen/policy';
 import { MemoryStore, PostgresStore, SqliteStore, type StoreAdapter } from '@ameen/store';
 import { createLocalSigner, createTrust, type LedgerSigner, type Trust } from '@ameen/trust';
 import { createControlPlane, type ControlPlane } from '@ameen/control-plane';
+import { mayCallModelOf } from './model-use.js';
 import { createHostProof, createTxtResolver, type TxtResolver } from './host-proof.js';
 import { createIdentityReads, type IdentityReads } from './identity-reads.js';
 import { createGuardedKeySetFetcher } from './key-sets.js';
+import { createKnowledgeFetcher } from './knowledge-fetch.js';
 import { errorFields, type Log } from './log.js';
 import { RESERVED_TENANT, createPlatformLog, reservedScope } from './platform-log.js';
 import { createPlatformMode, type PlatformMode } from './platform-mode.js';
@@ -70,6 +73,7 @@ export interface Modules {
   readonly overlays: Overlays;
   readonly gateway: ActionGateway;
   readonly models: ModelGateway;
+  readonly knowledge: Knowledge;
   readonly runtime: AgentRuntime;
   readonly mode: PlatformMode;
   readonly web: WebSettingsStore;
@@ -156,12 +160,26 @@ export async function customerName(_scope: TenantScope, { customer, principal }:
   return typeof name === 'string' && name.trim() !== '' && name.length <= 200 ? name.trim() : undefined;
 }
 
-function runtimeOf(input: ModulesInput, parts: Pick<Modules, 'store' | 'trust' | 'registry' | 'gateway' | 'models' | 'mode' | 'web'>): AgentRuntime {
+/**
+ * Knowledge has a way out of its own. An address the operator opened for connectors is not open to
+ * documents by that: here one person names a path and reads what it answers. No document and no
+ * question goes to a model for a tenant that is in safe mode, is stopped, or may not have one at all.
+ */
+function knowledgeOf({ settings, clock }: ModulesInput, { store, trust, models, registry, transport }: Pick<Modules, 'store' | 'trust' | 'models' | 'registry'> & { readonly transport: Transport }, modeOf: (scope: TenantScope) => Promise<RuntimeMode>): Knowledge {
+  const { addresses, limits, nearness, outbound: allow } = settings.knowledge;
+  return createKnowledge({
+    storage: store.storage, model: models.model, ledger: trust.ledger, clock, crypto: cryptoRegistry, limits, nearness, wordsOf: synonymsOf(registry),
+    ...(addresses ? { fetcher: createKnowledgeFetcher(createOutbound({ transport, resolver: createDnsResolver(), allow })) } : {}),
+    mayCallModel: mayCallModelOf(registry, modeOf),
+  });
+}
+
+function runtimeOf(input: ModulesInput, parts: Pick<Modules, 'store' | 'trust' | 'registry' | 'gateway' | 'models' | 'knowledge' | 'mode' | 'web'>): AgentRuntime {
   const { config, clock, settings, nodeId } = input;
   const { turnTimeoutMs, modelTimeoutMs, maxToolSteps } = config.limits;
-  const { store, trust, registry, gateway, models, mode, web } = parts;
+  const { store, trust, registry, gateway, models, knowledge, mode, web } = parts;
   return createAgentRuntime({
-    storage: store.storage, ledger: trust.ledger, packs: registry, actions: gateway, model: models.model, consent: trust.consent, clock, nodeId,
+    storage: store.storage, ledger: trust.ledger, packs: registry, actions: gateway, model: models.model, knowledge, consent: trust.consent, clock, nodeId,
     platformMode: () => mode.current(), timeZone: (tenant: Tenant) => web.timeZone(tenant), customerName, requiredConsent: settings.requiredConsent,
     // A turn always runs in its tenant's flow here: the way in and the worker enter it first.
     limits: { turnTimeoutMs, modelTimeoutMs, maxToolSteps, leaseMs: Math.max(DEFAULT_LIMITS.leaseMs, 2 * turnTimeoutMs) },
@@ -207,7 +225,8 @@ export async function createModules(input: ModulesInput): Promise<Modules> {
     const signer = await signerOf(input, secrets);
     const failures: Failures = { checkpoints: 0, damagedLedgers: 0 };
     const trust = trustOf(input, store, signer, failures);
-    const outbound = createOutbound({ transport: input.transport ?? createNodeTransport(), resolver: createDnsResolver(), allow: settings.outbound });
+    const transport = input.transport ?? createNodeTransport();
+    const outbound = createOutbound({ transport, resolver: createDnsResolver(), allow: settings.outbound });
     const identity = identityOf(input, { store, trust, secrets, outbound, peppers: await readPeppers(secrets, settings.apiKeyPeppers) });
     const policy = createPolicy({ storage, ledger: trust.ledger, identity, clock });
     if (config.environment === 'production' && settings.apiKeyPeppers.length === 0) log('warn', 'identity.api_key_peppers.none', { hint: 'apiKeyPeppers in the operator settings names the secrets mixed into the hashes of API keys' });
@@ -225,13 +244,14 @@ export async function createModules(input: ModulesInput): Promise<Modules> {
     for (const kind of gateway.changeKinds) policy.approvals.register(kind);
     input.onStage('models');
     const models = await modelsOf(input, { store, trust, identity, secrets });
+    const knowledge = knowledgeOf(input, { store, trust, models, registry, transport }, (scope) => runtime.switches.mode(scope));
     const mode = createPlatformMode({ storage, ledger: trust.ledger, clock, log });
     const web = createWebSettings({ storage, ledger: trust.ledger, identity, clock, limits: config.limits });
-    const runtime = runtimeOf(input, { store, trust, registry, gateway, models, mode, web });
-    const controlPlane = createControlPlane({ storage, platform, trust, signer, identity, policy, packs, registry, overlays, gateway, models, runtime, web, mode, credentials: secrets, sandbox: createSandbox({ packs, clock, defaultTimeoutMs, secretSchemes: config.secrets.schemes }), reservedScope, clock, crypto: cryptoRegistry, ...(config.region === undefined ? {} : { region: config.region }) });
+    const runtime: AgentRuntime = runtimeOf(input, { store, trust, registry, gateway, models, knowledge, mode, web });
+    const controlPlane = createControlPlane({ storage, platform, trust, signer, identity, policy, packs, registry, overlays, gateway, models, knowledge, runtime, web, mode, credentials: secrets, sandbox: createSandbox({ packs, clock, defaultTimeoutMs, secretSchemes: config.secrets.schemes }), reservedScope, clock, crypto: cryptoRegistry, ...(config.region === undefined ? {} : { region: config.region }) });
     for (const kind of [...identity.changes.kinds, ...controlPlane.kinds]) policy.approvals.register(kind);
     const refusals = refusalsOf(trust, clock);
-    return Object.freeze({ config, settings, clock, store, secrets, outbound, trust, signerKeys: await signer.publicKeys(), identity, identityReads: createIdentityReads(identity), policy, packs, registry, overlays, gateway, models, runtime, mode, web, controlPlane, refusals, failures });
+    return Object.freeze({ config, settings, clock, store, secrets, outbound, trust, signerKeys: await signer.publicKeys(), identity, identityReads: createIdentityReads(identity), policy, packs, registry, overlays, gateway, models, knowledge, runtime, mode, web, controlPlane, refusals, failures });
   } catch (error) {
     await store.platform.close(platformScope()).catch(() => undefined);
     throw error;

@@ -45,6 +45,17 @@ describe('who a token signs in', () => {
     assert.deepEqual((await f.authenticate(f.bank, bearer(staffToken()))).roles, ['auditor']);
   });
 
+  it('labels of documents: only what the issuer configuration maps, for a customer too, and never what the token says of itself', async () => {
+    const f = await setup();
+    const claims = { tier: ['gold', 'members', 'staff-only'], accessLabels: ['members'], labels: ['members'], scope: 'members' };
+    assert.ok(!('accessLabels' in (await f.authenticate(f.bank, bearer(customers.mint(claims))))), 'nothing is configured');
+    await f.issuers.put(f.bank, { issuer: ISSUER, audiences: [AUDIENCE], algorithms: ['EdDSA'], jwks: { keys: [customers.jwk] }, subjectKind: 'customer', labelClaim: 'tier', labelMap: { gold: 'members', silver: 'other' } }, OPERATOR);
+    assert.deepEqual((await f.authenticate(f.bank, bearer(customers.mint(claims)))).accessLabels, ['members']);
+    assert.ok(!('accessLabels' in (await f.authenticate(f.bank, bearer(customers.mint({ accessLabels: ['members'], tier: 7 }))))));
+    await f.access.set(f.bank, { anonymousCustomers: true }, ADMIN);
+    assert.ok(!('accessLabels' in (await f.authenticate(f.bank, { kind: 'none' }))));
+  });
+
   it('a disabled subject no longer signs in', async () => {
     const f = await setup();
     await f.roles.assign(f.bank, { subject: { kind: 'staff', id: 'staff-alice' }, roles: [], status: 'disabled', by: ADMIN });

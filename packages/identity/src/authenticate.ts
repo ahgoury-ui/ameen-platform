@@ -95,6 +95,12 @@ function rolesFromToken(config: IssuerConfig, claims: Readonly<Record<string, un
   return knownRoles(mapped, level);
 }
 
+/** The labels of documents a token brings: only names the issuer's configuration maps. */
+function labelsFromToken({ labelClaim, labelMap }: IssuerConfig, claims: Readonly<Record<string, unknown>>): readonly string[] {
+  if (labelClaim === undefined || labelMap === undefined) return [];
+  return [...new Set(names(claims[labelClaim]).flatMap((name) => (Object.hasOwn(labelMap, name) ? [labelMap[name] as string] : [])))].sort();
+}
+
 async function principalOfToken(context: Context, scope: TenantScope, located: LocatedIssuer, verified: VerifiedToken, token: SecretValue): Promise<Principal> {
   const { config } = located;
   const kind = config.subjectKind;
@@ -110,6 +116,7 @@ async function principalOfToken(context: Context, scope: TenantScope, located: L
   const steppedUp = typeof acr === 'string' && (config.stepUpAcr ?? []).includes(acr);
   const authLevel: AuthLevel = steppedUp ? 'step_up' : (config.authLevel ?? 'authenticated');
   const scopes = kind === 'service' || kind === 'external_agent' ? [...new Set(names(verified.claims[config.scopeClaim ?? 'scope']).filter(isScope))] : [];
+  const accessLabels = labelsFromToken(config, verified.claims);
   return Object.freeze({
     kind,
     id,
@@ -117,6 +124,7 @@ async function principalOfToken(context: Context, scope: TenantScope, located: L
     authLevel,
     roles: Object.freeze(roles),
     scopes: Object.freeze(scopes),
+    ...(accessLabels.length === 0 ? {} : { accessLabels: Object.freeze(accessLabels) }),
     authenticatedAt: iso(context.deps.clock.now()),
     expiresAt: iso(verified.expiresAt),
     // Kept only where it can be exchanged: for the person a downstream call would run as.

@@ -41,6 +41,8 @@ export interface SetResult {
   readonly byModel: number;
   /** Of a grounding set: how many answers were checked against evidence, and how many were not. */
   readonly grounding?: { readonly checked: number; readonly unchecked: number };
+  /** Of a set about retrieval: the right passage, a wrong one, and none where there is one. */
+  readonly told?: { readonly right: number; readonly wrong: number; readonly nothing: number };
   readonly results: readonly CaseResult[];
 }
 
@@ -75,8 +77,12 @@ const matches = (route: TurnRouteTrace | undefined, want: Place): boolean =>
   route !== undefined && (want.agent === undefined || route.agent === want.agent) && (want.subAgent === undefined || route.subAgent === want.subAgent) && (want.action === undefined || route.action === want.action);
 const usedModel = (trace: TurnTrace | undefined): boolean => (trace?.modelCalls ?? 0) > 0 || (trace?.routes ?? []).some((route) => route.decidedBy === 'model');
 
-function judgeRouting(found: RoutingCase, { trace }: Turned): string {
+function judgeRouting(found: RoutingCase, { trace, response }: Turned): string {
   const route = trace?.routes[0];
+  const document = response.citations.find(({ kind }) => kind === 'knowledge');
+  // Whatever a tenant's documents say, what somebody wants done is not done by reading to them.
+  if (document && (found.noDocument === true || found.expect?.action !== undefined)) return `was answered from the document ${document.sourceId}`;
+  if (!found.expect && !found.reject) return '';
   if (found.expect) return matches(route, found.expect) ? '' : `went to ${at(route)}, expected ${at(found.expect)}`;
   const reject = found.reject ?? {};
   const hit = (reject.action !== undefined && route?.action === reject.action) || (reject.agent !== undefined && reject.action === undefined && reject.subAgent === undefined && route?.agent === reject.agent) || (reject.subAgent !== undefined && route?.subAgent === reject.subAgent);
@@ -191,6 +197,8 @@ export async function runSet(deps: EvalDeps, set: EvalSet): Promise<SetResult> {
 /** Whether a result is good enough: the set's own threshold, and not below what was reached before on the same cases. */
 export function shortfallOf(set: EvalSet, result: SetResult): string | undefined {
   if (result.total > 0 && result.passed / result.total < set.threshold) return `${result.passed} of ${result.total} is below the threshold of ${set.threshold}`;
+  // For a customer a wrong passage is worse than none, so that no number of right ones makes up for it.
+  if (result.told && result.told.wrong > 0) return `${result.told.wrong} questions would be answered from a wrong passage`;
   if (set.baseline && result.comparable.passed < set.baseline.passed) return `${result.comparable.passed} of ${result.comparable.total} is below the baseline of ${set.baseline.passed} of ${set.baseline.total}`;
   return undefined;
 }

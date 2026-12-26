@@ -13,6 +13,7 @@ import { actorOf, type ControlPlaneDeps } from './deps.js';
 import { Input } from './input.js';
 import { personDigest, tenantKinds } from './kinds.js';
 import { maskAnswer } from './mask.js';
+import { knowledgeKinds } from './knowledge/kinds.js';
 import { createPlatformKinds } from './platform/kinds.js';
 import { createTenants } from './platform/tenants.js';
 import type { Route } from './route.js';
@@ -75,7 +76,7 @@ export function createControlPlane(deps: ControlPlaneDeps): ControlPlane {
 
   return Object.freeze({
     routes: table,
-    kinds: Object.freeze([...tenantKinds(deps), bundles.kind, connecting.publishing.kind, ...platformKinds.kinds]),
+    kinds: Object.freeze([...tenantKinds(deps), ...knowledgeKinds(deps), bundles.kind, connecting.publishing.kind, ...platformKinds.kinds]),
     bodyLimit(level: Route['level'], method: string, path: string) {
       const found = match(level, method, path);
       return typeof found === 'object' && found.route.large === true ? LARGE_BYTES : BODY_BYTES;
@@ -109,6 +110,7 @@ export { MASKED, maskAnswer } from './mask.js';
 export type { ControlPlaneDeps, PlatformSwitchPort, WebSettingsPort } from './deps.js';
 export { BUNDLE_FORMAT, MAX_BUNDLE_CHARS, type Bundle } from './bundle/format.js';
 export { CONSENT_KIND, MODELS_KIND, RETENTION_KIND } from './kinds.js';
+export { ANSWER_KIND, SOURCE_KIND } from './knowledge/kinds.js';
 export { CONNECT_KIND } from './connect/publish.js';
 export { SANDBOX_CUSTOMER, type SandboxInput, type SandboxPort, type SandboxReply, type SandboxTurn } from './connect/sandbox.js';
 export { IMPORT_KIND } from './bundle/import.js';

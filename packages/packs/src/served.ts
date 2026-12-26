@@ -5,7 +5,7 @@ import type { ActionDoc, DisclosureDoc, FixtureDoc } from './format.js';
 import { hookRef } from './hooks.js';
 
 /** The sections a registry offers, and what each holds. Lists keep the order of the tenant's packs; every item says which `pack` it is from. */
-export const SECTIONS = Object.freeze(['agents', 'routing', 'tools', 'workflows', 'rulebook', 'rules', 'disclosures', 'components', 'data-classes', 'knowledge', 'connections', 'autonomy', 'retention', 'locales'] as const);
+export const SECTIONS = Object.freeze(['agents', 'routing', 'tools', 'workflows', 'rulebook', 'rules', 'disclosures', 'components', 'data-classes', 'knowledge', 'synonyms', 'connections', 'autonomy', 'retention', 'locales'] as const);
 export type SectionName = (typeof SECTIONS)[number];
 
 export interface Served {
@@ -67,7 +67,7 @@ export function serve(content: PackContent, shipped: PackContent, overlayDigest:
       agents: from(content.agents), routing: from(content.routing), tools: from(tools), workflows: from(content.workflows), rulebook: from(manifest.rulebook),
       rules: content.rules ? [{ pack: manifest.id, ruleSet: content.rules }] : [],
       disclosures: from(told(manifest.disclosures)), components: from(manifest.components ?? []), 'data-classes': from(manifest.dataClasses ?? []),
-      knowledge: from((manifest.knowledgeLanes ?? []).map((id) => ({ id }))), connections: from(content.connections),
+      knowledge: from((manifest.knowledgeLanes ?? []).map((id) => ({ id }))), synonyms: from((manifest.synonyms ?? []).map((words) => ({ words }))), connections: from(content.connections),
     },
     manifest,
   });

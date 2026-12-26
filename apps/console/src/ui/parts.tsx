@@ -9,7 +9,7 @@ const LONG = 90;
 
 /** JSON is written from left to right in every language. It can be reached with the keyboard, since it may scroll. */
 export function Code({ value, label }: { readonly value: Json; readonly label: string }): ReactNode {
-  return <pre dir="ltr" tabIndex={0} role="region" aria-label={label}>{typeof value === 'string' ? value : JSON.stringify(value, null, 2)}</pre>;
+  return <pre dir="auto" tabIndex={0} role="region" aria-label={label}>{typeof value === 'string' ? value : JSON.stringify(value, null, 2)}</pre>;
 }
 
 export function Value({ row, column, whole = false }: { readonly row: Row; readonly column: Column; /** All of it at once, where something is decided on it. */ readonly whole?: boolean }): ReactNode {

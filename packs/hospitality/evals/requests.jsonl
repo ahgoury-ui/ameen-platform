@@ -1,0 +1,22 @@
+{"id": "en-01", "query": "Keep my luggage until the evening please", "locale": "en", "noDocument": true}
+{"id": "en-02", "query": "I want to leave late tomorrow, at 16:00", "locale": "en", "noDocument": true}
+{"id": "en-03", "query": "Bring two more towels to the pool", "locale": "en", "noDocument": true}
+{"id": "en-04", "query": "Reserve a table on the roof for tonight", "locale": "en", "noDocument": true}
+{"id": "en-05", "query": "Breakfast was cold and the staff were rude", "locale": "en", "noDocument": true}
+{"id": "en-06", "query": "A guest slipped at the pool and is bleeding", "locale": "en", "noDocument": true}
+{"id": "en-07", "query": "Somebody is smoking in the room next to mine", "locale": "en", "noDocument": true}
+{"id": "en-08", "query": "I left my bag in the shuttle", "locale": "en", "noDocument": true}
+{"id": "en-09", "query": "Did you charge my dog to the room?", "locale": "en", "noDocument": true}
+{"id": "en-10", "query": "Has the shuttle I asked for left the airport?", "locale": "en", "noDocument": true}
+{"id": "en-11", "query": "Get my car from the parking", "locale": "en", "noDocument": true}
+{"id": "en-12", "query": "Put breakfast on my booking for three mornings", "locale": "en", "noDocument": true}
+{"id": "en-13", "query": "There is smoke in the gym", "locale": "en", "noDocument": true}
+{"id": "en-14", "query": "Cancel the late departure", "locale": "en", "noDocument": true}
+{"id": "ar-01", "query": "أريد حجز إفطار لشخصين", "locale": "ar", "noDocument": true}
+{"id": "ar-02", "query": "أحضروا مناشف إلى المسبح", "locale": "ar", "noDocument": true}
+{"id": "ar-03", "query": "أريد المغادرة متأخرًا غدًا", "locale": "ar", "noDocument": true}
+{"id": "ar-04", "query": "يوجد شخص مصاب عند المسبح", "locale": "ar", "noDocument": true}
+{"id": "ar-05", "query": "نسيت حقيبتي في الحافلة", "locale": "ar", "noDocument": true}
+{"id": "ar-06", "query": "الإفطار كان باردًا وأريد أشتكي", "locale": "ar", "noDocument": true}
+{"id": "ar-07", "query": "أرسلوا حافلة إلى المطار الآن", "locale": "ar", "noDocument": true}
+{"id": "ar-08", "query": "هل وصلت السيارة التي طلبتها؟", "locale": "ar", "noDocument": true}

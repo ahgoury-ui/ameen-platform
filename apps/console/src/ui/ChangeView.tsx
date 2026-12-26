@@ -46,8 +46,8 @@ export function Differences({ now, after, caption }: { readonly now: Json | unde
             {found.slice(from, from + MOST).map(({ path, now: before, after: next }) => (
               <tr key={path}>
                 <th scope="row"><code dir="ltr">{path === '' ? '·' : path}</code></th>
-                <td>{before === undefined ? texts['u.none'] : <code dir="ltr">{before}</code>}</td>
-                <td>{next === undefined ? texts['u.none'] : <code dir="ltr">{next}</code>}</td>
+                <td>{before === undefined ? texts['u.none'] : <code dir="auto">{before}</code>}</td>
+                <td>{next === undefined ? texts['u.none'] : <code dir="auto">{next}</code>}</td>
               </tr>
             ))}
           </tbody>

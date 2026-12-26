@@ -11,7 +11,7 @@ export type Method = 'GET' | 'POST' | 'PUT';
 
 /** The parts of the admin API. A part exists only where something behind it does what its endpoints say. */
 export const SECTIONS = Object.freeze([
-  'session', 'tenant', 'switches', 'keys', 'identity', 'roles', 'agents', 'packs', 'actions', 'connect', 'connectors', 'policies', 'models', 'usage',
+  'session', 'tenant', 'switches', 'keys', 'identity', 'roles', 'agents', 'packs', 'actions', 'connect', 'connectors', 'knowledge', 'policies', 'models', 'usage',
   'approvals', 'break-glass', 'conversations', 'consent', 'data-requests', 'retention', 'audit', 'configuration', 'platform',
 ] as const);
 export type Section = (typeof SECTIONS)[number];

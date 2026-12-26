@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import type { IncomingMessage } from 'node:http';
 import { test } from 'node:test';
 import { createOutbound, type TransportRequest } from '@ameen/action-gateway';
+import { RESUME_QUEUE } from '@ameen/agent-runtime';
 import type { Identity } from '@ameen/identity';
 import { PlatformError, SecretValue, createManualClock, loadConfig, platformScope, tenantScope, withTenant, type Principal, type Tenant, type TurnRequest } from '@ameen/kernel';
 import { offlineGatewayConfig } from '@ameen/model-gateway';
@@ -19,6 +20,7 @@ import { createPlatformMode } from '../src/platform-mode.js';
 import { checkConfig, checkRoutes } from '../src/preflight.js';
 import { parseOperatorSettings } from '../src/settings.js';
 import { normaliseOrigin } from '../src/web-settings.js';
+import { createWorker } from '../src/worker.js';
 
 const START = Date.parse('2026-12-24T08:00:00.000Z');
 const from = (peer: string, headers: Record<string, string> = {}): IncomingMessage => ({ socket: { remoteAddress: peer }, headers: { host: 'demo-shop.example', ...headers } }) as unknown as IncomingMessage;
@@ -77,6 +79,44 @@ test('the operator\'s settings: a misspelled setting, a secret in place of a ref
   for (const value of [{ outbund: [] }, { outbound: ['http://x'] }, { tokenServices: { main: { ...service, clientSecretRef: 'hunter2' } } }, { secretStores: { 'aws-sm': {} } }, { secretStores: { other: {} } }, []]) {
     assert.throws(() => read(value), (error: Error) => error instanceof PlatformError && !error.message.includes('hunter2'));
   }
+});
+
+test('the operator\'s settings: room for knowledge, and what nearness is worth for a model', () => {
+  const read = (knowledge: unknown) => parseOperatorSettings(JSON.stringify({ knowledge }), []).knowledge;
+  assert.deepEqual(read({ limits: { maxSources: 20 }, nearness: { 'embed-small': { none: 0.3, full: 0.7 } } }), { addresses: false, outbound: [], limits: { maxSources: 20 }, nearness: { 'embed-small': { none: 0.3, full: 0.7 } } });
+  assert.deepEqual(read({ outbound: [{ origin: 'https://wiki.internal', tenants: ['demo-shop'] }] }).outbound, [{ origin: 'https://wiki.internal', tenants: ['demo-shop'] }]);
+  assert.deepEqual(parseOperatorSettings('{}', []).knowledge, { addresses: false, outbound: [], limits: {}, nearness: {} });
+  assert.equal(read({ addresses: true }).addresses, true);
+  for (const wrong of [{ addresses: 'yes' }, { outbound: {} }, { outbound: ['https://wiki.internal'] }, { limit: {} }, { limits: { maxSource: 1 } }, { limits: { maxSources: 0 } }, { limits: { maxSources: '5' } }, { nearness: { m: { none: 0.7, full: 0.3 } } }, { nearness: { m: { none: 0.1 } } }, { nearness: { m: { none: 0.1, full: 2 } } }, { nearness: [] }]) assert.throws(() => read(wrong), /knowledge/, JSON.stringify(wrong));
+});
+
+test('work on documents has a lane of its own: a turn is taken up while every place for documents is busy, and one tenant\'s trouble stays its own', async () => {
+  const clock = createManualClock(START);
+  const store = new MemoryStore({ clock });
+  const at = new Date(START).toISOString();
+  const scope = tenantScope('demo-shop');
+  await store.platform.tenants.put(platformScope(), { id: scope.tenantId, displayName: 'x', mode: 'demo', status: 'active', residency: { restrict: false, home: 'local', allowed: [] }, autonomyCeiling: 'L3', defaultLocale: 'en', locales: ['en'], packIds: [], privacy: { anonymiseModelInput: true }, createdAt: at, updatedAt: at });
+  for (let n = 0; n < 8; n += 1) await store.storage.jobs.enqueue(scope, { queue: 'knowledge', payload: { task: 'fetch', source: `s-${n}` } });
+  await store.storage.jobs.enqueue(scope, { queue: RESUME_QUEUE, payload: { sessionKey: 'k', turnId: 't' } });
+  let [reading, most, resumed] = [0, 0, false];
+  let letGo = (): void => undefined;
+  const held = new Promise<void>((resolve) => void (letGo = resolve));
+  const worker = createWorker({
+    store, clock, log: () => undefined, workerId: 'w', leaseMs: 60_000, prepare: async () => undefined, retention: { handlePurgeJob: async () => assert.fail('no purge') },
+    runtime: { resume: async () => ((resumed = true), 'done') },
+    knowledge: { handle: async (its, job) => {
+      most = Math.max(most, (reading += 1));
+      await held;
+      reading -= 1;
+      await store.storage.jobs.complete(its, job);
+    } },
+  } as Parameters<typeof createWorker>[0]);
+  const round = worker.once();
+  for (let tries = 0; tries < 200 && !(resumed && reading === 4); tries += 1) await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.deepEqual([resumed, reading], [true, 4]);
+  letGo();
+  assert.equal(await round, 5);
+  assert.deepEqual([await worker.once(), await worker.once(), most], [4, 0, 4]);
 });
 
 test('an origin is exact: no wildcard, path, user or other spelling', () => {

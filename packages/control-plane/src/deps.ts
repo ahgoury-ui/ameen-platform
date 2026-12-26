@@ -3,6 +3,7 @@ import type { ActionGateway } from '@ameen/action-gateway';
 import type { AgentRuntime, RuntimeMode } from '@ameen/agent-runtime';
 import type { Identity } from '@ameen/identity';
 import type { ActorRef, AuditLedgerPort, Clock, CryptoRegistry, JsonObject, PlatformScope, Principal, StoragePort, Tenant, TenantScope, WriteCondition } from '@ameen/kernel';
+import type { Knowledge } from '@ameen/knowledge';
 import type { ModelGateway } from '@ameen/model-gateway';
 import type { LoadedPack, Overlays, PackRegistry } from '@ameen/packs';
 import type { Policy } from '@ameen/policy';
@@ -36,6 +37,7 @@ export interface ControlPlaneDeps {
   readonly overlays: Overlays;
   readonly gateway: ActionGateway;
   readonly models: ModelGateway;
+  readonly knowledge: Knowledge;
   readonly runtime: AgentRuntime;
   readonly web: WebSettingsPort;
   readonly mode: PlatformSwitchPort;

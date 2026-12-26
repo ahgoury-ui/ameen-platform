@@ -68,7 +68,7 @@ export function screensFor(screens: readonly Screen[], level: Screen['level'], a
 }
 
 /** Endpoints that are asked with a body and change nothing. */
-const LOOKS = ['/audit/verify', '/platform/audit/verify', '/conversations/search', '/consent/lookup', '/bundle/compare', '/hosts/challenge'];
+const LOOKS = ['/audit/verify', '/platform/audit/verify', '/conversations/search', '/consent/lookup', '/bundle/compare', '/hosts/challenge', '/knowledge/search'];
 
 /** Whether nothing on these screens changes anything: what an auditor sees. */
 export function isReadOnly(screens: readonly Screen[]): boolean {

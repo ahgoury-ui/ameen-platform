@@ -31,6 +31,8 @@ export const CHANGES: Readonly<Record<'tenant' | 'platform', Readonly<Record<str
     'action.binding.activate': CONFIGURED,
     'pack.overlay.activate': CONFIGURED,
     'config.bundle.import': CONFIGURED,
+    'knowledge.source.use': CONFIGURED,
+    'knowledge.answer.use': CONFIGURED,
     // One change of the connection, the rules, the actions and how the assistant presents itself: for whoever may do each of them alone.
     // E and B are told that it is not approved yet. Of one that is, they are refused what they may not do themselves: connect-people.test.ts.
     'connect.publish': { propose: 'A', approve: 'AR', apply: 'AEB', see: EVERYONE },
@@ -54,7 +56,7 @@ export const CHANGES: Readonly<Record<'tenant' | 'platform', Readonly<Record<str
 /** Who sees the content of each part of a bundle. */
 export const PARTS: Readonly<Record<string, string>> = {
   hosts: 'AESU', issuers: 'AESU', exchanges: 'AESU', agents: 'AESU', roles: 'ASU', policies: 'AERU',
-  connectors: EVERYONE, bindings: EVERYONE, overlays: EVERYONE, consent: EVERYONE, retention: EVERYONE, models: EVERYONE, channel: EVERYONE,
+  connectors: EVERYONE, bindings: EVERYONE, overlays: EVERYONE, consent: EVERYONE, retention: EVERYONE, models: EVERYONE, channel: EVERYONE, knowledge: EVERYONE,
 };
 
 /** Endpoint, who reaches it, and, where the answer can hold personal data, who of them sees it unmasked. */
@@ -101,6 +103,18 @@ export const ACCESS: Readonly<Record<string, readonly [reach: string, clear?: st
   'POST /connect/drafts/:id/preview': ['AEB', 'A'],
   'POST /connect/drafts/:id/sandbox': ['AEB'],
   'POST /connect/drafts/:id/changes': ['AEB'],
+  // The staff of a tenant see all of its knowledge, whatever labels a customer needs for it.
+  'GET /knowledge/sources': [EVERYONE],
+  'POST /knowledge/sources': ['AEB'],
+  'GET /knowledge/sources/:id': [EVERYONE],
+  'GET /knowledge/sources/:id/text': [EVERYONE],
+  'POST /knowledge/sources/:id/changes': ['AEB'],
+  'POST /knowledge/sources/:id/refresh': ['AEB'],
+  'POST /knowledge/sources/:id/withdraw': ['AEB'],
+  'POST /knowledge/search': [EVERYONE],
+  'GET /knowledge/answers': [EVERYONE],
+  'POST /knowledge/answers/changes': ['AEB'],
+  'POST /knowledge/answers/:id/withdraw': ['AEB'],
   'GET /policies': ['AERU'],
   'GET /policy-start': ['AERU'],
   'GET /policies/:version': ['AERU'],

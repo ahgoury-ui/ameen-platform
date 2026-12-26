@@ -23,6 +23,10 @@ Only the server constructs the things it is given. `storage`, `ledger`, `packs`,
 | `suggestions` | After a plain answer, ask the pack's suggestion action |
 | `limits` | Times and bounds, see `DEFAULT_LIMITS`. `lookupMs` (24 hours) is how long after a turn began the gateway is trusted to still hold the record of its requests; it must not be longer than the gateway's `requestRetentionMs` (7 days) |
 
+## Documents
+
+With a `knowledge` port an approved answer is given before anything else. What rules and patterns place at an action goes there. Any other question goes to the tenant's documents before an action is guessed or the customer is asked which one is meant. Requests, reports, complaints and questions about what is the customer's own never do (decision [0079](../decisions/0079-what-may-go-to-documents.md)). The answer cites the passage. With `wording: 'model'` the model only chooses which of the passages found is told; the passage itself is sent, whole, as what its document says (decision [0077](../decisions/0077-a-passage-and-its-source.md)).
+
 ## What comes back
 
 | Status | Meaning |
@@ -91,7 +95,7 @@ await runtime.switches.set(scope, { mode: 'safe', by: actor, reason: 'incident 1
 await runtime.switches.mode(scope);   // 'normal' | 'safe' | 'stopped'
 ```
 
-`safe`: no model, no write, no accepted confirmation; reads at L0 and approved answers only. A confirmation or a proposal that waits stays as it was, with the same id, and can be answered when the mode has passed. `stopped`: every turn is refused. Every change is audited. The mode is asked again before every step and before the answer is composed, so a turn that is running stops before its next step; if it had carried something out, the answer still says what was done, with the receipt. A mode that cannot be read counts as stopped. The switch for the whole deployment is the server's `platformMode`.
+`safe`: no model, no write, no accepted confirmation; reads at L0, approved answers, and documents found by their words only. A confirmation or a proposal that waits stays as it was, with the same id, and can be answered when the mode has passed. `stopped`: every turn is refused. Every change is audited. The mode is asked again before every step and before the answer is composed, so a turn that is running stops before its next step; if it had carried something out, the answer still says what was done, with the receipt. A mode that cannot be read counts as stopped. The switch for the whole deployment is the server's `platformMode`.
 
 ## Audit records
 

@@ -15,12 +15,13 @@ import { connectRoutes } from './sections/connect.js';
 import { contentRoutes } from './sections/content.js';
 import { governanceRoutes } from './sections/governance.js';
 import { identityRoutes } from './sections/identity.js';
+import { knowledgeRoutes } from './sections/knowledge.js';
 import { peopleRoutes } from './sections/people.js';
 import { tenantRoutes } from './sections/tenant.js';
 
 export function tableOf(deps: ControlPlaneDeps, parts: { readonly tenants: Tenants; readonly bundles: Bundles; readonly platformKinds: PlatformKinds; readonly connecting: Connecting }): readonly Route[] {
   return Object.freeze([
-    ...tenantRoutes(deps), ...identityRoutes(deps), ...contentRoutes(deps), ...governanceRoutes(deps, parts), ...peopleRoutes(deps), ...auditRoutes(deps), ...configurationRoutes(deps, parts.bundles), ...connectRoutes(parts.connecting),
+    ...tenantRoutes(deps), ...identityRoutes(deps), ...contentRoutes(deps), ...governanceRoutes(deps, parts), ...peopleRoutes(deps), ...auditRoutes(deps), ...configurationRoutes(deps, parts.bundles), ...connectRoutes(parts.connecting), ...knowledgeRoutes(deps),
     ...platformRoutes(deps, parts.tenants, parts.bundles, parts.platformKinds, parts.connecting),
   ]);
 }

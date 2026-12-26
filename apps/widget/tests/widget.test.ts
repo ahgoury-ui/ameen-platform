@@ -147,6 +147,16 @@ test('a conversation: the disclosure first, a message, a question answered with 
   assert.deepEqual([asked[2]?.body['question'], asked[2]?.body['accepted'], asked[2]?.body['sessionId']], ['q-1', true, 's_1']);
 });
 
+test('the sources of an answer: a page is a link, a document is named, and what is neither leads nowhere', async () => {
+  const { page, write } = await chatOf([stream(['done', reply({ text: 'Within 21 days.', citations: [{ title: 'Returns', uri: 'https://www.shop.example/returns' }, { title: MARKUP }, { title: 'Trap', uri: 'javascript:alert(1)' }, { title: ' ' }] })])]);
+  await write('How long?');
+  const [section] = page.all('section').filter(({ className }) => className === 'sources');
+  assert.ok(section);
+  assert.equal(section.all('li').length, 3);
+  assert.deepEqual(section.all('a').map((link) => link.attributes.get('href')), ['https://www.shop.example/returns']);
+  assert.ok(section.textContent.includes(MARKUP) && section.textContent.includes('Trap'));
+});
+
 test('a confirmation without buttons of its own is answered with its token', async () => {
   const summary = { component: 'confirmation', version: 1, props: { title: 'Pay' }, fallbackText: 'Pay' };
   const { page, write, asked } = await chatOf([stream(['done', reply({ confirmation: { token: 't-1', summary } })]), json(reply())]);

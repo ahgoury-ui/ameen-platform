@@ -8,15 +8,15 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { join } from 'node:path';
 import { repoRoot } from './lib/files.mjs';
-import { visitConsole, visitWizard } from './lib/console-visit.mjs';
+import { visitConsole, visitKnowledge, visitWizard } from './lib/console-visit.mjs';
 import { eventsOf, send } from './lib/http-client.mjs';
 
-/** What each tenant's customer does: a look at something, and a change that is confirmed, repeated with the same key, and declined. */
+/** What each tenant's customer does: a look at something, and a change that is confirmed, repeated with the same key, and declined. `knows`: a question to its documents, the answer and the source. `members`: one that only members are answered. */
 const JOURNEYS = Object.freeze({
-  'demo-bank': { look: 'show all my account balances', found: /18250\.4/, component: 'account_balance_summary', change: ['freeze my card', 'Demo Classic'], locale: 'en' },
-  'demo-hotel': { look: 'what time is check-in', found: /15:00/, component: 'info_card', change: ['cancel my reservation please', 'DH-50721'], locale: 'en' },
-  'demo-shop': { look: 'where is my order DS-20417?', found: /out for delivery/, component: 'info_card', change: ['cancel order DS-20417'], locale: 'en' },
-  'demo-clinic': { look: 'what time do you open on friday', found: /14:00/, component: 'info_card', change: ['I want to make a complaint', 'nobody was at the desk'], locale: 'ar' },
+  'demo-bank': { look: 'show all my account balances', found: /18250\.4/, component: 'account_balance_summary', knows: { asks: 'What does early settlement of home finance cost?', finds: /1 percent/, source: 'home-finance' }, members: { asks: 'On which floor is the members desk?', finds: /second floor/ }, change: ['freeze my card', 'Demo Classic'], locale: 'en' },
+  'demo-hotel': { look: 'what time is check-in', found: /15:00/, component: 'info_card', knows: { asks: 'How big may a dog be to stay?', finds: /10 kilograms/, source: 'pets-and-smoking' }, members: { asks: 'When does the members lounge serve cake?', finds: /15:00 to 17:00/ }, change: ['cancel my reservation please', 'DH-50721'], locale: 'en' },
+  'demo-shop': { look: 'where is my order DS-20417?', found: /out for delivery/, component: 'info_card', knows: { asks: 'How long are gift cards valid?', finds: /three years/, source: 'gift-cards' }, members: { asks: 'When do members see the winter collection?', finds: /first Monday/ }, change: ['cancel order DS-20417'], locale: 'en' },
+  'demo-clinic': { look: 'what time do you open on friday', found: /14:00/, component: 'info_card', knows: { asks: 'هل يسمح بشرب الماء قبل تحليل الدم؟', finds: /يسمح بشرب الماء/, source: 'before-a-test-ar' }, members: { asks: 'What do members of the patient club get on their birthday?', finds: /free check-up/ }, change: ['I want to make a complaint', 'nobody was at the desk'], locale: 'ar' },
 });
 
 const STARTED_WITHIN_MS = 90_000;
@@ -45,7 +45,7 @@ async function startProcess() {
  * @param {keyof typeof JOURNEYS} tenant
  */
 async function visit({ api, site }, tenant) {
-  const { look, found, component, change, locale } = JOURNEYS[tenant];
+  const { look, found, component, knows, members, change, locale } = JOURNEYS[tenant];
   const host = `${tenant}.localhost:${api.port}`;
   const origin = `http://localhost:${site}`;
   let count = 0;
@@ -76,6 +76,15 @@ async function visit({ api, site }, tenant) {
   assert.match(looked?.data.text, found);
   assert.equal(looked?.data.ui[0].component, component);
 
+  // From the tenant's documents, with the source; and of what is for members nothing to anybody else.
+  const known = await say(knows.asks);
+  assert.match(known.text, knows.finds);
+  assert.deepEqual(known.citations.map((/** @type {any} */ { sourceId }) => sourceId), [knows.source], JSON.stringify(known));
+  assert.match((await say(members.asks)).text, members.finds);
+  const stranger = (await ask('/v1/disclosure', { body: { locale } })).json.sessionId;
+  const told = (await ask('/v1/chat', { body: { sessionId: stranger, idempotencyKey: next(), locale, input: { kind: 'text', text: members.asks } } })).json;
+  assert.ok(!members.finds.test(told.text) && told.citations.length === 0, JSON.stringify(told));
+
   /** Asks for the change and returns the button that says yes or no. @param {'confirm' | 'cancel'} kind */
   const askFor = async (kind) => {
     let reply;
@@ -102,6 +111,7 @@ export async function runEndToEnd() {
     const tenants = /** @type {(keyof typeof JOURNEYS)[]} */ (Object.keys(JOURNEYS));
     const lines = await Promise.all(tenants.map(async (tenant) => `${tenant}: ${await visit(server, tenant)} messages, as expected`));
     lines.push(await visitConsole(server));
+    lines.push(await visitKnowledge(server));
     lines.push(await visitWizard(server));
     server.child.send('shutdown');
     const timer = setTimeout(() => server.child.kill('SIGKILL'), STOPPED_WITHIN_MS);

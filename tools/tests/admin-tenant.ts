@@ -31,6 +31,24 @@ async function connectOwn({ ok, twoPeople }: AdminWorld): Promise<void> {
   await twoPeople(SHOP, 'demo-admin', 'demo-admin-2', `${at}/changes`, { version: ready });
 }
 
+export const RETURNS = { source: 'returns', title: 'Returns', name: 'returns.md', content: '# Returns\n\nUnused goods are taken back within 21 days.', labels: [] };
+const ANSWER = { answer: 'gift-wrap', questions: ['Do you wrap gifts?'], text: 'Yes. Wrapping a gift is free.', sources: ['returns'] };
+
+/** A source and an approved answer that rests on it. */
+async function know({ ok, twoPeople }: AdminWorld): Promise<void> {
+  await ok(SHOP, 'demo-business', '/knowledge/sources', { body: RETURNS });
+  await twoPeople(SHOP, 'demo-business', 'demo-risk', '/knowledge/sources/returns/changes', {});
+  await twoPeople(SHOP, 'demo-business', 'demo-risk', '/knowledge/answers/changes', ANSWER);
+}
+
+/** The next of each, asked for and not decided. */
+export async function askNext({ ok }: AdminWorld): Promise<JsonObject[]> {
+  await ok(SHOP, 'demo-business', '/knowledge/sources', { body: { ...RETURNS, content: `${RETURNS.content} Bring the receipt.`, replace: true } });
+  const source = await ok(SHOP, 'demo-business', '/knowledge/sources/returns/changes', { body: { reason: 'the receipt' } });
+  const answer = await ok(SHOP, 'demo-business', '/knowledge/answers/changes', { body: { ...ANSWER, text: 'Yes, and it is free.', reason: 'shorter' } });
+  return [source.change, answer.change];
+}
+
 /** Something in every part of the configuration, made by the people whose task it is. */
 export async function furnish(world: AdminWorld): Promise<void> {
   const { ok, put: replace, twoPeople } = world;
@@ -48,6 +66,7 @@ export async function furnish(world: AdminWorld): Promise<void> {
   }
   await ok(SHOP, 'demo-engineer', '/bindings/revoke', { body: { id: 'orders.cancel_order' } });
   await change('demo-business', 'demo-risk', '/overlays/changes', { overlay: { format: 1, pack: 'generic', packVersion: '1.0.0', actions: { disable: ['orders.get_invoice'] } } });
+  await know(world);
   await connectOwn(world);
   await ok(SHOP, 'demo-risk', '/policies', { body: { content: { ...RULES, version: 'own-1' } } });
   await change('demo-risk', 'demo-admin', '/policies/own-1/changes', {});
@@ -100,6 +119,8 @@ export async function outAndBack(world: AdminWorld, wait: (ms: number) => void, 
   // A customer, the tenant's own system, the staff and their roles are there again. What is not in a bundle is not.
   await mode.refresh();
   const session = await world.session(SHOP, customer);
+  assert.match((await world.say(SHOP, session, 'Do you wrap gifts?', { token: customer })).json.text, /Wrapping a gift is free/);
+  assert.match((await world.say(SHOP, session, 'How many days are unused goods taken back?', { token: customer })).json.text, /21 days/);
   assert.match((await world.say(SHOP, session, 'track my order DS-90001', { token: customer })).json.text, /packed/);
   assert.equal((await ok(SHOP, 'demo-risk', '/policies')).active.version, 'own-1');
   const { items } = await ok(SHOP, 'demo-admin', '/actions');

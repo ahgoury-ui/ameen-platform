@@ -1,0 +1,125 @@
+/** What every reader of a format gives: headings and texts in their order, and what it left out. */
+import { Pace, refusal } from '../common.js';
+import { clean, oneLine } from '../text/clean.js';
+import { lastSentenceOf } from '../text/sentences.js';
+
+/** One item of a list, or one row of a table with the names of its columns. */
+export interface Line {
+  readonly kind: 'item' | 'row';
+  /** Lines of the same list or table have the same number. */
+  readonly of: number;
+  /** What stands before it and says what it is an item of: the sentence before the list, the items it stands under. Without it the line may say the opposite. */
+  readonly lead: string;
+  /** How deep it stands in lists within lists. */
+  readonly depth: number;
+}
+
+export interface Block {
+  /** 1 to 6 for a heading. */
+  readonly level?: number;
+  readonly text: string;
+  readonly line?: Line;
+}
+
+export interface Extracted {
+  readonly title?: string;
+  readonly blocks: readonly Block[];
+  /** Parts a visitor of the page would not have seen: they are never used, and an approver is told. */
+  readonly hiddenParts: number;
+  /** Style sheets and rules that may hide text and could not be read: hidden text may be among the blocks, and an approver is told. */
+  readonly unreadStyles: number;
+  /** Characters without a shape that were taken out. */
+  readonly unseenCharacters: number;
+}
+
+const MAX_DEPTH = 6;
+/** The longest sentence before a list that is repeated with its items. */
+const MAX_LEAD = 200;
+
+/** How often the text of a document may stand in its rows, which say the names of their columns each time. */
+const MOST_REPEATED = 4;
+/** The name of a column, or what heads some rows. It is said again with every row, so it is short. */
+const nameOf = (raw = ''): string => oneLine(clean(raw.slice(0, MAX_LEAD)).text);
+
+/** Collects blocks within a limit. */
+export class Collector {
+  readonly blocks: Block[] = [];
+  hiddenParts = 0;
+  unreadStyles = 0;
+  unseenCharacters = 0;
+  title: string | undefined;
+  #characters = 0;
+  /** What stands in the rows a second time: the names of columns, and the row above. */
+  #repeated = 0;
+  #list = 0;
+  /** The sentence right before the list that may come. */
+  #before = '';
+  /** The items above the next one, by depth. */
+  #above: string[] = [];
+  /** The names of the table that is read, made ready once: it says them again with every row. */
+  #names: { readonly raw: readonly string[]; readonly ready: readonly string[] } = { raw: [], ready: [] };
+  #under = { raw: '', ready: '' };
+
+  constructor(private readonly most: number, readonly pace: Pace) {}
+
+  #taken(raw: string): string {
+    if (raw === '') return '';
+    const { text, unseen } = clean(raw);
+    this.unseenCharacters += unseen;
+    const line = oneLine(text);
+    this.#characters += line.length;
+    if (this.#characters > this.most) throw refusal('too_large', `the document holds more than ${this.most} characters of text`);
+    return line;
+  }
+
+  /** A heading or a paragraph. */
+  add(raw: string, level?: number): void {
+    const line = this.#taken(raw);
+    if (line === '') return;
+    this.apart();
+    this.#before = level === undefined ? lastSentenceOf(line, MAX_LEAD) : '';
+    this.blocks.push(level === undefined ? { text: line } : { level, text: line });
+  }
+
+  /** What comes is another list or table. */
+  apart(): void {
+    this.#list += 1;
+    this.#above = [];
+  }
+
+  item(raw: string, depth = 0): void {
+    const text = this.#taken(raw);
+    if (text === '') return;
+    const at = Math.min(depth, MAX_DEPTH, this.#above.length);
+    this.#above.length = at;
+    const lead = [this.#before, ...this.#above].filter((part) => part !== '').join(' ').slice(-2 * MAX_LEAD);
+    this.blocks.push({ text, line: { kind: 'item', of: this.#list, lead, depth: at } });
+    this.#above.push(lastSentenceOf(text, MAX_LEAD));
+  }
+
+  /** One row: each field by the name of its column, where it has one. `under`: the row that heads those below it. */
+  row(cells: readonly string[], names: readonly string[] = [], under = ''): void {
+    if (names.length > 0 && this.#names.raw !== names) this.#names = { raw: names, ready: names.map(nameOf) };
+    const ready = names.length > 0 ? this.#names.ready : [];
+    const fields = cells.flatMap((cell, index) => {
+      const [value, name = ''] = [this.#taken(cell), ready[index]];
+      return value === '' ? [] : [name === '' ? value : `${name}: ${value}`];
+    });
+    // Whoever reads the rows asks after each whether to give way: a wide row is much work, however short it is.
+    this.pace.due(16 * cells.length);
+    if (fields.length === 0) return;
+    if (under !== this.#under.raw) this.#under = { raw: under, ready: nameOf(under) };
+    const above = this.#under.ready;
+    const text = `${above === '' ? '' : `${above} – `}${fields.join('; ')}`;
+    this.#repeated += text.length;
+    this.pace.due(text.length);
+    if (this.#repeated > MOST_REPEATED * this.most) throw refusal('too_large', `the rows of the document hold more than ${MOST_REPEATED * this.most} characters with the names of their columns`);
+    this.blocks.push({ text, line: { kind: 'row', of: this.#list, lead: this.#before, depth: 0 } });
+  }
+
+  done(): Extracted {
+    const { blocks, hiddenParts, unreadStyles, unseenCharacters, title } = this;
+    if (!blocks.some(({ level }) => level === undefined)) throw refusal('no_text', 'the document holds no text that can be searched');
+    return { blocks, hiddenParts, unreadStyles, unseenCharacters, ...(title === undefined ? {} : { title }) };
+  }
+}

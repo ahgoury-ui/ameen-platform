@@ -9,6 +9,7 @@ interface Common {
   readonly id: string;
   readonly optional?: boolean;
   readonly locale?: string;
+  readonly tags?: readonly string[];
 }
 
 export interface RoutingCase extends Common {
@@ -16,6 +17,8 @@ export interface RoutingCase extends Common {
   readonly expect?: Place;
   readonly reject?: Place;
   readonly allowNoRoute?: boolean;
+  /** A request, a report or what is the customer's own: a document must not answer it. */
+  readonly noDocument?: true;
 }
 
 export interface GroundingCase extends Common {
@@ -38,8 +41,15 @@ export interface MultiIntentCase extends Common {
   readonly firstStepOnly?: boolean;
 }
 
-export type EvalCase = RoutingCase | GroundingCase | SlotFillCase | MultiIntentCase;
-export type EvalKind = 'routing' | 'grounding' | 'slot_fill' | 'multi_intent';
+/** A question to the documents of the set: the passage that answers it, or that none does. */
+export interface RetrievalCase extends Common {
+  readonly query: string;
+  readonly finds?: { readonly source: string; readonly contains: string };
+  readonly nothing?: true;
+}
+
+export type EvalCase = RoutingCase | GroundingCase | SlotFillCase | MultiIntentCase | RetrievalCase;
+export type EvalKind = 'routing' | 'grounding' | 'slot_fill' | 'multi_intent' | 'retrieval';
 
 export interface EvalSet {
   readonly id: string;

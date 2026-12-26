@@ -1,0 +1,71 @@
+{"id": "delivery-cost", "query": "What does delivery in the city cost?", "locale": "en", "finds": {"source": "delivery", "contains": "20 AED"}, "tags": ["document-words"]}
+{"id": "delivery-free", "query": "From what amount is delivery free?", "locale": "en", "finds": {"source": "delivery", "contains": "150 AED"}, "tags": ["document-words"]}
+{"id": "delivery-shelf", "query": "On which days do you bring big furniture?", "locale": "en", "finds": {"source": "delivery", "contains": "Tuesdays"}, "tags": ["own-words"]}
+{"id": "delivery-away", "query": "What happens to the parcel when I am out?", "locale": "en", "finds": {"source": "delivery", "contains": "neighbour"}, "tags": ["own-words"]}
+{"id": "guarantee-long", "query": "How long is the guarantee?", "locale": "en", "finds": {"source": "guarantee", "contains": "two years"}, "tags": ["document-words"]}
+{"id": "guarantee-battery", "query": "How long is the guarantee for batteries?", "locale": "en", "finds": {"source": "guarantee", "contains": "six months"}, "tags": ["document-words"]}
+{"id": "guarantee-wet", "query": "My device got wet, is that covered by the warranty?", "locale": "en", "finds": {"source": "guarantee", "contains": "not covered"}, "tags": ["own-words"]}
+{"id": "repair-time", "query": "How many days does it take to fix something?", "locale": "en", "finds": {"source": "guarantee", "contains": "ten working days"}, "tags": ["own-words"]}
+{"id": "gift-valid", "query": "How long are gift cards valid?", "locale": "en", "finds": {"source": "gift-cards", "contains": "three years"}, "tags": ["document-words"]}
+{"id": "gift-cash", "query": "Can I get cash for a gift card?", "locale": "en", "finds": {"source": "gift-cards", "contains": "not exchanged"}, "tags": ["document-words"]}
+{"id": "gift-sizes", "query": "Which vouchers can I buy as a present?", "locale": "en", "finds": {"source": "gift-cards", "contains": "250"}, "tags": ["own-words"]}
+{"id": "class-price", "query": "What does the woodwork class cost?", "locale": "en", "finds": {"source": "workshops", "contains": "90 AED"}, "tags": ["document-words"]}
+{"id": "class-refund", "query": "Do I get my money back if I cancel the class?", "locale": "en", "finds": {"source": "workshops", "contains": "two days before"}, "tags": ["document-words"]}
+{"id": "class-size", "query": "How many participants are there in a course?", "locale": "en", "finds": {"source": "workshops", "contains": "eight people"}, "tags": ["own-words"]}
+{"id": "club-join", "query": "Is joining the customer club free?", "locale": "en", "finds": {"source": "club", "contains": "free"}, "tags": ["document-words"]}
+{"id": "club-worth", "query": "How much are 100 points worth?", "locale": "en", "finds": {"source": "club", "contains": "5 AED"}, "tags": ["document-words"]}
+{"id": "club-expire", "query": "Do loyalty points expire?", "locale": "en", "finds": {"source": "club", "contains": "24 months"}, "tags": ["own-words"]}
+{"id": "ar-delivery-cost", "query": "كم تكلفة التوصيل داخل المدينة؟", "locale": "ar", "finds": {"source": "delivery-ar", "contains": "20"}, "tags": ["document-words"]}
+{"id": "ar-delivery-days", "query": "كم يوم يحتاج التوصيل؟", "locale": "ar", "finds": {"source": "delivery-ar", "contains": "يومي عمل"}, "tags": ["own-words"]}
+{"id": "ar-guarantee", "query": "ما مدة ضمان البطاريات؟", "locale": "ar", "finds": {"source": "guarantee-ar", "contains": "ستة أشهر"}, "tags": ["document-words"]}
+{"id": "ar-repair", "query": "متى يخلص تصليح الجهاز؟", "locale": "ar", "finds": {"source": "guarantee-ar", "contains": "عشرة أيام"}, "tags": ["own-words"]}
+{"id": "ar-gift-valid", "query": "كم سنة بطاقة الهدية صالحة؟", "locale": "ar", "finds": {"source": "gift-cards-ar", "contains": "ثلاث سنوات"}, "tags": ["document-words"]}
+{"id": "ar-gift-cash", "query": "هل يمكن استبدال بطاقة الهدية بالنقود؟", "locale": "ar", "finds": {"source": "gift-cards-ar", "contains": "لا تُستبدل"}, "tags": ["document-words"]}
+{"id": "none-paint", "query": "Which paint do you recommend for a bathroom?", "locale": "en", "nothing": true, "tags": ["no-answer"]}
+{"id": "none-rent", "query": "Can I rent a drill for a weekend?", "locale": "en", "nothing": true, "tags": ["no-answer"]}
+{"id": "none-bike", "query": "Do you sell bicycles for children?", "locale": "en", "nothing": true, "tags": ["no-answer"]}
+{"id": "none-export", "query": "Do you ship to other continents?", "locale": "en", "nothing": true, "tags": ["no-answer"]}
+{"id": "none-job", "query": "Are there internships for students?", "locale": "en", "nothing": true, "tags": ["no-answer"]}
+{"id": "ar-none-bike", "query": "هل تبيعون دراجات للأطفال؟", "locale": "ar", "nothing": true, "tags": ["no-answer"]}
+{"id": "ar-none-paint", "query": "أي دهان تنصحون به للحمام؟", "locale": "ar", "nothing": true, "tags": ["no-answer"]}
+{"id": "ar-none-rent", "query": "هل يمكن استئجار مثقاب ليوم واحد؟", "locale": "ar", "nothing": true, "tags": ["no-answer"]}
+{"id": "typed-01", "query": "delivery price", "locale": "en", "finds": {"source": "delivery", "contains": "20 AED"}, "tags": ["as-typed"]}
+{"id": "typed-02", "query": "warrenty on batteries", "locale": "en", "finds": {"source": "guarantee", "contains": "six months"}, "tags": ["as-typed"]}
+{"id": "typed-03", "query": "voucher expiry", "locale": "en", "finds": {"source": "gift-cards", "contains": "three years"}, "tags": ["as-typed"]}
+{"id": "typed-04", "query": "how much is the carpentry course", "locale": "en", "finds": {"source": "workshops", "contains": "90 AED"}, "tags": ["as-typed"]}
+{"id": "typed-05", "query": "reward points value", "locale": "en", "finds": {"source": "club", "contains": "5 AED"}, "tags": ["as-typed"]}
+{"id": "typed-06", "query": "do you deliver shelves on friday", "locale": "en", "finds": {"source": "delivery", "contains": "Fridays"}, "tags": ["as-typed"]}
+{"id": "typed-07", "query": "سعر التوصيل", "locale": "ar", "finds": {"source": "delivery-ar", "contains": "20"}, "tags": ["as-typed"]}
+{"id": "typed-08", "query": "صلاحية بطاقات الهدايا", "locale": "ar", "finds": {"source": "gift-cards-ar", "contains": "ثلاث سنوات"}, "tags": ["as-typed"]}
+{"id": "typed-09", "query": "كفالة المنتجات كم سنة", "locale": "ar", "finds": {"source": "guarantee-ar", "contains": "سنتان"}, "tags": ["as-typed"]}
+{"id": "typed-10", "query": "متى توصلون الرفوف", "locale": "ar", "finds": {"source": "delivery-ar", "contains": "الثلاثاء"}, "tags": ["as-typed"]}
+{"id": "near-en-01", "query": "How much is delivery to the islands?", "locale": "en", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-en-02", "query": "Is delivery by drone free?", "locale": "en", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-en-03", "query": "On which days are refrigerators brought?", "locale": "en", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-en-04", "query": "Do you deliver on the same evening?", "locale": "en", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-en-05", "query": "How long is the guarantee for shoes?", "locale": "en", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-en-06", "query": "Does the guarantee cover scratches?", "locale": "en", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-en-07", "query": "Does the guarantee cover rust?", "locale": "en", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-en-08", "query": "What does the guarantee cost for five years?", "locale": "en", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-en-09", "query": "How long do repairs of antique clocks take?", "locale": "en", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-en-10", "query": "Can a gift card be printed at home?", "locale": "en", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-en-11", "query": "Are gift cards valid for the online auction?", "locale": "en", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-en-12", "query": "Do you sell gift cards for 500 AED to companies with a logo?", "locale": "en", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-en-13", "query": "How much is the welding class?", "locale": "en", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-en-14", "query": "Is there a woodwork class for advanced learners?", "locale": "en", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-en-15", "query": "Are lunches included in the woodwork class?", "locale": "en", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-en-16", "query": "Can children join the woodwork class?", "locale": "en", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-en-17", "query": "How many points do I need for a free coffee?", "locale": "en", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-en-18", "query": "Does the customer club have a birthday present?", "locale": "en", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-en-19", "query": "Can points be given to a friend?", "locale": "en", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-en-20", "query": "Is there a yearly fee for gold members?", "locale": "en", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-en-21", "query": "What does a pickup of an old sofa cost?", "locale": "en", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-en-22", "query": "How much do batteries cost?", "locale": "en", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-ar-01", "query": "كم تكلفة التوصيل إلى الجزر؟", "locale": "ar", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-ar-02", "query": "هل يشمل الضمان الخدوش؟", "locale": "ar", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-ar-03", "query": "ما مدة ضمان الأحذية؟", "locale": "ar", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-ar-04", "query": "كم يستغرق إصلاح الساعات القديمة؟", "locale": "ar", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-ar-05", "query": "كم سعر دورة اللحام؟", "locale": "ar", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-ar-06", "query": "هل يمكن طباعة بطاقة الهدية في البيت؟", "locale": "ar", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-ar-07", "query": "هل تسلم الثلاجات يوم الجمعة؟", "locale": "ar", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-ar-08", "query": "كم سعر البطاريات؟", "locale": "ar", "nothing": true, "tags": ["near-topic"]}

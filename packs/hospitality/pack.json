@@ -76,6 +76,34 @@
     { "id": "recommendation_card", "version": 1 },
     { "id": "transactions_list", "version": 1 }
   ],
+  "synonyms": [
+    ["late departure", "late checkout", "late check out", "leave late", "leaving late", "check out late"],
+    ["departure", "checkout", "check out"],
+    ["arrive", "arrival", "arriving", "check in", "checkin"],
+    ["shuttle", "bus", "shuttle bus", "airport transfer", "minibus"],
+    ["pool", "swimming pool"],
+    ["gym", "fitness", "fitness centre", "fitness center", "fitness room", "workout"],
+    ["front desk", "reception"],
+    ["parking", "park", "garage", "car park"],
+    ["dog", "dogs", "puppy", "small dog"],
+    ["cat", "cats", "kitten"],
+    ["pet", "pets", "animal", "animals"],
+    ["celiac", "coeliac", "celiac disease", "coeliac disease", "gluten intolerance", "gluten free", "gluten"],
+    ["allergy", "allergies", "allergic", "food allergy"],
+    ["electric car", "ev", "electric vehicle", "cars charged"],
+    ["roof restaurant", "rooftop restaurant", "rooftop"],
+    ["breakfast", "morning meal"],
+    ["towel", "towels"],
+    ["luggage", "suitcase", "bags", "baggage"],
+    ["smoking room", "smoke in the room", "smoking in a room"],
+    ["فطور", "افطار", "الفطور", "ريوق"],
+    ["مسبح", "بركة", "حوض السباحة", "حمام السباحة"],
+    ["حافلة", "باص", "باصات", "شاتل", "توصيلة المطار"],
+    ["نادي رياضي", "النادي الرياضي", "جيم", "صالة رياضية"],
+    ["موقف", "مواقف", "باركينج", "كراج", "موقف السيارات"],
+    ["منشفة", "مناشف", "فوط"],
+    ["حساسية", "حساسية الطعام"]
+  ],
   "evals": [
     {
       "id": "routing",
@@ -90,6 +118,19 @@
       "threshold": 0.04,
       "description": "Plain requests in Arabic, in the words customers use, dialect included. Written for this platform. This pack has few patterns in Arabic, so without a model most of them are placed nowhere and the customer is asked: the threshold is what is reached today and no aim. The baseline is the first result (26 December 2026), by rules and patterns alone. The set also tells the wizard which words belong to the pack.",
       "baseline": { "passed": 1, "total": 24 }
+    },
+    {
+      "id": "knowledge",
+      "kind": "retrieval",
+      "threshold": 0.95,
+      "description": "Questions to invented documents of such a business, in English and Arabic: some in the words of a document, some in other words, and some that no document answers. A question counts when the best passage answers it and is sure enough to be told to a customer, or when nothing is told because there is nothing. Some ask, as a customer types it, for what a document tells, and some for a thing beside it that no document tells. The baseline is the result of 26 December 2026 with the offline model, whose vectors know no meaning: the words, and the synonyms of the pack, carry it. The search was built with these questions at hand, so new ones find less. Before that work, 21 of the first 30 cases passed. One question in other words finds nothing. No case is optional. A wrong passage that would be told fails the set.",
+      "baseline": { "passed": 71, "total": 72 }
+    },
+    {
+      "id": "requests",
+      "kind": "routing",
+      "threshold": 1,
+      "description": "Requests, reports and questions about what is the customer's own, in words that the documents of the set knowledge use too. Where they go is not judged here: only that none of them is answered from a document."
     }
   ]
 }

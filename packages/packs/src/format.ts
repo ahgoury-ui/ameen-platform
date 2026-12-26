@@ -25,6 +25,9 @@ const actionId = text(128, ACTION_ID, 'an action id such as orders.track');
 const slotName = text(64, SLOT, 'a slot name of letters, digits and underscores');
 const field = text(64, /^[\p{L}\p{N}_-]{1,64}$/u, 'the name of a field');
 const word = text(32, /^\p{Ll}{2,32}$/u, 'one word in small letters');
+const phrase = text(64, /^[\p{L}\p{M}\p{N}][\p{L}\p{M}\p{N} '-]*$/u, 'a word or a few words');
+/** Groups of words and phrases that ask for the same thing in a tenant's documents. */
+export const synonyms = list(list(phrase, 2, 16), 1, 200);
 const locale = text(35, LOCALE, 'a language tag');
 const sentence = text(2000);
 export const localized = record(LOCALE, sentence, 32);
@@ -129,7 +132,7 @@ const disclosure = object({ version: text(64), locale, text: sentence, show: one
 export const disclosures = list(disclosure, 1, 64);
 export const retentionRules = record(/^[a-z][a-z0-9_.-]{0,63}$/, integer(1, 36_500), 32);
 const evalSet = object(
-  { id, kind: oneOf(['routing', 'grounding', 'slot_fill', 'multi_intent']), threshold: number, description: sentence },
+  { id, kind: oneOf(['routing', 'grounding', 'slot_fill', 'multi_intent', 'retrieval']), threshold: number, description: sentence },
   {
     /** An earlier result on the cases that ask the same as they did then: the previous platform's, or this platform's first. The evaluation stage fails below it. */
     baseline: object({ passed: integer(0, 100_000), total: integer(1, 100_000) }),
@@ -145,7 +148,7 @@ export const manifestFile = object(
     rulebook: list(object({ id: name, text: localized }), 1, 100), evals: list(evalSet, 0, 32),
   },
   {
-    demoTenants: list(id, 0, 16), components: list(object({ id: name, version: integer(1, 1000) }), 0, 100), knowledgeLanes: list(id, 0, 32),
+    demoTenants: list(id, 0, 16), components: list(object({ id: name, version: integer(1, 1000) }), 0, 100), knowledgeLanes: list(id, 0, 32), synonyms,
     dataClasses: list(object({ id: name, description: sentence }), 0, 32),
     /** Fields that never leave in full: demonstration data that holds one must have a mask over it. */
     maskedFields: list(field, 0, 64),

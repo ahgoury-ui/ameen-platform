@@ -25,7 +25,8 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 |---|---|---|---|---|---|
 | WP10 | Control plane and console | Opus | Fable (console and store: Sonnet) | done | 2026-12-25 |
 | WP11 | Connect your own systems | Opus | Fable (wizard, packs and round 3: Sonnet) | done | 2026-12-26 |
-| WP12 | Knowledge | Opus | Fable | not started | |
+| WP12 | Knowledge | Opus | Fable (answer quality and console: Sonnet) | done | 2026-12-26 |
+| WP12b | Documents in every major format (owner request, below) | Opus | Fable | not started | |
 | WP13 | Evaluations and model upgrade pipeline | Opus | Fable | not started | |
 | WP14 | Deploy anywhere | Opus | Fable | not started | |
 | WP15 | Observability, operations and audit evidence | Opus | Fable | not started | |
@@ -50,9 +51,21 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 | WP22 | Customers' own AI agents | Fable designs, Opus builds | Fable | not started | |
 | WP23 | Enterprise options | Fable designs, Opus builds | Fable | not started | |
 
+## Added by the owner
+
+**WP12b - Documents in the major formats** (asked for on 2026-12-26; not in the build plan; the owner left the scope to the lead). Customers have PDF files, images and other widely known formats.
+
+- One port for reading a document, with an adapter for each format, so that a format is added without touching ingestion, search or approval.
+- Now: PDF; Word (`docx`), Excel (`xlsx`), PowerPoint (`pptx`); pictures and scanned pages (PNG, JPEG, TIFF, WebP) by reading the text in them, English and Arabic. Reading pictures is off by default where its measured accuracy is poor.
+- Later, when a customer asks: old Office files (`doc`, `xls`, `ppt`), OpenDocument, RTF, e-mail. Until then they are refused with a clear message.
+- Files are hostile: all formats, HTML and Markdown included, are read in a process apart from the server with limits on time, memory and size, and without a network. Then `knowledge.addresses` can be on by default again (0080).
+- What was read from a picture or a scan is marked, with how sure the reading is, and the person who approves sees it beside the original.
+- Libraries are chosen by licence, upkeep and size, and each gets a decision record (AGENTS.md rule 5). Everything runs offline.
+- Accept: a set of invented files for each format, in both languages, is ingested, approved and answered from with a true citation (page, sheet or slide); a damaged, locked, oversized or hostile file of each format is refused without harm to the server.
+
 ## Owner actions
 
-1. **Free more space on drive C:.** About 2 GB free on 2026-12-24 (it was 0 on 2026-12-23). Builds run with `TEMP`, `TMP` and `npm_config_cache` on D: (`D:\ameen-wp00-tmp`); a plain `npm run verify` uses the OS temp directory on C:.
+1. **Free more space on drive C:.** About 1.3 GB free on 2026-12-26. Builds run with `TEMP`, `TMP` and `npm_config_cache` on D: (`D:\ameen-wp00-tmp`); a plain `npm run verify` uses the OS temp directory on C:.
 2. **After a reboot, start the container machine:** `podman machine start`. Podman 5.8.10 (portable release) is in `D:\Podman`, on the user PATH, with `XDG_DATA_HOME=D:\Podman\data` so the machine image stays on D:.
 3. **Delete `D:\ameen-wp00-tmp`** when no build session is running (npm cache, temp files and review fixtures; nothing depends on it).
 4. **Before production: one live exchange with each model provider family and each secret store you will use** (OpenAI-compatible, Azure, Anthropic, Google; Azure Key Vault, AWS Secrets Manager, Google Secret Manager, Vault). No fixture in WP05 was recorded from a real service; only plain non-streaming chat for OpenAI-compatible and Azure follows the old repository's working code. This needs accounts and keys, which only the owner has.
@@ -63,6 +76,19 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 Done: container runtime installed (Podman, 2026-12-24); GitHub repository created and `main` pushed, verify workflow green (2026-12-23).
 
 ## Log
+
+### WP12 — Knowledge — done 2026-12-26
+
+- **Built:** a tenant's documents (text, Markdown, HTML, JSON, CSV), found by words and, with a measured embedding model, by meaning; every answer is a whole passage with its source; approved answers given word for word; labels that decide who may see what; every new text waits for a second person, who sees all of it; one guard that keeps requests, reports and questions about the customer's own away from documents; a console screen in English and Arabic; demo documents and evaluation sets in each pack. Guide: `docs/guides/knowledge.md`.
+- **Decisions:** 0073 to 0080. No new dependency.
+- **Web pages are off by default (0080).** An operator can switch them on. Four reviews each found another document written to be slow, and pages are written by strangers; they come back as a default with the separate reading process of WP12b.
+- **Review:** four rounds. The plan allows three; the owner approved a fourth, narrow one. Fable for the core, Sonnet for answer quality and console in rounds 1 and 2 (a deviation from Part 4, to spare the Fable quota). Round 4 closed everything except one blocking fault: a table with very many wide rows held the process for up to 7 s at once (10 to 51 s of work as CSV). **Fixed by the lead, not seen by a reviewer again:** the reviewer's own probe now shows 0.3 s and no more than 20 ms at once for CSV and Markdown, and a test holds the bound. Two smaller findings on hidden text (`:-webkit-any-link`, inward shadows) were fixed with it.
+- **Answer quality, offline:** blind questions of the reviewer (167): 74 of 93 found, 0 wrong; 2 wrong of 74 that have no answer. The builder's unseen set: 29 of 37 found, 1 wrong; 0 wrong of 19 without an answer.
+- **Verify:** lead at `9d56c30`: 2688 tests, 2678 pass, 0 fail, 10 skipped (PostgreSQL). `npm run e2e` as expected. PostgreSQL, two full runs on the owner's computer: 245 and 246 of 247. Three different tests failed, each once and each on a time limit (two of erasure with statement limits as short as 500 ms, and the rolling restart, where a node was not ready in 90 s), and each passed in the other run; the erasure tests passed 5 times of 5 by themselves, and WP12 does not change the store. Put down to a busy machine; the run on GitHub decides.
+- **Not verified:** no real embedding or chat model; no real browser; the Arabic was read by no native speaker, and Arabic dialect is the weakest part (owner actions 6 and 7).
+- **Known limits:** uploaded files are still read in the server's own process, so another slow document cannot be ruled out until WP12b. PDF and Word are refused. Most real pages have styles that cannot be read, and the approver is then told to compare. Where rules place a question at an action of the pack, documents are not asked.
+- **Handed forward:** WP12b: the separate process, formats. WP13: a real model on the Arabic sets, thresholds of nearness, wording, words of alarm in Arabic. WP14: browser test of the screen.
+- WP11, after its merge: the GitHub run of `a0ca8ad` passed with 2663 tests, none skipped.
 
 ### WP11 — Connect your own systems — done 2026-12-26
 

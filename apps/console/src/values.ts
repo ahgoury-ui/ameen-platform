@@ -58,10 +58,13 @@ function leaves(value: Json | undefined, path: string, into: Map<string, string>
   for (const [name, item] of inside) leaves(item, path === '' ? named(name) : `${path}.${named(name)}`, into);
 }
 
+/** By name, and the items of a list in their order: the tenth behind the second. */
+const inOrder = (a: string, b: string): number => a.localeCompare(b, 'en', { numeric: true }) || (a < b ? -1 : a > b ? 1 : 0);
+
 /** What is different between two values, in the order of their names. */
 export function differencesOf(now: Json | undefined, after: Json | undefined): readonly Difference[] {
   const [before, next] = [new Map<string, string>(), new Map<string, string>()];
   if (now !== null) leaves(now, '', before);
   if (after !== null) leaves(after, '', next);
-  return [...new Set([...before.keys(), ...next.keys()])].filter((path) => before.get(path) !== next.get(path)).sort().map((path) => ({ path, now: before.get(path), after: next.get(path) }));
+  return [...new Set([...before.keys(), ...next.keys()])].filter((path) => before.get(path) !== next.get(path)).sort(inOrder).map((path) => ({ path, now: before.get(path), after: next.get(path) }));
 }

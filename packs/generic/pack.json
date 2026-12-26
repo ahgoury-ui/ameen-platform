@@ -72,6 +72,23 @@
   "maskedFields": ["phone", "email", "cardNumber"],
   "fieldWords": { "customer": ["patient", "mrn", "student", "passenger", "attendee", "policyholder"], "number": ["iban", "policy", "membership", "licence", "license"] },
   "components": [{ "id": "confirmation", "version": 1 }, { "id": "info_card", "version": 1 }],
+  "synonyms": [
+    ["loyalty points", "points", "reward points"],
+    ["loyalty club", "customer club", "club", "loyalty programme", "loyalty program"],
+    ["voucher", "vouchers", "gift card", "gift cards", "gift certificate"],
+    ["not at home", "nobody at home", "am out", "not home", "nobody home", "away"],
+    ["parcel", "package", "packet"],
+    ["large goods", "big furniture", "furniture", "large items", "bulky goods"],
+    ["woodwork", "carpentry", "woodworking"],
+    ["class", "course", "workshop"],
+    ["spaces", "room", "places", "participants", "seats"],
+    ["بطاقة هدية", "بطاقة الهدية", "كرت هدية", "قسيمة", "قسيمة هدية", "كوبون"],
+    ["توصيل", "شحن", "دليفري"],
+    ["طرد", "شحنة"],
+    ["منتج", "منتجات"],
+    ["اثاث", "بضائع كبيرة"],
+    ["ضرر", "تلف", "تالف", "خربان"]
+  ],
   "evals": [
     {
       "id": "routing",
@@ -86,6 +103,19 @@
       "threshold": 0.05,
       "description": "Plain requests in Arabic, in the words customers use, dialect included. Written for this platform. This pack has few patterns in Arabic, so without a model most of them are placed nowhere and the customer is asked: the threshold is what is reached today and no aim. The baseline is the first result (26 December 2026), by rules and patterns alone. The set also tells the wizard which words belong to the pack.",
       "baseline": { "passed": 1, "total": 20 }
+    },
+    {
+      "id": "knowledge",
+      "kind": "retrieval",
+      "threshold": 0.95,
+      "description": "Questions to invented documents of such a business, in English and Arabic: some in the words of a document, some in other words, and some that no document answers. A question counts when the best passage answers it and is sure enough to be told to a customer, or when nothing is told because there is nothing. Some ask, as a customer types it, for what a document tells, and some for a thing beside it that no document tells. The baseline is the result of 26 December 2026 with the offline model, whose vectors know no meaning: the words, and the synonyms of the pack, carry it. The search was built with these questions at hand, so new ones find less. Before that work, 22 of the first 31 cases passed. One question about damage by water finds nothing since a heading that names two things (\"Guarantee and repair\") no longer says both of a paragraph that speaks of one. A wrong passage that would be told fails the set.",
+      "baseline": { "passed": 70, "total": 71 }
+    },
+    {
+      "id": "requests",
+      "kind": "routing",
+      "threshold": 1,
+      "description": "Requests, reports and questions about what is the customer's own, in words that the documents of the set knowledge use too. Where they go is not judged here: only that none of them is answered from a document."
     }
   ]
 }

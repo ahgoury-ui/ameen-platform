@@ -162,6 +162,9 @@ describe('issuer configuration', () => {
       { ...base, maxTokenAgeSeconds: 1 },
       { ...base, roleMap: { admins: 'Not A Role' } },
       { ...base, roleClaim: 'a b' },
+      { ...base, labelClaim: 'a b' },
+      { ...base, labelMap: { all: 'public' } },
+      { ...base, labelMap: { all: 'of|staff' } },
       { ...base, secret: 'x' },
     ];
     for (const input of bad) assert.throws(() => checkIssuerConfig(input), { code: 'validation_failed' }, JSON.stringify(input).slice(0, 200));

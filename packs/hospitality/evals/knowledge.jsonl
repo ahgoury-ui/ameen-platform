@@ -1,0 +1,72 @@
+{"id": "pool-hours", "query": "When is the pool open?", "locale": "en", "finds": {"source": "pool-rules", "contains": "21:00"}, "tags": ["document-words"]}
+{"id": "pool-child", "query": "May my ten year old go swimming alone?", "locale": "en", "finds": {"source": "pool-rules", "contains": "with an adult"}, "tags": ["own-words"]}
+{"id": "pool-towels", "query": "Do I have to pay for towels at the pool?", "locale": "en", "finds": {"source": "pool-rules", "contains": "free of charge"}, "tags": ["own-words"]}
+{"id": "gym-night", "query": "Is the gym open at night?", "locale": "en", "finds": {"source": "pool-rules", "contains": "day and night"}, "tags": ["document-words"]}
+{"id": "breakfast-hours", "query": "Until when is breakfast served?", "locale": "en", "finds": {"source": "breakfast-times", "contains": "10:30"}, "tags": ["document-words"]}
+{"id": "breakfast-price", "query": "What does breakfast cost if I did not book it?", "locale": "en", "finds": {"source": "breakfast-times", "contains": "75 AED"}, "tags": ["document-words"]}
+{"id": "breakfast-celiac", "query": "I have celiac disease, is there food for me?", "locale": "en", "finds": {"source": "breakfast-times", "contains": "gluten"}, "tags": ["own-words"]}
+{"id": "roof-kids", "query": "Can we bring teenagers to the roof restaurant?", "locale": "en", "finds": {"source": "breakfast-times", "contains": "16 years"}, "tags": ["own-words"]}
+{"id": "pet-dog", "query": "Can my small dog stay with me?", "locale": "en", "finds": {"source": "pets-and-smoking", "contains": "60 AED"}, "tags": ["document-words"]}
+{"id": "pet-cat", "query": "Do you accept cats?", "locale": "en", "finds": {"source": "pets-and-smoking", "contains": "not accepted"}, "tags": ["document-words"]}
+{"id": "smoke-where", "query": "Where can I have a cigarette?", "locale": "en", "finds": {"source": "pets-and-smoking", "contains": "terrace"}, "tags": ["own-words"]}
+{"id": "shuttle-often", "query": "How often does the airport shuttle go?", "locale": "en", "finds": {"source": "getting-here", "contains": "40 minutes"}, "tags": ["document-words"]}
+{"id": "shuttle-price", "query": "Is there a bus from the airport and what is its price?", "locale": "en", "finds": {"source": "getting-here", "contains": "free"}, "tags": ["own-words"]}
+{"id": "car-charge", "query": "Can I charge an electric car?", "locale": "en", "finds": {"source": "getting-here", "contains": "first level"}, "tags": ["own-words"]}
+{"id": "late-leave", "query": "What does late departure cost?", "locale": "en", "finds": {"source": "late-arrival", "contains": "half"}, "tags": ["document-words"]}
+{"id": "luggage", "query": "Can you store my suitcase after I leave the room?", "locale": "en", "finds": {"source": "late-arrival", "contains": "kept free"}, "tags": ["own-words"]}
+{"id": "ar-pool", "query": "متى يفتح المسبح؟", "locale": "ar", "finds": {"source": "pool-rules-ar", "contains": "21:00"}, "tags": ["document-words"]}
+{"id": "ar-pool-child", "query": "هل يمكن لطفلي السباحة وحده؟", "locale": "ar", "finds": {"source": "pool-rules-ar", "contains": "بالغ"}, "tags": ["own-words"]}
+{"id": "ar-breakfast", "query": "متى يقدم الإفطار؟", "locale": "ar", "finds": {"source": "breakfast-times-ar", "contains": "10:30"}, "tags": ["document-words"]}
+{"id": "ar-breakfast-price", "query": "كم سعر الفطور إذا ما حجزته؟", "locale": "ar", "finds": {"source": "breakfast-times-ar", "contains": "75"}, "tags": ["own-words"]}
+{"id": "ar-shuttle", "query": "كل كم دقيقة تنطلق الحافلة من المطار؟", "locale": "ar", "finds": {"source": "getting-here-ar", "contains": "40"}, "tags": ["document-words"]}
+{"id": "ar-parking", "query": "كم سعر موقف السيارات؟", "locale": "ar", "finds": {"source": "getting-here-ar", "contains": "30"}, "tags": ["document-words"]}
+{"id": "none-wedding", "query": "Can we hold a wedding for 200 people?", "locale": "en", "nothing": true, "tags": ["no-answer"]}
+{"id": "none-tennis", "query": "Do you have a tennis court?", "locale": "en", "nothing": true, "tags": ["no-answer"]}
+{"id": "none-laundry", "query": "How much is it to have a shirt ironed?", "locale": "en", "nothing": true, "tags": ["no-answer"]}
+{"id": "none-horse", "query": "Where can I ride horses nearby?", "locale": "en", "nothing": true, "tags": ["no-answer"]}
+{"id": "none-doctor", "query": "Is there a doctor in the building?", "locale": "en", "nothing": true, "tags": ["no-answer"]}
+{"id": "ar-none-wedding", "query": "هل لديكم قاعة للأعراس؟", "locale": "ar", "nothing": true, "tags": ["no-answer"]}
+{"id": "ar-none-laundry", "query": "كم تكلفة كي القميص؟", "locale": "ar", "nothing": true, "tags": ["no-answer"]}
+{"id": "ar-none-tennis", "query": "هل يوجد ملعب تنس؟", "locale": "ar", "nothing": true, "tags": ["no-answer"]}
+{"id": "typed-01", "query": "swimming pool times", "locale": "en", "finds": {"source": "pool-rules", "contains": "7:00"}, "tags": ["as-typed"]}
+{"id": "typed-02", "query": "brekfast hours", "locale": "en", "finds": {"source": "breakfast-times", "contains": "6:30"}, "tags": ["as-typed"]}
+{"id": "typed-03", "query": "are dogs allowed", "locale": "en", "finds": {"source": "pets-and-smoking", "contains": "60 AED"}, "tags": ["as-typed"]}
+{"id": "typed-04", "query": "car park price", "locale": "en", "finds": {"source": "getting-here", "contains": "30 AED"}, "tags": ["as-typed"]}
+{"id": "typed-05", "query": "late check out fee", "locale": "en", "finds": {"source": "late-arrival", "contains": "half"}, "tags": ["as-typed"]}
+{"id": "typed-06", "query": "bus from the airport", "locale": "en", "finds": {"source": "getting-here", "contains": "40 minutes"}, "tags": ["as-typed"]}
+{"id": "typed-07", "query": "مواعيد المسبح", "locale": "ar", "finds": {"source": "pool-rules-ar", "contains": "7:00"}, "tags": ["as-typed"]}
+{"id": "typed-08", "query": "باص المطار مجاني؟", "locale": "ar", "finds": {"source": "getting-here-ar", "contains": "مجانية"}, "tags": ["as-typed"]}
+{"id": "typed-09", "query": "سعر الفطور", "locale": "ar", "finds": {"source": "breakfast-times-ar", "contains": "75"}, "tags": ["as-typed"]}
+{"id": "typed-10", "query": "مناشف المسبح بكم", "locale": "ar", "finds": {"source": "pool-rules-ar", "contains": "مجانية"}, "tags": ["as-typed"]}
+{"id": "near-en-01", "query": "Is the pool cleaned with salt?", "locale": "en", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-en-02", "query": "When does the children's pool open?", "locale": "en", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-en-03", "query": "Can I book a swimming teacher?", "locale": "en", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-en-04", "query": "Does the gym have a boxing ring?", "locale": "en", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-en-05", "query": "How much is a personal trainer in the gym?", "locale": "en", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-en-06", "query": "Is breakfast served in the room?", "locale": "en", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-en-07", "query": "How much is lunch in the garden restaurant?", "locale": "en", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-en-08", "query": "Until when is dinner served on the roof?", "locale": "en", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-en-09", "query": "Is there live music in the garden restaurant?", "locale": "en", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-en-10", "query": "Do you have halal meals at the pool?", "locale": "en", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-en-11", "query": "Does the shuttle go to the beach?", "locale": "en", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-en-12", "query": "How much is the shuttle for groups to the harbour?", "locale": "en", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-en-13", "query": "Is there parking for buses?", "locale": "en", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-en-14", "query": "Is parking in front of the building free at the weekend?", "locale": "en", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-en-15", "query": "How much is it to wash a car?", "locale": "en", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-en-16", "query": "Can parrots stay in the room?", "locale": "en", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-en-17", "query": "What does a dog sitter cost?", "locale": "en", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-en-18", "query": "Is there a smoking room for cigars?", "locale": "en", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-en-19", "query": "How much is an early arrival at 6 in the morning?", "locale": "en", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-en-20", "query": "Can luggage be sent to the airport?", "locale": "en", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-en-21", "query": "What does a second key for the room cost?", "locale": "en", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-en-22", "query": "Are umbrellas free of charge?", "locale": "en", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-ar-01", "query": "متى يفتح مسبح الأطفال؟", "locale": "ar", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-ar-02", "query": "كم سعر مدرب السباحة؟", "locale": "ar", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-ar-03", "query": "كم سعر الغداء في مطعم الحديقة؟", "locale": "ar", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-ar-04", "query": "هل تذهب الحافلة إلى الشاطئ؟", "locale": "ar", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-ar-05", "query": "كم سعر غسيل السيارة؟", "locale": "ar", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-ar-06", "query": "هل يوجد في النادي الرياضي مدرب يوغا؟", "locale": "ar", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-ar-07", "query": "هل يقدم الإفطار في الغرفة؟", "locale": "ar", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-ar-08", "query": "كم سعر الوصول المبكر؟", "locale": "ar", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-whom-01", "query": "Is there a sauna in the gym?", "locale": "en", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-whom-02", "query": "What does the pool for children cost?", "locale": "en", "nothing": true, "tags": ["near-topic"]}

@@ -14,8 +14,9 @@ const place = { agent: short, subAgent: short, action: short };
 const target = object({ agent: short }, { subAgent: short, action: short });
 const common = { tags: list(short, 0, 16), notes: text(1000), customer: short, /** Counts towards no threshold. */ optional: boolean, locale: short };
 
-const routingCase = refine(object({ id: caseId, query }, { ...common, expect: target, reject: object({}, place), allowNoRoute: boolean }), (value, path, issues) => {
-  if ((value.expect === undefined) === (value.reject === undefined)) issues.add(path, 'needs exactly one of expect and reject');
+const routingCase = refine(object({ id: caseId, query }, { ...common, expect: target, reject: object({}, place), allowNoRoute: boolean, /** It must not be answered from a document. That holds without saying for a case whose action is expected. */ noDocument: oneOf([true]) }), (value, path, issues) => {
+  if (value.expect && value.reject) issues.add(path, 'needs exactly one of expect and reject, and not both');
+  if (!value.expect && !value.reject && !value.noDocument) issues.add(path, 'needs exactly one of expect and reject, or noDocument alone');
   if (value.reject && Object.keys(value.reject).length === 0) issues.add(`${path}.reject`, 'names nothing');
 });
 const groundingCase = object(
@@ -31,11 +32,20 @@ const turn = refine(object({ expect: object({}, { state: oneOf(['asking', 'done'
 const slotFillCase = object({ id: caseId, turns: list(turn, 1, 32) }, common);
 const multiIntentCase = object({ id: caseId, query, steps: list(target, 1, 8) }, { ...common, /** Only the first step has to be found. */ firstStepOnly: boolean });
 
-const KINDS = { routing: routingCase, grounding: groundingCase, slot_fill: slotFillCase, multi_intent: multiIntentCase } as const satisfies Record<EvalSetDoc['kind'], Schema<unknown>>;
+/** What the best passage says that the documents of the set hold for a question, or that they hold nothing about it. */
+const retrievalCase = refine(object({ id: caseId, query }, { ...common, finds: object({ source: caseId, contains: short }), nothing: oneOf([true]) }), (value, path, issues) => {
+  if ((value.finds === undefined) === (value.nothing === undefined)) issues.add(path, 'needs exactly one of finds and nothing');
+});
+const documentLine = object({ id: caseId, title: short, locale: short, text: text(20_000) }, { labels: list(caseId, 0, 8) });
+export type EvalDocument = Infer<typeof documentLine>;
+
+const KINDS = { routing: routingCase, grounding: groundingCase, slot_fill: slotFillCase, multi_intent: multiIntentCase, retrieval: retrievalCase } as const satisfies Record<EvalSetDoc['kind'], Schema<unknown>>;
 export type EvalCase = Infer<(typeof KINDS)[EvalSetDoc['kind']]>;
 
 export interface EvalSet extends EvalSetDoc {
   readonly cases: readonly EvalCase[];
+  /** What the questions of a set about retrieval are asked of. */
+  readonly documents?: readonly EvalDocument[];
 }
 
 /** What a case may name. */
@@ -49,9 +59,13 @@ export interface Names {
 
 const MAX_CASES = 5000;
 
-/** The cases of a set as they stand in its file. Problems are reported with the number of the line. */
-export function parseCases(set: EvalSetDoc, content: string, path: string, issues: Issues): readonly EvalCase[] {
-  const cases: EvalCase[] = [];
+/** The cases of a set as they stand in its file. */
+export const parseCases = (set: EvalSetDoc, content: string, path: string, issues: Issues): readonly EvalCase[] => parseLines(KINDS[set.kind] as Schema<EvalCase>, content, path, issues, 'cases');
+export const parseDocuments = (content: string, path: string, issues: Issues): readonly EvalDocument[] => parseLines(documentLine, content, path, issues, 'documents');
+
+/** One value a line, each with an id of its own. Problems are reported with the number of the line. */
+function parseLines<T extends { readonly id: string }>(schema: Schema<T>, content: string, path: string, issues: Issues, what: string): readonly T[] {
+  const cases: T[] = [];
   const seen = new Set<string>();
   const lines = content.split('\n');
   for (const [index, line] of lines.entries()) {
@@ -65,15 +79,15 @@ export function parseCases(set: EvalSetDoc, content: string, path: string, issue
       continue;
     }
     const before = issues.list.length;
-    KINDS[set.kind].check(value, at, issues);
+    schema.check(value, at, issues);
     if (issues.list.length > before) continue;
-    const found = value as EvalCase;
+    const found = value as T;
     if (seen.has(found.id)) issues.add(at, `the id ${found.id} is used twice`);
     seen.add(found.id);
     cases.push(found);
   }
-  if (cases.length === 0 && issues.list.length === 0) issues.add(path, 'holds no cases');
-  if (cases.length > MAX_CASES) issues.add(path, `holds more than ${MAX_CASES} cases`);
+  if (cases.length === 0 && issues.list.length === 0) issues.add(path, `holds no ${what}`);
+  if (cases.length > MAX_CASES) issues.add(path, `holds more than ${MAX_CASES} ${what}`);
   return cases;
 }
 
@@ -101,9 +115,11 @@ export function checkCases(set: EvalSet, names: Names, path: string, issues: Iss
         const slots = action === undefined ? undefined : names.actions.get(action)?.slots;
         for (const slot of [fill?.slot, expect.slot]) if (slot !== undefined && !slots?.some((known) => known.name === slot)) issues.add(at, `names the slot ${slot}, which ${action ?? 'no action of the case'} does not have`);
       }
+    } else if ('finds' in found || 'nothing' in found) {
+      if (found.finds && !set.documents?.some(({ id }) => id === found.finds?.source)) issues.add(at, `names the document ${found.finds.source}, which the set does not have`);
     } else if ('steps' in found) found.steps.forEach((step) => checkPlace(step, names, at, issues));
     else {
-      if (found.expect) checkPlace(found.expect, names, at, issues);
+      if ('expect' in found && found.expect) checkPlace(found.expect, names, at, issues);
       if ('reject' in found && found.reject) checkPlace(found.reject, names, at, issues);
       if ('response' in found) for (const component of found.response.components ?? []) if (!names.components.has(component)) issues.add(at, `names the component ${component}, which the pack does not declare`);
     }

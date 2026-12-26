@@ -1,10 +1,13 @@
 /**
  * The worker. It takes jobs that are due, of any tenant, and does each inside its tenant's flow:
- * turns whose node stopped are taken up again, and the retention schedule of a tenant is run. A job
+ * turns whose node stopped are taken up again, the retention schedule of a tenant is run, and
+ * addresses are read and vectors made for its knowledge. That last work can take long, so it has a
+ * lane of its own and no turn waits behind it. A job
  * is held by a lease; when this process dies the lease runs out and another worker gets the job.
  */
 import { RESUME_QUEUE, type AgentRuntime, type ResumeJob } from '@ameen/agent-runtime';
 import { ErrorCodes, isPlatformError, platformScope, tenantScope, withTenant, type Clock, type LeasedJob, type TenantJobLease, type TenantScope } from '@ameen/kernel';
+import { KNOWLEDGE_QUEUE, type Knowledge } from '@ameen/knowledge';
 import type { StoreAdapter } from '@ameen/store';
 import { PURGE_QUEUE, type Retention } from '@ameen/trust';
 import { errorFields, type Log } from './log.js';
@@ -13,6 +16,7 @@ export interface WorkerOptions {
   readonly store: Pick<StoreAdapter, 'storage' | 'platform'>;
   readonly runtime: Pick<AgentRuntime, 'resume'>;
   readonly retention: Pick<Retention, 'handlePurgeJob'>;
+  readonly knowledge: Pick<Knowledge, 'handle'>;
   /** Reads what a turn of the tenant needs and asks for without waiting, such as its time zone. No request has done so for a turn that is taken up. */
   readonly prepare: (scope: TenantScope) => Promise<unknown>;
   readonly clock: Clock;
@@ -33,9 +37,18 @@ export interface Worker {
 }
 
 const RETRY_MS = 5000;
+/** One source is read or embedded within this time, or by another worker once more: doing it twice changes nothing. */
+const KNOWLEDGE_LEASE_MS = 10 * 60_000;
+const KNOWLEDGE_AT_ONCE = 4;
+
+interface Lane {
+  readonly queues: readonly string[];
+  readonly leaseMs: number;
+  readonly batch: number;
+}
 
 /** Does one job in the flow of its tenant. What goes wrong is logged; the job is tried again. */
-function jobRunner({ store, runtime, retention, prepare, clock, log }: WorkerOptions): (leased: TenantJobLease) => Promise<void> {
+function jobRunner({ store, runtime, retention, knowledge, prepare, clock, log }: WorkerOptions): (leased: TenantJobLease) => Promise<void> {
   const { jobs } = store.storage;
   const later = (): string => new Date(clock.now() + RETRY_MS).toISOString();
 
@@ -52,6 +65,7 @@ function jobRunner({ store, runtime, retention, prepare, clock, log }: WorkerOpt
     const job = await jobs.claimed(scope, lease);
     try {
       if (job.queue === PURGE_QUEUE) await retention.handlePurgeJob(scope, job);
+      else if (job.queue === KNOWLEDGE_QUEUE) await knowledge.handle(scope, job);
       else await resume(scope, job);
     } catch (error) {
       log('error', 'worker.job.failed', { queue: job.queue, tenant: scope.tenantId, ...errorFields(error) });
@@ -75,36 +89,42 @@ function jobRunner({ store, runtime, retention, prepare, clock, log }: WorkerOpt
 export function createWorker(options: WorkerOptions): Worker {
   const { store, log, workerId, leaseMs, pollMs = 1000, batch = 8 } = options;
   const one = jobRunner(options);
-  let [running, stopping] = [Promise.resolve(), false];
-  let wake: () => void = () => undefined;
+  const lanes: readonly Lane[] = [{ queues: [RESUME_QUEUE, PURGE_QUEUE], leaseMs, batch }, { queues: [KNOWLEDGE_QUEUE], leaseMs: KNOWLEDGE_LEASE_MS, batch: KNOWLEDGE_AT_ONCE }];
+  let [running, stopping]: [Promise<unknown>, boolean] = [Promise.resolve(), false];
+  const waiting = new Set<() => void>();
   let started = false;
 
-  async function once(): Promise<number> {
-    const leased = await store.platform.leaseJobs(platformScope(), [RESUME_QUEUE, PURGE_QUEUE], { workerId, leaseMs, limit: batch });
+  async function take(lane: Lane): Promise<number> {
+    const leased = await store.platform.leaseJobs(platformScope(), lane.queues, { workerId, leaseMs: lane.leaseMs, limit: lane.batch });
     await Promise.all(leased.map(one));
     return leased.length;
   }
 
-  async function loop(): Promise<void> {
+  async function loop(lane: Lane): Promise<void> {
     while (!stopping) {
-      const did = await once().catch((error: unknown) => (log('error', 'worker.lease.failed', errorFields(error)), 0));
-      if (stopping || did >= batch) continue;
+      const did = await take(lane).catch((error: unknown) => (log('error', 'worker.lease.failed', errorFields(error)), 0));
+      if (stopping || did >= lane.batch) continue;
       await new Promise<void>((resolve) => {
-        const timer = setTimeout(resolve, pollMs);
-        wake = () => (clearTimeout(timer), resolve());
+        const wake = (): void => {
+          clearTimeout(timer);
+          waiting.delete(wake);
+          resolve();
+        };
+        const timer = setTimeout(wake, pollMs);
+        waiting.add(wake);
       });
     }
   }
 
   return {
-    once,
+    once: async () => (await Promise.all(lanes.map(take))).reduce((sum, did) => sum + did, 0),
     start() {
-      if (!started) running = loop();
+      if (!started) running = Promise.all(lanes.map(loop));
       started = true;
     },
     async stop() {
       stopping = true;
-      wake();
+      for (const wake of [...waiting]) wake();
       await running;
     },
   };

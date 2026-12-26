@@ -67,6 +67,7 @@ API keys, customers, services and agents are refused. Lists take `limit` (at mos
 | Conversations | `/conversations/search`, `/held-actions`, `/unfinished-actions` |
 | People's data | `/consent`, `/data-requests`, `/retention` |
 | Audit | `/audit` |
+| Knowledge | `/knowledge/sources`, `/knowledge/answers`, `/knowledge/search` (guide [Knowledge](knowledge.md)) |
 | Configuration as code | `/bundle` |
 | The platform | `/platform/tenants`, `/platform/releases`, `/platform/switches`, `/platform/changes`, `/platform/audit` |
 
@@ -148,7 +149,6 @@ The way back is the same way: move the tenants back first, then the image. A ser
 
 - **Complaints**: a pack can have an action that takes one to the tenant's own system. The platform keeps no register of them, so there is nothing to show.
 - **Guardrails**: the guards are built in and have no settings. What they did is in the trace of a conversation.
-- **Knowledge**: a later work package.
 
 ## Known limits
 

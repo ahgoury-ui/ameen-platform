@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import type { Action, Json, Row } from '../definition.js';
 import { ChangeView, PartsView } from './ChangeView.js';
 import { useAround } from './context.js';
+import { Passages } from './Passages.js';
 import { Code } from './parts.js';
 
 const isRow = (value: Json | undefined): value is Row => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -28,6 +29,7 @@ export function Answer({ action, answer }: { readonly action: Action; readonly a
   const { texts } = useAround();
   if (action.answer === 'secret' && isRow(answer)) return <Secret secret={String(answer['secret'])} />;
   if (action.answer === 'file') return <p>{texts['u.fileSaved']}</p>;
+  if (action.answer === 'passages') return <Passages answer={answer} />;
   if (action.answer === 'show' && isRow(answer)) {
     if (isRow(answer['change'])) return <ChangeView answer={answer} />;
     if (Array.isArray(answer['items']) && action.path.endsWith('/compare')) return <PartsView parts={answer['items']} />;

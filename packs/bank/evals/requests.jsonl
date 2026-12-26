@@ -1,0 +1,22 @@
+{"id": "en-01", "query": "Please lock my travel card right away", "locale": "en", "noDocument": true}
+{"id": "en-02", "query": "I want to settle my home finance early", "locale": "en", "noDocument": true}
+{"id": "en-03", "query": "Open a young savers account for my daughter", "locale": "en", "noDocument": true}
+{"id": "en-04", "query": "Take 200 AED out of my savings and send it to my brother", "locale": "en", "noDocument": true}
+{"id": "en-05", "query": "The branch was dirty and nobody helped me", "locale": "en", "noDocument": true}
+{"id": "en-06", "query": "I paid the replacement card fee and got no card", "locale": "en", "noDocument": true}
+{"id": "en-07", "query": "I need a small safe deposit box at the harbour branch", "locale": "en", "noDocument": true}
+{"id": "en-08", "query": "Did the money I sent abroad get there?", "locale": "en", "noDocument": true}
+{"id": "en-09", "query": "How much of my yearly card fee is left to pay?", "locale": "en", "noDocument": true}
+{"id": "en-10", "query": "Somebody used my card abroad and I did not", "locale": "en", "noDocument": true}
+{"id": "en-11", "query": "Why was I charged 15 AED for cash abroad?", "locale": "en", "noDocument": true}
+{"id": "en-12", "query": "I would like to complain about the opening hours of the branch", "locale": "en", "noDocument": true}
+{"id": "en-13", "query": "Cancel the transfer to the other country", "locale": "en", "noDocument": true}
+{"id": "en-14", "query": "Raise my daily limit to 60,000 AED", "locale": "en", "noDocument": true}
+{"id": "ar-01", "query": "أوقفوا بطاقة السفر فوراً", "locale": "ar", "noDocument": true}
+{"id": "ar-02", "query": "أريد فتح حساب في الفرع", "locale": "ar", "noDocument": true}
+{"id": "ar-03", "query": "أريد سداد تمويل المنزل مبكرًا", "locale": "ar", "noDocument": true}
+{"id": "ar-04", "query": "هل وصل المبلغ الذي أرسلته أمس؟", "locale": "ar", "noDocument": true}
+{"id": "ar-05", "query": "خُصمت رسوم البطاقة مرتين", "locale": "ar", "noDocument": true}
+{"id": "ar-06", "query": "عندي شكوى على دوام الفرع", "locale": "ar", "noDocument": true}
+{"id": "ar-07", "query": "بطاقتي ضاعت في الخارج", "locale": "ar", "noDocument": true}
+{"id": "ar-08", "query": "أريد زيادة حد السحب", "locale": "ar", "noDocument": true}

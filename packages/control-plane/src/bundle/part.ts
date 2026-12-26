@@ -27,6 +27,8 @@ export interface Part {
   /** What tells the items of a part apart, where some of them may stay as they are. */
   readonly key?: (item: JsonObject) => string;
   collect(scope: TenantScope): Promise<JsonValue>;
+  /** What is there and what is wanted as a person compares them, where a list by its places would show one line more as a change of all that follow. */
+  shown?(current: JsonValue, wanted: JsonValue): { readonly current: JsonValue; readonly wanted: JsonValue };
   /** Further conditions on whoever asks or approves, for exactly this content. */
   permits?(scope: TenantScope, who: Principal, wanted: JsonValue, current: JsonValue, as: 'maker' | 'checker'): Promise<void>;
   /** Makes it so. Safe to repeat: what is already as wanted is not touched. */

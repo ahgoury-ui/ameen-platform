@@ -3,10 +3,13 @@ export { DEFAULT_LIMITS, type RuntimeLimits, type RuntimeMode, type RuntimeOptio
 export type { Switches } from './switches.js';
 export type { TurnListOptions, TurnPage, TurnSummary } from './turn-list.js';
 export { verifyGrounding, type Ungrounded, type Verdict } from './grounding/verifier.js';
+export { quoteOf, type Quoted } from './grounding/quote.js';
 export { createEvidence, type Evidence } from './grounding/evidence.js';
 export { guardInput, guardOutput, instructionTextIn, type GuardFinding } from './guards.js';
 export { PATTERN_TEXT_CHARS, patternCounters } from './patterns.js';
 export { STRATEGIES, pickStrategy, type Plan, type Strategy } from './strategies/index.js';
 export { CONFIDENCE_THRESHOLD } from './router.js';
 export { placesOf, type TextPlace } from './places.js';
+export { asksAboutOwn, forDocuments, isQuestion } from './asking.js';
+export { ENOUGH } from './knowledge.js';
 export { MIN_NAME_CHARS } from './model.js';

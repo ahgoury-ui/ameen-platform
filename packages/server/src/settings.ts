@@ -5,6 +5,7 @@
  */
 import type { AllowEntry, TokenService } from '@ameen/action-gateway';
 import { ErrorCodes, PlatformError, isSecretRef } from '@ameen/kernel';
+import { DEFAULT_KNOWLEDGE_LIMITS, type KnowledgeLimits, type Nearness } from '@ameen/knowledge';
 
 /** A remote secret store, by its scheme, with the settings of its adapter. */
 export interface SecretStoreSetting {
@@ -27,9 +28,11 @@ export interface OperatorSettings {
   readonly apiKeyPeppers: readonly string[];
   /** Purposes a customer must have agreed to before an action that is not public runs for them. */
   readonly requiredConsent: readonly string[];
+  /** How much knowledge one tenant may hold, what nearness is worth for each embedding model, and the private or plain origins whose pages may be read as documents: never those of `outbound`. `addresses`: whether web addresses are read as documents at all. */
+  readonly knowledge: { readonly addresses: boolean; readonly outbound: readonly AllowEntry[]; readonly limits: Partial<KnowledgeLimits>; readonly nearness: Readonly<Record<string, Nearness>> };
 }
 
-export const NO_SETTINGS: OperatorSettings = Object.freeze({ outbound: [], tokenServices: {}, secretStores: [], tenantSecretPrefixes: {}, platformIssuers: [], reservedHosts: [], apiKeyPeppers: [], requiredConsent: [] });
+export const NO_SETTINGS: OperatorSettings = Object.freeze({ outbound: [], tokenServices: {}, secretStores: [], tenantSecretPrefixes: {}, platformIssuers: [], reservedHosts: [], apiKeyPeppers: [], requiredConsent: [], knowledge: Object.freeze({ addresses: false, outbound: [], limits: {}, nearness: {} }) });
 
 type Plain = Record<string, unknown>;
 const isPlain = (value: unknown): value is Plain => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -47,11 +50,11 @@ function only(value: unknown, at: string, keys: readonly string[]): Plain {
   return value;
 }
 
-function readAllow(value: unknown): readonly AllowEntry[] {
-  if (!Array.isArray(value)) throw invalid('outbound', 'must be a list');
+function readAllow(value: unknown, at: string): readonly AllowEntry[] {
+  if (!Array.isArray(value)) throw invalid(at, 'must be a list');
   return value.map((item, index) => {
-    const entry = only(item, `outbound[${index}]`, ['origin', 'tenants']);
-    if (!isText(entry['origin']) || (entry['tenants'] !== undefined && !isTexts(entry['tenants']))) throw invalid(`outbound[${index}]`, 'must have an origin and may list tenants');
+    const entry = only(item, `${at}[${index}]`, ['origin', 'tenants']);
+    if (!isText(entry['origin']) || (entry['tenants'] !== undefined && !isTexts(entry['tenants']))) throw invalid(`${at}[${index}]`, 'must have an origin and may list tenants');
     return { origin: entry['origin'], ...(entry['tenants'] === undefined ? {} : { tenants: entry['tenants'] as string[] }) };
   });
 }
@@ -73,6 +76,19 @@ function readStores(value: unknown, schemes: readonly string[]): readonly Secret
   });
 }
 
+function readKnowledge(value: unknown): OperatorSettings['knowledge'] {
+  const { addresses = false, outbound = [], limits = {}, nearness = {} } = only(value, 'knowledge', ['addresses', 'outbound', 'limits', 'nearness']);
+  if (typeof addresses !== 'boolean') throw invalid('knowledge.addresses', 'must be true or false');
+  const wanted = only(limits, 'knowledge.limits', Object.keys(DEFAULT_KNOWLEDGE_LIMITS));
+  if (Object.values(wanted).some((limit) => !Number.isSafeInteger(limit) || (limit as number) < 1)) throw invalid('knowledge.limits', 'must hold whole numbers above zero');
+  if (!isPlain(nearness)) throw invalid('knowledge.nearness', 'must be an object');
+  for (const [model, measure] of Object.entries(nearness)) {
+    const { none, full } = only(measure, `knowledge.nearness.${model.slice(0, 40)}`, ['none', 'full']);
+    if (typeof none !== 'number' || typeof full !== 'number' || !(none >= 0 && none < full && full <= 1)) throw invalid(`knowledge.nearness.${model.slice(0, 40)}`, 'must go from none to full, between 0 and 1');
+  }
+  return { addresses, outbound: readAllow(outbound, 'knowledge.outbound'), limits: wanted as Partial<KnowledgeLimits>, nearness: nearness as Record<string, Nearness> };
+}
+
 /** Reads the settings file's text. Unknown settings are refused, so that a misspelled one is noticed. */
 export function parseOperatorSettings(text: string, schemes: readonly string[]): OperatorSettings {
   let value: unknown;
@@ -81,7 +97,7 @@ export function parseOperatorSettings(text: string, schemes: readonly string[]):
   } catch {
     throw invalid('the file', 'is not JSON');
   }
-  const root = only(value, 'the file', ['outbound', 'tokenServices', 'secretStores', 'tenantSecretPrefixes', 'platformIssuers', 'reservedHosts', 'consoleHost', 'apiKeyPeppers', 'requiredConsent']);
+  const root = only(value, 'the file', ['outbound', 'tokenServices', 'secretStores', 'tenantSecretPrefixes', 'platformIssuers', 'reservedHosts', 'consoleHost', 'apiKeyPeppers', 'requiredConsent', 'knowledge']);
   const texts = (key: string): readonly string[] => {
     const list = root[key] ?? [];
     if (!isTexts(list)) throw invalid(key, 'must be a list of texts');
@@ -98,7 +114,7 @@ export function parseOperatorSettings(text: string, schemes: readonly string[]):
   const peppers = texts('apiKeyPeppers');
   if (peppers.length > 4 || peppers.some((ref) => !isSecretRef(ref, schemes))) throw invalid('apiKeyPeppers', 'must list up to 4 secret references, never a secret');
   return Object.freeze({
-    outbound: readAllow(root['outbound'] ?? []),
+    outbound: readAllow(root['outbound'] ?? [], 'outbound'),
     tokenServices: Object.fromEntries(Object.entries(services).map(([name, service]) => [name, readService(service, `tokenServices.${name}`, schemes)])),
     secretStores: readStores(root['secretStores'] ?? {}, schemes),
     tenantSecretPrefixes: prefixes as Record<string, string>,
@@ -107,5 +123,6 @@ export function parseOperatorSettings(text: string, schemes: readonly string[]):
     ...(consoleHost === undefined ? {} : { consoleHost: consoleHost as string }),
     apiKeyPeppers: peppers,
     requiredConsent: texts('requiredConsent'),
+    knowledge: readKnowledge(root['knowledge'] ?? {}),
   });
 }

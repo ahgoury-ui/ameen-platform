@@ -8,6 +8,12 @@ import { HOOKS, codeOf, filesOf, loadTree, samplePack, type Tree } from './helpe
 const act = (tree: Tree, id: string): any => tree['actions/orders.json'].actions.find((action: ActionDoc) => action.id === id);
 const flow = (tree: Tree): any => tree['workflows/cancel.json'];
 const system = (tree: Tree): any => tree['connections/system.json'];
+/** A set about retrieval with one question and one document. */
+const retrieval = (tree: Tree, asks: object, document: object | null = {}): void => {
+  tree['pack.json'].evals.push({ id: 'asked', kind: 'retrieval', threshold: 1, description: 'x' });
+  tree['evals/asked.jsonl'] = JSON.stringify({ id: 'q-1', query: 'x', ...asks });
+  if (document) tree['evals/asked.documents.jsonl'] = JSON.stringify({ id: 'fees', title: 'Fees', locale: 'en', text: 'It costs five.', ...document });
+};
 const caseLine = (tree: Tree, rest: object): void => void (tree['evals/routing.jsonl'] += `${JSON.stringify({ id: 'r-3', query: 'x', ...rest })}\n`);
 const answerLine = (tree: Tree, response: object): void => {
   tree['pack.json'].evals.push({ id: 'answers', kind: 'grounding', threshold: 1, description: 'x' });
@@ -81,6 +87,9 @@ const SPOILED: readonly [title: string, spoil: (tree: Tree) => void, message: Re
   // Evaluation cases
   ['a case with two expectations', (t) => caseLine(t, { expect: { agent: 'orders' }, reject: { agent: 'orders' } }), /exactly one of expect and reject/],
   ['a case that rejects nothing', (t) => caseLine(t, { reject: {} }), /reject: names nothing/],
+  ['a case that expects nothing at all', (t) => caseLine(t, {}), /exactly one of expect and reject, or noDocument/],
+  ['a word that means the same as nothing', (t) => (t['pack.json'].synonyms = [['parcel']]), /synonyms/],
+  ['a synonym that is a pattern', (t) => (t['pack.json'].synonyms = [['parcel', '(a+)+']]), /synonyms/],
   ['a turn in which nobody does anything', (t) => (t['evals/slots.jsonl'] = '{"id":"s-1","turns":[{"expect":{"state":"done"}}]}'), /exactly one of say and fill/],
   ['a case that is not JSON', (t) => (t['evals/routing.jsonl'] += '{\n'), /routing\.jsonl:3: is not JSON/],
   ['more cases than a set may have', (t) => (t['evals/routing.jsonl'] = Array.from({ length: 5001 }, (_, n) => `{"id":"r-${n}","query":"x","expect":{"agent":"orders"}}`).join('\n')), /more than 5000 cases/],
@@ -91,6 +100,10 @@ const SPOILED: readonly [title: string, spoil: (tree: Tree) => void, message: Re
   ['a result better than all', (t) => (t['pack.json'].evals[0].baseline = { passed: 3, total: 2 }), /passed is more than total/],
   ['a result on other cases', (t) => (t['pack.json'].evals[0].baseline = { passed: 3, total: 3 }), /is about 3 cases, and 2 are as they were/],
   ['a result that counts a changed case', (t) => Object.assign(t['pack.json'].evals[0], { baseline: { passed: 2, total: 2 }, changed: { 'r-1': 'The query.' } }), /is about 2 cases, and 1 are as they were/],
+  ['questions without the documents they are asked of', (t) => retrieval(t, { finds: { source: 'fees', contains: 'five' } }, null), /asked\.documents\.jsonl: is missing/],
+  ['a question about a document that is not there', (t) => retrieval(t, { finds: { source: 'hours', contains: 'five' } }), /names the document hours, which the set does not have/],
+  ['a question that says neither what is found nor that nothing is', (t) => retrieval(t, {}), /exactly one of finds and nothing/],
+  ['a document without a language', (t) => retrieval(t, { nothing: true }, { locale: undefined }), /documents\.jsonl:1.*locale/],
   ['a change of a case that is not there', (t) => (t['pack.json'].evals[0].changed = { 'r-9': 'x' }), /r-9 is not a case/],
 ];
 
@@ -101,6 +114,12 @@ for (const [title, spoil, message] of SPOILED) {
     assert.throws(() => checkFiles(filesOf(tree), HOOKS), codeOf('validation_failed', message));
   });
 }
+
+test('a case may say only that no document answers it', () => {
+  const tree = samplePack();
+  caseLine(tree, { noDocument: true });
+  assert.doesNotThrow(() => checkFiles(filesOf(tree), HOOKS));
+});
 
 test('what a hook module makes must be hooks', () => {
   const shop = HOOKS['shop'];
@@ -119,6 +138,7 @@ const OVERLAYS: readonly [title: string, overlay: object, message: RegExp][] = [
   ['a change of who the customer is', change('orders.track', { slots: { customerId: { pattern: '^c-1$' } } }), /is set by the gateway and cannot be changed/],
   ['a slot the action does not have', change('orders.track', { slots: { number: { required: true } } }), /number is not a slot/],
   ['a change of what it disables', { actions: { change: { 'orders.track': { confirmation: 'always' } }, disable: ['orders.track'] } }, /is changed and disabled/],
+  ['a synonym that is no word', { synonyms: [['parcel', '.*']] }, /synonyms/],
   ['an agent the pack does not have', { agents: { none: { ceiling: 'L1' } } }, /overlay agent none: is not an agent/],
 ];
 for (const [title, overlay, message] of OVERLAYS) test(`an overlay is refused with ${title}`, () => assert.throws(() => apply(overlay), codeOf('validation_failed', message)));

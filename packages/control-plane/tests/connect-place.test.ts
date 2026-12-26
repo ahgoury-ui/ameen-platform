@@ -68,6 +68,10 @@ test('a phrase of nothing but common words is refused, and one that says what is
   const said = (phrase: string): readonly string[] => codesOf(compiled(draftOf([LIST], { listThings: settled(LIST, PACK, (c) => (c.phrases = [phrase])) }), PACK));
   for (const phrase of ['account', 'invoice', 'my order', 'show me the', 'I want my account']) assert.deepEqual(said(phrase), ['phrase_common'], phrase);
   for (const phrase of ['vouchers', 'points of my account', 'move my delivery']) assert.deepEqual(said(phrase), [], phrase);
+  // What a pack has no place for, and only keeps out of the documents, is free for a system of the tenant.
+  const open = structuredClone(PACK) as any;
+  open.content.evals[0].cases.push({ id: 'free', query: 'how many vouchers do i have', noDocument: true });
+  assert.deepEqual(codesOf(compiled(draftOf([LIST], { listThings: settled(LIST, open, (c) => (c.phrases = ['my vouchers'])) }), open)), []);
 });
 
 test('a tenant with several packs and no rules of its own is not given those of one pack on the way', () => {

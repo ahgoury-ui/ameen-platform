@@ -6,7 +6,7 @@
  */
 import { autonomyRank, deepFreeze, RISK_TIERS } from './kernel.js';
 import type { PackContent } from './content.js';
-import { ADDED_PREFIX, action as actionSchema, disclosures, id, masks, retentionRules, routingRule, type ActionDoc, type AgentDoc, type RoutingRule, type SlotDoc } from './format.js';
+import { ADDED_PREFIX, action as actionSchema, disclosures, id, masks, retentionRules, routingRule, synonyms, type ActionDoc, type AgentDoc, type RoutingRule, type SlotDoc } from './format.js';
 import { MAX_OVERLAY_COST, pattern } from './patterns.js';
 import { checkReferences } from './references.js';
 import { Issues, integer, limitSize, list, number, object, oneOf, record, refine, text, type Infer } from './schema.js';
@@ -38,7 +38,7 @@ export const overlayFile = object(
     ceiling: level,
     agents: record(/^[a-z][a-z0-9-]{0,63}$/, object({}, { ceiling: level, addPatterns: list(pattern, 1, 32) }), 64),
     actions: object({}, { add: list(added, 1, 64), change: record(ACTION, actionChange, 200), disable: list(actionId, 1, 200) }),
-    routing: list(rule, 1, 100), disclosures, retention: object({ rules: retentionRules }),
+    routing: list(rule, 1, 100), synonyms, disclosures, retention: object({ rules: retentionRules }),
   },
 );
 export type Overlay = Infer<typeof overlayFile>;
@@ -173,7 +173,7 @@ export function applyOverlay(content: PackContent, overlay: Overlay, hooks: Read
   const merged: PackContent = {
     ...content, ...rest, routing, actions: [...actions, ...(overlay.actions?.add ?? []).map(({ action }) => action)],
     agents: content.agents.map((agent) => changeAgent(agent, overlay, issues)),
-    manifest: { ...manifest, autonomy: { ceiling: overlay.ceiling ?? manifest.autonomy.ceiling }, disclosures: [...manifest.disclosures, ...(overlay.disclosures ?? [])], retention: mergeRetention(content, overlay, issues) },
+    manifest: { ...manifest, autonomy: { ceiling: overlay.ceiling ?? manifest.autonomy.ceiling }, disclosures: [...manifest.disclosures, ...(overlay.disclosures ?? [])], synonyms: [...(manifest.synonyms ?? []), ...(overlay.synonyms ?? [])], retention: mergeRetention(content, overlay, issues) },
   };
   checkReferences(merged, { hooks, shipped: false }, issues);
   issues.refuse(`the overlay for ${manifest.id}`);

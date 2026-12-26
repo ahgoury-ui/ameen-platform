@@ -3,14 +3,14 @@
     "sharia-knowledge.find_branch": {
       "default": {
         "branches": [
-          { "branch": "Harbour Square branch", "place": "1 Sample Square, Harbour City", "open": "08:00 to 15:00" },
-          { "branch": "Old Town branch", "place": "12 Sample Lane, Harbour City", "open": "09:00 to 16:00" }
+          { "branch": "Harbour Square branch", "place": "1 Sample Square, Harbour City", "open": "08:30 to 15:00, Sunday to Thursday" },
+          { "branch": "Old Town branch", "place": "12 Sample Lane, Harbour City", "open": "08:30 to 15:00, Sunday to Thursday" }
         ]
       }
     },
     "sharia-knowledge.find_atm": {
       "default": { "machines": [{ "place": "Harbour Square branch", "open": "All day and night" }, { "place": "Sample Mall, ground floor", "open": "10:00 to 22:00" }] }
     },
-    "sharia-knowledge.prayer_aware_hours": { "default": { "usual": "08:00 to 15:00", "friday": "08:00 to 12:00", "ramadan": "09:00 to 14:00" } }
+    "sharia-knowledge.prayer_aware_hours": { "default": { "usual": "08:30 to 15:00", "friday": "Closed", "ramadan": "09:00 to 14:00" } }
   }
 }

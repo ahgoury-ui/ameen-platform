@@ -7,5 +7,5 @@
   },
   "include": ["src/**/*.ts", "src/**/*.tsx"],
   "exclude": ["src/**/*.test.ts", "src/**/*.test.tsx", "src/**/tests/**"],
-  "references": [{ "path": "../kernel" }, { "path": "../model-gateway" }]
+  "references": [{ "path": "../kernel" }, { "path": "../knowledge" }, { "path": "../model-gateway" }]
 }

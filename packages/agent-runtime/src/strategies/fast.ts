@@ -17,7 +17,7 @@ export const APPROVED_CONFIDENCE = 0.8;
 const MAX_CHOICES = 6;
 
 /** What is said when nothing places a request: the choices of the agent it belongs to, or what the assistant can help with. */
-export function unplaced(ctx: TurnContext, intent: Intent): Part {
+export function unplaced(ctx: TurnContext, intent: Intent, nothingFound = false): Part {
   const { route } = intent;
   const pool = route.subAgent?.actions ?? route.agent?.subAgents.flatMap(({ actions }) => actions) ?? [];
   const choices = pool.flatMap((id) => ctx.view.actions.get(id) ?? []).slice(0, MAX_CHOICES).map((action) => ({ action: action.id, title: localized(action.title, ctx.locale) || action.id }));
@@ -26,16 +26,27 @@ export function unplaced(ctx: TurnContext, intent: Intent): Part {
     return basePart(intent, { outcome: 'asked', status: 'needs_input', text: ui.fallbackText, ui: [ui] });
   }
   const topics = ctx.view.agents.map((agent) => localized(agent.title, ctx.locale)).filter((title) => title !== '').slice(0, 12).join(', ');
-  return basePart(intent, { outcome: 'none', status: 'answered', text: `${say('notUnderstood', ctx.locale)} ${say('topics', ctx.locale, { list: topics })}` });
+  // Where a question was put to the documents and they hold nothing about it for this caller, that is said, and that a person can help.
+  return basePart(intent, { outcome: 'none', status: 'answered', text: `${say(nothingFound ? 'noSupport' : 'notUnderstood', ctx.locale)} ${say('topics', ctx.locale, { list: topics })}` });
 }
 
 /** A request that no pattern placed within its agent goes to the agent's first action when that is a read, as the previous platform did. */
-export function byDefault(ctx: TurnContext, intent: Intent): Intent | Part {
+export function byDefault(ctx: TurnContext, intent: Intent, nothingFound = false): Intent | Part {
   const first = intent.route.agent && !intent.route.ask ? firstRead(ctx.view, intent.route) : undefined;
-  if (!first) return unplaced(ctx, intent);
+  if (!first) return unplaced(ctx, intent, nothingFound);
   const { unsure: _settled, ...route } = intent.route;
   const subAgent = ctx.view.home(first.id)?.subAgent;
   return { ...intent, route: { ...route, action: first, ...(subAgent ? { subAgent } : {}) } };
+}
+
+/**
+ * A request whose action nothing placed: what the documents say goes before a guess at an action and
+ * before asking which one is meant, when it is a question they may answer at all (asking.ts).
+ */
+export async function documentsFirst(ctx: TurnContext, intent: Intent): Promise<Intent | Part> {
+  const looked = await fromKnowledge(ctx, intent);
+  if (typeof looked === 'object') return looked;
+  return byDefault(ctx, intent, looked === 'nothing');
 }
 
 export const fast: Strategy = {
@@ -54,7 +65,7 @@ export const fast: Strategy = {
       return [basePart(whole, { outcome: 'answered', status: 'answered', text: approved.text, ui: approved.ui, citations: [approved.citation] })];
     }
     const items: (Intent | Part)[] = [];
-    for (const intent of plan.intents) items.push(settled(intent) ? intent : intent.route.agent ? byDefault(ctx, intent) : ((await fromKnowledge(ctx, intent)) ?? unplaced(ctx, intent)));
+    for (const intent of plan.intents) items.push(settled(intent) ? intent : await documentsFirst(ctx, intent));
     return carryOut(ctx, items, 'L0');
   },
 };

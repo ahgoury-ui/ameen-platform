@@ -9,6 +9,7 @@ import { ActionForm } from '../src/ui/ActionDialog.js';
 import { BlockBody } from '../src/ui/BlockView.js';
 import { Answer } from '../src/ui/Answer.js';
 import { Differences } from '../src/ui/ChangeView.js';
+import { documentOf } from '../src/ui/FieldInput.js';
 import { show, tagsOf, unreadable } from './helpers.js';
 
 const nothing = (): void => undefined;
@@ -27,6 +28,27 @@ test('whoever asks for a text to be used has all of it before their eyes, each p
   assert.equal(tagsOf(html, 'img', 'a', 'pre').length, 0);
   assert.deepEqual(unreadable(html), []);
   assert.match(show(<Answer action={actionAt('sources', 'read')} answer={TEXT} />), /not used yet.*holds text that a reader does not see/s);
+  assert.doesNotMatch(show(<Answer action={actionAt('sources', 'read')} answer={TEXT} />), /pictures, drawings/);
+});
+
+test('whoever approves is told on which page, sheet or slide a passage stands, and that pictures were not read', () => {
+  const items = [{ kind: 'page', number: 3, to: 4 }, { kind: 'sheet', number: 2, name: '<b>Fees</b>' }, { kind: 'slide', number: 5 }, null, { kind: 'constructor', number: 1 }].map((place, index) => ({ number: index + 1, heading: '', text: 'x', place }));
+  const [html, arabic] = ['en', 'ar'].map((locale) => show(<Answer action={actionAt('sources', 'read')} answer={{ ...TEXT, items, pictures: 1 }} />, locale as 'en'));
+  assert.deepEqual([...(html as string).matchAll(/<p class="small">(.*?)<\/p>/g)].map(([, said = '']) => said.replaceAll('<!-- -->', '')), ['Page 3–4', 'Sheet 2: <bdi>&lt;b&gt;Fees&lt;/b&gt;</bdi>', 'Slide 5']);
+  assert.match(html as string, /pictures, drawings or pages without text/);
+  assert.match((arabic as string).replaceAll('<!-- -->', ''), /صفحة [3٣]–[4٤]/);
+});
+
+test('a PDF or an Office file goes as its bytes, everything else as its text, and what is neither does not go', async () => {
+  const file = (name: string, bytes: Uint8Array<ArrayBuffer>) => ({ name, arrayBuffer: async () => bytes.buffer });
+  const bytes = Uint8Array.from({ length: 60_001 }, (_, index) => (index * 7) % 256);
+  const sent = JSON.parse(await documentOf(file('Terms.PDF', bytes))) as { name: string; data: string };
+  assert.deepEqual([sent.name, Buffer.from(sent.data, 'base64').equals(bytes)], ['Terms.PDF', true]);
+  assert.equal(await documentOf(file('hours.md', new TextEncoder().encode('نفتح'))), '{"name":"hours.md","content":"نفتح"}');
+  assert.equal(await documentOf(file('big.pdf', new Uint8Array(4 * 1024 * 1024 + 1))), '');
+  await assert.rejects(documentOf(file('odd.md', bytes)));
+  const add = actionAt('sources', 'add-file');
+  assert.deepEqual(requestOf(add, { source: 'terms', title: 'Terms', file: '{"name":"a.pdf","data":"QQ=="}' }, {}), { path: '/knowledge/sources', input: { source: 'terms', title: 'Terms', name: 'a.pdf', data: 'QQ==', labels: [] } });
 });
 
 test('a question that is tried shows the approved answer, the passages with their source and age, and that there is nothing', () => {

@@ -8,9 +8,20 @@ import { useAround } from './context.js';
 /** As much as the API takes. */
 const MAX_FILE = 6 * 1024 * 1024;
 
-/** A document with its name, as the form keeps it. One that is no text in UTF-8, such as a PDF, is none. */
-async function documentOf(file: File): Promise<string> {
-  const content = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer());
+const MAX_BYTES = 4 * 1024 * 1024;
+
+function base64Of(bytes: Uint8Array): string {
+  const parts: string[] = [];
+  // So many at once as a call takes, and a number that leaves nothing over.
+  for (let from = 0; from < bytes.length; from += 24_576) parts.push(btoa(String.fromCharCode(...bytes.subarray(from, from + 24_576))));
+  return parts.join('');
+}
+
+/** A document with its name, as the form keeps it: the bytes of a PDF or an Office file, and of everything else the text. What is neither is none. */
+export async function documentOf(file: Pick<File, 'name' | 'arrayBuffer'>): Promise<string> {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if (/\.(?:pdf|docx|xlsx|pptx)$/i.test(file.name)) return bytes.length === 0 || bytes.length > MAX_BYTES ? '' : JSON.stringify({ name: file.name, data: base64Of(bytes) });
+  const content = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
   return content.includes('\0') ? '' : JSON.stringify({ name: file.name, content });
 }
 
@@ -51,7 +62,7 @@ function Input({ field, typed, onType, common }: Omit<FieldInputProps, 'mistake'
     case 'document':
       return (
         <input
-          {...common} type="file" accept={field.kind === 'file' ? 'application/json,.json' : '.txt,.md,.markdown,.html,.htm,.json,.csv'}
+          {...common} type="file" accept={field.kind === 'file' ? 'application/json,.json' : '.pdf,.docx,.xlsx,.pptx,.txt,.md,.markdown,.html,.htm,.json,.csv'}
           onChange={(event) => {
             const file = event.target.files?.[0];
             if (!file || file.size > MAX_FILE) return onType('');

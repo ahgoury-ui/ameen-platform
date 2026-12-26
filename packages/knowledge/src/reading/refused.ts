@@ -11,7 +11,7 @@ export const READ_REFUSALS = Object.freeze({
   encoding_broken: 'the document is not readable text in the encoding it names. Save it as UTF-8',
   too_large: 'the document, or what it unpacks to, is larger than what is read. Split it',
   too_deep: 'the parts of the document are nested too deeply',
-  malformed: 'the document is damaged or not well formed, or a table in it has more than 200 columns. Open it in the program it was made with and save it again',
+  malformed: 'the document is damaged, its JSON or XML is not well formed, or a table in it has more than 200 columns. Open it in the program it was made with and save it again',
   no_text: 'the document holds no text that can be searched. Text in pictures and scanned pages is not read: give it as text',
   too_many_passages: 'the document gives more passages than one source may have. Split it',
   reading_too_long: 'reading the document took too long and was stopped. Save it again in a simpler form, or split it',

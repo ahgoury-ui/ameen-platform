@@ -26,16 +26,28 @@ function Origin({ item }: { readonly item: Row }): ReactNode {
   );
 }
 
+const PLACES = new Map([['page', 'l.page'], ['sheet', 'l.sheet'], ['slide', 'l.slide']] as const);
+
+/** Where in its file it stands: whoever approves it finds it there, and a customer is told the same. */
+function Place({ item }: { readonly item: Row }): ReactNode {
+  const { texts, locale } = useAround();
+  const [label, number, to, name] = [PLACES.get(textAt(item, 'place.kind') as 'page'), at(item, 'place.number'), at(item, 'place.to'), textAt(item, 'place.name')];
+  if (typeof number !== 'number' || label === undefined) return null;
+  const shown = (one: number): string => new Intl.NumberFormat(locale).format(one);
+  return <p className="small">{texts[label]} {shown(number)}{typeof to === 'number' && <>–{shown(to)}</>}{name !== undefined && <>: <bdi>{name}</bdi></>}</p>;
+}
+
 export function Passages({ answer }: { readonly answer: Json }): ReactNode {
   const { texts } = useAround();
   const items = (at(answer, 'items') ?? []) as readonly Row[];
   const [instead, action] = [textAt(answer, 'instead'), textAt(answer, 'action')];
-  const [approved, hidden, unread, inUse] = [textAt(answer, 'approved.text'), at(answer, 'hiddenParts'), at(answer, 'unreadStyles'), at(answer, 'inUse')];
+  const [approved, hidden, unread, pictures, inUse] = [textAt(answer, 'approved.text'), at(answer, 'hiddenParts'), at(answer, 'unreadStyles'), at(answer, 'pictures'), at(answer, 'inUse')];
   return (
     <div>
       {typeof inUse === 'boolean' && items.length > 0 && <p><strong>{texts[inUse ? 'u.textInUse' : 'u.textWaits']}</strong></p>}
       {typeof hidden === 'number' && hidden > 0 && <p className="note">{texts['u.hiddenLeftOut']}</p>}
       {typeof unread === 'number' && unread > 0 && <p className="note">{texts['u.hiddenMaybe']}</p>}
+      {typeof pictures === 'number' && pictures > 0 && <p className="note">{texts['u.pictures']}</p>}
       {approved !== undefined && <><p><strong>{texts['u.approvedGiven']}</strong> (<code dir="ltr">{textAt(answer, 'approved.answer')}</code>)</p><p dir="auto">{approved}</p></>}
       {instead === 'action' && <p className="note">{texts['u.insteadAction']} <code dir="ltr">{action}</code></p>}
       {instead === 'no_question' && <p className="note">{texts['u.insteadNoQuestion']}</p>}
@@ -45,6 +57,7 @@ export function Passages({ answer }: { readonly answer: Json }): ReactNode {
             <li key={String(item['number'])}>
               {textAt(item, 'heading') !== undefined && <p dir="auto"><strong>{textAt(item, 'heading')}</strong></p>}
               <p dir="auto">{String(item['text'])}</p>
+              <Place item={item} />
               <Origin item={item} />
             </li>
           ))}

@@ -5,7 +5,7 @@
  */
 import { ErrorCodes, PlatformError, type JsonObject } from '@ameen/kernel';
 
-export type FieldKind = 'text' | 'text?' | 'reason' | 'integer' | 'integer?' | 'flag' | 'flag?' | 'json' | 'json?' | 'texts?' | 'document?';
+export type FieldKind = 'text' | 'text?' | 'reason' | 'integer' | 'integer?' | 'flag' | 'flag?' | 'json' | 'json?' | 'texts?' | 'document?' | 'bytes?';
 export type Shape = Readonly<Record<string, FieldKind>>;
 
 /** For routes that give a list a page at a time. */
@@ -16,6 +16,9 @@ export const MAX_DEPTH = 32;
 const MAX_TEXT = 4096;
 /** A description of somebody's system, pasted as it is. */
 const MAX_DOCUMENT = 2_000_000;
+/** A file that is no text, in Base64: 4 MiB. */
+export const MAX_BYTES = 4 * 1024 * 1024;
+const MAX_BASE64 = 4 * Math.ceil(MAX_BYTES / 3);
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
 export const invalid = (detail: string): PlatformError => new PlatformError(ErrorCodes.VALIDATION_FAILED, `control plane: ${detail}`);
@@ -62,6 +65,10 @@ export class Input {
     return this.#values[key] as string | undefined;
   }
 
+  bytes(key: string): Uint8Array | undefined {
+    return this.#values[key] as Uint8Array | undefined;
+  }
+
   integer(key: string): number {
     return this.#values[key] as number;
   }
@@ -104,6 +111,10 @@ function readField(key: string, kind: FieldKind, value: unknown): unknown {
     case 'document':
       if (typeof value !== 'string' || value === '' || value.length > MAX_DOCUMENT) throw wrong('a document of a usable length');
       return value;
+    case 'bytes': {
+      if (typeof value !== 'string' || value === '' || value.length > MAX_BASE64 || value.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(value)) throw wrong('a file of up to 4 MiB in Base64');
+      return new Uint8Array(Buffer.from(value, 'base64'));
+    }
     case 'reason':
       if (typeof value !== 'string' || value.trim().length < 3 || value.length > 2000) throw wrong('a reason of 3 to 2000 characters');
       return value.trim();

@@ -100,7 +100,7 @@ export class Library {
   /** What a file may be: text by its characters and everything else by its bytes, each as its name says. */
   #contentOf(content: string | Uint8Array, format: Format): string | Uint8Array {
     const { maxDocumentCharacters, maxFileBytes } = this.parts.limits;
-    if ((typeof content === 'string') === isFileFormat(format)) throw refusedReading('format_mismatch');
+    if ((typeof content === 'string') === isFileFormat(format)) throw refusal('format_mismatch', 'a PDF, Word, Excel or PowerPoint file is given as its bytes, and every other kind as its text');
     if (content.length > (typeof content === 'string' ? maxDocumentCharacters : maxFileBytes)) throw refusedReading('too_large');
     try {
       return typeof content === 'string' ? assertDecoded(content) : content;

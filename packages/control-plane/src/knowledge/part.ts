@@ -3,7 +3,7 @@ import type { JsonObject, JsonValue } from '@ameen/kernel';
 import { asJson } from '../bundle/format.js';
 import { listOf, same, type PartOf } from '../bundle/part.js';
 import { invalid } from '../input.js';
-import { apart, assertNoTool, lineOf } from './kinds.js';
+import { apart, assertNoTool } from './kinds.js';
 
 const REASON = 'not in the bundle that was put in force';
 const idOf = (item: JsonObject): string => String(item['id']);
@@ -16,10 +16,10 @@ const sides = (value: JsonValue): { readonly sources: JsonObject[]; readonly ans
 
 /** One source as it is read: its terms, the passages the other side does not have, and those it has too, each whole. */
 function sourceShown(source: JsonObject, other: JsonObject | undefined): JsonObject {
-  const { id: _id, passages, hiddenParts, unreadStyles, ...rest } = source;
-  const linesOf = (one: JsonObject | undefined): string[] => listOf((one?.['passages'] ?? []) as JsonValue).map((passage) => lineOf(passage as unknown as Parameters<typeof lineOf>[0]));
-  const { only, both } = apart(linesOf({ passages: passages as JsonValue }), linesOf(other));
-  return asJson({ ...rest, hiddenPartsLeftOut: hiddenParts, hiddenTextMayBeAmongIt: unreadStyles, text: only, unchanged: both }) as JsonObject;
+  const { id: _id, passages, hiddenParts, unreadStyles, pictures, ...rest } = source;
+  const passagesOf = (one: JsonValue | undefined): Parameters<typeof apart>[0] => listOf(one ?? []) as unknown as Parameters<typeof apart>[0];
+  const { only, both } = apart(passagesOf(passages), passagesOf(other?.['passages']));
+  return asJson({ ...rest, hiddenPartsLeftOut: hiddenParts, hiddenTextMayBeAmongIt: unreadStyles, ...(pictures === undefined ? {} : { picturesNotRead: pictures }), text: only, unchanged: both }) as JsonObject;
 }
 
 /** Both sides by name, and of what is the same on both the names alone: whoever decides reads all text that comes and all that goes, and is not shown text as new because something was put before it. */

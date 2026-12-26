@@ -16,11 +16,14 @@ function namesIn(rows: readonly Row[]): readonly string[] | undefined {
   return first.names || (!hasDigits(first.cells) && first.cells.every((cell) => cell.trim() !== '') && rest.every(({ cells }) => hasDigits(cells))) ? first.cells : undefined;
 }
 
-export function writeTable(into: Collector, rows: readonly Row[]): void {
+/** `at` is told the number of each row before it is written, for a table that goes over several pages. */
+export function writeTable(into: Collector, rows: readonly Row[], at?: (row: number) => void): void {
   const names = namesIn(rows);
   let under = '';
   if (rows.length > 0) into.apart();
-  for (const { cells } of names && rows.length > 1 ? rows.slice(1) : rows) {
+  for (const [index, { cells }] of rows.entries()) {
+    if (names && index === 0) continue;
+    at?.(index);
     const said = cells.filter((cell) => cell.trim() !== '');
     // One cell over all columns heads the rows below it.
     if (names && said.length === 1 && cells.length === 1) under = said[0] as string;

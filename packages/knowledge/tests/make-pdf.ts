@@ -7,6 +7,7 @@ export interface PdfOptions {
   /** Put into the dictionary of each page, of its resources, of the catalog, and of the trailer. */
   readonly page?: string;
   readonly resources?: string;
+  readonly fonts?: string;
   readonly catalog?: string;
   readonly trailer?: string;
 }
@@ -37,7 +38,7 @@ export function pdf(pages: readonly string[], options: PdfOptions = {}, mapped: 
   options.objects?.forEach((body, index) => objects.set(10 + index, body));
   pages.forEach((content, index) => {
     const at = first + 2 * index;
-    objects.set(at, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Contents ${at + 1} 0 R /Resources << /Font << /F 3 0 R /U 4 0 R >> ${options.resources ?? ''} >> ${options.page ?? ''} >>`);
+    objects.set(at, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Contents ${at + 1} 0 R /Resources << /Font << /F 3 0 R /U 4 0 R ${options.fonts ?? ''} >> ${options.resources ?? ''} >> ${options.page ?? ''} >>`);
     objects.set(at + 1, stream(content));
   });
   let [file, table] = ['%PDF-1.7\n', ''];
@@ -75,7 +76,7 @@ export function drawn(text: string, forms = true): string {
     const [before, after] = [joins(at - 1), FORMS[signs[at + 1] ?? ''] !== undefined && own.length === 4];
     return String.fromCodePoint(own[before ? (after ? 3 : 1) : after ? 2 : 0] as number);
   }).join('');
-  return [...shaped].reverse().join('').replace(/[0-9٠-٩A-Za-z][0-9٠-٩A-Za-z.,:%/-]*[0-9٠-٩A-Za-z%]|[0-9٠-٩]/g, (part) => [...part].reverse().join('')).replace(/[()]/g, (sign) => (sign === '(' ? ')' : '('));
+  return [...shaped].reverse().join('').replace(/[0-9A-Za-z][0-9A-Za-z .,:%/-]*[A-Za-z]|%?[0-9٠-٩A-Za-z][0-9٠-٩A-Za-z.,:%/-]*[0-9٠-٩A-Za-z%]|[0-9٠-٩]/g, (part) => [...part].reverse().join('')).replace(/[()]/g, (sign) => (sign === '(' ? ')' : '('));
 }
 /** The same line where a page has it, ending at the right. */
 export const arabic = (right: number, y: number, text: string, size = 11, forms = true): string => ((shown) => seen(right - ([...shown].length * size) / 2, y, shown, size))(drawn(text, forms));

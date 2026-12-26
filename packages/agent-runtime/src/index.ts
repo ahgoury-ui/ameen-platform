@@ -3,7 +3,7 @@ export { DEFAULT_LIMITS, type RuntimeLimits, type RuntimeMode, type RuntimeOptio
 export type { Switches } from './switches.js';
 export type { TurnListOptions, TurnPage, TurnSummary } from './turn-list.js';
 export { verifyGrounding, type Ungrounded, type Verdict } from './grounding/verifier.js';
-export { quotationsOf, unsupportedIn, type Claim, type Support, type Unsupported } from './grounding/support.js';
+export { quoteOf, type Quoted } from './grounding/quote.js';
 export { createEvidence, type Evidence } from './grounding/evidence.js';
 export { guardInput, guardOutput, instructionTextIn, type GuardFinding } from './guards.js';
 export { PATTERN_TEXT_CHARS, patternCounters } from './patterns.js';

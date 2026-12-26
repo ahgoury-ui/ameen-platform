@@ -1,16 +1,15 @@
 /**
  * Answers from the tenant's knowledge: an answer a person approved, or what the found passages
- * say, with its sources. The best passage is quoted as it stands. Where the deployment lets a
- * model word answers, it may choose among the sentences of the passages; what is sent is always
- * the documents' own text. Only what an answer rests on is cited.
+ * say, with its source. One passage is quoted whole, as what its document says. Where the
+ * deployment lets a model word answers, it may choose which of the passages that is, and nothing
+ * more. Only what is quoted is cited.
  */
 import type { ApprovedAnswer, JsonSchema, JsonValue, RetrievalQuery, RetrievedPassage } from '@ameen/kernel';
 import { basePart, type Intent } from './act.js';
 import { Halted, customerInPerson, permit } from './gate.js';
 import { forDocuments } from './asking.js';
-import { headed, quotationsOf, unsupportedIn, type Claim, type Support } from './grounding/support.js';
+import { quoteOf, type Quoted } from './grounding/quote.js';
 import { instructionTextIn } from './guards.js';
-import { UNSEEN } from './intake.js';
 import { callModel, modelAllowed } from './model.js';
 import { isRecord } from './text.js';
 import type { Part, TurnContext } from './types.js';
@@ -18,7 +17,6 @@ import type { Part, TurnContext } from './types.js';
 const TOP_K = 3;
 /** Below this a passage is not about the question, and nothing is answered from it. */
 export const ENOUGH = 0.5;
-const MAX_CLAIMS = 6;
 
 /** What this caller may be told of labelled documents: what their verified sign-in says, and only while the customer speaks in person. */
 const labelsOf = (ctx: TurnContext): readonly string[] => (customerInPerson(ctx) ? (ctx.request.principal?.accessLabels ?? []) : []);
@@ -53,38 +51,24 @@ export async function approvedFor(ctx: TurnContext, text: string): Promise<Appro
 }
 
 const TASK = [
-  'Task: choose the one to three sentences of the numbered passages that answer the question.',
-  'Copy each sentence whole and unchanged, and name the number of its passage. A sentence that is shortened, joined or worded otherwise is refused.',
-  'If the passages do not answer the question, give no sentence.',
+  'Task: give the number of the passage that answers the question.',
+  'You choose the passage and nothing else: it is sent to the customer whole and as it stands.',
+  'If none of them answers the question, give 0.',
 ].join('\n');
-const CLAIMS = {
-  type: 'object', additionalProperties: false, required: ['sentences'],
-  properties: { sentences: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['text', 'passage'], properties: { text: { type: 'string' }, passage: { type: 'integer' } } } } },
-} as unknown as JsonSchema;
+const CHOICE = { type: 'object', additionalProperties: false, required: ['passage'], properties: { passage: { type: 'integer' } } } as unknown as JsonSchema;
 
-function claimsIn(structured: JsonValue | undefined): Claim[] | undefined {
-  const list = isRecord(structured) ? structured['sentences'] : undefined;
-  if (!Array.isArray(list) || list.length === 0 || list.length > MAX_CLAIMS) return undefined;
-  return list.map((item: unknown): Claim => {
-    const { text, passage } = isRecord(item) ? item : {};
-    return { text: typeof text === 'string' ? text.replace(UNSEEN, '').trim() : '', sources: Number.isSafeInteger(passage) ? [(passage as number) - 1] : [] };
-  });
-}
+const quotedOf = ({ text, heading = '', more, citation }: RetrievedPassage): Quoted => ({ title: citation.title ?? citation.sourceId, heading, text, more: more === true });
 
-const supportOf = ({ text, heading = '', citation }: RetrievedPassage): Support => ({ title: citation.title ?? '', heading, text });
-
-/** The sentences a model chose, when every one of them is a sentence of the passage it names. */
-async function chosen(ctx: TurnContext, question: string, passages: readonly RetrievedPassage[]): Promise<readonly Claim[] | undefined> {
-  if (ctx.options.wording !== 'model' || ctx.tainted || !modelAllowed(ctx)) return undefined;
-  const content = JSON.stringify({ question, passages: passages.map((passage, index) => ({ number: index + 1, ...supportOf(passage) })) });
-  const answer = await callModel(ctx, { task: 'compose', messages: [{ role: 'user', content }], output: { name: 'sentences', schema: CLAIMS } }, TASK);
-  const claims = claimsIn(answer?.structured);
-  if (!claims) return undefined;
-  const supports = passages.map(supportOf);
-  const wrong = unsupportedIn(claims, supports);
-  if (wrong.length === 0) return quotationsOf(claims, supports);
-  await ctx.audit('runtime.answer.rejected', `turn:${ctx.turnId}`, { requestId: ctx.turnId, reason: `citation:${[...new Set(wrong.map(({ kind }) => kind))].sort().join(',')}` });
-  return undefined;
+/** The passage a model chose among several. Nothing else it says is read, and a number that is none of theirs chooses nothing. */
+async function chosen(ctx: TurnContext, question: string, passages: readonly RetrievedPassage[]): Promise<RetrievedPassage | undefined> {
+  if (passages.length < 2 || ctx.options.wording !== 'model' || ctx.tainted || !modelAllowed(ctx)) return undefined;
+  const content = JSON.stringify({ question, passages: passages.map((passage, index) => ({ number: index + 1, ...quotedOf(passage) })) });
+  const answer = await callModel(ctx, { task: 'compose', messages: [{ role: 'user', content }], output: { name: 'passage', schema: CHOICE } }, TASK);
+  const number = isRecord(answer?.structured) ? answer.structured['passage'] : undefined;
+  if (number === undefined || number === 0) return undefined;
+  const passage = typeof number === 'number' ? passages[number - 1] : undefined;
+  if (!passage) await ctx.audit('runtime.answer.rejected', `turn:${ctx.turnId}`, { requestId: ctx.turnId, reason: 'citation:unknown_source' });
+  return passage;
 }
 
 /** What a look into the documents came to: an answer, that they hold nothing on it, or that they were not the place to look. */
@@ -98,13 +82,13 @@ export async function fromKnowledge(ctx: TurnContext, intent: Intent): Promise<L
   const passages = found.filter((passage) => passage.score >= ENOUGH);
   const [best] = passages;
   if (!best) return found.length > 0 || (await looking(ctx, 'knowledge.covers', false, async () => knowledge.covers(ctx.scope, labelsOf(ctx)))) ? 'nothing' : 'not_asked';
-  if (instructionTextIn({ passages: passages.map(supportOf) as unknown as JsonValue })) {
+  if (instructionTextIn({ passages: passages.map(quotedOf) as unknown as JsonValue })) {
     ctx.tainted = true;
     await ctx.audit('runtime.guard.result', 'knowledge', { requestId: ctx.turnId, category: 'instruction_text' });
   }
-  const claims = (await chosen(ctx, intent.text, passages)) ?? [{ text: headed(supportOf(best), best.text), sources: [0] }];
-  const cited = [...new Set(claims.flatMap(({ sources }) => sources))].map((source) => passages[source] as RetrievedPassage);
-  const result = { passages: cited.map(({ text, heading = '', citation }) => ({ text, heading, source: citation.title ?? citation.sourceId })) };
+  const passage = (await chosen(ctx, intent.text, passages)) ?? best;
+  const quoted = quotedOf(passage);
+  const result = { passages: [{ text: quoted.text, heading: quoted.heading ?? '', source: quoted.title }] };
   ctx.evidence.add(result);
-  return basePart(intent, { outcome: 'answered', status: 'answered', text: claims.map(({ text }) => text).join(' '), citations: cited.map(({ citation }) => citation), result, rewordable: false });
+  return basePart(intent, { outcome: 'answered', status: 'answered', text: quoteOf(quoted, ctx.locale), citations: [passage.citation], result, rewordable: false });
 }

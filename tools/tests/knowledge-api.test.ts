@@ -231,8 +231,8 @@ test('in safe mode no document and no question goes to a model, whoever asks; wo
 test('a row is quoted with the names of its columns and an item with the sentence before its list; a tenant\'s own words are approved like everything else', async (t) => {
   const { file, says, staff, world } = await site(t);
   await file('terms', `# Terms\n\n| Plan | Monthly fee |\n|---|---|\n${Array.from({ length: 24 }, (_, index) => `| Aurora ${index + 1} | ${10 + index} AED |`).join('\n')}\n\n## What the warranty does not cover\n\n- pest damage\n- scratches`);
-  assert.equal((await says('What does Aurora 20 cost?')).text, 'Plan: Aurora 20; Monthly fee: 29 AED');
-  assert.match((await says('Is pest damage covered by the warranty?')).text, /^What the warranty does not cover:\n- pest damage/);
+  assert.equal((await says('What does Aurora 20 cost?')).text, 'This is what the document “terms” says:\nPlan: Aurora 20; Monthly fee: 29 AED\nThe document says more on this.\nIf this does not answer your question, a member of staff can help you.');
+  assert.match((await says('Is pest damage covered by the warranty?')).text, /\nWhat the warranty does not cover:\n- pest damage/);
   const ask = async (text: string): Promise<any> => staff('demo-auditor', '/knowledge/search', { text });
   assert.deepEqual([(await ask('where is my order')).instead, (await ask('I want a larger garden')).instead, (await ask('What does Aurora 20 cost?')).instead], ['action', 'no_question', null]);
   assert.ok(!(await says('What does the northern light 20 cost?')).text.includes('29 AED'));

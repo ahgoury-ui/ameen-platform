@@ -18,6 +18,8 @@ export interface RetrievedPassage {
   readonly text: string;
   /** The headings it stands under in its document, outermost first, as `Gold card › Fees`. */
   readonly heading?: string;
+  /** Its document says more under the same headings than is in this passage. */
+  readonly more?: true;
   /** 0 to 1; higher is more relevant. */
   readonly score: number;
   readonly citation: Citation;

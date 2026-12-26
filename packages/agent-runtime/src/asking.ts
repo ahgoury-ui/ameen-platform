@@ -9,11 +9,16 @@ import { foldText } from '@ameen/knowledge';
 const word = (inside: string, flags = 'u'): RegExp => new RegExp(`(?<![\\p{L}\\p{N}])(?:${inside})(?![\\p{L}\\p{N}])`, flags);
 const START = '^\\s*(?:(?:hi|hello|hey|good (?:morning|evening|afternoon)|please|excuse me|ok|okay|and|so|also|sorry|مرحبا|اهلا|السلام عليكم|صباح الخير|مساء الخير|لو سمحت|من فضلك|طيب)[\\s,.!،]+)*';
 
+/** Whom and what somebody may bring along. No business keeps it as theirs, unless it only says which of their things is meant: "my dog", and not "my car loan" or "my home address". */
+const BROUGHT = 'dogs?|cats?|pets?|child(?:ren)?|kids?|baby|babies|toddlers?|teenagers?|sons?|daughters?|wife|husband|partner|parents?|mother|father|family|friends?|guests?|cars?|bikes?|bicycles?|luggage|suitcases?|bags?|baggage|laptop|devices?|phone|money back';
+/** What follows such a word where it stands for itself: the end, a sign, or a word that is no name of a thing. */
+const ITSELF = '(?=\\s*(?:$|[.,;:!?؟،]))|(?= (?:is|are|be|can|could|may|might|must|will|would|should|do|does|has|have|need|needs|gets?|got|stays?|sleeps?|swims?|eats?|plays?|comes?|goes|go|enters?|pays?|joins?|uses?|travels?|with|without|in|into|inside|outside|on|onto|at|to|for|from|of|off|and|or|but|if|when|while|where|as|by|too|also|along|alone|here|there|during|until|after|before|under|over|near|not|free|allowed|there|that|who|i|we|abroad|today|tomorrow|tonight|overnight|safely|anywhere|somewhere)(?![\\p{L}]))';
+
 /** Something the customer has or has done. */
 const OWN = word([
   'mine|ours|myself',
   // What is theirs, unless it is nothing a business keeps a record of: "my dog", "my ten year old".
-  '(?:my|our)(?! (?:(?:own|small|little|big|large|old|young|new|two|three|electric) )?(?:dogs?|cats?|pets?|child(?:ren)?|kids?|baby|babies|toddlers?|teenagers?|sons?|daughters?|wife|husband|partner|parents?|mother|father|family|friends?|guests?|cars?|bikes?|bicycles?|luggage|suitcases?|bags?|baggage|laptop|devices?|phone|home|house|money back)(?![\\p{L}]))(?! (?:\\d{1,2}|\\p{L}{3,9}) years? old)',
+  `(?:my|our)(?! (?:(?:own|small|little|big|large|old|young|new|two|three|electric) )?(?:${BROUGHT})(?:${ITSELF}))(?! (?:\\d{1,2}|\\p{L}{3,9}) years? old)`,
   '(?<!(?:^|[^\\p{L}])if )(?:i|we)(?:\'ve| have| had| was| were| am|\'m)?(?: (?:just|already|never|not|still|only))?(?! (?:need|feed|speed|proceed|succeed|allowed|supposed|permitted|required|interested)(?![\\p{L}])) (?:\\p{L}{2,}ed|sent|bought|paid|made|lost|spent|waiting|expecting|given|took|put|won)',
   '(?:did|have|had|was|were) (?:i|we)|am i (?:owed|being|still|due)|(?:do|does) (?:i|we) (?:still |currently |now )?(?:have|owe|own|hold|got)(?! to(?![\\p{L}]))',
   '^\\s*(?:has|have|had|did|was|were) (?:the|this|that|it|they|these|those)',
@@ -29,8 +34,17 @@ const REQUEST = new RegExp([
   `${START}(?:kindly )?(?:${ACTS})(?![\\p{L}])(?! (?:hours?|times?|policy|policies|fees?|costs?|charges?|prices?|limits?|cards?|options?|desk|line|cent(?:re|er))(?![\\p{L}]))`,
   `(?<![\\p{L}])(?:can|could|would|will) you (?:please |kindly |also )?(?:${ACTS})(?![\\p{L}])`,
   `${START}(?:can|could|may) (?:i|we) (?:please |also )?(?:speak|talk|book|reserve|order|have (?:a|an|the|some))(?![\\p{L}])`,
-  `(?:${START}|[.!,;؟?]\\s*)(?:i|we)(?:'d| would|\'m| am)?(?: really| just| also)? (?:want|need|wish|like|love|looking|have|going|trying)(?! to (?:know|ask|find out|understand|hear|learn|check (?:if|whether|when|what|how)))(?: to| a| an| the| my| some| for| you)(?![\\p{L}])(?!.*(?:what|when|where|how|which|is there|are there|can i|do you)(?![\\p{L}]).*\\?)`,
 ].join('|'), 'u');
+/** "I want to ..." asks for something, unless a question follows it: "I want to pay, how do I do that?" */
+const WISH = new RegExp(`(?:${START}|[.!,;؟?]\\s*)(?:i|we)(?:'d| would|\'m| am)?(?: really| just| also)? (?:want|need|wish|like|love|looking|have|going|trying)(?! to (?:know|ask|find out|understand|hear|learn|check (?:if|whether|when|what|how)))(?: to| a| an| the| my| some| for| you)(?![\\p{L}])`, 'gu');
+const ASKED_AFTER = word('what|when|where|how|which|is there|are there|can i|do you', 'gu');
+
+function wishes(said: string): boolean {
+  const wish = [...said.matchAll(WISH)].at(-1);
+  if (!wish) return false;
+  const end = said.lastIndexOf('?');
+  return ![...said.slice(0, Math.max(0, end)).matchAll(ASKED_AFTER)].some(({ index }) => index >= wish.index + wish[0].length);
+}
 const REQUEST_AR = new RegExp(`${START}(?:الغ|الغي|الغوا|احجز|احجزوا|ارسل|ارسلوا|حول|اغلق|سكر|غير|ابعث|اوقف|وقف|بلغ|ساعد|ساعدني|ساعدوني|وصلني|اتصل|اتصلوا|كلمني|جدد|فعل|اطلب|ادفع|رجع|عدل|حذف|احذف)(?![\\p{L}])|(?<![\\p{L}])(?:اريد|نريد|ارغب|ابغي|ابغا|ابي|ابا|بدي|عايز|عاوز|حاب|اود|محتاج|احتاج|ممكن|اقدر)(?: ان| اني)? (?!اعرف|نعرف|معرفه|استفسر|الاستفسار|استفسار|اسال|معلومات|افهم)(?:الغاء|حجز|تحويل|ارسال|اغلاق|تغيير|طلب|\\p{L}{3,})`, 'u');
 /** Danger, loss and complaint: never a matter for a document. */
 const ALARM = word('help|emergency|urgent|fire|smoke alarm|drown(?:ing|ed)?|hurt|injured|bleeding|unconscious|breathing|ambulance|police|weapon|gun|knife|attack(?:ed)?|threat(?:en(?:ed|ing)?)?|stolen|stole|theft|robbed|fraud|scam|hacked|unauthori[sz]ed|complain(?:t|ts|ing)?|unhappy|angry|furious|terrible|awful|disgusting|unacceptable|dirty|rude|wrong|twice|collapsed|died|dead|dying|'
@@ -56,7 +70,7 @@ export const asksAboutOwn = (text: string): boolean => OWN.test(spelled(text));
 /** Whether something is asked, and not reported or ordered. */
 export function isQuestion(text: string): boolean {
   const said = spelled(text);
-  if (REQUEST.test(said) || (REQUEST_AR.test(said) && !ASKS_AR.test(said))) return false;
+  if (REQUEST.test(said) || wishes(said) || (REQUEST_AR.test(said) && !ASKS_AR.test(said))) return false;
   if (ASKS.test(said) || ASKS_AR.test(said) || ASKS_AR_FIRST.test(said)) return !ALARM.test(said) || new RegExp(`${START}(?:what|how|where|when|who|which|ماذا|كيف|اين|متي|من|ما)(?![\\p{L}])`, 'u').test(said);
   return namesOnly(said) && !ALARM.test(said);
 }

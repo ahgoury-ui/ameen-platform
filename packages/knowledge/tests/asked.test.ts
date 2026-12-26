@@ -91,6 +91,7 @@ test('a thing asked about as somebody\'s, or for somebody, has to be said of the
   for (const question of ['when does the children\'s pool open?', 'when does the kids pool open?', 'opening hours of the pool for children', 'when does the children’s pool open?']) assert.equal(await told(question, [pool]), undefined, question);
   assert.equal(await told('when does the pool open?', [pool]), pool);
   for (const own of ['The children\'s pool is open from 9:00 to 18:00.', 'The kids pool is open from 9:00 to 18:00.', 'The pool for children is open from 9:00 to 18:00.', 'The children\'s swimming pool is open from 9:00 to 18:00.']) assert.equal(await told('when does the children\'s pool open?', [own]), own, own);
+  assert.equal(await told('when does the children\'s pool open?', ['The pool is open from 7:00 to 21:00, and children under 12 swim with an adult.']), undefined, 'in one sentence, and still not theirs');
   assert.equal(await told('when does the children\'s pool open?', ['Open from 9:00 to 18:00.'], [], 'Children\'s pool'), 'Open from 9:00 to 18:00.');
   const arabic = 'المسبح مفتوح من 7:00 إلى 21:00. ولا يسبح الأطفال دون 12 سنة إلا مع شخص بالغ.';
   for (const question of ['متى يفتح مسبح الأطفال؟', 'متى يفتح المسبح للأطفال؟']) assert.equal(await told(question, [arabic]), undefined, question);

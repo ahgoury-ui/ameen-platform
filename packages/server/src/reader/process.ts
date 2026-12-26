@@ -54,7 +54,7 @@ const SPARE_SECONDS = 5;
 /** What it ends with when the system took it down for its processor time. */
 const OVER_TIME = 'SIGXCPU';
 /** The system says so first (`SIGXCPU`), and a second later it ends the process whatever that does. The words of this script are fixed. The limit and the command are given to it apart, and it becomes the command: there is no second process. */
-const LIMITED = 'ulimit -c 0; ulimit -H -t "$2"; ulimit -S -t "$1"; shift 2; exec "$@"';
+const LIMITED = 'ulimit -c 0; ulimit -t "$2"; ulimit -S -t "$1"; shift 2; exec "$@"';
 const SHELL = '/bin/sh';
 
 /**

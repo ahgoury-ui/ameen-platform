@@ -1,7 +1,7 @@
 /** The process that reads a document: what it may not do, how it is ended when it goes wrong, and that nobody else waits for it. */
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { createServer, type AddressInfo } from 'node:net';
 import { dirname, join } from 'node:path';
 import { test, type TestContext } from 'node:test';
@@ -69,6 +69,10 @@ test('on Linux the system ends a process that loops when the server that started
   child.stdin?.on('error', () => undefined);
   const ended = new Promise((resolve) => child.on('close', (code, signal) => resolve(signal ?? code)));
   child.stdin?.end(`${JSON.stringify({ ...request('loop'), bytes: undefined })}\n`);
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  const limits = readFileSync(`/proc/${child.pid}/limits`, 'latin1');
+  assert.match(limits, /cpu time +6 +7 /);
+  assert.match(limits, /core file size +0 +0 /);
   assert.equal(await ended, 'SIGXCPU');
 });
 

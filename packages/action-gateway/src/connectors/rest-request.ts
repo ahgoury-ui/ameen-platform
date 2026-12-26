@@ -37,8 +37,10 @@ const QUERY_NAME = /^[A-Za-z0-9._~[\]-]{1,128}$/;
 const CONTROL = /[\u0000-\u001f\u007f]/;
 /** Headers that say where a request goes, who sends it or how it is framed. No call sets them. */
 const RESERVED_HEADERS: ReadonlySet<string> = new Set([
-  'host', 'authorization', 'proxy-authorization', 'cookie', 'content-length', 'content-type', 'transfer-encoding', 'connection', 'upgrade', 'te', 'trailer', 'expect', 'accept', 'forwarded', 'x-forwarded-for', 'x-forwarded-host',
+  'host', 'authorization', 'proxy-authorization', 'cookie', 'content-length', 'content-type', 'transfer-encoding', 'connection', 'upgrade', 'te', 'trailer', 'expect', 'accept', 'keep-alive', 'via', 'origin', 'referer', 'x-host', 'x-method', 'x-scheme', 'x-url-scheme', 'x-proto', 'x-real-ip', 'x-client-ip', 'true-client-ip', 'x-cluster-client-ip', 'front-end-https',
 ]);
+/** What systems and the proxies before them take for another method, another address or another sender than the request has. */
+const REWRITING_HEADERS = /^(?:x-)?http-method|method-override|^(?:x-)?forwarded|^x-(?:original|rewrite|remote|envoy|accel|authenticated|proxy)-|^(?:proxy|sec|cf|fastly)-|host-override$/;
 
 const isDots = (segment: string): boolean => segment === '.' || segment === '..';
 
@@ -49,7 +51,13 @@ function checkPath(path: unknown): string {
   return path;
 }
 
-export const isHeaderName = (name: unknown): name is string => typeof name === 'string' && HEADER_NAME.test(name) && !RESERVED_HEADERS.has(name);
+export const isHeaderName = (name: unknown): name is string => typeof name === 'string' && HEADER_NAME.test(name) && !RESERVED_HEADERS.has(name) && !REWRITING_HEADERS.test(name);
+
+/** Whether systems take a value of this name, in the query or at the top of the body, for the method of the request. */
+export function setsMethod(name: string): boolean {
+  const letters = name.toLowerCase().replace(/[^a-z]/g, '');
+  return /^[_$]+method$/i.test(name) || /^x?httpmethod$|methodoverride$/.test(letters);
+}
 
 /** The operations a connector declares, by name. `validation_failed` when the declaration cannot be read. */
 export function readOperations(connector: ConnectorDef): ReadonlyMap<string, RestOperation> {
@@ -97,7 +105,7 @@ function fillPath(template: string, values: Record<string, unknown>): string {
 function queryOf(values: Record<string, unknown>): string {
   const query = new URLSearchParams();
   for (const [name, value] of Object.entries(values)) {
-    if (!QUERY_NAME.test(name)) throw invalid('query_name_invalid');
+    if (!QUERY_NAME.test(name) || setsMethod(name)) throw invalid('query_name_invalid');
     const items = Array.isArray(value) ? (value as unknown[]) : [value];
     if (items.length > 64) throw invalid('query_value_invalid');
     for (const item of items) query.append(name, scalar(item, 'query_value_invalid'));
@@ -136,6 +144,7 @@ export function buildRequest(connector: ConnectorDef, operation: RestOperation, 
   if (operation.access === 'write' && idempotencyKey !== undefined) headers[operation.idempotencyHeader] = idempotencyKey;
   const body = own(params, 'body') as JsonValue | undefined;
   if (body !== undefined && operation.method === 'GET') throw invalid('body_not_allowed');
+  if (isRecord(body) && Object.keys(body).some(setsMethod)) throw invalid('body_name_invalid');
   if (body !== undefined) headers['content-type'] = 'application/json';
   return { url: urlOf(connector, operation, params), method: operation.method, headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) };
 }

@@ -50,10 +50,16 @@ export function createInbox(id: number, onRequest: (request: ServerRequest) => v
 }
 export type Inbox = ReturnType<typeof createInbox>;
 
-/** Reads server-sent events as they come. Of an event only its data counts. */
+/** Parts of a stream that are looked at, and characters of one line of it. An answer that needs more is none. */
+const MAX_STREAM_PARTS = 20_000;
+const MAX_LINE = 2 * 1024 * 1024;
+
+/** Reads server-sent events as they come. Of an event only its data counts. Each part is looked at once, however many a server makes of its answer. */
 export function createEventReader(take: (data: string) => void) {
   const decoder = new TextDecoder();
-  let waiting = '';
+  let begun: string[] = [];
+  let length = 0;
+  let parts = 0;
   let data: string[] = [];
   const line = (text: string): void => {
     if (text === '') {
@@ -61,12 +67,24 @@ export function createEventReader(take: (data: string) => void) {
       data = [];
     } else if (text.startsWith('data:')) data.push(text.slice(text.startsWith('data: ') ? 6 : 5));
   };
+  const isOver = (): boolean => parts > MAX_STREAM_PARTS || length > MAX_LINE;
   return {
     feed(part: Uint8Array): void {
-      const lines = (waiting + decoder.decode(part, { stream: true })).split('\n');
-      waiting = lines.pop() ?? '';
-      for (const text of lines) line(text.endsWith('\r') ? text.slice(0, -1) : text);
+      parts += 1;
+      if (isOver()) return;
+      const lines = decoder.decode(part, { stream: true }).split('\n');
+      const rest = lines.pop() ?? '';
+      for (const [index, end] of lines.entries()) {
+        const text = index === 0 ? [...begun, end].join('') : end;
+        line(text.endsWith('\r') ? text.slice(0, -1) : text);
+      }
+      if (lines.length > 0) [begun, length] = [[], 0];
+      if (rest === '') return;
+      begun.push(rest);
+      length += rest.length;
     },
+    /** Too much for one answer: nothing more of it is read. */
+    isOver,
   };
 }
 

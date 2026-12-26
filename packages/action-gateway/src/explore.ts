@@ -17,6 +17,7 @@ import { canPrepare } from './connectors/types.js';
 import { finish } from './execute.js';
 import { checkMaskedSources } from './hidden.js';
 import { MAX_DOCUMENT_CHARS } from './import/openapi.js';
+import type { ProposedAccess } from './import/operations.js';
 import { readTools } from './import/tools.js';
 import { applyMapping, compileMapping } from './mapping.js';
 import { compileMasks } from './mask.js';
@@ -47,6 +48,8 @@ export interface TrialInput {
   readonly action: ActionDef;
   readonly binding: unknown;
   readonly args: JsonObject;
+  /** What the import made of the operation before anybody said otherwise. */
+  readonly proposed?: ProposedAccess;
   /** Whose data is read. */
   readonly customerId?: string;
   readonly by: ActorRef;
@@ -93,15 +96,15 @@ function seenIn(answer: JsonValue): readonly SeenField[] {
   return [...found].map(([pointer, type]) => ({ pointer, type }));
 }
 
-/** Refuses anything but a read that may be tried: by GET, or by a tool or an operation that was approved as reading. */
-function checkReads(draft: ConnectorDef, active: ConnectorDef, operation: string): void {
+/** Refuses anything but a read that may be tried: a GET that nothing in its description speaks against, or a tool or an operation that was approved as reading. */
+function checkReads(draft: ConnectorDef, active: ConnectorDef, operation: string, proposed: ProposedAccess | undefined): void {
   if (draft.kind === 'mcp') {
     const [wanted, approved] = [readApprovedTools(draft).get(operation), readApprovedTools(active).get(operation)];
     if (approved?.access !== 'read' || approved.digest !== wanted?.digest) throw fail(ErrorCodes.FORBIDDEN, 'trial_needs_an_approved_read');
     return;
   }
   const wanted = readOperations(draft).get(operation);
-  if (wanted?.access === 'read' && wanted.method === 'GET') return;
+  if (wanted?.access === 'read' && wanted.method === 'GET' && proposed === 'read') return;
   const approved = readOperations(active).get(operation);
   if (wanted?.access !== 'read' || approved === undefined || canonicalJson(approved) !== canonicalJson(wanted)) throw fail(ErrorCodes.FORBIDDEN, 'trial_needs_an_approved_read');
 }
@@ -145,7 +148,7 @@ async function tryRead(deps: Deps, approved: (scope: TenantScope, draft: Connect
   if (!active) throw fail(ErrorCodes.CREDENTIAL_MISSING, 'connection_not_approved');
   const operation = binding.target.operation ?? '';
   if (action.access !== 'read' || binding.target.ref !== draft.id || binding.actionId !== action.id) throw fail(ErrorCodes.FORBIDDEN, 'trial_only_reads');
-  checkReads(draft, active, operation);
+  checkReads(draft, active, operation, input.proposed);
   // Nobody is signed in here, so there is no caller to run as.
   if (own(draft.settings, 'runAs') !== undefined || own(binding.settings, 'runAs') !== undefined) throw fail(ErrorCodes.CREDENTIAL_MISSING, 'trial_has_no_caller');
   if (!isRegionAllowed(tenant.residency, draft.region)) throw fail(ErrorCodes.RESIDENCY_VIOLATION, 'connector_region_not_allowed');

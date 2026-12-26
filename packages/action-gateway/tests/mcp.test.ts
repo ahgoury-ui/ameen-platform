@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { tenantScope, type ActionOutcome, type JsonObject, type JsonValue } from '@ameen/kernel';
 import { createMcpAdapter } from '../src/mcp/adapter.js';
+import { createEventReader } from '../src/mcp/messages.js';
 import { LOOKUP, REFUND, SHOP, everythingKept, reply, tokenOf, type Bench } from './fakes.js';
 import { LOOKUP_BY_TOOL, LOOKUP_TOOL, REFUND_TOOL, TOOLS, sse, withTools } from './tool-server.js';
 
@@ -106,6 +107,47 @@ test('a server is refused that speaks another version, has no tools, or gives a 
   older.server.session = undefined;
   assert.equal((await older.request()).status, 'executed');
   assert.equal(older.server.asked().includes('DELETE'), false, 'no session, nothing to close');
+});
+
+test('a session that was opened for a call that is refused after all is closed', async () => {
+  const refusals: readonly (readonly [string, (made: Awaited<ReturnType<typeof withTools>>) => void])[] = [
+    ['the start cannot be recorded', (made) => (made.ledger.failingEntry = (type) => type === 'action.execution.started')],
+    // The confirmation is taken before the server is asked anything, so whatever fails after that finds the session open.
+    ['the request cannot be noted', (made) => (made.storage.failing = (call) => made.server.seen.length > 0 && call !== 'get')],
+  ];
+  for (const [what, breakIt] of refusals) {
+    const made = await withTools();
+    const asked = await made.request({ actionId: REFUND.id, args: { orderId: 'o-1', total: '5.00' } });
+    breakIt(made);
+    await made.confirm(tokenOf(asked)).catch(() => undefined);
+    assert.deepEqual([made.server.calls.length, made.server.asked().filter((one) => one === 'initialize').length, made.server.asked().at(-1)], [0, 1, 'DELETE'], what);
+  }
+});
+
+test('an answer in very many parts costs no more than in one, and one in too many is no answer', () => {
+  const text = `data: {"a":"${'x'.repeat(1_900_000)}"}\n\n`;
+  const bytes = new TextEncoder().encode(text);
+  const read = (sizes: Iterable<number>): { readonly got: string[]; readonly over: boolean } => {
+    const got: string[] = [];
+    const reader = createEventReader((data) => got.push(data));
+    let at = 0;
+    for (const size of sizes) reader.feed(bytes.subarray(at, (at += size)));
+    return { got, over: reader.isOver() };
+  };
+  const began = performance.now();
+  const last = 15_000;
+  const [first] = read([bytes.length - last, ...Array.from({ length: last }, () => 1)]).got;
+  assert.equal(first?.length, text.length - 8);
+  assert.ok(performance.now() - began < 1000, `${Math.round(performance.now() - began)} ms`);
+  assert.deepEqual(read(Array.from({ length: 30_000 }, () => 1)), { got: [], over: true });
+  // A line that ends in the middle of a character and of an end of line is still that line.
+  const parts: string[] = [];
+  const reader = createEventReader((data) => parts.push(data));
+  for (const byte of new TextEncoder().encode('data: é\r\ndata: ب\r\n\r\ndata: 2\n\n')) reader.feed(Uint8Array.of(byte));
+  assert.deepEqual(parts, ['é\nب', '2']);
+  const long = createEventReader(() => undefined);
+  for (let part = 0; part < 30; part += 1) long.feed(new Uint8Array(100_000).fill(120));
+  assert.equal(long.isOver(), true);
 });
 
 test('a list of tools is read page by page and ends, or is refused', async () => {

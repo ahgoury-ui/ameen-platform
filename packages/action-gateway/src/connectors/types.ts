@@ -4,6 +4,8 @@ import type { ConnectorAdapter, ConnectorCall, ConnectorDef, ConnectorResult, Te
 /** A call that is ready to go: destination checked and pinned, credentials at hand, nothing sent. */
 export interface PreparedCall {
   send(signal: AbortSignal | undefined): Promise<ConnectorResult>;
+  /** Gives back what was opened for the call, where the call does not take place. */
+  release?(): Promise<void>;
 }
 
 /**

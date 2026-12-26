@@ -165,8 +165,10 @@ export function createConnecting(deps: ControlPlaneDeps, parts: readonly Part[])
       const stops = compiled.problems.find(({ code }) => !OPEN_IN_TRIAL.has(code));
       if (!action || !compiled.connector || stops) throw invalid(`this operation cannot be tried yet: ${stops?.code ?? 'connection_missing'}`);
       const read = { action: definitionOf(action), args };
+      // What the import itself made of it, as it is stored: not what the person who asks says of it now.
+      const proposed = draft.source?.operations.find(({ name }) => name === operation)?.access;
       const trial = real
-        ? await explained(gateway.explore.read(scope, { tenant: currentTenant(), connector: compiled.connector, binding: action.binding, ...read, ...(customerId === undefined ? {} : { customerId }), by: { kind: by.kind, id: by.id } }))
+        ? await explained(gateway.explore.read(scope, { tenant: currentTenant(), connector: compiled.connector, binding: action.binding, ...read, ...(proposed ? { proposed } : {}), ...(customerId === undefined ? {} : { customerId }), by: { kind: by.kind, id: by.id } }))
         : await sandbox.preview(inputOf(compiled, one, pack), read);
       const have = one.choices[operation]?.results ?? {};
       const found = resultsOf(trial.fields.filter(({ pointer }) => pointer !== '' && !Object.hasOwn(have, pointer)).map(({ pointer }) => ({ pointer, name: pointer.split('/').filter((token) => token !== '*').at(-1) ?? '' })), have);

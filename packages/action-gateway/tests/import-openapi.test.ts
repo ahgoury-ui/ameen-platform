@@ -88,6 +88,19 @@ test('names that reach into the language, circles and choices are left out of th
   assert.deepEqual(new Set(found.leftOut.map(({ reason: why }) => why)), new Set(['name_unusable', 'too_deep', 'reference_unusable', 'choice', 'unknown_type', 'free_object']));
 });
 
+test('what would be taken for another method, address or sender is not imported, and keeps an operation out that needs it', () => {
+  const parameter = (name: string, where: string, required: boolean): JsonObject => ({ name, in: where, required, schema: { type: 'string' } });
+  const headers = ['X-HTTP-Method-Override', 'X-HTTP-Method', 'X-Method-Override', 'X-Original-URL', 'X-Rewrite-URL', 'X-Forwarded-Proto', 'Forwarded', 'X-Real-IP'];
+  const body = (required: string[]): JsonObject => json({ type: 'object', required, properties: { _method: { type: 'string' }, method: { type: 'string' }, deep: { type: 'object', properties: { _method: { type: 'string' } } } } });
+  const found = one({ post: { parameters: [...headers.map((name) => parameter(name, 'header', false)), parameter('_method', 'query', false), parameter('method', 'query', false)], requestBody: body([]), responses: {} } });
+  assert.deepEqual([found.inputs.map(({ pointer }) => pointer), found.rest?.headers], [['/query/method', '/body/method', '/body/deep/_method'], []]);
+  assert.deepEqual(found.leftOut.map(({ pointer }) => pointer), ['/query/_method', '/body/_method']);
+  const left = (item: JsonObject): unknown => read({ '/x': { post: { responses: {}, ...item } } }).skipped[0]?.reason;
+  for (const name of headers) assert.equal(left({ parameters: [parameter(name, 'header', true)] }), 'header_not_allowed', name);
+  assert.equal(left({ parameters: [parameter('_method', 'query', true)] }), 'parameter_unusable');
+  assert.equal(left({ requestBody: body(['_method']) }), 'body_unusable');
+});
+
 test('a document that is not one, or that would take long, is refused at once', () => {
   const cases: readonly (readonly [string, string])[] = [
     ['document_not_json', 'openapi: 3.0.0\npaths: {}'], ['document_not_json', '[]'], ['document_not_json', '{"openapi":'], ['document_not_json', `${'{"a":'.repeat(200_000)}1${'}'.repeat(200_000)}`], ['document_too_large', ' '.repeat(MAX_DOCUMENT_CHARS + 1)],

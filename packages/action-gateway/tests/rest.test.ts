@@ -57,6 +57,21 @@ test('a call sets only the headers its operation declares, and never one that sa
   assert.equal(write.headers['x-request-id'], 'ameen-key-1', 'a write carries its key in the header the operation names');
 });
 
+const OTHER_THAN_ASKED = ['x-http-method-override', 'x-http-method', 'http-method', 'x-method-override', 'x-method', 'x-original-url', 'x-original-host', 'x-rewrite-url', 'forwarded', 'x-forwarded', 'x-forwarded-for', 'x-forwarded-host', 'x-forwarded-proto', 'x-forwarded-prefix', 'x-forwarded-user', 'x-real-ip', 'x-client-ip', 'true-client-ip', 'cf-connecting-ip', 'x-remote-user', 'x-host', 'x-http-host-override', 'via', 'proxy-connection', 'sec-fetch-site', 'keep-alive', 'origin', 'referer'];
+
+test('nothing that a system takes for another method, address or sender is declared or sent', () => {
+  for (const header of OTHER_THAN_ASKED) {
+    assert.throws(() => readOperations(connector({ x: { method: 'POST', path: '/a', headers: [header] } })), invalid, header);
+    assert.throws(() => readOperations(connector({ x: { method: 'POST', path: '/a', idempotencyHeader: header } })), invalid, header);
+  }
+  for (const header of ['x-trace', 'x-payment-method', 'x-request-id', 'x-origin-branch', 'x-secondary']) assert.ok(readOperations(connector({ x: { method: 'POST', path: '/a', headers: [header] } })), header);
+  for (const name of ['_method', '_METHOD', '_http_method', 'x-http-method-override', 'X-HTTP-Method', 'http_method_override', '$httpMethod', 'methodOverride']) {
+    assert.throws(() => build('search', { query: { [name]: 'DELETE' } }), invalid, name);
+    assert.throws(() => build('search', { body: { [name]: 'DELETE', text: 'x' } }), invalid, name);
+  }
+  assert.match(build('search', { query: { method: 'courier', paymentMethod: 'card' }, body: { method: 'courier', of: { _method: 'x' } } }).url, /method=courier&paymentMethod=card$/);
+});
+
 test('operations that cannot be read are not operations', () => {
   const bad: readonly JsonObject[] = [
     { x: { method: 'TRACE', path: '/a' } }, { x: { method: 'GET', path: 'a' } }, { x: { method: 'GET', path: '/a/../b' } }, { x: { method: 'GET', path: '/a/./b' } }, { x: { method: 'GET', path: '/a?b=1' } }, { x: { method: 'GET', path: '/a b' } }, { x: { method: 'GET', path: '//evil.example/a' } },

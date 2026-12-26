@@ -101,9 +101,15 @@ async function makeReady(deps: Deps, parts: Parts, scope: TenantScope, flow: Aut
   const idempotencyKey = `ameen-${keyOf(deps.crypto, tenant.id, flow.handle.record.requestId, flow.argumentHash.value)}`;
   const prepared = await executor.prepare(scope, { tenant, action, binding, args, params, actor: flow.envelope.actor, customer: flow.customer, idempotencyKey, timeoutMs, ...(flow.principal ? { principal: flow.principal } : {}) });
   // Whatever the executor found out about where the call goes is held to the tenant's regions here as well.
-  if (!permitted(prepared.region)) throw fail(ErrorCodes.RESIDENCY_VIOLATION, 'target_region_not_allowed');
+  if (!permitted(prepared.region)) {
+    await release(prepared);
+    throw fail(ErrorCodes.RESIDENCY_VIOLATION, 'target_region_not_allowed');
+  }
   return { binding, prepared, resultMapping, masks, schema: action.resultSchema, timeoutMs, region: prepared.region ?? binding.target.region };
 }
+
+/** A call that was prepared and does not take place leaves nothing open behind it. */
+const release = async (prepared: PreparedExecution): Promise<void> => void (await prepared.release?.().catch(() => undefined));
 
 async function once(deps: Deps, prepared: PreparedExecution, timeoutMs: number): Promise<JsonValue> {
   const stop = new AbortController();
@@ -176,11 +182,12 @@ export function finish(deps: Pick<Deps, 'crypto' | 'limits'>, ready: Pick<Ready,
 export async function runAuthorised(deps: Deps, parts: Parts, scope: TenantScope, flow: Authorised): Promise<ActionOutcome> {
   const { action, envelope } = flow;
   const authorised: JsonObject = { action: actionPart(action), policy: flow.policy, ...(flow.confirmation ? { confirmation: flow.confirmation } : {}) } as unknown as JsonObject;
-  const refuse = (handle: RequestHandle, error: unknown): Promise<ActionOutcome> => {
+  let ready: Ready | undefined;
+  const refuse = async (handle: RequestHandle, error: unknown): Promise<ActionOutcome> => {
+    if (ready) await release(ready.prepared);
     const code = codeOf(error, BINDING_CODES);
     return settle(deps, scope, handle, envelope, refusedFields('binding', code, authorised), failedOutcome(code));
   };
-  let ready: Ready;
   try {
     ready = await makeReady(deps, parts, scope, flow);
   } catch (error) {

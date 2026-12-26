@@ -104,6 +104,7 @@ export function createConnectorExecutor(deps: Deps, connectors: Registry<Connect
         region: connector.region,
         circuit,
         run: async (signal) => (prepared ? await prepared.send(signal) : await adapter.invoke(scope, connector, { ...call, signal })).data,
+        ...(prepared?.release ? { release: () => prepared.release?.() ?? Promise.resolve() } : {}),
       };
     },
   };

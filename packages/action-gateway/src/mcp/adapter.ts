@@ -103,6 +103,11 @@ async function prepareCall(options: McpOptions, scope: TenantScope, def: Connect
         await session.close();
       }
     },
+    async release() {
+      const session = ready;
+      ready = undefined;
+      await session?.close();
+    },
   };
 }
 

@@ -33,18 +33,15 @@ export interface SessionOptions {
 }
 
 export interface Session {
-  /** `began: false` on the failure of a request says that the server did not begin it. */
   request(method: string, params: JsonObject, signal?: AbortSignal): Promise<JsonObject>;
   close(): Promise<void>;
 }
 
-const notBegun = (error: PlatformError): PlatformError => fail(ErrorCodes.VALIDATION_FAILED, String(error.details?.['reason'] ?? 'tool_refused'), { ...(error.details ?? {}), began: false });
-
 /** The failure an answer without a result stands for. Nothing the server said about it is repeated. */
 function refusalOf(status: number, answer: Answer | undefined): PlatformError | undefined {
   if (answer?.errorCode !== undefined) {
-    const refused = fail(ErrorCodes.UNAVAILABLE, 'tool_server_error', { rpc: answer.errorCode });
-    return NOT_BEGUN.has(answer.errorCode) ? notBegun(refused) : refused;
+    // Not begun is a refusal: a write that ends like this did not happen. After any other error nobody knows.
+    return fail(NOT_BEGUN.has(answer.errorCode) ? ErrorCodes.VALIDATION_FAILED : ErrorCodes.UNAVAILABLE, 'tool_server_error', { rpc: answer.errorCode });
   }
   const code = statusCode(status);
   if (code) return fail(code, 'system_refused', { status });
@@ -93,7 +90,7 @@ function wireOf({ outbound, pinned, headers, maxResponseBytes, left, signal }: S
       const enough = (part: Uint8Array, contentType: string): boolean => {
         if (!isEventStream(contentType)) return false;
         events.feed(part);
-        return early.answer() !== undefined;
+        return early.answer() !== undefined || events.isOver();
       };
       const reply = await post({ jsonrpc: '2.0', id, method, params }, { enough, ...(stop ? { signal: stop } : {}) });
       // Read once more from the whole: a transport need not give the parts.

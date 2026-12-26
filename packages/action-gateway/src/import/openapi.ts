@@ -6,7 +6,7 @@
  */
 import { ErrorCodes, type JsonObject, type JsonValue } from '@ameen/kernel';
 import { fail, isRecord } from '../common.js';
-import { isHeaderName } from '../connectors/rest-request.js';
+import { isHeaderName, setsMethod } from '../connectors/rest-request.js';
 import { readJson } from '../json-text.js';
 import { Budget, flatten, resolve, shownText, type Flat, type ImportedField, type LeftOut } from './fields.js';
 import { Names, takesKey, verbOf, wordsIn, type ImportedOperation, type ProposedAccess, type SkippedOperation } from './operations.js';
@@ -104,7 +104,7 @@ function takeParameter({ root, budget }: Reading, parameter: JsonObject, places:
     return undefined;
   }
   if (where !== 'path' && where !== 'query') return required ? 'cookie_not_allowed' : undefined;
-  if (!usable || place === undefined || (where === 'query' && !QUERY.test(place))) {
+  if (!usable || place === undefined || (where === 'query' && (!QUERY.test(place) || setsMethod(place)))) {
     if (!required) into.leftOut.push({ pointer: `/${where}/${shownText(name, 64)}`, reason: flat.leftOut[0]?.reason ?? 'name_unusable', required });
     return required ? 'parameter_unusable' : undefined;
   }
@@ -121,6 +121,9 @@ const jsonContent = (content: unknown, budget: Budget): JsonValue | undefined =>
   return isRecord(found) ? ((found['schema'] ?? {}) as JsonValue) : undefined;
 };
 
+/** A value at the top of a body that a system would take for another method than the one that was approved. */
+const isMethod = ({ pointer, name }: ImportedField): boolean => pointer.split('/').length === 3 && setsMethod(name);
+
 function takeBody({ root, budget }: Reading, operation: JsonObject, method: Method, into: Taken): string | undefined {
   if (operation['requestBody'] === undefined) return undefined;
   const body = resolve(root, operation['requestBody'], budget);
@@ -131,8 +134,10 @@ function takeBody({ root, budget }: Reading, operation: JsonObject, method: Meth
   if (schema === undefined || method === 'get') return required ? 'body_not_json' : undefined;
   const flat = flatten({ root, budget, lists: false }, schema, '/body');
   if (flat.fields.some(({ pointer }) => pointer === '/body') || flat.leftOut.some((one) => one.required)) return 'body_unusable';
-  into.inputs.push(...flat.fields);
-  into.leftOut.push(...flat.leftOut);
+  const [kept, refused] = [flat.fields.filter((field) => !isMethod(field)), flat.fields.filter(isMethod)];
+  if (refused.some((field) => field.required)) return 'body_unusable';
+  into.inputs.push(...kept);
+  into.leftOut.push(...flat.leftOut, ...refused.map(({ pointer }): LeftOut => ({ pointer, reason: 'name_unusable', required: false })));
   return undefined;
 }
 

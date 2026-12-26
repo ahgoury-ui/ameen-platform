@@ -8,7 +8,7 @@ import { LOOKUP_BY_TOOL, TOOLS, ToolServer } from './tool-server.js';
 
 const BY = { kind: 'staff', id: 'staff-maker' } as const;
 const reason = (wanted: string) => (error: unknown): boolean => (error as { details?: { reason?: string } }).details?.reason === wanted;
-const trial = (made: Bench, more: Partial<TrialInput> = {}): Promise<Trial> => made.as(SHOP, (scope) => made.gateway.explore.read(scope, { tenant: made.tenants.get(SHOP) as never, connector: CONNECTOR, action: LOOKUP, binding: LOOKUP_BINDING, args: { orderId: 'o-1' }, customerId: 'cust-7', by: BY, ...more }));
+const trial = (made: Bench, more: Partial<TrialInput> = {}): Promise<Trial> => made.as(SHOP, (scope) => made.gateway.explore.read(scope, { tenant: made.tenants.get(SHOP) as never, connector: CONNECTOR, action: LOOKUP, binding: LOOKUP_BINDING, args: { orderId: 'o-1' }, customerId: 'cust-7', by: BY, proposed: 'read', ...more }));
 
 test('a read is tried only over a connection that a second person approved, exactly as it is', async () => {
   const made = bench();
@@ -41,6 +41,13 @@ test('nothing that could change something is ever tried', async () => {
   const input = { action: asRead, connector, binding: { ...LOOKUP_BINDING, actionId: asRead.id, argumentMapping: [], target: { kind: 'connector', ref: 'orders', operation: 'search' } } } as const;
   await assert.rejects(trial(made, input), reason('trial_needs_an_approved_read'));
   assert.equal(made.system.calls.length, 0);
+  // A GET whose name says that it changes something is one that nobody but the drafter calls a read.
+  await made.installConnector({ ...CONNECTOR, settings: { operations: {} } });
+  for (const proposed of ['unclear', undefined] as const) await assert.rejects(trial(made, { proposed } as Partial<TrialInput>), reason('trial_needs_an_approved_read'), String(proposed));
+  assert.equal(made.system.calls.length, 0);
+  await made.installConnector();
+  assert.ok((await trial(made, { proposed: 'unclear' })).result, 'a second person has approved it as a look-up');
+  made.system.calls.length = 0;
   await made.installConnector(connector);
   made.system.instead = () => reply(200, { found: 1 });
   assert.deepEqual((await trial(made, input)).result, { found: 1 });

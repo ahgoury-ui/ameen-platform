@@ -26,7 +26,7 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 | WP10 | Control plane and console | Opus | Fable (console and store: Sonnet) | done | 2026-12-25 |
 | WP11 | Connect your own systems | Opus | Fable (wizard, packs and round 3: Sonnet) | done | 2026-12-26 |
 | WP12 | Knowledge | Opus | Fable (answer quality and console: Sonnet) | done | 2026-12-26 |
-| WP12b | Documents in every major format (owner request, below) | Opus | Fable | not started | |
+| WP12b | Documents in the major formats (owner request, below) | Opus | Fable (what is read: Sonnet) | in progress: part 1 stopped after round 3, see the log | |
 | WP13 | Evaluations and model upgrade pipeline | Opus | Fable | not started | |
 | WP14 | Deploy anywhere | Opus | Fable | not started | |
 | WP15 | Observability, operations and audit evidence | Opus | Fable | not started | |
@@ -76,6 +76,18 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 Done: container runtime installed (Podman, 2026-12-24); GitHub repository created and `main` pushed, verify workflow green (2026-12-23).
 
 ## Log
+
+### WP12b, part 1 — PDF, Word, Excel, PowerPoint — in progress, stopped after the third review round, 2026-12-26
+
+Built on branch `wp-12b-documents` at `7ab3d71`, not merged. Split by the lead: part 2 is pictures and scanned pages. Every document is read in a process of its own (0081 to 0084); one new dependency, `pdfjs-dist` (0082).
+
+All checks pass at `7ab3d71`: lead: 2934 tests, 2923 pass, 0 fail, 11 skipped, `npm run e2e` as expected; builder: PostgreSQL 251 of 251, reader tests in a Linux container. Safety half (Fable, rounds 1 and 2): nothing blocking; its one new finding was fixed and confirmed linear in round 3. Accuracy half (Sonnet) found in each round figures told under a wrong name of a column; the first two lots are fixed and confirmed. Round 3 still found:
+
+- **Blocking:** `packages/knowledge/src/extract/heads.ts:52, 64, 70`: a bold second row of names that holds amounts, bare numbers or words like "Free" does not end the names above it. "Deposit amount | SAR 10,000 | SAR 50,000" under a table of account fees: the interest rates below are told as monthly and annual fees, without a doubt being counted. Excel, Word, PDF and CSV; not HTML with marked names.
+- **Should fix:** rows without names leave out empty cells, so values move a place (`extract/table.ts`); a PDF group label in the middle of its rows; the property test never makes such second rows, tables side by side or notes between tables, and lets two deliberate faults pass, so 0083 claims more than it holds.
+- **Wanted by the lead:** read the header mark of Excel's "Format as Table", which gives names without guessing.
+
+Proposed for a fourth, narrow round: a bold or marked row below the names always ends them, a change of kind in a column (amount, percentage, bare number) does so where there is no mark, empty cells keep their place, and the property test makes all these. If a wrong name is found again: names only where the file itself marks them (HTML, Word, PowerPoint, "Format as Table"), and none in PDF and CSV.
 
 ### WP12 — Knowledge — done 2026-12-26
 

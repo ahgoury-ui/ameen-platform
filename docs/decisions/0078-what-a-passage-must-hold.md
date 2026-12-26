@@ -32,8 +32,11 @@ A passage that lacks a needed part scores below 0.5 and answers nothing, however
 | | after | 97 of 98 | 1 | 0 | 115 | 2 |
 | kept apart | before | 18 of 36 | 18 | 0 | 18 | 2 |
 | | after | 28 of 36 | 8 | 0 | 18 | 0 |
+| of the second review, not known here | before the changes it led to | 77 of 93 | 16 | 0 | 74 | 4 |
+| | after | 74 of 93 | 19 | 0 | 74 | 2 |
+| new, written after those changes | after | 29 of 37 | 7 | 1 | 19 | 0 |
 
-The search was built with the first two groups at hand. The third was written afterwards and measured before anything was changed because of it: **28 of 36 is what to expect of new questions**, and wrong passages are rare and not impossible.
+The search was built with the first two groups at hand. The table gives them before and after the first review. The third was written afterwards and measured before anything was changed because of it: **about 8 of 10 is what to expect of new questions**, and wrong passages are rare and not impossible. The last two were measured once, and nothing was changed because of them. Three questions no longer find their answer: "can kids swim alone", because children and swimming do not stand side by side in the text, one about a child and its parent for the same reason, and one with "ride", which is no word for a shuttle any more. The two that are still told something wrong ask for delivery on a Sunday, where the passage names days for large goods only. In the last group the right document was told, but a passage beside the one that answers.
 
 **Consequences and known limits.**
 

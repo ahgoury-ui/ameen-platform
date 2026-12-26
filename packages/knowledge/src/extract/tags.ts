@@ -3,7 +3,7 @@
  * whether one of them hides what is in it. Where a page leaves room for doubt, text counts as
  * hidden. Every part of a page is gone over once, whatever is in it.
  */
-import { refusal } from '../common.js';
+import { refused } from '../reading/refused.js';
 import { decodeEntities } from './entities.js';
 import { isUnseenColour, styleHides } from './styles.js';
 
@@ -18,6 +18,8 @@ const SPECIAL = new Set([...BREAKS, 'td', 'th', 'nav', 'footer', 'button', 'dial
 const ENDS_ITSELF = new Set(['p', 'li', 'dt', 'dd', 'tr', 'td', 'th', 'option']);
 /** Blocks inside a paragraph: a browser ends the paragraph there. */
 const NOT_IN_P = new Set([...BREAKS].filter((name) => !['tr', 'thead', 'tbody', 'tfoot', 'caption', 'legend', 'body', 'html', 'head', 'title'].includes(name)));
+/** What is struck through does not hold any more. */
+export const STRUCK: ReadonlySet<string> = new Set(['del', 's', 'strike']);
 /** Elements a browser opens again after the block they were left open in. */
 const COMES_BACK = new Set(['a', 'b', 'big', 'code', 'em', 'font', 'i', 'nobr', 's', 'small', 'strike', 'strong', 'tt', 'u']);
 const CELLS = new Set(['td', 'th', 'tr', 'thead', 'tbody', 'tfoot', 'caption']);
@@ -35,11 +37,14 @@ export interface Tag {
   readonly unread: boolean;
   /** What it says of its colours, as a style. */
   readonly colours: string;
+  /** Over how many columns and rows a cell goes. */
+  readonly across: number;
+  readonly down: number;
   /** Where the text after it begins. -1: it never ends, and nobody can say what it holds. */
   readonly end: number;
 }
 
-const LOOKED_AT = new Set(['hidden', 'aria-hidden', 'popover', 'style', 'class', 'color', 'id', 'rel', 'bgcolor', 'background', 'text']);
+const LOOKED_AT = new Set(['hidden', 'aria-hidden', 'popover', 'style', 'class', 'color', 'id', 'rel', 'bgcolor', 'background', 'text', 'colspan', 'rowspan']);
 /** Of one attribute no more than this is looked at. */
 const MOST_OF_ONE = 10_000;
 /** A colour as it is written outside a style. */
@@ -91,7 +96,14 @@ function isHidden(found: ReadonlyMap<string, string>, read: (name: string) => st
 }
 
 /** A tag that says nothing of itself. */
-const PLAIN = { hidden: false, id: '', classes: new Set<string>(), unread: false, colours: '' };
+const PLAIN = { hidden: false, id: '', classes: new Set<string>(), unread: false, colours: '', across: 1, down: 1 };
+
+/** A number as a browser reads it: what does not begin with one is 1, and 0 is all there are. */
+const spanIn = (value: string, most: number): number => {
+  const [, digits] = /^\s*\+?(\d+)/.exec(value.slice(0, 30)) ?? [];
+  return digits === undefined ? 1 : Number(digits) === 0 ? most : Math.min(most, Number(digits));
+};
+const [MOST_ACROSS, MOST_DOWN] = [1000, 65_534];
 
 /** The tag that begins at `at`. `undefined`: the sign there begins none. */
 export function readTag(html: string, at: number): Tag | undefined {
@@ -107,7 +119,7 @@ export function readTag(html: string, at: number): Tag | undefined {
   const read = (attribute: string): string => (decoded.get(attribute) ?? '').toLowerCase();
   const colours = [['style', ''], ['bgcolor', 'background:'], ['background', 'background:url()'], ['color', 'color:'], ['text', 'color:']].flatMap(([attribute = '', name = '']) => (found.has(attribute) ? [`${name}${name === '' ? read(attribute) : oldColour(read(attribute))}`] : [])).join(';');
   const unread = ((name === 'link' && /(?:^|\s)stylesheet(?:\s|$)/.test(read('rel'))) || [...found.values()].some((value) => value.length > MOST_OF_ONE));
-  return { name, closing, hidden: isHidden(found, (attribute) => decoded.get(attribute)), id: read('id').trim(), classes: new Set(read('class').split(/\s+/).filter((one) => one !== '')), unread, colours, end };
+  return { name, closing, hidden: isHidden(found, (attribute) => decoded.get(attribute)), id: read('id').trim(), classes: new Set(read('class').split(/\s+/).filter((one) => one !== '')), unread, colours, across: read('colspan').trim() === '0' ? 1 : spanIn(read('colspan'), MOST_ACROSS), down: spanIn(read('rowspan'), MOST_DOWN), end };
 }
 
 /** Where a comment, a declaration or a processing instruction ends. */
@@ -169,7 +181,7 @@ export class Open {
     if (VOID.has(name)) return;
     if (ENDS_ITSELF.has(name) && this.#stack.at(-1)?.name === name) this.#pop();
     else if (NOT_IN_P.has(name)) this.close('p');
-    if (this.#stack.length >= MAX_DEPTH) throw refusal('too_deep', `the page nests deeper than ${MAX_DEPTH} elements`);
+    if (this.#stack.length >= MAX_DEPTH) throw refused('too_deep', `the page nests deeper than ${MAX_DEPTH} elements`);
     this.#stack.push({ name, hides });
     this.#counts.set(name, (this.#counts.get(name) ?? 0) + 1);
     if (hides) this.hiding += 1;

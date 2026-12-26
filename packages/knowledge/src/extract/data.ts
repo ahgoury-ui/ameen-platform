@@ -1,6 +1,8 @@
 /** Reads JSON and CSV: every record becomes one text that says each field by its name. */
-import { refusal } from '../common.js';
+import { refused } from '../reading/refused.js';
 import type { Collector } from './blocks.js';
+import { NAMING, canHead } from './heads.js';
+import { writeLines, type Line } from './table.js';
 
 const MAX_DEPTH = 32;
 /** Of one row of a table, or one plain list. */
@@ -22,7 +24,7 @@ function recordOf({ value, path }: Step, into: Collector): Step[] {
     return [];
   }
   if (typeof value !== 'object' || value === null) return [];
-  if (path.length >= MAX_DEPTH) throw refusal('too_deep', `the data nests deeper than ${MAX_DEPTH} levels`);
+  if (path.length >= MAX_DEPTH) throw refused('too_deep', `the data nests deeper than ${MAX_DEPTH} levels`);
   if (Array.isArray(value)) {
     const plain = value.length <= MAX_FIELDS && value.every((item) => scalar(item) !== undefined);
     if (!plain) return value.map((item: unknown) => ({ value: item, path: [...path, ''] }));
@@ -41,7 +43,7 @@ export async function readJson(text: string, into: Collector): Promise<void> {
   try {
     value = JSON.parse(text);
   } catch {
-    throw refusal('malformed', 'the file is not valid JSON');
+    throw refused('malformed', 'the file is not valid JSON');
   }
   const rest: Step[] = [{ value, path: [] }];
   for (let next = rest.pop(); next; next = rest.pop()) {
@@ -51,13 +53,20 @@ export async function readJson(text: string, into: Collector): Promise<void> {
   }
 }
 
-/** What separates the fields: the sign that occurs most in the first line, outside quotes. */
+/**
+ * What separates the fields: the sign that stands in most of the first lines, outside quotes. A
+ * title above the names has none. A comma within a figure, `1,200`, counts only where no other sign
+ * is there at all.
+ */
 function separatorOf(text: string): string {
-  const first = (text.slice(0, 20_000).split('\n')[0] ?? '').replace(/"[^"]*"/g, '');
-  const counts = [',', ';', '\t'].map((sign) => [sign, first.split(sign).length] as const);
-  return (counts.sort((a, b) => b[1] - a[1])[0] as readonly [string, number])[0];
+  const lines = text.slice(0, 20_000).replace(/"[^"]*"/g, '').split('\n').slice(0, 20);
+  const apart = lines.map((line) => line.replace(/(?<=\p{Nd}),(?=\p{Nd}{3}(?!\p{Nd}))/gu, ''));
+  const count = (among: readonly string[], sign: string): number => among.filter((line) => line.includes(sign)).length;
+  const found = ['\t', ';', ','].map((sign) => ({ sign, lines: count(apart, sign) + count(lines, sign) / 100 }));
+  return found.reduce((best, one) => (one.lines > best.lines ? one : best)).sign;
 }
 
+/** An empty row is given as one without fields. */
 async function* rowsOf(text: string, into: Collector): AsyncGenerator<string[]> {
   const separator = separatorOf(text);
   /** `blank`: of the field nothing but space was read. */
@@ -65,7 +74,7 @@ async function* rowsOf(text: string, into: Collector): AsyncGenerator<string[]> 
   for (let at = 0; at <= text.length; at += 1) {
     const sign = text[at];
     if (quoted) {
-      if (sign === undefined) throw refusal('malformed', 'a quoted field of the table is never closed');
+      if (sign === undefined) throw refused('malformed', 'a quoted field of the table is never closed');
       if (sign !== '"') continue;
       field += text.slice(from, at);
       from = at + 1;
@@ -83,19 +92,31 @@ async function* rowsOf(text: string, into: Collector): AsyncGenerator<string[]> 
     }
     row.push((field + text.slice(from, at)).trim());
     [field, from, blank] = ['', at + 1, true];
-    if (row.length > MAX_FIELDS) throw refusal('malformed', `a row of the table has more than ${MAX_FIELDS} fields`);
+    if (row.length > MAX_FIELDS) throw refused('malformed', `a row of the table has more than ${MAX_FIELDS} fields`);
     if (sign === separator) continue;
-    if (row.some((item) => item !== '')) yield row;
+    yield row.some((item) => item !== '') ? row : [];
     row = [];
     if (into.pace.due(256)) await into.pace.rest();
   }
 }
 
-/** The first row names the columns. */
+/**
+ * The first row with more than one field names the columns, if it can: that is what the format has
+ * it for. They hold up to an empty line, and to one with another number of fields, such as a title:
+ * what follows may be another table. An upper row of names over an empty corner is a first row too.
+ */
 export async function readCsv(text: string, into: Collector): Promise<void> {
-  let names: string[] | undefined;
+  let [lines, wide]: [Line[], number | undefined] = [[], undefined];
+  const end = async (): Promise<void> => {
+    if (lines.length > 0) await writeLines(into, lines);
+    lines = [];
+  };
   for await (const row of rowsOf(text.replace(/^\ufeff/, '').replace(/\r\n?/g, '\n'), into)) {
-    if (names === undefined) names = row;
-    else into.row(row, names);
+    if (row.length !== wide) await end();
+    // Behind an empty line a row of texts may be names or not. The format says it of the first one only.
+    const isFirst: boolean = wide === undefined && row.slice(1).some((field) => field !== '');
+    if (isFirst || (wide !== undefined && row.length > 0)) wide = row.length;
+    if (row.length > 0) lines.push({ cells: row, names: isFirst && NAMING.byLooks && canHead(row) });
   }
+  await end();
 }

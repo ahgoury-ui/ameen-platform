@@ -5,8 +5,8 @@
  */
 import { isPlatformError, type ActorRef, type LeasedJob, type ModelPort, type TenantScope } from '@ameen/kernel';
 import { refusal, type GiveWay, type MayCallModel } from '../common.js';
-import { decodeBytes } from '../extract/decode.js';
-import { formatOfType } from '../extract/index.js';
+import { formatOfType } from '../reading/names.js';
+import { readerBusy } from '../reading/port.js';
 import { collectionOf } from '../search/search.js';
 import { sameValue, type KnowledgeJob, type Library } from './library.js';
 import { isExpired, audienceOf, vectorId, type Embedded, type SourceRecord, type Terms, type Version } from './types.js';
@@ -40,6 +40,9 @@ const reasonOf = (error: unknown): string => {
   const reason = (error.details as { readonly reason?: unknown } | undefined)?.reason;
   return typeof reason === 'string' && /^[a-z0-9_]{1,40}$/.test(reason) ? reason : error.code;
 };
+
+/** The address did nothing wrong: there was no turn for it, or the server stops. The job is tried again, and the source says nothing of it. */
+const NOT_ITS_FAULT = ['reader_busy', 'stopping'];
 
 /** When an address is due again: after its interval, and after a failure within the hour. `undefined`: never by itself. */
 export function dueAt(record: SourceRecord): number | undefined {
@@ -91,6 +94,7 @@ export class KnowledgeWork {
         version = await this.#read(scope, id, terms, record.wanted?.by ?? SYSTEM);
       } catch (error) {
         const reason = reasonOf(error);
+        if (NOT_ITS_FAULT.includes(reason)) throw error;
         await shelf.change(scope, id, (now) => (now.state === 'withdrawn' ? undefined : { ...now, attempt: { at: library.now(), outcome: 'failed', reason } }));
         await library.note(scope, 'source.fetch_failed', SYSTEM, id, { reason });
         return;
@@ -106,12 +110,18 @@ export class KnowledgeWork {
 
   async #read(scope: TenantScope, id: string, terms: Terms, by: ActorRef): Promise<Version> {
     const { library, fetcher } = this.parts;
-    const { limits } = library.parts;
+    const { limits, reader } = library.parts;
     if (terms.origin.kind !== 'url' || !fetcher) throw refusal('addresses_off', 'addresses are not read here');
+    if (reader.hasRoom?.(scope) === false) throw readerBusy();
     const { status, contentType, body } = await fetcher(scope, terms.origin.url, { maxBytes: limits.maxFetchBytes, timeoutMs: limits.fetchTimeoutMs });
     if (status !== 200) throw refusal('http_status', `the address answered ${status}`);
     const { format, charset } = formatOfType(contentType);
-    return library.lay(scope, id, { text: decodeBytes(body, charset), format, terms, by });
+    const lay = (): Promise<Version> => library.lay(scope, id, { text: body, format, terms, by, ...(charset === undefined ? {} : { charset }) });
+    // The page is here: who got no turn waits for one once more, before the address is asked again.
+    return lay().catch((error: unknown) => {
+      if (reasonOf(error) !== 'reader_busy') throw error;
+      return lay();
+    });
   }
 
   /**

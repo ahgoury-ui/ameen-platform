@@ -24,11 +24,19 @@ export interface Failure {
   readonly retryable: boolean;
 }
 
+/** Where in a document a passage stands. */
+export interface Place {
+  readonly kind: string;
+  readonly number: number;
+  readonly to?: number;
+  readonly name?: string;
+}
+
 export interface Reply {
   readonly status: string;
   readonly text: string;
   readonly ui: readonly Payload[];
-  readonly citations?: readonly { readonly title?: string; readonly uri?: string }[];
+  readonly citations?: readonly { readonly title?: string; readonly uri?: string; readonly place?: Place }[];
   readonly confirmation?: { readonly token: string; readonly summary: Payload };
   readonly error?: Failure;
 }

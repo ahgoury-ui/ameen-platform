@@ -3,7 +3,7 @@ import { paintOf } from './brand.js';
 import { buttonsOf, drawCard, remainingText, type CardTools } from './cards.js';
 import { RequestFailed, type Client, type Input } from './client.js';
 import { element, link, webAddress } from './dom.js';
-import { directionOf, textsFor, type Texts } from './texts.js';
+import { directionOf, placeOf, textsFor, type Texts } from './texts.js';
 import type { Action, ConsentItem, Json, Opened, Reply } from './types.js';
 
 export interface ChatOptions {
@@ -177,10 +177,11 @@ export class Chat {
     const asked = reply.ui.some(({ actions }) => actions?.some(({ kind }) => kind === 'confirm'));
     parts.push(...drawn.flatMap(({ card }) => (card ? [card.element] : [])));
     if (reply.confirmation && !asked) parts.push(...this.#confirmation(reply.confirmation));
-    const sources = (reply.citations ?? []).flatMap(({ title, uri }) => {
+    const sources = (reply.citations ?? []).flatMap(({ title: named, uri, place }) => {
+      const title = named === undefined || named.trim() === '' ? undefined : `${named}${placeOf(this.#texts, place)}`;
       const address = webAddress(uri);
       // A document that is no page of the web is named, and leads nowhere.
-      if (address === undefined) return title === undefined || title.trim() === '' ? [] : [element(document, 'li', { text: title, attributes: { dir: 'auto' } })];
+      if (address === undefined) return title === undefined ? [] : [element(document, 'li', { text: title, attributes: { dir: 'auto' } })];
       return [element(document, 'li', {}, [link(document, address, title ?? new URL(address).host, this.#texts.opensNew)])];
     });
     if (sources.length > 0) parts.push(element(document, 'section', { className: 'sources' }, [element(document, 'h3', { text: this.#texts.sources }), element(document, 'ul', {}, sources)]));

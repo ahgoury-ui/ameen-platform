@@ -6,7 +6,7 @@
  * are counted, and whoever approves the text is told that it may hold what a visitor does not see.
  * A sheet may be written to be slow: it is read once, sign by sign, and only so much of it.
  */
-import type { Pace } from '../common.js';
+import type { Pace } from '../pace.js';
 import { Colours, ruleHides } from './styles.js';
 
 /** What has to be true of one element. */

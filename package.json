@@ -17,7 +17,7 @@
     "check:boundaries": "node tools/check-boundaries.mjs",
     "check:size": "node tools/check-size.mjs",
     "check:words": "node tools/check-banned-words.mjs",
-    "test": "node tools/run-tests.mjs",
+    "test": "tsc -b && node tools/run-tests.mjs",
     "build:console": "node tools/build-console.mjs",
     "start": "tsc -b && node tools/build-console.mjs && node tools/serve.mjs",
     "start:demo": "tsc -b && node tools/build-console.mjs && node tools/serve.mjs --demo",

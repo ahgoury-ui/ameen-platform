@@ -1,7 +1,7 @@
 /** A knowledge module over a store, with a clock that is moved by hand, a model that is counted and addresses that are made up. */
 import { createManualClock, tenantScope, type ActorRef, type AuditEntry, type EmbeddingRequest, type LeasedJob, type StoragePort, type TenantScope } from '@ameen/kernel';
 import { MemoryStore } from '@ameen/store';
-import { KNOWLEDGE_QUEUE, createKnowledge, type Knowledge, type KnowledgeFetcher, type KnowledgeOptions } from '@ameen/knowledge';
+import { KNOWLEDGE_QUEUE, createKnowledge, createTextReader, type Knowledge, type KnowledgeFetcher, type KnowledgeOptions } from '@ameen/knowledge';
 
 export const MAKER: ActorRef = { kind: 'staff', id: 'maker' };
 export const CHECKER: ActorRef = { kind: 'staff', id: 'checker' };
@@ -58,7 +58,7 @@ export function kit(options: Partial<KnowledgeOptions> = {}, shared: { storage?:
     if (!page) return { status: 404, contentType: 'text/html', body: new Uint8Array() };
     return { status: page.status ?? 200, contentType: page.type ?? 'text/html; charset=utf-8', body: typeof page.body === 'string' ? new TextEncoder().encode(page.body) : page.body };
   };
-  const knowledge = createKnowledge({ storage, clock, model: { embed }, ledger: { append: async (scope, entry) => (entries.push({ tenant: scope.tenantId, entry }), {} as never) }, fetcher, ...options });
+  const knowledge = createKnowledge({ storage, clock, model: { embed }, ledger: { append: async (scope, entry) => (entries.push({ tenant: scope.tenantId, entry }), {} as never) }, fetcher, reader: createTextReader(), ...options });
   const run = async (scope: TenantScope): Promise<number> => {
     let done = 0;
     for (;;) {

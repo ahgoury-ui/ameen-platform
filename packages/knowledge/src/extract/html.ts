@@ -9,7 +9,7 @@
 import type { Collector } from './blocks.js';
 import { Sheets } from './sheets.js';
 import { decodeEntities } from './entities.js';
-import { BREAKS, Open, RAW, readTag, skipDeclaration, skipRaw } from './tags.js';
+import { BREAKS, Open, RAW, STRUCK, readTag, skipDeclaration, skipRaw } from './tags.js';
 import { Writer } from './writer.js';
 
 /** What stands around a page's content. */
@@ -71,7 +71,7 @@ export async function readHtml(html: string, into: Collector): Promise<void> {
     if (tag.closing) open.close(tag.name);
     else if (RAW.has(tag.name)) at = skipRaw(html, tag.name, tag.end, ends);
     else {
-      const hidden = tag.hidden || sheets.hide(tag.name, tag.id, tag.classes);
+      const hidden = tag.hidden || STRUCK.has(tag.name) || sheets.hide(tag.name, tag.id, tag.classes);
       if (hidden) into.hiddenParts += 1;
       open.open(tag.name, hidden || AROUND.has(tag.name));
     }

@@ -1,10 +1,11 @@
 /** The description of the admin API, made from the table of its endpoints, so that it cannot say anything else than what is served. */
-import type { FieldKind } from './input.js';
+import { MAX_BYTES, type FieldKind } from './input.js';
 import type { Route } from './route.js';
 
 const TYPES: Readonly<Record<string, object>> = {
   text: { type: 'string', minLength: 1, maxLength: 4096 },
   document: { type: 'string', minLength: 1, maxLength: 2_000_000 },
+  bytes: { type: 'string', contentEncoding: 'base64', minLength: 4, maxLength: 4 * Math.ceil(MAX_BYTES / 3) },
   reason: { type: 'string', minLength: 3, maxLength: 2000 },
   integer: { type: 'integer', minimum: 0 },
   flag: { type: 'boolean' },

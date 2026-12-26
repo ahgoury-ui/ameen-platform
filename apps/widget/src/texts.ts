@@ -1,14 +1,15 @@
 /** The widget's own words. Everything else that is shown comes from the server. */
+import type { Place } from './types.js';
 const EN = {
   title: 'Chat', close: 'Close the chat', messageLabel: 'Your message', send: 'Send', working: 'Working on it', opening: 'Opening the chat', you: 'You', assistant: 'Assistant',
-  failed: 'That did not work. Please try again.', again: 'Try again', anew: 'Start a new chat', yes: 'Yes', no: 'No', confirm: 'Confirm', cancel: 'Cancel', more: 'more', sources: 'Sources',
+  failed: 'That did not work. Please try again.', again: 'Try again', anew: 'Start a new chat', yes: 'Yes', no: 'No', confirm: 'Confirm', cancel: 'Cancel', more: 'more', sources: 'Sources', page: 'page', sheet: 'sheet', slide: 'slide',
   agree: 'I agree', decline: 'Not now', agreed: 'Thank you. Your agreement is recorded.', nothing: 'Nothing to show.', opensNew: 'opens in a new window',
 };
 export type Texts = Readonly<typeof EN>;
 
 const AR: Texts = {
   title: 'محادثة', close: 'إغلاق المحادثة', messageLabel: 'رسالتك', send: 'إرسال', working: 'جارٍ العمل على طلبك', opening: 'جارٍ فتح المحادثة', you: 'أنت', assistant: 'المساعد',
-  failed: 'لم ينجح ذلك. حاول مرة أخرى من فضلك.', again: 'حاول مرة أخرى', anew: 'ابدأ محادثة جديدة', yes: 'نعم', no: 'لا', confirm: 'تأكيد', cancel: 'إلغاء', more: 'أخرى', sources: 'المصادر',
+  failed: 'لم ينجح ذلك. حاول مرة أخرى من فضلك.', again: 'حاول مرة أخرى', anew: 'ابدأ محادثة جديدة', yes: 'نعم', no: 'لا', confirm: 'تأكيد', cancel: 'إلغاء', more: 'أخرى', sources: 'المصادر', page: 'صفحة', sheet: 'ورقة', slide: 'شريحة',
   agree: 'أوافق', decline: 'ليس الآن', agreed: 'شكرًا لك. تم تسجيل موافقتك.', nothing: 'لا يوجد ما يُعرض.', opensNew: 'يفتح في نافذة جديدة',
 };
 
@@ -17,3 +18,9 @@ const RIGHT_TO_LEFT = ['ar', 'fa', 'he', 'ur'];
 
 export const textsFor = (locale: string): Texts => (languageOf(locale) === 'ar' ? AR : EN);
 export const directionOf = (locale: string): 'rtl' | 'ltr' => (RIGHT_TO_LEFT.includes(languageOf(locale)) ? 'rtl' : 'ltr');
+
+/** Where in the document it stands, as it is added to its title: `, page 3`. Nothing for what is not known. */
+export function placeOf(texts: Texts, place: Place | undefined): string {
+  if (place === undefined || (place.kind !== 'page' && place.kind !== 'sheet' && place.kind !== 'slide') || typeof place.number !== 'number') return '';
+  return `${texts === AR ? '، ' : ', '}${texts[place.kind]} ${typeof place.name === 'string' ? place.name : `${place.number}${typeof place.to === 'number' ? `–${place.to}` : ''}`}`;
+}

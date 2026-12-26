@@ -51,8 +51,9 @@ function handlersOf(deps: ControlPlaneDeps) {
   const one = async (scope: TenantScope, id: string): Promise<object> => ({ source: viewOf((await library.parts.shelf.need(scope, id)).record, clock.now()) });
 
   async function add({ scope, by, input }: Call): Promise<object> {
-    const [url, content, name] = [input.optionalText('url'), input.optionalText('content'), input.optionalText('name')];
-    if ((url === undefined) === (content === undefined) || (content === undefined) !== (name === undefined)) throw invalid('give a file with its name, or an address, and one of them only');
+    const [url, text, bytes, name] = [input.optionalText('url'), input.optionalText('content'), input.bytes('data'), input.optionalText('name')];
+    const content = text ?? bytes;
+    if ([url, text, bytes].filter((one) => one !== undefined).length !== 1 || (content === undefined) !== (name === undefined)) throw invalid('give a file with its name, or an address, and one of them only');
     const origin = url === undefined ? { kind: 'file', name: name as string } : { kind: 'url', url, refreshHours: input.optionalInteger('refreshHours') || null };
     const terms = { title: input.text('title'), locale: input.optionalText('locale') ?? currentTenant().defaultLocale, labels: input.texts('labels') ?? [], expiresAt: input.optionalText('expiresAt') ?? null, origin };
     const id = input.text('source');
@@ -65,7 +66,7 @@ function handlersOf(deps: ControlPlaneDeps) {
     const version = input.optionalText('version') === 'active' ? active : (waiting ?? active);
     const passages = version ? ((await library.parts.shelf.read(scope, params['id'] as string, version.id))?.passages ?? []) : [];
     // All of it, for whoever approves it: a source is limited in size.
-    return { items: passages.map(({ heading, text: said }, index) => ({ number: index + 1, heading, text: said })), version: version?.id ?? null, inUse: version !== null && version?.id === active?.id, hiddenParts: version?.hiddenParts ?? 0, unreadStyles: version?.unreadStyles ?? 0 };
+    return { items: passages.map(({ heading, text: said, place = null }, index) => ({ number: index + 1, heading, text: said, place })), version: version?.id ?? null, inUse: version !== null && version?.id === active?.id, hiddenParts: version?.hiddenParts ?? 0, unreadStyles: version?.unreadStyles ?? 0, pictures: version?.pictures ?? 0 };
   }
 
   async function search({ scope, input }: Call): Promise<object> {
@@ -75,7 +76,7 @@ function handlersOf(deps: ControlPlaneDeps) {
       // An approved answer goes before everything else.
       ...(approved ? { instead: null, action: null } : await insteadOf(deps, scope, question.text)),
       approved: approved ? { answer: approved.id, text: approved.text } : null,
-      items: passages.map(({ text: said, heading = '', score, citation }, index) => ({ number: index + 1, score: Math.round(score * 100) / 100, enough: score >= ENOUGH, title: citation.title ?? '', source: citation.sourceId, heading, text: said, address: citation.uri ?? null, checkedAt: citation.retrievedAt ?? null })),
+      items: passages.map(({ text: said, heading = '', score, citation }, index) => ({ number: index + 1, score: Math.round(score * 100) / 100, enough: score >= ENOUGH, title: citation.title ?? '', source: citation.sourceId, heading, text: said, place: citation.place ?? null, address: citation.uri ?? null, checkedAt: citation.retrievedAt ?? null })),
     };
   }
 
@@ -108,8 +109,8 @@ export function knowledgeRoutes(deps: ControlPlaneDeps): readonly Route[] {
       },
     },
     {
-      method: 'POST', path: '/knowledge/sources', permission: ['knowledge.manage'], writes: true, large: true, summary: 'Adds a file or an address, or the next version of one. Its text is used in no answer before a second person approved it.', run: add,
-      input: { source: 'text', title: 'text', locale: 'text?', labels: 'texts?', expiresAt: 'text?', name: 'text?', content: 'document?', url: 'text?', refreshHours: 'integer?', replace: 'flag?' },
+      method: 'POST', path: '/knowledge/sources', permission: ['knowledge.manage'], writes: true, large: true, summary: 'Adds a file or an address, or the next version of one. A file that is text comes as `content`, a PDF, Word, Excel or PowerPoint file as `data`. Its text is used in no answer before a second person approved it.', run: add,
+      input: { source: 'text', title: 'text', locale: 'text?', labels: 'texts?', expiresAt: 'text?', name: 'text?', content: 'document?', data: 'bytes?', url: 'text?', refreshHours: 'integer?', replace: 'flag?' },
     },
     { method: 'GET', path: '/knowledge/sources/:id', permission: ['config.read'], writes: false, input: NONE, summary: 'One source.', run: async (call) => one(call.scope, idOf(call)) },
     { method: 'GET', path: '/knowledge/sources/:id/text', permission: ['config.read'], writes: false, input: { version: 'text?' }, summary: 'The text that was read, as answers would quote it: of the version that waits, or of the one in use.', run: text },

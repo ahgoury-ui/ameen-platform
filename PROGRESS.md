@@ -26,7 +26,7 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 | WP10 | Control plane and console | Opus | Fable (console and store: Sonnet) | done | 2026-12-25 |
 | WP11 | Connect your own systems | Opus | Fable (wizard, packs and round 3: Sonnet) | done | 2026-12-26 |
 | WP12 | Knowledge | Opus | Fable (answer quality and console: Sonnet) | done | 2026-12-26 |
-| WP12b | Documents in every major format (owner request, below) | Opus | Fable | not started | |
+| WP12b | Documents in the major formats (owner request, below) | Opus | Fable (what is read: Sonnet) | part 1 (PDF and Office files) done; part 2 (pictures and scans) not started | |
 | WP13 | Evaluations and model upgrade pipeline | Opus | Fable | not started | |
 | WP14 | Deploy anywhere | Opus | Fable | not started | |
 | WP15 | Observability, operations and audit evidence | Opus | Fable | not started | |
@@ -76,6 +76,21 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 Done: container runtime installed (Podman, 2026-12-24); GitHub repository created and `main` pushed, verify workflow green (2026-12-23).
 
 ## Log
+
+### WP12b, part 1 — PDF, Word, Excel, PowerPoint — done 2026-12-26
+
+Split by the lead: part 2 is pictures and scanned pages. WP12b is done when both are.
+
+- **Built:** every document, of every format, is read in a process of its own with limits on time, memory, processor time (Linux) and size, without the server's environment; at most two at once, in turn between tenants. PDF through `pdfjs-dist`; `docx`, `xlsx`, `pptx` through our own strict zip and XML readers. Page, sheet or slide stands in the citation, the console and the widget. What was left out, is in doubt or was not read is counted for the approver. Old Office files, OpenDocument, RTF, e-mail and locked files are refused with what to do.
+- **Decisions:** 0081 to 0084. One new dependency: `pdfjs-dist` 6.5.438 (0082).
+- **The rule for figures (0083):** a figure is told only with a meaning that is certain. Names of columns are said only where the file marks them or their letters are bold, and end at whatever may be another row of names.
+- **Review:** four rounds. The plan allows three; the owner approved a fourth, narrow one. Safety (Fable, rounds 1 and 2): nothing blocking, all findings fixed. What is read (Sonnet, a deviation from Part 4 to spare the Fable quota): rounds 1 to 3 each found figures told under a wrong name; round 4 found nothing blocking and recommended the merge. Its first should-fix (names said again where they end) was fixed by the lead with a test, not seen by a reviewer again; the second is written down in 0083.
+- **Verify:** lead, on the final code: 3020 tests, 3009 pass, 0 fail, 11 skipped; `npm run e2e` as expected. Builder at `8553bbc`: PostgreSQL 251 of 251, reader tests in a Linux container.
+- **Wrong names that remain possible (0083):** a second row of names without any mark, bold included, whose values are of the same kind and form as those above; a second table right below the first with a title in its first cell only and no names of its own. The approver sees the rows as they will be told.
+- **Price of the rule:** rows without names where names are not bold or marked. In plain invented tables about 95% of the figures in Excel keep their names, about 70% in PDF. The guide tells authors to make names bold and use "Format as Table".
+- **Not verified:** files saved by Microsoft Office itself (tested with files of Python libraries, of our own and of the Edge browser); the console by hand in a browser; no native speaker read the Arabic.
+- **Handed forward:** WP14: Node 24 cannot close the network to the reading process, so containers must, with an own user, a hard limit on memory and an init process. `knowledge.addresses` stays off until then. The one switch `NAMING.byLooks` limits names to those the file marks. Any update of `pdfjs-dist` needs the test of half-read pages.
+- WP12, after its merge: the GitHub run of `21bff48` passed with 2926 tests, none skipped, 0 surviving mutants.
 
 ### WP12 — Knowledge — done 2026-12-26
 

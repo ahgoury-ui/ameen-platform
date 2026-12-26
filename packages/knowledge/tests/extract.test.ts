@@ -4,7 +4,8 @@ import { DEFAULT_KNOWLEDGE_LIMITS } from '../src/common.js';
 import { MAX_PASSAGE, passagesOf, unitsOf } from '../src/chunk.js';
 import { sentencesOf } from '../src/text/sentences.js';
 import { decodeBytes } from '../src/extract/decode.js';
-import { extract, formatOfName, formatOfType, type Format } from '../src/extract/index.js';
+import { extract, type TextFormat as Format } from '../src/extract/index.js';
+import { formatOfName, formatOfType } from '../src/reading/names.js';
 import { reasonIs } from './reason.js';
 
 const read = async (text: string, format: Format) => extract(text, format, DEFAULT_KNOWLEDGE_LIMITS);
@@ -14,6 +15,11 @@ test('a page gives its headings and the text a visitor sees', async () => {
   const { title, blocks } = await read('<!doctype html><html><head><title> Opening &amp; closing </title></head><body><h1>Hours</h1><p>We open at <b>9:00</b>.<p>We close at 17:00.<ul><li>Friday: closed<li>Saturday: 10–14</ul><table><tr><th>Day<th>Until<tr><td>Monday<td>18:00</table></body>', 'html');
   assert.equal(title, 'Opening & closing');
   assert.deepEqual(blocks.map(({ level, text }) => [level, text]), [[1, 'Hours'], [undefined, 'We open at 9:00.'], [undefined, 'We close at 17:00.'], [undefined, 'Friday: closed'], [undefined, 'Saturday: 10–14'], [undefined, 'Day: Monday; Until: 18:00']]);
+});
+
+test('a sentence belongs to the list after it and not to the table after that list', async () => {
+  const { blocks } = await read('<p>We do not cover:</p><ul><li>water</li></ul><table><tr><th>Card<th>Fee<tr><td>Blue<td>25</table>', 'html');
+  assert.deepEqual(blocks.map(({ line }) => line?.lead), [undefined, 'We do not cover:', '']);
 });
 
 const HIDDEN = {
@@ -56,11 +62,17 @@ test('characters nobody sees are taken out and counted', async () => {
 
 test('records of JSON and CSV say each field by its name', async () => {
   assert.equal(await textOf(JSON.stringify({ rooms: [{ roomType: 'Suite', price: 120, tags: ['quiet', 'sea'], detail: { max_guests: 3 } }] }), 'json'), 'rooms – room Type: Suite; price: 120\ntags: quiet, sea\ndetail – max guests: 3');
-  assert.equal(await textOf('\ufeffName;Fee\r\n"Copy; ""stamped""\nsecond line";5\r\n;\r\nPlain;=1+1\r\n', 'csv'), 'Name: Copy; "stamped" second line; Fee: 5\nName: Plain; Fee: =1+1');
+  assert.equal(await textOf('\ufeffName;Fee\r\n"Copy; ""stamped""\nsecond line";5\r\nPlain;7\r\n', 'csv'), 'Name: Copy; "stamped" second line; Fee: 5\nName: Plain; Fee: 7');
+  // A formula is no value of the kind above it, and is said as it stands.
+  assert.equal(await textOf('Name;Fee\nCopy;5\nPlain;=1+1\n', 'csv'), 'Name: Copy; Fee: 5\nPlain; =1+1');
+  // Behind an empty row, a title or a row of other fields may stand another table. A title above the names is a sentence, and a figure with a comma is one figure.
+  for (const between of [';', '', 'Rooms', 'Rooms;Price;Tax']) assert.ok((await textOf(`Fees 2026\nName;Fee\nCopy;1,500\n${between}\nSea;1,200\n`, 'csv')).endsWith('Sea; 1,200'), between);
+  assert.equal(await textOf('Fees 2026\nName;Fee\nCopy;1,500\nSea;1,200\n', 'csv'), 'Fees 2026\nName: Copy; Fee: 1,500\nName: Sea; Fee: 1,200');
+  assert.equal(await textOf('Blue;25\nGreen;40\n', 'csv'), 'Blue; 25\nGreen; 40');
 });
 
 test('what cannot be read is refused with its reason', async () => {
-  for (const name of ['a.pdf', 'a.docx', 'a.doc', 'a', 'a.exe', 'a.md.zip']) assert.throws(() => formatOfName(name), reasonIs('format_unsupported'), name);
+  for (const name of ['a.doc', 'a.docm', 'a.xls', 'a.ppt', 'a.odt', 'a.rtf', 'a.eml', 'a.png', 'a.constructor', 'a', 'a.exe', 'a.md.zip']) assert.throws(() => formatOfName(name), reasonIs('format_unsupported'), name);
   assert.throws(() => formatOfType('application/pdf'), reasonIs('type_refused'));
   assert.throws(() => formatOfType('image/svg+xml'), reasonIs('type_refused'));
   assert.deepEqual(formatOfType('Text/HTML; Charset="windows-1256"'), { format: 'html', charset: 'windows-1256' });
@@ -149,7 +161,7 @@ const TABLES = {
   markdown: `# Plans\n\nPrices without tax:\n\n| Plan | Monthly fee | Transfer fee |\n|---|---|---|\n${ROWS.map((row) => `| ${row.join(' | ')} |`).join('\n')}`,
   'markdown without edges': `# Plans\n\nPrices without tax:\n\nPlan | Monthly fee | Transfer fee\n--- | --- | ---\n${ROWS.map((row) => row.join(' | ')).join('\n')}`,
   html: `<h1>Plans</h1><p>Prices without tax:</p><table><thead><tr><th>Plan<th>Monthly fee<th>Transfer fee</thead>${ROWS.map((row) => `<tr><td>${row.join('</td><td><p>')}</td></tr>`).join('')}</table>`,
-  'html that marks no names': `<h1>Plans</h1><p>Prices without tax:</p><table><tr><td>Plan<td>Monthly fee<td>Transfer fee${ROWS.map((row) => `<tr><td>${row.join('<td>')}`).join('')}</table>`,
+  'html whose names are bold': `<h1>Plans</h1><p>Prices without tax:</p><table><tr><td><b>Plan</b><td><strong>Monthly fee</strong><td><b>Transfer fee</b>${ROWS.map((row) => `<tr><td>${row.join('<td>')}`).join('')}</table>`,
   csv: `Plan;Monthly fee;Transfer fee\n${ROWS.map((row) => row.join(';')).join('\n')}`,
 };
 for (const [name, text] of Object.entries(TABLES)) {
@@ -283,4 +295,64 @@ test('a passage says when its document goes on', async () => {
   assert.deepEqual(await more('# A\n\nOne.\n\n# B\n\nTwo.'), [false, false]);
   assert.deepEqual(await more(`# A\n\n${'A sentence that goes on for a while. '.repeat(20)}`), [true, true]);
   assert.deepEqual(await more('# A\n\nOne.\n\n## Fees\n\nTwo.\n\n## Exceptions\n\nThree.'), [true, true, false]);
+});
+
+const told = async (html: string): Promise<{ readonly lines: string[]; readonly leads: (string | undefined)[]; readonly doubts: number; readonly hidden: number }> => {
+  const { blocks, unreadStyles, hiddenParts } = await read(html, 'html');
+  return { lines: blocks.map(({ text }) => text), leads: blocks.filter(({ line }) => line).map(({ line }) => line?.lead), doubts: unreadStyles, hidden: hiddenParts };
+};
+
+test('a table within an item or between two lists does not take from the items what they are items of', async () => {
+  const nested = await told('<p>We do not cover the following:</p><ul><li>water damage<table><tr><th>Cause<th>Limit<tr><td>Pipe<td>5</table></li><li>war damage</li></ul>');
+  assert.deepEqual([nested.lines.slice(1), nested.leads], [['water damage', 'Cause: Pipe; Limit: 5', 'war damage'], ['We do not cover the following:', 'We do not cover the following: water damage', 'We do not cover the following:']]);
+  const spacer = await told('<p>We do not cover the following:</p><ul><li>water damage</li></ul><table><tr><td>spacer</td></tr></table><ul><li>war damage</li></ul>');
+  assert.deepEqual([spacer.leads, spacer.doubts], [['We do not cover the following:', '', 'We do not cover the following:'], 1]);
+  // A table of its own ends what the sentence holds for, and an approver is told.
+  const table = await told('<p>We do not cover:</p><ul><li>water</li></ul><table><tr><th>Card<th>Fee<tr><td>Blue<td>25<tr><td>Green<td>40</table><ol><li>First you ask.</ol>');
+  assert.deepEqual([table.leads, table.doubts], [['We do not cover:', '', '', ''], 1]);
+});
+
+test('a mark that stands above its line is never put to the figure before it', async () => {
+  const { lines, doubts } = await told('<p>The fee is SAR 100<sup>1</sup> per card<sup>2</sup>.<p>Up to 10<sup>6</sup> riyals.<p>A room of 30 m<sup>2</sup> on the 5<sup>th</sup> floor.<p>Air without CO<sub>2</sub>.<p>From 20² or 5½ on.');
+  assert.deepEqual(lines, ['The fee is SAR 100 ¹ per card ².', 'Up to 10 ⁶ riyals.', 'A room of 30 m² on the 5th floor.', 'Air without CO₂.', 'From 20 ² or 5 ½ on.']);
+  assert.equal(doubts, 3);
+  assert.deepEqual((await read('The fee is 100<sup>1</sup>.', 'markdown')).blocks.map(({ text }) => text), ['The fee is 100 ¹.']);
+});
+
+test('what is struck through does not hold any more: it is left out and counted', async () => {
+  const { lines, hidden } = await told('<p>The price is <s>500</s> <del>600</del> <span style="text-decoration: line-through">700</span> 800 SAR.');
+  assert.deepEqual([lines, hidden], [['The price is 800 SAR.'], 3]);
+  const sheet = await told('<style>.old { text-decoration: line-through red } .was { text-decoration-line: line-through } a { text-decoration: none }</style><p>Now <b class="old">500</b> <b class="was">600</b> <a>800</a> SAR.');
+  assert.deepEqual([sheet.lines, sheet.hidden], [['Now 800 SAR.'], 2]);
+  const { blocks, hiddenParts, unreadStyles } = await read('The price is ~~500~~ 800 SAR.\n\nOr ~~600\n700~~ SAR.', 'markdown');
+  assert.deepEqual([blocks.map(({ text }) => text), hiddenParts, unreadStyles], [['The price is 800 SAR.', 'Or 600 700 SAR.'], 1, 2]);
+});
+
+test('a sign before a figure in a plain text stays, because nobody can say whether it begins an item', async () => {
+  assert.deepEqual((await read('Change in degrees:\n- 5\n- mild', 'text')).blocks.map(({ text }) => text), ['Change in degrees:', '- 5', 'mild']);
+});
+
+test('a row of a table names its columns only where the page shows that it does', async () => {
+  const table = (rows: readonly (readonly string[])[]): string => `<table>${rows.map((cells) => `<tr>${cells.map((cell) => `<td>${cell}`).join('')}`).join('')}</table>`;
+  assert.deepEqual(await told(table([['Card', 'Fee 2025', 'Fee 2026'], ['Blue', '25', '30']])).then(({ lines, doubts }) => [lines, doubts]), [['Card; Fee 2025; Fee 2026', 'Blue; 25; 30'], 1]);
+  assert.deepEqual(await told(table([['<b>Card</b>', '<b>Fee 2025</b>', '<b>Fee 2026</b>'], ['Blue', '25', '30']])).then(({ lines, doubts }) => [lines, doubts]), [['Card: Blue; Fee 2025: 25; Fee 2026: 30'], 0]);
+  assert.deepEqual((await told(table([['Suite', '2000 SAR'], ['Double', '900 SAR']]))).lines, ['Suite; 2000 SAR', 'Double; 900 SAR']);
+  assert.deepEqual((await told(table([['', '<b>Blue</b>', '<b>Green</b>'], ['Fee', '25', '30']]))).lines, ['Fee; Blue: 25; Green: 30']);
+});
+
+test('cells of a page that go over rows and columns are said of each, however far they say they go', async () => {
+  const names = '<tr><th rowspan=2>Room<th colspan=2>Low season<th colspan=2>High season</tr><tr><th>Weekday<th>Weekend<th>Weekday<th>Weekend</tr>';
+  const { lines, doubts } = await told(`<table>${names}<tr><td>Standard<td>350<td>420<td>500<td>600</tr><tr><td>Suite<td>900<td colspan=3>1,200</tr></table>`);
+  assert.deepEqual([lines, doubts], [[
+    'Room: Standard; Low season Weekday: 350; Low season Weekend: 420; High season Weekday: 500; High season Weekend: 600',
+    'Room: Suite; Low season Weekday: 900; Low season Weekend: 1,200; High season Weekday: 1,200; High season Weekend: 1,200',
+  ], 0]);
+  assert.deepEqual((await told('<table><tr><th>Board<th>Meal<th>Price<tr><td rowspan=2>Half board<td>Breakfast<td>85<tr><td>Dinner<td>140<tr><td>Full board<td>All three<td>310</table>')).lines, ['Board: Half board; Meal: Breakfast; Price: 85', 'Board: Half board; Meal: Dinner; Price: 140', 'Board: Full board; Meal: All three; Price: 310']);
+  const far = async (span: string): Promise<readonly string[]> => (await told(`<table><tr><th>Card<th>Fee<tr><td>Blue<td>25<tr><td ${span}>Green<tr><td>Red<td>70</table>`)).lines;
+  for (const many of ['1000000', '99999999999999999999']) {
+    assert.deepEqual(await far(`colspan=${many}`), ['Card: Blue; Fee: 25', 'Green', 'Green – Card: Red; Fee: 70']);
+    // A cell that goes down for good moves what stands below it to the side: no figure there is told as a fee.
+    assert.ok((await far(`rowspan=${many}`)).every((line) => !line.includes('Fee: 70')));
+  }
+  for (const none of ['0', '-3', 'x']) assert.equal((await far(`colspan=${none}`)).at(-1), 'Card: Red; Fee: 70', none);
 });

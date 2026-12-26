@@ -1,8 +1,8 @@
 /** A source over time: what is used when, on every node, and what is left when something fails. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { canonicalJson } from '@ameen/kernel';
-import { KNOWLEDGE_QUEUE, createKnowledge } from '@ameen/knowledge';
+import { ErrorCodes, PlatformError, canonicalJson } from '@ameen/kernel';
+import { KNOWLEDGE_QUEUE, createKnowledge, createTextReader, readerBusy } from '@ameen/knowledge';
 import { MemoryStore } from '@ameen/store';
 import { kit, T, CHECKER, MAKER, fileTerms, reasonIs, urlTerms, type Kit } from './knowledge-kit.js';
 import { everyStore } from './knowledge-stores.js';
@@ -64,6 +64,44 @@ test('an address is read by the worker, and its text waits for a person', async 
   await use(k, 'fees');
   const [found] = await k.knowledge.retrieve(SHOP, { text: 'copy cost', locale: 'en', topK: 1, accessLabels: [] });
   assert.deepEqual([found?.text, found?.citation.uri, found?.citation.retrievedAt], ['A copy costs five.', URL_, '2027-01-10T08:00:00.000Z']);
+});
+
+test('an address that got no turn to be read, or met a server that stops, did nothing wrong: the job is tried again', async () => {
+  // Who has no turn waits twice for one with the same page.
+  for (const [refused, times] of [[readerBusy(), 2], [new PlatformError(ErrorCodes.UNAVAILABLE, 'stopping', { details: { reason: 'stopping' } }), 1]] as const) {
+    const [text, turns] = [createTextReader(), Array.from({ length: times }, () => refused)];
+    const k = kit({ reader: { read: async (scope, request) => {
+      const none = turns.pop();
+      if (none) throw none;
+      return text.read(scope, request);
+    } } });
+    k.pages.set(URL_, page('A copy costs five.'));
+    await k.knowledge.library.add(SHOP, { id: 'fees', terms: urlTerms(URL_), replace: false, by: MAKER });
+    await assert.rejects(k.run(SHOP), (error) => error === refused);
+    const { attempt, wanted } = await recordOf(k, 'fees');
+    assert.deepEqual([attempt, wanted !== null, k.entries.some(({ entry }) => entry.type === 'knowledge.source.fetch_failed')], [null, true, false]);
+    k.clock.advance(HOUR);
+    assert.equal(await k.run(SHOP), 1, 'the job is still there');
+    assert.ok((await recordOf(k, 'fees')).waiting);
+    assert.deepEqual(k.asked, [URL_, URL_]);
+  }
+});
+
+test('a page is not fetched while its text could not be read, and not once more because it had to wait', async () => {
+  const text = createTextReader();
+  let [room, busy] = [false, 1];
+  const k = kit({ reader: { hasRoom: () => room, read: async (scope, request) => {
+    if (busy > 0) throw ((busy -= 1), readerBusy());
+    return text.read(scope, request);
+  } } });
+  k.pages.set(URL_, page('A copy costs five.'));
+  await k.knowledge.library.add(SHOP, { id: 'fees', terms: urlTerms(URL_), replace: false, by: MAKER });
+  await assert.rejects(k.run(SHOP), reasonIs('reader_busy'));
+  assert.deepEqual([k.asked, (await recordOf(k, 'fees')).attempt], [[], null], 'nobody was asked, and nothing is said of the source');
+  room = true;
+  k.clock.advance(HOUR);
+  await k.run(SHOP);
+  assert.deepEqual([k.asked, busy, (await recordOf(k, 'fees')).waiting !== null], [[URL_], 0, true]);
 });
 
 test('a refresh: unchanged text is fresh again, changed text waits, and a failure leaves the last good text with its age', async () => {
@@ -220,7 +258,7 @@ test('where addresses are switched off again, what came from one stays in use, n
   await on.run(SHOP);
   await on.knowledge.library.use(SHOP, await on.knowledge.library.proposal(SHOP, 'fees'), CHECKER);
   await on.run(SHOP);
-  const off = createKnowledge({ storage: on.storage, clock: on.clock, model: { embed: async () => Promise.reject(new Error('no model')) }, ledger: { append: async () => ({}) as never } });
+  const off = createKnowledge({ storage: on.storage, clock: on.clock, model: { embed: async () => Promise.reject(new Error('no model')) }, ledger: { append: async () => ({}) as never }, reader: createTextReader() });
   on.clock.advance(3 * 3_600_000);
   await off.tend(SHOP);
   assert.deepEqual(await on.storage.jobs.lease(SHOP, KNOWLEDGE_QUEUE, { workerId: 'test', leaseMs: 1000, limit: 10 }), []);

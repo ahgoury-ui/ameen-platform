@@ -1,9 +1,12 @@
-/** What the parts of this module share: limits, errors, and a way to let other work run. */
+/** What the parts of this module share: limits and errors. */
 import { ErrorCodes, PlatformError, type ErrorCode, type TenantScope } from '@ameen/kernel';
+import type { ReadReason } from './reading/refused.js';
 
 export interface KnowledgeLimits {
   /** Characters of one document as it is given: a page with its markup, a file. */
   readonly maxDocumentCharacters: number;
+  /** Bytes of a file that is not text, such as a PDF. */
+  readonly maxFileBytes: number;
   /** Bytes read from an address. */
   readonly maxFetchBytes: number;
   readonly fetchTimeoutMs: number;
@@ -22,13 +25,13 @@ export interface KnowledgeLimits {
 }
 
 export const DEFAULT_KNOWLEDGE_LIMITS: KnowledgeLimits = Object.freeze({
-  maxDocumentCharacters: 2_000_000, maxFetchBytes: 2 * 1024 * 1024, fetchTimeoutMs: 15_000, maxSourceCharacters: 300_000, maxSourcePassages: 2000,
+  maxDocumentCharacters: 2_000_000, maxFileBytes: 4 * 1024 * 1024, maxFetchBytes: 2 * 1024 * 1024, fetchTimeoutMs: 15_000, maxSourceCharacters: 300_000, maxSourcePassages: 2000,
   maxSources: 200, maxTenantCharacters: 1_000_000, maxAnswers: 500, maxAnswerCharacters: 300_000, maxAudiences: 32, maxCachedCharacters: 20_000_000,
 });
 
 /** Why something was refused, as a word that a person's screen can explain. */
 export type Reason =
-  | 'format_unsupported' | 'type_refused' | 'encoding_unknown' | 'encoding_broken' | 'too_large' | 'too_deep' | 'malformed' | 'no_text' | 'too_many_passages'
+  | ReadReason | 'type_refused' | 'reader_busy' | 'reader_unavailable'
   | 'quota_sources' | 'quota_characters' | 'quota_answers' | 'quota_audiences' | 'address_refused' | 'addresses_off' | 'field' | 'not_waiting' | 'withdrawn' | 'expired' | 'changed' | 'exists' | 'unknown_source'
   | 'source_not_in_use' | 'source_labels' | 'question_taken' | 'needs_tool' | 'http_status' | 'unknown';
 
@@ -42,25 +45,4 @@ export type MayCallModel = (scope: TenantScope) => Promise<boolean>;
 /** Which words stand for the same with a tenant: what its packs and its own changes over them say, each group a list of words or phrases. */
 export type WordsOf = (scope: TenantScope) => Promise<readonly (readonly string[])[]>;
 
-/** Lets everything else that waits in this process run first. */
-export type GiveWay = () => Promise<void>;
-export const giveWayNow: GiveWay = () => new Promise((resolve) => setImmediate(resolve));
-
-const BETWEEN_PAUSES = 32_768;
-
-/** Gives way after every so many characters of work, so that one document does not hold up other tenants. */
-export class Pace {
-  #done = 0;
-  constructor(private readonly giveWay: GiveWay = giveWayNow) {}
-
-  /** Whether it is time to give way. Counted without waiting, so that a loop pays for a promise only then. */
-  due(characters: number): boolean {
-    this.#done += characters;
-    return this.#done >= BETWEEN_PAUSES;
-  }
-
-  async rest(): Promise<void> {
-    this.#done = 0;
-    await this.giveWay();
-  }
-}
+export { Pace, giveWayNow, type GiveWay } from './pace.js';

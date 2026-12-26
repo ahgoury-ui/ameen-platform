@@ -4,10 +4,12 @@
  * and calls `use` here. Taking a source away needs nobody else and works at once.
  */
 import { ErrorCodes, canonicalJson, isoTimestamp, type ActorRef, type AuditLedgerPort, type Clock, type JsonObject, type StoragePort, type TenantScope } from '@ameen/kernel';
-import { MAX_PASSAGE, passagesOf, type Passage } from '../chunk.js';
+import type { Passage } from '../chunk.js';
 import { refusal, type GiveWay, type KnowledgeLimits } from '../common.js';
-import { FORMATS, extract, formatOfName, type Format } from '../extract/index.js';
-import { clean } from '../text/clean.js';
+import { assertDecoded } from '../extract/decode.js';
+import { FORMATS, isFileFormat, type Format } from '../reading/kinds.js';
+import { formatOfName } from '../reading/names.js';
+import { checkRead, isRecord, passageIn, refusedReading, type DocumentReader, type LeftOut } from '../reading/port.js';
 import type { Content, Shelf } from './shelf.js';
 import { checkId, checkTerms, onlyKeys, wrong } from './terms.js';
 import { KNOWLEDGE_QUEUE, asJson, audienceOf, isExpired, type SourceRecord, type Terms, type Version } from './types.js';
@@ -18,6 +20,8 @@ export interface LibraryParts {
   readonly ledger: Pick<AuditLedgerPort, 'append'>;
   readonly clock: Clock;
   readonly limits: KnowledgeLimits;
+  /** Who reads the documents. What it gives is checked. */
+  readonly reader: DocumentReader;
   readonly giveWay?: GiveWay;
   /** Whether addresses are read here at all. */
   readonly addresses: boolean;
@@ -26,8 +30,8 @@ export interface LibraryParts {
 export interface NewSource {
   readonly id: string;
   readonly terms: unknown;
-  /** The content of a file. An address is read by the worker. */
-  readonly content?: string;
+  /** The content of a file: its text, or its bytes where it is no text. An address is read by the worker. */
+  readonly content?: string | Uint8Array;
   /** The source exists and this is its next version. */
   readonly replace: boolean;
   readonly by: ActorRef;
@@ -42,6 +46,8 @@ export interface UsePayload {
   readonly characters: number;
   readonly hiddenParts: number;
   readonly unreadStyles: number;
+  /** Left out where there are none, as in what was put forward before they were counted. */
+  readonly pictures?: number;
   readonly replaces: string | null;
 }
 
@@ -55,6 +61,8 @@ export interface SourceExport {
   readonly hiddenParts: number;
   /** How much of its styles could not be read, so that hidden text may be among the passages. */
   readonly unreadStyles: number;
+  /** Pictures and pages without text, where there are any. */
+  readonly pictures?: number;
 }
 
 export type KnowledgeJob = { readonly task: 'fetch' | 'embed'; readonly source: string };
@@ -81,20 +89,34 @@ export class Library {
   }
 
   /** Reads a document and lays its text down. Nobody uses it yet: no record names it. */
-  async lay(scope: TenantScope, source: string, input: { readonly text: string; readonly format: Format; readonly terms: Terms; readonly by: ActorRef }): Promise<Version> {
-    const { limits, giveWay } = this.parts;
-    const { blocks, hiddenParts, unreadStyles, unseenCharacters } = await extract(input.text, input.format, limits, giveWay);
-    return this.#keep(scope, source, input, passagesOf(blocks, limits.maxSourcePassages), { hiddenParts, unreadStyles, unseenCharacters });
+  async lay(scope: TenantScope, source: string, input: { readonly text: string | Uint8Array; readonly charset?: string; readonly format: Format; readonly terms: Terms; readonly by: ActorRef }): Promise<Version> {
+    const { limits: { maxDocumentCharacters, maxSourceCharacters, maxSourcePassages }, reader, giveWay } = this.parts;
+    const limits = { maxDocumentCharacters, maxSourceCharacters, maxSourcePassages };
+    const { text, format, charset } = input;
+    const { passages, ...left } = await checkRead(await reader.read(scope, { bytes: typeof text === 'string' ? new TextEncoder().encode(text) : text, format, limits, ...(charset === undefined ? {} : { charset }) }), limits, giveWay);
+    return this.#keep(scope, source, input, passages, left);
   }
 
-  async #keep(scope: TenantScope, source: string, { format, terms, by }: { readonly format: Format; readonly terms: Terms; readonly by: ActorRef }, passages: readonly Passage[], left: { readonly hiddenParts: number; readonly unreadStyles: number; readonly unseenCharacters: number }, instead = false): Promise<Version> {
+  /** What a file may be: text by its characters and everything else by its bytes, each as its name says. */
+  #contentOf(content: string | Uint8Array, format: Format): string | Uint8Array {
+    const { maxDocumentCharacters, maxFileBytes } = this.parts.limits;
+    if ((typeof content === 'string') === isFileFormat(format)) throw refusal('format_mismatch', 'a PDF, Word, Excel or PowerPoint file is given as its bytes, and every other kind as its text');
+    if (content.length > (typeof content === 'string' ? maxDocumentCharacters : maxFileBytes)) throw refusedReading('too_large');
+    try {
+      return typeof content === 'string' ? assertDecoded(content) : content;
+    } catch {
+      throw refusedReading('encoding_broken');
+    }
+  }
+
+  async #keep(scope: TenantScope, source: string, { format, terms, by }: { readonly format: Format; readonly terms: Terms; readonly by: ActorRef }, passages: readonly Passage[], { pictures, ...left }: LeftOut, instead = false): Promise<Version> {
     const content: Content = { title: terms.title, passages };
     const characters = sizeOf(passages);
     const id = this.parts.shelf.nameOf({ ...content, locale: terms.locale, labels: terms.labels });
     await this.#fits(scope, source, terms, { id, characters, instead });
     await this.parts.shelf.write(scope, source, id, content);
     const at = this.now();
-    return { id, terms, format, passages: passages.length, characters, ...left, checkedAt: at, addedAt: at, addedBy: by };
+    return { id, terms, format, passages: passages.length, characters, ...left, ...(pictures > 0 ? { pictures } : {}), checkedAt: at, addedAt: at, addedBy: by };
   }
 
   /** The quotas of a tenant: every version that is in use or waits counts, and so does the one in use beside its own next version, unless that takes its place at once. */
@@ -128,8 +150,19 @@ export class Library {
       this.#assertAddresses();
       await this.#fits(scope, id, terms, { characters: 0, instead: false });
       record = { ...base, wanted: { terms, by }, attempt: null, changedAt: this.now() };
-    } else record = { ...base, waiting: await this.lay(scope, id, { text: content as string, format: formatOfName(terms.origin.name), terms, by }), wanted: null, attempt: null, changedAt: this.now() };
-    await shelf.put(scope, record, before?.revision ?? 0);
+    } else {
+      const format = formatOfName(terms.origin.name);
+      const waiting = await this.lay(scope, id, { text: this.#contentOf(content as string | Uint8Array, format), format, terms, by });
+      const laid = (over: SourceRecord): SourceRecord => ({ ...over, waiting, wanted: null, attempt: null, changedAt: this.now() });
+      // Reading takes a while, and in it the vectors of the text in use may have been made: that is no reason to refuse. What another person did is.
+      if (known) {
+        record = await shelf.change(scope, id, (now) => {
+          if (now.state === 'withdrawn' || now.active?.id !== base.active?.id || now.waiting?.id !== base.waiting?.id || JSON.stringify(now.wanted) !== JSON.stringify(base.wanted)) throw refusal('changed', 'the source changed while the file was read', ErrorCodes.CONFLICT);
+          return laid(now);
+        });
+      } else record = laid(base);
+    }
+    if (terms.origin.kind === 'url' || !known) await shelf.put(scope, record, before?.revision ?? 0);
     await this.discard(scope, id, base.waiting);
     await this.note(scope, 'source.added', by, id, { kind: terms.origin.kind, replace, ...(record.waiting ? { version: record.waiting.id } : {}) });
     if (record.wanted) await this.enqueue(scope, { task: 'fetch', source: id });
@@ -151,8 +184,8 @@ export class Library {
   async proposal(scope: TenantScope, id: string): Promise<UsePayload> {
     const { record } = await this.parts.shelf.need(scope, id);
     if (record.state === 'withdrawn' || !record.waiting) throw refusal('not_waiting', 'nothing of this source waits to be put to use');
-    const { id: version, terms, passages, characters, hiddenParts, unreadStyles } = record.waiting;
-    return { source: id, version, terms, passages, characters, hiddenParts, unreadStyles, replaces: record.active?.id ?? null };
+    const { id: version, terms, passages, characters, hiddenParts, unreadStyles, pictures } = record.waiting;
+    return { source: id, version, terms, passages, characters, hiddenParts, unreadStyles, ...(pictures === undefined ? {} : { pictures }), replaces: record.active?.id ?? null };
   }
 
   /** What was approved is used now, if it still is what waits, over what it was to replace. */
@@ -202,40 +235,39 @@ export class Library {
     const records = (await this.parts.shelf.all(scope)).filter(({ state, active }) => state === 'active' && active !== null);
     const items: SourceExport[] = [];
     for (const { id, active } of records) {
-      const { id: version, terms, format, hiddenParts, unreadStyles } = active as Version;
+      const { id: version, terms, format, hiddenParts, unreadStyles, pictures } = active as Version;
       const content = await this.parts.shelf.read(scope, id, version);
       if (!content) throw refusal('changed', 'a source changed while it was read', ErrorCodes.CONFLICT);
-      items.push({ id, terms, format, passages: content.passages, hiddenParts, unreadStyles });
+      items.push({ id, terms, format, passages: content.passages, hiddenParts, unreadStyles, ...(pictures === undefined ? {} : { pictures }) });
     }
     return items;
   }
 
   /** Checks an exported source whole, as if somebody had written it by hand. */
   checkExport(value: unknown): SourceExport {
-    const { id, terms, format, passages, hiddenParts, unreadStyles } = onlyKeys(value, 'a source of a bundle', ['id', 'terms', 'format', 'passages', 'hiddenParts', 'unreadStyles']);
+    const { id, terms, format, passages, hiddenParts, unreadStyles, pictures = 0 } = onlyKeys(value, 'a source of a bundle', ['id', 'terms', 'format', 'passages', 'hiddenParts', 'unreadStyles', ...(isRecord(value) && Object.hasOwn(value, 'pictures') ? ['pictures'] : [])]);
     const { maxSourcePassages, maxSourceCharacters } = this.parts.limits;
-    if (!(FORMATS as readonly unknown[]).includes(format) || [hiddenParts, unreadStyles].some((count) => !Number.isSafeInteger(count) || (count as number) < 0)) throw wrong('a source of the bundle is not usable');
+    if (!(FORMATS as readonly unknown[]).includes(format) || [hiddenParts, unreadStyles, pictures].some((count) => !Number.isSafeInteger(count) || (count as number) < 0)) throw wrong('a source of the bundle is not usable');
     if (!Array.isArray(passages) || passages.length === 0 || passages.length > maxSourcePassages) throw wrong('a source of the bundle has no usable passages');
     let characters = 0;
     const list = passages.map((passage): Passage => {
-      const { heading, text, more } = onlyKeys(passage, 'a passage', ['heading', 'text', ...(typeof passage === 'object' && passage !== null && Object.hasOwn(passage, 'more') ? ['more'] : [])]);
-      if (typeof heading !== 'string' || heading.length > 300 || typeof text !== 'string' || text.trim() === '' || text.length > MAX_PASSAGE || (more !== undefined && more !== true)) throw wrong('a passage of the bundle is not usable');
-      characters += text.length;
-      if (clean(heading).unseen + clean(text).unseen > 0) throw wrong('a passage of the bundle holds characters nobody would see');
-      return { heading, text, ...(more ? { more } : {}) };
+      const sound = passageIn(passage);
+      if (!sound) throw wrong('a passage of the bundle is not usable, or holds characters nobody would see');
+      characters += sound.text.length;
+      return sound;
     });
     if (characters > maxSourceCharacters) throw refusal('too_large', 'a source of the bundle is too large');
-    return { id: checkId(id), terms: checkTerms(terms), format: format as Format, passages: list, hiddenParts: hiddenParts as number, unreadStyles: unreadStyles as number };
+    return { id: checkId(id), terms: checkTerms(terms), format: format as Format, passages: list, hiddenParts: hiddenParts as number, unreadStyles: unreadStyles as number, ...(pictures === 0 ? {} : { pictures: pictures as number }) };
   }
 
   /** Puts a source of a bundle to use. The bundle itself was approved by a second person. An address is read again soon, because a bundle can be old. */
   async restore(scope: TenantScope, value: unknown, by: ActorRef): Promise<void> {
-    const { id, terms, format, passages, hiddenParts, unreadStyles } = this.checkExport(value);
+    const { id, terms, format, passages, hiddenParts, unreadStyles, pictures = 0 } = this.checkExport(value);
     const { shelf } = this.parts;
     const before = await shelf.get(scope, id);
-    const version = await this.#keep(scope, id, { format, terms, by }, passages, { hiddenParts, unreadStyles, unseenCharacters: 0 }, true);
+    const version = await this.#keep(scope, id, { format, terms, by }, passages, { hiddenParts, unreadStyles, pictures, unseenCharacters: 0 }, true);
     const base = before?.record ?? empty(id, this.now());
-    if (base.active?.id === version.id && same(base.active.terms, terms) && base.active.hiddenParts === hiddenParts && base.active.unreadStyles === unreadStyles) return;
+    if (base.active?.id === version.id && same(base.active.terms, terms) && base.active.hiddenParts === hiddenParts && base.active.unreadStyles === unreadStyles && (base.active.pictures ?? 0) === pictures) return;
     await shelf.put(scope, { ...base, state: 'active', active: version, waiting: null, wanted: null, attempt: null, changedAt: this.now() }, before?.revision ?? 0);
     await this.note(scope, 'source.used', by, id, { version: version.id, replaces: base.active?.id ?? null, labels: [...terms.labels] });
     await this.enqueue(scope, { task: 'embed', source: id });

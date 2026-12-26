@@ -78,7 +78,9 @@ test('sources and answers go out in a bundle and come back the same', async () =
   assert.deepEqual([await ask(to, 'How long?'), await to.texts(SHOP, 'jackets kept')], [undefined, []]);
   assert.deepEqual([await to.knowledge.library.exported(SHOP), await to.knowledge.answers.exported(SHOP)], out);
   const [source] = out[0] as [Record<string, unknown>];
-  for (const bad of [{ ...source, more: 1 }, { ...source, id: '../x' }, { ...source, passages: [] }, { ...source, passages: [{ heading: '', text: 'x'.repeat(601) }] }, { ...source, passages: [{ heading: '', text: 'a\u202eb' }] }, { ...source, format: 'pdf' }]) assert.throws(() => to.knowledge.library.checkExport(bad));
+  const placed = { ...source, format: 'xlsx', pictures: 2, passages: [{ heading: '', text: 'x', place: { kind: 'sheet', number: 2, name: 'Fees' } }, { heading: '', text: 'y', more: true, place: { kind: 'page', number: 3, to: 4 } }] };
+  assert.deepEqual(to.knowledge.library.checkExport(placed), placed);
+  for (const bad of [{ ...source, more: 1 }, { ...source, id: '../x' }, { ...source, passages: [] }, { ...source, passages: [{ heading: '', text: 'x'.repeat(601) }] }, { ...source, passages: [{ heading: '', text: 'a\u202eb' }] }, { ...source, format: 'doc' }, { ...source, pictures: -1 }, ...[{ kind: 'page', number: 0 }, { kind: 'page', number: 2, to: 2 }, { kind: 'slide', number: 1, to: 2 }, { kind: 'sheet', number: 1, name: 'a\u202eb' }, { kind: 'chapter', number: 1 }, { kind: 'page', number: 1, more: 1 }].map((place) => ({ ...source, passages: [{ heading: '', text: 'x', place }] }))]) assert.throws(() => to.knowledge.library.checkExport(bad));
 });
 
 test('approved answers are compared with a question by keys that are made once, and never with what the caller may not see', async () => {

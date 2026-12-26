@@ -25,7 +25,7 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 |---|---|---|---|---|---|
 | WP10 | Control plane and console | Opus | Fable (console and store: Sonnet) | done | 2026-12-25 |
 | WP11 | Connect your own systems | Opus | Fable (wizard, packs and round 3: Sonnet) | done | 2026-12-26 |
-| WP12 | Knowledge | Opus | Fable | not started | |
+| WP12 | Knowledge | Opus | Fable (answer quality and console: Sonnet) | in progress: stopped after round 3, see the log | |
 | WP12b | Documents in every major format (owner request, below) | Opus | Fable | not started | |
 | WP13 | Evaluations and model upgrade pipeline | Opus | Fable | not started | |
 | WP14 | Deploy anywhere | Opus | Fable | not started | |
@@ -76,6 +76,19 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 Done: container runtime installed (Podman, 2026-12-24); GitHub repository created and `main` pushed, verify workflow green (2026-12-23).
 
 ## Log
+
+### WP12 — Knowledge — in progress, stopped after the third review round, 2026-12-26
+
+Built on branch `wp-12-knowledge`, not merged. All checks pass (lead at `72c1473`, offline: 2676 tests, 2666 pass, 0 fail, 10 skipped, `npm run e2e` as expected; builder at `5862252`: PostgreSQL 247 of 247), and the third review (Fable) still found:
+
+- **Blocking:** `packages/knowledge/src/extract/sheets.ts:27, 37`, added in round 2: a web page with many unclosed quotes in its style sheet holds the whole node (60 KB 3 s; by extrapolation about 55 minutes at the 2 MiB limit). Any address a tenant's staff add can do it, at a later refresh as well.
+- **Should fix:** `library/weighs.ts`: where a tenant chose that a refreshed page goes into use by itself, changes of meaning without a figure still do ("Pets are welcome" to "We prohibit pets"). The default, that a person approves, is not affected.
+- **Should fix:** three ways to hide text by style rules that are neither left out nor counted (over-long class attribute, `::first-line`, dark page).
+- **Minor:** the worst cost of one question is about 1.3 s of processor time with pauses, not 0.14 s as 0078 says; one stretch of 180 ms is not paced. `docs/guides/agent-runtime.md:28` still says that a model chooses sentences. The rule that a word for whom or which one stops an answer was not confirmed by this reviewer.
+
+Closed and confirmed: tenant isolation and labels (by reading, and by tests on every store), no model where none may be called, passages told whole with their source, the approver sees all text. No test of behaviour that still exists was removed. Blind questions (167, offline): 74 of 93 found, 0 wrong; 2 wrong of 74 without an answer.
+
+Proposed for a fourth, narrow round: read style sheets in one linear pass with a cap; take out the choice that a changed page goes into use by itself, so that every change waits for a person; count what cannot be judged as possibly hidden.
 
 ### WP11 — Connect your own systems — done 2026-12-26
 

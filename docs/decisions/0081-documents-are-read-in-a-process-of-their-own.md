@@ -15,7 +15,7 @@ Date: 2026-12-26. Work package: WP12b, part 1.
 | At once | 2 on a node, 1 for a tenant | others wait in turn, tenant by tenant |
 | Waiting | 4 for a tenant, 16 in all, 1 minute | `reader_busy`: try again |
 
-Whoever waits holds his document in the memory of the server, up to 4 MB as bytes: 64 MB for all who wait, and 8 MB more for the two that are read. (With 64 waiting it would have been 256 MB.) A page that got no turn, or met a server that stops, did nothing wrong: its job is tried again and the source says nothing of it.
+Whoever waits holds his document in the memory of the server, up to 4 MB as bytes: 64 MB for all who wait, and 8 MB more for the two that are read. (With 64 waiting it would have been 256 MB.) A page that got no turn, or met a server that stops, did nothing wrong: its job is tried again, it is not fetched while there is no room to wait, one that waited in vain waits once more with the text that is already here, and the source says nothing of it.
 
 When the process cannot be started, or says something that is no answer of ours, the staff are told that the server cannot read for the moment and that nothing is wrong with the document (`reader_unavailable`). What the process says is held to the limits of the source whole, before any of it is looked at, and is looked at in pieces of 32,768 characters with a pause for others between them.
 

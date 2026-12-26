@@ -70,15 +70,17 @@ What a person sees in the file is read, and nothing else. The console says how m
 | | |
 |---|---|
 | Left out and counted as hidden | hidden, deleted, struck-through, tiny and white text, what a merged cell covers, text off the page or painted over; comments, notes of the speaker; hidden slides, sheets, rows and columns; macros and files within the file |
-| Counted as places in doubt, and read | what may be hidden, such as white text on a ground that comes from a theme; raised marks beside a figure (`100 ¹`); names of columns that the file does not mark as such; tables with a gap in them; boxes of a slide that could be read in rows or in columns; what stands at the head or foot of all pages. Compare these with the file before you approve, above all the figures |
+| Counted as places in doubt, and read | what may be hidden, such as white text on a ground that comes from a theme; raised marks beside a figure (`100 ¹`); tables whose columns have no certain names, or lose them on the way; boxes of a slide that could be read in rows or in columns; what stands at the head or foot of all pages. Compare these with the file before you approve, above all the figures |
 | Counted as not read | pictures, words on the layout of a slide, charts, formulas, scanned pages, fields that were filled in: give what is written in them as text |
 
 Numbers of an Excel file are written as the sheet shows them, dates always year first (`2026-03-04`). Nothing is calculated: a file whose formulas have no saved results is refused until it was saved in Excel once.
 
-Where it is not certain which name a figure stands under, the figure is told without one. So that every figure has its name:
+Where it is not certain which name a figure stands under, the figure is told without one: "Annual; 100; 300" in place of "Fee: Annual; Classic: 100; Gold: 300". A first row that is not marked and not bold is never taken for names, however much it reads like them. So that every figure has its name:
 
-- give each table one row of names, bold, or in Word marked as "Repeat Header Rows", and leave no empty row or column in it;
+- give each table one row of names, in bold letters, or marked: `th` in a page, "Repeat Header Rows" in Word, "Header Row" in PowerPoint. The first row of a CSV names its columns, so put one table into each file. Of the rows below only a total may be bold;
+- leave no empty row or column in it, and put a heading before the next table;
 - give each thing a row of its own, and do not merge cells over rows with figures;
+- where a table of a PDF goes on over the page, repeat its names there, and set the names of columns over their figures and not at the other side;
 - write an exception into the row it is about, and not as a raised mark with a note below;
 - take out what does not hold any more, instead of striking it through.
 

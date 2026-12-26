@@ -37,7 +37,9 @@ test('what was kept for a request goes when it is refused, carried out or run ou
   await ask();
   assert.deepEqual([await tidy(), await plansOf(world)], [0, 1], 'not while somebody waits');
   ahead += 400 * 24 * 60 * 60_000;
-  assert.deepEqual([await tidy(), await plansOf(world)], [1, 0]);
+  // The server's own round may have been there first.
+  await tidy();
+  assert.equal(await plansOf(world), 0);
 });
 
 test('what was kept goes when the request is carried out, and a tenant\'s own actions live through another version of the pack, an export, an erasure and a restore', async (t) => {

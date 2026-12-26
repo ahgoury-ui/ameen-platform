@@ -5,7 +5,7 @@
  */
 const ARABIC = /\p{Script=Arabic}/u;
 const PARTICLES = ['وبال', 'فبال', 'وكال', 'ولل', 'وال', 'فال', 'بال', 'كال', 'لل', 'ال'];
-const ENDINGS = ['تها', 'تنا', 'تكم', 'تهم', 'ها', 'هم', 'كم', 'نا', 'ات', 'ان', 'ون', 'ين', 'يه', 'تي', 'تك', 'ه', 'ي', 'ك'];
+const ENDINGS = ['تها', 'تنا', 'تكم', 'تهم', 'ها', 'هم', 'كم', 'نا', 'ات', 'ان', 'ون', 'ين', 'يه', 'تي', 'تك', 'وا', 'ه', 'ي', 'ك'];
 const MAX_WORD = 48;
 
 /** Words that say nothing about what is asked. */
@@ -17,7 +17,12 @@ const EMPTY = new Set(('a an the my our your his her its their i me we us you he
 
 /** One spelling: no accents or vowel marks, one form of each letter, digits as 0 to 9. For comparing, never for showing. */
 export function foldWord(word: string): string {
-  const plain = word.normalize('NFKD').toLowerCase().replace(/[\u0300-\u036f\u064b-\u065f\u0670\u0640\u0653-\u0655]/g, '');
+  return foldText(word);
+}
+
+/** The same for a whole text. */
+export function foldText(text: string): string {
+  const plain = text.normalize('NFKD').toLowerCase().replace(/[\u0300-\u036f\u064b-\u065f\u0670\u0640\u0653-\u0655]/g, '');
   return plain.replace(/[\u0660-\u0669]/g, (digit) => String(digit.charCodeAt(0) - 0x660)).replace(/[\u06f0-\u06f9]/g, (digit) => String(digit.charCodeAt(0) - 0x6f0))
     .replace(/[أإآٱ]/g, 'ا').replace(/[ىیئ]/g, 'ي').replace(/ة/g, 'ه').replace(/ؤ/g, 'و').replace(/ک/g, 'ك');
 }
@@ -27,12 +32,15 @@ function arabicStem(word: string): string {
   if (stem.startsWith('و') && stem.length >= 5) stem = stem.slice(1);
   const particle = PARTICLES.find((one) => stem.startsWith(one) && stem.length - one.length >= 3);
   if (particle) stem = stem.slice(particle.length);
-  else if (/^[بل]/.test(stem) && stem.length >= 6) stem = stem.slice(1);
+  // With and without an article before it, so that `بعملة`, `العملة` and `عملة` meet.
+  for (let twice = 0; twice < 2; twice += 1) if (/^[بل]/.test(stem) && stem.length >= 5) stem = stem.slice(1);
+  // The persons of a verb, and the first letter of an order: `يفتح`, `تفتح` and `افتح` are one word.
+  if (/^[يتن]\p{L}{3}|^ا\p{L}{3}$/u.test(stem)) stem = stem.slice(1);
   const ending = ENDINGS.find((one) => stem.endsWith(one) && stem.length - one.length >= 3);
   return ending ? stem.slice(0, -ending.length) : stem;
 }
 
-const undouble = (stem: string): string => (/([bdgmnprt])\1$/.test(stem) ? stem.slice(0, -1) : stem);
+const undouble = (stem: string): string => (/([bdglmnprt])\1$/.test(stem) ? stem.slice(0, -1) : stem);
 
 function englishStem(word: string): string {
   let stem = word;
@@ -42,6 +50,10 @@ function englishStem(word: string): string {
   if (stem.length > 5 && stem.endsWith('ing')) stem = undouble(stem.slice(0, -3));
   else if (stem.length > 4 && stem.endsWith('ied')) stem = `${stem.slice(0, -3)}y`;
   else if (stem.length > 4 && stem.endsWith('ed')) stem = undouble(stem.slice(0, -2));
+  if (stem.length > 5 && stem.endsWith('lve')) stem = `${stem.slice(0, -2)}f`;
+  // What makes a noun or an adverb of a word: `replacement`, `validity`, `withdrawal`, `departure`, `yearly`, `delivery`.
+  const end = /(?:ment|ity|al|ure|ly)$/.exec(stem)?.[0].length ?? (stem.length > 7 && stem.endsWith('ery') ? 1 : 0);
+  if (end > 0 && stem.length - end >= 4) stem = stem.slice(0, -end);
   return stem.length > 3 && stem.endsWith('e') ? stem.slice(0, -1) : stem;
 }
 
@@ -51,7 +63,9 @@ function stemOf(word: string): string {
 }
 
 /** The words of a text in their order, as they are compared letter for letter. */
-export function foldedWords(text: string): string[] {
+export function foldedWords(written: string): string[] {
+  // A figure is the same with and without its thousands apart.
+  const text = written.replace(/(?<![\p{N}.,])(\p{N}{1,3})((?:[,٬]\p{N}{3})+)(?![\p{N},٬])/gu, (_figure, first: string, rest: string) => first + rest.replace(/[,٬]/g, ''));
   // The decimal point and the colon of a time stay within a figure: `1.5` is not `15` and not `1` and `5`.
   return (text.normalize('NFKC').match(/\p{N}+(?:[.:٫]\p{N}+)*|[\p{L}\p{M}\u0640]+/gu) ?? []).map((word) => foldWord(word.slice(0, MAX_WORD)).replace(/٫/g, '.')).filter((word) => word !== '');
 }
@@ -63,6 +77,12 @@ export function termsOf(text: string): string[] {
   return foldedWords(text).filter((word) => !EMPTY.has(word)).map(stemOf);
 }
 
-/** What a question asks for goes with `how` and is in no answer: "how long" is answered by "two years". */
-const MEASURE = /(?<![\p{L}\p{N}])(how)\s+(?:long|often|far|old|big|large|soon|late|early)(?![\p{L}\p{N}])/giu;
-export const termsOfQuestion = (text: string): string[] => termsOf(text.replace(MEASURE, '$1'));
+export const stem = (folded: string): string => stemOf(folded);
+/** A figure with the word before it, as one term: `plan 20` is not a plan for 20. */
+export const joined = (word: string, figure: string): string => `${word}~${figure}`;
+
+/** The figures of a text with the word on either side of them. */
+export function figuresOf(text: string): string[] {
+  const terms = termsOf(text);
+  return terms.flatMap((term, at) => (/^\d/.test(term) ? [terms[at - 1], terms[at + 1]].flatMap((beside) => (beside === undefined ? [] : [joined(beside, term)])) : []));
+}

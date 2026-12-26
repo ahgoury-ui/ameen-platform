@@ -7,6 +7,7 @@
 import type { ApprovedAnswer, JsonSchema, JsonValue, RetrievalQuery, RetrievedPassage } from '@ameen/kernel';
 import { basePart, type Intent } from './act.js';
 import { Halted, customerInPerson, permit } from './gate.js';
+import { forDocuments } from './asking.js';
 import { headed, quotationsOf, unsupportedIn, type Claim, type Support } from './grounding/support.js';
 import { instructionTextIn } from './guards.js';
 import { UNSEEN } from './intake.js';
@@ -51,14 +52,6 @@ export async function approvedFor(ctx: TurnContext, text: string): Promise<Appro
   return (await looking<ApprovedAnswer | null>(ctx, 'knowledge.approved', null, async () => (await knowledge.approvedAnswer(ctx.scope, { text, locale: ctx.locale, accessLabels: labelsOf(ctx) })) ?? null)) ?? undefined;
 }
 
-const OWN = /(?:^|[^\p{L}])(?:my|mine|our|ours)(?![\p{L}])|(?:^|[^\p{L}])(?:رصيدي|حسابي|حساباتي|طلبي|طلباتي|حجزي|حجوزاتي|موعدي|مواعيدي|بطاقتي|بطاقاتي|فاتورتي|ملفي|بياناتي|لي|لدي|عندي)(?![\p{L}])/iu;
-/** Whether somebody asks about what is theirs. Documents say what holds for everybody: only a tool knows what holds for one customer. */
-export const asksAboutOwn = (text: string): boolean => OWN.test(text);
-
-const QUESTION = /[?؟]\s*$|^\s*(?:what|when|where|which|who|whose|how|why|is|are|do|does|can|may|must)(?![\p{L}])|^\s*(?:هل|ما|ماذا|متى|كم|أين|اين|كيف|لماذا|من)(?![\p{L}])/iu;
-/** Whether something is asked, and not only named or ordered. */
-export const isQuestion = (text: string): boolean => QUESTION.test(text);
-
 const TASK = [
   'Task: choose the one to three sentences of the numbered passages that answer the question.',
   'Copy each sentence whole and unchanged, and name the number of its passage. A sentence that is shortened, joined or worded otherwise is refused.',
@@ -94,14 +87,17 @@ async function chosen(ctx: TurnContext, question: string, passages: readonly Ret
   return undefined;
 }
 
-/** What the passages this caller may see say about a request that no action was placed for. */
-export async function fromKnowledge(ctx: TurnContext, intent: Intent): Promise<Part | undefined> {
+/** What a look into the documents came to: an answer, that they hold nothing on it, or that they were not the place to look. */
+export type Looked = Part | 'nothing' | 'not_asked';
+
+/** What the passages this caller may see say about a question that no action was placed for. Nothing but a question to everybody's rules gets here, whatever way it came. */
+export async function fromKnowledge(ctx: TurnContext, intent: Intent): Promise<Looked> {
   const { knowledge } = ctx.options;
-  if (!knowledge || intent.text === '') return undefined;
+  if (!knowledge || intent.text === '' || !forDocuments(intent.text)) return 'not_asked';
   const found = await looking<readonly RetrievedPassage[]>(ctx, 'knowledge.retrieve', [], async () => knowledge.retrieve(ctx.scope, { text: intent.text, locale: ctx.locale, topK: TOP_K, accessLabels: labelsOf(ctx), ...(await meaningOf(ctx)) }));
   const passages = found.filter((passage) => passage.score >= ENOUGH);
   const [best] = passages;
-  if (!best) return undefined;
+  if (!best) return found.length > 0 || (await looking(ctx, 'knowledge.covers', false, async () => knowledge.covers(ctx.scope, labelsOf(ctx)))) ? 'nothing' : 'not_asked';
   if (instructionTextIn({ passages: passages.map(supportOf) as unknown as JsonValue })) {
     ctx.tainted = true;
     await ctx.audit('runtime.guard.result', 'knowledge', { requestId: ctx.turnId, category: 'instruction_text' });

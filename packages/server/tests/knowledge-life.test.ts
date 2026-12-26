@@ -140,17 +140,17 @@ test('no half-made set of vectors is searched', async () => {
     },
   };
   const k = kit({ nearness: { 'test-model': { none: 0.1, full: 0.4 } } }, { storage: { ...storage, vectors } });
-  const text = Array.from({ length: 80 }, (_, index) => `# Part ${index}\n\nThe vehicle number ${index} is blue.`).join('\n\n');
+  const text = Array.from({ length: 80 }, (_, index) => `# Part ${index}\n\nThe feline number ${index} is blue.`).join('\n\n');
   await k.knowledge.library.add(SHOP, { id: 'cars', terms: fileTerms(), content: text, replace: false, by: MAKER });
   await use(k, 'cars');
   await k.run(SHOP);
   assert.equal(calls, 2);
-  assert.deepEqual(await k.texts(SHOP, 'car'), [], 'the first part of the vectors is there and is not used');
+  assert.deepEqual(await k.texts(SHOP, 'cat'), [], 'the first part of the vectors is there and is not used');
   broken = false;
   k.clock.advance(HOUR + 1);
   await k.knowledge.tend(SHOP);
   await k.run(SHOP);
-  assert.equal((await k.texts(SHOP, 'car')).length, 5);
+  assert.equal((await k.texts(SHOP, 'cat')).length, 5);
 });
 
 test('quotas are per tenant, and what is not a source is refused', async () => {

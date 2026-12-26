@@ -13,7 +13,7 @@ import {
 } from '@ameen/kernel';
 import { createKnowledge, type Knowledge } from '@ameen/knowledge';
 import { createModelGateway, loadGatewayConfig, offlineGatewayConfig, type Fetcher, type ModelGateway, type Secrets } from '@ameen/model-gateway';
-import { DEVELOPMENT_KEYS, createOverlays, createPackLoader, createPackRegistry, parseTrustedKeys, type HookModules, type LoadedPack, type Overlays, type PackRegistry } from '@ameen/packs';
+import { DEVELOPMENT_KEYS, createOverlays, createPackLoader, createPackRegistry, parseTrustedKeys, synonymsOf, type HookModules, type LoadedPack, type Overlays, type PackRegistry } from '@ameen/packs';
 import { createPolicy, type Policy } from '@ameen/policy';
 import { MemoryStore, PostgresStore, SqliteStore, type StoreAdapter } from '@ameen/store';
 import { createLocalSigner, createTrust, type LedgerSigner, type Trust } from '@ameen/trust';
@@ -164,10 +164,10 @@ export async function customerName(_scope: TenantScope, { customer, principal }:
  * documents by that: here one person names a path and reads what it answers. No document and no
  * question goes to a model for a tenant that is in safe mode, is stopped, or may not have one at all.
  */
-function knowledgeOf({ settings, clock }: ModulesInput, { store, trust, models, transport }: Pick<Modules, 'store' | 'trust' | 'models'> & { readonly transport: Transport }, modeOf: (scope: TenantScope) => Promise<RuntimeMode>): Knowledge {
+function knowledgeOf({ settings, clock }: ModulesInput, { store, trust, models, registry, transport }: Pick<Modules, 'store' | 'trust' | 'models' | 'registry'> & { readonly transport: Transport }, modeOf: (scope: TenantScope) => Promise<RuntimeMode>): Knowledge {
   const { limits, nearness, outbound: allow } = settings.knowledge;
   return createKnowledge({
-    storage: store.storage, model: models.model, ledger: trust.ledger, clock, crypto: cryptoRegistry, limits, nearness,
+    storage: store.storage, model: models.model, ledger: trust.ledger, clock, crypto: cryptoRegistry, limits, nearness, wordsOf: synonymsOf(registry),
     fetcher: createKnowledgeFetcher(createOutbound({ transport, resolver: createDnsResolver(), allow })),
     mayCallModel: async (scope) => autonomyAllows(tryCurrentTenantContext()?.tenant.autonomyCeiling ?? 'L1', 'L1') && (await modeOf(scope).catch((): RuntimeMode => 'stopped')) === 'normal',
   });
@@ -243,7 +243,7 @@ export async function createModules(input: ModulesInput): Promise<Modules> {
     for (const kind of gateway.changeKinds) policy.approvals.register(kind);
     input.onStage('models');
     const models = await modelsOf(input, { store, trust, identity, secrets });
-    const knowledge = knowledgeOf(input, { store, trust, models, transport }, (scope) => runtime.switches.mode(scope));
+    const knowledge = knowledgeOf(input, { store, trust, models, registry, transport }, (scope) => runtime.switches.mode(scope));
     const mode = createPlatformMode({ storage, ledger: trust.ledger, clock, log });
     const web = createWebSettings({ storage, ledger: trust.ledger, identity, clock, limits: config.limits });
     const runtime: AgentRuntime = runtimeOf(input, { store, trust, registry, gateway, models, knowledge, mode, web });

@@ -28,3 +28,43 @@
 {"id": "ar-none-wedding", "query": "هل لديكم قاعة للأعراس؟", "locale": "ar", "nothing": true, "tags": ["no-answer"]}
 {"id": "ar-none-laundry", "query": "كم تكلفة كي القميص؟", "locale": "ar", "nothing": true, "tags": ["no-answer"]}
 {"id": "ar-none-tennis", "query": "هل يوجد ملعب تنس؟", "locale": "ar", "nothing": true, "tags": ["no-answer"]}
+{"id": "typed-01", "query": "swimming pool times", "locale": "en", "finds": {"source": "pool-rules", "contains": "7:00"}, "tags": ["as-typed"]}
+{"id": "typed-02", "query": "brekfast hours", "locale": "en", "finds": {"source": "breakfast-times", "contains": "6:30"}, "tags": ["as-typed"]}
+{"id": "typed-03", "query": "are dogs allowed", "locale": "en", "finds": {"source": "pets-and-smoking", "contains": "60 AED"}, "tags": ["as-typed"]}
+{"id": "typed-04", "query": "car park price", "locale": "en", "finds": {"source": "getting-here", "contains": "30 AED"}, "tags": ["as-typed"]}
+{"id": "typed-05", "query": "late check out fee", "locale": "en", "finds": {"source": "late-arrival", "contains": "half"}, "tags": ["as-typed"]}
+{"id": "typed-06", "query": "bus from the airport", "locale": "en", "finds": {"source": "getting-here", "contains": "40 minutes"}, "tags": ["as-typed"]}
+{"id": "typed-07", "query": "مواعيد المسبح", "locale": "ar", "finds": {"source": "pool-rules-ar", "contains": "7:00"}, "tags": ["as-typed"]}
+{"id": "typed-08", "query": "باص المطار مجاني؟", "locale": "ar", "finds": {"source": "getting-here-ar", "contains": "مجانية"}, "tags": ["as-typed"]}
+{"id": "typed-09", "query": "سعر الفطور", "locale": "ar", "finds": {"source": "breakfast-times-ar", "contains": "75"}, "tags": ["as-typed"]}
+{"id": "typed-10", "query": "مناشف المسبح بكم", "locale": "ar", "finds": {"source": "pool-rules-ar", "contains": "مجانية"}, "tags": ["as-typed"]}
+{"id": "near-en-01", "query": "Is the pool cleaned with salt?", "locale": "en", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-en-02", "query": "When does the children's pool open?", "locale": "en", "nothing": true, "tags": ["near-topic"], "optional": true, "notes": "A known limit: the paragraph names the pool and the children, and that there is no pool of theirs cannot be told from words."}
+{"id": "near-en-03", "query": "Can I book a swimming teacher?", "locale": "en", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-en-04", "query": "Does the gym have a boxing ring?", "locale": "en", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-en-05", "query": "How much is a personal trainer in the gym?", "locale": "en", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-en-06", "query": "Is breakfast served in the room?", "locale": "en", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-en-07", "query": "How much is lunch in the garden restaurant?", "locale": "en", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-en-08", "query": "Until when is dinner served on the roof?", "locale": "en", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-en-09", "query": "Is there live music in the garden restaurant?", "locale": "en", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-en-10", "query": "Do you have halal meals at the pool?", "locale": "en", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-en-11", "query": "Does the shuttle go to the beach?", "locale": "en", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-en-12", "query": "How much is the shuttle for groups to the harbour?", "locale": "en", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-en-13", "query": "Is there parking for buses?", "locale": "en", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-en-14", "query": "Is parking in front of the building free at the weekend?", "locale": "en", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-en-15", "query": "How much is it to wash a car?", "locale": "en", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-en-16", "query": "Can parrots stay in the room?", "locale": "en", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-en-17", "query": "What does a dog sitter cost?", "locale": "en", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-en-18", "query": "Is there a smoking room for cigars?", "locale": "en", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-en-19", "query": "How much is an early arrival at 6 in the morning?", "locale": "en", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-en-20", "query": "Can luggage be sent to the airport?", "locale": "en", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-en-21", "query": "What does a second key for the room cost?", "locale": "en", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-en-22", "query": "Are umbrellas free of charge?", "locale": "en", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-ar-01", "query": "متى يفتح مسبح الأطفال؟", "locale": "ar", "nothing": true, "tags": ["near-topic"], "optional": true, "notes": "A known limit: the paragraph names the pool and the children, and that there is no pool of theirs cannot be told from words."}
+{"id": "near-ar-02", "query": "كم سعر مدرب السباحة؟", "locale": "ar", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-ar-03", "query": "كم سعر الغداء في مطعم الحديقة؟", "locale": "ar", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-ar-04", "query": "هل تذهب الحافلة إلى الشاطئ؟", "locale": "ar", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-ar-05", "query": "كم سعر غسيل السيارة؟", "locale": "ar", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-ar-06", "query": "هل يوجد في النادي الرياضي مدرب يوغا؟", "locale": "ar", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-ar-07", "query": "هل يقدم الإفطار في الغرفة؟", "locale": "ar", "nothing": true, "tags": ["near-topic"]}
+{"id": "near-ar-08", "query": "كم سعر الوصول المبكر؟", "locale": "ar", "nothing": true, "tags": ["near-topic"]}

@@ -72,6 +72,23 @@
   "maskedFields": ["phone", "email", "cardNumber"],
   "fieldWords": { "customer": ["patient", "mrn", "student", "passenger", "attendee", "policyholder"], "number": ["iban", "policy", "membership", "licence", "license"] },
   "components": [{ "id": "confirmation", "version": 1 }, { "id": "info_card", "version": 1 }],
+  "synonyms": [
+    ["loyalty points", "points", "reward points", "rewards"],
+    ["loyalty club", "customer club", "club", "loyalty programme", "loyalty program"],
+    ["voucher", "vouchers", "gift card", "gift cards", "gift certificate"],
+    ["not at home", "nobody at home", "am out", "not home", "nobody home", "away"],
+    ["parcel", "package", "packet"],
+    ["large goods", "big furniture", "furniture", "large items", "bulky goods", "shelves"],
+    ["woodwork", "carpentry", "woodworking"],
+    ["class", "course", "workshop"],
+    ["spaces", "room", "places", "participants", "seats"],
+    ["بطاقة هدية", "بطاقة الهدية", "كرت هدية", "قسيمة", "قسيمة هدية", "كوبون"],
+    ["توصيل", "شحن", "دليفري"],
+    ["طرد", "شحنة", "طلبية"],
+    ["جهاز", "منتج", "منتجات"],
+    ["اثاث", "رفوف", "بضائع كبيرة"],
+    ["ضرر", "تلف", "تالف", "خربان"]
+  ],
   "evals": [
     {
       "id": "routing",
@@ -92,7 +109,7 @@
       "kind": "retrieval",
       "threshold": 0.7,
       "description": "Questions to invented documents of such a business, in English and Arabic: some in the words of a document, some in other words, and some that no document answers. A question counts when the best passage answers it and is sure enough to be told to a customer, or when nothing is told because there is nothing. The baseline is the first result of this platform (26 December 2026) with the offline model, whose vectors know no meaning: words carry it, and most questions in other words are therefore answered with nothing. A wrong passage that would be told fails the set.",
-      "baseline": { "passed": 22, "total": 31 }
+      "baseline": { "passed": 22, "total": 71 }
     }
   ]
 }

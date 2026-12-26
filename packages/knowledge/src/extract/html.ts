@@ -8,38 +8,11 @@
  */
 import type { Collector } from './blocks.js';
 import { decodeEntities } from './entities.js';
-import { BREAKS, Open, RAW, readTag, skipDeclaration, skipRaw, type Tag } from './tags.js';
+import { BREAKS, Open, RAW, readTag, skipDeclaration, skipRaw } from './tags.js';
+import { Writer } from './writer.js';
 
 /** What stands around a page's content. */
 const AROUND = new Set(['nav', 'footer', 'button', 'dialog', 'datalist']);
-
-/** The text of one block as it is put together, and what kind of block it is. */
-class Writer {
-  #parts: string[] = [];
-  level: number | undefined;
-  inTitle = false;
-
-  constructor(private readonly into: Collector) {}
-
-  write(text: string): void {
-    this.#parts.push(text);
-  }
-
-  flush(): void {
-    const text = this.#parts.join('');
-    this.#parts = [];
-    if (this.inTitle) this.into.title ??= text.replace(/\s+/g, ' ').trim().slice(0, 300) || undefined;
-    else this.into.add(text, this.level);
-  }
-}
-
-function enter(tag: Tag, writer: Writer): void {
-  if (BREAKS.has(tag.name)) writer.flush();
-  if (tag.name === 'title') writer.inTitle = !tag.closing;
-  if (/^h[1-6]$/.test(tag.name)) writer.level = tag.closing ? undefined : Number(tag.name[1]);
-  if (tag.name === 'br') writer.write(' ');
-  if (tag.name === 'td' || tag.name === 'th') writer.write(tag.closing ? ' | ' : ' ');
-}
 
 export async function readHtml(html: string, into: Collector): Promise<void> {
   const [open, writer, ends] = [new Open(), new Writer(into), new Map<string, number>()];
@@ -67,7 +40,7 @@ export async function readHtml(html: string, into: Collector): Promise<void> {
       break;
     }
     at = tag.end;
-    if (open.hiding === 0 || BREAKS.has(tag.name)) enter(tag, writer);
+    if (open.hiding === 0 || BREAKS.has(tag.name) || tag.name === 'td' || tag.name === 'th') writer.enter(tag, BREAKS.has(tag.name));
     if (tag.closing) open.close(tag.name);
     else if (RAW.has(tag.name)) at = skipRaw(html, tag.name, tag.end, ends);
     else {
@@ -76,5 +49,5 @@ export async function readHtml(html: string, into: Collector): Promise<void> {
     }
     if (into.pace.due(tag.end - next)) await into.pace.rest();
   }
-  writer.flush();
+  writer.end();
 }

@@ -39,6 +39,9 @@ export function refusal(reason: Reason, detail: string, code: ErrorCode = ErrorC
 /** Whether a model may be called for a tenant now: not in safe mode, not when stopped. Asked before every call, whoever caused it. */
 export type MayCallModel = (scope: TenantScope) => Promise<boolean>;
 
+/** Which words stand for the same with a tenant: what its packs and its own changes over them say, each group a list of words or phrases. */
+export type WordsOf = (scope: TenantScope) => Promise<readonly (readonly string[])[]>;
+
 /** Lets everything else that waits in this process run first. */
 export type GiveWay = () => Promise<void>;
 export const giveWayNow: GiveWay = () => new Promise((resolve) => setImmediate(resolve));

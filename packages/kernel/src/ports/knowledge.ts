@@ -35,6 +35,9 @@ export interface ApprovedAnswer {
 
 /** Tenant knowledge for grounding answers. Ingestion is the knowledge module's own interface. */
 export interface KnowledgePort {
+  /** The passages that fit best. One with a score below 0.5 is not about what was asked, or lacks a part of it, and answers nothing. */
   retrieve(scope: TenantScope, query: RetrievalQuery): Promise<readonly RetrievedPassage[]>;
+  /** Whether there is anything this caller may be answered from. Where there is not, nobody is told that nothing was found. */
+  covers(scope: TenantScope, accessLabels: readonly string[]): Promise<boolean>;
   approvedAnswer(scope: TenantScope, question: Omit<RetrievalQuery, 'topK'>): Promise<ApprovedAnswer | undefined>;
 }

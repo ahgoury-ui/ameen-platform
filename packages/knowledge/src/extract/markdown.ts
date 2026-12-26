@@ -49,16 +49,53 @@ function withoutEnd(title: string): string {
   return title.slice(0, end);
 }
 
-/** Paragraphs are apart by an empty line; list items and rows of a table are blocks of their own. */
+const cellsOf = (row: string): string[] => row.replace(/^\||\|$/g, '').split(/(?<!\\)\|/).map((cell) => inline(cell.replace(/\\\|/g, '|')).trim());
+
+/** A table by its lines. Its first row names the columns when the line of dashes follows it. */
+class Table {
+  #names: string[] | undefined;
+  #rows: string[][] = [];
+
+  constructor(private readonly into: Collector) {}
+
+  get open(): boolean {
+    return this.#rows.length > 0 || this.#names !== undefined;
+  }
+
+  line(row: string): void {
+    if (!/^[|\s:-]+$/.test(row)) this.#rows.push(cellsOf(row));
+    else if (this.#names === undefined && this.#rows.length === 1) this.#names = this.#rows.pop();
+  }
+
+  end(): void {
+    if (this.#rows.length > 0) this.into.apart();
+    // A table of names alone is a line like any other.
+    else if (this.#names) this.into.row(this.#names);
+    for (const row of this.#rows) this.into.row(row, this.#names);
+    [this.#names, this.#rows] = [undefined, []];
+  }
+}
+
+const ITEM = /^(?:[-*+•–]|\d{1,3}[.)])\s+/;
+/** The line under the names of a table that is written without a sign at its edge. */
+const DASHES = /^:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*){1,64}$/;
+
+/** Paragraphs are apart by an empty line; list items and rows of a table are lines of their own. */
 export async function readMarkdown(text: string, into: Collector): Promise<void> {
   const lines = (await withoutMarkup(text, into)).split('\n');
+  const table = new Table(into);
   let paragraph: string[] = [];
+  /** How far the item that is being read stands in, where it is one, and how far those above it. */
+  let item: number | undefined;
+  let insets: number[] = [];
   const flush = (): void => {
-    if (paragraph.length > 0) into.add(paragraph.join(' '));
-    paragraph = [];
+    table.end();
+    if (paragraph.length > 0 && item !== undefined) into.item(paragraph.join(' '), item);
+    else if (paragraph.length > 0) into.add(paragraph.join(' '));
+    [paragraph, item] = [[], undefined];
   };
   let fenced = false;
-  for (const line of lines) {
+  for (const [at, line] of lines.entries()) {
     if (into.pace.due(line.length + 8)) await into.pace.rest();
     const bare = line.trim();
     if (/^(```|~~~)/.test(bare)) {
@@ -70,33 +107,45 @@ export async function readMarkdown(text: string, into: Collector): Promise<void>
       into.add(line);
       continue;
     }
+    const inset = line.replace(/\t/g, '    ').search(/\S/);
     const heading = /^(#{1,6})\s+(.*)$/.exec(bare);
     if (heading) {
       flush();
       const words = inline(withoutEnd(heading[2] as string));
       into.title ??= heading[1] === '#' ? words.trim().slice(0, 300) || undefined : undefined;
       into.add(words, (heading[1] as string).length);
+      insets = [];
     } else if (bare === '' || /^([-*_])(?:\s*\1){2,}$/.test(bare.slice(0, 200)) || /^\[[^\]]{1,200}\]:\s/.test(bare)) flush();
-    else if (/^\|/.test(bare)) {
+    else if (bare.startsWith('|') || (bare.includes('|') && (table.open || DASHES.test((lines[at + 1] ?? '').trim().slice(0, 500))))) {
+      if (paragraph.length > 0) flush();
+      table.line(bare);
+    } else if (ITEM.test(bare)) {
       flush();
-      if (!/^[|\s:-]+$/.test(bare)) into.add(inline(bare.replace(/^\||\|$/g, '')));
-    } else if (/^(?:[-*+]|\d{1,3}[.)])\s+/.test(bare)) {
-      flush();
-      paragraph.push(inline(bare.replace(/^(?:[-*+]|\d{1,3}[.)])\s+/, '')));
-    } else paragraph.push(inline(bare.replace(/^>+\s?/, '')));
+      insets = [...insets.filter((one) => one < inset), inset];
+      item = insets.length - 1;
+      paragraph.push(inline(bare.replace(ITEM, '')));
+    } else {
+      // A paragraph that stands in below an item belongs to it.
+      if (paragraph.length === 0) [item, insets] = inset >= 2 && insets.length > 0 ? [insets.length, insets] : [undefined, []];
+      paragraph.push(inline(bare.replace(/^>+\s?/, '')));
+    }
   }
   flush();
 }
 
 export async function readPlain(text: string, into: Collector): Promise<void> {
-  let paragraph: string[] = [];
-  for (const line of `${text}\n`.split('\n')) {
+  let [paragraph, item]: [string[], boolean] = [[], false];
+  const flush = (): void => {
+    if (paragraph.length > 0 && item) into.item(paragraph.join(' '));
+    else if (paragraph.length > 0) into.add(paragraph.join(' '));
+    [paragraph, item] = [[], false];
+  };
+  for (const line of text.split('\n')) {
     if (into.pace.due(line.length + 8)) await into.pace.rest();
-    if (line.trim() !== '') paragraph.push(line);
-    else if (paragraph.length > 0) {
-      into.add(paragraph.join(' '));
-      paragraph = [];
-    }
+    const bare = line.trim();
+    if (bare === '' || ITEM.test(bare)) flush();
+    if (ITEM.test(bare)) item = true;
+    if (bare !== '') paragraph.push(item && paragraph.length === 0 ? bare.replace(ITEM, '') : bare);
   }
-  if (paragraph.length > 0) into.add(paragraph.join(' '));
+  flush();
 }

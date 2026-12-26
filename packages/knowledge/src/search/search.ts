@@ -7,8 +7,11 @@
 import { type Citation, type Clock, type ModelPort, type RetrievalQuery, type RetrievedPassage, type StoragePort, type TenantScope } from '@ameen/kernel';
 import type { Shelf } from '../library/shelf.js';
 import { VECTORS, audienceOf, isExpired, maySee, type SourceRecord, type Version } from '../library/types.js';
-import { termsOfQuestion } from '../text/words.js';
-import type { MayCallModel } from '../common.js';
+import { askedIn } from '../text/asked.js';
+import { nearestOf } from '../text/near.js';
+import { foldedWords } from '../text/words.js';
+import { sameWith } from '../text/same.js';
+import type { MayCallModel, WordsOf } from '../common.js';
 import { byWords, together, type Nearness, type Seen } from './rank.js';
 import type { Segments } from './segment.js';
 
@@ -24,6 +27,7 @@ export interface SearchParts {
   readonly embedTimeoutMs: number;
   /** Whether a model may be called for this tenant at this moment. */
   readonly mayCallModel: MayCallModel;
+  readonly wordsOf: WordsOf;
   /** A source in use whose vectors are of another model than questions get now. */
   readonly onOtherModel: (scope: TenantScope, sources: readonly string[]) => Promise<void>;
 }
@@ -50,30 +54,41 @@ export class Search {
   constructor(private readonly parts: SearchParts) {}
 
   async retrieve(scope: TenantScope, query: RetrievalQuery): Promise<readonly RetrievedPassage[]> {
-    const { shelf, segments, clock, nearness } = this.parts;
+    const { segments, nearness, shelf } = this.parts;
     const text = query.text.slice(0, MAX_QUESTION);
     const most = Math.min(MAX_TOP, Math.max(1, Math.trunc(query.topK)));
-    const now = clock.now();
-    const using = inUse(await shelf.all(scope), now);
+    const { using, visible } = await this.#visible(scope, query.accessLabels);
     segments.keepOnly(scope.tenantId, new Set(using.map(({ record, version }) => keyOf(record.id, version.id))));
-    const caller = new Set(query.accessLabels);
-    const visible = using.filter(({ version }) => maySee(version.terms.labels, caller));
-    const terms = termsOfQuestion(text);
-    if (visible.length === 0 || terms.length === 0) return [];
+    if (visible.length === 0 || foldedWords(text).length === 0) return [];
     const seen: Seen[] = [];
     for (const { record, version } of visible) {
       const segment = await segments.get(scope, record.id, version.id, () => shelf.read(scope, record.id, version.id));
       // A version whose text was removed this moment is one that was replaced or withdrawn.
       if (segment) seen.push({ key: keyOf(record.id, version.id), segment });
     }
+    const same = sameWith(await this.parts.wordsOf(scope));
+    // Only what this caller may see is a word a mistake can be meant for.
+    const known = (term: string): boolean => same.terms.has(term) || seen.some(({ segment }) => segment.terms.has(term));
+    const parts = askedIn(text, same, (term, word) => (known(term) ? undefined : nearestOf(term, word, [...seen.map(({ segment }) => segment.terms.keys()), same.terms])));
     const { near, model } = await this.#byMeaning(scope, { ...query, text }, visible, most);
     const byKey = new Map(visible.map((one) => [keyOf(one.record.id, one.version.id), one]));
     const contents = new Map(seen.map(({ key, segment }) => [key, segment.content]));
-    return together(byWords(terms, seen), near, model === undefined ? undefined : nearness[model], most).flatMap(({ key, passage, score }) => {
+    return together(byWords(parts, seen), near, model === undefined ? undefined : nearness[model], most).flatMap(({ key, passage, score }) => {
       const [one, content] = [byKey.get(key), contents.get(key)];
       const found = content?.passages[passage];
       return one && found ? [{ text: found.text, ...(found.heading === '' ? {} : { heading: found.heading }), score: Math.min(1, score), citation: citationOf(one, passage, found.text) }] : [];
     });
+  }
+
+  /** Whether there is anything at all this caller may be answered from. */
+  async covers(scope: TenantScope, labels: readonly string[]): Promise<boolean> {
+    return (await this.#visible(scope, labels)).visible.length > 0;
+  }
+
+  async #visible(scope: TenantScope, labels: readonly string[]): Promise<{ readonly using: readonly InUse[]; readonly visible: readonly InUse[] }> {
+    const using = inUse(await this.parts.shelf.all(scope), this.parts.clock.now());
+    const caller = new Set(labels);
+    return { using, visible: using.filter(({ version }) => maySee(version.terms.labels, caller)) };
   }
 
   /** Nearness by passage. The question goes to a model only when there is something to compare it with; when that is refused or fails, words alone decide. */

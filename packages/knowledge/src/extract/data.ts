@@ -17,7 +17,7 @@ interface Step {
 function recordOf({ value, path }: Step, into: Collector): Step[] {
   const own = scalar(value);
   if (own !== undefined) {
-    into.add([path.at(-1), own].filter((part) => part !== undefined && part !== '').join(': '));
+    into.row([[path.at(-1), own].filter((part) => part !== undefined && part !== '').join(': ')]);
     return [];
   }
   if (typeof value !== 'object' || value === null) return [];
@@ -25,13 +25,13 @@ function recordOf({ value, path }: Step, into: Collector): Step[] {
   if (Array.isArray(value)) {
     const plain = value.length <= MAX_FIELDS && value.every((item) => scalar(item) !== undefined);
     if (!plain) return value.map((item: unknown) => ({ value: item, path: [...path, ''] }));
-    if (value.length > 0) into.add([path.filter((part) => part !== '').at(-1), value.join(', ')].filter((part) => part !== undefined).join(': '));
+    if (value.length > 0) into.row([[path.filter((part) => part !== '').at(-1), value.join(', ')].filter((part) => part !== undefined).join(': ')]);
     return [];
   }
   const entries = Object.entries(value);
   const fields = entries.flatMap(([key, item]) => ((text) => (text === undefined || text.trim() === '' ? [] : [`${label(key)}: ${text}`]))(scalar(item)));
   const above = path.filter((part) => part !== '').at(-1);
-  if (fields.length > 0) into.add(`${above === undefined ? '' : `${above} – `}${fields.join('; ')}`);
+  if (fields.length > 0) into.row([fields.join('; ')], [], above);
   return entries.filter(([, item]) => typeof item === 'object' && item !== null).map(([key, item]) => ({ value: item, path: [...path, label(key)] }));
 }
 
@@ -91,6 +91,6 @@ export async function readCsv(text: string, into: Collector): Promise<void> {
   let names: string[] | undefined;
   for await (const row of rowsOf(text.replace(/^\ufeff/, '').replace(/\r\n?/g, '\n'), into)) {
     if (names === undefined) names = row;
-    else into.add(row.flatMap((value, index) => (value === '' ? [] : [names?.[index] ? `${names[index]}: ${value}` : value])).join('; '));
+    else into.row(row, names);
   }
 }

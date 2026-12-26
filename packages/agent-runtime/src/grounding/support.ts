@@ -67,7 +67,7 @@ const ENOUGH_WORDS = 3;
 
 /** Whether a sentence can be left out, or stand, without the one before it. In doubt it cannot. */
 function standsAlone(sentence: string): boolean {
-  if (!ENGLISH.test(sentence) || /[|:;]/.test(sentence) || termsOf(sentence).length < ENOUGH_WORDS) return false;
+  if (!ENGLISH.test(sentence) || /[|:;]|(?:^|\s)- /.test(sentence) || termsOf(sentence).length < ENOUGH_WORDS) return false;
   return !(sentence.toLowerCase().match(/\p{L}+/gu) ?? []).some((word) => LEANS.has(word));
 }
 
@@ -81,11 +81,15 @@ function together(chosen: readonly number[], sentences: readonly string[]): numb
   return [...kept].sort((a, b) => a - b);
 }
 
-/** A text of a passage under the headings that say what it is about, where it does not say so itself. The title of its document is shown with it in any case. */
+/** A heading that says no: without it a text under it may be read as its opposite. */
+const DENIES = /(?<![\p{L}\p{N}])(?:not|no|never|without|except|excluded?|exclusions?|don't|doesn't|isn't|aren't|can't|cannot|لا|لم|لن|ليس|ليست|غير|بدون|دون|باستثناء|الا|ما عدا|مستثنى|استثناءات)(?![\p{L}\p{N}])/iu;
+
+/** A text of a passage under the headings that say what it is about, where it does not say so itself or where they deny what it seems to say. The title of its document is shown with it in any case. */
 export function headed({ title, heading = '' }: Support, text: string): string {
   const said = new Set(termsOf(text));
   const path = heading.split(' › ').filter((part) => part.trim() !== '' && spelled(part) !== spelled(title));
-  return path.some((part) => termsOf(part).some((term) => !said.has(term))) ? `${path.join(' › ')}: ${text}` : text;
+  const above = path.length === 0 && DENIES.test(title) ? [title] : path;
+  return above.some((part) => DENIES.test(part) || termsOf(part).some((term) => !said.has(term))) ? `${above.join(' › ')}:${text.startsWith('- ') ? '\n' : ' '}${text}` : text;
 }
 
 /** What is sent for claims that are supported: for each passage they name, its own sentences. */

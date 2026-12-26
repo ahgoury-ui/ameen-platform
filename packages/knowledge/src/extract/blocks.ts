@@ -1,11 +1,24 @@
 /** What every reader of a format gives: headings and texts in their order, and what it left out. */
 import { Pace, refusal } from '../common.js';
 import { clean, oneLine } from '../text/clean.js';
+import { lastSentenceOf } from '../text/sentences.js';
+
+/** One item of a list, or one row of a table with the names of its columns. */
+export interface Line {
+  readonly kind: 'item' | 'row';
+  /** Lines of the same list or table have the same number. */
+  readonly of: number;
+  /** What stands before it and says what it is an item of: the sentence before the list, the items it stands under. Without it the line may say the opposite. */
+  readonly lead: string;
+  /** How deep it stands in lists within lists. */
+  readonly depth: number;
+}
 
 export interface Block {
   /** 1 to 6 for a heading. */
   readonly level?: number;
   readonly text: string;
+  readonly line?: Line;
 }
 
 export interface Extracted {
@@ -17,6 +30,10 @@ export interface Extracted {
   readonly unseenCharacters: number;
 }
 
+const MAX_DEPTH = 6;
+/** The longest sentence before a list that is repeated with its items. */
+const MAX_LEAD = 200;
+
 /** Collects blocks within a limit. */
 export class Collector {
   readonly blocks: Block[] = [];
@@ -24,17 +41,57 @@ export class Collector {
   unseenCharacters = 0;
   title: string | undefined;
   #characters = 0;
+  #list = 0;
+  /** The sentence right before the list that may come. */
+  #before = '';
+  /** The items above the next one, by depth. */
+  #above: string[] = [];
 
   constructor(private readonly most: number, readonly pace: Pace) {}
 
-  add(raw: string, level?: number): void {
+  #taken(raw: string): string {
     const { text, unseen } = clean(raw);
     this.unseenCharacters += unseen;
     const line = oneLine(text);
-    if (line === '') return;
     this.#characters += line.length;
     if (this.#characters > this.most) throw refusal('too_large', `the document holds more than ${this.most} characters of text`);
+    return line;
+  }
+
+  /** A heading or a paragraph. */
+  add(raw: string, level?: number): void {
+    const line = this.#taken(raw);
+    if (line === '') return;
+    this.apart();
+    this.#before = level === undefined ? lastSentenceOf(line, MAX_LEAD) : '';
     this.blocks.push(level === undefined ? { text: line } : { level, text: line });
+  }
+
+  /** What comes is another list or table. */
+  apart(): void {
+    this.#list += 1;
+    this.#above = [];
+  }
+
+  item(raw: string, depth = 0): void {
+    const text = this.#taken(raw);
+    if (text === '') return;
+    const at = Math.min(depth, MAX_DEPTH, this.#above.length);
+    this.#above.length = at;
+    const lead = [this.#before, ...this.#above.map((one) => lastSentenceOf(one, MAX_LEAD))].filter((part) => part !== '').join(' ').slice(-2 * MAX_LEAD);
+    this.blocks.push({ text, line: { kind: 'item', of: this.#list, lead, depth: at } });
+    this.#above.push(text);
+  }
+
+  /** One row: each field by the name of its column, where it has one. `under`: the row that heads those below it. */
+  row(cells: readonly string[], names: readonly string[] = [], under = ''): void {
+    const fields = cells.flatMap((cell, index) => {
+      const [value, name] = [this.#taken(cell), oneLine(clean(names[index] ?? '').text)];
+      return value === '' ? [] : [name === '' ? value : `${name}: ${value}`];
+    });
+    if (fields.length === 0) return;
+    const above = oneLine(clean(under).text);
+    this.blocks.push({ text: `${above === '' ? '' : `${above} – `}${fields.join('; ')}`, line: { kind: 'row', of: this.#list, lead: this.#before, depth: 0 } });
   }
 
   done(): Extracted {

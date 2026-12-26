@@ -19,6 +19,8 @@ export type { Overlay, OverlayLimits } from './overlay.js';
 export { OVERLAYS, OVERLAY_KIND, createOverlays } from './overlay-store.js';
 export type { ActiveOverlay, OverlayChangeKind, OverlayDeps, OverlayFit, OverlayProposal, Overlays } from './overlay-store.js';
 export { SECTIONS } from './served.js';
+export { synonymsOf } from './synonyms.js';
+export type { Synonyms } from './synonyms.js';
 export type { SectionName } from './served.js';
 export { createPackRegistry } from './registry.js';
 export type { PackRegistry, RegistryOptions } from './registry.js';

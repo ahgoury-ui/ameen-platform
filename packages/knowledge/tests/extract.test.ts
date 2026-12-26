@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DEFAULT_KNOWLEDGE_LIMITS } from '../src/common.js';
-import { MAX_PASSAGE, passagesOf, sentencesOf } from '../src/chunk.js';
+import { MAX_PASSAGE, passagesOf, unitsOf } from '../src/chunk.js';
+import { sentencesOf } from '../src/text/sentences.js';
 import { decodeBytes } from '../src/extract/decode.js';
 import { extract, formatOfName, formatOfType, type Format } from '../src/extract/index.js';
 import { reasonIs } from './reason.js';
@@ -12,7 +13,7 @@ const textOf = async (text: string, format: Format): Promise<string> => (await r
 test('a page gives its headings and the text a visitor sees', async () => {
   const { title, blocks } = await read('<!doctype html><html><head><title> Opening &amp; closing </title></head><body><h1>Hours</h1><p>We open at <b>9:00</b>.<p>We close at 17:00.<ul><li>Friday: closed<li>Saturday: 10–14</ul><table><tr><th>Day<th>Until<tr><td>Monday<td>18:00</table></body>', 'html');
   assert.equal(title, 'Opening & closing');
-  assert.deepEqual(blocks.map(({ level, text }) => [level, text]), [[1, 'Hours'], [undefined, 'We open at 9:00.'], [undefined, 'We close at 17:00.'], [undefined, 'Friday: closed'], [undefined, 'Saturday: 10–14'], [undefined, 'Day Until'], [undefined, 'Monday 18:00']]);
+  assert.deepEqual(blocks.map(({ level, text }) => [level, text]), [[1, 'Hours'], [undefined, 'We open at 9:00.'], [undefined, 'We close at 17:00.'], [undefined, 'Friday: closed'], [undefined, 'Saturday: 10–14'], [undefined, 'Day: Monday; Until: 18:00']]);
 });
 
 const HIDDEN = {
@@ -45,7 +46,7 @@ test('a figure with a zero and a small shift hide nothing', async () => {
 
 test('hidden text of Markdown is not taken, and markup gives its words', async () => {
   const text = await textOf('# Title #\n\nSee [the *fees*](javascript:SECRET "SECRET") now.\n<!-- SECRET\nSECRET -->\n<script>SECRET</script>\n\n| Item | Price |\n|---|---|\n| **Copy** | 5 |\n\n- one\n- two < three\n\n![a picture](https://x.example/SECRET.png)', 'markdown');
-  assert.equal(text, 'Title\nSee the fees now.\nItem | Price\nCopy | 5\none\ntwo < three\na picture');
+  assert.equal(text, 'Title\nSee the fees now.\nItem: Copy; Price: 5\none\ntwo < three\na picture');
 });
 
 test('characters nobody sees are taken out and counted', async () => {
@@ -107,9 +108,66 @@ test('a passage is no longer than what is quoted, ends with a sentence and knows
   const passages = passagesOf([{ level: 1, text: 'A' }, { level: 2, text: 'B' }, { text: sentence.repeat(40).trim() }, { level: 2, text: 'C' }, { text: 'Short one' }, { text: 'Short two' }, { text: '😀'.repeat(700) }], 100);
   assert.ok(passages.every(({ text }) => text.length <= MAX_PASSAGE && text.isWellFormed()));
   assert.ok(passages.filter(({ heading }) => heading === 'A › B').every(({ text }) => text.endsWith('.')));
-  assert.ok(passages.some(({ heading, text }) => heading === 'A › C' && text === 'Short one. Short two'));
+  assert.ok(passages.some(({ heading, text }) => heading === 'A › C' && text === 'Short one.\n\nShort two'));
   assert.deepEqual(sentencesOf('It costs 1.5 a day, e.g. on Monday. Is it so? نعم؟ لا.'), ['It costs 1.5 a day, e.g. on Monday.', 'Is it so?', 'نعم؟', 'لا.']);
   assert.throws(() => passagesOf(Array.from({ length: 30 }, () => ({ text: 'x'.repeat(500) })), 10), reasonIs('too_many_passages'));
+});
+
+const ITEMS = ['Water damage to the frame', 'Damage from a fall during transport by the buyer', 'Theft or loss of the product after it was handed over', 'Wear of covers, cushions, cables and other soft parts', 'Repairs by a workshop that we did not appoint', 'Damage by power surges or a wrong voltage at home', 'Scratches that do not change how it works', 'Batteries older than six months from the day of sale', 'Accessories given free of charge with an order', 'Products bought at an auction', 'Pest damage in wooden furniture'];
+const LISTS = {
+  markdown: `# Terms\n\n## Repairs\n\nWe repair at no cost. The following is not covered:\n\n${ITEMS.map((item) => `- ${item}`).join('\n')}\n`,
+  html: `<h1>Terms</h1><h2>Repairs</h2><p>We repair at no cost. The following is not covered:</p><ul>${ITEMS.map((item) => `<li>${item}`).join('')}</ul>`,
+  text: `Repairs\n\nWe repair at no cost. The following is not covered:\n${ITEMS.map((item) => `- ${item}`).join('\n')}`,
+};
+for (const [format, text] of Object.entries(LISTS)) {
+  test(`an item of a list never stands without the sentence before the list: ${format}`, async () => {
+    const passages = passagesOf((await read(text, format as Format)).blocks, 100);
+    assert.ok(passages.length > 1, 'the list is longer than one passage');
+    for (const item of ITEMS) {
+      const holding = passages.filter((passage) => passage.text.includes(item));
+      assert.equal(holding.length, 1, item);
+      assert.match(holding[0]?.text ?? '', /The following is not covered:\n- /);
+      assert.ok(unitsOf(holding[0]?.text as string).includes(`The following is not covered: ${item}`) || holding[0]?.text.startsWith('We repair') || format === 'text', item);
+      if (format !== 'text') assert.equal(holding[0]?.heading, 'Terms › Repairs');
+    }
+    assert.ok(passages.every((passage) => passage.text.length <= MAX_PASSAGE));
+  });
+}
+
+test('an item under an item is told with it', async () => {
+  for (const [format, text] of [
+    ['markdown', 'We do not cover:\n\n- Electrical parts:\n  - cables\n  - plugs\n- Glass'], ['html', '<p>We do not cover:<ul><li>Electrical parts:<ul><li>cables<li>plugs</ul><li>Glass</ul>'],
+  ] as const) {
+    const [passage] = passagesOf((await read(text, format)).blocks, 10);
+    assert.equal(passage?.text, 'We do not cover:\n- Electrical parts:\n  - cables\n  - plugs\n- Glass', format);
+    assert.deepEqual(unitsOf(passage?.text as string), ['We do not cover: Electrical parts:', 'We do not cover: Electrical parts: cables', 'We do not cover: Electrical parts: plugs', 'We do not cover: Glass']);
+  }
+});
+
+const ROWS = Array.from({ length: 24 }, (_, index) => [`Plan ${index + 1}`, `${10 + index} AED`, `${40 + index} AED`]);
+const TABLES = {
+  markdown: `# Plans\n\nPrices without tax:\n\n| Plan | Monthly fee | Transfer fee |\n|---|---|---|\n${ROWS.map((row) => `| ${row.join(' | ')} |`).join('\n')}`,
+  'markdown without edges': `# Plans\n\nPrices without tax:\n\nPlan | Monthly fee | Transfer fee\n--- | --- | ---\n${ROWS.map((row) => row.join(' | ')).join('\n')}`,
+  html: `<h1>Plans</h1><p>Prices without tax:</p><table><thead><tr><th>Plan<th>Monthly fee<th>Transfer fee</thead>${ROWS.map((row) => `<tr><td>${row.join('</td><td><p>')}</td></tr>`).join('')}</table>`,
+  'html that marks no names': `<h1>Plans</h1><p>Prices without tax:</p><table><tr><td>Plan<td>Monthly fee<td>Transfer fee${ROWS.map((row) => `<tr><td>${row.join('<td>')}`).join('')}</table>`,
+  csv: `Plan;Monthly fee;Transfer fee\n${ROWS.map((row) => row.join(';')).join('\n')}`,
+};
+for (const [name, text] of Object.entries(TABLES)) {
+  test(`each row of a long table is told by itself, with the names of its columns: ${name}`, async () => {
+    const format = name.split(' ')[0] as Format;
+    const passages = passagesOf((await read(text, format)).blocks, 100);
+    const lead = format === 'csv' ? '' : 'Prices without tax:\n';
+    assert.ok(passages.some((passage) => passage.text === `${lead}Plan: Plan 20; Monthly fee: 29 AED; Transfer fee: 59 AED`), JSON.stringify(passages.slice(0, 3)));
+    assert.equal(passages.filter((passage) => passage.text.includes('Monthly fee')).length, 24);
+  });
+}
+
+test('a short table stays together, a table that arranges a page is no table, and a row over all columns heads those below it', async () => {
+  const short = passagesOf((await read('| Day | Until |\n|---|---|\n| Monday | 18:00 |\n| Friday | 12:00 |', 'markdown')).blocks, 10);
+  assert.deepEqual(short.map(({ text }) => text), ['- Day: Monday; Until: 18:00\n- Day: Friday; Until: 12:00']);
+  assert.equal(await textOf('<table><tr><td><h2>Left</h2><p>One.</p><td><p>Two.</p></table>', 'html'), 'Left\nOne.\nTwo.');
+  assert.equal(await textOf('<table><tr><th>Card<th>Fee<tr><td colspan=2>Gold<tr><td>First<td>5<tr><td>Second<td>7</table>', 'html'), 'Gold\nGold – Card: First; Fee: 5\nGold – Card: Second; Fee: 7');
+  assert.equal(await textOf('<table><tr><th>Card<th>Fee<tr><td hidden>SECRET<td>5</table>', 'html'), 'Fee: 5');
 });
 
 test('hidden parts are counted, in a page and in Markdown, so that an approver is told', async () => {

@@ -76,6 +76,34 @@
     { "id": "recommendation_card", "version": 1 },
     { "id": "transactions_list", "version": 1 }
   ],
+  "synonyms": [
+    ["late departure", "late checkout", "late check out", "leave late", "leaving late", "check out late"],
+    ["departure", "checkout", "check out"],
+    ["arrive", "arrival", "arriving", "check in", "checkin"],
+    ["shuttle", "bus", "shuttle bus", "transfer", "airport transfer", "minibus"],
+    ["pool", "swimming pool"],
+    ["gym", "fitness", "fitness centre", "fitness center", "fitness room", "workout"],
+    ["front desk", "reception", "lobby"],
+    ["parking", "park", "garage", "car park"],
+    ["dog", "dogs", "puppy", "small dog"],
+    ["cat", "cats", "kitten"],
+    ["pet", "pets", "animal", "animals"],
+    ["celiac", "coeliac", "celiac disease", "coeliac disease", "gluten intolerance", "gluten"],
+    ["allergy", "allergies", "allergic", "food allergy", "special diet", "special diets"],
+    ["electric car", "ev", "electric vehicle", "cars charged"],
+    ["roof restaurant", "rooftop restaurant", "rooftop"],
+    ["breakfast", "morning meal"],
+    ["towel", "towels"],
+    ["luggage", "suitcase", "bags", "baggage"],
+    ["smoking room", "smoke in the room", "smoking in a room"],
+    ["فطور", "افطار", "الفطور", "ريوق"],
+    ["مسبح", "بركة", "حوض السباحة", "حمام السباحة"],
+    ["حافلة", "باص", "باصات", "شاتل", "توصيلة المطار"],
+    ["نادي رياضي", "النادي الرياضي", "جيم", "صالة رياضية"],
+    ["موقف", "مواقف", "باركينج", "كراج", "موقف السيارات"],
+    ["منشفة", "مناشف", "فوط"],
+    ["حساسية", "حساسية الطعام"]
+  ],
   "evals": [
     {
       "id": "routing",
@@ -96,7 +124,7 @@
       "kind": "retrieval",
       "threshold": 0.7,
       "description": "Questions to invented documents of such a business, in English and Arabic: some in the words of a document, some in other words, and some that no document answers. A question counts when the best passage answers it and is sure enough to be told to a customer, or when nothing is told because there is nothing. The baseline is the first result of this platform (26 December 2026) with the offline model, whose vectors know no meaning: words carry it, and most questions in other words are therefore answered with nothing. A wrong passage that would be told fails the set.",
-      "baseline": { "passed": 21, "total": 30 }
+      "baseline": { "passed": 21, "total": 70 }
     }
   ]
 }

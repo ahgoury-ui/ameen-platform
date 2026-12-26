@@ -71,6 +71,7 @@ export function createProcessReader({ settings = {}, log, program = { entry: REA
       if (outcome.ended === 'no_start' || outcome.ended === 'nonsense') throw readerUnavailable();
       throw refusedReading(outcome.ended === 'timeout' ? 'reading_too_long' : 'reading_failed');
     },
+    hasRoom: (scope) => turns.hasRoom(scope.tenantId),
     async close() {
       closed = true;
       turns.close();

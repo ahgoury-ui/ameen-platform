@@ -36,6 +36,8 @@ export interface DocumentReader {
    * Rejects with a refusal of its own when reading was cut short or could not begin.
    */
   read(scope: TenantScope, request: ReadRequest): Promise<unknown>;
+  /** Whether a document of this tenant would be taken now, if only to wait for its turn. Asked before a page is fetched, so that nobody's server is asked for what cannot be read. */
+  hasRoom?(scope: TenantScope): boolean;
 }
 
 /** What was left out of a document or could not be told. Whoever approves its text is told each. */

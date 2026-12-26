@@ -117,8 +117,10 @@ test('a tenant with many slow documents keeps nobody else waiting, and tenants t
   const slow = [1, 2, 3, 4].map(() => run(SHOP, 'loop'));
   await assert.rejects(reader.read(SHOP, request('slow')), reasonIs('reader_busy'));
   assert.equal(reader.running(), 1, 'one of a tenant at a time');
+  assert.deepEqual([SHOP, HOTEL].map((scope) => reader.hasRoom?.(scope)), [false, true]);
   const others = [run(HOTEL, 'slow'), run(HOTEL, 'slow'), run(BANK, 'slow')];
   await assert.rejects(reader.read(BANK, request('slow')), reasonIs('reader_busy'), 'all together are limited too');
+  assert.equal(reader.hasRoom?.(BANK), false);
   await Promise.all(others);
   assert.deepEqual(order.filter((one) => !one.startsWith('demo-shop')), ['demo-hotel', 'demo-bank', 'demo-hotel']);
   await reader.close();

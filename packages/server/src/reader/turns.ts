@@ -57,10 +57,17 @@ export class Turns {
     if (!this.#running.has(tenant) && !this.#queues.has(tenant)) this.#last.delete(tenant);
   }
 
-  #wait(tenant: string): Promise<void> {
-    const queue = this.#queues.get(tenant) ?? [];
+  /** Whether whoever comes now begins, or may wait. */
+  hasRoom(tenant: string): boolean {
+    const own = this.#queues.get(tenant)?.length ?? 0;
+    if (own === 0 && this.#mayStart(tenant)) return true;
     const waiting = [...this.#queues.values()].reduce((sum, { length }) => sum + length, 0);
-    if (queue.length >= this.limits.waitingPerTenant || waiting >= this.limits.waiting) throw this.refusal();
+    return own < this.limits.waitingPerTenant && waiting < this.limits.waiting;
+  }
+
+  #wait(tenant: string): Promise<void> {
+    if (!this.hasRoom(tenant)) throw this.refusal();
+    const queue = this.#queues.get(tenant) ?? [];
     this.#queues.set(tenant, queue);
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {

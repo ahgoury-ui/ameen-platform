@@ -15,7 +15,12 @@ export interface Told extends Omit<ReadRequest, 'bytes'> {
   readonly maxMemory: number;
 }
 
+let answered = false;
+
+/** Says one thing and ends. A fault that comes after it, of what a document left running, changes nothing. */
 function answer(value: unknown): void {
+  if (answered) return;
+  answered = true;
   const text = Buffer.from(JSON.stringify(value), 'utf8');
   process.stdout.write(`${text.length}\n`);
   process.stdout.write(text, () => process.exit(0));

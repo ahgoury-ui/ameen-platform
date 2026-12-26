@@ -6,6 +6,7 @@
 import { isPlatformError, type ActorRef, type LeasedJob, type ModelPort, type TenantScope } from '@ameen/kernel';
 import { refusal, type GiveWay, type MayCallModel } from '../common.js';
 import { formatOfType } from '../reading/names.js';
+import { readerBusy } from '../reading/port.js';
 import { collectionOf } from '../search/search.js';
 import { sameValue, type KnowledgeJob, type Library } from './library.js';
 import { isExpired, audienceOf, vectorId, type Embedded, type SourceRecord, type Terms, type Version } from './types.js';
@@ -109,12 +110,18 @@ export class KnowledgeWork {
 
   async #read(scope: TenantScope, id: string, terms: Terms, by: ActorRef): Promise<Version> {
     const { library, fetcher } = this.parts;
-    const { limits } = library.parts;
+    const { limits, reader } = library.parts;
     if (terms.origin.kind !== 'url' || !fetcher) throw refusal('addresses_off', 'addresses are not read here');
+    if (reader.hasRoom?.(scope) === false) throw readerBusy();
     const { status, contentType, body } = await fetcher(scope, terms.origin.url, { maxBytes: limits.maxFetchBytes, timeoutMs: limits.fetchTimeoutMs });
     if (status !== 200) throw refusal('http_status', `the address answered ${status}`);
     const { format, charset } = formatOfType(contentType);
-    return library.lay(scope, id, { text: body, format, terms, by, ...(charset === undefined ? {} : { charset }) });
+    const lay = (): Promise<Version> => library.lay(scope, id, { text: body, format, terms, by, ...(charset === undefined ? {} : { charset }) });
+    // The page is here: who got no turn waits for one once more, before the address is asked again.
+    return lay().catch((error: unknown) => {
+      if (reasonOf(error) !== 'reader_busy') throw error;
+      return lay();
+    });
   }
 
   /**

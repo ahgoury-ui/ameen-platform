@@ -102,25 +102,41 @@ test('what was approved is put in force only over what was seen, and nothing of 
   assert.equal((await admin(at)).connectionApproved, true);
 });
 
-test('a publication that breaks off leaves no action a customer could use, and is completed by asking again', async (t) => {
+test('a publication cut off at any write leaves no action a customer could use before all of it is there, and is completed by asking again', async (t) => {
+  let ahead = 0;
+  const now = (): number => Date.now() + ahead;
+  const claims = (): JsonObject => ({ iat: Math.floor(now() / 1000), exp: Math.floor(now() / 1000) + 600 });
   const hook: { before: Before } = { before: () => undefined };
-  const { world, admin, approved } = await prepared(t, 'demo-admin', { server: { wrapStore: watched((call, args) => hook.before(call, args)) } });
+  const { world, admin, approved } = await prepared(t, 'demo-admin', { claims, server: { clock: { now }, wrapStore: watched((call, args) => hook.before(call, args)) } });
   const journey = journeys(world.systems).openapi;
-  // The process ends after the bindings and before the actions themselves.
-  let id = await approved();
-  hook.before = (_call, args) => {
-    if (JSON.stringify(args.slice(1)).includes('pack.overlay')) throw new Error('the process ended');
-  };
-  assert.ok((await status(admin(`/changes/${id}/apply`, {}))) >= 500);
-  hook.before = () => undefined;
-  assert.deepEqual((await admin('/bindings')).items.length, 2, 'the first parts are there');
-  assert.equal((await admin('/actions')).items.some(({ id: action }: any) => action === 'custom.move_delivery'), false);
-  await assert.rejects(talkAsCustomer(world.customer('cust-1'), journey, 'too-early'));
-  assert.deepEqual(world.changes(), []);
-  id = await approved();
-  assert.equal((await admin(`/changes/${id}/apply`, {})).change.status, 'applied');
-  await talkAsCustomer(world.customer('cust-1'), journey, 'after');
-  assert.equal(world.changes().length, 1);
+  const own = async (): Promise<number> => (await admin('/actions')).items.filter(({ id }: any) => String(id).startsWith('custom.')).length;
+  const done = new Set<number>();
+  let last = 500;
+  // Each attempt goes on where the one before ended, and is let through one write more: so every write is once the last.
+  for (let through = 0; last >= 500; through += 1) {
+    assert.ok(through < 80, 'it comes to an end');
+    ahead += 5_000;
+    const id = await approved();
+    let [count, applying] = [0, false];
+    hook.before = (call, args) => {
+      applying ||= call === 'events.append' && JSON.stringify(args[2]).includes('approval.applying');
+      // As if the process ended: that write and all after it fail, also those that would say that it failed.
+      if (applying && /^(kv\.(set|delete|increment)|documents\.(put|delete)|events\.append|jobs\.enqueue)$/.test(call) && (count += 1) > through + 1) throw new Error('the process ended');
+    };
+    last = await status(admin(`/changes/${id}/apply`, {}));
+    hook.before = () => undefined;
+    done.add([(await admin('/connectors')).items.length, (await admin('/policies')).active ? 1 : 0, (await admin('/bindings')).items.length].reduce((sum, one) => sum + one, 0));
+    await world.server.modules.mode.refresh();
+    if ((await own()) > 0) break;
+    const { sessionId } = await world.customer('cust-1')('/v1/disclosure', { locale: 'en' });
+    const reply = await world.customer('cust-1')('/v1/chat', { sessionId, locale: 'en', idempotencyKey: `cut-off-after-${through}`, input: { kind: 'text', text: 'move my delivery' } });
+    assert.doesNotMatch(JSON.stringify(reply), /custom\.|Which delivery|not available at the moment/, 'the assistant is as it was before');
+    assert.deepEqual(world.arrivals(), []);
+  }
+  for (const parts of [0, 1, 2, 3, 4]) assert.ok(done.has(parts), `cut off with ${parts} things in force: ${[...done].join()}`);
+  if (last >= 500) assert.ok([200, 409].includes(await status(approved().then((id) => admin(`/changes/${id}/apply`, {})))), 'or everything is in force already');
+  await talkAsCustomer(world.customer('cust-1'), journey, 'at-the-end');
+  assert.equal(world.arrivals().length, 1);
 });
 
 test('a real look needs the connection approved, is a read, is masked for who may not see people, and is on record', async (t) => {

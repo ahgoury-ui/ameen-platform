@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject } from '@ameen/kernel';
+import { evaluateRules, loadRuleSet } from '@ameen/policy';
 import { claimsHuman } from '../src/claims.js';
 import { choicesOf } from '../src/connect/compile.js';
 import { summaryOf } from '../src/connect/summary.js';
@@ -80,6 +81,20 @@ test('a rule somebody made stricter stays, and who approves is told', () => {
   const state = { ...EMPTY, policies: { version: '1', default: 'deny', rules: [rule] } };
   const one = compiled(draft, PACK, state);
   assert.deepEqual([one.rulesKept, one.wanted.policies], [['own-list-things'], state.policies]);
+});
+
+test('the rule for an action of its own never outweighs a stricter one, wherever that stands', () => {
+  const strict = [{ id: 'no-changes', when: { field: 'action.access', op: 'eq', value: 'write' }, effect: 'deny' }, { id: 'known-by-name', when: { field: 'action.id', op: 'starts_with', value: 'custom.' }, effect: 'step_up' }];
+  const move = operationOf({ name: 'moveThing', method: 'post', path: '/customers/{id}/things' });
+  const both = draftOf([LIST, move], { listThings: settled(LIST, PACK), moveThing: settled(move, PACK, (c) => (c.phrases = ['move my thing over'])) });
+  const decided = (rules: readonly object[], id: string): string => {
+    const one = compiled(both, PACK, { ...EMPTY, policies: { schema: 1, version: '1', rules } as never });
+    const definition = one.actions.find((action) => action.id === id)?.definition as object;
+    return evaluateRules(loadRuleSet(one.wanted.policies as never), { tenantId: 'demo-shop', action: { ...definition, version: '1' }, args: {}, customer: { id: 'c', authLevel: 'authenticated' }, at: new Date(0).toISOString(), channel: 'web' } as never, 0).effect;
+  };
+  const other = [{ id: 'other', when: { field: 'action.id', op: 'eq', value: 'x' }, effect: 'allow' }];
+  assert.deepEqual([decided(other, 'custom.list_things'), decided(other, 'custom.move_thing')], ['allow', 'confirm']);
+  assert.deepEqual([decided(strict, 'custom.list_things'), decided(strict, 'custom.move_thing')], ['step_up', 'deny']);
 });
 
 test('no name and no notice says that the assistant is a person, and both are shown beside what is always said', () => {

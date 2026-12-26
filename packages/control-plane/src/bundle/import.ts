@@ -9,7 +9,7 @@ import type { ChangeKind } from '@ameen/policy';
 import { actorOf, type ControlPlaneDeps } from '../deps.js';
 import { invalid } from '../input.js';
 import { digestText, only } from '../kinds.js';
-import { BundleRefused, asJson, openBundle, sealBundle, type Bundle, type BundleContent } from './format.js';
+import { BundleRefused, MAX_BUNDLE_CHARS, asJson, openBundle, sealBundle, type Bundle, type BundleContent } from './format.js';
 import { differences, same, type Part } from './part.js';
 import { checkParts, partsOf } from './parts.js';
 
@@ -181,6 +181,8 @@ export function createBundles(deps: ControlPlaneDeps): Bundles {
     parts, collect, putInForce,
     async export(scope: TenantScope, by: Principal) {
       const bundle = await sealBundle(deps, scope.tenantId, isoTimestamp(clock), await collect(scope));
+      // Nobody is given a file that could not be taken back.
+      if (canonicalJson(asJson(bundle)).length > MAX_BUNDLE_CHARS) throw new BundleRefused('too_large');
       await note(scope, by, 'config.bundle.exported', `bundle:${bundle.manifest.content}`, {});
       return bundle;
     },

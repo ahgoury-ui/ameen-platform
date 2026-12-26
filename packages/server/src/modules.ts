@@ -11,6 +11,7 @@ import {
   bindTenantContext, cryptoRegistry, currentTenant, isoTimestamp, platformScope,
   type Clock, type MacKey, type PlatformConfig, type PublicKeyRecord, type SecretRef, type SecretsPort, type SigningKey, type Tenant, type TenantScope, type TurnRequest,
 } from '@ameen/kernel';
+import { createKnowledge, type Knowledge } from '@ameen/knowledge';
 import { createModelGateway, loadGatewayConfig, offlineGatewayConfig, type Fetcher, type ModelGateway, type Secrets } from '@ameen/model-gateway';
 import { DEVELOPMENT_KEYS, createOverlays, createPackLoader, createPackRegistry, parseTrustedKeys, type HookModules, type LoadedPack, type Overlays, type PackRegistry } from '@ameen/packs';
 import { createPolicy, type Policy } from '@ameen/policy';
@@ -20,6 +21,7 @@ import { createControlPlane, type ControlPlane } from '@ameen/control-plane';
 import { createHostProof, createTxtResolver, type TxtResolver } from './host-proof.js';
 import { createIdentityReads, type IdentityReads } from './identity-reads.js';
 import { createGuardedKeySetFetcher } from './key-sets.js';
+import { createKnowledgeFetcher } from './knowledge-fetch.js';
 import { errorFields, type Log } from './log.js';
 import { RESERVED_TENANT, createPlatformLog, reservedScope } from './platform-log.js';
 import { createPlatformMode, type PlatformMode } from './platform-mode.js';
@@ -70,6 +72,7 @@ export interface Modules {
   readonly overlays: Overlays;
   readonly gateway: ActionGateway;
   readonly models: ModelGateway;
+  readonly knowledge: Knowledge;
   readonly runtime: AgentRuntime;
   readonly mode: PlatformMode;
   readonly web: WebSettingsStore;
@@ -156,12 +159,12 @@ export async function customerName(_scope: TenantScope, { customer, principal }:
   return typeof name === 'string' && name.trim() !== '' && name.length <= 200 ? name.trim() : undefined;
 }
 
-function runtimeOf(input: ModulesInput, parts: Pick<Modules, 'store' | 'trust' | 'registry' | 'gateway' | 'models' | 'mode' | 'web'>): AgentRuntime {
+function runtimeOf(input: ModulesInput, parts: Pick<Modules, 'store' | 'trust' | 'registry' | 'gateway' | 'models' | 'knowledge' | 'mode' | 'web'>): AgentRuntime {
   const { config, clock, settings, nodeId } = input;
   const { turnTimeoutMs, modelTimeoutMs, maxToolSteps } = config.limits;
-  const { store, trust, registry, gateway, models, mode, web } = parts;
+  const { store, trust, registry, gateway, models, knowledge, mode, web } = parts;
   return createAgentRuntime({
-    storage: store.storage, ledger: trust.ledger, packs: registry, actions: gateway, model: models.model, consent: trust.consent, clock, nodeId,
+    storage: store.storage, ledger: trust.ledger, packs: registry, actions: gateway, model: models.model, knowledge, consent: trust.consent, clock, nodeId,
     platformMode: () => mode.current(), timeZone: (tenant: Tenant) => web.timeZone(tenant), customerName, requiredConsent: settings.requiredConsent,
     // A turn always runs in its tenant's flow here: the way in and the worker enter it first.
     limits: { turnTimeoutMs, modelTimeoutMs, maxToolSteps, leaseMs: Math.max(DEFAULT_LIMITS.leaseMs, 2 * turnTimeoutMs) },
@@ -225,13 +228,14 @@ export async function createModules(input: ModulesInput): Promise<Modules> {
     for (const kind of gateway.changeKinds) policy.approvals.register(kind);
     input.onStage('models');
     const models = await modelsOf(input, { store, trust, identity, secrets });
+    const knowledge = createKnowledge({ storage, model: models.model, ledger: trust.ledger, clock, crypto: cryptoRegistry, fetcher: createKnowledgeFetcher(outbound), limits: settings.knowledge.limits, nearness: settings.knowledge.nearness });
     const mode = createPlatformMode({ storage, ledger: trust.ledger, clock, log });
     const web = createWebSettings({ storage, ledger: trust.ledger, identity, clock, limits: config.limits });
-    const runtime = runtimeOf(input, { store, trust, registry, gateway, models, mode, web });
-    const controlPlane = createControlPlane({ storage, platform, trust, signer, identity, policy, packs, registry, overlays, gateway, models, runtime, web, mode, credentials: secrets, sandbox: createSandbox({ packs, clock, defaultTimeoutMs, secretSchemes: config.secrets.schemes }), reservedScope, clock, crypto: cryptoRegistry, ...(config.region === undefined ? {} : { region: config.region }) });
+    const runtime = runtimeOf(input, { store, trust, registry, gateway, models, knowledge, mode, web });
+    const controlPlane = createControlPlane({ storage, platform, trust, signer, identity, policy, packs, registry, overlays, gateway, models, knowledge, runtime, web, mode, credentials: secrets, sandbox: createSandbox({ packs, clock, defaultTimeoutMs, secretSchemes: config.secrets.schemes }), reservedScope, clock, crypto: cryptoRegistry, ...(config.region === undefined ? {} : { region: config.region }) });
     for (const kind of [...identity.changes.kinds, ...controlPlane.kinds]) policy.approvals.register(kind);
     const refusals = refusalsOf(trust, clock);
-    return Object.freeze({ config, settings, clock, store, secrets, outbound, trust, signerKeys: await signer.publicKeys(), identity, identityReads: createIdentityReads(identity), policy, packs, registry, overlays, gateway, models, runtime, mode, web, controlPlane, refusals, failures });
+    return Object.freeze({ config, settings, clock, store, secrets, outbound, trust, signerKeys: await signer.publicKeys(), identity, identityReads: createIdentityReads(identity), policy, packs, registry, overlays, gateway, models, knowledge, runtime, mode, web, controlPlane, refusals, failures });
   } catch (error) {
     await store.platform.close(platformScope()).catch(() => undefined);
     throw error;

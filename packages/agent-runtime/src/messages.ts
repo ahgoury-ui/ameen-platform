@@ -9,6 +9,7 @@ const TEXTS = {
   welcome: { en: 'You are welcome. Is there anything else?', ar: 'على الرحب والسعة. هل من شيء آخر؟' },
   topics: { en: 'I can help with: {list}.', ar: 'يمكنني المساعدة في: {list}.' },
   notUnderstood: { en: 'I could not tell what you need.', ar: 'لم أتمكن من معرفة ما تحتاجه.' },
+  noSupport: { en: 'I found no answer to this in the information I have. A member of staff can help you.', ar: 'لم أجد إجابة عن هذا في المعلومات المتوفرة لدي. يمكن لأحد الموظفين مساعدتك.' },
   whichOne: { en: 'Which of these do you mean?', ar: 'أي من هذه تقصد؟' },
   found: { en: 'Here is what I found.', ar: 'هذا ما وجدته.' },
   cancelled: { en: 'Cancelled. Nothing was done.', ar: 'تم الإلغاء. لم يُنفَّذ شيء.' },

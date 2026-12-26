@@ -30,5 +30,5 @@ export interface ApprovedAnswer {
 /** Tenant knowledge for grounding answers. Ingestion is the knowledge module's own interface. */
 export interface KnowledgePort {
   retrieve(scope: TenantScope, query: RetrievalQuery): Promise<readonly RetrievedPassage[]>;
-  approvedAnswer(scope: TenantScope, question: { readonly text: string; readonly locale: Locale }): Promise<ApprovedAnswer | undefined>;
+  approvedAnswer(scope: TenantScope, question: Omit<RetrievalQuery, 'topK'>): Promise<ApprovedAnswer | undefined>;
 }

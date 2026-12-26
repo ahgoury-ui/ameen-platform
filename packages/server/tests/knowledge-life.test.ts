@@ -1,0 +1,181 @@
+/** A source over time: what is used when, on every node, and what is left when something fails. */
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { canonicalJson } from '@ameen/kernel';
+import { MemoryStore } from '@ameen/store';
+import { kit, T, CHECKER, MAKER, fileTerms, reasonIs, urlTerms, type Kit } from './knowledge-kit.js';
+import { everyStore } from './knowledge-stores.js';
+
+const SHOP = T('demo-shop');
+const URL_ = 'https://help.demo-shop.example/fees';
+const page = (text: string): { body: string } => ({ body: `<html><title>Fees</title><body><h1>Fees</h1><p>${text}</p></body></html>` });
+const use = async (k: Kit, id: string): Promise<void> => k.knowledge.library.use(SHOP, await k.knowledge.library.proposal(SHOP, id), CHECKER);
+const recordOf = async (k: Kit, id: string) => (await k.knowledge.library.parts.shelf.need(SHOP, id)).record;
+const HOUR = 3_600_000;
+
+everyStore('nothing is used before a second person approved exactly what is used', async (storage) => {
+  const k = kit({}, { storage });
+  const { library } = k.knowledge;
+  await library.add(SHOP, { id: 'fees', terms: fileTerms(), content: 'A copy costs five.', replace: false, by: MAKER });
+  assert.deepEqual(await k.texts(SHOP, 'what does a copy cost'), []);
+  const approved = await library.proposal(SHOP, 'fees');
+  await library.add(SHOP, { id: 'fees', terms: fileTerms(), content: 'A copy costs fifty.', replace: true, by: MAKER });
+  await assert.rejects(library.use(SHOP, approved, CHECKER), reasonIs('changed'));
+  await use(k, 'fees');
+  await assert.rejects(library.use(SHOP, approved, CHECKER), reasonIs('changed'));
+  // Terms are part of what is approved: nobody can widen them on the way.
+  await library.add(SHOP, { id: 'fees', terms: fileTerms({ labels: ['staff'] }), content: 'A copy costs six.', replace: true, by: MAKER });
+  const labelled = await library.proposal(SHOP, 'fees');
+  await assert.rejects(library.use(SHOP, { ...labelled, terms: { ...labelled.terms, labels: [] } }, CHECKER), reasonIs('changed'));
+  assert.deepEqual(await k.texts(SHOP, 'what does a copy cost'), ['A copy costs fifty.'], 'the version in use stays until then');
+});
+
+everyStore('a source that is replaced, withdrawn or run out is out of the answers at once, on another node too', async (storage) => {
+  const [one, other] = [kit({}, { storage }), kit({}, { storage })];
+  const ask = (k: Kit) => k.texts(SHOP, 'what does a copy cost');
+  await one.source(SHOP, 'fees', 'A copy costs five.');
+  assert.deepEqual([await ask(one), await ask(other)], [['A copy costs five.'], ['A copy costs five.']]);
+  const answers = { locale: 'en', questions: ['What does a copy cost?'], text: 'Five.', labels: [], expiresAt: null, sources: ['fees'] };
+  await one.knowledge.answers.use(SHOP, await one.knowledge.answers.proposal(SHOP, 'copy', answers), CHECKER);
+  const approved = async (k: Kit) => (await k.knowledge.approvedAnswer(SHOP, { text: 'what does a copy cost', locale: 'en', accessLabels: [] }))?.text;
+  assert.deepEqual([await approved(one), await approved(other)], ['Five.', 'Five.']);
+  await one.source(SHOP, 'fees', 'A copy costs six.', { expiresAt: '2027-01-11' });
+  assert.deepEqual([await ask(one), await ask(other)], [['A copy costs six.'], ['A copy costs six.']]);
+  assert.deepEqual([await approved(one), await approved(other)], [undefined, undefined], 'an answer written from the version before is not given');
+  assert.deepEqual([...(await other.knowledge.answers.states(SHOP))], [['copy', 'source_gone']]);
+  other.clock.advance(24 * HOUR);
+  assert.deepEqual(await ask(other), [], 'run out');
+  await one.knowledge.library.withdraw(SHOP, 'fees', { by: MAKER, reason: 'wrong' });
+  assert.deepEqual(await ask(one), []);
+  // Nothing of it is left in the store, apart from the record that it was withdrawn.
+  assert.deepEqual((await storage.blobs.list(SHOP, { prefix: 'knowledge/' })).items, []);
+  for (const collection of (await storage.holdings.list(SHOP, 'vectors')).items) assert.deepEqual(await storage.vectors.query(SHOP, collection, { vector: new Array(64).fill(1), topK: 10 }), []);
+  assert.ok(!canonicalJson((await storage.documents.query(SHOP, 'knowledge.sources')).items as never).includes('costs'));
+});
+
+test('an address is read by the worker, and its text waits for a person', async () => {
+  const k = kit();
+  k.pages.set(URL_, page('A copy costs five.'));
+  await k.knowledge.library.add(SHOP, { id: 'fees', terms: urlTerms(URL_), replace: false, by: MAKER });
+  assert.deepEqual(k.asked, [], 'not while somebody waits');
+  await k.run(SHOP);
+  assert.deepEqual([k.asked, await k.texts(SHOP, 'copy cost')], [[URL_], []]);
+  await use(k, 'fees');
+  const [found] = await k.knowledge.retrieve(SHOP, { text: 'copy cost', locale: 'en', topK: 1, accessLabels: [] });
+  assert.deepEqual([found?.text, found?.citation.uri, found?.citation.retrievedAt], ['A copy costs five.', URL_, '2027-01-10T08:00:00.000Z']);
+});
+
+test('a refresh: unchanged text is fresh again, changed text waits, and a failure leaves the last good text with its age', async () => {
+  const k = kit();
+  k.pages.set(URL_, page('A copy costs five.'));
+  await k.knowledge.library.add(SHOP, { id: 'fees', terms: urlTerms(URL_, { refreshHours: 24 }), replace: false, by: MAKER });
+  await k.run(SHOP);
+  await use(k, 'fees');
+  await k.run(SHOP);
+  const round = async (hours: number): Promise<number> => (k.clock.advance(hours * HOUR), await k.knowledge.tend(SHOP), k.run(SHOP));
+  assert.equal(await round(23), 0, 'not due');
+  assert.equal(await round(1), 1);
+  assert.deepEqual([(await recordOf(k, 'fees')).active?.checkedAt, (await recordOf(k, 'fees')).attempt?.outcome], ['2027-01-11T08:00:00.000Z', 'unchanged']);
+  for (const [answer, reason] of [[new Error('cut off'), 'unknown'], [{ status: 500, body: '' }, 'http_status'], [{ status: 302, body: '' }, 'http_status'], [{ type: 'application/pdf', body: '%PDF' }, 'type_refused'], [{ body: '<nav>only a menu</nav>' }, 'no_text']] as const) {
+    k.pages.set(URL_, answer);
+    assert.equal(await round(24), 1);
+    const { attempt, active } = await recordOf(k, 'fees');
+    assert.deepEqual([attempt?.outcome, attempt?.reason, active?.checkedAt], ['failed', reason, '2027-01-11T08:00:00.000Z']);
+    assert.deepEqual(await k.texts(SHOP, 'copy cost'), ['A copy costs five.']);
+  }
+  assert.equal(await round(0.5), 0, 'a failure is not tried again at once');
+  k.pages.set(URL_, page('A copy costs six.'));
+  assert.equal(await round(0.5), 1);
+  assert.deepEqual(await k.texts(SHOP, 'copy cost'), ['A copy costs five.'], 'changed text is not used by itself');
+  assert.equal((await recordOf(k, 'fees')).waiting?.passages, 1);
+  await use(k, 'fees');
+  assert.deepEqual(await k.texts(SHOP, 'copy cost'), ['A copy costs six.']);
+});
+
+test('changed text is used at once only where that was approved, and never when little is left of the page', async () => {
+  const k = kit();
+  const long = 'The desk is open every day. The door is on the left. Bring your card.';
+  k.pages.set(URL_, page(long));
+  await k.knowledge.library.add(SHOP, { id: 'desk', terms: urlTerms(URL_, { refreshHours: 1, onChange: 'use' }), replace: false, by: MAKER });
+  await k.run(SHOP);
+  assert.deepEqual(await k.texts(SHOP, 'where is the door'), [], 'the first text waits in any case');
+  await use(k, 'desk');
+  k.pages.set(URL_, page(long.replace('left', 'right')));
+  k.clock.advance(HOUR);
+  await k.knowledge.tend(SHOP);
+  await k.run(SHOP);
+  assert.match((await k.texts(SHOP, 'where is the door'))[0] ?? '', /on the right/);
+  assert.equal((await recordOf(k, 'desk')).embedded?.version, (await recordOf(k, 'desk')).active?.id);
+  k.pages.set(URL_, page('We are closed.'));
+  k.clock.advance(HOUR);
+  await k.knowledge.tend(SHOP);
+  await k.run(SHOP);
+  assert.match((await k.texts(SHOP, 'where is the door'))[0] ?? '', /on the right/);
+  assert.ok(((await recordOf(k, 'desk')).waiting?.characters ?? 0) < 60, 'the short page is what waits');
+});
+
+test('a source withdrawn while its address is read or its vectors are made stays withdrawn, and leaves nothing behind', async () => {
+  const k: Kit = kit({ fetcher: async () => {
+    await k.knowledge.library.withdraw(SHOP, 'fees', { by: MAKER, reason: 'no' });
+    return { status: 200, contentType: 'text/html', body: new TextEncoder().encode('<p>late</p>') };
+  } });
+  await k.knowledge.library.add(SHOP, { id: 'fees', terms: urlTerms(URL_), replace: false, by: MAKER });
+  await k.run(SHOP);
+  assert.deepEqual([(await recordOf(k, 'fees')).state, (await recordOf(k, 'fees')).waiting], ['withdrawn', null]);
+  k.clock.advance(2 * HOUR);
+  await k.knowledge.tend(SHOP);
+  // Its text was laid down before the source was looked at again. An hour later it is swept away.
+  assert.deepEqual((await k.storage.blobs.list(SHOP, { prefix: 'knowledge/' })).items, []);
+});
+
+test('no half-made set of vectors is searched', async () => {
+  const { storage } = new MemoryStore();
+  let [calls, broken] = [0, true];
+  const vectors = {
+    query: storage.vectors.query, delete: storage.vectors.delete,
+    upsert: async (...given: Parameters<typeof storage.vectors.upsert>) => {
+      calls += 1;
+      if (broken && calls === 2) throw new Error('the store went away');
+      return storage.vectors.upsert(...given);
+    },
+  };
+  const k = kit({ nearness: { 'test-model': { none: 0.1, full: 0.4 } } }, { storage: { ...storage, vectors } });
+  const text = Array.from({ length: 80 }, (_, index) => `# Part ${index}\n\nThe vehicle number ${index} is blue.`).join('\n\n');
+  await k.knowledge.library.add(SHOP, { id: 'cars', terms: fileTerms(), content: text, replace: false, by: MAKER });
+  await use(k, 'cars');
+  await k.run(SHOP);
+  assert.equal(calls, 2);
+  assert.deepEqual(await k.texts(SHOP, 'car'), [], 'the first part of the vectors is there and is not used');
+  broken = false;
+  k.clock.advance(HOUR + 1);
+  await k.knowledge.tend(SHOP);
+  await k.run(SHOP);
+  assert.equal((await k.texts(SHOP, 'car')).length, 5);
+});
+
+test('quotas are per tenant, and what is not a source is refused', async () => {
+  const k = kit({ limits: { maxSources: 2, maxTenantCharacters: 180, maxAudiences: 2 } });
+  const add = (id: string, content: string, labels: string[] = [], scope = SHOP) => k.knowledge.library.add(scope, { id, terms: fileTerms({ labels }), content, replace: false, by: MAKER });
+  await add('a', 'x '.repeat(40));
+  await assert.rejects(add('b', 'y '.repeat(40)), reasonIs('quota_characters'));
+  await add('b', 'short', ['one']);
+  await assert.rejects(add('c', 'z'), reasonIs('quota_sources'));
+  await add('c', 'y '.repeat(40), [], T('demo-hotel'));
+  await k.knowledge.library.withdraw(SHOP, 'a', { by: MAKER, reason: 'room' });
+  await add('c', 'z');
+  await assert.rejects(add('b', 'again'), reasonIs('exists'));
+  await assert.rejects(k.knowledge.library.add(SHOP, { id: 'nope', terms: fileTerms(), content: 'x', replace: true, by: MAKER }), reasonIs('unknown_source'));
+  for (const url of ['http://a.example/', 'https://u:p@a.example/', 'ftp://a.example/', 'file:///etc/passwd', 'javascript:alert(1)', 'https://']) await assert.rejects(k.knowledge.library.add(SHOP, { id: 'u', terms: urlTerms(url), replace: false, by: MAKER }), reasonIs('address_refused'), url);
+  for (const bad of [fileTerms({ labels: ['public'] }), fileTerms({ labels: ['A|b'] }), fileTerms({ name: 'x.pdf' }), fileTerms({ title: '\u200b' }), fileTerms({ locale: 'English' }), fileTerms({ expiresAt: 'soon' }), fileTerms({ expiresAt: '2020-01-01' }), { ...fileTerms(), more: 1 }]) await assert.rejects(k.knowledge.library.add(SHOP, { id: 'd', terms: bad, content: 'x', replace: false, by: MAKER }));
+});
+
+test('what is recorded names sources and versions, and never their text or address', async () => {
+  const k = kit();
+  k.pages.set(URL_, page('A copy costs five.'));
+  await k.knowledge.library.add(SHOP, { id: 'fees', terms: urlTerms(URL_), replace: false, by: MAKER });
+  await k.run(SHOP);
+  await use(k, 'fees');
+  await k.knowledge.library.withdraw(SHOP, 'fees', { by: CHECKER, reason: 'Mr Smith asked' });
+  assert.deepEqual(k.entries.map(({ entry }) => entry.type), ['knowledge.source.added', 'knowledge.source.fetched', 'knowledge.source.used', 'knowledge.source.withdrawn']);
+  assert.ok(!/five|example|Smith/.test(JSON.stringify(k.entries)));
+});

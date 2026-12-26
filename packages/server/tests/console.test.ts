@@ -75,6 +75,7 @@ test('the caretaker looks after every tenant in service, and one in trouble does
     },
     gateway: { unfinished: { list: async (_scope: unknown, { cursor }: { cursor?: string }) => (cursor === undefined ? { items: [{}, {}], cursor: 'x' } : { items: [{}] }) } },
     tidy: async () => (tidied += 1),
+    tendKnowledge: async () => Promise.reject(new Error('a source is broken')),
     tidyTenant: async (scope: TenantScope) => (kept.push(tenantIdOf(scope)), 0),
     log: (_level: string, event: string, fields: unknown) => void events.push([event, fields]),
   } as unknown as CaretakerOptions;

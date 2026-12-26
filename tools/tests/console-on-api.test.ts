@@ -28,7 +28,7 @@ const apiOf = (world: AdminWorld, where: string, who: string): Api =>
 /** Something of the right kind in every field. */
 function filled(action: Action): Record<string, string> {
   const starts = startsOf(action.fields ?? [], {});
-  return Object.fromEntries((action.fields ?? []).map(({ name, kind, choices }) => [name, kind === 'choice' ? (choices?.[0] ?? '') : kind === 'number' ? '1' : kind === 'flag' ? 'true' : kind === 'json' || kind === 'file' ? '{}' : starts[name] || 'something']));
+  return Object.fromEntries((action.fields ?? []).map(({ name, kind, choices }) => [name, kind === 'choice' ? (choices?.[0] ?? '') : kind === 'number' ? '1' : kind === 'flag' ? 'true' : kind === 'document' ? '{"name":"a.md","content":"x"}' : kind === 'json' || kind === 'file' ? '{}' : starts[name] || 'something']));
 }
 
 test('the console and the table of endpoints say the same', async (t) => {

@@ -12,6 +12,7 @@
     { "path": "../agent-runtime" },
     { "path": "../identity" },
     { "path": "../kernel" },
+    { "path": "../knowledge" },
     { "path": "../model-gateway" },
     { "path": "../packs" },
     { "path": "../policy" },

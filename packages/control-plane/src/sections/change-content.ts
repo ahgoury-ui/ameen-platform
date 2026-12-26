@@ -14,6 +14,7 @@ import { movesOf, type Move } from '../connect/routing.js';
 import type { Connecting } from '../connect/service.js';
 import type { ControlPlaneDeps } from '../deps.js';
 import { CONSENT_KIND, MODELS_KIND, RETENTION_KIND } from '../kinds.js';
+import { ANSWER_KIND, SOURCE_KIND, answerContent, sourceContent } from '../knowledge/kinds.js';
 import type { PlatformKinds } from '../platform/kinds.js';
 import type { Call } from '../route.js';
 import { identityContent } from './identity-content.js';
@@ -71,6 +72,8 @@ function readersOf(deps: ControlPlaneDeps, { bundles, platformKinds, connecting 
     [CONSENT_KIND]: config(async ({ scope }, payload) => ({ current: (await trust.consent.activeVersion(scope, text(payload, 'purpose'))) ?? null, wanted: (await trust.consent.getVersion(scope, text(payload, 'purpose'), text(payload, 'version'))) ?? null })),
     [RETENTION_KIND]: config(async ({ scope }, payload) => ({ current: (await trust.retention.getSchedule(scope))?.rules ?? null, wanted: payload['rules'] ?? null })),
     [MODELS_KIND]: { reads: ['config.read', 'usage.read'], look: async ({ scope }, payload) => ({ current: (await models.settings.get(scope)).own ?? null, wanted: payload['settings'] ?? null }) },
+    [SOURCE_KIND]: config(({ scope }, payload) => sourceContent(deps, scope, payload)),
+    [ANSWER_KIND]: config(({ scope }, payload) => answerContent(deps, scope, payload)),
     // The request holds digests only; each part is shown to whoever may read it.
     [IMPORT_KIND]: config(async (call, payload) => ({ parts: await comparedFor(bundles, call, text(payload, 'bundle')) })),
     [CONNECT_KIND]: config(async (call, payload) => ((parts) => (parts ? { parts } : undefined))(await connecting.publishing.content(call, payload))),

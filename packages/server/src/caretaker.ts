@@ -17,6 +17,8 @@ export interface CaretakerOptions {
   readonly tidy: () => Promise<number>;
   /** The same for one tenant. */
   readonly tidyTenant: (scope: TenantScope) => Promise<number>;
+  /** Has the addresses of a tenant's sources read again when they are due. */
+  readonly tendKnowledge: (scope: TenantScope) => Promise<void>;
   readonly log: Log;
   /** Time between two rounds. Default 5 minutes. */
   readonly everyMs?: number;
@@ -62,6 +64,8 @@ export function createCaretaker(options: CaretakerOptions): Caretaker {
     // The job has a key of its interval, so asking again queues nothing twice.
     if (await trust.retention.getSchedule(scope)) await trust.retention.schedulePurge(scope);
     await options.tidyTenant(scope);
+    // Trouble with its sources does not keep the rest of a tenant from being looked at.
+    await options.tendKnowledge(scope).catch((error: unknown) => log('error', 'knowledge.tend.failed', { tenant: scope.tenantId, ...errorFields(error) }));
     const late = (await trust.requests.sweepOverdue(scope)).length;
     const unfinished = await countUnfinished(options, scope);
     if (unfinished > 0) log('warn', 'actions.unfinished', { tenant: scope.tenantId, count: unfinished });

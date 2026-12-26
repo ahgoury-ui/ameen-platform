@@ -5,8 +5,8 @@ import { tenantScope, tryCurrentTenantContext, type JsonObject } from '@ameen/ke
 import { adminWorld, watched, type AdminWorld, type Before } from './admin-helpers.js';
 import { SETTINGS, SHOP, furnish, reply } from './admin-tenant.js';
 
-const PARTS = 13;
-const WRITES = /^(kv\.(set|delete)|documents\.(put|delete)|events\.append|directory\.(bind|unbind)|jobs\.enqueue)$/;
+const PARTS = 14;
+const WRITES = /^(kv\.(set|delete)|documents\.(put|delete)|events\.append|blobs\.(put|delete)|vectors\.(upsert|delete)|directory\.(bind|unbind)|jobs\.enqueue)$/;
 const scope = tenantScope(SHOP);
 
 interface Two {

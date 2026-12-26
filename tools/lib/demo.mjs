@@ -42,9 +42,9 @@ export function createDemoSignIn() {
   const key = createDemoKey('demo-sign-in');
   return Object.freeze({
     /** @param {string} tenant */
-    issuer: (tenant) => ({ issuer: issuerOf(tenant), audiences: [AUDIENCE], algorithms: ['EdDSA'], jwks: key.jwks, subjectKind: 'customer' }),
+    issuer: (tenant) => ({ issuer: issuerOf(tenant), audiences: [AUDIENCE], algorithms: ['EdDSA'], jwks: key.jwks, subjectKind: 'customer', labelClaim: 'groups', labelMap: { members: 'members' } }),
     /**
-     * A token of an hour for one customer.
+     * A token of an hour for one customer. With the claim `groups: ['members']` documents for members are theirs to read.
      * @param {string} tenant
      * @param {string} customer
      * @param {Record<string, unknown>} [claims]

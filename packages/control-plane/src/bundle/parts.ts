@@ -12,6 +12,7 @@ import { allOf, type ControlPlaneDeps } from '../deps.js';
 import { invalid } from '../input.js';
 import { checkRetention } from '../kinds.js';
 import { asJson } from './format.js';
+import { knowledgePart } from '../knowledge/part.js';
 import { carryOut, differences, listOf, same, type Acting, type Part, type PartOf } from './part.js';
 
 const byText = (key: (item: JsonObject) => string) => (a: JsonObject, b: JsonObject): number => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0);
@@ -232,7 +233,7 @@ const roles: PartOf = ({ identity }) => {
 const PARTS: readonly PartOf[] = [
   hosts, issuers,
   registryPart('connectors', ({ gateway }) => gateway.connectors, false), registryPart('bindings', ({ gateway }) => gateway.bindings, true),
-  overlays, policies, consent, retention, models, channel, agents, exchanges, roles,
+  overlays, policies, consent, retention, models, channel, knowledgePart, agents, exchanges, roles,
 ];
 
 export const partsOf = (deps: ControlPlaneDeps): readonly Part[] => PARTS.map((part) => part(deps));
@@ -243,7 +244,7 @@ export function checkParts(parts: readonly Part[], content: Readonly<Record<stri
   if (Object.keys(content).sort().join() !== names.join()) throw invalid('the bundle does not have the parts of this format');
   for (const { name } of parts) {
     const value = content[name];
-    const list = !['policies', 'retention', 'models', 'channel'].includes(name);
+    const list = !['policies', 'retention', 'models', 'channel', 'knowledge'].includes(name);
     if (list ? !Array.isArray(value) || value.length > 5000 : name === 'policies' && value === null ? false : typeof value !== 'object' || value === null || Array.isArray(value)) throw invalid(`the part ${name} of the bundle is not usable`);
     if (list && name !== 'hosts' && listOf(value as JsonValue).some((item) => typeof item !== 'object' || item === null || Array.isArray(item))) throw invalid(`the part ${name} of the bundle is not usable`);
   }

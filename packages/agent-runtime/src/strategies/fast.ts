@@ -4,7 +4,7 @@
  * other strategy may run: it then asks which request is meant, or says that it cannot tell.
  */
 import { carryOut, basePart, type Intent } from '../act.js';
-import { fromKnowledge } from '../knowledge.js';
+import { asksAboutOwn, fromKnowledge } from '../knowledge.js';
 import { say } from '../messages.js';
 import { uiOfChoices } from '../render.js';
 import { firstRead } from '../router.js';
@@ -26,7 +26,8 @@ export function unplaced(ctx: TurnContext, intent: Intent): Part {
     return basePart(intent, { outcome: 'asked', status: 'needs_input', text: ui.fallbackText, ui: [ui] });
   }
   const topics = ctx.view.agents.map((agent) => localized(agent.title, ctx.locale)).filter((title) => title !== '').slice(0, 12).join(', ');
-  return basePart(intent, { outcome: 'none', status: 'answered', text: `${say('notUnderstood', ctx.locale)} ${say('topics', ctx.locale, { list: topics })}` });
+  // Where the tenant has documents they were asked, and hold nothing about this for this caller. That is said, and that a person can help.
+  return basePart(intent, { outcome: 'none', status: 'answered', text: `${say(ctx.options.knowledge ? 'noSupport' : 'notUnderstood', ctx.locale)} ${say('topics', ctx.locale, { list: topics })}` });
 }
 
 /** A request that no pattern placed within its agent goes to the agent's first action when that is a read, as the previous platform did. */
@@ -36,6 +37,16 @@ export function byDefault(ctx: TurnContext, intent: Intent): Intent | Part {
   const { unsure: _settled, ...route } = intent.route;
   const subAgent = ctx.view.home(first.id)?.subAgent;
   return { ...intent, route: { ...route, action: first, ...(subAgent ? { subAgent } : {}) } };
+}
+
+/**
+ * A request that belongs to an agent, whose action nothing placed: what the documents say about it
+ * goes before a guess at an action. Not where somebody asks about what is theirs: that only a tool can answer.
+ */
+export async function documentsFirst(ctx: TurnContext, intent: Intent): Promise<Intent | Part> {
+  if (intent.route.ask) return unplaced(ctx, intent);
+  if (!intent.route.agent) return (await fromKnowledge(ctx, intent)) ?? unplaced(ctx, intent);
+  return (asksAboutOwn(intent.text) ? undefined : await fromKnowledge(ctx, intent)) ?? byDefault(ctx, intent);
 }
 
 export const fast: Strategy = {
@@ -54,7 +65,7 @@ export const fast: Strategy = {
       return [basePart(whole, { outcome: 'answered', status: 'answered', text: approved.text, ui: approved.ui, citations: [approved.citation] })];
     }
     const items: (Intent | Part)[] = [];
-    for (const intent of plan.intents) items.push(settled(intent) ? intent : intent.route.agent ? byDefault(ctx, intent) : ((await fromKnowledge(ctx, intent)) ?? unplaced(ctx, intent)));
+    for (const intent of plan.intents) items.push(settled(intent) ? intent : await documentsFirst(ctx, intent));
     return carryOut(ctx, items, 'L0');
   },
 };

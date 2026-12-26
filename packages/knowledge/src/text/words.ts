@@ -62,3 +62,7 @@ export const isEmptyWord = (folded: string): boolean => EMPTY.has(folded);
 export function termsOf(text: string): string[] {
   return foldedWords(text).filter((word) => !EMPTY.has(word)).map(stemOf);
 }
+
+/** What a question asks for goes with `how` and is in no answer: "how long" is answered by "two years". */
+const MEASURE = /(?<![\p{L}\p{N}])(how)\s+(?:long|often|far|old|big|large|soon|late|early)(?![\p{L}\p{N}])/giu;
+export const termsOfQuestion = (text: string): string[] => termsOf(text.replace(MEASURE, '$1'));

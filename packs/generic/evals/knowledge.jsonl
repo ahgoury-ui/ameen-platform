@@ -1,0 +1,31 @@
+{"id": "delivery-cost", "query": "What does delivery in the city cost?", "locale": "en", "finds": {"source": "delivery", "contains": "20 AED"}, "tags": ["document-words"]}
+{"id": "delivery-free", "query": "From what amount is delivery free?", "locale": "en", "finds": {"source": "delivery", "contains": "150 AED"}, "tags": ["document-words"]}
+{"id": "delivery-shelf", "query": "On which days do you bring big furniture?", "locale": "en", "finds": {"source": "delivery", "contains": "Tuesdays"}, "tags": ["own-words"]}
+{"id": "delivery-away", "query": "What happens to the parcel when I am out?", "locale": "en", "finds": {"source": "delivery", "contains": "neighbour"}, "tags": ["own-words"]}
+{"id": "guarantee-long", "query": "How long is the guarantee?", "locale": "en", "finds": {"source": "guarantee", "contains": "two years"}, "tags": ["document-words"]}
+{"id": "guarantee-battery", "query": "How long is the guarantee for batteries?", "locale": "en", "finds": {"source": "guarantee", "contains": "six months"}, "tags": ["document-words"]}
+{"id": "guarantee-wet", "query": "My device got wet, is that covered by the warranty?", "locale": "en", "finds": {"source": "guarantee", "contains": "not covered"}, "tags": ["own-words"]}
+{"id": "repair-time", "query": "How many days does it take to fix something?", "locale": "en", "finds": {"source": "guarantee", "contains": "ten working days"}, "tags": ["own-words"]}
+{"id": "gift-valid", "query": "How long are gift cards valid?", "locale": "en", "finds": {"source": "gift-cards", "contains": "three years"}, "tags": ["document-words"]}
+{"id": "gift-cash", "query": "Can I get cash for a gift card?", "locale": "en", "finds": {"source": "gift-cards", "contains": "not exchanged"}, "tags": ["document-words"]}
+{"id": "gift-sizes", "query": "Which vouchers can I buy as a present?", "locale": "en", "finds": {"source": "gift-cards", "contains": "250"}, "tags": ["own-words"]}
+{"id": "class-price", "query": "What does the woodwork class cost?", "locale": "en", "finds": {"source": "workshops", "contains": "90 AED"}, "tags": ["document-words"]}
+{"id": "class-refund", "query": "Do I get my money back if I cancel the class?", "locale": "en", "finds": {"source": "workshops", "contains": "two days before"}, "tags": ["document-words"]}
+{"id": "class-size", "query": "How many participants are there in a course?", "locale": "en", "finds": {"source": "workshops", "contains": "eight people"}, "tags": ["own-words"]}
+{"id": "club-join", "query": "Is joining the customer club free?", "locale": "en", "finds": {"source": "club", "contains": "free"}, "tags": ["document-words"]}
+{"id": "club-worth", "query": "How much are 100 points worth?", "locale": "en", "finds": {"source": "club", "contains": "5 AED"}, "tags": ["document-words"]}
+{"id": "club-expire", "query": "Do loyalty points expire?", "locale": "en", "finds": {"source": "club", "contains": "24 months"}, "tags": ["own-words"]}
+{"id": "ar-delivery-cost", "query": "كم تكلفة التوصيل داخل المدينة؟", "locale": "ar", "finds": {"source": "delivery-ar", "contains": "20"}, "tags": ["document-words"]}
+{"id": "ar-delivery-days", "query": "كم يوم يحتاج التوصيل؟", "locale": "ar", "finds": {"source": "delivery-ar", "contains": "يومي عمل"}, "tags": ["own-words"]}
+{"id": "ar-guarantee", "query": "ما مدة ضمان البطاريات؟", "locale": "ar", "finds": {"source": "guarantee-ar", "contains": "ستة أشهر"}, "tags": ["document-words"]}
+{"id": "ar-repair", "query": "متى يخلص تصليح الجهاز؟", "locale": "ar", "finds": {"source": "guarantee-ar", "contains": "عشرة أيام"}, "tags": ["own-words"]}
+{"id": "ar-gift-valid", "query": "كم سنة بطاقة الهدية صالحة؟", "locale": "ar", "finds": {"source": "gift-cards-ar", "contains": "ثلاث سنوات"}, "tags": ["document-words"]}
+{"id": "ar-gift-cash", "query": "هل يمكن استبدال بطاقة الهدية بالنقود؟", "locale": "ar", "finds": {"source": "gift-cards-ar", "contains": "لا تُستبدل"}, "tags": ["document-words"]}
+{"id": "none-paint", "query": "Which paint do you recommend for a bathroom?", "locale": "en", "nothing": true, "tags": ["no-answer"]}
+{"id": "none-rent", "query": "Can I rent a drill for a weekend?", "locale": "en", "nothing": true, "tags": ["no-answer"]}
+{"id": "none-bike", "query": "Do you sell bicycles for children?", "locale": "en", "nothing": true, "tags": ["no-answer"]}
+{"id": "none-export", "query": "Do you ship to other continents?", "locale": "en", "nothing": true, "tags": ["no-answer"]}
+{"id": "none-job", "query": "Are there internships for students?", "locale": "en", "nothing": true, "tags": ["no-answer"]}
+{"id": "ar-none-bike", "query": "هل تبيعون دراجات للأطفال؟", "locale": "ar", "nothing": true, "tags": ["no-answer"]}
+{"id": "ar-none-paint", "query": "أي دهان تنصحون به للحمام؟", "locale": "ar", "nothing": true, "tags": ["no-answer"]}
+{"id": "ar-none-rent", "query": "هل يمكن استئجار مثقاب ليوم واحد؟", "locale": "ar", "nothing": true, "tags": ["no-answer"]}

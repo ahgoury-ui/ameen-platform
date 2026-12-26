@@ -8,6 +8,7 @@ import { SecretValue, createManualClock, cryptoRegistry, currentTenant, platform
 import { BINDING_KIND, CONNECTOR_KIND, createActionGateway, createOutbound } from '@ameen/action-gateway';
 import { createAgentRuntime } from '@ameen/agent-runtime';
 import { createIdentity } from '@ameen/identity';
+import { createKnowledge } from '@ameen/knowledge';
 import { createModelGateway, offlineGatewayConfig } from '@ameen/model-gateway';
 import { DEVELOPMENT_KEYS, createOverlays, createPackLoader, createPackRegistry } from '@ameen/packs';
 import { createPolicy } from '@ameen/policy';
@@ -44,6 +45,7 @@ const staff = (id, tenant, roles) => ({ kind: 'staff', id, tenantId: /** @type {
  * @property {Partial<import('@ameen/kernel').Tenant>} [tenant] changes to every tenant's record
  * @property {import('@ameen/model-gateway').MockScript} [mock] what the offline model answers
  * @property {boolean} [withoutModel]
+ * @property {boolean} [withKnowledge] the turns may answer from the documents of the tenant
  * @property {Partial<import('@ameen/agent-runtime').RuntimeOptions>} [runtime]
  * @property {(request: import('@ameen/action-gateway').TransportRequest) => Promise<import('@ameen/action-gateway').TransportReply>} [transport]
  * @property {(storage: import('@ameen/kernel').StoragePort) => import('@ameen/kernel').StoragePort} [wrapStorage] for tests that make the store fail
@@ -68,7 +70,8 @@ async function modulesOf(options) {
   const gateway = createActionGateway({ storage: store.storage, ledger: trust.ledger, policy: policy.engine, packs, identity, clock, hooks: packs.hooks, fixtures: packs.fixtures, connectors: { outbound }, secrets: { resolve: async () => new SecretValue('unused') } });
   for (const kind of gateway.changeKinds) policy.approvals.register(kind);
   const models = createModelGateway({ config: offlineGatewayConfig(), storage: store.storage, ledger: trust.ledger, identity, clock, ...(options.mock ? { mock: options.mock } : {}) });
-  return { clock, store, storage, trust, identity, policy, loaded, packs, gateway, models };
+  const knowledge = createKnowledge({ storage: store.storage, model: models.model, ledger: trust.ledger, clock, crypto: cryptoRegistry });
+  return { clock, store, storage, trust, identity, policy, loaded, packs, gateway, models, knowledge };
 }
 
 /**
@@ -97,16 +100,16 @@ async function tenantsOf(options, { store, identity, policy, loaded }) {
 /** @param {WorldOptions} options */
 export async function createRuntimeWorld(options) {
   const modules = await modulesOf(options);
-  const { clock, store, storage, trust, identity, policy, loaded, packs, gateway, models } = modules;
+  const { clock, store, storage, trust, identity, policy, loaded, packs, gateway, models, knowledge } = modules;
   const tenants = await tenantsOf(options, modules);
   const actions = options.wrapActions ? options.wrapActions(gateway) : gateway;
   /** @param {Partial<import('@ameen/agent-runtime').RuntimeOptions>} [changes] a further node on the same store */
   const node = (changes = {}) => createAgentRuntime({
-    storage, ledger: trust.ledger, packs, actions, clock, wait: async (ms) => clock.advance(ms), platformMode: () => 'normal', timeZone: () => 'Asia/Dubai', ...(options.withoutModel ? {} : { model: models.model }),
+    storage, ledger: trust.ledger, packs, actions, clock, wait: async (ms) => clock.advance(ms), platformMode: () => 'normal', timeZone: () => 'Asia/Dubai', ...(options.withoutModel ? {} : { model: models.model }), ...(options.withKnowledge ? { knowledge } : {}),
     tenant: async (scope) => [...tenants.values()].find(({ id }) => id === scope.tenantId), ...options.runtime, ...changes,
   });
   return {
-    clock, store, storage, trust, identity, policy, packs, loaded, gateway, models, tenants, node, runtime: node(),
+    clock, store, storage, trust, identity, policy, packs, loaded, gateway, models, knowledge, tenants, node, runtime: node(),
     /** @param {string} packId */
     tenant: (packId) => /** @type {import('@ameen/kernel').Tenant} */ (tenants.get(packId)),
     /** @param {string} packId */

@@ -16,8 +16,8 @@ import { isRecord } from './text.js';
 import type { Part, TurnContext } from './types.js';
 
 const TOP_K = 3;
-/** Below this a passage is not about the question. */
-const MIN_SCORE = 0.5;
+/** Below this a passage is not about the question, and nothing is answered from it. */
+export const ENOUGH = 0.5;
 const MAX_QUOTE = 600;
 const MAX_CLAIMS = 6;
 
@@ -91,7 +91,7 @@ export async function fromKnowledge(ctx: TurnContext, intent: Intent): Promise<P
       return [];
     }
   });
-  const passages = (found as unknown as readonly RetrievedPassage[]).filter((passage) => passage.score >= MIN_SCORE);
+  const passages = (found as unknown as readonly RetrievedPassage[]).filter((passage) => passage.score >= ENOUGH);
   const [best] = passages;
   if (!best) return undefined;
   if (instructionTextIn({ passages: passages.map(({ text, citation }) => ({ text, title: citation.title ?? '' })) })) {

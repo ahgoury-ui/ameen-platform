@@ -41,6 +41,8 @@ export interface SetResult {
   readonly byModel: number;
   /** Of a grounding set: how many answers were checked against evidence, and how many were not. */
   readonly grounding?: { readonly checked: number; readonly unchecked: number };
+  /** Of a set about retrieval: the right passage, a wrong one, and none where there is one. */
+  readonly told?: { readonly right: number; readonly wrong: number; readonly nothing: number };
   readonly results: readonly CaseResult[];
 }
 
@@ -191,6 +193,8 @@ export async function runSet(deps: EvalDeps, set: EvalSet): Promise<SetResult> {
 /** Whether a result is good enough: the set's own threshold, and not below what was reached before on the same cases. */
 export function shortfallOf(set: EvalSet, result: SetResult): string | undefined {
   if (result.total > 0 && result.passed / result.total < set.threshold) return `${result.passed} of ${result.total} is below the threshold of ${set.threshold}`;
+  // For a customer a wrong passage is worse than none, so that no number of right ones makes up for it.
+  if (result.told && result.told.wrong > 0) return `${result.told.wrong} questions would be answered from a wrong passage`;
   if (set.baseline && result.comparable.passed < set.baseline.passed) return `${result.comparable.passed} of ${result.comparable.total} is below the baseline of ${set.baseline.passed} of ${set.baseline.total}`;
   return undefined;
 }

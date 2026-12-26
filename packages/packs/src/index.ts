@@ -5,7 +5,7 @@
 export { ADDED_PREFIX, PACK_FORMAT } from './format.js';
 export type { ActionDoc, AgentDoc, ConnectionDoc, DisclosureDoc, EvalSetDoc, FixtureDoc, Manifest, RoutingRule, SlotDoc, WorkflowDoc } from './format.js';
 export type { PackContent } from './content.js';
-export type { EvalCase, EvalSet } from './evals.js';
+export type { EvalCase, EvalDocument, EvalSet } from './evals.js';
 export { SIGNATURE_FILE, readPackFiles } from './files.js';
 export type { PackFiles } from './files.js';
 export { DEVELOPMENT_KEYS } from './development-key.js';

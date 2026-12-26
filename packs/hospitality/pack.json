@@ -90,6 +90,13 @@
       "threshold": 0.04,
       "description": "Plain requests in Arabic, in the words customers use, dialect included. Written for this platform. This pack has few patterns in Arabic, so without a model most of them are placed nowhere and the customer is asked: the threshold is what is reached today and no aim. The baseline is the first result (26 December 2026), by rules and patterns alone. The set also tells the wizard which words belong to the pack.",
       "baseline": { "passed": 1, "total": 24 }
+    },
+    {
+      "id": "knowledge",
+      "kind": "retrieval",
+      "threshold": 0.7,
+      "description": "Questions to invented documents of such a business, in English and Arabic: some in the words of a document, some in other words, and some that no document answers. A question counts when the best passage answers it and is sure enough to be told to a customer, or when nothing is told because there is nothing. The baseline is the first result of this platform (26 December 2026) with the offline model, whose vectors know no meaning: words carry it, and most questions in other words are therefore answered with nothing. A wrong passage that would be told fails the set.",
+      "baseline": { "passed": 21, "total": 30 }
     }
   ]
 }

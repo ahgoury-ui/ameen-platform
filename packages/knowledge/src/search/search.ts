@@ -7,7 +7,7 @@
 import { type Citation, type Clock, type ModelPort, type RetrievalQuery, type RetrievedPassage, type StoragePort, type TenantScope } from '@ameen/kernel';
 import type { Shelf } from '../library/shelf.js';
 import { VECTORS, audienceOf, isExpired, maySee, type SourceRecord, type Version } from '../library/types.js';
-import { termsOf } from '../text/words.js';
+import { termsOfQuestion } from '../text/words.js';
 import { byWords, together, type Nearness, type Seen } from './rank.js';
 import type { Segments } from './segment.js';
 
@@ -55,7 +55,7 @@ export class Search {
     segments.keepOnly(scope.tenantId, new Set(using.map(({ record, version }) => keyOf(record.id, version.id))));
     const caller = new Set(query.accessLabels);
     const visible = using.filter(({ version }) => maySee(version.terms.labels, caller));
-    const terms = termsOf(text);
+    const terms = termsOfQuestion(text);
     if (visible.length === 0 || terms.length === 0) return [];
     const seen: Seen[] = [];
     for (const { record, version } of visible) {

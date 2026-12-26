@@ -1,4 +1,5 @@
 /** A tenant's knowledge: its sources with their state and age, a question to try, and the approved answers. */
+import { ENOUGH } from '@ameen/agent-runtime';
 import { currentTenant, type JsonObject, type TenantScope } from '@ameen/kernel';
 import { isExpired, type SourceRecord, type Version } from '@ameen/knowledge';
 import { actorOf, type ControlPlaneDeps } from '../deps.js';
@@ -60,7 +61,7 @@ function handlersOf(deps: ControlPlaneDeps) {
     const [approved, passages] = [await knowledge.approvedAnswer(scope, question), await knowledge.retrieve(scope, { ...question, topK: 5 })];
     return {
       approved: approved ? { answer: approved.id, text: approved.text } : null,
-      items: passages.map(({ text: said, score, citation }, index) => ({ number: index + 1, score: Math.round(score * 100) / 100, enough: score >= 0.5, title: citation.title ?? '', source: citation.sourceId, text: said, address: citation.uri ?? null, checkedAt: citation.retrievedAt ?? null })),
+      items: passages.map(({ text: said, score, citation }, index) => ({ number: index + 1, score: Math.round(score * 100) / 100, enough: score >= ENOUGH, title: citation.title ?? '', source: citation.sourceId, text: said, address: citation.uri ?? null, checkedAt: citation.retrievedAt ?? null })),
     };
   }
 

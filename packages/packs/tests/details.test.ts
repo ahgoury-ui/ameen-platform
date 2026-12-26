@@ -8,6 +8,12 @@ import { HOOKS, codeOf, filesOf, loadTree, samplePack, type Tree } from './helpe
 const act = (tree: Tree, id: string): any => tree['actions/orders.json'].actions.find((action: ActionDoc) => action.id === id);
 const flow = (tree: Tree): any => tree['workflows/cancel.json'];
 const system = (tree: Tree): any => tree['connections/system.json'];
+/** A set about retrieval with one question and one document. */
+const retrieval = (tree: Tree, asks: object, document: object | null = {}): void => {
+  tree['pack.json'].evals.push({ id: 'asked', kind: 'retrieval', threshold: 1, description: 'x' });
+  tree['evals/asked.jsonl'] = JSON.stringify({ id: 'q-1', query: 'x', ...asks });
+  if (document) tree['evals/asked.documents.jsonl'] = JSON.stringify({ id: 'fees', title: 'Fees', locale: 'en', text: 'It costs five.', ...document });
+};
 const caseLine = (tree: Tree, rest: object): void => void (tree['evals/routing.jsonl'] += `${JSON.stringify({ id: 'r-3', query: 'x', ...rest })}\n`);
 const answerLine = (tree: Tree, response: object): void => {
   tree['pack.json'].evals.push({ id: 'answers', kind: 'grounding', threshold: 1, description: 'x' });
@@ -91,6 +97,10 @@ const SPOILED: readonly [title: string, spoil: (tree: Tree) => void, message: Re
   ['a result better than all', (t) => (t['pack.json'].evals[0].baseline = { passed: 3, total: 2 }), /passed is more than total/],
   ['a result on other cases', (t) => (t['pack.json'].evals[0].baseline = { passed: 3, total: 3 }), /is about 3 cases, and 2 are as they were/],
   ['a result that counts a changed case', (t) => Object.assign(t['pack.json'].evals[0], { baseline: { passed: 2, total: 2 }, changed: { 'r-1': 'The query.' } }), /is about 2 cases, and 1 are as they were/],
+  ['questions without the documents they are asked of', (t) => retrieval(t, { finds: { source: 'fees', contains: 'five' } }, null), /asked\.documents\.jsonl: is missing/],
+  ['a question about a document that is not there', (t) => retrieval(t, { finds: { source: 'hours', contains: 'five' } }), /names the document hours, which the set does not have/],
+  ['a question that says neither what is found nor that nothing is', (t) => retrieval(t, {}), /exactly one of finds and nothing/],
+  ['a document without a language', (t) => retrieval(t, { nothing: true }, { locale: undefined }), /documents\.jsonl:1.*locale/],
   ['a change of a case that is not there', (t) => (t['pack.json'].evals[0].changed = { 'r-9': 'x' }), /r-9 is not a case/],
 ];
 

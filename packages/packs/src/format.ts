@@ -129,7 +129,7 @@ const disclosure = object({ version: text(64), locale, text: sentence, show: one
 export const disclosures = list(disclosure, 1, 64);
 export const retentionRules = record(/^[a-z][a-z0-9_.-]{0,63}$/, integer(1, 36_500), 32);
 const evalSet = object(
-  { id, kind: oneOf(['routing', 'grounding', 'slot_fill', 'multi_intent']), threshold: number, description: sentence },
+  { id, kind: oneOf(['routing', 'grounding', 'slot_fill', 'multi_intent', 'retrieval']), threshold: number, description: sentence },
   {
     /** An earlier result on the cases that ask the same as they did then: the previous platform's, or this platform's first. The evaluation stage fails below it. */
     baseline: object({ passed: integer(0, 100_000), total: integer(1, 100_000) }),

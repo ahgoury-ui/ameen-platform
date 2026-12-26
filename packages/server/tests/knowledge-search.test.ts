@@ -105,3 +105,11 @@ test('a citation names the passage, its version and when it was last known to be
   assert.deepEqual(found?.citation, { id: `knowledge:desk:${version}:1`, kind: 'knowledge', sourceId: 'desk', title: 'Desk', snippet: 'The bell is at the door.', retrievedAt: record?.active?.checkedAt });
   assert.equal((await k.knowledge.library.parts.shelf.read(scope, 'desk', version))?.passages[1]?.text, found?.text);
 });
+
+test('what is measured by a question is no word of it that an answer would hold', async () => {
+  const k = kit();
+  await k.source(T('demo-shop'), 'guarantee', '# Guarantee\n\nEverything has a guarantee of two years.\n\n# Benches\n\nThe long bench is made of oak.');
+  const score = async (text: string): Promise<number> => (await k.knowledge.retrieve(T('demo-shop'), { text, locale: 'en', topK: 1, accessLabels: [] }))[0]?.score ?? 0;
+  assert.equal(await score('How long is the guarantee?'), await score('What is the guarantee?'));
+  assert.ok((await score('long guarantee')) < (await score('guarantee')), 'elsewhere the word counts');
+});

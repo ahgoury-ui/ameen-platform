@@ -1,0 +1,32 @@
+{"id": "card-lost-cost", "query": "What does a replacement for a lost card cost?", "locale": "en", "finds": {"source": "card-fees", "contains": "25 AED"}, "tags": ["document-words"]}
+{"id": "card-abroad-cash", "query": "How much is it to withdraw cash when I am abroad?", "locale": "en", "finds": {"source": "card-fees", "contains": "15 AED"}, "tags": ["own-words"]}
+{"id": "card-foreign-shop", "query": "Are there charges when I shop in a foreign currency?", "locale": "en", "finds": {"source": "card-fees", "contains": "1.9 percent"}, "tags": ["own-words"]}
+{"id": "card-travel-yearly", "query": "What is the yearly fee of the travel card?", "locale": "en", "finds": {"source": "card-fees", "contains": "200 AED"}, "tags": ["document-words"]}
+{"id": "branch-saturday", "query": "Is any branch open on Saturday?", "locale": "en", "finds": {"source": "branch-visits", "contains": "main branch"}, "tags": ["document-words"]}
+{"id": "branch-hours", "query": "When do your offices close during the week?", "locale": "en", "finds": {"source": "branch-visits", "contains": "15:00"}, "tags": ["own-words"]}
+{"id": "branch-papers", "query": "Which document must I bring to open an account?", "locale": "en", "finds": {"source": "branch-visits", "contains": "identity card"}, "tags": ["own-words"]}
+{"id": "branch-box", "query": "How much is a safe deposit box?", "locale": "en", "finds": {"source": "branch-visits", "contains": "400 AED"}, "tags": ["document-words"]}
+{"id": "transfer-abroad", "query": "How long do transfers to other countries take?", "locale": "en", "finds": {"source": "transfers-guide", "contains": "two to four"}, "tags": ["document-words"]}
+{"id": "transfer-daily", "query": "What is the most I can send in the app each day?", "locale": "en", "finds": {"source": "transfers-guide", "contains": "50,000"}, "tags": ["document-words"]}
+{"id": "transfer-overseas", "query": "When will money I wire overseas get there?", "locale": "en", "finds": {"source": "transfers-guide", "contains": "two to four"}, "tags": ["own-words"]}
+{"id": "home-term", "query": "What is the longest term for home finance?", "locale": "en", "finds": {"source": "home-finance", "contains": "25 years"}, "tags": ["document-words"]}
+{"id": "home-mortgage", "query": "How big a mortgage do you give compared to the price of the house?", "locale": "en", "finds": {"source": "home-finance", "contains": "80 percent"}, "tags": ["own-words"]}
+{"id": "home-early", "query": "What does early settlement of home finance cost?", "locale": "en", "finds": {"source": "home-finance", "contains": "1 percent"}, "tags": ["document-words"]}
+{"id": "young-age", "query": "Until what age can a child have the young savers account?", "locale": "en", "finds": {"source": "young-savers", "contains": "under 18"}, "tags": ["own-words"]}
+{"id": "young-open", "query": "Who opens a young savers account?", "locale": "en", "finds": {"source": "young-savers", "contains": "parent or guardian"}, "tags": ["document-words"]}
+{"id": "ar-card-lost", "query": "كم تكلفة البطاقة البديلة؟", "locale": "ar", "finds": {"source": "card-fees-ar", "contains": "25"}, "tags": ["document-words"]}
+{"id": "ar-card-abroad", "query": "كم رسوم سحب النقود خارج البلد؟", "locale": "ar", "finds": {"source": "card-fees-ar", "contains": "15"}, "tags": ["own-words"]}
+{"id": "ar-card-travel", "query": "ما الرسوم السنوية لبطاقة السفر؟", "locale": "ar", "finds": {"source": "card-fees-ar", "contains": "200"}, "tags": ["document-words"]}
+{"id": "ar-branch-saturday", "query": "هل الفرع مفتوح يوم السبت؟", "locale": "ar", "finds": {"source": "branch-visits-ar", "contains": "13:00"}, "tags": ["document-words"]}
+{"id": "ar-branch-id", "query": "شو لازم أجيب معي عشان أفتح حساب؟", "locale": "ar", "finds": {"source": "branch-visits-ar", "contains": "الهوية"}, "tags": ["own-words"]}
+{"id": "ar-home-term", "query": "ما أطول مدة لتمويل المنزل؟", "locale": "ar", "finds": {"source": "home-finance-ar", "contains": "25"}, "tags": ["document-words"]}
+{"id": "ar-home-early", "query": "كم أدفع لو سددت التمويل مبكرًا؟", "locale": "ar", "finds": {"source": "home-finance-ar", "contains": "1 بالمئة"}, "tags": ["own-words"]}
+{"id": "none-crypto", "query": "Can I buy digital coins with my savings?", "locale": "en", "nothing": true, "tags": ["no-answer"]}
+{"id": "none-car", "query": "What is the interest rate for a car loan?", "locale": "en", "nothing": true, "tags": ["no-answer"]}
+{"id": "none-insurance", "query": "Do you insure pets?", "locale": "en", "nothing": true, "tags": ["no-answer"]}
+{"id": "none-jobs", "query": "Are you hiring tellers this summer?", "locale": "en", "nothing": true, "tags": ["no-answer"]}
+{"id": "none-gold", "query": "How much is a gram of gold today?", "locale": "en", "nothing": true, "tags": ["no-answer"]}
+{"id": "none-cheque", "query": "How do I order a new cheque book?", "locale": "en", "nothing": true, "tags": ["no-answer"]}
+{"id": "ar-none-gold", "query": "كم سعر غرام الذهب اليوم؟", "locale": "ar", "nothing": true, "tags": ["no-answer"]}
+{"id": "ar-none-car", "query": "هل تقدمون تأمينًا للسيارات؟", "locale": "ar", "nothing": true, "tags": ["no-answer"]}
+{"id": "ar-none-parking", "query": "أين مواقف السيارات القريبة من المقر؟", "locale": "ar", "nothing": true, "tags": ["no-answer"]}

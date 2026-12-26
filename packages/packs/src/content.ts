@@ -1,6 +1,6 @@
 /** From the files of a pack to its content: every file has a place and a schema, and nothing else is taken. */
 import type { JsonObject, JsonValue } from './kernel.js';
-import { parseCases, type EvalSet } from './evals.js';
+import { parseCases, parseDocuments, type EvalSet } from './evals.js';
 import { SIGNATURE_FILE, type PackFiles } from './files.js';
 import {
   actionsFile, agentFile, connectionFile, fixturesFile, manifestFile, routingFile, workflowFile,
@@ -68,7 +68,14 @@ class Reader {
       this.#used.add(path);
       const text = this.#files.get(path);
       if (text === undefined) this.#issues.add(path, 'is missing: pack.json names this set');
-      return text === undefined ? [] : [{ ...set, cases: parseCases(set, text, path, this.#issues) }];
+      if (text === undefined) return [];
+      const cases = parseCases(set, text, path, this.#issues);
+      if (set.kind !== 'retrieval') return [{ ...set, cases }];
+      const beside = `evals/${set.id}.documents.jsonl`;
+      this.#used.add(beside);
+      const documents = this.#files.get(beside);
+      if (documents === undefined) this.#issues.add(beside, 'is missing: the questions of this set are asked of it');
+      return [{ ...set, cases, documents: documents === undefined ? [] : parseDocuments(documents, beside, this.#issues) }];
     });
   }
 

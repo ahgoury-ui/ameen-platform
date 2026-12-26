@@ -3,17 +3,20 @@
  * and then runs every set against the turn engine, composed in memory with the offline model.
  * A set fails below its threshold, and below the baseline its pack records. Where rules and
  * patterns leave a request open, a keyword stub stands in for the model; the report counts those
- * cases apart, and they say nothing about a real model. Needs the packages built (`npm run evals` does).
+ * cases apart, and they say nothing about a real model. The documents of a set about retrieval are
+ * put into use first, so that all other sets run beside them. Needs the packages built (`npm run evals` does).
  * Usage: node tools/run-pack-evals.mjs [--root <dir>] [--details]
  */
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { PlatformError, cryptoRegistry } from '@ameen/kernel';
-import { CLASSIFIER_STUB_LABEL, candidatesIn, chooseByOverlap, runSet, shortfallOf } from '@ameen/evals';
+import { ENOUGH } from '@ameen/agent-runtime';
+import { CLASSIFIER_STUB_LABEL, candidatesIn, chooseByOverlap, runRetrievalSet, runSet, shortfallOf } from '@ameen/evals';
 import { DEVELOPMENT_KEYS, checkFiles, createPackLoader, readPackFiles } from '@ameen/packs';
 import { listFiles, rootFromArgs } from './lib/files.mjs';
 import { createRuntimeWorld } from './lib/runtime-world.mjs';
+import { nearestByOfflineVectors, putInUse } from './lib/eval-documents.mjs';
 
 const root = rootFromArgs([], ['details']);
 const details = process.argv.includes('--details');
@@ -71,17 +74,36 @@ const stub = (call) => {
   return { text: JSON.stringify({ choice: chooseByOverlap(text, candidatesIn(call.system ?? '')) }), toolCalls: [], finish: 'stop' };
 };
 
+/**
+ * What a set about retrieval says beyond how many passed, with what the vectors of the offline model find alone.
+ * @param {Awaited<ReturnType<typeof createRuntimeWorld>>} world
+ * @param {string} id
+ * @param {import('@ameen/evals').EvalSet} set
+ * @param {import('@ameen/evals').RetrievalResult} result
+ */
+async function retrievalLines(world, id, set, { told, near, byTag }) {
+  const alone = await world.as(id, () => nearestByOfflineVectors(world, world.scope(id), set));
+  return [
+    `told right ${told.right}, told wrong ${told.wrong}, told nothing although there is an answer ${told.nothing}; the right passage among the first three for ${near.found} of ${near.total}`,
+    Object.entries(byTag).map(([tag, { passed, total }]) => `${tag} ${passed} of ${total}`).join(', '),
+    `the offline vectors alone put the right passage first for ${alone.right} of ${alone.total}: they are made from letters and know no meaning, so words carry this result`,
+  ];
+}
+
 /** @param {string} id @param {import('@ameen/packs').EvalSet[]} sets */
 async function runPack(id, sets) {
-  const world = await createRuntimeWorld({ packsDir: join(root, 'packs'), packIds: [id], hooks, mock: stub });
+  const world = await createRuntimeWorld({ packsDir: join(root, 'packs'), packIds: [id], hooks, mock: stub, withKnowledge: true });
   let below = 0;
   try {
     const scope = world.scope(id);
     let sessions = 0;
+    for (const { documents = [] } of sets) await world.as(id, () => putInUse(world, scope, documents));
     for (const set of sets) {
       const evalSet = /** @type {import('@ameen/evals').EvalSet} */ (/** @type {unknown} */ (set));
-      const result = await runSet({ runner: world.runtime, traces: world.runtime, scope, customer: { id: 'cust-7', authLevel: 'step_up' }, locale: 'en', newSession: () => `eval-${(sessions += 1)}`, now: () => new Date(world.clock.now()).toISOString() }, evalSet);
+      const asked = set.kind === 'retrieval' ? await world.as(id, () => runRetrievalSet({ knowledge: world.knowledge, scope, locale: 'en', enough: ENOUGH }, evalSet)) : undefined;
+      const result = asked ?? await runSet({ runner: world.runtime, traces: world.runtime, scope, customer: { id: 'cust-7', authLevel: 'step_up' }, locale: 'en', newSession: () => `eval-${(sessions += 1)}`, now: () => new Date(world.clock.now()).toISOString() }, evalSet);
       const shortfall = shortfallOf(evalSet, result);
+      if (asked) for (const line of await retrievalLines(world, id, evalSet, asked)) console.log(`    ${line}`);
       const baseline = set.baseline ? `, baseline ${set.baseline.passed} of ${set.baseline.total}` : ', no baseline';
       console.log(`  ${id} ${set.id}: ${result.passed} of ${result.total}${baseline}; ${result.byRules} by rules, ${result.byModel} by the stub${result.grounding ? `; answers checked against evidence: ${result.grounding.checked}, not checked: ${result.grounding.unchecked}` : ''}${shortfall ? ` -- FAILED: ${shortfall}` : ''}`);
       for (const one of result.results) if (!one.passed || details) console.log(`    ${one.passed ? 'pass' : 'FAIL'} ${one.id} (${one.decidedBy})${one.detail ? `: ${one.detail}` : ''}`);

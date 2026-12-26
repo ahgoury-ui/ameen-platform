@@ -26,6 +26,7 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 | WP10 | Control plane and console | Opus | Fable (console and store: Sonnet) | done | 2026-12-25 |
 | WP11 | Connect your own systems | Opus | Fable (wizard, packs and round 3: Sonnet) | done | 2026-12-26 |
 | WP12 | Knowledge | Opus | Fable | not started | |
+| WP12b | Documents in every major format (owner request, below) | Opus | Fable | not started | |
 | WP13 | Evaluations and model upgrade pipeline | Opus | Fable | not started | |
 | WP14 | Deploy anywhere | Opus | Fable | not started | |
 | WP15 | Observability, operations and audit evidence | Opus | Fable | not started | |
@@ -49,6 +50,18 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 | WP21 | Outbound outreach | Fable designs, Opus builds | Fable | not started | |
 | WP22 | Customers' own AI agents | Fable designs, Opus builds | Fable | not started | |
 | WP23 | Enterprise options | Fable designs, Opus builds | Fable | not started | |
+
+## Added by the owner
+
+**WP12b - Documents in every major format** (asked for on 2026-12-26; not in the build plan). Customers may have PDF files, images and other widely known formats, and the platform has to be built so that it can support all major ones.
+
+- One port for reading a document, with an adapter for each format, so that a format is added without touching ingestion, search or approval.
+- PDF, Word (`docx`), Excel (`xlsx`), PowerPoint (`pptx`), OpenDocument, RTF, e-mail (`eml`), and pictures and scanned pages (PNG, JPEG, TIFF, WebP) by reading the text in them, Arabic and English.
+- Old binary formats (`doc`, `xls`, `ppt`) through an optional converter that the operator runs; without it they are refused with a clear message.
+- Files are hostile: parsers run apart from the server with limits on time, memory and size, and without a network.
+- What was read from a picture or a scan is marked, with how sure the reading is, and the person who approves sees it beside the original.
+- Libraries are chosen by licence, upkeep and size, and each gets a decision record (AGENTS.md rule 5). Everything runs offline.
+- Accept: a set of invented files for each format, in both languages, is ingested, approved and answered from with a true citation (page, sheet or slide); a damaged, locked, oversized or hostile file of each format is refused without harm to the server.
 
 ## Owner actions
 

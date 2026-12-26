@@ -5,6 +5,8 @@
  * counted and an approver is told; text that is taken in by mistake would be told to customers.
  */
 const MAX_STYLE = 4000;
+/** A longer value is one that cannot be told. */
+const MAX_VALUE = 400;
 const LEAST_PIXELS = 6;
 /** Pixels in one unit, near enough to tell text that can be read from text that cannot. */
 const PIXELS: Readonly<Record<string, number>> = { px: 1, pt: 4 / 3, pc: 16, em: 16, rem: 16, ex: 8, ch: 8, cm: 37.8, mm: 3.78, in: 96, q: 0.945, '%': 10, vw: 10, vh: 10, vmin: 10, vmax: 10 };
@@ -21,8 +23,8 @@ function lengthsIn(value: string): readonly number[] | undefined {
 
 /** Whether something is moved so far that it is off the screen. Half of its own size is how things are put in the middle. */
 function isFar(value: string): boolean {
-  const shares = [...value.matchAll(/([-+]?[\d.]+)(?:%|v(?:w|h|min|max))/g)].map(([, figure]) => Number(figure));
-  const lengths = lengthsIn(value.replace(/[-+]?[\d.]+(?:%|v(?:w|h|min|max))/g, ''));
+  const shares = [...value.matchAll(/(?<![\d.])([-+]?[\d.]+)(?:%|v(?:w|h|min|max))/g)].map(([, figure]) => Number(figure));
+  const lengths = lengthsIn(value.replace(/(?<![\d.])[-+]?[\d.]+(?:%|v(?:w|h|min|max))/g, ''));
   return shares.some((share) => !(Math.abs(share) < 100)) || (lengths?.some((length) => length >= 1500 || length <= -100) ?? true);
 }
 const isTiny = (value: string, least: number): boolean => /\d/.test(value) && (lengthsIn(value)?.some((length) => length < least) ?? true);
@@ -59,7 +61,7 @@ export function isUnseenColour(value: string, background = ''): boolean {
 }
 
 function isMoved(value: string): boolean {
-  for (const [, name = '', given = ''] of value.matchAll(/([a-z0-9]+)\(([^()]*)\)/g)) {
+  for (const [, name = '', given = ''] of value.matchAll(/(?<![a-z0-9])([a-z0-9]+)\(([^()]*)\)/g)) {
     if (name === 'rotate' || name === 'rotatez') continue;
     if (!/^translate(?:x|y|z|3d)?$/.test(name) || isFar(given)) return true;
   }
@@ -102,7 +104,8 @@ function declaredIn(style: string): readonly Declared[] {
   const bare = style.replace(/\/\*[^]*?(?:\*\/|$)/g, '').toLowerCase();
   return bare.split(';').flatMap((one): Declared[] => {
     const colon = one.indexOf(':');
-    return colon < 0 ? [] : [[one.slice(0, colon).trim(), one.slice(colon + 1).replace(/!\s*important/, '').trim().replace(/\s+/g, ' ')]];
+    const value = one.slice(colon + 1).replace(/!\s*important/, '').trim().replace(/\s+/g, ' ');
+    return colon < 0 ? [] : [[one.slice(0, colon).trim(), value.length > MAX_VALUE ? 'var()' : value]];
   });
 }
 const groundOf = (declared: readonly Declared[]): string => declared.findLast(([name]) => name === 'background-color' || name === 'background')?.[1] ?? '';
@@ -119,8 +122,9 @@ export function styleHides(style: string): boolean {
   // An escape can spell any word, a sign of an entity that was not read as well, and a very long style is not written for a reader.
   if (style.length > MAX_STYLE || /[\\&]/.test(style)) return true;
   const declared = declaredIn(style);
+  const ground = groundOf(declared);
   // Every declaration counts, and not only the last of a name: which of them a browser takes depends on more than is known here.
-  return declared.some((one) => hides(one, groundOf(declared)));
+  return declared.some((one) => hides(one, ground));
 }
 
 /** What a style sheet uses for decoration as often as for hiding. */
@@ -134,8 +138,34 @@ const DECORATES = new Set(['filter', 'mask', 'mask-image', 'clip-path', 'transfo
 export function ruleHides(style: string): 'hides' | 'unsure' | 'shows' {
   const declared = declaredIn(style).filter(([name]) => !name.startsWith('--'));
   const ground = groundOf(declared);
+  const known = colourOf(ground) !== undefined;
   const clipped = declared.some(([name]) => name.endsWith('background-clip'));
   const found = declared.filter((one) => /\\/.test(one.join('')) || hides(one, ground));
-  const sure = ([name, value]: Declared): boolean => !DECORATES.has(name) && !ELSEWHERE.test(value) && !value.includes('\\') && (!isColour(name) || (!clipped && (value === 'transparent' || (colourOf(value) !== undefined && colourOf(ground) !== undefined))));
+  const sure = ([name, value]: Declared): boolean => !DECORATES.has(name) && !ELSEWHERE.test(value) && !value.includes('\\') && (!isColour(name) || (!clipped && (value === 'transparent' || (known && colourOf(value) !== undefined))));
   return found.some(sure) ? 'hides' : found.length > 0 ? 'unsure' : 'shows';
+}
+
+const NO_COLOUR = new Set([...KEPT, 'transparent', 'currentcolor', '0', '0 0']);
+const isPale = (value: string): boolean => ((colour) => colour !== undefined && alike(colour, [255, 255, 255]))(colourOf(value));
+
+/**
+ * Whether a page says somewhere what colour its letters have and somewhere else what is behind
+ * them. Each style is judged as if the page were white; where it has another ground, nobody can
+ * tell from one style alone what can be read, and that is said.
+ */
+export class Colours {
+  #ground = false;
+  #apart = false;
+
+  add(style: string): void {
+    if (this.unknown) return;
+    const set = declaredIn(style).filter(([, value]) => !NO_COLOUR.has(value));
+    const grounds = set.filter(([name]) => ['background', 'background-color', 'background-image'].includes(name));
+    this.#ground ||= grounds.some(([, value]) => !isPale(value));
+    this.#apart ||= set.some(([name]) => isColour(name)) !== grounds.length > 0;
+  }
+
+  get unknown(): boolean {
+    return this.#ground && this.#apart;
+  }
 }

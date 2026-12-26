@@ -7,6 +7,9 @@ const UNSEEN = /[\p{Cf}\p{Co}\u115f\u1160\u3164\uffa0\u2800\ufe00-\ufe0f\u{e0100
 // eslint-disable-next-line no-control-regex
 const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\ufffc]/g;
 
+/** Signs that stand on one letter. No writing needs more of them, and bringing a long row into its order takes the square of its length. */
+const STACKED = /(\p{M}{8})(\p{M}+)/gu;
+
 export interface Cleaned {
   readonly text: string;
   /** How many characters were taken out that nobody would have seen. */
@@ -15,7 +18,8 @@ export interface Cleaned {
 
 export function clean(text: string): Cleaned {
   let unseen = 0;
-  const bare = text.replace(/\r\n?/g, '\n').normalize('NFC').replace(UNSEEN, () => ((unseen += 1), '')).replace(CONTROL, () => ((unseen += 1), ' '));
+  const seen = text.replace(/\r\n?/g, '\n').replace(UNSEEN, () => ((unseen += 1), '')).replace(CONTROL, () => ((unseen += 1), ' '));
+  const bare = seen.replace(STACKED, (_all, kept: string, rest: string) => ((unseen += rest.length), kept)).normalize('NFC');
   return { text: bare, unseen };
 }
 

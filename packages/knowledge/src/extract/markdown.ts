@@ -1,11 +1,14 @@
 /** Reads Markdown and plain text, a line at a time. Links and pictures give their words, and never their address. */
+import { refusal } from '../common.js';
 import type { Collector } from './blocks.js';
+import { MAX_FIELDS } from './data.js';
 import { decodeEntities } from './entities.js';
+import { Colours } from './styles.js';
 import { Open, RAW, readTag, skipDeclaration, skipRaw } from './tags.js';
 
 /** Without tags, comments and scripts, and without what a tag hides: HTML in Markdown is a part of the page like any other. Lines stay lines. */
 async function withoutMarkup(text: string, into: Collector): Promise<string> {
-  const [out, open, ends]: [string[], Open, Map<string, number>] = [[], new Open(), new Map()];
+  const [out, open, ends, colours]: [string[], Open, Map<string, number>, Colours] = [[], new Open(), new Map(), new Colours()];
   const write = (part: string): void => void out.push(open.hiding === 0 ? part : part.replace(/[^\n]+/g, ''));
   let at = 0;
   while (at < text.length) {
@@ -31,13 +34,15 @@ async function withoutMarkup(text: string, into: Collector): Promise<string> {
         at = skipRaw(text, tag.name, tag.end, ends);
       } else {
         if (tag.hidden) into.hiddenParts += 1;
-        if (tag.fetchesStyle) into.unreadStyles += 1;
+        if (tag.unread) into.unreadStyles += 1;
+        if (tag.colours !== '') colours.add(tag.colours);
         open.open(tag.name, tag.hidden);
       }
       if (into.pace.due(tag.end - next)) await into.pace.rest();
     }
   }
   write(text.slice(at));
+  if (colours.unknown) into.unreadStyles += 1;
   return out.join('');
 }
 
@@ -52,7 +57,11 @@ function withoutEnd(title: string): string {
   return title.slice(0, end);
 }
 
-const cellsOf = (row: string): string[] => row.replace(/^\||\|$/g, '').split(/(?<!\\)\|/).map((cell) => inline(cell.replace(/\\\|/g, '|')).trim());
+function cellsOf(row: string): string[] {
+  const cells = row.replace(/^\||\|$/g, '').split(/(?<!\\)\|/, MAX_FIELDS + 1);
+  if (cells.length > MAX_FIELDS) throw refusal('malformed', `a row of a table has more than ${MAX_FIELDS} fields`);
+  return cells.map((cell) => inline(cell.replace(/\\\|/g, '|')).trim());
+}
 
 /** A table by its lines. Its first row names the columns when the line of dashes follows it. */
 class Table {

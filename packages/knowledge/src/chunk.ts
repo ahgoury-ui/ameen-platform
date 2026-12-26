@@ -33,6 +33,8 @@ export interface Passage {
 /** The longest note that is repeated with every piece of its list or table, and how much of a tenant's room that may take. */
 const MAX_NOTE = 300;
 const MAX_REPEATED = 40_000;
+/** What a line has at least for itself in a passage. */
+const LEAST_ROOM = 90;
 
 /** How a paragraph begins that says something about what was said before it. */
 const POINTS_BACK = new RegExp('^\\W*(?:(?:th(?:is|ese|ose|at|ey|en|ere(?:fore|after|by)|us)|it|its|their|he|she|such|same|both|either|neither|all|none|any|some|most|each|other(?:wise|s)?|another|except(?:ion|ions|ing)?|excluded|exclud(?:es|ing)|exempt|unless|only|not|no|nor|never|without|but|however|yet|although|though|while|if|when|where|until|after|before|also|and|or|in (?:this|these|that|those|such|addition|all|both|other)|for (?:this|these|that|those|such|all|both|others?)|on (?:top|these|those)|at (?:these|those|such)|additional(?:ly)?|extra|note|please note|nb|important|conditions?|limits?|above|below|subject to|provided|a (?:surcharge|supplement|reduction|discount))(?![\\p{L}])'
@@ -124,10 +126,16 @@ class Cutter {
     this.#note = '';
   }
 
+  /** What the note takes of a passage whose text needs `beside` it. Where too little room is left the note does not go along, and stands behind its list only. */
+  #below(beside: number): number {
+    if (MAX_PASSAGE - this.#note.length - 2 - beside < LEAST_ROOM) this.#note = '';
+    return this.#note === '' ? 0 : this.#note.length + 2;
+  }
+
   /** A line of a list or a short table: with those before it, or in a new passage that says again what it is a line of. */
   line(text: string, { of, lead, depth }: Line): void {
     const shown = `${'  '.repeat(depth)}${BULLET}${text}`;
-    const below = this.#note === '' ? 0 : this.#note.length + 2;
+    const below = this.#below(lead.length + 3);
     if (this.#current !== '' && this.#current.length + 1 + shown.length <= Math.min(TARGET, MAX_PASSAGE - below) && (this.#open === of || (this.#open === undefined && this.#current.endsWith(lead) && lead !== ''))) this.#current += `\n${shown}`;
     else {
       const [first = '', ...more] = piecesOf(text, MAX_PASSAGE - below - lead.length - 3);
@@ -144,9 +152,9 @@ class Cutter {
 
   /** A row of a longer table by itself: whoever asks for one of them is not told the others. */
   row(text: string, { of, lead }: Line): void {
-    const below = this.#note === '' ? 0 : this.#note.length + 2;
     const start = lead === '' ? '' : `${lead}\n`;
     const name = text.slice(0, text.indexOf('; ') + 2).slice(0, 100);
+    const below = this.#below(start.length + name.length);
     for (const [index, piece] of piecesOf(text, MAX_PASSAGE - below - start.length - name.length).entries()) {
       this.flush();
       this.#current = `${start}${index === 0 ? '' : name}${piece}`;

@@ -68,10 +68,11 @@ export async function segmentOf(content: Content, same: Same, giveWay?: GiveWay)
         place.worth.push(count === 0 ? ABOVE : 0.9 + (0.1 * (count - 1)) / count);
       }
       units += 1;
+      // An item is read with the words before its list, however often they are repeated.
+      if (pace.due(part.length)) await pace.rest();
     }
     firstUnit.push(units);
     characters += heading.length + text.length;
-    if (pace.due(heading.length + text.length)) await pace.rest();
   }
   return { content, terms, units, firstUnit, vocabulary: vocabularyOf(terms.keys()), characters };
 }

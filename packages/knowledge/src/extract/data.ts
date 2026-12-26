@@ -3,7 +3,8 @@ import { refusal } from '../common.js';
 import type { Collector } from './blocks.js';
 
 const MAX_DEPTH = 32;
-const MAX_FIELDS = 200;
+/** Of one row of a table, or one plain list. */
+export const MAX_FIELDS = 200;
 
 const label = (key: string): string => key.replace(/([a-z\d])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').trim();
 const scalar = (value: unknown): string | undefined => (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' ? String(value) : undefined);
@@ -59,7 +60,8 @@ function separatorOf(text: string): string {
 
 async function* rowsOf(text: string, into: Collector): AsyncGenerator<string[]> {
   const separator = separatorOf(text);
-  let [row, field, from, quoted]: [string[], string, number, boolean] = [[], '', 0, false];
+  /** `blank`: of the field nothing but space was read. */
+  let [row, field, from, quoted, blank]: [string[], string, number, boolean, boolean] = [[], '', 0, false, true];
   for (let at = 0; at <= text.length; at += 1) {
     const sign = text[at];
     if (quoted) {
@@ -71,13 +73,16 @@ async function* rowsOf(text: string, into: Collector): AsyncGenerator<string[]> 
       else quoted = false;
       continue;
     }
-    if (sign === '"' && text.slice(from, at).trim() === '' && field === '') {
+    if (sign === '"' && blank && field === '') {
       [quoted, from] = [true, at + 1];
       continue;
     }
-    if (sign !== separator && sign !== '\n' && sign !== undefined) continue;
+    if (sign !== separator && sign !== '\n' && sign !== undefined) {
+      blank &&= sign.trim() === '';
+      continue;
+    }
     row.push((field + text.slice(from, at)).trim());
-    [field, from] = ['', at + 1];
+    [field, from, blank] = ['', at + 1, true];
     if (row.length > MAX_FIELDS) throw refusal('malformed', `a row of the table has more than ${MAX_FIELDS} fields`);
     if (sign === separator) continue;
     if (row.some((item) => item !== '')) yield row;

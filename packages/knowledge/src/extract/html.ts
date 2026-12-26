@@ -24,16 +24,18 @@ async function sheetsOf(html: string, { pace }: Collector): Promise<Sheets> {
     const tag = sign === '!' || sign === '?' ? undefined : readTag(html, at);
     if (tag && tag.end < 0) break;
     let next = tag?.end ?? (sign === '!' || sign === '?' ? skipDeclaration(html, at) : at + 1);
-    if (tag?.fetchesStyle) sheets.unread += 1;
+    if (tag?.unread) sheets.unread += 1;
+    if (tag && tag.colours !== '') sheets.colours.add(tag.colours);
     if (tag && !tag.closing && RAW.has(tag.name)) {
       next = skipRaw(html, tag.name, tag.end, ends);
-      if (tag.name === 'style') sheets.read(html.slice(tag.end, next).replace(/<\/style[^]*$/i, ''));
+      if (tag.name === 'style') await sheets.read(html.slice(tag.end, next).replace(/<\/style(?=[\s/>])[^]*$/i, ''), pace);
       // A drawing may bring rules for the whole page.
       else if ((tag.name === 'svg' || tag.name === 'noscript') && /<(?:style|link)/i.test(html.slice(tag.end, next))) sheets.unread += 1;
     }
     if (pace.due(next - at)) await pace.rest();
     at = html.indexOf('<', next);
   }
+  if (sheets.colours.unknown) sheets.unread += 1;
   return sheets;
 }
 

@@ -202,7 +202,7 @@ test('a page\'s own style sheets hide text as a browser would, and what cannot b
     else assert.deepEqual(((found) => [JSON.stringify(found.blocks).includes('SECRET'), JSON.stringify(found.blocks).includes('seen'), found.hiddenParts])(await read(page, 'html')), [false, true, 1], page);
   }
   for (const head of [
-    '<link rel="stylesheet" href="a.css">', '<link href=a.css rel="Preload StyleSheet">', '<style>@import "a.css";</style>', '<style>.a .x{display:none}</style>', '<style>.a>p{display:none}</style>', '<style>p:not(.z,.q){display:none}</style>', '<style>[class^=se]{display:none}</style>', '<style>.x\\:y{display:none}</style>',
+    '<link rel="stylesheet" href="a.css">', '<link href=a.css rel="Preload StyleSheet">', '<style>@import "a.css";</style>', '<style>.a{color:red}@import url(a.css);</style>', '<style>.a .x{display:none}</style>', '<style>.a>p{display:none}</style>', '<style>p:not(.z,.q){display:none}</style>', '<style>[class^=se]{display:none}</style>', '<style>.x\\:y{display:none}</style>',
     '<style>.a{.x{display:none}}</style>', '<style>.x{display:var(--d)}</style>', '<style>.x{color:#fff}</style>', '<svg><style>.x{display:none}</style></svg>',
   ]) assert.equal((await read(`${head}${seen}`, 'html')).unreadStyles, 1, head);
   // Nothing of this hides text, and nobody is told that it might.
@@ -211,6 +211,22 @@ test('a page\'s own style sheets hide text as a browser would, and what cannot b
     assert.deepEqual([blocks.length, hiddenParts, unreadStyles], [1, 0, 0], sheet);
   }
   assert.equal((await read('seen\n\n<style>p{display:none}</style>\n', 'markdown')).unreadStyles, 1);
+});
+
+test('what may hide text and cannot be judged is told: a very long attribute, the first line or letter, colours on a ground of another place', async () => {
+  const count = async (page: string): Promise<number> => (await read(page, 'html')).unreadStyles;
+  const dark = 'body{background:#000}';
+  for (const page of [
+    `<style>.x{display:none}</style><p class="${'a '.repeat(10_050)}x">maybe`, `<style>#x{display:none}</style><p id="${' '.repeat(10_050)}x">maybe`, `<link rel="${' '.repeat(10_050)}stylesheet" href=a.css>maybe`,
+    ...['::first-line', ':first-line', '::first-letter', ':first-letter'].map((part) => `<style>p${part}{font-size:0}</style><p>maybe`),
+    `<style>${dark}.x{color:#000}</style><p class=x>maybe`, `<style>${dark}</style><p style="color:#000">maybe`, `<style>${dark}</style><p>maybe`, '<body bgcolor=black><p style="color:#000">maybe', '<body bgcolor="000000"><font color="000000">maybe', '<body background="night.png"><font color=black>maybe',
+    '<div style="background:#000;color:#fff"><p style="color:#000">maybe</div>', '<style>.a{background-color:var(--dark)}.x{color:#111}</style><p>maybe', '<style>.a{background:#000;color:#fff}.x{background:#fff}</style><p>maybe', '<style>.a{background-image:url(a.png)}</style><p>maybe',
+    '<style>/* .x{display:none}</style><p>maybe', '<style>.a{content:".x{display:none}</style><p>maybe', '<style>.a{cursor:url(.x{display:none}</style><p>maybe',
+  ]) assert.equal(await count(page), 1, page.slice(0, 60) + page.slice(-60));
+  for (const page of ['<style>body{background:#fff}.x{color:#222}</style><p>seen', '<style>.a{background:#003366;color:#fff}</style><p>seen', '<p style="color:#222">seen', '<style>a{background:none;color:#036}b{background:transparent}</style><p>seen', '<body bgcolor=ffffff><font color="222222">seen']) assert.equal(await count(page), 0, page);
+  assert.equal((await read('seen\n\n<div style="background:#000">\n\n<b style="color:#000">maybe</b>\n\n</div>\n', 'markdown')).unreadStyles, 1);
+  // The end of a sheet is where a browser sees it.
+  assert.ok(!(await textOf('<style></stylex>{}.x{display:none}</style><p>seen</p><p class=x>SECRET', 'html')).includes('SECRET'));
 });
 
 test('letters of a style or a class that are written as entities nobody reads count as hiding', async () => {

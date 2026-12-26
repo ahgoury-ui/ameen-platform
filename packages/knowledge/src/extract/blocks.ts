@@ -36,6 +36,11 @@ const MAX_DEPTH = 6;
 /** The longest sentence before a list that is repeated with its items. */
 const MAX_LEAD = 200;
 
+/** How often the text of a document may stand in its rows, which say the names of their columns each time. */
+const MOST_REPEATED = 4;
+/** The name of a column, or what heads some rows. It is said again with every row, so it is short. */
+const nameOf = (raw = ''): string => oneLine(clean(raw.slice(0, MAX_LEAD)).text);
+
 /** Collects blocks within a limit. */
 export class Collector {
   readonly blocks: Block[] = [];
@@ -44,6 +49,8 @@ export class Collector {
   unseenCharacters = 0;
   title: string | undefined;
   #characters = 0;
+  /** What stands in the rows a second time: the names of columns, and the row above. */
+  #repeated = 0;
   #list = 0;
   /** The sentence right before the list that may come. */
   #before = '';
@@ -81,20 +88,23 @@ export class Collector {
     if (text === '') return;
     const at = Math.min(depth, MAX_DEPTH, this.#above.length);
     this.#above.length = at;
-    const lead = [this.#before, ...this.#above.map((one) => lastSentenceOf(one, MAX_LEAD))].filter((part) => part !== '').join(' ').slice(-2 * MAX_LEAD);
+    const lead = [this.#before, ...this.#above].filter((part) => part !== '').join(' ').slice(-2 * MAX_LEAD);
     this.blocks.push({ text, line: { kind: 'item', of: this.#list, lead, depth: at } });
-    this.#above.push(text);
+    this.#above.push(lastSentenceOf(text, MAX_LEAD));
   }
 
   /** One row: each field by the name of its column, where it has one. `under`: the row that heads those below it. */
   row(cells: readonly string[], names: readonly string[] = [], under = ''): void {
     const fields = cells.flatMap((cell, index) => {
-      const [value, name] = [this.#taken(cell), oneLine(clean(names[index] ?? '').text)];
+      const [value, name] = [this.#taken(cell), nameOf(names[index])];
       return value === '' ? [] : [name === '' ? value : `${name}: ${value}`];
     });
     if (fields.length === 0) return;
-    const above = oneLine(clean(under).text);
-    this.blocks.push({ text: `${above === '' ? '' : `${above} – `}${fields.join('; ')}`, line: { kind: 'row', of: this.#list, lead: this.#before, depth: 0 } });
+    const above = nameOf(under);
+    const text = `${above === '' ? '' : `${above} – `}${fields.join('; ')}`;
+    this.#repeated += text.length;
+    if (this.#repeated > MOST_REPEATED * this.most) throw refusal('too_large', `the rows of the document hold more than ${MOST_REPEATED * this.most} characters with the names of their columns`);
+    this.blocks.push({ text, line: { kind: 'row', of: this.#list, lead: this.#before, depth: 0 } });
   }
 
   done(): Extracted {

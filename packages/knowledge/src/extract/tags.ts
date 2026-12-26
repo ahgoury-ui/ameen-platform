@@ -30,14 +30,20 @@ export interface Tag {
   readonly hidden: boolean;
   /** Its name in the page, and its classes, in small letters. */
   readonly id: string;
-  readonly classes: readonly string[];
-  /** It fetches a style sheet. */
-  readonly fetchesStyle: boolean;
+  readonly classes: ReadonlySet<string>;
+  /** It may hide text in a way that is not read here: it fetches a style sheet, or says more of itself than is looked at. */
+  readonly unread: boolean;
+  /** What it says of its colours, as a style. */
+  readonly colours: string;
   /** Where the text after it begins. -1: it never ends, and nobody can say what it holds. */
   readonly end: number;
 }
 
-const LOOKED_AT = new Set(['hidden', 'aria-hidden', 'popover', 'style', 'class', 'color', 'id', 'rel']);
+const LOOKED_AT = new Set(['hidden', 'aria-hidden', 'popover', 'style', 'class', 'color', 'id', 'rel', 'bgcolor', 'background', 'text']);
+/** Of one attribute no more than this is looked at. */
+const MOST_OF_ONE = 10_000;
+/** A colour as it is written outside a style. */
+const oldColour = (value: string): string => ((colour) => (/^[0-9a-f]{6}$/.test(colour) ? `#${colour}` : colour))(value.trim().toLowerCase());
 const isSpace = (sign: string | undefined): boolean => sign === ' ' || sign === '\n' || sign === '\t' || sign === '\f' || sign === '\r';
 
 /** What stands in a tag behind its name, sign by sign as the standard reads it, however long it is. */
@@ -77,13 +83,15 @@ function readAttributes(html: string, from: number): { readonly end: number; rea
   return { end: -1, found };
 }
 
-function isHidden(found: ReadonlyMap<string, string>): boolean {
-  const read = (name: string): string | undefined => ((value) => (value === undefined ? undefined : value.length > 10_000 ? value : decodeEntities(value)))(found.get(name));
+function isHidden(found: ReadonlyMap<string, string>, read: (name: string) => string | undefined): boolean {
   if (found.has('hidden') || found.has('popover') || !['false', '', 'undefined'].includes(read('aria-hidden')?.trim().toLowerCase() ?? '')) return true;
-  const colour = read('color')?.trim().toLowerCase();
+  const colour = read('color');
   // Letters of a class that stand there as an entity nobody reads can spell any class.
-  return HIDING_CLASS.test((read('class') ?? '').slice(0, 20_000)) || /&[a-z]\w*;/i.test(read('class') ?? '') || styleHides(read('style') ?? '') || (colour !== undefined && isUnseenColour(/^[0-9a-f]{6}$/.test(colour) ? `#${colour}` : colour));
+  return HIDING_CLASS.test(read('class') ?? '') || /&[a-z]\w*;/i.test(read('class') ?? '') || styleHides(read('style') ?? '') || (colour !== undefined && isUnseenColour(oldColour(colour)));
 }
+
+/** A tag that says nothing of itself. */
+const PLAIN = { hidden: false, id: '', classes: new Set<string>(), unread: false, colours: '' };
 
 /** The tag that begins at `at`. `undefined`: the sign there begins none. */
 export function readTag(html: string, at: number): Tag | undefined {
@@ -93,10 +101,13 @@ export function readTag(html: string, at: number): Tag | undefined {
   let until = from;
   while (until < html.length && html[until] !== '/' && html[until] !== '>' && !isSpace(html[until])) until += 1;
   const { end, found } = readAttributes(html, until);
-  const read = (attribute: string): string => decodeEntities((found.get(attribute) ?? '').slice(0, 20_000)).toLowerCase();
   const name = html.slice(from, Math.min(until, from + 100)).toLowerCase();
-  const classes = found.has('class') ? read('class').split(/\s+/).filter((one) => one !== '') : [];
-  return { name, closing, hidden: !closing && isHidden(found), id: read('id').trim(), classes, fetchesStyle: name === 'link' && /(?:^|\s)stylesheet(?:\s|$)/.test(read('rel')), end };
+  if (closing || found.size === 0) return { ...PLAIN, name, closing, end };
+  const decoded = new Map([...found].map(([attribute, value]) => [attribute, decodeEntities(value.slice(0, MOST_OF_ONE))]));
+  const read = (attribute: string): string => (decoded.get(attribute) ?? '').toLowerCase();
+  const colours = [['style', ''], ['bgcolor', 'background:'], ['background', 'background:url()'], ['color', 'color:'], ['text', 'color:']].flatMap(([attribute = '', name = '']) => (found.has(attribute) ? [`${name}${name === '' ? read(attribute) : oldColour(read(attribute))}`] : [])).join(';');
+  const unread = ((name === 'link' && /(?:^|\s)stylesheet(?:\s|$)/.test(read('rel'))) || [...found.values()].some((value) => value.length > MOST_OF_ONE));
+  return { name, closing, hidden: isHidden(found, (attribute) => decoded.get(attribute)), id: read('id').trim(), classes: new Set(read('class').split(/\s+/).filter((one) => one !== '')), unread, colours, end };
 }
 
 /** Where a comment, a declaration or a processing instruction ends. */

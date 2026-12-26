@@ -4,8 +4,10 @@
  * judged like a style written into the tag. A sheet that is somewhere else is not fetched, and a
  * rule that depends on where an element stands or on what somebody does is not worked out: those
  * are counted, and whoever approves the text is told that it may hold what a visitor does not see.
+ * A sheet may be written to be slow: it is read once, sign by sign, and only so much of it.
  */
-import { ruleHides } from './styles.js';
+import type { Pace } from '../common.js';
+import { Colours, ruleHides } from './styles.js';
 
 /** What has to be true of one element. */
 interface Simple {
@@ -20,67 +22,110 @@ const MOST_NESTED = 32;
 /** Blocks that hold no rules for elements, and the one for paper. */
 const NOT_FOR_TEXT = /^@(?:font-face|(?:-\w+-)?keyframes|page|property|counter-style|font-feature-values|charset|namespace|media\s+print\s*$)/;
 const SIMPLE = /^(\*|[a-z][\w-]*)?((?:[.#][\w\u0080-\uffff-]+)*)$/;
-/** What a browser puts before or after the text of the page, and marks the reader knows by itself. */
-const NO_TEXT = /::?(?:before|after|marker|placeholder|selection|backdrop|first-line|first-letter)$|::[\w-]+(?:\([^)]*\))?$|^(?:\w+)?\[(?:hidden|aria-hidden(?:=["']?true["']?)?)\]$/;
+/** What is no text of the page or not its look at rest, and marks the reader knows by itself. */
+const NO_TEXT = /::?(?:before|after|marker|placeholder|selection|backdrop|file-selector-button|-(?:webkit|moz|ms|o)-[\w-]+)$|^(?:\w+)?\[(?:hidden|aria-hidden(?:=["']?true["']?)?)\]$/;
 
-/** Comments, texts and addresses: whatever stands in them is no rule. */
-const HELD = /\/\*[^]*?(?:\*\/|$)|"(?:[^"\\\n]|\\[^])*"|'(?:[^'\\\n]|\\[^])*'|url\([^()"'\n]*\)/gi;
+/** What is read of all sheets of one page, in characters; the names of a rule count again for every block within it. */
+export const MOST_READ = 1_000_000;
+/** A longer one is not worked out. */
+const MAX_SELECTOR = 300;
+
+/** Where a comment, a text or an address that begins at `at` ends: whatever stands in one is no rule. 0: none begins. -1: it never ends. */
+function endOfHeld(css: string, at: number): number {
+  const sign = css[at];
+  if (sign === '/' && css[at + 1] === '*') return ((end) => (end < 0 ? -1 : end + 2))(css.indexOf('*/', at + 2));
+  if (sign === '<' && css.startsWith('<!--', at)) return at + 4;
+  if (sign === '-' && css.startsWith('-->', at)) return at + 3;
+  let [next, end] = [at + 1, sign];
+  if ((sign === 'u' || sign === 'U') && css.slice(at, at + 4).toLowerCase() === 'url(') {
+    [next, end] = [at + 4, ')'];
+    while (css[next]?.trim() === '') next += 1;
+    // The text within begins there and is read as one.
+    if (css[next] === '"' || css[next] === "'") return 0;
+  } else if (sign !== '"' && sign !== "'") return 0;
+  for (; next < css.length; next += css[next] === '\\' ? 2 : 1) {
+    if (css[next] === end) return next + 1;
+    // A text ends with its line.
+    if (end !== ')' && (css[next] === '\n' || css[next] === '\r' || css[next] === '\f')) return next;
+  }
+  return -1;
+}
+
+/** A block that is open. `within`: the elements it is for; none: nothing but conditions. */
+interface Block {
+  readonly within: readonly string[];
+  readonly skipped: boolean;
+  readonly declared: string[];
+}
 
 export class Sheets {
   /** Rules that hide, by a class, a name or a tag an element must have. */
   readonly #rules = new Map<string, Simple[]>();
+  readonly colours = new Colours();
   /** Sheets and rules that may hide text and were not read. */
   unread = 0;
+  #left = MOST_READ;
 
-  /** Reads what stands between `<style>` and its end. */
-  read(sheet: string): void {
-    const css = sheet.replace(HELD, (one) => (one.startsWith('/*') ? ' ' : one.startsWith('u') || one.startsWith('U') ? 'url()' : '""')).replace(/<!--|-->/g, ' ').toLowerCase();
-    this.#block(css, 0, [], 0);
+  /** Reads what stands between `<style>` and its end, once from its beginning to its end. */
+  async read(sheet: string, pace: Pace): Promise<void> {
+    const css = sheet.slice(0, Math.max(0, this.#left));
+    this.#left -= css.length;
+    if (css.length < sheet.length) this.unread += 1;
+    const open: Block[] = [{ within: [], skipped: false, declared: [] }];
+    let [at, from, said]: [number, number, string[]] = [0, 0, []];
+    while (at <= css.length && open.length <= MOST_NESTED) {
+      if (pace.due(1)) await pace.rest();
+      const sign = css[at];
+      const held = endOfHeld(css, at);
+      if (held !== 0) {
+        said.push(css.slice(from, at), sign === '"' || sign === "'" ? '""' : sign === 'u' || sign === 'U' ? 'url()' : ' ');
+        if (held < 0) this.unread += 1;
+        at = from = held < 0 ? css.length : held;
+      } else if (sign === undefined || sign === '{' || sign === '}' || sign === ';') {
+        this.#said([...said, css.slice(from, at)].join('').trim().toLowerCase(), sign, open);
+        [said, at] = [[], at + 1];
+        from = at;
+      } else at += sign === '\\' && at + 1 < css.length ? 2 : 1;
+    }
+    if (open.length > MOST_NESTED) this.unread += 1;
   }
 
-  /** The rules from `from` to the end of the block they stand in, and where that is. `within`: what the block is for; empty: nothing but conditions. */
-  #block(css: string, from: number, within: readonly string[], depth: number): number {
-    const signs = /[{};]/g;
-    let [at, declared] = [from, ''];
-    for (;;) {
-      signs.lastIndex = at;
-      const found = signs.exec(css);
-      const said = css.slice(at, found?.index ?? css.length).trim();
-      if (found?.[0] === '{') {
-        at = this.#opened(css, signs.lastIndex, said, within, depth);
-        continue;
-      }
-      if (said.startsWith('@import')) this.unread += 1;
-      else if (within.length > 0 && said !== '') declared += `${said};`;
-      if (!found || found[0] === '}') {
-        const judged = ruleHides(declared);
-        if (judged !== 'shows') for (const selector of within) this.#hides(selector, judged === 'hides');
-        // At the outermost level a lone end closes nothing.
-        if (found && depth === 0) {
-          at = signs.lastIndex;
-          continue;
-        }
-        return found ? signs.lastIndex : css.length;
-      }
-      at = signs.lastIndex;
+  /** What stood before `sign`, in the innermost block that is open. */
+  #said(text: string, sign: string | undefined, open: Block[]): void {
+    const { within, skipped, declared } = open.at(-1) as Block;
+    if (sign === '{') {
+      open.push({ within: text.startsWith('@') ? within : selectorsOf(text, within.length > 0), skipped: skipped || NOT_FOR_TEXT.test(text), declared: [] });
+      return;
+    }
+    if (text.startsWith('@import')) this.unread += 1;
+    else if (text !== '') declared.push(text);
+    // An end closes one block, and the end of the sheet all of them. At the outermost level it closes nothing.
+    while (sign !== ';' && open.length > 1) {
+      this.#close(open.pop() as Block);
+      if (sign === '}') return;
     }
   }
 
-  #opened(css: string, from: number, prelude: string, within: readonly string[], depth: number): number {
-    if (depth >= MOST_NESTED) {
-      this.unread += 1;
-      return css.length;
+  #close({ within, skipped, declared }: Block): void {
+    if (skipped || within.length === 0) return;
+    const style = declared.join(';');
+    this.colours.add(style);
+    const judged = ruleHides(style);
+    if (judged === 'shows') return;
+    for (const selector of within) {
+      this.#left -= selector.length;
+      if (this.#left < 0) {
+        this.unread += 1;
+        return;
+      }
+      this.#hides(selector, judged === 'hides');
     }
-    if (NOT_FOR_TEXT.test(prelude)) return endOf(css, from);
-    if (prelude.startsWith('@')) return this.#block(css, from, within, depth + 1);
-    const selectors = prelude.includes('(') ? [prelude] : prelude.split(',').map((one) => one.trim().replace(/\s+/g, ' ')).filter((one) => one !== '');
-    // A rule within a rule is for an element at a certain place.
-    return this.#block(css, from, within.length > 0 ? selectors.map((one) => `& ${one}`) : selectors, depth + 1);
   }
 
   #hides(selector: string, sure: boolean): void {
-    if (NO_TEXT.test(selector)) return;
-    const [whole, tag = '*', rest = ''] = SIMPLE.exec(selector) ?? [];
+    const short = selector.length <= MAX_SELECTOR;
+    if (short && NO_TEXT.test(selector)) return;
+    const [whole, tag = '*', rest = ''] = (short && SIMPLE.exec(selector)) || [];
     if (whole === undefined || !sure) {
       this.unread += 1;
       return;
@@ -94,18 +139,15 @@ export class Sheets {
   }
 
   /** Whether a rule that was read hides this element. */
-  hide(tag: string, name: string, classes: readonly string[]): boolean {
+  hide(tag: string, name: string, classes: ReadonlySet<string>): boolean {
     if (this.#rules.size === 0) return false;
-    const fits = (rule: Simple): boolean => (rule.tag === '*' || rule.tag === tag) && rule.names.every((one) => one === name) && rule.classes.every((one) => classes.includes(one));
-    return ['*', tag, `#${name}`, ...classes.map((one) => `.${one}`)].some((key) => this.#rules.get(key)?.some(fits));
+    const fits = (rule: Simple): boolean => (rule.tag === '*' || rule.tag === tag) && rule.names.every((one) => one === name) && rule.classes.every((one) => classes.has(one));
+    return ['*', tag, `#${name}`, ...[...classes].map((one) => `.${one}`)].some((key) => this.#rules.get(key)?.some(fits));
   }
 }
 
-/** Behind the block that is open at `from`. */
-function endOf(css: string, from: number): number {
-  const signs = /[{}]/g;
-  signs.lastIndex = from;
-  let open = 1;
-  for (let found = signs.exec(css); found; found = signs.exec(css)) if ((open += found[0] === '{' ? 1 : -1) === 0) return signs.lastIndex;
-  return css.length;
+function selectorsOf(prelude: string, inRule: boolean): readonly string[] {
+  const all = prelude.includes('(') ? [prelude] : prelude.split(',').map((one) => one.trim().replace(/\s+/g, ' ')).filter((one) => one !== '');
+  // A rule within a rule is for an element at a certain place.
+  return inRule ? all.map((one) => `& ${one}`) : all;
 }

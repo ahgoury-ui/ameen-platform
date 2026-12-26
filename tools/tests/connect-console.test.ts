@@ -63,11 +63,16 @@ test('one goes through the steps as the console does, and a second finds the dra
 test('every code the wizard can be given has a word, and no word is about nothing', () => {
   const read = (directory: string): string => readdirSync(join(ROOT, directory), { recursive: true, encoding: 'utf8' }).filter((name) => name.endsWith('.ts')).map((name) => readFileSync(join(ROOT, directory, name), 'utf8')).join('\n');
   const [wizard, gateway] = [read('packages/control-plane/src/connect'), read('packages/action-gateway/src')];
-  const told = [...wizard.matchAll(/(?:\btell\((?:[^()']*\? )?|\bcode: |\btried\(|\? )'([a-z]+(?:_[a-z]+)+)'(?: : '([a-z]+(?:_[a-z]+)+)')?/g)].flatMap(([, one, other]) => [one, other]).filter((code): code is string => code !== undefined && !['leave_out', 'address_not_reachable'].includes(code));
+  // Where a person decided otherwise is said in the summary alone, in words of its own.
+  const codesIn = (source: string): readonly string[] => [...source.matchAll(/(?:\btell\((?:[^()']*\? )?|\bcode: |\btried\(|\? )'([a-z]+(?:_[a-z]+)+)'(?: : '([a-z]+(?:_[a-z]+)+)')?/g)].flatMap(([, one, other]) => [one, other]).filter((code): code is string => code !== undefined && !['leave_out', 'address_not_reachable'].includes(code));
+  const summary = readFileSync(join(ROOT, 'packages/control-plane/src/connect/summary.ts'), 'utf8');
+  const [told, departed] = [codesIn(wizard.replace(summary, '')), codesIn(summary)];
+  assert.ok(departed.length > 9, String(departed.length));
+  assert.deepEqual([...new Set(departed)].filter((code) => !Object.hasOwn(en, `d.${code}`)), []);
   assert.ok(told.length > 35, String(told.length));
   assert.deepEqual([...new Set(told)].filter((code) => !Object.hasOwn(en, `p.${code}`)), []);
   const reasons = [...read('packages/action-gateway/src/import').matchAll(/(?:return|reason:|\?|:) '([a-z]+(?:_[a-z]+)+)'/g)].map(([, code]) => code as string);
   assert.deepEqual([...new Set(reasons)].filter((code) => !['n', 'k', 'r'].some((group) => Object.hasOwn(en, `${group}.${code}`))), []);
-  const unused = Object.keys(en).filter((key) => /^[pnkr]\./.test(key)).filter((key) => !`${wizard}${gateway}`.includes(`'${key.slice(2)}'`));
+  const unused = Object.keys(en).filter((key) => /^[pnkrd]\./.test(key)).filter((key) => !`${wizard}${gateway}`.includes(`'${key.slice(2)}'`));
   assert.deepEqual(unused, []);
 });

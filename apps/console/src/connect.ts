@@ -1,5 +1,6 @@
 /** What the wizard that connects a system works with: a draft as the API gives it, and what a person changes in it. Nothing here decides anything; the API says what is still open. */
 import type { Json, Row } from './definition.js';
+import type { Summary } from './summary.js';
 import type { TextKey } from './texts/en.js';
 
 export type Texted = Readonly<Record<string, string>>;
@@ -81,6 +82,8 @@ export interface Looked {
   readonly version: number;
   readonly problems: readonly Open[];
   readonly connectionApproved: boolean;
+  /** What it would do as it is now. */
+  readonly summary?: Summary;
 }
 export interface PackView {
   readonly id: string;
@@ -95,14 +98,17 @@ export const contentOf = ({ title, pack, brand, notices, connection, choices }: 
 export const asJson = (value: unknown): Json => JSON.parse(JSON.stringify(value)) as Json;
 export const lookedOf = (answer: Json): Looked => answer as unknown as Looked;
 export const packsOf = (answer: Json): readonly PackView[] => ((answer as Row)['packs'] ?? []) as unknown as readonly PackView[];
+/** The choice for an operation or a field. Its name is somebody else's word, and may be one that every object has. */
+export const under = <T>(choices: Readonly<Record<string, T>>, name: string): T | undefined => (Object.hasOwn(choices, name) ? choices[name] : undefined);
 export const nameIn = (texts: Texted, locale: string): string => texts[locale] ?? texts['en'] ?? Object.values(texts)[0] ?? '';
 
 export const STEPS = ['assistant', 'connection', 'operations', 'trial', 'approval'] as const;
 export type Step = (typeof STEPS)[number];
 
-const OF_CONNECTION: ReadonlySet<string> = new Set(['connection_missing', 'connection_differs', 'connection_refused']);
+const OF_CONNECTION: ReadonlySet<string> = new Set(['connection_missing', 'connection_differs', 'connection_disabled', 'connection_read_only', 'connection_refused']);
+const OF_ASSISTANT: ReadonlySet<string> = new Set(['brand_unusable', 'says_human']);
 /** Where a person settles it. */
-export const stepFor = ({ code }: Open): Step => (code === 'brand_unusable' ? 'assistant' : OF_CONNECTION.has(code) ? 'connection' : 'operations');
+export const stepFor = ({ code }: Open): Step => (OF_ASSISTANT.has(code) ? 'assistant' : OF_CONNECTION.has(code) ? 'connection' : 'operations');
 
 /** The step somebody goes on with: the first with something open in it. */
 export function stepToStart({ draft, problems }: Looked): Step {
@@ -113,14 +119,14 @@ export function stepToStart({ draft, problems }: Looked): Step {
 }
 
 /** The word for a code, or the code itself when a newer server has one this console does not know. */
-export const wordFor = (texts: Readonly<Record<string, string>>, group: 'p' | 'n' | 'k' | 'r', code: string): string => {
+export const wordFor = (texts: Readonly<Record<string, string>>, group: 'p' | 'n' | 'k' | 'r' | 'd', code: string): string => {
   const key = `${group}.${code}`;
   return Object.hasOwn(texts, key) ? (texts[key] as string) : code;
 };
 
 /** Another choice for one operation. Whoever changes what it does has to look at it again. */
 export function changed(content: Content, operation: string, change: Partial<Choice>): Content {
-  const now = content.choices[operation];
+  const now = under(content.choices, operation);
   if (!now) return content;
   const looked = Object.hasOwn(change, 'reviewed') || Object.keys(change).every((name) => name === 'use');
   return { ...content, choices: { ...content.choices, [operation]: { ...now, ...change, ...(looked ? {} : { reviewed: false }) } } };
@@ -170,6 +176,6 @@ export interface Reply {
 export const waitsForYes = (replies: readonly Reply[]): boolean => replies.at(-1)?.asksToConfirm === true;
 
 /** Those that are ready to be looked at first, then by name. */
-export const inOrder = (operations: readonly Operation[], choices: Content['choices']): readonly Operation[] => [...operations].sort((a, b) => Number(choices[b.name]?.use ?? false) - Number(choices[a.name]?.use ?? false) || (a.name < b.name ? -1 : 1));
+export const inOrder = (operations: readonly Operation[], choices: Content['choices']): readonly Operation[] => [...operations].sort((a, b) => Number(under(choices, b.name)?.use ?? false) - Number(under(choices, a.name)?.use ?? false) || (a.name < b.name ? -1 : 1));
 
 export const STEP_TITLES: Readonly<Record<Step, TextKey>> = { assistant: 'c.assistant', connection: 'c.connection', operations: 'c.operations', trial: 'c.trial', approval: 'c.approval' };

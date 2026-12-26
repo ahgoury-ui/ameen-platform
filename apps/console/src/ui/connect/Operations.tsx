@@ -1,6 +1,6 @@
 /** @jsxRuntime automatic */
 import { useState, type ReactNode } from 'react';
-import { changed, inOrder, wordFor, type Choice, type Operation } from '../../connect.js';
+import { changed, inOrder, under, wordFor, type Choice, type Operation } from '../../connect.js';
 import { useAround } from '../context.js';
 import { Check, InLanguages, Pick, TextBox } from './fields.js';
 import { InputsTable, ResultsTable } from './FieldTables.js';
@@ -103,7 +103,7 @@ export function Operations({ work }: { readonly work: Work }): ReactNode {
     <>
       <p className="hint">{texts['c.operationsHint']}</p>
       {source.operations.length > 8 && <TextBox label={texts['u.search']} value={wanted} onType={setWanted} />}
-      {shown.map((operation) => ((choice) => (choice ? <OperationCard key={operation.name} work={work} operation={operation} choice={choice} /> : null))(work.content.choices[operation.name]))}
+      {shown.map((operation) => ((choice) => (choice ? <OperationCard key={operation.name} work={work} operation={operation} choice={choice} /> : null))(under(work.content.choices, operation.name)))}
       {shown.length === 0 && <p>{texts['u.empty']}</p>}
     </>
   );

@@ -15,7 +15,7 @@ const EVIL = '<img src=x onerror=alert(1)>"\'';
 const BLOCK = connectScreens[0]?.blocks[0] as WizardBlock;
 const field = (pointer: string, more: object = {}) => ({ pointer, name: pointer.split('/').at(-1) ?? '', type: 'string', required: true, description: EVIL, ...more });
 const OPERATIONS: readonly Operation[] = [
-  { name: 'listOrders', access: 'read', notes: ['deprecated', 'a_code_of_tomorrow'], title: EVIL, description: EVIL, inputs: [field('/query/customerId'), field('/query/page', { type: 'integer', required: false })], outputs: [], leftOut: [{ pointer: '/query/x', reason: 'choice', required: false }], rest: { method: 'GET', path: '/orders' } },
+  { name: 'listOrders', access: 'read', notes: ['deprecated', 'a_code_of_tomorrow'], title: EVIL, description: EVIL, inputs: [field('/query/customerId'), field('/query/page', { type: 'integer', required: false })], outputs: [field('/orders/*/phone', { type: 'phone-kind', description: `of the courier ${EVIL}` })], leftOut: [{ pointer: '/query/x', reason: 'choice', required: false }], rest: { method: 'GET', path: '/orders' } },
   { name: 'cancelOrder', access: 'write', notes: [], title: 'Cancel', description: '', inputs: [field('/body/orderId'), field('/body/channel')], outputs: [], leftOut: [], rest: { method: 'POST', path: '/orders/cancel' } },
   { name: 'aboutUs', access: 'read', notes: [], title: 'About', description: '', inputs: [], outputs: [], leftOut: [] },
 ];
@@ -86,7 +86,8 @@ for (const language of Object.keys(LANGUAGES) as Language[]) {
       assert.ok(html.includes(texts['c.notLive']) && html.includes('aria-current="step"'), step);
     }
     const all = show(<DraftView block={BLOCK} start={looked()} packs={[PACK]} step="operations" onClose={nothing} />, language);
-    for (const text of ['c.documentSays', 'c.alwaysConfirmed', 'c.customerSees', 'c.reviewed', 'p.not_reviewed', 'n.deprecated'] as const) assert.ok(all.includes(texts[text]), text);
+    for (const text of ['c.documentSays', 'c.alwaysConfirmed', 'c.customerSees', 'c.reviewed', 'p.not_reviewed', 'n.deprecated', 'c.namesOnly', 'c.notDescribed'] as const) assert.ok(all.includes(texts[text]), text);
+    assert.ok(all.includes('phone-kind') && all.includes('of the courier &lt;img'), 'what the document says of a field of the answer stands beside it');
     assert.ok(all.includes('a_code_of_tomorrow'), 'a note without a word is shown as it is');
     assert.ok(show(<DraftView block={BLOCK} start={looked()} packs={[PACK]} step="trial" onClose={nothing} />, language).includes(texts['c.sandbox']));
     assert.equal(show(<DraftView block={BLOCK} start={looked()} packs={[PACK]} step="approval" onClose={nothing} />, language).includes(`>${texts['c.submit']}</button>`), false, 'nothing is asked for while something is open');

@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { contentOf, asJson, lookedOf, type Content, type Looked, type PackView } from '../../connect.js';
 import type { Action, Json, Row, WizardBlock } from '../../definition.js';
 import { contextOf, requestOf, type Typed } from '../../form.js';
+import { useUnsaved } from '../../leaving.js';
 import { isEnded, useAround } from '../context.js';
 
 export interface Work {
@@ -41,6 +42,7 @@ export function useWork(block: WizardBlock, start: Looked, packs: readonly PackV
   const [looked, setLooked] = useState(start);
   const [content, setContent] = useState<Content>(() => contentOf(start.draft));
   const [dirty, setDirty] = useState(false);
+  useUnsaved(dirty);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<unknown>(undefined);
   const take = (next: Looked): void => {

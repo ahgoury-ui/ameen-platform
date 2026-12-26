@@ -86,7 +86,7 @@ async function orNothing(places: Promise<readonly TextPlace[]>): Promise<readonl
 
 const nameOf = ({ agent, subAgent, action }: TextPlace): string | null => action ?? (agent === undefined ? null : [agent, ...(subAgent === undefined ? [] : [subAgent])].join('/'));
 
-/** Asks the plain requests of the tenant's packs once over its overlays as they are, and once with `wanted` in the place of the one for its pack. `said`: phrases to be asked as well; only those that go somewhere now can move. */
+/** Asks the plain requests of the tenant's packs once over its overlays as they are, and once with `wanted` in the place of the one for its pack. `said`: phrases to be asked as well; only those that go somewhere now, to an action or to an agent that would ask, can move. */
 export async function movesOf(deps: Pick<ControlPlaneDeps, 'packs' | 'registry'>, scope: TenantScope, wanted: Overlay, said: readonly string[] = []): Promise<readonly Move[]> {
   const shelf = createShelf(deps.packs);
   const requests = currentTenant().packIds.flatMap((reference) => ((pack) => (pack ? requestsOf(pack) : []))(shelf.find(reference)));
@@ -96,7 +96,7 @@ export async function movesOf(deps: Pick<ControlPlaneDeps, 'packs' | 'registry'>
   if (now.length === 0 || next.length === 0) return [];
   return texts.flatMap((text, index): Move[] => {
     const [before, after] = [now[index] as TextPlace, next[index] as TextPlace];
-    if (nameOf(before) === nameOf(after) || (before.action === undefined && !requests.includes(text))) return [];
+    if (nameOf(before) === nameOf(after) || (nameOf(before) === null && !requests.includes(text))) return [];
     return [{ text, from: nameOf(before), to: nameOf(after), ...(after.rule === undefined ? {} : { rule: after.rule }) }];
   });
 }

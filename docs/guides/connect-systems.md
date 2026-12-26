@@ -53,7 +53,7 @@ A draft is kept on the server when you press **Keep**; the console warns before 
 2. Then whatever the pack's patterns find an action for.
 3. Then your phrases. The exception is a phrase of words the patterns take already, such as "my points": it comes before the patterns, because you wrote it on purpose.
 
-Every plain request the pack knows that would go elsewhere is named on the screen. Look at the list.
+Every plain request the pack knows that would go elsewhere is named on the screen. Look at the list: other messages that contain the same words go the same way.
 
 **The name and the notice.** A text in which the assistant says of itself that it is a human ("I am a human", «أنا إنسان») is refused. Every other text that speaks of people is pointed out to you and to the second person, beside what is always said: "Ask for a human agent at any time" is honest, "Live support, Sara" may mislead. You two decide. A name without a color keeps the color that is in force.
 

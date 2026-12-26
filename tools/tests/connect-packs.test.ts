@@ -40,6 +40,10 @@ test('no Arabic word of everyday takes a request from a pack, and a whole wish t
   assert.deepEqual(wish.problems, []);
   assert.ok(wish.summary.moves.length > 0 && wish.summary.moves.some(({ text, to }: any) => text.includes('بطاقتي') && to === 'custom.list_deliveries'), JSON.stringify(wish.summary.moves));
 
+  // The pack knows what this is about and would ask which: a stolen card is no delivery, so that is named too.
+  const open = await say('بطاقة الصراف');
+  assert.ok(open.summary.moves.some(({ text, from, to }: any) => text === 'بطاقة الصراف' && /^cards/.test(from) && to === 'custom.list_deliveries'), JSON.stringify(open.summary.moves));
+
   // In force, the pack still answers whatever one of its rules knows, also when the tenant's words are in it.
   const own = await say('شحناتي');
   assert.deepEqual([own.problems, own.summary.moves], [[], []]);

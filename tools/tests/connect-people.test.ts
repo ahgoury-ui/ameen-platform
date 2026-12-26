@@ -55,7 +55,7 @@ test('one prepares, another takes over, and only who may do each part alone asks
   assert.deepEqual([read.customerFrom, write.customerFrom, write.asksFor.map(({ name, couldName }: any) => [name, couldName])], ['sign-in', 'sign-in', [['deliveryId', 'something'], ['newDate', undefined]]]);
   assert.deepEqual(write.departures, [{ code: 'asked_for_a_reference', field: '/path/deliveryId' }], 'that the customer says which one it is');
   assert.deepEqual([summary.wanted.system.address, summary.wanted.system.credential, summary.wanted.system.isNew], [`${world.systems}/deliveries`, null, true]);
-  assert.deepEqual([summary.wanted.assistant.brand.name, summary.wanted.assistant.alwaysSaid.length > 0, summary.wanted.moves], ['Mira', true, []]);
+  assert.deepEqual([summary.wanted.assistant.brand.name, summary.wanted.assistant.alwaysSaid.length > 0, summary.wanted.moves.map(({ text, from, to }: any) => [text, from, to])], ['Mira', true, [['my deliveries', 'orders', 'custom.list_deliveries'], ['move delivery', 'orders', 'custom.move_delivery'], ['move my delivery', 'orders', 'custom.move_delivery']]]);
   assert.ok(read.shows.some(({ from, masked }: any) => from === '/deliveries/*/courierPhone' && masked) && !JSON.stringify(read.shows).includes('routeNotes'));
   await second(`/changes/${id}/decision`, { approve: true });
   assert.equal(await status(engineer(`/changes/${id}/apply`, {})), 403, 'an approval does not lend a permission');

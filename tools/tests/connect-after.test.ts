@@ -103,12 +103,13 @@ test('a word that takes requests from the pack is refused when it is common, and
   // What a rule of the pack answers stays with the pack: the phrase would never be asked.
   kept = await admin(at, { version: kept.version, content: saying(['invoice for my order', 'my deliveries']) }, 'PUT');
   assert.deepEqual(kept.problems, [{ code: 'phrase_answered', operation: 'listDeliveries', field: 'invoice for my order (orders.get_invoice)' }]);
-  assert.deepEqual(kept.summary.moves, []);
+  // The pack takes a delivery for something about orders and would ask which: that it goes elsewhere is named.
+  assert.deepEqual(kept.summary.moves.map(({ text, from, to }: any) => [text, from, to]), [['my deliveries', 'orders', 'custom.list_deliveries'], ['move delivery', 'orders', 'custom.move_delivery'], ['move my delivery', 'orders', 'custom.move_delivery']]);
   // Words that only the pack's patterns take, in more than one word: that may be meant, so it is named.
   kept = await admin(at, { version: kept.version, content: saying(['my points', 'my deliveries']) }, 'PUT');
   assert.deepEqual(kept.problems, []);
   const taken = kept.summary.moves;
-  assert.ok(taken.length > 0 && taken.every(({ from, to, text }: any) => from !== to && to === 'custom.list_deliveries' && typeof text === 'string'), JSON.stringify(taken));
+  assert.ok(taken.some(({ text, to }: any) => text === 'my points' && to === 'custom.list_deliveries') && taken.every(({ from, to, text }: any) => from !== to && /^custom\.(list_deliveries|move_delivery)$/.test(to) && typeof text === 'string'), JSON.stringify(taken));
   const { change } = await admin(`${at}/changes`, { version: kept.version, reason: 'it is meant' });
   assert.deepEqual((await second(`/changes/${change.id}`)).content.parts[0].wanted.moves, taken);
   await second(`/changes/${change.id}/decision`, { approve: true });

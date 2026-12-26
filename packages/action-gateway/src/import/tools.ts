@@ -9,7 +9,6 @@ import { TOOL_NAME, type ToolDefinition } from '../mcp/tools.js';
 import { Budget, flatten, shownText } from './fields.js';
 import { takesKey, verbOf, wordsIn, type ImportedOperation, type SkippedOperation } from './operations.js';
 
-const MAX_PARTS = 60_000;
 const MAX_INPUTS = 40;
 
 function readTool({ name, digest, definition }: ToolDefinition, budget: Budget): ImportedOperation | string {
@@ -35,7 +34,7 @@ function readTool({ name, digest, definition }: ToolDefinition, budget: Budget):
 }
 
 export function readTools(tools: readonly ToolDefinition[]): { readonly operations: readonly ImportedOperation[]; readonly skipped: readonly SkippedOperation[] } {
-  const budget = new Budget(MAX_PARTS);
+  const budget = new Budget();
   const operations: ImportedOperation[] = [];
   const skipped: SkippedOperation[] = [];
   const seen = new Map<string, number>();

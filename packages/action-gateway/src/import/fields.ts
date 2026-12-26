@@ -48,15 +48,44 @@ export function shownText(value: unknown, max: number): string {
   return [...text].slice(0, max).join('');
 }
 
-/** What is still allowed to be looked at in one document. A small document can name one part of itself so often that it stands for a very large one. */
+/** How much of one document, or of one list of tools, is looked at: every property, part, choice and media type counts, each time it is looked at. */
+export const MAX_PARTS = 300_000;
+const MAX_PROPERTIES = 1000;
+const MAX_MERGED = 100;
+const MAX_REFERENCE = 512;
+
+interface Shape {
+  readonly type: string | undefined;
+  readonly schema: JsonObject;
+  readonly properties: ReadonlyMap<string, JsonValue>;
+  readonly required: ReadonlySet<string>;
+}
+
+/**
+ * What is still allowed to be looked at in one document, and what was found already. A small
+ * document can name one part of itself so often that it stands for a very large one: each part is
+ * worked out once, and whatever is done with it again is counted again.
+ */
 export class Budget {
   #left: number;
-  constructor(parts: number) {
+  readonly #places = new WeakMap<object, Map<string, JsonValue | undefined>>();
+  readonly shapes = new WeakMap<object, Shape | LeftOut['reason']>();
+  readonly singles = new WeakMap<object, Single | undefined>();
+  /** Schemas that are being worked out. One that is met again adds itself to itself. */
+  readonly open = new Set<object>();
+  constructor(parts: number = MAX_PARTS) {
     this.#left = parts;
   }
-  spend(): void {
-    this.#left -= 1;
+  spend(parts = 1): void {
+    this.#left -= parts;
     if (this.#left < 0) throw fail('validation_failed', 'document_too_complex');
+  }
+  at(root: JsonValue, reference: string): JsonValue | undefined {
+    if (!isRecord(root)) return undefined;
+    let known = this.#places.get(root);
+    if (!known) this.#places.set(root, (known = new Map()));
+    if (!known.has(reference)) known.set(reference, at(root, reference));
+    return known.get(reference);
   }
 }
 
@@ -85,47 +114,73 @@ export function resolve(root: JsonValue, value: unknown, budget: Budget): JsonOb
     if (reference === undefined) return current as JsonObject;
     if (typeof reference !== 'string') return 'reference_unusable';
     if (!reference.startsWith('#/')) return 'external_reference';
-    current = at(root, reference);
+    if (reference.length > MAX_REFERENCE) return 'reference_unusable';
+    current = budget.at(root, reference);
   }
   return 'reference_unusable';
-}
-
-interface Shape {
-  readonly type: string | undefined;
-  readonly schema: JsonObject;
-  readonly properties: ReadonlyMap<string, JsonValue>;
-  readonly required: ReadonlySet<string>;
 }
 
 /** One schema with what `allOf` adds to it, and the one real branch of a choice between something and nothing. */
 function shapeOf(root: JsonValue, value: unknown, budget: Budget, hops = 0): Shape | LeftOut['reason'] {
   const schema = resolve(root, value, budget);
   if (typeof schema === 'string') return schema;
-  if (hops > MAX_HOPS) return 'too_deep';
+  const known = budget.shapes.get(schema);
+  if (known !== undefined) return known;
+  if (hops > MAX_HOPS || budget.open.has(schema)) return 'too_deep';
+  budget.open.add(schema);
+  const found = madeOf(root, schema, budget, hops);
+  budget.open.delete(schema);
+  // How deep is too deep depends on where one comes from, so that is worked out each time, and counted.
+  if (found !== 'too_deep') budget.shapes.set(schema, found);
+  return found;
+}
+
+function madeOf(root: JsonValue, schema: JsonObject, budget: Budget, hops: number): Shape | LeftOut['reason'] {
   for (const word of ['oneOf', 'anyOf'] as const) {
-    if (schema[word] === undefined) continue;
-    const real = Array.isArray(schema[word]) ? (schema[word] as readonly JsonValue[]).filter((one) => !(isRecord(one) && one['type'] === 'null')) : [];
+    const choices = schema[word];
+    if (choices === undefined) continue;
+    if (!Array.isArray(choices)) return 'choice';
+    budget.spend(choices.length);
+    const real = (choices as readonly JsonValue[]).filter((one) => !(isRecord(one) && one['type'] === 'null'));
     return real.length === 1 ? shapeOf(root, real[0], budget, hops + 1) : 'choice';
   }
-  const properties = new Map<string, JsonValue>(isRecord(schema['properties']) ? (Object.entries(schema['properties']) as [string, JsonValue][]) : []);
-  const required = new Set<string>(Array.isArray(schema['required']) ? (schema['required'] as readonly unknown[]).filter((name): name is string => typeof name === 'string') : []);
-  const types = (Array.isArray(schema['type']) ? (schema['type'] as readonly unknown[]) : [schema['type']]).filter((type): type is string => typeof type === 'string' && type !== 'null');
+  const properties = new Map<string, JsonValue>();
+  const required = new Set<string>();
+  const add = (names: readonly string[], valueOf: (name: string) => JsonValue): boolean => {
+    budget.spend(names.length);
+    if (names.length > MAX_PROPERTIES) return false;
+    for (const name of names) properties.set(name, valueOf(name));
+    return properties.size <= MAX_PROPERTIES;
+  };
+  const need = (names: Iterable<unknown>, count: number): void => {
+    budget.spend(count);
+    for (const name of names) if (typeof name === 'string') required.add(name);
+  };
+  const own = schema['properties'];
+  if (isRecord(own) && !add(Object.keys(own), (name) => own[name] as JsonValue)) return 'too_many';
+  if (Array.isArray(schema['required'])) need(schema['required'] as readonly unknown[], schema['required'].length);
+  const given = (Array.isArray(schema['type']) ? (schema['type'] as readonly unknown[]) : [schema['type']]).slice(0, 10);
+  const types = given.filter((type): type is string => typeof type === 'string' && type !== 'null');
   let type = types.length === 1 ? types[0] : undefined;
   if (Array.isArray(schema['allOf'])) {
-    for (const part of schema['allOf'] as readonly JsonValue[]) {
+    const parts = schema['allOf'] as readonly JsonValue[];
+    if (parts.length > MAX_MERGED) return 'too_many';
+    for (const part of parts) {
       const more = shapeOf(root, part, budget, hops + 1);
       if (typeof more === 'string') return more;
-      for (const [name, property] of more.properties) properties.set(name, property);
-      for (const name of more.required) required.add(name);
+      if (!add([...more.properties.keys()], (name) => more.properties.get(name) as JsonValue)) return 'too_many';
+      need(more.required, more.required.size);
       type ??= more.type;
     }
   }
   return { type: type ?? (properties.size > 0 ? 'object' : schema['items'] !== undefined ? 'array' : Array.isArray(schema['enum']) ? 'string' : undefined), schema, properties, required };
 }
 
+type Single = Pick<ImportedField, 'type' | 'values' | 'minimum' | 'maximum' | 'description'>;
+
 const bound = (value: unknown): number | undefined => (typeof value === 'number' && Number.isFinite(value) ? value : undefined);
 
-function single(type: string, schema: JsonObject): Pick<ImportedField, 'type' | 'values' | 'minimum' | 'maximum'> | undefined {
+function valueOf(type: string, schema: JsonObject): Omit<Single, 'description'> | undefined {
   const [minimum, maximum] = [bound(schema['minimum']), bound(schema['maximum'])];
   const bounds = { ...(minimum === undefined ? {} : { minimum }), ...(maximum === undefined ? {} : { maximum }) };
   switch (type) {
@@ -141,6 +196,16 @@ function single(type: string, schema: JsonObject): Pick<ImportedField, 'type' | 
   }
 }
 
+/** The one value a schema stands for, worked out once however often it is named. */
+function single({ type, schema }: Shape, budget: Budget): Single | undefined {
+  if (type === undefined) return undefined;
+  if (!budget.singles.has(schema)) {
+    const value = valueOf(type, schema);
+    budget.singles.set(schema, value && { ...value, description: shownText(schema['description'], 300) });
+  }
+  return budget.singles.get(schema);
+}
+
 const escaped = (name: string): string => name.replace(/~/g, '~0').replace(/\//g, '~1');
 
 export interface FlattenOptions {
@@ -154,27 +219,33 @@ export interface FlattenOptions {
 export function flatten({ root, budget, lists }: FlattenOptions, value: unknown, base: string, isRequired = true): Flat {
   const fields: ImportedField[] = [];
   const leftOut: LeftOut[] = [];
+  const isFull = (): boolean => leftOut.length >= MAX_FIELDS;
+  const leave = (pointer: string, reason: LeftOut['reason'], required: boolean): void => {
+    if (!isFull()) leftOut.push({ pointer, reason, required });
+  };
   const visit = (part: unknown, pointer: string, name: string, required: boolean, level: number): void => {
-    const leave = (reason: LeftOut['reason']): void => void (leftOut.length < MAX_FIELDS && leftOut.push({ pointer, reason, required }));
-    if (level > MAX_LEVELS) return leave('too_deep');
+    if (level > MAX_LEVELS) return leave(pointer, 'too_deep', required);
     const shape = shapeOf(root, part, budget);
-    if (typeof shape === 'string') return leave(shape);
-    const { type, schema, properties } = shape;
-    if (type === 'object') {
-      if (properties.size === 0) return leave('free_object');
-      for (const [key, below] of properties) {
-        const place = `${pointer}/${escaped(key)}`;
-        if (RESERVED.has(key) || key.length > MAX_NAME || shownText(key, MAX_NAME) !== key) leftOut.length < MAX_FIELDS && leftOut.push({ pointer, reason: 'name_unusable', required: required && shape.required.has(key) });
-        else visit(below, place, key, required && shape.required.has(key), level + 1);
+    if (typeof shape === 'string') return leave(pointer, shape, required);
+    if (shape.type === 'object') {
+      if (shape.properties.size === 0) return leave(pointer, 'free_object', required);
+      for (const [key, below] of shape.properties) {
+        if (isFull()) return;
+        budget.spend();
+        const isNeeded = required && shape.required.has(key);
+        if (key.length > MAX_NAME || RESERVED.has(key) || shownText(key, MAX_NAME) !== key) leave(pointer, 'name_unusable', isNeeded);
+        else visit(below, `${pointer}/${escaped(key)}`, key, isNeeded, level + 1);
       }
       return;
     }
-    if (type === 'array') return lists ? visit(schema['items'], `${pointer}/*`, name, required, level + 1) : leave('list');
-    const found = type === undefined ? undefined : single(type, schema);
-    if (!found) return leave('unknown_type');
-    if (fields.length >= MAX_FIELDS) return leave('too_many');
-    fields.push({ pointer, name, required, description: shownText(schema['description'], 300), ...found });
+    if (shape.type === 'array') return lists ? visit(shape.schema['items'], `${pointer}/*`, name, required, level + 1) : leave(pointer, 'list', required);
+    const found = single(shape, budget);
+    if (!found) return leave(pointer, 'unknown_type', required);
+    if (fields.length >= MAX_FIELDS) return leave(pointer, 'too_many', required);
+    fields.push({ pointer, name, required, ...found });
   };
   visit(value, base, base.split('/').at(-1) ?? '', isRequired, 0);
+  // Nothing was looked at after the list was full. Something needed may be among it.
+  if (isFull()) leftOut[MAX_FIELDS - 1] = { pointer: base, reason: 'too_many', required: isRequired };
   return { fields, leftOut };
 }

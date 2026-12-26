@@ -13,7 +13,6 @@ import { Names, takesKey, verbOf, wordsIn, type ImportedOperation, type Proposed
 
 export const MAX_DOCUMENT_CHARS = 2_000_000;
 const MAX_OPERATIONS = 300;
-const MAX_PARTS = 60_000;
 const MAX_INPUTS = 40;
 const METHODS = { get: 'GET', post: 'POST', put: 'PUT', patch: 'PATCH', delete: 'DELETE' } as const;
 type Method = keyof typeof METHODS;
@@ -113,9 +112,12 @@ function takeParameter({ root, budget }: Reading, parameter: JsonObject, places:
   return undefined;
 }
 
-const jsonContent = (content: unknown): JsonValue | undefined => {
+const jsonContent = (content: unknown, budget: Budget): JsonValue | undefined => {
   if (!isRecord(content)) return undefined;
-  const found = Object.entries(content).find(([type]) => /^application\/(?:[\w.+-]+\+)?json\b/i.test(type))?.[1];
+  const types = Object.keys(content);
+  budget.spend(types.length);
+  const type = types.find((one) => /^application\/(?:[\w.+-]+\+)?json\b/i.test(one.slice(0, 200)));
+  const found = type === undefined ? undefined : content[type];
   return isRecord(found) ? ((found['schema'] ?? {}) as JsonValue) : undefined;
 };
 
@@ -125,7 +127,7 @@ function takeBody({ root, budget }: Reading, operation: JsonObject, method: Meth
   if (typeof body === 'string') return body;
   // Many documents forget to say that a body is needed. What it needs when it is there is asked for either way.
   const required = body['required'] === true;
-  const schema = jsonContent(body['content']);
+  const schema = jsonContent(body['content'], budget);
   if (schema === undefined || method === 'get') return required ? 'body_not_json' : undefined;
   const flat = flatten({ root, budget, lists: false }, schema, '/body');
   if (flat.fields.some(({ pointer }) => pointer === '/body') || flat.leftOut.some((one) => one.required)) return 'body_unusable';
@@ -138,7 +140,7 @@ function outputsOf({ root, budget }: Reading, operation: JsonObject): Flat {
   const responses = isRecord(operation['responses']) ? operation['responses'] : {};
   const status = ['200', '201', '202', '203', '2XX', '2xx', 'default'].find((code) => Object.hasOwn(responses, code));
   const response = status === undefined ? undefined : resolve(root, responses[status], budget);
-  const schema = typeof response === 'object' ? jsonContent(response['content']) : undefined;
+  const schema = typeof response === 'object' ? jsonContent(response['content'], budget) : undefined;
   return schema === undefined ? { fields: [], leftOut: [] } : flatten({ root, budget, lists: true }, schema, '', false);
 }
 
@@ -154,8 +156,9 @@ function accessOf(method: Method, path: string, operation: JsonObject): { readon
 }
 
 function parametersOf(reading: Reading, item: JsonObject, operation: JsonObject): readonly JsonObject[] | undefined {
-  const listed = [item['parameters'], operation['parameters']].flatMap((list) => (Array.isArray(list) ? (list as readonly JsonValue[]) : []));
-  if (listed.length > MAX_INPUTS * 2) return undefined;
+  const lists = [item['parameters'], operation['parameters']].filter((list): list is JsonValue[] => Array.isArray(list));
+  if (lists.reduce((sum, { length }) => sum + length, 0) > MAX_INPUTS * 2) return undefined;
+  const listed = lists.flat();
   const found = new Map<string, JsonObject>();
   for (const one of listed) {
     const parameter = resolve(reading.root, one, reading.budget);
@@ -203,7 +206,7 @@ export function readOpenApi(text: string): ImportedDocument {
   const version = root['openapi'];
   if (typeof version !== 'string' || !/^3\.[012]\.\d{1,3}(?:-[A-Za-z0-9.]{1,16})?$/.test(version)) throw refused('document_not_openapi_3');
   if (!isRecord(root['paths'])) throw refused('document_without_paths');
-  const reading: Reading = { root: root as JsonObject, budget: new Budget(MAX_PARTS), names: new Names() };
+  const reading: Reading = { root: root as JsonObject, budget: new Budget(), names: new Names() };
   const operations: ImportedOperation[] = [];
   const skipped: SkippedOperation[] = [];
   let count = 0;

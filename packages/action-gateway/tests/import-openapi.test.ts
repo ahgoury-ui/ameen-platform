@@ -99,6 +99,13 @@ test('a document that is not one, or that would take long, is refused at once', 
   // A small document that stands for a very large one: ten references to ten references, and so on.
   const bomb = Object.fromEntries(Array.from({ length: 12 }, (_unused, level) => [`L${level}`, { type: 'object', properties: Object.fromEntries(Array.from({ length: 10 }, (_none, index) => [`p${index}`, level === 11 ? { type: 'string' } : { $ref: `#/components/schemas/L${level + 1}` }])) }]));
   const started = performance.now();
-  assert.throws(() => read({ '/x': { get: { responses: { 200: json({ $ref: '#/components/schemas/L0' }) } } } }, { components: { schemas: bomb } }), reason('document_too_complex'));
+  const answer = { get: { responses: { 200: json({ $ref: '#/components/schemas/L0' }) } } };
+  // Once, it is looked at until there is more than a person would read. Again and again, that adds up.
+  const [once] = read({ '/x': answer }, { components: { schemas: bomb } }).operations;
+  assert.deepEqual([once?.outputs, once?.leftOut.length], [[], 200]);
+  const large = { type: 'object', properties: Object.fromEntries(Array.from({ length: 900 }, (_none, index) => [`q${index}`, { type: 'string' }])) };
+  const merged = Object.fromEntries(Array.from({ length: 5 }, (_none, index) => [`M${index}`, { allOf: Array.from({ length: 90 }, () => ({ $ref: '#/components/schemas/Large' })) }]));
+  const often = Object.fromEntries(Array.from({ length: 5 }, (_none, index) => [`/x${index}`, { get: { responses: { 200: json({ $ref: `#/components/schemas/M${index}` }) } } }]));
+  assert.throws(() => read(often, { components: { schemas: { Large: large, ...merged } } }), reason('document_too_complex'));
   assert.ok(performance.now() - started < 2000);
 });

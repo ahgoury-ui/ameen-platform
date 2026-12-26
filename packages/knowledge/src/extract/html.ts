@@ -3,10 +3,11 @@
  * runs nothing, fetches nothing and follows nothing. What a visitor would not see is left out:
  * comments, scripts, styles, and whatever the page itself marks as hidden, makes too faint or too
  * small to read, or moves off the screen; and so is what cannot be told with certainty.
- * A page can also hide text by rules in a style sheet, which are not read here; that is one reason
- * why a person looks at the text before it is used.
+ * Rules in the page's own style sheets are read as far as they are plain (`sheets.ts`). Whatever
+ * else can hide text is counted, and a person looks at the text before it is used.
  */
 import type { Collector } from './blocks.js';
+import { Sheets } from './sheets.js';
 import { decodeEntities } from './entities.js';
 import { BREAKS, Open, RAW, readTag, skipDeclaration, skipRaw } from './tags.js';
 import { Writer } from './writer.js';
@@ -14,8 +15,32 @@ import { Writer } from './writer.js';
 /** What stands around a page's content. */
 const AROUND = new Set(['nav', 'footer', 'button', 'dialog', 'datalist']);
 
+/** The style sheets of a page, wherever in it they stand: a rule at its end holds for its beginning. */
+async function sheetsOf(html: string, { pace }: Collector): Promise<Sheets> {
+  const [sheets, ends] = [new Sheets(), new Map<string, number>()];
+  let at = html.indexOf('<');
+  while (at >= 0) {
+    const sign = html[at + 1];
+    const tag = sign === '!' || sign === '?' ? undefined : readTag(html, at);
+    if (tag && tag.end < 0) break;
+    let next = tag?.end ?? (sign === '!' || sign === '?' ? skipDeclaration(html, at) : at + 1);
+    if (tag?.fetchesStyle) sheets.unread += 1;
+    if (tag && !tag.closing && RAW.has(tag.name)) {
+      next = skipRaw(html, tag.name, tag.end, ends);
+      if (tag.name === 'style') sheets.read(html.slice(tag.end, next).replace(/<\/style[^]*$/i, ''));
+      // A drawing may bring rules for the whole page.
+      else if ((tag.name === 'svg' || tag.name === 'noscript') && /<(?:style|link)/i.test(html.slice(tag.end, next))) sheets.unread += 1;
+    }
+    if (pace.due(next - at)) await pace.rest();
+    at = html.indexOf('<', next);
+  }
+  return sheets;
+}
+
 export async function readHtml(html: string, into: Collector): Promise<void> {
   const [open, writer, ends] = [new Open(), new Writer(into), new Map<string, number>()];
+  const sheets = await sheetsOf(html, into);
+  into.unreadStyles += sheets.unread;
   let at = 0;
   while (at < html.length) {
     const next = html.indexOf('<', at);
@@ -44,8 +69,9 @@ export async function readHtml(html: string, into: Collector): Promise<void> {
     if (tag.closing) open.close(tag.name);
     else if (RAW.has(tag.name)) at = skipRaw(html, tag.name, tag.end, ends);
     else {
-      if (tag.hidden) into.hiddenParts += 1;
-      open.open(tag.name, tag.hidden || AROUND.has(tag.name));
+      const hidden = tag.hidden || sheets.hide(tag.name, tag.id, tag.classes);
+      if (hidden) into.hiddenParts += 1;
+      open.open(tag.name, hidden || AROUND.has(tag.name));
     }
     if (into.pace.due(tag.end - next)) await into.pace.rest();
   }

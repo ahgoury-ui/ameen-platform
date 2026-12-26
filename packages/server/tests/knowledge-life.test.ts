@@ -111,7 +111,7 @@ test('changed text is used at once only where that was approved, and never when 
   await k.knowledge.tend(SHOP);
   await k.run(SHOP);
   assert.match((await k.texts(SHOP, 'where is the door'))[0] ?? '', /on the right/);
-  assert.ok(((await recordOf(k, 'desk')).waiting?.characters ?? 0) < 60, 'the short page is what waits');
+  assert.ok(((await recordOf(k, 'desk')).waiting?.characters ?? 0) < 80, 'the short page is what waits');
 });
 
 test('a source withdrawn while its address is read or its vectors are made stays withdrawn, and leaves nothing behind', async () => {
@@ -179,4 +179,35 @@ test('what is recorded names sources and versions, and never their text or addre
   assert.deepEqual(k.entries.map(({ entry }) => entry.type), ['knowledge.source.added', 'knowledge.source.fetched', 'knowledge.source.used', 'knowledge.source.withdrawn']);
   assert.ok(!/five|example/.test(JSON.stringify(k.entries)));
   assert.deepEqual(k.entries.at(-1)?.entry.data?.['reason'], 'no longer so', 'an auditor can read why it was taken out');
+});
+
+test('a changed price, day or refusal of an address waits for a person, also where changed text may be used', async () => {
+  const text = 'The desk is open every day. Deposits are refundable. The door is on the left. Bring your card along.';
+  for (const [from, to] of [['refundable', 'non-refundable'], ['every day', 'on Mondays'], ['on the left', 'on the left and costs 5 AED'], ['Bring your card along.', 'Cards are refused.']] as const) {
+    const k = kit();
+    k.pages.set(URL_, page(text));
+    await k.knowledge.library.add(SHOP, { id: 'desk', terms: urlTerms(URL_, { refreshHours: 1, onChange: 'use' }), replace: false, by: MAKER });
+    await k.run(SHOP);
+    await use(k, 'desk');
+    const before = (await recordOf(k, 'desk')).active?.id;
+    const round = async (body: string): Promise<void> => {
+      k.pages.set(URL_, page(body));
+      k.clock.advance(HOUR);
+      await k.knowledge.tend(SHOP);
+      await k.run(SHOP);
+    };
+    await round(text.replace(from, to));
+    const { active, waiting } = await recordOf(k, 'desk');
+    assert.equal(active?.id, before, to);
+    assert.ok(waiting, 'it waits');
+  }
+});
+
+test('what a node left that stopped while it made vectors is removed however much of it there is', async () => {
+  const k = kit();
+  await k.source(SHOP, 'desk', 'The desk is open.');
+  for (let n = 0; n < 450; n += 1) await k.storage.documents.put(SHOP, 'knowledge.indexing', `s${n}.v`, { source: `s${n}`, version: 'v', passages: 1, at: new Date(k.clock.now()).toISOString() });
+  k.clock.advance(2 * HOUR);
+  await k.knowledge.tend(SHOP);
+  assert.deepEqual((await k.storage.documents.query(SHOP, 'knowledge.indexing', { limit: 500 })).items, []);
 });

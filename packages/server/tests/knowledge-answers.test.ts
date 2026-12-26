@@ -80,3 +80,17 @@ test('sources and answers go out in a bundle and come back the same', async () =
   const [source] = out[0] as [Record<string, unknown>];
   for (const bad of [{ ...source, more: 1 }, { ...source, id: '../x' }, { ...source, passages: [] }, { ...source, passages: [{ heading: '', text: 'x'.repeat(601) }] }, { ...source, passages: [{ heading: '', text: 'a\u202eb' }] }, { ...source, format: 'pdf' }]) assert.throws(() => to.knowledge.library.checkExport(bad));
 });
+
+test('approved answers are compared with a question by keys that are made once, and never with what the caller may not see', async () => {
+  const k = kit({ limits: { maxAnswers: 500, maxAnswerCharacters: 400_000 } });
+  const { answers } = k.knowledge;
+  const at = new Date(k.clock.now()).toISOString();
+  const questions = (n: number): string[] => Array.from({ length: 10 }, (_, m) => `Where is room ${n} on floor ${m}, seen from the main door?`);
+  for (let n = 0; n < 400; n += 1) await k.storage.documents.put(SHOP, 'knowledge.answers', `a${n}`, { id: `a${n}`, locale: 'en', questions: questions(n), text: 'Behind the stairs.', labels: n < 200 ? ['staff'] : [], expiresAt: null, sources: [], approvedAt: at });
+  const ask = (text: string) => k.knowledge.approvedAnswer(SHOP, { text, locale: 'en', accessLabels: [] });
+  assert.equal((await ask('where is room 399 on floor 9 seen from the main door'))?.id, 'a399');
+  const once = answers.read;
+  assert.ok(once <= 200 * 10 * 70, `${once}: labelled ones are not even read`);
+  for (let n = 0; n < 20; n += 1) await ask(`something else ${n}`);
+  assert.equal(answers.read, once);
+});

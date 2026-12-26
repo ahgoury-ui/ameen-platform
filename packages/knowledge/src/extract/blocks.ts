@@ -26,6 +26,8 @@ export interface Extracted {
   readonly blocks: readonly Block[];
   /** Parts a visitor of the page would not have seen: they are never used, and an approver is told. */
   readonly hiddenParts: number;
+  /** Style sheets and rules that may hide text and could not be read: hidden text may be among the blocks, and an approver is told. */
+  readonly unreadStyles: number;
   /** Characters without a shape that were taken out. */
   readonly unseenCharacters: number;
 }
@@ -38,6 +40,7 @@ const MAX_LEAD = 200;
 export class Collector {
   readonly blocks: Block[] = [];
   hiddenParts = 0;
+  unreadStyles = 0;
   unseenCharacters = 0;
   title: string | undefined;
   #characters = 0;
@@ -95,8 +98,8 @@ export class Collector {
   }
 
   done(): Extracted {
-    const { blocks, hiddenParts, unseenCharacters, title } = this;
+    const { blocks, hiddenParts, unreadStyles, unseenCharacters, title } = this;
     if (!blocks.some(({ level }) => level === undefined)) throw refusal('no_text', 'the document holds no text that can be searched');
-    return { blocks, hiddenParts, unseenCharacters, ...(title === undefined ? {} : { title }) };
+    return { blocks, hiddenParts, unreadStyles, unseenCharacters, ...(title === undefined ? {} : { title }) };
   }
 }

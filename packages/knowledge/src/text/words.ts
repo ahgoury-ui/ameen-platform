@@ -62,12 +62,16 @@ function stemOf(word: string): string {
   return /^[a-z]+$/.test(word) ? englishStem(word) : word;
 }
 
+const PAIRED = /(?<!\p{L})(check|log|sign|opt|move|turn|switch)[\s-](in|out|on|off|up)(?!\p{L})/giu;
+
 /** The words of a text in their order, as they are compared letter for letter. */
 export function foldedWords(written: string): string[] {
   // A figure is the same with and without its thousands apart.
   const text = written.replace(/(?<![\p{N}.,])(\p{N}{1,3})((?:[,٬]\p{N}{3})+)(?![\p{N},٬])/gu, (_figure, first: string, rest: string) => first + rest.replace(/[,٬]/g, ''));
+  // What tells two opposites apart is part of the word: `check in` is not `check out`.
+  const whole = text.replace(PAIRED, '$1$2');
   // The decimal point and the colon of a time stay within a figure: `1.5` is not `15` and not `1` and `5`.
-  return (text.normalize('NFKC').match(/\p{N}+(?:[.:٫]\p{N}+)*|[\p{L}\p{M}\u0640]+/gu) ?? []).map((word) => foldWord(word.slice(0, MAX_WORD)).replace(/٫/g, '.')).filter((word) => word !== '');
+  return (whole.normalize('NFKC').match(/\p{N}+(?:[.:٫]\p{N}+)*|[\p{L}\p{M}\u0640]+/gu) ?? []).map((word) => foldWord(word.slice(0, MAX_WORD)).replace(/٫/g, '.')).filter((word) => word !== '');
 }
 
 export const isEmptyWord = (folded: string): boolean => EMPTY.has(folded);

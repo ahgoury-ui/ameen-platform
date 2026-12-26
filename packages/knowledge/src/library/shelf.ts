@@ -132,11 +132,15 @@ export class Shelf {
 
   /** The same for what a node left that stopped while it made vectors. */
   async sweepIndexing(scope: TenantScope, now: number, graceMs: number): Promise<void> {
-    const { items } = await this.storage.documents.query(scope, INDEXING, { limit: 200 });
-    for (const { value } of items) {
-      const { source, version, passages, at } = value as unknown as Indexed & { readonly passages: number; readonly at: string };
-      if (Date.parse(at) + graceMs <= now) await this.settleIndexing(scope, { source, version }, passages);
-    }
+    let cursor: string | undefined;
+    do {
+      const page: Awaited<ReturnType<StoragePort['documents']['query']>> = await this.storage.documents.query(scope, INDEXING, { limit: 200, ...(cursor === undefined ? {} : { cursor }) });
+      cursor = page.cursor;
+      for (const { value } of page.items) {
+        const { source, version, passages, at } = value as unknown as Indexed & { readonly passages: number; readonly at: string };
+        if (Date.parse(at) + graceMs <= now) await this.settleIndexing(scope, { source, version }, passages);
+      }
+    } while (cursor !== undefined);
   }
 
   /**

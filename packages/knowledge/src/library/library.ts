@@ -39,6 +39,7 @@ export interface UsePayload {
   readonly passages: number;
   readonly characters: number;
   readonly hiddenParts: number;
+  readonly unreadStyles: number;
   readonly replaces: string | null;
 }
 
@@ -50,13 +51,15 @@ export interface SourceExport {
   readonly passages: readonly Passage[];
   /** How many parts of the document were left out as hidden: whoever approves the bundle is told, as with the document itself. */
   readonly hiddenParts: number;
+  /** How much of its styles could not be read, so that hidden text may be among the passages. */
+  readonly unreadStyles: number;
 }
 
 export type KnowledgeJob = { readonly task: 'fetch' | 'embed'; readonly source: string };
 
 const empty = (id: string, at: string): SourceRecord => ({ id, state: 'new', active: null, waiting: null, wanted: null, attempt: null, embedded: null, embedding: null, changedAt: at });
 /** What a passage takes in a bundle beside its text, so that a tenant within its quota always fits into one. */
-const AROUND_PASSAGE = 30;
+const AROUND_PASSAGE = 45;
 const sizeOf = (passages: readonly Passage[]): number => passages.reduce((sum, { heading, text }) => sum + heading.length + text.length + AROUND_PASSAGE, 0);
 const same = (a: unknown, b: unknown): boolean => canonicalJson(a) === canonicalJson(b);
 
@@ -78,11 +81,11 @@ export class Library {
   /** Reads a document and lays its text down. Nobody uses it yet: no record names it. */
   async lay(scope: TenantScope, source: string, input: { readonly text: string; readonly format: Format; readonly terms: Terms; readonly by: ActorRef }): Promise<Version> {
     const { limits, giveWay } = this.parts;
-    const { blocks, hiddenParts, unseenCharacters } = await extract(input.text, input.format, limits, giveWay);
-    return this.#keep(scope, source, input, passagesOf(blocks, limits.maxSourcePassages), { hiddenParts, unseenCharacters });
+    const { blocks, hiddenParts, unreadStyles, unseenCharacters } = await extract(input.text, input.format, limits, giveWay);
+    return this.#keep(scope, source, input, passagesOf(blocks, limits.maxSourcePassages), { hiddenParts, unreadStyles, unseenCharacters });
   }
 
-  async #keep(scope: TenantScope, source: string, { format, terms, by }: { readonly format: Format; readonly terms: Terms; readonly by: ActorRef }, passages: readonly Passage[], left: { readonly hiddenParts: number; readonly unseenCharacters: number }, instead = false): Promise<Version> {
+  async #keep(scope: TenantScope, source: string, { format, terms, by }: { readonly format: Format; readonly terms: Terms; readonly by: ActorRef }, passages: readonly Passage[], left: { readonly hiddenParts: number; readonly unreadStyles: number; readonly unseenCharacters: number }, instead = false): Promise<Version> {
     const content: Content = { title: terms.title, passages };
     const characters = sizeOf(passages);
     const id = this.parts.shelf.nameOf({ ...content, locale: terms.locale, labels: terms.labels });
@@ -140,8 +143,8 @@ export class Library {
   async proposal(scope: TenantScope, id: string): Promise<UsePayload> {
     const { record } = await this.parts.shelf.need(scope, id);
     if (record.state === 'withdrawn' || !record.waiting) throw refusal('not_waiting', 'nothing of this source waits to be put to use');
-    const { id: version, terms, passages, characters, hiddenParts } = record.waiting;
-    return { source: id, version, terms, passages, characters, hiddenParts, replaces: record.active?.id ?? null };
+    const { id: version, terms, passages, characters, hiddenParts, unreadStyles } = record.waiting;
+    return { source: id, version, terms, passages, characters, hiddenParts, unreadStyles, replaces: record.active?.id ?? null };
   }
 
   /** What was approved is used now, if it still is what waits, over what it was to replace. */
@@ -191,40 +194,40 @@ export class Library {
     const records = (await this.parts.shelf.all(scope)).filter(({ state, active }) => state === 'active' && active !== null);
     const items: SourceExport[] = [];
     for (const { id, active } of records) {
-      const { id: version, terms, format, hiddenParts } = active as Version;
+      const { id: version, terms, format, hiddenParts, unreadStyles } = active as Version;
       const content = await this.parts.shelf.read(scope, id, version);
       if (!content) throw refusal('changed', 'a source changed while it was read', ErrorCodes.CONFLICT);
-      items.push({ id, terms, format, passages: content.passages, hiddenParts });
+      items.push({ id, terms, format, passages: content.passages, hiddenParts, unreadStyles });
     }
     return items;
   }
 
   /** Checks an exported source whole, as if somebody had written it by hand. */
   checkExport(value: unknown): SourceExport {
-    const { id, terms, format, passages, hiddenParts } = onlyKeys(value, 'a source of a bundle', ['id', 'terms', 'format', 'passages', 'hiddenParts']);
+    const { id, terms, format, passages, hiddenParts, unreadStyles } = onlyKeys(value, 'a source of a bundle', ['id', 'terms', 'format', 'passages', 'hiddenParts', 'unreadStyles']);
     const { maxSourcePassages, maxSourceCharacters } = this.parts.limits;
-    if (!(FORMATS as readonly unknown[]).includes(format) || !Number.isSafeInteger(hiddenParts) || (hiddenParts as number) < 0) throw wrong('a source of the bundle is not usable');
+    if (!(FORMATS as readonly unknown[]).includes(format) || [hiddenParts, unreadStyles].some((count) => !Number.isSafeInteger(count) || (count as number) < 0)) throw wrong('a source of the bundle is not usable');
     if (!Array.isArray(passages) || passages.length === 0 || passages.length > maxSourcePassages) throw wrong('a source of the bundle has no usable passages');
     let characters = 0;
     const list = passages.map((passage): Passage => {
-      const { heading, text } = onlyKeys(passage, 'a passage', ['heading', 'text']);
-      if (typeof heading !== 'string' || heading.length > 300 || typeof text !== 'string' || text.trim() === '' || text.length > MAX_PASSAGE) throw wrong('a passage of the bundle is not usable');
+      const { heading, text, more } = onlyKeys(passage, 'a passage', ['heading', 'text', ...(typeof passage === 'object' && passage !== null && Object.hasOwn(passage, 'more') ? ['more'] : [])]);
+      if (typeof heading !== 'string' || heading.length > 300 || typeof text !== 'string' || text.trim() === '' || text.length > MAX_PASSAGE || (more !== undefined && more !== true)) throw wrong('a passage of the bundle is not usable');
       characters += text.length;
       if (clean(heading).unseen + clean(text).unseen > 0) throw wrong('a passage of the bundle holds characters nobody would see');
-      return { heading, text };
+      return { heading, text, ...(more ? { more } : {}) };
     });
     if (characters > maxSourceCharacters) throw refusal('too_large', 'a source of the bundle is too large');
-    return { id: checkId(id), terms: checkTerms(terms), format: format as Format, passages: list, hiddenParts: hiddenParts as number };
+    return { id: checkId(id), terms: checkTerms(terms), format: format as Format, passages: list, hiddenParts: hiddenParts as number, unreadStyles: unreadStyles as number };
   }
 
   /** Puts a source of a bundle to use. The bundle itself was approved by a second person. An address is read again soon, because a bundle can be old. */
   async restore(scope: TenantScope, value: unknown, by: ActorRef): Promise<void> {
-    const { id, terms, format, passages, hiddenParts } = this.checkExport(value);
+    const { id, terms, format, passages, hiddenParts, unreadStyles } = this.checkExport(value);
     const { shelf } = this.parts;
     const before = await shelf.get(scope, id);
-    const version = await this.#keep(scope, id, { format, terms, by }, passages, { hiddenParts, unseenCharacters: 0 }, true);
+    const version = await this.#keep(scope, id, { format, terms, by }, passages, { hiddenParts, unreadStyles, unseenCharacters: 0 }, true);
     const base = before?.record ?? empty(id, this.now());
-    if (base.active?.id === version.id && same(base.active.terms, terms) && base.active.hiddenParts === hiddenParts) return;
+    if (base.active?.id === version.id && same(base.active.terms, terms) && base.active.hiddenParts === hiddenParts && base.active.unreadStyles === unreadStyles) return;
     await shelf.put(scope, { ...base, state: 'active', active: version, waiting: null, wanted: null, attempt: null, changedAt: this.now() }, before?.revision ?? 0);
     await this.note(scope, 'source.used', by, id, { version: version.id, replaces: base.active?.id ?? null, labels: [...terms.labels] });
     await this.enqueue(scope, { task: 'embed', source: id });

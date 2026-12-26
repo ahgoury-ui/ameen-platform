@@ -8,12 +8,13 @@ import { type Citation, type Clock, type ModelPort, type RetrievalQuery, type Re
 import type { Shelf } from '../library/shelf.js';
 import { VECTORS, audienceOf, isExpired, maySee, type SourceRecord, type Version } from '../library/types.js';
 import { askedIn } from '../text/asked.js';
-import { nearestOf } from '../text/near.js';
+import { Guesses } from '../text/near.js';
 import { foldedWords } from '../text/words.js';
 import { sameWith } from '../text/same.js';
-import type { MayCallModel, WordsOf } from '../common.js';
+import { Pace, type GiveWay, type MayCallModel, type WordsOf } from '../common.js';
 import { byWords, together, type Nearness, type Seen } from './rank.js';
 import type { Segments } from './segment.js';
+import { Work } from './work.js';
 
 export interface SearchParts {
   readonly storage: StoragePort;
@@ -28,6 +29,7 @@ export interface SearchParts {
   /** Whether a model may be called for this tenant at this moment. */
   readonly mayCallModel: MayCallModel;
   readonly wordsOf: WordsOf;
+  readonly giveWay?: GiveWay;
   /** A source in use whose vectors are of another model than questions get now. */
   readonly onOtherModel: (scope: TenantScope, sources: readonly string[]) => Promise<void>;
 }
@@ -60,23 +62,25 @@ export class Search {
     const { using, visible } = await this.#visible(scope, query.accessLabels);
     segments.keepOnly(scope.tenantId, new Set(using.map(({ record, version }) => keyOf(record.id, version.id))));
     if (visible.length === 0 || foldedWords(text).length === 0) return [];
+    const same = sameWith(await this.parts.wordsOf(scope));
     const seen: Seen[] = [];
     for (const { record, version } of visible) {
-      const segment = await segments.get(scope, record.id, version.id, () => shelf.read(scope, record.id, version.id));
+      const segment = await segments.get(scope, record.id, version.id, same, () => shelf.read(scope, record.id, version.id));
       // A version whose text was removed this moment is one that was replaced or withdrawn.
       if (segment) seen.push({ key: keyOf(record.id, version.id), segment });
     }
-    const same = sameWith(await this.parts.wordsOf(scope));
     // Only what this caller may see is a word a mistake can be meant for.
     const known = (term: string): boolean => same.terms.has(term) || seen.some(({ segment }) => segment.terms.has(term));
-    const parts = askedIn(text, same, (term, word) => (known(term) ? undefined : nearestOf(term, word, [...seen.map(({ segment }) => segment.terms.keys()), same.terms])));
+    const guesses = new Guesses([...seen.map(({ segment }) => segment.vocabulary), same.vocabulary]);
+    const parts = askedIn(text, same, (term, word) => (known(term) ? undefined : guesses.of(term, word)));
+    const words = await byWords(parts, seen, new Work(new Pace(this.parts.giveWay)));
     const { near, model } = await this.#byMeaning(scope, { ...query, text }, visible, most);
     const byKey = new Map(visible.map((one) => [keyOf(one.record.id, one.version.id), one]));
     const contents = new Map(seen.map(({ key, segment }) => [key, segment.content]));
-    return together(byWords(parts, seen), near, model === undefined ? undefined : nearness[model], most).flatMap(({ key, passage, score }) => {
+    return together(words, near, model === undefined ? undefined : nearness[model], most).flatMap(({ key, passage, score }) => {
       const [one, content] = [byKey.get(key), contents.get(key)];
       const found = content?.passages[passage];
-      return one && found ? [{ text: found.text, ...(found.heading === '' ? {} : { heading: found.heading }), score: Math.min(1, score), citation: citationOf(one, passage, found.text) }] : [];
+      return one && found ? [{ text: found.text, ...(found.heading === '' ? {} : { heading: found.heading }), ...(found.more ? { more: true as const } : {}), score: Math.min(1, score), citation: citationOf(one, passage, found.text) }] : [];
     });
   }
 

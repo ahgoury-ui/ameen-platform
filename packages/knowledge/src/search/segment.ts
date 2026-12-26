@@ -2,60 +2,82 @@
  * The keyword index of one version of one source. A version never changes, so its segment does
  * not either: it is made once, kept in memory, and can never be out of date. Which segments a
  * search opens is decided before, from what is stored at that moment.
+ *
+ * What stands above a text is said of every part of it, and is noted once where it stands: a word
+ * of the title for the source, a word of a heading for the passage. So the index grows with the
+ * text and not with the lines under one title. Only what is said of people is noted twice.
  */
 import type { TenantScope } from '@ameen/kernel';
 import { Pace, type GiveWay } from '../common.js';
 import type { Content } from '../library/shelf.js';
 import { unitsOf } from '../chunk.js';
 import { marksOf } from '../text/marks.js';
+import type { Same } from '../text/same.js';
+import { vocabularyOf, type Vocabulary } from '../text/near.js';
+import { saidOfPeople } from '../text/whom.js';
 import { figuresOf, termsOf } from '../text/words.js';
+import { aboutOf, aboveOf } from './above.js';
 
-/** A word in a heading says what a passage is about, but not that it answers. */
-const IN_HEADING = 0.75;
+/** What a word above a text is worth: it says what the text is about, but not that it answers. */
+export const ABOVE = 0.75;
 
-export interface Posting {
-  readonly passage: number;
-  /** The part of the passage that says it: a paragraph, or an item with the words before its list. What stands above the passage is said of every part. */
-  readonly unit: number;
-  readonly count: number;
-  readonly heading: boolean;
+/** Where a word stands: in the title, in the headings of which passages, and in which parts. A part is a paragraph, or an item with the words before its list. */
+export interface Said {
+  title: boolean;
+  readonly headings: number[];
+  readonly units: number[];
+  /** What each of those parts earns for it: nearly all for saying it once, a little more for saying it again. */
+  readonly worth: number[];
 }
 
 export interface Segment {
   readonly content: Content;
   /** Parts of all passages together. */
   readonly units: number;
-  readonly terms: ReadonlyMap<string, readonly Posting[]>;
+  /** The first part of each passage, and behind the last one the number of parts. */
+  readonly firstUnit: readonly number[];
+  readonly terms: ReadonlyMap<string, Said>;
+  readonly vocabulary: Vocabulary;
   readonly characters: number;
 }
 
-export async function segmentOf(content: Content, giveWay?: GiveWay): Promise<Segment> {
+export async function segmentOf(content: Content, same: Same, giveWay?: GiveWay): Promise<Segment> {
   const pace = new Pace(giveWay);
-  const terms = new Map<string, Posting[]>();
+  const terms = new Map<string, Said>();
+  const firstUnit = [0];
+  const at = (term: string): Said => {
+    let said = terms.get(term);
+    if (!said) terms.set(term, (said = { title: false, headings: [], units: [], worth: [] }));
+    return said;
+  };
   let [characters, units] = [0, 0];
+  const title = aboveOf([content.title], same);
+  for (const term of [...title.plain, ...saidOfPeople(content.title)]) at(term).title = true;
   for (const [passage, { heading, text }] of content.passages.entries()) {
-    const above = new Set([...termsOf(`${content.title} ${heading}`), ...marksOf(heading)]);
-    for (const [unit, said] of unitsOf(text).entries()) {
-      units += 1;
-      const counts = new Map<string, number>([...above].map((term) => [term, 0]));
-      for (const term of termsOf(said)) counts.set(term, (counts.get(term) ?? 0) + 1);
-      for (const sign of [...marksOf(said), ...figuresOf(said)]) counts.set(sign, 1);
+    const headings = aboveOf(heading.split(' › '), same);
+    for (const term of new Set([...headings.plain, ...marksOf(heading), ...saidOfPeople(heading)])) at(term).headings.push(passage);
+    for (const part of unitsOf(text)) {
+      const counts = new Map<string, number>();
+      for (const term of termsOf(part)) counts.set(term, (counts.get(term) ?? 0) + 1);
+      for (const sign of [...marksOf(part), ...figuresOf(part), ...saidOfPeople(part)]) counts.set(sign, 1);
+      const own = new Set(counts.keys());
+      for (const above of [title, headings]) for (const term of aboutOf(above, own)) if (!counts.has(term)) counts.set(term, 0);
       for (const [term, count] of counts) {
-        const list = terms.get(term) ?? [];
-        list.push({ passage, unit, count, heading: count === 0 });
-        terms.set(term, list);
+        const place = at(term);
+        place.units.push(units);
+        place.worth.push(count === 0 ? ABOVE : 0.9 + (0.1 * (count - 1)) / count);
       }
+      units += 1;
     }
+    firstUnit.push(units);
     characters += heading.length + text.length;
     if (pace.due(heading.length + text.length)) await pace.rest();
   }
-  return { content, terms, units, characters };
+  return { content, terms, units, firstUnit, vocabulary: vocabularyOf(terms.keys()), characters };
 }
 
-/** How much of a word's weight a passage earns: nearly all by holding it once, a little more by saying it again. */
-export const earned = ({ count, heading }: Posting): number => (heading ? IN_HEADING : 0.9 + (0.1 * (count - 1)) / count);
-
 interface Kept {
+  readonly same: Same;
   readonly segment: Promise<Segment | undefined>;
   characters: number;
   usedAt: number;
@@ -70,17 +92,19 @@ export class Segments {
 
   constructor(private readonly most: number, private readonly now: () => number, private readonly giveWay?: GiveWay) {}
 
-  async get(scope: TenantScope, source: string, version: string, read: () => Promise<Content | undefined>): Promise<Segment | undefined> {
+  async get(scope: TenantScope, source: string, version: string, same: Same, read: () => Promise<Content | undefined>): Promise<Segment | undefined> {
     const key = `${scope.tenantId}/${source}/${version}`;
     const found = this.#kept.get(key);
-    if (found) {
+    // Which words mean the same decides what a heading names, so a change of them makes the index again.
+    if (found && found.same !== same) this.#drop(key);
+    else if (found) {
       // The most recently used stands last.
       this.#kept.delete(key);
       this.#kept.set(key, found);
       found.usedAt = this.now();
       return found.segment;
     }
-    const kept: Kept = { characters: 0, usedAt: this.now(), segment: read().then((content) => content && segmentOf(content, this.giveWay)) };
+    const kept: Kept = { same, characters: 0, usedAt: this.now(), segment: read().then((content) => content && segmentOf(content, same, this.giveWay)) };
     this.#kept.set(key, kept);
     try {
       const segment = await kept.segment;

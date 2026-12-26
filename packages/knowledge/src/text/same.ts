@@ -5,6 +5,7 @@
  * with `#` is a kind of thing a text tells (marks.ts).
  */
 import { ABROAD, AGE, LEAST, MONEY, MOST, SPAN, WHEN } from './marks.js';
+import { vocabularyOf, type Vocabulary } from './near.js';
 import { termsOf } from './words.js';
 
 const GENERAL: readonly string[] = [
@@ -17,7 +18,7 @@ const GENERAL: readonly string[] = [
   'bring|brought|carry', 'open|opening|opened', 'close|closing|closed|shut', 'repair|fix|mend', 'weekday|weekdays|working day|working days', 'broken|damaged|damage|faulty|defect|defective', 'wet|water',
   'warranty|guarantee', 'deliver|delivery|ship|shipping|shipment', 'child|children|kid|kids|minor', 'child|teenager|toddler|baby|son|daughter', 'adult|adults|grown up|grown ups|parent|parents|guardian', 'alone|unaccompanied|by himself|by herself|with an adult',
   'car|cars|vehicle|automobile', 'phone|telephone|mobile', 'email|e mail', 'luggage|baggage|suitcase|suitcases|bags', 'store|stored|storage|keep|kept', 'allowed|allow|permitted|permit|accepted|accept|may',
-  'cancel|cancelled|cancellation', 'refund|money back|reimburse|reimbursement', 'join|joining|register|registration|enrol|enroll|become a member', 'member|members|membership', 'exchange|exchanged|swap|convert', 'present|gift|voucher|gift card',
+  'cancel|cancelled|cancellation', 'refund|money back|reimburse|reimbursement', 'join|joining|register|registration|enrol|enroll|become a member', 'member|members|membership', 'exchange|exchanged|swap|convert', 'present|gift', 'voucher|gift card',
   'food|meal|meals|dish|dishes', 'smoke|smoking|cigarette|cigarettes', 'swim|swimming|swims', 'choose|select|pick', 'help|support|assistance', 'big|large|larger|bulky', 'small|smaller|little', 'document|documents|papers|paperwork', 'identity card|id card|identification|proof of identity',
   'early|earlier|ahead of time', 'late|later', 'participant|participants|people|attendee|attendees|places|spots', 'course|class|classes|lesson|lessons|workshop|workshops', 'furniture|shelf|shelves', 'neighbour|neighbor', 'covered|cover|covers|included|include',
   // Arabic: the forms a light stem does not bring together, and dialects beside the written language.
@@ -28,39 +29,80 @@ const GENERAL: readonly string[] = [
   'استبدال|تستبدل|تبديل|يبدل|ابدل', 'فلوس|نقود|نقدا|كاش|مال|اموال', 'مسموح|يسمح|يجوز|ممنوع', 'سباحة|يسبح|اسبح|تسبح', 'اكل|طعام|وجبة|وجبات', 'حجز|يحجز|احجز|حجزته|احجزه|تحجزه', 'سداد|سدد|سددت|تسديد|ادفع', 'هوية|بطاقة الهوية|اثبات هوية', 'كبير|كبيرة|ضخم', 'منزل|منازل|بيت|بيوت', 'وحده|وحدها|لوحده|لحاله|مع شخص بالغ',
 ];
 
-/** What stands for the same as a word or phrase, each as the terms a passage must hold together. */
-export interface Same {
-  /** The phrases a question may hold, by their first term. The longest first. */
-  readonly byFirst: ReadonlyMap<string, readonly { readonly phrase: readonly string[]; readonly stands: readonly (readonly string[])[] }[]>;
-  readonly terms: ReadonlySet<string>;
+/** One phrase that a question may hold, and what stands for the same, each as the terms a passage must hold together. */
+interface Phrase {
+  readonly stands: readonly (readonly string[])[];
 }
 
+export interface Same {
+  /** The phrases by their first term: how many terms they have, the most first, and each by its terms. */
+  readonly byFirst: ReadonlyMap<string, { readonly lengths: readonly number[]; readonly phrases: ReadonlyMap<string, Phrase> }>;
+  readonly terms: ReadonlySet<string>;
+  readonly vocabulary: Vocabulary;
+}
+
+/** Ways to say one phrase in the other words of its words. */
 const MOST_WAYS = 40;
+/** Ways to say one thing, all together: a word that stands in a hundred groups asks for no more than this. */
+const MOST_STANDS = 64;
 const partsOf = (phrase: string): readonly string[] => (phrase.startsWith('#') ? [phrase] : termsOf(phrase));
+const nameOf = (terms: readonly string[]): string => terms.join(' ');
+
+/** The longest phrase that begins at `at`. */
+export function phraseAt({ byFirst }: Same, terms: readonly string[], at: number): { readonly length: number; readonly stands: Phrase['stands'] } | undefined {
+  const found = byFirst.get(terms[at] as string);
+  for (const length of found?.lengths ?? []) {
+    const phrase = at + length <= terms.length ? found?.phrases.get(nameOf(terms.slice(at, at + length))) : undefined;
+    if (phrase) return { length, stands: phrase.stands };
+  }
+  return undefined;
+}
+
+/** Other ways to say what these words name, one after the other. */
+export function phrasesFrom(same: Same, terms: readonly string[]): readonly (readonly string[])[] {
+  const ways: (readonly string[])[] = [];
+  for (let at = 0; at < terms.length; ) {
+    const found = phraseAt(same, terms, at);
+    ways.push(...(found?.stands ?? []).filter(([first]) => !(first as string).startsWith('#')));
+    at += found?.length ?? 1;
+  }
+  return ways;
+}
 
 function compile(groups: readonly (readonly string[])[]): Same {
   const known = new Map<string, { phrase: readonly string[]; stands: Map<string, readonly string[]> }>();
   for (const group of groups) {
-    const phrases = new Map(group.map(partsOf).filter((parts) => parts.length > 0).map((parts) => [parts.join(' '), parts] as const));
+    const phrases = new Map(group.map(partsOf).filter((parts) => parts.length > 0).map((parts) => [nameOf(parts), parts] as const));
     for (const [key, phrase] of phrases) {
       const entry = known.get(key) ?? { phrase, stands: new Map([[key, phrase]]) };
-      for (const [other, parts] of phrases) entry.stands.set(other, parts);
+      for (const [other, parts] of phrases) if (entry.stands.size < MOST_STANDS) entry.stands.set(other, parts);
       known.set(key, entry);
     }
   }
   /** A phrase in the other words of its words: a gift voucher is a voucher and a present. */
   const inOtherWords = (parts: readonly string[]): readonly (readonly string[])[] => {
-    if (parts.length < 2) return [parts];
-    const ways = parts.map((part) => [part, ...[...(known.get(part)?.stands.values() ?? [])].flatMap((one) => (one.length === 1 && one[0] !== part && !(one[0] as string).startsWith('#') ? one : []))]);
-    return ways.reduce<readonly (readonly string[])[]>((all, words) => all.flatMap((start) => words.map((word) => [...start, word])).slice(0, MOST_WAYS), [[]]);
+    if (parts.length < 2) return [];
+    let ways: (readonly string[])[] = [[]];
+    for (const part of parts) {
+      const others = [...(known.get(part)?.stands.values() ?? [])].flatMap((one) => (one.length === 1 && one[0] !== part && !(one[0] as string).startsWith('#') ? one : []));
+      const longer: (readonly string[])[] = [];
+      for (const start of ways) for (const word of [part, ...others]) if (longer.length < MOST_WAYS) longer.push([...start, word]);
+      ways = longer;
+    }
+    return ways.slice(1);
   };
-  const byFirst = new Map<string, { phrase: readonly string[]; stands: readonly (readonly string[])[] }[]>();
-  for (const { phrase, stands } of known.values()) {
+  const byFirst = new Map<string, { lengths: number[]; phrases: Map<string, Phrase> }>();
+  for (const [key, { phrase, stands }] of known) {
     const first = phrase[0] as string;
     if (first.startsWith('#')) continue;
-    byFirst.set(first, [...(byFirst.get(first) ?? []), { phrase, stands: [...stands.values()].flatMap(inOtherWords) }].sort((a, b) => b.phrase.length - a.phrase.length));
+    const of = byFirst.get(first) ?? { lengths: [], phrases: new Map<string, Phrase>() };
+    if (!of.lengths.includes(phrase.length)) of.lengths = [...of.lengths, phrase.length].sort((a, b) => b - a);
+    const all = [...stands.values()];
+    of.phrases.set(key, { stands: [...all, ...all.flatMap(inOtherWords)].slice(0, MOST_STANDS) });
+    byFirst.set(first, of);
   }
-  return { byFirst, terms: new Set([...known.values()].flatMap(({ phrase }) => phrase).filter((term) => !term.startsWith('#'))) };
+  const terms = new Set([...known.values()].flatMap(({ phrase }) => phrase).filter((term) => !term.startsWith('#')));
+  return { byFirst, terms, vocabulary: vocabularyOf(terms) };
 }
 
 const general = GENERAL.map((group) => group.split('|'));

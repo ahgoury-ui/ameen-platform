@@ -26,9 +26,12 @@ async function withoutMarkup(text: string, into: Collector): Promise<string> {
       if (tag.closing) open.close(tag.name);
       else if (RAW.has(tag.name)) {
         into.hiddenParts += 1;
+        // Its rules are not read here: Markdown that brings its own is rare.
+        if (tag.name === 'style') into.unreadStyles += 1;
         at = skipRaw(text, tag.name, tag.end, ends);
       } else {
         if (tag.hidden) into.hiddenParts += 1;
+        if (tag.fetchesStyle) into.unreadStyles += 1;
         open.open(tag.name, tag.hidden);
       }
       if (into.pace.due(tag.end - next)) await into.pace.rest();

@@ -28,11 +28,16 @@ export interface Tag {
   readonly name: string;
   readonly closing: boolean;
   readonly hidden: boolean;
+  /** Its name in the page, and its classes, in small letters. */
+  readonly id: string;
+  readonly classes: readonly string[];
+  /** It fetches a style sheet. */
+  readonly fetchesStyle: boolean;
   /** Where the text after it begins. -1: it never ends, and nobody can say what it holds. */
   readonly end: number;
 }
 
-const LOOKED_AT = new Set(['hidden', 'aria-hidden', 'popover', 'style', 'class', 'color']);
+const LOOKED_AT = new Set(['hidden', 'aria-hidden', 'popover', 'style', 'class', 'color', 'id', 'rel']);
 const isSpace = (sign: string | undefined): boolean => sign === ' ' || sign === '\n' || sign === '\t' || sign === '\f' || sign === '\r';
 
 /** What stands in a tag behind its name, sign by sign as the standard reads it, however long it is. */
@@ -76,7 +81,8 @@ function isHidden(found: ReadonlyMap<string, string>): boolean {
   const read = (name: string): string | undefined => ((value) => (value === undefined ? undefined : value.length > 10_000 ? value : decodeEntities(value)))(found.get(name));
   if (found.has('hidden') || found.has('popover') || !['false', '', 'undefined'].includes(read('aria-hidden')?.trim().toLowerCase() ?? '')) return true;
   const colour = read('color')?.trim().toLowerCase();
-  return HIDING_CLASS.test((read('class') ?? '').slice(0, 20_000)) || styleHides(read('style') ?? '') || (colour !== undefined && isUnseenColour(/^[0-9a-f]{6}$/.test(colour) ? `#${colour}` : colour));
+  // Letters of a class that stand there as an entity nobody reads can spell any class.
+  return HIDING_CLASS.test((read('class') ?? '').slice(0, 20_000)) || /&[a-z]\w*;/i.test(read('class') ?? '') || styleHides(read('style') ?? '') || (colour !== undefined && isUnseenColour(/^[0-9a-f]{6}$/.test(colour) ? `#${colour}` : colour));
 }
 
 /** The tag that begins at `at`. `undefined`: the sign there begins none. */
@@ -87,7 +93,10 @@ export function readTag(html: string, at: number): Tag | undefined {
   let until = from;
   while (until < html.length && html[until] !== '/' && html[until] !== '>' && !isSpace(html[until])) until += 1;
   const { end, found } = readAttributes(html, until);
-  return { name: html.slice(from, Math.min(until, from + 100)).toLowerCase(), closing, hidden: !closing && isHidden(found), end };
+  const read = (attribute: string): string => decodeEntities((found.get(attribute) ?? '').slice(0, 20_000)).toLowerCase();
+  const name = html.slice(from, Math.min(until, from + 100)).toLowerCase();
+  const classes = found.has('class') ? read('class').split(/\s+/).filter((one) => one !== '') : [];
+  return { name, closing, hidden: !closing && isHidden(found), id: read('id').trim(), classes, fetchesStyle: name === 'link' && /(?:^|\s)stylesheet(?:\s|$)/.test(read('rel')), end };
 }
 
 /** Where a comment, a declaration or a processing instruction ends. */

@@ -32,6 +32,8 @@ export interface Version {
   readonly characters: number;
   /** Parts of the document no reader would have seen. They were left out. */
   readonly hiddenParts: number;
+  /** Style sheets and rules that may hide more of it and could not be read. */
+  readonly unreadStyles: number;
   readonly unseenCharacters: number;
   /** When its text was last known to be what the origin says. */
   readonly checkedAt: IsoTimestamp;

@@ -190,3 +190,74 @@ test('what an ordinary page does with styles hides nothing', async () => {
   assert.equal(await textOf('<details><summary>How?</summary>So.</details>', 'html'), 'How?\nSo.');
   assert.equal(await textOf('<p>one <b>two</p><p>three</b> four</p><div><span>five</div>six', 'html'), 'one two\nthree four\nfive\nsix');
 });
+
+test('a page\'s own style sheets hide text as a browser would, and what cannot be read of them is told', async () => {
+  const seen = '<p>seen</p>';
+  for (const [sheet, element] of [
+    ['.x{display:none}', '<div class="a x">'], ['aside{display:none}', '<aside>'], ['#q{position:absolute;left:-9999px}', '<div id=q>'], ['@media all{.y{visibility:hidden}}', '<p class=y>'], ['@supports (display:grid){@media screen and (min-width:1px){.y{opacity:0}}}', '<p class=y>'],
+    ['b,.a.b , i{font-size:0}', '<div class="b c a">'], ['div.x{DISPLAY:None !important}', '<div class=X>'], ['/* } */.x/**/{/*;*/display/**/:none}', '<div class=x>'], ['.a{content:"/*"} .x{display:none} .b{content:"*/"}', '<div class=x>'], ['.a{background:url(a/*b.png)} .x{display:none}', '<div class=x>'],
+    ['.x{color:red;display:none', '<div class=x>'], ['} .x{display:none}', '<div class=x>'], ['@font-face{font-family:a} .x{display:none}', '<div class=x>'], ['.x{color:#fff;background:#fff}', '<div class=x>'], ['*{color:transparent}#y{color:red}', '<div>'], ['.x{@media all{display:none}}', '<div class=x>'],
+  ] as const) for (const page of [`<style>${sheet}</style>${sheet.startsWith('*') ? '' : seen}${element}SECRET</div>`, `${sheet.startsWith('*') ? '' : seen}${element}SECRET</p></div></aside><style>${sheet}</style>`]) {
+    if (sheet.startsWith('*')) await assert.rejects(read(page, 'html'), reasonIs('no_text'));
+    else assert.deepEqual(((found) => [JSON.stringify(found.blocks).includes('SECRET'), JSON.stringify(found.blocks).includes('seen'), found.hiddenParts])(await read(page, 'html')), [false, true, 1], page);
+  }
+  for (const head of [
+    '<link rel="stylesheet" href="a.css">', '<link href=a.css rel="Preload StyleSheet">', '<style>@import "a.css";</style>', '<style>.a .x{display:none}</style>', '<style>.a>p{display:none}</style>', '<style>p:not(.z,.q){display:none}</style>', '<style>[class^=se]{display:none}</style>', '<style>.x\\:y{display:none}</style>',
+    '<style>.a{.x{display:none}}</style>', '<style>.x{display:var(--d)}</style>', '<style>.x{color:#fff}</style>', '<svg><style>.x{display:none}</style></svg>',
+  ]) assert.equal((await read(`${head}${seen}`, 'html')).unreadStyles, 1, head);
+  // Nothing of this hides text, and nobody is told that it might.
+  for (const sheet of ['.x{display:flex}', '@media print{p{display:none}}', '[hidden]{display:none}', 'p::before{display:none}', '@keyframes a{from{opacity:0}}', ':root{--d:none}', 'p{color:#222;background:#fff}', '']) {
+    const { blocks, hiddenParts, unreadStyles } = await read(`<style>${sheet}</style><p class=x>seen`, 'html');
+    assert.deepEqual([blocks.length, hiddenParts, unreadStyles], [1, 0, 0], sheet);
+  }
+  assert.equal((await read('seen\n\n<style>p{display:none}</style>\n', 'markdown')).unreadStyles, 1);
+});
+
+test('letters of a style or a class that are written as entities nobody reads count as hiding', async () => {
+  for (const element of ['<div style="display&colon;none">', '<div style="dis&#112;lay:none">', '<div style="color:red&semi;display&colon;none">', '<div class="hid&zz;den">']) assert.deepEqual(((found) => [JSON.stringify(found.blocks).includes('SECRET'), found.hiddenParts])(await read(`<p>seen</p>${element}SECRET</div>`, 'html')), [false, 1], element);
+});
+
+test('style sheets made to be slow are read in a time that grows with their length', async () => {
+  const time = async (page: string): Promise<number> => {
+    const start = performance.now();
+    await read(`<p>seen</p>${page}`, 'html');
+    return performance.now() - start;
+  };
+  const many = Array.from({ length: 20_000 }, (_, n) => `.x.y${n}{display:none}`).join('');
+  for (const page of [`<style>${many}</style>${'<p class="x">a'.repeat(20_000)}`, `<style>${'.a{'.repeat(100_000)}</style>`, `<style>${'"'.repeat(200_001)}</style>`, `<style>${'/*'.repeat(100_000)}</style>`, `<style>${'url('.repeat(100_000)}</style>`, '<style>'.repeat(50_000), `<style>${'a,'.repeat(100_000)}{display:none}</style>`]) {
+    const took = await time(page).catch((error: unknown) => (reasonIs('no_text')(error) ? 0 : Promise.reject(error)));
+    assert.ok(took < 3000, `${page.slice(0, 30)}: ${took} ms`);
+  }
+});
+
+const RULE = 'Every member may keep one boat at the pier for the whole of the season without any fee.';
+test('a paragraph that points back stays with the rule before it, and a note under a table goes with every row', async () => {
+  const filler = (n: number): string => `Words about something else that stand in paragraph ${n} and fill the passage up. `.repeat(3).trim();
+  for (const exception of ['This does not apply to boats longer than twelve metres.', 'Except for boats longer than twelve metres.', 'These boats need a mark.', 'It ends in May.', 'However, larger boats pay.']) {
+    for (let before = 0; before < 4; before += 1) {
+      const text = [...Array.from({ length: before }, (_, n) => filler(n)), RULE, exception, filler(9)].join('\n\n');
+      const holding = passagesOf((await read(text, 'markdown')).blocks, 50).filter((passage) => passage.text.includes(RULE));
+      assert.equal(holding.length, 1);
+      assert.ok(holding[0]?.text.includes(exception), `${before}: ${exception}`);
+      assert.ok((holding[0]?.text.length ?? 0) <= MAX_PASSAGE);
+    }
+  }
+  const arabic = ['يمكن لكل عضو ترك قارب واحد عند الرصيف طوال الموسم.', 'ولا ينطبق ذلك على القوارب الطويلة.', 'هذا للأعضاء فقط.', 'باستثناء القوارب الطويلة.'];
+  for (const exception of arabic.slice(1)) assert.ok(passagesOf((await read(`${'كلمات عن شيء آخر تملأ المقطع حتى يمتلئ. '.repeat(11)}\n\n${arabic[0]}\n\n${exception}`, 'markdown')).blocks, 50).some(({ text }) => text.includes(arabic[0] as string) && text.includes(exception)), exception);
+
+  const note = 'All these fees are doubled during the regatta week.';
+  for (const [format, text] of Object.entries({ markdown: `${TABLES.markdown}\n\n${note}`, html: `${TABLES.html}<p>${note}</p>` })) {
+    const rows = passagesOf((await read(text, format as Format)).blocks, 100).filter((passage) => passage.text.includes('Monthly fee'));
+    assert.equal(rows.length, 24);
+    assert.ok(rows.every((passage) => passage.text.endsWith(note) && passage.text.length <= MAX_PASSAGE), format);
+  }
+  const items = passagesOf((await read(`${LISTS.markdown}\nThis list ends in May.`, 'markdown')).blocks, 100).filter((passage) => /^- /m.test(passage.text));
+  assert.ok(items.length > 1 && items.every((passage) => passage.text.endsWith('This list ends in May.')));
+});
+
+test('a passage says when its document goes on', async () => {
+  const more = async (text: string): Promise<boolean[]> => passagesOf((await read(text, 'markdown')).blocks, 100).map((passage) => passage.more === true);
+  assert.deepEqual(await more('# A\n\nOne.\n\n# B\n\nTwo.'), [false, false]);
+  assert.deepEqual(await more(`# A\n\n${'A sentence that goes on for a while. '.repeat(20)}`), [true, true]);
+  assert.deepEqual(await more('# A\n\nOne.\n\n## Fees\n\nTwo.\n\n## Exceptions\n\nThree.'), [true, true, false]);
+});

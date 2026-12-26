@@ -4,7 +4,7 @@
  * rests on is still in use in the version it was written from.
  */
 import { ErrorCodes, canonicalJson, type ActorRef, type ApprovedAnswer, type JsonObject, type Locale, type StoragePort, type TenantScope } from '@ameen/kernel';
-import { refusal } from '../common.js';
+import { Pace, refusal } from '../common.js';
 import { inUse } from '../search/search.js';
 import { clean, oneLine } from '../text/clean.js';
 import { questionKey } from '../text/question.js';
@@ -61,7 +61,15 @@ export function checkAnswer(value: unknown): AnswerValue {
   return { locale: checkLocale(locale), questions: asked, text: said, labels: checkLabels(labels), expiresAt: checkTime(expiresAt), sources: from };
 }
 
+/** The questions of a whole tenant many times over; above that they are read again. */
+const MOST_KEYS = 50_000;
+
 export class Answers {
+  /** Approved questions as they are compared, each made once: anybody may ask, and every question is compared with all of them. */
+  readonly #keys = new Map<string, string>();
+  /** Characters of approved questions that were read to compare them. */
+  read = 0;
+
   constructor(private readonly storage: StoragePort, private readonly library: Library) {}
 
   async all(scope: TenantScope): Promise<readonly { readonly record: AnswerRecord; readonly revision: number }[]> {
@@ -73,6 +81,20 @@ export class Answers {
       cursor = page.cursor;
     } while (cursor !== undefined);
     return found;
+  }
+
+  async #asks(record: AnswerRecord, key: string, pace: Pace): Promise<boolean> {
+    for (const question of record.questions) {
+      let own = this.#keys.get(question);
+      if (own === undefined) {
+        if (this.#keys.size >= MOST_KEYS) this.#keys.clear();
+        this.#keys.set(question, (own = questionKey(question)));
+        this.read += question.length;
+        if (pace.due(question.length)) await pace.rest();
+      }
+      if (own === key) return true;
+    }
+    return false;
   }
 
   /** Whether each source is in use in that version now. */
@@ -92,8 +114,12 @@ export class Answers {
     if (key === '') return undefined;
     const now = this.library.parts.clock.now();
     const caller = new Set(question.accessLabels);
-    const fitting = (await this.all(scope)).map(({ record }) => record)
-      .filter((record) => languageOf(record.locale) === languageOf(question.locale) && maySee(record.labels, caller) && !isExpired(record.expiresAt, now) && record.questions.some((one) => questionKey(one) === key));
+    const pace = new Pace(this.library.parts.giveWay);
+    const fitting: AnswerRecord[] = [];
+    for (const { record } of await this.all(scope)) {
+      if (languageOf(record.locale) !== languageOf(question.locale) || !maySee(record.labels, caller) || isExpired(record.expiresAt, now)) continue;
+      if (await this.#asks(record, key, pace)) fitting.push(record);
+    }
     if (fitting.length === 0) return undefined;
     const using = inUse(await this.library.parts.shelf.all(scope), now).filter(({ version }) => maySee(version.terms.labels, caller));
     const standing = fitting.filter((record) => this.#stands(record, using));

@@ -30,11 +30,12 @@ export function Passages({ answer }: { readonly answer: Json }): ReactNode {
   const { texts } = useAround();
   const items = (at(answer, 'items') ?? []) as readonly Row[];
   const [instead, action] = [textAt(answer, 'instead'), textAt(answer, 'action')];
-  const [approved, hidden, inUse] = [textAt(answer, 'approved.text'), at(answer, 'hiddenParts'), at(answer, 'inUse')];
+  const [approved, hidden, unread, inUse] = [textAt(answer, 'approved.text'), at(answer, 'hiddenParts'), at(answer, 'unreadStyles'), at(answer, 'inUse')];
   return (
     <div>
       {typeof inUse === 'boolean' && items.length > 0 && <p><strong>{texts[inUse ? 'u.textInUse' : 'u.textWaits']}</strong></p>}
       {typeof hidden === 'number' && hidden > 0 && <p className="note">{texts['u.hiddenLeftOut']}</p>}
+      {typeof unread === 'number' && unread > 0 && <p className="note">{texts['u.hiddenMaybe']}</p>}
       {approved !== undefined && <><p><strong>{texts['u.approvedGiven']}</strong> (<code dir="ltr">{textAt(answer, 'approved.answer')}</code>)</p><p dir="auto">{approved}</p></>}
       {instead === 'action' && <p className="note">{texts['u.insteadAction']} <code dir="ltr">{action}</code></p>}
       {instead === 'no_question' && <p className="note">{texts['u.insteadNoQuestion']}</p>}

@@ -4,9 +4,14 @@
  * the headings it stands under. An item of a list never stands without the sentence before the
  * list, nor a row of a table without the names of its columns: "water damage" says nothing, and
  * "We do not cover: water damage" does. Paragraphs are apart by an empty line, items by a line.
+ *
+ * An exception often stands in the paragraph after its rule, and a note under its table. A
+ * paragraph that points back stays with the one before it, and what follows a list or a table goes
+ * with every piece of it. Where a passage cannot hold all that belongs to it, it says so (`more`).
  */
 import { refusal } from './common.js';
 import type { Block, Line } from './extract/blocks.js';
+import { foldText } from './text/words.js';
 import { sentencesOf } from './text/sentences.js';
 
 export const MAX_PASSAGE = 600;
@@ -21,7 +26,18 @@ export interface Passage {
   /** The headings it stands under, outermost first. */
   readonly heading: string;
   readonly text: string;
+  /** Its document says more under the same headings than this passage holds. */
+  readonly more?: true;
 }
+
+/** The longest note that is repeated with every piece of its list or table, and how much of a tenant's room that may take. */
+const MAX_NOTE = 300;
+const MAX_REPEATED = 40_000;
+
+/** How a paragraph begins that says something about what was said before it. */
+const POINTS_BACK = new RegExp('^\\W*(?:(?:th(?:is|ese|ose|at|ey|en|ere(?:fore|after|by)|us)|it|its|their|he|she|such|same|both|either|neither|all|none|any|some|most|each|other(?:wise|s)?|another|except(?:ion|ions|ing)?|excluded|exclud(?:es|ing)|exempt|unless|only|not|no|nor|never|without|but|however|yet|although|though|while|if|when|where|until|after|before|also|and|or|in (?:this|these|that|those|such|addition|all|both|other)|for (?:this|these|that|those|such|all|both|others?)|on (?:top|these|those)|at (?:these|those|such)|additional(?:ly)?|extra|note|please note|nb|important|conditions?|limits?|above|below|subject to|provided|a (?:surcharge|supplement|reduction|discount))(?![\\p{L}])'
+  + '|(?:و|ف|ب|ل|ك)?(?:هذا|هذه|هذان|هولاء|ذلك|تلك|اوليك|ذاك|وهو|وهي|وهم|جميع|كل|كلها|كلاهما|ايضا|لكن|غير|سوي|الا|عدا|ما عدا|باستثناء|استثناء|يستثني|تستثني|بخلاف|بشرط|شرط|بدون|دون|فقط|اذا|لو|عند|حتي|بعد|قبل|كما|كذلك|اما|لا|لم|لن|ليس|ليست|ملاحظه|تنبيه|يرجي|علما|مع العلم|منها|فيها|عليها|عليه|لها|له|بها)(?![\\p{L}])|و(?:لا|لم|لن|ليس|غير|يستثني|تستثني)(?![\\p{L}]))', 'u');
+const pointsBack = (text: string): boolean => POINTS_BACK.test(foldText(text));
 
 const cutAt = (text: string, most: number): string[] => {
   const pieces: string[] = [];
@@ -57,16 +73,20 @@ class Cutter {
   readonly passages: Passage[] = [];
   readonly #path: (string | undefined)[] = [];
   #current = '';
-  /** The list or table whose lines end what is being put together. */
+  /** The list or table whose lines end what is being put together, and what stands below it. */
   #open: number | undefined;
+  #note = '';
+  /** Where the last paragraph of what is being put together begins. */
+  #last = 0;
 
   constructor(private readonly most: number) {}
 
   flush(): void {
     const heading = this.#path.filter((part) => part !== undefined).join(' › ').slice(0, 300);
-    if (this.#current !== '') this.passages.push({ heading, text: this.#current });
+    if (this.#current !== '') this.passages.push({ heading, text: this.#open !== undefined && this.#note !== '' ? `${this.#current}\n\n${this.#note}` : this.#current });
     this.#current = '';
     this.#open = undefined;
+    this.#last = 0;
     if (this.passages.length > this.most) throw refusal('too_many_passages', `the document gives more than ${this.most} passages`);
   }
 
@@ -76,40 +96,69 @@ class Cutter {
     this.#path[level - 1] = text.slice(0, 120);
   }
 
+  /** What stands below the list or table that comes: it goes with each piece of it, where there is room. */
+  noted(note: string): void {
+    this.#note = note;
+  }
+
   paragraph(text: string): void {
-    this.#open = undefined;
-    for (const piece of piecesOf(text)) {
-      if (this.#current !== '' && this.#current.length + 3 + piece.length > TARGET) this.flush();
-      this.#current = this.#current === '' ? piece : `${ended(this.#current)}\n\n${piece}`;
+    const back = pointsBack(text);
+    for (const [index, piece] of piecesOf(text).entries()) {
+      const joined = (before: string): string => `${ended(before)}\n\n${piece}`;
+      const most = index === 0 && (back || (this.#open !== undefined && piece === this.#note)) ? MAX_PASSAGE : TARGET;
+      if (this.#current !== '' && joined(this.#current).length > most) {
+        const [before, last] = [this.#current.slice(0, this.#last).trimEnd(), this.#current.slice(this.#last)];
+        // The rule goes along with its exception, and what stands before the rule stays behind.
+        const along = index === 0 && back && this.#open === undefined && before !== '' && joined(last).length <= MAX_PASSAGE;
+        if (along) this.#current = before;
+        this.flush();
+        if (along) this.#current = last;
+      }
+      this.#open = undefined;
+      this.#last = this.#current === '' ? 0 : ended(this.#current).length + 2;
+      this.#current = this.#current === '' ? piece : joined(this.#current);
     }
+    this.#note = '';
   }
 
   /** A line of a list or a short table: with those before it, or in a new passage that says again what it is a line of. */
   line(text: string, { of, lead, depth }: Line): void {
     const shown = `${'  '.repeat(depth)}${BULLET}${text}`;
-    if (this.#current !== '' && this.#current.length + 1 + shown.length <= TARGET && (this.#open === of || (this.#open === undefined && this.#current.endsWith(lead) && lead !== ''))) this.#current += `\n${shown}`;
+    const below = this.#note === '' ? 0 : this.#note.length + 2;
+    if (this.#current !== '' && this.#current.length + 1 + shown.length <= Math.min(TARGET, MAX_PASSAGE - below) && (this.#open === of || (this.#open === undefined && this.#current.endsWith(lead) && lead !== ''))) this.#current += `\n${shown}`;
     else {
-      const [first = '', ...more] = piecesOf(text, MAX_PASSAGE - lead.length - 3);
+      const [first = '', ...more] = piecesOf(text, MAX_PASSAGE - below - lead.length - 3);
       const start = lead === '' ? '' : `${lead}\n`;
       this.flush();
       for (const piece of [first, ...more]) {
         this.flush();
         this.#current = `${start}${BULLET}${piece}`;
+        this.#open = of;
       }
     }
     this.#open = of;
   }
 
   /** A row of a longer table by itself: whoever asks for one of them is not told the others. */
-  row(text: string, lead: string): void {
+  row(text: string, { of, lead }: Line): void {
+    const below = this.#note === '' ? 0 : this.#note.length + 2;
     const start = lead === '' ? '' : `${lead}\n`;
     const name = text.slice(0, text.indexOf('; ') + 2).slice(0, 100);
-    for (const [index, piece] of piecesOf(text, MAX_PASSAGE - start.length - name.length).entries()) {
+    for (const [index, piece] of piecesOf(text, MAX_PASSAGE - below - start.length - name.length).entries()) {
       this.flush();
       this.#current = `${start}${index === 0 ? '' : name}${piece}`;
+      this.#open = of;
     }
-    this.flush();
   }
+}
+
+/** The paragraph under the list or table that begins at `from`, when it is short enough to be repeated. */
+function noteBelow(blocks: readonly Block[], from: number): string {
+  const of = blocks[from]?.line?.of;
+  let next = from;
+  while (blocks[next]?.line?.of === of && next < blocks.length) next += 1;
+  const { level, line, text = '' } = blocks[next] ?? {};
+  return level !== undefined || line || text.length > MAX_NOTE || text.length * (next - from) > MAX_REPEATED ? '' : text;
 }
 
 export function passagesOf(blocks: readonly Block[], most: number): Passage[] {
@@ -120,17 +169,21 @@ export function passagesOf(blocks: readonly Block[], most: number): Passage[] {
     sizes.set(line.of, { rows: rows + 1, length: length + text.length + 3 });
   }
   const cutter = new Cutter(most);
-  for (const { level, text, line } of blocks) {
+  for (const [index, { level, text, line }] of blocks.entries()) {
+    if (line && line.of !== blocks[index - 1]?.line?.of) cutter.noted(noteBelow(blocks, index));
     if (level !== undefined) cutter.heading(level, text);
     else if (!line) cutter.paragraph(text);
     else {
       const table = line.kind === 'row' ? sizes.get(line.of) : undefined;
-      if (table && table.length > TARGET && table.rows <= MAX_SINGLE_ROWS) cutter.row(text, line.lead);
+      if (table && table.length > TARGET && table.rows <= MAX_SINGLE_ROWS) cutter.row(text, line);
       else cutter.line(text, line);
     }
   }
   cutter.flush();
-  return cutter.passages;
+  const { passages } = cutter;
+  // It goes on in the next passage of the same heading, in a part of it, or in what stands apart as its exceptions.
+  const goesOn = (from: string, beside: Passage | undefined): boolean => beside !== undefined && (beside.heading === from || beside.heading.startsWith(`${from} › `) || pointsBack(beside.heading.split(' › ').at(-1) as string));
+  return passages.map((passage, index) => (passages[index - 1]?.heading === passage.heading || goesOn(passage.heading, passages[index + 1]) ? { ...passage, more: true } : passage));
 }
 
 /** The parts of a passage that each say one thing: its paragraphs, and each item of a list with the words before the list. */

@@ -52,7 +52,7 @@ export function createKnowledge(options: KnowledgeOptions): Knowledge {
   const answers = new Answers(storage, library);
   const work = new KnowledgeWork({ library, model, embedTimeoutMs, mayCallModel, ...(giveWay ? { giveWay } : {}), ...(fetcher ? { fetcher } : {}) });
   const search = new Search({
-    storage, shelf, model, clock, nearness, mayCallModel, wordsOf, embedTimeoutMs: questionTimeoutMs, crypto: { nameOf: (value) => shelf.nameOf(value) },
+    storage, shelf, model, clock, nearness, mayCallModel, wordsOf, ...(giveWay ? { giveWay } : {}), embedTimeoutMs: questionTimeoutMs, crypto: { nameOf: (value) => shelf.nameOf(value) },
     segments: new Segments(limits.maxCachedCharacters, () => clock.now(), giveWay),
     onOtherModel: async (scope, sources) => {
       for (const source of sources) await library.enqueue(scope, { task: 'embed', source });

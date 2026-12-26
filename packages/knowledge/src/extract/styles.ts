@@ -96,20 +96,46 @@ const HIDES: Readonly<Record<string, (value: string) => boolean>> = {
   width: room, height: room, 'max-width': room, 'max-height': room, 'inline-size': room, 'block-size': room, 'max-inline-size': room, 'max-block-size': room,
 };
 
-/** `style` as it stands in the tag, its entities read. */
-export function styleHides(style: string): boolean {
-  // An escape can spell any word, and a very long style is not written for a reader.
-  if (style.length > MAX_STYLE || style.includes('\\')) return true;
+type Declared = readonly [name: string, value: string];
+
+function declaredIn(style: string): readonly Declared[] {
   const bare = style.replace(/\/\*[^]*?(?:\*\/|$)/g, '').toLowerCase();
-  const given = bare.split(';').flatMap((one): (readonly [string, string])[] => {
+  return bare.split(';').flatMap((one): Declared[] => {
     const colon = one.indexOf(':');
     return colon < 0 ? [] : [[one.slice(0, colon).trim(), one.slice(colon + 1).replace(/!\s*important/, '').trim().replace(/\s+/g, ' ')]];
   });
-  const background = given.findLast(([name]) => name === 'background-color' || name === 'background')?.[1] ?? '';
+}
+const groundOf = (declared: readonly Declared[]): string => declared.findLast(([name]) => name === 'background-color' || name === 'background')?.[1] ?? '';
+const isColour = (name: string): boolean => name === 'color' || name === '-webkit-text-fill-color';
+
+function hides([name, value]: Declared, ground: string): boolean {
+  if (isColour(name)) return !KEPT.has(value) && (ELSEWHERE.test(value) || isUnseenColour(value, ground));
+  const judge = Object.hasOwn(HIDES, name) ? HIDES[name] : undefined;
+  return judge !== undefined && !KEPT.has(value === 'none' && name === 'display' ? 'hides' : value) && (ELSEWHERE.test(value) || judge(value));
+}
+
+/** `style` as it stands in the tag, its entities read. */
+export function styleHides(style: string): boolean {
+  // An escape can spell any word, a sign of an entity that was not read as well, and a very long style is not written for a reader.
+  if (style.length > MAX_STYLE || /[\\&]/.test(style)) return true;
+  const declared = declaredIn(style);
   // Every declaration counts, and not only the last of a name: which of them a browser takes depends on more than is known here.
-  return given.some(([name, value]) => {
-    if (name === 'color' || name === '-webkit-text-fill-color') return !KEPT.has(value) && (ELSEWHERE.test(value) || isUnseenColour(value, background));
-    const hides = Object.hasOwn(HIDES, name) ? HIDES[name] : undefined;
-    return hides !== undefined && !KEPT.has(value === 'none' && name === 'display' ? 'hides' : value) && (ELSEWHERE.test(value) || hides(value));
-  });
+  return declared.some((one) => hides(one, groundOf(declared)));
+}
+
+/** What a style sheet uses for decoration as often as for hiding. */
+const DECORATES = new Set(['filter', 'mask', 'mask-image', 'clip-path', 'transform', 'z-index', 'rotate', 'scale', 'zoom', 'content-visibility', 'letter-spacing', 'line-height']);
+
+/**
+ * The same for a rule of a style sheet. It holds for many elements, and what stands behind them or
+ * what a variable is worth is said somewhere else: where that decides, nobody can tell from the
+ * rule, and it is said that nobody can.
+ */
+export function ruleHides(style: string): 'hides' | 'unsure' | 'shows' {
+  const declared = declaredIn(style).filter(([name]) => !name.startsWith('--'));
+  const ground = groundOf(declared);
+  const clipped = declared.some(([name]) => name.endsWith('background-clip'));
+  const found = declared.filter((one) => /\\/.test(one.join('')) || hides(one, ground));
+  const sure = ([name, value]: Declared): boolean => !DECORATES.has(name) && !ELSEWHERE.test(value) && !value.includes('\\') && (!isColour(name) || (!clipped && (value === 'transparent' || (colourOf(value) !== undefined && colourOf(ground) !== undefined))));
+  return found.some(sure) ? 'hides' : found.length > 0 ? 'unsure' : 'shows';
 }

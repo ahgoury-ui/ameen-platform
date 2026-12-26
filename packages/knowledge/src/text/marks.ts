@@ -16,12 +16,15 @@ export const AGE = '#age';
 export const MOST = '#most';
 export const LEAST = '#least';
 export const ABROAD = '#abroad';
+/** Said of this country, and not of others. */
+export const HERE = '#here';
 
 const CURRENCY = 'aed|usd|eur|gbp|sar|qar|kwd|bhd|omr|jod|egp|inr|pkr|dirhams?|riyals?|rials?|dinars?|dollars?|euros?|pounds?|cents?|rupees?|درهما?|دراهم|ريالا?|ريالات|دينارا?|دنانير|دولارا?|يورو|جنيها?|فلسا?';
 const NUMBER = '\\d+|half|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|sixty|ninety|several|few|every|each|one|نصف|كل|بضعه|ثلاثه?|اربعه?|خمسه?|سته?|سبعه?|ثماني?ه?|تسعه?|عشره?|عشرون|عشرين|ثلاثون|ثلاثين';
 const TIME = '(?:minute|hour|day|week|month|year|night)s?|دقيقه|دقايق|ساعه|ساعات|يوما?|ايام|اسبوعا?|اسابيع|شهرا?|اشهر|شهور|سنه|سنوات|سنين|عاما?|اعوام|ليله|ليال';
 const DUAL = 'يوم(?:ان|ين|ي)|شهر(?:ان|ين|ي)|ساعت(?:ان|ين|ي)|سنت(?:ان|ين|ي)|اسبوع(?:ان|ين|ي)|دقيقت(?:ان|ين)';
 export const ABROAD_WORDS = 'abroad|overseas|outside (?:the|this|my) country|international(?:ly)?|worldwide|(?:other|another|foreign|different|all) (?:countr(?:y|ies)|currenc(?:y|ies)|continents?)|outside the country|(?:ال|ب|لل)?خارج(?:يه)?(?: (?:البلد|الدوله|البلاد))?|دول(?:ه)? اخري|بلد(?:ان)? (?:اخر|اخري)|(?:ب)?عمل(?:ه|ات) (?:اخري|اجنبيه)|دولي(?:ه)?';
+export const HERE_WORDS = '(?:in|inside|within|to|from|across) (?:the|this|our|my) country|domestic(?:ally)?|nationwide|locally|(?:داخل|في|ضمن) (?:هذا |هذه )?(?:البلد|الدوله|البلاد)|محليا?(?:ه)?|(?:ال)?محليه?';
 export const WEEKDAYS = 'mondays?|tuesdays?|wednesdays?|thursdays?|fridays?|saturdays?|sundays?|weekends?|weekdays?|(?:و|ب|ل)?(?:ال)?(?:احد|اثنين|ثلاثاء|ثلاثا|اربعاء|اربعا|خميس|جمعه|سبت)';
 const word = (inside: string): RegExp => new RegExp(`(?<![\\p{L}\\p{N}])و?(?:${inside})(?![\\p{L}\\p{N}])`, 'u');
 
@@ -38,6 +41,7 @@ const TELLS: readonly (readonly [string, readonly RegExp[]])[] = [
   [MOST, [word('up to|at most|no more than|never more than|not more than|maximum|max|limits?|limited to|highest|longest|largest|as many as|حتي|بحد اقصي|الحد الاقصي|لا (?:ي|ت)تجاوز|اطول|اعلي|اكثر من')]],
   [LEAST, [word('at least|minimum|min|lowest|no less than|not less than|from|starting at|علي الاقل|الحد الادني|ادني|ابتداء من')]],
   [ABROAD, [word(ABROAD_WORDS)]],
+  [HERE, [word(HERE_WORDS)]],
 ];
 
 /** The kinds of things a text tells. */

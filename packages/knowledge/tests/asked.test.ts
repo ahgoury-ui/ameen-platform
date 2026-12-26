@@ -5,19 +5,22 @@ import { byWords, together } from '../src/search/rank.js';
 import { segmentOf } from '../src/search/segment.js';
 import { askedIn } from '../src/text/asked.js';
 import { marksOf } from '../src/text/marks.js';
-import { nearestOf } from '../src/text/near.js';
+import { Work } from '../src/search/work.js';
+import { Guesses, vocabularyOf } from '../src/text/near.js';
 import { sameWith } from '../src/text/same.js';
 import { termsOf } from '../src/text/words.js';
 
 /** The best passage of these texts for a question, when it may answer. */
 async function told(question: string, texts: readonly string[], own: readonly (readonly string[])[] = [], heading = ''): Promise<string | undefined> {
-  const segment = await segmentOf({ title: '', passages: texts.map((text) => ({ heading, text })) });
   const same = sameWith(own);
-  const parts = askedIn(question, same, (term, word) => (segment.terms.has(term) || same.terms.has(term) ? undefined : nearestOf(term, word, [segment.terms.keys(), same.terms])));
-  const [best] = [...byWords(parts, [{ key: 'a', segment }])].sort((a, b) => b[1] - a[1]);
+  const segment = await segmentOf({ title: '', passages: texts.map((text) => ({ heading, text })) }, same);
+  const guesses = new Guesses([segment.vocabulary, same.vocabulary]);
+  const parts = askedIn(question, same, (term, word) => (segment.terms.has(term) || same.terms.has(term) ? undefined : guesses.of(term, word)));
+  const [best] = [...(await byWords(parts, [{ key: 'a', segment }], new Work()))].sort((a, b) => b[1] - a[1]);
   return best && best[1] >= 0.5 ? texts[Number(best[0].split('#')[1])] : undefined;
 }
 
+const nearestOf = (term: string, word: string, lists: readonly (readonly string[])[]): string | undefined => new Guesses(lists.map(vocabularyOf)).of(term, word);
 const LAMPS = 'The green lamp costs 20 AED.';
 const ROWS = ['Lamp: number 7; Price: 20 AED', 'Lamp: number 20; Price: 7 AED'];
 
@@ -81,4 +84,29 @@ test('a pack and a tenant can say which of their words are the same', async () =
   assert.equal(await told('price of the basic subscription', [text]), undefined);
   assert.equal(await told('price of the basic subscription', [text], [['basic subscription', 'Aurora plan']]), text);
   assert.equal(await told('price of the other basic', [text], [['basic subscription', 'Aurora plan']]), undefined, 'a phrase counts whole');
+});
+
+test('a thing asked about as somebody\'s, or for somebody, has to be said of them', async () => {
+  const pool = 'The pool is open from 7:00 to 21:00. Children under 12 swim only with an adult.';
+  for (const question of ['when does the children\'s pool open?', 'when does the kids pool open?', 'opening hours of the pool for children', 'when does the children’s pool open?']) assert.equal(await told(question, [pool]), undefined, question);
+  assert.equal(await told('when does the pool open?', [pool]), pool);
+  for (const own of ['The children\'s pool is open from 9:00 to 18:00.', 'The kids pool is open from 9:00 to 18:00.', 'The pool for children is open from 9:00 to 18:00.', 'The children\'s swimming pool is open from 9:00 to 18:00.']) assert.equal(await told('when does the children\'s pool open?', [own]), own, own);
+  assert.equal(await told('when does the children\'s pool open?', ['Open from 9:00 to 18:00.'], [], 'Children\'s pool'), 'Open from 9:00 to 18:00.');
+  const arabic = 'المسبح مفتوح من 7:00 إلى 21:00. ولا يسبح الأطفال دون 12 سنة إلا مع شخص بالغ.';
+  for (const question of ['متى يفتح مسبح الأطفال؟', 'متى يفتح المسبح للأطفال؟']) assert.equal(await told(question, [arabic]), undefined, question);
+  assert.equal(await told('متى يفتح مسبح الأطفال؟', ['مسبح الأطفال مفتوح من 9:00 إلى 18:00.']), 'مسبح الأطفال مفتوح من 9:00 إلى 18:00.');
+});
+
+test('a word that says which one stops the answer where only the other one is told of', async () => {
+  for (const [question, text] of [
+    ['what does a new card cost?', 'Replacing a lost card costs 25 AED.'], ['fee for using the card in this country', 'Using the card abroad costs 3 AED.'], ['when is check-in?', 'Check-out is until 12:00.'], ['when is check out?', 'Check in is from 15:00.'], ['when does the gym open?', 'The swimming pool opens at 7:00.'],
+  ] as const) assert.equal(await told(question, [text]), undefined, question);
+  assert.equal(await told('when is check-in?', ['Check in is from 15:00.']), 'Check in is from 15:00.');
+});
+
+test('a heading that names two things says neither of a paragraph that speaks of the other', async () => {
+  const pool = 'The pool is open from 7:00 to 21:00.';
+  assert.equal(await told('when does the gym open?', [pool], [], 'Pool and gym'), undefined);
+  assert.equal(await told('when does the pool open?', [pool], [], 'Pool and gym'), pool);
+  assert.equal(await told('when does the gym open?', ['Open from 7:00 to 21:00.'], [], 'Pool and gym'), 'Open from 7:00 to 21:00.');
 });

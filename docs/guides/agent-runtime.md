@@ -25,7 +25,7 @@ Only the server constructs the things it is given. `storage`, `ledger`, `packs`,
 
 ## Documents
 
-With a `knowledge` port an approved answer is given before anything else. What rules and patterns place at an action goes there. Any other question goes to the tenant's documents before an action is guessed or the customer is asked which one is meant. Requests, reports, complaints and questions about what is the customer's own never do (decision [0079](../decisions/0079-what-may-go-to-documents.md)). The answer cites the passage. With `wording: 'model'` the model only chooses whole sentences of the passages found; the passage's own sentences are sent, or the passage is quoted instead (decision [0077](../decisions/0077-a-passage-and-its-source.md)).
+With a `knowledge` port an approved answer is given before anything else. What rules and patterns place at an action goes there. Any other question goes to the tenant's documents before an action is guessed or the customer is asked which one is meant. Requests, reports, complaints and questions about what is the customer's own never do (decision [0079](../decisions/0079-what-may-go-to-documents.md)). The answer cites the passage. With `wording: 'model'` the model only chooses which of the passages found is told; the passage itself is sent, whole, as what its document says (decision [0077](../decisions/0077-a-passage-and-its-source.md)).
 
 ## What comes back
 

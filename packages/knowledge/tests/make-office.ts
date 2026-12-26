@@ -101,11 +101,13 @@ export interface SheetMade {
 export const columnName = (index: number): string => (index < 26 ? '' : columnName(Math.floor(index / 26) - 1)) + String.fromCharCode(65 + (index % 26));
 /** A number in a format of the list below, from 1. */
 export const formatted = (value: number, format: number): string => `<c r="@" s="${format}"><v>${value}</v></c>`;
+/** A text in bold letters, in a book with so many formats of its own. */
+export const bolded = (text: string, formats = 0): string => `<c r="@" s="${formats + 1}" t="inlineStr"><is><t>${escaped(text)}</t></is></c>`;
 const SHEET = `xmlns="${OFFICE}/spreadsheetml/2006/main" xmlns:r="${RELATION}"`;
 
 export function xlsx(sheets: readonly SheetMade[], options: { readonly formats?: readonly string[]; readonly styles?: string; readonly book?: string; readonly shared?: string; readonly more?: readonly Part[] } = {}): Uint8Array<ArrayBuffer> {
   const formats = options.formats ?? [];
-  const styles = options.styles ?? `<numFmts>${formats.map((format, index) => `<numFmt numFmtId="${200 + index}" formatCode="${escaped(format)}"/>`).join('')}</numFmts><fonts><font/></fonts><fills><fill/></fills><cellXfs><xf numFmtId="0" fontId="0" fillId="0"/>${formats.map((_, index) => `<xf numFmtId="${200 + index}" fontId="0" fillId="0"/>`).join('')}</cellXfs>`;
+  const styles = options.styles ?? `<numFmts>${formats.map((format, index) => `<numFmt numFmtId="${200 + index}" formatCode="${escaped(format)}"/>`).join('')}</numFmts><fonts><font/><font><b/></font></fonts><fills><fill/></fills><cellXfs><xf numFmtId="0" fontId="0" fillId="0"/>${formats.map((_, index) => `<xf numFmtId="${200 + index}" fontId="0" fillId="0"/>`).join('')}<xf numFmtId="0" fontId="1" fillId="0"/></cellXfs>`;
   return office('spreadsheetml.sheet', 'xl/workbook.xml', [
     { name: 'xl/workbook.xml', content: `<workbook ${SHEET}>${options.book ?? ''}<sheets>${sheets.map(({ name, state }, index) => `<sheet name="${escaped(name)}" sheetId="${index + 1}" r:id="rId${index + 1}"${state === undefined ? '' : ` state="${state}"`}/>`).join('')}</sheets></workbook>` },
     { name: 'xl/_rels/workbook.xml.rels', content: relations([...sheets.map((_, index) => [`rId${index + 1}`, 'worksheet', `worksheets/sheet${index + 1}.xml`] as const), ['rIdS', 'styles', 'styles.xml'], ['rIdT', 'sharedStrings', 'sharedStrings.xml']]) },

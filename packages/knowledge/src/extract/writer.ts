@@ -1,23 +1,10 @@
 /** Puts the text of a page together: which of it is a paragraph, an item of a list or a row of a table. */
 import type { Collector } from './blocks.js';
+import { writeTable, type Row } from './table.js';
 import type { Tag } from './tags.js';
-
-interface Row {
-  readonly cells: string[];
-  /** Whether every cell so far is a heading. */
-  names: boolean;
-}
 
 /** What says that a table only arranges the page: then its cells are parts of the page like any other. */
 const ARRANGES = new Set(['table', 'ul', 'ol', 'dl', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6']);
-
-/** The first row names the columns when the page marks it so, or when it holds no figure and those below do. */
-function namesIn(rows: readonly Row[]): readonly string[] | undefined {
-  const [first, ...rest] = rows;
-  if (!first || rest.length === 0 || first.cells.length < 2) return undefined;
-  const digits = (cells: readonly string[]): boolean => cells.some((cell) => /\p{N}/u.test(cell));
-  return first.names || (!digits(first.cells) && first.cells.every((cell) => cell.trim() !== '') && rest.every(({ cells }) => digits(cells))) ? first.cells : undefined;
-}
 
 export class Writer {
   #parts: string[] = [];
@@ -73,16 +60,7 @@ export class Writer {
       if (inCell) this.write(rest);
       return;
     }
-    const names = namesIn(rows);
-    let under = '';
-    if (rows.length > 0) this.into.apart();
-    for (const { cells } of names && rows.length > 1 ? rows.slice(1) : rows) {
-      const said = cells.filter((cell) => cell.trim() !== '');
-      // One cell over all columns heads the rows below it.
-      if (names && said.length === 1 && cells.length === 1) under = said[0] as string;
-      this.into.row(cells, cells.length === names?.length ? names : [], names && cells.length > 1 ? under : '');
-    }
-    this.into.apart();
+    writeTable(this.into, rows);
     this.write(rest);
   }
 

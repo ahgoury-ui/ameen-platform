@@ -3,7 +3,7 @@ import type { JsonObject, JsonValue } from '@ameen/kernel';
 import { asJson } from '../bundle/format.js';
 import { listOf, same, type PartOf } from '../bundle/part.js';
 import { invalid } from '../input.js';
-import { assertNoTool } from './kinds.js';
+import { apart, assertNoTool, lineOf } from './kinds.js';
 
 const REASON = 'not in the bundle that was put in force';
 const idOf = (item: JsonObject): string => String(item['id']);
@@ -14,11 +14,34 @@ const sides = (value: JsonValue): { readonly sources: JsonObject[]; readonly ans
   return { sources: listOf(sources as JsonValue), answers: listOf(answers as JsonValue) };
 };
 
+/** One source as it is read: its terms, the passages the other side does not have, and those it has too, each whole. */
+function sourceShown(source: JsonObject, other: JsonObject | undefined): JsonObject {
+  const { id: _id, passages, hiddenParts, unreadStyles, ...rest } = source;
+  const linesOf = (one: JsonObject | undefined): string[] => listOf((one?.['passages'] ?? []) as JsonValue).map((passage) => lineOf(passage as unknown as Parameters<typeof lineOf>[0]));
+  const { only, both } = apart(linesOf({ passages: passages as JsonValue }), linesOf(other));
+  return asJson({ ...rest, hiddenPartsLeftOut: hiddenParts, hiddenTextMayBeAmongIt: unreadStyles, text: only, unchanged: both }) as JsonObject;
+}
+
+/** Both sides by name, and of what is the same on both the names alone: whoever decides reads all text that comes and all that goes, and is not shown text as new because something was put before it. */
+function shown(current: JsonValue, wanted: JsonValue): { readonly current: JsonValue; readonly wanted: JsonValue } {
+  const [have, want] = [sides(current), sides(wanted)];
+  const view = (own: ReturnType<typeof sides>, other: ReturnType<typeof sides>): JsonValue => {
+    const differs = (list: readonly JsonObject[], others: readonly JsonObject[]): JsonObject[] => list.filter((item) => !others.some((one) => same(one, item)));
+    const stays = [...own.sources.filter((item) => other.sources.some((one) => same(one, item))).map((item) => `source ${idOf(item)}`), ...own.answers.filter((item) => other.answers.some((one) => same(one, item))).map((item) => `answer ${idOf(item)}`)];
+    return asJson({
+      sources: Object.fromEntries(differs(own.sources, other.sources).map((item) => [idOf(item), sourceShown(item, other.sources.find((one) => idOf(one) === idOf(item)))])),
+      answers: Object.fromEntries(differs(own.answers, other.answers).map(({ id, ...item }) => [String(id), item])),
+      staysAsItIs: stays,
+    });
+  };
+  return { current: view(have, want), wanted: view(want, have) };
+}
+
 export const knowledgePart: PartOf = (deps) => {
   const { library, answers } = deps.knowledge;
   const known = (item: JsonObject, list: readonly JsonObject[]): boolean => list.some((one) => same(one, item));
   return {
-    name: 'knowledge', maker: 'knowledge.manage', checker: 'config.approve', reader: 'config.read',
+    name: 'knowledge', maker: 'knowledge.manage', checker: 'config.approve', reader: 'config.read', shown,
     collect: async (scope) => ({
       sources: (await library.exported(scope)).map(asJson).sort(byId),
       answers: [...(await answers.exported(scope))].sort(byId),

@@ -8,7 +8,7 @@ import { createActionGateway, createDnsResolver, createNodeTransport, createOutb
 import { DEFAULT_LIMITS, createAgentRuntime, type AgentRuntime, type RuntimeMode } from '@ameen/agent-runtime';
 import { createIdentity, createRecorderLines, decodeToken, type Identity, type Recorder } from '@ameen/identity';
 import {
-  autonomyAllows, bindTenantContext, cryptoRegistry, currentTenant, isoTimestamp, platformScope, tryCurrentTenantContext,
+  bindTenantContext, cryptoRegistry, currentTenant, isoTimestamp, platformScope,
   type Clock, type MacKey, type PlatformConfig, type PublicKeyRecord, type SecretRef, type SecretsPort, type SigningKey, type Tenant, type TenantScope, type TurnRequest,
 } from '@ameen/kernel';
 import { createKnowledge, type Knowledge } from '@ameen/knowledge';
@@ -18,6 +18,7 @@ import { createPolicy, type Policy } from '@ameen/policy';
 import { MemoryStore, PostgresStore, SqliteStore, type StoreAdapter } from '@ameen/store';
 import { createLocalSigner, createTrust, type LedgerSigner, type Trust } from '@ameen/trust';
 import { createControlPlane, type ControlPlane } from '@ameen/control-plane';
+import { mayCallModelOf } from './model-use.js';
 import { createHostProof, createTxtResolver, type TxtResolver } from './host-proof.js';
 import { createIdentityReads, type IdentityReads } from './identity-reads.js';
 import { createGuardedKeySetFetcher } from './key-sets.js';
@@ -169,7 +170,7 @@ function knowledgeOf({ settings, clock }: ModulesInput, { store, trust, models, 
   return createKnowledge({
     storage: store.storage, model: models.model, ledger: trust.ledger, clock, crypto: cryptoRegistry, limits, nearness, wordsOf: synonymsOf(registry),
     fetcher: createKnowledgeFetcher(createOutbound({ transport, resolver: createDnsResolver(), allow })),
-    mayCallModel: async (scope) => autonomyAllows(tryCurrentTenantContext()?.tenant.autonomyCeiling ?? 'L1', 'L1') && (await modeOf(scope).catch((): RuntimeMode => 'stopped')) === 'normal',
+    mayCallModel: mayCallModelOf(registry, modeOf),
   });
 }
 

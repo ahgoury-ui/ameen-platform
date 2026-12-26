@@ -48,7 +48,11 @@ function ofRegistry<T>(registry: Registry<T>): Reader {
 /** What a bundle would change. The content of a part is for whoever may read that part by itself. */
 export async function comparedFor(bundles: Bundles, { scope, holds }: Call, digest: string): Promise<readonly object[]> {
   const parts = new Map(bundles.parts.map((part) => [part.name, part]));
-  return (await bundles.compare(scope, digest)).map((one) => ((part) => (part !== undefined && holds(part.reader) ? one : { part: one.part }))(parts.get(one.part)));
+  return (await bundles.compare(scope, digest)).map((one) => {
+    const part = parts.get(one.part);
+    if (part === undefined || !holds(part.reader)) return { part: one.part };
+    return part.shown ? { part: one.part, ...part.shown(one.current, one.wanted) } : one;
+  });
 }
 
 function readersOf(deps: ControlPlaneDeps, { bundles, platformKinds, connecting }: ContentSources): Readonly<Record<string, Shown>> {

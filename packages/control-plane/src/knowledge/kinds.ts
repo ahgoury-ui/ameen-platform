@@ -14,7 +14,7 @@ import { only } from '../kinds.js';
 export const SOURCE_KIND = 'knowledge.source.use';
 export const ANSWER_KIND = 'knowledge.answer.use';
 function sourceOf(payload: JsonObject): UsePayload {
-  only(payload, 'source', 'version', 'terms', 'passages', 'characters', 'hiddenParts', 'replaces');
+  only(payload, 'source', 'version', 'terms', 'passages', 'characters', 'hiddenParts', 'unreadStyles', 'replaces');
   if (typeof payload['source'] !== 'string' || typeof payload['version'] !== 'string') throw invalid('this is not a change of this kind');
   return payload as unknown as UsePayload;
 }
@@ -64,8 +64,11 @@ export function knowledgeKinds(deps: ControlPlaneDeps): readonly ChangeKind[] {
 
 export const sourcePayload = async ({ knowledge }: ControlPlaneDeps, scope: TenantScope, source: string): Promise<JsonObject> => payloadOf(await knowledge.library.proposal(scope, source));
 
+/** A passage as whoever decides reads it. */
+export const lineOf = ({ heading, text }: { readonly heading: string; readonly text: string }): string => (heading === '' ? text : `${heading}: ${text}`);
+
 /** The passages of one version, those the other does not have first. A passage that occurs twice is two passages. */
-function apart(own: readonly string[], other: readonly string[]): { readonly only: readonly string[]; readonly both: readonly string[] } {
+export function apart(own: readonly string[], other: readonly string[]): { readonly only: readonly string[]; readonly both: readonly string[] } {
   const left = new Map<string, number>();
   for (const text of other) left.set(text, (left.get(text) ?? 0) + 1);
   const [only, both]: [string[], string[]] = [[], []];
@@ -79,16 +82,16 @@ function apart(own: readonly string[], other: readonly string[]): { readonly onl
 
 /** What is new or changed in the text, what goes, and what stays: each whole. */
 export async function sourceContent(deps: ControlPlaneDeps, scope: TenantScope, payload: JsonObject): Promise<{ readonly wanted: unknown; readonly current: unknown }> {
-  const { source, version, terms, hiddenParts } = sourceOf(payload);
+  const { source, version, terms, hiddenParts, unreadStyles } = sourceOf(payload);
   const { shelf } = deps.knowledge.library.parts;
   const active = (await shelf.get(scope, source))?.record.active ?? null;
-  const textOf = async (id: string): Promise<string[] | undefined> => (await shelf.read(scope, source, id))?.passages.map(({ heading, text }) => (heading === '' ? text : `${heading}: ${text}`));
+  const textOf = async (id: string): Promise<string[] | undefined> => (await shelf.read(scope, source, id))?.passages.map(lineOf);
   const [next, now] = [await textOf(version), active ? await textOf(active.id) : []];
   const [comes, goes] = [apart(next ?? [], now ?? []), apart(now ?? [], next ?? [])];
   return {
     current: active ? { terms: active.terms, text: goes.only, unchanged: goes.both } : null,
     // All of it, whatever its length: a person approves what they could read. Where the text is gone, that is said, and the change can no longer be carried out.
-    wanted: { terms, ...(hiddenParts > 0 ? { hiddenPartsLeftOut: hiddenParts } : {}), ...(next ? { text: comes.only, unchanged: comes.both } : { textGone: true }) },
+    wanted: { terms, ...(hiddenParts > 0 ? { hiddenPartsLeftOut: hiddenParts } : {}), ...(unreadStyles > 0 ? { hiddenTextMayBeAmongIt: unreadStyles } : {}), ...(next ? { text: comes.only, unchanged: comes.both } : { textGone: true }) },
   };
 }
 

@@ -65,7 +65,7 @@ function handlersOf(deps: ControlPlaneDeps) {
     const version = input.optionalText('version') === 'active' ? active : (waiting ?? active);
     const passages = version ? ((await library.parts.shelf.read(scope, params['id'] as string, version.id))?.passages ?? []) : [];
     // All of it, for whoever approves it: a source is limited in size.
-    return { items: passages.map(({ heading, text: said }, index) => ({ number: index + 1, heading, text: said })), version: version?.id ?? null, inUse: version !== null && version?.id === active?.id, hiddenParts: version?.hiddenParts ?? 0 };
+    return { items: passages.map(({ heading, text: said }, index) => ({ number: index + 1, heading, text: said })), version: version?.id ?? null, inUse: version !== null && version?.id === active?.id, hiddenParts: version?.hiddenParts ?? 0, unreadStyles: version?.unreadStyles ?? 0 };
   }
 
   async function search({ scope, input }: Call): Promise<object> {

@@ -8,7 +8,8 @@ import type { TenantScope } from '@ameen/kernel';
 import { MAX_PASSAGE, type Passage } from '../chunk.js';
 import { ErrorCodes, PlatformError } from '@ameen/kernel';
 import { refusal } from '../common.js';
-import { clean } from '../text/clean.js';
+import { Pace, type GiveWay } from '../pace.js';
+import { isClean } from '../text/clean.js';
 import type { Format } from './kinds.js';
 import { isPlace } from './place.js';
 import { READ_REFUSALS, isReadReason, type ReadReason } from './refused.js';
@@ -63,21 +64,31 @@ export function passageIn(value: unknown): Passage | undefined {
   if (!isRecord(value) || Object.keys(value).some((key) => !MEMBERS.includes(key))) return undefined;
   const { heading, text, more, place } = value;
   if (typeof heading !== 'string' || heading.length > MAX_HEADING || typeof text !== 'string' || text.trim() === '' || text.length > MAX_PASSAGE) return undefined;
-  if ((more !== undefined && more !== true) || (place !== undefined && !isPlace(place)) || clean(heading).unseen + clean(text).unseen > 0) return undefined;
+  if ((more !== undefined && more !== true) || (place !== undefined && !isPlace(place)) || !isClean(heading) || !isClean(text)) return undefined;
   return { heading, text, ...(more ? { more } : {}), ...(place === undefined ? {} : { place }) };
 }
 
 export const refusedReading = (reason: ReadReason): PlatformError => refusal(reason, READ_REFUSALS[reason]);
 /** Too many documents wait to be read. */
 export const readerBusy = (): PlatformError => refusal('reader_busy', 'too many documents are being read at this moment. Try again in a minute', ErrorCodes.CONFLICT);
+/** Nothing is wrong with the document: this server could not have it read. */
+export const readerUnavailable = (): PlatformError => refusal('reader_unavailable', 'the server cannot read documents at this moment. Nothing is wrong with yours. Try again later, and tell the operator if it stays so', ErrorCodes.CONFLICT);
 
-/** Takes nothing on trust that a reader gives. Of a refusal only its name counts, because its words could be the document's. */
-export function checkRead(value: unknown, limits: ReadLimits): DocumentRead {
+/** Takes nothing on trust that a reader gives. Of a refusal only its name counts, because its words could be the document's. Sizes are looked at before signs, and others get a turn in between. */
+export async function checkRead(value: unknown, limits: ReadLimits, giveWay?: GiveWay): Promise<DocumentRead> {
   if (isRecord(value) && Object.keys(value).length === 1 && isReadReason(value['refused'])) throw refusedReading(value['refused']);
   if (!isRecord(value) || Object.keys(value).length !== 5) throw refusedReading('reading_failed');
   const { passages, hiddenParts, unreadStyles, unseenCharacters, pictures } = value;
   if (!Array.isArray(passages) || passages.length === 0 || passages.length > limits.maxSourcePassages || !isCount(hiddenParts) || !isCount(unreadStyles) || !isCount(unseenCharacters) || !isCount(pictures)) throw refusedReading('reading_failed');
-  const sound = passages.map(passageIn).filter((passage) => passage !== undefined);
-  if (sound.length !== passages.length) throw refusedReading('reading_failed');
+  let characters = 0;
+  for (const passage of passages as readonly unknown[]) characters += isRecord(passage) && typeof passage['text'] === 'string' ? passage['text'].length : 0;
+  if (characters > limits.maxSourceCharacters) throw refusedReading('reading_failed');
+  const [sound, pace]: [Passage[], Pace] = [[], new Pace(giveWay)];
+  for (const given of passages) {
+    const passage = passageIn(given);
+    if (!passage) throw refusedReading('reading_failed');
+    sound.push(passage);
+    if (pace.due(passage.heading.length + passage.text.length)) await pace.rest();
+  }
   return { passages: sound, hiddenParts, unreadStyles, unseenCharacters, pictures };
 }

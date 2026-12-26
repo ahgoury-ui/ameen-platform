@@ -23,5 +23,11 @@ export function clean(text: string): Cleaned {
   return { text: bare, unseen };
 }
 
+const ANY_UNSEEN = new RegExp(UNSEEN.source, 'u');
+// eslint-disable-next-line no-control-regex
+const ANY_CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\ufffc]/;
+/** Whether `clean` would take nothing out. Said without bringing signs into their order, which is what takes long. */
+export const isClean = (text: string): boolean => !ANY_UNSEEN.test(text) && !ANY_CONTROL.test(text) && !/\p{M}{9}/u.test(text);
+
 /** One line: every run of white space is one space. */
 export const oneLine = (text: string): string => text.split(/\s+/u).filter((part) => part !== '').join(' ');

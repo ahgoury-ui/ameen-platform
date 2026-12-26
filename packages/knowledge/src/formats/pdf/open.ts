@@ -1,6 +1,7 @@
 /**
  * Opens a PDF with pdf.js (decision 0082) and nothing of it that is not needed for its text: no
- * script runs, no font is given to a screen, no picture is decoded and nothing is fetched.
+ * script runs, no font is given to a screen and nothing is fetched. Pictures are not asked for, and their
+ * packings are made unknown where the file names them in the open (`withoutPictures`).
  */
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import type { Collector } from '../../extract/blocks.js';
@@ -16,7 +17,10 @@ const MOST_PAGES = 5000;
 /**
  * Takes away the names of the packings of pictures, so that the library finds none it knows and
  * leaves the dots as they are. Text needs none of them, and what unpacks pictures is slow and has
- * had more faults than all the rest. The names stand in the open even in a locked file.
+ * had more faults than all the rest. The names stand in the open in nearly every file, a locked one
+ * included, because what describes a picture stands in front of it. Where a file hides such a name,
+ * in a packed part or in another spelling, the library may still unpack that picture: then the
+ * limits of the process hold, and nothing else.
  */
 export function withoutPictures(bytes: Uint8Array): Uint8Array {
   const file = Buffer.from(bytes);

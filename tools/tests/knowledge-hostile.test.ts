@@ -22,7 +22,7 @@ function reading(t: TestContext) {
     const began = performance.now();
     const scope = tenantScope(['demo-shop', 'demo-bank'][(tenant += 1) % 2] as string);
     try {
-      checkRead(await reader.read(scope, { bytes, format, limits: LIMITS }), LIMITS);
+      await checkRead(await reader.read(scope, { bytes, format, limits: LIMITS }), LIMITS);
       return ['read', performance.now() - began];
     } catch (error) {
       return [String((error as { details?: { reason?: string } }).details?.reason ?? error), performance.now() - began];

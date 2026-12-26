@@ -90,10 +90,10 @@ export class Library {
 
   /** Reads a document and lays its text down. Nobody uses it yet: no record names it. */
   async lay(scope: TenantScope, source: string, input: { readonly text: string | Uint8Array; readonly charset?: string; readonly format: Format; readonly terms: Terms; readonly by: ActorRef }): Promise<Version> {
-    const { limits: { maxDocumentCharacters, maxSourceCharacters, maxSourcePassages }, reader } = this.parts;
+    const { limits: { maxDocumentCharacters, maxSourceCharacters, maxSourcePassages }, reader, giveWay } = this.parts;
     const limits = { maxDocumentCharacters, maxSourceCharacters, maxSourcePassages };
     const { text, format, charset } = input;
-    const { passages, ...left } = checkRead(await reader.read(scope, { bytes: typeof text === 'string' ? new TextEncoder().encode(text) : text, format, limits, ...(charset === undefined ? {} : { charset }) }), limits);
+    const { passages, ...left } = await checkRead(await reader.read(scope, { bytes: typeof text === 'string' ? new TextEncoder().encode(text) : text, format, limits, ...(charset === undefined ? {} : { charset }) }), limits, giveWay);
     return this.#keep(scope, source, input, passages, left);
   }
 

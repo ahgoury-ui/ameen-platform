@@ -1,5 +1,6 @@
 /** One document in one process: started for it, given it, and gone after it, whatever happens. */
 import { spawn, type ChildProcess } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
@@ -24,6 +25,8 @@ export type Outcome = { readonly answer: unknown } | { readonly ended: Ended; re
 const MEBI = 1024 * 1024;
 /** The exit code by which the reader says that it was about to hold too much; see `alone.ts` of the knowledge package. */
 const EXIT_MEMORY = 71;
+/** By these the shell says that it could not start what it was given. */
+const NOT_STARTED = [126, 127];
 /** A process that was told to end and is still there after this long is counted out, so that no other waits for it for ever. */
 const GONE_MS = 5000;
 /** How often its memory is looked at, where the system says it. */
@@ -44,6 +47,25 @@ export function argumentsFor({ entry, files }: Program, memoryMb: number): strin
     // Half of all is for the heap: what is unpacked lies outside of it.
     `--max-old-space-size=${Math.max(64, Math.floor(memoryMb / 2))}`, entry,
   ];
+}
+
+/** Seconds of processor time beyond the time it may take. */
+const SPARE_SECONDS = 5;
+/** What it ends with when the system took it down for its processor time. */
+const OVER_TIME = 'SIGXCPU';
+/** The words of this script are fixed. The limit and the command are given to it apart, and it becomes the command: there is no second process. */
+const LIMITED = 'ulimit -c 0; ulimit -t "$1"; shift; exec "$@"';
+const SHELL = '/bin/sh';
+
+/**
+ * The command that starts it. On Linux the system itself ends it when it used too much processor
+ * time, also when this server is no longer there to do it, and writes no image of its memory.
+ * Windows ends it together with the server.
+ */
+export function commandFor(program: Program, { timeoutMs, memoryMb }: Pick<ProcessLimits, 'timeoutMs' | 'memoryMb'>): readonly [command: string, args: string[]] {
+  const args = argumentsFor(program, memoryMb);
+  if (process.platform !== 'linux' || !existsSync(SHELL)) return [process.execPath, args];
+  return [SHELL, ['-c', LIMITED, 'sh', String(Math.ceil(timeoutMs / 1000) + SPARE_SECONDS), process.execPath, ...args]];
 }
 
 /** Reads what the process says: a line with a length, and so many bytes. */
@@ -101,7 +123,7 @@ export interface Running {
 
 /** `told` is what the process is told before the document. */
 export function readInProcess(program: Program, limits: ProcessLimits, told: object, bytes: Uint8Array): Running {
-  const child = spawn(process.execPath, argumentsFor(program, limits.memoryMb), { env: NOTHING, cwd: dirname(program.entry), stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true, detached: false });
+  const child = spawn(...commandFor(program, limits), { env: NOTHING, cwd: dirname(program.entry), stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true, detached: false });
   living.add(child);
   const answer = new Answer(limits.maxAnswerBytes);
   let settle: (outcome: Outcome) => void = () => undefined;
@@ -118,8 +140,8 @@ export function readInProcess(program: Program, limits: ProcessLimits, told: obj
   const gone = new Promise<void>((resolve) => {
     const left = (): void => (living.delete(child), resolve());
     child.on('error', () => (over({ ended: 'no_start' }), child.pid === undefined && left()));
-    child.on('close', (code) => {
-      over(code === EXIT_MEMORY ? { ended: 'memory' } : { ended: 'crash', ...(code === null ? {} : { code }) });
+    child.on('close', (code, signal) => {
+      over(signal === OVER_TIME ? { ended: 'timeout' }  : code === EXIT_MEMORY ? { ended: 'memory' } : NOT_STARTED.includes(code ?? 0) ? { ended: 'no_start' } : { ended: 'crash', ...(code === null ? {} : { code }) });
       left();
     });
     void outcome.then(() => setTimeout(resolve, GONE_MS).unref());

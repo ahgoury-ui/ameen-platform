@@ -4,7 +4,7 @@
  * gone, the staff are told why their document is not read, and nobody else noticed.
  */
 import { ErrorCodes, PlatformError } from '@ameen/kernel';
-import { READER_ENTRY, READER_FILES, readerBusy, refusedReading, type DocumentReader, type ReadLimits } from '@ameen/knowledge';
+import { READER_ENTRY, READER_FILES, readerBusy, readerUnavailable, refusedReading, type DocumentReader, type ReadLimits } from '@ameen/knowledge';
 import type { Log } from '../log.js';
 import { readInProcess, type Program, type Running } from './process.js';
 import { Turns, type TurnLimits } from './turns.js';
@@ -36,13 +36,15 @@ export interface ProcessReaderOptions {
 
 /** A passage at its longest, with its headings, its place and what JSON puts around them, each character of up to three bytes. */
 const LONGEST_PASSAGE = 3 * 1100;
+/** Whoever waits holds his file in memory, up to 4 MB: so all together hold 64 MB at most. */
+const WAITING = { waitingPerTenant: 4, waiting: 16, waitMs: 60_000 };
 
 const stopping = (): PlatformError => new PlatformError(ErrorCodes.UNAVAILABLE, 'knowledge: the server is stopping', { details: { reason: 'stopping' } });
 
 export function createProcessReader({ settings = {}, log, program = { entry: READER_ENTRY, files: READER_FILES }, turns: given = {} }: ProcessReaderOptions): ProcessReader {
   const { atOnce, timeoutMs, memoryMb } = { ...DEFAULT_READING, ...settings };
   let closed = false;
-  const turns = new Turns({ atOnce, waitingPerTenant: 8, waiting: 64, waitMs: 60_000, ...given }, () => (closed ? stopping() : readerBusy()));
+  const turns = new Turns({ atOnce, ...WAITING, ...given }, () => (closed ? stopping() : readerBusy()));
   const all = new Set<Running>();
   const maxAnswerBytes = ({ maxSourcePassages }: ReadLimits): number => 4096 + maxSourcePassages * LONGEST_PASSAGE;
   return Object.freeze({
@@ -54,7 +56,8 @@ export function createProcessReader({ settings = {}, log, program = { entry: REA
         running = readInProcess(program, { timeoutMs, memoryMb, maxAnswerBytes: maxAnswerBytes(request.limits) }, { ...request, size: bytes.length, maxMemory: memoryMb * 1024 * 1024 }, bytes);
       } catch (error) {
         done();
-        throw error;
+        log('error', 'knowledge.reader.ended', { how: 'no_start', format: request.format, bytes: bytes.length, code: String((error as { readonly code?: unknown }).code) });
+        throw readerUnavailable();
       }
       all.add(running);
       // The next one begins when this process is gone, and not when it has answered.
@@ -64,6 +67,8 @@ export function createProcessReader({ settings = {}, log, program = { entry: REA
       if (outcome.ended === 'closed') throw stopping();
       // Neither the document nor the tenant is named: the staff see at the source what went wrong.
       log('warn', 'knowledge.reader.ended', { how: outcome.ended, format: request.format, bytes: bytes.length, ms: Math.round(performance.now() - began), exit: outcome.code });
+      // That it did not begin, or spoke no word of ours, says nothing about the document.
+      if (outcome.ended === 'no_start' || outcome.ended === 'nonsense') throw readerUnavailable();
       throw refusedReading(outcome.ended === 'timeout' ? 'reading_too_long' : 'reading_failed');
     },
     async close() {

@@ -1,8 +1,8 @@
 /** A source over time: what is used when, on every node, and what is left when something fails. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { canonicalJson } from '@ameen/kernel';
-import { KNOWLEDGE_QUEUE, createKnowledge, createTextReader } from '@ameen/knowledge';
+import { ErrorCodes, PlatformError, canonicalJson } from '@ameen/kernel';
+import { KNOWLEDGE_QUEUE, createKnowledge, createTextReader, readerBusy } from '@ameen/knowledge';
 import { MemoryStore } from '@ameen/store';
 import { kit, T, CHECKER, MAKER, fileTerms, reasonIs, urlTerms, type Kit } from './knowledge-kit.js';
 import { everyStore } from './knowledge-stores.js';
@@ -64,6 +64,25 @@ test('an address is read by the worker, and its text waits for a person', async 
   await use(k, 'fees');
   const [found] = await k.knowledge.retrieve(SHOP, { text: 'copy cost', locale: 'en', topK: 1, accessLabels: [] });
   assert.deepEqual([found?.text, found?.citation.uri, found?.citation.retrievedAt], ['A copy costs five.', URL_, '2027-01-10T08:00:00.000Z']);
+});
+
+test('an address that got no turn to be read, or met a server that stops, did nothing wrong: the job is tried again', async () => {
+  for (const refused of [readerBusy(), new PlatformError(ErrorCodes.UNAVAILABLE, 'stopping', { details: { reason: 'stopping' } })]) {
+    const [text, turns] = [createTextReader(), [refused]];
+    const k = kit({ reader: { read: async (scope, request) => {
+      const none = turns.pop();
+      if (none) throw none;
+      return text.read(scope, request);
+    } } });
+    k.pages.set(URL_, page('A copy costs five.'));
+    await k.knowledge.library.add(SHOP, { id: 'fees', terms: urlTerms(URL_), replace: false, by: MAKER });
+    await assert.rejects(k.run(SHOP), (error) => error === refused);
+    const { attempt, wanted } = await recordOf(k, 'fees');
+    assert.deepEqual([attempt, wanted !== null, k.entries.some(({ entry }) => entry.type === 'knowledge.source.fetch_failed')], [null, true, false]);
+    k.clock.advance(HOUR);
+    assert.equal(await k.run(SHOP), 1, 'the job is still there');
+    assert.ok((await recordOf(k, 'fees')).waiting);
+  }
 });
 
 test('a refresh: unchanged text is fresh again, changed text waits, and a failure leaves the last good text with its age', async () => {

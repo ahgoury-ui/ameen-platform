@@ -31,7 +31,7 @@ export const DEFAULT_KNOWLEDGE_LIMITS: KnowledgeLimits = Object.freeze({
 
 /** Why something was refused, as a word that a person's screen can explain. */
 export type Reason =
-  | ReadReason | 'type_refused' | 'reader_busy'
+  | ReadReason | 'type_refused' | 'reader_busy' | 'reader_unavailable'
   | 'quota_sources' | 'quota_characters' | 'quota_answers' | 'quota_audiences' | 'address_refused' | 'addresses_off' | 'field' | 'not_waiting' | 'withdrawn' | 'expired' | 'changed' | 'exists' | 'unknown_source'
   | 'source_not_in_use' | 'source_labels' | 'question_taken' | 'needs_tool' | 'http_status' | 'unknown';
 

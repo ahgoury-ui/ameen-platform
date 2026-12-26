@@ -75,7 +75,7 @@ export { DEFAULT_KNOWLEDGE_LIMITS, type KnowledgeLimits, type MayCallModel, type
 export type { Passage } from './chunk.js';
 export { sentencesOf } from './text/sentences.js';
 export { FORMATS, isFileFormat, type FileFormat, type Format } from './reading/kinds.js';
-export { checkRead, readerBusy, refusedReading, type DocumentRead, type DocumentReader, type ReadLimits, type ReadRequest } from './reading/port.js';
+export { checkRead, readerBusy, readerUnavailable, refusedReading, type DocumentRead, type DocumentReader, type ReadLimits, type ReadRequest } from './reading/port.js';
 export { READER_ENTRY, READER_FILES } from './reading/entry.js';
 export { createTextReader } from './reading/here.js';
 export type { AnswerPayload, AnswerRecord, AnswerState, AnswerValue } from './library/answers.js';

@@ -1,17 +1,21 @@
 /** The process that reads a document: what it may not do, how it is ended when it goes wrong, and that nobody else waits for it. */
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { existsSync, readdirSync } from 'node:fs';
 import { createServer, type AddressInfo } from 'node:net';
 import { dirname, join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { READER_ENTRY, READER_FILES, checkRead, type Format, type ReadLimits } from '@ameen/knowledge';
 import { createProcessReader, type ProcessReaderOptions } from '../src/reader/index.js';
+import { commandFor } from '../src/reader/process.js';
 import { T, reasonIs } from './knowledge-kit.js';
 
 const PROGRAMS = join(import.meta.dirname, 'programs');
 const BAD = { entry: join(PROGRAMS, 'reader-gone-bad.mjs'), files: [PROGRAMS] };
 const LIMITS: ReadLimits = { maxDocumentCharacters: 2_000_000, maxSourceCharacters: 300_000, maxSourcePassages: 1000 };
 const [SHOP, HOTEL, BANK] = [T('demo-shop'), T('demo-hotel'), T('demo-bank')];
+/** What some shells of Linux set by themselves; nothing of the server is in it. */
+const SHELL_ADDS = process.platform === 'linux' ? ['PWD', 'OLDPWD', 'SHLVL', '_'] : [];
 const encode = (text: string): Uint8Array => new TextEncoder().encode(text);
 const request = (does: string, over: { limits?: ReadLimits; format?: Format; bytes?: Uint8Array } = {}) => ({ bytes: encode('SECRET of the document'), format: 'text' as Format, charset: does, limits: LIMITS, ...over });
 const isThere = (pid: number): boolean => {
@@ -38,14 +42,15 @@ test('a reader that never ends, fills the memory, falls over, floods or talks no
   const { reader, lines, gone } = readerFor(t, { settings: { timeoutMs: 6000, memoryMb: 192 } });
   const reasonOf = async (does: string): Promise<string> => {
     try {
-      checkRead(await reader.read(SHOP, request(does)), LIMITS);
+      await checkRead(await reader.read(SHOP, request(does)), LIMITS);
       return 'read';
     } catch (error) {
       assert.doesNotMatch(`${String(error)} ${JSON.stringify(error)} ${JSON.stringify((error as { details: unknown }).details)}`, /SECRET|\.mjs|programs/);
       return (error as { details: { reason: string } }).details.reason;
     }
   };
-  for (const does of ['heap', 'exit', 'nonsense', 'not json', 'more than it said', 'longer than allowed', 'flood', 'a stack trace', 'other members', 'a passage that is too long', 'a passage with a sign nobody sees', 'a wrong place', 'no passages', 'an unknown refusal', 'a refusal with words']) assert.equal(await reasonOf(does), 'reading_failed', does);
+  for (const does of ['heap', 'exit', 'longer than allowed', 'flood', 'a stack trace', 'other members', 'a passage that is too long', 'a passage with a sign nobody sees', 'a wrong place', 'no passages', 'an unknown refusal', 'a refusal with words']) assert.equal(await reasonOf(does), 'reading_failed', does);
+  for (const does of ['nonsense', 'not json', 'more than it said']) assert.equal(await reasonOf(does), 'reader_unavailable', does);
   assert.equal(await reasonOf('a refusal'), 'locked');
   assert.equal(await reasonOf('slow'), 'read');
   for (const does of ['loop', 'silent']) assert.equal(await reasonOf(does), 'reading_too_long', does);
@@ -56,15 +61,31 @@ test('a reader that never ends, fills the memory, falls over, floods or talks no
   assert.deepEqual([...hows].sort(), ['crash', 'flood', 'nonsense', 'timeout']);
 });
 
+test('a server that cannot start a process says so, and not that the document is damaged', async (t) => {
+  const { reader, lines, gone } = readerFor(t, { program: { entry: join(PROGRAMS, 'not-there', 'main.js'), files: [] } });
+  await assert.rejects(reader.read(SHOP, request('slow')), (error: Error) => reasonIs('reader_unavailable')(error) && /nothing is wrong with yours/i.test(error.message));
+  await gone();
+  assert.match(lines.join(), /"no_start"/);
+});
+
+test('on Linux the system ends a process that loops when the server that started it is no longer there', { skip: process.platform !== 'linux' && 'Windows ends it together with the server' }, async (t) => {
+  const child = spawn(...commandFor(BAD, { timeoutMs: 1000, memoryMb: 192 }), { env: {}, cwd: PROGRAMS, stdio: ['pipe', 'ignore', 'ignore'] });
+  t.after(() => child.kill('SIGKILL'));
+  child.stdin?.on('error', () => undefined);
+  const ended = new Promise((resolve) => child.on('close', (code, signal) => resolve(signal ?? code)));
+  child.stdin?.end(`${JSON.stringify({ ...request('loop'), bytes: undefined })}\n`);
+  assert.equal(await ended, 'SIGXCPU');
+});
+
 test('what the process may not do: files, other processes, workers, native code; it is told no surroundings, and its network is open unless Node closes it', async (t) => {
   const { reader } = readerFor(t);
   const server = createServer((socket) => void socket.on('error', () => undefined).end()).listen(0, '127.0.0.1');
   t.after(() => server.close());
   await new Promise((resolve) => server.once('listening', resolve));
-  const { passages: [passage] } = checkRead(await reader.read(SHOP, request('rights', { limits: { ...LIMITS, maxSourcePassages: (server.address() as AddressInfo).port } })), LIMITS);
+  const { passages: [passage] } = await checkRead(await reader.read(SHOP, request('rights', { limits: { ...LIMITS, maxSourcePassages: (server.address() as AddressInfo).port } })), LIMITS);
   const { environment, network, ...rest } = JSON.parse(passage?.text ?? '') as Record<string, unknown>;
   assert.deepEqual(rest, { read: 'ERR_ACCESS_DENIED', list: 'ERR_ACCESS_DENIED', write: 'ERR_ACCESS_DENIED', spawn: 'ERR_ACCESS_DENIED', worker: 'ERR_ACCESS_DENIED', native: 'ERR_DLOPEN_DISABLED', eval: 'EvalError', arguments: 2 });
-  assert.deepEqual((environment as string[]).filter((name) => !['SYSTEMROOT', 'SYSTEMDRIVE', 'WINDIR'].includes(name)), []);
+  assert.deepEqual((environment as string[]).filter((name) => !['SYSTEMROOT', 'SYSTEMDRIVE', 'WINDIR', ...SHELL_ADDS].includes(name)), []);
   // Said as it is: Node 24 has no right for the network that could be left out. Where a later one has, it is closed here as well.
   assert.equal(network, process.allowedNodeEnvironmentFlags.has('--allow-net') ? 'ERR_ACCESS_DENIED' : 'open');
   assert.ok(!existsSync(join(PROGRAMS, 'left-behind.txt')));
@@ -83,7 +104,7 @@ test('a small document is read soon, and so is one after the other', async (t) =
   for (let round = 0; round < 5; round += 1) {
     const began = performance.now();
     const { charset: _none, ...plain } = request('', { bytes: encode('# Fees\n\nA copy costs five.'), format: 'markdown' });
-    assert.deepEqual(checkRead(await reader.read(SHOP, plain), LIMITS).passages, [{ heading: 'Fees', text: 'A copy costs five.' }]);
+    assert.deepEqual((await checkRead(await reader.read(SHOP, plain), LIMITS)).passages, [{ heading: 'Fees', text: 'A copy costs five.' }]);
     times.push(performance.now() - began);
   }
   // About a fifth of a second by itself. Other work on this machine may come in between.
@@ -111,7 +132,7 @@ test('whoever waits too long for a turn is told to come again', async (t) => {
   const first = reader.read(SHOP, request('loop'));
   await assert.rejects(reader.read(HOTEL, request('slow')), reasonIs('reader_busy'));
   await assert.rejects(first, reasonIs('reading_too_long'));
-  checkRead(await reader.read(HOTEL, request('slow')), LIMITS);
+  await checkRead(await reader.read(HOTEL, request('slow')), LIMITS);
 });
 
 test('while a reader is stuck, this process goes on', async (t) => {

@@ -40,6 +40,9 @@ const reasonOf = (error: unknown): string => {
   return typeof reason === 'string' && /^[a-z0-9_]{1,40}$/.test(reason) ? reason : error.code;
 };
 
+/** The address did nothing wrong: there was no turn for it, or the server stops. The job is tried again, and the source says nothing of it. */
+const NOT_ITS_FAULT = ['reader_busy', 'stopping'];
+
 /** When an address is due again: after its interval, and after a failure within the hour. `undefined`: never by itself. */
 export function dueAt(record: SourceRecord): number | undefined {
   const { active, wanted, attempt, state } = record;
@@ -90,6 +93,7 @@ export class KnowledgeWork {
         version = await this.#read(scope, id, terms, record.wanted?.by ?? SYSTEM);
       } catch (error) {
         const reason = reasonOf(error);
+        if (NOT_ITS_FAULT.includes(reason)) throw error;
         await shelf.change(scope, id, (now) => (now.state === 'withdrawn' ? undefined : { ...now, attempt: { at: library.now(), outcome: 'failed', reason } }));
         await library.note(scope, 'source.fetch_failed', SYSTEM, id, { reason });
         return;

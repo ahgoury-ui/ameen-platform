@@ -107,7 +107,7 @@ const THEIRS = [
   'وين حوالتي', 'متى توصل طلبيتي؟', 'وين الطرد اللي طلبته', 'كم باقي في رصيدي', 'هل وصلت حوالتي؟',
 ];
 /** A thing somebody may bring along, before a word that makes it a thing of the business. */
-const NAMED = ['is my home finance approved early?', 'what does my home loan cost?', 'when is my car loan due?', 'what is my home address?', 'what does my phone plan include?', 'does my family account have a fee?', 'when does our child ticket end?'];
+const NAMED = ['is my home finance approved early?', 'what does my home loan cost?', 'when is my car loan due?', 'what is my home address?', 'what is the yearly fee on my home?', 'what does my phone plan include?', 'does my family account have a fee?', 'when does our child ticket end?'];
 const GENERAL = [
   'can my dog sleep in the room?', 'may our kids, with an adult, swim?', 'where can I park my car?', 'I want to pay, how do I do that?',
   'can i bring my dog', 'can my ten year old swim alone?', 'are our children allowed?', 'what does it cost if I cancelled late?', 'do I have to pay for towels?', 'opening hours', 'are you open friday', 'I want to know the opening hours', 'what do I need to open an account?', 'what happens when a parcel is damaged?',

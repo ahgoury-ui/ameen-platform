@@ -4,6 +4,7 @@
  * a heading, a line by itself or a gap ends it, and what does not stand clearly under the first
  * row does not fit. Figures are never put together by a guess.
  */
+import { AMOUNT, kindOf } from '../../extract/heads.js';
 import { hasFigure } from '../../text/raised.js';
 import type { Counts } from './levels.js';
 import { covers, heightOf, type Edge } from './edges.js';
@@ -16,9 +17,12 @@ export interface Span {
 }
 export interface TableRow {
   readonly cells: readonly string[];
-  readonly bold: boolean;
+  /** For each cell whether its letters are bold. */
+  readonly bold: readonly boolean[];
   /** Each of its cells stands clearly in one column of the first row. */
   readonly fits: boolean;
+  /** It has fewer cells than the table has columns, and nobody can say for certain which are empty. */
+  readonly loose?: boolean;
 }
 export interface Table {
   readonly kind: 'table';
@@ -55,20 +59,18 @@ export type Piecewise = { readonly table: Table } | { readonly alone: Row; reado
  * those with no line before them. Where two rows with figures stand between two lines, the lines
  * part something else.
  */
-function goingOn({ rows, columns }: Band, fromRight: boolean, lines: readonly Edge[]): ReadonlySet<Row> {
+function goingOn({ rows, columns }: Band, lines: readonly Edge[]): ReadonlySet<Row> {
   const [from, to] = [Math.min(...columns.map((column) => column.from)) + 5, Math.max(...columns.map((column) => column.to)) - 5];
   const over = lines.filter((line) => covers(line, from, to)).map(({ at }) => at);
-  const side = columns.at(fromRight ? -1 : 0) as Span;
-  const figuresOf = ({ pieces }: Row): number[] => pieces.filter(({ text }) => hasFigure(text)).map((piece) => columns.findIndex((column) => overlaps(column, piece)));
   const going = new Set<Row>();
-  let [next, parted, begun]: [number, number, Set<number>] = [0, 0, new Set()];
+  let [next, parted, begun] = [0, 0, false];
   for (const [index, row] of rows.entries()) {
-    const [above, before, figures] = [rows[index - 1], next, figuresOf(row)];
+    const [above, before, figures] = [rows[index - 1], next, row.pieces.some(({ text }) => hasFigure(text))];
     while (next < over.length && (over[next] as number) < heightOf(row)) next += 1;
-    if (index === 0 || next > before) [parted, begun] = [parted + 1, new Set()];
-    else if (above && (row.down - above.down > 1.6 * row.size || row.pieces.length >= columns.length || figures.some((column) => begun.has(column)) || (figures.length > 0 && begun.size > 0 && row.pieces.some((piece) => overlaps(piece, side))))) return new Set();
+    if (index === 0 || next > before) [parted, begun] = [parted + 1, false];
+    else if (above && (row.down - above.down > 1.6 * row.size || row.pieces.length >= columns.length || (figures && begun))) return new Set();
     else going.add(row);
-    for (const column of figures) begun.add(column);
+    begun ||= figures;
   }
   return parted > 2 ? going : new Set();
 }
@@ -98,34 +100,102 @@ export function fitted(columns: readonly Span[], { pieces }: Row, fromRight: boo
   return next.some((column, index) => index > 0 && overlaps(column, next[index - 1] as Span)) || next.length > MOST_COLUMNS ? undefined : next;
 }
 
+interface Said {
+  cells: string[];
+  bold: boolean[];
+  fits: boolean;
+  /** Its pieces, where they cannot be put to the columns. */
+  readonly own?: (Span & { text: string; readonly bold: boolean })[];
+}
+
+/** Whether a cell begins with a figure or is an amount. */
+export const hasValue = ({ cells }: Pick<TableRow, 'cells'>): boolean => cells.some((cell) => AMOUNT.test(cell.trim()) || /^\P{L}*\p{N}/u.test(cell));
+/** Whether a row may name the columns of a table that begins with it. */
+export const isLikeNames = (row: Pick<TableRow, 'cells' | 'bold'>): boolean => row.cells.filter((cell) => cell !== '').length > 1 && (row.bold.every(Boolean) || !hasValue(row));
+
+/**
+ * Which cells of a row are empty is certain below a row that has something in every column, up to
+ * one with fewer cells that may be the names of another table. Else, as when names at one side
+ * and figures at the other are seen as two columns, only a row with as many cells as any has them all.
+ */
+function inPlace(rows: readonly Said[], side: Span, fromRight: boolean): TableRow[] {
+  const isFull = ({ cells, own }: Said): boolean => !own && !cells.includes('');
+  let isSure = !rows.slice(0, rows.findIndex(isFull)).some(hasValue) && rows.some(isFull);
+  const shown = rows.map((row) => {
+    const { cells, bold, own } = row;
+    if (isFull(row)) isSure = true;
+    else if (isLikeNames(row) && cells[0] !== '') isSure = false;
+    if (own) {
+      const read = [...own].sort((a, b) => (fromRight ? b.from - a.from : a.from - b.from));
+      const corner = read[0] && overlaps(read[0], side) ? [] : [{ text: '', bold: false }];
+      return { cells: [...corner, ...read].map(({ text }) => text), bold: [...corner, ...read].map((one) => one.bold) };
+    }
+    if (isSure) return { cells, bold };
+    const kept = cells.flatMap((cell, column) => (cell !== '' || column === 0 ? [column] : []));
+    return { cells: kept.map((column) => cells[column] as string), bold: kept.map((column) => bold[column] === true) };
+  });
+  const most = Math.max(...shown.map(({ cells }) => cells.length));
+  return shown.map((row, index) => ({ ...row, fits: (rows[index] as Said).fits, loose: row.cells.length < most }));
+}
+
 /** One table of rows that stand under each other: `under` are the columns of the first of them, and those that were found below it. */
 function tableOf(rows: readonly Row[], size: number, going: ReadonlySet<Row>, fromRight: boolean, counts: Counts): Table {
   const spans = (row: Row): Span[] => row.pieces.map(({ from, to }) => ({ from, to }));
   const all = rows.reduce<Span[]>((columns, row) => (going.has(row) ? columns : (fitted(columns, row, fromRight) ?? columns)), spans(rows[0] as Row));
   let under = spans(rows[0] as Row);
-  const said: { cells: string[]; bold: boolean; fits: boolean }[] = [];
+  const said: Said[] = [];
   const isClear = ({ pieces }: Row): boolean => pieces.every((one) => one.loose !== true && under.filter((span) => overlaps(span, one)).length === 1);
+  // Where the columns are, the rows with something in all of them say: a name over two columns stands between them.
+  const full = rows.filter((row) => !going.has(row) && row.pieces.length === all.length);
+  const sure = full.length === 0 ? all : all.map((_, column) => full.map(({ pieces }): Span => pieces[column] as Span).reduce(widen));
+  const isPut = (row: Row): boolean => fitted(all, row, fromRight) !== undefined && row.pieces.every((one) => sure.filter((span) => overlaps(span, one)).length === 1);
   for (const row of rows) {
     const last = said.at(-1);
     const goesOn = last !== undefined && going.has(row);
     const fits = isClear(row) && (goesOn || row.pieces.length === under.length) && (goesOn || row.pieces.every((one, index) => overlaps(under[index] as Span, one)));
     if (fits && !goesOn) under = under.map((span, index) => widen(span, row.pieces[index] as Span));
-    const cells = goesOn ? last.cells : all.map(() => '');
+    const { cells, bold } = goesOn ? last : { cells: all.map(() => ''), bold: all.map(() => true) };
     for (const one of row.pieces) {
       const at = Math.max(0, all.findIndex((column) => overlaps(column, one)));
       cells[at] = join(cells[at] as string, one.text, counts);
+      bold[at] &&= one.bold;
     }
-    const bold = row.pieces.every((one) => one.bold);
-    if (goesOn) [last.bold, last.fits] = [last.bold && bold, last.fits && fits];
-    else said.push({ cells, bold, fits });
+    if (goesOn) {
+      last.fits &&= fits;
+      for (const one of last.own ? row.pieces : []) {
+        const over = last.own?.find((above) => overlaps(above, one));
+        if (over) over.text = join(over.text, one.text, counts);
+        else last.own?.push({ from: one.from, to: one.to, text: one.text, bold: one.bold });
+      }
+    }
+    else said.push({ cells, bold, fits, ...(isPut(row) ? {} : { own: row.pieces.map(({ from, to, text, bold: isBold }) => ({ from, to, text, bold: isBold })) }) });
   }
-  return { kind: 'table', size, rows: fromRight ? said.map((row) => ({ ...row, cells: [...row.cells].reverse() })) : said };
+  return { kind: 'table', size, rows: inPlace(fromRight ? said.map((row) => ({ ...row, cells: [...row.cells].reverse(), bold: [...row.bold].reverse() })) : said, all.at(fromRight ? -1 : 0) as Span, fromRight) };
+}
+
+/**
+ * A label that stands for several rows is set beside any of them, often the middle one, and nothing
+ * says which it is for. Where a row with figures has none, those right above and below it are no
+ * labels of their rows: they are taken out of them and said by themselves.
+ */
+export function placed(rows: readonly TableRow[]): { readonly rows: readonly TableRow[]; readonly labels: readonly string[] } {
+  /** Whether a row has no label and values like those beside the label. */
+  const isOpen = (row: TableRow | undefined, { cells }: TableRow): boolean => row?.cells[0] === '' && row.cells.some((cell, column) => hasFigure(cell) && (cells.slice(1).every((one) => one === '') || kindOf(cell) === kindOf(cells[column])));
+  const labels: string[] = [];
+  const left = rows.flatMap((row, index): TableRow[] => {
+    const [label = '', ...rest] = row.cells;
+    const isAlone = rest.every((cell) => cell === '');
+    if (label === '' || !(isAlone || rest.some(hasFigure)) || !(isOpen(rows[index - 1], row) || isOpen(rows[index + 1], row))) return [row];
+    labels.push(label);
+    return isAlone ? [] : [{ ...row, cells: ['', ...rest] }];
+  });
+  return { rows: left, labels };
 }
 
 export function tablesOf(band: Band, fromRight: boolean, lines: readonly Edge[], counts: Counts): Piecewise[] {
   const { rows, columns } = band;
   const found: (Extract<Piecewise, { readonly table: Table }> | { readonly alone: Row; names: boolean })[] = [];
-  const going = new Set(goingOn(band, fromRight, lines));
+  const going = new Set(goingOn(band, lines));
   const size = middle(rows.map((row) => row.size));
   // From the last line of a row to the first of the next one: the least there is is what parts two rows.
   const steps = rows.slice(1).flatMap((row, index) => (row.pieces.length > 1 && !going.has(row) ? [row.down - (rows[index] as Row).down] : []));

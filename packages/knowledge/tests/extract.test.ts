@@ -62,7 +62,9 @@ test('characters nobody sees are taken out and counted', async () => {
 
 test('records of JSON and CSV say each field by its name', async () => {
   assert.equal(await textOf(JSON.stringify({ rooms: [{ roomType: 'Suite', price: 120, tags: ['quiet', 'sea'], detail: { max_guests: 3 } }] }), 'json'), 'rooms – room Type: Suite; price: 120\ntags: quiet, sea\ndetail – max guests: 3');
-  assert.equal(await textOf('\ufeffName;Fee\r\n"Copy; ""stamped""\nsecond line";5\r\nPlain;=1+1\r\n', 'csv'), 'Name: Copy; "stamped" second line; Fee: 5\nName: Plain; Fee: =1+1');
+  assert.equal(await textOf('\ufeffName;Fee\r\n"Copy; ""stamped""\nsecond line";5\r\nPlain;7\r\n', 'csv'), 'Name: Copy; "stamped" second line; Fee: 5\nName: Plain; Fee: 7');
+  // A formula is no value of the kind above it, and is said as it stands.
+  assert.equal(await textOf('Name;Fee\nCopy;5\nPlain;=1+1\n', 'csv'), 'Name: Copy; Fee: 5\nPlain; =1+1');
   // Behind an empty row, a title or a row of other fields may stand another table. A title above the names is a sentence, and a figure with a comma is one figure.
   for (const between of [';', '', 'Rooms', 'Rooms;Price;Tax']) assert.ok((await textOf(`Fees 2026\nName;Fee\nCopy;1,500\n${between}\nSea;1,200\n`, 'csv')).endsWith('Sea; 1,200'), between);
   assert.equal(await textOf('Fees 2026\nName;Fee\nCopy;1,500\nSea;1,200\n', 'csv'), 'Fees 2026\nName: Copy; Fee: 1,500\nName: Sea; Fee: 1,200');
@@ -340,10 +342,10 @@ test('a row of a table names its columns only where the page shows that it does'
 
 test('cells of a page that go over rows and columns are said of each, however far they say they go', async () => {
   const names = '<tr><th rowspan=2>Room<th colspan=2>Low season<th colspan=2>High season</tr><tr><th>Weekday<th>Weekend<th>Weekday<th>Weekend</tr>';
-  const { lines, doubts } = await told(`<table>${names}<tr><td>Standard<td>350<td>420<td>500<td>600</tr><tr><td>Suite<td>900<td colspan=3>on request</tr></table>`);
+  const { lines, doubts } = await told(`<table>${names}<tr><td>Standard<td>350<td>420<td>500<td>600</tr><tr><td>Suite<td>900<td colspan=3>1,200</tr></table>`);
   assert.deepEqual([lines, doubts], [[
     'Room: Standard; Low season Weekday: 350; Low season Weekend: 420; High season Weekday: 500; High season Weekend: 600',
-    'Room: Suite; Low season Weekday: 900; Low season Weekend: on request; High season Weekday: on request; High season Weekend: on request',
+    'Room: Suite; Low season Weekday: 900; Low season Weekend: 1,200; High season Weekday: 1,200; High season Weekend: 1,200',
   ], 0]);
   assert.deepEqual((await told('<table><tr><th>Board<th>Meal<th>Price<tr><td rowspan=2>Half board<td>Breakfast<td>85<tr><td>Dinner<td>140<tr><td>Full board<td>All three<td>310</table>')).lines, ['Board: Half board; Meal: Breakfast; Price: 85', 'Board: Half board; Meal: Dinner; Price: 140', 'Board: Full board; Meal: All three; Price: 310']);
   const far = async (span: string): Promise<readonly string[]> => (await told(`<table><tr><th>Card<th>Fee<tr><td>Blue<td>25<tr><td ${span}>Green<tr><td>Red<td>70</table>`)).lines;

@@ -8,8 +8,8 @@ const MOST_COLUMNS = 200;
 interface GridRow {
   readonly cells: string[];
   readonly from: number[];
-  names: boolean;
-  looks: boolean;
+  names: boolean | 'style';
+  readonly bold: boolean[];
   whole: boolean;
 }
 
@@ -21,18 +21,18 @@ export class Grid {
   /** Texts in cells that another one covers. */
   #covered = 0;
   /** Cells that go on in the rows below, by the column they begin in. */
-  readonly #down = new Map<number, { readonly text: string; readonly span: number; left: number }>();
+  readonly #down = new Map<number, { readonly text: string; readonly span: number; readonly bold: boolean; left: number }>();
 
   row(before = 0): void {
-    this.#rows.push({ cells: Array.from({ length: before }, () => ''), from: Array.from({ length: before }, (_, column) => column), names: false, looks: false, whole: false });
+    this.#rows.push({ cells: Array.from({ length: before }, () => ''), from: Array.from({ length: before }, (_, column) => column), bold: Array.from({ length: before }, () => false), names: false, whole: false });
   }
 
   get rows(): number {
     return this.#rows.length;
   }
 
-  /** What is known of a row only when it is over: whether it names the columns, looks as if it did, or is one cell. */
-  ended(row: { readonly names?: boolean; readonly looks?: boolean; readonly whole?: boolean }): void {
+  /** What is known of a row only when it is over: whether it names the columns, or is one cell. */
+  ended(row: { readonly names?: boolean | 'style'; readonly whole?: boolean }): void {
     const last = this.#rows.at(-1);
     if (last) Object.assign(last, row);
   }
@@ -41,7 +41,7 @@ export class Grid {
     this.#rows.pop();
   }
 
-  cell(text: string, span: number, goesOn: boolean): void {
+  cell(text: string, span: number, goesOn: boolean, bold = false): void {
     const row = this.#rows.at(-1);
     if (!row) return;
     const start = row.cells.length;
@@ -50,6 +50,7 @@ export class Grid {
     for (let column = 0; column < span; column += 1) {
       row.cells.push(above ?? text);
       row.from.push(start);
+      row.bold.push(above === undefined ? bold : this.#rows.at(-2)?.bold[start] === true);
     }
     if (row.cells.length > MOST_COLUMNS) throw refused('malformed');
   }
@@ -60,20 +61,20 @@ export class Grid {
     for (let one = this.#down.get(cells.length); one; one = this.#down.get(cells.length)) {
       one.left -= 1;
       if (one.left === 0) this.#down.delete(cells.length);
-      this.cell(one.text, one.span, false);
+      this.cell(one.text, one.span, false, one.bold);
     }
   }
 
   /** A cell as HTML has it, which says itself over how many columns and rows it goes. A column further than any page has is none of a table. */
-  cellOver(text: string, across: number, down: number): void {
+  cellOver(text: string, across: number, down: number, bold: boolean): void {
     this.#fromAbove();
     const { cells } = this.#rows.at(-1) as GridRow;
     const start = cells.length;
     // Many pages say 100 for "all there are".
     const free = [...this.#down.keys()].reduce((most, column) => (column > start ? Math.min(most, column) : most), MOST_COLUMNS);
     const span = Math.max(1, Math.min(across, free - start));
-    this.cell(text, span, false);
-    if (down > 1) this.#down.set(start, { text, span, left: down - 1 });
+    this.cell(text, span, false, bold);
+    if (down > 1) this.#down.set(start, { text, span, bold, left: down - 1 });
   }
 
   /** The row is over: what goes on in it from above stands at its end as well. */
@@ -102,7 +103,7 @@ export class Grid {
     for (const { from } of this.#rows) for (const start of from) begun[start] = true;
     if (begun.every(Boolean)) return this.#rows;
     const place = begun.reduce<number[]>((all, is) => [...all, (all.at(-1) ?? -1) + (is ? 1 : 0)], []);
-    return this.#rows.map((row) => ({ ...row, cells: row.cells.filter((_, column) => begun[column]), from: row.from.filter((_, column) => begun[column]).map((start) => place[start] as number) }));
+    return this.#rows.map((row) => ({ ...row, cells: row.cells.filter((_, column) => begun[column]), bold: row.bold.filter((_, column) => begun[column]), from: row.from.filter((_, column) => begun[column]).map((start) => place[start] as number) }));
   }
 
   /** All of it in one line, for a table within a cell of another. */

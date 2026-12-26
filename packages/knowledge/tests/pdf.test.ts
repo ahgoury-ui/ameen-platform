@@ -66,7 +66,7 @@ test('a table says the names of its columns with each row, with lines drawn and 
   assert.deepEqual(await linesOf([arabic(500, 700, 'البطاقة', 11, true, true) + arabic(300, 700, 'الرسوم', 11, true, true) + arabic(500, 680, 'الزرقاء') + arabic(300, 680, '25')]), ['البطاقة: الزرقاء; الرسوم: 25']);
   // Cells of two lines between drawn lines are one row.
   const ruled = [710, 690, 650, 630].map((y) => `60 ${y} 340 0.5 re f\n`).join('');
-  assert.deepEqual(await linesOf([ruled + grid([['Card', 'Fee', 'Limit']]) + line(60, 676, 'Blue') + line(200, 676, '25 for') + line(330, 676, '5000') + line(60, 660, 'card') + line(200, 660, 'a month') + plain([['Green', '40', '9000']], 636)]), ['Card: Blue card; Fee: 25 for a month; Limit: 5000', 'Card: Green; Fee: 40; Limit: 9000']);
+  assert.deepEqual(await linesOf([ruled + grid([['Card', 'Fee', 'Limit']]) + line(60, 676, 'Blue') + line(200, 676, '25 for') + line(330, 676, '5000') + line(60, 660, 'card') + line(200, 660, 'a month') + plain([['Green', '40 for a month', '9000']], 636)]), ['Card: Blue card; Fee: 25 for a month; Limit: 5000', 'Card: Green; Fee: 40 for a month; Limit: 9000']);
 });
 
 test('a table and a paragraph go on over the end of a page, and each passage knows its pages', async () => {
@@ -216,9 +216,9 @@ test('what is struck through is left out and counted, a word in part as a whole'
 test('rows of a table without lines are not put together where they hold figures', async () => {
   const rows = [['Plan', 'Period', 'Price'], ['Basic', 'Monthly', '10'], ['', 'Yearly', '100'], ['Plus', 'Monthly', '20'], ['', 'Yearly', '200']];
   const { blocks, unreadStyles } = await read([rows.map((cells, row) => cells.map((text, column) => (text === '' ? '' : line([60, 200, 330][column] as number, 700 - 16 * row, text))).join('')).join('')]);
-  // Nor do they say which rows name the columns, or what an empty place stands for.
-  const as = (lines: readonly string[]): readonly unknown[] => [lines, 1];
-  assert.deepEqual([blocks.map(({ text }) => text), unreadStyles], as(['Plan; Period; Price', 'Basic; Monthly; 10', 'Yearly; 100', 'Plus; Monthly; 20', 'Yearly; 200']));
+  // Nor do they say which rows name the columns, or which of the rows a label at the side stands for: labels are told by themselves below the table.
+  const as = (lines: readonly string[]): readonly unknown[] => [lines, 2];
+  assert.deepEqual([blocks.map(({ text }) => text), unreadStyles], as(['Plan; Period; Price', '–; Monthly; 10', '–; Yearly; 100', '–; Monthly; 20', '–; Yearly; 200', 'Basic; Plus']));
   // Lines that part groups of rows do not make one row of each group.
   const ruled = [710, 690, 650].map((y) => `60 ${y} 340 0.5 re f\n`).join('');
   assert.deepEqual((await linesOf([ruled + grid([['Card', 'Fee', 'Limit'], ['Blue', '25', '5000'], ['Green', '40', '9000'], ['Red', '50', '100']], 700)])), ['Card: Blue; Fee: 25; Limit: 5000', 'Card: Green; Fee: 40; Limit: 9000', 'Card: Red; Fee: 50; Limit: 100']);
@@ -227,7 +227,7 @@ test('rows of a table without lines are not put together where they hold figures
 const uprights = (xs: readonly number[], top: number, bottom: number): string => xs.map((x) => `${x} ${bottom} 0.5 ${top - bottom} re f\n`).join('');
 test('a cell between lines that goes over several columns ends the names, and so does a figure between two columns', async () => {
   const frame = [715, 695, 675, 655].map((y) => `50 ${y} 350 0.5 re f\n`).join('') + uprights([50, 190, 400], 715, 655) + uprights([320], 715, 695) + uprights([320], 675, 655);
-  assert.deepEqual(await linesOf([frame + grid([['Fee', 'Classic', 'Gold']]) + line(60, 680, 'Annual') + line(300, 680, '100') + plain([['Late', '5', '6']], 660)]), ['Fee; Classic; Gold', 'Annual; 100', 'Late; 5; 6']);
+  assert.deepEqual(await linesOf([frame + grid([['Fee', 'Classic', 'Gold']]) + line(60, 680, 'Annual') + line(300, 680, '100') + plain([['Late', '5', '6']], 660)]), ['Fee; Classic; Gold', 'Annual … 100', 'Late; 5; 6']);
   // Without lines nobody can say what a figure between two columns is of.
   assert.equal((await read([grid([['Fee', 'Classic', 'Gold'], ['Late', '5', '6'], ['Other', '7', '8']]) + line(60, 640, 'Annual') + line(212, 640, '100')])).unreadStyles, 1);
 });

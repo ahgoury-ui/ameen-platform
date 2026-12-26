@@ -111,8 +111,8 @@ test('a table behind a gap has its own names or none, and never those of the tab
 test('a value merged over several columns is said of each of them, and what lies under it is left out', async () => {
   const names = [bold('Fee'), bold('Classic'), bold('Gold'), bold('Platinum')];
   assert.deepEqual(await known([{ name: 'Sheet1', rows: [names, ['Annual fee', 100, 'old price 90', undefined], ['Late fee', 5, 6, 7]], behind: '<mergeCells><mergeCell ref="B2:D2"/></mergeCells>' }], LOOKS), [['Fee: Annual fee; Classic: 100; Gold: 100; Platinum: 100', 'Fee: Late fee; Classic: 5; Gold: 6; Platinum: 7'], 1, 0]);
-  // Without names it is said once.
-  assert.deepEqual((await known([{ name: 'Sheet1', rows: [['Annual fee 1', 100, undefined], ['Late fee 2', 5, 6]], behind: '<mergeCells><mergeCell ref="B1:C1"/></mergeCells>' }]))[0], ['Annual fee 1; 100', 'Late fee 2; 5; 6']);
+  // Without names as well, so that each value keeps its place.
+  assert.deepEqual((await known([{ name: 'Sheet1', rows: [['Annual fee 1', 100, undefined], ['Late fee 2', 5, 6]], behind: '<mergeCells><mergeCell ref="B1:C1"/></mergeCells>' }]))[0], ['Annual fee 1; 100; 100', 'Late fee 2; 5; 6']);
   // Below a name over two columns the first figures are no names.
   assert.deepEqual((await known([{ name: 'Sheet1', rows: [[bold('Card'), bold('Fee'), undefined], ['Blue', 5, 6], ['Green', 7, 8]], behind: '<mergeCells><mergeCell ref="B1:C1"/></mergeCells>' }], LOOKS))[0], ['Card: Blue; Fee: 5; Fee: 6', 'Card: Green; Fee: 7; Fee: 8']);
 });
@@ -137,8 +137,8 @@ test('names of columns may hold a year, and a row that only may be names is none
   assert.deepEqual((await known([{ name: 'Sheet1', rows: [[bold('Card'), bold('2025'), bold('2026')], ['Blue', 5, 6]] }], LOOKS)).slice(0, 3), [['Card: Blue; 2025: 5; 2026: 6'], 0, 0]);
   assert.deepEqual(await known([{ name: 'Sheet1', rows: [[bold('Suite'), bold('2000 SAR')], ['Double', '900 SAR']] }], LOOKS), [['Suite; 2000 SAR', 'Double; 900 SAR'], 0, 1]);
   assert.deepEqual(await known([{ name: 'Sheet1', rows: [[bold('Card'), bold('Up to 5 kg')], ['Blue', 9]] }], LOOKS), [['Card: Blue; Up to 5 kg: 9'], 0, 1]);
-  // A first row that looks like the others is one of them.
-  assert.deepEqual(await known([{ name: 'Sheet1', rows: [['Wifi', 'free'], ['Parking', 20]] }]), [['Wifi; free', 'Parking; 20'], 0, 0]);
+  // A first row that looks like the others is one of them. It has words over a figure, which may be a name with its unit: an approver is told.
+  assert.deepEqual(await known([{ name: 'Sheet1', rows: [['Wifi', 'free'], ['Parking', 20]] }]), [['Wifi; free', 'Parking; 20'], 0, 1]);
   assert.deepEqual(await known([{ name: 'Sheet1', rows: [['Card', 'Fee', 'Limit'], ['Blue', 25, 5000]] }]), [['Card; Fee; Limit', 'Blue; 25; 5000'], 0, 1]);
 });
 

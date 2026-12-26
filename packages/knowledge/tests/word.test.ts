@@ -109,8 +109,9 @@ test('a note on an item or on the sentence before a list does not take from the 
 });
 
 test('a note in a cell is said with its cell', async () => {
+  // With words behind the figure it is another kind of value than the one above, and from there on no names are said.
   const { blocks, hiddenParts } = await withFeet(table([['<w:trPr><w:tblHeader/></w:trPr>', cell('Room'), 'Price'], ['Sea', '30'], ['Garden', cell(para(`${run('20')}${foot(3)}`))]]));
-  assert.deepEqual([blocks.map(({ text }) => text), hiddenParts], [['Room: Sea; Price: 30', 'Room: Garden; Price: 20 (Only in 2026, not for groups.)'], 2]);
+  assert.deepEqual([blocks.map(({ text }) => text), hiddenParts], [['Room: Sea; Price: 30', 'Garden; 20 (Only in 2026, not for groups.)'], 2]);
 });
 
 test('letters above and below the line, and those struck through', async () => {

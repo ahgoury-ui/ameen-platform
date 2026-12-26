@@ -105,6 +105,15 @@ export const formatted = (value: number, format: number): string => `<c r="@" s=
 export const bolded = (text: string, formats = 0): string => `<c r="@" s="${formats + 1}" t="inlineStr"><is><t>${escaped(text)}</t></is></c>`;
 const SHEET = `xmlns="${OFFICE}/spreadsheetml/2006/main" xmlns:r="${RELATION}"`;
 
+/** Tables that Excel knows as such ("Format as Table"), of the first sheet: what each says of itself, such as `ref="A1:B3"`. */
+export const listed = (tables: readonly string[]): { readonly behind: string; readonly more: readonly Part[] } => ({
+  behind: tables.length === 0 ? '' : `<tableParts count="${tables.length}">${tables.map((_, at) => `<tablePart r:id="rId${at + 1}"/>`).join('')}</tableParts>`,
+  more: tables.length === 0 ? [] : [
+    { name: 'xl/worksheets/_rels/sheet1.xml.rels', content: relations(tables.map((_, at) => [`rId${at + 1}`, 'table', `../tables/table${at + 1}.xml`] as const)) },
+    ...tables.map((says, at) => ({ name: `xl/tables/table${at + 1}.xml`, content: `<table xmlns="${OFFICE}/spreadsheetml/2006/main" id="${at + 1}" name="T${at + 1}" displayName="T${at + 1}" ${says}><tableColumns count="1"><tableColumn id="1" name="x"/></tableColumns></table>` })),
+  ],
+});
+
 export function xlsx(sheets: readonly SheetMade[], options: { readonly formats?: readonly string[]; readonly styles?: string; readonly book?: string; readonly shared?: string; readonly more?: readonly Part[] } = {}): Uint8Array<ArrayBuffer> {
   const formats = options.formats ?? [];
   const styles = options.styles ?? `<numFmts>${formats.map((format, index) => `<numFmt numFmtId="${200 + index}" formatCode="${escaped(format)}"/>`).join('')}</numFmts><fonts><font/><font><b/></font></fonts><fills><fill/></fills><cellXfs><xf numFmtId="0" fontId="0" fillId="0"/>${formats.map((_, index) => `<xf numFmtId="${200 + index}" fontId="0" fillId="0"/>`).join('')}<xf numFmtId="0" fontId="1" fillId="0"/></cellXfs>`;

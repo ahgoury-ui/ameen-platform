@@ -6,7 +6,7 @@ import { hasFigure } from '../../text/raised.js';
 import { BULLET, NUMBERED } from './lines.js';
 import { leaning } from './logical.js';
 import type { Line, Part } from './layout.js';
-import type { Table } from './table.js';
+import { hasValue, isLikeNames, placed, type Table } from './table.js';
 
 const MAX_HEADING = 200;
 const ENDS = /[.!?؟۔:;؛][)"'»”]*$/;
@@ -77,11 +77,24 @@ export class PdfWriter {
     else this.into.add(open.text, open.level);
   }
 
+  /** How many columns the last table has that begins with something else than values. */
+  #columns = 0;
+
   /** Each table by itself: whether the names of the page before hold for the rows at the head of the next one, a PDF does not say. */
   #table({ rows, unnamed = false }: Table, page: number): void {
     this.#end();
     this.into.place = this.#place(page);
-    writeTable(this.into, rows.map(({ cells, bold, fits }) => ({ cells: [...cells], names: false, looks: bold && !unnamed, fits })), { strict: true });
+    const { rows: all, labels } = placed(rows);
+    // Names by themselves may have an empty corner before them.
+    // Rows that go on from another page or below a heading have fewer columns if one of them is empty in all of them.
+    const [wide, [first]] = [Math.max(...rows.map(({ cells }) => cells.length)), rows];
+    const hasValues = rows.length > 1 && rows.some((row) => hasValue(row) && !isLikeNames(row));
+    this.#columns = first && isLikeNames(first) && hasValues ? wide : Math.max(this.#columns, hasValues ? wide : wide + 1);
+    const isLess = wide < this.#columns;
+    writeTable(this.into, all.map(({ cells, bold, fits, loose = false }) => ({ cells: [...cells], names: false, bold: unnamed ? [] : bold, fits, loose: loose || isLess || cells.length < wide })), { strict: true });
+    if (labels.length === 0) return;
+    this.into.unreadStyles += 1;
+    this.into.add(labels.join('; '));
   }
 
   #level(line: Line, next: Part | undefined): number | undefined {
@@ -95,6 +108,7 @@ export class PdfWriter {
   }
 
   #line(line: Line, page: number, first: boolean, next: Part | undefined): void {
+    if (line.pieces !== undefined) this.#columns = Math.max(this.#columns, line.pieces + 1);
     const open = this.#open;
     const isItem = this.#isItem(line, page, first);
     const level = this.#level(line, next);

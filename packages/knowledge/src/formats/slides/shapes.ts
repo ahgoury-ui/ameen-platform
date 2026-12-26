@@ -20,7 +20,7 @@ interface Table {
   firstNames: boolean;
   rows: number;
   cells: number;
-  cell: { span: number; goesOn: boolean; merged: boolean } | undefined;
+  cell: { span: number; goesOn: boolean; merged: boolean; bold: boolean; plain: boolean } | undefined;
 }
 interface Shape {
   hidden: boolean;
@@ -60,7 +60,7 @@ export class Slide implements Handler {
   /** Names of the elements that are open. */
   readonly #path: string[] = [];
   #numbers: number[] = [];
-  #look: { points?: number; colour?: string; struck?: boolean; stand?: Stand } = {};
+  #look: { points?: number; colour?: string; struck?: boolean; bold?: boolean; stand?: Stand } = {};
   #skipping = 0;
   #ground: string | undefined;
 
@@ -110,7 +110,7 @@ export class Slide implements Handler {
     else if (name === 'a:tc') this.#endCell();
     else if (name === 'a:tr' && this.#shape?.table) {
       const { table } = this.#shape;
-      table.grid.ended({ looks: table.firstNames && table.rows === 1 });
+      table.grid.ended({ names: table.firstNames && table.rows === 1 && 'style' });
     }
   }
 
@@ -179,12 +179,13 @@ export class Slide implements Handler {
       table.rows += 1;
       table.grid.row();
     } else if (name === 'a:tc') {
-      table.cell = { span: spanOf(given.get('gridSpan')), goesOn: given.has('vMerge') && isOn(given.get('vMerge')), merged: given.has('hMerge') && isOn(given.get('hMerge')) };
+      table.cell = { span: spanOf(given.get('gridSpan')), goesOn: given.has('vMerge') && isOn(given.get('vMerge')), merged: given.has('hMerge') && isOn(given.get('hMerge')), bold: false, plain: false };
       shape.lines.length = 0;
     }
   }
 
   #lookOf(given: Attributes): void {
+    if (given.has('b')) this.#look.bold = isOn(given.get('b'));
     if (given.has('sz')) this.#look.points = Number(given.get('sz')) / 100;
     if ((given.get('strike') ?? 'noStrike') !== 'noStrike') this.#look.struck = true;
     const lift = Number.parseFloat(given.get('baseline') ?? '0');
@@ -194,10 +195,10 @@ export class Slide implements Handler {
   #endCell(): void {
     const { table, lines = [] } = this.#shape ?? {};
     if (!table?.cell) return;
-    const { span, goesOn, merged } = table.cell;
+    const { span, goesOn, merged, bold, plain } = table.cell;
     // What a cell over several columns covers is there as cells of its own, without text.
     const text = lines.map((line) => line.text.trim()).filter((one) => one !== '').join(' ');
-    if (!merged) table.grid.cell(text, span, goesOn);
+    if (!merged) table.grid.cell(text, span, goesOn, bold && !plain);
     else if (text !== '') this.into.hiddenParts += 1;
     lines.length = 0;
     table.cell = undefined;
@@ -213,6 +214,8 @@ export class Slide implements Handler {
         return;
       }
       if (seen === 'doubt') this.into.unreadStyles += 1;
+      const cell = this.#shape.table?.cell;
+      if (cell) cell[this.#look.bold === true ? 'bold' : 'plain'] = true;
     }
     this.#line.said.add(unshaped(raw), this.#look.stand);
   }

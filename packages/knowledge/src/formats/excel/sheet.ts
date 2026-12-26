@@ -141,7 +141,7 @@ export class Sheet implements Handler {
       return;
     }
     const text = (typeof said === 'string' ? this.#whole(said, cell) : this.#runs(said, look)).trim();
-    if (text !== '') row.cells.set(column, { text, bold: look.bold });
+    if (text !== '') row.cells.set(column, { text, bold: typeof said === 'string' ? look.bold : said.every(({ text: part, look: own }) => part.trim() === '' || (own?.bold ?? look.bold)) });
     else row.left = true;
   }
 

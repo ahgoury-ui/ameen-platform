@@ -22,8 +22,9 @@ const MOST_WORK = 20_000_000;
 interface Boxed {
   readonly row: Row;
   readonly edges: readonly Edge[];
-  /** For each box, the texts in it. */
+  /** For each box, the texts in it, and whether all their letters are bold. */
   readonly cells: readonly (readonly string[])[];
+  readonly bold: readonly boolean[];
 }
 
 function boxed(row: Row, uprights: readonly Edge[]): Boxed | undefined {
@@ -31,13 +32,15 @@ function boxed(row: Row, uprights: readonly Edge[]): Boxed | undefined {
   const edges = uprights.filter((edge) => covers(edge, at, at));
   if (edges.length < 3) return undefined;
   const cells = edges.slice(1).map((): string[] => []);
+  const bold = cells.map(() => true);
   let index = 0;
   for (const piece of row.pieces) {
     while (index < cells.length && (edges[index + 1] as Edge).at < piece.from + 1) index += 1;
     if (index >= cells.length || (edges[index] as Edge).at > piece.from + 1 || (edges[index + 1] as Edge).at < piece.to - 1) return undefined;
     (cells[index] as string[]).push(piece.text);
+    bold[index] &&= piece.bold;
   }
-  return { row, edges, cells };
+  return { row, edges, cells, bold };
 }
 
 const outer = ({ edges }: Boxed): readonly [Edge, Edge] => [edges[0] as Edge, edges.at(-1) as Edge];
@@ -53,12 +56,12 @@ function between(above: Boxed, below: Boxed, levels: readonly Edge[]): 'line' | 
 }
 
 /** The texts between two lines are one row, unless they are figures one below the other. */
-function rowsIn(group: readonly Boxed[], counts: Counts): { readonly rows: string[][]; readonly bold: boolean }[] {
+function rowsIn(group: readonly Boxed[], counts: Counts): { readonly rows: string[][]; readonly bold: boolean[] }[] {
   const isStart = ({ cells }: Boxed): boolean => cells[0]?.length !== 0 && cells.slice(1).some((cell) => cell.some(hasFigure));
   const figures = (group[0] as Boxed).cells.map((_, column) => group.filter(({ cells }) => cells[column]?.some(hasFigure)).length);
   const isParted = group.length > 1 && (group.filter(isStart).length > 1 || figures.some((count) => count > 1));
   if (isParted) counts.unreadStyles += 1;
-  const isBold = (some: readonly Boxed[]): boolean => some.every(({ row }) => row.pieces.every(({ bold }) => bold));
+  const isBold = (some: readonly Boxed[]): boolean[] => (group[0] as Boxed).cells.map((_, column) => some.every(({ bold }) => bold[column] === true));
   return isParted ? group.map((one) => ({ rows: one.cells.map((cell) => [...cell]), bold: isBold([one]) })) : [{ rows: (group[0] as Boxed).cells.map((_, column) => group.flatMap(({ cells }) => cells[column] ?? [])), bold: isBold(group) }];
 }
 
@@ -67,7 +70,7 @@ function tableOf(all: readonly Boxed[], levels: readonly Edge[], fromRight: bool
   if (!first) return undefined;
   const ways = all.slice(1).map((one, index) => between(all[index] as Boxed, one, levels));
   if (!ways.includes('line')) return undefined;
-  const rows: { cells: string[]; readonly bold: boolean; readonly fits: boolean }[] = [];
+  const rows: { cells: string[]; readonly bold: boolean[]; readonly fits: boolean }[] = [];
   const isSame = ({ edges }: Boxed): boolean => edges.length === first.edges.length && edges.every((edge, index) => edge === first.edges[index]);
   for (let from = 0; from < all.length;) {
     let to = from + 1;
@@ -76,14 +79,14 @@ function tableOf(all: readonly Boxed[], levels: readonly Edge[], fromRight: bool
     const fits = group.every(isSame) && ways[from - 1] !== 'part' && ways[to - 1] !== 'part' && !(from > 0 && ways[from - 1] === 'none');
     for (const { rows: cells, bold } of rowsIn(group, counts)) {
       const texts = cells.map((cell) => cell.reduce((text, part) => join(text, part, counts), ''));
-      rows.push({ cells: fromRight ? texts.reverse() : texts, bold, fits });
+      rows.push({ cells: fromRight ? texts.reverse() : texts, bold: fromRight ? bold.reverse() : bold, fits });
     }
     from = to;
   }
   // A frame around the page makes columns without a text.
   const used = first.cells.map((_, column) => rows.some(({ cells }) => (cells[column] ?? '') !== ''));
   const [begin, end] = [used.indexOf(true), used.lastIndexOf(true) + 1];
-  const trimmed = rows.map(({ cells, bold, fits }): TableRow => (fits ? { cells: cells.slice(begin, end), bold, fits: cells[begin] !== '' } : { cells, bold, fits }));
+  const trimmed = rows.map(({ cells, bold, fits }): TableRow => (fits ? { cells: cells.slice(begin, end), bold: bold.slice(begin, end), fits: cells[begin] !== '' } : { cells, bold, fits }));
   return { kind: 'table', rows: trimmed, size: first.row.size };
 }
 

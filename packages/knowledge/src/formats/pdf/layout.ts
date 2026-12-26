@@ -18,6 +18,8 @@ export interface Line extends Piece {
   readonly frame?: boolean;
   /** A name and what it stands for, with room between them. */
   readonly pair?: boolean;
+  /** Of how many texts with gaps between them it is made. */
+  readonly pieces?: number;
   /** It may be a name of columns: no heading, however it looks. */
   readonly names?: boolean;
 }
@@ -146,6 +148,7 @@ export function partsOf(rows: readonly Row[], rules: readonly Rule[], counts: Co
 function oneLine({ pieces }: Row, width: Span, fromRight: boolean): Line[] {
   const [first] = pieces;
   if (!first) return [];
-  const text = (fromRight ? [...pieces].reverse() : pieces).map((piece) => piece.text).reduce((before, piece) => `${before}${/\p{Nd}$/u.test(before.slice(-1)) && /^\p{Nd}/u.test(piece) ? ';' : ''} ${piece}`);
-  return [{ ...first, text, from: width.from, to: width.to, bold: pieces.every(({ bold }) => bold), kind: 'line', left: width.from, right: width.to, apart: true, pair: pieces.length > 1 }];
+  // Which of its columns are empty, a row by itself does not say.
+  const text = pieces.length > 2 ? (fromRight ? [...pieces].reverse() : pieces).map((piece) => piece.text).join(' … ') : (fromRight ? [...pieces].reverse() : pieces).map((piece) => piece.text).reduce((before, piece) => `${before}${/\p{Nd}$/u.test(before.slice(-1)) && /^\p{Nd}/u.test(piece) ? ';' : ''} ${piece}`);
+  return [{ ...first, text, from: width.from, to: width.to, bold: pieces.every(({ bold }) => bold), kind: 'line', left: width.from, right: width.to, apart: true, pair: pieces.length > 1, ...(pieces.length > 1 ? { pieces: pieces.length } : {}) }];
 }

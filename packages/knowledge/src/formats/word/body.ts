@@ -32,7 +32,7 @@ interface Table {
   style: string | undefined;
   /** Its first row looks as its style says of one. */
   heads: boolean;
-  cell: { readonly parts: string[]; span: number; goesOn: boolean; ground: string | undefined } | undefined;
+  cell: { readonly parts: string[]; span: number; goesOn: boolean; ground: string | undefined; bold: boolean; plain: boolean } | undefined;
   row: Row;
 }
 interface Row {
@@ -43,11 +43,8 @@ interface Row {
   cells: number;
   /** The first of its table. */
   readonly first: boolean;
-  /** Letters of it that are bold, and others. */
-  bold: boolean;
-  plain: boolean;
 }
-const newRow = (first = false): Row => ({ first, names: false, before: 0, hidden: false, deleted: false, cells: 0, bold: false, plain: false });
+const newRow = (first = false): Row => ({ first, names: false, before: 0, hidden: false, deleted: false, cells: 0 });
 
 export interface Around {
   readonly styles: Styles;
@@ -143,7 +140,7 @@ export class Body implements Handler {
     }
     if (seen === 'doubt') this.into.unreadStyles += 1;
     this.#paragraph.said.add(unshaped(raw), look.stand);
-    if (table) table.row[(look.bold ?? (table.row.first && table.heads && styles.get(table.style).boldHead === true)) ? 'bold' : 'plain'] = true;
+    if (table?.cell) table.cell[(look.bold ?? (table.row.first && table.heads && styles.get(table.style).boldHead === true)) ? 'bold' : 'plain'] = true;
   }
 
   #element(name: string, given: Attributes): void {
@@ -175,7 +172,7 @@ export class Body implements Handler {
       if (table) table.row = newRow(table.row.cells < 0);
     } else if (name === 'w:tc') {
       const table = this.#tables.at(-1);
-      if (table) table.cell = { parts: [], span: 1, goesOn: false, ground: undefined };
+      if (table) table.cell = { parts: [], span: 1, goesOn: false, ground: undefined, bold: false, plain: false };
     }
   }
 
@@ -266,12 +263,12 @@ export class Body implements Handler {
   #endCell(): void {
     const table = this.#tables.at(-1);
     if (!table?.cell) return;
-    const { parts, span, goesOn } = table.cell;
+    const { parts, span, goesOn, bold, plain } = table.cell;
     if (table.row.cells === 0) table.grid.row(table.row.before);
     table.row.cells += 1;
     // A note holds for its cell. One of a name stands below the table: it would else be said with every row.
     const notes = table.grid.rows > 1 ? this.#notes.splice(0).map((note) => `(${note.trim()})`) : [];
-    table.grid.cell([...parts, ...notes].join(' '), span, goesOn);
+    table.grid.cell([...parts, ...notes].join(' '), span, goesOn, bold && !plain);
     table.cell = undefined;
   }
 
@@ -283,7 +280,7 @@ export class Body implements Handler {
       table.grid.drop();
       return;
     }
-    table.grid.ended({ names: table.row.names, looks: table.row.bold && !table.row.plain, whole: table.row.cells === 1 });
+    table.grid.ended({ names: table.row.names, whole: table.row.cells === 1 });
   }
 
   #endTable(): void {

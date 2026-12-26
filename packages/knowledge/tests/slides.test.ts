@@ -12,9 +12,9 @@ const textOf = async (...given: Parameters<typeof pptx>): Promise<string> => (aw
 test('slides are read in the order they are shown, the title first, with their lists and tables', async () => {
   const { blocks } = await read([
     { shapes: shape({ text: ['Blue card', 'Green card'], bullets: true }) + shape({ text: 'Cards', title: true }) + shape({ text: 'Ask at the desk.' }) },
-    { shapes: shape({ text: 'الرسوم', title: true }) + slideTable([['البطاقة', 'الرسم'], ['الزرقاء', 'مجانًا'], ['الخضراء', '٤٠']]) },
+    { shapes: shape({ text: 'الرسوم', title: true }) + slideTable([['البطاقة', 'الرسم'], ['الزرقاء', '٢٥'], ['الخضراء', '٤٠']]) },
   ]);
-  assert.deepEqual(blocks.map(({ level, line, text, place: at }) => [level ?? line?.kind, text, at?.kind, at?.number]), [[1, 'Cards', 'slide', 1], ['item', 'Blue card', 'slide', 1], ['item', 'Green card', 'slide', 1], [undefined, 'Ask at the desk.', 'slide', 1], [1, 'الرسوم', 'slide', 2], ['row', 'البطاقة: الزرقاء; الرسم: مجانًا', 'slide', 2], ['row', 'البطاقة: الخضراء; الرسم: ٤٠', 'slide', 2]]);
+  assert.deepEqual(blocks.map(({ level, line, text, place: at }) => [level ?? line?.kind, text, at?.kind, at?.number]), [[1, 'Cards', 'slide', 1], ['item', 'Blue card', 'slide', 1], ['item', 'Green card', 'slide', 1], [undefined, 'Ask at the desk.', 'slide', 1], [1, 'الرسوم', 'slide', 2], ['row', 'البطاقة: الزرقاء; الرسم: ٢٥', 'slide', 2], ['row', 'البطاقة: الخضراء; الرسم: ٤٠', 'slide', 2]]);
 });
 
 test('no passage goes over two slides, and none stands under the title of another', async () => {

@@ -19,7 +19,7 @@ export class Writer {
   #cell: { readonly across: number; readonly down: number } | undefined;
   /** What is known of the row that is open: whether all its cells are names. */
   #names = true;
-  /** Whether it has bold letters, and whether it has others. */
+  /** Whether the open cell has bold letters, and whether it has others. */
   #looks = { bold: false, plain: false };
   /** Elements that are open and make letters bold. */
   #bold = 0;
@@ -53,15 +53,16 @@ export class Writer {
   #endCell(): void {
     const cell = this.#cell;
     this.#cell = undefined;
-    if (cell) this.#grid?.cellOver(this.#said.take(), cell.across, cell.down);
+    if (cell) this.#grid?.cellOver(this.#said.take(), cell.across, cell.down, this.#looks.bold && !this.#looks.plain);
+    this.#looks = { bold: false, plain: false };
   }
 
   #endRow(): void {
     this.#endCell();
     if (!this.#inRow) return;
-    this.#grid?.ended({ names: this.#names || this.#inHead, looks: this.#looks.bold && !this.#looks.plain });
+    this.#grid?.ended({ names: this.#names || this.#inHead });
     this.#grid?.endRow();
-    [this.#inRow, this.#names, this.#looks] = [false, true, { bold: false, plain: false }];
+    [this.#inRow, this.#names] = [false, true];
   }
 
   /** Writes the table. `arranges`: as parts of the page, and what comes of it as well. */
@@ -122,7 +123,8 @@ export class Writer {
       if (name === 'tr') return;
       if (name === 'td') this.#names = false;
       this.#said.take();
-      [this.#cell, this.#bold] = [{ across, down }, 0];
+      // A cell that is marked as a name is shown in bold letters.
+      [this.#cell, this.#bold] = [{ across, down }, name === 'th' ? 1 : 0];
     }
   }
 

@@ -1,7 +1,7 @@
 /** Reads JSON and CSV: every record becomes one text that says each field by its name. */
 import { refused } from '../reading/refused.js';
 import type { Collector } from './blocks.js';
-import { canHead } from './heads.js';
+import { NAMING, canHead } from './heads.js';
 import { writeLines, type Line } from './table.js';
 
 const MAX_DEPTH = 32;
@@ -55,12 +55,14 @@ export async function readJson(text: string, into: Collector): Promise<void> {
 
 /**
  * What separates the fields: the sign that stands in most of the first lines, outside quotes. A
- * title above the names has none. Where two stand in as many, a comma is more likely within a
- * figure, `1,200`, than any other sign.
+ * title above the names has none. A comma within a figure, `1,200`, counts only where no other sign
+ * is there at all.
  */
 function separatorOf(text: string): string {
   const lines = text.slice(0, 20_000).replace(/"[^"]*"/g, '').split('\n').slice(0, 20);
-  const found = ['\t', ';', ','].map((sign) => ({ sign, lines: lines.filter((line) => line.includes(sign)).length }));
+  const apart = lines.map((line) => line.replace(/(?<=\p{Nd}),(?=\p{Nd}{3}(?!\p{Nd}))/gu, ''));
+  const count = (among: readonly string[], sign: string): number => among.filter((line) => line.includes(sign)).length;
+  const found = ['\t', ';', ','].map((sign) => ({ sign, lines: count(apart, sign) + count(lines, sign) / 100 }));
   return found.reduce((best, one) => (one.lines > best.lines ? one : best)).sign;
 }
 
@@ -114,7 +116,7 @@ export async function readCsv(text: string, into: Collector): Promise<void> {
     // Behind an empty line a row of texts may be names or not. The format says it of the first one only.
     const isFirst: boolean = wide === undefined && row.slice(1).some((field) => field !== '');
     if (isFirst || (wide !== undefined && row.length > 0)) wide = row.length;
-    if (row.length > 0) lines.push({ cells: row, names: isFirst && canHead(row) });
+    if (row.length > 0) lines.push({ cells: row, names: isFirst && NAMING.byLooks && canHead(row) });
   }
   await end();
 }

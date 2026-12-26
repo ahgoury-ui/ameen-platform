@@ -4,7 +4,7 @@
  * rows are said as they stand, without names, and an approver is told.
  */
 import type { Collector } from './blocks.js';
-import { filled, hasDigits, headsOf, isBlank, isWhole, mayName, startOf, type Row } from './heads.js';
+import { NAMING, Values, canHead, filled, hasDigits, headsOf, isBlank, isWhole, kindOf, startOf, type Row } from './heads.js';
 
 export { hasDigits, type Row };
 
@@ -15,6 +15,10 @@ export interface Told {
   readonly strict?: boolean;
   /** The tables beside it have names, so that one without them is told of. */
   readonly wanted?: boolean;
+  /** Two tables may stand side by side in it: then a row with an empty cell may be of another one at either side. */
+  readonly beside?: boolean;
+  /** Its format cannot mark a row as names. */
+  readonly unmarked?: boolean;
 }
 
 /** What each column is called, with the name above that goes over it. */
@@ -28,8 +32,24 @@ interface Fields {
   readonly names: readonly string[];
 }
 
-/** Each cell once, without a name. */
-const bare = (row: Row): Fields => ({ values: row.cells.filter((_, column) => startOf(row, column) === column), names: [] });
+/** Each cell in its place, without a name. What goes over several columns is said for each of them. Where the places are not certain, none is said. */
+const bare = (row: Row): Fields => ({ values: row.loose ? [row.cells.filter((cell) => !isBlank(cell)).join(' … ')] : row.cells, names: [] });
+
+/**
+ * The first row of a table without names, where it stands to reason that it says what the columns
+ * are: words over amounts, percentages or nothing in every column, and nothing below that is another table.
+ * Nothing marks it, so it is no name of a figure, but it is said again before the rows.
+ */
+function lineOver(rows: readonly Row[], { strict = false, unmarked }: Told): readonly string[] | undefined {
+  const [first, ...below] = rows;
+  if (!NAMING.byLooks || strict || !first || first.cells.length < 2 || below.length === 0) return undefined;
+  const isPlain = (row: Row): boolean => !isWhole(row) && row.fits !== false && row.cells.length === first.cells.length && row.cells.every((_, column) => startOf(row, column) === column);
+  if (hasDigits(first.cells) || first.cells.some(isBlank) || !canHead(first.cells) || !isPlain(first)) return undefined;
+  const values = new Values(unmarked);
+  if (!below.every((row) => isPlain(row) && !isBlank(row.cells[0]) && filled(row).length > 1 && !values.ends(row))) return undefined;
+  const isFigure = (column: number): boolean => ['', 'amount', 'percentage'].includes(kindOf(below.find(({ cells }) => kindOf(cells[column]) !== '')?.cells[column]));
+  return first.cells.every((_, column) => column === 0 || isFigure(column)) ? first.cells : undefined;
+}
 
 /** The cells of a row by the names they stand under. `undefined`: they do not stand under them. */
 function fieldsOf(row: Row, head: Row, names: readonly string[]): Fields | undefined {
@@ -55,69 +75,59 @@ function fieldsOf(row: Row, head: Row, names: readonly string[]): Fields | undef
 
 class Written {
   #names: readonly string[] | undefined;
-  /** The rows of those names, until one row was told with them. */
-  #untold: readonly Row[] = [];
+  /** The rows of those names, and which of them no value was told with. */
+  #heads: readonly Row[] = [];
+  #untold = new Set<string>();
   #head: Row | undefined;
   /** A row of one cell came since the names: the rows below it may be of something else, unless they fill all columns. */
   #parted = false;
   #under = '';
-  #above: Row | undefined;
+  #values = new Values();
   #doubt = false;
-  /** For each row, the next one that has more than one cell. */
-  readonly #below: (Row | undefined)[] = [];
-  /** For each column, its last row with a figure. */
-  readonly #figures: number[] = [];
 
   constructor(private readonly into: Collector, private readonly rows: readonly Row[], private readonly told: Told) {}
-
-  /** Looks at every row from the last to the first. */
-  *#look(): Generator<Row> {
-    const { rows } = this;
-    let below: Row | undefined;
-    for (let index = rows.length - 1; index >= 0; index -= 1) {
-      this.#below[index] = below;
-      const row = rows[index] as Row;
-      if (!isWhole(row) && filled(row).length > 1) below = row;
-      for (const [column, cell] of row.cells.entries()) if (this.#figures[column] === undefined && !isWhole(row) && hasDigits([cell])) this.#figures[column] = index;
-      yield row;
-    }
-  }
 
   /** Takes the names that begin at a row, and says how many rows they are. */
   #begin(at: number): number {
     this.#tellNames();
+    if (this.#parted) this.into.parted();
     const heads = headsOf(this.rows, at);
     this.#doubt ||= heads.doubt;
     this.#names = heads.rows > 0 ? namesOf(this.rows.slice(at, at + heads.rows)) : undefined;
     this.#head = this.rows[at + heads.rows - 1];
-    this.#untold = this.rows.slice(at, at + heads.rows);
-    [this.#parted, this.#under, this.#above] = [false, '', undefined];
+    this.#heads = this.rows.slice(at, at + heads.rows);
+    this.#untold = new Set(this.#names?.filter((name) => name !== ''));
+    // An empty place between two names may part two tables side by side as well.
+    const last = this.#names?.findLastIndex((name) => name !== '') ?? 0;
+    const isBeside = this.told.beside === true || this.#names?.some((name, column) => name === '' && column > 0 && column < last) === true;
+    [this.#parted, this.#under, this.#values] = [isBeside, '', new Values(this.told.unmarked)];
     return heads.rows;
   }
 
-  /** Names that no row was told with are said as they stand. */
+  /** Names are said as they stand where one of them was told with no value. */
   #tellNames(): void {
-    for (const row of this.#untold) this.into.row(bare(row).values);
-    this.#untold = [];
+    if (this.#untold.size > 0) for (const row of this.#heads) this.into.row(bare(row).values);
+    this.#untold.clear();
   }
 
   /** The names are not said any more. */
   #end(): void {
     this.#tellNames();
+    if (this.#parted) this.into.parted();
     [this.#names, this.#under, this.#doubt] = [undefined, '', true];
   }
 
-  #fieldsOf(row: Row, index: number, names: readonly string[]): Fields | undefined {
+  #fieldsOf(row: Row, names: readonly string[]): Fields | undefined {
     const [columns, { strict = false }] = [filled(row), this.told];
     if (columns.length < 2 && (strict || names.filter((name) => name !== '').length > 1)) {
       if (strict) return undefined;
-      this.#parted = true;
+      [this.#parted, this.#under] = [true, ''];
     } else if (this.#parted && names.some((name, column) => name !== '' && isBlank(row.cells[column]))) return undefined;
-    if (row.fits === false || mayName(row, this.#above, this.#below[index], (column) => (this.#figures[column] ?? -1) > index)) return undefined;
+    if (row.fits === false || this.#values.ends(row)) return undefined;
     return fieldsOf(row, this.#head as Row, names);
   }
 
-  #row(row: Row, index: number): void {
+  #row(row: Row): void {
     if (isWhole(row)) {
       const [cell = ''] = row.cells;
       if (this.#names && this.told.strict) this.#end();
@@ -125,39 +135,43 @@ class Written {
       // One cell over all columns heads the rows below it.
       if (this.#names && !isBlank(cell)) this.#under = cell;
       this.into.row([cell]);
+      if (!this.#names) this.into.parted();
       return;
     }
-    const fields = this.#names && this.#fieldsOf(row, index, this.#names);
+    const fields = this.#names && this.#fieldsOf(row, this.#names);
     if (this.#names && !fields) this.#end();
     const { values, names } = fields ?? bare(row);
-    if (fields?.values.some((value, at) => !isBlank(value) && (fields.names[at] ?? '') !== '')) this.#untold = [];
+    for (const [at, value] of (fields?.values ?? []).entries()) if (!isBlank(value)) this.#untold.delete(fields?.names[at] ?? '');
     this.into.row(values, names, this.#under);
-    if (filled(row).length > 1) this.#above = row;
+    if (!this.#names && filled(row).length === 1) this.into.parted();
   }
 
   /** Says whether it has names. Gives each row it has worked at, so that others may have a turn. */
   *write(): Generator<Row, boolean> {
-    yield* this.#look();
     const { rows, told: { at, strict = false, wanted = strict } } = this;
     let next = this.#begin(0);
     const named = next > 0;
+    const over = named || this.#doubt ? undefined : lineOver(rows, this.told);
     for (; next < rows.length; next += 1) {
       const [row, before] = [rows[next] as Row, rows[next - 1]];
       // Where the file marks names once more, they hold from there on.
       if (row.names && before && !before.names && !isWhole(row)) {
         // A row above that may be the upper part of these names: how far each of its cells goes, nobody can say.
-        const isUpper = (!hasDigits(before.cells) && filled(before).some((column) => column > 0)) || mayName(before, rows[next - 2], row, (column) => (this.#figures[column] ?? -1) > next);
+        const isUpper = filled(before).some((column) => column > 0) && (!hasDigits(before.cells) || canHead(before.cells));
         const count = isUpper ? 0 : this.#begin(next);
         if (isUpper) this.#end();
         this.#doubt ||= count === 0;
         next += count;
       }
       at?.(next);
-      this.#row(rows[next] as Row, next);
+      this.#row(rows[next] as Row);
+      if (next === 0 && over) this.into.over(over);
       yield rows[next] as Row;
     }
-    this.#tellNames();
-    const isWide = rows.some((row) => filled(row).length > (wanted ? 1 : 2));
+    // A column in which nothing stands needs no name.
+    if (this.#untold.size === new Set(this.#names?.filter((name) => name !== '')).size) this.#tellNames();
+    // In two columns it may be a name and what it stands for, `Late payment | 50`, unless words stand over the figures: they may say the currency.
+    const isWide = rows.some((row) => filled(row).length > (wanted || !hasDigits(rows[0]?.cells ?? []) ? 1 : 2));
     if (this.#doubt || (!named && rows.length > 1 && isWide && rows.some(({ cells }) => hasDigits(cells)))) this.into.unreadStyles += 1;
     return named;
   }
@@ -177,7 +191,7 @@ export async function writeLines(into: Collector, lines: readonly Line[]): Promi
     while (end > wide && isBlank(cells[end - 1])) end -= 1;
     return { cells: [...cells.slice(0, end), ...Array.from({ length: Math.max(0, wide - end) }, () => '')], names };
   });
-  for (const { cells } of stepsOf(into, rows)) if (into.pace.due(cells.reduce((sum, cell) => sum + cell.length + 8, 0))) await into.pace.rest();
+  for (const { cells } of stepsOf(into, rows, { unmarked: true })) if (into.pace.due(cells.reduce((sum, cell) => sum + cell.length + 8, 0))) await into.pace.rest();
 }
 
 export function writeTable(into: Collector, all: readonly Row[], told: Told = {}): boolean {

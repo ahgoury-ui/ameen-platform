@@ -76,6 +76,8 @@ export class Collector {
   /** The names of the table that is read, made ready once: it says them again with every row. */
   readonly #names = new Map<string, string>();
   #under = { raw: '', ready: '' };
+  /** The row that is said before others of its table, which have no names. */
+  #over = '';
 
   constructor(private readonly most: number, readonly pace: Pace) {}
 
@@ -110,7 +112,7 @@ export class Collector {
     this.apart();
     this.#before = level === undefined ? lastSentenceOf(line, MAX_LEAD) : '';
     this.#beforeAt = this.place;
-    [this.#after, this.#others] = [undefined, 0];
+    [this.#after, this.#others, this.#isParted] = [undefined, 0, false];
     this.#push(level === undefined ? { text: line } : { level, text: line });
   }
 
@@ -119,6 +121,7 @@ export class Collector {
     this.#list += 1;
     this.#above = [];
     this.#names.clear();
+    this.#over = '';
   }
 
   /** What is said of the line before it: a note at the foot of the page, say. The list it stands in goes on. */
@@ -131,8 +134,10 @@ export class Collector {
   within(write: () => void): void {
     const above = [...this.#above];
     this.#within = { lead: this.#leads(above, this.#after !== 'row' && this.#others < 2).lead, at: this.#beforeAt };
+    const isParted = this.#isParted;
+    this.#isParted = false;
     write();
-    this.#within = undefined;
+    [this.#within, this.#isParted] = [undefined, isParted];
     this.#above = above;
   }
 
@@ -174,26 +179,41 @@ export class Collector {
     this.#above.push({ text: lastSentenceOf(text, MAX_LEAD), at: this.place });
   }
 
-  /** One row: each field by the name of its column, where it has one. `under`: the row that heads those below it. */
+  /** The row just written goes before those below it: they say their fields in the same order, and may be told apart from it. */
+  over(cells: readonly string[]): void {
+    const line = cells.map(nameOf).join('; ');
+    this.#over = line.length <= MAX_LEAD ? line : '';
+  }
+
+  /** A row of one cell in a table without names may be the title of another: what stands before the table is not said of the rows below it. */
+  parted(): void {
+    this.#isParted = true;
+  }
+  #isParted = false;
+
+  /** One row: each field by the name of its column, where it has one. Without names an empty cell is a dash, so that each value keeps its place. `under`: the row that heads those below it. */
   row(cells: readonly string[], names: readonly string[] = [], under = ''): void {
     const fields = cells.flatMap((cell, index) => {
       const [value, name = ''] = [this.#taken(cell), names[index]];
+      if (names.length === 0) return [value === '' ? '–' : value];
       if (value === '' || name === '') return value === '' ? [] : [value];
       const ready = this.#names.get(name) ?? nameOf(name);
       this.#names.set(name, ready);
       return [ready === '' ? value : `${ready}: ${value}`];
     });
+    if (names.length === 0) while (fields.at(-1) === '–') fields.pop();
     // Whoever reads the rows asks after each whether to give way: a wide row is much work, however short it is.
     this.pace.due(16 * cells.length);
     if (fields.length === 0) return;
     if (under !== this.#under.raw) this.#under = { raw: under, ready: nameOf(under) };
-    const { lead, at } = this.#within ?? (this.#leadsTo('row') ? { lead: this.#before, at: this.#beforeAt } : { lead: '', at: undefined });
+    const { lead: said, at } = this.#within ?? (this.#leadsTo('row') ? { lead: this.#before, at: this.#beforeAt } : { lead: '', at: undefined });
+    const lead = this.#isParted ? '' : [said, this.#over].filter((part) => part !== '').join('\n');
     const above = this.#under.ready;
     const text = `${above === '' ? '' : `${above} – `}${fields.join('; ')}`;
     this.#repeated += text.length;
     this.pace.due(text.length);
     if (this.#repeated > MOST_REPEATED * this.most) throw refused('too_large', `the rows of the document hold more than ${MOST_REPEATED * this.most} characters with the names of their columns`);
-    this.#push({ text, line: { kind: 'row', of: this.#list, lead, depth: 0, ...(lead === '' ? {} : this.#leadAt(at)) } });
+    this.#push({ text, line: { kind: 'row', of: this.#list, lead, depth: 0, ...(said === '' ? {} : this.#leadAt(at)) } });
   }
 
   done(): Extracted {

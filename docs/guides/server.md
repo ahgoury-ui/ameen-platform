@@ -49,13 +49,13 @@ A JSON file. Unknown settings are refused. Secrets are references.
   "consoleHost": "platform.example",
   "apiKeyPeppers": ["env:API_KEY_PEPPER"],
   "requiredConsent": ["service"],
-  "knowledge": { "limits": { "maxSources": 200 }, "nearness": {} }
+  "knowledge": { "outbound": [{ "origin": "https://intranet.example:8443", "tenants": ["demo-shop"] }], "limits": { "maxSources": 200 }, "nearness": {} }
 }
 ```
 
 `outbound` lists private or plain addresses that connectors and key sets may reach; public `https` addresses need no entry. A scheme in `secretStores` must also be in `SECRET_SCHEMES`.
 
-`knowledge` sets how much one tenant may hold and what nearness is worth for an embedding model: guide [Knowledge](knowledge.md).
+`knowledge` sets which private or plain addresses may be read as documents, how much one tenant may hold and what nearness is worth for an embedding model: guide [Knowledge](knowledge.md). An entry of `outbound` opens nothing for documents: one person adds a document, and two approve a connector. Name an origin under `knowledge.outbound` only when all of it may be told to customers.
 
 `consoleHost` is the host name of the operator's own console; without it there is none. It can be bound to no tenant. `platformIssuers` lists the issuers of the operator's staff.
 

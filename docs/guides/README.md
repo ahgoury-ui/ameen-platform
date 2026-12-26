@@ -13,5 +13,5 @@ Work packages add task guides here for the behaviour they introduce.
 - [Agent runtime](agent-runtime.md): turns and their statuses, strategies and ceilings, questions and confirmations, interrupted turns, kill switch and safe mode, audit records, limits.
 - [Control plane and console](control-plane.md): signing in, roles, changes that need two people, bundles, erasing and restoring a tenant, the auditor, what is recorded.
 - [Connect your own system](connect-systems.md): the wizard, OpenAPI documents, tool servers, the sandbox, approval, trying it in the demo.
-- [Knowledge](knowledge.md): documents and pages, approved answers, who may see them, embedding models, limits, trying it in the demo.
+- [Knowledge](knowledge.md): documents and pages, approved answers, who may see them, words that mean the same, embedding models, limits, trying it in the demo.
 - [Server](server.md): starting it, settings, the public API, the widget, restarts, what to watch, demo tenants.

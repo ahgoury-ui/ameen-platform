@@ -217,6 +217,15 @@ test('in safe mode no document and no question goes to a model, whoever asks; wo
   await world.server.caretaker.round();
   assert.equal((await source('garden', ({ byMeaning }) => byMeaning === true)).byMeaning, true);
   assert.ok((await calls()) > before, 'and that is seen where it was looked for');
+  // Now that there are vectors to compare a question with, it is the question that stays here.
+  const ask = async () => staff('demo-auditor', '/knowledge/search', { text: 'Is the roof garden free?' });
+  const embedded = await calls();
+  await ask();
+  const asked = await calls();
+  assert.ok(asked > embedded);
+  await world.ok(SHOP, 'demo-operations', '/switches', { method: 'PUT', body: { mode: 'safe', reason: 'again' } });
+  assert.equal((await ask()).items[0].enough, true);
+  assert.equal(await calls(), asked);
 });
 
 test('a row is quoted with the names of its columns and an item with the sentence before its list; a tenant\'s own words are approved like everything else', async (t) => {

@@ -1,7 +1,7 @@
 /** What a question asks for, and which passage may answer it. */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { byWords } from '../src/search/rank.js';
+import { byWords, together } from '../src/search/rank.js';
 import { segmentOf } from '../src/search/segment.js';
 import { askedIn } from '../src/text/asked.js';
 import { marksOf } from '../src/text/marks.js';
@@ -39,6 +39,15 @@ test('what is asked of a thing has to be told: a price, a length of time, an hou
   assert.equal(await told('are you open on Friday?', ['The desk is open from Sunday to Thursday.']), 'The desk is open from Sunday to Thursday.', 'who names the days tells of a day it does not name');
   assert.deepEqual(marksOf('It is free from 7:00, for two weeks.').sort(), ['#age', '#clock', '#least', '#money', '#span', '#when'].filter((mark) => mark !== '#age').sort());
   assert.deepEqual(marksOf('Meals are gluten-free.'), []);
+});
+
+test('a passage that lacks a part answers only when its vector is as near as the operator measured to be the same', () => {
+  const measure = { none: 0.2, full: 0.8 };
+  const scoreOf = (word: number, cosine: number) => together(new Map([['a#0', word]]), new Map([['a#0', cosine]]), measure, 1)[0]?.score ?? 0;
+  // Another card is always near the one that was asked about.
+  for (const cosine of [0.5, 0.7, 0.79]) assert.ok(scoreOf(0.4, cosine) < 0.5, `${cosine}`);
+  assert.equal(scoreOf(0.4, 0.8), 1);
+  assert.ok(scoreOf(0.6, 0.5) > 0.6, 'what holds every part only gains by it');
 });
 
 test('the parts of a question have to be told together, not one here and another there', async () => {

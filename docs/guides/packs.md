@@ -58,6 +58,10 @@ Rules first, in order: a rule holds when every pattern in `all` matches and none
 
 The budget holds only when the runtime matches as it was counted: the text cut to `PATTERN_TEXT_CHARS` (2,000) characters, the flags `iu` and no others, one `test` or `exec`, one text for a message, each different pattern once, and compiled patterns kept. 0033 says this in full.
 
+### Words that ask for the same
+
+`synonyms` in `pack.json` lists groups of 2 to 16 words or short phrases: `[["parcel", "package"], ["طرد", "شحنة"]]`. A question with one of a group finds a tenant's document with another. Everyday words such as cost and price are known already. Put two words together only where a customer who says one is rightly answered with a text about the other: "gold card" and "card" are not the same. A tenant adds its own in its overlay ([0078](../decisions/0078-what-a-passage-must-hold.md)).
+
 ### Hooks
 
 `packs/<id>/hooks/index.ts` exports `{ pack, version, create(tables) }`, and `packs/hooks.ts` names it. A hook gets the arguments and returns the result. It is meant to use neither network nor clock nor environment, and `npm run check:boundaries` refuses the usual ways to them. That is a lint and not a sandbox: review hook code like the engine's. A pack cannot name code that is not registered there, and a hook is found only for tenants that have its pack.
@@ -101,7 +105,7 @@ A tenant can have four packs.
 
 `loaded[i].signature.notices` says what was not checked, such as an ML-DSA signature on a runtime without it. The server writes them to the platform's ledger and its log at every start.
 
-`section(scope, name)` gives the rest of the content, each item with the `pack` it is from: `agents`, `routing`, `tools`, `workflows`, `rulebook`, `rules`, `disclosures`, `components`, `data-classes`, `knowledge`, `connections`, `autonomy`, `retention`, `locales`. The `version` of a section is a digest of its content.
+`section(scope, name)` gives the rest of the content, each item with the `pack` it is from: `agents`, `routing`, `tools`, `workflows`, `rulebook`, `rules`, `disclosures`, `components`, `data-classes`, `knowledge`, `synonyms`, `connections`, `autonomy`, `retention`, `locales`. The `version` of a section is a digest of its content.
 
 ## Tenant overlays
 
@@ -116,7 +120,7 @@ A tenant can have four packs.
 }
 ```
 
-An overlay holds at most 10,000 values and 250,000 characters. It adds (`custom.…` actions, routing rules, patterns, masks, disclosures) or makes stricter. What would loosen the pack is refused, and so are other words for a pack's action. The list is in [0034](../decisions/0034-tenant-overlays.md).
+An overlay holds at most 10,000 values and 250,000 characters. It adds (`custom.…` actions, routing rules, patterns, synonyms, masks, disclosures) or makes stricter. What would loosen the pack is refused, and so are other words for a pack's action. The list is in [0034](../decisions/0034-tenant-overlays.md).
 
 1. `overlays.propose(scope, overlay, by)` checks it over the pack, stores it and returns the `payload` of a change.
 2. `policy.approvals.submit(scope, { kind: 'pack.overlay.activate', payload, … })`.

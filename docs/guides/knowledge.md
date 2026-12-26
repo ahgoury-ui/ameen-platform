@@ -1,6 +1,6 @@
 # Knowledge
 
-A tenant gives the assistant documents and pages to answer from, and answers written by people. It is done in the console under **Knowledge**. Decisions [0073](../decisions/0073-sources-and-their-versions.md) to [0077](../decisions/0077-each-sentence-and-its-source.md).
+A tenant gives the assistant documents and pages to answer from, and answers written by people. It is done in the console under **Knowledge**. Decisions [0073](../decisions/0073-sources-and-their-versions.md) to [0079](../decisions/0079-what-may-go-to-documents.md).
 
 ## Try it with the demo
 
@@ -16,14 +16,26 @@ Each demo tenant has a few invented documents in English and Arabic.
 4. Sign in as `demo-risk`, open **Approvals**, look and approve. Back as `demo-business`, carry it out there. Ask the assistant again.
 5. **Withdraw** it. It is gone with the next question.
 
-**Try a question** shows which passages are found and whether the best is sure enough to be told.
+**Try a question** shows which passages are found and whether the best is sure enough to be told. It also says when the assistant would not look into the documents at all, because a pack places the text at an action or because it is no question.
+
+## What is answered from documents
+
+Only a question about what holds for everybody. A request, a complaint, a report of danger and a question about something of the customer's own are not.
+
+A passage answers only when it holds everything that tells the thing asked about apart. Asked for the platinum card, the assistant does not tell the fee of the classic one: it says that it found no answer. So write documents in the words your customers use, and:
+
+- give each thing its own heading, and say in it what it is about;
+- keep what belongs together in one paragraph, one list item or one row. A list item is quoted with the sentence before the list, a row with the names of its columns;
+- put a limit into the same paragraph as what it limits. A limit elsewhere may not be told.
+
+Where customers have other words for something, add them as `synonyms` in the overlay of the pack: `{ "synonyms": [["loyalty points", "stars"]] }`. A second person approves that, because two words that are not the same make wrong answers. A small slip in a longer word is forgiven.
 
 ## Sources
 
 | | |
 |---|---|
 | Files | text, Markdown, HTML, JSON, CSV in UTF-8. PDF and Word are refused: save them as text first |
-| Pages | one address that begins with `https://` and is open to everybody. No link is followed, and no redirect: give the address it leads to |
+| Pages | one address that begins with `https://` and is open to everybody. A private address needs an entry of the operator under `knowledge.outbound`. No link is followed, and no redirect: give the address it leads to |
 | Only for | labels of callers. Empty: everybody |
 | Not after | a date from which it is not used |
 | Read again | every so many hours, or only when somebody asks |
@@ -33,7 +45,9 @@ Nothing is used before a second person approved its text. Withdrawing needs one 
 
 States: `being_read`, `waits_for_approval`, `in_use`, `failed` (never read), `expired`, `withdrawn`. The list also says when the text was last known to be up to date, how the last reading went and what went wrong. A failed reading leaves the text that is in use.
 
-Read the whole text before you approve it, above all of a page of somebody else. Hidden text is left out where it can be seen to be hidden, and the console says so. Do not add documents about persons: everything here may be told to customers.
+While a next version waits, the console shows both: the text in use and the one that waits.
+
+Read the whole text before you approve it, above all of a page of somebody else. The change shows all of it in pages, what is new or changed first. Hidden text is left out where it can be seen to be hidden, and the console says so. Do not add documents about persons: everything here may be told to customers.
 
 ## Approved answers
 
@@ -57,7 +71,7 @@ Words find a passage without any model. Vectors of an embedding model can find w
 { "knowledge": { "nearness": { "the-embedding-model": { "none": 0.35, "full": 0.75 } }, "limits": { "maxSources": 200 } } }
 ```
 
-The name is the one the model is reported with in the usage. Those figures are an example: take a sample of questions with and without an answer in your documents, look at the cosine of each with its nearest passage, and set `none` above those without an answer. Embedding goes through the model gateway: residency, redaction and budget hold for it as for every call, and its costs are in the usage. When it is refused, words go on finding.
+The name is the one the model is reported with in the usage. Those figures are an example. From `full` on, a passage may answer although a word of the question is not in it, so measure it: take questions with an answer in your documents, and questions beside them (another card, another room, another country), look at the cosine of each with its nearest passage, and set `full` above all that have no answer. When the two cannot be told apart, leave the model out of `nearness`. Embedding goes through the model gateway: residency, redaction and budget hold for it as for every call, and its costs are in the usage. When it is refused, words go on finding. While a tenant is in safe mode or stopped, or held at L0, nothing goes to an embedding model, neither questions nor documents; pages are still read again, and their vectors are made afterwards.
 
 The offline model knows no meaning. `npm run evals` says what it reaches for each pack.
 
@@ -71,4 +85,4 @@ Text in use and approved answers are part of the configuration of a tenant: they
 
 ## What is recorded
 
-`knowledge.source.added`, `.fetched`, `.refresh_asked`, `.fetch_failed`, `.used`, `.withdrawn`, `knowledge.answer.used`, `.withdrawn`, and the changes with both people. Entries name sources and versions, never their text or address. A withdrawal keeps the reason as it was written, so write no personal data there.
+`knowledge.source.added`, `.fetched`, `.refresh_asked`, `.fetch_failed`, `.used`, `.withdrawn`, `knowledge.answer.used`, `.withdrawn`, and the changes with both people. Entries name sources and versions, never their text or address. A withdrawal keeps the reason as it was written, and it cannot be deleted from the ledger, not even when the tenant or a customer is erased: write no personal data there.

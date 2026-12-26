@@ -103,3 +103,15 @@ test('a draft that could not be stored is told apart before anybody is asked, an
   for (const [connector, bindings] of [[{ ...CONNECTOR, credentialRef: 'the-password' }, []], [{ ...CONNECTOR, location: 'https://user:pass@shop.example' }, []], [{ ...CONNECTOR, settings: { operations: { x: { method: 'TRACE', path: '/', access: 'read' } } } }, []], [{ ...TOOLS, settings: { tools: { x: { access: 'read' } } } }, []], [CONNECTOR, [{ ...LOOKUP_BINDING, source: 'pack' }]]] as [unknown, unknown[]][]) assert.throws(() => check(connector, bindings), JSON.stringify([connector, bindings]));
   assert.deepEqual(await made.as(SHOP, (scope) => made.gateway.connectors.list(scope)), { items: [] });
 });
+
+test('one operation with a header that is refused by now is out of use, and the others of a connection in force are not', async () => {
+  const made = bench();
+  const operations = CONNECTOR.settings['operations'] as JsonObject;
+  const old = { ...CONNECTOR, settings: { ...CONNECTOR.settings, operations: { ...operations, old: { method: 'POST', path: '/old', access: 'write', headers: ['x-forwarded-user'] } } } } as unknown as ConnectorDef;
+  await made.installConnector(old);
+  assert.deepEqual(made.gateway.explore.findings(old), [{ operation: 'old', code: 'operation_header_refused' }]);
+  assert.ok(JSON.stringify((await trial(made, { connector: old })).result).includes('o-1'), 'the read beside it is answered');
+  // It can be stored again with everything else as it is, but nothing new goes through what is refused.
+  made.gateway.explore.check(old, [LOOKUP_BINDING]);
+  assert.throws(() => made.gateway.explore.check(old, [{ ...LOOKUP_BINDING, target: { ...LOOKUP_BINDING.target, operation: 'old' } }]), reason('operation_header_refused'));
+});

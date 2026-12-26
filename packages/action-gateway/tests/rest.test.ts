@@ -61,8 +61,11 @@ const OTHER_THAN_ASKED = ['x-http-method-override', 'x-http-method', 'http-metho
 
 test('nothing that a system takes for another method, address or sender is declared or sent', () => {
   for (const header of OTHER_THAN_ASKED) {
-    assert.throws(() => readOperations(connector({ x: { method: 'POST', path: '/a', headers: [header] } })), invalid, header);
-    assert.throws(() => readOperations(connector({ x: { method: 'POST', path: '/a', idempotencyHeader: header } })), invalid, header);
+    // Such an operation cannot be used, and takes none of the others with it.
+    for (const declares of [{ headers: [header] }, { idempotencyHeader: header }]) {
+      const refused: string[] = [];
+      assert.deepEqual([[...readOperations(connector({ x: { method: 'POST', path: '/a', ...declares }, y: { method: 'GET', path: '/b' } }), (name) => refused.push(name)).keys()], refused], [['y'], ['x']], header);
+    }
   }
   for (const header of ['x-trace', 'x-payment-method', 'x-request-id', 'x-origin-branch', 'x-secondary']) assert.ok(readOperations(connector({ x: { method: 'POST', path: '/a', headers: [header] } })), header);
   for (const name of ['_method', '_METHOD', '_http_method', 'x-http-method-override', 'X-HTTP-Method', 'http_method_override', '$httpMethod', 'methodOverride']) {

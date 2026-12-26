@@ -37,7 +37,11 @@ const QUERY_NAME = /^[A-Za-z0-9._~[\]-]{1,128}$/;
 const CONTROL = /[\u0000-\u001f\u007f]/;
 /** Headers that say where a request goes, who sends it or how it is framed. No call sets them. */
 const RESERVED_HEADERS: ReadonlySet<string> = new Set([
-  'host', 'authorization', 'proxy-authorization', 'cookie', 'content-length', 'content-type', 'transfer-encoding', 'connection', 'upgrade', 'te', 'trailer', 'expect', 'accept', 'keep-alive', 'via', 'origin', 'referer', 'x-host', 'x-method', 'x-scheme', 'x-url-scheme', 'x-proto', 'x-real-ip', 'x-client-ip', 'true-client-ip', 'x-cluster-client-ip', 'front-end-https',
+  'host', 'authorization', 'proxy-authorization', 'cookie', 'content-length', 'content-type', 'transfer-encoding', 'connection', 'upgrade', 'te', 'trailer', 'expect', 'accept',
+]);
+/** These and the pattern below name another sender or address: a connection approved before they were refused may still declare one. */
+const REFUSED_SINCE: ReadonlySet<string> = new Set([
+  'keep-alive', 'via', 'origin', 'referer', 'x-host', 'x-method', 'x-scheme', 'x-url-scheme', 'x-proto', 'x-real-ip', 'x-client-ip', 'true-client-ip', 'x-cluster-client-ip', 'front-end-https',
 ]);
 /** What systems and the proxies before them take for another method, another address or another sender than the request has. */
 const REWRITING_HEADERS = /^(?:x-)?http-method|method-override|^(?:x-)?forwarded|^x-(?:original|rewrite|remote|envoy|accel|authenticated|proxy)-|^(?:proxy|sec|cf|fastly)-|host-override$/;
@@ -51,7 +55,7 @@ function checkPath(path: unknown): string {
   return path;
 }
 
-export const isHeaderName = (name: unknown): name is string => typeof name === 'string' && HEADER_NAME.test(name) && !RESERVED_HEADERS.has(name) && !REWRITING_HEADERS.test(name);
+export const isHeaderName = (name: unknown): name is string => typeof name === 'string' && HEADER_NAME.test(name) && !RESERVED_HEADERS.has(name) && !REFUSED_SINCE.has(name) && !REWRITING_HEADERS.test(name);
 
 /** Whether systems take a value of this name, in the query or at the top of the body, for the method of the request. */
 export function setsMethod(name: string): boolean {
@@ -59,8 +63,12 @@ export function setsMethod(name: string): boolean {
   return /^[_$]+method$/i.test(name) || /^x?httpmethod$|methodoverride$/.test(letters);
 }
 
-/** The operations a connector declares, by name. `validation_failed` when the declaration cannot be read. */
-export function readOperations(connector: ConnectorDef): ReadonlyMap<string, RestOperation> {
+/**
+ * The operations a connector declares, by name. `validation_failed` when the declaration cannot be
+ * read. One that names a header which is refused since later is left out and told to `refused`: a
+ * list that grows must not take the other operations of a connection in force with it.
+ */
+export function readOperations(connector: ConnectorDef, refused: (name: string) => void = () => undefined): ReadonlyMap<string, RestOperation> {
   const declared = own(connector.settings, 'operations');
   if (!isRecord(declared)) throw invalid('operations_invalid');
   const operations = new Map<string, RestOperation>();
@@ -72,8 +80,10 @@ export function readOperations(connector: ConnectorDef): ReadonlyMap<string, Res
     // What a method does to the system is assumed from the method; only a declaration can call a POST a read.
     const access = value['access'] ?? (method === 'GET' ? 'read' : 'write');
     if (!METHODS.includes(method) || (access !== 'read' && access !== 'write') || (method === 'GET' && access !== 'read')) throw invalid('operation_invalid');
-    if (!Array.isArray(headers) || headers.length > 16 || !headers.every(isHeaderName) || !isHeaderName(idempotencyHeader)) throw invalid('operation_invalid');
-    operations.set(name, { name, method, path: checkPath(value['path']), access, headers: headers as string[], idempotencyHeader });
+    if (!Array.isArray(headers) || headers.length > 16 || ![...(headers as unknown[]), idempotencyHeader].every((header) => typeof header === 'string' && HEADER_NAME.test(header) && !RESERVED_HEADERS.has(header))) throw invalid('operation_invalid');
+    const path = checkPath(value['path']);
+    if (!headers.every(isHeaderName) || !isHeaderName(idempotencyHeader)) refused(name);
+    else operations.set(name, { name, method, path, access, headers: headers as string[], idempotencyHeader });
   }
   return operations;
 }

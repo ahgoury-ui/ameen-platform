@@ -64,6 +64,8 @@ export interface Explorer {
   inForce(scope: TenantScope, connector: unknown): Promise<boolean>;
   /** Refuses a connection or a binding that could not be stored as a proposal, without storing it. */
   check(connector: unknown, bindings: readonly unknown[]): void;
+  /** Operations of a connection that are left out of use, with the reason. `validation_failed` when none can be read. */
+  findings(connector: ConnectorDef): readonly { readonly operation: string; readonly code: string }[];
   /** Reads once through a drafted binding. */
   read(scope: TenantScope, input: TrialInput): Promise<Trial>;
 }
@@ -109,6 +111,12 @@ function checkReads(draft: ConnectorDef, active: ConnectorDef, operation: string
   if (wanted?.access !== 'read' || approved === undefined || canonicalJson(approved) !== canonicalJson(wanted)) throw fail(ErrorCodes.FORBIDDEN, 'trial_needs_an_approved_read');
 }
 
+function findingsOf(connector: ConnectorDef): ReturnType<Explorer['findings']> {
+  const found: { readonly operation: string; readonly code: string }[] = [];
+  if (connector.kind === 'rest') readOperations(connector, (operation) => void found.push({ operation, code: 'operation_header_refused' }));
+  return found;
+}
+
 export function createExplorer(deps: Deps, { connectors, adapters, outbound }: ExplorerParts): Explorer {
   const approved = async (scope: TenantScope, draft: ConnectorDef): Promise<ConnectorDef | undefined> => {
     const active = await connectors.active(scope, draft.id);
@@ -130,11 +138,12 @@ export function createExplorer(deps: Deps, { connectors, adapters, outbound }: E
       return readTools(await adapter.tools(scope, draft));
     },
     inForce: async (scope: TenantScope, connector: unknown) => (await approved(scope, checkConnector(deps, connector))) !== undefined,
+    findings: findingsOf,
     check(connector: unknown, bindings: readonly unknown[]) {
       const draft = checkConnector(deps, connector);
       if (draft.kind === 'mcp') readApprovedTools(draft);
-      else if (draft.kind === 'rest') readOperations(draft);
-      for (const binding of bindings) checkBinding(deps, binding, ['tenant']);
+      const refused = new Set(findingsOf(draft).map(({ operation }) => operation));
+      for (const binding of bindings) if (refused.has(checkBinding(deps, binding, ['tenant']).target.operation ?? '')) throw invalid('operation_header_refused');
     },
     read: (scope: TenantScope, input: TrialInput) => tryRead(deps, approved, adapters, scope, input),
   } satisfies Explorer);

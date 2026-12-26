@@ -44,11 +44,13 @@ function writeAnswered(error: unknown): never {
 
 function operationOf(connector: ConnectorDef, call: ConnectorCall): RestOperation {
   let operation: RestOperation | undefined;
+  const refused = new Set<string>();
   try {
-    operation = readOperations(connector).get(call.operation);
+    operation = readOperations(connector, (name) => void refused.add(name)).get(call.operation);
   } catch {
     throw fail(ErrorCodes.BINDING_MISSING, 'connector_operations_invalid');
   }
+  if (refused.has(call.operation)) throw fail(ErrorCodes.BINDING_MISSING, 'operation_header_refused');
   if (!operation) throw fail(ErrorCodes.BINDING_MISSING, 'operation_missing');
   // A read may never be the way to a write: that would go round approval and confirmation.
   if (operation.access === 'write' && call.access !== 'write') throw fail(ErrorCodes.FORBIDDEN, 'operation_is_a_write');

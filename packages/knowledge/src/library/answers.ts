@@ -142,7 +142,7 @@ export class Answers {
 
   async withdraw(scope: TenantScope, id: string, { by, reason }: { readonly by: ActorRef; readonly reason: string }): Promise<void> {
     if (!(await this.storage.documents.delete(scope, ANSWERS, checkId(id)))) throw refusal('unknown_source', 'there is no such answer', ErrorCodes.NOT_FOUND);
-    await this.library.note(scope, 'answer.withdrawn', by, id, { reason: this.library.parts.shelf.nameOf(reason) });
+    await this.library.note(scope, 'answer.withdrawn', by, id, { reason: reason.slice(0, 200) });
   }
 
   /** Answers as a bundle carries them: their sources by name, because versions are made where they are used. */

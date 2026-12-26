@@ -15,7 +15,7 @@ interface Site {
   readonly pages: Map<string, Page>;
   readonly asked: { readonly url: string; readonly headers: Readonly<Record<string, string>> }[];
   readonly used: Set<string>;
-  wait(ms: number): void;
+  wait(ms: number): Promise<void>;
   staff(who: string, path: string, body?: JsonObject, where?: string): Promise<any>;
   /** The status and the words of an answer that is no 200. */
   refused(who: string, path: string, body: JsonObject): Promise<readonly [number, string]>;
@@ -48,10 +48,12 @@ async function site(t: TestContext, limits: JsonObject = {}): Promise<Site> {
   const staff: Site['staff'] = (who, path, body, where = SHOP) => (note(path, body ? { body } : {}), world.ok(where, who, path, body ? { body } : {}));
   const sessions = new Map<string, Promise<string>>();
   return {
-    world, pages, asked, used, staff, wait(ms) {
+    world, pages, asked, used, staff, async wait(ms) {
       ahead += ms;
       // A conversation does not last that long.
       sessions.clear();
+      // Nor does what the node last read of the kill switch: until it reads it again, nothing is answered.
+      await world.server.modules.mode.refresh();
     },
     async refused(who, path, body) {
       const answer = await world.ask(SHOP, who, path, { body });
@@ -109,13 +111,13 @@ test('an address is read, approved by a second person, cited, read again, and ta
 
   // Due again a day later. What fails then leaves the last good text, and says so.
   const before = read.waiting.checkedAt ?? (await source('returns')).checkedAt;
-  wait(25 * HOUR);
+  await wait(25 * HOUR);
   await world.server.caretaker.round();
   assert.ok((await source('returns', ({ checkedAt }) => checkedAt > before)).checkedAt > before);
   for (const [page, problem] of [[{ status: 503, headers: {}, body: '' }, 'http_status'], [{ status: 302, headers: { location: 'https://10.0.0.1/' }, body: '' }, 'redirect_refused'], [undefined, 'address_not_reachable'], [{ ...html('x'), headers: { 'content-type': 'application/pdf' } }, 'type_refused']] as const) {
     if (page) pages.set(ADDRESS, page);
     else pages.delete(ADDRESS);
-    wait(HOUR);
+    await wait(HOUR);
     const tryOf = (await source('returns')).lastTryAt;
     await staff('demo-engineer', '/knowledge/sources/returns/refresh', {});
     const failed = await source('returns', ({ lastTryAt }) => lastTryAt !== tryOf);

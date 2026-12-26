@@ -178,7 +178,7 @@ export class Library {
       gone = [record.active, record.waiting];
       return record.state === 'withdrawn' ? undefined : { ...empty(id, this.now()), state: 'withdrawn' };
     });
-    await this.note(scope, 'source.withdrawn', by, id, { reason: this.parts.shelf.nameOf(reason) });
+    await this.note(scope, 'source.withdrawn', by, id, { reason: reason.slice(0, 200) });
     await this.discard(scope, id, ...gone);
     return after;
   }

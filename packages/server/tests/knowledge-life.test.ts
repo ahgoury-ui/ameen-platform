@@ -175,7 +175,8 @@ test('what is recorded names sources and versions, and never their text or addre
   await k.knowledge.library.add(SHOP, { id: 'fees', terms: urlTerms(URL_), replace: false, by: MAKER });
   await k.run(SHOP);
   await use(k, 'fees');
-  await k.knowledge.library.withdraw(SHOP, 'fees', { by: CHECKER, reason: 'Mr Smith asked' });
+  await k.knowledge.library.withdraw(SHOP, 'fees', { by: CHECKER, reason: 'no longer so' });
   assert.deepEqual(k.entries.map(({ entry }) => entry.type), ['knowledge.source.added', 'knowledge.source.fetched', 'knowledge.source.used', 'knowledge.source.withdrawn']);
-  assert.ok(!/five|example|Smith/.test(JSON.stringify(k.entries)));
+  assert.ok(!/five|example/.test(JSON.stringify(k.entries)));
+  assert.deepEqual(k.entries.at(-1)?.entry.data?.['reason'], 'no longer so', 'an auditor can read why it was taken out');
 });

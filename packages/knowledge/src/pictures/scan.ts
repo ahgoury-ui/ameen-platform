@@ -7,7 +7,9 @@ import { markFinder } from './marks.js';
 import { loadModel, signsOf } from './models.js';
 import { pictureFormatOf, type Picture } from './picture.js';
 import { readPng } from './png.js';
+import { rowsOf } from './rows.js';
 import { loadRuntime } from './runtime.js';
+import { shownOf, type Shown } from './shown.js';
 import { signReader, type Sign, type SignReader } from './signs.js';
 
 export const PICTURE_LANGUAGES = Object.freeze(['en', 'ar'] as const);
@@ -15,12 +17,16 @@ export type PictureLanguage = (typeof PICTURE_LANGUAGES)[number];
 
 /** A line with its place in dots of the picture as a person sees it. */
 export interface ScannedLine extends LineRead {
+  /** Lines with the same number stand beside each other. They come in the order they are read. */
+  readonly row: number;
   readonly box: readonly [left: number, top: number, right: number, bottom: number];
 }
 export interface Scan {
   readonly width: number;
   readonly height: number;
   readonly lines: readonly ScannedLine[];
+  /** The page as it was read, small and in 16 shades, to be looked at beside its text. */
+  readonly shown: Shown;
 }
 
 /** More lines than any page has. */
@@ -28,7 +34,11 @@ export const MOST_LINES = 1500;
 /** Pieces of a line are shown a little wider, or two thin digits that are alike run into one. */
 const WIDER = 1.4;
 
-export const pictureOf = async (bytes: Uint8Array): Promise<Picture> => (pictureFormatOf(bytes) === 'png' ? readPng(bytes) : readJpeg(bytes));
+/** `page`: the document is a PDF, and this is the page of it that is wanted. */
+export async function pictureOf(bytes: Uint8Array, page?: number): Promise<Picture> {
+  if (page !== undefined) return (await import('./page.js')).pageOf(bytes, page);
+  return pictureFormatOf(bytes) === 'png' ? readPng(bytes) : readJpeg(bytes);
+}
 
 /** What a reader sees in the pieces of a line, one after the other. Between two pieces there is a gap. */
 async function inPieces(reader: SignReader, picture: Picture, pieces: readonly Line[]): Promise<readonly Sign[]> {
@@ -82,5 +92,8 @@ export async function scan(picture: Picture, languages: readonly PictureLanguage
   const read = judge(seen, languages.includes('ar'));
   assertClear(read, languages.includes('ar'));
   const rounded = (line: LineRead): LineRead => ({ ...line, parts: line.parts.map((part) => ({ ...part, certainty: Math.floor(part.certainty), from: Math.round(part.from), to: Math.round(part.to) })) });
-  return { width: picture.width, height: picture.height, lines: read.map((line, at) => ({ box: boxOf(found[at] as Line, picture), ...rounded(line) })).filter(({ parts }) => parts.length > 0) };
+  const told = read.flatMap((line, at) => (line.parts.length > 0 ? [{ line, place: found[at] as Line }] : []));
+  const rows = rowsOf(told.map(({ line, place }) => ({ place, rightToLeft: line.rightToLeft })));
+  const lines = rows.flatMap((row, number) => row.map((at) => ((one) => ({ row: number, box: boxOf(one.place, picture), ...rounded(one.line) }))(told[at] as (typeof told)[number])));
+  return { width: picture.width, height: picture.height, lines, shown: shownOf(picture) };
 }

@@ -12,9 +12,9 @@ const BESIDE = 0.25;
 
 silence();
 closeNetwork();
-answerOne<Told & { readonly languages: readonly PictureLanguage[]; readonly models: string }>(async (told, bytes) => {
+answerOne<Told & { readonly languages: readonly PictureLanguage[]; readonly models: string; readonly page?: number }>(async (told, bytes) => {
   limitMemory(told.maxMemory);
   limitWebAssembly(told.maxMemory * (1 - BESIDE));
   const { pictureOf, scan } = await import('./scan.js');
-  return scan(await pictureOf(bytes), told.languages, told.models);
+  return scan(await pictureOf(bytes, told.page), told.languages, told.models);
 });

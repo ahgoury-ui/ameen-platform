@@ -49,8 +49,8 @@ export function createPictureReader({ languages, models: directory, settings = {
   const { run, ...rest } = createRuns({ entry: PICTURE_ENTRY, files: [...PICTURE_FILES, ...modelFiles(models)], ...program }, { ...DEFAULT_PICTURE_READING, ...settings }, log, { waitMs: WAIT_MS, ...turns });
   return Object.freeze({
     languages,
-    async read(scope: TenantScope, bytes: Uint8Array) {
-      const answer = await run(scope, 'picture', { languages, models }, bytes, MOST_SCAN_BYTES);
+    async read(scope: TenantScope, bytes: Uint8Array, page?: number) {
+      const answer = await run(scope, 'picture', { languages, models, ...(page === undefined ? {} : { page }) }, bytes, MOST_SCAN_BYTES);
       const reason = refusalOf(answer);
       if (OWN_FAULTS.includes(reason)) {
         log('error', 'knowledge.pictures.models', { reason: reason as string });

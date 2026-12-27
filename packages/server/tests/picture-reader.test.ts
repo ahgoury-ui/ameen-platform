@@ -92,6 +92,24 @@ async function gone(reader: { running(): number }): Promise<void> {
 const BAD = { entry: join(PROGRAMS, 'reader-gone-bad.mjs') };
 const does = (what: string): Partial<PictureReaderOptions> => ({ languages: [what as 'en'], settings: { timeoutMs: 1500, memoryMb: 256 }, program: BAD as never });
 
+test('a page of a PDF is taken out in the same process, and only one that is a picture and nothing else', async (t) => {
+  const { reader } = readerFor(t);
+  const pdf = (content: string): Uint8Array => {
+    const objects = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Count 1 /Kids [3 0 R] >>', '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Contents 4 0 R /Resources << /XObject << /I 5 0 R >> >> >>',
+      `<< /Length ${content.length} >>\nstream\n${content}\nendstream`, '<< /Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 8 /Length 4 >>\nstream\nabcd\nendstream'];
+    let [file, table] = ['%PDF-1.7\n', ''];
+    for (const [at, body] of objects.entries()) (table += `${String(file.length).padStart(10, '0')} 00000 n \n`), (file += `${at + 1} 0 obj\n${body}\nendobj\n`);
+    return Buffer.from(`${file}xref\n0 6\n0000000000 65535 f \n${table}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${file.length}\n%%EOF\n`, 'latin1');
+  };
+  const WHOLE = 'q 600 0 0 800 0 0 cm /I Do Q';
+  const at = async (bytes: Uint8Array, number: number) => checkScan(await reader.read(SHOP, bytes, number));
+  // The picture was found, and next come the files that are not there.
+  await assert.rejects(at(pdf(WHOLE), 1), reasonIs('models_missing'));
+  await assert.rejects(at(pdf(`${WHOLE} 0 g 100 600 200 30 re f`), 1), reasonIs('picture_form'));
+  await assert.rejects(at(pdf(WHOLE), 2), reasonIs('malformed'));
+  await assert.rejects(at(page, 1), reasonIs('malformed'));
+});
+
 test('one picture is read at a time, and a program that never ends is ended', async (t) => {
   const { reader } = readerFor(t, does('loop'));
   const two = Promise.allSettled([T('demo-shop'), T('demo-bank')].map((tenant) => reader.read(tenant, page)));

@@ -39,6 +39,8 @@ export interface ModelEntry extends ModelIdentity {
   readonly shadowAt?: number;
   readonly canaryAt?: number;
   readonly promotedAt?: number;
+  /** Of a canary that was taken back: what was found, for as long as the ledger does not tell of it. */
+  readonly untold?: readonly string[];
   /** Why it was rejected, rolled back or given up. */
   readonly reason?: string;
 }

@@ -1,7 +1,8 @@
 /** What a model on its way was examined with, and so whom a trial of it reaches. */
 import type { Tenant } from '@ameen/kernel';
 import type { LifecycleDeps } from './trial.js';
-import { offlineOf } from './trial.js';
+import { conflict } from './inventory.js';
+import { minTenantsOf, offlineOf } from './trial.js';
 import type { ModelEntry } from './types.js';
 
 /** How long a report that could not be checked is not looked at again: a customer waits for each look. */
@@ -16,6 +17,8 @@ export class Examined {
   readonly #known = new Map<string, ReadonlySet<string>>();
   readonly #looking = new Map<string, Promise<ReadonlySet<string>>>();
   readonly #rests = new Map<string, number>();
+  /** Reports that were told not to hold. */
+  readonly #told = new Set<string>();
   #counted: { readonly entry: string; readonly at: number; readonly tenants: number } | undefined;
 
   constructor(deps: LifecycleDeps) {
@@ -44,13 +47,22 @@ export class Examined {
       if (report) {
         const found = new Set(report.engine === options.engine ? report.packs?.filter(({ passed }) => passed).map(({ pack }) => pack.digest) : []);
         this.#known.set(ref.id, found);
+        if (report.engine !== options.engine) this.#tell(entry, ref.id, 'the engine changed since it was examined');
         return found;
       }
+      this.#tell(entry, ref.id, 'its offline report is not validly signed for it');
     } catch (error) {
       options.onEvent?.({ type: 'failed', route: entry.route, error });
     }
     this.#rests.set(ref.id, options.clock.now() + REST_MS);
     return NOTHING;
+  }
+
+  /** Once for each report: this does not pass by itself. */
+  #tell({ route }: ModelEntry, report: string, why: string): void {
+    if (this.#told.has(report)) return;
+    this.#told.add(report);
+    this.#deps.options.onEvent?.({ type: 'resting', route, error: conflict(why) });
   }
 
   /** A trial reaches only a tenant whose every pack is one the model was examined with, as it is now. */
@@ -62,7 +74,7 @@ export class Examined {
   /** By how many tenants samples must be given: as many as the settings say, or all the trial reaches where they are fewer. */
   async among(entry: ModelEntry): Promise<number> {
     const { clock, tenants } = this.#deps.options;
-    const wanted = entry.settings?.minTenants ?? 1;
+    const wanted = minTenantsOf(this.#deps, entry);
     if (wanted === 1) return 1;
     const packs = await this.packs(entry);
     if (packs.size === 0) return wanted;

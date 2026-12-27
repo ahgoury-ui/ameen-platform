@@ -2,12 +2,13 @@
  * A model on its way into service, as the gateway and the runtime meet it: which one serves a
  * conversation, what became of the samples, and the way back, which nobody has to ask for.
  */
-import { ErrorCodes, bindTenantContext, isPlatformError, isoTimestamp, platformScope, type ActorRef, type JsonObject, type ModelSession, type Tenant, type TurnTrace } from '@ameen/kernel';
+import { bindTenantContext, isoTimestamp, platformScope, type ActorRef, type JsonObject, type ModelSession, type Tenant, type TurnTrace } from '@ameen/kernel';
 import type { CallNote, Rollout, RolloutSettings } from '@ameen/model-gateway';
 import type { ModelLifecycleOptions } from './deps.js';
 import { conflict, type Inventory } from './inventory.js';
-import { sayRegression, worse, type Part, type Samples } from './measure.js';
-import { Examined } from './examined.js';
+import { type Part, type Samples } from './measure.js';
+import { judge } from './back.js';
+import type { Examined } from './examined.js';
 import { REPORT_FORMAT, type ModelReport, type ReportShelf } from './report.js';
 import type { ModelEntry, ModelIdentity, ReportRef } from './types.js';
 import { armOf, decide } from './view.js';
@@ -23,12 +24,19 @@ export const identityOf = ({ route, provider, model, fingerprint }: ModelIdentit
 /** The last report of its offline run. */
 export const offlineOf = ({ reports }: ModelEntry): ReportRef | undefined => reports.findLast(({ kind }) => kind === 'offline');
 export const stamp = ({ options }: LifecycleDeps): string => isoTimestamp(options.clock);
-const LIFECYCLE: ActorRef = Object.freeze({ kind: 'system', id: 'model-lifecycle' });
+
+/** The number of tenants a trial needs samples of. It can be lowered while the trial is under way, which frees one that waits for tenants without traffic. A higher number holds from the next trial on. */
+export const minTenantsOf = ({ options }: LifecycleDeps, { settings }: ModelEntry): number => Math.min(settings?.minTenants ?? 1, options.settings.minTenants);
+/** Said of a trial that is judged by a lower number than it began with. */
+export function loweredOf(deps: LifecycleDeps, entry: ModelEntry): { readonly lowered?: { readonly minTenants: number } } {
+  const minTenants = minTenantsOf(deps, entry);
+  return entry.settings && minTenants < entry.settings.minTenants ? { lowered: { minTenants } } : {};
+}
 
 /** What every report says of the rollout it is about. */
-export function reportOn(deps: LifecycleDeps, entry: ModelEntry, all: readonly ModelEntry[]): Pick<ModelReport, 'format' | 'id' | 'rollout' | 'model' | 'beside' | 'engine' | 'madeAt'> {
+export function reportOn(deps: LifecycleDeps, entry: ModelEntry, all: readonly ModelEntry[]): Pick<ModelReport, 'format' | 'id' | 'rollout' | 'model' | 'beside' | 'engine' | 'madeAt' | 'lowered'> {
   const beside = all.find(({ fingerprint }) => fingerprint === entry.replaces);
-  return { format: REPORT_FORMAT, id: deps.options.ids.next(), rollout: entry.id, model: identityOf(entry), ...(beside ? { beside: identityOf(beside) } : {}), engine: deps.options.engine, madeAt: stamp(deps) };
+  return { format: REPORT_FORMAT, id: deps.options.ids.next(), rollout: entry.id, model: identityOf(entry), ...(beside ? { beside: identityOf(beside) } : {}), engine: deps.options.engine, madeAt: stamp(deps), ...loweredOf(deps, entry) };
 }
 
 export async function record(deps: LifecycleDeps, type: string, actor: ActorRef, entry: ModelEntry, data: JsonObject): Promise<void> {
@@ -36,13 +44,33 @@ export async function record(deps: LifecycleDeps, type: string, actor: ActorRef,
   await deps.options.ledger.appendPlatform(platformScope(), { type, actor, subject: `model:${id}`, data: { route, model, fingerprint, ...data }, occurredAt: stamp(deps) });
 }
 
+const PAGE = 1000;
+/** Whether the platform's ledger holds a record of this kind. It reads all of it, so ask only where something is amiss. */
+export async function ledgerTells({ options: { ledger } }: LifecycleDeps, wanted: (body: { readonly type?: unknown; readonly subject?: unknown }) => boolean): Promise<boolean> {
+  for (let after = 0; ;) {
+    const { records } = await ledger.read(platformScope(), { afterSequence: after, limit: PAGE });
+    if (records.some(({ body }) => wanted(body))) return true;
+    const last = records.at(-1);
+    if (!last || records.length < PAGE) return false;
+    after = last.sequence;
+  }
+}
+
 const underWay = (entries: readonly ModelEntry[]): ModelEntry | undefined => entries.find(({ stage }) => stage === 'shadow' || stage === 'canary');
+
+const DAY_MS = 86_400_000;
+/** A trial that is in one stage for so long does not move by itself, or nobody looks at it. */
+const STANDS_MS = 7 * DAY_MS;
+/** Whether a trial stands still. While it does, no other model can be brought in. */
+export const standsStill = ({ stage, since }: ModelEntry, now: number): boolean => (stage === 'shadow' || stage === 'canary') && now - Date.parse(since) >= STANDS_MS;
 
 export interface Trial extends Rollout {
   /** Counts what a turn became. Nobody waits for it, and it never throws. */
   noteTurn(tenant: Tenant, turn: { readonly session?: ModelSession; readonly trace: TurnTrace }): void;
   /** Takes a canary back when its samples say so. */
   judge(): Promise<void>;
+  /** Tells of a trial that stands still, once a day. */
+  watch(entries: readonly ModelEntry[]): void;
   /** When everything noted so far is counted and judged. */
   settled(): Promise<void>;
 }
@@ -50,60 +78,34 @@ export interface Trial extends Rollout {
 type Outside = <T>(work: () => Promise<T>) => Promise<T>;
 export const createOutside = (): Outside => bindTenantContext((work: () => Promise<unknown>) => work()) as Outside;
 
-/** The report of a canary that was taken back, put to its entry afterwards. `undefined`: there is none, and that is told. */
-async function reportAfter({ options, inventory, shelf }: LifecycleDeps, id: string, report: ModelReport): Promise<ReportRef | undefined> {
-  let ref: ReportRef | undefined;
-  try {
-    const kept = (ref = await shelf.put(report));
-    await inventory.change(id, ['rolled_back'], (now) => ({ ...now, reports: [...now.reports, kept] }));
-    return kept;
-  } catch (error) {
-    options.onEvent?.({ type: 'failed', route: report.model.route, error });
-    if (ref) await shelf.drop(ref.id).catch(() => undefined);
-    return undefined;
-  }
-}
-
-/** Takes a canary back when its samples say so. */
-async function judge(deps: LifecycleDeps): Promise<void> {
-  const { options, inventory, samples } = deps;
-  const entries = await inventory.read();
-  const entry = entries?.find(({ stage }) => stage === 'canary');
-  if (!entries || !entry?.settings) return;
-  const { all, even } = await samples.read(entry.id);
-  const found = worse({ all, even }, entry.settings.canary);
-  if (found.length === 0) return;
-  const problems = found.map(sayRegression);
-  const reason = `regression in ${found.map(({ measure }) => measure).join(', ')}`;
-  // The way back is first and needs neither a key nor the ledger. What says why comes after it, and that it is missing is told.
-  try {
-    await inventory.change(entry.id, ['canary'], (now) => ({ ...now, stage: 'rolled_back', since: stamp(deps), by: LIFECYCLE, reason }));
-  } catch (error) {
-    // Another node was first, or a person was. One report of it is enough.
-    if (isPlatformError(error) && error.code === ErrorCodes.CONFLICT) return;
-    throw error;
-  }
-  options.onEvent?.({ type: 'rolled_back', route: entry.route });
-  const ref = await reportAfter(deps, entry.id, { ...reportOn(deps, entry, entries), kind: 'canary', passed: false, problems, samples: all, evenly: even, settings: entry.settings });
-  await record(deps, 'models.rolled_back', LIFECYCLE, entry, { from: 'canary', to: 'rolled_back', report: ref?.id ?? null, problems });
+function createWatch(options: ModelLifecycleOptions): Trial['watch'] {
+  let toldAt: { readonly entry: string; readonly at: number } | undefined;
+  return (entries) => {
+    const now = options.clock.now();
+    const trial = underWay(entries);
+    if (!trial || !standsStill(trial, now) || (toldAt?.entry === trial.id && now - toldAt.at < DAY_MS)) return;
+    toldAt = { entry: trial.id, at: now };
+    options.onEvent?.({ type: 'standing', route: trial.route });
+  };
 }
 
 /** Made outside every tenant's flow, and what it keeps is read and written there. */
-export function createTrial(deps: LifecycleDeps): Trial {
+export function createTrial(deps: LifecycleDeps, examined: Examined): Trial {
   const { options, inventory, samples } = deps;
   const { crypto, scope } = options;
   const outside = createOutside();
   const routes = new Map(options.routes.map(({ route, fingerprint }) => [route, fingerprint]));
-  const examined = new Examined(deps);
   const running = new Set<Promise<void>>();
   const later = (work: () => Promise<void>): void => {
     const run = outside(work).catch((error: unknown) => options.onEvent?.({ type: 'failed', error })).finally(() => void running.delete(run));
     running.add(run);
   };
+  const watch = createWatch(options);
   async function read(): Promise<{ readonly entries: readonly ModelEntry[]; readonly packs: ReadonlySet<string> }> {
     const entries = await inventory.read();
     if (!entries) throw conflict('there is no inventory yet');
     const trial = underWay(entries);
+    watch(entries);
     return { entries, packs: trial ? await examined.packs(trial) : new Set() };
   }
   /** Whose sample it is, and how much of the least number it may give. */
@@ -119,6 +121,7 @@ export function createTrial(deps: LifecycleDeps): Trial {
       if (arm === 'shadow') return { serving, shadow: { rollout: entry.id, route, beside, account: scope, daily: entry.settings.shadow.daily } };
       return { serving, sample: { rollout: entry.id, arm, route: arm === 'canary' ? route : beside } };
     },
+    watch,
     judge: () => outside(() => judge(deps)),
     note: ({ rollout, arm, tenant, failed, latencyMs, empty, agreed }: CallNote) => later(async () => {
       const entry = (await inventory.read())?.find(({ id }) => id === rollout);

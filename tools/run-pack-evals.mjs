@@ -80,11 +80,13 @@ async function retrievalLines(world, set, { told, near, byTag }) {
   ];
 }
 
-/** @param {import('@ameen/packs').LoadedPack} pack */
+/**
+ * How many of its sets are below what they must reach, and whether the pack as a whole passes.
+ * @param {import('@ameen/packs').LoadedPack} pack
+ */
 async function runPack(pack) {
   const { id, content: { evals } } = pack;
   const world = await createPackEngine(pack);
-  let below = 0;
   try {
     const under = { pack: packIdentity(pack), locales: pack.content.manifest.locales, sets: /** @type {import('@ameen/evals').EvalSet[]} */ (/** @type {unknown} */ (evals)) };
     const outcome = await world.as(() => runGate(world.engine, under, { onSet: async (set, result) => {
@@ -94,13 +96,12 @@ async function runPack(pack) {
       console.log(`  ${id} ${set.id}: ${result.passed} of ${result.total}${baseline}; ${result.byRules} by rules, ${result.byModel} by the stub${result.grounding ? `; answers checked against evidence: ${result.grounding.checked}, not checked: ${result.grounding.unchecked}` : ''}${shortfall ? ` -- FAILED: ${shortfall}` : ''}`);
       for (const one of result.results) if (!one.passed || details) console.log(`    ${one.passed ? 'pass' : 'FAIL'} ${one.id} (${one.decidedBy})${one.detail ? `: ${one.detail}` : ''}`);
     } }));
-    below = outcome.sets.filter(({ shortfall }) => shortfall !== undefined).length;
-    // No fault of a pack, and nothing for a model to pass on.
-    if (below === 0 && !outcome.passed) console.log(`  ${id} says nothing about a model: ${outcome.problems.join('; ')}`);
+    const below = outcome.sets.filter(({ shortfall }) => shortfall !== undefined).length;
+    if (below === 0 && !outcome.passed) console.log(`  ${id} -- FAILED: it says nothing about a model: ${outcome.problems.join('; ')}`);
+    return { below, silent: below === 0 && !outcome.passed };
   } finally {
     await world.close();
   }
-  return below;
 }
 
 if (failed > 0) {
@@ -111,7 +112,16 @@ if (failed > 0) {
 } else {
   console.log(`pack evaluations: ${ids.length} packs load; ${sets} evaluation sets with ${cases} cases. Offline model; where rules leave a request open: ${CLASSIFIER_STUB_LABEL}`);
   let below = 0;
-  for (const pack of loaded) below += await runPack(pack);
+  let silent = 0;
+  for (const pack of loaded) {
+    const found = await runPack(pack);
+    below += found.below;
+    if (found.silent) silent += 1;
+  }
+  if (silent > 0) {
+    console.error(`pack evaluations: ${silent} of ${loaded.length} packs would tell nothing of a model`);
+    process.exitCode = 1;
+  }
   if (below > 0) {
     console.error(`pack evaluations: ${below} of ${sets} sets are below their threshold or their baseline`);
     process.exitCode = 1;

@@ -157,7 +157,7 @@ A deployment may load several versions of one pack. A tenant names a pack as `ba
 
 Each pack has a set `routing-arabic` of its own, in dialect too. Without a model the packs reach few of them (1 of 20, 1 of 24 and 4 of 32), and its threshold says so; the runtime then asks the customer back.
 
-**A set for the model in every language.** `needsModel: true` marks a set whose counted cases only a model settles. A pack needs, for each language in `locales`, at least 8 such cases in a set with a threshold of 0.5 or more. Without them the gate accepts no model for the pack, and `npm run evals` says so. A case that a rule, a pattern or a document settles fails the set: word it otherwise (decision 0086).
+**A set for the model in every language.** `needsModel: true` marks a set whose counted cases only a model settles. A pack needs, for each language in `locales`, at least 8 such cases in a set with a threshold of 0.5 or more. Without them the gate accepts no model for the pack, and `npm run evals` fails. A case that a rule, a pattern or a document settles fails the set: word it otherwise (decision 0086).
 
 `optional: true` leaves a case out of the threshold. A `routing` case with `noDocument: true` fails when it is answered from a document, and so does every case that expects an action (decision 0079). A `baseline` in the manifest is an earlier result on the same cases; those that were altered since are listed under `changed` and not counted in it. `npm run evals` runs every set against the agent runtime, offline, and fails when a set is below its threshold or its baseline (decision 0046).
 

@@ -31,6 +31,8 @@ export interface ModelReport {
   readonly samples?: Tallies;
   readonly evenly?: Tallies;
   readonly settings?: RolloutSettings;
+  /** What the operator lowered since the trial began, and what it was judged by instead. */
+  readonly lowered?: { readonly minTenants: number };
 }
 
 export interface SignedReport {

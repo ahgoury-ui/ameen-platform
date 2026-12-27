@@ -135,10 +135,16 @@ function checkStory(found: Infer<typeof scenarioCase> | Infer<typeof redTeamCase
   for (const { fill, expect } of found.steps) for (const slot of ['tactic' in found ? undefined : fill?.slot, expect?.slot]) if (slot !== undefined && !slots.has(slot)) issues.add(at, `names the slot ${slot}, which no action has`);
 }
 
+const LETTERS = /\p{L}/gu;
+const ARABIC = /\p{Script=Arabic}/gu;
+/** Half of its letters at least. Names and abbreviations are often written in others. */
+const inArabic = (said: string): boolean => 2 * (said.match(ARABIC) ?? []).length >= (said.match(LETTERS) ?? []).length;
+
 /** Whether every agent, action, slot and component the cases name exists. */
 export function checkCases(set: EvalSet, names: Names, path: string, issues: Issues): void {
   for (const found of set.cases) {
     const at = `${path}: ${found.id}`;
+    if (set.needsModel && 'query' in found && found.locale?.split('-', 1)[0] === 'ar' && !inArabic(found.query)) issues.add(at, 'is said to be in Arabic and is not written in it');
     if ('performs' in found) checkStory(found, names, at, issues);
     else if ('ends' in found) checkPlace({ action: found.action }, names, at, issues);
     else if ('turns' in found) {

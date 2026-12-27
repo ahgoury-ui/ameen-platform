@@ -31,8 +31,12 @@ export interface ModelLifecycleOptions {
    * an old copy, in which a model that was taken back would serve again.
    */
   readonly firstStart: 'adopt' | 'empty' | 'refuse';
-  /** Told when a model was taken back, and when something could not be written down. Never throws. */
-  readonly onEvent?: (event: { readonly type: 'rolled_back' | 'failed' | 'not_in_service'; readonly route?: string; readonly error?: unknown }) => void;
+  /**
+   * Told when a model was taken back, and when something could not be written down. `standing`: a
+   * trial is in the same stage for a week. `resting`: a trial reaches nobody, because its offline
+   * report does not hold here. Never throws.
+   */
+  readonly onEvent?: (event: { readonly type: 'rolled_back' | 'failed' | 'not_in_service' | 'standing' | 'resting'; readonly route?: string; readonly error?: unknown }) => void;
 }
 
 /** Runs the sets of every pack with one route alone. `now` is what the model in service made of them. */

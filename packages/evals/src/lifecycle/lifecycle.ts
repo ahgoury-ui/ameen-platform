@@ -9,11 +9,12 @@ import type { Rollout } from '@ameen/model-gateway';
 import type { PackOutcome } from '../gate.js';
 import { REASON_CHARS, type Examine, type ModelLifecycleOptions, type Step } from './deps.js';
 import { Examined } from './examined.js';
+import { tellLate } from './back.js';
 import { begin } from './begin.js';
 import { conflict, createInventory } from './inventory.js';
 import { createSamples, notReady, shadowProblems } from './measure.js';
 import { createReportShelf, type ReportShelf } from './report.js';
-import { createOutside, createTrial, identityOf, offlineOf, record, reportOn, stamp, type LifecycleDeps, type Trial } from './trial.js';
+import { createOutside, createTrial, identityOf, loweredOf, offlineOf, record, reportOn, stamp, type LifecycleDeps, type Trial } from './trial.js';
 import type { Counted, ModelEntry, ModelIdentity, ModelStage, ReportRef, Tallies } from './types.js';
 import { IN_SERVICE } from './view.js';
 
@@ -23,7 +24,7 @@ export interface ModelLifecycle {
   /** What the gateway asks. */
   readonly rollout: Rollout;
   readonly noteTurn: Trial['noteTurn'];
-  /** Begins the inventory when there is none, as `firstStart` says; and takes a canary back that another process left to it. */
+  /** Begins the inventory when there is none, as `firstStart` says; takes a canary back that another process left to it, and writes into the ledger what one left out. */
   open(): Promise<void>;
   list(): Promise<readonly ModelEntry[]>;
   /** The routes of this node, and whether the model behind each is in service. */
@@ -52,9 +53,9 @@ class Lifecycle {
   readonly #deps: LifecycleDeps;
   readonly #examined: Examined;
 
-  constructor(deps: LifecycleDeps) {
+  constructor(deps: LifecycleDeps, examined: Examined) {
     this.#deps = deps;
-    this.#examined = new Examined(deps);
+    this.#examined = examined;
   }
 
   async list(): Promise<readonly ModelEntry[]> {
@@ -176,7 +177,7 @@ class Lifecycle {
     if (wanting.length > 0) throw conflict(wanting.join('; '));
     const sampled = entry.stage === 'shadow' || entry.stage === 'canary' ? entry.stage : undefined;
     const ref = sampled && (await shelf.put({ ...reportOn(this.#deps, entry, all), kind: sampled, passed: true, problems: [], samples: counted.all, evenly: counted.even, ...(entry.settings ? { settings: entry.settings } : {}) }));
-    await record(this.#deps, 'models.advanced', step.by, entry, { from: entry.stage, to, report: ref?.id ?? report, reason: reasonOf(step) });
+    await record(this.#deps, 'models.advanced', step.by, entry, { from: entry.stage, to, report: ref?.id ?? report, reason: reasonOf(step), ...(sampled ? loweredOf(this.#deps, entry) : {}) });
     const at = options.clock.now();
     const began = to === 'shadow' ? { shadowAt: at, settings: options.settings } : to === 'canary' ? { canaryAt: at } : { promotedAt: at };
     return this.#move(entry, [entry.stage], ref, (now, others) => {
@@ -205,14 +206,19 @@ class Lifecycle {
 export function createModelLifecycle(options: ModelLifecycleOptions): ModelLifecycle {
   const { storage: { documents, kv }, scope, signer, crypto } = options;
   const deps: LifecycleDeps = { options, inventory: createInventory(documents, scope), samples: createSamples(kv, scope), shelf: createReportShelf({ documents, scope, signer, crypto }) };
-  const trial = createTrial(deps);
-  const steps = new Lifecycle(deps);
+  const examined = new Examined(deps);
+  const trial = createTrial(deps, examined);
+  const steps = new Lifecycle(deps, examined);
   const outside = createOutside();
   return Object.freeze({
     rollout: Object.freeze({ view: trial.view, note: trial.note }),
     noteTurn: trial.noteTurn,
     async open() {
-      await outside(() => steps.open());
+      await outside(async () => {
+        await steps.open();
+        await tellLate(deps);
+        trial.watch(await steps.list());
+      });
       await trial.judge();
     },
     list: () => outside(() => steps.list()),

@@ -67,7 +67,7 @@ Set it for one node, for one start, and remove it. If the server says that the l
 }
 ```
 
-These are the defaults, but for `dailyCost`, which has none. A step needs samples of `minTenants` tenants, or of all where there are fewer. A rollout keeps the settings that held when its shadow began. Set `SIGNING_KEY_REF`: with a temporary key the reports cannot be checked after a restart, and the model has to be examined again. Why it is so: decisions 0086 and 0087.
+These are the defaults, but for `dailyCost`, which has none. A step needs samples of `minTenants` tenants, or of all where there are fewer. A rollout keeps the settings that held when its shadow began. Only `minTenants` can be lowered for one under way, by a restart with the lower number; the report says so. A trial that is in one stage for a week logs `models.trial.standing`: lower that number, or take the model back. One whose report does not verify logs `models.trial.resting`. Set `SIGNING_KEY_REF`: with a temporary key the reports cannot be checked after a restart, and the model has to be examined again. Why it is so: decisions 0086 and 0087.
 
 ## What a tenant decides
 

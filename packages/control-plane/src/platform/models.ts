@@ -4,7 +4,7 @@
  * one person; every step towards the customers is decided by two. What a step needs is decided by
  * the lifecycle, when it is asked for and again when it is carried out.
  */
-import type { ModelEntry, NextStage } from '@ameen/evals';
+import { standsStill, type ModelEntry, type NextStage } from '@ameen/evals';
 import { ErrorCodes, PlatformError, isPlatformError, isoTimestamp, platformScope, type JsonObject } from '@ameen/kernel';
 import type { ChangeKind } from '@ameen/policy';
 import { actorOf, type ControlPlaneDeps } from '../deps.js';
@@ -78,7 +78,7 @@ function createExaminations({ modelLife, examine, trust, clock }: Models): (id: 
 }
 
 export function modelRoutes(deps: Models): Omit<Route, 'level' | 'section'>[] {
-  const { modelLife, policy } = deps;
+  const { modelLife, policy, clock } = deps;
   const examination = createExaminations(deps);
   const step = ({ by, input }: Call) => ({ by: actorOf(by), reason: input.text('reason') });
   const manage = { method: 'POST', permission: ['platform.tenants.manage'], writes: true } as const;
@@ -90,12 +90,12 @@ export function modelRoutes(deps: Models): Omit<Route, 'level' | 'section'>[] {
   };
   return [
     {
-      ...see, path: '/platform/models', summary: 'The routes to models of this deployment, and every model that is or was in service or on its way: its stage, its reports, its samples, and what its next stage still wants for.',
+      ...see, path: '/platform/models', summary: 'The routes to models of this deployment, and every model that is or was in service or on its way: its stage, its reports, its samples, what its next stage still wants for, and whether a trial has been in the same stage for a week.',
       async run() {
         const items = [];
         for (const entry of await modelLife.list()) {
           const next = nextOf(entry);
-          items.push({ ...entry, ...(next ? { next, wanting: await modelLife.wanting(entry.id, next) } : {}), ...(entry.stage === 'shadow' || entry.stage === 'canary' ? { samples: await modelLife.tallies(entry.id) } : {}), lastReport: entry.reports.at(-1)?.id ?? null });
+          items.push({ ...entry, ...(next ? { next, wanting: await modelLife.wanting(entry.id, next) } : {}), ...(entry.stage === 'shadow' || entry.stage === 'canary' ? { samples: await modelLife.tallies(entry.id), standsStill: standsStill(entry, clock.now()) } : {}), lastReport: entry.reports.at(-1)?.id ?? null });
         }
         return { routes: await modelLife.routes(), items: items.reverse() };
       },

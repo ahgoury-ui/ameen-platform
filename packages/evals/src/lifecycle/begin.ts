@@ -5,22 +5,13 @@
  */
 import { platformScope } from '@ameen/kernel';
 import { conflict } from './inventory.js';
-import { record, stamp, type LifecycleDeps } from './trial.js';
+import { ledgerTells, record, stamp, type LifecycleDeps } from './trial.js';
 import type { ModelEntry } from './types.js';
 
-const PAGE = 1000;
 const SERVER = { kind: 'system', id: 'server' } as const;
 
 /** Whether the platform's ledger tells of models. Read only where there is no inventory. */
-async function hadModels({ options: { ledger } }: LifecycleDeps): Promise<boolean> {
-  for (let after = 0; ;) {
-    const { records } = await ledger.read(platformScope(), { afterSequence: after, limit: PAGE });
-    if (records.some(({ body }) => String((body as { readonly type?: unknown }).type).startsWith('models.'))) return true;
-    const last = records.at(-1);
-    if (!last || records.length < PAGE) return false;
-    after = last.sequence;
-  }
-}
+const hadModels = (deps: LifecycleDeps): Promise<boolean> => ledgerTells(deps, ({ type }) => String(type).startsWith('models.'));
 
 export async function begin(deps: LifecycleDeps): Promise<void> {
   const { inventory, options } = deps;

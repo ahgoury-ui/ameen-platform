@@ -55,6 +55,8 @@ function lifecycleOf({ clock, log, config }: ModulesInput, { store, trust, signe
     onEvent: ({ type, route, error }) => {
       const about = { ...(route === undefined ? {} : { route }), ...(error === undefined ? {} : errorFields(error)) };
       if (type === 'not_in_service') log('warn', 'models.route.not_in_service', { ...about, hint: 'a route serves once its model was examined and promoted: /platform/models' });
+      else if (type === 'standing') log('warn', 'models.trial.standing', { ...about, hint: 'in the same stage for a week, and no other model can be brought in: see what it still wants for at /platform/models, lower rollout.minTenants where few tenants have traffic, or take it back' });
+      else if (type === 'resting') log('error', 'models.trial.resting', { ...about, hint: 'the trial reaches nobody until its offline report holds again; with a temporary signing key it never will: set SIGNING_KEY_REF, take the model back and examine it again' });
       else log('error', type === 'rolled_back' ? 'models.canary.rolled_back' : 'models.sample.failed', about);
     },
   });

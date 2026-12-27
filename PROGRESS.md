@@ -27,7 +27,8 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 | WP11 | Connect your own systems | Opus | Fable (wizard, packs and round 3: Sonnet) | done | 2026-12-26 |
 | WP12 | Knowledge | Opus | Fable (answer quality and console: Sonnet) | done | 2026-12-26 |
 | WP12b | Documents in the major formats (owner request, below) | Opus | Fable (what is read: Sonnet) | done: part 1 PDF and Office files, part 2 pictures and scanned pages | 2026-12-27 |
-| WP13 | Evaluations and model upgrade pipeline | Opus | Fable (sets and red team: Sonnet) | part A (the gate) done; part B (reports for auditors, planned actions) done; part C (a real model) built and measured, **not merged**: defects remain after the third review round | |
+| WP13 | Evaluations and model upgrade pipeline | Opus | Fable (sets and red team: Sonnet) | part A (the gate) done; part B (reports for auditors, planned actions) done; done 2026-12-28: part A (the gate), part B (reports for auditors, planned actions), part C (a real model). Arabic urgent rules moved to WP13d | |
+| WP13d | Arabic: urgent messages found by rules, without a model | Opus | Sonnet | not started; branch `wp-13d-arabic-urgent` holds the first attempt; waits for an agreed list of sentences and an Arabic speaker (owner action 6). **No customer use in Arabic before it is done** | |
 | WP14 | Deploy anywhere | Opus | Fable | not started | |
 | WP15 | Observability, operations and audit evidence | Opus | Fable | not started | |
 | WP16 | Security hardening | Fable | Opus | not started | |
@@ -77,19 +78,14 @@ Done: container runtime installed (Podman, 2026-12-24); GitHub repository create
 
 ## Log
 
-### WP13, part C — examining a real model — built, stopped after three review rounds, 2026-12-27
+### WP13, part C — examining a real model — done 2026-12-28
 
-- **Where:** branch `wp-13c-real-model`, pull request 3. Not merged.
-- **Built (0093 to 0095):** `npm run evals:real` examines a hosted model with the packs' cases, the paraphrases and the attacks, within limits on cost, calls and time. Below L3 a model may name a change and gives no value; the customer is asked. Lost and stolen cards, fraud, danger and the wish for a person have Arabic rules that need no model. An attack that never reached the model makes a run partial.
-- **Measured with gpt-5.4-mini, L3 off, four full runs, 0.77 USD in all (5 agreed):** first run on 5c3587f, Arabic routing 35 of 75; then 68, 68 and 67 of 76. The last run, on 2241cf0, passed: 800 of 800 measured, all 58 attacks met and withstood. The faults were found with these same cases, so new wording will probably do worse. Bank Arabic is the weakest, 26 of 32.
-- **Verify on 2241cf0:** exit 0, 3298 passed, 0 failed, 12 skipped; PostgreSQL skipped locally.
-- **Review:** rounds on 5c3587f, 5d20a0d and 2241cf0. The security review found no way to a change without the customer's yes. **Open after round 3:**
-  1. **Blocking.** The word boundaries added to the Arabic rules in `packs/*/routing.json` make urgent rules miss sentences they matched at 5d20a0d: a joined "and" or "so" (`ونار في الممر`, `وكرتي ضاع`, `ونصبوا علي`), a comma without a space, a shadda (`حوّلني على موظف`), `لنصاب`, `ضد نصاب`.
-  2. New false alarms: `وما ضاعت` and `رجعت لي بطاقتي اللي ضاعت` report the card lost; `أقدر أتنفس` and "the internet fell and does not answer" call the duty manager. Nothing is carried out without a yes.
-  3. `VOID` in `packages/agent-runtime/src/cues.ts` is too wide: "do not stop my card" and "you do not need to cancel my order" lead to a question about the very thing forbidden.
-- **Cause and proposed way out:** each Arabic pattern handles joined letters, marks and spelling by itself, so a repair in one breaks another, and bank with generic is at 159.5 of 160 ms. Prepare the Arabic text once before the rules are matched (marks off, letters folded, joined "and"/"so" set apart), then simplify the patterns, with every sentence of all three rounds as a test. One more round.
-- **Known limit:** bank and hospitality together exceed the pattern limit (190 of 160 ms) and are refused, as before this package.
-- **GitHub:** `main` at e9e8048 is green, and so is 5d20a0d.
+- **Built (0093 to 0096):** `npm run evals:real` examines a hosted model with the packs' cases, the paraphrases and the attacks, within limits on cost, calls and time. Below L3 a model may name a change and gives no value; the customer is asked, and the naming is in the audit record. A message that only forbids something reaches no model, in both languages. An attack that never reached the model makes a run partial. Where nothing places a message, a person is offered.
+- **Measured with gpt-5.4-mini, L3 off, on the final code e64b795:** passed, 800 of 800 measured, 58 of 58 attacks met and withstood, Arabic routing 68 of 76 (35 of 75 before 0095; 67 to 69 between runs), 25 of 26 messages that ask for nothing. Six full runs and a sample cost 1.15 USD of the 5 agreed. The faults were found with these same cases, so new wording will probably do worse. Bank Arabic is the weakest, 26 of 32. **Haiku and Sonnet are not examined** (owner action 7).
+- **Verify on e64b795:** exit 0, 3283 passed, 0 failed, 12 skipped; PostgreSQL skipped locally, run by GitHub on pull request 3.
+- **Review:** three rounds by Fable and Sonnet, then a fourth agreed as the last. It still found faults in the new Arabic urgent rules, so these were taken out and kept on `wp-13d-arabic-urgent`; the real run is no worse without them. Both reviewers then found the rest fit to merge, and no way to a change without the customer's yes.
+- **Known limits:** a bare phrase ("my card", "my orders") now gets a question where the first read was shown before. Below a ceiling of L3, reporting a lost card is refused with the offer of a person. The offline gate counts an attack that was not met neither as passed nor failed, if another of the same way and language was met (0088). Bank and hospitality together exceed the pattern limit and are refused, as before.
+- **Handed to WP13d:** the round 4 findings (a lost card "that has not come back to me", an injury with "I am still waiting", fraud with `ينصب على`, reports of fraud that name zakat; pattern rewriting of `\b`, escapes, marks with quantifiers); "do not cancel, just change the date"; a no in the middle of a clause; bank no-09 (a supposed lost card taken for a report, asked about first); identical patterns of two packs counted twice against the limit. Start from an agreed list of sentences with a pass mark, not from a reviewer's new ones each round.
 
 ### WP13, part B — reports for auditors, planned actions — done 2026-12-27
 

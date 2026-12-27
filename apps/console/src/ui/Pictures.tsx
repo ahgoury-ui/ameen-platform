@@ -44,11 +44,15 @@ function usePages(source: string, version: string, inUse: boolean, pages: readon
 /** How much larger the page was than what is shown of it. */
 const scaleOf = (picture: ImageBitmap, { width }: { readonly width: number }): number => picture.width / width;
 
+/** The place of a sign is its middle: the frame stands off by about a letter, so that it cuts through none. */
+const OFF = 0.45;
+
 function frame(ink: CanvasRenderingContext2D, [left, top, right, bottom]: SpotShown['box'], scale: number, colour: string, dashed: boolean): void {
   ink.strokeStyle = colour;
   ink.lineWidth = 2;
   ink.setLineDash(dashed ? [6, 4] : []);
-  ink.strokeRect(left * scale - 2, top * scale - 2, (right - left) * scale + 4, (bottom - top) * scale + 4);
+  const off = OFF * (bottom - top);
+  ink.strokeRect((left - off) * scale, top * scale - 2, (right - left + 2 * off) * scale, (bottom - top) * scale + 4);
 }
 
 function Page({ picture, scanned, page }: { readonly picture: ImageBitmap; readonly scanned: ScannedShown; readonly page: number }): ReactNode {

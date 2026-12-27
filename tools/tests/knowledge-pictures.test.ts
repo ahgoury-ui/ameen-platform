@@ -99,8 +99,6 @@ test('a bundle brings what was read from pictures with its certainty, and no pic
   assert.deepEqual(source.scanned, { pages: [1], notRead: [], figures: 1, open: 0 });
   assert.equal(JSON.stringify(bundle).includes(DATA), false);
 });
-  assert.ok(status >= 400 && status < 500, `${status} ${text}`);
-});
 
 test('where pictures are switched on and their files are missing, they are not read and the staff see why', { timeout: 120_000 }, async (t) => {
   const models = mkdtempSync(join(tmpdir(), 'no-models-'));

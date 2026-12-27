@@ -67,7 +67,7 @@ API keys, customers, services and agents are refused. Lists take `limit` (at mos
 | Conversations | `/conversations/search`, `/held-actions`, `/unfinished-actions` |
 | People's data | `/consent`, `/data-requests`, `/retention` |
 | Audit | `/audit` |
-| Knowledge | `/knowledge/sources`, `/knowledge/answers`, `/knowledge/search` (guide [Knowledge](knowledge.md)) |
+| Knowledge | `/knowledge/sources`, `/knowledge/answers`, `/knowledge/search`; for pictures `…/page`, `…/original` and `…/figures` of a source (guide [Knowledge](knowledge.md)) |
 | Configuration as code | `/bundle` |
 | The platform | `/platform/tenants`, `/platform/releases`, `/platform/switches`, `/platform/changes`, `/platform/audit` |
 

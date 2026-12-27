@@ -5,7 +5,7 @@
  */
 import { carryOut, allowedAt, levelFor, type Intent } from '../act.js';
 import { classify, modelAllowed } from '../model.js';
-import { routeWithin } from '../router.js';
+import { actionsFor, routeWithin } from '../router.js';
 import type { Chooser, Part, TurnContext } from '../types.js';
 import { documentsFirst } from './fast.js';
 import { settled, type Strategy } from './strategy.js';
@@ -24,8 +24,7 @@ async function agentByModel(ctx: TurnContext, intent: Intent): Promise<Intent> {
 }
 
 async function actionByModel(ctx: TurnContext, intent: Intent): Promise<Intent | Part> {
-  const pool = intent.route.subAgent?.actions ?? intent.route.agent?.subAgents.flatMap(({ actions }) => actions) ?? [];
-  const reads = pool.flatMap((id) => ctx.view.actions.get(id) ?? []).filter((action) => action.access === 'read' && allowedAt(ctx, action, levelFor('L1', action)));
+  const reads = actionsFor(ctx.view, intent.route).filter((action) => action.access === 'read' && allowedAt(ctx, action, levelFor('L1', action)));
   const id = reads.length > 1 ? await classify(ctx, intent.text, reads.map((action) => ({ id: action.id, description: action.description }))) : undefined;
   const action = reads.find((candidate) => candidate.id === id);
   if (!action) return documentsFirst(ctx, intent);

@@ -12,6 +12,7 @@ import { ErrorCodes, autonomyAllows, type ActionDef, type ModelToolCall, type Mo
 import { allowedAt, carryOut, executeReads, prepare, type Intent } from '../act.js';
 import { routeOfAction } from '../dialogue.js';
 import { callModel, modelAllowed, toolOf } from '../model.js';
+import { actionsFor } from '../router.js';
 import { saidValues } from '../slots.js';
 import type { Part, TurnContext } from '../types.js';
 import { byDefault } from './fast.js';
@@ -22,7 +23,7 @@ import { CHANGES_TASK, PLAN_TASK } from '../instructions.js';
 const open = (intent: Intent): boolean => intent.route.agent !== undefined && intent.route.unsure === 'action' && !intent.route.ask;
 
 function actionsOf(ctx: TurnContext, intent: Intent): readonly ActionDef[] {
-  return (intent.route.agent?.subAgents.flatMap(({ actions }) => actions) ?? []).flatMap((id) => ctx.view.actions.get(id) ?? []);
+  return actionsFor(ctx.view, intent.route.agent ? { agent: intent.route.agent } : {});
 }
 const readsOf = (ctx: TurnContext, intent: Intent): readonly ActionDef[] => actionsOf(ctx, intent).filter((action) => action.access === 'read' && allowedAt(ctx, action, 'L2'));
 /** The changes a model could propose here if it had a pass. None for a message that does not read as a request to change something. */

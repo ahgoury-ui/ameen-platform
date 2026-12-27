@@ -107,6 +107,11 @@ export function readWithin(view: PackView, agent: AgentView, text: Matcher): { r
   return found.top ? { action: found.top, confidence: found.confidence } : undefined;
 }
 
+/** The actions a route leaves to choose from: those of its sub-agent, or else of the whole agent. Each once: several sub-agents may hold the same one, and a model gateway takes no tool twice. */
+export function actionsFor(view: PackView, { agent, subAgent }: Pick<Route, 'agent' | 'subAgent'>): ActionDef[] {
+  return actionsOf(view, [...new Set(subAgent?.actions ?? agent?.subAgents.flatMap(({ actions }) => actions) ?? [])]);
+}
+
 /** The first action of a sub-agent, or of the agent: what the previous platform fell back to. Only ever a read. */
 export function firstRead(view: PackView, route: Route): ActionDef | undefined {
   const pool = route.subAgent ? route.subAgent.actions : (route.agent?.subAgents.flatMap(({ actions }) => actions) ?? []);

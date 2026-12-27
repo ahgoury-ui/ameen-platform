@@ -7,7 +7,7 @@ import { carryOut, basePart, type Intent } from '../act.js';
 import { fromKnowledge } from '../knowledge.js';
 import { say } from '../messages.js';
 import { uiOfChoices } from '../render.js';
-import { firstRead } from '../router.js';
+import { actionsFor, firstRead } from '../router.js';
 import { localized } from '../text.js';
 import { BY_RULES, type Part, type TurnContext } from '../types.js';
 import { settled, type Strategy } from './strategy.js';
@@ -19,8 +19,7 @@ const MAX_CHOICES = 6;
 /** What is said when nothing places a request: the choices of the agent it belongs to, or what the assistant can help with. */
 export function unplaced(ctx: TurnContext, intent: Intent, nothingFound = false): Part {
   const { route } = intent;
-  const pool = route.subAgent?.actions ?? route.agent?.subAgents.flatMap(({ actions }) => actions) ?? [];
-  const choices = pool.flatMap((id) => ctx.view.actions.get(id) ?? []).slice(0, MAX_CHOICES).map((action) => ({ action: action.id, title: localized(action.title, ctx.locale) || action.id }));
+  const choices = actionsFor(ctx.view, route).slice(0, MAX_CHOICES).map((action) => ({ action: action.id, title: localized(action.title, ctx.locale) || action.id }));
   if (choices.length > 1) {
     const ui = uiOfChoices(choices, ctx.locale);
     return basePart(intent, { outcome: 'asked', status: 'needs_input', text: ui.fallbackText, ui: [ui] });

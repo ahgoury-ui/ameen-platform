@@ -51,6 +51,12 @@ test('without the files it reads with, or with others in their place, no picture
   assert.equal(lines.length, 3);
 });
 
+test('an answer that only looks like one about its own files is no record of anything', async (t) => {
+  const { reader, entries, lines } = readerFor(t, does('own fault and more'));
+  await assert.rejects(async () => checkScan(await reader.read(SHOP, page)), reasonIs('reading_failed'));
+  assert.deepEqual([entries, lines.filter((line) => line.includes('models'))], [[], []]);
+});
+
 test('hostile pictures are refused in the process, by name and soon', async (t) => {
   const { read, entries, reader } = readerFor(t, { settings: { memoryMb: 512 } });
   const hostile: readonly (readonly [string, Uint8Array, string])[] = [

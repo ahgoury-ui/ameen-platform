@@ -46,8 +46,8 @@ export interface LineRead {
 }
 
 const ARABIC = /[\p{Script=Arabic}&&[\p{L}\p{M}]]/v;
-/** Digits of Arabic or any other writing. */
-const DIGIT = /\p{Nd}/u;
+/** Whatever stands for a number, in any writing: ½ and Ⅷ as well as 5. */
+export const NUMBER = /\p{N}/u;
 const FOREIGN_DIGIT = /[\p{Nd}--[0-9]]/v;
 /** What a figure may consist of, its currency and unit in Latin letters included. Of marks only a minus and a currency may stand before it. */
 export const FIGURE = /^[-−$€£¥]*[A-Za-z$€£¥]*[-−]?\d[\dA-Za-z.,:/%‰°²³$€£¥+\-–−=()]*$/u;
@@ -76,7 +76,7 @@ function runsOf(signs: readonly Sign[], line: number): readonly Run[] {
   const close = (): void => {
     if (open.length === 0) return;
     const whole = open.map(({ sign }) => sign).join('');
-    const digits = DIGIT.test(whole);
+    const digits = NUMBER.test(whole);
     const text = digits ? whole.replace(BEHIND, '') : whole;
     const own = digits && whole.length === open.length ? open.slice(0, text.length) : open;
     runs.push({ text, whole, certainty: Math.min(...open.map(({ certainty }) => certainty)), from: (own[0] as Sign).x, to: (own.at(-1) as Sign).x, digits, arabic: ARABIC.test(whole), line, y: own.reduce((sum, { y }) => sum + y, 0) / own.length });

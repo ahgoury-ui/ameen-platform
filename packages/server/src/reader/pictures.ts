@@ -3,8 +3,8 @@
  * 0085). One at a time on a node: a page takes a processor for some twenty seconds.
  */
 import { join, resolve } from 'node:path';
-import type { AuditLedgerPort, Clock, TenantScope } from '@ameen/kernel';
-import { MOST_SCAN_BYTES, PICTURE_ENTRY, PICTURE_FILES, PICTURE_MODELS, type PictureLanguage, type PictureReader } from '@ameen/knowledge';
+import { PlatformError, type AuditLedgerPort, type Clock, type TenantScope } from '@ameen/kernel';
+import { MOST_SCAN_BYTES, PICTURE_ENTRY, PICTURE_FILES, PICTURE_MODELS, checkScan, type PictureLanguage, type PictureReader } from '@ameen/knowledge';
 import type { Log } from '../log.js';
 import { createRuns, type ReadingSettings, type Runs } from './index.js';
 import type { Program } from './process.js';
@@ -31,6 +31,16 @@ export type ProcessPictureReader = PictureReader & Omit<Runs, 'run'>;
 /** The reader says so when its own files are not there or not the right ones. That is the operator's to mend, and a tenant's record says why a picture of his was refused. */
 const OWN_FAULTS: readonly unknown[] = ['models_missing', 'models_changed'];
 
+/** Why it is refused, once the answer has been found to be one. What only looks like a refusal is none. */
+function refusalOf(answer: unknown): unknown {
+  try {
+    checkScan(answer);
+  } catch (error) {
+    return error instanceof PlatformError ? error.details?.['reason'] : undefined;
+  }
+  return undefined;
+}
+
 /** Those files alone, not what else the operator may have beside them. */
 const modelFiles = (models: string): string[] => Object.values(PICTURE_MODELS).map(({ name }) => join(models, name));
 
@@ -41,7 +51,7 @@ export function createPictureReader({ languages, models: directory, settings = {
     languages,
     async read(scope: TenantScope, bytes: Uint8Array) {
       const answer = await run(scope, 'picture', { languages, models }, bytes, MOST_SCAN_BYTES);
-      const reason = (answer as { readonly refused?: unknown } | null)?.refused;
+      const reason = refusalOf(answer);
       if (OWN_FAULTS.includes(reason)) {
         log('error', 'knowledge.pictures.models', { reason: reason as string });
         await ledger.append(scope, { type: 'knowledge.pictures.refused', actor: { kind: 'service', id: 'picture-reader' }, subject: 'knowledge:pictures', data: { reason: reason as string }, occurredAt: new Date(clock.now()).toISOString() });

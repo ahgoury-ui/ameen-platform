@@ -125,19 +125,25 @@ export function readPng(bytes: Uint8Array): Picture {
   const [most, wide] = [2 ** Math.min(depth, 8) - 1, depth === 16 ? 2 : 1];
   /** The sample as it stands: of 16 bits, or of fewer. */
   const whole = (row: number, at: number): number => depth === 16 ? rows.readUInt16BE(row + at * 2) : depth === 8 ? (rows[row + at] as number) : ((rows[row + ((at * depth) >> 3)] as number) >> (8 - depth - ((at * depth) & 7))) & most;
+  const samples = clear ? Array.from({ length: channels }, (_, channel) => clear.readUInt16BE(channel * 2)) : [];
+  /** The same as one of 256 shades. */
+  const sample = (row: number, at: number): number => (depth >= 8 ? (rows[row + at * wide] as number) : Math.round((whole(row, at) * 255) / most));
+  // All of these are asked for every dot, so nothing is made in them.
+  const isClear = (row: number, at: number): boolean => {
+    for (let channel = 0; channel < samples.length; channel += 1) if (whole(row, at + channel) !== samples[channel]) return false;
+    return samples.length > 0;
+  };
   for (let y = 0, dot = 0; y < height; y += 1) {
     const row = y * (rowBytes + 1) + 1;
     for (let x = 0; x < width; x += 1, dot += 1) {
       const at = x * channels;
-      const sample = (channel: number): number => (depth >= 8 ? (rows[row + (at + channel) * wide] as number) : Math.round((whole(row, at) * 255) / most));
       if (shades) {
         const shade = shades[whole(row, at)];
         if (shade === undefined) throw refused('malformed');
         grey[dot] = shade;
       } else {
-        const shade = channels >= 3 ? greyOf(sample(0), sample(1), sample(2)) : sample(0);
-        const seeThrough = clear !== undefined && Array.from({ length: channels }, (_, channel) => whole(row, at + channel) === clear.readUInt16BE(channel * 2)).every(Boolean);
-        grey[dot] = seeThrough ? 255 : colour >= 4 ? onWhite(shade, sample(channels - 1)) : shade;
+        const shade = channels >= 3 ? greyOf(sample(row, at), sample(row, at + 1), sample(row, at + 2)) : sample(row, at);
+        grey[dot] = isClear(row, at) ? 255 : colour >= 4 ? onWhite(shade, sample(row, at + channels - 1)) : shade;
       }
     }
   }

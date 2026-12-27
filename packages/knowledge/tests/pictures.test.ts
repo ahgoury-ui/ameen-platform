@@ -1,5 +1,6 @@
 /** What a picture unpacks to, and what is refused before anything is made of its size. */
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { deflateSync } from 'node:zlib';
 import { test } from 'node:test';
 import { marksOf, readJpeg } from '../src/pictures/jpeg.js';
@@ -30,6 +31,31 @@ test('what is see-through is seen on white, so letters nobody sees are not read'
   assert.deepEqual([...readPng(makePng({ width: 1, height: 1, colour: 6, rows: Buffer.from([0, 0, 0, 0, 0]) })).grey], [255]);
   assert.deepEqual([...readPng(small({ before: [chunk('tRNS', Buffer.from([0, 100]))] })).grey], [0, 255, 10, 110]);
   assert.deepEqual([...readPng(makePng({ width: 2, height: 1, depth: 8, colour: 3, rows: Buffer.from([0, 0, 1]), before: [chunk('PLTE', Buffer.alloc(6)), chunk('tRNS', Buffer.from([0]))] })).grey], [255, 0]);
+});
+
+test('one colour may be see-through: only a dot that has all of it, to the last bit', () => {
+  const clear = (...values: readonly number[]): Buffer[] => [chunk('tRNS', Buffer.from(values.flatMap((value) => [value >> 8, value & 255])))];
+  assert.deepEqual([...readPng(makePng({ width: 4, height: 1, colour: 2, rows: Buffer.from([0, 1, 2, 3, 1, 2, 4, 0, 2, 3, 1, 0, 3]), before: clear(1, 2, 3) })).grey], [255, 2, 2, 1]);
+  assert.deepEqual([...readPng(makePng({ width: 2, height: 1, depth: 16, rows: Buffer.from([0, 7, 1, 7, 2]), before: clear(0x0701) })).grey], [255, 7]);
+  assert.deepEqual([...readPng(makePng({ width: 2, height: 1, depth: 16, colour: 2, rows: Buffer.from([0, 0, 1, 0, 2, 0, 3, 0, 1, 0, 2, 9, 3]), before: clear(1, 2, 3) })).grey], [255, 1]);
+});
+
+test('a see-through colour makes no work of another order for every dot', () => {
+  // In a process of its own, as a picture is read: what the tests before did changes how fast the same code is.
+  const code = `const { readPng } = await import(${JSON.stringify(new URL('../src/pictures/png.ts', import.meta.url).href)});
+    const { makePng, chunk } = await import(${JSON.stringify(new URL('make-pictures.ts', import.meta.url).href)});
+    const [width, height] = [2000, 1500];
+    const timeOf = (before) => {
+      const file = makePng({ width, height, depth: 16, colour: 2, rows: Buffer.alloc((width * 6 + 1) * height), before });
+      const began = performance.now();
+      readPng(file);
+      return performance.now() - began;
+    };
+    timeOf([]);
+    console.log(timeOf([chunk('tRNS', Buffer.alloc(6))]) / timeOf([]));`;
+  const { stdout, stderr } = spawnSync(process.execPath, [...process.execArgv.filter((option) => !option.startsWith('--test')), '--input-type=module', '-e', code], { encoding: 'utf8' });
+  assert.ok(Number(stdout) > 0, stderr);
+  assert.ok(Number(stdout) < 8, `${stdout.trim()} times as long`);
 });
 
 test('huge sides and rows that unpack to more than they say are refused before anything is made of them', () => {

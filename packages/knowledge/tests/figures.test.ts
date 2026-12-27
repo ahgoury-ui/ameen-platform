@@ -69,6 +69,11 @@ test('a figure only one of them saw is shown as unread', () => {
   assert.equal(one(seen('9018', 90), seen('موسر')), '#');
 });
 
+test('whatever stands for a number is a figure and never a word', () => {
+  for (const text of ['²', '½', '①', 'Ⅷ', '3½', 'Ⅷth', '٣', '५']) assert.equal(one(seen(text)), '#', text);
+  assert.equal(one(seen('25m²')), '[25m²]');
+});
+
 test('digits of Arabic writing are never taken, and a page that is full of them gives no figure at all', () => {
   assert.equal(one(seen('125'), seen('١٢٥')), '#');
   assert.equal(one(seen('9'), seen('٩')), '#');
@@ -101,7 +106,7 @@ test('what the process answers is not trusted: only figures, words and places th
   assert.equal(checkScan(scan([part, figure])).lines[0]?.parts.length, 2);
   const wrong: readonly unknown[] = [
     scan([{ ...figure, certainty: 79 }]), scan([{ ...figure, figure: false }]), scan([{ ...figure, text: '.63' }]), scan([{ ...figure, text: 'many' }]), scan([{ ...figure, text: '٦٣' }]), scan([{ ...figure, text: '6 3' }]),
-    scan([{ ...part, text: 'Fee5' }]), scan([{ ...part, certainty: 69 }]), scan([{ ...part, text: '' }]), scan([{ ...part, text: 'a\u200bb' }]), scan([{ ...part, text: 'x'.repeat(201) }]), scan([{ ...part, more: 1 }]), scan([{ ...part, to: 1e9 }]),
+    scan([{ ...part, text: 'Fee5' }]), ...['²', '½', '①', 'Ⅷ'].map((text) => scan([{ ...part, text }])), scan([{ ...part, certainty: 69 }]), scan([{ ...part, text: '' }]), scan([{ ...part, text: 'a\u200bb' }]), scan([{ ...part, text: 'x'.repeat(201) }]), scan([{ ...part, more: 1 }]), scan([{ ...part, to: 1e9 }]),
     scan([{ ...part, kind: 'unread' }]), scan([]), scan([part], { width: 0 }), scan([part], { lines: [] }), scan([part], { more: 1 }), scan([part], {}, { box: [0, 0, 101, 40] }), null, 'text', { refused: 'SECRET' },
   ];
   for (const answer of wrong) assert.throws(() => checkScan(answer), (error: { details?: { reason?: string } }) => error.details?.reason === 'reading_failed', JSON.stringify(answer));

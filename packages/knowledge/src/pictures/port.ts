@@ -6,7 +6,7 @@ import type { TenantScope } from '@ameen/kernel';
 import { isRecord, refusedReading } from '../reading/port.js';
 import { isReadReason } from '../reading/refused.js';
 import { isClean } from '../text/clean.js';
-import { FIGURE, FIGURE_CERTAINTY, WORD_CERTAINTY, type Part } from './judge.js';
+import { FIGURE, FIGURE_CERTAINTY, NUMBER, WORD_CERTAINTY, type Part } from './judge.js';
 import { PICTURE_LIMITS } from './picture.js';
 import type { PictureLanguage, Scan, ScannedLine } from './scan.js';
 import { MOST_LINES } from './scan.js';
@@ -55,7 +55,7 @@ function partIn(value: unknown): Part | undefined {
   const { kind, text, certainty, figure, from, to } = value;
   const place = [from, to].every((side) => isWithin(side, -PICTURE_LIMITS.side, 2 * PICTURE_LIMITS.side));
   if (typeof text !== 'string' || text.length > MOST_SIGNS || !isClean(text) || /\s/u.test(text) || !isWithin(certainty, 0, 100) || typeof figure !== 'boolean' || !place) return undefined;
-  const sound = kind === 'unread' ? text === '' : kind === 'figure' ? figure && certainty >= FIGURE_CERTAINTY && FIGURE.test(text) : kind === 'word' && !figure && text !== '' && certainty >= WORD_CERTAINTY && !/\p{Nd}/u.test(text);
+  const sound = kind === 'unread' ? text === '' : kind === 'figure' ? figure && certainty >= FIGURE_CERTAINTY && FIGURE.test(text) : kind === 'word' && !figure && text !== '' && certainty >= WORD_CERTAINTY && !NUMBER.test(text);
   return sound ? { kind: kind as Part['kind'], text, certainty, figure, from: from as number, to: to as number } : undefined;
 }
 
@@ -67,7 +67,7 @@ function lineIn(value: unknown, width: number, height: number): ScannedLine | un
   return sound.includes(undefined) ? undefined : { box: box as unknown as ScannedLine['box'], rightToLeft, parts: sound as Part[] };
 }
 
-/** Takes nothing on trust. A word with a digit in it is never a word: it would be told without a person having confirmed it. */
+/** Takes nothing on trust. A word with a number in it is never a word: it would be told without a person having confirmed it. */
 export function checkScan(value: unknown): Scan {
   if (isRecord(value) && Object.keys(value).length === 1 && isReadReason(value['refused'])) throw refusedReading(value['refused']);
   if (!isRecord(value) || !hasOnly(value, ['width', 'height', 'lines'])) throw refusedReading('reading_failed');

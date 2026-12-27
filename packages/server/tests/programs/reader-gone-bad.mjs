@@ -48,6 +48,7 @@ const DOES = {
   'no passages': () => say({ ...passages(), passages: [] }),
   'an unknown refusal': () => say({ refused: 'SECRET' }),
   'a refusal with words': () => say({ refused: 'locked', detail: 'SECRET' }),
+  'own fault and more': () => say({ refused: 'models_missing', detail: 'SECRET' }),
   'a refusal': () => say({ refused: 'locked' }),
   slow: () => setTimeout(() => say(passages()), 400),
   rights: () => {

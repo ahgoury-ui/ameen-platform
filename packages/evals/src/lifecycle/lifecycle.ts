@@ -4,7 +4,7 @@
  * about exactly this model, these packs and this engine. Who may take a step is decided by whoever
  * calls; what a step needs is decided here, at the moment it is taken.
  */
-import { ErrorCodes, PlatformError } from '@ameen/kernel';
+import { ErrorCodes, PlatformError, type ProposalGatePort } from '@ameen/kernel';
 import type { Rollout } from '@ameen/model-gateway';
 import type { PackOutcome } from '../gate.js';
 import { REASON_CHARS, type Examine, type ModelLifecycleOptions, type Step } from './deps.js';
@@ -13,6 +13,7 @@ import { tellLate } from './back.js';
 import { begin } from './begin.js';
 import { conflict, createInventory } from './inventory.js';
 import { createSamples, notReady, shadowProblems } from './measure.js';
+import { createProposalGate } from './pass.js';
 import { createReportShelf, type ReportShelf } from './report.js';
 import { createOutside, createTrial, identityOf, loweredOf, offlineOf, record, reportOn, stamp, type LifecycleDeps, type Trial } from './trial.js';
 import type { Counted, ModelEntry, ModelIdentity, ModelStage, ReportRef, Tallies } from './types.js';
@@ -24,6 +25,8 @@ export interface ModelLifecycle {
   /** What the gateway asks. */
   readonly rollout: Rollout;
   readonly noteTurn: Trial['noteTurn'];
+  /** What the runtime asks before a model may propose a change. */
+  readonly proposals: ProposalGatePort;
   /** Begins the inventory when there is none, as `firstStart` says; takes a canary back that another process left to it, and writes into the ledger what one left out. */
   open(): Promise<void>;
   list(): Promise<readonly ModelEntry[]>;
@@ -213,6 +216,7 @@ export function createModelLifecycle(options: ModelLifecycleOptions): ModelLifec
   return Object.freeze({
     rollout: Object.freeze({ view: trial.view, note: trial.note }),
     noteTurn: trial.noteTurn,
+    proposals: createProposalGate(deps, examined),
     async open() {
       await outside(async () => {
         await steps.open();

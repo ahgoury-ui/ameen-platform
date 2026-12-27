@@ -48,7 +48,7 @@ export function nodeOn(store: StoreAdapter, { clock, signer, config = configOf()
   const identityOf = (id: string) => ({ route: id, provider: 'p', model: config.routes.find((route) => route.id === id)?.model ?? '', fingerprint: fingerprintOf(config, id, cryptoRegistry) ?? '' });
   const life = createModelLifecycle({
     storage, scope: reservedScope(platformScope()), ledger: trust.ledger, signer, crypto: cryptoRegistry, clock, ids: createIdGenerator({ clock }), routes: config.routes.map(({ id }) => identityOf(id)),
-    settings: config.rollout, engine: 'sha-256:engine', packs: [PACK], packsOf: () => [PACK], tenants: async () => [tenant], firstStart: 'adopt', onEvent: ({ type, route }) => void events.push(route === undefined ? type : `${type} ${route}`), ...over,
+    settings: config.rollout, engine: 'sha-256:engine', packs: [PACK], packsOf: () => [PACK], signedAction: async () => undefined, tenants: async () => [tenant], firstStart: 'adopt', onEvent: ({ type, route }) => void events.push(route === undefined ? type : `${type} ${route}`), ...over,
   });
   const identity = createIdentity({ storage, platform, ledger: trust.ledger, clock, crypto: cryptoRegistry });
   const gateway = createModelGateway({ config, storage, ledger: trust.ledger, identity, secrets: { resolve: async () => new SecretValue('k') }, fetcher, clock, rollout: life.rollout });

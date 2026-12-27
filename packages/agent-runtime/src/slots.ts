@@ -10,7 +10,7 @@ import { canonicalNumber } from './grounding/numbers.js';
 import { sayings } from './messages.js';
 import type { ToolView } from './pack-view.js';
 import type { Matcher } from './patterns.js';
-import { accountIdSpans, fold, foldDigits } from './text.js';
+import { accountIdSpans, fold, foldDigits, wordsOf } from './text.js';
 import type { SlotValue } from './types.js';
 import { dateFrom, dateTimeFrom, type When } from './when.js';
 
@@ -157,6 +157,29 @@ export function fromHints(action: ActionDef, tool: ToolView | undefined, text: M
     }
   }
   return found;
+}
+
+/** Whether a text holds another, word for word. */
+const standsIn = (text: string, written: string): boolean => wordsOf(written).length > 0 && ` ${wordsOf(text).join(' ')} `.includes(` ${wordsOf(written).join(' ')} `);
+/** A figure without what only groups it, and without the zeros behind its point. */
+const plainFigure = (written: string): string => foldDigits(written).replace(/[,٬\s]/gu, '').replace('٫', '.').replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
+const figuresIn = (text: string): string[] => (foldDigits(text).match(/\d[\d.,٬٫]*/gu) ?? []).map(plainFigure);
+
+/**
+ * The values a model gave for a change, as far as the customer's message holds them. A text, a
+ * number or an amount has to stand there as it is; a date, a choice or a yes has to be one. What is
+ * left out is asked of the customer, and what the packs' own hints find goes before it.
+ */
+export function saidValues(action: ActionDef, given: JsonObject, text: string, when: When): Record<string, SlotValue> {
+  return Object.fromEntries(askable(action).flatMap((slot): [string, SlotValue][] => {
+    const value = Object.hasOwn(given, slot.name) ? given[slot.name] : undefined;
+    if (typeof value !== 'string' && typeof value !== 'number' && typeof value !== 'boolean') return [];
+    const written = String(value);
+    if (slot.type === 'string' && !standsIn(text, written)) return [];
+    if (['number', 'integer', 'amount'].includes(slot.type) && !figuresIn(text).includes(plainFigure(written))) return [];
+    const fitted = valueFor(slot, written, when);
+    return fitted === undefined ? [] : [[slot.name, fitted]];
+  }));
 }
 
 /** The arguments of a request: the filled slots the action declares, and nothing else. Identity is left to the gateway. */

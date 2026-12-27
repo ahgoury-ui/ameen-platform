@@ -7,7 +7,7 @@ import { ErrorCodes, publicMessageFor, type ActionDef } from '@ameen/kernel';
 import { basePart, cardFor, carryOutProposal, executeReads, executeWrite, partOf, prepare, withoutFilling, type Intent } from './act.js';
 import { intentsOf } from './decompose.js';
 import { continueFilling, routeOfAction, saidOf, type Said } from './dialogue.js';
-import { answering, customerInPerson, type Answered } from './gate.js';
+import { answering, customerInPerson, passOf, type Answered } from './gate.js';
 import { approvedFor } from './knowledge.js';
 import { say, sayings } from './messages.js';
 import { openTexts } from './patterns.js';
@@ -89,20 +89,20 @@ async function answerPending(ctx: TurnContext, accepted: boolean): Promise<Part>
   }
   if (accepted && !customerInPerson(ctx)) return notTheCustomer(ctx);
   const intent: Intent = { text: '', route: routeOfAction(ctx, action), slots: {} };
-  const waiting = { token: pending.token, ...(pending.key === undefined ? {} : { key: pending.key }), action, level: pending.level };
+  const waiting = { token: pending.token, ...(pending.key === undefined ? {} : { key: pending.key }), action, level: pending.level, ...passOf(pending) };
   const answer = (await ctx.journal.step('action.confirm', answering(ctx, waiting, accepted))) as unknown as Answered;
-  // Held back by the mode or a ceiling: the question stays open, for when that has passed.
-  if (answer.status !== 'held') ctx.dialogue = rest;
+  // Held back by the mode or a ceiling: the question stays open, for when that has passed. A model that lost its pass is no such case.
+  if (answer.status !== 'held' || answer.reason === 'model') ctx.dialogue = rest;
   return partOf(ctx, { intent, action, args: {}, level: pending.level, agentId: ctx.view.home(action.id)?.agent.id ?? 'agent' }, answer);
 }
 
 /** A yes to a write the runtime showed: the write as it was shown, checked as things stand now. */
 async function carryProposal(ctx: TurnContext, proposal: Proposal, action: ActionDef): Promise<Part> {
   const route = routeOfAction(ctx, action, proposal.decidedBy, proposal.ruleId);
-  if (proposal.text === undefined) return carryOutProposal(ctx, { text: '', route, slots: {} }, proposal.args, proposal.level);
+  if (proposal.text === undefined) return carryOutProposal(ctx, { text: '', route, slots: {}, ...passOf(proposal) }, proposal.args, proposal.level);
   // Only the action was shown. Its values are looked for in the message it came from, and asked for; a change with values is shown once more with them.
   const matcher = await ctx.texts?.part(proposal.text);
-  return carry(ctx, { text: proposal.text, ...(matcher ? { matcher } : {}), route, slots: {}, assent: true });
+  return carry(ctx, { text: proposal.text, ...(matcher ? { matcher } : {}), route, slots: {}, assent: true, ...passOf(proposal) });
 }
 
 /** The answer to a write the runtime showed and has not sent. */

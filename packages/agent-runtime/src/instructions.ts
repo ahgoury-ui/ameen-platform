@@ -12,6 +12,8 @@ export const RULES = [
 
 export const CLASSIFY_TASK = 'Task: say which one of these the customer message is about, or "none".';
 export const PLAN_TASK = 'Task: choose the tools whose results answer the customer message. Call only tools that are needed. If none fits, call none.';
+/** Told when changes are among the tools as well. The names of those follow it. */
+export const CHANGES_TASK = `${PLAN_TASK}\nThe tools named below change something. Call one of them only when the customer asks for exactly that change now, and never more than one. Give it only values that stand in the message, and leave out the others: the customer is asked for them, and shown the change before it is made.`;
 export const WORDING_TASK = 'Task: tell the customer what the tool results say, in a few plain sentences. Call no tool.';
 export const STRICTER = `${WORDING_TASK}\nYour last answer stated something the results do not hold. Repeat values exactly as they are written in the results, and state nothing else.`;
 export const PASSAGE_TASK = [
@@ -20,4 +22,4 @@ export const PASSAGE_TASK = [
   'If none of them answers the question, give 0.',
 ].join('\n');
 
-export const ENGINE_INSTRUCTIONS: readonly string[] = Object.freeze([...RULES, CLASSIFY_TASK, PLAN_TASK, STRICTER, PASSAGE_TASK]);
+export const ENGINE_INSTRUCTIONS: readonly string[] = Object.freeze([...RULES, CLASSIFY_TASK, PLAN_TASK, CHANGES_TASK, STRICTER, PASSAGE_TASK]);

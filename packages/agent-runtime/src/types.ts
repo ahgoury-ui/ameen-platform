@@ -1,7 +1,7 @@
 /** What the runtime is given, and the shapes its parts share. */
 import type {
   ActionGatewayPort, AuditLedgerPort, AutonomyLevel, Citation, Clock, ConfirmationRequest, ConsentPort, CryptoRegistry, IdGenerator, JsonObject, JsonPrimitive, JsonValue,
-  KnowledgePort, Locale, ModelPort, ModelSession, PackRegistryPort, PublicError, StoragePort, TelemetryPort, Tenant, TenantScope, TurnRequest, TurnRouteTrace, TurnStatus, TurnTrace, UiPayload,
+  KnowledgePort, Locale, ModelPort, ModelSession, PackRegistryPort, ProposalGatePort, PublicError, StoragePort, TelemetryPort, Tenant, TenantScope, TurnRequest, TurnRouteTrace, TurnStatus, TurnTrace, UiPayload,
 } from '@ameen/kernel';
 import type { Evidence } from './grounding/evidence.js';
 import type { FixedTexts } from './grounding/fixed.js';
@@ -81,6 +81,8 @@ export interface RuntimeOptions {
   readonly customerName?: (scope: TenantScope, request: TurnRequest) => Promise<string | undefined>;
   /** `model`: a model words the answers and the wording is checked against the results. `template`: answers are built from results. */
   readonly wording?: 'model' | 'template';
+  /** For which models a change may be proposed by the model itself. Without it no model proposes one. */
+  readonly proposals?: ProposalGatePort;
   /** Purposes a customer must have consented to before an action that is not public runs for them. */
   readonly requiredConsent?: readonly string[];
   /** Told of every turn that ended the ordinary way, once, after its answer is kept. Nobody waits for it, and what it throws is dropped. For watching a new model. */
@@ -111,6 +113,8 @@ export interface Filling {
   readonly chosen?: { readonly slot: string; readonly options: readonly string[] };
   readonly decidedBy: TurnRouteTrace['decidedBy'];
   readonly ruleId?: string;
+  /** The pass under which a model proposed it. It has to hold until the change is sent. */
+  readonly pass?: string;
 }
 
 /** A write that waits for the customer's yes or no. */
@@ -122,6 +126,8 @@ export interface Pending {
   readonly expiresAt: string;
   /** The level the write was asked at. */
   readonly level: AutonomyLevel;
+  /** As in `Filling`. */
+  readonly pass?: string;
 }
 
 /**
@@ -134,6 +140,8 @@ export interface Proposal {
   readonly level: AutonomyLevel;
   readonly decidedBy: TurnRouteTrace['decidedBy'];
   readonly ruleId?: string;
+  /** As in `Filling`. */
+  readonly pass?: string;
   /** The customer's message, when only the action was shown and its values are still to be found in it or asked for. */
   readonly text?: string;
 }

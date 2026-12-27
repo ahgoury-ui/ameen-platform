@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ActionDef, JsonObject, ModelRequest, ProposalGatePort } from '@ameen/kernel';
+import { ownMoney } from '../src/money.js';
 import { saidValues } from '../src/slots.js';
 import { audits, harness, pressOn, type HarnessOptions } from './harness.js';
 
@@ -185,6 +186,16 @@ test('what a message says of a choice, a figure, a day or a moment is read from 
   assert.deepEqual(told('we are 4.', { guests: 4 }), { guests: 4 });
 });
 
+test('a figure of a model stands with the currency of the action beside it, and with no other', () => {
+  const action = { slots: [{ name: 'sum', type: 'amount', required: true, description: '' }] } as unknown as ActionDef;
+  const own = ownMoney({ code: 'AED', words: ['dirhams', 'درهم'], others: ['درهم مغربي'] });
+  const told = (text: string, sum: string | number) => saidValues(action, { sum }, text, { now: 0 }, own)['sum'];
+  for (const text of ['transfer 500 AED to Ali', 'transfer AED 500 to Ali', 'transfer 500 dirhams to Ali', 'حوّل ٥٠٠ درهم إلى علي']) for (const sum of ['500', 500, '500 AED']) assert.equal(told(text, sum), '500', text);
+  assert.equal(told('transfer 1,500.50 AED to Ali', '1500.50'), '1500.5');
+  for (const text of ['transfer 500 USD to Ali', 'transfer $500 to Ali', 'حوّل ٥٠٠ دولار إلى علي', 'حوّل ٥٠٠ درهم مغربي إلى علي', 'transfer 1,500 AED to Ali', 'transfer 5 500 AED to Ali', 'transfer 500k AED to Ali', 'transfer money to Ali']) assert.equal(told(text, '500'), undefined, text);
+  assert.equal(told('transfer 500 USD to Ali', '500 USD'), undefined);
+});
+
 test('several requests in one message: a message is taken apart only where rules place every piece, so a model proposes one change for all of it', async () => {
   const h = world(gate(), { model: calling(NOTE, CANCEL) });
   const asked = await h.tell('about my parcel, leave it at the door. something about my parcel ab-1001, get rid of it');
@@ -208,12 +219,36 @@ test('a correction of a change that was shown is a new message: the model needs 
   assert.equal(h.executed.get('orders.note'), undefined);
 });
 
-test('a question that was kept without who chose it is not carried out', async () => {
-  const h = world(gate());
-  const { response } = await h.tell(SAYS);
+/** What is stored, as the version before wrote it: without who chose the action. */
+function asBefore(h: ReturnType<typeof harness>): void {
   const kv = h.storage.kv as { get: (...args: any[]) => Promise<any> };
   const get = kv.get.bind(kv);
   kv.get = async (...args) => JSON.parse(JSON.stringify((await get(...args)) ?? null, (name, value) => (name === 'chosenBy' ? undefined : value))) ?? undefined;
-  const answer = await h.tell(pressOn(response, 'confirm'));
-  assert.deepEqual([answer.response.status, h.executed.size], ['refused', 0]);
+}
+
+test('a question that was kept without who chose it is not carried out: refused in words and on record, and closed, whatever it asked for', async () => {
+  const cases: readonly (readonly [string, string, string])[] = [
+    // The gateway's confirmation, a change that was shown, one shown without its values, and a value that was asked for.
+    ['confirmation', SAYS, 'yes'], ['proposal', 'order note: leave it at the door', 'yes'], ['proposal without values', 'the parcel was late, cancel my order ab-1001', 'yes'], ['slot', 'cancel my order', 'ab-1001'], ['slot of a change that is shown first', 'add an order note', 'leave it at the door'],
+  ];
+  const changed = (h: ReturnType<typeof harness>) => (h.executed.get('orders.cancel') ?? 0) + (h.executed.get('orders.note') ?? 0);
+  for (const [kind, said, reply] of cases) {
+    const h = world(gate());
+    let asked = (await h.tell(said)).response.status;
+    assert.equal(asked, kind.startsWith('slot') ? 'needs_input' : 'needs_confirmation', kind);
+    asBefore(h);
+    const { response } = await h.tell(reply);
+    assert.deepEqual([response.status, refusedFor(h, 'model'), changed(h)], ['refused', 1, 0], `${kind}: ${response.text}`);
+    assert.match(response.text, /not available here/, kind);
+    asked = (await h.tell(reply)).response.status;
+    assert.notEqual(asked, 'refused', `${kind}: the question is closed`);
+    assert.equal(changed(h), 0, kind);
+  }
+});
+
+test('a read that waited for a value goes on without who chose it: it changes nothing', async () => {
+  const h = world(gate());
+  assert.equal((await h.tell('where is my order')).response.status, 'needs_input');
+  asBefore(h);
+  assert.equal((await h.tell('ab-1001')).response.status, 'answered');
 });

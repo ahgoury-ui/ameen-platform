@@ -1,7 +1,7 @@
 /** From the content of a pack to what the rest of the platform takes: the kernel's contracts, and named sections. */
 import { deepFreeze, type ActionBinding, type ActionDef, type JsonObject, type JsonValue } from './kernel.js';
 import type { PackContent } from './content.js';
-import type { ActionDoc, DisclosureDoc, FixtureDoc } from './format.js';
+import { ADDED_PREFIX, type ActionDoc, type DisclosureDoc, type FixtureDoc } from './format.js';
 import { hookRef } from './hooks.js';
 
 /** The sections a registry offers, and what each holds. Lists keep the order of the tenant's packs; every item says which `pack` it is from. */
@@ -55,7 +55,9 @@ export function serve(content: PackContent, shipped: PackContent, overlayDigest:
   const marked = overlayDigest === undefined ? manifest.version : `${manifest.version}+${overlayDigest.slice('sha-256:'.length, 'sha-256:'.length + 12)}`;
   const versionOf = (action: ActionDoc): string => (own.get(action.id) === action || JSON.stringify(own.get(action.id)) === JSON.stringify(action) ? manifest.version : marked);
   const from = <T extends object>(items: readonly T[]): readonly JsonObject[] => items.map((item) => ({ pack: manifest.id, ...item }) as unknown as JsonObject);
-  const tools = content.actions.map(({ id, routing, ui, personalFields = [], plainFields = [], slotHints = {} }) => ({ actionId: id, personalFields, plainFields, slotHints, ...(ui ? { ui } : {}), ...(routing ? { routing } : {}) }));
+  // What a tenant added runs on its own system, and the pack cannot say what that one counts in.
+  const counted = (id: string) => (manifest.currency && !id.startsWith(ADDED_PREFIX) ? { currency: manifest.currency } : {});
+  const tools = content.actions.map(({ id, routing, ui, personalFields = [], plainFields = [], slotHints = {} }) => ({ actionId: id, personalFields, plainFields, slotHints, ...counted(id), ...(ui ? { ui } : {}), ...(routing ? { routing } : {}) }));
   return deepFreeze({
     actions: new Map(content.actions.map((action) => [action.id, deepFreeze(defOf(action, versionOf(action)))])),
     bindings: new Map(content.actions.flatMap((action) => {

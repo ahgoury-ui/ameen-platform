@@ -48,6 +48,7 @@ const TEXTS = {
   earlier: { en: 'About your earlier message:', ar: 'بخصوص رسالتك السابقة:' },
   early: { en: 'Your answer arrived before the question was shown. Nothing was changed.', ar: 'وصل ردك قبل عرض السؤال. لم يتغير شيء.' },
   stillOpen: { en: 'Still waiting for your answer: {title}.', ar: 'ما زال هذا الطلب بانتظار ردك: {title}.' },
+  needCurrency: { en: 'The amount has to be in {currency}.', ar: 'يجب أن يكون المبلغ بعملة {currency}.' },
   badValue: { en: 'That does not fit what is needed.', ar: 'هذه القيمة لا تناسب المطلوب.' },
   askValue: { en: 'What is the value for: {title}?', ar: 'ما القيمة المطلوبة لـ: {title}؟' },
   more: { en: 'and {count} more', ar: 'و{count} أخرى' },

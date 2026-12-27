@@ -4,7 +4,7 @@
  * choice or a correction. Or as no answer at all, when it is plainly another request or a question.
  */
 import type { ActionDef, JsonValue, SlotDef } from '@ameen/kernel';
-import { withoutFilling, type Intent } from './act.js';
+import { withoutFilling, wrongMoney, type Intent } from './act.js';
 import { asksSomething } from './cues.js';
 import { say, sayings } from './messages.js';
 import type { Said } from './question.js';
@@ -43,13 +43,14 @@ export function saidOf(ctx: TurnContext): Said {
 
 /** A written answer for a slot: one of the choices that were offered for it, or a value of its type, or what the pack's hints for the slot find. */
 function fits(ctx: TurnContext, action: ActionDef, slot: SlotDef, filling: Filling, written: string, hinted: boolean): SlotValue | undefined {
+  const own = ctx.view.tools.get(action.id)?.currency;
   const options = filling.asked === slot.name ? (filling.options ?? []) : [];
   const chosen = options.length > 0 ? choiceFor(options, written) : undefined;
-  if (chosen !== undefined) return slot.type === 'string' ? chosen : valueFor(slot, chosen, ctx.when);
+  if (chosen !== undefined) return slot.type === 'string' ? chosen : valueFor(slot, chosen, ctx.when, own);
   const byHint = hinted && ctx.texts ? fromHints(action, ctx.view.tools.get(action.id), ctx.texts.whole, {}, ctx.when, [slot.name])[slot.name] : undefined;
   // Where choices were offered for a text, any other text is not taken for a value.
   if (options.length > 0 && slot.type === 'string') return byHint;
-  return valueFor(slot, written, ctx.when) ?? byHint;
+  return valueFor(slot, written, ctx.when, own) ?? byHint;
 }
 
 /**
@@ -81,11 +82,13 @@ function corrected(ctx: TurnContext, action: ActionDef, filling: Filling, text: 
   const found = ctx.texts ? fromHints(action, ctx.view.tools.get(action.id), ctx.texts.whole, {}, ctx.when) : {};
   if (Object.keys(found).length > 0) return found;
   const last = askable(action).find(({ name }) => name === filling.last);
-  const value = last ? valueFor(last, text.trim().replace(CORRECTION_WORDS, ''), ctx.when) : undefined;
+  const value = last ? valueFor(last, text.trim().replace(CORRECTION_WORDS, ''), ctx.when, ctx.view.tools.get(action.id)?.currency) : undefined;
   return last && value !== undefined ? { [last.name]: value } : {};
 }
 
-function badValue(ctx: TurnContext, slot: SlotDef | undefined, text: string): string {
+function badValue(ctx: TurnContext, action: ActionDef, slot: SlotDef | undefined, text: string): string {
+  const money = wrongMoney(ctx, action, slot, text);
+  if (money !== undefined) return money;
   return slot?.type === 'datetime' && lacksTime(text, ctx.when) ? say('needTime', ctx.locale) : slot?.type === 'date' || slot?.type === 'datetime' ? say('needDate', ctx.locale) : say('badValue', ctx.locale);
 }
 
@@ -104,7 +107,7 @@ export function continueFilling(ctx: TurnContext, said: Said): Continued {
   if (said.press?.slot !== undefined) {
     const slot = slotsOfAction.find(({ name }) => name === said.press?.slot);
     const value = slot && said.press.value !== undefined && typeof said.press.value !== 'object' ? fits(ctx, action, slot, filling, String(said.press.value), true) : undefined;
-    if (!slot || value === undefined) return { intent: intent(slots), bad: badValue(ctx, slot, String(said.press.value ?? '')) };
+    if (!slot || value === undefined) return { intent: intent(slots), bad: badValue(ctx, action, slot, String(said.press.value ?? '')) };
     slots[slot.name] = value;
     last = slot.name;
     if (filling.options && filling.asked === slot.name) chosen = { slot: slot.name, options: filling.options };
@@ -121,7 +124,7 @@ export function continueFilling(ctx: TurnContext, said: Said): Continued {
     if (isSomethingElse(ctx, filling, action, said.text, value, free)) return { dropped: true };
     // A bare yes or no is the answer to a question that is not open here, never a text somebody wants written down.
     if (free && (sayings.yes(text) || sayings.no(text))) return { intent: intent(slots), bad: say('badValue', ctx.locale) };
-    if (!asked || value === undefined) return { intent: intent(slots), bad: badValue(ctx, asked, said.text) };
+    if (!asked || value === undefined) return { intent: intent(slots), bad: badValue(ctx, action, asked, said.text) };
     slots[asked.name] = value;
     last = asked.name;
     if (filling.options) chosen = { slot: asked.name, options: filling.options };

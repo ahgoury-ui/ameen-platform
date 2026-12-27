@@ -5,7 +5,7 @@
  */
 import {
   ErrorCodes, autonomyRank, mayInvoke, publicMessageFor,
-  type ActionDef, type AutonomyLevel, type ErrorCode, type JsonObject, type JsonValue, type PublicError, type UiPayload,
+  type ActionDef, type AutonomyLevel, type ErrorCode, type JsonObject, type JsonValue, type PublicError, type SlotDef, type UiPayload,
 } from '@ameen/kernel';
 import { alwaysAsked, answering, requesting, type Answered, type Outgoing, type Waiting } from './gate.js';
 import { instructionTextIn } from './guards.js';
@@ -14,7 +14,7 @@ import type { Matcher } from './patterns.js';
 import { answerActions, answered, ask as openQuestion } from './question.js';
 import { questionFor, textOfResult, uiOfQuestion, uiOfResult } from './render.js';
 import type { Route } from './router.js';
-import { argumentsOf, askable, firstMissing, fromHints, valuesAt } from './slots.js';
+import { argumentsOf, askable, firstMissing, fromHints, inOtherMoney, valuesAt } from './slots.js';
 import { humanise, localized } from './text.js';
 import { BY_RULES, type Chooser, type OpenQuestion, type Part, type SlotValue, type TurnContext } from './types.js';
 
@@ -229,6 +229,15 @@ async function optionsFor(ctx: TurnContext, intent: Intent, action: ActionDef, s
   return valuesAt(answer.result, source.path);
 }
 
+/** What to say of an amount that was given in another currency than the action counts in: it is not silently passed over. */
+export function wrongMoney(ctx: TurnContext, action: ActionDef, slot: SlotDef | undefined, text: string): string | undefined {
+  const own = ctx.view.tools.get(action.id)?.currency;
+  if (!own || slot?.type !== 'amount' || !inOtherMoney(text, own)) return undefined;
+  // The code comes from a signed pack, and is said as it stands.
+  ctx.fixed.add(own.code);
+  return say('needCurrency', ctx.locale, { currency: own.code });
+}
+
 /** Asks for the first value that is missing, and keeps the request open in the dialogue. */
 async function ask(ctx: TurnContext, intent: Intent, action: ActionDef, slots: Readonly<Record<string, SlotValue>>, level: AutonomyLevel, bad?: string): Promise<Part> {
   const slot = firstMissing(action, slots);
@@ -245,7 +254,8 @@ async function ask(ctx: TurnContext, intent: Intent, action: ActionDef, slots: R
   const question = questionFor(slot, ctx.locale);
   // The pack's own question: a fixed text of a signed pack, said as it stands.
   ctx.fixed.add(question);
-  const text = `${bad === undefined ? '' : `${bad} `}${question}`;
+  const first = bad ?? wrongMoney(ctx, action, slot, intent.text);
+  const text = `${first === undefined ? '' : `${first} `}${question}`;
   return basePart(intent, { outcome: 'asked', status: 'needs_input', text, ui: [ui], askedSlot: slot.name, level });
 }
 
@@ -258,8 +268,14 @@ export async function prepare(ctx: TurnContext, intent: Intent, floor: AutonomyL
   const action = intent.route.action;
   const home = action ? ctx.view.home(action.id) : undefined;
   if (!action || !home) throw new Error('prepare: the request has no action');
+  // A question that was kept before it was written down who chose the action. It does not come back, so it is closed.
+  const chooser = intent.chosenBy as Chooser | undefined;
+  if (chooser === undefined && action.access === 'write') {
+    if (ctx.dialogue.filling?.action === action.id) ctx.dialogue = withoutFilling(ctx);
+    return { part: await refuse(ctx, intent, action, 'model', ErrorCodes.FORBIDDEN, levelFor(floor, action)) };
+  }
   // A change a model proposed is a planned action, whatever the lowest level of its action is.
-  const level = levelFor(intent.chosenBy.by === 'model' && action.access === 'write' ? higher(floor, 'L3') : floor, action);
+  const level = levelFor(chooser?.by === 'model' && action.access === 'write' ? higher(floor, 'L3') : floor, action);
   if (!allowedAt(ctx, action, level)) return { part: await refuse(ctx, intent, action, 'ceiling', ErrorCodes.FORBIDDEN, level) };
   if (!(await consented(ctx, action))) return { part: await refuse(ctx, intent, action, 'consent', ErrorCodes.CONSENT_MISSING, level) };
   ctx.level = higher(ctx.level, level);

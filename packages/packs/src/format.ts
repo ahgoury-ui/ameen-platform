@@ -26,6 +26,8 @@ const slotName = text(64, SLOT, 'a slot name of letters, digits and underscores'
 const field = text(64, /^[\p{L}\p{N}_-]{1,64}$/u, 'the name of a field');
 const word = text(32, /^\p{Ll}{2,32}$/u, 'one word in small letters');
 const phrase = text(64, /^[\p{L}\p{M}\p{N}][\p{L}\p{M}\p{N} '-]*$/u, 'a word or a few words');
+/** A code, a sign or a word for a currency, or two words. */
+const moneyWord = text(64, /^[\p{L}\p{Sc}][\p{L}\p{M}\p{Sc}. ]*$/u, 'a code, a sign or a word for a currency');
 /** Groups of words and phrases that ask for the same thing in a tenant's documents. */
 export const synonyms = list(list(phrase, 2, 16), 1, 200);
 const locale = text(35, LOCALE, 'a language tag');
@@ -152,6 +154,11 @@ export const manifestFile = object(
   {
     demoTenants: list(id, 0, 16), components: list(object({ id: name, version: integer(1, 1000) }), 0, 100), knowledgeLanes: list(id, 0, 32), synonyms,
     dataClasses: list(object({ id: name, description: sentence }), 0, 32),
+    /**
+     * What every amount of the pack's actions is counted in: its code, and the words and signs customers write for it. `others`:
+     * another currency whose name holds one of these words. An amount with any other currency beside it is asked for again.
+     */
+    currency: object({ code: text(3, /^[A-Z]{3}$/, 'a currency code of three letters'), words: list(moneyWord, 1, 64) }, { others: list(moneyWord, 1, 64) }),
     /** Fields that never leave in full: demonstration data that holds one must have a mask over it. */
     maskedFields: list(field, 0, 64),
     /**

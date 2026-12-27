@@ -6,7 +6,7 @@ A pack is what an industry adds to the engine: agents, actions, routing, rules, 
 
 | File | Holds |
 |---|---|
-| `pack.json` | Format (2), id, version, names, locales, autonomy ceiling, disclosures, retention in days, rulebook, declared components, data classes, fields that must be masked, evaluation sets |
+| `pack.json` | Format (2), id, version, names, locales, autonomy ceiling, disclosures, retention in days, rulebook, declared components, data classes, fields that must be masked, the currency of its amounts, evaluation sets |
 | `agents/<id>.json` | One agent: ceiling, routing patterns, sub-agents and the actions each offers |
 | `actions/<name>.json` | Actions: the kernel's `ActionDef` without its version, and the parts below |
 | `fixtures/<name>.json` | Demonstration answers by action; `cases` give another answer for given arguments |
@@ -35,6 +35,8 @@ Every object of the format is closed: an unknown key or file is refused. The exa
 **Whose data it is.** An action whose `dataClassification` is not `public` needs a slot with `"bind": "customer.id"`. The gateway fills it; nobody else can.
 
 **Masks.** Give every card number, account number and the like a mask in `resultMasking`. Name such fields in the pack's `maskedFields`: a pack whose demonstration data shows one without a mask does not load, and neither does one with a mask that matches nothing.
+
+**What amounts are counted in.** `currency` in `pack.json` gives the code and every word and sign customers write for it, in each language of the pack: `{ "code": "AED", "words": ["dirhams", "درهم"], "others": ["Moroccan dirhams"] }`. It holds for every slot of the type `amount`. An amount with one of the words beside it is taken; one with another currency, or with a name under `others`, is asked for again, and the reply names the code. Without `currency` only a bare figure is taken as an answer ([0092](../decisions/0092-the-currency-of-an-amount.md)).
 
 ### Connecting a tenant's own system
 

@@ -43,7 +43,7 @@ const offered = (ctx: TurnContext): Promise<boolean> => ctx.journal.step('model.
 async function proposed(ctx: TurnContext, intent: Intent, action: ActionDef, call: ModelToolCall, modelRef: string | undefined): Promise<Intent | undefined> {
   const pass = await ctx.journal.step('model.pass', async () => (modelRef === undefined ? null : ((await ctx.options.proposals?.passOf(ctx.scope, ctx.tenant, modelRef, action).catch(() => undefined)) ?? null)));
   if (pass === null) return undefined;
-  return { text: intent.text, ...(intent.matcher ? { matcher: intent.matcher } : {}), route: routeOfAction(ctx, action, 'model'), slots: saidValues(action, call.arguments, intent.text, ctx.when), chosenBy: { by: 'model', pass } };
+  return { text: intent.text, ...(intent.matcher ? { matcher: intent.matcher } : {}), route: routeOfAction(ctx, action, 'model'), slots: saidValues(action, call.arguments, intent.text, ctx.when, ctx.view.tools.get(action.id)?.currency), chosenBy: { by: 'model', pass } };
 }
 
 /** What a model may choose from. `changes` is empty where it has no pass to propose one. */

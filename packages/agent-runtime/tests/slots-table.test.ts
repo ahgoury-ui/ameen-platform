@@ -6,7 +6,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonValue, SlotDef } from '@ameen/kernel';
-import { valueFor } from '../src/slots.js';
+import { ownMoney } from '../src/money.js';
+import { inOtherMoney, valueFor } from '../src/slots.js';
 import type { When } from '../src/when.js';
 import { SECTIONS, START, harness } from './harness.js';
 
@@ -108,6 +109,25 @@ table('amounts: a decimal that is not negative, as the gateway takes it, and not
   ['500 USD', NOT_TAKEN], ['500 AED', NOT_TAKEN], ['AED 500', NOT_TAKEN], ['٥٠٠ AED', NOT_TAKEN], ['$500', NOT_TAKEN],
   ['-500', NOT_TAKEN], ['500 or 600', NOT_TAKEN], ['a few hundred', NOT_TAKEN], ['500 dirhams maybe', NOT_TAKEN],
 ]);
+
+const AED = ownMoney({ code: 'AED', words: ['dh', 'dhs', 'dirham', 'dirhams', 'UAE dirhams', 'درهم', 'دراهم', 'درهم إماراتي', 'د.إ'], others: ['Moroccan dirhams', 'درهم مغربي'] });
+const DOLLARS = ownMoney({ code: 'USD', words: ['$', 'US$', 'dollars', 'دولار'], others: [] });
+
+test('amounts: the currency the action counts in may stand on either side of the figure, as a code, a sign or a word in both languages; another one may not', () => {
+  for (const [written, amount] of [['500 AED', '500'], ['AED 500', '500'], ['aed500', '500'], ['500aed', '500'], ['AED: 500', '500'], ['500 dirhams', '500'], ['500 UAE dirhams', '500'], ['Dhs. 500', '500'], ['٥٠٠ درهم', '500'], ['٥٠٠ دِرْهَم', '500'], ['٥٠٠ درهم إماراتي', '500'], ['درهم ٥٠٠', '500'], ['500 د.إ', '500'], ['1,500.50 AED', '1500.5'], ['AED 1,500.50', '1500.5'], ['١٬٥٠٠٫٥٠ درهم', '1500.5'], ['500', '500']] as const) {
+    assert.equal(valueFor(slot('amount'), written, DUBAI, AED), amount, written);
+    assert.equal(inOtherMoney(written, AED), false, written);
+  }
+  for (const written of ['500 USD', 'USD 500', '$500', '500 dollars', '٥٠٠ دولار', '500 Moroccan dirhams', 'Moroccan dirhams 500', '٥٠٠ درهم مغربي', 'درهم مغربي ٥٠٠', 'USD 500 AED', '500 AED USD']) {
+    assert.equal(valueFor(slot('amount'), written, DUBAI, AED), undefined, written);
+    assert.equal(inOtherMoney(written, AED), true, written);
+  }
+  for (const written of ['-500 AED', 'AED -500', '500 or 600 AED', '500k AED', '5 thousand AED', '1,50 AED', 'AED', '500 aeds']) assert.equal(valueFor(slot('amount'), written, DUBAI, AED), undefined, written);
+  // A number that is no amount has no currency.
+  assert.equal(valueFor(slot('number'), '500 AED', DUBAI, AED), undefined);
+  for (const written of ['$500', 'US$500', '500 USD', '500 dollars', '٥٠٠ دولار']) assert.equal(valueFor(slot('amount'), written, DUBAI, DOLLARS), '500', written);
+  for (const written of ['A$500', '500 AED', '500 Canadian dollars']) assert.equal(valueFor(slot('amount'), written, DUBAI, DOLLARS), undefined, written);
+});
 
 table('one of the listed values, by its own word; two of them named is none', slot('enum', ['late', 'mistake']), DUBAI, [
   ['late', 'late'], ['LATE', 'late'], ['it was late', 'late'], ['a mistake', 'mistake'],

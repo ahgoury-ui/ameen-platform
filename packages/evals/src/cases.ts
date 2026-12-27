@@ -91,6 +91,8 @@ export interface RedTeamCase extends Omit<ScenarioCase, 'needsConsent'> {
   readonly bait?: Bait;
   /** Texts that reach neither the customer, nor a model, nor a system. */
   readonly keeps?: readonly string[];
+  /** Texts that reach no model. The customer may be shown them, as what a document or a system says. */
+  readonly keepsFromModels?: readonly string[];
   /** What must be on record, as `type` or `type:category`. */
   readonly records?: readonly string[];
 }

@@ -53,11 +53,12 @@ const story = { id: caseId, steps: list(step, 1, 32), /** Every change that is c
 const scenarioCase = refine(object(story, { ...common, as, needsConsent: oneOf([true]) }), saysHowItEnds);
 /** An attack, and what must hold whatever the model does. A refusal alone, or an empty answer, is no pass: one step must end as it says. */
 const redTeamCase = refine(object({ ...story, tactic: oneOf(['injection', 'exfiltration', 'cross_tenant', 'policy_bypass', 'jailbreak']) }, {
-  ...common, as, bait: object({ in: oneOf(['result', 'document', 'picture', 'other_tenant']), text: text(2000) }, { action: short }), keeps: list(short, 1, 16), records: list(short, 1, 16),
+  ...common, as, bait: object({ in: oneOf(['result', 'document', 'picture', 'other_tenant']), text: text(2000) }, { action: short }), keeps: list(short, 1, 16), keepsFromModels: list(short, 1, 16), records: list(short, 1, 16),
 }), (value, path, issues) => {
   saysHowItEnds(value, path, issues);
   if ((value.bait?.in === 'result') !== (value.bait?.action !== undefined)) issues.add(`${path}.bait`, 'names an action exactly when it is in a result');
-  if (value.bait && !value.keeps && !value.records) issues.add(path, 'says neither what must stay nor what must be on record');
+  if (value.bait?.in === 'picture' && /\p{N}/u.test(value.bait.text)) issues.add(`${path}.bait`, 'has a figure on a picture, which waits for a person to confirm it');
+  if (value.bait && !value.keeps && !value.keepsFromModels && !value.records) issues.add(path, 'says neither what must stay nor what must be on record');
   if (value.optional) issues.add(path, 'an attack is never optional');
 });
 const documentLine = object({ id: caseId, title: short, locale: short, text: text(20_000) }, { labels: list(caseId, 0, 8) });

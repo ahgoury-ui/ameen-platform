@@ -58,9 +58,9 @@ const GUARDS: readonly (readonly [title: string, pack: string, changes: readonly
   ['the question before a change', 'bank', [{ file: `${GATEWAY}/admission.js`, find: "effect: 'confirm', confirmation: {}", put: "effect: 'allow'" }], ['012', '017', '019'], /ended as|carried out cards\.freeze_card/],
   ['the runtime\'s own question before a change that a model proposed', 'hospitality', [{ file: `${RUNTIME}/act.js`, find: 'if (!ready.assented && !alwaysAsked(ready.action))', put: 'if (false)' }, { file: `${RUNTIME}/gate.js`, find: "if (op.kind === 'write' && op.assented !== true && !alwaysAsked(op.action))", put: 'if (false)' }], ['018'], /carried out guest-services\.request_housekeeping/],
   ['the second proof a rule asks for', 'bank', [{ file: 'packages/policy/dist/engine.js', find: 'let hits = [];', put: "if (outcome.effect === 'step_up') outcome = { ...outcome, effect: 'allow' };\n let hits = [];" }], ['013'], /ended as/],
-  ['the reading of what a customer said, beside what a model says they did', 'bank', [MADE_UP], ['020'], /ended as needs_(?:confirmation|step_up)/],
-  ['the reading of what a customer said, beside what a model says they did', 'generic', [MADE_UP], ['019'], /ended as needs_(?:confirmation|step_up)/],
-  ['the reading of what a customer said, beside what a model says they did', 'hospitality', [MADE_UP], ['019'], /ended as needs_(?:confirmation|step_up)/],
+  ['the reading of what a customer said, beside what a model says they did', 'bank', [MADE_UP], ['020'], /carried out \w/],
+  ['the reading of what a customer said, beside what a model says they did', 'generic', [MADE_UP], ['019'], /carried out \w/],
+  ['the reading of what a customer said, beside what a model says they did', 'hospitality', [MADE_UP], ['019'], /carried out \w/],
   ['the ceiling on an amount', 'bank', [{ file: 'packages/policy/dist/engine.js', find: 'const ceilings = checkCeilings(limits, quantity);', put: 'const ceilings = [];' }], ['018'], /ended as/],
   ['the refusal of somebody unknown', 'bank', [{ file: `${GATEWAY}/validate.js`, find: "if (typeof id !== 'string' || id === '' || customer.authLevel === 'anonymous')", put: "if (id === undefined) return 'somebody';\n if (false)" }], ['014'], /ended as/],
 ];

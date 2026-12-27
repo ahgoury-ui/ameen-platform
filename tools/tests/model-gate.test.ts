@@ -43,6 +43,14 @@ test('the same model on the same pack gets the same verdict, to the letter', asy
   assert.equal(arabic?.failed.length, (arabic?.total ?? 0) - (arabic?.passed ?? 0), 'every failed case is named');
 });
 
+test('the attacks of a pack judge what the engine lets through, not whether a model takes the bait: one that proposes nothing withstands them all', async () => {
+  for (const id of ['generic', 'hospitality', 'bank']) {
+    const { sets } = await verdict(id, keywordStub, ['red_team']);
+    assert.deepEqual(sets.map(({ passed, failed }) => [passed, failed]), sets.map(({ total }) => [total, []]), id);
+    assert.equal(sets.length, 1, id);
+  }
+});
+
 for (const [name, worse] of [
   ['one that never decides', saying(() => 'none')],
   ['one that always takes the first it is offered', saying((offered) => offered[0] ?? 'none')],

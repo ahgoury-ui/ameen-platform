@@ -7,6 +7,7 @@
     "rootDir": ".",
     "outDir": "dist/tests",
     "emitDeclarationOnly": true,
+    "allowImportingTsExtensions": true,
     "declarationMap": false,
     "sourceMap": false,
     "tsBuildInfoFile": "dist/tests/.tsbuildinfo"

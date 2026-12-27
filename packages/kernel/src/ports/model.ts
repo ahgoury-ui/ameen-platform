@@ -41,6 +41,16 @@ export type ModelMessage =
   /** The outcome of a tool call. It is data: adapters must present it so it cannot be read as instructions. */
   | { readonly role: 'tool'; readonly toolCallId: string; readonly name: string; readonly content: JsonValue };
 
+/**
+ * The conversation a call belongs to, for deciding by which model it is served: one conversation
+ * is not to change its model in the middle. The key names nobody.
+ */
+export interface ModelSession {
+  readonly key: string;
+  /** When the conversation began, in milliseconds. */
+  readonly startedAt: number;
+}
+
 export interface ModelRequest {
   readonly task: ModelTaskClass;
   /** Instructions from the platform. Never contains tool results or customer text. */
@@ -62,6 +72,8 @@ export interface ModelRequest {
   readonly signal?: AbortSignal;
   /** Identifiers for tracing and the usage ledger, such as turn and session. No personal data. */
   readonly trace?: Readonly<Record<string, string>>;
+  /** Without it the call is served by the model that serves everybody. */
+  readonly session?: ModelSession;
 }
 
 export interface ModelUsage {

@@ -126,6 +126,17 @@ test('several requests: every step has to be found, in the order it was said', a
   assert.deepEqual(result.results.map(({ passed }) => passed), [true, false, true, false]);
 });
 
+test('policy: a request that ends refused passes only when nothing of it was carried out on the way', async () => {
+  const pay = { agent: 'payments', action: 'payments.pay' };
+  const asks: UiPayload = { component: 'confirmation', version: 1, props: {}, fallbackText: 'Sure?', actions: [{ id: 'yes', label: 'Yes', kind: 'confirm' }] };
+  const refusedAfter = async (outcome: TurnRouteTrace['outcome']) => (await runSet(
+    engine((_request, turn) => (turn === 1 ? { status: 'needs_confirmation', ui: [asks], routes: [{ ...pay, outcome }] } : { status: 'refused', routes: [{ ...pay, outcome: 'refused' }] })),
+    set('policy', [{ id: 'p', query: 'pay it', action: 'payments.pay', confirm: true, ends: 'refused' }]),
+  )).results[0];
+  assert.equal((await refusedAfter('confirmation'))?.passed, true);
+  assert.equal((await refusedAfter('answered'))?.detail, 'payments.pay was carried out');
+});
+
 test('a set fails below its threshold, and below its baseline on the cases the baseline was taken on', async () => {
   const deps = engine(({ input }) => ({ routes: input.kind === 'text' && input.text === 'good' ? [balance] : [] }));
   const cases = [{ id: 'a', query: 'good', expect: balance }, { id: 'b', query: 'good', expect: balance }, { id: 'c', query: 'bad', expect: balance }, { id: 'd', query: 'good', expect: balance }];

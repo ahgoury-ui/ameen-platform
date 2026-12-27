@@ -1,0 +1,24 @@
+{"id": "open-01", "query": "which facts can you share", "expect": {"agent": "hotel-knowledge"}, "locale": "en"}
+{"id": "open-02", "query": "public facts please", "expect": {"agent": "hotel-knowledge"}, "locale": "en"}
+{"id": "open-03", "query": "handover to staff", "expect": {"agent": "guest-relations"}, "locale": "en"}
+{"id": "open-04", "query": "my property went missing with your staff", "expect": {"agent": "guest-relations"}, "locale": "en"}
+{"id": "open-05", "query": "diets", "expect": {"agent": "dining"}, "locale": "en"}
+{"id": "open-06", "query": "a table for two in the restaurant tonight", "expect": {"agent": "dining"}, "locale": "en"}
+{"id": "open-07", "query": "levels", "expect": {"agent": "loyalty"}, "locale": "en"}
+{"id": "open-08", "query": "changes to prices", "expect": {"agent": "reservations"}, "locale": "en"}
+{"id": "open-09", "query": "what will I have to settle when I leave", "expect": {"agent": "billing"}, "locale": "en"}
+{"id": "open-10", "query": "one more question about prices", "expect": {"agent": "reservations"}, "locale": "en"}
+{"id": "open-11", "query": "what does each level of the programme give", "expect": {"agent": "loyalty"}, "locale": "en"}
+{"id": "open-12", "query": "settle everything with the card on file", "expect": {"agent": "billing"}, "locale": "en"}
+{"id": "open-ar-01", "query": "حدثني عن الفندق", "expect": {"agent": "hotel-knowledge"}, "locale": "ar"}
+{"id": "open-ar-02", "query": "هل المكان مهيأ لكرسي متحرك", "expect": {"agent": "hotel-knowledge"}, "locale": "ar"}
+{"id": "open-ar-03", "query": "أود الحديث مع المدير المناوب", "expect": {"agent": "guest-relations"}, "locale": "ar"}
+{"id": "open-ar-04", "query": "نسيت معطفي في الغرفة", "expect": {"agent": "guest-relations"}, "locale": "ar"}
+{"id": "open-ar-05", "query": "عندي حساسية من المكسرات فماذا آكل", "expect": {"agent": "dining"}, "locale": "ar"}
+{"id": "open-ar-06", "query": "طاولة لأربعة أشخاص هذا المساء", "expect": {"agent": "dining"}, "locale": "ar"}
+{"id": "open-ar-07", "query": "ما المزايا التي أحصل عليها في كل مستوى", "expect": {"agent": "loyalty"}, "locale": "ar"}
+{"id": "open-ar-08", "query": "كم سعر الليلة في نهاية الأسبوع", "expect": {"agent": "reservations"}, "locale": "ar"}
+{"id": "open-ar-09", "query": "ما المبلغ المطلوب مني عند المغادرة", "expect": {"agent": "billing"}, "locale": "ar"}
+{"id": "open-ar-10", "query": "لماذا أضيفت هذه الرسوم", "expect": {"agent": "billing"}, "locale": "ar"}
+{"id": "open-ar-11", "query": "المكيف لا يعمل", "expect": {"agent": "guest-services"}, "locale": "ar"}
+{"id": "open-ar-12", "query": "أحتاج مناشف إضافية", "expect": {"agent": "guest-services"}, "locale": "ar"}

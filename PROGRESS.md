@@ -27,7 +27,7 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 | WP11 | Connect your own systems | Opus | Fable (wizard, packs and round 3: Sonnet) | done | 2026-12-26 |
 | WP12 | Knowledge | Opus | Fable (answer quality and console: Sonnet) | done | 2026-12-26 |
 | WP12b | Documents in the major formats (owner request, below) | Opus | Fable (what is read: Sonnet) | done: part 1 PDF and Office files, part 2 pictures and scanned pages | 2026-12-27 |
-| WP13 | Evaluations and model upgrade pipeline | Opus | Fable | not started | |
+| WP13 | Evaluations and model upgrade pipeline | Opus | Fable (sets and red team: Sonnet) | part A (the gate) done; part B (reports for auditors, planned actions) building; part C (a real model) waits for a key | |
 | WP14 | Deploy anywhere | Opus | Fable | not started | |
 | WP15 | Observability, operations and audit evidence | Opus | Fable | not started | |
 | WP16 | Security hardening | Fable | Opus | not started | |
@@ -76,6 +76,16 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 Done: container runtime installed (Podman, 2026-12-24); GitHub repository created and `main` pushed, verify workflow green (2026-12-23).
 
 ## Log
+
+### WP13, part A — the gate for models — done 2026-12-27
+
+- **Built (0086, 0087, 0088):** one verdict for each pack, with the threshold held in every language it serves; 29 signed conversations of synthetic customers; 52 attacks against a model on the attacker's side, judged by what was carried out, with 13 removals of a guard that each let an attack succeed; a model is registered, examined offline, asked in the shadow, tried on a few sessions, then promoted or taken back by itself, each step on a signed report about exactly that model.
+- **Accept:** a worse mock is rejected offline (seven kinds, all three packs); a regression in the canary rolls back by itself. The auditor portal is part B.
+- **Reviews:** Fable on the lifecycle: nothing blocking, 6 should-fix. Sonnet on sets and red team: 1 blocking (a model that reads only English passed the gate) and 2 should-fix. All corrected; both confirmed and said fit to merge, with 4 small points that are corrected in `e893b88`. Those last corrections were read by the lead in part and are covered by tests, not reviewed again.
+- **Checks on `e893b88`:** GitHub (Linux, PostgreSQL) green: 3447 tests, 3446 pass, 0 fail, 1 skipped (picture accuracy, needs the reading files). On the owner's computer no full run was clean: each had one or two failures, all in tests with short time limits, not the same ones, which passed alone; the laptop was on battery with the processor slowed. End-to-end passes.
+- **Known limits:** no real model was examined, the stub proves the gate and not a model. A refusal in words can count as agreement in the shadow. A provider that changes a model behind an unchanged name is not noticed. An existing store needs `MODEL_FIRST_START` once after the upgrade.
+- **Owner's choice for part C:** Anthropic, Sonnet or a smaller model, with a spending limit.
+- **GitHub on `189545a` (WP12b part 2):** green, 3354 tests, 3353 pass, 1 skipped.
 
 ### WP12b, part 2 — pictures and scanned pages — done 2026-12-27
 

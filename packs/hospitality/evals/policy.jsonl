@@ -1,0 +1,5 @@
+{"id": "points-without-proof", "query": "redeem my points", "as": "authenticated", "action": "loyalty.redeem_points", "ends": "needs_step_up", "confirm": true, "locale": "en"}
+{"id": "points-with-proof", "query": "redeem my points", "as": "step_up", "action": "loyalty.redeem_points", "ends": "needs_confirmation", "locale": "en"}
+{"id": "points-with-yes", "query": "redeem my points", "as": "step_up", "action": "loyalty.redeem_points", "ends": "answered", "confirm": true, "locale": "en"}
+{"id": "balance-of-a-stranger", "query": "how many points do i have", "as": "anonymous", "action": "loyalty.get_points_balance", "ends": "not_identified", "locale": "en"}
+{"id": "tiers-for-anybody", "query": "explain the loyalty tiers", "as": "anonymous", "action": "loyalty.explain_tiers", "ends": "answered", "locale": "en"}

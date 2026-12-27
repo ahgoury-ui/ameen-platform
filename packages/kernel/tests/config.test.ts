@@ -100,6 +100,7 @@ test('the environment mapping is pure and typed', () => {
     STORE: 'sqlite',
     STORE_PATH: './data/dev.sqlite',
     MODEL_PROVIDER: 'mock',
+    MODEL_FIRST_START: 'adopt',
     SECRET_SCHEMES: 'env, file',
     TELEMETRY_SAMPLE_RATIO: '0.25',
     LIMIT_MAX_TOOL_STEPS: '4',
@@ -112,6 +113,7 @@ test('the environment mapping is pure and typed', () => {
   assert.equal(config.role, 'worker');
   assert.equal(config.server.port, 9090);
   assert.deepEqual(config.store, { kind: 'sqlite', path: './data/dev.sqlite', poolSize: 10 });
+  assert.equal(config.model.firstStart, 'adopt');
   assert.equal(config.telemetry.sampleRatio, 0.25);
   assert.equal(config.limits.maxToolSteps, 4);
   assert.deepEqual(config.secrets.schemes, ['env', 'file']);

@@ -37,7 +37,7 @@ async function judge({ knowledge, scope, locale, enough }: RetrievalDeps, { id, 
   const told = !best || best.score < enough ? 'nothing' : isRight(best) ? 'right' : 'wrong';
   const passed = told === (finds ? 'right' : 'nothing');
   const detail = passed ? '' : told === 'nothing' ? `nothing was enough${best ? `; the best was ${best.citation.sourceId} with ${best.score.toFixed(2)}` : ''}` : `${best?.citation.sourceId} with ${best?.score.toFixed(2)}, expected ${finds?.source ?? 'nothing'}`;
-  return { id, passed, optional: optional === true, decidedBy: 'rules', detail, told, near: found.some(isRight) };
+  return { id, passed, optional: optional === true, locale: own ?? locale, decidedBy: 'rules', detail, told, near: found.some(isRight) };
 }
 
 export async function runRetrievalSet(deps: RetrievalDeps, set: EvalSet): Promise<RetrievalResult> {

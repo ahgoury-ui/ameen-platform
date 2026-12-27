@@ -33,6 +33,7 @@ import { createBackends, type GatewaySecrets } from './backends.js';
 import { createBudgetBook, type Spent } from './budget.js';
 import { createResponseCache, type ResponseCache } from './cache.js';
 import { startRun, type AttemptDeps, type GatewayHealth, type HealthCounters, type Job, type Served } from './call/attempts.js';
+import { Beside, type FinishedCall } from './call/beside.js';
 import { ChatWork } from './call/chat.js';
 import { checkEmbedding, checkRequest } from './call/check.js';
 import { Deadline } from './call/deadline.js';
@@ -44,6 +45,7 @@ import type { Backend } from './providers/backend.js';
 import type { MockScript } from './providers/mock.js';
 import { ROUTED_TASKS, type GatewayConfig, type RouteConfig, type RoutedTask } from './routing/config.js';
 import { nothingLeft, planRoutes, type Needs, type Plan, type Rejection } from './routing/plan.js';
+import type { Rollout, RolloutView } from './routing/rollout.js';
 import { createSettings, type ModelSettings, type TenantModelSettings } from './routing/settings.js';
 import { createUsageLedger, type UsageLedger } from './usage.js';
 
@@ -63,6 +65,8 @@ export interface GatewayOptions {
   /** Called between the parts of a large call, so that others get their turn. */
   readonly giveWay?: GiveWay;
   readonly random?: () => number;
+  /** Which routes are in service while models change. Without it every route of the configuration is. */
+  readonly rollout?: Rollout;
   /** Decides what the mock answers, for tests and demonstrations. */
   readonly mock?: MockScript;
 }
@@ -74,12 +78,15 @@ export interface ModelGateway {
   /** What the tenant has spent today and this month, running calls included. */
   spent(scope: TenantScope): Promise<Spent>;
   health(): GatewayHealth;
+  /** When nothing runs any more beside the calls that were served. */
+  settled(): Promise<void>;
 }
 
 interface Admitted {
   readonly tenant: Tenant;
   readonly settings: TenantModelSettings;
   readonly plan: Plan;
+  readonly view?: RolloutView;
 }
 
 interface Parts extends AttemptDeps {
@@ -90,6 +97,8 @@ interface Parts extends AttemptDeps {
   readonly ledger: GatewayOptions['ledger'];
   readonly outside: Outside;
   readonly giveWay: GiveWay;
+  readonly rollout?: Rollout;
+  readonly beside: Beside;
 }
 
 const NEEDS_NOTHING: Needs = Object.freeze({ tools: false, forcedTools: false, schema: false, stops: 0, outputWithTools: false });
@@ -129,23 +138,28 @@ class Gateway implements ModelPort {
     return known;
   }
 
-  async #admit(scope: TenantScope, task: RoutedTask, needs: Needs): Promise<Admitted> {
+  async #admit(scope: TenantScope, task: RoutedTask, needs: Needs, session: ModelRequest['session']): Promise<Admitted> {
     const tenant = currentTenant();
     if (tenant.status === 'suspended' || tenant.status === 'deleted') throw fail(ErrorCodes.POLICY_DENIED, 'tenant_inactive');
     const { settings } = await this.#parts.settings.get(scope).catch(() => {
       throw fail(ErrorCodes.UNAVAILABLE, 'settings_unavailable');
     });
-    return { tenant, settings, plan: planRoutes(this.#parts.config, task, tenant, settings, needs) };
+    // What a passage was found with stays what new ones are found with: embeddings are not changed this way.
+    const view = task === 'embed' ? undefined : await this.#parts.rollout?.view(tenant, session).catch(() => {
+      throw fail(ErrorCodes.UNAVAILABLE, 'routes_in_service_unknown');
+    });
+    return { tenant, settings, plan: planRoutes(this.#parts.config, task, tenant, settings, needs, view), ...(view ? { view } : {}) };
   }
 
   /** From the first check to the answer, for a call of any kind. */
   async *#serve<T>(input: {
     readonly scope: TenantScope;
     readonly task: RoutedTask;
-    readonly request: Pick<ModelRequest, 'timeoutMs' | 'signal' | 'trace'>;
+    readonly request: Pick<ModelRequest, 'timeoutMs' | 'signal' | 'trace' | 'session'>;
     readonly needs: Needs;
     readonly stop?: AbortSignal;
     check(): void;
+    after?(admitted: Admitted, ended: Pick<FinishedCall, 'startedAt' | 'failures'> & { readonly served?: Served<T> }): void;
     work(admitted: Admitted, signal: AbortSignal): Promise<Pick<Job<T>, 'bound' | 'cached' | 'attempt'> & { readonly candidates?: readonly RouteConfig[] }>;
   }): AsyncGenerator<string, Served<T>, undefined> {
     const { scope, task, request } = input;
@@ -158,7 +172,7 @@ class Gateway implements ModelPort {
       input.check();
       const ms = Math.min(request.timeoutMs ?? limits.callTimeoutMs, limits.callTimeoutMs);
       deadline = new Deadline(this.#parts.wait, ms, [request.signal, input.stop].filter((signal) => signal !== undefined));
-      const admitted = await this.#admit(scope, task, input.needs);
+      const admitted = await this.#admit(scope, task, input.needs, request.session);
       rejected = admitted.plan.rejected;
       if (admitted.plan.candidates.length === 0) throw nothingLeft(admitted.plan);
       const work = await input.work(admitted, deadline.signal);
@@ -169,10 +183,14 @@ class Gateway implements ModelPort {
         cached: async (route) => work.cached?.(route),
         attempt: (route, meter) => work.attempt(route, meter),
       });
+      const startedAt = this.#parts.clock.now();
+      let served: Served<T> | undefined;
       try {
-        return yield* run.serve();
+        return (served = yield* run.serve());
       } finally {
         rejected = run.rejected;
+        // A call that was given up says nothing about the model.
+        if (!deadline.abandoned) input.after?.(admitted, { startedAt, failures: run.failures, ...(served ? { served } : {}) });
       }
     } catch (error) {
       if (deadline?.abandoned) throw deadline.explain(error);
@@ -187,6 +205,7 @@ class Gateway implements ModelPort {
     return this.#serve<FinishedAnswer>({
       scope, task: request.task, request, needs: needsOf(request), ...(stop ? { stop } : {}),
       check: () => checkRequest(request, config.limits.maxRequestBytes),
+      after: ({ view, tenant, settings }, ended) => view && this.#parts.beside.after({ view, tenant, settings, request, needs: needsOf(request), ...ended }),
       work: async ({ tenant, settings }, signal) => new ChatWork({ scope, request, prepared: await PreparedCall.prepare(request, anonymises(tenant) ? { personalFields: settings.personalFields ?? [] } : undefined, new Breather(this.#parts.giveWay)), settings, config, backends, cache, newId: () => ids.next('call'), signal, streaming }),
     });
   }
@@ -271,25 +290,27 @@ export function createModelGateway(options: GatewayOptions): ModelGateway {
   const budget = createBudgetBook({ kv: storage.kv, clock });
   const usage = createUsageLedger({ events: storage.events, clock });
   const health: HealthCounters = { auditFailures: 0, usageFailures: 0, settlementFailures: 0 };
-  const model = new Gateway({
-    config, settings, budget, usage, clock, wait, ledger, outside, health, giveWay: options.giveWay ?? runtimeGiveWay,
+  const shared = {
+    config, settings, budget, usage, clock, wait, ledger, outside, health, giveWay: options.giveWay ?? runtimeGiveWay, ...(options.rollout ? { rollout: options.rollout } : {}),
     backends: createBackends(config, { fetcher: options.fetcher, secrets: options.secrets, outside, wait, ...(options.mock ? { mock: options.mock } : {}) }),
     cache: createResponseCache({ kv: storage.kv, crypto }),
     ids: options.ids ?? createIdGenerator({ clock }),
     random: options.random ?? randomOf(crypto),
-    async onAnomaly(scope, task, route, anomaly) {
+    async onAnomaly(scope: TenantScope, task: RoutedTask, route: RouteConfig, anomaly: string) {
       const entry = { type: 'model.usage_anomaly', actor: GATEWAY, subject: `model.route:${route.id}`, data: { task, route: route.id, provider: route.provider, anomaly }, occurredAt: iso(clock.now()) };
       await ledger.append(scope, entry).catch(() => {
         health.auditFailures += 1;
       });
     },
-    async onFailure(scope, task, route, error) {
+    async onFailure(scope: TenantScope, task: RoutedTask, route: RouteConfig, error: unknown) {
       if (!isPlatformError(error) || error.code !== ErrorCodes.CREDENTIAL_MISSING) return;
       const entry = { type: 'model.credential_missing', actor: GATEWAY, subject: `model.route:${route.id}`, data: { task, route: route.id, provider: route.provider, reason: reasonOf(error) }, occurredAt: iso(clock.now()) };
       await ledger.append(scope, entry).catch(() => {
         health.auditFailures += 1;
       });
     },
-  });
-  return { model, settings, usage, spent: async (scope) => budget.spent(scope, (await settings.get(scope)).settings.budgets), health: () => ({ ...health }) };
+  };
+  const beside = new Beside({ ...shared, newId: () => shared.ids.next('call') });
+  const model = new Gateway({ ...shared, beside });
+  return { model, settings, usage, settled: () => beside.settled(), spent: async (scope) => budget.spent(scope, (await settings.get(scope)).settings.budgets), health: () => ({ ...health }) };
 }

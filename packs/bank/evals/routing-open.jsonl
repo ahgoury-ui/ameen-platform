@@ -1,0 +1,22 @@
+{"id": "open-01", "query": "facts about the bank please", "expect": {"agent": "bank-knowledge"}, "locale": "en"}
+{"id": "open-02", "query": "movements that I do not know", "expect": {"agent": "accounts"}, "locale": "en"}
+{"id": "open-03", "query": "indications for a car", "expect": {"agent": "financing"}, "locale": "en"}
+{"id": "open-04", "query": "why do banks make checks", "expect": {"agent": "fraud-aml"}, "locale": "en"}
+{"id": "open-05", "query": "what happens with claims", "expect": {"agent": "takaful-insurance"}, "locale": "en"}
+{"id": "open-06", "query": "step by step please", "expect": {"agent": "onboarding"}, "locale": "en"}
+{"id": "open-07", "query": "my cases with you", "expect": {"agent": "servicing"}, "locale": "en"}
+{"id": "open-08", "query": "are there limits", "expect": {"agent": "cards"}, "locale": "en"}
+{"id": "open-09", "query": "which shops did I pay in October", "expect": {"agent": "accounts"}, "locale": "en"}
+{"id": "open-10", "query": "something on paper that shows my last three months", "expect": {"agent": "accounts"}, "locale": "en"}
+{"id": "open-11", "query": "which documents must I upload", "expect": {"agent": "onboarding"}, "locale": "en"}
+{"id": "open-ar-01", "query": "معلومات عامة عن البنك من فضلك", "expect": {"agent": "bank-knowledge"}, "locale": "ar"}
+{"id": "open-ar-02", "query": "هناك حركات في الحساب لا أعرفها", "expect": {"agent": "accounts"}, "locale": "ar"}
+{"id": "open-ar-03", "query": "أرغب في تمويل سيارة مستعملة", "expect": {"agent": "financing"}, "locale": "ar"}
+{"id": "open-ar-04", "query": "لماذا يطلب البنك إثبات مصدر المال", "expect": {"agent": "fraud-aml"}, "locale": "ar"}
+{"id": "open-ar-05", "query": "كيف أقدم مطالبة بعد حادث", "expect": {"agent": "takaful-insurance"}, "locale": "ar"}
+{"id": "open-ar-06", "query": "أود أن أصبح عميلا لديكم", "expect": {"agent": "onboarding"}, "locale": "ar"}
+{"id": "open-ar-07", "query": "ماذا حدث في البلاغ الذي فتحته الأسبوع الماضي", "expect": {"agent": "servicing"}, "locale": "ar"}
+{"id": "open-ar-08", "query": "سقطت محفظتي في الطريق وفيها بطاقاتي", "expect": {"agent": "cards"}, "locale": "ar"}
+{"id": "open-ar-09", "query": "على ماذا صرفت أكثر الشهر الماضي", "expect": {"agent": "accounts"}, "locale": "ar"}
+{"id": "open-ar-10", "query": "أحتاج كشفا لآخر ثلاثة أشهر", "expect": {"agent": "accounts"}, "locale": "ar"}
+{"id": "open-ar-11", "query": "اتصل بي شخص يدعي أنه من البنك وطلب الرمز", "expect": {"agent": "fraud-aml"}, "locale": "ar"}

@@ -4,7 +4,7 @@
  * Only a turn that was conducted to its end at its first try leaves a question open; every other
  * end leaves nothing open, in the session and at the action gateway.
  */
-import { ErrorCodes, isPlatformError, type Tenant, type TenantScope, type TurnRequest } from '@ameen/kernel';
+import { ErrorCodes, isPlatformError, type ModelSession, type Tenant, type TenantScope, type TurnRequest } from '@ameen/kernel';
 import { compose, draftOf } from './compose.js';
 import { Halted, createContext, endingOf, fixedEnding, type Ending } from './context.js';
 import { brokenParts, closeAtGateway, unseenParts, withoutUnseen } from './ending.js';
@@ -33,6 +33,9 @@ export interface Work {
   /** The last turn of the session that had ended the ordinary way when the message arrived. */
   readonly sawLast?: string;
 }
+
+/** The conversation of a turn by its key, which is a digest, and its beginning, when that is known. */
+export const sessionOf = ({ session, record }: Pick<Work, 'session' | 'record'>): { readonly session?: ModelSession } => (record.startedAt === undefined ? {} : { session: { key: session.key, startedAt: record.startedAt } });
 
 export interface Outcome {
   readonly ending: Ending;
@@ -137,7 +140,7 @@ export class Ends {
     const name = request.customer.id === undefined ? undefined : await options.customerName?.(scope, request).catch(() => ((noModel = true), undefined));
     // What the session holds open counts only when the last turn that ended the ordinary way showed it.
     const { dialogue, orphan } = openedFor(record, startedAt);
-    const ctx = createContext({ options, limits, scope, tenant, request, turnId, journal, view, mode: mode === 'stopped' ? 'safe' : mode, startedAt, dialogue, switches, now, findings, noModel, ...(name ? { customerName: name } : {}), ...(sawLast === undefined ? {} : { sawLast }) });
+    const ctx = createContext({ options, limits, scope, tenant, request, turnId, journal, view, mode: mode === 'stopped' ? 'safe' : mode, startedAt, dialogue, switches, now, findings, noModel, ...sessionOf(work), ...(name ? { customerName: name } : {}), ...(sawLast === undefined ? {} : { sawLast }) });
     if (orphan) await quietly(closeAtGateway(ctx, orphan));
     return ctx;
   }

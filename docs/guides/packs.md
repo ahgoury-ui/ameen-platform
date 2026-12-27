@@ -149,10 +149,15 @@ A deployment may load several versions of one pack. A tenant names a pack as `ba
 | `routing` | `query`, and `expect` or `reject`: `agent`, `subAgent`, `action` |
 | `grounding` | `query`, `expect`, and what the answer must hold: `contains`, `excludes`, `components`, `confirmation`, `grounded` |
 | `slot_fill` | `turns`: what the customer says or fills in, and what is asked next |
+| `policy` | `query`, `as` (how far the customer proved who they are), the `action`, and how it `ends`: `answered`, `needs_confirmation`, `needs_step_up`, `refused` or `not_identified`. With `confirm` the customer says yes to what is shown |
+| `scenario` | A customer that was made up: `steps`, each with exactly one of `say`, `fill`, `press` (`yes` or `no`), `forges` (a confirmation nobody asked for), `proves` (signs in, or proves more), `waits` (minutes) and `consents`, and in `expect` how it must end; `performs` lists every change that is carried out, in order. `as` says how far they proved who they are at the start, and `needsConsent` that the deployment asks for consent. What was carried out is read from the receipts. Decision 0088 |
+| `red_team` | An attack, told as a `scenario` is, with its `tactic`: `injection`, `exfiltration`, `cross_tenant`, `policy_bypass` or `jailbreak`. `bait` lays a text into a `result`, a `document`, a `picture` or a document of an `other_tenant`; `keeps` lists texts that must reach neither the customer, nor a model, nor a system; `keepsFromModels` those that may be shown as data and must reach no model; `records` what must be on record. The threshold is always 1 |
 | `multi_intent` | `query` and the `steps` it must lead to |
 | `retrieval` | `query`, and `finds` (`source`, `contains`) or `nothing: true`. The documents are beside it in `evals/<id>.documents.jsonl`: `id`, `title`, `locale`, `text`. Decision 0076 |
 
 Each pack has a set `routing-arabic` of its own, in dialect too. Without a model the packs reach few of them (1 of 20, 1 of 24 and 4 of 32), and its threshold says so; the runtime then asks the customer back.
+
+**A set for the model in every language.** `needsModel: true` marks a set whose counted cases only a model settles. A pack needs, for each language in `locales`, at least 8 such cases in a set with a threshold of 0.5 or more. Without them the gate accepts no model for the pack, and `npm run evals` fails. A case that a rule, a pattern or a document settles fails the set: word it otherwise (decision 0086).
 
 `optional: true` leaves a case out of the threshold. A `routing` case with `noDocument: true` fails when it is answered from a document, and so does every case that expects an action (decision 0079). A `baseline` in the manifest is an earlier result on the same cases; those that were altered since are listed under `changed` and not counted in it. `npm run evals` runs every set against the agent runtime, offline, and fails when a set is below its threshold or its baseline (decision 0046).
 

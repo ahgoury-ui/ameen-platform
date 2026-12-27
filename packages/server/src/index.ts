@@ -14,3 +14,4 @@ export type { PlatformMode } from './platform-mode.js';
 export type { IdentityReads } from './identity-reads.js';
 export type { OperatorSettings, SecretStoreSetting } from './settings.js';
 export type { WebLimits, WebSettings, WebSettingsStore } from './web-settings.js';
+export { createExaminationWorld, createExaminer, engineDigest, packIdentity, type ExaminationOptions, type ExaminationWorld } from './examination.js';

@@ -25,6 +25,7 @@ npm run e2e              # the same, as a script without a browser
 | `SIGNING_KEY_REF` | `file:signing-key.json` with `SECRETS_DIR` set to its directory, or `env:` or a reference into a secret store. Made by `node tools/make-signing-key.mjs > <file>`; the same for every node |
 | `PACKS_TRUSTED_KEYS` | file with the public keys that sign packs |
 | `MODEL_PROVIDER`, `MODEL_ROUTES` | a provider, and the file that has it ([model gateway guide](model-gateway.md)) |
+| `MODEL_FIRST_START` | `adopt` or `empty`, for the first start on a store ([model gateway guide](model-gateway.md#bringing-in-a-new-model)) |
 | `SETTINGS_PATH` | the operator's settings, below |
 | `TRUSTED_PROXIES` | addresses or CIDR ranges of the proxies in front, or `none` if clients connect directly. Production does not start without it. With `none` behind a proxy, all clients count as one address |
 

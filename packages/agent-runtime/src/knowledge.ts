@@ -13,6 +13,7 @@ import { instructionTextIn } from './guards.js';
 import { callModel, modelAllowed } from './model.js';
 import { isRecord } from './text.js';
 import type { Part, TurnContext } from './types.js';
+import { PASSAGE_TASK } from './instructions.js';
 
 const TOP_K = 3;
 /** Below this a passage is not about the question, and nothing is answered from it. */
@@ -50,11 +51,6 @@ export async function approvedFor(ctx: TurnContext, text: string): Promise<Appro
   return (await looking<ApprovedAnswer | null>(ctx, 'knowledge.approved', null, async () => (await knowledge.approvedAnswer(ctx.scope, { text, locale: ctx.locale, accessLabels: labelsOf(ctx) })) ?? null)) ?? undefined;
 }
 
-const TASK = [
-  'Task: give the number of the passage that answers the question.',
-  'You choose the passage and nothing else: it is sent to the customer whole and as it stands.',
-  'If none of them answers the question, give 0.',
-].join('\n');
 const CHOICE = { type: 'object', additionalProperties: false, required: ['passage'], properties: { passage: { type: 'integer' } } } as unknown as JsonSchema;
 
 const quotedOf = ({ text, heading = '', more, citation }: RetrievedPassage): Quoted => ({ title: citation.title ?? citation.sourceId, heading, text, more: more === true });
@@ -63,7 +59,7 @@ const quotedOf = ({ text, heading = '', more, citation }: RetrievedPassage): Quo
 async function chosen(ctx: TurnContext, question: string, passages: readonly RetrievedPassage[]): Promise<RetrievedPassage | undefined> {
   if (passages.length < 2 || ctx.options.wording !== 'model' || ctx.tainted || !modelAllowed(ctx)) return undefined;
   const content = JSON.stringify({ question, passages: passages.map((passage, index) => ({ number: index + 1, ...quotedOf(passage) })) });
-  const answer = await callModel(ctx, { task: 'compose', messages: [{ role: 'user', content }], output: { name: 'passage', schema: CHOICE } }, TASK);
+  const answer = await callModel(ctx, { task: 'compose', messages: [{ role: 'user', content }], output: { name: 'passage', schema: CHOICE } }, PASSAGE_TASK);
   const number = isRecord(answer?.structured) ? answer.structured['passage'] : undefined;
   if (number === undefined || number === 0) return undefined;
   const passage = typeof number === 'number' ? passages[number - 1] : undefined;

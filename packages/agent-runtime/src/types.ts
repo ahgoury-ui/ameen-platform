@@ -1,7 +1,7 @@
 /** What the runtime is given, and the shapes its parts share. */
 import type {
   ActionGatewayPort, AuditLedgerPort, AutonomyLevel, Citation, Clock, ConfirmationRequest, ConsentPort, CryptoRegistry, IdGenerator, JsonObject, JsonPrimitive, JsonValue,
-  KnowledgePort, Locale, ModelPort, PackRegistryPort, PublicError, StoragePort, TelemetryPort, Tenant, TenantScope, TurnRequest, TurnRouteTrace, TurnStatus, TurnTrace, UiPayload,
+  KnowledgePort, Locale, ModelPort, ModelSession, PackRegistryPort, PublicError, StoragePort, TelemetryPort, Tenant, TenantScope, TurnRequest, TurnRouteTrace, TurnStatus, TurnTrace, UiPayload,
 } from '@ameen/kernel';
 import type { Evidence } from './grounding/evidence.js';
 import type { FixedTexts } from './grounding/fixed.js';
@@ -83,6 +83,8 @@ export interface RuntimeOptions {
   readonly wording?: 'model' | 'template';
   /** Purposes a customer must have consented to before an action that is not public runs for them. */
   readonly requiredConsent?: readonly string[];
+  /** Told of every turn that ended the ordinary way, once, after its answer is kept. Nobody waits for it, and what it throws is dropped. For watching a new model. */
+  readonly onTurn?: (tenant: Tenant, turn: { readonly session?: ModelSession; readonly trace: TurnTrace }) => void;
   /** After a plain answer, ask the pack's suggestion action whether something may help. Policy still decides. */
   readonly suggestions?: boolean;
   /** The tenant of a scope, for a call that does not come inside the tenant's flow. */
@@ -213,6 +215,8 @@ export interface TurnContext {
   readonly ceiling: AutonomyLevel;
   readonly mode: RuntimeMode;
   readonly startedAt: number;
+  /** The conversation, for the calls to a model. Not known of a session that began before it was kept. */
+  readonly session?: ModelSession;
   /** The verified name of the customer, when it is long enough to pass on. */
   readonly customerName?: string;
   /** The mode in force at this moment. A switch that cannot be read counts as `stopped`. */

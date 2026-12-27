@@ -1,6 +1,6 @@
 /**
  * What the operator's people do only in pairs: decide who the staff of a tenant are, erase a
- * tenant, bring one back from a bundle, and let a damaged ledger go on. The requests, the approvals
+ * tenant, bring one back from a bundle, let a damaged ledger go on, and bring a model closer to the customers. The requests, the approvals
  * and the records are the platform's own, so that they outlive the tenant. See decision 0060.
  */
 import { HOST_ASSIGN, HOST_CHANGE, ISSUER_CHANGE, type Permission } from '@ameen/identity';
@@ -12,6 +12,7 @@ import type { ControlPlaneDeps } from '../deps.js';
 import { invalid } from '../input.js';
 import { only } from '../kinds.js';
 import { identityContent, type SeenChange } from '../sections/identity-content.js';
+import { MODEL_ADVANCE, modelKind } from './models.js';
 import { createBundleShelf, type BundleShelf } from './shelf.js';
 import { checkServed, checkTenantRecord } from './tenant-record.js';
 import type { Decided, Known, Tenants } from './tenants.js';
@@ -230,9 +231,10 @@ function contentsOf(deps: ControlPlaneDeps, tenants: Tenants, shelf: BundleShelf
 export function createPlatformKinds(deps: ControlPlaneDeps, tenants: Tenants, bundles: Bundles): PlatformKinds {
   const shelf = createBundleShelf(deps, bundles);
   const { inner, ...identity } = identityKind(deps, tenants);
+  const model = modelKind(deps);
   return {
-    kinds: [identity, eraseKind(deps, tenants, shelf), restoreKind(deps, tenants, bundles, shelf), recoverKind(deps, tenants)],
+    kinds: [identity, eraseKind(deps, tenants, shelf), restoreKind(deps, tenants, bundles, shelf), recoverKind(deps, tenants), model.kind],
     shelf,
-    contents: contentsOf(deps, tenants, shelf, inner),
+    contents: { ...contentsOf(deps, tenants, shelf, inner), [MODEL_ADVANCE]: { reads: ['platform.tenants.read'], look: model.look } },
   };
 }

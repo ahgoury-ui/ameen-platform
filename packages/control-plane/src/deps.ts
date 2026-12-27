@@ -1,6 +1,7 @@
 /** What the control plane is given by the composition root. It constructs none of it. */
 import type { ActionGateway } from '@ameen/action-gateway';
 import type { AgentRuntime, RuntimeMode } from '@ameen/agent-runtime';
+import type { Examine, ModelLifecycle } from '@ameen/evals';
 import type { Identity } from '@ameen/identity';
 import type { ActorRef, AuditLedgerPort, Clock, CryptoRegistry, JsonObject, PlatformScope, Principal, StoragePort, Tenant, TenantScope, WriteCondition } from '@ameen/kernel';
 import type { Knowledge } from '@ameen/knowledge';
@@ -37,6 +38,10 @@ export interface ControlPlaneDeps {
   readonly overlays: Overlays;
   readonly gateway: ActionGateway;
   readonly models: ModelGateway;
+  /** Which models are in service and which are on their way. */
+  readonly modelLife: ModelLifecycle;
+  /** Runs the evaluation sets of every loaded pack with one route, away from everything of the deployment. */
+  readonly examine: Examine;
   readonly knowledge: Knowledge;
   readonly runtime: AgentRuntime;
   readonly web: WebSettingsPort;

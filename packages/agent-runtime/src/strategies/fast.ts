@@ -4,7 +4,7 @@
  * other strategy may run: it then asks which request is meant, or says that it cannot tell.
  */
 import { carryOut, basePart, type Intent } from '../act.js';
-import { asksSomething } from '../cues.js';
+import { asksSomething, mayAskForChange } from '../cues.js';
 import { fromKnowledge } from '../knowledge.js';
 import { say } from '../messages.js';
 import { uiOfChoices } from '../render.js';
@@ -17,13 +17,13 @@ import { settled, type Strategy } from './strategy.js';
 export const APPROVED_CONFIDENCE = 0.8;
 const MAX_CHOICES = 6;
 
-/** What is said when nothing places a request: the choices of the agent it belongs to, or what the assistant can help with. */
+/** What is said when nothing places a request: the choices of the agent it belongs to, or what the assistant can help with. What may be asked for and is not among them may be urgent, so a person is offered with both. */
 export function unplaced(ctx: TurnContext, intent: Intent, nothingFound = false): Part {
   const { route } = intent;
   const choices = actionsFor(ctx.view, route).slice(0, MAX_CHOICES).map((action) => ({ action: action.id, title: localized(action.title, ctx.locale) || action.id }));
   if (choices.length > 1) {
     const ui = uiOfChoices(choices, ctx.locale);
-    return basePart(intent, { outcome: 'asked', status: 'needs_input', text: ui.fallbackText, ui: [ui] });
+    return basePart(intent, { outcome: 'asked', status: 'needs_input', text: mayAskForChange(intent.text) ? `${ui.fallbackText}\n${say('noneOfThese', ctx.locale)}` : ui.fallbackText, ui: [ui] });
   }
   return unknown(ctx, intent, nothingFound);
 }
@@ -31,7 +31,7 @@ export function unplaced(ctx: TurnContext, intent: Intent, nothingFound = false)
 /** That there is no answer, and what the assistant can help with. Where a question was put to the documents and they hold nothing about it for this caller, that is said, and that a person can help. */
 function unknown(ctx: TurnContext, intent: Intent, nothingFound: boolean): Part {
   const topics = ctx.view.agents.map((agent) => localized(agent.title, ctx.locale)).filter((title) => title !== '').slice(0, 12).join(', ');
-  return basePart(intent, { outcome: 'none', status: 'answered', text: `${say(nothingFound ? 'noSupport' : 'notUnderstood', ctx.locale)} ${say('topics', ctx.locale, { list: topics })}` });
+  return basePart(intent, { outcome: 'none', status: 'answered', text: `${nothingFound ? say('noSupport', ctx.locale) : `${say('notUnderstood', ctx.locale)} ${say('staffCan', ctx.locale)}`} ${say('topics', ctx.locale, { list: topics })}` });
 }
 
 /** A request that no pattern placed within its agent goes to the agent's first action when that is a read, as the previous platform did. */

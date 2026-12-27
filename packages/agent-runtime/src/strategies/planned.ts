@@ -138,7 +138,8 @@ export const planned: Strategy = {
       else {
         const found = await plannedFor(ctx, intent);
         if (found.length > 0) items.push(...found);
-        else items.push(byDefault(ctx, intent));
+        // No answer of a model, and a change may be meant: the agent's first read is no reply to that.
+        else items.push(namesOf(ctx, intent).length > 0 ? unplaced(ctx, intent) : byDefault(ctx, intent));
       }
     }
     return carryOut(ctx, items, 'L2');

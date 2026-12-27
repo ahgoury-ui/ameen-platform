@@ -14,6 +14,7 @@ const TEXTS = {
   documentGoesOn: { en: 'The document says more on this.', ar: 'يوجد في المستند المزيد عن هذا.' },
   notAnswered: { en: 'If this does not answer your question, a member of staff can help you.', ar: 'إذا لم يُجب هذا عن سؤالك، فيمكن لأحد الموظفين مساعدتك.' },
   whichOne: { en: 'Which of these do you mean?', ar: 'أي من هذه تقصد؟' },
+  noneOfThese: { en: 'If none of these fits, a member of staff can help you.', ar: 'إذا لم يناسبك أي منها، فيمكن لأحد الموظفين مساعدتك.' },
   found: { en: 'Here is what I found.', ar: 'هذا ما وجدته.' },
   cancelled: { en: 'Cancelled. Nothing was done.', ar: 'تم الإلغاء. لم يُنفَّذ شيء.' },
   nothingOpen: { en: 'There is nothing waiting for an answer.', ar: 'لا يوجد طلب بانتظار رد.' },

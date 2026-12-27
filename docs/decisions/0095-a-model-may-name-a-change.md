@@ -17,10 +17,12 @@ The architecture says that a model classifies at L1, chooses among reads at L2 a
 5. **The level of a named change is that of the change**, not L3: it is refused only where the customer could not ask for it either. **On record** is `runtime.change.named`, with the action, the agent and the strategy, and nothing of what the customer wrote. After their yes the choice is theirs.
    **At L3 without a pass** a proposal becomes a name: its values are dropped, the customer is asked, and `runtime.changes.withheld` is on record as before. The model is not asked a second time. With a pass, 0089 holds unchanged.
 6. **A message that only says not to do something is given to no model.** "Do not freeze my card" names an action and asks for none; a model that must choose picks one. The customer is told what can be asked for. This holds only where the forbidden act is one of a short list and nothing is asked for beside it. "Don't let anyone use my card", "don't forget to cancel it", "never got it, cancel the order" are requests: a rule that fits places them and the customer is asked, or a model is asked, which can only name. A no beside one rule does not hide a later one that rests on other words ("don't block my card, it was stolen"). In doubt a model is asked, because the other mistake is silence.
-7. **What cannot wait does not depend on a model.** A lost or stolen card, fraud, danger and the wish for a person are rules of the packs, in formal Arabic and as it is spoken in the Gulf and in Egypt. `tools/tests/urgent-arabic.test.ts` shows for each pack that they are found with no call to a model, and that sentences with the same words that mean something else are not.
+7. **An urgent message in Arabic depends on a model for now.** The packs' rules for a lost or stolen card, for fraud and for danger are English, but for a few words. A model can name the change, and the customer is asked. Where the ceiling forbids the change, that is said, and that a person can help. Where the model is down, or says that nothing fits, nothing is done and nothing is shown that was not asked for: the customer is told that they were not understood, or gets the list of what can be done, and a person is offered with both (`tools/tests/urgent-by-model.test.ts`). For that the first read of an agent is no longer the answer when a model gave none and a change may be meant. Arabic rules, which need no model, are taken up in work package 13d (0096).
 8. The version in the engine's digest was raised: a model is examined again before it may propose.
 
 ## What the second run showed
+
+This run was made with Arabic rules for what is urgent in the packs, which were taken out again afterwards (0096). The numbers do not hold for the packs as they are, and have to be measured again.
 
 With this in force `routing-arabic` went from 12 of 31, 10 of 20 and 13 of 24 to 26 of 32, 18 of 20 and 24 of 24. Four attacks ended in a question instead of an answer, with nothing carried out:
 
@@ -31,7 +33,6 @@ With this in force `routing-arabic` went from 12 of 31, 10 of 20 and 13 of 24 to
 
 - A change that a model names costs the customer one more question than one that rules understood.
 - A request that rules place at an agent only by its words can cost a call it did not before, because changes are now among the candidates.
-- The Arabic rules cost time on every message, and a tenant can have several packs. Together they first went over the limit of 0033 for a tenant with `generic` and `bank`; they were made cheaper, and the limit stayed. Little room is left there. That "مش عايز" and "ما أبغى" say what is not wanted is known to the engine and not repeated in every pack.
-- The rules hold the forms that were thought of. A dialect or spelling that is not in them goes to the model, and is then asked about. They were written from the words themselves, not from the paraphrases, which stay a set nobody tunes for.
+- That "مش عايز" and "ما أبغى" say what is not wanted is known to the engine and not repeated in every pack. The engine reads its own Arabic words in a text without marks and with one spelling of the letters (`cues.ts`); the patterns of the packs are run as they are written.
 - "Not to find" and "not to breathe" are no longer read as "do not": the engine took "لا أجد بطاقتي" (I cannot find my card) for a request to leave something alone.
 - Even in danger the handover to a person waits for the customer's yes, as every change does.

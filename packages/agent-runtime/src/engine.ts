@@ -13,7 +13,7 @@ import { onRecord, withNotices } from './ending.js';
 import { takeIn, type Findings } from './intake.js';
 import { TurnLost, abandon, neverBegins, openJournal, receivedOf, turnStream, type Journal } from './journal.js';
 import { say } from './messages.js';
-import { Ends, type Work } from './outcome.js';
+import { Ends, sessionOf, type Work } from './outcome.js';
 import { closed } from './question.js';
 import { openSession, sessionKeyOf, type Kept, type SessionRecord, type SessionStore } from './session.js';
 import { createSwitches, type Switches } from './switches.js';
@@ -311,6 +311,7 @@ class Engine implements AgentRuntime {
     // Counting never changes how a turn ends.
     try {
       this.#options.telemetry?.counter?.('runtime.turns', 1, { status: response.status, strategy: whole.trace.strategy });
+      if (!again) this.#options.onTurn?.(work.tenant, { ...sessionOf(work), trace: whole.trace });
     } catch { /* not counted */ }
     return response;
   }

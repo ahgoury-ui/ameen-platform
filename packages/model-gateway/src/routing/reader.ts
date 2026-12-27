@@ -46,6 +46,11 @@ export class Reader {
     return new Reader(this.#value[key], [this.path, key].filter(Boolean).join('.'), this.issues);
   }
 
+  /** The same for a part that may be left out: then everything in it has its default. */
+  belowOrEmpty(key: string): Reader {
+    return new Reader(this.#value[key] ?? {}, [this.path, key].filter(Boolean).join('.'), this.issues);
+  }
+
   text(key: string, pattern: RegExp, expected: string, fallback?: string): string {
     const value = this.#value[key] ?? fallback;
     if (typeof value === 'string' && pattern.test(value)) return value;

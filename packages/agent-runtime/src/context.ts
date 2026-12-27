@@ -3,6 +3,7 @@ import {
   ErrorCodes, autonomyCeiling, autonomyRank, isoTimestamp, publicMessageFor,
   type AutonomyLevel, type Disclosure, type ErrorCode, type JsonObject, type Tenant, type TenantScope, type TurnRequest, type TurnResponse, type TurnStatus, type TurnTrace,
 } from '@ameen/kernel';
+import type { ModelSession } from '@ameen/kernel';
 import { Halted } from './gate.js';
 import { createEvidence } from './grounding/evidence.js';
 import { createFixedTexts, type FixedTexts } from './grounding/fixed.js';
@@ -17,6 +18,7 @@ import type { Dialogue, Part, RuntimeLimits, RuntimeMode, RuntimeOptions, TurnCo
 
 
 export interface ContextParts {
+  readonly session?: ModelSession;
   readonly options: RuntimeOptions;
   readonly limits: RuntimeLimits;
   readonly scope: TenantScope;
@@ -69,7 +71,7 @@ export function createContext(parts: ContextParts): TurnContext {
   const attemptAt = parts.now();
   const ctx: TurnContext = {
     options, limits: parts.limits, scope, tenant, request, turnId: parts.turnId, locale, journal, view: parts.view, ceiling, mode: parts.mode, startedAt: parts.startedAt,
-    ...(name !== undefined && name.length >= MIN_NAME_CHARS ? { customerName: name } : {}),
+    ...(name !== undefined && name.length >= MIN_NAME_CHARS ? { customerName: name } : {}), ...(parts.session ? { session: parts.session } : {}),
     modeNow: () => parts.switches.mode(scope).catch((): RuntimeMode => 'stopped'),
     attemptAt, findings: parts.findings, noModel: parts.noModel, told: [],
     when: { now: parts.startedAt, ...(zoneOf(parts) === undefined ? {} : { zone: zoneOf(parts) as string }) },

@@ -5,6 +5,7 @@
 import { ErrorCodes, isRegionAllowed, type PlatformError, type Tenant } from '@ameen/kernel';
 import { fail } from '../common.js';
 import type { GatewayConfig, RouteConfig, RoutedTask } from './config.js';
+import type { RolloutView } from './rollout.js';
 import type { TenantModelSettings } from './settings.js';
 
 export interface Needs {
@@ -17,7 +18,7 @@ export interface Needs {
   readonly outputWithTools: boolean;
 }
 
-export type RejectionReason = 'not_allowed_for_tenant' | 'residency' | 'missing_feature' | 'budget' | 'no_price';
+export type RejectionReason = 'not_allowed_for_tenant' | 'residency' | 'missing_feature' | 'budget' | 'no_price' | 'not_in_service';
 
 export interface Rejection {
   readonly route: string;
@@ -31,7 +32,8 @@ export interface Plan {
 
 export const regionOf = (config: GatewayConfig, route: RouteConfig): string | undefined => route.region ?? config.providers[route.provider]?.region;
 
-function rejectionOf(config: GatewayConfig, route: RouteConfig, tenant: Tenant, settings: TenantModelSettings, needs: Needs): RejectionReason | undefined {
+/** Why this tenant's call may not go to this route, whatever else speaks for it. */
+export function rejectionOf(config: GatewayConfig, route: RouteConfig, tenant: Tenant, settings: TenantModelSettings, needs: Needs): RejectionReason | undefined {
   if (settings.allowedRoutes !== '*' && !settings.allowedRoutes.includes(route.id)) return 'not_allowed_for_tenant';
   if (!isRegionAllowed(tenant.residency, regionOf(config, route))) return 'residency';
   const { features } = route;
@@ -40,13 +42,15 @@ function rejectionOf(config: GatewayConfig, route: RouteConfig, tenant: Tenant, 
   return undefined;
 }
 
-export function planRoutes(config: GatewayConfig, task: RoutedTask, tenant: Tenant, settings: TenantModelSettings, needs: Needs): Plan {
+export function planRoutes(config: GatewayConfig, task: RoutedTask, tenant: Tenant, settings: TenantModelSettings, needs: Needs, view?: Pick<RolloutView, 'serving'>): Plan {
   const use = task === 'embed' ? 'embedding' : 'chat';
   const tiers = config.tasks[task] ?? [];
   const fitting = tiers.flatMap((tier) => config.routes.filter((route) => route.tier === tier && route.use === use));
+  const order = view?.serving(fitting.map(({ id }) => id));
+  const serving = order ? order.flatMap((id) => fitting.find((route) => route.id === id) ?? []) : fitting;
   const candidates: RouteConfig[] = [];
-  const rejected: Rejection[] = [];
-  for (const route of fitting) {
+  const rejected: Rejection[] = fitting.filter((route) => !serving.includes(route)).map(({ id }) => ({ route: id, reason: 'not_in_service' }));
+  for (const route of serving) {
     const reason = rejectionOf(config, route, tenant, settings, needs);
     if (reason) rejected.push({ route: route.id, reason });
     else candidates.push(route);
@@ -63,5 +67,6 @@ export function nothingLeft(plan: Plan): PlatformError {
   if (has('residency')) return fail(ErrorCodes.RESIDENCY_VIOLATION, 'residency');
   if (has('missing_feature')) return fail(ErrorCodes.UNAVAILABLE, 'no_capable_route');
   if (has('not_allowed_for_tenant')) return fail(ErrorCodes.POLICY_DENIED, 'no_allowed_route');
+  if (has('not_in_service')) return fail(ErrorCodes.UNAVAILABLE, 'no_route_in_service');
   return fail(ErrorCodes.UNAVAILABLE, 'no_route_for_task');
 }

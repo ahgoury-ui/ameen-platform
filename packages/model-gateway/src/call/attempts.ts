@@ -92,6 +92,11 @@ class Run<T> {
     return this.#rejected;
   }
 
+  /** The routes that were asked and gave no answer, each with why. */
+  get failures(): readonly { readonly route: string; readonly reason: string }[] {
+    return this.#fallback;
+  }
+
   async *serve(): AsyncGenerator<string, Served<T>, undefined> {
     for (const [depth, route] of this.#job.candidates.entries()) {
       const hit = await this.#job.cached?.(route);
@@ -239,6 +244,6 @@ class Run<T> {
   }
 }
 
-export function startRun<T>(deps: AttemptDeps, job: Job<T>): { readonly rejected: readonly Rejection[]; serve(): AsyncGenerator<string, Served<T>, undefined> } {
+export function startRun<T>(deps: AttemptDeps, job: Job<T>): { readonly rejected: readonly Rejection[]; readonly failures: readonly { readonly route: string; readonly reason: string }[]; serve(): AsyncGenerator<string, Served<T>, undefined> } {
   return new Run(deps, job);
 }

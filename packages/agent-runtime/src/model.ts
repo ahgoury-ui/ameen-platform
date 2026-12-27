@@ -49,7 +49,7 @@ export async function callModel(ctx: TurnContext, request: Pick<ModelRequest, 't
     try {
       const response = await withTenant(ctx.tenant, () => model.generate(ctx.scope, {
         ...request, system, personalValues: ctx.customerName === undefined ? [] : [ctx.customerName], maxOutputTokens: ctx.limits.maxModelTokens, temperature: 0,
-        timeoutMs: ctx.limits.modelTimeoutMs, trace: { turnId: ctx.turnId, sessionId: ctx.request.sessionId },
+        timeoutMs: ctx.limits.modelTimeoutMs, trace: { turnId: ctx.turnId, sessionId: ctx.request.sessionId }, ...(ctx.session ? { session: ctx.session } : {}),
       }));
       return { content: response.content, toolCalls: response.toolCalls as unknown as JsonValue, ...(response.structured === undefined ? {} : { structured: response.structured }) } as JsonObject;
     } catch (error) {

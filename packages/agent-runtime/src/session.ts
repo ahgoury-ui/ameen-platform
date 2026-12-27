@@ -18,6 +18,8 @@ export interface ActiveTurn {
 }
 
 export interface SessionRecord {
+  /** When its first turn began. Not known of a session that is older than this field. */
+  readonly startedAt?: number;
   readonly active?: ActiveTurn;
   readonly dialogue: Dialogue;
   /** Turns that ended in this session. */
@@ -144,7 +146,7 @@ export function openSession(deps: SessionDeps, scope: TenantScope, key: string):
     read,
     async take(turnId, version, record, replaces) {
       if (record.active && record.active.turnId !== replaces?.turnId) return undefined;
-      const taken: SessionRecord = { ...record, active: { turnId, holder: deps.holder, leaseUntil: deps.now() + deps.leaseMs } };
+      const taken: SessionRecord = { ...record, ...(version === 0 ? { startedAt: deps.now() } : {}), active: { turnId, holder: deps.holder, leaseUntil: deps.now() + deps.leaseMs } };
       return (await write(taken, version)) ? taken : undefined;
     },
     async release(turnId, dialogue, handover = {}) {
@@ -153,7 +155,7 @@ export function openSession(deps: SessionDeps, scope: TenantScope, key: string):
         if (record.active?.turnId !== turnId) return false;
         const notices = [...(record.notices ?? []).filter((notice) => !(handover.told ?? []).includes(notice.turnId)), ...(handover.add ? [handover.add] : [])].slice(-MAX_NOTICES);
         const last = handover.ordinary === true ? turnId : record.last;
-        if (await write({ dialogue, turns: record.turns + 1, ...(last === undefined ? {} : { last }), ...(notices.length > 0 ? { notices } : {}) }, version)) return true;
+        if (await write({ ...(record.startedAt === undefined ? {} : { startedAt: record.startedAt }), dialogue, turns: record.turns + 1, ...(last === undefined ? {} : { last }), ...(notices.length > 0 ? { notices } : {}) }, version)) return true;
       }
       return false;
     },

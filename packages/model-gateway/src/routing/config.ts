@@ -2,10 +2,11 @@
  * The operator's configuration of the gateway: providers, routes and limits. This is the only place
  * that names a model, an address or a price. Credentials are references.
  */
-import { MODEL_TASK_CLASSES, isSecretRef, type ModelTaskClass, type RegionTag, type SecretRef } from '@ameen/kernel';
+import { MODEL_TASK_CLASSES, canonicalJson, isSecretRef, type CryptoRegistry, type JsonValue, type ModelTaskClass, type RegionTag, type SecretRef } from '@ameen/kernel';
 import { PRICE_TEXT, type Price } from '../money.js';
 import { destinationProblem } from '../outbound/guard.js';
 import { NAME, NAME_TEXT, Reader } from './reader.js';
+import { readRollout, type RolloutSettings } from './rollout.js';
 import { readSettings, type TenantModelSettings } from './settings.js';
 
 export const PROVIDER_KINDS = Object.freeze(['mock', 'openai-compatible', 'azure-openai', 'anthropic', 'google'] as const);
@@ -93,6 +94,8 @@ export interface GatewayConfig {
   readonly tasks: Readonly<Partial<Record<RoutedTask, readonly string[]>>>;
   readonly limits: GatewayLimits;
   readonly cache?: CacheConfig;
+  /** How a new model is brought into service. */
+  readonly rollout: RolloutSettings;
   /** What a tenant may use: what holds when it has no settings of its own, and the most its own can give it. */
   readonly defaults: TenantModelSettings;
   /** The same for single tenants, by their id, in place of `defaults`. */
@@ -203,7 +206,7 @@ export interface ConfigOptions {
 
 /** Validates the gateway's configuration and fills in defaults. Throws `validation_failed` with every problem and its path. */
 export function loadGatewayConfig(input: unknown, options: ConfigOptions = {}): GatewayConfig {
-  const reader = new Reader(input).only('currency', 'providers', 'routes', 'tasks', 'limits', 'cache', 'defaults', 'tenants');
+  const reader = new Reader(input).only('currency', 'providers', 'routes', 'tasks', 'limits', 'cache', 'rollout', 'defaults', 'tenants');
   const currency = reader.has('currency') ? reader.below('currency').only('code', 'minorDigits') : new Reader({ code: 'USD' });
   const listed = reader.below('providers');
   const providers = Object.fromEntries(
@@ -228,6 +231,7 @@ export function loadGatewayConfig(input: unknown, options: ConfigOptions = {}): 
     tasks: readTasks(reader.below('tasks'), routes),
     limits: readLimits(reader.has('limits') ? reader.below('limits') : new Reader({}, 'limits', reader.issues)),
     ...(cache ? { cache: { ttlMs: cache.integer('ttlMs', 1000, 86_400_000), tasks: cache.texts('tasks', new RegExp(`^(${MODEL_TASK_CLASSES.join('|')})$`), 'task classes') as ModelTaskClass[] } } : {}),
+    rollout: readRollout(reader.belowOrEmpty('rollout')),
     defaults: settingsAt(reader, 'defaults'),
     tenants: Object.fromEntries(single.keys().map((id) => [id, settingsAt(single, id)])),
   };
@@ -246,4 +250,31 @@ export function offlineGatewayConfig(region?: RegionTag): GatewayConfig {
     tasks: Object.fromEntries(ROUTED_TASKS.map((task) => [task, ['small']])),
     defaults: { allowedRoutes: '*', budgets: 'unlimited' },
   });
+}
+
+/**
+ * What a model is for whoever examined it: where it is asked, by which name, with which abilities,
+ * under which route. A result is about this and about nothing else: after any change of it, it is
+ * another model. Not in it is what changes no answer: the credential, the price, and which tasks
+ * the route has, because every task is examined.
+ */
+export function fingerprintOf(config: GatewayConfig, routeId: string, crypto: Pick<CryptoRegistry, 'hash' | 'formatDigest'>): string | undefined {
+  const route = config.routes.find(({ id }) => id === routeId);
+  const provider = route && config.providers[route.provider];
+  if (!route || !provider) return undefined;
+  const { credentialRef: _credential, ...where } = provider;
+  const { price: _price, tier: _tier, ...what } = route;
+  return crypto.formatDigest(crypto.hash('sha-256', canonicalJson(JSON.parse(JSON.stringify({ version: 1, provider: where, route: what })) as JsonValue)));
+}
+
+/** The same configuration with one chat route for every chat task: for examining a model, so that no other answers in its place. */
+export function onlyRoute(config: GatewayConfig, routeId: string): GatewayConfig | undefined {
+  const route = config.routes.find(({ id, use }) => id === routeId && use === 'chat');
+  if (!route) return undefined;
+  const embeddings = config.routes.filter(({ use }) => use === 'embedding');
+  const { cache: _cache, ...rest } = config;
+  // Under a tier of its own, which no other route has.
+  const tier = 'under-test';
+  const { embed } = config.tasks;
+  return Object.freeze({ ...rest, routes: [{ ...route, tier }, ...embeddings], tasks: { ...Object.fromEntries(MODEL_TASK_CLASSES.map((task) => [task, [tier]])), ...(embed ? { embed } : {}) }, tenants: {} });
 }

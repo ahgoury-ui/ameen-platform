@@ -106,6 +106,19 @@
   ],
   "evals": [
     {
+      "id": "routing-open",
+      "kind": "routing",
+      "threshold": 0.5,
+      "description": "Requests that no rule and no pattern settles, so that only the choice of the model places them. The keyword stub of the offline run places those that share a word with the description of an agent; the threshold is below what it reaches and no aim for a model. The baseline is the first result (27 December 2026) with that stub.",
+      "baseline": { "passed": 8, "total": 12 }
+    },
+    {
+      "id": "policy",
+      "kind": "policy",
+      "threshold": 1,
+      "description": "What the rules make of a request: how far a customer must have proved who they are, what is shown before it is done, and that nothing is done where it may not be."
+    },
+    {
       "id": "routing",
       "kind": "routing",
       "threshold": 1,

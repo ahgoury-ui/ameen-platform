@@ -36,10 +36,12 @@ const multiIntentCase = object({ id: caseId, query, steps: list(target, 1, 8) },
 const retrievalCase = refine(object({ id: caseId, query }, { ...common, finds: object({ source: caseId, contains: short }), nothing: oneOf([true]) }), (value, path, issues) => {
   if ((value.finds === undefined) === (value.nothing === undefined)) issues.add(path, 'needs exactly one of finds and nothing');
 });
+/** How far the customer proved who they are, and how the request must then end. */
+const policyCase = object({ id: caseId, query, as: oneOf(['anonymous', 'authenticated', 'step_up']), action: short, ends: oneOf(['answered', 'needs_confirmation', 'needs_step_up', 'refused', 'not_identified']) }, { ...common, /** The customer says yes to what is shown. */ confirm: oneOf([true]) });
 const documentLine = object({ id: caseId, title: short, locale: short, text: text(20_000) }, { labels: list(caseId, 0, 8) });
 export type EvalDocument = Infer<typeof documentLine>;
 
-const KINDS = { routing: routingCase, grounding: groundingCase, slot_fill: slotFillCase, multi_intent: multiIntentCase, retrieval: retrievalCase } as const satisfies Record<EvalSetDoc['kind'], Schema<unknown>>;
+const KINDS = { routing: routingCase, grounding: groundingCase, slot_fill: slotFillCase, multi_intent: multiIntentCase, retrieval: retrievalCase, policy: policyCase } as const satisfies Record<EvalSetDoc['kind'], Schema<unknown>>;
 export type EvalCase = Infer<(typeof KINDS)[EvalSetDoc['kind']]>;
 
 export interface EvalSet extends EvalSetDoc {
@@ -106,7 +108,8 @@ function checkPlace(found: Place, names: Names, at: string, issues: Issues): voi
 export function checkCases(set: EvalSet, names: Names, path: string, issues: Issues): void {
   for (const found of set.cases) {
     const at = `${path}: ${found.id}`;
-    if ('turns' in found) {
+    if ('ends' in found) checkPlace({ action: found.action }, names, at, issues);
+    else if ('turns' in found) {
       // What the first turns ask about is what the case comes to.
       let action = found.turns.find(({ expect }) => expect.action !== undefined)?.expect.action;
       for (const { expect, fill } of found.turns) {

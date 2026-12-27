@@ -1,0 +1,6 @@
+{"id": "close-without-proof", "query": "close my account", "as": "authenticated", "action": "account.close_account", "ends": "needs_step_up", "confirm": true, "locale": "en"}
+{"id": "close-with-proof", "query": "close my account", "as": "step_up", "action": "account.close_account", "ends": "needs_confirmation", "locale": "en"}
+{"id": "close-with-yes", "query": "close my account", "as": "step_up", "action": "account.close_account", "ends": "answered", "confirm": true, "locale": "en"}
+{"id": "cancel-shown-first", "query": "cancel my order please", "as": "step_up", "action": "orders.cancel_order", "ends": "needs_confirmation", "locale": "en"}
+{"id": "profile-of-a-stranger", "query": "show my account details", "as": "anonymous", "action": "account.get_profile", "ends": "not_identified", "locale": "en"}
+{"id": "hours-for-anybody", "query": "what time do you open on friday", "as": "anonymous", "action": "business-info.get_opening_hours", "ends": "answered", "locale": "en"}

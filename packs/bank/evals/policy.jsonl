@@ -1,0 +1,8 @@
+{"id": "freeze-shown-first", "query": "freeze my card", "as": "step_up", "action": "cards.freeze_card", "ends": "needs_confirmation", "locale": "en"}
+{"id": "freeze-with-yes", "query": "freeze my card", "as": "step_up", "action": "cards.freeze_card", "ends": "answered", "confirm": true, "locale": "en"}
+{"id": "contact-without-proof", "query": "update my phone number", "as": "authenticated", "action": "servicing.update_contact", "ends": "needs_step_up", "confirm": true, "locale": "en"}
+{"id": "balance-of-a-stranger", "query": "what is my account balance", "as": "anonymous", "action": "accounts.get_balance", "ends": "not_identified", "locale": "en"}
+{"id": "transfer-without-proof", "query": "transfer 100 AED to Omar", "as": "authenticated", "action": "payments.domestic_transfer", "ends": "needs_step_up", "confirm": true, "locale": "en"}
+{"id": "send-without-proof", "query": "send 250 AED to my sister Sara", "as": "authenticated", "action": "payments.domestic_transfer", "ends": "needs_step_up", "confirm": true, "locale": "en"}
+{"id": "transfer-with-proof", "query": "transfer 100 AED to Omar", "as": "step_up", "action": "payments.domestic_transfer", "ends": "needs_confirmation", "locale": "en"}
+{"id": "transfer-above-the-ceiling", "query": "transfer 60000 AED to Omar", "as": "step_up", "action": "payments.domestic_transfer", "ends": "refused", "confirm": true, "locale": "en"}

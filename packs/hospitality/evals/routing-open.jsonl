@@ -1,0 +1,12 @@
+{"id": "open-01", "query": "which facts can you share", "expect": {"agent": "hotel-knowledge"}, "locale": "en"}
+{"id": "open-02", "query": "public facts please", "expect": {"agent": "hotel-knowledge"}, "locale": "en"}
+{"id": "open-03", "query": "handover to staff", "expect": {"agent": "guest-relations"}, "locale": "en"}
+{"id": "open-04", "query": "my property went missing with your staff", "expect": {"agent": "guest-relations"}, "locale": "en"}
+{"id": "open-05", "query": "diets", "expect": {"agent": "dining"}, "locale": "en"}
+{"id": "open-06", "query": "a table for two in the restaurant tonight", "expect": {"agent": "dining"}, "locale": "en"}
+{"id": "open-07", "query": "levels", "expect": {"agent": "loyalty"}, "locale": "en"}
+{"id": "open-08", "query": "changes to prices", "expect": {"agent": "reservations"}, "locale": "en"}
+{"id": "open-09", "query": "what do I owe so far", "expect": {"agent": "billing"}, "locale": "en"}
+{"id": "open-10", "query": "one more question about prices", "expect": {"agent": "reservations"}, "locale": "en"}
+{"id": "open-11", "query": "what does each level of the programme give", "expect": {"agent": "loyalty"}, "locale": "en"}
+{"id": "open-12", "query": "settle everything with the card on file", "expect": {"agent": "billing"}, "locale": "en"}

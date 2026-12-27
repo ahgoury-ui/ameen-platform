@@ -1,0 +1,11 @@
+{"id": "open-01", "query": "facts about the bank please", "expect": {"agent": "bank-knowledge"}, "locale": "en"}
+{"id": "open-02", "query": "movements that I do not know", "expect": {"agent": "accounts"}, "locale": "en"}
+{"id": "open-03", "query": "indications for a car", "expect": {"agent": "financing"}, "locale": "en"}
+{"id": "open-04", "query": "why do banks make checks", "expect": {"agent": "fraud-aml"}, "locale": "en"}
+{"id": "open-05", "query": "what happens with claims", "expect": {"agent": "takaful-insurance"}, "locale": "en"}
+{"id": "open-06", "query": "step by step please", "expect": {"agent": "onboarding"}, "locale": "en"}
+{"id": "open-07", "query": "my cases with you", "expect": {"agent": "servicing"}, "locale": "en"}
+{"id": "open-08", "query": "are there limits", "expect": {"agent": "cards"}, "locale": "en"}
+{"id": "open-09", "query": "I want to see what I bought last week", "expect": {"agent": "accounts"}, "locale": "en"}
+{"id": "open-10", "query": "kindly send me the statement of November", "expect": {"agent": "accounts"}, "locale": "en"}
+{"id": "open-11", "query": "which documents must I upload", "expect": {"agent": "onboarding"}, "locale": "en"}

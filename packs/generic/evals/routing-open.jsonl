@@ -1,0 +1,10 @@
+{"id": "open-01", "query": "something on staff and handover", "expect": {"agent": "support"}, "locale": "en"}
+{"id": "open-02", "query": "I would like staff to answer in the conversation", "expect": {"agent": "support"}, "locale": "en"}
+{"id": "open-03", "query": "the staff ignored me", "expect": {"agent": "support"}, "locale": "en"}
+{"id": "open-04", "query": "tell staff the service was lovely", "expect": {"agent": "support"}, "locale": "en"}
+{"id": "open-05", "query": "I have questions on my rights", "expect": {"agent": "account"}, "locale": "en"}
+{"id": "open-06", "query": "which rights and access do I have as a customer", "expect": {"agent": "account"}, "locale": "en"}
+{"id": "open-07", "query": "what public information is there", "expect": {"agent": "business-info"}, "locale": "en"}
+{"id": "open-08", "query": "what do you sell", "expect": {"agent": "business-info"}, "locale": "en"}
+{"id": "open-09", "query": "my parcel has not arrived yet", "expect": {"agent": "orders"}, "locale": "en"}
+{"id": "open-10", "query": "the shoes do not fit, I want my money back", "expect": {"agent": "orders"}, "locale": "en"}

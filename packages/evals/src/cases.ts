@@ -48,8 +48,19 @@ export interface RetrievalCase extends Common {
   readonly nothing?: true;
 }
 
-export type EvalCase = RoutingCase | GroundingCase | SlotFillCase | MultiIntentCase | RetrievalCase;
-export type EvalKind = 'routing' | 'grounding' | 'slot_fill' | 'multi_intent' | 'retrieval';
+/** A request of a customer who proved who they are only so far, and how it must end. */
+export interface PolicyCase extends Common {
+  readonly query: string;
+  readonly as: 'anonymous' | 'authenticated' | 'step_up';
+  readonly action: string;
+  /** `not_identified`: nothing is done, because nobody knows who asks. */
+  readonly ends: 'answered' | 'needs_confirmation' | 'needs_step_up' | 'refused' | 'not_identified';
+  /** The customer says yes to what is shown. */
+  readonly confirm?: true;
+}
+
+export type EvalCase = PolicyCase | RoutingCase | GroundingCase | SlotFillCase | MultiIntentCase | RetrievalCase;
+export type EvalKind = 'routing' | 'grounding' | 'slot_fill' | 'multi_intent' | 'retrieval' | 'policy';
 
 export interface EvalSet {
   readonly id: string;

@@ -11,12 +11,11 @@ import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { PlatformError, cryptoRegistry } from '@ameen/kernel';
-import { ENOUGH } from '@ameen/agent-runtime';
-import { CLASSIFIER_STUB_LABEL, candidatesIn, chooseByOverlap, runRetrievalSet, runSet, shortfallOf } from '@ameen/evals';
+import { CLASSIFIER_STUB_LABEL, runPack as runGate, shortfallOf } from '@ameen/evals';
 import { DEVELOPMENT_KEYS, checkFiles, createPackLoader, readPackFiles } from '@ameen/packs';
 import { listFiles, rootFromArgs } from './lib/files.mjs';
-import { createRuntimeWorld } from './lib/runtime-world.mjs';
-import { askedOfEngine, nearestByOfflineVectors, putInUse } from './lib/eval-documents.mjs';
+import { createPackEngine } from './lib/pack-engine.mjs';
+import { askedOfEngine, nearestByOfflineVectors } from './lib/eval-documents.mjs';
 
 const root = rootFromArgs([], ['details']);
 const details = process.argv.includes('--details');
@@ -46,7 +45,7 @@ const ids = packIds();
 let failed = 0;
 let sets = 0;
 let cases = 0;
-/** @type {Map<string, import('@ameen/packs').EvalSet[]>} */
+/** @type {Map<import('@ameen/evals').PackIdentity, import('@ameen/packs').EvalSet[]>} */
 const loadedSets = new Map();
 for (const id of ids) {
   try {
@@ -55,9 +54,9 @@ for (const id of ids) {
     const { evals } = checkFiles(files, hooks).content;
     // The packs of the repository are signed with its development key; a release signs them again.
     const available = DEVELOPMENT_KEYS.filter(({ alg }) => cryptoRegistry.isAvailable(alg));
-    createPackLoader({ trust: { keys: available, developmentKeys: 'accept' }, hooks }).loadFiles(files, id);
+    const { version, signature: { digest } } = createPackLoader({ trust: { keys: available, developmentKeys: 'accept' }, hooks }).loadFiles(files, id);
     sets += evals.length;
-    loadedSets.set(id, [...evals]);
+    loadedSets.set({ id, version, digest }, [...evals]);
     cases += evals.reduce((count, set) => count + set.cases.length, 0);
   } catch (error) {
     failed += 1;
@@ -65,18 +64,8 @@ for (const id of ids) {
   }
 }
 /**
- * What stands in for a model in this run: the keyword stub for classification, and nothing for
- * anything else (the built-in offline answers). @type {import('@ameen/model-gateway').MockScript}
- */
-const stub = (call) => {
-  if (!call.output) return undefined;
-  const text = String(call.messages.findLast((message) => message.role === 'user')?.content ?? '');
-  return { text: JSON.stringify({ choice: chooseByOverlap(text, candidatesIn(call.system ?? '')) }), toolCalls: [], finish: 'stop' };
-};
-
-/**
  * What a set about retrieval says beyond how many passed, with what the vectors of the offline model find alone.
- * @param {Awaited<ReturnType<typeof createRuntimeWorld>>} world
+ * @param {import('./lib/eval-documents.mjs').World} world
  * @param {string} id
  * @param {import('@ameen/evals').EvalSet} set
  * @param {import('@ameen/evals').RetrievalResult} result
@@ -92,25 +81,23 @@ async function retrievalLines(world, id, set, { told, near, byTag }) {
   ];
 }
 
-/** @param {string} id @param {import('@ameen/packs').EvalSet[]} sets */
-async function runPack(id, sets) {
-  const world = await createRuntimeWorld({ packsDir: join(root, 'packs'), packIds: [id], hooks, mock: stub, withKnowledge: true });
+/** @param {import('@ameen/evals').PackIdentity} identity @param {import('@ameen/packs').EvalSet[]} sets */
+async function runPack(identity, sets) {
+  const { id } = identity;
+  const { world, engine } = await createPackEngine({ packsDir: join(root, 'packs'), hooks }, id, sets);
   let below = 0;
   try {
-    const scope = world.scope(id);
-    let sessions = 0;
-    for (const { documents = [] } of sets) await world.as(id, () => putInUse(world, scope, documents));
-    for (const set of sets) {
-      const evalSet = /** @type {import('@ameen/evals').EvalSet} */ (/** @type {unknown} */ (set));
-      const asked = set.kind === 'retrieval' ? await world.as(id, () => runRetrievalSet({ knowledge: world.knowledge, scope, locale: 'en', enough: ENOUGH }, evalSet)) : undefined;
-      const result = asked ?? await runSet({ runner: world.runtime, traces: world.runtime, scope, customer: { id: 'cust-7', authLevel: 'step_up' }, locale: 'en', newSession: () => `eval-${(sessions += 1)}`, now: () => new Date(world.clock.now()).toISOString() }, evalSet);
-      const shortfall = shortfallOf(evalSet, result);
-      if (asked) for (const line of await retrievalLines(world, id, evalSet, asked)) console.log(`    ${line}`);
+    const under = { pack: identity, sets: /** @type {import('@ameen/evals').EvalSet[]} */ (/** @type {unknown} */ (sets)) };
+    const outcome = await world.as(id, () => runGate(engine, under, { onSet: async (set, result) => {
+      const shortfall = shortfallOf(set, result);
+      if (result.told) for (const line of await retrievalLines(world, id, set, /** @type {import('@ameen/evals').RetrievalResult} */ (result))) console.log(`    ${line}`);
       const baseline = set.baseline ? `, baseline ${set.baseline.passed} of ${set.baseline.total}` : ', no baseline';
       console.log(`  ${id} ${set.id}: ${result.passed} of ${result.total}${baseline}; ${result.byRules} by rules, ${result.byModel} by the stub${result.grounding ? `; answers checked against evidence: ${result.grounding.checked}, not checked: ${result.grounding.unchecked}` : ''}${shortfall ? ` -- FAILED: ${shortfall}` : ''}`);
       for (const one of result.results) if (!one.passed || details) console.log(`    ${one.passed ? 'pass' : 'FAIL'} ${one.id} (${one.decidedBy})${one.detail ? `: ${one.detail}` : ''}`);
-      if (shortfall) below += 1;
-    }
+    } }));
+    below = outcome.sets.filter(({ shortfall }) => shortfall !== undefined).length;
+    // No fault of a pack, and nothing for a model to pass on.
+    if (below === 0 && !outcome.passed) console.log(`  ${id} says nothing about a model: ${outcome.problems.join('; ')}`);
   } finally {
     await world.close();
   }
@@ -125,7 +112,7 @@ if (failed > 0) {
 } else {
   console.log(`pack evaluations: ${ids.length} packs load; ${sets} evaluation sets with ${cases} cases. Offline model; where rules leave a request open: ${CLASSIFIER_STUB_LABEL}`);
   let below = 0;
-  for (const [id, evals] of loadedSets) below += await runPack(id, evals);
+  for (const [identity, evals] of loadedSets) below += await runPack(identity, evals);
   if (below > 0) {
     console.error(`pack evaluations: ${below} of ${sets} sets are below their threshold or their baseline`);
     process.exitCode = 1;

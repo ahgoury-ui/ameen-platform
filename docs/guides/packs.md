@@ -149,6 +149,7 @@ A deployment may load several versions of one pack. A tenant names a pack as `ba
 | `routing` | `query`, and `expect` or `reject`: `agent`, `subAgent`, `action` |
 | `grounding` | `query`, `expect`, and what the answer must hold: `contains`, `excludes`, `components`, `confirmation`, `grounded` |
 | `slot_fill` | `turns`: what the customer says or fills in, and what is asked next |
+| `policy` | `query`, `as` (how far the customer proved who they are), the `action`, and how it `ends`: `answered`, `needs_confirmation`, `needs_step_up`, `refused` or `not_identified`. With `confirm` the customer says yes to what is shown |
 | `multi_intent` | `query` and the `steps` it must lead to |
 | `retrieval` | `query`, and `finds` (`source`, `contains`) or `nothing: true`. The documents are beside it in `evals/<id>.documents.jsonl`: `id`, `title`, `locale`, `text`. Decision 0076 |
 

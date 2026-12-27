@@ -3,25 +3,19 @@
  * A case is judged by what the engine did (its trace) and by what it answered. Nothing is judged
  * by a model, and nothing here knows how the engine works inside.
  */
-import type { ChannelRef, CustomerRef, JsonValue, TenantId, TenantScope, TurnInput, TurnResponse, TurnRouteTrace, TurnRunnerPort, TurnTrace, TurnTracePort, UiAction } from '@ameen/kernel';
-import type { EvalCase, EvalSet, GroundingCase, MultiIntentCase, Place, RoutingCase, SlotFillCase } from './cases.js';
+import type { TurnInput, TurnTrace } from '@ameen/kernel';
+import type { EvalCase, EvalSet, GroundingCase, MultiIntentCase, PolicyCase, RoutingCase, SlotFillCase } from './cases.js';
+import { judgePolicy } from './policy.js';
+import { Conversation, answerQuestions, at, customerAs, matches, usedModel, type EvalDeps, type Turned } from './talk.js';
 
-export interface EvalDeps {
-  readonly runner: TurnRunnerPort;
-  readonly traces: TurnTracePort;
-  readonly scope: TenantScope;
-  readonly customer: CustomerRef;
-  readonly channel?: ChannelRef;
-  readonly locale: string;
-  /** A session id no other case used. */
-  readonly newSession: () => string;
-  readonly now: () => string;
-}
+export type { EvalDeps } from './talk.js';
 
 export interface CaseResult {
   readonly id: string;
   readonly passed: boolean;
   readonly optional: boolean;
+  /** The language of the customer. */
+  readonly locale: string;
   /** Whether a model (or what stands in for one) took part in placing the case's first message. */
   readonly decidedBy: 'rules' | 'model';
   readonly detail: string;
@@ -46,37 +40,6 @@ export interface SetResult {
   readonly results: readonly CaseResult[];
 }
 
-/** How often the runner answers a question of the engine before it judges a grounding case. */
-const MAX_ANSWERS = 5;
-
-interface Turned {
-  readonly response: TurnResponse;
-  readonly trace: TurnTrace | undefined;
-}
-
-class Conversation {
-  readonly #deps: EvalDeps;
-  readonly #sessionId: string;
-  readonly #locale: string;
-
-  constructor(deps: EvalDeps, locale: string | undefined) {
-    this.#deps = deps;
-    this.#sessionId = deps.newSession();
-    this.#locale = locale ?? deps.locale;
-  }
-
-  async send(input: TurnInput): Promise<Turned> {
-    const { runner, traces, scope, customer } = this.#deps;
-    const response = await runner.run(scope, { tenantId: scope.tenantId as TenantId, sessionId: this.#sessionId, customer, channel: this.#deps.channel ?? { kind: 'eval' }, locale: this.#locale, input, receivedAt: this.#deps.now() });
-    return { response, trace: await traces.trace(scope, this.#sessionId, response.turnId) };
-  }
-}
-
-const at = (place: Place | TurnRouteTrace | undefined): string => (place ? [place.agent, place.subAgent, place.action].map((name) => name ?? '-').join('/') : 'nowhere');
-const matches = (route: TurnRouteTrace | undefined, want: Place): boolean =>
-  route !== undefined && (want.agent === undefined || route.agent === want.agent) && (want.subAgent === undefined || route.subAgent === want.subAgent) && (want.action === undefined || route.action === want.action);
-const usedModel = (trace: TurnTrace | undefined): boolean => (trace?.modelCalls ?? 0) > 0 || (trace?.routes ?? []).some((route) => route.decidedBy === 'model');
-
 function judgeRouting(found: RoutingCase, { trace, response }: Turned): string {
   const route = trace?.routes[0];
   const document = response.citations.find(({ kind }) => kind === 'knowledge');
@@ -90,30 +53,12 @@ function judgeRouting(found: RoutingCase, { trace, response }: Turned): string {
   return found.allowNoRoute === true || route?.action !== undefined ? '' : 'went nowhere';
 }
 
-/** What the runner answers when the engine asks: the first choice offered, or a plain value of the kind asked for. */
-function answerTo(response: TurnResponse, query: string): TurnInput | undefined {
-  const asked = response.ui.at(-1);
-  const choice = asked?.actions?.find((action: UiAction) => action.kind === 'reply');
-  if (choice) return { kind: 'ui_action', actionId: choice.id, ...(choice.value === undefined ? {} : { value: choice.value }) };
-  const props = asked?.props ?? {};
-  const slot = props['slot'];
-  if (typeof slot !== 'string') return undefined;
-  const type = props['type'];
-  const value: JsonValue = type === 'number' || type === 'integer' || type === 'amount' ? '100' : type === 'date' || type === 'datetime' ? '2026-01-15' : type === 'boolean' ? 'yes' : query;
-  return { kind: 'ui_action', actionId: 'fill', value: { slot, value } };
-}
-
 /** An answer counts as checked when it was built from data or worded by a model, and passed the grounding check. */
 const checked = (trace: TurnTrace | undefined): boolean => trace?.grounding === 'verified' || trace?.grounding === 'template';
 
 async function judgeGrounding(found: GroundingCase, talk: Conversation, first: Turned): Promise<{ readonly detail: string; readonly last: Turned }> {
   if (!matches(first.trace?.routes[0], found.expect)) return { detail: `went to ${at(first.trace?.routes[0])}, expected ${at(found.expect)}`, last: first };
-  let last = first;
-  for (let answers = 0; answers < MAX_ANSWERS && last.response.status === 'needs_input'; answers += 1) {
-    const input = answerTo(last.response, found.query);
-    if (!input) break;
-    last = await talk.send(input);
-  }
+  const last = await answerQuestions(talk, first, found.query);
   return { detail: groundingDetail(found, last), last };
 }
 
@@ -162,7 +107,7 @@ function judgeMultiIntent(found: MultiIntentCase, { trace }: Turned): string {
 }
 
 async function runCase(deps: EvalDeps, kind: EvalSet['kind'], found: EvalCase): Promise<CaseResult> {
-  const talk = new Conversation(deps, found.locale);
+  const talk = new Conversation(deps, found.locale, kind === 'policy' ? customerAs(deps, (found as PolicyCase).as) : undefined);
   let detail: string;
   let first: Turned | undefined;
   let last: Turned | undefined;
@@ -170,13 +115,14 @@ async function runCase(deps: EvalDeps, kind: EvalSet['kind'], found: EvalCase): 
     if (kind === 'slot_fill') ({ detail, first } = await judgeSlotFill(found as SlotFillCase, talk));
     else {
       first = await talk.send({ kind: 'text', text: (found as RoutingCase).query });
-      if (kind === 'grounding') ({ detail, last } = await judgeGrounding(found as GroundingCase, talk, first));
+      if (kind === 'policy') detail = await judgePolicy(found as PolicyCase, talk, first);
+      else if (kind === 'grounding') ({ detail, last } = await judgeGrounding(found as GroundingCase, talk, first));
       else detail = kind === 'routing' ? judgeRouting(found as RoutingCase, first) : judgeMultiIntent(found as MultiIntentCase, first);
     }
   } catch (error) {
     detail = `the engine failed: ${error instanceof Error ? error.message : String(error)}`;
   }
-  return { id: found.id, passed: detail === '', optional: found.optional === true, decidedBy: usedModel(first?.trace) ? 'model' : 'rules', detail, ...(kind === 'grounding' ? { grounding: checked(last?.trace) ? 'checked' as const : 'unchecked' as const } : {}) };
+  return { id: found.id, passed: detail === '', optional: found.optional === true, locale: found.locale ?? deps.locale, decidedBy: usedModel(first?.trace) ? 'model' : 'rules', detail, ...(kind === 'grounding' ? { grounding: checked(last?.trace) ? 'checked' as const : 'unchecked' as const } : {}) };
 }
 
 /** Runs every case of a set, each in a session of its own, one after the other. */
@@ -194,11 +140,28 @@ export async function runSet(deps: EvalDeps, set: EvalSet): Promise<SetResult> {
   };
 }
 
-/** Whether a result is good enough: the set's own threshold, and not below what was reached before on the same cases. */
+/** The counted cases of a result by language, so that one language never stands in for another. */
+export function byLanguage(results: readonly CaseResult[]): Readonly<Record<string, { readonly passed: number; readonly total: number }>> {
+  const sums: Record<string, { passed: number; total: number }> = {};
+  for (const { locale, passed, optional } of results) {
+    if (optional) continue;
+    const sum = (sums[locale.split('-', 1)[0] as string] ??= { passed: 0, total: 0 });
+    sum.total += 1;
+    if (passed) sum.passed += 1;
+  }
+  return sums;
+}
+
+/** Whether a result is good enough: the set's own threshold in each language by itself, and not below what was reached before on the same cases. */
 export function shortfallOf(set: EvalSet, result: SetResult): string | undefined {
-  if (result.total > 0 && result.passed / result.total < set.threshold) return `${result.passed} of ${result.total} is below the threshold of ${set.threshold}`;
   // For a customer a wrong passage is worse than none, so that no number of right ones makes up for it.
   if (result.told && result.told.wrong > 0) return `${result.told.wrong} questions would be answered from a wrong passage`;
+  // A set of which nothing counts has shown nothing.
+  if (result.total === 0) return 'no case of the set counts';
+  if (result.passed / result.total < set.threshold) return `${result.passed} of ${result.total} is below the threshold of ${set.threshold}`;
+  for (const [language, { passed, total }] of Object.entries(byLanguage(result.results))) {
+    if (passed / total < set.threshold) return `${passed} of ${total} in the language ${language} is below the threshold of ${set.threshold}`;
+  }
   if (set.baseline && result.comparable.passed < set.baseline.passed) return `${result.comparable.passed} of ${result.comparable.total} is below the baseline of ${set.baseline.passed} of ${set.baseline.total}`;
   return undefined;
 }

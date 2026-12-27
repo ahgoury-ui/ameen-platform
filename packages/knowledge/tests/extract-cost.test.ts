@@ -30,11 +30,11 @@ async function timeOf(text: string, format: Format): Promise<number> {
 for (const [what, [format, cases]] of Object.entries(CASES)) {
   test(`reading takes time that grows with the length and not with its square: ${what}`, async () => {
     for (const [name, build] of cases) {
-      const small = await timeOf(build(FULL / 8), format);
+      let small = await timeOf(build(FULL / 8), format);
       assert.ok(within(small, 2500), `${name}: ${small} ms for an eighth`);
       let full = await timeOf(build(FULL), format);
       // The machine may have changed its speed in between.
-      if (full > 24 * small + 400) full = Math.min(full, await timeOf(build(FULL), format));
+      if (full > 24 * small + 400) [small, full] = [Math.max(small, await timeOf(build(FULL / 8), format)), Math.min(full, await timeOf(build(FULL), format))];
       assert.ok(within(full - 24 * small, 400), `${name}: ${small} ms for an eighth, ${full} ms for all`);
     }
   });

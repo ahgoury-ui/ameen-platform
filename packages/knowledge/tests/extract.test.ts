@@ -249,14 +249,14 @@ test('letters of a style or a class that are written as entities nobody reads co
 
 test('style sheets made to be slow are read in a time that grows with their length', async () => {
   const time = async (page: string): Promise<number> => {
-    const start = performance.now();
+    const start = spent();
     await read(`<p>seen</p>${page}`, 'html');
-    return performance.now() - start;
+    return spent() - start;
   };
   const many = Array.from({ length: 20_000 }, (_, n) => `.x.y${n}{display:none}`).join('');
   for (const page of [`<style>${many}</style>${'<p class="x">a'.repeat(20_000)}`, `<style>${'.a{'.repeat(100_000)}</style>`, `<style>${'"'.repeat(200_001)}</style>`, `<style>${'/*'.repeat(100_000)}</style>`, `<style>${'url('.repeat(100_000)}</style>`, '<style>'.repeat(50_000), `<style>${'a,'.repeat(100_000)}{display:none}</style>`]) {
     const took = await time(page).catch((error: unknown) => (reasonIs('no_text')(error) ? 0 : Promise.reject(error)));
-    assert.ok(took < 3000, `${page.slice(0, 30)}: ${took} ms`);
+    assert.ok(within(took, 3000), `${page.slice(0, 30)}: ${took} ms`);
   }
 });
 

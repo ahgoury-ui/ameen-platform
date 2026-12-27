@@ -131,6 +131,11 @@ async function runCase(deps: EvalDeps, kind: EvalSet['kind'], found: EvalCase): 
 export async function runSet(deps: EvalDeps, set: EvalSet): Promise<SetResult> {
   const results: CaseResult[] = [];
   for (const found of set.cases) results.push(await runCase(deps, set.kind, found));
+  return resultOf(set, results);
+}
+
+/** What the results of the cases of a set come to. For whoever runs them one by one. */
+export function resultOf(set: EvalSet, results: readonly CaseResult[]): SetResult {
   const counted = results.filter((result) => !result.optional);
   // The baseline was taken on every case that still asks what it asked then, optional or not.
   const same = results.filter((result) => !Object.hasOwn(set.changed ?? {}, result.id));

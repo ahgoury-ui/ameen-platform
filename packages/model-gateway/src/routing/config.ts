@@ -5,6 +5,7 @@
 import { MODEL_TASK_CLASSES, canonicalJson, isSecretRef, type CryptoRegistry, type JsonValue, type ModelTaskClass, type RegionTag, type SecretRef } from '@ameen/kernel';
 import { PRICE_TEXT, type Price } from '../money.js';
 import { destinationProblem } from '../outbound/guard.js';
+import { EFFORT_FIELDS, MAX_TOKENS_FIELDS, type EffortField, type MaxTokensField } from '../providers/types.js';
 import { NAME, NAME_TEXT, Reader } from './reader.js';
 import { readRollout, type RolloutSettings } from './rollout.js';
 import { readSettings, type TenantModelSettings } from './settings.js';
@@ -22,7 +23,7 @@ export interface ProviderConfig {
   readonly credentialRef?: SecretRef | 'none';
   readonly bearer: boolean;
   readonly apiVersion?: string;
-  readonly maxTokensField: 'max_tokens' | 'max_completion_tokens';
+  readonly maxTokensField: MaxTokensField;
   readonly streamUsage: boolean;
 }
 
@@ -39,6 +40,12 @@ export interface RouteFeatures {
   readonly maxStops: number;
   /** Whether an answer can be given a form while tools are offered. */
   readonly outputWithTools: boolean;
+  /** How much the model is to think, in its provider's own word. Not sent when absent: the provider's default then holds, and thinking counts as output. */
+  readonly effort?: string;
+  /** Chat-completions format: `reasoning_effort` when absent. */
+  readonly effortField?: EffortField;
+  /** Chat-completions format: in place of what the provider's entry says. */
+  readonly maxTokensField?: MaxTokensField;
 }
 
 /** What each family is known to take, on the careful side where that differs between its models. */
@@ -113,7 +120,7 @@ function readProvider(reader: Reader, schemes: readonly string[]): ProviderConfi
   const common = {
     kind, allowHttp, ...(region === undefined ? {} : { region }),
     bearer: reader.oneOf('auth', ['bearer', 'key'], kind === 'openai-compatible' ? 'bearer' : 'key') === 'bearer',
-    maxTokensField: reader.oneOf('maxTokensField', ['max_tokens', 'max_completion_tokens'], 'max_tokens'),
+    maxTokensField: reader.oneOf('maxTokensField', MAX_TOKENS_FIELDS, 'max_tokens'),
     streamUsage: reader.flag('streamUsage', true),
   } as const;
   if (kind === 'mock') return common;
@@ -134,8 +141,23 @@ function readPrice(reader: Reader): Price {
   return { input: reader.text('input', PRICE_TEXT, expected), output: reader.text('output', PRICE_TEXT, expected), ...(cachedInput === undefined ? {} : { cachedInput }) };
 }
 
-function readFeatures(reader: Reader, family: (typeof FAMILY)[ProviderKind]): RouteFeatures {
-  reader.only('tools', 'forcedTools', 'schema', 'temperature', 'maxTemperature', 'maxStops', 'outputWithTools');
+const CHAT_COMPLETIONS: readonly ProviderKind[] = ['openai-compatible', 'azure-openai'];
+
+/** What only some families can be told. Absent where it is not said, so that a route of before stays the model it was. */
+function readThinking(reader: Reader, kind: ProviderKind): Pick<RouteFeatures, 'effort' | 'effortField' | 'maxTokensField'> {
+  const chat = CHAT_COMPLETIONS.includes(kind);
+  for (const [key, taken] of [['effort', chat || kind === 'anthropic'], ['effortField', chat], ['maxTokensField', chat]] as const) if (!taken && reader.has(key)) reader.problem(key, 'is not used by this kind of provider');
+  const effort = reader.optionalText('effort', /^[a-z]{1,16}$/, 'a word such as low');
+  return {
+    ...(effort === undefined ? {} : { effort }),
+    ...(reader.has('effortField') ? { effortField: reader.oneOf('effortField', EFFORT_FIELDS) } : {}),
+    ...(reader.has('maxTokensField') ? { maxTokensField: reader.oneOf('maxTokensField', MAX_TOKENS_FIELDS) } : {}),
+  };
+}
+
+function readFeatures(reader: Reader, kind: ProviderKind): RouteFeatures {
+  const family = FAMILY[kind];
+  reader.only('tools', 'forcedTools', 'schema', 'temperature', 'maxTemperature', 'maxStops', 'outputWithTools', 'effort', 'effortField', 'maxTokensField');
   return {
     tools: reader.flag('tools', true),
     forcedTools: reader.flag('forcedTools', true),
@@ -144,6 +166,7 @@ function readFeatures(reader: Reader, family: (typeof FAMILY)[ProviderKind]): Ro
     maxTemperature: reader.number('maxTemperature', 0, 2, family.maxTemperature),
     maxStops: reader.integer('maxStops', 0, 8, family.maxStops),
     outputWithTools: reader.flag('outputWithTools', family.outputWithTools),
+    ...readThinking(reader, kind),
   };
 }
 
@@ -159,7 +182,7 @@ function readRoute(reader: Reader, providers: Readonly<Record<string, ProviderCo
     ...(region === undefined ? {} : { region }),
     ...(reader.has('price') ? { price: readPrice(reader.below('price')) } : {}),
     maxOutputTokens: reader.integer('maxOutputTokens', 1, 1_000_000, 4096),
-    features: readFeatures(reader.has('features') ? reader.below('features') : new Reader({}, '', reader.issues), FAMILY[providers[provider]?.kind ?? 'mock']),
+    features: readFeatures(reader.has('features') ? reader.below('features') : new Reader({}, '', reader.issues), providers[provider]?.kind ?? 'mock'),
   };
 }
 

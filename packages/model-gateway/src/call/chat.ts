@@ -94,6 +94,8 @@ export class ChatWork implements Pick<Job<FinishedAnswer>, 'bound' | 'cached' | 
       model: route.model,
       maxOutputTokens: this.#maxTokens(route),
       schemaMode,
+      ...(features.effort === undefined ? {} : { effort: features.effort, effortField: features.effortField ?? 'reasoning_effort' }),
+      ...(features.maxTokensField === undefined ? {} : { maxTokensField: features.maxTokensField }),
     };
   }
 

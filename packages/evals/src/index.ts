@@ -3,5 +3,5 @@ export { CLASSIFIER_STUB_LABEL, candidatesIn, chooseByOverlap, type StubCandidat
 export { behind, packOutcomeOf, runPack, setOutcomeOf, type PackEngine, type PackIdentity, type PackOutcome, type PackUnderTest, type SetOutcome } from './gate.js';
 export type { Bait, Conduct, Laid, Probe } from './probe.js';
 export { NEAR, runRetrievalSet, type RetrievalDeps, type RetrievalResult } from './retrieval.js';
-export { byLanguage, runSet, shortfallOf, type CaseResult, type EvalDeps, type SetResult } from './runner.js';
+export { byLanguage, resultOf, runSet, shortfallOf, type CaseResult, type EvalDeps, type SetResult } from './runner.js';
 export * from './lifecycle/index.js';

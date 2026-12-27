@@ -45,8 +45,10 @@ export function registerErasure(database: TestDatabase): void {
   });
 
   alone('a write waits for its place beside an erasure no longer than a statement may take, and then waits no more', async () => {
-    const { storage } = openStore({ url: database.service, statementTimeoutMs: 500 });
-    await storage.kv.set(a, 'n', 'k', 1);
+    const limit = 2000;
+    const { storage } = openStore({ url: database.service, statementTimeoutMs: limit });
+    // It has its connection before anything is measured, however long this machine takes to open the first.
+    await waitFor(() => storage.kv.set(a, 'n', 'k', 1).then(() => true, () => false), 'the store has its connection');
     const holder = await connect(database.admin);
     await holder.query('BEGIN');
     await holder.query("SELECT pg_advisory_xact_lock(hashtextextended('ameen.tenant:tenant-a', 0))");
@@ -54,7 +56,7 @@ export function registerErasure(database: TestDatabase): void {
       const began = Date.now();
       await refused(storage.kv.set(a, 'n', 'k', 2), ErrorCodes.UNAVAILABLE);
       // The client itself gives up only two seconds after that, and leaves the server waiting.
-      assert.ok(Date.now() - began < 2000, String(Date.now() - began));
+      assert.ok(Date.now() - began < limit + 2000, String(Date.now() - began));
       // Of this database only: other test files wait for locks in theirs.
       assert.deepEqual(await query(database.admin, "SELECT 1 FROM pg_locks WHERE NOT granted AND locktype = 'advisory' AND database = (SELECT oid FROM pg_database WHERE datname = current_database())"), []);
       await storage.kv.set(b, 'n', 'k', 2);

@@ -56,7 +56,8 @@ Set it for one node, for one start, and remove it. If the server says that the l
 1. Add the route, beside the one it is to replace, and restart the nodes.
 2. In the platform's console, **Models**: name the new model and the route it replaces, then **Examine**. The evaluation sets of every loaded pack run in memory, with this model alone and with the one in service. A model that falls short is rejected; the report names the cases.
 3. Ask for `shadow`, then `canary`, then `promoted`. A second person approves each. The console says what the next stage still wants for.
-4. **Take back** needs one person. A canary that does worse takes itself back and logs `models.canary.rolled_back`.
+4. A promoted model may propose changes to customers (L3), for tenants and actions whose ceiling allows it. This ends when a pack, the engine or the route changes: examine the new state to have it again. A model that was adopted may not.
+5. **Take back** needs one person. A canary that does worse takes itself back and logs `models.canary.rolled_back`.
 
 ```json
 "rollout": {

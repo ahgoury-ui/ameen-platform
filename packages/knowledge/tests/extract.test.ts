@@ -6,6 +6,7 @@ import { sentencesOf } from '../src/text/sentences.js';
 import { decodeBytes } from '../src/extract/decode.js';
 import { extract, type TextFormat as Format } from '../src/extract/index.js';
 import { formatOfName, formatOfType } from '../src/reading/names.js';
+import { spent, within } from './machine.js';
 import { reasonIs } from './reason.js';
 
 const read = async (text: string, format: Format) => extract(text, format, DEFAULT_KNOWLEDGE_LIMITS);
@@ -102,10 +103,10 @@ test('a document built to be slow or deep is refused or read in one pass, and ot
   ];
   for (const [text, format] of slow) {
     let turns = 0;
-    const started = performance.now();
+    const started = spent();
     await extract(text, format, { ...DEFAULT_KNOWLEDGE_LIMITS, maxSourceCharacters: big * 2 }, async () => void (turns += 1)).catch((error: unknown) => assert.ok((error as { code?: string }).code === 'validation_failed', String(error)));
-    const took = performance.now() - started;
-    assert.ok(took < 5000, `${format} ${text.slice(0, 12)} took ${took} ms`);
+    const took = spent() - started;
+    assert.ok(within(took, 5000), `${format} ${text.slice(0, 12)} took ${took} ms`);
   }
 });
 

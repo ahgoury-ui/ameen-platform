@@ -24,7 +24,7 @@ Date: 2026-12-25. Work package: WP08. Changed after the review of WP08: the gate
   | L0 | Fast path, no model | No model. A write that rules place is requested at its action's lowest level (L3 for every write of the packs that ship), so under a ceiling of L0 and in safe mode it is refused |
   | L1 | Routed, a model classifies | A model picks an agent or a read. A write is reached by rules, patterns or a press only, and the assent rule holds |
   | L2 | Planned reads | A model chooses among reads only. Writes as at L1 |
-  | L3 | Planned actions: a model may propose writes | No strategy runs at L3 and no model proposes a write. L3 is only a level a write may be requested at, when its action names it as the lowest. The assent rule and the gateway's policy hold |
+  | L3 | Planned actions: a model may propose writes | At the time of this record no model proposed a write; since 0089 one that passed the gate may propose one change. For what rules understand, L3 is only a level a write may be requested at, when its action names it as the lowest. The assent rule and the gateway's policy hold |
   | L4 | Mandated | Never used. No request is made at L4 and no mandate is checked; an action that needs L4 is refused. Mandates belong with workflows (WP17) |
 
 - **Messages that do not read as a request.** `cues.ts` holds language data, English and Arabic, for four forms: a message that says not to (negated), a question, a report of something past, and a wish to be shown something (view). They matter where rules and patterns would place the message at a write, or at an agent without an action:

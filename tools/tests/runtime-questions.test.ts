@@ -89,11 +89,13 @@ for (const [pack, say, action] of FLOWS) {
     const world = await worldOf(t, { packIds: [pack], wrapActions: seeing(seen) });
     const { kv } = world.storage;
     let armed = true;
+    const reached = Promise.withResolvers<void>();
+    const never = (): Promise<never> => (reached.resolve(), new Promise(() => undefined));
     // The write that gives the session back never returns: the node stopped with it in its hands.
-    const set: StoragePort['kv']['set'] = (scope, namespace, key, value, options) => (armed && namespace === 'runtime.sessions' && (value as { active?: unknown }).active === undefined ? new Promise(() => undefined) : kv.set(scope, namespace, key, value, options));
+    const set: StoragePort['kv']['set'] = (scope, namespace, key, value, options) => (armed && namespace === 'runtime.sessions' && (value as { active?: unknown }).active === undefined ? never() : kv.set(scope, namespace, key, value, options));
     const stuck = world.node({ nodeId: 'stuck', storage: { ...world.storage, kv: { get: kv.get.bind(kv), delete: kv.delete.bind(kv), list: kv.list.bind(kv), increment: kv.increment.bind(kv), set } as StoragePort['kv'] } });
-    void tell(world, say, {}, stuck, pack);
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    // Until it is there, the session is still held and the customer would only be told to wait.
+    await Promise.race([reached.promise, tell(world, say, {}, stuck, pack).then(() => assert.fail('the turn ended without giving its session back'))]);
     armed = false;
     const texts = await everyYes(world, pack, 's-1', undefined);
     assert.match(texts[0] ?? '', /^About your earlier message: /);

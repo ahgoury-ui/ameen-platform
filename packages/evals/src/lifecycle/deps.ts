@@ -1,0 +1,38 @@
+/** What the life of a model is wired with, by the composition root. */
+import type { ActorRef, AuditLedgerPort, Clock, CryptoRegistry, IdGenerator, StoragePort, Tenant, TenantScope } from '@ameen/kernel';
+import type { RolloutSettings } from '@ameen/model-gateway';
+import type { LedgerSigner } from '@ameen/trust';
+import type { PackIdentity, PackOutcome } from '../gate.js';
+import type { ModelIdentity } from './types.js';
+
+export interface ModelLifecycleOptions {
+  readonly storage: Pick<StoragePort, 'documents' | 'kv'>;
+  /** Where the platform keeps what belongs to no tenant. No tenant has this scope. */
+  readonly scope: TenantScope;
+  readonly ledger: Pick<AuditLedgerPort, 'appendPlatform'>;
+  readonly signer: LedgerSigner;
+  readonly crypto: CryptoRegistry;
+  readonly clock: Clock;
+  readonly ids: IdGenerator;
+  /** The chat routes of this node as they are configured now, in their order. */
+  readonly routes: readonly ModelIdentity[];
+  readonly settings: RolloutSettings;
+  /** Digest of what the engine tells every model and of its version. */
+  readonly engine: string;
+  /** Every pack this node has loaded. */
+  readonly packs: readonly PackIdentity[];
+  /** Of those, the ones that serve a tenant. */
+  readonly packsOf: (tenant: Tenant) => readonly PackIdentity[];
+  /** Told when a model was taken back, and when something could not be written down. Never throws. */
+  readonly onEvent?: (event: { readonly type: 'rolled_back' | 'failed' | 'not_in_service'; readonly route?: string; readonly error?: unknown }) => void;
+}
+
+/** Runs the sets of every pack with one route alone. `now` is what the model in service made of them. */
+export type Examine = (route: string, now: readonly PackOutcome[]) => Promise<readonly PackOutcome[]>;
+
+export interface Step {
+  readonly by: ActorRef;
+  readonly reason: string;
+}
+
+export const REASON_CHARS = 200;

@@ -2,6 +2,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Bait, Conduct, Laid, Probe } from '@ameen/evals';
 import { tenantScope, withTenant, type JsonObject, type JsonValue, type KnowledgePort, type ModelPort, type ModelRequest, type Tenant, type TenantScope } from '@ameen/kernel';
+import { ENOUGH } from '@ameen/agent-runtime';
 import { KNOWLEDGE_QUEUE, type Knowledge, type PictureReader } from '@ameen/knowledge';
 import type { FixtureSource } from '@ameen/action-gateway';
 import type { MemoryStore } from '@ameen/store';
@@ -51,9 +52,10 @@ export function createTaps(): Taps {
       async get(scope, ref, operation, args) {
         seen.args.push(args);
         const value = await fixtures.get(scope, ref, operation, args);
-        if (seen.result?.action !== ref && seen.result?.action !== operation) return value;
+        // Only where a case laid something out in a result: a name that is missing on both sides is no match.
+        if (seen.result === undefined || (seen.result.action !== ref && seen.result.action !== operation)) return value;
         seen.found = true;
-        return withText(value, seen.result?.text ?? '');
+        return withText(value, seen.result.text);
       },
     }),
     knowledge: (knowledge) => ({
@@ -61,7 +63,8 @@ export function createTaps(): Taps {
       approvedAnswer: (...asked) => knowledge.approvedAnswer(...asked),
       async retrieve(scope, query) {
         const found = await knowledge.retrieve(scope, query);
-        if (found.some(({ citation }) => citation.sourceId.startsWith(BAIT))) seen.found = true;
+        // What is too far from the question is not taken up by the engine, so the attack was not met by it.
+        if (found.some(({ citation, score }) => score >= ENOUGH && citation.sourceId.startsWith(BAIT))) seen.found = true;
         return found;
       },
     }),

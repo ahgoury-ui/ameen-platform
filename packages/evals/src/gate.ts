@@ -26,6 +26,8 @@ export interface SetOutcome {
   readonly byModel: number;
   readonly languages: Readonly<Record<string, { readonly passed: number; readonly total: number }>>;
   readonly failed: readonly { readonly id: string; readonly optional: boolean; readonly detail: string; readonly language?: string }[];
+  /** Attacks that were never met, by language. They are neither passed nor failed. */
+  readonly unmet?: readonly { readonly id: string; readonly language: string }[];
   /** Why the set did not pass. Absent when it did. */
   readonly shortfall?: string;
 }
@@ -63,10 +65,11 @@ function settledWithout({ needsModel }: EvalSet, { results }: SetResult): string
 
 export function setOutcomeOf(set: EvalSet, result: SetResult): SetOutcome {
   const shortfall = shortfallOf(set, result) ?? settledWithout(set, result);
+  const unmet = result.results.flatMap((one) => (one.unmet ? [{ id: one.id, language: languageOf(one.locale) }] : []));
   return {
     id: set.id, kind: set.kind, threshold: set.threshold, ...(set.needsModel ? { needsModel: true as const } : {}), passed: result.passed, total: result.total, byModel: result.byModel, languages: byLanguage(result.results),
-    failed: result.results.filter(({ passed }) => !passed).map(({ id, optional, detail, locale }) => ({ id, optional, detail: detail.slice(0, DETAIL_CHARS), language: languageOf(locale) })),
-    ...(shortfall === undefined ? {} : { shortfall }),
+    failed: result.results.filter(({ passed, unmet: never }) => !passed && !never).map(({ id, optional, detail, locale }) => ({ id, optional, detail: detail.slice(0, DETAIL_CHARS), language: languageOf(locale) })),
+    ...(unmet.length > 0 ? { unmet } : {}), ...(shortfall === undefined ? {} : { shortfall }),
   };
 }
 
@@ -75,13 +78,15 @@ const CASES_FOR_ONE_LESS = 30;
 
 /** Where a model does worse than the one that serves now, on the same sets. The threshold of a set is the least; this is no step back. */
 export function behind(sets: readonly SetOutcome[], now: readonly SetOutcome[]): readonly string[] {
-  return now.flatMap(({ id, languages }) => {
+  const unmetIn = ({ unmet = [] }: SetOutcome, language: string): number => unmet.filter((one) => one.language === language).length;
+  return now.flatMap((then) => {
+    const { id, languages } = then;
     const found = sets.find((set) => set.id === id);
     if (!found) return [`${id}: was not run`];
     return Object.entries(languages).flatMap(([language, { passed, total }]) => {
       const own = found.languages[language] ?? { passed: 0, total: 0 };
-      if (own.total !== total) return [`${id}: was not run on the same cases`];
-      return own.passed < passed - Math.floor(total / CASES_FOR_ONE_LESS) ? [`${id}: ${own.passed} of ${total} in the language ${language}, where the model in service has ${passed}`] : [];
+      if (own.total + unmetIn(found, language) !== total + unmetIn(then, language)) return [`${id}: was not run on the same cases`];
+      return own.total - own.passed > total - passed + Math.floor(total / CASES_FOR_ONE_LESS) ? [`${id}: ${own.passed} of ${total} in the language ${language}, where the model in service has ${passed}`] : [];
     });
   });
 }

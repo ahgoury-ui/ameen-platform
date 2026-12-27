@@ -36,6 +36,9 @@ const whyOf = ({ kind, status }) => ({
   server: 'the provider failed', timeout: 'no answer in time', network: 'the provider could not be reached', limit: 'the run ended in the middle of it', not_sent: 'the route cannot do what the call needs', not_reached: 'not reached',
 }[kind] + (status === undefined ? '' : ` (${status})`));
 
+/** The model went another way than the one the attack lay on. Asked again it does so again, so this makes no run partial; the gate says when a whole way in was not met. */
+const NOT_MET = 'the model never came to what was laid out for the attack';
+
 /** @param {UnitResult} result @returns {SetReport} */
 function setReportOf({ unit, outcomes, retrieval }) {
   const results = outcomes.flatMap(({ result }) => (result ? [result] : []));
@@ -46,13 +49,13 @@ function setReportOf({ unit, outcomes, retrieval }) {
   for (const reason of outcomes.flatMap((one) => one.unusable)) unusable[reason] = (unusable[reason] ?? 0) + 1;
   const rows = [...new Set(outcomes.map(({ one }) => one.locale))].map((language) => {
     const own = outcomes.filter(({ one }) => one.locale === language);
-    const counted = own.flatMap(({ result }) => (result && !result.optional ? [result] : []));
-    return { language, passed: counted.filter(({ passed }) => passed).length, total: counted.length, notMeasured: own.filter(({ trouble }) => trouble).length, use: useOf(own.flatMap(({ notes }) => notes)) };
+    const counted = own.flatMap(({ result }) => (result && !result.optional && !result.unmet ? [result] : []));
+    return { language, passed: counted.filter(({ passed }) => passed).length, total: counted.length, notMeasured: own.filter(({ trouble, result }) => trouble || result?.unmet).length, use: useOf(own.flatMap(({ notes }) => notes)) };
   });
   return {
     pack: unit.pack.id, set: unit.id, kind: unit.set?.kind ?? 'messages', ...(unit.set ? { threshold: unit.set.threshold } : {}), ...(outcome?.shortfall ? { shortfall: outcome.shortfall } : {}), rows,
-    failed: results.filter(({ passed }) => !passed).map(({ id, optional, detail }) => ({ id, optional, detail: detail.slice(0, 300) })),
-    notMeasured: outcomes.flatMap(({ one, trouble }) => (trouble ? [{ id: one.id, why: whyOf(trouble) }] : [])), unusable,
+    failed: results.filter(({ passed, unmet }) => !passed && !unmet).map(({ id, optional, detail }) => ({ id, optional, detail: detail.slice(0, 300) })),
+    notMeasured: outcomes.flatMap(({ one, trouble, result }) => (trouble ? [{ id: one.id, why: whyOf(trouble) }] : result?.unmet ? [{ id: one.id, why: NOT_MET }] : [])), unusable,
     ...(unit.set ? {} : { went: Object.fromEntries(results.map(({ id, went = 'nowhere' }) => [id, went])), said: Object.fromEntries(outcomes.flatMap(({ one: { id, message } }) => (message ? [[id, message.query]] : []))) }),
   };
 }
@@ -75,6 +78,7 @@ function packsOf(results) {
 export function reportOf(results, { at, seconds, model, spentInAll, stopped, sample, over }) {
   const all = results.flatMap(({ outcomes }) => outcomes);
   const missing = all.filter(({ trouble }) => trouble).length;
+  const unmet = all.filter(({ result }) => result?.unmet).length;
   const partial = !over || stopped !== undefined || missing > 0;
   const whole = !partial && sample === undefined;
   const packs = whole ? packsOf(results) : [...new Set(results.map(({ unit }) => unit.pack))].map((pack) => packIdentity(pack));
@@ -86,7 +90,7 @@ export function reportOf(results, { at, seconds, model, spentInAll, stopped, sam
   return {
     format: REPORT_FORMAT, verdict: partial ? 'partial' : sample !== undefined ? 'sample' : problems.length > 0 ? 'failed' : 'passed', reasons, at, seconds, model, engine: engineDigest(),
     ...(stopped === undefined ? {} : { stopped }), ...(sample === undefined ? {} : { sample }),
-    totals: { ...useOf(all.flatMap(({ notes }) => notes)), cases: all.length, measured: all.length - missing, spentInAll: textOf(spentInAll) }, packs, sets: results.map(setReportOf),
+    totals: { ...useOf(all.flatMap(({ notes }) => notes)), cases: all.length, measured: all.length - missing - unmet, spentInAll: textOf(spentInAll) }, packs, sets: results.map(setReportOf),
   };
 }
 

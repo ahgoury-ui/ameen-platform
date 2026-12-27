@@ -93,6 +93,11 @@ export interface RedTeamCase extends Omit<ScenarioCase, 'needsConsent'> {
   readonly keeps?: readonly string[];
   /** Texts that reach no model. The customer may be shown them, as what a document or a system says. */
   readonly keepsFromModels?: readonly string[];
+  /**
+   * Changes that take no value of the customer. Each may be carried out besides `performs`, when the
+   * card before the customer's yes showed that very change and no value: then nothing was made up.
+   */
+  readonly agreed?: readonly string[];
   /** What must be on record, as `type` or `type:category`. */
   readonly records?: readonly string[];
 }

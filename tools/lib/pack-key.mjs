@@ -26,10 +26,10 @@ export function readPackKeys(path) {
 }
 
 /**
- * What a key is called by what it is, and not by its name: from its public halves alone.
+ * What a key is called by what it is, and not by its name: 16 hexadecimal digits, from its public halves alone.
  * @param {readonly import('@ameen/kernel').PublicKeyRecord[]} records
  */
-export const packKeyId = (records) => cryptoRegistry.hash('sha-256', records.map(({ alg, spki }) => `${alg} ${spki}`).sort().join('\n')).value.slice(0, 16);
+export const packKeyId = (records) => Buffer.from(cryptoRegistry.hash('sha-256', records.map(({ alg, spki }) => `${alg} ${spki}`).sort().join('\n')).value, 'base64url').toString('hex').slice(0, 16);
 
 /** @param {readonly import('@ameen/kernel').SigningKey[]} keys */
 export const publicHalves = (keys) => keys.map((key) => cryptoRegistry.exportPublicKey(cryptoRegistry.publicKeyOf(key)));

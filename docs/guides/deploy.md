@@ -47,17 +47,20 @@ Documents and pages are written by strangers. `tools/serve-reader.mjs` reads the
 
 It does not start where there is a network or no limit on memory, and says which. When it is not there, documents wait or are refused with `reader_unavailable`; customers are answered as before. With it, web addresses are read by default; `"knowledge": { "addresses": false }` says no.
 
+In production the server does not start without it, unless `READ_WITHOUT_WALLS=accept` takes the risk by name ([server](server.md)).
+
 ## One machine with Compose
 
-Needs Docker or Podman with Compose (tried with version 5.8), and 5 GB of memory.
+Needs Docker with Compose, or Podman (see below), and 5 GB of memory.
 
 ```
 cd deploy/compose
 cp .env.example .env                       # the image with its digest, the hosts, the provider of the models
 AMEEN_IMAGE=<image@digest> sh prepare.sh   # makes the secrets, once
+install -m 0644 <public keys of the release> config/pack-keys.json
 ```
 
-Then put the public keys of the release into `config/pack-keys.json` and the key of the model provider into `secrets/model-key` (`chmod 0444`), look through `config/settings.json` and `config/model-routes.json`, and
+Then write the key of the model provider into `secrets/model-key` (`chmod 0444`), look through `config/model-routes.json`, and fill in `config/settings.json`: `consoleHost`, and **`platformIssuers`, which is empty**. Until it names where the operator's staff sign in, nobody can sign in to the operator's console and no tenant can be made: [control plane, "Set it up"](control-plane.md#set-it-up). Then:
 
 ```
 docker compose up --detach
@@ -66,7 +69,17 @@ docker compose logs --follow server
 
 `MODEL_FIRST_START` is for the first start only ([model gateway](model-gateway.md#bringing-in-a-new-model)): take it out afterwards. Caddy gets the certificates by itself; every host in `AMEEN_HOSTS` must lead to this machine, and ports 80 and 443 must be open. Tenants and staff are made in the operator's console, at `consoleHost`.
 
-**A new release:** change `AMEEN_IMAGE`, then `docker compose up --detach`. The schema is brought up to date first; the server stops in order and requests wait meanwhile.
+**With Podman** give `ENGINE=podman` to `prepare.sh`, and write `podman compose` where `docker compose` stands here. That command starts a Compose program that has to be installed beside Podman. The recipe was tried with Docker's Compose against the socket of Podman, and not with `podman-compose`.
+
+**A first start that was cut off** while the database was being made leaves a directory that is neither empty nor complete, and the roles of the database are missing: `migrate` ends with a refused password or an unknown role. As long as nothing was ever kept in it, make it again. This deletes the database:
+
+```
+docker compose down
+docker volume rm ameen_postgres
+docker compose up --detach
+```
+
+**A new release:** change `AMEEN_IMAGE`, then `docker compose up --detach`. The schema is brought up to date first; the server stops in order and requests wait meanwhile. If `migrate` fails, the new server is not started: put the image before back into `AMEEN_IMAGE` and run `docker compose up --detach --no-deps reader server`. What was applied stays, and the next attempt goes on from there; the release before runs with it ([store](store.md#migrations)).
 
 **Keep `secrets/` safe and apart from the data.** Without `signing-key`, new receipts are signed with another key, and without `owner-password` nobody changes the schema.
 
@@ -74,27 +87,56 @@ If the network `172.30.41.0/24` is taken on your machine, change it in three pla
 
 ## One machine with systemd and Caddy
 
-Needs systemd 250 or later, Node 24 and Caddy 2 from its own package.
+Needs systemd 251 or later (`systemctl --version`; the units name the directory of their secrets with `%d`, which came with it), Node 24 and Caddy 2 from its own package.
 
 ```
 npm ci && npm run typecheck && npm run build:console
-node tools/assemble-image.mjs /tmp/ameen
-node tools/sign-packs.mjs --release --key <private key> --root /tmp/ameen
-sudo sh deploy/vm/install.sh /tmp/ameen "$(command -v node)"
+release=$(mktemp -d)                       # an empty directory, each time
+node tools/assemble-image.mjs "$release"
+node tools/sign-packs.mjs --release --key <private key> --key-id <its id> --root "$release"
+sudo sh deploy/vm/install.sh "$release" "$(command -v node)"
+sudo install -m 0644 <public keys of the release> /etc/ameen/pack-keys.json
 ```
 
-Look through `/etc/ameen`, put `pack-keys.json` there and the key of the model provider into `/etc/ameen/secrets/model-key`. Then:
+Look through `/etc/ameen`: the key of the model provider goes into `secrets/model-key`, the hosts into `caddy.env`, and `settings.json` needs `consoleHost` and **`platformIssuers`, which is empty**: until it is filled in nobody can sign in to make a tenant ([control plane, "Set it up"](control-plane.md#set-it-up)).
+
+Data is in `/var/lib/ameen/ameen.db`. For PostgreSQL make the roles as the guide [Store](store.md#postgresql-roles) says, set `STORE=postgres` in `ameen.env`, write the two addresses into `secrets/service-url` and `secrets/owner-url`, and bring the schema up to date **before the first start**:
 
 ```
+sudo systemctl start ameen-migrate         # with PostgreSQL only
 sudo systemctl enable --now ameen-reader ameen
-sudo install -D deploy/vm/caddy-ameen.conf /etc/systemd/system/caddy.service.d/ameen.conf
-sudo install deploy/caddy/Caddyfile /etc/caddy/Caddyfile
+sudo install -D -m 0644 deploy/vm/caddy-ameen.conf /etc/systemd/system/caddy.service.d/ameen.conf
+sudo install -m 0644 deploy/caddy/Caddyfile /etc/caddy/Caddyfile
 sudo systemctl daemon-reload && sudo systemctl restart caddy
 ```
 
-Data is in `/var/lib/ameen/ameen.db`. For PostgreSQL make the roles as the guide [Store](store.md#postgresql-roles) says, set `STORE=postgres`, write the two addresses into `secrets/service-url` and `secrets/owner-url`, and run `systemctl start ameen-migrate` before each new release.
+**A new release** is installed, then migrated, then started, in this order:
 
-**A new release:** `install.sh` again, then `systemctl restart ameen-reader ameen`. To go back, let `/opt/ameen/current` lead to the directory before, and restart; schema changes allow one release back ([store](store.md#migrations)). Old releases under `/opt/ameen/releases` are yours to remove.
+```
+sudo sh deploy/vm/install.sh "$release" "$(command -v node)"
+sudo systemctl start ameen-migrate         # with PostgreSQL only
+sudo systemctl restart ameen-reader ameen
+```
+
+`install.sh` lets `/opt/ameen/current` lead to the new release and `/opt/ameen/previous` to the one before. The server that runs is still the old one until the restart.
+
+**When the migration fails, or to go back:** do not restart yet, because `current` leads to the new release already, and a restart of the machine would start it. Let it lead back first:
+
+```
+sudo ln -sfn "$(readlink /opt/ameen/previous)" /opt/ameen/current
+sudo systemctl restart ameen-reader ameen  # only where the new release was started
+```
+
+Migrations that were applied stay, and the release before runs with them ([store](store.md#migrations)): one release back, and no further. `journalctl -u ameen-migrate` names the statement that failed. When the cause is gone, install the release again and go on with the migration. With SQLite the server changes the schema itself when it starts.
+
+Old releases under `/opt/ameen/releases` are yours to remove, except the two that are named.
+
+## Limits of the recipes
+
+- **Local users of the machine.** With systemd the server listens on `127.0.0.1` and believes what comes from there about the client's address and host (`TRUSTED_PROXIES`). Every user and program of the machine can connect there and write those headers. Give nobody else an account on it, and run nothing else on it that strangers can steer.
+- **Every client as one address.** An engine without root, and some with it, hand connections on under an address of their own. Caddy then sees one client, limits for each address count all of them together, and the ledger names that address. Look at the address Caddy logs or the server records for a request from outside before you rely on it; with Podman, a network mode that keeps the source address, or a run as root, helps.
+- **Podman after the machine was started again.** Podman has no service that starts containers by itself. `restart: unless-stopped` needs `podman-restart.service` or units of your own, and without root also `loginctl enable-linger`. It was not tried.
+- **SELinux.** Where it is on, containers may not read the directories of the recipe (`config`, `models`, `postgres`, `caddy`, `secrets`). Give those mounts of `compose.yaml` the option `z` (`:ro,z`), or label the directories yourself. The files are as they were made for a machine without it.
 
 ## Not there yet
 
@@ -107,4 +149,4 @@ node tools/test-compose.mjs --image <image> --keys <public keys>
 node tools/test-vm.mjs --image <image> --keys <public keys>        # needs a privileged container
 ```
 
-Both do what is written above, in a copy, and remove it.
+Each brings its recipe up in a copy, tries it and removes it. **Tried:** Compose from `prepare.sh` to a second start, with PostgreSQL and behind Caddy; systemd with `install.sh`, SQLite, Caddy in front, a second release and the way back. **Not tried:** certificates of real hosts (Caddy signs its own for `localhost`); PostgreSQL and `ameen-migrate` under systemd; Caddy's own package, of which only the program is taken; a machine that is started again; a migration that fails; a sign-in to the console.

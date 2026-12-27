@@ -38,4 +38,7 @@ fi
 for name in settings model-routes; do
   if [ ! -e "config/$name.json" ]; then cp "config/$name.example.json" "config/$name.json"; chmod 0644 "config/$name.json"; echo "prepare: look through config/$name.json"; fi
 done
-[ -e config/pack-keys.json ] || echo 'prepare: put the public keys of the release into config/pack-keys.json' >&2
+# No secret is in these. The users in the containers are none of this machine's, so whatever the umask was, others must be able to read.
+chmod a+rx config
+chmod a+r config/*.json postgres/10-roles.sh ../caddy/Caddyfile
+[ -e config/pack-keys.json ] || echo 'prepare: put the public keys of the release into config/pack-keys.json (install -m 0644)' >&2

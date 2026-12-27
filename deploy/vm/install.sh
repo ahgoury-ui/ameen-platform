@@ -31,6 +31,12 @@ if [ ! -d "$to" ]; then
 fi
 install -m 0755 "$node" /opt/ameen/node/bin/node.new
 mv /opt/ameen/node/bin/node.new /opt/ameen/node/bin/node
+# Where to go back to: the release that was there before this one.
+before="$(readlink /opt/ameen/current || true)"
+if [ -n "$before" ] && [ "$before" != "$to" ]; then
+  ln -sfn "$before" /opt/ameen/previous.new
+  mv -T /opt/ameen/previous.new /opt/ameen/previous
+fi
 ln -sfn "$to" /opt/ameen/current.new
 mv -T /opt/ameen/current.new /opt/ameen/current
 
@@ -56,5 +62,6 @@ for name in settings model-routes; do
 done
 install -m 0644 "$here/ameen.service" "$here/ameen-reader.service" "$here/ameen-migrate.service" /etc/systemd/system/
 systemctl daemon-reload
-[ -e /etc/ameen/pack-keys.json ] || echo 'install: put the public keys of the release into /etc/ameen/pack-keys.json'
-echo "install: $to is in place; look through /etc/ameen, then: systemctl enable --now ameen-reader ameen, or systemctl restart ameen-reader ameen"
+# Public, and read by the user of the server, whatever umask it was copied with.
+if [ -e /etc/ameen/pack-keys.json ]; then chmod 0644 /etc/ameen/pack-keys.json; else echo 'install: put the public keys of the release into /etc/ameen/pack-keys.json (install -m 0644)'; fi
+echo "install: $to is in place; nothing was started. With PostgreSQL: systemctl start ameen-migrate. Then, the first time, after a look through /etc/ameen: systemctl enable --now ameen-reader ameen; after that: systemctl restart ameen-reader ameen"

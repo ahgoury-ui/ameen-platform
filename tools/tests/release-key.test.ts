@@ -58,6 +58,7 @@ test('a key for packs has two algorithms; its public half holds nothing private;
   const [open, own] = [readFileSync(at('public.json'), 'utf8'), readFileSync(at('private.json'), 'utf8')];
   assert.deepEqual((JSON.parse(open) as { keys: { alg: string; kid: string }[] }).keys.map(({ alg, kid }) => [alg, kid]), [['ed25519', 'test-release-ed25519'], ['ml-dsa-65', 'test-release-ml-dsa-65']]);
   assert.doesNotMatch(open, /pkcs8/);
+  assert.match(idOf('public.json'), /^[0-9a-f]{16}$/);
   assert.equal((JSON.parse(own) as { keys: { pkcs8: string }[] }).keys.filter(({ pkcs8 }) => pkcs8.length > 40).length, 2, 'the private half is JSON and nothing else');
   if (process.platform !== 'win32') assert.equal(statSync(at('private.json')).mode & 0o777, 0o600);
   for (const [first, second] of [['private.json', 'fresh.json'], ['fresh.json', 'public.json'], ['fresh.json', 'fresh.json']] as const) {

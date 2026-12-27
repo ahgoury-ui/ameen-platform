@@ -49,6 +49,12 @@ test('Compose: the reader has no network, no secret and no swap, and another use
   assert.match(compose, /^ {2}data: \{ internal: true \}/m);
 });
 
+test('Compose: every service has the walls, a limit on its log, and no right that is not named', () => {
+  for (const name of ['postgres', 'migrate', 'reader', 'server', 'caddy']) assert.match(service(name), /<<: \*walls/, name);
+  for (const wall of ['read_only: true', 'cap_drop: [ALL]', 'no-new-privileges:true', 'max-size: 20m']) assert.ok(compose.slice(0, compose.indexOf('services:')).includes(wall), wall);
+  assert.deepEqual([...compose.matchAll(/^ +cap_add: \[(.*)\]/gm)].map(([, named]) => named), ['CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID', 'NET_BIND_SERVICE']);
+});
+
 test('systemd: the same, with the walls of the service manager', () => {
   const [server, reader] = [unit('ameen'), unit('ameen-reader')];
   for (const wall of ['PrivateNetwork=yes', 'RestrictAddressFamilies=AF_UNIX', 'MemorySwapMax=0', 'LimitCORE=0', 'User=ameen-reader', 'RuntimeDirectoryMode=0750']) assert.ok(reader.includes(wall), wall);

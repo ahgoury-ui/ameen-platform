@@ -4,7 +4,7 @@
  *   COMPOSE  the command, as a JSON list; ["docker","compose"] by default
  */
 import assert from 'node:assert/strict';
-import { cpSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { request } from 'node:https';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -71,7 +71,10 @@ const CHECKS = [
   ['the secrets are made once, are different, and are reached by nobody else', () => {
     prepare();
     writeFileSync(join(home, 'secrets/model-key'), 'none', { mode: 0o444 });
-    cpSync(values.keys ?? '', join(home, 'config/pack-keys.json'));
+    // As somebody has them whose umask is 077: the next run makes them readable for the users in the containers.
+    writeFileSync(join(home, 'config/pack-keys.json'), readFileSync(values.keys ?? ''), { mode: 0o600 });
+    chmodSync(join(base, 'caddy/Caddyfile'), 0o600);
+    chmodSync(join(home, 'config'), 0o700);
     const made = secrets();
     assert.equal(made.length, 8);
     assert.equal(new Set(made.map(([, value]) => value)).size, 8);
@@ -95,6 +98,13 @@ const CHECKS = [
       assert.ok(said.length > 100, service);
       assert.ok(!values.some((value) => said.includes(value)), service);
     }
+  }],
+  ['every container has the walls: what it does not need is taken away, and its log is limited', () => {
+    const engineSays = inspect('postgres', '{{.HostConfig.ReadonlyRootfs}} {{json .HostConfig.SecurityOpt}}');
+    assert.match(engineSays, /^true .*no-new-privileges/);
+    for (const service of ['postgres', 'migrate', 'reader', 'server', 'caddy']) assert.equal(inspect(service, '{{.HostConfig.ReadonlyRootfs}}'), 'true', service);
+    const main = run(engine, ['exec', container('postgres'), 'sh', '-c', 'grep -E "^(Uid|CapEff|NoNewPrivs)" /proc/1/status | tr -s "\\t\\n" " "']).stdout;
+    assert.match(main, /^Uid: 999 .*CapEff: 0+ NoNewPrivs: 1/, 'the database itself runs as its own user with no right left');
   }],
   ['the reader reaches nothing, is limited, and reads for the server', () => {
     const address = inspect('postgres', '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}');
@@ -130,7 +140,8 @@ try {
   try {
     compose('down', '--volumes', '--timeout', '30');
   } catch (error) {
-    console.error(String(error));
+    failed = 1;
+    console.error(`FAIL  it is taken down again: ${String(error)}`);
   }
   rmSync(base, { recursive: true, force: true, maxRetries: 5 });
 }

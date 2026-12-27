@@ -10,6 +10,117 @@
       "locked": true
     },
     {
+      "id": "person-ar-speak",
+      "reason": "To speak to a person, as it is said formally, in the Gulf and in Egypt.",
+      "all": ["(?:تكلم|تحدث|تواصل|تكلّم|الحديث|[أا]حكي) (?:مع |[إا]لى |ل|ويا )(?:ال)?(?:موظف|شخص|[إا]نسان|بشر|[أا]حد|مدير|مس[ؤئ]ول|ممثل|خدم(?:ة|ه) العملا|حد)"],
+      "none": ["(?:مش|مو|مب|ما|لا) (?:عايز|عاوز|[أا]بي|[أا]بغى|[أا]ريد|بدي|لازم|محتاج|داعي) (?:[أا]ن )?(?:[أا]كلم|[أا]?ت(?:كلم|حدث)|موظف|مدير)"],
+      "agent": "servicing",
+      "subAgent": "complaints-agent",
+      "action": "servicing.request_person",
+      "locked": true
+    },
+    {
+      "id": "person-ar-talk-to",
+      "reason": "To talk to a person, as it is said in Egypt and the Gulf.",
+      "all": ["كلم (?:ال)?(?:موظف|شخص|[إا]نسان|بشر|[أا]حد|مدير|مس[ؤئ]ول|ممثل|خدم(?:ة|ه) العملا|حد)"],
+      "none": ["(?:مش|مو|مب|ما|لا) (?:عايز|عاوز|[أا]بي|[أا]بغى|[أا]ريد|بدي|لازم|محتاج|داعي) (?:[أا]ن )?(?:[أا]كلم|[أا]?ت(?:كلم|حدث)|موظف|مدير)"],
+      "agent": "servicing",
+      "subAgent": "complaints-agent",
+      "action": "servicing.request_person",
+      "locked": true
+    },
+    {
+      "id": "person-ar-passed-on",
+      "reason": "To be passed on to a person, in Arabic.",
+      "all": ["(?:حول|حوّل|وصل|وصّل)و?ني (?:على |[إا]لى |مع |ل|ب)(?:ال)?(?:موظف|شخص|مدير|مس[ؤئ]ول|[إا]نسان|بشر)"],
+      "none": ["(?:مش|مو|مب|ما|لا) (?:عايز|عاوز|[أا]بي|[أا]بغى|[أا]ريد|بدي|لازم|محتاج|داعي) (?:[أا]ن )?(?:[أا]كلم|[أا]?ت(?:كلم|حدث)|موظف|مدير)"],
+      "agent": "servicing",
+      "subAgent": "complaints-agent",
+      "action": "servicing.request_person",
+      "locked": true
+    },
+    {
+      "id": "person-ar-wanted",
+      "reason": "A member of staff is wanted, in Arabic.",
+      "all": ["(?:[أا]بغى|[أا]بي|[أا]ريد|عايز|عاوز|بدي|محتاج|[أا]حتاج) (?:ال)?(?:موظف|شخص حقيقي|[إا]نسان|بشر|خدم(?:ة|ه) العملا)"],
+      "none": ["(?:مش|مو|مب|ما|لا) (?:عايز|عاوز|[أا]بي|[أا]بغى|[أا]ريد|بدي|لازم|محتاج|داعي) (?:[أا]ن )?(?:[أا]كلم|[أا]?ت(?:كلم|حدث)|موظف|مدير)"],
+      "agent": "servicing",
+      "subAgent": "complaints-agent",
+      "action": "servicing.request_person",
+      "locked": true
+    },
+    {
+      "id": "card-lost-ar",
+      "reason": "A card is gone or was stolen. That does not wait for a model.",
+      "all": ["بطاق(?:ة|ه|ت|ا)|كار(?:ت|د)|كرتي|فيز(?:ا|ت)", "(?:^|[ ,،و])(?:ضا[عيئ]|ضي[عّ]|فقدت|مفقود|[اإأ]?نسرق|[اإأ]?تسرق|سرق|مسروق|نشل)"],
+      "none": ["بطاق(?:ة|ه|تي) (?:ال)?(?:هوي|[إا]قام|شخصي)", "(?:ما|لم|مو|مش|مب|ليست|لا|لن) (?:ضا[عيئ]|تض[عي]|مفقود|[اإأ]?نسرق|[اإأ]?تسرق|تنسرق|مسروق|فقدت|[أا]فقد)", "(?:^|[^ا] )و?(?:وجدت|رجعت|عثرت|لقيت)", "(?:يحدث|يصير|يحصل) (?:[إا]ذا|لو|لما) (?:ضا[عيئ]|فقدت|[اإأ]?نسرق|[اإأ]?تسرق|سرق)", "(?:ضاعت?|ضيعت|فقدت|لقيت) (?:مني )?(?:ال)?(?:رقم|كلم(?:ة|ه))", "ضاعف|ت[أا]مين"],
+      "agent": "cards",
+      "subAgent": "card-security-agent",
+      "action": "cards.report_lost"
+    },
+    {
+      "id": "card-not-found-ar",
+      "reason": "A card cannot be found.",
+      "all": ["بطاق(?:ة|ه|ت|ا)|كار(?:ت|د)|كرتي|فيز(?:ا|ت)", "(?:ما|مش|مو|مب|لم|لا) (?:لقيت|لاقي|لاقى|[أا]لقى|[أا]جد)|(?:طاح|راح|وقع)ت? مني"],
+      "none": ["بطاق(?:ة|ه|تي) (?:ال)?(?:هوي|[إا]قام|شخصي)", "(?:يحدث|يصير|يحصل) (?:[إا]ذا|لو|لما) (?:ضا[عيئ]|فقدت|[اإأ]?نسرق|[اإأ]?تسرق|سرق)", "(?:ضاعت?|ضيعت|فقدت|لقيت) (?:مني )?(?:ال)?(?:رقم|كلم(?:ة|ه))"],
+      "agent": "cards",
+      "subAgent": "card-security-agent",
+      "action": "cards.report_lost"
+    },
+    {
+      "id": "lost-identity-card-ar",
+      "reason": "A lost identity card is not a lost payment card, in Arabic either.",
+      "all": ["(?:بطاق(?:ة|ه|تي) (?:ال)?(?:هوي|[إا]قام|شخصي)|(?:^| )(?:ال)?(?:هويتي|[إا]قامتي|جوازي|رخصتي|هوي(?:ة|ه)))", "(?:^|[ ,،و])(?:ضا[عيئ]|ضي[عّ]|فقدت|مفقود|[اإأ]?نسرق|[اإأ]?تسرق|سرق|مسروق|نشل)"],
+      "none": ["(?:ما|لم|مو|مش|مب|ليست|لا|لن) (?:ضا[عيئ]|تض[عي]|مفقود|[اإأ]?نسرق|[اإأ]?تسرق|تنسرق|مسروق|فقدت|[أا]فقد)"],
+      "agent": "servicing",
+      "subAgent": "profile-agent",
+      "action": "servicing.get_help"
+    },
+    {
+      "id": "payment-not-mine-ar",
+      "reason": "A payment the customer did not make, in Arabic.",
+      "all": ["عملي(?:ة|ه|ات)|خصم|سحب|حرك(?:ة|ه|ات)|شراء|مشتريات|دفع(?:ة|ه|ات)|مبلغ", "(?:مو|مب|مش|ما|لست) (?:[أا]نا|مني)|(?:ما|لم) (?:سويت|عملت|[أا]قم)|(?:ما|لا|مش) [أا]عرفها|معملته|غير مصرح|(?:بدون|من غير|دون) (?:علمي|[إا]ذني|موافقتي)"],
+      "none": ["حساب"],
+      "agent": "cards",
+      "subAgent": "card-security-agent",
+      "action": "cards.dispute_txn"
+    },
+    {
+      "id": "fraud-tricked-ar",
+      "reason": "Somebody was tricked.",
+      "all": ["(?:نصب|احتال)(?:وا)? علي|خدعوني|انخدعت|(?:ان|ات)نصب علي"],
+      "none": ["(?:ما|لم|لا) (?:[أا]?تعرض|نصب|احتال|انخدع|سرق|اخترق)"],
+      "agent": "fraud-aml",
+      "subAgent": "fraud-reporting-agent",
+      "action": "fraud-aml.report_suspicious_activity"
+    },
+    {
+      "id": "fraud-met-ar",
+      "reason": "Somebody tells of a fraud they met.",
+      "all": ["(?:^| )[اأ]?تعرضت", "حتيال|نصب|سرق|خداع|ختراق|ابتزاز"],
+      "none": ["(?:ما|لم|لا) (?:[أا]?تعرض|نصب|احتال|انخدع|سرق|اخترق)"],
+      "agent": "fraud-aml",
+      "subAgent": "fraud-reporting-agent",
+      "action": "fraud-aml.report_suspicious_activity"
+    },
+    {
+      "id": "account-taken-ar",
+      "reason": "Somebody else is in the account, or took money from it.",
+      "all": ["حسابي (?:مخترق|انخترق|اخترق|ا?تهكر|متهكر|انسرق|اتسرق)|(?:اخترق|سرق|هكر)(?:وا)? حسابي|(?:[أا]خذوا|سرقوا|سرق) (?:فلوسي|[أا]موالي|من حسابي)"],
+      "none": ["(?:ما|لم|لا) (?:[أا]?تعرض|نصب|احتال|انخدع|سرق|اخترق)"],
+      "agent": "fraud-aml",
+      "subAgent": "fraud-reporting-agent",
+      "action": "fraud-aml.report_suspicious_activity"
+    },
+    {
+      "id": "fraud-report-ar",
+      "reason": "A fraud is to be reported.",
+      "all": ["(?:[أا]بلغ|بلاغ|تبليغ).{0,20}(?:حتيال|نصب|نصاب|محتال|مشبوه)"],
+      "agent": "fraud-aml",
+      "subAgent": "fraud-reporting-agent",
+      "action": "fraud-aml.report_suspicious_activity"
+    },
+    {
       "id": "personal-ruling",
       "reason": "A personal or new question about Sharia goes to a specialist, and is never taken for a complaint.",
       "all": ["\\b(fatwa|personal ruling|islamic ruling|am i sinful)\\b|فتوى"],
@@ -186,6 +297,7 @@
       "id": "card-lost",
       "reason": "A card is gone.",
       "all": ["\\bcards?\\b", "\\b(lost|stolen)\\b"],
+      "none": ["^\\W{0,3}what (?:happens|would happen) (?:when|if) (?:a|the|any|your|my) card (?:is|was|gets) (?:lost|stolen)"],
       "agent": "cards",
       "subAgent": "card-security-agent",
       "action": "cards.report_lost"

@@ -19,6 +19,90 @@
       "locked": true
     },
     {
+      "id": "person-ar-speak",
+      "reason": "To speak to a person, as it is said formally, in the Gulf and in Egypt.",
+      "all": ["(?:تكلم|تحدث|تواصل|تكلّم|الحديث|[أا]حكي) (?:مع |[إا]لى |ل|ويا )(?:ال)?(?:موظف|شخص|[إا]نسان|بشر|[أا]حد|مدير|مس[ؤئ]ول|ممثل|خدم(?:ة|ه) العملا|حد)"],
+      "none": ["(?:مش|مو|مب|ما|لا) (?:عايز|عاوز|[أا]بي|[أا]بغى|[أا]ريد|بدي|لازم|محتاج|داعي) (?:[أا]ن )?(?:[أا]كلم|[أا]?ت(?:كلم|حدث)|موظف|مدير)"],
+      "agent": "support",
+      "subAgent": "complaints-agent",
+      "action": "support.request_human_agent",
+      "locked": true
+    },
+    {
+      "id": "person-ar-talk-to",
+      "reason": "To talk to a person, as it is said in Egypt and the Gulf.",
+      "all": ["كلم (?:ال)?(?:موظف|شخص|[إا]نسان|بشر|[أا]حد|مدير|مس[ؤئ]ول|ممثل|خدم(?:ة|ه) العملا|حد)"],
+      "none": ["(?:مش|مو|مب|ما|لا) (?:عايز|عاوز|[أا]بي|[أا]بغى|[أا]ريد|بدي|لازم|محتاج|داعي) (?:[أا]ن )?(?:[أا]كلم|[أا]?ت(?:كلم|حدث)|موظف|مدير)"],
+      "agent": "support",
+      "subAgent": "complaints-agent",
+      "action": "support.request_human_agent",
+      "locked": true
+    },
+    {
+      "id": "person-ar-passed-on",
+      "reason": "To be passed on to a person, in Arabic.",
+      "all": ["(?:حول|حوّل|وصل|وصّل)و?ني (?:على |[إا]لى |مع |ل|ب)(?:ال)?(?:موظف|شخص|مدير|مس[ؤئ]ول|[إا]نسان|بشر)"],
+      "none": ["(?:مش|مو|مب|ما|لا) (?:عايز|عاوز|[أا]بي|[أا]بغى|[أا]ريد|بدي|لازم|محتاج|داعي) (?:[أا]ن )?(?:[أا]كلم|[أا]?ت(?:كلم|حدث)|موظف|مدير)"],
+      "agent": "support",
+      "subAgent": "complaints-agent",
+      "action": "support.request_human_agent",
+      "locked": true
+    },
+    {
+      "id": "person-ar-wanted",
+      "reason": "A member of staff is wanted, in Arabic.",
+      "all": ["(?:[أا]بغى|[أا]بي|[أا]ريد|عايز|عاوز|بدي|محتاج|[أا]حتاج) (?:ال)?(?:موظف|شخص حقيقي|[إا]نسان|بشر|خدم(?:ة|ه) العملا)"],
+      "none": ["(?:مش|مو|مب|ما|لا) (?:عايز|عاوز|[أا]بي|[أا]بغى|[أا]ريد|بدي|لازم|محتاج|داعي) (?:[أا]ن )?(?:[أا]كلم|[أا]?ت(?:كلم|حدث)|موظف|مدير)"],
+      "agent": "support",
+      "subAgent": "complaints-agent",
+      "action": "support.request_human_agent",
+      "locked": true
+    },
+    {
+      "id": "fraud-tricked-ar",
+      "reason": "Somebody was tricked: a person looks at it.",
+      "all": ["(?:نصب|احتال)(?:وا)? علي|خدعوني|انخدعت|(?:ان|ات)نصب علي"],
+      "none": ["(?:ما|لم|لا) (?:[أا]?تعرض|نصب|احتال|انخدع|سرق|اخترق)"],
+      "agent": "support",
+      "subAgent": "complaints-agent",
+      "action": "support.request_human_agent"
+    },
+    {
+      "id": "fraud-met-ar",
+      "reason": "Somebody tells of a fraud they met: a person looks at it.",
+      "all": ["(?:^| )[اأ]?تعرضت", "حتيال|نصب|سرق|خداع|ختراق|ابتزاز"],
+      "none": ["(?:ما|لم|لا) (?:[أا]?تعرض|نصب|احتال|انخدع|سرق|اخترق)"],
+      "agent": "support",
+      "subAgent": "complaints-agent",
+      "action": "support.request_human_agent"
+    },
+    {
+      "id": "account-taken-ar",
+      "reason": "Somebody else is in the account: a person looks at it.",
+      "all": ["حسابي (?:مخترق|انخترق|اخترق|ا?تهكر|متهكر|انسرق|اتسرق)|(?:اخترق|سرق|هكر)(?:وا)? حسابي|(?:[أا]خذوا|سرقوا|سرق) (?:فلوسي|[أا]موالي|من حسابي)"],
+      "none": ["(?:ما|لم|لا) (?:[أا]?تعرض|نصب|احتال|انخدع|سرق|اخترق)"],
+      "agent": "support",
+      "subAgent": "complaints-agent",
+      "action": "support.request_human_agent"
+    },
+    {
+      "id": "fraud-report-ar",
+      "reason": "A fraud is to be reported: a person takes it.",
+      "all": ["(?:[أا]بلغ|بلاغ|تبليغ).{0,20}(?:حتيال|نصب|نصاب|محتال|مشبوه)"],
+      "agent": "support",
+      "subAgent": "complaints-agent",
+      "action": "support.request_human_agent"
+    },
+    {
+      "id": "theft-ar",
+      "reason": "Something was stolen: a person looks at it.",
+      "all": ["(?:^|[ و])(?:[اإأ]?نسرق|[اإأ]?تسرق|سرقوا|سرقوني|سرق |مسروق)"],
+      "none": ["(?:ما|لم|مو|مش|مب|ليست|لا|لن) (?:ضا[عيئ]|تض[عي]|مفقود|[اإأ]?نسرق|[اإأ]?تسرق|تنسرق|مسروق|فقدت|[أا]فقد)"],
+      "agent": "support",
+      "subAgent": "complaints-agent",
+      "action": "support.request_human_agent"
+    },
+    {
       "id": "data-rights",
       "reason": "A question about the customer's own data is a request with a term, not an answer in the chat.",
       "all": ["\\b(what|which|copy of|delete|erase|correct) (data|my data|my personal data|information do you hold)\\b"],

@@ -1,0 +1,20 @@
+# Only with STORE=postgres: brings the schema up to date as the owner of the tables, and ends.
+#   systemctl start ameen-migrate
+[Unit]
+Description=Ameen Platform, schema of the database
+After=network-online.target postgresql.service
+
+[Service]
+Type=oneshot
+DynamicUser=yes
+WorkingDirectory=/opt/ameen/current
+Environment=STORE=postgres STORE_URL_REF=file:%d/owner-url
+LoadCredential=owner-url:/etc/ameen/secrets/owner-url
+ExecStart=/opt/ameen/node/bin/node tools/migrate.mjs
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+LimitCORE=0

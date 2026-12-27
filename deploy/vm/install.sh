@@ -1,0 +1,60 @@
+#!/bin/sh
+# Puts a release onto this machine, or a newer one beside the one that runs. Run it as root.
+# Usage: sh install.sh <release> <node>
+#   <release>  a directory with what tools/assemble-image.mjs puts together, its packs signed for the release
+#   <node>     the program of Node 24
+# What is there of settings and secrets is left alone. Nothing is started.
+set -eu
+release="${1:?name the directory of the release}"
+node="${2:?name the program of Node 24}"
+here="$(cd "$(dirname "$0")" && pwd)"
+[ "$(id -u)" = 0 ] || { echo 'install: run it as root' >&2; exit 1; }
+[ -f "$release/tools/serve.mjs" ] || { echo "install: $release is no release" >&2; exit 1; }
+case "$("$node" --version)" in v24.*) ;; *) echo "install: $node is not Node 24" >&2; exit 1 ;; esac
+
+getent group ameen >/dev/null || groupadd --system ameen
+nologin="$(command -v nologin || echo /bin/false)"
+for user in ameen ameen-reader; do
+  getent passwd "$user" >/dev/null || useradd --system --gid ameen --no-create-home --home-dir / --shell "$nologin" "$user"
+done
+
+# Named by what is in it: the same release has the same name, and another never takes its place.
+sum="$(cd "$release" && find . -type f -exec sha256sum {} + | sort | sha256sum | cut -c1-16)"
+to="/opt/ameen/releases/$sum"
+install -d -m 0755 /opt/ameen /opt/ameen/releases /opt/ameen/node /opt/ameen/node/bin
+if [ ! -d "$to" ]; then
+  rm -rf "$to.new"
+  cp -R "$release" "$to.new"
+  chown -R root:root "$to.new"
+  chmod -R u=rwX,go=rX "$to.new"
+  mv "$to.new" "$to"
+fi
+install -m 0755 "$node" /opt/ameen/node/bin/node.new
+mv /opt/ameen/node/bin/node.new /opt/ameen/node/bin/node
+ln -sfn "$to" /opt/ameen/current.new
+mv -T /opt/ameen/current.new /opt/ameen/current
+
+install -d -m 0755 /etc/ameen /var/lib/ameen-models
+install -d -m 0700 /etc/ameen/secrets
+umask 077
+random() { "$node" -e "process.stdout.write(require('node:crypto').randomBytes(32).toString('base64url'))"; }
+keep() {
+  [ ! -e "/etc/ameen/secrets/$1" ] || return 0
+  cat > "/etc/ameen/secrets/$1.new"
+  [ -s "/etc/ameen/secrets/$1.new" ] || { echo "install: $1 could not be made" >&2; exit 1; }
+  mv "/etc/ameen/secrets/$1.new" "/etc/ameen/secrets/$1"
+}
+[ -e /etc/ameen/secrets/api-key-pepper ] || random | keep api-key-pepper
+[ -e /etc/ameen/secrets/signing-key ] || (cd "$to" && "$node" tools/make-signing-key.mjs) | keep signing-key
+# The service names all of them, so each must be there. These say that nobody has filled them in.
+for name in model-key service-url owner-url; do echo none | keep "$name"; done
+umask 022
+[ -e /etc/ameen/ameen.env ] || install -m 0644 "$here/ameen.env.example" /etc/ameen/ameen.env
+[ -e /etc/ameen/caddy.env ] || printf 'AMEEN_HOSTS=chat.shop.example, platform.example\nAMEEN_UPSTREAM=127.0.0.1:8080\n' > /etc/ameen/caddy.env
+for name in settings model-routes; do
+  [ -e "/etc/ameen/$name.json" ] || install -m 0644 "$here/../compose/config/$name.example.json" "/etc/ameen/$name.json"
+done
+install -m 0644 "$here/ameen.service" "$here/ameen-reader.service" "$here/ameen-migrate.service" /etc/systemd/system/
+systemctl daemon-reload
+[ -e /etc/ameen/pack-keys.json ] || echo 'install: put the public keys of the release into /etc/ameen/pack-keys.json'
+echo "install: $to is in place; look through /etc/ameen, then: systemctl enable --now ameen-reader ameen, or systemctl restart ameen-reader ameen"

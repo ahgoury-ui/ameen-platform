@@ -134,7 +134,8 @@ networks:
   data: { internal: true }
   # The way in, and the server's way to its models and to the systems of the tenants.
   front:
-    ipam: { config: [{ subnet: 172.30.41.0/24 }] }
+    # Caddy's address is fixed, because the server trusts it by its address. The others get theirs from the upper half.
+    ipam: { config: [{ subnet: 172.30.41.0/24, ip_range: 172.30.41.128/25 }] }
 
 volumes:
   postgres:

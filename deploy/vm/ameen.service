@@ -1,0 +1,59 @@
+# The server of one machine. docs/guides/deploy.md, decision 0100.
+[Unit]
+Description=Ameen Platform
+After=network-online.target ameen-reader.service
+Wants=network-online.target ameen-reader.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=exec
+User=ameen
+Group=ameen
+WorkingDirectory=/opt/ameen/current
+EnvironmentFile=/etc/ameen/ameen.env
+Environment=APP_ENV=production NODE_ENV=production READER_SOCKET=/run/ameen-reader/reader.sock
+# Each secret is handed over by the system as a file that only this service can read. In the
+# environment there are references and no values.
+LoadCredential=signing-key:/etc/ameen/secrets/signing-key
+LoadCredential=api-key-pepper:/etc/ameen/secrets/api-key-pepper
+LoadCredential=model-key:/etc/ameen/secrets/model-key
+LoadCredential=service-url:/etc/ameen/secrets/service-url
+Environment=SECRETS_DIR=%d SIGNING_KEY_REF=file:signing-key STORE_URL_REF=file:service-url
+ExecStart=/opt/ameen/node/bin/node tools/serve.mjs
+Restart=always
+RestartSec=2
+# The server stops in order on SIGTERM (decision 0053). Longer than SHUTDOWN_GRACE_MS and what follows it.
+KillMode=mixed
+TimeoutStopSec=60
+StateDirectory=ameen
+StateDirectoryMode=0700
+UMask=0077
+
+MemoryMax=1536M
+TasksMax=256
+LimitCORE=0
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectProc=invisible
+ProtectClock=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target

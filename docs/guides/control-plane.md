@@ -69,7 +69,7 @@ API keys, customers, services and agents are refused. Lists take `limit` (at mos
 | Audit | `/audit` |
 | Knowledge | `/knowledge/sources`, `/knowledge/answers`, `/knowledge/search`; for pictures `…/page`, `…/original` and `…/figures` of a source (guide [Knowledge](knowledge.md)) |
 | Configuration as code | `/bundle` |
-| The platform | `/platform/tenants`, `/platform/releases`, `/platform/switches`, `/platform/changes`, `/platform/audit` |
+| The platform | `/platform/tenants`, `/platform/models`, `/platform/releases`, `/platform/switches`, `/platform/changes`, `/platform/audit` |
 
 ## A change that two people make
 

@@ -11,6 +11,7 @@ import { PLATFORM_STAFF, TENANT_STAFF } from '../lib/demo-staff.mjs';
 import { ACCESS, CHANGES, LETTERS, PARTS, type ChangeAccess } from './admin-access.js';
 import { contentOf } from '../lib/connect-journey.mjs';
 import { PLATFORM, adminWorld, type AdminWorld } from './admin-helpers.js';
+import { checkedModel, modelWorld } from './model-routes.js';
 import { QUIET, SETTINGS, SHOP, askNext, furnish, reply, type Bundle } from './admin-tenant.js';
 
 type Level = 'tenant' | 'platform';
@@ -105,7 +106,8 @@ test('each role of the operator asks for, approves, carries out and sees exactly
   let ahead = 0;
   const now = (): number => Date.now() + ahead;
   const claims = (): Record<string, number> => ({ iat: Math.floor(now() / 1000), exp: Math.floor(now() / 1000) + 600 });
-  const world = await adminWorld(t, { tenants: ['demo-shop', 'demo-hotel', 'demo-bank', 'demo-clinic'], claims, server: { clock: { now } } });
+  const { config, fetcher } = modelWorld(t);
+  const world = await adminWorld(t, { tenants: ['demo-shop', 'demo-hotel', 'demo-bank', 'demo-clinic'], claims, config, server: { clock: { now }, fetcher } });
   const { ok, twoPeople, server: { modules: { store } } } = world;
   const ask = async (path: string, body: JsonObject): Promise<ChangeRequest> => (await ok(PLATFORM, 'demo-owner', `/platform/tenants/${path}`, { body: { reason: 'for the table', ...body } })).change;
   const suspend = async (id: string): Promise<number> => {
@@ -120,6 +122,7 @@ test('each role of the operator asks for, approves, carries out and sees exactly
   await store.storage.events.trim(tenantScope('demo-clinic'), LEDGER_STREAM, 2);
   const payloads: Payloads = Object.fromEntries((await Promise.all([
     ask('demo-hotel/identity', { change: 'set-issuer', config: OWN_SYSTEMS }), ask('demo-bank/erase', { version: bank }), ask(`${SHOP}/restore`, { bundle }),
+    checkedModel(world.server.modules.modelLife).then(async (id) => (await ok(PLATFORM, 'demo-owner', `/platform/models/${id}/advance`, { body: { to: 'shadow', reason: 'for the table' } })).change),
     ok(PLATFORM, 'demo-owner', '/platform/tenants/demo-clinic/ledger').then(({ damage }) => ask('demo-clinic/ledger/recovery', { state: damage.state })),
   ])).map(({ kind, payload }) => [kind, payload]));
   assert.deepEqual(Object.keys(payloads).sort(), Object.keys(CHANGES.platform).sort());

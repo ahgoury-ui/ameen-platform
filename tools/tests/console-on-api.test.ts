@@ -49,7 +49,7 @@ test('the console and the table of endpoints say the same', async (t) => {
       for (const action of actionsOf(block)) {
         const input = known.get(named(action))?.input ?? {};
         // Values that come from a row or from what was read first are there as the API gives them.
-        const context = contextOf({ id: 'x', version: 1, versions: { web: 1, access: 1 }, exchanger: 'x', settings: {}, status: 'active', purpose: 'x', value: 'x', issuer: 'x', audience: 'x', before: 'x', subject: { kind: 'x', id: 'x' } }, { version: 1, tenant: {}, damage: { state: {} } }, { digest: 'x' });
+        const context = contextOf({ id: 'x', version: 1, versions: { web: 1, access: 1 }, exchanger: 'x', settings: {}, status: 'active', purpose: 'x', value: 'x', issuer: 'x', audience: 'x', before: 'x', next: 'shadow', subject: { kind: 'x', id: 'x' } }, { version: 1, tenant: {}, damage: { state: {} } }, { digest: 'x' });
         const request = requestOf(action, filled(action), context);
         assert.ok('input' in request, `${screen.id}/${action.id}: ${JSON.stringify(request)}`);
         for (const name of Object.keys(request.input)) assert.ok(Object.hasOwn(input, name), `${screen.id}/${action.id} sends ${name}`);

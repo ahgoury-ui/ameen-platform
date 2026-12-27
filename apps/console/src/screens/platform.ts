@@ -55,6 +55,23 @@ export const platformScreens: readonly Screen[] = [
       { kind: 'list', id: 'fit', title: 's.fit', hint: 'h.fit', read: get('/platform/releases'), next: BY_CURSOR, columns: [col('l.tenant', 'tenantId', 'code'), col('l.status', 'status', 'state'), col('l.packs', 'packIds', 'list'), col('l.fits', 'versions', 'code'), col('l.problem', 'problem')] },
     ],
   },
+  {
+    id: 'platform-models', level: 'platform', group: 'platform', title: 's.models', intro: 'i.platformModels',
+    blocks: [
+      { kind: 'list', id: 'routes', title: 's.modelRoutes', read: get('/platform/models'), items: 'routes', columns: [col('l.route', 'route', 'code'), col('l.provider', 'provider', 'code'), col('l.model', 'model', 'code'), col('l.inService', 'inService', 'flag')] },
+      {
+        kind: 'list', id: 'life', title: 's.modelLife', hint: 'h.modelLife', read: get('/platform/models'),
+        columns: [col('l.route', 'route', 'code'), col('l.model', 'model', 'code'), col('l.status', 'stage', 'state'), col('l.since', 'since', 'time'), col('l.reason', 'reason'), col('l.next', 'next', 'state'), col('l.wanting', 'wanting', 'list'), col('l.samples', 'samples', 'code')],
+        actions: [{ id: 'register', method: 'POST', path: '/platform/models', title: 'a.registerModel', hint: 'h.registerModel', fields: [{ name: 'route', label: 'l.route', kind: 'text' }, { name: 'replaces', label: 'l.replaces', kind: 'text', optional: true }, REASON] }],
+        rowActions: [
+          { id: 'check', method: 'POST', path: '/platform/models/:id/check', title: 'a.checkModel', hint: 'h.checkModel', when: ({ stage }) => stage === 'registered' || stage === 'checked', fields: [REASON] },
+          { id: 'report', method: 'GET', path: '/platform/models/reports/:id', names: { id: 'lastReport' }, title: 'a.modelReport', answer: 'show', when: ({ lastReport }) => typeof lastReport === 'string' },
+          { id: 'advance', method: 'POST', path: '/platform/models/:id/advance', title: 'a.advanceModel', hint: 'h.advanceModel', when: ({ next }) => typeof next === 'string', fixed: { to: '$next' }, fields: [REASON] },
+          { id: 'take-back', method: 'POST', path: '/platform/models/:id/take-back', title: 'a.takeBackModel', hint: 'h.takeBackModel', grave: true, when: ({ stage }) => !['rejected', 'rolled_back', 'withdrawn'].includes(String(stage)), fields: [REASON] },
+        ],
+      },
+    ],
+  },
   { id: 'platform-approvals', level: 'platform', group: 'platform', title: 's.approvals', intro: 'i.approvals', blocks: [changeList('/platform')] },
   {
     id: 'platform-audit', level: 'platform', group: 'platform', title: 's.audit', intro: 'i.platformAudit',

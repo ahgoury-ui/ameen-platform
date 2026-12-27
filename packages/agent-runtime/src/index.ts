@@ -13,3 +13,4 @@ export { placesOf, type TextPlace } from './places.js';
 export { asksAboutOwn, forDocuments, isQuestion } from './asking.js';
 export { ENOUGH } from './knowledge.js';
 export { MIN_NAME_CHARS } from './model.js';
+export { ENGINE_INSTRUCTIONS } from './instructions.js';

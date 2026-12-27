@@ -50,6 +50,7 @@ export const CHANGES: Readonly<Record<'tenant' | 'platform', Readonly<Record<str
     'platform.tenant.restore': OWNERS,
     'platform.tenant.erase': { ...OWNERS, see: 'WOU' },
     'platform.ledger.recover': { ...OWNERS, see: 'WU' },
+    'platform.model.advance': { ...OWNERS, see: 'WOU' },
   },
 };
 
@@ -175,6 +176,12 @@ export const ACCESS: Readonly<Record<string, readonly [reach: string, clear?: st
   'GET /platform/releases': ['WOU'],
   'GET /platform/switches': ['WOU'],
   'PUT /platform/switches': ['W'],
+  'GET /platform/models': ['WOU'],
+  'GET /platform/models/reports/:id': ['WOU'],
+  'POST /platform/models': ['W'],
+  'POST /platform/models/:id/check': ['W'],
+  'POST /platform/models/:id/advance': ['W'],
+  'POST /platform/models/:id/take-back': ['W'],
   'GET /platform/audit': ['WU'],
   'POST /platform/audit/verify': ['WU'],
   'GET /platform/changes': ['WOU'],

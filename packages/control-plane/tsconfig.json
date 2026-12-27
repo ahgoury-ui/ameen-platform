@@ -10,6 +10,7 @@
   "references": [
     { "path": "../action-gateway" },
     { "path": "../agent-runtime" },
+    { "path": "../evals" },
     { "path": "../identity" },
     { "path": "../kernel" },
     { "path": "../knowledge" },

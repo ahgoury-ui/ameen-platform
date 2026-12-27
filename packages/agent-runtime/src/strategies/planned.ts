@@ -12,8 +12,8 @@ import type { Part, TurnContext } from '../types.js';
 import { byDefault } from './fast.js';
 import { settle } from './routed.js';
 import { settled, type Plan, type Strategy } from './strategy.js';
+import { PLAN_TASK } from '../instructions.js';
 
-const PLAN_TASK = 'Task: choose the tools whose results answer the customer message. Call only tools that are needed. If none fits, call none.';
 
 const open = (intent: Intent): boolean => intent.route.agent !== undefined && intent.route.unsure === 'action' && !intent.route.ask;
 

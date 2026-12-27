@@ -20,6 +20,7 @@ import { createListener, type Listener } from './http/listener.js';
 import { createSignIn } from './http/sign-in.js';
 import { createStreams, type Streams } from './http/stream.js';
 import { createLog, errorFields, type Log } from './log.js';
+import type { Fetcher } from '@ameen/model-gateway';
 import { createModules, type Modules } from './modules.js';
 import { countersOf, createMonitor, type Counters, type Monitor } from './monitor.js';
 import { checkConfig } from './preflight.js';
@@ -47,6 +48,8 @@ export interface ServerOptions {
   readonly pictures?: PictureReader;
   /** For tests, in place of the DNS. */
   readonly txt?: TxtResolver;
+  /** For tests, in place of the network to the models. */
+  readonly fetcher?: Fetcher;
   /** For tests: stands between the modules and the store, such as to let a write fail. */
   readonly wrapStore?: (store: StoreAdapter) => StoreAdapter;
   /** The operator's settings as a value, in place of their file. For tests and the demonstration: refused in production. */
@@ -70,6 +73,8 @@ export interface PlatformServer {
 const NOTICE_MS = 500;
 /** How long the store may take to close. A database that does not answer does not keep the process. */
 const CLOSE_MS = 15_000;
+/** What is still counted of a new model gets so long. A call beside a served one that takes longer is lost, and nothing with it. */
+const MODELS_MS = 5000;
 const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 interface Parts {
@@ -149,6 +154,7 @@ async function drain({ config, modules, log, listener, streams, monitor, worker,
   http.closeAllConnections();
   await closed;
   await Promise.all([monitor.stop(), caretaker.stop()]);
+  await Promise.race([modules.models.settled().then(() => modules.modelLife.settled()), pause(MODELS_MS)]);
   const written = (await Promise.all([modules.identity.settled(5000), modules.refusals.settled(5000)])).every(Boolean);
   if (!written) log('error', 'server.records.unwritten', {});
   const shut = modules.store.platform.close(platformScope()).then(() => true, (error: unknown) => (log('error', 'store.close.failed', errorFields(error)), true));
@@ -180,7 +186,7 @@ export async function startServer(options: ServerOptions): Promise<PlatformServe
     log('info', 'server.start.stage', { stage, ms: Math.round(performance.now() - began) });
   };
   onStage('settings');
-  const modules = await createModules({ onStage, config, settings: await settingsOf(config, options.settings), environment: options.environment ?? {}, hooks: options.hooks ?? {}, clock, log, nodeId, ...(options.transport ? { transport: options.transport } : {}), ...(options.pictures ? { pictures: options.pictures } : {}), ...(options.txt ? { txt: options.txt } : {}), ...(options.wrapStore ? { wrapStore: options.wrapStore } : {}) });
+  const modules = await createModules({ onStage, config, settings: await settingsOf(config, options.settings), environment: options.environment ?? {}, hooks: options.hooks ?? {}, clock, log, nodeId, ...(options.transport ? { transport: options.transport } : {}), ...(options.pictures ? { pictures: options.pictures } : {}), ...(options.fetcher ? { fetcher: options.fetcher } : {}), ...(options.txt ? { txt: options.txt } : {}), ...(options.wrapStore ? { wrapStore: options.wrapStore } : {}) });
   try {
     onStage('switch');
     await modules.mode.refresh();

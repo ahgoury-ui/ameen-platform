@@ -5,17 +5,18 @@ import { runPack, type EvalSet, type PackOutcome } from '@ameen/evals';
 import type { MockScript } from '@ameen/model-gateway';
 import { DEVELOPMENT_KEYS, createPackLoader } from '@ameen/packs';
 import { cryptoRegistry } from '@ameen/kernel';
+import { packIdentity } from '@ameen/server';
 import { PACK_HOOKS } from '../../packs/hooks.js';
 import { createPackEngine, keywordStub } from '../lib/pack-engine.mjs';
 
 const loader = createPackLoader({ trust: { keys: DEVELOPMENT_KEYS.filter(({ alg }) => cryptoRegistry.isAvailable(alg)), developmentKeys: 'accept' }, hooks: PACK_HOOKS });
 
 async function verdict(id: string, mock: MockScript, kinds?: readonly string[]): Promise<PackOutcome> {
-  const { version, signature: { digest }, content: { evals } } = await loader.load(`packs/${id}`);
-  const sets = evals.filter(({ kind }) => kinds?.includes(kind) ?? true);
-  const { world, engine } = await createPackEngine({ packsDir: 'packs', hooks: PACK_HOOKS, mock }, id, sets);
+  const pack = await loader.load(`packs/${id}`);
+  const sets = pack.content.evals.filter(({ kind }) => kinds?.includes(kind) ?? true);
+  const world = await createPackEngine(pack, mock);
   try {
-    return await world.as(id, () => runPack(engine, { pack: { id, version, digest }, sets: sets as unknown as EvalSet[] }));
+    return await world.as(() => runPack(world.engine, { pack: packIdentity(pack), sets: sets as unknown as EvalSet[] }));
   } finally {
     await world.close();
   }

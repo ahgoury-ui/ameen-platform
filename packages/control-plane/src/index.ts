@@ -114,4 +114,5 @@ export { ANSWER_KIND, SOURCE_KIND } from './knowledge/kinds.js';
 export { CONNECT_KIND } from './connect/publish.js';
 export { SANDBOX_CUSTOMER, type SandboxInput, type SandboxPort, type SandboxReply, type SandboxTurn } from './connect/sandbox.js';
 export { IMPORT_KIND } from './bundle/import.js';
+export { MODEL_ADVANCE } from './platform/models.js';
 export { LEDGER_RECOVER, QUIET_MS, TENANT_ERASE, TENANT_IDENTITY, TENANT_RESTORE } from './platform/kinds.js';

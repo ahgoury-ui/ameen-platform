@@ -44,6 +44,25 @@ Offline, as with `MODEL_PROVIDER=mock`: `config: offlineGatewayConfig(region)`, 
 - **Tasks** name tiers, the preferred first. A task that is not listed is refused.
 - Every problem is reported with its path. A credential in place of a reference is refused and not repeated.
 
+## Bringing in a new model
+
+A route that is added to or changed in the file of `MODEL_ROUTES` serves nobody until its model was examined and promoted. At a start the log says `models.route.not_in_service` for each. The first start of a deployment takes over the routes it finds.
+
+1. Add the route, beside the one it is to replace, and restart the nodes.
+2. In the platform's console, **Models**: name the new model and the route it replaces, then **Examine**. The evaluation sets of every loaded pack run in memory, with this model alone and with the one in service. A model that falls short is rejected; the report names the cases.
+3. Ask for `shadow`, then `canary`, then `promoted`. A second person approves each. The console says what the next stage still wants for.
+4. **Take back** needs one person. A canary that does worse takes itself back and logs `models.canary.rolled_back`.
+
+```json
+"rollout": {
+  "shadow": { "share": 0.1, "minSamples": 100, "dailyTokens": 1000000, "dailyCost": "5" },
+  "canary": { "share": 0.05, "minSamples": 100, "slowMs": 8000,
+    "margins": { "failed": 0.05, "slow": 0.1, "unplaced": 0.1, "ungrounded": 0.05 } }
+}
+```
+
+These are the defaults, but for `dailyCost`, which has none. A rollout keeps the settings that held when its shadow began. Set `SIGNING_KEY_REF`: with a temporary key the reports cannot be checked after a restart, and the model has to be examined again. Why it is so: decisions 0086 and 0087.
+
 ## What a tenant decides
 
 `gateway.settings.put(scope, settings, { by, ifVersion })` needs `models.manage` and is recorded in the ledger. Settings: `allowedRoutes`, `budgets` (or `"unlimited"`), `maxOutputTokens`, `maxOutputBytes`, `taskOutputTokens`, `cache`, `personalFields`. All of these take away from what the operator gave: fewer routes, lower budgets, lower caps. `"*"` and `"unlimited"` mean everything the operator allows, a higher number changes nothing, `cache: false` switches the response cache off, `cache: true` does not switch it on where the operator said `false`, and `budgets.timeZone` is refused. `get` returns what holds (`settings`) and what the tenant wrote (`own`).

@@ -1,28 +1,7 @@
-/** The documents of an evaluation set in a tenant's knowledge, put into use as two people do, and what the offline model's vectors are worth on them. */
-import { KNOWLEDGE_QUEUE } from '@ameen/knowledge';
+/** What the offline model's vectors are worth on the documents of an evaluation set, and what the whole engine makes of its questions. */
 
-/** @typedef {Awaited<ReturnType<typeof import('./runtime-world.mjs').createRuntimeWorld>>} World */
+/** @typedef {import('@ameen/server').ExaminationWorld} World */
 /** @typedef {import('@ameen/kernel').TenantScope} TenantScope */
-
-/** @param {string} id @returns {import('@ameen/kernel').ActorRef} */
-const staff = (id) => ({ kind: 'staff', id });
-
-/**
- * @param {World} world
- * @param {TenantScope} scope
- * @param {readonly import('@ameen/packs').EvalDocument[]} documents
- */
-export async function putInUse({ knowledge, store }, scope, documents) {
-  for (const { id, title, locale, text, labels = [] } of documents) {
-    await knowledge.library.add(scope, { id, terms: { title, locale, labels: [...labels], expiresAt: null, origin: { kind: 'file', name: `${id}.md` } }, content: text, replace: false, by: staff('alice') });
-    await knowledge.library.use(scope, await knowledge.library.proposal(scope, id), staff('bob'));
-  }
-  for (;;) {
-    const jobs = await store.storage.jobs.lease(scope, KNOWLEDGE_QUEUE, { workerId: 'evals', leaseMs: 60_000, limit: 10 });
-    if (jobs.length === 0) return;
-    for (const job of jobs) await knowledge.handle(scope, job);
-  }
-}
 
 /** @param {readonly number[]} a @param {readonly number[]} b */
 const cosine = (a, b) => a.reduce((sum, value, index) => sum + value * (b[index] ?? 0), 0) / (Math.hypot(...a) * Math.hypot(...b) || 1);

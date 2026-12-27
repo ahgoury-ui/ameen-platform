@@ -11,9 +11,8 @@ import { callModel, modelAllowed, toolOf } from './model.js';
 import { UNSEEN } from './intake.js';
 import { localized } from './text.js';
 import type { Part, TurnContext } from './types.js';
+import { STRICTER, WORDING_TASK } from './instructions.js';
 
-const WORDING_TASK = 'Task: tell the customer what the tool results say, in a few plain sentences. Call no tool.';
-const STRICTER = `${WORDING_TASK}\nYour last answer stated something the results do not hold. Repeat values exactly as they are written in the results, and state nothing else.`;
 
 function digitsOf(ctx: TurnContext): Set<string> {
   return new Set([...ctx.evidence.runs, ...ctx.evidence.digits, ...[...ctx.evidence.numbers].map((number) => number.replace(/\D/g, ''))]);

@@ -12,12 +12,14 @@ import {
   type Clock, type MacKey, type PlatformConfig, type PublicKeyRecord, type SecretRef, type SecretsPort, type SigningKey, type Tenant, type TenantScope, type TurnRequest,
 } from '@ameen/kernel';
 import { createKnowledge, type Knowledge, type PictureReader } from '@ameen/knowledge';
-import { createModelGateway, loadGatewayConfig, offlineGatewayConfig, type Fetcher, type ModelGateway, type Secrets } from '@ameen/model-gateway';
+import type { Fetcher, ModelGateway, Secrets } from '@ameen/model-gateway';
 import { DEVELOPMENT_KEYS, createOverlays, createPackLoader, createPackRegistry, parseTrustedKeys, synonymsOf, type HookModules, type LoadedPack, type Overlays, type PackRegistry } from '@ameen/packs';
 import { createPolicy, type Policy } from '@ameen/policy';
 import { MemoryStore, PostgresStore, SqliteStore, type StoreAdapter } from '@ameen/store';
 import { createLocalSigner, createTrust, type LedgerSigner, type Trust } from '@ameen/trust';
 import { createControlPlane, type ControlPlane } from '@ameen/control-plane';
+import type { ModelLifecycle } from '@ameen/evals';
+import { modelsOf } from './models.js';
 import { mayCallModelOf } from './model-use.js';
 import { createHostProof, createTxtResolver, type TxtResolver } from './host-proof.js';
 import { createIdentityReads, type IdentityReads } from './identity-reads.js';
@@ -28,7 +30,6 @@ import { createProcessReader, type ProcessReader } from './reader/index.js';
 import { createPictureReader, type ProcessPictureReader } from './reader/pictures.js';
 import { RESERVED_TENANT, createPlatformLog, reservedScope } from './platform-log.js';
 import { createPlatformMode, type PlatformMode } from './platform-mode.js';
-import { checkRoutes } from './preflight.js';
 import { createSandbox } from './sandbox.js';
 import { makeSigningKeys, openSecrets, parseSigningKeys, readPeppers, readSecret } from './secrets.js';
 import type { OperatorSettings } from './settings.js';
@@ -46,6 +47,8 @@ export interface ModulesInput {
   readonly nodeId: string;
   /** For tests, in place of the network. */
   readonly transport?: Transport;
+  /** For tests, in place of the network to the models. */
+  readonly fetcher?: Fetcher;
   /** For tests, in place of the DNS. */
   readonly txt?: TxtResolver;
   /** For tests, in place of the program that reads pictures. */
@@ -77,6 +80,8 @@ export interface Modules {
   readonly overlays: Overlays;
   readonly gateway: ActionGateway;
   readonly models: ModelGateway;
+  /** Which models are in service. Settled before the store closes. */
+  readonly modelLife: ModelLifecycle;
   readonly knowledge: Knowledge;
   /** Reads documents, each in a process of its own. Closed before the store. */
   readonly reader: ProcessReader;
@@ -147,14 +152,6 @@ async function loadPacks({ config, hooks, log }: ModulesInput, trust: Trust, clo
   return packs;
 }
 
-async function modelsOf(input: ModulesInput, parts: { readonly store: StoreAdapter; readonly trust: Trust; readonly identity: Identity; readonly secrets: Secrets }): Promise<ModelGateway> {
-  const { config, clock } = input;
-  const { routesPath } = config.model;
-  const routes = routesPath === undefined ? offlineGatewayConfig(config.region) : loadGatewayConfig(JSON.parse(await readFile(routesPath, 'utf8')) as unknown, { secretSchemes: config.secrets.schemes });
-  checkRoutes(config, routes);
-  return createModelGateway({ config: routes, storage: parts.store.storage, ledger: parts.trust.ledger, identity: parts.identity, secrets: parts.secrets, clock, ...(routesPath === undefined ? {} : { fetcher: networkFetcher }) });
-}
-
 /**
  * The verified name of a turn's customer: the `name` claim of the token they signed in with, which
  * identity has checked. A customer who is known but whose token is no longer there, as in a turn
@@ -188,13 +185,13 @@ function pictureReaderOf({ settings, clock, log }: ModulesInput, ledger: Trust['
   return pictures && pictures.languages.length > 0 ? createPictureReader({ languages: pictures.languages, models: pictures.models, settings: pictures.limits, log, ledger, clock }) : undefined;
 }
 
-function runtimeOf(input: ModulesInput, parts: Pick<Modules, 'store' | 'trust' | 'registry' | 'gateway' | 'models' | 'knowledge' | 'mode' | 'web'>): AgentRuntime {
+function runtimeOf(input: ModulesInput, parts: Pick<Modules, 'store' | 'trust' | 'registry' | 'gateway' | 'models' | 'modelLife' | 'knowledge' | 'mode' | 'web'>): AgentRuntime {
   const { config, clock, settings, nodeId } = input;
   const { turnTimeoutMs, modelTimeoutMs, maxToolSteps } = config.limits;
-  const { store, trust, registry, gateway, models, knowledge, mode, web } = parts;
+  const { store, trust, registry, gateway, models, modelLife, knowledge, mode, web } = parts;
   return createAgentRuntime({
     storage: store.storage, ledger: trust.ledger, packs: registry, actions: gateway, model: models.model, knowledge, consent: trust.consent, clock, nodeId,
-    platformMode: () => mode.current(), timeZone: (tenant: Tenant) => web.timeZone(tenant), customerName, requiredConsent: settings.requiredConsent,
+    platformMode: () => mode.current(), timeZone: (tenant: Tenant) => web.timeZone(tenant), customerName, requiredConsent: settings.requiredConsent, onTurn: modelLife.noteTurn,
     // A turn always runs in its tenant's flow here: the way in and the worker enter it first.
     limits: { turnTimeoutMs, modelTimeoutMs, maxToolSteps, leaseMs: Math.max(DEFAULT_LIMITS.leaseMs, 2 * turnTimeoutMs) },
   });
@@ -257,17 +254,17 @@ export async function createModules(input: ModulesInput): Promise<Modules> {
     });
     for (const kind of gateway.changeKinds) policy.approvals.register(kind);
     input.onStage('models');
-    const models = await modelsOf(input, { store, trust, identity, secrets });
+    const { models, modelLife, examine } = await modelsOf(input, { store, trust, identity, secrets, signer, packs, fetcher: networkFetcher });
     const reader = createProcessReader({ settings: settings.knowledge.reading, log });
     const pictureReader = pictureReaderOf(input, trust.ledger);
     const knowledge = knowledgeOf(input, { store, trust, models, registry, reader, pictures: input.pictures ?? pictureReader, transport }, (scope) => runtime.switches.mode(scope));
     const mode = createPlatformMode({ storage, ledger: trust.ledger, clock, log });
     const web = createWebSettings({ storage, ledger: trust.ledger, identity, clock, limits: config.limits });
-    const runtime: AgentRuntime = runtimeOf(input, { store, trust, registry, gateway, models, knowledge, mode, web });
-    const controlPlane = createControlPlane({ storage, platform, trust, signer, identity, policy, packs, registry, overlays, gateway, models, knowledge, runtime, web, mode, credentials: secrets, sandbox: createSandbox({ packs, clock, defaultTimeoutMs, secretSchemes: config.secrets.schemes }), reservedScope, clock, crypto: cryptoRegistry, ...(config.region === undefined ? {} : { region: config.region }) });
+    const runtime: AgentRuntime = runtimeOf(input, { store, trust, registry, gateway, models, modelLife, knowledge, mode, web });
+    const controlPlane = createControlPlane({ storage, platform, trust, signer, identity, policy, packs, registry, overlays, gateway, models, modelLife, examine, knowledge, runtime, web, mode, credentials: secrets, sandbox: createSandbox({ packs, clock, defaultTimeoutMs, secretSchemes: config.secrets.schemes }), reservedScope, clock, crypto: cryptoRegistry, ...(config.region === undefined ? {} : { region: config.region }) });
     for (const kind of [...identity.changes.kinds, ...controlPlane.kinds]) policy.approvals.register(kind);
     const refusals = refusalsOf(trust, clock);
-    return Object.freeze({ config, settings, clock, store, secrets, outbound, trust, signerKeys: await signer.publicKeys(), identity, identityReads: createIdentityReads(identity), policy, packs, registry, overlays, gateway, models, knowledge, reader, ...(pictureReader ? { pictureReader } : {}), runtime, mode, web, controlPlane, refusals, failures });
+    return Object.freeze({ config, settings, clock, store, secrets, outbound, trust, signerKeys: await signer.publicKeys(), identity, identityReads: createIdentityReads(identity), policy, packs, registry, overlays, gateway, models, modelLife, knowledge, reader, ...(pictureReader ? { pictureReader } : {}), runtime, mode, web, controlPlane, refusals, failures });
   } catch (error) {
     await store.platform.close(platformScope()).catch(() => undefined);
     throw error;

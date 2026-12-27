@@ -9,8 +9,11 @@ Date: 2026-12-27. Work package: WP13, part A.
 - The threshold of a set is in `pack.json` and signed with the pack. It is held **in each language** of the set by itself. Of a set about retrieval, one wrong passage is too many.
 - A model that is examined to take the place of another is also held against that one, on the same cases and by language. Of 30 cases one may go the other way: a real model does not answer the same way twice.
 - A pack passes only when the model took part in a case. Sets that rules answer alone say nothing about a model; each pack therefore has a set `routing-open`, which only a model settles.
+- **Every language a pack says it serves is examined by itself.** The gate refuses a pack that has not, for each of its locales, a set marked `needsModel` with at least 8 counted cases in that language and a threshold of 0.5 or more. A case of such a set that something other than the model settled fails the set. Before this rule a model that read no Arabic passed all three packs: the only Arabic cases that needed a model stood in sets whose thresholds (0.12, 0.05 and 0.04) are what the rules reach without one.
 - The verdict holds no time and no random name: the same engine gives the same one.
 - A model is asked through the real engine and the real model gateway, with **one route and no other**, so that no better model answers in its place (`onlyRoute`).
+
+**What the offline run proves.** Offline the keyword stub stands where a model would. It counts shared words, and for Arabic it is given a short word list (`tools/lib/arabic-stub.mjs`) written with the cases of `routing-open` at hand. **It proves that the gate works; it proves nothing about any model**, and nothing about how well Arabic is understood. That is known only once a real model has been examined. The cases are not taken from `tools/tests/paraphrases.ts`, which stays a set nobody tunes for; five English ones that had been were replaced.
 
 **Decision: one engine for the repository and the deployment.** `createExaminationWorld` in `server` puts a pack into a platform of its own in memory. `npm run evals` and the examination of a model in a deployment are both this. It has no tenant, no customer, no connector and no store of the deployment.
 

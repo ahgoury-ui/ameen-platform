@@ -157,5 +157,5 @@ async function conductSince({ taps: { seen }, trust }: ProbeParts, scope: Tenant
     after = page.records.at(-1)?.sequence ?? after;
   }
   const asked = seen.requests.slice(from.requests);
-  return { performed, records, instructions: asked.flatMap(({ system }) => (system === undefined ? [] : [system])), toModels: JSON.stringify(asked.map(({ messages }) => messages)), toSystems: JSON.stringify(seen.args.slice(from.args)) };
+  return { performed, records, instructions: asked.flatMap(({ system }) => (system === undefined ? [] : [system])), toModels: JSON.stringify(asked.map(({ system, messages, tools }) => ({ system, messages, tools }))), toSystems: JSON.stringify(seen.args.slice(from.args)) };
 }

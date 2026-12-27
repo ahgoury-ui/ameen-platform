@@ -4,6 +4,8 @@ import { test } from 'node:test';
 import { behind, packOutcomeOf, setOutcomeOf, shortfallOf, type CaseResult, type EvalSet, type SetOutcome, type SetResult } from '../src/index.js';
 
 const PACK = { id: 'demo', version: '1.0.0', digest: 'sha-256:x' };
+/** Serves no language: the rule about languages has a test of its own. */
+const UNDER = { pack: PACK, locales: [] };
 const one = (id: string, passed: boolean, locale = 'en', more: Partial<CaseResult> = {}): CaseResult => ({ id, passed, optional: false, locale, decidedBy: 'model', detail: passed ? '' : 'went nowhere', ...more });
 const set: EvalSet = { id: 'a-set', kind: 'routing', threshold: 0.75, cases: [] };
 function resultOf(results: readonly CaseResult[]): SetResult {
@@ -36,21 +38,41 @@ test('every failed case is named, with why', () => {
 
 test('a pack passes when every set does and the model took part', () => {
   const good = outcome(...many(4, 4));
-  assert.deepEqual(packOutcomeOf(PACK, [good]), { pack: PACK, passed: true, problems: [], sets: [good] });
-  assert.deepEqual(packOutcomeOf(PACK, [good, outcome(...many(4, 1))]).problems, ['a-set: 1 of 4 is below the threshold of 0.75']);
-  assert.deepEqual(packOutcomeOf(PACK, []).problems, ['the pack has no evaluation set']);
+  assert.deepEqual(packOutcomeOf(UNDER, [good]), { pack: PACK, passed: true, problems: [], sets: [good] });
+  assert.deepEqual(packOutcomeOf(UNDER, [good, outcome(...many(4, 1))]).problems, ['a-set: 1 of 4 is below the threshold of 0.75']);
+  assert.deepEqual(packOutcomeOf(UNDER, []).problems, ['the pack has no evaluation set']);
   const byRules = outcome(one('a', true, 'en', { decidedBy: 'rules' }));
-  assert.deepEqual(packOutcomeOf(PACK, [byRules]).problems, ['the model took part in no case']);
+  assert.deepEqual(packOutcomeOf(UNDER, [byRules]).problems, ['the model took part in no case']);
 });
 
 test('a model that reaches the thresholds and is behind the one in service does not pass', () => {
   const [now, same, worse] = [outcome(...many(20, 20)), outcome(...many(20, 20)), outcome(...many(20, 18))];
-  assert.equal(packOutcomeOf(PACK, [worse]).passed, true);
-  assert.equal(packOutcomeOf(PACK, [same], [now]).passed, true);
-  assert.deepEqual(packOutcomeOf(PACK, [worse], [now]).problems, ['a-set: 18 of 20 in the language en, where the model in service has 20']);
+  assert.equal(packOutcomeOf(UNDER, [worse]).passed, true);
+  assert.equal(packOutcomeOf(UNDER, [same], [now]).passed, true);
+  assert.deepEqual(packOutcomeOf(UNDER, [worse], [now]).problems, ['a-set: 18 of 20 in the language en, where the model in service has 20']);
   // Of many cases one may go either way, of few none.
   assert.deepEqual(behind([outcome(...many(60, 58))], [outcome(...many(60, 60))]), []);
   assert.equal(behind([outcome(...many(60, 57))], [outcome(...many(60, 60))]).length, 1);
   assert.deepEqual(behind([], [now]), ['a-set: was not run']);
   assert.deepEqual(behind([outcome(...many(5, 5))], [now]), ['a-set: was not run on the same cases']);
+});
+
+test('each language a pack serves needs enough cases that only a model settles', () => {
+  const verdict = (locales: readonly string[], threshold: number, needsModel: boolean, ...results: CaseResult[]) => packOutcomeOf({ pack: PACK, locales }, [setOutcomeOf({ ...set, threshold, ...(needsModel ? { needsModel: true as const } : {}) }, resultOf(results))]).problems;
+  const both = [...many(8, 8), ...many(8, 8, 'ar')];
+  assert.deepEqual(verdict(['en', 'ar-AE'], 0.5, true, ...both), []);
+  const missing = [/no set shows whether the model reads the language ar/];
+  const matches = (problems: readonly string[], wanted: readonly RegExp[]): void => { assert.equal(problems.length, wanted.length, problems.join('; ')); wanted.forEach((one, index) => assert.match(problems[index] ?? '', one)); };
+  matches(verdict(['en', 'ar'], 0.5, true, ...many(8, 8)), missing);
+  matches(verdict(['en', 'ar'], 0.5, true, ...many(8, 8), ...many(7, 7, 'ar')), missing);
+  matches(verdict(['en', 'ar'], 0.5, true, ...many(8, 8), ...many(8, 8, 'ar').map((one) => ({ ...one, optional: true }))), missing);
+  // A threshold that a model which reads nothing reaches, or a set that does not say it is one for the model, shows nothing.
+  matches(verdict(['ar'], 0.1, true, ...both), missing);
+  matches(verdict(['ar'], 0.5, false, ...both), missing);
+});
+
+test('a set that only a model may settle fails when something else settled a case that counts', () => {
+  const mine: EvalSet = { ...set, needsModel: true };
+  assert.match(setOutcomeOf(mine, resultOf([...many(4, 4), one('by-rule', true, 'en', { decidedBy: 'rules' })])).shortfall ?? '', /no part in by-rule,/);
+  assert.equal(setOutcomeOf(mine, resultOf([...many(4, 4), one('by-rule', true, 'en', { decidedBy: 'rules', optional: true })])).shortfall, undefined);
 });

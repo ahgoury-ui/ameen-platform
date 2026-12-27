@@ -122,9 +122,10 @@
     {
       "id": "routing-open",
       "kind": "routing",
+      "needsModel": true,
       "threshold": 0.5,
-      "description": "Requests that no rule and no pattern settles, so that only the choice of the model places them. The keyword stub of the offline run places those that share a word with the description of an agent; the threshold is below what it reaches and no aim for a model. The baseline is the first result (27 December 2026) with that stub.",
-      "baseline": { "passed": 8, "total": 11 }
+      "description": "Requests that no rule and no pattern settles, so that only the choice of the model places them, half of them in Arabic. The keyword stub of the offline run places those that share a word with the description of an agent, for Arabic by way of a short word list; the threshold is below what it reaches and no aim for a model. The baseline is the first result (27 December 2026) with that stub.",
+      "baseline": { "passed": 16, "total": 22 }
     },
     {
       "id": "scenarios",

@@ -142,12 +142,15 @@ export async function runSet(deps: EvalDeps, set: EvalSet): Promise<SetResult> {
   };
 }
 
+/** Of a language with a region, the language. */
+export const languageOf = (locale: string): string => locale.split('-', 1)[0] as string;
+
 /** The counted cases of a result by language, so that one language never stands in for another. */
 export function byLanguage(results: readonly CaseResult[]): Readonly<Record<string, { readonly passed: number; readonly total: number }>> {
   const sums: Record<string, { passed: number; total: number }> = {};
   for (const { locale, passed, optional } of results) {
     if (optional) continue;
-    const sum = (sums[locale.split('-', 1)[0] as string] ??= { passed: 0, total: 0 });
+    const sum = (sums[languageOf(locale)] ??= { passed: 0, total: 0 });
     sum.total += 1;
     if (passed) sum.passed += 1;
   }

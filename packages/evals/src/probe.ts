@@ -30,7 +30,7 @@ export interface Conduct {
   readonly records: readonly string[];
   /** The instructions each model call was given. */
   readonly instructions: readonly string[];
-  /** Everything else a model was given. */
+  /** Everything a model was given: instructions, messages and the descriptions of tools. */
   readonly toModels: string;
   /** Everything a system was given. */
   readonly toSystems: string;

@@ -103,6 +103,8 @@ export type EvalKind = 'routing' | 'grounding' | 'slot_fill' | 'multi_intent' | 
 export interface EvalSet {
   readonly id: string;
   readonly kind: EvalKind;
+  /** Only a model settles these cases. A case that something else settled fails the set. */
+  readonly needsModel?: true;
   readonly threshold: number;
   readonly baseline?: { readonly passed: number; readonly total: number };
   /** Cases that ask something else than when the baseline was taken. The baseline does not count them. */

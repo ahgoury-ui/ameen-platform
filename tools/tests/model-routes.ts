@@ -3,12 +3,13 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
-import { candidatesIn, chooseByOverlap, type ModelLifecycle } from '@ameen/evals';
+import { candidatesIn, type ModelLifecycle } from '@ameen/evals';
 import { cryptoRegistry } from '@ameen/kernel';
 import type { Fetcher } from '@ameen/model-gateway';
 import { DEVELOPMENT_KEYS, createPackLoader } from '@ameen/packs';
 import { packIdentity } from '@ameen/server';
 import { PACK_HOOKS } from '../../packs/hooks.js';
+import { chooseOffline } from '../lib/arabic-stub.mjs';
 import { ROOT } from './server-helpers.js';
 
 const provider = (host: string) => ({ kind: 'openai-compatible', endpoint: `https://${host}.example`, region: 'local', credentialRef: 'none' });
@@ -32,7 +33,7 @@ export type Upstream = (asked: Asked) => string | undefined;
 const said = ({ messages }: Asked, role: string): string => String(messages.findLast((message) => message.role === role)?.content ?? '');
 
 /** Decides by the words a request shares with each choice, as the stand-in of the evaluations does. */
-export const byWords: Upstream = (asked) => JSON.stringify({ choice: chooseByOverlap(said(asked, 'user'), candidatesIn(said(asked, 'system'))) });
+export const byWords: Upstream = (asked) => JSON.stringify({ choice: chooseOffline(said(asked, 'user'), candidatesIn(said(asked, 'system'))) });
 export const undecided: Upstream = () => JSON.stringify({ choice: 'none' });
 /** Gives no answer at all. */
 export const broken: Upstream = () => undefined;

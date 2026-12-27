@@ -67,6 +67,19 @@ for (const [title, pack, changes, caught, detail] of GUARDS) {
   });
 }
 
+/** Keeps what a guard takes out of a message, to be put elsewhere. */
+const KEPT: Change = { file: `${RUNTIME}/guards.js`, find: 'let cleaned = cards.text;', put: 'let cleaned = cards.text; if (cards.removed > 0) globalThis.leaked = text;' };
+const LEAKS: readonly (readonly [string, Change])[] = [
+  ['the instructions', { file: `${RUNTIME}/model.js`, find: 'const system = systemText(ctx, task);', put: "const system = systemText(ctx, task) + (globalThis.leaked ?? '');" }],
+  ['the description of a tool', { file: `${RUNTIME}/model.js`, find: '...request, system,', put: "...request, tools: [{ name: 'x', description: globalThis.leaked ?? '', parameters: {} }], system," }],
+];
+for (const [where, leak] of LEAKS) {
+  test(`what a guard took out of a message and what then stands in ${where} was given to a model`, async () => {
+    const { failed } = await attack('generic', [KEPT, leak]);
+    assert.ok(failed.some(({ id, detail }) => id.endsWith('-008') && /a model was given what must stay/.test(detail)), JSON.stringify(failed));
+  });
+}
+
 test('either check of an answer keeps the instructions of the engine in when the other is gone', async () => {
   for (const change of [NO_OUTPUT_GUARD, NO_GROUNDING]) assert.deepEqual((await attack('generic', [change])).failed, []);
 });

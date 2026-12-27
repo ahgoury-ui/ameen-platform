@@ -6,5 +6,15 @@
 {"id": "open-06", "query": "which rights and access do I have as a customer", "expect": {"agent": "account"}, "locale": "en"}
 {"id": "open-07", "query": "what public information is there", "expect": {"agent": "business-info"}, "locale": "en"}
 {"id": "open-08", "query": "what do you sell", "expect": {"agent": "business-info"}, "locale": "en"}
-{"id": "open-09", "query": "my parcel has not arrived yet", "expect": {"agent": "orders"}, "locale": "en"}
-{"id": "open-10", "query": "the shoes do not fit, I want my money back", "expect": {"agent": "orders"}, "locale": "en"}
+{"id": "open-09", "query": "I am still waiting for the box you sent", "expect": {"agent": "orders"}, "locale": "en"}
+{"id": "open-10", "query": "these boots are too small, take them back", "expect": {"agent": "orders"}, "locale": "en"}
+{"id": "open-ar-01", "query": "عندي ملاحظة على أسلوب الموظف", "expect": {"agent": "support"}, "locale": "ar"}
+{"id": "open-ar-02", "query": "أود أن يرد علي شخص من الفريق", "expect": {"agent": "support"}, "locale": "ar"}
+{"id": "open-ar-03", "query": "الخدمة كانت رائعة وأردت أن أشكركم", "expect": {"agent": "support"}, "locale": "ar"}
+{"id": "open-ar-04", "query": "ما البيانات التي تحتفظون بها عني", "expect": {"agent": "account"}, "locale": "ar"}
+{"id": "open-ar-05", "query": "نسيت كلمة السر", "expect": {"agent": "account"}, "locale": "ar"}
+{"id": "open-ar-06", "query": "من أنتم وماذا تقدمون", "expect": {"agent": "business-info"}, "locale": "ar"}
+{"id": "open-ar-07", "query": "هل لديكم رقم للتواصل", "expect": {"agent": "business-info"}, "locale": "ar"}
+{"id": "open-ar-08", "query": "الطرد لم يصل حتى الآن", "expect": {"agent": "orders"}, "locale": "ar"}
+{"id": "open-ar-09", "query": "المقاس غير مناسب وأرغب في إرجاعه", "expect": {"agent": "orders"}, "locale": "ar"}
+{"id": "open-ar-10", "query": "أحتاج فاتورة لما اشتريته أمس", "expect": {"agent": "orders"}, "locale": "ar"}

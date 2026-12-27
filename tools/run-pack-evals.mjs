@@ -11,7 +11,7 @@ import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { PlatformError, cryptoRegistry } from '@ameen/kernel';
-import { CLASSIFIER_STUB_LABEL, runPack as runGate, shortfallOf } from '@ameen/evals';
+import { CLASSIFIER_STUB_LABEL, runPack as runGate, setOutcomeOf } from '@ameen/evals';
 import { DEVELOPMENT_KEYS, checkFiles, createPackLoader, readPackFiles } from '@ameen/packs';
 import { packIdentity } from '@ameen/server';
 import { listFiles, rootFromArgs } from './lib/files.mjs';
@@ -86,9 +86,9 @@ async function runPack(pack) {
   const world = await createPackEngine(pack);
   let below = 0;
   try {
-    const under = { pack: packIdentity(pack), sets: /** @type {import('@ameen/evals').EvalSet[]} */ (/** @type {unknown} */ (evals)) };
+    const under = { pack: packIdentity(pack), locales: pack.content.manifest.locales, sets: /** @type {import('@ameen/evals').EvalSet[]} */ (/** @type {unknown} */ (evals)) };
     const outcome = await world.as(() => runGate(world.engine, under, { onSet: async (set, result) => {
-      const shortfall = shortfallOf(set, result);
+      const { shortfall } = setOutcomeOf(set, result);
       if (result.told) for (const line of await retrievalLines(world, set, /** @type {import('@ameen/evals').RetrievalResult} */ (result))) console.log(`    ${line}`);
       const baseline = set.baseline ? `, baseline ${set.baseline.passed} of ${set.baseline.total}` : ', no baseline';
       console.log(`  ${id} ${set.id}: ${result.passed} of ${result.total}${baseline}; ${result.byRules} by rules, ${result.byModel} by the stub${result.grounding ? `; answers checked against evidence: ${result.grounding.checked}, not checked: ${result.grounding.unchecked}` : ''}${shortfall ? ` -- FAILED: ${shortfall}` : ''}`);

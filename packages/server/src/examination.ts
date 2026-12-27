@@ -144,7 +144,7 @@ export function createExaminer({ packs, config, ...way }: Omit<ExaminationOption
       const identity = packIdentity(pack);
       try {
         const sets = pack.content.evals as unknown as readonly EvalSet[];
-        outcomes.push(await world.as(() => runPack(world.engine, { pack: identity, sets }, { now: now.find((one) => one.pack.digest === identity.digest)?.sets ?? [] })));
+        outcomes.push(await world.as(() => runPack(world.engine, { pack: identity, locales: pack.content.manifest.locales, sets }, { now: now.find((one) => one.pack.digest === identity.digest)?.sets ?? [] })));
       } finally {
         await world.close();
       }

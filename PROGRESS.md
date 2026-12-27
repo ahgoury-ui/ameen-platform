@@ -27,7 +27,7 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 | WP11 | Connect your own systems | Opus | Fable (wizard, packs and round 3: Sonnet) | done | 2026-12-26 |
 | WP12 | Knowledge | Opus | Fable (answer quality and console: Sonnet) | done | 2026-12-26 |
 | WP12b | Documents in the major formats (owner request, below) | Opus | Fable (what is read: Sonnet) | done: part 1 PDF and Office files, part 2 pictures and scanned pages | 2026-12-27 |
-| WP13 | Evaluations and model upgrade pipeline | Opus | Fable (sets and red team: Sonnet) | part A (the gate) done; part B (reports for auditors, planned actions) done; done 2026-12-28: part A (the gate), part B (reports for auditors, planned actions), part C (a real model). Arabic urgent rules moved to WP13d | |
+| WP13 | Evaluations and model upgrade pipeline | Opus | Fable (sets and red team: Sonnet) | done: part A (the gate), part B (reports for auditors, planned actions), part C (a real model). Arabic urgent rules moved to WP13d | 2026-12-28 |
 | WP13d | Arabic: urgent messages found by rules, without a model | Opus | Sonnet | not started; branch `wp-13d-arabic-urgent` holds the first attempt; waits for an agreed list of sentences and an Arabic speaker (owner action 6). **No customer use in Arabic before it is done** | |
 | WP14 | Deploy anywhere | Opus | Fable | not started | |
 | WP15 | Observability, operations and audit evidence | Opus | Fable | not started | |

@@ -19,7 +19,8 @@ export interface ProcessLimits {
 }
 
 /** How a process ended that gave no answer. */
-export type Ended = 'timeout' | 'crash' | 'memory' | 'flood' | 'nonsense' | 'no_start' | 'closed';
+export const ENDED = ['timeout', 'crash', 'memory', 'flood', 'nonsense', 'no_start', 'closed'] as const;
+export type Ended = (typeof ENDED)[number];
 export type Outcome = { readonly answer: unknown } | { readonly ended: Ended; readonly code?: number };
 
 const MEBI = 1024 * 1024;
@@ -70,7 +71,7 @@ export function commandFor(program: Program, { timeoutMs, memoryMb }: Pick<Proce
 }
 
 /** Reads what the process says: a line with a length, and so many bytes. */
-class Answer {
+export class Answer {
   readonly #parts: Buffer[] = [];
   #held = 0;
   #size: number | undefined;
@@ -122,6 +123,9 @@ export interface Running {
   end(): void;
 }
 
+/** Begins to read one document, wherever that is done. */
+export type Start = (limits: ProcessLimits, told: object, bytes: Uint8Array) => Running;
+
 /** `told` is what the process is told before the document. */
 export function readInProcess(program: Program, limits: ProcessLimits, told: object, bytes: Uint8Array): Running {
   const child = spawn(...commandFor(program, limits), { env: NOTHING, cwd: dirname(program.entry), stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true, detached: false });
@@ -158,3 +162,6 @@ export function readInProcess(program: Program, limits: ProcessLimits, told: obj
   child.stdin?.write(bytes);
   return { outcome, gone, end: () => over({ ended: 'closed' }) };
 }
+
+/** Read by a process of this server. */
+export const here = (program: Program): Start => (limits, told, bytes) => readInProcess(program, limits, told, bytes);

@@ -179,10 +179,13 @@ function knowledgeOf({ settings, clock }: ModulesInput, { store, trust, models, 
   });
 }
 
+/** Where documents are read in a closed place, that is the only place where they are. */
+const socketOf = ({ server: { readerSocket } }: PlatformConfig): { readonly socket?: string } => (readerSocket === undefined ? {} : { socket: readerSocket });
+
 /** A reader for pictures, where the operator switched a language on. */
-function pictureReaderOf({ settings, clock, log }: ModulesInput, ledger: Trust['ledger']): ProcessPictureReader | undefined {
+function pictureReaderOf({ config, settings, clock, log }: ModulesInput, ledger: Trust['ledger']): ProcessPictureReader | undefined {
   const { pictures } = settings.knowledge;
-  return pictures && pictures.languages.length > 0 ? createPictureReader({ languages: pictures.languages, models: pictures.models, settings: pictures.limits, log, ledger, clock }) : undefined;
+  return pictures && pictures.languages.length > 0 ? createPictureReader({ languages: pictures.languages, models: pictures.models, settings: pictures.limits, log, ledger, clock, ...socketOf(config) }) : undefined;
 }
 
 function runtimeOf(input: ModulesInput, parts: Pick<Modules, 'store' | 'trust' | 'registry' | 'gateway' | 'models' | 'modelLife' | 'knowledge' | 'mode' | 'web'>): AgentRuntime {
@@ -255,7 +258,7 @@ export async function createModules(input: ModulesInput): Promise<Modules> {
     for (const kind of gateway.changeKinds) policy.approvals.register(kind);
     input.onStage('models');
     const { models, modelLife, examine } = await modelsOf(input, { store, trust, identity, secrets, signer, packs, fetcher: networkFetcher });
-    const reader = createProcessReader({ settings: settings.knowledge.reading, log });
+    const reader = createProcessReader({ settings: settings.knowledge.reading, log, ...socketOf(config) });
     const pictureReader = pictureReaderOf(input, trust.ledger);
     const knowledge = knowledgeOf(input, { store, trust, models, registry, reader, pictures: input.pictures ?? pictureReader, transport }, (scope) => runtime.switches.mode(scope));
     const mode = createPlatformMode({ storage, ledger: trust.ledger, clock, log });

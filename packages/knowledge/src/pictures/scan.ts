@@ -3,6 +3,7 @@ import { refused } from '../reading/refused.js';
 import { judge, type LineRead, type LineSeen } from './judge.js';
 import { readJpeg } from './jpeg.js';
 import { cutLine, findLines, heightOf, lengthOf, pointAt, type Line } from './lines.js';
+import { markFinder } from './marks.js';
 import { loadModel, signsOf } from './models.js';
 import { pictureFormatOf, type Picture } from './picture.js';
 import { readPng } from './png.js';
@@ -39,14 +40,16 @@ async function inPieces(reader: SignReader, picture: Picture, pieces: readonly L
   return all;
 }
 
+const withMarks = (picture: Picture, line: Line, seen: LineSeen): LineSeen => ({ ...seen, hasMarkBefore: markFinder(picture, line, [seen.latin, seen.arabic]) });
+
 async function seeLine(picture: Picture, line: Line, latin: SignReader, arabic: SignReader): Promise<LineSeen> {
   const [from] = pointAt(line, line.from);
   const [to] = pointAt(line, line.to);
   const place = { height: heightOf(line), y: line.y, from, to };
   const whole = await arabic(picture, line, 1);
-  if (!whole.some(({ sign }) => /\p{Script=Arabic}/u.test(sign))) return { ...place, latin: await latin(picture, line, 1), arabic: whole };
+  if (!whole.some(({ sign }) => /\p{Script=Arabic}/u.test(sign))) return withMarks(picture, line, { ...place, latin: await latin(picture, line, 1), arabic: whole });
   const pieces = cutLine(picture, line);
-  return { ...place, latin: await inPieces(latin, picture, pieces), arabic: await inPieces(arabic, picture, pieces) };
+  return withMarks(picture, line, { ...place, latin: await inPieces(latin, picture, pieces), arabic: await inPieces(arabic, picture, pieces) });
 }
 
 function boxOf(line: Line, { width, height }: Picture): ScannedLine['box'] {

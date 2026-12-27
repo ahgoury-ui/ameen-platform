@@ -6,7 +6,7 @@ import type { TenantScope } from '@ameen/kernel';
 import { isRecord, refusedReading } from '../reading/port.js';
 import { isReadReason } from '../reading/refused.js';
 import { isClean } from '../text/clean.js';
-import { FIGURE_CERTAINTY, WORD_CERTAINTY, type Part } from './judge.js';
+import { FIGURE, FIGURE_CERTAINTY, WORD_CERTAINTY, type Part } from './judge.js';
 import { PICTURE_LIMITS } from './picture.js';
 import type { PictureLanguage, Scan, ScannedLine } from './scan.js';
 import { MOST_LINES } from './scan.js';
@@ -55,7 +55,7 @@ function partIn(value: unknown): Part | undefined {
   const { kind, text, certainty, figure, from, to } = value;
   const place = [from, to].every((side) => isWithin(side, -PICTURE_LIMITS.side, 2 * PICTURE_LIMITS.side));
   if (typeof text !== 'string' || text.length > MOST_SIGNS || !isClean(text) || /\s/u.test(text) || !isWithin(certainty, 0, 100) || typeof figure !== 'boolean' || !place) return undefined;
-  const sound = kind === 'unread' ? text === '' : kind === 'figure' ? figure && certainty >= FIGURE_CERTAINTY && /[0-9]/.test(text) && !/[\p{Nd}--[0-9]]/v.test(text) : kind === 'word' && !figure && text !== '' && certainty >= WORD_CERTAINTY && !/\p{Nd}/u.test(text);
+  const sound = kind === 'unread' ? text === '' : kind === 'figure' ? figure && certainty >= FIGURE_CERTAINTY && FIGURE.test(text) : kind === 'word' && !figure && text !== '' && certainty >= WORD_CERTAINTY && !/\p{Nd}/u.test(text);
   return sound ? { kind: kind as Part['kind'], text, certainty, figure, from: from as number, to: to as number } : undefined;
 }
 

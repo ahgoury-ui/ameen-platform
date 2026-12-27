@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { judge, type LineRead, type LineSeen } from '../src/pictures/judge.js';
+import { checkScan } from '../src/pictures/port.js';
 import type { Sign } from '../src/pictures/signs.js';
 
 /** Signs of one width in a line of height 40, as they are seen from the left. */
@@ -27,6 +28,37 @@ test('a figure with another one right beside it may be half of one', () => {
   const apart = judge([line(seen('5,201')), line(seen('79', 99, 66), undefined, 3)], true).map(told);
   assert.deepEqual(apart, ['#', '#']);
   assert.equal(told(judge([line(seen('5,201')), line(seen('79', 99, 66), undefined, 60)], true)[0] as LineRead), '[5,201]', 'a line below is another line');
+});
+
+test('a mark right before a figure is a part of it: with a minus or a currency it is told, with any other it is unread', () => {
+  for (const text of ['.63', '.28', '.00', ',5', '/5', '–5', "'95", '(5', '#7', '<5', '±5', '+5', '-.5', '$.63', '٫5']) assert.equal(one(seen(text)), '#', text);
+  for (const text of ['-30.00', '−30.00', '-2,000', '$40', '-$40', '$-40', '€1.50']) assert.equal(one(seen(text)), `[${text}]`, text);
+  // Where one of them saw no mark, or was not sure of it, nobody knows whether it is there.
+  for (const text of ['-30.00', '$40', '.63']) {
+    assert.equal(one(seen(text), seen(` ${text.slice(1)}`)), '#', text);
+    assert.equal(one(seen(` ${text.slice(1)}`), seen(text)), '#', text);
+    assert.equal(one(seen(text), [...seen(text.slice(0, 1), 79), ...seen(text.slice(1), 99, 11)]), '#', text);
+  }
+  // Nor where it stands a little apart from the figure, for either of them.
+  for (const text of ['. 63', '- 30.00', '$ 40']) {
+    assert.match(one(seen(text)), /#$/, text);
+    assert.match(one(seen(text), seen(`  ${text.slice(2)}`)), /#$/, text);
+    assert.match(one(seen(`  ${text.slice(2)}`), seen(text)), /#$/, text);
+  }
+});
+
+test('a figure with a mark in the picture that not both told of is unread', () => {
+  const asked: number[] = [];
+  const [read] = judge([{ ...line(seen('Fee 63')), hasMarkBefore: (x) => (asked.push(x), true) }], true);
+  assert.deepEqual([told(read as LineRead), asked], ['Fee #', [44]]);
+});
+
+test('a mark behind a figure is left out only where both saw the same one with certainty', () => {
+  assert.equal(one(seen('It costs 63.')), 'It costs [63]');
+  assert.equal(one(seen('It costs 63.'), seen('It costs 63')), 'It costs #');
+  assert.equal(one(seen('It costs 63'), seen('It costs 63.')), 'It costs #');
+  assert.equal(one(seen('It costs 63.'), seen('It costs 63,')), 'It costs #');
+  assert.equal(one(seen('63.'), [...seen('63'), ...seen('.', 79, 22)]), '#');
 });
 
 test('a figure only one of them saw is shown as unread', () => {
@@ -60,4 +92,18 @@ test('where only English is switched on, a line of Arabic is unread as a whole',
 test('a word that was not read with certainty is unread', () => {
   assert.equal(one(seen('Monthly', 69)), '?');
   assert.equal(one(seen('Monthly', 70)), 'Monthly');
+});
+
+test('what the process answers is not trusted: only figures, words and places the rule could have given are let in', () => {
+  const part = { kind: 'word', text: 'Fee', certainty: 90, figure: false, from: 1, to: 9 };
+  const figure = { kind: 'figure', text: '-30.00', certainty: 80, figure: true, from: 10, to: 20 };
+  const scan = (parts: readonly unknown[], over: object = {}, line: object = {}): unknown => ({ width: 100, height: 50, lines: [{ box: [0, 0, 90, 40], rightToLeft: false, parts, ...line }], ...over });
+  assert.equal(checkScan(scan([part, figure])).lines[0]?.parts.length, 2);
+  const wrong: readonly unknown[] = [
+    scan([{ ...figure, certainty: 79 }]), scan([{ ...figure, figure: false }]), scan([{ ...figure, text: '.63' }]), scan([{ ...figure, text: 'many' }]), scan([{ ...figure, text: '٦٣' }]), scan([{ ...figure, text: '6 3' }]),
+    scan([{ ...part, text: 'Fee5' }]), scan([{ ...part, certainty: 69 }]), scan([{ ...part, text: '' }]), scan([{ ...part, text: 'a\u200bb' }]), scan([{ ...part, text: 'x'.repeat(201) }]), scan([{ ...part, more: 1 }]), scan([{ ...part, to: 1e9 }]),
+    scan([{ ...part, kind: 'unread' }]), scan([]), scan([part], { width: 0 }), scan([part], { lines: [] }), scan([part], { more: 1 }), scan([part], {}, { box: [0, 0, 101, 40] }), null, 'text', { refused: 'SECRET' },
+  ];
+  for (const answer of wrong) assert.throws(() => checkScan(answer), (error: { details?: { reason?: string } }) => error.details?.reason === 'reading_failed', JSON.stringify(answer));
+  assert.throws(() => checkScan({ refused: 'picture_unclear' }), (error: { details?: { reason?: string } }) => error.details?.reason === 'picture_unclear');
 });

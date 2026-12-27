@@ -52,7 +52,8 @@ async function machine() {
     assert.equal(done.status, 0, done.stderr);
   }
   await until('systemctl is-system-running | grep -Eq "running|degraded"');
-  shell('mkdir -p /root/release');
+  // As on a machine that was started, and not in a container: else systemd cannot hand over credentials.
+  shell('mount --make-rshared / && mkdir -p /root/release');
   carry('/app', '/root/release');
   carry('/nodejs/bin/node', '/root/release');
   assert.equal(run(engine, ['cp', join(repoRoot, 'deploy'), `${mark}:/root/deploy`]).status, 0);
@@ -81,6 +82,7 @@ const CHECKS = [
   }],
   ['the services start and are ready', async () => {
     shell('systemctl enable --now ameen-reader ameen');
+    await until('journalctl --no-pager -u ameen-reader | grep -q reader.started');
     await until(`cd /opt/ameen/current && ${NODE} tools/probe.mjs /readyz`);
     assert.match(shell('journalctl --no-pager -u ameen'), /"server\.started".*"environment":"production"/);
   }],

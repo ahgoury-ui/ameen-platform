@@ -25,8 +25,8 @@ jobs:
           --health-timeout 5s
           --health-retries 20
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -38,3 +38,31 @@ jobs:
           # The store's PostgreSQL tests and tenant filter mutations run, and may not be skipped.
           TEST_POSTGRES_URL: postgres://postgres:local-test-only@127.0.0.1:55432/postgres
           REQUIRE_POSTGRES: "1"
+
+  # The image and the recipes for one machine, built and tried with a key that is made here and thrown away.
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      # The runner has podman as well, and the image is not there.
+      CONTAINER_ENGINE: docker
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: node_modules/.bin/tsc -b packages/server
+      - name: Build the image
+        run: |
+          node tools/make-pack-key.mjs --public "$RUNNER_TEMP/pack-keys.json" > "$RUNNER_TEMP/pack_key"
+          docker build --file deploy/docker/Dockerfile --build-arg PACKS=release --secret "id=pack_key,src=$RUNNER_TEMP/pack_key" --tag ameen:ci .
+      - name: Try the image
+        run: node tools/test-image.mjs --image ameen:ci
+        env:
+          PACK_KEYS: ${{ runner.temp }}/pack-keys.json
+      - name: Try the recipe with Compose
+        run: node tools/test-compose.mjs --image ameen:ci --keys "$RUNNER_TEMP/pack-keys.json"
+      - name: Try the recipe with systemd
+        run: node tools/test-vm.mjs --image ameen:ci --keys "$RUNNER_TEMP/pack-keys.json"

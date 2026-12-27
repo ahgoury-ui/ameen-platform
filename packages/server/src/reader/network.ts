@@ -3,7 +3,7 @@
  * process, so the container or the service manager does. That is not taken on trust: it is tried.
  */
 import { createSocket } from 'node:dgram';
-import { networkInterfaces, totalmem } from 'node:os';
+import { constants, networkInterfaces, totalmem } from 'node:os';
 
 export interface Surroundings {
   /** The network cards that are up, as the system names them. */
@@ -19,7 +19,7 @@ const NOBODY = [['udp4', '192.0.2.1'], ['udp6', '2001:db8::1']] as const;
 /** What a system says where there is no way. Any other fault proves nothing. */
 const NO_WAY: ReadonlySet<unknown> = new Set(['ENETUNREACH', 'EHOSTUNREACH', 'ENETDOWN', 'EADDRNOTAVAIL', 'EAFNOSUPPORT', 'EACCES', 'EPERM']);
 /** A process that may open no socket but those of files cannot list the network cards either. */
-const MAY_NOT_LOOK: ReadonlySet<unknown> = new Set(['EAFNOSUPPORT', 'EACCES', 'EPERM']);
+const MAY_NOT_LOOK: ReadonlySet<unknown> = new Set(['EAFNOSUPPORT', 'EACCES', 'EPERM'].map((name) => (constants.errno as Readonly<Record<string, number>>)[name]));
 
 /** Connecting a datagram socket looks for a way and sends nothing. */
 function wayTo(family: 'udp4' | 'udp6', address: string): Promise<string | undefined> {
@@ -51,8 +51,9 @@ function cards({ interfaces }: Surroundings): readonly string[] {
   try {
     return Object.entries(interfaces()).filter(([, addresses = []]) => addresses.some(({ internal }) => !internal)).map(([name]) => name);
   } catch (error) {
-    const { code, info } = error as { readonly code?: unknown; readonly info?: { readonly code?: unknown } };
-    return MAY_NOT_LOOK.has(info?.code ?? code) ? [] : ['unknown'];
+    // By its number: Node has no name for what it is told here.
+    const number = (error as { readonly info?: { readonly errno?: unknown } }).info?.errno;
+    return typeof number === 'number' && MAY_NOT_LOOK.has(Math.abs(number)) ? [] : ['unknown'];
   }
 }
 

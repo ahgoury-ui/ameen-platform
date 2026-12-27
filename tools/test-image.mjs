@@ -72,6 +72,15 @@ function settings() {
   return own;
 }
 
+let config = '';
+/** A production server with a store of its own. @param {string} name @param {string} role */
+function serve(name, role) {
+  const variables = { ROLE: role, STORE: 'sqlite', STORE_PATH: '/data/ameen.db', TRUSTED_PROXIES: 'none', SECRETS_DIR: '/config', SIGNING_KEY_REF: 'file:signing-key.json', PACKS_TRUSTED_KEYS: '/config/pack-keys.json', MODEL_PROVIDER: 'own', MODEL_ROUTES: '/config/model-routes.json', MODEL_FIRST_START: 'empty' };
+  engineRun(['run', '--detach', '--name', `${mark}-${name}`, '--network', mark, ...WALLS, '--user', '54321:0', '--tmpfs', '/data:rw,mode=1777', '--volume', `${config}:/config:ro`, ...SOCKET, ...Object.entries(variables).flatMap(([key, value]) => ['--env', `${key}=${value}`]), image]);
+}
+/** The status of an answer, asked for from inside. @param {string} name @param {string} path */
+const statusOf = (name, path) => inside(`${mark}-${name}`, `fetch('http://127.0.0.1:8080${path}').then(({ status }) => console.log(status))`).stdout.trim();
+
 /** @type {[name: string, run: () => Promise<void> | void][]} */
 const CHECKS = [
   ['it runs as a user without rights, and has no shell', () => {
@@ -97,8 +106,8 @@ const CHECKS = [
     engineRun(['run', '--detach', '--name', `${mark}-reader`, '--network', 'none', ...WALLS, ...READER, image, 'tools/serve-reader.mjs']);
     await untilSaid(`${mark}-reader`, 'reader.started');
     engineRun(['network', 'create', mark]);
-    const variables = { STORE: 'sqlite', STORE_PATH: '/data/ameen.db', TRUSTED_PROXIES: 'none', SECRETS_DIR: '/config', SIGNING_KEY_REF: 'file:signing-key.json', PACKS_TRUSTED_KEYS: '/config/pack-keys.json', MODEL_PROVIDER: 'own', MODEL_ROUTES: '/config/model-routes.json', MODEL_FIRST_START: 'empty' };
-    engineRun(['run', '--detach', '--name', `${mark}-server`, '--network', mark, ...WALLS, '--user', '54321:0', '--tmpfs', '/data:rw,mode=1777', '--volume', `${settings()}:/config:ro`, ...SOCKET, ...Object.entries(variables).flatMap(([name, value]) => ['--env', `${name}=${value}`]), image]);
+    config = settings();
+    serve('server', 'all');
     await untilSaid(`${mark}-server`, '"server.started"');
     engineRun(['exec', `${mark}-server`, NODE, 'tools/probe.mjs', '/readyz']);
     engineRun(['exec', `${mark}-server`, NODE, 'tools/probe.mjs', '/livez']);
@@ -123,6 +132,13 @@ const CHECKS = [
     assert.equal(inside(`${mark}-reader`, holdMemory).status, 137);
     assert.match(inside(`${mark}-server`, askReader('# Fees\n\nA copy costs six.')).stdout, /A copy costs six/);
   }],
+  ['ROLE says what it does: an edge serves requests, a worker its health alone', async () => {
+    for (const [role, status] of [['edge', '200'], ['worker', '404']]) {
+      serve(role ?? '', role ?? '');
+      await untilSaid(`${mark}-${role}`, '"server.started"');
+      assert.deepEqual([statusOf(role ?? '', '/readyz'), statusOf(role ?? '', '/openapi.json')], ['200', status], role);
+    }
+  }],
   ['both stop in order when they are told to', () => {
     for (const name of ['server', 'reader']) {
       engineRun(['stop', '--time', '40', `${mark}-${name}`]);
@@ -133,7 +149,7 @@ const CHECKS = [
 ];
 
 function clean() {
-  run(engine, ['rm', '--force', '--volumes', `${mark}-server`, `${mark}-reader`]);
+  run(engine, ['rm', '--force', '--volumes', ...['server', 'edge', 'worker', 'reader'].map((name) => `${mark}-${name}`)]);
   run(engine, ['network', 'rm', mark]);
   run(engine, ['volume', 'rm', '--force', mark]);
   if (!values.image) run(engine, ['rmi', '--force', image]);

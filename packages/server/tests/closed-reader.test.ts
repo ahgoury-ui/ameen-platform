@@ -1,8 +1,8 @@
 /** The reader in a place of its own: it reads only where the network is closed, a server gives a document to nobody else, and nothing is read on the server's side instead. */
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, statSync } from 'node:fs';
+import { cpSync, mkdtempSync, rmSync, statSync } from 'node:fs';
 import { connect, createServer, type Socket } from 'node:net';
-import { tmpdir } from 'node:os';
+import { constants, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { checkRead, type Format, type ReadLimits } from '@ameen/knowledge';
@@ -10,6 +10,7 @@ import { createProcessReader } from '../src/reader/index.js';
 import { SURROUNDINGS, missingWalls, openNetwork, type Surroundings } from '../src/reader/network.js';
 import { createPictureReader } from '../src/reader/pictures.js';
 import { startReader, type ReaderServiceOptions } from '../src/reader/service.js';
+import { startServer } from '../src/server.js';
 import { parseOperatorSettings } from '../src/settings.js';
 import { T, reasonIs } from './knowledge-kit.js';
 
@@ -51,9 +52,10 @@ test('the network counts as closed only where the system itself says that there 
   assert.match(String(await openNetwork({ ...CLOSED, interfaces: () => card })), /network card/);
   assert.match(String(await openNetwork({ ...CLOSED, wayTo: async (family) => (family === 'udp6' ? undefined : 'ENETUNREACH') })), /has a way/);
   assert.match(String(await openNetwork({ ...CLOSED, wayTo: async () => 'EMFILE' })), /does not say/, 'another fault proves nothing');
-  const failing = (code: string) => () => { throw Object.assign(new Error('no'), { info: { code } }); };
-  assert.equal(await openNetwork({ ...CLOSED, interfaces: failing('EAFNOSUPPORT') }), undefined, 'a process without a right to sockets cannot look, and has no way either');
-  assert.match(String(await openNetwork({ ...CLOSED, interfaces: failing('EMFILE') })), /network card/);
+  // As Node 24 says it on Linux, where the number is not negative and the name is not known.
+  const failing = (errno: number) => () => { throw Object.assign(new Error('no'), { code: 'ERR_SYSTEM_ERROR', info: { errno, code: `Unknown system error ${errno}`, syscall: 'uv_interface_addresses' } }); };
+  assert.equal(await openNetwork({ ...CLOSED, interfaces: failing(constants.errno.EAFNOSUPPORT) }), undefined, 'a process without a right to sockets cannot look, and has no way either');
+  assert.match(String(await openNetwork({ ...CLOSED, interfaces: failing(constants.errno.EMFILE) })), /network card/);
   assert.deepEqual((await missingWalls({ ...CLOSED, memory: () => 0, wayTo: async () => undefined })).length, 2);
 });
 
@@ -171,4 +173,25 @@ test('pictures go the same way, and where the files are is said by the reader an
 test('web addresses are read by default only where documents are read without a network, and no is no', () => {
   const read = (knowledge: object, closed: boolean) => parseOperatorSettings(JSON.stringify({ knowledge }), [], closed).knowledge.addresses;
   assert.deepEqual([read({}, false), read({}, true), read({ addresses: false }, true), read({ addresses: true }, false)], [false, true, false, true]);
+});
+
+test('a server that is told of a closed reader reads nowhere else, documents and pictures alike', async (t) => {
+  const socket = socketFor(t);
+  // One pack, which needs no code of its own.
+  const packs = mkdtempSync(join(tmpdir(), 'ameen-packs-'));
+  cpSync(join(import.meta.dirname, '../../../packs/generic'), join(packs, 'generic'), { recursive: true });
+  t.after(() => rmSync(packs, { recursive: true, force: true }));
+  const start = (over: object) => startServer({ config: { packs: { directory: packs }, server: { port: 0, ...over } }, settings: { knowledge: { pictures: { languages: ['en'], models: PROGRAMS } } }, log: () => undefined });
+  const told = await start({ readerSocket: socket });
+  t.after(() => told.stop());
+  const { reader, pictureReader, settings } = told.modules;
+  assert.equal(settings.knowledge.addresses, true);
+  await assert.rejects(reader.read(SHOP, markdown), reasonIs('reader_unavailable'), 'nobody is there, so nothing is read');
+  await assert.rejects(async () => pictureReader?.read(SHOP, new Uint8Array([1])), reasonIs('reader_unavailable'));
+  const service = await startReader({ socketPath: socket, log: () => undefined, around: CLOSED });
+  t.after(() => service.stop());
+  assert.equal((await checkRead(await reader.read(SHOP, markdown), LIMITS)).passages.length, 1, 'and as soon as it is there, it reads');
+  const other = await start({});
+  t.after(() => other.stop());
+  assert.equal(other.modules.settings.knowledge.addresses, false);
 });

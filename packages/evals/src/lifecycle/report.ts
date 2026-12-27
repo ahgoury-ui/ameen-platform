@@ -40,11 +40,16 @@ export interface SignedReport {
   readonly signature: LedgerSignature;
 }
 
+/** `unchecked`: the keys to check it with are away. That says nothing about the report, and it counts as little as one that is not valid. */
+export type Signed = 'valid' | 'not_valid' | 'unchecked';
+
 export interface ReportShelf {
   /** Signs a report and keeps it. */
   put(report: ModelReport): Promise<ReportRef>;
   /** As it is stored, whether or not its signature holds. */
   get(id: string): Promise<(SignedReport & { readonly valid: boolean }) | undefined>;
+  /** As `get`, for somebody who only looks: that a signature cannot be checked now is an answer, and no failure. */
+  look(id: string): Promise<(SignedReport & { readonly valid: boolean; readonly signed: Signed }) | undefined>;
   /** The report, only when its signature holds and it is the one that was asked for: this kind, for this way into service of this model. */
   sound(ref: ReportRef, about: { readonly rollout: string; readonly fingerprint: string }): Promise<ModelReport | undefined>;
   drop(id: string): Promise<void>;
@@ -62,14 +67,20 @@ export function createReportShelf({ documents, scope, signer, crypto }: { readon
       return false;
     }
   }
+  const stored = async (id: string): Promise<SignedReport | undefined> => (await documents.get(scope, REPORTS, id))?.value as unknown as SignedReport | undefined;
   const get: ReportShelf['get'] = async (id) => {
-    const found = await documents.get(scope, REPORTS, id);
-    if (!found) return undefined;
-    const signed = found.value as unknown as SignedReport;
-    return { report: signed.report, signature: signed.signature, valid: await valid(signed, id) };
+    const found = await stored(id);
+    return found && { report: found.report, signature: found.signature, valid: await valid(found, id) };
   };
   return {
     get,
+    async look(id) {
+      const found = await stored(id);
+      if (!found) return undefined;
+      // Only the keys being away is thrown.
+      const signed = await valid(found, id).then((holds): Signed => (holds ? 'valid' : 'not_valid'), (): Signed => 'unchecked');
+      return { report: found.report, signature: found.signature, valid: signed === 'valid', signed };
+    },
     async put(report) {
       const signature = await signer.sign(canonicalJson(plain(report)));
       await documents.put(scope, REPORTS, report.id, plain({ report, signature }) as JsonObject, { ifVersion: 0 });

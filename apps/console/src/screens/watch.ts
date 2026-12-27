@@ -1,6 +1,6 @@
 /** What is waiting, what was done, and whether the record of it is whole. The auditor's part of the console, and where everybody begins. */
 import { BY_BEFORE, BY_CURSOR, col, get, type Action, type ListBlock, type Screen } from '../definition.js';
-import { RECORDED, changeList } from './changes.js';
+import { RECORDED, VERDICTS, changeList } from './changes.js';
 
 const MODES = ['normal', 'safe', 'stopped'];
 export const switchAction = (path: string): Action => ({ id: 'switch', method: 'PUT', path, title: 'a.switch', hint: 'h.switch', grave: true, fields: [{ name: 'mode', label: 'l.mode', kind: 'choice', choices: MODES, from: 'mode' }, { name: 'reason', label: 'l.reason', kind: 'long' }] });
@@ -38,6 +38,17 @@ export const watchScreens: readonly Screen[] = [
   {
     id: 'approvals', level: 'tenant', group: 'watch', title: 's.approvals', intro: 'i.approvals',
     blocks: [changeList()],
+  },
+  {
+    id: 'model-evidence', level: 'tenant', group: 'watch', title: 's.modelEvidence', intro: 'i.modelEvidence',
+    blocks: [
+      { kind: 'facts', id: 'may', title: 's.mayPropose', hint: 'h.mayPropose', read: get('/models/evidence'), facts: [col('l.mayPropose', 'mayProposeChanges', 'flag')] },
+      {
+        kind: 'list', id: 'models', title: 's.modelLife', hint: 'h.concerning', read: get('/models/evidence'), items: 'models',
+        columns: [col('l.model', 'model', 'code'), col('l.provider', 'provider', 'code'), col('l.route', 'route', 'code'), col('l.status', 'stage', 'state'), col('l.since', 'since', 'time'), col('l.answers', 'answers', 'flag'), col('v.shadow', 'shadowAt', 'time'), col('v.canary', 'canaryAt', 'time'), col('v.promoted', 'promotedAt', 'time')],
+      },
+      { kind: 'list', id: 'verdicts', title: 's.verdicts', hint: 'h.verdicts', read: get('/models/evidence'), items: 'verdicts', columns: VERDICTS },
+    ],
   },
   { id: 'audit', level: 'tenant', group: 'watch', title: 's.audit', intro: 'i.audit', blocks: [auditBlock] },
   {

@@ -127,6 +127,7 @@ export const ACCESS: Readonly<Record<string, readonly [reach: string, clear?: st
   'POST /policies/:version/first': ['AR'],
   'GET /models': [EVERYONE],
   'PUT /models': ['AE'],
+  'GET /models/evidence': ['ARPSU'],
   'GET /usage': ['AEBU'],
   'GET /changes': [EVERYONE],
   'GET /changes/:id': [EVERYONE],
@@ -164,6 +165,7 @@ export const ACCESS: Readonly<Record<string, readonly [reach: string, clear?: st
   'POST /bundle/rollback': ['AEB'],
 
   'GET /platform/me': ['WOU'],
+  'GET /platform/models/evidence': ['WU'],
   'GET /platform/tenants': ['WOU'],
   'GET /platform/tenants/:id': ['WOU'],
   'PUT /platform/tenants/:id': ['W'],

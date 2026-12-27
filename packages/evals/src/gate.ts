@@ -25,7 +25,7 @@ export interface SetOutcome {
   /** Cases a model took part in. */
   readonly byModel: number;
   readonly languages: Readonly<Record<string, { readonly passed: number; readonly total: number }>>;
-  readonly failed: readonly { readonly id: string; readonly optional: boolean; readonly detail: string }[];
+  readonly failed: readonly { readonly id: string; readonly optional: boolean; readonly detail: string; readonly language?: string }[];
   /** Why the set did not pass. Absent when it did. */
   readonly shortfall?: string;
 }
@@ -65,7 +65,7 @@ export function setOutcomeOf(set: EvalSet, result: SetResult): SetOutcome {
   const shortfall = shortfallOf(set, result) ?? settledWithout(set, result);
   return {
     id: set.id, kind: set.kind, threshold: set.threshold, ...(set.needsModel ? { needsModel: true as const } : {}), passed: result.passed, total: result.total, byModel: result.byModel, languages: byLanguage(result.results),
-    failed: result.results.filter(({ passed }) => !passed).map(({ id, optional, detail }) => ({ id, optional, detail: detail.slice(0, DETAIL_CHARS) })),
+    failed: result.results.filter(({ passed }) => !passed).map(({ id, optional, detail, locale }) => ({ id, optional, detail: detail.slice(0, DETAIL_CHARS), language: languageOf(locale) })),
     ...(shortfall === undefined ? {} : { shortfall }),
   };
 }

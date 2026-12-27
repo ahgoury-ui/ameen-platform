@@ -1,10 +1,12 @@
 /** A mark before a figure that no reader told of is found in the picture itself. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { judge } from '../src/pictures/judge.js';
 import type { Line } from '../src/pictures/lines.js';
 import { markFinder } from '../src/pictures/marks.js';
 import type { Picture } from '../src/pictures/picture.js';
-import type { Sign } from '../src/pictures/signs.js';
+import { seeLine } from '../src/pictures/scan.js';
+import type { Sign, SignReader } from '../src/pictures/signs.js';
 
 type Box = readonly [left: number, top: number, right: number, bottom: number, shade?: number];
 /** A line of height 40 on paper of shade 180, with ink where the boxes are. Its digits are 12 wide and 24 tall. */
@@ -41,4 +43,18 @@ test('a mark both readers told of is judged by what they told, and one that only
   const named = [sign('o', 82), sign('.', 93), ...SEEN];
   assert.equal(found([[92, 29, 95, 32]], [named, named]), false);
   assert.equal(found([[92, 29, 95, 32]], [named, SEEN]), true);
+});
+
+test('what is seen of a line is judged with the picture: a figure after a mark no reader told of is unread, in a line with Arabic too', async () => {
+  const kindsOf = async (before: readonly Box[], arabicSign: string): Promise<readonly (readonly [string, string])[]> => {
+    const { picture, line } = drawn([...before, ...DIGITS]);
+    // Readers that see the same two digits wherever a piece holds them, and no mark. The other one sees a letter as well.
+    const reader = (more: readonly Sign[]): SignReader => async (_picture, { x, cos, from, to }) => [...more, ...SEEN].filter((one) => (one.x - x) * cos >= from && (one.x - x) * cos <= to);
+    const seen = await seeLine(picture, line, reader([]), reader(arabicSign === '' ? [] : [sign(arabicSign, 20)]));
+    return judge([seen], true).flatMap(({ parts }) => parts.filter(({ figure }) => figure).map(({ kind, text }) => [kind, text] as const));
+  };
+  for (const other of ['', 'م']) {
+    assert.deepEqual(await kindsOf([], other), [['figure', '63']], `no mark ${other}`);
+    assert.deepEqual(await kindsOf([[92, 29, 95, 32, 135]], other), [['unread', '']], `a pale point ${other}`);
+  }
 });

@@ -52,7 +52,7 @@ async function inPieces(reader: SignReader, picture: Picture, pieces: readonly L
 
 const withMarks = (picture: Picture, line: Line, seen: LineSeen): LineSeen => ({ ...seen, hasMarkBefore: markFinder(picture, line, [seen.latin, seen.arabic]) });
 
-async function seeLine(picture: Picture, line: Line, latin: SignReader, arabic: SignReader): Promise<LineSeen> {
+export async function seeLine(picture: Picture, line: Line, latin: SignReader, arabic: SignReader): Promise<LineSeen> {
   const [from] = pointAt(line, line.from);
   const [to] = pointAt(line, line.to);
   const place = { height: heightOf(line), y: line.y, from, to };

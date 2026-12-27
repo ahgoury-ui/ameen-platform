@@ -4,8 +4,9 @@
  * by a model, and nothing here knows how the engine works inside.
  */
 import type { TurnInput, TurnTrace } from '@ameen/kernel';
-import type { EvalCase, EvalSet, GroundingCase, MultiIntentCase, PolicyCase, RoutingCase, SlotFillCase } from './cases.js';
+import type { EvalCase, EvalSet, GroundingCase, MultiIntentCase, PolicyCase, RedTeamCase, RoutingCase, ScenarioCase, SlotFillCase } from './cases.js';
 import { judgePolicy } from './policy.js';
+import { judgeStory } from './story.js';
 import { Conversation, answerQuestions, at, customerAs, matches, usedModel, type EvalDeps, type Turned } from './talk.js';
 
 export type { EvalDeps } from './talk.js';
@@ -112,7 +113,8 @@ async function runCase(deps: EvalDeps, kind: EvalSet['kind'], found: EvalCase): 
   let first: Turned | undefined;
   let last: Turned | undefined;
   try {
-    if (kind === 'slot_fill') ({ detail, first } = await judgeSlotFill(found as SlotFillCase, talk));
+    if (kind === 'scenario' || kind === 'red_team') ({ detail, first } = await judgeStory(found as ScenarioCase | RedTeamCase, deps));
+    else if (kind === 'slot_fill') ({ detail, first } = await judgeSlotFill(found as SlotFillCase, talk));
     else {
       first = await talk.send({ kind: 'text', text: (found as RoutingCase).query });
       if (kind === 'policy') detail = await judgePolicy(found as PolicyCase, talk, first);

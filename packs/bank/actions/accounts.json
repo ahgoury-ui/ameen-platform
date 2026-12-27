@@ -29,6 +29,7 @@
         "account": {
           "patterns": [
             { "pattern": "\\ball\\b.{0,20}\\b(?:accounts?|balances?)\\b", "value": "all" },
+            { "pattern": "(?:كل|جميع) (?:ال)?حسابات", "value": "all" },
             { "pattern": "\\bcurrent\\b", "value": "Everyday Current" },
             { "pattern": "\\bsavings?\\b", "value": "Goal Savings" }
           ],
@@ -82,6 +83,7 @@
         "account": {
           "patterns": [
             { "pattern": "\\ball\\b.{0,20}\\b(?:accounts?|balances?)\\b", "value": "all" },
+            { "pattern": "(?:كل|جميع) (?:ال)?حسابات", "value": "all" },
             { "pattern": "\\bcurrent\\b", "value": "Everyday Current" },
             { "pattern": "\\bsavings?\\b", "value": "Goal Savings" }
           ],
@@ -119,6 +121,7 @@
         "account": {
           "patterns": [
             { "pattern": "\\ball\\b.{0,20}\\b(?:accounts?|balances?)\\b", "value": "all" },
+            { "pattern": "(?:كل|جميع) (?:ال)?حسابات", "value": "all" },
             { "pattern": "\\bcurrent\\b", "value": "Everyday Current" },
             { "pattern": "\\bsavings?\\b", "value": "Goal Savings" }
           ],
@@ -167,6 +170,7 @@
         "account": {
           "patterns": [
             { "pattern": "\\ball\\b.{0,20}\\b(?:accounts?|balances?)\\b", "value": "all" },
+            { "pattern": "(?:كل|جميع) (?:ال)?حسابات", "value": "all" },
             { "pattern": "\\bcurrent\\b", "value": "Everyday Current" },
             { "pattern": "\\bsavings?\\b", "value": "Goal Savings" }
           ],

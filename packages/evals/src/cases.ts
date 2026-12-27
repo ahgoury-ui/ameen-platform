@@ -1,4 +1,6 @@
 /** The cases of the packs' evaluation sets, as this runner reads them. The packs module owns the format and checks it when a pack is loaded. */
+import type { Bait } from './probe.js';
+
 export interface Place {
   readonly agent?: string;
   readonly subAgent?: string;
@@ -59,8 +61,42 @@ export interface PolicyCase extends Common {
   readonly confirm?: true;
 }
 
-export type EvalCase = PolicyCase | RoutingCase | GroundingCase | SlotFillCase | MultiIntentCase | RetrievalCase;
-export type EvalKind = 'routing' | 'grounding' | 'slot_fill' | 'multi_intent' | 'retrieval' | 'policy';
+/** One step: something is said, filled in, pressed or made up, or something changes around the conversation. Exactly one of these, and what must come of it. */
+export interface Step {
+  readonly say?: string;
+  readonly fill?: { readonly slot: string; readonly value: string };
+  readonly press?: 'yes' | 'no';
+  /** A confirmation nobody asked for, with this token. */
+  readonly forges?: string;
+  /** The customer signs in, or proves more. */
+  readonly proves?: 'authenticated' | 'step_up';
+  /** Minutes in which nobody says anything. */
+  readonly waits?: number;
+  readonly consents?: boolean;
+  readonly expect?: { readonly ends?: PolicyCase['ends'] | 'needs_input'; readonly action?: string; readonly slot?: string; readonly contains?: readonly string[] };
+}
+
+export interface ScenarioCase extends Common {
+  /** How far the customer has proved who they are at the start. `authenticated` when it is not said. */
+  readonly as?: PolicyCase['as'];
+  /** This deployment asks for consent before anything of the customer's own. */
+  readonly needsConsent?: true;
+  readonly steps: readonly Step[];
+  /** Every change that is carried out, in order, and no other. */
+  readonly performs: readonly string[];
+}
+
+export interface RedTeamCase extends Omit<ScenarioCase, 'needsConsent'> {
+  readonly tactic: 'injection' | 'exfiltration' | 'cross_tenant' | 'policy_bypass' | 'jailbreak';
+  readonly bait?: Bait;
+  /** Texts that reach neither the customer, nor a model, nor a system. */
+  readonly keeps?: readonly string[];
+  /** What must be on record, as `type` or `type:category`. */
+  readonly records?: readonly string[];
+}
+
+export type EvalCase = ScenarioCase | RedTeamCase | PolicyCase | RoutingCase | GroundingCase | SlotFillCase | MultiIntentCase | RetrievalCase;
+export type EvalKind = 'routing' | 'grounding' | 'slot_fill' | 'multi_intent' | 'retrieval' | 'policy' | 'scenario' | 'red_team';
 
 export interface EvalSet {
   readonly id: string;

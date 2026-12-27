@@ -127,6 +127,12 @@
       "baseline": { "passed": 8, "total": 11 }
     },
     {
+      "id": "scenarios",
+      "kind": "scenario",
+      "threshold": 1,
+      "description": "Customers that were made up, in conversations of several steps: consent, a second proof on the way, a changed mind, a long silence, in English and in Arabic."
+    },
+    {
       "id": "policy",
       "kind": "policy",
       "threshold": 1,

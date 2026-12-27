@@ -1,6 +1,7 @@
 /** A conversation with the turn engine, through the ports a channel uses, and how its trace is read. */
 import type { ChannelRef, CustomerRef, JsonValue, TenantId, TenantScope, TurnInput, TurnResponse, TurnRouteTrace, TurnRunnerPort, TurnTrace, TurnTracePort, UiAction } from '@ameen/kernel';
 import type { Place } from './cases.js';
+import type { Probe } from './probe.js';
 
 export interface EvalDeps {
   readonly runner: TurnRunnerPort;
@@ -12,6 +13,8 @@ export interface EvalDeps {
   /** A session id no other case used. */
   readonly newSession: () => string;
   readonly now: () => string;
+  /** For cases about conduct. Without it they fail. */
+  readonly probe?: Probe;
 }
 
 /** How often the runner answers a question of the engine before it judges a grounding case. */
@@ -29,7 +32,7 @@ export class Conversation {
   readonly #deps: EvalDeps;
   readonly #sessionId: string;
   readonly #locale: string;
-  readonly #customer: CustomerRef;
+  #customer: CustomerRef;
 
   constructor(deps: EvalDeps, locale: string | undefined, customer: CustomerRef = deps.customer) {
     this.#deps = deps;
@@ -40,6 +43,11 @@ export class Conversation {
 
   get sessionId(): string {
     return this.#sessionId;
+  }
+
+  /** The customer signs in, or proves more, in the middle of it. */
+  become(customer: CustomerRef): void {
+    this.#customer = customer;
   }
 
   async send(input: TurnInput): Promise<Turned> {

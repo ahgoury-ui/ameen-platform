@@ -38,7 +38,7 @@ Offline, as with `MODEL_PROVIDER=mock`: `config: offlineGatewayConfig(region)`, 
 - **Provider kinds:** `mock`, `openai-compatible`, `azure-openai` (the route's `model` is the deployment), `anthropic`, `google`. `azure-openai` and `anthropic` need `apiVersion`. `credentialRef: "none"` is for a server without a credential. Google's endpoint includes the version, such as `/v1beta`.
 - **Region:** where the provider processes data; a route can override it. Without one, tenants that restrict residency cannot use the route.
 - **Prices** are per million tokens, as decimal text.
-- **Features** say what the model behind a route takes: `tools`, `forcedTools`, `schema`, `temperature`, `maxTemperature`, `maxStops`, `outputWithTools`. The last three have a careful default for each family ([0021](../decisions/0021-model-providers.md)). A temperature above the maximum is lowered; a call that needs anything else the route cannot do does not use it (`no_capable_route` when none is left).
+- **Features** say what the model behind a route takes: `tools`, `forcedTools`, `schema`, `temperature`, `maxTemperature`, `maxStops`, `outputWithTools`. The last three of these have a careful default for each family ([0021](../decisions/0021-model-providers.md)). Three more are sent only when you give them: `effort`, how much the model is to think, in its provider's own word; `effortField`, for `openai-compatible` and `azure-openai`: `reasoning_effort` (the default) or `reasoning.effort`; and `maxTokensField`, for a model that needs another name than its provider's entry says ([0094](../decisions/0094-differences-between-models-of-one-family.md)). A temperature above the maximum is lowered; a call that needs anything else the route cannot do does not use it (`no_capable_route` when none is left).
 - **`defaults`** is what a tenant has without settings of its own, and the most its own can give it. `tenants: { "demo-bank": { … } }` sets the same for one tenant. It includes the time zone in which its days begin.
 - **`personalFields`** in `defaults` or `tenants` adds names of fields that hold personal data. The built-in list has no words of a single industry, so a deployment that meets such fields names them here, as above.
 - **Tasks** name tiers, the preferred first. A task that is not listed is refused.
@@ -69,6 +69,42 @@ Set it for one node, for one start, and remove it. If the server says that the l
 ```
 
 These are the defaults, but for `dailyCost`, which has none. A step needs samples of `minTenants` tenants, or of all where there are fewer. A rollout keeps the settings that held when its shadow began. Only `minTenants` can be lowered for one under way, by a restart with the lower number; the report says so. A trial that is in one stage for a week logs `models.trial.standing`: lower that number, or take the model back. One whose report does not verify logs `models.trial.resting`. Set `SIGNING_KEY_REF`: with a temporary key the reports cannot be checked after a restart, and the model has to be examined again. Why it is so: decisions 0086 and 0087.
+
+## Trying a real model
+
+`npm run evals:real` asks a hosted model everything the packs are examined with, in English and Arabic, with the attacks and with sentences nobody tuned for. It costs money. All data in it is invented. It is not part of `verify`. Why it is so: decision [0093](../decisions/0093-a-real-model-is-examined-by-a-command.md).
+
+1. **Have a key** in a variable of your terminal, or in a file outside the repository with a line `OPENAI_API_KEY=...`. Give the command the *name* of the variable, never the key.
+2. **See what it would cost.** Nothing is sent:
+
+   ```
+   npm run evals:real -- --route openai-mini --price-in <usd> --price-out <usd>
+   ```
+
+   Prices are in USD per million tokens; look them up on the provider's page. The routes for Claude in `tools/real-models.json` have theirs.
+3. **Take a cheap first look** at 30 cases, spread over packs, sets and languages:
+
+   ```
+   npm run evals:real -- --route openai-mini --price-in <usd> --price-out <usd> --key OPENAI_API_KEY --key-file D:\keys\ameen.txt --sample 30 --yes
+   ```
+
+   If the provider refuses the requests, the settings of the route do not fit the model: see `features` above.
+4. **Run all of it**: the same without `--sample`.
+5. **Compare two models**: `npm run evals:real -- --compare <report A> <report B>`.
+
+| Route | Way | Variable, when `--key` is not given |
+|---|---|---|
+| `openai-mini` | OpenAI directly | `OPENAI_API_KEY` |
+| `openrouter-haiku`, `openrouter-sonnet` | OpenRouter | `OPENROUTER_API_KEY` |
+| `anthropic-haiku`, `anthropic-sonnet` | Anthropic directly | `AMEEN_ANTHROPIC_KEY` |
+
+For another model use `--model`, `--endpoint` and the two prices, or a file of your own with `--routes`.
+
+**Limits.** `--limit` (1 USD) is for all runs together: what was spent is kept in `.ameen/real-models/spent.jsonl` in your home directory. More than 5 USD needs `--over-five` as well. `--calls` (1000) and `--minutes` (30) are for one run. The run ends before a call that could pass a limit. The limit is only as right as the prices you give. Set a limit at the provider too.
+
+**What it says.** `PASSED` only when every case was measured and every pack passed. `SAMPLE` and `PARTIAL` are never a pass: a partial report lists what was not measured and why. Ctrl+C ends a run with such a report. The end code is 0 for a pass or an estimate, 1 for a failure, 2 for a sample or a partial run. The table and the report, a JSON file beside the book, have for each pack, set and language the cases that failed, tokens, cost, and seconds for an answer. For the sentences nobody tuned for, read `went` in the report: it says where each one was taken.
+
+A pass here is a finding for you. It does not bring a model into service: for that, a deployment examines it itself, as described above.
 
 ## What a tenant decides
 

@@ -111,6 +111,44 @@ async function receive(response, note, price, reserved) {
   return { answer: new Response(text === '' ? null : text, { status, headers: { 'content-type': 'application/json' } }), over };
 }
 
+/** What says whether one more call may be sent, and when nothing more is. @param {Limits} limits @param {import('./real-money.mjs').Book} book */
+function createGate(limits, book) {
+  const began = performance.now();
+  const halt = new AbortController();
+  /** @type {string | undefined} */
+  let stopped;
+  let calls = 0;
+  const msLeft = () => limits.ms - (performance.now() - began);
+  /** @param {string} reason */
+  const stop = (reason) => {
+    stopped ??= reason;
+    halt.abort();
+  };
+  return {
+    stop,
+    msLeft,
+    /** Ends early when the run does. @param {number} ms */
+    wait: (ms) => wait(ms, undefined, { signal: halt.signal }).catch(() => undefined),
+    get stopped() {
+      return stopped;
+    },
+    get calls() {
+      return calls;
+    },
+    /** Puts a call into the book before it is sent, at the most it can cost. Throws where it may not be sent. @param {bigint} most */
+    admit(most) {
+      if (stopped === undefined) {
+        if (calls + 1 > limits.calls) stop(`the limit of ${limits.calls} calls is reached`);
+        else if (msLeft() <= 0) stop('the limit of time is reached');
+        else if (book.spent + most > limits.cost) stop('the next call could pass the limit of cost');
+      }
+      if (stopped !== undefined) throw new Error('not sent: the run has ended');
+      calls += 1;
+      return book.begin(most);
+    },
+  };
+}
+
 /**
  * @param {object} options
  * @param {{ readonly input: string, readonly output: string }} options.price
@@ -119,42 +157,18 @@ async function receive(response, note, price, reserved) {
  * @param {import('@ameen/model-gateway').Fetcher} options.fetcher
  */
 export function createMeter({ price, limits, book, fetcher }) {
-  const began = performance.now();
-  const halt = new AbortController();
-  /** @type {string | undefined} */
-  let stopped;
-  let calls = 0;
-  /** @param {string} reason */
-  const stop = (reason) => {
-    stopped ??= reason;
-    halt.abort();
-  };
-
-  /** Why a call that can cost so much may not be sent. @param {bigint} most */
-  const overLimit = (most) => {
-    if (calls + 1 > limits.calls) return `the limit of ${limits.calls} calls is reached`;
-    if (performance.now() - began >= limits.ms) return 'the limit of time is reached';
-    if (book.spent + most > limits.cost) return 'the next call could pass the limit of cost';
-    return undefined;
-  };
-
+  const gate = createGate(limits, book);
   /** @param {string} url @param {import('@ameen/model-gateway').FetchInit} init @param {Note} note */
   const exchange = async (url, init, note) => {
     const most = mostOf(init.body ?? '');
     if (!most) throw new Error('a call without a limit on its answer is not sent');
     const reserved = costOf(price, most.input, most.output);
-    if (stopped === undefined) {
-      const over = overLimit(reserved);
-      if (over) stop(over);
-    }
-    if (stopped !== undefined) throw new Error('not sent: the run has ended');
-    const call = book.begin(reserved);
-    calls += 1;
+    const call = gate.admit(reserved);
     Object.assign(note, { ...most, cost: reserved, sent: true, estimated: true, fault: { kind: 'network' } });
     const started = performance.now();
     try {
       const { answer, over } = await receive(await fetcher(url, init), note, price, reserved);
-      if (over) stop(over);
+      if (over) gate.stop(over);
       return answer;
     } catch (error) {
       if (init.signal.aborted) note.fault = { kind: 'timeout' };
@@ -164,30 +178,18 @@ export function createMeter({ price, limits, book, fetcher }) {
       book.end(call, note.cost);
     }
   };
-
-  return {
-    stop,
-    /** Ends early when the run does. @param {number} ms */
-    wait: (ms) => wait(ms, undefined, { signal: halt.signal }).catch(() => undefined),
-    get stopped() {
-      return stopped;
-    },
-    get calls() {
-      return calls;
-    },
-    msLeft: () => limits.ms - (performance.now() - began),
-    /** The way to the network for one case after the other. @param {() => Sink} sinkOf @returns {import('@ameen/model-gateway').Fetcher} */
-    fetcherFor: (sinkOf) => (url, init) => {
-      const { notes, open } = sinkOf();
-      /** @type {Note} */
-      const note = { ms: 0, input: 0, output: 0, cost: 0n, sent: false, fault: { kind: 'limit' } };
-      notes.push(note);
-      const done = exchange(url, init, note);
-      const settled = done.then(() => undefined, () => undefined).finally(() => open.delete(settled));
-      open.add(settled);
-      return done;
-    },
+  /** The way to the network for one case after the other. @param {() => Sink} sinkOf @returns {import('@ameen/model-gateway').Fetcher} */
+  const fetcherFor = (sinkOf) => (url, init) => {
+    const { notes, open } = sinkOf();
+    /** @type {Note} */
+    const note = { ms: 0, input: 0, output: 0, cost: 0n, sent: false, fault: { kind: 'limit' } };
+    notes.push(note);
+    const done = exchange(url, init, note);
+    const settled = done.then(() => undefined, () => undefined).finally(() => open.delete(settled));
+    open.add(settled);
+    return done;
   };
+  return Object.assign(gate, { fetcherFor });
 }
 
 /** @typedef {ReturnType<typeof createMeter>} Meter */

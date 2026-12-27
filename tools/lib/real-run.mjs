@@ -20,10 +20,10 @@ import { newSink } from './real-meter.mjs';
  */
 
 /** How often a case is asked again. What is not here is not. @type {Readonly<Partial<Record<Trouble['kind'], number>>>} */
-const AGAIN = { busy: 3, server: 2, network: 2, timeout: 1 };
+const AGAIN = { busy: 3, server: 1, network: 1, timeout: 1 };
 /** So many cases one after the other that the provider did not serve, and the run ends. */
 const MOST_FAILED = 3;
-const LONGEST_PAUSE = 120_000;
+const LONGEST_PAUSE = 30_000;
 /** So many cases without trouble, and one more may be under way at once. */
 const GOOD_FOR_ONE_MORE = 5;
 

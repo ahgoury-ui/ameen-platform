@@ -110,9 +110,13 @@ sudo install -m 0644 deploy/caddy/Caddyfile /etc/caddy/Caddyfile
 sudo systemctl daemon-reload && sudo systemctl restart caddy
 ```
 
-**A new release** is installed, then migrated, then started, in this order:
+**A new release** is built, installed, then migrated, then started, in this order. Fetch its source first, and build it into a directory of its own: `$release` of the first install still names the old one.
 
 ```
+npm ci && npm run typecheck && npm run build:console
+release=$(mktemp -d)                       # a new one, not that of the last release
+node tools/assemble-image.mjs "$release"
+node tools/sign-packs.mjs --release --key <private key> --key-id <its id> --root "$release"
 sudo sh deploy/vm/install.sh "$release" "$(command -v node)"
 sudo systemctl start ameen-migrate         # with PostgreSQL only
 sudo systemctl restart ameen-reader ameen
@@ -129,6 +133,8 @@ sudo systemctl restart ameen-reader ameen  # only where the new release was star
 
 Migrations that were applied stay, and the release before runs with them ([store](store.md#migrations)): one release back, and no further. `journalctl -u ameen-migrate` names the statement that failed. When the cause is gone, install the release again and go on with the migration. With SQLite the server changes the schema itself when it starts.
 
+`previous` is the release installed before, whether it worked or not: after installing two faulty ones in a row, name the last good one under `/opt/ameen/releases` yourself. Going back changes neither the Node program nor the units, which stay those of the newer release.
+
 Old releases under `/opt/ameen/releases` are yours to remove, except the two that are named.
 
 ## Limits of the recipes
@@ -136,7 +142,7 @@ Old releases under `/opt/ameen/releases` are yours to remove, except the two tha
 - **Local users of the machine.** With systemd the server listens on `127.0.0.1` and believes what comes from there about the client's address and host (`TRUSTED_PROXIES`). Every user and program of the machine can connect there and write those headers. Give nobody else an account on it, and run nothing else on it that strangers can steer.
 - **Every client as one address.** An engine without root, and some with it, hand connections on under an address of their own. Caddy then sees one client, limits for each address count all of them together, and the ledger names that address. Look at the address Caddy logs or the server records for a request from outside before you rely on it; with Podman, a network mode that keeps the source address, or a run as root, helps.
 - **Podman after the machine was started again.** Podman has no service that starts containers by itself. `restart: unless-stopped` needs `podman-restart.service` or units of your own, and without root also `loginctl enable-linger`. It was not tried.
-- **SELinux.** Where it is on, containers may not read the directories of the recipe (`config`, `models`, `postgres`, `caddy`, `secrets`). Give those mounts of `compose.yaml` the option `z` (`:ro,z`), or label the directories yourself. The files are as they were made for a machine without it.
+- **SELinux.** Where it is on, containers may not read the directories of the recipe (`config`, `models`, `postgres`, `caddy`, `secrets`). Give the mounts of `compose.yaml` the option `z` (`:ro,z`), and label `secrets` yourself, because Compose hands secrets over in another way than mounts. The files are as they were made for a machine without it.
 
 ## Not there yet
 

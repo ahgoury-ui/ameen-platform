@@ -28,6 +28,7 @@
     "migrate": "tsc -b packages/store && node tools/migrate.mjs",
     "verify:ledger": "tsc -b packages/trust && node tools/verify-ledger.mjs",
     "evals": "tsc -b && node tools/run-pack-evals.mjs",
+    "models:fetch": "tsc -b packages/knowledge && node tools/fetch-picture-models.mjs",
     "packs:sign": "tsc -b packages/packs && node tools/sign-packs.mjs",
     "audit:deps": "node tools/run-audit.mjs"
   },

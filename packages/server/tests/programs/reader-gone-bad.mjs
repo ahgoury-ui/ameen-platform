@@ -1,4 +1,4 @@
-/** Stands in for the reader and does what no reader should, as the encoding it is told of says. */
+/** Stands in for the reader and does what no reader should, as the encoding it is told of says, or the language of a picture. */
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import net from 'node:net';
@@ -48,14 +48,17 @@ const DOES = {
   'no passages': () => say({ ...passages(), passages: [] }),
   'an unknown refusal': () => say({ refused: 'SECRET' }),
   'a refusal with words': () => say({ refused: 'locked', detail: 'SECRET' }),
+  'own fault and more': () => say({ refused: 'models_missing', detail: 'SECRET' }),
   'a refusal': () => say({ refused: 'locked' }),
   slow: () => setTimeout(() => say(passages()), 400),
   rights: () => {
+    const { told } = process.stdin;
     const found = {
       read: tried(() => readFileSync(process.execPath)), list: tried(() => readdirSync('..')), write: tried(() => writeFileSync('left-behind.txt', 'x')), spawn: tried(() => spawnSync(process.execPath, ['-v'])), worker: tried(() => new Worker('1', { eval: true })), native: tried(() => process.dlopen({ exports: {} }, 'x.node')), eval: tried(() => new Function('return 1')()),
       environment: Object.entries(process.env).filter(([, value]) => value !== '').map(([name]) => name), arguments: process.argv.length,
+      ...(told.models && { beside: tried(() => readFileSync(`${told.models}/of-the-operator.txt`)), model: tried(() => readFileSync(`${told.models}/lines.onnx`)) }),
     };
-    const socket = net.connect(Number(process.stdin.told.limits.maxSourcePassages), '127.0.0.1', () => say(passages({ text: JSON.stringify({ ...found, network: 'open' }) })));
+    const socket = net.connect(Number(told.limits?.maxSourcePassages ?? 9), '127.0.0.1', () => say(passages({ text: JSON.stringify({ ...found, network: 'open' }) })));
     socket.on('error', (error) => say(passages({ text: JSON.stringify({ ...found, network: error.code }) })));
   },
 };
@@ -66,6 +69,6 @@ process.stdin.on('data', (part) => {
   head += part.toString('latin1');
   if (!head.includes('\n')) return;
   process.stdin.told = JSON.parse(head.slice(0, head.indexOf('\n')));
-  DOES[process.stdin.told.charset]();
+  DOES[process.stdin.told.charset ?? process.stdin.told.languages[0]]();
 });
 process.stdin.on('end', () => process.exit(0));

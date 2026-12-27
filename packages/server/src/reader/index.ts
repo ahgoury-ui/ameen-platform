@@ -3,7 +3,7 @@
  * be written to never end, to fill the memory or to bring its reader down: then that process is
  * gone, the staff are told why their document is not read, and nobody else noticed.
  */
-import { ErrorCodes, PlatformError } from '@ameen/kernel';
+import { ErrorCodes, PlatformError, type TenantScope } from '@ameen/kernel';
 import { READER_ENTRY, READER_FILES, readerBusy, readerUnavailable, refusedReading, type DocumentReader, type ReadLimits } from '@ameen/knowledge';
 import type { Log } from '../log.js';
 import { readInProcess, type Program, type Running } from './process.js';
@@ -41,22 +41,30 @@ const WAITING = { waitingPerTenant: 4, waiting: 16, waitMs: 60_000 };
 
 const stopping = (): PlatformError => new PlatformError(ErrorCodes.UNAVAILABLE, 'knowledge: the server is stopping', { details: { reason: 'stopping' } });
 
-export function createProcessReader({ settings = {}, log, program = { entry: READER_ENTRY, files: READER_FILES }, turns: given = {} }: ProcessReaderOptions): ProcessReader {
-  const { atOnce, timeoutMs, memoryMb } = { ...DEFAULT_READING, ...settings };
+/** Runs a program once for each document, a few at a time, tenants in turn. */
+export interface Runs {
+  run(scope: TenantScope, what: string, told: object, bytes: Uint8Array, maxAnswerBytes: number): Promise<unknown>;
+  hasRoom(scope: TenantScope): boolean;
+  /** Ends what is being read and takes nothing more. Settles when no process is left. */
+  close(): Promise<void>;
+  /** How many processes there are at this moment. */
+  running(): number;
+}
+
+export function createRuns(program: Program, { atOnce, timeoutMs, memoryMb }: ReadingSettings, log: Log, given: Partial<TurnLimits> = {}): Runs {
   let closed = false;
   const turns = new Turns({ atOnce, ...WAITING, ...given }, () => (closed ? stopping() : readerBusy()));
   const all = new Set<Running>();
-  const maxAnswerBytes = ({ maxSourcePassages }: ReadLimits): number => 4096 + maxSourcePassages * LONGEST_PASSAGE;
   return Object.freeze({
-    async read(scope, { bytes, ...request }) {
+    async run(scope, what, told, bytes, maxAnswerBytes) {
       const done = await turns.take(scope.tenantId);
       const began = performance.now();
       let running: Running;
       try {
-        running = readInProcess(program, { timeoutMs, memoryMb, maxAnswerBytes: maxAnswerBytes(request.limits) }, { ...request, size: bytes.length, maxMemory: memoryMb * 1024 * 1024 }, bytes);
+        running = readInProcess(program, { timeoutMs, memoryMb, maxAnswerBytes }, { ...told, size: bytes.length, maxMemory: memoryMb * 1024 * 1024 }, bytes);
       } catch (error) {
         done();
-        log('error', 'knowledge.reader.ended', { how: 'no_start', format: request.format, bytes: bytes.length, code: String((error as { readonly code?: unknown }).code) });
+        log('error', 'knowledge.reader.ended', { how: 'no_start', format: what, bytes: bytes.length, code: String((error as { readonly code?: unknown }).code) });
         throw readerUnavailable();
       }
       all.add(running);
@@ -66,7 +74,7 @@ export function createProcessReader({ settings = {}, log, program = { entry: REA
       if ('answer' in outcome) return outcome.answer;
       if (outcome.ended === 'closed') throw stopping();
       // Neither the document nor the tenant is named: the staff see at the source what went wrong.
-      log('warn', 'knowledge.reader.ended', { how: outcome.ended, format: request.format, bytes: bytes.length, ms: Math.round(performance.now() - began), exit: outcome.code });
+      log('warn', 'knowledge.reader.ended', { how: outcome.ended, format: what, bytes: bytes.length, ms: Math.round(performance.now() - began), exit: outcome.code });
       // That it did not begin, or spoke no word of ours, says nothing about the document.
       if (outcome.ended === 'no_start' || outcome.ended === 'nonsense') throw readerUnavailable();
       throw refusedReading(outcome.ended === 'timeout' ? 'reading_too_long' : 'reading_failed');
@@ -80,5 +88,11 @@ export function createProcessReader({ settings = {}, log, program = { entry: REA
       await Promise.all(left.map(({ gone }) => gone));
     },
     running: () => all.size,
-  } satisfies ProcessReader);
+  } satisfies Runs);
+}
+
+export function createProcessReader({ settings = {}, log, program = { entry: READER_ENTRY, files: READER_FILES }, turns }: ProcessReaderOptions): ProcessReader {
+  const { run, ...rest } = createRuns(program, { ...DEFAULT_READING, ...settings }, log, turns);
+  const maxAnswerBytes = ({ maxSourcePassages }: ReadLimits): number => 4096 + maxSourcePassages * LONGEST_PASSAGE;
+  return Object.freeze({ read: (scope, { bytes, ...request }) => run(scope, request.format, request, bytes, maxAnswerBytes(request.limits)), ...rest } satisfies ProcessReader);
 }

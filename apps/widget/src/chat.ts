@@ -177,8 +177,8 @@ export class Chat {
     const asked = reply.ui.some(({ actions }) => actions?.some(({ kind }) => kind === 'confirm'));
     parts.push(...drawn.flatMap(({ card }) => (card ? [card.element] : [])));
     if (reply.confirmation && !asked) parts.push(...this.#confirmation(reply.confirmation));
-    const sources = (reply.citations ?? []).flatMap(({ title: named, uri, place }) => {
-      const title = named === undefined || named.trim() === '' ? undefined : `${named}${placeOf(this.#texts, place)}`;
+    const sources = (reply.citations ?? []).flatMap(({ title: named, uri, place, pictureCertainty }) => {
+      const title = named === undefined || named.trim() === '' ? undefined : `${named}${placeOf(this.#texts, place)}${pictureCertainty === undefined ? '' : ` (${this.#texts.pictured})`}`;
       const address = webAddress(uri);
       // A document that is no page of the web is named, and leads nowhere.
       if (address === undefined) return title === undefined ? [] : [element(document, 'li', { text: title, attributes: { dir: 'auto' } })];

@@ -5,13 +5,21 @@
  */
 import type { AllowEntry, TokenService } from '@ameen/action-gateway';
 import { ErrorCodes, PlatformError, isSecretRef } from '@ameen/kernel';
-import { DEFAULT_KNOWLEDGE_LIMITS, type KnowledgeLimits, type Nearness } from '@ameen/knowledge';
+import { DEFAULT_KNOWLEDGE_LIMITS, PICTURE_LANGUAGES, type KnowledgeLimits, type Nearness, type PictureLanguage } from '@ameen/knowledge';
 import { DEFAULT_READING, type ReadingSettings } from './reader/index.js';
 
 /** A remote secret store, by its scheme, with the settings of its adapter. */
 export interface SecretStoreSetting {
   readonly scheme: string;
   readonly settings: Readonly<Record<string, unknown>>;
+}
+
+/** Whether pictures and scanned pages are read, and in which languages. */
+export interface PictureSettings {
+  readonly languages: readonly PictureLanguage[];
+  /** Where the files are that they are read with. */
+  readonly models: string;
+  readonly limits: Partial<Pick<ReadingSettings, 'timeoutMs' | 'memoryMb'>>;
 }
 
 export interface OperatorSettings {
@@ -29,8 +37,8 @@ export interface OperatorSettings {
   readonly apiKeyPeppers: readonly string[];
   /** Purposes a customer must have agreed to before an action that is not public runs for them. */
   readonly requiredConsent: readonly string[];
-  /** How much knowledge one tenant may hold, what nearness is worth for each embedding model, and the private or plain origins whose pages may be read as documents: never those of `outbound`. `addresses`: whether web addresses are read as documents at all. `reading`: how much one document may cost to read. */
-  readonly knowledge: { readonly addresses: boolean; readonly outbound: readonly AllowEntry[]; readonly limits: Partial<KnowledgeLimits>; readonly nearness: Readonly<Record<string, Nearness>>; readonly reading: Partial<ReadingSettings> };
+  /** How much knowledge one tenant may hold, what nearness is worth for each embedding model, and the private or plain origins whose pages may be read as documents: never those of `outbound`. `addresses`: whether web addresses are read as documents at all. `reading`: how much one document may cost to read. `pictures`: absent, no picture is read. */
+  readonly knowledge: { readonly addresses: boolean; readonly outbound: readonly AllowEntry[]; readonly limits: Partial<KnowledgeLimits>; readonly nearness: Readonly<Record<string, Nearness>>; readonly reading: Partial<ReadingSettings>; readonly pictures?: PictureSettings };
 }
 
 export const NO_SETTINGS: OperatorSettings = Object.freeze({ outbound: [], tokenServices: {}, secretStores: [], tenantSecretPrefixes: {}, platformIssuers: [], reservedHosts: [], apiKeyPeppers: [], requiredConsent: [], knowledge: Object.freeze({ addresses: false, outbound: [], limits: {}, nearness: {}, reading: {} }) });
@@ -80,17 +88,26 @@ function readStores(value: unknown, schemes: readonly string[]): readonly Secret
 /** The least and the most of each: below the least nothing can be read, and above the most one document holds up the others again. */
 const READING: Readonly<Record<keyof ReadingSettings, readonly [number, number]>> = { atOnce: [1, 32], timeoutMs: [1000, 300_000], memoryMb: [192, 8192] };
 
-function readReading(value: unknown): Partial<ReadingSettings> {
-  const wanted = only(value, 'knowledge.reading', Object.keys(DEFAULT_READING));
+function readReading(value: unknown, at = 'knowledge.reading', names: readonly string[] = Object.keys(DEFAULT_READING)): Partial<ReadingSettings> {
+  const wanted = only(value, at, names);
   for (const [name, [least, most]] of Object.entries(READING)) {
     const given = wanted[name];
-    if (given !== undefined && (!Number.isSafeInteger(given) || (given as number) < least || (given as number) > most)) throw invalid(`knowledge.reading.${name}`, `must be a whole number from ${least} to ${most}`);
+    if (given !== undefined && (!Number.isSafeInteger(given) || (given as number) < least || (given as number) > most)) throw invalid(`${at}.${name}`, `must be a whole number from ${least} to ${most}`);
   }
   return wanted;
 }
 
+/** Off unless a language is named. Then the files must be named as well, which `npm run models:fetch` puts there. */
+function readPictures(value: unknown): PictureSettings {
+  const { languages = [], models = '', limits = {} } = only(value, 'knowledge.pictures', ['languages', 'models', 'limits']);
+  if (!isTexts(languages) || new Set(languages).size !== languages.length || languages.some((one) => !(PICTURE_LANGUAGES as readonly string[]).includes(one))) throw invalid('knowledge.pictures.languages', `must list each of ${PICTURE_LANGUAGES.join(' and ')} at most once`);
+  if (models !== '' && !isText(models)) throw invalid('knowledge.pictures.models', 'must be a directory');
+  if (languages.length > 0 && models === '') throw invalid('knowledge.pictures.models', 'must name the directory of the files pictures are read with. npm run models:fetch gets them');
+  return { languages: languages as PictureLanguage[], models, limits: readReading(limits, 'knowledge.pictures.limits', ['timeoutMs', 'memoryMb']) };
+}
+
 function readKnowledge(value: unknown): OperatorSettings['knowledge'] {
-  const { addresses = false, outbound = [], limits = {}, nearness = {}, reading = {} } = only(value, 'knowledge', ['addresses', 'outbound', 'limits', 'nearness', 'reading']);
+  const { addresses = false, outbound = [], limits = {}, nearness = {}, reading = {}, pictures } = only(value, 'knowledge', ['addresses', 'outbound', 'limits', 'nearness', 'reading', 'pictures']);
   if (typeof addresses !== 'boolean') throw invalid('knowledge.addresses', 'must be true or false');
   const wanted = only(limits, 'knowledge.limits', Object.keys(DEFAULT_KNOWLEDGE_LIMITS));
   if (Object.values(wanted).some((limit) => !Number.isSafeInteger(limit) || (limit as number) < 1)) throw invalid('knowledge.limits', 'must hold whole numbers above zero');
@@ -99,7 +116,7 @@ function readKnowledge(value: unknown): OperatorSettings['knowledge'] {
     const { none, full } = only(measure, `knowledge.nearness.${model.slice(0, 40)}`, ['none', 'full']);
     if (typeof none !== 'number' || typeof full !== 'number' || !(none >= 0 && none < full && full <= 1)) throw invalid(`knowledge.nearness.${model.slice(0, 40)}`, 'must go from none to full, between 0 and 1');
   }
-  return { addresses, outbound: readAllow(outbound, 'knowledge.outbound'), limits: wanted as Partial<KnowledgeLimits>, nearness: nearness as Record<string, Nearness>, reading: readReading(reading) };
+  return { addresses, outbound: readAllow(outbound, 'knowledge.outbound'), limits: wanted as Partial<KnowledgeLimits>, nearness: nearness as Record<string, Nearness>, reading: readReading(reading), ...(pictures === undefined ? {} : { pictures: readPictures(pictures) }) };
 }
 
 /** Reads the settings file's text. Unknown settings are refused, so that a misspelled one is noticed. */

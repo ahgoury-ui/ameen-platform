@@ -5,7 +5,7 @@
  */
 import { placesOf } from '@ameen/agent-runtime';
 import { ErrorCodes, PlatformError, isPlatformError, type DocumentPlace, type JsonObject, type TenantScope } from '@ameen/kernel';
-import { payloadOf, type AnswerPayload, type AnswerValue, type Passage, type UsePayload } from '@ameen/knowledge';
+import { assertCompared, payloadOf, type AnswerPayload, type AnswerValue, type Passage, type UsePayload, type Version } from '@ameen/knowledge';
 import type { ChangeKind } from '@ameen/policy';
 import type { ControlPlaneDeps } from '../deps.js';
 import { invalid } from '../input.js';
@@ -36,14 +36,27 @@ export async function assertNoTool({ registry }: Pick<ControlPlaneDeps, 'registr
   }
 }
 
+/**
+ * A figure read from a picture can be wrong and look right. So nobody asks for such a text, approves
+ * it or puts it to use before each of its figures was compared with the picture (decision 0085). This
+ * holds whatever a screen showed, and the library holds to it once more where the change is made.
+ */
+async function assertUsable({ knowledge: { library } }: ControlPlaneDeps, scope: TenantScope, payload: UsePayload): Promise<void> {
+  await library.assertUsable(scope, payload);
+  assertCompared((await library.parts.shelf.need(scope, payload.source)).record.waiting);
+}
+
 export function knowledgeKinds(deps: ControlPlaneDeps): readonly ChangeKind[] {
   const { knowledge: { library, answers } } = deps;
   return [
     {
       kind: SOURCE_KIND, proposePermission: 'knowledge.manage', approvePermission: 'config.approve', breakGlass: false,
       subjectOf: (payload) => `knowledge:${sourceOf(payload).source}`,
-      permits: async (scope, _who, payload) => library.assertUsable(scope, sourceOf(payload)),
-      apply: async (scope, { payload, appliedBy }) => library.use(scope, sourceOf(payload), appliedBy),
+      permits: async (scope, _who, payload) => assertUsable(deps, scope, sourceOf(payload)),
+      async apply(scope, { payload, appliedBy }) {
+        await assertUsable(deps, scope, sourceOf(payload));
+        await library.use(scope, sourceOf(payload), appliedBy);
+      },
     },
     {
       kind: ANSWER_KIND, proposePermission: 'knowledge.manage', approvePermission: 'config.approve', breakGlass: false,
@@ -64,7 +77,7 @@ export function knowledgeKinds(deps: ControlPlaneDeps): readonly ChangeKind[] {
 
 export const sourcePayload = async ({ knowledge }: ControlPlaneDeps, scope: TenantScope, source: string): Promise<JsonObject> => payloadOf(await knowledge.library.proposal(scope, source));
 
-type Shown = Pick<Passage, 'heading' | 'text' | 'place'>;
+type Shown = Pick<Passage, 'heading' | 'text' | 'place' | 'certainty'>;
 const saidIn = ({ heading, text }: Shown): string => (heading === '' ? text : `${heading}: ${text}`);
 
 /** Where in its file a passage stands, as whoever decides finds it there. */
@@ -72,7 +85,18 @@ function placeIn({ kind, number, to, name }: DocumentPlace): string {
   return `${kind} ${number}${to === undefined ? '' : `–${to}`}${name === undefined ? '' : ` “${name}”`}`;
 }
 /** A passage as whoever decides reads it. */
-const lineOf = (passage: Shown): string => (passage.place === undefined ? saidIn(passage) : `[${placeIn(passage.place)}] ${saidIn(passage)}`);
+function lineOf(passage: Shown): string {
+  const { place, certainty } = passage;
+  const from = [...(place === undefined ? [] : [placeIn(place)]), ...(certainty === undefined ? [] : [`read from a picture, ${certainty} %`])];
+  return from.length === 0 ? saidIn(passage) : `[${from.join('; ')}] ${saidIn(passage)}`;
+}
+
+/** What of a text was read from pictures, for whoever decides. The pictures are shown beside it by the console. */
+export function picturesOf(scanned: { readonly pages: readonly number[]; readonly notRead: readonly number[]; readonly figures: number; readonly open: number } | undefined, of: JsonObject = {}): JsonObject {
+  if (!scanned) return {};
+  const { pages, notRead, figures, open } = scanned;
+  return { readFromPictures: { ...of, pages: [...pages], pagesNotRead: [...notRead], figures, figuresNotCompared: open, warning: 'A figure can be missing altogether: under a stamp, at the edge of the paper, or where nothing certain was read. Compare the text with the picture.' } };
+}
 
 /**
  * The passages of one version, those the other does not have first. A passage that occurs twice is two
@@ -94,14 +118,15 @@ export function apart(own: readonly Shown[], other: readonly Shown[]): { readonl
 export async function sourceContent(deps: ControlPlaneDeps, scope: TenantScope, payload: JsonObject): Promise<{ readonly wanted: unknown; readonly current: unknown }> {
   const { source, version, terms, hiddenParts, unreadStyles, pictures = 0 } = sourceOf(payload);
   const { shelf } = deps.knowledge.library.parts;
-  const active = (await shelf.get(scope, source))?.record.active ?? null;
+  const { active = null, waiting = null } = (await shelf.get(scope, source))?.record ?? {};
+  const sides: readonly (Version | null)[] = [waiting, active];
   const textOf = async (id: string): Promise<readonly Shown[] | undefined> => (await shelf.read(scope, source, id))?.passages;
   const [next, now] = [await textOf(version), active ? await textOf(active.id) : []];
   const [comes, goes] = [apart(next ?? [], now ?? []), apart(now ?? [], next ?? [])];
   return {
     current: active ? { terms: active.terms, text: goes.only, unchanged: goes.both } : null,
     // All of it, whatever its length: a person approves what they could read. Where the text is gone, that is said, and the change can no longer be carried out.
-    wanted: { terms, ...(hiddenParts > 0 ? { hiddenPartsLeftOut: hiddenParts } : {}), ...(unreadStyles > 0 ? { placesInDoubt: unreadStyles } : {}), ...(pictures > 0 ? { picturesNotRead: pictures } : {}), ...(next ? { text: comes.only, unchanged: comes.both } : { textGone: true }) },
+    wanted: { terms, ...(hiddenParts > 0 ? { hiddenPartsLeftOut: hiddenParts } : {}), ...(unreadStyles > 0 ? { placesInDoubt: unreadStyles } : {}), ...(pictures > 0 ? { picturesNotRead: pictures } : {}), ...picturesOf(sides.find((one) => one?.id === version)?.scanned, { source, version }), ...(next ? { text: comes.only, unchanged: comes.both } : { textGone: true }) },
   };
 }
 

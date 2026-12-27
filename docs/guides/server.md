@@ -12,6 +12,8 @@ npm run e2e              # the same, as a script without a browser
 
 `demo-bank`, `demo-hotel`, `demo-shop` and `demo-clinic` are served at `http://<tenant>.localhost:8080`, offline, from the packs' fixtures. Try "cancel order DS-20417" with `demo-shop` after "Sign in". Browsers resolve `*.localhost` by themselves. The consoles are at `http://<tenant>.localhost:8080/admin` and, for the operator, `http://platform.localhost:8080/admin`; choose who to be on the sign-in page. Refused in production.
 
+`npm ci` runs no install script of any package (`.npmrc`, decision [0085](../decisions/0085-pictures-are-read-by-two-and-confirmed-by-a-person.md)), and nothing here needs one: the PostgreSQL driver is plain JavaScript, and the console is built with a compiler that comes ready-made for each system. A package you add yourself may need its script: look at it, then run `npm rebuild <package> --ignore-scripts=false` for that one.
+
 ## Start it
 
 `npm start`, or `node tools/serve.mjs` where everything is built. Configuration is by environment variables ([kernel guide](kernel.md)). For production at least:
@@ -55,7 +57,7 @@ A JSON file. Unknown settings are refused. Secrets are references.
 
 `outbound` lists private or plain addresses that connectors and key sets may reach; public `https` addresses need no entry. A scheme in `secretStores` must also be in `SECRET_SCHEMES`.
 
-`knowledge` sets whether web addresses are read as documents at all (`addresses`, off by default), which private or plain addresses may be read as documents, how much one tenant may hold, how documents are read (`reading`: `atOnce`, `timeoutMs`, `memoryMb`) and what nearness is worth for an embedding model: guide [Knowledge](knowledge.md). An entry of `outbound` opens nothing for documents: one person adds a document, and two approve a connector. Name an origin under `knowledge.outbound` only when all of it may be told to customers.
+`knowledge` sets whether web addresses are read as documents at all (`addresses`, off by default), which private or plain addresses may be read as documents, how much one tenant may hold, how documents are read (`reading`: `atOnce`, `timeoutMs`, `memoryMb`), whether pictures are read (`pictures`, off by default) and what nearness is worth for an embedding model: guide [Knowledge](knowledge.md). An entry of `outbound` opens nothing for documents: one person adds a document, and two approve a connector. Name an origin under `knowledge.outbound` only when all of it may be told to customers.
 
 `consoleHost` is the host name of the operator's own console; without it there is none. It can be bound to no tenant. `platformIssuers` lists the issuers of the operator's staff.
 

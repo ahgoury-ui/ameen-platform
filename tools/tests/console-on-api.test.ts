@@ -28,14 +28,15 @@ const apiOf = (world: AdminWorld, where: string, who: string): Api =>
 /** Something of the right kind in every field. */
 function filled(action: Action): Record<string, string> {
   const starts = startsOf(action.fields ?? [], {});
-  return Object.fromEntries((action.fields ?? []).map(({ name, kind, choices }) => [name, kind === 'choice' ? (choices?.[0] ?? '') : kind === 'number' ? '1' : kind === 'flag' ? 'true' : kind === 'document' ? '{"name":"a.md","content":"x"}' : kind === 'json' || kind === 'file' ? '{}' : starts[name] || 'something']));
+  return Object.fromEntries((action.fields ?? []).map(({ name, kind, choices }) => [name, kind === 'choice' ? (choices?.[0] ?? '') : kind === 'number' ? '1' : kind === 'flag' ? 'true' : kind === 'figures' ? '{"1-0-0":{"text":"300","is":"right"}}' : kind === 'document' ? '{"name":"a.md","content":"x"}' : kind === 'json' || kind === 'file' ? '{}' : starts[name] || 'something']));
 }
 
 test('the console and the table of endpoints say the same', async (t) => {
   const world = await adminWorld(t, {});
   const { routes } = world.server.modules.controlPlane;
   const known = new Map(routes.map((route) => [named(route), route]));
-  const used = new Set<string>(['GET /me', 'GET /platform/me']);
+  // The pictures beside a text are asked for by the view that shows them (ui/Pictures.tsx).
+  const used = new Set<string>(['GET /me', 'GET /platform/me', 'GET /knowledge/sources/:id/page']);
   for (const screen of SCREENS) {
     for (const block of screen.blocks) {
       for (const read of [...(block.kind === 'ask' ? [] : [block.read]), ...actionsOf(block).flatMap((action) => [action, ...(action.first ? [action.first] : []), ...(action.check ? [action.check] : [])])]) {

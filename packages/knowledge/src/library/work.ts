@@ -8,7 +8,8 @@ import { refusal, type GiveWay, type MayCallModel } from '../common.js';
 import { formatOfType } from '../reading/names.js';
 import { readerBusy } from '../reading/port.js';
 import { collectionOf } from '../search/search.js';
-import { sameValue, type KnowledgeJob, type Library } from './library.js';
+import type { KnowledgeJob, Library } from './library.js';
+import { sameValue } from './same.js';
 import { isExpired, audienceOf, vectorId, type Embedded, type SourceRecord, type Terms, type Version } from './types.js';
 
 /**
@@ -49,6 +50,8 @@ export function dueAt(record: SourceRecord): number | undefined {
   const { active, wanted, attempt, state } = record;
   if (state === 'withdrawn') return undefined;
   const failed = attempt?.outcome === 'failed' ? Date.parse(attempt.at) + HOUR : undefined;
+  // What a file holds does not change by itself: one that could not be read is given again by a person.
+  if (wanted?.file) return failed === undefined ? 0 : undefined;
   if (wanted) return failed ?? 0;
   if (state !== 'active' || active?.terms.origin.kind !== 'url' || active.terms.origin.refreshHours === null) return undefined;
   const last = Math.max(Date.parse(active.checkedAt), attempt && attempt.outcome !== 'failed' ? Date.parse(attempt.at) : 0);
@@ -77,6 +80,7 @@ export class KnowledgeWork {
   async handle(scope: TenantScope, job: LeasedJob): Promise<void> {
     const { task, source } = job.payload as unknown as KnowledgeJob;
     if (task === 'fetch') await this.fetch(scope, source);
+    else if (task === 'scan') await this.scan(scope, source, job.id);
     else if (task === 'embed') await this.embed(scope, source);
     await this.parts.library.parts.storage.jobs.complete(scope, job);
   }
@@ -105,6 +109,36 @@ export class KnowledgeWork {
       if (after.waiting?.id === version.id) await library.note(scope, 'source.fetched', SYSTEM, id, { version: version.id });
       await library.discard(scope, id, record.active, record.waiting);
       return;
+    }
+  }
+
+  /** Reads the pages of a file that are pictures. Nobody uses what it finds before two people have looked at it. */
+  async scan(scope: TenantScope, id: string, job: string): Promise<void> {
+    const { library } = this.parts;
+    const { shelf } = library.parts;
+    const record = (await shelf.get(scope, id))?.record;
+    const wanted = record?.wanted;
+    if (!record || !wanted?.file || record.state === 'withdrawn') return;
+    const isOurs = (now: SourceRecord): boolean => now.state !== 'withdrawn' && sameValue(now.wanted, wanted);
+    try {
+      if (!library.scans) throw refusal('format_unsupported', 'pictures are not read here');
+      const version = await library.scans.read(scope, id, record);
+      if (!version) {
+        await library.enqueue(scope, { task: 'scan', source: id }, `:${job}`);
+        return await library.discard(scope, id, wanted.file);
+      }
+      const at = library.now();
+      let taken = false;
+      await shelf.change(scope, id, (now) => ((taken = isOurs(now)) ? { ...now, wanted: null, waiting: version, attempt: { at, outcome: 'changed' }, changedAt: at } : undefined));
+      if (taken) await library.note(scope, 'source.pictures_read', SYSTEM, id, { version: version.id, pages: version.scanned?.pages.length ?? 0, notRead: version.scanned?.notRead.length ?? 0, figures: version.scanned?.figures ?? 0 });
+      await library.discard(scope, id, record.waiting, ...(taken ? [] : [version]));
+    } catch (error) {
+      // Withdrawn or replaced meanwhile, nobody needs what was written since. While its record names it, it stays.
+      await library.discard(scope, id, wanted.file);
+      const reason = reasonOf(error);
+      if (NOT_ITS_FAULT.includes(reason)) throw error;
+      await shelf.change(scope, id, (now) => (isOurs(now) ? { ...now, attempt: { at: library.now(), outcome: 'failed', reason } } : undefined));
+      await library.note(scope, 'source.read_failed', SYSTEM, id, { reason });
     }
   }
 
@@ -180,8 +214,8 @@ export class KnowledgeWork {
     const records = await shelf.all(scope);
     if (records.length === 0) return;
     // Where addresses are not read, what came from one stays in use as it is and shows its age.
-    const due = (this.parts.fetcher ? records : []).flatMap((record) => ((at) => (at !== undefined && at <= now && !isExpired((record.wanted?.terms ?? record.active?.terms)?.expiresAt ?? null, now) ? [{ id: record.id, at }] : []))(dueAt(record)));
-    for (const { id } of due.sort((a, b) => a.at - b.at).slice(0, DUE_AT_ONCE)) await library.enqueue(scope, { task: 'fetch', source: id });
+    const due = records.filter(({ wanted }) => this.parts.fetcher !== undefined || wanted?.file).flatMap((record) => ((at) => (at !== undefined && at <= now && !isExpired((record.wanted?.terms ?? record.active?.terms)?.expiresAt ?? null, now) ? [{ id: record.id, at }] : []))(dueAt(record)));
+    for (const { id } of due.sort((a, b) => a.at - b.at).slice(0, DUE_AT_ONCE)) await library.enqueue(scope, { task: records.find((record) => record.id === id)?.wanted?.file ? 'scan' : 'fetch', source: id });
     const mayEmbed = await this.parts.mayCallModel(scope);
     for (const { id, state, active, embedded, embedding } of mayEmbed ? records : []) {
       if (state !== 'active' || !active || embedded?.version === active.id || (embedding && Date.parse(embedding.at) + HOUR > now)) continue;

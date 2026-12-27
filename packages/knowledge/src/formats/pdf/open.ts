@@ -5,8 +5,8 @@
  */
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import type { Collector } from '../../extract/blocks.js';
+import { PICTURE_LIMITS } from '../../pictures/picture.js';
 import { Refused, refused } from '../../reading/refused.js';
-
 import { Wire } from './wire.js';
 
 export type Library = typeof import('pdfjs-dist');
@@ -39,7 +39,8 @@ export async function guarded<T>(work: () => Promise<T>): Promise<T> {
   }
 }
 
-export async function openPdf(bytes: Uint8Array, into: Collector): Promise<{ readonly document: PDFDocumentProxy; readonly library: Library; readonly wire: Wire }> {
+/** `pictures`: for the program that reads scanned pages, and for no other. */
+export async function openPdf(bytes: Uint8Array, into: Collector, pictures = false): Promise<{ readonly document: PDFDocumentProxy; readonly library: Library; readonly wire: Wire }> {
   const library = await import('pdfjs-dist/legacy/build/pdf.mjs') as unknown as Library;
   const { WorkerMessageHandler } = await import('pdfjs-dist/legacy/build/pdf.worker.mjs' as string) as { readonly WorkerMessageHandler: { initializeFromPort(port: unknown): void } };
   const wire = new Wire();
@@ -47,7 +48,7 @@ export async function openPdf(bytes: Uint8Array, into: Collector): Promise<{ rea
   WorkerMessageHandler.initializeFromPort(wire);
   const document = await guarded(async () => library.getDocument({
     worker,
-    data: withoutPictures(bytes), verbosity: 0, stopAtErrors: true, maxImageSize: MOST_DOTS, isEvalSupported: false, enableXfa: false, useWasm: false, useWorkerFetch: false, useSystemFonts: false, disableFontFace: true, fontExtraProperties: true, isOffscreenCanvasSupported: false, isImageDecoderSupported: false, disableAutoFetch: true, disableStream: true, disableRange: true,
+    data: pictures ? new Uint8Array(bytes) : withoutPictures(bytes), verbosity: 0, stopAtErrors: true, maxImageSize: pictures ? PICTURE_LIMITS.dots : MOST_DOTS, isEvalSupported: false, enableXfa: false, useWasm: false, useWorkerFetch: false, useSystemFonts: false, disableFontFace: true, fontExtraProperties: true, isOffscreenCanvasSupported: false, isImageDecoderSupported: false, disableAutoFetch: true, disableStream: true, disableRange: true,
   } as Parameters<Library['getDocument']>[0]).promise);
   if (document.numPages > MOST_PAGES) throw refused('too_large');
   // Files within the file are what they are in every other format: there, and never opened.

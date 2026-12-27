@@ -120,7 +120,7 @@ export function BlockBody({ block, loaded, asked, onAsk, onChoose }: { readonly 
   const stale = loaded.at === 'ready' && loaded.stale === true;
   // What can be done with facts begins with them: before they are there, or when they could not be read, a form would be empty and what it sends too.
   const usable = block.kind !== 'facts' || (own !== undefined && !stale);
-  const actions = (block.actions ?? []).filter(({ when }) => when === undefined || (own !== undefined && when(own)));
+  const actions = (block.actions ?? []).filter(({ when, early }) => when === undefined || (own === undefined ? early === true : when(own)));
   const tools = block.kind === 'wizard' || actions.length === 0 || (block.kind === 'facts' && own === undefined) ? undefined : (
     <div className="tools">{actions.map((action) => <button key={action.id} type="button" className={action.grave ? 'grave' : undefined} aria-disabled={!usable} onClick={() => (usable ? onChoose(action, block.kind === 'facts' ? own : undefined) : undefined)}>{texts[action.title]}</button>)}</div>
   );

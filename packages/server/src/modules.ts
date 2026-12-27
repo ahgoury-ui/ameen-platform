@@ -11,7 +11,7 @@ import {
   bindTenantContext, cryptoRegistry, currentTenant, isoTimestamp, platformScope,
   type Clock, type MacKey, type PlatformConfig, type PublicKeyRecord, type SecretRef, type SecretsPort, type SigningKey, type Tenant, type TenantScope, type TurnRequest,
 } from '@ameen/kernel';
-import { createKnowledge, type Knowledge } from '@ameen/knowledge';
+import { createKnowledge, type Knowledge, type PictureReader } from '@ameen/knowledge';
 import { createModelGateway, loadGatewayConfig, offlineGatewayConfig, type Fetcher, type ModelGateway, type Secrets } from '@ameen/model-gateway';
 import { DEVELOPMENT_KEYS, createOverlays, createPackLoader, createPackRegistry, parseTrustedKeys, synonymsOf, type HookModules, type LoadedPack, type Overlays, type PackRegistry } from '@ameen/packs';
 import { createPolicy, type Policy } from '@ameen/policy';
@@ -25,6 +25,7 @@ import { createGuardedKeySetFetcher } from './key-sets.js';
 import { createKnowledgeFetcher } from './knowledge-fetch.js';
 import { errorFields, type Log } from './log.js';
 import { createProcessReader, type ProcessReader } from './reader/index.js';
+import { createPictureReader, type ProcessPictureReader } from './reader/pictures.js';
 import { RESERVED_TENANT, createPlatformLog, reservedScope } from './platform-log.js';
 import { createPlatformMode, type PlatformMode } from './platform-mode.js';
 import { checkRoutes } from './preflight.js';
@@ -47,6 +48,8 @@ export interface ModulesInput {
   readonly transport?: Transport;
   /** For tests, in place of the DNS. */
   readonly txt?: TxtResolver;
+  /** For tests, in place of the program that reads pictures. */
+  readonly pictures?: PictureReader;
   /** For tests: stands between the modules and the store. */
   readonly wrapStore?: (store: StoreAdapter) => StoreAdapter;
 }
@@ -77,6 +80,8 @@ export interface Modules {
   readonly knowledge: Knowledge;
   /** Reads documents, each in a process of its own. Closed before the store. */
   readonly reader: ProcessReader;
+  /** Where the operator had pictures read: the processes that do. */
+  readonly pictureReader?: ProcessPictureReader;
   readonly runtime: AgentRuntime;
   readonly mode: PlatformMode;
   readonly web: WebSettingsStore;
@@ -168,13 +173,19 @@ export async function customerName(_scope: TenantScope, { customer, principal }:
  * documents by that: here one person names a path and reads what it answers. No document and no
  * question goes to a model for a tenant that is in safe mode, is stopped, or may not have one at all.
  */
-function knowledgeOf({ settings, clock }: ModulesInput, { store, trust, models, registry, reader, transport }: Pick<Modules, 'store' | 'trust' | 'models' | 'registry' | 'reader'> & { readonly transport: Transport }, modeOf: (scope: TenantScope) => Promise<RuntimeMode>): Knowledge {
+function knowledgeOf({ settings, clock }: ModulesInput, { store, trust, models, registry, reader, pictures, transport }: Pick<Modules, 'store' | 'trust' | 'models' | 'registry' | 'reader'> & { readonly pictures: PictureReader | undefined } & { readonly transport: Transport }, modeOf: (scope: TenantScope) => Promise<RuntimeMode>): Knowledge {
   const { addresses, limits, nearness, outbound: allow } = settings.knowledge;
   return createKnowledge({
-    storage: store.storage, model: models.model, ledger: trust.ledger, clock, crypto: cryptoRegistry, limits, nearness, reader, wordsOf: synonymsOf(registry),
+    storage: store.storage, model: models.model, ledger: trust.ledger, clock, crypto: cryptoRegistry, limits, nearness, reader, wordsOf: synonymsOf(registry), ...(pictures ? { pictures } : {}),
     ...(addresses ? { fetcher: createKnowledgeFetcher(createOutbound({ transport, resolver: createDnsResolver(), allow })) } : {}),
     mayCallModel: mayCallModelOf(registry, modeOf),
   });
+}
+
+/** A reader for pictures, where the operator switched a language on. */
+function pictureReaderOf({ settings, clock, log }: ModulesInput, ledger: Trust['ledger']): ProcessPictureReader | undefined {
+  const { pictures } = settings.knowledge;
+  return pictures && pictures.languages.length > 0 ? createPictureReader({ languages: pictures.languages, models: pictures.models, settings: pictures.limits, log, ledger, clock }) : undefined;
 }
 
 function runtimeOf(input: ModulesInput, parts: Pick<Modules, 'store' | 'trust' | 'registry' | 'gateway' | 'models' | 'knowledge' | 'mode' | 'web'>): AgentRuntime {
@@ -248,14 +259,15 @@ export async function createModules(input: ModulesInput): Promise<Modules> {
     input.onStage('models');
     const models = await modelsOf(input, { store, trust, identity, secrets });
     const reader = createProcessReader({ settings: settings.knowledge.reading, log });
-    const knowledge = knowledgeOf(input, { store, trust, models, registry, reader, transport }, (scope) => runtime.switches.mode(scope));
+    const pictureReader = pictureReaderOf(input, trust.ledger);
+    const knowledge = knowledgeOf(input, { store, trust, models, registry, reader, pictures: input.pictures ?? pictureReader, transport }, (scope) => runtime.switches.mode(scope));
     const mode = createPlatformMode({ storage, ledger: trust.ledger, clock, log });
     const web = createWebSettings({ storage, ledger: trust.ledger, identity, clock, limits: config.limits });
     const runtime: AgentRuntime = runtimeOf(input, { store, trust, registry, gateway, models, knowledge, mode, web });
     const controlPlane = createControlPlane({ storage, platform, trust, signer, identity, policy, packs, registry, overlays, gateway, models, knowledge, runtime, web, mode, credentials: secrets, sandbox: createSandbox({ packs, clock, defaultTimeoutMs, secretSchemes: config.secrets.schemes }), reservedScope, clock, crypto: cryptoRegistry, ...(config.region === undefined ? {} : { region: config.region }) });
     for (const kind of [...identity.changes.kinds, ...controlPlane.kinds]) policy.approvals.register(kind);
     const refusals = refusalsOf(trust, clock);
-    return Object.freeze({ config, settings, clock, store, secrets, outbound, trust, signerKeys: await signer.publicKeys(), identity, identityReads: createIdentityReads(identity), policy, packs, registry, overlays, gateway, models, knowledge, reader, runtime, mode, web, controlPlane, refusals, failures });
+    return Object.freeze({ config, settings, clock, store, secrets, outbound, trust, signerKeys: await signer.publicKeys(), identity, identityReads: createIdentityReads(identity), policy, packs, registry, overlays, gateway, models, knowledge, reader, ...(pictureReader ? { pictureReader } : {}), runtime, mode, web, controlPlane, refusals, failures });
   } catch (error) {
     await store.platform.close(platformScope()).catch(() => undefined);
     throw error;

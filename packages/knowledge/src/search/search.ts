@@ -124,11 +124,11 @@ export class Search {
   }
 }
 
-function citationOf({ record, version }: InUse, passage: number, { text, place }: Passage): Citation {
+function citationOf({ record, version }: InUse, passage: number, { text, place, certainty }: Passage): Citation {
   const { terms, checkedAt } = version;
   return {
     id: `knowledge:${record.id}:${version.id}:${passage}`, kind: 'knowledge', sourceId: record.id, title: terms.title, snippet: text.length > 200 ? `${text.slice(0, 199)}…` : text, retrievedAt: checkedAt,
-    ...(place ? { place } : {}),
+    ...(place ? { place } : {}), ...(certainty === undefined ? {} : { pictureCertainty: certainty }),
     ...(terms.origin.kind === 'url' ? { uri: terms.origin.url } : {}),
   };
 }

@@ -28,7 +28,7 @@ export const isWaiting = (answer: Json): boolean => isRow(answer) && isRow(answe
 export function Answer({ action, answer }: { readonly action: Action; readonly answer: Json }): ReactNode {
   const { texts } = useAround();
   if (action.answer === 'secret' && isRow(answer)) return <Secret secret={String(answer['secret'])} />;
-  if (action.answer === 'file') return <p>{texts['u.fileSaved']}</p>;
+  if (action.answer === 'file' || action.answer === 'original') return <p>{texts['u.fileSaved']}</p>;
   if (action.answer === 'passages') return <Passages answer={answer} />;
   if (action.answer === 'show' && isRow(answer)) {
     if (isRow(answer['change'])) return <ChangeView answer={answer} />;
@@ -38,14 +38,24 @@ export function Answer({ action, answer }: { readonly action: Action; readonly a
   return <p>{texts[isWaiting(answer) ? 'u.waits' : 'u.done']}</p>;
 }
 
+function save(content: Blob, name: string): void {
+  const address = URL.createObjectURL(content);
+  const link = document.createElement('a');
+  link.href = address;
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(address), 10_000);
+}
+
 /** Hands a bundle to the browser as a file. */
 export function saveFile(answer: Json): void {
   const bundle = isRow(answer) ? (answer['bundle'] as Row) : {};
   const { tenantId, exportedAt } = (bundle['manifest'] ?? {}) as Row;
-  const address = URL.createObjectURL(new Blob([JSON.stringify(bundle)], { type: 'application/json' }));
-  const link = document.createElement('a');
-  link.href = address;
-  link.download = `${String(tenantId)}-${String(exportedAt).replace(/[^0-9T]/g, '')}.json`;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(address), 10_000);
+  save(new Blob([JSON.stringify(bundle)], { type: 'application/json' }), `${String(tenantId)}-${String(exportedAt).replace(/[^0-9T]/g, '')}.json`);
+}
+
+/** A file somebody gave, as it was given. It is saved and never opened here: nobody has looked into it. */
+export function saveOriginal(answer: Json): void {
+  if (!isRow(answer)) return;
+  save(new Blob([Uint8Array.from(atob(String(answer['data'])), (sign) => sign.charCodeAt(0))], { type: 'application/octet-stream' }), String(answer['name']));
 }

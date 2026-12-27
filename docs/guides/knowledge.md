@@ -1,6 +1,6 @@
 # Knowledge
 
-A tenant gives the assistant documents to answer from, and answers written by people. It is done in the console under **Knowledge**. Decisions [0073](../decisions/0073-sources-and-their-versions.md) to [0084](../decisions/0084-page-sheet-and-slide.md).
+A tenant gives the assistant documents to answer from, and answers written by people. It is done in the console under **Knowledge**. Decisions [0073](../decisions/0073-sources-and-their-versions.md) to [0085](../decisions/0085-pictures-are-read-by-two-and-confirmed-by-a-person.md).
 
 ## Try it with the demo
 
@@ -71,7 +71,7 @@ What a person sees in the file is read, and nothing else. The console says how m
 |---|---|
 | Left out and counted as hidden | hidden, deleted, struck-through, tiny and white text, what a merged cell covers, text off the page or painted over; comments, notes of the speaker; hidden slides, sheets, rows and columns; macros and files within the file |
 | Counted as places in doubt, and read | what may be hidden, such as white text on a ground that comes from a theme; raised marks beside a figure (`100 ¹`); tables whose columns have no certain names, or lose them on the way; boxes of a slide that could be read in rows or in columns; what stands at the head or foot of all pages. Compare these with the file before you approve, above all the figures |
-| Counted as not read | pictures, words on the layout of a slide, charts, formulas, scanned pages, fields that were filled in: give what is written in them as text |
+| Counted as not read | pictures within a document, words on the layout of a slide, charts, formulas, scanned pages (unless the operator has [pictures](#pictures-and-scanned-pages) read), fields that were filled in: give what is written in them as text |
 
 Numbers of an Excel file are written as the sheet shows them, dates always year first (`2026-03-04`). Nothing is calculated: a file whose formulas have no saved results is refused until it was saved in Excel once.
 
@@ -94,10 +94,44 @@ The text of a PDF is put together from the places of its letters. Look at tables
 | files with macros (`docm`, `xlsm`, `pptm`) | save it without them |
 | a locked file | save it without a password |
 | a damaged one, or one of which a part cannot be read | open it where it was made and save it again |
-| a scan without text | give the text. Reading pictures comes later |
+| a scan or a picture, where the operator does not have pictures read | give the text |
+| TIFF, WebP, GIF, HEIC | save it as PNG or JPEG |
 | e-mail | it is about persons. Put what customers may be told into a document of its own |
 
 With the API, `POST /knowledge/sources` takes such a file as `data`, in Base64, in place of `content`.
+
+### Pictures and scanned pages
+
+Off until the operator switches it on. Then a PNG, a JPEG and the pages of a PDF that are one picture and nothing else are read, on the server itself. Nothing is sent anywhere.
+
+**Any figure can be wrong, or missing without a mark.** Two readers look at each line. A figure is taken only when both read the same with certainty. Still, both can miss a digit under a stamp or a fold, or one that the edge of the paper cut off, and what is left looks like a whole figure. So a person compares each figure with the picture:
+
+1. **Add a file.** A page takes from ten seconds to a minute and a half. The source is *being read* meanwhile. A page that cannot be read is named, and the others are read all the same.
+2. **Compare the figures.** Each one stands beside its place in the picture. Say whether it stands so. A wrong one is taken out of the text and is told to nobody. Nothing says "all are right" for you.
+3. Then **Ask to use it in answers**. Until every figure was compared, the server refuses that, the approval and the use, whatever a screen shows.
+4. Whoever approves sees the pages with their frames beside the text. Look at the picture first and ask what is **not** in the text.
+
+In the text, `[…]` stands where something was not read with certainty. The same sign is told to customers, and the answer says that there is more in the document. A figure without a word in its row is not told at all. Nothing is made of columns: a figure stands in its row, without the name of its column. The source of an answer says "read from a picture"; for the staff and in the API there is the certainty as well (`certainty`, `pictureCertainty`).
+
+What is not read: digits of Arabic writing (٣٠٠), and all figures of a page on which more than a quarter are such digits or signs that look like them; handwriting; pages that lie on their side; pages with more than 400 lines; pages of a PDF made of several pictures, or of pictures in the forms JPEG 2000 and JBIG2. An amount in words is a word: nobody is asked to confirm it.
+
+Better pictures: scan at 200 to 300 dots an inch, straight and evenly lit, with all edges of the paper on it. Best of all is the document the paper was printed from.
+
+**For the operator.** Get the files that pictures are read with, 39 MB, into a directory the server can read, and name it in the operator settings:
+
+```
+npm run models:fetch -- --to /srv/ameen/picture-models
+```
+
+```json
+{ "knowledge": { "pictures": { "languages": ["en", "ar"], "models": "/srv/ameen/picture-models", "limits": { "timeoutMs": 90000, "memoryMb": 1024 } } } }
+```
+
+The command keeps only files with the size and SHA-256 that stand in the code, and the reader checks them again each time. The server itself never fetches any. With `en` alone, a line with Arabic in it is not read. One picture is read at a time on a node; leave room for `memoryMb` beside the server. A file may have up to 20 such pages (`limits.maxScannedPages`). To try it: `npm run start:demo -- --pictures <directory>`. To measure it on our own pages: set `PICTURE_MODELS` to the directory and run `node --conditions=ameen-source --import tsx --test tools/tests/picture-accuracy.test.ts`; without it, `npm test` skips that and says so.
+
+The file and its pages are kept in the tenant's own store as long as a version needs them, and are erased with it and with the tenant. **Save the original** gets the file back. They count towards what a tenant may keep in such files, 200 MiB (`limits.maxTenantFileBytes`), and not towards its characters. A file that waits to be read counts with 512 KiB for each page still to come; one that finds no room is refused, and so is one whose pages turn out to be larger than the room that is left. A file that waits, or could not be read, goes at once when its source is withdrawn or gets another file. A bundle holds the text and that it was compared, not the pictures, and what comes from a bundle counts nothing here: save the originals before you leave.
+
+A rule on a page may have its exception in the next passage, on the next page or on one that could not be read. The assistant then says that the document says more.
 
 ### How files are read
 
@@ -137,7 +171,7 @@ The offline model knows no meaning. `npm run evals` says what it reaches for eac
 
 ## Limits
 
-For one tenant 200 sources, 1,000,000 characters in them, 500 approved answers with 300,000 characters and 32 different sets of labels; 2 MB for a page, 4 MB for a file and 300,000 characters for a source; 1,000,000 characters of the style sheets in one page, of which more is counted as not read, and 200 columns in a table. The operator may set `limits` to other figures; a bundle that would be too large is refused at the export.
+For one tenant 200 sources, 1,000,000 characters in them, 500 approved answers with 300,000 characters and 32 different sets of labels; 2 MB for a page, 4 MB for a file and 300,000 characters for a source; 200 MiB of files that are kept because they were read as pictures; 20 pages that are pictures in a file; 1,000,000 characters of the style sheets in one page, of which more is counted as not read, and 200 columns in a table. The operator may set `limits` to other figures; a bundle that would be too large is refused at the export.
 
 ## Leaving
 
@@ -145,4 +179,4 @@ Text in use and approved answers are part of the configuration of a tenant: they
 
 ## What is recorded
 
-`knowledge.source.added`, `.fetched`, `.refresh_asked`, `.fetch_failed`, `.used`, `.withdrawn`, `knowledge.answer.used`, `.withdrawn`, and the changes with both people. Entries name sources and versions, never their text or address. A withdrawal keeps the reason as it was written, and it cannot be deleted from the ledger, not even when the tenant or a customer is erased: write no personal data there.
+`knowledge.source.added`, `.fetched`, `.refresh_asked`, `.fetch_failed`, `.used`, `.withdrawn`, `.pictures_read`, `.read_failed`, `.figures_compared` with who compared which, `knowledge.pictures.refused` where the files pictures are read with are missing or wrong, `knowledge.answer.used`, `.withdrawn`, and the changes with both people. Entries name sources and versions, never their text or address. A withdrawal keeps the reason as it was written, and it cannot be deleted from the ledger, not even when the tenant or a customer is erased: write no personal data there.

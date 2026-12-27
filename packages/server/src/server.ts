@@ -26,6 +26,7 @@ import { checkConfig } from './preflight.js';
 import { createRefusals, type Refusals } from './refusals.js';
 import { createSessions } from './sessions.js';
 import type { StoreAdapter } from '@ameen/store';
+import type { PictureReader } from '@ameen/knowledge';
 import { NO_SETTINGS, parseOperatorSettings, type OperatorSettings } from './settings.js';
 import { createWorker, type Worker } from './worker.js';
 
@@ -42,6 +43,8 @@ export interface ServerOptions {
   readonly onStage?: (stage: string) => void;
   /** For tests, in place of the network. */
   readonly transport?: Transport;
+  /** For tests, in place of the program that reads pictures. */
+  readonly pictures?: PictureReader;
   /** For tests, in place of the DNS. */
   readonly txt?: TxtResolver;
   /** For tests: stands between the modules and the store, such as to let a write fail. */
@@ -138,7 +141,7 @@ async function drain({ config, modules, log, listener, streams, monitor, worker,
   const ended = await Promise.race([Promise.all([listener.idle(), jobs]).then(() => true), pause(graceMs).then(() => false)]);
   if (!ended) log('warn', 'server.stop.unfinished', { inFlight: listener.inFlight() });
   // Nobody waits any longer for a document that is still being read, and no process outlives this one.
-  await modules.reader.close();
+  await Promise.all([modules.reader.close(), modules.pictureReader?.close()]);
   streams.endAll();
   http.closeIdleConnections();
   // Answers that were just written get a moment to leave; then the connections go.
@@ -177,7 +180,7 @@ export async function startServer(options: ServerOptions): Promise<PlatformServe
     log('info', 'server.start.stage', { stage, ms: Math.round(performance.now() - began) });
   };
   onStage('settings');
-  const modules = await createModules({ onStage, config, settings: await settingsOf(config, options.settings), environment: options.environment ?? {}, hooks: options.hooks ?? {}, clock, log, nodeId, ...(options.transport ? { transport: options.transport } : {}), ...(options.txt ? { txt: options.txt } : {}), ...(options.wrapStore ? { wrapStore: options.wrapStore } : {}) });
+  const modules = await createModules({ onStage, config, settings: await settingsOf(config, options.settings), environment: options.environment ?? {}, hooks: options.hooks ?? {}, clock, log, nodeId, ...(options.transport ? { transport: options.transport } : {}), ...(options.pictures ? { pictures: options.pictures } : {}), ...(options.txt ? { txt: options.txt } : {}), ...(options.wrapStore ? { wrapStore: options.wrapStore } : {}) });
   try {
     onStage('switch');
     await modules.mode.refresh();

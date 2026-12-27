@@ -109,4 +109,13 @@ dialog::backdrop { background: rgb(16 24 21 / .6); }
 }
 @media (prefers-reduced-motion: no-preference) { button, .button { transition: border-color .1s; } }
 @media (forced-colors: active) { .shell > nav a[aria-current] { border: 2px solid; } }
+/* A page of a picture beside what was read of it. */
+.beside { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(24rem, 100%), 1fr)); gap: 1rem; align-items: start; }
+.scans { max-height: 70vh; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius); padding: .5rem; }
+dialog:has(.beside) { width: min(96rem, calc(100vw - 2rem)); }
+.scan { width: 100%; height: auto; display: block; margin-block-end: .5rem; }
+.close-up { max-width: 100%; border: 1px solid var(--line); display: block; margin-block: .25rem; }
+.figures { border: 0; padding: 0; margin: 0 0 1rem; min-width: 0; } .figures > fieldset { border: 1px solid var(--line); border-radius: var(--radius); margin-block-end: .75rem; min-width: 0; }
+.choice { display: inline-flex; align-items: center; gap: .4rem; min-height: 2rem; margin-inline-end: 1.5rem; } .choice input { width: 1.25rem; height: 1.25rem; }
+mark { background: var(--warn-page); color: var(--warn); border-block-end: 2px solid var(--warn); font-weight: 600; } mark.gap { background: var(--bad-page); color: var(--bad); border-block-end-style: dashed; }
 .passages { padding-inline-start: 1.5rem; } .passages li { margin-block-end: .75rem; overflow-wrap: anywhere; } .passages p { margin: 0 0 .25rem; white-space: pre-line; }

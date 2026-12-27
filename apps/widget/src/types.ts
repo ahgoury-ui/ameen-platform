@@ -36,7 +36,7 @@ export interface Reply {
   readonly status: string;
   readonly text: string;
   readonly ui: readonly Payload[];
-  readonly citations?: readonly { readonly title?: string; readonly uri?: string; readonly place?: Place }[];
+  readonly citations?: readonly { readonly title?: string; readonly uri?: string; readonly place?: Place; readonly pictureCertainty?: number }[];
   readonly confirmation?: { readonly token: string; readonly summary: Payload };
   readonly error?: Failure;
 }

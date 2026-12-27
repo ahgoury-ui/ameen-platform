@@ -26,7 +26,7 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 | WP10 | Control plane and console | Opus | Fable (console and store: Sonnet) | done | 2026-12-25 |
 | WP11 | Connect your own systems | Opus | Fable (wizard, packs and round 3: Sonnet) | done | 2026-12-26 |
 | WP12 | Knowledge | Opus | Fable (answer quality and console: Sonnet) | done | 2026-12-26 |
-| WP12b | Documents in the major formats (owner request, below) | Opus | Fable (what is read: Sonnet) | part 1 (PDF and Office files) done; part 2 (pictures and scans) not started | |
+| WP12b | Documents in the major formats (owner request, below) | Opus | Fable (what is read: Sonnet) | done: part 1 PDF and Office files, part 2 pictures and scanned pages | 2026-12-27 |
 | WP13 | Evaluations and model upgrade pipeline | Opus | Fable | not started | |
 | WP14 | Deploy anywhere | Opus | Fable | not started | |
 | WP15 | Observability, operations and audit evidence | Opus | Fable | not started | |
@@ -65,7 +65,7 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 
 ## Owner actions
 
-1. **Free more space on drive C:.** About 1.3 GB free on 2026-12-26. Builds run with `TEMP`, `TMP` and `npm_config_cache` on D: (`D:\ameen-wp00-tmp`); a plain `npm run verify` uses the OS temp directory on C:.
+1. **Free more space on drive C:.** About 26 GB free on 2026-12-26 after a restart (1.3 GB before it); D: has about 6 GB. Builds run with `TEMP`, `TMP` and `npm_config_cache` on D: (`D:\ameen-wp00-tmp`); a plain `npm run verify` uses the OS temp directory on C:.
 2. **After a reboot, start the container machine:** `podman machine start`. Podman 5.8.10 (portable release) is in `D:\Podman`, on the user PATH, with `XDG_DATA_HOME=D:\Podman\data` so the machine image stays on D:.
 3. **Delete `D:\ameen-wp00-tmp`** when no build session is running (npm cache, temp files and review fixtures; nothing depends on it).
 4. **Before production: one live exchange with each model provider family and each secret store you will use** (OpenAI-compatible, Azure, Anthropic, Google; Azure Key Vault, AWS Secrets Manager, Google Secret Manager, Vault). No fixture in WP05 was recorded from a real service; only plain non-streaming chat for OpenAI-compatible and Azure follows the old repository's working code. This needs accounts and keys, which only the owner has.
@@ -76,6 +76,19 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 Done: container runtime installed (Podman, 2026-12-24); GitHub repository created and `main` pushed, verify workflow green (2026-12-23).
 
 ## Log
+
+### WP12b, part 2 — pictures and scanned pages — done 2026-12-27
+
+- **Measured first, on invented pages drawn by program (no real scans).** Two readers that must agree on a figure, fresh pages: English 98.1 % of figures taken and right, 1 of 692 wrong but taken; Arabic with Western digits 91.5 %, 0 of 660; mixed 94.7 %, 1 of 544. Both wrong ones were under a stamp and the readers were sure of them. Arabic-Indic digits: about 38 % right, so they are not taken. Tesseract was clearly worse and is not used.
+- **Decided with the owner on 2026-12-27:** build a smaller version. Scanned PDF pages, PNG and JPEG; English, and Arabic with Western digits; off by default, switched on by language; every figure confirmed by a person beside the picture; `onnxruntime-web` with four model files. TIFF and WebP wait. Real scans are tested before anyone switches it on.
+- **Built (0085):** PNG, JPEG and PDF pages without text are read offline by two recognisers in a program apart from the server. A figure is told only where both agree at 80 or more and nothing uncertain stands before it; everything else is shown as a gap. A person compares every figure with the picture before the text can be asked for, approved or used; the control plane and the library both hold to it. Certainty is shown in the console and the citation. Stored files count against a tenant's limit in bytes. Off by default; the reading files (39 MB) are fetched by one command, `npm run models:fetch`, and are not in git.
+- **Real photos, from openly licensed collections, kept outside the repository.** Nine receipts, 183 figures: 113 taken and right, 67 not taken, 3 wrong (a leading point lost, corrected since) and 2 more wrong where the paper's edge cuts the last digit. Eight unused ones after the correction, one run: 65 figures taken, all right by eye; 3 photos refused as unclear.
+- **Reviews:** Fable on the program that opens the files: nothing blocking, 2 should-fix, corrected. Sonnet on the rest: no way found to get an unconfirmed figure into use, 5 should-fix, corrected and confirmed. One round and a confirmation.
+- **Checks on `8de942c`:** builder: verify 3102 tests, 3090 pass, 0 fail, 12 skipped; PostgreSQL 261 of 261; end-to-end passes. Lead: accuracy test with the real reading files, same results; full verify and end-to-end repeated.
+- **Known limits:** figures under a stamp or cut by the paper's edge can be wrong or missing without a mark (3 of 69 wrong on our stamped page): the approver is warned, nothing detects it. Pages with many Arabic-Indic digits give no figures. TIFF and WebP are refused. **The export of a tenant holds no originals**; they are saved one source at a time, and the guides say to do so before an erasure.
+- **Not verified:** the console with real reading files in a browser after the last corrections; Arabic by a native speaker; memory watch on Linux by hand.
+- **Handed forward:** WP14: close the network of the picture program from outside (it keeps WebAssembly), hard memory limit, browser test of the comparing screen. WP15: an archive of a whole tenant with its originals. Before switching it on: a trial with the customer's own kind of scans.
+- **GitHub on `40c7bcb` (part 1):** success, 3262 tests, 0 skipped, 0 surviving mutants.
 
 ### WP12b, part 1 — PDF, Word, Excel, PowerPoint — done 2026-12-26
 

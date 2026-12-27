@@ -60,6 +60,8 @@ async function sheetOf(library: Library, document: PDFDocumentProxy, page: PDFPa
   const rows = main ? toRows(withoutStruck(main[1], rules, into), rules, into, dots) : [];
   // A page without a letter is a picture as a whole.
   into.pictures += Math.max(shown.pictures, rows.length === 0 && shown.hidden === 0 ? 1 : 0);
+  // Text that nobody sees may be what another program made of the picture. It is not used.
+  if (rows.length === 0 && shown.pictures > 0) into.scans.push(page.pageNumber);
   await countBeside(page, into);
   return { sheet: { rows, frame: [], height: view.height, rules, turned: others.map(([, letters]) => toRows(letters, [], into)) }, letters: shown.letters.length };
 }

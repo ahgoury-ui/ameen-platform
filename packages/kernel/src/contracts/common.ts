@@ -126,4 +126,6 @@ export interface Citation {
   readonly retrievedAt?: IsoTimestamp;
   /** For a passage of a document that has pages, sheets or slides. */
   readonly place?: DocumentPlace;
+  /** The passage was read from a picture or a scanned page: how certain the least certain word or figure in it is, 0 to 100. */
+  readonly pictureCertainty?: number;
 }

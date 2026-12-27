@@ -16,7 +16,7 @@ export interface Read {
   readonly path: string;
 }
 
-export type FieldKind = 'text' | 'long' | 'number' | 'flag' | 'choice' | 'lines' | 'json' | 'file' | 'document';
+export type FieldKind = 'text' | 'long' | 'number' | 'flag' | 'choice' | 'lines' | 'json' | 'file' | 'document' | 'figures';
 export interface Field {
   /** The member of the request's body, or of its query. */
   readonly name: string;
@@ -24,6 +24,8 @@ export interface Field {
   readonly kind: FieldKind;
   readonly hint?: TextKey;
   readonly choices?: readonly string[];
+  /** For a document: pictures are read here as well. */
+  readonly pictures?: true;
   readonly optional?: true;
   /** What the field starts with: a text, or a path into the row the action is about. */
   readonly start?: string;
@@ -60,10 +62,12 @@ export interface Action extends Read {
   readonly check?: Read & { readonly typed: string };
   /** For which rows it can be asked for at all. For an action of a whole block: for which answer of what the block reads. */
   readonly when?: (row: Row) => boolean;
+  /** Asked for before the block was read as well: until then nobody knows better. */
+  readonly early?: true;
   /** Takes something away or cannot be taken back. */
   readonly grave?: true;
   /** What becomes of the answer. By default only that it was done. */
-  readonly answer?: 'show' | 'secret' | 'file' | 'passages';
+  readonly answer?: 'show' | 'secret' | 'file' | 'passages' | 'original';
 }
 
 interface Base {

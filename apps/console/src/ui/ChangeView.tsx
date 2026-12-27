@@ -1,10 +1,11 @@
 /** @jsxRuntime automatic */
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { at, col, type Json, type Row } from '../definition.js';
 import { summaryOf, type Move, type Summary } from '../summary.js';
 import { differencesOf, type Difference } from '../values.js';
 import { MovesView, SummaryView } from './connect/SummaryView.js';
 import { useAround } from './context.js';
+import { Passages } from './Passages.js';
 import { Code, Value } from './parts.js';
 
 /** On one page. All of them can be reached. */
@@ -86,6 +87,18 @@ function InWords({ parts, summary }: { readonly parts: readonly Json[]; readonly
   );
 }
 
+/** A text that was read from pictures, with the pictures, for whoever decides on it. */
+function FromPictures({ source, version }: { readonly source: string; readonly version: string }): ReactNode {
+  const { api, texts } = useAround();
+  const [answer, setAnswer] = useState<Json | undefined>();
+  useEffect(() => {
+    api.call('GET', `/knowledge/sources/${encodeURIComponent(source)}/text`).then(setAnswer, () => setAnswer(null));
+  }, [source, version]);
+  if (answer === undefined) return <p>{texts['u.loading']}</p>;
+  // What is there now is not what this change is about.
+  return at(answer, 'version') === version ? <Passages answer={answer} /> : <p className="note">{texts['u.pictureGone']}</p>;
+}
+
 function Content({ answer, change }: { readonly answer: Row; readonly change: Row }): ReactNode {
   const { texts } = useAround();
   const parts = at(answer, 'content.parts');
@@ -95,8 +108,10 @@ function Content({ answer, change }: { readonly answer: Row; readonly change: Ro
     const summary = summaryOf((parts as readonly Json[]).map((part) => part as Row).find(({ part }) => part === 'summary')?.['wanted']);
     return summary ? <InWords parts={parts} summary={summary} /> : <PartsView parts={parts} />;
   }
+  const pictures = at(answer, 'content.wanted.readFromPictures');
   return (
     <>
+      {pictures !== undefined && <FromPictures source={String(at(pictures, 'source'))} version={String(at(pictures, 'version'))} />}
       <MovesView moves={(at(answer, 'content.moves') ?? []) as unknown as readonly Move[]} />
       <Differences now={at(answer, 'content.current')} after={at(answer, 'content.wanted')} caption={texts['u.contentShown']} />
     </>

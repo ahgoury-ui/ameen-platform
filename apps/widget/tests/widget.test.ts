@@ -10,7 +10,7 @@ import { COMPONENT_NAMES, drawCard, type CardTools } from '../src/cards.js';
 import { paintOf } from '../src/brand.js';
 import { Chat } from '../src/chat.js';
 import { Client, RequestFailed } from '../src/client.js';
-import { textsFor } from '../src/texts.js';
+import { placeOf, textsFor } from '../src/texts.js';
 import type { Action, Payload } from '../src/types.js';
 import { FakeDocument, FakeElement, asDocument, tick } from './fake-dom.js';
 
@@ -156,6 +156,13 @@ test('the sources of an answer: a page is a link, a document is named, and what 
   assert.deepEqual(section.all('li').slice(3).map(({ textContent }) => textContent), ['Terms, page 3–4', `Fees, sheet ${MARKUP}`, 'Tour, slide 5', 'Odd']);
   assert.deepEqual(section.all('a').map((link) => link.attributes.get('href')), ['https://www.shop.example/returns']);
   assert.ok(section.textContent.includes(MARKUP) && section.textContent.includes('Trap'));
+});
+
+test('a source that was read from a picture says so, in both languages', async () => {
+  for (const [locale, said] of [['en', 'Fees, page 2 (read from a picture)'], ['ar', 'Fees، صفحة 2 (قُرئ من صورة)']] as const) assert.equal(`Fees${placeOf(textsFor(locale), { kind: 'page', number: 2 })} (${textsFor(locale).pictured})`, said);
+  const { page, write } = await chatOf([stream(['done', reply({ text: '30 riyals.', citations: [{ title: 'Fees', pictureCertainty: 97 }, { title: 'Terms' }] })])]);
+  await write('How much?');
+  assert.deepEqual(page.all('section').find(({ className }) => className === 'sources')?.all('li').map(({ textContent }) => textContent), ['Fees (read from a picture)', 'Terms']);
 });
 
 test('a confirmation without buttons of its own is answered with its token', async () => {

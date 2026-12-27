@@ -52,7 +52,7 @@ for (const language of languages) {
           const form = show(<ActionForm {...still} action={action} columns={columns} context={contextOf(rowFor(columns, valueOf))} />, language);
           assert.deepEqual(unreadable(form), [], `${block.id} ${action.id}`);
           assert.equal(tagsOf(form, 'img').length, 0);
-          assert.equal(tagsOf(form, 'input', 'select', 'textarea').length, action.fields?.length ?? 0);
+          assert.equal(tagsOf(form, 'input', 'select', 'textarea').length, (action.fields ?? []).filter(({ kind }) => kind !== 'figures').length, 'figures have a test of their own');
         }
       }
     });

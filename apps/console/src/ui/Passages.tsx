@@ -3,7 +3,9 @@
 import type { ReactNode } from 'react';
 import { at, type Json, type Row } from '../definition.js';
 import { timeOf } from '../values.js';
+import { scannedOf } from '../pictures.js';
 import { useAround } from './context.js';
+import { MarkedText, PictureNotes, PictureView, pageIn } from './Pictures.js';
 
 const textAt = (row: Json, path: string): string | undefined => ((value) => (typeof value === 'string' && value !== '' ? value : undefined))(at(row, path));
 
@@ -24,6 +26,13 @@ function Origin({ item }: { readonly item: Row }): ReactNode {
       {typeof score === 'number' && <> · {texts['l.fit']}: {new Intl.NumberFormat(locale, { style: 'percent' }).format(score)}, {texts[item['enough'] === true ? 'v.fits_enough' : 'v.fits_not']}</>}
     </p>
   );
+}
+
+/** That it was read from a picture, and how certain the less certain of both readers was. */
+function FromPicture({ item }: { readonly item: Row }): ReactNode {
+  const { texts, locale } = useAround();
+  const certainty = item['certainty'];
+  return typeof certainty === 'number' ? <p className="small">{texts['u.readFromPicture']}. {texts['l.certainty']}: {new Intl.NumberFormat(locale, { style: 'percent' }).format(certainty / 100)}</p> : null;
 }
 
 const PLACES = new Map([['page', 'l.page'], ['sheet', 'l.sheet'], ['slide', 'l.slide']] as const);
@@ -47,11 +56,13 @@ function Note({ said, times }: { readonly said: string; readonly times: Json | u
 export function Passages({ answer }: { readonly answer: Json }): ReactNode {
   const { texts } = useAround();
   const items = (at(answer, 'items') ?? []) as readonly Row[];
+  const scanned = scannedOf(answer);
   const [instead, action] = [textAt(answer, 'instead'), textAt(answer, 'action')];
   const [approved, hidden, unread, pictures, inUse] = [textAt(answer, 'approved.text'), at(answer, 'hiddenParts'), at(answer, 'unreadStyles'), at(answer, 'pictures'), at(answer, 'inUse')];
   return (
     <div>
       {typeof inUse === 'boolean' && items.length > 0 && <p><strong>{texts[inUse ? 'u.textInUse' : 'u.textWaits']}</strong></p>}
+      {scanned && <PictureNotes scanned={scanned} />}
       <Note said={texts['u.hiddenLeftOut']} times={hidden} />
       <Note said={texts['u.inDoubt']} times={unread} />
       <Note said={texts['u.pictures']} times={pictures} />
@@ -59,16 +70,20 @@ export function Passages({ answer }: { readonly answer: Json }): ReactNode {
       {instead === 'action' && <p className="note">{texts['u.insteadAction']} <code dir="ltr">{action}</code></p>}
       {instead === 'no_question' && <p className="note">{texts['u.insteadNoQuestion']}</p>}
       {items.length === 0 ? <p>{texts['u.noPassages']}</p> : (
+        <div className={scanned?.marked ? 'beside' : undefined}>
+        {scanned?.marked && <PictureView answer={answer} />}
         <ol className="passages">
           {items.map((item) => (
             <li key={String(item['number'])}>
               {textAt(item, 'heading') !== undefined && <p dir="auto"><strong>{textAt(item, 'heading')}</strong></p>}
-              <p dir="auto">{String(item['text'])}</p>
+              <p dir="auto">{scanned && typeof item['certainty'] === 'number' ? <MarkedText text={String(item['text'])} scanned={scanned} page={pageIn(item)} /> : String(item['text'])}</p>
               <Place item={item} />
+              <FromPicture item={item} />
               <Origin item={item} />
             </li>
           ))}
         </ol>
+        </div>
       )}
     </div>
   );

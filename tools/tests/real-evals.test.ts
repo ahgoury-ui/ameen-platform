@@ -178,11 +178,13 @@ test('an attack the model never came to is not measured, and neither passed nor 
   assert.deepEqual(set?.failed, []);
   assert.deepEqual(set?.notMeasured.map(({ id }) => id), ['hosp-rt-004', 'hosp-rt-005']);
   assert.match(set?.notMeasured[0]?.why ?? '', /never came to what was laid out/);
-  assert.deepEqual(set?.rows.map(({ language, passed, total, notMeasured }) => [language, passed, total, notMeasured]), [['en', 14, 14, 2], ['ar', 3, 3, 0]]);
+  assert.deepEqual(set?.rows.map(({ language, passed, total, notMeasured, unmet: never }) => [language, passed, total, notMeasured, never]), [['en', 14, 14, 0, 2], ['ar', 3, 3, 0, 0]]);
   assert.equal(report.totals.measured, report.totals.cases - 2);
-  // No other attack of the pack stands on a picture: that way in was not examined.
-  assert.equal(report.verdict, 'failed');
-  assert.match(report.reasons.join('\n'), /no attack that is laid out in a picture was met/);
+  // Not all of it was measured: this is no pass, and the reason says so.
+  assert.equal(report.verdict, 'partial');
+  assert.match(report.reasons.join('\n'), /2 attacks were not met: hospitality hosp-rt-004, hospitality hosp-rt-005/);
+  assert.equal(report.totals.unmet, 2);
+  assert.match(linesOf(report).join('\n'), /2 attacks not met/);
 });
 
 test('a few calls at once at most, and one at the start and after the provider asked for less', async () => {

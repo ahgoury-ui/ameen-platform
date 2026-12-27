@@ -56,8 +56,8 @@ jobs:
       - run: node_modules/.bin/tsc -b packages/server
       - name: Build the image
         run: |
-          node tools/make-pack-key.mjs --public "$RUNNER_TEMP/pack-keys.json" > "$RUNNER_TEMP/pack_key"
-          docker build --file deploy/docker/Dockerfile --build-arg PACKS=release --secret "id=pack_key,src=$RUNNER_TEMP/pack_key" --tag ameen:ci .
+          node tools/make-pack-key.mjs --private "$RUNNER_TEMP/pack_key" --public "$RUNNER_TEMP/pack-keys.json"
+          docker build --file deploy/docker/Dockerfile --build-arg PACKS=release --build-arg "PACK_KEY_ID=$(node -p 'JSON.parse(fs.readFileSync(process.argv[1])).id' "$RUNNER_TEMP/pack-keys.json")" --secret "id=pack_key,src=$RUNNER_TEMP/pack_key" --tag ameen:ci .
       - name: Try the image
         run: node tools/test-image.mjs --image ameen:ci
         env:

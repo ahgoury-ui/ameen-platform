@@ -6,7 +6,7 @@ One image for every topology, and two recipes for one machine. Decisions [0097](
 
 ```
 docker build -f deploy/docker/Dockerfile -t ameen .                    # packs with the development key: no production
-docker build -f deploy/docker/Dockerfile --build-arg PACKS=release --secret id=pack_key,src=<private key> -t ameen .
+docker build -f deploy/docker/Dockerfile --build-arg PACKS=release --build-arg PACK_KEY_ID=<id> --secret id=pack_key,src=<private key> -t ameen .
 npm run test:image                                                     # builds one and tries it, with podman or docker
 ```
 
@@ -28,12 +28,12 @@ It runs as a user without rights (`65532:0`, or any other of group 0), with a fi
 Once, on a machine of the owner's:
 
 ```
-npm run make:pack-key -- --public pack-keys.json > <file outside the repository>
+npm run make:pack-key -- --private <file outside the repository> --public pack-keys.json
 ```
 
-The file holds the private key: put it into the secret store of whoever builds releases, and delete it. Publish `pack-keys.json` with the release. Each operator names it in `PACKS_TRUSTED_KEYS`. An image without a key of its own does not start in production, and one that is signed with the development key is never made to.
+Neither file may be there before, and either both are made or none. The private one can be read by you alone (on Windows, by whoever may read its directory) and is never printed: put it into the secret store of whoever builds releases, and delete it. Do not make it by sending the output of a command into a file. `pack-keys.json` begins with the `id` of the key, which is `PACK_KEY_ID` of the build: a build does not notice by itself that a secret is another one. Publish `pack-keys.json` with the release. Each operator names it in `PACKS_TRUSTED_KEYS`. An image without a key of its own does not start in production, and one that is signed with the development key is never made to.
 
-For a new key, add its public half to the file of trusted keys on every node, bring the release that is signed with it, and then take the old one out.
+For a new key, add its public half to the list `keys` in the file of trusted keys on every node, bring the release that is signed with it, and then take the old one out.
 
 ## The reader of documents
 

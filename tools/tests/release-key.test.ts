@@ -1,7 +1,7 @@
 /** A release signs its packs with a key of its own. Production takes that key and refuses the development key, whoever says otherwise. */
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -15,14 +15,16 @@ const DEVELOPMENT = join(repoRoot, 'tools/pack-development-key.json');
 const base = mkdtempSync(join(tmpdir(), 'ameen-release-'));
 const at = (name: string): string => join(base, name);
 const tool = (name: string, ...args: string[]) => spawnSync(process.execPath, [join(repoRoot, 'tools', name), ...args], { encoding: 'utf8' });
+/** As the guide says it, through npm, which prints lines of its own. */
+const makeKey = (own: string, open: string, ...args: string[]) => spawnSync(`npm run make:pack-key -- --private "${own}" --public "${open}" ${args.join(' ')}`, { cwd: repoRoot, encoding: 'utf8', shell: true });
+const idOf = (name: string): string => (JSON.parse(readFileSync(at(name), 'utf8')) as { id: string }).id;
 const signRelease = (root: string, ...args: string[]) => tool('sign-packs.mjs', '--release', '--root', root, ...args);
 
 before(() => {
   for (const pack of ['bank', 'generic', 'hospitality']) cpSync(join(repoRoot, 'packs', pack), join(base, 'tree/packs', pack), { recursive: true });
-  const { status, stdout, stderr } = tool('make-pack-key.mjs', '--public', at('public.json'), '--kid', 'test-release');
+  const { status, stdout, stderr } = makeKey(at('private.json'), at('public.json'), '--kid', 'test-release');
   assert.equal(status, 0, stderr);
-  assert.doesNotMatch(stderr, /pkcs8/);
-  writeFileSync(at('private.json'), stdout);
+  assert.doesNotMatch(stdout + stderr, /pkcs8|"keys"/, 'the private half is printed nowhere');
 });
 after(() => rmSync(base, { recursive: true, force: true, maxRetries: 5 }));
 
@@ -50,16 +52,42 @@ test('a key for packs has two algorithms; its public half holds nothing private;
   const [open, own] = [readFileSync(at('public.json'), 'utf8'), readFileSync(at('private.json'), 'utf8')];
   assert.deepEqual((JSON.parse(open) as { keys: { alg: string; kid: string }[] }).keys.map(({ alg, kid }) => [alg, kid]), [['ed25519', 'test-release-ed25519'], ['ml-dsa-65', 'test-release-ml-dsa-65']]);
   assert.doesNotMatch(open, /pkcs8/);
-  assert.match(own, /pkcs8/);
-  assert.equal(tool('make-pack-key.mjs', '--public', at('public.json')).status, 1);
-  assert.equal(readFileSync(at('public.json'), 'utf8'), open);
+  assert.equal((JSON.parse(own) as { keys: { pkcs8: string }[] }).keys.filter(({ pkcs8 }) => pkcs8.length > 40).length, 2, 'the private half is JSON and nothing else');
+  if (process.platform !== 'win32') assert.equal(statSync(at('private.json')).mode & 0o777, 0o600);
+  for (const [first, second] of [['private.json', 'fresh.json'], ['fresh.json', 'public.json'], ['fresh.json', 'fresh.json']] as const) {
+    assert.equal(tool('make-pack-key.mjs', '--private', at(first), '--public', at(second)).status, 1);
+    assert.equal(existsSync(at('fresh.json')), false, 'no half of a key is left');
+  }
+  assert.equal(tool('make-pack-key.mjs', '--public', at('fresh.json')).status, 1, 'the private half has a file of its own');
+  assert.deepEqual([readFileSync(at('public.json'), 'utf8'), readFileSync(at('private.json'), 'utf8')], [open, own]);
+});
+
+test('a run that fails leaves no half of a key, and the next one makes both', () => {
+  assert.equal(tool('make-pack-key.mjs', '--private', at('second.json'), '--public', at('not-there/open.json')).status, 1);
+  assert.equal(existsSync(at('second.json')), false);
+  const { status, stderr } = tool('make-pack-key.mjs', '--private', at('second.json'), '--public', at('second-public.json'));
+  assert.equal(status, 0, stderr);
+  assert.notEqual(idOf('second-public.json'), idOf('public.json'));
+});
+
+test('a file that holds no key is refused by its name, and nothing of what is in it is said', () => {
+  const pkcs8 = 'MARKED-abcdefghijklmnopqrstuvwxyz0123456789';
+  for (const [n, text] of [pkcs8, `> npm\n{"keys":[{"alg":"ed25519","pkcs8":"${pkcs8}"}]}`, `{"keys":[{"alg":"${pkcs8}"}]}`, `{"keys":["${pkcs8}"]}`, `{"keys":"${pkcs8}"}`, 'null', `{"keys":[{"alg":"ed25519","kid":"a","pkcs8":"${pkcs8}"},{"alg":"ml-dsa-65","kid":"${pkcs8} ","pkcs8":"x"}]}`].entries()) {
+    writeFileSync(at(`bad-${n}.json`), text);
+    for (const args of [['--release'], []]) {
+      const { status, stdout, stderr } = tool('sign-packs.mjs', ...args, '--root', at('tree'), '--key', at(`bad-${n}.json`));
+      assert.equal(status, 1, text);
+      assert.doesNotMatch(stdout + stderr, /MARK|npm|TypeError|undefined/);
+      assert.match(stderr, /bad-\d\.json holds no keys/);
+    }
+  }
 });
 
 test('a release is not signed without a key of its own, with half of one, or with the development key', () => {
   const before = readFileSync(at('tree/packs/bank/signature.json'), 'utf8');
   const half = JSON.parse(readFileSync(at('private.json'), 'utf8')) as { keys: unknown[] };
   writeFileSync(at('half.json'), JSON.stringify({ keys: half.keys.slice(0, 1) }));
-  for (const [args, why] of [[[], /key of its own/], [['--key', DEVELOPMENT], /development key is public/], [['--key', at('half.json')], /one of them is missing/], [['--key', at('none.json')], /no such file/]] as const) {
+  for (const [args, why] of [[[], /key of its own/], [['--key', DEVELOPMENT], /development key is public/], [['--key', at('half.json')], /one of them is missing/], [['--key', at('private.json')], /--key-id/], [['--key', at('private.json'), '--key-id', '0123456789abcdef'], new RegExp(`its id is ${idOf('public.json')}`)], [['--key', at('none.json')], /no such file/]] as const) {
     const { status, stderr } = signRelease(at('tree'), ...args);
     assert.equal(status, 1);
     assert.match(stderr, why);
@@ -78,7 +106,7 @@ test('production does not start on packs of the development key: neither with th
 });
 
 test('production starts on packs signed for the release, and a pack changed after that is refused', async () => {
-  const signed = signRelease(at('tree'), '--key', at('private.json'));
+  const signed = signRelease(at('tree'), '--key', at('private.json'), '--key-id', idOf('public.json'));
   assert.equal(signed.status, 0, signed.stderr);
   assert.match(signed.stdout, /signed with test-release-ed25519 and test-release-ml-dsa-65/);
   const first = await start('public.json');

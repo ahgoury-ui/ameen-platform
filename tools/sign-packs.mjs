@@ -8,6 +8,7 @@
  *                           of this repository, which a deployment does not trust.
  *   --release               for a release: a key of its own must be given with --key, both of its algorithms
  *                           must be there, and the development key is refused
+ *   --key-id <id>           with --release: the id of that key, as in the file of its public half
  *   --new-development-key   makes another development key and writes both halves of it
  * Exit code: 0 signed, 1 not signed.
  */
@@ -17,6 +18,7 @@ import { parseArgs } from 'node:util';
 import { cryptoRegistry } from '@ameen/kernel';
 import { DEVELOPMENT_KEYS, SIGNATURE_FILE, checkSignature, readPackFiles, signPack } from '@ameen/packs';
 import { repoRoot } from './lib/files.mjs';
+import { PACK_ALGORITHMS, packKeyId, publicHalves, readPackKeys } from './lib/pack-key.mjs';
 
 const DEVELOPMENT_KEY = 'tools/pack-development-key.json';
 const PUBLIC_HALF = 'packages/packs/src/development-key.ts';
@@ -24,7 +26,7 @@ const WARNING = 'DEVELOPMENT ONLY. This private key is public: anyone can sign w
 
 /** @param {string} root */
 function newDevelopmentKey(root) {
-  const pairs = /** @type {const} */ (['ed25519', 'ml-dsa-65']).map((alg) => cryptoRegistry.generateSigningKeyPair(alg, { kid: `pack-development-${alg}` }));
+  const pairs = PACK_ALGORITHMS.map((alg) => cryptoRegistry.generateSigningKeyPair(alg, { kid: `pack-development-${alg}` }));
   const keys = pairs.map(({ privateKey }) => cryptoRegistry.exportPrivateKey(privateKey));
   writeFileSync(join(root, DEVELOPMENT_KEY), `${JSON.stringify({ warning: WARNING, keys }, null, 2)}\n`);
   const lines = pairs.map(({ publicKey }) => {
@@ -37,38 +39,37 @@ function newDevelopmentKey(root) {
   console.log(`wrote ${DEVELOPMENT_KEY} and ${PUBLIC_HALF}; build again, then sign the packs`);
 }
 
-/**
- * @param {string} path
- * @returns {import('@ameen/kernel').SigningKey[]}
- */
+/** @param {string} path */
 function readKeys(path) {
-  const { keys } = JSON.parse(readFileSync(path, 'utf8'));
-  if (!Array.isArray(keys) || keys.length === 0) throw new Error(`${path} holds no keys`);
-  const usable = keys.filter(({ alg }) => cryptoRegistry.isAvailable(alg));
-  for (const { alg } of keys) if (!cryptoRegistry.isAvailable(alg)) console.warn(`this runtime has no ${alg}: the packs are signed without it`);
-  return usable.map((key) => cryptoRegistry.importPrivateKey(key));
+  const { keys, missing } = readPackKeys(path);
+  for (const alg of missing) console.warn(`this runtime has no ${alg}: the packs are signed without it`);
+  if (keys.length === 0) throw new Error(`${path} holds no key that this runtime can use`);
+  return keys;
 }
 
-/** The key of a release, or why it is none. @param {string | undefined} path */
-function releaseKeys(path) {
+/** The key of a release, or why it is none. @param {string | undefined} path @param {string | undefined} id */
+function releaseKeys(path, id) {
   if (path === undefined) throw new Error('a release is signed with a key of its own: name it with --key');
-  const { keys } = JSON.parse(readFileSync(resolve(path), 'utf8'));
-  const read = readKeys(resolve(path));
-  if (read.length !== keys.length || ['ed25519', 'ml-dsa-65'].some((alg) => !read.some((key) => key.alg === alg))) throw new Error('a release is signed with ed25519 and ml-dsa-65, and one of them is missing here');
+  const { keys, missing } = readPackKeys(resolve(path));
+  if (missing.length > 0 || PACK_ALGORITHMS.some((alg) => !keys.some((key) => key.alg === alg))) throw new Error('a release is signed with ed25519 and ml-dsa-65, and one of them is missing here');
+  const open = publicHalves(keys);
   const known = new Set(DEVELOPMENT_KEYS.map(({ spki }) => spki));
-  if (read.some((key) => known.has(cryptoRegistry.exportPublicKey(cryptoRegistry.publicKeyOf(key)).spki))) throw new Error('the development key is public: a release is not signed with it');
-  return read;
+  if (open.some(({ spki }) => known.has(spki))) throw new Error('the development key is public: a release is not signed with it');
+  // The id tells a build that another key is meant, and here that it is the one that is meant.
+  const own = packKeyId(open);
+  if (id !== own) throw new Error(`${id ? `the key is not ${id}` : 'say with --key-id which key is meant'}: its id is ${own}, as in the file of its public half`);
+  return keys;
 }
 
 /**
  * @param {string} directory
- * @param {ReturnType<typeof readKeys>} keys
+ * @param {import('@ameen/kernel').SigningKey[]} keys
  */
 async function sign(directory, keys) {
   const files = await readPackFiles(directory);
   const { id, version } = JSON.parse(files.get('pack.json') ?? '{}');
   if (typeof id !== 'string' || typeof version !== 'string') throw new Error(`${directory}/pack.json does not say its id and version`);
-  const trusted = keys.map((key) => cryptoRegistry.exportPublicKey(cryptoRegistry.publicKeyOf(key)));
+  const trusted = publicHalves(keys);
   const algorithms = keys.map(({ alg }) => alg);
   try {
     checkSignature(cryptoRegistry, { keys: trusted, require: algorithms, allow: algorithms, developmentKeys: 'accept' }, files);
@@ -80,10 +81,10 @@ async function sign(directory, keys) {
 }
 
 async function main() {
-  const { values, positionals } = parseArgs({ allowPositionals: true, options: { root: { type: 'string' }, key: { type: 'string' }, 'new-development-key': { type: 'boolean' }, release: { type: 'boolean' } } });
+  const { values, positionals } = parseArgs({ allowPositionals: true, options: { root: { type: 'string' }, key: { type: 'string' }, 'new-development-key': { type: 'boolean' }, release: { type: 'boolean' }, 'key-id': { type: 'string' } } });
   const root = resolve(values.root ?? repoRoot);
   if (values['new-development-key']) return newDevelopmentKey(root);
-  const keys = values.release ? releaseKeys(values.key) : readKeys(values.key === undefined ? join(repoRoot, DEVELOPMENT_KEY) : resolve(values.key));
+  const keys = values.release ? releaseKeys(values.key, values['key-id']) : readKeys(values.key === undefined ? join(repoRoot, DEVELOPMENT_KEY) : resolve(values.key));
   const packs = join(root, 'packs');
   const all = readdirSync(packs, { withFileTypes: true }).filter((entry) => entry.isDirectory() && existsSync(join(packs, entry.name, 'pack.json'))).map(({ name }) => name);
   for (const id of positionals) if (!all.includes(id)) throw new Error(`there is no pack ${id}`);

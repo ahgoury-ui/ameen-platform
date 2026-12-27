@@ -5,7 +5,7 @@
  *   --image <name>   tries this one, which was built with PACKS=release, and builds none. Give its key's public half in PACK_KEYS
  */
 import assert from 'node:assert/strict';
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -46,16 +46,16 @@ async function untilSaid(name, words) {
   throw new Error(`${name} never said ${words}`);
 }
 
+const keyId = () => JSON.parse(readFileSync(values.image ? process.env['PACK_KEYS'] ?? '' : join(base, 'pack-keys.json'), 'utf8')).id;
+
 function build() {
   /** @param {string[]} args */
   const node = (...args) => run(process.execPath, args.map((arg, at) => (at === 0 ? join(repoRoot, 'tools', arg) : arg)));
-  const key = node('make-pack-key.mjs', '--public', join(base, 'pack-keys.json'), '--kid', 'image-test');
+  const key = node('make-pack-key.mjs', '--private', join(base, 'pack_key'), '--public', join(base, 'pack-keys.json'), '--kid', 'image-test');
   assert.equal(key.status, 0, key.stderr);
-  writeFileSync(join(base, 'pack_key'), key.stdout);
   // Podman 5.8 on Windows cannot hand over a secret of a build: it looks for a place for it under a path of the other system.
   const secret = engine === 'podman' && process.platform === 'win32' ? ['--volume', `${base}:/run/secrets:ro`] : ['--secret', `id=pack_key,src=${join(base, 'pack_key')}`];
-  const args = ['build', '--file', join(repoRoot, 'deploy/docker/Dockerfile'), '--build-arg', 'PACKS=release', ...secret, '--tag', image, repoRoot];
-  engineRun(args);
+  engineRun(['build', '--file', join(repoRoot, 'deploy/docker/Dockerfile'), '--build-arg', 'PACKS=release', '--build-arg', `PACK_KEY_ID=${keyId()}`, ...secret, '--tag', image, repoRoot]);
 }
 
 /** The files a production server needs, readable for whoever it runs as: this directory is gone after the test. */
@@ -84,8 +84,8 @@ const statusOf = (name, path) => inside(`${mark}-${name}`, `fetch('http://127.0.
 /** @type {[name: string, run: () => Promise<void> | void][]} */
 const CHECKS = [
   ['it runs as a user without rights, and has no shell', () => {
-    const [user, command] = engineRun(['inspect', '--type', 'image', '--format', '{{.Config.User}}|{{json .Config.Cmd}}', image]).trim().split('|');
-    assert.deepEqual([user, command], ['65532:0', '["tools/serve.mjs"]']);
+    const [user, command, key] = engineRun(['inspect', '--type', 'image', '--format', '{{.Config.User}}|{{json .Config.Cmd}}|{{index .Config.Labels "ameen.pack-key"}}', image]).trim().split('|');
+    assert.deepEqual([user, command, key], ['65532:0', '["tools/serve.mjs"]', keyId()]);
     for (const shell of ['/bin/sh', '/bin/bash', '/busybox/sh']) assert.notEqual(run(engine, ['run', '--rm', '--entrypoint', shell, image, '-c', 'true']).status, 0, shell);
   }],
   ['any user of group 0 can run it, can write nothing in it, and finds no private key', () => {

@@ -26,7 +26,7 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 | WP10 | Control plane and console | Opus | Fable (console and store: Sonnet) | done | 2026-12-25 |
 | WP11 | Connect your own systems | Opus | Fable (wizard, packs and round 3: Sonnet) | done | 2026-12-26 |
 | WP12 | Knowledge | Opus | Fable (answer quality and console: Sonnet) | done | 2026-12-26 |
-| WP12b | Documents in the major formats (owner request, below) | Opus | Fable (what is read: Sonnet) | part 1 (PDF and Office files) done; part 2 (pictures and scans) not started | |
+| WP12b | Documents in the major formats (owner request, below) | Opus | Fable (what is read: Sonnet) | part 1 (PDF and Office files) done; part 2 (pictures and scans) measured, building | |
 | WP13 | Evaluations and model upgrade pipeline | Opus | Fable | not started | |
 | WP14 | Deploy anywhere | Opus | Fable | not started | |
 | WP15 | Observability, operations and audit evidence | Opus | Fable | not started | |
@@ -65,7 +65,7 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 
 ## Owner actions
 
-1. **Free more space on drive C:.** About 1.3 GB free on 2026-12-26. Builds run with `TEMP`, `TMP` and `npm_config_cache` on D: (`D:\ameen-wp00-tmp`); a plain `npm run verify` uses the OS temp directory on C:.
+1. **Free more space on drive C:.** About 26 GB free on 2026-12-26 after a restart (1.3 GB before it). Builds run with `TEMP`, `TMP` and `npm_config_cache` on D: (`D:\ameen-wp00-tmp`); a plain `npm run verify` uses the OS temp directory on C:.
 2. **After a reboot, start the container machine:** `podman machine start`. Podman 5.8.10 (portable release) is in `D:\Podman`, on the user PATH, with `XDG_DATA_HOME=D:\Podman\data` so the machine image stays on D:.
 3. **Delete `D:\ameen-wp00-tmp`** when no build session is running (npm cache, temp files and review fixtures; nothing depends on it).
 4. **Before production: one live exchange with each model provider family and each secret store you will use** (OpenAI-compatible, Azure, Anthropic, Google; Azure Key Vault, AWS Secrets Manager, Google Secret Manager, Vault). No fixture in WP05 was recorded from a real service; only plain non-streaming chat for OpenAI-compatible and Azure follows the old repository's working code. This needs accounts and keys, which only the owner has.
@@ -76,6 +76,12 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 Done: container runtime installed (Podman, 2026-12-24); GitHub repository created and `main` pushed, verify workflow green (2026-12-23).
 
 ## Log
+
+### WP12b, part 2 — pictures and scanned pages — building since 2026-12-27
+
+- **Measured first, on invented pages drawn by program (no real scans).** Two readers that must agree on a figure, fresh pages: English 98.1 % of figures taken and right, 1 of 692 wrong but taken; Arabic with Western digits 91.5 %, 0 of 660; mixed 94.7 %, 1 of 544. Both wrong ones were under a stamp and the readers were sure of them. Arabic-Indic digits: about 38 % right, so they are not taken. Tesseract was clearly worse and is not used.
+- **Decided with the owner on 2026-12-27:** build a smaller version. Scanned PDF pages, PNG and JPEG; English, and Arabic with Western digits; off by default, switched on by language; every figure confirmed by a person beside the picture; `onnxruntime-web` with four model files. TIFF and WebP wait. Real scans are tested before anyone switches it on.
+- **GitHub on `40c7bcb` (part 1):** success, 3262 tests, 0 skipped, 0 surviving mutants.
 
 ### WP12b, part 1 — PDF, Word, Excel, PowerPoint — done 2026-12-26
 

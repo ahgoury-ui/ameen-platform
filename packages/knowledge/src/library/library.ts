@@ -15,7 +15,7 @@ import { sameValue as same } from './same.js';
 import { ScannedFiles } from './scanned.js';
 import type { Content, Shelf } from './shelf.js';
 import { checkId, checkTerms, onlyKeys, wrong } from './terms.js';
-import { KNOWLEDGE_QUEUE, asJson, audienceOf, isExpired, type SourceRecord, type Terms, type Version } from './types.js';
+import { KNOWLEDGE_QUEUE, asJson, audienceOf, isExpired, type ScanFile, type SourceRecord, type Terms, type Version } from './types.js';
 
 export interface LibraryParts {
   readonly storage: StoragePort;
@@ -85,6 +85,25 @@ const empty = (id: string, at: string): SourceRecord => ({ id, state: 'new', act
 const AROUND_PASSAGE = 45;
 const sizeOf = (passages: readonly Passage[]): number => passages.reduce((sum, { heading, text }) => sum + heading.length + text.length + AROUND_PASSAGE, 0);
 
+type KeptFile = Pick<ScanFile, 'name' | 'bytes'>;
+/** A version or a file that is not needed any more. */
+type Gone = Version | KeptFile | null | undefined;
+interface Holder {
+  readonly id: string;
+  readonly active?: Pick<Version, 'scanned'> | null;
+  readonly waiting?: Pick<Version, 'scanned'> | null;
+  readonly wanted?: { readonly file?: KeptFile } | null;
+}
+/** What the files take that are kept for these sources. Two versions of one file have it together. */
+export function fileBytesOf(records: readonly Holder[]): number {
+  const files = new Map<string, number>();
+  for (const { id, active, waiting, wanted } of records) {
+    for (const scanned of [active?.scanned, waiting?.scanned]) if (scanned?.file) files.set(`${id}/${scanned.file}`, scanned.bytes);
+    if (wanted?.file) files.set(`${id}/${wanted.file.name}`, wanted.file.bytes);
+  }
+  return [...files.values()].reduce((sum, bytes) => sum + bytes, 0);
+}
+
 export class Library {
   /** `undefined` where pictures are not read. */
   readonly scans: ScannedFiles | undefined;
@@ -131,8 +150,7 @@ export class Library {
       const { passages, ...left } = read as DocumentRead;
       return { waiting: await this.keep(scope, source, input, passages, left), wanted: null };
     }
-    await this.#fits(scope, source, terms, { characters: 0, instead: false });
-    return { waiting: null, wanted: { terms, by, file: await this.scans.keep(scope, source, { bytes: text, format, pages, read }) } };
+    return { waiting: null, wanted: { terms, by, file: await this.scans.keep(scope, source, terms, { bytes: text, format, pages, read }) } };
   }
 
   /** What a file may be: text by its characters and everything else by its bytes, each as its name says. */
@@ -148,18 +166,18 @@ export class Library {
   }
 
   /** Lays the text of a version down. No record names it yet. */
-  async keep(scope: TenantScope, source: string, { format, terms, by }: { readonly format: Format; readonly terms: Terms; readonly by: ActorRef }, passages: readonly Passage[], { pictures, ...left }: LeftOut, instead = false): Promise<Version> {
+  async keep(scope: TenantScope, source: string, { format, terms, by }: { readonly format: Format; readonly terms: Terms; readonly by: ActorRef }, passages: readonly Passage[], { pictures, ...left }: LeftOut, { instead = false, file }: { readonly instead?: boolean; readonly file?: KeptFile } = {}): Promise<Version> {
     const content: Content = { title: terms.title, passages };
     const characters = sizeOf(passages);
     const id = this.parts.shelf.nameOf({ ...content, locale: terms.locale, labels: terms.labels });
-    await this.#fits(scope, source, terms, { id, characters, instead });
+    await this.fits(scope, source, terms, { id, characters, instead, ...(file ? { file } : {}) });
     await this.parts.shelf.write(scope, source, id, content);
     const at = this.now();
     return { id, terms, format, passages: passages.length, characters, ...left, ...(pictures > 0 ? { pictures } : {}), checkedAt: at, addedAt: at, addedBy: by };
   }
 
   /** The quotas of a tenant: every version that is in use or waits counts, and so does the one in use beside its own next version, unless that takes its place at once. */
-  async #fits(scope: TenantScope, source: string, terms: Terms, { id: next, characters, instead }: { readonly id?: string; readonly characters: number; readonly instead: boolean }): Promise<void> {
+  async fits(scope: TenantScope, source: string, terms: Terms, { id: next, characters, instead, file }: { readonly id?: string; readonly characters: number; readonly instead: boolean; readonly file?: KeptFile }): Promise<void> {
     const { limits, shelf } = this.parts;
     const all = (await shelf.all(scope)).filter(({ state }) => state !== 'withdrawn');
     const others = all.filter(({ id }) => id !== source);
@@ -167,6 +185,8 @@ export class Library {
     if (others.length >= limits.maxSources) throw refusal('quota_sources', `a tenant has up to ${limits.maxSources} sources`);
     const held = [...others.flatMap(({ active, waiting }) => [active, waiting].filter((version) => version !== null)), ...(own && own.id !== next ? [own] : [])];
     if (held.reduce((sum, version) => sum + version.characters, characters) > limits.maxTenantCharacters) throw refusal('quota_characters', `the sources of a tenant hold up to ${limits.maxTenantCharacters} characters together`);
+    // Text brings no file, so it is taken also where there is no room for one more.
+    if (file && fileBytesOf([...others, ...(own ? [{ id: source, active: own }] : []), { id: source, wanted: { file } }]) > limits.maxTenantFileBytes) throw refusal('quota_bytes', `the files of a tenant that are kept with their pictures take up to ${limits.maxTenantFileBytes} bytes together`);
     if (new Set([...held.map((version) => audienceOf(version.terms.labels)), audienceOf(terms.labels)]).size > limits.maxAudiences) throw refusal('quota_audiences', `the sources of a tenant have up to ${limits.maxAudiences} different sets of labels`);
   }
 
@@ -187,7 +207,7 @@ export class Library {
     let record: SourceRecord;
     if (terms.origin.kind === 'url') {
       this.#assertAddresses();
-      await this.#fits(scope, id, terms, { characters: 0, instead: false });
+      await this.fits(scope, id, terms, { characters: 0, instead: false });
       record = { ...base, wanted: { terms, by }, attempt: null, changedAt: this.now() };
     } else {
       const format = formatOfName(terms.origin.name, this.scans !== undefined);
@@ -203,7 +223,7 @@ export class Library {
       } else record = laid(base);
     }
     if (terms.origin.kind === 'url' || !known) await shelf.put(scope, record, before?.revision ?? 0);
-    await this.discard(scope, id, base.waiting);
+    await this.discard(scope, id, base.waiting, base.wanted?.file);
     await this.note(scope, 'source.added', by, id, { kind: terms.origin.kind, replace, ...(record.waiting ? { version: record.waiting.id } : {}) });
     if (record.wanted) await this.enqueue(scope, { task: record.wanted.file ? 'scan' : 'fetch', source: id });
     return record;
@@ -244,9 +264,9 @@ export class Library {
     await this.discard(scope, payload.source, before);
   }
 
-  /** Removes versions that were replaced. What cannot be removed this moment is no longer found, and the caretaker removes it. */
-  async discard(scope: TenantScope, source: string, ...versions: readonly (Version | null)[]): Promise<void> {
-    await this.parts.shelf.discard(scope, source, versions.filter((version) => version !== null)).catch(() => undefined);
+  /** Removes versions that were replaced, and files nobody will read any more. What cannot be removed this moment is no longer found, and the caretaker removes it. */
+  async discard(scope: TenantScope, source: string, ...gone: readonly Gone[]): Promise<void> {
+    await this.parts.shelf.discard(scope, source, gone.flatMap((one) => (!one ? [] : 'name' in one ? [{ id: one.name, passages: 0 }] : [one]))).catch(() => undefined);
   }
 
   async assertUsable(scope: TenantScope, payload: UsePayload): Promise<void> {
@@ -263,9 +283,9 @@ export class Library {
 
   /** From this moment no answer is taken from it, on any node. Its text and vectors are removed. */
   async withdraw(scope: TenantScope, id: string, { by, reason }: { readonly by: ActorRef; readonly reason: string }): Promise<SourceRecord> {
-    let gone: readonly (Version | null)[] = [];
+    let gone: readonly Gone[] = [];
     const after = await this.parts.shelf.change(scope, id, (record) => {
-      gone = [record.active, record.waiting];
+      gone = [record.active, record.waiting, record.wanted?.file];
       return record.state === 'withdrawn' ? undefined : { ...empty(id, this.now()), state: 'withdrawn' };
     });
     await this.note(scope, 'source.withdrawn', by, id, { reason: reason.slice(0, 200) });
@@ -309,17 +329,17 @@ export class Library {
     const { id, terms, format, passages, hiddenParts, unreadStyles, pictures = 0, scanned } = this.checkExport(value);
     const { shelf } = this.parts;
     const before = await shelf.get(scope, id);
-    const kept = await this.keep(scope, id, { format, terms, by }, passages, { hiddenParts, unreadStyles, pictures, unseenCharacters: 0 }, true);
+    const kept = await this.keep(scope, id, { format, terms, by }, passages, { hiddenParts, unreadStyles, pictures, unseenCharacters: 0 }, { instead: true });
     const base = before?.record ?? empty(id, this.now());
     // Where the very same version is there, its pictures are as well.
     const own = base.active?.id === kept.id ? base.active.scanned : undefined;
-    const version: Version = scanned ? { ...kept, scanned: own ?? { file: null, confirmed: [], struck: [], ...scanned } } : kept;
+    const version: Version = scanned ? { ...kept, scanned: own ?? { file: null, bytes: 0, confirmed: [], struck: [], ...scanned } } : kept;
     if (base.active?.id === version.id && same(base.active.terms, terms) && base.active.hiddenParts === hiddenParts && base.active.unreadStyles === unreadStyles && (base.active.pictures ?? 0) === pictures) return;
     await shelf.put(scope, { ...base, state: 'active', active: version, waiting: null, wanted: null, attempt: null, changedAt: this.now() }, before?.revision ?? 0);
     await this.note(scope, 'source.used', by, id, { version: version.id, replaces: base.active?.id ?? null, labels: [...terms.labels] });
     await this.enqueue(scope, { task: 'embed', source: id });
     if (terms.origin.kind === 'url') await this.enqueue(scope, { task: 'fetch', source: id });
-    await this.discard(scope, id, base.active, base.waiting);
+    await this.discard(scope, id, base.active, base.waiting, base.wanted?.file);
   }
 }
 

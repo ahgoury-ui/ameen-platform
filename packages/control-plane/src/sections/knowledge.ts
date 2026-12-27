@@ -1,7 +1,7 @@
 /** A tenant's knowledge: its sources with their state and age, a question to try, and the approved answers. */
 import { ENOUGH, forDocuments, placesOf } from '@ameen/agent-runtime';
 import { ErrorCodes, currentTenant, isPlatformError, type JsonObject, type TenantScope } from '@ameen/kernel';
-import { isExpired, type SourceRecord, type Version } from '@ameen/knowledge';
+import { fileBytesOf, isExpired, type SourceRecord, type Version } from '@ameen/knowledge';
 import { actorOf, type ControlPlaneDeps } from '../deps.js';
 import { NONE, invalid } from '../input.js';
 import { ANSWER_KIND, SOURCE_KIND, assertNoTool, sourcePayload } from '../knowledge/kinds.js';
@@ -108,7 +108,7 @@ export function knowledgeRoutes(deps: ControlPlaneDeps): readonly Route[] {
         const held = records.flatMap(({ active, waiting }) => [active, waiting]).reduce((sum, version) => sum + (version?.characters ?? 0), 0);
         const { addresses } = library.parts;
         const pictures = library.scans !== undefined;
-        return { items: records.map((record) => ({ ...viewOf(record, clock.now()), addresses, pictures })), addresses, pictures, usage: { sources: records.filter(({ state }) => state !== 'withdrawn').length, maxSources: limits.maxSources, characters: held, maxCharacters: limits.maxTenantCharacters } };
+        return { items: records.map((record) => ({ ...viewOf(record, clock.now()), addresses, pictures })), addresses, pictures, usage: { sources: records.filter(({ state }) => state !== 'withdrawn').length, maxSources: limits.maxSources, characters: held, maxCharacters: limits.maxTenantCharacters, fileBytes: fileBytesOf(records), maxFileBytes: limits.maxTenantFileBytes } };
       },
     },
     {

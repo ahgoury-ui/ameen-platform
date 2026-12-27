@@ -25,6 +25,8 @@ export type Origin =
 export interface Scanned {
   /** What the original and what was read of it are kept under. `null`: it came with a bundle, which has the text alone. */
   readonly file: string | null;
+  /** What all of that takes in the store. */
+  readonly bytes: number;
   readonly pages: readonly number[];
   /** Pages that are pictures and could not be read: whoever approves is told. */
   readonly notRead: readonly number[];
@@ -39,6 +41,8 @@ export interface Scanned {
 /** A file whose pages are still to be read as pictures. */
 export interface ScanFile {
   readonly name: string;
+  /** What it takes in the store, with room for the pages that are still to come. */
+  readonly bytes: number;
   readonly format: Format;
   readonly pages: readonly number[];
 }

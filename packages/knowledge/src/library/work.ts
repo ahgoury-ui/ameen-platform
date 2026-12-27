@@ -123,13 +123,18 @@ export class KnowledgeWork {
     try {
       if (!library.scans) throw refusal('format_unsupported', 'pictures are not read here');
       const version = await library.scans.read(scope, id, record);
-      if (!version) return await library.enqueue(scope, { task: 'scan', source: id }, `:${job}`);
+      if (!version) {
+        await library.enqueue(scope, { task: 'scan', source: id }, `:${job}`);
+        return await library.discard(scope, id, wanted.file);
+      }
       const at = library.now();
       let taken = false;
       await shelf.change(scope, id, (now) => ((taken = isOurs(now)) ? { ...now, wanted: null, waiting: version, attempt: { at, outcome: 'changed' }, changedAt: at } : undefined));
       if (taken) await library.note(scope, 'source.pictures_read', SYSTEM, id, { version: version.id, pages: version.scanned?.pages.length ?? 0, notRead: version.scanned?.notRead.length ?? 0, figures: version.scanned?.figures ?? 0 });
       await library.discard(scope, id, record.waiting, ...(taken ? [] : [version]));
     } catch (error) {
+      // Withdrawn or replaced meanwhile, nobody needs what was written since. While its record names it, it stays.
+      await library.discard(scope, id, wanted.file);
       const reason = reasonOf(error);
       if (NOT_ITS_FAULT.includes(reason)) throw error;
       await shelf.change(scope, id, (now) => (isOurs(now) ? { ...now, attempt: { at: library.now(), outcome: 'failed', reason } } : undefined));

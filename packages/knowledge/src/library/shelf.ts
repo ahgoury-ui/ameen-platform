@@ -105,6 +105,17 @@ export class Shelf {
     return (await this.storage.blobs.get(scope, partKey(source, file, part)))?.bytes;
   }
 
+  /** The bytes of all parts of a file. */
+  async bytesOf(scope: TenantScope, source: string, file: string): Promise<number> {
+    let [bytes, cursor]: [number, string | undefined] = [0, undefined];
+    do {
+      const page: Awaited<ReturnType<StoragePort['blobs']['list']>> = await this.storage.blobs.list(scope, { prefix: `${blobKey(source, file)}/`, limit: 200, ...(cursor === undefined ? {} : { cursor }) });
+      bytes += page.items.reduce((sum, { size }) => sum + size, 0);
+      cursor = page.cursor;
+    } while (cursor !== undefined);
+    return bytes;
+  }
+
   /** The keys of one source that its record names: its versions, and the files they were read from. */
   static namesOf({ active, waiting, wanted }: SourceRecord): readonly string[] {
     return [active?.id, active?.scanned?.file, waiting?.id, waiting?.scanned?.file, wanted?.file?.name].filter((name) => typeof name === 'string');

@@ -57,6 +57,7 @@ test('without a pass no change is offered, and one that is proposed all the same
     assert.match(response.text, /not available here: Cancel an order/, name);
     assert.equal(h.requests.length, 0, name);
     assert.equal(refusedFor(h, 'model'), 1, name);
+    assert.equal(audits(h, 'runtime.changes.withheld').length, offered ? 0 : 1, name);
     assert.equal(h.modelCalls[0]?.tools?.some(({ name: tool }) => tool === 'orders.cancel'), offered, name);
   }
 });

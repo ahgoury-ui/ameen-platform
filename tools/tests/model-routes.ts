@@ -28,8 +28,10 @@ export const ROUTES = {
 interface Asked {
   readonly model: string;
   readonly messages: readonly { readonly role: string; readonly content: unknown }[];
+  readonly tools?: readonly { readonly function: { readonly name: string } }[];
 }
-export type Upstream = (asked: Asked) => string | undefined;
+/** A text, tools to call by the names they were offered under, or nothing at all. */
+export type Upstream = (asked: Asked) => string | { readonly calls: readonly { readonly name: string; readonly arguments: object }[] } | undefined;
 const said = ({ messages }: Asked, role: string): string => String(messages.findLast((message) => message.role === role)?.content ?? '');
 
 /** Decides by the words a request shares with each choice, as the stand-in of the evaluations does. */
@@ -59,7 +61,8 @@ export function modelWorld(t: TestContext, next: Upstream = byWords, routes: obj
     asked.push(body.model);
     const content = models[body.model]?.(body);
     if (content === undefined) return new Response('{}', { status: 503 });
-    return new Response(JSON.stringify({ choices: [{ message: { content }, finish_reason: 'stop' }], usage: { prompt_tokens: 20, completion_tokens: 5 } }));
+    const message = typeof content === 'string' ? { content } : { content: '', tool_calls: content.calls.map(({ name, arguments: given }, index) => ({ id: `c${index}`, type: 'function', function: { name, arguments: JSON.stringify(given) } })) };
+    return new Response(JSON.stringify({ choices: [{ message, finish_reason: typeof content === 'string' ? 'stop' : 'tool_calls' }], usage: { prompt_tokens: 20, completion_tokens: 5 } }));
   };
   return { config: { model: { provider: 'near', routesPath } }, fetcher, models, asked };
 }

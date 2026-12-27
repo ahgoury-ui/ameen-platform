@@ -74,6 +74,8 @@ async function chosen(ctx: TurnContext, intent: Intent, from: { readonly reads: 
 async function plannedFor(ctx: TurnContext, intent: Intent): Promise<(Intent | Part)[]> {
   const [reads, changes] = [readsOf(ctx, intent), changesOf(ctx, intent)];
   const from = { reads, changes, may: changes.length > 0 && (await offered(ctx)) };
+  // The model is then asked about reads alone, as at L2. That it was not asked about changes is on record.
+  if (changes.length > 0 && !from.may) await ctx.audit('runtime.changes.withheld', `turn:${ctx.turnId}`, { requestId: ctx.turnId, reason: 'model', sessionId: ctx.request.sessionId });
   const items: (Intent | Part)[] = [];
   let left = ctx.limits.maxToolSteps;
   let task = taskFor(from.may ? changes : []);

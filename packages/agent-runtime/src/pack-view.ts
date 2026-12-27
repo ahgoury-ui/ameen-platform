@@ -80,6 +80,8 @@ export interface PackView {
   readonly rulebook: readonly LocalizedText[];
   /** Every pattern the engine can ask for: of rules, agents, sub-agents, actions and slot hints, each once. */
   readonly patterns: readonly string[];
+  /** Those of them that read a value of a request. */
+  readonly valuePatterns: ReadonlySet<string>;
   /** The agent and sub-agent that offer an action. */
   home(actionId: string): { readonly agent: AgentView; readonly subAgent: SubAgentView } | undefined;
 }
@@ -133,6 +135,8 @@ function toolOf(row: Readonly<Record<string, JsonValue>>): ToolView {
   return { personalFields: texts(row['personalFields']), plainFields: texts(row['plainFields']), slotHints, ...(ui ? { ui } : {}), ...(currency ? { currency } : {}), ...(row['routing'] === undefined ? {} : { routing: hintOf(row['routing']) }) };
 }
 
+const valuePatternsOf = (tools: ReadonlyMap<string, ToolView>): string[] => [...tools.values()].flatMap(({ slotHints }) => Object.values(slotHints).flatMap(({ patterns }) => patterns.map(({ pattern }) => pattern)));
+
 function patternsOf(agents: readonly AgentView[], rules: readonly RuleView[], tools: ReadonlyMap<string, ToolView>): string[] {
   const all = new Set<string>();
   for (const rule of rules) for (const pattern of [...rule.all, ...rule.none]) all.add(pattern);
@@ -140,10 +144,8 @@ function patternsOf(agents: readonly AgentView[], rules: readonly RuleView[], to
     for (const pattern of agent.routing.patterns) all.add(pattern);
     for (const sub of agent.subAgents) for (const pattern of sub.routing.patterns) all.add(pattern);
   }
-  for (const tool of tools.values()) {
-    for (const pattern of tool.routing?.patterns ?? []) all.add(pattern);
-    for (const hint of Object.values(tool.slotHints)) for (const { pattern } of hint.patterns) all.add(pattern);
-  }
+  for (const tool of tools.values()) for (const pattern of tool.routing?.patterns ?? []) all.add(pattern);
+  for (const pattern of valuePatternsOf(tools)) all.add(pattern);
   return [...all];
 }
 
@@ -169,5 +171,6 @@ export async function loadPackView(packs: PackRegistryPort, scope: TenantScope):
     retention: Object.fromEntries(Object.entries(retentionRules).filter((entry): entry is [string, number] => typeof entry[1] === 'number')),
     rulebook: rows(rulebook).map((row) => localizedOf(row['text'])),
     patterns: patternsOf(agents, rules, tools),
+    valuePatterns: new Set(valuePatternsOf(tools)),
   };
 }

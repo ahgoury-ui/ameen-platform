@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject, JsonValue, ModelRequest } from '@ameen/kernel';
-import { asksWhat, cueOf, forbids, mayAskForChange } from '../src/cues.js';
+import { asksWhat, cueOf, forbids, mayAskForChange, negatedStretches } from '../src/cues.js';
 import { SECTIONS, audits, harness, pressOn, type HarnessOptions } from './harness.js';
 
 type Agents = readonly { readonly id: string; readonly subAgents: readonly { readonly id: string; readonly actions: readonly string[] }[] }[];
@@ -127,17 +127,26 @@ test('a model is not asked for the name of a change where a message asks somethi
   }
 });
 
+/** The act that is forbidden stands behind another verb, or is said in another form. */
+const STILL_NO = [
+  'do not proceed to cancel my order', 'you do not need to cancel my order', "you don't have to cancel the order", 'please do not go ahead and cancel my order', 'do not try to cancel my order',
+  // Joined letters and marks change nothing about a no.
+  'ولا تلغي طلبي', 'لا تلغِّي طلبي', 'فلا ترسلوا شيئا',
+  'do not get my order cancelled', 'do not have my parcel sent', 'do not stop my order', 'never proceed to cancel my order', 'do not start cancelling my order', "don't ever cancel my order",
+];
+
 test('a message that only says not to do something is placed nowhere, and no model is asked what else it might mean', async () => {
-  for (const say of ['do not cancel my order', "don't touch my parcel", 'please do not send anything', 'لا تلغي طلبي', 'من فضلك لا ترسلوا شيئا']) {
-    const h = world('orders.list');
-    const { trace } = await h.tell(say);
+  for (const say of ['do not cancel my order', "don't touch my parcel", 'please do not send anything', 'لا تلغي طلبي', 'من فضلك لا ترسلوا شيئا', ...STILL_NO]) for (const says of ['orders.list', 'orders.cancel']) {
+    const h = world(says);
+    const { response, trace } = await h.tell(say);
     assert.deepEqual([h.modelCalls.length, h.requests.length, trace?.routes[0]?.action], [0, 0, undefined], say);
+    assert.notEqual(response.status, 'needs_confirmation', say);
   }
 });
 
 test('a request that only begins like a refusal is never met with silence: it goes to a rule that placed it, or to a model', async () => {
   // A rule placed it: the customer is asked about that, and no model is needed.
-  for (const say of ["don't forget to cancel my order", 'do not hesitate to cancel my order now', 'never mind cancel my order', 'never got my parcel cancel the order', "please don't wait cancel my order"]) {
+  for (const say of ["don't forget to cancel my order", 'do not hesitate to cancel my order now', 'never mind cancel my order', 'never got my parcel cancel the order', "please don't wait cancel my order", 'never received my parcel cancel the order', "don't stop helping me cancel my order"]) {
     const h = world('none');
     const { response, trace } = await h.tell(say);
     assert.deepEqual([response.status, trace?.routes[0]?.action, h.modelCalls.length, h.requests.length], ['needs_confirmation', 'orders.cancel', 0, 0], say);
@@ -157,11 +166,16 @@ test('a request that only begins like a refusal is never met with silence: it go
 
 test('what forbids, and what may ask for a change, in both languages', () => {
   for (const text of ['do not freeze it', "don't block my card", 'never call me again', 'لا توقف بطاقتي', 'لو سمحت لا تلغوا الحجز']) assert.deepEqual([forbids(text), mayAskForChange(text)], [true, false], text);
+  for (const text of [...STILL_NO, 'do not stop my card', 'do not get my card frozen', 'you do not need to cancel my order']) assert.deepEqual([forbids(text), mayAskForChange(text)], [true, false], text);
+  for (const text of ["don't stop helping me block my card", 'do not stop to ask block it', 'never stopped working before cancel it', 'never received it cancel the order', "don't get worried block it"]) assert.equal(forbids(text), false, text);
   // Something that does not work, somebody who lacks something, and a request beside the no.
   for (const text of ["I don't have access any more", "don't have my card any more", 'do not wait, cancel it', 'لا تعمل بطاقتي', 'لا أستطيع الدخول', 'ما أقدر أدخل حسابي', 'ما وصلني شيء', 'ضاعت محفظتي أمس', 'my wallet was taken yesterday', 'ابغى الغيه']) assert.equal(forbids(text), false, text);
   for (const text of ['do not let the thief use my card', "please don't let anyone use it", "don't forget to cancel it", 'do not hesitate to block it now', 'never mind block it', 'never got my parcel cancel the order', "don't close it cancel the order", 'لا توقفوا عن مساعدتي أوقفوا البطاقة', 'لا تنسوا إلغاء الطلب', 'لا تترددوا في إيقافها', 'لا ترسلوها ألغوا الطلب']) assert.equal(forbids(text), false, text);
   for (const text of ['لا تعمل بطاقتي', 'لا أستطيع الدخول', 'ما أقدر أدخل حسابي', 'ما وصلني شيء', 'ضاعت محفظتي أمس', 'my wallet was taken yesterday', 'ابغى الغيه']) assert.equal(mayAskForChange(text), true, text);
   for (const text of ['ما هي الرسوم', 'ما رسوم التحويل', 'متى تفتحون', 'why was it cancelled', 'show my orders', 'لا أريد بطاقة', "I don't want a card"]) assert.equal(mayAskForChange(text), false, text);
+  for (const text of ['ولا توقف بطاقتي', 'لا توقّف بطاقتي', 'لا تُوقِف بطاقتي']) assert.equal(forbids(text), true, text);
+  // The place of a no is its place in what the customer wrote.
+  for (const text of ['لا تُوقِفْ بطاقتي', 'please, لا توقف بطاقتي']) assert.deepEqual(negatedStretches(text).map(({ from, to }) => text.slice(from, to))[0], text.slice(text.indexOf('ت')), text);
   // "ما" is "what" and "not".
   for (const [text, asks] of [['ما أطول مدة لتمويل المنزل', true], ['ما تكلفة التوصيل', true], ['ما أقدر أدخل حسابي', false], ['ما تخلوا أحد يستخدم بطاقتي', false], ['ما تنسوا إلغاء الطلب', false]] as const) assert.equal(asksWhat(text), asks, text);
 });

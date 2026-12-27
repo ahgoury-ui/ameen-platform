@@ -44,12 +44,12 @@ function besides(ctx: TurnContext, { ruleId }: Route, matcher: Matcher, negated:
  */
 export function routeOfText(ctx: TurnContext, matcher: Matcher): Route {
   const route = routeByData(ctx.view, matcher);
+  if (route.action === undefined && forbids(matcher.text)) return { decidedBy: 'none', confidence: 0, unsure: 'agent', ask: true };
   // An agent without an action: such a text is not sent to the agent's first action for want of a better one. The customer is asked.
   if (route.agent && route.action === undefined && route.unsure === 'action' && cueOf(matcher.text) !== undefined) {
     // A no that names nothing it forbids may well ask for something ("don't let anyone use it"): a model is asked first, where there is one.
     return cueOf(matcher.text) === 'negated' && !forbids(matcher.text) && !asksWhat(matcher.text) ? { ...route, noDefault: true } : { ...route, ask: true };
   }
-  if (route.action === undefined && forbids(matcher.text)) return { decidedBy: 'none', confidence: 0, unsure: 'agent', ask: true };
   if (route.action?.access !== 'write') return route;
   const negated = negatedStretches(matcher.text);
   const cue = cueOf(matcher.text);

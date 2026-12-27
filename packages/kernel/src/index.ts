@@ -4,6 +4,7 @@
  */
 export * from './errors.js';
 export * from './json.js';
+export { arabicFold, arabicPattern, matchableArabic, type MatchableText } from './arabic.js';
 export { fitsResultSchema, resultSchemaProblem } from './result-schema.js';
 export * from './clock.js';
 export * from './ids.js';

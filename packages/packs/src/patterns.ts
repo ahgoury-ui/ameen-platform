@@ -4,6 +4,7 @@
  * So the time a pattern can need on one message is worked out beforehand (`pattern-cost.ts`), and
  * there is a limit for one pattern, for the packs of a tenant and for what a tenant adds. Decision 0033.
  */
+import { arabicPattern } from '@ameen/kernel';
 import { patternCost } from './pattern-cost.js';
 import type { Issues, Schema } from './schema.js';
 
@@ -21,11 +22,14 @@ export function judgePattern(source: unknown): string | number {
   if (typeof source !== 'string' || source.length === 0 || source.length > MAX_CHARS) return `must be a pattern of 1 to ${MAX_CHARS} characters`;
   if (/\(\?(?!:)/.test(source)) return 'may use only plain groups and (?: ) groups';
   if (/\\(?:[1-9]|k)/.test(source)) return 'may not refer back to a group';
-  const cost = patternCost(source);
+  // An Arabic pattern is run in another form, or in this one where it reads a value: the dearer counts.
+  const prepared = arabicPattern(source) ?? source;
+  const cost = prepared === source ? patternCost(source) : Math.max(patternCost(source), patternCost(prepared));
   if (!(cost <= MAX_PATTERN_COST)) return 'can take too long: begin with a word or with ^, use smaller repetitions, such as .{0,30} or \\d{1,9} in place of .* or \\d+, and at most two \\p{…}';
   try {
     // With `u`, everything that is not written by the rules is an error and not a guess.
     new RegExp(source, 'iu');
+    if (prepared !== source) new RegExp(prepared, 'iu');
   } catch {
     return 'is not a regular expression';
   }

@@ -27,6 +27,7 @@ A tenant writes its own patterns, and the operator reviews and signs a pack; hen
 - **A word begins only so often.** `card` stands at most at every fourth place, so what follows it is tried a quarter as often. How far apart two matches must be comes from the characters themselves. For alternatives it is the closest any two of them can stand.
 - **The end that always matches** is not tried again. In `(\d{1,9})( ?aed)?` the last group cannot fail.
 - **By the character.** 4 ns for a letter in a word, 7 in a repetition, 16 for `.` and negated classes, 48 for a long class, 80 for `\p{…}`. A class is weighed by what it reaches over, not by how it is written. It is long when it covers more than 256 characters outside ASCII, names more than five of them one by one, or touches U+0180 to U+02AF, where the capitals are scattered. One that touches half characters (surrogates) counts as 16. So `[\0-\u{10FFFF}]` is dearer than `.`, and `[\u0600-\u06FF]` is not.
+- **An Arabic pattern** is counted in the form it is run in ([0096](0096-arabic-is-brought-into-one-spelling-once.md)), or as it is written where that is dearer.
 - **Making it ready** counts as well, because the first message pays for it: 0.9 ms for each `\p{…}`, 0.1 ms for a long class, and more when several stand in one pattern.
 
 The work for this depends on the length of the pattern and not on the numbers in it. A number above 1,000 in a repetition is refused.

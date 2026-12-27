@@ -205,7 +205,7 @@ async function taken(ctx: TurnContext, said: Said): Promise<Part[]> {
   const { text } = said;
   // A pressed value is matched like a typed one: the pack's hints for the slot read it too.
   const pressed = said.press?.slot !== undefined && said.press.value !== undefined && typeof said.press.value !== 'object' ? String(said.press.value) : undefined;
-  ctx.texts = await openTexts(pressed ?? text, ctx.view.patterns, ctx.options.giveWay);
+  ctx.texts = await openTexts(pressed ?? text, ctx.view.patterns, ctx.options.giveWay, ctx.view.valuePatterns);
   const verdict = verdictOn(ctx, said);
   // Neither changes anything: the question stays as it was.
   if (verdict.as === 'stale' || verdict.as === 'early') return [fixed(ctx, verdict.as === 'early' ? 'early' : ctx.dialogue.question ? 'staleConfirmation' : 'nothingOpen', { outcome: 'none' })];

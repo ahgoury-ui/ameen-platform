@@ -24,6 +24,24 @@ test('patterns run with the flags i and u, and one that cannot be compiled match
   assert.equal(matcher.exec('(mein)e')?.[1], 'MEIN');
 });
 
+test('a pattern with Arabic words finds them however they are spelt, and says where they stand in what was written', async () => {
+  const text = 'لو سمحتم، حوّلني وأَلغِ الطلب ٥٠٠';
+  const matcher = await prepareMatcher(text, ['حولني', '\\bالغ', '^لو', '\\bطلب', '(?:^| )الطلب']);
+  assert.equal(matcher.text, text);
+  assert.equal(matcher.exec('حولني')?.index, text.indexOf('حوّلني'));
+  assert.equal(matcher.exec('\\bالغ')?.index, text.indexOf('وأَلغِ'), 'with the letter that is joined to it');
+  assert.equal(matcher.exec('^لو')?.index, 0);
+  assert.equal(matcher.exec('(?:^| )الطلب')?.index, text.indexOf('الطلب'), 'and not the space before it');
+  assert.equal(matcher.test('\\bطلب'), false);
+});
+
+test('a value is read from what the customer wrote, letter for letter', async () => {
+  const reads = 'باسم (\\S+)';
+  const matcher = await prepareMatcher('احجز باسم أُسامة', [reads, 'باسم'], undefined, new Set([reads]));
+  assert.equal(matcher.exec(reads)?.[1], 'أُسامة');
+  assert.equal(matcher.test('باسم'), true);
+});
+
 test('a pattern runs once for a text however often it is asked for, and is compiled once for the process', async () => {
   const before = patternCounters();
   const first = await prepareMatcher('where is my order', ['unique-pattern-[a-z]+-one', 'unique-pattern-[a-z]+-one']);

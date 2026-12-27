@@ -60,7 +60,15 @@ Rules first, in order: a rule holds when every pattern in `all` matches and none
 
 The budget holds only when the runtime matches as it was counted: the text cut to `PATTERN_TEXT_CHARS` (2,000) characters, the flags `iu` and no others, one `test` or `exec`, one text for a message, each different pattern once, and compiled patterns kept. 0033 says this in full.
 
-**Known limit.** Of the packs shipped here, bank with generic fits (159.5 of 160 ms), with no room for another pattern. Bank with hospitality does not (190 ms), and a tenant that names both is refused as `unavailable`. It was over the limit before the Arabic rules of WP13 too (169.5 ms).
+**Arabic: name the word, not its spelling.** A pattern with Arabic letters in a rule, or in the `routing` of an agent or an action, is run on the message in one spelling: no marks and no tatweel, one alif, `ي` for `ى`, `ه` for `ة`. The pattern is brought into the same spelling, so `ضيّعت` and `ضيعت` are one, and `[أإا]` is not needed.
+
+- **`\b` before an Arabic word is where the word begins**: at the beginning, after a space or any other sign, and behind a joined `و` or `ف`. `\bضاعت` finds `ضاعت`, `وضاعت` and `بطاقتي،ضاعت`, and not `بضاعت`. It works before a group or a class too: `\b(?:ضاعت|طاحت)`. Other joined letters (`ال`, `ل`, `ب`) are named in the pattern: `\b(?:ال)?نار`. After a word `\b` means nothing in Arabic.
+- **Use it only where the word can stand inside another one** (`نار` in `دينار`, `ما` in `عندما`). It costs time.
+- A pattern of `slotHints` is run on what the customer wrote, letter for letter, because it reads a value. So is a pattern with a class from one Arabic letter to another (`[ا-ي]`).
+
+Decision [0096](../decisions/0096-arabic-is-brought-into-one-spelling-once.md).
+
+**Known limit.** Of the packs shipped here, bank with generic fits (158.1 of 160 ms), with room for a few patterns. Bank with hospitality does not (196 ms), and a tenant that names both is refused as `unavailable`. It was over the limit before the Arabic rules of WP13 too (169.5 ms).
 
 ### Words that ask for the same
 

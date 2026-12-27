@@ -10,18 +10,9 @@
       "locked": true
     },
     {
-      "id": "person-ar",
-      "reason": "A person was asked for, in Arabic.",
-      "all": ["(التحدث|اتكلم|أتكلم|التكلم) (مع|إلى) (موظف|شخص|المدير|مدير)"],
-      "agent": "support",
-      "subAgent": "complaints-agent",
-      "action": "support.request_human_agent",
-      "locked": true
-    },
-    {
       "id": "person-ar-speak",
       "reason": "To speak to a person, as it is said formally, in the Gulf and in Egypt.",
-      "all": ["(?:تكلم|تحدث|تواصل|الحديث|[أا]حكي) (?:مع|[إا]لى) (?:ال)?(?:موظف|شخص|[إا]نسان|[أا]حد|حد|مدير|مس[ؤئ]ول|خدم[ةه] العملا)"],
+      "all": ["(?:تكلم|تحدث|تواصل|الحديث|احكي) (?:مع|الي) (?:ال)?(?:موظف|شخص|انسان|ا?حد|مدير|مس[ؤئ]ول|خدمه العملا)"],
       "agent": "support",
       "subAgent": "complaints-agent",
       "action": "support.request_human_agent",
@@ -30,7 +21,7 @@
     {
       "id": "person-ar-talk-to",
       "reason": "To talk to a person, as it is said in Egypt and the Gulf.",
-      "all": ["كلم (?:ال)?(?:موظف|شخص|[إا]نسان|[أا]حد|حد|مدير|مس[ؤئ]ول|خدم[ةه] العملا)"],
+      "all": ["كلم (?:ال)?(?:موظف|شخص|انسان|ا?حد|مدير|مس[ؤئ]ول|خدمه العملا)"],
       "agent": "support",
       "subAgent": "complaints-agent",
       "action": "support.request_human_agent",
@@ -39,7 +30,7 @@
     {
       "id": "person-ar-passed-on",
       "reason": "To be passed on to a person, in Arabic.",
-      "all": ["(?:حول|وصل)و?ني (?:على |[إا]لى |ب|ل)(?:ال|ل)?(?:موظف|مدير|شخص|[إا]نسان)"],
+      "all": ["(?:حول|وصل)و?ني (?:علي |الي |ب|ل)(?:ال|ل|احد ال)?(?:موظف|مدير|شخص|انسان)|حولني (?:ال)?موظف"],
       "agent": "support",
       "subAgent": "complaints-agent",
       "action": "support.request_human_agent",
@@ -48,7 +39,7 @@
     {
       "id": "person-ar-wanted",
       "reason": "A member of staff is wanted, in Arabic.",
-      "all": ["(?:^|\\s)(?:[أا]بغى|[أا]بي|[أا]ريد|عايز|عاوز|بدي|محتاج) (?:ال)?(?:موظف|شخص حقيقي|[إا]نسان)"],
+      "all": ["(?:ابغي|\\bابي|اريد|عا[يو]ز|بدي|محتاج) (?:ال)?(?:موظف|شخص حقيقي|انسان)"],
       "agent": "support",
       "subAgent": "complaints-agent",
       "action": "support.request_human_agent",
@@ -57,7 +48,7 @@
     {
       "id": "fraud-tricked-ar",
       "reason": "Somebody was tricked: a person looks at it.",
-      "all": [" نصب(?:وا)? علي|^نصب(?:وا)? علي|تنصب علي|انصب علي|حتال(?:وا)? علي|خدعوني|انخدعت"],
+      "all": ["(?:[^مت]نصب|اتنصب|حتال)(?:وا)? علي|خدعوني|انخدعت"],
       "agent": "support",
       "subAgent": "complaints-agent",
       "action": "support.request_human_agent"
@@ -65,7 +56,7 @@
     {
       "id": "fraud-met-ar",
       "reason": "Somebody tells of a fraud they met: a person looks at it.",
-      "all": ["(?:^| )[اأ]?تعرضت", "حتيال|محتال|\\sنصب|لنصب|عن نصاب|سرق|خداع|ختراق|ابتزاز|مشبوه"],
+      "all": ["\\bا?تعرضت", "حتيال|محتال|[^م]نصا?ب|سرق|خداع|ختراق|ابتزاز|مشبوه"],
       "agent": "support",
       "subAgent": "complaints-agent",
       "action": "support.request_human_agent"
@@ -73,7 +64,7 @@
     {
       "id": "account-taken-ar",
       "reason": "Somebody else is in the account: a person looks at it.",
-      "all": ["حسابي (?:مخترق|انخترق|اخترق|[ام]?تهكر|انسرق|اتسرق)|(?:اخترقوا|سرقوا|هكروا) (?:حسابي|فلوسي|[أا]موالي)|سرقوا? من حسابي"],
+      "all": ["حسابي (?:مخترق|ان?خترق|[ام]?تهكر|ا[نت]سرق)|(?:اخترقوا|سرقوا|هكروا) (?:حسابي|فلوسي|اموالي)|سرقوا? من حسابي"],
       "agent": "support",
       "subAgent": "complaints-agent",
       "action": "support.request_human_agent"
@@ -81,7 +72,8 @@
     {
       "id": "fraud-report-ar",
       "reason": "A fraud is to be reported: a person takes it.",
-      "all": ["[أا]بلغ|بلاغ|تبليغ", "حتيال|محتال|\\sنصب|لنصب|عن نصاب|سرق|خداع|ختراق|ابتزاز|مشبوه"],
+      "all": ["ابلغ|بلاغ|تبليغ", "حتيال|محتال|[^م]نصا?ب|سرق|خداع|ختراق|ابتزاز|مشبوه"],
+      "none": ["بلغ (?:ال)?نصاب|زكا"],
       "agent": "support",
       "subAgent": "complaints-agent",
       "action": "support.request_human_agent"
@@ -89,8 +81,8 @@
     {
       "id": "theft-ar",
       "reason": "Something was stolen: a person looks at it.",
-      "all": ["نسرق|تسرق|سرقوا|سرقوني|سرقت|مسروق"],
-      "none": ["(?:^| )(?:ما|لم|مو|مش|مب|لا) (?:هي )?(?:ضا[عيئ]|تضع|فقدت|انسرق|اتسرق|مسروق)"],
+      "all": ["[نت]سرق|سرق[تو]|مسروق"],
+      "none": ["\\b(?:م[اوشب]|ل[ام]) (?:هي )?(?:ضا[عيئ]|تضع|فقدت|ا[نت]سرق|مسروق)"],
       "agent": "support",
       "subAgent": "complaints-agent",
       "action": "support.request_human_agent"

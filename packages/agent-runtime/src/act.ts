@@ -274,8 +274,13 @@ export async function prepare(ctx: TurnContext, intent: Intent, floor: AutonomyL
     if (ctx.dialogue.filling?.action === action.id) ctx.dialogue = withoutFilling(ctx);
     return { part: await refuse(ctx, intent, action, 'model', ErrorCodes.FORBIDDEN, levelFor(floor, action)) };
   }
-  // A change a model proposed is a planned action, whatever the lowest level of its action is.
-  const level = levelFor(chooser?.by === 'model' && action.access === 'write' ? higher(floor, 'L3') : floor, action);
+  const pass = chooser?.by === 'model' ? chooser.pass : undefined;
+  // From the customer's yes on it is their choice. That a model came to it first is said here, with nothing of what they wrote.
+  if (chooser?.by === 'model' && pass === undefined && action.access === 'write') {
+    await ctx.audit('runtime.change.named', `action:${action.id}`, { requestId: ctx.turnId, sessionId: ctx.request.sessionId, agent: home.agent.id, ...(home.subAgent ? { subAgent: home.subAgent.id } : {}), strategy: ctx.strategy, decidedBy: intent.route.decidedBy });
+  }
+  // A change a model proposed with its pass is a planned action, whatever the lowest level of its action is. One it only named is a question, at the level the change has for the customer.
+  const level = levelFor(pass !== undefined && action.access === 'write' ? higher(floor, 'L3') : floor, action);
   if (!allowedAt(ctx, action, level)) return { part: await refuse(ctx, intent, action, 'ceiling', ErrorCodes.FORBIDDEN, level) };
   if (!(await consented(ctx, action))) return { part: await refuse(ctx, intent, action, 'consent', ErrorCodes.CONSENT_MISSING, level) };
   ctx.level = higher(ctx.level, level);

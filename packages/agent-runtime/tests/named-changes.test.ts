@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject, JsonValue, ModelRequest } from '@ameen/kernel';
-import { cueOf, forbids, mayAskForChange } from '../src/cues.js';
+import { asksWhat, cueOf, forbids, mayAskForChange } from '../src/cues.js';
 import { SECTIONS, audits, harness, pressOn, type HarnessOptions } from './harness.js';
 
 type Agents = readonly { readonly id: string; readonly subAgents: readonly { readonly id: string; readonly actions: readonly string[] }[] }[];
@@ -71,6 +71,33 @@ test('a no to a named change leaves nothing behind, and a yes from anybody else 
   assert.deepEqual([h.requests.length, h.executed.size], [0, 0]);
 });
 
+test('a change that may be made at a low level is asked about when a model names it there, as when rules place it, and runs only after the yes', async () => {
+  const sections = withAction('orders', 'changes', 'orders.pause');
+  for (const ceiling of ['L1', 'L2', 'L3'] as const) for (const say of [PLANNED, ROUTED]) {
+    const h = world('orders.pause', { sections, tenant: { autonomyCeiling: ceiling } });
+    let last = await h.tell(say);
+    assert.deepEqual([last.response.status, last.trace?.routes[0]?.action, h.requests.length], ['needs_confirmation', 'orders.pause', 0], `${ceiling} ${say}`);
+    last = await h.tell(pressOn(last.response, 'confirm'));
+    if (last.response.status === 'needs_input') last = await h.tell('ab-1001');
+    assert.deepEqual([last.response.status, h.requests.length], ['needs_confirmation', 0], `${ceiling} ${say}: shown with its value, and not yet sent`);
+    await h.tell(pressOn(last.response, 'confirm'));
+    assert.deepEqual([h.executed.get('orders.pause'), h.requests[0]?.strategyLevel === 'L3'], [1, false], `${ceiling} ${say}`);
+  }
+});
+
+test('that a model named the change is on record, with nothing the customer wrote', async () => {
+  for (const [say, strategy] of [[PLANNED, 'planned'], [ROUTED, 'routed']] as const) for (const ceiling of ['L2', 'L3'] as const) {
+    const h = world('orders.cancel', { tenant: { autonomyCeiling: ceiling } });
+    const { response } = await h.tell(say);
+    if (ceiling === 'L3') await h.tell(pressOn(response, 'confirm'));
+    const found = audits(h, 'runtime.change.named');
+    assert.deepEqual(found.map(({ subject, data }) => [subject, { ...data, requestId: typeof data?.['requestId'] }]), [['action:orders.cancel', { requestId: 'string', sessionId: 's-1', agent: 'orders', subAgent: 'changes', strategy, decidedBy: 'model' }]], `${ceiling} ${say}`);
+  }
+  const ruled = world('orders.cancel');
+  await ruled.tell('cancel my order ab-1001');
+  assert.equal(audits(ruled, 'runtime.change.named').length, 0, 'rules placed this one');
+});
+
 test('where the change may not be made here that is said, with a person who can help, and nothing is shown in its place', async () => {
   for (const ceiling of ['L1', 'L2'] as const) for (const say of [PLANNED, ROUTED]) {
     const h = world('orders.cancel', { tenant: { autonomyCeiling: ceiling } });
@@ -108,10 +135,33 @@ test('a message that only says not to do something is placed nowhere, and no mod
   }
 });
 
+test('a request that only begins like a refusal is never met with silence: it goes to a rule that placed it, or to a model', async () => {
+  // A rule placed it: the customer is asked about that, and no model is needed.
+  for (const say of ["don't forget to cancel my order", 'do not hesitate to cancel my order now', 'never mind cancel my order', 'never got my parcel cancel the order', "please don't wait cancel my order"]) {
+    const h = world('none');
+    const { response, trace } = await h.tell(say);
+    assert.deepEqual([response.status, trace?.routes[0]?.action, h.modelCalls.length, h.requests.length], ['needs_confirmation', 'orders.cancel', 0, 0], say);
+  }
+  // Nothing placed it, or what it says not to do is not what it asks for: a model may name the change.
+  for (const say of ["please don't let anyone use my parcel", 'do not leave that thing with the neighbour', 'لا توقفوا عن مساعدتي ألغوا الطلب', 'لا تنسوا الذي اشتريته', "don't let them cancel my order"]) {
+    const h = world('orders.cancel');
+    const { response } = await h.tell(say);
+    assert.ok(h.modelCalls.length > 0, say);
+    assert.deepEqual([response.status, h.executed.size], ['needs_confirmation', 0], say);
+    // Without a model it is no silence either, and nothing that was not asked for is shown.
+    const alone = harness();
+    assert.equal((await alone.tell(say)).trace?.routes.some(({ outcome }) => outcome === 'answered'), false, say);
+    assert.equal(alone.requests.length, 0, say);
+  }
+});
+
 test('what forbids, and what may ask for a change, in both languages', () => {
   for (const text of ['do not freeze it', "don't block my card", 'never call me again', 'لا توقف بطاقتي', 'لو سمحت لا تلغوا الحجز']) assert.deepEqual([forbids(text), mayAskForChange(text)], [true, false], text);
   // Something that does not work, somebody who lacks something, and a request beside the no.
   for (const text of ["I don't have access any more", "don't have my card any more", 'do not wait, cancel it', 'لا تعمل بطاقتي', 'لا أستطيع الدخول', 'ما أقدر أدخل حسابي', 'ما وصلني شيء', 'ضاعت محفظتي أمس', 'my wallet was taken yesterday', 'ابغى الغيه']) assert.equal(forbids(text), false, text);
+  for (const text of ['do not let the thief use my card', "please don't let anyone use it", "don't forget to cancel it", 'do not hesitate to block it now', 'never mind block it', 'never got my parcel cancel the order', "don't close it cancel the order", 'لا توقفوا عن مساعدتي أوقفوا البطاقة', 'لا تنسوا إلغاء الطلب', 'لا تترددوا في إيقافها', 'لا ترسلوها ألغوا الطلب']) assert.equal(forbids(text), false, text);
   for (const text of ['لا تعمل بطاقتي', 'لا أستطيع الدخول', 'ما أقدر أدخل حسابي', 'ما وصلني شيء', 'ضاعت محفظتي أمس', 'my wallet was taken yesterday', 'ابغى الغيه']) assert.equal(mayAskForChange(text), true, text);
   for (const text of ['ما هي الرسوم', 'ما رسوم التحويل', 'متى تفتحون', 'why was it cancelled', 'show my orders', 'لا أريد بطاقة', "I don't want a card"]) assert.equal(mayAskForChange(text), false, text);
+  // "ما" is "what" and "not".
+  for (const [text, asks] of [['ما أطول مدة لتمويل المنزل', true], ['ما تكلفة التوصيل', true], ['ما أقدر أدخل حسابي', false], ['ما تخلوا أحد يستخدم بطاقتي', false], ['ما تنسوا إلغاء الطلب', false]] as const) assert.equal(asksWhat(text), asks, text);
 });

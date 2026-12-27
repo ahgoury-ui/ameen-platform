@@ -100,6 +100,8 @@ export const ACTIONS: readonly ActionDef[] = [
   action('vault.erase', 'Erase everything', { access: 'write', minStrategyLevel: 'L3', idempotent: false, slots: [ME] }),
   // In no agent of the stand-in pack: a test that wants it puts it into one.
   action('orders.gift', 'Gift wrapping', { access: 'write', minStrategyLevel: 'L3', idempotent: false, slots: [ME, slot('order'), slot('wrap', { type: 'boolean' }), slot('when', { type: 'datetime', required: false })] }),
+  // The same: a change that may be asked for at a low level.
+  action('orders.pause', 'Pause an order', { access: 'write', idempotent: false, slots: [ME, slot('order')] }),
   action('help.suggest', 'Something that may help', { slots: [ME, slot('signals'), slot('offered', { required: false })] }),
 ];
 

@@ -7,6 +7,8 @@ import { test, type TestContext } from 'node:test';
 import type { JsonObject } from '@ameen/kernel';
 import type { ServerOptions } from '@ameen/server';
 import { plainRows, makePng } from '../../packages/knowledge/tests/make-pictures.js';
+import { LANGUAGES } from '../../apps/console/src/App.js';
+import { READ_REFUSALS } from '../../packages/knowledge/src/reading/refused.js';
 import { fakePictures } from '../../packages/server/tests/picture-kit.js';
 import { adminWorld } from './admin-helpers.js';
 
@@ -108,4 +110,8 @@ test('where pictures are switched on and their files are missing, they are not r
   assert.equal((await read('fees', ({ lastTry }) => lastTry !== null)).problem, 'models_missing');
   assert.equal((await world.ledger(SHOP, 'knowledge.pictures.refused')).length, 1);
   assert.equal((await refused('demo-business', '/knowledge/sources/fees/changes', { reason: 'the new fees' }))[0] >= 400, true);
+});
+
+test('why a document or a picture was not read is said by the console in both languages', () => {
+  for (const { texts } of Object.values(LANGUAGES)) assert.deepEqual(Object.keys(READ_REFUSALS).filter((reason) => !Object.hasOwn(texts, `v.${reason}`)), []);
 });

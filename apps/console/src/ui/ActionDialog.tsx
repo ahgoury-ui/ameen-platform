@@ -2,11 +2,12 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import type { Action, Column, Json, Row } from '../definition.js';
 import { aboutOf, checkPath, contextOf, mayClose, pathFor, requestOf, startsOf, stepOf, type Checked, type Context, type Mistakes, type Step, type Typed } from '../form.js';
-import { Answer, isWaiting, saveFile } from './Answer.js';
+import { Answer, isWaiting, saveFile, saveOriginal } from './Answer.js';
 import { ChangeView } from './ChangeView.js';
 import { Around, isEnded, useAround } from './context.js';
 import { FieldInput } from './FieldInput.js';
 import { Passages, isPassages } from './Passages.js';
+import { Figures } from './Pictures.js';
 import { Code, Problem, Value } from './parts.js';
 
 type Ready = Exclude<Step, { readonly at: 'fix' }>;
@@ -64,7 +65,10 @@ export function ActionForm({ action, context, columns, busy, problem, checked, o
       {action.hint !== undefined && <p className="hint">{texts[action.hint]}</p>}
       <AboutView action={action} context={context} columns={columns} checked={seen} />
       {wrong && <p className="problem" role="alert">{texts['e.fix']}</p>}
-      {(action.fields ?? []).map((field) => <FieldInput key={field.name} field={field} typed={typed[field.name] ?? ''} mistake={mistakes[field.name]} onType={(value) => setTyped((now) => ({ ...now, [field.name]: value }))} />)}
+      {(action.fields ?? []).map((field) => {
+        const common = { typed: typed[field.name] ?? '', mistake: mistakes[field.name], onType: (value: string): void => setTyped((now) => ({ ...now, [field.name]: value })) };
+        return field.kind === 'figures' ? <Figures key={field.name} name={field.name} first={context['first']} {...common} /> : <FieldInput key={field.name} field={field} {...common} />;
+      })}
       {problem !== undefined && <Problem error={problem} />}
       <div className="buttons">
         <button type="submit" className={action.grave ? 'grave' : 'main'} aria-disabled={busy}>{texts[label]}</button>
@@ -122,6 +126,7 @@ function useStages({ action, row, last }: DialogProps, say: (text: string) => vo
     say(texts['u.loading']);
     api.call(action.first?.method ?? action.method, request.path, request.input).then((answer) => {
       say('');
+      if (action.answer === 'original') saveOriginal(answer);
       setStage(action.first === undefined ? { at: 'answered', answer } : { at: 'asking', context: contextOf(row, answer, last), busy: false, problem: undefined });
     }, (problem: unknown) => failed(problem, (why) => ({ at: 'stuck', problem: why })));
     // Once, when the dialog opens.

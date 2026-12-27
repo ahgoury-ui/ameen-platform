@@ -68,7 +68,7 @@ function handlersOf(deps: ControlPlaneDeps) {
     const version = versionOf(record, input.optionalText('version'));
     const passages = version ? ((await library.parts.shelf.read(scope, params['id'] as string, version.id))?.passages ?? []) : [];
     // All of it, for whoever approves it: a source is limited in size.
-    return { items: passages.map(({ heading, text: said, place = null, certainty = null }, index) => ({ number: index + 1, heading, text: said, place, certainty })), version: version?.id ?? null, inUse: version !== null && version?.id === record.active?.id, hiddenParts: version?.hiddenParts ?? 0, unreadStyles: version?.unreadStyles ?? 0, pictures: version?.pictures ?? 0, scanned: version?.scanned ? await pictures.scannedOf(scope, record.id, version) : null };
+    return { items: passages.map(({ heading, text: said, place = null, certainty = null }, index) => ({ number: index + 1, heading, text: said, place, certainty })), source: record.id, version: version?.id ?? null, inUse: version !== null && version?.id === record.active?.id, hiddenParts: version?.hiddenParts ?? 0, unreadStyles: version?.unreadStyles ?? 0, pictures: version?.pictures ?? 0, scanned: version?.scanned ? await pictures.scannedOf(scope, record.id, version) : null };
   }
 
   async function search({ scope, input }: Call): Promise<object> {
@@ -107,7 +107,8 @@ export function knowledgeRoutes(deps: ControlPlaneDeps): readonly Route[] {
         const records = [...(await library.parts.shelf.all(scope))].sort((a, b) => (a.id < b.id ? -1 : 1));
         const held = records.flatMap(({ active, waiting }) => [active, waiting]).reduce((sum, version) => sum + (version?.characters ?? 0), 0);
         const { addresses } = library.parts;
-        return { items: records.map((record) => ({ ...viewOf(record, clock.now()), addresses })), addresses, usage: { sources: records.filter(({ state }) => state !== 'withdrawn').length, maxSources: limits.maxSources, characters: held, maxCharacters: limits.maxTenantCharacters } };
+        const pictures = library.scans !== undefined;
+        return { items: records.map((record) => ({ ...viewOf(record, clock.now()), addresses, pictures })), addresses, pictures, usage: { sources: records.filter(({ state }) => state !== 'withdrawn').length, maxSources: limits.maxSources, characters: held, maxCharacters: limits.maxTenantCharacters } };
       },
     },
     {

@@ -47,6 +47,7 @@ function readField({ kind, optional }: Field, typed: string): { readonly value?:
     case 'json':
     case 'file':
     case 'document':
+    case 'figures':
       return readJson(typed);
     default:
       return { value: kind === 'long' ? typed.trim() : typed };

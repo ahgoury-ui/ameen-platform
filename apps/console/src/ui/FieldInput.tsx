@@ -20,13 +20,15 @@ function base64Of(bytes: Uint8Array): string {
 /** A document with its name, as the form keeps it: the bytes of a PDF or an Office file, and of everything else the text. What is neither is none. */
 export async function documentOf(file: Pick<File, 'name' | 'arrayBuffer'>): Promise<string> {
   const bytes = new Uint8Array(await file.arrayBuffer());
-  if (/\.(?:pdf|docx|xlsx|pptx)$/i.test(file.name)) return bytes.length === 0 || bytes.length > MAX_BYTES ? '' : JSON.stringify({ name: file.name, data: base64Of(bytes) });
+  if (/\.(?:pdf|docx|xlsx|pptx|png|jpe?g)$/i.test(file.name)) return bytes.length === 0 || bytes.length > MAX_BYTES ? '' : JSON.stringify({ name: file.name, data: base64Of(bytes) });
   const content = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
   return content.includes('\0') ? '' : JSON.stringify({ name: file.name, content });
 }
 
 /** What is wrong with a file that is not taken, and what to do about it. `undefined`: nothing that its name or size say. */
-export function troubleWith({ name, size }: Pick<File, 'name' | 'size'>): TextKey | undefined {
+export function troubleWith({ name, size }: Pick<File, 'name' | 'size'>, pictures = false): TextKey | undefined {
+  if (pictures && /\.(?:gif|tiff?|bmp|webp|heic|svg)$/i.test(name)) return 'e.filePictureOther';
+  if (pictures && /\.(?:png|jpe?g)$/i.test(name)) return size === 0 ? 'e.fileEmpty' : size > MAX_BYTES ? 'e.fileLarge' : undefined;
   if (/\.(?:docm|dotm|xlsm|xltm|xlsb|pptm|potm|ppsm)$/i.test(name)) return 'e.fileMacros';
   if (/\.(?:doc|dot|dotx|odt|rtf|pages|wpd|xls|xlt|xltx|ods|numbers|ppt|pps|ppsx|pot|potx|odp|key)$/i.test(name)) return 'e.fileOther';
   if (/\.(?:png|jpe?g|gif|tiff?|bmp|webp|heic|svg)$/i.test(name)) return 'e.filePicture';
@@ -71,10 +73,10 @@ function Input({ field, typed, onType, onTrouble, common }: Omit<FieldInputProps
     case 'document':
       return (
         <input
-          {...common} type="file" accept={field.kind === 'file' ? 'application/json,.json' : '.pdf,.docx,.xlsx,.pptx,.txt,.md,.markdown,.html,.htm,.json,.csv'}
+          {...common} type="file" accept={field.kind === 'file' ? 'application/json,.json' : `.pdf,.docx,.xlsx,.pptx,.txt,.md,.markdown,.html,.htm,.json,.csv${field.pictures ? ',.png,.jpg,.jpeg' : ''}`}
           onChange={(event) => {
             const file = event.target.files?.[0];
-            const trouble = file && field.kind === 'document' ? troubleWith(file) : undefined;
+            const trouble = file && field.kind === 'document' ? troubleWith(file, field.pictures) : undefined;
             onTrouble(trouble);
             if (!file || trouble !== undefined || file.size > MAX_FILE) return onType('');
             void (field.kind === 'file' ? file.text() : documentOf(file)).then(onType, () => (onType(''), field.kind === 'document' && onTrouble('e.document')));

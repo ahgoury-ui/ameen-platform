@@ -92,10 +92,10 @@ function lineOf(passage: Shown): string {
 }
 
 /** What of a text was read from pictures, for whoever decides. The pictures are shown beside it by the console. */
-export function picturesOf(scanned: { readonly pages: readonly number[]; readonly notRead: readonly number[]; readonly figures: number; readonly open: number } | undefined): JsonObject {
+export function picturesOf(scanned: { readonly pages: readonly number[]; readonly notRead: readonly number[]; readonly figures: number; readonly open: number } | undefined, of: JsonObject = {}): JsonObject {
   if (!scanned) return {};
   const { pages, notRead, figures, open } = scanned;
-  return { readFromPictures: { pages: [...pages], pagesNotRead: [...notRead], figures, figuresNotCompared: open, warning: 'A figure can be missing altogether: under a stamp, at the edge of the paper, or where nothing certain was read. Compare the text with the picture.' } };
+  return { readFromPictures: { ...of, pages: [...pages], pagesNotRead: [...notRead], figures, figuresNotCompared: open, warning: 'A figure can be missing altogether: under a stamp, at the edge of the paper, or where nothing certain was read. Compare the text with the picture.' } };
 }
 
 /**
@@ -126,7 +126,7 @@ export async function sourceContent(deps: ControlPlaneDeps, scope: TenantScope, 
   return {
     current: active ? { terms: active.terms, text: goes.only, unchanged: goes.both } : null,
     // All of it, whatever its length: a person approves what they could read. Where the text is gone, that is said, and the change can no longer be carried out.
-    wanted: { terms, ...(hiddenParts > 0 ? { hiddenPartsLeftOut: hiddenParts } : {}), ...(unreadStyles > 0 ? { placesInDoubt: unreadStyles } : {}), ...(pictures > 0 ? { picturesNotRead: pictures } : {}), ...picturesOf(sides.find((one) => one?.id === version)?.scanned), ...(next ? { text: comes.only, unchanged: comes.both } : { textGone: true }) },
+    wanted: { terms, ...(hiddenParts > 0 ? { hiddenPartsLeftOut: hiddenParts } : {}), ...(unreadStyles > 0 ? { placesInDoubt: unreadStyles } : {}), ...(pictures > 0 ? { picturesNotRead: pictures } : {}), ...picturesOf(sides.find((one) => one?.id === version)?.scanned, { source, version }), ...(next ? { text: comes.only, unchanged: comes.both } : { textGone: true }) },
   };
 }
 

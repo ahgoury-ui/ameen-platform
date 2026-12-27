@@ -5,9 +5,10 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { cryptoRegistry } from '@ameen/kernel';
+import { configFromEnv, cryptoRegistry, platformScope } from '@ameen/kernel';
 import { DEVELOPMENT_KEYS } from '@ameen/packs';
-import { makeSigningKeys } from '@ameen/server';
+import { makeSigningKeys, startServer } from '@ameen/server';
+import { PACK_HOOKS } from '../../packs/hooks.js';
 import { listFiles } from '../lib/files.mjs';
 import { repoRoot } from './helpers.js';
 
@@ -28,15 +29,20 @@ before(() => {
 });
 after(() => rmSync(base, { recursive: true, force: true, maxRetries: 5 }));
 
-/** A production server of the packs of the tree, as far as its first line that says how the start went. */
-async function start(trusted: string): Promise<{ readonly started: boolean; readonly log: string }> {
+type Environment = Readonly<Record<string, string | undefined>>;
+/** What a production server of the packs of the tree is told. */
+function production(trusted: string, over: Environment = {}): Environment {
   mkdirSync(at('secrets'), { recursive: true });
   writeFileSync(at('secrets/signing-key.json'), JSON.stringify(makeSigningKeys('test').map((key) => cryptoRegistry.exportPrivateKey(key))));
   const price = { input: '1', output: '1' };
   writeFileSync(at('routes.json'), JSON.stringify({ currency: { code: 'USD', minorDigits: 2 }, providers: { own: { kind: 'openai-compatible', endpoint: 'https://models.example/v1', region: 'home-1', credentialRef: 'none' } }, routes: [{ id: 'one', provider: 'own', model: 'one', tier: 'small', price }], tasks: { classify: ['small'] }, defaults: { allowedRoutes: ['one'], budgets: { timeZone: 'UTC', daily: { cost: '1.00' } } } }));
-  const env = { APP_ENV: 'production', STORE: 'sqlite', STORE_PATH: at(`store-${trusted}.db`), HOST: '127.0.0.1', PORT: '0', TRUSTED_PROXIES: 'none', SECRETS_DIR: at('secrets'), SIGNING_KEY_REF: 'file:signing-key.json', MODEL_PROVIDER: 'own', MODEL_ROUTES: at('routes.json'), MODEL_FIRST_START: 'empty', PACKS_DIR: at('tree/packs'), PACKS_TRUSTED_KEYS: at(trusted) };
+  return { APP_ENV: 'production', STORE: 'sqlite', STORE_PATH: at(`store-${trusted}.db`), HOST: '127.0.0.1', PORT: '0', TRUSTED_PROXIES: 'none', SECRETS_DIR: at('secrets'), SIGNING_KEY_REF: 'file:signing-key.json', MODEL_PROVIDER: 'own', MODEL_ROUTES: at('routes.json'), MODEL_FIRST_START: 'empty', PACKS_DIR: at('tree/packs'), PACKS_TRUSTED_KEYS: at(trusted), READER_SOCKET: at('reader.sock'), ...over };
+}
+
+/** Such a server, as far as its first line that says how the start went. */
+async function start(trusted: string, over: Environment = {}): Promise<{ readonly started: boolean; readonly log: string }> {
   const { NODE_TEST_CONTEXT: _context, ...rest } = process.env;
-  const child = spawn(process.execPath, [join(repoRoot, 'tools/serve.mjs')], { cwd: repoRoot, env: { ...rest, ...env }, stdio: ['ignore', 'ignore', 'pipe', 'ipc'] });
+  const child = spawn(process.execPath, [join(repoRoot, 'tools/serve.mjs')], { cwd: repoRoot, env: { ...rest, ...production(trusted, over) }, stdio: ['ignore', 'ignore', 'pipe', 'ipc'] });
   const exited = new Promise((resolve) => child.once('exit', resolve));
   let log = '';
   const started = await Promise.race([exited.then(() => false), new Promise<boolean>((resolve) => child.stderr?.on('data', (part: Buffer) => {
@@ -115,6 +121,37 @@ test('production starts on packs signed for the release, and a pack changed afte
   const { started, log } = await start('public.json');
   assert.equal(started, false);
   assert.match(log, /signature_invalid/);
+});
+
+test('production needs a signature in both algorithms where the trusted keys name both', async () => {
+  cpSync(join(repoRoot, 'packs/generic/README.md'), at('tree/packs/generic/README.md'));
+  const signed = tool('sign-packs.mjs', '--root', at('tree'), '--key', at('half.json'));
+  assert.equal(signed.status, 0, signed.stderr);
+  const { started, log } = await start('public.json');
+  assert.equal(started, false, 'the classical half alone is not enough');
+  assert.match(log, /pack signature/);
+  assert.equal(signRelease(at('tree'), '--key', at('private.json'), '--key-id', idOf('public.json')).status, 0);
+  assert.equal((await start('public.json')).started, true);
+});
+
+test('production does not start without a closed place for documents, an empty name is no place, and only one word accepts the risk', async () => {
+  for (const [over, why] of [[{ READER_SOCKET: undefined }, /READER_SOCKET must name.*READ_WITHOUT_WALLS=accept/], [{ READER_SOCKET: '' }, /server\.readerSocket/], [{ READER_SOCKET: '  ' }, /server\.readerSocket/], [{ READER_SOCKET: undefined, READ_WITHOUT_WALLS: 'yes' }, /server\.readWithoutWalls/], [{ READ_WITHOUT_WALLS: 'accept' }, /both/]] as const) {
+    const { started, log } = await start('public.json', over);
+    assert.equal(started, false, JSON.stringify(over));
+    assert.match(log, why);
+  }
+});
+
+test('who accepts that documents are read beside the secrets is told so at every start, and it is on record', async () => {
+  const lines: [string, string][] = [];
+  const server = await startServer({ config: configFromEnv(production('public.json', { READER_SOCKET: undefined, READ_WITHOUT_WALLS: 'accept' })), hooks: PACK_HOOKS, environment: {}, log: (level, event) => void lines.push([level, event]) });
+  try {
+    assert.ok(lines.some(([level, event]) => level === 'warn' && event === 'reader.without_walls'), JSON.stringify(lines));
+    const { records } = await server.modules.trust.ledger.read(platformScope(), { limit: 100 });
+    assert.equal(records.filter(({ body }) => body['type'] === 'reader.without_walls').length, 1);
+  } finally {
+    await server.stop();
+  }
 });
 
 test('beside the fixtures of tests, the only private key in this repository is the one that nobody trusts', () => {

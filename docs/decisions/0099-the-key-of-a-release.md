@@ -14,6 +14,8 @@ Date: 2026-12-28. Work package: WP14, part A.
 
 **How production refuses the development key** was there before and is now held from end to end: with only the release key trusted, packs with the development signature are refused (`signature_invalid`); a file of trusted keys that names the development key is refused by itself, whatever name it is given there. An image built without `PACKS=release` therefore does not start in production.
 
+**Both halves are asked for.** In production a pack must be signed in every algorithm the trusted keys name, as far as the runtime has it. Without that rule, a pack signed with `ed25519` alone would be accepted although the operator trusts both, and the second signature would protect nobody. Where the runtime has no `ml-dsa-65`, the loader's notice goes to the log and to the ledger. An older key with one algorithm can therefore not stand beside a new one with two: its packs would lack the other signature.
+
 **A new key.** Put its public half into the file of trusted keys beside the old one, on every node, then bring the release that is signed with it, then take the old one out.
 
 **A lost key** is replaced in the same way. **A key somebody else may have** is taken out of the file of trusted keys first: the packs it signed are then refused at the next start, so have a release with the new key ready.

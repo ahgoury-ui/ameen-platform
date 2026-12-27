@@ -51,6 +51,7 @@ test('the network counts as closed only where the system itself says that there 
   const card = { ...loopback, eth0: loopback?.['lo']?.map((address) => ({ ...address, internal: false })) };
   assert.match(String(await openNetwork({ ...CLOSED, interfaces: () => card })), /network card/);
   assert.match(String(await openNetwork({ ...CLOSED, wayTo: async (family) => (family === 'udp6' ? undefined : 'ENETUNREACH') })), /has a way/);
+  for (const tcp of [undefined, 'ETIMEDOUT', 'ECONNREFUSED']) assert.match(String(await openNetwork({ ...CLOSED, wayTo: async (family) => (family === 'tcp4' ? tcp : 'EPERM') })), /to other machines/, 'datagrams and network cards are refused, and a connection is not');
   assert.match(String(await openNetwork({ ...CLOSED, wayTo: async () => 'EMFILE' })), /does not say/, 'another fault proves nothing');
   // As Node 24 says it on Linux, where the number is not negative and the name is not known.
   const failing = (errno: number) => () => { throw Object.assign(new Error('no'), { code: 'ERR_SYSTEM_ERROR', info: { errno, code: `Unknown system error ${errno}`, syscall: 'uv_interface_addresses' } }); };
@@ -61,8 +62,12 @@ test('the network counts as closed only where the system itself says that there 
 
 test('the trial asks the system itself: there is a way on loopback, and what is said of others has a name', async () => {
   assert.equal(await SURROUNDINGS.wayTo('udp4', '127.0.0.1'), undefined);
-  const code = await SURROUNDINGS.wayTo('udp4', '192.0.2.1');
-  assert.ok(code === undefined || /^E[A-Z]+$/.test(code), String(code));
+  // Somebody says no at once, or, on Windows, only after a while: either way there is a way.
+  assert.ok(['ECONNREFUSED', undefined].includes(await SURROUNDINGS.wayTo('tcp4', '127.0.0.1')));
+  for (const family of ['udp4', 'tcp4'] as const) {
+    const code = await SURROUNDINGS.wayTo(family, '192.0.2.1');
+    assert.ok(code === undefined || /^E[A-Z]+$/.test(code), String(code));
+  }
 });
 
 test('without a closed network, or without a limit on memory, it does not start, and says what is missing', async (t) => {

@@ -13,13 +13,14 @@ import {
 } from '@ameen/kernel';
 import { createKnowledge, type Knowledge, type PictureReader } from '@ameen/knowledge';
 import type { Fetcher, ModelGateway, Secrets } from '@ameen/model-gateway';
-import { DEVELOPMENT_KEYS, createOverlays, createPackLoader, createPackRegistry, parseTrustedKeys, synonymsOf, type HookModules, type LoadedPack, type Overlays, type PackRegistry } from '@ameen/packs';
+import { createOverlays, createPackLoader, createPackRegistry, parseTrustedKeys, synonymsOf, type HookModules, type LoadedPack, type Overlays, type PackRegistry } from '@ameen/packs';
 import { createPolicy, type Policy } from '@ameen/policy';
 import { MemoryStore, PostgresStore, SqliteStore, type StoreAdapter } from '@ameen/store';
 import { createLocalSigner, createTrust, type LedgerSigner, type Trust } from '@ameen/trust';
 import { createControlPlane, type ControlPlane } from '@ameen/control-plane';
 import type { ModelLifecycle } from '@ameen/evals';
 import { modelsOf } from './models.js';
+import { packTrust } from './pack-trust.js';
 import { mayCallModelOf } from './model-use.js';
 import { createHostProof, createTxtResolver, type TxtResolver } from './host-proof.js';
 import { createIdentityReads, type IdentityReads } from './identity-reads.js';
@@ -140,16 +141,21 @@ function trustOf(input: ModulesInput, store: StoreAdapter, signer: LedgerSigner,
 
 async function loadPacks({ config, hooks, log }: ModulesInput, trust: Trust, clock: Clock): Promise<readonly LoadedPack[]> {
   const { directory, trustedKeysPath } = config.packs;
-  const production = config.environment === 'production';
   const own = trustedKeysPath === undefined ? [] : parseTrustedKeys(await readFile(trustedKeysPath, 'utf8'));
-  const keys = production ? own : [...own, ...DEVELOPMENT_KEYS].filter((key, index, all) => cryptoRegistry.isAvailable(key.alg) && all.findIndex((other) => other.kid === key.kid && other.alg === key.alg) === index);
-  const packs = await createPackLoader({ trust: { keys, developmentKeys: production ? 'refuse' : 'accept' }, hooks }).loadAll(directory);
+  const packs = await createPackLoader({ trust: packTrust(config.environment, own), hooks }).loadAll(directory);
   for (const pack of packs) {
     if (pack.signature.notices.length === 0) continue;
     log('warn', 'packs.signature.notice', { pack: pack.id, notices: pack.signature.notices.length });
     await trust.ledger.appendPlatform(platformScope(), { type: 'packs.signature.notice', actor: { kind: 'system', id: 'server' }, subject: `pack:${pack.id}`, data: { version: pack.version, digest: pack.signature.digest, notices: [...pack.signature.notices] }, occurredAt: isoTimestamp(clock) });
   }
   return packs;
+}
+
+/** Whoever accepted that documents of strangers are read beside the secrets is told so at each start, and it is on record (decision 0097). */
+async function noteReading({ config, log, clock, nodeId }: ModulesInput, trust: Trust): Promise<void> {
+  if (config.environment !== 'production' || config.server.readerSocket !== undefined) return;
+  log('warn', 'reader.without_walls', { hint: 'READ_WITHOUT_WALLS=accept: documents are read beside this server, with its user and its network; READER_SOCKET names a closed place' });
+  await trust.ledger.appendPlatform(platformScope(), { type: 'reader.without_walls', actor: { kind: 'system', id: 'server' }, subject: `node:${nodeId}`, data: { accepted: 'READ_WITHOUT_WALLS' }, occurredAt: isoTimestamp(clock) });
 }
 
 /**
@@ -246,6 +252,7 @@ export async function createModules(input: ModulesInput): Promise<Modules> {
     if (config.environment === 'production' && settings.apiKeyPeppers.length === 0) log('warn', 'identity.api_key_peppers.none', { hint: 'apiKeyPeppers in the operator settings names the secrets mixed into the hashes of API keys' });
     input.onStage('packs');
     const packs = await loadPacks(input, trust, clock);
+    await noteReading(input, trust);
     // One time for the gateway, the overlays and the registry: an action whose pack names none has the same everywhere.
     const defaultTimeoutMs = config.limits.actionTimeoutMs;
     const overlays = createOverlays({ storage, ledger: trust.ledger, identity, packs, installed: async () => currentTenant().packIds, clock, crypto: cryptoRegistry, defaultTimeoutMs });

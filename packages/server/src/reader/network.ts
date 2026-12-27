@@ -3,26 +3,46 @@
  * process, so the container or the service manager does. That is not taken on trust: it is tried.
  */
 import { createSocket } from 'node:dgram';
+import { connect } from 'node:net';
 import { constants, networkInterfaces, totalmem } from 'node:os';
+
+type Family = 'udp4' | 'udp6' | 'tcp4' | 'tcp6';
 
 export interface Surroundings {
   /** The network cards that are up, as the system names them. */
   readonly interfaces: () => ReturnType<typeof networkInterfaces>;
-  /** Asks the system for a way to an address. Settles with the code of the refusal, or with `undefined` where there is a way. */
-  readonly wayTo: (family: 'udp4' | 'udp6', address: string) => Promise<string | undefined>;
+  /** Asks the system for a way to an address. Settles with the code of the refusal, or with `undefined` where there is a way or nobody refused in time. */
+  readonly wayTo: (family: Family, address: string) => Promise<string | undefined>;
   /** Bytes this process and those it starts may hold together, as the system limits them; 0 where it does not. */
   readonly memory: () => number;
 }
 
-/** Addresses kept for documentation (RFC 5737 and RFC 3849). Nobody has them, and nothing is sent to them. */
-const NOBODY = [['udp4', '192.0.2.1'], ['udp6', '2001:db8::1']] as const;
+/**
+ * Addresses kept for documentation (RFC 5737 and RFC 3849), which nobody has. Datagrams first: asking for
+ * their way sends nothing. Then connections, because a place may refuse the one and let the other pass.
+ */
+const NOBODY = [['udp4', '192.0.2.1'], ['udp6', '2001:db8::1'], ['tcp4', '192.0.2.1'], ['tcp6', '2001:db8::1']] as const;
+/** A system without a way says so at once. Where nothing is heard for so long, something was sent. */
+const TCP_WAIT_MS = 1000;
 /** What a system says where there is no way. Any other fault proves nothing. */
 const NO_WAY: ReadonlySet<unknown> = new Set(['ENETUNREACH', 'EHOSTUNREACH', 'ENETDOWN', 'EADDRNOTAVAIL', 'EAFNOSUPPORT', 'EACCES', 'EPERM']);
 /** A process that may open no socket but those of files cannot list the network cards either. */
 const MAY_NOT_LOOK: ReadonlySet<unknown> = new Set(['EAFNOSUPPORT', 'EACCES', 'EPERM'].map((name) => (constants.errno as Readonly<Record<string, number>>)[name]));
 
+function connection(address: string): Promise<string | undefined> {
+  return new Promise((resolve) => {
+    const socket = connect({ host: address, port: 9 });
+    const end = (code: string | undefined): void => {
+      socket.removeAllListeners().on('error', () => undefined).destroy();
+      resolve(code);
+    };
+    socket.setTimeout(TCP_WAIT_MS, () => end(undefined));
+    socket.once('error', (error: NodeJS.ErrnoException) => end(error.code ?? 'unknown')).once('connect', () => end(undefined));
+  });
+}
+
 /** Connecting a datagram socket looks for a way and sends nothing. */
-function wayTo(family: 'udp4' | 'udp6', address: string): Promise<string | undefined> {
+function datagram(family: 'udp4' | 'udp6', address: string): Promise<string | undefined> {
   return new Promise((resolve) => {
     const socket = createSocket(family);
     const end = (code: string | undefined): void => {
@@ -39,6 +59,8 @@ function wayTo(family: 'udp4' | 'udp6', address: string): Promise<string | undef
     socket.connect(9, address);
   });
 }
+
+const wayTo: Surroundings['wayTo'] = (family, address) => (family === 'udp4' || family === 'udp6' ? datagram(family, address) : connection(address));
 
 const memory = (): number => {
   const most = process.constrainedMemory();

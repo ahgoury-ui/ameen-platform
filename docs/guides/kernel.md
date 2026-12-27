@@ -105,7 +105,8 @@ const config = loadConfig(configFromEnv(process.env));   // in server only
 | `WIDGET_DIR` | `server.widgetDirectory` | `./apps/widget/dist` |
 | `CONSOLE_DIR` | `server.consoleDirectory` | `./apps/console/dist` |
 | `SETTINGS_PATH` | `server.settingsPath` ([operator's settings](server.md)) | none |
-| `READER_SOCKET` | `server.readerSocket` (the socket of the program that reads documents without a network, [deploy](deploy.md#the-reader-of-documents)) | none: this process starts one of its own for each document |
+| `READER_SOCKET` | `server.readerSocket` (the socket of the program that reads documents without a network, [deploy](deploy.md#the-reader-of-documents)) | none: this process starts one of its own for each document. Production must have it, or the next one |
+| `READ_WITHOUT_WALLS` | `server.readWithoutWalls` (`refuse` or `accept`: whether production may read documents without that program) | `refuse` |
 | `STORE` | `store.kind`: `memory`, `sqlite`, `postgres` | `memory` |
 | `STORE_PATH` | `store.path` (required for `sqlite`) | none |
 | `STORE_URL_REF` | `store.urlRef` (required for `postgres`) | none |

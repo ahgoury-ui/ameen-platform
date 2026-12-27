@@ -29,7 +29,7 @@ Recipes for the image and for one machine are in the guide [Deploy](deploy.md).
 | `MODEL_PROVIDER`, `MODEL_ROUTES` | a provider, and the file that has it ([model gateway guide](model-gateway.md)) |
 | `MODEL_FIRST_START` | `adopt` or `empty`, for the first start on a store ([model gateway guide](model-gateway.md#bringing-in-a-new-model)) |
 | `SETTINGS_PATH` | the operator's settings, below |
-| `READER_SOCKET` | the socket of the program that reads documents where there is no network ([deploy](deploy.md#the-reader-of-documents)) |
+| `READER_SOCKET` | the socket of the program that reads documents where there is no network ([deploy](deploy.md#the-reader-of-documents)). Production does not start without it, or `READ_WITHOUT_WALLS=accept`: documents of strangers are then read beside the server's secrets and with its network, and each start says so in the log and in the platform's ledger (`reader.without_walls`) |
 | `TRUSTED_PROXIES` | addresses or CIDR ranges of the proxies in front, or `none` if clients connect directly. Production does not start without it. With `none` behind a proxy, all clients count as one address |
 
 `ROLE`: `all` does everything; `edge` serves requests; `worker` runs jobs and serves only `/livez` and `/readyz`. At least one node must be `all` or `worker`.

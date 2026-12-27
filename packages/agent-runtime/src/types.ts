@@ -104,8 +104,12 @@ export type SlotValue = JsonPrimitive;
  * form in which it is kept, and is required in each: a change that lost it is not sent. A model's
  * choice of a change needs a pass, which has to hold until it is sent.
  */
-export type Chooser = { readonly by: 'rules' } | { readonly by: 'model'; readonly pass?: string };
+export type Chooser = { readonly by: 'rules' } | { readonly by: 'customer' } | { readonly by: 'model'; readonly pass?: string };
 export const BY_RULES: Chooser = Object.freeze({ by: 'rules' });
+/** A model only named the change, and the customer, asked whether that is what they want, said yes. From there on it is their choice, and every value of it is theirs. */
+export const BY_CUSTOMER: Chooser = Object.freeze({ by: 'customer' });
+/** A model named or chose this, and has no pass for a change: as it stands, no change can be sent. */
+export const BY_MODEL: Chooser = Object.freeze({ by: 'model' });
 
 /** A request that waits for a value of the customer. */
 export interface Filling {

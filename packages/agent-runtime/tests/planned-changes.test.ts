@@ -52,24 +52,21 @@ test('without a pass for the model that answered the reply is that of L2: no ref
   const failing: ProposalGatePort = { offers: async () => { throw new Error('away'); }, passOf: async () => { throw new Error('away'); }, holds: async () => { throw new Error('away'); } };
   /** Some model has a pass; the one that answered is on trial, or stood in for it. */
   const otherModel: ProposalGatePort = { ...gate(), passOf: async () => undefined };
-  const plain = await harness({ model: calling(['orders.list', {}]), tenant: { autonomyCeiling: 'L2' } }).tell(SAYS);
-  for (const [name, proposals, calls] of [['closed', closed, 1], ['failing', failing, 1], ['another model answered', otherModel, 2]] as const) {
-    // Offered or not, it goes for the change, and for a read only where nothing else is left.
-    const h = world(proposals, { model: (request) => calling(request.tools?.some(({ name: tool }) => tool === 'orders.cancel') ? CANCEL : ['orders.list', {}])(request) });
+  // At L2 a model names the change and no more: the customer is asked whether that is it, without any value the model gave (0095).
+  const plain = await world(undefined).tell(SAYS);
+  assert.equal(plain.response.status, 'needs_confirmation');
+  assert.doesNotMatch(plain.response.text, /ab-1001/);
+  for (const [name, proposals] of [['closed', closed], ['failing', failing], ['another model answered', otherModel]] as const) {
+    const h = world(proposals);
     const { response } = await h.tell(SAYS);
     assert.deepEqual([response.status, response.text], [plain.response.status, plain.response.text], name);
-    assert.deepEqual(h.requests.map(({ actionId }) => actionId), ['orders.list'], name);
-    assert.deepEqual([h.modelCalls.length, audits(h, 'runtime.changes.withheld').length, refusedFor(h, 'model')], [calls, 1, 0], name);
-    assert.equal(h.modelCalls.at(-1)?.tools?.some(({ name: tool }) => tool === 'orders.cancel'), false, name);
+    assert.deepEqual(h.requests, [], name);
+    assert.deepEqual([h.modelCalls.length, audits(h, 'runtime.changes.withheld').length, refusedFor(h, 'model')], [1, 1, 0], name);
   }
-  // Reads the same answer asked for are carried out, and nobody is asked again.
+  // What the same answer would only show is no answer to a change that is asked for.
   const both = world(otherModel, { model: calling(CANCEL, ['orders.list', {}]) });
   assert.equal((await both.tell(SAYS)).response.text, plain.response.text);
-  assert.deepEqual([both.modelCalls.length, both.requests.map(({ actionId }) => actionId)], [1, ['orders.list']]);
-  // One that calls what it was not offered gets nothing for it.
-  const stubborn = world(closed);
-  assert.notEqual((await stubborn.tell(SAYS)).response.status, 'refused');
-  assert.deepEqual([stubborn.requests.some(({ actionId }) => actionId === 'orders.cancel'), refusedFor(stubborn, 'model')], [false, 0]);
+  assert.deepEqual([both.modelCalls.length, both.requests], [1, []]);
 });
 
 test('a pass that is gone in the middle of a conversation takes effect at once, on every way a yes can take', async () => {
@@ -108,9 +105,10 @@ test('what a customer asked for by itself, and rules placed, needs no pass', asy
 
 test('the ceiling, consent and safe mode hold for a proposed change as for any other', async () => {
   const low = world(gate(), { tenant: { autonomyCeiling: 'L2' } });
-  await low.tell(SAYS);
-  assert.equal(low.requests.some(({ actionId }) => actionId === 'orders.cancel'), false);
-  assert.equal(low.modelCalls[0]?.tools?.some(({ name }) => name === 'orders.cancel'), false);
+  const told = await low.tell(SAYS);
+  assert.deepEqual([told.response.status, low.requests.length, refusedFor(low, 'ceiling')], ['refused', 0, 1]);
+  assert.match(told.response.text, /not available here: Cancel an order\. A member of staff can help/);
+  assert.deepEqual((low.modelCalls[0]?.tools?.find(({ name }) => name === 'orders.cancel')?.parameters as { properties?: object } | undefined)?.properties, {}, 'it may only be named');
   const silent = world(gate(), { runtime: { requiredConsent: ['service'] } });
   assert.equal((await silent.tell(SAYS)).response.status, 'refused');
   assert.deepEqual([refusedFor(silent, 'consent'), silent.requests.length], [1, 0]);

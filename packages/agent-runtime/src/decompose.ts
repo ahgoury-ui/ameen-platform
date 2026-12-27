@@ -5,7 +5,7 @@
  * stays one request. All pieces together are matched within the same length as one message.
  */
 import type { Intent } from './act.js';
-import { cueOf, negatedStretches } from './cues.js';
+import { cueOf, forbids, negatedStretches } from './cues.js';
 import type { Matcher } from './patterns.js';
 import { readWithin, routeByData, type Route } from './router.js';
 import { BY_RULES, type TurnContext } from './types.js';
@@ -40,12 +40,14 @@ export function routeOfText(ctx: TurnContext, matcher: Matcher): Route {
   const route = routeByData(ctx.view, matcher);
   // An agent without an action: such a text is not sent to the agent's first action for want of a better one. The customer is asked.
   if (route.agent && route.action === undefined && route.unsure === 'action' && cueOf(matcher.text) !== undefined) return { ...route, ask: true };
+  if (route.action === undefined && forbids(matcher.text)) return { decidedBy: 'none', confidence: 0, unsure: 'agent', ask: true };
   if (route.action?.access !== 'write') return route;
   const negated = negatedStretches(matcher.text);
   const cue = cueOf(matcher.text);
   if (negated.length > 0 || cue === 'negated') {
     const governed = triggersOf(ctx, route, matcher).some((at) => negated.some(({ from, to }) => at >= from && at < to));
-    return governed ? { decidedBy: 'none', confidence: 0, unsure: 'agent' } : { ...route, tentative: true };
+    // Nobody else is asked where it belongs either: a guess at it would be about the very thing it says not to do.
+    return governed ? { decidedBy: 'none', confidence: 0, unsure: 'agent', ...(forbids(matcher.text) ? { ask: true } : {}) } : { ...route, tentative: true };
   }
   if (cue === undefined) return route;
   // A rule of a pack places a text on purpose, whatever its form. The place stays, and the customer is asked whether that is what they want.

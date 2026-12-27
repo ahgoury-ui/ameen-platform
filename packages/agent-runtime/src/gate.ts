@@ -85,9 +85,9 @@ export function customerInPerson(ctx: TurnContext): boolean {
 /** The ceiling in force for a mode: safe mode allows what needs no model and changes nothing. */
 const ceilingIn = (ctx: TurnContext, mode: RuntimeMode): AutonomyLevel => (mode === 'safe' || ctx.mode === 'safe' ? AUTONOMY_LEVELS[0] : ctx.ceiling);
 
-/** Whether a change may be sent as far as who chose it goes: rules may, and a model only while it has its pass. Where it is not known who did, it may not. */
+/** Whether a change may be sent as far as who chose it goes: rules may, the customer may, and a model only while it has its pass. Where it is not known who did, it may not. */
 async function mayHaveChosen(ctx: TurnContext, chosenBy: Chooser | undefined, action: ActionDef): Promise<boolean> {
-  if (chosenBy?.by === 'rules') return true;
+  if (chosenBy?.by === 'rules' || chosenBy?.by === 'customer') return true;
   if (chosenBy?.pass === undefined) return false;
   return (ctx.options.proposals?.holds(ctx.scope, ctx.tenant, chosenBy.pass, action) ?? Promise.resolve(false)).catch(() => false);
 }

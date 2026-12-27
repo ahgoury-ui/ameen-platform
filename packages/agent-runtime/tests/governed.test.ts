@@ -144,7 +144,7 @@ test('every model call carries the verified whole name as one personal value and
 test('what a model chooses: only reads that were offered, its arguments as they are, and never the customer\'s identity', async () => {
   const plan = (request: ModelRequest) => (request.task === 'plan' ? { toolCalls: [
     { id: 'c1', name: 'orders.search', arguments: { text: 'red  shoes ', customerId: 'cust-8', extra: 7 } },
-    { id: 'c2', name: 'orders.cancel', arguments: { order: 'ab-1001' } },
+    { id: 'c2', name: 'vault.erase', arguments: {} },
     { id: 'c3', name: 'info.hours', arguments: {} },
   ] } : {});
   const h = harness({ model: plan });
@@ -152,8 +152,11 @@ test('what a model chooses: only reads that were offered, its arguments as they 
   assert.equal(done.trace?.strategy, 'planned');
   assert.deepEqual(h.requests.map(({ actionId, args, strategyLevel }) => [actionId, args, strategyLevel]), [['orders.search', { text: 'red  shoes ', extra: 7 }, 'L2']]);
   assert.equal(audits(h, 'runtime.plan.rejected').length, 2);
-  // The tools that were offered: the agent's reads, no write.
-  assert.deepEqual(h.modelCalls[0]?.tools?.map(({ name }) => name).sort(), ['orders.list', 'orders.search', 'orders.status']);
+  // The tools that were offered: the agent's reads, and the names of its changes, which have no place for a value (0095).
+  const properties = (parameters: unknown): string[] => Object.keys((parameters as { properties: object }).properties);
+  const offered = h.modelCalls[0]?.tools?.map(({ name, parameters }) => [name, properties(parameters)] as const) ?? [];
+  assert.deepEqual(offered.filter(([name]) => !['orders.cancel', 'orders.note'].includes(name)).map(([name]) => name).sort(), ['orders.list', 'orders.search', 'orders.status']);
+  assert.deepEqual(offered.filter(([name]) => ['orders.cancel', 'orders.note'].includes(name)), [['orders.cancel', []], ['orders.note', []]]);
   // A model that classifies cannot reach a write either.
   const sneaky = harness({ model: classifyAs('orders.cancel'), tenant: { autonomyCeiling: 'L1' } });
   await sneaky.tell('something about my parcel');

@@ -155,6 +155,8 @@ test('cue lists of both languages: yes, no, cancel, and what is no request', () 
     ['nobody came yesterday', 'past'], ['it was lovely', 'past'], ['كان الموظف لطيفا', 'past'], ['show me the list', 'view'], ['اعرض القائمة', 'view'],
     ['send it now', undefined], ['cancel order ab-1001', undefined], ['أرسل الطلب الآن', undefined],
   ];
+  // Not to find something is what happened, and no word about what is to be left alone.
+  for (const text of ['لا أجد مفتاحي', 'ما لقيت طلبي', 'لا يتنفس']) assert.equal(cueOf(text), undefined, text);
   for (const [text, cue] of cues) assert.equal(cueOf(text), cue, text);
 });
 

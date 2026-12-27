@@ -84,7 +84,7 @@ test('a model that passed: beside the one in service, on trial, and taken back b
 
   for (let i = 0; i < 20; i += 1) await world.customer();
   const beside = await world.entry(id);
-  assert.deepEqual([beside.stage, beside.samples?.shadow.calls, beside.samples?.shadow.agreed, beside.wanting], ['shadow', 20, 20, []]);
+  assert.deepEqual([beside.stage, beside.samples?.shadow.calls, beside.samples?.shadow.agreed, beside.wanting], ['shadow', 40, 40, []], 'each customer is two calls: which agent, and which of its actions');
   const { items } = await world.ok(SHOP, 'demo-auditor', '/usage?limit=100');
   assert.deepEqual([...new Set(items.map((one: any) => one.route ?? one.routeId))], ['now'], 'the tenant pays for the model that served');
   await world.advance(id, 'canary');

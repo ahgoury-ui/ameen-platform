@@ -5,7 +5,7 @@
  */
 import { autonomyAllows, isPlatformError, withTenant, type ActionDef, type JsonObject, type JsonSchema, type JsonValue, type ModelRequest, type ModelToolCall, type ModelToolDef } from '@ameen/kernel';
 import { permit } from './gate.js';
-import { CLASSIFY_TASK, RULES } from './instructions.js';
+import { CLASSIFY_CHANGES_TASK, CLASSIFY_TASK, RULES } from './instructions.js';
 import { isRecord, localized } from './text.js';
 import type { TurnContext } from './types.js';
 
@@ -68,13 +68,13 @@ export function toolOf(ctx: TurnContext, action: ActionDef): ModelToolDef {
   };
 }
 
-/** Asks a model which of some named things a text is about. Only one of the names, or nothing, can come back. */
-export async function classify(ctx: TurnContext, text: string, candidates: readonly { readonly id: string; readonly description: string }[]): Promise<string | undefined> {
+/** Asks a model which of some named things a text is about. Only one of the names can come back, or `none` when it says that none fits; nothing when it gave no answer that can be used. */
+export async function classify(ctx: TurnContext, text: string, candidates: readonly { readonly id: string; readonly description: string; readonly changes?: boolean }[]): Promise<string | undefined> {
   if (candidates.length === 0) return undefined;
   const ids = candidates.map(({ id }) => id);
-  const task = [CLASSIFY_TASK, ...candidates.map(({ id, description }) => `- ${id}: ${description}`)].join('\n');
+  const task = [candidates.some(({ changes }) => changes) ? CLASSIFY_CHANGES_TASK : CLASSIFY_TASK, ...candidates.map(({ id, description, changes }) => `- ${id}: ${description}${changes ? ' (changes something)' : ''}`)].join('\n');
   const schema = { type: 'object', properties: { choice: { type: 'string', enum: ['none', ...ids] } }, required: ['choice'], additionalProperties: false } as unknown as JsonSchema;
   const answer = await callModel(ctx, { task: 'classify', messages: [{ role: 'user', content: text }], output: { name: 'choice', schema } }, task);
   const choice = isRecord(answer?.structured) ? answer.structured['choice'] : undefined;
-  return typeof choice === 'string' && ids.includes(choice) ? choice : undefined;
+  return typeof choice === 'string' && (choice === 'none' || ids.includes(choice)) ? choice : undefined;
 }

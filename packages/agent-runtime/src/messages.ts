@@ -44,6 +44,7 @@ const TEXTS = {
   notAllowed: { en: 'This is not available here: {title}.', ar: 'هذا غير متاح هنا: {title}.' },
   needTime: { en: 'Please give the full date with its year and the time of day, as year-month-day hour:minute.', ar: 'يرجى ذكر التاريخ كاملاً مع السنة والوقت بصيغة: السنة-الشهر-اليوم الساعة:الدقيقة.' },
   needDate: { en: 'Please give the full date with its year, as year-month-day.', ar: 'يرجى ذكر التاريخ كاملاً مع السنة بصيغة: السنة-الشهر-اليوم.' },
+  staffCan: { en: 'A member of staff can help you with it.', ar: 'يمكن لأحد الموظفين مساعدتك في ذلك.' },
   staleConfirmation: { en: 'That confirmation is no longer open. Nothing was changed.', ar: 'هذا التأكيد لم يعد قائماً. لم يتغير شيء.' },
   earlier: { en: 'About your earlier message:', ar: 'بخصوص رسالتك السابقة:' },
   early: { en: 'Your answer arrived before the question was shown. Nothing was changed.', ar: 'وصل ردك قبل عرض السؤال. لم يتغير شيء.' },

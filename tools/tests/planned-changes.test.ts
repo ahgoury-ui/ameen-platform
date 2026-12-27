@@ -62,10 +62,12 @@ test('a promoted model proposes a change to a real pack; the customer is asked, 
   assert.deepEqual((await world.outcomes(SHOP, 'orders.cancel_order')).filter((one) => one === 'executed'), ['executed']);
 });
 
-test('a model that was taken over without an examination is not asked about changes, and that is on record', async (t) => {
+test('a model that was taken over without an examination may only name a change, and that is on record', async (t) => {
   const world = await deployment(t, 'adopted');
   const answer = await world.ask();
-  assert.notEqual(answer.status, 'needs_confirmation', JSON.stringify(answer));
+  // It gave the number of the order as well. That is not taken from it: the customer is asked only whether the change is wanted.
+  assert.equal(answer.status, 'needs_confirmation', JSON.stringify(answer));
+  assert.deepEqual(answer.ui[0].props.arguments, {});
   assert.deepEqual(await world.outcomes(SHOP, 'orders.cancel_order'), []);
   assert.equal((await world.ledger(SHOP, 'runtime.changes.withheld')).length, 1);
 });

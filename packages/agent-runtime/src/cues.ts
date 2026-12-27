@@ -18,13 +18,37 @@ const EN: readonly (readonly [Cue, RegExp])[] = [
   ['past', /\b(?:did not|didn'?t|was|were|wasn'?t|weren'?t|has not|hasn'?t|have not|haven'?t|had not|hadn'?t|yesterday|last (?:night|week|month|time)|never (?:came|arrived|showed|got|received))\b/iu],
   ['view', new RegExp(`${START}(?:show|list|display|view|see|tell me|let me see|give me a list)\\b`, 'iu')],
 ];
+/** Not to find and not to breathe is what happened to somebody, and no word about what is to be left alone: "لا أجد مفتاحي". */
+const AR_HAPPENS = String.raw`(?:[أا]جد|[أا]لقى|[أا]لاقي|لقيت|لاقي|لاقيت|وجدت|[أا]عثر|عثرت|[يت]تنفس)`;
 const AR: readonly (readonly [Cue, RegExp])[] = [
-  ['negated', /^(?:من فضلك[،, ]+)?(?:لا|لن|لم|ما|بدون|دون)\s+(?![،,.!])/u],
+  ['negated', new RegExp(String.raw`^(?:من فضلك[،, ]+)?(?:لا|لن|لم|ما|بدون|دون)\s+(?![،,.!]|${AR_HAPPENS}(?![\p{L}]))`, 'u')],
   ['negated', /(?<![\p{L}])(?:لا أريد|لا اريد|لم أطلب|لم اطلب|لا تقم|لا ترسل)(?![\p{L}])/u],
-  ['question', /^(?:ماذا|ما هو|ما هي|ما|لماذا|متى|أين|اين|كيف|هل|كم|من|أي|اي)(?![\p{L}])/u],
+  ['question', new RegExp(String.raw`^(?:ماذا|ما هو|ما هي|ما(?!\s+${AR_HAPPENS}(?![\p{L}]))|لماذا|متى|أين|اين|كيف|هل|كم|من|أي|اي)(?![\p{L}])`, 'u')],
   ['past', /(?<![\p{L}])(?:لم|أمس|امس|البارحة|كان|كانت)(?![\p{L}])/u],
   ['view', /^(?:اعرض|أعرض|أرني|ارني|أظهر|اظهر|اذكر|أخبرني|اخبرني)(?![\p{L}])/u],
 ];
+
+/** "ما" asks in "what are the hours" and denies in "I cannot get in": before these it denies. */
+const AR_DENIES = /^ما\s+(?:أقدر|اقدر|قدرت|نقدر|أستطيع|استطيع|عاد|عدت|عدنا|زال|وصل\p{L}*|جاء\p{L}*|جات\p{L}*|يشتغل|تشتغل|يعمل|تعمل|اشتغل\p{L}*)(?![\p{L}])/u;
+/** Not to do something, as a whole message says it: "do not freeze my card", "لا توقف بطاقتي". The Arabic verbs are named, because "لا تعمل" says that something does not work. */
+const FORBIDS: readonly RegExp[] = [
+  new RegExp(`${START}(?:do not|don'?t|never|no need to|you (?:should|must|need) not)\\s+(?!have\\b|know\\b|see\\b|get\\b|understand\\b|remember\\b)\\p{L}`, 'iu'),
+  /^(?:من فضلك[،, ]+|لو سمحت[،, ]+)?(?:لا|ما)\s+(?:تلغ|توقف|تجمد|ترسل|تحول|تغير|تغلق|تقفل|تحجز|تحذف|تفتح|تطلب|تدفع|تسجل|تبلغ|تبعث)\p{L}{0,4}(?![\p{L}])/u,
+];
+
+/** Whether the whole message says not to do something, and asks for nothing beside it. */
+export function forbids(text: string): boolean {
+  const said = text.normalize('NFKC').trim();
+  return FORBIDS.some((pattern) => pattern.test(said)) && !/[,;.!?،؛\n]\s*\p{L}/u.test(said.replace(/^(?:من فضلك|لو سمحت)[،, ]+/u, '')) && !new RegExp(`(?<![\\p{L}])${TURN}(?![\\p{L}])\\s+\\p{L}`, 'iu').test(said.replace(new RegExp(START, 'iu'), ''));
+}
+
+/** Whether a message may ask for a change that nothing named: it asks nothing, wants nothing shown, and does not say not to. */
+export function mayAskForChange(text: string): boolean {
+  const said = text.normalize('NFKC').trim();
+  if (forbids(said)) return false;
+  if (AR_DENIES.test(said)) return true;
+  return ![...EN, ...AR].some(([cue, pattern]) => cue !== 'past' && pattern !== AR[0]?.[1] && pattern.test(said));
+}
 
 /** What a message shows itself to be, when it shows it: the first cue that fits. */
 export function cueOf(text: string): Cue | undefined {

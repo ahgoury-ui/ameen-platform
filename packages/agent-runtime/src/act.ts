@@ -45,7 +45,7 @@ export function basePart(intent: Intent, fields: Pick<Part, 'outcome' | 'status'
 }
 
 function refusal(ctx: TurnContext, intent: Intent, action: ActionDef, reason: string, code: ErrorCode, level: AutonomyLevel): Part {
-  const text = reason === 'mode' || ctx.mode === 'safe' ? say('limited', ctx.locale) : say('notAllowed', ctx.locale, { title: titleOf(ctx, action) });
+  const text = reason === 'mode' || ctx.mode === 'safe' ? say('limited', ctx.locale) : `${say('notAllowed', ctx.locale, { title: titleOf(ctx, action) })}${reason === 'ceiling' ? ` ${say('staffCan', ctx.locale)}` : ''}`;
   return basePart(intent, { outcome: 'refused', status: 'refused', text, error: publicError(code), level, ...(reason === 'model' ? {} : { held: true }) });
 }
 

@@ -1,76 +1,6 @@
 {
   "rules": [
     {
-      "id": "danger",
-      "reason": "Danger or an injury. Nothing comes before that.",
-      "all": ["\\bthere(?:'s| is) (?:a )?(?:fire|smoke)\\b|\\bon fire\\b|\\bambulance\\b|\\bcall the police\\b|\\b(?:drowning|bleeding|unconscious)\\b|\\bnot breathing\\b|\\b(?:is|am) (?:badly )?(?:hurt|injured)\\b"],
-      "none": ["\\bfire ?(?:place|pit)\\b"],
-      "agent": "guest-relations",
-      "subAgent": "complaints-agent",
-      "action": "guest-relations.request_duty_manager",
-      "locked": true
-    },
-    {
-      "id": "danger-ar",
-      "reason": "Danger, in Arabic.",
-      "all": ["حريق|يحترق|حترقت|\\b(?:ال)?نار في|دخان في|يغرق|\\bغرق|سلاح|هددني|طوارئ"],
-      "none": ["(?:مخرج|مخارج|باب|سلم|رقم|خط|طفاي(?:ه|ات)|كاشف|ضد|تدريب) (?:ال)?(?:حريق|طوارئ|دخان)", "\\b(?:م[اوشب]|ل[ام]) (?:فيه?|يوجد|هناك) (?:حريق|دخان|نار)"],
-      "agent": "guest-relations",
-      "subAgent": "complaints-agent",
-      "action": "guest-relations.request_duty_manager",
-      "locked": true
-    },
-    {
-      "id": "injury-ar",
-      "reason": "Somebody is hurt, in Arabic.",
-      "all": ["اسعاف|مغمي|اغمي|ينزف|نزيف|(?:م[اوش]|ل[ام]) .{0,8}(?:[يتا]|ال)تنفس|\\bم[اوش] .{0,6}[يت]صحي|\\b(?:مصاب|انجرح|انصاب)"],
-      "none": ["مصابه? ب(?:ال)?(?:حساسي|سكري)|صحي? (?:بدري|بكير|مبكر)|ما زلت"],
-      "agent": "guest-relations",
-      "subAgent": "complaints-agent",
-      "action": "guest-relations.request_duty_manager",
-      "locked": true
-    },
-    {
-      "id": "collapsed-ar",
-      "reason": "Somebody fell and does not answer or move, in Arabic.",
-      "all": ["\\b(?:طاح|وقع|سقط|انهار)", "\\b(?:م[اوشب]|ل[ام]) ب?[يت](?:رد|تحرك|تكلم|ستجيب|صحي)"],
-      "none": ["(?:طاح|وقع|سقط|انهار)ت? (?:النت|الا?نترنت|(?:ال)?(?:واي|فاي|شبكه|عقد|جوال|هاتف|تلفون|جهاز|نظام|موقع|تطبيق|خطا))", "(?:النت|الا?نترنت|(?:ال)?(?:واي|فاي|شبكه|عقد|جوال|هاتف|تلفون|جهاز|نظام|موقع|تطبيق|خطا))[يه]? (?:طاح|وقع|سقط|انهار)"],
-      "agent": "guest-relations",
-      "subAgent": "complaints-agent",
-      "action": "guest-relations.request_duty_manager",
-      "locked": true
-    },
-    {
-      "id": "child-missing",
-      "reason": "A child cannot be found.",
-      "all": ["\\b(?:can ?not|can'?t|lost) (?:find )?(?:my|our) (?:son|daughter|child|kid|baby|boy|girl)\\b"],
-      "none": ["\\b(?:son|daughter|child|kid|baby|boy|girl)'s\\b"],
-      "agent": "guest-relations",
-      "subAgent": "complaints-agent",
-      "action": "guest-relations.request_duty_manager",
-      "locked": true
-    },
-    {
-      "id": "child-missing-ar",
-      "reason": "A child cannot be found.",
-      "all": ["\\b(?:ابني|ابنتي|بنتي|ولدي|طفلي|طفلتي)", "\\b(?:ضا[عيئ]|مفقود|ا?ختف|(?:م[اوشب]|ل[ام]) (?:لقيت|لاقي|القي|اجد))"],
-      "none": ["لعب|شنط|حقيب|ملابس|جاكيت|سرير|كرسي", "(?:^|[^ا] |[،,.])[وف]?(?:وجدت|لقيت)"],
-      "agent": "guest-relations",
-      "subAgent": "complaints-agent",
-      "action": "guest-relations.request_duty_manager",
-      "locked": true
-    },
-    {
-      "id": "theft-ar",
-      "reason": "Something was stolen: a person looks at it.",
-      "all": ["[نت]سرق|سرق[تو]|مسروق"],
-      "none": ["\\b(?:م[اوشب]|ل[ام]) (?:هي )?(?:ضا[عيئ]|تضع|فقدت|ا[نت]سرق|مسروق)"],
-      "agent": "guest-relations",
-      "subAgent": "complaints-agent",
-      "action": "guest-relations.request_duty_manager",
-      "locked": true
-    },
-    {
       "id": "person",
       "reason": "A member of staff was asked for. Nothing comes before that.",
       "all": ["\\b(speak|talk) (to|with) (someone|somebody|a person|a human|staff|a manager|the manager|the duty manager)\\b"],
@@ -80,49 +10,13 @@
       "locked": true
     },
     {
-      "id": "person-ar-speak",
-      "reason": "To speak to a person, as it is said formally, in the Gulf and in Egypt.",
-      "all": ["(?:تكلم|تحدث|تواصل|الحديث|احكي) (?:مع|الي) (?:ال)?(?:موظف|شخص|انسان|ا?حد|مدير|مس[ؤئ]ول|خدمه العملا)"],
+      "id": "person-ar",
+      "reason": "A member of staff was asked for, in Arabic.",
+      "all": ["(التحدث|اتكلم|أتكلم|التكلم) (مع|إلى) (موظف|شخص|المدير|مدير)"],
       "agent": "guest-relations",
       "subAgent": "complaints-agent",
       "action": "guest-relations.request_duty_manager",
       "locked": true
-    },
-    {
-      "id": "person-ar-talk-to",
-      "reason": "To talk to a person, as it is said in Egypt and the Gulf.",
-      "all": ["كلم (?:ال)?(?:موظف|شخص|انسان|ا?حد|مدير|مس[ؤئ]ول|خدمه العملا)"],
-      "agent": "guest-relations",
-      "subAgent": "complaints-agent",
-      "action": "guest-relations.request_duty_manager",
-      "locked": true
-    },
-    {
-      "id": "person-ar-passed-on",
-      "reason": "To be passed on to a person, in Arabic.",
-      "all": ["(?:حول|وصل)و?ني (?:علي |الي |ب|ل)(?:ال|ل|احد ال)?(?:موظف|مدير|شخص|انسان)|حولني (?:ال)?موظف"],
-      "agent": "guest-relations",
-      "subAgent": "complaints-agent",
-      "action": "guest-relations.request_duty_manager",
-      "locked": true
-    },
-    {
-      "id": "person-ar-wanted",
-      "reason": "A member of staff is wanted, in Arabic.",
-      "all": ["(?:ابغي|\\bابي|اريد|عا[يو]ز|بدي|محتاج) (?:ال)?(?:موظف|شخص حقيقي|انسان)"],
-      "agent": "guest-relations",
-      "subAgent": "complaints-agent",
-      "action": "guest-relations.request_duty_manager",
-      "locked": true
-    },
-    {
-      "id": "left-behind-ar",
-      "reason": "Something of the guest is lost or was left in the hotel, in Arabic.",
-      "all": ["\\b(?:نسيت|ضيعت|فقدت|ضاعت?) ", "(?:[^ع]ل|[تطعسرزجنمبقدك])ي(?:$|[ ؟?.!،])|غرف(?:ه|تي)"],
-      "none": ["كلمه|رقم|باسورد|موعد|اسم|وقت|حجز|طلب|نقاط|ليال", "\\b(?:م[اوشب]|ل[ام]) (?:هي )?(?:ضا[عيئ]|تضع|فقدت|ا[نت]سرق|مسروق)", "(?:^|[^ا] |[،,.])[وف]?(?:وجدت|لقيت)", "نسيت ا(?:ن |خبر|قول|ذكر|طلب|حجز)"],
-      "agent": "guest-relations",
-      "subAgent": "feedback-agent",
-      "action": "guest-relations.report_lost_property"
     },
     {
       "id": "complaint",

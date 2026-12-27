@@ -132,8 +132,8 @@
       "binding": { "target": { "kind": "pack", "ref": "zakat-estimate" } },
       "ui": { "component": "zakat_summary", "version": 1 },
       "slotHints": {
-        "goldGrams": { "patterns": [{ "pattern": "\\b(\\d{1,6}) ?g(?:rams?|m)? (?:of gold|gold)\\b" }] },
-        "silverGrams": { "patterns": [{ "pattern": "\\b(\\d{1,6}) ?g(?:rams?|m)? (?:of silver|silver)\\b" }] }
+        "goldGrams": { "patterns": [{ "pattern": "\\b(\\d{1,6}) ?(?:g|grams?|gm) (?:of )?gold\\b" }] },
+        "silverGrams": { "patterns": [{ "pattern": "\\b(\\d{1,6}) ?(?:g|grams?|gm) (?:of )?silver\\b" }] }
       }
     },
     {

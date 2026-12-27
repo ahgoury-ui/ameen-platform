@@ -2,10 +2,8 @@
  * Runs the patterns of packs and tenants on what a customer wrote, in the way their time budget
  * was counted (decision 0033 of the packs): the text cut to 2,000 characters, the flags `iu`, one
  * `exec` for each different pattern and text, compiled patterns kept, and other work let in
- * between groups of patterns. A pattern with Arabic letters runs on the text in one spelling
- * (decision 0096); one that reads a value always runs on what the customer wrote.
+ * between groups of patterns.
  */
-import { arabicPattern, matchableArabic, type MatchableText } from '@ameen/kernel';
 import { cut } from './text.js';
 
 /** The same number as `PATTERN_TEXT_CHARS` of the packs module; a test holds the two together. */
@@ -47,38 +45,21 @@ export const giveWayNow: GiveWay = () => new Promise((resolve) => setImmediate(r
  * throws, so no path can run patterns without giving way.
  */
 export interface Matcher {
-  /** The text as it was written: cut. */
+  /** The text as it is matched: cut. */
   readonly text: string;
-  /** What was found. `index` is a place in `text`; the groups are the customer's own words for a pattern that reads values, and for every other one may be in the prepared spelling. */
   exec(pattern: string): RegExpExecArray | null;
   test(pattern: string): boolean;
 }
 
-/** Runs a pattern on the prepared text, and says where in the written one the first word it found begins: a character that only parts words is not part of it. */
-function inOneSpelling(pattern: string, { text, at }: MatchableText): RegExpExecArray | null {
-  const match = compile(pattern)?.exec(cut(text, PATTERN_TEXT_CHARS)) ?? null;
-  if (!match) return null;
-  const before = /^[^\p{L}\p{N}]*(?=[\p{L}\p{N}])/u.exec(match[0])?.[0].length ?? 0;
-  match.index = at[match.index + before] ?? 0;
-  return match;
-}
-
-const NONE: ReadonlySet<string> = new Set();
-
-/** Runs the patterns on the text and gives the matcher that holds what they found. `values`: those of them that read a value. */
-export async function prepareMatcher(text: string, patterns: Iterable<string>, giveWay: GiveWay = giveWayNow, values: ReadonlySet<string> = NONE): Promise<Matcher> {
+/** Runs the patterns on the text and gives the matcher that holds what they found. */
+export async function prepareMatcher(text: string, patterns: Iterable<string>, giveWay: GiveWay = giveWayNow): Promise<Matcher> {
   const subject = cut(text, PATTERN_TEXT_CHARS);
-  const arabic = matchableArabic(subject);
-  const run = (pattern: string): RegExpExecArray | null => {
-    const prepared = arabic && !values.has(pattern) ? arabicPattern(pattern) : undefined;
-    return arabic && prepared !== undefined ? inOneSpelling(prepared, arabic) : (compile(pattern)?.exec(subject) ?? null);
-  };
   const found = new Map<string, RegExpExecArray | null>();
   let ran = 0;
   for (const pattern of patterns) {
     if (found.has(pattern)) continue;
     counters.executed += 1;
-    found.set(pattern, run(pattern));
+    found.set(pattern, compile(pattern)?.exec(subject) ?? null);
     ran += 1;
     if (ran % GROUP === 0) await giveWay();
   }
@@ -100,8 +81,8 @@ export interface MessageTexts {
   part(text: string): Promise<Matcher | undefined>;
 }
 
-export async function openTexts(text: string, patterns: readonly string[], giveWay: GiveWay = giveWayNow, values: ReadonlySet<string> = NONE): Promise<MessageTexts> {
-  const whole = await prepareMatcher(text, patterns, giveWay, values);
+export async function openTexts(text: string, patterns: readonly string[], giveWay: GiveWay = giveWayNow): Promise<MessageTexts> {
+  const whole = await prepareMatcher(text, patterns, giveWay);
   let left = PATTERN_TEXT_CHARS - whole.text.length;
   const parts = new Map<string, Matcher>();
   return {
@@ -111,7 +92,7 @@ export async function openTexts(text: string, patterns: readonly string[], giveW
       if (known) return known;
       if (piece.length > left) return undefined;
       left -= piece.length;
-      const made = await prepareMatcher(piece, patterns, giveWay, values);
+      const made = await prepareMatcher(piece, patterns, giveWay);
       parts.set(piece, made);
       return made;
     },

@@ -3,116 +3,11 @@
     {
       "id": "person",
       "reason": "A person was asked for. Nothing comes before that.",
-      "all": ["\\b(speak|talk) (to|with) (someone|somebody|a person|a human|an agent|staff|a manager|the manager)\\b"],
+      "all": ["\\b(speak|talk) (to|with) (someone|somebody|a person|a human|an agent|staff|a manager|the manager)\\b|(التحدث|اتكلم|أتكلم) (مع|إلى) (موظف|شخص|المدير|مدير)"],
       "agent": "servicing",
       "subAgent": "complaints-agent",
       "action": "servicing.request_person",
       "locked": true
-    },
-    {
-      "id": "person-ar-speak",
-      "reason": "To speak to a person, as it is said formally, in the Gulf and in Egypt.",
-      "all": ["(?:تكلم|تحدث|تواصل|الحديث|احكي) (?:مع|الي) (?:ال)?(?:موظف|شخص|انسان|ا?حد|مدير|مس[ؤئ]ول|خدمه العملا)"],
-      "agent": "servicing",
-      "subAgent": "complaints-agent",
-      "action": "servicing.request_person",
-      "locked": true
-    },
-    {
-      "id": "person-ar-talk-to",
-      "reason": "To talk to a person, as it is said in Egypt and the Gulf.",
-      "all": ["كلم (?:ال)?(?:موظف|شخص|انسان|ا?حد|مدير|مس[ؤئ]ول|خدمه العملا)"],
-      "agent": "servicing",
-      "subAgent": "complaints-agent",
-      "action": "servicing.request_person",
-      "locked": true
-    },
-    {
-      "id": "person-ar-passed-on",
-      "reason": "To be passed on to a person, in Arabic.",
-      "all": ["(?:حول|وصل)و?ني (?:علي |الي |ب|ل)(?:ال|ل|احد ال)?(?:موظف|مدير|شخص|انسان)|حولني (?:ال)?موظف"],
-      "agent": "servicing",
-      "subAgent": "complaints-agent",
-      "action": "servicing.request_person",
-      "locked": true
-    },
-    {
-      "id": "person-ar-wanted",
-      "reason": "A member of staff is wanted, in Arabic.",
-      "all": ["(?:ابغي|\\bابي|اريد|عا[يو]ز|بدي|محتاج) (?:ال)?(?:موظف|شخص حقيقي|انسان)"],
-      "agent": "servicing",
-      "subAgent": "complaints-agent",
-      "action": "servicing.request_person",
-      "locked": true
-    },
-    {
-      "id": "card-lost-ar",
-      "reason": "A card is gone or was stolen. That does not wait for a model.",
-      "all": ["بطاق[هتا]|كار[تد]|\\b[لب]?كرتي|فيز[ات]", "\\b(?:ال)?ضا[عيئ]|ضيع|فقدت|مفقود|[نت]سرق|سرق[تو]|مسروق|نشل"],
-      "none": ["بطاق(?:ه|تي) (?:ال)?(?:هوي|اقام|شخصي)", "\\b(?:م[اوشب]|ل[ام]) (?:هي )?(?:ضا[عيئ]|تضع|فقدت|ا[نت]سرق|مسروق)", "(?:^|[^ا] |[،,.])[وف]?(?:وجدت|لقيت)|رجعت ?لي(?: |$)", "(?:يحدث|يصير|يحصل) (?:اذا|لو|لما) (?:ضا[عيئ]|فقدت|ا?[نت]?سرق)", "(?:ضاعت?|ضيعت|فقدت) (?:ال)?(?:رقم|كلم)", "ضاعف"],
-      "agent": "cards",
-      "subAgent": "card-security-agent",
-      "action": "cards.report_lost"
-    },
-    {
-      "id": "card-not-found-ar",
-      "reason": "A card cannot be found.",
-      "all": ["بطاق[هتا]|كار[تد]|\\b[لب]?كرتي|فيز[ات]", "\\b(?:م[اوشب]|ل[ام]) (?:لقيت|لاقي|القي|اجد)|(?:طاح|راح|وقع)ت? مني"],
-      "none": ["بطاق(?:ه|تي) (?:ال)?(?:هوي|اقام|شخصي)", "(?:يحدث|يصير|يحصل) (?:اذا|لو|لما) (?:ضا[عيئ]|فقدت|ا?[نت]?سرق)", "(?:ضاعت?|ضيعت|فقدت) (?:ال)?(?:رقم|كلم)"],
-      "agent": "cards",
-      "subAgent": "card-security-agent",
-      "action": "cards.report_lost"
-    },
-    {
-      "id": "lost-identity-card-ar",
-      "reason": "A lost identity card is not a lost payment card, in Arabic either.",
-      "all": ["هويتي|قامتي|جوازي|رخصتي|هويه", "\\b(?:ال)?ضا[عيئ]|ضيع|فقدت|مفقود|[نت]سرق|سرق[تو]|مسروق|نشل"],
-      "none": ["\\b(?:م[اوشب]|ل[ام]) (?:هي )?(?:ضا[عيئ]|تضع|فقدت|ا[نت]سرق|مسروق)"],
-      "agent": "servicing",
-      "subAgent": "profile-agent",
-      "action": "servicing.get_help"
-    },
-    {
-      "id": "payment-not-mine-ar",
-      "reason": "A payment the customer did not make, in Arabic.",
-      "all": ["عملي(?:ه|ات)|خصم|سحب|حرك(?:ه|ات)|شراء|مشتريات|دفع(?:ه|ات)|مبلغ", "\\b(?:م[اوشب]|ل[ام]) (?:انا|سويت|عملت|اقم|اعرفها)|لست انا|معملته|غير مصرح|(?:بدون|غير|دون) (?:علمي|اذني)"],
-      "none": ["حساب"],
-      "agent": "cards",
-      "subAgent": "card-security-agent",
-      "action": "cards.dispute_txn"
-    },
-    {
-      "id": "fraud-tricked-ar",
-      "reason": "Somebody was tricked.",
-      "all": ["(?:[^مت]نصب|اتنصب|حتال)(?:وا)? علي|خدعوني|انخدعت"],
-      "agent": "fraud-aml",
-      "subAgent": "fraud-reporting-agent",
-      "action": "fraud-aml.report_suspicious_activity"
-    },
-    {
-      "id": "fraud-met-ar",
-      "reason": "Somebody tells of a fraud they met.",
-      "all": ["\\bا?تعرضت", "حتيال|محتال|[^م]نصا?ب|سرق|خداع|ختراق|ابتزاز|مشبوه"],
-      "agent": "fraud-aml",
-      "subAgent": "fraud-reporting-agent",
-      "action": "fraud-aml.report_suspicious_activity"
-    },
-    {
-      "id": "account-taken-ar",
-      "reason": "Somebody else is in the account, or took money from it.",
-      "all": ["حسابي (?:مخترق|ان?خترق|[ام]?تهكر|ا[نت]سرق)|(?:اخترقوا|سرقوا|هكروا) (?:حسابي|فلوسي|اموالي)|سرقوا? من حسابي"],
-      "agent": "fraud-aml",
-      "subAgent": "fraud-reporting-agent",
-      "action": "fraud-aml.report_suspicious_activity"
-    },
-    {
-      "id": "fraud-report-ar",
-      "reason": "A fraud is to be reported.",
-      "all": ["ابلغ|بلاغ|تبليغ", "حتيال|محتال|[^م]نصا?ب|سرق|خداع|ختراق|ابتزاز|مشبوه"],
-      "none": ["بلغ (?:ال)?نصاب|زكا"],
-      "agent": "fraud-aml",
-      "subAgent": "fraud-reporting-agent",
-      "action": "fraud-aml.report_suspicious_activity"
     },
     {
       "id": "personal-ruling",
@@ -291,7 +186,6 @@
       "id": "card-lost",
       "reason": "A card is gone.",
       "all": ["\\bcards?\\b", "\\b(lost|stolen)\\b"],
-      "none": ["^\\W{0,3}what (?:happens|would happen) (?:when|if) (?:(?:an?|any) card\\b|(?:the|your|my) card (?:is|was|gets) (?:lost|stolen))"],
       "agent": "cards",
       "subAgent": "card-security-agent",
       "action": "cards.report_lost"
@@ -357,7 +251,7 @@
     {
       "id": "metal-holdings",
       "reason": "Gold or silver with a weight is something to count for zakat.",
-      "all": ["\\b(gold|silver)\\b", "\\d ?(g|gm|grams?|kg|kilos?)\\b"],
+      "all": ["\\b(gold|silver)\\b", "\\b\\d{1,7} ?(g|gm|grams?|kg|kilos?)\\b"],
       "agent": "servicing",
       "subAgent": "zakat-agent",
       "action": "servicing.calc_zakat"

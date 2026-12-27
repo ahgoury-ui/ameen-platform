@@ -7,8 +7,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { applyOverlay, checkFiles, createPackRegistry, patternProblem, readOverlay, type LoadedPack } from '../src/index.js';
 import { PATTERN_TEXT_CHARS, patternCost } from '../src/pattern-cost.js';
-import { judgePattern, MAX_OVERLAY_COST, MAX_PACKS_COST, MAX_PATTERN_COST } from '../src/patterns.js';
-import { arabicPattern, tenantScope } from '@ameen/kernel';
+import { MAX_OVERLAY_COST, MAX_PACKS_COST, MAX_PATTERN_COST } from '../src/patterns.js';
+import { tenantScope } from '@ameen/kernel';
 import { HOOKS, codeOf, filesOf, loadTree, samplePack } from './helpers.js';
 
 const MS = 1_000_000;
@@ -61,14 +61,6 @@ const FINE = ['\\border(s)?\\b', 'how much .{0,40}(rate|price)', '^a(?:b|c)?$', 
 test('slow shapes and shapes that cannot be judged are not taken; ordinary ones are', () => {
   for (const source of [...SLOW, ...REFUSED]) assert.notEqual(patternProblem(source), undefined, source);
   for (const source of FINE) assert.equal(patternProblem(source), undefined, source);
-});
-
-test('an Arabic pattern costs what it costs in the form it is run in, or as it is written where that is dearer', () => {
-  const beginning = '\\bما ضاعت';
-  assert.equal(judgePattern(beginning), patternCost(arabicPattern(beginning) ?? ''));
-  assert.ok(patternCost(arabicPattern(beginning) ?? '') > patternCost(beginning), 'what `\\b` stands for is counted');
-  assert.equal(judgePattern('ضيّعت'), patternCost('ضيّعت'));
-  assert.notEqual(patternProblem(`\\bما ${'.{0,9}'.repeat(3)}ضاعت`), undefined);
 });
 
 test('the same pattern in other words costs the same', () => {

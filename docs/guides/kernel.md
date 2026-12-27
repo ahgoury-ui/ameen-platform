@@ -37,7 +37,7 @@ await withTenant(tenant, async () => {
 | `ReceiptBody`, `Receipt` | The signed record of a request for an action. `stage` names the step that settled it; action, policy and execution data are present exactly when that step was reached. Past a `confirm` decision the confirmation proof is required; an answer whose token matches nothing is a `token` receipt with only the token's digest |
 | `Citation`, `ActorRef`, `CustomerRef`, `ChannelRef`, `ResidencyPolicy` | Shared parts |
 
-Helpers: `matchableArabic` and `arabicPattern` (Arabic text, and a pattern for it, in one spelling: [0096](../decisions/0096-arabic-is-brought-into-one-spelling-once.md)), `canonicalJson` (the text every hash and signature over structured data is taken over; it refuses what JSON cannot carry faithfully, including array holes), `isRegionAllowed`, `autonomyCeiling` (lowest of several ceilings), `mayInvoke(level, { tenantCeiling, agentCeiling, action })`.
+Helpers: `canonicalJson` (the text every hash and signature over structured data is taken over; it refuses what JSON cannot carry faithfully, including array holes), `isRegionAllowed`, `autonomyCeiling` (lowest of several ceilings), `mayInvoke(level, { tenantCeiling, agentCeiling, action })`.
 
 ## Ports
 

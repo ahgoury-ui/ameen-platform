@@ -20,7 +20,7 @@ export async function placesOf(packs: PackRegistryPort, scope: TenantScope, text
   const view = await loadPackView(packs, scope);
   const places: TextPlace[] = [];
   for (const text of texts) {
-    const { agent, subAgent, action, ruleId } = routeByData(view, await prepareMatcher(text, view.patterns, undefined, view.valuePatterns));
+    const { agent, subAgent, action, ruleId } = routeByData(view, await prepareMatcher(text, view.patterns));
     places.push({ ...(agent ? { agent: agent.id } : {}), ...(subAgent ? { subAgent: subAgent.id } : {}), ...(action ? { action: action.id } : {}), ...(ruleId === undefined ? {} : { rule: ruleId }) });
   }
   return places;

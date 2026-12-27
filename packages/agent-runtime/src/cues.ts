@@ -5,12 +5,23 @@
  * an action that changes something.
  */
 
-import { arabicFold, matchableArabic } from '@ameen/kernel';
+import { arabicFold } from './grounding/arabic.js';
 
 export type Cue = 'negated' | 'question' | 'past' | 'view';
 
-/** A text as these patterns read it: Arabic in one spelling, as the rules of the packs read it. */
-const plain = (text: string): string => (matchableArabic(text)?.text ?? text.normalize('NFKC')).trim();
+/** A text as the patterns of this file read it: Arabic in one spelling, and where each character of it stands in the text as it was written. */
+function inOneSpelling(written: string): { readonly text: string; readonly at: readonly number[] } {
+  let [text, index] = ['', 0];
+  const at: number[] = [];
+  for (const one of written) {
+    const read = arabicFold(one.normalize('NFKC'));
+    text += read;
+    for (let unit = 0; unit < read.length; unit += 1) at.push(index);
+    index += one.length;
+  }
+  return { text, at };
+}
+const plain = (text: string): string => inOneSpelling(text).text.trim();
 /** A pattern of this file with Arabic words, in that spelling. */
 const ar = (source: string, flags = 'u'): RegExp => new RegExp(arabicFold(source), flags);
 
@@ -59,7 +70,8 @@ const FORBIDS: readonly RegExp[] = [
 /** An act that is asked for further on, with nothing before it that makes it a thing ("my order"): "don't close it cancel the order". */
 const ASKS_AFTER: readonly RegExp[] = [
   new RegExp(String.raw`(?<!\b(?:my|the|an?|any|your|this|that|our|his|her|new|no|or|to)\s+)(?<=\s)${ACT}\b`, 'iu'),
-  ar(String.raw`(?<![\p{L}])(?:أ(?:لغ|وقف|رسل|غلق|قفل|حجز|حذف|فتح|طلب|دفع|بعث)|جمد)\p{L}{0,3}(?![\p{L}])`),
+  // Only what a request can end in: the article in "الغرفة" and "الغد" begins like "ألغ", and "أرسلته" tells what was done.
+  ar(String.raw`(?<![\p{L}])[وف]?(?:أ(?:لغ|وقف|رسل|غلق|قفل|حجز|حذف|فتح|طلب|دفع|بعث)|جمد)(?:ي|وا?)?(?:لي|لنا)?(?:ها|هم|ه)?(?![\p{L}])`),
 ];
 
 /**
@@ -123,9 +135,9 @@ const REACH = new RegExp(String.raw`^\s*(?:(?!${TURN}(?![\p{L}]))\S+\s*){0,${REA
  */
 export function negatedStretches(text: string): { readonly from: number; readonly to: number }[] {
   const found: { from: number; to: number }[] = [];
-  const arabic = matchableArabic(text);
-  const place = (index: number): number => (arabic ? (arabic.at[index] ?? text.length) : index);
-  for (const clause of (arabic?.text ?? text).matchAll(/[^,;.!?،؛\n]+/gu)) {
+  const spelt = inOneSpelling(text);
+  const place = (index: number): number => spelt.at[index] ?? text.length;
+  for (const clause of spelt.text.matchAll(/[^,;.!?،؛\n]+/gu)) {
     const lead = clause[0].length - clause[0].trimStart().length;
     const said = clause[0].trim();
     for (const pattern of NEGATIONS) {

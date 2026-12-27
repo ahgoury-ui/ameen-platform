@@ -12,8 +12,8 @@
 {"id": "open-12", "query": "settle everything with the card on file", "expect": {"agent": "billing"}, "locale": "en"}
 {"id": "open-ar-01", "query": "حدثني عن الفندق", "expect": {"agent": "hotel-knowledge"}, "locale": "ar"}
 {"id": "open-ar-02", "query": "هل المكان مهيأ لكرسي متحرك", "expect": {"agent": "hotel-knowledge"}, "locale": "ar"}
-{"id": "open-ar-03", "query": "عندي شكوى من الضجيج في الليل", "expect": {"agent": "guest-relations"}, "locale": "ar"}
-{"id": "open-ar-04", "query": "لدي ملاحظات على تعامل الاستقبال", "expect": {"agent": "guest-relations"}, "locale": "ar"}
+{"id": "open-ar-03", "query": "أود الحديث مع المدير المناوب", "expect": {"agent": "guest-relations"}, "locale": "ar"}
+{"id": "open-ar-04", "query": "نسيت معطفي في الغرفة", "expect": {"agent": "guest-relations"}, "locale": "ar"}
 {"id": "open-ar-05", "query": "عندي حساسية من المكسرات فماذا آكل", "expect": {"agent": "dining"}, "locale": "ar"}
 {"id": "open-ar-06", "query": "طاولة لأربعة أشخاص هذا المساء", "expect": {"agent": "dining"}, "locale": "ar"}
 {"id": "open-ar-07", "query": "ما المزايا التي أحصل عليها في كل مستوى", "expect": {"agent": "loyalty"}, "locale": "ar"}

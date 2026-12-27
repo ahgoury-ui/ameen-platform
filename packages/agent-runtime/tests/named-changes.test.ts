@@ -174,6 +174,9 @@ test('what forbids, and what may ask for a change, in both languages', () => {
   for (const text of ['لا تعمل بطاقتي', 'لا أستطيع الدخول', 'ما أقدر أدخل حسابي', 'ما وصلني شيء', 'ضاعت محفظتي أمس', 'my wallet was taken yesterday', 'ابغى الغيه']) assert.equal(mayAskForChange(text), true, text);
   for (const text of ['ما هي الرسوم', 'ما رسوم التحويل', 'متى تفتحون', 'why was it cancelled', 'show my orders', 'لا أريد بطاقة', "I don't want a card"]) assert.equal(mayAskForChange(text), false, text);
   for (const text of ['ولا توقف بطاقتي', 'لا توقّف بطاقتي', 'لا تُوقِف بطاقتي']) assert.equal(forbids(text), true, text);
+  // The article is no request to cancel, and neither is what was done before. A request beside the no is one.
+  for (const text of ['لا تلغوا حجز الغرفة', 'لا تلغوا موعد الغد', 'لا تلغي طلب الغداء', 'لا تلغي الطلب الذي أرسلته', 'لا تلغوا ما حجزت، الغرفة'.replace('،', ' ')]) assert.deepEqual([forbids(text), mayAskForChange(text)], [true, false], text);
+  for (const text of ['لا ترسلوها ألغوا الطلب', 'لا ترسلها ألغ الطلب', 'لا ترسلها ألغي الطلب', 'لا ترسله وألغوه', 'لا ترسلوا الطلب ألغِه', 'لا تغيروه احجزوا لي غيره', 'لا تفتحوها أغلقها']) assert.equal(forbids(text), false, text);
   // The place of a no is its place in what the customer wrote.
   for (const text of ['لا تُوقِفْ بطاقتي', 'please, لا توقف بطاقتي']) assert.deepEqual(negatedStretches(text).map(({ from, to }) => text.slice(from, to))[0], text.slice(text.indexOf('ت')), text);
   // "ما" is "what" and "not".

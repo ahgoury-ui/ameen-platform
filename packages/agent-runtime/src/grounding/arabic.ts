@@ -1,6 +1,6 @@
 /** What the reader needs to know of Arabic script: one spelling for a word, and the particles written onto it. */
-import { arabicFold } from '@ameen/kernel';
 
+const MARKS = /[\u064B-\u065F\u0670\u0640]/g;
 const ARABIC = /\p{Script=Arabic}/u;
 /** Particles written onto the front of a word, alone and together. */
 const PREFIXES = ['وبال', 'فبال', 'وكال', 'ولل', 'فلل', 'وال', 'فال', 'بال', 'كال', 'لل', 'ول', 'وب', 'وك', 'فب', 'فل', 'فك', 'ال', 'و', 'ف', 'ب', 'ل', 'ك'];
@@ -9,7 +9,10 @@ const SUFFIXES = ['كم', 'هم', 'ها', 'نا', 'ك'];
 
 export const isArabic = (word: string): boolean => ARABIC.test(word);
 
-export { arabicFold };
+/** One spelling: no vowel marks, one alif, one final ya, one final ha. For comparing, never for showing. */
+export function arabicFold(word: string): string {
+  return word.replace(MARKS, '').replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه');
+}
 
 /** A folded word without each particle it may begin with. What is left has two letters or more. */
 export function unprefixed(folded: string): string[] {

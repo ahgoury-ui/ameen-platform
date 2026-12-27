@@ -23,7 +23,7 @@
       "\\bbill\\b",
       "biller",
       "utilities",
-      "pay .{0,25}(demo water|demo telecom|bill)",
+      "pay .{0,25}(demo water|demo telecom|bill|card bill)",
       "تحويل",
       "فاتورة"
     ],

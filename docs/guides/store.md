@@ -57,10 +57,13 @@ Create once per server, as its administrator. Choose your own login names; `amee
 CREATE ROLE ameen_app NOLOGIN;                                              -- what the application may do
 CREATE ROLE ameen_owner LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD '...';       -- runs migrations, owns the tables
 CREATE ROLE ameen_service LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD '...' IN ROLE ameen_app;   -- the application
+CREATE ROLE ameen_backup LOGIN NOSUPERUSER BYPASSRLS PASSWORD '...' IN ROLE pg_read_all_data;   -- sees every row, writes none
 CREATE DATABASE ameen OWNER ameen_owner;
 \connect ameen
 CREATE EXTENSION IF NOT EXISTS vector;                                      -- optional
 ```
+
+`ameen_backup` is for [backups](deploy.md#backup-and-restore) and for nothing else: keep its password from the server.
 
 The application must connect as `ameen_service`. A superuser, a role with `BYPASSRLS`, or a member of the owner role is refused with `forbidden` before it touches data. After adding the `vector` extension to a running system, restart the nodes: it is looked for once per process.
 

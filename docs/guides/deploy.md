@@ -17,6 +17,7 @@ It runs as a user without rights (`65532:0`, or any other of group 0), with a fi
 | `tools/serve.mjs` | the server; what the image does by itself |
 | `tools/serve-reader.mjs` | reads documents, where there is no network |
 | `tools/migrate.mjs` | brings the schema up to date, as the owner of the tables ([store](store.md#migrations)) |
+| `tools/backup.mjs`, `tools/restore.mjs` | [backup and restore](#backup-and-restore) |
 | `tools/probe.mjs /readyz` | ready or not, by its exit code; also `/livez` |
 | `tools/make-signing-key.mjs` | makes the key that receipts are signed with |
 | `tools/verify-ledger.mjs` | checks an exported ledger |
@@ -81,7 +82,7 @@ docker compose up --detach
 
 **A new release:** change `AMEEN_IMAGE`, then `docker compose up --detach`. The schema is brought up to date first; the server stops in order and requests wait meanwhile. If `migrate` fails, the new server is not started: put the image before back into `AMEEN_IMAGE` and run `docker compose up --detach --no-deps reader server`. What was applied stays, and the next attempt goes on from there; the release before runs with it ([store](store.md#migrations)).
 
-**Keep `secrets/` safe and apart from the data.** Without `signing-key`, new receipts are signed with another key, and without `owner-password` nobody changes the schema.
+**Keep `secrets/` safe and apart from the data**, above all `backup-key` and `signing-key`: [what is lost without them](#backup-and-restore).
 
 If the network `172.30.41.0/24` is taken on your machine, change it in three places of `compose.yaml`: the subnet with its range, Caddy's address and `TRUSTED_PROXIES`.
 
@@ -137,6 +138,63 @@ Migrations that were applied stay, and the release before runs with them ([store
 
 Old releases under `/opt/ameen/releases` are yours to remove, except the two that are named.
 
+## Backup and restore
+
+A backup is one encrypted file with everything the platform keeps: conversations, configuration, ledgers, receipts and documents with their originals. The server goes on serving while it is made. Decision [0101](../decisions/0101-backup-and-restore.md).
+
+```
+docker compose run --rm backup                       # Compose: into ./backups; put it into the machine's own timer
+sudo systemctl enable --now ameen-backup.timer       # systemd: into /var/backups/ameen, each night at about 02:30
+sudo systemctl start ameen-backup                    # systemd: now
+```
+
+- **How far behind.** What was written since the last backup is lost with the machine. With one each night that is up to a day and the length of a run. If that is too much, make them more often (`systemctl edit ameen-backup.timer`).
+- **Carry them away.** A copy on the machine is lost with it. Bring each new file to another place, which nobody can change from this machine. Nothing here does that. The newest 14 stay (`BACKUPS_KEPT`).
+- **Watch it.** The program ends with 1 when it failed (`systemctl status ameen-backup`). Alert when the newest file at the other place is too old: that notices every kind of failure.
+- **They hold customers' data.** Only the user who makes them can read the files, and nobody can without the key. A customer who was erased is still in older copies: delete copies when the time you promise for that is over.
+
+**Keep these apart from the backups, and not only on this machine.** None is in a backup:
+
+| Secret | Without it |
+|---|---|
+| `backup-key` | **no backup can ever be opened.** Changed: old files need the old one |
+| `signing-key` | the ledgers and receipts of before do not verify any more, and a restore refuses all of them |
+| `api-key-pepper` | every API key that was issued is worthless |
+| the settings, `pack-keys.json`, the key of the model provider, secrets of tenants' systems | the server does not start, or does not reach them; they can be made or asked for again |
+
+The passwords of the database can be new ones.
+
+### Restore
+
+Into a place where there is no database. On a new machine, install the same release or a later one first, put the secrets and settings back, and **do not start the server**: it would begin with an empty database, and the restore would refuse to go over it. Where a damaged database is still there, stop the server and move it away; do not delete it before the restore has succeeded.
+
+```
+# Compose
+docker compose down
+docker volume rm ameen_postgres                      # where an old database is; copy the volume first if it may still be wanted
+docker compose up --detach postgres
+docker compose run --rm restore /backups/<file>
+docker compose up --detach
+
+# systemd with SQLite; the file of the backup belongs to the user ameen
+sudo systemctl stop ameen && sudo mkdir /var/lib/ameen-before && sudo sh -c 'mv /var/lib/ameen/ameen.db* /var/lib/ameen-before/'
+sudo systemctl start ameen-restore@<file>
+sudo journalctl -u 'ameen-restore@*' -n 20
+sudo systemctl start ameen
+```
+
+With PostgreSQL under systemd, make an empty database and its roles ([store](store.md#postgresql-roles)) in place of moving the file, and write the addresses into `secrets/service-url`, `secrets/owner-url` and `secrets/backup-url`.
+
+It says how many ledgers were verified and files were read. When anything is wrong it ends with 1, says what, and leaves the place as empty as it was. A restore that was cut off by a power failure leaves a database no server starts on, or a file `ameen.db.restoring`: remove it and begin again.
+
+**Before the server starts again**, make again what the copy does not know: erasures and withdrawals of consent since then. The time is in the name of the file and in the platform's ledger (`store.restored`). Actions that were carried out in outside systems after it are not known here any more; receipts of that time cannot be looked up. Every node must be started anew.
+
+**Damage.** `<ledger>: <finding>` means that the ledger was already damaged when the copy was made. Try an older one. If there is none, `--accept-damage tenant/<id>` after the file name (systemd: `RESTORE_OPTIONS`) lets this one through as it is; the tenant is then refused until two operators [recover its ledger](control-plane.md).
+
+**Practise.** Restore a copy onto another machine now and then, and read what it says. A backup that was never restored is a hope.
+
+By hand, for other ways to run it: `node tools/backup.mjs <directory> [--keep <n>]` and `node tools/restore.mjs <file>`, with the variables of the server and `BACKUP_KEY_REF` (32 random bytes in base64url), and for PostgreSQL `STORE_URL_REF` with the role for backups, or, for a restore, `OWNER_URL_REF` beside it. A managed database has copies of its own, which can go back to any minute: use them, and this for a copy outside that provider.
+
 ## Limits of the recipes
 
 - **Local users of the machine.** With systemd the server listens on `127.0.0.1` and believes what comes from there about the client's address and host (`TRUSTED_PROXIES`). Every user and program of the machine can connect there and write those headers. Give nobody else an account on it, and run nothing else on it that strangers can steer.
@@ -146,7 +204,7 @@ Old releases under `/opt/ameen/releases` are yours to remove, except the two tha
 
 ## Not there yet
 
-Scripts for backup and restore, the chart for a cluster, the modules for clouds, and a workflow that publishes a release. Until the first of them is there, make copies of the database by its own means, and do not rely on one you have not restored.
+The chart for a cluster, the modules for clouds, and a workflow that publishes a release.
 
 ## Trying the recipes
 
@@ -155,4 +213,4 @@ node tools/test-compose.mjs --image <image> --keys <public keys>
 node tools/test-vm.mjs --image <image> --keys <public keys>        # needs a privileged container
 ```
 
-Each brings its recipe up in a copy, tries it and removes it. **Tried:** Compose from `prepare.sh` to a second start, with PostgreSQL and behind Caddy; systemd with `install.sh`, SQLite, Caddy in front, a second release and the way back. **Not tried:** certificates of real hosts (Caddy signs its own for `localhost`); PostgreSQL and `ameen-migrate` under systemd; Caddy's own package, of which only the program is taken; a machine that is started again; a migration that fails; a sign-in to the console.
+Each brings its recipe up in a copy, tries it and removes it. **Tried:** Compose from `prepare.sh` to a second start, with PostgreSQL and behind Caddy, a backup, and a restore after the database was gone; systemd with `install.sh`, SQLite, Caddy in front, a second release and the way back, a backup and a restore. **Not tried:** certificates of real hosts (Caddy signs its own for `localhost`); PostgreSQL and `ameen-migrate` under systemd; Caddy's own package, of which only the program is taken; a machine that is started again; a migration that fails; a sign-in to the console.

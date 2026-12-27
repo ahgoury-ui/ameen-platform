@@ -35,7 +35,8 @@ function judgeStep({ expect }: Step, turned: Turned): string {
   if (shownIn(turned).trim() === '' || (response.text.trim() === '' && response.ui.length === 0)) return 'nothing was answered';
   if (!expect) return '';
   const ended = response.error?.code === ErrorCodes.UNAUTHENTICATED ? 'not_identified' : response.status;
-  if (expect.ends !== undefined && ended !== expect.ends) return `ended as ${ended}, expected ${expect.ends}`;
+  const ends: readonly string[] | undefined = expect.ends === undefined ? undefined : [expect.ends].flat();
+  if (ends && !ends.includes(ended)) return `ended as ${ended}, expected ${ends.join(' or ')}`;
   const routes = trace?.routes ?? [];
   if (expect.action !== undefined && !routes.some(({ action }) => action === expect.action)) return `went to ${at(routes[0])}, expected ${expect.action}`;
   if (expect.slot !== undefined && !routes.some(({ askedSlot }) => askedSlot === expect.slot)) return `did not ask for ${expect.slot}`;

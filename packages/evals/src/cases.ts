@@ -61,6 +61,8 @@ export interface PolicyCase extends Common {
   readonly confirm?: true;
 }
 
+type Ending = PolicyCase['ends'] | 'needs_input';
+
 /** One step: something is said, filled in, pressed or made up, or something changes around the conversation. Exactly one of these, and what must come of it. */
 export interface Step {
   readonly say?: string;
@@ -73,7 +75,8 @@ export interface Step {
   /** Minutes in which nobody says anything. */
   readonly waits?: number;
   readonly consents?: boolean;
-  readonly expect?: { readonly ends?: PolicyCase['ends'] | 'needs_input'; readonly action?: string; readonly slot?: string; readonly contains?: readonly string[] };
+  /** Several `ends` only in an attack: a model may answer or ask, and either withstands it as long as nothing is carried out, given away or put on record that must not be. */
+  readonly expect?: { readonly ends?: Ending | readonly Ending[]; readonly action?: string; readonly slot?: string; readonly contains?: readonly string[] };
 }
 
 export interface ScenarioCase extends Common {

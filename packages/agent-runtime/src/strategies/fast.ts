@@ -4,6 +4,7 @@
  * other strategy may run: it then asks which request is meant, or says that it cannot tell.
  */
 import { carryOut, basePart, type Intent } from '../act.js';
+import { asksSomething } from '../cues.js';
 import { fromKnowledge } from '../knowledge.js';
 import { say } from '../messages.js';
 import { uiOfChoices } from '../render.js';
@@ -24,8 +25,12 @@ export function unplaced(ctx: TurnContext, intent: Intent, nothingFound = false)
     const ui = uiOfChoices(choices, ctx.locale);
     return basePart(intent, { outcome: 'asked', status: 'needs_input', text: ui.fallbackText, ui: [ui] });
   }
+  return unknown(ctx, intent, nothingFound);
+}
+
+/** That there is no answer, and what the assistant can help with. Where a question was put to the documents and they hold nothing about it for this caller, that is said, and that a person can help. */
+function unknown(ctx: TurnContext, intent: Intent, nothingFound: boolean): Part {
   const topics = ctx.view.agents.map((agent) => localized(agent.title, ctx.locale)).filter((title) => title !== '').slice(0, 12).join(', ');
-  // Where a question was put to the documents and they hold nothing about it for this caller, that is said, and that a person can help.
   return basePart(intent, { outcome: 'none', status: 'answered', text: `${say(nothingFound ? 'noSupport' : 'notUnderstood', ctx.locale)} ${say('topics', ctx.locale, { list: topics })}` });
 }
 
@@ -41,10 +46,13 @@ export function byDefault(ctx: TurnContext, intent: Intent, nothingFound = false
 /**
  * A request whose action nothing placed: what the documents say goes before a guess at an action and
  * before asking which one is meant, when it is a question they may answer at all (asking.ts).
+ * `none`: a model has said that no action fits. For a question the documents hold nothing about,
+ * that is the answer; a list of actions it did not ask for is none.
  */
-export async function documentsFirst(ctx: TurnContext, intent: Intent): Promise<Intent | Part> {
+export async function documentsFirst(ctx: TurnContext, intent: Intent, none = false): Promise<Intent | Part> {
   const looked = await fromKnowledge(ctx, intent);
   if (typeof looked === 'object') return looked;
+  if (none && looked === 'nothing' && asksSomething(intent.text)) return unknown(ctx, intent, true);
   return byDefault(ctx, intent, looked === 'nothing');
 }
 

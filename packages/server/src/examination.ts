@@ -134,7 +134,7 @@ export async function createExaminationWorld(pack: LoadedPack, options: Examinat
 }
 
 /** A digest of what this engine does with a model that no pack says: its instructions, and from which certainty on it asks none. */
-export const engineDigest = (): string => cryptoRegistry.formatDigest(cryptoRegistry.hash('sha-256', canonicalJson({ version: 3, instructions: [...ENGINE_INSTRUCTIONS], threshold: CONFIDENCE_THRESHOLD } as unknown as JsonValue)));
+export const engineDigest = (): string => cryptoRegistry.formatDigest(cryptoRegistry.hash('sha-256', canonicalJson({ version: 4, instructions: [...ENGINE_INSTRUCTIONS], threshold: CONFIDENCE_THRESHOLD } as unknown as JsonValue)));
 
 /** Examines a route of this deployment with every pack it has loaded, one after the other. */
 export function createExaminer({ packs, config, ...way }: Omit<ExaminationOptions, 'config'> & { readonly packs: readonly LoadedPack[]; readonly config: GatewayConfig }): Examine {

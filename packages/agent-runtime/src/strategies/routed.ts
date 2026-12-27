@@ -29,8 +29,8 @@ async function actionByModel(ctx: TurnContext, intent: Intent): Promise<Intent |
   const change = changes.find((candidate) => candidate.id === id);
   if (change) return named(ctx, intent, change);
   const action = reads.find((candidate) => candidate.id === id);
-  // None of them, says the model: then the first of them is no answer either, and the customer is asked which one is meant.
-  if (!action) return documentsFirst(ctx, id === 'none' ? { ...intent, route: { ...intent.route, ask: true } } : intent);
+  // None of them, says the model: then the first of them is no answer either. A question gets the answer that there is none; otherwise the customer is asked which one is meant.
+  if (!action) return documentsFirst(ctx, id === 'none' ? { ...intent, route: { ...intent.route, ask: true } } : intent, id === 'none');
   const { unsure: _settled, ...route } = intent.route;
   const subAgent = ctx.view.home(action.id)?.subAgent;
   return { ...intent, route: { ...route, action, ...(subAgent ? { subAgent } : {}), decidedBy: 'model', confidence: 0.5 }, chosenBy: BY_MODEL };

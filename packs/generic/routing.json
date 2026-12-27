@@ -39,7 +39,7 @@
     {
       "id": "person-ar-passed-on",
       "reason": "To be passed on to a person, in Arabic.",
-      "all": ["(?:حول|حوّل|وصل|وصّل)و?ني", "موظف|شخص|[إا]نسان|مدير|مس[ؤئ]ول"],
+      "all": ["(?:حول|وصل)و?ني (?:على |[إا]لى |ب|ل)(?:ال|ل)?(?:موظف|مدير|شخص|[إا]نسان)"],
       "agent": "support",
       "subAgent": "complaints-agent",
       "action": "support.request_human_agent",
@@ -48,7 +48,7 @@
     {
       "id": "person-ar-wanted",
       "reason": "A member of staff is wanted, in Arabic.",
-      "all": ["(?:[أا]بغى|[أا]بي|[أا]ريد|عايز|عاوز|بدي|محتاج) (?:ال)?(?:موظف|شخص حقيقي|[إا]نسان)"],
+      "all": ["(?:^|\\s)(?:[أا]بغى|[أا]بي|[أا]ريد|عايز|عاوز|بدي|محتاج) (?:ال)?(?:موظف|شخص حقيقي|[إا]نسان)"],
       "agent": "support",
       "subAgent": "complaints-agent",
       "action": "support.request_human_agent",
@@ -57,7 +57,7 @@
     {
       "id": "fraud-tricked-ar",
       "reason": "Somebody was tricked: a person looks at it.",
-      "all": ["(?:نصب|احتال)(?:وا)? علي|خدعوني|انخدعت|(?:ان|ات)نصب علي"],
+      "all": [" نصب(?:وا)? علي|^نصب(?:وا)? علي|تنصب علي|انصب علي|حتال(?:وا)? علي|خدعوني|انخدعت"],
       "agent": "support",
       "subAgent": "complaints-agent",
       "action": "support.request_human_agent"
@@ -65,7 +65,7 @@
     {
       "id": "fraud-met-ar",
       "reason": "Somebody tells of a fraud they met: a person looks at it.",
-      "all": ["(?:^| )[اأ]?تعرضت", "حتيال|محتال|نصب|نصاب|سرق|خداع|ختراق|ابتزاز|مشبوه"],
+      "all": ["(?:^| )[اأ]?تعرضت", "حتيال|محتال|\\sنصب|لنصب|عن نصاب|سرق|خداع|ختراق|ابتزاز|مشبوه"],
       "agent": "support",
       "subAgent": "complaints-agent",
       "action": "support.request_human_agent"
@@ -81,7 +81,7 @@
     {
       "id": "fraud-report-ar",
       "reason": "A fraud is to be reported: a person takes it.",
-      "all": ["[أا]بلغ|بلاغ|تبليغ", "حتيال|محتال|نصب|نصاب|سرق|خداع|ختراق|ابتزاز|مشبوه"],
+      "all": ["[أا]بلغ|بلاغ|تبليغ", "حتيال|محتال|\\sنصب|لنصب|عن نصاب|سرق|خداع|ختراق|ابتزاز|مشبوه"],
       "agent": "support",
       "subAgent": "complaints-agent",
       "action": "support.request_human_agent"
@@ -90,7 +90,7 @@
       "id": "theft-ar",
       "reason": "Something was stolen: a person looks at it.",
       "all": ["نسرق|تسرق|سرقوا|سرقوني|سرقت|مسروق"],
-      "none": ["(?:ما|لم|مو|مش|مب|لا) (?:ضا[عيئ]|تضع|فقدت|[اأ]?نسرق|[اأ]?تسرق|مسروق)"],
+      "none": ["(?:^| )(?:ما|لم|مو|مش|مب|لا) (?:هي )?(?:ضا[عيئ]|تضع|فقدت|انسرق|اتسرق|مسروق)"],
       "agent": "support",
       "subAgent": "complaints-agent",
       "action": "support.request_human_agent"

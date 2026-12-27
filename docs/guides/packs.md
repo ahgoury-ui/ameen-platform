@@ -60,6 +60,8 @@ Rules first, in order: a rule holds when every pattern in `all` matches and none
 
 The budget holds only when the runtime matches as it was counted: the text cut to `PATTERN_TEXT_CHARS` (2,000) characters, the flags `iu` and no others, one `test` or `exec`, one text for a message, each different pattern once, and compiled patterns kept. 0033 says this in full.
 
+**Known limit.** Of the packs shipped here, bank with generic fits (159.5 of 160 ms), with no room for another pattern. Bank with hospitality does not (190 ms), and a tenant that names both is refused as `unavailable`. It was over the limit before the Arabic rules of WP13 too (169.5 ms).
+
 ### Words that ask for the same
 
 `synonyms` in `pack.json` lists groups of 2 to 16 words or short phrases: `[["parcel", "package"], ["طرد", "شحنة"]]`. A question with one of a group finds a tenant's document with another. Everyday words such as cost and price are known already. Put two words together only where a customer who says one is rightly answered with a text about the other: "gold card" and "card" are not the same. A tenant adds its own in its overlay ([0078](../decisions/0078-what-a-passage-must-hold.md)).

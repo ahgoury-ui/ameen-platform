@@ -7,7 +7,7 @@ import { ErrorCodes, PlatformError, canonicalJson, type CryptoRegistry, type Sto
 import type { Passage } from '../chunk.js';
 import { refusal } from '../common.js';
 import { withoutChoice } from './terms.js';
-import { INDEXING, SOURCES, VECTORS, blobKey, vectorId, type SourceRecord, type Stored, type Terms } from './types.js';
+import { INDEXING, SOURCES, VECTORS, blobKey, partKey, vectorId, type SourceRecord, type Stored, type Terms } from './types.js';
 
 export interface Content {
   readonly title: string;
@@ -36,6 +36,10 @@ export class Shelf {
   /** The name of a content: letters and digits of its digest. */
   nameOf(value: unknown): string {
     return this.crypto.hash('sha-256', canonicalJson(value)).value.replace(/[-_]/g, '0').slice(0, 24);
+  }
+
+  nameOfBytes(bytes: Uint8Array): string {
+    return this.crypto.hash('sha-256', bytes).value;
   }
 
   async get(scope: TenantScope, id: string): Promise<Stored | undefined> {
@@ -92,6 +96,28 @@ export class Shelf {
     return found && (JSON.parse(new TextDecoder().decode(found.bytes)) as Content);
   }
 
+  async writePart(scope: TenantScope, source: string, file: string, part: string, value: Uint8Array | object): Promise<void> {
+    const isBytes = value instanceof Uint8Array;
+    await this.storage.blobs.put(scope, partKey(source, file, part), isBytes ? value : new TextEncoder().encode(JSON.stringify(value)), { contentType: isBytes ? 'application/octet-stream' : 'application/json' });
+  }
+
+  async readPart(scope: TenantScope, source: string, file: string, part: string): Promise<Uint8Array | undefined> {
+    return (await this.storage.blobs.get(scope, partKey(source, file, part)))?.bytes;
+  }
+
+  /** The keys of one source that its record names: its versions, and the files they were read from. */
+  static namesOf({ active, waiting, wanted }: SourceRecord): readonly string[] {
+    return [active?.id, active?.scanned?.file, waiting?.id, waiting?.scanned?.file, wanted?.file?.name].filter((name) => typeof name === 'string');
+  }
+
+  async #dropParts(scope: TenantScope, source: string, name: string): Promise<void> {
+    for (;;) {
+      const { items } = await this.storage.blobs.list(scope, { prefix: `${blobKey(source, name)}/`, limit: 200 });
+      if (items.length === 0) return;
+      for (const { key } of items) await this.storage.blobs.delete(scope, key);
+    }
+  }
+
   /** Every collection of vectors this tenant has here: one for each model that was in use. */
   async collections(scope: TenantScope): Promise<readonly string[]> {
     const names: string[] = [];
@@ -115,12 +141,15 @@ export class Shelf {
   }
 
   /** Removes the text and the vectors of versions the record of the source does not name any more. */
-  async discard(scope: TenantScope, source: string, versions: readonly { readonly id: string; readonly passages: number }[]): Promise<void> {
+  async discard(scope: TenantScope, source: string, versions: readonly { readonly id: string; readonly passages: number; readonly scanned?: { readonly file: string | null } }[]): Promise<void> {
     const record = (await this.get(scope, source))?.record;
-    for (const { id, passages } of versions) {
-      if (record?.active?.id === id || record?.waiting?.id === id) continue;
+    const named = record ? Shelf.namesOf(record) : [];
+    for (const { id, passages, scanned } of versions) {
+      if (scanned?.file && !named.includes(scanned.file)) await this.#dropParts(scope, source, scanned.file);
+      if (named.includes(id)) continue;
       // The vectors go first: the text is what says how many there are.
       await this.dropVectors(scope, source, id, passages);
+      await this.#dropParts(scope, source, id);
       await this.storage.blobs.delete(scope, blobKey(source, id));
     }
   }
@@ -162,11 +191,12 @@ export class Shelf {
       cursor = page.cursor;
       const stale = page.items.filter(({ createdAt }) => Date.parse(createdAt) + graceMs <= now);
       if (stale.length === 0) continue;
-      const kept = new Set((await this.all(scope)).flatMap(({ id, active, waiting }) => [active, waiting].flatMap((version) => (version ? [blobKey(id, version.id)] : []))));
+      const kept = new Set((await this.all(scope)).flatMap((record) => Shelf.namesOf(record).map((name) => blobKey(record.id, name))));
       for (const { key } of stale) {
-        if (kept.has(key)) continue;
         const [, source = '', version = ''] = key.split('/');
-        const content = await this.read(scope, source, version);
+        if (kept.has(blobKey(source, version))) continue;
+        // Of a file with pages there are several, and with the first of them all are gone.
+        const content = key === blobKey(source, version) ? await this.read(scope, source, version) : undefined;
         await this.discard(scope, source, [{ id: version, passages: content?.passages.length ?? 0 }]);
         removed += 1;
       }

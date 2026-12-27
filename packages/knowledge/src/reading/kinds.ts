@@ -1,12 +1,14 @@
 /** The formats there are, and what a file is by its content. */
 import { TEXT_FORMATS, type TextFormat } from '../extract/index.js';
+import { PICTURE_FORMATS, type PictureFormat } from '../pictures/picture.js';
 import { refused } from './refused.js';
 
 export const FILE_FORMATS = Object.freeze(['pdf', 'docx', 'xlsx', 'pptx'] as const);
 export type FileFormat = (typeof FILE_FORMATS)[number];
-export type Format = TextFormat | FileFormat;
-export const FORMATS: readonly Format[] = Object.freeze([...TEXT_FORMATS, ...FILE_FORMATS]);
+export type Format = TextFormat | FileFormat | PictureFormat;
+export const FORMATS: readonly Format[] = Object.freeze([...TEXT_FORMATS, ...FILE_FORMATS, ...PICTURE_FORMATS]);
 export const isFileFormat = (format: Format): format is FileFormat => (FILE_FORMATS as readonly string[]).includes(format);
+export const isPictureFormat = (format: Format): format is PictureFormat => (PICTURE_FORMATS as readonly string[]).includes(format);
 
 export type Content = 'pdf' | 'zip' | 'office_before_2007' | 'rtf';
 

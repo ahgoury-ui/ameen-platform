@@ -39,6 +39,8 @@ export interface Extracted {
   readonly unseenCharacters: number;
   /** Pictures, drawings and pages without text: what is written in them was not read, and an approver is told. */
   readonly pictures: number;
+  /** Pages that are pictures and have no text, where there are any. */
+  readonly scans?: readonly number[];
 }
 
 const MAX_DEPTH = 6;
@@ -57,6 +59,7 @@ export class Collector {
   unreadStyles = 0;
   unseenCharacters = 0;
   pictures = 0;
+  readonly scans: number[] = [];
   /** Where the text that comes stands. */
   place: DocumentPlace | undefined;
   title: string | undefined;
@@ -216,9 +219,10 @@ export class Collector {
     this.#push({ text, line: { kind: 'row', of: this.#list, lead, depth: 0, ...(said === '' ? {} : this.#leadAt(at)) } });
   }
 
-  done(): Extracted {
-    const { blocks, hiddenParts, unreadStyles, unseenCharacters, pictures, title } = this;
-    if (!blocks.some(({ level }) => level === undefined)) throw refused('no_text', 'the document holds no text that can be searched');
-    return { blocks, hiddenParts, unreadStyles, unseenCharacters, pictures, ...(title === undefined ? {} : { title }) };
+  /** `scansToo`: a document of pictures alone is taken too, for whoever has them read. */
+  done(scansToo = false): Extracted {
+    const { blocks, hiddenParts, unreadStyles, unseenCharacters, pictures, scans, title } = this;
+    if (!(scansToo && scans.length > 0) && !blocks.some(({ level }) => level === undefined)) throw refused('no_text', 'the document holds no text that can be searched');
+    return { blocks, hiddenParts, unreadStyles, unseenCharacters, pictures, ...(scans.length > 0 ? { scans } : {}), ...(title === undefined ? {} : { title }) };
   }
 }

@@ -8,6 +8,7 @@ import { DEFAULT_KNOWLEDGE_LIMITS, type GiveWay, type KnowledgeLimits, type MayC
 import { Answers } from './library/answers.js';
 import type { DocumentReader } from './reading/port.js';
 import { Library } from './library/library.js';
+import type { PictureReader } from './pictures/port.js';
 import { Shelf } from './library/shelf.js';
 import { KnowledgeWork, type KnowledgeFetcher } from './library/work.js';
 import type { Nearness } from './search/rank.js';
@@ -30,6 +31,8 @@ export interface KnowledgeOptions {
   readonly giveWay?: GiveWay;
   /** Who reads the documents: the server's, in a process of its own, or `createTextReader` for texts one wrote oneself. */
   readonly reader: DocumentReader;
+  /** Who reads pictures and scanned pages: the server's, in another process. Without one, or without a language, they are refused. */
+  readonly pictures?: PictureReader;
   /** Asked before every call to a model, for a question and for a document. Where it says no, words alone find the passages, and vectors are made later. */
   readonly mayCallModel?: MayCallModel;
   /** Asked for every question. Beside these there are general words of English and Arabic. */
@@ -47,11 +50,11 @@ export interface Knowledge extends KnowledgePort {
 }
 
 export function createKnowledge(options: KnowledgeOptions): Knowledge {
-  const { storage, model, ledger, clock, crypto = cryptoRegistry, fetcher, reader, giveWay, nearness = {}, questionTimeoutMs = 5000, embedTimeoutMs = 30_000, mayCallModel = async () => true, wordsOf = async () => [] } = options;
+  const { storage, model, ledger, clock, crypto = cryptoRegistry, fetcher, reader, pictures, giveWay, nearness = {}, questionTimeoutMs = 5000, embedTimeoutMs = 30_000, mayCallModel = async () => true, wordsOf = async () => [] } = options;
   for (const { none, full } of Object.values(nearness)) if (!(none >= 0 && none < full && full <= 1)) throw new RangeError('what nearness is worth goes from none to full, between 0 and 1');
   const limits = { ...DEFAULT_KNOWLEDGE_LIMITS, ...options.limits };
   const shelf = new Shelf(storage, crypto);
-  const library = new Library({ storage, shelf, ledger, clock, limits, addresses: fetcher !== undefined, reader, ...(giveWay ? { giveWay } : {}) });
+  const library = new Library({ storage, shelf, ledger, clock, limits, addresses: fetcher !== undefined, reader, ...(pictures ? { pictures } : {}), ...(giveWay ? { giveWay } : {}) });
   const answers = new Answers(storage, library);
   const work = new KnowledgeWork({ library, model, embedTimeoutMs, mayCallModel, ...(giveWay ? { giveWay } : {}), ...(fetcher ? { fetcher } : {}) });
   const search = new Search({
@@ -80,8 +83,9 @@ export { READER_ENTRY, READER_FILES } from './reading/entry.js';
 export { createTextReader } from './reading/here.js';
 export type { AnswerPayload, AnswerRecord, AnswerState, AnswerValue } from './library/answers.js';
 export { payloadOf, type KnowledgeJob, type SourceExport, type UsePayload } from './library/library.js';
+export type { Look } from './library/scanned.js';
 export { checkTerms } from './library/terms.js';
-export { KNOWLEDGE_QUEUE, isExpired, type SourceRecord, type Terms, type Version } from './library/types.js';
+export { KNOWLEDGE_QUEUE, isExpired, type SourceRecord, type Scanned, type Terms, type Version } from './library/types.js';
 export { dueAt, type KnowledgeFetcher } from './library/work.js';
 export type { Nearness } from './search/rank.js';
 export { foldText, foldWord, foldedWords, termsOf } from './text/words.js';

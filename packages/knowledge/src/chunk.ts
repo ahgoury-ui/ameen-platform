@@ -31,6 +31,8 @@ export interface Passage {
   readonly more?: true;
   /** Where in the file it stands: from the first page of what is in it to the last, the words before a list included. */
   readonly place?: DocumentPlace;
+  /** It was read from a picture: how certain the least certain word or figure in it is, 0 to 100. */
+  readonly certainty?: number;
 }
 
 /** The longest note that is repeated with every piece of its list or table, and how much of a tenant's room that may take. */

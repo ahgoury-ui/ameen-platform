@@ -3,13 +3,16 @@
  * text and new terms always wait for a second person; the approvals module sees to who that is,
  * and calls `use` here. Taking a source away needs nobody else and works at once.
  */
-import { ErrorCodes, canonicalJson, isoTimestamp, type ActorRef, type AuditLedgerPort, type Clock, type JsonObject, type StoragePort, type TenantScope } from '@ameen/kernel';
+import { ErrorCodes, isoTimestamp, type ActorRef, type AuditLedgerPort, type Clock, type JsonObject, type StoragePort, type TenantScope } from '@ameen/kernel';
 import type { Passage } from '../chunk.js';
 import { refusal, type GiveWay, type KnowledgeLimits } from '../common.js';
 import { assertDecoded } from '../extract/decode.js';
-import { FORMATS, isFileFormat, type Format } from '../reading/kinds.js';
+import type { PictureReader } from '../pictures/port.js';
+import { FORMATS, isFileFormat, isPictureFormat, type Format } from '../reading/kinds.js';
 import { formatOfName } from '../reading/names.js';
-import { checkRead, isRecord, passageIn, refusedReading, type DocumentReader, type LeftOut } from '../reading/port.js';
+import { checkRead, isRecord, passageIn, refusedReading, type DocumentRead, type DocumentReader, type LeftOut } from '../reading/port.js';
+import { sameValue as same } from './same.js';
+import { ScannedFiles } from './scanned.js';
 import type { Content, Shelf } from './shelf.js';
 import { checkId, checkTerms, onlyKeys, wrong } from './terms.js';
 import { KNOWLEDGE_QUEUE, asJson, audienceOf, isExpired, type SourceRecord, type Terms, type Version } from './types.js';
@@ -22,6 +25,8 @@ export interface LibraryParts {
   readonly limits: KnowledgeLimits;
   /** Who reads the documents. What it gives is checked. */
   readonly reader: DocumentReader;
+  /** Who reads pictures, where an operator switched that on. */
+  readonly pictures?: PictureReader;
   readonly giveWay?: GiveWay;
   /** Whether addresses are read here at all. */
   readonly addresses: boolean;
@@ -63,18 +68,30 @@ export interface SourceExport {
   readonly unreadStyles: number;
   /** Pictures and pages without text, where there are any. */
   readonly pictures?: number;
+  /** What was read from pictures, where anything was. People compared every figure, or it would not be in use. The pictures themselves stay where they are. */
+  readonly scanned?: ScannedExport;
+}
+export interface ScannedExport {
+  readonly pages: readonly number[];
+  readonly notRead: readonly number[];
+  readonly figures: number;
+  readonly open: number;
 }
 
-export type KnowledgeJob = { readonly task: 'fetch' | 'embed'; readonly source: string };
+export type KnowledgeJob = { readonly task: 'fetch' | 'scan' | 'embed'; readonly source: string };
 
 const empty = (id: string, at: string): SourceRecord => ({ id, state: 'new', active: null, waiting: null, wanted: null, attempt: null, embedded: null, embedding: null, changedAt: at });
 /** What a passage takes in a bundle beside its text, so that a tenant within its quota always fits into one. */
 const AROUND_PASSAGE = 45;
 const sizeOf = (passages: readonly Passage[]): number => passages.reduce((sum, { heading, text }) => sum + heading.length + text.length + AROUND_PASSAGE, 0);
-const same = (a: unknown, b: unknown): boolean => canonicalJson(a) === canonicalJson(b);
 
 export class Library {
-  constructor(readonly parts: LibraryParts) {}
+  /** `undefined` where pictures are not read. */
+  readonly scans: ScannedFiles | undefined;
+
+  constructor(readonly parts: LibraryParts) {
+    this.scans = parts.pictures && parts.pictures.languages.length > 0 ? new ScannedFiles(this, parts.pictures) : undefined;
+  }
 
   now(): string {
     return isoTimestamp(this.parts.clock);
@@ -84,23 +101,44 @@ export class Library {
     await this.parts.ledger.append(scope, { type: `knowledge.${type}`, actor, subject: `knowledge:${source}`, data, occurredAt: this.now() });
   }
 
-  async enqueue(scope: TenantScope, job: KnowledgeJob): Promise<void> {
-    await this.parts.storage.jobs.enqueue(scope, { queue: KNOWLEDGE_QUEUE, payload: { ...job }, dedupeKey: `${job.task}:${job.source}`, maxAttempts: 3 });
+  /** `part`: the job goes on where one of the same kind, which is not finished yet, stops. */
+  async enqueue(scope: TenantScope, job: KnowledgeJob, part = ''): Promise<void> {
+    await this.parts.storage.jobs.enqueue(scope, { queue: KNOWLEDGE_QUEUE, payload: { ...job }, dedupeKey: `${job.task}:${job.source}${part}`, maxAttempts: 3 });
   }
 
   /** Reads a document and lays its text down. Nobody uses it yet: no record names it. */
   async lay(scope: TenantScope, source: string, input: { readonly text: string | Uint8Array; readonly charset?: string; readonly format: Format; readonly terms: Terms; readonly by: ActorRef }): Promise<Version> {
+    const { passages, scans: _scans, ...left } = await this.#read(scope, input);
+    // Pages that are pictures and nothing else, where nobody reads them.
+    if (passages.length === 0) throw refusedReading('no_text');
+    return this.keep(scope, source, input, passages, left);
+  }
+
+  async #read(scope: TenantScope, input: { readonly text: string | Uint8Array; readonly charset?: string; readonly format: Format }): Promise<DocumentRead> {
     const { limits: { maxDocumentCharacters, maxSourceCharacters, maxSourcePassages }, reader, giveWay } = this.parts;
     const limits = { maxDocumentCharacters, maxSourceCharacters, maxSourcePassages };
     const { text, format, charset } = input;
-    const { passages, ...left } = await checkRead(await reader.read(scope, { bytes: typeof text === 'string' ? new TextEncoder().encode(text) : text, format, limits, ...(charset === undefined ? {} : { charset }) }), limits, giveWay);
-    return this.#keep(scope, source, input, passages, left);
+    return checkRead(await reader.read(scope, { bytes: typeof text === 'string' ? new TextEncoder().encode(text) : text, format, limits, ...(charset === undefined ? {} : { charset }) }), limits, giveWay);
+  }
+
+  /** The text of a file, or, where pages of it are pictures and those are read here, the file kept to be read by the worker. */
+  async #take(scope: TenantScope, source: string, input: { readonly text: string | Uint8Array; readonly format: Format; readonly terms: Terms; readonly by: ActorRef }): Promise<Pick<SourceRecord, 'waiting' | 'wanted'> | undefined> {
+    const { text, format, terms, by } = input;
+    if (!this.scans || typeof text === 'string' || !(format === 'pdf' || isPictureFormat(format))) return undefined;
+    const read = format === 'pdf' ? await this.#read(scope, input) : undefined;
+    const pages = read ? (read.scans ?? []) : [1];
+    if (pages.length === 0) {
+      const { passages, ...left } = read as DocumentRead;
+      return { waiting: await this.keep(scope, source, input, passages, left), wanted: null };
+    }
+    await this.#fits(scope, source, terms, { characters: 0, instead: false });
+    return { waiting: null, wanted: { terms, by, file: await this.scans.keep(scope, source, { bytes: text, format, pages, read }) } };
   }
 
   /** What a file may be: text by its characters and everything else by its bytes, each as its name says. */
   #contentOf(content: string | Uint8Array, format: Format): string | Uint8Array {
     const { maxDocumentCharacters, maxFileBytes } = this.parts.limits;
-    if ((typeof content === 'string') === isFileFormat(format)) throw refusal('format_mismatch', 'a PDF, Word, Excel or PowerPoint file is given as its bytes, and every other kind as its text');
+    if ((typeof content === 'string') === (isFileFormat(format) || isPictureFormat(format))) throw refusal('format_mismatch', 'a PDF, Word, Excel or PowerPoint file and a picture are given as its bytes, and every other kind as its text');
     if (content.length > (typeof content === 'string' ? maxDocumentCharacters : maxFileBytes)) throw refusedReading('too_large');
     try {
       return typeof content === 'string' ? assertDecoded(content) : content;
@@ -109,7 +147,8 @@ export class Library {
     }
   }
 
-  async #keep(scope: TenantScope, source: string, { format, terms, by }: { readonly format: Format; readonly terms: Terms; readonly by: ActorRef }, passages: readonly Passage[], { pictures, ...left }: LeftOut, instead = false): Promise<Version> {
+  /** Lays the text of a version down. No record names it yet. */
+  async keep(scope: TenantScope, source: string, { format, terms, by }: { readonly format: Format; readonly terms: Terms; readonly by: ActorRef }, passages: readonly Passage[], { pictures, ...left }: LeftOut, instead = false): Promise<Version> {
     const content: Content = { title: terms.title, passages };
     const characters = sizeOf(passages);
     const id = this.parts.shelf.nameOf({ ...content, locale: terms.locale, labels: terms.labels });
@@ -151,9 +190,10 @@ export class Library {
       await this.#fits(scope, id, terms, { characters: 0, instead: false });
       record = { ...base, wanted: { terms, by }, attempt: null, changedAt: this.now() };
     } else {
-      const format = formatOfName(terms.origin.name);
-      const waiting = await this.lay(scope, id, { text: this.#contentOf(content as string | Uint8Array, format), format, terms, by });
-      const laid = (over: SourceRecord): SourceRecord => ({ ...over, waiting, wanted: null, attempt: null, changedAt: this.now() });
+      const format = formatOfName(terms.origin.name, this.scans !== undefined);
+      const input = { text: this.#contentOf(content as string | Uint8Array, format), format, terms, by };
+      const taken = (await this.#take(scope, id, input)) ?? { waiting: await this.lay(scope, id, input), wanted: null };
+      const laid = (over: SourceRecord): SourceRecord => ({ ...over, ...taken, attempt: null, changedAt: this.now() });
       // Reading takes a while, and in it the vectors of the text in use may have been made: that is no reason to refuse. What another person did is.
       if (known) {
         record = await shelf.change(scope, id, (now) => {
@@ -165,7 +205,7 @@ export class Library {
     if (terms.origin.kind === 'url' || !known) await shelf.put(scope, record, before?.revision ?? 0);
     await this.discard(scope, id, base.waiting);
     await this.note(scope, 'source.added', by, id, { kind: terms.origin.kind, replace, ...(record.waiting ? { version: record.waiting.id } : {}) });
-    if (record.wanted) await this.enqueue(scope, { task: 'fetch', source: id });
+    if (record.wanted) await this.enqueue(scope, { task: record.wanted.file ? 'scan' : 'fetch', source: id });
     return record;
   }
 
@@ -235,17 +275,17 @@ export class Library {
     const records = (await this.parts.shelf.all(scope)).filter(({ state, active }) => state === 'active' && active !== null);
     const items: SourceExport[] = [];
     for (const { id, active } of records) {
-      const { id: version, terms, format, hiddenParts, unreadStyles, pictures } = active as Version;
+      const { id: version, terms, format, hiddenParts, unreadStyles, pictures, scanned } = active as Version;
       const content = await this.parts.shelf.read(scope, id, version);
       if (!content) throw refusal('changed', 'a source changed while it was read', ErrorCodes.CONFLICT);
-      items.push({ id, terms, format, passages: content.passages, hiddenParts, unreadStyles, ...(pictures === undefined ? {} : { pictures }) });
+      items.push({ id, terms, format, passages: content.passages, hiddenParts, unreadStyles, ...(pictures === undefined ? {} : { pictures }), ...(scanned ? { scanned: { pages: scanned.pages, notRead: scanned.notRead, figures: scanned.figures, open: scanned.open } } : {}) });
     }
     return items;
   }
 
   /** Checks an exported source whole, as if somebody had written it by hand. */
   checkExport(value: unknown): SourceExport {
-    const { id, terms, format, passages, hiddenParts, unreadStyles, pictures = 0 } = onlyKeys(value, 'a source of a bundle', ['id', 'terms', 'format', 'passages', 'hiddenParts', 'unreadStyles', ...(isRecord(value) && Object.hasOwn(value, 'pictures') ? ['pictures'] : [])]);
+    const { id, terms, format, passages, hiddenParts, unreadStyles, pictures = 0, scanned } = onlyKeys(value, 'a source of a bundle', ['id', 'terms', 'format', 'passages', 'hiddenParts', 'unreadStyles', ...['pictures', 'scanned'].filter((name) => isRecord(value) && Object.hasOwn(value, name))]);
     const { maxSourcePassages, maxSourceCharacters } = this.parts.limits;
     if (!(FORMATS as readonly unknown[]).includes(format) || [hiddenParts, unreadStyles, pictures].some((count) => !Number.isSafeInteger(count) || (count as number) < 0)) throw wrong('a source of the bundle is not usable');
     if (!Array.isArray(passages) || passages.length === 0 || passages.length > maxSourcePassages) throw wrong('a source of the bundle has no usable passages');
@@ -257,16 +297,21 @@ export class Library {
       return sound;
     });
     if (characters > maxSourceCharacters) throw refusal('too_large', 'a source of the bundle is too large');
-    return { id: checkId(id), terms: checkTerms(terms), format: format as Format, passages: list, hiddenParts: hiddenParts as number, unreadStyles: unreadStyles as number, ...(pictures === 0 ? {} : { pictures: pictures as number }) };
+    // What was read from a picture says so, or nobody would know that its figures had to be compared.
+    if (list.some(({ certainty }) => certainty !== undefined) !== (scanned !== undefined)) throw wrong('a source of the bundle does not say what of it was read from pictures');
+    return { id: checkId(id), terms: checkTerms(terms), format: format as Format, passages: list, hiddenParts: hiddenParts as number, unreadStyles: unreadStyles as number, ...(pictures === 0 ? {} : { pictures: pictures as number }), ...(scanned === undefined ? {} : { scanned: checkScanned(scanned) }) };
   }
 
   /** Puts a source of a bundle to use. The bundle itself was approved by a second person. An address is read again soon, because a bundle can be old. */
   async restore(scope: TenantScope, value: unknown, by: ActorRef): Promise<void> {
-    const { id, terms, format, passages, hiddenParts, unreadStyles, pictures = 0 } = this.checkExport(value);
+    const { id, terms, format, passages, hiddenParts, unreadStyles, pictures = 0, scanned } = this.checkExport(value);
     const { shelf } = this.parts;
     const before = await shelf.get(scope, id);
-    const version = await this.#keep(scope, id, { format, terms, by }, passages, { hiddenParts, unreadStyles, pictures, unseenCharacters: 0 }, true);
+    const kept = await this.keep(scope, id, { format, terms, by }, passages, { hiddenParts, unreadStyles, pictures, unseenCharacters: 0 }, true);
     const base = before?.record ?? empty(id, this.now());
+    // Where the very same version is there, its pictures are as well.
+    const own = base.active?.id === kept.id ? base.active.scanned : undefined;
+    const version: Version = scanned ? { ...kept, scanned: own ?? { file: null, confirmed: [], struck: [], ...scanned } } : kept;
     if (base.active?.id === version.id && same(base.active.terms, terms) && base.active.hiddenParts === hiddenParts && base.active.unreadStyles === unreadStyles && (base.active.pictures ?? 0) === pictures) return;
     await shelf.put(scope, { ...base, state: 'active', active: version, waiting: null, wanted: null, attempt: null, changedAt: this.now() }, before?.revision ?? 0);
     await this.note(scope, 'source.used', by, id, { version: version.id, replaces: base.active?.id ?? null, labels: [...terms.labels] });
@@ -276,5 +321,12 @@ export class Library {
   }
 }
 
+const isCount = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
+function checkScanned(value: unknown): ScannedExport {
+  const { pages, notRead, figures, open } = onlyKeys(value, 'what a source says of its pictures', ['pages', 'notRead', 'figures', 'open']);
+  const isPages = (list: unknown): list is number[] => Array.isArray(list) && list.length <= 5000 && list.every((page) => isCount(page) && page > 0);
+  if (!isPages(pages) || pages.length === 0 || !isPages(notRead) || !isCount(figures) || !isCount(open) || open > figures) throw wrong('what a source of the bundle says of its pictures is not usable');
+  return { pages, notRead, figures, open };
+}
+
 export const payloadOf = (payload: UsePayload): JsonObject => asJson(payload);
-export { same as sameValue };

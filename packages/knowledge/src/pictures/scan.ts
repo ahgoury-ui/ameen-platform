@@ -29,8 +29,8 @@ export interface Scan {
   readonly shown: Shown;
 }
 
-/** More lines than any page has. */
-export const MOST_LINES = 1500;
+/** Reading takes a fifth of a second for each line and more on a slower machine: with more of them the time of a page runs out, and is lost. */
+export const MOST_LINES = 400;
 /** Pieces of a line are shown a little wider, or two thin digits that are alike run into one. */
 const WIDER = 1.4;
 
@@ -78,14 +78,19 @@ function assertClear(lines: readonly LineRead[], arabic: boolean): void {
   if (words.filter(({ kind }) => kind === 'unread').length * 2 > words.length) throw refused('picture_unclear');
 }
 
+/** Refuses a page by what the line finder says of it, before a line is read. */
+export function assertLines(found: readonly Line[]): void {
+  if (found.length === 0) throw refused('no_text');
+  if (found.length > MOST_LINES) throw refused('picture_too_full');
+  if (found.filter((line) => heightOf(line) > 1.5 * lengthOf(line)).length > found.filter((line) => lengthOf(line) > 1.5 * heightOf(line)).length) throw refused('picture_turned');
+}
+
 export async function scan(picture: Picture, languages: readonly PictureLanguage[], models: string): Promise<Scan> {
   // All files are looked at before the first one is used.
   const [finder, latin, latinSigns, arabic, arabicSigns] = (['lines', 'latin', 'latinSigns', 'arabic', 'arabicSigns'] as const).map((name) => loadModel(models, name)) as [Uint8Array, Uint8Array, Uint8Array, Uint8Array, Uint8Array];
   const signs = (bytes: Uint8Array): readonly string[] => signsOf(new TextDecoder().decode(bytes));
   const found = await findLines(picture, await loadRuntime(finder));
-  if (found.length === 0) throw refused('no_text');
-  if (found.length > MOST_LINES) throw refused('picture_unclear');
-  if (found.filter((line) => heightOf(line) > 1.5 * lengthOf(line)).length > found.filter((line) => lengthOf(line) > 1.5 * heightOf(line)).length) throw refused('picture_turned');
+  assertLines(found);
   const readers = [signReader(await loadRuntime(latin), signs(latinSigns)), signReader(await loadRuntime(arabic), signs(arabicSigns))] as const;
   const seen: LineSeen[] = [];
   for (const line of found) seen.push(await seeLine(picture, line, ...readers));

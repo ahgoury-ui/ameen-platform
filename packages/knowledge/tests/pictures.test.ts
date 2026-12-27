@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import { marksOf, readJpeg } from '../src/pictures/jpeg.js';
 import { pictureFormatOf } from '../src/pictures/picture.js';
 import { readPng } from '../src/pictures/png.js';
+import { assertLines } from '../src/pictures/scan.js';
 import { PNG_START, chunk, header, heldAs, jpegSegment, makeJpeg, makePng, plainRows } from './make-pictures.js';
 
 const reason = (wanted: string) => (error: unknown): boolean => {
@@ -117,4 +118,12 @@ test('a picture is known by its first bytes, and other kinds are told what to do
   assert.deepEqual([small(), makeJpeg(8, 8, [1])].map(pictureFormatOf), ['png', 'jpeg']);
   for (const start of ['II*\0', 'MM\0*', 'GIF89a', 'BM12', 'RIFF\u0010\0\0\0WEBPVP8 ']) assert.throws(() => pictureFormatOf(Buffer.from(start, 'latin1')), reason('picture_form'), start);
   for (const start of ['', '%PDF-1.7', '<svg/>']) assert.throws(() => pictureFormatOf(Buffer.from(start)), reason('format_mismatch'), start);
+});
+
+test('a page is refused by its lines before one of them is read: none, more than are read in time, or lying on its side', () => {
+  const lines = (count: number, long = 300): Parameters<typeof assertLines>[0] => Array.from({ length: count }, (_, at) => ({ x: 0, y: at * 20, cos: 1, sin: 0, from: 0, to: long, above: -8, below: 8 }));
+  assertLines(lines(400));
+  assert.throws(() => assertLines([]), reason('no_text'));
+  assert.throws(() => assertLines(lines(401)), reason('picture_too_full'));
+  assert.throws(() => assertLines([...lines(3, 5), ...lines(1)]), reason('picture_turned'));
 });

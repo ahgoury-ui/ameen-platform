@@ -21,6 +21,28 @@ export type Origin =
     readonly refreshHours: number | null;
   };
 
+/** What of a version was read from pictures. */
+export interface Scanned {
+  /** What the original and what was read of it are kept under. `null`: it came with a bundle, which has the text alone. */
+  readonly file: string | null;
+  readonly pages: readonly number[];
+  /** Pages that are pictures and could not be read: whoever approves is told. */
+  readonly notRead: readonly number[];
+  readonly figures: number;
+  /** Figures nobody has compared with the picture yet. While there are any, the version cannot be used. */
+  readonly open: number;
+  /** Those a person found to be right, and those found to be wrong, which are not told. */
+  readonly confirmed: readonly string[];
+  readonly struck: readonly string[];
+}
+
+/** A file whose pages are still to be read as pictures. */
+export interface ScanFile {
+  readonly name: string;
+  readonly format: Format;
+  readonly pages: readonly number[];
+}
+
 export interface Version {
   /** Of its text and what is indexed with it: the same content has the same name. */
   readonly id: string;
@@ -35,6 +57,8 @@ export interface Version {
   readonly unseenCharacters: number;
   /** Pictures and pages without text, where there are any: what is written in them was not read. */
   readonly pictures?: number;
+  /** Where any of it was read from pictures. */
+  readonly scanned?: Scanned;
   /** When its text was last known to be what the origin says. */
   readonly checkedAt: IsoTimestamp;
   readonly addedAt: IsoTimestamp;
@@ -62,8 +86,8 @@ export interface SourceRecord {
   readonly active: Version | null;
   /** What waits for a second person. */
   readonly waiting: Version | null;
-  /** An address that was named and has not been read yet. */
-  readonly wanted: { readonly terms: Terms; readonly by: ActorRef } | null;
+  /** An address that was named, or a file with pictures (`file`), and has not been read yet. */
+  readonly wanted: { readonly terms: Terms; readonly by: ActorRef; readonly file?: ScanFile } | null;
   readonly attempt: Attempt | null;
   readonly embedded: Embedded | null;
   /** Why the version in use has no vectors, where that did not work. */
@@ -90,5 +114,7 @@ export const audienceOf = (labels: readonly string[]): string => (labels.length 
 export const maySee = (labels: readonly string[], caller: ReadonlySet<string>): boolean => labels.length === 0 || labels.some((label) => caller.has(label));
 export const isExpired = (expiresAt: IsoTimestamp | null, now: number): boolean => expiresAt !== null && Date.parse(expiresAt) <= now;
 export const blobKey = (source: string, version: string): string => `knowledge/${source}/${version}`;
+/** Of a file whose pages are pictures: the original, what was read of it, and the pages as they are shown. */
+export const partKey = (source: string, file: string, part: string): string => `${blobKey(source, file)}/${part}`;
 export const vectorId = (source: string, version: string, passage: number): string => `${source}/${version}/${passage}`;
 export const asJson = (value: unknown): Record<string, JsonValue> => JSON.parse(JSON.stringify(value)) as Record<string, JsonValue>;

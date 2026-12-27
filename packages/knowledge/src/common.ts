@@ -13,6 +13,8 @@ export interface KnowledgeLimits {
   /** Characters of the text that is taken from one document. */
   readonly maxSourceCharacters: number;
   readonly maxSourcePassages: number;
+  /** Pages of one document that are read as pictures. Each takes some twenty seconds of a processor. */
+  readonly maxScannedPages: number;
   /** For one tenant. */
   readonly maxSources: number;
   readonly maxTenantCharacters: number;
@@ -25,7 +27,7 @@ export interface KnowledgeLimits {
 }
 
 export const DEFAULT_KNOWLEDGE_LIMITS: KnowledgeLimits = Object.freeze({
-  maxDocumentCharacters: 2_000_000, maxFileBytes: 4 * 1024 * 1024, maxFetchBytes: 2 * 1024 * 1024, fetchTimeoutMs: 15_000, maxSourceCharacters: 300_000, maxSourcePassages: 2000,
+  maxDocumentCharacters: 2_000_000, maxFileBytes: 4 * 1024 * 1024, maxFetchBytes: 2 * 1024 * 1024, fetchTimeoutMs: 15_000, maxSourceCharacters: 300_000, maxSourcePassages: 2000, maxScannedPages: 20,
   maxSources: 200, maxTenantCharacters: 1_000_000, maxAnswers: 500, maxAnswerCharacters: 300_000, maxAudiences: 32, maxCachedCharacters: 20_000_000,
 });
 
@@ -33,7 +35,7 @@ export const DEFAULT_KNOWLEDGE_LIMITS: KnowledgeLimits = Object.freeze({
 export type Reason =
   | ReadReason | 'type_refused' | 'reader_busy' | 'reader_unavailable'
   | 'quota_sources' | 'quota_characters' | 'quota_answers' | 'quota_audiences' | 'address_refused' | 'addresses_off' | 'field' | 'not_waiting' | 'withdrawn' | 'expired' | 'changed' | 'exists' | 'unknown_source'
-  | 'source_not_in_use' | 'source_labels' | 'question_taken' | 'needs_tool' | 'http_status' | 'unknown';
+  | 'figures_open' | 'source_not_in_use' | 'source_labels' | 'question_taken' | 'needs_tool' | 'http_status' | 'unknown';
 
 export function refusal(reason: Reason, detail: string, code: ErrorCode = ErrorCodes.VALIDATION_FAILED): PlatformError {
   return new PlatformError(code, `knowledge: ${detail}`, { details: { reason, detail } });

@@ -9,7 +9,7 @@
  * the runtime understood from a message, with its values shown and the customer's yes awaited.
  */
 import { ErrorCodes, autonomyAllows, type ActionDef, type ModelToolCall, type ModelToolDef } from '@ameen/kernel';
-import { allowedAt, carryOut, executeReads, prepare, refuse, type Intent } from '../act.js';
+import { allowedAt, carryOut, executeReads, prepare, type Intent } from '../act.js';
 import { routeOfAction } from '../dialogue.js';
 import { callModel, modelAllowed, toolOf } from '../model.js';
 import { saidValues } from '../slots.js';
@@ -39,48 +39,68 @@ const toolsFor = (ctx: TurnContext, reads: readonly ActionDef[], changes: readon
 const taskFor = (changes: readonly ActionDef[]): string => (changes.length === 0 ? PLAN_TASK : [CHANGES_TASK, ...changes.map(({ id }) => `- ${id}`)].join('\n'));
 const offered = (ctx: TurnContext): Promise<boolean> => ctx.journal.step('model.pass', async () => (await ctx.options.proposals?.offers(ctx.tenant).catch(() => false)) ?? false);
 
-/**
- * A change the model asked for. It is taken up when the model that answered has a pass for this
- * very action, whichever model that was in the end; otherwise it is refused, on record.
- */
-async function proposed(ctx: TurnContext, intent: Intent, action: ActionDef, call: ModelToolCall, modelRef: string | undefined, may: boolean): Promise<Intent | Part> {
-  const pass = await ctx.journal.step('model.pass', async () => (may && modelRef !== undefined ? ((await ctx.options.proposals?.passOf(ctx.tenant, modelRef, action).catch(() => undefined)) ?? null) : null));
-  const change: Intent = { text: intent.text, ...(intent.matcher ? { matcher: intent.matcher } : {}), route: routeOfAction(ctx, action, 'model'), slots: saidValues(action, call.arguments, intent.text, ctx.when) };
-  return pass === null ? refuse(ctx, change, action, 'model', ErrorCodes.FORBIDDEN, 'L3') : { ...change, pass };
+/** A change the model asked for, when the model that answered has a pass for this very action, whichever model that was in the end. */
+async function proposed(ctx: TurnContext, intent: Intent, action: ActionDef, call: ModelToolCall, modelRef: string | undefined): Promise<Intent | undefined> {
+  const pass = await ctx.journal.step('model.pass', async () => (modelRef === undefined ? null : ((await ctx.options.proposals?.passOf(ctx.tenant, modelRef, action).catch(() => undefined)) ?? null)));
+  if (pass === null) return undefined;
+  return { text: intent.text, ...(intent.matcher ? { matcher: intent.matcher } : {}), route: routeOfAction(ctx, action, 'model'), slots: saidValues(action, call.arguments, intent.text, ctx.when), chosenBy: { by: 'model', pass } };
 }
 
+/** What a model may choose from. `changes` is empty where it has no pass to propose one. */
+interface Offer {
+  readonly reads: readonly ActionDef[];
+  readonly changes: readonly ActionDef[];
+}
 interface Choice {
   readonly reads: readonly Intent[];
-  readonly change?: Intent | Part;
+  readonly change?: Intent;
+  /** The model that answered proposed a change and has no pass for it. */
+  readonly withheld?: true;
 }
 
-async function chosen(ctx: TurnContext, intent: Intent, from: { readonly reads: readonly ActionDef[]; readonly changes: readonly ActionDef[]; readonly may: boolean }, task: string, left: number): Promise<Choice> {
-  const answer = await callModel(ctx, { task: 'plan', messages: [{ role: 'user', content: intent.text }], tools: toolsFor(ctx, from.reads, from.may ? from.changes : []), toolChoice: 'auto' }, task);
+async function chosen(ctx: TurnContext, intent: Intent, { reads: from, changes }: Offer, left: number, again: string): Promise<Choice> {
+  const answer = await callModel(ctx, { task: 'plan', messages: [{ role: 'user', content: intent.text }], tools: toolsFor(ctx, from, changes), toolChoice: 'auto' }, `${taskFor(changes)}${again}`);
   const calls: readonly ModelToolCall[] = answer?.toolCalls ?? [];
   const reads: Intent[] = [];
-  let change: Intent | Part | undefined;
+  let [asked, change]: [boolean, Intent | undefined] = [false, undefined];
   for (const call of calls.slice(0, left)) {
-    const read = from.reads.find(({ id }) => id === call.name);
-    const write = from.changes.find(({ id }) => id === call.name);
-    if (read) reads.push({ text: intent.text, route: routeOfAction(ctx, read, 'model'), slots: {}, modelArgs: call.arguments });
-    else if (write && change === undefined) change = await proposed(ctx, intent, write, call, answer?.modelRef, from.may);
+    const read = from.find(({ id }) => id === call.name);
+    const write = changes.find(({ id }) => id === call.name);
+    if (read) reads.push({ text: intent.text, route: routeOfAction(ctx, read, 'model'), slots: {}, modelArgs: call.arguments, chosenBy: { by: 'model' } });
+    else if (write && !asked) {
+      asked = true;
+      change = await proposed(ctx, intent, write, call, answer?.modelRef);
     // A call for anything that was not offered is not a request, and neither is a second change: it is dropped and written down.
-    else await ctx.audit('runtime.plan.rejected', `turn:${ctx.turnId}`, { requestId: ctx.turnId, reason: write ? 'one_change' : 'not_offered' });
+    } else await ctx.audit('runtime.plan.rejected', `turn:${ctx.turnId}`, { requestId: ctx.turnId, reason: write ? 'one_change' : 'not_offered' });
   }
-  return { reads, ...(change ? { change } : {}) };
+  return { reads, ...(change ? { change } : asked ? { withheld: true as const } : {}) };
+}
+
+/** On record that a model was not let near changes: it was not asked about them, or what it proposed was dropped. The customer gets the answer of L2, which is no refusal. */
+const withhold = (ctx: TurnContext): Promise<unknown> => ctx.audit('runtime.changes.withheld', `turn:${ctx.turnId}`, { requestId: ctx.turnId, reason: 'model', sessionId: ctx.request.sessionId });
+
+/**
+ * One choice. Another model than the one with the pass may have answered: one on trial, or one that
+ * stands in. What it proposed is then dropped, and the message is put to a model once more as at L2.
+ */
+async function choose(ctx: TurnContext, intent: Intent, offer: Offer, left: number, again: string): Promise<Choice> {
+  const choice = await chosen(ctx, intent, offer, left, again);
+  if (!choice.withheld) return choice;
+  await withhold(ctx);
+  return choice.reads.length > 0 || offer.reads.length === 0 ? { reads: choice.reads } : chosen(ctx, intent, { reads: offer.reads, changes: [] }, left, again);
 }
 
 /** What a model chose for one request: the reads, carried out together, and then a change, if it proposed one. A call the gateway found not valid may be chosen once more; no result is shown for that. */
 async function plannedFor(ctx: TurnContext, intent: Intent): Promise<(Intent | Part)[]> {
   const [reads, changes] = [readsOf(ctx, intent), changesOf(ctx, intent)];
-  const from = { reads, changes, may: changes.length > 0 && (await offered(ctx)) };
-  // The model is then asked about reads alone, as at L2. That it was not asked about changes is on record.
-  if (changes.length > 0 && !from.may) await ctx.audit('runtime.changes.withheld', `turn:${ctx.turnId}`, { requestId: ctx.turnId, reason: 'model', sessionId: ctx.request.sessionId });
+  const may = changes.length > 0 && (await offered(ctx));
+  if (changes.length > 0 && !may) await withhold(ctx);
+  const offer: Offer = { reads, changes: may ? changes : [] };
   const items: (Intent | Part)[] = [];
   let left = ctx.limits.maxToolSteps;
-  let task = taskFor(from.may ? changes : []);
-  for (let round = 0; round < ctx.limits.maxPlanRounds && left > 0 && (reads.length > 0 || from.may); round += 1) {
-    const choice = await chosen(ctx, intent, from, task, left);
+  let again = '';
+  for (let round = 0; round < ctx.limits.maxPlanRounds && left > 0 && (reads.length > 0 || may); round += 1) {
+    const choice = await choose(ctx, intent, offer, left, again);
     left -= choice.reads.length;
     const ready = [];
     for (const one of choice.reads) {
@@ -94,7 +114,7 @@ async function plannedFor(ctx: TurnContext, intent: Intent): Promise<(Intent | P
     // It ends the plan: a change is the last thing a message leads to.
     if (choice.change) items.push(choice.change);
     if (invalid.length === 0) break;
-    task = `${taskFor(from.may ? changes : [])}\nA call was not valid (${ErrorCodes.VALIDATION_FAILED}): ${invalid.map((part) => part.route.action?.id).join(', ')}. Choose again with valid arguments.`;
+    again = `\nA call was not valid (${ErrorCodes.VALIDATION_FAILED}): ${invalid.map((part) => part.route.action?.id).join(', ')}. Choose again with valid arguments.`;
   }
   return items;
 }

@@ -14,7 +14,7 @@ import {
   type ActionDef, type ActionLookup, type ActionOutcome, type ActorRef, type AutonomyLevel, type ErrorCode, type JsonObject, type JsonValue, type PublicError,
 } from '@ameen/kernel';
 import type { StepInfo } from './journal.js';
-import type { RuntimeMode, TurnContext } from './types.js';
+import type { Chooser, RuntimeMode, TurnContext } from './types.js';
 
 /** The turn was stopped by the kill switch while it ran. */
 export class Halted extends Error {
@@ -45,8 +45,7 @@ export interface Outgoing {
   readonly agentId: string;
   /** The customer said yes to exactly this, after it was shown: `question.ts` decided that. */
   readonly assented?: boolean;
-  /** The pass under which a model proposed this change. */
-  readonly pass?: string;
+  readonly chosenBy: Chooser;
 }
 
 /** A confirmation of the gateway that waits for its answer. */
@@ -55,7 +54,7 @@ export interface Waiting {
   readonly key?: string;
   readonly action: ActionDef;
   readonly level: AutonomyLevel;
-  readonly pass?: string;
+  readonly chosenBy: Chooser;
 }
 
 interface Plain {
@@ -66,7 +65,7 @@ interface OnAction {
   readonly action: ActionDef;
   readonly level: AutonomyLevel;
   readonly assented?: boolean;
-  readonly pass?: string;
+  readonly chosenBy: Chooser;
 }
 type Op = Plain | OnAction;
 
@@ -86,9 +85,12 @@ export function customerInPerson(ctx: TurnContext): boolean {
 /** The ceiling in force for a mode: safe mode allows what needs no model and changes nothing. */
 const ceilingIn = (ctx: TurnContext, mode: RuntimeMode): AutonomyLevel => (mode === 'safe' || ctx.mode === 'safe' ? AUTONOMY_LEVELS[0] : ctx.ceiling);
 
-/** The pass of a change, to be carried along with it. */
-export const passOf = ({ pass }: { readonly pass?: string }): { readonly pass?: string } => (pass === undefined ? {} : { pass });
-const stillPasses = (ctx: TurnContext, pass: string, action: ActionDef): Promise<boolean> => (ctx.options.proposals?.holds(ctx.tenant, pass, action) ?? Promise.resolve(false)).catch(() => false);
+/** Whether a change may be sent as far as who chose it goes: rules may, and a model only while it has its pass. Where it is not known who did, it may not. */
+async function mayHaveChosen(ctx: TurnContext, chosenBy: Chooser | undefined, action: ActionDef): Promise<boolean> {
+  if (chosenBy?.by === 'rules') return true;
+  if (chosenBy?.pass === undefined) return false;
+  return (ctx.options.proposals?.holds(ctx.tenant, chosenBy.pass, action) ?? Promise.resolve(false)).catch(() => false);
+}
 
 /**
  * Whether something may happen now. Throws `Halted` when the tenant or the platform is stopped.
@@ -112,7 +114,7 @@ export async function permit(ctx: TurnContext, op: Op): Promise<Held | undefined
   // A yes counts only from the customer in person, on whatever path it came.
   if ((op.kind === 'accept' || (op.kind === 'write' && op.assented === true)) && !customerInPerson(ctx)) return 'assent';
   // What a model proposed is sent only while that model still has its pass, whoever said yes to it.
-  if (op.kind !== 'read' && op.pass !== undefined && !(await stillPasses(ctx, op.pass, op.action))) return 'model';
+  if (op.kind !== 'read' && !(await mayHaveChosen(ctx, op.chosenBy, op.action))) return 'model';
   return undefined;
 }
 
@@ -171,7 +173,7 @@ async function whatBecame(ctx: TurnContext, action: ActionDef, key: string): Pro
 export function requesting(ctx: TurnContext, out: Outgoing): (info: StepInfo) => Promise<JsonValue> {
   const run = async (info: StepInfo): Promise<Answered> => {
     const write = out.action.access === 'write';
-    const held = await permit(ctx, { kind: write ? 'write' : 'read', action: out.action, level: out.level, ...(out.assented ? { assented: true } : {}), ...passOf(out) });
+    const held = await permit(ctx, { kind: write ? 'write' : 'read', action: out.action, level: out.level, ...(out.assented ? { assented: true } : {}), chosenBy: out.chosenBy });
     if (held) return heldAs(held);
     if (write && ctx.journal.resumed > 0) return info.interrupted ? whatBecame(ctx, out.action, `turn:${info.key}`) : { status: 'interrupted' };
     const answer = await send(ctx, out, `turn:${info.key}`);
@@ -223,7 +225,7 @@ export function answering(ctx: TurnContext, waiting: Waiting, accepted: boolean)
       const held = await permit(ctx, { kind: 'decline' });
       return held ? heldAs(held) : submit(ctx, waiting, false);
     }
-    const held = await permit(ctx, { kind: 'accept', action: waiting.action, level: waiting.level, ...passOf(waiting) });
+    const held = await permit(ctx, { kind: 'accept', action: waiting.action, level: waiting.level, chosenBy: waiting.chosenBy });
     if (held) return heldAs(held);
     if (ctx.journal.resumed === 0) return submit(ctx, waiting, true);
     if (info.interrupted) return afterYes(ctx, waiting);

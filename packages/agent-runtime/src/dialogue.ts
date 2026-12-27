@@ -6,7 +6,6 @@
 import type { ActionDef, JsonValue, SlotDef } from '@ameen/kernel';
 import { withoutFilling, type Intent } from './act.js';
 import { asksSomething } from './cues.js';
-import { passOf } from './gate.js';
 import { say, sayings } from './messages.js';
 import type { Said } from './question.js';
 import { routeByData, type Route } from './router.js';
@@ -95,7 +94,7 @@ export function continueFilling(ctx: TurnContext, said: Said): Continued {
   const filling = ctx.dialogue.filling as Filling;
   const action = ctx.view.actions.get(filling.action);
   if (!action) return { dropped: true };
-  const intent = (slots: Filling['slots']): Intent => ({ text: said.text, route: routeOfAction(ctx, action, 'dialogue', filling.ruleId), slots, ...passOf(filling) });
+  const intent = (slots: Filling['slots']): Intent => ({ text: said.text, route: routeOfAction(ctx, action, 'dialogue', filling.ruleId), slots, chosenBy: filling.chosenBy });
   const slotsOfAction = askable(action);
   const asked = slotsOfAction.find((slot) => slot.name === filling.asked);
   const text = said.text.trim();

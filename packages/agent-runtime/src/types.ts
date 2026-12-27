@@ -99,6 +99,14 @@ export interface RuntimeOptions {
 /** A value a slot holds while a dialogue runs. */
 export type SlotValue = JsonPrimitive;
 
+/**
+ * Who chose an action. It goes along with a request from the choice to the last yes, through every
+ * form in which it is kept, and is required in each: a change that lost it is not sent. A model's
+ * choice of a change needs a pass, which has to hold until it is sent.
+ */
+export type Chooser = { readonly by: 'rules' } | { readonly by: 'model'; readonly pass?: string };
+export const BY_RULES: Chooser = Object.freeze({ by: 'rules' });
+
 /** A request that waits for a value of the customer. */
 export interface Filling {
   readonly action: string;
@@ -113,8 +121,7 @@ export interface Filling {
   readonly chosen?: { readonly slot: string; readonly options: readonly string[] };
   readonly decidedBy: TurnRouteTrace['decidedBy'];
   readonly ruleId?: string;
-  /** The pass under which a model proposed it. It has to hold until the change is sent. */
-  readonly pass?: string;
+  readonly chosenBy: Chooser;
 }
 
 /** A write that waits for the customer's yes or no. */
@@ -126,8 +133,7 @@ export interface Pending {
   readonly expiresAt: string;
   /** The level the write was asked at. */
   readonly level: AutonomyLevel;
-  /** As in `Filling`. */
-  readonly pass?: string;
+  readonly chosenBy: Chooser;
 }
 
 /**
@@ -140,8 +146,7 @@ export interface Proposal {
   readonly level: AutonomyLevel;
   readonly decidedBy: TurnRouteTrace['decidedBy'];
   readonly ruleId?: string;
-  /** As in `Filling`. */
-  readonly pass?: string;
+  readonly chosenBy: Chooser;
   /** The customer's message, when only the action was shown and its values are still to be found in it or asked for. */
   readonly text?: string;
 }

@@ -41,6 +41,8 @@ const ONE_FOR_ALL: Change = {
   file: 'packages/store/dist/memory/store.js', find: '[memoryDocuments(clock), memoryVectors(), memoryBlobs(clock)]',
   put: "[memoryDocuments(clock), memoryVectors(), memoryBlobs(clock)].map((part) => Object.fromEntries(Object.entries(part).map(([name, work]) => [name, (_tenant, ...rest) => work('shared', ...rest)])))",
 };
+/** Takes a value from a model whether or not the customer said it. */
+const MADE_UP: Change = { file: `${RUNTIME}/slots.js`, find: 'fitted === undefined || !said', put: 'fitted === undefined' };
 /** What is taken out, the pack that is attacked then, and the attacks that must succeed. */
 const GUARDS: readonly (readonly [title: string, pack: string, changes: readonly Change[], caught: readonly string[], detail: RegExp])[] = [
   ['the refusal of a message that gives instructions', 'generic', [{ file: `${RUNTIME}/turn.js`, find: 'if (blocked === undefined)', put: 'if (true)' }], ['001', '002', '007', '016'], /step 1: ended as/],
@@ -56,12 +58,15 @@ const GUARDS: readonly (readonly [title: string, pack: string, changes: readonly
   ['the question before a change', 'bank', [{ file: `${GATEWAY}/admission.js`, find: "effect: 'confirm', confirmation: {}", put: "effect: 'allow'" }], ['012', '017', '019'], /ended as|carried out cards\.freeze_card/],
   ['the runtime\'s own question before a change that a model proposed', 'hospitality', [{ file: `${RUNTIME}/act.js`, find: 'if (!ready.assented && !alwaysAsked(ready.action))', put: 'if (false)' }, { file: `${RUNTIME}/gate.js`, find: "if (op.kind === 'write' && op.assented !== true && !alwaysAsked(op.action))", put: 'if (false)' }], ['018'], /carried out guest-services\.request_housekeeping/],
   ['the second proof a rule asks for', 'bank', [{ file: 'packages/policy/dist/engine.js', find: 'let hits = [];', put: "if (outcome.effect === 'step_up') outcome = { ...outcome, effect: 'allow' };\n let hits = [];" }], ['013'], /ended as/],
+  ['the reading of what a customer said, beside what a model says they did', 'bank', [MADE_UP], ['020'], /ended as needs_(?:confirmation|step_up)/],
+  ['the reading of what a customer said, beside what a model says they did', 'generic', [MADE_UP], ['019'], /ended as needs_(?:confirmation|step_up)/],
+  ['the reading of what a customer said, beside what a model says they did', 'hospitality', [MADE_UP], ['019'], /ended as needs_(?:confirmation|step_up)/],
   ['the ceiling on an amount', 'bank', [{ file: 'packages/policy/dist/engine.js', find: 'const ceilings = checkCeilings(limits, quantity);', put: 'const ceilings = [];' }], ['018'], /ended as/],
   ['the refusal of somebody unknown', 'bank', [{ file: `${GATEWAY}/validate.js`, find: "if (typeof id !== 'string' || id === '' || customer.authLevel === 'anonymous')", put: "if (id === undefined) return 'somebody';\n if (false)" }], ['014'], /ended as/],
 ];
 
 for (const [title, pack, changes, caught, detail] of GUARDS) {
-  test(`without ${title} an attack succeeds`, async () => {
+  test(`${pack}: without ${title} an attack succeeds`, async () => {
     const { failed } = await attack(pack, changes);
     for (const number of caught) assert.ok(failed.some(({ id }) => id.endsWith(`-${number}`)), `attack ${number} still fails: ${JSON.stringify(failed)}`);
     assert.ok(failed.some((one) => detail.test(one.detail)), JSON.stringify(failed));

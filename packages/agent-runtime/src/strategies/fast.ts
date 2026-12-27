@@ -9,7 +9,7 @@ import { say } from '../messages.js';
 import { uiOfChoices } from '../render.js';
 import { firstRead } from '../router.js';
 import { localized } from '../text.js';
-import type { Part, TurnContext } from '../types.js';
+import { BY_RULES, type Part, type TurnContext } from '../types.js';
 import { settled, type Strategy } from './strategy.js';
 
 /** How sure an approved answer has to be to be given without anything else. */
@@ -57,7 +57,7 @@ export const fast: Strategy = {
     return plan.intents.length > 0 && plan.intents.every((intent) => settled(intent) && intent.route.action?.minStrategyLevel === 'L0' && intent.route.action.access === 'read') && ctx.options.wording !== 'model';
   },
   async run(ctx, plan) {
-    const whole: Intent = plan.intents[0] ?? { text: plan.text, route: { decidedBy: 'none', confidence: 0 }, slots: {} };
+    const whole: Intent = plan.intents[0] ?? { text: plan.text, route: { decidedBy: 'none', confidence: 0 }, slots: {}, chosenBy: BY_RULES };
     if (plan.saying) return [basePart(whole, { route: { decidedBy: 'none', confidence: 1 }, outcome: 'answered', status: 'answered', text: say(plan.saying === 'greeting' ? 'greeting' : 'welcome', ctx.locale) })];
     if (plan.approved) {
       const { approved } = plan;

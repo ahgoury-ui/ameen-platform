@@ -7,7 +7,7 @@ import { ErrorCodes, publicMessageFor, type ActionDef } from '@ameen/kernel';
 import { basePart, cardFor, carryOutProposal, executeReads, executeWrite, partOf, prepare, withoutFilling, type Intent } from './act.js';
 import { intentsOf } from './decompose.js';
 import { continueFilling, routeOfAction, saidOf, type Said } from './dialogue.js';
-import { answering, customerInPerson, passOf, type Answered } from './gate.js';
+import { answering, customerInPerson, type Answered } from './gate.js';
 import { approvedFor } from './knowledge.js';
 import { say, sayings } from './messages.js';
 import { openTexts } from './patterns.js';
@@ -17,9 +17,9 @@ import { APPROVED_CONFIDENCE } from './strategies/fast.js';
 import { pickStrategy, type Plan } from './strategies/index.js';
 import { settled } from './strategies/strategy.js';
 import { localized } from './text.js';
-import type { Part, Proposal, TurnContext } from './types.js';
+import { BY_RULES, type Part, type Proposal, type TurnContext } from './types.js';
 
-const NOWHERE: Intent = { text: '', route: { decidedBy: 'none', confidence: 0 }, slots: {} };
+const NOWHERE: Intent = { text: '', route: { decidedBy: 'none', confidence: 0 }, slots: {}, chosenBy: BY_RULES };
 const fixed = (ctx: TurnContext, id: Parameters<typeof say>[0], fields: Partial<Part> = {}): Part => basePart(NOWHERE, { outcome: 'answered', status: 'answered', text: say(id, ctx.locale), ...fields });
 const open = (parts: readonly Part[]): boolean => parts.some(({ outcome }) => outcome === 'asked' || outcome === 'confirmation');
 
@@ -88,21 +88,21 @@ async function answerPending(ctx: TurnContext, accepted: boolean): Promise<Part>
     return fixed(ctx, 'staleConfirmation');
   }
   if (accepted && !customerInPerson(ctx)) return notTheCustomer(ctx);
-  const intent: Intent = { text: '', route: routeOfAction(ctx, action), slots: {} };
-  const waiting = { token: pending.token, ...(pending.key === undefined ? {} : { key: pending.key }), action, level: pending.level, ...passOf(pending) };
+  const intent: Intent = { text: '', route: routeOfAction(ctx, action), slots: {}, chosenBy: BY_RULES };
+  const waiting = { token: pending.token, ...(pending.key === undefined ? {} : { key: pending.key }), action, level: pending.level, chosenBy: pending.chosenBy };
   const answer = (await ctx.journal.step('action.confirm', answering(ctx, waiting, accepted))) as unknown as Answered;
   // Held back by the mode or a ceiling: the question stays open, for when that has passed. A model that lost its pass is no such case.
   if (answer.status !== 'held' || answer.reason === 'model') ctx.dialogue = rest;
-  return partOf(ctx, { intent, action, args: {}, level: pending.level, agentId: ctx.view.home(action.id)?.agent.id ?? 'agent' }, answer);
+  return partOf(ctx, { intent, action, args: {}, level: pending.level, agentId: ctx.view.home(action.id)?.agent.id ?? 'agent', chosenBy: pending.chosenBy }, answer);
 }
 
 /** A yes to a write the runtime showed: the write as it was shown, checked as things stand now. */
 async function carryProposal(ctx: TurnContext, proposal: Proposal, action: ActionDef): Promise<Part> {
   const route = routeOfAction(ctx, action, proposal.decidedBy, proposal.ruleId);
-  if (proposal.text === undefined) return carryOutProposal(ctx, { text: '', route, slots: {}, ...passOf(proposal) }, proposal.args, proposal.level);
+  if (proposal.text === undefined) return carryOutProposal(ctx, { text: '', route, slots: {}, chosenBy: proposal.chosenBy }, proposal.args, proposal.level);
   // Only the action was shown. Its values are looked for in the message it came from, and asked for; a change with values is shown once more with them.
   const matcher = await ctx.texts?.part(proposal.text);
-  return carry(ctx, { text: proposal.text, ...(matcher ? { matcher } : {}), route, slots: {}, assent: true, ...passOf(proposal) });
+  return carry(ctx, { text: proposal.text, ...(matcher ? { matcher } : {}), route, slots: {}, assent: true, chosenBy: proposal.chosenBy });
 }
 
 /** The answer to a write the runtime showed and has not sent. */
@@ -145,7 +145,7 @@ async function giveUp(ctx: TurnContext): Promise<Part> {
 async function chosen(ctx: TurnContext, actionId: string): Promise<Part[]> {
   const action = ctx.view.actions.get(actionId);
   if (!action) return [fixed(ctx, 'nothingOpen')];
-  return byStrategy(ctx, { text: '', intents: [{ text: '', route: routeOfAction(ctx, action), slots: {} }] });
+  return byStrategy(ctx, { text: '', intents: [{ text: '', route: routeOfAction(ctx, action), slots: {}, chosenBy: BY_RULES }] });
 }
 
 /** Writes down what the way in found, and refuses a message it marked. */
@@ -190,7 +190,7 @@ function stillOpen(ctx: TurnContext, parts: readonly Part[]): Part[] {
   const { question, filling, proposal } = ctx.dialogue;
   const action = question && question.turnId !== ctx.turnId ? ctx.view.actions.get(question.action) : undefined;
   if (!question || !action) return [];
-  const intent: Intent = { text: '', route: routeOfAction(ctx, action), slots: {} };
+  const intent: Intent = { text: '', route: routeOfAction(ctx, action), slots: {}, chosenBy: BY_RULES };
   const text = say('stillOpen', ctx.locale, { title: localized(action.title, ctx.locale) || action.id });
   // Beside a refusal it is said and no more: the answer of the turn is the refusal.
   if (parts.length > 0 && parts.every(({ status }) => status === 'refused')) return [basePart(intent, { outcome: 'none', status: 'refused', text, ...(question.kind === 'slot' ? {} : { ui: [cardFor(ctx, action, proposal?.args ?? {}, question)] }) })];

@@ -12,7 +12,7 @@ import type { ToolView } from './pack-view.js';
 import type { Matcher } from './patterns.js';
 import { accountIdSpans, fold, foldDigits, wordsOf } from './text.js';
 import type { SlotValue } from './types.js';
-import { dateFrom, dateTimeFrom, type When } from './when.js';
+import { dateFrom, dateSaid, dateTimeFrom, momentSaid, type When } from './when.js';
 
 /** The slot the runtime fills from the conversation itself (see `signals.ts`). */
 export const SIGNALS_SLOT = 'signals';
@@ -163,22 +163,42 @@ export function fromHints(action: ActionDef, tool: ToolView | undefined, text: M
 const standsIn = (text: string, written: string): boolean => wordsOf(written).length > 0 && ` ${wordsOf(text).join(' ')} `.includes(` ${wordsOf(written).join(' ')} `);
 /** A figure without what only groups it, and without the zeros behind its point. */
 const plainFigure = (written: string): string => foldDigits(written).replace(/[,٬\s]/gu, '').replace('٫', '.').replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
-const figuresIn = (text: string): string[] => (foldDigits(text).match(/\d[\d.,٬٫]*/gu) ?? []).map(plainFigure);
+
+/** Whether a figure stands in a text as a whole figure: not as a part of another, and with no currency or magnitude beside it that makes it another value. */
+function figureStandsIn(text: string, written: string): boolean {
+  const folded = foldDigits(text);
+  return [...folded.matchAll(/\d(?:[\d.,٬٫]*\d)?/gu)].some((match) => plainFigure(match[0]) === plainFigure(written) && wholeFigure(folded, match, ''));
+}
+
+/**
+ * What the customer's own message says for a slot whose values are not written as they are: a
+ * choice, a yes, a day or a moment. It is read here without the model, and one that is not said, or
+ * not said clearly, is not there.
+ */
+function readFrom(slot: SlotDef, text: string, when: When): SlotValue | undefined {
+  switch (slot.type) {
+    case 'enum': return enumOf(slot, wordsOf(text).join(' '));
+    case 'date': return dateSaid(text, when);
+    case 'datetime': return momentSaid(text, when);
+    // A yes or a no is said to a question. In a request only the hints of the pack can find one, and they are read beside this.
+    default: return undefined;
+  }
+}
 
 /**
  * The values a model gave for a change, as far as the customer's message holds them. A text, a
- * number or an amount has to stand there as it is; a date, a choice or a yes has to be one. What is
- * left out is asked of the customer, and what the packs' own hints find goes before it.
+ * number or an amount has to stand there as it is; a choice, a day or a moment has to be what the
+ * message is read to say without the model. What is left out is asked of the customer, and what
+ * the packs' own hints find goes before it.
  */
 export function saidValues(action: ActionDef, given: JsonObject, text: string, when: When): Record<string, SlotValue> {
   return Object.fromEntries(askable(action).flatMap((slot): [string, SlotValue][] => {
     const value = Object.hasOwn(given, slot.name) ? given[slot.name] : undefined;
-    if (typeof value !== 'string' && typeof value !== 'number' && typeof value !== 'boolean') return [];
+    if (typeof value !== 'string' && typeof value !== 'number') return [];
     const written = String(value);
-    if (slot.type === 'string' && !standsIn(text, written)) return [];
-    if (['number', 'integer', 'amount'].includes(slot.type) && !figuresIn(text).includes(plainFigure(written))) return [];
     const fitted = valueFor(slot, written, when);
-    return fitted === undefined ? [] : [[slot.name, fitted]];
+    const said = slot.type === 'string' ? standsIn(text, written) : FIGURES.has(slot.type) ? figureStandsIn(text, written) : fitted === readFrom(slot, text, when);
+    return fitted === undefined || !said ? [] : [[slot.name, fitted]];
   }));
 }
 

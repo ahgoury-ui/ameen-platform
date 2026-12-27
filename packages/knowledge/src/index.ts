@@ -86,3 +86,6 @@ export { dueAt, type KnowledgeFetcher } from './library/work.js';
 export type { Nearness } from './search/rank.js';
 export { foldText, foldWord, foldedWords, termsOf } from './text/words.js';
 export { questionKey } from './text/question.js';
+export { PICTURE_ENTRY, PICTURE_FILES, MOST_SCAN_BYTES, checkScan, type PictureReader } from './pictures/port.js';
+export { PICTURE_LANGUAGES, type PictureLanguage, type Scan, type ScannedLine } from './pictures/scan.js';
+export { PICTURE_MODELS, isModelFile, type ModelFile } from './pictures/models.js';

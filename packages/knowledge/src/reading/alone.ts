@@ -38,6 +38,14 @@ export function withoutWebAssembly(): void {
   Reflect.deleteProperty(globalThis, 'WebAssembly');
 }
 
+/** For the one process that needs code of this kind: it may not hold more than `most` bytes, however the code was made. */
+export function limitWebAssembly(most: number): void {
+  const code = (globalThis as unknown as { readonly WebAssembly: { Memory: new (wanted: { initial: number; maximum?: number }) => object } }).WebAssembly;
+  const Own = code.Memory;
+  const pages = Math.floor(most / 65_536);
+  code.Memory = new Proxy(Own, { construct: (target, [wanted]: [{ initial: number; maximum?: number }]) => new target({ ...wanted, maximum: Math.min(wanted.maximum ?? pages, pages) }) });
+}
+
 /** Libraries write warnings, and a warning can quote the document. */
 export function silence(): void {
   for (const name of ['log', 'info', 'warn', 'error', 'debug', 'trace', 'dir'] as const) console[name] = () => undefined;

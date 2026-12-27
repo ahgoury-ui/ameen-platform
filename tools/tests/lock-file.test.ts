@@ -32,6 +32,13 @@ test('every package this repository asks for is in the lock file, in the version
   assert.ok(seen > 5);
 });
 
+test('no package runs code of its own when it is installed, and those that would are known', () => {
+  assert.match(readFileSync(join(root, '.npmrc'), 'utf8'), /^ignore-scripts=true$/m);
+  const { packages } = JSON.parse(readFileSync(join(root, 'package-lock.json'), 'utf8')) as { readonly packages: Readonly<Record<string, Manifest & { readonly hasInstallScript?: boolean }>> };
+  const would = Object.entries(packages).filter(([, { hasInstallScript }]) => hasInstallScript).map(([path]) => path.split('node_modules/').at(-1));
+  assert.deepEqual([...new Set(would)].sort(), ['esbuild', 'fsevents', 'protobufjs']);
+});
+
 test('the library for PDF comes without the native code it can do without', () => {
   // `npm install` puts it back whenever it writes the lock file: take the entries of @napi-rs and the optional dependency of pdfjs-dist out again. Decision 0082.
   const { packages } = JSON.parse(readFileSync(join(root, 'package-lock.json'), 'utf8')) as { readonly packages: Readonly<Record<string, Manifest & { readonly hasInstallScript?: boolean }>> };

@@ -16,6 +16,13 @@ export const READ_REFUSALS = Object.freeze({
   no_text: 'the document holds no text that can be searched. Text in pictures and scanned pages is not read: give it as text',
   too_many_passages: 'the document gives more passages than one source may have. Split it',
   reading_too_long: 'reading the document took too long and was stopped. Save it again in a simpler form, or split it',
+  picture_form: 'this kind of picture is not read. Save it as one plain PNG or JPEG: not animated, not interlaced, not in the colours of a printing press',
+  picture_too_large: 'the picture is larger than what is read: 10,000 dots a side and 20 million in all. Scan the page at 300 dots an inch',
+  picture_turned: 'the page lies on its side. Turn the picture and give it again',
+  picture_unclear: 'too little of the picture could be read with certainty. Give a sharper picture, taken straight from above, the right way up and in even light, or give the text',
+  picture_language: 'the picture holds Arabic writing, and this server reads only English in pictures. Give the text, or ask the operator to switch Arabic on',
+  models_missing: 'this server is not set up to read pictures. Nothing is wrong with yours. Tell the operator',
+  models_changed: 'the files this server reads pictures with are not the ones it was given. Pictures are not read until the operator has looked at it',
   reading_failed: 'the document could not be read: it is damaged, or it needs more memory than reading may take. Save it again in a simpler form, or split it',
 } as const);
 export type ReadReason = keyof typeof READ_REFUSALS;

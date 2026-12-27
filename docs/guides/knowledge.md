@@ -129,7 +129,9 @@ npm run models:fetch -- --to /srv/ameen/picture-models
 
 The command keeps only files with the size and SHA-256 that stand in the code, and the reader checks them again each time. The server itself never fetches any. With `en` alone, a line with Arabic in it is not read. One picture is read at a time on a node; leave room for `memoryMb` beside the server. A file may have up to 20 such pages (`limits.maxScannedPages`). To try it: `npm run start:demo -- --pictures <directory>`. To measure it on our own pages: set `PICTURE_MODELS` to the directory and run `node --conditions=ameen-source --import tsx --test tools/tests/picture-accuracy.test.ts`; without it, `npm test` skips that and says so.
 
-The file and its pages are kept in the tenant's own store as long as a version needs them, and are erased with it and with the tenant. **Save the original** gets the file back. They do not count towards the characters of a tenant, so plan up to 4 MB, and somewhat more for its pages, for each such source. A bundle holds the text and that it was compared, not the pictures: save the originals before you leave.
+The file and its pages are kept in the tenant's own store as long as a version needs them, and are erased with it and with the tenant. **Save the original** gets the file back. They count towards what a tenant may keep in such files, 200 MiB (`limits.maxTenantFileBytes`), and not towards its characters. A file that waits to be read counts with 512 KiB for each page still to come; one that finds no room is refused, and so is one whose pages turn out to be larger than the room that is left. A file that waits, or could not be read, goes at once when its source is withdrawn or gets another file. A bundle holds the text and that it was compared, not the pictures, and what comes from a bundle counts nothing here: save the originals before you leave.
+
+A rule on a page may have its exception in the next passage, on the next page or on one that could not be read. The assistant then says that the document says more.
 
 ### How files are read
 
@@ -169,7 +171,7 @@ The offline model knows no meaning. `npm run evals` says what it reaches for eac
 
 ## Limits
 
-For one tenant 200 sources, 1,000,000 characters in them, 500 approved answers with 300,000 characters and 32 different sets of labels; 2 MB for a page, 4 MB for a file and 300,000 characters for a source; 20 pages that are pictures in a file; 1,000,000 characters of the style sheets in one page, of which more is counted as not read, and 200 columns in a table. The operator may set `limits` to other figures; a bundle that would be too large is refused at the export.
+For one tenant 200 sources, 1,000,000 characters in them, 500 approved answers with 300,000 characters and 32 different sets of labels; 2 MB for a page, 4 MB for a file and 300,000 characters for a source; 200 MiB of files that are kept because they were read as pictures; 20 pages that are pictures in a file; 1,000,000 characters of the style sheets in one page, of which more is counted as not read, and 200 columns in a table. The operator may set `limits` to other figures; a bundle that would be too large is refused at the export.
 
 ## Leaving
 

@@ -105,7 +105,7 @@ Then do one of two things, each decided by a second person: **ask for the same d
 
 **Erase a tenant only when every server runs this version** (WP10, with migration `0002_erasures`). A server from before does not know that a tenant is being erased, and what it still writes stays behind. That the migration has run is no sign of it: it runs before the first new server starts.
 
-1. Export its bundle, and its ledger if it has to be kept.
+1. Export its bundle, and its ledger if it has to be kept. The bundle does not hold the pictures and scanned files that sources were read from: save each original in the console first (**Save the original**), because the erasure removes them.
 2. Suspend it and wait 15 minutes.
 3. Ask for the erasure; a second person approves; apply it. A large tenant takes a while: it is erased in short steps, and nothing can be written for it from the first of them on. If it is cut off, ask for it again.
 4. To bring it back, ask for a restore from the bundle under the same id. It ends `suspended`: look at it, then set it to `active`. Issue new API keys.

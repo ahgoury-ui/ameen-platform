@@ -96,6 +96,10 @@ Data is in `/var/lib/ameen/ameen.db`. For PostgreSQL make the roles as the guide
 
 **A new release:** `install.sh` again, then `systemctl restart ameen-reader ameen`. To go back, let `/opt/ameen/current` lead to the directory before, and restart; schema changes allow one release back ([store](store.md#migrations)). Old releases under `/opt/ameen/releases` are yours to remove.
 
+## Not there yet
+
+Scripts for backup and restore, the chart for a cluster, the modules for clouds, and a workflow that publishes a release. Until the first of them is there, make copies of the database by its own means, and do not rely on one you have not restored.
+
 ## Trying the recipes
 
 ```

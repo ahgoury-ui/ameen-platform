@@ -13,4 +13,4 @@ Date: 2026-12-28. Work package: WP14, part A.
 
 **Tried** by `tools/test-compose.mjs` and `tools/test-vm.mjs`, which do what an operator does, from the preparation on. The second starts a container with systemd in it. It needs the right to a privileged container, and there one thing is done by hand that a machine does when it starts (shared mounts).
 
-**Limits.** One machine is one machine: when it is gone, so is the service. Backup and restore come with their own scripts. Certificates of real hosts were not tried, only Caddy's own.
+**Limits.** One machine is one machine: when it is gone, so is the service. There is no script for backup and restore yet: until there is, neither recipe is for data that must not be lost. Certificates of real hosts were not tried, only Caddy's own.

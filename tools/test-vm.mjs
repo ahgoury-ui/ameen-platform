@@ -90,7 +90,7 @@ const CHECKS = [
     const before = shell(state);
     install();
     assert.equal(shell(state), before);
-    shell('systemd-analyze verify /etc/systemd/system/ameen.service /etc/systemd/system/ameen-reader.service /etc/systemd/system/ameen-migrate.service');
+    shell('systemd-analyze verify /etc/systemd/system/ameen.service /etc/systemd/system/ameen-reader.service /etc/systemd/system/ameen-migrate.service /etc/systemd/system/ameen-backup.service /etc/systemd/system/ameen-backup.timer /etc/systemd/system/ameen-restore@.service');
   }],
   ['the services start and are ready', async () => {
     shell('systemctl enable --now ameen-reader ameen');
@@ -130,6 +130,8 @@ const CHECKS = [
   ['another release takes its place, and the one before can be brought back', async () => {
     const first = shell('readlink /opt/ameen/current').trim();
     shell('cp -R /root/release/app /root/release/next && echo next > /root/release/next/NEXT');
+    // Twice, as somebody does who is not sure: the release before stays the one before.
+    install('/root/release/next');
     install('/root/release/next');
     assert.equal(shell('readlink /opt/ameen/previous').trim(), first);
     for (const [there, link] of [['test -e', 'current'], ['! test -e', 'previous']]) {
@@ -138,6 +140,25 @@ const CHECKS = [
       await until(`cd /opt/ameen/current && ${NODE} tools/probe.mjs /readyz`);
       shell(`${there} /proc/${pidOf('ameen')}/cwd/NEXT`);
     }
+  }],
+  ['a backup is made while the server runs, by a timer as well, and the machine comes back from it', async () => {
+    const [folder, data] = ['/var/backups/ameen', '/var/lib/ameen'];
+    shell('systemctl start ameen-backup && systemctl enable --now ameen-backup.timer && systemctl is-active ameen-backup.timer');
+    const name = shell(`ls ${folder}`).trim();
+    assert.match(name, /^ameen-\d{8}T\d{9}Z\.backup$/);
+    assert.equal(shell(`stat -c '%a %U' ${folder} ${folder}/${name}`), '700 ameen\n600 ameen\n');
+    for (const user of ['nobody', 'ameen-reader']) shell(`! runuser -u ${user} -- ls ${folder}`);
+    // Nothing of what the server can do reaches the copies.
+    shell(`! nsenter --mount=/proc/${pidOf('ameen')}/ns/mnt runuser -u ameen -- ls ${folder}`);
+    // Over a database that is there nothing is loaded.
+    shell(`! systemctl start ameen-restore@${name}`);
+    assert.match(shell(`journalctl --no-pager -u 'ameen-restore@*'`), /empty place only/);
+    shell(`systemctl stop ameen && rm ${data}/ameen.db*`);
+    shell(`systemctl reset-failed; systemctl start ameen-restore@${name}`);
+    assert.match(shell(`journalctl --no-pager -u 'ameen-restore@*' -n 5`), /everything up to .* is back/);
+    assert.equal(shell(`stat -c '%a %U' ${data}/ameen.db`).trim(), '600 ameen');
+    shell('systemctl start ameen');
+    await until(`cd /opt/ameen/current && ${NODE} tools/probe.mjs /readyz`);
   }],
   ['the server stops in order', () => {
     shell('systemctl stop ameen');

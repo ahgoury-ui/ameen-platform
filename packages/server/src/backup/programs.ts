@@ -1,0 +1,69 @@
+/** What `tools/backup.mjs` and `tools/restore.mjs` do: the settings of the server and a few of their own, and what is said to the operator. */
+import { readFile } from 'node:fs/promises';
+import { isAbsolute, join } from 'node:path';
+import { parseArgs } from 'node:util';
+import { ErrorCodes, PlatformError, configFromEnv, loadConfig, parseSecretRef } from '@ameen/kernel';
+import type { CopyPlace } from '@ameen/store';
+import { createLocalSigner } from '@ameen/trust';
+import { parseSigningKeys } from '../secrets.js';
+import { takeBackup } from './backup.js';
+import { parseBackupKey } from './copy-file.js';
+import { restoreBackup } from './restore.js';
+
+export type Environment = Readonly<Record<string, string | undefined>>;
+
+const invalid = (problem: string): PlatformError => new PlatformError(ErrorCodes.VALIDATION_FAILED, problem);
+
+/** A secret named by the variable, as `env:NAME` or `file:path`. Neither the value nor a part of it is ever said. */
+async function secretOf(environment: Environment, variable: string, what: string): Promise<string> {
+  const ref = environment[variable];
+  if (!ref) throw invalid(`${variable} must name ${what}, as env:NAME or file:path`);
+  let value: string | undefined;
+  try {
+    const { scheme, locator } = parseSecretRef(ref);
+    if (scheme === 'env') value = environment[locator];
+    // As for the server: a name without a directory is in SECRETS_DIR.
+    if (scheme === 'file') value = await readFile(isAbsolute(locator) ? locator : join(environment['SECRETS_DIR'] ?? '.', locator), 'utf8');
+  } catch {
+    // Said below, without what the system answered.
+  }
+  if (!value?.trim()) throw new PlatformError(ErrorCodes.CREDENTIAL_MISSING, `the secret that ${variable} names (${what}) cannot be read here`);
+  return value.trim();
+}
+
+async function placeOf(environment: Environment, variable: string, role: string): Promise<CopyPlace> {
+  const { store } = loadConfig(configFromEnv(environment));
+  if (store.kind === 'memory') throw invalid('STORE=memory keeps nothing that could be copied; name the store of the server with STORE');
+  return store.kind === 'sqlite' ? { kind: 'sqlite', path: store.path ?? '' } : { kind: 'postgres', url: await secretOf(environment, variable, role) };
+}
+
+const rowsIn = (counts: Readonly<Record<string, number>>): number => Object.values(counts).reduce((sum, count) => sum + count, 0);
+
+/** Returns the lines to print. */
+export async function runBackup(environment: Environment, args: readonly string[]): Promise<readonly string[]> {
+  const { values, positionals } = parseArgs({ args: [...args], allowPositionals: true, options: { keep: { type: 'string' } } });
+  const [directory, ...rest] = positionals;
+  if (!directory || rest.length > 0) throw invalid('name one directory for the backups');
+  const key = parseBackupKey(await secretOf(environment, 'BACKUP_KEY_REF', 'the key backups are encrypted with'));
+  const from = await placeOf(environment, 'STORE_URL_REF', 'the connection string of the role for backups');
+  const { file, takenAt, bytes, counts, removed } = await takeBackup({ from, key, directory, ...(values.keep === undefined ? {} : { keep: Number(values.keep) }) });
+  return [`backup: ${file} holds everything up to ${takenAt}: ${rowsIn(counts)} rows, ${bytes} bytes; it was read again and is complete`, ...removed.map((name) => `backup: removed ${name}`)];
+}
+
+/** Returns the lines to print. */
+export async function runRestore(environment: Environment, args: readonly string[]): Promise<readonly string[]> {
+  const { values, positionals } = parseArgs({ args: [...args], allowPositionals: true, options: { 'accept-damage': { type: 'string', multiple: true } } });
+  const [file, ...rest] = positionals;
+  if (!file || rest.length > 0) throw invalid('name one backup');
+  const key = parseBackupKey(await secretOf(environment, 'BACKUP_KEY_REF', 'the key the backup was encrypted with'));
+  const signer = createLocalSigner(parseSigningKeys(await secretOf(environment, 'SIGNING_KEY_REF', 'the key receipts are signed with')));
+  const into = await placeOf(environment, 'OWNER_URL_REF', 'the connection string of the owner role');
+  const serviceUrl = into.kind === 'postgres' ? await secretOf(environment, 'STORE_URL_REF', 'the connection string of the server') : undefined;
+  const { takenAt, counts, ledgers, documents, damage, erasing } = await restoreBackup({ file, key, into, signer, acceptDamage: values['accept-damage'] ?? [], ...(serviceUrl === undefined ? {} : { serviceUrl }) });
+  return [
+    ...damage.map((line) => `restore: accepted damage: ${line}`),
+    ...erasing.map((id) => `restore: the tenant ${id} was being erased when the copy was made: erase it again`),
+    `restore: everything up to ${takenAt} is back: ${rowsIn(counts)} rows, ${documents} files, and ${ledgers.length} ledgers with ${ledgers.reduce((sum, { records }) => sum + records, 0)} records were looked at`,
+    'restore: what came after that moment is not there. Make erasures of customers and withdrawals of consent since then again before the server starts (docs/guides/deploy.md)',
+  ];
+}

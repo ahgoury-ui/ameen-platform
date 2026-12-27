@@ -28,6 +28,8 @@ TimeoutStopSec=60
 StateDirectory=ameen
 StateDirectoryMode=0700
 UMask=0077
+# Copies of everything are not the server's to see.
+InaccessiblePaths=-/var/backups/ameen
 
 MemoryMax=1536M
 TasksMax=256

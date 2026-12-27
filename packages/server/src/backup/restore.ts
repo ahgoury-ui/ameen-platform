@@ -1,0 +1,134 @@
+/**
+ * Loads a backup into a new database and looks at it as the server will: the ledger of the platform
+ * and of every tenant is verified, and every document is read. Only then can a server start on it.
+ * After a failure the place is as empty as it was. Decision 0101.
+ */
+import { ErrorCodes, PlatformError, isPlatformError, isoTimestamp, platformScope, systemClock, tenantScope, type TenantScope } from '@ameen/kernel';
+import { PostgresStore, SqliteStore, openCopyTarget, type CopyPlace, type CopyTarget, type StoreAdapter } from '@ameen/store';
+import { createTrust, type LedgerSigner, type Trust } from '@ameen/trust';
+import { RESERVED_TENANT, createPlatformLog } from '../platform-log.js';
+import { readCopy, type CopyHeader, type Counts } from './copy-file.js';
+
+export interface RestoreOptions {
+  readonly file: string;
+  readonly key: Uint8Array;
+  /** PostgreSQL: with the owner role. */
+  readonly into: CopyPlace;
+  /** PostgreSQL: the connection string of the server's own role, which looks at what was loaded. */
+  readonly serviceUrl?: string;
+  /** The key the server will have. What an unknown key signed is damage. */
+  readonly signer: LedgerSigner;
+  /** Ledgers, such as `tenant/demo-shop`, whose damage was looked at and is accepted: it stays visible, and the server goes on refusing that tenant until the ledger is recovered. */
+  readonly acceptDamage?: readonly string[];
+}
+
+export interface RestoreDone {
+  readonly takenAt: string;
+  readonly counts: Counts;
+  readonly ledgers: readonly { readonly ledger: string; readonly records: number }[];
+  readonly documents: number;
+  /** What was found and accepted. */
+  readonly damage: readonly string[];
+  /** Tenants that were being erased when the copy was made. The erasure is to be made again. */
+  readonly erasing: readonly string[];
+}
+
+const PLATFORM_LEDGER = 'platform';
+
+export async function restoreBackup(options: RestoreOptions): Promise<RestoreDone> {
+  let target: CopyTarget | undefined;
+  try {
+    const { header, counts } = await readCopy(options.file, options.key, {
+      header: async (found: CopyHeader) => void (target = await openCopyTarget(options.into, found)),
+      rows: async (table, rows) => target?.write(table, rows),
+    });
+    if (!target) throw new PlatformError(ErrorCodes.INTEGRITY_FAILED, 'the backup holds nothing');
+    await target.loaded();
+    const looked = await lookThrough(options, target, header);
+    await target.publish();
+    return { takenAt: header.takenAt, counts, ...looked };
+  } catch (error) {
+    await target?.discard();
+    throw error;
+  }
+}
+
+function openStore({ into, serviceUrl }: RestoreOptions, target: CopyTarget): StoreAdapter {
+  // Nothing is to be swept away while it is looked at. What is written meanwhile is brought to the disk by `publish`.
+  const quiet = { sweepMs: 24 * 60 * 60_000 };
+  if (into.kind === 'sqlite') return new SqliteStore({ ...quiet, path: target.path ?? into.path, durable: false });
+  if (serviceUrl === undefined) throw new PlatformError(ErrorCodes.VALIDATION_FAILED, 'the connection string of the server is needed to look at what was restored');
+  return new PostgresStore({ ...quiet, url: serviceUrl });
+}
+
+type Looked = Omit<RestoreDone, 'takenAt' | 'counts'>;
+
+async function lookThrough(options: RestoreOptions, target: CopyTarget, { takenAt }: CopyHeader): Promise<Looked> {
+  const store = openStore(options, target);
+  try {
+    const trust = createTrust({ storage: store.storage, signer: options.signer, platformLog: createPlatformLog(store.storage), platformTenant: RESERVED_TENANT });
+    const ledgers: { ledger: string; records: number }[] = [];
+    const [damage, erasing, found]: [string[], string[], Set<string>] = [[], [], new Set()];
+    const verify = async (scope: Parameters<Trust['ledger']['verify']>[0], ledger: string): Promise<void> => {
+      const { records, findings } = await trust.ledger.verify(scope);
+      ledgers.push({ ledger, records });
+      if (findings.length > 0) found.add(ledger);
+      damage.push(...findings.map(({ code, sequence, detail }) => `${ledger}: ${code}${sequence === undefined ? '' : ` at record ${sequence}`}: ${detail}`));
+    };
+    await verify(platformScope(), PLATFORM_LEDGER);
+    let documents = 0;
+    for await (const id of tenantsOf(store)) {
+      if (target.erasing.has(id)) {
+        erasing.push(id);
+        continue;
+      }
+      const scope = tenantScope(id);
+      const ledger = `tenant/${id}`;
+      await verify(scope, ledger);
+      const read = await readDocuments(store, scope);
+      documents += read.whole;
+      if (read.damaged.length > 0) found.add(ledger);
+      damage.push(...read.damaged.map((key) => `${ledger}: the file ${key} is not what was stored`));
+    }
+    const refused = [...found].filter((ledger) => !options.acceptDamage?.includes(ledger));
+    if (refused.length > 0) throw new PlatformError(ErrorCodes.INTEGRITY_FAILED, `what the backup holds is damaged; nothing was restored:\n${damage.join('\n')}`);
+    if (!found.has(PLATFORM_LEDGER)) await noteRestore(trust, { takenAt, tenants: ledgers.length - 1, accepted: [...found] });
+    return { ledgers, documents, damage, erasing };
+  } finally {
+    await store.platform.close(platformScope());
+  }
+}
+
+/** Whoever reads the ledger later must see that what happened between the copy and this record is missing, and why. */
+async function noteRestore(trust: Trust, data: { readonly takenAt: string; readonly tenants: number; readonly accepted: readonly string[] }): Promise<void> {
+  await trust.ledger.appendPlatform(platformScope(), { type: 'store.restored', actor: { kind: 'system', id: 'restore' }, subject: 'store', data, occurredAt: isoTimestamp(systemClock) });
+}
+
+async function* tenantsOf({ platform }: StoreAdapter): AsyncGenerator<string> {
+  let cursor: string | undefined;
+  do {
+    const page = await platform.tenants.list(platformScope(), cursor === undefined ? {} : { cursor });
+    for (const { id } of page.items) yield id;
+    cursor = page.cursor;
+  } while (cursor !== undefined);
+}
+
+/** Reads every stored file of a tenant. The store holds each against the digest it was stored with. */
+async function readDocuments({ storage: { blobs } }: StoreAdapter, scope: TenantScope): Promise<{ readonly whole: number; readonly damaged: readonly string[] }> {
+  let [whole, cursor]: [number, string | undefined] = [0, undefined];
+  const damaged: string[] = [];
+  do {
+    const page: Awaited<ReturnType<typeof blobs.list>> = await blobs.list(scope, cursor === undefined ? {} : { cursor });
+    for (const { key } of page.items) {
+      try {
+        await blobs.get(scope, key);
+        whole += 1;
+      } catch (error) {
+        if (!isPlatformError(error) || error.code !== ErrorCodes.INTEGRITY_FAILED) throw error;
+        damaged.push(key);
+      }
+    }
+    cursor = page.cursor;
+  } while (cursor !== undefined);
+  return { whole, damaged };
+}

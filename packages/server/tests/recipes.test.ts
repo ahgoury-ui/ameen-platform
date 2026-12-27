@@ -50,9 +50,26 @@ test('Compose: the reader has no network, no secret and no swap, and another use
 });
 
 test('Compose: every service has the walls, a limit on its log, and no right that is not named', () => {
-  for (const name of ['postgres', 'migrate', 'reader', 'server', 'caddy']) assert.match(service(name), /<<: \*walls/, name);
+  for (const name of ['postgres', 'migrate', 'backup', 'restore', 'reader', 'server', 'caddy']) assert.match(service(name), /<<: \*walls/, name);
   for (const wall of ['read_only: true', 'cap_drop: [ALL]', 'no-new-privileges:true', 'max-size: 20m']) assert.ok(compose.slice(0, compose.indexOf('services:')).includes(wall), wall);
   assert.deepEqual([...compose.matchAll(/^ +cap_add: \[(.*)\]/gm)].map(([, named]) => named), ['CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID', 'NET_BIND_SERVICE']);
+});
+
+test('backups: made with a role that writes nothing, encrypted with a key the server is not given, and started by nobody but the operator', () => {
+  const [backup, restore] = [service('backup'), service('restore')];
+  assert.match(backup, /secrets: \[backup-url, backup-key\]/);
+  assert.match(restore, /secrets: \[service-url, owner-url, backup-key, signing-key\]/);
+  assert.match(restore, /\.\/backups:\/backups:ro/);
+  for (const [name, said] of Object.entries({ backup, restore })) assert.match(said, new RegExp(`profiles: \\[${name}\\]`));
+  assert.doesNotMatch(service('server'), /backup/);
+  assert.match(read('compose/postgres/10-roles.sh'), /CREATE ROLE ameen_backup LOGIN NOSUPERUSER BYPASSRLS PASSWORD :'backup_password' IN ROLE pg_read_all_data;/);
+  const [server, made, loaded] = [unit('ameen'), unit('ameen-backup'), unit('ameen-restore@')];
+  assert.ok(server.includes('InaccessiblePaths=-/var/backups/ameen') && !server.some((line) => line.includes('backup-key')));
+  assert.ok(unit('ameen-reader').some((line) => /^InaccessiblePaths=.*-\/var\/backups$/.test(line)));
+  assert.ok(!made.some((line) => /signing-key|owner-url|service-url/.test(line)));
+  for (const one of [made, loaded]) for (const wall of ['User=ameen', 'UMask=0077', 'ProtectSystem=strict', 'NoNewPrivileges=yes', 'CapabilityBoundingSet=', 'LimitCORE=0']) assert.ok(one.includes(wall), wall);
+  assert.ok(!loaded.some((line) => line.startsWith('ReadWritePaths')), 'a restore cannot change the copy it reads');
+  assert.match(read('vm/ameen-backup.timer'), /^Persistent=yes$/m);
 });
 
 test('systemd: the same, with the walls of the service manager', () => {

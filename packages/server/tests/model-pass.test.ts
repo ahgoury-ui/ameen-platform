@@ -1,7 +1,7 @@
 /** The pass to propose changes: which model has it, and everything that takes it away. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ErrorCodes, PlatformError, createManualClock, platformScope, type ActionDef, type ManualClock, type Tenant } from '@ameen/kernel';
+import { ErrorCodes, PlatformError, createManualClock, platformScope, tenantScope, type ActionDef, type ManualClock, type Tenant } from '@ameen/kernel';
 import { MemoryStore } from '@ameen/store';
 import type { ModelEntry } from '@ameen/evals';
 import type { LedgerSigner } from '@ameen/trust';
@@ -35,18 +35,22 @@ async function promoted(): Promise<Promoted> {
   await world.node.life.advance(world.entry.id, 'promoted', offline(world.entry), step);
   return world;
 }
-const may = async ({ life: { proposals } }: Node, pass: string, who: Tenant = tenant, what: ActionDef = action) => [await proposals.offers(who), await proposals.passOf(who, 'next', what), await proposals.holds(who, pass, what)];
+const may = async ({ life: { proposals } }: Node, pass: string, who: Tenant = tenant, what: ActionDef = action) => [await proposals.offers(tenantScope(who.id), who), await proposals.passOf(tenantScope(who.id), who, 'next', what), await proposals.holds(tenantScope(who.id), who, pass, what)];
 
 test('a model has the pass once it serves everybody, and not as an adopted one or on trial', async () => {
   const { node, entry, clock } = await inCanaryWorld();
   assert.deepEqual(await may(node, entry.id), [false, undefined, false]);
-  assert.equal(await node.life.proposals.passOf(tenant, 'now', action), undefined);
+  assert.equal(await node.life.proposals.passOf(tenantScope(tenant.id), tenant, 'now', action), undefined);
   for (let i = 0; i < 120; i += 1) await turn(node, `s-${i}`, clock.now());
   await settle([node]);
   await node.life.advance(entry.id, 'promoted', offline(entry), step);
   assert.deepEqual(await may(node, entry.id), [true, entry.id, true]);
+  // A tenant beside the scope of another one has none.
+  const { proposals } = node.life;
+  const other = tenantScope('demo-hotel');
+  assert.deepEqual([await proposals.offers(other, tenant), await proposals.passOf(other, tenant, 'next', action), await proposals.holds(other, tenant, entry.id, action)], [false, undefined, false]);
   // The one that was there before answers beside it, and has none.
-  assert.equal(await node.life.proposals.passOf(tenant, 'now', action), undefined);
+  assert.equal(await node.life.proposals.passOf(tenantScope(tenant.id), tenant, 'now', action), undefined);
   await node.life.takeBack(entry.id, step);
   assert.deepEqual(await may(node, entry.id), [false, undefined, false]);
 });
@@ -65,7 +69,7 @@ test('a pass is about this model, these packs, this engine and this key: with an
     ['another key', { signer: signerOf('ledger-2027') }],
   ] as const) assert.deepEqual(await may(again(more), entry.id), [false, undefined, false], name);
   assert.deepEqual(await may(again(), entry.id, { ...tenant, packIds: ['generic', 'more'] }), [false, undefined, false], 'a pack that is not loaded');
-  await assert.rejects(again({ signer: unable }).life.proposals.holds(tenant, entry.id, action), { code: 'unavailable' });
+  await assert.rejects(again({ signer: unable }).life.proposals.holds(tenantScope(tenant.id), tenant, entry.id, action), { code: 'unavailable' });
 
   // Changed in the store after it was read: this node looks again.
   const node = again();

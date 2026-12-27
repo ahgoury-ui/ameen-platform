@@ -5,7 +5,7 @@
  * validly signed, passed, and about this very model, this engine and every pack the tenant has.
  * Whatever cannot be read or checked is a no.
  */
-import { canonicalJson, type ActionDef, type JsonValue, type ProposalGatePort, type Tenant } from '@ameen/kernel';
+import { canonicalJson, tenantIdOf, type ActionDef, type JsonValue, type ProposalGatePort, type Tenant, type TenantScope } from '@ameen/kernel';
 import type { Examined } from './examined.js';
 import { createOutside, offlineOf, type LifecycleDeps } from './trial.js';
 import type { ModelEntry } from './types.js';
@@ -31,15 +31,17 @@ export function createProposalGate(deps: LifecycleDeps, examined: Examined): Pro
     const signed = await options.signedAction(tenant, action.id);
     return signed !== undefined && same(signed, action);
   };
+  const of = (scope: TenantScope, tenant: Tenant): boolean => tenantIdOf(scope) === tenant.id;
   return Object.freeze({
-    offers: (tenant) => outside(async () => {
+    offers: (scope, tenant) => outside(async () => {
+      if (!of(scope, tenant)) return false;
       for (const entry of await promoted()) if (await passes(tenant, entry)) return true;
       return false;
     }),
-    passOf: (tenant, modelRef, action) => outside(async () => {
+    passOf: (scope, tenant, modelRef, action) => outside(async () => {
       const entry = (await promoted()).find(({ route }) => route === modelRef);
-      return entry && (await passes(tenant, entry)) && (await examinedAction(tenant, action)) ? entry.id : undefined;
+      return entry && of(scope, tenant) && (await passes(tenant, entry)) && (await examinedAction(tenant, action)) ? entry.id : undefined;
     }),
-    holds: (tenant, pass, action) => outside(async () => (await passes(tenant, (await promoted()).find(({ id }) => id === pass))) && (await examinedAction(tenant, action))),
+    holds: (scope, tenant, pass, action) => outside(async () => of(scope, tenant) && (await passes(tenant, (await promoted()).find(({ id }) => id === pass))) && (await examinedAction(tenant, action))),
   } satisfies ProposalGatePort);
 }

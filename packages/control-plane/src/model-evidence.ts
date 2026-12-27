@@ -115,13 +115,13 @@ export function tenantModelRoutes(deps: Models): readonly Route[] {
   return routes('tenant', 'models', [{
     method: 'GET', path: '/models/evidence', permission: ['audit.read'], writes: false, input: NONE,
     summary: 'For auditors: the models that answer or answered the customers of this tenant, or were asked beside those that did, with the stage of each and what its last signed report found for the packs of this tenant. Two people of the operator decided on each stage; who they are is in the platform\'s own record.',
-    async run() {
+    async run({ scope }) {
       const tenant = currentTenant();
       const shelf = createShelf(packs);
       const own = tenant.packIds.flatMap((reference) => ((pack) => (pack ? [identityOf(pack)] : []))(shelf.find(reference)));
       const concerning = [...(await modelLife.evidence.concerning(tenant))].reverse();
       return {
-        mayProposeChanges: await modelLife.proposals.offers(tenant),
+        mayProposeChanges: await modelLife.proposals.offers(scope, tenant),
         models: concerning.map(({ entry: { id, route, provider, model, stage, since, shadowAt, canaryAt, promotedAt }, answers }) => ({
           id, route, provider, model, stage, since, answers, ...Object.fromEntries(Object.entries({ shadowAt, canaryAt, promotedAt }).flatMap(([name, at]) => (at === undefined ? [] : [[name, new Date(at).toISOString()]]))),
         })),

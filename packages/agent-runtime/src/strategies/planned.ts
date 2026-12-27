@@ -37,11 +37,11 @@ function changeTool(ctx: TurnContext, action: ActionDef): ModelToolDef {
 
 const toolsFor = (ctx: TurnContext, reads: readonly ActionDef[], changes: readonly ActionDef[]): ModelToolDef[] => [...reads.map((action) => toolOf(ctx, action)), ...changes.map((action) => changeTool(ctx, action))];
 const taskFor = (changes: readonly ActionDef[]): string => (changes.length === 0 ? PLAN_TASK : [CHANGES_TASK, ...changes.map(({ id }) => `- ${id}`)].join('\n'));
-const offered = (ctx: TurnContext): Promise<boolean> => ctx.journal.step('model.pass', async () => (await ctx.options.proposals?.offers(ctx.tenant).catch(() => false)) ?? false);
+const offered = (ctx: TurnContext): Promise<boolean> => ctx.journal.step('model.pass', async () => (await ctx.options.proposals?.offers(ctx.scope, ctx.tenant).catch(() => false)) ?? false);
 
 /** A change the model asked for, when the model that answered has a pass for this very action, whichever model that was in the end. */
 async function proposed(ctx: TurnContext, intent: Intent, action: ActionDef, call: ModelToolCall, modelRef: string | undefined): Promise<Intent | undefined> {
-  const pass = await ctx.journal.step('model.pass', async () => (modelRef === undefined ? null : ((await ctx.options.proposals?.passOf(ctx.tenant, modelRef, action).catch(() => undefined)) ?? null)));
+  const pass = await ctx.journal.step('model.pass', async () => (modelRef === undefined ? null : ((await ctx.options.proposals?.passOf(ctx.scope, ctx.tenant, modelRef, action).catch(() => undefined)) ?? null)));
   if (pass === null) return undefined;
   return { text: intent.text, ...(intent.matcher ? { matcher: intent.matcher } : {}), route: routeOfAction(ctx, action, 'model'), slots: saidValues(action, call.arguments, intent.text, ctx.when), chosenBy: { by: 'model', pass } };
 }

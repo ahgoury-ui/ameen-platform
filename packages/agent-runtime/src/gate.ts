@@ -89,7 +89,7 @@ const ceilingIn = (ctx: TurnContext, mode: RuntimeMode): AutonomyLevel => (mode 
 async function mayHaveChosen(ctx: TurnContext, chosenBy: Chooser | undefined, action: ActionDef): Promise<boolean> {
   if (chosenBy?.by === 'rules') return true;
   if (chosenBy?.pass === undefined) return false;
-  return (ctx.options.proposals?.holds(ctx.tenant, chosenBy.pass, action) ?? Promise.resolve(false)).catch(() => false);
+  return (ctx.options.proposals?.holds(ctx.scope, ctx.tenant, chosenBy.pass, action) ?? Promise.resolve(false)).catch(() => false);
 }
 
 /**

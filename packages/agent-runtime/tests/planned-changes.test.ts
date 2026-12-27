@@ -10,8 +10,8 @@ function gate(): ProposalGatePort & { open: boolean; readonly asked: string[] } 
   const self = {
     open: true, asked: [] as string[],
     offers: async () => self.open,
-    passOf: async (_tenant: unknown, modelRef: string, { id }: { readonly id: string }) => (self.asked.push(`${modelRef} ${id}`), self.open && modelRef === 'fake' ? 'pass-1' : undefined),
-    holds: async (_tenant: unknown, pass: string) => self.open && pass === 'pass-1',
+    passOf: async (_scope: unknown, _tenant: unknown, modelRef: string, { id }: { readonly id: string }) => (self.asked.push(`${modelRef} ${id}`), self.open && modelRef === 'fake' ? 'pass-1' : undefined),
+    holds: async (_scope: unknown, _tenant: unknown, pass: string) => self.open && pass === 'pass-1',
   };
   return self;
 }

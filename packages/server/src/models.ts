@@ -2,9 +2,9 @@
 import { readFile } from 'node:fs/promises';
 import { createModelLifecycle, type Examine, type ModelLifecycle, type PackIdentity } from '@ameen/evals';
 import type { Identity } from '@ameen/identity';
-import { createIdGenerator, cryptoRegistry, platformScope, type PlatformConfig, type Tenant } from '@ameen/kernel';
+import { createIdGenerator, cryptoRegistry, currentTenant, platformScope, tenantScope, withTenant, type ActionDef, type PlatformConfig, type Tenant } from '@ameen/kernel';
 import { createModelGateway, fingerprintOf, loadGatewayConfig, offlineGatewayConfig, type Fetcher, type GatewayConfig, type ModelGateway, type Secrets } from '@ameen/model-gateway';
-import { createShelf, type LoadedPack } from '@ameen/packs';
+import { createPackRegistry, createShelf, type LoadedPack } from '@ameen/packs';
 import type { StoreAdapter } from '@ameen/store';
 import type { LedgerSigner, Trust } from '@ameen/trust';
 import { createExaminer, engineDigest, packIdentity } from './examination.js';
@@ -35,6 +35,12 @@ function packsServed(packs: readonly LoadedPack[]): (tenant: Tenant) => readonly
   return ({ packIds }) => packIds.flatMap((reference) => ((pack) => (pack ? [packIdentity(pack)] : []))(shelf.find(reference)));
 }
 
+/** The actions of a tenant's packs as they were signed: no overlay is looked at. */
+function signedActions(packs: readonly LoadedPack[]): (tenant: Tenant, id: string) => Promise<ActionDef | undefined> {
+  const shipped = createPackRegistry({ packs, installed: async () => currentTenant().packIds });
+  return (tenant, id) => withTenant(tenant, () => shipped.action(tenantScope(tenant.id), id));
+}
+
 /** Nothing outlives a store in memory, and the offline model is no model: neither can bring one back that was taken out of service. */
 const firstStartOf = ({ model, store }: PlatformConfig): 'adopt' | 'empty' | 'refuse' => (model.firstStart !== 'ask' ? model.firstStart : store.kind === 'memory' || model.provider === 'mock' ? 'adopt' : 'refuse');
 
@@ -51,7 +57,7 @@ async function servedTenants({ platform }: StoreAdapter): Promise<readonly Tenan
 function lifecycleOf({ clock, log, config }: ModulesInput, { store, trust, signer, packs }: ModelParts, routes: GatewayConfig): ModelLifecycle {
   return createModelLifecycle({
     storage: store.storage, scope: reservedScope(platformScope()), ledger: trust.ledger, signer, crypto: cryptoRegistry, clock, ids: createIdGenerator({ clock }), routes: routesOf(routes), settings: routes.rollout, engine: engineDigest(),
-    packs: packs.map(packIdentity), packsOf: packsServed(packs), tenants: () => servedTenants(store), firstStart: firstStartOf(config),
+    packs: packs.map(packIdentity), packsOf: packsServed(packs), signedAction: signedActions(packs), tenants: () => servedTenants(store), firstStart: firstStartOf(config),
     onEvent: ({ type, route, error }) => {
       const about = { ...(route === undefined ? {} : { route }), ...(error === undefined ? {} : errorFields(error)) };
       if (type === 'not_in_service') log('warn', 'models.route.not_in_service', { ...about, hint: 'a route serves once its model was examined and promoted: /platform/models' });

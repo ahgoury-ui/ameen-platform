@@ -4,7 +4,7 @@
  * about exactly this model, these packs and this engine. Who may take a step is decided by whoever
  * calls; what a step needs is decided here, at the moment it is taken.
  */
-import { ErrorCodes, PlatformError } from '@ameen/kernel';
+import { ErrorCodes, PlatformError, type ProposalGatePort } from '@ameen/kernel';
 import type { Rollout } from '@ameen/model-gateway';
 import type { PackOutcome } from '../gate.js';
 import { REASON_CHARS, type Examine, type ModelLifecycleOptions, type Step } from './deps.js';
@@ -13,6 +13,8 @@ import { tellLate } from './back.js';
 import { begin } from './begin.js';
 import { conflict, createInventory } from './inventory.js';
 import { createSamples, notReady, shadowProblems } from './measure.js';
+import { createEvidences, type Evidences } from './evidence.js';
+import { createProposalGate } from './pass.js';
 import { createReportShelf, type ReportShelf } from './report.js';
 import { createOutside, createTrial, identityOf, loweredOf, offlineOf, record, reportOn, stamp, type LifecycleDeps, type Trial } from './trial.js';
 import type { Counted, ModelEntry, ModelIdentity, ModelStage, ReportRef, Tallies } from './types.js';
@@ -24,13 +26,17 @@ export interface ModelLifecycle {
   /** What the gateway asks. */
   readonly rollout: Rollout;
   readonly noteTurn: Trial['noteTurn'];
+  /** What the runtime asks before a model may propose a change. */
+  readonly proposals: ProposalGatePort;
   /** Begins the inventory when there is none, as `firstStart` says; takes a canary back that another process left to it, and writes into the ledger what one left out. */
   open(): Promise<void>;
   list(): Promise<readonly ModelEntry[]>;
   /** The routes of this node, and whether the model behind each is in service. */
   routes(): Promise<readonly (ModelIdentity & { readonly inService: boolean })[]>;
   tallies(id: string): Promise<Tallies>;
-  report: ReportShelf['get'];
+  report: ReportShelf['look'];
+  /** What the reports of an entry show, for whoever looks into them. */
+  readonly evidence: Evidences;
   /** Names a model that is to take the place of one in service. `replaces` is a route, and is left out only where none is in service. */
   register(route: string, replaces: string | undefined, step: Step): Promise<ModelEntry>;
   /** Examines it offline with the packs of this node, and signs what was found. */
@@ -197,7 +203,7 @@ class Lifecycle {
     await record(this.#deps, 'models.taken_back', step.by, entry, { from: entry.stage, to, reason: reasonOf(step) });
     return this.#move(entry, [entry.stage], undefined, (now, others) => {
       if (alone(others)) throw conflict('no other model is in service here');
-      return { ...now, stage: to, by: step.by, reason: reasonOf(step) };
+      return { ...now, stage: to, by: step.by, reason: reasonOf(step), ...(now.stage === 'adopted' ? { adopted: true as const } : {}) };
     });
   }
 }
@@ -213,6 +219,8 @@ export function createModelLifecycle(options: ModelLifecycleOptions): ModelLifec
   return Object.freeze({
     rollout: Object.freeze({ view: trial.view, note: trial.note }),
     noteTurn: trial.noteTurn,
+    proposals: createProposalGate(deps, examined),
+    evidence: createEvidences(deps, examined),
     async open() {
       await outside(async () => {
         await steps.open();
@@ -224,7 +232,7 @@ export function createModelLifecycle(options: ModelLifecycleOptions): ModelLifec
     list: () => outside(() => steps.list()),
     routes: () => outside(() => steps.routes()),
     tallies: (id) => outside(() => deps.samples.read(id)).then(({ all }) => all),
-    report: (id) => outside(() => deps.shelf.get(id)),
+    report: (id) => outside(() => deps.shelf.look(id)),
     register: (route, replaces, step) => outside(() => steps.register(route, replaces, step)),
     check: (id, examine, step) => outside(() => steps.check(id, examine, step)),
     wanting: (id, to) => outside(() => steps.wanting(id, to)),

@@ -191,7 +191,7 @@ function runtimeOf(input: ModulesInput, parts: Pick<Modules, 'store' | 'trust' |
   const { store, trust, registry, gateway, models, modelLife, knowledge, mode, web } = parts;
   return createAgentRuntime({
     storage: store.storage, ledger: trust.ledger, packs: registry, actions: gateway, model: models.model, knowledge, consent: trust.consent, clock, nodeId,
-    platformMode: () => mode.current(), timeZone: (tenant: Tenant) => web.timeZone(tenant), customerName, requiredConsent: settings.requiredConsent, onTurn: modelLife.noteTurn,
+    platformMode: () => mode.current(), timeZone: (tenant: Tenant) => web.timeZone(tenant), customerName, requiredConsent: settings.requiredConsent, onTurn: modelLife.noteTurn, proposals: modelLife.proposals,
     // A turn always runs in its tenant's flow here: the way in and the worker enter it first.
     limits: { turnTimeoutMs, modelTimeoutMs, maxToolSteps, leaseMs: Math.max(DEFAULT_LIMITS.leaseMs, 2 * turnTimeoutMs) },
   });

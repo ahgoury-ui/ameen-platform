@@ -6,6 +6,7 @@ import { sentencesOf } from '../src/text/sentences.js';
 import { decodeBytes } from '../src/extract/decode.js';
 import { extract, type TextFormat as Format } from '../src/extract/index.js';
 import { formatOfName, formatOfType } from '../src/reading/names.js';
+import { spent, within } from './machine.js';
 import { reasonIs } from './reason.js';
 
 const read = async (text: string, format: Format) => extract(text, format, DEFAULT_KNOWLEDGE_LIMITS);
@@ -102,10 +103,10 @@ test('a document built to be slow or deep is refused or read in one pass, and ot
   ];
   for (const [text, format] of slow) {
     let turns = 0;
-    const started = performance.now();
+    const started = spent();
     await extract(text, format, { ...DEFAULT_KNOWLEDGE_LIMITS, maxSourceCharacters: big * 2 }, async () => void (turns += 1)).catch((error: unknown) => assert.ok((error as { code?: string }).code === 'validation_failed', String(error)));
-    const took = performance.now() - started;
-    assert.ok(took < 5000, `${format} ${text.slice(0, 12)} took ${took} ms`);
+    const took = spent() - started;
+    assert.ok(within(took, 5000), `${format} ${text.slice(0, 12)} took ${took} ms`);
   }
 });
 
@@ -248,14 +249,14 @@ test('letters of a style or a class that are written as entities nobody reads co
 
 test('style sheets made to be slow are read in a time that grows with their length', async () => {
   const time = async (page: string): Promise<number> => {
-    const start = performance.now();
+    const start = spent();
     await read(`<p>seen</p>${page}`, 'html');
-    return performance.now() - start;
+    return spent() - start;
   };
   const many = Array.from({ length: 20_000 }, (_, n) => `.x.y${n}{display:none}`).join('');
   for (const page of [`<style>${many}</style>${'<p class="x">a'.repeat(20_000)}`, `<style>${'.a{'.repeat(100_000)}</style>`, `<style>${'"'.repeat(200_001)}</style>`, `<style>${'/*'.repeat(100_000)}</style>`, `<style>${'url('.repeat(100_000)}</style>`, '<style>'.repeat(50_000), `<style>${'a,'.repeat(100_000)}{display:none}</style>`]) {
     const took = await time(page).catch((error: unknown) => (reasonIs('no_text')(error) ? 0 : Promise.reject(error)));
-    assert.ok(took < 3000, `${page.slice(0, 30)}: ${took} ms`);
+    assert.ok(within(took, 3000), `${page.slice(0, 30)}: ${took} ms`);
   }
 });
 

@@ -9,9 +9,9 @@ import type { Ending } from './context.js';
 import { closing } from './gate.js';
 import { say } from './messages.js';
 import type { Notice } from './session.js';
-import type { Part, Pending, TurnContext } from './types.js';
+import { BY_RULES, type Part, type Pending, type TurnContext } from './types.js';
 
-const NOWHERE = { text: '', route: { decidedBy: 'none' as const, confidence: 0 }, slots: {} };
+const NOWHERE = { text: '', route: { decidedBy: 'none' as const, confidence: 0 }, slots: {}, chosenBy: BY_RULES };
 
 /**
  * Closes at the action gateway a confirmation that nobody will answer, with a no. The session no
@@ -19,7 +19,7 @@ const NOWHERE = { text: '', route: { decidedBy: 'none' as const, confidence: 0 }
  */
 export async function closeAtGateway(ctx: TurnContext, pending: Pending | undefined): Promise<void> {
   const action = pending ? ctx.view.actions.get(pending.action) : undefined;
-  if (pending && action) await closing(ctx, { token: pending.token, ...(pending.key === undefined ? {} : { key: pending.key }), action, level: pending.level });
+  if (pending && action) await closing(ctx, { token: pending.token, ...(pending.key === undefined ? {} : { key: pending.key }), action, level: pending.level, chosenBy: pending.chosenBy });
 }
 
 /**

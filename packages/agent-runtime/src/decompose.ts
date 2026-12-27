@@ -8,7 +8,7 @@ import type { Intent } from './act.js';
 import { cueOf, negatedStretches } from './cues.js';
 import type { Matcher } from './patterns.js';
 import { readWithin, routeByData, type Route } from './router.js';
-import type { TurnContext } from './types.js';
+import { BY_RULES, type TurnContext } from './types.js';
 
 const JOINTS = /\s*(?:[;؛]|,\s*(?:and\s+)?then\b|\band then\b|\band also\b|\bthen\b|\balso\b|\band\b|\bplus\b|&|(?<![\p{L}])(?:ثم|وكذلك|وأيضا|وأيضاً)(?![\p{L}])|\s+و(?=[\p{L}]))\s*/giu;
 
@@ -75,14 +75,14 @@ async function placeOf(ctx: TurnContext, piece: string, pieces: readonly string[
 export async function intentsOf(ctx: TurnContext, text: string): Promise<Intent[]> {
   const whole = (await ctx.texts?.part(text)) ?? ctx.texts?.whole;
   if (!whole) return [];
-  const single: Intent = { text, matcher: whole, route: routeOfText(ctx, whole), slots: {} };
+  const single: Intent = { text, matcher: whole, route: routeOfText(ctx, whole), slots: {}, chosenBy: BY_RULES };
   const pieces = piecesOf(whole.text, ctx.limits.maxIntents);
   if (pieces.length === 0) return [single];
   const intents: Intent[] = [];
   for (const piece of pieces) {
     const place = await placeOf(ctx, piece, pieces);
     if (!place) return [single];
-    intents.push({ text: place.matcher.text, matcher: place.matcher, route: place.route, slots: {} });
+    intents.push({ text: place.matcher.text, matcher: place.matcher, route: place.route, slots: {}, chosenBy: BY_RULES });
   }
   return intents;
 }

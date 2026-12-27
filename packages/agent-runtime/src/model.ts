@@ -16,6 +16,8 @@ export interface ModelAnswer {
   readonly content: string;
   readonly toolCalls: readonly ModelToolCall[];
   readonly structured?: JsonValue;
+  /** Which model answered, as the model gateway names it. */
+  readonly modelRef?: string;
 }
 
 /** The instructions of a call: the engine's rules, the packs' rulebook, the language and the customer's whole name. Never a result and never customer text. */
@@ -44,7 +46,7 @@ export async function callModel(ctx: TurnContext, request: Pick<ModelRequest, 't
         ...request, system, personalValues: ctx.customerName === undefined ? [] : [ctx.customerName], maxOutputTokens: ctx.limits.maxModelTokens, temperature: 0,
         timeoutMs: ctx.limits.modelTimeoutMs, trace: { turnId: ctx.turnId, sessionId: ctx.request.sessionId }, ...(ctx.session ? { session: ctx.session } : {}),
       }));
-      return { content: response.content, toolCalls: response.toolCalls as unknown as JsonValue, ...(response.structured === undefined ? {} : { structured: response.structured }) } as JsonObject;
+      return { content: response.content, toolCalls: response.toolCalls as unknown as JsonValue, ...(response.route ? { modelRef: response.route.modelRef } : {}), ...(response.structured === undefined ? {} : { structured: response.structured }) } as JsonObject;
     } catch (error) {
       return { failed: isPlatformError(error) ? error.code : 'internal' } as JsonObject;
     }

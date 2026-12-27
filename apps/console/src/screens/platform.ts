@@ -1,6 +1,6 @@
 /** What the operator's people see and do, at the platform's own host. */
 import { BY_BEFORE, BY_CURSOR, REASON, col, get, type Action, type Json, type Row, type Screen } from '../definition.js';
-import { RECORDED, changeList } from './changes.js';
+import { RECORDED, VERDICTS, changeList } from './changes.js';
 import { switchAction } from './watch.js';
 
 const RECORD = '{\n  "displayName": "",\n  "mode": "demo",\n  "status": "provisioning",\n  "residency": { "restrict": false, "home": "local", "allowed": [] },\n  "autonomyCeiling": "L3",\n  "defaultLocale": "en",\n  "locales": ["en", "ar"],\n  "packIds": ["generic"],\n  "privacy": { "anonymiseModelInput": true }\n}';
@@ -69,6 +69,11 @@ export const platformScreens: readonly Screen[] = [
           { id: 'advance', method: 'POST', path: '/platform/models/:id/advance', title: 'a.advanceModel', hint: 'h.advanceModel', when: ({ next }) => typeof next === 'string', fixed: { to: '$next' }, fields: [REASON] },
           { id: 'take-back', method: 'POST', path: '/platform/models/:id/take-back', title: 'a.takeBackModel', hint: 'h.takeBackModel', grave: true, when: ({ stage }) => !['rejected', 'rolled_back', 'withdrawn'].includes(String(stage)), fields: [REASON] },
         ],
+      },
+      { kind: 'list', id: 'verdicts', title: 's.verdicts', hint: 'h.verdicts', read: get('/platform/models/evidence'), items: 'verdicts', next: BY_CURSOR, columns: VERDICTS },
+      {
+        kind: 'list', id: 'approvals', title: 's.modelApprovals', hint: 'h.modelApprovals', read: get('/platform/models/evidence'), items: 'approvals', next: BY_CURSOR,
+        columns: [col('l.model', 'model', 'code'), col('l.toStage', 'to', 'state'), col('l.time', 'at', 'time'), col('l.askedBy', 'askedBy.id'), col('l.decidedBy', 'approvedBy.id'), col('l.carriedOutBy', 'carriedOutBy.id'), col('l.reason', 'reason'), col('l.report', 'report', 'code'), col('l.signature', 'signed', 'state')],
       },
     ],
   },

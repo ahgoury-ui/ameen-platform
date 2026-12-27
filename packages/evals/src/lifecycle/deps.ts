@@ -1,5 +1,5 @@
 /** What the life of a model is wired with, by the composition root. */
-import type { ActorRef, AuditLedgerPort, Clock, CryptoRegistry, IdGenerator, PlatformScope, StoragePort, Tenant, TenantScope } from '@ameen/kernel';
+import type { ActionDef, ActorRef, AuditLedgerPort, Clock, CryptoRegistry, IdGenerator, PlatformScope, StoragePort, Tenant, TenantScope } from '@ameen/kernel';
 import type { RolloutSettings } from '@ameen/model-gateway';
 import type { LedgerSigner } from '@ameen/trust';
 import type { PackIdentity, PackOutcome } from '../gate.js';
@@ -23,6 +23,8 @@ export interface ModelLifecycleOptions {
   readonly packs: readonly PackIdentity[];
   /** Of those, the ones that serve a tenant. */
   readonly packsOf: (tenant: Tenant) => readonly PackIdentity[];
+  /** An action as the tenant's packs were signed with it, without anything the tenant changed. `undefined`: none of them has it. */
+  readonly signedAction: (tenant: Tenant, id: string) => Promise<ActionDef | undefined>;
   /** The tenants of the deployment that are served. */
   readonly tenants: () => Promise<readonly Tenant[]>;
   /**

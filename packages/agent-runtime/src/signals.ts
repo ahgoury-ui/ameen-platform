@@ -10,7 +10,7 @@ import { routeOfAction } from './dialogue.js';
 import { say } from './messages.js';
 import { SIGNALS_SLOT } from './slots.js';
 import { isRecord } from './text.js';
-import type { Part, TurnContext } from './types.js';
+import { BY_RULES, type Part, type TurnContext } from './types.js';
 
 /** A write was asked for in this session. */
 export const WRITE_FLOW = 'write_flow';
@@ -56,7 +56,7 @@ export async function suggestionAfter(ctx: TurnContext, parts: readonly Part[]):
   if (!allowedAt(ctx, action, level)) return undefined;
   const offered = ctx.dialogue.offered.join(',');
   const args: JsonObject = { [SIGNALS_SLOT]: signalsOf(ctx).join(','), ...(offered !== '' && action.slots.some(({ name }) => name === 'offered') ? { offered } : {}) };
-  const ready: Ready = { intent: { text: '', route: routeOfAction(ctx, action), slots: {} }, action, args, level, agentId: home.agent.id };
+  const ready: Ready = { intent: { text: '', route: routeOfAction(ctx, action), slots: {}, chosenBy: BY_RULES }, action, args, level, agentId: home.agent.id, chosenBy: BY_RULES };
   const [part] = await executeReads(ctx, [ready]);
   const result = part?.result;
   if (!part || !isRecord(result) || result['status'] === QUIET || part.outcome !== 'answered') return undefined;

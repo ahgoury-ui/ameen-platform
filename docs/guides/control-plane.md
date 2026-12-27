@@ -1,6 +1,6 @@
 # Control plane and console
 
-`@ameen/control-plane` is the admin API; `apps/console` is the console over it. The server serves both under `/admin` from its own origin. Decisions 0056 to 0065.
+`@ameen/control-plane` is the admin API; `apps/console` is the console over it. The server serves both under `/admin` from its own origin. Decisions 0056 to 0065 and 0090.
 
 ## Try it
 
@@ -43,6 +43,16 @@ The exact permissions are in `ROLES` of `@ameen/identity`. `GET /admin/openapi.j
 
 **The auditor's portal** is the same console with what an auditor may read: the ledger and its verification, changes and who decided them, roles, keys, rules, conversations. Customers' names and data are masked there. Verifying the ledger writes nothing to it; reading personal data does, for everybody.
 
+**Models and their reports.** At a tenant, "Models and their reports" lists the models that answer or answered its customers, with their stages, what the last report found for each of its packs and languages, the cases that failed, and whether a model may propose changes. The platform's auditor sees the same for all packs under "Models", with who asked for, approved and carried out each stage. The signature of a report is one of three:
+
+| Shown | Meaning |
+|---|---|
+| valid | It is as it was signed, and about this model |
+| not valid | It was changed, is missing, was signed with another key, or is about another model. It counts as none and its content is not shown |
+| cannot be checked now | The keys are away. Until they are back it counts as none too |
+
+What a tenant is not shown, and why: decision [0090](../decisions/0090-models-for-auditors.md).
+
 ## The API
 
 Tenant endpoints are at the tenant's host, the operator's under `/admin/api/platform` at `consoleHost`. For a script, a member of staff sends their token:
@@ -62,14 +72,14 @@ API keys, customers, services and agents are refused. Lists take `limit` (at mos
 | Packs | `/packs`, `/overlays` |
 | Actions, connectors | `/actions`, `/bindings`, `/connectors` |
 | Connecting a system | `/connect/drafts`; see [Connect your own system](connect-systems.md) |
-| Policies, models, usage | `/policies`, `/models`, `/usage` |
+| Policies, models, usage | `/policies`, `/models`, `/models/evidence`, `/usage` |
 | Approvals, emergencies | `/changes`, `/break-glass` |
 | Conversations | `/conversations/search`, `/held-actions`, `/unfinished-actions` |
 | People's data | `/consent`, `/data-requests`, `/retention` |
 | Audit | `/audit` |
 | Knowledge | `/knowledge/sources`, `/knowledge/answers`, `/knowledge/search`; for pictures `…/page`, `…/original` and `…/figures` of a source (guide [Knowledge](knowledge.md)) |
 | Configuration as code | `/bundle` |
-| The platform | `/platform/tenants`, `/platform/models`, `/platform/releases`, `/platform/switches`, `/platform/changes`, `/platform/audit` |
+| The platform | `/platform/tenants`, `/platform/models`, `/platform/models/evidence`, `/platform/releases`, `/platform/switches`, `/platform/changes`, `/platform/audit` |
 
 ## A change that two people make
 

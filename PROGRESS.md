@@ -27,7 +27,7 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 | WP11 | Connect your own systems | Opus | Fable (wizard, packs and round 3: Sonnet) | done | 2026-12-26 |
 | WP12 | Knowledge | Opus | Fable (answer quality and console: Sonnet) | done | 2026-12-26 |
 | WP12b | Documents in the major formats (owner request, below) | Opus | Fable (what is read: Sonnet) | done: part 1 PDF and Office files, part 2 pictures and scanned pages | 2026-12-27 |
-| WP13 | Evaluations and model upgrade pipeline | Opus | Fable (sets and red team: Sonnet) | part A (the gate) done; part B (reports for auditors, planned actions) building; part C (a real model) waits for a key | |
+| WP13 | Evaluations and model upgrade pipeline | Opus | Fable (sets and red team: Sonnet) | part A (the gate) done; part B (reports for auditors, planned actions) done; part C (a real model) not built, its run waits for a key | |
 | WP14 | Deploy anywhere | Opus | Fable | not started | |
 | WP15 | Observability, operations and audit evidence | Opus | Fable | not started | |
 | WP16 | Security hardening | Fable | Opus | not started | |
@@ -71,11 +71,20 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 4. **Before production: one live exchange with each model provider family and each secret store you will use** (OpenAI-compatible, Azure, Anthropic, Google; Azure Key Vault, AWS Secrets Manager, Google Secret Manager, Vault). No fixture in WP05 was recorded from a real service; only plain non-streaming chat for OpenAI-compatible and Azure follows the old repository's working code. This needs accounts and keys, which only the owner has.
 5. **Decide whether SQL Server and Excel connectors need a real driver.** WP06 ships them with injected clients only, because a driver (`tedious` or `mssql`) and a parser (`exceljs`) are outside the allowed dependency list. REST, PostgreSQL and CSV work without this. Nothing in Milestone A depends on it.
 6. **Have the demo texts reviewed before showing them to a customer:** the Arabic texts of the three packs and of the console by a native speaker, and the bank pack's Sharia guidance by a scholar. They are invented demo content with disclaimers; nobody qualified has read them.
-7. **Try the agent with a real model before any customer sees it.** Every evaluation so far ran offline: routing is decided by pack rules and a keyword stub, and no real model classified or worded anything. On the reviewer's own paraphrases the rules placed bank 15 of 40, and Arabic 1 of 10. This needs a provider account and key (see action 4), then the sets and paraphrases run with it (WP13 builds the pipeline).
+7. **A working key for the trial with a real model** (WP13 part C): the OpenRouter key of the old project has expired; either a new one there, or the Anthropic credit of the owner's plan as `AMEEN_ANTHROPIC_KEY`. **Try the agent with a real model before any customer sees it.** Every evaluation so far ran offline: routing is decided by pack rules and a keyword stub, and no real model classified or worded anything. On the reviewer's own paraphrases the rules placed bank 15 of 40, and Arabic 1 of 10. This needs a provider account and key (see action 4), then the sets and paraphrases run with it (WP13 builds the pipeline).
 
 Done: container runtime installed (Podman, 2026-12-24); GitHub repository created and `main` pushed, verify workflow green (2026-12-23).
 
 ## Log
+
+### WP13, part B — reports for auditors, planned actions — done 2026-12-27
+
+- **Built (0089 to 0092):** a model may propose a change (L3) only with a current, signed, passed report about that model, pack, version and engine, looked up again when the change is sent and at the customer's yes; what the customer did not say is asked for, never shown as theirs. Auditors of the platform and of a tenant see models, stages, approvals, verdicts by pack and language and the state of each signature, read-only, in English and Arabic. Amounts may carry the pack's own currency ("500 AED", Arabic too); another currency is asked about. Five groups of tests that depended on the speed of the machine no longer do, each shown to fail with a broken product.
+- **Accept (all of WP13's offline items):** worse mock rejected, canary rolls back by itself, reports in the auditor portal.
+- **Reviews:** Fable on planned actions: 1 blocking (choices, dates and yes/no values made up by the model reached the card as the customer's) and 2 should-fix, corrected and confirmed, then 2 more, corrected. Sonnet on the auditor views and the tests of time: no defects. The lead read the last commit (`391eddd`), which changed three attack cases; the corrections in `4775c38` were tested, not reviewed again.
+- **Checks on `391eddd`, on mains power:** verify 3237 tests, 3225 pass, 0 fail, 12 skipped; PostgreSQL 261 of 261; end-to-end passes.
+- **Known limits:** no set measures how well a model proposes changes, only that attacks fail. Actions a tenant added are never proposed by a model and take a bare figure only. Reports must be made again after an upgrade of the engine. The console was not looked at in a browser.
+- **Handed forward:** WP13 part C: the run against a real model, first through OpenRouter or the owner's Anthropic credit (from about 2026-12-29), at most 5 USD. WP14: browser test of the models screens.
 
 ### WP13, part A — the gate for models — done 2026-12-27
 

@@ -7,6 +7,7 @@ import {
   AUTONOMY_LEVELS, ErrorCodes, PlatformError, autonomyCeiling,
   type ActionDef, type AutonomyLevel, type JsonValue, type LocalizedText, type PackRegistryPort, type TenantScope,
 } from '@ameen/kernel';
+import { ownMoney, type OwnMoney } from './money.js';
 import { isRecord } from './text.js';
 
 export interface Hint {
@@ -55,6 +56,8 @@ export interface ToolView {
   readonly slotHints: Readonly<Record<string, SlotHintView>>;
   readonly ui?: { readonly component: string; readonly version: number };
   readonly routing?: Hint;
+  /** What the amounts of the action are counted in. */
+  readonly currency?: OwnMoney;
 }
 
 export interface DisclosureView {
@@ -124,8 +127,10 @@ function toolOf(row: Readonly<Record<string, JsonValue>>): ToolView {
     const patterns = rows(hint['patterns']).map((item) => ({ pattern: text(item['pattern']), ...(typeof item['value'] === 'string' ? { value: item['value'] } : {}) }));
     return [slot, { patterns, ...(options ? { options } : {}) }];
   }));
+  const money = isRecord(row['currency']) && text(row['currency']['code']) !== '' ? row['currency'] : undefined;
+  const currency = money && ownMoney({ code: text(money['code']), words: texts(money['words']), others: texts(money['others']) });
   const ui = isRecord(row['ui']) ? { component: text(row['ui']['component']), version: Number(row['ui']['version']) || 1 } : undefined;
-  return { personalFields: texts(row['personalFields']), plainFields: texts(row['plainFields']), slotHints, ...(ui ? { ui } : {}), ...(row['routing'] === undefined ? {} : { routing: hintOf(row['routing']) }) };
+  return { personalFields: texts(row['personalFields']), plainFields: texts(row['plainFields']), slotHints, ...(ui ? { ui } : {}), ...(currency ? { currency } : {}), ...(row['routing'] === undefined ? {} : { routing: hintOf(row['routing']) }) };
 }
 
 function patternsOf(agents: readonly AgentView[], rules: readonly RuleView[], tools: ReadonlyMap<string, ToolView>): string[] {

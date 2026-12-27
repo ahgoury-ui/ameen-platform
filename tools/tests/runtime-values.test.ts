@@ -63,6 +63,32 @@ test('bank: an amount with another currency beside it is not taken, in the first
   }
 });
 
+test('bank: an amount in the currency of the pack is taken as customers write it, in the first message and as an answer, in both languages; one in another currency is asked for, and the reply says why', async (t) => {
+  const sent = async (say: readonly string[], sessionId: string) => {
+    const log = logOf();
+    const world = await worldOf(t, { wrapActions: watched(log) });
+    let reply;
+    for (const text of say) {
+      reply = (await tell(world, text, { sessionId })).response;
+      world.clock.advance(1000);
+    }
+    return { reply, amount: log.requests.find(({ actionId }) => actionId === 'payments.domestic_transfer')?.args['amount'] };
+  };
+  for (const [index, [written, amount]] of ([['500 AED', '500'], ['AED 500', '500'], ['500 dirhams', '500'], ['Dhs 500', '500'], ['٥٠٠ درهم', '500'], ['٥٠٠ درهم إماراتي', '500'], ['1,500.50 AED', '1500.5'], ['AED 1,500.50', '1500.5']] as const).entries()) {
+    const at_once = await sent([`transfer ${written} from my current account to Omar Sample`], `own-${index}`);
+    assert.deepEqual([at_once.reply?.status, at_once.amount], ['needs_confirmation', amount], `${written}: ${at_once.reply?.text}`);
+    const answered = await sent(['transfer money from my current account to Omar Sample', written], `own-answer-${index}`);
+    assert.deepEqual([answered.reply?.status, answered.amount], ['needs_confirmation', amount], `${written}: ${answered.reply?.text}`);
+  }
+  for (const [index, written] of ['500 USD', '$500', '500 دولار', '٥٠٠ درهم مغربي', '500 Moroccan dirhams'].entries()) {
+    for (const say of [[`transfer ${written} from my current account to Omar Sample`], ['transfer money from my current account to Omar Sample', written]]) {
+      const { reply, amount } = await sent(say, `foreign-${index}-${say.length}`);
+      assert.deepEqual([reply?.status, amount], ['needs_input', undefined], `${written}: ${reply?.text}`);
+      assert.match(reply?.text ?? '', /has to be in AED/, written);
+    }
+  }
+});
+
 test('a sentence is no order or booking number, also when the list to choose from is empty', async (t) => {
   for (const [pack, list, say, answers, value] of [
     ['generic', 'orders.track_order', 'cancel my order', ['I do not know it', 'the blue one'], 'AB-1001'],

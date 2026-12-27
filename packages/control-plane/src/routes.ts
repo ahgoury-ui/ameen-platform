@@ -5,6 +5,7 @@
 import type { Bundles } from './bundle/import.js';
 import type { Connecting } from './connect/service.js';
 import type { ControlPlaneDeps } from './deps.js';
+import { tenantModelRoutes } from './model-evidence.js';
 import type { PlatformKinds } from './platform/kinds.js';
 import { platformRoutes } from './platform/routes.js';
 import type { Tenants } from './platform/tenants.js';
@@ -21,7 +22,7 @@ import { tenantRoutes } from './sections/tenant.js';
 
 export function tableOf(deps: ControlPlaneDeps, parts: { readonly tenants: Tenants; readonly bundles: Bundles; readonly platformKinds: PlatformKinds; readonly connecting: Connecting }): readonly Route[] {
   return Object.freeze([
-    ...tenantRoutes(deps), ...identityRoutes(deps), ...contentRoutes(deps), ...governanceRoutes(deps, parts), ...peopleRoutes(deps), ...auditRoutes(deps), ...configurationRoutes(deps, parts.bundles), ...connectRoutes(parts.connecting), ...knowledgeRoutes(deps),
+    ...tenantRoutes(deps), ...identityRoutes(deps), ...contentRoutes(deps), ...governanceRoutes(deps, parts), ...peopleRoutes(deps), ...tenantModelRoutes(deps), ...auditRoutes(deps), ...configurationRoutes(deps, parts.bundles), ...connectRoutes(parts.connecting), ...knowledgeRoutes(deps),
     ...platformRoutes(deps, parts.tenants, parts.bundles, parts.platformKinds, parts.connecting),
   ]);
 }

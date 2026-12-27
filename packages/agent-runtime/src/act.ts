@@ -5,7 +5,7 @@
  */
 import {
   ErrorCodes, autonomyRank, mayInvoke, publicMessageFor,
-  type ActionDef, type AutonomyLevel, type ErrorCode, type JsonObject, type JsonValue, type PublicError, type UiPayload,
+  type ActionDef, type AutonomyLevel, type ErrorCode, type JsonObject, type JsonValue, type PublicError, type SlotDef, type UiPayload,
 } from '@ameen/kernel';
 import { alwaysAsked, answering, requesting, type Answered, type Outgoing, type Waiting } from './gate.js';
 import { instructionTextIn } from './guards.js';
@@ -14,9 +14,9 @@ import type { Matcher } from './patterns.js';
 import { answerActions, answered, ask as openQuestion } from './question.js';
 import { questionFor, textOfResult, uiOfQuestion, uiOfResult } from './render.js';
 import type { Route } from './router.js';
-import { argumentsOf, askable, firstMissing, fromHints, valuesAt } from './slots.js';
+import { argumentsOf, askable, firstMissing, fromHints, inOtherMoney, valuesAt } from './slots.js';
 import { humanise, localized } from './text.js';
-import type { OpenQuestion, Part, SlotValue, TurnContext } from './types.js';
+import { BY_RULES, type Chooser, type OpenQuestion, type Part, type SlotValue, type TurnContext } from './types.js';
 
 /** One request of a message. */
 export interface Intent {
@@ -27,6 +27,7 @@ export interface Intent {
   readonly slots: Readonly<Record<string, SlotValue>>;
   /** Arguments a model chose. They go to the gateway as they are, without the customer's identity. */
   readonly modelArgs?: JsonObject;
+  readonly chosenBy: Chooser;
   /** The customer said yes to this very action when it was shown without values. With values it is shown once more. */
   readonly assent?: boolean;
 }
@@ -45,10 +46,11 @@ export function basePart(intent: Intent, fields: Pick<Part, 'outcome' | 'status'
 
 function refusal(ctx: TurnContext, intent: Intent, action: ActionDef, reason: string, code: ErrorCode, level: AutonomyLevel): Part {
   const text = reason === 'mode' || ctx.mode === 'safe' ? say('limited', ctx.locale) : say('notAllowed', ctx.locale, { title: titleOf(ctx, action) });
-  return basePart(intent, { outcome: 'refused', status: 'refused', text, error: publicError(code), level, held: true });
+  return basePart(intent, { outcome: 'refused', status: 'refused', text, error: publicError(code), level, ...(reason === 'model' ? {} : { held: true }) });
 }
 
-async function refuse(ctx: TurnContext, intent: Intent, action: ActionDef, reason: string, code: ErrorCode, level: AutonomyLevel): Promise<Part> {
+/** Refuses a request before anything is sent, on record. A pass that is gone does not come back for a question that waits, so that one is closed. */
+export async function refuse(ctx: TurnContext, intent: Intent, action: ActionDef, reason: string, code: ErrorCode, level: AutonomyLevel): Promise<Part> {
   await ctx.audit('runtime.action.refused', `action:${action.id}`, { requestId: ctx.turnId, reason, level, sessionId: ctx.request.sessionId });
   return refusal(ctx, intent, action, reason, code, level);
 }
@@ -144,7 +146,7 @@ function meaningOf(ctx: TurnContext, ready: Ready, answer: Answered, key?: strin
     case 'confirmation_required': {
       const { confirmation } = answer;
       ctx.tokens.push(confirmation.token);
-      const question = openQuestion(ctx, 'confirmation', action.id, ready.args, { pending: { token: confirmation.token, ...(key === undefined ? {} : { key }), action: action.id, expiresAt: confirmation.expiresAt, level } });
+      const question = openQuestion(ctx, 'confirmation', action.id, ready.args, { pending: { token: confirmation.token, ...(key === undefined ? {} : { key }), action: action.id, expiresAt: confirmation.expiresAt, level, chosenBy: ready.chosenBy } });
       return part({ outcome: 'confirmation', status: 'needs_confirmation', text: askText(ctx, title, ready.args), ui: [cardOf(ctx, action, confirmation.summary, question)], confirmation });
     }
     case 'step_up_required': return part({ outcome: 'refused', status: 'needs_step_up', text: say('stepUp', ctx.locale, { title }) });
@@ -176,13 +178,13 @@ export async function executeReads(ctx: TurnContext, batch: readonly Ready[]): P
  */
 function propose(ctx: TurnContext, ready: Ready): Part {
   const { action, args, level, intent } = ready;
-  const question = openQuestion(ctx, 'proposal', action.id, args, { proposal: { action: action.id, args, level, decidedBy: intent.route.decidedBy, ...(intent.route.ruleId ? { ruleId: intent.route.ruleId } : {}) } });
+  const question = openQuestion(ctx, 'proposal', action.id, args, { proposal: { action: action.id, args, level, decidedBy: intent.route.decidedBy, chosenBy: ready.chosenBy, ...(intent.route.ruleId ? { ruleId: intent.route.ruleId } : {}) } });
   return basePart(intent, { outcome: 'confirmation', status: 'needs_confirmation', text: askText(ctx, titleOf(ctx, action), args), ui: [cardFor(ctx, action, args, question)], level });
 }
 
 /** Asks whether a change is wanted at all, before any value of it is asked for: the text did not read as a request to make it. */
 function wonder(ctx: TurnContext, intent: Intent, action: ActionDef, level: AutonomyLevel): Part {
-  const proposal = { action: action.id, args: {}, level, decidedBy: intent.route.decidedBy, ...(intent.route.ruleId ? { ruleId: intent.route.ruleId } : {}), text: intent.text };
+  const proposal = { action: action.id, args: {}, level, decidedBy: intent.route.decidedBy, chosenBy: intent.chosenBy, ...(intent.route.ruleId ? { ruleId: intent.route.ruleId } : {}), text: intent.text };
   const question = openQuestion(ctx, 'proposal', action.id, {}, { proposal });
   return basePart(intent, { outcome: 'confirmation', status: 'needs_confirmation', text: askText(ctx, titleOf(ctx, action), {}), ui: [cardFor(ctx, action, {}, question)], level });
 }
@@ -205,7 +207,7 @@ export async function executeWrite(ctx: TurnContext, ready: Ready): Promise<Part
   const key = `turn:${ctx.journal.nextKey()}`;
   const answer = (await ctx.journal.step('action.write', requesting(ctx, ready))) as unknown as Answered;
   if (!ready.assented || !sameQuestion(answer)) return partOf(ctx, ready, answer, key);
-  const waiting: Waiting = { token: answer.confirmation.token, key, action: ready.action, level: ready.level };
+  const waiting: Waiting = { token: answer.confirmation.token, key, action: ready.action, level: ready.level, chosenBy: ready.chosenBy };
   ctx.tokens.push(waiting.token);
   return partOf(ctx, ready, (await ctx.journal.step('action.confirm', answering(ctx, waiting, true))) as unknown as Answered);
 }
@@ -218,13 +220,22 @@ async function optionsFor(ctx: TurnContext, intent: Intent, action: ActionDef, s
   if (!source || !from || !home || from.access !== 'read' || askable(from).some(({ required }) => required)) return [];
   const level = levelFor('L0', from);
   if (!allowedAt(ctx, from, level) || !(await consented(ctx, from))) return [];
-  const ready: Ready = { intent, action: from, args: {}, level, agentId: home.agent.id };
+  const ready: Ready = { intent, action: from, args: {}, level, agentId: home.agent.id, chosenBy: BY_RULES };
   const answer = (await ctx.journal.step('action.read', requesting(ctx, ready))) as unknown as Answered;
   if (answer.status !== 'executed') return [];
   ctx.evidence.add(answer.result);
   await noteInstructions(ctx, from, answer.result);
   ctx.level = higher(ctx.level, level);
   return valuesAt(answer.result, source.path);
+}
+
+/** What to say of an amount that was given in another currency than the action counts in: it is not silently passed over. */
+export function wrongMoney(ctx: TurnContext, action: ActionDef, slot: SlotDef | undefined, text: string): string | undefined {
+  const own = ctx.view.tools.get(action.id)?.currency;
+  if (!own || slot?.type !== 'amount' || !inOtherMoney(text, own)) return undefined;
+  // The code comes from a signed pack, and is said as it stands.
+  ctx.fixed.add(own.code);
+  return say('needCurrency', ctx.locale, { currency: own.code });
 }
 
 /** Asks for the first value that is missing, and keeps the request open in the dialogue. */
@@ -236,14 +247,15 @@ async function ask(ctx: TurnContext, intent: Intent, action: ActionDef, slots: R
   const before = ctx.dialogue.filling?.action === action.id ? ctx.dialogue.filling : undefined;
   const filling = {
     action: action.id, slots, asked: slot.name, ...(options.length > 0 ? { options } : {}), ...(before?.chosen ? { chosen: before.chosen } : {}), ...(before?.last ? { last: before.last } : {}),
-    decidedBy: intent.route.decidedBy, ...(intent.route.ruleId ? { ruleId: intent.route.ruleId } : {}),
+    decidedBy: intent.route.decidedBy, chosenBy: intent.chosenBy, ...(intent.route.ruleId ? { ruleId: intent.route.ruleId } : {}),
   };
   openQuestion(ctx, 'slot', action.id, slot.name, { filling });
   const ui = uiOfQuestion(action, slot, options, ctx.locale);
   const question = questionFor(slot, ctx.locale);
   // The pack's own question: a fixed text of a signed pack, said as it stands.
   ctx.fixed.add(question);
-  const text = `${bad === undefined ? '' : `${bad} `}${question}`;
+  const first = bad ?? wrongMoney(ctx, action, slot, intent.text);
+  const text = `${first === undefined ? '' : `${first} `}${question}`;
   return basePart(intent, { outcome: 'asked', status: 'needs_input', text, ui: [ui], askedSlot: slot.name, level });
 }
 
@@ -256,7 +268,14 @@ export async function prepare(ctx: TurnContext, intent: Intent, floor: AutonomyL
   const action = intent.route.action;
   const home = action ? ctx.view.home(action.id) : undefined;
   if (!action || !home) throw new Error('prepare: the request has no action');
-  const level = levelFor(floor, action);
+  // A question that was kept before it was written down who chose the action. It does not come back, so it is closed.
+  const chooser = intent.chosenBy as Chooser | undefined;
+  if (chooser === undefined && action.access === 'write') {
+    if (ctx.dialogue.filling?.action === action.id) ctx.dialogue = withoutFilling(ctx);
+    return { part: await refuse(ctx, intent, action, 'model', ErrorCodes.FORBIDDEN, levelFor(floor, action)) };
+  }
+  // A change a model proposed is a planned action, whatever the lowest level of its action is.
+  const level = levelFor(chooser?.by === 'model' && action.access === 'write' ? higher(floor, 'L3') : floor, action);
   if (!allowedAt(ctx, action, level)) return { part: await refuse(ctx, intent, action, 'ceiling', ErrorCodes.FORBIDDEN, level) };
   if (!(await consented(ctx, action))) return { part: await refuse(ctx, intent, action, 'consent', ErrorCodes.CONSENT_MISSING, level) };
   ctx.level = higher(ctx.level, level);
@@ -265,7 +284,7 @@ export async function prepare(ctx: TurnContext, intent: Intent, floor: AutonomyL
     // Identity never comes from a model: the gateway sets it. Everything else is the gateway's to judge.
     const bound = new Set(action.slots.filter((slot) => slot.bind !== undefined).map((slot) => slot.name));
     const args = Object.fromEntries(Object.entries(intent.modelArgs).filter(([name]) => !bound.has(name)));
-    return { ready: { intent, action, args, level, agentId: home.agent.id } };
+    return { ready: { intent, action, args, level, agentId: home.agent.id, chosenBy: intent.chosenBy } };
   }
   const found = intent.matcher ? fromHints(action, ctx.view.tools.get(action.id), intent.matcher, intent.slots, ctx.when) : {};
   const slots = { ...intent.slots, ...found };
@@ -273,7 +292,7 @@ export async function prepare(ctx: TurnContext, intent: Intent, floor: AutonomyL
   if (ctx.dialogue.filling?.action === action.id) ctx.dialogue = withoutFilling(ctx);
   // A yes to the action as it was shown, without values, is a yes to it only while it still has none.
   const assented = intent.assent === true && Object.keys(argumentsOf(action, slots)).length === 0;
-  return { ready: { intent, action, args: argumentsOf(action, slots), level, agentId: home.agent.id, ...(assented ? { assented } : {}) } };
+  return { ready: { intent, action, args: argumentsOf(action, slots), level, agentId: home.agent.id, chosenBy: intent.chosenBy, ...(assented ? { assented } : {}) } };
 }
 
 /** A write the customer said yes to, as it was shown: checked again as things stand now, and sent. */
@@ -284,7 +303,7 @@ export async function carryOutProposal(ctx: TurnContext, intent: Intent, args: J
   if (!allowedAt(ctx, action, level)) return refuse(ctx, intent, action, 'ceiling', ErrorCodes.FORBIDDEN, level);
   if (!(await consented(ctx, action))) return refuse(ctx, intent, action, 'consent', ErrorCodes.CONSENT_MISSING, level);
   ctx.level = higher(ctx.level, level);
-  return executeWrite(ctx, { intent, action, args, level, agentId: home.agent.id, assented: true });
+  return executeWrite(ctx, { intent, action, args, level, agentId: home.agent.id, assented: true, chosenBy: intent.chosenBy });
 }
 
 /** The dialogue without the request that waits for a value, and without its question. */

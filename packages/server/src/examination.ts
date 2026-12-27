@@ -7,7 +7,7 @@
 import { createActionGateway } from '@ameen/action-gateway';
 import { CONFIDENCE_THRESHOLD, ENGINE_INSTRUCTIONS, ENOUGH, createAgentRuntime, type AgentRuntime, type RuntimeOptions } from '@ameen/agent-runtime';
 import { runPack, type EvalSet, type Examine, type PackEngine, type PackIdentity } from '@ameen/evals';
-import { ErrorCodes, PlatformError, canonicalJson, createManualClock, cryptoRegistry, currentTenant, isoTimestamp, platformScope, tenantScope, withTenant, type Clock, type JsonValue, type Principal, type Tenant, type TenantScope, type TurnRunnerPort, type TurnTracePort } from '@ameen/kernel';
+import { ErrorCodes, PlatformError, canonicalJson, createManualClock, cryptoRegistry, currentTenant, isoTimestamp, platformScope, tenantScope, withTenant, type Clock, type JsonValue, type Principal, type ProposalGatePort, type Tenant, type TenantScope, type TurnRunnerPort, type TurnTracePort } from '@ameen/kernel';
 import { createKnowledge, createTextReader, type Knowledge } from '@ameen/knowledge';
 import { createModelGateway, onlyRoute, type Fetcher, type GatewayConfig, type GatewayOptions, type MockScript, type ModelGateway } from '@ameen/model-gateway';
 import { createPackRegistry, synonymsOf, type LoadedPack } from '@ameen/packs';
@@ -94,8 +94,10 @@ function modulesOf(pack: LoadedPack, { config, secrets, fetcher, mock }: Examina
   const actions = createActionGateway({ ...shared, policy: policy.engine, packs, identity, hooks: packs.hooks, fixtures: taps.fixtures(packs.fixtures), connectors: { adapters: [] }, secrets: { resolve: nowhere } });
   const models = createModelGateway({ ...shared, config, identity, ...(secrets ? { secrets } : {}), ...(fetcher ? { fetcher } : {}), ...(mock ? { mock } : {}) });
   const knowledge = createKnowledge({ ...shared, model: models.model, crypto: cryptoRegistry, wordsOf: synonymsOf(packs), reader: createTextReader(), pictures: taps.pictures });
+  // Whoever examines a model lets it propose changes: whether it may do so elsewhere is what the examination is for.
+  const proposals: ProposalGatePort = { offers: async () => true, passOf: async () => 'examination', holds: async () => true };
   const runtimeWith = (more: Partial<RuntimeOptions> = {}): AgentRuntime => createAgentRuntime({
-    ...shared, packs, actions, model: taps.model(models.model), knowledge: taps.knowledge(knowledge), consent: trust.consent, platformMode: () => 'normal', timeZone: () => 'Asia/Dubai',
+    ...shared, packs, actions, model: taps.model(models.model), knowledge: taps.knowledge(knowledge), consent: trust.consent, platformMode: () => 'normal', timeZone: () => 'Asia/Dubai', proposals,
     tenant: async ({ tenantId }) => tenants.find(({ id }) => id === tenantId), ...(fetcher ? {} : { wait: async (ms: number) => clock.advance(ms) }), ...more,
   });
   return { store, taps, trust, policy, models, knowledge, runtimeWith };
@@ -131,7 +133,7 @@ export async function createExaminationWorld(pack: LoadedPack, options: Examinat
 }
 
 /** A digest of what this engine does with a model that no pack says: its instructions, and from which certainty on it asks none. */
-export const engineDigest = (): string => cryptoRegistry.formatDigest(cryptoRegistry.hash('sha-256', canonicalJson({ version: 1, instructions: [...ENGINE_INSTRUCTIONS], threshold: CONFIDENCE_THRESHOLD } as unknown as JsonValue)));
+export const engineDigest = (): string => cryptoRegistry.formatDigest(cryptoRegistry.hash('sha-256', canonicalJson({ version: 2, instructions: [...ENGINE_INSTRUCTIONS], threshold: CONFIDENCE_THRESHOLD } as unknown as JsonValue)));
 
 /** Examines a route of this deployment with every pack it has loaded, one after the other. */
 export function createExaminer({ packs, config, ...way }: Omit<ExaminationOptions, 'config'> & { readonly packs: readonly LoadedPack[]; readonly config: GatewayConfig }): Examine {

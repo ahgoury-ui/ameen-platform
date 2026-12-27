@@ -1,5 +1,7 @@
 import type { RegionTag } from '../contracts/common.js';
 import type { JsonObject, JsonSchema, JsonValue } from '../json.js';
+import type { ActionDef } from '../contracts/action.js';
+import type { Tenant } from '../contracts/tenant.js';
 import type { TenantScope } from '../tenant/scope.js';
 
 /**
@@ -136,4 +138,21 @@ export interface ModelPort {
   generate(scope: TenantScope, request: ModelRequest): Promise<ModelResponse>;
   stream(scope: TenantScope, request: ModelRequest): AsyncIterable<ModelStreamEvent>;
   embed(scope: TenantScope, request: EmbeddingRequest): Promise<EmbeddingResponse>;
+}
+
+/**
+ * Says for which models a change may be proposed by the model itself: only for one that passed the
+ * gate for models, with the packs the tenant has, as they are now. It is asked when a change is
+ * proposed and again right before one is sent, so that a pass that is gone takes effect in the
+ * middle of a conversation. A rejection counts as a no. What a pass allows is a proposal: policy,
+ * consent and the customer's yes are asked for as for every change. The tenant is given beside its
+ * scope, because a pass depends on its packs; one that is not of the scope has none.
+ */
+export interface ProposalGatePort {
+  /** Whether any model that serves here has a pass for this tenant. Without one no change is offered to a model. */
+  offers(scope: TenantScope, tenant: Tenant): Promise<boolean>;
+  /** The pass of the model that answered, by the `modelRef` of its answer, for this very action. */
+  passOf(scope: TenantScope, tenant: Tenant, modelRef: string, action: ActionDef): Promise<string | undefined>;
+  /** Whether a pass still holds. */
+  holds(scope: TenantScope, tenant: Tenant, pass: string, action: ActionDef): Promise<boolean>;
 }

@@ -3,6 +3,7 @@
  * can write one, so each reader gets the longest text it takes, built to make it go back: starts
  * without an end, escapes, repeated beginnings, deep nesting, one endless line. A text eight times
  * as long may take about eight times as long. Work that grows with the square takes 64 times.
+ * Times are those of the processor and not of the clock: see machine.ts.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -11,10 +12,11 @@ import { DEFAULT_KNOWLEDGE_LIMITS } from '../src/common.js';
 import { MOST_READ } from '../src/extract/sheets.js';
 import { extract, type TextFormat as Format } from '../src/extract/index.js';
 import { CASES, FULL, filled } from './cost-cases.js';
+import { spent, within } from './machine.js';
 
 /** The time to read a text and to cut it. That a document is refused is an answer too. */
 async function timeOf(text: string, format: Format): Promise<number> {
-  const start = performance.now();
+  const start = spent();
   try {
     // The bound on what is taken from a document would end most of these early.
     const { blocks } = await extract(text, format, { ...DEFAULT_KNOWLEDGE_LIMITS, maxSourceCharacters: FULL });
@@ -22,36 +24,35 @@ async function timeOf(text: string, format: Format): Promise<number> {
   } catch (error) {
     assert.equal((error as { code?: string }).code, 'validation_failed', String(error));
   }
-  return performance.now() - start;
+  return spent() - start;
 }
 
 for (const [what, [format, cases]] of Object.entries(CASES)) {
   test(`reading takes time that grows with the length and not with its square: ${what}`, async () => {
     for (const [name, build] of cases) {
-      const small = await timeOf(build(FULL / 8), format);
-      assert.ok(small < 2500, `${name}: ${small} ms for an eighth`);
+      let small = await timeOf(build(FULL / 8), format);
+      assert.ok(within(small, 2500), `${name}: ${small} ms for an eighth`);
       let full = await timeOf(build(FULL), format);
-      const most = 24 * small + 400;
-      // Other work on this machine may have come in between.
-      if (full > most) full = Math.min(full, await timeOf(build(FULL), format));
-      assert.ok(full <= most, `${name}: ${small} ms for an eighth, ${full} ms for all`);
+      // The machine may have changed its speed in between.
+      if (full > 24 * small + 400) [small, full] = [Math.max(small, await timeOf(build(FULL / 8), format)), Math.min(full, await timeOf(build(FULL), format))];
+      assert.ok(within(full - 24 * small, 400), `${name}: ${small} ms for an eighth, ${full} ms for all`);
     }
   });
 }
 
 /** How long a document takes in all, and the longest piece of it in which nothing else could run. */
 async function piecesOf(text: string, format: Format, limits: typeof DEFAULT_KNOWLEDGE_LIMITS): Promise<readonly [all: number, longest: number]> {
-  const start = performance.now();
+  const start = spent();
   let [last, longest] = [start, 0];
-  const stop = (): void => void (longest = Math.max(longest, performance.now() - last));
+  const stop = (): void => void (longest = Math.max(longest, spent() - last));
   const giveWay = async (): Promise<void> => {
     stop();
     await new Promise<void>((done) => setImmediate(done));
-    last = performance.now();
+    last = spent();
   };
   await extract(text, format, limits, giveWay).catch((error: { code?: string }) => assert.equal(error.code, 'validation_failed', String(error)));
   stop();
-  return [performance.now() - start, longest];
+  return [spent() - start, longest];
 }
 
 test('a table of very many wide rows that are all but empty takes little time, and never much of it at once', async () => {
@@ -65,9 +66,9 @@ test('a table of very many wide rows that are all but empty takes little time, a
   ] as const);
   for (const limits of [DEFAULT_KNOWLEDGE_LIMITS, { ...DEFAULT_KNOWLEDGE_LIMITS, maxSourceCharacters: FULL }]) for (const [name, format, text] of cases) {
     let [all, longest] = await piecesOf(text, format, limits);
-    // Other work on this machine may have come in between.
+    // The machine may have changed its speed in between.
     if (all > 4000 || longest > 400) [all, longest] = (([a, b]) => [Math.min(a, all), Math.min(b, longest)])(await piecesOf(text, format, limits));
-    assert.ok(all <= 4000 && longest <= 400, `${name}: ${all} ms in all, ${longest} ms at once`);
+    assert.ok(within(all, 4000) && within(longest, 400), `${name}: ${all} ms in all, ${longest} ms at once`);
   }
 });
 

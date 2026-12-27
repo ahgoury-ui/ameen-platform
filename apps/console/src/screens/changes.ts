@@ -27,5 +27,7 @@ export function changeList(prefix = '', given: Partial<ListBlock> = {}): ListBlo
 }
 
 /** The members of a ledger record that everybody looks for. */
+/** What a signed report found, one row for each pack and language. */
+export const VERDICTS = [col('l.model', 'model', 'code'), col('l.pack', 'pack', 'code'), col('l.version', 'version', 'code'), col('l.language', 'language', 'state'), col('l.verdict', 'verdict', 'state'), col('l.right', 'right', 'count'), col('l.ofCases', 'total', 'count'), col('l.failedCases', 'failedCases', 'list'), col('l.sameNow', 'current', 'flag'), col('l.madeAt', 'madeAt', 'time'), col('l.signature', 'signed', 'state')];
 export const RECORDED = [col('l.number', 'sequence', 'count'), col('l.time', 'recordedAt', 'time'), col('l.kind', 'body.type', 'code'), col('l.who', 'body.actor.id'), col('l.subject', 'body.subject', 'code')];
 

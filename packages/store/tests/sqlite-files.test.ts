@@ -105,31 +105,39 @@ test('sqlite: closing gives up on a call that waits for another process, after t
 });
 
 /** Appends that all wait in the store's queue when it is closed. */
-async function closeWithQueue(name: string, calls: number, options: { durable: boolean; drainTimeoutMs: number }): Promise<{ done: number; ms: number; ticks: number; stored: number }> {
+async function closeWithQueue(name: string, calls: number, options: { durable: boolean; drainTimeoutMs: number }): Promise<{ done: number; late: number; ms: number; ticks: number; stored: number }> {
   const path = join(directory.path, name);
   const store = new SqliteStore({ path, tenantShare: 1, ...options });
   await store.platform.migrate(root);
-  const settled = Promise.allSettled(Array.from({ length: calls }, () => store.storage.events.append(a, 's', [{ type: 'e', data: {} }])));
-  let ticks = 0;
+  let [ticks, late, over] = [0, 0, false];
+  const appends = Array.from({ length: calls }, () => store.storage.events.append(a, 's', [{ type: 'e', data: {} }]).then(() => void (late += over ? 1 : 0)));
+  const settled = Promise.allSettled(appends);
+  // The queue is being worked off, however long this machine took to begin with it.
+  await Promise.race(appends);
   const timer = setInterval(() => (ticks += 1), 20);
   const started = performance.now();
-  await store.platform.close(root);
+  const closing = store.platform.close(root);
+  // As long as the store waits, and begun just after it: however late both are, this one is told after the store is.
+  const end = setTimeout(() => (over = true), options.drainTimeoutMs);
+  await closing;
   const ms = performance.now() - started;
   clearInterval(timer);
+  clearTimeout(end);
   const results = await settled;
   for (const result of results) if (result.status === 'rejected') assert.equal(result.reason.code, ErrorCodes.UNAVAILABLE);
   const again = new SqliteStore({ path });
   const { last } = await again.storage.events.bounds(a, 's');
   await again.platform.close(root);
-  return { done: results.filter((result) => result.status === 'fulfilled').length, ms, ticks, stored: last };
+  return { done: results.filter((result) => result.status === 'fulfilled').length, late, ms, ticks, stored: last };
 }
 
 test('sqlite: the time that close is given holds for calls in the queue too, and the one in progress finishes', async () => {
   const slow = await closeWithQueue('slow.db', 1_000, { durable: true, drainTimeoutMs: 100 });
   assert.ok(slow.ticks >= 1, 'timers fire while the queue is worked off');
   const fast = await closeWithQueue('fast.db', 4_900, { durable: false, drainTimeoutMs: 30 });
-  for (const { done, ms, stored } of [slow, fast]) {
-    assert.ok(done > 0 && done < 1_000 && ms < 5_000, `${done} calls in ${ms} ms`);
+  for (const [calls, { done, late, ms, stored }] of [[1_000, slow], [4_900, fast]] as const) {
+    assert.ok(done > 0 && done < calls && ms < 5_000, `${done} calls in ${ms} ms`);
+    assert.ok(late <= 1, `${late} calls were still done when the time was over`);
     assert.equal(stored, done, 'what was refused did not happen, and the rest did');
   }
 });

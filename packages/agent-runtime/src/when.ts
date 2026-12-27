@@ -139,3 +139,22 @@ export function lacksTime(written: string, when: When): boolean {
   const day = oneDate(text, when);
   return day !== undefined && oneTime(day.rest) === undefined;
 }
+
+/** Words that say that a time of day is meant in some other way than on the tenant's clock. */
+const OTHER_CLOCK = /\b(?:gmt|utc|time|zone)\b|توقيت|[+-]\d{2}:\d{2}\b/iu;
+
+/** The one day a whole message names, whatever else it says: `tomorrow`, or a full date. Two of them say nothing for sure. */
+function dayIn(message: string, when: When): { readonly date: string; readonly rest: string } | undefined {
+  const day = oneDate(foldDigits(message.normalize('NFKC')).replace(/(\d{4}-\d{2}-\d{2})T(?=\d{2}:\d{2})/gu, '$1 '), when);
+  return day && oneDate(day.rest, when) === undefined && datesIn(day.rest).length === 0 ? day : undefined;
+}
+
+/** The day a message names, as `dateFrom` gives it. */
+export const dateSaid = (message: string, when: When): string | undefined => dayIn(message, when)?.date;
+
+/** The moment a message names: one day and one time of day, on the tenant's clock. */
+export function momentSaid(message: string, when: When): string | undefined {
+  const day = OTHER_CLOCK.test(message) ? undefined : dayIn(message, when);
+  const time = day && oneTime(day.rest);
+  return time ? dateTimeFrom(`${day.date} ${two(time.hour)}:${two(time.minute)}`, when) : undefined;
+}

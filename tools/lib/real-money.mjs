@@ -35,21 +35,47 @@ function isRunning(pid) {
   }
 }
 
-/** One run at a time writes into a book: two would each believe that the rest is theirs. @param {string} path */
+/** Makes a file that says who made it. @param {string} path @returns {boolean} whether there was none */
+function claim(path) {
+  try {
+    const file = openSync(path, 'wx');
+    writeSync(file, String(process.pid));
+    closeSync(file);
+    return true;
+  } catch (error) {
+    if (/** @type {NodeJS.ErrnoException} */ (error).code === 'EEXIST') return false;
+    throw new Error('the book of what was spent cannot be written', { cause: error });
+  }
+}
+
+/** Whether the run that made the lock is gone. One that cannot be read is being made. @param {string} path */
+function isLeft(path) {
+  try {
+    const pid = Number(readFileSync(path, 'utf8'));
+    return pid > 0 && !isRunning(pid);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * One run at a time writes into a book: two would each believe that the rest is theirs. The lock of
+ * a run that is gone is taken away only by whoever holds a second one, who looks again first:
+ * otherwise a run could take away the lock another has just made in its place.
+ * @param {string} path
+ */
 function lock(path) {
-  for (const last of [false, true]) {
+  if (claim(path)) return;
+  const second = `${path}.taking`;
+  if (isLeft(path) && claim(second)) {
     try {
-      const file = openSync(path, 'wx');
-      writeSync(file, String(process.pid));
-      closeSync(file);
-      return;
-    } catch (error) {
-      if (/** @type {NodeJS.ErrnoException} */ (error).code !== 'EEXIST') throw new Error('the book of what was spent cannot be written', { cause: error });
-      const pid = Number(readFileSync(path, 'utf8'));
-      if (last || !(pid > 0) || isRunning(pid)) throw new Error(`another run is writing into the book of what was spent; if there is none, delete ${path}`, { cause: error });
-      rmSync(path, { force: true });
+      if (isLeft(path)) rmSync(path, { force: true });
+      if (claim(path)) return;
+    } finally {
+      rmSync(second, { force: true });
     }
   }
+  throw new Error(`another run is writing into the book of what was spent; if there is none, delete ${path}${existsSync(second) ? ` and ${second}` : ''}`);
 }
 
 /**

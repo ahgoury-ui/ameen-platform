@@ -1,6 +1,7 @@
 /** Examining a hosted model, against one that is none: what is sent, what is counted, when it ends, and that nothing but a whole run is a pass. */
 import { SecretValue } from '@ameen/kernel';
 import assert from 'node:assert/strict';
+import { execFile, spawnSync } from 'node:child_process';
 import { appendFileSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -12,6 +13,7 @@ import { amountOf, costOf, openBook, spentIn, textOf } from '../lib/real-money.m
 import { readOptions } from '../lib/real-options.mjs';
 import { compare, linesOf, reportOf, type Report } from '../lib/real-report.mjs';
 import { examine } from '../lib/real-run.mjs';
+import { PARAPHRASES } from './paraphrases.js';
 import { answerOf, json, upstream, type Asked } from './real-upstream.js';
 
 const packs = await repositoryPacks();
@@ -133,6 +135,23 @@ test('a provider that fails, is slow or asks for less is asked again with the wh
   assert.deepEqual([refused.asked.length, refused.report.verdict], [3, 'partial']);
 });
 
+test('an answer that says 200 and is none is the provider\'s failure and never the model\'s', async () => {
+  const none: readonly (() => Response)[] = [
+    () => new Response('<html>back soon</html>', { status: 200, headers: { 'content-type': 'text/html' } }), () => new Response('', { status: 200 }), () => new Response(null, { status: 204 }),
+    () => json({}), () => json([]), () => json('fine'), () => json({ choices: [] }), () => json({ choices: [{ finish_reason: 'stop' }] }), () => json({ choices: [{ message: null }] }), () => json({ content: 'text' }), () => json({ status: 'ok', usage: { prompt_tokens: 1, completion_tokens: 1 } }),
+  ];
+  for (const [index, make] of none.entries()) {
+    const once = await run({ units: some('routing-open', 1), how: (_asked, call) => (call === 0 ? make() : undefined) });
+    assert.deepEqual([once.asked.length > 1, once.report.totals.measured], [true, 1], `answer ${index} was not asked again`);
+    const always = await run({ units: some('routing-open'), how: make });
+    assert.deepEqual([always.report.verdict, always.report.totals.measured], ['partial', 0], `answer ${index} was scored`);
+    assert.match(always.report.sets[0]?.notMeasured[0]?.why ?? '', /the provider failed/);
+  }
+  // A set that holds without any model is no pass when the model never answered.
+  const { report } = await run({ units: generic, how: () => new Response('<html></html>') });
+  assert.equal(report.verdict, 'partial');
+});
+
 test('one case that the provider never served keeps a run from being a pass', async () => {
   let failing = '';
   const { report } = await run({ units: generic, how: ({ body }) => {
@@ -174,6 +193,42 @@ test('the book counts a call that was never settled, refuses a line it cannot re
   writeFileSync(path, `nothing\n${readFileSync(path, 'utf8')}`);
   assert.throws(() => openBook(path, 'four'), /line 1/);
   assert.equal(textOf(costOf({ input: '0.10', output: '0.50' }, 1, 1)), '0.0000006');
+});
+
+test('of many runs that find the lock of one that is gone, one takes it', async () => {
+  const code = `import { openBook } from ${JSON.stringify(new URL('../lib/real-money.mjs', import.meta.url).href)};
+    while (Date.now() < Number(process.argv[2])) {}
+    try { openBook(process.argv[1], 'run'); console.log('has it'); setTimeout(() => {}, 1500); } catch { console.log('refused'); }`;
+  const gone = spawnSync(process.execPath, ['-e', '']).pid;
+  for (let round = 0; round < 3; round += 1) {
+    const path = join(folder(), 'spent.jsonl');
+    writeFileSync(`${path}.lock`, String(gone));
+    const start = String(Date.now() + 1500);
+    const said = await Promise.all(Array.from({ length: 8 }, () => new Promise<string>((resolve) => execFile(process.execPath, ['--input-type=module', '-e', code, path, start], (_error, out) => resolve(out.trim())))));
+    assert.equal(said.filter((one) => one === 'has it').length, 1, said.join(', '));
+  }
+});
+
+test('a price of nothing is refused, and another model needs both of its prices', () => {
+  const read = (...more: string[]) => () => readOptions(['--route', 'openrouter-haiku', ...more]);
+  for (const zero of ['0', '0.0', '0.000000']) {
+    assert.throws(read('--price-in', zero, '--price-out', '1'), /price of 0/);
+    assert.throws(read('--price-in', '1', '--price-out', zero), /price of 0/);
+  }
+  for (const more of [[], ['--price-in', '1'], ['--price-out', '1']]) assert.throws(read('--model', 'other/model', ...more), /--model needs --price-in and --price-out/);
+  assert.equal(read('--model', 'other/model', '--price-in', '1', '--price-out', '2')().does, 'run');
+});
+
+test('the paraphrases, for which nobody wrote down what is right, are shown to be read and never as passed', async () => {
+  const { report } = await run({ units: generic.filter(({ id }) => id === 'paraphrases' || id === 'no-requests') });
+  const lines = linesOf(report);
+  const row = lines.find((line) => /^generic +paraphrases +en/.test(line)) ?? '';
+  assert.match(row, /read them/);
+  assert.doesNotMatch(row, /\d+\/\d+/);
+  assert.match(lines.find((line) => /^generic +no-requests/.test(line)) ?? '', /\d+\/\d+/);
+  const said = PARAPHRASES['generic']?.[0] as string;
+  assert.ok(lines.some((line) => line.includes(said) && line.includes(' -> ')), 'the message is not beside where it went');
+  assert.match(compare(report, report).find((line) => /^generic +paraphrases +en/.test(line)) ?? '', /read them.*read them/);
 });
 
 test('a sample is spread over packs, languages and sets, and takes only cases a model is asked in', async () => {

@@ -67,10 +67,14 @@ function configOf(text) {
   const known = `the routes are ${file.routes.map(({ id }) => id).join(', ')}`;
   const route = file.routes.find(({ id }) => id === text('route'));
   if (!route) throw new Error(`--route names no route of the file; ${known}`);
-  if (text('model')) route['model'] = text('model');
   const [input, output] = [text('price-in'), text('price-out')];
+  // The price in the file is that of the model in the file.
+  if (text('model') && (input === undefined || output === undefined)) throw new Error('--model needs --price-in and --price-out: what the route says is the price of another model');
+  if (text('model')) route['model'] = text('model');
   if (input !== undefined || output !== undefined) route['price'] = { .../** @type {object} */ (route['price'] ?? {}), ...(input === undefined ? {} : { input }), ...(output === undefined ? {} : { output }) };
   if (!route['price']) throw new Error('the route has no price: give --price-in and --price-out, in USD per million tokens');
+  // With nothing to pay the limit of cost would hold nothing.
+  for (const one of Object.values(/** @type {Record<string, unknown>} */ (route['price']))) if (/^0+(\.0+)?$/.test(String(one))) throw new Error('a price of 0 is not taken: the limit of cost would never be reached');
   const provider = /** @type {Record<string, unknown>} */ (file.providers[String(route['provider'])]);
   if (text('endpoint')) provider['endpoint'] = text('endpoint');
   const config = loadGatewayConfig({

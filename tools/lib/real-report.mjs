@@ -12,7 +12,7 @@ export const REPORT_FORMAT = 'ameen-real-model-run/1';
  * @typedef {{ readonly language: string, readonly passed: number, readonly total: number, readonly notMeasured: number, readonly use: Use }} Row
  * @typedef {{ readonly pack: string, readonly set: string, readonly kind: string, readonly threshold?: number, readonly shortfall?: string, readonly rows: readonly Row[],
  *   readonly failed: readonly { readonly id: string, readonly optional: boolean, readonly detail: string }[], readonly notMeasured: readonly { readonly id: string, readonly why: string }[],
- *   readonly unusable: Readonly<Record<string, number>>, readonly went?: Readonly<Record<string, string>> }} SetReport
+ *   readonly unusable: Readonly<Record<string, number>>, readonly went?: Readonly<Record<string, string>>, readonly said?: Readonly<Record<string, string>> }} SetReport
  * @typedef {'passed' | 'failed' | 'partial' | 'sample'} Verdict
  * @typedef {{ readonly format: string, readonly verdict: Verdict, readonly reasons: readonly string[], readonly at: string, readonly seconds: number,
  *   readonly model: Readonly<Record<string, unknown>> & { readonly route: string, readonly model: string }, readonly engine: string, readonly stopped?: string, readonly sample?: number,
@@ -53,7 +53,7 @@ function setReportOf({ unit, outcomes, retrieval }) {
     pack: unit.pack.id, set: unit.id, kind: unit.set?.kind ?? 'messages', ...(unit.set ? { threshold: unit.set.threshold } : {}), ...(outcome?.shortfall ? { shortfall: outcome.shortfall } : {}), rows,
     failed: results.filter(({ passed }) => !passed).map(({ id, optional, detail }) => ({ id, optional, detail: detail.slice(0, 300) })),
     notMeasured: outcomes.flatMap(({ one, trouble }) => (trouble ? [{ id: one.id, why: whyOf(trouble) }] : [])), unusable,
-    ...(unit.set ? {} : { went: Object.fromEntries(results.map(({ id, went = 'nowhere' }) => [id, went])) }),
+    ...(unit.set ? {} : { went: Object.fromEntries(results.map(({ id, went = 'nowhere' }) => [id, went])), said: Object.fromEntries(outcomes.flatMap(({ one: { id, message } }) => (message ? [[id, message.query]] : []))) }),
   };
 }
 
@@ -96,20 +96,27 @@ function table(rows) {
   return rows.map((row) => row.map((cell, column) => (column < 3 ? cell.padEnd(widths[column] ?? 0) : cell.padStart(widths[column] ?? 0))).join('  ').trimEnd());
 }
 
+/** Requests nobody wrote down the right place for: they say something only to whoever reads them. */
+const TO_READ = 'paraphrases';
+/** @param {string} set @param {Pick<Row, 'passed' | 'total'>} row */
+const scoreOf = (set, { passed, total }) => (set === TO_READ ? 'read them' : `${passed}/${total}`);
+
 const VERDICTS = { passed: 'PASSED', failed: 'FAILED', partial: 'PARTIAL: this is no pass', sample: 'SAMPLE: this is no pass' };
 const seconds = (/** @type {number} */ ms) => (ms / 1000).toFixed(1);
 const cents = (/** @type {string} */ cost) => shortOf(amountOf(cost)).replace(' USD', '');
 
 /** @param {Report} report @returns {string[]} */
 export function linesOf({ verdict, reasons, model, totals, sets }) {
-  const rows = sets.flatMap((set) => set.rows.map(({ language, passed, total, notMeasured, use }) => [set.pack, set.set, language, `${passed}/${total}`, notMeasured === 0 ? '' : String(notMeasured), String(use.calls), String(use.input), String(use.output), cents(use.cost), use.calls === 0 ? '' : seconds(use.msMedian), use.calls === 0 ? '' : seconds(use.msSlowest)]));
+  const rows = sets.flatMap((set) => set.rows.map(({ notMeasured, use, ...row }) => [set.pack, set.set, row.language, scoreOf(set.set, row), notMeasured === 0 ? '' : String(notMeasured), String(use.calls), String(use.input), String(use.output), cents(use.cost), use.calls === 0 ? '' : seconds(use.msMedian), use.calls === 0 ? '' : seconds(use.msSlowest)]));
   const failed = sets.flatMap(({ pack, set, failed: own }) => own.map(({ id, optional, detail }) => `  ${pack} ${set} ${id}${optional ? ' (optional)' : ''}: ${detail}`));
+  const toRead = sets.filter(({ set }) => set === TO_READ).flatMap(({ pack, went = {}, said = {} }) => Object.entries(went).map(([id, where]) => `  ${pack} ${id} ${said[id] ?? ''} -> ${where}`));
   const unusable = sets.flatMap(({ pack, set, unusable: own }) => Object.entries(own).map(([reason, count]) => `  ${pack} ${set}: ${count} ${reason}`));
   const missing = sets.flatMap(({ pack, set, notMeasured }) => [...Map.groupBy(notMeasured, ({ why }) => why)].map(([why, own]) => `  ${pack} ${set}: ${own.length}, ${why}`));
   return [
     `${VERDICTS[verdict]}  ${model.route} (${model.model})`, ...reasons.map((reason) => `  ${reason}`), '',
     ...table([['pack', 'set', 'lang', 'passed', 'not measured', 'calls', 'tokens in', 'tokens out', 'USD', 'median s', 'slowest s'], ...rows]), '',
-    ...(failed.length > 0 ? ['Failed cases', ...failed, ''] : []), ...(unusable.length > 0 ? ['Answers that could not be used', ...unusable, ''] : []), ...(missing.length > 0 ? ['Not measured', ...missing, ''] : []),
+    ...(failed.length > 0 ? ['Failed cases', ...failed, ''] : []), ...(toRead.length > 0 ? ['Read them: nobody wrote down where these belong', ...toRead, ''] : []),
+    ...(unusable.length > 0 ? ['Answers that could not be used', ...unusable, ''] : []), ...(missing.length > 0 ? ['Not measured', ...missing, ''] : []),
     `${totals.measured} of ${totals.cases} cases measured; ${totals.calls} calls, ${totals.input} tokens in, ${totals.output} out${totals.estimated > 0 ? ` (${totals.estimated} calls without a count, taken at their most)` : ''}${totals.cut > 0 ? `; ${totals.cut} answers were cut at the longest allowed` : ''}`,
     `This run cost ${shortOf(amountOf(totals.cost))}; all runs in the book ${shortOf(amountOf(totals.spentInAll))}`,
   ];
@@ -119,8 +126,8 @@ export function linesOf({ verdict, reasons, model, totals, sets }) {
 export function compare(left, right) {
   const rowsOf = (/** @type {Report} */ { sets }) => new Map(sets.flatMap((set) => set.rows.map((row) => /** @type {const} */ ([[set.pack, set.set, row.language].join('\n'), row]))));
   const [one, two] = [rowsOf(left), rowsOf(right)];
-  const cells = (/** @type {Row | undefined} */ row) => (row ? [`${row.passed}/${row.total}${row.notMeasured > 0 ? ` (-${row.notMeasured})` : ''}`, cents(row.use.cost), row.use.calls === 0 ? '' : seconds(row.use.msMedian)] : ['', '', '']);
-  const rows = [...new Set([...one.keys(), ...two.keys()])].map((key) => [...key.split('\n'), ...cells(one.get(key)), ...cells(two.get(key))]);
+  const cells = (/** @type {string} */ key, /** @type {Row | undefined} */ row) => (row ? [`${scoreOf(key.split('\n')[1] ?? '', row)}${row.notMeasured > 0 ? ` (-${row.notMeasured})` : ''}`, cents(row.use.cost), row.use.calls === 0 ? '' : seconds(row.use.msMedian)] : ['', '', '']);
+  const rows = [...new Set([...one.keys(), ...two.keys()])].map((key) => [...key.split('\n'), ...cells(key, one.get(key)), ...cells(key, two.get(key))]);
   const digests = (/** @type {Report} */ { packs, engine }) => JSON.stringify([engine, packs.map(({ id, digest }) => [id, digest])]);
   const failedOf = (/** @type {Report} */ { sets }) => new Set(sets.flatMap(({ pack, set, failed }) => failed.map(({ id }) => `${pack} ${set} ${id}`)));
   const [lost, found] = [failedOf(left), failedOf(right)];

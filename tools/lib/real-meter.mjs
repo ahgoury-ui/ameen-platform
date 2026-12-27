@@ -56,11 +56,14 @@ function parsed(text) {
   }
 }
 
-/** An error can come in an answer that says 200: some services answer before the model has. @param {number} status @param {Readonly<Record<string, unknown>>} body @param {string | null} after @returns {Fault | undefined} */
+/** Whether there is an answer of a model in it, in either format. @param {Readonly<Record<string, unknown>>} body @param {Readonly<Record<string, unknown>>} choice */
+const isAnswer = (body, choice) => Array.isArray(body['content']) || (typeof choice['message'] === 'object' && choice['message'] !== null);
+
+/** An error can come in an answer that says 200: some services answer before the model has, and something on the way can answer in their place. @param {number} status @param {Readonly<Record<string, unknown>>} body @param {string | null} after @returns {Fault | undefined} */
 function faultOf(status, body, after) {
   const choice = objectOf(Array.isArray(body['choices']) ? body['choices'][0] : undefined);
   const error = body['error'] ?? choice['error'];
-  if (status < 300 && (error === undefined || error === null) && choice['finish_reason'] !== 'error') return undefined;
+  if (status < 300 && (error === undefined || error === null) && choice['finish_reason'] !== 'error' && isAnswer(body, choice)) return undefined;
   const inside = Number(objectOf(error)['code']);
   const real = status >= 300 ? status : inside >= 400 && inside < 600 ? inside : 502;
   return { kind: kindOf(real), status: real, ...(after !== null && /^\d{1,6}$/.test(after) ? { afterMs: Number(after) * 1000 } : {}) };

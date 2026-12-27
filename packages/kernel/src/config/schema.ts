@@ -28,6 +28,10 @@ export interface PlatformConfig {
     readonly consoleDirectory: string;
     /** File with the operator's settings: outbound allow list, secret stores, token services, issuers and reserved hosts. */
     readonly settingsPath?: string;
+    /** The socket of the program that reads documents in a place without a network. Absent: this process starts one of its own for each document. */
+    readonly readerSocket?: string;
+    /** Production starts without `readerSocket` only where this accepts that documents are read beside the secrets, with the user and the network of the server. */
+    readonly readWithoutWalls: 'refuse' | 'accept';
   };
   readonly store: {
     readonly kind: 'memory' | 'sqlite' | 'postgres';
@@ -120,6 +124,8 @@ export const CONFIG_SPEC: FieldSpec = {
         widgetDirectory: { type: 'string', pattern: PATH, expected: 'a directory path', default: './apps/widget/dist' },
         consoleDirectory: { type: 'string', pattern: PATH, expected: 'a directory path', default: './apps/console/dist' },
         settingsPath: { type: 'string', pattern: PATH, expected: 'a file path' },
+        readerSocket: { type: 'string', pattern: /^(?=.*\S)[^\0]{1,1024}$/, expected: 'a file path, and not an empty one' },
+        readWithoutWalls: { type: 'enum', values: ['refuse', 'accept'], default: 'refuse' },
       },
     },
     store: {
@@ -205,6 +211,8 @@ export const ENVIRONMENT_MAP: readonly (readonly [name: string, path: string, ki
   ['WIDGET_DIR', 'server.widgetDirectory', 'text'],
   ['CONSOLE_DIR', 'server.consoleDirectory', 'text'],
   ['SETTINGS_PATH', 'server.settingsPath', 'text'],
+  ['READER_SOCKET', 'server.readerSocket', 'text'],
+  ['READ_WITHOUT_WALLS', 'server.readWithoutWalls', 'text'],
   ['STORE', 'store.kind', 'text'],
   ['STORE_PATH', 'store.path', 'text'],
   ['STORE_URL_REF', 'store.urlRef', 'text'],

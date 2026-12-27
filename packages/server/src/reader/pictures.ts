@@ -7,7 +7,8 @@ import { PlatformError, type AuditLedgerPort, type Clock, type TenantScope } fro
 import { MOST_SCAN_BYTES, PICTURE_ENTRY, PICTURE_FILES, PICTURE_MODELS, checkScan, type PictureLanguage, type PictureReader } from '@ameen/knowledge';
 import type { Log } from '../log.js';
 import { createRuns, type ReadingSettings, type Runs } from './index.js';
-import type { Program } from './process.js';
+import { elsewhere } from './elsewhere.js';
+import { here, type Program } from './process.js';
 import type { TurnLimits } from './turns.js';
 
 export const DEFAULT_PICTURE_READING: ReadingSettings = Object.freeze({ atOnce: 1, timeoutMs: 90_000, memoryMb: 1024 });
@@ -16,8 +17,10 @@ const WAIT_MS = 300_000;
 
 export interface PictureReaderOptions {
   readonly languages: readonly PictureLanguage[];
-  /** Where the operator had the files put that pictures are read with. */
+  /** Where the operator had the files put that pictures are read with. A reader in a closed place has them, and knows by itself where. */
   readonly models: string;
+  /** The socket of that reader. */
+  readonly socket?: string;
   readonly settings?: Partial<ReadingSettings>;
   readonly log: Log;
   readonly ledger: Pick<AuditLedgerPort, 'append'>;
@@ -44,9 +47,12 @@ function refusalOf(answer: unknown): unknown {
 /** Those files alone, not what else the operator may have beside them. */
 const modelFiles = (models: string): string[] => Object.values(PICTURE_MODELS).map(({ name }) => join(models, name));
 
-export function createPictureReader({ languages, models: directory, settings = {}, log, ledger, clock, program, turns = {} }: PictureReaderOptions): ProcessPictureReader {
+/** Reads pictures with the files of this directory. */
+export const pictureProgram = (models: string): Program => ({ entry: PICTURE_ENTRY, files: [...PICTURE_FILES, ...modelFiles(resolve(models))] });
+
+export function createPictureReader({ languages, models: directory, socket, settings = {}, log, ledger, clock, program, turns = {} }: PictureReaderOptions): ProcessPictureReader {
   const models = resolve(directory);
-  const { run, ...rest } = createRuns({ entry: PICTURE_ENTRY, files: [...PICTURE_FILES, ...modelFiles(models)], ...program }, { ...DEFAULT_PICTURE_READING, ...settings }, log, { waitMs: WAIT_MS, ...turns });
+  const { run, ...rest } = createRuns(socket === undefined ? here({ ...pictureProgram(models), ...program }) : elsewhere(socket, 'picture'), { ...DEFAULT_PICTURE_READING, ...settings }, log, { waitMs: WAIT_MS, ...turns });
   return Object.freeze({
     languages,
     async read(scope: TenantScope, bytes: Uint8Array, page?: number) {

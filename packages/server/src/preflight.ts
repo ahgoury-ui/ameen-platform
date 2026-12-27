@@ -20,6 +20,7 @@ export function checkConfig(config: PlatformConfig): void {
   if (model.endpoint !== undefined || model.credentialRef !== undefined) problems.push('the endpoint and the credential of a model belong in the file of MODEL_ROUTES, not in MODEL_ENDPOINT or MODEL_CREDENTIAL_REF');
   if (store.kind === 'memory' && config.role !== 'all') problems.push('STORE=memory works for ROLE=all only: another process cannot see it');
   if (server.trustedProxies.includes(NO_PROXIES) && server.trustedProxies.length > 1) problems.push('TRUSTED_PROXIES says none and names proxies');
+  if (server.readerSocket !== undefined && server.readWithoutWalls === 'accept') problems.push('READER_SOCKET and READ_WITHOUT_WALLS=accept are both set: say one of them');
   if (environment !== 'production') return refuse(problems);
   if (store.kind === 'memory') problems.push('STORE=memory loses everything at a restart; use postgres');
   if (model.provider === 'mock') problems.push('MODEL_PROVIDER=mock answers without a model');
@@ -27,6 +28,7 @@ export function checkConfig(config: PlatformConfig): void {
   if (trust.signingKeyRef === undefined) problems.push('SIGNING_KEY_REF is required');
   if (server.trustedProxies.length === 0) problems.push('TRUSTED_PROXIES must say which proxies stand in front, or none: behind a proxy that is not named, every customer has its address');
   if (server.trustedProxies.some((range) => /\/0+$/.test(range))) problems.push('TRUSTED_PROXIES trusts every address');
+  if (server.readerSocket === undefined && server.readWithoutWalls !== 'accept') problems.push('READER_SOCKET must name the program that reads documents where there is no network; READ_WITHOUT_WALLS=accept has them read beside the secrets of this server instead');
   return refuse(problems);
 }
 

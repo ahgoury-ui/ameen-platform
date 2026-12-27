@@ -29,7 +29,7 @@ const STOPPED_WITHIN_MS = 30_000;
 async function startProcess() {
   /** @type {NodeJS.ProcessEnv} */
   const environment = { ...process.env, APP_ENV: 'development', ROLE: 'all', HOST: '127.0.0.1', PORT: '0', STORE: 'memory', MODEL_PROVIDER: 'mock', LOG_LEVEL: 'error', PACKS_DIR: join(repoRoot, 'packs'), WIDGET_DIR: join(repoRoot, 'apps/widget/dist'), CONSOLE_DIR: join(repoRoot, 'apps/console/dist') };
-  for (const name of ['SETTINGS_PATH', 'SIGNING_KEY_REF', 'PACKS_TRUSTED_KEYS', 'MODEL_ROUTES']) delete environment[name];
+  for (const name of ['SETTINGS_PATH', 'READER_SOCKET', 'READ_WITHOUT_WALLS', 'SIGNING_KEY_REF', 'PACKS_TRUSTED_KEYS', 'MODEL_ROUTES']) delete environment[name];
   const flags = process.execArgv.filter((flag) => !flag.startsWith('--test'));
   const child = spawn(process.execPath, [...flags, join(repoRoot, 'tools/serve.mjs'), '--demo', '--site-port', '0'], { cwd: repoRoot, env: environment, stdio: ['ignore', 'inherit', 'inherit', 'ipc'] });
   const exited = new Promise((resolve) => void child.once('exit', resolve));

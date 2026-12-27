@@ -29,7 +29,7 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 | WP12b | Documents in the major formats (owner request, below) | Opus | Fable (what is read: Sonnet) | done: part 1 PDF and Office files, part 2 pictures and scanned pages | 2026-12-27 |
 | WP13 | Evaluations and model upgrade pipeline | Opus | Fable (sets and red team: Sonnet) | done: part A (the gate), part B (reports for auditors, planned actions), part C (a real model). Arabic urgent rules moved to WP13d | 2026-12-28 |
 | WP13d | Arabic: urgent messages found by rules, without a model | Opus | Sonnet | not started; branch `wp-13d-arabic-urgent` holds the first attempt; waits for an agreed list of sentences and an Arabic speaker (owner action 6). **No customer use in Arabic before it is done** | |
-| WP14 | Deploy anywhere | Opus | Fable | not started | |
+| WP14 | Deploy anywhere | Opus | Fable (recipes and guide: Sonnet) | part A (image, closed reader, one machine, release key) done; backup and restore, browser tests, part B (cluster, release workflow) and part C (clouds) not started | |
 | WP15 | Observability, operations and audit evidence | Opus | Fable | not started | |
 | WP16 | Security hardening | Fable | Opus | not started | |
 
@@ -73,10 +73,21 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 5. **Decide whether SQL Server and Excel connectors need a real driver.** WP06 ships them with injected clients only, because a driver (`tedious` or `mssql`) and a parser (`exceljs`) are outside the allowed dependency list. REST, PostgreSQL and CSV work without this. Nothing in Milestone A depends on it.
 6. **Have the demo texts reviewed before showing them to a customer:** the Arabic texts of the three packs and of the console by a native speaker, and the bank pack's Sharia guidance by a scholar. They are invented demo content with disclaimers; nobody qualified has read them.
 7. **A working key for Anthropic's models** (WP13 part C): the OpenRouter key of the old project has expired; either a new one there, or the Anthropic credit of the owner's plan as `AMEEN_ANTHROPIC_KEY`. Only gpt-5.4-mini has been examined so far; Haiku and Sonnet have not, and **the model that is to serve customers must be examined first.** On the reviewer's own paraphrases the rules placed bank 15 of 40, and Arabic 1 of 10. This needs a provider account and key (see action 4), then the sets and paraphrases run with it (WP13 builds the pipeline).
+8. **Before the first release:** make the release key on your own machine (`docs/guides/deploy.md`), keep the private file in a secret store, and choose the registry for the image.
 
 Done: container runtime installed (Podman, 2026-12-24); GitHub repository created and `main` pushed, verify workflow green (2026-12-23).
 
 ## Log
+
+### WP14, part A — one image, one machine — done 2026-12-28
+
+- **Built (0097 to 0100):** one distroless, non-root image for all roles, assembled from named parts. Documents and pictures are read by a separate program without a network, with its own user and a hard memory limit; `knowledge.addresses` is on by default only there. Compose with PostgreSQL, and systemd with Caddy. A release signs its packs with its own key in two algorithms, and production asks for both. Guide: `docs/guides/deploy.md`.
+- **Changed for operators:** production does not start without `READER_SOCKET`, unless `READ_WITHOUT_WALLS=accept` takes the risk by name.
+- **Verify on 4453ebe:** exit 0, 3319 passed, 0 failed, 12 skipped; image 10, Compose 6 and systemd 8 checks hold with Podman here and with Docker in GitHub.
+- **Review:** Fable (security: fit to merge, all fixes confirmed), Sonnet (one blocking fault, a broken file of the release key, and eight others; all fixed and confirmed).
+- **Not tried:** certificates of real hosts, a restart of a real machine, a failing migration, signing in to the console after an install, SELinux.
+- **Known limits:** an early Node 24 without ML-DSA goes on with one signature and a notice (systemd install only). The closed-network check could be passed by a place that forbids only the listing of network cards and has no way out but to its neighbours; neither recipe is one. Digests of the base images are renewed by hand. The Unix socket suits one machine: the cluster needs another way (part B).
+- **Handed to the next part:** `test-vm.mjs` does not install the same release twice before reading `previous`; `test-compose.mjs` starts only the server again, not PostgreSQL.
 
 ### WP13, part C — examining a real model — done 2026-12-28
 

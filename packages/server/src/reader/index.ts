@@ -6,7 +6,8 @@
 import { ErrorCodes, PlatformError, type TenantScope } from '@ameen/kernel';
 import { READER_ENTRY, READER_FILES, readerBusy, readerUnavailable, refusedReading, type DocumentReader, type ReadLimits } from '@ameen/knowledge';
 import type { Log } from '../log.js';
-import { readInProcess, type Program, type Running } from './process.js';
+import { elsewhere } from './elsewhere.js';
+import { here, type Program, type Running, type Start } from './process.js';
 import { Turns, type TurnLimits } from './turns.js';
 
 /** What the operator may set. */
@@ -29,6 +30,8 @@ export interface ProcessReader extends DocumentReader {
 export interface ProcessReaderOptions {
   readonly settings?: Partial<ReadingSettings>;
   readonly log: Log;
+  /** The socket of the reader in a closed place. Where it is named, no document is read by a process of this server. */
+  readonly socket?: string;
   /** For tests, in place of the reader. */
   readonly program?: Program;
   readonly turns?: Partial<TurnLimits>;
@@ -41,7 +44,7 @@ const WAITING = { waitingPerTenant: 4, waiting: 16, waitMs: 60_000 };
 
 const stopping = (): PlatformError => new PlatformError(ErrorCodes.UNAVAILABLE, 'knowledge: the server is stopping', { details: { reason: 'stopping' } });
 
-/** Runs a program once for each document, a few at a time, tenants in turn. */
+/** Has a program run once for each document, a few at a time, tenants in turn. */
 export interface Runs {
   run(scope: TenantScope, what: string, told: object, bytes: Uint8Array, maxAnswerBytes: number): Promise<unknown>;
   hasRoom(scope: TenantScope): boolean;
@@ -51,7 +54,7 @@ export interface Runs {
   running(): number;
 }
 
-export function createRuns(program: Program, { atOnce, timeoutMs, memoryMb }: ReadingSettings, log: Log, given: Partial<TurnLimits> = {}): Runs {
+export function createRuns(start: Start, { atOnce, timeoutMs, memoryMb }: ReadingSettings, log: Log, given: Partial<TurnLimits> = {}): Runs {
   let closed = false;
   const turns = new Turns({ atOnce, ...WAITING, ...given }, () => (closed ? stopping() : readerBusy()));
   const all = new Set<Running>();
@@ -61,7 +64,7 @@ export function createRuns(program: Program, { atOnce, timeoutMs, memoryMb }: Re
       const began = performance.now();
       let running: Running;
       try {
-        running = readInProcess(program, { timeoutMs, memoryMb, maxAnswerBytes }, { ...told, size: bytes.length, maxMemory: memoryMb * 1024 * 1024 }, bytes);
+        running = start({ timeoutMs, memoryMb, maxAnswerBytes }, { ...told, size: bytes.length, maxMemory: memoryMb * 1024 * 1024 }, bytes);
       } catch (error) {
         done();
         log('error', 'knowledge.reader.ended', { how: 'no_start', format: what, bytes: bytes.length, code: String((error as { readonly code?: unknown }).code) });
@@ -91,8 +94,8 @@ export function createRuns(program: Program, { atOnce, timeoutMs, memoryMb }: Re
   } satisfies Runs);
 }
 
-export function createProcessReader({ settings = {}, log, program = { entry: READER_ENTRY, files: READER_FILES }, turns }: ProcessReaderOptions): ProcessReader {
-  const { run, ...rest } = createRuns(program, { ...DEFAULT_READING, ...settings }, log, turns);
+export function createProcessReader({ settings = {}, log, socket, program = { entry: READER_ENTRY, files: READER_FILES }, turns }: ProcessReaderOptions): ProcessReader {
+  const { run, ...rest } = createRuns(socket === undefined ? here(program) : elsewhere(socket, 'document'), { ...DEFAULT_READING, ...settings }, log, turns);
   const maxAnswerBytes = ({ maxSourcePassages }: ReadLimits): number => 4096 + maxSourcePassages * LONGEST_PASSAGE;
   return Object.freeze({ read: (scope, { bytes, ...request }) => run(scope, request.format, request, bytes, maxAnswerBytes(request.limits)), ...rest } satisfies ProcessReader);
 }

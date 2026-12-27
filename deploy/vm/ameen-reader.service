@@ -1,0 +1,61 @@
+# Reads documents and pictures where there is no network, no secret and a limit on memory (decision 0097).
+[Unit]
+Description=Ameen Platform, reader of documents
+StartLimitIntervalSec=0
+
+[Service]
+Type=exec
+User=ameen-reader
+# The group of the server, for the socket and for nothing else.
+Group=ameen
+WorkingDirectory=/opt/ameen/current
+Environment=NODE_ENV=production READER_SOCKET=/run/ameen-reader/reader.sock
+# With the files of `npm run models:fetch` in /var/lib/ameen-models, pictures can be read as well.
+Environment=READER_MODELS=/var/lib/ameen-models
+ExecStart=/opt/ameen/node/bin/node tools/serve-reader.mjs
+Restart=always
+RestartSec=2
+KillMode=control-group
+TimeoutStopSec=10
+RuntimeDirectory=ameen-reader
+RuntimeDirectoryMode=0750
+
+# The network: a space of its own with nothing in it, and no right to any socket but those that are files.
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+IPAddressDeny=any
+
+# Two documents and a picture at once. What goes beyond is ended, and none of it goes to a disk.
+MemoryMax=2560M
+MemorySwapMax=0
+TasksMax=256
+LimitCORE=0
+
+# What the server has and what the machine has besides is not there.
+InaccessiblePaths=-/etc/ameen -/var/lib/ameen
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateIPC=yes
+ProtectProc=invisible
+ProtectClock=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+UMask=0007
+
+[Install]
+WantedBy=multi-user.target

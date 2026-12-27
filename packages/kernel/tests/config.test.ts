@@ -185,9 +185,11 @@ test('only plain objects are read as configuration, at every level', () => {
 });
 
 test('the settings of the server: proxies, widget, routes and secrets are read from the environment and checked', () => {
-  const config = loadConfig(configFromEnv({ TRUSTED_PROXIES: '10.0.0.0/8, ::1', MODEL_ROUTES: './routes.json', SETTINGS_PATH: './settings.json', SECRETS_DIR: './secrets' }));
+  const config = loadConfig(configFromEnv({ TRUSTED_PROXIES: '10.0.0.0/8, ::1', MODEL_ROUTES: './routes.json', SETTINGS_PATH: './settings.json', READER_SOCKET: './reader.sock', SECRETS_DIR: './secrets' }));
   assert.deepEqual(config.server.trustedProxies, ['10.0.0.0/8', '::1']);
-  assert.deepEqual([config.model.routesPath, config.server.settingsPath, config.secrets.directory], ['./routes.json', './settings.json', './secrets']);
+  assert.deepEqual([config.model.routesPath, config.server.settingsPath, config.server.readerSocket, config.secrets.directory], ['./routes.json', './settings.json', './reader.sock', './secrets']);
+  for (const nowhere of ['', ' ']) assert.deepEqual(pathsOf(configFromEnv({ READER_SOCKET: nowhere })), ['server.readerSocket'], 'an empty name is no place to read');
+  assert.deepEqual([loadConfig({}).server.readWithoutWalls, loadConfig(configFromEnv({ READ_WITHOUT_WALLS: 'accept' })).server.readWithoutWalls, pathsOf(configFromEnv({ READ_WITHOUT_WALLS: 'yes' }))], ['refuse', 'accept', ['server.readWithoutWalls']]);
   const defaults = loadConfig({});
   assert.deepEqual([defaults.server.trustedProxies, defaults.server.widgetDirectory], [[], './apps/widget/dist'], 'no proxy is trusted unless it is named');
   assert.deepEqual(pathsOf({ server: { trustedProxies: ['*'] } }), ['server.trustedProxies[0]']);

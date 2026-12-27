@@ -6,6 +6,7 @@
 import { spawnSync } from 'node:child_process';
 import { createServer } from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { findEngine, run } from './lib/engine.mjs';
 import { listFiles, repoRoot } from './lib/files.mjs';
 
 const pg = await import('pg').then((module) => module.default, () => {
@@ -16,15 +17,6 @@ const pg = await import('pg').then((module) => module.default, () => {
 const IMAGE = 'docker.io/pgvector/pgvector:pg17';
 const READY_WITHIN_MS = 5 * 60_000;
 const PASSWORD = 'local-test-only';
-
-/** @param {string} engine @param {string[]} args */
-const run = (engine, args) => spawnSync(engine, args, { encoding: 'utf8' });
-
-function findEngine() {
-  const engine = ['podman', 'docker'].find((name) => run(name, ['info']).status === 0);
-  if (!engine) throw new Error('neither podman nor docker answers. Start one (for podman on Windows: podman machine start), or set TEST_POSTGRES_URL and run npm run verify');
-  return engine;
-}
 
 /** @returns {Promise<number>} a port nobody listens on */
 function freePort() {

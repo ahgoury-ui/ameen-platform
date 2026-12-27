@@ -1,0 +1,18 @@
+# Only what the image is built from. A file that is not named here does not even reach the builder.
+*
+!.npmrc
+!package.json
+!package-lock.json
+!tsconfig.base.json
+!packages
+!apps
+!packs
+!tools
+**/node_modules
+**/dist
+**/tests
+!packs/*/tests
+**/*.log
+**/.env*
+**/*.sqlite*
+tools/pack-development-key.json

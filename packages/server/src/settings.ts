@@ -37,11 +37,9 @@ export interface OperatorSettings {
   readonly apiKeyPeppers: readonly string[];
   /** Purposes a customer must have agreed to before an action that is not public runs for them. */
   readonly requiredConsent: readonly string[];
-  /** How much knowledge one tenant may hold, what nearness is worth for each embedding model, and the private or plain origins whose pages may be read as documents: never those of `outbound`. `addresses`: whether web addresses are read as documents at all. `reading`: how much one document may cost to read. `pictures`: absent, no picture is read. */
+  /** How much knowledge one tenant may hold, what nearness is worth for each embedding model, and the private or plain origins whose pages may be read as documents: never those of `outbound`. `addresses`: whether web addresses are read as documents at all; when nobody says, only where documents are read without a network. `reading`: how much one document may cost to read. `pictures`: absent, no picture is read. */
   readonly knowledge: { readonly addresses: boolean; readonly outbound: readonly AllowEntry[]; readonly limits: Partial<KnowledgeLimits>; readonly nearness: Readonly<Record<string, Nearness>>; readonly reading: Partial<ReadingSettings>; readonly pictures?: PictureSettings };
 }
-
-export const NO_SETTINGS: OperatorSettings = Object.freeze({ outbound: [], tokenServices: {}, secretStores: [], tenantSecretPrefixes: {}, platformIssuers: [], reservedHosts: [], apiKeyPeppers: [], requiredConsent: [], knowledge: Object.freeze({ addresses: false, outbound: [], limits: {}, nearness: {}, reading: {} }) });
 
 type Plain = Record<string, unknown>;
 const isPlain = (value: unknown): value is Plain => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -106,8 +104,8 @@ function readPictures(value: unknown): PictureSettings {
   return { languages: languages as PictureLanguage[], models, limits: readReading(limits, 'knowledge.pictures.limits', ['timeoutMs', 'memoryMb']) };
 }
 
-function readKnowledge(value: unknown): OperatorSettings['knowledge'] {
-  const { addresses = false, outbound = [], limits = {}, nearness = {}, reading = {}, pictures } = only(value, 'knowledge', ['addresses', 'outbound', 'limits', 'nearness', 'reading', 'pictures']);
+function readKnowledge(value: unknown, closedReader: boolean): OperatorSettings['knowledge'] {
+  const { addresses = closedReader, outbound = [], limits = {}, nearness = {}, reading = {}, pictures } = only(value, 'knowledge', ['addresses', 'outbound', 'limits', 'nearness', 'reading', 'pictures']);
   if (typeof addresses !== 'boolean') throw invalid('knowledge.addresses', 'must be true or false');
   const wanted = only(limits, 'knowledge.limits', Object.keys(DEFAULT_KNOWLEDGE_LIMITS));
   if (Object.values(wanted).some((limit) => !Number.isSafeInteger(limit) || (limit as number) < 1)) throw invalid('knowledge.limits', 'must hold whole numbers above zero');
@@ -119,8 +117,11 @@ function readKnowledge(value: unknown): OperatorSettings['knowledge'] {
   return { addresses, outbound: readAllow(outbound, 'knowledge.outbound'), limits: wanted as Partial<KnowledgeLimits>, nearness: nearness as Record<string, Nearness>, reading: readReading(reading), ...(pictures === undefined ? {} : { pictures: readPictures(pictures) }) };
 }
 
-/** Reads the settings file's text. Unknown settings are refused, so that a misspelled one is noticed. */
-export function parseOperatorSettings(text: string, schemes: readonly string[]): OperatorSettings {
+/**
+ * Reads the settings file's text. Unknown settings are refused, so that a misspelled one is noticed.
+ * `closedReader`: documents are read where there is no network, so web addresses are read unless the file says no.
+ */
+export function parseOperatorSettings(text: string, schemes: readonly string[], closedReader = false): OperatorSettings {
   let value: unknown;
   try {
     value = JSON.parse(text);
@@ -153,6 +154,6 @@ export function parseOperatorSettings(text: string, schemes: readonly string[]):
     ...(consoleHost === undefined ? {} : { consoleHost: consoleHost as string }),
     apiKeyPeppers: peppers,
     requiredConsent: texts('requiredConsent'),
-    knowledge: readKnowledge(root['knowledge'] ?? {}),
+    knowledge: readKnowledge(root['knowledge'] ?? {}, closedReader),
   });
 }

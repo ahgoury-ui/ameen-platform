@@ -1,0 +1,149 @@
+/**
+ * Brings the recipe for one machine up from a copy of deploy/, as an operator does, and tries it.
+ * Usage: node tools/test-compose.mjs --image <image> --keys <public keys of its packs> [--ports <http>,<https>]
+ *   COMPOSE  the command, as a JSON list; ["docker","compose"] by default
+ */
+import assert from 'node:assert/strict';
+import { chmodSync, cpSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { request } from 'node:https';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { parseArgs } from 'node:util';
+import { findEngine, run } from './lib/engine.mjs';
+import { repoRoot } from './lib/files.mjs';
+import { askReader, reachOut } from './lib/image-probes.mjs';
+
+const { values } = parseArgs({ options: { image: { type: 'string' }, keys: { type: 'string' }, ports: { type: 'string', default: '58080,58443' } } });
+const [http = '', https = ''] = values.ports.split(',');
+const engine = findEngine();
+/** @type {string[]} */
+const [command = 'docker', ...given] = JSON.parse(process.env['COMPOSE'] ?? '["docker","compose"]');
+const base = mkdtempSync(join(process.env['COMPOSE_TEST_DIR'] ?? tmpdir(), 'ameen-compose-'));
+const home = join(base, 'compose');
+const project = `ameen-test-${process.pid}`;
+const NODE = '/nodejs/bin/node';
+
+/** @param {string[]} args */
+function compose(...args) {
+  const at = given.map((part) => part.replaceAll('{base}', base).replaceAll('{name}', base.split(/[\\/]/).at(-1) ?? ''));
+  const done = run(command, [...at, '--project-name', project, ...args], /** @type {any} */ ({ cwd: home }));
+  assert.equal(done.status, 0, `compose ${args.join(' ').slice(0, 60)}: ${done.stdout}${done.stderr}`);
+  return `${done.stdout}`;
+}
+/** @param {string} service */
+const container = (service) => compose('ps', '--all', '--quiet', service).trim().split('\n').at(-1) ?? '';
+/** @param {string} service @param {string} program */
+const inside = (service, program) => run(engine, ['exec', container(service), NODE, '-e', program]).stdout;
+/** @param {string} service @param {string} format */
+const inspect = (service, format) => run(engine, ['inspect', '--format', format, container(service)]).stdout.trim();
+
+/** @param {string} path @returns {Promise<{ status: number, text: string, headers: import('node:http').IncomingHttpHeaders }>} */
+const ask = (path) => new Promise((resolve, reject) => {
+  // The certificate is Caddy's own: nobody signs one for this machine.
+  const sent = request({ host: '127.0.0.1', port: Number(https), path, servername: 'localhost', headers: { host: 'localhost' }, rejectUnauthorized: false, timeout: 30_000 }, (answer) => {
+    let text = '';
+    answer.on('data', (part) => (text += part)).on('end', () => resolve({ status: answer.statusCode ?? 0, text, headers: answer.headers }));
+  });
+  sent.on('error', reject).on('timeout', () => sent.destroy(new Error('no answer'))).end();
+});
+
+/** @param {string} path @param {number} status */
+async function untilAnswered(path, status) {
+  let last = '';
+  for (const deadline = Date.now() + 5 * 60_000; Date.now() < deadline; await sleep(1000)) {
+    const answer = await ask(path).catch((error) => (last = String(error), undefined));
+    if (answer?.status === status) return answer;
+    if (answer) last = String(answer.status);
+  }
+  throw new Error(`${path} never gave ${status}, last ${last}\n${compose('logs', '--tail', '30')}`);
+}
+
+function prepare() {
+  const done = run('sh', [join(home, 'prepare.sh').replaceAll('\\', '/')], /** @type {any} */ ({ env: { ...process.env, ENGINE: engine, AMEEN_IMAGE: values.image } }));
+  assert.equal(done.status, 0, `${done.stdout}${done.stderr}`);
+  return `${done.stdout}${done.stderr}`;
+}
+const secrets = () => readdirSync(join(home, 'secrets')).sort().map((name) => [name, readFileSync(join(home, 'secrets', name), 'utf8')]);
+
+/** @type {[name: string, run: () => Promise<void> | void][]} */
+const CHECKS = [
+  ['the secrets are made once, are different, and are reached by nobody else', () => {
+    prepare();
+    writeFileSync(join(home, 'secrets/model-key'), 'none', { mode: 0o444 });
+    // As somebody has them whose umask is 077: the next run makes them readable for the users in the containers.
+    writeFileSync(join(home, 'config/pack-keys.json'), readFileSync(values.keys ?? ''), { mode: 0o600 });
+    chmodSync(join(base, 'caddy/Caddyfile'), 0o600);
+    chmodSync(join(home, 'config'), 0o700);
+    const made = secrets();
+    assert.equal(made.length, 8);
+    assert.equal(new Set(made.map(([, value]) => value)).size, 8);
+    prepare();
+    assert.deepEqual(secrets(), made);
+    if (process.platform !== 'win32') assert.equal(statSync(join(home, 'secrets')).mode & 0o777, 0o700);
+    writeFileSync(join(home, '.env'), `AMEEN_IMAGE=${values.image}\nAMEEN_HOSTS=localhost\nMODEL_PROVIDER=own\nMODEL_FIRST_START=empty\nHTTP_PORT=${http}\nHTTPS_PORT=${https}\n`);
+  }],
+  ['it comes up: the schema is made by its owner, and the server is served behind Caddy', async () => {
+    compose('up', '--detach');
+    const { headers } = await untilAnswered('/openapi.json', 200);
+    assert.match(String(headers['strict-transport-security']), /max-age/);
+    assert.equal((await ask('/readyz')).status, 404, 'health is not for the world');
+    assert.equal(inspect('migrate', '{{.State.ExitCode}}'), '0');
+    assert.match(compose('logs', 'server'), /"server\.started".*"environment":"production","store":"postgres"/);
+  }],
+  ['no container holds a secret in its surroundings', () => {
+    const values = secrets().map(([, value]) => String(value)).filter((value) => value.length > 20);
+    for (const service of ['postgres', 'migrate', 'reader', 'server', 'caddy']) {
+      const said = inspect(service, '{{json .Config}}');
+      assert.ok(said.length > 100, service);
+      assert.ok(!values.some((value) => said.includes(value)), service);
+    }
+  }],
+  ['every container has the walls: what it does not need is taken away, and its log is limited', () => {
+    const engineSays = inspect('postgres', '{{.HostConfig.ReadonlyRootfs}} {{json .HostConfig.SecurityOpt}}');
+    assert.match(engineSays, /^true .*no-new-privileges/);
+    for (const service of ['postgres', 'migrate', 'reader', 'server', 'caddy']) assert.equal(inspect(service, '{{.HostConfig.ReadonlyRootfs}}'), 'true', service);
+    const main = run(engine, ['exec', container('postgres'), 'sh', '-c', 'grep -E "^(Uid|CapEff|NoNewPrivs)" /proc/1/status | tr -s "\\t\\n" " "']).stdout;
+    assert.match(main, /^Uid: 999 .*CapEff: 0+ NoNewPrivs: 1/, 'the database itself runs as its own user with no right left');
+  }],
+  ['the reader reaches nothing, is limited, and reads for the server', () => {
+    const address = inspect('postgres', '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}');
+    const targets = /** @type {[string, string, number][]} */ ([['database', address, 5432], ['internet', '1.1.1.1', 443], ['metadata', '169.254.169.254', 80]]);
+    const found = JSON.parse(inside('reader', reachOut(targets)));
+    assert.deepEqual([found.database, found.internet, found.metadata, found.udp], ['ENETUNREACH', 'ENETUNREACH', 'ENETUNREACH', 'ENETUNREACH']);
+    assert.equal(JSON.parse(inside('server', reachOut(targets.slice(0, 1)))).database, 'OPEN', 'the same program gets through where there is a network');
+    assert.equal(inspect('reader', '{{.HostConfig.Memory}} {{.Config.User}}'), `${2560 * 1024 * 1024} 65533:0`);
+    assert.match(inside('server', askReader('# Fees\n\nA copy costs five.')), /A copy costs five/);
+  }],
+  ['the server can be started again, and the schema then has nothing to do', async () => {
+    compose('stop', 'server');
+    assert.equal(inspect('server', '{{.State.ExitCode}}'), '0');
+    compose('up', '--detach');
+    await untilAnswered('/openapi.json', 200);
+    assert.match(compose('logs', 'migrate'), /nothing to do/);
+  }],
+];
+
+let failed = 0;
+try {
+  if (!values.image || !values.keys) throw new Error('--image and --keys are needed');
+  cpSync(join(repoRoot, 'deploy/compose'), home, { recursive: true, filter: (path) => !/[\\/]compose[\\/](?:secrets|models|\.env$)/.test(path) });
+  cpSync(join(repoRoot, 'deploy/caddy'), join(base, 'caddy'), { recursive: true });
+  for (const [name, check] of CHECKS) {
+    await check();
+    console.log(`PASS  ${name}`);
+  }
+} catch (error) {
+  failed = 1;
+  console.error(`FAIL  ${error instanceof Error ? error.message : String(error)}`);
+} finally {
+  try {
+    compose('down', '--volumes', '--timeout', '30');
+  } catch (error) {
+    failed = 1;
+    console.error(`FAIL  it is taken down again: ${String(error)}`);
+  }
+  rmSync(base, { recursive: true, force: true, maxRetries: 5 });
+}
+console.log(`test:compose: ${failed === 0 ? `all ${CHECKS.length} hold` : 'failed'} (${engine})`);
+process.exitCode = failed;

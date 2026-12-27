@@ -5,6 +5,7 @@
  */
 export { startServer, type PlatformServer, type ServerOptions } from './server.js';
 export { runServer, type RunOptions } from './run.js';
+export { startReader, type ReaderService, type ReaderServiceOptions } from './reader/service.js';
 export { RESERVED_TENANT } from './platform-log.js';
 export { makeSigningKeys } from './secrets.js';
 export { createLog, type Log, type LogFields, type LogLevel } from './log.js';

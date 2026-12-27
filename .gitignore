@@ -10,3 +10,6 @@ coverage/
 *.log
 logs/
 models/
+deploy/compose/secrets/
+deploy/compose/config/*.json
+!deploy/compose/config/*.example.json

@@ -1,0 +1,12 @@
+{
+  "currency": { "code": "USD", "minorDigits": 2 },
+  "providers": {
+    "own": { "kind": "openai-compatible", "endpoint": "https://models.example/v1", "region": "home-1", "credentialRef": "file:model-key" }
+  },
+  "routes": [
+    { "id": "large", "provider": "own", "model": "example-large", "tier": "large", "price": { "input": "3", "output": "15" } },
+    { "id": "small", "provider": "own", "model": "example-small", "tier": "small", "price": { "input": "0.2", "output": "0.6" } }
+  ],
+  "tasks": { "plan": ["large", "small"], "compose": ["large", "small"], "classify": ["small"] },
+  "defaults": { "allowedRoutes": ["large", "small"], "budgets": { "timeZone": "UTC", "daily": { "cost": "20.00" } } }
+}

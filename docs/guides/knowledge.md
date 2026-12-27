@@ -43,7 +43,7 @@ Where customers have other words for something, add them as `synonyms` in the ov
 | Not after | a date from which it is not used |
 | Read again | every so many hours, or only when somebody asks. Changed text always waits for a second person |
 
-**Web pages are off by default.** Without them, save the page and add it as a file. The operator switches them on for all tenants:
+**Web pages are off by default, unless documents are read where there is no network** ([deploy](deploy.md#the-reader-of-documents)). Without them, save the page and add it as a file. The operator switches them on or off for all tenants, `true` or `false`:
 
 ```json
 { "knowledge": { "addresses": true } }
@@ -141,7 +141,7 @@ Every document, a page and a text as well, is read in a process of its own that 
 { "knowledge": { "reading": { "atOnce": 2, "timeoutMs": 30000, "memoryMb": 512 } } }
 ```
 
-Each document that is read takes up to `memoryMb` beside the server: leave room for `atOnce` of them. What this does not do: Node 24 cannot take the network away from a process. The reader closes it for itself, which holds for everything it is made of; to close it for whatever else might run there, run the server where it can reach only what it needs. Do not let the system write core dumps of it. Decision [0081](../decisions/0081-documents-are-read-in-a-process-of-their-own.md) says the rest.
+Each document that is read takes up to `memoryMb` beside the server: leave room for `atOnce` of them. What this does not do: Node 24 cannot take the network away from a process. The reader closes it for itself, which holds for everything it is made of. To close it for whatever else might run there, have documents read by a program of its own, as the recipes for [one machine](deploy.md) do. Do not let the system write core dumps of it. Decision [0081](../decisions/0081-documents-are-read-in-a-process-of-their-own.md) says the rest.
 
 ## Approved answers
 

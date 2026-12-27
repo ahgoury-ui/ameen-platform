@@ -1,0 +1,156 @@
+# One machine with PostgreSQL. How to use it: docs/guides/deploy.md. Decision 0100.
+# Secrets are files under ./secrets, made by prepare.sh; no value of one is in this file or in an environment.
+name: ameen
+
+x-walls: &walls
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging: { driver: json-file, options: { max-size: 20m, max-file: "5" } }
+
+services:
+  postgres:
+    <<: *walls
+    image: docker.io/pgvector/pgvector:pg17@sha256:5b07d56d9dff59b4dcfa6bb385f1870c9c4a2f30389bab4444e8d361e0739061
+    restart: unless-stopped
+    networks: [data]
+    shm_size: 256m
+    # Its image starts as root, gives the directory of the data to its own user and becomes that user.
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    tmpfs: [/run/postgresql, /tmp]
+    environment:
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres-password
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256 --auth-local=peer --data-checksums
+    secrets: [postgres-password, owner-password, service-password]
+    volumes:
+      - postgres:/var/lib/postgresql/data
+      - ./postgres/10-roles.sh:/docker-entrypoint-initdb.d/10-roles.sh:ro
+    healthcheck:
+      test: [CMD, pg_isready, --host=127.0.0.1, --username=ameen_service, --dbname=ameen]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+    stop_grace_period: 60s
+
+  # Brings the schema up to date, as the owner of the tables, and ends. The server never has that right.
+  migrate:
+    <<: *walls
+    image: ${AMEEN_IMAGE:?name the image of the release with its digest}
+    command: [tools/migrate.mjs]
+    restart: "no"
+    networks: [data]
+    environment:
+      STORE: postgres
+      STORE_URL_REF: file:/run/secrets/owner-url
+      # Only so that the settings can be read; nothing is signed here.
+      SIGNING_KEY_REF: env:NOT_USED
+    secrets: [owner-url]
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  # Reads what strangers wrote. No network at all, no secret, a user of its own and a limit on memory (decision 0097).
+  reader:
+    <<: *walls
+    image: ${AMEEN_IMAGE:?}
+    command: [tools/serve-reader.mjs]
+    restart: unless-stopped
+    network_mode: none
+    user: "65533:0"
+    init: true
+    mem_limit: ${READER_MEMORY:-2560m}
+    memswap_limit: ${READER_MEMORY:-2560m}
+    pids_limit: 256
+    ulimits: { core: 0 }
+    environment:
+      READER_SOCKET: /run/ameen-reader/reader.sock
+      # With the files of `npm run models:fetch` in ./models, pictures can be read as well.
+      READER_MODELS: /models
+    volumes:
+      - reader:/run/ameen-reader
+      - ./models:/models:ro
+    stop_grace_period: 10s
+
+  server:
+    <<: *walls
+    image: ${AMEEN_IMAGE:?}
+    restart: unless-stopped
+    networks:
+      data: {}
+      front: {}
+    user: "65532:0"
+    init: true
+    mem_limit: ${SERVER_MEMORY:-1g}
+    ulimits: { core: 0 }
+    environment:
+      ROLE: all
+      STORE: postgres
+      STORE_URL_REF: file:service-url
+      SECRETS_DIR: /run/secrets
+      SIGNING_KEY_REF: file:signing-key
+      SETTINGS_PATH: /config/settings.json
+      MODEL_PROVIDER: ${MODEL_PROVIDER:?name a provider of config/model-routes.json}
+      MODEL_ROUTES: /config/model-routes.json
+      # For the first start on an empty database, and only then: adopt or empty.
+      MODEL_FIRST_START: ${MODEL_FIRST_START:-ask}
+      PACKS_TRUSTED_KEYS: /config/pack-keys.json
+      TRUSTED_PROXIES: 172.30.41.2
+      READER_SOCKET: /run/ameen-reader/reader.sock
+      SHUTDOWN_GRACE_MS: "25000"
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    secrets: [service-url, signing-key, api-key-pepper, model-key]
+    volumes:
+      - ./config:/config:ro
+      - reader:/run/ameen-reader
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      reader: { condition: service_started }
+    healthcheck:
+      test: [CMD, /nodejs/bin/node, tools/probe.mjs, /readyz]
+      interval: 10s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
+    # Longer than the grace time and what follows it.
+    stop_grace_period: 60s
+
+  caddy:
+    <<: *walls
+    image: docker.io/library/caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    restart: unless-stopped
+    cap_add: [NET_BIND_SERVICE]
+    networks:
+      front: { ipv4_address: 172.30.41.2 }
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+    environment:
+      AMEEN_HOSTS: ${AMEEN_HOSTS:?name the hosts, with commas between them}
+      AMEEN_UPSTREAM: server:8080
+    volumes:
+      - ../caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy:/data
+    tmpfs: [/config]
+    depends_on: [server]
+
+networks:
+  # No way out: the database speaks with this machine's containers and nobody else.
+  data: { internal: true }
+  # The way in, and the server's way to its models and to the systems of the tenants.
+  front:
+    # Caddy's address is fixed, because the server trusts it by its address. The others get theirs from the upper half.
+    ipam: { config: [{ subnet: 172.30.41.0/24, ip_range: 172.30.41.128/25 }] }
+
+volumes:
+  postgres:
+  reader:
+  caddy:
+
+secrets:
+  postgres-password: { file: ./secrets/postgres-password }
+  owner-password: { file: ./secrets/owner-password }
+  service-password: { file: ./secrets/service-password }
+  owner-url: { file: ./secrets/owner-url }
+  service-url: { file: ./secrets/service-url }
+  signing-key: { file: ./secrets/signing-key }
+  api-key-pepper: { file: ./secrets/api-key-pepper }
+  model-key: { file: ./secrets/model-key }

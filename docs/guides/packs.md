@@ -88,7 +88,7 @@ Raise `version` in `pack.json` when a released pack changes, and in `hooks/index
 | `PACKS_TRUSTED_KEYS` | Path of the file of public keys a deployment trusts: `[{ "alg", "kid", "spki" }, …]` |
 | Development key | `tools/pack-development-key.json`. **Its private half is public.** The loader refuses it unless it is told to accept development keys, which a production deployment must not do |
 
-A pack signed with two algorithms needs both public keys among the trusted ones. With only one of them it is refused, unless the runtime does not have the other algorithm.
+A pack signed with two algorithms needs both public keys among the trusted ones. With only one of them it is refused, unless the runtime does not have the other algorithm. In production it is the other way round as well: every algorithm among the trusted keys must have signed the pack, so one signed with `ed25519` alone is refused where a key for `ml-dsa-65` is trusted. A runtime that has no `ml-dsa-65` goes on with `ed25519`, and that is on record (`packs.signature.notice`).
 
 To replace a key: trust the old and the new one, sign again with the new one, release, then stop trusting the old one.
 

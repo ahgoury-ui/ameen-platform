@@ -28,7 +28,7 @@ import { createRefusals, type Refusals } from './refusals.js';
 import { createSessions } from './sessions.js';
 import type { StoreAdapter } from '@ameen/store';
 import type { PictureReader } from '@ameen/knowledge';
-import { NO_SETTINGS, parseOperatorSettings, type OperatorSettings } from './settings.js';
+import { parseOperatorSettings, type OperatorSettings } from './settings.js';
 import { createWorker, type Worker } from './worker.js';
 
 export interface ServerOptions {
@@ -90,12 +90,13 @@ interface Parts {
 }
 
 async function settingsOf(config: PlatformConfig, given: ServerOptions['settings']): Promise<OperatorSettings> {
-  const { settingsPath } = config.server;
+  const { settingsPath, readerSocket } = config.server;
+  const read = (text: string): OperatorSettings => parseOperatorSettings(text, config.secrets.schemes, readerSocket !== undefined);
   if (given !== undefined) {
     if (config.environment === 'production' || settingsPath !== undefined) throw new PlatformError(ErrorCodes.VALIDATION_FAILED, 'the settings of the operator come from their file');
-    return parseOperatorSettings(JSON.stringify(given), config.secrets.schemes);
+    return read(JSON.stringify(given));
   }
-  return settingsPath === undefined ? NO_SETTINGS : parseOperatorSettings(await readFile(settingsPath, 'utf8'), config.secrets.schemes);
+  return read(settingsPath === undefined ? '{}' : await readFile(settingsPath, 'utf8'));
 }
 
 async function listenerOf(modules: Modules, log: Log, refusals: Refusals, streams: Streams): Promise<Listener> {

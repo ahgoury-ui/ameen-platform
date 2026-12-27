@@ -1,0 +1,36 @@
+# In front of the server, for the recipes of one machine: Compose and systemd.
+#   AMEEN_HOSTS      every host name that is served, with a comma between them: tenants and the operator's console
+#   AMEEN_UPSTREAM   where the server listens
+# Caddy gets and renews the certificates. It writes X-Forwarded-For itself and drops what a client sent
+# under that name, which is why the server may trust it (TRUSTED_PROXIES).
+{
+	admin off
+	servers {
+		timeouts {
+			read_body 15s
+			read_header 10s
+		}
+	}
+}
+
+{$AMEEN_HOSTS} {
+	# Health is for this machine, not for the world.
+	@health path /livez /readyz
+	respond @health 404
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+	request_body {
+		max_size 16MB
+	}
+	reverse_proxy {$AMEEN_UPSTREAM} {
+		# An answer that comes in pieces is passed on as it comes.
+		flush_interval -1
+		header_up X-Forwarded-Host {host}
+		# While the server is started again, a request waits instead of failing.
+		lb_try_duration 20s
+		lb_try_interval 250ms
+	}
+}

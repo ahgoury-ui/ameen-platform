@@ -18,6 +18,10 @@ Everything so far proves the gate with a stand-in and says nothing about a model
 8. **The key is named, never given.** It is read from a variable, or from a file outside the repository. What is wrong in the arguments is not repeated, because it can be a key. Nothing a provider writes in an error is kept, its headers are dropped, and the key is taken out of every text before it is shown or written.
 9. **The paraphrases are measured and nobody tunes for them.** They have no expected place. The report says where each one went, for a person to read. They only decide the verdict if something was changed without a yes.
 
+10. **Without L3 unless it is asked for.** A new model has no pass, so what matters first is how it does without one. By default it may name a change and propose none (0095); `--l3` measures it as one that was promoted. The estimate, the table and the report say which, and a comparison says when the two differ.
+11. **An answer that is none is the provider's failure.** A page, an empty body or JSON without a message, with a status below 300, is asked again and else not measured.
+12. **A price of 0 is refused**, because the limit of cost would hold nothing, and another model needs both of its prices.
+
 ## Consequences
 
 - The search in documents stays with the offline vectors. A set about retrieval costs nothing here and says nothing about the hosted model.

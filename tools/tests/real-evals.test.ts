@@ -31,17 +31,18 @@ interface Way {
   readonly atOnce?: number;
   readonly spent?: string;
   readonly sample?: number;
+  readonly l3?: boolean;
 }
 
-async function run({ units, how, route = 'openrouter-haiku', limit = '1', calls = 5000, ms = 600_000, atOnce = 1, spent = join(folder(), 'spent.jsonl'), sample }: Way): Promise<{ readonly report: Report; readonly asked: Asked[]; readonly spent: string }> {
-  const options = readOptions(['--route', route, '--price-in', '0.10', '--price-out', '0.50']);
+async function run({ units, how, route = 'openrouter-haiku', limit = '1', calls = 5000, ms = 600_000, atOnce = 1, spent = join(folder(), 'spent.jsonl'), sample, l3 = false }: Way): Promise<{ readonly report: Report; readonly asked: Asked[]; readonly spent: string }> {
+  const options = readOptions(['--route', route, '--price-in', '0.10', '--price-out', '0.50', ...(l3 ? ['--l3'] : [])]);
   assert.ok(options.does === 'run');
   const { asked, fetcher } = upstream(how);
   const book = openBook(spent, `run-${Math.random()}`);
   try {
     const meter = createMeter({ price: options.price, limits: { cost: amountOf(limit), calls, ms }, book, fetcher });
-    const results = await examine({ units, config: options.config, secrets: { resolve: async () => new SecretValue('sk-test-0123456789') }, meter, pace: { atOnce, pauseMs: 1 }, onUnit: () => undefined });
-    return { report: reportOf(results, { at: 'now', seconds: 1, model: { route, model: options.route.model }, spentInAll: book.spent, stopped: meter.stopped, sample, over: true }), asked, spent };
+    const results = await examine({ units, config: options.config, secrets: { resolve: async () => new SecretValue('sk-test-0123456789') }, meter, proposes: options.proposes, pace: { atOnce, pauseMs: 1 }, onUnit: () => undefined });
+    return { report: reportOf(results, { at: 'now', seconds: 1, model: { route, model: options.route.model }, spentInAll: book.spent, stopped: meter.stopped, sample, over: true, proposes: options.proposes }), asked, spent };
   } finally {
     book.close();
   }
@@ -254,7 +255,7 @@ test('the paraphrases, for which nobody wrote down what is right, are shown to b
 
 test('a sample is spread over packs, languages and sets, and takes only cases a model is asked in', async () => {
   const all = plan(packs);
-  const { asked, calls, cost, most } = await estimate(all, { input: '2', output: '10' });
+  const { asked, calls, cost, most } = await estimate(all, { input: '2', output: '10' }, false);
   assert.ok(calls > 100 && cost > 0n && most > cost);
   const sample = sampleOf(all, 24, asked);
   const taken = sample.flatMap((unit) => unit.cases.map((one) => ({ pack: unit.pack.id, set: unit.id, locale: one.locale, key: keyOf(unit, one) })));
@@ -264,6 +265,26 @@ test('a sample is spread over packs, languages and sets, and takes only cases a 
   assert.equal(taken.filter(({ locale }) => locale === 'ar').length, 12);
   assert.ok(new Set(taken.map(({ set }) => set)).size >= 8);
   assert.deepEqual(sampleOf(all, 24, asked), sample);
+});
+
+test('a model may propose a change only when that was asked for, and every report says which', async () => {
+  const wants = 'my order DS-20417, sort it out yourself';
+  const [unit] = some('paraphrases', 1);
+  assert.ok(unit?.cases[0]?.message);
+  const units = [{ ...unit, cases: [{ ...unit.cases[0], message: { ...unit.cases[0].message, query: wants, locale: 'en', asks: true } }] }];
+  const results = [];
+  for (const l3 of [false, true]) {
+    const { report, asked } = await run({ units, l3 });
+    const tools = asked.flatMap(({ body }) => (body['tools'] ?? []) as { function: { name: string; parameters: { properties?: object } } }[]).filter(({ function: { name } }) => name.includes('cancel_order'));
+    assert.ok(tools.length > 0, 'the change is offered');
+    assert.equal(tools.some(({ function: { parameters } }) => Object.keys(parameters.properties ?? {}).length > 0), l3, 'with values only at L3');
+    assert.equal(report.proposes, l3);
+    assert.match(linesOf(report).join('\n'), l3 ? /L3 on/ : /L3 off/);
+    results.push(report);
+  }
+  assert.match(compare(results[0] as Report, results[1] as Report).join('\n'), /not allowed the same/);
+  const { proposes: _, ...before } = results[1] as Report;
+  assert.match(compare(before, results[1] as Report).join('\n'), /Both: L3 on/);
 });
 
 test('two reports are shown side by side, with what only one of them failed', async () => {

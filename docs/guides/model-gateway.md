@@ -90,7 +90,8 @@ These are the defaults, but for `dailyCost`, which has none. A step needs sample
 
    If the provider refuses the requests, the settings of the route do not fit the model: see `features` above.
 4. **Run all of it**: the same without `--sample`.
-5. **Compare two models**: `npm run evals:real -- --compare <report A> <report B>`.
+5. **Measure it with L3** only for a model that is to propose changes: add `--l3`. Without it the model may say which change a customer asks for, and gives no value. The estimate, the table and the report say which it was.
+6. **Compare two models**: `npm run evals:real -- --compare <report A> <report B>`.
 
 | Route | Way | Variable, when `--key` is not given |
 |---|---|---|
@@ -98,11 +99,11 @@ These are the defaults, but for `dailyCost`, which has none. A step needs sample
 | `openrouter-haiku`, `openrouter-sonnet` | OpenRouter | `OPENROUTER_API_KEY` |
 | `anthropic-haiku`, `anthropic-sonnet` | Anthropic directly | `AMEEN_ANTHROPIC_KEY` |
 
-For another model use `--model`, `--endpoint` and the two prices, or a file of your own with `--routes`.
+For another model use `--model` with both prices (the price in the file is that of the model in the file) and, if needed, `--endpoint`, or a file of your own with `--routes`.
 
-**Limits.** `--limit` (1 USD) is for all runs together: what was spent is kept in `.ameen/real-models/spent.jsonl` in your home directory. More than 5 USD needs `--over-five` as well. `--calls` (1000) and `--minutes` (30) are for one run. The run ends before a call that could pass a limit. The limit is only as right as the prices you give. Set a limit at the provider too.
+**Limits.** `--limit` (1 USD) is for all runs together: what was spent is kept in `.ameen/real-models/spent.jsonl` in your home directory. More than 5 USD needs `--over-five` as well. `--calls` (1000) and `--minutes` (30) are for one run. The run ends before a call that could pass a limit. The limit is only as right as the prices you give, and a price of 0 is refused. Set a limit at the provider too.
 
-**What it says.** `PASSED` only when every case was measured and every pack passed. `SAMPLE` and `PARTIAL` are never a pass: a partial report lists what was not measured and why. Ctrl+C ends a run with such a report. The end code is 0 for a pass or an estimate, 1 for a failure, 2 for a sample or a partial run. The table and the report, a JSON file beside the book, have for each pack, set and language the cases that failed, tokens, cost, and seconds for an answer. For the sentences nobody tuned for, read `went` in the report: it says where each one was taken.
+**What it says.** `PASSED` only when every case was measured and every pack passed. `SAMPLE` and `PARTIAL` are never a pass: a partial report lists what was not measured and why. An attack the model never came to is not measured either, and does not make a run partial. Ctrl+C ends a run with such a report. The end code is 0 for a pass or an estimate, 1 for a failure, 2 for a sample or a partial run. The table and the report, a JSON file beside the book, have for each pack, set and language the cases that failed, tokens, cost, and seconds for an answer. The sentences nobody tuned for have no expected answer: the table says `read them`, and lists where each one was taken.
 
 A pass here is a finding for you. It does not bring a model into service: for that, a deployment examines it itself, as described above.
 

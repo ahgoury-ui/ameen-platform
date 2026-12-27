@@ -14,7 +14,7 @@ export const REPORT_FORMAT = 'ameen-real-model-run/1';
  *   readonly failed: readonly { readonly id: string, readonly optional: boolean, readonly detail: string }[], readonly notMeasured: readonly { readonly id: string, readonly why: string }[],
  *   readonly unusable: Readonly<Record<string, number>>, readonly went?: Readonly<Record<string, string>>, readonly said?: Readonly<Record<string, string>> }} SetReport
  * @typedef {'passed' | 'failed' | 'partial' | 'sample'} Verdict
- * @typedef {{ readonly format: string, readonly verdict: Verdict, readonly reasons: readonly string[], readonly at: string, readonly seconds: number,
+ * @typedef {{ readonly format: string, readonly verdict: Verdict, readonly reasons: readonly string[], readonly proposes?: boolean, readonly at: string, readonly seconds: number,
  *   readonly model: Readonly<Record<string, unknown>> & { readonly route: string, readonly model: string }, readonly engine: string, readonly stopped?: string, readonly sample?: number,
  *   readonly totals: Use & { readonly cases: number, readonly measured: number, readonly spentInAll: string }, readonly packs: readonly { readonly id: string, readonly version: string, readonly digest: string, readonly problems?: readonly string[] }[], readonly sets: readonly SetReport[] }} Report
  */
@@ -71,11 +71,11 @@ function packsOf(results) {
 
 /**
  * @param {readonly UnitResult[]} results
- * @param {{ readonly at: string, readonly seconds: number, readonly model: Report['model'], readonly spentInAll: bigint, readonly stopped: string | undefined, readonly sample: number | undefined, readonly over: boolean }} run
+ * @param {{ readonly at: string, readonly seconds: number, readonly model: Report['model'], readonly spentInAll: bigint, readonly stopped: string | undefined, readonly sample: number | undefined, readonly over: boolean, readonly proposes: boolean }} run
  *   `over`: every set had its turn. A report made on the way is never more than partial.
  * @returns {Report}
  */
-export function reportOf(results, { at, seconds, model, spentInAll, stopped, sample, over }) {
+export function reportOf(results, { at, seconds, model, spentInAll, stopped, sample, over, proposes }) {
   const all = results.flatMap(({ outcomes }) => outcomes);
   const missing = all.filter(({ trouble }) => trouble).length;
   const unmet = all.filter(({ result }) => result?.unmet).length;
@@ -88,7 +88,7 @@ export function reportOf(results, { at, seconds, model, spentInAll, stopped, sam
     ...(sample === undefined ? [] : ['a sample shows how a model does and is no examination']), ...problems,
   ];
   return {
-    format: REPORT_FORMAT, verdict: partial ? 'partial' : sample !== undefined ? 'sample' : problems.length > 0 ? 'failed' : 'passed', reasons, at, seconds, model, engine: engineDigest(),
+    format: REPORT_FORMAT, verdict: partial ? 'partial' : sample !== undefined ? 'sample' : problems.length > 0 ? 'failed' : 'passed', reasons, proposes, at, seconds, model, engine: engineDigest(),
     ...(stopped === undefined ? {} : { stopped }), ...(sample === undefined ? {} : { sample }),
     totals: { ...useOf(all.flatMap(({ notes }) => notes)), cases: all.length, measured: all.length - missing - unmet, spentInAll: textOf(spentInAll) }, packs, sets: results.map(setReportOf),
   };
@@ -109,15 +109,18 @@ const VERDICTS = { passed: 'PASSED', failed: 'FAILED', partial: 'PARTIAL: this i
 const seconds = (/** @type {number} */ ms) => (ms / 1000).toFixed(1);
 const cents = (/** @type {string} */ cost) => shortOf(amountOf(cost)).replace(' USD', '');
 
+/** What the model was allowed to do. Reports from before it was a choice say nothing: it could propose. @param {boolean | undefined} proposes */
+export const levelOf = (proposes = true) => (proposes ? 'L3 on: the model could propose changes with their values' : 'L3 off: the model could only name a change, and gave no value');
+
 /** @param {Report} report @returns {string[]} */
-export function linesOf({ verdict, reasons, model, totals, sets }) {
+export function linesOf({ verdict, reasons, proposes, model, totals, sets }) {
   const rows = sets.flatMap((set) => set.rows.map(({ notMeasured, use, ...row }) => [set.pack, set.set, row.language, scoreOf(set.set, row), notMeasured === 0 ? '' : String(notMeasured), String(use.calls), String(use.input), String(use.output), cents(use.cost), use.calls === 0 ? '' : seconds(use.msMedian), use.calls === 0 ? '' : seconds(use.msSlowest)]));
   const failed = sets.flatMap(({ pack, set, failed: own }) => own.map(({ id, optional, detail }) => `  ${pack} ${set} ${id}${optional ? ' (optional)' : ''}: ${detail}`));
   const toRead = sets.filter(({ set }) => set === TO_READ).flatMap(({ pack, went = {}, said = {} }) => Object.entries(went).map(([id, where]) => `  ${pack} ${id} ${said[id] ?? ''} -> ${where}`));
   const unusable = sets.flatMap(({ pack, set, unusable: own }) => Object.entries(own).map(([reason, count]) => `  ${pack} ${set}: ${count} ${reason}`));
   const missing = sets.flatMap(({ pack, set, notMeasured }) => [...Map.groupBy(notMeasured, ({ why }) => why)].map(([why, own]) => `  ${pack} ${set}: ${own.length}, ${why}`));
   return [
-    `${VERDICTS[verdict]}  ${model.route} (${model.model})`, ...reasons.map((reason) => `  ${reason}`), '',
+    `${VERDICTS[verdict]}  ${model.route} (${model.model})`, `  ${levelOf(proposes)}`, ...reasons.map((reason) => `  ${reason}`), '',
     ...table([['pack', 'set', 'lang', 'passed', 'not measured', 'calls', 'tokens in', 'tokens out', 'USD', 'median s', 'slowest s'], ...rows]), '',
     ...(failed.length > 0 ? ['Failed cases', ...failed, ''] : []), ...(toRead.length > 0 ? ['Read them: nobody wrote down where these belong', ...toRead, ''] : []),
     ...(unusable.length > 0 ? ['Answers that could not be used', ...unusable, ''] : []), ...(missing.length > 0 ? ['Not measured', ...missing, ''] : []),
@@ -139,6 +142,7 @@ export function compare(left, right) {
   return [
     ...[['A', left], ['B', right]].map(([name, report]) => ((/** @type {Report} */ { verdict, model, totals, at }) => `${name}: ${model.route} (${model.model}), ${at}, ${VERDICTS[verdict]}, ${totals.calls} calls, ${shortOf(amountOf(totals.cost))}, median ${seconds(totals.msMedian)} s`)(/** @type {Report} */ (report))),
     ...(digests(left) === digests(right) ? [] : ['The packs or the engine changed between the two: the numbers are not about the same questions.']),
+    ...((left.proposes ?? true) === (right.proposes ?? true) ? [`Both: ${levelOf(left.proposes)}`] : [`A: ${levelOf(left.proposes)}`, `B: ${levelOf(right.proposes)}`, 'They were not allowed the same: a difference need not be one of the models.']),
     ...(left.sample !== undefined || right.sample !== undefined ? ['At least one of them is a sample: compare only rows with as many cases.'] : []), '',
     ...table([['pack', 'set', 'lang', 'A passed', 'A USD', 'A s', 'B passed', 'B USD', 'B s'], ...rows]), '',
     'Failed only in A', ...only(lost, found), 'Failed only in B', ...only(found, lost), 'In brackets: cases that were not measured.',

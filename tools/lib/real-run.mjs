@@ -115,10 +115,11 @@ export async function runCase(world, { set }, one, sink) {
  * @param {NonNullable<import('@ameen/server').ExaminationOptions['secrets']>} way.secrets
  * @param {Meter} way.meter
  * @param {{ readonly atOnce: number, readonly pauseMs: number }} way.pace
+ * @param {boolean} way.proposes whether the model may propose changes (L3)
  * @param {(done: readonly UnitResult[]) => void} way.onUnit
  * @returns {Promise<UnitResult[]>} one for each unit, in the order of the plan
  */
-export async function examine({ units, config, secrets, meter, pace: speed, onUnit }) {
+export async function examine({ units, config, secrets, meter, pace: speed, proposes, onUnit }) {
   const pace = createPace(meter, speed);
   /** @type {(UnitResult | undefined)[]} */
   const results = units.map(() => undefined);
@@ -150,7 +151,7 @@ export async function examine({ units, config, secrets, meter, pace: speed, onUn
   /** @param {Unit} unit @returns {Promise<UnitResult>} */
   const runUnit = async (unit) => {
     let sink = newSink();
-    const world = await createExaminationWorld(unit.pack, { config, secrets, fetcher: meter.fetcherFor(() => sink) });
+    const world = await createExaminationWorld(unit.pack, { config, secrets, proposes, fetcher: meter.fetcherFor(() => sink) });
     try {
       if (unit.set?.kind === 'retrieval' && world.engine.retrieval) {
         const { retrieval } = world.engine;

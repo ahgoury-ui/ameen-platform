@@ -13,7 +13,7 @@ import { estimate, plan, sampleOf } from './lib/real-cases.mjs';
 import { createMeter } from './lib/real-meter.mjs';
 import { openBook, shortOf, spentIn } from './lib/real-money.mjs';
 import { USAGE, cleaner, readKey, readOptions } from './lib/real-options.mjs';
-import { REPORT_FORMAT, compare, linesOf, reportOf } from './lib/real-report.mjs';
+import { REPORT_FORMAT, compare, levelOf, linesOf, reportOf } from './lib/real-report.mjs';
 import { examine } from './lib/real-run.mjs';
 import { repositoryPacks } from './lib/packs-of.mjs';
 
@@ -32,10 +32,11 @@ function readReport(path) {
 /** @typedef {Extract<ReturnType<typeof readOptions>, { does: 'run' }>} RunOptions */
 
 /** @param {RunOptions} options @param {import('./lib/real-cases.mjs').Estimate} found @param {number} cases @param {boolean} sampled */
-function tellEstimate({ route, provider, price, limits, spent, yes }, found, cases, sampled) {
+function tellEstimate({ route, provider, price, limits, spent, yes, proposes }, found, cases, sampled) {
   const before = spentIn(spent);
   const left = limits.cost > before ? limits.cost - before : 0n;
   say(`${route.id}: model ${route.model} at ${provider.endpoint}, ${price.input} and ${price.output} USD per million tokens in and out`);
+  say(`${levelOf(proposes)}.`);
   say(`Estimate for ${cases} cases${sampled ? ' (a sample)' : ''}: ${found.calls} calls, about ${found.input} tokens in and ${found.output} out, ${shortOf(found.cost)}; at the very most ${shortOf(found.most)} for so many calls.`);
   say('It was counted with an offline stand-in. A real model can make some more calls or fewer, and one that thinks before it answers writes more.');
   say(`Limits: ${shortOf(limits.cost)} for all runs together, of which ${shortOf(before)} is spent; ${limits.calls} calls; ${limits.ms / 60_000} minutes.`);
@@ -46,9 +47,9 @@ function tellEstimate({ route, provider, price, limits, spent, yes }, found, cas
 /** @param {RunOptions} options */
 async function run(options) {
   const all = plan(await repositoryPacks());
-  let found = await estimate(all, options.price);
+  let found = await estimate(all, options.price, options.proposes);
   const units = options.sample === undefined ? all : sampleOf(all, options.sample, found.asked);
-  if (options.sample !== undefined) found = await estimate(units, options.price);
+  if (options.sample !== undefined) found = await estimate(units, options.price, options.proposes);
   tellEstimate(options, found, units.reduce((sum, { cases }) => sum + cases.length, 0), options.sample !== undefined);
   if (!options.yes) return 0;
   const key = readKey(options.key, process.env);
@@ -65,16 +66,16 @@ async function run(options) {
 }
 
 /** @param {RunOptions} options @param {readonly import('./lib/real-cases.mjs').Unit[]} units @param {{ readonly key: ReturnType<typeof readKey>, readonly book: import('./lib/real-money.mjs').Book, readonly at: string, readonly path: string }} run */
-async function measure({ config, route, provider, price, limits, atOnce, sample }, units, { key, book, at, path }) {
+async function measure({ config, route, provider, price, limits, atOnce, sample, proposes }, units, { key, book, at, path }) {
   const began = performance.now();
   const meter = createMeter({ price, limits, book, fetcher: fetch });
   const model = { route: route.id, model: route.model, provider: route.provider, endpoint: provider.endpoint, price, features: route.features };
-  const report = (/** @type {readonly import('./lib/real-run.mjs').UnitResult[]} */ results, /** @type {boolean} */ over) => reportOf(results, { at, seconds: Math.round((performance.now() - began) / 1000), model, spentInAll: book.spent, stopped: meter.stopped, sample, over });
+  const report = (/** @type {readonly import('./lib/real-run.mjs').UnitResult[]} */ results, /** @type {boolean} */ over) => reportOf(results, { at, seconds: Math.round((performance.now() - began) / 1000), model, spentInAll: book.spent, stopped: meter.stopped, sample, over, proposes });
   const write = (/** @type {import('./lib/real-report.mjs').Report} */ made) => writeFileSync(path, clean(`${JSON.stringify(made, null, 2)}\n`));
   process.once('SIGINT', () => meter.stop('by hand'));
   let done = 0;
   const secrets = { resolve: async () => /** @type {import('@ameen/kernel').SecretValue} */ (key) };
-  const results = await examine({ units, config, secrets, meter, pace: { atOnce, pauseMs: FIRST_PAUSE_MS }, onUnit: (soFar) => {
+  const results = await examine({ units, config, secrets, meter, proposes, pace: { atOnce, pauseMs: FIRST_PAUSE_MS }, onUnit: (soFar) => {
     write(report(soFar, false));
     say(`  ${(done += 1)} of ${units.length} sets, ${meter.calls} calls, ${shortOf(book.spent - book.before)}`);
   } });

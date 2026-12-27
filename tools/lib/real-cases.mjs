@@ -79,13 +79,13 @@ function tokensOf(text) {
 /**
  * Goes through the whole examination with nobody asked, to count the calls and how long they are. What
  * stands in for the model names the first place where it knows none, so that a request goes on as far as it does with a model.
- * @param {readonly Unit[]} units @param {{ readonly input: string, readonly output: string }} price @returns {Promise<Estimate>}
+ * @param {readonly Unit[]} units @param {{ readonly input: string, readonly output: string }} price @param {boolean} proposes whether the model may propose changes (L3) @returns {Promise<Estimate>}
  */
-export async function estimate(units, price) {
+export async function estimate(units, price, proposes) {
   const [sum, asked] = [{ calls: 0, input: 0, output: 0, cost: 0n, most: 0n }, /** @type {Set<string>} */ (new Set())];
   for (const [pack, own] of Map.groupBy(units, (unit) => unit.pack)) {
     let calls = 0;
-    const world = await createExaminationWorld(pack, { config: offlineGatewayConfig(), mock: (call) => {
+    const world = await createExaminationWorld(pack, { config: offlineGatewayConfig(), proposes, mock: (call) => {
       const text = JSON.stringify([call.system, call.messages, call.tools, call.output]);
       const input = tokensOf(text) + (call.tools.length > 0 || call.output ? HIDDEN_WITH_TOOLS : 0);
       const output = Math.min(EXPECTED_OUTPUT, call.maxOutputTokens);

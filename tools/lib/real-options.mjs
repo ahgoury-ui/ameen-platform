@@ -9,7 +9,7 @@ import { repoRoot } from './files.mjs';
 import { amountOf } from './real-money.mjs';
 
 const VALUES = ['route', 'routes', 'model', 'endpoint', 'price-in', 'price-out', 'key', 'key-file', 'limit', 'calls', 'minutes', 'at-once', 'sample', 'out', 'spent'];
-const FLAGS = ['yes', 'over-five', 'compare', 'help'];
+const FLAGS = ['yes', 'over-five', 'l3', 'compare', 'help'];
 const NAME = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
 const MOST_WITHOUT_ASKING = amountOf('5');
 
@@ -21,6 +21,7 @@ export const USAGE = `npm run evals:real -- --route <id> [--key <VARIABLE>] [--k
   --key-file <path>   a file outside the repository with VARIABLE=value lines, in place of the environment
   --limit <usd>       the most all runs in the book may cost together (1); more than 5 needs --over-five
   --calls <n>         (1000)    --minutes <n>  (30)    --at-once <n>  1 to 4 (3)
+  --l3                the model may propose changes with their values, as one that was promoted for it; otherwise it only names them
   --sample <n>        only n cases, spread evenly
   --out <dir>         where reports go      --spent <file>  the book of what was spent
   --yes               without it the estimate is printed and nothing else happens
@@ -109,7 +110,7 @@ export function readOptions(args) {
   if (isInside(spent)) throw new Error('the book of what was spent has to lie outside the repository');
   const sample = text('sample');
   return /** @type {const} */ ({
-    does: 'run', ...way, yes: flag('yes'), key: { name: ref === 'none' ? undefined : name, file: text('key-file') }, spent, out: resolve(text('out') ?? home),
+    does: 'run', ...way, yes: flag('yes'), proposes: flag('l3'), key: { name: ref === 'none' ? undefined : name, file: text('key-file') }, spent, out: resolve(text('out') ?? home),
     limits: { cost: limit, calls: numberOf('calls', text('calls'), 1000, 1, 100_000), ms: numberOf('minutes', text('minutes'), 30, 1, 600) * 60_000 },
     atOnce: numberOf('at-once', text('at-once'), 3, 1, 4), sample: sample === undefined ? undefined : numberOf('sample', sample, 0, 1, 10_000),
   });

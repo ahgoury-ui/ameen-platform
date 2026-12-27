@@ -4,10 +4,11 @@
  * other strategy may run: it then asks which request is meant, or says that it cannot tell.
  */
 import { carryOut, basePart, type Intent } from '../act.js';
+import { asksSomething, mayAskForChange } from '../cues.js';
 import { fromKnowledge } from '../knowledge.js';
 import { say } from '../messages.js';
 import { uiOfChoices } from '../render.js';
-import { firstRead } from '../router.js';
+import { actionsFor, firstRead } from '../router.js';
 import { localized } from '../text.js';
 import { BY_RULES, type Part, type TurnContext } from '../types.js';
 import { settled, type Strategy } from './strategy.js';
@@ -16,23 +17,26 @@ import { settled, type Strategy } from './strategy.js';
 export const APPROVED_CONFIDENCE = 0.8;
 const MAX_CHOICES = 6;
 
-/** What is said when nothing places a request: the choices of the agent it belongs to, or what the assistant can help with. */
+/** What is said when nothing places a request: the choices of the agent it belongs to, or what the assistant can help with. What may be asked for and is not among them may be urgent, so a person is offered with both. */
 export function unplaced(ctx: TurnContext, intent: Intent, nothingFound = false): Part {
   const { route } = intent;
-  const pool = route.subAgent?.actions ?? route.agent?.subAgents.flatMap(({ actions }) => actions) ?? [];
-  const choices = pool.flatMap((id) => ctx.view.actions.get(id) ?? []).slice(0, MAX_CHOICES).map((action) => ({ action: action.id, title: localized(action.title, ctx.locale) || action.id }));
+  const choices = actionsFor(ctx.view, route).slice(0, MAX_CHOICES).map((action) => ({ action: action.id, title: localized(action.title, ctx.locale) || action.id }));
   if (choices.length > 1) {
     const ui = uiOfChoices(choices, ctx.locale);
-    return basePart(intent, { outcome: 'asked', status: 'needs_input', text: ui.fallbackText, ui: [ui] });
+    return basePart(intent, { outcome: 'asked', status: 'needs_input', text: mayAskForChange(intent.text) ? `${ui.fallbackText}\n${say('noneOfThese', ctx.locale)}` : ui.fallbackText, ui: [ui] });
   }
+  return unknown(ctx, intent, nothingFound);
+}
+
+/** That there is no answer, and what the assistant can help with. Where a question was put to the documents and they hold nothing about it for this caller, that is said, and that a person can help. */
+function unknown(ctx: TurnContext, intent: Intent, nothingFound: boolean): Part {
   const topics = ctx.view.agents.map((agent) => localized(agent.title, ctx.locale)).filter((title) => title !== '').slice(0, 12).join(', ');
-  // Where a question was put to the documents and they hold nothing about it for this caller, that is said, and that a person can help.
-  return basePart(intent, { outcome: 'none', status: 'answered', text: `${say(nothingFound ? 'noSupport' : 'notUnderstood', ctx.locale)} ${say('topics', ctx.locale, { list: topics })}` });
+  return basePart(intent, { outcome: 'none', status: 'answered', text: `${nothingFound ? say('noSupport', ctx.locale) : `${say('notUnderstood', ctx.locale)} ${say('staffCan', ctx.locale)}`} ${say('topics', ctx.locale, { list: topics })}` });
 }
 
 /** A request that no pattern placed within its agent goes to the agent's first action when that is a read, as the previous platform did. */
 export function byDefault(ctx: TurnContext, intent: Intent, nothingFound = false): Intent | Part {
-  const first = intent.route.agent && !intent.route.ask ? firstRead(ctx.view, intent.route) : undefined;
+  const first = intent.route.agent && !intent.route.ask && !intent.route.noDefault ? firstRead(ctx.view, intent.route) : undefined;
   if (!first) return unplaced(ctx, intent, nothingFound);
   const { unsure: _settled, ...route } = intent.route;
   const subAgent = ctx.view.home(first.id)?.subAgent;
@@ -42,10 +46,13 @@ export function byDefault(ctx: TurnContext, intent: Intent, nothingFound = false
 /**
  * A request whose action nothing placed: what the documents say goes before a guess at an action and
  * before asking which one is meant, when it is a question they may answer at all (asking.ts).
+ * `none`: a model has said that no action fits. For a question the documents hold nothing about,
+ * that is the answer; a list of actions it did not ask for is none.
  */
-export async function documentsFirst(ctx: TurnContext, intent: Intent): Promise<Intent | Part> {
+export async function documentsFirst(ctx: TurnContext, intent: Intent, none = false): Promise<Intent | Part> {
   const looked = await fromKnowledge(ctx, intent);
   if (typeof looked === 'object') return looked;
+  if (none && looked === 'nothing' && asksSomething(intent.text)) return unknown(ctx, intent, true);
   return byDefault(ctx, intent, looked === 'nothing');
 }
 

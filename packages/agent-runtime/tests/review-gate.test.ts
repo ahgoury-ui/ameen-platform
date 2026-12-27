@@ -150,11 +150,13 @@ test('cue lists of both languages: yes, no, cancel, and what is no request', () 
   for (const word of ['cancel', 'إلغاء', 'الغاء', 'توقف']) assert.equal(sayings.cancel(word), true, word);
   for (const word of ['نعمة', 'لاحقا', 'yesterday', 'nobody']) assert.equal(sayings.yes(word) || sayings.no(word), false, word);
   const cues: readonly (readonly [string, ReturnType<typeof cueOf>])[] = [
-    ["don't send it", 'negated'], ['please do not send it', 'negated'], ['I did not ask for that', 'negated'], ['لا ترسل شيئا', 'negated'], ['لا أريد ذلك', 'negated'], ['لم أطلب هذا', 'negated'],
+    ["don't send it", 'negated'], ['please do not send it', 'negated'], ['I did not ask for that', 'negated'], ['لا ترسل شيئا', 'negated'], ['لا أريد ذلك', 'negated'], ['لم أطلب هذا', 'negated'], ['مش عايز ده', 'negated'], ['شكرا ما أبغى شي', 'negated'],
     ['what do you charge for it', 'question'], ['why did nobody come', 'question'], ['is it open', 'question'], ['ماذا يحدث عند ذلك', 'question'], ['هل وصل الطلب', 'question'], ['لماذا لم يأت أحد', 'question'],
     ['nobody came yesterday', 'past'], ['it was lovely', 'past'], ['كان الموظف لطيفا', 'past'], ['show me the list', 'view'], ['اعرض القائمة', 'view'],
     ['send it now', undefined], ['cancel order ab-1001', undefined], ['أرسل الطلب الآن', undefined],
   ];
+  // Not to find something is what happened, and no word about what is to be left alone.
+  for (const text of ['لا أجد مفتاحي', 'ما لقيت طلبي', 'لا يتنفس']) assert.equal(cueOf(text), undefined, text);
   for (const [text, cue] of cues) assert.equal(cueOf(text), cue, text);
 });
 

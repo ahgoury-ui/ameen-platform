@@ -1,34 +1,37 @@
 /**
  * L1, routed: rules and patterns place the requests. Only where they leave it open is a model
- * asked, and then only to choose among names: an agent, or one of an agent's reads. A model's
- * choice never reaches a write; those are placed by the packs' rules and patterns alone.
+ * asked, and then only to choose among names: an agent, or one of an agent's actions. A read it
+ * names is made. A change it names is a question to the customer and nothing more (`named.ts`).
  */
 import { carryOut, allowedAt, levelFor, type Intent } from '../act.js';
 import { classify, modelAllowed } from '../model.js';
-import { routeWithin } from '../router.js';
-import type { Chooser, Part, TurnContext } from '../types.js';
+import { actionsFor, routeWithin } from '../router.js';
+import { BY_MODEL, type Part, type TurnContext } from '../types.js';
 import { documentsFirst } from './fast.js';
+import { named, nameable } from './named.js';
 import { settled, type Strategy } from './strategy.js';
-
-/** What a model chose here can only be a read. Should it ever be a change, it has no pass and the gate refuses it. */
-const BY_MODEL: Chooser = Object.freeze({ by: 'model' });
 
 async function agentByModel(ctx: TurnContext, intent: Intent): Promise<Intent> {
   const id = await classify(ctx, intent.text, ctx.view.agents.map((agent) => ({ id: agent.id, description: agent.description })));
   const agent = ctx.view.agents.find((candidate) => candidate.id === id);
   if (!agent || !intent.matcher) return intent;
   const within = routeWithin(ctx.view, agent, intent.matcher);
-  // The model chose the agent; the agent's own patterns choose the action, and only a read.
+  // The model chose the agent; the agent's own patterns choose the action, and only a read. A change is only ever named.
   if (within.action && within.action.access !== 'read') return { ...intent, route: { agent, decidedBy: 'model', confidence: 0.5, unsure: 'action' }, chosenBy: BY_MODEL };
   return { ...intent, route: { agent, ...within, decidedBy: 'model', confidence: 0.5 }, chosenBy: BY_MODEL };
 }
 
 async function actionByModel(ctx: TurnContext, intent: Intent): Promise<Intent | Part> {
-  const pool = intent.route.subAgent?.actions ?? intent.route.agent?.subAgents.flatMap(({ actions }) => actions) ?? [];
-  const reads = pool.flatMap((id) => ctx.view.actions.get(id) ?? []).filter((action) => action.access === 'read' && allowedAt(ctx, action, levelFor('L1', action)));
-  const id = reads.length > 1 ? await classify(ctx, intent.text, reads.map((action) => ({ id: action.id, description: action.description }))) : undefined;
+  const reads = actionsFor(ctx.view, intent.route).filter((action) => action.access === 'read' && allowedAt(ctx, action, levelFor('L1', action)));
+  const changes = nameable(ctx, intent, intent.route);
+  const from = [...reads, ...changes];
+  const id = from.length > 1 ? await classify(ctx, intent.text, from.map((action) => ({ id: action.id, description: action.description, changes: action.access === 'write' }))) : undefined;
+  const change = changes.find((candidate) => candidate.id === id);
+  if (change) return named(ctx, intent, change);
   const action = reads.find((candidate) => candidate.id === id);
-  if (!action) return documentsFirst(ctx, intent);
+  // None of them, says the model: then the first of them is no answer either. A question gets the answer that there is none; otherwise the customer is asked which one is meant.
+  // So it is when it did not answer and a change may be meant: a list is no reply to a loss.
+  if (!action) return documentsFirst(ctx, id === 'none' || changes.length > 0 ? { ...intent, route: { ...intent.route, ask: true } } : intent, id === 'none');
   const { unsure: _settled, ...route } = intent.route;
   const subAgent = ctx.view.home(action.id)?.subAgent;
   return { ...intent, route: { ...route, action, ...(subAgent ? { subAgent } : {}), decidedBy: 'model', confidence: 0.5 }, chosenBy: BY_MODEL };

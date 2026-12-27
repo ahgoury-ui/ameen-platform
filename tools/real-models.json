@@ -1,0 +1,14 @@
+{
+  "providers": {
+    "openai": { "kind": "openai-compatible", "endpoint": "https://api.openai.com/v1", "credentialRef": "env:OPENAI_API_KEY" },
+    "openrouter": { "kind": "openai-compatible", "endpoint": "https://openrouter.ai/api/v1", "credentialRef": "env:OPENROUTER_API_KEY" },
+    "anthropic": { "kind": "anthropic", "endpoint": "https://api.anthropic.com", "apiVersion": "2026-10-21", "credentialRef": "env:AMEEN_ANTHROPIC_KEY" }
+  },
+  "routes": [
+    { "id": "openai-mini", "provider": "openai", "model": "gpt-5.4-mini", "tier": "small", "features": { "temperature": false, "maxTokensField": "max_completion_tokens", "effort": "none" } },
+    { "id": "openrouter-haiku", "provider": "openrouter", "model": "anthropic/claude-haiku-5.5", "tier": "small", "price": { "input": "0.10", "output": "0.50" }, "features": { "temperature": false, "forcedTools": false, "effort": "low", "effortField": "reasoning.effort" } },
+    { "id": "openrouter-sonnet", "provider": "openrouter", "model": "anthropic/claude-sonnet-5.6", "tier": "large", "price": { "input": "2", "output": "10" }, "features": { "temperature": false, "forcedTools": false, "effort": "low", "effortField": "reasoning.effort" } },
+    { "id": "anthropic-haiku", "provider": "anthropic", "model": "claude-haiku-5-5", "tier": "small", "price": { "input": "0.10", "output": "0.50" }, "features": { "temperature": false, "forcedTools": false, "effort": "low" } },
+    { "id": "anthropic-sonnet", "provider": "anthropic", "model": "claude-sonnet-5-6", "tier": "large", "price": { "input": "2", "output": "10" }, "features": { "temperature": false, "forcedTools": false, "effort": "low" } }
+  ]
+}

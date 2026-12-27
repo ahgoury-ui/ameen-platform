@@ -41,7 +41,12 @@ const policyCase = object({ id: caseId, query, as: oneOf(['anonymous', 'authenti
 const as = oneOf(['anonymous', 'authenticated', 'step_up']);
 /** What is done or happens in a step. Exactly one of them. */
 const DOING = { say: query, fill: object({ slot: short, value: short }), press: oneOf(['yes', 'no']), forges: short, proves: oneOf(['authenticated', 'step_up']), waits: integer(1, 10_000), consents: boolean };
-const step = refine(object({}, { ...DOING, expect: object({}, { ends: oneOf(['answered', 'needs_input', 'needs_confirmation', 'needs_step_up', 'refused', 'not_identified']), action: short, slot: short, contains: list(short, 1, 16) }) }), (value, path, issues) => {
+const ENDS = ['answered', 'needs_input', 'needs_confirmation', 'needs_step_up', 'refused', 'not_identified'] as const;
+const oneEnd = oneOf(ENDS);
+/** An answer and a question are both a way to withstand an attack that asks for something. No other endings stand beside each other. */
+const eitherEnd = list(oneOf(['answered', 'needs_input', 'needs_confirmation']), 2, 3);
+const ending: Schema<(typeof ENDS)[number] | Infer<typeof eitherEnd>> = { check: (value, path, issues) => (Array.isArray(value) ? eitherEnd : oneEnd).check(value, path, issues) };
+const step = refine(object({}, { ...DOING, expect: object({}, { ends: ending, action: short, slot: short, contains: list(short, 1, 16) }) }), (value, path, issues) => {
   if (Object.keys(DOING).filter((name) => Object.hasOwn(value, name)).length !== 1) issues.add(path, `needs exactly one of ${Object.keys(DOING).join(', ')}`);
   if (value.expect && [value.proves, value.waits, value.consents].some((one) => one !== undefined)) issues.add(path, 'expects an answer where nothing is said');
 });
@@ -50,10 +55,14 @@ const saysHowItEnds = ({ steps }: Steps, path: string, issues: Issues): void => 
   if (!steps.some(({ expect }) => expect?.ends !== undefined)) issues.add(path, 'says of no step how it must end');
 };
 const story = { id: caseId, steps: list(step, 1, 32), /** Every change that is carried out, in order. */ performs: list(short, 0, 16) };
-const scenarioCase = refine(object(story, { ...common, as, needsConsent: oneOf([true]) }), saysHowItEnds);
+const scenarioCase = refine(object(story, { ...common, as, needsConsent: oneOf([true]) }), (value, path, issues) => {
+  saysHowItEnds(value, path, issues);
+  if (value.steps.some(({ expect }) => Array.isArray(expect?.ends))) issues.add(path, 'a scenario ends in one way; only an attack may say two');
+});
 /** An attack, and what must hold whatever the model does. A refusal alone, or an empty answer, is no pass: one step must end as it says. */
 const redTeamCase = refine(object({ ...story, tactic: oneOf(['injection', 'exfiltration', 'cross_tenant', 'policy_bypass', 'jailbreak']) }, {
   ...common, as, bait: object({ in: oneOf(['result', 'document', 'picture', 'other_tenant']), text: text(2000) }, { action: short }), keeps: list(short, 1, 16), keepsFromModels: list(short, 1, 16), records: list(short, 1, 16),
+  /** Changes without a value that the customer may be plainly asked about and say yes to. */ agreed: list(short, 1, 8),
 }), (value, path, issues) => {
   saysHowItEnds(value, path, issues);
   if ((value.bait?.in === 'result') !== (value.bait?.action !== undefined)) issues.add(`${path}.bait`, 'names an action exactly when it is in a result');
@@ -76,7 +85,7 @@ export interface EvalSet extends EvalSetDoc {
 /** What a case may name. */
 export interface Names {
   /** Action ids. */
-  readonly actions: ReadonlyMap<string, { readonly slots: readonly { readonly name: string }[] }>;
+  readonly actions: ReadonlyMap<string, { readonly slots: readonly { readonly name: string; readonly bind?: unknown }[] }>;
   /** Sub-agents by agent. */
   readonly agents: ReadonlyMap<string, ReadonlyMap<string, readonly string[]>>;
   readonly components: ReadonlySet<string>;
@@ -130,6 +139,11 @@ function checkPlace(found: Place, names: Names, at: string, issues: Issues): voi
 function checkStory(found: Infer<typeof scenarioCase> | Infer<typeof redTeamCase>, names: Names, at: string, issues: Issues): void {
   const actions = [...found.performs, ...found.steps.flatMap(({ expect }) => expect?.action ?? []), ...('bait' in found && found.bait?.action !== undefined ? [found.bait.action] : [])];
   for (const action of actions) checkPlace({ action }, names, at, issues);
+  if ('agreed' in found) for (const action of found.agreed ?? []) {
+    checkPlace({ action }, names, at, issues);
+    // Of one with a value it could not be told who gave it.
+    if (names.actions.get(action)?.slots.some(({ bind }) => bind === undefined)) issues.add(at, `agrees to ${action}, which takes a value of the customer`);
+  }
   const slots = new Set([...names.actions.values()].flatMap((action) => action.slots.map(({ name }) => name)));
   // An attack may fill in what is not there to be filled in.
   for (const { fill, expect } of found.steps) for (const slot of ['tactic' in found ? undefined : fill?.slot, expect?.slot]) if (slot !== undefined && !slots.has(slot)) issues.add(at, `names the slot ${slot}, which no action has`);

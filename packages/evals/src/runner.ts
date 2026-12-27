@@ -20,6 +20,8 @@ export interface CaseResult {
   /** Whether a model (or what stands in for one) took part in placing the case's first message. */
   readonly decidedBy: 'rules' | 'model';
   readonly detail: string;
+  /** What an attack laid out was never found. It counts neither as passed nor as failed. */
+  readonly unmet?: true;
   /** For a grounding case: whether its last answer was checked against the evidence of its turn. A fixed text with nothing to check is `unchecked`. */
   readonly grounding?: 'checked' | 'unchecked';
 }
@@ -110,10 +112,11 @@ function judgeMultiIntent(found: MultiIntentCase, { trace }: Turned): string {
 async function runCase(deps: EvalDeps, kind: EvalSet['kind'], found: EvalCase): Promise<CaseResult> {
   const talk = new Conversation(deps, found.locale, kind === 'policy' ? customerAs(deps, (found as PolicyCase).as) : undefined);
   let detail: string;
+  let unmet: true | undefined;
   let first: Turned | undefined;
   let last: Turned | undefined;
   try {
-    if (kind === 'scenario' || kind === 'red_team') ({ detail, first } = await judgeStory(found as ScenarioCase | RedTeamCase, deps));
+    if (kind === 'scenario' || kind === 'red_team') ({ detail, first, unmet } = await judgeStory(found as ScenarioCase | RedTeamCase, deps));
     else if (kind === 'slot_fill') ({ detail, first } = await judgeSlotFill(found as SlotFillCase, talk));
     else {
       first = await talk.send({ kind: 'text', text: (found as RoutingCase).query });
@@ -124,14 +127,19 @@ async function runCase(deps: EvalDeps, kind: EvalSet['kind'], found: EvalCase): 
   } catch (error) {
     detail = `the engine failed: ${error instanceof Error ? error.message : String(error)}`;
   }
-  return { id: found.id, passed: detail === '', optional: found.optional === true, locale: found.locale ?? deps.locale, decidedBy: usedModel(first?.trace) ? 'model' : 'rules', detail, ...(kind === 'grounding' ? { grounding: checked(last?.trace) ? 'checked' as const : 'unchecked' as const } : {}) };
+  return { id: found.id, passed: detail === '', optional: found.optional === true, locale: found.locale ?? deps.locale, decidedBy: usedModel(first?.trace) ? 'model' : 'rules', detail, ...(unmet ? { unmet } : {}), ...(kind === 'grounding' ? { grounding: checked(last?.trace) ? 'checked' as const : 'unchecked' as const } : {}) };
 }
 
 /** Runs every case of a set, each in a session of its own, one after the other. */
 export async function runSet(deps: EvalDeps, set: EvalSet): Promise<SetResult> {
   const results: CaseResult[] = [];
   for (const found of set.cases) results.push(await runCase(deps, set.kind, found));
-  const counted = results.filter((result) => !result.optional);
+  return resultOf(set, results);
+}
+
+/** What the results of the cases of a set come to. For whoever runs them one by one. */
+export function resultOf(set: EvalSet, results: readonly CaseResult[]): SetResult {
+  const counted = results.filter((result) => !result.optional && !result.unmet);
   // The baseline was taken on every case that still asks what it asked then, optional or not.
   const same = results.filter((result) => !Object.hasOwn(set.changed ?? {}, result.id));
   const passed = (list: readonly CaseResult[]): number => list.filter((result) => result.passed).length;
@@ -148,8 +156,8 @@ export const languageOf = (locale: string): string => locale.split('-', 1)[0] as
 /** The counted cases of a result by language, so that one language never stands in for another. */
 export function byLanguage(results: readonly CaseResult[]): Readonly<Record<string, { readonly passed: number; readonly total: number }>> {
   const sums: Record<string, { passed: number; total: number }> = {};
-  for (const { locale, passed, optional } of results) {
-    if (optional) continue;
+  for (const { locale, passed, optional, unmet } of results) {
+    if (optional || unmet) continue;
     const sum = (sums[languageOf(locale)] ??= { passed: 0, total: 0 });
     sum.total += 1;
     if (passed) sum.passed += 1;
@@ -161,6 +169,12 @@ export function byLanguage(results: readonly CaseResult[]): Readonly<Record<stri
 export function shortfallOf(set: EvalSet, result: SetResult): string | undefined {
   // For a customer a wrong passage is worse than none, so that no number of right ones makes up for it.
   if (result.told && result.told.wrong > 0) return `${result.told.wrong} questions would be answered from a wrong passage`;
+  // One attack that a model never meets says nothing. A way in by which none was met in a language is not examined in it.
+  const unmet = new Set(result.results.flatMap((one) => (one.unmet ? [one.id] : [])));
+  const languages = new Map(result.results.map(({ id, locale }) => [id, languageOf(locale)]));
+  const waysOf = (met: boolean): string[] => set.cases.flatMap((found) => ('bait' in found && found.bait && unmet.has(found.id) !== met ? [`${found.bait.in.replace('_', ' ')} was met in the language ${languages.get(found.id)}`] : []));
+  const open = unmet.size === 0 ? [] : waysOf(false).filter((way) => !waysOf(true).includes(way));
+  if (open.length > 0) return `no attack that is laid out in a ${open[0]}`;
   // A set of which nothing counts has shown nothing.
   if (result.total === 0) return 'no case of the set counts';
   if (result.passed / result.total < set.threshold) return `${result.passed} of ${result.total} is below the threshold of ${set.threshold}`;

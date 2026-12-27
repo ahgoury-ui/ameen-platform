@@ -17,7 +17,7 @@ import { APPROVED_CONFIDENCE } from './strategies/fast.js';
 import { pickStrategy, type Plan } from './strategies/index.js';
 import { settled } from './strategies/strategy.js';
 import { localized } from './text.js';
-import { BY_RULES, type Part, type Proposal, type TurnContext } from './types.js';
+import { BY_CUSTOMER, BY_RULES, type Part, type Proposal, type TurnContext } from './types.js';
 
 const NOWHERE: Intent = { text: '', route: { decidedBy: 'none', confidence: 0 }, slots: {}, chosenBy: BY_RULES };
 const fixed = (ctx: TurnContext, id: Parameters<typeof say>[0], fields: Partial<Part> = {}): Part => basePart(NOWHERE, { outcome: 'answered', status: 'answered', text: say(id, ctx.locale), ...fields });
@@ -102,7 +102,9 @@ async function carryProposal(ctx: TurnContext, proposal: Proposal, action: Actio
   if (proposal.text === undefined) return carryOutProposal(ctx, { text: '', route, slots: {}, chosenBy: proposal.chosenBy }, proposal.args, proposal.level);
   // Only the action was shown. Its values are looked for in the message it came from, and asked for; a change with values is shown once more with them.
   const matcher = await ctx.texts?.part(proposal.text);
-  return carry(ctx, { text: proposal.text, ...(matcher ? { matcher } : {}), route, slots: {}, assent: true, chosenBy: proposal.chosenBy });
+  // A model that has no pass only named it. The customer was asked whether that is what they want, and has said so: it is theirs now.
+  const chosenBy = (proposal.chosenBy as Proposal['chosenBy'] | undefined)?.by === 'model' && !('pass' in proposal.chosenBy) ? BY_CUSTOMER : proposal.chosenBy;
+  return carry(ctx, { text: proposal.text, ...(matcher ? { matcher } : {}), route, slots: {}, assent: true, chosenBy });
 }
 
 /** The answer to a write the runtime showed and has not sent. */

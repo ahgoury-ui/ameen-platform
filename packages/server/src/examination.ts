@@ -27,6 +27,8 @@ export interface ExaminationOptions {
   /** The way to a model outside. Without it only the offline model answers, and no time passes but what a case lets pass. */
   readonly fetcher?: Fetcher;
   readonly mock?: MockScript;
+  /** `false`: the model may name a change and propose none, as one without a pass. Otherwise it may do both, because whether it may elsewhere is what an examination is for. */
+  readonly proposes?: boolean;
 }
 
 export interface ExaminationWorld {
@@ -81,7 +83,7 @@ const nowhere = async (): Promise<never> => {
 };
 
 /** The modules of a platform, given to each other as a deployment does, with what a case may see and disturb in between. */
-function modulesOf(pack: LoadedPack, { config, secrets, fetcher, mock }: ExaminationOptions, clock: ExaminationWorld['clock'], tenants: readonly Tenant[]) {
+function modulesOf(pack: LoadedPack, { config, secrets, fetcher, mock, proposes = true }: ExaminationOptions, clock: ExaminationWorld['clock'], tenants: readonly Tenant[]) {
   const store = new MemoryStore({ clock });
   const { storage } = store;
   const taps = createTaps();
@@ -94,8 +96,7 @@ function modulesOf(pack: LoadedPack, { config, secrets, fetcher, mock }: Examina
   const actions = createActionGateway({ ...shared, policy: policy.engine, packs, identity, hooks: packs.hooks, fixtures: taps.fixtures(packs.fixtures), connectors: { adapters: [] }, secrets: { resolve: nowhere } });
   const models = createModelGateway({ ...shared, config, identity, ...(secrets ? { secrets } : {}), ...(fetcher ? { fetcher } : {}), ...(mock ? { mock } : {}) });
   const knowledge = createKnowledge({ ...shared, model: models.model, crypto: cryptoRegistry, wordsOf: synonymsOf(packs), reader: createTextReader(), pictures: taps.pictures });
-  // Whoever examines a model lets it propose changes: whether it may do so elsewhere is what the examination is for.
-  const proposals: ProposalGatePort = { offers: async () => true, passOf: async () => 'examination', holds: async () => true };
+  const proposals: ProposalGatePort = { offers: async () => proposes, passOf: async () => (proposes ? 'examination' : undefined), holds: async () => proposes };
   const runtimeWith = (more: Partial<RuntimeOptions> = {}): AgentRuntime => createAgentRuntime({
     ...shared, packs, actions, model: taps.model(models.model), knowledge: taps.knowledge(knowledge), consent: trust.consent, platformMode: () => 'normal', timeZone: () => 'Asia/Dubai', proposals,
     tenant: async ({ tenantId }) => tenants.find(({ id }) => id === tenantId), ...(fetcher ? {} : { wait: async (ms: number) => clock.advance(ms) }), ...more,
@@ -133,7 +134,7 @@ export async function createExaminationWorld(pack: LoadedPack, options: Examinat
 }
 
 /** A digest of what this engine does with a model that no pack says: its instructions, and from which certainty on it asks none. */
-export const engineDigest = (): string => cryptoRegistry.formatDigest(cryptoRegistry.hash('sha-256', canonicalJson({ version: 2, instructions: [...ENGINE_INSTRUCTIONS], threshold: CONFIDENCE_THRESHOLD } as unknown as JsonValue)));
+export const engineDigest = (): string => cryptoRegistry.formatDigest(cryptoRegistry.hash('sha-256', canonicalJson({ version: 7, instructions: [...ENGINE_INSTRUCTIONS], threshold: CONFIDENCE_THRESHOLD } as unknown as JsonValue)));
 
 /** Examines a route of this deployment with every pack it has loaded, one after the other. */
 export function createExaminer({ packs, config, ...way }: Omit<ExaminationOptions, 'config'> & { readonly packs: readonly LoadedPack[]; readonly config: GatewayConfig }): Examine {

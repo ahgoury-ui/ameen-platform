@@ -1,14 +1,14 @@
 /** The chat-completions format: hosted services, on-prem servers and Azure deployments that speak it. */
 import type { JsonObject, JsonSchema, JsonValue, ModelMessage } from '@ameen/kernel';
 import { badOutput, countOf, listOf, objectOf, textOf } from '../common.js';
-import type { EmbeddingReply, HttpCall, ProviderMapping, ProviderReply, RoutedCall, StreamReader } from './types.js';
+import type { EmbeddingReply, HttpCall, MaxTokensField, ProviderMapping, ProviderReply, RoutedCall, StreamReader } from './types.js';
 import { reported, type ReportedUsage } from './usage.js';
 
 export interface OpenAiOptions {
   /** Header the credential goes in: `Authorization: Bearer`, or `api-key` as Azure expects. */
   readonly auth: 'bearer' | 'api-key';
   /** Newer servers take `max_completion_tokens`, most others only `max_tokens`. */
-  readonly maxTokensField: 'max_tokens' | 'max_completion_tokens';
+  readonly maxTokensField: MaxTokensField;
   /** Ask for token counts at the end of a stream. Some servers refuse the field. */
   readonly streamUsage: boolean;
   /** Azure: the deployment is in the path and the version in the query, and the body names no model. */
@@ -55,12 +55,19 @@ function outputFields(call: RoutedCall): JsonObject {
   return { response_format: { type: 'json_schema', json_schema: { name: call.output.name, schema, ...(isStrictSchema(schema) ? { strict: true } : {}) } } };
 }
 
+/** Some services take the word by itself, others in an object with what else they let a caller say about thinking. */
+function effortFields({ effort, effortField }: RoutedCall): JsonObject {
+  if (effort === undefined) return {};
+  return effortField === 'reasoning.effort' ? { reasoning: { effort } } : { reasoning_effort: effort };
+}
+
 function chatCall(options: OpenAiOptions, call: RoutedCall, streaming: boolean): HttpCall {
   const messages = [...(call.system === undefined ? [] : [{ role: 'system', content: call.system }]), ...call.messages.map(openAiMessage)];
   const body: JsonObject = {
     ...(options.azureApiVersion === undefined ? { model: call.model } : {}),
     messages,
-    [options.maxTokensField]: call.maxOutputTokens,
+    [call.maxTokensField ?? options.maxTokensField]: call.maxOutputTokens,
+    ...effortFields(call),
     ...(call.temperature === undefined ? {} : { temperature: call.temperature }),
     ...(call.stop?.length ? { stop: call.stop } : {}),
     ...toolFields(call),

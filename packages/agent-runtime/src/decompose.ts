@@ -5,9 +5,9 @@
  * stays one request. All pieces together are matched within the same length as one message.
  */
 import type { Intent } from './act.js';
-import { cueOf, negatedStretches } from './cues.js';
+import { asksWhat, cueOf, forbids, negatedStretches } from './cues.js';
 import type { Matcher } from './patterns.js';
-import { readWithin, routeByData, type Route } from './router.js';
+import { readWithin, routeByData, rulesAfter, type Route } from './router.js';
 import { BY_RULES, type TurnContext } from './types.js';
 
 const JOINTS = /\s*(?:[;؛]|,\s*(?:and\s+)?then\b|\band then\b|\band also\b|\bthen\b|\balso\b|\band\b|\bplus\b|&|(?<![\p{L}])(?:ثم|وكذلك|وأيضا|وأيضاً)(?![\p{L}])|\s+و(?=[\p{L}]))\s*/giu;
@@ -26,6 +26,12 @@ function triggersOf(ctx: TurnContext, route: Route, matcher: Matcher): number[] 
   return patterns.flatMap((pattern) => matcher.exec(pattern)?.index ?? []);
 }
 
+/** A later rule that fits as well and rests on words the no does not reach: "don't block it, it was stolen" is not only about blocking. */
+function besides(ctx: TurnContext, { ruleId }: Route, matcher: Matcher, negated: ReturnType<typeof negatedStretches>): Route | undefined {
+  if (ruleId === undefined) return undefined;
+  return rulesAfter(ctx.view, matcher, ruleId).find((route) => route.action?.access === 'write' && triggersOf(ctx, route, matcher).some((at) => !negated.some(({ from, to }) => at >= from && at < to)));
+}
+
 /**
  * Where a text goes by the packs' rules and patterns. A text that asks about something, tells
  * what happened or asks to be shown something is never placed at an action that changes anything
@@ -38,14 +44,21 @@ function triggersOf(ctx: TurnContext, route: Route, matcher: Matcher): number[] 
  */
 export function routeOfText(ctx: TurnContext, matcher: Matcher): Route {
   const route = routeByData(ctx.view, matcher);
+  if (route.action === undefined && forbids(matcher.text)) return { decidedBy: 'none', confidence: 0, unsure: 'agent', ask: true };
   // An agent without an action: such a text is not sent to the agent's first action for want of a better one. The customer is asked.
-  if (route.agent && route.action === undefined && route.unsure === 'action' && cueOf(matcher.text) !== undefined) return { ...route, ask: true };
+  if (route.agent && route.action === undefined && route.unsure === 'action' && cueOf(matcher.text) !== undefined) {
+    // A no that names nothing it forbids may well ask for something ("don't let anyone use it"): a model is asked first, where there is one.
+    return cueOf(matcher.text) === 'negated' && !forbids(matcher.text) && !asksWhat(matcher.text) ? { ...route, noDefault: true } : { ...route, ask: true };
+  }
   if (route.action?.access !== 'write') return route;
   const negated = negatedStretches(matcher.text);
   const cue = cueOf(matcher.text);
   if (negated.length > 0 || cue === 'negated') {
     const governed = triggersOf(ctx, route, matcher).some((at) => negated.some(({ from, to }) => at >= from && at < to));
-    return governed ? { decidedBy: 'none', confidence: 0, unsure: 'agent' } : { ...route, tentative: true };
+    const other = governed ? besides(ctx, route, matcher, negated) : undefined;
+    if (other) return { ...other, tentative: true };
+    // Nobody else is asked where it belongs either: a guess at it would be about the very thing it says not to do.
+    return governed ? { decidedBy: 'none', confidence: 0, unsure: 'agent', ...(forbids(matcher.text) ? { ask: true } : {}) } : { ...route, tentative: true };
   }
   if (cue === undefined) return route;
   // A rule of a pack places a text on purpose, whatever its form. The place stays, and the customer is asked whether that is what they want.

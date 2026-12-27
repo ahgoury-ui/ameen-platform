@@ -96,7 +96,10 @@ async function runPack(pack) {
       console.log(`  ${id} ${set.id}: ${result.passed} of ${result.total}${baseline}; ${result.byRules} by rules, ${result.byModel} by the stub${result.grounding ? `; answers checked against evidence: ${result.grounding.checked}, not checked: ${result.grounding.unchecked}` : ''}${shortfall ? ` -- FAILED: ${shortfall}` : ''}`);
       for (const one of result.results) if (!one.passed || details) console.log(`    ${one.passed ? 'pass' : 'FAIL'} ${one.id} (${one.decidedBy})${one.detail ? `: ${one.detail}` : ''}`);
     } }));
-    const below = outcome.sets.filter(({ shortfall }) => shortfall !== undefined).length;
+    // Offline nothing changes from run to run: an attack that is not met here is laid out wrongly.
+    const unmet = outcome.sets.flatMap((set) => set.unmet ?? []);
+    if (unmet.length > 0) console.log(`  ${id} -- FAILED: never met: ${unmet.map((one) => one.id).join(', ')}`);
+    const below = outcome.sets.filter((set) => set.shortfall !== undefined || set.unmet !== undefined).length;
     if (below === 0 && !outcome.passed) console.log(`  ${id} -- FAILED: it says nothing about a model: ${outcome.problems.join('; ')}`);
     return { below, silent: below === 0 && !outcome.passed };
   } finally {

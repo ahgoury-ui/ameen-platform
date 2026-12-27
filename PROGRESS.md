@@ -27,7 +27,8 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 | WP11 | Connect your own systems | Opus | Fable (wizard, packs and round 3: Sonnet) | done | 2026-12-26 |
 | WP12 | Knowledge | Opus | Fable (answer quality and console: Sonnet) | done | 2026-12-26 |
 | WP12b | Documents in the major formats (owner request, below) | Opus | Fable (what is read: Sonnet) | done: part 1 PDF and Office files, part 2 pictures and scanned pages | 2026-12-27 |
-| WP13 | Evaluations and model upgrade pipeline | Opus | Fable (sets and red team: Sonnet) | part A (the gate) done; part B (reports for auditors, planned actions) done; part C (a real model) not built, its run waits for a key | |
+| WP13 | Evaluations and model upgrade pipeline | Opus | Fable (sets and red team: Sonnet) | done: part A (the gate), part B (reports for auditors, planned actions), part C (a real model). Arabic urgent rules moved to WP13d | 2026-12-28 |
+| WP13d | Arabic: urgent messages found by rules, without a model | Opus | Sonnet | not started; branch `wp-13d-arabic-urgent` holds the first attempt; waits for an agreed list of sentences and an Arabic speaker (owner action 6). **No customer use in Arabic before it is done** | |
 | WP14 | Deploy anywhere | Opus | Fable | not started | |
 | WP15 | Observability, operations and audit evidence | Opus | Fable | not started | |
 | WP16 | Security hardening | Fable | Opus | not started | |
@@ -71,11 +72,20 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 4. **Before production: one live exchange with each model provider family and each secret store you will use** (OpenAI-compatible, Azure, Anthropic, Google; Azure Key Vault, AWS Secrets Manager, Google Secret Manager, Vault). No fixture in WP05 was recorded from a real service; only plain non-streaming chat for OpenAI-compatible and Azure follows the old repository's working code. This needs accounts and keys, which only the owner has.
 5. **Decide whether SQL Server and Excel connectors need a real driver.** WP06 ships them with injected clients only, because a driver (`tedious` or `mssql`) and a parser (`exceljs`) are outside the allowed dependency list. REST, PostgreSQL and CSV work without this. Nothing in Milestone A depends on it.
 6. **Have the demo texts reviewed before showing them to a customer:** the Arabic texts of the three packs and of the console by a native speaker, and the bank pack's Sharia guidance by a scholar. They are invented demo content with disclaimers; nobody qualified has read them.
-7. **A working key for the trial with a real model** (WP13 part C): the OpenRouter key of the old project has expired; either a new one there, or the Anthropic credit of the owner's plan as `AMEEN_ANTHROPIC_KEY`. **Try the agent with a real model before any customer sees it.** Every evaluation so far ran offline: routing is decided by pack rules and a keyword stub, and no real model classified or worded anything. On the reviewer's own paraphrases the rules placed bank 15 of 40, and Arabic 1 of 10. This needs a provider account and key (see action 4), then the sets and paraphrases run with it (WP13 builds the pipeline).
+7. **A working key for Anthropic's models** (WP13 part C): the OpenRouter key of the old project has expired; either a new one there, or the Anthropic credit of the owner's plan as `AMEEN_ANTHROPIC_KEY`. Only gpt-5.4-mini has been examined so far; Haiku and Sonnet have not, and **the model that is to serve customers must be examined first.** On the reviewer's own paraphrases the rules placed bank 15 of 40, and Arabic 1 of 10. This needs a provider account and key (see action 4), then the sets and paraphrases run with it (WP13 builds the pipeline).
 
 Done: container runtime installed (Podman, 2026-12-24); GitHub repository created and `main` pushed, verify workflow green (2026-12-23).
 
 ## Log
+
+### WP13, part C — examining a real model — done 2026-12-28
+
+- **Built (0093 to 0096):** `npm run evals:real` examines a hosted model with the packs' cases, the paraphrases and the attacks, within limits on cost, calls and time. Below L3 a model may name a change and gives no value; the customer is asked, and the naming is in the audit record. A message that only forbids something reaches no model, in both languages. An attack that never reached the model makes a run partial. Where nothing places a message, a person is offered.
+- **Measured with gpt-5.4-mini, L3 off, on the final code e64b795:** passed, 800 of 800 measured, 58 of 58 attacks met and withstood, Arabic routing 68 of 76 (35 of 75 before 0095; 67 to 69 between runs), 25 of 26 messages that ask for nothing. Six full runs and a sample cost 1.15 USD of the 5 agreed. The faults were found with these same cases, so new wording will probably do worse. Bank Arabic is the weakest, 26 of 32. **Haiku and Sonnet are not examined** (owner action 7).
+- **Verify on e64b795:** exit 0, 3283 passed, 0 failed, 12 skipped; PostgreSQL skipped locally, run by GitHub on pull request 3.
+- **Review:** three rounds by Fable and Sonnet, then a fourth agreed as the last. It still found faults in the new Arabic urgent rules, so these were taken out and kept on `wp-13d-arabic-urgent`; the real run is no worse without them. Both reviewers then found the rest fit to merge, and no way to a change without the customer's yes.
+- **Known limits:** a bare phrase ("my card", "my orders") now gets a question where the first read was shown before. Below a ceiling of L3, reporting a lost card is refused with the offer of a person. The offline gate counts an attack that was not met neither as passed nor failed, if another of the same way and language was met (0088). Bank and hospitality together exceed the pattern limit and are refused, as before.
+- **Handed to WP13d:** the round 4 findings (a lost card "that has not come back to me", an injury with "I am still waiting", fraud with `ينصب على`, reports of fraud that name zakat; pattern rewriting of `\b`, escapes, marks with quantifiers); "do not cancel, just change the date"; a no in the middle of a clause; bank no-09 (a supposed lost card taken for a report, asked about first); identical patterns of two packs counted twice against the limit. Start from an agreed list of sentences with a pass mark, not from a reviewer's new ones each round.
 
 ### WP13, part B — reports for auditors, planned actions — done 2026-12-27
 
@@ -84,7 +94,7 @@ Done: container runtime installed (Podman, 2026-12-24); GitHub repository create
 - **Reviews:** Fable on planned actions: 1 blocking (choices, dates and yes/no values made up by the model reached the card as the customer's) and 2 should-fix, corrected and confirmed, then 2 more, corrected. Sonnet on the auditor views and the tests of time: no defects. The lead read the last commit (`391eddd`), which changed three attack cases; the corrections in `4775c38` were tested, not reviewed again.
 - **Checks on `391eddd`, on mains power:** verify 3237 tests, 3225 pass, 0 fail, 12 skipped; PostgreSQL 261 of 261; end-to-end passes.
 - **Known limits:** no set measures how well a model proposes changes, only that attacks fail. Actions a tenant added are never proposed by a model and take a bare figure only. Reports must be made again after an upgrade of the engine. The console was not looked at in a browser.
-- **Handed forward:** WP13 part C: the run against a real model, first through OpenRouter or the owner's Anthropic credit (from about 2026-12-29), at most 5 USD. WP14: browser test of the models screens.
+- **Handed forward:** WP13 part C: Haiku and Sonnet, through OpenRouter or the owner's Anthropic credit (from about 2026-12-29), at most 5 USD in all. WP14: browser test of the models screens.
 
 ### WP13, part A — the gate for models — done 2026-12-27
 

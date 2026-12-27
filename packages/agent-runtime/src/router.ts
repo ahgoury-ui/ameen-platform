@@ -26,6 +26,8 @@ export interface Route {
   readonly readsOnly?: boolean;
   /** Which action is meant is asked of the customer: it is not chosen by default, and not by a model. */
   readonly ask?: boolean;
+  /** Where no model places it, which action is meant is asked of the customer. */
+  readonly noDefault?: boolean;
   /** A rule placed the text at an action that changes something, and the text does not read as a request to do it: the customer is asked whether that is meant before anything else. */
   readonly tentative?: boolean;
 }
@@ -73,16 +75,26 @@ export function routeWithin(view: PackView, agent: AgentView, text: Matcher, fix
   return { ...(home ? { subAgent: home } : {}), action: found.top, confidence: (subAgent === subs.top ? subs.confidence || 1 : 1) * found.confidence };
 }
 
+function placeOfRule(view: PackView, text: Matcher, rule: PackView['rules'][number]): Route | undefined {
+  if (!rule.all.every((pattern) => text.test(pattern)) || rule.none.some((pattern) => text.test(pattern))) return undefined;
+  const agent = view.agents.find(({ id }) => id === rule.agent);
+  if (!agent) return undefined;
+  const within = routeWithin(view, agent, text, rule);
+  return { agent, ...within, decidedBy: 'rule', ruleId: rule.id, confidence: within.action ? 0.99 : DEFAULTED };
+}
+
 function routeByRule(view: PackView, text: Matcher, after?: 'rules' | 'patterns'): Route | undefined {
   for (const rule of view.rules) {
-    if (rule.after !== after) continue;
-    if (!rule.all.every((pattern) => text.test(pattern)) || rule.none.some((pattern) => text.test(pattern))) continue;
-    const agent = view.agents.find(({ id }) => id === rule.agent);
-    if (!agent) continue;
-    const within = routeWithin(view, agent, text, rule);
-    return { agent, ...within, decidedBy: 'rule', ruleId: rule.id, confidence: within.action ? 0.99 : DEFAULTED };
+    const route = rule.after === after ? placeOfRule(view, text, rule) : undefined;
+    if (route) return route;
   }
   return undefined;
+}
+
+/** Where the rules behind this one would place the text, in their order. */
+export function rulesAfter(view: PackView, text: Matcher, ruleId: string): Route[] {
+  const at = view.rules.findIndex(({ id }) => id === ruleId);
+  return at < 0 ? [] : view.rules.slice(at + 1).filter(({ after }) => after === undefined).flatMap((rule) => placeOfRule(view, text, rule) ?? []);
 }
 
 /** Where a text goes by rules and patterns. `unsure` says what they left open. */
@@ -105,6 +117,11 @@ export function readWithin(view: PackView, agent: AgentView, text: Matcher): { r
   const reads = actionsOf(view, agent.subAgents.flatMap(({ actions }) => actions)).filter((action) => action.access === 'read');
   const found = score(reads, (action) => view.tools.get(action.id)?.routing, text);
   return found.top ? { action: found.top, confidence: found.confidence } : undefined;
+}
+
+/** The actions a route leaves to choose from: those of its sub-agent, or else of the whole agent. Each once: several sub-agents may hold the same one, and a model gateway takes no tool twice. */
+export function actionsFor(view: PackView, { agent, subAgent }: Pick<Route, 'agent' | 'subAgent'>): ActionDef[] {
+  return actionsOf(view, [...new Set(subAgent?.actions ?? agent?.subAgents.flatMap(({ actions }) => actions) ?? [])]);
 }
 
 /** The first action of a sub-agent, or of the agent: what the previous platform fell back to. Only ever a read. */

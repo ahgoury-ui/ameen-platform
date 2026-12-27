@@ -15,12 +15,23 @@ export interface ProviderCall {
   readonly stop?: readonly string[];
 }
 
+export const MAX_TOKENS_FIELDS = ['max_tokens', 'max_completion_tokens'] as const;
+export type MaxTokensField = (typeof MAX_TOKENS_FIELDS)[number];
+export const EFFORT_FIELDS = ['reasoning_effort', 'reasoning.effort'] as const;
+export type EffortField = (typeof EFFORT_FIELDS)[number];
+
 /** A call for one route. */
 export interface RoutedCall extends ProviderCall {
   readonly model: string;
   readonly maxOutputTokens: number;
   /** `strict`: the provider enforces the schema. `json`: it only promises JSON, and the schema is in the instructions. */
   readonly schemaMode: 'strict' | 'json';
+  /** How much the model is to think before it answers, in the provider's own word. */
+  readonly effort?: string;
+  /** Chat-completions format: where that word goes. */
+  readonly effortField?: EffortField;
+  /** Chat-completions format: for a model that takes only one of the two, whatever its provider's others take. */
+  readonly maxTokensField?: MaxTokensField;
 }
 
 export interface ProviderToolCall {

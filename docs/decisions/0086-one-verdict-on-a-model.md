@@ -15,6 +15,8 @@ Date: 2026-12-27. Work package: WP13, part A.
 
 **What the offline run proves.** Offline the keyword stub stands where a model would. It counts shared words, and for Arabic it is given a short word list (`tools/lib/arabic-stub.mjs`) written with the cases of `routing-open` at hand. **It proves that the gate works; it proves nothing about any model**, and nothing about how well Arabic is understood. That is known only once a real model has been examined. The cases are not taken from `tools/tests/paraphrases.ts`, which stays a set nobody tunes for; five English ones that had been were replaced.
 
+**The set `routing-arabic` has been looked at.** The first run with a real model (2026-12-27, `gpt-5.4-mini`) reached 12 of 31, 10 of 20 and 13 of 24 there. Its failed cases were read, and the engine was changed for what they showed (0095). It is therefore no longer a set nobody has tuned for: a better number there says that those cases work, and not how well Arabic is understood. For that, read the paraphrases.
+
 **Decision: one engine for the repository and the deployment.** `createExaminationWorld` in `server` puts a pack into a platform of its own in memory. `npm run evals` and the examination of a model in a deployment are both this. It has no tenant, no customer, no connector and no store of the deployment.
 
 **Cost.** An examination asks a few hundred short questions for each pack, twice when a model in service is compared. It is not charged to a tenant and has no budget of its own; it ends with the sets.

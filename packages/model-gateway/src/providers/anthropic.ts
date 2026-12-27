@@ -40,6 +40,11 @@ function toolFields(call: RoutedCall): JsonObject {
   return { tools: call.tools.map((tool) => ({ name: tool.name, description: tool.description, input_schema: tool.parameters })), ...(mapped ? { tool_choice: mapped } : {}) };
 }
 
+function outputConfig({ output, schemaMode, effort }: RoutedCall): JsonObject {
+  const config: JsonObject = { ...(effort === undefined ? {} : { effort }), ...(output && schemaMode === 'strict' ? { format: { type: 'json_schema', schema: output.schema } } : {}) };
+  return Object.keys(config).length === 0 ? {} : { output_config: config };
+}
+
 function chatCall(options: AnthropicOptions, call: RoutedCall, streaming: boolean): HttpCall {
   const body: JsonObject = {
     model: call.model,
@@ -49,7 +54,7 @@ function chatCall(options: AnthropicOptions, call: RoutedCall, streaming: boolea
     ...(call.temperature === undefined ? {} : { temperature: call.temperature }),
     ...(call.stop?.length ? { stop_sequences: call.stop } : {}),
     ...toolFields(call),
-    ...(call.output && call.schemaMode === 'strict' ? { output_config: { format: { type: 'json_schema', schema: call.output.schema } } } : {}),
+    ...outputConfig(call),
     ...(streaming ? { stream: true } : {}),
   };
   return { path: '/v1/messages', headers: { 'anthropic-version': options.apiVersion }, body };

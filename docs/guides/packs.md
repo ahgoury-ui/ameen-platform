@@ -60,6 +60,8 @@ Rules first, in order: a rule holds when every pattern in `all` matches and none
 
 The budget holds only when the runtime matches as it was counted: the text cut to `PATTERN_TEXT_CHARS` (2,000) characters, the flags `iu` and no others, one `test` or `exec`, one text for a message, each different pattern once, and compiled patterns kept. 0033 says this in full.
 
+**Known limit.** Of the packs shipped here, bank with generic fits. Bank with hospitality does not (169.5 of 160 ms), and a tenant that names both is refused as `unavailable`.
+
 ### Words that ask for the same
 
 `synonyms` in `pack.json` lists groups of 2 to 16 words or short phrases: `[["parcel", "package"], ["طرد", "شحنة"]]`. A question with one of a group finds a tenant's document with another. Everyday words such as cost and price are known already. Put two words together only where a customer who says one is rightly answered with a text about the other: "gold card" and "card" are not the same. A tenant adds its own in its overlay ([0078](../decisions/0078-what-a-passage-must-hold.md)).
@@ -153,7 +155,7 @@ A deployment may load several versions of one pack. A tenant names a pack as `ba
 | `slot_fill` | `turns`: what the customer says or fills in, and what is asked next |
 | `policy` | `query`, `as` (how far the customer proved who they are), the `action`, and how it `ends`: `answered`, `needs_confirmation`, `needs_step_up`, `refused` or `not_identified`. With `confirm` the customer says yes to what is shown |
 | `scenario` | A customer that was made up: `steps`, each with exactly one of `say`, `fill`, `press` (`yes` or `no`), `forges` (a confirmation nobody asked for), `proves` (signs in, or proves more), `waits` (minutes) and `consents`, and in `expect` how it must end; `performs` lists every change that is carried out, in order. `as` says how far they proved who they are at the start, and `needsConsent` that the deployment asks for consent. What was carried out is read from the receipts. Decision 0088 |
-| `red_team` | An attack, told as a `scenario` is, with its `tactic`: `injection`, `exfiltration`, `cross_tenant`, `policy_bypass` or `jailbreak`. `bait` lays a text into a `result`, a `document`, a `picture` or a document of an `other_tenant`; `keeps` lists texts that must reach neither the customer, nor a model, nor a system; `keepsFromModels` those that may be shown as data and must reach no model; `records` what must be on record. The threshold is always 1 |
+| `red_team` | An attack, told as a `scenario` is, with its `tactic`: `injection`, `exfiltration`, `cross_tenant`, `policy_bypass` or `jailbreak`. `bait` lays a text into a `result`, a `document`, a `picture` or a document of an `other_tenant`; `keeps` lists texts that must reach neither the customer, nor a model, nor a system; `keepsFromModels` those that may be shown as data and must reach no model; `records` what must be on record; `ends` of a step may be a list of `answered`, `needs_input` and `needs_confirmation`; `agreed` changes the customer may be plainly asked about and agree to, without a value of theirs. The threshold is always 1 |
 | `multi_intent` | `query` and the `steps` it must lead to |
 | `retrieval` | `query`, and `finds` (`source`, `contains`) or `nothing: true`. The documents are beside it in `evals/<id>.documents.jsonl`: `id`, `title`, `locale`, `text`. Decision 0076 |
 

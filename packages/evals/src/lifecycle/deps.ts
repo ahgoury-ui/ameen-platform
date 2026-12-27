@@ -1,5 +1,5 @@
 /** What the life of a model is wired with, by the composition root. */
-import type { ActorRef, AuditLedgerPort, Clock, CryptoRegistry, IdGenerator, StoragePort, Tenant, TenantScope } from '@ameen/kernel';
+import type { ActorRef, AuditLedgerPort, Clock, CryptoRegistry, IdGenerator, PlatformScope, StoragePort, Tenant, TenantScope } from '@ameen/kernel';
 import type { RolloutSettings } from '@ameen/model-gateway';
 import type { LedgerSigner } from '@ameen/trust';
 import type { PackIdentity, PackOutcome } from '../gate.js';
@@ -9,7 +9,7 @@ export interface ModelLifecycleOptions {
   readonly storage: Pick<StoragePort, 'documents' | 'kv'>;
   /** Where the platform keeps what belongs to no tenant. No tenant has this scope. */
   readonly scope: TenantScope;
-  readonly ledger: Pick<AuditLedgerPort, 'appendPlatform'>;
+  readonly ledger: Pick<AuditLedgerPort, 'appendPlatform'> & { read(scope: PlatformScope, options: { readonly afterSequence: number; readonly limit: number }): Promise<{ readonly records: readonly { readonly sequence: number; readonly body: object }[] }> };
   readonly signer: LedgerSigner;
   readonly crypto: CryptoRegistry;
   readonly clock: Clock;
@@ -23,6 +23,14 @@ export interface ModelLifecycleOptions {
   readonly packs: readonly PackIdentity[];
   /** Of those, the ones that serve a tenant. */
   readonly packsOf: (tenant: Tenant) => readonly PackIdentity[];
+  /** The tenants of the deployment that are served. */
+  readonly tenants: () => Promise<readonly Tenant[]>;
+  /**
+   * What a start without an inventory does. `adopt`: takes the configured routes over as they are.
+   * `empty`: begins with no model in service. `refuse`: nothing, because a store without one may be
+   * an old copy, in which a model that was taken back would serve again.
+   */
+  readonly firstStart: 'adopt' | 'empty' | 'refuse';
   /** Told when a model was taken back, and when something could not be written down. Never throws. */
   readonly onEvent?: (event: { readonly type: 'rolled_back' | 'failed' | 'not_in_service'; readonly route?: string; readonly error?: unknown }) => void;
 }

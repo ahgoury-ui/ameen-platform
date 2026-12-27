@@ -20,7 +20,8 @@ export const ROUTES = {
   ],
   tasks: { classify: ['small'], plan: ['small'], compose: ['small'], judge: ['small'], embed: ['vectors'] },
   defaults: { allowedRoutes: '*', budgets: 'unlimited' },
-  rollout: { shadow: { share: 1, minSamples: 20 }, canary: { share: 0.5, minSamples: 20 } },
+  // One customer of one tenant is all there is in these tests.
+  rollout: { minTenants: 1, shadow: { share: 1, minSamples: 20 }, canary: { share: 0.5, minSamples: 20 } },
 };
 
 interface Asked {

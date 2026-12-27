@@ -27,7 +27,9 @@ export interface ModelReport {
   readonly passed: boolean;
   readonly problems: readonly string[];
   readonly packs?: readonly PackOutcome[];
+  /** Every sample, and those that count when no tenant speaks for the others. */
   readonly samples?: Tallies;
+  readonly evenly?: Tallies;
   readonly settings?: RolloutSettings;
 }
 

@@ -7,95 +7,12 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { createModelLifecycle, type Examine, type ModelEntry, type ModelLifecycle, type ModelLifecycleOptions, type PackIdentity, type PackOutcome } from '@ameen/evals';
-import { createIdentity } from '@ameen/identity';
-import { SecretValue, createIdGenerator, createManualClock, cryptoRegistry, platformScope, tenantScope, withTenant, type JsonObject, type ManualClock, type Tenant, type TenantId, type TurnTrace } from '@ameen/kernel';
-import { createModelGateway, fingerprintOf, loadGatewayConfig, type Fetcher, type GatewayConfig, type ModelGateway } from '@ameen/model-gateway';
+import type { ModelEntry, PackIdentity } from '@ameen/evals';
+import { createManualClock, platformScope, type JsonObject, type ManualClock } from '@ameen/kernel';
+import type { Fetcher } from '@ameen/model-gateway';
 import { MemoryStore, SqliteStore, type StoreAdapter } from '@ameen/store';
-import { createLocalSigner, createTrust, type LedgerSigner, type Trust } from '@ameen/trust';
-import { RESERVED_TENANT, createPlatformLog, reservedScope } from '../src/platform-log.js';
-
-const START = Date.parse('2026-12-27T08:00:00.000Z');
-const SHOP = 'demo-shop';
-const PACK: PackIdentity = { id: 'generic', version: '1.0.0', digest: 'sha-256:one' };
-const step = { by: { kind: 'staff', id: 'operator-one' }, reason: 'a better price' } as const;
-const tenant: Tenant = { id: SHOP as TenantId, displayName: SHOP, mode: 'demo', status: 'active', residency: { restrict: false, home: 'home-1', allowed: [] }, autonomyCeiling: 'L3', defaultLocale: 'en', locales: ['en'], packIds: ['generic'], privacy: { anonymiseModelInput: true }, createdAt: new Date(START).toISOString(), updatedAt: new Date(START).toISOString() };
-
-const configOf = (model = 'next-model', routes: readonly object[] = []): GatewayConfig => loadGatewayConfig({
-  providers: { near: { kind: 'openai-compatible', endpoint: 'https://near.example', region: 'home-1', credentialRef: 'env:KEY' }, far: { kind: 'openai-compatible', endpoint: 'https://far.example', region: 'home-1', credentialRef: 'env:KEY' } },
-  routes: [{ id: 'now', provider: 'near', model: 'now-model', tier: 'a' }, { id: 'next', provider: 'far', model, tier: 'a' }, ...routes],
-  tasks: { classify: ['a'] }, defaults: { allowedRoutes: '*', budgets: 'unlimited' },
-  rollout: { shadow: { share: 1, minSamples: 20 }, canary: { share: 0.4, minSamples: 20 } },
-});
-const only = (config: GatewayConfig, id: string): GatewayConfig => ({ ...config, routes: config.routes.filter((route) => route.id === id) });
-const outcome = (pack: PackIdentity, problems: readonly string[] = []): PackOutcome => ({ pack, passed: problems.length === 0, problems, sets: [] });
-const passes: Examine = async () => [outcome(PACK)];
-const signerOf = (kid = 'ledger-2026'): LedgerSigner => createLocalSigner([cryptoRegistry.generateSigningKeyPair('ed25519', { kid }).privateKey]);
-
-interface Node {
-  readonly life: ModelLifecycle;
-  readonly gateway: ModelGateway;
-  readonly trust: Trust;
-  readonly events: string[];
-  readonly store: StoreAdapter;
-}
-interface Shape {
-  readonly clock: ManualClock;
-  readonly signer: LedgerSigner;
-  readonly config?: GatewayConfig;
-  readonly fetcher?: Fetcher;
-  readonly over?: Partial<ModelLifecycleOptions>;
-}
-const answers: Fetcher = async () => new Response(JSON.stringify({ choices: [{ message: { content: 'yes' }, finish_reason: 'stop' }], usage: { prompt_tokens: 6, completion_tokens: 4 } }));
-
-function nodeOn(store: StoreAdapter, { clock, signer, config = configOf(), fetcher = answers, over = {} }: Shape): Node {
-  const { storage, platform } = store;
-  const trust = createTrust({ storage, signer, clock, platformLog: createPlatformLog(storage), platformTenant: RESERVED_TENANT });
-  const events: string[] = [];
-  const identityOf = (id: string) => ({ route: id, provider: 'p', model: config.routes.find((route) => route.id === id)?.model ?? '', fingerprint: fingerprintOf(config, id, cryptoRegistry) ?? '' });
-  const life = createModelLifecycle({
-    storage, scope: reservedScope(platformScope()), ledger: trust.ledger, signer, crypto: cryptoRegistry, clock, ids: createIdGenerator({ clock }), routes: config.routes.map(({ id }) => identityOf(id)),
-    settings: config.rollout, engine: 'sha-256:engine', packs: [PACK], packsOf: () => [PACK], onEvent: ({ type, route }) => void events.push(route === undefined ? type : `${type} ${route}`), ...over,
-  });
-  const identity = createIdentity({ storage, platform, ledger: trust.ledger, clock, crypto: cryptoRegistry });
-  const gateway = createModelGateway({ config, storage, ledger: trust.ledger, identity, secrets: { resolve: async () => new SecretValue('k') }, fetcher, clock, rollout: life.rollout });
-  return { life, gateway, trust, events, store };
-}
-
-/** Asks as a conversation does, and says which route answered. */
-async function ask({ gateway }: Node, key: string, startedAt: number): Promise<string> {
-  const response = await withTenant(tenant, () => gateway.model.generate(tenantScope(SHOP), { task: 'classify', messages: [{ role: 'user', content: 'Hello' }], maxOutputTokens: 10, session: { key, startedAt } }));
-  return response.route.modelRef;
-}
-const settle = async (nodes: readonly Node[]): Promise<void> => {
-  for (const { gateway, life } of nodes) {
-    await gateway.settled();
-    await life.settled();
-  }
-};
-const offline = (entry: ModelEntry): string => entry.reports.find(({ kind }) => kind === 'offline')?.id ?? '';
-
-/** A world with the present model in service, and the next one configured afterwards. */
-async function withNext(store: StoreAdapter, shape: Shape): Promise<Node> {
-  await nodeOn(store, { ...shape, config: only(shape.config ?? configOf(), 'now') }).life.open();
-  const node = nodeOn(store, shape);
-  await node.life.open();
-  return node;
-}
-async function checked(node: Node): Promise<ModelEntry> {
-  const named = await node.life.register('next', 'now', step);
-  return node.life.check(named.id, passes, step);
-}
-async function inCanary(node: Node, clock: ManualClock): Promise<ModelEntry> {
-  const entry = await checked(node);
-  await node.life.advance(entry.id, 'shadow', offline(entry), step);
-  for (let i = 0; i < 20; i += 1) {
-    assert.equal(await ask(node, `before-${i}`, clock.now()), 'now');
-    await settle([node]);
-  }
-  clock.advance(1000);
-  return node.life.advance(entry.id, 'canary', offline(entry), step);
-}
+import { reservedScope } from '../src/platform-log.js';
+import { PACK, START, answers, ask, checked, configOf, inCanary, nodeOn, offline, only, outcome, passes, settle, signerOf, step, tenant, traceOf, turn, withNext, type Node, type Shape } from './lifecycle-kit.js';
 
 type Open = (t: TestContext, clock: ManualClock) => Promise<readonly [StoreAdapter, StoreAdapter]>;
 const ADAPTERS: Readonly<Record<string, Open>> = {
@@ -144,7 +61,7 @@ for (const [name, open] of Object.entries(ADAPTERS)) {
     assert.deepEqual([report?.valid, report?.report.kind, report?.report.passed, report?.report.samples?.canary.calls], [true, 'canary', false, 20]);
     assert.doesNotMatch(JSON.stringify(report), /demo-shop|s-1|Hello/);
     const { records } = await again.trust.ledger.read(platformScope(), { limit: 1000 });
-    assert.deepEqual(records.map(({ body }) => String(body['type'])).filter((type) => type.startsWith('models.')), ['models.adopted', 'models.registered', 'models.checked', 'models.advanced', 'models.advanced', 'models.rolled_back']);
+    assert.deepEqual(records.map(({ body }) => String(body['type'])).filter((type) => type.startsWith('models.')), ['models.inventory_begun', 'models.adopted', 'models.registered', 'models.checked', 'models.advanced', 'models.advanced', 'models.rolled_back']);
     await assert.rejects(again.life.advance(entry.id, 'promoted', offline(entry), step), { code: 'conflict' });
   });
 }
@@ -159,7 +76,7 @@ test('a canary: a conversation keeps its model, on both nodes, through the promo
   const entry = await inCanary(node, clock);
   const began = clock.now();
   const served = new Map<string, string>();
-  for (let i = 0; i < 80; i += 1) served.set(`s-${i}`, await ask(node, `s-${i}`, began));
+  for (let i = 0; i < 80; i += 1) served.set(`s-${i}`, await turn(node, `s-${i}`, began));
   const share = [...served.values()].filter((route) => route === 'next').length;
   assert.ok(share > 15 && share < 50, `${share} of 80`);
   for (const [key, route] of served) assert.equal(await ask(other, key, began), route);
@@ -178,12 +95,11 @@ test('turns are samples too: requests that go nowhere take a canary back', async
   const clock = createManualClock(START);
   const node = await withNext(new MemoryStore({ clock }), { clock, signer: signerOf() });
   const entry = await inCanary(node, clock);
-  const trace = (outcome: string, modelCalls = 1): TurnTrace => ({ turnId: 't', status: 'answered', strategy: 'routed', strategyLevel: 'L1', routes: [{ decidedBy: 'none', outcome }], modelCalls, grounding: 'template', resumed: 0 }) as unknown as TurnTrace;
   for (let i = 0; i < 200; i += 1) {
     const session = { key: `s-${i}`, startedAt: clock.now() };
     const route = await ask(node, session.key, clock.now());
-    node.life.noteTurn(tenant, { session, trace: trace('none', 0) });
-    node.life.noteTurn(tenant, { session, trace: trace(route === 'next' ? 'none' : 'performed') });
+    node.life.noteTurn(tenant, { session, trace: traceOf('none', 0) });
+    node.life.noteTurn(tenant, { session, trace: traceOf(route === 'next' ? 'none' : 'performed') });
     await settle([node]);
   }
   const after = (await node.life.list()).find(({ id }) => id === entry.id);

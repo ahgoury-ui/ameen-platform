@@ -2,7 +2,7 @@
 import { readFile } from 'node:fs/promises';
 import { createModelLifecycle, type Examine, type ModelLifecycle, type PackIdentity } from '@ameen/evals';
 import type { Identity } from '@ameen/identity';
-import { createIdGenerator, cryptoRegistry, platformScope, type Tenant } from '@ameen/kernel';
+import { createIdGenerator, cryptoRegistry, platformScope, type PlatformConfig, type Tenant } from '@ameen/kernel';
 import { createModelGateway, fingerprintOf, loadGatewayConfig, offlineGatewayConfig, type Fetcher, type GatewayConfig, type ModelGateway, type Secrets } from '@ameen/model-gateway';
 import { createShelf, type LoadedPack } from '@ameen/packs';
 import type { StoreAdapter } from '@ameen/store';
@@ -35,10 +35,23 @@ function packsServed(packs: readonly LoadedPack[]): (tenant: Tenant) => readonly
   return ({ packIds }) => packIds.flatMap((reference) => ((pack) => (pack ? [packIdentity(pack)] : []))(shelf.find(reference)));
 }
 
-function lifecycleOf({ clock, log }: ModulesInput, { store, trust, signer, packs }: ModelParts, routes: GatewayConfig): ModelLifecycle {
+/** Nothing outlives a store in memory, and the offline model is no model: neither can bring one back that was taken out of service. */
+const firstStartOf = ({ model, store }: PlatformConfig): 'adopt' | 'empty' | 'refuse' => (model.firstStart !== 'ask' ? model.firstStart : store.kind === 'memory' || model.provider === 'mock' ? 'adopt' : 'refuse');
+
+async function servedTenants({ platform }: StoreAdapter): Promise<readonly Tenant[]> {
+  const found: Tenant[] = [];
+  for (let cursor: string | undefined; ;) {
+    const page = await platform.tenants.list(platformScope(), { limit: 100, ...(cursor === undefined ? {} : { cursor }) });
+    found.push(...page.items.filter(({ status }) => status === 'active'));
+    if (page.cursor === undefined) return found;
+    cursor = page.cursor;
+  }
+}
+
+function lifecycleOf({ clock, log, config }: ModulesInput, { store, trust, signer, packs }: ModelParts, routes: GatewayConfig): ModelLifecycle {
   return createModelLifecycle({
     storage: store.storage, scope: reservedScope(platformScope()), ledger: trust.ledger, signer, crypto: cryptoRegistry, clock, ids: createIdGenerator({ clock }), routes: routesOf(routes), settings: routes.rollout, engine: engineDigest(),
-    packs: packs.map(packIdentity), packsOf: packsServed(packs),
+    packs: packs.map(packIdentity), packsOf: packsServed(packs), tenants: () => servedTenants(store), firstStart: firstStartOf(config),
     onEvent: ({ type, route, error }) => {
       const about = { ...(route === undefined ? {} : { route }), ...(error === undefined ? {} : errorFields(error)) };
       if (type === 'not_in_service') log('warn', 'models.route.not_in_service', { ...about, hint: 'a route serves once its model was examined and promoted: /platform/models' });

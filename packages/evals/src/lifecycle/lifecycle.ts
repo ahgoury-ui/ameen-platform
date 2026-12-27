@@ -8,11 +8,13 @@ import { ErrorCodes, PlatformError } from '@ameen/kernel';
 import type { Rollout } from '@ameen/model-gateway';
 import type { PackOutcome } from '../gate.js';
 import { REASON_CHARS, type Examine, type ModelLifecycleOptions, type Step } from './deps.js';
+import { Examined } from './examined.js';
+import { begin } from './begin.js';
 import { conflict, createInventory } from './inventory.js';
 import { createSamples, notReady, shadowProblems } from './measure.js';
 import { createReportShelf, type ReportShelf } from './report.js';
 import { createOutside, createTrial, identityOf, offlineOf, record, reportOn, stamp, type LifecycleDeps, type Trial } from './trial.js';
-import type { ModelEntry, ModelIdentity, ModelStage, ReportRef, Tallies } from './types.js';
+import type { Counted, ModelEntry, ModelIdentity, ModelStage, ReportRef, Tallies } from './types.js';
 import { IN_SERVICE } from './view.js';
 
 export type NextStage = 'shadow' | 'canary' | 'promoted';
@@ -21,7 +23,7 @@ export interface ModelLifecycle {
   /** What the gateway asks. */
   readonly rollout: Rollout;
   readonly noteTurn: Trial['noteTurn'];
-  /** Begins the inventory with the models that serve now, when there is none; and takes a canary back that another process left to it. */
+  /** Begins the inventory when there is none, as `firstStart` says; and takes a canary back that another process left to it. */
   open(): Promise<void>;
   list(): Promise<readonly ModelEntry[]>;
   /** The routes of this node, and whether the model behind each is in service. */
@@ -48,9 +50,11 @@ const missing = (): PlatformError => new PlatformError(ErrorCodes.NOT_FOUND, 'mo
 
 class Lifecycle {
   readonly #deps: LifecycleDeps;
+  readonly #examined: Examined;
 
   constructor(deps: LifecycleDeps) {
     this.#deps = deps;
+    this.#examined = new Examined(deps);
   }
 
   async list(): Promise<readonly ModelEntry[]> {
@@ -63,13 +67,8 @@ class Lifecycle {
   }
 
   async open(): Promise<void> {
-    const { inventory, options } = this.#deps;
-    if ((await inventory.read()) === undefined) {
-      const by = { kind: 'system', id: 'server' } as const;
-      const entries = options.routes.map((route): ModelEntry => ({ ...route, id: options.ids.next(), stage: 'adopted', since: stamp(this.#deps), by, reports: [], reason: 'in service when the inventory began' }));
-      if (await inventory.begin(entries)) for (const entry of entries) await record(this.#deps, 'models.adopted', by, entry, { to: 'adopted' });
-    }
-    for (const { route, inService: serves } of await this.routes()) if (!serves) options.onEvent?.({ type: 'not_in_service', route });
+    await begin(this.#deps);
+    for (const { route, inService: serves } of await this.routes()) if (!serves) this.#deps.options.onEvent?.({ type: 'not_in_service', route });
   }
 
   /** The models in service that this node can ask. */
@@ -148,7 +147,7 @@ class Lifecycle {
     return options.packs.filter(({ digest }) => !passed.has(digest)).map(({ id }) => `the pack ${id} is not the one it was examined with`);
   }
 
-  async #wanting(entry: ModelEntry, all: readonly ModelEntry[], to: NextStage, tallies: Tallies): Promise<readonly string[]> {
+  async #wanting(entry: ModelEntry, all: readonly ModelEntry[], to: NextStage, counted: Counted): Promise<readonly string[]> {
     // Where nothing is in service there is nobody to compare with and nobody to take a share from.
     const alone = to === 'promoted' && entry.stage === 'checked' && entry.replaces === undefined;
     if (!alone && (entry.stage !== BEFORE[to] || entry.replaces === undefined)) return [`a model that is ${entry.stage} is not next to be ${to}`];
@@ -158,7 +157,8 @@ class Lifecycle {
     if (all.some(({ id, stage }) => id !== entry.id && (stage === 'shadow' || stage === 'canary'))) wanting.push('another model is on its way');
     if (alone || to === 'shadow') return wanting;
     if (!entry.settings) return ['it has no settings'];
-    return [...wanting, ...(to === 'canary' ? shadowProblems(tallies, entry.settings) : notReady(tallies, entry.settings.canary))];
+    const among = await this.#examined.among(entry);
+    return [...wanting, ...(to === 'canary' ? shadowProblems(counted, entry.settings, among) : notReady(counted, entry.settings.canary, among))];
   }
 
   async wanting(id: string, to: NextStage): Promise<readonly string[]> {
@@ -171,11 +171,11 @@ class Lifecycle {
     const { entry, all } = await this.#find(id);
     this.#sameModel(entry);
     if (offlineOf(entry)?.id !== report) throw conflict('its offline report is not the one the decision was made on');
-    const tallies = await samples.read(id);
-    const wanting = await this.#wanting(entry, all, to, tallies);
+    const counted = await samples.read(id);
+    const wanting = await this.#wanting(entry, all, to, counted);
     if (wanting.length > 0) throw conflict(wanting.join('; '));
     const sampled = entry.stage === 'shadow' || entry.stage === 'canary' ? entry.stage : undefined;
-    const ref = sampled && (await shelf.put({ ...reportOn(this.#deps, entry, all), kind: sampled, passed: true, problems: [], samples: tallies, ...(entry.settings ? { settings: entry.settings } : {}) }));
+    const ref = sampled && (await shelf.put({ ...reportOn(this.#deps, entry, all), kind: sampled, passed: true, problems: [], samples: counted.all, evenly: counted.even, ...(entry.settings ? { settings: entry.settings } : {}) }));
     await record(this.#deps, 'models.advanced', step.by, entry, { from: entry.stage, to, report: ref?.id ?? report, reason: reasonOf(step) });
     const at = options.clock.now();
     const began = to === 'shadow' ? { shadowAt: at, settings: options.settings } : to === 'canary' ? { canaryAt: at } : { promotedAt: at };
@@ -217,7 +217,7 @@ export function createModelLifecycle(options: ModelLifecycleOptions): ModelLifec
     },
     list: () => outside(() => steps.list()),
     routes: () => outside(() => steps.routes()),
-    tallies: (id) => outside(() => deps.samples.read(id)),
+    tallies: (id) => outside(() => deps.samples.read(id)).then(({ all }) => all),
     report: (id) => outside(() => deps.shelf.get(id)),
     register: (route, replaces, step) => outside(() => steps.register(route, replaces, step)),
     check: (id, examine, step) => outside(() => steps.check(id, examine, step)),

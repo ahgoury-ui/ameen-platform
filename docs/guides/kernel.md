@@ -110,6 +110,7 @@ const config = loadConfig(configFromEnv(process.env));   // in server only
 | `STORE_URL_REF` | `store.urlRef` (required for `postgres`) | none |
 | `STORE_POOL_SIZE` | `store.poolSize` | `10` |
 | `MODEL_PROVIDER`, `MODEL_ENDPOINT`, `MODEL_CREDENTIAL_REF`, `MODEL_REGION` | `model.*` | `mock` |
+| `MODEL_FIRST_START` | `model.firstStart` (`ask`, `adopt` or `empty`: what a start without an inventory of models does, see the model gateway guide) | `ask` |
 | `MODEL_ROUTES` | `model.routesPath` (file with the model routes; required unless the provider is `mock`) | none |
 | `SECRET_SCHEMES` | `secrets.schemes` (comma-separated) | `env,file` |
 | `SECRETS_DIR` | `secrets.directory` (where `file:` references are read from) | none |

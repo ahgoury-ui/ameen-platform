@@ -50,6 +50,9 @@ export function agree(request: Pick<ModelRequest, 'output'>, a: FinishedAnswer, 
   return tools(a) === tools(b) && (a.content.trim() === '') === (b.content.trim() === '');
 }
 
+/** An answer that says and decides nothing. A model that refuses at its provider gives such. */
+const isEmpty = ({ content, toolCalls, structured, finishReason }: FinishedAnswer): boolean => finishReason === 'filtered' || (content.trim() === '' && toolCalls.length === 0 && structured === undefined);
+
 export class Beside {
   readonly #deps: BesideDeps;
   readonly #running = new Set<Promise<void>>();
@@ -68,7 +71,7 @@ export class Beside {
       const answered = call.served?.route.modelRef === sample.route;
       // An answer that was kept from before is no work of the model now.
       const counts = failure ? !NOT_THE_MODEL.has(failure.reason) : answered && call.served?.route.cached === false;
-      if (counts) rollout.note({ rollout: sample.rollout, arm: sample.arm, failed: failure !== undefined, latencyMs: Math.max(0, clock.now() - call.startedAt) });
+      if (counts) rollout.note({ rollout: sample.rollout, arm: sample.arm, tenant: call.tenant.id, failed: failure !== undefined, latencyMs: Math.max(0, clock.now() - call.startedAt), empty: !failure && call.served !== undefined && isEmpty(call.served.value) });
     }
     this.#shadow(rollout, call);
   }
@@ -84,7 +87,7 @@ export class Beside {
     this.#running.add(run);
   }
 
-  async #ask(rollout: Rollout, { view, request, settings }: FinishedCall, answer: FinishedAnswer): Promise<void> {
+  async #ask(rollout: Rollout, { view, request, settings, tenant }: FinishedCall, answer: FinishedAnswer): Promise<void> {
     const { config, backends, cache, clock, giveWay, wait, newId } = this.#deps;
     const { shadow } = view;
     const route = config.routes.find(({ id }) => id === shadow?.route);
@@ -104,10 +107,10 @@ export class Beside {
         bound: (one) => work.bound(one), attempt: (one, meter) => work.attempt(one, meter),
       });
       const found = await last(run.serve());
-      rollout.note({ rollout: shadow.rollout, arm: 'shadow', failed: false, latencyMs: Math.max(0, clock.now() - startedAt), agreed: agree(request, answer, found.value) });
+      rollout.note({ rollout: shadow.rollout, arm: 'shadow', tenant: tenant.id, failed: false, latencyMs: Math.max(0, clock.now() - startedAt), empty: isEmpty(found.value), agreed: agree(request, answer, found.value) });
     } catch (error) {
       if (NOT_THE_MODEL.has(reasonOf(error)) || (isPlatformError(error) && error.code === ErrorCodes.BUDGET_EXHAUSTED)) return;
-      rollout.note({ rollout: shadow.rollout, arm: 'shadow', failed: true, latencyMs: Math.max(0, clock.now() - startedAt), agreed: false });
+      rollout.note({ rollout: shadow.rollout, arm: 'shadow', tenant: tenant.id, failed: true, latencyMs: Math.max(0, clock.now() - startedAt), agreed: false });
     } finally {
       deadline.end();
     }

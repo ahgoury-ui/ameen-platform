@@ -40,7 +40,7 @@ test('a sample is told with what became of the route it is about, also when anot
   const view: RolloutView = { serving: () => ['next', 'now'], sample: { rollout: 'r1', arm: 'canary', route: 'next' } };
   const good = watched(view);
   assert.equal((await world({ config, rollout: good.rollout }).ask()).route.modelRef, 'next');
-  assert.deepEqual(good.notes, [{ rollout: 'r1', arm: 'canary', failed: false, latencyMs: 0 }]);
+  assert.deepEqual(good.notes, [{ rollout: 'r1', arm: 'canary', tenant: SHOP, failed: false, latencyMs: 0, empty: false }]);
   const bad = watched(view);
   const answer = (sent: { url: string }) => (isNext(sent) ? json({}, 503) : json(chat('from now')));
   assert.equal((await world({ config, rollout: bad.rollout, answer }).ask()).content, 'from now');
@@ -68,12 +68,39 @@ test('a shadow call: the customer has the answer before it is asked, and pays no
   assert.equal(watch.notes.length, 0);
   release();
   await w.gateway.settled();
-  assert.deepEqual(watch.notes, [{ rollout: 'r1', arm: 'shadow', failed: false, latencyMs: 0, agreed: true }]);
+  assert.deepEqual(watch.notes, [{ rollout: 'r1', arm: 'shadow', tenant: SHOP, failed: false, latencyMs: 0, empty: false, agreed: true }]);
   // The tenant's ledger of use and budget hold one call; the other stands in the platform's.
   assert.deepEqual(w.usage().map(({ route }) => route), ['now']);
   assert.deepEqual(w.usage(PLATFORM).map(({ route, trace }) => [route, trace]), [['next', { shadow: 'r1' }]]);
   assert.equal((await w.as((scope) => w.gateway.spent(scope))).day.tokens, 15);
   assert.doesNotMatch(JSON.stringify([...w.storage.streams]), /something else|Hi there|Hello/);
+});
+
+test('an answer that says and decides nothing is told as such, and a form filled in is not', async () => {
+  const view: RolloutView = { serving: () => ['next', 'now'], sample: { rollout: 'r1', arm: 'canary', route: 'next' } };
+  const said = async (body: object, over: Partial<ModelRequest> = {}): Promise<boolean | undefined> => {
+    const watch = watched(view);
+    await world({ config, rollout: watch.rollout, answer: () => json(body) }).ask(over);
+    return watch.notes[0]?.empty;
+  };
+  const body = (content: string, finish = 'stop') => ({ choices: [{ message: { content }, finish_reason: finish }], usage: { prompt_tokens: 1, completion_tokens: 1 } });
+  assert.equal(await said(body('  ')), true);
+  assert.equal(await said(body('a word', 'content_filter')), true, 'held back by its provider');
+  assert.equal(await said(body('a word')), false);
+  assert.equal(await said(body('{"a":1}'), { output: { name: 'form', schema: { type: 'object', properties: { a: { type: 'integer' } }, required: ['a'], additionalProperties: false } } }), false);
+});
+
+test('a shadow call that fails leaves nothing of what was asked or answered anywhere, also when the provider says it back', async () => {
+  const watch = watched(inShadow);
+  const SECRET = 'my landlord is Omar Sample';
+  const echo = (sent: { url: string; init: { body?: unknown } }) => (isNext(sent) ? json({ error: { message: `refused: ${String(sent.init.body)}` } }, 400) : json(chat('Hi there')));
+  const w = world({ config, rollout: watch.rollout, answer: echo as never });
+  await w.ask({ messages: [{ role: 'user', content: SECRET }] });
+  await w.gateway.settled();
+  assert.deepEqual(watch.notes.map(({ arm, failed }) => [arm, failed]), [['shadow', true]]);
+  const left = JSON.stringify([watch.notes, w.ledger.entries, [...w.storage.streams], w.usage(PLATFORM)]);
+  assert.match(left, /shadow/);
+  assert.doesNotMatch(left, /landlord|Omar|refused:|Hi there/);
 });
 
 test('a shadow call has an end to what it may use, and then nothing more is sent', async () => {
@@ -131,7 +158,9 @@ test('a configuration for examining one model has no other to answer in its plac
 
 test('settings of a rollout are checked, and nothing is concluded from a handful of samples', () => {
   const load = (rollout: unknown) => loadGatewayConfig({ providers: { mock: { kind: 'mock' } }, routes: [{ id: 'mock', provider: 'mock', model: 'mock', tier: 'small' }], tasks: { classify: ['small'] }, defaults: { allowedRoutes: '*', budgets: 'unlimited' }, rollout }).rollout;
-  assert.deepEqual(load(undefined).canary, { share: 0.05, minSamples: 100, slowMs: 8000, margins: { failed: 0.05, slow: 0.1, unplaced: 0.1, ungrounded: 0.05 } });
+  assert.deepEqual(load(undefined).canary, { share: 0.05, minSamples: 100, slowMs: 8000, margins: { failed: 0.05, slow: 0.1, empty: 0.05, unplaced: 0.1, ungrounded: 0.05 } });
+  assert.deepEqual([load(undefined).minTenants, load(undefined).shadow.minAgreed], [3, 0.7]);
+  assert.throws(() => load({ minTenants: 0 }), /rollout\.minTenants/);
   assert.throws(() => load({ canary: { minSamples: 3 } }), /rollout\.canary\.minSamples/);
   assert.throws(() => load({ canary: { share: 0.8 } }), /rollout\.canary\.share/);
   assert.throws(() => load({ canary: { margins: { other: 1 } } }), /rollout\.canary\.margins\.other/);

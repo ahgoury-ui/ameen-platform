@@ -23,9 +23,13 @@ export interface RolloutView {
 export interface CallNote {
   readonly rollout: string;
   readonly arm: SampleArm;
+  /** Whose call it was, so that one tenant does not speak for all. */
+  readonly tenant: string;
   /** The route gave no answer that can be used. */
   readonly failed: boolean;
   readonly latencyMs: number;
+  /** It answered, and said and decided nothing: no text, no tool, no form filled in, or held back by its provider. */
+  readonly empty?: boolean;
   /** Of a shadow: whether it decided the same. */
   readonly agreed?: boolean;
 }
@@ -39,7 +43,9 @@ export interface Rollout {
 
 /** How a new model is brought in. Set by the operator; a rollout under way keeps what held when its stage began. */
 export interface RolloutSettings {
-  readonly shadow: { readonly share: number; readonly minSamples: number; /** What all shadow calls of the deployment may use in a day. */ readonly daily: PeriodBudget };
+  /** A step nearer to the customers is taken on the samples of so many tenants at least, or of all where there are fewer. */
+  readonly minTenants: number;
+  readonly shadow: { readonly share: number; readonly minSamples: number; /** The least share of calls it must decide as the model in service does. */ readonly minAgreed: number; /** What all shadow calls of the deployment may use in a day. */ readonly daily: PeriodBudget };
   readonly canary: {
     readonly share: number;
     /** Nothing is concluded from fewer. */
@@ -51,24 +57,26 @@ export interface RolloutSettings {
 }
 
 /**
- * `failed`: no answer that can be used. `slow`: later than `slowMs`. `unplaced`: a turn whose
+ * `failed`: no answer that can be used. `slow`: later than `slowMs`. `empty`: an answer that
+ * says and decides nothing. `unplaced`: a turn whose
  * requests went nowhere although the model was asked. `ungrounded`: a wording that failed the check against the results.
  */
-export const CANARY_MEASURES = Object.freeze(['failed', 'slow', 'unplaced', 'ungrounded'] as const);
+export const CANARY_MEASURES = Object.freeze(['failed', 'slow', 'empty', 'unplaced', 'ungrounded'] as const);
 export type CanaryMeasure = (typeof CANARY_MEASURES)[number];
 
 export function readRollout(reader: Reader): RolloutSettings {
-  reader.only('shadow', 'canary');
-  const shadow = reader.belowOrEmpty('shadow').only('share', 'minSamples', 'dailyTokens', 'dailyCost');
+  reader.only('shadow', 'canary', 'minTenants');
+  const shadow = reader.belowOrEmpty('shadow').only('share', 'minSamples', 'minAgreed', 'dailyTokens', 'dailyCost');
   const canary = reader.belowOrEmpty('canary').only('share', 'minSamples', 'margins', 'slowMs');
   const margins = canary.belowOrEmpty('margins').only(...CANARY_MEASURES);
   const cost = shadow.optionalText('dailyCost', /^\d{1,12}(\.\d{1,6})?$/, 'an amount as decimal text');
   return {
-    shadow: { share: shadow.number('share', 0.001, 1, 0.1), minSamples: shadow.integer('minSamples', 20, 1_000_000, 100), daily: { tokens: shadow.integer('dailyTokens', 1, 1_000_000_000, 1_000_000), ...(cost === undefined ? {} : { cost }) } },
+    minTenants: reader.integer('minTenants', 1, 100, 3),
+    shadow: { share: shadow.number('share', 0.001, 1, 0.1), minSamples: shadow.integer('minSamples', 20, 1_000_000, 100), minAgreed: shadow.number('minAgreed', 0, 1, 0.7), daily: { tokens: shadow.integer('dailyTokens', 1, 1_000_000_000, 1_000_000), ...(cost === undefined ? {} : { cost }) } },
     canary: {
       // As many again are compared with, so that at most half can be served by the new model.
       share: canary.number('share', 0.001, 0.5, 0.05), minSamples: canary.integer('minSamples', 20, 1_000_000, 100), slowMs: canary.integer('slowMs', 1, 600_000, 8000),
-      margins: { failed: margins.number('failed', 0, 0.5, 0.05), slow: margins.number('slow', 0, 0.5, 0.1), unplaced: margins.number('unplaced', 0, 0.5, 0.1), ungrounded: margins.number('ungrounded', 0, 0.5, 0.05) },
+      margins: { failed: margins.number('failed', 0, 0.5, 0.05), slow: margins.number('slow', 0, 0.5, 0.1), empty: margins.number('empty', 0, 0.5, 0.05), unplaced: margins.number('unplaced', 0, 0.5, 0.1), ungrounded: margins.number('ungrounded', 0, 0.5, 0.05) },
     },
   };
 }

@@ -45,6 +45,8 @@ export interface PlatformConfig {
     readonly region?: RegionTag;
     /** File with the model routes of this deployment. Required for any provider other than `mock`. */
     readonly routesPath?: string;
+    /** What a start does whose store has no inventory of models: take the configured routes over, or begin with none in service. `ask`: such a start is refused where it matters, until somebody says which. */
+    readonly firstStart: 'ask' | 'adopt' | 'empty';
   };
   readonly secrets: {
     /** Reference schemes this deployment accepts. Each needs a `SecretsPort` adapter. */
@@ -137,6 +139,7 @@ export const CONFIG_SPEC: FieldSpec = {
         credentialRef: { type: 'secretRef' },
         region: slug('a region tag of lowercase letters, digits and hyphens'),
         routesPath: { type: 'string', pattern: PATH, expected: 'a file path' },
+        firstStart: { type: 'enum', values: ['ask', 'adopt', 'empty'], default: 'ask' },
       },
     },
     secrets: {
@@ -211,6 +214,7 @@ export const ENVIRONMENT_MAP: readonly (readonly [name: string, path: string, ki
   ['MODEL_CREDENTIAL_REF', 'model.credentialRef', 'text'],
   ['MODEL_REGION', 'model.region', 'text'],
   ['MODEL_ROUTES', 'model.routesPath', 'text'],
+  ['MODEL_FIRST_START', 'model.firstStart', 'text'],
   ['SECRET_SCHEMES', 'secrets.schemes', 'list'],
   ['SECRETS_DIR', 'secrets.directory', 'text'],
   ['SIGNING_KEY_REF', 'trust.signingKeyRef', 'text'],

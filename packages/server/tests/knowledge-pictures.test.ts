@@ -48,6 +48,26 @@ test('what was read keeps a gap where it is not certain, tells a figure only bes
   assert.deepEqual([found?.citation.pictureCertainty, found?.more], [97, true]);
 });
 
+test('a passage says that there is more where its page or the pages beside it go on, also where what follows was not read', async () => {
+  const moreOf = async (over: Parameters<typeof kit>[0], name: string): Promise<(readonly [string, boolean])[]> => {
+    const k = kit(over);
+    await add(k, name);
+    await k.run(SHOP);
+    return ((await k.knowledge.library.parts.shelf.read(SHOP, 'fees', (await recordOf(k)).waiting?.id ?? ''))?.passages ?? []).map(({ text, more }) => [text.slice(0, 24), more === true]);
+  };
+  const long = (words: string): string => `${words} ${'and so on '.repeat(40)}`.trim();
+  assert.deepEqual(await moreOf({ pictures: fakePictures({ 1: ['Card replacement is free'] }) }, 'a.png'), [['Card replacement is free', false]]);
+  assert.deepEqual(await moreOf({ pictures: fakePictures({ 1: [long('Card replacement is free'), long('Except premium cards')] }) }, 'a.png'), [['Card replacement is free', true], ['Except premium cards and', true]]);
+  // The rest is a gap and nothing else, so it makes no passage: the one before it says so.
+  assert.deepEqual(await moreOf({ pictures: fakePictures({ 1: [`Card replacement is free ${'x '.repeat(212)}x`, '? ?'] }) }, 'a.png'), [['Card replacement is free', true]]);
+  // Pages go on in each other, whether they are text, a picture, or a picture nobody could read.
+  const pdf = (text: Record<number, string>, scans: number[], pages: Parameters<typeof fakePictures>[0]) => moreOf({ pictures: fakePictures(pages), reader: fakePdf(text, scans) }, 'a.pdf');
+  assert.deepEqual(await pdf({ 1: 'Contents', 2: 'Replacement is free' }, [3], { 3: ['Except premium cards'] }), [['Contents', false], ['Replacement is free', true], ['Except premium cards', true]]);
+  assert.deepEqual(await pdf({ 5: 'Except premium cards', 7: 'Contacts' }, [4], { 4: ['Replacement is free'] }), [['Replacement is free', true], ['Except premium cards', true], ['Contacts', false]]);
+  assert.deepEqual(await pdf({}, [1, 2], { 1: ['Replacement is free'], 2: 'picture_unclear' }), [['Replacement is free', true]]);
+  assert.deepEqual(await pdf({ 1: 'Replacement is free' }, [2], { 2: 'picture_unclear' }), [['Replacement is free', true]]);
+});
+
 test('a figure counts as compared only by its number and as it was read, and one that is wrong becomes a gap in another version', async () => {
   const k = kit({ pictures: fakePictures({ 1: ['Gold card [300] SAR', 'Classic card [100] SAR', 'Platinum card [500] SAR'] }) });
   await add(k);

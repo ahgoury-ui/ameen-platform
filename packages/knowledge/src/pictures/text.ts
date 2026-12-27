@@ -98,8 +98,21 @@ export function textOf(pages: readonly PageScan[], struck: ReadonlySet<string>, 
       else found.push({ text, certainty });
       last = text;
     }
-    // Nothing but gaps says nothing.
-    return found.filter(({ text }) => /[\p{L}]/u.test(text)).map(({ text, certainty }): Passage => ({ heading: '', text, ...(text.includes(GAP) ? { more: true } : {}), ...(placed ? { place: { kind: 'page', number: page } } : {}), certainty }));
+    // Nothing but gaps says nothing, and the passages beside it say that there is more.
+    return found.filter(({ text }) => /[\p{L}]/u.test(text)).map(({ text, certainty }): Passage => ({ heading: '', text, ...(found.length > 1 || text.includes(GAP) ? { more: true } : {}), ...(placed ? { place: { kind: 'page', number: page } } : {}), certainty }));
   });
   return { passages, marks: { pages: pages.map(({ page, width, height }) => ({ page, width, height })), figures, gaps } };
+}
+
+/**
+ * Marks what goes on in a page that is a picture, or comes from one: pages go on in each other, and
+ * a rule on one of them may have its exception on the next. `scans`: those pages, read or not.
+ */
+export function goingOn(passages: readonly Passage[], scans: readonly number[]): readonly Passage[] {
+  const first = (passage: Passage | undefined): number => passage?.place?.number ?? Infinity;
+  const last = (passage: Passage | undefined): number => (passage ? passage.place?.to ?? passage.place?.number ?? 0 : -Infinity);
+  const isAlone = passages.length === 1 && scans.length === 1 && passages[0]?.certainty !== undefined;
+  if (isAlone) return passages;
+  // The nearest passage before such a page, those of it, and the nearest one after it.
+  return passages.map((passage, index) => (scans.some((page) => (page >= last(passage) && page <= first(passages[index + 1])) || (page <= first(passage) && page >= last(passages[index - 1]))) ? { ...passage, more: true } : passage));
 }

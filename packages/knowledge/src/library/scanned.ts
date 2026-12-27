@@ -8,7 +8,7 @@ import type { Passage } from '../chunk.js';
 import { refusal } from '../common.js';
 import { checkScan, type PictureReader } from '../pictures/port.js';
 import { pngOf } from '../pictures/shown.js';
-import { textOf, type Marks, type PageScan } from '../pictures/text.js';
+import { goingOn, textOf, type Marks, type PageScan } from '../pictures/text.js';
 import type { Format } from '../reading/kinds.js';
 import { refusedReading, type DocumentRead, type LeftOut } from '../reading/port.js';
 import { isReadReason, type ReadReason } from '../reading/refused.js';
@@ -96,7 +96,7 @@ export class ScannedFiles {
     const sound = kept.filter((one): one is PageScan => !('refused' in one));
     const { passages: seen, marks } = textOf(sound, new Set(struck), format === 'pdf');
     const pageOf = ({ place }: Passage): number => place?.number ?? 0;
-    const passages = [...written, ...seen].sort((a, b) => pageOf(a) - pageOf(b));
+    const passages = goingOn([...written, ...seen].sort((a, b) => pageOf(a) - pageOf(b)), pages);
     if (passages.length === 0) throw refusedReading(kept.find((one) => 'refused' in one)?.refused ?? 'picture_unclear');
     if (passages.length > limits.maxSourcePassages) throw refusedReading('too_many_passages');
     if (passages.reduce((sum, { text: said }) => sum + said.length, 0) > limits.maxSourceCharacters) throw refusedReading('too_large');

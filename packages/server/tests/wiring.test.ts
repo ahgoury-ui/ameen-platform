@@ -91,6 +91,14 @@ test('the operator\'s settings: room for knowledge, and what nearness is worth f
   for (const wrong of [{ addresses: 'yes' }, { outbound: {} }, { outbound: ['https://wiki.internal'] }, { limit: {} }, { limits: { maxSource: 1 } }, { limits: { maxSources: 0 } }, { limits: { maxSources: '5' } }, { nearness: { m: { none: 0.7, full: 0.3 } } }, { nearness: { m: { none: 0.1 } } }, { nearness: { m: { none: 0.1, full: 2 } } }, { nearness: [] }, { reading: { atOnce: 0 } }, { reading: { timeoutMs: 1e9 } }, { reading: { memoryMb: 'much' } }, { reading: { more: 1 } }]) assert.throws(() => read(wrong), /knowledge/, JSON.stringify(wrong));
 });
 
+test('the operator\'s settings: pictures are read only where a language is named, with its files', () => {
+  const read = (pictures: unknown) => parseOperatorSettings(JSON.stringify({ knowledge: { pictures } }), []).knowledge.pictures;
+  assert.equal(parseOperatorSettings('{}', []).knowledge.pictures, undefined);
+  assert.deepEqual(read({ languages: ['ar', 'en'], models: '/srv/models', limits: { timeoutMs: 120_000 } }), { languages: ['ar', 'en'], models: '/srv/models', limits: { timeoutMs: 120_000 } });
+  assert.deepEqual(read({}), { languages: [], models: '', limits: {} });
+  for (const wrong of [{ languages: ['en'] }, { languages: ['fr'], models: '/m' }, { languages: ['en', 'en'], models: '/m' }, { languages: 'en', models: '/m' }, { models: 5 }, { more: 1 }, { limits: { atOnce: 2 } }, { limits: { memoryMb: 1 } }]) assert.throws(() => read(wrong), /knowledge\.pictures/, JSON.stringify(wrong));
+});
+
 test('work on documents has a lane of its own: a turn is taken up while every place for documents is busy, and one tenant\'s trouble stays its own', async () => {
   const clock = createManualClock(START);
   const store = new MemoryStore({ clock });

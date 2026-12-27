@@ -82,8 +82,9 @@ export { checkRead, readerBusy, readerUnavailable, refusedReading, type Document
 export { READER_ENTRY, READER_FILES } from './reading/entry.js';
 export { createTextReader } from './reading/here.js';
 export type { AnswerPayload, AnswerRecord, AnswerState, AnswerValue } from './library/answers.js';
-export { payloadOf, type KnowledgeJob, type SourceExport, type UsePayload } from './library/library.js';
+export { assertCompared, payloadOf, type KnowledgeJob, type SourceExport, type UsePayload } from './library/library.js';
 export type { Look } from './library/scanned.js';
+export type { FigureSeen, GapSeen, Marks } from './pictures/text.js';
 export { checkTerms } from './library/terms.js';
 export { KNOWLEDGE_QUEUE, isExpired, type SourceRecord, type Scanned, type Terms, type Version } from './library/types.js';
 export { dueAt, type KnowledgeFetcher } from './library/work.js';

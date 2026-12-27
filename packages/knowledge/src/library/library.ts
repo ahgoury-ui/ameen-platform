@@ -253,9 +253,11 @@ export class Library {
     this.#assertSame((await this.parts.shelf.need(scope, payload.source)).record, payload);
   }
 
+  /** Also said where the change itself is made: between a look and the change the same file may have been given again. */
   #assertSame({ state, active, waiting }: SourceRecord, payload: UsePayload): void {
     const changed = state === 'withdrawn' || waiting?.id !== payload.version || (active?.id ?? null) !== payload.replaces || !same(waiting.terms, checkTerms(payload.terms));
     if (changed) throw refusal('changed', 'the source is no longer what was put forward', ErrorCodes.CONFLICT);
+    assertCompared(waiting);
     if (isExpired(payload.terms.expiresAt, this.parts.clock.now())) throw refusal('expired', 'the source has run out');
   }
 
@@ -321,11 +323,17 @@ export class Library {
   }
 }
 
+/** No figure read from a picture is used before a person compared it with the picture (decision 0085). */
+export function assertCompared(version: { readonly scanned?: Pick<ScannedExport, 'open'> } | null): void {
+  if (version?.scanned && version.scanned.open !== 0) throw refusal('figures_open', `figures read from a picture that nobody compared with it yet: ${version.scanned.open}`, ErrorCodes.CONFLICT);
+}
+
 const isCount = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
 function checkScanned(value: unknown): ScannedExport {
   const { pages, notRead, figures, open } = onlyKeys(value, 'what a source says of its pictures', ['pages', 'notRead', 'figures', 'open']);
   const isPages = (list: unknown): list is number[] => Array.isArray(list) && list.length <= 5000 && list.every((page) => isCount(page) && page > 0);
   if (!isPages(pages) || pages.length === 0 || !isPages(notRead) || !isCount(figures) || !isCount(open) || open > figures) throw wrong('what a source of the bundle says of its pictures is not usable');
+  assertCompared({ scanned: { open } });
   return { pages, notRead, figures, open };
 }
 

@@ -58,6 +58,8 @@ test('a figure counts as compared only by its number and as it was read, and one
   for (const bad of [[{ id: '1-0-2', text: '3OO' }], [{ id: '9-0-2', text: '300' }], [{ id: '1-0-2', text: '300' }, { id: '1-0-2', text: '300' }], []]) await assert.rejects(look(bad) as Promise<unknown>, reasonIs('field'));
   await assert.rejects(look([{ id: '1-0-2', text: '300' }], [{ id: '1-0-2', text: '300' }]) as Promise<unknown>, reasonIs('field'));
   await assert.rejects(look([{ id: '1-0-2', text: '300' }], [], 'another') as Promise<unknown>, reasonIs('changed'));
+  // The library holds to it by itself, whoever asks.
+  await assert.rejects(k.knowledge.library.use(SHOP, await k.knowledge.library.proposal(SHOP, 'fees'), CHECKER), reasonIs('figures_open'));
   assert.equal((await compared(k, ['300'])).waiting?.scanned?.open, 2);
   const after = await compared(k, [], ['100']);
   assert.notEqual(after.waiting?.id, version);
@@ -181,6 +183,7 @@ test('a bundle carries what was read and says that it was, without the pictures,
   assert.throws(() => k.knowledge.library.checkExport(hidden), reasonIs('field'));
   assert.throws(() => k.knowledge.library.checkExport({ ...exported, passages: exported.passages.map(({ certainty: _certainty, ...rest }) => rest) }), reasonIs('field'));
   for (const wrong of [{ pages: [], notRead: [], figures: 0, open: 0 }, { pages: [1], notRead: [], figures: 1, open: 2 }, { pages: [0], notRead: [], figures: 1, open: 0 }]) assert.throws(() => k.knowledge.library.checkExport({ ...exported, scanned: wrong }), reasonIs('field'));
+  assert.throws(() => k.knowledge.library.checkExport({ ...exported, scanned: { pages: [1], notRead: [], figures: 2, open: 1 } }), reasonIs('figures_open'));
   // Over the very version it came from the pictures stay.
   await k.knowledge.library.restore(SHOP, exported, CHECKER);
   assert.notEqual((await recordOf(k)).active?.scanned?.file, null);

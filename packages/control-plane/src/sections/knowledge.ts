@@ -5,6 +5,7 @@ import { isExpired, type SourceRecord, type Version } from '@ameen/knowledge';
 import { actorOf, type ControlPlaneDeps } from '../deps.js';
 import { NONE, invalid } from '../input.js';
 import { ANSWER_KIND, SOURCE_KIND, assertNoTool, sourcePayload } from '../knowledge/kinds.js';
+import { pictureHandlers, versionOf } from '../knowledge/pictures.js';
 import { routes, type Call, type Route } from '../route.js';
 
 const REASON = { reason: 'reason' } as const;
@@ -26,7 +27,7 @@ function viewOf(record: SourceRecord, now: number): object {
   return {
     id, state: stateOf(record, now), inUse: record.state !== 'withdrawn' && active !== null, changedAt, title: terms?.title ?? id, locale: terms?.locale ?? null, labels: terms?.labels ?? [], expiresAt: terms?.expiresAt ?? null, address: origin?.kind === 'url' ? origin.url : null, refreshHours: origin?.kind === 'url' ? origin.refreshHours : null,
     checkedAt: active?.checkedAt ?? null, lastTry: attempt?.outcome ?? null, lastTryAt: attempt?.at ?? null, problem: attempt?.reason ?? (active && embedded?.version !== active.id ? (embedding?.reason ?? null) : null),
-    byMeaning: active !== null && embedded?.version === active.id, active: shown(active), waiting: shown(waiting), waits: waiting !== null,
+    byMeaning: active !== null && embedded?.version === active.id, active: shown(active), waiting: shown(waiting), waits: waiting !== null, pagesToRead: wanted?.file?.pages.length ?? 0, figuresOpen: waiting?.scanned?.open ?? 0,
   };
 }
 
@@ -47,6 +48,7 @@ const idOf = ({ params }: Call): string => params['id'] as string;
 function handlersOf(deps: ControlPlaneDeps) {
   const { knowledge, policy, clock } = deps;
   const { library, answers } = knowledge;
+  const pictures = pictureHandlers(deps);
   const submit = async ({ scope, input, by }: Call, kind: string, payload: JsonObject): Promise<object> => ({ change: await policy.approvals.submit(scope, { kind, payload, reason: input.text('reason'), maker: by }) });
   const one = async (scope: TenantScope, id: string): Promise<object> => ({ source: viewOf((await library.parts.shelf.need(scope, id)).record, clock.now()) });
 
@@ -62,11 +64,11 @@ function handlersOf(deps: ControlPlaneDeps) {
   }
 
   async function text({ scope, params, input }: Call): Promise<object> {
-    const { active, waiting } = (await library.parts.shelf.need(scope, params['id'] as string)).record;
-    const version = input.optionalText('version') === 'active' ? active : (waiting ?? active);
+    const { record } = await library.parts.shelf.need(scope, params['id'] as string);
+    const version = versionOf(record, input.optionalText('version'));
     const passages = version ? ((await library.parts.shelf.read(scope, params['id'] as string, version.id))?.passages ?? []) : [];
     // All of it, for whoever approves it: a source is limited in size.
-    return { items: passages.map(({ heading, text: said, place = null }, index) => ({ number: index + 1, heading, text: said, place })), version: version?.id ?? null, inUse: version !== null && version?.id === active?.id, hiddenParts: version?.hiddenParts ?? 0, unreadStyles: version?.unreadStyles ?? 0, pictures: version?.pictures ?? 0 };
+    return { items: passages.map(({ heading, text: said, place = null, certainty = null }, index) => ({ number: index + 1, heading, text: said, place, certainty })), version: version?.id ?? null, inUse: version !== null && version?.id === record.active?.id, hiddenParts: version?.hiddenParts ?? 0, unreadStyles: version?.unreadStyles ?? 0, pictures: version?.pictures ?? 0, scanned: version?.scanned ? await pictures.scannedOf(scope, record.id, version) : null };
   }
 
   async function search({ scope, input }: Call): Promise<object> {
@@ -76,7 +78,7 @@ function handlersOf(deps: ControlPlaneDeps) {
       // An approved answer goes before everything else.
       ...(approved ? { instead: null, action: null } : await insteadOf(deps, scope, question.text)),
       approved: approved ? { answer: approved.id, text: approved.text } : null,
-      items: passages.map(({ text: said, heading = '', score, citation }, index) => ({ number: index + 1, score: Math.round(score * 100) / 100, enough: score >= ENOUGH, title: citation.title ?? '', source: citation.sourceId, heading, text: said, place: citation.place ?? null, address: citation.uri ?? null, checkedAt: citation.retrievedAt ?? null })),
+      items: passages.map(({ text: said, heading = '', score, citation }, index) => ({ number: index + 1, score: Math.round(score * 100) / 100, enough: score >= ENOUGH, title: citation.title ?? '', source: citation.sourceId, heading, text: said, place: citation.place ?? null, certainty: citation.pictureCertainty ?? null, address: citation.uri ?? null, checkedAt: citation.retrievedAt ?? null })),
     };
   }
 
@@ -92,12 +94,12 @@ function handlersOf(deps: ControlPlaneDeps) {
     return submit(call, ANSWER_KIND, JSON.parse(JSON.stringify(payload)) as JsonObject);
   }
 
-  return { submit, one, add, text, search, listAnswers, proposeAnswer };
+  return { submit, one, add, text, search, listAnswers, proposeAnswer, pictures };
 }
 
 export function knowledgeRoutes(deps: ControlPlaneDeps): readonly Route[] {
   const { knowledge: { library, answers, limits }, clock } = deps;
-  const { submit, one, add, text, search, listAnswers, proposeAnswer } = handlersOf(deps);
+  const { submit, one, add, text, search, listAnswers, proposeAnswer, pictures } = handlersOf(deps);
   return routes('tenant', 'knowledge', [
     {
       method: 'GET', path: '/knowledge/sources', permission: ['config.read'], writes: false, input: NONE, summary: 'The sources of this tenant with their state, their age and what went wrong last.',
@@ -109,11 +111,14 @@ export function knowledgeRoutes(deps: ControlPlaneDeps): readonly Route[] {
       },
     },
     {
-      method: 'POST', path: '/knowledge/sources', permission: ['knowledge.manage'], writes: true, large: true, summary: 'Adds a file or an address, or the next version of one. A file that is text comes as `content`, a PDF, Word, Excel or PowerPoint file as `data`. Its text is used in no answer before a second person approved it.', run: add,
+      method: 'POST', path: '/knowledge/sources', permission: ['knowledge.manage'], writes: true, large: true, summary: 'Adds a file or an address, or the next version of one. A file that is text comes as `content`, a PDF, Word, Excel or PowerPoint file as `data`, and so does a PNG or JPEG picture where the operator has pictures read. Its text is used in no answer before a second person approved it.', run: add,
       input: { source: 'text', title: 'text', locale: 'text?', labels: 'texts?', expiresAt: 'text?', name: 'text?', content: 'document?', data: 'bytes?', url: 'text?', refreshHours: 'integer?', replace: 'flag?' },
     },
     { method: 'GET', path: '/knowledge/sources/:id', permission: ['config.read'], writes: false, input: NONE, summary: 'One source.', run: async (call) => one(call.scope, idOf(call)) },
     { method: 'GET', path: '/knowledge/sources/:id/text', permission: ['config.read'], writes: false, input: { version: 'text?' }, summary: 'The text that was read, as answers would quote it: of the version that waits, or of the one in use.', run: text },
+    { method: 'GET', path: '/knowledge/sources/:id/page', permission: ['config.read'], writes: false, input: { version: 'text?', page: 'integer' }, summary: 'A page that was read as a picture, as a PNG in Base64: small and in few shades, to compare the text with.', run: pictures.page },
+    { method: 'GET', path: '/knowledge/sources/:id/original', permission: ['knowledge.manage', 'config.approve'], writes: false, input: { version: 'text?' }, summary: 'The file pictures were read from, as it was given, in Base64.', run: pictures.original },
+    { method: 'POST', path: '/knowledge/sources/:id/figures', permission: ['knowledge.manage'], writes: true, input: { version: 'text', right: 'json?', wrong: 'json?' }, summary: 'Says which figures stand in the picture as they were read, and which do not: each by its number with its text. A wrong one is taken out of the text. While one is open, nobody can ask for the text to be used.', run: async (call) => (await pictures.compare(call), one(call.scope, idOf(call))) },
     { method: 'POST', path: '/knowledge/sources/:id/changes', permission: ['knowledge.manage'], writes: true, input: REASON, summary: 'Asks for the text that waits to be used in answers.', run: async (call) => submit(call, SOURCE_KIND, await sourcePayload(deps, call.scope, idOf(call))) },
     { method: 'POST', path: '/knowledge/sources/:id/refresh', permission: ['knowledge.manage'], writes: true, input: NONE, summary: 'Has the address of a source read again.', run: async (call) => (await library.askAgain(call.scope, idOf(call), actorOf(call.by)), one(call.scope, idOf(call))) },
     { method: 'POST', path: '/knowledge/sources/:id/withdraw', permission: ['knowledge.manage'], writes: true, input: REASON, summary: 'Takes a source out of every answer, at once, with the approved answers that rest on it. One person may.', run: async (call) => (await library.withdraw(call.scope, idOf(call), { by: actorOf(call.by), reason: call.input.text('reason') }), one(call.scope, idOf(call))) },

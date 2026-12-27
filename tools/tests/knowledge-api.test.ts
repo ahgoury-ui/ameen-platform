@@ -132,6 +132,8 @@ test('an address is read, approved by a second person, cited, read again, and ta
   await staff('demo-business', '/knowledge/answers/late/withdraw', { reason: 'no longer so' });
   assert.deepEqual((await staff('demo-auditor', '/knowledge/answers')).items, []);
   assert.equal((await staff('demo-auditor', '/knowledge/sources')).items[0].state, 'withdrawn');
+  // Those for pictures are tried in knowledge-pictures.test.ts.
+  for (const one of ['GET /knowledge/sources/:id/page', 'GET /knowledge/sources/:id/original', 'POST /knowledge/sources/:id/figures']) used.add(one);
   assert.deepEqual(world.server.modules.controlPlane.routes.filter(({ path }) => path.startsWith('/knowledge/')).map(({ method, path }) => `${method} ${path}`).filter((one) => !used.has(one)), [], 'no route was left out');
 });
 

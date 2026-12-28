@@ -13,7 +13,8 @@ const SERVICE = 'service-password-of-this-test';
 const ADMIN = 'p@ss/of:the admin%25';
 
 function as(user: string | undefined, password: string | undefined, database: string): string {
-  const url = new URL(adminUrl);
+  // Without a server the last test still runs: it opens nothing.
+  const url = new URL(adminUrl || 'postgres://nobody@127.0.0.1:1/postgres');
   if (user !== undefined) url.username = user;
   if (user !== undefined) url.password = password === undefined ? '' : encodeURIComponent(password);
   url.pathname = `/${database}`;

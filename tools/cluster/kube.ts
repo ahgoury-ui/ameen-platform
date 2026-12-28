@@ -57,9 +57,27 @@ export const nameOf = (pod: Plain | undefined): string => {
 /** Runs a small program in a container and returns what it says. `under`: a command before it. */
 export const inside = (pod: string, container: string, program: string, under: readonly string[] = [NODE]): string => inSpace('exec', pod, '--container', container, '--', ...under, '-e', program);
 
-/** What an operator would look at when something is wrong. No secret is among it. */
+/** Why a container of the release will not come up by itself any more, or nothing. */
+export async function stuck(): Promise<string | undefined> {
+  const { items } = JSON.parse(await kubectlLater('get', 'pods', '--output', 'json')) as { items: Plain[] };
+  for (const { metadata, status } of items) {
+    for (const { name, restartCount, state } of [...(status.initContainerStatuses ?? []), ...(status.containerStatuses ?? [])] as Plain[]) {
+      const reason = String(state?.waiting?.reason ?? '');
+      if ((reason === 'CrashLoopBackOff' && restartCount >= 2) || /^(ImagePullBackOff|ErrImageNeverPull|InvalidImageName|CreateContainerConfigError)$/.test(reason)) return `${metadata.name}, container ${name}: ${reason}`;
+    }
+  }
+  return undefined;
+}
+
+/** What an operator would look at when something is wrong: the words of our own programs first. No secret is among it. */
 export function lookAround(): string {
-  const looks = [['get', 'pods,jobs,events', '--all-namespaces', '--output', 'wide'], ['--namespace', SPACE, 'describe', 'pods'], ...['server', 'reader', 'migrate', 'backup'].map((name) => ['--namespace', SPACE, 'logs', '--selector', `app.kubernetes.io/instance=${RELEASE}`, '--container', name, '--tail', '40', '--ignore-errors']), ['--namespace', DATA, 'logs', '--selector', 'app=postgres', '--tail', '40']];
+  const names = tryKubectl(['--namespace', SPACE, 'get', 'pods', '--output', 'name']).stdout.split('\n').filter((name) => name !== '');
+  const logs = (name: string, ...more: string[]): string[] => ['--namespace', SPACE, 'logs', name, '--all-containers', '--prefix', '--ignore-errors', '--tail', '40', ...more];
+  const looks = [
+    ...names.flatMap((name) => [logs(name), logs(name, '--previous')]),
+    ['--namespace', SPACE, 'get', 'pods,jobs', '--output', 'wide'], ['--namespace', SPACE, 'get', 'events', '--sort-by', '.lastTimestamp'], ['--namespace', SPACE, 'describe', 'pods'],
+    ['--namespace', DATA, 'get', 'pods', '--output', 'wide'], ['--namespace', DATA, 'logs', '--selector', 'app=postgres', '--tail', '40'],
+  ];
   return looks.map((args) => {
     const { stdout, stderr } = tryKubectl(args);
     return `== kubectl ${args.join(' ')}\n${stdout.slice(-12_000)}${stderr.slice(-2000)}`;

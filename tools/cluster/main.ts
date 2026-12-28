@@ -22,7 +22,7 @@ import { DATA, RELEASE, SPACE, apply, helm, inSpace, kubectl, kubectlLater, look
 import { TENANT, checkCancelled, startTraffic, type Traffic } from './load.js';
 import { API_PORT, DATABASE_PORT, database, own, valuesOf } from './objects.js';
 import { goLive, operatorOf } from './operator.js';
-import { checkNetwork, checkReader, checkRules } from './walls.js';
+import { checkNetwork, checkReader, checkRules, checkWayOut } from './walls.js';
 import { makeSecrets, openWorld } from './world.js';
 
 const { values: { image = '', keys = '', here = '', nodes = '' } } = parseArgs({ options: { image: { type: 'string' }, keys: { type: 'string' }, here: { type: 'string' }, nodes: { type: 'string' } } });
@@ -104,12 +104,13 @@ const CHECKS: [name: string, run: () => Promise<void> | void][] = [
     inSpace('wait', '--for=condition=Complete', 'job/backup-now', '--timeout=180s');
     assert.match(inSpace('logs', 'job/backup-now'), /holds everything/);
   }],
-  ['one kind of pod becomes two: the edge serves, and the worker works', async () => {
-    change({ server: { split: true }, worker: { replicas: 1 } });
+  ['one kind of pod becomes two: the edge serves, and the worker works; the way to the internet, which the chart has when nothing is said, is taken by Kubernetes and leads to no private address', async () => {
+    change({ server: { split: true }, worker: { replicas: 1 }, network: { ...values['network'], internet: true } });
     await as('upgrade');
     const role = (component: string): string => pods(component).flatMap(({ spec }) => spec.containers[0].env).find(({ name }: { name: string }) => name === 'ROLE').value;
     assert.deepEqual([role('server'), role('worker')], ['edge', 'worker']);
     assert.equal((await send(places.api, `demo-shop.localhost:${API_PORT}`, '/v1/disclosure', { body: {} })).status, 200);
+    console.log(`      the internet from the server: ${checkWayOut()}`);
   }],
   ['it goes when it is told to, and leaves nothing but the record of its last migration', async () => {
     await helm('uninstall', RELEASE, '--namespace', SPACE, '--wait', '--timeout', '4m');

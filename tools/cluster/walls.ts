@@ -56,3 +56,12 @@ export function checkNetwork(image: string, here: string, port: number): void {
   for (const shut of ['pod', 'service']) assert.notEqual(reached[shut], 'OPEN', `${shut}: ${JSON.stringify(reached)}`);
   assert.ok(!inSpace('get', 'pods', '--output', 'name').includes('stranger'));
 }
+
+/** With the way to the internet open: the policy is there, and what is private stays shut. Returns what the internet says; this runner may have none. */
+export function checkWayOut(): string {
+  const { items } = JSON.parse(inSpace('get', 'networkpolicies', '--output', 'json')) as { items: Plain[] };
+  assert.ok(items.some(({ spec }) => spec.egress?.some(({ to }: Plain) => to?.some(({ ipBlock }: Plain) => ipBlock?.cidr === '::/0'))), 'the policy is applied');
+  const found = JSON.parse(inside(nameOf(pods('server')[0]), 'server', reachOut([['cluster', addressOf('default', 'kubernetes'), 443], ['metadata', '169.254.169.254', 80], ['internet', '1.1.1.1', 443]]))) as Record<string, string>;
+  for (const shut of ['cluster', 'metadata']) assert.notEqual(found[shut], 'OPEN', `${shut}: ${JSON.stringify(found)}`);
+  return String(found['internet']);
+}

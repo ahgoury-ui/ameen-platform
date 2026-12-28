@@ -27,10 +27,17 @@ export function migrationsSince(before, revision, at = root) {
   }
   const known = new Set(before === undefined ? [] : run('git', ['ls-tree', '-r', '--name-only', before, '--', `${MIGRATIONS}/postgres`], { cwd: at }).split('\n').map((path) => path.split('/').at(-1)));
   return readdirSync(join(at, MIGRATIONS, 'postgres')).filter((name) => name.endsWith('.sql') && !known.has(name)).sort().map((name) => {
-    const phase = /^-- phase: (expand|contract)\r?\n/.exec(readFileSync(join(at, MIGRATIONS, 'postgres', name), 'utf8'))?.[1] ?? wrong(`${name} does not say its phase`);
-    return { version: name.replace('.sql', ''), phase };
+    const text = readFileSync(join(at, MIGRATIONS, 'postgres', name), 'utf8').replaceAll('\r\n', '\n');
+    const phase = /^-- phase: (expand|contract)\n/.exec(text)?.[1] ?? wrong(`${name} does not say its phase`);
+    return { version: name.replace('.sql', ''), phase, disturbs: phase === 'contract' || acceptsMore(text) };
   });
 }
+
+/**
+ * Whether a statement that was let through by `-- accept:` does more than add something. The store decides the same
+ * before it applies one beside a release that serves (migration-check.ts); a test compares the two. @param {string} text
+ */
+export const acceptsMore = (text) => [...text.matchAll(/^\s*-- accept: \S.{9,}\n(?:\s*(?:--.*)?\n)*([^;]*)/gm)].some(([, statement = '']) => !/^\s*(?:GRANT|CREATE\s+(?:FUNCTION|PROCEDURE|POLICY|EXTENSION))\b(?![^]*\sAS\s+RESTRICTIVE\b)/i.test(statement));
 
 /** @param {{ version: string, image: string, chart: string, revision: string, at?: string }} release */
 export function notesOf({ version, image, chart, revision, at = root }) {
@@ -38,16 +45,16 @@ export function notesOf({ version, image, chart, revision, at = root }) {
   const range = before === undefined ? revision : `${before}..${revision}`;
   const merged = run('git', ['log', '--first-parent', '--format=%h %s', range], { cwd: at }).split('\n').filter((line) => line !== '');
   const migrations = migrationsSince(before, revision, at);
-  const contracts = migrations.some(({ phase }) => phase === 'contract');
+  const contracts = migrations.some(({ disturbs }) => disturbs);
   return [
     `# ${version}`, '',
     `Commit ${revision}. ${before === undefined ? 'The first release.' : `The release before is ${before}.`}`, '',
     '```', image, chart, '```', '',
     'How to check both before an installation: `docs/guides/deploy.md`, "Checking a release".', '',
     '## Changes of the schema', '',
-    ...(migrations.length === 0 ? ['None.'] : migrations.map(({ version: name, phase }) => `- \`${name}\` (${phase})`)), '',
+    ...(migrations.length === 0 ? ['None.'] : migrations.map(({ version: name, phase, disturbs }) => `- \`${name}\` (${phase}${before !== undefined && disturbs && phase === 'expand' ? ', with a statement that does more than add' : ''})`)), '',
     ...(before === undefined ? [] : [contracts
-      ? `**One of them removes something.** Bring ${before} everywhere first, and let no older node run. This release cannot wait beside another one (blue and green); a rolling update brings it.`
+      ? `**One of them removes or changes something.** Bring ${before} everywhere first, and let no older node run. This release cannot wait beside another one (blue and green); a rolling update brings it.`
       : `The release before runs with them, so the way back to ${before} is open, and this release can wait beside it (blue and green).`, '']),
     '## Since then', '',
     ...merged.slice(0, 200).map((line) => `- ${plain(line)}`),

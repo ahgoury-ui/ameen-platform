@@ -11,7 +11,7 @@ on:
         type: string
         required: true
       how:
-        description: "cluster: helm upgrade from here. gitops: a pull request that names the new image"
+        description: "cluster: helm upgrade from here. gitops: a pull request with the chart of the release"
         type: choice
         options: [cluster, gitops]
         required: true
@@ -69,11 +69,12 @@ jobs:
         with:
           persist-credentials: false
       - run: |
-          sh tools/release/tools.sh "$RUNNER_TEMP/bin" cosign
+          sh tools/release/tools.sh "$RUNNER_TEMP/bin" cosign helm
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       - run: node tools/release/deploy.mjs gitops
         env:
           VERSION: ${{ inputs.version }}
           GITOPS_REPOSITORY: ${{ vars.GITOPS_REPOSITORY }}
-          GITOPS_FILE: ${{ vars.GITOPS_FILE }}
+          GITOPS_PATH: ${{ vars.GITOPS_PATH }}
+          GITOPS_BASE: ${{ vars.GITOPS_BASE }}
           GH_TOKEN: ${{ secrets.GITOPS_TOKEN }}

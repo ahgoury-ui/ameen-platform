@@ -5,8 +5,9 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { writeChart } from '../release/chart.mjs';
-import { migrationsSince, notesOf, plain, releaseBefore } from '../release/notes.mjs';
+import { loadMigrations, parseMigration } from '../../packages/store/src/sql/migrations.js';
+import { holdKeys, writeChart } from '../release/chart.mjs';
+import { acceptsMore, migrationsSince, notesOf, plain, releaseBefore } from '../release/notes.mjs';
 import { provenance } from '../release/sign.mjs';
 
 const POSTGRES = 'packages/store/migrations/postgres';
@@ -31,6 +32,7 @@ function repository(t: TestContext) {
   git('init', '--quiet', '--initial-branch', 'main');
   return { root, git, commit };
 }
+const EXPAND = '-- phase: expand\n';
 const said = (revision: string, at: string): string => notesOf({ version: '9.9.9', image: 'x/y@sha256:1', chart: 'x/y/ameen@sha256:2', revision, at });
 
 test('the notes name each change of the schema since the release before with its phase, and what was merged', (t) => {
@@ -48,9 +50,30 @@ test('the notes name each change of the schema since the release before with its
   assert.match(notes, /the way back to v1\.0\.0 is open/);
   assert.doesNotMatch(notes, /@somebody|(?<!\\)<img|(?<!\\)\]\(/, 'nobody is called and nothing is drawn by the words of a commit');
   const third = commit('contract', { [`${POSTGRES}/0003_less.sql`]: '-- phase: contract\nDROP TABLE a;\n' });
-  assert.match(said(third, root), /- `0003_less` \(contract\)[^]*\*\*One of them removes something\.\*\* Bring v1\.0\.0 everywhere first/);
+  assert.match(said(third, root), /- `0003_less` \(contract\)[^]*\*\*One of them removes or changes something\.\*\* Bring v1\.0\.0 everywhere first/);
   git('tag', 'v1.1.0');
   assert.match(said(commit('nothing about the schema'), root), /## Changes of the schema\n\nNone\./);
+});
+
+test('the notes and the store agree on which accepted statements do more than add something', () => {
+  const disturbs = (statement: string): boolean => parseMigration('0002_x.sql', `${EXPAND}-- accept: a reason that is long enough\n${statement};\n`, 'postgres').disturbs;
+  for (const statement of ['DROP TABLE kv', 'ALTER TABLE kv ALTER COLUMN value SET NOT NULL', 'ALTER TABLE kv ADD CONSTRAINT c CHECK (version > 0)', 'ALTER TABLE kv RENAME TO kw', 'DELETE FROM kv', 'REVOKE SELECT ON kv FROM ameen_app', 'DROP POLICY p ON kv', 'CREATE POLICY p ON kv AS RESTRICTIVE USING (false)', 'CREATE OR REPLACE FUNCTION f() RETURNS text LANGUAGE sql AS $$ SELECT 1 $$', "DO $$ BEGIN DELETE FROM kv; END $$", 'CREATE UNIQUE INDEX i ON kv (key)']) {
+    assert.ok(disturbs(statement), statement);
+    assert.ok(acceptsMore(`${EXPAND}-- accept: a reason that is long enough\n${statement};\n`), `the notes of a release: ${statement}`);
+  }
+  for (const statement of ['GRANT SELECT, UPDATE, DELETE ON kv TO ameen_app', 'CREATE POLICY p ON kv FOR UPDATE USING (true)', "CREATE FUNCTION f() RETURNS text LANGUAGE sql AS $$ DELETE FROM kv $$"]) {
+    assert.ok(!disturbs(statement), statement);
+    assert.ok(!acceptsMore(`${EXPAND}-- accept: a reason that is long enough\n${statement};\n`), `the notes of a release: ${statement}`);
+  }
+  assert.ok(!parseMigration('0002_x.sql', `${EXPAND}CREATE TABLE a (x integer);\n`, 'postgres').disturbs);
+  for (const one of loadMigrations('postgres')) assert.equal(one.phase === 'contract' || acceptsMore(one.sql), one.disturbs, one.version);
+});
+
+test('an accepted statement that removes something is named, though its file says expand', (t) => {
+  const { root, git, commit } = repository(t);
+  commit('begin', { [`${POSTGRES}/0001_initial.sql`]: `${EXPAND}CREATE TABLE a (x int);\n` });
+  git('tag', 'v1.0.0');
+  assert.match(said(commit('drop', { [`${POSTGRES}/0002_less.sql`]: `${EXPAND}-- accept: nobody uses it any more\nDROP TABLE a;\n` }), root), /- `0002_less` \(expand, with a statement that does more than add\)[^]*\*\*One of them removes or changes something/);
 });
 
 test('a migration of the release before that was changed or removed stops the release, and so does one without a phase', (t) => {
@@ -73,6 +96,11 @@ test('the chart of a release has its version and names the image by its digest, 
   const read = (name: string): string => readFileSync(join(folder, 'ameen', name), 'utf8').replaceAll('\r\n', '\n');
   assert.match(read('Chart.yaml'), /^version: 1\.2\.3-rc\.1$[^]*^appVersion: "1\.2\.3-rc\.1"$/m);
   assert.ok(read('values.yaml').includes(`image:\n  name: ghcr.io/a/b\n  digest: ${digest}\n`));
+  assert.ok(read('Chart.yaml').endsWith(`\nannotations:\n  ameen/image-digest: ${digest}\n`), 'by which the chart refuses values that name another');
+  // For whoever follows a directory: the keys are in the chart, as the text that Helm would read from their file.
+  holdKeys(join(folder, 'ameen'), '{ "keys": [{ "id": "a\\"b" }] }\n');
+  const line = /^packKeys: (.*)$/m.exec(read('values.yaml'))?.[1] ?? '';
+  assert.deepEqual(JSON.parse(JSON.parse(line)), { keys: [{ id: 'a"b' }] });
   assert.throws(() => writeChart(join(folder, 'other'), { version: '1.2.3', image: 'ghcr.io/a/b', digest: 'latest' }), /no digest/);
 });
 

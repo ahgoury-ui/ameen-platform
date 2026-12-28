@@ -1,38 +1,16 @@
 /**
- * Proposes a release to a GitOps repository: one commit on a branch of its own that names the new image in a
- * file of values, and a request to merge it. It never writes to the branch the clusters follow.
- * Usage: node tools/release/gitops.mjs --repository <address or owner/name> --file <path in it> --image <name@sha256:…> --version <1.2.3> [--base main]
+ * Proposes a release to a GitOps repository: one commit on a branch of its own that puts the chart of the release
+ * in the place of the one before, and a request to merge it. The chart names its image by the digest and holds the
+ * public keys of its packs, so the three cannot come apart. It never writes to the branch the clusters follow.
+ * Usage: node tools/release/gitops.mjs --repository <address or owner/name> --path <directory in it> --release <directory of the release> --version <1.2.3> [--base main]
  *   GH_TOKEN  may push a branch and open a pull request there. Elsewhere than at GitHub the branch is pushed and named
  */
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { isAbsolute, join, relative } from 'node:path';
+import { join, relative } from 'node:path';
 import { parseArgs } from 'node:util';
+import { holdKeys } from './chart.mjs';
 import { DIGEST, run, whenStarted, wrong } from './common.mjs';
-
-/**
- * The values with another image. Only the lines `name` and `digest` right below the first level's `image:` are
- * touched, so comments and order stay as somebody wrote them.
- * @param {string} text @param {string} image @returns {string}
- */
-export function nameImage(text, image) {
-  const [name = '', digest = ''] = image.split('@');
-  if (!DIGEST.test(digest) || !/^[a-z0-9][a-z0-9./:_-]*$/.test(name)) wrong(`not an image with its digest: ${image}`);
-  const lines = text.split('\n');
-  const starts = lines.flatMap((line, at) => (/^image:\s*(?:#.*)?\r?$/.test(line) ? [at] : []));
-  if (starts.length !== 1) wrong(`the file has ${starts.length} blocks "image:" at its first level, and not one`);
-  const start = Number(starts[0]);
-  const after = lines.findIndex((line, at) => at > start && /^[^\s#]/.test(line));
-  const end = after < 0 ? lines.length : after;
-  for (const [key, value] of [['name', name], ['digest', digest]]) {
-    const found = lines.flatMap((line, at) => (at > start && at < end && new RegExp(`^\\s+${key}:\\s`).test(line) ? [at] : []));
-    if (found.length !== 1) wrong(`the block "image:" has ${found.length} lines "${key}:", and not one`);
-    const at = Number(found[0]);
-    lines[at] = (lines[at] ?? '').replace(/^(\s+\w+:\s+)(?:"[^"]*"|'[^']*'|[^\s#]+)/, (_, before) => `${before}${value}`);
-  }
-  if (lines.slice(start, end).some((line) => /^\s+acceptTag:\s+(?!""|'')[^\s#]/.test(line))) wrong('the file names the image by a tag as well (acceptTag): take that out first');
-  return lines.join('\n');
-}
 
 /** Asks GitHub for the pull request. @param {{ repository: string, base: string, branch: string, title: string, body: string }} request */
 function atGitHub({ repository, base, branch, title, body }) {
@@ -41,38 +19,42 @@ function atGitHub({ repository, base, branch, title, body }) {
 }
 
 /**
- * @param {{ repository: string, file: string, image: string, version: string, base?: string, open?: typeof atGitHub }} options `open`: asks for the merge
+ * @param {{ repository: string, path: string, release: string, version: string, base?: string, open?: typeof atGitHub }} options `release`: the directory of the guide with IMAGE, pack-keys.json and the chart. `open`: asks for the merge
  * @returns {string} what became of it
  */
-export function propose({ repository, file, image, version, base = 'main', open = atGitHub }) {
+export function propose({ repository, path, release, version, base = 'main', open = atGitHub }) {
   if (!/^\d+\.\d+\.\d+(?:-[0-9a-z.]+)?$/.test(version)) wrong(`no version: ${version}`);
   if (!/^[\w][\w./-]*$/.test(base)) wrong(`no branch: ${base}`);
+  if (!/^\w[\w.-]*(?:\/\w[\w.-]*)*$/.test(path)) wrong(`no directory: ${path}`);
+  const [image, chart] = [readFileSync(join(release, 'IMAGE'), 'utf8').trim(), join(release, 'deploy/helm/ameen')];
+  if (!DIGEST.test(image.split('@')[1] ?? '') || !readFileSync(join(chart, 'Chart.yaml'), 'utf8').replaceAll('\r\n', '\n').includes(`\n  ameen/image-digest: ${image.split('@')[1]}\n`)) wrong(`the chart in ${release} is not for ${image}`);
   const own = /^[\w.-]+\/[\w.-]+$/.test(repository) && !existsSync(repository);
   const [address, branch, folder] = [own ? `https://github.com/${repository}.git` : repository, `ameen-${version}`, mkdtempSync(join(tmpdir(), 'ameen-gitops-'))];
   // The token is read by gh from the environment, and stands on no command line.
   const git = (/** @type {string[]} */ ...args) => run('git', [...(own ? ['-c', 'credential.helper=', '-c', 'credential.helper=!gh auth git-credential'] : []), '-c', 'core.autocrlf=false', '-c', 'core.hooksPath=/dev/null', '-c', 'user.name=ameen release', '-c', 'user.email=release@ameen.invalid', ...args], { env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
   try {
     git('clone', '--quiet', '--depth', '1', '--branch', base, '--', address, folder);
-    const path = join(folder, file);
-    // A link in the repository could lead anywhere on this machine.
-    const inside = existsSync(path) ? relative(realpathSync(folder), realpathSync(path)) : '..';
-    if (inside.startsWith('..') || isAbsolute(inside) || /^\.git(?:[\\/]|$)/.test(inside)) wrong(`the repository has no file ${file}`);
-    const before = readFileSync(path, 'utf8');
-    const after = nameImage(before, image);
-    if (after === before) return `${base} names ${image} already: nothing to propose`;
-    writeFileSync(path, after);
+    const place = join(folder, path);
+    // A link in the repository could lead anywhere on this machine; and only a chart of ours is replaced.
+    const isOurs = existsSync(join(place, 'Chart.yaml')) && relative(realpathSync(folder), realpathSync(place)).replaceAll('\\', '/') === path && /^name: ameen\r?$/m.test(readFileSync(join(place, 'Chart.yaml'), 'utf8'));
+    if (!isOurs) wrong(`the repository has no chart of ours in ${path}: put the first one there yourself`);
+    rmSync(place, { recursive: true });
+    cpSync(chart, place, { recursive: true });
+    holdKeys(place, readFileSync(join(release, 'pack-keys.json'), 'utf8'));
+    git('-C', folder, 'add', '--all', '--force', '--', path);
+    if (git('-C', folder, 'diff', '--cached', '--name-only').trim() === '') return `${base} has this chart already: nothing to propose`;
     git('-C', folder, 'checkout', '--quiet', '-b', branch);
-    git('-C', folder, 'commit', '--quiet', '--message', `ameen ${version}\n\n${image}`, '--', file);
+    git('-C', folder, 'commit', '--quiet', '--message', `ameen ${version}\n\n${image}`);
     // Not over a branch that is there: somebody may have worked on it.
     git('-C', folder, 'push', '--quiet', 'origin', `refs/heads/${branch}:refs/heads/${branch}`);
-    return open({ repository, base, branch, title: `ameen ${version}`, body: `The image of release ${version}, checked against its signature:\n\n    ${image}\n\nLook at the changes of the schema in the notes of the release before you merge.` });
+    return open({ repository, base, branch, title: `ameen ${version}`, body: `The chart of release ${version} with its image and the public keys of its packs, checked against the signatures:\n\n    ${image}\n\nLook at the changes of the schema in the notes of the release before you merge, and at packKeys: another key needs a reason.` });
   } finally {
     rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
   }
 }
 
 await whenStarted(import.meta, () => {
-  const { values: { repository, file, image, version, base } } = parseArgs({ options: { repository: { type: 'string' }, file: { type: 'string' }, image: { type: 'string' }, version: { type: 'string' }, base: { type: 'string' } } });
-  if (!repository || !file || !image || !version) wrong('--repository, --file, --image and --version are needed');
-  console.log(propose({ repository, file, image, version, ...(base ? { base } : {}) }));
+  const { values: { repository, path, release, version, base } } = parseArgs({ options: { repository: { type: 'string' }, path: { type: 'string' }, release: { type: 'string' }, version: { type: 'string' }, base: { type: 'string' } } });
+  if (!repository || !path || !release || !version) wrong('--repository, --path, --release and --version are needed');
+  console.log(propose({ repository, path, release, version, ...(base ? { base } : {}) }));
 });

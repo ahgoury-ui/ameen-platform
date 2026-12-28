@@ -3,7 +3,7 @@
  * any other job begins.
  * Usage: node tools/release/plan.mjs
  *   from GitHub: GITHUB_EVENT_NAME, GITHUB_REF, GITHUB_SHA, GITHUB_REPOSITORY, GITHUB_RUN_NUMBER, GITHUB_API_URL
- *   GH_TOKEN        to read the settings of the environment
+ *   GH_TOKEN        to read the settings of the environment and the rules for tags
  *   RELEASE_IMAGE   the name of the image, where it is not ghcr.io/<owner>/<repository>
  */
 import { spawnSync } from 'node:child_process';
@@ -52,14 +52,27 @@ export function openDoors(name, environment, policies, from) {
 }
 
 /**
- * @typedef {{ event: string, ref: string, repository: string, run: string, imageSetting: string, onMain: boolean, versions: readonly string[], environment: any, policies: any, packKeys: string | undefined }} Facts
+ * Whether nobody but those the owner names may make or move a tag of a release. @param {readonly any[]} rulesets as GitHub says them, one by one @returns {string[]} what is missing
+ */
+export function openTags(rulesets) {
+  const held = new Set(rulesets.filter(({ target, enforcement, conditions }) => {
+    const { include = [], exclude = [] } = conditions?.ref_name ?? {};
+    return target === 'tag' && enforcement === 'active' && exclude.length === 0 && include.some((/** @type {string} */ one) => ['~ALL', 'refs/tags/*', 'refs/tags/**', 'refs/tags/**/*', 'refs/tags/v*'].includes(one));
+  }).flatMap(({ rules = [] }) => rules.map((/** @type {any} */ { type }) => type)));
+  const open = [['creation', 'making'], ['update', 'moving'], ['deletion', 'deleting']].filter(([type]) => !held.has(type)).map(([, word]) => word);
+  return open.length === 0 ? [] : [`an active rule for tags v* that restricts ${open.join(', ')} them (Settings, Rules): whoever can make such a tag can have anything signed in the name of this repository`];
+}
+
+/**
+ * @typedef {{ event: string, ref: string, repository: string, run: string, imageSetting: string, onMain: boolean, versions: readonly string[], environment: any, policies: any, rulesets: readonly any[], packKeys: string | undefined }} Facts
  * @param {Facts} facts
  * @returns {{ kind: 'release' | 'rehearsal', version: string, image: string, environment: string }}
  */
-export function plan({ event, ref, repository, run: number, imageSetting, onMain, versions, environment, policies, packKeys }) {
+export function plan({ event, ref, repository, run: number, imageSetting, onMain, versions, environment, policies, rulesets, packKeys }) {
   if (event === 'workflow_dispatch') {
     // Signed at a tag, a rehearsal would have the very name of the release.
     if (!ref.startsWith('refs/heads/')) wrong('a rehearsal is started from a branch, and not from a tag');
+    if (!/^refs\/heads\/[\w./-]+$/.test(ref)) wrong('a rehearsal is started from a branch with a plain name: letters, digits, and . _ / -');
     return { kind: 'rehearsal', version: `0.0.0-rehearsal.${number}`, image: 'localhost:5000/published/ameen-platform', environment: '' };
   }
   if (event !== 'push' || !ref.startsWith('refs/tags/')) wrong(`${event} of ${ref} is no release`);
@@ -74,7 +87,9 @@ export function plan({ event, ref, repository, run: number, imageSetting, onMain
   }
   if (!onMain) missing.push('that the commit of the tag is on main');
   if (!IMAGE.test(image) || image.startsWith('localhost')) missing.push(`a name for the image that a registry takes (the variable RELEASE_IMAGE), and not ${JSON.stringify(image)}`);
-  missing.push(...openDoors('release', environment, policies, 'tag'));
+  // The chart goes one part deeper, to <image>/ameen, which Docker Hub has no place for. A name without a registry means that one, too.
+  else if (!/^[^/]*[.:]/.test(image) || /^(?:[\w-]+\.)*docker\.(?:io|com)(?::\d+)?\//.test(image)) missing.push(`a registry, in RELEASE_IMAGE, that takes the chart as ${image}/ameen: Docker Hub has names of two parts only`);
+  missing.push(...openDoors('release', environment, policies, 'tag'), ...openTags(rulesets));
   if (packKeys === undefined) missing.push('the public half of the release key in deploy/release/pack-keys.json (npm run make:pack-key). The private half is the secret PACK_KEY of the environment release');
   else if (!/"id"\s*:\s*"[0-9a-f]{16}"/.test(packKeys) || /pkcs8/.test(packKeys)) missing.push('in deploy/release/pack-keys.json the public half as npm run make:pack-key writes it, and nothing else');
   if (missing.length > 0) wrong(`this release is not made. Missing:\n- ${missing.join('\n- ')}\nHow: docs/guides/deploy.md, "Making a release"`);
@@ -97,7 +112,9 @@ await whenStarted(import.meta, async () => {
   const versions = run('git', ['tag', '--list', 'v*'], { cwd: root }).split('\n').filter((tag) => tag !== '').map((tag) => tag.slice(1));
   const environment = release ? await ask('environments/release') : undefined;
   const policies = environment ? await ask('environments/release/deployment-branch-policies') : undefined;
-  const { kind, version, image, environment: door } = plan({ event, ref: needed('GITHUB_REF'), repository: needed('GITHUB_REPOSITORY'), run: needed('GITHUB_RUN_NUMBER'), imageSetting: process.env['RELEASE_IMAGE'] ?? '', onMain, versions, environment, policies, packKeys: existsSync(keys) ? readFileSync(keys, 'utf8') : undefined });
+  const names = /** @type {any[]} */ (release ? ((await ask('rulesets?targets=tag&per_page=100')) ?? []) : []);
+  const rulesets = (await Promise.all(names.map(({ id }) => ask(`rulesets/${id}`)))).filter((one) => one !== undefined);
+  const { kind, version, image, environment: door } = plan({ event, ref: needed('GITHUB_REF'), repository: needed('GITHUB_REPOSITORY'), run: needed('GITHUB_RUN_NUMBER'), imageSetting: process.env['RELEASE_IMAGE'] ?? '', onMain, versions, environment, policies, rulesets, packKeys: existsSync(keys) ? readFileSync(keys, 'utf8') : undefined });
   // Found out now, and not after half an hour.
   const migrations = migrationsSince(releaseBefore(sha), sha);
   console.log(`changes of the schema: ${migrations.map(({ version: name, phase }) => `${name} (${phase})`).join(', ') || 'none'}`);

@@ -1,11 +1,12 @@
 /** What is a release, and what is missing for one. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { compareVersions, openDoors, plan } from '../release/plan.mjs';
+import { compareVersions, openDoors, openTags, plan } from '../release/plan.mjs';
 
 const guarded = { protection_rules: [{ type: 'required_reviewers', reviewers: [{ type: 'User' }] }, { type: 'branch_policy' }], deployment_branch_policy: { protected_branches: false, custom_branch_policies: true } };
 const tagsOnly = { branch_policies: [{ name: 'v*', type: 'tag' }] };
-const FACTS = { event: 'push', ref: 'refs/tags/v1.2.3', repository: 'Some-Owner/Platform', run: '7', imageSetting: '', onMain: true, versions: ['1.2.2', '1.2.3', '1.2.3-rc.1', 'nonsense'], environment: guarded as object | undefined, policies: tagsOnly as object | undefined, packKeys: '{ "id": "0123456789abcdef", "keys": [] }' as string | undefined };
+const tagRule = { target: 'tag', enforcement: 'active', conditions: { ref_name: { include: ['refs/tags/v*'], exclude: [] } }, rules: [{ type: 'creation' }, { type: 'update' }, { type: 'deletion' }] };
+const FACTS = { event: 'push', ref: 'refs/tags/v1.2.3', repository: 'Some-Owner/Platform', run: '7', imageSetting: '', onMain: true, versions: ['1.2.2', '1.2.3', '1.2.3-rc.1', 'nonsense'], environment: guarded as object | undefined, policies: tagsOnly as object | undefined, rulesets: [tagRule] as object[], packKeys: '{ "id": "0123456789abcdef", "keys": [] }' as string | undefined };
 const refusal = (over: Partial<typeof FACTS>): string => {
   try {
     return JSON.stringify(plan({ ...FACTS, ...over }));
@@ -21,8 +22,8 @@ test('a tag on main with everything in place is a release, by default at the reg
 });
 
 test('everything that is missing is named at once', () => {
-  const said = refusal({ environment: undefined, policies: undefined, packKeys: undefined, onMain: false });
-  for (const what of [/the environment release/, /pack-keys\.json/, /PACK_KEY/, /the commit of the tag is on main/, /Making a release/]) assert.match(said, what);
+  const said = refusal({ environment: undefined, policies: undefined, rulesets: [], packKeys: undefined, onMain: false });
+  for (const what of [/an active rule for tags v\*/, /the environment release/, /pack-keys\.json/, /PACK_KEY/, /the commit of the tag is on main/, /Making a release/]) assert.match(said, what);
 });
 
 const MISSING: readonly (readonly [string, Partial<typeof FACTS>, RegExp])[] = [
@@ -39,6 +40,10 @@ const MISSING: readonly (readonly [string, Partial<typeof FACTS>, RegExp])[] = [
   ['no key of the packs', { packKeys: undefined }, /the public half of the release key/],
   ['a private key where the public one belongs', { packKeys: '{ "id": "0123456789abcdef", "keys": [{ "pkcs8": "x" }] }' }, /and nothing else/],
   ['a registry on the machine of the job', { imageSetting: 'localhost:5000/x' }, /a name for the image/],
+  ['nobody who may not make the tag', { rulesets: [] }, /restricts making, moving, deleting them/],
+  ['Docker Hub, which has no place for the chart', { imageSetting: 'docker.io/org/repo' }, /Docker Hub has names of two parts only/],
+  ['Docker Hub by its other name', { imageSetting: 'index.docker.io/org/repo' }, /Docker Hub/],
+  ['a name without a registry, which is Docker Hub', { imageSetting: 'org/repo' }, /Docker Hub/],
   ['a name that is none', { imageSetting: 'ghcr.io/x y' }, /a name for the image/],
 ];
 for (const [name, over, says] of MISSING) test(`no release: ${name}`, () => assert.match(refusal(over), says));
@@ -60,4 +65,15 @@ test('the environment of a deployment is for main alone', () => {
 test('versions stand in the order of semver', () => {
   const order = ['0.9.9', '1.0.0-alpha', '1.0.0-alpha.1', '1.0.0-alpha.beta', '1.0.0-beta.2', '1.0.0-beta.11', '1.0.0-rc.1', '1.0.0', '1.0.1', '1.2.0', '1.10.0'];
   for (const [at, one] of order.entries()) for (const [other, two] of order.entries()) assert.equal(Math.sign(compareVersions(one, two)), Math.sign(at - other), `${one} and ${two}`);
+});
+
+test('a rule for tags counts when it is active, is for all tags v*, and restricts making and moving them', () => {
+  const { conditions } = tagRule;
+  assert.deepEqual(openTags([tagRule]), []);
+  assert.deepEqual(openTags([{ ...tagRule, rules: [{ type: 'creation' }] }, { ...tagRule, conditions: { ref_name: { include: ['~ALL'], exclude: [] } }, rules: [{ type: 'update' }, { type: 'deletion' }] }]), [], 'two rules together');
+  for (const other of [{ enforcement: 'evaluate' }, { enforcement: 'disabled' }, { target: 'branch' }, { conditions: { ref_name: { include: ['refs/tags/v1*'], exclude: [] } } }, { conditions: { ref_name: { ...conditions.ref_name, exclude: ['refs/tags/v9*'] } } }, { conditions: undefined }, { rules: undefined }, { rules: [{ type: 'creation' }, { type: 'deletion' }] }]) assert.match(openTags([{ ...tagRule, ...other }]).join(), /an active rule for tags v\*/, JSON.stringify(other));
+});
+
+test('a rehearsal is not started from a branch whose name could be read as a command', () => {
+  for (const name of ['x$(id)', 'x`id`', 'x;id', "x'y", 'x"y']) assert.match(refusal({ event: 'workflow_dispatch', ref: `refs/heads/${name}` }), /with a plain name/, name);
 });

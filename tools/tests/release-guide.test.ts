@@ -58,30 +58,60 @@ test('it believes the workflow of this repository at the tag of the version alon
     const { status, said } = run(`${NAMES}${STEPS.check}`, { WRONG: wrong });
     assert.ok(status !== 0 && !said.includes('is whole'), `${wrong}: ${said}`);
   }
+  // A registry of the customer: the same digests, under the name that is said.
+  const own = run(`${NAMES}own=mine.example/team/ameen\n${STEPS.check}`, { WRONG: 'nothing' });
+  assert.equal(own.status, 0, own.said);
+  assert.deepEqual(own.calls.slice(1).map((call) => call.split(' ').at(-1)), [...Array.from({ length: 3 }, () => digest('x').replace('registry.example/x', 'mine.example/team/ameen')), digest('x').replace('registry.example/x', 'mine.example/team/ameen/ameen')]);
   writeFileSync(join(work, 'IMAGE'), `${digest('another')}\n`);
   const changed = run(`${NAMES}${STEPS.check}`, { WRONG: 'nothing' });
   assert.ok(changed.status !== 0 && !changed.said.includes('is whole'), changed.said);
   assert.equal(changed.calls.length, 1, 'nothing is asked about an image that a changed file names');
 });
 
-test('the switch changes one word, and nothing at all when the other colour has fewer pods ready', (t) => {
-  const { run } = place(t, { helm: '', kubectl: 'case "$*" in *ameen-green-server*) printf %s "$GREEN";; *) printf %s "$BLUE";; esac; exit "${ENDS:-0}"' });
-  for (const [BLUE, GREEN, works] of [['2', '2', true], ['2', '3', true], ['2', '1', false], ['2', '', false], ['', '', false], ['', '1', true]] as const) {
-    const { status, said, calls } = run(CLUSTER.swap, { BLUE, GREEN });
-    assert.equal(status === 0, works, `${BLUE || 'none'} and ${GREEN || 'none'}: ${said}`);
-    assert.equal(calls.filter((call) => call.startsWith('helm ')).length, works ? 1 : 0);
-    if (works) assert.match(calls.at(-1) ?? '', /^helm upgrade ameen-front .*--set front\.to=ameen-green$/);
-    else assert.match(said, /nothing was changed/);
+/** A colour is a line in `pods`: its name, the pods it is to have, and how many of them are ready. */
+const CLUSTER_OF_TWO = {
+  helm: '',
+  kubectl: `[ -z "$DEAD" ] || exit 1
+name=$(printf %s "$*" | sed -n 's#.*deployment/\\([a-z-]*\\)-server.*#\\1#p')
+case "$*" in
+  *readyReplicas*) awk -v n="$name" '$1 == n { printf "%s", $3 }' pods ;;
+  *spec.replicas*) awk -v n="$name" '$1 == n { printf "%s", $2 }' pods ;;
+  *" scale "*) all="$*"; to=\${all##*--replicas=}; awk -v n="$name" -v to="$to" -v ready="\${STUCK:-$to}" '$1 == n { $2 = to; $3 = ready } { print }' pods > next && mv next pods ;;
+  *" rollout status "*) [ -z "$STUCK" ] ;;
+esac`,
+};
+test('the switch gives the other colour as many pods as serve now, and changes nothing when they do not get ready', (t) => {
+  const { run, work } = place(t, CLUSTER_OF_TWO);
+  const swap = (blue: string, green: string, env: Record<string, string> = {}, step = CLUSTER.swap) => {
+    writeFileSync(join(work, 'pods'), `ameen ${blue}\nameen-green ${green}\n`);
+    const { status, said, calls } = run(step, env);
+    return { status, said, scaled: calls.filter((call) => call.includes(' scale ')).map((call) => call.replace('kubectl --namespace ameen ', '')), led: calls.filter((call) => call.startsWith('helm ')) };
+  };
+  // Spec and ready pods of each, what is asked for, and whether everybody goes there.
+  for (const [blue, green, scaled, works] of [['2 2', '2 2', [], true], ['2 2', '3 3', [], true], ['5 5', '2 2', ['scale deployment/ameen-green-server --replicas=5'], true], ['2 2', '1 1', ['scale deployment/ameen-green-server --replicas=2'], true], ['0 ', '1 1', [], true], ['2 2', '5 1', [], false], ['0 ', '0 ', ['scale deployment/ameen-green-server --replicas=1'], true]] as const) {
+    const done = swap(blue, green);
+    assert.equal(done.status === 0, works, `${blue} and ${green}: ${done.said}`);
+    assert.deepEqual(done.scaled, scaled, `${blue} and ${green}`);
+    assert.equal(done.led.length, works ? 1 : 0);
+    if (works) assert.match(done.led[0] ?? '', /^helm upgrade ameen-front .*--set front\.to=ameen-green$/);
+    else assert.match(done.said, /nothing was changed/);
   }
-  const { status, calls } = run(CLUSTER.swap, { BLUE: '2', GREEN: '2', ENDS: '1' });
-  assert.ok(status !== 0 && !calls.some((call) => call.startsWith('helm ')), 'a cluster that does not answer');
+  assert.ok(swap('5 5', '2 2', { STUCK: '2' }).led.length === 0, 'pods that do not start');
+  assert.ok(swap('2 2', '2 2', { DEAD: '1' }).led.length === 0, 'a cluster that does not answer');
+  const back = swap('5 5', '2 2', {}, CLUSTER.swap.replace('from=ameen\n  to=ameen-green', 'from=ameen-green\n  to=ameen'));
+  assert.ok(back.status === 0 && back.scaled.length === 0 && /front\.to=ameen$/.test(back.led[0] ?? ''), 'the one that was left has its pods still: the way back waits for nothing');
 });
 
 test('each command for the two colours says its namespace, waits, and the one that waits is told to', () => {
   const commands = COLOURS.split('\n').filter((line) => /^\s*(helm|kubectl) /.test(line));
-  assert.ok(commands.length >= 7);
-  for (const command of commands) assert.match(command, /--namespace ameen .*--wait|--namespace ameen --wait/);
-  assert.match(CLUSTER.beside, /--set expose\.kind=tls-elsewhere --set standby=true$/m);
+  assert.ok(commands.length >= 9);
+  for (const command of commands) assert.match(command, /--namespace ameen/);
+  // The way back in a hurry waits for nothing, and says so.
+  for (const command of commands.filter((one) => one.includes('helm ') && !CLUSTER.back.startsWith(one))) assert.match(command, /--wait/);
+  assert.match(CLUSTER.beside, /--set standby=true$/m);
+  assert.ok(!COLOURS.includes('expose.kind=tls-elsewhere'), 'what holds for good is in the values, and not in one command');
+  // What must not bring another release says so, and what follows it does not happen when it was refused.
+  for (const step of [CLUSTER.front, CLUSTER.stay]) assert.match(step, /^helm upgrade \S+ .*--set sameRelease=true &&\nhelm /);
   assert.ok(!CLUSTER.stay.includes('standby'));
   assert.ok(CLUSTER.stay.indexOf('helm upgrade ameen-green') < CLUSTER.stay.indexOf('helm uninstall ameen '), 'somebody has the jobs before the old one goes');
 });

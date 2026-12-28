@@ -32,6 +32,7 @@ jobs:
     permissions:
       contents: read
       actions: read
+      packages: read
     outputs:
       kind: ${{ steps.plan.outputs.kind }}
       version: ${{ steps.plan.outputs.version }}
@@ -47,6 +48,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_IMAGE: ${{ vars.RELEASE_IMAGE }}
+      - name: See that this version is not published yet
+        if: steps.plan.outputs.kind == 'release'
+        run: |
+          sh tools/release/tools.sh "$RUNNER_TEMP/bin" oras
+          export PATH="$RUNNER_TEMP/bin:$PATH"
+          case "$IMAGE_NAME" in ghcr.io/*) sh tools/release/login.sh ;; esac
+          node tools/release/version.mjs
+        env:
+          TOKEN: ${{ github.token }}
+          IMAGE_NAME: ${{ steps.plan.outputs.image }}
+          VERSION: ${{ steps.plan.outputs.version }}
 
   verify:
     needs: plan
@@ -339,7 +351,8 @@ jobs:
           name: signed
           path: ${{ runner.temp }}/signed.tar
           if-no-files-found: error
-          retention-days: 3
+          # GitHub waits up to 30 days for whoever agrees to publish.
+          retention-days: 35
 
   # May write to the registry, and can sign nothing. A person agrees to it, and sees by then what is published.
   publish:
@@ -371,7 +384,7 @@ jobs:
         run: sh tools/release/registry.sh
       - name: Sign in to the registry
         if: needs.plan.outputs.kind == 'release'
-        run: printf '%s' "${PASSWORD:-$TOKEN}" | oras login "${IMAGE_NAME%%/*}" --username "${NAME:-$GITHUB_ACTOR}" --password-stdin
+        run: sh tools/release/login.sh
         env:
           IMAGE_NAME: ${{ needs.plan.outputs.image }}
           TOKEN: ${{ github.token }}

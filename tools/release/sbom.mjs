@@ -43,7 +43,7 @@ await whenStarted(import.meta, () => {
   const libraries = librariesOf();
   for (const architecture of ARCHITECTURES) {
     const digest = platformDigest(needed('DIGEST'), architecture);
-    const text = run('syft', [`registry:${STAGE}@${digest}`, '--output', 'cyclonedx-json'], { env: { ...process.env, SYFT_REGISTRY_INSECURE_USE_HTTP: 'true', SYFT_CHECK_FOR_APP_UPDATE: 'false' } });
+    const text = run('syft', ['--config', join(root, 'tools/release/no-settings.yaml'), `registry:${STAGE}@${digest}`, '--output', 'cyclonedx-json'], { env: { ...process.env, SYFT_REGISTRY_INSECURE_USE_HTTP: 'true', SYFT_CHECK_FOR_APP_UPDATE: 'false' } });
     const missing = gaps(JSON.parse(text), digest, libraries);
     if (missing.length > 0) wrong(`the list for linux/${architecture}: ${missing.join('; ')}`);
     writeFileSync(join(out, `sbom-linux-${architecture}.cdx.json`), text);

@@ -1,9 +1,10 @@
 /** The release workflow: what comes after what, and that each job compares what it is given. */
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync, readdirSync } from 'node:fs';
-import { join } from 'node:path';
-import { test } from 'node:test';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { delimiter, join } from 'node:path';
+import { test, type TestContext } from 'node:test';
 import { IMAGES } from '../lib/helm.mjs';
 import { readWorkflow } from '../lib/workflow-yaml.mjs';
 import { repoRoot } from './helpers.js';
@@ -96,10 +97,55 @@ test('the jobs that sign, publish and announce run programs with a checksum and 
   for (const name of Object.keys(jobs)) for (const [, names = ''] of job(name)['steps'] ? script(name).matchAll(/tools\.sh "\$RUNNER_TEMP\/bin" (.*)$/gm) : []) for (const tool of names.split(' ')) assert.ok(known.has(`${tool}-amd64`), tool);
 });
 
-test('a program that is not on the list, or a file that is another, is not taken', { skip: process.platform === 'win32' ? 'needs a system whose shell says x86_64 or aarch64' : false }, () => {
-  const { status, stderr } = spawnSync('sh', [join(repoRoot, 'tools/release/tools.sh'), '/tmp/ameen-tools-none', 'somebody'], { encoding: 'utf8' });
-  assert.equal(status, 1);
-  assert.match(stderr, /somebody is not on the list/);
+/** On Windows the shell that comes with Git, which this repository needs anyhow. */
+const shell = process.platform === 'win32' ? join(spawnSync('git', ['--exec-path'], { encoding: 'utf8' }).stdout.trim(), '../../../usr/bin/sh.exe') : 'sh';
+/** Runs a script with stand-ins for programs, which write how they were called into `calls`. */
+function withStandIns(t: TestContext, script: string, programs: Readonly<Record<string, string>>, env: Record<string, string> = {}) {
+  const folder = mkdtempSync(join(tmpdir(), 'ameen-scripts-'));
+  t.after(() => rmSync(folder, { recursive: true, force: true, maxRetries: 5 }));
+  mkdirSync(join(folder, 'bin'));
+  for (const [name, text] of Object.entries(programs)) {
+    writeFileSync(join(folder, 'bin', name), `#!/bin/sh\necho "${name} $*" >> "$CALLS"\n${text}\n`);
+    chmodSync(join(folder, 'bin', name), 0o755);
+  }
+  const { status, stdout, stderr } = spawnSync(shell, ['-c', `PATH="$(pwd)/bin:$PATH"; CALLS="$(pwd)/calls"; export CALLS\n${script}`], { cwd: folder, encoding: 'utf8', env: { ...process.env, ROOT: repoRoot.replaceAll('\\', '/'), PATH: [process.env['PATH'], join(shell, '..')].join(delimiter), ...env } });
+  return { status, said: `${stdout}${stderr}`, folder, calls: existsSync(join(folder, 'calls')) ? readFileSync(join(folder, 'calls'), 'utf8') : '' };
+}
+
+test('a program that is not on the list is not fetched, and a file that is another than the one written down is not taken', (t) => {
+  const fetches = { curl: 'while [ "$1" != --output ]; do shift; done; echo something else > "$2"' };
+  const unknown = withStandIns(t, 'sh "$ROOT/tools/release/tools.sh" bin2 somebody', fetches);
+  assert.ok(unknown.status === 1 && /somebody is not on the list/.test(unknown.said) && unknown.calls === '', unknown.said);
+  for (const name of ['cosign', 'helm', 'grype']) {
+    const { status, said, calls, folder } = withStandIns(t, `sh "$ROOT/tools/release/tools.sh" bin2 ${name}`, { ...fetches, tar: '' });
+    assert.ok(status !== 0 && /FAILED/.test(said), said);
+    assert.ok(calls.startsWith('curl ') && !calls.includes('tar '), 'it is not even unpacked');
+    if (process.platform !== 'win32') assert.equal(statSync(join(folder, 'bin2', name === 'cosign' ? name : `${name}.tar.gz`)).mode & 0o111, 0, 'and cannot be started');
+  }
+});
+
+test('the token of GitHub goes to the registry of GitHub and to no other', (t) => {
+  const login = (env: Record<string, string>) => withStandIns(t, 'sh "$ROOT/tools/release/login.sh"', { oras: 'cat >> "$CALLS"' }, { TOKEN: 'the-token', GITHUB_ACTOR: 'someone', NAME: '', PASSWORD: '', ...env });
+  assert.match(login({ IMAGE_NAME: 'ghcr.io/a/b' }).calls, /^oras login ghcr\.io --username someone --password-stdin\nthe-token$/);
+  assert.match(login({ IMAGE_NAME: 'registry.example:5000/a/b', NAME: 'me', PASSWORD: 'mine' }).calls, /^oras login registry\.example:5000 --username me --password-stdin\nmine$/);
+  for (const env of [{ IMAGE_NAME: 'registry.example/a' }, { IMAGE_NAME: 'registry.example/a', NAME: 'me' }, { IMAGE_NAME: 'registry.example/a', PASSWORD: 'mine' }, { IMAGE_NAME: 'ghcr.io.example/a/b' }]) {
+    const { status, said, calls } = login(env);
+    assert.ok(status === 1 && calls === '' && /REGISTRY_PASSWORD/.test(said) && !said.includes('the-token'), said);
+  }
+  const holds = Object.keys(jobs).filter((name) => job(name)['steps'] && /oras login/.test(script(name)));
+  assert.deepEqual(holds, [], 'nobody signs in but by this script');
+});
+
+test('each job runs the program it is there for', () => {
+  const programs: Record<string, RegExp> = { plan: /plan\.mjs[^]*version\.mjs/, packs: /sign-packs\.mjs --release[^]*sign-packs\.mjs --check/, build: /built\.mjs/, join: /join\.mjs/, try: /test-image\.mjs --image/, scan: /^node tools\/release\/scan\.mjs "\$RUNNER_TEMP\/scan"$/m, sbom: /^node tools\/release\/sbom\.mjs /m, sign: /^node tools\/release\/sign\.mjs /m, publish: /^node tools\/release\/publish\.mjs /m, announce: /^gh release create /m };
+  assert.deepEqual(Object.keys(programs).sort(), Object.keys(jobs).filter((name) => name !== 'verify').sort());
+  for (const [name, program] of Object.entries(programs)) assert.match(script(name), program, name);
+});
+
+test('what is published is still there when somebody agrees after 30 days, the longest that GitHub waits', () => {
+  const signed = (job('sign')['steps'] as Plain[]).find(({ with: words }) => words?.name === 'signed');
+  assert.ok(signed?.['with']['retention-days'] > 30);
+  for (const name of ['publish', 'announce']) assert.deepEqual((job(name)['steps'] as Plain[]).filter(({ uses = '' }) => uses.startsWith('actions/download-artifact')).map(({ with: words }) => words.name), ['signed'], name);
 });
 
 test('nothing that is released comes out of a cache, which another branch may have filled', () => {

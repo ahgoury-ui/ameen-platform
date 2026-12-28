@@ -6,22 +6,15 @@
  *   KIND=release | rehearsal   a rehearsal goes to a registry of this machine and nowhere else, and also tries
  *                              what a customer must notice
  */
-import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { STAGE, isLocal, needed, run, whenStarted, wrong } from './common.mjs';
+import { DIGEST, STAGE, isLocal, needed, run, whenStarted, wrong } from './common.mjs';
 import { IDENTITY, follow } from './guide.mjs';
 import { load, platformDigest } from './join.mjs';
 import { plant } from './scan.mjs';
 import { makeKey } from './sign.mjs';
-
-/** The digest a name has at the registry, or nothing where the registry says there is none. Any other answer is an error. @param {string} name */
-function digestOf(name) {
-  const { status, stdout, stderr } = spawnSync('oras', ['resolve', ...(isLocal(name) ? ['--plain-http'] : []), name], { encoding: 'utf8' });
-  if (status === 0) return stdout.trim();
-  return /not found/i.test(stderr) ? undefined : wrong(`the registry does not say what ${name} is: ${stderr.trim()}`);
-}
+import { digestOf, refuseTaken } from './version.mjs';
 
 /** @param {string} layout @param {string} name of the image or the chart @param {string} digest */
 function copy(layout, name, digest) {
@@ -31,7 +24,9 @@ function copy(layout, name, digest) {
 }
 
 /** The words of the guide that are others for a rehearsal: whom to believe, and a registry without TLS. @param {string} signed @param {string} ref @returns {[string, string][]} */
-function changesFor(signed, ref) {
+export function changesFor(signed, ref) {
+  // It becomes a part of a script, and a branch may have nearly any name.
+  if (!/^refs\/(?:heads|tags)\/[\w./-]+$/.test(ref)) wrong(`the name of this branch cannot be part of a command: ${JSON.stringify(ref)}`);
   const key = join(signed, 'rehearsal.pub');
   if (existsSync(key)) return [[IDENTITY, `--key '${key}' --rekor-threshold=0`]];
   return ref.startsWith('refs/tags/') ? [] : [['@refs/tags/v$version', `@${ref}`]];
@@ -58,7 +53,7 @@ function refusals({ folder, signed, version, repository, image, digest, changes 
     load(join(signed, 'image'), digest);
     const changed = plant(platformDigest(digest, 'amd64'));
     /** @type {[string, string][]} */
-    const other = [...changes, ['image=$(cat IMAGE)', `image='${STAGE}@${changed}'`]];
+    const other = [...changes, ['image=$(at "$(cat IMAGE)" "")', `image='${STAGE}@${changed}'`]];
     refused('an image that was changed', none, other, /no (?:matching )?(?:signatures|attestations)|no signatures found/i);
     const foreign = makeKey(work, 'foreign');
     run('cosign', ['sign', '--yes', ...foreign, `${STAGE}@${changed}`], { env: { ...process.env, COSIGN_PASSWORD: '' } });
@@ -79,10 +74,11 @@ await whenStarted(import.meta, () => {
   if (kind === 'release' && existsSync(join(signed, 'rehearsal.pub'))) wrong('this was signed for a rehearsal');
   const chart = readFileSync(join(folder, 'CHART'), 'utf8').trim();
   const [chartName = '', chartDigest = ''] = chart.split('@');
-  if (readFileSync(join(folder, 'IMAGE'), 'utf8').trim() !== `${image}@${digest}` || chartName !== `${image}/ameen`) wrong('the files of the release name something else');
+  if (readFileSync(join(folder, 'IMAGE'), 'utf8').trim() !== `${image}@${digest}` || chartName !== `${image}/ameen` || !DIGEST.test(chartDigest)) wrong('the files of the release name something else');
 
   /** @type {[string, string, string][]} */
   const all = [[join(signed, 'image'), image, digest], [join(signed, 'chart'), chartName, chartDigest]];
+  refuseTaken(all.map(([, name, own]) => [name, own]), version);
   for (const one of all) copy(...one);
   const changes = changesFor(signed, needed('GITHUB_REF'));
   const { status, said } = follow(['check'], { folder, version, repository, changes });

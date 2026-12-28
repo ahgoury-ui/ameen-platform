@@ -15,9 +15,12 @@ import { judge } from './verdict.mjs';
 /** Old, harmless as nothing runs it, and with a weakness everybody knows: CVE-2019-10744. */
 const OLD = Object.freeze({ name: 'lodash', version: '4.17.4' });
 
+const NO_SETTINGS = join(root, 'tools/release/no-settings.yaml');
+
 /** @param {string} digest of the image for one architecture @param {string} out */
 function scan(digest, out) {
-  const text = run('grype', [`registry:${STAGE}@${digest}`, '--output', 'json'], { env: { ...process.env, GRYPE_REGISTRY_INSECURE_USE_HTTP: 'true', GRYPE_CHECK_FOR_APP_UPDATE: 'false' } });
+  // Its settings are none: it would take some from the directory it runs in, which is this checkout, and with them leave things out.
+  const text = run('grype', ['--config', NO_SETTINGS, `registry:${STAGE}@${digest}`, '--output', 'json'], { env: { ...process.env, GRYPE_REGISTRY_INSECURE_USE_HTTP: 'true', GRYPE_CHECK_FOR_APP_UPDATE: 'false' } });
   writeFileSync(out, text);
   return JSON.parse(text);
 }
@@ -56,7 +59,7 @@ await whenStarted(import.meta, () => {
   const index = needed('DIGEST');
   const { accepted } = JSON.parse(readFileSync(join(root, 'deploy/release/accepted-weaknesses.json'), 'utf8'));
   const now = new Date();
-  run('grype', ['db', 'update']);
+  run('grype', ['--config', NO_SETTINGS, 'db', 'update']);
 
   const planted = plant(platformDigest(index, 'amd64'));
   const old = judge(scan(planted, join(out, 'planted.json')), { digest: planted, accepted, now });

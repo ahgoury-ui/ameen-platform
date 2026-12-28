@@ -49,7 +49,7 @@ test('an exception without a reason, without an end, for ever, or twice is none'
 });
 
 test('a report that proves nothing stops the release', () => {
-  for (const [over, says] of [[{ matches: undefined }, /no list of findings/], [{ source: { target: { manifestDigest: `sha256:${'b'.repeat(64)}` } } }, /not about sha256:a/], [{ distro: {} }, /looked at none of its packages/], [{ descriptor: { db: { status: { built: '2026-12-20T00:00:00Z' } } } }, /not of the last/], [{ descriptor: {} }, /not of the last/]] as const) assert.match(verdict(report([], over)).stops.join(), says);
+  for (const [over, says] of [[{ matches: undefined }, /no list of findings/], [{ source: { target: { manifestDigest: `sha256:${'b'.repeat(64)}` } } }, /not about sha256:a/], [{ ignoredMatches: [{}] }, /left 1 findings out/], [{ distro: {} }, /looked at none of its packages/], [{ descriptor: { db: { status: { built: '2026-12-20T00:00:00Z' } } } }, /not of the last/], [{ descriptor: {} }, /not of the last/]] as const) assert.match(verdict(report([], over)).stops.join(), says);
 });
 
 test('the list of exceptions of this repository is one', () => {

@@ -4,7 +4,7 @@
  * Usage: node tools/release/deploy.mjs plan | cluster | gitops
  *   VERSION, GITHUB_REPOSITORY         which release
  *   VALUES, KUBECONFIG_TEXT            for cluster: the values of the operator, and the way to the cluster
- *   GITOPS_REPOSITORY, GITOPS_FILE     for gitops, with GH_TOKEN
+ *   GITOPS_REPOSITORY, GITOPS_PATH     for gitops, with GH_TOKEN; GITOPS_BASE where the branch is not main
  */
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -16,9 +16,9 @@ import { ask, openDoors } from './plan.mjs';
 
 const VERSION = /^\d+\.\d+\.\d+(?:-[0-9a-z.]+)?$/;
 
-/** The files of a release, fetched and checked. @param {string} folder @param {boolean} withChart */
-function release(folder, withChart) {
-  const { status, said } = follow(['download', 'check', ...(withChart ? /** @type {const} */ (['chart']) : [])], { folder, version: needed('VERSION'), repository: needed('GITHUB_REPOSITORY') });
+/** The files of a release with its chart, fetched and checked. @param {string} folder */
+function release(folder) {
+  const { status, said } = follow(['download', 'check', 'chart'], { folder, version: needed('VERSION'), repository: needed('GITHUB_REPOSITORY') });
   if (status !== 0) wrong(`the commands of the guide refuse this release: ${said}`);
   console.log(said);
   return join(folder, `ameen-${needed('VERSION')}`);
@@ -26,8 +26,21 @@ function release(folder, withChart) {
 
 /** The step "A new release" of the guide. */
 export function upgradeStep(guide = readFileSync(join(root, 'docs/guides/deploy.md'), 'utf8')) {
-  const found = [...guide.replaceAll('\r\n', '\n').matchAll(/^helm upgrade ameen deploy\/helm\/ameen --namespace ameen --values values\.yaml --set-file packKeys=pack-keys\.json --wait --timeout 10m$/gm)];
+  const found = [...guide.replaceAll('\r\n', '\n').matchAll(/^helm upgrade "\$serves" deploy\/helm\/ameen --namespace ameen --values values\.yaml --set-file packKeys=pack-keys\.json --wait --timeout 10m$/gm)];
   return found[0]?.[0] ?? wrong('the guide has no step for a new release');
+}
+
+/**
+ * The release that serves, from the Services the chart made in the cluster. A front leads to it, and without one
+ * there is a single release. Nothing is brought while two colours are there: one of them waits, or is the way back.
+ * @param {any} services as `kubectl get services --output json` says them @returns {string}
+ */
+export function servingOf(services) {
+  /** @type {{ own: string, to: string }[]} */
+  const found = services.items.flatMap((/** @type {any} */ { metadata, spec }) => (metadata.labels?.['app.kubernetes.io/name'] === 'ameen' ? [{ own: metadata.labels['app.kubernetes.io/instance'], to: spec.selector?.['app.kubernetes.io/instance'] }] : []));
+  const [fronts, colours] = [found.filter(({ own, to }) => own !== to), found.filter(({ own, to }) => own === to)];
+  if (fronts.length > 1 || colours.length !== 1 || (fronts[0] && fronts[0].to !== colours[0]?.own)) return wrong(`nothing was changed, because it is not one release that serves: ${found.map(({ own, to }) => (own === to ? own : `${own} leads to ${to}`)).join(', ') || 'there is none'}. The first installation, and a change of colours, are yours (docs/guides/deploy.md)`);
+  return String(colours[0]?.own);
 }
 
 await whenStarted(import.meta, async () => {
@@ -44,15 +57,16 @@ await whenStarted(import.meta, async () => {
   try {
     if (how === 'cluster') {
       const [values, kubeconfig] = [needed('VALUES'), needed('KUBECONFIG_TEXT')];
-      const at = release(folder, true);
+      const at = release(folder);
       writeFileSync(join(at, 'values.yaml'), values, { mode: 0o600 });
       writeFileSync(join(folder, 'kubeconfig'), kubeconfig, { mode: 0o600 });
-      console.log(run('sh', ['-e', '-c', upgradeStep()], { cwd: at, env: { ...process.env, KUBECONFIG_TEXT: '', KUBECONFIG: join(folder, 'kubeconfig') } }));
+      const env = { ...process.env, KUBECONFIG_TEXT: '', KUBECONFIG: join(folder, 'kubeconfig') };
+      const serves = servingOf(JSON.parse(run('kubectl', ['--namespace', 'ameen', 'get', 'services', '--output', 'json'], { env })));
+      console.log(run('sh', ['-e', '-c', upgradeStep()], { cwd: at, env: { ...env, serves } }));
     } else if (how === 'gitops') {
-      const [repository, file] = [needed('GITOPS_REPOSITORY'), needed('GITOPS_FILE')];
+      const [repository, path, base] = [needed('GITOPS_REPOSITORY'), needed('GITOPS_PATH'), process.env['GITOPS_BASE'] || 'main'];
       if (!/^[\w.-]+\/[\w.-]+$/.test(repository)) wrong('GITOPS_REPOSITORY is <owner>/<repository>');
-      const image = readFileSync(join(release(folder, false), 'IMAGE'), 'utf8').trim();
-      console.log(propose({ repository, file, image, version: needed('VERSION') }));
+      console.log(propose({ repository, path, base, release: release(folder), version: needed('VERSION') }));
     } else wrong('plan, cluster or gitops');
   } finally {
     rmSync(folder, { recursive: true, force: true });

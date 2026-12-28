@@ -39,6 +39,8 @@ function doubts(report, digest, now) {
   const found = [];
   const built = Date.parse(String(report?.descriptor?.db?.status?.built ?? ''));
   if (!Array.isArray(report?.matches)) found.push('the report has no list of findings');
+  // Exceptions are ours alone, with a reason and an end. Whatever grype was told to leave out was told by somebody else.
+  if ((report?.ignoredMatches ?? []).length > 0) found.push(`the scan left ${report.ignoredMatches.length} findings out by a setting that is not ours`);
   if (report?.source?.target?.manifestDigest !== digest) found.push(`the report is about ${report?.source?.target?.manifestDigest ?? 'nothing it names'}, and not about ${digest}`);
   if (report?.distro?.name !== 'debian') found.push('the report does not know the system in the image, so it looked at none of its packages');
   if (!(now.getTime() - built < OLDEST_DATABASE_DAYS * DAY_MS)) found.push(`the database of weaknesses is not of the last ${OLDEST_DATABASE_DAYS} days`);

@@ -101,6 +101,7 @@ const config = loadConfig(configFromEnv(process.env));   // in server only
 | `APP_ENV` | `environment` | `development` |
 | `REGION` | `region` | none |
 | `HOST`, `PORT`, `SHUTDOWN_GRACE_MS`, `START_TIMEOUT_MS` | `server.*` | `127.0.0.1`, `8080`, `25000`, `120000` |
+| `KEEP_ALIVE_MS` | `server.keepAliveMs`: how long a connection on which nothing is asked stays open. Behind a proxy that keeps its connections to the server, longer than the proxy keeps them; otherwise a customer now and then gets an error of the proxy | `5000` |
 | `TRUSTED_PROXIES` | `server.trustedProxies` (comma-separated addresses or CIDR ranges, or the word `none`) | empty: no proxy is trusted; production must state it |
 | `WIDGET_DIR` | `server.widgetDirectory` | `./apps/widget/dist` |
 | `CONSOLE_DIR` | `server.consoleDirectory` | `./apps/console/dist` |

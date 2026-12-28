@@ -118,8 +118,8 @@ async function listenerOf(modules: Modules, log: Log, refusals: Refusals, stream
   return createListener({ entrance, api, admin, assets, streams, channel, openapi, ids: createIdGenerator({ clock }), log, ready, maxInFlight: config.limits.requestsInFlight, maxPerTenant: config.limits.tenantRequestsInFlight });
 }
 
-function httpServer(listener: Listener, { role, limits }: PlatformConfig): Server {
-  const server = createServer({ requestTimeout: 30_000, headersTimeout: 15_000, keepAliveTimeout: 5000, maxHeaderSize: 32_768 }, (request, response) => {
+function httpServer(listener: Listener, { role, limits, server: { keepAliveMs } }: PlatformConfig): Server {
+  const server = createServer({ requestTimeout: 30_000, headersTimeout: 15_000, keepAliveTimeout: keepAliveMs, maxHeaderSize: 32_768 }, (request, response) => {
     // A worker serves its health and nothing else.
     if (role === 'worker' && !['/livez', '/readyz'].includes(request.url ?? '')) return void response.writeHead(404).end();
     listener.handle(request, response);

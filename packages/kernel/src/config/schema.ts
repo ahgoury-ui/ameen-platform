@@ -18,6 +18,8 @@ export interface PlatformConfig {
     readonly port: number;
     /** How long in-flight turns get to finish on shutdown. */
     readonly shutdownGraceMs: number;
+    /** How long a connection on which nothing is asked stays open. Behind a proxy that keeps connections it must be longer than the proxy keeps them. */
+    readonly keepAliveMs: number;
     /** How long a start may take. A process that is not ready by then ends with an error. */
     readonly startTimeoutMs: number;
     /** `none`, or addresses or CIDR ranges of the proxies in front of this process. Production must say. Only their forwarded headers are read; none are by default. */
@@ -119,6 +121,7 @@ export const CONFIG_SPEC: FieldSpec = {
         host: { type: 'string', pattern: /^[A-Za-z0-9.:-]{1,253}$/, expected: 'a host name or address', default: '127.0.0.1' },
         port: integer(0, 65535, 8080),
         shutdownGraceMs: integer(0, 600_000, 25_000),
+        keepAliveMs: integer(1000, 3_600_000, 5000),
         startTimeoutMs: integer(1000, 3_600_000, 120_000),
         trustedProxies: { type: 'stringList', pattern: /^(none|[0-9A-Fa-f.:]{2,45}(\/\d{1,3})?)$/, expected: 'none, an address or a CIDR range', default: [] },
         widgetDirectory: { type: 'string', pattern: PATH, expected: 'a directory path', default: './apps/widget/dist' },
@@ -206,6 +209,7 @@ export const ENVIRONMENT_MAP: readonly (readonly [name: string, path: string, ki
   ['HOST', 'server.host', 'text'],
   ['PORT', 'server.port', 'number'],
   ['SHUTDOWN_GRACE_MS', 'server.shutdownGraceMs', 'number'],
+  ['KEEP_ALIVE_MS', 'server.keepAliveMs', 'number'],
   ['START_TIMEOUT_MS', 'server.startTimeoutMs', 'number'],
   ['TRUSTED_PROXIES', 'server.trustedProxies', 'list'],
   ['WIDGET_DIR', 'server.widgetDirectory', 'text'],

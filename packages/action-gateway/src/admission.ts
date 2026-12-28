@@ -11,6 +11,7 @@ import { checkDecision, flowTenant, isLevel } from './envelope.js';
 import { actionPart } from './receipts.js';
 import type { Deps } from './types.js';
 import { checkArguments } from './validate.js';
+import { watchPolicy } from './watching.js';
 
 export interface Asked {
   readonly actionId: string;
@@ -66,5 +67,5 @@ function tightened(action: ActionDef, decision: PolicyDecision): PolicyDecision 
 
 /** Policy's decision on a request, as of now, with what the action adds. Rejects when there is none: no decision is never an allow. */
 export async function decideOn(deps: Deps, scope: TenantScope, request: Omit<PolicyRequest, 'at'>): Promise<PolicyDecision> {
-  return tightened(request.action, checkDecision(await deps.policy.decide(scope, { ...request, at: iso(deps.clock.now()) })));
+  return watchPolicy(deps.telemetry, async () => tightened(request.action, checkDecision(await deps.policy.decide(scope, { ...request, at: iso(deps.clock.now()) }))));
 }

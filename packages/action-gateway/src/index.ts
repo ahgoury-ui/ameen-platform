@@ -23,6 +23,7 @@ import {
   type PolicyPort,
   type SecretsPort,
   type StoragePort,
+  type TelemetryPort,
 } from '@ameen/kernel';
 import { BINDINGS, BINDING_KIND, CONNECTORS, CONNECTOR_KIND, checkBinding, checkConnector } from './bindings.js';
 import { createBreaker } from './breaker.js';
@@ -82,6 +83,7 @@ export interface ActionGatewayOptions {
   readonly limits?: Partial<GatewayLimits>;
   /** The secret schemes a binding or a connector may name. Default: the kernel's (`env`, `file`); the server passes those of its secret stores. */
   readonly secretSchemes?: readonly string[];
+  readonly telemetry?: TelemetryPort;
 }
 
 export interface ActionGateway extends ActionGatewayPort {
@@ -150,6 +152,7 @@ export function createActionGateway(options: ActionGatewayOptions): ActionGatewa
     wait: options.wait ?? runtimeWait,
     limits: limitsOf(options.limits),
     secretSchemes: Object.freeze([...(options.secretSchemes ?? DEFAULT_SECRET_SCHEMES)]),
+    telemetry: options.telemetry,
   });
   const bindings = createRegistry<ActionBinding>(deps, { name: 'binding', collection: BINDINGS, kind: BINDING_KIND, idOf: (binding) => binding.actionId, check: (value) => checkBinding(deps, value, ['tenant']) });
   const connectors = createRegistry<ConnectorDef>(deps, { name: 'connector', collection: CONNECTORS, kind: CONNECTOR_KIND, idOf: (connector) => connector.id, check: (value) => checkConnector(deps, value) });

@@ -13,6 +13,7 @@ import { failedOutcome, runAuthorised, settle, type Parts } from './execute.js';
 import { refusedFields, writeBody, type Envelope } from './receipts.js';
 import { advanceRequest, loadRequest, pendingReceipt, replayedOutcome, type RequestHandle } from './requests.js';
 import type { Deps } from './types.js';
+import { watchRequest, type Known } from './watching.js';
 
 /** The permission a second person needs to approve an action under dual control. */
 export const DUAL_CONTROL_PERMISSION = 'actions.confirm';
@@ -140,7 +141,11 @@ export function handleConfirmation(deps: Deps, parts: Parts, scope: TenantScope,
 }
 
 /** `given`: the pending action, where whoever answers was shown it and has no token. */
-export async function answerPending(deps: Deps, parts: Parts, scope: TenantScope, submission: ConfirmationSubmission, given?: FoundPending): Promise<ActionOutcome> {
+export function answerPending(deps: Deps, parts: Parts, scope: TenantScope, submission: ConfirmationSubmission, given?: FoundPending): Promise<ActionOutcome> {
+  return watchRequest(deps.telemetry, (known) => answered(deps, parts, scope, submission, given, known));
+}
+
+async function answered(deps: Deps, parts: Parts, scope: TenantScope, submission: ConfirmationSubmission, given: FoundPending | undefined, known: Known): Promise<ActionOutcome> {
   const tenantId = tenantIdOf(scope);
   const actor: ActorRef | undefined = readActor(submission?.actor);
   const base: Envelope = { tenantId, actor: actor ?? UNKNOWN_ACTOR, sessionId: textOf(submission?.sessionId), turnId: textOf(submission?.turnId), requestedAt: deps.clock.now() };
@@ -160,6 +165,7 @@ export async function answerPending(deps: Deps, parts: Parts, scope: TenantScope
     return settle(deps, scope, undefined, base, refusedFields('token', code, { tokenHash: found.tokenHash as unknown as JsonObject }), failedOutcome(code));
   }
   const { pending } = entry;
+  known(pending.action);
   const envelope: Envelope = { ...base, idempotencyKey: pending.idempotencyKey, continues: pending.receiptId, request: { requestedActionId: pending.action.id, argumentHash: pending.argumentHash } };
   const held = { action: pending.action, policy: pending.policy, tokenHash: pending.tokenHash } as unknown as JsonObject;
   const answer: Answer = { submission, entry, envelope, held };

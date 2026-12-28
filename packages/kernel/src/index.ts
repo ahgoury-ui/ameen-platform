@@ -33,6 +33,8 @@ export type * from './ports/secrets.js';
 export type * from './ports/policy.js';
 export type * from './ports/identity.js';
 export type * from './ports/telemetry.js';
+export * from './telemetry/vocabulary.js';
+export { errorTypeOf, safeTelemetry } from './telemetry/safe.js';
 export type * from './ports/trust.js';
 export type * from './ports/packs.js';
 export type * from './ports/knowledge.js';

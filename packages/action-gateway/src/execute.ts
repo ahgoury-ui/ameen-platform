@@ -15,6 +15,7 @@ import type { Registry } from './registry.js';
 import { advanceRequest, storedOutcome, type RequestHandle } from './requests.js';
 import type { Deps, PreparedExecution, StagedExecutor } from './types.js';
 import { clearNote, markUnknown, noteWrite } from './unfinished.js';
+import { watchExecution } from './watching.js';
 
 export interface Parts {
   readonly bindings: Registry<ActionBinding>;
@@ -242,7 +243,7 @@ async function execute(deps: Deps, parts: Parts, scope: TenantScope, flow: Autho
   try {
     let raw: JsonValue;
     try {
-      raw = await run(deps, parts, action, prepared, ready.timeoutMs);
+      raw = await watchExecution(deps.telemetry, action, ready.binding.target.kind, () => run(deps, parts, action, prepared, ready.timeoutMs));
     } catch (error) {
       if (write && isCompleted(error)) throw error;
       // A write that was refused by the system did not happen. One that ended any other way may have: nobody said.

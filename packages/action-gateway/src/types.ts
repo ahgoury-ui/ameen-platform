@@ -18,6 +18,7 @@ import type {
   RegionTag,
   SecretsPort,
   StoragePort,
+  TelemetryPort,
   Tenant,
   TenantScope,
 } from '@ameen/kernel';
@@ -139,4 +140,5 @@ export interface Deps {
   readonly limits: GatewayLimits;
   /** The secret schemes a binding or a connector may name. */
   readonly secretSchemes: readonly string[];
+  readonly telemetry: TelemetryPort | undefined;
 }

@@ -26,6 +26,7 @@ import {
   type ModelResponse,
   type ModelStreamEvent,
   type StoragePort,
+  type TelemetryPort,
   type Tenant,
   type TenantScope,
 } from '@ameen/kernel';
@@ -39,6 +40,7 @@ import { checkEmbedding, checkRequest } from './call/check.js';
 import { Deadline } from './call/deadline.js';
 import { embedWork, sameModel } from './call/embed.js';
 import { PreparedCall, type FinishedAnswer } from './call/prepare.js';
+import { watchCall, type CallWatch } from './call/watching.js';
 import { Breather, GATEWAY, createOutside, fail, iso, reasonOf, runtimeGiveWay, runtimeWait, type GiveWay, type Outside, type Wait } from './common.js';
 import type { Fetcher } from './outbound/guard.js';
 import type { Backend } from './providers/backend.js';
@@ -69,6 +71,7 @@ export interface GatewayOptions {
   readonly rollout?: Rollout;
   /** Decides what the mock answers, for tests and demonstrations. */
   readonly mock?: MockScript;
+  readonly telemetry?: TelemetryPort;
 }
 
 export interface ModelGateway {
@@ -99,6 +102,18 @@ interface Parts extends AttemptDeps {
   readonly giveWay: GiveWay;
   readonly rollout?: Rollout;
   readonly beside: Beside;
+}
+
+/** What a call of any kind brings with it. */
+interface Asked<T> {
+  readonly scope: TenantScope;
+  readonly task: RoutedTask;
+  readonly request: Pick<ModelRequest, 'timeoutMs' | 'signal' | 'trace' | 'session'>;
+  readonly needs: Needs;
+  readonly stop?: AbortSignal;
+  check(): void;
+  after?(admitted: Admitted, ended: Pick<FinishedCall, 'startedAt' | 'failures'> & { readonly served?: Served<T> }): void;
+  work(admitted: Admitted, signal: AbortSignal): Promise<Pick<Job<T>, 'bound' | 'cached' | 'attempt'> & { readonly candidates?: readonly RouteConfig[] }>;
 }
 
 const NEEDS_NOTHING: Needs = Object.freeze({ tools: false, forcedTools: false, schema: false, stops: 0, outputWithTools: false });
@@ -151,17 +166,20 @@ class Gateway implements ModelPort {
     return { tenant, settings, plan: planRoutes(this.#parts.config, task, tenant, settings, needs, view), ...(view ? { view } : {}) };
   }
 
-  /** From the first check to the answer, for a call of any kind. */
-  async *#serve<T>(input: {
-    readonly scope: TenantScope;
-    readonly task: RoutedTask;
-    readonly request: Pick<ModelRequest, 'timeoutMs' | 'signal' | 'trace' | 'session'>;
-    readonly needs: Needs;
-    readonly stop?: AbortSignal;
-    check(): void;
-    after?(admitted: Admitted, ended: Pick<FinishedCall, 'startedAt' | 'failures'> & { readonly served?: Served<T> }): void;
-    work(admitted: Admitted, signal: AbortSignal): Promise<Pick<Job<T>, 'bound' | 'cached' | 'attempt'> & { readonly candidates?: readonly RouteConfig[] }>;
-  }): AsyncGenerator<string, Served<T>, undefined> {
+  /** A call of any kind, counted however it ends. */
+  async *#serve<T>(input: Asked<T>): AsyncGenerator<string, Served<T>, undefined> {
+    const watch = watchCall(this.#parts.telemetry, this.#parts.config, input.task);
+    try {
+      const served = yield* this.#answer(input, watch);
+      watch.served(served.route);
+      return served;
+    } finally {
+      watch.end();
+    }
+  }
+
+  /** From the first check to the answer. */
+  async *#answer<T>(input: Asked<T>, watch: CallWatch): AsyncGenerator<string, Served<T>, undefined> {
     const { scope, task, request } = input;
     const { limits } = this.#parts.config;
     let rejected: readonly Rejection[] = [];
@@ -189,11 +207,13 @@ class Gateway implements ModelPort {
         return (served = yield* run.serve());
       } finally {
         rejected = run.rejected;
+        watch.tried(run.asked);
         // A call that was given up says nothing about the model.
         if (!deadline.abandoned) input.after?.(admitted, { startedAt, failures: run.failures, ...(served ? { served } : {}) });
       }
     } catch (error) {
       if (deadline?.abandoned) throw deadline.explain(error);
+      watch.failed(deadline?.explain(error) ?? error);
       throw await this.#refused(scope, ROUTED_TASKS.includes(task) ? task : 'unknown', deadline?.explain(error) ?? error, rejected);
     } finally {
       deadline?.end();
@@ -291,7 +311,7 @@ export function createModelGateway(options: GatewayOptions): ModelGateway {
   const usage = createUsageLedger({ events: storage.events, clock });
   const health: HealthCounters = { auditFailures: 0, usageFailures: 0, settlementFailures: 0 };
   const shared = {
-    config, settings, budget, usage, clock, wait, ledger, outside, health, giveWay: options.giveWay ?? runtimeGiveWay, ...(options.rollout ? { rollout: options.rollout } : {}),
+    config, settings, budget, usage, clock, wait, ledger, outside, health, giveWay: options.giveWay ?? runtimeGiveWay, ...(options.rollout ? { rollout: options.rollout } : {}), ...(options.telemetry ? { telemetry: options.telemetry } : {}),
     backends: createBackends(config, { fetcher: options.fetcher, secrets: options.secrets, outside, wait, ...(options.mock ? { mock: options.mock } : {}) }),
     cache: createResponseCache({ kv: storage.kv, crypto }),
     ids: options.ids ?? createIdGenerator({ clock }),

@@ -103,6 +103,7 @@ test('the environment mapping is pure and typed', () => {
     MODEL_FIRST_START: 'adopt',
     SECRET_SCHEMES: 'env, file',
     TELEMETRY_SAMPLE_RATIO: '0.25',
+    TELEMETRY_HEADERS_REF: 'env:COLLECTOR_HEADERS',
     LIMIT_MAX_TOOL_STEPS: '4',
     PATH: '/usr/bin',
     UNRELATED: 'ignored',
@@ -115,6 +116,7 @@ test('the environment mapping is pure and typed', () => {
   assert.deepEqual(config.store, { kind: 'sqlite', path: './data/dev.sqlite', poolSize: 10 });
   assert.equal(config.model.firstStart, 'adopt');
   assert.equal(config.telemetry.sampleRatio, 0.25);
+  assert.equal(config.telemetry.headersRef, 'env:COLLECTOR_HEADERS');
   assert.equal(config.limits.maxToolSteps, 4);
   assert.deepEqual(config.secrets.schemes, ['env', 'file']);
 });
@@ -124,6 +126,7 @@ test('a malformed environment value is rejected with the config path, not coerce
   assert.deepEqual(pathsOf(configFromEnv({ PORT: '' })), ['server.port']);
   assert.deepEqual(pathsOf(configFromEnv({ STORE: 'postgres', STORE_URL_REF: 'postgres://u:p@h/db' })), ['store.urlRef']);
   assert.deepEqual(pathsOf(configFromEnv({ ROLE: 'boss' })), ['role']);
+  assert.deepEqual(pathsOf(configFromEnv({ TELEMETRY_HEADERS_REF: 'authorization=Bearer hunter2' })), ['telemetry.headersRef'], 'the credential itself is no reference');
 });
 
 test('an endpoint cannot carry a credential or be something other than a URL', () => {

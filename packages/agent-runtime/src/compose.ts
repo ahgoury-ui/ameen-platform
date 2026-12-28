@@ -12,6 +12,7 @@ import { UNSEEN } from './intake.js';
 import { listed, localized } from './text.js';
 import type { Part, TurnContext } from './types.js';
 import { STRICTER, WORDING_TASK } from './instructions.js';
+import { watchCheck } from './watching.js';
 
 
 function digitsOf(ctx: TurnContext): Set<string> {
@@ -20,6 +21,11 @@ function digitsOf(ctx: TurnContext): Set<string> {
 
 /** Whether a text may be sent: grounded, and nothing a guard holds back. Returns what speaks against it. */
 export function objectionTo(ctx: TurnContext, text: string): string | undefined {
+  // Told is the kind of the objection. What follows it can hold several kinds, and never leaves here.
+  return watchCheck(ctx.options.telemetry, 'answer', () => objection(ctx, text), (found) => (found?.startsWith('guard:') ? `guard_${found.slice(6)}` : found?.split(':')[0]));
+}
+
+function objection(ctx: TurnContext, text: string): string | undefined {
   const guard = guardOutput(text, { systemTexts: ctx.systemTexts, knownDigits: digitsOf(ctx), tokens: ctx.tokens });
   if (guard) return `guard:${guard.category}`;
   const verdict = verifyGrounding(text, ctx.evidence, ctx.fixed);

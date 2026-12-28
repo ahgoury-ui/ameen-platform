@@ -18,6 +18,7 @@ import { suggestionAfter } from './signals.js';
 import type { Switches } from './switches.js';
 import { conduct } from './turn.js';
 import type { Dialogue, Pending, RuntimeLimits, RuntimeMode, RuntimeOptions, TurnContext } from './types.js';
+import type { TurnWatch } from './watching.js';
 
 /** One turn that a node has taken: what it was received with, and the session as it was taken. */
 export interface Work {
@@ -32,6 +33,8 @@ export interface Work {
   readonly startedAt: number;
   /** The last turn of the session that had ended the ordinary way when the message arrived. */
   readonly sawLast?: string;
+  /** Where the end of the turn is noted for telemetry. */
+  readonly watch: TurnWatch;
 }
 
 /** The conversation of a turn by its key, which is a digest, and its beginning, when that is known. */

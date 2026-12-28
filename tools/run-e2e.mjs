@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { join } from 'node:path';
 import { repoRoot } from './lib/files.mjs';
-import { visitConsole, visitKnowledge, visitWizard } from './lib/console-visit.mjs';
+import { siteOf, visitConsole, visitKnowledge, visitWizard } from './lib/console-visit.mjs';
 import { eventsOf, send } from './lib/http-client.mjs';
 
 /** What each tenant's customer does: a look at something, and a change that is confirmed, repeated with the same key, and declined. `knows`: a question to its documents, the answer and the source. `members`: one that only members are answered. */
@@ -41,13 +41,14 @@ async function startProcess() {
 
 /**
  * One customer's visit, from the page of the site to the end of the conversation.
- * @param {{ api: { host: string, port: number }, site: number }} server
+ * @param {import('./lib/console-visit.mjs').Places} places
  * @param {keyof typeof JOURNEYS} tenant
  */
-async function visit({ api, site }, tenant) {
+async function visit(places, tenant) {
+  const { api } = places;
   const { look, found, component, knows, members, change, locale } = JOURNEYS[tenant];
   const host = `${tenant}.localhost:${api.port}`;
-  const origin = `http://localhost:${site}`;
+  const { url: origin, at } = siteOf(places);
   let count = 0;
   /** @param {string} path @param {import('./lib/http-client.mjs').Call} [call] */
   const ask = async (path, call = {}) => {
@@ -56,13 +57,13 @@ async function visit({ api, site }, tenant) {
     return answer;
   };
   // The site embeds the script, the script opens the frame, and only this site may hold it.
-  const page = await send({ host: '127.0.0.1', port: site }, 'localhost', `/${tenant}`);
+  const page = await send(at, 'localhost', `/${tenant}`);
   assert.ok(page.text.includes(`<script src="http://${host}/widget.js" async></script>`));
   assert.match((await ask('/widget.js')).text, /ameenChat/);
   assert.match(String((await ask('/widget')).headers['content-security-policy']), new RegExp(`frame-ancestors 'self' ${origin}$`));
   for (const file of ['frame', 'chat', 'brand', 'cards', 'client', 'bridge', 'dom', 'style', 'texts']) await ask(`/widget/${file}.js`);
 
-  const token = (await send({ host: '127.0.0.1', port: site }, 'localhost', `/token/${tenant}`, { method: 'POST' })).text;
+  const token = (await send(at, 'localhost', `/token/${tenant}`, { method: 'POST' })).text;
   const opened = (await ask('/v1/disclosure', { token, body: { locale } })).json;
   assert.ok(opened.disclosure.text.length > 20 && opened.signedIn === true && opened.locale === locale, JSON.stringify(opened));
   const { sessionId } = opened;
@@ -104,15 +105,21 @@ async function visit({ api, site }, tenant) {
   return count;
 }
 
+/**
+ * Every journey, on a server that runs, wherever it does. Its demo tenants are as `serve --demo` makes them, and nobody was there before.
+ * @param {import('./lib/console-visit.mjs').Places} places @returns {Promise<string[]>} what was done
+ */
+export async function runJourneys(places) {
+  const tenants = /** @type {(keyof typeof JOURNEYS)[]} */ (Object.keys(JOURNEYS));
+  const lines = await Promise.all(tenants.map(async (tenant) => `${tenant}: ${await visit(places, tenant)} messages, as expected`));
+  return [...lines, await visitConsole(places), await visitKnowledge(places), await visitWizard(places)];
+}
+
 /** Runs every journey. @returns {Promise<string[]>} what was done, one line per tenant */
 export async function runEndToEnd() {
   const server = await startProcess();
   try {
-    const tenants = /** @type {(keyof typeof JOURNEYS)[]} */ (Object.keys(JOURNEYS));
-    const lines = await Promise.all(tenants.map(async (tenant) => `${tenant}: ${await visit(server, tenant)} messages, as expected`));
-    lines.push(await visitConsole(server));
-    lines.push(await visitKnowledge(server));
-    lines.push(await visitWizard(server));
+    const lines = await runJourneys(server);
     server.child.send('shutdown');
     const timer = setTimeout(() => server.child.kill('SIGKILL'), STOPPED_WITHIN_MS);
     assert.equal(await server.exited, 0, 'the server stops cleanly');

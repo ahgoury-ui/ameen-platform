@@ -1,5 +1,6 @@
 /** A small HTTP client that can say which host it means, whatever address it connects to. For the end-to-end script and tests. */
 import { request } from 'node:http';
+import { request as secureRequest } from 'node:https';
 
 /**
  * @typedef {object} Call
@@ -13,7 +14,7 @@ import { request } from 'node:http';
 /** @typedef {{ status: number, headers: import('node:http').IncomingHttpHeaders, text: string, json: any }} Answer */
 
 /**
- * @param {{ host: string, port: number }} address
+ * @param {{ host: string, port: number, ca?: string }} address with `ca`, over TLS, and the certificate is one of that authority
  * @param {string} host the host name the request is for
  * @param {string} path
  * @param {Call} [call]
@@ -22,7 +23,8 @@ import { request } from 'node:http';
 export function send(address, host, path, { method, token, body, headers = {}, timeoutMs = 60_000, localAddress } = {}) {
   const payload = body === undefined ? undefined : typeof body === 'string' || body instanceof Uint8Array ? body : JSON.stringify(body);
   return new Promise((resolve, reject) => {
-    const outgoing = request({
+    const outgoing = (address.ca === undefined ? request : secureRequest)({
+      ...(address.ca === undefined ? {} : { ca: address.ca, servername: '' }),
       host: address.host, port: address.port, path, method: method ?? (payload === undefined ? 'GET' : 'POST'), agent: false, timeout: timeoutMs, ...(localAddress === undefined ? {} : { localAddress }),
       headers: { host, ...(payload === undefined ? {} : { 'content-type': 'application/json', 'content-length': String(Buffer.byteLength(payload)) }), ...(token === undefined ? {} : { authorization: `Bearer ${token}` }), ...headers },
     }, (response) => {

@@ -38,8 +38,9 @@ jobs:
           # The store's PostgreSQL tests and tenant filter mutations run, and may not be skipped.
           TEST_POSTGRES_URL: postgres://postgres:local-test-only@127.0.0.1:55432/postgres
           REQUIRE_POSTGRES: "1"
-          # The job below has them, at the same time.
+          # Jobs below have them, at the same time.
           BROWSER_TESTS: elsewhere
+          CHART_TESTS: elsewhere
 
   # The widget and the consoles in the Chrome of the runner.
   browser:
@@ -83,3 +84,49 @@ jobs:
         run: node tools/test-compose.mjs --image ameen:ci --keys "$RUNNER_TEMP/pack-keys.json"
       - name: Try the recipe with systemd
         run: node tools/test-vm.mjs --image ameen:ci --keys "$RUNNER_TEMP/pack-keys.json"
+
+  # The chart: what it refuses and the walls of its pods, and then installed on a cluster of this runner, with
+  # the image built here. The programs are named by version and checksum, the nodes by digest.
+  cluster:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      HELM: /opt/cluster/helm
+      KUBECTL: /opt/cluster/kubectl
+      KUBECONFORM: /opt/cluster/kubeconform
+      KIND_NODE: docker.io/kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Get helm, kubectl, kind and kubeconform
+        run: |
+          sudo install -d -o "$(id -u)" /opt/cluster && cd /opt/cluster
+          fetch() { curl --fail --silent --show-error --location --retry 3 --output "$1" "$2" && echo "$3  $1" | sha256sum --check; }
+          fetch helm.tar.gz https://get.helm.sh/helm-v4.3.2-linux-amd64.tar.gz d1c0278d46beab79582d7e50f5b3dc206944ba8e577cde618513fd07daa53983
+          fetch kubeconform.tar.gz https://github.com/yannh/kubeconform/releases/download/v0.8.0/kubeconform-linux-amd64.tar.gz 9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883
+          fetch kubectl https://dl.k8s.io/release/v1.37.0/bin/linux/amd64/kubectl 6129359f4e1f3848a5572ccb0b26cf28b8ca08cef38c95a765b2f64a2c961a2f
+          fetch kind https://kind.sigs.k8s.io/dl/v0.33.0/kind-linux-amd64 aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d
+          tar --extract --gzip --file helm.tar.gz --strip-components 1 linux-amd64/helm
+          tar --extract --gzip --file kubeconform.tar.gz kubeconform
+          chmod 0755 helm kubectl kind kubeconform
+      - run: npm ci
+      - name: Render the chart and look at its walls
+        run: npm run check:chart
+        env:
+          REQUIRE_CHART_TOOLS: "1"
+      # The image takes minutes, and so does the cluster: at the same time.
+      - name: Build the image and start the cluster
+        run: |
+          node tools/make-pack-key.mjs --private "$RUNNER_TEMP/pack_key" --public "$RUNNER_TEMP/pack-keys.json"
+          /opt/cluster/kind create cluster --config tools/cluster/kind.yaml --image "$KIND_NODE" --wait 180s > "$RUNNER_TEMP/kind.log" 2>&1 & cluster=$!
+          docker build --file deploy/docker/Dockerfile --build-arg PACKS=release --build-arg "PACK_KEY_ID=$(node -p 'JSON.parse(fs.readFileSync(process.argv[1])).id' "$RUNNER_TEMP/pack-keys.json")" --secret "id=pack_key,src=$RUNNER_TEMP/pack_key" --tag ameen-platform:ci .
+          wait "$cluster" || { cat "$RUNNER_TEMP/kind.log"; exit 1; }
+          /opt/cluster/kind load docker-image ameen-platform:ci --name ameen
+      - name: Install the chart and try it
+        run: |
+          here="$(docker network inspect kind --format '{{range .IPAM.Config}}{{.Gateway}} {{end}}' | tr ' ' '\n' | grep --max-count 1 '\.')"
+          nodes="$(docker network inspect kind --format '{{range .IPAM.Config}}{{.Subnet}} {{end}}' | tr ' ' '\n' | grep --max-count 1 '\.')"
+          npm run test:cluster -- --image docker.io/library/ameen-platform:ci --keys "$RUNNER_TEMP/pack-keys.json" --here "$here" --nodes "$nodes"

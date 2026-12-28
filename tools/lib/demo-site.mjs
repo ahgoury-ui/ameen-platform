@@ -4,6 +4,7 @@
  * the consoles. Below /systems/ are two made-up systems to connect. For demonstrations only. It is there before the server, whose settings name it.
  */
 import { createServer } from 'node:http';
+import { createServer as createSecureServer } from 'node:https';
 import { DEMO_TENANTS, createDemoSignIn, seedDemoTenant } from './demo.mjs';
 import { seedDemoKnowledge } from './demo-knowledge.mjs';
 import { createStaffPages } from './demo-sign-in.mjs';
@@ -63,9 +64,11 @@ async function formOf(request) {
   return new URLSearchParams(text);
 }
 
-/** The site ends with the server. @param {import('node:http').RequestListener} listener @param {number} port @param {string} address @returns {Promise<number>} the port */
-async function listenAt(listener, port, address) {
-  const site = createServer(listener);
+/** @typedef {{ readonly host: string, readonly key: string, readonly cert: string }} Outside where a server on another machine finds the site, and its certificate */
+
+/** The site ends with the server. @param {import('node:http').RequestListener} listener @param {number} port @param {string} address @param {Outside} [outside] @returns {Promise<number>} the port */
+async function listenAt(listener, port, address, outside) {
+  const site = outside ? createSecureServer({ key: outside.key, cert: outside.cert }, listener) : createServer(listener);
   await new Promise((resolve, reject) => {
     site.once('error', reject);
     site.listen(port, address, () => resolve(undefined));
@@ -78,8 +81,9 @@ async function listenAt(listener, port, address) {
 /**
  * Opens the site. `settings` are what the server must be started with, `seed` makes the tenants once it runs.
  * @param {number} port
+ * @param {Outside} [outside] for a server that is not on this machine: the consoles are then reached over TLS as well
  */
-export async function openDemoSite(port) {
+export async function openDemoSite(port, outside) {
   const signIn = createDemoSignIn();
   const tenants = /** @type {(keyof typeof DEMO_TENANTS)[]} */ (Object.keys(DEMO_TENANTS));
   /** @type {ReturnType<typeof createStaffPages>} */
@@ -109,19 +113,20 @@ export async function openDemoSite(port) {
       response.writeHead(status, { 'content-type': `${type}; charset=utf-8`, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer', ...(location === undefined ? {} : { location }) }).end(text);
     });
   };
-  const own = await listenAt(listener, port, '127.0.0.1');
+  const own = await listenAt(listener, port, outside ? '0.0.0.0' : '127.0.0.1', outside);
   // `localhost` stands for both addresses, and the server asks at the first it is given. A machine without IPv6 has only the other.
-  await listenAt(listener, own, '::1').catch(() => own);
-  const url = `http://localhost:${own}`;
+  if (!outside) await listenAt(listener, own, '::1').catch(() => own);
+  const url = outside ? `https://${outside.host}:${own}` : `http://localhost:${own}`;
   base = url;
   const staff = createDemoStaff(url);
-  pages = createStaffPages(staff, tenants, page);
+  pages = createStaffPages(staff, tenants, page, outside ? 'https:' : 'http:');
   return Object.freeze({
     url,
     port: own,
+    signIn,
     /** The operator's settings: where its console is, who its staff are, and that this site may be asked for a token. */
     settings: { consoleHost: CONSOLE_HOST, platformIssuers: [staff.platformIssuer()], outbound: [{ origin: url }] },
-    /** @param {import('@ameen/server').PlatformServer} server */
+    /** @param {Pick<import('@ameen/server').PlatformServer, 'modules' | 'address'>} server */
     async seed({ modules, address }) {
       api = address.port;
       for (const tenant of tenants) {

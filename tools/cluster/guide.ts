@@ -21,7 +21,7 @@ const [one, colour] = [blocksOf(SECTION), blocksOf(COLOURS)];
 export const STEPS = Object.freeze({
   keys: one(/make-signing-key/), secrets: one(/create secret/), claim: one(/PersistentVolumeClaim/), install: one(/^helm install/), upgrade: one(/^helm upgrade .* --timeout 10m$/m),
   backup: one(/create job/), carryOut: one(/createReadStream/), stop: one(/--set stopped=true --set backup\.helper/), carryIn: one(/createWriteStream/), database: one(/^ALTER DATABASE/), restore: one(/--set restore\.file/),
-  front: colour(/^helm install ameen-front /m), beside: colour(/^helm install ameen-green /m), swap: colour(/^  to=/m), stay: colour(/^helm uninstall ameen /m), remove: colour(/^helm uninstall ameen-green /m),
+  front: colour(/^helm install ameen-front /m), beside: colour(/^helm install ameen-green /m), look: colour(/port-forward/), back: colour(/^helm upgrade ameen-front .*front\.to=ameen$/m), whoServes: colour(/^serves=\$/m), swap: colour(/^  to=/m), stay: colour(/^helm uninstall ameen /m), remove: colour(/^helm uninstall ameen-green /m),
 });
 
 /** In a directory that has what the guide asks for, with some words changed, such as `<file>`. Does not hold up this process, and ends early when a pod is stuck: Helm would wait its ten minutes. */
@@ -29,7 +29,7 @@ export async function follow(step: keyof typeof STEPS, folder: string, image: st
   const text = changes.reduce((words, [from, to]) => words.replaceAll(from, to), STEPS[step]);
   const programs = [process.env['HELM'], process.env['KUBECTL']].flatMap((path) => (path === undefined ? [] : [dirname(path)]));
   // A group of its own, so that the end of the shell is the end of Helm.
-  const child = spawn('sh', ['-e', '-c', text], { cwd: folder, detached: true, env: { ...process.env, AMEEN_IMAGE: image, PATH: [...programs, process.env['PATH']].join(delimiter) }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn('sh', ['-e', '-c', text], { cwd: folder, detached: true, env: { ...process.env, AMEEN_IMAGE: image, serves: 'ameen', PATH: [...programs, process.env['PATH']].join(delimiter) }, stdio: ['ignore', 'pipe', 'pipe'] });
   let said = '';
   for (const stream of [child.stdout, child.stderr]) stream.on('data', (part: Buffer) => (said += part.toString()));
   const ended = new Promise<number | null>((resolve, reject) => void child.on('error', reject).on('close', resolve));

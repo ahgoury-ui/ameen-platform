@@ -88,7 +88,7 @@ let talked = 4;
 const colours = colourChecks({
   image, next, removes, operator, customers: CUSTOMERS,
   as: (step, changes) => as(step, changes),
-  take: (name) => change({ ...SPLIT, logLevel: 'info', image: { name: named(name)[0], acceptTag: named(name)[1] } }),
+  take: (name) => change({ ...SPLIT, logLevel: 'info', front: { name: `${RELEASE}-front` }, image: { name: named(name)[0], acceptTag: named(name)[1] } }),
   talking: async (does) => nobodyWaits(await underTraffic(CUSTOMERS * talked++, does, FRONT_PORT)),
 });
 
@@ -153,6 +153,8 @@ const CHECKS: [name: string, run: () => Promise<void> | void][] = [
   ['the backup is carried out and in again, and restored into a new database, by the steps of the guide', async () => {
     const file = (await as('carryOut')).trim().split('\n').at(-1) ?? '';
     assert.match(file, /^ameen-\d{8}T\d{9}Z\.backup$/);
+    // As a cluster that scales by load would have: another than Helm says how many pods there are.
+    await kubectlLater('scale', `deployment/${RELEASE}-server`, '--replicas=3');
     await as('stop');
     assert.deepEqual(pods('server'), []);
     assert.equal(inSpace('get', `cronjob/${RELEASE}-backup`, '--output', 'jsonpath={.spec.suspend}'), 'true');

@@ -11,6 +11,8 @@ import { FRONT_PORT, wayToFront } from './objects.js';
 import type { Operator } from './operator.js';
 
 const GREEN = `${RELEASE}-green`;
+/** The switch of the guide with its two names the other way round. */
+const BACK = [['  from=ameen\n  to=ameen-green\n', '  from=ameen-green\n  to=ameen\n']] as const;
 /** Long enough for each customer to say something to the colour that serves now. */
 const STAY_MS = 5000;
 
@@ -54,8 +56,11 @@ async function whoDoes({ operator }: Colours): Promise<string> {
   return pod === undefined ? RELEASE : GREEN;
 }
 
-export const colourChecks = (its: Colours): [name: string, run: () => Promise<void>][] => [
+type Checks = [name: string, run: () => Promise<void>][];
+
+const sideBySide = (its: Colours): Checks => [
   ['blue and green: the front, once brought in, leads to the release that serves', async () => {
+    its.take(its.image);
     await its.as('front');
     apply(wayToFront(its.image));
     kubectl(['--namespace', DATA, 'rollout', 'status', 'deployment/way-to-front', '--timeout=180s']);
@@ -78,12 +83,12 @@ export const colourChecks = (its: Colours): [name: string, run: () => Promise<vo
     await its.talking(async (traffic) => {
       await its.as('beside');
       await leadsTo(RELEASE);
+      assert.match(await its.as('look', [['<host of a tenant>', 'demo-shop.localhost']]), /^\{.+\}\s*$/m, 'it can be looked at before anybody is sent there');
       assert.equal(migrations().at(-1), '9001_adds');
       assert.deepEqual(roles(GREEN), ['edge', 'edge'], 'the one that waits has no worker');
       assert.ok(!has(`cronjob/${GREEN}-backup`) && has(`cronjob/${RELEASE}-backup`), 'one backup each night');
       assert.equal(await whoDoes(its), RELEASE);
-      const there = [['  from=ameen\n  to=ameen-green\n', '  from=ameen-green\n  to=ameen\n']] as const;
-      for (const [release, changes] of [[GREEN, []], [RELEASE, there], [GREEN, []]] as const) {
+      for (const [release, changes] of [[GREEN, []], [RELEASE, BACK], [GREEN, []]] as const) {
         const [began, answered] = [performance.now(), traffic.answered()];
         await its.as('swap', changes);
         await leadsTo(release);
@@ -94,16 +99,37 @@ export const colourChecks = (its: Colours): [name: string, run: () => Promise<vo
     });
     assert.deepEqual(pods('server').map(({ metadata }) => metadata.name as string).sort(), blue, 'no pod of the old one was started for the way back');
   }],
-  ['a switch to a release with too few pods changes nothing', async () => {
+];
+
+const backAndOn = (its: Colours): Checks => [
+  ['where the one that was left has fewer pods, the way back gives it what is missing first; and in a hurry one command leads there at once', async () => {
     await kubectlLater('scale', `deployment/${RELEASE}-server`, '--replicas=1');
     await kubectlLater('rollout', 'status', `deployment/${RELEASE}-server`, '--timeout=120s');
-    await assert.rejects(its.as('swap', [['  from=ameen\n  to=ameen-green\n', '  from=ameen-green\n  to=ameen\n']]), /ameen has 1 pods ready and ameen-green 2: nothing was changed/);
+    await its.as('swap', BACK);
+    await leadsTo(RELEASE);
+    assert.equal(pods('server').length, 2);
+    await its.as('swap');
     await leadsTo(GREEN);
+    await its.as('back');
+    await leadsTo(RELEASE);
+    await its.as('swap');
+    await leadsTo(GREEN);
+  }],
+  ['in the directory of the old release the last step refuses, and removes nothing', async () => {
+    const before = pods('server', GREEN).map(({ metadata }) => metadata.name as string).sort();
+    its.take(its.image);
+    await assert.rejects(its.as('stay'), /sameRelease: \S+ runs, and this would bring /);
+    its.take(its.next);
+    assert.deepEqual(pods('server', GREEN).map(({ metadata }) => metadata.name as string).sort(), before);
+    assert.ok(has(`deployment/${RELEASE}-server`) && pods('server').length === 2);
   }],
   ['the new one takes the jobs and the backups, and the old one goes, under traffic', async () => {
     await its.talking(async () => void (await its.as('stay')));
     assert.ok(!has(`deployment/${RELEASE}-server`) && !has(`cronjob/${RELEASE}-backup`) && has(`cronjob/${GREEN}-backup`));
     assert.deepEqual(roles(GREEN), ['edge', 'edge', 'worker']);
     assert.equal(await whoDoes(its), GREEN);
+    assert.equal((await its.as('whoServes', [["instance}')\n", "instance}')\necho \"$serves\"\n"]])).trim(), GREEN);
   }],
 ];
+
+export const colourChecks = (its: Colours): Checks => [...sideBySide(its), ...backAndOn(its)];

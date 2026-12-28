@@ -23,6 +23,12 @@ reader:
 # No pod of the platform runs and no backup begins: for a restore, or while the database is elsewhere.
 stopped: false
 
+# Blue and green (decision 0106): two releases on one database, and a third that leads to one of them.
+# This release waits beside the one that serves: no jobs, no backup, and a migration that only adds.
+standby: false
+# This release is only the way in (Service, and Ingress or Routes), to the pods of the release named here.
+front: { to: "" }
+
 server:
   replicas: 2
   # Requests and jobs in one kind of pod, or in two (ROLE=all, or edge and worker).

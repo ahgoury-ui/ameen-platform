@@ -57,5 +57,11 @@
 {{- if and $v.reader.modelsClaim (ne $v.reader.mode "closed") }}{{ $p = append $p "reader.modelsClaim is for reader.mode closed: nobody else would use it" }}{{ end -}}
 {{- if and $v.restore.file (not $v.stopped) }}{{ $p = append $p "restore.file needs stopped: a server would write into what is being restored" }}{{ end -}}
 {{- if and (or $v.restore.file $v.backup.helper) (not $v.backup.enabled) }}{{ $p = append $p (printf "%s needs backup.enabled: it uses the volume of the backups" (ternary "restore.file" "backup.helper" (not (empty $v.restore.file)))) }}{{ end -}}
+{{- if and $v.standby (ne $v.expose.kind "tls-elsewhere") }}{{ $p = append $p "standby: a release that waits beside another has no way in of its own; set expose.kind to tls-elsewhere" }}{{ end -}}
+{{- if and $v.standby (or $v.restore.file $v.backup.helper) }}{{ $p = append $p "standby: the backups belong to the release that serves" }}{{ end -}}
+{{- if $v.front.to }}
+  {{- if eq $v.front.to .Release.Name }}{{ $p = append $p "front.to must name another release: this one has no pods" }}{{ end -}}
+  {{- if or $v.standby $v.stopped $v.restore.file $v.backup.helper }}{{ $p = append $p "front.to makes only the way in: standby, stopped, restore.file and backup.helper are for the releases with the pods" }}{{ end -}}
+{{- end -}}
 {{- if $p }}{{ fail (printf "\nthe chart is not rendered:\n- %s\n" (join "\n- " (uniq $p))) }}{{ end -}}
 {{- end -}}

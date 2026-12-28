@@ -517,6 +517,19 @@
     "stopped": {
       "type": "boolean"
     },
+    "standby": {
+      "type": "boolean"
+    },
+    "front": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "to": {
+          "type": "string",
+          "pattern": "^$|^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$"
+        }
+      }
+    },
     "restore": {
       "type": "object",
       "additionalProperties": false,

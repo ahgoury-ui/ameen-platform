@@ -1,4 +1,7 @@
-{{ .Release.Name }} runs as {{ ternary "edge and worker" "all in one" .Values.server.split }}. Documents of strangers: {{ .Values.reader.mode }}.
+{{- if .Values.front.to }}
+{{ .Release.Name }} leads to {{ .Values.front.to }}. It has no pods of its own.
+{{- else }}
+{{ .Release.Name }} runs as {{ if .Values.standby }}edge, and WAITS beside another release: no jobs, no backup{{ else }}{{ ternary "edge and worker" "all in one" .Values.server.split }}{{ end }}. Documents of strangers: {{ .Values.reader.mode }}.
 {{- if eq .Values.reader.mode "accept-without-walls" }}
 WARNING: documents are read beside the secrets of the server and with its network (READ_WITHOUT_WALLS=accept).
 {{- end }}
@@ -19,3 +22,4 @@ STOPPED: nobody is served and no backup is made until stopped is taken away.
 {{- end }}
 The network policies hold only where the network plugin of the cluster keeps them.
 Guide: docs/guides/deploy.md
+{{- end }}

@@ -72,7 +72,12 @@ test('production does not start on what is made for a demonstration, and every r
   assert.match(problemsOf(() => checkConfig(loadConfig({ ...sound, server: { trustedProxies: ['none'] } }))).join(), /^READER_SOCKET must name/);
   assert.deepEqual(problemsOf(() => checkRoutes(loadConfig(sound), offlineGatewayConfig())).length, 2, 'a mock route, and no provider called main');
   assert.deepEqual(problemsOf(() => checkConfig(loadConfig({}))), []);
-  for (const unsound of [{ model: { provider: 'main' } }, { model: { endpoint: 'https://model.example' } }, { role: 'worker' }, { telemetry: { exporter: 'otlp', endpoint: 'https://t.example' } }]) assert.equal(problemsOf(() => checkConfig(loadConfig(unsound))).length, 1, JSON.stringify(unsound));
+  const told = (endpoint: string, more: object = {}) => problemsOf(() => checkConfig(loadConfig({ ...sound, telemetry: { exporter: 'otlp', endpoint, ...more } })));
+  for (const endpoint of ['https://t.example', 'http://collector.telemetry.svc:4318', 'https://t.example/otlp']) assert.deepEqual(told(endpoint), [], endpoint);
+  assert.deepEqual(told('https://t.example', { headersRef: 'env:COLLECTOR' }), []);
+  assert.deepEqual(told('http://127.0.0.1:4318', { headersRef: 'env:COLLECTOR' }), []);
+  assert.match(told('http://collector.example:4318', { headersRef: 'env:COLLECTOR' }).join(), /in the clear/);
+  for (const unsound of [{ model: { provider: 'main' } }, { model: { endpoint: 'https://model.example' } }, { role: 'worker' }, { telemetry: { exporter: 'otlp', endpoint: 'https://t.example/v1/traces' } }, { telemetry: { endpoint: 'https://t.example' } }, { telemetry: { exporter: 'console', headersRef: 'env:COLLECTOR' } }]) assert.equal(problemsOf(() => checkConfig(loadConfig(unsound))).length, 1, JSON.stringify(unsound));
 });
 
 test('the operator\'s settings: a misspelled setting, a secret in place of a reference and an unknown store are refused', () => {
@@ -221,9 +226,10 @@ test('the name of a customer comes from the token they signed in with; a custome
 
 test('a counter that rises is an alert, once for each rise', async () => {
   const alerts: unknown[] = [];
+  const counted: unknown[] = [];
   const counters = { unreportedLedgerRefusals: 0, identityRecordsDropped: 0 } as { -readonly [K in keyof Counters]: number };
   let refreshed = 0;
-  const monitor = createMonitor({ counters: () => ({ ...counters }), refresh: async () => (refreshed += 1), log: (level, event, fields) => void alerts.push([level, event, fields]) });
+  const monitor = createMonitor({ counters: () => ({ ...counters }), refresh: async () => (refreshed += 1), log: (level, event, fields) => void alerts.push([level, event, fields]), telemetry: { counter: (name, value, attributes) => void counted.push([name, value, attributes?.['ameen.incident']]) } });
   await monitor.look();
   counters.unreportedLedgerRefusals = 2;
   await monitor.look();
@@ -231,6 +237,7 @@ test('a counter that rises is an alert, once for each rise', async () => {
   counters.unreportedLedgerRefusals = 3;
   await monitor.look();
   assert.deepEqual(alerts, [['error', 'server.alert', { counter: 'unreportedLedgerRefusals', total: 2, since: 2 }], ['error', 'server.alert', { counter: 'unreportedLedgerRefusals', total: 3, since: 1 }]]);
+  assert.deepEqual(counted, [['ameen.incidents', 0, 'unreportedLedgerRefusals'], ['ameen.incidents', 0, 'identityRecordsDropped'], ['ameen.incidents', 2, 'unreportedLedgerRefusals'], ['ameen.incidents', 1, 'unreportedLedgerRefusals']], 'every counter is there from the first look on');
   assert.equal(refreshed, 4);
 });
 

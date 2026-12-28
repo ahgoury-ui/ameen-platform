@@ -29,6 +29,7 @@ import { createSessions } from './sessions.js';
 import type { StoreAdapter } from '@ameen/store';
 import type { PictureReader } from '@ameen/knowledge';
 import { parseOperatorSettings, type OperatorSettings } from './settings.js';
+import { createTelemetry, type TelemetryOptions } from './telemetry/index.js';
 import { createWorker, type Worker } from './worker.js';
 
 export interface ServerOptions {
@@ -50,6 +51,8 @@ export interface ServerOptions {
   readonly txt?: TxtResolver;
   /** For tests, in place of the network to the models. */
   readonly fetcher?: Fetcher;
+  /** For tests: how often what is measured is sent, and where the lines of the `console` exporter go. */
+  readonly telemetry?: Pick<TelemetryOptions, 'timing' | 'write'>;
   /** For tests: stands between the modules and the store, such as to let a write fail. */
   readonly wrapStore?: (store: StoreAdapter) => StoreAdapter;
   /** The operator's settings as a value, in place of their file. For tests and the demonstration: refused in production. */
@@ -75,6 +78,9 @@ const NOTICE_MS = 500;
 const CLOSE_MS = 15_000;
 /** What is still counted of a new model gets so long. A call beside a served one that takes longer is lost, and nothing with it. */
 const MODELS_MS = 5000;
+/** What is measured gets so long to leave, beside the store that closes, and a last line of the log so long after it. */
+const TOLD_MS = 3000;
+const LAST_LINE_MS = 500;
 const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 interface Parts {
@@ -115,7 +121,7 @@ async function listenerOf(modules: Modules, log: Log, refusals: Refusals, stream
   const admin = createAdmin({ entrance, controlPlane: modules.controlPlane, signIn, assets: console, description: JSON.stringify(describeRoutes(modules.controlPlane.routes, '/admin/api')), refusals, log, bodyMs: 10_000, production: config.environment === 'production' });
   const openapi = JSON.stringify(JSON.parse(await readFile(new URL('../openapi.json', import.meta.url), 'utf8')));
   const ready = (): Promise<boolean> => store.platform.ready(platformScope()).then(() => true);
-  return createListener({ entrance, api, admin, assets, streams, channel, openapi, ids: createIdGenerator({ clock }), log, ready, maxInFlight: config.limits.requestsInFlight, maxPerTenant: config.limits.tenantRequestsInFlight });
+  return createListener({ entrance, api, admin, assets, streams, channel, openapi, ids: createIdGenerator({ clock }), log, telemetry: modules.telemetry.port, ready, maxInFlight: config.limits.requestsInFlight, maxPerTenant: config.limits.tenantRequestsInFlight });
 }
 
 function httpServer(listener: Listener, { role, limits, server: { keepAliveMs } }: PlatformConfig): Server {
@@ -158,9 +164,14 @@ async function drain({ config, modules, log, listener, streams, monitor, worker,
   await Promise.race([modules.models.settled().then(() => modules.modelLife.settled()), pause(MODELS_MS)]);
   const written = (await Promise.all([modules.identity.settled(5000), modules.refusals.settled(5000)])).every(Boolean);
   if (!written) log('error', 'server.records.unwritten', {});
+  const { telemetry } = modules;
+  const toldBy = performance.now() + TOLD_MS;
+  const told = telemetry.flush(TOLD_MS);
   const shut = modules.store.platform.close(platformScope()).then(() => true, (error: unknown) => (log('error', 'store.close.failed', errorFields(error)), true));
   if (!(await Promise.race([shut, pause(CLOSE_MS).then(() => false)]))) log('error', 'store.close.late', {});
   log('info', 'server.stopped', { clean: ended });
+  await told;
+  await telemetry.close(Math.max(LAST_LINE_MS, toldBy - performance.now()));
 }
 
 function listen(http: Server, host: string, port: number): Promise<number> {
@@ -178,26 +189,31 @@ export async function startServer(options: ServerOptions): Promise<PlatformServe
   const config = loadConfig(options.config);
   checkConfig(config);
   const clock = options.clock ?? systemClock;
-  const { role, telemetry, server } = config;
-  const log = options.log ?? createLog({ level: telemetry.logLevel, service: telemetry.serviceName, clock });
+  const { role, server } = config;
+  const { logLevel: level, serviceName: service } = config.telemetry;
   const nodeId = createIdGenerator({ clock }).next('node');
+  const telemetry = createTelemetry({ config: config.telemetry, environment: config.environment, nodeId, clock, log: options.log ?? createLog({ level, service, clock }), ...(options.telemetry ?? {}) });
+  const { log } = telemetry;
   const began = performance.now();
   const onStage = (stage: string): void => {
     options.onStage?.(stage);
     log('info', 'server.start.stage', { stage, ms: Math.round(performance.now() - began) });
   };
   onStage('settings');
-  const modules = await createModules({ onStage, config, settings: await settingsOf(config, options.settings), environment: options.environment ?? {}, hooks: options.hooks ?? {}, clock, log, nodeId, ...(options.transport ? { transport: options.transport } : {}), ...(options.pictures ? { pictures: options.pictures } : {}), ...(options.fetcher ? { fetcher: options.fetcher } : {}), ...(options.txt ? { txt: options.txt } : {}), ...(options.wrapStore ? { wrapStore: options.wrapStore } : {}) });
+  const modules = await createModules({ onStage, config, settings: await settingsOf(config, options.settings), environment: options.environment ?? {}, hooks: options.hooks ?? {}, clock, log, telemetry, nodeId, ...(options.transport ? { transport: options.transport } : {}), ...(options.pictures ? { pictures: options.pictures } : {}), ...(options.fetcher ? { fetcher: options.fetcher } : {}), ...(options.txt ? { txt: options.txt } : {}), ...(options.wrapStore ? { wrapStore: options.wrapStore } : {}) }).catch(async (error: unknown) => {
+    await telemetry.close(LAST_LINE_MS);
+    throw error;
+  });
   try {
     onStage('switch');
     await modules.mode.refresh();
     onStage('listener');
     const refusals = createRefusals(modules.refusals, clock);
-    const caretaker = createCaretaker({ platform: modules.store.platform, trust: modules.trust, gateway: modules.gateway, tidy: () => modules.controlPlane.tidy(), tidyTenant: (scope) => modules.controlPlane.tidyTenant(scope), tendKnowledge: (scope) => modules.knowledge.tend(scope), log });
+    const caretaker = createCaretaker({ platform: modules.store.platform, trust: modules.trust, gateway: modules.gateway, tidy: () => modules.controlPlane.tidy(), tidyTenant: (scope) => modules.controlPlane.tidyTenant(scope), tendKnowledge: (scope) => modules.knowledge.tend(scope), telemetry: telemetry.port, log });
     const streams = createStreams();
     const listener = await listenerOf(modules, log, refusals, streams);
     const counters = (): Counters => countersOf(modules, refusals, caretaker);
-    const monitor = createMonitor({ counters, refresh: () => modules.mode.refresh(), log });
+    const monitor = createMonitor({ counters, refresh: () => modules.mode.refresh(), telemetry: telemetry.port, log });
     const worker = role === 'edge' ? undefined : createWorker({ store: modules.store, runtime: modules.runtime, retention: modules.trust.retention, knowledge: modules.knowledge, prepare: (scope) => modules.web.get(scope), clock, log, workerId: nodeId, leaseMs: 2 * config.limits.turnTimeoutMs + 60_000 });
     const http = httpServer(listener, config);
     const port = await listen(http, server.host, server.port);
@@ -209,6 +225,7 @@ export async function startServer(options: ServerOptions): Promise<PlatformServe
     return { address: { host: server.host, port }, role, modules, counters, caretaker, stop: () => (stopping ??= drain({ config, modules, log, listener, streams, monitor, worker, caretaker, http })) };
   } catch (error) {
     await modules.store.platform.close(platformScope()).catch(() => undefined);
+    await telemetry.close(LAST_LINE_MS);
     throw error;
   }
 }

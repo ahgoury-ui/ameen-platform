@@ -34,6 +34,7 @@ import { createPlatformMode, type PlatformMode } from './platform-mode.js';
 import { createSandbox } from './sandbox.js';
 import { makeSigningKeys, openSecrets, parseSigningKeys, readPeppers, readSecret } from './secrets.js';
 import type { OperatorSettings } from './settings.js';
+import type { HeaderSource, Telemetry } from './telemetry/index.js';
 import { createWebSettings, type WebSettingsStore } from './web-settings.js';
 
 export interface ModulesInput {
@@ -45,6 +46,7 @@ export interface ModulesInput {
   readonly hooks: HookModules;
   readonly clock: Clock;
   readonly log: Log;
+  readonly telemetry: Telemetry;
   readonly nodeId: string;
   /** For tests, in place of the network. */
   readonly transport?: Transport;
@@ -95,6 +97,8 @@ export interface Modules {
   /** Records of requests the server itself refused, written after the answer. */
   readonly refusals: Recorder;
   readonly failures: Failures;
+  /** Closed after everything else, with the last lines of the log. */
+  readonly telemetry: Telemetry;
 }
 
 const networkFetcher: Fetcher = (url, init) => fetch(url, init);
@@ -108,6 +112,12 @@ async function openStore({ config, clock, log }: ModulesInput, secrets: Secrets)
   // One file on one machine: its schema is brought up to date here. PostgreSQL is migrated by the owner role, before a start.
   await store.platform.migrate(platformScope());
   return store;
+}
+
+/** The headers a collector asks for, such as its key. They are the operator's, so they are read for the platform. */
+function collectorHeaders({ config }: ModulesInput, secrets: Secrets): HeaderSource | undefined {
+  const ref = config.telemetry.headersRef;
+  return ref === undefined ? undefined : { read: () => readSecret(secrets, ref, 'the collector (telemetry.headersRef)'), forget: () => secrets.forget(ref) };
 }
 
 async function signerOf({ config, log }: ModulesInput, secrets: Secrets): Promise<LedgerSigner> {
@@ -176,10 +186,10 @@ export async function customerName(_scope: TenantScope, { customer, principal }:
  * documents by that: here one person names a path and reads what it answers. No document and no
  * question goes to a model for a tenant that is in safe mode, is stopped, or may not have one at all.
  */
-function knowledgeOf({ settings, clock }: ModulesInput, { store, trust, models, registry, reader, pictures, transport }: Pick<Modules, 'store' | 'trust' | 'models' | 'registry' | 'reader'> & { readonly pictures: PictureReader | undefined } & { readonly transport: Transport }, modeOf: (scope: TenantScope) => Promise<RuntimeMode>): Knowledge {
+function knowledgeOf({ settings, clock, telemetry }: ModulesInput, { store, trust, models, registry, reader, pictures, transport }: Pick<Modules, 'store' | 'trust' | 'models' | 'registry' | 'reader'> & { readonly pictures: PictureReader | undefined } & { readonly transport: Transport }, modeOf: (scope: TenantScope) => Promise<RuntimeMode>): Knowledge {
   const { addresses, limits, nearness, outbound: allow } = settings.knowledge;
   return createKnowledge({
-    storage: store.storage, model: models.model, ledger: trust.ledger, clock, crypto: cryptoRegistry, limits, nearness, reader, wordsOf: synonymsOf(registry), ...(pictures ? { pictures } : {}),
+    storage: store.storage, model: models.model, ledger: trust.ledger, clock, crypto: cryptoRegistry, limits, nearness, reader, telemetry: telemetry.port, wordsOf: synonymsOf(registry), ...(pictures ? { pictures } : {}),
     ...(addresses ? { fetcher: createKnowledgeFetcher(createOutbound({ transport, resolver: createDnsResolver(), allow })) } : {}),
     mayCallModel: mayCallModelOf(registry, modeOf),
   });
@@ -195,11 +205,11 @@ function pictureReaderOf({ config, settings, clock, log }: ModulesInput, ledger:
 }
 
 function runtimeOf(input: ModulesInput, parts: Pick<Modules, 'store' | 'trust' | 'registry' | 'gateway' | 'models' | 'modelLife' | 'knowledge' | 'mode' | 'web'>): AgentRuntime {
-  const { config, clock, settings, nodeId } = input;
+  const { config, clock, settings, nodeId, telemetry } = input;
   const { turnTimeoutMs, modelTimeoutMs, maxToolSteps } = config.limits;
   const { store, trust, registry, gateway, models, modelLife, knowledge, mode, web } = parts;
   return createAgentRuntime({
-    storage: store.storage, ledger: trust.ledger, packs: registry, actions: gateway, model: models.model, knowledge, consent: trust.consent, clock, nodeId,
+    storage: store.storage, ledger: trust.ledger, packs: registry, actions: gateway, model: models.model, knowledge, consent: trust.consent, clock, nodeId, telemetry: telemetry.port,
     platformMode: () => mode.current(), timeZone: (tenant: Tenant) => web.timeZone(tenant), customerName, requiredConsent: settings.requiredConsent, onTurn: modelLife.noteTurn, proposals: modelLife.proposals,
     // A turn always runs in its tenant's flow here: the way in and the worker enter it first.
     limits: { turnTimeoutMs, modelTimeoutMs, maxToolSteps, leaseMs: Math.max(DEFAULT_LIMITS.leaseMs, 2 * turnTimeoutMs) },
@@ -233,8 +243,9 @@ function identityOf(input: ModulesInput, parts: { readonly store: StoreAdapter; 
 
 /** Opens the store and puts every module together. When something fails, the store is closed again. */
 export async function createModules(input: ModulesInput): Promise<Modules> {
-  const { config, settings, clock, log } = input;
+  const { config, settings, clock, log, telemetry } = input;
   const secrets = openSecrets({ config, settings, environment: input.environment, fetcher: networkFetcher, clock });
+  await telemetry.open(collectorHeaders(input, secrets));
   input.onStage('store');
   const opened = await openStore(input, secrets);
   const store = input.wrapStore?.(opened) ?? opened;
@@ -260,7 +271,7 @@ export async function createModules(input: ModulesInput): Promise<Modules> {
     const registry = createPackRegistry({ packs, installed: async () => currentTenant().packIds, overlays, defaultTimeoutMs });
     const gateway = createActionGateway({
       storage, ledger: trust.ledger, policy: policy.engine, packs: registry, identity, clock, secrets, hooks: registry.hooks, fixtures: registry.fixtures,
-      connectors: { outbound, postgres: createPgClientFactory() }, limits: { defaultTimeoutMs, maxResultBytes: config.limits.resultBytes }, secretSchemes: config.secrets.schemes,
+      connectors: { outbound, postgres: createPgClientFactory() }, limits: { defaultTimeoutMs, maxResultBytes: config.limits.resultBytes }, secretSchemes: config.secrets.schemes, telemetry: telemetry.port,
     });
     for (const kind of gateway.changeKinds) policy.approvals.register(kind);
     input.onStage('models');
@@ -274,7 +285,7 @@ export async function createModules(input: ModulesInput): Promise<Modules> {
     const controlPlane = createControlPlane({ storage, platform, trust, signer, identity, policy, packs, registry, overlays, gateway, models, modelLife, examine, knowledge, runtime, web, mode, credentials: secrets, sandbox: createSandbox({ packs, clock, defaultTimeoutMs, secretSchemes: config.secrets.schemes }), reservedScope, clock, crypto: cryptoRegistry, ...(config.region === undefined ? {} : { region: config.region }) });
     for (const kind of [...identity.changes.kinds, ...controlPlane.kinds]) policy.approvals.register(kind);
     const refusals = refusalsOf(trust, clock);
-    return Object.freeze({ config, settings, clock, store, secrets, outbound, trust, signerKeys: await signer.publicKeys(), identity, identityReads: createIdentityReads(identity), policy, packs, registry, overlays, gateway, models, modelLife, knowledge, reader, ...(pictureReader ? { pictureReader } : {}), runtime, mode, web, controlPlane, refusals, failures });
+    return Object.freeze({ config, settings, clock, store, secrets, outbound, trust, signerKeys: await signer.publicKeys(), identity, identityReads: createIdentityReads(identity), policy, packs, registry, overlays, gateway, models, modelLife, knowledge, reader, ...(pictureReader ? { pictureReader } : {}), runtime, mode, web, controlPlane, refusals, failures, telemetry });
   } catch (error) {
     await store.platform.close(platformScope()).catch(() => undefined);
     throw error;

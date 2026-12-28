@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { connect, type AddressInfo, type Socket } from 'node:net';
 import { test, type TestContext } from 'node:test';
 import { createWebChannel } from '@ameen/channels';
-import { createIdGenerator, systemClock, tenantScope, type Tenant, type TurnEvent } from '@ameen/kernel';
+import { safeTelemetry, createIdGenerator, systemClock, tenantScope, type Tenant, type TurnEvent } from '@ameen/kernel';
 import type { Api } from '../src/http/api.js';
 import type { Arrival, Visit } from '../src/http/enter.js';
 import { createListener, type Listener, type ListenerOptions } from '../src/http/listener.js';
@@ -29,7 +29,7 @@ async function front(t: TestContext, options: { readonly admitMs?: number; reado
     admin: { owns: () => false, open: () => false, serve: async () => undefined },
     api: { chat: async () => ({ ok: true }), ...options.api } as unknown as Api,
     assets: { ready: false, serve: () => false, page: () => undefined }, streams: createStreams(), channel: createWebChannel(), openapi: '{}',
-    ids: createIdGenerator({ clock: systemClock }), log: () => undefined, ready: async () => true, maxInFlight: 1000, maxPerTenant: 250, ...options.more,
+    ids: createIdGenerator({ clock: systemClock }), log: () => undefined, telemetry: safeTelemetry(), ready: async () => true, maxInFlight: 1000, maxPerTenant: 250, ...options.more,
   });
   const server = createServer((request, response) => listener.handle(request, response));
   await new Promise<void>((resolve) => void server.listen(0, '127.0.0.1', resolve));

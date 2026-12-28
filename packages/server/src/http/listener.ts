@@ -1,7 +1,7 @@
 /** Every request comes through here: which endpoint it is for, what happens around it, and how it is answered when it fails. */
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { WebChannel } from '@ameen/channels';
-import { ErrorCodes, toPlatformError, withTenant, type IdGenerator, type Tenant } from '@ameen/kernel';
+import { ErrorCodes, TELEMETRY_ATTRIBUTES, toPlatformError, withTenant, type IdGenerator, type TelemetryPort, type Tenant } from '@ameen/kernel';
 import { errorFields, type Log } from '../log.js';
 import { ADMIN, type Admin } from './admin.js';
 import type { Api } from './api.js';
@@ -21,6 +21,7 @@ export interface ListenerOptions {
   readonly openapi: string;
   readonly ids: IdGenerator;
   readonly log: Log;
+  readonly telemetry: Pick<TelemetryPort, 'histogram'>;
   readonly ready: () => Promise<boolean>;
   /** Requests that may be under way at once. */
   readonly maxInFlight: number;
@@ -48,6 +49,7 @@ export const ENDPOINTS = Object.freeze(['POST /v1/chat', 'POST /v1/chat/stream',
 const PREFLIGHT: Headers = { 'access-control-allow-methods': 'GET, POST', 'access-control-allow-headers': 'authorization, content-type', 'access-control-max-age': '600' };
 const VARY: Headers = { vary: 'Origin' };
 
+const METHODS: readonly string[] = TELEMETRY_ATTRIBUTES['http.request.method'];
 const BODY_MS = 10_000;
 
 function endpointsOf({ api, streams, channel, log, bodyMs = BODY_MS }: ListenerOptions): Readonly<Record<(typeof ENDPOINTS)[number], Endpoint>> {
@@ -132,7 +134,16 @@ class Requests implements Listener {
       const close: Headers = request.complete && this.#accepting ? {} : { connection: 'close' };
       sendError(response, error, requestId, { ...arrival?.cors, ...VARY, ...close }, this.#options.admin.owns(url.pathname));
     }
+    this.#measure(request, response, url, started, outcome, arrival?.tenant.id);
     log('debug', 'http.request', { requestId, route: `${request.method ?? ''} ${this.#knows(url) ? url.pathname : 'other'}`, outcome, tenant: arrival?.tenant.id, ms: Math.round(performance.now() - started) });
+  }
+
+  /** Which path it was is said only for the few that are the same for everybody. */
+  #measure({ method = '' }: IncomingMessage, { statusCode }: ServerResponse, url: URL, started: number, outcome: string, tenant: string | undefined): void {
+    const route = this.#options.admin.owns(url.pathname) ? '/admin' : this.#knows(url) ? url.pathname : 'other';
+    this.#options.telemetry.histogram('http.server.request.duration', (performance.now() - started) / 1000, {
+      'ameen.tenant.id': tenant, 'http.request.method': METHODS.includes(method) ? method : '_OTHER', 'http.route': route, 'http.response.status_code': statusCode, 'url.scheme': 'http', ...(statusCode >= 500 ? { 'error.type': outcome === 'ok' ? 'internal' : outcome } : {}),
+    });
   }
 
   #knows(url: URL): boolean {

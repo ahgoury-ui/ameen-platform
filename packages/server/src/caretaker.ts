@@ -3,7 +3,7 @@
  * is in the queue, a request about personal data that is late is on record, and a write whose
  * outcome nobody knows is noticed. The console shows the last two to the staff who can act.
  */
-import { platformScope, tenantScope, withTenant, type TenantScope } from '@ameen/kernel';
+import { platformScope, tenantScope, withTenant, type TelemetryPort, type TenantScope } from '@ameen/kernel';
 import type { ActionGateway } from '@ameen/action-gateway';
 import type { StoreAdapter } from '@ameen/store';
 import type { Trust } from '@ameen/trust';
@@ -20,6 +20,7 @@ export interface CaretakerOptions {
   /** Has the addresses of a tenant's sources read again when they are due. */
   readonly tendKnowledge: (scope: TenantScope) => Promise<void>;
   readonly log: Log;
+  readonly telemetry: Pick<TelemetryPort, 'gauge'>;
   /** Time between two rounds. Default 5 minutes. */
   readonly everyMs?: number;
 }
@@ -68,6 +69,7 @@ export function createCaretaker(options: CaretakerOptions): Caretaker {
     await options.tendKnowledge(scope).catch((error: unknown) => log('error', 'knowledge.tend.failed', { tenant: scope.tenantId, ...errorFields(error) }));
     const late = (await trust.requests.sweepOverdue(scope)).length;
     const unfinished = await countUnfinished(options, scope);
+    options.telemetry.gauge('ameen.actions.unfinished', unfinished);
     if (unfinished > 0) log('warn', 'actions.unfinished', { tenant: scope.tenantId, count: unfinished });
     if (late > 0) log('warn', 'requests.overdue', { tenant: scope.tenantId, count: late });
     return { unfinished, late };

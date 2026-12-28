@@ -14,6 +14,8 @@ export interface Migration {
   readonly version: string;
   readonly phase: MigrationPhase;
   readonly sql: string;
+  /** Whether the release that is still running may notice it: a `contract`, or an `expand` with an accepted statement that does more than add. */
+  readonly disturbs: boolean;
   /** `sql`, statement by statement. */
   readonly statements: readonly string[];
   readonly checksum: string;
@@ -36,9 +38,9 @@ export function parseMigration(fileName: string, text: string, dialect: SqlDiale
   if (!header) throw refuse(version, 'the first line must be "-- phase: expand" or "-- phase: contract"');
   const phase = header[1] as MigrationPhase;
   try {
-    const { problem, index, statements } = checkMigration(sql, dialect, phase, header[2] === undefined);
+    const { problem, index, statements, disturbs = false } = checkMigration(sql, dialect, phase, header[2] === undefined);
     if (problem !== undefined) throw refuse(version, problem);
-    return { version, phase, sql, statements, checksum: cryptoRegistry.formatDigest(cryptoRegistry.hash('sha-256', sql)), ...(index && { index }) };
+    return { version, phase, disturbs: disturbs || phase === 'contract', sql, statements, checksum: cryptoRegistry.formatDigest(cryptoRegistry.hash('sha-256', sql)), ...(index && { index }) };
   } catch (error) {
     throw error instanceof UnreadableSql ? refuse(version, error.message) : error;
   }
@@ -106,7 +108,7 @@ async function naming(migration: Migration, statement: number, work: () => Promi
 /**
  * Applies what is pending, each migration in its own transaction together with its record. When one
  * fails, those before it stay applied and the next run starts with the one that failed. With
- * `expandOnly`, one that is a `contract` keeps all of them from being applied.
+ * `expandOnly`, one that does more than add keeps all of them from being applied.
  */
 export async function applyMigrations(target: MigrationTarget, known: readonly Migration[], { expandOnly = false }: MigrateOptions = {}): Promise<string[]> {
   const done: string[] = [];
@@ -114,7 +116,7 @@ export async function applyMigrations(target: MigrationTarget, known: readonly M
     const next = await target.transaction(async (tx) => {
       const pending = pendingMigrations(known, await tx.applied());
       // Looked at before the first one is applied: half of a release's changes help nobody.
-      const contracts = expandOnly ? pending.filter(({ phase }) => phase === 'contract').map(({ version }) => version) : [];
+      const contracts = expandOnly ? pending.filter(({ disturbs }) => disturbs).map(({ version }) => version) : [];
       if (contracts.length > 0) throw new PlatformError(ErrorCodes.CONFLICT, `${contracts.join(', ')} would remove what the release that serves may still use; nothing was applied`);
       const [migration] = pending;
       if (migration && !migration.index) {

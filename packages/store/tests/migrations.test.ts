@@ -106,3 +106,10 @@ test('the checksum does not depend on line ends', () => {
   const unix = parseMigration('0001_a.sql', `${EXPAND}CREATE TABLE a (\n  x int\n);`, 'sqlite');
   assert.deepEqual(parseMigration('0001_a.sql', unix.sql.replaceAll('\n', '\r\n'), 'sqlite'), unix);
 });
+
+test('beside a release that serves an accepted statement counts as what it is, whatever its file says of the phase', async () => {
+  const accepted = (statement: string): Migration => parseMigration('0002_x.sql', `${EXPAND}-- accept: a reason that is long enough\n${statement};`, 'postgres');
+  await assert.rejects(applyMigrations(fakeDatabase(), [accepted('DROP TABLE kv')], { expandOnly: true }), /0002_x would remove/);
+  assert.deepEqual(await applyMigrations(fakeDatabase(), [accepted('DROP TABLE kv')]), ['0002_x']);
+  assert.deepEqual(await applyMigrations(fakeDatabase(), [accepted('GRANT SELECT ON kv TO ameen_app')], { expandOnly: true }), ['0002_x']);
+});

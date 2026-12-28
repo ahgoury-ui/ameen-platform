@@ -1,0 +1,91 @@
+{{- /* expand, deploy, contract: the schema is brought up to date by the owner of the tables, before the new pods. The release before runs with it. */}}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "ameen.name" . }}-migrate
+  labels: {{- include "ameen.labels" (list . "migrate") | nindent 4 }}
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    # The last one stays, with what it said.
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  backoffLimit: 2
+  activeDeadlineSeconds: {{ .Values.migrate.deadlineSeconds }}
+  template:
+    metadata:
+      labels: {{- include "ameen.labels" (list . "migrate") | nindent 8 }}
+    spec:
+      {{- include "ameen.pod" (list . "") | nindent 6 }}
+      restartPolicy: Never
+      containers:
+        - name: migrate
+          image: {{ include "ameen.image" . | quote }}
+          args: [tools/migrate.mjs]
+          env:
+            - { name: STORE, value: postgres }
+            - { name: STORE_URL_REF, value: "file:/run/secrets/ameen/owner-url" }
+            # Only so that the settings can be read; nothing is signed here.
+            - { name: SIGNING_KEY_REF, value: "env:NOT_USED" }
+            {{- include "ameen.authority.variable" . | nindent 12 }}
+          securityContext: {{- include "ameen.walls" . | nindent 12 }}
+          resources: { requests: { cpu: 100m, memory: 256Mi }, limits: { memory: 512Mi } }
+          volumeMounts:
+            - { name: secrets, mountPath: /run/secrets/ameen, readOnly: true }
+            {{- include "ameen.authority.mount" . | nindent 12 }}
+      volumes:
+        {{- include "ameen.authority.volume" . | nindent 8 }}
+        - name: secrets
+          projected:
+            defaultMode: 0440
+            sources: {{- include "ameen.secret" (list .Values.secrets.databaseOwner "owner-url") | nindent 14 }}
+{{- if .Values.backup.enabled }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ include "ameen.name" . }}-backup
+  labels: {{- include "ameen.labels" (list . "backup") | nindent 4 }}
+spec:
+  schedule: {{ .Values.backup.schedule | quote }}
+  concurrencyPolicy: Forbid
+  # One that was missed, as while the cluster was down, is made up for within the day.
+  startingDeadlineSeconds: 43200
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      template:
+        metadata:
+          labels: {{- include "ameen.labels" (list . "backup") | nindent 12 }}
+        spec:
+          {{- include "ameen.pod" (list . "writes") | nindent 10 }}
+          restartPolicy: Never
+          containers:
+            - name: backup
+              image: {{ include "ameen.image" . | quote }}
+              args: [tools/backup.mjs, /backups, --keep, {{ .Values.backup.keep | quote }}]
+              env:
+                - { name: STORE, value: postgres }
+                - { name: STORE_URL_REF, value: "file:backup-url" }
+                - { name: BACKUP_KEY_REF, value: "file:backup-key" }
+                - { name: SECRETS_DIR, value: /run/secrets/ameen }
+                - { name: SIGNING_KEY_REF, value: "env:NOT_USED" }
+                {{- include "ameen.authority.variable" . | nindent 16 }}
+              securityContext: {{- include "ameen.walls" . | nindent 16 }}
+              resources: { requests: { cpu: 100m, memory: 512Mi }, limits: { memory: 1Gi } }
+              volumeMounts:
+                - { name: secrets, mountPath: /run/secrets/ameen, readOnly: true }
+                - { name: backups, mountPath: /backups }
+                {{- include "ameen.authority.mount" . | nindent 16 }}
+          volumes:
+            {{- include "ameen.authority.volume" . | nindent 12 }}
+            - name: secrets
+              projected:
+                defaultMode: 0440
+                sources:
+                  {{- include "ameen.secret" (list .Values.backup.database "backup-url") | nindent 18 }}
+                  {{- include "ameen.secret" (list .Values.backup.encryptionKey "backup-key") | nindent 18 }}
+            - name: backups
+              persistentVolumeClaim: { claimName: {{ .Values.backup.claim }} }
+{{- end }}

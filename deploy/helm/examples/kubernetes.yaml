@@ -1,0 +1,48 @@
+# To copy and fill in: any Kubernetes with an ingress controller. The names are examples; every Secret has to be there.
+image:
+  name: registry.example/ameen
+  digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+reader: { mode: closed }
+
+secrets:
+  database: { name: ameen-database, key: service-url }
+  databaseOwner: { name: ameen-database-owner, key: owner-url }
+  signingKey: { name: ameen-keys, key: signing-key }
+  apiKeyPepper: { name: ameen-keys, key: api-key-pepper }
+  more:
+    - { name: ameen-model, key: model-key, as: model-key }
+
+settings:
+  consoleHost: platform.example
+  platformIssuers: []        # until it names where your staff sign in, nobody can make a tenant
+  apiKeyPeppers: ["file:api-key-pepper"]
+
+model: { provider: own }
+modelRoutes:
+  currency: { code: USD, minorDigits: 2 }
+  providers:
+    own: { kind: openai-compatible, endpoint: "https://models.example/v1", region: home-1, credentialRef: "file:model-key" }
+  routes:
+    - { id: large, provider: own, model: example-large, tier: large, price: { input: "3", output: "15" } }
+    - { id: small, provider: own, model: example-small, tier: small, price: { input: "0.2", output: "0.6" } }
+  tasks: { plan: [large, small], compose: [large, small], classify: [small] }
+  defaults: { allowedRoutes: [large, small], budgets: { timeZone: UTC, daily: { cost: "20.00" } } }
+
+# The addresses of the pods of the ingress controller, as the server sees them.
+trustedProxies: [10.244.0.0/16]
+expose:
+  kind: ingress
+  hosts: [platform.example, chat.shop.example]
+  ingress: { className: example, tlsSecret: ameen-tls }
+
+network:
+  ingressFrom:
+    - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: ingress } }
+  database:
+    to: [{ ipBlock: { cidr: 10.0.5.10/32 } }]
+
+backup:
+  enabled: true
+  claim: ameen-backups
+  database: { name: ameen-database-backup, key: backup-url }
+  encryptionKey: { name: ameen-backup, key: backup-key }

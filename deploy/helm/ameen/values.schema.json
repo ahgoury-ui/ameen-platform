@@ -1,0 +1,485 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Values of the chart ameen",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "global": {
+      "type": "object"
+    },
+    "platform": {
+      "enum": [
+        "kubernetes",
+        "openshift"
+      ]
+    },
+    "image": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^$|^[a-z0-9][a-z0-9./:_-]*[a-z0-9]$"
+        },
+        "digest": {
+          "type": "string",
+          "pattern": "^$|^sha256:[0-9a-f]{64}$"
+        },
+        "acceptTag": {
+          "type": "string",
+          "pattern": "^$|^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$"
+        },
+        "pullSecrets": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$"
+          }
+        }
+      }
+    },
+    "reader": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "enum": [
+            "",
+            "closed",
+            "none",
+            "accept-without-walls"
+          ]
+        },
+        "atOnce": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 32
+        },
+        "memory": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]*(Mi|Gi)$"
+        },
+        "cpu": {
+          "type": "string",
+          "pattern": "^([1-9][0-9]*m|[1-9][0-9]*)$"
+        },
+        "modelsClaim": {
+          "type": "string",
+          "pattern": "^$|^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$"
+        }
+      }
+    },
+    "server": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "replicas": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
+        },
+        "memory": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]*(Mi|Gi)$"
+        },
+        "cpu": {
+          "type": "string",
+          "pattern": "^([1-9][0-9]*m|[1-9][0-9]*)$"
+        },
+        "split": {
+          "type": "boolean"
+        },
+        "autoscaling": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "mode": {
+              "enum": [
+                "auto",
+                "on",
+                "off"
+              ]
+            },
+            "max": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000
+            },
+            "cpuPercent": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          }
+        }
+      }
+    },
+    "worker": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "replicas": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
+        },
+        "memory": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]*(Mi|Gi)$"
+        },
+        "cpu": {
+          "type": "string",
+          "pattern": "^([1-9][0-9]*m|[1-9][0-9]*)$"
+        }
+      }
+    },
+    "secrets": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "database": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "name",
+            "key"
+          ],
+          "properties": {
+            "name": {
+              "type": "string",
+              "pattern": "^$|^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$"
+            },
+            "key": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._-]{1,253}$"
+            }
+          }
+        },
+        "databaseOwner": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "name",
+            "key"
+          ],
+          "properties": {
+            "name": {
+              "type": "string",
+              "pattern": "^$|^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$"
+            },
+            "key": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._-]{1,253}$"
+            }
+          }
+        },
+        "signingKey": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "name",
+            "key"
+          ],
+          "properties": {
+            "name": {
+              "type": "string",
+              "pattern": "^$|^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$"
+            },
+            "key": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._-]{1,253}$"
+            }
+          }
+        },
+        "apiKeyPepper": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "name",
+            "key"
+          ],
+          "properties": {
+            "name": {
+              "type": "string",
+              "pattern": "^$|^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$"
+            },
+            "key": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._-]{1,253}$"
+            }
+          }
+        },
+        "more": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "key",
+              "as"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$"
+              },
+              "key": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9._-]{1,253}$"
+              },
+              "as": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9._-]{1,253}$"
+              }
+            }
+          }
+        }
+      }
+    },
+    "settings": {
+      "type": "object"
+    },
+    "modelRoutes": {
+      "type": "object"
+    },
+    "packKeys": {
+      "type": "string"
+    },
+    "model": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "provider": {
+          "type": "string",
+          "pattern": "^$|^[a-z0-9][a-z0-9-]{0,62}$"
+        },
+        "firstStart": {
+          "enum": [
+            "ask",
+            "adopt",
+            "empty"
+          ]
+        }
+      }
+    },
+    "trustedProxies": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^(none|[0-9A-Fa-f.:]{2,45}(/[1-9][0-9]{0,2})?)$"
+      }
+    },
+    "expose": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "",
+            "ingress",
+            "route",
+            "tls-elsewhere"
+          ]
+        },
+        "hosts": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$"
+          }
+        },
+        "ingress": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "className": {
+              "type": "string",
+              "pattern": "^$|^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$"
+            },
+            "tlsSecret": {
+              "type": "string",
+              "pattern": "^$|^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$"
+            },
+            "annotations": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    "network": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ingressFrom": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "database": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "to": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "port": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
+            }
+          }
+        },
+        "dns": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "to": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "ports": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 65535
+              }
+            }
+          }
+        },
+        "internet": {
+          "type": "boolean"
+        },
+        "alsoTo": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    "authority": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "configMap": {
+          "type": "string",
+          "pattern": "^$|^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$"
+        },
+        "key": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]{1,253}$"
+        }
+      }
+    },
+    "migrate": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "deadlineSeconds": {
+          "type": "integer",
+          "minimum": 60,
+          "maximum": 86400
+        }
+      }
+    },
+    "backup": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "schedule": {
+          "type": "string",
+          "minLength": 9
+        },
+        "keep": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
+        },
+        "claim": {
+          "type": "string",
+          "pattern": "^$|^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$"
+        },
+        "database": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "name",
+            "key"
+          ],
+          "properties": {
+            "name": {
+              "type": "string",
+              "pattern": "^$|^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$"
+            },
+            "key": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._-]{1,253}$"
+            }
+          }
+        },
+        "encryptionKey": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "name",
+            "key"
+          ],
+          "properties": {
+            "name": {
+              "type": "string",
+              "pattern": "^$|^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$"
+            },
+            "key": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._-]{1,253}$"
+            }
+          }
+        }
+      }
+    },
+    "serviceAccount": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "annotations": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "environment": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^(LIMIT_[A-Z_]{1,60}|REGION|SECRET_SCHEMES|START_TIMEOUT_MS|STORE_POOL_SIZE|TELEMETRY_SERVICE_NAME)$"
+      },
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "logLevel": {
+      "enum": [
+        "debug",
+        "info",
+        "warn",
+        "error"
+      ]
+    }
+  }
+}

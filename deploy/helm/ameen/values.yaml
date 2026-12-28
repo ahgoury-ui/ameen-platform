@@ -1,0 +1,95 @@
+# What an operator must say has no default: the chart does not render until it is said.
+# How to use it: docs/guides/deploy.md. What is accepted: values.schema.json.
+
+# kubernetes, or openshift, which gives each namespace users of its own: no user is named there.
+platform: kubernetes
+
+image:
+  name: ""             # registry.example/ameen
+  digest: ""           # sha256:…
+  # In place of a digest, for a trial only: whoever can write to the registry can change what a tag means.
+  acceptTag: ""
+  pullSecrets: []      # names of Secrets
+
+# Where documents of strangers are read (decision 0103). closed: beside each server, with the network closed by the kernel.
+# none: nowhere, every document is refused. accept-without-walls: by the server itself, beside its secrets and with its network.
+reader:
+  mode: ""
+  atOnce: 2            # leave memory for each: knowledge.reading.memoryMb of the settings, and 1 GB for a picture
+  memory: 1280Mi
+  cpu: 100m
+  modelsClaim: ""      # a volume claim with the files pictures are read with (npm run models:fetch)
+
+server:
+  replicas: 2
+  # Requests and jobs in one kind of pod, or in two (ROLE=all, or edge and worker).
+  split: false
+  memory: 1Gi
+  cpu: 250m
+  # auto: where the cluster measures (metrics.k8s.io). A program that renders without asking the cluster, as GitOps does, must say on.
+  autoscaling: { mode: auto, max: 6, cpuPercent: 70 }
+worker:
+  replicas: 2
+  memory: 1Gi
+  cpu: 250m
+
+# Existing Secrets. No value of one is ever written here.
+secrets:
+  database: { name: "", key: service-url }        # the address of PostgreSQL with the role of the server
+  databaseOwner: { name: "", key: owner-url }     # with the owner of the tables; only the migration has it
+  signingKey: { name: "", key: signing-key }
+  apiKeyPepper: { name: "", key: api-key-pepper }
+  # Whatever else the settings and the routes name as file:<as>, such as the key of the model provider.
+  more: []             # [{ name: ameen-model, key: model-key, as: model-key }]
+
+# Files of the operator, as in deploy/compose/config.
+settings: {}
+modelRoutes: {}
+packKeys: ""           # --set-file packKeys=pack-keys.json
+
+model:
+  provider: ""         # a provider of modelRoutes
+  firstStart: ask      # adopt or empty for the first start on an empty database, and only then
+
+# The addresses of what stands in front of the pods, or [none]. Behind a proxy that is not named every customer has its address.
+trustedProxies: []
+
+# How customers reach it. ingress needs tls.secret; route is OpenShift's; tls-elsewhere makes only the Service, and something of yours has the certificates.
+expose:
+  kind: ""
+  hosts: []            # every tenant's host, and consoleHost of the settings
+  ingress: { className: "", tlsSecret: "", annotations: {} }
+
+network:
+  # Who may open connections to the server: NetworkPolicy peers, such as the namespace of the ingress controller.
+  ingressFrom: []
+  # Where the database is.
+  database: { to: [], port: 5432 }
+  # Who answers for names.
+  dns:
+    to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } } }]
+    ports: [53]        # OpenShift: openshift-dns, and 5353
+  # The models and the systems of tenants on the internet, over TLS. Private addresses and the metadata address are not among them.
+  internet: true
+  alsoTo: []           # further rules of egress, for private systems
+
+# Certificates of your own authority, for the database, sign-in services and systems of tenants: an existing ConfigMap. Added to those everybody knows.
+authority: { configMap: "", key: ca.crt }
+
+migrate:
+  deadlineSeconds: 3600
+
+backup:
+  enabled: false
+  schedule: "30 2 * * *"
+  keep: 14
+  claim: ""            # an existing volume claim
+  database: { name: "", key: backup-url }         # the role that sees every row and may write none
+  encryptionKey: { name: "", key: backup-key }
+
+# Limits and a few other settings of the kernel guide, as text: LIMIT_…, REGION, SECRET_SCHEMES, STORE_POOL_SIZE, START_TIMEOUT_MS.
+environment: {}
+
+serviceAccount:
+  annotations: {}
+logLevel: info

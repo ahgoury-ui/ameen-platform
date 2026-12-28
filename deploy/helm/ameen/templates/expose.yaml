@@ -1,0 +1,48 @@
+{{- /* What customers and staff ask for, and nothing else: health is not for the world. */}}
+{{- $paths := list "/v1" "/widget" "/widget.js" "/admin" "/openapi.json" }}
+{{- if eq .Values.expose.kind "ingress" }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "ameen.name" . }}
+  labels: {{- include "ameen.labels" (list . "server") | nindent 4 }}
+  {{- with .Values.expose.ingress.annotations }}
+  annotations: {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with .Values.expose.ingress.className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  tls:
+    - hosts: {{- toYaml .Values.expose.hosts | nindent 8 }}
+      secretName: {{ .Values.expose.ingress.tlsSecret }}
+  rules:
+    {{- range .Values.expose.hosts }}
+    - host: {{ . | quote }}
+      http:
+        paths:
+          {{- range $paths }}
+          - path: {{ . }}
+            pathType: Prefix
+            backend: { service: { name: {{ include "ameen.name" $ }}, port: { name: http } } }
+          {{- end }}
+    {{- end }}
+{{- else if eq .Values.expose.kind "route" }}
+{{- range $host := .Values.expose.hosts }}
+{{- range $path := $paths }}
+---
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: {{ include "ameen.name" $ }}-{{ printf "%s%s" $host $path | sha256sum | trunc 10 }}
+  labels: {{- include "ameen.labels" (list $ "server") | nindent 4 }}
+spec:
+  host: {{ $host | quote }}
+  path: {{ $path }}
+  to: { kind: Service, name: {{ include "ameen.name" $ }}, weight: 100 }
+  port: { targetPort: http }
+  # The certificate is the router's. What comes in the clear is sent to the other door.
+  tls: { termination: edge, insecureEdgeTerminationPolicy: Redirect }
+{{- end }}
+{{- end }}
+{{- end }}

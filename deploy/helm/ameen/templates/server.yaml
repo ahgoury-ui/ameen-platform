@@ -1,0 +1,33 @@
+{{- include "ameen.check" . }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ include "ameen.name" . }}
+  labels: {{- include "ameen.labels" (list . "server") | nindent 4 }}
+  {{- with .Values.serviceAccount.annotations }}
+  annotations: {{- toYaml . | nindent 4 }}
+  {{- end }}
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "ameen.name" . }}
+  labels: {{- include "ameen.labels" (list . "server") | nindent 4 }}
+data: {{- include "ameen.config" . | nindent 2 }}
+---
+{{ include "ameen.server" (list . "server" (ternary "edge" "all" .Values.server.split) .Values.server) }}
+{{- if .Values.server.split }}
+---
+{{ include "ameen.server" (list . "worker" "worker" .Values.worker) }}
+{{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "ameen.name" . }}
+  labels: {{- include "ameen.labels" (list . "server") | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector: {{- include "ameen.selector" (list . "server") | nindent 4 }}
+  ports: [{ name: http, port: 8080, targetPort: http }]

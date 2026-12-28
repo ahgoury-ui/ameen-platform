@@ -1,6 +1,6 @@
 # Deploy
 
-One image for every topology, and two recipes for one machine. Decisions [0097](../decisions/0097-documents-are-read-where-there-is-no-network.md) to [0100](../decisions/0100-one-machine.md). What the settings mean is in the guide [Server](server.md).
+One image for every topology, two recipes for one machine, and a Helm chart for clusters. Decisions [0097](../decisions/0097-documents-are-read-where-there-is-no-network.md) to [0100](../decisions/0100-one-machine.md), and [0103](../decisions/0103-the-closed-reader-in-a-cluster.md) and [0104](../decisions/0104-the-chart.md) for clusters. What the settings mean is in the guide [Server](server.md).
 
 ## The image
 
@@ -141,6 +141,63 @@ Migrations that were applied stay, and the release before runs with them ([store
 
 Old releases under `/opt/ameen/releases` are yours to remove, except the two that are named.
 
+## A cluster: Kubernetes and OpenShift
+
+The chart is `deploy/helm/ameen`. It needs Kubernetes 1.30 or later (OpenShift 4.17), Helm, nodes with x86-64 or arm64, and a PostgreSQL of yours with the roles of the guide [Store](store.md#postgresql-roles): there is none in it.
+
+Work in an empty directory outside of the repository, and copy `deploy` into it. Copy `deploy/helm/examples/kubernetes.yaml` to `values.yaml` and fill it in. On OpenShift give `deploy/helm/examples/openshift.yaml` as a second file: `--values values.yaml --values openshift.yaml`. The chart renders nothing until the image, the secrets, the way in, the network and the reader are decided, and says everything that is missing at once.
+
+Put the addresses of the database for its three roles into the files `service-url`, `owner-url` and `backup-url`, the key of the model provider into `model-key` (one word where it needs none), and the public keys of the release into `pack-keys.json`. Make the other secrets once, and keep a copy of them [apart from the backups](#backup-and-restore):
+
+```
+umask 077
+docker run --rm "$AMEEN_IMAGE" tools/make-signing-key.mjs > signing-key
+for name in api-key-pepper backup-key; do openssl rand -base64 32 | tr '+/' '-_' | tr -d '=\n' > "$name"; done
+kubectl create namespace ameen
+kubectl label namespace ameen pod-security.kubernetes.io/enforce=restricted
+kubectl --namespace ameen create secret generic ameen-database --from-file=service-url
+kubectl --namespace ameen create secret generic ameen-database-owner --from-file=owner-url
+kubectl --namespace ameen create secret generic ameen-database-backup --from-file=backup-url
+kubectl --namespace ameen create secret generic ameen-keys --from-file=signing-key --from-file=api-key-pepper
+kubectl --namespace ameen create secret generic ameen-backup --from-file=backup-key
+kubectl --namespace ameen create secret generic ameen-model --from-file=model-key
+```
+
+A secret of the cluster can be read by whoever may read secrets in this namespace. Sealed secrets or an operator that fetches them from a vault can make the same objects. Then install, with `--set model.firstStart=adopt` or `empty` at the end for the first start on an empty database ([model gateway](model-gateway.md#bringing-in-a-new-model)):
+
+```
+helm install ameen deploy/helm/ameen --namespace ameen --values values.yaml --set-file packKeys=pack-keys.json --wait --timeout 10m
+```
+
+**A new release** is a new `image.digest` in `values.yaml`, and:
+
+```
+helm upgrade ameen deploy/helm/ameen --namespace ameen --values values.yaml --set-file packKeys=pack-keys.json --wait --timeout 10m
+```
+
+The schema is brought up to date first, by a job that alone has the right to; when it fails, no pod is changed, and `kubectl --namespace ameen logs job/ameen-migrate` says why. Then each new pod is ready before an old one stops taking requests. `helm rollback ameen` goes back one release; migrations stay. A changed secret is read by new pods only: `kubectl --namespace ameen rollout restart deployment/ameen-server` (and `ameen-worker`).
+
+| Value | |
+|---|---|
+| `reader.mode` | `closed`: a reader in each pod, to which the kernel gives no socket for a network. `none`: every document is refused. `accept-without-walls`: `READ_WITHOUT_WALLS=accept`. Each pod needs `reader.memory` beside `server.memory` |
+| `server.split` | one kind of pod for requests and one for jobs, in place of one for both |
+| `server.autoscaling.mode` | `auto`: only where the cluster measures. A tool that renders without asking the cluster, as GitOps does, must say `on` |
+| `expose.kind` | `ingress` with `ingress.tlsSecret`; `route` for OpenShift, with the router's certificate; `tls-elsewhere`: only the Service, and something of yours in front has the certificates. Only the paths of customers and staff are let in, and health is not among them |
+| `trustedProxies` | the addresses of the pods of the ingress controller. Without them every customer has its address |
+| `network` | who may reach the server, where the database is, and `alsoTo` for private systems and for the metadata address of a cloud's own sign-in. Everything else is refused, **if the network plugin of the cluster keeps policies**: ask, and try it |
+| `authority.configMap` | certificates of your own authority |
+| `environment` | limits and a few other settings of the [kernel guide](kernel.md) |
+
+**Backups:** `backup.enabled` writes one each night into a volume you made. Try it, and [carry the files away](#backup-and-restore):
+
+```
+kubectl --namespace ameen create job backup-now --from=cronjob/ameen-backup
+```
+
+To restore, stop every pod (`kubectl --namespace ameen scale deployment --all --replicas=0`; with autoscaling remove its object first), make an empty database with its roles, and run `tools/restore.mjs` [by hand](#restore) where the database can be reached. It was not tried from inside a cluster.
+
+**Limits.** What the closed reader has less than on one machine is in decision [0103](../decisions/0103-the-closed-reader-in-a-cluster.md). On most clusters a document that fills the reader's memory ends the whole reader; its pod takes no requests until it is back: keep two pods. Only the plugin decides whether a policy is kept. Most ingress controllers send plain HTTP to HTTPS only when an annotation says so. `helm uninstall` leaves the job of the last migration, the secrets and the volume.
+
 ## Backup and restore
 
 A backup is one encrypted file with everything the platform keeps: conversations, configuration, ledgers, receipts and documents with their originals. The server goes on serving while it is made. Decision [0101](../decisions/0101-backup-and-restore.md).
@@ -252,13 +309,15 @@ By hand, for other ways to run it: `node tools/backup.mjs <directory> [--keep <n
 
 ## Not there yet
 
-The chart for a cluster, the modules for clouds, and a workflow that publishes a release.
+The modules for clouds, and a workflow that publishes a release.
 
 ## Trying the recipes
 
 ```
 node tools/test-compose.mjs --image <image> --keys <public keys>
 node tools/test-vm.mjs --image <image> --keys <public keys>        # needs a privileged container
+npm run check:chart                                                # renders the chart; HELM and KUBECONFORM name the programs, or CHART_TOOLS=container
+npm run test:cluster -- --image <name:tag> --keys <public keys> --here <address> --nodes <network>   # installs it on a cluster made for it
 ```
 
 Each brings its recipe up in a copy, tries it and removes it. **Tried:** Compose from `prepare.sh` to a second start, with PostgreSQL and behind Caddy, a backup, and a restore after the database was gone; systemd with `install.sh`, SQLite, Caddy in front, a second release and the way back, a backup and a restore. **Not tried:** certificates of real hosts (Caddy signs its own for `localhost`); PostgreSQL and `ameen-migrate` under systemd; Caddy's own package, of which only the program is taken; a machine that is started again; a migration that fails; a sign-in to the console.

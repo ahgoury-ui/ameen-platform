@@ -1,0 +1,20 @@
+# 0104 — The chart
+
+Date: 2026-12-28. Work package: WP14, part B1.
+
+**Decision.** One Helm chart for Kubernetes and OpenShift, `deploy/helm/ameen`. How documents are read in it is decision [0103](0103-the-closed-reader-in-a-cluster.md).
+
+- **It does not render until the operator has decided.** The schema refuses every word it does not know and every wrong value; `_check.tpl` names everything else that is missing, all at once, as the server does at its start. No default stands in for a decision about the reader, the certificates, the proxies, the network or the image. A tag in place of a digest is accepted by its own name (`acceptTag`).
+- **Secrets are names of objects that are there.** No field takes a value of one. A reference such as `file:model-key` in the settings or routes for which no Secret is named is refused when rendering, and not found out by the first customer.
+- **OpenShift differs in one word.** There no pod names a user or a group, because the namespace gives them; everything else is the same, so the strict rules are kept everywhere.
+- **The lint is ours** (`tools/lib/restricted.mjs`): the rules of `restricted-v2` and of Pod Security `restricted`, and more where the platform promises more. Helm itself turns its YAML into JSON for it, so no reader of YAML is needed. It is our reading of those rules. Kubernetes' own check is on in the cluster test; an OpenShift was never asked.
+- **The schema before the pods:** a hook that runs before an installation and before an upgrade, with the only Secret that holds the owner of the tables.
+- **A pause of eight seconds before a pod stops**, during which it serves on: the cluster needs time to tell everybody that the pod is going. The server's own half second is meant for one balancer that asks `/readyz`. The pause is one of Kubernetes, so the image needs no shell.
+- **Health is not for the world:** Ingress and Route name the five paths of customers and staff. On OpenShift that is five Routes for each host.
+- **The way out** is TCP 443 to public addresses. Private systems and the metadata address are opened by name (`network.alsoTo`).
+- **The processor alone scales, and that of the server alone.** The reader's work on one document is no reason for another pod.
+- **A change of settings brings new pods**, by a hash of them in the pod. Secrets are not seen by the chart, so after a change of one the operator starts the pods anew.
+
+**The test cluster** is kind, in GitHub, with three nodes. The pods speak with a model, a sign-in and a shop that the test serves over TLS with an authority of its own, and the commands of the guide are run as they are written. Requests come in by a port of the nodes and not by an ingress controller, because a controller tries again by itself and would hide what the test looks for.
+
+**Not tried:** an OpenShift; an ingress controller; autoscaling under load; a network plugin other than kind's; arm64; pictures in a cluster.

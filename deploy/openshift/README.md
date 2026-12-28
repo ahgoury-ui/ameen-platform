@@ -1,3 +1,3 @@
 # OpenShift
 
-Placeholder. Built in WP14.
+The [chart](../helm/ameen) with `platform: openshift`: [guide](../../docs/guides/deploy.md#a-cluster-kubernetes-and-openshift).

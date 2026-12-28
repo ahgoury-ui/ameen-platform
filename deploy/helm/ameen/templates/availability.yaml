@@ -1,0 +1,30 @@
+{{- range $component := ternary (list "server" "worker") (list "server") .Values.server.split }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "ameen.name" $ }}-{{ $component }}
+  labels: {{- include "ameen.labels" (list $ $component) | nindent 4 }}
+spec:
+  maxUnavailable: 1
+  # A pod that does not get ready must not keep a node from being emptied.
+  unhealthyPodEvictionPolicy: AlwaysAllow
+  selector:
+    matchLabels: {{- include "ameen.selector" (list $ $component) | nindent 6 }}
+{{- end }}
+{{- if include "ameen.scales" . }}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ include "ameen.name" . }}-server
+  labels: {{- include "ameen.labels" (list . "server") | nindent 4 }}
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: {{ include "ameen.name" . }}-server }
+  minReplicas: {{ .Values.server.replicas }}
+  maxReplicas: {{ .Values.server.autoscaling.max }}
+  # Of the server alone: a reader at work on a large document is no reason for another pod.
+  metrics:
+    - type: ContainerResource
+      containerResource: { name: cpu, container: server, target: { type: Utilization, averageUtilization: {{ .Values.server.autoscaling.cpuPercent }} } }
+{{- end }}

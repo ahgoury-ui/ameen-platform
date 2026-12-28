@@ -1,0 +1,2 @@
+# Stands for the values of an operator (deploy/helm/examples/kubernetes.yaml).
+reader: { mode: none }

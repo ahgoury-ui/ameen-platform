@@ -70,6 +70,7 @@ const PLANTED: readonly (readonly [string, string, string, RegExp])[] = [
   ['deploy.yml', '    environment: production\n', "    environment: ${{ '' }}\n", /cluster is given a secret without an environment/],
   ['verify.yml', 'actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0', 'actions/github-script@a0853c24544627f65ddf259abe73b1d18a591444', /github-script, which is not on the list of actions/],
   ['verify.yml', '          persist-credentials: false\n', '          persist-credentials: false\n          ref: ${{ github.head_ref }}\n', /words somebody else chose outside of env/],
+  ...["github['event'].pull_request.title", 'github [ "head_ref" ]', 'toJSON(github)', 'github . head_ref', "inputs['version']"].map((words) => ['verify.yml', '          persist-credentials: false\n', `          persist-credentials: false\n          ref: \${{ ${words} }}\n`, /words somebody else chose outside of env/] as const),
   ['verify.yml', '      - run: npm ci\n', '      - run: echo\n        shell: bash -c {0}\n', /has a shell of its own/],
   ['verify.yml', '      - run: npm ci\n', '      - run: eval "$TITLE"\n', /runs text as a program/],
   ['verify.yml', '      - run: npm ci\n', '      - run: node -e "x()"\n', /runs text as a program/],

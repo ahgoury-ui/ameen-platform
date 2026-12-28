@@ -21,7 +21,7 @@ const ACTIONS = Object.freeze(['actions/checkout', 'actions/setup-node', 'action
 /** The one environment that is not written down: plan.mjs says `release`, or nothing for a rehearsal, whose jobs then find no secret. */
 const PLANNED = '${{ needs.plan.outputs.environment }}';
 /** What whoever starts a workflow can choose: a branch, a title, a version. */
-const CHOSEN = /\$\{\{[^}]*\b(?:github\.(?:event\b|head_ref|base_ref|ref\b|ref_name|actor|triggering_actor)|inputs\.)/;
+const CHOSEN = /\$\{\{[^}]*\b(?:github\s*\.\s*(?:event\b|head_ref|base_ref|ref\b|ref_name|actor|triggering_actor)|inputs\s*\.|(?:github|inputs)\s*[[)])/;
 /** Words of a condition that is true after a failure. */
 const ANYHOW = /\b(?:always|failure|cancelled)\s*\(/;
 const DIGEST = /@sha256:[0-9a-f]{64}$/;

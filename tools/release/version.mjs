@@ -22,11 +22,13 @@ export function digestOf(name) {
 
 /**
  * Refuses a version that is there and is another. @param {readonly (readonly [name: string, own?: string])[]} names with the digest that may be there @param {string} version
+ * @param {{ strict?: boolean }} [options] `strict`: whoever is signed in gets a clear answer, and goes on with nothing less
  */
-export function refuseTaken(names, version) {
+export function refuseTaken(names, version, { strict = false } = {}) {
   for (const [name, own] of names) {
     const { digest, unknown } = ask(`${name}:${version}`);
     if (digest !== undefined && digest !== own) wrong(`${name}:${version} is there already, and is ${digest}. A version is never changed: make a new one`);
+    if (unknown !== undefined && strict) wrong(`the registry does not say whether ${name}:${version} is there: ${unknown}`);
     // Before the first release there is no such package, which some registries do not say to a stranger. It is asked again at the end.
     if (unknown !== undefined) console.log(`${name}:${version}: the registry does not say yet whether it is there (${unknown})`);
   }

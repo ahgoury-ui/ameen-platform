@@ -78,7 +78,7 @@ await whenStarted(import.meta, () => {
 
   /** @type {[string, string, string][]} */
   const all = [[join(signed, 'image'), image, digest], [join(signed, 'chart'), chartName, chartDigest]];
-  refuseTaken(all.map(([, name, own]) => [name, own]), version);
+  refuseTaken(all.map(([, name, own]) => [name, own]), version, { strict: true });
   for (const one of all) copy(...one);
   const changes = changesFor(signed, needed('GITHUB_REF'));
   const { status, said } = follow(['check'], { folder, version, repository, changes });

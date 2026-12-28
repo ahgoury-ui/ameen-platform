@@ -24,23 +24,24 @@ function release(folder) {
   return join(folder, `ameen-${needed('VERSION')}`);
 }
 
-/** The step "A new release" of the guide. */
-export function upgradeStep(guide = readFileSync(join(root, 'docs/guides/deploy.md'), 'utf8')) {
-  const found = [...guide.replaceAll('\r\n', '\n').matchAll(/^helm upgrade "\$serves" deploy\/helm\/ameen --namespace ameen --values values\.yaml --set-file packKeys=pack-keys\.json --wait --timeout 10m$/gm)];
-  return found[0]?.[0] ?? wrong('the guide has no step for a new release');
+/** The step "A new release" of the guide. With a front that one goes first: it refuses values that do not name it, and then nothing was changed. @param {boolean} front */
+export function upgradeStep(front) {
+  const guide = readFileSync(join(root, 'docs/guides/deploy.md'), 'utf8').replaceAll('\r\n', '\n');
+  const [along, upgrade] = [/^leads=\$\(.*\) &&\nhelm upgrade ameen-front .* --set "front\.to=\$leads"$/m, /^helm upgrade "\$serves" .* --wait --timeout 10m$/m].map((step) => step.exec(guide)?.[0] ?? wrong('the guide has no step for a new release'));
+  return front ? `${along}\n${upgrade}` : String(upgrade);
 }
 
 /**
  * The release that serves, from the Services the chart made in the cluster. A front leads to it, and without one
  * there is a single release. Nothing is brought while two colours are there: one of them waits, or is the way back.
- * @param {any} services as `kubectl get services --output json` says them @returns {string}
+ * @param {any} services as `kubectl get services --output json` says them @returns {{ serves: string, front: boolean }}
  */
 export function servingOf(services) {
   /** @type {{ own: string, to: string }[]} */
   const found = services.items.flatMap((/** @type {any} */ { metadata, spec }) => (metadata.labels?.['app.kubernetes.io/name'] === 'ameen' ? [{ own: metadata.labels['app.kubernetes.io/instance'], to: spec.selector?.['app.kubernetes.io/instance'] }] : []));
   const [fronts, colours] = [found.filter(({ own, to }) => own !== to), found.filter(({ own, to }) => own === to)];
-  if (fronts.length > 1 || colours.length !== 1 || (fronts[0] && fronts[0].to !== colours[0]?.own)) return wrong(`nothing was changed, because it is not one release that serves: ${found.map(({ own, to }) => (own === to ? own : `${own} leads to ${to}`)).join(', ') || 'there is none'}. The first installation, and a change of colours, are yours (docs/guides/deploy.md)`);
-  return String(colours[0]?.own);
+  if (fronts.length > 1 || (fronts[0] && fronts[0].own !== 'ameen-front') || colours.length !== 1 || (fronts[0] && fronts[0].to !== colours[0]?.own)) return wrong(`nothing was changed, because it is not one release that serves: ${found.map(({ own, to }) => (own === to ? own : `${own} leads to ${to}`)).join(', ') || 'there is none'}. The first installation, and a change of colours, are yours (docs/guides/deploy.md)`);
+  return { serves: String(colours[0]?.own), front: fronts.length === 1 };
 }
 
 await whenStarted(import.meta, async () => {
@@ -61,8 +62,8 @@ await whenStarted(import.meta, async () => {
       writeFileSync(join(at, 'values.yaml'), values, { mode: 0o600 });
       writeFileSync(join(folder, 'kubeconfig'), kubeconfig, { mode: 0o600 });
       const env = { ...process.env, KUBECONFIG_TEXT: '', KUBECONFIG: join(folder, 'kubeconfig') };
-      const serves = servingOf(JSON.parse(run('kubectl', ['--namespace', 'ameen', 'get', 'services', '--output', 'json'], { env })));
-      console.log(run('sh', ['-e', '-c', upgradeStep()], { cwd: at, env: { ...env, serves } }));
+      const { serves, front } = servingOf(JSON.parse(run('kubectl', ['--namespace', 'ameen', 'get', 'services', '--output', 'json'], { env })));
+      console.log(run('sh', ['-e', '-c', upgradeStep(front)], { cwd: at, env: { ...env, serves } }));
     } else if (how === 'gitops') {
       const [repository, path, base] = [needed('GITOPS_REPOSITORY'), needed('GITOPS_PATH'), process.env['GITOPS_BASE'] || 'main'];
       if (!/^[\w.-]+\/[\w.-]+$/.test(repository)) wrong('GITOPS_REPOSITORY is <owner>/<repository>');

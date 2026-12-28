@@ -142,9 +142,10 @@ test('each job runs the program it is there for', () => {
   for (const [name, program] of Object.entries(programs)) assert.match(script(name), program, name);
 });
 
-test('what is published is still there when somebody agrees after 30 days, the longest that GitHub waits', () => {
+test('what waits for somebody to agree is there as long as the database of the scan may be old, and no longer', () => {
   const signed = (job('sign')['steps'] as Plain[]).find(({ with: words }) => words?.name === 'signed');
-  assert.ok(signed?.['with']['retention-days'] > 30);
+  assert.equal(signed?.['with']['retention-days'], 5);
+  assert.match(readFileSync(join(repoRoot, 'tools/release/verdict.mjs'), 'utf8'), /OLDEST_DATABASE_DAYS = 5;/);
   for (const name of ['publish', 'announce']) assert.deepEqual((job(name)['steps'] as Plain[]).filter(({ uses = '' }) => uses.startsWith('actions/download-artifact')).map(({ with: words }) => words.name), ['signed'], name);
 });
 

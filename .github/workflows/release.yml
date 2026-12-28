@@ -351,8 +351,8 @@ jobs:
           name: signed
           path: ${{ runner.temp }}/signed.tar
           if-no-files-found: error
-          # GitHub waits up to 30 days for whoever agrees to publish.
-          retention-days: 35
+          # For whoever agrees to publish, as long as the scan is worth something (verdict.mjs).
+          retention-days: 5
 
   # May write to the registry, and can sign nothing. A person agrees to it, and sees by then what is published.
   publish:

@@ -5,9 +5,9 @@
  * Usage: node tools/release/gitops.mjs --repository <address or owner/name> --path <directory in it> --release <directory of the release> --version <1.2.3> [--base main]
  *   GH_TOKEN  may push a branch and open a pull request there. Elsewhere than at GitHub the branch is pushed and named
  */
-import { cpSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, lstatSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, relative } from 'node:path';
+import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { holdKeys } from './chart.mjs';
 import { DIGEST, run, whenStarted, wrong } from './common.mjs';
@@ -36,9 +36,11 @@ export function propose({ repository, path, release, version, base = 'main', ope
     git('clone', '--quiet', '--depth', '1', '--branch', base, '--', address, folder);
     const place = join(folder, path);
     // A link in the repository could lead anywhere on this machine; and only a chart of ours is replaced.
-    const isOurs = existsSync(join(place, 'Chart.yaml')) && relative(realpathSync(folder), realpathSync(place)).replaceAll('\\', '/') === path && /^name: ameen\r?$/m.test(readFileSync(join(place, 'Chart.yaml'), 'utf8'));
-    if (!isOurs) wrong(`the repository has no chart of ours in ${path}: put the first one there yourself`);
-    rmSync(place, { recursive: true });
+    const looks = path.split('/').map((_, at, parts) => lstatSync(join(folder, ...parts.slice(0, at + 1)), { throwIfNoEntry: false }));
+    const first = looks.at(-1) === undefined;
+    const isOurs = looks.every((one) => one === undefined || one.isDirectory()) && (first || (existsSync(join(place, 'Chart.yaml')) && /^name: ameen\r?$/m.test(readFileSync(join(place, 'Chart.yaml'), 'utf8'))));
+    if (!isOurs) wrong(`${path} in the repository is something else than a chart of ours, and is left as it is`);
+    rmSync(place, { recursive: true, force: true });
     cpSync(chart, place, { recursive: true });
     holdKeys(place, readFileSync(join(release, 'pack-keys.json'), 'utf8'));
     git('-C', folder, 'add', '--all', '--force', '--', path);
@@ -47,7 +49,7 @@ export function propose({ repository, path, release, version, base = 'main', ope
     git('-C', folder, 'commit', '--quiet', '--message', `ameen ${version}\n\n${image}`);
     // Not over a branch that is there: somebody may have worked on it.
     git('-C', folder, 'push', '--quiet', 'origin', `refs/heads/${branch}:refs/heads/${branch}`);
-    return open({ repository, base, branch, title: `ameen ${version}`, body: `The chart of release ${version} with its image and the public keys of its packs, checked against the signatures:\n\n    ${image}\n\nLook at the changes of the schema in the notes of the release before you merge, and at packKeys: another key needs a reason.` });
+    return open({ repository, base, branch, title: `ameen ${version}`, body: `${first ? `**The first chart in ${path}.** Nothing was there. Is it the directory you meant?\n\n` : ''}The chart of release ${version} with its image and the public keys of its packs, checked against the signatures:\n\n    ${image}\n\nLook at the changes of the schema in the notes of the release before you merge, and at packKeys: another key needs a reason.` });
   } finally {
     rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
   }

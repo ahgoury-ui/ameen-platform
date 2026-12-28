@@ -72,6 +72,17 @@ test('a release comes whole: the chart with its version, the digest of its image
   assert.equal(request('1.2.4', { release: released(folder, '1.0.0', OLD, KEYS.replace('0123', '4567')) }), 'asked');
 });
 
+test('the first chart comes by a request as well, whole and with the keys of its packs, and the request says that it is the first', (t) => {
+  const { bare, asked, request } = hub(t);
+  assert.equal(request('1.2.3', { path: 'clusters/two/ameen' }), 'asked');
+  const made = git(bare, 'diff', '--name-status', 'main', 'ameen-1.2.3').split('\n');
+  assert.ok(made.length > 10 && made.every((line) => line.startsWith('A\tclusters/two/ameen/')), made.join());
+  assert.match(git(bare, 'show', 'ameen-1.2.3:clusters/two/ameen/values.yaml'), /^packKeys: "\{.*0123456789abcdef/m);
+  assert.match(asked[0]?.['body'] ?? '', /^\*\*The first chart in clusters\/two\/ameen\.\*\*/);
+  request('1.2.4');
+  assert.doesNotMatch(asked[1]?.['body'] ?? '', /first chart/);
+});
+
 test('the branch the clusters follow may have another name', (t) => {
   const { asked, request } = hub(t);
   request('1.2.3', { base: 'live' });
@@ -92,7 +103,10 @@ test('a branch that is there is not written over, and what is there already need
 
 test('only a chart of ours, inside of the repository, is replaced, and only by the chart of this release', (t) => {
   const { folder, bare, request } = hub(t);
-  for (const path of ['none', 'clusters/one', 'clusters/one/other', 'link']) assert.throws(() => request('1.2.3', { path }), /has no chart of ours/, path);
+  const links = spawnSync('git', ['ls-files', '--stage', 'link'], { cwd: join(folder, 'work'), encoding: 'utf8' }).stdout.startsWith('120000') ? ['link', 'link/new'] : [];
+  for (const path of ['clusters/one', 'clusters/one/other', ...links]) assert.throws(() => request('1.2.3', { path }), /something else than a chart of ours/, path);
+  assert.deepEqual(readdirSync(join(folder, 'outside')), ['Chart.yaml']);
+  assert.throws(() => request('1.2.3', { path: 'clusters/one/values.yaml/x' }));
   for (const path of ['../outside', '.git', '', 'a//b', '/etc', 'clusters/../clusters/one/ameen']) assert.throws(() => request('1.2.3', { path }), /no directory/, path);
   for (const over of [{ version: '1.2.3 --x' }, { base: '--upload-pack=x' }]) assert.throws(() => request('1.2.3', { release: released(folder, '1.2.3', NEW), ...over }), /no version|no branch/);
   const mixed = released(folder, '1.2.7', NEW);
@@ -102,4 +116,11 @@ test('only a chart of ours, inside of the repository, is replaced, and only by t
   assert.ok(readdirSync(join(folder, 'outside')).includes('Chart.yaml'));
 });
 
-test('GitHub deploys by the step the guide has for a new release', () => assert.match(upgradeStep(), /^helm upgrade "\$serves" deploy\/helm\/ameen --namespace ameen .* --wait --timeout 10m$/));
+test('GitHub deploys by the steps the guide has for a new release, and brings the front along first where there is one', () => {
+  const alone = /^helm upgrade "\$serves" deploy\/helm\/ameen --namespace ameen .* --wait --timeout 10m$/;
+  assert.match(upgradeStep(false), alone);
+  const [leads = '', front = '', colour = ''] = upgradeStep(true).split('\n');
+  assert.match(leads, /^leads=\$\(kubectl .*service ameen-front .*\) &&$/);
+  assert.match(front, /^helm upgrade ameen-front .* --set "front\.to=\$leads"$/);
+  assert.match(colour, alone);
+});

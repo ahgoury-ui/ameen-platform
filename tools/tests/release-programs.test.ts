@@ -83,8 +83,8 @@ test('a version is never changed: one that is there is found before anything is 
   assert.equal(start(t, ['tools/release/version.mjs'], { silent: true }, { IMAGE_NAME: image }).status, 0, 'a registry that does not know the package yet');
   const between = publish(t, { takenLate: { [`${image}:1.2.3`]: AMD64 } }, 'release');
   assert.ok(between.status === 1 && /A version is never changed/.test(between.said) && between.did(/^oras tag /) === 0, between.said);
-  const late = publish(t, { silent: true }, 'release');
-  assert.ok(late.status === 1 && /the registry does not say what/.test(late.said) && late.did(/^oras tag /) === 0, 'at the end it has to say');
+  const silent = publish(t, { silent: true }, 'release');
+  assert.ok(silent.status === 1 && /the registry does not say whether/.test(silent.said) && silent.did(/^oras (?:cp|tag)|^sh /) === 0, 'to whoever is signed in it has to say');
 });
 test('the name of a branch does not get into a command', () => {
   assert.deepEqual(changesFor('nowhere', 'refs/heads/wp-14c-release/x.1'), [['@refs/tags/v$version', '@refs/heads/wp-14c-release/x.1']]);
@@ -106,9 +106,11 @@ test('GitHub deploys nothing that the commands of the guide refuse, and touches 
   }
 });
 test('it brings a release to the one that serves, whatever its name, and to nobody while two colours are there', (t) => {
-  assert.equal(servingOf(list(service('ameen'))), 'ameen');
-  assert.equal(servingOf(list(service('ameen-green'), service('ameen-front', 'ameen-green'))), 'ameen-green');
-  for (const services of [list(), list(service('ameen-front', 'ameen')), list(service('ameen'), service('ameen-green')), list(service('ameen'), service('ameen-green'), service('ameen-front', 'ameen-green')), list(service('ameen'), service('ameen-front', 'ameen-green'))]) {
+  assert.deepEqual(servingOf(list(service('ameen'))), { serves: 'ameen', front: false });
+  assert.deepEqual(servingOf(list(service('ameen-green'), service('ameen-front', 'ameen-green'))), { serves: 'ameen-green', front: true });
+  assert.equal(deploy(t, 'cluster', { services: list(service('ameen-green'), service('ameen-front', 'ameen-green')) }).did(/^sh .*helm upgrade ameen-front .*front\.to=\$leads.*helm upgrade "\$serves"/s), 1);
+  assert.equal(deploy(t, 'cluster').did(/ameen-front/), 0);
+  for (const services of [list(), list(service('ameen-front', 'ameen')), list(service('ameen'), service('ameen-green')), list(service('ameen'), service('ameen-green'), service('ameen-front', 'ameen-green')), list(service('ameen'), service('ameen-front', 'ameen-green')), list(service('ameen'), service('another', 'ameen'))]) {
     assert.throws(() => servingOf(services), /not one release that serves/);
     assert.equal(deploy(t, 'cluster', { services }).did(/helm upgrade/), 0);
   }

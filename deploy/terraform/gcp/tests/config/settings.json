@@ -1,0 +1,5 @@
+{
+  "consoleHost": "platform.example",
+  "platformIssuers": [],
+  "apiKeyPeppers": ["env:API_KEY_PEPPER"]
+}

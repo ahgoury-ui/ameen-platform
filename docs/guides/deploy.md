@@ -20,6 +20,7 @@ It runs as a user without rights (`65532:0`, or any other of group 0), with a fi
 | `tools/backup.mjs`, `tools/restore.mjs` | [backup and restore](#backup-and-restore) |
 | `tools/probe.mjs /readyz` | ready or not, by its exit code; also `/livez` |
 | `tools/make-signing-key.mjs` | makes the key that receipts are signed with |
+| `tools/make-roles.mjs`, `tools/place-files.mjs` | make the roles of a managed database, and write files where none can be mounted ([clouds](clouds.md)) |
 | `tools/verify-ledger.mjs` | checks an exported ledger |
 
 **Health:** `/livez` for liveness, `/readyz` for readiness. **Stopping:** `SIGTERM`, and then more time than `SHUTDOWN_GRACE_MS` and what follows it: with the default of 25 seconds, 60.
@@ -604,7 +605,7 @@ By hand, for other ways to run it: `node tools/backup.mjs <directory> [--keep <n
 
 ## Not there yet
 
-The modules for clouds. No release has been published yet.
+No release has been published yet, and the modules for [clouds](clouds.md) were never applied to one.
 
 ## Trying the recipes
 

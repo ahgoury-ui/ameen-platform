@@ -105,7 +105,7 @@ async function listenerOf(modules: Modules, log: Log, refusals: Refusals, stream
   const channel = createWebChannel();
   const rates = createRateLimits({ storage: store.storage, crypto: cryptoRegistry, now, onLimit: (scope, limit) => refusals.note(scope, 'server.limit.reached', limit, { limit }) });
   const sessions = createSessions({ storage: store.storage, crypto: cryptoRegistry, now, onForeign: (scope) => refusals.note(scope, 'server.request.refused', 'session', { reason: 'session_of_another' }) });
-  const entrance = createEntrance({ addresses: createAddresses(config.server.trustedProxies), identity, platform: store.platform, web, rates, refusals, clock, perAddress: config.limits.tenantRequestsPerMinute, checksInLine: Math.floor(config.limits.tenantRequestsInFlight / 4), ...(settings.consoleHost === undefined ? {} : { consoleHost: settings.consoleHost }) });
+  const entrance = createEntrance({ addresses: createAddresses(config.server.trustedProxies, config.server.forwardedHost), identity, platform: store.platform, web, rates, refusals, clock, perAddress: config.limits.tenantRequestsPerMinute, checksInLine: Math.floor(config.limits.tenantRequestsInFlight / 4), ...(settings.consoleHost === undefined ? {} : { consoleHost: settings.consoleHost }) });
   const api = createApi({ runtime, channel, sessions, packs: registry, consent: trust.consent, requiredConsent: settings.requiredConsent, web });
   const assets = await loadAssets(config.server.widgetDirectory);
   if (!assets.ready) log('warn', 'widget.not_built', { hint: 'npm run typecheck builds apps/widget' });
@@ -118,8 +118,8 @@ async function listenerOf(modules: Modules, log: Log, refusals: Refusals, stream
   return createListener({ entrance, api, admin, assets, streams, channel, openapi, ids: createIdGenerator({ clock }), log, ready, maxInFlight: config.limits.requestsInFlight, maxPerTenant: config.limits.tenantRequestsInFlight });
 }
 
-function httpServer(listener: Listener, { role, limits }: PlatformConfig): Server {
-  const server = createServer({ requestTimeout: 30_000, headersTimeout: 15_000, keepAliveTimeout: 5000, maxHeaderSize: 32_768 }, (request, response) => {
+function httpServer(listener: Listener, { role, limits, server: { keepAliveMs } }: PlatformConfig): Server {
+  const server = createServer({ requestTimeout: 30_000, headersTimeout: 15_000, keepAliveTimeout: keepAliveMs, maxHeaderSize: 32_768 }, (request, response) => {
     // A worker serves its health and nothing else.
     if (role === 'worker' && !['/livez', '/readyz'].includes(request.url ?? '')) return void response.writeHead(404).end();
     listener.handle(request, response);

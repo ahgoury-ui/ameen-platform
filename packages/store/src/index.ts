@@ -9,6 +9,7 @@ export type { StoreLimits } from './front/checks.js';
 export { MemoryStore } from './memory/store.js';
 export { SqliteStore, type SqliteStoreOptions } from './sqlite/store.js';
 export { PostgresStore, type PostgresStoreOptions } from './postgres/store.js';
+export { makePostgresRoles, type PostgresRolesOptions } from './postgres/roles.js';
 export { storeConformance } from './conformance/index.js';
 export type { ConformanceCase, ConformanceGroup, ConformanceTarget } from './conformance/index.js';
 export { openCopySource, openCopyTarget } from './copy/index.js';

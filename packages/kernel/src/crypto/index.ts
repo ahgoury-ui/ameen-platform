@@ -37,6 +37,7 @@ export type { KeyOptions, KeyPair } from './keys.js';
 export type { MacKey } from './mac.js';
 export { createCryptoRegistry, cryptoRegistry } from './registry.js';
 export type { CryptoRegistry, CryptoRegistryOptions } from './registry.js';
+export { postgresPasswordVerifier } from './scram.js';
 export type { SigningKey, VerifyKey } from './signature.js';
 export type {
   Ciphertext,

@@ -15,3 +15,15 @@ deploy/compose/backups/
 *.backup
 deploy/compose/config/*.json
 !deploy/compose/config/*.example.json
+
+# OpenTofu: what it fetches, and what may tell of a customer. The lock files are kept.
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+/deploy/terraform/*/terraform.tfvars
+/deploy/terraform/*/config/
+/deploy/terraform/*/secrets/
+/deploy/terraform/*/backend.tf
+/deploy/terraform/*/values.yaml
+/deploy/terraform/*/pack-keys.json

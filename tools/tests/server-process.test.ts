@@ -256,3 +256,23 @@ test('two demo tenants of one server: work for one is never done in the flow of 
   await assert.rejects(async () => withTenant(tenant, () => world.server.modules.trust.ledger.read(tenantScope('demo-clinic'), {})), { code: 'tenant_scope_violation' });
   assert.equal((await send(world.server.address, 'demo-clinic.localhost', '/readyz')).status, 200);
 });
+
+test('a proxy may keep a connection for as long as the operator says, and by default for five seconds', async (t) => {
+  const kept = async (server: Record<string, unknown>): Promise<readonly [said: string, answers: number]> => {
+    const world = await worldOf(t, { tenants: [], config: { server } });
+    const socket = connect(world.server.address.port, '127.0.0.1');
+    let heard = '';
+    socket.on('data', (data) => (heard += String(data))).on('error', () => undefined);
+    const ask = () => void (socket.writable && socket.write('GET /livez HTTP/1.1\r\nHost: any\r\n\r\n'));
+    ask();
+    await pause(3500);
+    ask();
+    await pause(500);
+    socket.destroy();
+    return [/^keep-alive: (.+)$/im.exec(heard)?.[1]?.trim() ?? '', heard.split('HTTP/1.1 200').length - 1];
+  };
+  const [long, short, usual] = await Promise.all([kept({ keepAliveMs: 245_000 }), kept({ keepAliveMs: 1000 }), kept({})]);
+  assert.deepEqual(long, ['timeout=245', 2]);
+  assert.deepEqual(short, ['timeout=1', 1]);
+  assert.equal(usual[0], 'timeout=5');
+});

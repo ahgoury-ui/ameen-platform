@@ -58,11 +58,11 @@ test('the opt-out is refused for this repository and for any tree with a store',
 });
 
 test('a stage that tested nothing says SKIP and never PASS, and fails where it is required', async (t) => {
-  const nowhere = { HELM: '', KUBECONFORM: '', CHART_TOOLS: '', CHART_TESTS: '', REQUIRE_CHART_TOOLS: '', BROWSER_TESTS: 'elsewhere', REQUIRE_BROWSER: '' };
-  const tree = makeTree(t, { ...CLEAN, 'tools/chart/x.txt': '', 'tools/browser/x.txt': '' });
+  const nowhere = { HELM: '', KUBECONFORM: '', CHART_TOOLS: '', CHART_TESTS: '', REQUIRE_CHART_TOOLS: '', TOFU: '', CLOUD_TOOLS: '', CLOUD_TESTS: '', REQUIRE_CLOUD_TOOLS: '', BROWSER_TESTS: 'elsewhere', REQUIRE_BROWSER: '' };
+  const tree = makeTree(t, { ...CLEAN, 'tools/chart/x.txt': '', 'tools/clouds/x.txt': '', 'tools/browser/x.txt': '' });
   const { code, output } = await runTool('verify.mjs', tree, { ...OFFLINE, ...nowhere });
   assert.equal(code, 0, output);
-  for (const stage of ['chart', 'browser']) {
+  for (const stage of ['chart', 'clouds', 'browser']) {
     assert.match(output, new RegExp(`^SKIP {2}${stage}: nothing was tested \\(`, 'm'));
     assert.doesNotMatch(output, new RegExp(`^PASS {2}${stage}`, 'm'));
   }
@@ -70,6 +70,8 @@ test('a stage that tested nothing says SKIP and never PASS, and fails where it i
   const required = await runTool('verify.mjs', tree, { ...OFFLINE, ...nowhere, REQUIRE_CHART_TOOLS: '1' });
   assert.equal(required.code, 1, required.output);
   assert.match(required.output, /^FAIL {2}chart/m);
+  const clouds = await runTool('verify.mjs', tree, { ...OFFLINE, ...nowhere, REQUIRE_CLOUD_TOOLS: '1' });
+  assert.match(clouds.output, /^FAIL {2}clouds/m);
 });
 
 const BROKEN: [title: string, files: Tree, stage: string, detail: string][] = [

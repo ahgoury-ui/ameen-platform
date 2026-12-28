@@ -65,6 +65,7 @@ test('the runtime surface of the package is exactly this', () => {
     'parseSecretRef',
     'parseTenantId',
     'platformScope',
+    'postgresPasswordVerifier',
     'publicMessageFor', 'resultSchemaProblem',
     'systemClock',
     'tenantIdOf',

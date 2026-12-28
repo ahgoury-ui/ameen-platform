@@ -18,6 +18,7 @@
     "check:size": "node tools/check-size.mjs",
     "check:words": "node tools/check-banned-words.mjs",
     "check:chart": "tsc -b && node tools/check-chart.mjs",
+    "check:clouds": "tsc -b && node tools/check-clouds.mjs",
     "test": "tsc -b && node tools/run-tests.mjs",
     "build:console": "node tools/build-console.mjs",
     "start": "tsc -b && node tools/build-console.mjs && node tools/serve.mjs",

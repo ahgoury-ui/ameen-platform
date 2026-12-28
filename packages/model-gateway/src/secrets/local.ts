@@ -1,7 +1,7 @@
 /** Secrets on this machine: environment variables and files, such as those an orchestrator mounts. */
 import { SecretValue } from '@ameen/kernel';
 import { readFile, realpath, stat } from 'node:fs/promises';
-import { isAbsolute, relative, resolve } from 'node:path';
+import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { missing, secretText, type SecretAdapter } from './types.js';
 
 export function envSecrets(environment: Readonly<Record<string, string | undefined>>): SecretAdapter {
@@ -17,7 +17,7 @@ export function envSecrets(environment: Readonly<Record<string, string | undefin
 
 const MAX_FILE_BYTES = 65_536;
 
-/** Files below one directory. A link that leads out of it is refused. */
+/** Files below one directory. A link that leads out of it is refused; Kubernetes mounts links into a directory `..<time>` beside them. */
 export function fileSecrets(options: { readonly directory: string }): SecretAdapter {
   return {
     scheme: 'file',
@@ -27,7 +27,7 @@ export function fileSecrets(options: { readonly directory: string }): SecretAdap
         const root = await realpath(options.directory);
         const file = await realpath(resolve(root, path));
         const inside = relative(root, file);
-        if (inside === '' || inside.startsWith('..') || isAbsolute(inside)) throw missing('secret_not_found');
+        if (inside === '' || inside === '..' || inside.startsWith(`..${sep}`) || isAbsolute(inside)) throw missing('secret_not_found');
         const { size } = await stat(file);
         if (size > MAX_FILE_BYTES) throw missing('secret_too_large');
         const text = (await readFile(file, 'utf8')).replace(/\r?\n$/, '');

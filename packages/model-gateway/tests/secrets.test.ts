@@ -1,7 +1,7 @@
 /** Secret references: each store's sign-in and read, who may use what, how long a value is kept, and that it goes nowhere else. */
 import { ErrorCodes, SecretValue, platformScope, tenantScope, withTenant, type SecretRef } from '@ameen/kernel';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -129,6 +129,22 @@ test('this machine: variables and files below one directory', async (t) => {
   assert.equal(await get('file:key'), 'rotated');
   for (const ref of ['file:../outside', `file:${join(root, 'outside')}`, 'file:.', 'file:none', 'env:NONE', 'env:constructor'] as SecretRef[]) await refuses(get(ref), ErrorCodes.CREDENTIAL_MISSING);
   await refuses(get('azure-kv:a/b'), ErrorCodes.VALIDATION_FAILED);
+});
+
+test('files as Kubernetes mounts them are read: they lie in a directory whose name begins with two dots, and a link leads there', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'ameen-secrets-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const mounted = join(root, 'mounted');
+  mkdirSync(join(mounted, '..2026_12_28_06_52_49.1'), { recursive: true });
+  writeFileSync(join(mounted, '..2026_12_28_06_52_49.1', 'key'), 'from the cluster');
+  writeFileSync(join(root, 'outside'), 'no');
+  // A junction, because Windows asks for a right to make any other link.
+  symlinkSync(join(mounted, '..2026_12_28_06_52_49.1'), join(mounted, '..data'), 'junction');
+  symlinkSync(root, join(mounted, 'way-out'), 'junction');
+  const secrets = createSecrets({ adapters: [fileSecrets({ directory: mounted })] });
+  const get = async (ref: SecretRef): Promise<string> => (await secrets.resolve(platformScope(), ref)).reveal();
+  assert.equal(await get('file:..data/key'), 'from the cluster');
+  for (const ref of ['file:way-out/outside', 'file:way-out', 'file:../outside', 'file:..'] as SecretRef[]) await refuses(get(ref), ErrorCodes.CREDENTIAL_MISSING);
 });
 
 test('a tenant reaches only what lies under its own prefix', async () => {

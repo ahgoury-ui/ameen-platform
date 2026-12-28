@@ -1,0 +1,138 @@
+# What the module refuses, before anything is made.
+mock_provider "google" {}
+mock_provider "helm" {}
+
+variables {
+  project      = "demo-project"
+  region       = "europe-west3"
+  runs_on      = "serverless"
+  schema_image = "ghcr.io/example/ameen@sha256:1111111111111111111111111111111111111111111111111111111111111111"
+  image        = "ghcr.io/example/ameen@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  serverless = {
+    config_directory = "tests/config"
+    reader           = "closed"
+    hosts            = ["platform.example"]
+    model_provider   = "own"
+  }
+}
+
+run "a_tag" {
+  command = plan
+  variables {
+    image = "ghcr.io/example/ameen:1.2.3"
+  }
+  expect_failures = [var.image]
+}
+
+run "a_tag_for_the_jobs" {
+  command = plan
+  variables {
+    schema_image = "ghcr.io/example/ameen:latest"
+    image        = ""
+  }
+  expect_failures = [var.schema_image]
+}
+
+run "servers_before_the_schema" {
+  command = plan
+  variables {
+    schema_image = ""
+  }
+  expect_failures = [var.image]
+}
+
+run "no_word_about_the_reader" {
+  command = plan
+  variables {
+    serverless = { config_directory = "tests/config", reader = "", hosts = ["platform.example"], model_provider = "own" }
+  }
+  expect_failures = [var.serverless]
+}
+
+run "a_model_that_is_none" {
+  command = plan
+  variables {
+    serverless = { config_directory = "tests/config", reader = "closed", hosts = ["platform.example"], model_provider = "mock" }
+  }
+  expect_failures = [var.serverless]
+}
+
+run "nobody_running" {
+  command = plan
+  variables {
+    serverless = { config_directory = "tests/config", reader = "closed", hosts = ["platform.example"], model_provider = "own", edge = { min = 0 } }
+  }
+  expect_failures = [var.serverless]
+}
+
+run "no_worker" {
+  command = plan
+  variables {
+    serverless = { config_directory = "tests/config", reader = "closed", hosts = ["platform.example"], model_provider = "own", workers = 0 }
+  }
+  expect_failures = [var.serverless]
+}
+
+run "a_setting_of_the_module" {
+  command = plan
+  variables {
+    serverless = { config_directory = "tests/config", reader = "closed", hosts = ["platform.example"], model_provider = "own", environment = { READ_WITHOUT_WALLS = "accept" } }
+  }
+  expect_failures = [var.serverless]
+}
+
+run "a_secret_of_the_module" {
+  command = plan
+  variables {
+    serverless = { config_directory = "tests/config", reader = "closed", hosts = ["platform.example"], model_provider = "own", more_secrets = ["model-key", "owner-password"] }
+  }
+  expect_failures = [var.serverless]
+}
+
+run "everybody_a_proxy" {
+  command = plan
+  variables {
+    serverless = { config_directory = "tests/config", reader = "closed", hosts = ["platform.example"], model_provider = "own", trusted_proxies = ["0.0.0.0/0"] }
+  }
+  expect_failures = [var.serverless]
+}
+
+run "a_reference_without_a_place" {
+  command = plan
+  variables {
+    serverless = { config_directory = "tests/config", reader = "closed", hosts = ["platform.example"], model_provider = "own", more_secrets = [] }
+  }
+  expect_failures = [terraform_data.settings]
+}
+
+run "a_provider_without_a_route" {
+  command = plan
+  variables {
+    serverless = { config_directory = "tests/config", reader = "closed", hosts = ["platform.example"], model_provider = "other" }
+  }
+  expect_failures = [terraform_data.settings]
+}
+
+run "a_console_without_a_host" {
+  command = plan
+  variables {
+    serverless = { config_directory = "tests/config", reader = "closed", hosts = ["chat.shop.example"], model_provider = "own" }
+  }
+  expect_failures = [terraform_data.settings]
+}
+
+run "nothing_said" {
+  command = plan
+  variables {
+    serverless = null
+  }
+  expect_failures = [var.serverless]
+}
+
+run "somewhere_else" {
+  command = plan
+  variables {
+    runs_on = "vm"
+  }
+  expect_failures = [var.runs_on]
+}

@@ -24,7 +24,7 @@ reader:
 # No pod of the platform runs and no backup begins: for a restore, or while the database is elsewhere.
 stopped: false
 
-# Blue and green (decision 0106): two releases on one database, and a third that leads to one of them.
+# Blue and green (decision 0106): two releases on one database, and a third that leads to one of them. Not with GitOps.
 # This release waits beside the one that serves: no jobs, no backup, and a migration that only adds.
 standby: false
 # name: the release that is the way in (Service, Ingress or Routes, and the scaling of whoever serves), and has no pods.

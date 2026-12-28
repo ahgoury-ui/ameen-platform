@@ -10,6 +10,10 @@ metadata:
 spec:
   {{- if not (and (eq $component "server") (include "ameen.scales" $)) }}
   replicas: {{ ternary 0 $load.replicas $.Values.stopped }}
+  {{- else if $.Values.front.name }}
+  {{- /* A colour that is new has no autoscaler, which would give it more than one. One that runs keeps the number it has: that is for the autoscaler of the front (decision 0106). */}}
+  {{- $runs := lookup "apps/v1" "Deployment" $.Release.Namespace (printf "%s-server" (include "ameen.name" $)) }}
+  replicas: {{ dig "spec" "replicas" 0 $runs | default $load.replicas }}
   {{- end }}
   # A new pod is ready before an old one goes.
   strategy: { type: RollingUpdate, rollingUpdate: { maxUnavailable: 0, maxSurge: 1 } }

@@ -44,8 +44,8 @@ test('where a front is named, no other release has a way in, whatever its comman
   for (const more of [[], ['standby=true'], ['server.split=true']]) {
     const all = objects(NAMED, SCALES, ...more);
     assert.ok(!all.some(({ kind }) => ['Ingress', 'Route', 'HorizontalPodAutoscaler'].includes(kind)), kinds(all).join());
-    // Nor does an upgrade: the number of its pods is not in what Helm applies.
-    assert.equal((all.find(({ kind, metadata }) => kind === 'Deployment' && metadata.name === 'shop-server') as Plain)['spec'].replicas, undefined);
+    // No autoscaler looks after it yet, so it says itself with how many it begins. What an upgrade says is tried in tools/cluster.
+    assert.equal((all.find(({ kind, metadata }) => kind === 'Deployment' && metadata.name === 'shop-server') as Plain)['spec'].replicas, 2);
   }
   const alone = kinds(objects(SCALES));
   assert.ok(alone.includes('Ingress/shop') && alone.includes('HorizontalPodAutoscaler/shop-server'), 'and without a front it has both');

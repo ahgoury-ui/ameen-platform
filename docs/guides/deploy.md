@@ -107,7 +107,7 @@ Then a tag on `main`:
 git tag v1.2.3 <commit on main> && git push origin v1.2.3
 ```
 
-You are asked twice: before the packs are signed, when the tests have passed, and before anything is published, when it was built, tried, scanned and signed. Look at the summary of the run before you agree the second time. GitHub waits 30 days for that; after them the run is over, and the next version is made.
+You are asked twice: before the packs are signed, when the tests have passed, and before anything is published, when it was built, tried, scanned and signed. Look at the summary of the run before you agree the second time. Do it within five days. After that the scan is too old and what was signed is deleted: "Re-run all jobs" builds, scans and signs anew. Until then any signed-in user of GitHub can download it from the run (`signed`), because this repository is public.
 
 - **A known weakness stops it** when it is high or critical and there is a corrected version. Bring that version; new bases are a new digest in the `Dockerfile`. To accept one for a while, add to `deploy/release/accepted-weaknesses.json` an entry with `id`, `package`, `reason` and `until` (at most 90 days ahead). When that day is over, no release is made until the entry is gone or decided anew.
 - **It failed half-way:** "Re-run failed jobs" goes on with the same image. A complete run anew builds another image, and one that has its version already is never changed: make the next version.
@@ -117,8 +117,8 @@ You are asked twice: before the packs are signed, when the tests have passed, an
 
 For whoever wants that. The workflow `deploy`, started by hand on `main`, checks a release as above and then does one of two things. Both need the environment `production`, with a person who must agree, for the branch `main` alone.
 
-- `cluster`: "A new release" [below](#a-cluster-kubernetes-and-openshift) for the release that serves, which it asks the cluster, and nothing while two colours are there. With the variable `VALUES` (your `values.yaml`, without `image`) and the secret `KUBECONFIG` of the environment. Give it an account that may change this one namespace and nothing else, and reach the cluster from GitHub's machines. The first installation is yours.
-- `gitops`: a pull request to the repository Argo CD or Flux follows, which replaces one directory in it with the chart of the release. The chart names the image by its digest and holds the public keys of its packs, so the three always belong together. Your values stay in a file of your own beside that directory, without `image` (but for `image.name`) and without `packKeys`. You put the first chart there; from then on it is never changed by hand. Variables `GITOPS_REPOSITORY`, `GITOPS_PATH` (the directory) and `GITOPS_BASE` (the branch, where it is not `main`), secret `GITOPS_TOKEN` with the right to push a branch and open a pull request there. It never writes to the branch the clusters follow. By hand, for any Git server, from a checkout of this repository:
+- `cluster`: "A new release" [below](#a-cluster-kubernetes-and-openshift) for the release that serves, which it asks the cluster, with the front first where there is one, and nothing while two colours are there. With the variable `VALUES` (your `values.yaml`, without `image`) and the secret `KUBECONFIG` of the environment. Give it an account that may change this one namespace and nothing else, and reach the cluster from GitHub's machines. The first installation is yours.
+- `gitops`, for a rolling update only and not for [blue and green](#blue-and-green), so without `front` in the values: a pull request to the repository Argo CD or Flux follows, which replaces one directory in it with the chart of the release. The chart names the image by its digest and holds the public keys of its packs, so the three always belong together. Your values stay in a file of your own beside that directory, without `image` (but for `image.name`) and without `packKeys`. Where that directory is not there yet, the first request makes it; it is never changed by hand. Variables `GITOPS_REPOSITORY`, `GITOPS_PATH` (the directory) and `GITOPS_BASE` (the branch, where it is not `main`), secret `GITOPS_TOKEN` with the right to push a branch and open a pull request there. It never writes to the branch the clusters follow. By hand, for any Git server, from a checkout of this repository:
 
 ```
 node tools/release/gitops.mjs --repository <address> --path <directory in it> --base <branch> --release <directory of the release> --version <version>
@@ -303,13 +303,20 @@ serves=ameen
 helm upgrade "$serves" deploy/helm/ameen --namespace ameen --values values.yaml --set-file packKeys=pack-keys.json --wait --timeout 10m
 ```
 
+**With a front** ([blue and green](#blue-and-green)) the way in and the scaling are the front's, and an upgrade of `$serves` changes neither: a new host, a certificate or `server.autoscaling` would do nothing. Bring the front along first, with the same directory and `values.yaml`, also when only the values have changed. It goes on leading where it leads:
+
+```
+leads=$(kubectl --namespace ameen get service ameen-front --output 'jsonpath={.spec.selector.app\.kubernetes\.io/instance}') &&
+helm upgrade ameen-front deploy/helm/ameen --namespace ameen --values values.yaml --set-file packKeys=pack-keys.json --wait --timeout 5m --set "front.to=$leads"
+```
+
 The schema is brought up to date first, by a job that alone has the right to; when it fails, no pod is changed, and `kubectl --namespace ameen logs "job/$serves-migrate"` says why. It may take nine minutes (`migrate.deadlineSeconds`), and Helm waits ten: for a large database raise both, and keep `--timeout` the longer one, or Helm gives up while the job goes on.
 
 **A second try** removes the job of the first, also one that is still running, and starts another. Migrations that were finished stay; one that was cut off is taken back by the database and done from its beginning. After a first installation that failed, `helm uninstall ameen --namespace ameen` comes before the second try.
 
 **Where the database moves**, the job still runs under the network policies of the release before, and cannot reach the new address: put both into `network.database.to` with one upgrade, and change the address with the next.
 
-After the job, each new pod is ready before an old one stops taking requests. `helm rollback "$serves" --namespace ameen` goes back one release; migrations stay. After a restore it would go back to the release in which everything was stopped: name one from `helm history "$serves" --namespace ameen` that served. A changed secret is read by new pods only: `kubectl --namespace ameen rollout restart "deployment/$serves-server"` (and `$serves-worker`).
+After the job, each new pod is ready before an old one stops taking requests. `helm rollback "$serves" --namespace ameen` goes back one release; migrations stay. With a front, do not roll back, because that asks for the number of pods of that time: upgrade again, from the directory of the release before. After a restore it would go back to the release in which everything was stopped: name one from `helm history "$serves" --namespace ameen` that served. A changed secret is read by new pods only: `kubectl --namespace ameen rollout restart "deployment/$serves-server"` (and `$serves-worker`).
 
 | Value | |
 |---|---|
@@ -420,10 +427,15 @@ Look at it. Tenants are told apart by their host, so name one of theirs; what yo
 )
 ```
 
-It answers with the first words of that tenant. The console cannot be tried this way: its sign-in leads back to the address everybody uses. If the release did not come up, or you do not want it, remove it before you try another:
+It answers with the first words of that tenant. The console cannot be tried this way: its sign-in leads back to the address everybody uses. If the release did not come up, or you do not want it, remove it before you try another. This refuses while the front leads there:
 
 ```
-helm uninstall ameen-green --namespace ameen --wait
+(
+  set -eu
+  leads=$(kubectl --namespace ameen get service ameen-front --output 'jsonpath={.spec.selector.app\.kubernetes\.io/instance}')
+  [ -n "$leads" ] && [ "$leads" != ameen-green ] || { echo "everybody is at ${leads:-nobody knows}: nothing was removed" >&2; exit 1; }
+  helm uninstall ameen-green --namespace ameen --wait
+)
 ```
 
 **The switch.** The new one first gets as many pods as the one that serves has now, and nothing is changed when they do not get ready:
@@ -447,19 +459,25 @@ helm uninstall ameen-green --namespace ameen --wait
 )
 ```
 
-**The way back** is the same block with the two names the other way round. The front scales only the release that serves, so the other one keeps the pods it had when it was left. Where the load has grown since, the block starts what is missing first, in about a minute. **When you cannot wait for that**, this alone sends everybody back at once, to the pods that are there, and more are started as they are needed:
+**The way back** is the same block with the two names the other way round. The front scales only the release that serves, so the other one keeps the pods it had when it was left. Where the load has grown since, the block starts what is missing first, in about a minute. **When you cannot wait for that**, this alone sends everybody back at once, to the pods that are there, and more are started as they are needed. Once `ameen` was removed it does nothing:
 
 ```
+kubectl --namespace ameen get deployment/ameen-server &&
 helm upgrade ameen-front deploy/helm/ameen --namespace ameen --values values.yaml --set-file packKeys=pack-keys.json --set front.to=ameen
 ```
 
 Conversations and open questions go on at either: both have one database.
 
-**When you stay**, give the new one the jobs and the backups, and then remove the old one. In the directory of the old one this refuses, and removes nothing. There is no way back after that but the one of [a new release](#a-cluster-kubernetes-and-openshift):
+**When you stay**, give the new one the jobs and the backups, and then remove the old one. This refuses, and changes nothing, while the front leads elsewhere, as after a way back, and in the directory of the old one. There is no way back after that but the one of [a new release](#a-cluster-kubernetes-and-openshift):
 
 ```
-helm upgrade ameen-green deploy/helm/ameen --namespace ameen --values values.yaml --set-file packKeys=pack-keys.json --wait --timeout 10m --set sameRelease=true &&
-helm uninstall ameen --namespace ameen --wait
+(
+  set -eu
+  leads=$(kubectl --namespace ameen get service ameen-front --output 'jsonpath={.spec.selector.app\.kubernetes\.io/instance}')
+  [ "$leads" = ameen-green ] || { echo "everybody is at ${leads:-nobody knows} and not at ameen-green: nothing was changed" >&2; exit 1; }
+  helm upgrade ameen-green deploy/helm/ameen --namespace ameen --values values.yaml --set-file packKeys=pack-keys.json --wait --timeout 10m --set sameRelease=true
+  helm uninstall ameen --namespace ameen --wait
+)
 ```
 
 From now on `serves=ameen-green`, for every command [above](#a-cluster-kubernetes-and-openshift); the cluster says it as well:
@@ -468,7 +486,7 @@ From now on `serves=ameen-green`, for every command [above](#a-cluster-kubernete
 serves=$(kubectl --namespace ameen get service ameen-front --output 'jsonpath={.spec.selector.app\.kubernetes\.io/instance}')
 ```
 
-The next release is then the other colour, such as `ameen-blue`: put it, and what serves now, in the place of the two names. **With GitOps** the switch is `front.to` in the values of the front, by a pull request. Nobody counts the pods there: see first that the new one has enough (`server.replicas` in its own values).
+The next release is then the other colour, such as `ameen-blue`: put it, and what serves now, in the place of the two names. **Not with GitOps:** a tool that renders without asking the cluster would set the number of pods back at each round, and nobody would count them before a switch. There a release is a rolling update.
 
 ## Backup and restore
 

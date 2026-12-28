@@ -107,11 +107,36 @@ test('each command for the two colours says its namespace, waits, and the one th
   assert.ok(commands.length >= 9);
   for (const command of commands) assert.match(command, /--namespace ameen/);
   // The way back in a hurry waits for nothing, and says so.
-  for (const command of commands.filter((one) => one.includes('helm ') && !CLUSTER.back.startsWith(one))) assert.match(command, /--wait/);
+  for (const command of commands.filter((one) => one.includes('helm ') && !CLUSTER.back.includes(one))) assert.match(command, /--wait/);
   assert.match(CLUSTER.beside, /--set standby=true$/m);
   assert.ok(!COLOURS.includes('expose.kind=tls-elsewhere'), 'what holds for good is in the values, and not in one command');
   // What must not bring another release says so, and what follows it does not happen when it was refused.
-  for (const step of [CLUSTER.front, CLUSTER.stay]) assert.match(step, /^helm upgrade \S+ .*--set sameRelease=true &&\nhelm /);
+  for (const step of [CLUSTER.front, CLUSTER.stay]) assert.match(step, /^ *helm upgrade \S+ .*--set sameRelease=true(?: &&)?\n *helm /m);
   assert.ok(!CLUSTER.stay.includes('standby'));
   assert.ok(CLUSTER.stay.indexOf('helm upgrade ameen-green') < CLUSTER.stay.indexOf('helm uninstall ameen '), 'somebody has the jobs before the old one goes');
+});
+
+/** `kubectl` says where the front leads; `REFUSES` is a Helm that upgrades nothing. */
+const FRONTED = { helm: 'case "$1" in upgrade) [ -z "$REFUSES" ] ;; esac', kubectl: '[ -z "$DEAD" ] || exit 1; case "$*" in *service*) printf %s "$LEADS" ;; *) [ -z "$GONE" ] || exit 1 ;; esac' };
+test('no colour is removed to which the front leads, or when nobody says where it leads', (t) => {
+  const { run } = place(t, FRONTED);
+  const did = (step: string, env: Record<string, string>) => {
+    const { status, said, calls } = run(step, env);
+    return { status, said, helm: calls.filter((call) => call.startsWith('helm ')).map((call) => call.split(' ').slice(0, 3).join(' ')) };
+  };
+  assert.deepEqual(did(CLUSTER.stay, { LEADS: 'ameen-green' }).helm, ['helm upgrade ameen-green', 'helm uninstall ameen']);
+  assert.deepEqual(did(CLUSTER.stay, { LEADS: 'ameen-green', REFUSES: '1' }).helm, ['helm upgrade ameen-green'], 'refused in the directory of the old one');
+  assert.deepEqual(did(CLUSTER.remove, { LEADS: 'ameen' }).helm, ['helm uninstall ameen-green']);
+  for (const [step, env] of [[CLUSTER.stay, { LEADS: 'ameen' }], [CLUSTER.stay, { LEADS: '' }], [CLUSTER.stay, { DEAD: '1' }], [CLUSTER.remove, { LEADS: 'ameen-green' }], [CLUSTER.remove, { LEADS: '' }], [CLUSTER.remove, { DEAD: '1' }]] as const) {
+    const { status, helm } = did(step, env);
+    assert.ok(status !== 0 && helm.length === 0, `${JSON.stringify(env)}: ${helm.join()}`);
+  }
+});
+
+test('the way back in a hurry leads to nobody who is gone, and the front is brought along to where it leads', (t) => {
+  const { run } = place(t, FRONTED);
+  assert.equal(run(CLUSTER.back).calls.filter((call) => /^helm .*front\.to=ameen$/.test(call)).length, 1);
+  assert.equal(run(CLUSTER.back, { GONE: '1' }).calls.filter((call) => call.startsWith('helm ')).length, 0);
+  assert.match(run(CLUSTER.along, { LEADS: 'ameen-green' }).calls.at(-1) ?? '', /^helm upgrade ameen-front .*--set front\.to=ameen-green$/);
+  assert.equal(run(CLUSTER.along, { DEAD: '1' }).calls.filter((call) => call.startsWith('helm ')).length, 0);
 });

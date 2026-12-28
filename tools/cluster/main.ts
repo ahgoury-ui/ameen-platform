@@ -88,7 +88,8 @@ let talked = 4;
 const colours = colourChecks({
   image, next, removes, operator, customers: CUSTOMERS,
   as: (step, changes) => as(step, changes),
-  take: (name) => change({ ...SPLIT, logLevel: 'info', front: { name: `${RELEASE}-front` }, image: { name: named(name)[0], acceptTag: named(name)[1] } }),
+  // An autoscaler needs no measuring to keep the least number of pods; nothing here lets it go above that.
+  take: (name, most = 4) => change({ ...SPLIT, server: { split: true, autoscaling: { mode: 'on', max: most } }, logLevel: 'info', front: { name: `${RELEASE}-front` }, image: { name: named(name)[0], acceptTag: named(name)[1] } }),
   talking: async (does) => nobodyWaits(await underTraffic(CUSTOMERS * talked++, does, FRONT_PORT)),
 });
 

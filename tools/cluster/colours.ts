@@ -22,8 +22,8 @@ export interface Colours {
   readonly next: string;
   readonly removes: string;
   readonly as: (step: Parameters<typeof follow>[0], changes?: Parameters<typeof follow>[3]) => Promise<string>;
-  /** Writes the values of the operator anew: from here on they name this image. */
-  readonly take: (image: string) => void;
+  /** Writes the values of the operator anew: from here on they name this image, and the most pods the autoscaler may make. */
+  readonly take: (image: string, most?: number) => void;
   /** Customers who talk by the front meanwhile, and who do not wait. */
   readonly talking: (does: (traffic: Traffic) => Promise<void>) => Promise<void>;
   readonly operator: Operator;
@@ -46,14 +46,27 @@ async function leadsTo(release: string): Promise<void> {
   assert.fail(`the front leads to ${serving().join(' and ') || 'nothing'}, and not to ${release}`);
 }
 
-/** Who did a job: the names of the nodes are in the first line each of them writes. */
+/** The release of each node that was ever seen. The names are in what each of them writes, which is gone with its pod: also those on their way out are asked. */
+const seen = new Map<string, string>();
+function meetNodes(): void {
+  for (const release of [RELEASE, GREEN]) for (const name of podsLeft(release)) {
+    const { stdout } = tryKubectl(['--namespace', 'ameen', 'logs', name, '--container', 'server']);
+    for (const [, node = ''] of stdout.matchAll(/"node":"(node_\w+)"/g)) seen.set(node, release);
+  }
+}
+/** The pods of a release that serve or work, those on their way out as well: they work until they are told to stop. */
+const podsLeft = (release: string): string[] => inSpace('get', 'pods', '--output', 'name', '--selector', `app.kubernetes.io/instance=${release},app.kubernetes.io/component in (server,worker)`).split('\n').filter((name) => name !== '');
+
+/** The release whose node did a job. */
 async function whoDoes({ operator }: Colours): Promise<string> {
+  meetNodes();
   const id = await operator(({ modules }) => modules.store.storage.jobs.enqueue(tenantScope(TENANT), { queue: KNOWLEDGE_QUEUE, payload: { task: 'fetch', source: 'nothing-of-this-name' }, maxAttempts: 3 }));
   let row: string[] = [];
   for (const deadline = Date.now() + 60_000; Date.now() < deadline && row[0] !== 'done'; await pause(500)) row = ask(`SELECT status, leased_by FROM ameen.jobs WHERE id = '${id}'`).split('|');
   assert.equal(row[0], 'done', `the job is ${row.join(' ')}`);
-  const pod = ['server', 'worker'].flatMap((component) => pods(component, GREEN)).find(({ metadata }) => inSpace('logs', metadata.name, '--container', 'server').includes(String(row[1])));
-  return pod === undefined ? RELEASE : GREEN;
+  const by = seen.get(String(row[1]));
+  assert.ok(by, `the job was done by ${row[1]}, which is no node of ${[...seen].map(([node, release]) => `${node} (${release})`).join(', ')}`);
+  return by;
 }
 
 type Checks = [name: string, run: () => Promise<void>][];
@@ -85,7 +98,7 @@ const sideBySide = (its: Colours): Checks => [
       await leadsTo(RELEASE);
       assert.match(await its.as('look', [['<host of a tenant>', 'demo-shop.localhost']]), /^\{.+\}\s*$/m, 'it can be looked at before anybody is sent there');
       assert.equal(migrations().at(-1), '9001_adds');
-      assert.deepEqual(roles(GREEN), ['edge', 'edge'], 'the one that waits has no worker');
+      assert.deepEqual(roles(GREEN), ['edge', 'edge'], 'the one that waits has no worker, and as many pods as the values say, though no autoscaler looks after it');
       assert.ok(!has(`cronjob/${GREEN}-backup`) && has(`cronjob/${RELEASE}-backup`), 'one backup each night');
       assert.equal(await whoDoes(its), RELEASE);
       for (const [release, changes] of [[GREEN, []], [RELEASE, BACK], [GREEN, []]] as const) {
@@ -117,6 +130,11 @@ const backAndOn = (its: Colours): Checks => [
   }],
   ['in the directory of the old release the last step refuses, and removes nothing', async () => {
     const before = pods('server', GREEN).map(({ metadata }) => metadata.name as string).sort();
+    // After a way back it refuses as well: it would remove the one that serves.
+    await its.as('back');
+    await assert.rejects(its.as('stay'), /everybody is at ameen and not at ameen-green: nothing was changed/);
+    await its.as('swap');
+    await assert.rejects(its.as('remove'), /everybody is at ameen-green: nothing was removed/);
     its.take(its.image);
     await assert.rejects(its.as('stay'), /sameRelease: \S+ runs, and this would bring /);
     its.take(its.next);
@@ -127,8 +145,26 @@ const backAndOn = (its: Colours): Checks => [
     await its.talking(async () => void (await its.as('stay')));
     assert.ok(!has(`deployment/${RELEASE}-server`) && !has(`cronjob/${RELEASE}-backup`) && has(`cronjob/${GREEN}-backup`));
     assert.deepEqual(roles(GREEN), ['edge', 'edge', 'worker']);
+    // `helm uninstall --wait` waits for the Deployments and not for their pods. One that goes works on for the eight
+    // seconds before its SIGTERM, and may still take a job: that is right, and nobody waits for it.
+    for (const deadline = Date.now() + 120_000; podsLeft(RELEASE).length > 0; await pause(500)) assert.ok(Date.now() < deadline, `${podsLeft(RELEASE).join()} did not go`);
     assert.equal(await whoDoes(its), GREEN);
     assert.equal((await its.as('whoServes', [["instance}')\n", "instance}')\necho \"$serves\"\n"]])).trim(), GREEN);
+  }],
+  ['an upgrade keeps the number of pods that the autoscaler chose, and the front brings a change of the values along', async () => {
+    const wanted = (): unknown => JSON.parse(inSpace('get', `deployment/${GREEN}-server`, '--output', 'json')).spec.replicas;
+    // By the way an autoscaler takes, and as it would under load.
+    await kubectlLater('scale', `deployment/${GREEN}-server`, '--replicas=3');
+    await kubectlLater('rollout', 'status', `deployment/${GREEN}-server`, '--timeout=120s');
+    its.take(its.next, 5);
+    await its.as('along');
+    await leadsTo(GREEN);
+    const { spec } = JSON.parse(inSpace('get', `horizontalpodautoscaler/${RELEASE}-front-server`, '--output', 'json'));
+    assert.deepEqual([spec.scaleTargetRef.name, spec.minReplicas, spec.maxReplicas], [`${GREEN}-server`, 2, 5]);
+    for (const _ of [1, 2]) {
+      await its.as('upgrade', [['"$serves"', GREEN]]);
+      assert.equal(wanted(), 3);
+    }
   }],
 ];
 

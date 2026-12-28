@@ -5,7 +5,7 @@
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 import {
-  TELEMETRY_SPANS, cryptoRegistry, errorTypeOf, safeTelemetry, telemetryValue, tryCurrentTenantContext,
+  TELEMETRY_SPANS, cryptoRegistry, errorTypeOf, isTenantId, safeTelemetry, tryCurrentTenantContext,
   type Clock, type CryptoRegistry, type MetricName, type SpanName, type SpanRule, type TelemetryAttributes, type TelemetryPort, type TelemetrySpan,
 } from '@ameen/kernel';
 import { RESERVED_TENANT } from '../platform-log.js';
@@ -49,12 +49,13 @@ export class Tracer implements TelemetryPort {
   }
 
   span<T>(name: SpanName, attributes: TelemetryAttributes, fn: (span: TelemetrySpan) => Promise<T>): Promise<T> {
-    const { active, span } = this.#begin(name, attributes);
+    const { active, span, told } = this.#begin(name, attributes);
     return this.#active.run(active, async () => {
       try {
         return await fn(span);
       } catch (error) {
-        span.recordError(error);
+        // Whoever does the work knows best what went wrong, and may have said it.
+        if (!told()) span.recordError(error);
         throw error;
       } finally {
         span.end();
@@ -87,7 +88,7 @@ export class Tracer implements TelemetryPort {
   /** The tenant of the flow. Outside of any, whoever calls may name one, as the way in does for a request it has served; and what is nobody's is the platform's. */
   #tenant(attributes: TelemetryAttributes): string {
     const named = attributes[NAMES.tenant];
-    return tryCurrentTenantContext()?.tenant.id ?? (typeof named === 'string' && telemetryValue('word', named) !== undefined ? named : RESERVED_TENANT);
+    return tryCurrentTenantContext()?.tenant.id ?? (isTenantId(named) ? named : RESERVED_TENANT);
   }
 
   /** The active span, when it is of the same tenant. What runs for another, such as a trial call on the platform's account, is no part of this one's trace. */
@@ -110,7 +111,7 @@ export class Tracer implements TelemetryPort {
     meter.record(name, value, this.#tenant(attributes), { ...this.#common(attributes), ...cleaner.clean(attributes) });
   }
 
-  #begin(name: SpanName, given: TelemetryAttributes): { readonly active: Active; readonly span: TelemetrySpan } {
+  #begin(name: SpanName, given: TelemetryAttributes): { readonly active: Active; readonly span: TelemetrySpan; readonly told: () => boolean } {
     const { cleaner, clock, meter, onSpan, ratio } = this.#options;
     const rule: SpanRule = TELEMETRY_SPANS[name];
     const tenant = this.#tenant(given);
@@ -123,6 +124,7 @@ export class Tracer implements TelemetryPort {
     const startedAt = performance.now();
     let ended = false;
     let failed = false;
+    let told = false;
     const span: TelemetrySpan = {
       setAttributes(more) {
         if (ended) return;
@@ -133,20 +135,20 @@ export class Tracer implements TelemetryPort {
       recordError(error) {
         if (ended) return;
         attributes['error.type'] = cleaner.clean({ 'error.type': errorTypeOf(error) })['error.type'] ?? 'internal';
-        failed = true;
+        failed = told = true;
       },
       end() {
         if (ended) return;
         ended = true;
         const endedAt = performance.now();
-        if (rule.duration) meter.record(rule.duration, (endedAt - startedAt) / 1000, tenant, attributes);
+        if (rule.duration && !(rule.unless && attributes[rule.unless] === true)) meter.record(rule.duration, (endedAt - startedAt) / 1000, tenant, attributes);
         if (!active.sampled) return;
         const about = rule.of === undefined ? undefined : attributes[rule.of];
         const wall = (at: number): number => began.wall + (at - began.running);
         onSpan({ traceId, spanId: active.spanId, ...(parent ? { parentSpanId: parent.spanId } : {}), name: about === undefined ? name : `${name} ${about}`, kind: rule.kind, startMs: wall(startedAt), endMs: wall(endedAt), attributes, failed });
       },
     };
-    return { active, span };
+    return { active, span, told: () => told };
   }
 }
 

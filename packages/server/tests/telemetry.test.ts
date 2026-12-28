@@ -2,8 +2,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ErrorCodes, PlatformError, TELEMETRY_METRICS, bindTenantContext, withTenant, type TelemetryAttributes, type TelemetryPort } from '@ameen/kernel';
-import { Meter } from '../src/telemetry/meter.js';
-import { collectorOf, telemetryTo, tenantOf, valuesOf, type OtlpSpan } from './telemetry-kit.js';
+import { MOST_SERIES, Meter } from '../src/telemetry/meter.js';
+import { collectorOf, telemetryTo, tenantOf, valuesOf, type OtlpAttribute, type OtlpSpan } from './telemetry-kit.js';
 
 const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -79,6 +79,75 @@ test('a failure is a status and one word, on the span and on its time', async (t
   assert.ok(collector.received.every(({ text }) => !text.includes('4111') && !text.includes('Sara')));
 });
 
+test('the reason that was given for a failure stays when the error is passed on', async (t) => {
+  const collector = await collectorOf(t);
+  const { telemetry } = telemetryTo(collector.url);
+  await telemetry.open();
+  await assert.rejects(telemetry.port.span('invoke_workflow', {}, async (span) => {
+    span.recordError(new PlatformError(ErrorCodes.CONFLICT, 'x', { details: { reason: 'turn_lost' } }));
+    throw new Error('the same, as the module has it');
+  }), /as the module has it/);
+  await telemetry.close(5000);
+  assert.deepEqual(collector.spans().map(({ status, attributes }) => [status, valuesOf(attributes)['error.type']]), [[{ code: 2 }, 'turn_lost']]);
+});
+
+test('a turn that is counted elsewhere is a span and no time of a turn, so that one failure is one error', async (t) => {
+  const collector = await collectorOf(t);
+  const { telemetry } = telemetryTo(collector.url);
+  await telemetry.open();
+  for (const repeated of [false, true, true]) await telemetry.port.span('invoke_workflow', { 'ameen.channel': 'web' }, async (span) => span.setAttributes({ 'ameen.turn.status': 'failed', 'ameen.turn.repeated': repeated, 'error.type': 'unavailable' }));
+  await telemetry.close(5000);
+  assert.deepEqual(collector.spans().map(({ attributes }) => valuesOf(attributes)['ameen.turn.repeated']), [false, true, true]);
+  assert.deepEqual(collector.metrics().get('gen_ai.invoke_agent.duration')?.histogram?.dataPoints.map(({ count, attributes }) => [count, valuesOf(attributes)['error.type']]), [['1', 'unavailable']]);
+});
+
+test('every id a tenant may have is said, also one without a letter and one that is only named', async (t) => {
+  const collector = await collectorOf(t);
+  const { telemetry } = telemetryTo(collector.url);
+  await telemetry.open();
+  const ids = ['4711', '2026-01', '0', 'a'.repeat(63), 'demo-shop'];
+  for (const id of ids) {
+    // As the way in does it: outside the flow of the tenant.
+    telemetry.port.histogram('http.server.request.duration', 0.1, { 'ameen.tenant.id': id, 'http.route': '/v1/chat' });
+    telemetry.port.start('retrieval', { 'ameen.tenant.id': id }).end();
+    telemetry.log('warn', 'actions.unfinished', { tenant: id, count: 1 });
+    // And inside it.
+    await withTenant(tenantOf(id), async () => {
+      telemetry.port.counter('ameen.turns', 1, { 'ameen.turn.status': 'answered' });
+      telemetry.port.start('chat').end();
+      telemetry.log('info', 'worker.turn.resumed');
+    });
+  }
+  for (const wrong of ['Demo Shop', 'x'.repeat(64), '']) telemetry.port.start('ameen.policy', { 'ameen.tenant.id': wrong }).end();
+  await telemetry.close(5000);
+  const whose = (all: readonly { readonly attributes: readonly OtlpAttribute[] }[] = []): unknown[] => all.map(({ attributes }) => valuesOf(attributes)['ameen.tenant.id']);
+  const spans = collector.spans();
+  assert.deepEqual(whose(spans.filter(({ name }) => name === 'retrieval')), ids);
+  assert.deepEqual(whose(spans.filter(({ name }) => name === 'chat')), ids);
+  assert.deepEqual(whose(spans.filter(({ name }) => name === 'ameen.policy')), Array(3).fill('ameen-platform'), 'what cannot be one is not repeated');
+  assert.deepEqual(whose(collector.logs()), ids.flatMap((id) => [id, id]));
+  assert.deepEqual(whose(collector.metrics().get('http.server.request.duration')?.histogram?.dataPoints), ids);
+  assert.deepEqual(whose(collector.metrics().get('ameen.turns')?.sum?.dataPoints), ids);
+  assert.equal(telemetry.health().leftOut, 3, 'the three wrong ones alone');
+});
+
+test('an action a tenant made itself leaves without the name somebody there gave it', async (t) => {
+  const collector = await collectorOf(t);
+  const { telemetry } = telemetryTo(collector.url);
+  await telemetry.open();
+  for (const tool of ['custom.call_sara_mansouri', 'orders.track_order']) {
+    await telemetry.port.span('ameen.action', {}, async (span) => span.setAttributes({ 'gen_ai.tool.name': tool }));
+    await telemetry.port.span('execute_tool', { 'gen_ai.tool.name': tool }, async () => undefined);
+    telemetry.port.counter('ameen.action.requests', 1, { 'gen_ai.tool.name': tool });
+  }
+  await telemetry.close(5000);
+  assert.deepEqual(collector.spans().map(({ name }) => name), ['ameen.action custom', 'execute_tool custom', 'ameen.action orders.track_order', 'execute_tool orders.track_order']);
+  const tools = (name: string) => ((metric) => (metric?.sum ?? metric?.histogram)?.dataPoints.map(({ attributes }) => valuesOf(attributes)['gen_ai.tool.name']))(collector.metrics().get(name));
+  for (const name of ['ameen.action.requests', 'gen_ai.execute_tool.duration']) assert.deepEqual(tools(name), ['custom', 'orders.track_order'], name);
+  assert.ok(collector.received.every(({ text }) => !/sara/i.test(text)));
+  assert.equal(telemetry.health().leftOut, 0);
+});
+
 test('what has no place on the list, or not its form, or looks personal, does not leave and is counted', async (t) => {
   const collector = await collectorOf(t);
   const { telemetry } = telemetryTo(collector.url);
@@ -128,14 +197,31 @@ test('figures: counters add up, a gauge is what it was last, and a bound belongs
   assert.deepEqual([point?.count, point?.sum], ['3', 1000.021]);
 });
 
-test('series are bounded: what comes after the last place is counted together', () => {
-  const meter = new Meter(4);
+test('series are bounded for each tenant: what comes after its last place is counted together, under its name', () => {
+  const meter = new Meter({ series: 100, perTenant: 3, rests: 10 });
   for (let tool = 0; tool < 10; tool += 1) meter.record('ameen.action.requests', 1, 'demo-shop', { 'gen_ai.tool.name': `tool-${tool}` });
   meter.record('ameen.action.requests', 1, 'demo-shop', { 'gen_ai.tool.name': 'tool-0' });
   meter.record('ameen.action.requests', 1, 'demo-shop', { 'gen_ai.tool.name': 'tool-0', 'ameen.turn.id': 'turn_x' });
   const points = meter.points();
   assert.equal(points.length, 4);
   assert.deepEqual(points.map(({ attributes, state }) => [attributes['gen_ai.tool.name'] ?? attributes['otel.metric.overflow'], state]), [['tool-0', 3], ['tool-1', 1], ['tool-2', 1], [true, 7]], 'a turn is no label, whoever gives it');
+  assert.ok(points.every(({ attributes }) => attributes['ameen.tenant.id'] === 'demo-shop'));
+  // One tenant that fills its places takes none from another.
+  meter.record('ameen.action.requests', 1, 'demo-hotel', { 'gen_ai.tool.name': 'tool-0' });
+  assert.deepEqual(meter.points().filter(({ attributes }) => attributes['ameen.tenant.id'] === 'demo-hotel'), [{ metric: 'ameen.action.requests', attributes: { 'ameen.tenant.id': 'demo-hotel', 'gen_ai.tool.name': 'tool-0' }, state: 1 }]);
+});
+
+test('the whole is bounded too, however many tenants there are, and nothing is lost of the sum', () => {
+  const meter = new Meter({ series: 6, perTenant: 3, rests: 4 });
+  for (let tenant = 0; tenant < 20; tenant += 1) for (let tool = 0; tool < 5; tool += 1) meter.record('ameen.action.requests', 1, `t-${tenant}`, { 'gen_ai.tool.name': `tool-${tool}` });
+  const points = meter.points();
+  assert.equal(points.length, 6 + 4);
+  assert.equal(points.reduce((sum, { state }) => sum + Number(state), 0), 100);
+  const rests = points.filter(({ attributes }) => attributes['otel.metric.overflow'] === true);
+  assert.deepEqual(rests.map(({ attributes, state }) => [attributes['ameen.tenant.id'], state]), [['t-0', 2], ['t-1', 2], ['t-2', 5], [undefined, 85]], 'a tenant that finds every place taken still has a sum of its own, while there is room for sums');
+  const usual = new Meter();
+  for (let tenant = 0; tenant < 6000; tenant += 1) usual.record('ameen.action.requests', 1, `t-${tenant}`, {});
+  assert.equal(usual.points().length, MOST_SERIES);
 });
 
 test('a part of the traces is kept whole, and the figures count every turn', async (t) => {

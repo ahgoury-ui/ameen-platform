@@ -5,10 +5,14 @@
  */
 import { TELEMETRY_ATTRIBUTES, telemetryValue, type AttributeForm, type TelemetryAttributeName, type TelemetryAttributes } from '@ameen/kernel';
 import { detectPersonalData } from '@ameen/model-gateway';
+import { ADDED_PREFIX } from '@ameen/packs';
 import type { LogFields } from '../log.js';
 
 export type Value = string | number | boolean;
 export type Clean = Partial<Record<TelemetryAttributeName, Value>>;
+
+/** An action that a tenant made has a name somebody there wrote, and that can be anybody's. It leaves as one of its own, whichever it is. */
+const toolOf = (id: string): string => (id.startsWith(ADDED_PREFIX) ? ADDED_PREFIX.replace(/\W+$/, '') : id);
 
 /** Words that were looked at. They are few, so each is looked at once. */
 const MOST_KNOWN = 5000;
@@ -29,7 +33,7 @@ export class Cleaner {
       const form: AttributeForm | undefined = Object.hasOwn(TELEMETRY_ATTRIBUTES, name) ? TELEMETRY_ATTRIBUTES[name] : undefined;
       const fits = form === undefined ? undefined : telemetryValue(form, value);
       if (fits === undefined || (typeof fits === 'string' && (form === 'word' || form === 'name') && this.#personal(fits, form))) this.#leftOut += 1;
-      else kept[name] = fits;
+      else kept[name] = name === 'gen_ai.tool.name' ? toolOf(String(fits)) : fits;
     }
     return kept;
   }

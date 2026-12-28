@@ -5,13 +5,16 @@
  * and `error.type` are names of the OpenTelemetry semantic conventions (docs/decisions/0110); names
  * of our own begin with `ameen.`. Alerts and dashboards are checked against these tables.
  */
+import { isTenantId } from '../tenant/scope.js';
 
 /**
  * The form of a value.
- * `word`: one name the platform, a pack or the operator gave; it has a letter and no space.
- * `name`: the same with the signs of model names. `id`: made by the platform's own generator.
+ * `word`: one name the platform, a pack or the operator gave; it has a letter and no space. A name
+ * that somebody at a tenant gave is none: an action of a tenant's own is said to be that, and not
+ * which one. `name`: the same with the signs of model names. `id`: made by the platform's own
+ * generator. `tenant`: the id of a tenant, as the kernel takes it.
  */
-export type AttributeForm = 'word' | 'name' | 'id' | 'count' | 'number' | 'flag' | readonly string[];
+export type AttributeForm = 'tenant' | 'word' | 'name' | 'id' | 'count' | 'number' | 'flag' | readonly string[];
 
 const OUTCOMES = ['executed', 'failed', 'denied', 'declined', 'confirmation_required', 'step_up_required', 'escalated'] as const;
 
@@ -32,7 +35,7 @@ export const TELEMETRY_ATTRIBUTES = Object.freeze({
   'http.route': ['/v1/chat', '/v1/chat/stream', '/v1/chat/confirm', '/v1/disclosure', '/v1/consent', '/widget', '/admin', 'other'],
   'url.scheme': ['http'],
   /** Put on everything by the adapter, from the tenant's flow. What belongs to no tenant has the platform's own id. */
-  'ameen.tenant.id': 'word',
+  'ameen.tenant.id': 'tenant',
   /** The kind of the channel, such as `web`. Put on everything inside a turn by the adapter. */
   'ameen.channel': 'word',
   'ameen.turn.id': 'id',
@@ -43,7 +46,7 @@ export const TELEMETRY_ATTRIBUTES = Object.freeze({
   'ameen.turn.guard': 'word',
   'ameen.turn.model_calls': 'count',
   'ameen.turn.resumed': 'count',
-  /** A message that was delivered before and is given the answer of then. */
+  /** The turn is counted elsewhere: the message was delivered before and is given the answer of then, or another node ends the turn. */
   'ameen.turn.repeated': 'flag',
   'ameen.action.access': ['read', 'write'],
   'ameen.action.executor': 'word',
@@ -99,6 +102,8 @@ export interface SpanRule {
   readonly operation?: string;
   /** The histogram that is given the time each such span took. */
   readonly duration?: HistogramName;
+  /** A flag. A span that has it is given no time there: what it tells of has its own. */
+  readonly unless?: TelemetryAttributeName;
 }
 
 const SECONDS = [0.01, 0.02, 0.04, 0.08, 0.16, 0.32, 0.64, 1.28, 2.56, 5.12, 10.24, 20.48, 40.96, 81.92] as const;
@@ -119,7 +124,7 @@ export interface MetricRule {
 const MODEL = ['gen_ai.operation.name', 'gen_ai.provider.name', 'gen_ai.request.model', 'ameen.channel'] as const;
 
 export const TELEMETRY_METRICS = Object.freeze({
-  'gen_ai.invoke_agent.duration': { kind: 'histogram', unit: 's', buckets: TURN_SECONDS, description: 'Time a turn took, from the message to its answer.', labels: ['gen_ai.operation.name', 'ameen.channel', 'error.type'] },
+  'gen_ai.invoke_agent.duration': { kind: 'histogram', unit: 's', buckets: TURN_SECONDS, description: 'Time a turn took, from the message to its answer. Each turn once, as in ameen.turns.', labels: ['gen_ai.operation.name', 'ameen.channel', 'error.type'] },
   'gen_ai.client.inference.duration': { kind: 'histogram', unit: 's', buckets: SECONDS, description: 'Time a model took on one route, repeated attempts included.', labels: [...MODEL, 'error.type'] },
   'gen_ai.client.embeddings.duration': { kind: 'histogram', unit: 's', buckets: SECONDS, description: 'Time an embedding model took on one route, repeated attempts included.', labels: [...MODEL, 'error.type'] },
   'gen_ai.execute_tool.duration': { kind: 'histogram', unit: 's', buckets: SECONDS, description: 'Time a business system took to carry out an action.', labels: ['gen_ai.operation.name', 'gen_ai.tool.name', 'ameen.channel', 'error.type'] },
@@ -148,7 +153,7 @@ export type HistogramName = OfKind<'histogram'>;
 
 export const TELEMETRY_SPANS = Object.freeze({
   /** A turn: the platform decides the order of its steps, so it is a workflow in the words of the conventions, and no agent. */
-  invoke_workflow: { kind: 'internal', operation: 'invoke_workflow', duration: 'gen_ai.invoke_agent.duration' },
+  invoke_workflow: { kind: 'internal', operation: 'invoke_workflow', duration: 'gen_ai.invoke_agent.duration', unless: 'ameen.turn.repeated' },
   chat: { kind: 'client', operation: 'chat', of: 'gen_ai.request.model', duration: 'gen_ai.client.inference.duration' },
   embeddings: { kind: 'client', operation: 'embeddings', of: 'gen_ai.request.model', duration: 'gen_ai.client.embeddings.duration' },
   /** A business system carries an action out. A request that ended before that has none below it. */
@@ -171,6 +176,7 @@ const FORMS: Readonly<Record<'word' | 'name' | 'id', RegExp>> = {
 /** The value when it has the form, and nothing otherwise. */
 export function telemetryValue(form: AttributeForm, value: unknown): string | number | boolean | undefined {
   if (typeof form !== 'string') return typeof value === 'string' && form.includes(value) ? value : undefined;
+  if (form === 'tenant') return isTenantId(value) ? value : undefined;
   if (form === 'flag') return typeof value === 'boolean' ? value : undefined;
   if (form === 'count') return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
   if (form === 'number') return typeof value === 'number' && Number.isFinite(value) ? value : undefined;

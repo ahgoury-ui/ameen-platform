@@ -1,17 +1,19 @@
-/** Sends the figures from time to time. Each round has everything since the process began, so one that fails is made good by the next and is never sent again. */
+/** Sends the figures from time to time. Each round has everything since the process began, so one that fails is made good by the next and is never sent again. A collector that asks for time is given it, within the bounds of the other signals. */
 import { bindTenantContext } from '@ameen/kernel';
-import { within } from './outbox.js';
+import { askedFor, within } from './outbox.js';
 
 export class Rounds {
-  readonly #send: (stop: AbortSignal) => Promise<void>;
+  readonly #send: (stop: AbortSignal) => Promise<number | undefined>;
   readonly #everyMs: number;
   readonly #stop = new AbortController();
   readonly #outside: (fn: () => void) => void;
   #timer: ReturnType<typeof setTimeout> | undefined;
   #running: Promise<void> | undefined;
   #open = false;
+  #asked = 0;
 
-  constructor(everyMs: number, send: (stop: AbortSignal) => Promise<void>) {
+  /** `send` gives how long the collector asked to be left alone, if it did. */
+  constructor(everyMs: number, send: (stop: AbortSignal) => Promise<number | undefined>) {
     this.#everyMs = everyMs;
     this.#send = send;
     this.#outside = bindTenantContext((fn: () => void) => fn());
@@ -26,13 +28,14 @@ export class Rounds {
     if (this.#stop.signal.aborted) return;
     clearTimeout(this.#timer);
     this.#outside(() => {
-      this.#timer = setTimeout(() => void this.#round(), this.#everyMs);
+      this.#timer = setTimeout(() => void this.#round(), Math.max(this.#everyMs, this.#asked));
       this.#timer.unref();
     });
   }
 
   #round(): Promise<void> {
-    this.#running ??= this.#send(this.#stop.signal).catch(() => undefined).finally(() => {
+    this.#running ??= this.#send(this.#stop.signal).catch(() => undefined).then((asked) => {
+      this.#asked = askedFor(asked);
       this.#running = undefined;
       this.#arm();
     });

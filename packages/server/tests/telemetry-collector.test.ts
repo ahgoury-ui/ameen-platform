@@ -1,9 +1,11 @@
 /** A collector that is away, hangs, refuses or is none: work goes on at once, what is held is bounded, and what is lost is counted. */
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
-import type { TelemetryPort } from '@ameen/kernel';
+import { test, type TestContext } from 'node:test';
+import { withTenant, type TelemetryPort } from '@ameen/kernel';
 import { parseHeaders } from '../src/telemetry/collector.js';
-import { collectorOf, telemetryTo, valuesOf, type Answering, type Collector } from './telemetry-kit.js';
+import { Outbox } from '../src/telemetry/outbox.js';
+import { Rounds } from '../src/telemetry/rounds.js';
+import { collectorOf, telemetryTo, tenantOf, valuesOf, type Answering, type Collector } from './telemetry-kit.js';
 
 const until = async (what: () => boolean, withinMs = 20_000): Promise<void> => {
   for (const end = Date.now() + withinMs; !what(); await new Promise((resolve) => setTimeout(resolve, 5))) if (Date.now() > end) throw new Error('it did not come to that');
@@ -98,6 +100,77 @@ test('records a collector refused are counted from its answer', async (t) => {
   some(telemetry.port, 5);
   await telemetry.close(5000);
   assert.deepEqual(telemetry.health().lost, { traces: 2, metrics: 0, logs: 0 });
+});
+
+test('a loss belongs to the tenant whose record it was, not to whoever was at work when it was lost', async (t) => {
+  let refusing = true;
+  const collector = await collectorOf(t, ({ path }) => (path === '/v1/traces' && refusing ? { status: 400 } : {}));
+  const { telemetry } = telemetryTo(collector.url, { timing: { capacity: 3 } });
+  await telemetry.open();
+  const begun = (id: string) => withTenant(tenantOf(id), () => telemetry.port.start('retrieval'));
+  const [late, ...three] = [begun('demo-shop'), begun('demo-shop'), begun('demo-shop'), begun('demo-bank')];
+  for (const span of three) span.end();
+  withTenant(tenantOf('demo-hotel'), () => late?.end());
+  await telemetry.flush(5000);
+  refusing = false;
+  await telemetry.close(5000);
+  const lost = collector.metrics().get('ameen.telemetry.lost')?.sum?.dataPoints ?? [];
+  assert.deepEqual(lost.map(({ attributes, asDouble }) => [valuesOf(attributes)['ameen.tenant.id'], valuesOf(attributes)['ameen.telemetry.loss'], asDouble]), [['demo-shop', 'queue_full', 1], ['demo-shop', 'refused', 2], ['demo-bank', 'refused', 1]]);
+  assert.equal(telemetry.health().lost.traces, 4);
+});
+
+test('which records of a request a collector refused is not known: they are one tenant\'s only when all of it was', async (t) => {
+  const collector = await collectorOf(t, ({ path }) => (path === '/v1/traces' ? { body: '{"partialSuccess":{"rejectedSpans":1}}' } : {}));
+  const { telemetry } = telemetryTo(collector.url);
+  await telemetry.open();
+  for (const tenants of [['demo-shop', 'demo-shop'], ['demo-shop', 'demo-bank']]) {
+    for (const id of tenants) withTenant(tenantOf(id), () => some(telemetry.port, 1));
+    await telemetry.flush(5000);
+  }
+  await telemetry.close(5000);
+  assert.deepEqual((collector.metrics().get('ameen.telemetry.lost')?.sum?.dataPoints ?? []).map(({ attributes, asDouble }) => [valuesOf(attributes)['ameen.tenant.id'], asDouble]), [['demo-shop', 1], ['ameen-platform', 1]]);
+});
+
+/** Time that a test moves. */
+const step = async (t: TestContext, ms: number): Promise<void> => {
+  t.mock.timers.tick(ms);
+  for (let turn = 0; turn < 10; turn += 1) await Promise.resolve();
+};
+
+test('a collector that says when to come again is left alone until then, for five minutes at most, and the box stays bounded', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const asked: number[] = [];
+  const waits = [120_000, 999_000, 0];
+  let lost = 0;
+  const box = new Outbox<number>({ capacity: 10, batch: 5, everyMs: 5000, backoffMs: 1000, random: () => 0, onState: () => undefined, onLoss: (_loss, count) => void (lost += count), send: async (batch) => (asked.push(batch.length), { how: 'again', reason: 'status_429', afterMs: waits[asked.length - 1] ?? 0 }) });
+  box.open();
+  box.add(1);
+  await step(t, 5000);
+  assert.deepEqual(asked, [1]);
+  for (let more = 0; more < 20; more += 1) box.add(more);
+  assert.deepEqual([box.waiting, lost], [10, 11]);
+  await step(t, 119_999);
+  assert.equal(asked.length, 1, 'it asked for two minutes');
+  await step(t, 1);
+  assert.equal(asked.length, 2);
+  await step(t, 299_999);
+  assert.equal(asked.length, 2);
+  await step(t, 1);
+  assert.equal(asked.length, 3, 'nobody can switch telemetry off for longer');
+  await step(t, 2000);
+  assert.equal(asked.length, 4, 'and with nothing said the pause is our own');
+});
+
+test('the rounds of the figures keep to that as well', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let sent = 0;
+  const waits = [120_000, 999_000, 1000];
+  const rounds = new Rounds(30_000, async () => waits[(sent += 1) - 1]);
+  rounds.open();
+  for (const [ms, count] of [[30_000, 1], [119_999, 1], [1, 2], [299_999, 2], [1, 3], [29_999, 3], [1, 4], [30_000, 5]] as const) {
+    await step(t, ms);
+    assert.equal(sent, count, String(ms));
+  }
 });
 
 test('nobody listens there: the same as one that is away', async () => {

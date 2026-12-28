@@ -12,7 +12,8 @@ export type Loss = 'queue_full' | 'unsent' | 'refused';
 
 export interface OutboxOptions<T> {
   readonly send: (batch: readonly T[], signal: AbortSignal) => Promise<Sent>;
-  readonly onLoss: (loss: Loss, count: number) => void;
+  /** So many of these records are lost: all of them, or as many as the collector refused, which does not say which. */
+  readonly onLoss: (loss: Loss, count: number, among: readonly T[]) => void;
   /** Told how each request ended. */
   readonly onState: (reason: string | undefined) => void;
   /** Records it holds, and of these the most in one request. */
@@ -25,6 +26,9 @@ export interface OutboxOptions<T> {
 }
 
 const LONGEST_MS = 30_000;
+/** A collector may ask for more time than our own pauses have, and gets this much at most. Nothing but the box waits meanwhile, and that stays as it is. */
+const PATIENCE_MS = 300_000;
+export const askedFor = (ms: number | undefined): number => Math.min(PATIENCE_MS, ms ?? 0);
 
 export class Outbox<T> {
   readonly #options: Required<OutboxOptions<T>>;
@@ -53,8 +57,8 @@ export class Outbox<T> {
   }
 
   add(record: T): void {
-    if (this.#closing) return this.#options.onLoss('unsent', 1);
-    if (this.#waiting.length >= this.#options.capacity) return this.#options.onLoss('queue_full', 1);
+    if (this.#closing) return this.#options.onLoss('unsent', 1, [record]);
+    if (this.#waiting.length >= this.#options.capacity) return this.#options.onLoss('queue_full', 1, [record]);
     this.#waiting.push(record);
     if (this.#open && this.#failures === 0 && this.#waiting.length === this.#options.batch) this.#arm(0);
   }
@@ -97,7 +101,7 @@ export class Outbox<T> {
     if (sent.how === 'sent') {
       this.#waiting.splice(0, records.length);
       this.#failures = this.#tried = 0;
-      if (sent.refused > 0) onLoss('refused', Math.min(sent.refused, records.length));
+      if (sent.refused > 0) onLoss('refused', Math.min(sent.refused, records.length), records);
       tell(sent.refused > 0 ? 'refused_in_part' : undefined);
       return true;
     }
@@ -106,11 +110,12 @@ export class Outbox<T> {
     tell(sent.reason);
     if (this.#stop.signal.aborted) return false;
     if (sent.how === 'again' && this.#tried < tries) {
-      this.#asked = Math.min(LONGEST_MS, sent.afterMs ?? 0);
+      this.#asked = askedFor(sent.afterMs);
       return false;
     }
     this.#waiting.splice(0, records.length);
-    onLoss(sent.how === 'lost' ? 'refused' : 'unsent', records.length);
+    onLoss(sent.how === 'lost' ? 'refused' : 'unsent', records.length, records);
+    this.#asked = askedFor(sent.how === 'again' ? sent.afterMs : undefined);
     this.#tried = 0;
     return false;
   }
@@ -131,9 +136,9 @@ export class Outbox<T> {
     clearTimeout(this.#timer);
     if (this.#open && this.#failures === 0 && this.#waiting.length > 0 && performance.now() < until) await within(this.#round(), until - performance.now());
     this.#stop.abort();
-    const left = this.#waiting.splice(0).length;
-    if (left > 0) this.#options.onLoss('unsent', left);
-    return left;
+    const left = this.#waiting.splice(0);
+    if (left.length > 0) this.#options.onLoss('unsent', left.length, left);
+    return left.length;
   }
 }
 

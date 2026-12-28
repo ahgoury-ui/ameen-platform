@@ -6,6 +6,7 @@
 import { ErrorCodes, PlatformError, safeTelemetry, systemClock, type Clock, type PlatformConfig, type TelemetryPort } from '@ameen/kernel';
 import type { Fetcher } from '@ameen/model-gateway';
 import type { Log, LogFields, LogLevel } from '../log.js';
+import { RESERVED_TENANT } from '../platform-log.js';
 import { Cleaner, attributesOfLog } from './attributes.js';
 import { createPost, parseHeaders, type Post } from './collector.js';
 import { logOf, metricsOf, requestOf, spanOf, type EndedSpan, type LogRecord, type Point, type Resource, type Signal } from './encode.js';
@@ -113,6 +114,14 @@ class States {
   }
 }
 
+/** A record on its way, and whose it is. */
+interface Held {
+  readonly tenant: string;
+  readonly record: object;
+}
+const tenantIn = (attributes: Readonly<Record<string, unknown>>): string => String(attributes['ameen.tenant.id'] ?? RESERVED_TENANT);
+const heldOf = (attributes: Readonly<Record<string, unknown>>, record: object): Held => ({ tenant: tenantIn(attributes), record });
+
 class Exporting implements Telemetry {
   readonly port: TelemetryPort;
   readonly log: Log;
@@ -123,8 +132,8 @@ class Exporting implements Telemetry {
   readonly #meter = new Meter();
   readonly #lost: Record<Signal, number> = { traces: 0, metrics: 0, logs: 0 };
   readonly #states: States;
-  readonly #spans: Outbox<object>;
-  readonly #logs: Outbox<object>;
+  readonly #spans: Outbox<Held>;
+  readonly #logs: Outbox<Held>;
   readonly #rounds: Rounds;
   readonly #since: number;
   #post: Post | undefined;
@@ -138,11 +147,11 @@ class Exporting implements Telemetry {
     this.#resource = { service: config.serviceName, instance: nodeId, environment };
     this.#states = new States(log);
     const { capacity, backoffMs } = timing;
-    const box = (signal: 'traces' | 'logs', everyMs: number) => new Outbox<object>({ capacity, backoffMs, everyMs, batch: BATCH, send: (records, stop) => this.#send(signal, records, stop), onLoss: (loss, count) => this.#lose(signal, loss, count), onState: (reason) => this.#states.note(signal, reason, this.#lost[signal]) });
+    const box = (signal: 'traces' | 'logs', everyMs: number) => new Outbox<Held>({ capacity, backoffMs, everyMs, batch: BATCH, send: (records, stop) => this.#send(signal, records.map(({ record }) => record), stop), onLoss: (loss, count, among) => this.#lose(signal, loss, count, among.map(({ tenant }) => tenant)), onState: (reason) => this.#states.note(signal, reason, this.#lost[signal]) });
     this.#spans = box('traces', timing.spansMs);
     this.#logs = box('logs', timing.logsMs);
     this.#rounds = new Rounds(timing.metricsMs, (stop) => this.#sendMetrics(stop));
-    this.port = tracerOf({ clock, ratio: config.sampleRatio, cleaner: this.#cleaner, meter: this.#meter, onSpan: (span: EndedSpan) => this.#spans.add(spanOf(span)), onLog: (record: LogRecord) => this.#take(record) });
+    this.port = tracerOf({ clock, ratio: config.sampleRatio, cleaner: this.#cleaner, meter: this.#meter, onSpan: (span: EndedSpan) => this.#spans.add(heldOf(span.attributes, spanOf(span))), onLog: (record: LogRecord) => this.#take(record) });
     this.log = onConsole ? log : this.#teeing(log);
     if (onConsole) this.#post = this.#printing(options.write ?? ((line) => void process.stdout.write(`${line}\n`)));
   }
@@ -157,12 +166,16 @@ class Exporting implements Telemetry {
   }
 
   #take(record: LogRecord): void {
-    if (LEVELS.indexOf(record.level) >= LEVELS.indexOf(this.#options.config.logLevel)) this.#logs.add(logOf(record));
+    if (LEVELS.indexOf(record.level) >= LEVELS.indexOf(this.#options.config.logLevel)) this.#logs.add(heldOf(record.attributes, logOf(record)));
   }
 
-  #lose(signal: Signal, loss: Loss, count: number): void {
+  /** Counted for the tenants whose records they were. Which of them a collector refused it does not say: then it is one's only when all were. */
+  #lose(signal: Signal, loss: Loss, count: number, tenants: readonly string[]): void {
     this.#lost[signal] += count;
-    this.port.counter('ameen.telemetry.lost', count, { 'ameen.telemetry.signal': signal, 'ameen.telemetry.loss': loss });
+    const by = new Map<string, number>();
+    for (const tenant of tenants) by.set(tenant, (by.get(tenant) ?? 0) + 1);
+    const known = count === tenants.length ? by : new Map([[by.size === 1 ? (tenants[0] ?? RESERVED_TENANT) : RESERVED_TENANT, count]]);
+    for (const [tenant, lost] of known) this.#meter.record('ameen.telemetry.lost', lost, tenant, { 'ameen.telemetry.signal': signal, 'ameen.telemetry.loss': loss });
   }
 
   #printing(write: (line: string) => void): Post {
@@ -184,23 +197,26 @@ class Exporting implements Telemetry {
     return this.#post ? this.#post(signal, requestOf(signal, this.#resource, records), stop) : { how: 'again', reason: 'not_open' };
   }
 
-  async #sendMetrics(stop: AbortSignal): Promise<void> {
+  async #sendMetrics(stop: AbortSignal): Promise<number | undefined> {
     const points: readonly Point[] = this.#meter.points().slice(0, MOST_POINTS);
     const now = this.#clock.now();
     let refused = 0;
+    const whose = (some: readonly Point[]): readonly string[] => some.map(({ attributes }) => tenantIn(attributes));
     for (let at = 0; at < points.length; at += POINTS_AT_ONCE) {
       const part = points.slice(at, at + POINTS_AT_ONCE);
       const ended = await this.#send('metrics', metricsOf(part, this.#since, now), stop);
       if (ended.how === 'sent') {
-        refused += ended.refused;
+        const count = Math.min(ended.refused, part.length);
+        if (count > 0) this.#lose('metrics', 'refused', count, whose(part));
+        refused += count;
         continue;
       }
-      this.#lose('metrics', ended.how === 'lost' ? 'refused' : 'unsent', points.length - at);
+      this.#lose('metrics', ended.how === 'lost' ? 'refused' : 'unsent', points.length - at, whose(points.slice(at)));
       if (!stop.aborted) this.#states.note('metrics', ended.reason, this.#lost.metrics);
-      return;
+      return ended.afterMs;
     }
-    if (refused > 0) this.#lose('metrics', 'refused', refused);
     this.#states.note('metrics', refused > 0 ? 'refused_in_part' : undefined, this.#lost.metrics);
+    return undefined;
   }
 
   async flush(withinMs: number): Promise<void> {

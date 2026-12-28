@@ -43,6 +43,16 @@ test('a pack goes along whole, because its signature covers every file', () => {
   }
 });
 
+test('what is built into the console is on record, with its licence and without its code, and so is every library of a server', () => {
+  const recorded = readdirSync(join(out, 'apps/console/node_modules'));
+  assert.deepEqual(recorded.sort(), ['react', 'react-dom', 'scheduler']);
+  for (const name of recorded) {
+    const files = readdirSync(join(out, 'apps/console/node_modules', name));
+    assert.ok(files.includes('package.json') && files.some((path) => /^licen[cs]e/i.test(path)), `${name}: ${files.join(' ')}`);
+    assert.deepEqual(files.filter((path) => /\.[cm]?js$/.test(path)), []);
+  }
+});
+
 test('nothing is copied out of a tree that is not built, or into a directory with something in it', () => {
   assert.throws(() => assemble({ out }), /is not empty/);
   const bare = join(base, 'bare');

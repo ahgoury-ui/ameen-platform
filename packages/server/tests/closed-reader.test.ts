@@ -55,7 +55,13 @@ test('the network counts as closed only where the system itself says that there 
   assert.match(String(await openNetwork({ ...CLOSED, wayTo: async () => 'EMFILE' })), /does not say/, 'another fault proves nothing');
   // As Node 24 says it on Linux, where the number is not negative and the name is not known.
   const failing = (errno: number) => () => { throw Object.assign(new Error('no'), { code: 'ERR_SYSTEM_ERROR', info: { errno, code: `Unknown system error ${errno}`, syscall: 'uv_interface_addresses' } }); };
-  assert.equal(await openNetwork({ ...CLOSED, interfaces: failing(constants.errno.EAFNOSUPPORT) }), undefined, 'a process without a right to sockets cannot look, and has no way either');
+  const blind = { ...CLOSED, interfaces: failing(constants.errno.EAFNOSUPPORT), wayTo: async () => 'EAFNOSUPPORT' };
+  assert.equal(await openNetwork(blind), undefined, 'a process without a right to sockets cannot look, and has no way either');
+  // Only the cards are hidden from it: what a network plugin refuses is no wall, and the server of the same pod is on the loopback.
+  for (const family of ['udp4', 'udp6', 'tcp4', 'tcp6']) for (const code of ['ECONNREFUSED', 'ENETUNREACH', undefined]) {
+    const wayTo: Surroundings['wayTo'] = async (asked, address) => (asked === family && ['127.0.0.1', '::1'].includes(address) ? code : 'EACCES');
+    assert.match(String(await openNetwork({ ...blind, wayTo })), /cannot be looked at/, `${family} ${code}`);
+  }
   assert.match(String(await openNetwork({ ...CLOSED, interfaces: failing(constants.errno.EMFILE) })), /network card/);
   assert.deepEqual((await missingWalls({ ...CLOSED, memory: () => 0, wayTo: async () => undefined })).length, 2);
 });

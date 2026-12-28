@@ -27,6 +27,11 @@ RUN --mount=type=secret,id=pack_key,required=false \
 # Everything belongs to root and can be written by nobody, whichever user it runs as. The one directory
 # is where the reader makes its socket: its user writes there, and the group, which the server has, may only look.
 RUN chmod -R u=rwX,go=rX /out/app && install -d -o 65533 -g 0 -m 0750 /out/run/ameen-reader
+# What closes the network to the reader where a container cannot be started without one, as in a cluster
+# (decision 0103): the filter, and the program of util-linux that starts another one under it, with its library.
+RUN node tools/make-socket-filter.mjs /out/usr/lib/ameen/no-network.bpf && chmod 0444 /out/usr/lib/ameen/no-network.bpf \
+  && library="$(ldd /usr/bin/setpriv | sed -n 's|.* => /lib/\(.*/libcap-ng\.so\.0\) .*|\1|p')" && test -n "$library" \
+  && install -D -m 0755 /usr/bin/setpriv /out/usr/bin/setpriv && install -D -m 0644 "/usr/lib/$library" "/out/usr/lib/$library"
 
 FROM gcr.io/distroless/nodejs24-debian13:nonroot@sha256:5fdb66b60fd1637afb585b529db7d4a3c58df77d6deecae93e6fb918844497fe
 ARG PACKS=development

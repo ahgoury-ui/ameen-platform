@@ -26,7 +26,7 @@ Date: 2026-12-28. Work package: WP14, part A.
 
 **Production does not start without such a reader, unless somebody accepts that by name.** The rule of this platform is to refuse when something is missing. A server in production that has no `READER_SOCKET` would read what strangers wrote with its own user, beside its secrets and with its network, and nobody would have decided that. So it says what is missing and ends. `READ_WITHOUT_WALLS=accept` takes the risk: the server then starts, writes a warning (`reader.without_walls`) and a line in the ledger of the platform at every start, and web addresses stay off. No other word is accepted, the two settings together are refused, and an empty `READER_SOCKET` is refused everywhere, because it would look like a place and be none. The rule is the same for `edge` and `worker`: both can come to read a document. Development and tests read as before and ask for nothing.
 
-**Why a file and not a port.** A socket that is a file works between two places of which one has no network, is guarded by the rights of files, and belongs to one machine. In a cluster two containers of one pod share their network, so there the reader has to be closed in another way: that is decided with the chart (WP14, part B).
+**Why a file and not a port.** A socket that is a file works between two places of which one has no network, is guarded by the rights of files, and belongs to one machine. In a cluster two containers of one pod share their network, so there the reader is closed in another way: [0103](0103-the-closed-reader-in-a-cluster.md).
 
 **What this does not close, said as it is.**
 

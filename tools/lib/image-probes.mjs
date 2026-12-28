@@ -3,6 +3,9 @@
  * text that is given to its Node, because the image has no shell and no tool of its own.
  */
 
+/** Starts Node under the filter that closes the network, as the chart starts the reader (decision 0103). */
+export const FILTERED = Object.freeze(['/usr/bin/setpriv', '--no-new-privs', '--seccomp-filter', '/usr/lib/ameen/no-network.bpf', '/nodejs/bin/node']);
+
 /** Tries to get out by every door there is, with no wall of our own code in the way: `[name, host, port]`. @param {readonly (readonly [string, string, number])[]} targets */
 export const reachOut = (targets) => `
   const net = require('node:net'), dns = require('node:dns').promises, dgram = require('node:dgram');

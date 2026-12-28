@@ -13,4 +13,6 @@ Date: 2026-12-28. Work package: WP14, part A.
 
 **Stopping.** Node is the first process of the container and hears `SIGTERM` itself (decision [0053](0053-stopping-a-node.md)). Compose puts an init process before it, for what a killed reader would leave.
 
+- **One program that is not ours:** `setpriv`, with its library and the filter for the reader in a cluster ([0103](0103-the-closed-reader-in-a-cluster.md)).
+
 **Not here yet:** scanning, a list of parts (SBOM), signing and publishing the image. They belong to the release workflow of part B.

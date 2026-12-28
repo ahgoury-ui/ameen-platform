@@ -22,12 +22,16 @@ export interface Surroundings {
  * their way sends nothing. Then connections, because a place may refuse the one and let the other pass.
  */
 const NOBODY = [['udp4', '192.0.2.1'], ['udp6', '2001:db8::1'], ['tcp4', '192.0.2.1'], ['tcp6', '2001:db8::1']] as const;
+/** Its own loopback. Only where no socket can be made at all is there no way to that. */
+const ITSELF = [['udp4', '127.0.0.1'], ['udp6', '::1'], ['tcp4', '127.0.0.1'], ['tcp6', '::1']] as const;
+/** What a system says that lets a process make no such socket. */
+const NO_SOCKET: ReadonlySet<unknown> = new Set(['EAFNOSUPPORT', 'EACCES', 'EPERM']);
 /** A system without a way says so at once. Where nothing is heard for so long, something was sent. */
 const TCP_WAIT_MS = 1000;
 /** What a system says where there is no way. Any other fault proves nothing. */
 const NO_WAY: ReadonlySet<unknown> = new Set(['ENETUNREACH', 'EHOSTUNREACH', 'ENETDOWN', 'EADDRNOTAVAIL', 'EAFNOSUPPORT', 'EACCES', 'EPERM']);
 /** A process that may open no socket but those of files cannot list the network cards either. */
-const MAY_NOT_LOOK: ReadonlySet<unknown> = new Set(['EAFNOSUPPORT', 'EACCES', 'EPERM'].map((name) => (constants.errno as Readonly<Record<string, number>>)[name]));
+const MAY_NOT_LOOK: ReadonlySet<unknown> = new Set([...NO_SOCKET].map((name) => (constants.errno as Readonly<Record<string, number>>)[String(name)]));
 
 function connection(address: string): Promise<string | undefined> {
   return new Promise((resolve) => {
@@ -69,19 +73,23 @@ const memory = (): number => {
 
 export const SURROUNDINGS: Surroundings = Object.freeze({ interfaces: networkInterfaces, wayTo, memory });
 
-function cards({ interfaces }: Surroundings): readonly string[] {
+/** The cards beside the loopback, or `undefined` where the system does not let this process look. */
+function cards({ interfaces }: Surroundings): readonly string[] | undefined {
   try {
     return Object.entries(interfaces()).filter(([, addresses = []]) => addresses.some(({ internal }) => !internal)).map(([name]) => name);
   } catch (error) {
     // By its number: Node has no name for what it is told here.
     const number = (error as { readonly info?: { readonly errno?: unknown } }).info?.errno;
-    return typeof number === 'number' && MAY_NOT_LOOK.has(Math.abs(number)) ? [] : ['unknown'];
+    return typeof number === 'number' && MAY_NOT_LOOK.has(Math.abs(number)) ? undefined : ['unknown'];
   }
 }
 
 /** Why the network counts as open, or `undefined` where it was tried and is closed. */
 export async function openNetwork(around: Surroundings = SURROUNDINGS): Promise<string | undefined> {
-  if (cards(around).length > 0) return 'there is a network card beside the loopback';
+  const seen = cards(around);
+  if (seen !== undefined && seen.length > 0) return 'there is a network card beside the loopback';
+  // Cards that are hidden prove nothing by themselves: containers of one pod share a network, and with it the loopback.
+  if (seen === undefined) for (const [family, address] of ITSELF) if (!NO_SOCKET.has(await around.wayTo(family, address))) return 'the network cards cannot be looked at, and yet sockets can be made';
   for (const [family, address] of NOBODY) {
     const code = await around.wayTo(family, address);
     if (!NO_WAY.has(code)) return `the system ${code === undefined ? 'has a way' : 'does not say that there is no way'} to other machines`;

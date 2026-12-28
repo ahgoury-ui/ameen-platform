@@ -4,7 +4,7 @@ import { ErrorCodes, PlatformError, safeTelemetry, type TelemetryPort, type Turn
 /** Filled in while a turn runs, for its span and for the count of turns. */
 export interface TurnWatch {
   trace?: TurnTrace;
-  /** The answer is that of a turn which is counted where it ran. */
+  /** The answer is that of a turn which is counted where it ran: no second turn, and no second time or failure of one. */
   repeated?: boolean;
 }
 
@@ -23,7 +23,9 @@ export function watchTurn(port: TelemetryPort | undefined, request: TurnRequest,
       response = await fn(watch);
     } catch (error) {
       if (!lost(error)) throw error;
+      // Said first, so that it stays: what is passed on is an error of the runtime's own, which has no reason in it.
       span.recordError(LOST);
+      span.setAttributes({ 'ameen.turn.repeated': true });
       throw error;
     }
     const { trace, repeated = false } = watch;

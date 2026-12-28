@@ -154,6 +154,15 @@ test('a single question and two yeses that arrive together: carried out once', a
   }
 });
 
+test('whoever is not the customer is told in the language of the conversation why their yes is not one', async () => {
+  const h = harness();
+  const { response } = await h.tell(NOTE, { locale: 'ar' });
+  const held = await h.tell(pressOn(response, 'confirm'), { locale: 'ar', actor: STAFF });
+  assert.equal(held.response.status, 'refused');
+  assert.match(held.response.text, /ليس لديك إذن لهذا الطلب/);
+  assert.doesNotMatch(held.response.text, /permission|allowed/i);
+});
+
 test('a yes that is held back leaves the question as it was: the same id, and the customer can still answer it', async () => {
   for (const [say, action] of [[NOTE, 'orders.note'], [CANCEL, 'orders.cancel']] as const) {
     // Held back by safe mode.

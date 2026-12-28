@@ -2,7 +2,7 @@
 import { useId, type ReactNode } from 'react';
 import type { Column, Json, Row } from '../definition.js';
 import { at } from '../definition.js';
-import { shown } from '../values.js';
+import { isCode, shown } from '../values.js';
 import { useAround, wordsOf } from './context.js';
 
 const LONG = 90;
@@ -17,7 +17,7 @@ export function Value({ row, column, whole = false }: { readonly row: Row; reado
   const raw = at(row, column.path);
   const text = shown(raw, column.show ?? 'text', locale, texts);
   if (text === undefined) return <span className="none"><span aria-hidden="true">–</span><span className="unseen">{texts['u.none']}</span></span>;
-  if (text.length > LONG && raw !== undefined) return <details open={whole}><summary dir="auto">{column.show === 'code' || typeof raw === 'object' ? <code dir="ltr">{text.slice(0, LONG)}…</code> : `${text.slice(0, LONG)}…`}</summary><Code value={raw} label={texts[column.label]} /></details>;
+  if (text.length > LONG && raw !== undefined) return <details open={whole}><summary dir="auto">{isCode(raw, column.show ?? 'text') ? <code dir="ltr">{text.slice(0, LONG)}…</code> : `${text.slice(0, LONG)}…`}</summary><Code value={raw} label={texts[column.label]} /></details>;
   if (column.show === 'code') return <code dir="ltr">{text}</code>;
   if (column.show === 'state') return <span className={`state state-${typeof raw === 'string' && /^[a-z_]+$/.test(raw) ? raw : 'other'}`}>{text}</span>;
   if (column.show === 'time' && typeof raw === 'string') return <time dateTime={raw}>{text}</time>;

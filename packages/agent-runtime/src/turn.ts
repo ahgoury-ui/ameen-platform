@@ -12,6 +12,7 @@ import { approvedFor } from './knowledge.js';
 import { say, sayings } from './messages.js';
 import { openTexts } from './patterns.js';
 import { answered, digestOf, verdictOn } from './question.js';
+import { reasonOf } from './reasons.js';
 import { noteSignals } from './signals.js';
 import { APPROVED_CONFIDENCE } from './strategies/fast.js';
 import { pickStrategy, type Plan } from './strategies/index.js';
@@ -70,11 +71,12 @@ async function goOn(ctx: TurnContext, intent: Intent, bad?: string): Promise<Par
 /** A yes or a no from anyone but the customer in person. It changes nothing: the question stays as it was, for the customer to answer. */
 async function notTheCustomer(ctx: TurnContext): Promise<Part> {
   await ctx.audit('runtime.confirmation.refused', `session:${ctx.request.sessionId}`, { requestId: ctx.turnId, reason: 'not_the_customer' });
-  const message = publicMessageFor(ErrorCodes.FORBIDDEN);
-  ctx.fixed.add(message);
+  const error = { code: ErrorCodes.FORBIDDEN, message: publicMessageFor(ErrorCodes.FORBIDDEN), retryable: false };
+  const reason = reasonOf(error, ctx.locale);
+  ctx.fixed.add(reason);
   const action = ctx.view.actions.get(ctx.dialogue.question?.action ?? '');
   const title = action ? localized(action.title, ctx.locale) || action.id : '';
-  return basePart(NOWHERE, { outcome: 'refused', status: 'refused', text: `${say('notAllowed', ctx.locale, { title })} ${message}`, error: { code: ErrorCodes.FORBIDDEN, message, retryable: false } });
+  return basePart(NOWHERE, { outcome: 'refused', status: 'refused', text: `${say('notAllowed', ctx.locale, { title })} ${reason}`, error });
 }
 
 /** The answer to the gateway's confirmation that waits. A yes is carried to the gateway only when the customer in person gives it. */

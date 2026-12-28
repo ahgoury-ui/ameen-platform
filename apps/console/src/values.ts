@@ -40,6 +40,14 @@ export function shown(value: Json | undefined, show: Show, locale: string, texts
   }
 }
 
+/** Whether what `shown` gives for a value is a code or is written as JSON, and no text for a reader. */
+export function isCode(value: Json | undefined, show: Show): boolean {
+  if (show === 'code') return true;
+  if (typeof value !== 'object' || value === null) return false;
+  if (show === 'list' && Array.isArray(value)) return value.some((item) => typeof item === 'object');
+  return show !== 'flag' && !(show === 'title' && isRow(value));
+}
+
 export interface Difference {
   readonly path: string;
   readonly now: string | undefined;

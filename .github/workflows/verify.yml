@@ -64,6 +64,23 @@ jobs:
         env:
           REQUIRE_BROWSER: "1"
 
+  # What the server says of itself, read by the Collector of OpenTelemetry and compared with what was sent.
+  telemetry:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CONTAINER_ENGINE: docker
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run test:telemetry
+
   # The modules for clouds, with stand-ins for the providers: no cloud is asked, and no key is here.
   clouds:
     runs-on: ubuntu-latest

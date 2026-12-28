@@ -38,6 +38,23 @@ jobs:
           # The store's PostgreSQL tests and tenant filter mutations run, and may not be skipped.
           TEST_POSTGRES_URL: postgres://postgres:local-test-only@127.0.0.1:55432/postgres
           REQUIRE_POSTGRES: "1"
+          # The job below has them, at the same time.
+          BROWSER_TESTS: elsewhere
+
+  # The widget and the consoles in the Chrome of the runner.
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run test:browser
+        env:
+          REQUIRE_BROWSER: "1"
 
   # The image and the recipes for one machine, built and tried with a key that is made here and thrown away.
   image:

@@ -1,0 +1,72 @@
+{{- $network := .Values.network }}
+# Nothing goes in or out of a pod of this release, except what the policies below name.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "ameen.name" . }}-nothing
+  labels: {{- include "ameen.labels" (list . "server") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: ameen, app.kubernetes.io/instance: {{ .Release.Name }} }
+  policyTypes: [Ingress, Egress]
+---
+# Names and the database, for all of them.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "ameen.name" . }}-database
+  labels: {{- include "ameen.labels" (list . "server") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: ameen, app.kubernetes.io/instance: {{ .Release.Name }} }
+  policyTypes: [Egress]
+  egress:
+    - to: {{- toYaml $network.database.to | nindent 8 }}
+      ports: [{ protocol: TCP, port: {{ $network.database.port }} }]
+    {{- if and $network.dns.to $network.dns.ports }}
+    - to: {{- toYaml $network.dns.to | nindent 8 }}
+      ports:
+        {{- range $network.dns.ports }}
+        - { protocol: UDP, port: {{ . }} }
+        - { protocol: TCP, port: {{ . }} }
+        {{- end }}
+    {{- end }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "ameen.name" . }}-server
+  labels: {{- include "ameen.labels" (list . "server") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: {{- include "ameen.selector" (list . "server") | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from: {{- toYaml $network.ingressFrom | nindent 8 }}
+      ports: [{ protocol: TCP, port: http }]
+{{- if or $network.internet $network.alsoTo }}
+---
+# The models, sign-in services and systems of tenants: for the pods that serve and work, and not for migration and backup.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "ameen.name" . }}-out
+  labels: {{- include "ameen.labels" (list . "server") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: ameen, app.kubernetes.io/instance: {{ .Release.Name }} }
+    matchExpressions: [{ key: app.kubernetes.io/component, operator: In, values: [server, worker] }]
+  policyTypes: [Egress]
+  egress:
+    {{- if $network.internet }}
+    - to:
+        # Private addresses, this machine, and where clouds keep the credentials of machines.
+        - ipBlock: { cidr: 0.0.0.0/0, except: [0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16] }
+        # No line for IPv4 written as IPv6 (::ffff:…): Kubernetes takes it for IPv4 and refuses the policy, and it is sent as IPv4 and meets the line above.
+        - ipBlock: { cidr: "::/0", except: ["::/96", "64:ff9b::/96", "fc00::/7", "fe80::/10"] }
+      ports: [{ protocol: TCP, port: 443 }]
+    {{- end }}
+    {{- with $network.alsoTo }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+{{- end }}

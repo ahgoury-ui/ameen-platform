@@ -20,8 +20,9 @@ const plain = (status, text) => ({ status, type: 'text/plain', text });
  * @param {import('./demo-staff.mjs').DemoStaff} staff
  * @param {readonly string[]} tenants
  * @param {(title: string, body: string) => string} page
+ * @param {'http:' | 'https:'} [protocol] how the consoles are reached
  */
-export function createStaffPages(staff, tenants, page) {
+export function createStaffPages(staff, tenants, page, protocol = 'http:') {
   /** @type {Map<string, Wanted & { readonly who: string, readonly until: number }>} */
   const codes = new Map();
 
@@ -29,9 +30,9 @@ export function createStaffPages(staff, tenants, page) {
   const wantedOf = (query, operator) => {
     const [redirect = '', state = '', nonce = '', challenge = ''] = ['redirect_uri', 'state', 'nonce', 'code_challenge'].map((name) => query.get(name) ?? '');
     if (!URL.canParse(redirect) || state === '' || nonce === '' || challenge === '' || query.get('client_id') !== CLIENT || query.get('response_type') !== 'code' || query.get('code_challenge_method') !== 'S256') return undefined;
-    const { protocol, hostname, pathname, search } = new URL(redirect);
+    const { protocol: given, hostname, pathname, search } = new URL(redirect);
     const tenant = hostname === CONSOLE_HOST ? PLATFORM : tenants.find((id) => hostname === `${id}.localhost`);
-    if (protocol !== 'http:' || pathname !== '/admin/session/callback' || search !== '' || tenant === undefined || (tenant === PLATFORM && !operator)) return undefined;
+    if (given !== protocol || pathname !== '/admin/session/callback' || search !== '' || tenant === undefined || (tenant === PLATFORM && !operator)) return undefined;
     return { tenant, operator, redirect, state, nonce, challenge };
   };
 

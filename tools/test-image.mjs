@@ -12,7 +12,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 import { findEngine, run } from './lib/engine.mjs';
 import { repoRoot } from './lib/files.mjs';
-import { SMALL_PDF, askReader, holdMemory, lookAround, reachOut } from './lib/image-probes.mjs';
+import { FILTERED, SMALL_PDF, askReader, holdMemory, lookAround, reachOut } from './lib/image-probes.mjs';
 
 const { values } = parseArgs({ options: { image: { type: 'string' } } });
 const engine = findEngine();
@@ -45,6 +45,9 @@ async function untilSaid(name, words) {
   }
   throw new Error(`${name} never said ${words}`);
 }
+
+/** How many filters of system calls the kernel asks for a process in a container. @param {string} name @param {'of the first process' | 'of itself'} whose */
+const filtersOf = (name, whose) => Number(/^Seccomp_filters:\s*(\d+)$/m.exec(inside(name, `console.log(require('node:fs').readFileSync('/proc/${whose === 'of itself' ? 'self' : '1'}/status', 'utf8'))`).stdout)?.[1]);
 
 const keyId = () => JSON.parse(readFileSync(values.image ? process.env['PACK_KEYS'] ?? '' : join(base, 'pack-keys.json'), 'utf8')).id;
 
@@ -124,6 +127,22 @@ const CHECKS = [
     // The same program where there is a network gets through: it is the wall that stops it, and not the program.
     assert.equal(JSON.parse(inside(`${mark}-server`, reachOut([['server', address, 8080]])).stdout).server, 'OPEN');
   }],
+  ['a container that has a network is closed by the filter: the reader starts, reaches nothing, not even the server on the loopback both have, and reads', async () => {
+    // As two containers of a pod: one network, a directory with the socket, one user, as OpenShift gives them.
+    const socket = ['--volume', `${mark}-pod:/run/pod`, '--env', 'READER_SOCKET=/run/pod/reader.sock'];
+    engineRun(['run', '--rm', '--user', '0:0', ...socket, image, '-e', "require('node:fs').chmodSync('/run/pod', 0o777)"]);
+    const args = ['--network', `container:${mark}-server`, ...WALLS, '--user', '54321:0', '--memory', '1g', '--memory-swap', '1g', ...socket];
+    engineRun(['run', '--detach', '--name', `${mark}-pod`, ...args, '--entrypoint', FILTERED[0] ?? '', image, ...FILTERED.slice(1), 'tools/serve-reader.mjs']);
+    await untilSaid(`${mark}-pod`, 'reader.started');
+    const targets = /** @type {[string, string, number][]} */ ([['loopback', '127.0.0.1', 8080], ['metadata', '169.254.169.254', 80], ['internet', '1.1.1.1', 443], ['v6', '::1', 8080]]);
+    const tried = JSON.parse(engineRun(['exec', `${mark}-pod`, ...FILTERED, '-e', reachOut(targets)]));
+    assert.deepEqual(tried, { loopback: 'EAFNOSUPPORT', metadata: 'EAFNOSUPPORT', internet: 'EAFNOSUPPORT', v6: 'EAFNOSUPPORT', udp: 'EAFNOSUPPORT', names: 'EAI_AGAIN' });
+    // The same without the filter gets through: it is the filter that stops it. And the process that listens has it.
+    assert.equal(JSON.parse(inside(`${mark}-pod`, reachOut(targets.slice(0, 1))).stdout).loopback, 'OPEN');
+    assert.equal(filtersOf(`${mark}-pod`, 'of the first process'), filtersOf(`${mark}-pod`, 'of itself') + 1);
+    const asked = engineRun(['run', '--rm', ...args, image, '-e', askReader('# Fees\n\nA copy costs eight.')]);
+    assert.match(asked, /"closed":true[\s\S]*A copy costs eight/);
+  }],
   ['the server has a document read there', () => {
     assert.match(inside(`${mark}-server`, askReader('# Fees\n\nA copy costs five.')).stdout, /"closed":true[\s\S]*"heading":"Fees","text":"A copy costs five\."/);
     assert.match(inside(`${mark}-server`, askReader(SMALL_PDF, 'pdf')).stdout, /A copy costs seven\./, 'with the library for PDF, of which the image has a part');
@@ -149,9 +168,9 @@ const CHECKS = [
 ];
 
 function clean() {
-  run(engine, ['rm', '--force', '--volumes', ...['server', 'edge', 'worker', 'reader'].map((name) => `${mark}-${name}`)]);
+  run(engine, ['rm', '--force', '--volumes', ...['pod', 'server', 'edge', 'worker', 'reader'].map((name) => `${mark}-${name}`)]);
   run(engine, ['network', 'rm', mark]);
-  run(engine, ['volume', 'rm', '--force', mark]);
+  run(engine, ['volume', 'rm', '--force', mark, `${mark}-pod`]);
   if (!values.image) run(engine, ['rmi', '--force', image]);
   rmSync(base, { recursive: true, force: true });
 }

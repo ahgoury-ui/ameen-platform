@@ -29,7 +29,7 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 | WP12b | Documents in the major formats (owner request, below) | Opus | Fable (what is read: Sonnet) | done: part 1 PDF and Office files, part 2 pictures and scanned pages | 2026-12-27 |
 | WP13 | Evaluations and model upgrade pipeline | Opus | Fable (sets and red team: Sonnet) | done: part A (the gate), part B (reports for auditors, planned actions), part C (a real model). Arabic urgent rules moved to WP13d | 2026-12-28 |
 | WP13d | Arabic: urgent messages found by rules, without a model | Opus | Sonnet | not started; branch `wp-13d-arabic-urgent` holds the first attempt; waits for an agreed list of sentences and an Arabic speaker (owner action 6). **No customer use in Arabic before it is done** | |
-| WP14 | Deploy anywhere | Opus | Fable (recipes and guide: Sonnet) | part A (image, closed reader, one machine, release key) and part A2 (backup and restore, browser tests) done; part B (cluster, release workflow) and part C (clouds) not started | |
+| WP14 | Deploy anywhere | Opus | Fable (recipes and guide: Sonnet) | part A (image, closed reader, one machine, release key), part A2 (backup and restore, browser tests) and part B1 (Helm chart, tried on a cluster) done; part B2 (release workflow) and part C (clouds) not started | |
 | WP15 | Observability, operations and audit evidence | Opus | Fable | not started | |
 | WP16 | Security hardening | Fable | Opus | not started | |
 
@@ -79,6 +79,17 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 Done: container runtime installed (Podman, 2026-12-24); GitHub repository created and `main` pushed, verify workflow green (2026-12-23).
 
 ## Log
+
+### WP14, part B1 — the chart and its cluster — done 2026-12-28
+
+- **Built (0103, 0104):** one Helm chart for Kubernetes 1.30 and later and for OpenShift. It renders nothing until image, secrets, way in, network and reader are decided; secrets only by name; migrations by a job that alone has the right to; rolling updates, autoscaling, disruption budgets, network policies, backup each night, a way to carry backups out, and a restore. Documents are read in a second container of the pod, to which the kernel gives no socket for a network. Guide: `docs/guides/deploy.md`.
+- **Accept, on a cluster made in GitHub (kind, Kubernetes 1.37), 11 checks:** installed by the steps of the guide in a namespace that is kept `restricted`; the end-to-end script for four tenants; a document read by the closed reader; an update and a deleted pod under traffic without a lost message (260 and 235 messages, none tried twice, longest wait 484 and 286 ms; an update made wrong on purpose had 90 s and is noticed); a backup carried out, brought back and restored. The lint for OpenShift's `restricted-v2` finds each planted breach.
+- **Faults of the product found by it, fixed:** the server could not read secrets as Kubernetes mounts them, because their directory begins with two dots; the migration named its secret wrongly.
+- **Checks on the final code 5d0bd43:** verify exit 0, 3406 passed, 0 failed, 14 skipped, browser 32 of 32; GitHub's four jobs green, PostgreSQL among them.
+- **Review:** Fable (filter, policies, secrets: a network rule that would have refused every standard installation, peers that mean everybody, proxies trusted too widely; all fixed, fit to merge). Sonnet (a backup that could silently never run, a key step that failed as written, no way to restore in a cluster, a test that could not see an outage; all fixed, fit to merge).
+- **Tests corrected on the way:** the restore drill made its copy before the worker had read a picture (nothing was lost; it waits now); the attacks failed when started from `d:` and not `D:`.
+- **Not tried:** a real OpenShift, an ingress controller, autoscaling under load, arm64, reading pictures in a cluster, network plugins other than kind's.
+- **Known limits:** the closed reader is weaker than on one machine (table in 0103); network policies hold only where the cluster's plugin keeps them; a pause left out before a stop is not noticed by the update test alone; the rest is in 0104 and the guide.
 
 ### WP14, part A2 — backup and restore, browser tests — done 2026-12-28
 

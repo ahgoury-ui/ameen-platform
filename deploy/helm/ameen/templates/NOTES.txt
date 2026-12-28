@@ -1,0 +1,21 @@
+{{ .Release.Name }} runs as {{ ternary "edge and worker" "all in one" .Values.server.split }}. Documents of strangers: {{ .Values.reader.mode }}.
+{{- if eq .Values.reader.mode "accept-without-walls" }}
+WARNING: documents are read beside the secrets of the server and with its network (READ_WITHOUT_WALLS=accept).
+{{- end }}
+{{- if not .Values.backup.enabled }}
+WARNING: nobody makes backups. Set backup.enabled, or see that the database has copies of its own.
+{{- end }}
+{{- if .Values.image.acceptTag }}
+WARNING: the image is named by a tag, and whoever writes to the registry can change what it means.
+{{- end }}
+{{- if and (eq .Values.server.autoscaling.mode "auto") (not (include "ameen.scales" .)) }}
+The number of pods stays {{ .Values.server.replicas }}: this cluster was not found to measure (metrics.k8s.io).
+{{- end }}
+{{- if ne .Values.model.firstStart "ask" }}
+model.firstStart is for the first start only: set it back to ask.
+{{- end }}
+{{- if .Values.stopped }}
+STOPPED: nobody is served and no backup is made until stopped is taken away.
+{{- end }}
+The network policies hold only where the network plugin of the cluster keeps them.
+Guide: docs/guides/deploy.md

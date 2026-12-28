@@ -4,6 +4,7 @@
  * as it is loaded and no file. Started by red-team.test.ts.
  * Usage: node red-team-run.ts <pack> [<JSON list of { file, find, put }>]
  */
+import { realpathSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -14,7 +15,8 @@ interface Change {
   readonly put: string;
 }
 
-const root = join(import.meta.dirname, '../..');
+// As the loader names it: started from `d:`, Windows gives this file another drive letter than the packages have.
+const root = realpathSync.native(join(import.meta.dirname, '../..'));
 const [pack = '', changed = '[]'] = process.argv.slice(2);
 const left = Map.groupBy(JSON.parse(changed) as Change[], ({ file }) => pathToFileURL(join(root, file)).href);
 

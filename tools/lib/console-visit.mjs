@@ -6,7 +6,10 @@ import assert from 'node:assert/strict';
 import { connectSystem, journeys, talkAsCustomer } from './connect-journey.mjs';
 import { send } from './http-client.mjs';
 
-/** @typedef {{ api: { host: string, port: number }, site: number }} Places */
+/** `outside`: a server on another machine, which finds the site at `url`, over TLS as the consoles are. @typedef {{ api: { host: string, port: number }, site: number, outside?: { url: string, ca: string } }} Places */
+
+/** Where the site is for whoever visits. @param {Places} places */
+export const siteOf = ({ site, outside }) => ({ url: outside?.url ?? `http://localhost:${site}`, at: { host: '127.0.0.1', port: site, ...(outside ? { ca: outside.ca } : {}) } });
 
 /** @param {import('./http-client.mjs').Answer} answer */
 const cookiesOf = (answer) => (answer.headers['set-cookie'] ?? []).map((line) => line.split(';')[0] ?? '').filter((pair) => !pair.endsWith('=')).join('; ');
@@ -15,7 +18,9 @@ const cookiesOf = (answer) => (answer.headers['set-cookie'] ?? []).map((line) =>
  * Signs one person in and returns how they ask the admin API.
  * @param {Places} places @param {string} name the first part of the host name @param {string} who @param {boolean} operator
  */
-export async function signInToConsole({ api, site }, name, who, operator) {
+export async function signInToConsole(places, name, who, operator) {
+  const { api, site, outside } = places;
+  const { at } = siteOf(places);
   const host = `${name}.localhost:${api.port}`;
   const offered = (await send(api, host, '/admin/session')).json;
   const issuer = offered.signIn.find((/** @type {string} */ one) => one.includes('ameen-platform') === operator);
@@ -23,16 +28,16 @@ export async function signInToConsole({ api, site }, name, who, operator) {
   assert.equal(started.status, 302);
   const asked = new URL(String(started.headers.location));
   assert.equal(asked.port, String(site));
-  const page = await send({ host: '127.0.0.1', port: site }, asked.host, `${asked.pathname}${asked.search}`);
+  const page = await send(at, asked.host, `${asked.pathname}${asked.search}`);
   assert.match(page.text, /For demonstrations only/);
   const form = new URLSearchParams(asked.search);
   form.set('who', who);
-  const chosen = await send({ host: '127.0.0.1', port: site }, asked.host, asked.pathname, { method: 'POST', body: form.toString(), headers: { 'content-type': 'application/x-www-form-urlencoded' } });
+  const chosen = await send(at, asked.host, asked.pathname, { method: 'POST', body: form.toString(), headers: { 'content-type': 'application/x-www-form-urlencoded' } });
   const back = new URL(String(chosen.headers.location));
   assert.equal(back.host, host, chosen.text);
   const signedIn = await send(api, host, `${back.pathname}${back.search}`, { headers: { cookie: cookiesOf(started) } });
   assert.deepEqual([signedIn.status, signedIn.headers.location], [303, '/admin']);
-  const own = { cookie: cookiesOf(signedIn), 'x-ameen-console': '1', origin: `http://${host}` };
+  const own = { cookie: cookiesOf(signedIn), 'x-ameen-console': '1', origin: `${outside ? 'https' : 'http'}://${host}` };
   /** @param {string} path @param {unknown} [body] @param {string} [method] */
   return async (path, body, method) => {
     const answer = await send(api, host, `/admin/api${path}`, { headers: own, ...(body === undefined ? {} : { body }), ...(method === undefined ? {} : { method }) });
@@ -100,10 +105,10 @@ export async function visitKnowledge(places) {
  * @param {Places} places @returns {Promise<string>} what was done
  */
 export async function visitWizard(places) {
-  const { api, site } = places;
+  const { api } = places;
+  const { url: shop, at } = siteOf(places);
   const people = { admin: await signInToConsole(places, 'demo-shop', 'demo-admin', false), second: await signInToConsole(places, 'demo-shop', 'demo-admin-2', false) };
-  const shop = `http://localhost:${site}`;
-  const token = (await send({ host: '127.0.0.1', port: site }, 'localhost', '/token/demo-shop', { method: 'POST' })).text;
+  const token = (await send(at, 'localhost', '/token/demo-shop', { method: 'POST' })).text;
   /** @param {string} path @param {unknown} body */
   const customer = async (path, body) => {
     const answer = await send(api, `demo-shop.localhost:${api.port}`, path, { token, body, headers: { origin: shop } });
@@ -116,7 +121,7 @@ export async function visitWizard(places) {
     const { opened } = await talkAsCustomer(customer, journey, `wizard-${name}`);
     assert.equal(opened.brand.name, 'Mira');
   }
-  const { arrivals } = (await send({ host: '127.0.0.1', port: site }, 'localhost', '/systems/changes')).json;
+  const { arrivals } = (await send(at, 'localhost', '/systems/changes')).json;
   // Every request for a change, also one that did nothing because its key was known: each arrived once.
   assert.deepEqual(arrivals.map((/** @type {any} */ { system, does, customer: whose }) => `${system}: ${does} for ${whose}`), ['deliveries: move DL-1001 to 2030-01-20 for cust-demo', 'points: donate 50 points for cust-demo']);
   return 'wizard: an API and a tool server connected by two people, and one change in each by a customer';

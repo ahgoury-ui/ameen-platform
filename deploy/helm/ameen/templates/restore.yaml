@@ -1,0 +1,88 @@
+{{- if .Values.restore.file }}
+{{- /* After the pods are gone, into an empty database. Reads the file and the four secrets a restore needs. */}}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "ameen.name" . }}-restore
+  labels: {{- include "ameen.labels" (list . "restore") | nindent 4 }}
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  # A second try is for somebody who has read what the first one said.
+  backoffLimit: 0
+  activeDeadlineSeconds: {{ .Values.restore.deadlineSeconds }}
+  template:
+    metadata:
+      labels: {{- include "ameen.labels" (list . "restore") | nindent 8 }}
+    spec:
+      {{- include "ameen.pod" (list . "writes") | nindent 6 }}
+      restartPolicy: Never
+      containers:
+        - name: restore
+          image: {{ include "ameen.image" . | quote }}
+          args:
+            - tools/restore.mjs
+            - {{ printf "/backups/%s" .Values.restore.file | quote }}
+            {{- range .Values.restore.acceptDamage }}
+            - --accept-damage
+            - {{ . | quote }}
+            {{- end }}
+          env:
+            - { name: APP_ENV, value: production }
+            - { name: STORE, value: postgres }
+            - { name: STORE_URL_REF, value: "file:service-url" }
+            - { name: OWNER_URL_REF, value: "file:owner-url" }
+            - { name: BACKUP_KEY_REF, value: "file:backup-key" }
+            - { name: SIGNING_KEY_REF, value: "file:signing-key" }
+            - { name: SECRETS_DIR, value: /run/secrets/ameen }
+            {{- include "ameen.authority.variable" . | nindent 12 }}
+          securityContext: {{- include "ameen.walls" . | nindent 12 }}
+          resources: { requests: { cpu: 100m, memory: 512Mi }, limits: { memory: 1Gi } }
+          volumeMounts:
+            - { name: secrets, mountPath: /run/secrets/ameen, readOnly: true }
+            - { name: backups, mountPath: /backups, readOnly: true }
+            {{- include "ameen.authority.mount" . | nindent 12 }}
+      volumes:
+        {{- include "ameen.authority.volume" . | nindent 8 }}
+        - name: secrets
+          projected:
+            defaultMode: 0440
+            sources:
+              {{- include "ameen.secret" (list .Values.secrets.database "service-url") | nindent 14 }}
+              {{- include "ameen.secret" (list .Values.secrets.databaseOwner "owner-url") | nindent 14 }}
+              {{- include "ameen.secret" (list .Values.backup.encryptionKey "backup-key") | nindent 14 }}
+              {{- include "ameen.secret" (list .Values.secrets.signingKey "signing-key") | nindent 14 }}
+        - name: backups
+          persistentVolumeClaim: { claimName: {{ .Values.backup.claim }} }
+{{- end }}
+{{- if .Values.backup.helper }}
+---
+{{- /* The image has no shell and no tar, so kubectl cp does not work. This one waits, as the user the files belong to, for kubectl exec. */}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "ameen.name" . }}-backup-files
+  labels: {{- include "ameen.labels" (list . "backup-files") | nindent 4 }}
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: {{- include "ameen.selector" (list . "backup-files") | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "ameen.labels" (list . "backup-files") | nindent 8 }}
+    spec:
+      {{- include "ameen.pod" (list . "writes") | nindent 6 }}
+      containers:
+        - name: files
+          image: {{ include "ameen.image" . | quote }}
+          args: [-e, "process.on('SIGTERM', () => process.exit(0)); setInterval(() => undefined, 1e6)"]
+          securityContext: {{- include "ameen.walls" . | nindent 12 }}
+          resources: { requests: { cpu: 50m, memory: 256Mi }, limits: { memory: 256Mi } }
+          volumeMounts:
+            - { name: backups, mountPath: /backups }
+      volumes:
+        - name: backups
+          persistentVolumeClaim: { claimName: {{ .Values.backup.claim }} }
+{{- end }}

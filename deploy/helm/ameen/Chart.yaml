@@ -1,0 +1,8 @@
+apiVersion: v2
+name: ameen
+description: Governed AI agents for customer service, from one image, with the reader of documents closed off from the network
+type: application
+version: 0.1.0
+appVersion: "0.0.0"
+# Sidecars, and a pause before the stop without a shell: both are on by default from here.
+kubeVersion: ">=1.30.0-0"

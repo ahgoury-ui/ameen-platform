@@ -9,6 +9,7 @@ import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { cryptoRegistry, platformScope, tenantScope, type JsonObject } from '@ameen/kernel';
 import { startServer, type PlatformServer } from '@ameen/server';
 import { PACK_HOOKS } from '../../packs/hooks.js';
@@ -101,6 +102,8 @@ export async function drill(t: TestContext, place: DrillPlace): Promise<void> {
   await addDocument(world, SHOP);
   await addDocument(world, BANK);
   await world.ok(SHOP, 'demo-business', '/knowledge/sources', { body: { source: 'sign', title: 'Sign', name: 'sign.png', data: PICTURE } });
+  // A picture is read by the worker, after the answer. Until then it is in the store, and there is no text of it to look at beside it.
+  for (const deadline = Date.now() + 60_000; !(await world.ok(SHOP, 'demo-business', '/knowledge/sources/sign')).source.waits; await sleep(50)) assert.ok(Date.now() < deadline, 'the picture was never read');
   const { token, session, receipt } = await talk(world);
   const shown = await world.server.modules.trust.ledger.getReceipt(tenantScope(SHOP), receipt);
   assert.ok(shown);

@@ -1,7 +1,8 @@
 /** Server processes on one PostgreSQL database, the system of a demo shop behind them, and clients that ask the next node when one does not answer. */
 import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
-import { createServer, type Server } from 'node:http';
+import { createServer, type RequestListener, type Server } from 'node:http';
+import { createServer as createSecureServer } from 'node:https';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { send, type Answer } from '../lib/http-client.mjs';
@@ -90,11 +91,12 @@ export interface Shop {
   close(): void;
 }
 
-export async function startShop(): Promise<Shop> {
+/** `outside`: where nodes on another machine find it, and its certificate. */
+export async function startShop(outside?: { readonly host: string; readonly key: string; readonly cert: string }): Promise<Shop> {
   const cancelled = new Map<string, number>();
   let holding: string | boolean = false;
   const waiting: (() => void)[] = [];
-  const server: Server = createServer((request, response) => {
+  const listener: RequestListener = (request, response) => {
     const [, customer = '', order = ''] = /^\/customers\/([^/]+)\/orders(?:\/([^/]+)\/cancel)?$/.exec(request.url ?? '') ?? [];
     if (order !== '') cancelled.set(order, (cancelled.get(order) ?? 0) + 1);
     const body = order === '' ? { orders: [{ order: orderOf(customer), state: 'packed' }] } : { status: 'cancelled', refund: 'to the card used' };
@@ -102,9 +104,10 @@ export async function startShop(): Promise<Shop> {
     const answer = (): void => void response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(body));
     if (holding === true || holding === customer) waiting.push(answer);
     else setTimeout(answer, 20 + Math.random() * 80);
-  });
-  await new Promise<void>((resolve) => void server.listen(0, HOST, resolve));
-  return { url: `http://${HOST}:${(server.address() as AddressInfo).port}`, cancelled,
+  };
+  const server: Server = outside ? createSecureServer({ key: outside.key, cert: outside.cert }, listener) : createServer(listener);
+  await new Promise<void>((resolve) => void server.listen(0, outside ? '0.0.0.0' : HOST, resolve));
+  return { url: `${outside ? `https://${outside.host}` : `http://${HOST}`}:${(server.address() as AddressInfo).port}`, cancelled,
     hold: (customer) => void (holding = customer ?? true),
     release: () => {
       holding = false;
@@ -129,6 +132,8 @@ export class Client {
   /** Every message that was sent, by its key, with the answer that came in the end. */
   readonly turns = new Map<string, Answer['json']>();
   retries = 0;
+  /** How long the customer waited for an answer at most, with every try, in milliseconds. */
+  longest = 0;
 
   constructor(options: { readonly at: number; readonly ports: readonly number[]; readonly tenant: string; readonly token: string }) {
     this.customer = `cust-${options.at}`;
@@ -141,11 +146,15 @@ export class Client {
   /** Sends one request until it is answered, and gives up after five minutes: a turn whose node died is held for two. Each try goes to the next node, as a load balancer and the widget do together. */
   async #ask(path: string, body: object): Promise<Answer['json']> {
     let last = '';
+    const asked = performance.now();
     for (const deadline = Date.now() + 300_000; Date.now() < deadline; this.retries += 1) {
       const port = this.#ports[(this.#next += 1) % this.#ports.length] ?? 0;
       const answer = await send({ host: HOST, port }, `${this.#tenant}.localhost`, path, { token: this.#token, body, timeoutMs: 90_000 }).catch((error: Error) => error);
       const error = answer instanceof Error ? undefined : answer.json?.error;
-      if (!(answer instanceof Error) && answer.status === 200 && !error?.retryable) return answer.json;
+      if (!(answer instanceof Error) && answer.status === 200 && !error?.retryable) {
+        this.longest = Math.max(this.longest, performance.now() - asked);
+        return answer.json;
+      }
       last = answer instanceof Error ? answer.message : answer.text;
       if (!(answer instanceof Error) && !error?.retryable) break;
       await pause(50 + Math.random() * 100);

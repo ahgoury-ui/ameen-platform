@@ -4,7 +4,8 @@
  * VERIFY_WITHOUT_STORE=1 leaves out the store's mutation tests, for the small trees that the tools' own
  * tests verify. It is refused for this repository.
  * The browser stage says SKIP where there is no browser; REQUIRE_BROWSER=1 makes that a failure. BROWSER_TESTS=elsewhere
- * leaves it to another run, as CI does with a job of its own, and says so.
+ * leaves it to another run, as CI does with a job of its own, and says so. The chart stage says SKIP in the same way where no
+ * Helm is named; REQUIRE_CHART_TOOLS=1 and CHART_TESTS=elsewhere are its two words (tools/check-chart.mjs).
  */
 import { spawnSync } from 'node:child_process';
 import { existsSync, realpathSync } from 'node:fs';
@@ -37,6 +38,7 @@ const STAGES = [
   ['tests', tool('run-tests.mjs')],
   ...(withoutStore ? [] : [/** @type {[string, string[]]} */ (['store mutations', tool('mutate-store-tenant-filters.mjs')])]),
   ...(existsSync(join(root, 'tools/browser')) ? [/** @type {[string, string[]]} */ (['browser', tool('run-browser-tests.mjs')])] : []),
+  ...(existsSync(join(root, 'tools/chart')) ? [/** @type {[string, string[]]} */ (['chart', tool('check-chart.mjs')])] : []),
   ['banned words', tool('check-banned-words.mjs')],
   ['pack evaluations', tool('run-pack-evals.mjs')],
   ['dependency audit', tool('run-audit.mjs')],
@@ -54,7 +56,7 @@ for (const [name, args] of STAGES) {
   const started = performance.now();
   const { status, error } = spawnSync(process.execPath, args, { cwd: root, stdio: 'inherit' });
   if (error) console.error(error.message);
-  const skipped = name === 'browser' && status === SKIPPED;
+  const skipped = (name === 'browser' || name === 'chart') && status === SKIPPED;
   failed = status !== 0 && !skipped;
   summary.push(`${failed ? 'FAIL' : skipped ? 'SKIP' : 'PASS'}  ${name}${skipped ? ': nothing was tested' : ''} (${((performance.now() - started) / 1000).toFixed(1)} s)`);
 }

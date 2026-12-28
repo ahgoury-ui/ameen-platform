@@ -1,6 +1,6 @@
 # 0108 — A lost question for a name
 
-Date: 2026-12-28. Work package: WP14, part C.
+Date: 2026-12-28. Work package: WP14, part B2.
 
 **What was seen.** In the cluster test a customer sometimes waited a little over five seconds for an answer during an update. A run made to find out why (eight clusters of kind at once, six updates in each, the packets written down) had one such wait in 48 updates: 5.3 seconds, of which 5.0 were a new connection to the database that asked for the database's name. The server asks for the addresses of both kinds (A and AAAA) in the same moment. The packets show the second question entering the node from the pod and never leaving it. DNS did not hear it, and the resolver of the system asks again after five seconds; then all went well.
 

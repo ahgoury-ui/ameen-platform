@@ -10,12 +10,23 @@ import { ROOT } from './server-helpers.js';
 export const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 const HOST = '127.0.0.1';
 
+/**
+ * A port for a node, below those a system gives to whoever asks for any (from 32768 on Linux, from
+ * 49152 on Windows). A killed node leaves its port free while its clients still try it: one of those
+ * could go to the server of another test, whose demo shop has the same name and refuses their tokens.
+ */
 export async function freePort(): Promise<number> {
-  const server = createServer();
-  await new Promise<void>((resolve) => void server.listen(0, HOST, resolve));
-  const { port } = server.address() as AddressInfo;
-  await new Promise((resolve) => server.close(resolve));
-  return port;
+  for (;;) {
+    const port = 20_000 + Math.floor(Math.random() * 10_000);
+    const server = createServer();
+    const free = await new Promise<boolean>((resolve) => {
+      server.once('error', () => resolve(false));
+      server.listen(port, HOST, () => resolve(true));
+    });
+    if (!free) continue;
+    await new Promise((resolve) => server.close(resolve));
+    return port;
+  }
 }
 
 /** One node: the command an operator runs, with a port that stays the same when it is started again. */

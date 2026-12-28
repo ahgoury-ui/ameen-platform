@@ -129,6 +129,11 @@ function laying({ seen, where, hidden }) {
         if (Math.max(...tops) - Math.min(...tops) > 8) found.push(`torn apart: "${word}" in ${where(parent)}`);
       }
     }
+    // A date is read as one, though it has spaces.
+    for (const one of root.querySelectorAll('time')) {
+      const tops = [...one.getClientRects()].map(({ top }) => top);
+      if (seen(one) && !hidden(one) && tops.length > 1 && Math.max(...tops) - Math.min(...tops) > 8) found.push(`torn apart: ${where(one)}`);
+    }
     return found;
   };
   /** The word on a button reaches over its edge or into it. @param {Piece[]} pieces */

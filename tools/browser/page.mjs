@@ -6,6 +6,8 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { IN_PAGE } from './in-page.mjs';
 
 const WAITS_MS = 20_000;
+/** For what a browser does by itself, between two steps of a person. */
+const AT_ONCE_MS = 5000;
 const KEYS = Object.freeze(/** @type {Record<string, { code: string, windowsVirtualKeyCode: number, text?: string }>} */ ({
   Tab: { code: 'Tab', windowsVirtualKeyCode: 9 }, Enter: { code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' }, Escape: { code: 'Escape', windowsVirtualKeyCode: 27 },
   ' ': { code: 'Space', windowsVirtualKeyCode: 32, text: ' ' }, ArrowDown: { code: 'ArrowDown', windowsVirtualKeyCode: 40 },
@@ -45,8 +47,18 @@ export class Place {
         last = error instanceof Error ? error.message : String(error);
       }
     }
+    throw new Error(`never: ${what}${last === '' ? '' : ` (${last})`}\n${await this.state()}`);
+  }
+
+  /** What a failure needs to be understood: what is shown, and who has the keyboard and what is in the field, in the page and in the frame. @returns {Promise<string>} */
+  async state() {
+    const has = (/** @type {Place} */ place) => place.evaluate(() => {
+      const one = /** @type {HTMLInputElement | null} */ (document.activeElement);
+      const fields = [...document.querySelectorAll('textarea, input:not([type="password"])')].slice(0, 5).map((field) => JSON.stringify(/** @type {HTMLInputElement} */ (field).value.slice(0, 80)));
+      return `${document.hasFocus() ? 'the keyboard is here' : 'the keyboard is elsewhere'}, at ${one ? one.outerHTML.slice(0, 160) : 'nothing'}; in the fields: ${fields.join(', ') || 'there are none'}`;
+    }).catch((/** @type {Error} */ error) => `it does not answer: ${error.message}`);
     const shown = await this.evaluate(() => `${location.href}\n${/** @type {HTMLElement} */ (document.querySelector('dialog[open], main') ?? document.body)?.innerText.slice(0, 1500)}`).catch(() => 'nothing');
-    throw new Error(`never: ${what}${last === '' ? '' : ` (${last})`}\nthe page shows: ${shown}`);
+    return `the page shows: ${shown}\nhere: ${await has(this)}${/** @type {Place} */ (this.page) === this ? '' : `\nin the page around it: ${await has(this.page)}`}`;
   }
 
   /** Waits for a text that can be seen. @param {string | RegExp} text @param {string} [within] a selector */
@@ -79,14 +91,51 @@ export class Place {
   async click(wanted) {
     const { x, y } = await this.find(wanted);
     const at = await this.offset();
-    for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await this.wire.send('Input.dispatchMouseEvent', { type, x: at.x + x, y: at.y + y, button: type === 'mouseMoved' ? 'none' : 'left', clickCount: type === 'mouseMoved' ? 0 : 1 }, this.page.session);
+    /** @param {'mouseMoved' | 'mousePressed' | 'mouseReleased'} type */
+    const mouse = (type) => this.wire.send('Input.dispatchMouseEvent', { type, x: at.x + x, y: at.y + y, button: type === 'mouseMoved' ? 'none' : 'left', clickCount: type === 'mouseMoved' ? 0 : 1 }, this.page.session);
+    await this.#underTheMouse(mouse, { x, y });
+    for (const type of /** @type {const} */ (['mousePressed', 'mouseReleased'])) await mouse(type);
+  }
+
+  /**
+   * Moves the mouse until this place has seen it where it is meant to press. A frame runs in a
+   * process of its own, and the browser decides who gets the mouse. Nothing is pressed meanwhile,
+   * and what stays in front of the frame makes this fail.
+   * @param {(type: 'mouseMoved') => Promise<unknown>} mouse @param {{ x: number, y: number }} place
+   */
+  async #underTheMouse(mouse, place) {
+    await this.evaluate(() => {
+      const kept = /** @type {any} */ (window);
+      kept.mouseSeen = undefined;
+      kept.mouseHeard ??= (window.addEventListener('mousemove', ({ clientX, clientY }) => (kept.mouseSeen = { x: clientX, y: clientY }), true), true);
+    });
+    for (const deadline = Date.now() + AT_ONCE_MS; Date.now() < deadline; await sleep(20)) {
+      await mouse('mouseMoved');
+      const seen = await this.evaluate(() => /** @type {any} */ (window).mouseSeen);
+      if (seen && Math.abs(seen.x - place.x) < 2 && Math.abs(seen.y - place.y) < 2) return;
+    }
+    throw new Error(`the mouse does not reach ${Math.round(place.x)},${Math.round(place.y)}: something is in front of it\n${await this.state()}`);
   }
 
   /** Clicks a field, takes out what is in it and types. @param {Wanted} wanted @param {string} text */
   async fill(wanted, text) {
     await this.click(wanted);
-    await this.evaluate(() => /** @type {HTMLInputElement} */ (document.activeElement).select?.());
+    const { name, ...rest } = wanted;
+    const asked = { ...rest, ...(name instanceof RegExp ? { pattern: name.source, flags: name.flags } : { name }) };
+    // The frame has it a moment after the click: the browser moves it there from the page around it.
+    const ready = () => this.evaluate((one) => {
+      // @ts-expect-error defined by IN_PAGE
+      const field = /** @type {HTMLInputElement} */ (elementOf(one));
+      if (!document.hasFocus() || document.activeElement !== field) return false;
+      field.select?.();
+      return true;
+    }, asked);
+    for (const deadline = Date.now() + AT_ONCE_MS; !(await ready()); await sleep(20)) {
+      if (Date.now() > deadline) throw new Error(`the field ${JSON.stringify(asked)} was clicked and does not have the keyboard\n${await this.state()}`);
+    }
     await this.type(text);
+    const holds = await this.evaluate(() => /** @type {HTMLInputElement} */ (document.activeElement).value);
+    if (holds !== text) throw new Error(`the field ${JSON.stringify(asked)} did not take ${JSON.stringify(text)}\n${await this.state()}`);
   }
 
   /** @param {string} text */

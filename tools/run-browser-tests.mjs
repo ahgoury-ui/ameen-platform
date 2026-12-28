@@ -32,7 +32,8 @@ if (files.length === 0) {
   // Set when this is itself started by a test; it would make the inner run report nothing.
   delete env['NODE_TEST_CONTEXT'];
   // Each file has a server and a browser of its own: two at a time are as much as a small machine takes.
-  const { status, error } = spawnSync(process.execPath, ['--conditions=ameen-source', '--import', import.meta.resolve('tsx'), '--test', '--test-concurrency=2', '--test-reporter=spec', ...files], { cwd: repoRoot, env, stdio: 'inherit' });
+  // A server that did not start may leave something open that would keep a finished run waiting.
+  const { status, error } = spawnSync(process.execPath, ['--conditions=ameen-source', '--import', import.meta.resolve('tsx'), '--test', '--test-force-exit', '--test-concurrency=2', '--test-reporter=spec', ...files], { cwd: repoRoot, env, stdio: 'inherit' });
   if (error) throw error;
   process.exitCode = status === 0 ? 0 : 1;
 }

@@ -56,13 +56,14 @@ async function open({ config, ...more }: More): Promise<{ readonly world: Browse
   const path = findBrowser();
   assert.ok(path, 'there is no browser on this machine; tools/run-browser-tests.mjs looks for one first');
   for (const built of ['apps/widget/dist/frame.js', 'apps/console/dist/index.html']) assert.ok(existsSync(join(ROOT, built)), `${built} is not built: npm run test:browser builds it`);
-  const site = await openDemoSite(0);
-  const server = await startServer({
-    config: { ...config, environment: 'test', packs: { directory: join(ROOT, 'packs') }, server: { port: 0, shutdownGraceMs: 5000, widgetDirectory: join(ROOT, 'apps/widget/dist'), consoleDirectory: join(ROOT, 'apps/console/dist') } },
-    ...more, hooks: PACK_HOOKS, log: () => undefined, settings: site.settings, pictures: blankPages(),
-  });
-  const close = [() => server.stop()];
+  const close: (() => Promise<unknown>)[] = [];
   try {
+    const site = await openDemoSite(0);
+    const server = await startServer({
+      config: { ...config, environment: 'test', packs: { directory: join(ROOT, 'packs') }, server: { port: 0, shutdownGraceMs: 5000, widgetDirectory: join(ROOT, 'apps/widget/dist'), consoleDirectory: join(ROOT, 'apps/console/dist') } },
+      ...more, hooks: PACK_HOOKS, log: () => undefined, settings: site.settings, pictures: blankPages(),
+    });
+    close.push(() => server.stop());
     await site.seed(server);
     const browser = await Browser.start(path);
     close.unshift(() => browser.close());

@@ -10,6 +10,7 @@ const PLANTED: readonly (readonly [html: string, found: RegExp, rightToLeft?: tr
   ['<div style="width: 200vw">wide</div>', /wider than its window/],
   ['<p style="margin: 0">one line</p><p style="margin: -1.5rem 0 0">another line</p>', /overlaps/],
   ['<p style="width: 3rem; overflow-wrap: anywhere">extraordinary</p>', /torn apart/],
+  ['<p style="width: 6rem"><time>Dec 28, 2026, 5:30 PM</time></p>', /torn apart/],
   ['<button style="width: 3rem; padding: .5rem 1rem; white-space: nowrap">Sending it</button>', /squeezed/],
   ['<button style="width: 3rem; height: 3rem"></button>', /has no name/],
   ['<button style="width: 9px; height: 9px; padding: 0" aria-label="x"></button>', /too small/],
@@ -42,4 +43,15 @@ test('each fault that is planted in a sound page is found, and the page without 
   });
   await page.until('both are kept', async () => page.problems.length === 2);
   assert.match(page.problems.join(), /said by the page.*thrown by the page/s);
+});
+
+test('what cannot be used is not taken for used: something in front of a frame, a field that takes nothing', { timeout: 60_000 }, async () => {
+  const { page, chat } = await world().customer('demo-shop');
+  const field = { role: 'textbox', name: 'Your message' };
+  await chat.fill(field, 'one');
+  await chat.fill(field, 'another');
+  await chat.evaluate(() => document.querySelector('textarea')?.setAttribute('readonly', ''));
+  await assert.rejects(chat.fill(field, 'more'), /did not take "more"[^]*the keyboard is here, at <textarea[^]*in the fields: "another"[^]*in the page around it: .*at <iframe/);
+  await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<div style="position: fixed; inset: 0; z-index: 2147483647"></div>'));
+  await assert.rejects(chat.fill(field, 'more'), /the mouse does not reach/);
 });

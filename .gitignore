@@ -11,5 +11,7 @@ coverage/
 logs/
 models/
 deploy/compose/secrets/
+deploy/compose/backups/
+*.backup
 deploy/compose/config/*.json
 !deploy/compose/config/*.example.json

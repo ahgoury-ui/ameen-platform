@@ -42,6 +42,7 @@ mv -T /opt/ameen/current.new /opt/ameen/current
 
 install -d -m 0755 /etc/ameen /var/lib/ameen-models
 install -d -m 0700 /etc/ameen/secrets
+install -d -m 0700 -o ameen -g ameen /var/backups/ameen
 umask 077
 random() { "$node" -e "process.stdout.write(require('node:crypto').randomBytes(32).toString('base64url'))"; }
 keep() {
@@ -51,17 +52,23 @@ keep() {
   mv "/etc/ameen/secrets/$1.new" "/etc/ameen/secrets/$1"
 }
 [ -e /etc/ameen/secrets/api-key-pepper ] || random | keep api-key-pepper
+[ -e /etc/ameen/secrets/backup-key ] || random | keep backup-key
 [ -e /etc/ameen/secrets/signing-key ] || (cd "$to" && "$node" tools/make-signing-key.mjs) | keep signing-key
-# The service names all of them, so each must be there. These say that nobody has filled them in.
-for name in model-key service-url owner-url; do echo none | keep "$name"; done
+# The services name all of them, so each must be there. These say that nobody has filled them in.
+for name in model-key service-url owner-url backup-url; do echo none | keep "$name"; done
 umask 022
 [ -e /etc/ameen/ameen.env ] || install -m 0644 "$here/ameen.env.example" /etc/ameen/ameen.env
 [ -e /etc/ameen/caddy.env ] || printf 'AMEEN_HOSTS=chat.shop.example, platform.example\nAMEEN_UPSTREAM=127.0.0.1:8080\n' > /etc/ameen/caddy.env
 for name in settings model-routes; do
   [ -e "/etc/ameen/$name.json" ] || install -m 0644 "$here/../compose/config/$name.example.json" "/etc/ameen/$name.json"
 done
-install -m 0644 "$here/ameen.service" "$here/ameen-reader.service" "$here/ameen-migrate.service" /etc/systemd/system/
+install -m 0644 "$here/ameen.service" "$here/ameen-reader.service" "$here/ameen-migrate.service" "$here/ameen-backup.service" "$here/ameen-backup.timer" "$here/ameen-restore@.service" /etc/systemd/system/
 systemctl daemon-reload
 # Public, and read by the user of the server, whatever umask it was copied with.
 if [ -e /etc/ameen/pack-keys.json ]; then chmod 0644 /etc/ameen/pack-keys.json; else echo 'install: put the public keys of the release into /etc/ameen/pack-keys.json (install -m 0644)'; fi
+# Without this a machine runs for months without a copy, and nobody is told.
+if grep -q '^STORE=postgres' /etc/ameen/ameen.env && [ "$(cat /etc/ameen/secrets/backup-url)" = none ]; then
+  echo 'install: NO BACKUPS CAN BE MADE: write the address of the role ameen_backup into /etc/ameen/secrets/backup-url' >&2
+fi
+systemctl is-enabled --quiet ameen-backup.timer || echo 'install: NOBODY MAKES BACKUPS YET: systemctl start ameen-backup && systemctl enable --now ameen-backup.timer' >&2
 echo "install: $to is in place; nothing was started. With PostgreSQL: systemctl start ameen-migrate. Then, the first time, after a look through /etc/ameen: systemctl enable --now ameen-reader ameen; after that: systemctl restart ameen-reader ameen"

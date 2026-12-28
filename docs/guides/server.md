@@ -113,6 +113,17 @@ When the service is busy the widget tries three times by itself. Then it says so
 
 The widget is built by `npm run typecheck` into `apps/widget/dist` (`WIDGET_DIR`).
 
+## Tests in a browser
+
+```
+npm run test:browser                    # builds, then the widget and the consoles in Chrome, Edge or Chromium
+node tools/run-browser-tests.mjs widget # only the files with this in their name; what is built is used
+```
+
+It needs an installed browser and no other setting; `BROWSER_PATH` names one at another place. The browser gets an empty profile of its own, and yours is not touched. Without a browser the run says `SKIP`, has exit code 3 and has tested nothing; `REQUIRE_BROWSER=1` makes that a failure. `BROWSER_PICTURES=<directory>` keeps a picture of every page that was looked at. `npm run verify` runs the same tests as its stage `browser`. What they look for, and what they do not see, is in decision [0102](../decisions/0102-browser-tests.md).
+
+The demo's page of each tenant is there from right to left as well, with `?lang=ar`.
+
 ## Stopping and restarting
 
 Send `SIGTERM`. The node says it is not ready, finishes the turns it runs for up to `SHUTDOWN_GRACE_MS`, and exits with 0. Restart one node at a time and wait for `/readyz`. Give the process longer than the grace time plus some seconds before it is killed. Keep the clocks of the nodes together.

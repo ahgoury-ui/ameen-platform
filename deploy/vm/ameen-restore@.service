@@ -1,0 +1,51 @@
+# Loads a backup of /var/backups/ameen into a place where there is no database, and verifies it. decision 0101.
+#   systemctl start ameen-restore@<name of the file>
+#   journalctl -u 'ameen-restore@*'
+[Unit]
+Description=Ameen Platform, restore of %i
+After=network-online.target postgresql.service
+
+[Service]
+Type=oneshot
+User=ameen
+Group=ameen
+WorkingDirectory=/opt/ameen/current
+EnvironmentFile=/etc/ameen/ameen.env
+LoadCredential=backup-key:/etc/ameen/secrets/backup-key
+LoadCredential=signing-key:/etc/ameen/secrets/signing-key
+LoadCredential=service-url:/etc/ameen/secrets/service-url
+LoadCredential=owner-url:/etc/ameen/secrets/owner-url
+Environment=APP_ENV=production BACKUP_KEY_REF=file:%d/backup-key SIGNING_KEY_REF=file:%d/signing-key STORE_URL_REF=file:%d/service-url OWNER_URL_REF=file:%d/owner-url
+# Damage that was looked at: systemctl edit ameen-restore@, Environment="RESTORE_OPTIONS=--accept-damage tenant/<id>"
+Environment=RESTORE_OPTIONS=
+# Refused while the server runs, and the server is not stopped: a restore tried on a machine in use must not take it out of service.
+ExecStartPre=+/bin/sh -c 'case "$$(systemctl is-active ameen.service)" in inactive|failed) ;; *) echo "restore: the server runs; stop it first: systemctl stop ameen" >&2; exit 1 ;; esac'
+ExecStart=/opt/ameen/node/bin/node tools/restore.mjs /var/backups/ameen/%i $RESTORE_OPTIONS
+TimeoutStartSec=infinity
+UMask=0077
+StateDirectory=ameen
+StateDirectoryMode=0700
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectProc=invisible
+ProtectClock=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+MemoryMax=1G
+LimitCORE=0

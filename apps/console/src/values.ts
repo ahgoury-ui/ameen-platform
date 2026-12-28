@@ -28,7 +28,7 @@ export function shown(value: Json | undefined, show: Show, locale: string, texts
     case 'state':
       return stateOf(texts, compact(value));
     case 'list':
-      return Array.isArray(value) ? (value.length === 0 ? undefined : value.map(compact).join(', ')) : compact(value);
+      return Array.isArray(value) ? (value.length === 0 ? undefined : value.map(compact).join(texts['u.comma'])) : compact(value);
     case 'title': {
       if (!isRow(value)) return compact(value);
       return compact(value[locale.split('-')[0] as string] ?? value['en'] ?? Object.values(value)[0] ?? '');
@@ -38,6 +38,14 @@ export function shown(value: Json | undefined, show: Show, locale: string, texts
     default:
       return compact(value) === '' ? undefined : compact(value);
   }
+}
+
+/** Whether what `shown` gives for a value is a code or is written as JSON, and no text for a reader. */
+export function isCode(value: Json | undefined, show: Show): boolean {
+  if (show === 'code') return true;
+  if (typeof value !== 'object' || value === null) return false;
+  if (show === 'list' && Array.isArray(value)) return value.some((item) => typeof item === 'object');
+  return show !== 'flag' && !(show === 'title' && isRow(value));
 }
 
 export interface Difference {

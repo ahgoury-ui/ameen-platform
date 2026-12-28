@@ -146,7 +146,7 @@ export function Figures({ name, first, typed, mistake, onType }: { readonly name
         const [picture, size] = [found.get(page), scanned.sizes.find((one) => one.page === page)];
         return (
           <fieldset key={id}>
-            <legend>{texts['l.figure']} {new Intl.NumberFormat(locale).format(index + 1)}: <bdi dir="ltr"><strong>{text}</strong></bdi> <span className="small">({texts['l.page']} {new Intl.NumberFormat(locale).format(page)}, {texts['l.certainty']}: {new Intl.NumberFormat(locale, { style: 'percent' }).format(certainty / 100)})</span></legend>
+            <legend>{texts['l.figure']} {new Intl.NumberFormat(locale).format(index + 1)}: <bdi dir="ltr"><strong>{text}</strong></bdi> <span className="small">({texts['l.page']} {new Intl.NumberFormat(locale).format(page)}{texts['u.comma']}{texts['l.certainty']}: {new Intl.NumberFormat(locale, { style: 'percent' }).format(certainty / 100)})</span></legend>
             {picture && size ? <CloseUp picture={picture} figure={figure} width={size.width} /> : <p>{texts[picture === null ? 'u.pictureGone' : 'u.loading']}</p>}
             {confirmed && <p className="small">{texts['u.figureCompared']}</p>}
             {CHOICES.filter(([is]) => is === 'wrong' || !confirmed).map(([is, label]) => (

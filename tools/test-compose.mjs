@@ -31,6 +31,17 @@ function compose(...args) {
   assert.equal(done.status, 0, `compose ${args.join(' ').slice(0, 60)}: ${done.stdout}${done.stderr}`);
   return `${done.stdout}`;
 }
+/** What a command says that must fail. @param {string[]} args */
+function refusedBy(...args) {
+  try {
+    compose(...args);
+  } catch (error) {
+    return String(error);
+  }
+  throw new Error(`it was not refused: ${args.join(' ')}`);
+}
+/** How many records the ledger of the platform has, asked of the database itself. */
+const records = () => Number(run(engine, ['exec', '--user', 'postgres', container('postgres'), 'psql', '--dbname=ameen', '--tuples-only', '--command', "SELECT count(*) FROM ameen.events WHERE stream = 'trust.ledger'"]).stdout.trim());
 /** @param {string} service */
 const container = (service) => compose('ps', '--all', '--quiet', service).trim().split('\n').at(-1) ?? '';
 /** @param {string} service @param {string} program */
@@ -69,6 +80,7 @@ const secrets = () => readdirSync(join(home, 'secrets')).sort().map((name) => [n
 /** @type {[name: string, run: () => Promise<void> | void][]} */
 const CHECKS = [
   ['the secrets are made once, are different, and are reached by nobody else', () => {
+    writeFileSync(join(home, '.env'), `AMEEN_IMAGE=${values.image}\nAMEEN_HOSTS=localhost\nMODEL_PROVIDER=own\nMODEL_FIRST_START=empty\nHTTP_PORT=${http}\nHTTPS_PORT=${https}\n`);
     prepare();
     writeFileSync(join(home, 'secrets/model-key'), 'none', { mode: 0o444 });
     // As somebody has them whose umask is 077: the next run makes them readable for the users in the containers.
@@ -76,12 +88,12 @@ const CHECKS = [
     chmodSync(join(base, 'caddy/Caddyfile'), 0o600);
     chmodSync(join(home, 'config'), 0o700);
     const made = secrets();
-    assert.equal(made.length, 8);
-    assert.equal(new Set(made.map(([, value]) => value)).size, 8);
+    assert.equal(made.length, 11);
+    assert.equal(new Set(made.map(([, value]) => value)).size, 11);
     prepare();
     assert.deepEqual(secrets(), made);
-    if (process.platform !== 'win32') assert.equal(statSync(join(home, 'secrets')).mode & 0o777, 0o700);
-    writeFileSync(join(home, '.env'), `AMEEN_IMAGE=${values.image}\nAMEEN_HOSTS=localhost\nMODEL_PROVIDER=own\nMODEL_FIRST_START=empty\nHTTP_PORT=${http}\nHTTPS_PORT=${https}\n`);
+    assert.equal(readFileSync(join(home, '.env'), 'utf8').match(/^BACKUP_USER=\d+:0$/gm)?.length, 1);
+    if (process.platform !== 'win32') for (const own of ['secrets', 'backups']) assert.equal(statSync(join(home, own)).mode & 0o777, 0o700, own);
   }],
   ['it comes up: the schema is made by its owner, and the server is served behind Caddy', async () => {
     compose('up', '--detach');
@@ -115,12 +127,53 @@ const CHECKS = [
     assert.equal(inspect('reader', '{{.HostConfig.Memory}} {{.Config.User}}'), `${2560 * 1024 * 1024} 65533:0`);
     assert.match(inside('server', askReader('# Fees\n\nA copy costs five.')), /A copy costs five/);
   }],
-  ['the server can be started again, and the schema then has nothing to do', async () => {
+  ['the server and the database can be started again, and the schema then has nothing to do', async () => {
+    const before = records();
     compose('stop', 'server');
     assert.equal(inspect('server', '{{.State.ExitCode}}'), '0');
+    compose('stop', 'postgres');
+    assert.equal(inspect('postgres', '{{.State.ExitCode}}'), '0', 'the database ended in order');
     compose('up', '--detach');
     await untilAnswered('/openapi.json', 200);
     assert.match(compose('logs', 'migrate'), /nothing to do/);
+    assert.ok(records() >= before, 'what was there is there');
+  }],
+  ['a backup is made while the server serves, and the machine comes back from it after its database is gone', async () => {
+    // As on a machine from before there were backups: without the role. The guide says what to do, and that is what is run.
+    run(engine, ['exec', '--user', 'postgres', container('postgres'), 'psql', '--dbname=ameen', '--command', 'REVOKE ALL ON DATABASE ameen FROM ameen_backup', '--command', 'DROP ROLE ameen_backup']);
+    refusedBy('run', '--rm', 'backup');
+    const added = /postgres psql (--set=.*) <<'SQL'\n([^]*?)\nSQL\n/.exec(readFileSync(join(repoRoot, 'docs/guides/deploy.md'), 'utf8'));
+    const role = run(engine, ['exec', '--interactive', '--user', 'postgres', container('postgres'), 'psql', ...String(added?.[1]).split(' ')], /** @type {any} */ ({ input: `${added?.[2]}\n` }));
+    assert.equal(role.status, 0, role.stderr);
+    const said = compose('run', '--rm', 'backup');
+    const name = /\/backups\/(\S+\.backup) holds everything/.exec(said)?.[1] ?? '';
+    assert.deepEqual(readdirSync(join(home, 'backups')), [name], said);
+    if (process.platform !== 'win32') assert.equal(statSync(join(home, 'backups', name)).mode & 0o777, 0o600);
+    const before = records();
+    // While there is a database, nothing is loaded over it.
+    assert.match(refusedBy('run', '--rm', 'restore', `/backups/${name}`), /empty place only/);
+    compose('down', '--timeout', '60');
+    // The old data stay until the new ones are there, as in the guide.
+    const postgres = compose('config', '--images', 'postgres').trim().split('\n').at(-1) ?? '';
+    const copy = (/** @type {string} */ from, /** @type {string} */ to, /** @type {string} */ then) => assert.equal(run(engine, ['run', '--rm', '--volume', `${project}_${from}:/from:ro`, '--volume', `${project}_${to}:/to`, '--entrypoint', 'sh', postgres, '-c', `cp -a /from/. /to/ && ${then}`]).status, 0);
+    const whole = () => run(engine, ['run', '--rm', '--volume', `${project}_postgres_before:/from:ro`, '--entrypoint', 'ls', postgres, '/from/copy-is-whole']).status;
+    assert.notEqual(whole(), 0, 'nothing was copied yet');
+    copy('postgres', 'postgres_before', 'sync && touch /to/copy-is-whole');
+    assert.equal(whole(), 0);
+    assert.equal(run(engine, ['volume', 'rm', `${project}_postgres`]).status, 0);
+    compose('up', '--detach', 'postgres');
+    assert.match(compose('run', '--rm', 'restore', `/backups/${name}`), /everything up to .* is back/);
+    // The restore itself is on record, after everything that was there.
+    assert.equal(records(), before + 1);
+    compose('up', '--detach');
+    await untilAnswered('/openapi.json', 200);
+    // And the way back to the old ones, which know of no restore.
+    compose('down', '--timeout', '60');
+    assert.equal(run(engine, ['volume', 'rm', `${project}_postgres`]).status, 0);
+    copy('postgres_before', 'postgres', 'rm /to/copy-is-whole');
+    compose('up', '--detach');
+    await untilAnswered('/openapi.json', 200);
+    assert.ok(records() >= before);
   }],
 ];
 
@@ -139,6 +192,7 @@ try {
 } finally {
   try {
     compose('down', '--volumes', '--timeout', '30');
+    for (const name of ['postgres', 'postgres_before']) run(engine, ['volume', 'rm', '--force', `${project}_${name}`]);
   } catch (error) {
     failed = 1;
     console.error(`FAIL  it is taken down again: ${String(error)}`);

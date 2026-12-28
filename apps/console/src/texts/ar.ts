@@ -8,7 +8,7 @@ import { arSummary } from './ar-summary.js';
 
 export const ar: Texts = {
   ...arActions, ...arConnect, ...arKnowledge, ...arModels, ...arSummary,
-  'u.console': 'لوحة الإدارة', 'u.skip': 'انتقل إلى المحتوى', 'u.menu': 'الأقسام', 'u.signedInAs': 'تم الدخول باسم', 'u.signOut': 'تسجيل الخروج', 'u.language': 'اللغة',
+  'u.comma': '، ', 'u.console': 'لوحة الإدارة', 'u.skip': 'انتقل إلى المحتوى', 'u.menu': 'الأقسام', 'u.signedInAs': 'تم الدخول باسم', 'u.signOut': 'تسجيل الخروج', 'u.language': 'اللغة',
   'u.signIn': 'تسجيل الدخول', 'u.signInWith': 'الدخول عبر', 'u.signInIntro': 'تنتقل إلى صفحة الدخول الخاصة بمؤسستك ثم تعود إلى هنا.', 'u.signInFailed': 'لم يكتمل تسجيل الدخول. حاول مرة أخرى، وإن تكرر ذلك فاسأل المسؤول عن الدخول.', 'u.noSignIn': 'لم يُعدّ دخول للموظفين على هذا العنوان.', 'u.ended': 'انتهت جلستك. سجّل الدخول مرة أخرى للمتابعة.',
   'u.ofPlatform': 'مشغّل المنصة', 'u.readOnly': 'للاطلاع فقط', 'u.readOnlyNote': 'يمكنك الاطلاع على كل ما يظهر هنا ولا يمكنك تغيير شيء. وكل ما يدل على عميل محجوب.', 'u.nothingForYou': 'لا يوجد هنا ما يخص دورك. اسأل من يمنح الأدوار في مؤسستك.',
   'u.loading': 'جارٍ التحميل', 'u.empty': 'لا يوجد شيء هنا.', 'u.nextPage': 'الصفحة التالية', 'u.firstPage': 'العودة إلى الصفحة الأولى', 'u.search': 'عرض', 'u.all': 'الكل', 'u.cancel': 'إلغاء', 'u.close': 'إغلاق', 'u.send': 'إرسال', 'u.optional': 'اختياري', 'u.choose': 'اختر واحدًا', 'u.none': 'لا شيء', 'u.actionsFor': 'إجراءات', 'u.oneLine': 'واحد في كل سطر.', 'u.emptyPage': 'لا شيء مطابق في هذه الصفحة. وهناك المزيد في الصفحة التالية.', 'u.earlier': 'ما قبلها', 'u.later': 'ما بعدها', 'u.shown': 'المعروض', 'u.sending': 'جارٍ الإرسال', 'u.about': 'موضوع القرار', 'u.lookFirst': 'اعرض موضوع القرار', 'u.lookNow': 'اقرأ موضوع القرار ثم أرسل.',

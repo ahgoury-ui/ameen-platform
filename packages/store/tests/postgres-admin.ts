@@ -33,6 +33,7 @@ const ROLES = [
   'CREATE ROLE ameen_app NOLOGIN',
   `CREATE ROLE ameen_test_owner LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD '${PASSWORD}'`,
   `CREATE ROLE ameen_test_service LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD '${PASSWORD}' IN ROLE ameen_app`,
+  `CREATE ROLE ameen_test_backup LOGIN NOSUPERUSER BYPASSRLS PASSWORD '${PASSWORD}' IN ROLE pg_read_all_data`,
 ];
 export const TABLES = ['kv', 'documents', 'event_streams', 'events', 'jobs', 'vector_collections', 'vectors', 'blobs'];
 const PLATFORM_TABLES = ['tenants', 'directory', 'erasures'];
@@ -46,6 +47,13 @@ function urlFor(database: string, user?: string): string {
   }
   return url.href;
 }
+
+/** The address of the role for backups, which sees every row and writes none. */
+export const backupUrl = (database: TestDatabase): string => {
+  const url = new URL(database.admin);
+  [url.username, url.password] = ['ameen_test_backup', PASSWORD];
+  return url.href;
+};
 
 /** A connection of the test's own. The caller ends it. */
 export async function connect(url: string): Promise<pg.Client> {

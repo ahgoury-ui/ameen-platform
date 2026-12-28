@@ -39,5 +39,7 @@ dd { overflow-wrap: anywhere; min-width: 0; font-variant-numeric: tabular-nums; 
 a { color: var(--main); }
 .working { min-height: 1.5rem; margin: 0; padding: 0 1rem; font-size: .875rem; color: var(--muted); }
 .write { display: flex; gap: .5rem; align-items: flex-end; padding: .5rem 1rem 1rem; }
+/* The field gives way, not the word on the button beside it. */
+.write button, .answer button { flex: none; }
 textarea, input { width: 100%; min-height: 2.75rem; padding: .5rem .75rem; resize: none; border: 1px solid var(--muted); border-radius: .5rem; background: var(--paper); }
 `;

@@ -29,7 +29,7 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 | WP12b | Documents in the major formats (owner request, below) | Opus | Fable (what is read: Sonnet) | done: part 1 PDF and Office files, part 2 pictures and scanned pages | 2026-12-27 |
 | WP13 | Evaluations and model upgrade pipeline | Opus | Fable (sets and red team: Sonnet) | done: part A (the gate), part B (reports for auditors, planned actions), part C (a real model). Arabic urgent rules moved to WP13d | 2026-12-28 |
 | WP13d | Arabic: urgent messages found by rules, without a model | Opus | Sonnet | not started; branch `wp-13d-arabic-urgent` holds the first attempt; waits for an agreed list of sentences and an Arabic speaker (owner action 6). **No customer use in Arabic before it is done** | |
-| WP14 | Deploy anywhere | Opus | Fable (recipes and guide: Sonnet) | part A (image, closed reader, one machine, release key) done; backup and restore, browser tests, part B (cluster, release workflow) and part C (clouds) not started | |
+| WP14 | Deploy anywhere | Opus | Fable (recipes and guide: Sonnet) | part A (image, closed reader, one machine, release key) and part A2 (backup and restore, browser tests) done; part B (cluster, release workflow) and part C (clouds) not started | |
 | WP15 | Observability, operations and audit evidence | Opus | Fable | not started | |
 | WP16 | Security hardening | Fable | Opus | not started | |
 
@@ -74,10 +74,23 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 6. **Have the demo texts reviewed before showing them to a customer:** the Arabic texts of the three packs and of the console by a native speaker, and the bank pack's Sharia guidance by a scholar. They are invented demo content with disclaimers; nobody qualified has read them.
 7. **A working key for Anthropic's models** (WP13 part C): the OpenRouter key of the old project has expired; either a new one there, or the Anthropic credit of the owner's plan as `AMEEN_ANTHROPIC_KEY`. Only gpt-5.4-mini has been examined so far; Haiku and Sonnet have not, and **the model that is to serve customers must be examined first.** On the reviewer's own paraphrases the rules placed bank 15 of 40, and Arabic 1 of 10. This needs a provider account and key (see action 4), then the sets and paraphrases run with it (WP13 builds the pipeline).
 8. **Before the first release:** make the release key on your own machine (`docs/guides/deploy.md`), keep the private file in a secret store, and choose the registry for the image.
+9. **Before a customer's data is on a machine:** keep `backup-key`, `signing-key` and the settings somewhere else than the machine and its backups, carry each backup to another place, be told when the newest one is too old, and practise a restore (`docs/guides/deploy.md`).
 
 Done: container runtime installed (Podman, 2026-12-24); GitHub repository created and `main` pushed, verify workflow green (2026-12-23).
 
 ## Log
+
+### WP14, part A2 — backup and restore, browser tests — done 2026-12-28
+
+- **Built (0101, 0102):** one encrypted file with the whole store, made while the server serves, for SQLite and PostgreSQL; a restore that checks every ledger and file before a server can start on it; a drill for both databases; recipes for Compose and systemd. The widget and the consoles are tried in a real browser, English and Arabic, without a new dependency, as a stage of verify and a job of its own in GitHub. Guides: `docs/guides/deploy.md`, `docs/guides/server.md`.
+- **Accept:** the restore drill of WP14 (data, a document, a receipt and the ledgers are back, tenants stay apart; damaged, incomplete or foreign copies are refused).
+- **Faults of the screens the browser showed, fixed:** pages wider than their window, dates torn in two, a chat that gave the keyboard away, Arabic with English buttons, reasons and commas.
+- **Checks on the final code 1bd389c:** verify exit 0, 3355 passed, 0 failed, 14 skipped, browser 32 of 32; GitHub's three jobs green, with PostgreSQL, the image, Compose and systemd. Here on 2ed5518: PostgreSQL 266 of 266, Compose 7 and systemd 9 checks with Podman.
+- **Review, two rounds and two short confirmations:** Fable (backup: fit to merge; memory of large documents and leftovers of killed backups fixed). Sonnet (long Arabic lists shown as code; systemd backups that could not work as the guide had it; a second try of a restore that would have overwritten the kept database; a way back that trusted a copy cut off half-way; all fixed and confirmed).
+- **Two failures seen only in GitHub:** a phone test lost its typed text once; not reproduced in 110 tries, cause unproven, the tests now check that a click and a text arrive and say what they found. A customer of a killed node was refused as not signed in: most likely another test's server had been given the dead node's port, reproduced word for word that way; nodes now have ports no other test is given.
+- **Not tried:** Firefox, Safari, phones, a screen reader; a real machine with systemd; a systemd restore with PostgreSQL; the real picture reader in the browser.
+- **Known limits:** with a backup each night up to about a day is lost with the machine; erasures and withdrawals after the copy must be made again; a ledger shortened together with its witness before the backup is shown only by an export or checkpoint kept elsewhere; no setting for earlier signing keys; field names from connected systems and some HTTP errors stay English in the Arabic chat.
+- **Handed to WP16:** an unexpected error inside the sign-in check is answered as "not signed in" (`packages/identity/src/authenticate.ts`, `resolve.ts`): it fails closed, but a customer is told to sign in again where a second try would do, and it counts against the limit on failed sign-ins.
 
 ### WP14, part A — one image, one machine — done 2026-12-28
 

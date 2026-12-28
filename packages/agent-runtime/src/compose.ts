@@ -9,7 +9,7 @@ import { guardOutput } from './guards.js';
 import { say } from './messages.js';
 import { callModel, modelAllowed, toolOf } from './model.js';
 import { UNSEEN } from './intake.js';
-import { localized } from './text.js';
+import { listed, localized } from './text.js';
 import type { Part, TurnContext } from './types.js';
 import { STRICTER, WORDING_TASK } from './instructions.js';
 
@@ -30,7 +30,7 @@ export function objectionTo(ctx: TurnContext, text: string): string | undefined 
 export function draftOf(ctx: TurnContext, parts: readonly Part[]): string {
   const texts = parts.filter(({ outcome }) => outcome !== 'queued').map(({ text }) => text).filter((text) => text !== '');
   const queued = parts.filter(({ outcome }) => outcome === 'queued').map(({ route }) => localized(route.action?.title, ctx.locale)).filter((title) => title !== '');
-  if (queued.length > 0) texts.push(say('then', ctx.locale, { list: queued.join(', ') }));
+  if (queued.length > 0) texts.push(say('then', ctx.locale, { list: listed(queued, ctx.locale) }));
   // Characters without a shape are taken out before the check: what is checked is what is sent.
   return texts.join('\n\n').replace(UNSEEN, '');
 }

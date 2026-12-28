@@ -39,6 +39,7 @@ type TokenSource = () => string | Promise<string>;
     readonly #button: HTMLButtonElement;
     #frame: HTMLIFrameElement | undefined;
     #ready = false;
+    #shown = false;
     #token: TokenSource | undefined;
 
     constructor(tag: HTMLScriptElement) {
@@ -65,12 +66,20 @@ type TokenSource = () => string | Promise<string>;
 
     show(shown: boolean): void {
       if (!shown && !this.#frame) return;
+      this.#shown = shown;
       this.#frame ??= this.#make();
       this.#frame.style.setProperty('display', shown ? 'block' : 'none');
       this.#button.style.setProperty('display', shown ? 'none' : 'block');
       this.#button.setAttribute('aria-expanded', String(shown));
-      if (shown) this.#tell({ type: 'ameen:shown' });
+      if (shown) this.#enter();
       else this.#button.focus();
+    }
+
+    /** Hands the keyboard to the frame. A browser lets a frame take it only within a page that gave it. */
+    #enter(): void {
+      if (!this.#ready) return;
+      this.#frame?.focus();
+      this.#tell({ type: 'ameen:shown' });
     }
 
     #make(): HTMLIFrameElement {
@@ -98,6 +107,8 @@ type TokenSource = () => string | Promise<string>;
       if (type === 'ameen:ready') {
         this.#ready = true;
         this.#start();
+        // It was opened before it could hear that: whoever pressed the button writes at once.
+        if (this.#shown) this.#enter();
       } else if (type === 'ameen:close') this.show(false);
       else if (type === 'ameen:token') void this.#giveToken();
     }

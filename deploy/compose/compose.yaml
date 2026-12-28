@@ -21,7 +21,7 @@ services:
     environment:
       POSTGRES_PASSWORD_FILE: /run/secrets/postgres-password
       POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256 --auth-local=peer --data-checksums
-    secrets: [postgres-password, owner-password, service-password]
+    secrets: [postgres-password, owner-password, service-password, backup-password]
     volumes:
       - postgres:/var/lib/postgresql/data
       - ./postgres/10-roles.sh:/docker-entrypoint-initdb.d/10-roles.sh:ro
@@ -45,6 +45,54 @@ services:
       # Only so that the settings can be read; nothing is signed here.
       SIGNING_KEY_REF: env:NOT_USED
     secrets: [owner-url]
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  # Only when it is called: docker compose run --rm backup. Its role sees every row and may write none (decision 0101).
+  backup:
+    <<: *walls
+    image: ${AMEEN_IMAGE:?}
+    profiles: [backup]
+    entrypoint: [/nodejs/bin/node, tools/backup.mjs, /backups]
+    command: [--keep, "${BACKUPS_KEPT:-14}"]
+    restart: "no"
+    networks: [data]
+    # Whoever owns ./backups; prepare.sh finds it out.
+    user: "${BACKUP_USER:-65532:0}"
+    mem_limit: 1g
+    ulimits: { core: 0 }
+    environment:
+      STORE: postgres
+      STORE_URL_REF: file:/run/secrets/backup-url
+      BACKUP_KEY_REF: file:/run/secrets/backup-key
+      # Only so that the settings can be read; nothing is signed here.
+      SIGNING_KEY_REF: env:NOT_USED
+    secrets: [backup-url, backup-key]
+    volumes:
+      - ./backups:/backups
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  # Only when it is called, on a database with nothing in it: docker compose run --rm restore /backups/<file>
+  restore:
+    <<: *walls
+    image: ${AMEEN_IMAGE:?}
+    profiles: [restore]
+    entrypoint: [/nodejs/bin/node, tools/restore.mjs]
+    restart: "no"
+    networks: [data]
+    user: "${BACKUP_USER:-65532:0}"
+    mem_limit: 1g
+    ulimits: { core: 0 }
+    environment:
+      STORE: postgres
+      STORE_URL_REF: file:/run/secrets/service-url
+      OWNER_URL_REF: file:/run/secrets/owner-url
+      BACKUP_KEY_REF: file:/run/secrets/backup-key
+      SIGNING_KEY_REF: file:/run/secrets/signing-key
+    secrets: [service-url, owner-url, backup-key, signing-key]
+    volumes:
+      - ./backups:/backups:ro
     depends_on:
       postgres: { condition: service_healthy }
 
@@ -149,8 +197,11 @@ secrets:
   postgres-password: { file: ./secrets/postgres-password }
   owner-password: { file: ./secrets/owner-password }
   service-password: { file: ./secrets/service-password }
+  backup-password: { file: ./secrets/backup-password }
   owner-url: { file: ./secrets/owner-url }
   service-url: { file: ./secrets/service-url }
+  backup-url: { file: ./secrets/backup-url }
+  backup-key: { file: ./secrets/backup-key }
   signing-key: { file: ./secrets/signing-key }
   api-key-pepper: { file: ./secrets/api-key-pepper }
   model-key: { file: ./secrets/model-key }

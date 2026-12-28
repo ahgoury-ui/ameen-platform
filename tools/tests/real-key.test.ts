@@ -1,7 +1,7 @@
 /** The key of a hosted model: named and never given, read for the process only, and in nothing the command leaves behind, whatever the provider sends back. The command itself is run here, against a server on this machine. */
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -14,7 +14,9 @@ import { cleaner, readKey, readOptions } from '../lib/real-options.mjs';
 import { answerOf } from './real-upstream.js';
 
 const KEY = 'sk-invented-"7f3a9c"/not+a=key';
-const folder = (): string => mkdtempSync(join(tmpdir(), 'ameen-key-'));
+const base = mkdtempSync(join(tmpdir(), 'ameen-key-'));
+after(() => rmSync(base, { recursive: true, force: true, maxRetries: 5 }));
+const folder = (): string => mkdtempSync(join(base, 'one-'));
 
 /** Repeats the key in all it says. */
 let status = 200;

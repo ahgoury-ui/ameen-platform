@@ -14,6 +14,8 @@ export interface CardTools {
   readonly texts: Texts;
   /** A button was pressed. Resolves to whether the answer to it arrived. */
   press(action: Action): Promise<boolean>;
+  /** Takes the keyboard out of a card that was answered. */
+  leave?(): void;
   /** The customer answered in the card itself. */
   say(text: string): Promise<boolean>;
 }
@@ -166,6 +168,7 @@ function answerField(tools: CardTools, payload: Payload): HTMLElement {
     event.preventDefault();
     const text = field.value.trim();
     if (text === '' || send.disabled) return;
+    tools.leave?.();
     send.disabled = true;
     void tools.say(text).then((answered) => (send.disabled = answered));
   });
@@ -183,6 +186,8 @@ export function buttonsOf(tools: CardTools, actions: readonly Action[]): HTMLEle
     }
     const button = element(document, 'button', { className: action.kind === 'confirm' ? 'primary' : 'plain', text: action.label, attributes: { type: 'button', dir: 'auto' }, onClick: () => {
       if (button.disabled) return;
+      // The keyboard is not left on what can no longer be used: a browser would put it at the top of the page.
+      tools.leave?.();
       for (const one of buttons) one.disabled = true;
       void tools.press(action).then((answered) => {
         for (const one of buttons) one.disabled = answered;

@@ -6,12 +6,15 @@
 import type { ActionDef, JsonValue, Locale, SlotDef, UiAction, UiPayload } from '@ameen/kernel';
 import { say } from './messages.js';
 import type { ToolView } from './pack-view.js';
-import { humanise, isLocalizedText, isRecord, localized } from './text.js';
+import { humanise, isLocalizedText, isRecord, listed, localized } from './text.js';
 
 const MAX_ITEMS = 5;
 const MAX_FIELDS = 8;
 const MAX_DEPTH = 3;
 const MAX_CHARS = 1500;
+/** Not among the engine's sentences: a yes of its own would let the same word of a model pass as one of them. */
+const YES = { en: 'yes', ar: 'نعم' };
+const NO = { en: 'no', ar: 'لا' };
 
 const label = (key: string): string => {
   const words = humanise(key);
@@ -21,7 +24,7 @@ const label = (key: string): string => {
 function plain(value: JsonValue, locale: Locale): string | undefined {
   if (typeof value === 'string') return value === '' ? undefined : value;
   if (typeof value === 'number') return String(value);
-  if (typeof value === 'boolean') return value ? 'yes' : 'no';
+  if (typeof value === 'boolean') return localized(value ? YES : NO, locale);
   if (isLocalizedText(value)) return localized(value, locale);
   return undefined;
 }
@@ -35,7 +38,7 @@ function inline(value: JsonValue, locale: Locale): string {
     const text = plain(item, locale);
     return text === undefined ? [] : [`${humanise(key)} ${text}`];
   });
-  return fields.slice(0, MAX_FIELDS).join(', ');
+  return listed(fields.slice(0, MAX_FIELDS), locale);
 }
 
 function lines(value: JsonValue, locale: Locale, depth: number, into: string[]): void {

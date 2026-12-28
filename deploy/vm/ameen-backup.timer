@@ -1,0 +1,13 @@
+# A backup each night. What was written since the last one is lost with the machine: more often, if a day is too much
+# (systemctl edit ameen-backup.timer, first an empty OnCalendar=, then for example OnCalendar=hourly).
+[Unit]
+Description=Ameen Platform, backup each night
+
+[Timer]
+OnCalendar=*-*-* 02:30:00
+RandomizedDelaySec=15min
+# One that was missed because the machine was off is made up for.
+Persistent=yes
+
+[Install]
+WantedBy=timers.target

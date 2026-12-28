@@ -5,15 +5,18 @@ import { useAround } from '../context.js';
 import { Check, InLanguages, Pick, TextBox } from './fields.js';
 import type { OperationProps } from './Operations.js';
 
+/** A name of the system stays as it is written in a line that runs from right to left. */
+const asCode = (name: string): string => `\u2066${name}\u2069`;
+
 function InputRow({ field, input, locales, onChange }: { readonly field: FoundField; readonly input: InputChoice; readonly locales: readonly string[]; onChange(next: InputChoice): void }): ReactNode {
   const { texts } = useAround();
   const uses = [['customer', texts['c.fromSignIn']], ['ask', texts['c.askCustomer']], ['fixed', texts['c.fixed']], ['leave_out', texts['c.leaveOut']]] as const;
   return (
     <li>
-      <p><code dir="ltr">{field.pointer}</code> <span className="small">{field.type}{field.required && `, ${texts['c.required']}`}</span>{field.description !== '' && <span className="small"> – <bdi>{field.description}</bdi></span>}</p>
-      <Pick label={`${texts['c.whereFrom']}: ${field.name}`} value={input.use} options={uses} onPick={(use) => onChange({ ...input, use: use as InputChoice['use'] })} />
-      {input.use === 'ask' && <InLanguages label={`${texts['c.question']}: ${field.name}`} texts={input.prompts} locales={locales} onType={(prompts) => onChange({ ...input, prompts })} />}
-      {input.use === 'fixed' && <TextBox label={`${texts['c.fixedValue']}: ${field.name}`} plain value={String(input.value ?? '')} onType={(text) => onChange({ ...input, value: field.type === 'boolean' ? text === 'true' : ['integer', 'number'].includes(field.type) && text.trim() !== '' && Number.isFinite(Number(text)) ? Number(text) : text })} />}
+      <p><code dir="ltr">{field.pointer}</code> <span className="small">{field.type}{field.required && `${texts['u.comma']}${texts['c.required']}`}</span>{field.description !== '' && <span className="small"> – <bdi>{field.description}</bdi></span>}</p>
+      <Pick label={`${texts['c.whereFrom']}: ${asCode(field.name)}`} value={input.use} options={uses} onPick={(use) => onChange({ ...input, use: use as InputChoice['use'] })} />
+      {input.use === 'ask' && <InLanguages label={`${texts['c.question']}: ${asCode(field.name)}`} texts={input.prompts} locales={locales} onType={(prompts) => onChange({ ...input, prompts })} />}
+      {input.use === 'fixed' && <TextBox label={`${texts['c.fixedValue']}: ${asCode(field.name)}`} plain value={String(input.value ?? '')} onType={(text) => onChange({ ...input, value: field.type === 'boolean' ? text === 'true' : ['integer', 'number'].includes(field.type) && text.trim() !== '' && Number.isFinite(Number(text)) ? Number(text) : text })} />}
     </li>
   );
 }
@@ -38,9 +41,9 @@ function ResultRow({ pointer, field, result, onChange }: { readonly pointer: str
   return (
     <li>
       <p><code dir="ltr">{pointer}</code> {field ? <><span className="small">{field.type}</span>{field.description !== '' && <span className="small"> – <bdi>{field.description}</bdi></span>}</> : <span className="small">{texts['c.notDescribed']}</span>}</p>
-      <Pick label={`${texts['c.showIt']}: ${pointer}`} value={result.use} options={[['show', texts['c.show']], ['mask', texts['c.mask']], ['leave_out', texts['c.leaveOut']]]} onPick={(use) => onChange({ ...result, use: use as ResultChoice['use'] })} />
-      {result.use !== 'leave_out' && <TextBox label={`${texts['c.as']}: ${pointer}`} value={result.name} onType={(name) => onChange({ ...result, name })} />}
-      {result.use !== 'leave_out' && <Check label={`${texts['c.personal']}: ${pointer}`} value={result.personal} onSet={(personal) => onChange({ ...result, personal })} />}
+      <Pick label={`${texts['c.showIt']}: ${asCode(pointer)}`} value={result.use} options={[['show', texts['c.show']], ['mask', texts['c.mask']], ['leave_out', texts['c.leaveOut']]]} onPick={(use) => onChange({ ...result, use: use as ResultChoice['use'] })} />
+      {result.use !== 'leave_out' && <TextBox label={`${texts['c.as']}: ${asCode(pointer)}`} value={result.name} onType={(name) => onChange({ ...result, name })} />}
+      {result.use !== 'leave_out' && <Check label={`${texts['c.personal']}: ${asCode(pointer)}`} value={result.personal} onSet={(personal) => onChange({ ...result, personal })} />}
     </li>
   );
 }

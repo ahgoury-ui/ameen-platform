@@ -1,0 +1,50 @@
+# Writes an encrypted copy of everything into /var/backups/ameen while the server runs, and ends. decision 0101.
+#   systemctl enable --now ameen-backup.timer    each night
+#   systemctl start ameen-backup                 now
+[Unit]
+Description=Ameen Platform, backup
+After=network-online.target postgresql.service
+
+[Service]
+Type=oneshot
+TimeoutStartSec=infinity
+User=ameen
+Group=ameen
+WorkingDirectory=/opt/ameen/current
+# Which store it is. The names of secrets in that file are the server's; these are its own.
+EnvironmentFile=/etc/ameen/ameen.env
+LoadCredential=backup-key:/etc/ameen/secrets/backup-key
+LoadCredential=backup-url:/etc/ameen/secrets/backup-url
+# How many copies stay. Another number: systemctl edit ameen-backup
+Environment=BACKUPS_KEPT=14
+Environment=APP_ENV=production BACKUP_KEY_REF=file:%d/backup-key STORE_URL_REF=file:%d/backup-url SIGNING_KEY_REF=env:NOT_USED
+ExecStart=/opt/ameen/node/bin/node tools/backup.mjs /var/backups/ameen --keep ${BACKUPS_KEPT}
+UMask=0077
+# Beside a file of SQLite, whoever reads it notes how far it has read.
+StateDirectory=ameen
+StateDirectoryMode=0700
+ReadWritePaths=/var/backups/ameen
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectProc=invisible
+ProtectClock=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+MemoryMax=1G
+LimitCORE=0

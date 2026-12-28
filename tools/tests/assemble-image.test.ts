@@ -88,6 +88,7 @@ test('the programs that read documents and pictures have every file they need, a
 });
 
 test('it does not start in production on what is made for a demonstration, and the demonstration is not there', () => {
+  for (const name of ['backup', 'restore']) assert.match(run([`tools/${name}.mjs`], {}).stderr, /validation_failed: name one/);
   const refused = run(['tools/serve.mjs'], { APP_ENV: 'production' });
   assert.equal(refused.status, 1);
   assert.match(refused.stderr, /signingKeyRef|SIGNING_KEY_REF/);

@@ -16,3 +16,6 @@ export type { IdentityReads } from './identity-reads.js';
 export type { OperatorSettings, SecretStoreSetting } from './settings.js';
 export type { WebLimits, WebSettings, WebSettingsStore } from './web-settings.js';
 export { createExaminationWorld, createExaminer, engineDigest, packIdentity, type ExaminationOptions, type ExaminationWorld } from './examination.js';
+export { takeBackup, type BackupOptions, type BackupTaken } from './backup/backup.js';
+export { restoreBackup, type RestoreDone, type RestoreOptions } from './backup/restore.js';
+export { runBackup, runRestore } from './backup/programs.js';

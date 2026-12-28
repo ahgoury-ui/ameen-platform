@@ -1,7 +1,7 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { ErrorCodes, PlatformError } from '@ameen/kernel';
 import type pg from 'pg';
-import { applyMigrations, type AppliedMigration, type Migration, type MigrationTarget, type MigrationTx } from '../sql/migrations.js';
+import { UNFINISHED, applyMigrations, type AppliedMigration, type Migration, type MigrationTarget, type MigrationTx } from '../sql/migrations.js';
 import type { OnlineIndex } from '../sql/migration-check.js';
 import { connectionConfig, loadDriver, translate } from './driver.js';
 import { APP_ROLE, SCHEMA } from './session.js';
@@ -20,6 +20,8 @@ export class Migrator {
   constructor(
     private readonly url: string,
     private readonly migrations: readonly Migration[],
+    /** Set by the restore that put its mark into this database. */
+    private readonly restoring = false,
   ) {}
 
   async run(): Promise<string[]> {
@@ -31,7 +33,7 @@ export class Migrator {
     try {
       await client.connect();
       await this.#lock(client);
-      return await applyMigrations(targetOf(client), this.migrations);
+      return await applyMigrations(targetOf(client, this.restoring), this.migrations);
     } catch (error) {
       throw translate(error);
     } finally {
@@ -60,12 +62,12 @@ export class Migrator {
   }
 }
 
-function targetOf(client: pg.Client): MigrationTarget {
+function targetOf(client: pg.Client, restoring: boolean): MigrationTarget {
   return {
     async transaction(work) {
       await client.query('BEGIN');
       try {
-        const result = await work(migrationTx(client));
+        const result = await work(migrationTx(client, restoring));
         await client.query('COMMIT');
         return result;
       } catch (error) {
@@ -84,14 +86,15 @@ function targetOf(client: pg.Client): MigrationTarget {
   };
 }
 
-function migrationTx(client: pg.Client): MigrationTx {
+function migrationTx(client: pg.Client, restoring: boolean): MigrationTx {
   let prepared = false;
   return {
     applied: async () => {
       const table = await client.query<{ found: string | null }>(`SELECT to_regclass('${SCHEMA}.schema_migrations')::text AS found`);
       if (!table.rows[0]?.found) return [];
       await client.query(`SET search_path = ${SCHEMA}`);
-      return (await client.query<AppliedMigration>(APPLIED)).rows;
+      const { rows } = await client.query<AppliedMigration>(APPLIED);
+      return restoring ? rows.filter(({ version }) => version !== UNFINISHED) : rows;
     },
     execute: async (sql) => {
       try {

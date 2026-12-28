@@ -15,4 +15,4 @@ Work packages add task guides here for the behaviour they introduce.
 - [Connect your own system](connect-systems.md): the wizard, OpenAPI documents, tool servers, the sandbox, approval, trying it in the demo.
 - [Knowledge](knowledge.md): documents and pages, approved answers, who may see them, words that mean the same, embedding models, limits, trying it in the demo.
 - [Server](server.md): starting it, settings, the public API, the widget, restarts, what to watch, demo tenants.
-- [Deploy](deploy.md): the container image, one machine with Compose or systemd, the reader of documents, the key of a release.
+- [Deploy](deploy.md): the container image, one machine with Compose or systemd, the reader of documents, the key of a release, backup and restore.

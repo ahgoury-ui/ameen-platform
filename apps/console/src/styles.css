@@ -53,10 +53,13 @@ button.grave { border-color: var(--grave); color: var(--grave); }
 form button.grave { background: var(--grave); color: var(--on-grave); font-weight: 600; }
 button[aria-disabled="true"] { opacity: .6; cursor: progress; }
 
-.table { overflow-x: auto; max-width: 100%; }
+/* What is said but not seen is placed absolutely: it stays in here, or it would widen the page. */
+.table { position: relative; overflow-x: auto; max-width: 100%; }
 table { border-collapse: collapse; width: 100%; font-size: .9375rem; }
 caption { text-align: start; padding-block-end: .5rem; font-weight: 600; }
-th, td { text-align: start; vertical-align: top; padding: .5rem .75rem; border-block-end: 1px solid var(--line); overflow-wrap: anywhere; min-width: 6rem; }
+th, td { text-align: start; vertical-align: top; padding: .5rem .75rem; border-block-end: 1px solid var(--line); overflow-wrap: break-word; min-width: 6rem; }
+/* A table may scroll: no word and no date is torn to spare that. Digests and other codes are. */
+time { white-space: nowrap; }
 thead th { color: var(--soft); font-size: .875rem; }
 tbody th { font-weight: 600; }
 .none { color: var(--soft); }
@@ -69,7 +72,7 @@ tbody th { font-weight: 600; }
 code, pre, textarea.code { font-family: ui-monospace, Consolas, monospace; font-size: .875rem; }
 pre { background: var(--page); border: 1px solid var(--line); border-radius: var(--radius); padding: .75rem; overflow: auto; max-height: 24rem; margin: .5rem 0; text-align: start; unicode-bidi: plaintext; }
 .passages p { white-space: pre-line; }
-td code { white-space: pre-wrap; unicode-bidi: plaintext; }
+th code, td code { overflow-wrap: anywhere; } td code { white-space: pre-wrap; unicode-bidi: plaintext; }
 summary { cursor: pointer; }
 
 .field { margin-block-end: 1rem; }
@@ -97,6 +100,8 @@ dialog::backdrop { background: rgb(16 24 21 / .6); }
 .steps button[aria-current] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
 .operation { border: 1px solid var(--line); border-radius: var(--radius); padding: .75rem 1rem; margin-block-end: .75rem; }
 .wizard code { overflow-wrap: anywhere; }
+/* An arrow is no letter: it does not turn round by itself where one reads from right to left. */
+.arrow { display: inline-block; } [dir="rtl"] .arrow { transform: scaleX(-1); }
 .fields { list-style: none; padding: 0; margin: 0; } .fields > li { border-block-start: 1px solid var(--line); padding-block: .75rem; } .fields p { margin: 0 0 .5rem; }
 .preview { border: 1px solid var(--edge); border-radius: var(--radius); padding: 0 1rem 1rem; margin-block: 1rem; }
 .talk { list-style: none; padding: 0; margin: 1rem 0; max-width: 48rem; }

@@ -51,6 +51,9 @@ export function loadMigrations(dialect: SqlDialect): Migration[] {
   return files.map((name) => parseMigration(name, readFileSync(new URL(name, directory), 'utf8'), dialect));
 }
 
+/** In the place of a version while a copy is being loaded into the database: decision 0101. */
+export const UNFINISHED = 'restore-unfinished';
+
 export interface AppliedMigration {
   readonly version: string;
   readonly checksum: string;
@@ -62,6 +65,7 @@ export interface AppliedMigration {
  * a release rolls out, nodes of the previous build meet a database that is ahead of them.
  */
 export function pendingMigrations(known: readonly Migration[], applied: readonly AppliedMigration[]): Migration[] {
+  if (applied.some(({ version }) => version === UNFINISHED)) throw new PlatformError(ErrorCodes.UNAVAILABLE, 'a restore into this database is running, or was cut off: what is in it is not complete. If none is running, begin again with an empty database');
   const checksums = new Map(applied.map((row) => [row.version, row.checksum]));
   for (const migration of known) {
     const checksum = checksums.get(migration.version);

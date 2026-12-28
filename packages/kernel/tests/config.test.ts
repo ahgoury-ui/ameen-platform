@@ -196,6 +196,11 @@ test('the settings of the server: proxies, widget, routes and secrets are read f
   assert.deepEqual(loadConfig(configFromEnv({ TRUSTED_PROXIES: 'none' })).server.trustedProxies, ['none']);
 });
 
+test('whether a proxy is believed about the host is read from the environment and checked', () => {
+  assert.deepEqual([loadConfig({}).server.forwardedHost, loadConfig(configFromEnv({ FORWARDED_HOST: 'ignore' })).server.forwardedHost], ['believe', 'ignore']);
+  assert.deepEqual(pathsOf(configFromEnv({ FORWARDED_HOST: 'no' })), ['server.forwardedHost']);
+});
+
 test('how long an idle connection is kept is read from the environment and checked', () => {
   assert.equal(loadConfig(configFromEnv({ KEEP_ALIVE_MS: '245000' })).server.keepAliveMs, 245_000);
   assert.equal(loadConfig({}).server.keepAliveMs, 5000);

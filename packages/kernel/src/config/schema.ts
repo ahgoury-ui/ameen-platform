@@ -24,6 +24,8 @@ export interface PlatformConfig {
     readonly startTimeoutMs: number;
     /** `none`, or addresses or CIDR ranges of the proxies in front of this process. Production must say. Only their forwarded headers are read; none are by default. */
     readonly trustedProxies: readonly string[];
+    /** Whether a named proxy is believed about the host as well (`X-Forwarded-Host`). `ignore` where the proxy keeps `Host` and hands on what the client wrote there, as the load balancers of clouds do. */
+    readonly forwardedHost: 'believe' | 'ignore';
     /** Directory with the built files of the web widget. */
     readonly widgetDirectory: string;
     /** Directory with the built files of the console for staff. */
@@ -124,6 +126,7 @@ export const CONFIG_SPEC: FieldSpec = {
         keepAliveMs: integer(1000, 3_600_000, 5000),
         startTimeoutMs: integer(1000, 3_600_000, 120_000),
         trustedProxies: { type: 'stringList', pattern: /^(none|[0-9A-Fa-f.:]{2,45}(\/\d{1,3})?)$/, expected: 'none, an address or a CIDR range', default: [] },
+        forwardedHost: { type: 'enum', values: ['believe', 'ignore'], default: 'believe' },
         widgetDirectory: { type: 'string', pattern: PATH, expected: 'a directory path', default: './apps/widget/dist' },
         consoleDirectory: { type: 'string', pattern: PATH, expected: 'a directory path', default: './apps/console/dist' },
         settingsPath: { type: 'string', pattern: PATH, expected: 'a file path' },
@@ -212,6 +215,7 @@ export const ENVIRONMENT_MAP: readonly (readonly [name: string, path: string, ki
   ['KEEP_ALIVE_MS', 'server.keepAliveMs', 'number'],
   ['START_TIMEOUT_MS', 'server.startTimeoutMs', 'number'],
   ['TRUSTED_PROXIES', 'server.trustedProxies', 'list'],
+  ['FORWARDED_HOST', 'server.forwardedHost', 'text'],
   ['WIDGET_DIR', 'server.widgetDirectory', 'text'],
   ['CONSOLE_DIR', 'server.consoleDirectory', 'text'],
   ['SETTINGS_PATH', 'server.settingsPath', 'text'],

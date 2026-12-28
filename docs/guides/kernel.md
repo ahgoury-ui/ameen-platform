@@ -103,6 +103,7 @@ const config = loadConfig(configFromEnv(process.env));   // in server only
 | `HOST`, `PORT`, `SHUTDOWN_GRACE_MS`, `START_TIMEOUT_MS` | `server.*` | `127.0.0.1`, `8080`, `25000`, `120000` |
 | `KEEP_ALIVE_MS` | `server.keepAliveMs`: how long a connection on which nothing is asked stays open. Behind a proxy that keeps its connections to the server, longer than the proxy keeps them; otherwise a customer now and then gets an error of the proxy | `5000` |
 | `TRUSTED_PROXIES` | `server.trustedProxies` (comma-separated addresses or CIDR ranges, or the word `none`) | empty: no proxy is trusted; production must state it |
+| `FORWARDED_HOST` | `server.forwardedHost` (`believe` or `ignore`: whether a named proxy is believed about the host too, by `X-Forwarded-Host`; the one nearest to the server counts). `ignore` behind a proxy that keeps `Host` and hands on an `X-Forwarded-Host` of the client, as the load balancers of clouds do: with it a client could name another tenant's host than the one the proxy let in | `believe` |
 | `WIDGET_DIR` | `server.widgetDirectory` | `./apps/widget/dist` |
 | `CONSOLE_DIR` | `server.consoleDirectory` | `./apps/console/dist` |
 | `SETTINGS_PATH` | `server.settingsPath` ([operator's settings](server.md)) | none |

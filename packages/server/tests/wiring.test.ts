@@ -44,6 +44,9 @@ test('a forwarded header counts only from a named proxy, and only as far as the 
   assert.equal(some.client(from('10.1.1.1', { 'x-forwarded-for': 'junk' })), '10.1.1.1');
   assert.equal(some.client(from('203.0.113.9', { 'x-forwarded-for': '198.51.100.7' })), '203.0.113.9');
   assert.equal(some.host(from('10.1.1.1', { 'x-forwarded-host': 'evil.example, demo-bank.example' })), 'demo-bank.example', 'the entry of the nearest proxy');
+  const kept = createAddresses(['10.0.0.0/8'], 'ignore');
+  assert.equal(kept.host(from('10.1.1.1', { 'x-forwarded-host': 'demo-bank.example' })), 'demo-shop.example', 'a proxy that hands on what the client wrote is not believed about the host');
+  assert.equal(kept.client(from('10.1.1.1', { 'x-forwarded-for': '198.51.100.7' })), '198.51.100.7', 'and still about the address');
   assert.equal(some.client(from('2001:db8:1:2:3:4:5:6')), some.client(from('2001:db8:1:2::9')), 'one network, one customer');
   assert.notEqual(some.client(from('2001:db8:1:2::9')), some.client(from('2001:db8:1:3::9')));
   assert.throws(() => createAddresses(['10.0.0.0/99']), { code: 'validation_failed' });

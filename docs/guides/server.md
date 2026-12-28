@@ -31,6 +31,7 @@ Recipes for the image and for one machine are in the guide [Deploy](deploy.md).
 | `SETTINGS_PATH` | the operator's settings, below |
 | `READER_SOCKET` | the socket of the program that reads documents where there is no network ([deploy](deploy.md#the-reader-of-documents)). Production does not start without it, or `READ_WITHOUT_WALLS=accept`: documents of strangers are then read beside the server's secrets and with its network, and each start says so in the log and in the platform's ledger (`reader.without_walls`) |
 | `TRUSTED_PROXIES` | addresses or CIDR ranges of the proxies in front, or `none` if clients connect directly. Production does not start without it. With `none` behind a proxy, all clients count as one address |
+| `FORWARDED_HOST` | `believe` (the default): the host is what a trusted proxy says in `X-Forwarded-Host`. `ignore`: the host is always that of the request itself, for a proxy that hands it on and does not remove that header |
 
 `ROLE`: `all` does everything; `edge` serves requests; `worker` runs jobs and serves only `/livez` and `/readyz`. At least one node must be `all` or `worker`.
 

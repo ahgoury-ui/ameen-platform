@@ -45,7 +45,7 @@ function network(address: string): string {
 
 const lastOf = (value: string | string[] | undefined): string | undefined => (Array.isArray(value) ? value.at(-1) : value)?.split(',').at(-1)?.trim();
 
-export function createAddresses(trustedProxies: readonly string[]): Addresses {
+export function createAddresses(trustedProxies: readonly string[], forwardedHost: 'believe' | 'ignore' = 'believe'): Addresses {
   const isProxy = listOf(trustedProxies.filter((entry) => entry !== NO_PROXIES));
   const peerOf = (request: IncomingMessage): string => plain(request.socket.remoteAddress ?? 'unknown');
   return {
@@ -62,7 +62,7 @@ export function createAddresses(trustedProxies: readonly string[]): Addresses {
       return network(address);
     },
     host(request) {
-      const forwarded = isProxy(peerOf(request)) ? lastOf(request.headers['x-forwarded-host']) : undefined;
+      const forwarded = forwardedHost === 'believe' && isProxy(peerOf(request)) ? lastOf(request.headers['x-forwarded-host']) : undefined;
       return forwarded ?? request.headers.host;
     },
   };

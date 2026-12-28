@@ -500,7 +500,7 @@
     "environment": {
       "type": "object",
       "propertyNames": {
-        "pattern": "^(KEEP_ALIVE_MS|LIMIT_[A-Z_]{1,60}|REGION|SECRET_SCHEMES|START_TIMEOUT_MS|STORE_POOL_SIZE|TELEMETRY_SERVICE_NAME)$"
+        "pattern": "^(FORWARDED_HOST|KEEP_ALIVE_MS|LIMIT_[A-Z_]{1,60}|REGION|SECRET_SCHEMES|START_TIMEOUT_MS|STORE_POOL_SIZE|TELEMETRY_SERVICE_NAME)$"
       },
       "additionalProperties": {
         "type": "string"

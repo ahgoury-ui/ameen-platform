@@ -13,7 +13,9 @@ spec:
   selector:
     matchLabels: {{- include "ameen.selector" (list $ $component) | nindent 6 }}
 {{- end }}
-{{- if include "ameen.scales" . }}
+{{- end }}
+{{- /* With a front, that one scales whoever serves. The other colour keeps the pods it has, so that the way back finds them (decision 0106). */}}
+{{- if and (include "ameen.scales" .) (or (not .Values.front.name) .Values.front.to) }}
 ---
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
@@ -21,12 +23,11 @@ metadata:
   name: {{ include "ameen.name" . }}-server
   labels: {{- include "ameen.labels" (list . "server") | nindent 4 }}
 spec:
-  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: {{ include "ameen.name" . }}-server }
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: {{ default (include "ameen.name" .) .Values.front.to }}-server }
   minReplicas: {{ .Values.server.replicas }}
   maxReplicas: {{ .Values.server.autoscaling.max }}
   # Of the server alone: a reader at work on a large document is no reason for another pod.
   metrics:
     - type: ContainerResource
       containerResource: { name: cpu, container: server, target: { type: Utilization, averageUtilization: {{ .Values.server.autoscaling.cpuPercent }} } }
-{{- end }}
 {{- end }}

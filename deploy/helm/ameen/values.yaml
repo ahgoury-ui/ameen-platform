@@ -7,6 +7,7 @@ platform: kubernetes
 image:
   name: ""             # registry.example/ameen
   digest: ""           # sha256:…
+  # The chart of a release has both. A registry of your own is another name, and never another digest.
   # In place of a digest, for a trial only: whoever can write to the registry can change what a tag means.
   acceptTag: ""
   pullSecrets: []      # names of Secrets
@@ -26,8 +27,11 @@ stopped: false
 # Blue and green (decision 0106): two releases on one database, and a third that leads to one of them.
 # This release waits beside the one that serves: no jobs, no backup, and a migration that only adds.
 standby: false
-# This release is only the way in (Service, and Ingress or Routes), to the pods of the release named here.
-front: { to: "" }
+# name: the release that is the way in (Service, Ingress or Routes, and the scaling of whoever serves), and has no pods.
+# With it no other release has a way in of its own. The same in the values of all three. to: whom it leads to; said for that release alone.
+front: { name: "", to: "" }
+# For a command that is to change something else: refuses where it would bring another image than the one that runs.
+sameRelease: false
 
 server:
   replicas: 2

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { cryptoRegistry as c, type Digest, type HashAlgorithm, type MacAlgorithm } from '../src/index.js';
+import { cryptoRegistry as c, postgresPasswordVerifier, type Digest, type HashAlgorithm, type MacAlgorithm } from '../src/index.js';
 import { assertCode, flip, hex, toHex, utf8, fromB64u } from './helpers.js';
 
 const HASH_VECTORS: Record<HashAlgorithm, string> = {
@@ -167,4 +167,21 @@ test('secret keys: generated lengths, import rules and no accidental disclosure'
   assert.deepEqual(c.exportSecretKey(key), bytes);
   assert.deepEqual(JSON.parse(JSON.stringify(key)), { alg: 'aes-256-gcm', kid: 'k' });
   assert.notEqual(c.generateSecretKey('aes-256-gcm').kid, c.generateSecretKey('aes-256-gcm').kid);
+});
+
+test('a password for PostgreSQL: the exchange of RFC 7677 ends with the signature that is written there', () => {
+  const made = postgresPasswordVerifier('pencil', new Uint8Array(Buffer.from('W22ZaJ0SNY7soEsUEjb6gQ==', 'base64')));
+  const [scheme, salt, keys = ''] = made.split('$');
+  assert.deepEqual([scheme, salt], ['SCRAM-SHA-256', '4096:W22ZaJ0SNY7soEsUEjb6gQ==']);
+  const nonce = 'rOprNGfwEbeRWgbNEkqO%hvYDpWUa2RaTCAfuxFIlj)hNlF$k0';
+  const said = `n=user,r=rOprNGfwEbeRWgbNEkqO,r=${nonce},s=W22ZaJ0SNY7soEsUEjb6gQ==,i=4096,c=biws,r=${nonce}`;
+  const [stored = '', server = ''] = keys.split(':').map((key) => Buffer.from(key, 'base64'));
+  const signed = (key: Uint8Array): Buffer => Buffer.from(c.mac(c.importSecretKey({ alg: 'hmac-sha-256', kid: 'rfc7677', bytes: new Uint8Array(key) }), said).value, 'base64url');
+  assert.equal(signed(server as Buffer).toString('base64'), '6rriTRBi23WpRR/wtup+mMhUZUn/dB5nLTJRsjl95G4=');
+  // The proof of the client, taken with its signature, gives the key whose digest is kept.
+  const proof = Buffer.from('dHzbZapWIk4jUhN+Ute9ytag9zjfMHgsqmmiz7AndVQ=', 'base64');
+  const signature = signed(stored as Buffer);
+  assert.equal(Buffer.from(c.hash('sha-256', new Uint8Array(proof.map((byte, index) => byte ^ (signature[index] as number)))).value, 'base64url').toString('base64'), (stored as Buffer).toString('base64'));
+  assert.notEqual(postgresPasswordVerifier('pencil'), postgresPasswordVerifier('pencil'), 'a salt of its own each time');
+  assertCode(() => postgresPasswordVerifier('p\u00e4ssword'), 'validation_failed');
 });

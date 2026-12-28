@@ -82,6 +82,16 @@ await withPostgres('roles of a managed database', async () => {
     await assert.rejects(query(as('ameen_service', SERVICE, 'ameen'), 'SELECT 1'), /password authentication failed/);
   });
 
+  test('no statement has a password in it: the server is given what it would make of one', async () => {
+    // A server that is told to keep passwords in the old way does so with each password it is given, and leaves what is made already.
+    await query(adminUrl, "ALTER ROLE ameen_test_managed SET password_encryption = 'md5'");
+    assert.equal(makeRoles().status, 0);
+    await query(adminUrl, 'ALTER ROLE ameen_test_managed RESET password_encryption');
+    const kept = await query<{ rolpassword: string }>(adminUrl, "SELECT rolpassword FROM pg_authid WHERE rolname IN ('ameen_owner', 'ameen_service')");
+    assert.deepEqual(kept.map(({ rolpassword }) => rolpassword.split('$')[0]), ['SCRAM-SHA-256', 'SCRAM-SHA-256']);
+    await query(as('ameen_service', SERVICE, 'ameen'), 'SELECT 1');
+  });
+
   test('a role that sees the rows of every tenant is not taken over', async () => {
     await query(adminUrl, 'ALTER ROLE ameen_service BYPASSRLS');
     const { status, output } = makeRoles();

@@ -1,4 +1,4 @@
-import { ErrorCodes, PlatformError } from '@ameen/kernel';
+import { ErrorCodes, PlatformError, postgresPasswordVerifier } from '@ameen/kernel';
 import type pg from 'pg';
 import { connectionConfig, loadDriver, translate } from './driver.js';
 import { APP_ROLE } from './session.js';
@@ -21,7 +21,8 @@ type Found = { readonly wide: boolean };
 async function login(client: pg.Client, name: string, password: string): Promise<void> {
   const { rows } = await client.query<Found>('SELECT rolsuper OR rolbypassrls AS wide FROM pg_roles WHERE rolname = $1', [name]);
   if (rows[0]?.wide) throw new PlatformError(ErrorCodes.CONFLICT, `the role ${name} exists and would see the rows of every tenant`);
-  await client.query(`${rows.length === 0 ? 'CREATE' : 'ALTER'} ROLE ${name} LOGIN PASSWORD ${client.escapeLiteral(password)}`);
+  // Never the password itself: a statement that fails is written to the log of the database as it is.
+  await client.query(`${rows.length === 0 ? 'CREATE' : 'ALTER'} ROLE ${name} LOGIN PASSWORD '${postgresPasswordVerifier(password)}'`);
 }
 
 /** What belongs to the whole server: the three roles and the database. */

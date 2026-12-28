@@ -10,7 +10,7 @@ export interface Traffic {
   /** Messages answered so far. */
   answered(): number;
   /** Who still has a question open says yes to it, and all end. Rejects when a message was refused for good, or never answered. */
-  end(): Promise<{ readonly sent: number; readonly retries: number }>;
+  end(): Promise<{ readonly sent: number; readonly retries: number; readonly longest: number }>;
 }
 
 /**
@@ -19,10 +19,12 @@ export interface Traffic {
  */
 export async function startTraffic(count: number, from: number, port: number, token: (customer: string) => string): Promise<Traffic> {
   const clients = Array.from({ length: count }, (_, at) => new Client({ at: from + at, ports: [port], tenant: TENANT, token: token(`cust-${from + at}`) }));
+  // What matters is the wait while something happens to the pods, not the first words.
   const questions = await Promise.all(clients.map(async (client) => {
     await client.open();
     return client.askToCancel();
   }));
+  for (const client of clients) client.longest = 0;
   let going = true;
   // The first fault ends all of them, and is told at the end.
   let fault: unknown;
@@ -46,7 +48,7 @@ export async function startTraffic(count: number, from: number, port: number, to
       const all = answers();
       assert.ok(all.every((reply) => reply !== undefined), 'a message has no answer');
       assert.equal(new Set(all.map((reply) => reply?.['turnId'])).size, all.length, 'one turn for each message');
-      return { sent: all.length, retries: clients.reduce((sum, { retries }) => sum + retries, 0) };
+      return { sent: all.length, retries: clients.reduce((sum, { retries }) => sum + retries, 0), longest: Math.round(Math.max(...clients.map(({ longest }) => longest))) };
     },
   };
 }

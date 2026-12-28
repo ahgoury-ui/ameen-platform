@@ -1,3 +1,4 @@
+{{- if not .Values.stopped }}
 {{- /* expand, deploy, contract: the schema is brought up to date by the owner of the tables, before the new pods. The release before runs with it. */}}
 apiVersion: batch/v1
 kind: Job
@@ -38,6 +39,7 @@ spec:
           projected:
             defaultMode: 0440
             sources: {{- include "ameen.secret" (list .Values.secrets.databaseOwner "owner-url") | nindent 14 }}
+{{- end }}
 {{- if .Values.backup.enabled }}
 ---
 apiVersion: batch/v1
@@ -48,6 +50,7 @@ metadata:
 spec:
   schedule: {{ .Values.backup.schedule | quote }}
   concurrencyPolicy: Forbid
+  suspend: {{ .Values.stopped }}
   # One that was missed, as while the cluster was down, is made up for within the day.
   startingDeadlineSeconds: 43200
   successfulJobsHistoryLimit: 3
@@ -55,6 +58,8 @@ spec:
   jobTemplate:
     spec:
       backoffLimit: 1
+      # One that hangs, as while its volume is not there, would keep every later one from beginning.
+      activeDeadlineSeconds: {{ .Values.backup.deadlineSeconds }}
       template:
         metadata:
           labels: {{- include "ameen.labels" (list . "backup") | nindent 12 }}

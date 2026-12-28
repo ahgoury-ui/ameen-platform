@@ -5,6 +5,7 @@ import { configFromEnv, loadConfig } from '@ameen/kernel';
 import { loadGatewayConfig } from '@ameen/model-gateway';
 import { checkConfig, checkRoutes } from '../../packages/server/src/preflight.js';
 import { parseOperatorSettings } from '../../packages/server/src/settings.js';
+import { STEPS } from '../cluster/guide.js';
 import { KUBERNETES, openChart } from '../lib/helm.mjs';
 import { exceptsOutside } from '../lib/network-policies.mjs';
 import { breachesOf, containersOf, podOf } from '../lib/restricted.mjs';
@@ -37,10 +38,13 @@ const one = (all: readonly Plain[], kind: string, name: string): Plain => {
 const container = (object: Plain, name: string): Plain => containersOf(podOf(object) as never).find((candidate) => candidate['name'] === name) as Plain;
 const environment = (of: Plain): Record<string, string> => Object.fromEntries(of['env'].map(({ name, value }: Plain) => [name, value]));
 
+const RESTORING = ['stopped=true', 'backup.helper=true', 'restore.file="ameen-20261228T072618144Z.backup"'];
+
 /** Every shape the pods can have. */
 const SHAPES: readonly (readonly [string, readonly string[], readonly string[]])[] = [
   ['Kubernetes', KUBE, []], ['Kubernetes, in two kinds of pod, with pictures', KUBE, [SPLIT, 'reader.modelsClaim="models"']], ['OpenShift', OPENSHIFT, []],
   ['OpenShift, in two kinds of pod, with pictures', OPENSHIFT, [SPLIT, 'reader.modelsClaim="models"']], ['OpenShift, read by the server itself', OPENSHIFT, ['reader.mode="accept-without-walls"']],
+  ['Kubernetes, while a backup is restored', KUBE, RESTORING], ['OpenShift, while a backup is restored', OPENSHIFT, RESTORING],
 ];
 
 for (const [name, files, set] of SHAPES) {
@@ -57,7 +61,7 @@ test('what is right for Kubernetes breaks the rules of OpenShift: the lint tells
 });
 
 test('every object is one that the oldest and the newest Kubernetes know, with no field they do not', () => {
-  const all = text(KUBE, [SPLIT, 'reader.modelsClaim="models"', 'server.autoscaling.mode="on"', 'network.alsoTo=[{"to":[{"ipBlock":{"cidr":"10.1.0.0/16"}}]}]']);
+  const all = text(KUBE, [SPLIT, 'reader.modelsClaim="models"', 'server.autoscaling.mode="on"', 'network.alsoTo=[{"to":[{"ipBlock":{"cidr":"10.1.0.0/16"}}]}]']) + text(KUBE, RESTORING);
   for (const version of [KUBERNETES.oldest, KUBERNETES.tried]) {
     const { status, stdout, stderr } = chart.kubeconform(all, version);
     assert.equal(status, 0, `${version}: ${stdout}${stderr}`);
@@ -196,6 +200,37 @@ test('the certificates of the operator are known to every program that speaks wi
     assert.deepEqual((podOf(object as never) as Plain)['spec'].volumes.find((volume: Plain) => volume['name'] === 'authority').configMap, { name: 'own-authority', items: [{ key: 'bundle.pem', path: 'ca.crt' }] });
   }
   assert.ok(!('NODE_EXTRA_CA_CERTS' in environment(container(one(all, 'Deployment', 'shop-server'), 'reader'))));
+});
+
+test('a backup that cannot begin or end does not stand in the way of the next one, and the claim is the one the guide makes', () => {
+  const { spec } = one(objects(), 'CronJob', 'shop-backup');
+  assert.equal(spec.concurrencyPolicy, 'Forbid');
+  assert.ok(spec.jobTemplate.spec.activeDeadlineSeconds > 0 && spec.jobTemplate.spec.activeDeadlineSeconds < 86_400);
+  assert.deepEqual(spec.jobTemplate.spec.template.spec.volumes.find(({ name }: Plain) => name === 'backups').persistentVolumeClaim, { claimName: /kind: PersistentVolumeClaim\nmetadata: \{ name: (\S+) \}/.exec(STEPS.claim)?.[1] });
+});
+
+test('stopped: no pod that uses the database, no schema made, no backup of a database that is not there; and nobody scales it up', () => {
+  const all = objects(KUBE, [...RESTORING, SPLIT, 'server.autoscaling.mode="on"']);
+  for (const name of ['shop-server', 'shop-worker']) assert.equal(one(all, 'Deployment', name)['spec'].replicas, 0);
+  assert.ok(!all.some(({ kind, metadata }) => kind === 'HorizontalPodAutoscaler' || metadata.name === 'shop-migrate'));
+  assert.equal(one(all, 'CronJob', 'shop-backup')['spec'].suspend, true);
+  assert.equal(one(objects(), 'CronJob', 'shop-backup')['spec'].suspend, false);
+  assert.ok(!objects().some(({ metadata }) => /restore|backup-files/.test(metadata.name)));
+});
+
+test('a restore has the four secrets it needs, reads the file and cannot change it; the files are reached by a pod with no secret', () => {
+  const all = objects(KUBE, RESTORING);
+  const job = one(all, 'Job', 'shop-restore');
+  assert.equal(job['metadata'].annotations['helm.sh/hook'], 'post-install,post-upgrade');
+  assert.equal(job['spec'].backoffLimit, 0, 'a second try is a person\'s to begin');
+  const program = container(job, 'restore');
+  assert.deepEqual(program['args'], ['tools/restore.mjs', '/backups/ameen-20261228T072618144Z.backup']);
+  const { STORE_URL_REF, OWNER_URL_REF, BACKUP_KEY_REF, SIGNING_KEY_REF } = environment(program);
+  assert.deepEqual([STORE_URL_REF, OWNER_URL_REF, BACKUP_KEY_REF, SIGNING_KEY_REF], ['file:service-url', 'file:owner-url', 'file:backup-key', 'file:signing-key']);
+  assert.ok(program['volumeMounts'].find(({ name }: Plain) => name === 'backups').readOnly);
+  const helper = one(all, 'Deployment', 'shop-backup-files')['spec'].template.spec;
+  assert.deepEqual([helper.containers.length, helper.volumes], [1, [{ name: 'backups', persistentVolumeClaim: { claimName: 'ameen-backups' } }]]);
+  assert.equal(helper.securityContext.runAsUser, podOf(one(all, 'CronJob', 'shop-backup') as never)?.['spec'].securityContext.runAsUser, 'the files are for one user alone');
 });
 
 test('a change of a setting brings new pods', () => {

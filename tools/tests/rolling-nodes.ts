@@ -132,6 +132,8 @@ export class Client {
   /** Every message that was sent, by its key, with the answer that came in the end. */
   readonly turns = new Map<string, Answer['json']>();
   retries = 0;
+  /** How long the customer waited for an answer at most, with every try, in milliseconds. */
+  longest = 0;
 
   constructor(options: { readonly at: number; readonly ports: readonly number[]; readonly tenant: string; readonly token: string }) {
     this.customer = `cust-${options.at}`;
@@ -144,11 +146,15 @@ export class Client {
   /** Sends one request until it is answered, and gives up after five minutes: a turn whose node died is held for two. Each try goes to the next node, as a load balancer and the widget do together. */
   async #ask(path: string, body: object): Promise<Answer['json']> {
     let last = '';
+    const asked = performance.now();
     for (const deadline = Date.now() + 300_000; Date.now() < deadline; this.retries += 1) {
       const port = this.#ports[(this.#next += 1) % this.#ports.length] ?? 0;
       const answer = await send({ host: HOST, port }, `${this.#tenant}.localhost`, path, { token: this.#token, body, timeoutMs: 90_000 }).catch((error: Error) => error);
       const error = answer instanceof Error ? undefined : answer.json?.error;
-      if (!(answer instanceof Error) && answer.status === 200 && !error?.retryable) return answer.json;
+      if (!(answer instanceof Error) && answer.status === 200 && !error?.retryable) {
+        this.longest = Math.max(this.longest, performance.now() - asked);
+        return answer.json;
+      }
       last = answer instanceof Error ? answer.message : answer.text;
       if (!(answer instanceof Error) && !error?.retryable) break;
       await pause(50 + Math.random() * 100);

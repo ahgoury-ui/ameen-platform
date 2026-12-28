@@ -53,6 +53,9 @@
   {{- end -}}
 {{- end -}}
 {{- if not $v.network.database.to }}{{ $p = append $p "network.database.to must say where the database is" }}{{ end -}}
-{{- if and $v.server.autoscaling (lt (int $v.server.autoscaling.max) (int $v.server.replicas)) }}{{ $p = append $p "server.autoscaling.max is less than server.replicas" }}{{ end -}}
+{{- if and (ne $v.server.autoscaling.mode "off") (lt (int $v.server.autoscaling.max) (int $v.server.replicas)) }}{{ $p = append $p "server.autoscaling.max is less than server.replicas" }}{{ end -}}
+{{- if and $v.reader.modelsClaim (ne $v.reader.mode "closed") }}{{ $p = append $p "reader.modelsClaim is for reader.mode closed: nobody else would use it" }}{{ end -}}
+{{- if and $v.restore.file (not $v.stopped) }}{{ $p = append $p "restore.file needs stopped: a server would write into what is being restored" }}{{ end -}}
+{{- if and (or $v.restore.file $v.backup.helper) (not $v.backup.enabled) }}{{ $p = append $p (printf "%s needs backup.enabled: it uses the volume of the backups" (ternary "restore.file" "backup.helper" (not (empty $v.restore.file)))) }}{{ end -}}
 {{- if $p }}{{ fail (printf "\nthe chart is not rendered:\n- %s\n" (join "\n- " (uniq $p))) }}{{ end -}}
 {{- end -}}

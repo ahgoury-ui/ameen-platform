@@ -9,7 +9,7 @@ metadata:
   labels: {{- include "ameen.labels" (list $ $component) | nindent 4 }}
 spec:
   {{- if not (and (eq $component "server") (include "ameen.scales" $)) }}
-  replicas: {{ $load.replicas }}
+  replicas: {{ ternary 0 $load.replicas $.Values.stopped }}
   {{- end }}
   # A new pod is ready before an old one goes.
   strategy: { type: RollingUpdate, rollingUpdate: { maxUnavailable: 0, maxSurge: 1 } }
@@ -121,5 +121,5 @@ pack-keys.json: {{ .Values.packKeys | quote }}
 {{/* Whether the number of pods follows the load. */}}
 {{- define "ameen.scales" -}}
 {{- $mode := .Values.server.autoscaling.mode -}}
-{{- if or (eq $mode "on") (and (eq $mode "auto") (.Capabilities.APIVersions.Has "metrics.k8s.io/v1beta1")) }}yes{{ end -}}
+{{- if .Values.stopped }}{{ else if or (eq $mode "on") (and (eq $mode "auto") (.Capabilities.APIVersions.Has "metrics.k8s.io/v1beta1")) }}yes{{ end -}}
 {{- end -}}

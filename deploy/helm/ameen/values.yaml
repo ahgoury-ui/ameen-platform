@@ -20,6 +20,9 @@ reader:
   cpu: 100m
   modelsClaim: ""      # a volume claim with the files pictures are read with (npm run models:fetch)
 
+# No pod of the platform runs and no backup begins: for a restore, or while the database is elsewhere.
+stopped: false
+
 server:
   replicas: 2
   # Requests and jobs in one kind of pod, or in two (ROLE=all, or edge and worker).
@@ -90,6 +93,15 @@ backup:
   claim: ""            # an existing volume claim
   database: { name: "", key: backup-url }         # the role that sees every row and may write none
   encryptionKey: { name: "", key: backup-key }
+  # One that takes longer is ended. Less than the time between two of them, or the next one is left out.
+  deadlineSeconds: 10800
+  helper: false        # a pod by which the files are carried out and in, for as long as that takes
+
+# With stopped: loads this file of the volume into an empty database.
+restore:
+  file: ""
+  acceptDamage: []     # ledgers, such as tenant/demo-shop, that were damaged when the copy was made
+  deadlineSeconds: 3540
 
 # Limits and a few other settings of the kernel guide, as text: LIMIT_…, REGION, SECRET_SCHEMES, STORE_POOL_SIZE, START_TIMEOUT_MS.
 environment: {}

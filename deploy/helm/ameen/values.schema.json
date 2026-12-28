@@ -474,6 +474,14 @@
               "pattern": "^[A-Za-z0-9._-]{1,253}$"
             }
           }
+        },
+        "deadlineSeconds": {
+          "type": "integer",
+          "minimum": 60,
+          "maximum": 86399
+        },
+        "helper": {
+          "type": "boolean"
         }
       }
     },
@@ -505,6 +513,31 @@
         "warn",
         "error"
       ]
+    },
+    "stopped": {
+      "type": "boolean"
+    },
+    "restore": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "file": {
+          "type": "string",
+          "pattern": "^$|^[A-Za-z0-9][A-Za-z0-9._-]{0,200}$"
+        },
+        "acceptDamage": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9][A-Za-z0-9/._-]{0,200}$"
+          }
+        },
+        "deadlineSeconds": {
+          "type": "integer",
+          "minimum": 60,
+          "maximum": 86400
+        }
+      }
     }
   },
   "definitions": {

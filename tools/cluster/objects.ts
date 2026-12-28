@@ -1,4 +1,4 @@
-/** The objects an operator has beside the chart: a database, a volume, certificates. The secrets are made as the guide says. */
+/** The objects an operator has beside the chart: a database and certificates. The secrets and the volume are made as the guide says. */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ROOT } from '../tests/server-helpers.js';
@@ -43,7 +43,6 @@ export const database = (secrets: Readonly<Record<string, string>>): Plain[] => 
 /** What else the operator of this test has in the namespace of the release. */
 export const own = (ca: string): Plain[] => [
   { apiVersion: 'v1', kind: 'ConfigMap', metadata: { namespace: SPACE, name: 'authority' }, data: { 'ca.crt': ca } },
-  { apiVersion: 'v1', kind: 'PersistentVolumeClaim', metadata: { namespace: SPACE, name: 'backups' }, spec: { accessModes: ['ReadWriteOnce'], resources: { requests: { storage: '1Gi' } } } },
   // In the place of an ingress controller, which would try again by itself and hide what this test looks for.
   { apiVersion: 'v1', kind: 'Service', metadata: { namespace: SPACE, name: 'way-in' }, spec: { type: 'NodePort', selector: { 'app.kubernetes.io/instance': RELEASE, 'app.kubernetes.io/component': 'server' }, ports: [{ port: 8080, targetPort: 'http', nodePort: API_PORT }] } },
 ];
@@ -60,7 +59,7 @@ export function valuesOf({ image: [name, tag], settings, routes, nodes, here, po
       database: { to: [{ namespaceSelector: { matchLabels: { 'kubernetes.io/metadata.name': DATA } } }] },
       internet: false, alsoTo: [{ to: [{ ipBlock: { cidr: `${here}/32` } }], ports: ports.map((port) => ({ protocol: 'TCP', port })) }],
     },
-    backup: { enabled: true, claim: 'backups', database: from('backup-url', 'ameen-database-backup'), encryptionKey: from('backup-key', 'ameen-backup') },
+    backup: { enabled: true, claim: 'ameen-backups', database: from('backup-url', 'ameen-database-backup'), encryptionKey: from('backup-key', 'ameen-backup') },
     // Every customer of the test comes from one address, and writes faster than a person.
     environment: { LIMIT_TENANT_REQUESTS_PER_MINUTE: '1000000', LIMIT_CUSTOMER_REQUESTS_PER_MINUTE: '10000' },
   };

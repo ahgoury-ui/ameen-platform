@@ -52,13 +52,21 @@ const REFUSED: readonly (readonly [string, RegExp])[] = [
   ['model.provider="other"', /modelRoutes has no provider other/],
   ['backup.claim=""', /backup\.claim must name/],
   ['backup.encryptionKey.name=""', /backup\.encryptionKey\.name must/],
+  ['reader={"mode":"none","modelsClaim":"models"}', /reader\.modelsClaim is for reader\.mode closed/],
+  ['restore.file="ameen-20261228T072618144Z.backup"', /restore\.file needs stopped/],
+  ['server.replicas=8', /autoscaling\.max is less than/],
   ['server.autoscaling.max=1', /autoscaling\.max is less than/],
 ];
 /** By the schema: words nobody knows, and values of the wrong kind. */
-const UNKNOWN: readonly string[] = ['reader.mode="open"', 'reader.mod="closed"', 'server.replicas=0', 'server.replicas="2"', 'server.privileged=true', 'expose.kind="http"', 'trustedProxies=["0.0.0.0/0"]', 'image.digest="sha256:12"', 'secrets.database.value="postgres://ameen:password@db/ameen"', 'password="x"', 'platform="docker"', 'reader.memory="lots"', 'network.enabled=false', 'network.alsoTo=[{}]', 'network.alsoTo=[{"to":[]}]', 'network.ingressFrom=[{"namespaceSelektor":{}}]', 'network.ingressFrom=[{"namespaceSelector":null}]', 'network.acceptEverybody=["reader"]', 'environment={"READ_WITHOUT_WALLS":"accept"}', 'environment={"DATABASE_URL":"postgres://ameen:password@db/ameen"}'];
+const UNKNOWN: readonly string[] = ['reader.mode="open"', 'reader.mod="closed"', 'server.replicas=0', 'server.replicas="2"', 'server.privileged=true', 'expose.kind="http"', 'trustedProxies=["0.0.0.0/0"]', 'image.digest="sha256:12"', 'secrets.database.value="postgres://ameen:password@db/ameen"', 'password="x"', 'platform="docker"', 'reader.memory="lots"', 'network.enabled=false', 'stopped="yes"', 'restore.file="../x"', 'network.alsoTo=[{}]', 'network.alsoTo=[{"to":[]}]', 'network.ingressFrom=[{"namespaceSelektor":{}}]', 'network.ingressFrom=[{"namespaceSelector":null}]', 'network.acceptEverybody=["reader"]', 'environment={"READ_WITHOUT_WALLS":"accept"}', 'environment={"DATABASE_URL":"postgres://ameen:password@db/ameen"}'];
 
 for (const [set, says] of REFUSED) test(`refused: ${set.slice(0, 80)}`, () => assert.match(refusal({ set: [set] }), says));
 for (const set of UNKNOWN) test(`not in the schema: ${set}`, () => assert.match(refusal({ set: [set] }), /schema|don't meet the specifications/));
+
+test('more pods than autoscaling.max are fine where nothing scales, and a restore needs the volume and the key of the backups', () => {
+  assert.match(chart.render({ set: ['server.replicas=8', 'server.autoscaling.mode="off"'] }), /replicas: 8/);
+  assert.match(refusal({ set: ['stopped=true', 'restore.file="ameen-20261228T072618144Z.backup"', 'backup.enabled=false'] }), /restore\.file needs backup\.enabled/);
+});
 
 test('everybody is let through only where the operator says so by the name of the place', () => {
   const [everybody, both] = ['[{"ipBlock":{"cidr":"0.0.0.0/0"}}]', 'network.acceptEverybody=["ingressFrom"]'];

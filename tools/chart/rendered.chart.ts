@@ -91,6 +91,17 @@ test('the server is told what it accepts in production, in each role, and the fi
   assert.equal(container(one(objects(), 'Deployment', 'shop-server'), 'server')['env'].find(({ name }: Plain) => name === 'ROLE').value, 'all');
 });
 
+test('every pod asks for a name again after one second, five times: a lost question costs a customer one second and not five', () => {
+  const kinds = [...objects(KUBE, [SPLIT]), ...objects(KUBE, RESTORING), ...objects(OPENSHIFT)].filter((object) => podOf(object as never));
+  const seen = new Set(kinds.map((object) => podOf(object as never)?.['metadata'].labels['app.kubernetes.io/component']));
+  for (const component of ['server', 'worker', 'migrate', 'backup', 'restore']) assert.ok(seen.has(component), `${component} is not among ${[...seen].join(', ')}`);
+  for (const object of kinds) {
+    // All of it: `single-request` and `single-request-reopen` helped nothing where it was measured (decision 0108).
+    assert.deepEqual(podOf(object as never)?.['spec'].dnsConfig, { options: [{ name: 'timeout', value: '1' }, { name: 'attempts', value: '5' }] }, `${object['kind']}/${object['metadata'].name}`);
+    assert.equal(podOf(object as never)?.['spec'].dnsPolicy, undefined, 'the servers of names are those of the cluster');
+  }
+});
+
 test('the reader: started under the filter, as a sidecar, with a limit and no swap, no secret, no setting, no port and no probe that would run without the filter', () => {
   for (const files of [KUBE, OPENSHIFT]) {
     const { spec } = one(objects(files), 'Deployment', 'shop-server')['spec'].template;

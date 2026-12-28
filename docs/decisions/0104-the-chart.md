@@ -21,6 +21,7 @@ Date: 2026-12-28. Work package: WP14, part B1.
 - **A change of settings brings new pods**, by a hash of them in the pod. Secrets are not seen by the chart, so after a change of one the operator starts the pods anew.
 - **To stand still is a value of the chart** (`stopped`): no pod of the platform, no backup, no migration. `kubectl scale` would be undone or refused by the next upgrade, and by the object that scales. The restore is a job of the chart too, with the four secrets it needs, and does not render without `stopped`. It is not repeated by itself.
 - **The files of the backups are reached by a pod that is asked for** (`backup.helper`), as the user they belong to and with no secret. The image has neither shell nor tar, so the guide streams a file through `kubectl exec` and compares its hash.
+- **A question for a name is asked again after one second, five times**, by every pod: decision [0108](0108-a-lost-question-for-a-name.md).
 - **A backup has an end** (`backup.deadlineSeconds`, three hours): one that waits for a volume that is not there would otherwise keep every later night from beginning.
 - **Known and left:** when the scaling by load is switched on in a release that runs, Kubernetes takes one pod as the number for a moment. A changed ConfigMap of the operator's authority starts no pod anew, as the chart does not see it.
 

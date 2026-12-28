@@ -76,6 +76,22 @@ for (const cloud of CLOUDS) {
   });
 }
 
+test('aws: the first database is removed as well when RDS has started it again by itself', (t) => {
+  const at = recorded(t, 'aws', 'start-db-instance');
+  const { status, said } = at.run(block('aws', 'delete-db-instance'), { old: 'one' });
+  assert.equal(status, 0, said);
+  assert.match(at.calls().join('\n'), /wait db-instance-available[^]*delete-db-instance[^]*wait db-instance-deleted/);
+  const never = recorded(t, 'aws', 'wait db-instance-available');
+  assert.notEqual(never.run(block('aws', 'delete-db-instance'), { old: 'one' }).status, 0);
+  assert.ok(!never.calls().some((call) => call.includes('delete-db-instance')), 'one that does not come up is not taken for removed');
+});
+
+test('a new release: its keys and its image go to the servers in one apply, after the tables', () => {
+  const [step = ''] = /^\*\*A new release:\*\*.*$/m.exec(section('The same in all three')) ?? [];
+  const at = ['into `schema_image`', 'run `migrate`', '`pack-keys.json` into `config`', 'into `image`, and apply once'].map((words) => step.indexOf(words));
+  assert.ok(at.every((place, index) => place > (at[index - 1] ?? -1)), at.join());
+});
+
 test('what a new subnet, parameter group and service are called in the guide is what the module calls them', () => {
   const aws = source('aws');
   for (const words of [/resource "aws_db_subnet_group" "this" \{\n  name +=\s+var\.name\n/, /name +=\s+"\$\{var\.name\}-postgres17"/, /resource "aws_ecs_service" "server" \{\n[^}]*\n  name +=\s+each\.key/]) assert.match(aws, words);

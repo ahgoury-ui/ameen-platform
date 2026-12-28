@@ -59,7 +59,7 @@ Bring them into the key store with the block of your cloud. For each name you ga
 
 **6. Look.** `https://<host>/openapi.json` answers and the console opens at `https://<consoleHost>/admin`. Make a tenant, let the widget answer, upload a document. **Look at the address the platform records for a customer from outside**, in the audit records: when it is one of the vendor's, all customers count as one for the limits, and `trusted_proxies` needs that range (Google and Azure do not say from which address they hand requests on).
 
-**A new release:** the `pack-keys.json` of the new release into `config`; its image into `schema_image`, apply, run `migrate`; then the same into `image`, apply. The old servers serve until the new ones are ready. **The way back** is the image of the release before in `image`; the schema stays, because a release only adds to it ([0106](../decisions/0106-blue-and-green.md)). Going back by more than one release is not promised.
+**A new release:** its image into `schema_image`, apply, run `migrate`; then its `pack-keys.json` into `config` and the image into `image`, and apply once. The keys go with the image: an old server that starts with other keys refuses its packs. The old servers serve until the new ones are ready. **The way back** is the image of the release before in `image`, with its `pack-keys.json`; the schema stays, because a release only adds to it ([0106](../decisions/0106-blue-and-green.md)). Going back by more than one release is not promised.
 
 **A changed secret** gets a new value in the key store and reaches a server when it starts: give `restarted` in `terraform.tfvars` another word, such as the date, and apply. For a password of the database: the new value, the job `roles`, which sets it, and then this at once; between the two, new connections are refused.
 
@@ -247,13 +247,14 @@ After the apply, with `old` as it said. RDS starts it again by itself after seve
 aws rds stop-db-instance --db-instance-identifier "${old:?the first one}"
 ```
 
-So remove it before that, once you are sure. Its automatic copies stay until their time is over:
+So remove it once you are sure; the block does it whether it is stopped or runs again. Its automatic copies stay until their time is over:
 
 ```
 (
   set -eu
   : "${old:?the first one}"
-  aws rds start-db-instance --db-instance-identifier "$old"
+  # It may be running again already, which RDS answers with an error. The wait ends only when it runs.
+  aws rds start-db-instance --db-instance-identifier "$old" || true
   aws rds wait db-instance-available --db-instance-identifier "$old"
   aws rds modify-db-instance --db-instance-identifier "$old" --no-deletion-protection --apply-immediately
   aws rds delete-db-instance --db-instance-identifier "$old" --skip-final-snapshot --no-delete-automated-backups

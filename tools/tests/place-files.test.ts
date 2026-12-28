@@ -24,6 +24,15 @@ test('each file is written with its text, for reading only, and the reader gets 
   if (process.platform !== 'win32') assert.equal(statSync(room).mode & 0o777, 0o777);
 });
 
+test('run again in the same place it writes the files anew, although nobody may write the ones that are there', (t) => {
+  const into = makeTree(t, {});
+  for (const text of ['one', 'two']) {
+    const { status, output } = place({ PLACE_INTO: into, PLACE_FILES: JSON.stringify({ 'settings.json': text }) });
+    assert.equal(status, 0, output);
+    assert.equal(readFileSync(join(into, 'settings.json'), 'utf8'), text);
+  }
+});
+
 test('a name that leads elsewhere, what is no object, and a missing directory are refused, and no text is repeated', (t) => {
   const into = makeTree(t, {});
   for (const files of ['{"../x":"planted"}', '{"/x":"planted"}', '{".x":"planted"}', '{"a/b":"planted"}', '{"x":7}', '["planted"]', '"planted"', 'planted', '']) {

@@ -179,3 +179,11 @@ test('bad tokens of one address that wait for a slow check leave the tenant plac
   assert.deepEqual(others.map(({ status }) => status), [200, 200]);
   assert.deepEqual([statuses.filter((status) => status === 503).length, statuses.filter((status) => status === 429).length], [50, 10]);
 });
+
+for (const [forwardedHost, reached] of [['believe', 'demo-hotel'], ['ignore', 'demo-shop']] as const) {
+  test(`FORWARDED_HOST=${forwardedHost}: a host that the proxy hands on leads to ${reached}`, async (t) => {
+    const world = await worldOf(t, { tenants: ['demo-shop', 'demo-hotel'], config: { server: { trustedProxies: ['127.0.0.1'], forwardedHost } } });
+    const { status, json } = await world.call('demo-shop', '/admin/session', { headers: { 'x-forwarded-host': 'demo-hotel.localhost' } });
+    assert.deepEqual([status, json.tenantId], [200, reached]);
+  });
+}

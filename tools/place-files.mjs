@@ -7,7 +7,7 @@
  *   PLACE_FILES     a JSON object: the name of each file, and its text
  *   READER_ROOM     a directory in which the reader, another user, may make its socket. Absent: none is made
  */
-import { chmodSync, writeFileSync } from 'node:fs';
+import { chmodSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const { PLACE_INTO: into, PLACE_FILES: given = '', READER_ROOM: room } = process.env;
@@ -19,6 +19,8 @@ try {
   for (const [name, text] of Object.entries(files)) {
     // A name, and no way out of the directory.
     if (!/^[a-z0-9][a-z0-9.-]{0,63}$/.test(name) || typeof text !== 'string') throw new Error(`PLACE_FILES: ${JSON.stringify(name)} is no name of a file with a text`);
+    // One that is there from a run before may be written by nobody, but be replaced.
+    rmSync(join(into, name), { force: true });
     writeFileSync(join(into, name), text, { mode: 0o444 });
   }
   // As Kubernetes makes its empty directories. Only the containers of this task see it.

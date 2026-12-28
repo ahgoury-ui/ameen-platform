@@ -4,7 +4,7 @@ Date: 2026-12-28. Work package: WP14, part C.
 
 This was written before the modules, from what the vendors publish. Every page named here was read on 2026-12-28. **Nothing was tried on a cloud.** Where a page is silent, this says so and nothing is concluded from the silence.
 
-**Decision.** The serverless choices are Cloud Run (Google), ECS on Fargate (AWS) and Container Apps (Azure). All three can run the platform as two services, one for requests and one for jobs, beside a database with a private address. None of them can be shown on paper to run the closed reader, so the operator has to say in one word how documents are read, and each module passes that word on. What the modules make is decision [0108](0108-the-cloud-modules.md).
+**Decision.** The serverless choices are Cloud Run (Google), ECS on Fargate (AWS) and Container Apps (Azure). All three can run the platform as two services, one for requests and one for jobs, beside a database with a private address. None of them can be shown on paper to run the closed reader, so the operator has to say in one word how documents are read, and each module passes that word on. What the modules make is decision [0109](0109-the-cloud-modules.md).
 
 ## Where documents of strangers are read
 

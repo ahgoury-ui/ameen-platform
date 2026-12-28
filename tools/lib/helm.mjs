@@ -3,6 +3,7 @@
  * container images. Neither belongs to this repository, and nothing here fetches one by itself.
  *   HELM, KUBECONFORM      the programs
  *   CHART_TOOLS=container  their images instead, with podman or docker
+ *   CHART_SCHEMAS          a directory with a copy of SCHEMAS, for the program: one download in place of forty
  */
 import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -17,7 +18,9 @@ export const IMAGES = Object.freeze({
 });
 /** The oldest release of Kubernetes the chart takes, and the one it is tried on. */
 export const KUBERNETES = Object.freeze({ oldest: '1.30.0', tried: '1.37.0' });
-const SCHEMAS = 'https://raw.githubusercontent.com/yannh/kubernetes-json-schema/d1c4696e4196b30341bd6831f1eaead0585ce936/{{.NormalizedKubernetesVersion}}-standalone{{.StrictSuffix}}/{{.ResourceKind}}{{.KindSuffix}}.json';
+/** What each kind of object may hold. The site of the single files refuses whoever asks for many, so the workflow takes a copy with git. */
+export const SCHEMAS = Object.freeze({ repository: 'yannh/kubernetes-json-schema', commit: 'd1c4696e4196b30341bd6831f1eaead0585ce936' });
+const SCHEMA = '{{.NormalizedKubernetesVersion}}-standalone{{.StrictSuffix}}/{{.ResourceKind}}{{.KindSuffix}}.json';
 
 export const CHART = join(repoRoot, 'deploy/helm/ameen');
 export const EXAMPLES = join(repoRoot, 'deploy/helm/examples');
@@ -48,7 +51,9 @@ export function openChart() {
   /** @param {string} yaml @param {string} version */
   const kubeconform = (yaml, version) => {
     // OpenShift's own kinds have no schema there; the tests look at them by hand.
-    const args = ['-strict', '-summary', '-kubernetes-version', version, '-schema-location', SCHEMAS, '-skip', 'route.openshift.io/v1/Route', '-'];
+    const copy = engine === undefined ? process.env['CHART_SCHEMAS'] : undefined;
+    const from = copy ? copy : `https://raw.githubusercontent.com/${SCHEMAS.repository}/${SCHEMAS.commit}`;
+    const args = ['-strict', '-summary', '-kubernetes-version', version, '-schema-location', `${from}/${SCHEMA}`, '-skip', 'route.openshift.io/v1/Route', '-'];
     const [command, before] = engine === undefined ? [process.env['KUBECONFORM'] ?? 'kubeconform', []] : [engine, ['run', '--rm', '--interactive', IMAGES.kubeconform]];
     return run(command, [...before, ...args], { input: yaml });
   };

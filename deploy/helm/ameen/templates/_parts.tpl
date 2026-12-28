@@ -21,6 +21,9 @@ Takes (list . "writes") where the pod writes into a volume, which then belongs t
 {{- $ := index . 0 -}}
 automountServiceAccountToken: false
 enableServiceLinks: false
+# A question for a name can be lost on its way, and is asked again after five seconds by default. Five times one second:
+# an answer that is late counts as long as anybody asks, so a DNS that needs seconds is still heard (decision 0108).
+dnsConfig: { options: [{ name: timeout, value: "1" }, { name: attempts, value: "5" }] }
 securityContext:
   runAsNonRoot: true
   {{- if ne $.Values.platform "openshift" }}

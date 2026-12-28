@@ -1,7 +1,7 @@
 /**
  * Writes the files of the operator into a directory that the containers of one task share, and makes room for the
  * socket of the reader: for a service that can mount no file and whose shared directories belong to root, such as
- * ECS (decision 0108). It runs first, ends, and is given no secret.
+ * ECS (decision 0109). It runs first, ends, and is given no secret.
  * Usage: node tools/place-files.mjs
  *   PLACE_INTO      the directory
  *   PLACE_FILES     a JSON object: the name of each file, and its text

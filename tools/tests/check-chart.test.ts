@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { IMAGES, KUBERNETES } from '../lib/helm.mjs';
+import { IMAGES, KUBERNETES, SCHEMAS } from '../lib/helm.mjs';
 import { ROOT } from './server-helpers.js';
 
 const run = (env: Record<string, string>): { readonly status: number | null; readonly said: string } => {
@@ -33,6 +33,9 @@ test('GitHub has the same versions, each with a checksum, must render the chart,
   assert.ok(job.includes(`helm-v${/:([\d.]+)@/.exec(IMAGES.helm)?.[1]}-linux-amd64.tar.gz`) && job.includes(`kubeconform/releases/download/${/:(v[\d.]+)@/.exec(IMAGES.kubeconform)?.[1]}/`));
   assert.equal([...job.matchAll(/^ +fetch \S+ https:\/\/\S+ [0-9a-f]{64}$/gm)].length, 4);
   assert.match(job, new RegExp(`kindest/node:v${KUBERNETES.tried.replaceAll('.', '\\.')}@sha256:[0-9a-f]{64}`));
+  // One by one from their site they were refused, and a release stood still.
+  assert.ok(job.includes(` https://github.com/${SCHEMAS.repository}.git ${SCHEMAS.commit}\n`) && job.includes(`--no-cone v${KUBERNETES.oldest}-standalone-strict/ v${KUBERNETES.tried}-standalone-strict/\n`));
+  assert.match(job, /CHART_SCHEMAS: \/opt\/cluster\/schemas\n/);
   assert.match(job, /run: npm run check:chart\n +env:\n +REQUIRE_CHART_TOOLS: "1"/);
   assert.match(job, /npm run test:cluster -- /);
 });

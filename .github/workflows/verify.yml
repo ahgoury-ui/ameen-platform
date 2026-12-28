@@ -133,6 +133,7 @@ jobs:
       HELM: /opt/cluster/helm
       KUBECTL: /opt/cluster/kubectl
       KUBECONFORM: /opt/cluster/kubeconform
+      CHART_SCHEMAS: /opt/cluster/schemas
       KIND_NODE: docker.io/kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -153,6 +154,11 @@ jobs:
           tar --extract --gzip --file helm.tar.gz --strip-components 1 linux-amd64/helm
           tar --extract --gzip --file kubeconform.tar.gz kubeconform
           chmod 0755 helm kubectl kind kubeconform
+          # What kubeconform compares with (tools/lib/helm.mjs), at once: asked for one by one, the site refuses them.
+          git init --quiet schemas && cd schemas
+          git sparse-checkout set --no-cone v1.30.0-standalone-strict/ v1.37.0-standalone-strict/
+          git fetch --quiet --depth 1 --filter=blob:none https://github.com/yannh/kubernetes-json-schema.git d1c4696e4196b30341bd6831f1eaead0585ce936
+          git -c advice.detachedHead=false checkout --quiet FETCH_HEAD
       - run: npm ci
       - name: Render the chart and look at its walls
         run: npm run check:chart

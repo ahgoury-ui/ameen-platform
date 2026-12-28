@@ -13,7 +13,7 @@ const between = (from: string, to: string): string => {
   return guide.slice(at + from.length, guide.indexOf(to, at + from.length)).replaceAll('<file>', 'one.backup');
 };
 const RESTORE = between('# Compose\nimage=', '\n\n#').replace(/^/, 'image=');
-const BACK = between('**To go back to the old database** with Compose:\n\n```\n', '\n```');
+const BACK = between('was not copied to its end:\n\n```\n', '\n```');
 const SH = ['/bin/sh', 'C:/Program Files/Git/bin/sh.exe'].find((path) => existsSync(path));
 
 /** What docker is asked to do, without what only looks. `fails` is the command that ends with an error. */
@@ -34,7 +34,7 @@ const options = { skip: SH === undefined ? 'no shell here to run the commands wi
 test('a restore keeps the old database, and one that is kept already is never written over', options, () => {
   const steps = done(RESTORE, { kept: false });
   assert.deepEqual(steps.map((step) => /^(compose (?:down|up|run)|run|volume rm)/.exec(step)?.[1]), ['compose down', 'run', 'volume rm', 'compose up', 'compose run', 'compose up']);
-  assert.match(steps[1] ?? '', /ameen_postgres:\/from:ro .*ameen_postgres_before:\/to .*postgres@sha256:1 -a \/from\/\. \/to\/$/);
+  assert.match(steps[1] ?? '', /ameen_postgres:\/from:ro .*ameen_postgres_before:\/to .*postgres@sha256:1 -c cp -a \/from\/\. \/to\/ && sync && touch \/to\/copy-is-whole$/, 'the mark comes last');
   assert.deepEqual(done(RESTORE, { kept: true }), [], 'the whole block once more, after a restore that failed');
   assert.deepEqual(done(RESTORE, { kept: false, image: '' }), []);
 });
@@ -45,7 +45,10 @@ test('what follows a step that failed is not done', options, () => {
 });
 
 test('the way back removes nothing unless the old database is there to come back', options, () => {
-  assert.match(done(BACK, { kept: true })[2] ?? '', /ameen_postgres_before:\/from:ro .*ameen_postgres:\/to /);
+  const steps = done(BACK, { kept: true });
+  assert.match(steps[0] ?? '', /--entrypoint ls .*\/from\/copy-is-whole$/);
+  assert.match(steps[3] ?? '', /ameen_postgres_before:\/from:ro .*ameen_postgres:\/to .*&& rm \/to\/copy-is-whole$/, 'the mark does not come along, where it would vouch for the next copy');
+  assert.equal(done(BACK, { kept: true, fails: '--entrypoint ls' }).length, 1, 'a copy that was cut off is no database to go back to');
   assert.deepEqual(done(BACK, { kept: false }), []);
   assert.deepEqual(done(BACK, { kept: true, image: '' }), []);
 });

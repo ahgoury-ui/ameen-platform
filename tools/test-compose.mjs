@@ -155,8 +155,11 @@ const CHECKS = [
     compose('down', '--timeout', '60');
     // The old data stay until the new ones are there, as in the guide.
     const postgres = compose('config', '--images', 'postgres').trim().split('\n').at(-1) ?? '';
-    const copy = (/** @type {string} */ from, /** @type {string} */ to) => assert.equal(run(engine, ['run', '--rm', '--volume', `${project}_${from}:/from:ro`, '--volume', `${project}_${to}:/to`, '--entrypoint', 'cp', postgres, '-a', '/from/.', '/to/']).status, 0);
-    copy('postgres', 'postgres_before');
+    const copy = (/** @type {string} */ from, /** @type {string} */ to, /** @type {string} */ then) => assert.equal(run(engine, ['run', '--rm', '--volume', `${project}_${from}:/from:ro`, '--volume', `${project}_${to}:/to`, '--entrypoint', 'sh', postgres, '-c', `cp -a /from/. /to/ && ${then}`]).status, 0);
+    const whole = () => run(engine, ['run', '--rm', '--volume', `${project}_postgres_before:/from:ro`, '--entrypoint', 'ls', postgres, '/from/copy-is-whole']).status;
+    assert.notEqual(whole(), 0, 'nothing was copied yet');
+    copy('postgres', 'postgres_before', 'sync && touch /to/copy-is-whole');
+    assert.equal(whole(), 0);
     assert.equal(run(engine, ['volume', 'rm', `${project}_postgres`]).status, 0);
     compose('up', '--detach', 'postgres');
     assert.match(compose('run', '--rm', 'restore', `/backups/${name}`), /everything up to .* is back/);
@@ -167,7 +170,7 @@ const CHECKS = [
     // And the way back to the old ones, which know of no restore.
     compose('down', '--timeout', '60');
     assert.equal(run(engine, ['volume', 'rm', `${project}_postgres`]).status, 0);
-    copy('postgres_before', 'postgres');
+    copy('postgres_before', 'postgres', 'rm /to/copy-is-whole');
     compose('up', '--detach');
     await untilAnswered('/openapi.json', 200);
     assert.ok(records() >= before);

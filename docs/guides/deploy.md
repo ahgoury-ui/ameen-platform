@@ -1,6 +1,6 @@
 # Deploy
 
-One image for every topology, two recipes for one machine, and a Helm chart for clusters. Decisions [0097](../decisions/0097-documents-are-read-where-there-is-no-network.md) to [0100](../decisions/0100-one-machine.md), and [0103](../decisions/0103-the-closed-reader-in-a-cluster.md) and [0104](../decisions/0104-the-chart.md) for clusters. What the settings mean is in the guide [Server](server.md).
+One image for every topology, two recipes for one machine, and a Helm chart for clusters. Decisions [0097](../decisions/0097-documents-are-read-where-there-is-no-network.md) to [0100](../decisions/0100-one-machine.md), and [0103](../decisions/0103-the-closed-reader-in-a-cluster.md) and [0104](../decisions/0104-the-chart.md) for clusters, [0105](../decisions/0105-how-a-release-is-made.md) for releases and [0106](../decisions/0106-blue-and-green.md) for blue and green. What the settings mean is in the guide [Server](server.md).
 
 ## The image
 
@@ -32,9 +32,87 @@ Once, on a machine of the owner's:
 npm run make:pack-key -- --private <file outside the repository> --public pack-keys.json
 ```
 
-Neither file may be there before, and either both are made or none. The private one can be read by you alone (on Windows, by whoever may read its directory) and is never printed: put it into the secret store of whoever builds releases, and delete it. Do not make it by sending the output of a command into a file. `pack-keys.json` begins with the `id` of the key, which is `PACK_KEY_ID` of the build: a build does not notice by itself that a secret is another one. Publish `pack-keys.json` with the release. Each operator names it in `PACKS_TRUSTED_KEYS`. An image without a key of its own does not start in production, and one that is signed with the development key is never made to.
+Neither file may be there before, and either both are made or none. The private one can be read by you alone (on Windows, by whoever may read its directory) and is never printed: put it into the secret store of whoever builds releases, and delete it. Do not make it by sending the output of a command into a file. `pack-keys.json` begins with the `id` of the key, which is `PACK_KEY_ID` of the build: a build does not notice by itself that a secret is another one. `pack-keys.json` is published with the release ([below](#making-a-release)). Each operator names it in `PACKS_TRUSTED_KEYS`. An image without a key of its own does not start in production, and one that is signed with the development key is never made to.
 
 For a new key, add its public half to the list `keys` in the file of trusted keys on every node, bring the release that is signed with it, and then take the old one out.
+
+## Checking a release
+
+A release is an image for x86-64 and arm64, a chart, and the files on its page. Everything is signed by the workflow of this repository at the tag of the version, and by nobody else. Check it before you install it, with `cosign` (3 or later), `helm`, `curl` and `sha256sum`. Say which release:
+
+```
+version=1.2.3
+repository=<owner>/<repository>
+```
+
+Fetch its files into a directory of its own:
+
+```
+mkdir "ameen-$version" && cd "ameen-$version"
+curl --fail --location --remote-name-all "https://github.com/$repository/releases/download/v$version/{SHA256SUMS,SHA256SUMS.sigstore.json,IMAGE,CHART,NOTES.md,pack-keys.json,sbom-linux-amd64.cdx.json,sbom-linux-arm64.cdx.json}"
+```
+
+Check them, the image and the chart. It ends at the first thing that does not hold, and the last line is there only when all of it does:
+
+```
+(
+  set -eu
+  check() { what=$1; shift; cosign "$what" --certificate-identity "https://github.com/$repository/.github/workflows/release.yml@refs/tags/v$version" --certificate-oidc-issuer https://token.actions.githubusercontent.com "$@" > /dev/null; }
+  check verify-blob --bundle SHA256SUMS.sigstore.json SHA256SUMS
+  sha256sum --check --strict SHA256SUMS
+  image=$(cat IMAGE)
+  chart=$(cat CHART)
+  check verify "$image"
+  check verify-attestation --type cyclonedx "$image"
+  check verify-attestation --type slsaprovenance1 "$image"
+  check verify "$chart"
+  echo "$repository $version is whole and signed: $image"
+)
+```
+
+Take the chart. It names the image by its digest:
+
+```
+helm pull "oci://$(cat CHART)" --untar --untardir deploy/helm
+```
+
+`IMAGE` is what Compose and the steps for a cluster call `<image@digest>`, `pack-keys.json` are the public keys of the release, and `sbom-….cdx.json` lists the parts of the image (CycloneDX). Compare `pack-keys.json` with that of the release before: when it is another key, the notes or the owner must say why. Read `NOTES.md` for the changes of the schema. Into a registry of your own bring the image with its signatures: `oras cp --recursive "$(cat IMAGE)" <your registry>/ameen`; the same commands then check it there.
+
+Your cluster can do this for each pod with a policy for signatures (Sigstore's policy controller, Kyverno). None is in the chart.
+
+## Making a release
+
+For the owner of the repository. Once, in the settings of the repository, and without them no release is made:
+
+1. **Environment `release`:** "Required reviewers" with at least one person, and "Deployment branches and tags" with the one pattern `v*` for tags.
+2. **The key of the packs** ([below](#the-key-of-a-release)): the private file as the secret `PACK_KEY` **of that environment**, and not of the repository, where every branch could read it. The public one as `deploy/release/pack-keys.json`, by a pull request.
+3. **Rules** (Settings, Rules): nobody pushes to `main` past a pull request with green checks, and only you may make, move or delete tags `v*`. Whoever can make such a tag can have something signed in the name of this repository.
+4. **The registry**, where it is not `ghcr.io/<owner>/<repository>`: the variable `RELEASE_IMAGE`, `REGISTRY_USERNAME`, and the secret `REGISTRY_PASSWORD` of the environment. GitHub keeps a new package private: make the image and `ameen` below it public after the first release, or customers sign in.
+
+Try it at any time with "Run workflow" of `release` on a branch: a rehearsal, which publishes nothing. With `sign_with: github` it signs as a release does, and Sigstore's public log keeps that for ever.
+
+Then a tag on `main`:
+
+```
+git tag v1.2.3 <commit on main> && git push origin v1.2.3
+```
+
+You are asked twice: before the packs are signed, when the tests have passed, and before anything is published, when it was built, tried, scanned and signed. Look at the summary of the run before you agree the second time.
+
+- **A known weakness stops it** when it is high or critical and there is a corrected version. Bring that version; new bases are a new digest in the `Dockerfile`. To accept one for a while, add to `deploy/release/accepted-weaknesses.json` an entry with `id`, `package`, `reason` and `until` (at most 90 days ahead). When that day is over, no release is made until the entry is gone or decided anew.
+- **It failed half-way:** "Re-run failed jobs" goes on with the same image. A complete run anew builds another image, and one that has its version already is never changed: make the next version.
+- **A release that was wrong** is not taken back but followed by the next one.
+
+### Letting GitHub deploy
+
+For whoever wants that. The workflow `deploy`, started by hand on `main`, checks a release as above and then does one of two things. Both need the environment `production`, with a person who must agree, for the branch `main` alone.
+
+- `cluster`: "A new release" [below](#a-cluster-kubernetes-and-openshift), with the variable `VALUES` (your `values.yaml`, without `image`) and the secret `KUBECONFIG` of the environment. Give it an account that may change this one namespace and nothing else, and reach the cluster from GitHub's machines. The first installation is yours.
+- `gitops`: a pull request to the repository Argo CD or Flux follows, which changes `name` and `digest` below `image:` in one file. Variables `GITOPS_REPOSITORY` and `GITOPS_FILE`, secret `GITOPS_TOKEN` with the right to push a branch and open a pull request there. It never writes to the branch the clusters follow. By hand, for any Git server:
+
+```
+node tools/release/gitops.mjs --repository <address> --file <path in it> --image "$(cat IMAGE)" --version <version>
+```
 
 ## The reader of documents
 
@@ -145,7 +223,7 @@ Old releases under `/opt/ameen/releases` are yours to remove, except the two tha
 
 The chart is `deploy/helm/ameen`. It needs Kubernetes 1.30 or later (OpenShift 4.17), Helm, nodes with x86-64 or arm64, on your machine `kubectl`, `openssl` and Docker or Podman, and a PostgreSQL of yours with the roles of the guide [Store](store.md#postgresql-roles): there is none in it.
 
-Work in an empty directory outside of the repository, and copy `deploy` into it. Copy `deploy/helm/examples/kubernetes.yaml` to `values.yaml` and fill it in. On OpenShift give `deploy/helm/examples/openshift.yaml` as a second file: `--values values.yaml --values openshift.yaml`. The chart renders nothing until the image, the secrets, the way in, the network and the reader are decided, and says everything that is missing at once.
+Work in the directory of a release that you [checked](#checking-a-release), with its chart in `deploy/helm/ameen` and its `pack-keys.json`; or, for an image of your own, in an empty one with a copy of `deploy`. Copy `deploy/helm/examples/kubernetes.yaml` of the repository to `values.yaml` and fill it in. **With the chart of a release take the block `image` out:** the chart names its image, and a value of yours would be taken instead. On OpenShift give `deploy/helm/examples/openshift.yaml` as a second file: `--values values.yaml --values openshift.yaml`. The chart renders nothing until the image, the secrets, the way in, the network and the reader are decided, and says everything that is missing at once.
 
 Put the addresses of the database for its three roles into the files `service-url`, `owner-url` and `backup-url`, the key of the model provider into `model-key` (one word where it needs none), and the public keys of the release into `pack-keys.json`. Name the image of the release, `export AMEEN_IMAGE=<image@digest>` (and `export ENGINE=podman` in place of Docker). Then make the other secrets, and keep a copy of them [apart from the backups](#backup-and-restore). Paste each block as a whole: it ends at the first step that fails. This one leaves nothing half made, and what is there already is kept:
 
@@ -203,7 +281,7 @@ A secret of the cluster can be read by whoever may read secrets in this namespac
 helm install ameen deploy/helm/ameen --namespace ameen --values values.yaml --set-file packKeys=pack-keys.json --wait --timeout 10m
 ```
 
-**A new release** is a new `image.digest` in `values.yaml`, and:
+**A new release** is its own directory with its chart and `pack-keys.json`, and your `values.yaml` copied into it (or a new `image.digest` in `values.yaml`), and then a rolling update:
 
 ```
 helm upgrade ameen deploy/helm/ameen --namespace ameen --values values.yaml --set-file packKeys=pack-keys.json --wait --timeout 10m
@@ -288,6 +366,57 @@ kubectl --namespace ameen logs job/ameen-restore
 When that failed, the pods stay stopped and `kubectl --namespace ameen logs job/ameen-restore` says why. It leaves the database empty, and the same command tries again. Only where it was cut off (its pod killed, its time over) a part can be left: then, as the administrator, `DROP DATABASE ameen;`, **never `ameen_before`**, and go on from `CREATE DATABASE`. When what it says is right, the `helm upgrade` of a new release, without `stopped` and `restore.file`, starts the pods and the nightly backups again; with autoscaling it can begin with one pod. Remove `ameen_before` when all is there. To go back, stop again and give the two databases each other's names.
 
 **Limits.** What the closed reader has less than on one machine is in decision [0103](../decisions/0103-the-closed-reader-in-a-cluster.md). On most clusters a document that fills the reader's memory ends the whole reader; its pod takes no requests until it is back: keep two pods. Only the plugin decides whether a policy is kept. Most ingress controllers send plain HTTP to HTTPS only when an annotation says so. `helm uninstall ameen --namespace ameen` leaves the jobs of the last migration and the last restore, the secrets and the volume.
+
+## Blue and green
+
+In place of a rolling update: the new release starts beside the one that serves, you look at it, and one change sends everybody there. One change brings them back, and no pod has to start for it. It takes twice the pods and connections to the database for that time. Decision [0106](../decisions/0106-blue-and-green.md).
+
+Three releases of the chart, all with the same `values.yaml`: the one that serves (`ameen` here), the new one (`ameen-green`), and `ameen-front`, which is only the way in.
+
+**Once**, to bring in the front. Between the two commands nobody is let in for some seconds: do it at a quiet hour. With `expose.kind: tls-elsewhere` let what stands before the cluster lead to the Service `ameen-front` from now on.
+
+```
+helm upgrade ameen deploy/helm/ameen --namespace ameen --values values.yaml --set-file packKeys=pack-keys.json --wait --timeout 10m --set expose.kind=tls-elsewhere
+helm install ameen-front deploy/helm/ameen --namespace ameen --values values.yaml --set-file packKeys=pack-keys.json --wait --timeout 5m --set front.to=ameen
+```
+
+**The new release**, from its own directory. While it waits (`standby`) it takes no jobs, makes no backup, and its migration only adds to the schema. If one would remove something, nothing is applied, `kubectl --namespace ameen logs job/ameen-green-migrate` says which, and the release has to come by a rolling update.
+
+```
+helm install ameen-green deploy/helm/ameen --namespace ameen --values values.yaml --set-file packKeys=pack-keys.json --wait --timeout 10m --set expose.kind=tls-elsewhere --set standby=true
+```
+
+Look at it with `kubectl --namespace ameen port-forward service/ameen-green 8080`. It works on the real database: what you do there is done. If it did not come up, or you do not want it, remove it before you try another:
+
+```
+helm uninstall ameen-green --namespace ameen --wait
+```
+
+**The switch.** It asks first whether the new one has as many pods ready:
+
+```
+(
+  set -eu
+  from=ameen
+  to=ameen-green
+  ready() { kubectl --namespace ameen get "deployment/$1-server" --output 'jsonpath={.status.readyReplicas}'; }
+  here=$(ready "$from")
+  there=$(ready "$to")
+  [ "${there:-0}" -ge "${here:-1}" ] || { echo "$to has ${there:-0} pods ready and $from ${here:-0}: nothing was changed" >&2; exit 1; }
+  helm upgrade ameen-front deploy/helm/ameen --namespace ameen --values values.yaml --set-file packKeys=pack-keys.json --wait --timeout 5m --set "front.to=$to"
+)
+```
+
+**The way back** is the same block with the two names the other way round. Conversations and open questions go on at either: both have one database.
+
+**When you stay**, give the new one the jobs and the backups, and then remove the old one. There is no way back after that but the one of [a new release](#a-cluster-kubernetes-and-openshift):
+
+```
+helm upgrade ameen-green deploy/helm/ameen --namespace ameen --values values.yaml --set-file packKeys=pack-keys.json --wait --timeout 10m --set expose.kind=tls-elsewhere
+helm uninstall ameen --namespace ameen --wait
+```
+
+The next release is then the other colour, such as `ameen-blue`. The names in the commands of this guide for backups and restores (`cronjob/ameen-backup`, `deployment/ameen-server`) begin with the name of the release that serves. **With GitOps** the switch is `front.to` in the values of the front: one line, by a pull request.
 
 ## Backup and restore
 
@@ -400,7 +529,7 @@ By hand, for other ways to run it: `node tools/backup.mjs <directory> [--keep <n
 
 ## Not there yet
 
-The modules for clouds, and a workflow that publishes a release.
+The modules for clouds. No release has been published yet.
 
 ## Trying the recipes
 
@@ -408,7 +537,7 @@ The modules for clouds, and a workflow that publishes a release.
 node tools/test-compose.mjs --image <image> --keys <public keys>
 node tools/test-vm.mjs --image <image> --keys <public keys>        # needs a privileged container
 npm run check:chart                                                # renders the chart; HELM and KUBECONFORM name the programs, or CHART_TOOLS=container
-npm run test:cluster -- --image <name:tag> --keys <public keys> --here <address> --nodes <network>   # installs it on a cluster made for it
+npm run test:cluster -- --image <name:tag> --keys <public keys> --here <address> --nodes <network> --next <name:tag> --removes <name:tag>   # installs it on a cluster made for it, with two releases that are still to come (tools/cluster/next)
 ```
 
 Each brings its recipe up in a copy, tries it and removes it. **Tried:** Compose from `prepare.sh` to a second start, with PostgreSQL and behind Caddy, a backup, and a restore after the database was gone; systemd with `install.sh`, SQLite, Caddy in front, a second release and the way back, a backup and a restore. **Not tried:** certificates of real hosts (Caddy signs its own for `localhost`); PostgreSQL and `ameen-migrate` under systemd; Caddy's own package, of which only the program is taken; a machine that is started again; a migration that fails; a sign-in to the console.

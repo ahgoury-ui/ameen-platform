@@ -45,8 +45,8 @@ export function kubectlLater(...args: string[]): Promise<string> {
 }
 
 /** The pods of a part of the release that are not on their way out. */
-export function pods(component: string): Plain[] {
-  const { items } = JSON.parse(inSpace('get', 'pods', '--output', 'json', '--selector', `app.kubernetes.io/instance=${RELEASE},app.kubernetes.io/component=${component}`)) as { items: Plain[] };
+export function pods(component: string, release = RELEASE): Plain[] {
+  const { items } = JSON.parse(inSpace('get', 'pods', '--output', 'json', '--selector', `app.kubernetes.io/instance=${release},app.kubernetes.io/component=${component}`)) as { items: Plain[] };
   return items.filter(({ metadata, status }) => metadata.deletionTimestamp === undefined && status.phase === 'Running');
 }
 export const nameOf = (pod: Plain | undefined): string => {

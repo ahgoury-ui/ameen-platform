@@ -1,0 +1,79 @@
+# Brings a release that is published to a cluster, or proposes it to a GitOps repository: for whoever wants GitHub to
+# do that. Started by hand on main, and a person agrees to it (the environment production). What it is told is in
+# docs/guides/deploy.md, "Letting GitHub deploy".
+name: deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "the version of a release, such as 1.2.3"
+        type: string
+        required: true
+      how:
+        description: "cluster: helm upgrade from here. gitops: a pull request that names the new image"
+        type: choice
+        options: [cluster, gitops]
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - run: node tools/release/deploy.mjs plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+
+  cluster:
+    needs: plan
+    if: inputs.how == 'cluster'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: production
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - run: |
+          sh tools/release/tools.sh "$RUNNER_TEMP/bin" cosign helm kubectl
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - run: node tools/release/deploy.mjs cluster
+        env:
+          VERSION: ${{ inputs.version }}
+          VALUES: ${{ vars.VALUES }}
+          KUBECONFIG_TEXT: ${{ secrets.KUBECONFIG }}
+
+  gitops:
+    needs: plan
+    if: inputs.how == 'gitops'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: production
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - run: |
+          sh tools/release/tools.sh "$RUNNER_TEMP/bin" cosign
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - run: node tools/release/deploy.mjs gitops
+        env:
+          VERSION: ${{ inputs.version }}
+          GITOPS_REPOSITORY: ${{ vars.GITOPS_REPOSITORY }}
+          GITOPS_FILE: ${{ vars.GITOPS_FILE }}
+          GH_TOKEN: ${{ secrets.GITOPS_TOKEN }}

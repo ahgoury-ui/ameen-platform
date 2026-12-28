@@ -4,6 +4,8 @@ on:
   pull_request:
   push:
     branches: [main]
+  # A release runs all of this for its own commit (.github/workflows/release.yml).
+  workflow_call:
 
 permissions:
   contents: read
@@ -14,7 +16,7 @@ jobs:
     timeout-minutes: 30
     services:
       postgres:
-        image: docker.io/pgvector/pgvector:pg17
+        image: docker.io/pgvector/pgvector:pg17@sha256:5b07d56d9dff59b4dcfa6bb385f1870c9c4a2f30389bab4444e8d361e0739061
         env:
           POSTGRES_PASSWORD: local-test-only
         ports:
@@ -26,6 +28,8 @@ jobs:
           --health-retries 20
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version-file: .nvmrc
@@ -48,6 +52,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version-file: .nvmrc
@@ -66,6 +72,8 @@ jobs:
       CONTAINER_ENGINE: docker
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version-file: .nvmrc
@@ -97,6 +105,8 @@ jobs:
       KIND_NODE: docker.io/kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version-file: .nvmrc
@@ -124,9 +134,10 @@ jobs:
           /opt/cluster/kind create cluster --config tools/cluster/kind.yaml --image "$KIND_NODE" --wait 180s > "$RUNNER_TEMP/kind.log" 2>&1 & cluster=$!
           docker build --file deploy/docker/Dockerfile --build-arg PACKS=release --build-arg "PACK_KEY_ID=$(node -p 'JSON.parse(fs.readFileSync(process.argv[1])).id' "$RUNNER_TEMP/pack-keys.json")" --secret "id=pack_key,src=$RUNNER_TEMP/pack_key" --tag ameen-platform:ci .
           wait "$cluster" || { cat "$RUNNER_TEMP/kind.log"; exit 1; }
-          /opt/cluster/kind load docker-image ameen-platform:ci --name ameen
+          for next in adds removes; do docker build --build-arg IMAGE=ameen-platform:ci --build-arg "MIGRATIONS=$next" --tag "ameen-platform:$next" tools/cluster/next; done
+          /opt/cluster/kind load docker-image ameen-platform:ci ameen-platform:adds ameen-platform:removes --name ameen
       - name: Install the chart and try it
         run: |
           here="$(docker network inspect kind --format '{{range .IPAM.Config}}{{.Gateway}} {{end}}' | tr ' ' '\n' | grep --max-count 1 '\.')"
           nodes="$(docker network inspect kind --format '{{range .IPAM.Config}}{{.Subnet}} {{end}}' | tr ' ' '\n' | grep --max-count 1 '\.')"
-          npm run test:cluster -- --image docker.io/library/ameen-platform:ci --keys "$RUNNER_TEMP/pack-keys.json" --here "$here" --nodes "$nodes"
+          npm run test:cluster -- --image docker.io/library/ameen-platform:ci --keys "$RUNNER_TEMP/pack-keys.json" --here "$here" --nodes "$nodes" --next docker.io/library/ameen-platform:adds --removes docker.io/library/ameen-platform:removes

@@ -319,7 +319,7 @@ serverless = {
 )
 ```
 
-A right that was just given takes some minutes to be known: when the first `secret set` is forbidden, paste the block again. Then give the right back, take `key_vault_open_to` out, and the vault is closed with the next apply; to change a secret later, do the same again for that time. The same delay can make the first apply with an image fail; apply again.
+A right that was just given takes some minutes to be known: when the first `secret set` is forbidden, paste the block again. Then give the right back, take `key_vault_open_to` out, and the vault is closed with the next apply; to change a secret later, do the same again for that time. The same delay can make the first apply with an image fail; apply again. When no server starts all the same, look first at the log of the container `place`: it writes your files into a directory of which Microsoft does not say who may write there.
 
 ```
 az role assignment delete --role "Key Vault Secrets Officer" --assignee "$(az ad signed-in-user show --query id --output tsv)" --scope "$(az keyvault show --name "$(tofu output -raw key_vault)" --query id --output tsv)"

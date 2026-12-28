@@ -1,3 +1,15 @@
+{{/* Something when a peer of a NetworkPolicy is every pod of the cluster or most of the internet. A podSelector alone is this namespace. */}}
+{{- define "ameen.everybody" -}}
+{{- if hasKey . "ipBlock" -}}
+  {{- $cidr := .ipBlock.cidr -}}
+  {{- if lt (int (splitList "/" $cidr | last)) (ternary 7 8 (contains ":" $cidr)) }}yes{{ end -}}
+{{- else if hasKey . "namespaceSelector" -}}
+  {{- $named := not (empty .namespaceSelector.matchLabels) -}}
+  {{- range .namespaceSelector.matchExpressions }}{{ if eq .operator "In" }}{{ $named = true }}{{ end }}{{ end -}}
+  {{- if not $named }}yes{{ end -}}
+{{- end -}}
+{{- end -}}
+
 {{/* What the schema cannot say. Everything that is missing is named at once, and nothing is rendered. */}}
 {{- define "ameen.check" -}}
 {{- $v := .Values -}}
@@ -33,7 +45,13 @@
 {{- if and (has $v.expose.kind (list "ingress" "route")) (not $v.expose.hosts) }}{{ $p = append $p "expose.hosts must list the hosts" }}{{ end -}}
 {{- if and (eq $v.expose.kind "ingress") (not $v.expose.ingress.tlsSecret) }}{{ $p = append $p "expose.ingress.tlsSecret must name the Secret with the certificate: without one the console and the customers would speak in the clear" }}{{ end -}}
 {{- if not $v.network.ingressFrom }}{{ $p = append $p "network.ingressFrom must say who may open connections to the server" }}{{ end -}}
-{{- range concat $v.network.ingressFrom $v.network.database.to }}{{ if empty . }}{{ $p = append $p "network: an empty peer would be everybody" }}{{ end }}{{ end -}}
+{{- $also := list }}{{ range $v.network.alsoTo }}{{ $also = concat $also .to }}{{ end -}}
+{{- range $where, $peers := dict "ingressFrom" $v.network.ingressFrom "database.to" $v.network.database.to "dns.to" $v.network.dns.to "alsoTo" $also }}
+  {{- range $peers }}
+    {{- if empty . }}{{ $p = append $p (printf "network.%s: an empty peer would be everybody" $where) }}
+    {{- else if and (include "ameen.everybody" .) (not (has $where $v.network.acceptEverybody)) }}{{ $p = append $p (printf "network.%s names everybody: a namespaceSelector without a matchLabels or an In, or more than a /8 (IPv6: /7). Say who it is, or put %s into network.acceptEverybody" $where $where) }}{{ end -}}
+  {{- end -}}
+{{- end -}}
 {{- if not $v.network.database.to }}{{ $p = append $p "network.database.to must say where the database is" }}{{ end -}}
 {{- if and $v.server.autoscaling (lt (int $v.server.autoscaling.max) (int $v.server.replicas)) }}{{ $p = append $p "server.autoscaling.max is less than server.replicas" }}{{ end -}}
 {{- if $p }}{{ fail (printf "\nthe chart is not rendered:\n- %s\n" (join "\n- " (uniq $p))) }}{{ end -}}

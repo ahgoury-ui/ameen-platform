@@ -1,5 +1,6 @@
 # On top of kubernetes.yaml: what is different on OpenShift. No user is named, and the router has the certificates.
 platform: openshift
+# The network of the pods, from which the router comes. Each Route has it write the address of the caller anew.
 trustedProxies: [10.128.0.0/14]
 expose: { kind: route }
 network:

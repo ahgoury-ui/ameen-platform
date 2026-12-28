@@ -37,6 +37,6 @@ setpriv --no-new-privs --seccomp-filter /usr/lib/ameen/no-network.bpf node tools
 | too much memory | the process that took it ends | on most clusters the whole container ends, with what else it was reading, and is started again. Until then its pod gets no requests: one more reason for two pods |
 | no image of its memory on a disk | set | cannot be set. The file system is read-only; what a node does with images is the cluster's to say |
 
-- Who may run commands in the pod (`kubectl exec`) starts processes without the filter. Give that right to nobody who may not read the secrets of the server either.
-- The two containers share the names of sockets that are no files (`abstract`). The server has none.
+- Any process in the pod without the filter could open a socket and pass it to the reader, if somebody controlled both: the containers share the names of sockets that are no files (`abstract`), and the filter lets the reader have those. Ours has none. Such a process comes with `kubectl exec`, a debug container (`kubectl debug`), or a container that something else adds to the pod, as a service mesh does. Give the first two rights to nobody who may not read the secrets of the server either, and leave the pods out of a mesh that adds containers.
+- The containers must not see each other's processes (`shareProcessNamespace`): where both have one user, as on OpenShift, the reader could read the memory of the server. The chart does not ask for it, and the lint refuses it.
 - Each pod of the server has a reader and its memory.

@@ -28,8 +28,9 @@ modelRoutes:
   tasks: { plan: [large, small], compose: [large, small], classify: [small] }
   defaults: { allowedRoutes: [large, small], budgets: { timeZone: UTC, daily: { cost: "20.00" } } }
 
-# The addresses of the pods of the ingress controller, as the server sees them.
-trustedProxies: [10.244.0.0/16]
+# The addresses of the ingress controller alone, as the server sees them, such as a range of its own. Not the network of
+# all pods: whoever is in it could then choose the address that limits and records go by (docs/guides/deploy.md).
+trustedProxies: [10.0.7.0/28]
 expose:
   kind: ingress
   hosts: [platform.example, chat.shop.example]

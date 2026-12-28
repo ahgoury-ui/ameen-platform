@@ -6,6 +6,7 @@ import { loadGatewayConfig } from '@ameen/model-gateway';
 import { checkConfig, checkRoutes } from '../../packages/server/src/preflight.js';
 import { parseOperatorSettings } from '../../packages/server/src/settings.js';
 import { KUBERNETES, openChart } from '../lib/helm.mjs';
+import { exceptsOutside } from '../lib/network-policies.mjs';
 import { breachesOf, containersOf, podOf } from '../lib/restricted.mjs';
 
 type Plain = Record<string, any>;
@@ -146,7 +147,8 @@ test('the network: nothing for any pod but what is named; the way out never lead
   const [out, ...more] = policy('out')['egress'];
   assert.deepEqual([more, out.ports], [[], [{ protocol: 'TCP', port: 443 }]]);
   for (const kept of ['10.0.0.0/8', '100.64.0.0/10', '127.0.0.0/8', '169.254.0.0/16', '172.16.0.0/12', '192.168.0.0/16']) assert.ok(out.to[0].ipBlock.except.includes(kept), kept);
-  for (const kept of ['fc00::/7', 'fe80::/10', '::ffff:0:0/96']) assert.ok(out.to[1].ipBlock.except.includes(kept), kept);
+  for (const kept of ['::/96', '64:ff9b::/96', 'fc00::/7', 'fe80::/10']) assert.ok(out.to[1].ipBlock.except.includes(kept), kept);
+  assert.deepEqual(exceptsOutside(all), [], 'Kubernetes takes them');
   assert.deepEqual(policy('out')['podSelector'].matchExpressions[0].values, ['server', 'worker'], 'migration and backup have no way to the internet');
   assert.ok(!objects(KUBE, ['network.internet=false']).some(({ metadata }) => metadata.name === 'shop-out'));
 });
@@ -177,6 +179,8 @@ test('the way in: over TLS, each host, and only what customers and staff ask for
   const routes = objects(OPENSHIFT).filter(({ kind }) => kind === 'Route');
   assert.equal(new Set(routes.map(({ metadata }) => metadata.name)).size, 10);
   assert.deepEqual(routes.slice(0, 5).map(({ spec }) => spec.path), paths);
+  // The router adds to what the caller says of its address, unless it is told to write it anew.
+  for (const { metadata } of routes) assert.equal(metadata.annotations['haproxy.router.openshift.io/set-forwarded-headers'], 'replace');
   for (const { spec } of routes) assert.deepEqual([spec.tls, spec.to.name, spec.port.targetPort], [{ termination: 'edge', insecureEdgeTerminationPolicy: 'Redirect' }, 'shop', 'http']);
   assert.ok(!objects(OPENSHIFT).some(({ kind }) => kind === 'Ingress'));
   assert.deepEqual(objects(KUBE, ['expose.kind="tls-elsewhere"']).filter(({ kind }) => ['Ingress', 'Route'].includes(kind)), []);

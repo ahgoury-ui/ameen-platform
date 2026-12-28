@@ -62,7 +62,8 @@ spec:
     - to:
         # Private addresses, this machine, and where clouds keep the credentials of machines.
         - ipBlock: { cidr: 0.0.0.0/0, except: [0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16] }
-        - ipBlock: { cidr: "::/0", except: ["::/96", "::ffff:0:0/96", "64:ff9b::/96", "fc00::/7", "fe80::/10"] }
+        # No line for IPv4 written as IPv6 (::ffff:…): Kubernetes takes it for IPv4 and refuses the policy, and it is sent as IPv4 and meets the line above.
+        - ipBlock: { cidr: "::/0", except: ["::/96", "64:ff9b::/96", "fc00::/7", "fe80::/10"] }
       ports: [{ protocol: TCP, port: 443 }]
     {{- end }}
     {{- with $network.alsoTo }}

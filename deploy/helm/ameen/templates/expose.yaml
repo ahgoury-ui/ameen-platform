@@ -36,6 +36,9 @@ kind: Route
 metadata:
   name: {{ include "ameen.name" $ }}-{{ printf "%s%s" $host $path | sha256sum | trunc 10 }}
   labels: {{- include "ameen.labels" (list $ "server") | nindent 4 }}
+  annotations:
+    # The address of the caller as the router sees it, and nothing the caller says of it: the network of the pods is trusted here.
+    haproxy.router.openshift.io/set-forwarded-headers: replace
 spec:
   host: {{ $host | quote }}
   path: {{ $path }}

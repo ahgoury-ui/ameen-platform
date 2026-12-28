@@ -175,7 +175,13 @@ helm install ameen deploy/helm/ameen --namespace ameen --values values.yaml --se
 helm upgrade ameen deploy/helm/ameen --namespace ameen --values values.yaml --set-file packKeys=pack-keys.json --wait --timeout 10m
 ```
 
-The schema is brought up to date first, by a job that alone has the right to; when it fails, no pod is changed, and `kubectl --namespace ameen logs job/ameen-migrate` says why. Then each new pod is ready before an old one stops taking requests. `helm rollback ameen` goes back one release; migrations stay. A changed secret is read by new pods only: `kubectl --namespace ameen rollout restart deployment/ameen-server` (and `ameen-worker`).
+The schema is brought up to date first, by a job that alone has the right to; when it fails, no pod is changed, and `kubectl --namespace ameen logs job/ameen-migrate` says why. It may take nine minutes (`migrate.deadlineSeconds`), and Helm waits ten: for a large database raise both, and keep `--timeout` the longer one, or Helm gives up while the job goes on.
+
+**A second try** removes the job of the first, also one that is still running, and starts another. Migrations that were finished stay; one that was cut off is taken back by the database and done from its beginning. After a first installation that failed, `helm uninstall ameen` comes before the second try.
+
+**Where the database moves**, the job still runs under the network policies of the release before, and cannot reach the new address: put both into `network.database.to` with one upgrade, and change the address with the next.
+
+After the job, each new pod is ready before an old one stops taking requests. `helm rollback ameen` goes back one release; migrations stay. A changed secret is read by new pods only: `kubectl --namespace ameen rollout restart deployment/ameen-server` (and `ameen-worker`).
 
 | Value | |
 |---|---|
@@ -183,8 +189,8 @@ The schema is brought up to date first, by a job that alone has the right to; wh
 | `server.split` | one kind of pod for requests and one for jobs, in place of one for both |
 | `server.autoscaling.mode` | `auto`: only where the cluster measures. A tool that renders without asking the cluster, as GitOps does, must say `on` |
 | `expose.kind` | `ingress` with `ingress.tlsSecret`; `route` for OpenShift, with the router's certificate; `tls-elsewhere`: only the Service, and something of yours in front has the certificates. Only the paths of customers and staff are let in, and health is not among them |
-| `trustedProxies` | the addresses of the pods of the ingress controller. Without them every customer has its address |
-| `network` | who may reach the server, where the database is, and `alsoTo` for private systems and for the metadata address of a cloud's own sign-in. Everything else is refused, **if the network plugin of the cluster keeps policies**: ask, and try it |
+| `trustedProxies` | the addresses of the ingress controller, and no more than those. Without them every customer has its address. Whoever has an address in this list and calls through the controller can choose the address that limits and records go by, if the controller adds to `X-Forwarded-For`. Where its pods have no range of their own, have it write that header anew. The Routes for OpenShift say so to the router; behind a further proxy that ends TLS, every customer then has that proxy's address |
+| `network` | who may reach the server, where the database is, and `alsoTo` for private systems and for the metadata address of a cloud's own sign-in. A peer that is everybody is refused, unless its place is named in `acceptEverybody`. Everything else is refused, **if the network plugin of the cluster keeps policies**: ask, and try it |
 | `authority.configMap` | certificates of your own authority |
 | `environment` | limits and a few other settings of the [kernel guide](kernel.md) |
 

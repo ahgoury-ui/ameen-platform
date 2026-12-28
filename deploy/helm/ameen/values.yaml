@@ -51,7 +51,8 @@ model:
   provider: ""         # a provider of modelRoutes
   firstStart: ask      # adopt or empty for the first start on an empty database, and only then
 
-# The addresses of what stands in front of the pods, or [none]. Behind a proxy that is not named every customer has its address.
+# The addresses of what stands in front of the pods, or [none]: no wider than they are, because whoever has one of
+# them may say which address a customer has. Behind a proxy that is not named every customer has its address.
 trustedProxies: []
 
 # How customers reach it. ingress needs tls.secret; route is OpenShift's; tls-elsewhere makes only the Service, and something of yours has the certificates.
@@ -71,13 +72,16 @@ network:
     ports: [53]        # OpenShift: openshift-dns, and 5353
   # The models and the systems of tenants on the internet, over TLS. Private addresses and the metadata address are not among them.
   internet: true
-  alsoTo: []           # further rules of egress, for private systems
+  alsoTo: []           # further rules of egress, for private systems: [{ to: [peers], ports: [] }]
+  # Where a peer may be everybody, by name: ingressFrom, database.to, dns.to, alsoTo.
+  acceptEverybody: []
 
 # Certificates of your own authority, for the database, sign-in services and systems of tenants: an existing ConfigMap. Added to those everybody knows.
 authority: { configMap: "", key: ca.crt }
 
 migrate:
-  deadlineSeconds: 3600
+  # Shorter than the --timeout of Helm, which would give up while the job goes on. Raise both together.
+  deadlineSeconds: 540
 
 backup:
   enabled: false

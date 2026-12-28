@@ -316,20 +316,14 @@
       "additionalProperties": false,
       "properties": {
         "ingressFrom": {
-          "type": "array",
-          "items": {
-            "type": "object"
-          }
+          "$ref": "#/definitions/peers"
         },
         "database": {
           "type": "object",
           "additionalProperties": false,
           "properties": {
             "to": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
+              "$ref": "#/definitions/peers"
             },
             "port": {
               "type": "integer",
@@ -343,10 +337,7 @@
           "additionalProperties": false,
           "properties": {
             "to": {
-              "type": "array",
-              "items": {
-                "type": "object"
-              }
+              "$ref": "#/definitions/peers"
             },
             "ports": {
               "type": "array",
@@ -364,7 +355,41 @@
         "alsoTo": {
           "type": "array",
           "items": {
-            "type": "object"
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "to"
+            ],
+            "properties": {
+              "to": {
+                "allOf": [
+                  {
+                    "$ref": "#/definitions/peers"
+                  },
+                  {
+                    "minItems": 1
+                  }
+                ]
+              },
+              "ports": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "acceptEverybody": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "ingressFrom",
+              "database.to",
+              "dns.to",
+              "alsoTo"
+            ]
           }
         }
       }
@@ -480,6 +505,88 @@
         "warn",
         "error"
       ]
+    }
+  },
+  "definitions": {
+    "selector": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "matchLabels": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "matchExpressions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "key",
+              "operator"
+            ],
+            "properties": {
+              "key": {
+                "type": "string",
+                "minLength": 1
+              },
+              "operator": {
+                "enum": [
+                  "In",
+                  "NotIn",
+                  "Exists",
+                  "DoesNotExist"
+                ]
+              },
+              "values": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "cidr": {
+      "type": "string",
+      "pattern": "^[0-9A-Fa-f.:]{2,45}/(0|[1-9][0-9]{0,2})$"
+    },
+    "peers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "namespaceSelector": {
+            "$ref": "#/definitions/selector"
+          },
+          "podSelector": {
+            "$ref": "#/definitions/selector"
+          },
+          "ipBlock": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "cidr"
+            ],
+            "properties": {
+              "cidr": {
+                "$ref": "#/definitions/cidr"
+              },
+              "except": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/definitions/cidr"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   }
 }

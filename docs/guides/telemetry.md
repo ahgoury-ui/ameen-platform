@@ -16,14 +16,14 @@ A setting that contradicts another stops the start, and so does a credential tha
 
 | Where | How |
 |---|---|
-| Kubernetes, OpenShift | `telemetry.endpoint`, `telemetry.headers` (an existing Secret) and `telemetry.sampleRatio` in the values. A collector in the cluster also needs `network.collector.to`, and `network.collector.port` for the port of **its pods**; without an endpoint no way to one is open |
+| Kubernetes, OpenShift | `telemetry.endpoint`, `telemetry.headers` (an existing Secret) and `telemetry.sampleRatio` in the values. A collector in the cluster also needs `network.collector.to`, and `network.collector.port` for the port of **its pods**; without an endpoint no way to one is open. A name such as `collector.monitoring.svc` or a private address is in the cluster also with https |
 | Compose | `COMPOSE_FILE=compose.yaml:compose.collector.yaml` and `TELEMETRY_ENDPOINT` in `.env`; with a credential in `secrets/collector-headers` (`chmod 0444`) also `:compose.collector-headers.yaml` |
 | systemd | the lines at the end of `ameen.env.example`; the credential is `/etc/ameen/secrets/collector-headers`. A machine from before this needs `install.sh` of a new release once |
-| Google, AWS, Azure | `environment` of the module, with `TELEMETRY_HEADERS_REF = "env:COLLECTOR_HEADERS"` and `collector-headers` in `more_secrets`. On AWS a server is let out to port 443 alone |
+| Google, AWS, Azure | `environment` of the module, with `TELEMETRY_HEADERS_REF = "env:COLLECTOR_HEADERS"` and `collector-headers` in `more_secrets`: on a deployment that runs, in [this order](clouds.md#a-secret-for-a-deployment-that-runs). On AWS a server is let out to port 443 alone |
 
 ## What is sent
 
-Every span, series and log record names its tenant (`ameen.tenant.id`; `ameen-platform` is the platform itself). **Content is never sent**: no message, answer, name of a customer, value of a field or address. A name that is not in `packages/kernel/src/telemetry/vocabulary.ts` cannot be written, and a value that has not the form of its name is left out. The ids of tenants are sent, so give no tenant an id that is somebody's name or number.
+Every span, series and log record names its tenant (`ameen.tenant.id`; `ameen-platform` is the platform itself). **Content is never sent**: no message, answer, name of a customer, value of a field or address. A name that is not in `packages/kernel/src/telemetry/vocabulary.ts` cannot be written, and a value that has not the form of its name is left out. The ids of tenants are sent, so give no tenant an id that is somebody's name or number. An action that a tenant made itself (`custom.…`) is sent as `custom` and never by its name, which somebody there chose; which one it was is in the audit records.
 
 **Spans.** One tree for each turn. The names and those of `gen_ai.…` attributes are from OpenTelemetry's conventions for generative AI, v0.1.0, which are still in development.
 
@@ -35,11 +35,11 @@ Every span, series and log record names its tenant (`ameen.tenant.id`; `ameen-pl
 | `retrieval` | a search in the knowledge of the tenant |
 | `ameen.check input`, `ameen.check answer` | the checks of the message and of the answer |
 
-**Metrics.** Sums count from the start of a node. No series has a turn, a conversation or a customer in it, and one metric has at most 5000 series; what is over counts in one with `otel.metric.overflow`.
+**Metrics.** Sums count from the start of a node. No series has a turn, a conversation or a customer in it. One metric has at most 500 series for each tenant, and 5000 in all; what is over counts in one for its tenant with `otel.metric.overflow`, and from the thousandth such tenant in one without a tenant.
 
 | Metric | |
 |---|---|
-| `gen_ai.invoke_agent.duration` | time of a turn; with `error.type` when it failed |
+| `gen_ai.invoke_agent.duration` | time of a turn; with `error.type` when it failed. A message that is delivered again adds nothing here and nothing to `ameen.turns`, so one failure is one error. Where a turn first ends an earlier one whose node stopped, its time has that in it, as the customer waited for both; the earlier one has its own beside it |
 | `gen_ai.client.inference.duration`, `gen_ai.client.embeddings.duration`, `gen_ai.execute_tool.duration`, `gen_ai.retrieval.duration` | time of a model, a system, a search |
 | `gen_ai.client.inference.usage.input_tokens`, `gen_ai.client.inference.usage.output_tokens`, `gen_ai.client.inference.usage.cache_read.input_tokens`, `gen_ai.client.embeddings.operation.input_tokens` | tokens as the provider counted them |
 | `ameen.model.estimated_tokens` | the most that calls can have used whose provider gave no count |
@@ -50,14 +50,14 @@ Every span, series and log record names its tenant (`ameen.tenant.id`; `ameen-pl
 | `ameen.action.requests` | actions by tool and `ameen.action.outcome` |
 | `http.server.request.duration` | requests to the API |
 | `ameen.incidents` | what is behind `server.alert` ([server](server.md#watching)); from the start with 0 |
-| `ameen.actions.unfinished` | writes whose outcome nobody knows, for each tenant. Every node with a worker says the same number: take the greatest, not the sum |
-| `ameen.telemetry.lost` | records that did not reach the collector: `queue_full`, `unsent`, `refused` |
+| `ameen.actions.unfinished` | writes whose outcome nobody knows, for each tenant. Every node with a worker says the same number: take the greatest, not the sum. 0 for a tenant that is suspended or deleted, where nobody looks: that is no word on what is left there |
+| `ameen.telemetry.lost` | records that did not reach the collector, under the tenant they were of: `queue_full`, `unsent`, `refused`. Where a collector refuses a part of a request with several tenants, it does not say whose, and that part is under `ameen-platform` |
 
 **Logs** are the lines of stderr, which stay there as well. Lines from before the server is there are on stderr only.
 
 ## When the collector is away
 
-A turn never waits for it. Up to 4096 spans and as many log records wait in memory, a request may take ten seconds, and it is tried again with growing pauses up to thirty seconds. What finds no room is dropped and counted. The log says `telemetry.export.failing` with a reason, then `telemetry.export.restored`; at the stop, which gives it three seconds, `telemetry.export.unsent`. A server that is killed loses what it had not sent.
+A turn never waits for it. Up to 4096 spans and as many log records wait in memory, a request may take ten seconds, and it is tried again with growing pauses up to thirty seconds. What finds no room is dropped and counted. The log says `telemetry.export.failing` with a reason, then `telemetry.export.restored`; at the stop, which gives it three seconds, `telemetry.unsent` with how much was left. A collector that answers with `Retry-After` in seconds is left alone for that long, for five minutes at most; what finds no room meanwhile is lost. A server that is killed loses what it had not sent.
 
 ## Look at it
 
@@ -73,4 +73,5 @@ starts the Collector of OpenTelemetry (a pinned image, with podman or docker), l
 - A trace that a caller sends along (`traceparent`) is not continued, and none is handed to models or systems.
 - Nothing is said of the machine: memory, processor and the database are for the tools of your cluster or cloud.
 - A turn that failed at its last write and is ended by another node can count twice.
+- The boxes for what waits are for all tenants together: one that fills them makes others lose records too. The loss is counted for whoever had it.
 - Tried with the Collector of OpenTelemetry 0.167.0, and with no vendor's own receiver.

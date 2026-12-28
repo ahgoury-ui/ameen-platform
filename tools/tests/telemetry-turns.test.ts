@@ -71,7 +71,8 @@ test('the figures of the service objectives: turns and their time, errors, actio
   await world.server.stop();
   const mine = { 'ameen.tenant.id': SHOP, 'ameen.channel': 'web' };
   assert.equal(totalOf(collector, 'ameen.turns', mine), 3, 'a message that is delivered twice is one turn');
-  assert.equal(totalOf(collector, 'gen_ai.invoke_agent.duration', mine), 4);
+  assert.equal(totalOf(collector, 'gen_ai.invoke_agent.duration', mine), 3, 'and has one time');
+  assert.equal(collector.spans().filter((span) => span.name === 'invoke_workflow' && about(span)['ameen.turn.repeated'] === true).length, 1, 'the second delivery is a span that says so');
   assert.equal(totalOf(collector, 'ameen.action.requests', { ...mine, 'gen_ai.tool.name': 'orders.track_order', 'ameen.action.outcome': 'executed' }), 1);
   assert.equal(totalOf(collector, 'gen_ai.execute_tool.duration', { ...mine, 'gen_ai.tool.name': 'orders.track_order' }), 1);
   assert.ok(totalOf(collector, 'ameen.model.calls', { ...mine, 'gen_ai.request.model': 'now-model', 'ameen.model.outcome': 'served', 'ameen.model.fallback': false }) > 0);
@@ -100,9 +101,14 @@ function personalIn(raw: string, values: readonly string[]): string[] {
   const plain = [raw, raw.normalize('NFKC')];
   const literal = LITERALS.filter((one) => plain.some((text) => text.includes(one) || text.includes(encodeURIComponent(one)) || text.includes(JSON.stringify(one).slice(1, -1))));
   // The numbers of turns and requests are random letters and digits, and are held to their form instead.
-  const seen = values.filter((value) => !ID.test(value) && detectPersonalData(value).length > 0);
-  return [...literal, ...seen];
+  const told = values.filter((value) => !ID.test(value));
+  const seen = told.filter((value) => detectPersonalData(value).length > 0);
+  // Written another way it is the same: SARA, sara-al-mansouri, sara_mansouri, or a number with other signs in it.
+  const other = LITERALS.filter((one) => told.some((value) => bare(value).includes(bare(one))));
+  return [...literal, ...seen, ...other];
 }
+/** Letters and digits alone, small ones, without the numbers the platform makes. */
+const bare = (text: string): string => text.normalize('NFKC').replace(/\b[a-z][a-z0-9]{0,15}_[0-9a-hjkmnp-tv-z]{26}\b/g, ' ').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 
 /** Every text in what was sent, but the random numbers of traces and spans and the times. */
 function textsIn(value: unknown, key = ''): string[] {
@@ -111,8 +117,15 @@ function textsIn(value: unknown, key = ''): string[] {
   return value !== null && typeof value === 'object' ? Object.entries(value).flatMap(([name, one]) => [name, ...textsIn(one, name)]) : [];
 }
 
-test('nothing of a customer leaves: not in a trace, a figure or a log line, in English or in Arabic, whatever goes well or wrong', async (t) => {
-  for (const [name, value] of Object.entries(PERSONAL)) assert.notDeepEqual(personalIn(`{"a":"x ${value} y"}`, [`x ${value} y`]), [], `the scan itself finds ${name}`);
+test('the scan finds what is made up, also in capitals and as a part of a name', () => {
+  for (const [name, value] of Object.entries(PERSONAL)) {
+    const slug = value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-');
+    for (const text of [`x ${value} y`, value.toUpperCase(), slug, slug.replaceAll('-', '_'), `custom.call_${slug.replaceAll('-', '')}`]) assert.notDeepEqual(personalIn(`{"a":"${text}"}`, [text]), [], `${name}: ${text}`);
+  }
+  assert.deepEqual(personalIn('{"a":"orders.track_order"}', ['orders.track_order', 'demo-shop', 'ameen.turns']), []);
+});
+
+for (const exporter of ['otlp', 'console']) test(`${exporter}: nothing of a customer leaves: not in a trace, a figure or a log line, in English or in Arabic, whatever goes well or wrong`, async (t) => {
   const { config, fetcher, asked, models } = modelWorld(t);
   // The system of the shop repeats all of it, in an answer and in a failure.
   let status = 200;
@@ -126,7 +139,9 @@ test('nothing of a customer leaves: not in a trace, a figure or a log line, in E
     if (broken && call === 'events.append') throw new Error(`cannot write ${Object.values(PERSONAL).join('; ')}`);
     return undefined;
   });
-  const { world, collector } = await watched(t, { tenants: [BANK], config, server: { fetcher, transport, wrapStore } });
+  // What the other one writes to the standard output is kept as if it had been sent.
+  const write = (text: string): void => void collector.received.push({ path: 'stdout', headers: {}, text });
+  const { world, collector } = await watched(t, { tenants: [BANK], config, server: { fetcher, transport, wrapStore, telemetry: { write } } }, exporter === 'console' ? { exporter, endpoint: undefined } : {});
   const people = await seedDemoTenant(world.server.modules, { tenant: SHOP, pack: 'generic', signIn: world.signIn });
   await connectDemoTenant(world.server.modules, { tenant: SHOP, pack: 'generic', location: 'https://93.184.215.14/api', people });
   const messages = [
@@ -159,7 +174,9 @@ test('nothing of a customer leaves: not in a trace, a figure or a log line, in E
 
   const raw = collector.received.map(({ text }) => text);
   assert.ok(collector.spans().filter(({ name }) => name === 'invoke_workflow').length >= turns);
-  assert.ok(collector.logs().some(({ severityText }) => severityText === 'ERROR' || severityText === 'WARN') && collector.metrics().size > 8, 'all three signals');
+  assert.ok(collector.metrics().size > 8 && collector.received.every(({ path }) => (path === 'stdout') === (exporter === 'console')));
+  // With `console` the log is on stderr alone, as ever, and is looked through below.
+  assert.equal(collector.logs().some(({ severityText }) => severityText === 'ERROR' || severityText === 'WARN'), exporter === 'otlp', 'all three signals');
   assert.deepEqual(raw.flatMap((text) => personalIn(text, textsIn(JSON.parse(text)))), []);
   const lines = world.log.map((line) => JSON.stringify(line));
   assert.ok(lines.length > 20);

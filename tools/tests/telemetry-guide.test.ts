@@ -1,6 +1,6 @@
 /** What the guide says of telemetry is what the platform has, and what the recipes for one machine say is accepted. */
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { TELEMETRY_METRICS, TELEMETRY_SPANS, configFromEnv, loadConfig } from '@ameen/kernel';
@@ -16,6 +16,25 @@ test('the guide has every metric and every span, and names no metric that is not
   assert.deepEqual(metrics.sort(), Object.keys(TELEMETRY_METRICS).sort());
   const spans = rows('\n| Span |', '**Metrics.**');
   for (const name of Object.keys(TELEMETRY_SPANS)) assert.ok(spans.includes(`\`${name}`), name);
+});
+
+test('the guide names the lines of the log about the export as the server writes them', () => {
+  const directory = 'packages/server/src/telemetry';
+  const code = readdirSync(join(repoRoot, directory)).map((name) => read(`${directory}/${name}`)).join('\n');
+  const written = [...code.matchAll(/log\('\w+', '(telemetry\.[\w.]+)'/g)].map(([, name]) => name);
+  assert.ok(written.length >= 3);
+  const [, told = ''] = GUIDE.split('\n## When the collector is away\n');
+  const named = [...(told.split('\n## ')[0] ?? '').matchAll(/`(telemetry\.[\w.]+)`/g)].map(([, name]) => name);
+  assert.deepEqual([...new Set(named)].sort(), [...new Set(written)].sort());
+});
+
+test('a secret for a deployment that runs: the place is one the modules make, and no list leaves the key of the model out', () => {
+  const guide = read('docs/guides/clouds.md');
+  const places = [...guide.matchAll(/-target='(\w+)\.(\w+)\["([a-z-]+)"\]'/g)].map(([, type, name, key]) => [type, name, key]);
+  assert.deepEqual(places, [['google_secret_manager_secret', 'this', 'collector-headers'], ['aws_secretsmanager_secret', 'this', 'collector-headers']]);
+  for (const [cloud, type] of [['gcp', places[0]?.[0]], ['aws', places[1]?.[0]]] as const) assert.match(read(`deploy/terraform/${cloud}/secrets.tf`), new RegExp(`resource "${type ?? ''}" "this" \\{\\s+for_each\\s+= local\\.secrets`), cloud);
+  const lists = [...guide.matchAll(/more_secrets\s*=\s*\[([^\]]*)\]/g)].map(([, names = '']) => names);
+  assert.ok(lists.length > 0 && lists.every((names) => names.includes('"model-key"')), lists.join('; '));
 });
 
 /** The least that production needs, beside what is tried. */

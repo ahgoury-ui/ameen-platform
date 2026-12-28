@@ -1,4 +1,4 @@
-import { ErrorCodes, PlatformError, type TenantId } from '@ameen/kernel';
+import { ErrorCodes, PlatformError, type MigrateOptions, type TenantId } from '@ameen/kernel';
 import type { LeaseRequest, LeaseRow } from '../backend.js';
 import type { ChangeSource } from '../changes.js';
 
@@ -49,7 +49,7 @@ export interface SqlDatabase extends ChangeSource {
   announce(tx: SqlTx): Promise<void>;
   leaseJobs(queues: readonly string[], request: LeaseRequest): Promise<readonly LeaseRow[]>;
   sweepExpired(limit: number): Promise<number>;
-  migrate(): Promise<readonly string[]>;
+  migrate(options?: MigrateOptions): Promise<readonly string[]>;
   ready(): Promise<void>;
   close(force: boolean): Promise<void>;
 }

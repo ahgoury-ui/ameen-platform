@@ -1,4 +1,4 @@
-import type { Clock, TenantId } from '@ameen/kernel';
+import type { Clock, MigrateOptions, TenantId } from '@ameen/kernel';
 import type pg from 'pg';
 import type { LeaseRequest, LeaseRow } from '../backend.js';
 import type { Look, StreamKey } from '../changes.js';
@@ -113,8 +113,8 @@ export class PostgresDatabase implements SqlDatabase {
     return this.#look.look(cursor, streams, prefixes);
   }
 
-  async migrate(): Promise<string[]> {
-    const applied = await this.#migrator.run();
+  async migrate(options?: MigrateOptions): Promise<string[]> {
+    const applied = await this.#migrator.run(options);
     // The tables may now belong to this role: look again before serving tenants with it.
     this.#session = undefined;
     return applied;

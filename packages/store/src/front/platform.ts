@@ -117,9 +117,9 @@ export function platformFront(parts: FrontParts): Omit<StorePlatformPort, 'close
         leave();
       };
     },
-    async migrate(scope) {
+    async migrate(scope, options) {
       assertPlatformScope(scope);
-      return backend.platform.migrate();
+      return backend.platform.migrate(options);
     },
     async ready(scope) {
       assertPlatformScope(scope);

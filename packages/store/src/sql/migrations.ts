@@ -1,5 +1,5 @@
 import { readFileSync, readdirSync } from 'node:fs';
-import { ErrorCodes, PlatformError, cryptoRegistry, toPlatformError } from '@ameen/kernel';
+import { ErrorCodes, PlatformError, cryptoRegistry, toPlatformError, type MigrateOptions } from '@ameen/kernel';
 import { checkMigration, type OnlineIndex } from './migration-check.js';
 import { UnreadableSql, type SqlDialect } from './tokens.js';
 
@@ -105,13 +105,18 @@ async function naming(migration: Migration, statement: number, work: () => Promi
 
 /**
  * Applies what is pending, each migration in its own transaction together with its record. When one
- * fails, those before it stay applied and the next run starts with the one that failed.
+ * fails, those before it stay applied and the next run starts with the one that failed. With
+ * `expandOnly`, one that is a `contract` keeps all of them from being applied.
  */
-export async function applyMigrations(target: MigrationTarget, known: readonly Migration[]): Promise<string[]> {
+export async function applyMigrations(target: MigrationTarget, known: readonly Migration[], { expandOnly = false }: MigrateOptions = {}): Promise<string[]> {
   const done: string[] = [];
   for (;;) {
     const next = await target.transaction(async (tx) => {
-      const [migration] = pendingMigrations(known, await tx.applied());
+      const pending = pendingMigrations(known, await tx.applied());
+      // Looked at before the first one is applied: half of a release's changes help nobody.
+      const contracts = expandOnly ? pending.filter(({ phase }) => phase === 'contract').map(({ version }) => version) : [];
+      if (contracts.length > 0) throw new PlatformError(ErrorCodes.CONFLICT, `${contracts.join(', ')} would remove what the release that serves may still use; nothing was applied`);
+      const [migration] = pending;
       if (migration && !migration.index) {
         for (const [index, statement] of migration.statements.entries()) await naming(migration, index + 1, () => tx.execute(statement));
         await tx.record(migration);

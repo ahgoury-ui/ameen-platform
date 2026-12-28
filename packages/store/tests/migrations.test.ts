@@ -68,6 +68,17 @@ test('each migration is applied on its own: when one fails, those before it stay
   assert.deepEqual(await applyMigrations(database, [one, fixed, three]), ['0002_x', '0003_x']);
 });
 
+test('beside a release that serves nothing is removed: with a contract among what is pending, not even what comes before it is applied', async () => {
+  const [one, two, three] = [['0001_a', EXPAND], ['0002_b', EXPAND], ['0003_c', '-- phase: contract\n']]
+    .map(([version, phase]) => parseMigration(`${version}.sql`, phase === EXPAND ? `${phase}CREATE TABLE ${version?.slice(5)} (x int);` : `${phase}DROP TABLE a;`, 'sqlite')) as [Migration, Migration, Migration];
+  const database = fakeDatabase();
+  assert.deepEqual(await applyMigrations(database, [one], { expandOnly: true }), ['0001_a']);
+  await assert.rejects(applyMigrations(database, [one, two, three], { expandOnly: true }), (error: unknown) => error instanceof PlatformError && error.code === ErrorCodes.CONFLICT && /^0003_c would remove .* nothing was applied$/.test(error.message));
+  assert.deepEqual(database.rows.map(({ version }) => version), ['0001_a']);
+  assert.deepEqual(await applyMigrations(database, [one, two, three]), ['0002_b', '0003_c']);
+  assert.deepEqual(await applyMigrations(database, [one, two, three], { expandOnly: true }), [], 'one that was applied before is no matter any more');
+});
+
 test('a migration outside a transaction is recorded only after it finished', async () => {
   const online = (table: string): Migration => parseMigration('0001_x.sql', `${EXPAND}-- transaction: none\nCREATE INDEX CONCURRENTLY i ON ${table} (x);`, 'postgres');
   const database = fakeDatabase();

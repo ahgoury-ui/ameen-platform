@@ -179,7 +179,8 @@ export async function readCopy(path: string, key: Uint8Array, reading: CopyReadi
 }
 
 function openPortion(key: SecretKey<typeof ALGORITHM>, line: string, aad: string, index: number): Portion {
-  const [nonce = '', tag = '', ciphertext = ''] = line.split('.');
+  const [nonce = '', tag = '', ciphertext = '', ...more] = line.split('.');
+  if (more.length > 0) throw damaged(`portion ${index + 1} has something after its end`);
   let bytes: Uint8Array;
   try {
     bytes = cryptoRegistry.decrypt(key, { alg: ALGORITHM, kid: 'backup', nonce, tag, ciphertext }, { aad });

@@ -5,10 +5,11 @@ import { ErrorCodes, PlatformError, systemClock } from '@ameen/kernel';
 import { roomOf } from '../front/waiting.js';
 import { loadMigrations, type AppliedMigration, type Migration } from '../sql/migrations.js';
 import { SqliteDatabase } from '../sqlite/database.js';
-import { ERASURES_TABLE, MIGRATIONS_TABLE, checkSource, checkTables, migrationsOf, notEmpty, quoted } from './shape.js';
+import { ERASURES_TABLE, MIGRATIONS_TABLE, PORTION_BYTES, checkSource, checkTables, migrationsOf, notEmpty, quoted } from './shape.js';
 import type { CopyRow, CopyShape, CopySource, CopyTable, CopyTarget } from './types.js';
 
 const PORTION = 100;
+const sizeOf = (row: CopyRow): number => row.reduce((sum: number, value) => sum + (typeof value === 'string' || value instanceof Uint8Array ? value.length : 8), 0);
 const LOCK_WAIT_MS = 15_000;
 /** The files SQLite keeps beside a database. */
 const BESIDE = ['', '-wal', '-shm', '-journal'];
@@ -37,12 +38,14 @@ export async function sqliteSource(path: string): Promise<CopySource> {
       shape,
       async *rows({ name, columns }) {
         const wanted = db.prepare(`SELECT ${columns.map(quoted).join(', ')} FROM ${quoted(name)}`);
-        let portion: CopyRow[] = [];
+        let [portion, size]: [CopyRow[], number] = [[], 0];
         for (const row of wanted.iterate()) {
-          portion.push(columns.map((column) => row[column] as CopyRow[number]));
-          if (portion.length < PORTION) continue;
+          const values = columns.map((column) => row[column] as CopyRow[number]);
+          portion.push(values);
+          size += sizeOf(values);
+          if (portion.length < PORTION && size < PORTION_BYTES) continue;
           yield portion;
-          portion = [];
+          [portion, size] = [[], 0];
         }
         if (portion.length > 0) yield portion;
       },

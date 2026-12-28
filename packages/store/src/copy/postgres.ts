@@ -4,10 +4,10 @@ import { connectionConfig, loadDriver, translate } from '../postgres/driver.js';
 import { Migrator } from '../postgres/migrator.js';
 import { SCHEMA } from '../postgres/session.js';
 import { UNFINISHED, loadMigrations, type AppliedMigration, type Migration } from '../sql/migrations.js';
-import { ERASURES_TABLE, MIGRATIONS_TABLE, checkSource, checkTables, migrationsOf, notEmpty, quoted } from './shape.js';
+import { ERASURES_TABLE, MIGRATIONS_TABLE, PORTION_BYTES, checkSource, checkTables, migrationsOf, notEmpty, quoted } from './shape.js';
 import type { CopyRow, CopyShape, CopySource, CopyTable, CopyTarget } from './types.js';
 
-/** Rows of one fetch: a value has up to 4 MiB, and those of a table with files up to 16. */
+/** Rows of one fetch at most. */
 const PORTION = 25;
 
 interface Column {
@@ -61,7 +61,9 @@ export async function postgresSource(url: string): Promise<CopySource> {
         // Every type but bytes as its own text, which reads back as the same value.
         const own = columns.filter(({ table }) => table === name);
         const wanted = own.map((column) => (column.type === 'bytea' ? quoted(column.name) : `${quoted(column.name)}::text`));
-        const portion = own.some(({ type }) => type === 'bytea') ? 1 : PORTION;
+        // The database hands over a number of rows and not of bytes. What the widest one holds is asked first, in the same moment, so no portion can hold more.
+        const widest = await translated(() => client.query<{ widest: string | null }>(`SELECT max(${wanted.map((value) => `coalesce(octet_length(${value})::bigint, 0)`).join(' + ')}) AS widest FROM ${quoted(name)}`));
+        const portion = Math.max(1, Math.min(PORTION, Math.floor(PORTION_BYTES / Math.max(1, Number(widest.rows[0]?.widest ?? 0)))));
         await translated(() => client.query(`DECLARE copied NO SCROLL CURSOR FOR SELECT ${wanted.join(', ')} FROM ${quoted(name)}`));
         for (;;) {
           const { rows } = await translated(() => client.query<CopyRow[number][]>({ text: `FETCH ${portion} FROM copied`, rowMode: 'array' }));

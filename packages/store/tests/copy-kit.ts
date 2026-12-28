@@ -25,6 +25,36 @@ export async function fill({ storage, platform }: StoreAdapter): Promise<void> {
   }
 }
 
+/** What the largest portion of a table holds, in characters and bytes, for portions of more than one row. */
+export async function largestPortion(from: CopyPlace, name: string): Promise<{ readonly most: number; readonly rows: number }> {
+  const source = await openCopySource(from);
+  try {
+    const table = source.shape.tables.find((one) => one.name === name);
+    let [most, count] = [0, 0];
+    if (table) for await (const rows of source.rows(table)) {
+      count += rows.length;
+      const size = rows.flat().reduce((sum: number, value) => sum + (typeof value === 'string' || value instanceof Uint8Array ? value.length : 0), 0);
+      if (rows.length > 1) most = Math.max(most, size);
+    }
+    return { most, rows: count };
+  } finally {
+    await source.close();
+  }
+}
+
+/** Wide rows in every table that can have them. */
+export async function fillWide({ storage }: StoreAdapter): Promise<void> {
+  for (let n = 0; n < 24; n += 1) {
+    await storage.blobs.put(a, `wide-${n}`, new Uint8Array(512 * 1024).fill(n));
+    const wide = { text: 'x'.repeat(512 * 1024) };
+    await storage.documents.put(a, 'wide', `w-${n}`, wide);
+    await storage.kv.set(a, 'wide', `w-${n}`, wide);
+    await storage.events.append(a, 'wide', [{ type: 'wide', data: wide }]);
+  }
+}
+/** Two portions of the promised size and the row that went over it: far below what was held without a bound. */
+export const HELD_AT_MOST = 5 * 1024 * 1024;
+
 /** Copies from one place into another, as a backup and a restore do, without a file between them. */
 export async function carry(from: CopyPlace, into: CopyPlace, more: { readonly shape?: (shape: CopyShape) => CopyShape; readonly rows?: (table: string, rows: readonly CopyRow[]) => readonly CopyRow[] } = {}): Promise<CopyTarget> {
   const source = await openCopySource(from);

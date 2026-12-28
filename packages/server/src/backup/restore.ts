@@ -37,14 +37,23 @@ const PLATFORM_LEDGER = 'platform';
 
 export async function restoreBackup(options: RestoreOptions): Promise<RestoreDone> {
   let target: CopyTarget | undefined;
+  const owners = new Set<string>();
+  let places: ReadonlyMap<string, number> = new Map();
   try {
     const { header, counts } = await readCopy(options.file, options.key, {
-      header: async (found: CopyHeader) => void (target = await openCopyTarget(options.into, found)),
-      rows: async (table, rows) => target?.write(table, rows),
+      header: async (found: CopyHeader) => {
+        places = new Map(found.tables.map(({ name, columns }) => [name, columns.indexOf('tenant_id')]));
+        target = await openCopyTarget(options.into, found);
+      },
+      rows: async (table, rows) => {
+        const place = places.get(table) ?? -1;
+        if (place >= 0) for (const row of rows) owners.add(String(row[place]));
+        await target?.write(table, rows);
+      },
     });
     if (!target) throw new PlatformError(ErrorCodes.INTEGRITY_FAILED, 'the backup holds nothing');
     await target.loaded();
-    const looked = await lookThrough(options, target, header);
+    const looked = await lookThrough(options, target, header, owners);
     await target.publish();
     return { takenAt: header.takenAt, counts, ...looked };
   } catch (error) {
@@ -63,7 +72,7 @@ function openStore({ into, serviceUrl }: RestoreOptions, target: CopyTarget): St
 
 type Looked = Omit<RestoreDone, 'takenAt' | 'counts'>;
 
-async function lookThrough(options: RestoreOptions, target: CopyTarget, { takenAt }: CopyHeader): Promise<Looked> {
+async function lookThrough(options: RestoreOptions, target: CopyTarget, { takenAt }: CopyHeader, owners: ReadonlySet<string>): Promise<Looked> {
   const store = openStore(options, target);
   try {
     const trust = createTrust({ storage: store.storage, signer: options.signer, platformLog: createPlatformLog(store.storage), platformTenant: RESERVED_TENANT });
@@ -77,11 +86,9 @@ async function lookThrough(options: RestoreOptions, target: CopyTarget, { takenA
     };
     await verify(platformScope(), PLATFORM_LEDGER);
     let documents = 0;
-    for await (const id of tenantsOf(store)) {
-      if (target.erasing.has(id)) {
-        erasing.push(id);
-        continue;
-      }
+    const strangers = new Set(owners);
+    strangers.delete(RESERVED_TENANT);
+    const look = async (id: string): Promise<void> => {
       const scope = tenantScope(id);
       const ledger = `tenant/${id}`;
       await verify(scope, ledger);
@@ -89,6 +96,17 @@ async function lookThrough(options: RestoreOptions, target: CopyTarget, { takenA
       documents += read.whole;
       if (read.damaged.length > 0) found.add(ledger);
       damage.push(...read.damaged.map((key) => `${ledger}: the file ${key} is not what was stored`));
+    };
+    for await (const id of tenantsOf(store)) {
+      strangers.delete(id);
+      if (target.erasing.has(id)) erasing.push(id);
+      else await look(id);
+    }
+    // A tenant leaves the list last, when nothing of it is left: whoever is missing there was taken out by hand.
+    for (const id of [...strangers].sort()) {
+      found.add(`tenant/${id}`);
+      damage.push(`tenant/${id}: there are rows of it, and it is not in the list of tenants`);
+      await look(id);
     }
     const refused = [...found].filter((ledger) => !options.acceptDamage?.includes(ledger));
     if (refused.length > 0) throw new PlatformError(ErrorCodes.INTEGRITY_FAILED, `what the backup holds is damaged; nothing was restored:\n${damage.join('\n')}`);

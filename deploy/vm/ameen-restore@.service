@@ -18,6 +18,8 @@ LoadCredential=owner-url:/etc/ameen/secrets/owner-url
 Environment=APP_ENV=production BACKUP_KEY_REF=file:%d/backup-key SIGNING_KEY_REF=file:%d/signing-key STORE_URL_REF=file:%d/service-url OWNER_URL_REF=file:%d/owner-url
 # Damage that was looked at: systemctl edit ameen-restore@, Environment="RESTORE_OPTIONS=--accept-damage tenant/<id>"
 Environment=RESTORE_OPTIONS=
+# Refused while the server runs, and the server is not stopped: a restore tried on a machine in use must not take it out of service.
+ExecStartPre=+/bin/sh -c 'case "$$(systemctl is-active ameen.service)" in inactive|failed) ;; *) echo "restore: the server runs; stop it first: systemctl stop ameen" >&2; exit 1 ;; esac'
 ExecStart=/opt/ameen/node/bin/node tools/restore.mjs /var/backups/ameen/%i $RESTORE_OPTIONS
 TimeoutStartSec=infinity
 UMask=0077

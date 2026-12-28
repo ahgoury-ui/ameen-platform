@@ -101,7 +101,7 @@ sudo install -m 0644 <public keys of the release> /etc/ameen/pack-keys.json
 
 Look through `/etc/ameen`: the key of the model provider goes into `secrets/model-key`, the hosts into `caddy.env`, and `settings.json` needs `consoleHost` and **`platformIssuers`, which is empty**: until it is filled in nobody can sign in to make a tenant ([control plane, "Set it up"](control-plane.md#set-it-up)).
 
-Data is in `/var/lib/ameen/ameen.db`. For PostgreSQL make the roles as the guide [Store](store.md#postgresql-roles) says, set `STORE=postgres` in `ameen.env`, write the two addresses into `secrets/service-url` and `secrets/owner-url`, and bring the schema up to date **before the first start**:
+Data is in `/var/lib/ameen/ameen.db`. For PostgreSQL make the roles as the guide [Store](store.md#postgresql-roles) says, set `STORE=postgres` in `ameen.env`, write the addresses of its three roles into `secrets/service-url`, `secrets/owner-url` and `secrets/backup-url` (the role `ameen_backup`; without it there are no backups), and bring the schema up to date **before the first start**:
 
 ```
 sudo systemctl start ameen-migrate         # with PostgreSQL only
@@ -109,7 +109,10 @@ sudo systemctl enable --now ameen-reader ameen
 sudo install -D -m 0644 deploy/vm/caddy-ameen.conf /etc/systemd/system/caddy.service.d/ameen.conf
 sudo install -m 0644 deploy/caddy/Caddyfile /etc/caddy/Caddyfile
 sudo systemctl daemon-reload && sudo systemctl restart caddy
+sudo systemctl start ameen-backup && sudo systemctl enable --now ameen-backup.timer
 ```
+
+The last line makes a first backup and says so when it cannot (`journalctl -u ameen-backup`); only then is the nightly one switched on. `install.sh` says each time it runs when nobody makes backups. Bring them [to another place](#backup-and-restore).
 
 **A new release** is built, installed, then migrated, then started, in this order. Fetch its source first, and build it into a directory of its own: `$release` of the first install still names the old one.
 
@@ -148,8 +151,20 @@ sudo systemctl enable --now ameen-backup.timer       # systemd: into /var/backup
 sudo systemctl start ameen-backup                    # systemd: now
 ```
 
+**An installation with Compose from before there were backups** has no role for them: the roles are made only with a new database. Bring `deploy/compose` up to this release, and then, once:
+
+```
+AMEEN_IMAGE=<image@digest> sh prepare.sh             # makes backup-password, backup-url and backup-key
+docker compose up --detach postgres                  # is started anew with the new secret
+docker compose exec -T --user postgres postgres psql --set=ON_ERROR_STOP=1 --username=postgres --dbname=ameen <<'SQL'
+\set backup_password `cat /run/secrets/backup-password`
+CREATE ROLE ameen_backup LOGIN NOSUPERUSER BYPASSRLS PASSWORD :'backup_password' IN ROLE pg_read_all_data;
+GRANT CONNECT ON DATABASE ameen TO ameen_backup;
+SQL
+```
+
 - **How far behind.** What was written since the last backup is lost with the machine. With one each night that is up to a day and the length of a run. If that is too much, make them more often (`systemctl edit ameen-backup.timer`).
-- **Carry them away.** A copy on the machine is lost with it. Bring each new file to another place, which nobody can change from this machine. Nothing here does that. The newest 14 stay (`BACKUPS_KEPT`).
+- **Carry them away.** A copy on the machine is lost with it. Bring each new file to another place, which nobody can change from this machine. Nothing here does that. The newest 14 stay (`BACKUPS_KEPT`). What a killed backup left (`.unfinished`) is removed by the first one that begins an hour later or more.
 - **Watch it.** The program ends with 1 when it failed (`systemctl status ameen-backup`). Alert when the newest file at the other place is too old: that notices every kind of failure.
 - **They hold customers' data.** Only the user who makes them can read the files, and nobody can without the key. A customer who was erased is still in older copies: delete copies when the time you promise for that is over.
 
@@ -160,7 +175,7 @@ sudo systemctl start ameen-backup                    # systemd: now
 | `backup-key` | **no backup can ever be opened.** Changed: old files need the old one |
 | `signing-key` | the ledgers and receipts of before do not verify any more, and a restore refuses all of them |
 | `api-key-pepper` | every API key that was issued is worthless |
-| the settings, `pack-keys.json`, the key of the model provider, secrets of tenants' systems | the server does not start, or does not reach them; they can be made or asked for again |
+| the settings: `settings.json`, `model-routes.json`, `pack-keys.json`, `.env` (Compose) or `ameen.env` and `caddy.env` (systemd), and what you changed in `compose.yaml` or the units; the key of the model provider, secrets of tenants' systems | the server does not start, or does not reach them; they can be made or asked for again |
 
 The passwords of the database can be new ones.
 
@@ -170,26 +185,44 @@ Into a place where there is no database. On a new machine, install the same rele
 
 ```
 # Compose
-docker compose down
-docker volume rm ameen_postgres                      # where an old database is; copy the volume first if it may still be wanted
-docker compose up --detach postgres
-docker compose run --rm restore /backups/<file>
-docker compose up --detach
+image=$(docker compose config --images postgres)
+docker compose down &&
+  docker run --rm --volume ameen_postgres:/from:ro --volume ameen_postgres_before:/to --entrypoint cp "$image" -a /from/. /to/ &&
+  docker volume rm ameen_postgres &&
+  docker compose up --detach --wait postgres &&
+  docker compose run --rm restore /backups/<file> &&
+  docker compose up --detach
 
 # systemd with SQLite; the file of the backup belongs to the user ameen
-sudo systemctl stop ameen && sudo mkdir /var/lib/ameen-before && sudo sh -c 'mv /var/lib/ameen/ameen.db* /var/lib/ameen-before/'
-sudo systemctl start ameen-restore@<file>
-sudo journalctl -u 'ameen-restore@*' -n 20
-sudo systemctl start ameen
+sudo systemctl stop ameen && sudo mkdir /var/lib/ameen-before && sudo sh -c 'mv /var/lib/ameen/ameen.db* /var/lib/ameen-before/' &&
+  sudo systemctl start ameen-restore@<file> &&
+  sudo systemctl start ameen
+sudo journalctl -u 'ameen-restore@*' -n 40
 ```
+
+Each step runs only when the one before it succeeded: **the server is not started after a restore that failed**, and the old database is still in the volume `ameen_postgres_before` or the directory `ameen-before`. On a new machine leave out the lines that copy, remove or move the old one: there is none. The copy needs as much room again. Remove it when the restored server has shown that all is there; it holds everything customers wrote.
+
+**To go back to the old database** with Compose:
+
+```
+docker compose down && docker volume rm ameen_postgres &&
+  docker run --rm --volume ameen_postgres_before:/from:ro --volume ameen_postgres:/to --entrypoint cp "$image" -a /from/. /to/ &&
+  docker compose up --detach
+```
+
+Compose then remarks that it did not make the volume itself; it uses it all the same. With systemd, move the files back into `/var/lib/ameen`.
 
 With PostgreSQL under systemd, make an empty database and its roles ([store](store.md#postgresql-roles)) in place of moving the file, and write the addresses into `secrets/service-url`, `secrets/owner-url` and `secrets/backup-url`.
 
-It says how many ledgers were verified and files were read. When anything is wrong it ends with 1, says what, and leaves the place as empty as it was. A restore that was cut off by a power failure leaves a database no server starts on, or a file `ameen.db.restoring`: remove it and begin again.
+**Every node must be stopped**, on every machine that uses this database, and not only the one where you work. One that still runs keeps its connections, or the old file, and goes on writing where nobody will look. Under systemd the restore refuses to begin while the server of its own machine runs; it cannot see others.
+
+It says how many records each ledger holds and how many files were read. Compare the numbers with what you know: a ledger without a record is right only for a tenant that was never used. When anything is wrong it ends with 1, says what, and leaves the place as empty as it was. A restore that was cut off by a power failure leaves a database no server starts on, or a file `ameen.db.restoring`: remove it and begin again.
 
 **Before the server starts again**, make again what the copy does not know: erasures and withdrawals of consent since then. The time is in the name of the file and in the platform's ledger (`store.restored`). Actions that were carried out in outside systems after it are not known here any more; receipts of that time cannot be looked up. Every node must be started anew.
 
 **Damage.** `<ledger>: <finding>` means that the ledger was already damaged when the copy was made. Try an older one. If there is none, `--accept-damage tenant/<id>` after the file name (systemd: `RESTORE_OPTIONS`) lets this one through as it is; the tenant is then refused until two operators [recover its ledger](control-plane.md).
+
+**What this proves.** Each ledger is unbroken, signed by your key and as long as the database itself remembered when the copy was made; each file is what was stored; and no rows belong to a tenant that is not in the list. It does not prove that nobody shortened a ledger before the backup and removed what the database remembered of its end, or removed a tenant with all it had: such a copy is sound in itself. Records after the last signed checkpoint can also be missing unseen. Only something kept elsewhere shows that: export the ledgers now and then, keep the exports where nobody can change them from this machine, and see that a restored ledger still contains them ([trust](trust.md)). A tenant that was being erased is named and not looked at.
 
 **Practise.** Restore a copy onto another machine now and then, and read what it says. A backup that was never restored is a hope.
 

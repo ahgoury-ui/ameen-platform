@@ -1,14 +1,16 @@
 /** Backups as files: what is refused, and that a restore that fails leaves nothing. The drill with a running server is tools/tests/restore-drill.test.ts. */
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { after, before, test } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { cryptoRegistry, isPlatformError, isoTimestamp, platformScope, systemClock, tenantScope, type Tenant } from '@ameen/kernel';
 import { SqliteStore } from '@ameen/store';
 import { createLocalSigner, createTrust } from '@ameen/trust';
 import { makeSigningKeys, restoreBackup, runBackup, runRestore, takeBackup } from '../src/index.js';
+import { keepFresh } from '../src/backup/backup.js';
 import { RESERVED_TENANT, createPlatformLog } from '../src/platform-log.js';
 
 const directory = mkdtempSync(join(tmpdir(), 'ameen-backup-'));
@@ -109,6 +111,7 @@ test('a backup that is damaged anywhere, cut short or put together from two is r
     'two lines changed about': join_([lines[0] as string, lines[2] as string, lines[1] as string, ...lines.slice(3)]),
     'a line twice': join_([...lines.slice(0, 2), lines[1] as string, ...lines.slice(2)]),
     'a line of another backup': join_(lines.map((line, index) => (index === 2 ? (other[2] as string) : line))),
+    'a fourth part after the three of a line': join_(lines.map((line, index) => (index === 2 ? `${line}.AAAA` : line))),
     'something after the end': `${text}more\n`,
     'cut in the middle of a line': text.slice(0, -20),
     'its last line end gone': text.slice(0, -1),
@@ -148,6 +151,27 @@ test('a stored file that is not what was stored is found, also when nothing else
   await refuses(restore(file), 'integrity_failed', /tenant\/demo-bank: the file knowledge\/hours/);
 });
 
+test('rows of a tenant that is not in the list are damage and never come back unseen; accepted, they are looked at like the others', async () => {
+  const gone = "DELETE FROM tenants WHERE id = 'demo-shop'";
+  await refuses(restore(await altered('orphan', (db) => db.exec(gone))), 'integrity_failed', /tenant\/demo-shop: .*not in the list of tenants/);
+  // A mark of an erasure explains rows that are left, and not that nobody is named to whom they belong.
+  await refuses(restore(await altered('orphan-marked', (db) => db.exec(`${gone}; INSERT INTO erasures (id, mark) VALUES ('demo-shop', 'm')`))), 'integrity_failed', /not in the list of tenants/);
+  const file = await altered('orphan-changed', (db) => db.exec(`${gone}; UPDATE blobs SET bytes = x'00' WHERE tenant_id = 'demo-shop'`));
+  const { done } = await restore(file, { acceptDamage: ['tenant/demo-shop'] });
+  assert.match(done.damage.join('\n'), /not in the list of tenants[^]*the file knowledge\/hours/);
+  assert.ok(done.ledgers.some(({ ledger, records }) => ledger === 'tenant/demo-shop' && records > 0));
+});
+
+test('a tenant that was never used comes back, and that its ledger holds nothing is said', async () => {
+  const file = await altered('new', (db) => db.exec("INSERT INTO tenants (id, value, version) SELECT 'demo-hotel', replace(value, 'demo-shop', 'demo-hotel'), 1 FROM tenants WHERE id = 'demo-shop'"));
+  const { done } = await restore(file);
+  assert.equal(done.ledgers.find(({ ledger }) => ledger === 'tenant/demo-hotel')?.records, 0);
+  const environment = { STORE: 'sqlite', STORE_PATH: at('new-back.db'), BACKUP_KEY_REF: 'env:THE_KEY', THE_KEY: Buffer.from(KEY).toString('base64url'), SIGNING_KEY_REF: 'env:SIGNING', SIGNING: JSON.stringify(keys.map((key) => cryptoRegistry.exportPrivateKey(key))) };
+  const said = (await runRestore(environment, [file])).join('\n');
+  assert.match(said, /tenant\/demo-hotel holds no record.*never used/);
+  for (const { ledger, records } of done.ledgers) if (records > 0) assert.ok(said.includes(`the ledger ${ledger} holds ${records} records`), ledger);
+});
+
 test('damage that was looked at is accepted by the name of its ledger, stays visible, and lets nothing else through', async () => {
   const file = await altered('two', (db) => db.exec("DELETE FROM events WHERE stream = 'trust.ledger' AND sequence = 3 AND tenant_id IN ('demo-shop', 'demo-bank')"));
   await refuses(restore(file, { acceptDamage: ['tenant/demo-shop'] }), 'integrity_failed', /demo-bank/);
@@ -183,6 +207,33 @@ test('a backup that fails leaves no file, and old ones are removed only when a n
   assert.deepEqual([left.length, left.at(1) === undefined ? '' : join(own, left[1] as string), left[2]], [3, file, 'ameen-notes.txt']);
 });
 
+test('what a killed backup left is removed by the next one, and never what another one is writing or somebody else put there', async () => {
+  const own = mkdtempSync(at('killed-'));
+  const [killed, running] = ['ameen-20260101T000000000Z.backup.unfinished', 'ameen-20260102T000000000Z.backup.unfinished'];
+  const others = ['notes.unfinished', 'ameen-20260101T000000000Z.backup.unfinished.txt'];
+  for (const name of [killed, running, ...others]) writeFileSync(join(own, name), 'a part');
+  const old = new Date(Date.now() - 2 * 60 * 60_000);
+  for (const name of [killed, ...others]) utimesSync(join(own, name), old, old);
+  const { file, abandoned } = await takeBackup({ from: { kind: 'sqlite', path: live }, key: KEY, directory: own });
+  assert.deepEqual(abandoned, [killed]);
+  assert.deepEqual(readdirSync(own).map((name) => join(own, name)).sort(), [file, ...[running, ...others].map((name) => join(own, name))].sort());
+});
+
+test('a backup says all the time it runs that it does, however long the database lets it wait', async () => {
+  const own = mkdtempSync(at('long-'));
+  const path = join(own, 'ameen-20260101T000000000Z.backup.unfinished');
+  writeFileSync(path, '');
+  const old = new Date(Date.now() - 2 * 60 * 60_000);
+  utimesSync(path, old, old);
+  const stop = keepFresh(path, 10);
+  try {
+    for (let tries = 0; tries < 200 && statSync(path).mtimeMs < Date.now() - 60_000; tries += 1) await sleep(10);
+    assert.ok(statSync(path).mtimeMs > Date.now() - 60_000);
+  } finally {
+    stop();
+  }
+});
+
 test('the programs take their settings from the variables of the server, and never repeat a secret', async () => {
   const own = mkdtempSync(at('programs-'));
   const secret = Buffer.from(KEY).toString('base64url');
@@ -197,6 +248,7 @@ test('the programs take their settings from the variables of the server, and nev
     [{ THE_KEY: undefined }, [own], /BACKUP_KEY_REF .* cannot be read/],
     [{ BACKUP_KEY_REF: undefined }, [own], /BACKUP_KEY_REF must name/],
     [{ STORE: 'memory' }, [own], /keeps nothing/],
+    [{ STORE: 'postgres', STORE_URL_REF: 'env:NO_URL', NO_URL: 'none' }, [own], /nobody has written the connection string of the role for backups/],
     [{}, [], /name one directory/],
   ] as const) {
     await assert.rejects(runBackup({ ...environment, ...change }, args), (error: Error) => says.test(error.message) && !error.message.includes(secret.slice(0, 20)));

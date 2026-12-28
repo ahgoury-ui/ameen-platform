@@ -5,6 +5,9 @@ import type { CopyShape, CopyTable } from './types.js';
 export const MIGRATIONS_TABLE = 'schema_migrations';
 export const ERASURES_TABLE = 'erasures';
 
+/** What a portion holds before it is handed on. A single row can be larger: a value has up to 4 MiB, a file up to 16. */
+export const PORTION_BYTES = 4 * 1024 * 1024;
+
 export const quoted = (name: string): string => `"${name.replaceAll('"', '""')}"`;
 
 export function notEmpty(what: string): PlatformError {

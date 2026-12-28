@@ -63,7 +63,7 @@ async function machine() {
   assert.equal(run(engine, ['cp', join(repoRoot, 'deploy'), `${mark}:/root/deploy`]).status, 0);
 }
 
-const install = (release = '/root/release/app') => shell(`umask 077; sh /root/deploy/vm/install.sh ${release} /root/release/node`);
+const install = (release = '/root/release/app') => shell(`umask 077; sh /root/deploy/vm/install.sh ${release} /root/release/node 2>&1`);
 /** The process of a service that runs. Without one there is nothing to look at, and no check may pass on that. @param {string} service */
 function pidOf(service) {
   const pid = shell(`systemctl show --value -p MainPID ${service}`).trim();
@@ -88,7 +88,10 @@ const CHECKS = [
     shell('chmod 0600 /etc/ameen/pack-keys.json');
     const state = 'cat /etc/ameen/secrets/* /etc/ameen/ameen.env | sha256sum; readlink /opt/ameen/current; ls /opt/ameen/releases | wc -l';
     const before = shell(state);
-    install();
+    assert.match(install(), /NOBODY MAKES BACKUPS YET/);
+    shell("sed -i 's/^STORE=sqlite/STORE=postgres/' /etc/ameen/ameen.env");
+    assert.match(install(), /NO BACKUPS CAN BE MADE/);
+    shell("sed -i 's/^STORE=postgres/STORE=sqlite/' /etc/ameen/ameen.env");
     assert.equal(shell(state), before);
     shell('systemd-analyze verify /etc/systemd/system/ameen.service /etc/systemd/system/ameen-reader.service /etc/systemd/system/ameen-migrate.service /etc/systemd/system/ameen-backup.service /etc/systemd/system/ameen-backup.timer /etc/systemd/system/ameen-restore@.service');
   }],
@@ -144,16 +147,20 @@ const CHECKS = [
   ['a backup is made while the server runs, by a timer as well, and the machine comes back from it', async () => {
     const [folder, data] = ['/var/backups/ameen', '/var/lib/ameen'];
     shell('systemctl start ameen-backup && systemctl enable --now ameen-backup.timer && systemctl is-active ameen-backup.timer');
+    assert.doesNotMatch(install(), /BACKUPS/);
     const name = shell(`ls ${folder}`).trim();
     assert.match(name, /^ameen-\d{8}T\d{9}Z\.backup$/);
     assert.equal(shell(`stat -c '%a %U' ${folder} ${folder}/${name}`), '700 ameen\n600 ameen\n');
     for (const user of ['nobody', 'ameen-reader']) shell(`! runuser -u ${user} -- ls ${folder}`);
     // Nothing of what the server can do reaches the copies.
     shell(`! nsenter --mount=/proc/${pidOf('ameen')}/ns/mnt runuser -u ameen -- ls ${folder}`);
-    // Over a database that is there nothing is loaded.
+    // Not beside a server that runs, which goes on; and over a database that is there nothing is loaded.
+    shell(`! systemctl start ameen-restore@${name}`);
+    assert.match(shell(`journalctl --no-pager -u 'ameen-restore@*'`), /the server runs; stop it first/);
+    shell('systemctl is-active ameen && systemctl stop ameen');
     shell(`! systemctl start ameen-restore@${name}`);
     assert.match(shell(`journalctl --no-pager -u 'ameen-restore@*'`), /empty place only/);
-    shell(`systemctl stop ameen && rm ${data}/ameen.db*`);
+    shell(`rm ${data}/ameen.db*`);
     shell(`systemctl reset-failed; systemctl start ameen-restore@${name}`);
     assert.match(shell(`journalctl --no-pager -u 'ameen-restore@*' -n 5`), /everything up to .* is back/);
     assert.equal(shell(`stat -c '%a %U' ${data}/ameen.db`).trim(), '600 ameen');

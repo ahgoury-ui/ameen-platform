@@ -69,6 +69,8 @@ test('backups: made with a role that writes nothing, encrypted with a key the se
   assert.ok(!made.some((line) => /signing-key|owner-url|service-url/.test(line)));
   for (const one of [made, loaded]) for (const wall of ['User=ameen', 'UMask=0077', 'ProtectSystem=strict', 'NoNewPrivileges=yes', 'CapabilityBoundingSet=', 'LimitCORE=0']) assert.ok(one.includes(wall), wall);
   assert.ok(!loaded.some((line) => line.startsWith('ReadWritePaths')), 'a restore cannot change the copy it reads');
+  // Refused, and not stopped: a restore that is tried on a machine in use must not take it out of service.
+  assert.ok(loaded.some((line) => /^ExecStartPre=\+.*systemctl is-active ameen\.service.*inactive\|failed/.test(line)) && !loaded.some((line) => line.startsWith('Conflicts=')));
   assert.match(read('vm/ameen-backup.timer'), /^Persistent=yes$/m);
 });
 

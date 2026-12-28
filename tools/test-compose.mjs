@@ -139,6 +139,12 @@ const CHECKS = [
     assert.ok(records() >= before, 'what was there is there');
   }],
   ['a backup is made while the server serves, and the machine comes back from it after its database is gone', async () => {
+    // As on a machine from before there were backups: without the role. The guide says what to do, and that is what is run.
+    run(engine, ['exec', '--user', 'postgres', container('postgres'), 'psql', '--dbname=ameen', '--command', 'REVOKE ALL ON DATABASE ameen FROM ameen_backup', '--command', 'DROP ROLE ameen_backup']);
+    refusedBy('run', '--rm', 'backup');
+    const added = /postgres psql (--set=.*) <<'SQL'\n([^]*?)\nSQL\n/.exec(readFileSync(join(repoRoot, 'docs/guides/deploy.md'), 'utf8'));
+    const role = run(engine, ['exec', '--interactive', '--user', 'postgres', container('postgres'), 'psql', ...String(added?.[1]).split(' ')], /** @type {any} */ ({ input: `${added?.[2]}\n` }));
+    assert.equal(role.status, 0, role.stderr);
     const said = compose('run', '--rm', 'backup');
     const name = /\/backups\/(\S+\.backup) holds everything/.exec(said)?.[1] ?? '';
     assert.deepEqual(readdirSync(join(home, 'backups')), [name], said);
@@ -147,6 +153,10 @@ const CHECKS = [
     // While there is a database, nothing is loaded over it.
     assert.match(refusedBy('run', '--rm', 'restore', `/backups/${name}`), /empty place only/);
     compose('down', '--timeout', '60');
+    // The old data stay until the new ones are there, as in the guide.
+    const postgres = compose('config', '--images', 'postgres').trim().split('\n').at(-1) ?? '';
+    const copy = (/** @type {string} */ from, /** @type {string} */ to) => assert.equal(run(engine, ['run', '--rm', '--volume', `${project}_${from}:/from:ro`, '--volume', `${project}_${to}:/to`, '--entrypoint', 'cp', postgres, '-a', '/from/.', '/to/']).status, 0);
+    copy('postgres', 'postgres_before');
     assert.equal(run(engine, ['volume', 'rm', `${project}_postgres`]).status, 0);
     compose('up', '--detach', 'postgres');
     assert.match(compose('run', '--rm', 'restore', `/backups/${name}`), /everything up to .* is back/);
@@ -154,6 +164,13 @@ const CHECKS = [
     assert.equal(records(), before + 1);
     compose('up', '--detach');
     await untilAnswered('/openapi.json', 200);
+    // And the way back to the old ones, which know of no restore.
+    compose('down', '--timeout', '60');
+    assert.equal(run(engine, ['volume', 'rm', `${project}_postgres`]).status, 0);
+    copy('postgres_before', 'postgres');
+    compose('up', '--detach');
+    await untilAnswered('/openapi.json', 200);
+    assert.ok(records() >= before);
   }],
 ];
 
@@ -172,6 +189,7 @@ try {
 } finally {
   try {
     compose('down', '--volumes', '--timeout', '30');
+    for (const name of ['postgres', 'postgres_before']) run(engine, ['volume', 'rm', '--force', `${project}_${name}`]);
   } catch (error) {
     failed = 1;
     console.error(`FAIL  it is taken down again: ${String(error)}`);

@@ -66,4 +66,9 @@ install -m 0644 "$here/ameen.service" "$here/ameen-reader.service" "$here/ameen-
 systemctl daemon-reload
 # Public, and read by the user of the server, whatever umask it was copied with.
 if [ -e /etc/ameen/pack-keys.json ]; then chmod 0644 /etc/ameen/pack-keys.json; else echo 'install: put the public keys of the release into /etc/ameen/pack-keys.json (install -m 0644)'; fi
+# Without this a machine runs for months without a copy, and nobody is told.
+if grep -q '^STORE=postgres' /etc/ameen/ameen.env && [ "$(cat /etc/ameen/secrets/backup-url)" = none ]; then
+  echo 'install: NO BACKUPS CAN BE MADE: write the address of the role ameen_backup into /etc/ameen/secrets/backup-url' >&2
+fi
+systemctl is-enabled --quiet ameen-backup.timer || echo 'install: NOBODY MAKES BACKUPS YET: systemctl start ameen-backup && systemctl enable --now ameen-backup.timer' >&2
 echo "install: $to is in place; nothing was started. With PostgreSQL: systemctl start ameen-migrate. Then, the first time, after a look through /etc/ameen: systemctl enable --now ameen-reader ameen; after that: systemctl restart ameen-reader ameen"

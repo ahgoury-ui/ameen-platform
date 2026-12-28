@@ -9,7 +9,7 @@ import { refused } from '../src/conformance/harness.js';
 import { SqliteStore, openCopySource, openCopyTarget, type CopyPlace } from '../src/index.js';
 import { UNFINISHED, loadMigrations, pendingMigrations } from '../src/sql/migrations.js';
 import { SqliteDatabase } from '../src/sqlite/database.js';
-import { BYTES, a, b, carry, fill, root } from './copy-kit.js';
+import { BYTES, HELD_AT_MOST, a, b, carry, fill, fillWide, largestPortion, root } from './copy-kit.js';
 import { temporaryDirectory } from './helpers.js';
 
 const directory = temporaryDirectory();
@@ -62,6 +62,19 @@ test('sqlite: a copy shows one moment, whatever is written while it is read', as
   await source.close();
   assert.equal(later, 0);
   assert.equal((await store.storage.kv.get(a, 'names', 'later'))?.value, 1, 'and nobody who writes had to wait');
+});
+
+test('sqlite: a portion is bounded by its bytes and not only by its rows, in every table with large values', async () => {
+  const wide = at('wide.db');
+  const large = new SqliteStore({ path: wide.path, durable: false });
+  await large.platform.migrate(root);
+  await fillWide(large);
+  await large.platform.close(root);
+  for (const table of ['blobs', 'documents', 'kv', 'events']) {
+    const { most, rows } = await largestPortion(wide, table);
+    assert.equal(rows, 24, table);
+    assert.ok(most <= HELD_AT_MOST, `${table}: ${most} at once`);
+  }
 });
 
 test('sqlite: a place that is not empty is refused and keeps what it has', async () => {

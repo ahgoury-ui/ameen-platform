@@ -4,7 +4,7 @@ import { after, test } from 'node:test';
 import { ErrorCodes } from '@ameen/kernel';
 import { eventually, refused } from '../src/conformance/harness.js';
 import { PostgresStore, openCopySource } from '../src/index.js';
-import { BYTES, a, b, carry, fill, root } from './copy-kit.js';
+import { BYTES, HELD_AT_MOST, a, b, carry, fill, fillWide, largestPortion, root } from './copy-kit.js';
 import { TABLES, backupUrl, createDatabase, query, withPostgres, type TestDatabase } from './postgres-admin.js';
 
 const ALL = [...TABLES, 'tenants', 'directory', 'erasures'];
@@ -75,5 +75,16 @@ await withPostgres('copies', async () => {
     await restored.platform.close(root);
     await refused(carry(source, { kind: 'postgres', url: into.owner }), ErrorCodes.CONFLICT);
     assert.deepEqual((await query<{ n: string }>(into.admin, 'SELECT count(*) AS n FROM ameen.kv'))[0]?.n, String((before['kv'] as unknown[]).length));
+  });
+
+  // Last: it adds to what the others compare.
+  test('postgres: a portion is bounded by its bytes and not only by its rows, in every table with large values', async () => {
+    await fillWide(store);
+    for (const table of ['blobs', 'documents', 'kv', 'events']) {
+      const { most, rows } = await largestPortion(source, table);
+      assert.ok(rows >= 24, table);
+      assert.ok(most <= HELD_AT_MOST, `${table}: ${most} at once`);
+    }
+    assert.equal((await largestPortion(source, 'erasures')).rows, 0, 'an empty table is one, too');
   });
 });

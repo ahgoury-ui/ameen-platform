@@ -13,9 +13,9 @@ import { createDemoSystems } from './demo-systems.mjs';
 const CUSTOMER = 'cust-demo';
 const MAX_FORM = 16_384;
 
-/** @param {string} title @param {string} body */
-const page = (title, body) => `<!DOCTYPE html>
-<html lang="en">
+/** @param {string} title @param {string} body @param {string} [language] what the tag of the page says */
+const page = (title, body, language = 'lang="en"') => `<!DOCTYPE html>
+<html ${language}>
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title></head>
 <body style="font: 1rem/1.5 system-ui, sans-serif; margin: 2rem">
 ${body}
@@ -23,19 +23,24 @@ ${body}
 </html>
 `;
 
-/** @param {string} tenant @param {number} port the port of the API */
-const tenantPage = (tenant, port) => page(tenant, `<h1>${tenant}</h1>
-<p>A page of this demo tenant. The chat is the button in the corner.</p>
-<p><button id="in">Sign in as ${CUSTOMER}</button> <button id="out">Sign out</button> <a href="/">Other tenants</a></p>
+const WORDS = {
+  en: { tag: 'lang="en"', about: 'A page of this demo tenant. The chat is the button in the corner.', in: `Sign in as ${CUSTOMER}`, out: 'Sign out', others: 'Other tenants' },
+  ar: { tag: 'lang="ar" dir="rtl"', about: 'صفحة لهذا المستأجر التجريبي. المحادثة هي الزر في الزاوية.', in: `الدخول باسم <bdi>${CUSTOMER}</bdi>`, out: 'تسجيل الخروج', others: 'المستأجرون الآخرون' },
+};
+
+/** The language of the page is the one the chat begins in. @param {string} tenant @param {number} port the port of the API @param {typeof WORDS['en']} words */
+const tenantPage = (tenant, port, words) => page(tenant, `<h1>${tenant}</h1>
+<p>${words.about}</p>
+<p><button id="in">${words.in}</button> <button id="out">${words.out}</button> <a href="/">${words.others}</a></p>
 <script src="http://${tenant}.localhost:${port}/widget.js" async></script>
 <script>
 document.getElementById('in').onclick = () => ameenChat.signIn(async () => (await fetch('/token/${tenant}', { method: 'POST' })).text());
 document.getElementById('out').onclick = () => ameenChat.signOut();
-</script>`);
+</script>`, words.tag);
 
 /** @param {readonly string[]} tenants @param {number} port @param {string} site */
 const homePage = (tenants, port, site) => page('Demo tenants', `<h1>Demo tenants</h1>
-<ul>${tenants.map((tenant) => `<li><a href="/${tenant}">${tenant}</a> – <a href="http://${tenant}.localhost:${port}/admin">its console</a></li>`).join('')}</ul>
+<ul>${tenants.map((tenant) => `<li><a href="/${tenant}">${tenant}</a> (<a href="/${tenant}?lang=ar" lang="ar">بالعربية</a>) – <a href="http://${tenant}.localhost:${port}/admin">its console</a></li>`).join('')}</ul>
 <p><a href="http://${CONSOLE_HOST}:${port}/admin">The console of the platform's operator</a></p>
 <p>Whoever signs in to a console here is made up, and chosen from a list.</p>
 <h2>Two systems to connect</h2>
@@ -95,7 +100,7 @@ export async function openDemoSite(port) {
     if (at === 'POST /staff' || at === 'POST /staff/operator') return pages.chosen(await formOf(request), second === 'operator');
     if (request.method === 'POST' && first === 'token' && tenants.some((tenant) => tenant === second)) return { status: 200, type: 'text/plain', text: signIn.token(second, CUSTOMER, { groups: ['members'] }) };
     if (at === 'GET /') return html(homePage(tenants, api, base));
-    if (request.method === 'GET' && second === '' && tenants.some((tenant) => tenant === first)) return html(tenantPage(first, api));
+    if (request.method === 'GET' && second === '' && tenants.some((tenant) => tenant === first)) return html(tenantPage(first, api, searchParams.get('lang') === 'ar' ? WORDS.ar : WORDS.en));
     return { status: 404, type: 'text/plain', text: 'not found' };
   };
   /** @type {import('node:http').RequestListener} */

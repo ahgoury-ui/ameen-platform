@@ -24,6 +24,7 @@
     "e2e": "tsc -b && node tools/build-console.mjs && node tools/run-e2e.mjs",
     "make:signing-key": "tsc -b packages/server && node tools/make-signing-key.mjs",
     "test:postgres": "node tools/test-postgres.mjs",
+    "test:browser": "tsc -b && node tools/build-console.mjs && node tools/run-browser-tests.mjs",
     "test:image": "tsc -b packages/server && node tools/test-image.mjs",
     "test:mutation:store": "node tools/mutate-store-tenant-filters.mjs",
     "migrate": "tsc -b packages/store && node tools/migrate.mjs",

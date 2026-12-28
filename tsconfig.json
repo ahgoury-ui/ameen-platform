@@ -20,6 +20,7 @@
     { "path": "apps/console/tests" },
     { "path": "apps/widget" },
     { "path": "apps/widget/tests" },
-    { "path": "tsconfig.tests.json" }
+    { "path": "tsconfig.tests.json" },
+    { "path": "tools/browser" }
   ]
 }

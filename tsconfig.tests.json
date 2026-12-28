@@ -21,7 +21,7 @@
     "apps/*/tests/**/*.ts",
     "packs/*/tests/**/*.ts"
   ],
-  "exclude": ["**/node_modules", "**/dist", "apps/widget", "apps/console"],
+  "exclude": ["**/node_modules", "**/dist", "apps/widget", "apps/console", "tools/browser"],
   "references": [
     { "path": "packages/kernel" },
     { "path": "packages/store" },

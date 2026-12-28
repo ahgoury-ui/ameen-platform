@@ -3,12 +3,15 @@
  * Usage: node tools/verify.mjs [--root <dir>]
  * VERIFY_WITHOUT_STORE=1 leaves out the store's mutation tests, for the small trees that the tools' own
  * tests verify. It is refused for this repository.
+ * The browser stage says SKIP where there is no browser; REQUIRE_BROWSER=1 makes that a failure. BROWSER_TESTS=elsewhere
+ * leaves it to another run, as CI does with a job of its own, and says so.
  */
 import { spawnSync } from 'node:child_process';
 import { existsSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { repoRoot, rootFromArgs } from './lib/files.mjs';
+import { SKIPPED } from './lib/find-browser.mjs';
 
 const root = rootFromArgs();
 const tsc = join(repoRoot, 'node_modules/typescript/bin/tsc');
@@ -33,6 +36,7 @@ const STAGES = [
   ['size', tool('check-size.mjs')],
   ['tests', tool('run-tests.mjs')],
   ...(withoutStore ? [] : [/** @type {[string, string[]]} */ (['store mutations', tool('mutate-store-tenant-filters.mjs')])]),
+  ...(existsSync(join(root, 'tools/browser')) ? [/** @type {[string, string[]]} */ (['browser', tool('run-browser-tests.mjs')])] : []),
   ['banned words', tool('check-banned-words.mjs')],
   ['pack evaluations', tool('run-pack-evals.mjs')],
   ['dependency audit', tool('run-audit.mjs')],
@@ -50,8 +54,9 @@ for (const [name, args] of STAGES) {
   const started = performance.now();
   const { status, error } = spawnSync(process.execPath, args, { cwd: root, stdio: 'inherit' });
   if (error) console.error(error.message);
-  failed = status !== 0;
-  summary.push(`${failed ? 'FAIL' : 'PASS'}  ${name} (${((performance.now() - started) / 1000).toFixed(1)} s)`);
+  const skipped = name === 'browser' && status === SKIPPED;
+  failed = status !== 0 && !skipped;
+  summary.push(`${failed ? 'FAIL' : skipped ? 'SKIP' : 'PASS'}  ${name}${skipped ? ': nothing was tested' : ''} (${((performance.now() - started) / 1000).toFixed(1)} s)`);
 }
 const noPostgres = process.env['TEST_POSTGRES_URL'] ? (existsSync(join(root, 'node_modules/pg')) ? '' : 'the optional package "pg" is not installed') : 'TEST_POSTGRES_URL is not set';
 if (!withoutStore && noPostgres) {

@@ -27,6 +27,8 @@ for name in "$@"; do
     helm-amd64) fetch helm.tar.gz https://get.helm.sh/helm-v4.3.2-linux-amd64.tar.gz d1c0278d46beab79582d7e50f5b3dc206944ba8e577cde618513fd07daa53983 ;;
     helm-arm64) fetch helm.tar.gz https://get.helm.sh/helm-v4.3.2-linux-arm64.tar.gz df31cb61680ef728f82c770e5280dd565617bee6b039d37e85c677288be4bbb0 ;;
     kubectl-amd64) fetch kubectl https://dl.k8s.io/release/v1.37.0/bin/linux/amd64/kubectl 6129359f4e1f3848a5572ccb0b26cf28b8ca08cef38c95a765b2f64a2c961a2f ;;
+    tofu-amd64) fetch tofu.tar.gz $github/opentofu/opentofu/releases/download/v1.13.13/tofu_1.13.13_linux_amd64.tar.gz a3abfbe70027d0fe860b3c47d8fb4cdc7c306a74cc7ffaf1761cd7a99234088f ;;
+    tofu-arm64) fetch tofu.tar.gz $github/opentofu/opentofu/releases/download/v1.13.13/tofu_1.13.13_linux_arm64.tar.gz 379df860e3b0961bb78d25762a6ef2b670a461cf40df4da9684221b4d9625a8e ;;
     *) echo "tools.sh: $name is not on the list for $machine" >&2; exit 1 ;;
   esac
   if [ -f "$name.tar.gz" ]; then

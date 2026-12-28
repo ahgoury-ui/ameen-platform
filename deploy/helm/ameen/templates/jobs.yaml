@@ -1,4 +1,4 @@
-{{- if not .Values.stopped }}
+{{- if not (or .Values.stopped .Values.front.to) }}
 {{- /* expand, deploy, contract: the schema is brought up to date by the owner of the tables, before the new pods. The release before runs with it. */}}
 apiVersion: batch/v1
 kind: Job
@@ -21,7 +21,7 @@ spec:
       containers:
         - name: migrate
           image: {{ include "ameen.image" . | quote }}
-          args: [tools/migrate.mjs]
+          args: [tools/migrate.mjs{{ if .Values.standby }}, --expand-only{{ end }}]
           env:
             - { name: STORE, value: postgres }
             - { name: STORE_URL_REF, value: "file:/run/secrets/ameen/owner-url" }
@@ -40,7 +40,7 @@ spec:
             defaultMode: 0440
             sources: {{- include "ameen.secret" (list .Values.secrets.databaseOwner "owner-url") | nindent 14 }}
 {{- end }}
-{{- if .Values.backup.enabled }}
+{{- if and .Values.backup.enabled (not .Values.standby) (not .Values.front.to) }}
 ---
 apiVersion: batch/v1
 kind: CronJob

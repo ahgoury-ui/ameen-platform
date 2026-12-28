@@ -48,9 +48,10 @@ for (const [name, open] of Object.entries(ADAPTERS)) {
     for (; until < 400 && !nodes.some(({ events }) => events.includes('rolled_back next')); until += 1) {
       assert.equal(await ask(nodes[until % 2] as Node, `s-${until}`, clock.now()), 'now', 'a customer has the answer of the other model');
       await settle(nodes);
-      if (until === 30) assert.equal((await first.life.list()).find(({ id }) => id === entry.id)?.stage, 'canary', 'too few samples say nothing');
+      // 19 conversations cannot hold 20 samples, whichever of them the canary takes.
+      if (until === 18) assert.equal((await first.life.list()).find(({ id }) => id === entry.id)?.stage, 'canary', 'too few samples say nothing');
     }
-    assert.ok(until < 400);
+    assert.ok(until >= 20 && until < 400, `${until}`);
     const again = nodeOn(two, { clock, signer });
     await again.life.open();
     const after = (await again.life.list()).find(({ id }) => id === entry.id);

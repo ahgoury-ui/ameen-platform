@@ -1,4 +1,5 @@
 {{- include "ameen.check" . }}
+{{- if not .Values.front.to }}
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -16,12 +17,13 @@ metadata:
   labels: {{- include "ameen.labels" (list . "server") | nindent 4 }}
 data: {{- include "ameen.config" . | nindent 2 }}
 ---
-{{ include "ameen.server" (list . "server" (ternary "edge" "all" .Values.server.split) .Values.server) }}
-{{- if .Values.server.split }}
+{{ include "ameen.server" (list . "server" (ternary "edge" "all" (or .Values.server.split .Values.standby)) .Values.server) }}
+{{- if and .Values.server.split (not .Values.standby) }}
 ---
 {{ include "ameen.server" (list . "worker" "worker" .Values.worker) }}
 {{- end }}
 ---
+{{- end }}
 apiVersion: v1
 kind: Service
 metadata:
@@ -29,5 +31,13 @@ metadata:
   labels: {{- include "ameen.labels" (list . "server") | nindent 4 }}
 spec:
   type: ClusterIP
+  {{- if .Values.front.to }}
+  # The pods of another release. This one word is what changes when everybody goes to the other colour (decision 0106).
+  selector:
+    app.kubernetes.io/name: ameen
+    app.kubernetes.io/instance: {{ .Values.front.to }}
+    app.kubernetes.io/component: server
+  {{- else }}
   selector: {{- include "ameen.selector" (list . "server") | nindent 4 }}
+  {{- end }}
   ports: [{ name: http, port: 8080, targetPort: http }]

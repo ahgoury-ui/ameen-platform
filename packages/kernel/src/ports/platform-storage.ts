@@ -11,6 +11,11 @@ export interface TenantJobLease {
   readonly lease: JobLease;
 }
 
+export interface MigrateOptions {
+  /** Another release serves on this database, and nobody knows whether it is the one directly before. */
+  readonly expandOnly?: boolean;
+}
+
 /** Tells that something changed, never what: the receiver reads the data through the tenant's scope. */
 export interface ChangeNotice {
   readonly tenantId: TenantId;
@@ -30,8 +35,8 @@ export interface PlatformStoragePort {
   leaseJobs(scope: PlatformScope, queues: readonly string[], options: LeaseOptions): Promise<readonly TenantJobLease[]>;
   /** Calls `listener` when events are appended to a stream whose name starts with `streamPrefix`, in any tenant, on any node. */
   watch(scope: PlatformScope, streamPrefix: string, listener: (notice: ChangeNotice) => void): Promise<() => Promise<void>>;
-  /** Applies pending schema migrations. Returns the versions applied. */
-  migrate(scope: PlatformScope): Promise<readonly string[]>;
+  /** Applies pending schema migrations. Returns the versions applied. With `expandOnly` it refuses with `conflict`, and applies none, when one of them removes something. */
+  migrate(scope: PlatformScope, options?: MigrateOptions): Promise<readonly string[]>;
   /** Resolves when the store can serve requests; rejects with `unavailable` otherwise. */
   ready(scope: PlatformScope): Promise<void>;
   close(scope: PlatformScope): Promise<void>;

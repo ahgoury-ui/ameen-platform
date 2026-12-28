@@ -26,6 +26,18 @@ export function readPackKeys(path) {
 }
 
 /**
+ * The public halves of a release, one for each algorithm, out of the file that tools/make-pack-key.mjs writes.
+ * @param {string} path
+ * @returns {import('@ameen/kernel').PublicKeyRecord[]}
+ */
+export function readPublicKeys(path) {
+  const { keys } = JSON.parse(readFileSync(path, 'utf8'));
+  const algorithms = Array.isArray(keys) ? keys.map(({ alg }) => alg).sort() : [];
+  if (algorithms.join() !== [...PACK_ALGORITHMS].sort().join() || keys.some((/** @type {object} */ key) => 'pkcs8' in key)) throw new Error(`${path} does not hold the public halves of one key: ${PACK_ALGORITHMS.join(' and ')}`);
+  return keys;
+}
+
+/**
  * What a key is called by what it is, and not by its name: 16 hexadecimal digits, from its public halves alone.
  * @param {readonly import('@ameen/kernel').PublicKeyRecord[]} records
  */

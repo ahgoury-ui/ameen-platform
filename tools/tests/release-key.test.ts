@@ -135,6 +135,29 @@ test('production needs a signature in both algorithms where the trusted keys nam
   assert.equal((await start('public.json')).started, true);
 });
 
+test('a build that is given signed packs takes them only when each is signed with both halves of the key it was told', () => {
+  const [open, tree] = [at('public.json'), at('tree')];
+  const check = (id: string | undefined, key = open, root = tree) => tool('sign-packs.mjs', '--check', '--key', key, '--root', root, ...(id === undefined ? [] : ['--key-id', id]));
+  assert.equal(signRelease(tree, '--key', at('private.json'), '--key-id', idOf('public.json')).status, 0);
+  const good = check(idOf('public.json'));
+  assert.equal(good.status, 0, good.stderr);
+  assert.match(good.stdout, /bank: signed with [0-9a-f]{16}\n/);
+  assert.match(check(undefined).stderr, /not named with --key-id/);
+  assert.match(check(idOf('second-public.json')).stderr, /the key is not/);
+  assert.match(check(idOf('second-public.json'), at('second-public.json')).stderr, /signature/);
+  assert.match(check(idOf('public.json'), at('private.json')).stderr, /does not hold the public halves/, 'and what is in it is not said');
+  writeFileSync(at('one.json'), JSON.stringify({ keys: (JSON.parse(readFileSync(open, 'utf8')) as { keys: unknown[] }).keys.slice(0, 1) }));
+  assert.match(check(idOf('public.json'), at('one.json')).stderr, /does not hold the public halves/);
+  // The packs of this repository have the signature of development, which is a public key's.
+  assert.notEqual(check(idOf('public.json'), open, repoRoot).status, 0);
+  mkdirSync(at('bare/packs'), { recursive: true });
+  assert.match(check(idOf('public.json'), open, at('bare')).stderr, /there is no pack/);
+  assert.equal(tool('sign-packs.mjs', '--root', tree, '--key', at('half.json')).status, 0);
+  cpSync(join(repoRoot, 'packs/bank/signature.json'), at('tree/packs/bank/signature.json'));
+  assert.notEqual(check(idOf('public.json')).status, 0);
+  assert.equal(signRelease(tree, '--key', at('private.json'), '--key-id', idOf('public.json')).status, 0);
+});
+
 test('production does not start without a closed place for documents, an empty name is no place, and only one word accepts the risk', async () => {
   for (const [over, why] of [[{ READER_SOCKET: undefined }, /READER_SOCKET must name.*READ_WITHOUT_WALLS=accept/], [{ READER_SOCKET: '' }, /server\.readerSocket/], [{ READER_SOCKET: '  ' }, /server\.readerSocket/], [{ READER_SOCKET: undefined, READ_WITHOUT_WALLS: 'yes' }, /server\.readWithoutWalls/], [{ READ_WITHOUT_WALLS: 'accept' }, /both/]] as const) {
     const { started, log } = await start('public.json', over);

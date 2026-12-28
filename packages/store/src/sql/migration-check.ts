@@ -52,6 +52,8 @@ const NEEDS_REASON: readonly (readonly [RegExp, string])[] = [
   // Last, as `hiddenIn` leaves it out: every block has a BEGIN.
   [/^(?:BEGIN|START|COMMIT|END|ROLLBACK|ABORT|SAVEPOINT|RELEASE|PREPARE)\b/, 'interferes with the transaction of the migration'],
 ];
+/** What an accepted statement may be without disturbing a release that knows nothing of it. */
+const ONLY_NEW = /^(?:GRANT|CREATE (?:FUNCTION|PROCEDURE|POLICY|EXTENSION))\b(?!.* AS RESTRICTIVE\b)/;
 const BREAKING = /\b(?:DROP|RENAME|TRUNCATE|DELETE|UPDATE|REVOKE|GRANT|ADD CONSTRAINT|SET NOT NULL|(?:SET DATA )?TYPE|ATTACH|DETACH)\b/;
 
 function shapeOf(tokens: readonly Token[]): Shape {
@@ -208,6 +210,8 @@ function onlineIndex(sql: string, statements: readonly Statement[], dialect: Sql
 export interface Checked {
   readonly problem?: string;
   readonly index?: OnlineIndex;
+  /** A statement was let through by `-- accept:` that can disturb the release that is still running, whatever the file says of its phase. */
+  readonly disturbs?: boolean;
   /** The statements as written, to run and count one by one. */
   readonly statements: readonly string[];
 }
@@ -219,12 +223,16 @@ export function checkMigration(sql: string, dialect: SqlDialect, phase: 'expand'
   const index = inTransaction ? undefined : onlineIndex(sql, parsed, dialect);
   if (typeof index === 'string') return { problem: index, statements };
   const judge = new Judge(dialect, inTransaction);
+  let disturbs = false;
   for (const [position, statement] of parsed.entries()) {
     const objection = judge.objection(statement);
     if (!objection || (phase === 'contract' && !objection.always)) continue;
-    if (statement.remarks.some((remark) => ACCEPT.test(remark))) continue;
+    if (statement.remarks.some((remark) => ACCEPT.test(remark))) {
+      disturbs ||= !objection.always || !ONLY_NEW.test(shapeOf(statement.tokens).text);
+      continue;
+    }
     const way = objection.always ? '' : 'move it to a contract migration in a later release than the code that stops using it, or ';
     return { problem: `statement ${position + 1} ${objection.problem}; ${way}put "-- accept: <reason>" on the line above it`, statements };
   }
-  return { statements, ...(index && { index }) };
+  return { statements, disturbs, ...(index && { index }) };
 }

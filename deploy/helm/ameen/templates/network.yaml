@@ -1,3 +1,4 @@
+{{- if not .Values.front.to }}
 {{- $network := .Values.network }}
 # Nothing goes in or out of a pod of this release, except what the policies below name.
 apiVersion: networking.k8s.io/v1
@@ -69,4 +70,5 @@ spec:
     {{- with $network.alsoTo }}
     {{- toYaml . | nindent 4 }}
     {{- end }}
+{{- end }}
 {{- end }}

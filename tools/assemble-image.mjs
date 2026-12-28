@@ -10,6 +10,7 @@ import { DATA_OF, LEFT_OUT, ONLY_FILES_OF, PROGRAMS } from './lib/image-parts.mj
 import { repoRoot } from './lib/files.mjs';
 
 const OWN = '@ameen/';
+const LEGAL = /^(?:licen[cs]e|notice|copying)[^/]*$/i;
 
 /** @param {string} path @returns {any} */
 const json = (path) => JSON.parse(readFileSync(path, 'utf8'));
@@ -59,15 +60,34 @@ function takeLibrary(root, name, out) {
   const { dependencies = {} } = json(join(from, 'package.json'));
   const only = ONLY_FILES_OF[name];
   const files = filesOf(from);
-  const legal = files.filter((path) => /^(?:licen[cs]e|notice|copying)[^/]*$/i.test(path));
+  const legal = files.filter((path) => LEGAL.test(path));
   copy(from, to, ['package.json', ...legal, ...(only ?? files.filter((path) => path !== 'package.json' && !legal.includes(path) && !LEFT_OUT.test(path)))]);
   if (existsSync(join(from, 'node_modules'))) throw new Error(`${name} has packages of its own, which this does not copy`);
   return only ? {} : dependencies;
 }
 
 /**
+ * Of what the console is built from, the records and licences: its code is one file with all of them in it, and
+ * whoever looks for known weaknesses finds them only by such a record. Nothing loads them from there.
+ * @param {string} root @param {string} out
+ */
+function recordBundled(root, out) {
+  const needed = Object.keys(json(join(root, 'apps/console/package.json')).dependencies ?? {}).filter((name) => !name.startsWith(OWN));
+  /** @type {string[]} */
+  const bundled = [];
+  for (const name of needed) {
+    if (bundled.includes(name)) continue;
+    bundled.push(name);
+    const from = join(root, 'node_modules', name);
+    needed.push(...Object.keys(json(join(from, 'package.json')).dependencies ?? {}));
+    copy(from, join(out, 'apps/console/node_modules', name), readdirSync(from).filter((path) => path === 'package.json' || LEGAL.test(path)));
+  }
+  return bundled;
+}
+
+/**
  * @param {{ out: string, root?: string }} options
- * @returns {{ packages: string[], libraries: string[], packs: string[] }}
+ * @returns {{ packages: string[], libraries: string[], bundled: string[], packs: string[] }}
  */
 export function assemble({ out, root = repoRoot }) {
   if (existsSync(out) && readdirSync(out).length > 0) throw new Error(`${out} is not empty`);
@@ -89,10 +109,11 @@ export function assemble({ out, root = repoRoot }) {
     if (built.length === 0) throw new Error(`apps/${app} is not built`);
     copy(root, out, built);
   }
+  const bundled = recordBundled(root, out);
   copy(root, out, PROGRAMS.map((name) => `tools/${name}`));
   const { name, version } = json(join(root, 'package.json'));
   writeFileSync(join(out, 'package.json'), JSON.stringify({ name, version, private: true, type: 'module' }, null, 2));
-  return { packages, libraries, packs };
+  return { packages, libraries, bundled, packs };
 }
 
 if (process.argv[1] === import.meta.filename) {

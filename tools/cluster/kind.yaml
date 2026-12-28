@@ -6,6 +6,7 @@ nodes:
   - role: control-plane
     extraPortMappings:
       - { containerPort: 30080, hostPort: 30080, listenAddress: 127.0.0.1 }
+      - { containerPort: 30081, hostPort: 30081, listenAddress: 127.0.0.1 }
       - { containerPort: 30432, hostPort: 30432, listenAddress: 127.0.0.1 }
   - role: worker
   - role: worker

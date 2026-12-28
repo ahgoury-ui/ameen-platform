@@ -1,6 +1,6 @@
 import type { DatabaseSync, SQLInputValue, StatementSync } from 'node:sqlite';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { ErrorCodes, PlatformError, type Clock } from '@ameen/kernel';
+import { ErrorCodes, PlatformError, type Clock, type MigrateOptions } from '@ameen/kernel';
 import type { LeaseRequest, LeaseRow } from '../backend.js';
 import { LOOK_PAGE, type Change, type Look, type StreamKey } from '../changes.js';
 import { closed } from '../front/checks.js';
@@ -146,7 +146,7 @@ export class SqliteDatabase implements SqlDatabase {
     });
   }
 
-  migrate(): Promise<string[]> {
+  migrate(options?: MigrateOptions): Promise<string[]> {
     return applyMigrations({
       transaction: (work) => this.#transaction('write', async (tx, db) => {
         db.exec('CREATE TABLE IF NOT EXISTS schema_migrations (version TEXT PRIMARY KEY, checksum TEXT NOT NULL, applied_at INTEGER NOT NULL) STRICT');
@@ -164,7 +164,7 @@ export class SqliteDatabase implements SqlDatabase {
       }),
       // The check of the files admits none for this database: one lock covers the whole file anyway.
       online: () => Promise.reject(new PlatformError(ErrorCodes.INTERNAL, 'SQLite has no online migrations')),
-    }, this.#migrations);
+    }, this.#migrations, options);
   }
 
   ready(): Promise<void> {

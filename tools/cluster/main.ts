@@ -2,11 +2,12 @@
  * Installs the chart on a cluster, as an operator does, and tries it: the end-to-end script, the
  * reader, the network, an update under traffic, a pod that is lost, a backup. On any cluster whose
  * nodes offer the ports of objects.ts on 127.0.0.1, as kind.yaml says; made for one that is thrown away.
- * Usage: npm run test:cluster -- --image <name:tag> --keys <public keys> --here <address> --nodes <network>
+ * Usage: npm run test:cluster -- --image <name:tag> --keys <public keys> --here <address> --nodes <network> --next <name:tag> --removes <name:tag>
  *   --image  the image of the release, which the nodes have already
  *   --keys   the public half of the key its packs are signed with
  *   --here   where the pods find this machine
  *   --nodes  the network of the nodes, from which requests come in
+ *   --next, --removes  the image of tools/cluster/next with the migrations of `adds` and of `removes`
  *   KUBECONFIG, KUBECTL, HELM  the cluster and the programs
  */
 import assert from 'node:assert/strict';
@@ -17,24 +18,25 @@ import { send } from '../lib/http-client.mjs';
 import { runJourneys } from '../run-e2e.mjs';
 import { pause } from '../tests/rolling-nodes.js';
 import { ROOT } from '../tests/server-helpers.js';
+import { colourChecks } from './colours.js';
 import { STEPS, follow } from './guide.js';
 import { DATA, NODE, RELEASE, SPACE, apply, helm, inSpace, kubectl, kubectlLater, lookAround, nameOf, pods } from './kube.js';
 import { TENANT, checkCancelled, startTraffic, type Traffic } from './load.js';
-import { API_PORT, DATABASE_PORT, database, own, valuesOf } from './objects.js';
+import { API_PORT, DATABASE_PORT, FRONT_PORT, database, own, valuesOf } from './objects.js';
 import { goLive, operatorOf } from './operator.js';
 import { checkNetwork, checkReader, checkRules, checkWayOut } from './walls.js';
 import { makeSecrets, openWorld } from './world.js';
 
-const { values: { image = '', keys = '', here = '', nodes = '' } } = parseArgs({ options: { image: { type: 'string' }, keys: { type: 'string' }, here: { type: 'string' }, nodes: { type: 'string' } } });
-if ([image, keys, here, nodes].includes('')) throw new Error('--image, --keys, --here and --nodes are needed');
+const { values: { image = '', keys = '', here = '', nodes = '', next = '', removes = '' } } = parseArgs({ options: { image: { type: 'string' }, keys: { type: 'string' }, here: { type: 'string' }, nodes: { type: 'string' }, next: { type: 'string' }, removes: { type: 'string' } } });
+if ([image, keys, here, nodes, next, removes].includes('')) throw new Error('--image, --keys, --here, --nodes, --next and --removes are needed');
 const CUSTOMERS = 12;
 const world = await openWorld(here);
 const secrets = makeSecrets(`postgres.${DATA}.svc:5432`);
 const sitePort = world.site.port;
 const places = { api: { host: '127.0.0.1', port: API_PORT }, site: sitePort, outside: { url: world.site.url, ca: world.ca } };
-const at = image.lastIndexOf(':');
+const named = (name: string): [string, string] => [name.slice(0, name.lastIndexOf(':')), name.slice(name.lastIndexOf(':') + 1)];
 const ports = [sitePort, world.model.port, Number(new URL(world.shop.url).port)];
-const values = valuesOf({ image: [image.slice(0, at), image.slice(at + 1)], settings: world.settings, routes: world.routes, nodes, here, ports });
+const values = valuesOf({ image: named(image), settings: world.settings, routes: world.routes, nodes, here, ports });
 /** The directory of the operator, with what the guide asks for. JSON is YAML as well. */
 const write = (name: string, text: string): void => writeFileSync(join(world.folder, name), text, { mode: 0o600 });
 const change = (more: object): void => write('values.yaml', JSON.stringify({ ...values, ...more }));
@@ -49,8 +51,8 @@ interface Cost {
 }
 
 /** Traffic before, while and after something happens to the pods. */
-async function underTraffic(from: number, does: (traffic: Traffic) => Promise<void>): Promise<Cost> {
-  const traffic = await startTraffic(CUSTOMERS, from, API_PORT, token);
+async function underTraffic(from: number, does: (traffic: Traffic) => Promise<void>, port = API_PORT): Promise<Cost> {
+  const traffic = await startTraffic(CUSTOMERS, from, port, token);
   await pause(3000);
   const at = traffic.answered();
   let cost: Cost = { longest: 0, retries: 0 };
@@ -79,6 +81,17 @@ function changedChart(name: string, changes: readonly (readonly [string, string]
   writeFileSync(file, changes.reduce((words, [from, to]) => words.replace(from, to), text));
   return ['deploy/helm/ameen ', `./${name} `];
 }
+
+/** The values while the last checks run: the pods that serve and the one that works are two kinds. */
+const SPLIT = { server: { split: true }, worker: { replicas: 1 }, network: { ...values['network'], internet: true } };
+let talked = 4;
+const colours = colourChecks({
+  image, next, removes, operator, customers: CUSTOMERS,
+  as: (step, changes) => as(step, changes),
+  // An autoscaler needs no measuring to keep the least number of pods; nothing here lets it go above that.
+  take: (name, most = 4) => change({ ...SPLIT, server: { split: true, autoscaling: { mode: 'on', max: most } }, logLevel: 'info', front: { name: `${RELEASE}-front` }, image: { name: named(name)[0], acceptTag: named(name)[1] } }),
+  talking: async (does) => nobodyWaits(await underTraffic(CUSTOMERS * talked++, does, FRONT_PORT)),
+});
 
 const CHECKS: [name: string, run: () => Promise<void> | void][] = [
   ['by the steps of the guide the chart installs in a namespace that Kubernetes keeps restricted, after the schema was made by its owner', async () => {
@@ -141,6 +154,8 @@ const CHECKS: [name: string, run: () => Promise<void> | void][] = [
   ['the backup is carried out and in again, and restored into a new database, by the steps of the guide', async () => {
     const file = (await as('carryOut')).trim().split('\n').at(-1) ?? '';
     assert.match(file, /^ameen-\d{8}T\d{9}Z\.backup$/);
+    // As a cluster that scales by load would have: another than Helm says how many pods there are.
+    await kubectlLater('scale', `deployment/${RELEASE}-server`, '--replicas=3');
     await as('stop');
     assert.deepEqual(pods('server'), []);
     assert.equal(inSpace('get', `cronjob/${RELEASE}-backup`, '--output', 'jsonpath={.spec.suspend}'), 'true');
@@ -156,17 +171,20 @@ const CHECKS: [name: string, run: () => Promise<void> | void][] = [
     assert.equal((await send(places.api, `demo-shop.localhost:${API_PORT}`, '/v1/disclosure', { body: {} })).status, 200);
   }],
   ['one kind of pod becomes two: the edge serves, and the worker works; the way to the internet, which the chart has when nothing is said, is taken by Kubernetes and leads to no private address', async () => {
-    change({ server: { split: true }, worker: { replicas: 1 }, network: { ...values['network'], internet: true } });
+    change(SPLIT);
     await as('upgrade');
     const role = (component: string): string => pods(component).flatMap(({ spec }) => spec.containers[0].env).find(({ name }: { name: string }) => name === 'ROLE').value;
     assert.deepEqual([role('server'), role('worker')], ['edge', 'worker']);
     assert.equal((await send(places.api, `demo-shop.localhost:${API_PORT}`, '/v1/disclosure', { body: {} })).status, 200);
     console.log(`      the internet from the server: ${checkWayOut()}`);
   }],
-  ['it goes when it is told to, and leaves nothing but the records of its last migration and restore', async () => {
-    await helm('uninstall', RELEASE, '--namespace', SPACE, '--wait', '--timeout', '4m');
-    const left = inSpace('get', 'deployments,services,configmaps,networkpolicies,cronjobs,jobs,serviceaccounts', '--output', 'name', '--selector', `app.kubernetes.io/instance=${RELEASE}`).trim();
-    assert.deepEqual(left.split('\n').sort(), [`job.batch/${RELEASE}-migrate`, `job.batch/${RELEASE}-restore`]);
+  ...colours,
+  ['each order was cancelled once, whichever colour did it, and the ledger both wrote holds', () => operator((server) => checkCancelled(server, world.shop, talked * CUSTOMERS))],
+  ['they go when they are told to, and leave nothing but the records of their last migration and restore', async () => {
+    // The first colour went before.
+    for (const release of [`${RELEASE}-front`, `${RELEASE}-green`]) await helm('uninstall', release, '--namespace', SPACE, '--wait', '--timeout', '4m');
+    const left = inSpace('get', 'deployments,services,configmaps,networkpolicies,cronjobs,jobs,serviceaccounts', '--output', 'name', '--selector', 'app.kubernetes.io/name=ameen').trim();
+    assert.deepEqual(left.split('\n').sort(), [`job.batch/${RELEASE}-green-migrate`, `job.batch/${RELEASE}-migrate`, `job.batch/${RELEASE}-restore`]);
   }],
 ];
 

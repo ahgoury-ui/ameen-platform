@@ -227,7 +227,7 @@ export function sqlPlatform(db: SqlDatabase): PlatformBackend {
         })),
     unbind: (kind, key) => db.platform('write', async (tx) => (await tx.run('DELETE FROM directory WHERE kind = $1 AND key = $2', [kind, key])) > 0),
     leaseJobs: (queues, request) => db.leaseJobs(queues, request),
-    migrate: () => db.migrate(),
+    migrate: (options) => db.migrate(options),
     ready: () => db.ready(),
     sweepExpired: (limit) => db.sweepExpired(limit),
     close: (force) => db.close(force),

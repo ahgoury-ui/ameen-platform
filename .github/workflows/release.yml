@@ -1,0 +1,440 @@
+# How a release is made: decision 0105, and docs/guides/deploy.md, "Making a release". A tag v1.2.3 on main makes one.
+# Started by hand it is a rehearsal, which does the same with a registry of its own inside a job and publishes nothing.
+# Who may write what here is a list in tools/lib/workflow-rules.mjs.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      sign_with:
+        description: "key: made in the job, nobody hears of it. github: GitHub's identity, as in a release; that is written into Sigstore's public log for ever"
+        type: choice
+        options: [key, github]
+        default: key
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  STAGE: localhost:5000/release
+
+jobs:
+  # Everything that is missing is said here, and nothing else begins.
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      packages: read
+    outputs:
+      kind: ${{ steps.plan.outputs.kind }}
+      version: ${{ steps.plan.outputs.version }}
+      image: ${{ steps.plan.outputs.image }}
+      environment: ${{ steps.plan.outputs.environment }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: plan
+        run: node tools/release/plan.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_IMAGE: ${{ vars.RELEASE_IMAGE }}
+      - name: See that this version is not published yet
+        if: steps.plan.outputs.kind == 'release'
+        run: |
+          sh tools/release/tools.sh "$RUNNER_TEMP/bin" oras
+          export PATH="$RUNNER_TEMP/bin:$PATH"
+          case "$IMAGE_NAME" in ghcr.io/*) sh tools/release/login.sh ;; esac
+          node tools/release/version.mjs
+        env:
+          TOKEN: ${{ github.token }}
+          IMAGE_NAME: ${{ steps.plan.outputs.image }}
+          VERSION: ${{ steps.plan.outputs.version }}
+
+  verify:
+    needs: plan
+    uses: ./.github/workflows/verify.yml
+    permissions:
+      contents: read
+
+  # The one job that has the private key of the packs. What it hands on is public.
+  packs:
+    needs: [plan, verify]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: ${{ needs.plan.outputs.environment }}
+    outputs:
+      sha256: ${{ steps.pack.outputs.sha256 }}
+      key-id: ${{ steps.key.outputs.key-id }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: node_modules/.bin/tsc -b packages/packs
+      - name: Make a key for this rehearsal
+        if: needs.plan.outputs.kind == 'rehearsal'
+        run: |
+          rm --force deploy/release/pack-keys.json
+          node tools/make-pack-key.mjs --private "$RUNNER_TEMP/pack_key" --public deploy/release/pack-keys.json --kid rehearsal
+      - name: Take the key of the release
+        if: needs.plan.outputs.kind == 'release'
+        run: |
+          if [ -z "$PACK_KEY" ]; then echo "the environment release has no secret PACK_KEY: docs/guides/deploy.md, Making a release" >&2; exit 1; fi
+          (umask 077 && printf '%s' "$PACK_KEY" > "$RUNNER_TEMP/pack_key")
+        env:
+          PACK_KEY: ${{ secrets.PACK_KEY }}
+      - id: key
+        run: echo "key-id=$(node -p 'JSON.parse(fs.readFileSync("deploy/release/pack-keys.json")).id')" >> "$GITHUB_OUTPUT"
+      - name: Sign the packs, and see that they are signed with the key the repository names
+        run: |
+          node tools/sign-packs.mjs --release --key "$RUNNER_TEMP/pack_key" --key-id "$KEY_ID"
+          rm "$RUNNER_TEMP/pack_key"
+          node tools/sign-packs.mjs --check --key deploy/release/pack-keys.json --key-id "$KEY_ID"
+          mkdir -p "$RUNNER_TEMP/out"
+          cp deploy/release/pack-keys.json "$RUNNER_TEMP/out/"
+          cp --parents packs/*/signature.json "$RUNNER_TEMP/out/"
+        env:
+          KEY_ID: ${{ steps.key.outputs.key-id }}
+      - id: pack
+        run: node tools/release/archive.mjs pack "$RUNNER_TEMP/out" "$RUNNER_TEMP/packs.tar"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packs
+          path: ${{ runner.temp }}/packs.tar
+          if-no-files-found: error
+          retention-days: 3
+
+  # Once for each architecture, on a machine of its kind, and with no secret.
+  build:
+    needs: [plan, packs]
+    strategy:
+      matrix:
+        include:
+          - { architecture: amd64, machine: ubuntu-24.04 }
+          - { architecture: arm64, machine: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.machine }}
+    timeout-minutes: 20
+    outputs:
+      digest-amd64: ${{ steps.build.outputs.digest-amd64 }}
+      digest-arm64: ${{ steps.build.outputs.digest-arm64 }}
+      sha256-amd64: ${{ steps.build.outputs.sha256-amd64 }}
+      sha256-arm64: ${{ steps.build.outputs.sha256-arm64 }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packs
+          path: ${{ runner.temp }}/in
+      - id: build
+        run: |
+          node tools/release/archive.mjs take "$RUNNER_TEMP/in/packs.tar" "$PACKS_SHA256" "$RUNNER_TEMP/packs"
+          cp --recursive "$RUNNER_TEMP/packs/packs/." packs/
+          docker buildx create --name release --driver docker-container --driver-opt image=docker.io/moby/buildkit@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
+          docker buildx build --builder release --platform "linux/$ARCHITECTURE" --provenance=false --sbom=false --file deploy/docker/Dockerfile \
+            --build-arg PACKS=signed --build-arg "PACK_KEY_ID=$KEY_ID" --secret "id=pack_keys,src=$RUNNER_TEMP/packs/pack-keys.json" \
+            --build-arg "VERSION=$VERSION" --build-arg "REVISION=$GITHUB_SHA" --build-arg "SOURCE=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --metadata-file "$RUNNER_TEMP/built.json" --output "type=oci,dest=$RUNNER_TEMP/$ARCHITECTURE.tar" .
+          node tools/release/built.mjs "$RUNNER_TEMP/built.json" "$RUNNER_TEMP/$ARCHITECTURE.tar" "$ARCHITECTURE"
+        env:
+          ARCHITECTURE: ${{ matrix.architecture }}
+          PACKS_SHA256: ${{ needs.packs.outputs.sha256 }}
+          KEY_ID: ${{ needs.packs.outputs.key-id }}
+          VERSION: ${{ needs.plan.outputs.version }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.architecture }}
+          path: ${{ runner.temp }}/${{ matrix.architecture }}.tar
+          if-no-files-found: error
+          retention-days: 3
+
+  # From here on the release is one digest. It goes from job to job, and each compares it.
+  join:
+    needs: [plan, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      digest: ${{ steps.join.outputs.digest }}
+      sha256: ${{ steps.join.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: "a*64"
+          merge-multiple: true
+          path: ${{ runner.temp }}/in
+      - id: join
+        run: |
+          sh tools/release/tools.sh "$RUNNER_TEMP/bin" oras
+          export PATH="$RUNNER_TEMP/bin:$PATH"
+          printf '%s  %s\n' "$SHA256_AMD64" "$RUNNER_TEMP/in/amd64.tar" "$SHA256_ARM64" "$RUNNER_TEMP/in/arm64.tar" | sha256sum --check --strict
+          node tools/release/join.mjs "$RUNNER_TEMP/in" "$RUNNER_TEMP/image"
+          node tools/release/archive.mjs pack "$RUNNER_TEMP/image" "$RUNNER_TEMP/image.tar"
+        env:
+          SHA256_AMD64: ${{ needs.build.outputs.sha256-amd64 }}
+          SHA256_ARM64: ${{ needs.build.outputs.sha256-arm64 }}
+          DIGEST_AMD64: ${{ needs.build.outputs.digest-amd64 }}
+          DIGEST_ARM64: ${{ needs.build.outputs.digest-arm64 }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          REVISION: ${{ github.sha }}
+          SOURCE: ${{ github.server_url }}/${{ github.repository }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: image
+          path: ${{ runner.temp }}/image.tar
+          if-no-files-found: error
+          retention-days: 3
+
+  # The very image, on both kinds of machine.
+  try:
+    needs: [packs, join]
+    strategy:
+      matrix:
+        machine: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.machine }}
+    timeout-minutes: 15
+    env:
+      CONTAINER_ENGINE: docker
+      DIGEST: ${{ needs.join.outputs.digest }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: "{image,packs}"
+          merge-multiple: true
+          path: ${{ runner.temp }}/in
+      - name: Put the image into a registry of this job
+        run: |
+          sh tools/release/tools.sh "$RUNNER_TEMP/bin" oras
+          export PATH="$RUNNER_TEMP/bin:$PATH"
+          sh tools/release/registry.sh
+          node tools/release/archive.mjs take "$RUNNER_TEMP/in/packs.tar" "$PACKS_SHA256" "$RUNNER_TEMP/packs"
+          node tools/release/archive.mjs take "$RUNNER_TEMP/in/image.tar" "$IMAGE_SHA256" "$RUNNER_TEMP/image"
+          node tools/release/join.mjs load "$RUNNER_TEMP/image"
+          docker pull "$STAGE@$DIGEST"
+        env:
+          PACKS_SHA256: ${{ needs.packs.outputs.sha256 }}
+          IMAGE_SHA256: ${{ needs.join.outputs.sha256 }}
+      - run: npm ci
+      - run: node_modules/.bin/tsc -b packages/server
+      - run: node tools/test-image.mjs --image "$STAGE@$DIGEST"
+        env:
+          PACK_KEYS: ${{ runner.temp }}/packs/pack-keys.json
+
+  scan:
+    needs: join
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      DIGEST: ${{ needs.join.outputs.digest }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: image
+          path: ${{ runner.temp }}/in
+      - run: |
+          sh tools/release/tools.sh "$RUNNER_TEMP/bin" oras grype
+          export PATH="$RUNNER_TEMP/bin:$PATH"
+          sh tools/release/registry.sh
+          node tools/release/archive.mjs take "$RUNNER_TEMP/in/image.tar" "$IMAGE_SHA256" "$RUNNER_TEMP/image"
+          node tools/release/join.mjs load "$RUNNER_TEMP/image"
+          node tools/release/scan.mjs "$RUNNER_TEMP/scan"
+        env:
+          IMAGE_SHA256: ${{ needs.join.outputs.sha256 }}
+
+  sbom:
+    needs: [packs, join, try, scan]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      DIGEST: ${{ needs.join.outputs.digest }}
+    outputs:
+      sha256: ${{ steps.sbom.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: "{image,packs}"
+          merge-multiple: true
+          path: ${{ runner.temp }}/in
+      - id: sbom
+        run: |
+          sh tools/release/tools.sh "$RUNNER_TEMP/bin" oras syft
+          export PATH="$RUNNER_TEMP/bin:$PATH"
+          sh tools/release/registry.sh
+          node tools/release/archive.mjs take "$RUNNER_TEMP/in/packs.tar" "$PACKS_SHA256" "$RUNNER_TEMP/packs"
+          node tools/release/archive.mjs take "$RUNNER_TEMP/in/image.tar" "$IMAGE_SHA256" "$RUNNER_TEMP/image"
+          node tools/release/join.mjs load "$RUNNER_TEMP/image"
+          node tools/release/sbom.mjs "$RUNNER_TEMP/parts"
+          cp "$RUNNER_TEMP/packs/pack-keys.json" "$RUNNER_TEMP/parts/"
+          node tools/release/archive.mjs pack "$RUNNER_TEMP/parts" "$RUNNER_TEMP/parts.tar"
+        env:
+          PACKS_SHA256: ${{ needs.packs.outputs.sha256 }}
+          IMAGE_SHA256: ${{ needs.join.outputs.sha256 }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: parts
+          path: ${{ runner.temp }}/parts.tar
+          if-no-files-found: error
+          retention-days: 3
+
+  # May ask GitHub for its identity, and can publish nothing.
+  sign:
+    needs: [plan, join, sbom]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      DIGEST: ${{ needs.join.outputs.digest }}
+    outputs:
+      sha256: ${{ steps.sign.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: "{image,parts}"
+          merge-multiple: true
+          path: ${{ runner.temp }}/in
+      - id: sign
+        run: |
+          sh tools/release/tools.sh "$RUNNER_TEMP/bin" oras cosign helm
+          export PATH="$RUNNER_TEMP/bin:$PATH"
+          sh tools/release/registry.sh
+          node tools/release/archive.mjs take "$RUNNER_TEMP/in/parts.tar" "$PARTS_SHA256" "$RUNNER_TEMP/parts"
+          node tools/release/archive.mjs take "$RUNNER_TEMP/in/image.tar" "$IMAGE_SHA256" "$RUNNER_TEMP/image"
+          node tools/release/join.mjs load "$RUNNER_TEMP/image"
+          node tools/release/sign.mjs "$RUNNER_TEMP/parts" "$RUNNER_TEMP/signed"
+          cat "$RUNNER_TEMP/signed/files/NOTES.md" >> "$GITHUB_STEP_SUMMARY"
+          node tools/release/archive.mjs pack "$RUNNER_TEMP/signed" "$RUNNER_TEMP/signed.tar"
+        env:
+          PARTS_SHA256: ${{ needs.sbom.outputs.sha256 }}
+          IMAGE_SHA256: ${{ needs.join.outputs.sha256 }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          IMAGE_NAME: ${{ needs.plan.outputs.image }}
+          REVISION: ${{ github.sha }}
+          SIGN_WITH: ${{ needs.plan.outputs.kind == 'release' && 'github' || inputs.sign_with }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed
+          path: ${{ runner.temp }}/signed.tar
+          if-no-files-found: error
+          # For whoever agrees to publish, as long as the scan is worth something (verdict.mjs).
+          retention-days: 5
+
+  # May write to the registry, and can sign nothing. A person agrees to it, and sees by then what is published.
+  publish:
+    needs: [plan, join, sign]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    environment: ${{ needs.plan.outputs.environment }}
+    env:
+      DIGEST: ${{ needs.join.outputs.digest }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signed
+          path: ${{ runner.temp }}/in
+      - run: |
+          sh tools/release/tools.sh "$RUNNER_TEMP/bin" oras cosign helm
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          node tools/release/archive.mjs take "$RUNNER_TEMP/in/signed.tar" "$SIGNED_SHA256" "$RUNNER_TEMP/signed"
+        env:
+          SIGNED_SHA256: ${{ needs.sign.outputs.sha256 }}
+      - name: Start a registry for this rehearsal
+        if: needs.plan.outputs.kind == 'rehearsal'
+        run: sh tools/release/registry.sh
+      - name: Sign in to the registry
+        if: needs.plan.outputs.kind == 'release'
+        run: sh tools/release/login.sh
+        env:
+          IMAGE_NAME: ${{ needs.plan.outputs.image }}
+          TOKEN: ${{ github.token }}
+          NAME: ${{ vars.REGISTRY_USERNAME }}
+          PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
+      - name: Publish, check as a customer does, and give it the name of the version
+        run: node tools/release/publish.mjs "$RUNNER_TEMP/signed"
+        env:
+          KIND: ${{ needs.plan.outputs.kind }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          IMAGE_NAME: ${{ needs.plan.outputs.image }}
+      # It reads and writes nothing. Last, because the sign-in is of no use to what comes before.
+      - name: In a rehearsal, ask the registry of a release what a release would ask it
+        if: needs.plan.outputs.kind == 'rehearsal'
+        run: |
+          IMAGE_NAME=$(printf '%s' "${RELEASE_IMAGE:-ghcr.io/$GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]')
+          export IMAGE_NAME
+          case "$IMAGE_NAME" in
+            ghcr.io/*)
+              sh tools/release/login.sh
+              node tools/release/version.mjs --strict
+              ;;
+            *) echo "$IMAGE_NAME needs the password of the environment release, which a rehearsal does not have: not asked" ;;
+          esac
+        env:
+          RELEASE_IMAGE: ${{ vars.RELEASE_IMAGE }}
+          TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.plan.outputs.version }}
+
+  announce:
+    needs: [plan, sign, publish]
+    if: needs.plan.outputs.kind == 'release'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signed
+          path: ${{ runner.temp }}/in
+      - run: |
+          node tools/release/archive.mjs take "$RUNNER_TEMP/in/signed.tar" "$SIGNED_SHA256" "$RUNNER_TEMP/signed"
+          cd "$RUNNER_TEMP/signed/files"
+          case "$VERSION" in *-*) kind=--prerelease ;; *) kind=--latest ;; esac
+          gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --verify-tag "$kind" --title "$VERSION" --notes-file NOTES.md -- *
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIGNED_SHA256: ${{ needs.sign.outputs.sha256 }}
+          VERSION: ${{ needs.plan.outputs.version }}

@@ -7,13 +7,19 @@ import { SECTION, STEPS } from '../cluster/guide.js';
 import { ROOT } from './server-helpers.js';
 
 test('the guide has each step of a cluster once, and an update differs from an installation only in its verb', () => {
-  assert.equal(STEPS.upgrade, STEPS.install.replace('helm install', 'helm upgrade'));
+  assert.equal(STEPS.upgrade, STEPS.install.replace('helm install ameen ', 'helm upgrade "$serves" '));
   // Without it Helm says that all is well while no pod has started.
   for (const step of [STEPS.install, STEPS.upgrade, STEPS.carryOut, STEPS.stop, STEPS.restore]) assert.match(step, /^helm .* --wait --timeout \d+m/m);
   const [, chart = ''] = /helm install ameen (\S+) /.exec(STEPS.install) ?? [];
   assert.ok(existsSync(join(ROOT, chart, 'Chart.yaml')), chart);
   assert.match(STEPS.secrets, /pod-security\.kubernetes\.io\/enforce=restricted/);
-  assert.match(STEPS.backup, /cronjob\/ameen-backup/);
+  assert.match(STEPS.backup, /cronjob\/\$serves-backup/);
+});
+
+test('after the installation no command of the section names one colour: each asks for the release that serves, and without that name does nothing', () => {
+  const later = [STEPS.upgrade, STEPS.backup, STEPS.carryOut, STEPS.stop, STEPS.carryIn, STEPS.restore];
+  for (const step of later) assert.ok(step.includes('$serves') && !/helm \w+ ameen |\/ameen-/.test(step.replaceAll('/backups/', '')), step);
+  assert.doesNotMatch(SECTION.split('serves=ameen')[1]?.replaceAll(/ameen-(?:backups|test)/g, '') ?? 'none', /(?:job|cronjob|deployment)\/ameen-|helm (?:upgrade|rollback|history) ameen /);
 });
 
 test('Helm waits longer than the migration may take: it does not give up while the job goes on', () => {

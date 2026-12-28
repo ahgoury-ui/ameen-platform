@@ -10,6 +10,14 @@
 {{- end -}}
 {{- end -}}
 
+{{/* Why this chart, with these values, is not what runs. Takes (list . deployment), and the deployment is empty where there is none or no cluster was asked. */}}
+{{- define "ameen.same" -}}
+{{- $image := include "ameen.image" (index . 0) -}}{{- $running := "nothing" -}}
+{{- $deployment := index . 1 -}}
+{{- if $deployment }}{{ range $deployment.spec.template.spec.containers }}{{ if eq .name "server" }}{{ $running = .image }}{{ end }}{{ end }}{{ end -}}
+{{- if ne $running $image }}sameRelease: {{ $running }} runs, and this would bring {{ $image }}. Go into the directory of the release that runs{{ end -}}
+{{- end -}}
+
 {{/* What the schema cannot say. Everything that is missing is named at once, and nothing is rendered. */}}
 {{- define "ameen.check" -}}
 {{- $v := .Values -}}
@@ -57,5 +65,19 @@
 {{- if and $v.reader.modelsClaim (ne $v.reader.mode "closed") }}{{ $p = append $p "reader.modelsClaim is for reader.mode closed: nobody else would use it" }}{{ end -}}
 {{- if and $v.restore.file (not $v.stopped) }}{{ $p = append $p "restore.file needs stopped: a server would write into what is being restored" }}{{ end -}}
 {{- if and (or $v.restore.file $v.backup.helper) (not $v.backup.enabled) }}{{ $p = append $p (printf "%s needs backup.enabled: it uses the volume of the backups" (ternary "restore.file" "backup.helper" (not (empty $v.restore.file)))) }}{{ end -}}
+{{- with index (default dict .Chart.Annotations) "ameen/image-digest" }}
+  {{- if ne $v.image.digest . }}{{ $p = append $p (printf "image: your values name another image than this chart, which is for %s. Take image.digest and image.acceptTag out of them; image.name alone may be a registry of yours" .) }}{{ end -}}
+{{- end -}}
+{{- if and $v.standby (not $v.front.name) }}{{ $p = append $p "standby: a release waits beside another only where a third is the way in (front.name)" }}{{ end -}}
+{{- if and $v.standby (or $v.restore.file $v.backup.helper) }}{{ $p = append $p "standby: the backups belong to the release that serves" }}{{ end -}}
+{{- if and $v.front.name (eq $v.front.name .Release.Name) (not $v.front.to) }}{{ $p = append $p "front.to must say to which release this one leads" }}{{ end -}}
+{{- if $v.front.to }}
+  {{- if ne $v.front.name .Release.Name }}{{ $p = append $p (printf "front.to is for the release that is the front (front.name: %s), and this is %s" (default "none is named" $v.front.name) .Release.Name) }}{{ end -}}
+  {{- if eq $v.front.to .Release.Name }}{{ $p = append $p "front.to must name another release: this one has no pods" }}{{ end -}}
+  {{- if or $v.standby $v.stopped $v.restore.file $v.backup.helper }}{{ $p = append $p "front.to makes only the way in: standby, stopped, restore.file and backup.helper are for the releases with the pods" }}{{ end -}}
+{{- end -}}
+{{- if $v.sameRelease }}
+  {{- with include "ameen.same" (list . (lookup "apps/v1" "Deployment" .Release.Namespace (printf "%s-server" (include "ameen.name" .)))) }}{{ $p = append $p . }}{{ end -}}
+{{- end -}}
 {{- if $p }}{{ fail (printf "\nthe chart is not rendered:\n- %s\n" (join "\n- " (uniq $p))) }}{{ end -}}
 {{- end -}}

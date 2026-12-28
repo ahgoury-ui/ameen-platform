@@ -1,5 +1,5 @@
 import { setTimeout as sleep } from 'node:timers/promises';
-import { ErrorCodes, PlatformError } from '@ameen/kernel';
+import { ErrorCodes, PlatformError, type MigrateOptions } from '@ameen/kernel';
 import type pg from 'pg';
 import { UNFINISHED, applyMigrations, type AppliedMigration, type Migration, type MigrationTarget, type MigrationTx } from '../sql/migrations.js';
 import type { OnlineIndex } from '../sql/migration-check.js';
@@ -24,7 +24,7 @@ export class Migrator {
     private readonly restoring = false,
   ) {}
 
-  async run(): Promise<string[]> {
+  async run(options?: MigrateOptions): Promise<string[]> {
     const driver = await loadDriver();
     const client = new driver.Client(connectionConfig(driver, this.url, 'ameen-migrate'));
     // A broken connection also fails the statement that is running, and that is where it is reported.
@@ -33,7 +33,7 @@ export class Migrator {
     try {
       await client.connect();
       await this.#lock(client);
-      return await applyMigrations(targetOf(client, this.restoring), this.migrations);
+      return await applyMigrations(targetOf(client, this.restoring), this.migrations, options);
     } catch (error) {
       throw translate(error);
     } finally {

@@ -1,4 +1,4 @@
-import type { HoldingKind, JobStatus, TenantId } from '@ameen/kernel';
+import type { HoldingKind, JobStatus, MigrateOptions, TenantId } from '@ameen/kernel';
 import type { FieldFilter } from './front/fields.js';
 import type { KeyRange } from './front/checks.js';
 
@@ -172,7 +172,7 @@ export interface PlatformBackend {
   bind(kind: string, key: string, tenantId: string): Promise<string>;
   unbind(kind: string, key: string): Promise<boolean>;
   leaseJobs(queues: readonly string[], request: LeaseRequest): Promise<readonly LeaseRow[]>;
-  migrate(): Promise<readonly string[]>;
+  migrate(options?: MigrateOptions): Promise<readonly string[]>;
   ready(): Promise<void>;
   /** Deletes up to `limit` expired key-value entries of any tenant and returns how many. */
   sweepExpired(limit: number): Promise<number>;

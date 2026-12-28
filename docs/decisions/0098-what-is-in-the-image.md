@@ -15,4 +15,4 @@ Date: 2026-12-28. Work package: WP14, part A.
 
 - **One program that is not ours:** `setpriv`, with its library and the filter for the reader in a cluster ([0103](0103-the-closed-reader-in-a-cluster.md)).
 
-**Not here yet:** scanning, a list of parts (SBOM), signing and publishing the image. They belong to the release workflow of part B.
+**Elsewhere:** how the image is scanned, listed, signed and published is decision [0105](0105-how-a-release-is-made.md).

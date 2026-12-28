@@ -1,4 +1,6 @@
 {{- /* What customers and staff ask for, and nothing else: health is not for the world. */}}
+{{- /* Where one release is the front, no other has a way in: two for one host would share its customers, or fight over them. */}}
+{{- if or (not .Values.front.name) .Values.front.to }}
 {{- $paths := list "/v1" "/widget" "/widget.js" "/admin" "/openapi.json" }}
 {{- if eq .Values.expose.kind "ingress" }}
 apiVersion: networking.k8s.io/v1
@@ -46,6 +48,7 @@ spec:
   port: { targetPort: http }
   # The certificate is the router's. What comes in the clear is sent to the other door.
   tls: { termination: edge, insecureEdgeTerminationPolicy: Redirect }
+{{- end }}
 {{- end }}
 {{- end }}
 {{- end }}

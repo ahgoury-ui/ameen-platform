@@ -104,6 +104,8 @@ A contract file may in addition drop, rename, tighten, update and delete. These 
 
 A reviewer should read every `-- accept:` line. Outside string literals a file may not contain control characters, invisible characters or unusual blanks; the refusal names the character.
 
+`npm run migrate -- --expand-only` is for a release that stands beside the one that serves ([blue and green](deploy.md#blue-and-green)): when a `contract` migration waits, it applies nothing and says which. So it does when an `expand` file holds a statement accepted with `-- accept:` that does more than grant something or make a function or a policy.
+
 A failure names the migration and the statement, counted from 1: `migrate: internal: migration 0002_x, statement 3: ...`.
 
 **Indexes on existing tables in PostgreSQL** must be built without blocking writes, which cannot happen in a transaction. Put the one statement in its own file, with a second header line:

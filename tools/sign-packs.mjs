@@ -9,6 +9,8 @@
  *   --release               for a release: a key of its own must be given with --key, both of its algorithms
  *                           must be there, and the development key is refused
  *   --key-id <id>           with --release: the id of that key, as in the file of its public half
+ *   --check                 signs nothing: --key names the public halves of a release, and each pack must be
+ *                           signed with every one of them. For a build that is given signed packs
  *   --new-development-key   makes another development key and writes both halves of it
  * Exit code: 0 signed, 1 not signed.
  */
@@ -18,7 +20,7 @@ import { parseArgs } from 'node:util';
 import { cryptoRegistry } from '@ameen/kernel';
 import { DEVELOPMENT_KEYS, SIGNATURE_FILE, checkSignature, readPackFiles, signPack } from '@ameen/packs';
 import { repoRoot } from './lib/files.mjs';
-import { PACK_ALGORITHMS, packKeyId, publicHalves, readPackKeys } from './lib/pack-key.mjs';
+import { PACK_ALGORITHMS, packKeyId, publicHalves, readPackKeys, readPublicKeys } from './lib/pack-key.mjs';
 
 const DEVELOPMENT_KEY = 'tools/pack-development-key.json';
 const PUBLIC_HALF = 'packages/packs/src/development-key.ts';
@@ -80,13 +82,27 @@ async function sign(directory, keys) {
   }
 }
 
+/** Whether every pack is signed with the key of a release. @param {string} packs @param {readonly string[]} all @param {string | undefined} path @param {string | undefined} id */
+async function check(packs, all, path, id) {
+  if (path === undefined) throw new Error('--check needs --key with the public halves');
+  const keys = readPublicKeys(resolve(path));
+  if (packKeyId(keys) !== id) throw new Error(`the key is not ${id ?? 'named with --key-id'}: its id is ${packKeyId(keys)}`);
+  if (all.length === 0) throw new Error('there is no pack');
+  const algorithms = [...PACK_ALGORITHMS];
+  for (const name of all) {
+    checkSignature(cryptoRegistry, { keys, require: algorithms, allow: algorithms, developmentKeys: 'refuse' }, await readPackFiles(join(packs, name)));
+    console.log(`${name}: signed with ${id}`);
+  }
+}
+
 async function main() {
-  const { values, positionals } = parseArgs({ allowPositionals: true, options: { root: { type: 'string' }, key: { type: 'string' }, 'new-development-key': { type: 'boolean' }, release: { type: 'boolean' }, 'key-id': { type: 'string' } } });
+  const { values, positionals } = parseArgs({ allowPositionals: true, options: { root: { type: 'string' }, key: { type: 'string' }, 'new-development-key': { type: 'boolean' }, release: { type: 'boolean' }, check: { type: 'boolean' }, 'key-id': { type: 'string' } } });
   const root = resolve(values.root ?? repoRoot);
   if (values['new-development-key']) return newDevelopmentKey(root);
-  const keys = values.release ? releaseKeys(values.key, values['key-id']) : readKeys(values.key === undefined ? join(repoRoot, DEVELOPMENT_KEY) : resolve(values.key));
   const packs = join(root, 'packs');
   const all = readdirSync(packs, { withFileTypes: true }).filter((entry) => entry.isDirectory() && existsSync(join(packs, entry.name, 'pack.json'))).map(({ name }) => name);
+  if (values.check) return check(packs, all, values.key, values['key-id']);
+  const keys = values.release ? releaseKeys(values.key, values['key-id']) : readKeys(values.key === undefined ? join(repoRoot, DEVELOPMENT_KEY) : resolve(values.key));
   for (const id of positionals) if (!all.includes(id)) throw new Error(`there is no pack ${id}`);
   for (const id of positionals.length > 0 ? positionals : all) console.log(await sign(join(packs, id), keys));
 }

@@ -54,36 +54,60 @@ async function countUnfinished({ gateway }: CaretakerOptions, scope: TenantScope
   return count;
 }
 
+interface UnfinishedFigure {
+  say(tenant: string, count: number): void;
+  /** Every tenant in service was seen: the others have none any more. */
+  settle(served: ReadonlySet<string>): void;
+}
+
+/** A figure stays what it was last. Of a tenant that nobody looks at any more it would stay for ever, and an alarm with it. */
+function unfinishedFigure(telemetry: CaretakerOptions['telemetry']): UnfinishedFigure {
+  const alarmed = new Set<string>();
+  const say = (tenant: string, count: number): void => {
+    telemetry.gauge('ameen.actions.unfinished', count, { 'ameen.tenant.id': tenant });
+    if (count > 0) alarmed.add(tenant);
+    else alarmed.delete(tenant);
+  };
+  return {
+    say,
+    settle: (served) => [...alarmed].filter((id) => !served.has(id)).forEach((id) => say(id, 0)),
+  };
+}
+
+async function visit(options: CaretakerOptions, figure: UnfinishedFigure, scope: TenantScope): Promise<{ readonly unfinished: number; readonly late: number }> {
+  const { trust, log } = options;
+  // The job has a key of its interval, so asking again queues nothing twice.
+  if (await trust.retention.getSchedule(scope)) await trust.retention.schedulePurge(scope);
+  await options.tidyTenant(scope);
+  // Trouble with its sources does not keep the rest of a tenant from being looked at.
+  await options.tendKnowledge(scope).catch((error: unknown) => log('error', 'knowledge.tend.failed', { tenant: scope.tenantId, ...errorFields(error) }));
+  const late = (await trust.requests.sweepOverdue(scope)).length;
+  const unfinished = await countUnfinished(options, scope);
+  figure.say(scope.tenantId, unfinished);
+  if (unfinished > 0) log('warn', 'actions.unfinished', { tenant: scope.tenantId, count: unfinished });
+  if (late > 0) log('warn', 'requests.overdue', { tenant: scope.tenantId, count: late });
+  return { unfinished, late };
+}
+
 export function createCaretaker(options: CaretakerOptions): Caretaker {
-  const { platform, trust, log, everyMs = 5 * 60_000 } = options;
+  const { platform, log, everyMs = 5 * 60_000 } = options;
   let now: Found = { unfinishedWrites: 0, lateRequests: 0 };
   let timer: ReturnType<typeof setTimeout> | undefined;
   let running: Promise<unknown> = Promise.resolve();
   let stopped = false;
-
-  async function visit(scope: TenantScope): Promise<{ readonly unfinished: number; readonly late: number }> {
-    // The job has a key of its interval, so asking again queues nothing twice.
-    if (await trust.retention.getSchedule(scope)) await trust.retention.schedulePurge(scope);
-    await options.tidyTenant(scope);
-    // Trouble with its sources does not keep the rest of a tenant from being looked at.
-    await options.tendKnowledge(scope).catch((error: unknown) => log('error', 'knowledge.tend.failed', { tenant: scope.tenantId, ...errorFields(error) }));
-    const late = (await trust.requests.sweepOverdue(scope)).length;
-    const unfinished = await countUnfinished(options, scope);
-    options.telemetry.gauge('ameen.actions.unfinished', unfinished);
-    if (unfinished > 0) log('warn', 'actions.unfinished', { tenant: scope.tenantId, count: unfinished });
-    if (late > 0) log('warn', 'requests.overdue', { tenant: scope.tenantId, count: late });
-    return { unfinished, late };
-  }
+  const figure = unfinishedFigure(options.telemetry);
 
   async function round(): Promise<Found> {
     let [unfinished, late] = [0, 0];
     let cursor: string | undefined;
+    const served = new Set<string>();
     do {
       const page = await platform.tenants.list(platformScope(), { limit: 100, ...(cursor === undefined ? {} : { cursor }) });
       for (const tenant of page.items) {
         if (tenant.status !== 'active' || stopped) continue;
+        served.add(tenant.id);
         try {
-          const seen = await withTenant(tenant, () => visit(tenantScope(tenant.id)));
+          const seen = await withTenant(tenant, () => visit(options, figure, tenantScope(tenant.id)));
           unfinished += seen.unfinished;
           late += seen.late;
         } catch (error) {
@@ -93,6 +117,7 @@ export function createCaretaker(options: CaretakerOptions): Caretaker {
       }
       cursor = page.cursor;
     } while (cursor !== undefined && !stopped);
+    if (!stopped) figure.settle(served);
     await options.tidy();
     return (now = { unfinishedWrites: unfinished, lateRequests: now.lateRequests + late });
   }

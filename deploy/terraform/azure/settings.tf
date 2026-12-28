@@ -14,7 +14,7 @@ locals {
   as             = { "service-password" = "PGPASSWORD" }
 
   config_files = local.serverless ? toset(["settings.json", "model-routes.json", "pack-keys.json"]) : toset([])
-  config       = { for name in local.config_files : trimsuffix(name, ".json") => file("${var.serverless.config_directory}/${name}") }
+  config       = { for name in local.config_files : name => file("${var.serverless.config_directory}/${name}") }
   # What the settings and the routes ask for, and nobody has a place for: found here and not by the first customer.
   asked   = distinct(flatten([for text in values(local.config) : [for found in regexall("\"([a-z][a-z0-9-]*):([^\"/][^\"]*)\"", text) : "${found[0]}:${found[1]}" if contains(["env", "file"], found[0])]]))
   given   = [for name in local.server_secrets : "env:${lookup(local.as, name, upper(replace(name, "-", "_")))}"]
@@ -28,12 +28,14 @@ locals {
       STORE_URL_REF      = "env:DATABASE_URL"
       DATABASE_URL       = local.database_url["ameen_service"]
       SIGNING_KEY_REF    = "env:SIGNING_KEY"
-      SETTINGS_PATH      = "/config/settings"
+      SETTINGS_PATH      = "/config/settings.json"
       MODEL_PROVIDER     = var.serverless.model_provider
-      MODEL_ROUTES       = "/config/model-routes"
+      MODEL_ROUTES       = "/config/model-routes.json"
       MODEL_FIRST_START  = var.serverless.model_first_start
-      PACKS_TRUSTED_KEYS = "/config/pack-keys"
+      PACKS_TRUSTED_KEYS = "/config/pack-keys.json"
       TRUSTED_PROXIES    = join(",", var.serverless.trusted_proxies)
+      # The host is in Host, as the customer asked for it. What the client writes into X-Forwarded-Host is handed on, and not believed.
+      FORWARDED_HOST = "ignore"
       # The way in keeps a connection on which nothing happens for four minutes. The server keeps it longer, or a request would now and then come on one that is closed.
       KEEP_ALIVE_MS = "245000"
       REGION        = var.region

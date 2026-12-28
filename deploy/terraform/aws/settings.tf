@@ -32,6 +32,8 @@ locals {
       PACKS_TRUSTED_KEYS = "/config/pack-keys.json"
       # The load balancer has its addresses there, and nothing else is in these subnets but the ways out.
       TRUSTED_PROXIES = join(",", [for one in aws_subnet.public : one.cidr_block])
+      # The host is in Host, as the customer asked for it. What the client writes into X-Forwarded-Host is handed on, and not believed.
+      FORWARDED_HOST = "ignore"
       # Longer than the load balancer keeps a connection on which nothing happens, or it would now and then use one that is closed.
       KEEP_ALIVE_MS = tostring((local.idle_seconds + 5) * 1000)
       REGION        = var.region

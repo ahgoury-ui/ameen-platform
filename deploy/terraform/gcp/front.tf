@@ -12,6 +12,11 @@ resource "google_compute_managed_ssl_certificate" "front" {
   managed {
     domains = [each.key]
   }
+
+  lifecycle {
+    # Without this one whose host is taken away would have to go while the way in still uses it, which Google refuses.
+    create_before_destroy = true
+  }
 }
 
 resource "google_compute_ssl_policy" "front" {

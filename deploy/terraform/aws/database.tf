@@ -41,6 +41,11 @@ resource "aws_db_instance" "this" {
   deletion_protection       = !var.accept_removal_of_the_database
   skip_final_snapshot       = false
   final_snapshot_identifier = "${coalesce(var.database.instance, var.name)}-last"
+
+  lifecycle {
+    # A plan that would destroy it, or put an empty one in its place, is refused as a whole.
+    prevent_destroy = !var.accept_removal_of_the_database
+  }
 }
 
 locals {

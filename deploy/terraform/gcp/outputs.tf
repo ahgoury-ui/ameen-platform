@@ -13,6 +13,11 @@ output "database_instance" {
   value       = google_sql_database_instance.this.name
 }
 
+output "database_address" {
+  description = "Where the database is, for the addresses in a cluster. It stays when another instance takes the place of the first."
+  value       = google_compute_address.database.address
+}
+
 output "database_url" {
   description = "How each role reaches the database. No password is in it."
   value       = local.database_url

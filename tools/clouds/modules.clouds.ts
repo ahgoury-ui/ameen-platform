@@ -1,6 +1,6 @@
 /** The modules of deploy/terraform, with stand-ins for the providers. What each makes is said in its own tests/*.tftest.hcl; here is what those cannot do. */
 import assert from 'node:assert/strict';
-import { cpSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { secretsIn } from '../lib/cloud-state.mjs';
@@ -49,7 +49,7 @@ for (const cloud of wanted) {
     test('no plan and no state has a secret, or anything that makes one', () => {
       assert.doesNotMatch(tested.said, /Failed to render/);
       const seen = tested.states.map(({ run }) => run);
-      for (const run of ['everything', 'places_first', 'schema_ahead', 'nobody_reads', 'accepted_by_name', 'restored', 'chart']) assert.ok(seen.includes(run), `the state of ${run} was not looked at`);
+      for (const run of ['everything', 'places_first', 'schema_ahead', 'nobody_reads', 'accepted_by_name', 'chart']) assert.ok(seen.includes(run), `the state of ${run} was not looked at`);
       for (const { file, run, found } of tested.states) assert.deepEqual(secretsIn(found, { planted: PLANTED, written: OF[cloud].written }), [], `${file} ${run}`);
     });
 
@@ -74,6 +74,10 @@ for (const cloud of wanted) {
   for (const file of ['serverless', 'cluster'] as const) {
     test(`${cloud}, ${file}: every assertion notices the breach it is there for`, () => breached(cloud, file, BREACHES[cloud]![file]));
   }
+
+  test(`${cloud}: every refusal is made by the condition it is there for`, () => unrefused(cloud));
+
+  test(`${cloud}: another database can take the place of the first by its name, and no plan removes what holds data`, () => kept(cloud));
 
   test(`${cloud}: the module takes what the guide has an operator write`, () => guided(cloud));
 
@@ -109,20 +113,65 @@ function writable(module: ReturnType<typeof openModule>, cloud: string): void {
   writeFileSync(join(module.at, 'planted.txt'), PLANTED);
 }
 
-/** All of them at once: each assertion of the first run is looked at whatever the others say. */
+/** All of them at once: each assertion is looked at whatever the others say. */
 function breached(cloud: string, file: keyof Breaches, breaches: Breaches[typeof file]): void {
   const module = openModule(cloud);
   try {
-    const [first = ''] = readFileSync(join(module.at, `tests/${file}.tftest.hcl`), 'utf8').replaceAll('\r\n', '\n').split(/^}\n\nrun /m).slice(1);
-    const asserted = [...first.matchAll(/error_message = "(.+)"/g)].map(([, words]) => words);
+    const asserted = [...readFileSync(join(module.at, `tests/${file}.tftest.hcl`), 'utf8').matchAll(/error_message = "(.+)"/g)].map(([, words]) => words);
     assert.ok(asserted.length > 0);
     assert.deepEqual(asserted.filter((words) => !breaches.some(([noticed]) => noticed === words)), [], 'an assertion that nobody saw fail');
-    module.change(breaches.map(([, change]) => change));
+    module.change(breaches.flatMap(([, change]) => (change === undefined ? [] : [change])));
     const init = module.tofu('init', '-backend=false', '-lockfile=readonly');
     assert.equal(init.status, 0, init.said);
-    const { status, faults, said } = module.test(`${file}.tftest.hcl`);
+    module.apart(`${file}.tftest.hcl`);
+    const { status, faults, said } = module.test();
     assert.equal(status, 1, said);
     assert.deepEqual(breaches.map(([noticed]) => noticed).filter((words) => !faults.some((fault) => fault.includes(words))), [], `not noticed. It said:\n${said}`);
+  } finally {
+    module.close();
+  }
+}
+
+/** With conditions that always hold, no run of the refusals is one any more. */
+function unrefused(cloud: string): void {
+  const module = openModule(cloud);
+  try {
+    for (const name of readdirSync(module.at).filter((one) => one.endsWith('.tf'))) {
+      const text = readFileSync(join(module.at, name), 'utf8');
+      writeFileSync(join(module.at, name), text.replaceAll(/^( +condition +=) /gm, '$1 true || '));
+    }
+    const init = module.tofu('init', '-backend=false', '-lockfile=readonly');
+    assert.equal(init.status, 0, init.said);
+    const refusals = module.apart('refused.tftest.hcl');
+    assert.ok(refusals.length > 10);
+    const { unrefused: noticed, said } = module.test();
+    assert.deepEqual(noticed.sort(), refusals.sort(), said);
+  } finally {
+    module.close();
+  }
+}
+
+const DATABASE = { gcp: 'google_sql_database_instance.this.name', aws: 'aws_db_instance.this.identifier', azure: 'azurerm_postgresql_flexible_server.this.name' } as const;
+/** What holds data. */
+const PROTECTED = { gcp: ['google_sql_database_instance.this'], aws: ['aws_db_instance.this'], azure: ['azurerm_key_vault.this', 'azurerm_postgresql_flexible_server.this'] } as const;
+
+/** After a restore the state has the new one by an import, and the module takes its name. When a test has ended OpenTofu destroys what it made: the plan for that is refused, unless the word for it is there. */
+function kept(cloud: keyof typeof OF): void {
+  const module = openModule(cloud);
+  try {
+    const [stands = ''] = readFileSync(join(module.at, 'tests/serverless.tftest.hcl'), 'utf8').replaceAll('\r\n', '\n').split(/^run /m);
+    const write = (file: string, more: string): void => writeFileSync(join(module.at, `tests/${file}.tftest.hcl`), `${stands}run "restored" {\n  variables {\n    database = { instance = "ameen-2" }\n${more}  }\n  assert {\n    condition     = ${DATABASE[cloud]} == "ameen-2" && output.database_instance == "ameen-2"\n    error_message = "another name"\n  }\n}\n`);
+    write('stays', '');
+    write('goes', '    accept_removal_of_the_database = true\n');
+    const init = module.tofu('init', '-backend=false', '-lockfile=readonly');
+    assert.equal(init.status, 0, init.said);
+    const refused = (file: string): string[] => {
+      const { runs, faults, said } = module.test(`${file}.tftest.hcl`);
+      assert.deepEqual(runs, [{ run: 'restored', status: 'pass' }], said);
+      return faults.flatMap((fault) => /instance (\S+) has prevent_destroy set/.exec(fault)?.[1] ?? []).sort();
+    };
+    assert.deepEqual(refused('stays'), PROTECTED[cloud]);
+    assert.deepEqual(refused('goes'), []);
   } finally {
     module.close();
   }

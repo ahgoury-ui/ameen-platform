@@ -6,7 +6,7 @@
  *   CLOUD_TOOLS=container  its image instead, with podman or docker
  *   TF_PLUGIN_CACHE_DIR    keeps the providers between runs; with the image, a volume or directory of the engine
  */
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { findEngine, run } from './engine.mjs';
@@ -48,8 +48,19 @@ export function openModule(cloud) {
       if (error) throw error;
       const lines = stdout.split('\n').filter((line) => line.startsWith('{')).map((line) => JSON.parse(line));
       const faults = lines.filter(({ type }) => type === 'diagnostic').map(({ diagnostic }) => `${diagnostic.summary}: ${diagnostic.detail}`);
+      const unrefused = lines.filter((line) => line.diagnostic?.summary === 'Missing expected failure').map((line) => String(line['@testrun']));
       const states = lines.filter(({ type }) => type === 'test_state' || type === 'test_plan').map((line) => ({ file: String(line['@testfile']).replace('tests/', ''), run: String(line['@testrun']), found: line.test_state ?? line.test_plan }));
-      return { status, faults, states, runs: lines.filter(({ type }) => type === 'test_run').map(({ test_run: one }) => ({ run: String(one.run), status: String(one.status) })), said: `${faults.join('\n')}\n${stderr}` };
+      return { status, faults, unrefused, states, runs: lines.filter(({ type }) => type === 'test_run').map(({ test_run: one }) => ({ run: String(one.run), status: String(one.status) })), said: `${faults.join('\n')}\n${stderr}` };
+    },
+    /** Gives each run of a file a file of its own, because after one that fails the rest of its file is skipped; takes the other tests away. @param {string} file */
+    apart(file) {
+      const tests = join(at, 'tests');
+      const [stands = '', ...runs] = readFileSync(join(tests, file), 'utf8').replaceAll('\r\n', '\n').split(/^run /m);
+      for (const name of readdirSync(tests).filter((one) => one.endsWith('.tftest.hcl'))) rmSync(join(tests, name));
+      return runs.map((one, index) => {
+        writeFileSync(join(tests, `run_${index}.tftest.hcl`), `${stands}run ${one}`);
+        return /** @type {string} */ (/^"(\w+)"/.exec(one)?.[1]);
+      });
     },
     /** Changes the copy. A text that is not there once is a fault of whoever asked. @param {readonly Change[]} changes */
     change(changes) {

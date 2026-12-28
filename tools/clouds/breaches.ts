@@ -4,8 +4,9 @@ import { AWS } from './breaches-aws.js';
 import { AZURE } from './breaches-azure.js';
 import { GCP } from './breaches-gcp.js';
 
-export type Breach = readonly [noticed: string, change: Change];
-/** By the file of the tests that must notice them, in its first run. */
+/** Without a change: noticed by the one before it. */
+export type Breach = readonly [noticed: string, change?: Change];
+/** By the file of the tests that must notice them. */
 export interface Breaches {
   readonly serverless: readonly Breach[];
   readonly cluster: readonly Breach[];

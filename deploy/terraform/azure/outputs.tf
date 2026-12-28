@@ -23,6 +23,11 @@ output "database_instance" {
   value       = azurerm_postgresql_flexible_server.this.name
 }
 
+output "database_address" {
+  description = "Where the database is, for the addresses in a cluster. Another server has another one."
+  value       = azurerm_postgresql_flexible_server.this.fqdn
+}
+
 output "database_url" {
   description = "How each role reaches the database. No password is in it."
   value       = local.database_url

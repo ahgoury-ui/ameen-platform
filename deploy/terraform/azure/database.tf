@@ -37,6 +37,9 @@ resource "azurerm_postgresql_flexible_server" "this" {
   lifecycle {
     # Azure chooses the zones, and changes places when one fails.
     ignore_changes = [zone, high_availability[0].standby_availability_zone]
+    # A plan that would destroy it, or put an empty one in its place, is refused as a whole. The lock below is no help there:
+    # it is part of the same plan, which would take it away first. It is for whoever comes by another way.
+    prevent_destroy = !var.accept_removal_of_the_database
   }
 
   depends_on = [azurerm_private_dns_zone_virtual_network_link.database]

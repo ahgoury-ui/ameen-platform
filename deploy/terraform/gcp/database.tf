@@ -41,6 +41,11 @@ resource "google_sql_database_instance" "this" {
       retention_days = 30
     }
   }
+
+  lifecycle {
+    # A plan that would destroy it, or put an empty one in its place, is refused as a whole.
+    prevent_destroy = !var.accept_removal_of_the_database
+  }
 }
 
 locals {

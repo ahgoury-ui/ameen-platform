@@ -23,6 +23,11 @@ output "database_door" {
   value       = aws_security_group.database.id
 }
 
+output "database_address" {
+  description = "Where the database is, for the addresses in a cluster. Another instance has another one."
+  value       = aws_db_instance.this.address
+}
+
 output "database_url" {
   description = "How each role reaches the database. No password is in it."
   value       = local.database_url

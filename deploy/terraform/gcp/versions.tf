@@ -1,6 +1,6 @@
 terraform {
-  # Write-only values, and tests that stand in for the provider.
-  required_version = ">= 1.11"
+  # A protection from removal that a variable can take away, write-only values, and tests that stand in for the provider.
+  required_version = ">= 1.12"
 
   required_providers {
     google = {

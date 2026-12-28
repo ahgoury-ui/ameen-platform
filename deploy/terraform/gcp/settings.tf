@@ -36,6 +36,8 @@ locals {
       MODEL_FIRST_START  = var.serverless.model_first_start
       PACKS_TRUSTED_KEYS = "/config/pack-keys/pack-keys.json"
       TRUSTED_PROXIES    = join(",", local.proxies)
+      # The host is in Host, as the customer asked for it. What the client writes into X-Forwarded-Host is handed on, and not believed.
+      FORWARDED_HOST = "ignore"
       # Ten seconds are all there is between the signal and the end. What does not end in time is taken up by another instance.
       SHUTDOWN_GRACE_MS = "5000"
       REGION            = var.region

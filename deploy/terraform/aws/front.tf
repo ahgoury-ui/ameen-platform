@@ -55,13 +55,13 @@ resource "aws_lb_listener" "front" {
 
 locals {
   # A rule takes five values: one host and four paths.
-  let_in = local.serverless ? { for index, one in setproduct(var.serverless.hosts, [["/v1/*", "/widget", "/widget/*", "/widget.js"], ["/admin", "/admin/*", "/openapi.json"]]) : "${one[0]} ${one[1][0]}" => { host = one[0], paths = one[1], priority = index + 1 } } : {}
+  let_in = local.serverless ? { for one in setproduct(var.serverless.hosts, [["/v1/*", "/widget", "/widget/*", "/widget.js"], ["/admin", "/admin/*", "/openapi.json"]]) : "${one[0]} ${one[1][0]}" => { host = one[0], paths = one[1] } } : {}
 }
 
 resource "aws_lb_listener_rule" "platform" {
+  # No two take the same request, so their order is AWS's to say. With numbers of ours, a host that is taken away would move the others onto numbers still in use.
   for_each     = local.let_in
   listener_arn = aws_lb_listener.front[0].arn
-  priority     = each.value.priority
 
   action {
     type             = "forward"

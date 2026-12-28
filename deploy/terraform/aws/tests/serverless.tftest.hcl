@@ -201,6 +201,7 @@ run "everything" {
     condition = alltrue([for role in ["edge", "worker"] : { for env in jsondecode(aws_ecs_task_definition.server[role].container_definitions)[1].environment : env.name => env.value } == {
       APP_ENV            = "production"
       DATABASE_URL       = "postgres://ameen_service@ameen.example.eu-central-1.rds.amazonaws.com:5432/ameen?sslmode=verify-full&sslrootcert=/config/database-ca.pem"
+      FORWARDED_HOST     = "ignore"
       KEEP_ALIVE_MS      = "125000"
       MODEL_FIRST_START  = "ask"
       MODEL_PROVIDER     = "own"
@@ -315,15 +316,5 @@ run "accepted_by_name" {
   assert {
     condition     = { for env in jsondecode(aws_ecs_task_definition.server["edge"].container_definitions)[1].environment : env.name => env.value }["RESTARTED"] == "2026-12-28"
     error_message = "another word brings a new revision"
-  }
-}
-
-run "restored" {
-  variables {
-    database = { instance = "ameen-2" }
-  }
-  assert {
-    condition     = aws_db_instance.this.identifier == "ameen-2" && output.database_instance == "ameen-2" && aws_db_instance.this.final_snapshot_identifier == "ameen-2-last" && aws_db_instance.this.deletion_protection
-    error_message = "the module takes another instance in place of the first"
   }
 }

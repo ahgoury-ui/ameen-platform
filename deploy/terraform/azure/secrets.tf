@@ -18,6 +18,11 @@ resource "azurerm_key_vault" "this" {
     bypass         = "None"
     ip_rules       = var.key_vault_open_to
   }
+
+  lifecycle {
+    # A plan that would destroy it, or put an empty one in its place, is refused as a whole.
+    prevent_destroy = !var.accept_removal_of_the_database
+  }
 }
 
 resource "azurerm_private_endpoint" "vault" {

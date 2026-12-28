@@ -41,6 +41,11 @@ variable "image" {
     error_message = "image: a name and a digest, <name>@sha256:<64 digits>. What a tag means can be changed by whoever writes to the registry."
   }
   validation {
+    # Without a private registry of its own Cloud Run fetches from these alone (docs/decisions/0107).
+    condition     = var.runs_on == "cluster" || alltrue([for one in [var.image, var.schema_image] : one == "" || can(regex("^(ghcr\\.io|docker\\.io|[a-z0-9-]+-docker\\.pkg\\.dev)/", one))])
+    error_message = "image and schema_image: Cloud Run fetches from ghcr.io and docker.io, where everybody may, and from Artifact Registry (<region>-docker.pkg.dev)."
+  }
+  validation {
     condition     = var.image == "" || var.runs_on == "cluster" || var.schema_image != ""
     error_message = "image: say schema_image first and run its jobs. A server does not start on a database without its tables."
   }

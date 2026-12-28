@@ -137,7 +137,7 @@ run "everything" {
   }
 
   assert {
-    condition     = alltrue([for one in azurerm_container_app.server : alltrue([for container in one.template[0].container : container.image == var.image])]) && alltrue([for one in azurerm_container_app_job.this : one.template[0].container[0].image == var.schema_image])
+    condition     = alltrue([for one in azurerm_container_app.server : alltrue([for container in concat(one.template[0].container, one.template[0].init_container) : container.image == var.image])]) && alltrue([for one in azurerm_container_app_job.this : one.template[0].container[0].image == var.schema_image])
     error_message = "the image by its digest, and the jobs from the one that goes ahead"
   }
   assert {
@@ -150,18 +150,19 @@ run "everything" {
   }
 
   assert {
-    condition = alltrue([for role in ["edge", "worker"] : { for env in azurerm_container_app.server[role].template[0].container[0].env : env.name => env.value if env.name != "CONFIG_HASH" && try(length(env.secret_name), 0) == 0 } == {
+    condition = alltrue([for role in ["edge", "worker"] : { for env in azurerm_container_app.server[role].template[0].container[0].env : env.name => env.value if try(length(env.secret_name), 0) == 0 } == {
       APP_ENV            = "production"
       DATABASE_URL       = "postgres://ameen_service@ameen.postgres.database.azure.com:5432/ameen?sslmode=verify-full"
+      FORWARDED_HOST     = "ignore"
       KEEP_ALIVE_MS      = "245000"
       MODEL_FIRST_START  = "ask"
       MODEL_PROVIDER     = "own"
-      MODEL_ROUTES       = "/config/model-routes"
-      PACKS_TRUSTED_KEYS = "/config/pack-keys"
+      MODEL_ROUTES       = "/config/model-routes.json"
+      PACKS_TRUSTED_KEYS = "/config/pack-keys.json"
       READER_SOCKET      = "/run/ameen-reader/reader.sock"
       REGION             = "germanywestcentral"
       ROLE               = role
-      SETTINGS_PATH      = "/config/settings"
+      SETTINGS_PATH      = "/config/settings.json"
       SIGNING_KEY_REF    = "env:SIGNING_KEY"
       STORE              = "postgres"
       STORE_URL_REF      = "env:DATABASE_URL"
@@ -175,8 +176,9 @@ run "everything" {
     error_message = "secrets come by reference"
   }
   assert {
-    condition     = alltrue([for one in azurerm_container_app.server : toset([for secret in one.secret : secret.name if try(length(secret.value), 0) > 0]) == toset(["settings", "model-routes", "pack-keys"]) && one.template[0].container[0].volume_mounts[0].path == "/config"])
-    error_message = "the files of the operator are the only values that are written"
+    condition = alltrue([for one in azurerm_container_app.server : alltrue([for secret in one.secret : try(length(secret.value), 0) == 0]) && alltrue([for volume in one.template[0].volume : volume.storage_type == "EmptyDir"]) && one.template[0].container[0].volume_mounts[0].path == "/config" &&
+    [for env in one.template[0].init_container[0].env : [env.name, env.value]] == [["PLACE_INTO", "/config"], ["PLACE_FILES", jsonencode({ for name in ["settings.json", "model-routes.json", "pack-keys.json"] : name => file("tests/config/${name}") })]]])
+    error_message = "no secret becomes a file: the operator's files are written by a container that is given none"
   }
   assert {
     condition = { for name, one in azurerm_container_app_job.this : name => { for env in one.template[0].container[0].env : env.name => env.secret_name if try(length(env.secret_name), 0) > 0 } } == {
@@ -281,15 +283,5 @@ run "accepted_by_name" {
   assert {
     condition     = { for env in azurerm_container_app.server["edge"].template[0].container[0].env : env.name => env.value }["RESTARTED"] == "2026-12-28"
     error_message = "another word brings a new revision"
-  }
-}
-
-run "restored" {
-  variables {
-    database = { instance = "ameen-2" }
-  }
-  assert {
-    condition     = azurerm_postgresql_flexible_server.this.name == "ameen-2" && output.database_instance == "ameen-2" && length(azurerm_management_lock.database) == 1
-    error_message = "the module takes another server in place of the first"
   }
 }

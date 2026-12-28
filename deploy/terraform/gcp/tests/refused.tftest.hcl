@@ -136,3 +136,11 @@ run "somewhere_else" {
   }
   expect_failures = [var.runs_on]
 }
+
+run "a_registry_that_cloud_run_cannot_ask" {
+  command = plan
+  variables {
+    schema_image = "registry.example/ameen@sha256:1111111111111111111111111111111111111111111111111111111111111111"
+  }
+  expect_failures = [var.image]
+}

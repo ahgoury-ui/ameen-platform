@@ -54,7 +54,8 @@ resource "azurerm_subnet" "vault" {
 
 # The names of the database and of the vault lead to their private addresses here, and nowhere else.
 resource "azurerm_private_dns_zone" "database" {
-  name                = "${local.unique}.private.postgres.database.azure.com"
+  # Not the name of a server, which Azure refuses.
+  name                = "${var.name}-database.private.postgres.database.azure.com"
   resource_group_name = azurerm_resource_group.this.name
 }
 

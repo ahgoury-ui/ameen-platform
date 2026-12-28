@@ -32,9 +32,16 @@ const serverless: readonly Breach[] = [
   breach('two of each, always', 'serverless.tf', 'min_instance_count = var.serverless.edge.min', 'min_instance_count = 0'),
   breach('the processor is there between requests as well', 'serverless.tf', 'cpu_idle = false', 'cpu_idle = true'),
   breach('the server is in the network of the database', 'serverless.tf', 'egress = "PRIVATE_RANGES_ONLY"', 'egress = "ALL_TRAFFIC"', true),
+  breach('without an image there are the places, the database and the way in, and nothing that runs', 'settings.tf', 'serves = local.serverless && var.image != ""', 'serves = local.serverless'),
+  ['the jobs can run before any server does'],
+  breach('none: no reader, and the server is told of a socket where nobody listens', 'settings.tf', 'var.serverless.reader == "accept-without-walls" ? { READ_WITHOUT_WALLS = "accept" }', 'var.serverless.reader != "closed" ? { READ_WITHOUT_WALLS = var.serverless.reader }'),
+  ['only these words have the server read documents itself'],
+  breach('limits are passed on', 'settings.tf', '    var.serverless.environment,\n', '    { for name, value in var.serverless.environment : name => "1" },\n'),
+  breach('another word brings a new revision', 'settings.tf', '{ RESTARTED = var.serverless.restarted }', '{ RESTARTED = "once" }'),
 ];
 
 const cluster: readonly Breach[] = [
+  breach('without an image the chart is not installed', 'cluster.tf', '!local.serverless && var.image != "" ? 1 : 0', '!local.serverless ? 1 : 0'),
   breach('the values of the operator, then what the module knows', 'cluster.tf', 'timeout = 600', 'timeout = 300'),
   breach('the image by its digest, and the one address of the database for the policy of the network', 'cluster.tf', '.address}/32"', '.address}/8"'),
   breach('the database gets an internal address in the network of the cluster', 'network.tf', 'address_type = "INTERNAL"', 'address_type = "EXTERNAL"'),

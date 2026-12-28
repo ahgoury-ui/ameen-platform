@@ -157,6 +157,7 @@ run "everything" {
     condition = { for env in google_cloud_run_v2_service.edge[0].template[0].containers[0].env : env.name => env.value if length(env.value_source) == 0 } == {
       APP_ENV            = "production"
       DATABASE_URL       = "postgres://ameen_service@10.90.0.7:5432/ameen?uselibpqcompat=true&sslmode=verify-ca&sslrootcert=/config/database-ca/ca.crt"
+      FORWARDED_HOST     = "ignore"
       MODEL_FIRST_START  = "ask"
       MODEL_PROVIDER     = "own"
       MODEL_ROUTES       = "/config/model-routes/model-routes.json"
@@ -267,15 +268,5 @@ run "accepted_by_name" {
   assert {
     condition     = { for env in google_cloud_run_v2_service.edge[0].template[0].containers[0].env : env.name => env.value }["RESTARTED"] == "2026-12-28"
     error_message = "another word brings a new revision"
-  }
-}
-
-run "restored" {
-  variables {
-    database = { instance = "ameen-2" }
-  }
-  assert {
-    condition     = google_sql_database_instance.this.name == "ameen-2" && output.database_instance == "ameen-2" && google_sql_database_instance.this.deletion_protection
-    error_message = "the module takes another instance in place of the first"
   }
 }

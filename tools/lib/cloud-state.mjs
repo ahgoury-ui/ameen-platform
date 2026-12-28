@@ -10,14 +10,11 @@ const FIELDS = /(^|_)(password|secret_data|secret_string|secret_binary|private_k
 /** @param {any} module @returns {Resource[]} */
 const resourcesOf = (module) => (module === undefined ? [] : [...(module.resources ?? []), ...(module.child_modules ?? []).flatMap(resourcesOf)]);
 
-/** The files of the operator, which Container Apps can mount only as if they were secrets. */
-const FILES = new Set(['settings', 'model-routes', 'pack-keys']);
-
 /** @param {any} value @param {string} path @returns {string[]} */
 function fields(value, path) {
   if (typeof value !== 'object' || value === null) return [];
   // What names a place in a vault and has a value as well holds that secret itself.
-  if ('key_vault_secret_id' in value && value.value && !FILES.has(value.name)) return [`${path}.value`];
+  if ('key_vault_secret_id' in value && value.value) return [`${path}.value`];
   return Object.entries(value).flatMap(([name, inner]) => [...(FIELDS.test(name) && typeof inner === 'string' && inner !== '' ? [`${path}.${name}`] : []), ...fields(inner, `${path}.${name}`)]);
 }
 

@@ -32,7 +32,7 @@ test('a secret in a state is found by what makes it, by the name of its field, a
   for (const type of ['random_password', 'google_secret_manager_secret_version', 'aws_secretsmanager_secret_version', 'azurerm_key_vault_secret', 'google_sql_user', 'aws_iam_access_key', 'tls_private_key']) assert.equal(secretsIn(state(type, {})).length, 1, type);
   assert.deepEqual(secretsIn(state('aws_db_instance', { password: 'x' })), ['aws_db_instance.one.password has a value']);
   assert.deepEqual(secretsIn(state('one', { deep: [{ client_secret: 'x' }] })), ['one.one.deep.0.client_secret has a value']);
-  assert.deepEqual(secretsIn(state('azurerm_container_app', { secret: [{ name: 'signing-key', key_vault_secret_id: '', value: 'x' }, { name: 'settings', key_vault_secret_id: '', value: '{}' }] })), ['azurerm_container_app.one.secret.0.value has a value']);
+  assert.deepEqual(secretsIn(state('azurerm_container_app', { secret: [{ name: 'signing-key', key_vault_secret_id: '', value: 'x' }, { name: 'model-key', key_vault_secret_id: 'https://ameen.vault.example/secrets/model-key', value: '' }] })), ['azurerm_container_app.one.secret.0.value has a value']);
   assert.deepEqual(secretsIn(state('one', { text: 'postgres://a:PLANTED@b' }), { planted: 'PLANTED' }), ['the planted secret is in it']);
   assert.deepEqual(secretsIn({ values: { outputs: { url: { value: 'PLANTED' } } } }, { planted: 'PLANTED' }), ['the planted secret is in it']);
   assert.equal(secretsIn({ planned_values: { root_module: { child_modules: [{ resources: [{ address: 'module.x.random_password.y', type: 'random_password', mode: 'managed', values: {} }] }] } } }).length, 1);
@@ -65,4 +65,14 @@ test('GitHub has the same version, with its checksum, must test the modules, and
   assert.match(job, /CLOUDS: \$\{\{ matrix\.cloud \}\}/);
   assert.match(job, /REQUIRE_CLOUD_TOOLS: "1"/);
   assert.match(workflow.slice(0, workflow.indexOf('\n  browser:\n')), /CLOUD_TESTS: elsewhere/);
+});
+
+test('what no stand-in can show: a host can be taken away again, and a vault that was removed does not come back by itself', () => {
+  const source = (path: string): string => readFileSync(join(MODULES, path), 'utf8').replaceAll('\r\n', '\n');
+  const [certificate = ''] = /^resource "google_compute_managed_ssl_certificate"[\s\S]*?^\}/m.exec(source('gcp/front.tf')) ?? [];
+  assert.match(certificate, /create_before_destroy = true/, 'the way in lets go of it before it goes');
+  const [rule = ''] = /^resource "aws_lb_listener_rule"[\s\S]*?^\}/m.exec(source('aws/front.tf')) ?? [];
+  assert.ok(rule !== '' && !/^ +priority/m.test(rule), 'the rules of the other hosts do not move');
+  assert.match(source('azure/versions.tf'), /recover_soft_deleted_key_vaults = false/);
+  assert.match(source('azure/network.tf'), /"\$\{var\.name\}-database\.private\.postgres\.database\.azure\.com"/, 'Azure refuses the name of a server');
 });

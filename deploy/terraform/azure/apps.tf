@@ -79,14 +79,6 @@ resource "azurerm_container_app" "server" {
       identity            = azurerm_user_assigned_identity.this["server"].id
     }
   }
-  # The files of the operator, which hold no secret: Container Apps mounts small files from nowhere else.
-  dynamic "secret" {
-    for_each = local.config
-    content {
-      name  = secret.key
-      value = secret.value
-    }
-  }
 
   template {
     min_replicas                     = each.value.min
@@ -101,6 +93,29 @@ resource "azurerm_container_app" "server" {
       }
     }
 
+    # Container Apps mounts small files only from among the secrets of the app, and the provider cannot say which: all of
+    # them would become files. So this one writes the operator's files, which hold no secret, and ends before the others begin.
+    init_container {
+      name   = "place"
+      image  = var.image
+      args   = ["tools/place-files.mjs"]
+      cpu    = 0.25
+      memory = "0.5Gi"
+
+      env {
+        name  = "PLACE_INTO"
+        value = "/config"
+      }
+      env {
+        name  = "PLACE_FILES"
+        value = jsonencode(local.config)
+      }
+      volume_mounts {
+        name = "config"
+        path = "/config"
+      }
+    }
+
     container {
       name  = "server"
       image = var.image
@@ -109,8 +124,7 @@ resource "azurerm_container_app" "server" {
       memory = local.closed ? "1.25Gi" : "2Gi"
 
       dynamic "env" {
-        # Files here begin their life with the revision, and a change of one must bring a new revision.
-        for_each = merge(local.environment, { ROLE = each.key, CONFIG_HASH = sha256(jsonencode(local.config)) })
+        for_each = merge(local.environment, { ROLE = each.key })
         content {
           name  = env.key
           value = env.value
@@ -189,7 +203,7 @@ resource "azurerm_container_app" "server" {
 
     volume {
       name         = "config"
-      storage_type = "Secret"
+      storage_type = "EmptyDir"
     }
     dynamic "volume" {
       for_each = local.closed ? ["reader"] : []
@@ -213,11 +227,11 @@ resource "terraform_data" "settings" {
       error_message = "the files of config_directory name secrets that nobody has a place for: ${join(", ", local.nowhere)}. Here a reference is env:NAME, and more_secrets makes the place: model-key is env:MODEL_KEY."
     }
     precondition {
-      condition     = contains(keys(try(jsondecode(local.config["model-routes"]).providers, {})), var.serverless.model_provider)
+      condition     = contains(keys(try(jsondecode(local.config["model-routes.json"]).providers, {})), var.serverless.model_provider)
       error_message = "model-routes.json has no provider ${var.serverless.model_provider}."
     }
     precondition {
-      condition     = contains(var.serverless.hosts, try(jsondecode(local.config["settings"]).consoleHost, ""))
+      condition     = contains(var.serverless.hosts, try(jsondecode(local.config["settings.json"]).consoleHost, ""))
       error_message = "hosts must name the consoleHost of settings.json, or nobody of your staff can sign in."
     }
   }

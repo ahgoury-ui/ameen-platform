@@ -30,6 +30,8 @@ function start(t: TestContext, args: readonly string[], told: object, env: Recor
   return { status, said: `${stdout}${stderr}`, calls, did: (words: RegExp) => calls.filter((call) => words.test(call)).length };
 }
 
+/** The answer of ghcr.io to a stranger who asks for a package that does not exist. */
+const DENIED = 'Error response from registry: denied: requested access to the resource is denied';
 const scan = (t: TestContext, told: object = {}) => start(t, ['tools/release/scan.mjs', '<out>'], told, {});
 test('the scan: the old package that is planted must be found, both images are looked at, and a finding ends it with a failure', (t) => {
   const good = scan(t);
@@ -80,11 +82,20 @@ test('a version is never changed: one that is there is found before anything is 
     assert.ok(early.status === 1 && /is there already/.test(early.said), early.said);
   }
   assert.equal(publish(t, { taken: { [`${image}:1.2.3`]: INDEX, [`${image}/ameen:1.2.3`]: CHART } }, 'release').status, 0, 'the second half of a run that failed goes on');
-  assert.equal(start(t, ['tools/release/version.mjs'], { silent: true }, { IMAGE_NAME: image }).status, 0, 'a registry that does not know the package yet');
+  assert.equal(start(t, ['tools/release/version.mjs'], { silent: DENIED }, { IMAGE_NAME: image }).status, 0, 'a registry that does not know the package yet');
   const between = publish(t, { takenLate: { [`${image}:1.2.3`]: AMD64 } }, 'release');
   assert.ok(between.status === 1 && /A version is never changed/.test(between.said) && between.did(/^oras tag /) === 0, between.said);
-  const silent = publish(t, { silent: true }, 'release');
-  assert.ok(silent.status === 1 && /the registry does not say whether/.test(silent.said) && silent.did(/^oras (?:cp|tag)|^sh /) === 0, 'to whoever is signed in it has to say');
+  for (const silent of ['response status code 500', 'unauthorized: authentication required', 'dial tcp: i/o timeout']) {
+    const { status, said, did } = publish(t, { silent }, 'release');
+    assert.ok(status === 1 && /the registry does not say whether/.test(said) && did(/^oras (?:cp|tag)|^sh /) === 0, said);
+    assert.equal(start(t, ['tools/release/version.mjs', '--strict'], { silent }, { IMAGE_NAME: image }).status, 1);
+  }
+  // Of a package that is not there yet ghcr.io says that, and of one that is another's. It never gets a name for it.
+  const denied = publish(t, { silent: DENIED }, 'release');
+  assert.ok(denied.status === 1 && /the registry does not say what/.test(denied.said) && denied.did(/^oras cp /) > 0 && denied.did(/^oras tag /) === 0, denied.said);
+  const asked = start(t, ['tools/release/version.mjs', '--strict'], { silent: DENIED }, { IMAGE_NAME: image });
+  assert.ok(asked.status === 0 && /"denied":true[^]*a release goes on/.test(asked.said), asked.said);
+  assert.equal(asked.did(/^oras resolve /), asked.calls.length, 'it only reads');
 });
 test('the name of a branch does not get into a command', () => {
   assert.deepEqual(changesFor('nowhere', 'refs/heads/wp-14c-release/x.1'), [['@refs/tags/v$version', '@refs/heads/wp-14c-release/x.1']]);

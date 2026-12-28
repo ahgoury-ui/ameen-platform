@@ -29,7 +29,7 @@ function oras(args) {
     if (name.endsWith(':release')) return well(told['index']);
     // `takenLate`: somebody else was there while this one copied.
     if (told['takenLate']?.[name] && readFileSync(calls, 'utf8').includes('"oras","cp"')) return well(told['takenLate'][name]);
-    return told['taken']?.[name] ? well(told['taken'][name]) : badly(told['silent'] ? 'denied: who are you' : `${name}: not found`);
+    return told['taken']?.[name] ? well(told['taken'][name]) : badly(told['silent'] ?? `${name}: not found`);
   }
   if (args[0] === 'manifest' && args[1] === 'fetch') return well(JSON.stringify(name.endsWith(told['index']) ? { manifests: ['amd64', 'arm64'].map((architecture) => ({ digest: told[architecture], platform: { os: 'linux', architecture } })) } : { mediaType: 'm', config: { digest: 'c' }, layers: [] }));
   if (args[0] === 'blob' && args[1] === 'fetch') return well(JSON.stringify({ rootfs: { diff_ids: [] }, history: [] }));

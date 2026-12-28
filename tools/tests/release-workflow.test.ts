@@ -136,6 +136,14 @@ test('the token of GitHub goes to the registry of GitHub and to no other', (t) =
   assert.deepEqual(holds, [], 'nobody signs in but by this script');
 });
 
+test('a rehearsal asks the registry of a release what a release asks it, signed in with the same token, and only at the end', () => {
+  const step = (job('publish')['steps'] as Plain[]).at(-1) as Plain;
+  assert.equal(step['if'], "needs.plan.outputs.kind == 'rehearsal'");
+  assert.match(step['run'], /login\.sh\n\s*node tools\/release\/version\.mjs --strict\n/);
+  assert.equal(step['env'].TOKEN, '${{ github.token }}');
+  assert.doesNotMatch(step['run'], /publish\.mjs|oras|\bcp\b|\btag\b/);
+});
+
 test('each job runs the program it is there for', () => {
   const programs: Record<string, RegExp> = { plan: /plan\.mjs[^]*version\.mjs/, packs: /sign-packs\.mjs --release[^]*sign-packs\.mjs --check/, build: /built\.mjs/, join: /join\.mjs/, try: /test-image\.mjs --image/, scan: /^node tools\/release\/scan\.mjs "\$RUNNER_TEMP\/scan"$/m, sbom: /^node tools\/release\/sbom\.mjs /m, sign: /^node tools\/release\/sign\.mjs /m, publish: /^node tools\/release\/publish\.mjs /m, announce: /^gh release create /m };
   assert.deepEqual(Object.keys(programs).sort(), Object.keys(jobs).filter((name) => name !== 'verify').sort());

@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { COLOURS, STEPS as CLUSTER } from '../cluster/guide.js';
+import { upgradeStep } from '../release/deploy.mjs';
 import { IDENTITY, STEPS } from '../release/guide.mjs';
 import { ROOT } from './server-helpers.js';
 
@@ -139,4 +140,10 @@ test('the way back in a hurry leads to nobody who is gone, and the front is brou
   assert.equal(run(CLUSTER.back, { GONE: '1' }).calls.filter((call) => call.startsWith('helm ')).length, 0);
   assert.match(run(CLUSTER.along, { LEADS: 'ameen-green' }).calls.at(-1) ?? '', /^helm upgrade ameen-front .*--set front\.to=ameen-green$/);
   assert.equal(run(CLUSTER.along, { DEAD: '1' }).calls.filter((call) => call.startsWith('helm ')).length, 0);
+  // As deploy.mjs runs them: what fails ends the job, and is not left out.
+  for (const env of [{ DEAD: '1' }, { LEADS: 'ameen-green', REFUSES: '1' }]) {
+    const { status, calls } = run(`set -e\n${upgradeStep(true)}`, { serves: 'ameen-green', ...env });
+    assert.ok(status !== 0 && !calls.some((call) => call.startsWith('helm upgrade ameen-green')), calls.join('\n'));
+  }
+  assert.equal(run(`set -e\n${upgradeStep(true)}`, { serves: 'ameen-green', LEADS: 'ameen-green' }).status, 0);
 });

@@ -119,8 +119,6 @@ test('only a chart of ours, inside of the repository, is replaced, and only by t
 test('GitHub deploys by the steps the guide has for a new release, and brings the front along first where there is one', () => {
   const alone = /^helm upgrade "\$serves" deploy\/helm\/ameen --namespace ameen .* --wait --timeout 10m$/;
   assert.match(upgradeStep(false), alone);
-  const [leads = '', front = '', colour = ''] = upgradeStep(true).split('\n');
-  assert.match(leads, /^leads=\$\(kubectl .*service ameen-front .*\) &&$/);
-  assert.match(front, /^helm upgrade ameen-front .* --set "front\.to=\$leads"$/);
-  assert.match(colour, alone);
+  assert.match(upgradeStep(true), /^\(\n {2}set -eu\n {2}leads=\$\(kubectl .*service ameen-front .*\)\n {2}helm upgrade ameen-front .* --set "front\.to=\$leads"\n\)\n/);
+  assert.match(upgradeStep(true).split('\n').at(-1) ?? '', alone);
 });

@@ -27,7 +27,7 @@ function release(folder) {
 /** The step "A new release" of the guide. With a front that one goes first: it refuses values that do not name it, and then nothing was changed. @param {boolean} front */
 export function upgradeStep(front) {
   const guide = readFileSync(join(root, 'docs/guides/deploy.md'), 'utf8').replaceAll('\r\n', '\n');
-  const [along, upgrade] = [/^leads=\$\(.*\) &&\nhelm upgrade ameen-front .* --set "front\.to=\$leads"$/m, /^helm upgrade "\$serves" .* --wait --timeout 10m$/m].map((step) => step.exec(guide)?.[0] ?? wrong('the guide has no step for a new release'));
+  const [along, upgrade] = [/^\(\n  set -eu\n  leads=.*\n  helm upgrade ameen-front .*\n\)$/m, /^helm upgrade "\$serves" .* --wait --timeout 10m$/m].map((step) => step.exec(guide)?.[0] ?? wrong('the guide has no step for a new release'));
   return front ? `${along}\n${upgrade}` : String(upgrade);
 }
 

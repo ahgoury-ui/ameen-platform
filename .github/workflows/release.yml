@@ -396,6 +396,23 @@ jobs:
           KIND: ${{ needs.plan.outputs.kind }}
           VERSION: ${{ needs.plan.outputs.version }}
           IMAGE_NAME: ${{ needs.plan.outputs.image }}
+      # It reads and writes nothing. Last, because the sign-in is of no use to what comes before.
+      - name: In a rehearsal, ask the registry of a release what a release would ask it
+        if: needs.plan.outputs.kind == 'rehearsal'
+        run: |
+          IMAGE_NAME=$(printf '%s' "${RELEASE_IMAGE:-ghcr.io/$GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]')
+          export IMAGE_NAME
+          case "$IMAGE_NAME" in
+            ghcr.io/*)
+              sh tools/release/login.sh
+              node tools/release/version.mjs --strict
+              ;;
+            *) echo "$IMAGE_NAME needs the password of the environment release, which a rehearsal does not have: not asked" ;;
+          esac
+        env:
+          RELEASE_IMAGE: ${{ vars.RELEASE_IMAGE }}
+          TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.plan.outputs.version }}
 
   announce:
     needs: [plan, sign, publish]

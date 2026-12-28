@@ -48,7 +48,7 @@ repository=<owner>/<repository>
 Fetch its files into a directory of its own:
 
 ```
-mkdir "ameen-$version" && cd "ameen-$version"
+mkdir "ameen-$version" && cd "ameen-$version" &&
 curl --fail --location --remote-name-all "https://github.com/$repository/releases/download/v$version/{SHA256SUMS,SHA256SUMS.sigstore.json,IMAGE,CHART,NOTES.md,pack-keys.json,sbom-linux-amd64.cdx.json,sbom-linux-arm64.cdx.json}"
 ```
 
@@ -306,9 +306,14 @@ helm upgrade "$serves" deploy/helm/ameen --namespace ameen --values values.yaml 
 **With a front** ([blue and green](#blue-and-green)) the way in and the scaling are the front's, and an upgrade of `$serves` changes neither: a new host, a certificate or `server.autoscaling` would do nothing. Bring the front along first, with the same directory and `values.yaml`, also when only the values have changed. It goes on leading where it leads:
 
 ```
-leads=$(kubectl --namespace ameen get service ameen-front --output 'jsonpath={.spec.selector.app\.kubernetes\.io/instance}') &&
-helm upgrade ameen-front deploy/helm/ameen --namespace ameen --values values.yaml --set-file packKeys=pack-keys.json --wait --timeout 5m --set "front.to=$leads"
+(
+  set -eu
+  leads=$(kubectl --namespace ameen get service ameen-front --output 'jsonpath={.spec.selector.app\.kubernetes\.io/instance}')
+  helm upgrade ameen-front deploy/helm/ameen --namespace ameen --values values.yaml --set-file packKeys=pack-keys.json --wait --timeout 5m --set "front.to=$leads"
+)
 ```
+
+When the upgrade of `$serves` ends with a conflict about `.spec.replicas`, the autoscaler of the front changed the number of pods while the migration ran. Migrations that were applied stay: run the same command again.
 
 The schema is brought up to date first, by a job that alone has the right to; when it fails, no pod is changed, and `kubectl --namespace ameen logs "job/$serves-migrate"` says why. It may take nine minutes (`migrate.deadlineSeconds`), and Helm waits ten: for a large database raise both, and keep `--timeout` the longer one, or Helm gives up while the job goes on.
 

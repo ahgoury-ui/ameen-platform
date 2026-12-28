@@ -21,7 +21,7 @@ const [one, colour] = [blocksOf(SECTION), blocksOf(COLOURS)];
 export const STEPS = Object.freeze({
   keys: one(/make-signing-key/), secrets: one(/create secret/), claim: one(/PersistentVolumeClaim/), install: one(/^helm install/), upgrade: one(/^helm upgrade .* --timeout 10m$/m),
   backup: one(/create job/), carryOut: one(/createReadStream/), stop: one(/--set stopped=true --set backup\.helper/), carryIn: one(/createWriteStream/), database: one(/^ALTER DATABASE/), restore: one(/--set restore\.file/),
-  front: colour(/^helm install ameen-front /m), beside: colour(/^helm install ameen-green /m), look: colour(/port-forward/), back: colour(/^helm upgrade ameen-front .*front\.to=ameen$/m), whoServes: colour(/^serves=\$/m), swap: colour(/^  to=/m), stay: colour(/^ *helm uninstall ameen /m), remove: colour(/^ *helm uninstall ameen-green /m), along: one(/^helm upgrade ameen-front /m),
+  front: colour(/^helm install ameen-front /m), beside: colour(/^helm install ameen-green /m), look: colour(/port-forward/), back: colour(/^helm upgrade ameen-front .*front\.to=ameen$/m), whoServes: colour(/^serves=\$/m), swap: colour(/^  to=/m), stay: colour(/^ *helm uninstall ameen /m), remove: colour(/^ *helm uninstall ameen-green /m), along: one(/^ *helm upgrade ameen-front /m),
 });
 
 /** In a directory that has what the guide asks for, with some words changed, such as `<file>`. Does not hold up this process, and ends early when a pod is stuck: Helm would wait its ten minutes. */

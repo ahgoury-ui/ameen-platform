@@ -215,7 +215,7 @@ The schema is brought up to date first, by a job that alone has the right to; wh
 
 **Where the database moves**, the job still runs under the network policies of the release before, and cannot reach the new address: put both into `network.database.to` with one upgrade, and change the address with the next.
 
-After the job, each new pod is ready before an old one stops taking requests. `helm rollback ameen --namespace ameen` goes back one release; migrations stay. A changed secret is read by new pods only: `kubectl --namespace ameen rollout restart deployment/ameen-server` (and `ameen-worker`).
+After the job, each new pod is ready before an old one stops taking requests. `helm rollback ameen --namespace ameen` goes back one release; migrations stay. After a restore it would go back to the release in which everything was stopped: name one from `helm history ameen --namespace ameen` that served. A changed secret is read by new pods only: `kubectl --namespace ameen rollout restart deployment/ameen-server` (and `ameen-worker`).
 
 | Value | |
 |---|---|
@@ -235,7 +235,7 @@ After the job, each new pod is ready before an old one stops taking requests. `h
 kubectl --namespace ameen create job backup-now --from=cronjob/ameen-backup
 ```
 
-**Carry them out** of the cluster. The image has no shell, so `kubectl cp` does not work; `backup.helper` starts a pod the files can be fetched from, until the next `helm upgrade` without it. This brings the newest one into the directory where you are, and compares it:
+**Carry them out** of the cluster. The image has no shell, so `kubectl cp` does not work; `backup.helper` starts a pod the files can be fetched from, until the next `helm upgrade` without it. Do not leave it on: with `ReadWriteOnce` it keeps the volume on its node, and a backup that runs on another waits until it is ended. This brings the newest one into the directory where you are, and compares it:
 
 ```
 helm upgrade ameen deploy/helm/ameen --namespace ameen --values values.yaml --set-file packKeys=pack-keys.json --wait --timeout 10m --set backup.helper=true
@@ -261,6 +261,8 @@ helm upgrade ameen deploy/helm/ameen --namespace ameen --values values.yaml --se
 kubectl --namespace ameen wait --for=delete pod --selector 'app.kubernetes.io/component in (server,worker)' --timeout=120s
 ```
 
+A backup that was running goes on: wait until `kubectl --namespace ameen get jobs` shows it ended, or its connection keeps the database from being renamed. Until you come back, every `helm upgrade` needs `--set stopped=true`: one without it starts servers on the empty database, and the restore then refuses that place.
+
 On a new cluster this is `helm install` with the same words, and the file goes into the volume:
 
 ```
@@ -283,7 +285,7 @@ helm upgrade ameen deploy/helm/ameen --namespace ameen --values values.yaml --se
 kubectl --namespace ameen logs job/ameen-restore
 ```
 
-When that failed, the pods stay stopped and `kubectl --namespace ameen logs job/ameen-restore` says why. When what it says is right, the `helm upgrade` of a new release, without `stopped` and `restore.file`, starts the pods and the nightly backups again. Remove `ameen_before` when all is there. To go back, stop again and give the two databases each other's names.
+When that failed, the pods stay stopped and `kubectl --namespace ameen logs job/ameen-restore` says why. It leaves the database empty, and the same command tries again. Only where it was cut off (its pod killed, its time over) a part can be left: then, as the administrator, `DROP DATABASE ameen;`, **never `ameen_before`**, and go on from `CREATE DATABASE`. When what it says is right, the `helm upgrade` of a new release, without `stopped` and `restore.file`, starts the pods and the nightly backups again; with autoscaling it can begin with one pod. Remove `ameen_before` when all is there. To go back, stop again and give the two databases each other's names.
 
 **Limits.** What the closed reader has less than on one machine is in decision [0103](../decisions/0103-the-closed-reader-in-a-cluster.md). On most clusters a document that fills the reader's memory ends the whole reader; its pod takes no requests until it is back: keep two pods. Only the plugin decides whether a policy is kept. Most ingress controllers send plain HTTP to HTTPS only when an annotation says so. `helm uninstall ameen --namespace ameen` leaves the jobs of the last migration and the last restore, the secrets and the volume.
 

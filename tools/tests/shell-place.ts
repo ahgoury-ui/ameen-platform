@@ -15,8 +15,9 @@ export function place(t: TestContext) {
   for (const directory of [work, bin]) mkdirSync(directory);
   const program = (name: string, text: string): void => (writeFileSync(join(bin, name), `#!/bin/sh\n${text}\n`), chmodSync(join(bin, name), 0o755));
   const run = (step: string, env: Record<string, string> = {}) => {
-    // The shell of Git puts its own programs first, so ours are put before them inside.
-    const { status, stdout, stderr } = spawnSync(shell, ['-c', `PATH="$(cd ../bin && pwd):$PATH"\n${step}`], { cwd: work, encoding: 'utf8', env: { ...process.env, PATH: [process.env['PATH'], join(shell, '..')].join(delimiter), serves: 'ameen-green', ...env } });
+    // The shell of Git puts its own programs first, so ours are put before them inside. From a file: Windows halves the backslashes of an argument.
+    writeFileSync(join(folder, 'step'), `PATH="$(cd ../bin && pwd):$PATH"\n${step}`);
+    const { status, stdout, stderr } = spawnSync(shell, ['../step'], { cwd: work, encoding: 'utf8', env: { ...process.env, PATH: [process.env['PATH'], join(shell, '..')].join(delimiter), serves: 'ameen-green', ...env } });
     return { status, said: `${stdout}${stderr}`, last: stdout.trim().split('\n').at(-1) };
   };
   return { work, program, run, files: () => readdirSync(work).sort(), write: (name: string, text: string) => writeFileSync(join(work, name), text) };

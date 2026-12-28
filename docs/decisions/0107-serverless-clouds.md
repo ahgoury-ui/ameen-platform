@@ -70,6 +70,12 @@ In its place the module makes a global load balancer, which keeps the host and a
 
 ## Images
 
-Cloud Run fetches directly from Artifact Registry, Docker Hub and the GitHub registry ([deploying](https://docs.cloud.google.com/run/docs/deploying)); the others from any public registry their network reaches. Container Apps runs amd64 only.
+Cloud Run fetches directly from Artifact Registry, and "public images from Docker Hub or GitHub Container Registry" ([deploying](https://docs.cloud.google.com/run/docs/deploying)); the others from any public registry their network reaches. Container Apps runs amd64 only.
+
+## Read again in the review
+
+- Readiness probes of Cloud Run and worker pools are generally available since June 2026 ([release notes](https://docs.cloud.google.com/run/docs/release-notes)); neither needs a beta stage.
+- What network a reference of Container Apps to a vault needs is not written down, and the list of services that a closed vault lets through does not name Container Apps. The first place to look when an app does not start.
+- A stopped database starts by itself after seven days, on RDS and on Flexible Server.
 
 **What would change this decision:** a page, or a try on a real account, that shows the closed reader running; a stop longer than ten seconds on Cloud Run; a token source for the database.

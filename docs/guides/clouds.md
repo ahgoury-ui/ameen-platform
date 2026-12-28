@@ -11,7 +11,13 @@ Each module makes PostgreSQL 17 with a private address, places for the secrets, 
 
 ## The same in all three
 
-You need [OpenTofu](https://opentofu.org) 1.11 or later (tested with 1.13.13), the vendor's own command line, signed in, `openssl`, and Docker or Podman. An account that holds nothing else: whoever may administer it can read every conversation. Work in the directory of the module, in a release that you [checked](deploy.md#checking-a-release).
+You need [OpenTofu](https://opentofu.org) 1.12 or later (tested with 1.13.13), the vendor's own command line, `openssl`, and Docker or Podman; for a cluster also `kubectl`. Sign in as an owner of an account that holds nothing else (Google: Owner of the project; AWS: AdministratorAccess; Azure: Owner of the subscription), because the module gives rights: whoever may administer it can read every conversation. Work in the directory of the module, in a release that you [checked](deploy.md#checking-a-release).
+
+**The image must be one that everybody may fetch.** The modules give no sign-in for a private registry, and Cloud Run takes images from `ghcr.io`, `docker.io` and Google's own Artifact Registry alone. This asks for it without your own sign-in:
+
+```
+DOCKER_CONFIG=$(mktemp -d) docker manifest inspect "${AMEEN_IMAGE:?name the image of the release with its digest}" > /dev/null && echo "everybody may fetch it"
+```
 
 **What it knows is in a file**, the state, which has no secret, but names, addresses and your settings. Keep it where your colleagues find it and nobody else: each section makes a place and names it in `backend.tf`. The module makes no password that is kept, and asks for none.
 
@@ -47,19 +53,28 @@ You need [OpenTofu](https://opentofu.org) 1.11 or later (tested with 1.13.13), t
 )
 ```
 
-Bring them into the key store with the block of your cloud. Then keep a copy of `signing-key` and `api-key-pepper` where the account does not reach, and remove the directory: without the first, no ledger of before verifies any more. The password of the administrator is on a command line for a moment, where other users of your machine could see it.
+Bring them into the key store with the block of your cloud. For each name you gave in `more_secrets` make a file of that name as well, and add it to `names` in that block. Then keep a copy of `signing-key` and `api-key-pepper` where the account does not reach, and remove the directory: without the first, no ledger of before verifies any more. The password of the administrator is on a command line for a moment, where other users of your machine could see it.
 
 **5. The schema, and then the servers.** Two images are named, because the tables must be ahead of the servers and nothing in these services sees to that. Name `schema_image`, apply, run the job `roles` once and the job `migrate`; then name `image` and apply again. For the first start on an empty database say `model_first_start = "adopt"` ([model gateway](model-gateway.md#bringing-in-a-new-model)), and take it out afterwards.
 
 **6. Look.** `https://<host>/openapi.json` answers and the console opens at `https://<consoleHost>/admin`. Make a tenant, let the widget answer, upload a document. **Look at the address the platform records for a customer from outside**, in the audit records: when it is one of the vendor's, all customers count as one for the limits, and `trusted_proxies` needs that range (Google and Azure do not say from which address they hand requests on).
 
-**A new release:** the new image into `schema_image`, apply, run `migrate`; then the same into `image`, apply. The old servers serve until the new ones are ready. **The way back** is the image of the release before in `image`; the schema stays, because a release only adds to it ([0106](../decisions/0106-blue-and-green.md)). Going back by more than one release is not promised.
+**A new release:** the `pack-keys.json` of the new release into `config`; its image into `schema_image`, apply, run `migrate`; then the same into `image`, apply. The old servers serve until the new ones are ready. **The way back** is the image of the release before in `image`; the schema stays, because a release only adds to it ([0106](../decisions/0106-blue-and-green.md)). Going back by more than one release is not promised.
 
 **A changed secret** gets a new value in the key store and reaches a server when it starts: give `restarted` in `terraform.tfvars` another word, such as the date, and apply. For a password of the database: the new value, the job `roles`, which sets it, and then this at once; between the two, new connections are refused.
 
-**Restore.** The copies are those of the managed database, with every moment of the last days. A restore makes a second database beside the first. In every cloud: set both images to `""` and apply, so that nobody writes; let the vendor make a new database from the moment you choose; give its name to the module (`database = { instance = "…" }`) and have the module take it in place of the first, which stays; apply; name the images again, `schema_image` first. Before you agree to the apply, **look that no database is to be destroyed or replaced**; what leads to it changes. What was written after that moment is gone from the ledgers too: they verify up to there. `tools/backup.mjs` is not part of this, as these services have no disk for it: **there is no copy outside the account unless you make one.**
+**Restore.** The copies are those of the managed database, with every moment of the last days. A restore makes a second database beside the first, which stays. In this order:
 
-**Limits, in all three:** one region. No protection against floods of requests beyond the vendor's own. Secrets are in the environment of the server, so whoever may look into its tasks, or may change them, can have them. Files with which pictures are read are not there: a scanned page is refused. The logs hold no conversation and are kept where the section says. Whoever may run the jobs, or change them, has the owner of the tables.
+1. Nobody may write: both images `""`, or `stopped: true` in the `values.yaml` of a cluster, and apply.
+2. The block "Restore" of your cloud. It makes the second database from the moment you write into it, and tells the module to take it in place of the first.
+3. Write what it says at the end into `terraform.tfvars`, and apply. What leads to the database changes. **A plan that would destroy a database is refused** (`prevent_destroy`): then the block was not carried through.
+4. Stop the first one, with the block after it, **so that nothing can go on with the old rows unnoticed**.
+5. In a cluster only: [its addresses](#after-a-restore) are in objects of yours, and still name the first.
+6. Name the images again, `schema_image` first; in a cluster take `stopped` away. Apply.
+
+What was written after that moment is gone from the ledgers too: they verify up to there. `tools/backup.mjs` is not part of this, as these services have no disk for it: **there is no copy outside the account unless you make one.**
+
+**Limits, in all three:** one region. No protection against floods of requests beyond the vendor's own. Secrets are in the environment of the server, so whoever may look into its tasks, or may change them, can have them. Files with which pictures are read are not there: a scanned page is refused. The logs hold no conversation and are kept where the section says. Whoever may run the jobs, or change them, has the owner of the tables. `accept_removal_of_the_database = true` takes every protection from the database here: say it only on the day everything goes.
 
 ## Google Cloud
 
@@ -68,7 +83,7 @@ Bring them into the key store with the block of your cloud. Then keep a copy of 
 ```
 : "${PROJECT:?the project}" "${REGION:?such as europe-west3}" "${STATE:?a name for the bucket of the state}"
 gcloud auth application-default login
-gcloud services enable --project="$PROJECT" run.googleapis.com sqladmin.googleapis.com secretmanager.googleapis.com compute.googleapis.com
+gcloud services enable --project="$PROJECT" run.googleapis.com sqladmin.googleapis.com secretmanager.googleapis.com compute.googleapis.com iam.googleapis.com servicedirectory.googleapis.com dns.googleapis.com
 gcloud storage buckets create "gs://$STATE" --project="$PROJECT" --location="$REGION" --uniform-bucket-level-access --public-access-prevention
 gcloud storage buckets update "gs://$STATE" --versioning
 printf 'terraform {\n  backend "gcs" {\n    bucket = "%s"\n  }\n}\n' "$STATE" > backend.tf
@@ -115,17 +130,36 @@ gcloud run jobs execute ameen-migrate --project="$PROJECT" --region="$REGION" --
 
 What one said: `gcloud logging read 'resource.type="cloud_run_job"' --project="$PROJECT" --limit=50 --format='value(textPayload,jsonPayload)'`.
 
-**Restore**, with both images `""`:
+**Restore** ([the order](#the-same-in-all-three)):
 
 ```
-gcloud sql instances clone ameen ameen-2 --project="$PROJECT" --point-in-time='2026-12-28T02:30:00Z'
-tofu state rm google_sql_database_instance.this
-tofu import -var='database={instance="ameen-2"}' google_sql_database_instance.this "projects/$PROJECT/instances/ameen-2"
+(
+  set -eu
+  : "${PROJECT:?the project}" "${MOMENT:?such as 2026-12-28T02:30:00Z}"
+  now=$(tofu output -raw database_instance)
+  gcloud sql instances clone "$now" "$now-2" --project="$PROJECT" --point-in-time="$MOMENT"
+  tofu state rm google_sql_database_instance.this
+  tofu import -var="database={instance=\"$now-2\"}" google_sql_database_instance.this "projects/$PROJECT/instances/$now-2"
+  echo "terraform.tfvars: database = { instance = \"$now-2\" }   and the first one: old=$now"
+)
 ```
 
-Then `database = { instance = "ameen-2" }` in `terraform.tfvars`, and apply. When the instance itself is gone, its last backup is kept for 30 days; the console of Cloud SQL lists it.
+After the apply, with `old` as it said:
 
-**Removal:** both images `""` and `accept_removal_of_the_database = true`, apply, `tofu destroy`, and remove what a restore left.
+```
+gcloud sql instances patch "${old:?the first one}" --project="$PROJECT" --activation-policy=NEVER
+```
+
+Once you are sure, remove it:
+
+```
+gcloud sql instances patch "${old:?the first one}" --project="$PROJECT" --no-deletion-protection
+gcloud sql instances delete "$old" --project="$PROJECT"
+```
+
+When the instance itself is gone, its last backup is kept for 30 days; the console of Cloud SQL lists it.
+
+**Removal:** remove first what a restore left, as above. Both images `""` and `accept_removal_of_the_database = true`, apply, `tofu destroy`. Cloud Run gives its addresses back only after an hour or two, and until then the subnet cannot go: when `destroy` ends with that, do it again later.
 
 **Here and not elsewhere:** a server has ten seconds to stop, so a turn can be cut by an update; another instance takes it up. The file system can be written into, in memory; the reader has the user of the server. Nothing listens on port 80. **Not behind Firebase Hosting:** it takes away the cookies with which staff sign in to the console. A site that is there embeds the widget as any other does.
 
@@ -192,18 +226,44 @@ A job, after `schema_image` was applied. First with `job=roles`, then with `job=
 )
 ```
 
-**Restore**, with both images `""`:
+**Restore** ([the order](#the-same-in-all-three)):
 
 ```
-aws rds restore-db-instance-to-point-in-time --source-db-instance-identifier ameen --target-db-instance-identifier ameen-2 --restore-time 2026-12-28T02:30:00Z --db-subnet-group-name ameen --db-parameter-group-name ameen-postgres17 --vpc-security-group-ids "$(tofu output -raw database_door)" --multi-az --no-publicly-accessible --deletion-protection --copy-tags-to-snapshot --ca-certificate-identifier rds-ca-rsa2048-g1 --manage-master-user-password
-aws rds wait db-instance-available --db-instance-identifier ameen-2
-tofu state rm aws_db_instance.this
-tofu import -var='database={instance="ameen-2"}' aws_db_instance.this ameen-2
+(
+  set -eu
+  : "${MOMENT:?such as 2026-12-28T02:30:00Z}"
+  now=$(tofu output -raw database_instance)
+  aws rds restore-db-instance-to-point-in-time --source-db-instance-identifier "$now" --target-db-instance-identifier "$now-2" --restore-time "$MOMENT" --db-subnet-group-name ameen --db-parameter-group-name ameen-postgres17 --vpc-security-group-ids "$(tofu output -raw database_door)" --multi-az --no-publicly-accessible --deletion-protection --copy-tags-to-snapshot --ca-certificate-identifier rds-ca-rsa2048-g1 --manage-master-user-password
+  aws rds wait db-instance-available --db-instance-identifier "$now-2"
+  tofu state rm aws_db_instance.this
+  tofu import -var="database={instance=\"$now-2\"}" aws_db_instance.this "$now-2"
+  echo "terraform.tfvars: database = { instance = \"$now-2\" }   and the first one: old=$now"
+)
 ```
 
-Then `database = { instance = "ameen-2" }` in `terraform.tfvars`, and apply.
+After the apply, with `old` as it said. RDS starts it again by itself after seven days:
 
-**Removal:** both images `""` and `accept_removal_of_the_database = true`, apply, `tofu destroy`. A last snapshot stays (`<name of the instance>-last`), and so do the automatic copies until their time is over. The names of the secrets are taken for 30 days.
+```
+aws rds stop-db-instance --db-instance-identifier "${old:?the first one}"
+```
+
+So remove it before that, once you are sure. Its automatic copies stay until their time is over:
+
+```
+(
+  set -eu
+  : "${old:?the first one}"
+  aws rds start-db-instance --db-instance-identifier "$old"
+  aws rds wait db-instance-available --db-instance-identifier "$old"
+  aws rds modify-db-instance --db-instance-identifier "$old" --no-deletion-protection --apply-immediately
+  aws rds delete-db-instance --db-instance-identifier "$old" --skip-final-snapshot --no-delete-automated-backups
+  aws rds wait db-instance-deleted --db-instance-identifier "$old"
+)
+```
+
+**Another number of workers** than the first time: `workers` in `terraform.tfvars`, apply, and `aws ecs update-service --cluster ameen --service worker --desired-count <number>`, because the module leaves the running number to ECS.
+
+**Removal:** remove first what a restore left, as above: it holds the subnets, the parameters and the security group, and `destroy` would stop halfway. Both images `""` and `accept_removal_of_the_database = true`, apply, `tofu destroy`. A last snapshot stays (`<name of the instance>-last`), and so do the automatic copies until their time is over. Where a snapshot of that name is there from an earlier removal, RDS refuses: copy that one under another name and delete it first. The names of the secrets are taken for 30 days.
 
 **Here and not elsewhere:** ECS lets nobody mount a file, so a first container writes `config` into the task and ends; it alone runs as root, and has no secret. All of `config` must fit into 45 KB. A release that does not come up is taken back by ECS, and `tofu apply` says so, except for the first. The load balancer speaks HTTP with the tasks inside the network.
 
@@ -214,7 +274,7 @@ Then `database = { instance = "ameen-2" }` in `terraform.tfvars`, and apply.
 ```
 : "${SUBSCRIPTION:?its id}" "${REGION:?such as germanywestcentral}" "${STATE:?a name for the storage account of the state, of small letters and digits}"
 az account set --subscription "$SUBSCRIPTION"
-for one in App DBforPostgreSQL KeyVault Network; do az provider register --namespace "Microsoft.$one" --wait; done
+for one in App ContainerService DBforPostgreSQL Insights KeyVault ManagedIdentity Network OperationalInsights Storage; do az provider register --namespace "Microsoft.$one" --wait; done
 az group create --name ameen-state --location "$REGION" --output none
 az storage account create --name "$STATE" --resource-group ameen-state --location "$REGION" --allow-blob-public-access false --allow-shared-key-access false --min-tls-version TLS1_2 --output none
 az role assignment create --role "Storage Blob Data Contributor" --assignee "$(az ad signed-in-user show --query id --output tsv)" --scope "$(az storage account show --name "$STATE" --query id --output tsv)" --output none
@@ -259,7 +319,11 @@ serverless = {
 )
 ```
 
-A right that was just given takes some minutes to be known: when the first `secret set` is forbidden, paste the block again. Take `key_vault_open_to` out, and the vault is closed with the next apply; to change a secret later, put it back for that time. The same delay can make the first apply with an image fail; apply again.
+A right that was just given takes some minutes to be known: when the first `secret set` is forbidden, paste the block again. Then give the right back, take `key_vault_open_to` out, and the vault is closed with the next apply; to change a secret later, do the same again for that time. The same delay can make the first apply with an image fail; apply again.
+
+```
+az role assignment delete --role "Key Vault Secrets Officer" --assignee "$(az ad signed-in-user show --query id --output tsv)" --scope "$(az keyvault show --name "$(tofu output -raw key_vault)" --query id --output tsv)"
+```
 
 A job, after `schema_image` was applied. First with `job=roles`, then with `job=migrate`:
 
@@ -289,18 +353,33 @@ az containerapp hostname bind --resource-group ameen --name ameen-edge --hostnam
 
 **Where `image` was `""` the app was removed, and its hosts with it:** bind them again.
 
-**Restore**, with both images `""`. `now` is the server that is there:
+**Restore** ([the order](#the-same-in-all-three)):
 
 ```
-now=$(tofu output -raw database_instance)
-az postgres flexible-server restore --resource-group ameen --name "$now-2" --source-server "$now" --restore-time 2026-12-28T02:30:00Z
-tofu state rm azurerm_postgresql_flexible_server.this
-tofu import -var="database={instance=\"$now-2\"}" azurerm_postgresql_flexible_server.this "/subscriptions/$SUBSCRIPTION/resourceGroups/ameen/providers/Microsoft.DBforPostgreSQL/flexibleServers/$now-2"
+(
+  set -eu
+  : "${SUBSCRIPTION:?its id}" "${MOMENT:?such as 2026-12-28T02:30:00Z}"
+  now=$(tofu output -raw database_instance)
+  az postgres flexible-server restore --resource-group ameen --name "$now-2" --source-server "$now" --restore-time "$MOMENT"
+  tofu state rm azurerm_postgresql_flexible_server.this
+  tofu import -var="database={instance=\"$now-2\"}" azurerm_postgresql_flexible_server.this "/subscriptions/$SUBSCRIPTION/resourceGroups/ameen/providers/Microsoft.DBforPostgreSQL/flexibleServers/$now-2"
+  echo "terraform.tfvars: database = { instance = \"$now-2\" }   and the first one: old=$now"
+)
 ```
 
-Then the name in `terraform.tfvars` as `database = { instance = "…" }`, and apply. That writes a new password for the administrator that nobody knows: set the one of the vault again with `az postgres flexible-server update`, as above. The lock and the settings of the server move to the new one, which the plan shows as replaced; the old server then has no lock.
+The apply moves the lock and the settings to the new server, which the plan shows as replaced, and writes a new password for the administrator that nobody knows: set the one of the vault again with `az postgres flexible-server update`, as above. After it, with `old` as the block said. Azure starts it again by itself after seven days:
 
-**Removal:** both images `""` and `accept_removal_of_the_database = true`, apply, `tofu destroy`. **With the server its copies go after five days**, and no last one is made. The vault can be brought back for 90 days, and cannot be removed for good before.
+```
+az postgres flexible-server stop --resource-group ameen --name "${old:?the first one}"
+```
+
+So remove it before that, once you are sure. It has no lock any more, and **its copies go with it after five days**:
+
+```
+az postgres flexible-server delete --resource-group ameen --name "${old:?the first one}"
+```
+
+**Removal:** remove first what a restore left, as above; `destroy` does not take a resource group with something else in it. Both images `""` and `accept_removal_of_the_database = true`, apply, `tofu destroy`. **With the server its copies go after five days**, and no last one is made. The vault can be brought back for 90 days, and cannot be removed for good before. A new installation in this time needs another `name`: with the same one Azure refuses the vault, and the module does not take back the old one with its old secrets.
 
 **Here and not elsewhere:** the way in has no filter for paths, so `/livez` and `/readyz` are answered to everybody; they say whether the platform is up and nothing else. The reader has the user of the server, and no read-only file system can be asked for. Whether Container Apps reads a vault that has a private address alone is not written down: if the first apply with an image says it cannot, that is the first place to look.
 
@@ -308,7 +387,8 @@ Then the name in `terraform.tfvars` as `database = { instance = "…" }`, and ap
 
 `runs_on = "cluster"` makes the database in the network of your cluster and the places in the key store, and installs the chart of a release. Read [the guide of the chart](deploy.md#a-cluster-kubernetes-and-openshift) first: everything there holds, with these differences.
 
-- **`terraform.tfvars`** has `cluster` in place of `serverless`, and `schema_image` stays empty: the chart runs the migration. `kubeconfig` and `context` name your access; its credentials come into no state.
+- **Before:** what your cloud's section says up to `backend.tf`, without the certificate. The cluster is in the same region and has a network plugin that enforces NetworkPolicies. On AWS two private subnets of its network are for the database; on Azure an empty one, delegated to `Microsoft.DBforPostgreSQL/flexibleServers`.
+- **`terraform.tfvars`** has `cluster` in place of `serverless`, with the first lines as there, and `schema_image` stays empty: the chart runs the migration. `kubeconfig` and `context` name your access; its credentials come into no state.
 
 ```hcl
 # Google
@@ -356,10 +436,41 @@ cluster = {
 
 - **`values.yaml`** is yours, with references `file:…` as the chart has them. The module adds the image, the public keys and where the database is; `network.database` in your file would be overruled. `backup.enabled` stays `false`: the copies are those of the managed database, and the module makes no role `ameen_backup`.
 - **The first apply, without `image`,** makes the database and the places. Fill the places as above.
-- **The secrets of the cluster** are objects of Kubernetes, made with the commands of the chart's guide without those for backups. The addresses for `service-url` and `owner-url` are those of `tofu output -json database_url`, with the password put in: `postgres://ameen_service:<password>@…`. On Google and AWS the authority of the database goes into a ConfigMap, `ca.crt`, that `authority.configMap` names: `tofu output -raw database_authority`, or the file of RDS for your region.
-- **The roles** are made once from inside the cluster, before `image` is named. For this moment the three passwords are in a Secret of their own, `ameen-roles`, with the keys `admin-password`, `owner-password` and `service-password` (on AWS the first is the `password` in the secret that `tofu output -raw database_administrator` names), and `ADMIN_URL` is the address of the administrator from `database_url`. `NODE_EXTRA_CA_CERTS` is not enough on Google and AWS, whose address names the file `/authority/ca.crt`: mount the ConfigMap there.
+- **The secrets of the cluster** are objects of Kubernetes, and you carry them there, with the names that `values.yaml` has. This makes them from the files of `secrets`, without those for backups. On AWS put the password of the administrator into `secrets/admin-password` before: it is the `password` in the secret that `tofu output -raw database_administrator` names.
 
 ```
+(
+  set -eu
+  umask 077
+  for name in admin-password owner-password service-password signing-key api-key-pepper model-key; do
+    [ -s "secrets/$name" ] || { echo "secrets/$name is missing or empty: nothing was made" >&2; exit 1; }
+  done
+  # Written as JSON, where an & has another form.
+  urls=$(tofu output -json database_url | sed 's/\\u0026/\&/g')
+  for role in service owner; do
+    rest=${urls#*ameen_$role@}
+    printf 'postgres://ameen_%s:%s@%s' "$role" "$(tr -d '\r\n' < "secrets/$role-password")" "${rest%%\"*}" > "secrets/$role-url"
+  done
+  kubectl create namespace ameen
+  kubectl label namespace ameen pod-security.kubernetes.io/enforce=restricted
+  kubectl --namespace ameen create secret generic ameen-database --from-file=secrets/service-url
+  kubectl --namespace ameen create secret generic ameen-database-owner --from-file=secrets/owner-url
+  kubectl --namespace ameen create secret generic ameen-keys --from-file=secrets/signing-key --from-file=secrets/api-key-pepper
+  kubectl --namespace ameen create secret generic ameen-model --from-file=secrets/model-key
+  kubectl --namespace ameen create secret generic ameen-roles --from-file=secrets/admin-password --from-file=secrets/owner-password --from-file=secrets/service-password
+)
+```
+
+- **On Google and AWS the authority of the database** goes into a ConfigMap, which `authority.configMap` in `values.yaml` names. `ca.crt` is `tofu output -raw database_authority > ca.crt` on Google, and on AWS the file of RDS for your region:
+
+```
+kubectl --namespace ameen create configmap ameen-authority --from-file=ca.crt --dry-run=client --output yaml | kubectl apply --filename -
+```
+
+- **The roles** are made once from inside the cluster, before `image` is named. The three passwords are for this moment in the Secret `ameen-roles`, which goes at the end. The addresses of Google and AWS name the file `/authority/ca.crt`, so `NODE_EXTRA_CA_CERTS` is not enough there: the ConfigMap is mounted.
+
+```
+ADMIN_URL=$(tofu output -json database_url | sed 's/\\u0026/\&/g' | sed -nE 's#.*"(postgres://(postgres|ameen_admin)@[^"]*)".*#\1#p')
 kubectl --namespace ameen apply --filename - <<YAML
 apiVersion: batch/v1
 kind: Job
@@ -392,6 +503,31 @@ YAML
 kubectl --namespace ameen wait --for=condition=complete job/ameen-roles --timeout=5m && kubectl --namespace ameen delete job/ameen-roles secret/ameen-roles
 ```
 
+### After a restore
+
+The chart's objects still name the first database: on AWS and Azure it has another address, and on Google the second one has another authority. That is why the first was stopped: **a server that still asks for it does not become ready**, and the apply that starts the servers ends with an error. This writes the address of the second into both objects, with the passwords that are in them, which the restore brought back too:
+
+```
+(
+  set -eu
+  umask 077
+  room=$(mktemp -d)
+  trap 'rm -rf "$room"' EXIT
+  address=$(tofu output -raw database_address)
+  for one in ameen-database:service-url ameen-database-owner:owner-url; do
+    object=${one%%:*} key=${one#*:}
+    kubectl --namespace ameen get secret "$object" --output "go-template={{index .data \"$key\"}}" | base64 -d | sed "s|@[^@:/]*:|@$address:|" > "$room/$key"
+    grep -q "@$address:5432/" "$room/$key" || { echo "$object has no address that could be changed" >&2; exit 1; }
+    kubectl --namespace ameen create secret generic "$object" --from-file="$room/$key" --dry-run=client --output yaml | kubectl replace --filename -
+    echo "$object: $address"
+  done
+)
+```
+
+On Google make `ca.crt` and the ConfigMap again as well, as above. A password that was changed after the moment of the restore is the old one again: run the roles once more, or write the old one.
+
+### Later
+
 - **An update** is a new `image`, `chart` and `pack_keys`, and one apply. **To stand still** for a restore say `stopped: true` in `values.yaml`; an empty `image` would remove the installation.
 - **Not here:** on Google, whoever is in the network of the cluster can open a connection to the database and needs a password; only the policies of the chart hold back other pods, and those do not concern them. On AWS and Azure the same holds for whoever has the security group or is let through by your own rules.
 
@@ -401,4 +537,4 @@ kubectl --namespace ameen wait --for=condition=complete job/ameen-roles --timeou
 npm run check:clouds            # TOFU and HELM name the programs, or CLOUD_TOOLS=container; TF_PLUGIN_CACHE_DIR keeps the providers
 ```
 
-Needs no account and asks no cloud. The providers are fetched, several hundred megabytes. It checks the format and the lock files, runs the tests of each module for both choices, sees that each assertion notices the breach it is there for, looks for secrets in every plan and state, and renders the chart with what a module says to it. Without the programs it says SKIP. **Not tried, here or anywhere:** an apply; a name, right or size that a cloud refuses; how long anything takes; a reader under the filter in any of the three; the address of a customer behind Google and Azure; an update under load; a restore.
+Needs no account and asks no cloud. The providers are fetched, several hundred megabytes. It checks the format and the lock files, runs the tests of each module for both choices, sees that each assertion and refusal notices the breach it is there for, that the database cannot be removed without the word for it, looks for secrets in every plan and state, and renders the chart with what a module says to it. Without the programs it says SKIP. **Not tried, here or anywhere:** an apply; a name, right or size that a cloud refuses; how long anything takes; a reader under the filter in any of the three; the address of a customer behind Google and Azure; an update under load; a restore.

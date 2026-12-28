@@ -155,7 +155,7 @@ sudo systemctl start ameen-backup                    # systemd: now
 
 ```
 AMEEN_IMAGE=<image@digest> sh prepare.sh             # makes backup-password, backup-url and backup-key
-docker compose up --detach postgres                  # is started anew with the new secret
+docker compose up --detach --wait postgres           # is started anew with the new secret
 docker compose exec -T --user postgres postgres psql --set=ON_ERROR_STOP=1 --username=postgres --dbname=ameen <<'SQL'
 \set backup_password `cat /run/secrets/backup-password`
 CREATE ROLE ameen_backup LOGIN NOSUPERUSER BYPASSRLS PASSWORD :'backup_password' IN ROLE pg_read_all_data;
@@ -185,8 +185,9 @@ Into a place where there is no database. On a new machine, install the same rele
 
 ```
 # Compose
-image=$(docker compose config --images postgres)
-docker compose down &&
+image=$(docker compose config --images postgres) && [ -n "$image" ] &&
+  ! docker volume inspect ameen_postgres_before >/dev/null 2>&1 &&
+  docker compose down &&
   docker run --rm --volume ameen_postgres:/from:ro --volume ameen_postgres_before:/to --entrypoint cp "$image" -a /from/. /to/ &&
   docker volume rm ameen_postgres &&
   docker compose up --detach --wait postgres &&
@@ -202,10 +203,21 @@ sudo journalctl -u 'ameen-restore@*' -n 40
 
 Each step runs only when the one before it succeeded: **the server is not started after a restore that failed**, and the old database is still in the volume `ameen_postgres_before` or the directory `ameen-before`. On a new machine leave out the lines that copy, remove or move the old one: there is none. The copy needs as much room again. Remove it when the restored server has shown that all is there; it holds everything customers wrote.
 
+**To try again**, with another backup or after a mistake is put right, do not repeat the lines that move the old database: it has been moved, and what stands in its place is empty.
+
+```
+docker compose run --rm restore /backups/<file> && docker compose up --detach              # Compose
+sudo systemctl start ameen-restore@<file> && sudo systemctl start ameen                    # systemd
+```
+
+The whole block does nothing where `ameen_postgres_before` or `ameen-before` is there already, so that an old database that was kept is never overwritten. It can also be left from an earlier restore: look at what it holds before you remove it.
+
 **To go back to the old database** with Compose:
 
 ```
-docker compose down && docker volume rm ameen_postgres &&
+image=$(docker compose config --images postgres) && [ -n "$image" ] &&
+  docker volume inspect ameen_postgres_before >/dev/null &&
+  docker compose down && docker volume rm ameen_postgres &&
   docker run --rm --volume ameen_postgres_before:/from:ro --volume ameen_postgres:/to --entrypoint cp "$image" -a /from/. /to/ &&
   docker compose up --detach
 ```

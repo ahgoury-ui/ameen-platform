@@ -127,7 +127,7 @@ variable "serverless" {
     error_message = "serverless: at least one instance of edge and one worker always run, and max is not below min."
   }
   validation {
-    condition     = var.serverless == null || try(alltrue([for name in keys(var.serverless.environment) : can(regex("^(KEEP_ALIVE_MS|LIMIT_[A-Z_]{1,60}|LOG_LEVEL|REGION|START_TIMEOUT_MS|STORE_POOL_SIZE|TELEMETRY_SERVICE_NAME)$", name))]), false)
+    condition     = var.serverless == null || try(alltrue([for name in keys(var.serverless.environment) : can(regex("^(KEEP_ALIVE_MS|LIMIT_[A-Z_]{1,60}|LOG_LEVEL|REGION|START_TIMEOUT_MS|STORE_POOL_SIZE|TELEMETRY_(ENDPOINT|EXPORTER|HEADERS_REF|SAMPLE_RATIO|SERVICE_NAME))$", name))]), false)
     error_message = "serverless.environment takes limits and a few other settings of the kernel guide, and nothing the module says itself."
   }
   validation {

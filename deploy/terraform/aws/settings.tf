@@ -12,8 +12,8 @@ locals {
 
   config_files = local.serverless ? toset(["settings.json", "model-routes.json", "pack-keys.json", "database-ca.pem"]) : toset([])
   config       = { for name in local.config_files : name => file("${var.serverless.config_directory}/${name}") }
-  # What the settings and the routes ask for, and nobody has a place for: found here and not by the first customer.
-  asked   = distinct(flatten([for name in local.config_files : [for found in regexall("\"([a-z][a-z0-9-]*):([^\"/][^\"]*)\"", local.config[name]) : "${found[0]}:${found[1]}" if contains(["env", "file"], found[0])]]))
+  # What the settings, the routes and the collector of telemetry ask for, and nobody has a place for: found here and not by the first customer.
+  asked   = distinct(flatten([[for name in local.config_files : [for found in regexall("\"([a-z][a-z0-9-]*):([^\"/][^\"]*)\"", local.config[name]) : "${found[0]}:${found[1]}" if contains(["env", "file"], found[0])]], [for name, value in try(var.serverless.environment, {}) : can(regex("^env:[A-Z][A-Z0-9_]*$", value)) ? value : "TELEMETRY_HEADERS_REF, which is no reference" if name == "TELEMETRY_HEADERS_REF"]]))
   given   = [for name in local.server_secrets : "env:${lookup(local.as, name, upper(replace(name, "-", "_")))}"]
   nowhere = setsubtract(local.asked, setsubtract(local.given, ["env:PGPASSWORD", "env:SIGNING_KEY"]))
 

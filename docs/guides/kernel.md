@@ -56,7 +56,7 @@ Helpers: `canonicalJson` (the text every hash and signature over structured data
 | `TurnRunnerPort` | agent-runtime | Run or stream a turn |
 | `ChannelAdapter` | channels | Channel message to turn and back |
 | `SecretsPort` | server adapters | Reference to `SecretValue` |
-| `TelemetryPort` | server adapters | Spans, counters, histograms, logs |
+| `TelemetryPort` | server adapters | Spans, counters, gauges, histograms, logs; only with the names of a closed list ([telemetry](telemetry.md)) |
 | `Clock`, `IdGenerator` | kernel defaults | `systemClock`, `createIdGenerator()`, `createManualClock()` |
 
 ## Crypto registry
@@ -122,7 +122,7 @@ const config = loadConfig(configFromEnv(process.env));   // in server only
 | `SIGNING_KEY_REF` | `trust.signingKeyRef` (required when `APP_ENV=production`) | none |
 | `PACKS_DIR` | `packs.directory` | `./packs` |
 | `PACKS_TRUSTED_KEYS` | `packs.trustedKeysPath` (public keys whose signature on a pack is accepted) | none |
-| `TELEMETRY_EXPORTER`, `TELEMETRY_ENDPOINT`, `TELEMETRY_SERVICE_NAME`, `TELEMETRY_SAMPLE_RATIO`, `LOG_LEVEL` | `telemetry.*` | `none`, –, `ameen`, `1`, `info` |
+| `TELEMETRY_EXPORTER`, `TELEMETRY_ENDPOINT`, `TELEMETRY_HEADERS_REF`, `TELEMETRY_SERVICE_NAME`, `TELEMETRY_SAMPLE_RATIO`, `LOG_LEVEL` | `telemetry.*` ([telemetry](telemetry.md)) | `none`, –, –, `ameen`, `1`, `info` |
 | `LIMIT_REQUEST_BYTES`, `LIMIT_RESULT_BYTES`, `LIMIT_TENANT_REQUESTS_PER_MINUTE`, `LIMIT_CUSTOMER_REQUESTS_PER_MINUTE`, `LIMIT_REQUESTS_IN_FLIGHT`, `LIMIT_TENANT_REQUESTS_IN_FLIGHT`, `LIMIT_TURN_TIMEOUT_MS`, `LIMIT_MODEL_TIMEOUT_MS`, `LIMIT_ACTION_TIMEOUT_MS`, `LIMIT_MAX_TOOL_STEPS` | `limits.*` | `65536`, `262144`, `6000`, `60`, `1000`, `250`, `60000`, `30000`, `15000`, `6` |
 
 Other environment variables are ignored.

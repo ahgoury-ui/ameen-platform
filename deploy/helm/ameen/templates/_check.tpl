@@ -42,6 +42,7 @@
 {{- else if hasKey (fromJson $v.packKeys) "Error" }}{{ $p = append $p "packKeys is not JSON" }}{{ end -}}
 {{- /* A reference to a file that nobody mounts would be found out by the first customer. */ -}}
 {{- $files := list "service-url" "signing-key" "api-key-pepper" -}}
+{{- if $v.telemetry.headers.name }}{{ $files = append $files "collector-headers" }}{{ end -}}
 {{- range $v.secrets.more }}{{ if has .as $files }}{{ $p = append $p (printf "secrets.more gives two files the name %s" .as) }}{{ end }}{{ $files = append $files .as }}{{ end -}}
 {{- range regexFindAll "\"file:[^\"]*\"" (printf "%s%s" (toJson $v.settings) (toJson $v.modelRoutes)) -1 | uniq }}
   {{- $file := . | trimAll "\"" | trimPrefix "file:" -}}
@@ -54,11 +55,18 @@
 {{- if and (eq $v.expose.kind "ingress") (not $v.expose.ingress.tlsSecret) }}{{ $p = append $p "expose.ingress.tlsSecret must name the Secret with the certificate: without one the console and the customers would speak in the clear" }}{{ end -}}
 {{- if not $v.network.ingressFrom }}{{ $p = append $p "network.ingressFrom must say who may open connections to the server" }}{{ end -}}
 {{- $also := list }}{{ range $v.network.alsoTo }}{{ $also = concat $also .to }}{{ end -}}
-{{- range $where, $peers := dict "ingressFrom" $v.network.ingressFrom "database.to" $v.network.database.to "dns.to" $v.network.dns.to "alsoTo" $also }}
+{{- range $where, $peers := dict "ingressFrom" $v.network.ingressFrom "database.to" $v.network.database.to "dns.to" $v.network.dns.to "alsoTo" $also "collector.to" $v.network.collector.to }}
   {{- range $peers }}
     {{- if empty . }}{{ $p = append $p (printf "network.%s: an empty peer would be everybody" $where) }}
     {{- else if and (include "ameen.everybody" .) (not (has $where $v.network.acceptEverybody)) }}{{ $p = append $p (printf "network.%s names everybody: a namespaceSelector without a matchLabels or an In, or more than a /8 (IPv6: /7). Say who it is, or put %s into network.acceptEverybody" $where $where) }}{{ end -}}
   {{- end -}}
+{{- end -}}
+{{- with $v.telemetry }}
+  {{- $public := regexMatch "^https://[^/:]+(:443)?(/|$)" .endpoint -}}
+  {{- if and .endpoint (not $v.network.collector.to) (not (and $public $v.network.internet)) }}{{ $p = append $p "network.collector.to must say where the collector is: the way out of network.internet leads to public addresses at port 443 alone" }}{{ end -}}
+  {{- if and (not .endpoint) $v.network.collector.to }}{{ $p = append $p "network.collector.to is for telemetry.endpoint, which names no collector" }}{{ end -}}
+  {{- if and (not .endpoint) .headers.name }}{{ $p = append $p "telemetry.headers is for telemetry.endpoint, which names no collector" }}{{ end -}}
+  {{- if and .headers.name (hasPrefix "http://" .endpoint) }}{{ $p = append $p "telemetry.headers needs an https telemetry.endpoint: the credential would be sent in the clear" }}{{ end -}}
 {{- end -}}
 {{- if not $v.network.database.to }}{{ $p = append $p "network.database.to must say where the database is" }}{{ end -}}
 {{- if and (ne $v.server.autoscaling.mode "off") (lt (int $v.server.autoscaling.max) (int $v.server.replicas)) }}{{ $p = append $p "server.autoscaling.max is less than server.replicas" }}{{ end -}}

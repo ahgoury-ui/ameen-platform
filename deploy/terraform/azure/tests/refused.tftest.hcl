@@ -173,3 +173,19 @@ run "a_range_that_opens_the_vault" {
   }
   expect_failures = [var.key_vault_open_to]
 }
+
+run "a_credential_of_the_collector_without_a_place" {
+  command = plan
+  variables {
+    serverless = { config_directory = "tests/config", reader = "closed", hosts = ["platform.example"], model_provider = "own", environment = { TELEMETRY_EXPORTER = "otlp", TELEMETRY_ENDPOINT = "https://collector.example", TELEMETRY_HEADERS_REF = "env:COLLECTOR_HEADERS" } }
+  }
+  expect_failures = [terraform_data.settings]
+}
+
+run "a_credential_of_the_collector_written_out" {
+  command = plan
+  variables {
+    serverless = { config_directory = "tests/config", reader = "closed", hosts = ["platform.example"], model_provider = "own", environment = { TELEMETRY_EXPORTER = "otlp", TELEMETRY_ENDPOINT = "https://collector.example", TELEMETRY_HEADERS_REF = "api-key=made-up" } }
+  }
+  expect_failures = [terraform_data.settings]
+}

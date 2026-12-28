@@ -138,6 +138,23 @@ const CHECKS = [
     assert.match(compose('logs', 'migrate'), /nothing to do/);
     assert.ok(records() >= before, 'what was there is there');
   }],
+  ['with a collector and its credential the server is told of both, and serves although nobody answers there', async () => {
+    writeFileSync(join(home, 'secrets/collector-headers'), 'x-collector-key=made-up', { mode: 0o444 });
+    const env = readFileSync(join(home, '.env'), 'utf8');
+    writeFileSync(join(home, '.env'), `${env}TELEMETRY_ENDPOINT=https://collector.invalid\n`);
+    const files = ['compose.yaml', 'compose.collector.yaml', 'compose.collector-headers.yaml'].flatMap((name) => ['--file', name]);
+    compose(...files, 'up', '--detach', 'server');
+    await untilAnswered('/openapi.json', 200);
+    const said = inspect('server', '{{json .Config}}');
+    for (const told of ['TELEMETRY_EXPORTER=otlp', 'TELEMETRY_ENDPOINT=https://collector.invalid', 'TELEMETRY_HEADERS_REF=file:collector-headers']) assert.ok(said.includes(told), told);
+    assert.ok(!said.includes('made-up'), 'the credential is a file');
+    let log = '';
+    for (const deadline = Date.now() + 60_000; Date.now() < deadline && !log.includes('telemetry.export.failing'); await sleep(1000)) log = compose('logs', 'server');
+    assert.match(log, /telemetry\.export\.failing/);
+    writeFileSync(join(home, '.env'), env);
+    compose('up', '--detach', 'server');
+    await untilAnswered('/openapi.json', 200);
+  }],
   ['a backup is made while the server serves, and the machine comes back from it after its database is gone', async () => {
     // As on a machine from before there were backups: without the role. The guide says what to do, and that is what is run.
     run(engine, ['exec', '--user', 'postgres', container('postgres'), 'psql', '--dbname=ameen', '--command', 'REVOKE ALL ON DATABASE ameen FROM ameen_backup', '--command', 'DROP ROLE ameen_backup']);

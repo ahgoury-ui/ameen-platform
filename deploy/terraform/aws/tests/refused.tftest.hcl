@@ -160,3 +160,27 @@ run "somewhere_else" {
   }
   expect_failures = [var.runs_on]
 }
+
+run "a_credential_of_the_collector_without_a_place" {
+  command = plan
+  variables {
+    serverless = { config_directory = "tests/config", reader = "closed", hosts = ["platform.example"], model_provider = "own", certificate_arn = "arn:aws:acm:eu-central-1:123456789012:certificate/one", environment = { TELEMETRY_EXPORTER = "otlp", TELEMETRY_ENDPOINT = "https://collector.example", TELEMETRY_HEADERS_REF = "env:COLLECTOR_HEADERS" } }
+  }
+  expect_failures = [terraform_data.settings]
+}
+
+run "a_credential_of_the_collector_written_out" {
+  command = plan
+  variables {
+    serverless = { config_directory = "tests/config", reader = "closed", hosts = ["platform.example"], model_provider = "own", certificate_arn = "arn:aws:acm:eu-central-1:123456789012:certificate/one", environment = { TELEMETRY_EXPORTER = "otlp", TELEMETRY_ENDPOINT = "https://collector.example", TELEMETRY_HEADERS_REF = "api-key=made-up" } }
+  }
+  expect_failures = [terraform_data.settings]
+}
+
+run "a_collector_where_no_way_leads" {
+  command = plan
+  variables {
+    serverless = { config_directory = "tests/config", reader = "closed", hosts = ["platform.example"], model_provider = "own", certificate_arn = "arn:aws:acm:eu-central-1:123456789012:certificate/one", environment = { TELEMETRY_EXPORTER = "otlp", TELEMETRY_ENDPOINT = "https://collector.example:4318" } }
+  }
+  expect_failures = [var.serverless]
+}

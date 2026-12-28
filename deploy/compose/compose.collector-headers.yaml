@@ -1,0 +1,10 @@
+# After compose.collector.yaml, for a collector that asks for a credential. In .env:
+#   COMPOSE_FILE=compose.yaml:compose.collector.yaml:compose.collector-headers.yaml
+# The credential is the file secrets/collector-headers (chmod 0444), as name=value, and is sent over https alone.
+services:
+  server:
+    environment:
+      TELEMETRY_HEADERS_REF: file:collector-headers
+    secrets: [collector-headers]
+secrets:
+  collector-headers: { file: ./secrets/collector-headers }

@@ -144,3 +144,19 @@ run "a_registry_that_cloud_run_cannot_ask" {
   }
   expect_failures = [var.image]
 }
+
+run "a_credential_of_the_collector_without_a_place" {
+  command = plan
+  variables {
+    serverless = { config_directory = "tests/config", reader = "closed", hosts = ["platform.example"], model_provider = "own", environment = { TELEMETRY_EXPORTER = "otlp", TELEMETRY_ENDPOINT = "https://collector.example", TELEMETRY_HEADERS_REF = "env:COLLECTOR_HEADERS" } }
+  }
+  expect_failures = [terraform_data.settings]
+}
+
+run "a_credential_of_the_collector_written_out" {
+  command = plan
+  variables {
+    serverless = { config_directory = "tests/config", reader = "closed", hosts = ["platform.example"], model_provider = "own", environment = { TELEMETRY_EXPORTER = "otlp", TELEMETRY_ENDPOINT = "https://collector.example", TELEMETRY_HEADERS_REF = "api-key=made-up" } }
+  }
+  expect_failures = [terraform_data.settings]
+}

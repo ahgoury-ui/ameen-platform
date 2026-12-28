@@ -133,11 +133,13 @@ A node that is killed leaves its turns to the others. They can take a turn up wh
 
 ## Watching
 
+Traces, metrics and these logs can also go to a collector: guide [Telemetry](telemetry.md).
+
 Logs are JSON lines on stderr, with codes and ids and without personal data. `server.alert` (error) means that a record could not be kept: `unreportedLedgerRefusals`, `damagedLedgers`, `failedCheckpoints`, and records dropped or not written. Look into each. Two alerts are about tenants: `unfinishedWrites`, writes whose outcome nobody knows, and `lateRequests`, data requests past their deadline; the console lists both. They are counted by the caretaker, which goes through all tenants every few minutes; `caretaker.tenant.failed` names one it could not look after. `console.sign_in.failed` says why somebody could not sign in. `server.start.timeout` is a start that did not end, and `store.close.late` a database that did not let go at the stop. `trust.ledger.damaged` names a ledger whose tenant is refused until it is restored or recovered.
 
 ## Known limits
 
-- The counters are in the log and at `server.counters()`; no endpoint gives them.
+- The counters are in the log, at `server.counters()` and among the [metrics](telemetry.md); no endpoint gives them.
 - API keys are issued and can be revoked, but no endpoint accepts one yet: the public API is for customers and the admin API for staff.
 - The text of an answer arrives as one piece in a stream, because it is checked before it is sent.
 - The limits of 0050, 0053 and 0054.

@@ -21,7 +21,7 @@ DOCKER_CONFIG=$(mktemp -d) docker manifest inspect "${AMEEN_IMAGE:?name the imag
 
 **What it knows is in a file**, the state, which has no secret, but names, addresses and your settings. Keep it where your colleagues find it and nobody else: each section makes a place and names it in `backend.tf`. The module makes no password that is kept, and asks for none.
 
-**1. Your files**, in the directory `config`: `settings.json`, `model-routes.json` (from `deploy/compose/config/*.example.json`) and the `pack-keys.json` of the release. **A reference to a secret is `env:NAME` here**: `"apiKeyPeppers": ["env:API_KEY_PEPPER"]`, and `"credentialRef": "env:MODEL_KEY"` for the place `model-key`. For more secrets, such as those of tenants' systems, add names to `more_secrets`. The module refuses a reference that has no place. Fill in `consoleHost` and `platformIssuers`, or nobody can sign in to make a tenant ([control plane, "Set it up"](control-plane.md#set-it-up)).
+**1. Your files**, in the directory `config`: `settings.json`, `model-routes.json` (from `deploy/compose/config/*.example.json`) and the `pack-keys.json` of the release. **A reference to a secret is `env:NAME` here**: `"apiKeyPeppers": ["env:API_KEY_PEPPER"]`, and `"credentialRef": "env:MODEL_KEY"` for the place `model-key`. For more secrets, such as those of tenants' systems, add names to `more_secrets`. The module refuses a reference that has no place. For traces and metrics see [Telemetry](telemetry.md#switch-it-on). Fill in `consoleHost` and `platformIssuers`, or nobody can sign in to make a tenant ([control plane, "Set it up"](control-plane.md#set-it-up)).
 
 **2. `terraform.tfvars`**, from the section of your cloud. Decide `reader`:
 

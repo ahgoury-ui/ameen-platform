@@ -55,7 +55,7 @@ keep() {
 [ -e /etc/ameen/secrets/backup-key ] || random | keep backup-key
 [ -e /etc/ameen/secrets/signing-key ] || (cd "$to" && "$node" tools/make-signing-key.mjs) | keep signing-key
 # The services name all of them, so each must be there. These say that nobody has filled them in.
-for name in model-key service-url owner-url backup-url; do echo none | keep "$name"; done
+for name in model-key service-url owner-url backup-url collector-headers; do echo none | keep "$name"; done
 umask 022
 [ -e /etc/ameen/ameen.env ] || install -m 0644 "$here/ameen.env.example" /etc/ameen/ameen.env
 [ -e /etc/ameen/caddy.env ] || printf 'AMEEN_HOSTS=chat.shop.example, platform.example\nAMEEN_UPSTREAM=127.0.0.1:8080\n' > /etc/ameen/caddy.env

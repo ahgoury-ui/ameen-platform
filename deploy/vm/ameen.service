@@ -18,6 +18,7 @@ LoadCredential=signing-key:/etc/ameen/secrets/signing-key
 LoadCredential=api-key-pepper:/etc/ameen/secrets/api-key-pepper
 LoadCredential=model-key:/etc/ameen/secrets/model-key
 LoadCredential=service-url:/etc/ameen/secrets/service-url
+LoadCredential=collector-headers:/etc/ameen/secrets/collector-headers
 Environment=SECRETS_DIR=%d SIGNING_KEY_REF=file:signing-key STORE_URL_REF=file:service-url
 ExecStart=/opt/ameen/node/bin/node tools/serve.mjs
 Restart=always

@@ -29,8 +29,8 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 | WP12b | Documents in the major formats (owner request, below) | Opus | Fable (what is read: Sonnet) | done: part 1 PDF and Office files, part 2 pictures and scanned pages | 2026-12-27 |
 | WP13 | Evaluations and model upgrade pipeline | Opus | Fable (sets and red team: Sonnet) | done: part A (the gate), part B (reports for auditors, planned actions), part C (a real model). Arabic urgent rules moved to WP13d | 2026-12-28 |
 | WP13d | Arabic: urgent messages found by rules, without a model | Opus | Sonnet | not started; branch `wp-13d-arabic-urgent` holds the first attempt; waits for an agreed list of sentences and an Arabic speaker (owner action 6). **No customer use in Arabic before it is done** | |
-| WP14 | Deploy anywhere | Opus | Fable (recipes and guide: Sonnet) | part A (image, closed reader, one machine, release key), part A2 (backup and restore, browser tests) part B1 (Helm chart, tried on a cluster) and part B2 (release workflow, rehearsed; blue and green) done; part C (clouds) in progress | |
-| WP15 | Observability, operations and audit evidence | Opus | Fable | not started | |
+| WP14 | Deploy anywhere | Opus | Fable (recipes and guide: Sonnet) | done: part A (image, closed reader, one machine, release key), part A2 (backup and restore, browser tests), part B1 (Helm chart, tried on a cluster), part B2 (release workflow, rehearsed; blue and green), part C (modules for Google, AWS and Azure, planned against stand-ins, never applied: owner action 10) | 2026-12-28 |
+| WP15 | Observability, operations and audit evidence | Opus | Fable | in progress: part A (traces, metrics, logs) | |
 | WP16 | Security hardening | Fable | Opus | not started | |
 
 **Milestone B:** ready for a supervised pilot with a real customer. Not reached.
@@ -75,10 +75,22 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 7. **A working key for Anthropic's models** (WP13 part C): the OpenRouter key of the old project has expired; either a new one there, or the Anthropic credit of the owner's plan as `AMEEN_ANTHROPIC_KEY`. Only gpt-5.4-mini has been examined so far; Haiku and Sonnet have not, and **the model that is to serve customers must be examined first.** On the reviewer's own paraphrases the rules placed bank 15 of 40, and Arabic 1 of 10. This needs a provider account and key (see action 4), then the sets and paraphrases run with it (WP13 builds the pipeline).
 8. **Before the first release** (`docs/guides/deploy.md`, "Making a release"; without them no release is made): the environment `release` with yourself as the one who agrees, for tags `v*` only; the key of the packs, made on your own machine, private file as the secret `PACK_KEY` of that environment and public file by a pull request; a rule that lets nobody but you make, move or delete tags `v*`, on which everything rests that customers check; a rule for `main`. Decide whether the repository and its packages stay public. The registry is `ghcr.io` unless you name another.
 9. **Before a customer's data is on a machine:** keep `backup-key`, `signing-key` and the settings somewhere else than the machine and its backups, carry each backup to another place, be told when the newest one is too old, and practise a restore (`docs/guides/deploy.md`).
+10. **Before a customer's data is in a cloud:** apply the module of that cloud once in an empty test account (`docs/guides/clouds.md`; it costs money while it runs) and look at three things nobody could try here: a document read by the closed reader, a restore, and the address the platform records for a customer from outside. The images of the release must be public, or fetched into the account's own registry on Google. Keep `signing-key` and `api-key-pepper` outside that account too.
 
 Done: container runtime installed (Podman, 2026-12-24); GitHub repository created and `main` pushed, verify workflow green (2026-12-23).
 
 ## Log
+
+### WP14, part C — the clouds — done 2026-12-28. WP14 is done
+
+- **Built (0107, 0109):** one OpenTofu module each for Google Cloud, AWS and Azure. Each makes the network, the managed PostgreSQL, the place for secrets and the rights, and runs the server either in the serverless service of the cloud (Cloud Run, ECS on Fargate, Container Apps) or in a cluster, by our chart. No secret is in the state, a file or a statement. New programs `make-roles` and `place-files`; new settings `KEEP_ALIVE_MS` and `FORWARDED_HOST`. Guide: `docs/guides/clouds.md`.
+- **Accept:** `validate` and plans against stand-ins for all three, with every assertion and every refusal seen failing; the steps of the guide for restoring, removing and filling a cluster run as they are written, with stand-ins for the vendors' programs.
+- **Checks on the final code 8a39444:** verify here exit 0; GitHub run 52363163523, all seven jobs green (clouds of each vendor, cluster and PostgreSQL among them). `check:chart` 101 of 101 and `test:postgres` 273 of 273 in containers here, a few commits earlier.
+- **Review, three rounds:** Fable (tofu could remove a database although it was locked, the host a client wrote was believed behind a cloud's balancer, passwords in statements could reach the log of the database; all fixed, fit to merge). Sonnet (servers that went on with the old database after a restore, services not switched on, a removal that stopped halfway; all fixed, fit to merge).
+- **Changed against the plan:** a load balancer in place of Firebase Hosting on Google, because that drops the cookies the console needs.
+- **Not tried:** any apply in a real account, a real restore there, the closed reader on the three services, whether Azure's empty directory may be written by a user who is not root (if not, no server starts), whether Container Apps reaches a vault that has only a private address.
+- **Known limits:** one region; no copy outside the account unless you make one; no private registries; a first database that was stopped starts again after seven days on AWS and Azure.
+- **Handed forward:** WP15 part A: on Google the old version of a changed settings file is destroyed while the old servers still name it, so an update that fails can leave them unable to start again.
 
 ### WP14, part B2 — the release, and blue and green — done 2026-12-28
 

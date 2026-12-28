@@ -82,6 +82,7 @@ const plain = cryptoRegistry.decrypt([key], sealed, { aad: `tenant=${tenantId}` 
 - Keys are chosen by id and algorithm, so a signer's classical and post-quantum keys may share an id.
 - `signComposite` / `verifyComposite(…, { require })` give dual signatures for checkpoints. Plain `sign` and `verify` refuse messages starting with `ameen.composite-`.
 - `deriveKey` needs a purpose in `info` and binds the target algorithm; `deriveBytes` is plain HKDF. A KEM shared secret must go through `deriveKey` before use.
+- `postgresPasswordVerifier(password)` is the one thing beside the registry: what PostgreSQL keeps of a password (SCRAM-SHA-256), so that no statement has the password itself. Printable ASCII only.
 - Tokens from an identity provider: `importPublicJwk(jwk, 'RS256' | 'PS256' | 'ES256' | 'EdDSA')` and `fromJoseAlgorithm(header.alg)`, then `verify` with an `allow` list. These three extra algorithms verify only. A provider's key id may be any printable text up to 256 characters; RSA keys must have 2048 to 8192 bits and an odd exponent from 65537 up to 2^32, whether they arrive as JWK or SPKI.
 - Ids of the platform's own keys use `A-Z a-z 0-9 . _ : -`, up to 128 characters.
 - Use `randomToken()` for anything that grants access, and `constantTimeEqual` to compare secrets.

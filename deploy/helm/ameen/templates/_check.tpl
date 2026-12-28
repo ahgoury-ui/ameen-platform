@@ -10,6 +10,13 @@
 {{- end -}}
 {{- end -}}
 
+{{/* Something when a host is inside: a name without a dot or with an ending of clusters and private networks, or an address that the way out of network.internet leaves out. */}}
+{{- define "ameen.inside" -}}
+{{- $host := lower . | trimSuffix "." -}}
+{{- if or (not (contains "." $host)) (regexMatch "\\.(svc|local|internal)$" $host) }}yes
+{{- else if and (regexMatch "^[0-9.]+$" $host) (regexMatch "^(0|10|127|169\\.254|192\\.168|172\\.(1[6-9]|2[0-9]|3[01])|100\\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7]))\\." $host) }}yes{{ end -}}
+{{- end -}}
+
 {{/* Why this chart, with these values, is not what runs. Takes (list . deployment), and the deployment is empty where there is none or no cluster was asked. */}}
 {{- define "ameen.same" -}}
 {{- $image := include "ameen.image" (index . 0) -}}{{- $running := "nothing" -}}
@@ -62,7 +69,7 @@
   {{- end -}}
 {{- end -}}
 {{- with $v.telemetry }}
-  {{- $public := regexMatch "^https://[^/:]+(:443)?(/|$)" .endpoint -}}
+  {{- $public := regexMatch "^https://[^/:]+(:443)?(/|$)" .endpoint | and (not (include "ameen.inside" (regexReplaceAll "^https?://|[:/].*$" .endpoint ""))) -}}
   {{- if and .endpoint (not $v.network.collector.to) (not (and $public $v.network.internet)) }}{{ $p = append $p "network.collector.to must say where the collector is: the way out of network.internet leads to public addresses at port 443 alone" }}{{ end -}}
   {{- if and (not .endpoint) $v.network.collector.to }}{{ $p = append $p "network.collector.to is for telemetry.endpoint, which names no collector" }}{{ end -}}
   {{- if and (not .endpoint) .headers.name }}{{ $p = append $p "telemetry.headers is for telemetry.endpoint, which names no collector" }}{{ end -}}

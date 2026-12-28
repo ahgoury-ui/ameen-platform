@@ -89,6 +89,17 @@ const REFUSED: readonly (readonly [string, readonly string[], RegExp])[] = [
 ];
 for (const [what, set, says] of REFUSED) test(`refused: ${what}`, () => assert.match(refusal(set), says));
 
+test('a name or an address inside is not a public one, at port 443 with https as little as anywhere: the way out does not lead there', () => {
+  const endpoint = (host: string): string => `telemetry.endpoint="https://${host}"`;
+  const inside = ['collector', 'collector.monitoring.svc', 'Collector.Monitoring.SVC', 'collector.monitoring.svc.', 'collector.monitoring.svc.cluster.local/otlp', 'collector.local', 'collector.corp.internal',
+    '10.1.2.3', '172.16.0.1', '172.31.0.1', '192.168.1.1', '100.64.0.1', '100.127.0.1', '127.0.0.1', '169.254.169.254'];
+  for (const host of inside) {
+    assert.match(refusal([endpoint(host)]), /network\.collector\.to must say where the collector is/, host);
+  }
+  for (const host of ['collector.example', 'svc.example', '10.example', '172.32.0.1', '100.128.0.1']) assert.equal(refusal([endpoint(host)]), 'it was rendered', host);
+  assert.equal(refusal([endpoint('collector.monitoring.svc'), INSIDE_PEER]), 'it was rendered', 'with the way to it');
+});
+
 test('not in the schema: a path of one signal, an address with a password, a share above one, and the same by way of environment', () => {
   for (const set of ['telemetry.endpoint="https://collector.example/v1/traces"', 'telemetry.endpoint="https://user:password@collector.example"', 'telemetry.endpoint="collector:4318"', 'telemetry.sampleRatio=2', 'telemetry.password="x"', 'environment={"TELEMETRY_ENDPOINT":"https://collector.example"}']) assert.match(refusal([set]), /schema|don't meet the specifications/, set);
 });

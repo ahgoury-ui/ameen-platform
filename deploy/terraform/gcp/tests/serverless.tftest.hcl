@@ -105,6 +105,10 @@ run "everything" {
     condition     = toset(keys(google_secret_manager_secret_version.config)) == toset(["settings", "model-routes", "pack-keys", "database-ca"])
     error_message = "the module writes the files of the operator, and into no place of a secret"
   }
+  assert {
+    condition     = alltrue([for one in google_secret_manager_secret_version.config : one.deletion_policy == "ABANDON"])
+    error_message = "the version before stays when a file changes, because a revision that runs still names it"
+  }
 
   assert {
     condition = toset([for one in google_secret_manager_secret_iam_member.reads : "${one.member} ${one.role} ${one.secret_id}"]) == toset([

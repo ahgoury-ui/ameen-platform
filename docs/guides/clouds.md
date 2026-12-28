@@ -159,6 +159,8 @@ gcloud sql instances delete "$old" --project="$PROJECT"
 
 When the instance itself is gone, its last backup is kept for 30 days; the console of Cloud SQL lists it.
 
+**A changed file of `config` leaves the version before it behind**, in `ameen-config-settings`, `-model-routes`, `-pack-keys` and `-database-ca`: a revision that still runs, or that you go back to, names it by its number and would not start without it. They hold no secret and cost a little each. When no revision needs them any more, look with `gcloud secrets versions list ameen-config-settings --project="$PROJECT"` and take one away with `gcloud secrets versions destroy <number> --secret=ameen-config-settings --project="$PROJECT"`. `tofu destroy` removes all of them with their secret.
+
 **Removal:** remove first what a restore left, as above. Both images `""` and `accept_removal_of_the_database = true`, apply, `tofu destroy`. Cloud Run gives its addresses back only after an hour or two, and until then the subnet cannot go: when `destroy` ends with that, do it again later.
 
 **Here and not elsewhere:** a server has ten seconds to stop, so a turn can be cut by an update; another instance takes it up. The file system can be written into, in memory; the reader has the user of the server. Nothing listens on port 80. **Not behind Firebase Hosting:** it takes away the cookies with which staff sign in to the console. A site that is there embeds the widget as any other does.

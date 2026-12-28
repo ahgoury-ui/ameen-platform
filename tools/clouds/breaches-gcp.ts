@@ -12,6 +12,7 @@ const serverless: readonly Breach[] = [
   breach('the version that is tested, which has the extension vector', 'database.tf', 'POSTGRES_17', 'POSTGRES_14'),
   breach('a place for each secret', 'settings.tf', 'concat(["admin-password", "owner-password"], local.server_secrets)', 'concat(["admin-password", "owner-password", "one-more"], local.server_secrets)'),
   breach('the module writes the files of the operator, and into no place of a secret', 'settings.tf', '{ database-ca = { file = "ca.crt", text = local.database_authority } }', '{ database-ca = { file = "ca.crt", text = local.database_authority }, more = { file = "x", text = "x" } }'),
+  breach('the version before stays when a file changes, because a revision that runs still names it', 'secrets.tf', 'deletion_policy = "ABANDON"', 'deletion_policy = "DELETE"'),
   breach('each identity reads its own secrets and no other', 'identities.tf', 'migrate = ["owner-password"]', 'migrate = ["owner-password", "signing-key"]'),
   breach('the files are read by those who need them', 'identities.tf', 'roles   = ["database-ca"]', 'roles   = ["database-ca", "settings"]'),
   breach('everything runs under the identity that is made for it', 'jobs.tf', 'google_service_account.this[each.key].email', 'google_service_account.this["server"].email'),

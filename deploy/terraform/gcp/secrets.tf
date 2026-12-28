@@ -31,4 +31,6 @@ resource "google_secret_manager_secret_version" "config" {
   for_each    = local.config
   secret      = google_secret_manager_secret.config[each.key].id
   secret_data = each.value.text
+  # A changed file is a new version, and the one before is left: a revision that still runs, or that is gone back to, names it by its number.
+  deletion_policy = "ABANDON"
 }

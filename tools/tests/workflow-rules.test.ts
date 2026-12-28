@@ -67,6 +67,18 @@ const PLANTED: readonly (readonly [string, string, string, RegExp])[] = [
   ['release.yml', "\n    if: needs.plan.outputs.kind == 'release'\n", '\n    if: always()\n', /announce runs although what it needs has failed/],
   ['release.yml', '        machine: [ubuntu-24.04, ubuntu-24.04-arm]\n', '        machine: [ubuntu-24.04, my-own]\n', /runs on ubuntu-24\.04, my-own/],
   ['deploy.yml', '    environment: production\n', '', /cluster is given a secret without an environment/],
+  ['deploy.yml', '    environment: production\n', "    environment: ${{ '' }}\n", /cluster is given a secret without an environment/],
+  ['verify.yml', 'actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0', 'actions/github-script@a0853c24544627f65ddf259abe73b1d18a591444', /github-script, which is not on the list of actions/],
+  ['verify.yml', '          persist-credentials: false\n', '          persist-credentials: false\n          ref: ${{ github.head_ref }}\n', /words somebody else chose outside of env/],
+  ['verify.yml', '      - run: npm ci\n', '      - run: echo\n        shell: bash -c {0}\n', /has a shell of its own/],
+  ['verify.yml', '      - run: npm ci\n', '      - run: eval "$TITLE"\n', /runs text as a program/],
+  ['verify.yml', '      - run: npm ci\n', '      - run: node -e "x()"\n', /runs text as a program/],
+  ['verify.yml', '      - run: npm ci\n', '      - run: node -p "fetch(process.env.X)"\n', /runs text as a program/],
+  ['verify.yml', '      - run: npm ci\n', '      - run: docker run alpine:latest\n', /not named by its digest: docker run/],
+  ['verify.yml', '      - run: npm ci\n', '      - run: sudo apt-get -y install jq\n', /installs what no list of ours names/],
+  ['verify.yml', '      - run: npm ci\n', '      - run: npm x --yes somebody\n', /installs what no list of ours names/],
+  ['verify.yml', '      - run: npm ci\n', '      - run: gh release download v1 && ./tool\n', /installs what no list of ours names/],
+  ['verify.yml', '      - run: npm ci\n', '      - run: npm test || echo failed\n', /goes on after a failure/],
 ];
 
 for (const [file, from, to, says] of PLANTED) {

@@ -16,6 +16,12 @@ const READS = Object.freeze(['contents', 'actions', 'packages']);
 const EVENTS = Object.freeze(['pull_request', 'push', 'workflow_dispatch', 'workflow_call']);
 const MACHINES = /^ubuntu-(?:latest|\d\d\.04(?:-arm)?)$/;
 const COMMIT = /^[\w.-]+\/[\w./-]+@[0-9a-f]{40}$/;
+/** Of GitHub itself, and none that runs a script it is handed. */
+const ACTIONS = Object.freeze(['actions/checkout', 'actions/setup-node', 'actions/upload-artifact', 'actions/download-artifact']);
+/** The one environment that is not written down: plan.mjs says `release`, or nothing for a rehearsal, whose jobs then find no secret. */
+const PLANNED = '${{ needs.plan.outputs.environment }}';
+/** What whoever starts a workflow can choose: a branch, a title, a version. */
+const CHOSEN = /\$\{\{[^}]*\b(?:github\.(?:event\b|head_ref|base_ref|ref\b|ref_name|actor|triggering_actor)|inputs\.)/;
 /** Words of a condition that is true after a failure. */
 const ANYHOW = /\b(?:always|failure|cancelled)\s*\(/;
 const DIGEST = /@sha256:[0-9a-f]{64}$/;
@@ -37,15 +43,23 @@ function breachesOfStep(step) {
   const found = [];
   if (typeof step.uses === 'string') {
     if (!COMMIT.test(step.uses)) found.push(`uses ${step.uses}, which is not a commit`);
+    if (!ACTIONS.includes(step.uses.split('@')[0])) found.push(`uses ${step.uses.split('@')[0]}, which is not on the list of actions`);
     if (/^actions\/checkout@/.test(step.uses) && step.with?.['persist-credentials'] !== false) found.push('leaves the token of the checkout on the disk (persist-credentials: false)');
   }
   const run = String(step.run ?? '');
+  if (step.shell !== undefined) found.push('has a shell of its own');
+  if (CHOSEN.test(JSON.stringify({ ...step, env: undefined, run: undefined }))) found.push('has words somebody else chose outside of env');
   if (run.includes('${{')) found.push('has ${{ }} in a script: hand it over as a variable of the environment');
-  if (/\|\|\s*(?:true|:)(?:\s|$)/m.test(run) || step['continue-on-error'] !== undefined || ANYHOW.test(String(step.if ?? ''))) found.push('goes on after a failure');
+  // After `||` stands a way out, and nothing that goes on.
+  if (run.split('\n').some((line) => /\|\|/.test(line) && !/\|\|.*\bexit [1-9]/.test(line)) || step['continue-on-error'] !== undefined || ANYHOW.test(String(step.if ?? ''))) found.push('goes on after a failure');
   // Whoever fetches says what must have come: by the function that compares, or by a script that has its own list.
   for (const line of run.split('\n')) if (/\b(?:curl|wget)\b/.test(line) && !/^\s*fetch\(\) \{ curl .*sha256sum --check/.test(line)) found.push(`fetches without a checksum: ${line.trim()}`);
   for (const line of run.split('\n')) if (/^\s*fetch\s/.test(line) && !/\s[0-9a-f]{64}$/.test(line)) found.push(`fetches without a checksum: ${line.trim()}`);
-  if (/\bnpx\b|\bnpm (?:install|i|exec)\b|\bpip3? install\b|\bgo install\b|\bapt(?:-get)? install\b/.test(run)) found.push('installs what no list of ours names');
+  const npm = [...run.matchAll(/\bnpm\s+(\S+)/g)].some(([, verb = '']) => !['ci', 'run', 'test'].includes(verb));
+  if (npm || /\bnpx\b|\b(?:pip3?|pipx|go|gem|cargo|brew|snap|yarn|pnpm)\s.*\b(?:install|add|dlx)\b|\bapt(?:-get)?\s.*\binstall\b|\bgh\s+(?:release|run)\s+download\b/.test(run)) found.push('installs what no list of ours names');
+  for (const line of run.split('\n')) if (/\b(?:docker|podman)\s+(?:container\s+)?(?:run|pull|create)\b/.test(line) && !/@(?:sha256:[0-9a-f]{64}|\$DIGEST)\b/.test(line)) found.push(`runs an image that is not named by its digest: ${line.trim()}`);
+  // `fetch()` with a name in front of it is Node's; ours is the function of the line above, which compares.
+  if (/\beval\b|\bnode\s+(?:-e|--eval)\b|\bfetch\([^)]/.test(run)) found.push('runs text as a program');
   return found;
 }
 
@@ -59,7 +73,7 @@ function breachesOfJob(id, job, { strangers }) {
   const secret = /\bsecrets\b/i;
   if (secret.test(whole)) {
     if (!MAY_KNOW.includes(id)) found.push('is given a secret');
-    if (job.environment === undefined || job.environment === '') found.push('is given a secret without an environment');
+    if (!/^[a-z]+$/.test(String(job.environment ?? '')) && job.environment !== PLANNED) found.push('is given a secret without an environment');
     if (secret.test(JSON.stringify({ ...job, steps: [] }))) found.push('gives a secret to all of its steps');
     if (steps.some((step) => secret.test(JSON.stringify({ ...step, env: undefined })))) found.push('has a secret outside of the environment of a step');
     if (strangers) found.push('is given a secret where a pull request starts it');

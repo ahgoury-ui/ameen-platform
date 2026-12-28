@@ -27,7 +27,9 @@ test('without Helm nothing is tested, which is said and has an exit code of its 
 
 test('GitHub has the same versions, each with a checksum, must render the chart, and runs the cluster', () => {
   const workflow = readFileSync(join(ROOT, '.github/workflows/verify.yml'), 'utf8');
-  const job = workflow.slice(workflow.indexOf('\n  cluster:\n'));
+  const [job = ''] = workflow.slice(workflow.indexOf('\n  cluster:\n') + 1).split(/\n(?= {2}\w+:\n)/);
+  assert.doesNotMatch(job, /^\s+(- )?(if|continue-on-error):/m, 'it always runs, and its failure is one');
+  assert.doesNotMatch(job, /\|\| true/);
   assert.ok(job.includes(`helm-v${/:([\d.]+)@/.exec(IMAGES.helm)?.[1]}-linux-amd64.tar.gz`) && job.includes(`kubeconform/releases/download/${/:(v[\d.]+)@/.exec(IMAGES.kubeconform)?.[1]}/`));
   assert.equal([...job.matchAll(/^ +fetch \S+ https:\/\/\S+ [0-9a-f]{64}$/gm)].length, 4);
   assert.match(job, new RegExp(`kindest/node:v${KUBERNETES.tried.replaceAll('.', '\\.')}@sha256:[0-9a-f]{64}`));

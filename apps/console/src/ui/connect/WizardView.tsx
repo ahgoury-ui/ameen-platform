@@ -51,7 +51,7 @@ function Drafts({ drafts, onOpen, onRemove }: { readonly drafts: readonly DraftR
           {drafts.map((row) => (
             <tr key={row.id}>
               <th scope="row"><bdi>{row.title}</bdi></th><td><bdi>{row.pack}</bdi></td>
-              <td><bdi>{row.updatedBy}</bdi>, <time dateTime={row.updatedAt}>{Number.isNaN(Date.parse(row.updatedAt)) ? row.updatedAt : time.format(new Date(row.updatedAt))}</time></td>
+              <td><bdi>{row.updatedBy}</bdi>{texts['u.comma']}<time dateTime={row.updatedAt}>{Number.isNaN(Date.parse(row.updatedAt)) ? row.updatedAt : time.format(new Date(row.updatedAt))}</time></td>
               <td><div className="row-actions"><button type="button" aria-label={`${texts['c.open']}: ${row.title}`} onClick={() => onOpen(row)}>{texts['c.open']}</button>{onRemove && <button type="button" className="grave" aria-label={`${texts['c.remove']}: ${row.title}`} onClick={() => onRemove(row)}>{texts['c.remove']}</button>}</div></td>
             </tr>
           ))}

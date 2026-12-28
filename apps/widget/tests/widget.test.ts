@@ -298,7 +298,7 @@ test('the script tag: a button, a frame of the chat host, and a token for that h
   hear('ameen:ready');
   hear('ameen:token');
   await tick();
-  assert.deepEqual(posted.map(([message, to]) => [message['type'], message['token'], message['signsIn'], to]), [['ameen:start', undefined, true, 'https://chat.shop.example'], ['ameen:token', 'abc', undefined, 'https://chat.shop.example']]);
+  assert.deepEqual(posted.map(([message, to]) => [message['type'], message['token'], message['signsIn'], to]), [['ameen:start', undefined, true, 'https://chat.shop.example'], ['ameen:shown', undefined, undefined, 'https://chat.shop.example'], ['ameen:token', 'abc', undefined, 'https://chat.shop.example']]);
   hear('ameen:close');
   assert.equal(frame.styles.get('display'), 'none');
 });

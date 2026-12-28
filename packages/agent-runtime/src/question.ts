@@ -6,7 +6,7 @@
  * the action gateway, or a typed answer that arrived after the reply was ready. Everything else is
  * a new message. Only the customer in person gives a yes (`customerInPerson` in `gate.ts`).
  */
-import { canonicalJson, cryptoRegistry, type JsonValue, type UiAction } from '@ameen/kernel';
+import { canonicalJson, cryptoRegistry, type JsonValue, type Locale, type UiAction } from '@ameen/kernel';
 import { sayings } from './messages.js';
 import type { Dialogue, OpenQuestion, Pending, TurnContext } from './types.js';
 
@@ -66,8 +66,9 @@ export function digestOf(ctx: TurnContext, kind: OpenQuestion['kind'], action: s
 }
 
 /** The two answers of a card that asks for a yes. Each carries the id of its question and nothing else. */
-export function answerActions(question: OpenQuestion): UiAction[] {
-  return [{ id: 'confirm', label: 'Confirm', kind: 'confirm', value: { question: question.id } }, { id: 'cancel', label: 'Cancel', kind: 'cancel', value: { question: question.id } }];
+export function answerActions(question: OpenQuestion, locale: Locale): UiAction[] {
+  const [yes, no] = /^ar\b/.test(locale) ? ['تأكيد', 'إلغاء'] : ['Confirm', 'Cancel'];
+  return [{ id: 'confirm', label: yes, kind: 'confirm', value: { question: question.id } }, { id: 'cancel', label: no, kind: 'cancel', value: { question: question.id } }];
 }
 
 /**

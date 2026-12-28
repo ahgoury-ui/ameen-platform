@@ -28,7 +28,7 @@ export function shown(value: Json | undefined, show: Show, locale: string, texts
     case 'state':
       return stateOf(texts, compact(value));
     case 'list':
-      return Array.isArray(value) ? (value.length === 0 ? undefined : value.map(compact).join(', ')) : compact(value);
+      return Array.isArray(value) ? (value.length === 0 ? undefined : value.map(compact).join(texts['u.comma'])) : compact(value);
     case 'title': {
       if (!isRow(value)) return compact(value);
       return compact(value[locale.split('-')[0] as string] ?? value['en'] ?? Object.values(value)[0] ?? '');

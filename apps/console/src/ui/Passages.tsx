@@ -23,7 +23,7 @@ function Origin({ item }: { readonly item: Row }): ReactNode {
     <p className="small">
       <bdi>{textAt(item, 'title') ?? source}</bdi> (<code dir="ltr">{source}</code>){address !== undefined && <> · <code dir="ltr">{address}</code></>}
       {checked !== undefined && <> · {texts['l.checkedAt']}: <time dateTime={checked}>{timeOf(locale, checked)}</time></>}
-      {typeof score === 'number' && <> · {texts['l.fit']}: {new Intl.NumberFormat(locale, { style: 'percent' }).format(score)}, {texts[item['enough'] === true ? 'v.fits_enough' : 'v.fits_not']}</>}
+      {typeof score === 'number' && <> · {texts['l.fit']}: {new Intl.NumberFormat(locale, { style: 'percent' }).format(score)}{texts['u.comma']}{texts[item['enough'] === true ? 'v.fits_enough' : 'v.fits_not']}</>}
     </p>
   );
 }

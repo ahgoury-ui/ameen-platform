@@ -153,3 +153,14 @@ test('colours: text stands out by 4.5 to 1 and edges by 3 to 1, and no way of th
   for (const [text, ground, least] of pairs) assert.ok(contrast(colours[text] as string, colours[ground] as string) >= least, `${text} on ${ground}: ${contrast(colours[text] as string, colours[ground] as string).toFixed(2)}`);
   assert.doesNotMatch(css, /(margin|padding|border|inset)-(left|right)|\b(left|right):|float:/);
 });
+
+test('no two columns of a list, and no two fields of a form, have one name in either language', () => {
+  for (const [language, texts] of Object.entries({ en, ar })) {
+    for (const { id, blocks } of SCREENS) {
+      for (const block of blocks) {
+        const shown = [...(block.kind === 'list' ? [block.columns] : block.kind === 'facts' ? [block.facts] : []), ...[...(block.actions ?? []), ...(block.kind === 'list' ? (block.rowActions ?? []) : [])].map(({ fields }) => fields ?? [])];
+        for (const labels of shown.map((some) => some.map(({ label }) => texts[label]))) assert.deepEqual(labels.filter((label, at) => labels.indexOf(label) !== at), [], `${language} ${id} ${block.id}`);
+      }
+    }
+  }
+});

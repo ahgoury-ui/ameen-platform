@@ -9,7 +9,7 @@ import { fromKnowledge } from '../knowledge.js';
 import { say } from '../messages.js';
 import { uiOfChoices } from '../render.js';
 import { actionsFor, firstRead } from '../router.js';
-import { localized } from '../text.js';
+import { listed, localized } from '../text.js';
 import { BY_RULES, type Part, type TurnContext } from '../types.js';
 import { settled, type Strategy } from './strategy.js';
 
@@ -30,7 +30,7 @@ export function unplaced(ctx: TurnContext, intent: Intent, nothingFound = false)
 
 /** That there is no answer, and what the assistant can help with. Where a question was put to the documents and they hold nothing about it for this caller, that is said, and that a person can help. */
 function unknown(ctx: TurnContext, intent: Intent, nothingFound: boolean): Part {
-  const topics = ctx.view.agents.map((agent) => localized(agent.title, ctx.locale)).filter((title) => title !== '').slice(0, 12).join(', ');
+  const topics = listed(ctx.view.agents.map((agent) => localized(agent.title, ctx.locale)).filter((title) => title !== '').slice(0, 12), ctx.locale);
   return basePart(intent, { outcome: 'none', status: 'answered', text: `${nothingFound ? say('noSupport', ctx.locale) : `${say('notUnderstood', ctx.locale)} ${say('staffCan', ctx.locale)}`} ${say('topics', ctx.locale, { list: topics })}` });
 }
 

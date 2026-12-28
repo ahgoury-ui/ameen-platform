@@ -125,7 +125,7 @@ export class Chat {
   }
 
   #tools(): CardTools {
-    return { document: this.#options.document, locale: this.#locale, texts: this.#texts, press: (action) => this.#press(action), say: (text) => this.#say(text) };
+    return { document: this.#options.document, locale: this.#locale, texts: this.#texts, press: (action) => this.#press(action), leave: () => this.#log.focus({ preventScroll: true }), say: (text) => this.#say(text) };
   }
 
   #say(text: string): Promise<boolean> {

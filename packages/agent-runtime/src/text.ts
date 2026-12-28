@@ -37,6 +37,9 @@ export function localized(text: LocalizedText | undefined, locale: Locale, fallb
   return text[locale] ?? text[language] ?? text[fallback] ?? text[fallback.split('-')[0] ?? fallback] ?? Object.values(text)[0] ?? '';
 }
 
+/** Several texts in one sentence, with the comma of the language. */
+export const listed = (texts: readonly string[], locale: Locale): string => texts.join(/^(?:ar|fa|ur)\b/.test(locale) ? '، ' : ', ');
+
 export function isRecord(value: unknown): value is Readonly<Record<string, JsonValue>> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

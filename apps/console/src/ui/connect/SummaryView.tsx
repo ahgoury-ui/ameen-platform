@@ -10,7 +10,10 @@ const Fact = ({ name, children }: { readonly name: string; readonly children: Re
 const Way = ({ children }: { readonly children: string }): ReactNode => <code dir="ltr">{children}</code>;
 /** Words of the business in each of its languages: whoever approves approves all of them. */
 const InEach = ({ texts }: { readonly texts: Readonly<Record<string, string>> }): ReactNode => Object.entries(texts).map(([locale, text], index) => <span key={locale}>{index > 0 && ' / '}<bdi lang={locale}>{text}</bdi></span>);
-const Several = ({ values }: { readonly values: readonly string[] }): ReactNode => values.map((value, index) => <span key={value}>{index > 0 && ', '}<Way>{value}</Way></span>);
+const Several = ({ values }: { readonly values: readonly string[] }): ReactNode => {
+  const { texts } = useAround();
+  return values.map((value, index) => <span key={value}>{index > 0 && texts['u.comma']}<Way>{value}</Way></span>);
+};
 
 /** Requests that go elsewhere than they do now. */
 export function MovesView({ moves }: { readonly moves: readonly Move[] }): ReactNode {
@@ -20,7 +23,7 @@ export function MovesView({ moves }: { readonly moves: readonly Move[] }): React
   return (
     <div className="note">
       <p>{texts['c.moves']}</p>
-      <ul>{moves.map(({ text, from, to }) => <li key={text}>«<bdi>{text}</bdi>»: {texts['u.now']} {place(from)}, {texts['u.after']} {place(to)}</li>)}</ul>
+      <ul>{moves.map(({ text, from, to }) => <li key={text}>«<bdi>{text}</bdi>»: {texts['u.now']} {place(from)}{texts['u.comma']}{texts['u.after']} {place(to)}</li>)}</ul>
     </div>
   );
 }
@@ -41,8 +44,8 @@ function SystemView({ system }: { readonly system: SystemSummary }): ReactNode {
         <Fact name={texts['c.region']}><Way>{system.region}</Way></Fact>
         {system.readOnly && <Fact name={texts['c.does']}>{texts['c.onlyReads']}</Fact>}
       </dl>
-      {system.changes.length > 0 && <><p>{texts['c.systemChanges']}</p><ul>{system.changes.map(({ what, name, from, to }, index) => <li key={index}>{texts[PLACE_CHANGES[what]]}{name !== undefined && <>: <Way>{name}</Way></>}{from !== undefined && to !== undefined && <> <Way>{compact(from as Json)}</Way> → <Way>{compact(to as Json)}</Way></>}</li>)}</ul></>}
-      {also.length > 0 && <p className="small">{texts['c.alsoSet']}: {also.map(([name, value], index) => <span key={name}>{index > 0 && ', '}<Way>{`${name}: ${compact(value)}`}</Way></span>)}</p>}
+      {system.changes.length > 0 && <><p>{texts['c.systemChanges']}</p><ul>{system.changes.map(({ what, name, from, to }, index) => <li key={index}>{texts[PLACE_CHANGES[what]]}{name !== undefined && <>: <Way>{name}</Way></>}{from !== undefined && to !== undefined && <> <Way>{compact(from as Json)}</Way> <span className="arrow">→</span> <Way>{compact(to as Json)}</Way></>}</li>)}</ul></>}
+      {also.length > 0 && <p className="small">{texts['c.alsoSet']}: {also.map(([name, value], index) => <span key={name}>{index > 0 && texts['u.comma']}<Way>{`${name}: ${compact(value)}`}</Way></span>)}</p>}
     </section>
   );
 }
@@ -54,8 +57,8 @@ function Asked({ action }: { readonly action: ActionSummary }): ReactNode {
     <ul>
       {action.asksFor.map(({ field, question, values, couldName }) => (
         <li key={field}>
-          <InEach texts={question} /> → <Way>{field}</Way>
-          {values && <> {texts['c.oneOf']}: {values.map((value, index) => <span key={value}>{index > 0 && ', '}<bdi>{value}</bdi></span>)}</>}
+          <InEach texts={question} /> <span className="arrow">→</span> <Way>{field}</Way>
+          {values && <> {texts['c.oneOf']}: {values.map((value, index) => <span key={value}>{index > 0 && texts['u.comma']}<bdi>{value}</bdi></span>)}</>}
           {couldName && <strong> {texts[couldName === 'person' ? 'c.couldNamePerson' : 'c.customerChooses']}</strong>}
         </li>
       ))}
@@ -70,7 +73,7 @@ function ActionView({ action }: { readonly action: ActionSummary }): ReactNode {
     <section aria-label={nameIn(action.title, locale) || action.action}>
       <h4><InEach texts={action.title} /> <Way>{action.action}</Way></h4>
       {!action.isNew && <p>{texts['c.actionInUse']}</p>}
-      <p><strong>{texts[action.does === 'read' ? 'c.onlyReads' : 'c.changesSomething']}</strong>, {texts['c.risk']}: {texts[`v.${action.riskTier}` as 'v.low'] ?? action.riskTier}. {action.confirmation === 'always' ? texts['c.alwaysConfirmed'] : texts['c.neverConfirmed']}</p>
+      <p><strong>{texts[action.does === 'read' ? 'c.onlyReads' : 'c.changesSomething']}</strong>{texts['u.comma']}{texts['c.risk']}: {texts[`v.${action.riskTier}` as 'v.low'] ?? action.riskTier}. {action.confirmation === 'always' ? texts['c.alwaysConfirmed'] : texts['c.neverConfirmed']}</p>
       {departures.length > 0 && (
         <div className="note">
           <p>{texts['c.departures']}</p>
@@ -81,9 +84,9 @@ function ActionView({ action }: { readonly action: ActionSummary }): ReactNode {
         <Fact name={texts['c.calls']}><Way>{action.calls}</Way></Fact>
         <Fact name={texts['c.whose']}>{texts[WHOSE[action.customerFrom]]}{action.customerIn.length > 0 && <> (<Several values={action.customerIn} />)</>}</Fact>
         <Fact name={texts['c.customerAsked']}><Asked action={action} /></Fact>
-        {action.always.length > 0 && <Fact name={texts['c.fixed']}>{action.always.map(({ field, value }, index) => <span key={field}>{index > 0 && ', '}<Way>{`${field}: ${compact(value)}`}</Way></span>)}</Fact>}
+        {action.always.length > 0 && <Fact name={texts['c.fixed']}>{action.always.map(({ field, value }, index) => <span key={field}>{index > 0 && texts['u.comma']}<Way>{`${field}: ${compact(value)}`}</Way></span>)}</Fact>}
         {action.notSent.length > 0 && <Fact name={texts['c.notSent']}><Several values={action.notSent} /></Fact>}
-        <Fact name={texts['c.customerSees']}>{shows.length === 0 ? texts['c.onlyDone'] : <ul>{shows.map(({ from, as, masked, personal }) => <li key={from}><bdi>{as}</bdi> ← <Way>{from}</Way>{masked && <>, {texts['c.maskedValue']}</>}{personal && <>, {texts['c.personal']}</>}</li>)}</ul>}</Fact>
+        <Fact name={texts['c.customerSees']}>{shows.length === 0 ? texts['c.onlyDone'] : <ul>{shows.map(({ from, as, masked, personal }) => <li key={from}><bdi>{as}</bdi> <span className="arrow">←</span> <Way>{from}</Way>{masked && <>{texts['u.comma']}{texts['c.maskedValue']}</>}{personal && <>{texts['u.comma']}{texts['c.personal']}</>}</li>)}</ul>}</Fact>
         {action.notShown.length > 0 && <Fact name={texts['c.notShown']}><Several values={action.notShown} /></Fact>}
         <Fact name={texts['c.phrases']}>{action.phrases.map((phrase) => <span key={phrase}>«<bdi>{phrase}</bdi>» </span>)}</Fact>
         <Fact name={texts['c.agent']}><Way>{action.agent}</Way></Fact>
@@ -120,7 +123,7 @@ function RulesView({ changes }: { readonly changes: readonly RuleChange[] }): Re
   return (
     <>
       <p>{texts['c.ruleChanges']}</p>
-      <ul>{changes.map(({ rule, action, from, to }) => <li key={rule}><Way>{rule}</Way> (<Way>{action}</Way>): {from !== null && <>{texts['u.now']} {effect(from)}, {texts['u.after']} </>}{effect(to)}</li>)}</ul>
+      <ul>{changes.map(({ rule, action, from, to }) => <li key={rule}><Way>{rule}</Way> (<Way>{action}</Way>): {from !== null && <>{texts['u.now']} {effect(from)}{texts['u.comma']}{texts['u.after']} </>}{effect(to)}</li>)}</ul>
     </>
   );
 }

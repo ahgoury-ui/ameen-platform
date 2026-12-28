@@ -12,6 +12,7 @@ import { instructionTextIn } from './guards.js';
 import { say } from './messages.js';
 import type { Matcher } from './patterns.js';
 import { answerActions, answered, ask as openQuestion } from './question.js';
+import { reasonOf } from './reasons.js';
 import { questionFor, textOfResult, uiOfQuestion, uiOfResult } from './render.js';
 import type { Route } from './router.js';
 import { argumentsOf, askable, firstMissing, fromHints, inOtherMoney, valuesAt } from './slots.js';
@@ -93,16 +94,17 @@ async function noteInstructions(ctx: TurnContext, action: ActionDef, result: Jso
 function failedPart(ctx: TurnContext, ready: Ready, error: PublicError, receiptIds: readonly string[]): Part {
   const title = titleOf(ctx, ready.action);
   const unknown = error.code === ErrorCodes.OUTCOME_UNKNOWN;
-  // The gateway's own sentence, put into the answer as it stands.
-  ctx.fixed.add(error.message);
-  const text = unknown ? say('unknownOutcome', ctx.locale, { title }) : `${say('failed', ctx.locale, { title })} ${error.message}`;
+  // A sentence of the platform, put into the answer as it stands.
+  const reason = reasonOf(error, ctx.locale);
+  ctx.fixed.add(reason);
+  const text = unknown ? say('unknownOutcome', ctx.locale, { title }) : `${say('failed', ctx.locale, { title })} ${reason}`;
   return basePart(ready.intent, { outcome: 'failed', status: 'failed', text, error, level: ready.level, receiptIds, ...(unknown ? { acted: true } : {}) });
 }
 
 /** The card a customer is shown before a write: the pack's own for the action when it names one. Its two answers carry the id of the question, and a press without it answers nothing. */
 function cardOf(ctx: TurnContext, action: ActionDef, summary: UiPayload, question: OpenQuestion): UiPayload {
   const own = ctx.view.tools.get(action.id)?.ui;
-  return { ...summary, ...(own ? { component: own.component, version: own.version } : {}), actions: answerActions(question) };
+  return { ...summary, ...(own ? { component: own.component, version: own.version } : {}), actions: answerActions(question, ctx.locale) };
 }
 
 /** The runtime's own card for a write it shows. */
@@ -153,8 +155,9 @@ function meaningOf(ctx: TurnContext, ready: Ready, answer: Answered, key?: strin
     case 'escalated': return part({ outcome: 'answered', status: 'handed_off', text: say('handedOff', ctx.locale, { title }), acted: true });
     case 'declined': return part({ outcome: 'answered', status: 'answered', text: say('declined', ctx.locale) });
     case 'denied': {
-      ctx.fixed.add(answer.error.message);
-      return part({ outcome: 'refused', status: 'refused', text: `${say('notAllowed', ctx.locale, { title })} ${answer.error.message}`, error: answer.error });
+      const reason = reasonOf(answer.error, ctx.locale);
+      ctx.fixed.add(reason);
+      return part({ outcome: 'refused', status: 'refused', text: `${say('notAllowed', ctx.locale, { title })} ${reason}`, error: answer.error });
     }
     case 'held': return refusal(ctx, intent, action, answer.reason, answer.reason === 'mode' ? ErrorCodes.UNAVAILABLE : ErrorCodes.FORBIDDEN, level);
     case 'interrupted': return part({ outcome: 'failed', status: 'failed', text: say('interrupted', ctx.locale), error: publicError(ErrorCodes.UNAVAILABLE) });

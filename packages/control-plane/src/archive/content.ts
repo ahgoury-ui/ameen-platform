@@ -74,7 +74,7 @@ async function* dataOf(deps: ControlPlaneDeps, scope: TenantScope, tally: Tally)
       const fate = fateOf(name);
       if (fate.to === 'left') tally.leftOut.set(name.startsWith('knowledge.vectors.') ? 'knowledge.vectors' : name, fate.why);
       else if (fate.to === 'unknown') tally.notKnown.add(name);
-      else if (fate.to === 'data' && kind !== 'jobs' && kind !== 'vectors') yield* jsonLines(`data/${name}`, linesOf(deps, scope, kind, name), { line });
+      else if (fate.to === 'data' && kind !== 'jobs' && kind !== 'vectors') yield* jsonLines(`data/${kind}/${name}`, linesOf(deps, scope, kind, name), { line });
     }
   }
   yield* jsonLines('data/turns', turnsOf(deps, scope, tally), { line });
@@ -140,7 +140,8 @@ const READ_ME = `Everything the platform keeps of this tenant.
 
 tenant.json         the tenant itself: languages, packs, where its data may be
 configuration.json  its configuration as a signed bundle, which this platform can put in force again
-data/               the records of the platform, group by group, a line of JSON for each
+data/               the records of the platform by the way they are stored and group by group, a line
+                    of JSON for each. The conversations are under data/turns
 texts/              the text of its documents, as answers quote it
 originals/          the files of those documents of which the platform kept the file. index.json says
                     which is which. Of a document that was read as text, only the text is kept

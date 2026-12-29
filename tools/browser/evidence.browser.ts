@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { verifyParcel } from '@ameen/trust';
 import type { Page } from './page.mjs';
-import { LANGUAGES, TEXTS, assertSound, browserWorld, goTo, send, settled } from './world.js';
+import { LANGUAGES, TEXTS, agreeAndApply, assertSound, browserWorld, goTo, send, settled } from './world.js';
 
 const TENANT = { en: 'demo-bank', ar: 'demo-hotel' } as const;
 const world = browserWorld();
@@ -16,6 +16,11 @@ const keepFiles = (page: Page): Promise<unknown> => page.evaluate(() => {
     return make(content);
   };
 });
+
+async function saved(page: Page): Promise<Awaited<ReturnType<typeof verifyParcel>>> {
+  await page.until('the file was handed over', () => page.evaluate(() => typeof (window as unknown as { kept?: string }).kept === 'string'));
+  return verifyParcel(once(new Uint8Array(Buffer.from(await page.evaluate(() => (window as unknown as { kept: string }).kept), 'base64'))), { trustEmbeddedKeys: true });
+}
 
 async function* once(bytes: Uint8Array): AsyncGenerator<Uint8Array> {
   yield bytes;
@@ -52,14 +57,31 @@ for (const language of LANGUAGES) {
     await page.fill({ role: 'textbox', name: texts['l.lastDay'], exact: false, within: 'dialog[open]' }, today);
     await assertSound(page, language, `evidence-make-${language}`);
     await send(page, language, 'u.fileSaved');
-    await page.until('the file was handed over', () => page.evaluate(() => typeof (window as unknown as { kept?: string }).kept === 'string'));
-    const kept = Buffer.from(await page.evaluate(() => (window as unknown as { kept: string }).kept), 'base64');
-    const result = await verifyParcel(once(new Uint8Array(kept)), { trustEmbeddedKeys: true });
+    const result = await saved(page);
     assert.deepEqual([result.ok, result.kind, result.tenantId, result.about['framework']], [true, 'evidence', where, 'gdpr'], JSON.stringify(result.findings));
     // It is on the list and on record.
     await settled(page, language);
     await page.sees('demo-auditor', 'main');
     await goTo(page, language, 's.audit');
     await page.sees('evidence.pack.created', 'main');
+  });
+  test(`${language}: an administrator asks for everything of the tenant, a second person agrees, and the file is fetched`, { timeout: 240_000 }, async () => {
+    const texts = TEXTS[language];
+    const where = TENANT[language];
+    const page = await world().staff(where, 'demo-admin', language);
+    await goTo(page, language, 's.configuration');
+    await page.click({ role: 'button', name: texts['a.askArchive'], within: 'main' });
+    await page.fill({ role: 'textbox', name: texts['l.reason'], exact: false, within: 'dialog[open]' }, 'the contract ends');
+    await assertSound(page, language, `archive-ask-${language}`);
+    await send(page, language, 'u.waits');
+    await agreeAndApply(world(), language, { maker: page, where, checker: 'demo-privacy' });
+    await settled(page, language);
+    await keepFiles(page);
+    await page.click({ role: 'button', name: `${texts['a.fetchArchive']}:`, exact: false, within: 'main' });
+    await assertSound(page, language, `archive-fetch-${language}`);
+    await page.click({ role: 'button', name: texts['a.fetchArchive'], within: 'dialog[open]' });
+    await page.sees(texts['u.fileSaved'], 'dialog[open]');
+    const result = await saved(page);
+    assert.deepEqual([result.ok, result.kind, result.tenantId], [true, 'tenant-archive', where], JSON.stringify(result.findings));
   });
 }

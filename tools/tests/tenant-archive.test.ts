@@ -62,6 +62,9 @@ async function lived(world: Leaver): Promise<{ readonly key: string; readonly se
   }
   const session = await talk(world, SHOP, 'cust-1', 'track my order DS-90001, I live at 5 Palmstreet');
   await talk(world, HOTEL, 'guest-7', 'I live at 9 Hotelstreet');
+  // The figures are folded in the background, and are kept under one name in two ways.
+  await world.raw.kv.set(scope, 'control.figures', 'a', { until: 1 });
+  await world.raw.documents.put(scope, 'control.figures', 'a', { turns: 1 });
   await world.ok(SHOP, 'demo-privacy', '/data-requests', { body: { subjectId: 'cust-1', type: 'access', channel: 'web' } });
   const { key } = await world.ok(SHOP, 'demo-security', '/keys', { body: { name: 'website', roles: ['service'] } });
   return { key, session };
@@ -76,9 +79,9 @@ async function stored({ raw }: Leaver): Promise<Map<string, unknown[]>> {
   for (const kind of ['kv', 'documents'] as const) for (const name of (await raw.holdings.list(scope, kind, { limit: 1000 })).items) {
     const items = kind === 'kv' ? await raw.kv.list(scope, name, { limit: 1000 }) : await raw.documents.query(scope, name, { limit: 1000 });
     assert.equal(items.cursor, undefined, name);
-    found.set(name, [...items.items]);
+    found.set(`${kind}/${name}`, [...items.items]);
   }
-  for (const name of (await raw.holdings.list(scope, 'events', { limit: 1000 })).items) found.set(name, [...await raw.events.read(scope, name, { afterSequence: 0, limit: 1000 })]);
+  for (const name of (await raw.holdings.list(scope, 'events', { limit: 1000 })).items) found.set(`events/${name}`, [...await raw.events.read(scope, name, { afterSequence: 0, limit: 1000 })]);
   return found;
 }
 
@@ -97,20 +100,24 @@ test('the archive of a tenant holds all the platform keeps of it, says what it l
   await t.test('whatever the store has of the tenant is in it, or named among what is left out with a reason', () => {
     const left = new Map<string, string>(about.leftOut.map(({ name, why }: { name: string; why: string }) => [name, why]));
     let taken = 0;
-    for (const [name, items] of there) {
+    for (const [place, items] of there) {
+      const name = place.slice(place.indexOf('/') + 1);
       const fate = fateOf(name);
       assert.notEqual(fate.to, 'unknown', name);
       if (fate.to === 'left') assert.ok((left.get(name) ?? '').length > 20, `${name} is left out and not named`);
       if (fate.to !== 'data') continue;
       taken += items.length;
-      assert.equal(linesOf(files, `data/${name}`).length, items.length, name);
+      assert.equal(linesOf(files, `data/${place}`).length, items.length, place);
     }
     assert.ok(taken > 50, String(taken));
-    for (const name of ['identity.assignments', 'policy.changes', 'trust.requests', 'trust.consent.versions', 'actions.connectors', 'knowledge.answers']) assert.ok(linesOf(files, `data/${name}`).length > 0, name);
+    for (const name of ['identity.assignments', 'policy.changes', 'trust.requests', 'trust.consent.versions', 'actions.connectors', 'knowledge.answers']) assert.ok(files.some(({ path }) => path.split('/')[2] === name), name);
+    for (const kind of ['kv', 'documents']) assert.ok(linesOf(files, `data/${kind}/control.figures`).length > 0, 'one name for two things, each with a place of its own');
     const turns = linesOf(files, 'data/turns');
     assert.ok(turns.length > 0 && JSON.stringify(turns).includes(session), 'the conversations');
     assert.deepEqual(jsonOf(files, 'tenant.json').id, SHOP);
     assert.equal(jsonOf(files, 'configuration.json').manifest.tenantId, SHOP, 'the bundle that can be put in force again');
+    const ledger = (there.get('events/trust.ledger') as unknown[]).length;
+    assert.ok(ledger > 20 && linesOf(files, 'ledger').length >= ledger, 'the whole ledger');
     assert.match(whole(files), /taken back within 21 days/, 'the text of its documents');
   });
 
@@ -126,7 +133,7 @@ test('the archive of a tenant holds all the platform keeps of it, says what it l
     for (const foreign of [HOTEL, 'guest-7', 'Hotelstreet']) assert.equal(text.includes(foreign), false, foreign);
     assert.equal(text.includes(SECRET) || text.includes(key), false, 'the value of a secret, or a key');
     assert.ok(text.includes('env:demo-shop_KEY'), 'the name of the place where it is kept is not a secret');
-    const digests = JSON.stringify(there.get('identity.api-keys')).match(/"value":"[^"]{40,}"/g) ?? [];
+    const digests = JSON.stringify(there.get('kv/identity.api-keys')).match(/"value":"[^"]{40,}"/g) ?? [];
     assert.ok(digests.length > 0);
     for (const digest of digests) assert.equal(text.includes(digest.slice(9, -1)), false, 'the digest of a key');
     assert.equal(/"(?:token|secret|password)":"(?!\[left out\])/.test(text), false);
@@ -141,7 +148,7 @@ test('the archive of a tenant holds all the platform keeps of it, says what it l
     assert.match(good.output, /VERIFIED tenant-archive of demo-shop/);
     const changed = (path: string, change: (text: string) => string) => packed(files.map((file) => (file.path === path ? { path, bytes: new TextEncoder().encode(change(textOf(files, path))) } : file)));
     const cases: Readonly<Record<string, readonly [Buffer, RegExp]>> = {
-      'a changed record': [changed('data/trust.requests/000001.jsonl', (text) => text.replace('cust-1', 'cust-2')), /file_changed: data\/trust\.requests/],
+      'a changed record': [changed('data/documents/trust.requests/000001.jsonl', (text) => text.replace('cust-1', 'cust-2')), /file_changed: data\/documents\/trust\.requests/],
       'a missing original': [packed(files.filter(({ path }) => path !== 'originals/000001')), /file_missing: originals\/000001/],
       'a paper added': [packed([{ path: 'note.txt', bytes: new TextEncoder().encode('All is well.') }, ...files]), /file_added: note\.txt/],
     };
@@ -199,7 +206,7 @@ test('a turn that still runs is not in the archive, and the archive says so', LO
   const files = await opened((await world.fetch('demo-admin', await world.agreed())).bytes);
   const { about } = jsonOf(files, 'manifest.json');
   assert.deepEqual([about.runningTurnsLeftOut, about.notKnown, whole(files).includes('Halfwaystreet')], [1, ['something.new'], false]);
-  assert.deepEqual(linesOf(files, 'data/model.usage').find(({ key }) => key === 'odd').value, { deeper: [{ token: '[left out]' }] }, 'whatever is called a secret stays behind');
+  assert.deepEqual(linesOf(files, 'data/kv/model.usage').find(({ key }) => key === 'odd').value, { deeper: [{ token: '[left out]' }] }, 'whatever is called a secret stays behind');
 });
 
 test('a large tenant is read a page at a time, and its archive leaves in pieces', LONG, async (t) => {
@@ -213,8 +220,8 @@ test('a large tenant is read a page at a time, and its archive leaves in pieces'
   });
   const files = await opened((await world.fetch('demo-admin', change)).bytes);
   assert.ok(most > 0 && most <= 50, String(most));
-  const usage = files.filter(({ path }) => path.startsWith('data/model.usage/'));
+  const usage = files.filter(({ path }) => path.startsWith('data/kv/model.usage/'));
   assert.ok(usage.length >= 7, String(usage.length));
   assert.ok(files.every(({ bytes }) => bytes.byteLength <= 4 * 1024 * 1024 + 30_000));
-  assert.equal(linesOf(files, 'data/model.usage').length, 1500);
+  assert.equal(linesOf(files, 'data/kv/model.usage').length, 1500);
 });

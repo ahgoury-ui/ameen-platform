@@ -28,6 +28,32 @@ You need the permission `evidence.create`: the roles `auditor`, `risk` and `tena
 
 `read-me.txt` in the file explains the others. The people you serve are masked in it. Names of staff are not.
 
+## Everything of a tenant
+
+For a customer who leaves, or for one who wants to keep what is theirs: one signed file with all the platform keeps of the tenant.
+
+1. Stop the assistant with its switch (**Switches**), so that nothing changes while the file is made.
+2. An administrator (`tenant.manage`) asks for it under **Configuration as a file**. A second person decides, who has `privacy.manage`: the personal data of all customers are in it.
+3. The administrator carries it out, and finds **Fetch the archive** beside the change for 24 hours, as often as it takes. Over the API:
+
+   ```
+   POST /admin/api/archive/changes   { "reason": "the contract ends" }
+   POST /admin/api/archive           { "change": "<id of the change>" }
+   ```
+4. Check it as below, before you erase the tenant.
+
+| In the file | What it is |
+| --- | --- |
+| `tenant.json`, `configuration.json` | The tenant, and its configuration as a bundle that this platform can put in force again |
+| `data/` | The records, by how they are stored and then a directory for each group, with a line of JSON for each record. The conversations are in `data/turns/` |
+| `texts/`, `originals/` | The text of each document, and the files themselves with `index.json`, which names them |
+| `ledger/` | The whole ledger, which the tool checks as well |
+| `manifest.json` | The digests, and in `leftOut` what is not in the file and why |
+
+**What is not in it**: values of secrets, keys and their digests, sessions, what waits for a customer's yes, turns that still run (`runningTurnsLeftOut` counts them), indexes and caches. The platform keeps the original only of pictures and scanned files. Of a document that it read as text it keeps the text.
+
+It is no backup: the platform cannot read it back in. Only `configuration.json` can be.
+
 ## Checking it offline
 
 ```

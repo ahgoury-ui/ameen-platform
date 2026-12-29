@@ -17,4 +17,7 @@ export const enEvidence = {
   'l.clause': 'Clause', 'l.about': 'About', 'l.whose': 'Whose it is', 'l.byWhat': 'What contributes', 'l.confirmed': 'The clause itself',
   'v.fit_platform': 'the platform contributes', 'v.fit_not_met': 'a gap', 'v.fit_customer': 'for you', 'v.fit_not_applicable': 'does not apply',
   'v.mark_confirmed': 'read in the text', 'v.mark_secondary': 'known from others', 'v.mark_not_confirmed': 'not confirmed',
+  's.archive': 'Everything of this tenant', 'h.archive': 'One signed file for leaving the platform, or to keep: all records, the configuration, the documents with their originals and the whole ledger. No secret and no key is in it. The personal data of your customers are.',
+  'a.askArchive': 'Ask for the archive', 'h.askArchive': 'A second person decides, who answers for privacy. When you have carried it out, you find the file for a day among the changes.',
+  'a.fetchArchive': 'Fetch the archive', 'h.fetchArchive': 'It is made while it is sent, so it may take long. Whoever has the file has your customers\' personal data: keep it accordingly. That you fetched it is on record.',
 } as const;

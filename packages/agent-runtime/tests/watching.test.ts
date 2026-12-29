@@ -1,7 +1,7 @@
 /** What the engine tells telemetry: each turn once, wherever it ran and however often it was asked for, and what its checks said. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { tenantScope } from '@ameen/kernel';
+import { cryptoRegistry, sessionName, tenantScope } from '@ameen/kernel';
 import { harness, type Harness, type HarnessOptions } from './harness.js';
 import { listener, type ToldAll } from './told.js';
 import { watchTurn } from '../src/watching.js';
@@ -141,5 +141,5 @@ test('a call to a model carries the turn, the session and the kind of channel, f
   const h = harness({ model: () => ({ content: 'no' }), runtime: { wording: 'model' } });
   const told = await h.tell('where is order ab-1001', { channel: { kind: 'voice', address: '+971501234567' } });
   assert.ok(h.modelCalls.length > 0);
-  for (const { trace } of h.modelCalls) assert.deepEqual(trace, { turnId: told.response.turnId, sessionId: 's-1', channel: 'voice' });
+  for (const { trace } of h.modelCalls) assert.deepEqual(trace, { turnId: told.response.turnId, sessionId: sessionName(cryptoRegistry, 'demo-shop', 's-1'), channel: 'voice' });
 });

@@ -93,7 +93,7 @@ async function chosen(ctx: TurnContext, intent: Intent, offer: Offer, left: numb
 }
 
 /** On record that a model was not let near changes: it was not asked to propose any, or what it proposed was dropped but for its name. The customer gets the answer of L2, which is no refusal. */
-const withhold = (ctx: TurnContext): Promise<unknown> => ctx.audit('runtime.changes.withheld', `turn:${ctx.turnId}`, { requestId: ctx.turnId, reason: 'model', sessionId: ctx.request.sessionId });
+const withhold = (ctx: TurnContext): Promise<unknown> => ctx.audit('runtime.changes.withheld', `turn:${ctx.turnId}`, { requestId: ctx.turnId, reason: 'model', sessionId: ctx.sessionName });
 
 /** What a model chose for one request: the reads, carried out together, and then a change, if it proposed one. A call the gateway found not valid may be chosen once more; no result is shown for that. */
 async function plannedFor(ctx: TurnContext, intent: Intent): Promise<(Intent | Part)[]> {

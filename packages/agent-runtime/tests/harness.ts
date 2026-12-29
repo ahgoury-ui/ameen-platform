@@ -251,7 +251,7 @@ export function harness(options: HarnessOptions = {}): Harness {
     },
   };
   const node = (changes: Partial<RuntimeOptions> = {}): AgentRuntime => createAgentRuntime({
-    storage, packs, actions, clock, ledger: { append: async (_scope, entry) => (ledger.push(entry), { sequence: ledger.length, hash: { alg: 'sha-256', value: new Uint8Array(32) } as never }) },
+    storage, packs, actions, clock, ledger: { append: async (_scope, entry) => (nameless(entry), ledger.push(entry), { sequence: ledger.length, hash: { alg: 'sha-256', value: new Uint8Array(32) } as never }) },
     wait: async (ms) => clock.advance(ms), tenant: async () => tenant, platformMode: () => 'normal', timeZone: () => 'Asia/Dubai', ...(model ? { model } : {}), ...options.runtime, ...changes,
   });
   const runtime = node();
@@ -273,5 +273,10 @@ export function pressOn(response: TurnResponse, kind: 'confirm' | 'cancel'): Tur
   return { kind: 'ui_action', actionId: button?.id ?? kind, ...(button?.value === undefined ? {} : { value: button.value }) };
 }
 export const press = (slotName: string, value: JsonValue): TurnInput => ({ kind: 'ui_action', actionId: 'fill', value: { slot: slotName, value } });
+/** The id of a session is a secret: a record names it by a digest. Asked of every record of every test here, so that no path is forgotten. */
+const nameless = (entry: AuditEntry): void => {
+  if (/"(session:)?s-1"/.test(JSON.stringify([entry.subject, entry.data]))) throw new Error(`${entry.type} has the id of a session in it`);
+};
+
 /** What the ledger holds of one kind. */
 export const audits = (h: Harness, type: string): AuditEntry[] => h.ledger.filter((entry) => entry.type === type);

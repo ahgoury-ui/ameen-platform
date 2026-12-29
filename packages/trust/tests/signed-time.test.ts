@@ -154,6 +154,15 @@ function turn(change: number): { first: SigningKey[]; second: SigningKey[]; held
   return { first, second, held, published: [...timed(second, { notBefore: iso(change) }), ...timed(first, { notAfter: iso(change + HOUR) })] };
 }
 
+test('a signature with a part this version does not know is not judged as forged: it says that a newer version may have made it', async () => {
+  const keys = signingKeys('ledger-a');
+  const signer = createLocalSigner(keys, { clock: createManualClock(START) });
+  const signature = await signer.sign('a statement');
+  const check = (given: LedgerSignature): readonly string[] => checkSignature(given, 'a statement', importVerifyKeys(cryptoRegistry, publicOf(keys)), { require: ['ed25519'], crypto: cryptoRegistry });
+  assert.deepEqual(check(signature), []);
+  assert.throws(() => check({ ...signature, signedFor: 'something a later version adds' } as LedgerSignature), (error: unknown) => isPlatformError(error) && error.code === ErrorCodes.SIGNATURE_INVALID && /has a part this version does not know \(signedFor\): it may have been made by a newer version/.test(error.message));
+});
+
 test('a receipt completed days after what it records, across a change of keys: it is signed with the key of the day it is written, and the ledger verifies, purges and exports', async () => {
   const change = START + DAY;
   for (const where of ['still among the keys that sign', 'among the earlier keys'] as const) {

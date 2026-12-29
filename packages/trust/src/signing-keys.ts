@@ -37,8 +37,10 @@ export interface ServiceSettings {
   readonly keepMs: number;
 }
 
-/** The most key ids that are not on the list for which the service is asked again within the time a list is kept. */
-const MAX_MISSED = 8;
+/** How often the service is asked again for key ids that are not on the list, within the time a list is kept: one question in each such part of it. */
+const QUESTIONS = 8;
+/** The most such ids that are remembered as asked for; beyond them an id is asked for again, at the same pace. */
+const MAX_MISSED = 64;
 /** The longest time a service that did not answer is left alone. */
 const MAX_PAUSE_MS = 60_000;
 
@@ -69,7 +71,7 @@ export class SigningKeysOfService {
   #loaded: Loaded | undefined;
   #loading: Promise<Loaded> | undefined;
   /** Key ids that were not on the list, since when, and the one reading they share. */
-  #missed: { readonly since: number; readonly ids: Set<string>; again?: Promise<Loaded> } | undefined;
+  #missed: { readonly since: number; readonly ids: Set<string>; asked?: number; again?: Promise<Loaded> } | undefined;
   /** Set while a service that did not answer is left alone. */
   #quiet: { readonly since: number; readonly until: number; readonly ms: number } | undefined;
 
@@ -105,11 +107,9 @@ export class SigningKeysOfService {
     });
   }
 
-  /** The list of keys. Everybody who waits for the same list is told the same; after a failure the next call asks again. */
-  load(): Promise<Loaded> {
-    const { clock, crypto, keepMs } = this.#settings;
-    const loaded = this.#loaded;
-    if (loaded && clock.now() - loaded.at < keepMs && clock.now() >= loaded.at) return Promise.resolve(loaded);
+  /** Asks the service for its list. Everybody who waits for the same answer is told the same; the list this node holds stays until a new one is there. */
+  #fetch(): Promise<Loaded> {
+    const { clock, crypto } = this.#settings;
     this.#loading ??= this.ask('for its keys', (service) => service.keys())
       .then((keys) => {
         try {
@@ -122,11 +122,20 @@ export class SigningKeysOfService {
     return this.#loading;
   }
 
+  /** The list of keys, asked for when the one this node holds is older than a list is kept. After a failure the next call asks again. */
+  load(): Promise<Loaded> {
+    const { clock, keepMs } = this.#settings;
+    const loaded = this.#loaded;
+    if (loaded && clock.now() - loaded.at < keepMs && clock.now() >= loaded.at) return Promise.resolve(loaded);
+    return this.#fetch();
+  }
+
   /**
    * The list for checking something that names these keys. Where one of them is not on the list
    * this node has, the service is asked again, since it may have begun to use a key: once for each
-   * such id, and for a few ids only within the time a list is kept, so that a made-up id costs one
-   * call and not one for each time it is read.
+   * such id, and at most once in an eighth of the time a list is kept, however many ids somebody
+   * makes up, so that a key that is new is known after that time at the latest. The list this node
+   * has stays in force while the service does not answer: a made-up id stops nothing.
    */
   async naming(named: readonly KeyName[]): Promise<Loaded> {
     const current = await this.load();
@@ -136,10 +145,11 @@ export class SigningKeysOfService {
     let missed = this.#missed;
     if (!missed || now - missed.since >= keepMs || now < missed.since) this.#missed = missed = { since: now, ids: new Set() };
     if (missed.again) return missed.again;
-    if (unknown.every((id) => missed.ids.has(id)) || missed.ids.size >= MAX_MISSED) return current;
-    for (const id of unknown) missed.ids.add(id);
-    this.#loaded = undefined;
-    const again = this.load();
+    if (unknown.every((id) => missed.ids.has(id))) return current;
+    if (missed.asked !== undefined && now >= missed.asked && now - missed.asked < keepMs / QUESTIONS) return current;
+    for (const id of unknown) if (missed.ids.size < MAX_MISSED) missed.ids.add(id);
+    missed.asked = now;
+    const again = this.#fetch().catch(() => current);
     missed.again = again;
     try {
       return await again;

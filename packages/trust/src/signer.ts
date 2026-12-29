@@ -70,6 +70,9 @@ export function availableSigningAlgorithms(crypto: CryptoRegistry = cryptoRegist
   return SIGNATURE_ALGORITHMS.filter((alg) => crypto.isAvailable(alg));
 }
 
+/** Everything a signature of this version consists of. */
+const SIGNATURE_PARTS: readonly string[] = ['alg', 'kid', 'value', 'signatures', 'signedAt'];
+
 export interface SignatureCheck {
   /** Algorithms that are required and must each be present and valid. */
   readonly require: readonly SignatureAlgorithm[];
@@ -114,6 +117,9 @@ export function signedUntil(signature: LedgerSignature, keys: readonly VerifyKey
 export function checkSignature(signature: LedgerSignature, stated: string, keys: readonly VerifyKey[], check: SignatureCheck): readonly string[] {
   const allow = SIGNATURE_ALGORITHMS;
   const signedAt = (signature as { signedAt?: unknown } | null)?.signedAt;
+  // A part this version does not know may change what was signed, as the time of signing did: such a signature is not for this version to judge.
+  const strange = signature && typeof signature === 'object' ? Object.keys(signature).find((part) => !SIGNATURE_PARTS.includes(part)) : undefined;
+  if (strange !== undefined) throw new PlatformError(ErrorCodes.SIGNATURE_INVALID, `the signature has a part this version does not know (${strange.slice(0, 40)}): it may have been made by a newer version, and is to be checked with that one`);
   // A time that cannot be read is no time: it is not passed over in favour of the statement's.
   if (signedAt !== undefined && momentOf(signedAt) === undefined) throw new PlatformError(ErrorCodes.SIGNATURE_INVALID, 'the signature names a time of signing that cannot be read');
   const message = signedAt === undefined ? stated : timedMessage(signedAt as string, stated);

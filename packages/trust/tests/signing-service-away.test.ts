@@ -144,15 +144,16 @@ test('a key the service begins to use at once is no damage on a node that has th
   assert.deepEqual(reported, []);
   // Two who meet a new key at the same moment share the one question, and both are given the new list.
   await renew('svc-4');
-  clock.advance(1_000);
+  // More than an eighth of the time a list is kept after the last such question: see the test of made-up ids.
+  clock.advance(4_000);
   const [named, before] = [[{ alg: 'ed25519', kid: 'svc-4' }], state.asked];
   const lists = await Promise.all([old.signer.publicKeys(named), old.signer.publicKeys(named)]);
   assert.deepEqual(lists.map((list) => list.some(({ alg, kid }) => alg === 'ed25519' && kid === 'svc-4')), [true, true]);
   assert.equal(state.asked, before + 1);
 });
 
-test('a key id that nobody has costs one question, not one each time it is read, and a handful of them cost a handful', async () => {
-  const { service, state } = standIn();
+test('a key id that nobody has costs one question, not one each time it is read; many of them cost one question in each eighth of the time a list is kept, and a key that is new is known after that', async () => {
+  const { service, state, renew } = standIn();
   const clock = createManualClock(START);
   const signer = createServiceSigner(service, { clock });
   const f = await fixture({ signer, clock, checkpointEvery: 2 });
@@ -168,14 +169,49 @@ test('a key id that nobody has costs one question, not one each time it is read,
   const asked = state.asked;
   for (let n = 0; n < 5; n += 1) assert.equal((await f.ledger.verify(f.shop)).ok, false);
   assert.equal(state.asked, asked + 1);
-  // Many ids of that kind, each new: the service is asked for a few of them, and then no more until the list is old.
-  for (let n = 0; n < 40; n += 1) await signer.publicKeys([{ alg: 'ed25519', kid: `made-up-${n}` }]);
-  assert.ok(state.asked - asked <= 8, `${state.asked - asked} questions`);
-  const bounded = state.asked;
-  for (let n = 0; n < 40; n += 1) await signer.publicKeys([{ alg: 'ed25519', kid: `made-up-${n}` }]);
-  assert.equal(state.asked, bounded);
+  // One signature with many ids of that kind, and more of them at the same moment: no further question now.
+  await signer.publicKeys(Array.from({ length: 9 }, (_, n) => ({ alg: 'ed25519', kid: `made-up-${n}` })));
+  for (let n = 9; n < 40; n += 1) await signer.publicKeys([{ alg: 'ed25519', kid: `made-up-${n}` }]);
+  assert.equal(state.asked, asked + 1);
+  // The service begins to use a key while they come. Within an eighth of the 30 seconds it is not asked for; after that it is, whatever came before.
+  await renew('svc-2');
+  clock.advance(3_000);
+  const named = [{ alg: 'ed25519', kid: 'svc-2' }];
+  assert.equal((await signer.publicKeys(named)).some(({ kid }) => kid === 'svc-2'), false);
+  clock.advance(750);
+  for (let n = 40; n < 50; n += 1) await signer.publicKeys([{ alg: 'ed25519', kid: `made-up-${n}` }]);
+  assert.equal(state.asked, asked + 2, 'one question for all of them');
+  assert.equal((await signer.publicKeys(named)).some(({ kid }) => kid === 'svc-2'), true, 'and its answer names the new key');
+  // Many ids over the whole time a list is kept: one question in each eighth of it, and no more.
+  const before = state.asked;
+  for (let second = 0; second < 30; second += 1) {
+    clock.advance(1_000);
+    for (let n = 0; n < 5; n += 1) await signer.publicKeys([{ alg: 'ed25519', kid: `other-${second}-${n}` }]);
+  }
+  assert.ok(state.asked - before <= 9, `${state.asked - before} questions in 30 seconds`);
   // A key that is on the list is never a reason to ask.
-  await signer.publicKeys([{ alg: 'ed25519', kid: 'svc-1' }]);
+  const bounded = state.asked;
+  await signer.publicKeys([{ alg: 'ed25519', kid: 'svc-2' }]);
   assert.equal(state.asked, bounded);
   assert.ok(await signer.sign('a statement'));
+});
+
+test('a made-up key id while the service is away stops nothing: the list this node has stays, it signs with it and checks with it', async () => {
+  const { service, state } = standIn();
+  const clock = createManualClock(START);
+  const signer = createServiceSigner(service, { clock });
+  const f = await fixture({ signer, clock, checkpointEvery: 2 });
+  await appendEntries(f, f.shop, 2);
+  const receipt = await f.ledger.writeReceipt(f.shop, executedReceipt('r-1'));
+  state.fault = 'away';
+  clock.advance(1_000);
+  const listed = await signer.publicKeys([{ alg: 'ed25519', kid: 'made-up' }]);
+  assert.ok(listed.some(({ kid }) => kid === 'svc-1'), 'the list of before is given');
+  assert.deepEqual(await f.ledger.getReceipt(f.shop, 'r-1'), receipt);
+  assert.equal((await f.ledger.verify(f.shop)).ok, true);
+  // Signing itself needs the service, which is away; what is asked here is that the keys were not lost.
+  state.fault = 'none';
+  await f.ledger.append(f.shop, entry(3));
+  await f.ledger.append(f.shop, entry(4));
+  assert.equal((await f.ledger.verify(f.shop)).ok, true);
 });

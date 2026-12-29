@@ -83,6 +83,17 @@ export interface AcceptedDamage {
   readonly found: Digest;
 }
 
+/** Findings of one kind and one cause on records that follow each other, accepted together where there are more than can be listed one by one. */
+export interface AcceptedRun {
+  readonly code: string;
+  /** The first and the last record of the run, and how many findings lie between them. */
+  readonly from: number;
+  readonly through: number;
+  readonly count: number;
+  /** A digest over every record of the run as it was found, in their order. One more, one less or one changed is new damage. */
+  readonly found: Digest;
+}
+
 /** What a recovery signs: the ledger was found damaged, two people decided, and it is continued from here. */
 export interface RecoveryStatement {
   readonly ledger: string;
@@ -90,6 +101,8 @@ export interface RecoveryStatement {
   readonly sequence: number;
   readonly hash: Digest;
   readonly accepted: readonly AcceptedDamage[];
+  /** Present where more was wrong than is listed one by one: the same damage as runs, and `accepted` holds what is in none of them. */
+  readonly runs?: readonly AcceptedRun[];
   /** What else was wrong and ends with the recovery: the codes of findings about the ledger's end or its remembered checkpoint. */
   readonly noted: readonly string[];
   /** The last record the ledger is known to have had, when it ended before it: what lay between is lost. */

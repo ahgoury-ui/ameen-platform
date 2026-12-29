@@ -1,4 +1,5 @@
 /** What a verification is asked and what it answers. */
+import type { FindingRun } from './finding-runs.js';
 import type { CryptoRegistry, Digest, HashAlgorithm, PublicKeyRecord, SignatureAlgorithm } from '@ameen/kernel';
 
 export type FindingCode =
@@ -43,6 +44,8 @@ export interface LedgerVerification {
   readonly findings: readonly Finding[];
   /** Damage that a signed recovery in the ledger accounts for. It is still there and still shown; `ok` does not count it. */
   readonly accepted: readonly Finding[];
+  /** Present where more was found than is listed one by one: the findings of one kind and one cause that follow each other, taken together. */
+  readonly runs?: readonly FindingRun[];
   /** Signed recoveries in the ledger. */
   readonly recoveries: number;
   /** Things a reader should know that are not defects, such as a signature component this runtime cannot check. */

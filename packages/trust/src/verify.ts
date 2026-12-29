@@ -26,11 +26,14 @@ import {
   recordDigest,
   sameDigest,
   type AcceptedDamage,
+  type AcceptedRun,
   type CheckpointStatement,
   type LedgerRecord,
   type LedgerSignature,
   type PurgeStatement,
 } from './format.js';
+import { FindingRuns } from './finding-runs.js';
+import { endFindings, signatureAlgorithms, startFindings } from './verify-ends.js';
 import { foundDigest, isAcceptable, statementOf } from './recovery-record.js';
 import { momentOf } from './key-validity.js';
 import { checkSignature, importVerifyKeys, namedIn, signedUntil } from './signer.js';
@@ -42,7 +45,7 @@ export type { ChainExpectation, Finding, FindingCode, LedgerVerification, SeenRe
 const MAX_FINDINGS = 200;
 /** The most records after the last checkpoint that any limit of a writer allows. */
 export const MAX_UNSIGNED = 1000;
-/** How far the clocks of two nodes may differ before a key that signs behind a record written after its end is a finding. */
+/** How far the clocks of two signers may differ before a key that signs behind a signature made after its end is a finding. */
 export const CLOCK_TOLERANCE_MS = 5 * 60_000;
 
 const keyOf = (code: string, sequence: number): string => `${code}@${sequence}`;
@@ -71,8 +74,12 @@ export class ChainVerifier {
   readonly #trustedAlgorithms: readonly string[];
   /** The sequence of the last valid checkpoint record. */
   #signedAt = 0;
-  /** The latest time at which a record before the present one says it was written, and that record. */
+  /** The latest time a valid signature before the present record was made at, since the last recovery, and its record. */
   #latest: { readonly moment: number; readonly sequence: number } | undefined;
+  /** The findings on the record that is being added: they are placed when all of it was looked at. */
+  #adding: Finding[] | undefined;
+  readonly #runs: FindingRuns;
+  readonly #runOf = new Map<Finding, number>();
   /** Keys that signatures name and that are not among the trusted ones: a few, for whoever can ask for a newer list. */
   readonly #unknown = new Map<string, KeyName>();
   #witnessSeen = false;
@@ -96,6 +103,7 @@ export class ChainVerifier {
   constructor(expect: ChainExpectation, options: VerifierOptions) {
     this.#expect = expect;
     this.#crypto = options.crypto ?? cryptoRegistry;
+    this.#runs = new FindingRuns(this.#crypto);
     this.#keys = importVerifyKeys(this.#crypto, options.trustedKeys);
     this.#require = options.requireAlgorithms ?? ['ed25519'];
     this.#hashes = options.allowHashes ?? HASH_ALGORITHMS;
@@ -108,8 +116,17 @@ export class ChainVerifier {
   }
 
   #find(code: FindingCode, sequence: number | undefined, detail: string): void {
-    if (this.#findings.length >= MAX_FINDINGS) this.#dropped += 1;
-    else this.#findings.push(sequence === undefined ? { code, detail } : { code, sequence, detail });
+    const finding: Finding = sequence === undefined ? { code, detail } : { code, sequence, detail };
+    if (this.#adding) this.#adding.push(finding);
+    else this.#place(finding, undefined);
+  }
+
+  /** Lists a finding while there is room. One that is not listed and is in no run is more than can be stated. */
+  #place(finding: Finding, run: number | undefined): void {
+    if (run !== undefined) this.#runOf.set(finding, run);
+    if (this.#findings.length < MAX_FINDINGS) this.#findings.push(finding);
+    else if (run === undefined) this.#dropped += 1;
+    else this.#runOf.delete(finding);
   }
 
   /** Runs a signature check and turns a failure into a finding. */
@@ -117,6 +134,9 @@ export class ChainVerifier {
     try {
       const unverified = checkSignature(signature as LedgerSignature, message(), this.#keys, { require: this.#require, crypto: this.#crypto, at });
       this.#inOrder(signature as LedgerSignature);
+      const made = momentOf((signature as LedgerSignature).signedAt ?? at);
+      // A recovery is where two people let the ledger go on: the order begins again with it.
+      if (made !== undefined && (what === 'recovery' || !this.#latest || made > this.#latest.moment)) this.#latest = { moment: made, sequence };
       for (const alg of unverified) this.#notices.add(`${alg} signatures are present but cannot be checked by this runtime`);
       // A signature that lacks an algorithm the verifier holds a key for is valid, and weaker than the keys promise.
       const carried = signatureAlgorithms(signature);
@@ -136,15 +156,16 @@ export class ChainVerifier {
   }
 
   /**
-   * A key signs nothing behind a record that was written after its validity ended: whoever holds a
-   * key that was retired, and gives what they sign an earlier time, is found by the order of the
-   * chain. The time of a record is the one its writer gave it when it was added, signed for or not.
+   * A key signs nothing behind a signature that was made after its validity ended: whoever holds a
+   * key that was retired, and gives what they sign an earlier time, is found where a valid signature
+   * of a later time stands before theirs. Only times that are signed for count, and only since the
+   * last recovery. See decision 0118 for what this stops and what it does not.
    */
   #inOrder(signature: LedgerSignature): void {
     const until = signedUntil(signature, this.#keys);
     const latest = this.#latest;
     if (latest && latest.moment - CLOCK_TOLERANCE_MS >= until) {
-      throw new PlatformError(ErrorCodes.SIGNATURE_INVALID, `it is signed with a key whose validity ended at ${new Date(until).toISOString()}, and stands behind record ${latest.sequence}, which was written at ${new Date(latest.moment).toISOString()}: a key signs nothing after its time`);
+      throw new PlatformError(ErrorCodes.SIGNATURE_INVALID, `it is signed with a key whose validity ended at ${new Date(until).toISOString()}, and stands behind record ${latest.sequence}, which was signed at ${new Date(latest.moment).toISOString()}: a key signs nothing after its time`);
     }
   }
 
@@ -164,7 +185,7 @@ export class ChainVerifier {
       this.#find('malformed', undefined, `after record ${this.#nextSequence - 1}: ${record}`);
       return;
     }
-    const before = this.#findings.length;
+    const found = (this.#adding = []);
     this.#counts.records += 1;
     this.#first ??= record;
     const { sequence } = record;
@@ -175,9 +196,8 @@ export class ChainVerifier {
     this.#checkWitness(record);
     this.#checkLink(record);
     if (hashed) this.#checkBody(record);
-    this.#keepFound(record, this.#findings.slice(before));
-    const written = momentOf(record.recordedAt);
-    if (written !== undefined && (!this.#latest || written > this.#latest.moment)) this.#latest = { moment: written, sequence };
+    this.#adding = undefined;
+    if (found.length > 0) this.#keepFound(record, found);
     this.#nextSequence = sequence + 1;
     this.#previous = record.hash;
     this.#last = record;
@@ -185,9 +205,16 @@ export class ChainVerifier {
 
   /** Two records in the same place cannot be told apart by their sequence: nothing found there is ever accepted. */
   #keepFound(record: LedgerRecord, findings: readonly Finding[]): void {
+    const digests = new Map<string, Digest | null>();
     for (const { code } of findings) {
       const key = keyOf(code, record.sequence);
-      this.#found.set(key, this.#found.has(key) ? null : digestOrNull(() => foundDigest(this.#crypto, code, record, this.#last)));
+      digests.set(key, this.#found.has(key) || digests.has(key) ? null : digestOrNull(() => foundDigest(this.#crypto, code, record, this.#last)));
+    }
+    for (const finding of findings) {
+      const digest = digests.get(keyOf(finding.code, record.sequence)) ?? null;
+      const listed = this.#findings.length < MAX_FINDINGS;
+      if (listed) this.#found.set(keyOf(finding.code, record.sequence), digest);
+      this.#place(finding, isAcceptable(finding.code) ? this.#runs.add(finding.code, record.sequence, finding.detail, digest, listed) : undefined);
     }
   }
 
@@ -267,10 +294,11 @@ export class ChainVerifier {
     if (!this.#signed('recovery_invalid', record.sequence, 'recovery', record.body['signature'], stated.recoveredAt, () => recoveryMessage(stated))) return;
     this.#counts.recoveries += 1;
     for (const { code, sequence, found } of stated.accepted) this.#recovered.set(keyOf(code, sequence), found);
+    this.#runs.recover(stated.runs ?? []);
     this.#recovery = { sequence: record.sequence, state: stated.state, checkpoint: undefined };
     if (stated.beganAgain === true) return void this.#notices.add(`the ledger begins again at record ${record.sequence}: the one before it was erased, by decision of ${stated.approvedBy.join(' and ')}`);
     const lost = stated.lostThrough === undefined ? '' : ` and the loss of records ${stated.sequence + 1} to ${stated.lostThrough}`;
-    this.#notices.add(`the ledger was damaged and continued: a signed recovery at record ${record.sequence} accepts ${stated.accepted.length} findings${lost}${stated.noted.length > 0 ? `; also found then: ${stated.noted.join(', ')}` : ''}`);
+    this.#notices.add(`the ledger was damaged and continued: a signed recovery at record ${record.sequence} accepts ${stated.accepted.length + (stated.runs ?? []).reduce((sum, run) => sum + run.count, 0)} findings${lost}${stated.noted.length > 0 ? `; also found then: ${stated.noted.join(', ')}` : ''}`);
   }
 
   #checkPurge(record: LedgerRecord): void {
@@ -286,40 +314,15 @@ export class ChainVerifier {
     }
   }
 
-  /** A ledger that does not start at record 1 must hold the signed purge that removed what came before. */
-  #checkStart(): void {
-    const { firstSequence, lastSequence } = this.#expect;
-    const first = this.#first;
-    if (!first) {
-      if (lastSequence >= firstSequence || lastSequence > 0) this.#find('truncated', undefined, `no record is present, but the ledger reaches record ${lastSequence}`);
-      return;
-    }
-    if (first.sequence < firstSequence) this.#find('out_of_order', first.sequence, `the ledger is stated to start at record ${firstSequence}`);
-    if (first.sequence === 1) return;
-    const anchor = this.#purged.get(first.sequence - 1);
-    this.#found.set(keyOf('unauthorised_gap', first.sequence), digestOrNull(() => foundDigest(this.#crypto, 'unauthorised_gap', first, undefined)));
-    if (!anchor) {
-      this.#find('unauthorised_gap', first.sequence, `records 1 to ${first.sequence - 1} are missing and no signed purge accounts for them`);
-    } else if (!sameDigest(anchor, first.previous)) {
-      this.#find('unauthorised_gap', first.sequence, 'the first record does not continue from the record the signed purge names');
-    }
-  }
-
-  #checkEnd(): void {
-    const { lastSequence, head } = this.#expect;
-    const last = this.#last;
+  /** What is wrong with where the ledger begins and ends, which shows only when all of it was read. */
+  #checkEnds(): void {
+    const [first, last] = [this.#first, this.#last];
+    if (first && first.sequence !== 1) this.#found.set(keyOf('unauthorised_gap', first.sequence), digestOrNull(() => foundDigest(this.#crypto, 'unauthorised_gap', first, undefined)));
+    for (const { code, sequence, detail } of startFindings(this.#expect, first, first && this.#purged.get(first.sequence - 1))) this.#find(code, sequence, detail);
     if (!last) return;
-    if (last.sequence < lastSequence) this.#find('truncated', last.sequence, `the ledger ends at record ${last.sequence}, but it reaches record ${lastSequence}`);
-    if (last.sequence > lastSequence) this.#find('out_of_order', last.sequence, `records beyond the stated end ${lastSequence} are present`);
-    if (head && !sameDigest(head, last.hash)) this.#find('head_mismatch', last.sequence, 'the last record is not the one the ledger is stated to end with');
-    if (this.#signedHead && (last.kind !== 'checkpoint' || this.#checkpointedThrough !== last.sequence - 1)) {
-      this.#find('head_unsigned', last.sequence, 'the ledger does not end with a valid checkpoint, so its end is not signed for');
-    }
-    const witness = this.#expect.witness;
-    if (witness && !this.#witnessSeen && this.#first && this.#first.sequence > witness.sequence) {
-      this.#find('witness_mismatch', this.#first.sequence, `the checkpoint the ledger is remembered to have had, record ${witness.sequence}, is gone from its front`);
-    }
-    const unsigned = last.sequence - Math.max(this.#signedAt, (this.#first?.sequence ?? 1) - 1);
+    const signedEnd = !this.#signedHead || (last.kind === 'checkpoint' && this.#checkpointedThrough === last.sequence - 1);
+    for (const { code, sequence, detail } of endFindings(this.#expect, first, last, { signedEnd, witnessSeen: this.#witnessSeen })) this.#find(code, sequence, detail);
+    const unsigned = last.sequence - Math.max(this.#signedAt, (first?.sequence ?? 1) - 1);
     if (this.#maxTail > 0 && unsigned > MAX_UNSIGNED) {
       this.#find('unsigned_tail', last.sequence, `${unsigned} records follow the last valid checkpoint; no limit of a writer allows more than ${MAX_UNSIGNED}, so checkpoints were removed, records were added by another hand, or the ledger was written with checkpoints switched off`);
     } else if (this.#maxTail > 0 && unsigned > this.#maxTail) {
@@ -337,33 +340,42 @@ export class ChainVerifier {
     return this.#recovery;
   }
 
-  /** Whether more was found than is listed. */
+  /** Whether more was found than can be stated: findings that are neither listed nor in a run. */
   get more(): boolean {
     return this.#dropped > 0;
   }
 
-  /** The findings a recovery could accept, each tied to what it was found on. Call after `finish`. */
-  acceptable(): readonly AcceptedDamage[] {
-    return this.#findings.flatMap(({ code, sequence }) => {
+  /**
+   * What a recovery could accept, each tied to what it was found on: the findings one by one, or,
+   * where not all of them are listed, the runs they are in and one by one what is in none. Call after `finish`.
+   */
+  acceptable(): { readonly accepted: readonly AcceptedDamage[]; readonly runs: readonly AcceptedRun[] } {
+    const runs = this.#runs.overflows ? this.#runs.acceptable() : [];
+    const accepted = this.#findings.flatMap((finding) => {
+      const { code, sequence } = finding;
       const found = sequence === undefined ? undefined : this.#found.get(keyOf(code, sequence));
-      return sequence === undefined || !found || !isAcceptable(code) ? [] : [{ code, sequence, found }];
+      const inRun = runs.length > 0 && this.#runs.statable(this.#runOf.get(finding));
+      return sequence === undefined || !found || !isAcceptable(code) || inRun ? [] : [{ code, sequence, found }];
     });
+    return { accepted, runs };
   }
 
-  #isAccepted({ code, sequence }: Finding): boolean {
+  #isAccepted(finding: Finding): boolean {
+    const { code, sequence } = finding;
     if (sequence === undefined) return false;
+    if (this.#runs.isAccepted(this.#runOf.get(finding))) return true;
     const [recovered, found] = [this.#recovered.get(keyOf(code, sequence)), this.#found.get(keyOf(code, sequence))];
     return recovered !== undefined && !!found && sameDigest(recovered, found);
   }
 
   finish(): LedgerVerification {
-    this.#checkStart();
-    this.#checkEnd();
+    this.#checkEnds();
     const accepted = this.#findings.filter((finding) => this.#isAccepted(finding));
     const findings = this.#findings.filter((finding) => !this.#isAccepted(finding));
-    if (this.#dropped > 0) this.#notices.add(`${this.#dropped} further findings are not listed`);
+    const unlisted = this.#dropped + this.#runs.unlisted;
+    if (unlisted > 0) this.#notices.add(`${unlisted} further findings are not listed${this.#runs.unlisted > 0 ? `; ${this.#runs.unlisted} of them are in the runs, which say on which records` : ''}`);
     return {
-      ok: findings.length === 0 && this.#dropped === 0,
+      ok: findings.length === 0 && unlisted === 0,
       ledger: this.#expect.ledger,
       firstSequence: this.#first?.sequence ?? this.#expect.firstSequence,
       lastSequence: this.#last?.sequence ?? this.#expect.lastSequence,
@@ -371,16 +383,10 @@ export class ChainVerifier {
       checkpointedThrough: this.#checkpointedThrough,
       findings,
       accepted,
+      ...(this.#runs.overflows ? { runs: this.#runs.shown() } : {}),
       notices: [...this.#notices],
     };
   }
-}
-
-/** The algorithms a signature carries. */
-function signatureAlgorithms(signature: unknown): readonly string[] {
-  if (!isPlainRecord(signature)) return [];
-  const parts = Array.isArray(signature['signatures']) ? (signature['signatures'] as unknown[]) : [signature];
-  return parts.map((part) => (isPlainRecord(part) ? String(part['alg']) : ''));
 }
 
 /** Checks records that are already in memory. */

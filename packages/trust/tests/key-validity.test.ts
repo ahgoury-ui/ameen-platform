@@ -106,7 +106,7 @@ test('a retired key whose holder gives what they sign an earlier time is found b
   const thief = await fixture({ signer: createLocalSigner(first, { clock: back }), storage: f.storage, clock: back, checkpointEvery: 2 });
   await appendEntries(thief, thief.shop, 2, 5);
   const stored = await f.ledger.verify(f.shop);
-  assert.match(messages(stored.findings), /checkpoint_invalid@\d+: checkpoint: signature_invalid: it is signed with a key whose validity ended at 2026-12-25T09:00:00.000Z, and stands behind record \d, which was written at 2026-12-25T11:00:00.000Z: a key signs nothing after its time/);
+  assert.match(messages(stored.findings), /checkpoint_invalid@\d+: checkpoint: signature_invalid: it is signed with a key whose validity ended at 2026-12-25T09:00:00.000Z, and stands behind record \d, which was signed at 2026-12-25T11:00:00.000Z: a key signs nothing after its time/);
   const offline = verifyLedgerExport(await exportText(await fixture({ signer: createLocalSigner(first, { clock: back }), storage: f.storage, clock: back }), f.shop), { trustedKeys: await signer.publicKeys() });
   assert.equal(offline.ok, false);
   assert.match(messages(offline.findings), /a key signs nothing after its time/);

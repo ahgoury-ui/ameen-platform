@@ -209,59 +209,71 @@ test('a signature that waited more than a minute for its turn at the ledger is m
   assert.equal(signed, 3);
 });
 
-/** A ledger whose last record is an entry written at `written` by a node that has the keys of today; then a node that is `behind` signs a checkpoint with the first key. */
-async function behindARecord(written: number, signedAt: number): Promise<{ f: Fixture; published: SigningKeyRecord[] }> {
+/** A node that has the keys of today signs a checkpoint at `signed`; then a node that is behind signs one with the first key at `signedAt`. */
+async function behindASignature(signed: number, signedAt: number): Promise<{ f: Fixture; published: SigningKeyRecord[] }> {
   const { first, held, published } = turn(START);
-  const ahead = createManualClock(written);
+  const ahead = createManualClock(signed);
   const f = await fixture({ signer: createServiceSigner(createLocalSigningService(held), { clock: ahead }), clock: ahead });
   await f.ledger.append(f.shop, entry(1));
+  await f.ledger.checkpoint(f.shop);
   // The other node still has the file of before, in which the first key has no end, and its clock says `signedAt`.
   const behind = createManualClock(signedAt);
   const other = await fixture({ signer: createLocalSigner(first, { clock: behind }), storage: f.storage, clock: behind });
+  await other.ledger.append(other.shop, entry(2));
   await other.ledger.checkpoint(other.shop);
   return { f, published };
 }
 
-test('the clocks of two nodes may differ by five minutes: a key that signs behind a record written less than that after its end is taken, and one behind a later record is refused', async () => {
+test('the clocks of two signers may differ by five minutes: a key that signs behind a signature made less than that after its end is taken, and one behind a later signature is refused', async () => {
   const end = START + HOUR;
-  const within = await behindARecord(end + 4 * MINUTE, end - MINUTE);
+  const within = await behindASignature(end + 5 * MINUTE - 1, end - MINUTE);
   const taken = await within.f.ledger.verify(within.f.shop, { trustedKeys: within.published });
   assert.deepEqual([taken.ok, told(taken.findings)], [true, '']);
-  const beyond = await behindARecord(end + 5 * MINUTE, end - MINUTE);
+  const beyond = await behindASignature(end + 5 * MINUTE, end - MINUTE);
   const refused = await beyond.f.ledger.verify(beyond.f.shop, { trustedKeys: beyond.published });
   assert.equal(refused.ok, false);
-  assert.match(told(refused.findings), /checkpoint_invalid@2: checkpoint: signature_invalid: it is signed with a key whose validity ended at 2026-12-24T09:00:00.000Z, and stands behind record 1, which was written at 2026-12-24T09:05:00.000Z: a key signs nothing after its time/);
+  assert.match(told(refused.findings), /checkpoint_invalid@4: checkpoint: signature_invalid: it is signed with a key whose validity ended at 2026-12-24T09:00:00.000Z, and stands behind record 2, which was signed at 2026-12-24T09:05:00.000Z: a key signs nothing after its time/);
 });
 
-test('a holder of a key that was retired adds to a ledger whose last records nobody signed for yet: the record and the checkpoint dated inside the time of the key are found, in the platform and offline', async () => {
-  const { first, held, published } = turn(START + DAY);
+test('the limit of the order, as decision 0118 states it: records nobody signed for yet are no witness of their time, so a holder of a retired key who adds behind them is not found by it; behind one signature of the key of today they are', async () => {
+  const { first, second, held, published } = turn(START + DAY);
   const end = START + DAY + HOUR;
-  const clock = createManualClock(START);
-  const f = await fixture({ signer: createServiceSigner(createLocalSigningService(held), { clock }), clock, checkpointEvery: 0 });
-  await appendEntries(f, f.shop, 2);
-  await f.ledger.checkpoint(f.shop);
-  // Two days after the end of the first key the platform records more, and no checkpoint is due yet.
-  clock.set(end + 2 * DAY);
-  await appendEntries(f, f.shop, 2, 3);
-  assert.deepEqual((await f.ledger.verify(f.shop)).findings, []);
-  // The holder of the first key dates what they add inside its time.
-  const back = createManualClock(end - HOUR);
-  const thief = await fixture({ signer: createLocalSigner(first, { clock: back }), storage: f.storage, clock: back, checkpointEvery: 0 });
-  await thief.ledger.append(thief.shop, entry(9));
-  await thief.ledger.checkpoint(thief.shop);
-  const stored = await f.ledger.verify(f.shop);
+  const begun = async (): Promise<{ f: Fixture; clock: ReturnType<typeof createManualClock> }> => {
+    const clock = createManualClock(START);
+    const f = await fixture({ signer: createServiceSigner(createLocalSigningService(held), { clock }), clock, checkpointEvery: 0 });
+    await appendEntries(f, f.shop, 2);
+    await f.ledger.checkpoint(f.shop);
+    // Two days after the end of the first key the platform records more, and no checkpoint is due yet.
+    clock.set(end + 2 * DAY);
+    await appendEntries(f, f.shop, 2, 3);
+    return { f, clock };
+  };
+  /** The holder of the first key dates what they add inside its time. */
+  const forge = async (f: Fixture): Promise<void> => {
+    const back = createManualClock(end - HOUR);
+    const thief = await fixture({ signer: createLocalSigner(first, { clock: back }), storage: f.storage, clock: back, checkpointEvery: 0 });
+    await thief.ledger.append(thief.shop, entry(9));
+    await thief.ledger.checkpoint(thief.shop);
+  };
+  // The limit. A time that no signature covers is one anybody who writes to the database can set, and a
+  // clock that was wrong once would stand in the ledger for good: the times of records are not held against keys.
+  const open = await begun();
+  await forge(open.f);
+  const limit = await open.f.ledger.verify(open.f.shop, { trustedKeys: published });
+  assert.deepEqual([limit.ok, told(limit.findings)], [true, '']);
+  // With one signature of the key of today before it, the same addition is found, in the platform and offline.
+  const closed = await begun();
+  await closed.f.ledger.checkpoint(closed.f.shop);
+  await forge(closed.f);
+  const stored = await closed.f.ledger.verify(closed.f.shop);
   assert.equal(stored.ok, false);
-  assert.match(told(stored.findings), /checkpoint_invalid@7: checkpoint: signature_invalid: it is signed with a key whose validity ended at 2026-12-25T09:00:00.000Z, and stands behind record 4, which was written at 2026-12-27T09:00:00.000Z: a key signs nothing after its time/);
-  assert.equal(stored.checkpointedThrough, 2, 'what the genuine signer signed for stays signed for, and nothing after it');
-  // Offline: the thief exports it, the header under the stolen key and dated inside its time.
-  const records = (await f.ledger.read(f.shop)).records;
-  const offline = verifyChain(records, { ledger: 'tenant/demo-shop', firstSequence: 1, lastSequence: 7 }, { trustedKeys: published });
+  assert.match(told(stored.findings), /checkpoint_invalid@8: checkpoint: signature_invalid: it is signed with a key whose validity ended at 2026-12-25T09:00:00.000Z, and stands behind record 6, which was signed at 2026-12-27T09:00:00.000Z: a key signs nothing after its time/);
+  assert.equal(stored.checkpointedThrough, 5, 'what the genuine signer signed for stays signed for, and nothing after it');
+  const records = (await closed.f.ledger.read(closed.f.shop)).records;
+  const offline = verifyChain(records, { ledger: 'tenant/demo-shop', firstSequence: 1, lastSequence: 8 }, { trustedKeys: published });
   assert.deepEqual([offline.ok, codes(offline.findings)], [false, ['checkpoint_invalid']]);
-  const exported = verifyLedgerExport(await exportText(thief, thief.shop), { trustedKeys: published });
-  assert.equal(exported.ok, false);
-  assert.match(told(exported.findings), /a key signs nothing after its time/);
   // The same keys without their times take it: this is what the time of a key adds.
-  assert.equal(verifyChain(records, { ledger: 'tenant/demo-shop', firstSequence: 1, lastSequence: 7 }, { trustedKeys: publicOf(first) }).ok, true);
+  assert.equal(verifyChain(records, { ledger: 'tenant/demo-shop', firstSequence: 1, lastSequence: 8 }, { trustedKeys: publicOf([...first, ...second]) }).ok, true);
 });
 
 test('the recovery a ledger remembers is looked up under the keys of its signer: one signed after the end of its key is not taken for one, and keys that cannot be had are not taken for no recovery', async () => {

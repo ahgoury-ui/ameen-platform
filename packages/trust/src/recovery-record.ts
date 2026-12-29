@@ -31,7 +31,10 @@ export function statementOf(record: LedgerRecord): RecoveryStatement | undefined
   if (ledger !== record.ledger || sequence !== record.sequence - 1 || !isDigest(hash) || !sameDigest(hash as unknown as Digest, record.previous) || !isDigest(state)) return undefined;
   if (!Array.isArray(approvedBy) || new Set(approvedBy).size < 2 || !Array.isArray(accepted) || !Array.isArray(statement['noted'])) return undefined;
   const sound = (accepted as unknown[]).every((item) => isPlainRecord(item) && isAcceptable(String(item['code'])) && typeof item['sequence'] === 'number' && item['sequence'] < record.sequence && isDigest(item['found']));
-  return sound ? (statement as unknown as RecoveryStatement) : undefined;
+  const whole = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 1;
+  const runs = statement['runs'] ?? [];
+  const inRuns = Array.isArray(runs) && (runs as unknown[]).every((run) => isPlainRecord(run) && isAcceptable(String(run['code'])) && whole(run['from']) && whole(run['through']) && whole(run['count']) && run['from'] <= run['through'] && run['through'] < record.sequence && run['count'] <= run['through'] - run['from'] + 1 && isDigest(run['found']));
+  return sound && inRuns ? (statement as unknown as RecoveryStatement) : undefined;
 }
 
 /** What the recovery at `sequence` was decided on, which no two recoveries share; undefined when none signed by this ledger's own signer stands there. */

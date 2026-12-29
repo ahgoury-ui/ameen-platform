@@ -5,7 +5,7 @@
  */
 import { ErrorCodes, PlatformError, isPlatformError, type CryptoRegistry, type Digest, type PublicKeyRecord, type SignatureAlgorithm } from '@ameen/kernel';
 import { snapshot, type Target, type Witness } from './chain.js';
-import type { AcceptedDamage } from './format.js';
+import type { AcceptedDamage, AcceptedRun } from './format.js';
 import type { LedgerSigner } from './signer.js';
 import { ChainVerifier, type SeenRecovery, type Finding, type LedgerVerification } from './verify.js';
 
@@ -45,6 +45,7 @@ export interface VerifiedLedger {
   readonly stored: { readonly last: number };
   /** The findings a recovery could accept, tied to the records as they were found. */
   readonly accepted: readonly AcceptedDamage[];
+  readonly runs: readonly AcceptedRun[];
   /** The last valid recovery in the ledger. */
   readonly recovery: SeenRecovery | undefined;
   /** An event does not hold the record of its own sequence, or holds no record. */
@@ -96,7 +97,7 @@ export async function verifyStored(target: Target, deps: StoredDeps, options: Le
       end: verifier.end,
       witness,
       stored: { last },
-      accepted: verifier.acceptable(),
+      ...verifier.acceptable(),
       recovery: verifier.recovery,
       unplaced,
       more: verifier.more,

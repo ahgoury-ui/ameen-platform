@@ -48,7 +48,7 @@ test('the cookies are bound to one host over https, except on this machine and n
 });
 
 test('settings given as a value are not for production, and the console\'s host and the secrets of keys are checked', async () => {
-  const production = { environment: 'production', trust: { signingKeyRef: 'env:SIGNING_KEY' }, store: { kind: 'postgres', urlRef: 'env:DATABASE_URL' }, model: { provider: 'main', routesPath: './routes.json' }, packs: { trustedKeysPath: './keys.json' }, server: { trustedProxies: ['none'], readerSocket: './reader.sock' } };
+  const production = { environment: 'production', trust: { signingKeyRef: 'env:SIGNING_KEY' }, store: { kind: 'postgres', urlRef: 'env:DATABASE_URL' }, keys: { directory: './keys', wrappingKeyRef: 'env:WRAPPING_KEY' }, model: { provider: 'main', routesPath: './routes.json' }, packs: { trustedKeysPath: './keys.json' }, server: { trustedProxies: ['none'], readerSocket: './reader.sock' } };
   for (const config of [production, { server: { settingsPath: './settings.json' } }]) await assert.rejects(startServer({ config, settings: { consoleHost: 'platform.example' } }), /the settings of the operator come from their file/);
   const read = (value: unknown) => parseOperatorSettings(JSON.stringify(value), ['env']);
   const sound = read({ consoleHost: 'platform.example', apiKeyPeppers: ['env:PEPPER'] });

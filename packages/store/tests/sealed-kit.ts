@@ -7,12 +7,13 @@ import {
   type KeyServicePort, type KeyVault, type Tenant, type TenantScope,
 } from '@ameen/kernel';
 import { refused } from '../src/conformance/harness.js';
+import { inStoreCases, rotationCases } from './sealed-kit-keys.js';
 import { openCopySource, type CopyPlace, type SealingOptions, type StoreAdapter, type StoreOptions } from '../src/index.js';
 
 export const root = platformScope();
 /** Text that must never be found in a row. */
 export const MARK = 'Zx9-readable-Qq7';
-const PLAN = { indexed: (collection: string): readonly string[] => (collection === 'people' ? ['status', 'order'] : []) };
+export const PLAN = { indexed: (collection: string): readonly string[] => (collection === 'people' ? ['status', 'order'] : []) };
 const at = new Date(0).toISOString();
 export const tenantOf = (id: string): Tenant => ({ id, displayName: 'A tenant', mode: 'live', status: 'active', residency: { restrict: false, home: 'local', allowed: [] }, autonomyCeiling: 'L3', defaultLocale: 'en', locales: ['en'], packIds: [], privacy: { anonymiseModelInput: true }, createdAt: at, updatedAt: at }) as unknown as Tenant;
 
@@ -54,7 +55,7 @@ export function testKeys(): Keys {
 export const sealingOf = (keys: Keys, more: Partial<SealingOptions> = {}): SealingOptions => ({ keys: keys.service, plan: PLAN, ...more });
 
 /** Something of every kind that is sealed, each with the mark in it. */
-async function fill({ storage }: StoreAdapter, scope: TenantScope): Promise<void> {
+export async function fill({ storage }: StoreAdapter, scope: TenantScope): Promise<void> {
   await storage.kv.set(scope, 'notes', 'n1', { text: MARK });
   await storage.kv.increment(scope, 'counts', 'c1', 41);
   await storage.documents.put(scope, 'people', 'p1', { name: MARK, status: 'open', order: 1 });
@@ -63,22 +64,22 @@ async function fill({ storage }: StoreAdapter, scope: TenantScope): Promise<void
   await storage.blobs.put(scope, 'scan', Buffer.from(`%PDF ${MARK}`), { contentType: 'application/pdf' });
 }
 
-async function readAll({ storage }: StoreAdapter, scope: TenantScope): Promise<unknown[]> {
+export async function readAll({ storage }: StoreAdapter, scope: TenantScope): Promise<unknown[]> {
   const blob = await storage.blobs.get(scope, 'scan');
   return [
     (await storage.kv.get(scope, 'notes', 'n1'))?.value, (await storage.kv.get(scope, 'counts', 'c1'))?.value, (await storage.documents.get(scope, 'people', 'p1'))?.value,
     (await storage.events.read(scope, 'talk', { limit: 10 })).map((event) => event.data), blob && Buffer.from(blob.bytes).toString(), blob?.info.size,
   ];
 }
-const FILLED = [{ text: MARK }, 41, { name: MARK, status: 'open', order: 1 }, [{ text: MARK }], `%PDF ${MARK}`, 5 + MARK.length];
+export const FILLED = [{ text: MARK }, 41, { name: MARK, status: 'open', order: 1 }, [{ text: MARK }], `%PDF ${MARK}`, 5 + MARK.length];
 
-async function begin(world: World, id: string, keys: Keys, more: Partial<SealingOptions> & Pick<StoreOptions, 'clock'> = {}): Promise<{ store: StoreAdapter; plain: StoreAdapter; scope: TenantScope }> {
+export async function begin(world: World, id: string, keys: Keys, more: Partial<SealingOptions> & Pick<StoreOptions, 'clock'> = {}): Promise<{ store: StoreAdapter; plain: StoreAdapter; scope: TenantScope }> {
   const { clock, ...sealing } = more;
   const [store, plain] = [await world.open({ sealing: sealingOf(keys, sealing), ...(clock ? { clock } : {}) }), await world.open()];
   await store.platform.tenants.put(root, tenantOf(id));
   return { store, plain, scope: tenantScope(id) };
 }
-const close = async (...stores: StoreAdapter[]): Promise<void> => void (await Promise.all(stores.map((store) => store.platform.close(root).catch(() => undefined))));
+export const close = async (...stores: StoreAdapter[]): Promise<void> => void (await Promise.all(stores.map((store) => store.platform.close(root).catch(() => undefined))));
 
 export function sealedCases(name: string, makeWorld: () => Promise<World>): void {
   const run = (title: string, body: (world: World) => Promise<void>): void => void test(`${name}, sealed: ${title}`, { timeout: 180_000 }, async () => {
@@ -250,99 +251,11 @@ export function sealedCases(name: string, makeWorld: () => Promise<World>): void
   });
 
   rotationCases(run);
+  inStoreCases(run);
 }
 
-type Run = (title: string, body: (world: World) => Promise<void>) => void;
+export type Run = (title: string, body: (world: World) => Promise<void>) => void;
 
-function rotationCases(run: Run): void {
-  const DAY = 86_400_000;
-  const keyOf = async (plain: StoreAdapter, scope: TenantScope, namespace: string, key: string): Promise<string> => ((await plain.storage.kv.get(scope, namespace, key))?.value as { $sealed: { kid: string } }).$sealed.kid;
-  const listOf = async (plain: StoreAdapter, scope: TenantScope): Promise<{ current: string; keys: Record<string, { wrapped: { by: string } }> }> => (await plain.storage.kv.get(scope, 'store.keys', 'data'))?.value as never;
-
-  run('a new data key by age and on request: what is there stays readable and moves when it is written', async (world) => {
-    const keys = testKeys();
-    const clock = createManualClock(Date.parse('2026-01-01T00:00:00Z'));
-    const { store, plain, scope } = await begin(world, 'seal-a', keys, { clock, rotateAfterMs: 90 * DAY });
-    await fill(store, scope);
-    clock.advance(89 * DAY);
-    await store.storage.kv.set(scope, 'notes', 'early', 'x');
-    assert.equal(await keyOf(plain, scope, 'notes', 'early'), 'data-1');
-    clock.advance(DAY);
-    await store.storage.kv.set(scope, 'notes', 'late', 'x');
-    assert.equal(await keyOf(plain, scope, 'notes', 'late'), 'data-2');
-    assert.equal(await keyOf(plain, scope, 'notes', 'n1'), 'data-1', 'everything was written again at once');
-    assert.deepEqual(await readAll(store, scope), FILLED);
-    await store.storage.kv.set(scope, 'notes', 'n1', { text: MARK });
-    assert.equal(await keyOf(plain, scope, 'notes', 'n1'), 'data-2');
-    await store.keys?.rotate(scope);
-    await store.storage.kv.set(scope, 'notes', 'asked', 'x');
-    assert.equal(await keyOf(plain, scope, 'notes', 'asked'), 'data-3');
-    assert.deepEqual(await readAll(store, scope), FILLED);
-    await close(store, plain);
-  });
-
-  run('a new wrapping key: each node wraps the data keys again when it next loads them, and reads all the while', async (world) => {
-    const keys = testKeys();
-    const clock = createManualClock(Date.parse('2026-01-01T00:00:00Z'));
-    const { store, plain, scope } = await begin(world, 'seal-a', keys, { clock });
-    const second = await world.open({ sealing: sealingOf(keys), clock });
-    await fill(store, scope);
-    assert.deepEqual(await readAll(second, scope), FILLED);
-    await keys.service.rotate(root, scope.tenantId);
-    // Before any node has noticed: the earlier version goes on opening.
-    assert.deepEqual(await readAll(second, scope), FILLED);
-    assert.equal((await listOf(plain, scope)).keys['data-1']?.wrapped.by, 'local:1');
-    clock.advance(31_000);
-    assert.deepEqual(await Promise.all([readAll(store, scope), readAll(second, scope)]), [FILLED, FILLED]);
-    assert.equal((await listOf(plain, scope)).keys['data-1']?.wrapped.by, 'local:2');
-    await store.storage.kv.set(scope, 'notes', 'after', 'x');
-    assert.equal((await second.storage.kv.get(scope, 'notes', 'after'))?.value, 'x');
-    await close(store, plain, second);
-  });
-
-  run('two nodes at once make one list of keys, and each reads what the other wrote', async (world) => {
-    const keys = testKeys();
-    const clock = createManualClock(Date.parse('2026-01-01T00:00:00Z'));
-    const { store, plain, scope } = await begin(world, 'seal-a', keys, { clock, rotateAfterMs: 90 * DAY });
-    const second = await world.open({ sealing: sealingOf(keys, { rotateAfterMs: 90 * DAY }), clock });
-    // The first key of all, from both at once.
-    await Promise.all([store.storage.kv.set(scope, 'notes', 'one', 1), second.storage.kv.set(scope, 'notes', 'two', 2)]);
-    assert.deepEqual([(await second.storage.kv.get(scope, 'notes', 'one'))?.value, (await store.storage.kv.get(scope, 'notes', 'two'))?.value], [1, 2]);
-    assert.deepEqual(Object.keys((await listOf(plain, scope)).keys), ['data-1']);
-    // And the next one, when both find the key too old at the same moment.
-    clock.advance(91 * DAY);
-    await Promise.all([store.storage.kv.set(scope, 'notes', 'three', 3), second.storage.kv.set(scope, 'notes', 'four', 4)]);
-    assert.deepEqual([(await second.storage.kv.get(scope, 'notes', 'three'))?.value, (await store.storage.kv.get(scope, 'notes', 'four'))?.value, (await store.storage.kv.get(scope, 'notes', 'one'))?.value], [3, 4, 1]);
-    assert.deepEqual(Object.keys((await listOf(plain, scope)).keys), ['data-1', 'data-2']);
-    await close(store, plain, second);
-  });
-
-  run('a stop half-way through a new key leaves the old list whole, and the next try makes the key', async (world) => {
-    const keys = testKeys();
-    const clock = createManualClock(Date.parse('2026-01-01T00:00:00Z'));
-    const failures: unknown[] = [];
-    const { store, plain, scope } = await begin(world, 'seal-a', keys, { clock, rotateAfterMs: 90 * DAY });
-    await fill(store, scope);
-    clock.advance(91 * DAY);
-    // The key service wraps the new key and then is away: the list in the store is never written.
-    const wrap = keys.service.wrap;
-    (keys.service as { wrap: KeyServicePort['wrap'] }).wrap = async (...args) => {
-      await wrap(...args);
-      throw new PlatformError(ErrorCodes.UNAVAILABLE, 'stopped');
-    };
-    const stopped = await world.open({ sealing: sealingOf(keys, { rotateAfterMs: 90 * DAY }), clock, onError: (error) => failures.push(error) });
-    await stopped.storage.kv.set(scope, 'notes', 'meanwhile', 'x');
-    assert.equal(await keyOf(plain, scope, 'notes', 'meanwhile'), 'data-1');
-    assert.deepEqual([failures.length, (await listOf(plain, scope)).current], [1, 'data-1']);
-    await refused(async () => (stopped.keys as NonNullable<StoreAdapter['keys']>).rotate(scope), ErrorCodes.UNAVAILABLE);
-    (keys.service as { wrap: KeyServicePort['wrap'] }).wrap = wrap;
-    clock.advance(31_000);
-    await stopped.storage.kv.set(scope, 'notes', 'then', 'x');
-    assert.equal(await keyOf(plain, scope, 'notes', 'then'), 'data-2');
-    assert.deepEqual(await readAll(stopped, scope), FILLED);
-    await close(store, plain, stopped);
-  });
-}
 
 /** Every row of a database as text: what a backup reads. */
 export async function dump(place: CopyPlace): Promise<string> {

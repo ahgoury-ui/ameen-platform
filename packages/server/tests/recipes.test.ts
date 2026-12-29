@@ -58,7 +58,7 @@ test('Compose: every service has the walls, a limit on its log, and no right tha
 test('backups: made with a role that writes nothing, encrypted with a key the server is not given, and started by nobody but the operator', () => {
   const [backup, restore] = [service('backup'), service('restore')];
   assert.match(backup, /secrets: \[backup-url, backup-key\]/);
-  assert.match(restore, /secrets: \[service-url, owner-url, backup-key, signing-key\]/);
+  assert.match(restore, /secrets: \[service-url, owner-url, backup-key, signing-key, wrapping-key\]/);
   assert.match(restore, /\.\/backups:\/backups:ro/);
   for (const [name, said] of Object.entries({ backup, restore })) assert.match(said, new RegExp(`profiles: \\[${name}\\]`));
   assert.doesNotMatch(service('server'), /backup/);

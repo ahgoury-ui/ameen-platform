@@ -1,7 +1,8 @@
 /** The wrapped data keys of each tenant, kept in the tenant's own data, and the unwrapped ones this node holds for a moment. */
-import { ErrorCodes, cryptoRegistry, isPlatformError, isoTimestamp, platformScope, systemClock, tenantScope, type Clock, type CryptoRegistry, type KeyServicePort, type TenantId, type WrappedKey } from '@ameen/kernel';
+import { ErrorCodes, createLocalKeyService, cryptoRegistry, isPlatformError, isoTimestamp, platformScope, systemClock, tenantScope, type AeadKey, type Clock, type CryptoRegistry, type KeyServicePort, type TenantId, type WrappedKey } from '@ameen/kernel';
 import type { KvBackend } from '../backend.js';
 import { Ring } from './ring.js';
+import { storeKeyVault } from './store-vault.js';
 
 /** The namespace the wrapped keys are in. Nothing reaches it through the storage port. */
 export const KEYS_NAMESPACE = 'store.keys';
@@ -14,7 +15,8 @@ export interface SealingPlan {
 }
 
 export interface SealingOptions {
-  readonly keys: KeyServicePort;
+  /** The key service. `inStore`: the wrapping keys of tenants are kept among their own rows, sealed under these keys of the deployment (the first seals), or as they are when there is none. */
+  readonly keys: KeyServicePort | { readonly inStore: readonly AeadKey[] };
   readonly plan?: SealingPlan;
   /** How long this node uses unwrapped keys before it asks the key service again. Default: 30 seconds. */
   readonly cacheMs?: number;
@@ -53,7 +55,7 @@ export class Keyrings {
 
   constructor(kv: KvBackend, options: SealingOptions, clock: Clock | undefined, onError: (error: unknown) => void) {
     this.#kv = kv;
-    this.#service = options.keys;
+    this.#service = 'inStore' in options.keys ? createLocalKeyService(storeKeyVault(kv, options.keys.inStore), { name: 'store', ...(options.crypto ? { crypto: options.crypto } : {}) }) : options.keys;
     this.#crypto = options.crypto ?? cryptoRegistry;
     this.#clock = clock ?? systemClock;
     this.#cacheMs = options.cacheMs ?? 30_000;

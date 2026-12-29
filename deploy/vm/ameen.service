@@ -15,11 +15,12 @@ Environment=APP_ENV=production NODE_ENV=production READER_SOCKET=/run/ameen-read
 # Each secret is handed over by the system as a file that only this service can read. In the
 # environment there are references and no values.
 LoadCredential=signing-key:/etc/ameen/secrets/signing-key
+LoadCredential=wrapping-key:/etc/ameen/secrets/wrapping-key
 LoadCredential=api-key-pepper:/etc/ameen/secrets/api-key-pepper
 LoadCredential=model-key:/etc/ameen/secrets/model-key
 LoadCredential=service-url:/etc/ameen/secrets/service-url
 LoadCredential=collector-headers:/etc/ameen/secrets/collector-headers
-Environment=SECRETS_DIR=%d SIGNING_KEY_REF=file:signing-key STORE_URL_REF=file:service-url
+Environment=SECRETS_DIR=%d SIGNING_KEY_REF=file:signing-key WRAPPING_KEY_REF=file:wrapping-key STORE_URL_REF=file:service-url
 ExecStart=/opt/ameen/node/bin/node tools/serve.mjs
 Restart=always
 RestartSec=2

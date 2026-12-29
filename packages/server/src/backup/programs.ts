@@ -5,6 +5,7 @@ import { parseArgs } from 'node:util';
 import { ErrorCodes, PlatformError, configFromEnv, loadConfig, parseSecretRef } from '@ameen/kernel';
 import type { CopyPlace } from '@ameen/store';
 import { createLocalSigner } from '@ameen/trust';
+import { sealingFor } from '../keys/sealing.js';
 import { parseSigningKeys } from '../secrets.js';
 import { takeBackup } from './backup.js';
 import { parseBackupKey } from './copy-file.js';
@@ -63,7 +64,9 @@ export async function runRestore(environment: Environment, args: readonly string
   const signer = createLocalSigner(parseSigningKeys(await secretOf(environment, 'SIGNING_KEY_REF', 'the key receipts are signed with')));
   const into = await placeOf(environment, 'OWNER_URL_REF', 'the connection string of the owner role');
   const serviceUrl = into.kind === 'postgres' ? await secretOf(environment, 'STORE_URL_REF', 'the connection string of the server') : undefined;
-  const { takenAt, counts, ledgers, documents, damage, erasing } = await restoreBackup({ file, key, into, signer, acceptDamage: values['accept-damage'] ?? [], ...(serviceUrl === undefined ? {} : { serviceUrl }) });
+  // What the server will seal with: the copy is looked at as the server will read it.
+  const sealing = sealingFor(loadConfig(configFromEnv(environment)), environment['WRAPPING_KEY_REF'] ? await secretOf(environment, 'WRAPPING_KEY_REF', 'the key the keys of the tenants are wrapped under') : undefined);
+  const { takenAt, counts, ledgers, documents, damage, erasing } = await restoreBackup({ file, key, into, signer, sealing, acceptDamage: values['accept-damage'] ?? [], ...(serviceUrl === undefined ? {} : { serviceUrl }) });
   return [
     ...damage.map((line) => `restore: accepted damage: ${line}`),
     ...ledgers.map(({ ledger, records }) => (records > 0 ? `restore: the ledger ${ledger} holds ${records} records` : `restore: the ledger ${ledger} holds no record. That is right only for a tenant that was never used`)),

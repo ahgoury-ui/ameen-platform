@@ -34,9 +34,10 @@ type Environment = Readonly<Record<string, string | undefined>>;
 function production(trusted: string, over: Environment = {}): Environment {
   mkdirSync(at('secrets'), { recursive: true });
   writeFileSync(at('secrets/signing-key.json'), JSON.stringify(makeSigningKeys('test').map((key) => cryptoRegistry.exportPrivateKey(key))));
+  writeFileSync(at('secrets/wrapping-key'), `w1:${Buffer.from(cryptoRegistry.randomBytes(32)).toString('base64url')}`);
   const price = { input: '1', output: '1' };
   writeFileSync(at('routes.json'), JSON.stringify({ currency: { code: 'USD', minorDigits: 2 }, providers: { own: { kind: 'openai-compatible', endpoint: 'https://models.example/v1', region: 'home-1', credentialRef: 'none' } }, routes: [{ id: 'one', provider: 'own', model: 'one', tier: 'small', price }], tasks: { classify: ['small'] }, defaults: { allowedRoutes: ['one'], budgets: { timeZone: 'UTC', daily: { cost: '1.00' } } } }));
-  return { APP_ENV: 'production', STORE: 'sqlite', STORE_PATH: at(`store-${trusted}.db`), HOST: '127.0.0.1', PORT: '0', TRUSTED_PROXIES: 'none', SECRETS_DIR: at('secrets'), SIGNING_KEY_REF: 'file:signing-key.json', MODEL_PROVIDER: 'own', MODEL_ROUTES: at('routes.json'), MODEL_FIRST_START: 'empty', PACKS_DIR: at('tree/packs'), PACKS_TRUSTED_KEYS: at(trusted), READER_SOCKET: at('reader.sock'), ...over };
+  return { APP_ENV: 'production', STORE: 'sqlite', STORE_PATH: at(`store-${trusted}.db`), HOST: '127.0.0.1', PORT: '0', TRUSTED_PROXIES: 'none', SECRETS_DIR: at('secrets'), SIGNING_KEY_REF: 'file:signing-key.json', WRAPPING_KEY_REF: 'file:wrapping-key', MODEL_PROVIDER: 'own', MODEL_ROUTES: at('routes.json'), MODEL_FIRST_START: 'empty', PACKS_DIR: at('tree/packs'), PACKS_TRUSTED_KEYS: at(trusted), READER_SOCKET: at('reader.sock'), ...over };
 }
 
 /** Such a server, as far as its first line that says how the start went. */

@@ -4,7 +4,7 @@
  * After a failure the place is as empty as it was. Decision 0101.
  */
 import { ErrorCodes, PlatformError, isPlatformError, isoTimestamp, platformScope, systemClock, tenantScope, type TenantScope } from '@ameen/kernel';
-import { PostgresStore, SqliteStore, openCopyTarget, type CopyPlace, type CopyTarget, type StoreAdapter } from '@ameen/store';
+import { PostgresStore, SqliteStore, openCopyTarget, type CopyPlace, type CopyTarget, type SealingOptions, type StoreAdapter } from '@ameen/store';
 import { createTrust, type LedgerSigner, type Trust } from '@ameen/trust';
 import { RESERVED_TENANT, createPlatformLog } from '../platform-log.js';
 import { readCopy, type CopyHeader, type Counts } from './copy-file.js';
@@ -20,6 +20,8 @@ export interface RestoreOptions {
   readonly signer: LedgerSigner;
   /** Ledgers, such as `tenant/demo-shop`, whose damage was looked at and is accepted: it stays visible, and the server goes on refusing that tenant until the ledger is recovered. */
   readonly acceptDamage?: readonly string[];
+  /** How the server seals what it stores: without it a sealed copy cannot be looked at. */
+  readonly sealing?: SealingOptions;
 }
 
 export interface RestoreDone {
@@ -62,9 +64,9 @@ export async function restoreBackup(options: RestoreOptions): Promise<RestoreDon
   }
 }
 
-function openStore({ into, serviceUrl }: RestoreOptions, target: CopyTarget): StoreAdapter {
+function openStore({ into, serviceUrl, sealing }: RestoreOptions, target: CopyTarget): StoreAdapter {
   // Nothing is to be swept away while it is looked at. What is written meanwhile is brought to the disk by `publish`.
-  const quiet = { sweepMs: 24 * 60 * 60_000 };
+  const quiet = { sweepMs: 24 * 60 * 60_000, ...(sealing ? { sealing } : {}) };
   if (into.kind === 'sqlite') return new SqliteStore({ ...quiet, path: target.path ?? into.path, durable: false });
   if (serviceUrl === undefined) throw new PlatformError(ErrorCodes.VALIDATION_FAILED, 'the connection string of the server is needed to look at what was restored');
   return new PostgresStore({ ...quiet, url: serviceUrl });

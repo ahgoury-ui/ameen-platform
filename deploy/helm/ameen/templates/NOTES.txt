@@ -21,5 +21,6 @@ model.firstStart is for the first start only: set it back to ask.
 STOPPED: nobody is served and no backup is made until stopped is taken away.
 {{- end }}
 The network policies hold only where the network plugin of the cluster keeps them.
+Whether the key exchange is post-quantum-ready is decided by what terminates TLS in front of this chart, which the chart does not make: ask it with tools/check-edge.mjs <host> (docs/guides/edge.md).
 Guide: docs/guides/deploy.md
 {{- end }}

@@ -56,6 +56,8 @@ resource "azurerm_container_app" "server" {
     identity_ids = [azurerm_user_assigned_identity.this["server"].id]
   }
 
+  # The ingress of Container Apps ends TLS 1.2 and 1.3. Microsoft says nothing of the groups it agrees keys with, and no setting here
+  # chooses them: whether X25519MLKEM768 is offered is not promised for this module (docs/guides/edge.md). Ask with tools/check-edge.mjs.
   dynamic "ingress" {
     for_each = each.key == "edge" ? ["edge"] : []
     content {

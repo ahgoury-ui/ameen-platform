@@ -184,8 +184,12 @@ run "everything" {
     error_message = "one port is open to the world, that of the load balancer, and it alone reaches the server"
   }
   assert {
-    condition     = aws_lb_listener.front[0].protocol == "HTTPS" && aws_lb_listener.front[0].ssl_policy == "ELBSecurityPolicy-TLS13-1-2-2021-06" && aws_lb_listener.front[0].certificate_arn == "arn:aws:acm:eu-central-1:123456789012:certificate/one"
+    condition     = aws_lb_listener.front[0].protocol == "HTTPS" && startswith(aws_lb_listener.front[0].ssl_policy, "ELBSecurityPolicy-TLS13-1-2-") && aws_lb_listener.front[0].certificate_arn == "arn:aws:acm:eu-central-1:123456789012:certificate/one"
     error_message = "it speaks TLS 1.2 or later, with the certificate of the operator"
+  }
+  assert {
+    condition     = aws_lb_listener.front[0].ssl_policy == "ELBSecurityPolicy-TLS13-1-2-PQ-2025-09"
+    error_message = "the load balancer offers the hybrid key exchange to a client that asks for it"
   }
   assert {
     condition     = aws_lb_listener.front[0].default_action[0].type == "fixed-response" && aws_lb_listener.front[0].default_action[0].fixed_response[0].status_code == "404"

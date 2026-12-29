@@ -61,7 +61,7 @@ npm run verify:ledger -- demo-bank-gdpr-2026-01-01-2026-12-31.tar --keys keys.js
 npm run verify:ledger -- demo-bank-gdpr-2026-01-01-2026-12-31.tar --keys keys.json --against export.jsonl
 ```
 
-The tool reads the files and nothing else: no network, no database. It answers `VERIFIED` (exit code 0), `NOT VERIFIED` with what is wrong (1), or that it could not check (2).
+The tool reads the files and nothing else: no network, no database. It answers `VERIFIED` (exit code 0), `NOT VERIFIED` with what is wrong (1), or that it could not check (2). A parcel has one verdict, on the line that begins with `verify-ledger:`; what it says of the ledger inside is no verdict on the parcel. Of a file whose signature does not hold it repeats nothing that the file says about itself. Signs that could end a line are shown as `\u{a}`. `--min-sequence <n>` asks that the ledger in an archive, or the export after `--against`, reaches at least that record.
 
 | What it finds | What it means |
 | --- | --- |

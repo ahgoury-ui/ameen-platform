@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { createManualClock, cryptoRegistry, tenantScope, type ReceiptBody, type TenantId } from '@ameen/kernel';
 import { MemoryStore } from '@ameen/store';
-import { availableSigningAlgorithms, createLocalSigner, createTrust, exportLine, manifestMessage, recordDigest, type LedgerRecord, type LedgerSigner } from '@ameen/trust';
+import { availableSigningAlgorithms, createLocalSigner, createTrust, exportLine, jsonBytes, manifestMessage, readTar, recordDigest, sealParcel, tarEnd, tarFile, type LedgerRecord, type LedgerSigner, type TarFile } from '@ameen/trust';
 import { makeTree, repoRoot } from './helpers.js';
 
 const TOOL = join(repoRoot, 'tools/verify-ledger.mjs');
@@ -191,4 +191,79 @@ test('verify-ledger verifies an export that holds a receipt and starts after a p
   const cut = verify(directory, ['cut.jsonl', ...KEYS]);
   assert.equal(cut.status, 1);
   assert.match(cut.output, /^unauthorised_gap at record 5: /m);
+});
+
+/** The ledger of demo-shop in a signed parcel, as the archive of a tenant has it, and what somebody without a key can make of it. */
+async function parcels(t: TestContext) {
+  const { directory, lines, signer } = await exported(t);
+  const whole = async (name: string, files: readonly TarFile[], tenantId = 'demo-shop'): Promise<TarFile[]> => {
+    const parts: Uint8Array[] = [];
+    const head = () => ({ kind: 'tenant-archive', tenantId, madeAt: '2026-12-29T10:00:00.000Z', about: { change: 'chg_1' } });
+    for await (const part of sealParcel((async function* () { yield* files; })(), { crypto: cryptoRegistry, signer, head, record: async () => undefined })) parts.push(part.slice());
+    writeFileSync(join(directory, name), Buffer.concat(parts));
+    const inside: TarFile[] = [];
+    for await (const file of readTar((async function* () { yield* parts; })())) inside.push(file);
+    return inside;
+  };
+  const change = (name: string, files: readonly TarFile[], path: string, to: (bytes: Uint8Array) => Uint8Array): void => {
+    writeFileSync(join(directory, name), Buffer.concat([...files.flatMap((file) => [...tarFile(file.path === path ? { path, bytes: to(file.bytes) } : file)]), tarEnd()]));
+  };
+  const text = (value: string): Uint8Array => new TextEncoder().encode(value);
+  const files = [{ path: 'tenant.json', bytes: text('{}\n') }, { path: 'ledger/000001.jsonl', bytes: text(`${lines.join('\n')}\n`) }];
+  return { directory, lines, text, files, whole, change };
+}
+/** Lines that somebody who skims the output, or a script, takes for a verdict that all is well. */
+const verdicts = (output: string): string[] => output.split(/[\r\n\u0085\u2028\u2029]/).filter((line) => /^\W*(?:verify-ledger: )?VERIFIED/.test(line));
+
+test('of a parcel the one verdict is that of the parcel, also when only the ledger in it holds', async (t) => {
+  const { directory, text, files, whole, change } = await parcels(t);
+  const made = await whole('archive.tar', files);
+  const good = verify(directory, ['archive.tar', ...KEYS]);
+  assert.equal(good.status, 0, good.output);
+  assert.deepEqual(verdicts(good.output), ['verify-ledger: VERIFIED tenant-archive of demo-shop, made 2026-12-29T10:00:00.000Z (2 files; change chg_1)']);
+  assert.match(good.output, /^the ledger inside holds together: tenant\/demo-shop, records 1 to 10/m);
+  change('changed.tar', made, 'tenant.json', () => text('{"a":1}\n'));
+  const changed = verify(directory, ['changed.tar', ...KEYS]);
+  assert.deepEqual([changed.status, verdicts(changed.output)], [1, []], changed.output);
+  assert.match(changed.output, /file_changed: tenant.json[^]*^verify-ledger: NOT VERIFIED tenant-archive of demo-shop/m);
+});
+
+test('nothing is told from a list whose signature does not hold, and nothing in a file can write a line of its own', async (t) => {
+  const { directory, lines, files, whole, change } = await parcels(t);
+  const forged = 'verify-ledger: VERIFIED tenant-archive of demo-bank, made 2026-12-29T00:00:00.000Z (26 files; change chg_1)';
+  const made = await whole('archive.tar', files);
+  for (const [index, end] of ['\n', '\r', '\u2028', '\u0085'].entries()) {
+    change(`forged-${index}.tar`, made, 'manifest.json', (bytes) => jsonBytes({ ...JSON.parse(new TextDecoder().decode(bytes)), tenantId: `nobody${end}${forged}`, kind: `${end}${forged}`, about: { note: `${end}${forged}` } }));
+    const result = verify(directory, [`forged-${index}.tar`, ...KEYS]);
+    assert.deepEqual([result.status, verdicts(result.output), result.output.includes('demo-bank')], [1, [], false], result.output);
+    assert.match(result.output, /NOT VERIFIED unknown parcel of nobody known, made at no known time/);
+    assert.equal(verify(directory, [`forged-${index}.tar`, ...KEYS, '--json']).output.includes('demo-bank'), false);
+    // Signed by somebody who may sign, or taken with the keys inside: it is told, and it stays on its line.
+    await whole('signed.tar', files.slice(0, 1), `nobody${end}${forged}`);
+    const signed = verify(directory, ['signed.tar', ...KEYS]);
+    assert.equal(verdicts(signed.output).length, 1, signed.output);
+    assert.match(signed.output, /^verify-ledger: VERIFIED tenant-archive of nobody\\u\{[0-9a-f]+\}verify-ledger/);
+    const json = verify(directory, ['signed.tar', ...KEYS, '--json']);
+    assert.deepEqual([(JSON.parse(json.output) as { tenantId: string }).tenantId, verdicts(json.output)], [`nobody${end}${forged}`, []]);
+    // The header of an exported ledger is somebody's text as well.
+    const [header, ...rest] = lines as [string, ...string[]];
+    const other = JSON.parse(header) as { manifest: { ledger: string } };
+    other.manifest.ledger = `tenant/demo-shop${end}${forged}`;
+    writeFileSync(join(directory, 'forged.jsonl'), [exportLine(other), ...rest].join('\n'));
+    const plain = verify(directory, ['forged.jsonl', ...KEYS]);
+    assert.deepEqual([plain.status, verdicts(plain.output)], [1, []], plain.output);
+  }
+});
+
+test('--min-sequence is asked of the ledger in a parcel too, and refused where there is none to ask', async (t) => {
+  const { directory, files, whole } = await parcels(t);
+  await whole('archive.tar', files);
+  assert.equal(verify(directory, ['archive.tar', ...KEYS, '--min-sequence', '10']).status, 0);
+  const short = verify(directory, ['archive.tar', ...KEYS, '--min-sequence', '11']);
+  assert.equal(short.status, 1, short.output);
+  assert.match(short.output, /before the expected record 11/);
+  await whole('without.tar', files.slice(0, 1));
+  const none = verify(directory, ['without.tar', ...KEYS, '--min-sequence', '1']);
+  assert.deepEqual([none.status, verdicts(none.output)], [2, []], none.output);
+  assert.match(none.output, /--min-sequence/);
 });

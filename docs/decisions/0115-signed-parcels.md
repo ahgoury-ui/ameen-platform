@@ -7,6 +7,7 @@ Date: 2026-12-29. Work package: WP15, part C. How to use it: the guide [Evidence
 - The writer makes a `tar` in one way only, and the verifier accepts that one way only: no links, no paths that lead elsewhere, nothing after the end, no header that can be read in two ways.
 - The list comes last, because the digests are known only then. So neither side holds more than one file, at most 32 MiB. Whoever gets a file that ends early gets no list, and so no parcel.
 - Changed, missing, added, renamed, repeated or placed behind the list: each is refused, and each was seen failing in a test.
+- The tool gives one verdict, that of the parcel. Of a list whose signature does not hold it repeats nothing, and a sign that could end a line is written out: what a file says must not be able to look like a verdict.
 
 **On record before the first byte, and again before the end.** Who takes what is written to the ledger before anything is sent: a refusal, and no file, if it cannot be. The signature is made, its digest is written to the ledger, and only then the list and the signature are sent. A file that ended early is recorded as broken off, with whether the reader left or the making failed. One that was started and has no end was cut off with the server.
 - *Only the entry at the end* was how this first stood, and it was wrong. Without the list there is no parcel that verifies, but the files before it are readable, and whoever broke off the download just before the end had them all with nothing on record.

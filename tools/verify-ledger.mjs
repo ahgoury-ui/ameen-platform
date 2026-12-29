@@ -10,7 +10,7 @@
  *   --trust-embedded-keys    use the keys inside the export; shows consistency only, not who made it
  *   --against <export.jsonl> for a pack of evidence: every record in it must be one of this exported ledger
  *   --ledger <name>          the ledger the export must be of, such as tenant/demo-shop
- *   --min-sequence <n>       the export must reach at least this record
+ *   --min-sequence <n>       the export, or the ledger in an archive, must reach at least this record
  *   --require <algs>         signature algorithms every signature must carry (default ed25519)
  *   --json                   print the whole result as JSON
  * Exit code: 0 verified, 1 not verified, 2 the check could not be made.
@@ -62,27 +62,41 @@ function readArguments() {
   };
 }
 
-/** @param {import('@ameen/trust').LedgerVerification} result */
-function print(result) {
-  for (const notice of result.notices) console.log(`note: ${notice}`);
-  for (const { code, sequence, detail } of result.accepted) console.log(`accepted by a signed recovery: ${code} at record ${sequence}: ${detail}`);
-  for (const { code, sequence, detail } of result.findings) console.error(`${code}${sequence === undefined ? '' : ` at record ${sequence}`}: ${detail}`);
+/**
+ * What a file says is somebody's text. No sign in it may end a line, move the cursor or turn the
+ * direction, so that nothing in a file can write a verdict of its own.
+ * @param {string} text
+ */
+const plain = (text) => text.replace(/[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/gu, (sign) => `\\u{${/** @type {number} */ (sign.codePointAt(0)).toString(16)}}`);
+/** @param {string} text */
+const say = (text) => console.log(plain(text));
+/** @param {string} text */
+const complain = (text) => console.error(plain(text));
+/** The same in JSON, which leaves some of these signs as they are. @param {unknown} result */
+const sayJson = (result) => console.log(JSON.stringify(result, null, 2).replace(/[\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g, (sign) => `\\u${sign.charCodeAt(0).toString(16).padStart(4, '0')}`));
+
+/** @param {import('@ameen/trust').LedgerVerification} result @param {boolean} [inside] in a parcel, which has a verdict of its own */
+function print(result, inside = false) {
+  for (const notice of result.notices) say(`note: ${notice}`);
+  for (const { code, sequence, detail } of result.accepted) say(`accepted by a signed recovery: ${code} at record ${sequence}: ${detail}`);
+  for (const { code, sequence, detail } of result.findings) complain(`${code}${sequence === undefined ? '' : ` at record ${sequence}`}: ${detail}`);
   const span = `${result.ledger || 'unknown ledger'}, records ${result.firstSequence} to ${result.lastSequence}`;
   const counts = `${result.records} records, ${result.checkpoints} checkpoints, ${result.receipts} receipts, ${result.purges} purges`;
-  if (result.ok) console.log(`verify-ledger: VERIFIED ${span} (${counts})`);
-  else console.error(`verify-ledger: NOT VERIFIED ${span} (${counts}); ${result.findings.length} finding${result.findings.length === 1 ? '' : 's'}`);
+  if (inside) (result.ok ? say : complain)(`the ledger inside ${result.ok ? 'holds together' : 'does not hold'}: ${span} (${counts})`);
+  else if (result.ok) say(`verify-ledger: VERIFIED ${span} (${counts})`);
+  else complain(`verify-ledger: NOT VERIFIED ${span} (${counts}); ${result.findings.length} finding${result.findings.length === 1 ? '' : 's'}`);
 }
 
 /** @param {import('@ameen/trust').ParcelVerification} result @param {boolean} against */
 function printParcel(result, against) {
-  for (const notice of result.notices) console.log(`note: ${notice}`);
-  for (const { code, detail } of result.findings) console.error(`${code}: ${detail}`);
+  for (const notice of result.notices) say(`note: ${notice}`);
+  for (const { code, detail } of result.findings) complain(`${code}: ${detail}`);
   const about = Object.entries(result.about).filter(([, value]) => typeof value === 'string' || typeof value === 'number').map(([name, value]) => `${name} ${value}`).join(', ');
   const span = `${result.kind || 'unknown parcel'} of ${result.tenantId || 'nobody known'}, made ${result.madeAt || 'at no known time'} (${result.files} files; ${about})`;
-  if (result.ledger) print(result.ledger);
-  if (!result.ok) return console.error(`verify-ledger: NOT VERIFIED ${span}; ${result.findings.length} finding${result.findings.length === 1 ? '' : 's'}`);
-  console.log(`verify-ledger: VERIFIED ${span}`);
-  if (result.kind === 'evidence') console.log(against ? 'note: every record in it is one of the exported ledger' : 'note: its records are masked. That each is one of the ledger is shown only with --against <export.jsonl>');
+  if (result.ledger) print(result.ledger, true);
+  if (!result.ok) return complain(`verify-ledger: NOT VERIFIED ${span}; ${result.findings.length} finding${result.findings.length === 1 ? '' : 's'}`);
+  say(`verify-ledger: VERIFIED ${span}`);
+  if (result.kind === 'evidence') say(against ? 'note: every record in it is one of the exported ledger' : 'note: its records are masked. That each is one of the ledger is shown only with --against <export.jsonl>');
 }
 
 /**
@@ -129,8 +143,8 @@ async function checkExport(path, options, seen = () => undefined) {
 
 /** Every record of a pack is held against an exported ledger, which is checked for itself first. @param {ReturnType<typeof readArguments>} read */
 async function checkParcel({ file, against, options }) {
-  const { minSequence: _least, expectLedger, ...keys } = options;
-  const result = await verifyParcel(createReadStream(file), keys);
+  const { expectLedger, ...asked } = options;
+  const result = await verifyParcel(createReadStream(file), asked);
   const findings = [...result.findings];
   if (expectLedger !== undefined && expectLedger !== `tenant/${result.tenantId}`) findings.push({ code: 'ledger_invalid', detail: `it is of ${result.tenantId || 'nobody known'} and not of ${expectLedger}` });
   if (against !== undefined) {
@@ -143,6 +157,7 @@ async function checkParcel({ file, against, options }) {
     if (!exported.ok) findings.push({ code: 'ledger_invalid', detail: `the export to hold it against does not verify: ${exported.findings.map(({ detail }) => detail).slice(0, 3).join('; ')}` });
     findings.push(...compareRecords(result.records, wanted));
   }
+  if (findings.length === 0 && options.minSequence !== undefined && !result.ledger && against === undefined) throw new Error('--min-sequence is asked of a whole ledger, and there is none in this file; name an exported one with --against');
   return { ...result, ok: findings.length === 0, findings };
 }
 
@@ -162,12 +177,12 @@ async function main() {
   if (!isParcel(read.file)) {
     if (read.against !== undefined) throw new Error('--against is for a pack of evidence, and this is an exported ledger');
     const result = await checkExport(read.file, read.options);
-    if (read.json) console.log(JSON.stringify(result, null, 2));
+    if (read.json) sayJson(result);
     else print(result);
     return result.ok;
   }
   const { records, ...result } = await checkParcel(read);
-  if (read.json) console.log(JSON.stringify({ ...result, records: records.size }, null, 2));
+  if (read.json) sayJson({ ...result, records: records.size });
   else printParcel({ ...result, records }, read.against !== undefined);
   return result.ok;
 }
@@ -175,6 +190,6 @@ async function main() {
 try {
   process.exitCode = (await main()) ? 0 : 1;
 } catch (error) {
-  console.error(`verify-ledger: ${error instanceof Error ? error.message : String(error)}`);
+  complain(`verify-ledger: ${error instanceof Error ? error.message : String(error)}`);
   process.exitCode = 2;
 }

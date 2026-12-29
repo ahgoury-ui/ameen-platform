@@ -21,6 +21,7 @@ export interface ParcelFinding {
 
 export interface ParcelVerification {
   readonly ok: boolean;
+  /** What the parcel says about itself. Empty unless the signature of its list holds: nobody passes on what somebody wrote into it. */
   readonly kind: string;
   readonly tenantId: string;
   readonly madeAt: string;
@@ -40,6 +41,8 @@ export interface ParcelVerifierOptions {
   /** Use the keys in the parcel. The result then shows only that it fits together, not who made it. */
   readonly trustEmbeddedKeys?: boolean;
   readonly requireAlgorithms?: readonly SignatureAlgorithm[];
+  /** The ledger inside must reach at least this record. */
+  readonly minSequence?: number;
   readonly crypto?: CryptoRegistry;
 }
 
@@ -140,15 +143,19 @@ export async function verifyParcel(source: AsyncIterable<Uint8Array>, options: P
   } catch (error) {
     findings.push({ code: 'unreadable', detail: isPlatformError(error) ? error.message : 'the file cannot be read' });
   }
-  const manifest = manifestOf(special.get(MANIFEST));
+  const list = manifestOf(special.get(MANIFEST));
+  let manifest: ParcelManifest | undefined;
   const ledger = inside.finish();
-  if (!manifest) findings.push({ code: 'manifest_invalid', detail: 'the list of the files is missing or is not one' });
+  if (!list) findings.push({ code: 'manifest_invalid', detail: 'the list of the files is missing or is not one' });
   else {
     try {
-      notices.push(...checkSigned(manifest, special.get(SIGNATURE), options, crypto));
+      notices.push(...checkSigned(list, special.get(SIGNATURE), options, crypto));
+      manifest = list;
     } catch (error) {
       findings.push({ code: 'signature_invalid', detail: `the signature of the list does not hold: ${error instanceof Error ? error.message : 'it cannot be read'}` });
     }
+  }
+  if (manifest) {
     const listed = new Map(manifest.files.map((file) => [file.path, file]));
     for (const { path, bytes, digest } of manifest.files) {
       const one = found.get(path);

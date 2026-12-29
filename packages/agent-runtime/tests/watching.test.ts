@@ -109,3 +109,10 @@ test('checks are counted by what they said: a message, an answer that was sent, 
   assert.deepEqual(spans.map(({ attributes }) => attributes), checks.map(({ attributes }) => attributes), 'each is a span as well');
   assert.ok(spans.every(({ ended }) => ended === 1));
 });
+
+test('a call to a model carries the turn, the session and the kind of channel, for the record of what was used; never the address of a channel', async () => {
+  const h = harness({ model: () => ({ content: 'no' }), runtime: { wording: 'model' } });
+  const told = await h.tell('where is order ab-1001', { channel: { kind: 'voice', address: '+971501234567' } });
+  assert.ok(h.modelCalls.length > 0);
+  for (const { trace } of h.modelCalls) assert.deepEqual(trace, { turnId: told.response.turnId, sessionId: 's-1', channel: 'voice' });
+});

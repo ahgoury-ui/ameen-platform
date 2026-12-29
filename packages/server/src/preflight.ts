@@ -33,7 +33,9 @@ export function checkConfig(config: PlatformConfig): void {
   if (store.kind === 'memory' && config.role !== 'all') problems.push('STORE=memory works for ROLE=all only: another process cannot see it');
   if (server.trustedProxies.includes(NO_PROXIES) && server.trustedProxies.length > 1) problems.push('TRUSTED_PROXIES says none and names proxies');
   if (server.readerSocket !== undefined && server.readWithoutWalls === 'accept') problems.push('READER_SOCKET and READ_WITHOUT_WALLS=accept are both set: say one of them');
+  if (config.keys.unsealed === 'adopt' && config.keys.wrappingKeyRef === undefined) problems.push('KEYS_UNSEALED=adopt seals keys under the wrapping key, and WRAPPING_KEY_REF names none');
   if (environment !== 'production') return refuse(problems);
+  if (config.keys.wrappingKeyRef === undefined) problems.push('WRAPPING_KEY_REF is required: without it the keys of the tenants would lie readable where they are kept');
   if (store.kind === 'memory') problems.push('STORE=memory loses everything at a restart; use postgres');
   if (model.provider === 'mock') problems.push('MODEL_PROVIDER=mock answers without a model');
   if (packs.trustedKeysPath === undefined) problems.push('PACKS_TRUSTED_KEYS must name the keys that sign packs; the development key is not accepted');

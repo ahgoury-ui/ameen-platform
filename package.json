@@ -38,6 +38,7 @@
     "evals:real": "tsc -b && node tools/run-real-evals.mjs",
     "models:fetch": "tsc -b packages/knowledge && node tools/fetch-picture-models.mjs",
     "make:pack-key": "tsc -b packages/kernel && node tools/make-pack-key.mjs",
+    "make:wrapping-key": "tsc -b packages/kernel && node tools/make-wrapping-key.mjs",
     "packs:sign": "tsc -b packages/packs && node tools/sign-packs.mjs",
     "audit:deps": "node tools/run-audit.mjs"
   },

@@ -49,11 +49,12 @@ DOCKER_CONFIG=$(mktemp -d) docker manifest inspect "${AMEEN_IMAGE:?name the imag
     mv "$name.new" "$name"
   }
   make signing-key "${ENGINE:-docker}" run --rm "$AMEEN_IMAGE" tools/make-signing-key.mjs
+  make wrapping-key "${ENGINE:-docker}" run --rm "$AMEEN_IMAGE" tools/make-wrapping-key.mjs
   for name in api-key-pepper admin-password owner-password service-password; do make "$name" openssl rand -hex 32; done
 )
 ```
 
-Bring them into the key store with the block of your cloud. For each name you gave in `more_secrets` make a file of that name as well, and add it to `names` in that block. Then keep a copy of `signing-key` and `api-key-pepper` where the account does not reach, and remove the directory: without the first, no ledger of before verifies any more. The password of the administrator is on a command line for a moment, where other users of your machine could see it.
+Bring them into the key store with the block of your cloud. For each name you gave in `more_secrets` make a file of that name as well, and add it to `names` in that block. Then keep a copy of `signing-key`, `wrapping-key` and `api-key-pepper` where the account does not reach, and remove the directory: without the first, no ledger of before verifies any more, and without the second nothing a tenant stored can be read, in the database or in a backup of it ([keys](keys.md)). The password of the administrator is on a command line for a moment, where other users of your machine could see it.
 
 **5. The schema, and then the servers.** Two images are named, because the tables must be ahead of the servers and nothing in these services sees to that. Name `schema_image`, apply, run the job `roles` once and the job `migrate`; then name `image` and apply again. For the first start on an empty database say `model_first_start = "adopt"` ([model gateway](model-gateway.md#bringing-in-a-new-model)), and take it out afterwards.
 
@@ -126,7 +127,7 @@ After the first apply let every host lead to `tofu output -raw address` (an A re
 (
   set -eu
   : "${PROJECT:?the project}"
-  names="admin-password owner-password service-password signing-key api-key-pepper model-key"
+  names="admin-password owner-password service-password signing-key wrapping-key api-key-pepper model-key"
   for name in $names; do
     [ -s "secrets/$name" ] || { echo "secrets/$name is missing or empty: nothing was written" >&2; exit 1; }
   done
@@ -218,7 +219,7 @@ After the first apply let every host lead to `tofu output -raw address` (a CNAME
 (
   set -eu
   umask 077
-  names="owner-password service-password signing-key api-key-pepper model-key"
+  names="owner-password service-password signing-key wrapping-key api-key-pepper model-key"
   for name in $names; do
     [ -s "secrets/$name" ] || { echo "secrets/$name is missing or empty: nothing was written" >&2; exit 1; }
   done
@@ -323,7 +324,7 @@ serverless = {
 (
   set -eu
   umask 077
-  names="admin-password owner-password service-password signing-key api-key-pepper model-key"
+  names="admin-password owner-password service-password signing-key wrapping-key api-key-pepper model-key"
   for name in $names; do
     [ -s "secrets/$name" ] || { echo "secrets/$name is missing or empty: nothing was written" >&2; exit 1; }
   done
@@ -461,7 +462,7 @@ cluster = {
 (
   set -eu
   umask 077
-  for name in admin-password owner-password service-password signing-key api-key-pepper model-key; do
+  for name in admin-password owner-password service-password signing-key wrapping-key api-key-pepper model-key; do
     [ -s "secrets/$name" ] || { echo "secrets/$name is missing or empty: nothing was made" >&2; exit 1; }
   done
   # Written as JSON, where an & has another form.
@@ -474,7 +475,7 @@ cluster = {
   kubectl label namespace ameen pod-security.kubernetes.io/enforce=restricted
   kubectl --namespace ameen create secret generic ameen-database --from-file=secrets/service-url
   kubectl --namespace ameen create secret generic ameen-database-owner --from-file=secrets/owner-url
-  kubectl --namespace ameen create secret generic ameen-keys --from-file=secrets/signing-key --from-file=secrets/api-key-pepper
+  kubectl --namespace ameen create secret generic ameen-keys --from-file=secrets/signing-key --from-file=secrets/wrapping-key --from-file=secrets/api-key-pepper
   kubectl --namespace ameen create secret generic ameen-model --from-file=secrets/model-key
   kubectl --namespace ameen create secret generic ameen-roles --from-file=secrets/admin-password --from-file=secrets/owner-password --from-file=secrets/service-password
 )

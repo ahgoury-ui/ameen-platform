@@ -33,6 +33,8 @@ printf 'postgres://ameen_owner:%s@postgres:5432/ameen' "$(cat secrets/owner-pass
 printf 'postgres://ameen_service:%s@postgres:5432/ameen' "$(cat secrets/service-password)" | keep service-url
 printf 'postgres://ameen_backup:%s@postgres:5432/ameen' "$(cat secrets/backup-password)" | keep backup-url
 [ -s secrets/signing-key ] || inside tools/make-signing-key.mjs | keep signing-key
+# Whoever loses it loses what the tenants stored: keep a copy apart from the backups of the database.
+[ -s secrets/wrapping-key ] || inside tools/make-wrapping-key.mjs | keep wrapping-key
 if [ ! -s secrets/model-key ]; then
   echo 'prepare: put the key of the model provider into secrets/model-key (chmod 0444), or one word where it needs none' >&2
 fi

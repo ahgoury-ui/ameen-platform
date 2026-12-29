@@ -65,16 +65,21 @@ for (const way of WAYS) {
   test(`${way.name}: a reader who goes away and a file that failed are on record as such, and the next one is made`, LONG, async (t) => {
     const { world: w, before, entries, states } = await world(t);
     const body = await way.body(w);
-    // The server is held while it reads the store, until the reader has gone.
+    // The server is held in the store until the reader has gone and the test has looked: where it reads the documents, or, if it has not come
+    // that far when the reader has its first bytes, at the next thing it does there, be that reading on or writing down that the reader went.
+    // Held at the documents alone, a server that sees the reader go before it reads them would end the file at once, and the one asked for next would be made.
     let go = (): void => undefined;
     const gone = new Promise<void>((resolve) => (go = resolve));
-    let begun = false;
+    let [begun, taken, held] = [false, false, false];
     before(async (call, args) => {
       begun ||= call === 'events.append' && JSON.stringify(args).includes(`${way.type}.started`);
-      if (begun && call === 'documents.query') await gone;
+      if (begun && !held && (call === 'documents.query' || (taken && /^(events|documents)\./.test(call)))) {
+        held = true;
+        await gone;
+      }
       return undefined;
     });
-    const some: Answer = await w.ask(SHOP, way.who, way.path, { body, enough: (sofar) => sofar.length > 0 });
+    const some: Answer = await w.ask(SHOP, way.who, way.path, { body, enough: (sofar) => (taken ||= sofar.length > 0) });
     assert.deepEqual([some.status, some.cut, some.bytes.length > 0], [200, true, true]);
     // Meanwhile nobody else gets a second one of this tenant.
     const second = await w.ask(SHOP, way.who, way.path, { body });

@@ -121,12 +121,12 @@ run "everything" {
     error_message = "what is in the vault cannot be removed for good, and rights are given one by one"
   }
   assert {
-    condition     = output.secrets == tolist(["admin-password", "api-key-pepper", "model-key", "owner-password", "service-password", "signing-key"])
+    condition     = output.secrets == tolist(["admin-password", "api-key-pepper", "model-key", "owner-password", "service-password", "signing-key", "wrapping-key"])
     error_message = "a place for each secret"
   }
   assert {
     condition = toset([for one in azurerm_role_assignment.reads : "${one.principal_id} ${one.role_definition_name} ${one.scope}"]) == toset([
-      for pair in ["server service-password", "server signing-key", "server api-key-pepper", "server model-key", "migrate owner-password", "roles admin-password", "roles owner-password", "roles service-password"] :
+      for pair in ["server service-password", "server signing-key", "server wrapping-key", "server api-key-pepper", "server model-key", "migrate owner-password", "roles admin-password", "roles owner-password", "roles service-password"] :
       "${azurerm_user_assigned_identity.this[split(" ", pair)[0]].principal_id} Key Vault Secrets User ${azurerm_key_vault.this.id}/secrets/${split(" ", pair)[1]}"
     ])
     error_message = "each identity reads its own secrets and no other"
@@ -164,6 +164,7 @@ run "everything" {
       ROLE               = role
       SETTINGS_PATH      = "/config/settings.json"
       SIGNING_KEY_REF    = "env:SIGNING_KEY"
+      WRAPPING_KEY_REF   = "env:WRAPPING_KEY"
       STORE              = "postgres"
       STORE_URL_REF      = "env:DATABASE_URL"
       TRUSTED_PROXIES    = "100.100.0.0/16"
@@ -171,8 +172,8 @@ run "everything" {
     error_message = "what a server is told"
   }
   assert {
-    condition = alltrue([for one in azurerm_container_app.server : { for env in one.template[0].container[0].env : env.name => env.secret_name if try(length(env.secret_name), 0) > 0 } == { PGPASSWORD = "service-password", SIGNING_KEY = "signing-key", API_KEY_PEPPER = "api-key-pepper", MODEL_KEY = "model-key" } &&
-    { for secret in one.secret : secret.name => secret.key_vault_secret_id if try(length(secret.key_vault_secret_id), 0) > 0 } == { for name in ["service-password", "signing-key", "api-key-pepper", "model-key"] : name => "https://ameen.vault.azure.net/secrets/${name}" }])
+    condition = alltrue([for one in azurerm_container_app.server : { for env in one.template[0].container[0].env : env.name => env.secret_name if try(length(env.secret_name), 0) > 0 } == { PGPASSWORD = "service-password", SIGNING_KEY = "signing-key", WRAPPING_KEY = "wrapping-key", API_KEY_PEPPER = "api-key-pepper", MODEL_KEY = "model-key" } &&
+    { for secret in one.secret : secret.name => secret.key_vault_secret_id if try(length(secret.key_vault_secret_id), 0) > 0 } == { for name in ["service-password", "signing-key", "wrapping-key", "api-key-pepper", "model-key"] : name => "https://ameen.vault.azure.net/secrets/${name}" }])
     error_message = "secrets come by reference"
   }
   assert {

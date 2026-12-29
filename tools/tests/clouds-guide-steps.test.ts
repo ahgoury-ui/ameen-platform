@@ -128,7 +128,7 @@ test('a cluster: the addresses get their passwords, an & stays one, and with a s
   writeFileSync(join(at.work, 'urls'), URLS);
   at.program('tofu', 'cat urls');
   at.program('kubectl', 'echo "$*" >> calls');
-  const names = ['admin-password', 'owner-password', 'service-password', 'signing-key', 'api-key-pepper', 'model-key'];
+  const names = ['admin-password', 'owner-password', 'service-password', 'signing-key', 'wrapping-key', 'api-key-pepper', 'model-key'];
   for (const name of names) writeFileSync(join(at.work, 'secrets', name), `of-${name}\r\n`);
   const carry = block('cluster', 'create secret generic ameen-keys');
   const { status, said } = at.run(carry);

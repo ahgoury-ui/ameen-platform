@@ -11,7 +11,6 @@ import {
   cryptoRegistry,
   isoTimestamp,
   systemClock,
-  tenantIdOf,
   type ActorRef,
   type AuditLedgerPort,
   type Clock,
@@ -31,7 +30,7 @@ import {
 } from '@ameen/kernel';
 import { checkActor, checkName, checkText, checkTime, invalid } from './checks.js';
 import { isPlainRecord } from './format.js';
-import { recordedActor, subjectDigest } from './persons.js';
+import { personNames, type PersonNames } from './persons.js';
 
 export const CONSENT_VERSIONS = 'trust.consent.versions';
 export const CONSENT_RECORDS = 'trust.consent.records';
@@ -107,6 +106,8 @@ export interface ConsentOptions {
   readonly erasures: ErasurePort;
   readonly clock?: Clock;
   readonly crypto?: CryptoRegistry;
+  /** How persons are named in entries. Default: by a plain digest. */
+  readonly persons?: PersonNames;
 }
 
 const versionKey = (purpose: string, version: string): string => `${purpose}@${version}`;
@@ -133,6 +134,7 @@ class Consents implements ConsentRegister {
   readonly #erasures: ErasurePort;
   readonly #clock: Clock;
   readonly #crypto: CryptoRegistry;
+  readonly #persons: PersonNames;
 
   constructor(options: ConsentOptions) {
     this.#storage = options.storage;
@@ -140,6 +142,7 @@ class Consents implements ConsentRegister {
     this.#erasures = options.erasures;
     this.#clock = options.clock ?? systemClock;
     this.#crypto = options.crypto ?? cryptoRegistry;
+    this.#persons = options.persons ?? personNames(this.#crypto);
   }
 
   #now(): IsoTimestamp {
@@ -147,13 +150,13 @@ class Consents implements ConsentRegister {
   }
 
   /** Writes an entry. A customer who acts, or is acted for, is named by pseudonym, like the person in `data`. */
-  #record(scope: TenantScope, type: string, actor: ActorRef, purpose: string, data: JsonObject): Promise<unknown> {
-    const by = recordedActor(this.#crypto, tenantIdOf(scope), actor);
+  async #record(scope: TenantScope, type: string, actor: ActorRef, purpose: string, data: JsonObject): Promise<unknown> {
+    const by = await this.#persons.actor(scope, actor);
     return this.#ledger.append(scope, { type, actor: by, subject: `consent:${purpose}`, data, occurredAt: this.#now() });
   }
 
-  #person(scope: TenantScope, subjectId: string): JsonValue {
-    return asJson(subjectDigest(this.#crypto, tenantIdOf(scope), subjectId));
+  async #person(scope: TenantScope, subjectId: string): Promise<JsonValue> {
+    return asJson(await this.#persons.digest(scope, subjectId));
   }
 
   /** The pointer of a purpose: the version in force, and every version that was in force before it. */
@@ -281,7 +284,7 @@ class Consents implements ConsentRegister {
     if (!version || !Object.hasOwn(version.texts, grant.locale)) throw invalid('the consent text does not exist in this locale');
     const channel = checkText(grant.channel, 'channel', 64);
     const given: ConsentRecord = { subjectId, purpose, version: grant.version, locale: grant.locale, channel, grantedAt: this.#now(), withdrawn: false };
-    const data = { person: this.#person(scope, subjectId), version: given.version, textHash: asJson(version.textHash), locale: given.locale, channel };
+    const data = { person: await this.#person(scope, subjectId), version: given.version, textHash: asJson(version.textHash), locale: given.locale, channel };
     await this.#record(scope, 'consent.granted', grant.actor ? checkActor(grant.actor) : SELF, purpose, data);
     const kept = await this.#storage.documents.put(scope, CONSENT_RECORDS, recordKey(purpose, subjectId), asJson(given));
     // An erasure that began meanwhile may have looked before this was written: then it does not stay.
@@ -295,7 +298,7 @@ class Consents implements ConsentRegister {
   async withdraw(scope: TenantScope, input: ConsentQuery & { readonly actor?: ActorRef }): Promise<boolean> {
     const stored = await this.#given(scope, input.purpose, input.subjectId);
     if (!stored || stored.value.withdrawn) return false;
-    const data = { person: this.#person(scope, input.subjectId), version: stored.value.version };
+    const data = { person: await this.#person(scope, input.subjectId), version: stored.value.version };
     await this.#record(scope, 'consent.withdrawn', input.actor ? checkActor(input.actor) : SELF, input.purpose, data);
     const withdrawn: ConsentRecord = { ...stored.value, withdrawn: true, withdrawnAt: this.#now() };
     await this.#storage.documents.put(scope, CONSENT_RECORDS, stored.id, asJson(withdrawn), { ifVersion: stored.version });
@@ -305,7 +308,7 @@ class Consents implements ConsentRegister {
   async require(scope: TenantScope, query: ConsentQuery, actor: ActorRef): Promise<Extract<ConsentStatus, { granted: true }>> {
     const status = await this.check(scope, query);
     if (status.granted) return status;
-    await this.#record(scope, 'consent.refused', checkActor(actor), query.purpose, { person: this.#person(scope, query.subjectId), reason: status.reason });
+    await this.#record(scope, 'consent.refused', checkActor(actor), query.purpose, { person: await this.#person(scope, query.subjectId), reason: status.reason });
     throw new PlatformError(ErrorCodes.CONSENT_MISSING, `consent for ${query.purpose} is not in force: ${status.reason}`, { details: { reason: status.reason } });
   }
 

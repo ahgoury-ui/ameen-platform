@@ -30,6 +30,8 @@ export type * from './ports/action.js';
 export type * from './ports/channel.js';
 export type * from './ports/turn.js';
 export type * from './ports/secrets.js';
+export type * from './ports/keys.js';
+export { createLocalKeyService, keepKey, memoryKeyVault, takeKey, type KeptKey, type KeyVault } from './keys/local.js';
 export type * from './ports/policy.js';
 export type * from './ports/identity.js';
 export type * from './ports/telemetry.js';

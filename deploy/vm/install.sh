@@ -54,6 +54,8 @@ keep() {
 [ -e /etc/ameen/secrets/api-key-pepper ] || random | keep api-key-pepper
 [ -e /etc/ameen/secrets/backup-key ] || random | keep backup-key
 [ -e /etc/ameen/secrets/signing-key ] || (cd "$to" && "$node" tools/make-signing-key.mjs) | keep signing-key
+# Whoever loses it loses what the tenants stored: keep a copy apart from the backups.
+[ -e /etc/ameen/secrets/wrapping-key ] || (cd "$to" && "$node" tools/make-wrapping-key.mjs) | keep wrapping-key
 # The services name all of them, so each must be there. These say that nobody has filled them in.
 for name in model-key service-url owner-url backup-url collector-headers; do echo none | keep "$name"; done
 umask 022

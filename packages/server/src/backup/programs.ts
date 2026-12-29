@@ -5,6 +5,7 @@ import { parseArgs } from 'node:util';
 import { ErrorCodes, PlatformError, configFromEnv, loadConfig, parseSecretRef } from '@ameen/kernel';
 import type { CopyPlace } from '@ameen/store';
 import { createLocalSigner } from '@ameen/trust';
+import { sealingFor } from '../keys/sealing.js';
 import { parseSigningKeys } from '../secrets.js';
 import { takeBackup } from './backup.js';
 import { parseBackupKey } from './copy-file.js';
@@ -63,11 +64,15 @@ export async function runRestore(environment: Environment, args: readonly string
   const signer = createLocalSigner(parseSigningKeys(await secretOf(environment, 'SIGNING_KEY_REF', 'the key receipts are signed with')));
   const into = await placeOf(environment, 'OWNER_URL_REF', 'the connection string of the owner role');
   const serviceUrl = into.kind === 'postgres' ? await secretOf(environment, 'STORE_URL_REF', 'the connection string of the server') : undefined;
-  const { takenAt, counts, ledgers, documents, damage, erasing } = await restoreBackup({ file, key, into, signer, acceptDamage: values['accept-damage'] ?? [], ...(serviceUrl === undefined ? {} : { serviceUrl }) });
+  // What the server will seal with: the copy is looked at as the server will read it.
+  const sealing = sealingFor(loadConfig(configFromEnv(environment)), environment['WRAPPING_KEY_REF'] ? await secretOf(environment, 'WRAPPING_KEY_REF', 'the key the keys of the tenants are wrapped under') : undefined);
+  const { takenAt, counts, ledgers, documents, damage, erasing, unreadable, replaced } = await restoreBackup({ file, key, into, signer, sealing, acceptDamage: values['accept-damage'] ?? [], ...(serviceUrl === undefined ? {} : { serviceUrl }) });
   return [
     ...damage.map((line) => `restore: accepted damage: ${line}`),
     ...ledgers.map(({ ledger, records }) => (records > 0 ? `restore: the ledger ${ledger} holds ${records} records` : `restore: the ledger ${ledger} holds no record. That is right only for a tenant that was never used`)),
     ...erasing.map((id) => `restore: the tenant ${id} was being erased when the copy was made: erase it again`),
+    ...unreadable.filter((id) => !replaced.includes(id)).map((id) => `restore: the tenant ${id} came back with nothing that can be read, because its key is not there or its list of keys is not whole: erase it again`),
+    ...replaced.map((id) => `restore: the tenant ${id} came back with nothing that can be read: the key that is there is another, that of a tenant made later under this id if the keys are those of this deployment. Erasing it here destroys that key too, and with it everything the later tenant stored, in every database and copy: only its configuration can be brought back, from a bundle, and no archive can be read back in. Do it only when the later tenant is not wanted any more (docs/guides/keys.md)`),
     `restore: everything up to ${takenAt} is back: ${rowsIn(counts)} rows, ${documents} files, and ${ledgers.length} ledgers with ${ledgers.reduce((sum, { records }) => sum + records, 0)} records were looked at`,
     'restore: what came after that moment is not there. Make erasures of customers and withdrawals of consent since then again before the server starts (docs/guides/deploy.md)',
   ];

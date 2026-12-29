@@ -191,6 +191,24 @@
             }
           }
         },
+        "wrappingKey": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "name",
+            "key"
+          ],
+          "properties": {
+            "name": {
+              "type": "string",
+              "pattern": "^$|^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$"
+            },
+            "key": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._-]{1,253}$"
+            }
+          }
+        },
         "apiKeyPepper": {
           "type": "object",
           "additionalProperties": false,

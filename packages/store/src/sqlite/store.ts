@@ -1,4 +1,5 @@
 import { systemClock, type StoragePort } from '@ameen/kernel';
+import type { StoreKeys } from '../sealed/tenant-keys.js';
 import { openFront, type StoreAdapter, type StoreOptions } from '../front/index.js';
 import type { StorePlatformPort } from '../front/platform.js';
 import { roomOf } from '../front/waiting.js';
@@ -18,11 +19,13 @@ export interface SqliteStoreOptions extends StoreOptions {
 export class SqliteStore implements StoreAdapter {
   readonly storage: StoragePort;
   readonly platform: StorePlatformPort;
+  readonly keys?: StoreKeys;
 
   constructor(options: SqliteStoreOptions) {
     const database = new SqliteDatabase({ path: options.path, clock: options.clock ?? systemClock, pollMs: options.pollMs ?? 500, durable: options.durable ?? true, room: roomOf(options) });
-    const { storage, platform } = openFront(sqlBackend(database), database, options);
+    const { storage, platform, keys } = openFront(sqlBackend(database), database, options);
     this.storage = storage;
     this.platform = platform;
+    if (keys) this.keys = keys;
   }
 }

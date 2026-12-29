@@ -54,8 +54,9 @@ export function memoryKv(clock: Clock): MemoryKv {
       }
       return removed;
     },
-    groups: (tenantId) => data.of(tenantId).values().flatMap((row) => (live(row) ? [row.group] : [])),
-    clear: (tenantId) => data.of(tenantId).clear(),
+    groups: (tenantId, beginning = '') => data.of(tenantId).values().flatMap((row) => (live(row) && row.value.startsWith(beginning) ? [row.group] : [])),
+    // One namespace is a part of the entries of the tenant: taken from the same place, so that it cannot be another tenant's.
+    clear: (tenantId, group) => void data.of(tenantId).prune((row) => group === undefined || row.group === group, Number.MAX_SAFE_INTEGER),
     size: () => [...data.entries()].reduce((sum, [, table]) => sum + table.size, 0),
   };
 }
@@ -90,7 +91,7 @@ export function memoryDocuments(clock: Clock): DocumentBackend & Held {
         .sort(compare)
         .slice(0, fetch);
     },
-    groups: (tenantId) => data.of(tenantId).values().map(({ group }) => group),
+    groups: (tenantId, beginning = '') => data.of(tenantId).values().flatMap(({ group, value }) => (value.startsWith(beginning) ? [group] : [])),
     clear: (tenantId) => data.of(tenantId).clear(),
   };
 }
@@ -137,7 +138,7 @@ export function memoryEvents(clock: Clock): MemoryEvents {
       target.firstRetained = Math.max(target.firstRetained, Math.min(before, target.last + 1));
       return removed;
     },
-    groups: (tenantId) => data.of(tenantId).keys(),
+    groups: (tenantId, beginning) => [...data.of(tenantId)].flatMap(([stream, { events }]) => (beginning === undefined || events.some((event) => event.data.startsWith(beginning)) ? [stream] : [])),
     clear: (tenantId) => data.of(tenantId).clear(),
     // The only process that can append is this one, and the feed wakes itself for that.
     start() {},
@@ -172,8 +173,9 @@ export function memoryBlobs(clock: Clock): BlobBackend & Held {
     async delete(tenantId, key) {
       return data.of(tenantId).delete(key);
     },
-    async list(tenantId, range) {
-      return selectRange(data.of(tenantId).values().map(({ row }) => row), (row) => row.key, range);
+    async list(tenantId, range, beginning) {
+      const begins = ({ bytes }: { readonly bytes: Uint8Array }): boolean => beginning === undefined || (bytes.byteLength >= beginning.byteLength && beginning.every((byte, at) => bytes[at] === byte));
+      return selectRange(data.of(tenantId).values().filter(begins).map(({ row }) => row), (row) => row.key, range);
     },
     groups: () => [],
     clear: (tenantId) => data.of(tenantId).clear(),

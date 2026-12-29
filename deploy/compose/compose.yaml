@@ -90,7 +90,9 @@ services:
       OWNER_URL_REF: file:/run/secrets/owner-url
       BACKUP_KEY_REF: file:/run/secrets/backup-key
       SIGNING_KEY_REF: file:/run/secrets/signing-key
-    secrets: [service-url, owner-url, backup-key, signing-key]
+      # The copy is looked at as the server will read it: what is in it is sealed.
+      WRAPPING_KEY_REF: file:/run/secrets/wrapping-key
+    secrets: [service-url, owner-url, backup-key, signing-key, wrapping-key]
     volumes:
       - ./backups:/backups:ro
     depends_on:
@@ -135,6 +137,8 @@ services:
       STORE_URL_REF: file:service-url
       SECRETS_DIR: /run/secrets
       SIGNING_KEY_REF: file:signing-key
+      # What the database holds is sealed under a key for each tenant; those keys are wrapped under this one (docs/guides/keys.md).
+      WRAPPING_KEY_REF: file:wrapping-key
       SETTINGS_PATH: /config/settings.json
       MODEL_PROVIDER: ${MODEL_PROVIDER:?name a provider of config/model-routes.json}
       MODEL_ROUTES: /config/model-routes.json
@@ -145,7 +149,7 @@ services:
       READER_SOCKET: /run/ameen-reader/reader.sock
       SHUTDOWN_GRACE_MS: "25000"
       LOG_LEVEL: ${LOG_LEVEL:-info}
-    secrets: [service-url, signing-key, api-key-pepper, model-key]
+    secrets: [service-url, signing-key, wrapping-key, api-key-pepper, model-key]
     volumes:
       - ./config:/config:ro
       - reader:/run/ameen-reader
@@ -203,5 +207,6 @@ secrets:
   backup-url: { file: ./secrets/backup-url }
   backup-key: { file: ./secrets/backup-key }
   signing-key: { file: ./secrets/signing-key }
+  wrapping-key: { file: ./secrets/wrapping-key }
   api-key-pepper: { file: ./secrets/api-key-pepper }
   model-key: { file: ./secrets/model-key }

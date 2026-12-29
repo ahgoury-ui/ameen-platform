@@ -41,7 +41,7 @@ test('a secret for a deployment that runs: the place is one the modules make, an
 });
 
 /** The least that production needs, beside what is tried. */
-const PRODUCTION = { APP_ENV: 'production', STORE: 'sqlite', STORE_PATH: '/x.db', SIGNING_KEY_REF: 'file:signing-key', SECRETS_DIR: '/run/secrets', PACKS_TRUSTED_KEYS: '/k.json', MODEL_PROVIDER: 'own', MODEL_ROUTES: '/r.json', TRUSTED_PROXIES: 'none', READER_SOCKET: '/s' };
+const PRODUCTION = { APP_ENV: 'production', STORE: 'sqlite', STORE_PATH: '/x.db', SIGNING_KEY_REF: 'file:signing-key', WRAPPING_KEY_REF: 'file:wrapping-key', SECRETS_DIR: '/run/secrets', PACKS_TRUSTED_KEYS: '/k.json', MODEL_PROVIDER: 'own', MODEL_ROUTES: '/r.json', TRUSTED_PROXIES: 'none', READER_SOCKET: '/s' };
 const accepted = (told: Record<string, string>) => {
   const config = loadConfig(configFromEnv({ ...PRODUCTION, ...told }));
   checkConfig(config);

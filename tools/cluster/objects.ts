@@ -78,7 +78,7 @@ export function valuesOf({ image: [name, tag], settings, routes, nodes, here, po
   const from = (key: string, name = 'ameen-keys'): Plain => ({ name, key });
   return {
     image: { name, acceptTag: tag }, reader: { mode: 'closed' }, settings, modelRoutes: routes, model: { provider: 'own', firstStart: 'adopt' },
-    secrets: { database: from('service-url', 'ameen-database'), databaseOwner: from('owner-url', 'ameen-database-owner'), signingKey: from('signing-key'), apiKeyPepper: from('api-key-pepper'), more: [{ ...from('model-key', 'ameen-model'), as: 'model-key' }] },
+    secrets: { database: from('service-url', 'ameen-database'), databaseOwner: from('owner-url', 'ameen-database-owner'), signingKey: from('signing-key'), wrappingKey: from('wrapping-key'), apiKeyPepper: from('api-key-pepper'), more: [{ ...from('model-key', 'ameen-model'), as: 'model-key' }] },
     authority: { configMap: 'authority' }, trustedProxies: [nodes], expose: { kind: 'tls-elsewhere' },
     network: {
       ingressFrom: [{ ipBlock: { cidr: nodes } }],

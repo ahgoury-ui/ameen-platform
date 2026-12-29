@@ -4,8 +4,8 @@
  * After a failure the place is as empty as it was. Decision 0101.
  */
 import { ErrorCodes, PlatformError, isPlatformError, isoTimestamp, platformScope, systemClock, tenantScope, type TenantScope } from '@ameen/kernel';
-import { PostgresStore, SqliteStore, openCopyTarget, type CopyPlace, type CopyTarget, type StoreAdapter } from '@ameen/store';
-import { createTrust, type LedgerSigner, type Trust } from '@ameen/trust';
+import { PostgresStore, SqliteStore, openCopyTarget, type CopyPlace, type CopyTarget, type KeysState, type SealingOptions, type StoreAdapter } from '@ameen/store';
+import { LEDGER_STREAM, createTrust, type LedgerSigner, type Trust } from '@ameen/trust';
 import { RESERVED_TENANT, createPlatformLog } from '../platform-log.js';
 import { readCopy, type CopyHeader, type Counts } from './copy-file.js';
 
@@ -20,6 +20,8 @@ export interface RestoreOptions {
   readonly signer: LedgerSigner;
   /** Ledgers, such as `tenant/demo-shop`, whose damage was looked at and is accepted: it stays visible, and the server goes on refusing that tenant until the ledger is recovered. */
   readonly acceptDamage?: readonly string[];
+  /** How the server seals what it stores: without it a sealed copy cannot be looked at. */
+  readonly sealing?: SealingOptions;
 }
 
 export interface RestoreDone {
@@ -31,6 +33,10 @@ export interface RestoreDone {
   readonly damage: readonly string[];
   /** Tenants that were being erased when the copy was made. The erasure is to be made again. */
   readonly erasing: readonly string[];
+  /** Tenants whose key is not there, which was accepted: nothing of them was read or can be. One that was erased after the copy was made is to be erased again. */
+  readonly unreadable: readonly string[];
+  /** Those of them whose key is there and is another: that of a tenant made later under the same id, if the keys are those of this deployment. */
+  readonly replaced: readonly string[];
 }
 
 const PLATFORM_LEDGER = 'platform';
@@ -62,9 +68,9 @@ export async function restoreBackup(options: RestoreOptions): Promise<RestoreDon
   }
 }
 
-function openStore({ into, serviceUrl }: RestoreOptions, target: CopyTarget): StoreAdapter {
+function openStore({ into, serviceUrl, sealing }: RestoreOptions, target: CopyTarget): StoreAdapter {
   // Nothing is to be swept away while it is looked at. What is written meanwhile is brought to the disk by `publish`.
-  const quiet = { sweepMs: 24 * 60 * 60_000 };
+  const quiet = { sweepMs: 24 * 60 * 60_000, ...(sealing ? { sealing } : {}) };
   if (into.kind === 'sqlite') return new SqliteStore({ ...quiet, path: target.path ?? into.path, durable: false });
   if (serviceUrl === undefined) throw new PlatformError(ErrorCodes.VALIDATION_FAILED, 'the connection string of the server is needed to look at what was restored');
   return new PostgresStore({ ...quiet, url: serviceUrl });
@@ -77,10 +83,11 @@ async function lookThrough(options: RestoreOptions, target: CopyTarget, { takenA
   try {
     const trust = createTrust({ storage: store.storage, signer: options.signer, platformLog: createPlatformLog(store.storage), platformTenant: RESERVED_TENANT });
     const ledgers: { ledger: string; records: number }[] = [];
-    const [damage, erasing, found]: [string[], string[], Set<string>] = [[], [], new Set()];
+    const [damage, erasing, unreadable, replaced, found]: [string[], string[], string[], string[], Set<string>] = [[], [], [], [], new Set()];
     const verify = async (scope: Parameters<Trust['ledger']['verify']>[0], ledger: string): Promise<void> => {
-      const { records, findings } = await trust.ledger.verify(scope);
-      ledgers.push({ ledger, records });
+      const { records, findings } = await trust.ledger.verify(scope).catch(closedLedger(store, ledger === PLATFORM_LEDGER ? undefined : tenantScope(ledger.slice('tenant/'.length))));
+      // A ledger of which a record does not open was not counted: it is among the damage, not among those that were looked at.
+      if (records !== undefined) ledgers.push({ ledger, records });
       if (findings.length > 0) found.add(ledger);
       damage.push(...findings.map(({ code, sequence, detail }) => `${ledger}: ${code}${sequence === undefined ? '' : ` at record ${sequence}`}: ${detail}`));
     };
@@ -91,6 +98,15 @@ async function lookThrough(options: RestoreOptions, target: CopyTarget, { takenA
     const look = async (id: string): Promise<void> => {
       const scope = tenantScope(id);
       const ledger = `tenant/${id}`;
+      const keys = (await store.keys?.state(scope)) ?? 'open';
+      if (keys !== 'open') {
+        // What the tenant holds does not open, whatever the reason: nothing of it is read, and that is said of this tenant, not passed over and not held against the others.
+        found.add(ledger);
+        unreadable.push(id);
+        if (keys === 'other') replaced.push(id);
+        damage.push(`${ledger}: ${CLOSED[keys].replaceAll('<ledger>', ledger)}`);
+        return;
+      }
       await verify(scope, ledger);
       const read = await readDocuments(store, scope);
       documents += read.whole;
@@ -111,11 +127,50 @@ async function lookThrough(options: RestoreOptions, target: CopyTarget, { takenA
     const refused = [...found].filter((ledger) => !options.acceptDamage?.includes(ledger));
     if (refused.length > 0) throw new PlatformError(ErrorCodes.INTEGRITY_FAILED, `what the backup holds is damaged; nothing was restored:\n${damage.join('\n')}`);
     if (!found.has(PLATFORM_LEDGER)) await noteRestore(trust, { takenAt, tenants: ledgers.length - 1, accepted: [...found] });
-    return { ledgers, documents, damage, erasing };
+    return { ledgers, documents, damage, erasing, unreadable, replaced };
   } finally {
     await store.platform.close(platformScope());
   }
 }
+
+const closed = (error: unknown): error is PlatformError => isPlatformError(error) && (error.code === ErrorCodes.INTEGRITY_FAILED || error.code === ErrorCodes.CREDENTIAL_MISSING);
+
+/**
+ * A ledger that cannot be checked because something stored for it does not open, or is not what the platform stored, is damage of
+ * that ledger, with the record where that can be found, and not an end of the restore for everybody. A store or a key service that
+ * does not answer is no damage, and stays an error.
+ */
+function closedLedger(store: StoreAdapter, tenant: TenantScope | undefined): (error: unknown) => Promise<{ readonly records: undefined; readonly findings: readonly { readonly code: string; readonly sequence?: number; readonly detail: string }[] }> {
+  return async (error) => {
+    if (!closed(error)) throw error;
+    const sequence = tenant && (await firstClosed(store, tenant));
+    const detail = `what is stored does not open, or is not what the platform stored (${error.message}); the ledger could not be checked, and cannot be recovered by the operators. Damage among its last records stops whoever it belongs to; damage further back does not, and the ledger then goes on without a check`;
+    return { records: undefined, findings: [{ code: 'unreadable', ...(sequence === undefined ? {} : { sequence }), detail }] };
+  };
+}
+
+/** The first record of a tenant's ledger that the store does not give out. */
+async function firstClosed({ storage: { events } }: StoreAdapter, scope: TenantScope): Promise<number | undefined> {
+  for (let [after, limit] = [0, 500]; ; ) {
+    try {
+      const page = await events.read(scope, LEDGER_STREAM, { afterSequence: after, limit });
+      if (page.length === 0) return undefined;
+      after = page.at(-1)?.sequence ?? after + page.length;
+    } catch (error) {
+      if (!closed(error)) throw error;
+      // Somewhere in these: one by one from here.
+      if (limit === 1) return after + 1;
+      limit = 1;
+    }
+  }
+}
+
+/** Why nothing of a tenant in the copy can be read, and what to do about it. */
+const CLOSED: Readonly<Record<Exclude<KeysState, 'open'>, string>> = {
+  gone: 'the key of this tenant is not there, so nothing of it can be read. If it was erased after this copy was made, that is as it should be: restore with --accept-damage <ledger> and erase it again. If not, the place where the keys of the tenants are kept is not the one this copy belongs to',
+  other: 'a key of this tenant is there and does not open what the copy holds of it, so nothing of it can be read. Either the tenant was erased after this copy was made and made again under the same id, and the key is that of the later tenant; or the keys of the tenants, or the key they are wrapped under, are not those this copy belongs to. For a tenant that was made again: restore with --accept-damage <ledger>. Erasing it afterwards removes what came back and DESTROYS THE KEY THAT IS THERE, the one of the later tenant: do that only when the later tenant is not wanted any more. Nothing it stored can be read from then on, in no database and no copy, and the platform cannot read an archive back in: only its configuration comes back, from a bundle. If the later tenant is wanted, this copy is the wrong one for it: restore one that was made after it was made again',
+  broken: 'the list of the keys of this tenant is not there or cannot be read as one, while it holds sealed rows, so nothing of it can be read. Somebody changed the copy or the database it was made of. Restore with --accept-damage <ledger> only when the rest is wanted without it',
+};
 
 /** Whoever reads the ledger later must see that what happened between the copy and this record is missing, and why. */
 async function noteRestore(trust: Trust, data: { readonly takenAt: string; readonly tenants: number; readonly accepted: readonly string[] }): Promise<void> {
@@ -142,7 +197,7 @@ async function readDocuments({ storage: { blobs } }: StoreAdapter, scope: Tenant
         await blobs.get(scope, key);
         whole += 1;
       } catch (error) {
-        if (!isPlatformError(error) || error.code !== ErrorCodes.INTEGRITY_FAILED) throw error;
+        if (!closed(error)) throw error;
         damaged.push(key);
       }
     }

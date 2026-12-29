@@ -20,7 +20,8 @@ test('the keys: a step that fails leaves no file, and what is there is kept', (t
   }
   program('engine', 'echo "[$*]"');
   assert.equal(run(STEPS.keys, IMAGE).status, 0);
-  assert.deepEqual(files(), ['api-key-pepper', 'backup-key', 'signing-key']);
+  assert.deepEqual(files(), ['api-key-pepper', 'backup-key', 'signing-key', 'wrapping-key']);
+  assert.match(readFileSync(join(work, 'wrapping-key'), 'utf8'), /run --rm registry\.example\/ameen@sha256:0 tools\/make-wrapping-key\.mjs/);
   assert.match(readFileSync(join(work, 'signing-key'), 'utf8'), /run --rm registry\.example\/ameen@sha256:0 tools\/make-signing-key\.mjs/);
   const key = readFileSync(join(work, 'backup-key'), 'utf8');
   assert.equal(Buffer.from(key, 'base64url').length, 32);
@@ -31,7 +32,7 @@ test('the keys: a step that fails leaves no file, and what is there is kept', (t
 test('the secrets: with one file missing or empty nothing is made', (t) => {
   const { program, run, files, write, work } = place(t);
   program('kubectl', 'echo "$*" >> made');
-  const names = ['service-url', 'owner-url', 'backup-url', 'model-key', 'signing-key', 'api-key-pepper', 'backup-key'];
+  const names = ['service-url', 'owner-url', 'backup-url', 'model-key', 'signing-key', 'wrapping-key', 'api-key-pepper', 'backup-key'];
   for (const name of names) write(name, 'x');
   for (const empty of names) {
     write(empty, '');
@@ -41,7 +42,9 @@ test('the secrets: with one file missing or empty nothing is made', (t) => {
     write(empty, 'x');
   }
   assert.equal(run(STEPS.secrets).status, 0);
-  assert.equal(readFileSync(join(work, 'made'), 'utf8').trim().split('\n').length, 8);
+  const made = readFileSync(join(work, 'made'), 'utf8').trim().split('\n');
+  assert.equal(made.length, 8);
+  assert.ok(made.some((line) => /create secret generic ameen-keys .*--from-file=wrapping-key/.test(line)), 'the server is given the key it seals under');
 });
 
 test('the newest backup is carried out whole or not at all, and in again without going over one that is there', (t) => {

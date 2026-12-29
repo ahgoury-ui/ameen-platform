@@ -1,4 +1,5 @@
 import type { StoragePort } from '@ameen/kernel';
+import type { StoreKeys } from '../sealed/tenant-keys.js';
 import type { ChangeFeed } from '../changes.js';
 import { errorHandler, openFront, type StoreAdapter, type StoreOptions } from '../front/index.js';
 import type { StorePlatformPort } from '../front/platform.js';
@@ -22,6 +23,7 @@ export interface PostgresStoreOptions extends StoreOptions {
 export class PostgresStore implements StoreAdapter {
   readonly storage: StoragePort;
   readonly platform: StorePlatformPort;
+  readonly keys?: StoreKeys;
 
   constructor(options: PostgresStoreOptions) {
     let feed: ChangeFeed | undefined;
@@ -34,5 +36,6 @@ export class PostgresStore implements StoreAdapter {
     feed = front.feed;
     this.storage = front.storage;
     this.platform = front.platform;
+    if (front.keys) this.keys = front.keys;
   }
 }

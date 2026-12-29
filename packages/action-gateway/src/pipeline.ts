@@ -11,7 +11,7 @@ import { digestOf, isRecord, isText, iso, keyOf, publicError } from './common.js
 import { createPending, discardPending, expiryOf, type ConfirmationMethod } from './confirmation.js';
 import { UNKNOWN_ACTOR, isCustomer, isLevel, readActor, textOf } from './envelope.js';
 import { failedOutcome, runAuthorised, settle, type Parts } from './execute.js';
-import { aboutOf, mayStay, note, type About } from './personal.js';
+import { aboutOf, mayStay, note, takeBack, type About } from './personal.js';
 import { actionPart, bodyOf, nameFor, policyPart, refusedFields, writeBody, type Envelope } from './receipts.js';
 import { advanceRequest, claimRequest, pendingReceipt, replayedOutcome, requestKey, type RequestHandle } from './requests.js';
 import type { Deps } from './types.js';
@@ -119,8 +119,12 @@ async function decide(deps: Deps, parts: Parts, scope: TenantScope, call: Call):
   try {
     person = await aboutOf(deps, scope, request.customer.id, request.erasureStamp);
     // Longer than the record, whose time begins again with each of its states.
-    await note(deps, scope, person, 'r', requestKey(deps, request.idempotencyKey), 2 * deps.limits.requestRetentionMs);
-    claim = await claimRequest(deps, scope, request.idempotencyKey, fingerprint, person.customerId === undefined ? undefined : personKey(deps.crypto, scope, person.customerId));
+    const [key, noteMs] = [requestKey(deps, request.idempotencyKey), 2 * deps.limits.requestRetentionMs];
+    await note(deps, scope, person, 'r', key, noteMs);
+    claim = await claimRequest(deps, scope, request.idempotencyKey, fingerprint, person.customerId === undefined ? undefined : personKey(deps.crypto, scope, person.customerId)).catch(async (error: unknown) => {
+      await takeBack(deps, scope, person, 'r', key, noteMs);
+      throw error;
+    });
     await mayStay(deps, scope, person, 'r', claim.handle.key, claim.fresh);
   } catch (error) {
     return refuse(isPlatformError(error) && error.code === ErrorCodes.CONFLICT ? ErrorCodes.CONFLICT : ErrorCodes.UNAVAILABLE);

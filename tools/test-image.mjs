@@ -70,6 +70,9 @@ function settings() {
   const signing = run(process.execPath, [join(repoRoot, 'tools/make-signing-key.mjs')]);
   assert.equal(signing.status, 0, signing.stderr);
   writeFileSync(join(own, 'signing-key.json'), signing.stdout);
+  const wrapping = run(process.execPath, [join(repoRoot, 'tools/make-wrapping-key.mjs')]);
+  assert.equal(wrapping.status, 0, wrapping.stderr);
+  writeFileSync(join(own, 'wrapping-key'), wrapping.stdout);
   copyFileSync(join(repoRoot, 'deploy/compose/config/model-routes.example.json'), join(own, 'model-routes.json'));
   chmodSync(base, 0o755);
   return own;
@@ -78,7 +81,7 @@ function settings() {
 let config = '';
 /** A production server with a store of its own. @param {string} name @param {string} role */
 function serve(name, role) {
-  const variables = { ROLE: role, STORE: 'sqlite', STORE_PATH: '/data/ameen.db', TRUSTED_PROXIES: 'none', SECRETS_DIR: '/config', SIGNING_KEY_REF: 'file:signing-key.json', PACKS_TRUSTED_KEYS: '/config/pack-keys.json', MODEL_PROVIDER: 'own', MODEL_ROUTES: '/config/model-routes.json', MODEL_FIRST_START: 'empty' };
+  const variables = { ROLE: role, STORE: 'sqlite', STORE_PATH: '/data/ameen.db', TRUSTED_PROXIES: 'none', SECRETS_DIR: '/config', SIGNING_KEY_REF: 'file:signing-key.json', WRAPPING_KEY_REF: 'file:wrapping-key', PACKS_TRUSTED_KEYS: '/config/pack-keys.json', MODEL_PROVIDER: 'own', MODEL_ROUTES: '/config/model-routes.json', MODEL_FIRST_START: 'empty' };
   engineRun(['run', '--detach', '--name', `${mark}-${name}`, '--network', mark, ...WALLS, '--user', '54321:0', '--tmpfs', '/data:rw,mode=1777', '--volume', `${config}:/config:ro`, ...SOCKET, ...Object.entries(variables).flatMap(([key, value]) => ['--env', `${key}=${value}`]), image]);
 }
 /** The status of an answer, asked for from inside. @param {string} name @param {string} path */

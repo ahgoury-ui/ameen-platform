@@ -50,7 +50,7 @@ test('the names in the guide are those of the modules', () => {
   }
 });
 
-const VALUES = Object.fromEntries(['admin-password', 'owner-password', 'service-password', 'signing-key', 'api-key-pepper', 'model-key'].map((name) => [name, `VALUE-OF-${name}`]));
+const VALUES = Object.fromEntries(['admin-password', 'owner-password', 'service-password', 'signing-key', 'wrapping-key', 'api-key-pepper', 'model-key'].map((name) => [name, `VALUE-OF-${name}`]));
 /** Each stand-in writes down how it was called, and what it was given beside that. */
 const CALLS: Record<Cloud, readonly [program: string, text: string]> = {
   gcp: ['gcloud', 'echo "$*" >> calls\ncase "$*" in *--data-file=-*) printf "%s|" "$4" >> given; cat >> given; echo >> given ;; esac'],
@@ -107,6 +107,7 @@ test('the secrets are made once, each of its own, and one that could not be made
   assert.equal(new Set(made).size, 4);
   for (const one of made) assert.match(one, /^[0-9a-f]{64}\r?\n$/);
   assert.match(read('signing-key'), /run --rm registry\.example\/ameen@sha256:0 tools\/make-signing-key\.mjs/);
+  assert.match(read('wrapping-key'), /run --rm registry\.example\/ameen@sha256:0 tools\/make-wrapping-key\.mjs/);
   assert.equal(run().status, 0);
   assert.deepEqual(['admin-password', 'api-key-pepper', 'owner-password', 'service-password'].map(read), made);
 });

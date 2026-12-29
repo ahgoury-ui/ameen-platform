@@ -84,7 +84,8 @@ test('the server is told what it accepts in production, in each role, and the fi
     const { terminationGracePeriodSeconds, volumes } = pod['spec'].template.spec;
     assert.ok(terminationGracePeriodSeconds * 1000 >= config.server.shutdownGraceMs + 20_000 + 1000 * server['lifecycle'].preStop.sleep.seconds);
     const mounted = volumes.find(({ name }: Plain) => name === 'secrets').projected.sources.flatMap(({ secret }: Plain) => secret.items.map(({ path }: Plain) => path));
-    assert.deepEqual(mounted, ['service-url', 'signing-key', 'api-key-pepper', 'model-key']);
+    assert.deepEqual(mounted, ['service-url', 'signing-key', 'wrapping-key', 'api-key-pepper', 'model-key']);
+    assert.equal(config.keys.wrappingKeyRef, 'file:wrapping-key');
   }
   assert.deepEqual(parseOperatorSettings(files['settings.json'], ['env', 'file'], true).apiKeyPeppers, ['file:api-key-pepper']);
   assert.deepEqual(JSON.parse(files['pack-keys.json']), { keys: [] });
@@ -134,7 +135,10 @@ test('no Secret and no value of one is made; each pod is given only its own', ()
   const names = (object: Plain): string[] => (podOf(object as never) as Plain)['spec'].volumes.flatMap(({ projected }: Plain) => projected?.sources ?? []).map(({ secret }: Plain) => secret.name);
   assert.deepEqual(names(one(all, 'Job', 'shop-migrate')), ['ameen-database-owner']);
   assert.deepEqual(names(one(all, 'CronJob', 'shop-backup')), ['ameen-database-backup', 'ameen-backup']);
-  assert.deepEqual(names(one(all, 'Deployment', 'shop-server')), ['ameen-database', 'ameen-keys', 'ameen-keys', 'ameen-model']);
+  // The signing key, the key the keys of the tenants are sealed under, and the pepper are three files of one Secret. The migration and the backup open no row, and have none of them.
+  const given = (object: Plain): string[] => (podOf(object as never) as Plain)['spec'].volumes.flatMap(({ projected }: Plain) => projected?.sources ?? []).flatMap(({ secret }: Plain) => secret.items.map(({ path }: Plain) => `${secret.name}/${path}`));
+  assert.deepEqual(given(one(all, 'Deployment', 'shop-server')), ['ameen-database/service-url', 'ameen-keys/signing-key', 'ameen-keys/wrapping-key', 'ameen-keys/api-key-pepper', 'ameen-model/model-key']);
+  for (const other of [one(all, 'Job', 'shop-migrate'), one(all, 'CronJob', 'shop-backup')]) assert.ok(!given(other).some((file) => /wrapping-key|signing-key/.test(file)));
   for (const object of all) for (const { env = [], envFrom } of podOf(object as never) ? containersOf(podOf(object as never) as never) : []) assert.ok(envFrom === undefined && env.every(({ valueFrom }: Plain) => valueFrom === undefined), 'a secret in an environment');
 });
 
@@ -236,8 +240,11 @@ test('a restore has the four secrets it needs, reads the file and cannot change 
   assert.equal(job['spec'].backoffLimit, 0, 'a second try is a person\'s to begin');
   const program = container(job, 'restore');
   assert.deepEqual(program['args'], ['tools/restore.mjs', '/backups/ameen-20261228T072618144Z.backup']);
-  const { STORE_URL_REF, OWNER_URL_REF, BACKUP_KEY_REF, SIGNING_KEY_REF } = environment(program);
-  assert.deepEqual([STORE_URL_REF, OWNER_URL_REF, BACKUP_KEY_REF, SIGNING_KEY_REF], ['file:service-url', 'file:owner-url', 'file:backup-key', 'file:signing-key']);
+  const { STORE_URL_REF, OWNER_URL_REF, BACKUP_KEY_REF, SIGNING_KEY_REF, WRAPPING_KEY_REF } = environment(program);
+  assert.deepEqual([STORE_URL_REF, OWNER_URL_REF, BACKUP_KEY_REF, SIGNING_KEY_REF, WRAPPING_KEY_REF], ['file:service-url', 'file:owner-url', 'file:backup-key', 'file:signing-key', 'file:wrapping-key']);
+  // What it restores is sealed: it looks at it as the server will, with the key the keys of the tenants are sealed under.
+  const given = job['spec'].template.spec.volumes.find(({ name }: Plain) => name === 'secrets').projected.sources.flatMap(({ secret }: Plain) => secret.items.map(({ path }: Plain) => path));
+  assert.deepEqual(given, ['service-url', 'owner-url', 'backup-key', 'signing-key', 'wrapping-key']);
   assert.ok(program['volumeMounts'].find(({ name }: Plain) => name === 'backups').readOnly);
   const helper = one(all, 'Deployment', 'shop-backup-files')['spec'].template.spec;
   assert.deepEqual([helper.containers.length, helper.volumes], [1, [{ name: 'backups', persistentVolumeClaim: { claimName: 'ameen-backups' } }]]);

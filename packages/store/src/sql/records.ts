@@ -182,10 +182,11 @@ export function sqlBlobs(db: SqlDatabase): BlobBackend {
         return found && { row: found, bytes: found.bytes ?? new Uint8Array() };
       }),
     delete: (tenantId, key) => db.tenant(tenantId, 'write', async (tx) => (await tx.run('DELETE FROM blobs WHERE tenant_id = $1 AND key = $2', [tenantId, key])) > 0),
-    list: (tenantId, range) =>
+    list: (tenantId, range, beginning) =>
       db.tenant(tenantId, 'read', (tx) => {
         const { sql, params } = rangeSql(range, 2);
-        return tx.all<BlobRow>(`SELECT ${BLOB} FROM blobs WHERE tenant_id = $1 AND ${sql}`, [tenantId, ...params]);
+        const begins = beginning === undefined ? '' : ` AND substr(bytes, 1, ${beginning.byteLength}) = $6`;
+        return tx.all<BlobRow>(`SELECT ${BLOB} FROM blobs WHERE tenant_id = $1${begins} AND ${sql}`, [tenantId, ...params, ...(beginning === undefined ? [] : [beginning])]);
       }),
   };
 }

@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import type { IncomingMessage } from 'node:http';
 import { test } from 'node:test';
+import { sealingFor } from '../src/keys/sealing.js';
 import { createOutbound, type TransportRequest } from '@ameen/action-gateway';
 import { RESUME_QUEUE } from '@ameen/agent-runtime';
 import type { Identity } from '@ameen/identity';
@@ -62,10 +63,21 @@ test('the gate in memory holds a bounded number of addresses, however many come'
 test('production does not start on what is made for a demonstration, and every reason is named', () => {
   const production = { environment: 'production', trust: { signingKeyRef: 'env:SIGNING_KEY' } };
   const problems = problemsOf(() => checkConfig(loadConfig(production)));
-  for (const word of ['STORE=memory', 'MODEL_PROVIDER=mock', 'PACKS_TRUSTED_KEYS', 'TRUSTED_PROXIES must say', 'READER_SOCKET must name']) assert.ok(problems.some((problem) => problem.includes(word)), word);
+  for (const word of ['STORE=memory', 'WRAPPING_KEY_REF is required', 'MODEL_PROVIDER=mock', 'PACKS_TRUSTED_KEYS', 'TRUSTED_PROXIES must say', 'READER_SOCKET must name']) assert.ok(problems.some((problem) => problem.includes(word)), word);
   assert.throws(() => loadConfig({ environment: 'production' }), /signingKeyRef/);
-  const sound = { ...production, store: { kind: 'postgres', urlRef: 'env:DATABASE_URL' }, model: { provider: 'main', routesPath: './routes.json' }, packs: { trustedKeysPath: './keys.json' }, server: { trustedProxies: ['none'], readerSocket: './reader.sock' } };
+  const sound = { ...production, store: { kind: 'postgres', urlRef: 'env:DATABASE_URL' }, keys: { directory: './keys', wrappingKeyRef: 'env:WRAPPING_KEY' }, model: { provider: 'main', routesPath: './routes.json' }, packs: { trustedKeysPath: './keys.json' }, server: { trustedProxies: ['none'], readerSocket: './reader.sock' } };
   assert.deepEqual(problemsOf(() => checkConfig(loadConfig(sound))), []);
+  // What is stored is sealed: without a key to wrap the keys of the tenants, nothing starts.
+  assert.match(problemsOf(() => checkConfig(loadConfig({ ...sound, keys: { directory: './keys' } }))).join(), /^WRAPPING_KEY_REF is required/);
+  // Keys that are kept as they are, are taken only where that is said, and then only to be sealed.
+  assert.equal(loadConfig(sound).keys.unsealed, 'refuse');
+  assert.deepEqual(problemsOf(() => checkConfig(loadConfig({ ...sound, keys: { ...sound.keys, unsealed: 'adopt' } }))), []);
+  assert.match(problemsOf(() => checkConfig(loadConfig({ keys: { unsealed: 'adopt' } }))).join(), /KEYS_UNSEALED=adopt/);
+  const adopted: string[] = [];
+  const stores = [{ kind: 'postgres', urlRef: 'env:DATABASE_URL' }, { kind: 'sqlite', path: './store.db' }] as const;
+  const options = stores.map((store) => sealingFor(loadConfig({ ...sound, store, keys: { wrappingKeyRef: 'env:WRAPPING_KEY', unsealed: 'adopt' } }), `w1:${'A'.repeat(43)}`, { adopting: () => adopted.push(store.kind) }));
+  assert.deepEqual([adopted, (options[0]?.keys as { adoptUnsealed?: boolean }).adoptUnsealed], [['postgres', 'sqlite'], true]);
+  assert.equal((sealingFor(loadConfig({ ...sound, keys: { wrappingKeyRef: 'env:WRAPPING_KEY' } }), `w1:${'A'.repeat(43)}`).keys as { adoptUnsealed?: boolean }).adoptUnsealed, false);
   assert.equal(problemsOf(() => checkConfig(loadConfig({ ...sound, server: { trustedProxies: ['0.0.0.0/0'], readerSocket: './reader.sock' } }))).length, 1);
   assert.equal(problemsOf(() => checkConfig(loadConfig({ ...sound, server: { trustedProxies: ['none', '10.0.0.0/8'], readerSocket: './reader.sock' } }))).length, 1, 'none, and an address');
   assert.deepEqual(problemsOf(() => checkConfig(loadConfig({ ...sound, server: { trustedProxies: ['10.0.0.0/8'], readWithoutWalls: 'accept' } }))), []);

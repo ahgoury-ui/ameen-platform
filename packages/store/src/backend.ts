@@ -138,14 +138,18 @@ export interface BlobBackend {
   put(tenantId: TenantId, blob: Omit<BlobRow, 'createdAt'>, bytes: Uint8Array): Promise<BlobRow>;
   get(tenantId: TenantId, key: string): Promise<{ readonly row: BlobRow; readonly bytes: Uint8Array } | undefined>;
   delete(tenantId: TenantId, key: string): Promise<boolean>;
-  list(tenantId: TenantId, range: KeyRange): Promise<readonly BlobRow[]>;
+  /** With `beginning`: only those whose bytes begin like that. */
+  list(tenantId: TenantId, range: KeyRange, beginning?: Uint8Array): Promise<readonly BlobRow[]>;
 }
 
 export interface HoldingBackend {
-  /** The groups in use, in order. An entry that expired puts no namespace in use. */
-  names(tenantId: TenantId, kind: HoldingKind, range: KeyRange): Promise<readonly string[]>;
-  /** Deletes every row of the tenant, whatever it is in, for the erasure with this mark. */
-  erase(tenantId: TenantId, mark: string): Promise<void>;
+  /**
+   * The groups in use, in order. An entry that expired puts no namespace in use.
+   * With `beginning`: only the groups in which the text of something begins like that; of vectors, which hold no such text, none.
+   */
+  names(tenantId: TenantId, kind: HoldingKind, range: KeyRange, beginning?: string): Promise<readonly string[]>;
+  /** Deletes every row of the tenant, whatever it is in, for the erasure with this mark. With `namespace`: the key-value entries of that namespace only, which is how the keys of a tenant go before its rows. */
+  erase(tenantId: TenantId, mark: string, namespace?: string): Promise<void>;
 }
 
 export interface LeaseRow {

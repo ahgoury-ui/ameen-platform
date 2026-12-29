@@ -12,14 +12,14 @@ import type { World } from './world.js';
 
 export type Operator = <T>(does: (server: PlatformServer) => Promise<T>) => Promise<T>;
 
-/** `database`: the address of the database for this machine. The secrets are the files in the folder of the world. */
+/** `database`: the address of the database for this machine. The secrets are the files in the folder of the world: the key the keys of the tenants are sealed under is the one the cluster has, or neither would open what the other wrote. */
 export function operatorOf(world: World, database: string): Operator {
   const [settingsPath, routesPath] = [join(world.folder, 'settings.json'), join(world.folder, 'routes.json')];
   writeFileSync(settingsPath, JSON.stringify(world.settings));
   writeFileSync(routesPath, JSON.stringify(world.routes));
   return async (does) => {
     const server = await startServer({
-      config: { environment: 'test', role: 'edge', store: { kind: 'postgres', urlRef: 'env:DATABASE_URL' }, secrets: { directory: world.folder }, trust: { signingKeyRef: 'file:signing-key' }, model: { provider: 'own', routesPath }, packs: { directory: join(ROOT, 'packs') }, server: { port: 0, settingsPath } },
+      config: { environment: 'test', role: 'edge', store: { kind: 'postgres', urlRef: 'env:DATABASE_URL' }, secrets: { directory: world.folder }, trust: { signingKeyRef: 'file:signing-key' }, keys: { wrappingKeyRef: 'file:wrapping-key' }, model: { provider: 'own', routesPath }, packs: { directory: join(ROOT, 'packs') }, server: { port: 0, settingsPath } },
       hooks: PACK_HOOKS, environment: { DATABASE_URL: database }, log: () => undefined,
     });
     return does(server).finally(() => server.stop());

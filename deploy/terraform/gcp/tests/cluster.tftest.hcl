@@ -45,7 +45,7 @@ run "chart" {
     error_message = "the database is as closed as with Cloud Run"
   }
   assert {
-    condition     = length(google_secret_manager_secret.this) == 6 && length(google_secret_manager_secret_version.config) == 0
+    condition     = length(google_secret_manager_secret.this) == 7 && length(google_secret_manager_secret_version.config) == 0
     error_message = "the places are there, and nothing is written into the key store"
   }
   assert {
@@ -59,7 +59,7 @@ run "places_first" {
     image = ""
   }
   assert {
-    condition     = length(helm_release.this) == 0 && length(google_secret_manager_secret.this) == 6
+    condition     = length(helm_release.this) == 0 && length(google_secret_manager_secret.this) == 7
     error_message = "without an image the chart is not installed"
   }
 }

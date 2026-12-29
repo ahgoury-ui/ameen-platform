@@ -17,6 +17,8 @@ import { askReader, reachOut } from './lib/image-probes.mjs';
 const MACHINE = 'registry.access.redhat.com/ubi10/ubi-init@sha256:95ccefb39c2ca210b20f30da27d6340af6da28f1a23f9c81731351c42c567094';
 /** The program of the other recipe. */
 const CADDY = /image: (\S*caddy\S*)/.exec(readFileSync(join(repoRoot, 'deploy/compose/compose.yaml'), 'utf8'))?.[1] ?? '';
+/** The step of the guide that moves the files of the old database away. The directory of the keys of the tenants beside them stays: the restore needs it. */
+const AWAY = /sudo (sh -c 'for file in \/var\/lib\/ameen\/ameen\.db [^\n]*done')/.exec(readFileSync(join(repoRoot, 'docs/guides/deploy.md'), 'utf8'))?.[1] ?? 'false';
 const { values } = parseArgs({ options: { image: { type: 'string' }, keys: { type: 'string' } } });
 const engine = findEngine();
 const mark = `ameen-vm-${process.pid}`;
@@ -160,7 +162,9 @@ const CHECKS = [
     shell('systemctl is-active ameen && systemctl stop ameen');
     shell(`! systemctl start ameen-restore@${name}`);
     assert.match(shell(`journalctl --no-pager -u 'ameen-restore@*'`), /empty place only/);
-    shell(`rm ${data}/ameen.db*`);
+    const keys = shell(`ls ${data}/ameen.db.keys`);
+    shell(`mkdir /var/lib/ameen-before && ${AWAY} && ! ls ${data}/ameen.db ${data}/ameen.db-* 2>/dev/null`);
+    assert.equal(shell(`ls ${data}/ameen.db.keys`), keys, 'the keys of the tenants are where they were');
     shell(`systemctl reset-failed; systemctl start ameen-restore@${name}`);
     assert.match(shell(`journalctl --no-pager -u 'ameen-restore@*' -n 5`), /everything up to .* is back/);
     assert.equal(shell(`stat -c '%a %U' ${data}/ameen.db`).trim(), '600 ameen');

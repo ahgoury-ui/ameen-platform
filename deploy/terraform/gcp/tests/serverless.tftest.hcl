@@ -45,6 +45,10 @@ override_resource {
   values = { id = "projects/demo-project/secrets/ameen-signing-key" }
 }
 override_resource {
+  target = google_secret_manager_secret.this["wrapping-key"]
+  values = { id = "projects/demo-project/secrets/ameen-wrapping-key" }
+}
+override_resource {
   target = google_secret_manager_secret.this["api-key-pepper"]
   values = { id = "projects/demo-project/secrets/ameen-api-key-pepper" }
 }
@@ -98,7 +102,7 @@ run "everything" {
   }
 
   assert {
-    condition     = toset(keys(google_secret_manager_secret.this)) == toset(["admin-password", "owner-password", "service-password", "signing-key", "api-key-pepper", "model-key"])
+    condition     = toset(keys(google_secret_manager_secret.this)) == toset(["admin-password", "owner-password", "service-password", "signing-key", "wrapping-key", "api-key-pepper", "model-key"])
     error_message = "a place for each secret"
   }
   assert {
@@ -112,7 +116,7 @@ run "everything" {
 
   assert {
     condition = toset([for one in google_secret_manager_secret_iam_member.reads : "${one.member} ${one.role} ${one.secret_id}"]) == toset([
-      for pair in ["server service-password", "server signing-key", "server api-key-pepper", "server model-key", "migrate owner-password", "roles admin-password", "roles owner-password", "roles service-password"] :
+      for pair in ["server service-password", "server signing-key", "server wrapping-key", "server api-key-pepper", "server model-key", "migrate owner-password", "roles admin-password", "roles owner-password", "roles service-password"] :
       "serviceAccount:${google_service_account.this[split(" ", pair)[0]].email} roles/secretmanager.secretAccessor ${google_secret_manager_secret.this[split(" ", pair)[1]].id}"
     ])
     error_message = "each identity reads its own secrets and no other"
@@ -172,6 +176,7 @@ run "everything" {
       SETTINGS_PATH      = "/config/settings/settings.json"
       SHUTDOWN_GRACE_MS  = "5000"
       SIGNING_KEY_REF    = "env:SIGNING_KEY"
+      WRAPPING_KEY_REF   = "env:WRAPPING_KEY"
       STORE              = "postgres"
       STORE_URL_REF      = "env:DATABASE_URL"
       TRUSTED_PROXIES    = "203.0.113.9,169.254.0.0/16"
@@ -180,7 +185,7 @@ run "everything" {
   }
   assert {
     condition = alltrue([for containers in [google_cloud_run_v2_service.edge[0].template[0].containers, google_cloud_run_v2_worker_pool.worker[0].template[0].containers] :
-      { for env in containers[0].env : env.name => env.value_source[0].secret_key_ref[0].secret if length(env.value_source) > 0 } == { PGPASSWORD = "ameen-service-password", SIGNING_KEY = "ameen-signing-key", API_KEY_PEPPER = "ameen-api-key-pepper", MODEL_KEY = "ameen-model-key" }
+      { for env in containers[0].env : env.name => env.value_source[0].secret_key_ref[0].secret if length(env.value_source) > 0 } == { PGPASSWORD = "ameen-service-password", SIGNING_KEY = "ameen-signing-key", WRAPPING_KEY = "ameen-wrapping-key", API_KEY_PEPPER = "ameen-api-key-pepper", MODEL_KEY = "ameen-model-key" }
     ])
     error_message = "secrets come by reference"
   }
@@ -232,7 +237,7 @@ run "places_first" {
     schema_image = ""
   }
   assert {
-    condition     = length(google_cloud_run_v2_service.edge) == 0 && length(google_cloud_run_v2_worker_pool.worker) == 0 && length(google_cloud_run_v2_job.this) == 0 && length(google_secret_manager_secret.this) == 6 && output.address == "203.0.113.9"
+    condition     = length(google_cloud_run_v2_service.edge) == 0 && length(google_cloud_run_v2_worker_pool.worker) == 0 && length(google_cloud_run_v2_job.this) == 0 && length(google_secret_manager_secret.this) == 7 && output.address == "203.0.113.9"
     error_message = "without an image there are the places, the database and the way in, and nothing that runs"
   }
 }

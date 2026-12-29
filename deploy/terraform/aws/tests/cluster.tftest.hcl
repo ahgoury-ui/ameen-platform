@@ -47,7 +47,7 @@ run "chart" {
     error_message = "the database is as closed as with ECS"
   }
   assert {
-    condition     = toset(keys(aws_secretsmanager_secret.this)) == toset(["owner-password", "service-password", "signing-key", "api-key-pepper", "model-key"])
+    condition     = toset(keys(aws_secretsmanager_secret.this)) == toset(["owner-password", "service-password", "signing-key", "wrapping-key", "api-key-pepper", "model-key"])
     error_message = "the places are there"
   }
   assert {
@@ -61,7 +61,7 @@ run "places_first" {
     image = ""
   }
   assert {
-    condition     = length(helm_release.this) == 0 && length(aws_secretsmanager_secret.this) == 5
+    condition     = length(helm_release.this) == 0 && length(aws_secretsmanager_secret.this) == 6
     error_message = "without an image the chart is not installed"
   }
 }

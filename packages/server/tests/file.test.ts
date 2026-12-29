@@ -65,3 +65,31 @@ test('a reader who takes nothing any more is let go, and one who is slow is not'
   assert.equal(bytes, 30 * MEGABYTE);
   assert.ok(Date.now() - began > 600, String(Date.now() - began));
 });
+
+test('a file that fails right after its first piece, before the server has come round to its sockets, is an answer that began and broke off', { timeout: 30_000 }, async (t) => {
+  // Nothing between the first piece and the failure waits for anything outside: what was written is still held back when the connection is ended.
+  async function* body(): AsyncGenerator<Uint8Array> {
+    yield new Uint8Array(1024);
+    throw new Error('the closing entry cannot be written');
+  }
+  let failed = 0;
+  const server = createServer((_, response) => void sendFile(response, new Download('a.tar', body())).catch(() => void (failed += 1)));
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => {
+    server.close();
+    server.closeAllConnections();
+  });
+  const outgoing = request({ port: (server.address() as AddressInfo).port, host: '127.0.0.1', agent: false });
+  const answered = new Promise<number | string>((resolve) => {
+    outgoing.on('error', (error) => resolve(error.message));
+    outgoing.on('response', (response: IncomingMessage) => {
+      response.on('error', () => undefined);
+      response.on('close', () => resolve(response.complete ? 'whole' : (response.statusCode ?? 0)));
+      response.resume();
+    });
+  });
+  outgoing.end();
+  assert.equal(await answered, 200, 'the reader sees that a file began and did not end, not a connection that said nothing');
+  assert.equal(failed, 1);
+});

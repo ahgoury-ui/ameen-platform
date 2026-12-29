@@ -20,6 +20,7 @@ It runs as a user without rights (`65532:0`, or any other of group 0), with a fi
 | `tools/backup.mjs`, `tools/restore.mjs` | [backup and restore](#backup-and-restore) |
 | `tools/probe.mjs /readyz` | ready or not, by its exit code; also `/livez` |
 | `tools/make-signing-key.mjs` | makes the key that receipts are signed with |
+| `tools/make-wrapping-key.mjs` | makes the key that the keys of tenants are sealed under ([keys](keys.md)) |
 | `tools/make-roles.mjs`, `tools/place-files.mjs` | make the roles of a managed database, and write files where none can be mounted ([clouds](clouds.md)) |
 | `tools/verify-ledger.mjs` | checks an exported ledger |
 
@@ -173,7 +174,7 @@ docker compose up --detach
 
 **Traces, metrics and logs** for a collector of yours: guide [Telemetry](telemetry.md#switch-it-on).
 
-**Keep `secrets/` safe and apart from the data**, above all `backup-key` and `signing-key`: [what is lost without them](#backup-and-restore).
+**Keep `secrets/` safe and apart from the data**, above all `backup-key`, `wrapping-key` and `signing-key`: [what is lost without them](#backup-and-restore).
 
 If the network `172.30.41.0/24` is taken on your machine, change it in three places of `compose.yaml`: the subnet with its range, Caddy's address and `TRUSTED_PROXIES`.
 
@@ -253,6 +254,7 @@ Put the addresses of the database for its three roles into the files `service-ur
   }
   random() { openssl rand -base64 32 | tr '+/' '-_' | tr -d '=\n'; }
   make signing-key "${ENGINE:-docker}" run --rm "$AMEEN_IMAGE" tools/make-signing-key.mjs
+  make wrapping-key "${ENGINE:-docker}" run --rm "$AMEEN_IMAGE" tools/make-wrapping-key.mjs
   make api-key-pepper random
   make backup-key random
 )
@@ -263,7 +265,7 @@ Bring them into the cluster. Nothing is made when a file is missing or empty; if
 ```
 (
   set -eu
-  for name in service-url owner-url backup-url model-key signing-key api-key-pepper backup-key; do
+  for name in service-url owner-url backup-url model-key signing-key wrapping-key api-key-pepper backup-key; do
     [ -s "$name" ] || { echo "$name is missing or empty: nothing was made" >&2; exit 1; }
   done
   kubectl create namespace ameen
@@ -271,7 +273,7 @@ Bring them into the cluster. Nothing is made when a file is missing or empty; if
   kubectl --namespace ameen create secret generic ameen-database --from-file=service-url
   kubectl --namespace ameen create secret generic ameen-database-owner --from-file=owner-url
   kubectl --namespace ameen create secret generic ameen-database-backup --from-file=backup-url
-  kubectl --namespace ameen create secret generic ameen-keys --from-file=signing-key --from-file=api-key-pepper
+  kubectl --namespace ameen create secret generic ameen-keys --from-file=signing-key --from-file=wrapping-key --from-file=api-key-pepper
   kubectl --namespace ameen create secret generic ameen-backup --from-file=backup-key
   kubectl --namespace ameen create secret generic ameen-model --from-file=model-key
 )
@@ -530,6 +532,8 @@ SQL
 |---|---|
 | `backup-key` | **no backup can ever be opened.** Changed: old files need the old one |
 | `signing-key` | the ledgers and receipts of before do not verify any more, and a restore refuses all of them |
+| `wrapping-key` | **nothing a tenant stored can be read**, in the database or in a backup of it ([keys](keys.md)) |
+| the directory with the keys of the tenants: `KEYS_DIR`, or `<STORE_PATH>.keys` beside a SQLite file (systemd: `/var/lib/ameen/ameen.db.keys`). Not with Compose or PostgreSQL without `KEYS_DIR`, where they are rows of the database | **nothing those tenants stored can be read**, in the database or in a backup. Copy it to another place whenever a tenant is made, and keep only the newest copy: an older one is what makes an erased tenant readable again ([keys](keys.md)) |
 | `api-key-pepper` | every API key that was issued is worthless |
 | the settings: `settings.json`, `model-routes.json`, `pack-keys.json`, `.env` (Compose) or `ameen.env` and `caddy.env` (systemd), and what you changed in `compose.yaml` or the units; the key of the model provider, secrets of tenants' systems | the server does not start, or does not reach them; they can be made or asked for again |
 
@@ -551,11 +555,14 @@ image=$(docker compose config --images postgres) && [ -n "$image" ] &&
   docker compose up --detach
 
 # systemd with SQLite; the file of the backup belongs to the user ameen
-sudo systemctl stop ameen && sudo mkdir /var/lib/ameen-before && sudo sh -c 'mv /var/lib/ameen/ameen.db* /var/lib/ameen-before/' &&
+sudo systemctl stop ameen && sudo mkdir /var/lib/ameen-before &&
+  sudo sh -c 'for file in /var/lib/ameen/ameen.db /var/lib/ameen/ameen.db-*; do [ ! -e "$file" ] || mv "$file" /var/lib/ameen-before/ || exit 1; done' &&
   sudo systemctl start ameen-restore@<file> &&
   sudo systemctl start ameen
 sudo journalctl -u 'ameen-restore@*' -n 40
 ```
+
+**The directory `ameen.db.keys` stays where it is** (or the one `KEYS_DIR` names): it holds the keys of the tenants, and what the backup holds is sealed under them. Without it the restore refuses every tenant. On a new machine put your copy of it there before the restore ([keys](keys.md)).
 
 Each step runs only when the one before it succeeded: **the server is not started after a restore that failed**, and the old database is still in the volume `ameen_postgres_before` or the directory `ameen-before`. On a new machine leave out the lines that copy, remove or move the old one: there is none. The copy needs as much room again. Remove it when the restored server has shown that all is there; it holds everything customers wrote.
 
@@ -591,9 +598,9 @@ It says how many records each ledger holds and how many files were read. Compare
 
 **Before the server starts again**, make again what the copy does not know: erasures and withdrawals of consent since then. The time is in the name of the file and in the platform's ledger (`store.restored`). Actions that were carried out in outside systems after it are not known here any more; receipts of that time cannot be looked up. Every node must be started anew.
 
-**Damage.** `<ledger>: <finding>` means that the ledger was already damaged when the copy was made. Try an older one. If there is none, `--accept-damage tenant/<id>` after the file name (systemd: `RESTORE_OPTIONS`) lets this one through as it is; the tenant is then refused until two operators [recover its ledger](control-plane.md).
+**Damage.** `<ledger>: <finding>` means that the ledger was already damaged when the copy was made. Try an older one. If there is none, `--accept-damage tenant/<id>` after the file name (systemd: `RESTORE_OPTIONS`) lets this one through as it is. If the damage is among the last records of the ledger, which are read again before a new one is written (200 with the default settings), the tenant is then refused until two operators [recover its ledger](control-plane.md); damage further back shows only when the ledger is checked. A record that does not open, or a readable one where everything is sealed, is named as `unreadable` with the record: such a ledger could not be checked at all, and the recovery by two operators does not work on it. With the damage among its last records the tenant is refused for good. With the damage further back the tenant **goes on working**, on a ledger that can never be checked again: suspend it if you do not want that. Accept such a ledger only to get the other tenants back. The platform's own ledger is named as `platform`; `--accept-damage platform` can give a database on which no server starts, so take an older copy instead. A tenant whose keys do not open is named in the same way, with the reason: its key is gone (it was erased since), a key is there that is another (it was erased and made again since: read [what erasing it again would destroy](keys.md#the-end-of-a-tenant) before you do), or its list of keys is missing or no list. Such a tenant comes back closed and the others whole.
 
-**What this proves.** Each ledger is unbroken, signed by your key and as long as the database itself remembered when the copy was made; each file is what was stored; and no rows belong to a tenant that is not in the list. It does not prove that nobody shortened a ledger before the backup and removed what the database remembered of its end, or removed a tenant with all it had: such a copy is sound in itself. Records after the last signed checkpoint can also be missing unseen. Only something kept elsewhere shows that: export the ledgers now and then, keep the exports where nobody can change them from this machine, and see that a restored ledger still contains them ([trust](trust.md)). A tenant that was being erased is named and not looked at.
+**What this proves.** Each ledger is unbroken, signed by your key and as long as the database itself remembered when the copy was made; each file is what was stored; and no rows belong to a tenant that is not in the list. Settings, conversations, jobs and the other records are brought back and not read: one of them that is sealed and damaged is refused when it is first used. It does not prove that nobody shortened a ledger before the backup and removed what the database remembered of its end, or removed a tenant with all it had: such a copy is sound in itself. Records after the last signed checkpoint can also be missing unseen. Only something kept elsewhere shows that: export the ledgers now and then, keep the exports where nobody can change them from this machine, and see that a restored ledger still contains them ([trust](trust.md)). A tenant that was being erased is named and not looked at.
 
 **Practise.** Restore a copy onto another machine now and then, and read what it says. A backup that was never restored is a hope.
 

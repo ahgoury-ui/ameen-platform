@@ -15,7 +15,8 @@ import { createKnowledge, type Knowledge, type PictureReader } from '@ameen/know
 import type { Fetcher, ModelGateway, Secrets } from '@ameen/model-gateway';
 import { createOverlays, createPackLoader, createPackRegistry, parseTrustedKeys, synonymsOf, type HookModules, type LoadedPack, type Overlays, type PackRegistry } from '@ameen/packs';
 import { createPolicy, type Policy } from '@ameen/policy';
-import { MemoryStore, PostgresStore, SqliteStore, type StoreAdapter } from '@ameen/store';
+import { MemoryStore, PostgresStore, SqliteStore, type SealingOptions, type StoreAdapter } from '@ameen/store';
+import { sealingFor } from './keys/sealing.js';
 import { createLocalSigner, createTrust, type LedgerSigner, type Trust } from '@ameen/trust';
 import { createControlPlane, loadFrameworks, type ControlPlane } from '@ameen/control-plane';
 import type { ModelLifecycle } from '@ameen/evals';
@@ -108,9 +109,21 @@ export interface Modules {
 
 const networkFetcher: Fetcher = (url, init) => fetch(url, init);
 
-async function openStore({ config, clock, log }: ModulesInput, secrets: Secrets): Promise<StoreAdapter> {
+/** The key service of this deployment: what the store seals with. */
+async function sealingOf({ config, log }: ModulesInput, secrets: Secrets): Promise<SealingOptions> {
+  const ref = config.keys.wrappingKeyRef;
+  const wrapping = ref === undefined ? undefined : await readSecret(secrets, ref, 'the wrapping key (keys.wrappingKeyRef)');
+  return sealingFor(config, wrapping, {
+    unwrapped: () => log('warn', 'keys.not_wrapped', { hint: 'the keys of the tenants are kept readable; set WRAPPING_KEY_REF (npm run make:wrapping-key)' }),
+    adopting: () => log('warn', 'keys.unsealed_adopted', { hint: 'a key of a tenant that is kept as it is will be taken and sealed, whoever put it there; unset KEYS_UNSEALED once every tenant was served' }),
+    notRenewed: (error) => log('warn', 'keys.not_sealed_again', { ...errorFields(error), hint: 'a key of a tenant is still sealed under an earlier wrapping key; keep that entry in WRAPPING_KEY_REF' }),
+  });
+}
+
+async function openStore(input: ModulesInput, secrets: Secrets): Promise<StoreAdapter> {
+  const { config, clock, log } = input;
   const { kind, path = '', urlRef = '', poolSize } = config.store;
-  const shared = { clock, drainTimeoutMs: 10_000, onError: (error: unknown) => log('error', 'store.background_failure', errorFields(error)) };
+  const shared = { clock, drainTimeoutMs: 10_000, onError: (error: unknown) => log('error', 'store.background_failure', errorFields(error)), sealing: await sealingOf(input, secrets) };
   if (kind === 'memory') return new MemoryStore(shared);
   if (kind === 'postgres') return new PostgresStore({ ...shared, url: await readSecret(secrets, urlRef, 'the database (store.urlRef)'), poolSize });
   const store = new SqliteStore({ ...shared, path });
@@ -139,7 +152,7 @@ async function signerOf({ config, log }: ModulesInput, secrets: Secrets): Promis
 function trustOf(input: ModulesInput, store: StoreAdapter, signer: LedgerSigner, failures: Failures): Trust {
   const { clock, log } = input;
   const trust: Trust = createTrust({
-    storage: store.storage, signer, clock, platformLog: createPlatformLog(store.storage), platformTenant: RESERVED_TENANT,
+    storage: store.storage, signer, clock, platformLog: createPlatformLog(store.storage), platformTenant: RESERVED_TENANT, ...(store.keys ? { keys: store.keys } : {}),
     onCheckpointFailure: (ledger, error) => {
       failures.checkpoints += 1;
       log('error', 'trust.checkpoint.failed', { ledger, ...errorFields(error) });
@@ -253,7 +266,8 @@ export async function createModules(input: ModulesInput): Promise<Modules> {
   await telemetry.open(collectorHeaders(input, secrets));
   input.onStage('store');
   const opened = await openStore(input, secrets);
-  const store = input.wrapStore?.(opened) ?? opened;
+  // The keys are those of the store that was opened here, whatever a test puts around it: a person is never named without them.
+  const store: StoreAdapter = { ...(input.wrapStore?.(opened) ?? opened), ...(opened.keys ? { keys: opened.keys } : {}) };
   try {
     await store.platform.ready(platformScope());
     const { storage, platform } = store;

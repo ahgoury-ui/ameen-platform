@@ -133,9 +133,9 @@ A node that is killed leaves its turns to the others. They can take a turn up wh
 
 ## Watching
 
-Traces, metrics and these logs can also go to a collector: guide [Telemetry](telemetry.md).
+Traces, metrics and these logs can also go to a collector: guide [Telemetry](telemetry.md). Alerts and dashboards for them: guide [Observability](observability.md); what to do when one comes: [runbooks](../runbooks/README.md).
 
-Logs are JSON lines on stderr, with codes and ids and without personal data. `server.alert` (error) means that a record could not be kept: `unreportedLedgerRefusals`, `damagedLedgers`, `failedCheckpoints`, and records dropped or not written. Look into each. Two alerts are about tenants: `unfinishedWrites`, writes whose outcome nobody knows, and `lateRequests`, data requests past their deadline; the console lists both. They are counted by the caretaker, which goes through all tenants every few minutes; `caretaker.tenant.failed` names one it could not look after. `console.sign_in.failed` says why somebody could not sign in. `server.start.timeout` is a start that did not end, and `store.close.late` a database that did not let go at the stop. `trust.ledger.damaged` names a ledger whose tenant is refused until it is restored or recovered.
+Logs are JSON lines on stderr, with codes and ids and without personal data. `server.alert` (error) means that a record could not be kept: `unreportedLedgerRefusals`, `damagedLedgers`, `failedCheckpoints`, records dropped or not written, `signInsUnrecorded` (a sign-in of staff that the ledger did not take), and `securityEventsLost` (entries removed by retention before a tenant's [SIEM](security-export.md) had them). Look into each. Two alerts are about tenants: `unfinishedWrites`, writes whose outcome nobody knows, and `lateRequests`, data requests past their deadline; the console lists both. They are counted by the caretaker, which goes through all tenants every few minutes; `caretaker.tenant.failed` names one it could not look after. `console.sign_in.failed` says why somebody could not sign in. `server.start.timeout` is a start that did not end, and `store.close.late` a database that did not let go at the stop. `trust.ledger.damaged` names a ledger whose tenant is refused until it is restored or recovered.
 
 ## Known limits
 

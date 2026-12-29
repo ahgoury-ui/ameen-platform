@@ -231,7 +231,10 @@ test('an address that is replaced is told so, and the new one begins with that s
   const b = bench();
   const node = b.node('a');
   const to = (host: string): string => `https://93.184.215.${host}/events`;
-  const move = async (host: string): Promise<void> => node.set(SHOP, { ...settingsOf('demo-shop'), url: to(host) }, { ...by, replaces: (await node.view(SHOP)).version });
+  const move = async (host: string): Promise<void> => {
+    b.clock.advance(SECOND);
+    await node.set(SHOP, { ...settingsOf('demo-shop'), url: to(host) }, { ...by, replaces: (await node.view(SHOP)).version });
+  };
   const gotAt = (host: string): number[] => b.got.filter(({ url }) => url === to(host)).flatMap(({ events }) => events.map(({ metadata }) => metadata.sequence as number));
   await move('20');
   assert.equal(await node.delivery.deliver(SHOP), 'done');
@@ -265,6 +268,36 @@ test('an address that is replaced is told so, and the new one begins with that s
   await node.set(SHOP, null, { ...by, replaces: (await node.view(SHOP)).version });
   assert.equal(await node.delivery.deliver(SHOP), 'off');
   assert.deepEqual([gotAt('23'), gotAt('24')], [[7, 8, 9], [9, 10]]);
+});
+
+test('a change of the address in the middle of a round, and two in a row, hold nothing up and leave nothing with an address that was never the watch', async () => {
+  const b = bench();
+  const node = b.node('a');
+  const to = (host: string): string => `https://93.184.215.${host}/events`;
+  const move = async (host: string): Promise<void> => {
+    b.clock.advance(SECOND);
+    await node.set(SHOP, { ...settingsOf('demo-shop'), url: to(host) }, { ...by, replaces: (await node.view(SHOP)).version });
+  };
+  const gotAt = (host: string): number[] => b.got.filter(({ url }) => url === to(host)).flatMap(({ events }) => events.map(({ metadata }) => metadata.sequence as number));
+  await move('30');
+  assert.equal(await node.delivery.deliver(SHOP), 'done');
+  await b.add(SHOP, KEY);
+  let moved = false;
+  b.answer = () => (moved ? undefined : ((moved = true), move('31')));
+  assert.equal(await node.delivery.deliver(SHOP), 'done');
+  await b.add(SHOP, KEY);
+  assert.equal(await node.delivery.deliver(SHOP), 'done');
+  assert.deepEqual([gotAt('30'), gotAt('31')], [[1, 2, 3], [4]]);
+
+  // The first takes nothing any more, and the second was a mistake: what the first missed goes to the third.
+  b.answer = ({ url }) => ({ status: url === to('31') ? 500 : 200 });
+  await b.add(SHOP, KEY);
+  await move('32');
+  assert.equal(await node.delivery.deliver(SHOP), 'waiting');
+  await move('33');
+  b.clock.advance(16 * 60 * SECOND);
+  assert.equal(await node.delivery.deliver(SHOP), 'done');
+  assert.deepEqual([gotAt('32'), gotAt('33')], [[], [5, 6, 7]]);
 });
 
 test('entries that retention removed before they were sent are counted, and the receiver is told', async () => {

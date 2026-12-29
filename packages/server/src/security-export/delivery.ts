@@ -33,8 +33,8 @@ export interface ExportState {
   readonly hash?: string;
   /** When the place was last moved. */
   readonly movedAt?: string;
-  /** Addresses that were replaced have been told up to this record. */
-  readonly told?: number;
+  /** Addresses that were replaced up to this time have been told. */
+  readonly told?: string;
   readonly attempts: number;
   readonly nextAt?: string;
   readonly failingSince?: string;
@@ -148,7 +148,7 @@ function createStep(deps: DeliveryDeps): Step {
 
   return async (scope, kept, state) => {
     const { records, missing, back } = await pageAfter(deps, scope, state);
-    if (back !== undefined) return { ...without(state), after: back, told: Math.min(state.told ?? 0, back), movedAt: isoTimestamp(clock) };
+    if (back !== undefined) return { ...without(state), after: back, movedAt: isoTimestamp(clock) };
     if (missing > 0) {
       // On record before the place is moved, so that it is said even if this process stops here.
       await ledger.append(scope, { type: 'security.export.gap', actor: { kind: 'system', id: 'security-export' }, subject: 'settings:security-export', data: { reason: 'removed_by_retention', from: state.after + 1, entries: missing }, occurredAt: isoTimestamp(clock) });
@@ -156,14 +156,16 @@ function createStep(deps: DeliveryDeps): Step {
       return { ...without(state), after: state.after + missing, movedAt: isoTimestamp(clock) };
     }
     // An address that was replaced gets what there is up to the record that says so.
-    const old = stillToTell(kept, state.told ?? 0, clock.now())[0];
+    const old = stillToTell(kept, state.told, clock.now())[0];
+    // A round that began before the change has brought it already.
+    if (old && state.after >= old.until) return { begins: state.begins, attempts: 0, after: state.after, ...(state.hash === undefined ? {} : { hash: state.hash }), told: old.leftAt, movedAt: isoTimestamp(clock) };
     const to = old ? { ...kept, ...old, ends: old.until } : kept;
     const { events, last } = batchOf(scope, to, records, state.attempts > 0 ? EVENTS_AFTER_FAILURE : EVENTS_AT_ONCE);
     if (last === undefined) return undefined;
     if (events.length > 0) await send(scope, to, events);
     const { begins, deliveredAt, told } = state;
     // The new address begins with that same record, and has taken nothing yet.
-    if (old && last.sequence >= old.until) return { begins, attempts: 0, after: old.until - 1, told: old.until, movedAt: isoTimestamp(clock) };
+    if (old && last.sequence >= old.until) return { begins, attempts: 0, after: old.until - 1, told: old.leftAt, movedAt: isoTimestamp(clock) };
     // A stretch with nothing to send says nothing about whether the receiver answers again.
     return { ...(events.length > 0 ? { begins, attempts: 0, ...(told === undefined ? {} : { told }) } : state), after: last.sequence, hash: last.hash.value, movedAt: isoTimestamp(clock), ...(events.length > 0 ? { deliveredAt: isoTimestamp(clock) } : deliveredAt === undefined ? {} : { deliveredAt }) };
   };

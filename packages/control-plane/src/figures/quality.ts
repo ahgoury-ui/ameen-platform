@@ -17,7 +17,8 @@ export function measureOf(type: unknown, data: JsonObject): Measure | undefined 
     case 'runtime.turn.completed':
       return ENDS.get(String(data['status']));
     case 'runtime.turn.refused':
-      return 'refused';
+      // A message that came again while its turn ran on another node is counted there. One that found its conversation taken got no answer.
+      return data['reason'] === 'runs_elsewhere' ? undefined : data['reason'] === 'busy' ? 'failed' : 'refused';
     case 'runtime.turn.failed':
       // The switch was thrown while the turn ran: the customer was told no, and nothing broke.
       return data['reason'] === 'stopped' ? 'refused' : 'failed';

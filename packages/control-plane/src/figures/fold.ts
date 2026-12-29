@@ -78,7 +78,8 @@ export function createFold<R extends Counted, D extends JsonObject>({ kv, docume
     const cursor = await kv.get<JsonObject>(scope, FIGURES, kind);
     const after = Number(cursor?.value['after'] ?? 0);
     const { records, next, last } = await source.page(scope, after, PAGE);
-    if (next <= after) return { complete: true, went: false };
+    // A ledger that lost its end is shorter than what was counted of it: then nobody can say that everything is counted.
+    if (next <= after) return { complete: last >= after, went: false };
     const days = new Map<string, R[]>();
     for (const record of records) {
       const time = Date.parse(record.at);

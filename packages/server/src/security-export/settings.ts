@@ -49,9 +49,16 @@ export function isOver({ on, ends = 0, changedAt }: KeptExport, after: number, n
   return !on && (after >= ends || now - Date.parse(changedAt) > LAST_WORDS_MS);
 }
 
-/** The addresses that still have to hear that they were replaced. `told`: up to which record that is done. */
-export function stillToTell({ before = [] }: KeptExport, told: number, now: number): readonly Left[] {
-  return before.filter(({ until, leftAt }) => until > told && now - Date.parse(leftAt) <= FAREWELL_MS);
+/** The addresses that still have to hear that they were replaced. `told`: when the last one was replaced that has heard it. A time, because numbers of records are used again after a ledger lost its end. */
+export function stillToTell({ before = [] }: KeptExport, told: string | undefined, now: number): readonly Left[] {
+  return before.filter(({ leftAt }) => Date.parse(leftAt) > Date.parse(told ?? '1970-01-01') && now - Date.parse(leftAt) <= FAREWELL_MS);
+}
+
+/** Whether the present address has taken something. While others are still to be told, and until the last was given up, it was one of them. */
+function hasTaken({ before = [] }: KeptExport, { deliveredAt, told }: { readonly deliveredAt?: unknown; readonly told?: unknown }): boolean {
+  const last = before.at(-1)?.leftAt;
+  if (typeof deliveredAt !== 'string') return false;
+  return last === undefined || last === told || Date.parse(deliveredAt) - Date.parse(last) > FAREWELL_MS;
 }
 
 const SCHEME = /^[A-Za-z][A-Za-z0-9_-]{0,31}$/;
@@ -91,7 +98,7 @@ export function createExportSettings({ storage, ledger, secrets, clock, crypto }
     const found = (await storage.kv.get<JsonObject>(scope, EXPORT_NAMESPACE, STATE))?.value;
     const state = found?.['begins'] === kept.begins ? found : undefined;
     if (isOver(kept, Number(state?.['after'] ?? 0), clock.now())) return undefined;
-    return { begins: kept.begins, heard: state?.['deliveredAt'] !== undefined, before: stillToTell(kept, Number(state?.['told'] ?? 0), clock.now()) };
+    return { begins: kept.begins, heard: hasTaken(kept, state ?? {}), before: stillToTell(kept, state?.['told'] as string | undefined, clock.now()) };
   }
   return {
     read,

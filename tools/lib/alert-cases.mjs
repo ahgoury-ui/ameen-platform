@@ -40,7 +40,7 @@ const incident = (name) => ({ [`ameen_incidents_total{${PLATFORM}, ameen_inciden
 /** @param {string} name @returns {{ fires: Day, quiet: Day }} */
 const once = (name) => ({ fires: { at: '35m', series: incident(name), fires: [{ job: 'ameen', ameen_incident: name }] }, quiet: { at: '55m', series: incident(name) } });
 
-/** @type {Readonly<Record<string, { readonly fires: Day, readonly quiet: Day }>>} */
+/** @type {Readonly<Record<string, { readonly fires: Day, readonly quiet: Day, readonly fires_for_one_of_two?: Day }>>} */
 export const ALERT_CASES = Object.freeze({
   AmeenTurnsFailingFast: { fires: { at: '2h', series: turns(`0+1x${HOURS}`, `0+9x${HOURS}`), fires: [OF_SHOP] }, quiet: { at: '2h', series: turns(`0+1x${HOURS}`, `0+99x${HOURS}`) } },
   AmeenTurnsFailingSlowly: { fires: { at: '7h', series: turns(`0+4x${HOURS}`, `0+96x${HOURS}`), fires: [OF_SHOP] }, quiet: { at: '7h', series: turns(`0+4x300 1200+0x180`, `0+96x${HOURS}`) } },
@@ -58,7 +58,7 @@ export const ALERT_CASES = Object.freeze({
   AmeenAttacksBlocked: { fires: { at: '2h', series: { [`ameen_checks_total{${SHOP}, ameen_check_name="input", ameen_check_result="rejected", ameen_check_reason="prompt_injection"}`]: '0+1x180' }, fires: [OF_SHOP] }, quiet: { at: '2h', series: { [`ameen_checks_total{${SHOP}, ameen_check_name="answer", ameen_check_result="rejected"}`]: '0+1x180' } } },
   AmeenSecurityExportFailing: { fires: { at: '40m', series: { [`ameen_security_export_failing_seconds{${SHOP}, instance="n-1"}`]: '0+60x60', [`ameen_security_export_failing_seconds{${SHOP}, instance="n-2"}`]: '0+59x60' }, fires: [OF_SHOP] }, quiet: { at: '40m', series: { [`ameen_security_export_failing_seconds{${SHOP}, instance="n-1"}`]: '0+60x20 0x40' } } },
   AmeenSecurityEventsLost: once('securityEventsLost'),
-  AmeenNothingHeard: { fires: { at: '30m', series: { [`ameen_incidents_total{${PLATFORM}, ameen_incident="lateRequests"}`]: '0x10' }, fires: [{}] }, quiet: { at: '30m', series: { [`ameen_incidents_total{${PLATFORM}, ameen_incident="lateRequests"}`]: '0x60' } } },
+  AmeenNothingHeard: { fires: { at: '30m', series: { [`ameen_incidents_total{${PLATFORM}, ameen_incident="lateRequests"}`]: '0x10' }, fires: [{}] }, quiet: { at: '30m', series: { [`ameen_incidents_total{${PLATFORM}, ameen_incident="lateRequests"}`]: '0x60' } }, fires_for_one_of_two: { at: '30m', series: { [`ameen_incidents_total{${PLATFORM}, ameen_incident="lateRequests"}`]: '0x10', 'ameen_incidents_total{job="ameen-second", ameen_tenant_id="ameen-platform", instance="n-1", ameen_incident="lateRequests"}': '0x60' }, fires: [{ job: 'ameen' }] } },
   AmeenTelemetryLost: { fires: { at: '50m', series: { [`ameen_telemetry_lost_total{${SHOP}, ameen_telemetry_signal="traces", ameen_telemetry_loss="queue_full"}`]: '0+1x60' }, fires: [{ job: 'ameen', ameen_telemetry_signal: 'traces', ameen_telemetry_loss: 'queue_full' }] }, quiet: { at: '50m', series: { [`ameen_telemetry_lost_total{${SHOP}, ameen_telemetry_signal="traces", ameen_telemetry_loss="queue_full"}`]: '3x60' } } },
 });
 

@@ -108,6 +108,7 @@ test('a message that is delivered again while its turn still runs is told to wai
   const { response } = await h.tell(ASK, { idempotencyKey: 'm-1' });
   assert.equal(response.status, 'failed');
   assert.deepEqual(countedOf(told), [], 'not counted: its turn runs');
+  assert.deepEqual(h.ledger.filter(({ type }) => type === 'runtime.turn.refused').map(({ data }) => data['reason']), ['runs_elsewhere'], 'and the record says so');
   (go as unknown as () => void)();
   await first;
   assert.deepEqual(countedOf(told).map(([, status]) => status), ['answered']);

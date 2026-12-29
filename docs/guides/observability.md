@@ -15,7 +15,7 @@ What the platform sends is in the guide [Telemetry](telemetry.md). Here is what 
 2. Give Prometheus the file of the rules under `rule_files`, and let its Alertmanager tell people. `severity` is `page` (now) or `ticket` (the next working day). `runbook` is a path in this repository: put the address of your copy before it.
 3. Import the dashboards into Grafana, with this Prometheus as the data source. Set its "Scrape interval" to `30s`: that is how often the servers send. At the top of each one choose the service and the tenants.
 
-A deployment has the name of `TELEMETRY_SERVICE_NAME` as `job`. Alerts keep `job` and the tenant apart, so two deployments may share one Prometheus.
+A deployment has the name of `TELEMETRY_SERVICE_NAME` as `job`. Alerts keep `job` and the tenant apart, so two deployments may share one Prometheus. When one of them falls silent, `AmeenNothingHeard` names it for six hours; the same happens after you have taken one away for good.
 
 ## Objectives
 
@@ -39,7 +39,7 @@ With podman or docker. Prometheus' own test program gives every alert a day on w
 ## Known limits
 
 - **A failure is counted for each try.** A job of a queue that fails three times is three failed turns.
-- **The very first of its kind can be missed.** A series that begins with 1 has not risen for Prometheus. Incidents are told from the start with 0, so none of those is missed. A first failure of a tenant is, and the second counts.
+- **The very first of its kind can be missed.** A series that begins with 1 has not risen for Prometheus. Incidents are told from the start with 0, so none of those is missed, except in the first half minute of a process, before it has sent anything. A first failure of a tenant is, and the second counts.
 - **After a restart of a node** what it had counted begins anew. Prometheus knows that. What was not sent before the end is lost.
 - One node of several that says nothing has no alert here: watch the pods or machines with the tools of your cluster.
 - Memory, processor and the database are not here either.

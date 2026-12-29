@@ -92,6 +92,7 @@ test('how messages ended, what the check of answers held back, and which attacks
   assert.deepEqual(days.map(({ day, turns }) => [day, turns]), [['2026-12-20', 11], ['2026-12-19', 1]]);
   assert.deepEqual(total, { answered: 4, handedOff: 1, asked: 3, refused: 3, failed: 1, heldBack: 1, blocked: 1, turns: 12, answeredShare: 4 / 9, handedOffShare: 1 / 9 });
   assert.equal(measureOf('toString', {}), undefined);
+  assert.deepEqual(['stopped', 'busy', 'runs_elsewhere'].map((reason) => measureOf('runtime.turn.refused', { reason })), ['refused', 'failed', undefined]);
 });
 
 test('a process that dies in the middle and several that count at once count every record once', async () => {
@@ -110,6 +111,15 @@ test('a process that dies in the middle and several that count at once count eve
   const { total, days } = await k.figures().costs(SHOP, 30);
   assert.deepEqual([total.calls, total.tokens, total.cost], [970, 97_000, '0.291 USD']);
   assert.deepEqual(days.map(({ calls }) => calls), [220, 150, 150, 150, 150, 150]);
+});
+
+test('of a ledger that is shorter than what was counted of it, nobody says that everything is counted', async () => {
+  const k = kit();
+  k.wrote(SHOP, { type: 'runtime.turn.completed', data: { status: 'answered' } });
+  assert.equal((await k.figures().quality(SHOP, 30)).complete, true);
+  const { version = 0 } = (await k.storage.kv.get(SHOP, FIGURES, 'quality')) ?? {};
+  await k.storage.kv.set(SHOP, FIGURES, 'quality', { after: 9 }, { ifVersion: version });
+  assert.equal((await k.figures().quality(SHOP, 30)).complete, false);
 });
 
 test('looking reads a bounded part of the records and says when there are more; a round of the server counts the rest, and then nothing is read again', async () => {

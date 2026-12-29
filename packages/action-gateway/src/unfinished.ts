@@ -2,9 +2,10 @@
  * Writes that began and of which nobody knows how they ended: the process stopped in between, or
  * the system did not say. A note is written before a write starts and removed when its outcome is
  * known, so what is left are exactly those. They are never run again. Staff find out in the system
- * itself what became of one and record it; that record settles the request (0057).
+ * itself what became of one and record it; that record settles the request (0057). A write whose
+ * outcome is known and whose receipt could not be written yet is shown beside them, as what it is.
  */
-import { ErrorCodes, isPlatformError, tenantIdOf, type ActionOutcome, type ActorRef, type JsonObject, type PageOptions, type Principal, type ReceiptBody, type TenantScope } from '@ameen/kernel';
+import { ErrorCodes, errorTypeOf, isPlatformError, safeTelemetry, tenantIdOf, type ActionOutcome, type ActorRef, type JsonObject, type PageOptions, type Principal, type ReceiptBody, type TenantScope } from '@ameen/kernel';
 import { digestOf, fail, invalid, iso, isRecord, publicError } from './common.js';
 import { bodyOf, writeBody, type Envelope } from './receipts.js';
 import { advanceRequest, loadRequest, pendingReceipt, storedOutcome, type RequestHandle } from './requests.js';
@@ -25,6 +26,8 @@ interface Note {
   readonly unknownSince?: string;
   /** What staff recorded, while it is not known to be written everywhere. */
   readonly settling?: { readonly body: JsonObject; readonly outcome: JsonObject };
+  /** The receipt of an outcome that is known, kept here while it cannot be written: the request is forgotten after its time, this note is not. */
+  readonly outstanding?: { readonly body: JsonObject; readonly since: string };
 }
 
 export interface UnfinishedWrite {
@@ -37,8 +40,13 @@ export interface UnfinishedWrite {
   readonly startedAt: string;
   /** Where the write went, as on a receipt. */
   readonly execution: JsonObject;
-  /** `interrupted`: the process stopped before it could say. `unknown`: the system did not answer. */
-  readonly reason: 'interrupted' | 'unknown';
+  /**
+   * `interrupted`: the process stopped before it could say. `unknown`: the system did not answer.
+   * `receipt_outstanding`: the outcome is known and its receipt could not be written yet; nothing is to be found out, and it goes by itself when receipts can be written.
+   */
+  readonly reason: 'interrupted' | 'unknown' | 'receipt_outstanding';
+  /** With `receipt_outstanding`: the outcome that is known, as its receipt will state it. */
+  readonly outcome?: string;
 }
 
 export interface SettleInput {
@@ -77,26 +85,43 @@ export const noteOf = (value: unknown): Note | undefined => (isRecord(value) && 
 /** No call lasts longer than the longest time limit. Twice that, and a minute: then a write is over, whatever became of it. */
 const mayStillRun = (deps: Deps, note: Note): boolean => note.unknownSince === undefined && deps.clock.now() < Date.parse(note.startedAt) + 2 * deps.limits.maxTimeoutMs + 60_000;
 
-/** Whether the request ended with an outcome that is known. Its note was left behind and is removed. */
-async function isKnown(deps: Deps, scope: TenantScope, key: string, note: Note): Promise<boolean> {
-  if (note.unknownSince !== undefined) return false;
-  const handle = await loadRequest(deps, scope, key).catch(() => undefined);
-  if (handle?.record.requestId !== note.requestId || handle.record.state !== 'settled') return false;
-  const { error } = (handle.record.outcome ?? {}) as { error?: { code?: string } };
-  if (error?.code === ErrorCodes.OUTCOME_UNKNOWN || note.settling !== undefined) return false;
-  // The process stopped between the outcome and its receipt: the receipt is completed now.
-  const unwritten = pendingReceipt(handle.record);
-  if (unwritten) {
-    await writeBody(deps, scope, unwritten);
-    await advanceRequest(deps, scope, handle, { receipt: null }).catch(() => undefined);
+/** `open`: nobody knows how it ended. `known`: it ended, and its note is gone. Otherwise the outcome is known and its receipt is still to be written. */
+type Seen = 'open' | 'known' | { readonly receipt: ReceiptBody };
+
+/** Writes the receipt of an outcome that is known. Where that cannot be done now, the note keeps the receipt and says so each time it is looked at. */
+async function complete(deps: Deps, scope: TenantScope, key: string, note: Note, receipt: ReceiptBody, handle: RequestHandle | undefined): Promise<Seen> {
+  try {
+    await writeBody(deps, scope, receipt);
+  } catch (error) {
+    if (note.outstanding === undefined) await deps.storage.kv.set(scope, UNFINISHED, key, { ...(note as unknown as JsonObject), outstanding: { body: receipt as unknown as JsonObject, since: iso(deps.clock.now()) } });
+    safeTelemetry(deps.telemetry).log('warn', 'actions.receipt.outstanding', { 'ameen.tenant.id': tenantIdOf(scope), 'error.type': errorTypeOf(error) });
+    return { receipt };
   }
+  if (handle) await advanceRequest(deps, scope, handle, { receipt: null }).catch(() => undefined);
   await deps.storage.kv.delete(scope, UNFINISHED, key).catch(() => false);
-  return true;
+  return 'known';
 }
 
-export const viewOf = (id: string, note: Note): UnfinishedWrite => ({
+/** What a note is about now. A note that was left behind although the outcome is known is removed. */
+async function look(deps: Deps, scope: TenantScope, key: string, note: Note): Promise<Seen> {
+  if (note.unknownSince !== undefined && note.outstanding === undefined) return 'open';
+  const found = await loadRequest(deps, scope, key).catch(() => undefined);
+  const handle = found?.record.requestId === note.requestId ? found : undefined;
+  if (note.outstanding !== undefined) return complete(deps, scope, key, note, note.outstanding.body as unknown as ReceiptBody, handle);
+  if (handle?.record.state !== 'settled') return 'open';
+  const { error } = (handle.record.outcome ?? {}) as { error?: { code?: string } };
+  if (error?.code === ErrorCodes.OUTCOME_UNKNOWN || note.settling !== undefined) return 'open';
+  // The process stopped between the outcome and its receipt: the receipt is completed now.
+  const unwritten = pendingReceipt(handle.record);
+  if (unwritten) return complete(deps, scope, key, note, unwritten, handle);
+  await deps.storage.kv.delete(scope, UNFINISHED, key).catch(() => false);
+  return 'known';
+}
+
+export const viewOf = (id: string, note: Note, receipt?: ReceiptBody): UnfinishedWrite => ({
   id, requestId: note.requestId, actionId: String((note.authorised['action'] as JsonObject | undefined)?.['id'] ?? ''), sessionId: note.envelope.sessionId, turnId: note.envelope.turnId,
-  actor: note.envelope.actor, startedAt: note.startedAt, execution: note.execution, reason: note.unknownSince === undefined ? 'interrupted' : 'unknown',
+  actor: note.envelope.actor, startedAt: note.startedAt, execution: note.execution,
+  ...(receipt ? { reason: 'receipt_outstanding', outcome: String(receipt.outcome) } : { reason: note.unknownSince === undefined ? 'interrupted' : 'unknown' }),
 });
 
 /** Carries a recorded outcome to the request and to the receipts. Each step can be repeated, so an interrupted one is completed by the next call. */
@@ -116,7 +141,10 @@ async function settleWrite(deps: Deps, scope: TenantScope, id: string, { princip
   if (typeof carriedOut !== 'boolean' || typeof why !== 'string' || why.trim().length < 10 || why.length > 2000) throw invalid('settle_input_invalid');
   const found = await deps.storage.kv.get(scope, UNFINISHED, id);
   const note = noteOf(found?.value);
-  if (!found || !note || note.envelope.tenantId !== tenantIdOf(scope) || (await isKnown(deps, scope, id, note))) throw fail(ErrorCodes.NOT_FOUND, 'write_unknown');
+  const seen = found && note && note.envelope.tenantId === tenantIdOf(scope) ? await look(deps, scope, id, note) : 'known';
+  if (!found || !note || seen === 'known') throw fail(ErrorCodes.NOT_FOUND, 'write_unknown');
+  // Its outcome is known: there is nothing for staff to find out, and what they would record must not stand in its place.
+  if (seen !== 'open') throw fail(ErrorCodes.CONFLICT, 'receipt_outstanding');
   if (note.settling !== undefined) return finishSettling(deps, scope, id, { ...note, settling: note.settling });
   if (mayStillRun(deps, note)) throw fail(ErrorCodes.CONFLICT, 'write_may_still_run');
   const by: ActorRef = { kind: principal.kind, id: principal.id };
@@ -147,9 +175,8 @@ export function createUnfinished(deps: Deps): UnfinishedWrites {
       for (const { key, value } of page.items) {
         const note = noteOf(value);
         if (!note || mayStillRun(deps, note)) continue;
-        // A request whose outcome is known and whose receipt cannot be completed now is not a write nobody knows the end of: its note stays for the next look, and the others are shown.
-        const known = await isKnown(deps, scope, key, note).catch(() => true);
-        if (!known) items.push(viewOf(key, note));
+        const seen = await look(deps, scope, key, note);
+        if (seen !== 'known') items.push(seen === 'open' ? viewOf(key, note) : viewOf(key, note, seen.receipt));
       }
       return { items, ...(page.cursor === undefined ? {} : { cursor: page.cursor }) };
     },

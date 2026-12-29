@@ -9,7 +9,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createLocalSigningService, createManualClock, cryptoRegistry, type HeldSigningKey, type JsonObject, type ManualClock, type SigningKey, type SigningKeyRecord } from '@ameen/kernel';
-import { createLocalSigner, createServiceSigner, verifyLedgerExport, type LedgerRecord, type LedgerSignature, type LedgerVerification } from '../src/index.js';
+import { createLocalSigner, createServiceSigner, verifyLedgerExport, type LedgerRecord, type LedgerVerification } from '../src/index.js';
 import type { FakeStorage } from './fake-storage.js';
 import { DAY, START, entry, executedReceipt, exportText, fixture, rejectsWith, replaceStored, signingKeys, type Fixture } from './helpers.js';
 
@@ -322,5 +322,5 @@ test('the holder of a key that was taken out dates what they add inside its time
   const later = await f.ledger.verify(f.shop);
   assert.deepEqual([later.ok, later.findings.length], [false, 1], told(later));
   assert.match(told(later), /receipt_invalid@\d+: .* a key signs nothing after its time/);
-  assert.equal(kidOf(((await f.ledger.read(f.shop, { limit: 1000 })).records.at(-1)?.body['signature'] ?? {}) as LedgerSignature), 'ledger-a');
+  assert.equal(kidOf(recordsIn(f).at(-1)?.body['signature']), 'ledger-a');
 });

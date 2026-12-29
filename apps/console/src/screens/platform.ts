@@ -6,7 +6,7 @@ import { switchAction } from './watch.js';
 const RECORD = '{\n  "displayName": "",\n  "mode": "demo",\n  "status": "provisioning",\n  "residency": { "restrict": false, "home": "local", "allowed": [] },\n  "autonomyCeiling": "L3",\n  "defaultLocale": "en",\n  "locales": ["en", "ar"],\n  "packIds": ["generic"],\n  "privacy": { "anonymiseModelInput": true }\n}';
 const first = get('/platform/tenants/:id');
 /** What two people decide on when a ledger is to go on. The request names the digest of exactly this. */
-const DAMAGE = [col('l.findings', 'first.damage.verification.findings', 'code'), col('l.refused', 'first.damage.refused'), col('l.lostThrough', 'first.damage.lostThrough'), col('l.beyondRecovery', 'first.damage.beyondRecovery'), col('l.digest', 'first.damage.state', 'code')];
+const DAMAGE = [col('l.findings', 'first.damage.verification.findings', 'code'), col('l.runs', 'first.damage.verification.runs', 'code'), col('l.refused', 'first.damage.refused'), col('l.lostThrough', 'first.damage.lostThrough'), col('l.beyondRecovery', 'first.damage.beyondRecovery'), col('l.digest', 'first.damage.state', 'code')];
 /** The record that goes, in the version the request names. */
 const ERASED = [col('l.record', 'first.tenant', 'code'), col('l.version', 'first.version')];
 /** The record without what the platform sets itself. */

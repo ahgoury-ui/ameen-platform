@@ -31,7 +31,7 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 | WP13d | Arabic: urgent messages found by rules, without a model | Opus | Sonnet | not started; branch `wp-13d-arabic-urgent` holds the first attempt; waits for an agreed list of sentences and an Arabic speaker (owner action 6). **No customer use in Arabic before it is done** | |
 | WP14 | Deploy anywhere | Opus | Fable (recipes and guide: Sonnet) | done: part A (image, closed reader, one machine, release key), part A2 (backup and restore, browser tests), part B1 (Helm chart, tried on a cluster), part B2 (release workflow, rehearsed; blue and green), part C (modules for Google, AWS and Azure, planned against stand-ins, never applied: owner action 10) | 2026-12-28 |
 | WP15 | Observability, operations and audit evidence | Opus | Fable (correctness and recipes: Sonnet) | done | 2026-12-29 |
-| WP16 | Security hardening | Fable | Opus | not started | |
+| WP16 | Security hardening | Fable | Opus | part A (encryption) built, NOT merged: stopped after three review rounds; parts B and C not started | |
 
 **Milestone B:** ready for a supervised pilot with a real customer. Not reached.
 
@@ -82,6 +82,17 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 Done: container runtime installed (Podman, 2026-12-24); GitHub repository created and `main` pushed, verify workflow green (2026-12-23).
 
 ## Log
+
+### WP16, part A — encryption — stopped 2026-12-29 after three review rounds, not merged
+
+- **State:** branch `wp-16a-encryption` at `bb749b8`, pull request 14. Nothing of it is on `main`. The plan allows three rounds; a fourth is the owner's decision.
+- **Built:** what a tenant stores is sealed under its own key, inside the store; production demands a wrapping key; erasing a tenant destroys its key; persons are named in the ledger by a keyed digest (decision 0117 and the guide to keys, on the branch).
+- **Review:** Opus, three rounds. Round 1: 5 blocking (a planted key that was not sealed was accepted; an erasure made every earlier backup impossible to restore; the guide moved the keys away; a new key stopped other nodes for up to 30 seconds; an erasure did not destroy a key kept in the store first) and 4 smaller. Round 2: 1 blocking (a tenant erased and made again) and 2 smaller. All of these are fixed and confirmed, the syncing of key files by reading only. Round 3: the two below.
+- **Open, must be fixed before the merge:**
+  1. `packages/server/src/backup/restore.ts:87`: when one sealed ledger row of one tenant does not open, the check of the ledger throws, so the restore is refused for all tenants, names no tenant, and `--accept-damage` does not help. It has to be damage of that one tenant, named and acceptable.
+  2. `restore.ts:138`, `backup/programs.ts:75`, `docs/guides/keys.md:52`: the advice says a later tenant can be brought back from its archive. An archive cannot be read back in; only the configuration comes back, from a bundle. Whoever follows the advice loses that tenant's data.
+- **Smaller, can be recorded as limits:** two operators cannot recover a tenant whose ledger row does not open (it stays closed); a write to a tenant that never existed leaves a key file; a very large tenant from before sealing may meet the time limit of PostgreSQL when its first keys are made (by reading, not tried).
+- **Checks on `bb749b8`:** GitHub run 52565495333: eight of nine jobs green when this was written, `verify` still running. The full local verify was running too.
 
 ### WP15, part C — audit evidence — done 2026-12-29. WP15 is done
 

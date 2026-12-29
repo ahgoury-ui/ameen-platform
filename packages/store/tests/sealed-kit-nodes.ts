@@ -77,21 +77,22 @@ export function nodeCases(run: Run): void {
     await plain.storage.events.append(scope, 'planted', [{ type: 'said', data: { text: 'planted' } }]);
     const jobId = await plain.storage.jobs.enqueue(scope, { queue: 'planted', payload: { to: 'planted' } });
     await plain.storage.blobs.put(scope, 'planted', Buffer.from('planted'), { contentType: 'text/plain' });
-    const reads = (from: typeof store): Promise<unknown>[] => [
-      from.storage.kv.get(scope, 'policy', 'rule'), from.storage.kv.list(scope, 'policy'), from.storage.documents.get(scope, 'people', 'p2'),
-      from.storage.documents.query(scope, 'people', { where: { status: 'open' } }), from.storage.events.read(scope, 'planted', { limit: 10 }),
-      from.storage.jobs.get(scope, jobId), from.storage.blobs.get(scope, 'planted'),
+    // One after the other: each is begun when the one before was answered.
+    const reads = (from: typeof store): (() => Promise<unknown>)[] => [
+      () => from.storage.kv.get(scope, 'policy', 'rule'), () => from.storage.kv.list(scope, 'policy'), () => from.storage.documents.get(scope, 'people', 'p2'),
+      () => from.storage.documents.query(scope, 'people', { where: { status: 'open' } }), () => from.storage.events.read(scope, 'planted', { limit: 10 }),
+      () => from.storage.jobs.get(scope, jobId), () => from.storage.blobs.get(scope, 'planted'),
     ];
-    for (const read of reads(store)) await refused(read, ErrorCodes.INTEGRITY_FAILED);
+    for (const read of reads(store)) await refused(read(), ErrorCodes.INTEGRITY_FAILED);
     // Nor does it help to write the list of keys over, so that it looks like that of a tenant with rows from before: the name of a key is part of what the key service opens.
     const list = (await plain.storage.kv.get(scope, 'store.keys', 'data'))?.value as { keys: Record<string, JsonObject> };
     await plain.storage.kv.set(scope, 'store.keys', 'data', { ...list, first: 'data-1', current: 'data-1', keys: { 'data-1': list.keys['data-1s'] as JsonObject } });
     const fooled = await world.open({ sealing: sealingOf(keys) });
-    for (const read of [...reads(fooled), fooled.storage.kv.get(scope, 'notes', 'n1')]) await refused(read, ErrorCodes.INTEGRITY_FAILED);
+    for (const read of [...reads(fooled), () => fooled.storage.kv.get(scope, 'notes', 'n1')]) await refused(read(), ErrorCodes.INTEGRITY_FAILED);
     await plain.storage.kv.set(scope, 'store.keys', 'data', list);
     await store.keys?.rotate(scope);
     const later = await world.open({ sealing: sealingOf(keys) });
-    for (const read of reads(later)) await refused(read, ErrorCodes.INTEGRITY_FAILED);
+    for (const read of reads(later)) await refused(read(), ErrorCodes.INTEGRITY_FAILED);
     assert.deepEqual(await readAll(later, scope), FILLED);
     // It can be taken away, and the place written again.
     await later.storage.kv.delete(scope, 'policy', 'rule');

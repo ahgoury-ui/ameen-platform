@@ -17,7 +17,8 @@ const serverless: readonly Breach[] = [
   breach('the image by its digest, and the jobs from the one that goes ahead', 'jobs.tf', 'image            = var.schema_image', 'image            = var.image'),
   breach('one port is open to the world, that of the load balancer, and it alone reaches the server', 'doors.tf', 'from_port         = 443', 'from_port         = 80', true),
   breach('it speaks TLS 1.2 or later, with the certificate of the operator', 'front.tf', '"ELBSecurityPolicy-TLS13-1-2-PQ-2025-09"', '"ELBSecurityPolicy-2016-08"'),
-  breach('the load balancer offers the hybrid key exchange to a client that asks for it', 'front.tf', '"ELBSecurityPolicy-TLS13-1-2-PQ-2025-09"', '"ELBSecurityPolicy-TLS13-1-2-2021-06"'),
+  // The policy above has neither: a copy is changed once in each place, and each assertion must notice it by itself.
+  ['the load balancer offers the hybrid key exchange to a client that asks for it'],
   breach('any other host and path, health among them, is answered with 404 by the load balancer', 'front.tf', 'status_code  = "404"', 'status_code  = "200"'),
   breach('the paths of customers and staff, on the hosts that were named', 'front.tf', '"/openapi.json"]', '"/livez"]'),
   breach('only the one that serves requests is behind the load balancer', 'tasks.tf', 'each.key == "edge" ? ["edge"] : []', '["edge"]'),

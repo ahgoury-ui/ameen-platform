@@ -42,8 +42,8 @@ resource "aws_lb_listener" "front" {
   protocol          = "HTTPS"
   # TLS 1.2 and 1.3 with the ciphers of ELBSecurityPolicy-TLS13-1-2-2021-06, and the hybrid groups in front of the others: a client
   # that offers X25519MLKEM768 over TLS 1.3 gets it. Policies without PQ in their name do not offer it (docs/guides/edge.md).
-  ssl_policy        = "ELBSecurityPolicy-TLS13-1-2-PQ-2025-09"
-  certificate_arn   = var.serverless.certificate_arn
+  ssl_policy      = "ELBSecurityPolicy-TLS13-1-2-PQ-2025-09"
+  certificate_arn = var.serverless.certificate_arn
 
   default_action {
     type = "fixed-response"

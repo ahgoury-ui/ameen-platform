@@ -73,6 +73,12 @@ test('what was signed before signatures named their time: each kind of statement
   assert.deepEqual([ended.stored, ended.header], [['checkpoint_invalid', 'purge_invalid', 'recovery_invalid', 'unauthorised_gap'], ['manifest_invalid']], ended.text);
   assert.match(ended.text, /purge_invalid@5: purge: signature_invalid: the ed25519 key ledger-a was no longer valid at 2027-02-02T08:00:00.000Z/);
   assert.match(ended.text, /recovery_invalid@1: recovery: signature_invalid: the ed25519 key ledger-a was no longer valid at 2027-02-02T08:00:00.000Z/);
+  // The same receipt, read by its id on a node whose signer gives these keys: held against the time it was recorded at too.
+  const reader = (times: { notBefore?: string; notAfter?: string }) => fixture({ signer: { ...signerOfBefore(keys), publicKeys: async () => timed(keys, times) }, storage: f.storage, clock: f.clock, checkpointEvery: 0 });
+  const inside = await reader({ notBefore: iso(START), notAfter: iso(START + HOUR) });
+  assert.equal((await inside.ledger.getReceipt(inside.shop, 'r-1'))?.id, 'r-1');
+  const after = await reader({ notBefore: iso(START + DAY) });
+  await rejectsWith(after.ledger.getReceipt(after.shop, 'r-1'), 'integrity_failed');
 });
 
 test('what is signed now: each kind of statement is held against the time its signature names, whatever time the statement gives', async () => {

@@ -142,6 +142,13 @@ test('a key the service begins to use at once is no damage on a node that has th
   assert.equal(state.asked, asked + 1, 'the list was asked for once more, and the ledger read again with it');
   await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual(reported, []);
+  // Two who meet a new key at the same moment share the one question, and both are given the new list.
+  await renew('svc-4');
+  clock.advance(1_000);
+  const [named, before] = [[{ alg: 'ed25519', kid: 'svc-4' }], state.asked];
+  const lists = await Promise.all([old.signer.publicKeys(named), old.signer.publicKeys(named)]);
+  assert.deepEqual(lists.map((list) => list.some(({ alg, kid }) => alg === 'ed25519' && kid === 'svc-4')), [true, true]);
+  assert.equal(state.asked, before + 1);
 });
 
 test('a key id that nobody has costs one question, not one each time it is read, and a handful of them cost a handful', async () => {

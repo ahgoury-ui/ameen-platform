@@ -144,7 +144,7 @@ function closedLedger(store: StoreAdapter, tenant: TenantScope | undefined): (er
   return async (error) => {
     if (!closed(error)) throw error;
     const sequence = tenant && (await firstClosed(store, tenant));
-    const detail = `what is stored does not open, or is not what the platform stored (${error.message}); the ledger could not be checked, and a ledger in this state takes no record and cannot be recovered by the operators`;
+    const detail = `what is stored does not open, or is not what the platform stored (${error.message}); the ledger could not be checked, and cannot be recovered by the operators. Damage among its last records stops whoever it belongs to; damage further back does not, and the ledger then goes on without a check`;
     return { records: undefined, findings: [{ code: 'unreadable', ...(sequence === undefined ? {} : { sequence }), detail }] };
   };
 }

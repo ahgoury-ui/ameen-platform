@@ -202,11 +202,14 @@ test('a server in production starts on its own keys only: the development key of
   const routes = file('routes.json', { providers: { main: { kind: 'openai-compatible', endpoint: 'https://model.example/v1', credentialRef: 'env:MODEL_KEY' } }, routes: [{ id: 'main', provider: 'main', model: 'some-model', tier: 'small', price: { input: '1', output: '1' } }], tasks: { classify: ['small'] } });
   const log: { event: string; fields: LogFields }[] = [];
   const start = (keys: unknown, environment: Record<string, string>) => startServer({
-    config: { environment: 'production', store: { kind: 'sqlite', path: join(directory, 'store.db') }, model: { provider: 'main', routesPath: routes }, trust: { signingKeyRef: 'env:SIGNING_KEY' }, packs: { directory: join(ROOT, 'packs'), trustedKeysPath: file('keys.json', keys) }, server: { port: 0, trustedProxies: ['none'], readerSocket: join(directory, 'reader.sock') } },
+    config: { environment: 'production', store: { kind: 'sqlite', path: join(directory, 'store.db') }, model: { provider: 'main', routesPath: routes }, trust: { signingKeyRef: 'env:SIGNING_KEY' }, keys: { wrappingKeyRef: 'env:WRAPPING_KEY' }, packs: { directory: join(ROOT, 'packs'), trustedKeysPath: file('keys.json', keys) }, server: { port: 0, trustedProxies: ['none'], readerSocket: join(directory, 'reader.sock') } },
     hooks: PACK_HOOKS, environment, log: (_level, event, fields = {}) => void log.push({ event, fields }),
   });
-  const environment = { SIGNING_KEY: JSON.stringify([cryptoRegistry.exportPrivateKey(signing.privateKey)]), MODEL_KEY: 'x' };
+  const environment = { SIGNING_KEY: JSON.stringify([cryptoRegistry.exportPrivateKey(signing.privateKey)]), WRAPPING_KEY: `w1:${Buffer.from(cryptoRegistry.randomBytes(32)).toString('base64url')}`, MODEL_KEY: 'x' };
   await assert.rejects(start([publisher], {}), { code: 'credential_missing' });
+  // What the store keeps is sealed: without the key that wraps the keys of the tenants there is no store, and a value that is no key is not repeated.
+  await assert.rejects(start([publisher], { ...environment, WRAPPING_KEY: '' }), { code: 'credential_missing' });
+  await assert.rejects(start([publisher], { ...environment, WRAPPING_KEY: 'w1:not-a-key-at-all' }), (error: Error) => !error.message.includes('not-a-key') && /wrapping key/.test(error.message));
   await assert.rejects(start([publisher], { ...environment, SIGNING_KEY: 'not a key' }), (error: Error) => !error.message.includes('not a key') && /signing key/.test(error.message));
   await assert.rejects(start(DEVELOPMENT_KEYS.map(({ alg, kid, spki }) => ({ alg, kid, spki })), environment), /development key/);
   await assert.rejects(start([publisher], environment), { code: 'signature_invalid' });

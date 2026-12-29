@@ -108,6 +108,21 @@ test('the test stage fails when it finds no tests', async (t) => {
   assert.match(output, /no test files/);
 });
 
+test('a number of workers for the tests leaves no test out, and what is no number is refused', async (t) => {
+  const one = (name: string): string => `import { test } from 'node:test';\ntest('${name} ran', () => {});\n`;
+  const tree = makeTree(t, { 'packages/kernel/tests/first.test.ts': one('first'), 'packages/kernel/tests/second.test.ts': one('second'), 'tools/tests/third.test.ts': one('third') });
+  const { code, output } = await runTool('run-tests.mjs', tree, { TEST_WORKERS: '1' });
+  assert.equal(code, 0, output);
+  for (const name of ['first', 'second', 'third']) assert.match(output, new RegExp(`${name} ran`));
+  assert.match(output, /pass 3/);
+  for (const workers of ['0', 'two', '', '-1', '1.5']) {
+    const refused = await runTool('run-tests.mjs', tree, { TEST_WORKERS: workers });
+    assert.equal(refused.code, 1, workers);
+    assert.match(refused.output, /TEST_WORKERS must be a whole number/);
+    assert.doesNotMatch(refused.output, /first ran/);
+  }
+});
+
 test('every package in the layer table builds', () => {
   const tsc = join(repoRoot, 'node_modules/typescript/bin/tsc');
   const { status, stdout } = spawnSync(process.execPath, [tsc, '-b', repoRoot], { encoding: 'utf8' });

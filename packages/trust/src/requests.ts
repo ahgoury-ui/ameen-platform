@@ -105,6 +105,7 @@ export interface DataSubjectRequests {
 export interface RequestsOptions {
   readonly storage: StoragePort;
   readonly ledger: AuditLedgerPort;
+  /** Read anew for every request: the server registers those of the other packages after this register is made. */
   readonly sources: readonly DataSubjectSource[];
   readonly ids: IdGenerator;
   /** Marks a person for the time of their erasure. */
@@ -134,10 +135,17 @@ interface Carried {
 
 type Loaded = { request: DataSubjectRequest; version: number };
 
+/** Every source has a name of its own, and none has the register's. */
+export function checkSources(sources: readonly DataSubjectSource[]): void {
+  sources.forEach((source) => checkName(source.name, 'source'));
+  if (new Set([...sources.map((source) => source.name), OWN_SOURCE]).size !== sources.length + 1) throw invalid(`two sources have the same name; ${OWN_SOURCE} is the register's own`);
+}
+
 class Requests implements DataSubjectRequests {
   readonly #storage: StoragePort;
   readonly #ledger: AuditLedgerPort;
-  readonly #sources: readonly DataSubjectSource[];
+  readonly #given: readonly DataSubjectSource[];
+  readonly #own: DataSubjectSource;
   readonly #ids: IdGenerator;
   readonly #erasures: Pick<Erasures, 'during'>;
   readonly #clock: Clock;
@@ -147,23 +155,26 @@ class Requests implements DataSubjectRequests {
   constructor(options: RequestsOptions) {
     const days = options.responseDays ?? 30;
     if (!Number.isSafeInteger(days) || days < 1 || days > 366) throw invalid('responseDays must be a whole number from 1 to 366');
-    options.sources.forEach((source) => checkName(source.name, 'source'));
     // The register holds personal data itself: the person's identifier and the notes. It answers for it like any other source.
     const own: DataSubjectSource = {
       name: OWN_SOURCE,
       retainedBecause: OWN_RETAINED,
       collect: async (scope, subjectId) => (await this.#all(scope, { subjectId }, () => true)).map(({ request }) => asJson(request)),
     };
-    const sources = [...options.sources, own];
-    if (new Set(sources.map((source) => source.name)).size !== sources.length) throw invalid(`two sources have the same name; ${OWN_SOURCE} is the register's own`);
     this.#storage = options.storage;
     this.#ledger = options.ledger;
-    this.#sources = sources;
+    this.#given = options.sources;
+    this.#own = own;
+    checkSources(options.sources);
     this.#ids = options.ids;
     this.#erasures = options.erasures;
     this.#clock = options.clock ?? systemClock;
     this.#crypto = options.crypto ?? cryptoRegistry;
     this.#responseMs = days * DAY_MS;
+  }
+
+  get #sources(): readonly DataSubjectSource[] {
+    return [...this.#given, this.#own];
   }
 
   #now(): IsoTimestamp {

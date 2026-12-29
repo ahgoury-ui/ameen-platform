@@ -132,7 +132,7 @@ async function send(ctx: TurnContext, out: Outgoing, key: string): Promise<Answe
   try {
     return await withTenant(ctx.tenant, () => ctx.options.actions.request(ctx.scope, {
       actionId: out.action.id, args: out.args, actor: actorOf(ctx, out.agentId), customer: request.customer, ...(request.principal ? { principal: request.principal } : {}),
-      channel: request.channel, sessionId: request.sessionId, turnId: ctx.turnId, strategyLevel: out.level, idempotencyKey: key,
+      channel: request.channel, sessionId: request.sessionId, turnId: ctx.turnId, strategyLevel: out.level, idempotencyKey: key, ...(ctx.erasureStamp === undefined ? {} : { erasureStamp: ctx.erasureStamp }),
     }));
   } catch (error) {
     // A write that ended without an answer may have been carried out.

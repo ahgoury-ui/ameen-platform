@@ -14,7 +14,7 @@ type Storage = Pick<StoragePort, 'kv' | 'events' | 'jobs'>;
 
 /** How the store fails at the write `failAt`: from then on, at that write only, by never answering it (the node that waits for it is gone), or by reporting an error for a write that took effect. */
 export type FailHow = 'down' | 'once' | 'hang' | 'after';
-type Failing = { readonly jobsQueued: JsonObject[]; writes: number; failAt: number | undefined; failHow: FailHow; hung: number };
+type Failing = { /** Counts the writes by which a turn is found again by its person, and the place of its answer, too. Otherwise a test names a write by its place among those of the turn itself. */ countNotes: boolean; readonly jobsQueued: JsonObject[]; writes: number; failAt: number | undefined; failHow: FailHow; hung: number };
 
 /** A store in memory, with the conditions of the real one: versions, expiry, expected sequences. Tenants share nothing. */
 export function memoryStorage(now: () => number): Storage & Failing {
@@ -22,14 +22,14 @@ export function memoryStorage(now: () => number): Storage & Failing {
   const streams = new Map<string, StoredEvent[]>();
   const conflict = (): never => { throw new PlatformError(ErrorCodes.CONFLICT); };
   const self = {
-    jobsQueued: [] as JsonObject[], writes: 0, failAt: undefined as number | undefined, failHow: 'down' as FailHow, hung: 0,
+    countNotes: false, jobsQueued: [] as JsonObject[], writes: 0, failAt: undefined as number | undefined, failHow: 'down' as FailHow, hung: 0,
     kv: {
       async get(scope: { tenantId: string }, namespace: string, key: string) {
         const entry = kv.get(`${scope.tenantId}/${namespace}/${key}`);
         return entry && (entry.expires === undefined || entry.expires > now()) ? ({ key, value: structuredClone(entry.value), version: entry.version } as KvEntry<never>) : undefined;
       },
       async set(scope: { tenantId: string }, namespace: string, key: string, value: JsonValue, options: { ifVersion?: number; ttlMs?: number } = {}) {
-        await write();
+        if (self.countNotes || !(namespace.startsWith('runtime.person_') || (namespace === 'runtime.results' && Object.keys(value as object).length === 0))) await write();
         const name = `${scope.tenantId}/${namespace}/${key}`;
         const found = kv.get(name);
         const current = found && (found.expires === undefined || found.expires > now()) ? found.version : 0;
@@ -37,6 +37,19 @@ export function memoryStorage(now: () => number): Storage & Failing {
         kv.set(name, { value: structuredClone(value), version: current + 1, ...(options.ttlMs === undefined ? {} : { expires: now() + options.ttlMs }) });
         late();
         return current + 1;
+      },
+      async delete(scope: { tenantId: string }, namespace: string, key: string, options: { ifVersion?: number } = {}) {
+        await write();
+        const name = `${scope.tenantId}/${namespace}/${key}`;
+        const found = kv.get(name);
+        const current = found && (found.expires === undefined || found.expires > now()) ? found.version : 0;
+        if (options.ifVersion !== undefined && options.ifVersion !== current) conflict();
+        late();
+        return kv.delete(name) && current > 0;
+      },
+      async list(scope: { tenantId: string }, namespace: string, { prefix = '' }: { prefix?: string } = {}) {
+        const start = `${scope.tenantId}/${namespace}/`;
+        return { items: [...kv].filter(([name, entry]) => name.startsWith(start + prefix) && (entry.expires === undefined || entry.expires > now())).map(([name, entry]) => ({ key: name.slice(start.length), value: structuredClone(entry.value), version: entry.version })) };
       },
     },
     events: {

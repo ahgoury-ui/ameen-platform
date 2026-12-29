@@ -29,6 +29,7 @@ export interface ContextParts {
   readonly view: PackView;
   readonly mode: RuntimeMode;
   readonly startedAt: number;
+  readonly stamp?: string;
   readonly dialogue: Dialogue;
   readonly switches: Switches;
   readonly now: () => number;
@@ -73,7 +74,7 @@ export function createContext(parts: ContextParts): TurnContext {
     options, limits: parts.limits, scope, tenant, request, turnId: parts.turnId, locale, journal, view: parts.view, ceiling, mode: parts.mode, startedAt: parts.startedAt,
     ...(name !== undefined && name.length >= MIN_NAME_CHARS ? { customerName: name } : {}), ...(parts.session ? { session: parts.session } : {}),
     modeNow: () => parts.switches.mode(scope).catch((): RuntimeMode => 'stopped'),
-    attemptAt, findings: parts.findings, noModel: parts.noModel, told: [],
+    attemptAt, findings: parts.findings, ...(parts.stamp === undefined ? {} : { erasureStamp: parts.stamp }), noModel: parts.noModel, told: [],
     when: { now: parts.startedAt, ...(zoneOf(parts) === undefined ? {} : { zone: zoneOf(parts) as string }) },
     now: parts.now,
     dialogue: parts.dialogue,
@@ -153,5 +154,6 @@ export function endingOf(ctx: TurnContext, parts: readonly Part[], text: string,
   return { response, trace };
 }
 
-export const traceData = (trace: TurnTrace, sessionId: string): JsonObject => ({ trace: trace as unknown as JsonObject, sessionId });
+/** `person` is a digest: by it the retention schedule finds the turn in the index of the person. */
+export const traceData = (trace: TurnTrace, sessionId: string, person?: string): JsonObject => ({ trace: trace as unknown as JsonObject, sessionId, ...(person === undefined ? {} : { person }) });
 export { Halted, isoTimestamp };

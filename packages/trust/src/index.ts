@@ -6,8 +6,8 @@ import { createIdGenerator, cryptoRegistry, systemClock, type DataSubjectSource,
 import { createConsentRegister, type ConsentRegister } from './consent.js';
 import { createAuditLedger, type AuditLedger, type AuditLedgerOptions } from './ledger.js';
 import { createErasures } from './erasures.js';
-import { createDataSubjectRequests, type DataSubjectRequests } from './requests.js';
-import { createRetention, type Retention } from './retention.js';
+import { checkSources, createDataSubjectRequests, type DataSubjectRequests } from './requests.js';
+import { checkTargets, createRetention, type Retention } from './retention.js';
 import { builtInTargets, consentSource, ledgerSource, type TurnsOf } from './sources.js';
 
 export * from './format.js';
@@ -45,7 +45,14 @@ export interface TrustOptions extends AuditLedgerOptions {
   readonly sources?: readonly DataSubjectSource[];
   /** What other packages keep for a limited time. They run before trust's own targets. */
   readonly targets?: readonly RetentionTarget[];
-  /** The turns that are known to be a person's, so that an access request finds the entries about them. */
+  readonly turnsOf?: TurnsOf;
+}
+
+/** Where the other packages hold personal data, and what they keep for a limited time. */
+export interface Keeping {
+  readonly sources?: readonly DataSubjectSource[];
+  readonly targets?: readonly RetentionTarget[];
+  /** The turns that are known to be a person's, so that an access request finds the entries of the ledger about them. */
   readonly turnsOf?: TurnsOf;
 }
 
@@ -56,6 +63,8 @@ export interface Trust {
   readonly retention: Retention;
   /** For whoever keeps something about a person: keeps their work from undoing an erasure. */
   readonly erasures: ErasurePort;
+  /** For the composition root, before anything is served: the packages that keep personal data are made after trust, because they write to its ledger. */
+  register(keeping: Keeping): void;
 }
 
 /** Everything trust offers, wired together over one storage port and one signer. Called by the composition root. */
@@ -65,10 +74,22 @@ export function createTrust(options: TrustOptions): Trust {
   const ledger = createAuditLedger(options);
   const erasures = createErasures({ storage, crypto: crypto ?? cryptoRegistry, now: () => (clock ?? systemClock).now() });
   const consent = createConsentRegister({ ...shared, ledger, erasures });
-  const sources = [consentSource(consent), ledgerSource(ledger, crypto, options.turnsOf), ...(options.sources ?? [])];
+  let turnsOf = options.turnsOf;
+  const sources = [consentSource(consent), ledgerSource(ledger, crypto, async (scope, subjectId) => (await turnsOf?.(scope, subjectId)) ?? []), ...(options.sources ?? [])];
   const ids = options.ids ?? createIdGenerator(clock ? { clock } : {});
   const requests = createDataSubjectRequests({ ...shared, ledger, sources, ids, erasures, ...(options.responseDays === undefined ? {} : { responseDays: options.responseDays }) });
   const targets = [...(options.targets ?? []), ...builtInTargets({ storage, ledger, consent, requests })];
   const retention = createRetention({ storage, ledger, targets, ...(clock ? { clock } : {}) });
-  return Object.freeze({ ledger, consent, requests, retention, erasures });
+  return Object.freeze({
+    ledger, consent, requests, retention, erasures,
+    register(keeping: Keeping) {
+      const more = { sources: [...sources, ...(keeping.sources ?? [])], targets: [...(keeping.targets ?? []), ...targets] };
+      checkSources(more.sources);
+      checkTargets(more.targets);
+      sources.push(...(keeping.sources ?? []));
+      // Before trust's own: the ledger, which reports on the others, goes last.
+      targets.unshift(...(keeping.targets ?? []));
+      turnsOf = keeping.turnsOf ?? turnsOf;
+    },
+  });
 }

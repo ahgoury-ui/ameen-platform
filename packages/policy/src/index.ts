@@ -19,6 +19,7 @@ export { EFFECT_PRECEDENCE, evaluateCondition, evaluateRules } from './rules/eva
 export type { RuleOutcome, Truth } from './rules/evaluate.js';
 export { factsOf, quantityOf } from './rules/fields.js';
 export type { Facts, Quantity } from './rules/fields.js';
+export { limitsSource } from './personal.js';
 export { VELOCITY_NAMESPACE, checkCeilings, limitsFor } from './limits.js';
 export type { LimitCode, LimitHit } from './limits.js';
 export { decisionOf } from './engine.js';

@@ -7,6 +7,7 @@
  */
 import { ErrorCodes, isPlatformError, type ActionDef, type ActorRef, type AuthLevel, type AutonomyLevel, type ChannelRef, type Digest, type JsonObject, type ReceiptAction, type ReceiptPolicy, type TenantId, type TenantScope } from '@ameen/kernel';
 import { digestOf, iso, isRecord, sameDigest } from './common.js';
+import { mayStay, note, type About } from './personal.js';
 import type { Deps } from './types.js';
 
 /** Key-value namespace: digest of a confirmation token to the pending action. */
@@ -70,13 +71,15 @@ export function hashToken(deps: Deps, token: unknown): Digest {
 }
 
 /** Stores a pending action and returns its token. The token exists only in the return value. */
-export async function createPending(deps: Deps, scope: TenantScope, tenantId: TenantId, input: NewPending): Promise<{ readonly token: string; readonly pending: PendingAction }> {
+export async function createPending(deps: Deps, scope: TenantScope, tenantId: TenantId, input: NewPending, about: About): Promise<{ readonly token: string; readonly pending: PendingAction }> {
   const token = `${TOKEN_PREFIX}${deps.crypto.randomToken(32)}`;
   const tokenHash = hashToken(deps, token);
   const unsealed = { ...input, tokenHash };
   const pending: PendingAction = { ...unsealed, state: 'pending', seal: sealOf(deps, tenantId, unsealed) };
   const ttlMs = Math.max(1, Date.parse(input.expiresAt) - deps.clock.now()) + deps.limits.pendingGraceMs;
+  await note(deps, scope, about, 'p', tokenHash.value, ttlMs);
   await deps.storage.kv.set(scope, PENDING, tokenHash.value, pending as unknown as JsonObject, { ifVersion: 0, ttlMs });
+  await mayStay(deps, scope, about, () => discardPending(deps, scope, pending));
   return { token, pending };
 }
 

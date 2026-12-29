@@ -4,10 +4,11 @@
  * whose node stopped is taken up by the next that finds its time run out.
  */
 import { ErrorCodes, PlatformError, canonicalJson, type CryptoRegistry, type JsonObject, type KeyValueStore, type TenantScope, type TurnRequest, type TurnResponse } from '@ameen/kernel';
+import { TurnLost } from './journal.js';
 import { EMPTY_DIALOGUE, type Dialogue } from './types.js';
 
-const SESSIONS = 'runtime.sessions';
-const RESULTS = 'runtime.results';
+export const SESSIONS = 'runtime.sessions';
+export const RESULTS = 'runtime.results';
 const KEYS = 'runtime.turns';
 const MAX_NOTICES = 3;
 
@@ -63,7 +64,11 @@ export interface SessionStore {
   release(turnId: string, dialogue: Dialogue, handover?: Handover): Promise<boolean>;
   /** Forgets the notice of a turn whose answer reached the customer another way. */
   delivered(turnId: string): Promise<void>;
-  /** The answer and the dialogue of an ended turn, kept for the same time as the session. */
+  /** Gives the session up as if the turn had never taken it: for a turn that may keep nothing. */
+  giveUp(turnId: string): Promise<void>;
+  /** Makes the place for the answer of a turn, before anything of the turn is kept. */
+  place(turnId: string): Promise<void>;
+  /** The answer and the dialogue of an ended turn, kept for the same time as the session, in its place. `TurnLost` when the place is gone: the person was erased. */
   keepResult(turnId: string, kept: Kept): Promise<void>;
   result(turnId: string): Promise<Kept | undefined>;
   /** Ties a channel's idempotency key to a turn. Returns the turn that has it: this one, or an earlier one. */
@@ -89,12 +94,22 @@ export function sessionKeyOf(crypto: CryptoRegistry, request: Pick<TurnRequest, 
 }
 
 /** The answers of ended turns, and the keys channels give their messages. */
-function resultsOf(deps: SessionDeps, scope: TenantScope, key: string, ttlMs: number): Pick<SessionStore, 'keepResult' | 'result' | 'claimKey' | 'moveKey'> {
+function resultsOf(deps: SessionDeps, scope: TenantScope, key: string, ttlMs: number): Pick<SessionStore, 'place' | 'keepResult' | 'result' | 'claimKey' | 'moveKey'> {
   const { kv } = deps;
   const keyName = (idempotencyKey: string): string => `${key}.${deps.crypto.formatDigest(deps.crypto.hash('sha-256', idempotencyKey)).replace(/^[^:]*:/, '')}`;
   return {
+    async place(turnId) {
+      // A turn that is taken up again has its place already.
+      await kv.set(scope, RESULTS, `${key}.${turnId}`, {}, { ifVersion: 0, ttlMs }).catch((error: unknown) => {
+        if (!isConflict(error)) throw error;
+      });
+    },
     async keepResult(turnId, kept) {
-      await kv.set(scope, RESULTS, `${key}.${turnId}`, kept as unknown as JsonObject, { ttlMs });
+      const place = await kv.get(scope, RESULTS, `${key}.${turnId}`);
+      if (!place) throw new TurnLost();
+      await kv.set(scope, RESULTS, `${key}.${turnId}`, kept as unknown as JsonObject, { ifVersion: place.version, ttlMs }).catch((error: unknown) => {
+        throw isConflict(error) ? new TurnLost() : error;
+      });
     },
     async moveKey(idempotencyKey, from, turnId) {
       const name = keyName(idempotencyKey);
@@ -110,7 +125,7 @@ function resultsOf(deps: SessionDeps, scope: TenantScope, key: string, ttlMs: nu
     },
     async result(turnId) {
       const entry = await kv.get<JsonObject>(scope, RESULTS, `${key}.${turnId}`);
-      return entry ? (entry.value as unknown as Kept) : undefined;
+      return entry?.value['response'] === undefined ? undefined : (entry.value as unknown as Kept);
     },
     async claimKey(idempotencyKey, turnId) {
       const name = keyName(idempotencyKey);
@@ -158,6 +173,10 @@ export function openSession(deps: SessionDeps, scope: TenantScope, key: string):
         if (await write({ ...(record.startedAt === undefined ? {} : { startedAt: record.startedAt }), dialogue, turns: record.turns + 1, ...(last === undefined ? {} : { last }), ...(notices.length > 0 ? { notices } : {}) }, version)) return true;
       }
       return false;
+    },
+    async giveUp(turnId) {
+      const { record, version } = await read();
+      if (record.active?.turnId === turnId) await kv.delete(scope, SESSIONS, key, { ifVersion: version });
     },
     async delivered(turnId) {
       for (let attempt = 0; attempt < 5; attempt += 1) {

@@ -103,7 +103,7 @@ test('a read that dies at any write is answered by the node that takes it up, wi
 test('the job that was queued for a turn takes it up when its node is gone, and not before', async (t) => {
   const { world, bank } = await connected(t);
   await tell(world, TRANSFER);
-  const node = dying(world.storage, 6);
+  const node = dying(world.storage, 6, 'ofTheTurn');
   await tell(world, 'yes', {}, world.node({ storage: node.storage, nodeId: 'dying' })).catch(() => undefined);
   assert.ok(node.dead());
   const scope = world.scope('bank');
@@ -124,10 +124,10 @@ test('the job that was queued for a turn takes it up when its node is gone, and 
 test('a turn that is taken up too often is ended as failed, in words that claim nothing', async (t) => {
   const { world } = await connected(t);
   // Three nodes die in a row, each after it had taken the turn.
-  await tell(world, 'show all my account balances', { idempotencyKey: 'm' }, world.node({ storage: dying(world.storage, 6).storage, nodeId: 'a' })).catch(() => undefined);
+  await tell(world, 'show all my account balances', { idempotencyKey: 'm' }, world.node({ storage: dying(world.storage, 6, 'ofTheTurn').storage, nodeId: 'a' })).catch(() => undefined);
   for (const id of ['b', 'c']) {
     world.clock.advance(LEASE_MS + 1);
-    await tell(world, 'show all my account balances', { idempotencyKey: 'm' }, world.node({ storage: dying(world.storage, 4).storage, nodeId: id })).catch(() => undefined);
+    await tell(world, 'show all my account balances', { idempotencyKey: 'm' }, world.node({ storage: dying(world.storage, 4, 'ofTheTurn').storage, nodeId: id })).catch(() => undefined);
   }
   world.clock.advance(LEASE_MS + 1);
   const last = await tell(world, 'show all my account balances', { idempotencyKey: 'm' });

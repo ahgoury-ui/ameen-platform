@@ -34,13 +34,13 @@ const DIGITS = '0123456789abcdefghjkmnpqrstvwxyz';
 const TIME_CHARS = 10;
 const ID_CHARS = 26;
 /** Names that begin alike for 12 days: 2 to the power of 30 milliseconds. */
-const WINDOW_CHARS = 4;
+export const WINDOW_CHARS = 4;
 const PAGE = 500;
 /** How many records one call may look at. */
 const MAX_LOOKED_AT = 500;
-const TURN_ID = /^turn_[0-9a-hjkmnp-tv-z]{20,40}$/;
+export const TURN_ID = /^turn_[0-9a-hjkmnp-tv-z]{20,40}$/;
 
-function timeText(ms: number): string {
+export function timeText(ms: number): string {
   let rest = ms;
   let text = '';
   for (let index = 0; index < TIME_CHARS; index += 1) {
@@ -64,10 +64,12 @@ async function* idsUnder({ holdings }: Deps, scope: TenantScope, prefix: string,
   for (const digit of [...DIGITS].reverse()) yield* idsUnder({ holdings } as Deps, scope, prefix + digit, before);
 }
 
-async function summaryOf({ events }: Deps, scope: TenantScope, turnId: string): Promise<TurnSummary> {
+/** Nothing for a turn whose record was erased, or removed with the retention schedule. */
+async function summaryOf({ events }: Deps, scope: TenantScope, turnId: string): Promise<TurnSummary | undefined> {
   const stream = turnStream(turnId);
   const { last } = await events.bounds(scope, stream);
   const [event] = last === 0 ? [] : await events.read(scope, stream, { afterSequence: last - 1, limit: 1 });
+  if (last > 0 && !event) return undefined;
   if (event?.type === 'turn.abandoned') return { turnId, state: 'abandoned' };
   if (event?.type !== 'turn.completed') return { turnId, state: 'running' };
   const { sessionId, trace } = event.data as JsonObject;
@@ -88,13 +90,13 @@ export async function listTurns(deps: Deps, scope: TenantScope, options: TurnLis
     for await (const turnId of idsUnder(deps, scope, timeText(window).slice(-WINDOW_CHARS), before)) {
       const found = await summaryOf(deps, scope, turnId);
       lookedAt += 1;
-      if (sessionId === undefined || found.sessionId === sessionId) items.push(found);
+      if (found && (sessionId === undefined || found.sessionId === sessionId)) items.push(found);
       if (items.length >= limit || lookedAt >= MAX_LOOKED_AT) return { items, cursor: turnId };
     }
   }
   return { items };
 }
 
-function valueOf(text: string): number {
+export function valueOf(text: string): number {
   return [...text].reduce((sum, digit) => sum * 32 + DIGITS.indexOf(digit), 0);
 }

@@ -6,7 +6,7 @@
  */
 import {
   ErrorCodes, PlatformError, createIdGenerator, cryptoRegistry, isPlatformError, systemClock, tryCurrentTenantContext, withTenant,
-  type ErrorCode, type JsonObject, type Tenant, type TenantScope, type TurnEvent, type TurnRequest, type TurnResponse, type TurnRunnerPort, type TurnTrace, type TurnTracePort,
+  type CryptoRegistry, type DataSubjectSource, type ErrorCode, type JsonObject, type RetentionTarget, type Tenant, type TenantScope, type TurnEvent, type TurnRequest, type TurnResponse, type TurnRunnerPort, type TurnTrace, type TurnTracePort,
 } from '@ameen/kernel';
 import { fixedEnding, traceData, type Fixed } from './context.js';
 import { onRecord, withNotices } from './ending.js';
@@ -14,10 +14,12 @@ import { takeIn, type Findings } from './intake.js';
 import { TurnLost, abandon, neverBegins, openJournal, receivedOf, turnStream, type Journal } from './journal.js';
 import { say } from './messages.js';
 import { Ends, sessionOf, type Work } from './outcome.js';
+import { createPeople, type People } from './people.js';
 import { closed } from './question.js';
 import { openSession, sessionKeyOf, type Kept, type SessionRecord, type SessionStore } from './session.js';
 import { createSwitches, type Switches } from './switches.js';
 import { listTurns, type TurnListOptions, type TurnPage } from './turn-list.js';
+import { transcriptsTarget } from './turn-purge.js';
 import { DEFAULT_LIMITS, type RuntimeLimits, type RuntimeMode, type RuntimeOptions } from './types.js';
 import { watchCheck, watchTurn, type TurnWatch } from './watching.js';
 
@@ -37,6 +39,8 @@ export interface AgentRuntime extends TurnRunnerPort, TurnTracePort {
   readonly switches: Switches;
   /** How the tenant's turns were handled, newest first. */
   turns(scope: TenantScope, options?: TurnListOptions): Promise<TurnPage>;
+  /** What the runtime keeps about people, for the requests register, the retention schedule and the search of the ledger. */
+  readonly personal: { readonly source: DataSubjectSource; readonly target: RetentionTarget; turnsOf(scope: TenantScope, subjectId: string): Promise<readonly string[]> };
 }
 
 const isLost = (error: unknown): boolean => error instanceof TurnLost;
@@ -66,6 +70,9 @@ class Engine implements AgentRuntime {
   readonly #holder: string;
   readonly #wait: (ms: number) => Promise<void>;
   readonly #ends: Ends;
+  readonly #crypto: CryptoRegistry;
+  readonly #people: People;
+  readonly personal: AgentRuntime['personal'];
 
   constructor(options: RuntimeOptions) {
     // A deployment that leaves its kill switch out does not start.
@@ -79,6 +86,10 @@ class Engine implements AgentRuntime {
     this.#newId = () => ids.next('turn');
     this.#holder = options.nodeId ?? ids.next('node');
     this.switches = createSwitches({ kv: options.storage.kv, ledger: options.ledger, clock, platformMode: options.platformMode });
+    this.#crypto = options.crypto ?? cryptoRegistry;
+    const { kv, events, holdings } = options.storage;
+    this.#people = createPeople({ kv, events, crypto: this.#crypto, sessionMs: this.#limits.sessionMs, ...(options.erasures ? { erasures: options.erasures } : {}) });
+    this.personal = Object.freeze({ source: this.#people.source, target: transcriptsTarget({ kv, events, holdings, people: this.#people }), turnsOf: this.#people.turnsOf });
     this.#ends = new Ends({ options, limits: this.#limits, now: this.#now, switches: this.switches });
   }
 
@@ -93,7 +104,7 @@ class Engine implements AgentRuntime {
   #session(scope: TenantScope, key: string, view?: { readonly retention: Readonly<Record<string, number>> }): SessionStore {
     const days = view?.retention['memory'];
     const sessionMs = days === undefined ? this.#limits.sessionMs : Math.min(this.#limits.sessionMs, days * DAY_MS);
-    return openSession({ kv: this.#options.storage.kv, crypto: this.#options.crypto ?? cryptoRegistry, now: this.#now, holder: this.#holder, leaseMs: this.#limits.leaseMs, sessionMs }, scope, key);
+    return openSession({ kv: this.#options.storage.kv, crypto: this.#crypto, now: this.#now, holder: this.#holder, leaseMs: this.#limits.leaseMs, sessionMs }, scope, key);
   }
 
   async run(scope: TenantScope, request: TurnRequest): Promise<TurnResponse> {
@@ -154,8 +165,9 @@ class Engine implements AgentRuntime {
     const { request, findings } = watchCheck(this.#options.telemetry, 'input', () => takeIn(raw, this.#limits.maxInputChars), (taken) => taken.findings.blocked);
     const mode = await this.switches.mode(scope).catch((): RuntimeMode => 'stopped');
     if (mode === 'stopped' || tenant.status !== 'active') return this.#refusal(scope, request, turnId, startedAt, 'stopped', { status: 'refused', text: say('stopped', locale), code: ErrorCodes.UNAVAILABLE, guard: 'stopped' });
-    const session = this.#session(scope, sessionKeyOf(this.#options.crypto ?? cryptoRegistry, request));
+    const session = this.#session(scope, sessionKeyOf(this.#crypto, request));
     try {
+      const stamp = await this.#people.stamp(scope, request.customer.id);
       // What had ended when this message arrived: an answer counts only for a question that was shown by then.
       const sawLast = (await session.read()).record.last;
       if (request.idempotencyKey !== undefined) {
@@ -176,7 +188,8 @@ class Engine implements AgentRuntime {
       }
       const record = await this.#take(scope, tenant, session, turnId);
       if (!record) return await this.#refusal(scope, request, turnId, startedAt, 'busy', { status: 'failed', text: say('busy', locale), code: ErrorCodes.UNAVAILABLE });
-      return await this.#perform({ scope, tenant, session, record, request, findings, turnId, startedAt, watch, ...(sawLast === undefined ? {} : { sawLast }) }, false);
+      await this.#people.enter(scope, { customerId: request.customer.id, session, turnId, stamp });
+      return await this.#perform({ scope, tenant, session, record, request, findings, turnId, startedAt, watch, ...(stamp === undefined ? {} : { stamp }), ...(sawLast === undefined ? {} : { sawLast }) }, false);
     } catch (error) {
       const told = error instanceof TurnLost ? await this.#told(scope, tenant, session, turnId) : undefined;
       if (told) return ((watch.repeated = true), told);
@@ -245,7 +258,9 @@ class Engine implements AgentRuntime {
     const sawLast = typeof received['sawLast'] === 'string' ? { sawLast: received['sawLast'] } : {};
     try {
       const startedAt = Number(received['startedAt'] ?? this.#now());
-      await watchTurn(this.#options.telemetry, request, isLost, (watch) => this.#perform({ scope, tenant, session, record, request, findings, turnId, startedAt, watch, ...sawLast }, true));
+      const stamp = await this.#people.stamp(scope, request.customer.id);
+      await session.place(turnId);
+      await watchTurn(this.#options.telemetry, request, isLost, (watch) => this.#perform({ scope, tenant, session, record, request, findings, turnId, startedAt, watch, ...(stamp === undefined ? {} : { stamp }), ...sawLast }, true));
     } catch (error) {
       if (!(error instanceof TurnLost)) throw error;
     }
@@ -303,7 +318,7 @@ class Engine implements AgentRuntime {
     const whole = withNotices(ending, earlier, ending.response.locale);
     const response = onRecord(whole.response);
     await session.keepResult(turnId, { response, dialogue, ...(unseen ? { unseen: onRecord(withNotices(unseen, earlier, ending.response.locale).response) } : {}) });
-    await journal.complete(traceData(whole.trace, request.sessionId));
+    await journal.complete(traceData(whole.trace, request.sessionId, this.#people.keyOf(scope, request.customer.id)));
     const { text, receiptIds } = ending.response;
     // Giving the session back is what ends the turn the ordinary way: only then is its question open.
     const released = await session.release(turnId, dialogue, again ? { add: { turnId, text, receiptIds: [...receiptIds] } } : { told: earlier.map((one) => one.turnId), ordinary }).catch(async (error: unknown) => {

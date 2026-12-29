@@ -107,7 +107,9 @@ await runtime.switches.mode(scope);   // 'normal' | 'safe' | 'stopped'
 
 ## What is kept
 
-The dialogue state (the one open question and what it is about: a value, a confirmation or a proposal; requests that wait), each turn's answer, and at most three notices, for the shorter of 24 hours and the pack's retention for `memory`. All of it is the cleaned text of the way in. No history of the conversation is kept and none is given to a model.
+The dialogue state (the one open question and what it is about: a value, a confirmation or a proposal; requests that wait), each turn's answer, and at most three notices, for the shorter of 24 hours and the pack's retention for `memory`. All of it is the cleaned text of the way in. No history of the conversation is kept and none is given to a model. The record of how each turn was handled holds no text and stays until the retention rule `transcripts` removes it.
+
+`runtime.personal` is what requests about personal data and retention need: `source` gives out and erases what is kept about a customer, `target` purges the records of turns, `turnsOf` names a customer's turns. With the option `erasures` a turn that runs cannot undo an erasure: it ends without an answer (decision 0113).
 
 ## Limits to know
 

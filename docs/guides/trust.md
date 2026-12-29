@@ -25,8 +25,7 @@ const trust = createTrust({ storage: store.storage, signer, sources, targets });
 | `pause` | random, below 2^attempt ms, at most 64 | Waits before an append that another writer got in before is tried again |
 | `platformLog` | none | Event log for records without a tenant. Without it `appendPlatform` rejects with `unavailable` |
 | `responseDays` | `30` | Days a data-subject request may take |
-| `sources` | – | Where other packages hold personal data (`DataSubjectSource`) |
-| `targets` | – | What other packages keep for a limited time (`RetentionTarget`) |
+| `sources`, `targets`, `turnsOf` | – | Where other packages hold personal data (`DataSubjectSource`), what they keep for a limited time (`RetentionTarget`), and the turns known to be a person's. Packages that are made after trust are added with `trust.register({ … })` before anything is served |
 | `clock`, `ids`, `crypto` | kernel defaults | Injected in tests |
 
 Keys are held in process for now; publish `await signer.publicKeys()` where auditors can fetch it.
@@ -117,7 +116,7 @@ await trust.retention.schedulePurge(scope);                     // once per tena
 await trust.retention.handlePurgeJob(scope, job);
 ```
 
-Without a schedule nothing is ever removed. A run writes `retention.started` before it removes anything and rejects, with nothing removed, when it cannot. A purged ledger still verifies, in the store and as an export; its first record is no longer number 1, and it holds the signed statement of what was removed. Whoever sets a schedule answers for the retention periods the tenant's law requires.
+Without a schedule nothing is ever removed. A run writes `retention.started` before it removes anything and rejects, with nothing removed, when it cannot. A purged ledger still verifies, in the store and as an export; its first record is no longer number 1, and it holds the signed statement of what was removed. The server adds two rules: `transcripts` for the records of turns and `usage` for the calls to models. Whoever sets a schedule answers for the retention periods the tenant's law requires.
 
 ## Data-subject requests
 
@@ -128,7 +127,11 @@ const { data } = await trust.requests.fulfil(scope, request.id, { actor });
 await trust.requests.sweepOverdue(scope);                        // daily
 ```
 
-Types: `access`, `portability`, `erasure`, `rectification`. The clock gives 30 days from receipt; the answer is in time up to and including `dueAt`. Collected data is returned to the caller and not stored. An erasure does not remove ledger records: they are evidence and leave with the retention schedule; the outcome says so, and says the same of the request itself, which the register keeps until its retention rule removes it. If a source fails, the request stays open with what was erased so far, and repeating `fulfil` completes it with the true totals. One `fulfil` runs per request: a second one, and a `reject`, get `conflict` while it runs. `sweepOverdue` may run on several nodes at once; each overdue request is recorded once.
+Types: `access`, `portability`, `erasure`, `rectification`. The clock gives 30 days from receipt; the answer is in time up to and including `dueAt`. Collected data is returned to the caller and not stored. On the server it is everything the platform has about the customer: conversations, actions, sessions, limits, usage, consent, the requests and the ledger's entries. [Decision 0113](../decisions/0113-where-personal-data-is.md) lists every place, what an erasure leaves there and why. An erasure does not remove ledger records: they are evidence and leave with the retention schedule; the outcome says so, and says the same of the request itself, which the register keeps until its retention rule removes it. If a source fails, the request stays open with what was erased so far, and repeating `fulfil` completes it with the true totals. One `fulfil` runs per request: a second one, and a `reject`, get `conflict` while it runs. 
+
+**Work that is under way cannot undo an erasure.** Whoever keeps something about a person asks for `trust.erasures.stamp(scope, subjectId)` when the work begins, and calls `trust.erasures.holds(scope, subjectId, stamp)` after it was written; on `conflict` it takes back what it wrote. While a person is being erased they are not served, for 15 minutes at most if the server stops in between.
+
+`sweepOverdue` may run on several nodes at once; each overdue request is recorded once.
 
 ## Known limits
 

@@ -1,0 +1,212 @@
+/** Requests about personal data and the retention of a whole running platform: the same tests on every store. The stores are named by personal-data.test.ts and postgres-personal-data.test.ts. */
+import assert from 'node:assert/strict';
+import { test, type TestContext } from 'node:test';
+import { cryptoRegistry, personKey, tenantScope, type JsonObject, type StoragePort, type TenantScope } from '@ameen/kernel';
+import type { StoreAdapter } from '@ameen/store';
+import { adminWorld, watched, type AdminWorld, type Before } from './admin-helpers.js';
+
+const [SHOP, HOTEL] = ['demo-shop', 'demo-hotel'];
+const DAY = 86_400_000;
+/** Words only the customer said: nothing about them may stay anywhere, the ledger included. */
+const STREET = 'Secretstreet';
+
+/** Where the platform keeps the name of a customer on purpose, and until when: docs/decisions/0113-where-personal-data-is.md. */
+const KEPT = /^(ledger|trust\.)/;
+
+export interface Place {
+  readonly config: Record<string, unknown>;
+  readonly environment?: Record<string, string>;
+}
+export type OpenPlace = (t: TestContext) => Promise<Place>;
+
+interface Personal extends AdminWorld {
+  readonly raw: StoragePort;
+  wait(ms: number): void;
+  /** Called before every call to the store, when it is set. */
+  before(run: Before | undefined): void;
+}
+
+async function platform(t: TestContext, open: OpenPlace): Promise<Personal> {
+  const { config, environment = {} } = await open(t);
+  let ahead = 0;
+  let run: Before | undefined;
+  let raw: StoreAdapter | undefined;
+  const between = watched((call, args) => run?.(call, args));
+  const world = await adminWorld(t, {
+    tenants: ['demo-shop', 'demo-hotel'], config,
+    server: { clock: { now: () => Date.now() + ahead }, environment, wrapStore: (store) => between((raw = store)) },
+  });
+  return { ...world, raw: (raw as unknown as StoreAdapter).storage, wait: (ms) => void (ahead += ms), before: (next) => void (run = next) };
+}
+
+/** Everything the store has of a tenant in its key-value namespaces and its streams, by where it is. It asks the store what there is, and not the modules. */
+async function everything({ raw }: Personal, scope: TenantScope): Promise<Map<string, string>> {
+  const found = new Map<string, string>();
+  for (const namespace of (await raw.holdings.list(scope, 'kv', { limit: 1000 })).items) {
+    let cursor: string | undefined;
+    do {
+      const page = await raw.kv.list(scope, namespace, { limit: 200, ...(cursor === undefined ? {} : { cursor }) });
+      for (const { key, value } of page.items) found.set(`${namespace}/${key}`, JSON.stringify([key, value]));
+      cursor = page.cursor;
+    } while (cursor !== undefined);
+  }
+  for (const stream of (await raw.holdings.list(scope, 'events', { limit: 1000 })).items) {
+    const { firstRetained } = await raw.events.bounds(scope, stream);
+    const events = await raw.events.read(scope, stream, { afterSequence: firstRetained - 1, limit: 1000 });
+    if (events.length > 0) found.set(stream, JSON.stringify([stream, events]));
+  }
+  return found;
+}
+
+/** The places that still name somebody, or hold their words. */
+async function traces(world: Personal, tenant: string, customer: string, words: string = STREET): Promise<string[]> {
+  const scope = tenantScope(tenant);
+  const digest = personKey(cryptoRegistry, scope, customer);
+  return [...await everything(world, scope)].filter(([place, text]) => text.includes(words) || (!KEPT.test(place) && (text.includes(`"${customer}"`) || text.includes(digest)))).map(([place]) => place).sort();
+}
+
+/** One conversation with everything in it: an answer from the tenant's system, a change that was made and one that waits for a yes. */
+async function converse(world: Personal, tenant: string, customer: string, street = STREET): Promise<{ readonly session: string; readonly token: string }> {
+  const token = world.token(tenant, customer);
+  const session = await world.session(tenant, token);
+  const say = async (text: string): Promise<any> => {
+    const answer = await world.say(tenant, session, text, { token });
+    assert.equal(answer.status, 200, answer.text);
+    return answer.json;
+  };
+  await say(`I live at 5 ${street}, where is my order DS-20417?`);
+  assert.equal((await say('cancel order DS-20417')).status, 'needs_confirmation');
+  await say('yes');
+  assert.equal((await say('cancel order DS-20388')).status, 'needs_confirmation');
+  return { session, token };
+}
+
+async function carryOut(world: Personal, tenant: string, subjectId: string, type: string): Promise<any> {
+  const { request } = await world.ok(tenant, 'demo-privacy', '/data-requests', { body: { subjectId, type, channel: 'web' } });
+  return world.ok(tenant, 'demo-privacy', `/data-requests/${request.id}/fulfil`, { body: {} });
+}
+
+/** Erases without the admin interface, for a test that does it between two calls of a turn. */
+async function erase(world: Personal, subjectId: string): Promise<void> {
+  const { requests } = world.server.modules.trust;
+  const actor = { kind: 'staff' as const, id: 'demo-privacy' };
+  const { id } = await requests.open(tenantScope(SHOP), { subjectId, type: 'erasure', channel: 'web', actor });
+  await requests.fulfil(tenantScope(SHOP), id, { actor });
+}
+
+const HOLDING = ['conversations', 'actions', 'web-sessions'];
+
+function wholeRequest(on: string, open: OpenPlace): void {
+  test(`everything about a customer is given out and erased, and nobody else's (${on})`, { timeout: 5 * 60_000 }, async (t) => {
+    const world = await platform(t, open);
+    const mine = await converse(world, SHOP, 'cust-1');
+    const other = await converse(world, SHOP, 'cust-2', 'Otherstreet');
+    await world.session(HOTEL, world.token(HOTEL, 'cust-1'));
+    assert.deepEqual((await traces(world, SHOP, 'nobody', 'neverwritten')), []);
+
+    const given = await carryOut(world, SHOP, 'cust-1', 'access');
+    const report = given.data as Record<string, JsonObject[]>;
+    for (const name of [...HOLDING, 'model-usage', 'ledger']) assert.ok(Array.isArray(report[name]), `${name}: ${JSON.stringify(Object.keys(report))}`);
+    for (const name of HOLDING) assert.ok((report[name] ?? []).length > 0, name);
+    const text = JSON.stringify(report);
+    assert.ok(report['conversations']?.some(({ kind }) => kind === 'turn') && report['conversations'].some(({ kind }) => kind === 'session'));
+    assert.ok(report['actions']?.some(({ kind, args }) => kind === 'waiting' && JSON.stringify(args).includes('DS-20388')), 'what waits for a yes, with its arguments');
+    assert.equal(text.includes('Otherstreet') || text.includes('cust-2'), false, 'nothing of another customer');
+    assert.equal(/"token"/.test(text), false, 'nothing with which somebody could say yes in their name');
+
+    const [others, elsewhere] = [await everything(world, tenantScope(SHOP)), await traces(world, HOTEL, 'cust-1')];
+    assert.ok(elsewhere.length > 0);
+    const { request } = await carryOut(world, SHOP, 'cust-1', 'erasure');
+    assert.equal(request.status, 'completed');
+    assert.deepEqual(await traces(world, SHOP, 'cust-1'), []);
+    assert.deepEqual(await traces(world, HOTEL, 'cust-1'), elsewhere, 'the same name with another tenant is somebody else');
+    const now = await everything(world, tenantScope(SHOP));
+    for (const place of await traces(world, SHOP, 'cust-2', 'Otherstreet')) if (others.has(place)) assert.equal(now.get(place), others.get(place), place);
+    assert.ok((await traces(world, SHOP, 'cust-2', 'Otherstreet')).length >= 4);
+
+    // Their session is over, the yes that was asked for cannot be given, and the other customer goes on.
+    assert.equal((await world.say(SHOP, mine.session, 'yes', { token: mine.token })).status, 404);
+    assert.notEqual((await world.say(SHOP, other.session, 'yes', { token: other.token })).json.status, 'refused');
+    const again = (await carryOut(world, SHOP, 'cust-1', 'access')).data as Record<string, JsonObject[]>;
+    for (const name of HOLDING) assert.deepEqual(again[name], [], name);
+    assert.ok((again['ledger'] ?? []).length > 0, 'the ledger keeps its entries, and says so');
+    assert.equal((await world.ok(SHOP, 'demo-auditor', '/audit/verify', { body: {} })).verification.ok, true);
+    // The customer may come back, as somebody new.
+    await converse(world, SHOP, 'cust-1', 'Newstreet');
+  });
+}
+
+function itsTime(on: string, open: OpenPlace): void {
+  test(`the records of turns and the usage of models go when their time is over, and not before (${on})`, { timeout: 5 * 60_000 }, async (t) => {
+    const world = await platform(t, open);
+    const { targets } = await world.ok(SHOP, 'demo-privacy', '/retention');
+    for (const name of ['transcripts', 'usage']) assert.ok(targets.includes(name), JSON.stringify(targets));
+    await world.twoPeople(SHOP, 'demo-privacy', 'demo-risk', '/retention/changes', { rules: { transcripts: 30, usage: 30 } });
+    await converse(world, SHOP, 'cust-1');
+    const run = (): Promise<unknown> => world.server.modules.trust.retention.run(tenantScope(SHOP));
+    const turns = async (): Promise<number> => [...await everything(world, tenantScope(SHOP))].filter(([place]) => place.startsWith('runtime.turn.')).length;
+    const kept = await turns();
+    assert.equal(kept, 4);
+    world.wait(29 * DAY);
+    await run();
+    assert.equal(await turns(), kept);
+    world.wait(2 * DAY);
+    await run();
+    assert.equal(await turns(), 0);
+    assert.deepEqual(await traces(world, SHOP, 'cust-1'), [], 'and no index names what is gone');
+  });
+}
+
+const TURNS = [['a question', [], 'where is my order DS-20417, to 5 Secretstreet'], ['a change that asks first', [], 'cancel order DS-20417'], ['the yes to it', ['cancel order DS-20417'], 'yes']] as const;
+
+function underWay(on: string, open: OpenPlace, calls: RegExp, turns: readonly (typeof TURNS)[number][]): void {
+  for (const [name, before, text] of turns) {
+    test(`an erasure at any moment of a turn is not undone by it: ${name} (${on})`, { timeout: 10 * 60_000 }, async (t) => {
+      const world = await platform(t, open);
+      let tried = 0;
+      for (let at = 1; ; at += 1) {
+        const customer = `cust-under-way-${at}`;
+        const token = world.token(SHOP, customer);
+        const session = await world.session(SHOP, token);
+        for (const said of before) await world.say(SHOP, session, said, { token });
+        let seen = 0;
+        let busy = false;
+        world.before(async (call, args) => {
+          const [scope] = args;
+          // The ledger takes one entry after the other: an erasure, which writes to it, cannot be waited for from inside of it.
+          if (busy || scope?.tenantId !== SHOP || !calls.test(call) || /ledger/.test(String(args[1])) || (seen += 1) !== at) return;
+          busy = true;
+          await erase(world, customer);
+          busy = false;
+        });
+        const { status } = await world.say(SHOP, session, text, { token });
+        await world.server.modules.refusals.settled();
+        world.before(undefined);
+        assert.ok(status < 500 || status === 503, `${at}: ${status}`);
+        if (seen < at) break;
+        tried += 1;
+        assert.deepEqual(await traces(world, SHOP, customer), [], `an erasure before call ${at}`);
+      }
+      // What was changed in the tenant's system has its receipt, whoever was erased meanwhile.
+      const { ledger } = world.server.modules.trust;
+      const records = [];
+      for (let page = await ledger.read(tenantScope(SHOP), { limit: 1000 }); page.records.length > 0; page = await ledger.read(tenantScope(SHOP), { limit: 1000, afterSequence: page.records.at(-1)?.sequence ?? 0 })) records.push(...page.records);
+      const started = records.filter(({ body }) => body['type'] === 'action.execution.started');
+      const receipts = records.filter(({ kind, body }) => kind === 'receipt' && (body['action'] as JsonObject | undefined)?.['access'] === 'write' && body['execution'] !== undefined);
+      assert.equal(receipts.length, started.length);
+      assert.equal(started.length > 0, text === 'yes');
+      t.diagnostic(`${tried} moments`);
+      assert.ok(tried > 5, String(tried));
+    });
+  }
+}
+
+/** The calls that change something: on a store where each takes its time, the only ones. */
+export const WRITES = /\.(set|put|delete|append|trim|enqueue|increment)$/;
+
+/** `calls`: the calls to the store before which a turn is interrupted. The yes to a change makes the most of them. */
+export function personalDataTests(on: string, open: OpenPlace, calls: RegExp, turns: 'every turn' | 'the yes'): void {
+  wholeRequest(on, open);
+  itsTime(on, open);
+  underWay(on, open, calls, turns === 'every turn' ? TURNS : TURNS.slice(-1));
+}

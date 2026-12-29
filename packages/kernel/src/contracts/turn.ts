@@ -31,6 +31,8 @@ export interface TurnRequest {
   readonly locale: Locale;
   readonly input: TurnInput;
   readonly receivedAt: IsoTimestamp;
+  /** What the channel was given for the customer by `ErasurePort.stamp` before it looked at anything it keeps about them. Without it, the turn asks when it begins. */
+  readonly erasureStamp?: string;
 }
 
 /** The notice that the customer is talking to an AI system. */

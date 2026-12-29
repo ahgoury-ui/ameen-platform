@@ -167,7 +167,7 @@ class Engine implements AgentRuntime {
     if (mode === 'stopped' || tenant.status !== 'active') return this.#refusal(scope, request, turnId, startedAt, 'stopped', { status: 'refused', text: say('stopped', locale), code: ErrorCodes.UNAVAILABLE, guard: 'stopped' });
     const session = this.#session(scope, sessionKeyOf(this.#crypto, request));
     try {
-      const stamp = await this.#people.stamp(scope, request.customer.id);
+      const stamp = request.erasureStamp ?? (await this.#people.stamp(scope, request.customer.id));
       // What had ended when this message arrived: an answer counts only for a question that was shown by then.
       const sawLast = (await session.read()).record.last;
       if (request.idempotencyKey !== undefined) {
@@ -203,7 +203,9 @@ class Engine implements AgentRuntime {
 
   /** The answer of this turn as another node ended it, given to the caller who is still there. */
   async #told(scope: TenantScope, tenant: Tenant, session: SessionStore, turnId: string): Promise<TurnResponse | undefined> {
-    const found = await this.#resultOf(scope, tenant, session, turnId).catch(() => undefined);
+    // Without a session nobody runs it any more: it was erased, and there is nothing to wait for.
+    const gone = await session.read().then(({ version }) => version === 0, () => false);
+    const found = gone ? (await session.result(turnId).catch(() => undefined))?.response : await this.#resultOf(scope, tenant, session, turnId).catch(() => undefined);
     if (found) await session.delivered(turnId).catch(() => undefined);
     return found;
   }
@@ -258,7 +260,7 @@ class Engine implements AgentRuntime {
     const sawLast = typeof received['sawLast'] === 'string' ? { sawLast: received['sawLast'] } : {};
     try {
       const startedAt = Number(received['startedAt'] ?? this.#now());
-      const stamp = await this.#people.stamp(scope, request.customer.id);
+      const stamp = request.erasureStamp ?? (await this.#people.stamp(scope, request.customer.id));
       await session.place(turnId);
       await watchTurn(this.#options.telemetry, request, isLost, (watch) => this.#perform({ scope, tenant, session, record, request, findings, turnId, startedAt, watch, ...(stamp === undefined ? {} : { stamp }), ...sawLast }, true));
     } catch (error) {

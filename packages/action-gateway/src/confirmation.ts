@@ -79,7 +79,7 @@ export async function createPending(deps: Deps, scope: TenantScope, tenantId: Te
   const ttlMs = Math.max(1, Date.parse(input.expiresAt) - deps.clock.now()) + deps.limits.pendingGraceMs;
   await note(deps, scope, about, 'p', tokenHash.value, ttlMs);
   await deps.storage.kv.set(scope, PENDING, tokenHash.value, pending as unknown as JsonObject, { ifVersion: 0, ttlMs });
-  await mayStay(deps, scope, about, () => discardPending(deps, scope, pending));
+  await mayStay(deps, scope, about, 'p', tokenHash.value);
   return { token, pending };
 }
 

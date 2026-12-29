@@ -52,9 +52,10 @@ export function createApi(options: ApiOptions): Api {
 
   async function turnOf(visit: Visit, body: ChatBody): Promise<TurnRequest> {
     const { scope, tenant, principal, receivedAt } = visit;
-    await sessions.check(scope, body.sessionId, principal);
+    const erasureStamp = await sessions.check(scope, body.sessionId, principal);
     const { sessionId, idempotencyKey, input } = body;
-    return channel.toTurn(scope, { sessionId, idempotencyKey, input, locale: localeFor(tenant, body.locale), receivedAt }, principal);
+    const turn = await channel.toTurn(scope, { sessionId, idempotencyKey, input, locale: localeFor(tenant, body.locale), receivedAt }, principal);
+    return erasureStamp === undefined ? turn : { ...turn, erasureStamp };
   }
   const answer = async (visit: Visit, body: ChatBody): Promise<WebReply> => channel.fromResponse(visit.scope, await runtime.run(visit.scope, await turnOf(visit, body)));
 

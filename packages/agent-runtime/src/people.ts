@@ -161,6 +161,8 @@ export function createPeople(deps: PeopleDeps): People {
       } catch (error) {
         await session.giveUp(turnId).catch(() => undefined);
         await turns.remove(scope, customerId, turnId).catch(() => undefined);
+        // The session was erased with everything in it, unless another turn has it.
+        if ((await kv.get(scope, SESSIONS, session.key).catch(() => null)) === undefined) await sessions.remove(scope, customerId, session.key).catch(() => undefined);
         throw error;
       }
     },

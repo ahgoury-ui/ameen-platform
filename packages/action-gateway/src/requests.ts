@@ -18,6 +18,8 @@ export interface RequestRecord {
   readonly requestId: string;
   /** Digest of what was asked and by whom: a key reused for anything else is refused. */
   readonly fingerprint: string;
+  /** Whose request it is, as a digest: what an index names is given out and erased only for them. */
+  readonly person?: string;
   readonly state: RequestState;
   readonly createdAt: string;
   /** The outcome as it was returned. Never holds a confirmation token. */
@@ -52,9 +54,9 @@ export async function loadRequest(deps: Deps, scope: TenantScope, key: string): 
  * Claims the key for a new request. `fresh: false` when the key is already known: the handle is
  * then the record that is there, whoever wrote it.
  */
-export async function claimRequest(deps: Deps, scope: TenantScope, idempotencyKey: string, fingerprint: string): Promise<{ readonly fresh: boolean; readonly handle: RequestHandle }> {
+export async function claimRequest(deps: Deps, scope: TenantScope, idempotencyKey: string, fingerprint: string, person?: string): Promise<{ readonly fresh: boolean; readonly handle: RequestHandle }> {
   const key = requestKey(deps, idempotencyKey);
-  const record: RequestRecord = { requestId: deps.ids.next('req'), fingerprint, state: 'open', createdAt: iso(deps.clock.now()) };
+  const record: RequestRecord = { requestId: deps.ids.next('req'), fingerprint, ...(person === undefined ? {} : { person }), state: 'open', createdAt: iso(deps.clock.now()) };
   try {
     const version = await deps.storage.kv.set(scope, REQUESTS, key, record as unknown as JsonObject, { ifVersion: 0, ttlMs: deps.limits.requestRetentionMs });
     return { fresh: true, handle: { key, version, record } };

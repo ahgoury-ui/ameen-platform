@@ -5,7 +5,7 @@
  * one receipt and returns an outcome; nothing that happened inside is told to the caller beyond a
  * code and its governed wording.
  */
-import { ErrorCodes, canonicalJson, isPlatformError, tenantIdOf, type ActionDef, type ActionOutcome, type ActionRequest, type Digest, type ErrorCode, type JsonObject, type PolicyDecision, type Tenant, type TenantId, type TenantScope, type UiPayload } from '@ameen/kernel';
+import { ErrorCodes, canonicalJson, isPlatformError, personKey, tenantIdOf, type ActionDef, type ActionOutcome, type ActionRequest, type Digest, type ErrorCode, type JsonObject, type PolicyDecision, type Tenant, type TenantId, type TenantScope, type UiPayload } from '@ameen/kernel';
 import { admit, decideOn } from './admission.js';
 import { digestOf, isRecord, isText, iso, keyOf, publicError } from './common.js';
 import { createPending, discardPending, expiryOf, type ConfirmationMethod } from './confirmation.js';
@@ -13,7 +13,7 @@ import { UNKNOWN_ACTOR, isCustomer, isLevel, readActor, textOf } from './envelop
 import { failedOutcome, runAuthorised, settle, type Parts } from './execute.js';
 import { aboutOf, mayStay, note, type About } from './personal.js';
 import { actionPart, bodyOf, policyPart, refusedFields, writeBody, type Envelope } from './receipts.js';
-import { REQUESTS, advanceRequest, claimRequest, pendingReceipt, replayedOutcome, requestKey, type RequestHandle } from './requests.js';
+import { advanceRequest, claimRequest, pendingReceipt, replayedOutcome, requestKey, type RequestHandle } from './requests.js';
 import type { Deps } from './types.js';
 import { watchRequest, type Known } from './watching.js';
 
@@ -120,8 +120,8 @@ async function decide(deps: Deps, parts: Parts, scope: TenantScope, call: Call):
     person = await aboutOf(deps, scope, request.customer.id, request.erasureStamp);
     // Longer than the record, whose time begins again with each of its states.
     await note(deps, scope, person, 'r', requestKey(deps, request.idempotencyKey), 2 * deps.limits.requestRetentionMs);
-    claim = await claimRequest(deps, scope, request.idempotencyKey, fingerprint);
-    if (claim.fresh) await mayStay(deps, scope, person, () => deps.storage.kv.delete(scope, REQUESTS, claim.handle.key));
+    claim = await claimRequest(deps, scope, request.idempotencyKey, fingerprint, person.customerId === undefined ? undefined : personKey(deps.crypto, scope, person.customerId));
+    await mayStay(deps, scope, person, 'r', claim.handle.key, claim.fresh);
   } catch (error) {
     return refuse(isPlatformError(error) && error.code === ErrorCodes.CONFLICT ? ErrorCodes.CONFLICT : ErrorCodes.UNAVAILABLE);
   }

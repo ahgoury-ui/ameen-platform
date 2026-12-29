@@ -64,8 +64,8 @@ export function memoryStorage(now: () => number): Storage & Failing {
         late();
         return last + events.length;
       },
-      async read(scope: { tenantId: string }, stream: string, options: { limit?: number } = {}) {
-        return structuredClone((streams.get(`${scope.tenantId}/${stream}`) ?? []).slice(0, options.limit));
+      async read(scope: { tenantId: string }, stream: string, { afterSequence = 0, limit }: { afterSequence?: number; limit?: number } = {}) {
+        return structuredClone((streams.get(`${scope.tenantId}/${stream}`) ?? []).filter(({ sequence }) => sequence > afterSequence).slice(0, limit));
       },
       async bounds(scope: { tenantId: string }, stream: string) {
         const list = streams.get(`${scope.tenantId}/${stream}`) ?? [];

@@ -4,7 +4,7 @@
  * by person, so that they can be given out and erased before that. A write whose outcome nobody
  * knows stays, because somebody has to find out what became of it.
  */
-import { ErrorCodes, createPersonIndex, type DataSubjectSource, type ErasurePort, type JsonObject, type PersonIndex, type TenantScope } from '@ameen/kernel';
+import { ErrorCodes, createPersonIndex, personKey, type DataSubjectSource, type ErasurePort, type JsonObject, type PersonIndex, type TenantScope } from '@ameen/kernel';
 import { fail, isRecord } from './common.js';
 import { PENDING, type PendingAction } from './confirmation.js';
 import { REQUESTS } from './requests.js';
@@ -37,13 +37,19 @@ export async function note(deps: Deps, scope: TenantScope, { customerId }: About
   if (customerId !== undefined) await indexOf(deps).add(scope, customerId, `${kind}.${key}`, { ttlMs });
 }
 
-/** After it was kept: whether it may stay. Otherwise `undo` takes it back and the call rejects with `conflict`. */
-export async function mayStay({ erasures }: Pick<Deps, 'erasures'>, scope: TenantScope, { customerId, stamp }: About, undo: () => Promise<unknown>): Promise<void> {
+/**
+ * After it was kept: whether it may stay. Otherwise the call rejects with `conflict`, and what it kept
+ * itself (`mine`) is taken back. The note goes with the thing it names, and not before it.
+ */
+export async function mayStay(deps: Deps, scope: TenantScope, { customerId, stamp }: About, kind: Kind, key: string, mine = true): Promise<void> {
   if (customerId === undefined || stamp === undefined) return;
   try {
-    await (erasures as ErasurePort).holds(scope, customerId, stamp);
+    await (deps.erasures as ErasurePort).holds(scope, customerId, stamp);
   } catch (error) {
-    await undo().catch(() => undefined);
+    const { kv } = deps.storage;
+    const gone = async (): Promise<boolean> => (mine ? (await kv.delete(scope, keptIn(kind), key), true) : (await kv.get(scope, keptIn(kind), key)) === undefined);
+    // What cannot be taken back now is found by its note.
+    if (await gone().catch(() => false)) await indexOf(deps).remove(scope, customerId, `${kind}.${key}`).catch(() => undefined);
     throw error;
   }
 }
@@ -69,21 +75,26 @@ export function actionsSource(deps: Deps): DataSubjectSource {
     if (kind !== 'r' && kind !== 'p') throw fail(ErrorCodes.INTEGRITY_FAILED, 'person_index_unreadable');
     return { kind, key: name.slice(2) };
   };
+  /** The thing an index entry names, when it is there and is theirs. A key that somebody else used again makes an entry, and no more. */
+  const theirs = async (scope: TenantScope, subjectId: string, { kind, key }: ReturnType<typeof placeOf>): Promise<JsonObject | undefined> => {
+    const value = (await kv.get<JsonObject>(scope, keptIn(kind), key))?.value;
+    return value && (kind === 'r' ? value['person'] === personKey(deps.crypto, scope, subjectId) : value['customerId'] === subjectId) ? value : undefined;
+  };
   return {
     name: 'actions',
     async collect(scope, subjectId) {
       const found: JsonObject[] = [];
-      for (const { kind, key } of (await index.names(scope, subjectId)).map(placeOf)) {
-        const entry = await kv.get<JsonObject>(scope, keptIn(kind), key);
-        if (entry) found.push(seenOf(kind, entry.value));
+      for (const place of (await index.names(scope, subjectId)).map(placeOf)) {
+        const value = await theirs(scope, subjectId, place);
+        if (value) found.push(seenOf(place.kind, value));
       }
       return found;
     },
     async erase(scope, subjectId) {
       let erased = 0;
       for (const name of await index.names(scope, subjectId)) {
-        const { kind, key } = placeOf(name);
-        if (await kv.delete(scope, keptIn(kind), key)) erased += 1;
+        const place = placeOf(name);
+        if ((await theirs(scope, subjectId, place)) && (await kv.delete(scope, keptIn(place.kind), place.key))) erased += 1;
         await index.remove(scope, subjectId, name);
       }
       return erased;

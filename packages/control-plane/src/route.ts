@@ -12,7 +12,7 @@ export type Method = 'GET' | 'POST' | 'PUT';
 /** The parts of the admin API. A part exists only where something behind it does what its endpoints say. */
 export const SECTIONS = Object.freeze([
   'session', 'tenant', 'switches', 'keys', 'identity', 'roles', 'agents', 'packs', 'actions', 'connect', 'connectors', 'knowledge', 'policies', 'models', 'usage', 'quality',
-  'approvals', 'break-glass', 'conversations', 'consent', 'data-requests', 'retention', 'audit', 'security-export', 'configuration', 'platform',
+  'approvals', 'break-glass', 'conversations', 'consent', 'data-requests', 'retention', 'audit', 'evidence', 'security-export', 'configuration', 'platform',
 ] as const);
 export type Section = (typeof SECTIONS)[number];
 
@@ -25,6 +25,14 @@ export interface Call {
   readonly input: Input;
   /** Whether the caller holds a permission. For what to show, not for what to allow: that is the route's permission. */
   holds(permission: Permission): boolean;
+}
+
+/** An answer that is a file. It is made while it is sent, so nothing is known of its length, and one that ends before its time has no end the reader could take for one. */
+export class Download {
+  constructor(
+    readonly name: string,
+    readonly body: AsyncIterable<Uint8Array>,
+  ) {}
 }
 
 export interface Route {
@@ -46,6 +54,8 @@ export interface Route {
   readonly personal?: { readonly what: string; readonly clearWith: Permission };
   /** Set when a whole bundle can be in the body. */
   readonly large?: true;
+  /** Set when the answer is a file: its type. */
+  readonly file?: string;
   run(call: Call): Promise<unknown>;
 }
 

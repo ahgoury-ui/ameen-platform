@@ -11,7 +11,7 @@ import { request as secureRequest } from 'node:https';
  * @property {number} [timeoutMs]
  * @property {string} [localAddress]
  */
-/** @typedef {{ status: number, headers: import('node:http').IncomingHttpHeaders, text: string, json: any }} Answer */
+/** @typedef {{ status: number, headers: import('node:http').IncomingHttpHeaders, text: string, bytes: Buffer, json: any }} Answer */
 
 /**
  * @param {{ host: string, port: number, ca?: string }} address with `ca`, over TLS, and the certificate is one of that authority
@@ -33,14 +33,15 @@ export function send(address, host, path, { method, token, body, headers = {}, t
       response.on('data', (part) => parts.push(part));
       response.on('error', reject);
       response.on('end', () => {
-        const text = Buffer.concat(parts).toString('utf8');
+        const bytes = Buffer.concat(parts);
+        const text = bytes.toString('utf8');
         let json;
         try {
           json = JSON.parse(text);
         } catch {
           json = undefined;
         }
-        resolve({ status: response.statusCode ?? 0, headers: response.headers, text, json });
+        resolve({ status: response.statusCode ?? 0, headers: response.headers, text, bytes, json });
       });
       response.on('close', () => {
         if (!response.complete) reject(new Error('the answer was cut off'));

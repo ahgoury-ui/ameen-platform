@@ -1,27 +1,23 @@
 /**
- * Offline verification of an exported ledger. It reads two files and nothing else: the export
- * (JSON lines, as `ledger.export` writes them) and the public keys to trust. No database, no
- * network, no configuration of the platform is needed or read.
+ * Offline verification of what leaves the platform: an exported ledger (JSON lines, as
+ * `ledger.export` writes them), a pack of evidence or the archive of a tenant (a tar file). It reads
+ * the files it is given and the public keys to trust. No database, no network, no configuration of
+ * the platform is needed or read.
  *
- * Usage: npm run verify:ledger -- <export.jsonl> --keys <keys.json> [options]
+ * Usage: npm run verify:ledger -- <export.jsonl or pack.tar> --keys <keys.json> [options]
  *        node tools/verify-ledger.mjs ... where the packages are already built
  *   --keys <file>            public keys to trust: a JSON array of { alg, kid, spki }, or { "keys": [...] }
  *   --trust-embedded-keys    use the keys inside the export; shows consistency only, not who made it
+ *   --against <export.jsonl> for a pack of evidence: every record in it must be one of this exported ledger
  *   --ledger <name>          the ledger the export must be of, such as tenant/demo-shop
  *   --min-sequence <n>       the export must reach at least this record
  *   --require <algs>         signature algorithms every signature must carry (default ed25519)
  *   --json                   print the whole result as JSON
  * Exit code: 0 verified, 1 not verified, 2 the check could not be made.
  */
-import { createReadStream, readFileSync } from 'node:fs';
+import { closeSync, createReadStream, openSync, readFileSync, readSync } from 'node:fs';
 import { parseArgs } from 'node:util';
-import { ExportVerifier } from '@ameen/trust';
-
-/** @param {string} message */
-function unusable(message) {
-  console.error(`verify-ledger: ${message}`);
-  process.exit(2);
-}
+import { ExportVerifier, compareRecords, verifyParcel } from '@ameen/trust';
 
 /**
  * @param {string} path
@@ -34,13 +30,14 @@ function readKeys(path) {
   return keys;
 }
 
-/** @returns {{ file: string, json: boolean, options: import('@ameen/trust').ExportVerifierOptions }} */
+/** @returns {{ file: string, json: boolean, against: string | undefined, options: import('@ameen/trust').ExportVerifierOptions }} */
 function readArguments() {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
     options: {
       keys: { type: 'string' },
       'trust-embedded-keys': { type: 'boolean', default: false },
+      against: { type: 'string' },
       ledger: { type: 'string' },
       'min-sequence': { type: 'string' },
       require: { type: 'string' },
@@ -48,13 +45,14 @@ function readArguments() {
     },
   });
   const [file, ...rest] = positionals;
-  if (!file || rest.length > 0) throw new Error('name one export file');
+  if (!file || rest.length > 0) throw new Error('name one file: an exported ledger, a pack of evidence or an archive');
   if (!values.keys && !values['trust-embedded-keys']) throw new Error('give --keys <file> with the public keys to trust, or --trust-embedded-keys');
   const minSequence = values['min-sequence'] === undefined ? undefined : Number(values['min-sequence']);
   if (minSequence !== undefined && (!Number.isSafeInteger(minSequence) || minSequence < 1)) throw new Error('--min-sequence must be a positive whole number');
   return {
     file,
     json: values.json,
+    against: values.against,
     options: {
       ...(values.keys ? { trustedKeys: readKeys(values.keys) } : { trustEmbeddedKeys: true }),
       ...(values.ledger === undefined ? {} : { expectLedger: values.ledger }),
@@ -75,35 +73,108 @@ function print(result) {
   else console.error(`verify-ledger: NOT VERIFIED ${span} (${counts}); ${result.findings.length} finding${result.findings.length === 1 ? '' : 's'}`);
 }
 
-let file = '';
-let json = false;
-/** @type {ExportVerifier | undefined} */
-let verifier;
-try {
+/** @param {import('@ameen/trust').ParcelVerification} result @param {boolean} against */
+function printParcel(result, against) {
+  for (const notice of result.notices) console.log(`note: ${notice}`);
+  for (const { code, detail } of result.findings) console.error(`${code}: ${detail}`);
+  const about = Object.entries(result.about).filter(([, value]) => typeof value === 'string' || typeof value === 'number').map(([name, value]) => `${name} ${value}`).join(', ');
+  const span = `${result.kind || 'unknown parcel'} of ${result.tenantId || 'nobody known'}, made ${result.madeAt || 'at no known time'} (${result.files} files; ${about})`;
+  if (result.ledger) print(result.ledger);
+  if (!result.ok) return console.error(`verify-ledger: NOT VERIFIED ${span}; ${result.findings.length} finding${result.findings.length === 1 ? '' : 's'}`);
+  console.log(`verify-ledger: VERIFIED ${span}`);
+  if (result.kind === 'evidence') console.log(against ? 'note: every record in it is one of the exported ledger' : 'note: its records are masked. That each is one of the ledger is shown only with --against <export.jsonl>');
+}
+
+/**
+ * Lines end with a line feed and nothing else. U+2028 and U+2029, which some line readers also
+ * split on, may stand inside a JSON text.
+ * @param {string} path
+ * @param {(line: string) => void} take
+ */
+async function eachLine(path, take) {
+  let rest = '';
+  for await (const chunk of createReadStream(path, 'utf8')) {
+    const lines = (rest + chunk).split('\n');
+    rest = lines.pop() ?? '';
+    for (const line of lines) take(line);
+  }
+  if (rest !== '') take(rest);
+}
+
+/** A parcel of files begins with the header of its first one; an exported ledger with a line of JSON. @param {string} path */
+function isParcel(path) {
+  const start = Buffer.alloc(262);
+  const file = openSync(path, 'r');
+  try {
+    readSync(file, start, 0, start.length, 0);
+  } finally {
+    closeSync(file);
+  }
+  return start.toString('latin1', 257, 262) === 'ustar';
+}
+
+/**
+ * @param {string} path
+ * @param {import('@ameen/trust').ExportVerifierOptions} options
+ * @param {(line: string) => void} [seen]
+ */
+async function checkExport(path, options, seen = () => undefined) {
+  const verifier = new ExportVerifier(options);
+  await eachLine(path, (line) => {
+    verifier.line(line);
+    seen(line);
+  });
+  return verifier.finish();
+}
+
+/** Every record of a pack is held against an exported ledger, which is checked for itself first. @param {ReturnType<typeof readArguments>} read */
+async function checkParcel({ file, against, options }) {
+  const { minSequence: _least, expectLedger, ...keys } = options;
+  const result = await verifyParcel(createReadStream(file), keys);
+  const findings = [...result.findings];
+  if (expectLedger !== undefined && expectLedger !== `tenant/${result.tenantId}`) findings.push({ code: 'ledger_invalid', detail: `it is of ${result.tenantId || 'nobody known'} and not of ${expectLedger}` });
+  if (against !== undefined) {
+    /** @type {{ sequence: number, hash: unknown }[]} */
+    const wanted = [];
+    const exported = await checkExport(against, { ...options, expectLedger: `tenant/${result.tenantId}` }, (line) => {
+      const record = lineOf(line);
+      if (record && result.records.has(record.sequence)) wanted.push(record);
+    });
+    if (!exported.ok) findings.push({ code: 'ledger_invalid', detail: `the export to hold it against does not verify: ${exported.findings.map(({ detail }) => detail).slice(0, 3).join('; ')}` });
+    findings.push(...compareRecords(result.records, wanted));
+  }
+  return { ...result, ok: findings.length === 0, findings };
+}
+
+/** @param {string} line @returns {{ sequence: number, hash: unknown } | undefined} */
+function lineOf(line) {
+  try {
+    const { sequence, hash } = JSON.parse(line);
+    return Number.isSafeInteger(sequence) && typeof hash === 'object' ? { sequence, hash } : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** @returns {Promise<boolean>} */
+async function main() {
   const read = readArguments();
-  ({ file, json } = read);
-  verifier = new ExportVerifier(read.options);
-} catch (error) {
-  unusable(error instanceof Error ? error.message : String(error));
+  if (!isParcel(read.file)) {
+    if (read.against !== undefined) throw new Error('--against is for a pack of evidence, and this is an exported ledger');
+    const result = await checkExport(read.file, read.options);
+    if (read.json) console.log(JSON.stringify(result, null, 2));
+    else print(result);
+    return result.ok;
+  }
+  const { records, ...result } = await checkParcel(read);
+  if (read.json) console.log(JSON.stringify({ ...result, records: records.size }, null, 2));
+  else printParcel({ ...result, records }, read.against !== undefined);
+  return result.ok;
 }
 
 try {
-  // Lines end with a line feed and nothing else. U+2028 and U+2029, which some line readers also
-  // split on, may stand inside a JSON text.
-  let rest = '';
-  for await (const chunk of createReadStream(file, 'utf8')) {
-    const lines = (rest + chunk).split('\n');
-    rest = lines.pop() ?? '';
-    for (const line of lines) verifier?.line(line);
-  }
-  if (rest !== '') verifier?.line(rest);
+  process.exitCode = (await main()) ? 0 : 1;
 } catch (error) {
-  unusable(`cannot check ${file}: ${error instanceof Error ? error.message : String(error)}`);
-}
-const result = verifier?.finish();
-if (!result) unusable('nothing was verified');
-else {
-  if (json) console.log(JSON.stringify(result, null, 2));
-  else print(result);
-  process.exitCode = result.ok ? 0 : 1;
+  console.error(`verify-ledger: ${error instanceof Error ? error.message : String(error)}`);
+  process.exitCode = 2;
 }

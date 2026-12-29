@@ -9,6 +9,7 @@ import type { ModelGateway } from '@ameen/model-gateway';
 import type { LoadedPack, Overlays, PackRegistry } from '@ameen/packs';
 import type { Policy } from '@ameen/policy';
 import type { StoreAdapter } from '@ameen/store';
+import type { Frameworks } from './evidence/frameworks.js';
 import type { SandboxPort } from './connect/sandbox.js';
 import type { LedgerSigner, Trust } from '@ameen/trust';
 
@@ -57,6 +58,8 @@ export interface ControlPlaneDeps {
   readonly web: WebSettingsPort;
   readonly securityExport: SecurityExportPort;
   readonly mode: PlatformSwitchPort;
+  /** What the platform does beside what laws and standards ask for. Data, from the directory of the deployment. */
+  readonly frameworks: Frameworks;
   /** Where a draft is tried without touching anything. */
   readonly sandbox: SandboxPort;
   /** Whether a reference to a credential lies where this tenant's may lie. It looks at the reference and at nothing else. */

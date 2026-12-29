@@ -15,6 +15,7 @@ import { auditRoutes } from './sections/audit.js';
 import { configurationRoutes } from './sections/configuration.js';
 import { connectRoutes } from './sections/connect.js';
 import { contentRoutes } from './sections/content.js';
+import { evidenceRoutes } from './sections/evidence.js';
 import { figureRoutes } from './sections/figures.js';
 import { governanceRoutes } from './sections/governance.js';
 import { identityRoutes } from './sections/identity.js';
@@ -25,7 +26,7 @@ import { tenantRoutes } from './sections/tenant.js';
 
 export function tableOf(deps: ControlPlaneDeps, parts: { readonly tenants: Tenants; readonly bundles: Bundles; readonly platformKinds: PlatformKinds; readonly connecting: Connecting; readonly figures: Figures }): readonly Route[] {
   return Object.freeze([
-    ...tenantRoutes(deps), ...identityRoutes(deps), ...contentRoutes(deps), ...governanceRoutes(deps, parts), ...figureRoutes(deps, parts.figures), ...peopleRoutes(deps), ...tenantModelRoutes(deps), ...auditRoutes(deps), ...securityExportRoutes(deps), ...configurationRoutes(deps, parts.bundles), ...connectRoutes(parts.connecting), ...knowledgeRoutes(deps),
+    ...tenantRoutes(deps), ...identityRoutes(deps), ...contentRoutes(deps), ...governanceRoutes(deps, parts), ...figureRoutes(deps, parts.figures), ...peopleRoutes(deps), ...tenantModelRoutes(deps), ...auditRoutes(deps), ...evidenceRoutes(deps), ...securityExportRoutes(deps), ...configurationRoutes(deps, parts.bundles), ...connectRoutes(parts.connecting), ...knowledgeRoutes(deps),
     ...platformRoutes(deps, parts.tenants, parts.bundles, parts.platformKinds, parts.connecting),
   ]);
 }

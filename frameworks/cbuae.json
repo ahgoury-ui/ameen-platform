@@ -1,0 +1,77 @@
+{
+  "id": "cbuae",
+  "name": "Central Bank of the UAE: consumer protection, outsourcing, guidance on AI",
+  "kind": "Regulations and guidance of a regulator",
+  "note": "The Standards and the Guidance were not served to a program and are known only through third parties: somebody has to open the rulebook in a browser. Of the Standards only two clauses are here. The Model Management Standards were not read at all.",
+  "sources": {
+    "B1": {
+      "title": "Consumer Protection Regulation, Circular 8/2020",
+      "url": "https://centralbank.ae/media/vi1klb11/consumer-protection-regulation_0.pdf",
+      "opened": "2026-12-28"
+    },
+    "B2": {
+      "title": "Outsourcing Regulation for Banks, Circular 14/2021",
+      "url": "https://centralbank.ae/media/vvcmsuph/2021-05-31-outsourcing-reg-final_1.pdf",
+      "opened": "2026-12-28"
+    },
+    "B3": {
+      "title": "Guidance note of February 2026, a third party's summary",
+      "url": "https://docs.modulos.ai/frameworks/uae-consumer-ai",
+      "opened": "2026-12-28"
+    },
+    "B4": {
+      "title": "Consumer Protection Standards, seen only as a search excerpt",
+      "url": "https://rulebook.centralbank.ae/en/rulebook/consumer-protection-standards",
+      "opened": "2026-12-28"
+    }
+  },
+  "rows": [
+    {"ref": "Art. 2, 2.1", "subject": "Disclosure (English and Arabic named)", "part": "Consumer Protection Regulation", "controls": ["K07"], "fit": ["platform", "customer"], "mark": "confirmed", "sources": ["B1"], "note": "English and Arabic. The wording is the customer's."},
+    {"ref": "Art. 3, 3.2.2.1", "subject": "Board oversight of design and changes of products and services", "part": "Consumer Protection Regulation", "controls": ["K04"], "fit": ["platform", "customer"], "mark": "confirmed", "sources": ["B1"]},
+    {"ref": "Art. 3, 3.2.2.3", "subject": "Controls and monitoring of staff activity", "part": "Consumer Protection Regulation", "controls": ["K01", "K18", "K19"], "fit": ["platform"], "mark": "confirmed", "sources": ["B1"]},
+    {"ref": "Art. 5, 5.2", "subject": "Fair treatment", "part": "Consumer Protection Regulation", "controls": [], "fit": ["customer"], "mark": "confirmed", "sources": ["B1"]},
+    {"ref": "6.1.2.1", "subject": "Data management and protection function", "part": "Consumer Protection Regulation", "controls": [], "fit": ["customer"], "mark": "confirmed", "sources": ["B1"]},
+    {"ref": "6.1.2.2", "subject": "Record keeping and retention policy", "part": "Consumer Protection Regulation", "controls": ["K16"], "fit": ["platform"], "mark": "confirmed", "sources": ["B1"]},
+    {"ref": "6.1.2.3", "subject": "Detect and record unauthorised access, with harm done", "part": "Consumer Protection Regulation", "controls": ["K18", "K19"], "fit": ["platform", "not_met"], "mark": "confirmed", "sources": ["B1"], "note": "Refused and masked access is on record. There is no register of breaches."},
+    {"ref": "6.1.2.4", "subject": "Breach notice to Central Bank and consumers", "part": "Consumer Protection Regulation", "controls": [], "fit": ["not_met", "customer"], "mark": "confirmed", "sources": ["B1"]},
+    {"ref": "6.1.2.5", "subject": "Express, informed consent for collection, use, sharing", "part": "Consumer Protection Regulation", "controls": ["K15"], "fit": ["platform"], "mark": "confirmed", "sources": ["B1"]},
+    {"ref": "6.1.2.6", "subject": "Prevent misuse of consumer data", "part": "Consumer Protection Regulation", "controls": ["K12", "K18", "K27"], "fit": ["platform"], "mark": "confirmed", "sources": ["B1"]},
+    {"ref": "8.1.2.2", "subject": "Complaint system", "part": "Consumer Protection Regulation", "controls": [], "fit": ["not_met", "customer"], "mark": "confirmed", "sources": ["B1"], "note": "An action can pass a complaint on to the bank's own system."},
+    {"ref": "8.1.2.5", "subject": "Complaint time frames and written explanation", "part": "Consumer Protection Regulation", "controls": [], "fit": ["not_met", "customer"], "mark": "confirmed", "sources": ["B1"]},
+    {"ref": "8.2", "subject": "Complaint data reporting", "part": "Consumer Protection Regulation", "controls": [], "fit": ["customer"], "mark": "confirmed", "sources": ["B1"]},
+    {"ref": "2.1.1.24", "subject": "Privacy disclosures follow Regulation Art. 6", "part": "Consumer Protection Standards", "controls": [], "fit": ["customer"], "mark": "secondary", "sources": ["B4"]},
+    {"ref": "6.1.6.1", "subject": "Personal data kept at least 5 years", "part": "Consumer Protection Standards", "controls": ["K16"], "fit": ["platform", "customer"], "mark": "secondary", "sources": ["B4"], "note": "The customer sets the number of days. The platform does not enforce the least one."},
+    {"ref": "Art. 2", "subject": "Bank stays responsible; governance", "part": "Outsourcing Regulation for Banks", "controls": [], "fit": ["customer"], "mark": "confirmed", "sources": ["B2"]},
+    {"ref": "Art. 3", "subject": "Register of outsourcing", "part": "Outsourcing Regulation for Banks", "controls": [], "fit": ["customer"], "mark": "confirmed", "sources": ["B2"]},
+    {"ref": "4.2", "subject": "Bank keeps ownership of its data", "part": "Outsourcing Regulation for Banks", "controls": ["K25", "K35"], "fit": ["platform", "customer"], "mark": "confirmed", "sources": ["B2"]},
+    {"ref": "4.4", "subject": "Data secured, also from provider staff", "part": "Outsourcing Regulation for Banks", "controls": ["K18", "K19", "K27"], "fit": ["platform"], "mark": "confirmed", "sources": ["B2"], "note": "Tenants are kept apart in every call to the store; they have no keys of their own."},
+    {"ref": "5.4", "subject": "Data protection standards in the agreement", "part": "Outsourcing Regulation for Banks", "controls": [], "fit": ["customer"], "mark": "confirmed", "sources": ["B2"]},
+    {"ref": "5.7", "subject": "Central Bank access to provider and data", "part": "Outsourcing Regulation for Banks", "controls": ["K01", "K32"], "fit": ["platform", "customer"], "mark": "confirmed", "sources": ["B2"]},
+    {"ref": "5.8", "subject": "Provider tells the bank of breaches", "part": "Outsourcing Regulation for Banks", "controls": [], "fit": ["not_met", "customer"], "mark": "confirmed", "sources": ["B2"]},
+    {"ref": "6.1", "subject": "Master system of record and confidential data kept in the UAE", "part": "Outsourcing Regulation for Banks", "controls": ["K13", "K31"], "fit": ["platform", "customer"], "mark": "confirmed", "sources": ["B2"], "note": "Server, database, backups and routes to models all have to be in the UAE; the operator chooses where they are."},
+    {"ref": "6.4", "subject": "No sharing where safeguards are weaker", "part": "Outsourcing Regulation for Banks", "controls": ["K12", "K13"], "fit": ["platform", "customer"], "mark": "confirmed", "sources": ["B2"]},
+    {"ref": "7.1", "subject": "Outsourced activity stays in audit scope", "part": "Outsourcing Regulation for Banks", "controls": ["K01", "K32"], "fit": ["platform"], "mark": "confirmed", "sources": ["B2"]},
+    {"ref": "8.1", "subject": "Non-objection before material outsourcing", "part": "Outsourcing Regulation for Banks", "controls": [], "fit": ["customer"], "mark": "confirmed", "sources": ["B2"]},
+    {"ref": "9.4", "subject": "Immediate notice of material breach of the agreement", "part": "Outsourcing Regulation for Banks", "controls": [], "fit": ["customer"], "mark": "confirmed", "sources": ["B2"]},
+    {"ref": "2(b)", "subject": "Board and senior management accountable", "part": "Guidance on responsible AI", "controls": [], "fit": ["customer"], "mark": "secondary", "sources": ["B3"]},
+    {"ref": "2(f)", "subject": "AI inventory with name, purpose, risk rating", "part": "Guidance on responsible AI", "controls": ["K10"], "fit": ["platform"], "mark": "secondary", "sources": ["B3"], "note": "The inventory has no risk rating."},
+    {"ref": "3(a)", "subject": "No discriminatory or manipulative outcomes", "part": "Guidance on responsible AI", "controls": [], "fit": ["not_met", "customer"], "mark": "secondary", "sources": ["B3"]},
+    {"ref": "3(c)", "subject": "Bias testing yearly and on change", "part": "Guidance on responsible AI", "controls": [], "fit": ["not_met"], "mark": "secondary", "sources": ["B3"]},
+    {"ref": "4(a)", "subject": "Tell customers AI is used", "part": "Guidance on responsible AI", "controls": ["K07"], "fit": ["platform"], "mark": "secondary", "sources": ["B3"]},
+    {"ref": "4(b)", "subject": "Plain disclosures in Arabic and English", "part": "Guidance on responsible AI", "controls": ["K07"], "fit": ["platform"], "mark": "secondary", "sources": ["B3"], "note": "The Arabic texts were not reviewed by experts."},
+    {"ref": "4(c)", "subject": "Consider an opt-out", "part": "Guidance on responsible AI", "controls": [], "fit": ["not_met"], "mark": "secondary", "sources": ["B3"]},
+    {"ref": "5(a)", "subject": "Data accuracy, provenance, audit trails", "part": "Guidance on responsible AI", "controls": ["K01", "K26"], "fit": ["platform"], "mark": "secondary", "sources": ["B3"]},
+    {"ref": "5(c)", "subject": "Purpose limits and in-country retention", "part": "Guidance on responsible AI", "controls": ["K13", "K16"], "fit": ["platform", "customer"], "mark": "secondary", "sources": ["B3"]},
+    {"ref": "5(d)", "subject": "Privacy and security by design; validation", "part": "Guidance on responsible AI", "controls": ["K11", "K12"], "fit": ["platform"], "mark": "secondary", "sources": ["B3"]},
+    {"ref": "6(a)", "subject": "Monitoring per Model Management Standards", "part": "Guidance on responsible AI", "controls": ["K10"], "fit": ["platform", "customer"], "mark": "secondary", "sources": ["B3"]},
+    {"ref": "6(b)", "subject": "Monitor, update or stop; periodic independent assessment", "part": "Guidance on responsible AI", "controls": ["K05", "K10"], "fit": ["platform", "customer"], "mark": "secondary", "sources": ["B3"]},
+    {"ref": "6(c)", "subject": "Test automatic updates first", "part": "Guidance on responsible AI", "controls": ["K10"], "fit": ["platform"], "mark": "secondary", "sources": ["B3"], "note": "A change that a provider makes silently is not noticed."},
+    {"ref": "6(e)", "subject": "Responsibility kept when outsourced", "part": "Guidance on responsible AI", "controls": [], "fit": ["customer"], "mark": "secondary", "sources": ["B3"]},
+    {"ref": "6(f)", "subject": "Human can stop AI use at all times", "part": "Guidance on responsible AI", "controls": ["K05"], "fit": ["platform"], "mark": "secondary", "sources": ["B3"]},
+    {"ref": "7(a), 7(b)", "subject": "Human oversight scaled to risk", "part": "Guidance on responsible AI", "controls": ["K03", "K05", "K06"], "fit": ["platform"], "mark": "secondary", "sources": ["B3"]},
+    {"ref": "7(c)", "subject": "Human review, explanation, challenge", "part": "Guidance on responsible AI", "controls": ["K02"], "fit": ["platform", "not_met"], "mark": "secondary", "sources": ["B3"], "note": "A conversation can be handed to a person. There is no process for appeals."},
+    {"ref": "8(d)", "subject": "Risk rating of each AI system", "part": "Guidance on responsible AI", "controls": [], "fit": ["not_met"], "mark": "secondary", "sources": ["B3"]},
+    {"ref": "9(a)", "subject": "Third-party due diligence and audit rights", "part": "Guidance on responsible AI", "controls": [], "fit": ["customer"], "mark": "secondary", "sources": ["B3"]},
+    {"ref": "9(c)", "subject": "Third-party models inventoried and held to in-house standards", "part": "Guidance on responsible AI", "controls": ["K10", "K11"], "fit": ["platform"], "mark": "secondary", "sources": ["B3"]}
+  ]
+}

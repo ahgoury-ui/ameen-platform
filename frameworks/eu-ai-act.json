@@ -1,0 +1,43 @@
+{
+  "id": "eu-ai-act",
+  "name": "EU AI Act, Regulation (EU) 2024/1689 as amended by (EU) 2026/1744",
+  "kind": "Regulation of the European Union",
+  "note": "The platform is meant for customer service, without credit decisions or medical ones, and is not designed as a high-risk system. How a use is classified is for the customer to decide. The dates of articles 49, 72, 73 and 86 follow from the general date; how they read before 2 December 2027 is a question for a lawyer.",
+  "sources": {
+    "E1": {
+      "title": "AI Act",
+      "url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32024R1689",
+      "opened": "2026-12-28"
+    },
+    "E2": {
+      "title": "Amending Regulation 2026/1744",
+      "url": "https://eur-lex.europa.eu/eli/reg/2026/1744/oj/eng",
+      "opened": "2026-12-28"
+    }
+  },
+  "rows": [
+    {"ref": "Art. 4 (replaced)", "subject": "Measures supporting AI literacy", "appliesFrom": "2 Feb 2025 (text amended 2026)", "controls": [], "fit": ["customer"], "mark": "confirmed", "sources": ["E1", "E2"]},
+    {"ref": "Art. 5", "subject": "Prohibited practices (two new points from 2 Dec 2026)", "appliesFrom": "2 Feb 2025", "controls": ["K33"], "fit": ["platform", "customer"], "mark": "confirmed", "sources": ["E1", "E2"], "note": "What an agent may do is limited by its pack. Whether a use is prohibited is for the customer to judge."},
+    {"ref": "Art. 6(2), Annex III", "subject": "High-risk classification", "appliesFrom": "2 Dec 2027 (Chapter III, sections 1 to 3)", "controls": [], "fit": ["customer"], "mark": "confirmed", "sources": ["E1", "E2"]},
+    {"ref": "Art. 6(1), Annex I", "subject": "High-risk in regulated products", "appliesFrom": "2 Aug 2028", "controls": [], "fit": ["not_applicable"], "mark": "confirmed", "sources": ["E1", "E2"]},
+    {"ref": "Art. 9", "subject": "Risk management system", "appliesFrom": "2 Dec 2027 if Annex III", "controls": [], "fit": ["not_met", "customer"], "mark": "confirmed", "sources": ["E1", "E2"]},
+    {"ref": "Art. 10", "subject": "Data governance", "appliesFrom": "same", "controls": ["K26"], "fit": ["platform"], "mark": "confirmed", "sources": ["E1", "E2"]},
+    {"ref": "Art. 11", "subject": "Technical documentation", "appliesFrom": "same", "controls": ["K29"], "fit": ["platform"], "mark": "confirmed", "sources": ["E1", "E2"]},
+    {"ref": "Art. 12", "subject": "Record keeping", "appliesFrom": "same", "controls": ["K01", "K02"], "fit": ["platform"], "mark": "confirmed", "sources": ["E1", "E2"]},
+    {"ref": "Art. 13", "subject": "Information to deployers", "appliesFrom": "same", "controls": ["K29"], "fit": ["platform"], "mark": "confirmed", "sources": ["E1", "E2"]},
+    {"ref": "Art. 14", "subject": "Human oversight", "appliesFrom": "same", "controls": ["K05", "K06"], "fit": ["platform"], "mark": "confirmed", "sources": ["E1", "E2"]},
+    {"ref": "Art. 15", "subject": "Accuracy, robustness, security", "appliesFrom": "same", "controls": ["K08", "K09", "K11"], "fit": ["platform"], "mark": "confirmed", "sources": ["E1", "E2"]},
+    {"ref": "Art. 17", "subject": "Quality management system", "appliesFrom": "same", "controls": [], "fit": ["not_met", "customer"], "mark": "confirmed", "sources": ["E1", "E2"]},
+    {"ref": "Art. 19", "subject": "Logs kept by providers", "appliesFrom": "same", "controls": ["K16"], "fit": ["platform"], "mark": "confirmed", "sources": ["E1", "E2"]},
+    {"ref": "Art. 25", "subject": "Responsibilities along the value chain", "appliesFrom": "2 Dec 2027 if Annex III", "controls": [], "fit": ["customer"], "mark": "confirmed", "sources": ["E1", "E2"], "note": "A matter of contracts."},
+    {"ref": "Art. 26", "subject": "Deployer duties", "appliesFrom": "same", "controls": ["K01", "K05"], "fit": ["platform", "customer"], "mark": "confirmed", "sources": ["E1", "E2"]},
+    {"ref": "Art. 27", "subject": "Fundamental rights impact assessment", "appliesFrom": "same", "controls": [], "fit": ["customer"], "mark": "confirmed", "sources": ["E1", "E2"]},
+    {"ref": "Art. 49", "subject": "Registration", "appliesFrom": "general date 2 Aug 2026; bites only for high-risk systems", "controls": [], "fit": ["customer"], "mark": "confirmed", "sources": ["E1", "E2"]},
+    {"ref": "Art. 50(1)", "subject": "Tell people they deal with AI, at first interaction, accessibly (50(5))", "appliesFrom": "2 Aug 2026", "controls": ["K07"], "fit": ["platform"], "mark": "confirmed", "sources": ["E1", "E2"], "note": "The widget is designed for WCAG 2.2 AA; no independent test was made."},
+    {"ref": "Art. 50(2)", "subject": "Machine-readable marking of generated text", "appliesFrom": "2 Aug 2026; systems placed on the market before then: by 2 Dec 2026", "controls": [], "fit": ["not_met"], "mark": "confirmed", "sources": ["E1", "E2"], "note": "Generated text carries no machine-readable mark."},
+    {"ref": "Art. 50(3)", "subject": "Emotion recognition or biometric categorisation notice", "appliesFrom": "2 Aug 2026", "controls": [], "fit": ["not_applicable"], "mark": "confirmed", "sources": ["E1", "E2"], "note": "Neither is used."},
+    {"ref": "Art. 72", "subject": "Post-market monitoring", "appliesFrom": "general date 2 Aug 2026; bites only for high-risk systems", "controls": ["K10", "K28"], "fit": ["platform"], "mark": "confirmed", "sources": ["E1", "E2"]},
+    {"ref": "Art. 73", "subject": "Serious incident reporting", "appliesFrom": "as Art. 72", "controls": [], "fit": ["not_met", "customer"], "mark": "confirmed", "sources": ["E1", "E2"]},
+    {"ref": "Art. 86", "subject": "Right to explanation of a decision", "appliesFrom": "general date 2 Aug 2026; Annex III decisions only", "controls": ["K02"], "fit": ["platform", "customer"], "mark": "confirmed", "sources": ["E1", "E2"]}
+  ]
+}

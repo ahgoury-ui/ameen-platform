@@ -127,24 +127,25 @@ export function evaluationsRoute(deps: Models): Omit<Route, 'level' | 'section'>
   };
 }
 
+/** The models of the tenant whose flow is running, and what was found of them for its own packs. Nothing of other tenants. */
+export async function tenantModels({ modelLife, packs }: Models): Promise<{ readonly models: readonly object[]; readonly verdicts: readonly object[] }> {
+  const tenant = currentTenant();
+  const shelf = createShelf(packs);
+  const own = tenant.packIds.flatMap((reference) => ((pack) => (pack ? [identityOf(pack)] : []))(shelf.find(reference)));
+  const concerning = [...(await modelLife.evidence.concerning(tenant))].reverse();
+  return {
+    models: concerning.map(({ entry: { id, route, provider, model, stage, since, shadowAt, canaryAt, promotedAt }, answers }) => ({
+      id, route, provider, model, stage, since, answers, ...Object.fromEntries(Object.entries({ shadowAt, canaryAt, promotedAt }).flatMap(([name, at]) => (at === undefined ? [] : [[name, new Date(at).toISOString()]]))),
+    })),
+    verdicts: concerning.flatMap((one) => offline(one).slice(0, 1).flatMap((evidence) => verdictsOf(one, evidence, own, true))),
+  };
+}
+
 /** For whoever checks one tenant. */
 export function tenantModelRoutes(deps: Models): readonly Route[] {
-  const { modelLife, packs } = deps;
   return routes('tenant', 'models', [{
     method: 'GET', path: '/models/evidence', permission: ['audit.read'], writes: false, input: NONE,
     summary: 'For auditors: the models that answer or answered the customers of this tenant, or were asked beside those that did, with the stage of each and what its last signed report found for the packs of this tenant. Two people of the operator decided on each stage; who they are is in the platform\'s own record.',
-    async run({ scope }) {
-      const tenant = currentTenant();
-      const shelf = createShelf(packs);
-      const own = tenant.packIds.flatMap((reference) => ((pack) => (pack ? [identityOf(pack)] : []))(shelf.find(reference)));
-      const concerning = [...(await modelLife.evidence.concerning(tenant))].reverse();
-      return {
-        mayProposeChanges: await modelLife.proposals.offers(scope, tenant),
-        models: concerning.map(({ entry: { id, route, provider, model, stage, since, shadowAt, canaryAt, promotedAt }, answers }) => ({
-          id, route, provider, model, stage, since, answers, ...Object.fromEntries(Object.entries({ shadowAt, canaryAt, promotedAt }).flatMap(([name, at]) => (at === undefined ? [] : [[name, new Date(at).toISOString()]]))),
-        })),
-        verdicts: concerning.flatMap((one) => offline(one).slice(0, 1).flatMap((evidence) => verdictsOf(one, evidence, own, true))),
-      };
-    },
+    run: async ({ scope }) => ({ mayProposeChanges: await deps.modelLife.proposals.offers(scope, currentTenant()), ...(await tenantModels(deps)) }),
   }]);
 }

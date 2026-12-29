@@ -1,0 +1,44 @@
+{
+  "id": "gdpr",
+  "name": "GDPR, Regulation (EU) 2016/679",
+  "kind": "Regulation of the European Union",
+  "note": "In force since 25 May 2018. Articles that concern authorities only are left out.",
+  "sources": {
+    "E3": {
+      "title": "GDPR",
+      "url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32016R0679",
+      "opened": "2026-12-28"
+    }
+  },
+  "rows": [
+    {"ref": "Art. 5", "subject": "Processing principles", "controls": ["K01", "K12", "K16"], "fit": ["platform", "customer"], "mark": "confirmed", "sources": ["E3"]},
+    {"ref": "Art. 6", "subject": "Lawful basis", "controls": [], "fit": ["customer"], "mark": "confirmed", "sources": ["E3"]},
+    {"ref": "Art. 7", "subject": "Conditions for consent", "controls": ["K15"], "fit": ["platform"], "mark": "confirmed", "sources": ["E3"]},
+    {"ref": "Art. 9", "subject": "Special categories", "controls": ["K33"], "fit": ["platform", "customer"], "mark": "confirmed", "sources": ["E3"], "note": "Actions have a class for health data. No pack for health care exists."},
+    {"ref": "Art. 12", "subject": "Transparency and handling of requests (one month)", "controls": ["K17"], "fit": ["platform"], "mark": "confirmed", "sources": ["E3"], "note": "The clock is fixed at 30 days and knows no extension."},
+    {"ref": "Art. 13", "subject": "Information at collection", "controls": [], "fit": ["customer"], "mark": "confirmed", "sources": ["E3"], "note": "The notice that a customer talks to an AI is not a privacy notice."},
+    {"ref": "Art. 14", "subject": "Information when not collected from the person", "controls": [], "fit": ["customer"], "mark": "confirmed", "sources": ["E3"]},
+    {"ref": "Art. 15", "subject": "Access", "controls": ["K17"], "fit": ["platform"], "mark": "confirmed", "sources": ["E3"], "note": "What each place gives out and what not: decision 0113."},
+    {"ref": "Art. 16", "subject": "Rectification", "controls": ["K17"], "fit": ["platform"], "mark": "confirmed", "sources": ["E3"], "note": "The request is recorded; the correction is made by hand."},
+    {"ref": "Art. 17", "subject": "Erasure", "controls": ["K17", "K25"], "fit": ["platform"], "mark": "confirmed", "sources": ["E3"], "note": "What an erasure leaves, and why: decision 0113. Whether the reasons hold is for a lawyer."},
+    {"ref": "Art. 18", "subject": "Restriction", "controls": [], "fit": ["not_met"], "mark": "confirmed", "sources": ["E3"]},
+    {"ref": "Art. 19", "subject": "Telling recipients", "controls": [], "fit": ["not_met", "customer"], "mark": "confirmed", "sources": ["E3"]},
+    {"ref": "Art. 20", "subject": "Portability", "controls": ["K17"], "fit": ["platform"], "mark": "confirmed", "sources": ["E3"], "note": "As JSON."},
+    {"ref": "Art. 21", "subject": "Objection", "controls": [], "fit": ["not_met"], "mark": "confirmed", "sources": ["E3"], "note": "Consent can be withdrawn. Nothing else is an objection."},
+    {"ref": "Art. 22", "subject": "Automated decisions", "controls": ["K03", "K05"], "fit": ["platform", "customer"], "mark": "confirmed", "sources": ["E3"], "note": "A customer cannot ask for a review by a person in the platform."},
+    {"ref": "Art. 24", "subject": "Controller responsibility", "controls": [], "fit": ["customer"], "mark": "confirmed", "sources": ["E3"]},
+    {"ref": "Art. 25", "subject": "Protection by design and default", "controls": ["K12", "K22", "K27"], "fit": ["platform"], "mark": "confirmed", "sources": ["E3"]},
+    {"ref": "Art. 28", "subject": "Processor contract", "controls": [], "fit": ["customer"], "mark": "confirmed", "sources": ["E3"]},
+    {"ref": "Art. 29", "subject": "Processing on instruction", "controls": [], "fit": ["customer"], "mark": "confirmed", "sources": ["E3"]},
+    {"ref": "Art. 30", "subject": "Records of processing", "controls": [], "fit": ["not_met", "customer"], "mark": "confirmed", "sources": ["E3"]},
+    {"ref": "Art. 32", "subject": "Security", "controls": ["K18", "K20", "K21", "K24"], "fit": ["platform"], "mark": "confirmed", "sources": ["E3"], "note": "Single fields are not encrypted by the platform."},
+    {"ref": "Art. 33", "subject": "Breach to authority", "controls": [], "fit": ["not_met", "customer"], "mark": "confirmed", "sources": ["E3"]},
+    {"ref": "Art. 34", "subject": "Breach to people", "controls": [], "fit": ["not_met", "customer"], "mark": "confirmed", "sources": ["E3"]},
+    {"ref": "Art. 35", "subject": "Impact assessment", "controls": [], "fit": ["customer"], "mark": "confirmed", "sources": ["E3"]},
+    {"ref": "Art. 36", "subject": "Prior consultation", "controls": [], "fit": ["customer"], "mark": "confirmed", "sources": ["E3"]},
+    {"ref": "Art. 37", "subject": "Data protection officer", "controls": [], "fit": ["customer"], "mark": "confirmed", "sources": ["E3"]},
+    {"ref": "Art. 44", "subject": "Transfers: general rule", "controls": ["K13"], "fit": ["platform", "customer"], "mark": "confirmed", "sources": ["E3"]},
+    {"ref": "Art. 45", "subject": "Adequacy", "controls": [], "fit": ["customer"], "mark": "confirmed", "sources": ["E3"]},
+    {"ref": "Art. 46", "subject": "Safeguards", "controls": [], "fit": ["customer"], "mark": "confirmed", "sources": ["E3"]}
+  ]
+}

@@ -16,7 +16,7 @@ const typeOf = (kind: FieldKind): object => TYPES[kind.replace('?', '')] as obje
 const ERRORS = { 400: 'The content is not valid.', 401: 'Nobody is signed in.', 403: 'Not permitted.', 404: 'There is no such thing here.', 409: 'It was changed meanwhile, or it cannot be done now.', 413: 'The content is too large.', 415: 'The content is not JSON.', 429: 'Too many requests.', 503: 'Out of service for the moment.' };
 
 function operationOf(route: Route): object {
-  const { method, path, section, permission, input, summary, personal, level } = route;
+  const { method, path, section, permission, input, summary, personal, level, file } = route;
   const fields = Object.entries(input);
   const inPath = [...path.matchAll(/:([a-z]+)/gi)].map(([, name]) => ({ name, in: 'path', required: true, schema: { type: 'string', maxLength: 128 } }));
   const inQuery = method === 'GET' ? fields.map(([name, kind]) => ({ name, in: 'query', required: !kind.endsWith('?'), schema: typeOf(kind) })) : [];
@@ -26,7 +26,7 @@ function operationOf(route: Route): object {
     ...(personal ? { description: `The reading is recorded. What names a person is masked for whoever does not hold ${personal.clearWith}.` } : {}),
     parameters: [...inPath, ...inQuery],
     ...(method === 'GET' ? {} : { requestBody: { required: true, content: { 'application/json': { schema: body } } } }),
-    responses: { 200: { description: 'Done.', content: { 'application/json': { schema: { type: 'object' } } } }, ...Object.fromEntries(Object.entries(ERRORS).map(([status, description]) => [status, { description }])) },
+    responses: { 200: { description: 'Done.', content: file === undefined ? { 'application/json': { schema: { type: 'object' } } } : { [file]: { schema: { type: 'string', format: 'binary' } } } }, ...Object.fromEntries(Object.entries(ERRORS).map(([status, description]) => [status, { description }])) },
   };
 }
 

@@ -34,7 +34,7 @@ npm run start:demo
 | `risk` | rule sets; approves changes; reviews emergencies |
 | `privacy` | consent, data requests, retention |
 | `security` | keys, issuers, roles, kill switch, emergencies |
-| `auditor` | reads everything; changes nothing |
+| `auditor` | reads everything, makes packs of evidence (guide [Evidence](evidence.md)); changes nothing |
 | `platform:owner` | runs the deployment |
 | `platform:operator` | sees tenants and their use |
 | `platform:auditor` | reads the ledgers |

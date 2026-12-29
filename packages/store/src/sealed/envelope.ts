@@ -4,15 +4,22 @@ import type { Ring, SealedKind } from './ring.js';
 
 const TEXT_MARK = /^\s*\{\s*"\$sealed"\s*:/;
 const BYTES_MARK = Buffer.from('ameen-sealed-1\n', 'latin1');
+const notSealed = (): PlatformError => new PlatformError(ErrorCodes.INTEGRITY_FAILED, 'sealed store: a value that is not sealed, for a tenant of which everything is');
 const damaged = (): PlatformError => new PlatformError(ErrorCodes.INTEGRITY_FAILED, 'sealed store: a sealed value is not whole');
 
 export function sealText(ring: Ring, kind: SealedKind, group: string, entry: string, text: string): string {
   return JSON.stringify({ $sealed: ring.seal(kind, group, entry, Buffer.from(text, 'utf8')) });
 }
 
-/** A row from before sealing is no envelope and is returned as it is. One that is an envelope opens or is an error. */
+/**
+ * One that is an envelope opens or is an error. A row that is no envelope is from before sealing and is returned as it is,
+ * but only for a tenant that had rows then: for one that was sealed from its first row it is an error, because the platform did not write it.
+ */
 export function openText(ring: Ring, kind: SealedKind, group: string, entry: string, text: string): string {
-  if (!TEXT_MARK.test(text)) return text;
+  if (!TEXT_MARK.test(text)) {
+    if (ring.strict) throw notSealed();
+    return text;
+  }
   let sealed: unknown;
   try {
     sealed = (JSON.parse(text) as { readonly $sealed?: unknown }).$sealed;
@@ -37,7 +44,10 @@ export function sealBytes(ring: Ring, group: string, entry: string, bytes: Uint8
 
 export function openBytes(ring: Ring, group: string, entry: string, bytes: Uint8Array): Uint8Array {
   const all = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (all.length < BYTES_MARK.length + 2 || !all.subarray(0, BYTES_MARK.length).equals(BYTES_MARK)) return bytes;
+  if (all.length < BYTES_MARK.length + 2 || !all.subarray(0, BYTES_MARK.length).equals(BYTES_MARK)) {
+    if (ring.strict) throw notSealed();
+    return bytes;
+  }
   const start = BYTES_MARK.length + 2;
   const end = start + all.readUInt16BE(BYTES_MARK.length);
   let head: object;

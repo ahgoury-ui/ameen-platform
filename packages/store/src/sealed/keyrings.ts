@@ -46,6 +46,22 @@ interface KeyList {
   readonly keys: Readonly<Record<string, StoredKey>>;
 }
 
+/** What the keys need to know of the rows, and do to them. */
+export interface RowsOfTenants {
+  /** Deletes the namespace of the keys for a tenant that is being erased, under the mark of that erasure. */
+  eraseKeys(tenantId: TenantId, mark: string): Promise<void>;
+  /** Whether the tenant holds anything that could have been sealed: asked once, when its first key is made. */
+  holds(tenantId: TenantId): Promise<boolean>;
+}
+
+/**
+ * A tenant whose first key is made while it holds nothing gets keys whose ids end like this. The id
+ * of a key is authenticated by the key service when it is unwrapped, so nobody who can only write
+ * rows makes such a tenant into one that takes rows that are not sealed.
+ */
+const FROM_THE_START = 's';
+const isStrict = (list: KeyList): boolean => Object.keys(list.keys).some((keyId) => keyId.endsWith(FROM_THE_START));
+
 export interface Loaded {
   readonly ring: Ring;
   readonly first: string;
@@ -77,11 +93,12 @@ export class Keyrings {
   readonly #onError: (error: unknown) => void;
   readonly #loaded = new Map<string, Promise<Loaded>>();
   readonly #missed = new Map<string, { since: number; readonly ids: Set<string>; again?: Promise<Loaded> }>();
-  readonly #eraseKeys: ((tenantId: TenantId, mark: string) => Promise<void>) | undefined;
+  readonly #eraseKeys: RowsOfTenants['eraseKeys'] | undefined;
+  readonly #holds: RowsOfTenants['holds'];
 
-  /** `eraseKeys`: deletes the namespace of the keys for a tenant that is being erased, under the mark of that erasure. */
-  constructor(kv: KvBackend, options: SealingOptions, clock: Clock | undefined, onError: (error: unknown) => void, eraseKeys: (tenantId: TenantId, mark: string) => Promise<void>) {
+  constructor(kv: KvBackend, options: SealingOptions, clock: Clock | undefined, onError: (error: unknown) => void, { eraseKeys, holds }: RowsOfTenants) {
     this.#kv = kv;
+    this.#holds = holds;
     this.#eraseKeys = 'inStore' in options.keys ? eraseKeys : undefined;
     const service = 'inStore' in options.keys ? createLocalKeyService(storeKeyVault(kv, options.keys.inStore, options.keys.adoptUnsealed, options.keys.onError), { name: 'store', ...(options.crypto ? { crypto: options.crypto } : {}) }) : options.keys;
     this.#service = inTime(service, options.keyServiceTimeoutMs ?? 10_000);
@@ -203,7 +220,7 @@ export class Keyrings {
   }
 
   async #begin(tenantId: TenantId, purpose: string): Promise<KeyList> {
-    const first = `${purpose}-1`;
+    const first = `${purpose}-1${purpose === DATA && !(await this.#holds(tenantId)) ? FROM_THE_START : ''}`;
     const key = await this.#newKey(tenantId, purpose, first);
     try {
       return await this.#store(tenantId, purpose, { v: 1, first, current: first, keys: { [first]: key } }, 0);
@@ -220,7 +237,7 @@ export class Keyrings {
       let next = list;
       const age = this.#clock.now() - Date.parse(list.keys[list.current]?.madeAt ?? '');
       if (rotate || (purpose === DATA && this.#rotateAfterMs > 0 && age >= this.#rotateAfterMs)) {
-        const keyId = `${purpose}-${Object.keys(list.keys).length + 1}`;
+        const keyId = `${purpose}-${Object.keys(list.keys).length + 1}${isStrict(list) ? FROM_THE_START : ''}`;
         next = { ...next, current: keyId, keys: { ...next.keys, [keyId]: await this.#newKey(tenantId, purpose, keyId) } };
       }
       return await this.#rewrapped(tenantId, purpose, next);
@@ -249,6 +266,6 @@ export class Keyrings {
     const scope = tenantScope(tenantId);
     const keys = new Map<string, Uint8Array>();
     for (const [keyId, key] of Object.entries(list.keys)) keys.set(keyId, await this.#service.unwrap(scope, { purpose, keyId }, key.wrapped));
-    return { ring: new Ring(tenantId, list.current, keys, this.#crypto, this.#clock.now()), first: list.first };
+    return { ring: new Ring(tenantId, list.current, keys, this.#crypto, this.#clock.now(), purpose === DATA && isStrict(list)), first: list.first };
   }
 }

@@ -17,17 +17,17 @@ export function rotationCases(run: Run): void {
     await fill(store, scope);
     clock.advance(89 * DAY);
     await store.storage.kv.set(scope, 'notes', 'early', 'x');
-    assert.equal(await keyOf(plain, scope, 'notes', 'early'), 'data-1');
+    assert.equal(await keyOf(plain, scope, 'notes', 'early'), 'data-1s');
     clock.advance(DAY);
     await store.storage.kv.set(scope, 'notes', 'late', 'x');
-    assert.equal(await keyOf(plain, scope, 'notes', 'late'), 'data-2');
-    assert.equal(await keyOf(plain, scope, 'notes', 'n1'), 'data-1', 'everything was written again at once');
+    assert.equal(await keyOf(plain, scope, 'notes', 'late'), 'data-2s');
+    assert.equal(await keyOf(plain, scope, 'notes', 'n1'), 'data-1s', 'everything was written again at once');
     assert.deepEqual(await readAll(store, scope), FILLED);
     await store.storage.kv.set(scope, 'notes', 'n1', { text: MARK });
-    assert.equal(await keyOf(plain, scope, 'notes', 'n1'), 'data-2');
+    assert.equal(await keyOf(plain, scope, 'notes', 'n1'), 'data-2s');
     await store.keys?.rotate(scope);
     await store.storage.kv.set(scope, 'notes', 'asked', 'x');
-    assert.equal(await keyOf(plain, scope, 'notes', 'asked'), 'data-3');
+    assert.equal(await keyOf(plain, scope, 'notes', 'asked'), 'data-3s');
     assert.deepEqual(await readAll(store, scope), FILLED);
     await close(store, plain);
   });
@@ -42,10 +42,10 @@ export function rotationCases(run: Run): void {
     await keys.service.rotate(root, scope.tenantId);
     // Before any node has noticed: the earlier version goes on opening.
     assert.deepEqual(await readAll(second, scope), FILLED);
-    assert.equal((await listOf(plain, scope)).keys['data-1']?.wrapped.by, 'local:1');
+    assert.equal((await listOf(plain, scope)).keys['data-1s']?.wrapped.by, 'local:1');
     clock.advance(31_000);
     assert.deepEqual(await Promise.all([readAll(store, scope), readAll(second, scope)]), [FILLED, FILLED]);
-    assert.equal((await listOf(plain, scope)).keys['data-1']?.wrapped.by, 'local:2');
+    assert.equal((await listOf(plain, scope)).keys['data-1s']?.wrapped.by, 'local:2');
     await store.storage.kv.set(scope, 'notes', 'after', 'x');
     assert.equal((await second.storage.kv.get(scope, 'notes', 'after'))?.value, 'x');
     await close(store, plain, second);
@@ -59,12 +59,12 @@ export function rotationCases(run: Run): void {
     // The first key of all, from both at once.
     await Promise.all([store.storage.kv.set(scope, 'notes', 'one', 1), second.storage.kv.set(scope, 'notes', 'two', 2)]);
     assert.deepEqual([(await second.storage.kv.get(scope, 'notes', 'one'))?.value, (await store.storage.kv.get(scope, 'notes', 'two'))?.value], [1, 2]);
-    assert.deepEqual(Object.keys((await listOf(plain, scope)).keys), ['data-1']);
+    assert.deepEqual(Object.keys((await listOf(plain, scope)).keys), ['data-1s']);
     // And the next one, when both find the key too old at the same moment.
     clock.advance(91 * DAY);
     await Promise.all([store.storage.kv.set(scope, 'notes', 'three', 3), second.storage.kv.set(scope, 'notes', 'four', 4)]);
     assert.deepEqual([(await second.storage.kv.get(scope, 'notes', 'three'))?.value, (await store.storage.kv.get(scope, 'notes', 'four'))?.value, (await store.storage.kv.get(scope, 'notes', 'one'))?.value], [3, 4, 1]);
-    assert.deepEqual(Object.keys((await listOf(plain, scope)).keys), ['data-1', 'data-2']);
+    assert.deepEqual(Object.keys((await listOf(plain, scope)).keys), ['data-1s', 'data-2s']);
     await close(store, plain, second);
   });
 
@@ -83,13 +83,13 @@ export function rotationCases(run: Run): void {
     };
     const stopped = await world.open({ sealing: sealingOf(keys, { rotateAfterMs: 90 * DAY }), clock, onError: (error) => failures.push(error) });
     await stopped.storage.kv.set(scope, 'notes', 'meanwhile', 'x');
-    assert.equal(await keyOf(plain, scope, 'notes', 'meanwhile'), 'data-1');
-    assert.deepEqual([failures.length, (await listOf(plain, scope)).current], [1, 'data-1']);
+    assert.equal(await keyOf(plain, scope, 'notes', 'meanwhile'), 'data-1s');
+    assert.deepEqual([failures.length, (await listOf(plain, scope)).current], [1, 'data-1s']);
     await refused(async () => (stopped.keys as NonNullable<StoreAdapter['keys']>).rotate(scope), ErrorCodes.UNAVAILABLE);
     (keys.service as { wrap: KeyServicePort['wrap'] }).wrap = wrap;
     clock.advance(31_000);
     await stopped.storage.kv.set(scope, 'notes', 'then', 'x');
-    assert.equal(await keyOf(plain, scope, 'notes', 'then'), 'data-2');
+    assert.equal(await keyOf(plain, scope, 'notes', 'then'), 'data-2s');
     assert.deepEqual(await readAll(stopped, scope), FILLED);
     await close(store, plain, stopped);
   });

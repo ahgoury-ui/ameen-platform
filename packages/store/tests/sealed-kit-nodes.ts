@@ -1,6 +1,6 @@
 /** Several nodes and a key service that is slow or away: what one node made, the next one opens at once, and nobody waits in a row. */
 import assert from 'node:assert/strict';
-import { ErrorCodes, PlatformError, createManualClock, tenantScope, type KeyServicePort } from '@ameen/kernel';
+import { ErrorCodes, PlatformError, createManualClock, tenantScope, type JsonObject, type KeyServicePort } from '@ameen/kernel';
 import { refused } from '../src/conformance/harness.js';
 import { FILLED, MARK, begin, close, fill, readAll, root, sealingOf, tenantOf, testKeys, type Keys, type Run } from './sealed-kit.js';
 
@@ -32,7 +32,7 @@ export function nodeCases(run: Run): void {
     await one.storage.events.append(scope, 'later', [{ type: 'said', data: { text: MARK } }]);
     await one.storage.blobs.put(scope, 'scan', Buffer.from(`%PDF ${MARK}`), { contentType: 'application/pdf' });
     const jobId = await one.storage.jobs.enqueue(scope, { queue: 'post', payload: { to: MARK }, maxAttempts: 2 });
-    assert.equal(((await plain.storage.kv.get(scope, 'notes', 'n1'))?.value as { $sealed: { kid: string } }).$sealed.kid, 'data-2');
+    assert.equal(((await plain.storage.kv.get(scope, 'notes', 'n1'))?.value as { $sealed: { kid: string } }).$sealed.kid, 'data-2s');
 
     assert.equal(await two.storage.kv.increment(scope, 'counts', 'c2', 1), 2, 'a counter the other node began');
     assert.deepEqual((await two.storage.events.read(scope, 'later', { limit: 10 })).map((event) => event.data), [{ text: MARK }]);
@@ -65,6 +65,48 @@ export function nodeCases(run: Run): void {
     assert.equal((await one.storage.kv.get(scope, 'notes', 'n1'))?.value, 'again', 'the tenant that was made again was written with the keys of the one before');
     assert.equal((await keys.vault.read(scope.tenantId)).length, 1);
     await close(one, two, plain);
+  });
+
+  run('a tenant whose first row was sealed takes no row that is not: what somebody wrote into the database is refused, of every kind, also after a new key; a tenant with rows from before goes on reading them', async (world) => {
+    const keys = testKeys();
+    const { store, plain, scope } = await begin(world, 'seal-a', keys);
+    await fill(store, scope);
+    // Whoever can write rows puts a rule, a consent, a record there.
+    await plain.storage.kv.set(scope, 'policy', 'rule', { allow: 'everything' });
+    await plain.storage.documents.put(scope, 'people', 'p2', { name: 'planted', status: 'open', order: 2 });
+    await plain.storage.events.append(scope, 'planted', [{ type: 'said', data: { text: 'planted' } }]);
+    const jobId = await plain.storage.jobs.enqueue(scope, { queue: 'planted', payload: { to: 'planted' } });
+    await plain.storage.blobs.put(scope, 'planted', Buffer.from('planted'), { contentType: 'text/plain' });
+    const reads = (from: typeof store): Promise<unknown>[] => [
+      from.storage.kv.get(scope, 'policy', 'rule'), from.storage.kv.list(scope, 'policy'), from.storage.documents.get(scope, 'people', 'p2'),
+      from.storage.documents.query(scope, 'people', { where: { status: 'open' } }), from.storage.events.read(scope, 'planted', { limit: 10 }),
+      from.storage.jobs.get(scope, jobId), from.storage.blobs.get(scope, 'planted'),
+    ];
+    for (const read of reads(store)) await refused(read, ErrorCodes.INTEGRITY_FAILED);
+    // Nor does it help to write the list of keys over, so that it looks like that of a tenant with rows from before: the name of a key is part of what the key service opens.
+    const list = (await plain.storage.kv.get(scope, 'store.keys', 'data'))?.value as { keys: Record<string, JsonObject> };
+    await plain.storage.kv.set(scope, 'store.keys', 'data', { ...list, first: 'data-1', current: 'data-1', keys: { 'data-1': list.keys['data-1s'] as JsonObject } });
+    const fooled = await world.open({ sealing: sealingOf(keys) });
+    for (const read of [...reads(fooled), fooled.storage.kv.get(scope, 'notes', 'n1')]) await refused(read, ErrorCodes.INTEGRITY_FAILED);
+    await plain.storage.kv.set(scope, 'store.keys', 'data', list);
+    await store.keys?.rotate(scope);
+    const later = await world.open({ sealing: sealingOf(keys) });
+    for (const read of reads(later)) await refused(read, ErrorCodes.INTEGRITY_FAILED);
+    assert.deepEqual(await readAll(later, scope), FILLED);
+    // It can be taken away, and the place written again.
+    await later.storage.kv.delete(scope, 'policy', 'rule');
+    await later.storage.kv.set(scope, 'policy', 'rule', { allow: 'nothing' });
+    assert.deepEqual((await later.storage.kv.get(scope, 'policy', 'rule'))?.value, { allow: 'nothing' });
+
+    // A tenant that had rows before anything was sealed: they are read, and so is what is planted beside them, which is the limit the guide names.
+    await plain.platform.tenants.put(root, tenantOf('seal-b'));
+    const older = tenantScope('seal-b');
+    await plain.storage.kv.set(older, 'notes', 'old', { text: 'from before' });
+    assert.deepEqual((await later.storage.kv.get(older, 'notes', 'old'))?.value, { text: 'from before' });
+    await later.storage.kv.set(older, 'notes', 'new', MARK);
+    await plain.storage.kv.set(older, 'policy', 'rule', { allow: 'everything' });
+    assert.deepEqual((await later.storage.kv.get(older, 'policy', 'rule'))?.value, { allow: 'everything' });
+    await close(store, plain, later, fooled);
   });
 
   run('a row that names a key nobody made costs one look at the list of keys, not one for each time it is read', async (world) => {

@@ -157,7 +157,15 @@ function sealedPlatform(platform: PlatformBackend, keyrings: Keyrings): Platform
 }
 
 export function sealedBackend(backend: Backend, options: SealingOptions, clock: Clock | undefined, onError: (error: unknown) => void): { readonly backend: Backend; readonly keyrings: Keyrings } {
-  const keyrings = new Keyrings(backend.kv, options, clock, onError, (tenantId, mark) => backend.holdings.erase(tenantId, mark, KEYS_NAMESPACE));
+  const keyrings = new Keyrings(backend.kv, options, clock, onError, {
+    eraseKeys: (tenantId, mark) => backend.holdings.erase(tenantId, mark, KEYS_NAMESPACE),
+    // Vectors are never sealed, so they say nothing about it.
+    async holds(tenantId) {
+      const some = { from: '', until: undefined, after: undefined, fetch: 2 };
+      for (const kind of ['kv', 'documents', 'events', 'jobs'] as const) if ((await backend.holdings.names(tenantId, kind, some)).some((name) => name !== KEYS_NAMESPACE)) return true;
+      return (await backend.blobs.list(tenantId, some)).length > 0;
+    },
+  });
   const rings: Rings = async (tenantId, work) => {
     try {
       return await work((await keyrings.load(tenantId)).ring);

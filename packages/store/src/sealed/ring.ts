@@ -20,7 +20,8 @@ export class Ring {
   readonly #keys: ReadonlyMap<string, Uint8Array>;
   readonly #crypto: CryptoRegistry;
 
-  constructor(readonly tenantId: TenantId, readonly current: string, keys: ReadonlyMap<string, Uint8Array>, crypto: CryptoRegistry, readonly loadedAt: number) {
+  /** `strict`: everything of the tenant was sealed from its first row, so a row that is not sealed was not written by the platform. */
+  constructor(readonly tenantId: TenantId, readonly current: string, keys: ReadonlyMap<string, Uint8Array>, crypto: CryptoRegistry, readonly loadedAt: number, readonly strict = false) {
     this.#keys = keys;
     this.#crypto = crypto;
   }

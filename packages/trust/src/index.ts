@@ -12,9 +12,10 @@ import { checkTargets, createRetention, type Retention } from './retention.js';
 import { builtInTargets, consentSource, ledgerSource, type TurnsOf } from './sources.js';
 
 export * from './format.js';
-export { availableSigningAlgorithms, checkOwnSignature, checkSignature, createLocalSigner, importVerifyKeys } from './signer.js';
+export { availableSigningAlgorithms, checkOwnSignature, checkSignature, createLocalSigner, importVerifyKeys, keysToCheck } from './signer.js';
+export type { KeyName } from './signing-keys.js';
 export { createServiceSigner, type ServiceSignerOptions, type SignerNotice } from './service-signer.js';
-export { validAt, type KeyValidity } from './key-validity.js';
+export { timedMessage, validAt, type KeyValidity } from './key-validity.js';
 export type { LedgerSigner, LocalSignerOptions } from './signer.js';
 export { ChainVerifier, verifyChain } from './verify.js';
 export type { ChainExpectation, Finding, FindingCode, LedgerVerification, VerifierOptions } from './verify.js';

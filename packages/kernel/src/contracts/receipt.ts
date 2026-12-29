@@ -186,5 +186,8 @@ export type ReceiptBody =
 export type ReceiptStage = ReceiptBody['stage'];
 export type ReceiptOutcome = ReceiptBody['outcome'];
 
-/** A signed receipt. The signature covers the canonical JSON of the body. */
+/**
+ * A signed receipt. The signature covers the canonical JSON of the body; one that names the time it
+ * was made at (`signedAt`) covers that time and the body, as the trust package writes them.
+ */
 export type Receipt = ReceiptBody & { readonly signature: Signature | CompositeSignature };

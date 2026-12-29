@@ -79,11 +79,11 @@ test('a key that was retired signs nothing later: a checkpoint under it with a t
   await appendEntries(f, f.shop, 2, 3);
   assert.deepEqual((await f.ledger.verify(f.shop)).findings, []);
   // Somebody has the first key, as a node does that still runs with the file of before, or a thief: they sign as if it had no end.
-  const thief = await fixture({ signer: createLocalSigner(first), storage: f.storage, clock, checkpointEvery: 2 });
+  const thief = await fixture({ signer: createLocalSigner(first, { clock }), storage: f.storage, clock, checkpointEvery: 2 });
   await appendEntries(thief, thief.shop, 2, 5);
   const stored = await f.ledger.verify(f.shop);
   assert.equal(stored.ok, false);
-  assert.match(messages(stored.findings), /checkpoint_invalid@\d+: checkpoint: signature_invalid: the ed25519 key ledger-a was no longer valid at 2026-12-25T11:00:00.000Z, the time of what it signed/);
+  assert.match(messages(stored.findings), /checkpoint_invalid@\d+: checkpoint: signature_invalid: the ed25519 key ledger-a was no longer valid at 2026-12-25T11:00:00.000Z, the time its signature is held against/);
   // What the genuine signer signed before it stays signed for.
   assert.equal(stored.checkpointedThrough, 5);
   const records = (await f.ledger.read(f.shop)).records;
@@ -103,28 +103,26 @@ test('a retired key whose holder gives what they sign an earlier time is found b
   await appendEntries(f, f.shop, 2, 3);
   // The thief sets the clock back into the time the stolen key was valid for.
   const back = createManualClock(CHANGE - HOUR);
-  const thief = await fixture({ signer: createLocalSigner(first), storage: f.storage, clock: back, checkpointEvery: 2 });
+  const thief = await fixture({ signer: createLocalSigner(first, { clock: back }), storage: f.storage, clock: back, checkpointEvery: 2 });
   await appendEntries(thief, thief.shop, 2, 5);
   const stored = await f.ledger.verify(f.shop);
-  assert.match(messages(stored.findings), /checkpoint_invalid@\d+: checkpoint: signature_invalid: it is signed with a key whose validity ended at 2026-12-25T09:00:00.000Z, and stands behind record 6, which was signed at 2026-12-25T11:00:00.000Z: a key signs nothing after its time/);
-  const offline = verifyLedgerExport(await exportText(await fixture({ signer: createLocalSigner(first), storage: f.storage, clock: back }), f.shop), { trustedKeys: await signer.publicKeys() });
+  assert.match(messages(stored.findings), /checkpoint_invalid@\d+: checkpoint: signature_invalid: it is signed with a key whose validity ended at 2026-12-25T09:00:00.000Z, and stands behind record \d, which was written at 2026-12-25T11:00:00.000Z: a key signs nothing after its time/);
+  const offline = verifyLedgerExport(await exportText(await fixture({ signer: createLocalSigner(first, { clock: back }), storage: f.storage, clock: back }), f.shop), { trustedKeys: await signer.publicKeys() });
   assert.equal(offline.ok, false);
   assert.match(messages(offline.findings), /a key signs nothing after its time/);
 });
 
-test('two nodes whose clocks differ by less than five minutes around the end of a key are not held against each other', async () => {
-  const { held, clock } = rotation();
-  const f = await fixture({ signer: createServiceSigner(createLocalSigningService(held), { clock }), clock, checkpointEvery: 0 });
-  // One node is past the end of the first key, by its own clock.
-  clock.set(CHANGE + HOUR + 60_000);
-  await f.ledger.append(f.shop, entry(1));
-  await f.ledger.checkpoint(f.shop);
-  // The other is two minutes behind, still inside it, and writes afterwards. It has the same file and signs with the second key too.
-  const behind = createManualClock(CHANGE + HOUR - 60_000);
-  const other = await fixture({ signer: createServiceSigner(createLocalSigningService(held), { clock: behind }), storage: f.storage, clock: behind, checkpointEvery: 0 });
-  await other.ledger.append(other.shop, entry(2));
-  await other.ledger.checkpoint(other.shop);
-  assert.deepEqual((await f.ledger.verify(f.shop)).findings, []);
+test('of several keys that are valid the one whose time began last signs, wherever it stands in the list', async () => {
+  const clock = createManualClock(CHANGE + 1);
+  const [first, second] = [signingKeys('ledger-a'), signingKeys('ledger-b')];
+  // Oldest first, as a service outside may list them: both are valid in the hour after the change.
+  const held: HeldSigningKey[] = [...first.map((key) => ({ key, notAfter: iso(CHANGE + HOUR) })), ...second.map((key) => ({ key, notBefore: iso(CHANGE) }))];
+  const signature = await createServiceSigner(createLocalSigningService(held), { clock }).sign('a statement');
+  assert.match(JSON.stringify(signature), /"kid":"ledger-b"/);
+  assert.doesNotMatch(JSON.stringify(signature), /ledger-a/);
+  // Before the second began, the first signs, and one that has no beginning is older than any that has one.
+  clock.set(CHANGE - 1);
+  assert.match(JSON.stringify(await createServiceSigner(createLocalSigningService(held), { clock }).sign('a statement')), /"kid":"ledger-a"/);
 });
 
 test('when no signing key is valid, nothing is signed: the refusal names the time, a due checkpoint is reported, and the ledger stops at its limit', async () => {
@@ -147,12 +145,12 @@ test('a key that is not valid yet signs nothing, and a signature under it with a
   const { second, signer, clock } = rotation();
   const f = await fixture({ signer, clock, checkpointEvery: 2 });
   await appendEntries(f, f.shop, 2);
-  const early = await fixture({ signer: createLocalSigner(second), storage: f.storage, clock, checkpointEvery: 2 });
+  const early = await fixture({ signer: createLocalSigner(second, { clock }), storage: f.storage, clock, checkpointEvery: 2 });
   await appendEntries(early, early.shop, 2, 3);
   assert.match(messages((await f.ledger.verify(f.shop)).findings), /the ed25519 key ledger-b was not yet valid at 2026-12-24T08:00:00.000Z/);
 });
 
-test('what is signed for somebody outside is held against the same times: a parcel made under a retired key with a later time is refused, one of its own time verifies', async () => {
+test('what is signed for somebody outside is held against the same times: a parcel signed under a retired key after its end is refused, one signed in its time verifies', async () => {
   const { first, signer, clock } = rotation();
   const trusted = await signer.publicKeys();
   const parcel = async (by: LedgerSigner, madeAt: string): Promise<Uint8Array[]> => {
@@ -164,11 +162,20 @@ test('what is signed for somebody outside is held against the same times: a parc
     return parts;
   };
   const check = async (parts: Uint8Array[]) => verifyParcel((async function* () { yield* parts; })(), { trustedKeys: trusted });
-  const inTime = await check(await parcel(signer, iso(clock.now())));
+  const [inside, outside] = [iso(clock.now()), iso(CHANGE + 2 * HOUR)];
+  const inTime = await check(await parcel(signer, inside));
   assert.deepEqual([inTime.ok, inTime.findings], [true, []]);
-  const late = await check(await parcel(createLocalSigner(first), iso(CHANGE + 2 * HOUR)));
+  // Whoever holds the first key signs later than its end; what the parcel says of its own time does not help them.
+  const late = await check(await parcel(createLocalSigner(first, { clock: createManualClock(CHANGE + 2 * HOUR) }), inside));
   assert.equal(late.ok, false);
-  assert.match(late.findings.map(({ detail }) => detail).join(), /was no longer valid at/);
+  assert.match(late.findings.map(({ detail }) => detail).join(), /was no longer valid at 2026-12-25T10:00:00.000Z/);
+  // A parcel from before signatures named their time is held against the time it says it was made at.
+  const before: LedgerSigner = { sign: (message) => createLocalSigningService(first.map((key) => ({ key }))).sign(first.map(({ alg, kid }) => ({ alg, kid })), message), publicKeys: async () => trusted };
+  const old = await check(await parcel(before, inside));
+  assert.deepEqual([old.ok, old.findings], [true, []]);
+  const oldLate = await check(await parcel(before, outside));
+  assert.equal(oldLate.ok, false);
+  assert.match(oldLate.findings.map(({ detail }) => detail).join(), /was no longer valid at 2026-12-25T10:00:00.000Z/);
 });
 
 test('a time of validity that cannot be read is refused, and never counts as no bound', async () => {

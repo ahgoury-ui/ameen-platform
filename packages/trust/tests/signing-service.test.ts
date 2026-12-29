@@ -6,49 +6,21 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   ErrorCodes,
+  PlatformError,
   createCryptoRegistry,
   createLocalSigningService,
   createManualClock,
   cryptoRegistry,
   isPlatformError,
   type CompositeSignature,
+  type ErrorCode,
   type Signature,
+  type SigningKeyRecord,
   type SigningServicePort,
 } from '@ameen/kernel';
 import { checkSignature, checkpointMessage, createServiceSigner, importVerifyKeys, recordDigest, verifyLedgerExport, type CheckpointStatement, type LedgerRecord, type SignerNotice } from '../src/index.js';
+import { standIn } from './signing-stand-in.js';
 import { START, appendEntries, entry, executedReceipt, exportText, fixture, recordsOf, rejectsWith, signingKeys } from './helpers.js';
-
-type Fault = 'none' | 'slow' | 'away' | 'refuses' | 'other_message' | 'other_key' | 'part_dropped' | 'not_a_signature' | 'no_keys' | 'bad_keys';
-
-/** What stands in for a signing service outside the platform: it holds the keys, counts what it is asked, and fails as it is told to. */
-function standIn(kid = 'svc-1') {
-  const inner = createLocalSigningService(signingKeys(kid).map((key) => ({ key })));
-  const stranger = createLocalSigningService(signingKeys(kid).map((key) => ({ key })));
-  const state: { fault: Fault; signed: number; asked: number } = { fault: 'none', signed: 0, asked: 0 };
-  const never = new Promise<never>(() => undefined);
-  const service: SigningServicePort = {
-    async keys() {
-      state.asked += 1;
-      if (state.fault === 'slow') return never;
-      if (state.fault === 'away' || state.fault === 'no_keys') throw new Error('connect ECONNREFUSED');
-      if (state.fault === 'bad_keys') return { signing: [{ alg: 'ed25519', kid, spki: 'AAAA' }], earlier: [] };
-      return inner.keys();
-    },
-    async sign(keys, message) {
-      state.signed += 1;
-      const { fault } = state;
-      if (fault === 'slow') return never;
-      if (fault === 'away') throw new Error('connect ECONNREFUSED');
-      if (fault === 'refuses') throw new TypeError('500 from the service');
-      if (fault === 'other_message') return inner.sign(keys, `${message} `);
-      if (fault === 'other_key') return stranger.sign(keys, message);
-      if (fault === 'part_dropped') return inner.sign(keys.slice(0, 1), message);
-      if (fault === 'not_a_signature') return { alg: 'ed25519', kid, value: 'AAAA' } as Signature;
-      return inner.sign(keys, message);
-    },
-  };
-  return { service, state };
-}
 
 const signatureOf = (record: LedgerRecord): Signature | CompositeSignature => record.body['signature'] as unknown as Signature | CompositeSignature;
 const kidsOf = (record: LedgerRecord): string[] => {
@@ -74,12 +46,13 @@ test('checkpoints, receipts and the export of a ledger are signed by a signing s
   assert.equal(state.asked, 1);
 });
 
-for (const fault of ['slow', 'away', 'refuses', 'other_message', 'other_key', 'part_dropped', 'not_a_signature'] as const) {
+for (const fault of ['slow', 'away', 'refuses', 'forbids', 'other_message', 'other_key', 'listed_other_key', 'part_dropped', 'not_a_signature'] as const) {
   test(`a signing service that is ${fault.replace('_', ' ')}: no checkpoint is stored, the ledger of that tenant stops at its limit and says so, and goes on when the service is back`, async (t) => {
     if (fault === 'part_dropped' && signingKeys().length < 2) return t.skip('this runtime signs with one key, so no part can be dropped');
     const { service, state } = standIn();
     const failures: [string, unknown][] = [];
-    const f = await fixture({ signer: createServiceSigner(service, { timeoutMs: 40 }), checkpointEvery: 2, maxUnsigned: 4, onCheckpointFailure: (ledger, error) => void failures.push([ledger, error]) });
+    const clock = createManualClock(START);
+    const f = await fixture({ signer: createServiceSigner(service, { timeoutMs: 40, clock }), clock, checkpointEvery: 2, maxUnsigned: 4, onCheckpointFailure: (ledger, error) => void failures.push([ledger, error]) });
     await appendEntries(f, f.shop, 2);
     const before = (await f.ledger.verify(f.shop)).checkpoints;
     assert.equal(before, 1);
@@ -87,7 +60,7 @@ for (const fault of ['slow', 'away', 'refuses', 'other_message', 'other_key', 'p
     // Up to the limit the records are taken and each missed checkpoint is told, with the ledger it is of.
     await appendEntries(f, f.shop, 4, 3);
     assert.ok(failures.length >= 1 && failures.every(([ledger]) => ledger === 'tenant/demo-shop'));
-    const expected = fault === 'slow' || fault === 'away' || fault === 'refuses' ? ErrorCodes.UNAVAILABLE : ErrorCodes.SIGNATURE_INVALID;
+    const expected = fault === 'slow' || fault === 'away' || fault === 'refuses' || fault === 'forbids' ? ErrorCodes.UNAVAILABLE : ErrorCodes.SIGNATURE_INVALID;
     assert.ok(failures.every(([, error]) => isPlatformError(error) && error.code === expected), `each failure is ${expected}: ${failures.map(([, error]) => String(error)).join('; ')}`);
     // Past it nothing is recorded: the append is refused, and so is a receipt, which is never stored unsigned.
     const refused = await rejectsWith(f.ledger.append(f.shop, entry(7)), ErrorCodes.UNAVAILABLE);
@@ -100,6 +73,8 @@ for (const fault of ['slow', 'away', 'refuses', 'other_message', 'other_key', 'p
     await rejectsWith(f.ledger.append(f.hotel, entry(5)), ErrorCodes.UNAVAILABLE);
 
     state.fault = 'none';
+    // A service that did not answer is left alone for a while: the time for that has passed.
+    clock.advance(61_000);
     await f.ledger.append(f.shop, entry(7));
     await f.ledger.writeReceipt(f.shop, executedReceipt('r-1'));
     const after = await f.ledger.verify(f.shop);
@@ -110,15 +85,17 @@ for (const fault of ['slow', 'away', 'refuses', 'other_message', 'other_key', 'p
 }
 
 test('a signing service whose list of keys is away or cannot be used: nothing is signed and nothing is checked, everybody who waited is told, and the next call asks again', async () => {
-  for (const fault of ['no_keys', 'bad_keys', 'slow'] as const) {
+  for (const fault of ['no_keys', 'bad_keys', 'same_id_twice', 'forbids', 'slow'] as const) {
     const { service, state } = standIn();
     state.fault = fault;
-    const signer = createServiceSigner(service, { timeoutMs: 40 });
+    const clock = createManualClock(START);
+    const signer = createServiceSigner(service, { timeoutMs: 40, clock });
     const waited = await Promise.allSettled([signer.sign('a'), signer.publicKeys(), signer.sign('b')]);
     assert.ok(waited.every((one) => one.status === 'rejected' && isPlatformError(one.reason) && one.reason.code === ErrorCodes.UNAVAILABLE), fault);
     assert.equal(state.asked, 1, 'one question for all who waited');
     assert.equal(state.signed, 0);
     state.fault = 'none';
+    clock.advance(61_000);
     assert.ok(await signer.sign('a'));
     assert.equal(state.asked, 2);
   }

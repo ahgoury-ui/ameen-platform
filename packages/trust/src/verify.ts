@@ -33,7 +33,8 @@ import {
 } from './format.js';
 import { foundDigest, isAcceptable, statementOf } from './recovery-record.js';
 import { momentOf } from './key-validity.js';
-import { checkSignature, importVerifyKeys, signedUntil } from './signer.js';
+import { checkSignature, importVerifyKeys, namedIn, signedUntil } from './signer.js';
+import type { KeyName } from './signing-keys.js';
 import type { ChainExpectation, Finding, FindingCode, LedgerVerification, SeenRecovery, VerifierOptions } from './verify-types.js';
 
 export type { ChainExpectation, Finding, FindingCode, LedgerVerification, SeenRecovery, VerifierOptions } from './verify-types.js';
@@ -41,7 +42,7 @@ export type { ChainExpectation, Finding, FindingCode, LedgerVerification, SeenRe
 const MAX_FINDINGS = 200;
 /** The most records after the last checkpoint that any limit of a writer allows. */
 export const MAX_UNSIGNED = 1000;
-/** How far the clocks of two nodes may differ before a key that signs behind its own end is a finding. */
+/** How far the clocks of two nodes may differ before a key that signs behind a record written after its end is a finding. */
 export const CLOCK_TOLERANCE_MS = 5 * 60_000;
 
 const keyOf = (code: string, sequence: number): string => `${code}@${sequence}`;
@@ -64,12 +65,16 @@ export class ChainVerifier {
   readonly #hashes: readonly string[];
   readonly #signedHead: boolean;
   readonly #maxTail: number;
+  /** The trusted keys by name, also those of an algorithm this runtime lacks. */
+  readonly #trusted: readonly string[];
   /** Algorithms of the trusted keys: a signature without one of them is pointed out. */
   readonly #trustedAlgorithms: readonly string[];
   /** The sequence of the last valid checkpoint record. */
   #signedAt = 0;
-  /** The latest time a validly signed statement of this ledger names, and the record it stands in. */
+  /** The latest time at which a record before the present one says it was written, and that record. */
   #latest: { readonly moment: number; readonly sequence: number } | undefined;
+  /** Keys that signatures name and that are not among the trusted ones: a few, for whoever can ask for a newer list. */
+  readonly #unknown = new Map<string, KeyName>();
   #witnessSeen = false;
   readonly #findings: Finding[] = [];
   readonly #notices = new Set<string>();
@@ -97,6 +102,7 @@ export class ChainVerifier {
     this.#signedHead = options.requireSignedHead ?? false;
     this.#maxTail = options.maxUnsignedTail ?? 0;
     this.#trustedAlgorithms = [...new Set(options.trustedKeys.map((key) => key.alg as string))];
+    this.#trusted = options.trustedKeys.map((key) => `${key.alg} ${key.kid}`);
     this.#nextSequence = expect.firstSequence;
     if (this.#keys.length === 0) this.#find('checkpoint_invalid', undefined, 'no trusted key was given, so no signature can be checked');
   }
@@ -110,7 +116,7 @@ export class ChainVerifier {
   #signed(code: FindingCode, sequence: number, what: string, signature: unknown, at: unknown, message: () => string): boolean {
     try {
       const unverified = checkSignature(signature as LedgerSignature, message(), this.#keys, { require: this.#require, crypto: this.#crypto, at });
-      this.#inOrder(sequence, signature as LedgerSignature, at);
+      this.#inOrder(signature as LedgerSignature);
       for (const alg of unverified) this.#notices.add(`${alg} signatures are present but cannot be checked by this runtime`);
       // A signature that lacks an algorithm the verifier holds a key for is valid, and weaker than the keys promise.
       const carried = signatureAlgorithms(signature);
@@ -121,23 +127,30 @@ export class ChainVerifier {
       }
       return true;
     } catch (error) {
+      for (const name of namedIn(signature)) {
+        if (this.#unknown.size < 8 && !this.#trusted.includes(`${name.alg} ${name.kid}`)) this.#unknown.set(`${name.alg} ${name.kid}`, name);
+      }
       this.#find(code, sequence, `${what}: ${isPlatformError(error) ? `${error.code}: ${error.message}` : 'the signature could not be read'}`);
       return false;
     }
   }
 
   /**
-   * A key signs nothing behind a statement that was signed after its validity ended: whoever holds a
-   * key that was retired, and gives what they sign an earlier time, is found by the order of the chain.
+   * A key signs nothing behind a record that was written after its validity ended: whoever holds a
+   * key that was retired, and gives what they sign an earlier time, is found by the order of the
+   * chain. The time of a record is the one its writer gave it when it was added, signed for or not.
    */
-  #inOrder(sequence: number, signature: LedgerSignature, at: unknown): void {
+  #inOrder(signature: LedgerSignature): void {
     const until = signedUntil(signature, this.#keys);
     const latest = this.#latest;
     if (latest && latest.moment - CLOCK_TOLERANCE_MS >= until) {
-      throw new PlatformError(ErrorCodes.SIGNATURE_INVALID, `it is signed with a key whose validity ended at ${new Date(until).toISOString()}, and stands behind record ${latest.sequence}, which was signed at ${new Date(latest.moment).toISOString()}: a key signs nothing after its time`);
+      throw new PlatformError(ErrorCodes.SIGNATURE_INVALID, `it is signed with a key whose validity ended at ${new Date(until).toISOString()}, and stands behind record ${latest.sequence}, which was written at ${new Date(latest.moment).toISOString()}: a key signs nothing after its time`);
     }
-    const moment = momentOf(at);
-    if (moment !== undefined && (!latest || moment > latest.moment)) this.#latest = { moment, sequence };
+  }
+
+  /** The keys that signatures named and that were not among the trusted ones. */
+  get unknownKeys(): readonly KeyName[] {
+    return [...this.#unknown.values()];
   }
 
   /** For input that is not a record at all: a line that is not the JSON of one. */
@@ -163,6 +176,8 @@ export class ChainVerifier {
     this.#checkLink(record);
     if (hashed) this.#checkBody(record);
     this.#keepFound(record, this.#findings.slice(before));
+    const written = momentOf(record.recordedAt);
+    if (written !== undefined && (!this.#latest || written > this.#latest.moment)) this.#latest = { moment: written, sequence };
     this.#nextSequence = sequence + 1;
     this.#previous = record.hash;
     this.#last = record;

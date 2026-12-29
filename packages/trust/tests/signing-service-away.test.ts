@@ -1,0 +1,174 @@
+/**
+ * A signing service that refuses, hangs, or begins to use a key this node has not heard of: none of
+ * it reads as damage of a ledger, a service that hangs is not waited for by every caller, and a
+ * key id that somebody made up costs one question and not one each time it is read.
+ */
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { ErrorCodes, createManualClock, cryptoRegistry, type JsonObject } from '@ameen/kernel';
+import { createServiceSigner, recordDigest, verifyLedgerExport, type LedgerRecord } from '../src/index.js';
+import { START, appendEntries, entry, executedReceipt, exportText, fixture, rejectsWith } from './helpers.js';
+import { standIn } from './signing-stand-in.js';
+
+const iso = (ms: number): string => new Date(ms).toISOString();
+
+test('whatever a signing service refuses its keys with, it is away and no ledger is damaged: a receipt and a whole ledger that are read then are not reported', async () => {
+  for (const refusal of [ErrorCodes.CREDENTIAL_MISSING, ErrorCodes.FORBIDDEN, ErrorCodes.CONFLICT, ErrorCodes.INTEGRITY_FAILED, ErrorCodes.SIGNATURE_INVALID] as const) {
+    const { service, state } = standIn();
+    const clock = createManualClock(START);
+    const reported: string[] = [];
+    const signer = createServiceSigner(service, { timeoutMs: 40, clock });
+    const f = await fixture({ signer, clock, checkpointEvery: 2, onIntegrityFailure: (ledger) => void reported.push(ledger) });
+    await appendEntries(f, f.shop, 2);
+    await f.ledger.writeReceipt(f.shop, executedReceipt('r-1'));
+    Object.assign(state, { fault: 'forbids', refusal });
+    clock.advance(31_000);
+    const read = await rejectsWith(f.ledger.getReceipt(f.shop, 'r-1'), ErrorCodes.UNAVAILABLE, refusal);
+    assert.match(read.message, /the signing service failed when asked for its keys/);
+    await rejectsWith(f.ledger.verify(f.shop), ErrorCodes.UNAVAILABLE, refusal);
+    await rejectsWith(signer.sign('a statement'), ErrorCodes.UNAVAILABLE, refusal);
+    await rejectsWith(f.ledger.writeReceipt(f.shop, executedReceipt('r-2')), ErrorCodes.UNAVAILABLE, refusal);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(reported, [], refusal);
+    state.fault = 'none';
+    assert.ok(await f.ledger.getReceipt(f.shop, 'r-1'), refusal);
+    assert.deepEqual((await f.ledger.verify(f.shop)).findings, [], refusal);
+  }
+});
+
+test('a signing service that hangs is waited for once and then left alone for a while, twice as long each time: the callers in between are told at once, and no ledger waits for it at every record', async () => {
+  const { service, state } = standIn();
+  const clock = createManualClock(START);
+  const failures: unknown[] = [];
+  const signer = createServiceSigner(service, { timeoutMs: 50, clock });
+  const f = await fixture({ signer, clock, checkpointEvery: 2, maxUnsigned: 24, onCheckpointFailure: (_ledger, error) => void failures.push(error) });
+  await appendEntries(f, f.shop, 2);
+  const before = state.signed;
+  state.fault = 'slow';
+  const began = performance.now();
+  // Twenty records, each with a checkpoint that is due: one of them waits for the service, the others do not.
+  await appendEntries(f, f.shop, 20, 3);
+  assert.equal(state.signed - before, 1, 'the service was asked once');
+  assert.ok(performance.now() - began < 20 * 50 * 0.5, `twenty records took ${Math.round(performance.now() - began)} ms`);
+  assert.equal(failures.length, 19, 'and every missed checkpoint is told: one is due with each record but the first');
+  const told = await rejectsWith(signer.sign('a statement'), ErrorCodes.UNAVAILABLE);
+  assert.equal(told.message, `signer: the signing service did not answer at ${iso(START)} and is not asked again before ${iso(START + 50)}; nothing is signed and nothing is checked until it does`);
+  // After that time it is asked again, by one caller, and left alone for twice as long when it still hangs.
+  clock.advance(50);
+  await rejectsWith(signer.sign('a statement'), ErrorCodes.UNAVAILABLE);
+  assert.equal(state.signed - before, 2);
+  clock.advance(99);
+  await rejectsWith(signer.sign('a statement'), ErrorCodes.UNAVAILABLE);
+  assert.equal(state.signed - before, 2, 'not asked within twice the time');
+  clock.advance(1);
+  await rejectsWith(signer.sign('a statement'), ErrorCodes.UNAVAILABLE);
+  assert.equal(state.signed - before, 3);
+  // The limit of records without a checkpoint is what it was: the ledger stops there, without waiting.
+  clock.advance(1);
+  await appendEntries(f, f.shop, 4, 23);
+  const refused = await rejectsWith(f.ledger.append(f.shop, entry(27)), ErrorCodes.UNAVAILABLE);
+  assert.match(refused.message, /the ledger holds 24 records that no checkpoint signs for, the limit is 24, and a checkpoint cannot be written/);
+  assert.equal(state.signed - before, 3);
+  // When it answers again, the next question after the pause is answered and nothing is held back any longer.
+  state.fault = 'none';
+  clock.advance(60_000);
+  await f.ledger.append(f.shop, entry(27));
+  await f.ledger.append(f.shop, entry(28));
+  assert.ok(state.signed - before >= 4);
+  const stored = await f.ledger.verify(f.shop);
+  assert.deepEqual([stored.findings, stored.lastSequence > stored.checkpointedThrough], [[], true]);
+  assert.equal(verifyLedgerExport(await exportText(f, f.shop), { trustedKeys: await signer.publicKeys() }).ok, true);
+});
+
+test('a pause is never longer than a minute, and a service that answers ends it', async () => {
+  const { service, state } = standIn();
+  const clock = createManualClock(START);
+  const signer = createServiceSigner(service, { timeoutMs: 20_000, clock });
+  await signer.sign('a statement');
+  // A wait of its own, so that the test does not take the twenty seconds: the stand-in for a timer is the option itself.
+  const quick = createServiceSigner(service, { timeoutMs: 30, clock });
+  state.fault = 'slow';
+  let pause = 30;
+  for (let round = 0; round < 14; round += 1) {
+    const asked = state.asked + state.signed;
+    await rejectsWith(quick.sign('a statement'), ErrorCodes.UNAVAILABLE);
+    assert.equal(state.asked + state.signed, asked + 1, `round ${round}: asked once`);
+    clock.advance(pause - 1);
+    await rejectsWith(quick.sign('a statement'), ErrorCodes.UNAVAILABLE);
+    assert.equal(state.asked + state.signed, asked + 1, `round ${round}: left alone for ${pause} ms`);
+    clock.advance(1);
+    pause = Math.min(60_000, pause * 2);
+  }
+  assert.equal(pause, 60_000);
+  state.fault = 'none';
+  assert.ok(await quick.sign('a statement'));
+  state.fault = 'slow';
+  clock.advance(31_000);
+  await rejectsWith(quick.sign('a statement'), ErrorCodes.UNAVAILABLE);
+  clock.advance(30);
+  const asked = state.asked + state.signed;
+  await rejectsWith(quick.sign('a statement'), ErrorCodes.UNAVAILABLE);
+  assert.equal(state.asked + state.signed, asked + 1, 'after an answer the pause begins short again');
+});
+
+test('a key the service begins to use at once is no damage on a node that has the list of before: it asks for the list again, for a receipt and for a whole ledger', async () => {
+  const { service, state, renew } = standIn();
+  const clock = createManualClock(START);
+  const reported: string[] = [];
+  const old = await fixture({ signer: createServiceSigner(service, { clock }), clock, checkpointEvery: 2, onIntegrityFailure: (ledger) => void reported.push(ledger) });
+  await appendEntries(old, old.shop, 2);
+  assert.equal(state.asked, 1);
+  // The service changes its key now. Another node asks it for the first time and signs with the new one.
+  await renew('svc-2');
+  clock.advance(1_000);
+  const fresh = await fixture({ signer: createServiceSigner(service, { clock }), storage: old.storage, clock, checkpointEvery: 2 });
+  const receipt = await fresh.ledger.writeReceipt(fresh.shop, executedReceipt('r-new'));
+  assert.match(JSON.stringify(receipt.signature), /svc-2/);
+  await fresh.ledger.append(fresh.shop, entry(3));
+  assert.equal(state.asked, 2);
+  // The first node has the list of a second ago, which does not name the key.
+  assert.deepEqual(await old.ledger.getReceipt(old.shop, 'r-new'), receipt);
+  assert.equal(state.asked, 3, 'one more question');
+  // A third node with the list of before reads the whole ledger: the same.
+  const third = await fixture({ signer: createServiceSigner(service, { clock }), storage: old.storage, clock, checkpointEvery: 2 });
+  assert.deepEqual((await third.ledger.verify(third.shop)).findings, []);
+  await renew('svc-3');
+  clock.advance(1_000);
+  const newest = await fixture({ signer: createServiceSigner(service, { clock }), storage: old.storage, clock, checkpointEvery: 2 });
+  await appendEntries(newest, newest.shop, 2, 4);
+  const asked = state.asked;
+  const whole = await third.ledger.verify(third.shop);
+  assert.deepEqual([whole.ok, whole.findings], [true, []]);
+  assert.equal(state.asked, asked + 1, 'the list was asked for once more, and the ledger read again with it');
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(reported, []);
+});
+
+test('a key id that nobody has costs one question, not one each time it is read, and a handful of them cost a handful', async () => {
+  const { service, state } = standIn();
+  const clock = createManualClock(START);
+  const signer = createServiceSigner(service, { clock });
+  const f = await fixture({ signer, clock, checkpointEvery: 2 });
+  await appendEntries(f, f.shop, 2);
+  // Somebody who can write to the database gives a checkpoint a key id of their own.
+  const stream = f.stream();
+  const forged = stream.events.find((event) => (event.data as { kind?: string }).kind === 'checkpoint');
+  assert.ok(forged);
+  const record = forged.data as unknown as LedgerRecord;
+  const renamed = JSON.parse(JSON.stringify(record.body['signature']).replaceAll('svc-1', 'made-up')) as JsonObject;
+  const changed = { ...record, body: { ...record.body, signature: renamed } };
+  (forged as { data: unknown }).data = { ...changed, hash: recordDigest(cryptoRegistry, 'sha-256', changed) };
+  const asked = state.asked;
+  for (let n = 0; n < 5; n += 1) assert.equal((await f.ledger.verify(f.shop)).ok, false);
+  assert.equal(state.asked, asked + 1);
+  // Many ids of that kind, each new: the service is asked for a few of them, and then no more until the list is old.
+  for (let n = 0; n < 40; n += 1) await signer.publicKeys([{ alg: 'ed25519', kid: `made-up-${n}` }]);
+  assert.ok(state.asked - asked <= 8, `${state.asked - asked} questions`);
+  const bounded = state.asked;
+  for (let n = 0; n < 40; n += 1) await signer.publicKeys([{ alg: 'ed25519', kid: `made-up-${n}` }]);
+  assert.equal(state.asked, bounded);
+  // A key that is on the list is never a reason to ask.
+  await signer.publicKeys([{ alg: 'ed25519', kid: 'svc-1' }]);
+  assert.equal(state.asked, bounded);
+  assert.ok(await signer.sign('a statement'));
+});

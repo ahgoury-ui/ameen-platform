@@ -106,7 +106,7 @@ function recoveryStep({ signer, now }: RecoveryDeps, target: Target, { damage, a
       approvedBy: [...recovery.approvedBy],
       recoveredAt: now(),
     };
-    return { kind: 'recovery', body: { statement, signature: await signer.sign(recoveryMessage(statement), statement.recoveredAt) } as unknown as JsonObject };
+    return { kind: 'recovery', body: { statement, signature: await signer.sign(recoveryMessage(statement)) } as unknown as JsonObject };
   };
 }
 
@@ -166,7 +166,7 @@ export function beginLedger({ writer, signer, crypto, hashAlgorithm, now }: Reco
     const hash = genesisDigest(crypto, hashAlgorithm, target.ledger);
     await writer.continueFrom(target, { sequence: 0, hash }, async () => {
       const statement: RecoveryStatement = { ledger: target.ledger, sequence: 0, hash, accepted: [], noted: [], beganAgain: true, state, reason, approvedBy: [...approvedBy], recoveredAt };
-      return { kind: 'recovery', body: { statement, signature: await signer.sign(recoveryMessage(statement), statement.recoveredAt) } as unknown as JsonObject };
+      return { kind: 'recovery', body: { statement, signature: await signer.sign(recoveryMessage(statement)) } as unknown as JsonObject };
     });
   });
 }

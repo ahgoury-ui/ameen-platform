@@ -5,7 +5,7 @@
  */
 import { ErrorCodes, PlatformError, canonicalJson, type CryptoRegistry, type JsonObject, type JsonValue, type StoragePort, type TenantScope } from '@ameen/kernel';
 import type { RolloutSettings } from '@ameen/model-gateway';
-import { checkOwnSignature, importVerifyKeys, type LedgerSignature, type LedgerSigner } from '@ameen/trust';
+import { checkOwnSignature, keysToCheck, type LedgerSignature, type LedgerSigner } from '@ameen/trust';
 import type { PackOutcome } from '../gate.js';
 import type { ModelIdentity, ReportRef, Tallies } from './types.js';
 
@@ -60,7 +60,7 @@ const plain = (value: unknown): JsonValue => JSON.parse(JSON.stringify(value)) a
 export function createReportShelf({ documents, scope, signer, crypto }: { readonly documents: StoragePort['documents']; readonly scope: TenantScope; readonly signer: LedgerSigner; readonly crypto: CryptoRegistry }): ReportShelf {
   async function valid({ report, signature }: SignedReport, id: string): Promise<boolean> {
     try {
-      checkOwnSignature(signature, canonicalJson(plain(report)), importVerifyKeys(crypto, await signer.publicKeys()), crypto, report.madeAt);
+      checkOwnSignature(signature, canonicalJson(plain(report)), await keysToCheck(signer, signature, crypto), crypto, report.madeAt);
       return report.format === REPORT_FORMAT && report.id === id;
     } catch (error) {
       if (error instanceof PlatformError && error.code === ErrorCodes.UNAVAILABLE) throw error;
@@ -82,7 +82,7 @@ export function createReportShelf({ documents, scope, signer, crypto }: { readon
       return { report: found.report, signature: found.signature, valid: signed === 'valid', signed };
     },
     async put(report) {
-      const signature = await signer.sign(canonicalJson(plain(report)), report.madeAt);
+      const signature = await signer.sign(canonicalJson(plain(report)));
       await documents.put(scope, REPORTS, report.id, plain({ report, signature }) as JsonObject, { ifVersion: 0 });
       return { kind: report.kind, id: report.id, passed: report.passed };
     },

@@ -10,6 +10,7 @@ import {
   SIGNATURE_ALGORITHMS,
   createLocalSigningService,
   cryptoRegistry,
+  type Clock,
   type CompositeSignature,
   type CryptoRegistry,
   type PublicKeyRecord,
@@ -19,24 +20,32 @@ import {
   type VerifyKey,
 } from '@ameen/kernel';
 import type { LedgerSignature } from './format.js';
-import { assertValidAt, keepSpan, validUntil } from './key-validity.js';
+import { assertValidAt, keepSpan, momentOf, timedMessage, validUntil } from './key-validity.js';
+import type { KeyName } from './signing-keys.js';
 import { createServiceSigner } from './service-signer.js';
 
 export interface LedgerSigner {
   /**
-   * Signs with the key that is valid at `at`, or with every such key when there is one of each
-   * algorithm. `at` is the time the signed statement itself names, which is the time a verifier
-   * holds the key against; without it, now. Rejects when it cannot sign.
+   * Signs with the key that is valid now, or with every such key when there is one of each
+   * algorithm. The signature names the time it was made at, which is signed with the message and
+   * is the time a verifier holds the key against: never the time of the event the message is
+   * about, which may lie days back. Rejects when it cannot sign.
    */
-  sign(message: string, at?: string): Promise<LedgerSignature>;
-  /** The public keys of everything this signer signs with, and of earlier keys it still vouches for, each with its time of validity where it has one. */
-  publicKeys(): Promise<readonly PublicKeyRecord[]>;
+  sign(message: string): Promise<LedgerSignature>;
+  /**
+   * The public keys of everything this signer signs with, and of earlier keys it still vouches
+   * for, each with its time of validity where it has one. `named`: the keys a signature names that
+   * is about to be checked; a signer that keeps a list for a while asks for it again where one of them is not on it.
+   */
+  publicKeys(named?: readonly KeyName[]): Promise<readonly PublicKeyRecord[]>;
 }
 
 export interface LocalSignerOptions {
   /** Public keys of earlier signing keys, so that what they signed still verifies after a rotation. */
   readonly earlier?: readonly PublicKeyRecord[];
   readonly crypto?: CryptoRegistry;
+  /** The clock its signatures take their time from. Default: the system's. */
+  readonly clock?: Clock;
 }
 
 /**
@@ -53,7 +62,7 @@ export function createLocalSigner(keys: readonly SigningKey[], options: LocalSig
   }
   if (new Set(keys.map((key) => key.alg)).size !== keys.length) throw new PlatformError(ErrorCodes.VALIDATION_FAILED, 'a signer in this process takes one key per algorithm');
   const service = createLocalSigningService((keys as readonly SigningKey[]).map((key) => ({ key })), { earlier: (options.earlier ?? []) as readonly SigningKeyRecord[], crypto });
-  return createServiceSigner(service, { crypto });
+  return createServiceSigner(service, { crypto, ...(options.clock ? { clock: options.clock } : {}) });
 }
 
 /** The signing algorithms this runtime has, strongest set first: the classical one, and the post-quantum one where present. */
@@ -65,14 +74,30 @@ export interface SignatureCheck {
   /** Algorithms that are required and must each be present and valid. */
   readonly require: readonly SignatureAlgorithm[];
   readonly crypto: CryptoRegistry;
-  /** The time the signed statement names. A key that has a time of validity must have been valid then; without this, such a key verifies nothing. */
+  /**
+   * The time the signed statement names, for a signature that names none of its own: what was
+   * signed before signatures had one. A key that has a time of validity must have been valid then.
+   */
   readonly at?: unknown;
+}
+
+/** The keys a signature names, as far as it can be read. */
+export function namedIn(signature: unknown): KeyName[] {
+  const parts = (signature as { alg?: unknown } | null)?.alg === COMPOSITE_SIGNATURE ? (signature as CompositeSignature).signatures : [signature];
+  return (Array.isArray(parts) ? (parts as unknown[]) : []).flatMap((part) => {
+    const { alg, kid } = (part ?? {}) as { alg?: unknown; kid?: unknown };
+    return typeof alg === 'string' && typeof kid === 'string' ? [{ alg, kid }] : [];
+  });
 }
 
 /** The trusted keys a signature was made with: those of its parts that name one of them. */
 function keysUsed(signature: LedgerSignature, keys: readonly VerifyKey[]): VerifyKey[] {
-  const parts = (signature as { alg?: unknown } | null)?.alg === COMPOSITE_SIGNATURE ? (signature as CompositeSignature).signatures : [signature as { alg: string; kid: string }];
-  return parts.flatMap((part) => keys.filter((key) => key.alg === part.alg && key.kid === part.kid));
+  return namedIn(signature).flatMap((part) => keys.filter((key) => key.alg === part.alg && key.kid === part.kid));
+}
+
+/** The public keys of a signer for checking this signature: see `LedgerSigner.publicKeys`. */
+export async function keysToCheck(signer: LedgerSigner, signature: unknown, crypto: CryptoRegistry): Promise<VerifyKey[]> {
+  return importVerifyKeys(crypto, await signer.publicKeys(namedIn(signature)));
 }
 
 /** The moment from which nothing signed under the keys of this signature counts any more; infinite when they have no such time. */
@@ -82,11 +107,16 @@ export function signedUntil(signature: LedgerSignature, keys: readonly VerifyKey
 
 /**
  * Throws unless the signature is valid under the trusted keys, carries every required algorithm,
- * and each key was valid at the time the statement names (decision 0118).
+ * and each key was valid at the time the signature names for itself, which is signed with the
+ * message; a signature from before they named one is held against the time of its statement (decision 0118).
  * Returns the components that could not be checked here because the runtime lacks their algorithm.
  */
-export function checkSignature(signature: LedgerSignature, message: string, keys: readonly VerifyKey[], check: SignatureCheck): readonly string[] {
+export function checkSignature(signature: LedgerSignature, stated: string, keys: readonly VerifyKey[], check: SignatureCheck): readonly string[] {
   const allow = SIGNATURE_ALGORITHMS;
+  const signedAt = (signature as { signedAt?: unknown } | null)?.signedAt;
+  // A time that cannot be read is no time: it is not passed over in favour of the statement's.
+  if (signedAt !== undefined && momentOf(signedAt) === undefined) throw new PlatformError(ErrorCodes.SIGNATURE_INVALID, 'the signature names a time of signing that cannot be read');
+  const message = signedAt === undefined ? stated : timedMessage(signedAt as string, stated);
   let unverified: readonly string[] = [];
   if ((signature as { alg?: unknown } | null)?.alg === COMPOSITE_SIGNATURE) {
     unverified = check.crypto.verifyComposite(signature as CompositeSignature, message, keys, { require: check.require, allow }).unverified;
@@ -96,7 +126,7 @@ export function checkSignature(signature: LedgerSignature, message: string, keys
     const missing = check.require.filter((alg) => alg !== plain.alg);
     if (missing.length > 0) throw new PlatformError(ErrorCodes.SIGNATURE_INVALID, `a required ${missing.join(', ')} signature is missing`);
   }
-  assertValidAt(keysUsed(signature, keys).filter((key) => !unverified.includes(key.alg)), check.at);
+  assertValidAt(keysUsed(signature, keys).filter((key) => !unverified.includes(key.alg)), signedAt === undefined ? check.at : signedAt);
   return unverified;
 }
 

@@ -22,7 +22,7 @@ import {
 import { readRecords, type ChainLog, type ChainWriter, type Step, type Target } from './chain.js';
 import { isHashAlgorithm, isPlainRecord, receiptMessage, recordDigest, sameDigest, type LedgerRecord, type LedgerSignature } from './format.js';
 import { boundTexts, checkReceiptBody } from './receipt-shape.js';
-import { checkOwnSignature, importVerifyKeys, type LedgerSigner } from './signer.js';
+import { checkOwnSignature, keysToCheck, type LedgerSigner } from './signer.js';
 import { tenantTarget } from './targets.js';
 
 /** Key-value namespace: receipt id to where its record is. */
@@ -58,6 +58,8 @@ const ATTEMPTS = 4;
  * the claim is half this old.
  */
 const ABANDONED_MS = 15 * 60_000;
+/** How long a signature may wait for its record to be written before it is made again. */
+const SIGNATURE_WAITS_MS = 60_000;
 
 /** Thrown by the step that writes a receipt when it finds the id already on the chain. */
 class AlreadyWritten {
@@ -107,7 +109,7 @@ async function find(log: ChainLog, id: string, entry: IndexEntry): Promise<Ledge
   throw damaged('the record a receipt was written to holds something else');
 }
 
-/** The time a receipt states for itself, which is signed with it: what its signing key is held against. */
+/** The time a receipt states for itself: what the key of a receipt from before signatures named their own time is held against. */
 const receiptTime = (body: JsonObject): string | undefined => {
   const at = (body['timings'] as { readonly recordedAt?: unknown } | undefined)?.recordedAt;
   return typeof at === 'string' ? at : undefined;
@@ -119,7 +121,7 @@ async function receiptOf({ signer, crypto, writer }: ReceiptDeps, target: Target
     const { body, hash } = record;
     if (record.ledger !== target.ledger || !isHashAlgorithm(hash.alg) || !sameDigest(recordDigest(crypto, hash.alg, record), hash)) throw damaged('the stored receipt does not match its hash');
     if (!sameDigest(crypto.hash('sha-256', receiptMessage(body)), entry.body)) throw damaged('the stored receipt is not the one that was written under its id');
-    checkOwnSignature(body['signature'] as unknown as LedgerSignature, receiptMessage(body), importVerifyKeys(crypto, await signer.publicKeys()), crypto, receiptTime(body));
+    checkOwnSignature(body['signature'] as unknown as LedgerSignature, receiptMessage(body), await keysToCheck(signer, body['signature'], crypto), crypto, receiptTime(body));
     return body as unknown as Receipt;
   } catch (error) {
     // A signer whose keys cannot be had now says nothing about the receipt: that is no damage, and is not reported as such.
@@ -174,8 +176,10 @@ export async function writeReceipt(deps: ReceiptDeps, scope: TenantScope, tenant
   const entry = await reserve(deps, scope, target.log, id, crypto.hash('sha-256', canonicalJson(plain)));
   const stored = await find(target.log, id, entry);
   if (stored) return receiptOf(deps, target, stored, entry);
-  const signature = await signer.sign(canonicalJson(plain), receiptTime(plain));
-  const receipt = { ...plain, signature } as unknown as Receipt;
+  // A receipt may be completed days after what it records: it is signed with the key of now, and the signature says when.
+  const sign = async (at = deps.now()): Promise<{ signature: LedgerSignature; at: number }> => ({ at, signature: await signer.sign(canonicalJson(plain)) });
+  let signed = await sign();
+  const receiptNow = (): Receipt => ({ ...plain, signature: signed.signature }) as unknown as Receipt;
   let looked = entry.after;
   const step: Step = async (after) => {
     const earlier = await scan(target.log, id, looked, after.sequence);
@@ -183,7 +187,9 @@ export async function writeReceipt(deps: ReceiptDeps, scope: TenantScope, tenant
     if (earlier) throw await stillClaimed(deps, scope, id, entry).then(() => new AlreadyWritten(earlier));
     looked = Math.max(looked, after.sequence);
     if (deps.now() - (entry.at ?? 0) >= ABANDONED_MS / 2) await stillClaimed(deps, scope, id, entry);
-    return { kind: 'receipt', body: receipt as unknown as JsonObject };
+    // A signature that waited for its turn at the ledger is made again: its key may have ended meanwhile, and it would stand behind later records.
+    if (deps.now() - signed.at >= SIGNATURE_WAITS_MS || deps.now() < signed.at) signed = await sign();
+    return { kind: 'receipt', body: receiptNow() as unknown as JsonObject };
   };
   let record: LedgerRecord | undefined;
   try {
@@ -195,7 +201,7 @@ export async function writeReceipt(deps: ReceiptDeps, scope: TenantScope, tenant
   if (!record) throw new PlatformError(ErrorCodes.INTERNAL, 'no record was written');
   // The receipt is stored. Without this the next lookup finds it by looking through the records after `after`.
   await storage.kv.set(scope, RECEIPT_INDEX, id, { ...entry, sequence: record.sequence } as unknown as JsonObject).catch(() => undefined);
-  return receipt;
+  return receiptNow();
 }
 
 /** The stored receipt, checked against its hash, its id and its signature. A receipt that fails the check is refused, and nothing is deleted. */

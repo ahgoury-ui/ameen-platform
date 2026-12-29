@@ -46,7 +46,7 @@ export async function fixture(overrides: Partial<TrustOptions> & { storage?: Fak
   const clock = overrides.clock ?? createManualClock(START);
   const storage = overrides.storage ?? new FakeStorage(clock);
   const platformLog = new FakePlatformLog(storage);
-  const signer = overrides.signer ?? createLocalSigner(signingKeys());
+  const signer = overrides.signer ?? createLocalSigner(signingKeys(), { clock });
   let n = 0;
   const ids = createIdGenerator({ clock, randomBytes: (length) => new Uint8Array(length).fill((n += 1)) });
   // No waiting between attempts to append: the tests decide the order of things themselves.

@@ -32,8 +32,12 @@ export const PLATFORM_LEDGER = 'platform';
 export const RECORD_KINDS = Object.freeze(['entry', 'receipt', 'checkpoint', 'purge', 'recovery'] as const);
 export type RecordKind = (typeof RECORD_KINDS)[number];
 
-/** A signature as the signer produced it: one algorithm, or several bound together. */
-export type LedgerSignature = Signature | CompositeSignature;
+/**
+ * A signature as the signer produced it: one algorithm, or several bound together. `signedAt` is
+ * the time it was made at, by the signer's clock, and is signed with the message; what was signed
+ * before signatures had it carries none, and is held against the time its statement names.
+ */
+export type LedgerSignature = (Signature | CompositeSignature) & { readonly signedAt?: string };
 
 /**
  * One link of a chain. `hash` is taken over every other field, under the algorithm it names;

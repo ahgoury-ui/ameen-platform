@@ -55,7 +55,8 @@ export interface VerifiedLedger {
 
 export async function verifyStored(target: Target, deps: StoredDeps, options: LedgerVerifyOptions = {}): Promise<VerifiedLedger> {
   const { ledger, log } = target;
-  const trustedKeys = options.trustedKeys ?? (await deps.signer.publicKeys());
+  let trustedKeys = options.trustedKeys ?? (await deps.signer.publicKeys());
+  let asked = options.trustedKeys !== undefined;
   for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
     const { last, firstRetained, witness, unreadable } = await look(target);
     // A ledger that ends before a checkpoint it is known to have had was cut short.
@@ -81,6 +82,15 @@ export async function verifyStored(target: Target, deps: StoredDeps, options: Le
     // A purge by another writer removed records while they were read: what was read is not one state of the ledger.
     if ((await log.bounds()).firstRetained !== firstRetained) continue;
     const result = verifier.finish();
+    // A signature names a key this node does not have on its list: the signer may have begun to use one. Its list is asked for once more, and the ledger read again with it.
+    if (!asked && verifier.unknownKeys.length > 0) {
+      asked = true;
+      const again = await deps.signer.publicKeys(verifier.unknownKeys);
+      if (verifier.unknownKeys.some(({ alg, kid }) => again.some((key) => key.alg === alg && key.kid === kid))) {
+        trustedKeys = again;
+        continue;
+      }
+    }
     return {
       result: unreadable ? { ...result, ok: false, findings: [unreadable, ...result.findings] } : result,
       end: verifier.end,

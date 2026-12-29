@@ -17,6 +17,8 @@ interface Span {
   readonly until: number;
 }
 
+/** The first line of what is signed where a signature names the time it was made at. */
+const SIGNED_AT = 'ameen.signed-at-v1';
 const TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
 const spans = new WeakMap<VerifyKey, Span>();
 
@@ -25,6 +27,14 @@ export function momentOf(text: unknown): number | undefined {
   if (typeof text !== 'string' || !TIME.test(text)) return undefined;
   const moment = Date.parse(text);
   return Number.isNaN(moment) ? undefined : moment;
+}
+
+/**
+ * What is signed where the signature names its own time: the time is bound to the message, so
+ * that nobody can give a signature another time than the one its signer wrote.
+ */
+export function timedMessage(signedAt: string, message: string): string {
+  return `${SIGNED_AT}\n${signedAt}\n${message}`;
 }
 
 /** Reads the validity of a key record. A time that cannot be read is refused: it would otherwise count as no bound. */
@@ -61,10 +71,10 @@ export function assertValidAt(used: readonly VerifyKey[], at: unknown): void {
   const bounded = used.map((key) => ({ key, span: spans.get(key) })).filter((one): one is { key: VerifyKey; span: Span } => one.span !== undefined);
   if (bounded.length === 0) return;
   const moment = momentOf(at);
-  if (moment === undefined) throw new PlatformError(ErrorCodes.SIGNATURE_INVALID, `the key ${bounded[0]?.key.kid} is valid for a time, and what it signed names no time it can be held against`);
+  if (moment === undefined) throw new PlatformError(ErrorCodes.SIGNATURE_INVALID, `the key ${bounded[0]?.key.kid} is valid for a time, and neither its signature nor what it signed names a time it can be held against`);
   for (const { key, span } of bounded) {
-    if (moment < span.from) throw new PlatformError(ErrorCodes.SIGNATURE_INVALID, `the ${key.alg} key ${key.kid} was not yet valid at ${String(at)}, the time of what it signed`);
-    if (moment >= span.until) throw new PlatformError(ErrorCodes.SIGNATURE_INVALID, `the ${key.alg} key ${key.kid} was no longer valid at ${String(at)}, the time of what it signed`);
+    if (moment < span.from) throw new PlatformError(ErrorCodes.SIGNATURE_INVALID, `the ${key.alg} key ${key.kid} was not yet valid at ${String(at)}, the time its signature is held against`);
+    if (moment >= span.until) throw new PlatformError(ErrorCodes.SIGNATURE_INVALID, `the ${key.alg} key ${key.kid} was no longer valid at ${String(at)}, the time its signature is held against`);
   }
 }
 

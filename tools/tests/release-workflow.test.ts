@@ -38,7 +38,7 @@ test('verify, build, scan, list of parts, sign, publish: each only after all tha
 test('verify.yml can be started by a release, and nothing in it is left out then', () => {
   const verify = readWorkflow(read('.github/workflows/verify.yml')) as { on: Plain; jobs: Record<string, Plain> };
   assert.ok('workflow_call' in verify.on);
-  assert.deepEqual(Object.keys(verify.jobs), ['verify', 'browser', 'telemetry', 'clouds', 'image', 'cluster']);
+  assert.deepEqual(Object.keys(verify.jobs), ['verify', 'browser', 'telemetry', 'observability', 'clouds', 'image', 'cluster']);
   for (const [name, one] of Object.entries(verify.jobs)) assert.ok(one['if'] === undefined && (one['steps'] as Plain[]).every((step) => step['if'] === undefined), name);
 });
 

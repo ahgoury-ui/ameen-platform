@@ -23,6 +23,13 @@ export function foundDigest(crypto: CryptoRegistry, code: string, record: Ledger
 
 const isDigest = (value: unknown): boolean => isPlainRecord(value) && typeof value['alg'] === 'string' && typeof value['value'] === 'string';
 
+/** Whether these are runs a record at `sequence` can state: each of an acceptable kind, on records before it, tied to what was found. None is as good. */
+export function soundRuns(runs: unknown, sequence: number): boolean {
+  const whole = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 1;
+  if (runs === undefined) return true;
+  return Array.isArray(runs) && (runs as unknown[]).every((run) => isPlainRecord(run) && isAcceptable(String(run['code'])) && whole(run['from']) && whole(run['through']) && whole(run['count']) && run['from'] <= run['through'] && run['through'] < sequence && run['count'] <= run['through'] - run['from'] + 1 && isDigest(run['found']));
+}
+
 /** The statement of a recovery record, when it fits the place it stands at. Its signature is not checked here. */
 export function statementOf(record: LedgerRecord): RecoveryStatement | undefined {
   const statement = record.body['statement'];
@@ -31,10 +38,7 @@ export function statementOf(record: LedgerRecord): RecoveryStatement | undefined
   if (ledger !== record.ledger || sequence !== record.sequence - 1 || !isDigest(hash) || !sameDigest(hash as unknown as Digest, record.previous) || !isDigest(state)) return undefined;
   if (!Array.isArray(approvedBy) || new Set(approvedBy).size < 2 || !Array.isArray(accepted) || !Array.isArray(statement['noted'])) return undefined;
   const sound = (accepted as unknown[]).every((item) => isPlainRecord(item) && isAcceptable(String(item['code'])) && typeof item['sequence'] === 'number' && item['sequence'] < record.sequence && isDigest(item['found']));
-  const whole = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 1;
-  const runs = statement['runs'] ?? [];
-  const inRuns = Array.isArray(runs) && (runs as unknown[]).every((run) => isPlainRecord(run) && isAcceptable(String(run['code'])) && whole(run['from']) && whole(run['through']) && whole(run['count']) && run['from'] <= run['through'] && run['through'] < record.sequence && run['count'] <= run['through'] - run['from'] + 1 && isDigest(run['found']));
-  return sound && inRuns ? (statement as unknown as RecoveryStatement) : undefined;
+  return sound && soundRuns(statement['runs'], record.sequence) ? (statement as unknown as RecoveryStatement) : undefined;
 }
 
 /** What the recovery at `sequence` was decided on, which no two recoveries share; undefined when none signed by this ledger's own signer stands there. */

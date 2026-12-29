@@ -72,6 +72,8 @@ export interface PurgeStatement {
   /** The hash of record `through`: what the first record that remains names as its `previous`. */
   readonly anchor: Digest;
   readonly reason: string;
+  /** Where the purge removed the front of a run a recovery accepted: what is left of it on the records that remain, so that it stays accepted. */
+  readonly runs?: readonly AcceptedRun[];
   readonly purgedAt: IsoTimestamp;
 }
 

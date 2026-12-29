@@ -72,6 +72,16 @@ export class FindingRuns {
     for (const run of runs) this.#recovered.set(nameOf(run), run.found);
   }
 
+  /** What is left of runs a recovery accepted, as a signed purge states it for the records it did not remove. */
+  restate(runs: readonly AcceptedRun[]): void {
+    for (const run of runs) this.#recovered.set(nameOf(run), run.found);
+  }
+
+  /** The runs that were accepted, by the records they are on. */
+  accepted(): Pick<AcceptedRun, 'code' | 'from' | 'through' | 'count'>[] {
+    return this.#runs.flatMap(({ code, from, through, count }, index) => (this.isAccepted(index) ? [{ code, from, through, count }] : []));
+  }
+
   /** Whether a recovery accepted this very run: the same findings on the same records as they were then. */
   isAccepted(index: number | undefined): boolean {
     const run = index === undefined ? undefined : this.#runs[index];

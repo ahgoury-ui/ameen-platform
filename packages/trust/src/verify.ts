@@ -33,8 +33,8 @@ import {
   type PurgeStatement,
 } from './format.js';
 import { FindingRuns } from './finding-runs.js';
-import { endFindings, signatureAlgorithms, startFindings } from './verify-ends.js';
-import { foundDigest, isAcceptable, statementOf } from './recovery-record.js';
+import { digestOrNull, endFindings, keyOf, signatureAlgorithms, startFindings } from './verify-ends.js';
+import { foundDigest, isAcceptable, soundRuns, statementOf } from './recovery-record.js';
 import { momentOf } from './key-validity.js';
 import { checkSignature, importVerifyKeys, namedIn, signedUntil } from './signer.js';
 import type { KeyName } from './signing-keys.js';
@@ -48,16 +48,6 @@ export const MAX_UNSIGNED = 1000;
 /** How far the clocks of two signers may differ before a key that signs behind a signature made after its end is a finding. */
 export const CLOCK_TOLERANCE_MS = 5 * 60_000;
 
-const keyOf = (code: string, sequence: number): string => `${code}@${sequence}`;
-
-/** Content that cannot be written as canonical JSON has no digest, so nothing found on it is accepted. */
-function digestOrNull(make: () => Digest): Digest | null {
-  try {
-    return make();
-  } catch {
-    return null;
-  }
-}
 
 /** Checks records one at a time, in the order given, and reports everything it found at the end. */
 export class ChainVerifier {
@@ -83,7 +73,9 @@ export class ChainVerifier {
   /** Keys that signatures name and that are not among the trusted ones: a few, for whoever can ask for a newer list. */
   readonly #unknown = new Map<string, KeyName>();
   #witnessSeen = false;
-  readonly #findings: Finding[] = [];
+  #findings: Finding[] = [];
+  /** Findings a recovery accepted, as far as the ledger was read: they take no room among those that are listed. */
+  readonly #settled: Finding[] = [];
   readonly #notices = new Set<string>();
   /** Signed purges seen: the sequence each purged through, and the hash it names for that record. */
   readonly #purged = new Map<number, Digest>();
@@ -295,6 +287,8 @@ export class ChainVerifier {
     this.#counts.recoveries += 1;
     for (const { code, sequence, found } of stated.accepted) this.#recovered.set(keyOf(code, sequence), found);
     this.#runs.recover(stated.runs ?? []);
+    this.#settled.push(...this.#findings.filter((finding) => this.#isAccepted(finding)));
+    this.#findings = this.#findings.filter((finding) => !this.#isAccepted(finding));
     this.#recovery = { sequence: record.sequence, state: stated.state, checkpoint: undefined };
     if (stated.beganAgain === true) return void this.#notices.add(`the ledger begins again at record ${record.sequence}: the one before it was erased, by decision of ${stated.approvedBy.join(' and ')}`);
     const lost = stated.lostThrough === undefined ? '' : ` and the loss of records ${stated.sequence + 1} to ${stated.lostThrough}`;
@@ -306,11 +300,12 @@ export class ChainVerifier {
     const statement = record.body['statement'];
     if (!isPlainRecord(statement) || !isPlainRecord(statement['anchor'])) return this.#find('purge_invalid', record.sequence, 'the purge has no statement');
     const stated = statement as unknown as PurgeStatement;
-    if (stated.ledger !== record.ledger || !Number.isSafeInteger(stated.through) || stated.through < 1 || stated.through >= record.sequence) {
+    if (stated.ledger !== record.ledger || !Number.isSafeInteger(stated.through) || stated.through < 1 || stated.through >= record.sequence || !soundRuns(stated.runs, record.sequence)) {
       return this.#find('purge_invalid', record.sequence, 'the purge names a range it cannot stand for');
     }
     if (this.#signed('purge_invalid', record.sequence, 'purge', record.body['signature'], stated.purgedAt, () => purgeMessage(stated))) {
       this.#purged.set(stated.through, stated.anchor);
+      this.#runs.restate(stated.runs ?? []);
     }
   }
 
@@ -338,6 +333,11 @@ export class ChainVerifier {
   /** The last valid recovery, with the checkpoint after it. */
   get recovery(): SeenRecovery | undefined {
     return this.#recovery;
+  }
+
+  /** The runs a recovery accepted, and those nobody accepted, each tied to what it was found on. Call after `finish`. */
+  get runs(): { readonly accepted: ReturnType<FindingRuns['accepted']>; readonly open: readonly AcceptedRun[] } {
+    return { accepted: this.#runs.accepted(), open: this.#runs.acceptable() };
   }
 
   /** Whether more was found than can be stated: findings that are neither listed nor in a run. */
@@ -370,8 +370,9 @@ export class ChainVerifier {
 
   finish(): LedgerVerification {
     this.#checkEnds();
-    const accepted = this.#findings.filter((finding) => this.#isAccepted(finding));
-    const findings = this.#findings.filter((finding) => !this.#isAccepted(finding));
+    const all = [...this.#settled, ...this.#findings];
+    const accepted = all.filter((finding) => this.#isAccepted(finding));
+    const findings = all.filter((finding) => !this.#isAccepted(finding));
     const unlisted = this.#dropped + this.#runs.unlisted;
     if (unlisted > 0) this.#notices.add(`${unlisted} further findings are not listed${this.#runs.unlisted > 0 ? `; ${this.#runs.unlisted} of them are in the runs, which say on which records` : ''}`);
     return {

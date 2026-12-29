@@ -46,12 +46,33 @@ export interface VerifiedLedger {
   /** The findings a recovery could accept, tied to the records as they were found. */
   readonly accepted: readonly AcceptedDamage[];
   readonly runs: readonly AcceptedRun[];
+  /** The runs a recovery accepted, by the records they are on. */
+  readonly acceptedRuns: readonly Pick<AcceptedRun, 'code' | 'from' | 'through' | 'count'>[];
   /** The last valid recovery in the ledger. */
   readonly recovery: SeenRecovery | undefined;
   /** An event does not hold the record of its own sequence, or holds no record. */
   readonly unplaced: boolean;
   /** Something was found beyond the most findings that are listed. */
   readonly more: boolean;
+}
+
+/**
+ * The runs of findings on the records behind `after`, as a verifier that begins there finds them:
+ * what a purge through `after` states, so that what a recovery accepted of them stays accepted.
+ */
+export async function runsBehind(target: Target, deps: StoredDeps, after: number): Promise<readonly AcceptedRun[]> {
+  const { last } = await target.log.bounds();
+  const verifier = new ChainVerifier({ ledger: target.ledger, firstSequence: after + 1, lastSequence: last }, { trustedKeys: await deps.signer.publicKeys(), crypto: deps.crypto });
+  let at = after;
+  while (at < last) {
+    const events = await target.log.read(at, Math.min(PAGE, last - at));
+    const end = events.at(-1);
+    if (!end || end.sequence <= at) break;
+    for (const event of events) verifier.add(event.data);
+    at = end.sequence;
+  }
+  verifier.finish();
+  return verifier.runs.open;
 }
 
 export async function verifyStored(target: Target, deps: StoredDeps, options: LedgerVerifyOptions = {}): Promise<VerifiedLedger> {
@@ -98,6 +119,7 @@ export async function verifyStored(target: Target, deps: StoredDeps, options: Le
       witness,
       stored: { last },
       ...verifier.acceptable(),
+      acceptedRuns: verifier.runs.accepted,
       recovery: verifier.recovery,
       unplaced,
       more: verifier.more,

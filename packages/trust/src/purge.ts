@@ -12,7 +12,7 @@
  */
 import { ErrorCodes, PlatformError, type CryptoRegistry, type Digest, type IsoTimestamp, type JsonObject } from '@ameen/kernel';
 import { readRecords, type ChainWriter, type Step, type Target } from './chain.js';
-import { isHashAlgorithm, purgeMessage, recordDigest, sameDigest, type LedgerRecord, type PurgeStatement } from './format.js';
+import { isHashAlgorithm, purgeMessage, recordDigest, sameDigest, type AcceptedRun, type LedgerRecord, type PurgeStatement } from './format.js';
 import type { LedgerSigner } from './signer.js';
 import type { VerifiedLedger } from './stored.js';
 
@@ -29,6 +29,8 @@ export interface PurgeDeps {
   readonly crypto: CryptoRegistry;
   /** The full check of the stored ledger: records, signatures, purges and the remembered checkpoint. */
   readonly verify: (target: Target) => Promise<VerifiedLedger>;
+  /** The runs of findings on the records behind one, as a verifier that begins there finds them. */
+  readonly runsBehind: (target: Target, after: number) => Promise<readonly AcceptedRun[]>;
   readonly now: () => IsoTimestamp;
 }
 
@@ -39,6 +41,8 @@ interface Verified {
   readonly first: number;
   readonly last: number;
   readonly end: Digest | undefined;
+  /** The runs of findings a recovery accepted. */
+  readonly runs: VerifiedLedger['acceptedRuns'];
 }
 
 interface Cut {
@@ -87,11 +91,11 @@ function refusal(detail: string): PlatformError {
 
 /** The verification of the whole stored ledger. Rejects, and reports, unless it finds nothing. */
 async function mustVerify({ writer, verify }: PurgeDeps, target: Target): Promise<Verified> {
-  const { result, end } = await verify(target);
+  const { result, end, acceptedRuns } = await verify(target);
   const [first] = result.findings;
-  if (result.ok || !first) return { first: result.firstSequence, last: result.lastSequence, end };
-  const where = first.sequence === undefined ? '' : ` at record ${first.sequence}`;
-  const error = refusal(`the ledger does not verify (${first.code}${where}: ${first.detail})`);
+  if (result.ok) return { first: result.firstSequence, last: result.lastSequence, end, runs: acceptedRuns };
+  const where = first?.sequence === undefined ? '' : ` at record ${first.sequence}`;
+  const error = refusal(first ? `the ledger does not verify (${first.code}${where}: ${first.detail})` : 'the ledger does not verify: more is wrong than is listed one by one');
   writer.report(target.ledger, error);
   throw error;
 }
@@ -133,6 +137,18 @@ async function stillVerified(deps: PurgeDeps, target: Target, verified: Verified
   }
 }
 
+/**
+ * A run of findings that a recovery accepted is tied to all its records. Where the purge removes
+ * the front of one, the statement says what a verifier finds of that kind on the rest, inside the
+ * records of the run and nowhere else: the ledger verified as a whole, so this is damage that was accepted.
+ */
+async function leftOfRuns(deps: PurgeDeps, target: Target, verified: Verified, through: number): Promise<readonly AcceptedRun[]> {
+  const cut = verified.runs.filter((run) => run.from <= through && through < run.through);
+  if (cut.length === 0) return [];
+  const found = await deps.runsBehind(target, through);
+  return found.filter((left) => cut.some((run) => run.code === left.code && left.through <= run.through && left.count <= run.count));
+}
+
 async function purgeVerified(deps: PurgeDeps, target: Target, verified: Verified, cutoff: number, reason: string): Promise<Purged | undefined> {
   const { writer, signer, now } = deps;
   const { ledger, log } = target;
@@ -141,7 +157,8 @@ async function purgeVerified(deps: PurgeDeps, target: Target, verified: Verified
   if (!(await stillVerified(deps, target, verified, head.sequence))) return undefined;
   const cut = await findCut(target, cutoff, verified.last);
   if (!cut) return { removed: 0, through: 0, receiptIds: [] };
-  const statement: PurgeStatement = { ledger, through: cut.through, anchor: cut.anchor, reason, purgedAt: now() };
+  const left = await leftOfRuns(deps, target, verified, cut.through);
+  const statement: PurgeStatement = { ledger, through: cut.through, anchor: cut.anchor, reason, ...(left.length > 0 ? { runs: left } : {}), purgedAt: now() };
   const signature = await signer.sign(purgeMessage(statement));
   const purge: Step = () => ({ kind: 'purge', body: { statement, signature } as unknown as JsonObject });
   // The statement and the checkpoint that signs for it are stored together and remembered, and only then is anything removed.

@@ -3,6 +3,17 @@ import type { Digest } from '@ameen/kernel';
 import { isPlainRecord, sameDigest, type LedgerRecord } from './format.js';
 import type { ChainExpectation, Finding } from './verify-types.js';
 
+export const keyOf = (code: string, sequence: number): string => `${code}@${sequence}`;
+
+/** Content that cannot be written as canonical JSON has no digest, so nothing found on it is accepted. */
+export function digestOrNull(make: () => Digest): Digest | null {
+  try {
+    return make();
+  } catch {
+    return null;
+  }
+}
+
 /** A ledger that does not start at record 1 must hold the signed purge that removed what came before. */
 export function startFindings({ firstSequence, lastSequence }: ChainExpectation, first: LedgerRecord | undefined, anchor: Digest | undefined): Finding[] {
   if (!first) return lastSequence >= firstSequence || lastSequence > 0 ? [{ code: 'truncated', detail: `no record is present, but the ledger reaches record ${lastSequence}` }] : [];

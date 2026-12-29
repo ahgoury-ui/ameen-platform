@@ -61,7 +61,7 @@ run "places_first" {
     image = ""
   }
   assert {
-    condition     = length(helm_release.this) == 0 && length(aws_secretsmanager_secret.this) == 5
+    condition     = length(helm_release.this) == 0 && length(aws_secretsmanager_secret.this) == 6
     error_message = "without an image the chart is not installed"
   }
 }

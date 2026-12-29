@@ -237,7 +237,7 @@ run "places_first" {
     schema_image = ""
   }
   assert {
-    condition     = length(google_cloud_run_v2_service.edge) == 0 && length(google_cloud_run_v2_worker_pool.worker) == 0 && length(google_cloud_run_v2_job.this) == 0 && length(google_secret_manager_secret.this) == 6 && output.address == "203.0.113.9"
+    condition     = length(google_cloud_run_v2_service.edge) == 0 && length(google_cloud_run_v2_worker_pool.worker) == 0 && length(google_cloud_run_v2_job.this) == 0 && length(google_secret_manager_secret.this) == 7 && output.address == "203.0.113.9"
     error_message = "without an image there are the places, the database and the way in, and nothing that runs"
   }
 }

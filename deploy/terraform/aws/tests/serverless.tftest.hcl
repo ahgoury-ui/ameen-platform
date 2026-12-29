@@ -281,7 +281,7 @@ run "places_first" {
     schema_image = ""
   }
   assert {
-    condition     = length(aws_ecs_service.server) == 0 && length(aws_ecs_task_definition.server) == 0 && length(aws_ecs_task_definition.job) == 0 && length(aws_secretsmanager_secret.this) == 5 && output.address != null
+    condition     = length(aws_ecs_service.server) == 0 && length(aws_ecs_task_definition.server) == 0 && length(aws_ecs_task_definition.job) == 0 && length(aws_secretsmanager_secret.this) == 6 && output.address != null
     error_message = "without an image there are the places, the database and the way in, and nothing that runs"
   }
 }

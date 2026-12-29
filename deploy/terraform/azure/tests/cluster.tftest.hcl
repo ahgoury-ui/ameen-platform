@@ -66,7 +66,7 @@ run "chart" {
     error_message = "the database is as closed as with Container Apps"
   }
   assert {
-    condition     = azurerm_key_vault.this.public_network_access_enabled == false && length(output.secrets) == 6
+    condition     = azurerm_key_vault.this.public_network_access_enabled == false && length(output.secrets) == 7
     error_message = "the vault is closed, and waits for the secrets"
   }
   assert {

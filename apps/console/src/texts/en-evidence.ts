@@ -1,0 +1,20 @@
+/** Texts for whoever checks a tenant from outside. */
+export const enEvidence = {
+  's.receipts': 'Receipts', 'i.receipts': 'One signed receipt for every action that was asked for, whether it was carried out or refused. It says what the rules decided and what came of it.',
+  's.receiptList': 'What was asked for', 'h.receiptList': 'Newest first. The values of an action are not in its receipt, only their digest.',
+  'l.decision': 'Rules said', 'l.settledAt': 'Settled at', 'l.rulesUsed': 'Rules in force',
+  'v.executed': 'carried out', 'v.awaiting_confirmation': 'asked the customer', 'v.declined': 'the customer said no', 'v.step_up_required': 'stronger sign-in needed', 'v.escalated': 'handed to a person',
+  'v.allow': 'permit', 'v.deny': 'refuse', 'v.confirm': 'ask the customer', 'v.step_up': 'ask for a stronger sign-in', 'v.escalate': 'hand to a person',
+  'v.token': 'the answer to a question nobody asked', 'v.resolution': 'finding the action', 'v.validation': 'checking the values', 'v.precondition': 'what had to be there first', 'v.binding': 'the connection', 'v.execution': 'the system',
+  's.evidence': 'Evidence', 'i.evidence': 'What the platform does, beside what laws and standards ask for, and signed packs that an auditor checks without the platform. It is designed to support compliance. Nothing here says that a requirement is met.',
+  's.frameworks': 'Laws and standards', 'h.frameworks': 'A gap is something the platform does not do. A clause that is for you can be met only by your organisation. The table is no legal advice, and it is written in English.',
+  'l.clauses': 'Clauses', 'l.contributes': 'The platform contributes', 'l.gaps': 'Gaps of the platform', 'l.forCustomer': 'For you to do', 'l.confirmedInText': 'Confirmed in the text itself',
+  'a.clauses': 'Show the clauses', 'a.makeEvidence': 'Make a pack', 'h.makeEvidence': 'A signed file with the records of these days, changes, models, consent, data requests and this table. Whom you serve is masked in it. That you made it is recorded, and the file is not kept here.',
+  'l.firstDay': 'First day', 'l.lastDay': 'Last day', 'h.dayInUtc': 'Year, month and day, such as 2026-01-31. At most 400 days, in UTC.',
+  's.integrity': 'Integrity of the ledger', 'h.integrity': 'Reads every record, link and signature as they are stored. It takes a while when there are many.',
+  's.evidencePacks': 'Packs that were made', 'h.evidencePacks': 'By its digest a file can be recognised as one of these.', 'l.framework': 'Framework', 'l.records': 'Records', 'l.made': 'Made',
+  'u.gapsFirst': 'Gaps', 'u.noGaps': 'The table names no gap of the platform here. It may still have some that nobody has seen.', 'u.allClauses': 'All clauses', 'u.sources': 'Where this is from', 'u.opened': 'opened', 'u.appliesFrom': 'Applies from',
+  'l.clause': 'Clause', 'l.about': 'About', 'l.whose': 'Whose it is', 'l.byWhat': 'What contributes', 'l.confirmed': 'The clause itself',
+  'v.fit_platform': 'the platform contributes', 'v.fit_not_met': 'a gap', 'v.fit_customer': 'for you', 'v.fit_not_applicable': 'does not apply',
+  'v.mark_confirmed': 'read in the text', 'v.mark_secondary': 'known from others', 'v.mark_not_confirmed': 'not confirmed',
+} as const;

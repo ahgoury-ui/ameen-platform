@@ -32,6 +32,8 @@ export interface Api {
   /** The description of the API, from which the console learns what is there and who may ask for it. */
   description(): Promise<Json>;
   call(method: Method, path: string, input?: Row): Promise<Json>;
+  /** An answer that is a file, whole. One that breaks off is no answer. */
+  file(method: Method, path: string, input?: Row): Promise<{ readonly name: string; readonly content: Blob }>;
   signOut(): Promise<void>;
 }
 
@@ -69,6 +71,16 @@ export function createApi(send: typeof fetch): Api {
     async call(method, path, input = {}) {
       if (method === 'GET') return read(await ask(`/admin/api${path}${queryOf(input)}`));
       return read(await ask(`/admin/api${path}`, { method, body: JSON.stringify(input), headers: { 'content-type': 'application/json' } }));
+    },
+    async file(method, path, input = {}) {
+      const response = await ask(`/admin/api${path}`, { method, ...(method === 'GET' ? {} : { body: JSON.stringify(input), headers: { 'content-type': 'application/json' } }) });
+      if (!response.ok) await read(response);
+      const [, name = 'file'] = /filename="([A-Za-z0-9._-]+)"/.exec(response.headers.get('content-disposition') ?? '') ?? [];
+      try {
+        return { name, content: await response.blob() };
+      } catch {
+        throw new ApiError(0, 'network');
+      }
     },
     async signOut() {
       const response = await ask('/admin/session/end', { method: 'POST' });

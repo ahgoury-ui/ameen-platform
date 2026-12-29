@@ -8,7 +8,7 @@ import { LANGUAGES, type Language } from '../src/App.js';
 import { Around } from '../src/ui/context.js';
 
 const never = async (): Promise<never> => Promise.reject(new Error('nothing is asked for while it is only shown'));
-export const noApi: Api = { session: never, description: never, call: never, signOut: never };
+export const noApi: Api = { session: never, description: never, call: never, file: never, signOut: never };
 export const all: Access = { may: () => true, isRecorded: () => true };
 
 export function show(node: ReactNode, language: Language = 'en', access: Access = all): string {

@@ -194,3 +194,20 @@ test('facts can be changed only once they are there; a list that is being read a
   const empty = show(<BlockBody {...props} block={people} loaded={{ at: 'ready', answer: { items: [], cursor: 'further' } }} />);
   assert.ok(empty.includes(texts['u.emptyPage']) && !empty.includes(texts['u.empty']) && empty.includes(texts['u.nextPage']));
 });
+
+test('a law clause by clause: its gaps first, an unknown control by its number, and text as text', () => {
+  const row = (ref: string, fit: readonly string[], controls: readonly string[]) => ({ ref, subject: EVIL, controls, fit, mark: 'secondary', sources: ['A'], note: EVIL });
+  const answer = { framework: { id: 'x', name: 'A law', note: EVIL, sources: { A: { title: 'The text', url: 'https://law.example/', opened: '2026-12-28' } }, rows: [row('Art. 1', ['platform'], ['K01', 'K77']), row('Art. 2', ['not_met', 'customer'], [])] }, controls: [{ id: 'K01', title: 'A ledger' }] };
+  const action: Action = { id: 'clauses', ...get('/evidence/frameworks/:id'), title: 'a.clauses', answer: 'clauses' };
+  for (const language of languages) {
+    const { texts } = LANGUAGES[language];
+    const html = show(<Answer action={action} answer={answer as unknown as Json} />, language);
+    assert.deepEqual(unreadable(html), []);
+    assert.equal(tagsOf(html, 'img', 'a').length, 0);
+    assert.equal(tagsOf(html, 'table').length, 2);
+    assert.ok(html.indexOf('Art. 2') < html.indexOf('Art. 1') && html.lastIndexOf('Art. 2') > html.indexOf('Art. 1'), 'the gap stands first, and in its place');
+    for (const said of [texts['v.fit_not_met'], texts['v.mark_secondary'], 'A ledger', 'K77']) assert.ok(html.includes(said), said);
+    const none = show(<Answer action={action} answer={{ framework: { rows: [row('Art. 1', ['customer'], [])] } } as unknown as Json} />, language);
+    assert.ok(none.includes(texts['u.noGaps']));
+  }
+});

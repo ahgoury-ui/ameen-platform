@@ -67,7 +67,7 @@ export interface Action extends Read {
   /** Takes something away or cannot be taken back. */
   readonly grave?: true;
   /** What becomes of the answer. By default only that it was done. */
-  readonly answer?: 'show' | 'secret' | 'file' | 'passages' | 'original';
+  readonly answer?: 'show' | 'secret' | 'file' | 'passages' | 'original' | 'clauses' /** A file that is made while it is sent. */ | 'download';
 }
 
 interface Base {

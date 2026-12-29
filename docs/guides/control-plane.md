@@ -80,6 +80,7 @@ API keys, customers, services and agents are refused. Lists take `limit` (at mos
 | Audit | `/audit` |
 | Security events to a SIEM | `/security-export`; guide [Security events](security-export.md) |
 | Knowledge | `/knowledge/sources`, `/knowledge/answers`, `/knowledge/search`; for pictures `…/page`, `…/original` and `…/figures` of a source (guide [Knowledge](knowledge.md)) |
+| Receipts, evidence for auditors | `/receipts`, `/evidence/frameworks`, `/evidence/packs` (guide [Evidence](evidence.md)) |
 | Configuration as code | `/bundle` |
 | The platform | `/platform/tenants`, `/platform/models`, `/platform/models/evidence`, `/platform/releases`, `/platform/switches`, `/platform/changes`, `/platform/audit` |
 

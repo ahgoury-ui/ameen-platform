@@ -8,6 +8,13 @@ const ALG = 'aes-256-gcm';
 /** Keys derived for groups are kept this many at most; then they are derived again. */
 const MAX_DERIVED = 2048;
 
+/** Sealed with a key this node does not have among the keys it loaded: another node may have made it since. */
+export class UnknownKeyId extends PlatformError {
+  constructor(readonly keyId: string) {
+    super(ErrorCodes.CREDENTIAL_MISSING, 'sealed store: the key this was sealed with is not among the keys of the tenant');
+  }
+}
+
 export class Ring {
   readonly #derived = new Map<string, AeadKey>();
   readonly #keys: ReadonlyMap<string, Uint8Array>;
@@ -18,13 +25,17 @@ export class Ring {
     this.#crypto = crypto;
   }
 
+  has(keyId: string): boolean {
+    return this.#keys.has(keyId);
+  }
+
   /** A key for one group, so that no key seals more than that. */
   #keyFor(keyId: string, kind: SealedKind, group: string): AeadKey {
     const name = JSON.stringify([keyId, kind, group]);
     const known = this.#derived.get(name);
     if (known) return known;
     const bytes = this.#keys.get(keyId);
-    if (!bytes) throw new PlatformError(ErrorCodes.CREDENTIAL_MISSING, 'sealed store: the key this was sealed with is not among the keys of the tenant');
+    if (!bytes) throw new UnknownKeyId(keyId);
     const key = this.#crypto.deriveKey({ alg: 'hkdf-sha-256', ikm: bytes, info: JSON.stringify(['ameen.sealed.v1', kind, group]), derive: { alg: ALG, kid: keyId } });
     if (this.#derived.size >= MAX_DERIVED) this.#derived.clear();
     this.#derived.set(name, key);

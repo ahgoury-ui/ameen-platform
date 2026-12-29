@@ -11,9 +11,13 @@ import { encodeField } from '../front/fields.js';
 import { decodeText } from '../front/text.js';
 import { openBytes, openText, sealBytes, sealText } from './envelope.js';
 import { KEYS_NAMESPACE, Keyrings, type SealingOptions, type SealingPlan } from './keyrings.js';
-import type { Ring } from './ring.js';
+import { UnknownKeyId, type Ring } from './ring.js';
 
-type Rings = (tenantId: TenantId) => Promise<Ring>;
+/**
+ * Does the work with the keys of the tenant. When something was sealed with a key this node has not
+ * loaded, the list of keys is read once more and the work is done again: another node made a new key.
+ */
+type Rings = <T>(tenantId: TenantId, work: (ring: Ring) => T | Promise<T>) => Promise<T>;
 
 function notThere(namespace: string): void {
   if (namespace === KEYS_NAMESPACE) throw new PlatformError(ErrorCodes.FORBIDDEN, 'the keys of a tenant are not reached through the store');
@@ -24,18 +28,20 @@ function sealedKv(kv: KvBackend, rings: Rings): KvBackend {
     async get(tenantId, namespace, key) {
       notThere(namespace);
       const row = await kv.get(tenantId, namespace, key);
-      return row && { ...row, value: openText(await rings(tenantId), 'kv', namespace, key, row.value) };
+      return row && rings(tenantId, (ring) => ({ ...row, value: openText(ring, 'kv', namespace, key, row.value) }));
     },
     async write(tenantId, namespace, key, ifVersion, compute) {
       notThere(namespace);
-      const ring = await rings(tenantId);
-      let plain = '';
-      const row = await kv.write(tenantId, namespace, key, ifVersion, (current, now) => {
-        const next = compute(current && { ...current, value: openText(ring, 'kv', namespace, key, current.value) }, now);
-        plain = next.value;
-        return { value: sealText(ring, 'kv', namespace, key, next.value), expiresAt: next.expiresAt };
+      // What is there is opened inside the write, where nothing can be waited for: the whole write is done again with the keys read anew.
+      return rings(tenantId, async (ring) => {
+        let plain = '';
+        const row = await kv.write(tenantId, namespace, key, ifVersion, (current, now) => {
+          const next = compute(current && { ...current, value: openText(ring, 'kv', namespace, key, current.value) }, now);
+          plain = next.value;
+          return { value: sealText(ring, 'kv', namespace, key, next.value), expiresAt: next.expiresAt };
+        });
+        return { ...row, value: plain };
       });
-      return { ...row, value: plain };
     },
     async delete(tenantId, namespace, key, ifVersion) {
       notThere(namespace);
@@ -44,8 +50,7 @@ function sealedKv(kv: KvBackend, rings: Rings): KvBackend {
     async list(tenantId, namespace, range) {
       notThere(namespace);
       const rows = await kv.list(tenantId, namespace, range);
-      const ring = rows.length === 0 ? undefined : await rings(tenantId);
-      return rows.map((row) => ({ ...row, value: openText(ring as Ring, 'kv', namespace, row.key, row.value) }));
+      return rows.length === 0 ? rows : rings(tenantId, (ring) => rows.map((row) => ({ ...row, value: openText(ring, 'kv', namespace, row.key, row.value) })));
     },
   };
 }
@@ -71,19 +76,18 @@ function sealedDocuments(documents: DocumentBackend, rings: Rings, plan: Sealing
   return {
     async get(tenantId, collection, id) {
       const row = await documents.get(tenantId, collection, id);
-      return row && { ...row, value: openText(await rings(tenantId), 'documents', collection, id, row.value) };
+      return row && rings(tenantId, (ring) => ({ ...row, value: openText(ring, 'documents', collection, id, row.value) }));
     },
     async put(tenantId, collection, id, value, fields, ifVersion) {
-      const ring = await rings(tenantId);
-      const row = await documents.put(tenantId, collection, id, sealText(ring, 'documents', collection, id, value), indexOf(plan, collection, fields), ifVersion);
+      const sealed = await rings(tenantId, (ring) => sealText(ring, 'documents', collection, id, value));
+      const row = await documents.put(tenantId, collection, id, sealed, indexOf(plan, collection, fields), ifVersion);
       return { ...row, value };
     },
     delete: (tenantId, collection, id, ifVersion) => documents.delete(tenantId, collection, id, ifVersion),
     async query(tenantId, collection, search) {
       checkSearch(plan, collection, search);
       const rows = await documents.query(tenantId, collection, search);
-      const ring = rows.length === 0 ? undefined : await rings(tenantId);
-      return rows.map((row) => ({ ...row, value: openText(ring as Ring, 'documents', collection, row.id, row.value) }));
+      return rows.length === 0 ? rows : rings(tenantId, (ring) => rows.map((row) => ({ ...row, value: openText(ring, 'documents', collection, row.id, row.value) })));
     },
   };
 }
@@ -91,13 +95,12 @@ function sealedDocuments(documents: DocumentBackend, rings: Rings, plan: Sealing
 function sealedEvents(events: EventBackend, rings: Rings): EventBackend {
   return {
     async append(tenantId, stream, items, expected) {
-      const ring = await rings(tenantId);
-      return events.append(tenantId, stream, items.map(({ type, data }) => ({ type, data: sealText(ring, 'events', stream, '', data) })), expected);
+      const sealed = await rings(tenantId, (ring) => items.map(({ type, data }) => ({ type, data: sealText(ring, 'events', stream, '', data) })));
+      return events.append(tenantId, stream, sealed, expected);
     },
     async read(tenantId, stream, after, limit) {
       const rows = await events.read(tenantId, stream, after, limit);
-      const ring = rows.length === 0 ? undefined : await rings(tenantId);
-      return rows.map((row) => ({ ...row, data: openText(ring as Ring, 'events', stream, '', row.data) }));
+      return rows.length === 0 ? rows : rings(tenantId, (ring) => rows.map((row) => ({ ...row, data: openText(ring, 'events', stream, '', row.data) })));
     },
     bounds: (tenantId, stream) => events.bounds(tenantId, stream),
     trim: (tenantId, stream, before) => events.trim(tenantId, stream, before),
@@ -106,10 +109,10 @@ function sealedEvents(events: EventBackend, rings: Rings): EventBackend {
 
 function sealedJobs(jobs: JobBackend, rings: Rings): JobBackend {
   const opened = async <R extends JobRow | undefined>(tenantId: TenantId, row: R): Promise<R> =>
-    row && { ...row, payload: openText(await rings(tenantId), 'jobs', row.queue, '', row.payload) };
+    row && rings(tenantId, (ring) => ({ ...row, payload: openText(ring, 'jobs', row.queue, '', row.payload) }));
   return {
     async enqueue(tenantId, job) {
-      return jobs.enqueue(tenantId, { ...job, payload: sealText(await rings(tenantId), 'jobs', job.queue, '', job.payload) });
+      return jobs.enqueue(tenantId, { ...job, payload: await rings(tenantId, (ring) => sealText(ring, 'jobs', job.queue, '', job.payload)) });
     },
     async lease(tenantId, queue, request) {
       return Promise.all((await jobs.lease(tenantId, queue, request)).map((row) => opened(tenantId, row)));
@@ -124,11 +127,11 @@ function sealedJobs(jobs: JobBackend, rings: Rings): JobBackend {
 function sealedBlobs(blobs: BlobBackend, rings: Rings): BlobBackend {
   return {
     async put(tenantId, blob, bytes) {
-      return blobs.put(tenantId, blob, sealBytes(await rings(tenantId), '', blob.key, bytes));
+      return blobs.put(tenantId, blob, await rings(tenantId, (ring) => sealBytes(ring, '', blob.key, bytes)));
     },
     async get(tenantId, key) {
       const found = await blobs.get(tenantId, key);
-      return found && { row: found.row, bytes: openBytes(await rings(tenantId), '', key, found.bytes) };
+      return found && rings(tenantId, (ring) => ({ row: found.row, bytes: openBytes(ring, '', key, found.bytes) }));
     },
     delete: (tenantId, key) => blobs.delete(tenantId, key),
     list: (tenantId, range) => blobs.list(tenantId, range),
@@ -155,7 +158,15 @@ function sealedPlatform(platform: PlatformBackend, keyrings: Keyrings): Platform
 
 export function sealedBackend(backend: Backend, options: SealingOptions, clock: Clock | undefined, onError: (error: unknown) => void): { readonly backend: Backend; readonly keyrings: Keyrings } {
   const keyrings = new Keyrings(backend.kv, options, clock, onError, (tenantId, mark) => backend.holdings.erase(tenantId, mark, KEYS_NAMESPACE));
-  const rings: Rings = async (tenantId) => (await keyrings.load(tenantId)).ring;
+  const rings: Rings = async (tenantId, work) => {
+    try {
+      return await work((await keyrings.load(tenantId)).ring);
+    } catch (error) {
+      const again = error instanceof UnknownKeyId ? await keyrings.reloaded(tenantId, error) : undefined;
+      if (!again) throw error;
+      return work(again.ring);
+    }
+  };
   const sealed: Backend = {
     kv: sealedKv(backend.kv, rings),
     documents: sealedDocuments(backend.documents, rings, options.plan),

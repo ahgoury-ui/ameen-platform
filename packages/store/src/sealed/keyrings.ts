@@ -1,13 +1,15 @@
 /** The wrapped data keys of each tenant, kept in the tenant's own data, and the unwrapped ones this node holds for a moment. */
-import { ErrorCodes, createLocalKeyService, cryptoRegistry, isPlatformError, isoTimestamp, platformScope, systemClock, tenantScope, type AeadKey, type Clock, type CryptoRegistry, type KeyServicePort, type TenantId, type WrappedKey } from '@ameen/kernel';
+import { ErrorCodes, PlatformError, createLocalKeyService, cryptoRegistry, isPlatformError, isoTimestamp, platformScope, systemClock, tenantScope, type AeadKey, type Clock, type CryptoRegistry, type KeyServicePort, type TenantId, type WrappedKey } from '@ameen/kernel';
 import type { KvBackend } from '../backend.js';
-import { Ring } from './ring.js';
+import { Ring, type UnknownKeyId } from './ring.js';
 import { storeKeyVault } from './store-vault.js';
 
 /** The namespace the wrapped keys are in. Nothing reaches it through the storage port. */
 export const KEYS_NAMESPACE = 'store.keys';
 export const DATA = 'data';
 const KEY_BYTES = 32;
+/** So many key ids that are not in the list are looked for, for one tenant, within the time keys are kept. */
+const MAX_MISSED = 4;
 
 export interface SealingPlan {
   /** The top-level fields of a collection that stay readable, because its documents are found and ordered by them. `all`: every one. */
@@ -25,6 +27,8 @@ export interface SealingOptions {
   readonly cacheMs?: number;
   /** A data key older than this is replaced by a new one for what is written from then on. Default: 90 days; 0: never. */
   readonly rotateAfterMs?: number;
+  /** How long the key service is waited for before the call is refused as `unavailable`. Default: 10 seconds. */
+  readonly keyServiceTimeoutMs?: number;
   readonly crypto?: CryptoRegistry;
 }
 
@@ -46,6 +50,22 @@ export interface Loaded {
   readonly first: string;
 }
 
+/** The same service, of which no call is waited for longer than this: a key service that does not answer is one that is away. */
+function inTime(service: KeyServicePort, ms: number): KeyServicePort {
+  const limited = <A extends unknown[], R>(call: (...args: A) => Promise<R>) => (...args: A): Promise<R> =>
+    new Promise<R>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new PlatformError(ErrorCodes.UNAVAILABLE, 'sealed store: the key service did not answer in time')), ms);
+      Promise.resolve().then(() => call(...args)).then(resolve, reject).finally(() => clearTimeout(timer));
+    });
+  return {
+    wrap: limited((...args) => service.wrap(...args)),
+    unwrap: limited((...args) => service.unwrap(...args)),
+    current: limited((...args) => service.current(...args)),
+    rotate: limited((...args) => service.rotate(...args)),
+    destroy: limited((...args) => service.destroy(...args)),
+  };
+}
+
 export class Keyrings {
   readonly #kv: KvBackend;
   readonly #service: KeyServicePort;
@@ -55,13 +75,15 @@ export class Keyrings {
   readonly #rotateAfterMs: number;
   readonly #onError: (error: unknown) => void;
   readonly #loaded = new Map<string, Promise<Loaded>>();
+  readonly #missed = new Map<string, { since: number; readonly ids: Set<string>; again?: Promise<Loaded> }>();
   readonly #eraseKeys: ((tenantId: TenantId, mark: string) => Promise<void>) | undefined;
 
   /** `eraseKeys`: deletes the namespace of the keys for a tenant that is being erased, under the mark of that erasure. */
   constructor(kv: KvBackend, options: SealingOptions, clock: Clock | undefined, onError: (error: unknown) => void, eraseKeys: (tenantId: TenantId, mark: string) => Promise<void>) {
     this.#kv = kv;
     this.#eraseKeys = 'inStore' in options.keys ? eraseKeys : undefined;
-    this.#service = 'inStore' in options.keys ? createLocalKeyService(storeKeyVault(kv, options.keys.inStore, options.keys.adoptUnsealed), { name: 'store', ...(options.crypto ? { crypto: options.crypto } : {}) }) : options.keys;
+    const service = 'inStore' in options.keys ? createLocalKeyService(storeKeyVault(kv, options.keys.inStore, options.keys.adoptUnsealed), { name: 'store', ...(options.crypto ? { crypto: options.crypto } : {}) }) : options.keys;
+    this.#service = inTime(service, options.keyServiceTimeoutMs ?? 10_000);
     this.#crypto = options.crypto ?? cryptoRegistry;
     this.#clock = clock ?? systemClock;
     this.#cacheMs = options.cacheMs ?? 30_000;
@@ -74,25 +96,57 @@ export class Keyrings {
     const name = `${tenantId}\n${purpose}`;
     const known = this.#loaded.get(name);
     if (known) {
-      const found = await known.catch(() => undefined);
-      if (found && this.#clock.now() - found.ring.loadedAt < this.#cacheMs) return found;
+      // Whoever waited for a load that failed is told so: only a call that comes afterwards tries again.
+      const found = await known;
+      if (this.#clock.now() - found.ring.loadedAt < this.#cacheMs) return found;
       if (this.#loaded.get(name) === known) this.#loaded.delete(name);
       return this.load(tenantId, purpose);
     }
-    const loading = this.#read(tenantId, purpose, false);
+    return this.#keep(name, this.#read(tenantId, purpose, false));
+  }
+
+  #keep(name: string, loading: Promise<Loaded>): Promise<Loaded> {
     this.#loaded.set(name, loading);
+    loading.catch(() => {
+      if (this.#loaded.get(name) === loading) this.#loaded.delete(name);
+    });
     return loading;
+  }
+
+  /**
+   * After something did not open because its key id is not among the keys this node loaded: the
+   * list is read once more, since another node may have made a key. `undefined` when that was
+   * done for this id already, or too often for the tenant within the time keys are kept: a row
+   * with a made-up key id costs one reading of the list, not one for each time it is read.
+   */
+  async reloaded(tenantId: TenantId, { keyId }: UnknownKeyId, purpose: string = DATA): Promise<Loaded | undefined> {
+    const name = `${tenantId}\n${purpose}`;
+    const now = this.#clock.now();
+    let missed = this.#missed.get(name);
+    if (!missed || now - missed.since >= this.#cacheMs || now < missed.since) this.#missed.set(name, (missed = { since: now, ids: new Set() }));
+    // One reading for all who miss a key at the same moment.
+    if (missed.again) return missed.again;
+    if (missed.ids.has(keyId) || missed.ids.size >= MAX_MISSED) return undefined;
+    missed.ids.add(keyId);
+    const again = this.#keep(name, this.#read(tenantId, purpose, false));
+    missed.again = again;
+    try {
+      const loaded = await again;
+      if (loaded.ring.has(keyId)) missed.ids.delete(keyId);
+      return loaded;
+    } finally {
+      delete missed.again;
+    }
   }
 
   /** A new data key for what is written from now on. */
   async rotate(tenantId: TenantId, purpose: string = DATA): Promise<void> {
-    const loading = this.#read(tenantId, purpose, true);
-    this.#loaded.set(`${tenantId}\n${purpose}`, loading);
-    await loading;
+    await this.#keep(`${tenantId}\n${purpose}`, this.#read(tenantId, purpose, true));
   }
 
   forget(tenantId: TenantId): void {
     for (const name of [...this.#loaded.keys()]) if (name.startsWith(`${tenantId}\n`)) this.#loaded.delete(name);
+    for (const name of [...this.#missed.keys()]) if (name.startsWith(`${tenantId}\n`)) this.#missed.delete(name);
   }
 
   /** After this nothing that was sealed for the tenant opens, here or in any copy. */

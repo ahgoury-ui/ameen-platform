@@ -9,6 +9,7 @@ import {
 import { refused } from '../src/conformance/harness.js';
 import { inStoreHardCases } from './sealed-kit-instore.js';
 import { inStoreCases, rotationCases } from './sealed-kit-keys.js';
+import { nodeCases } from './sealed-kit-nodes.js';
 import { openCopySource, type CopyPlace, type SealingOptions, type StoreAdapter, type StoreOptions } from '../src/index.js';
 
 export const root = platformScope();
@@ -256,6 +257,7 @@ export function sealedCases(name: string, makeWorld: () => Promise<World>): void
   rotationCases(run);
   inStoreCases(run);
   inStoreHardCases(run);
+  nodeCases(run);
 }
 
 export type Run = (title: string, body: (world: World) => Promise<void>) => void;

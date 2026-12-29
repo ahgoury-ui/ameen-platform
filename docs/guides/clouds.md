@@ -67,16 +67,17 @@ Bring them into the key store with the block of your cloud. For each name you ga
 
 A server names every secret of `more_secrets` and does not start while one of them has no value, so all in one apply would leave the new servers standing. In this order, here for the credential of [a collector](telemetry.md#switch-it-on):
 
-1. In `terraform.tfvars` the name beside those that are there: `more_secrets = ["model-key", "collector-headers"]`. Nothing else yet.
-2. Its place alone, and then its value from a file `collector-headers`, which you remove afterwards:
+1. **Azure only, and first:** open the vault for your address with `key_vault_open_to` and `tofu apply`, and take the right, as [in its section](#azure). With the name of the next step already there, this apply would fail.
+2. In `terraform.tfvars` the name beside those that are there: `more_secrets = ["model-key", "collector-headers"]`. Nothing else yet.
+3. Its place alone, and then its value from a file `collector-headers`, which you remove afterwards:
 
 | | The place | The value |
 |---|---|---|
 | Google | `tofu apply -target='google_secret_manager_secret.this["collector-headers"]'` | `gcloud secrets versions add ameen-collector-headers --project="$PROJECT" --data-file=collector-headers` |
 | AWS | `tofu apply -target='aws_secretsmanager_secret.this["collector-headers"]'` | `aws secretsmanager put-secret-value --secret-id ameen/collector-headers --secret-string file://collector-headers --query Name --output text` |
-| Azure | the value makes it | `az keyvault secret set --vault-name "$(tofu output -raw key_vault)" --name collector-headers --file collector-headers --encoding utf-8 --output none`, with the vault open and the right given as [in its section](#azure) |
+| Azure | the value makes it | `az keyvault secret set --vault-name "$(tofu output -raw key_vault)" --name collector-headers --file collector-headers --encoding utf-8 --output none` |
 
-3. What refers to it, such as `TELEMETRY_HEADERS_REF` in `environment`, and `tofu apply`.
+4. What refers to it, such as `TELEMETRY_HEADERS_REF` in `environment`, and `tofu apply`. On Azure give the right back and take `key_vault_open_to` out with this apply.
 
 **Restore.** The copies are those of the managed database, with every moment of the last days. A restore makes a second database beside the first, which stays. In this order:
 

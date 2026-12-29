@@ -33,6 +33,9 @@ test('a secret for a deployment that runs: the place is one the modules make, an
   const places = [...guide.matchAll(/-target='(\w+)\.(\w+)\["([a-z-]+)"\]'/g)].map(([, type, name, key]) => [type, name, key]);
   assert.deepEqual(places, [['google_secret_manager_secret', 'this', 'collector-headers'], ['aws_secretsmanager_secret', 'this', 'collector-headers']]);
   for (const [cloud, type] of [['gcp', places[0]?.[0]], ['aws', places[1]?.[0]]] as const) assert.match(read(`deploy/terraform/${cloud}/secrets.tf`), new RegExp(`resource "${type ?? ''}" "this" \\{\\s+for_each\\s+= local\\.secrets`), cloud);
+  const steps = /#### A secret for a deployment that runs[^]*?\n\*\*Restore/.exec(guide)?.[0] ?? '';
+  const order = ['`key_vault_open_to` and `tofu apply`', 'more_secrets = [', 'az keyvault secret set', '`TELEMETRY_HEADERS_REF`'].map((words) => steps.indexOf(words));
+  assert.ok(order.every((place, index) => place > (order[index - 1] ?? -1)), `Azure: the vault is open before the servers name the secret: ${order.join()}`);
   const lists = [...guide.matchAll(/more_secrets\s*=\s*\[([^\]]*)\]/g)].map(([, names = '']) => names);
   assert.ok(lists.length > 0 && lists.every((names) => names.includes('"model-key"')), lists.join('; '));
 });

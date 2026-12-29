@@ -30,7 +30,7 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 | WP13 | Evaluations and model upgrade pipeline | Opus | Fable (sets and red team: Sonnet) | done: part A (the gate), part B (reports for auditors, planned actions), part C (a real model). Arabic urgent rules moved to WP13d | 2026-12-28 |
 | WP13d | Arabic: urgent messages found by rules, without a model | Opus | Sonnet | not started; branch `wp-13d-arabic-urgent` holds the first attempt; waits for an agreed list of sentences and an Arabic speaker (owner action 6). **No customer use in Arabic before it is done** | |
 | WP14 | Deploy anywhere | Opus | Fable (recipes and guide: Sonnet) | done: part A (image, closed reader, one machine, release key), part A2 (backup and restore, browser tests), part B1 (Helm chart, tried on a cluster), part B2 (release workflow, rehearsed; blue and green), part C (modules for Google, AWS and Azure, planned against stand-ins, never applied: owner action 10) | 2026-12-28 |
-| WP15 | Observability, operations and audit evidence | Opus | Fable | in progress: part A (traces, metrics, logs) | |
+| WP15 | Observability, operations and audit evidence | Opus | Fable (correctness and recipes: Sonnet) | part A (traces, metrics, logs) done; part B (objectives, alerts, runbooks, cost and quality views, security export) in progress; part C (audit evidence, archive of a tenant) not started | |
 | WP16 | Security hardening | Fable | Opus | not started | |
 
 **Milestone B:** ready for a supervised pilot with a real customer. Not reached.
@@ -80,6 +80,17 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 Done: container runtime installed (Podman, 2026-12-24); GitHub repository created and `main` pushed, verify workflow green (2026-12-23).
 
 ## Log
+
+### WP15, part A — traces, metrics and logs — done 2026-12-29
+
+- **Built (0110):** the server sends what engineers need to any collector that speaks OTLP, without a new dependency; off by default. One span for each turn, with the calls of the model, the actions, the searches and the checks below it, named after the conventions of OpenTelemetry for GenAI. What may be said is a closed list in the kernel, each value with its form. Settings in the chart, Compose, systemd and the modules for clouds. Guide: `docs/guides/telemetry.md`.
+- **Accept:** a traced turn shows the spans of model and actions, right across concurrent tenants; made-up customer data in English and Arabic goes through every signal and the log, and nothing of it leaves (seen failing with planted leaks); a collector that hangs, refuses or answers wrongly holds up no turn. The official Collector of OpenTelemetry reads what is sent, record by record, as a job in GitHub.
+- **Checks on the final code a0c3ed6:** verify here exit 0; GitHub run 52436231987, all eight jobs green.
+- **Review, three rounds:** Fable (privacy, credential, tenants: no leak found; a tenant whose id has no letter was tagged as the platform, one tenant could crowd out the figures of others; fixed, fit to merge). Sonnet (behaviour without a test, a lost turn named wrongly, failures counted twice, an order for Azure that would have failed; fixed, fit to merge).
+- **From WP14:** on Google the version before of a changed settings file stays while old servers still name it.
+- **Not tried:** a vendor's own receiver, a collector inside a real cluster or cloud.
+- **Known limits:** ids of tenants are sent as they are, so none should name a person; actions a tenant made itself appear as `custom`; a killed server loses what it had not sent; the boxes for records are shared by all tenants; a job that fails on several tries counts one failure for each.
+- **On the way:** the computer lost power or crashed at 03:00 and left two small files of git empty; both were restored from git's own record, and the repository was checked.
 
 ### WP14, part C — the clouds — done 2026-12-28. WP14 is done
 

@@ -23,6 +23,8 @@ log '"event":"actions.unfinished"'
 
 Many at once mean that a system stopped answering while it was asked: [Actions are failing](actions-failing.md).
 
+An entry that says **outcome known, receipt not written yet** is another matter: the change ended and the platform knows how, and the ledger could not write its receipt (`"event":"actions.receipt.outstanding"` in the log, with the reason). Record nothing for it; it is refused. Find out why the ledger does not write, most often a signing key or a signing service that is not there ([Signing keys](../guides/signing.md)), and the entry goes with the next look at the list.
+
 ## Over
 
 The number is 0. It is also 0 for a tenant that is suspended or deleted, where nobody looks.

@@ -303,7 +303,7 @@ From here on the commands name the release that serves. It is `ameen` until you 
 serves=ameen
 ```
 
-**A new release** is its own directory with its chart and `pack-keys.json`, and your `values.yaml` copied into it (or a new `image.digest` in `values.yaml`), and then a rolling update:
+**A new release** is its own directory with its chart and `pack-keys.json`, and your `values.yaml` copied into it (or a new `image.digest` in `values.yaml`), and then a rolling update. Where the release notes say that the new version signs in a form the one before cannot check, read [versions side by side](#versions-side-by-side) first:
 
 ```
 helm upgrade "$serves" deploy/helm/ameen --namespace ameen --values values.yaml --set-file packKeys=pack-keys.json --wait --timeout 10m
@@ -327,7 +327,7 @@ The schema is brought up to date first, by a job that alone has the right to; wh
 
 **Where the database moves**, the job still runs under the network policies of the release before, and cannot reach the new address: put both into `network.database.to` with one upgrade, and change the address with the next.
 
-After the job, each new pod is ready before an old one stops taking requests. `helm rollback "$serves" --namespace ameen` goes back one release; migrations stay. With a front, do not roll back, because that asks for the number of pods of that time: upgrade again, from the directory of the release before. After a restore it would go back to the release in which everything was stopped: name one from `helm history "$serves" --namespace ameen` that served. A changed secret is read by new pods only: `kubectl --namespace ameen rollout restart "deployment/$serves-server"` (and `$serves-worker`).
+After the job, each new pod is ready before an old one stops taking requests. `helm rollback "$serves" --namespace ameen` goes back one release; migrations stay, and so does everything the newer version signed, which an older one may not be able to check ([versions side by side](#versions-side-by-side)). With a front, do not roll back, because that asks for the number of pods of that time: upgrade again, from the directory of the release before. After a restore it would go back to the release in which everything was stopped: name one from `helm history "$serves" --namespace ameen` that served. A changed secret is read by new pods only: `kubectl --namespace ameen rollout restart "deployment/$serves-server"` (and `$serves-worker`).
 
 | Value | |
 |---|---|
@@ -404,7 +404,7 @@ When that failed, the pods stay stopped and `kubectl --namespace ameen logs "job
 
 ## Blue and green
 
-In place of a rolling update: the new release starts beside the one that serves, you look at it, and one change sends everybody there. One change brings them back. It takes twice the pods and connections to the database for that time. Decision [0106](../decisions/0106-blue-and-green.md).
+In place of a rolling update: the new release starts beside the one that serves, you look at it, and one change sends everybody there. One change brings them back. It takes twice the pods and connections to the database for that time. Decision [0106](../decisions/0106-blue-and-green.md). Both colours write to the same ledgers: see [versions side by side](#versions-side-by-side) before the two are of versions that sign differently.
 
 Three releases of the chart, all with the same `values.yaml`: the one that serves (`ameen` here), the new one (`ameen-green`), and `ameen-front`, which is the way in and has no pods.
 
@@ -499,6 +499,20 @@ serves=$(kubectl --namespace ameen get service ameen-front --output 'jsonpath={.
 ```
 
 The next release is then the other colour, such as `ameen-blue`: put it, and what serves now, in the place of the two names. **Not with GitOps:** a tool that renders without asking the cluster would set the number of pods back at each round, and nobody would count them before a switch. There a release is a rolling update.
+
+## Versions side by side
+
+During a rolling update, with blue and green, and after going back, servers of two versions work on the same ledgers. That is safe as long as each can check what the other signs.
+
+**The form of a signature changed once, before the first release:** a signature names the time it was made at, and that time is signed with the message ([Signing keys](signing.md), decision [0118](../decisions/0118-signing-service-and-edge.md)). Nothing was released with the form of before, so no deployment has to cross this change. It is written down for whoever built from the source of before, and as the rule for any later change of this kind:
+
+- A server of the version before, on a ledger the new one has written to, goes on appending. It reads a receipt the new version wrote as damaged (`integrity_failed`), finds `checkpoint_invalid` and `receipt_invalid` when it verifies the ledger, refuses to purge it, and refuses a configuration bundle the new version exported (`signature_invalid`). Nothing is damaged: it cannot check the newer form.
+- **There is no way back after the first signature of the new version.** Going back to the version before leaves it with ledgers it reports as damaged. Go forward again.
+- **Do not recover a ledger from a server of the older version.** Its findings are signatures it cannot read; a recovery made there would put on record, signed by two people, that valid signatures are damage.
+- An offline check with the tool of the older version (`tools/verify-ledger.mjs`) reads an export, a pack of evidence or an archive of the new version as NOT VERIFIED. Use the tool of the release that made the file, or a later one.
+- So, for such a change: stop every server of the older version before the first of the newer one writes, in place of a rolling update, and change colours without letting the old one serve again.
+
+From this version on a signature that has a part the checking version does not know is refused with the words "it may have been made by a newer version, and is to be checked with that one", so a later change of this kind is named for what it is and not for a forgery.
 
 ## Backup and restore
 

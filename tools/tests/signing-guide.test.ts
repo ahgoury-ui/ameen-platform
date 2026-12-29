@@ -78,21 +78,66 @@ test('the commands of the guide, in its order and at its times: each value start
   assert.equal(existsSync(path('signing-key')), true);
 });
 
-test('the tool says how long the value is, and warns of one that some secret stores no longer take', (t) => {
-  if (!cryptoRegistry.isAvailable('ml-dsa-65')) return t.skip('without ML-DSA-65 the keys are short, and no value of 8 keys and 32 earlier ones is long');
+test('the tool says how long the value is, which is its true length, and warns of one above the limit and of none below it', (t) => {
+  // The length of a private ML-DSA-65 key differs between runtimes (54 or 4098 bytes), so nothing here is held against a fixed length.
+  const LIMIT = 20_000;
   const directory = makeTree(t, {});
   const held = makeSigningKeys('ledger-now').map((key) => cryptoRegistry.exportPrivateKey(key));
   const earlier = (count: number): unknown[] => Array.from({ length: count }, (_, n) => makeSigningKeys(`ledger-old-${n}`).map((key) => ({ ...cryptoRegistry.exportPublicKey(cryptoRegistry.publicKeyOf(key)), notAfter: '2026-01-01T00:00:00.000Z' }))).flat();
-  const tried = (count: number): { status: number | null; stderr: string } => {
+  const tried = (count: number): { bytes: number; stderr: string } => {
     writeFileSync(join(directory, 'signing-key'), JSON.stringify({ keys: held, earlier: earlier(count) }));
-    return run(directory, { tool: 'tools/make-signing-key.mjs', args: ['--after', 'signing-key', '--kid', 'ledger-next'] }, '2026-12-30T10:00:00Z');
+    const { status, stdout, stderr } = run(directory, { tool: 'tools/make-signing-key.mjs', args: ['--after', 'signing-key', '--kid', 'ledger-next'] }, '2026-12-30T10:00:00Z');
+    assert.equal(status, 0, stderr);
+    const [, said = ''] = /make-signing-key: the value is (\d+) bytes long/.exec(stderr) ?? [];
+    assert.equal(Number(said), Buffer.byteLength(stdout), 'the length it says is the length of what it printed');
+    assert.equal(/WARNING/.test(stderr), Buffer.byteLength(stdout) > LIMIT, `${said} bytes: ${stderr}`);
+    return { bytes: Buffer.byteLength(stdout), stderr };
   };
-  const short = tried(1);
-  assert.equal(short.status, 0, short.stderr);
-  const [, bytes = ''] = /make-signing-key: the value is (\d+) bytes long/.exec(short.stderr) ?? [];
-  assert.ok(Number(bytes) > 5_000 && Number(bytes) < 20_000, bytes);
-  assert.doesNotMatch(short.stderr, /WARNING/);
-  const long = tried(6);
-  assert.equal(long.status, 0, long.stderr);
+  const short = tried(0);
+  assert.ok(short.bytes <= LIMIT, `a value with two keys and no earlier one is ${short.bytes} bytes long`);
+  // More earlier keys, until the value is over the limit whatever the form of the keys here.
+  let [count, long] = [4, tried(4)];
+  while (long.bytes <= LIMIT && count < 1024) [count, long] = [count * 2, tried(count * 2)];
+  assert.ok(long.bytes > LIMIT, `${count} earlier keys make ${long.bytes} bytes`);
   assert.match(long.stderr, /WARNING: that is near or over what some secret stores take for one secret \(25 KB in the smallest we know of\)\. Leave out an earlier key/);
+});
+
+test('an option that means nothing in the mode it is given with is refused and named, and nothing is printed: --at with --after would otherwise be taken for the beginning of the new key', (t) => {
+  const directory = makeTree(t, {});
+  const tool = 'tools/make-signing-key.mjs';
+  const now = '2027-06-03T14:30:00Z';
+  const first = run(directory, { tool, args: ['--kid', 'ledger-a'] }, now);
+  assert.equal(first.status, 0, first.stderr);
+  writeFileSync(join(directory, 'signing-key'), first.stdout);
+  const cases: readonly (readonly [readonly string[], RegExp])[] = [
+    [['--after', 'signing-key', '--kid', 'ledger-b', '--at', now], /--at means nothing with --after: it belongs to --retire, where it says when the key ends\. The time for --after is --from/],
+    [['--retire', 'signing-key', '--kid', 'ledger-a', '--from', now], /--from means nothing with --retire: it belongs to --after/],
+    [['--forget', 'signing-key', '--kid', 'ledger-a', '--at', now], /--at means nothing with --forget/],
+    [['--public', 'signing-key', '--kid', 'ledger-a'], /--kid means nothing with --public/],
+    [['--kid', 'ledger-c', '--from', now], /--from means nothing where a first key is made/],
+  ];
+  for (const [args, said] of cases) {
+    const refused = run(directory, { tool, args }, now);
+    assert.deepEqual([refused.status, refused.stdout], [1, ''], args.join(' '));
+    assert.match(refused.stderr, said, args.join(' '));
+  }
+});
+
+test('a value whose last key has ended: the next key begins at once, because until it began nothing would be signed; a later beginning is refused, and the refusal says what to do', async (t) => {
+  const directory = makeTree(t, {});
+  const tool = 'tools/make-signing-key.mjs';
+  const ended = { keys: makeSigningKeys('ledger-a').map((key) => ({ ...cryptoRegistry.exportPrivateKey(key), notAfter: '2027-06-01T00:00:00.000Z' })), earlier: [] };
+  writeFileSync(join(directory, 'signing-key'), JSON.stringify(ended));
+  const now = '2027-06-03T14:30:00Z';
+  const later = run(directory, { tool, args: ['--after', 'signing-key', '--kid', 'ledger-b', '--from', '2027-06-03T15:30:00Z'] }, now);
+  assert.deepEqual([later.status, later.stdout], [1, '']);
+  assert.match(later.stderr, /no Ed25519 key of the file could sign from 2027-06-03T14:30:00\.000Z until 2027-06-03T15:30:00\.000Z, when the next key begins: a server would not start then, or would sign nothing\. No key of the file can sign now: leave --from out, and the new key begins at once \(2027-06-03T14:30:00\.000Z\)/);
+  const made = run(directory, { tool, args: ['--after', 'signing-key', '--kid', 'ledger-b'] }, now);
+  assert.equal(made.status, 0, made.stderr);
+  assert.match(made.stderr, /no key of the value could sign any more, so ledger-b begins to sign at once \(2027-06-03T14:30:00\.000Z\); put this value on every server now/);
+  assert.deepEqual(await signsWith(made.stdout, now), ['ledger-b']);
+  // The key that ended keeps its public half, so that what it signed goes on verifying.
+  const kept = (JSON.parse(made.stdout) as { earlier: { kid: string; pkcs8?: string }[] }).earlier;
+  assert.ok(kept.length > 0 && kept.every(({ kid, pkcs8 }) => kid === 'ledger-a' && pkcs8 === undefined));
+  assert.match(GUIDE, /begins at once/);
 });

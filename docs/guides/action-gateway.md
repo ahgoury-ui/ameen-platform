@@ -83,6 +83,8 @@ await gateway.unfinished.settle(scope, id, { principal: operations, carriedOut: 
 
 That writes the missing receipt and settles the request. Decision [0057](../decisions/0057-second-person-and-interrupted-writes.md).
 
+The list also holds writes whose outcome is known and whose receipt could not be written yet, for instance while the ledger cannot sign: `reason: 'receipt_outstanding'`, with `outcome` as the receipt will state it. Nothing is to be found out for these, and `settle` refuses them (`conflict`, reason `receipt_outstanding`), so that nobody records "not carried out" over a change that was carried out. Each look at the list tries the receipt again and says `actions.receipt.outstanding` in the log while it cannot be written; the item goes when it can. Its note keeps the receipt beyond the time the request itself is forgotten.
+
 ## Bindings and connectors
 
 A tenant's binding or connector takes effect through maker–checker:

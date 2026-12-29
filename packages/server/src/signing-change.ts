@@ -5,6 +5,7 @@
  */
 import { ErrorCodes, PlatformError, cryptoRegistry, type PrivateKeyRecord, type SignatureAlgorithm, type SigningKeyRecord } from '@ameen/kernel';
 import { makeSigningKeys } from './secrets.js';
+import { validAt } from '@ameen/trust';
 import { parseSigningKeySet, signingGap } from './signing.js';
 
 interface Times {
@@ -43,8 +44,12 @@ function publicOf({ alg, kid, pkcs8, notBefore, notAfter }: Held): SigningKeyRec
 export interface KeyChange {
   /** The name of the new key. No key of the file may have it. */
   readonly kid: string;
-  /** When the new key begins to sign, in milliseconds. Every node must have the new file before. */
-  readonly from: number;
+  /**
+   * When the new key begins to sign, in milliseconds. Every node must have the new file before.
+   * Left out: in one hour; or at once, where no key of the file can sign any more, because every
+   * moment until it begins nothing would be signed.
+   */
+  readonly from?: number;
   readonly now: number;
 }
 
@@ -53,8 +58,10 @@ export interface KeyChange {
  * after that, unless they end earlier; one whose time is over already gives up its private half
  * and stays as a public key, so that what it signed goes on verifying.
  */
-export function changeSigningKeys(text: string, { kid, from, now }: KeyChange): SigningKeyFile {
+export function changeSigningKeys(text: string, { kid, from: given, now }: KeyChange): SigningKeyFile {
   const file = read(text);
+  const none = !file.keys.some((key) => key.alg === 'ed25519' && validAt(key, now));
+  const from = given ?? (none ? now : now + OVERLAP_MS);
   if (!KID.test(kid)) throw refuse('a key id takes letters, digits, dots, hyphens and underscores');
   if ([...file.keys, ...file.earlier].some((key) => key.kid === kid)) throw refuse(`there is a key ${kid} already; a new key needs a name of its own`);
   if (!Number.isFinite(from) || from < now) throw refuse('the new key cannot begin in the past: what was signed since would not verify');
@@ -70,7 +77,7 @@ export function changeSigningKeys(text: string, { kid, from, now }: KeyChange): 
     if (until <= now && open) earlier.unshift(open);
     else keys.push({ ...key, notAfter: iso(until) });
   }
-  return checked({ keys, earlier }, now, 'Let the new key begin before the last of them ends.');
+  return checked({ keys, earlier }, now, none ? `No key of the file can sign now: leave --from out, and the new key begins at once (${iso(now)}); put the value on every server at once.` : 'Let the new key begin before the last of them ends.');
 }
 
 /**

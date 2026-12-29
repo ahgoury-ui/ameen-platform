@@ -29,7 +29,7 @@ A key with a time signs only at moments inside it, and a signature under it coun
 node tools/make-signing-key.mjs --after signing-key --kid ledger-2027-06 --from 2027-06-01T00:00:00Z > signing-key.next
 ```
 
-This prints the present value with a new key in front that begins to sign at `--from` (without it: in one hour). The key before it stays valid for one hour after that time, for a node whose clock is behind. A key whose time is over already gives up its private half and stays in `earlier`, so that what it signed goes on verifying.
+This prints the present value with a new key in front that begins to sign at `--from` (without it: in one hour). Where no key of the value can sign any more, because the last one has ended, leave `--from` out: the new key then begins at once, the tool says so, and a later beginning is refused, since nothing would be signed until then. The key before it stays valid for one hour after that time, for a node whose clock is behind. A key whose time is over already gives up its private half and stays in `earlier`, so that what it signed goes on verifying.
 
 1. Put the new value into the secret store in place of the old one.
 2. **Restart every server before the time of `--from`**, one after the other. Until that time all of them sign with the earlier key, whichever value they have; from then on those with the new value sign with the new key.
@@ -41,7 +41,7 @@ node tools/make-signing-key.mjs --public signing-key.next > keys.json
 
 **A server that still runs with the value of before, one hour after `--from`, signs checkpoints the others refuse** (`checkpoint_invalid`, naming the key and the time): in its value the earlier key has no end. Each ledger it wrote a checkpoint to is then refused for a purge until two operators [recover it](control-plane.md). Choose `--from` far enough ahead to restart everything, and look for `trust.signing_key.change_ahead` in the log of each server.
 
-The tool writes no file. It reads the present value and prints the next one whole, so a run that is interrupted leaves what was there. **It refuses to print a value with which no key could sign for a time**, and names that time. Up to 8 keys that can sign and 32 earlier ones are kept. `--now <time>` lets it take another time for the present, to try a change beforehand.
+The tool writes no file. It reads the present value and prints the next one whole, so a run that is interrupted leaves what was there. **It refuses to print a value with which no key could sign for a time**, and names that time. Up to 8 keys that can sign and 32 earlier ones are kept. `--now <time>` lets it take another time for the present, to try a change beforehand. An option that means nothing in the mode it is given with is refused, and nothing is printed: `--from` belongs to `--after`, `--at` to `--retire`.
 
 ## Taking a key out
 
@@ -59,15 +59,36 @@ node tools/make-signing-key.mjs --retire signing-key --kid ledger-2027-06 --at 2
 
 `--at` is the moment from which the key is not to be believed (without it: now). Put this value in place and restart the servers once more. The key has lost its private half, and what was signed with it after `--at` no longer verifies, also what your own servers signed in that time; the ledgers concerned show `checkpoint_invalid` or `receipt_invalid` and are recovered by two operators. Hand the public keys on again (`--public`).
 
+**What the two operators see and accept.** Up to 200 findings are listed one by one. Where there are more, the same findings are also given as runs (`runs`): all findings of one kind and one cause, with the first and the last record they are on, how many there are, how many of them are not in the list, and the first of them in full. A recovery accepts the runs, each tied to every record it was found on; so a ledger that went on signing for a long time before the theft was noticed is recovered in one step. One record of a run changed afterwards, or one more of that kind, is new damage. More than 200 runs, or findings that belong to no record, cannot be accepted: then a restore is what is left. A purge that later removes the front of a run says in its signed statement what is left of it.
+
+**A receipt that was accepted this way stays what it is.** The ledger verifies and goes on, and the receipt is on record in it, but asking for that receipt by its id answers `integrity_failed`: it was signed when its key was no longer to be believed, and no recovery makes it a valid receipt. Requests that hold such a receipt show that error; what the action did is in the system it was sent to.
+
 Asked for in the other order, the tool refuses: `no Ed25519 key of the file could sign from … until …, when the next key begins`. With `--at` in the future the key keeps its private half and signs until then, if another key signs from that time on.
 
 A key that is not to be believed at all is left out of the secret and of the public keys you hand on. Everything it signed is then unverifiable, and a restore refuses the ledgers it signed.
 
-**What this does not do.** The time a signature is held against is written by whoever signs. Somebody who holds a stolen key signs with a time inside its validity. Inside a ledger that is found when anything was written before it later than the key's end, signed for or not: a key signs nothing behind that. It is **not** found when the holder of the key can also write to the database and nothing was signed with a later key since: they can then replace the records that no checkpoint signs for yet and add their own, all dated inside the time of the key. A ledger rewritten from its first record under a stolen key, with every time inside the key's validity, verifies offline; in the platform the remembered checkpoint stands against that. Ask for `--min-sequence`, and keep exports.
+**What this does not do.** The time a signature is held against is written by whoever signs. Somebody who holds a stolen key signs with a time inside its validity. Inside a ledger that is found where a valid signature made five minutes or more after the key's end stands before theirs: a key signs nothing behind that. It is **not** found when nothing was signed with a later key since, or when the holder of the key can also write to the database and replaces what stands there: the records behind the last checkpoint are covered by no signature, and the time a record says it was written at is not held against a key, because whoever writes to the database sets it. A ledger rewritten from its first record under a stolen key, with every time inside the key's validity, verifies offline; in the platform the remembered checkpoint stands against that. Ask for `--min-sequence`, and keep exports.
+
+## Clocks
+
+The time of a signature is the clock of the server that made it, and the rule above reads those times. What it costs a ledger nobody tampered with:
+
+- **Nothing**, while every server's clock is within five minutes of the others around a change of keys. A clock that was wrong at another time, by any amount, changes nothing at later changes, and the time a record says it was written at is never held against a key.
+- **A signature made at a wrong time** is one finding if its key later gets an end before that time: a checkpoint a server signed while its clock said next year, under a key that ends this year.
+- **A clock that runs ahead past the beginning of the next key** while that key is already in the value makes the server sign with the next key; when the clock is put right it signs with the present key again, and what it signs then stands behind a later signature and is reported, until the real change. The same holds for a server whose clock falls back behind the end of a key after the change.
+
+In each case the findings name the key and the times, two operators accept them with one recovery, and they do not come back at later changes of keys: the order is counted from the last recovery. Keep the clocks of the servers set by the same source.
 
 ## The length of the value
 
-The tool says how long the value is. It grows by about 3 KB with every key that moves to `earlier`, and secret stores take one secret up to a length of their own:
+The tool says how long the value is. How long that is depends on the runtime that makes the key: a private ML-DSA-65 key is written either as its seed alone (54 bytes) or with the key worked out from it (4098 bytes), and both forms are read by every runtime that has the algorithm, so a key made on one machine works on another. Measured with the tool:
+
+| | first value | after one change | each further change | warning at 20 000 bytes | over 25 000 bytes |
+|---|---|---|---|---|---|
+| long form (Node 24.11 with OpenSSL 3.5.4) | 5.6 KB | 11.4 KB | +2.9 KB | at the 4th change | at the 6th |
+| seed alone (expected of the Node of the image, 24.24; reckoned, not measured there) | 0.2 KB | 0.6 KB | +2.9 KB | at the 8th change | at the 10th |
+
+The growth is the public half of the key that moves to `earlier`, which is the same in both forms. Secret stores take one secret up to a length of their own:
 
 - Azure Key Vault: "a maximum size of 25 KB each" (<https://learn.microsoft.com/en-us/azure/key-vault/secrets/about-secrets>)
 - AWS Secrets Manager: secret value size 65,536 bytes (<https://docs.aws.amazon.com/secretsmanager/latest/userguide/reference_limits.html>)
@@ -100,7 +121,7 @@ The keys can be held by a service of yours in place of the secret: the kernel's 
 - The platform checks every answer under the service's public keys before it stores anything with it. An answer that is not a valid signature by exactly the keys that were asked for signs nothing (`signature_invalid`).
 - Whatever the service fails or refuses with, it counts as away (`unavailable`): nothing it says is taken for damage of a ledger.
 - The service is waited for 10 seconds. **After it did not answer it is not asked for a while**: 10 seconds, then twice as long each time, up to a minute. One caller in that time waits; the others are told at once that it is away. So a service that hangs does not hold every record of every tenant for 10 seconds; it also means that a service that is back is used again only when the pause is over.
-- Its list of keys is used for 30 seconds before it is asked again. Where a signature names a key that is not on the list, the service is asked once more at once, since it may have begun to use a new key; for at most 8 unknown key ids in those 30 seconds.
+- Its list of keys is used for 30 seconds before it is asked again. Where a signature names a key that is not on the list, the service is asked once more, since it may have begun to use a new key: once for each such id, and at most once in 3.75 seconds, however many ids somebody makes up. A key that is new is therefore known after that time at the latest. The list a server holds stays in force while the service does not answer such a question.
 - While it is away, nothing is signed and nothing is checked: a due checkpoint is reported (`trust.checkpoint.failed`, with the ledger) and tried again, each ledger stops at its limit of records without a checkpoint, which is not raised, receipts are not written, and a receipt that is read is refused as unavailable, not as damaged.
 
 ## Limits
@@ -108,5 +129,6 @@ The keys can be held by a service of yours in place of the secret: the kernel's 
 - One set of keys signs for all tenants. A signer that cannot sign stops all of them, each at its own limit.
 - No adapter for a service outside exists, and none was tried against a real one.
 - Nothing in the console changes a signing key.
-- The time of a signature is the clock of the server that made it. Servers whose clocks differ by more than five minutes around the end of a key can write a ledger that does not verify.
+- The time of a signature is the clock of the server that made it. Servers whose clocks differ by more than five minutes around a change of keys write signatures that are reported, and that two operators accept once: see [Clocks](#clocks).
+- A server of a version before this one cannot check what this one signs: see [Deploy](deploy.md#versions-side-by-side).
 - Pack signatures are another matter: [Packs](packs.md). Their keys have no time of validity.

@@ -90,6 +90,8 @@ Exit code 0: verified. 1: not verified, with one line per finding. 2: the check 
 | `wrong_ledger` | A record, or the export, belongs to another ledger |
 | `algorithm_refused`, `malformed` | An algorithm that is not accepted, or something that is not a record: also a line that repeats a key or is not spelled as the exporter spells it |
 
+At most 200 findings are listed one by one. Where there are more, `runs` gives them together: all findings of one kind and one cause, with the first and the last record, how many there are, how many are not in the list, and the first in full. A recovery accepts such runs ([decision 0059](../decisions/0059-recovery-of-a-damaged-ledger.md)).
+
 A line of an export ends with a line feed; keep the file as it was written. A note is printed when the keys you gave include an algorithm, such as ML-DSA-65, that some signatures do not carry; with `--require` that is a finding.
 
 In code: `verifyLedgerExport(text, { trustedKeys })`, or `ExportVerifier` line by line.

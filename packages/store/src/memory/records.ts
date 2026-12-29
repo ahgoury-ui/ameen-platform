@@ -55,7 +55,8 @@ export function memoryKv(clock: Clock): MemoryKv {
       return removed;
     },
     groups: (tenantId, beginning = '') => data.of(tenantId).values().flatMap((row) => (live(row) && row.value.startsWith(beginning) ? [row.group] : [])),
-    clear: (tenantId, group) => void (group === undefined ? data.of(tenantId).clear() : data.of(tenantId).prune((row) => row.group === group, Number.MAX_SAFE_INTEGER)),
+    // One namespace is a part of the entries of the tenant: taken from the same place, so that it cannot be another tenant's.
+    clear: (tenantId, group) => void data.of(tenantId).prune((row) => group === undefined || row.group === group, Number.MAX_SAFE_INTEGER),
     size: () => [...data.entries()].reduce((sum, [, table]) => sum + table.size, 0),
   };
 }

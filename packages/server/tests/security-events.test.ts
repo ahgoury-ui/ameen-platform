@@ -107,6 +107,15 @@ test('a worker brings what is recorded within a moment, serves others while one 
   const seen = b.got.length;
   await b.add(tenantScope('demo-shop-5'), 'identity.api_key.issued');
   await until('a record wakes its tenant', () => b.got.length === seen + 1);
+  // One that is switched on is served within seconds, although it was found without an export just before.
+  const late = tenantScope('demo-shop-7');
+  await node.set(late, null, { ...by, replaces: (await node.view(late)).version });
+  await until('the end of one is sent', () => b.got.at(-1)?.events.at(-1).status_code === 'off');
+  await b.add(late, 'orders.rule.changed');
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  await node.set(late, settingsOf('demo-shop-7'), { ...by, replaces: (await b.store.storage.kv.get(late, 'server.security_export', 'settings'))?.version ?? 0 });
+  b.clock.advance(11_000);
+  await until('it is found again before the next look at everybody', () => b.got.at(-1)?.events[0].metadata.event_code === 'security.export.configured' && b.got.at(-1)?.events.at(-1).status_code !== 'off');
   broken = false;
   b.clock.advance(61_000);
   await until('the one that failed is served', () => b.got.some(({ url }) => url.endsWith('shop-1')));

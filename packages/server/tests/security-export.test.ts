@@ -101,7 +101,7 @@ test('while the receiver fails it is tried again with growing pauses, in smaller
   b.answer = (_request, { events }) => (sizes.push(events.length), { status });
   assert.equal(await node.delivery.deliver(SHOP), 'waiting');
   const { delivery } = await node.view(SHOP);
-  assert.deepEqual([delivery.status, delivery.failure, delivery.failingSince, delivery.nextAt, delivery.through], ['failing', 'answered_503', new Date(START).toISOString(), new Date(START + 2 * SECOND).toISOString(), 0]);
+  assert.deepEqual([delivery.status, delivery.failure, delivery.failingSince, delivery.nextAt, delivery.through], ['failing', 'answered_503', new Date(START).toISOString(), new Date(START + 2 * SECOND).toISOString(), undefined]);
   assert.equal(await node.delivery.deliver(SHOP), 'waiting');
   assert.equal(sizes.length, 1, 'it is left alone until then');
   const waits: number[] = [];

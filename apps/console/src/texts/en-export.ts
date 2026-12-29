@@ -8,5 +8,5 @@ export const enExport = {
   'l.credentialRef': 'Where the secret lies', 'h.exportSecret': 'A reference such as env:NAME, as the operator has arranged it for you. Never the secret itself.',
   'l.authScheme': 'Word before the secret', 'h.authScheme': 'What your system expects in the Authorization header, such as Bearer or Splunk.',
   'l.deliveredAt': 'Last delivery', 'l.deliveredThrough': 'Delivered up to record', 'l.failingSince': 'Failing since', 'l.exportFailure': 'Why it failed', 'l.nextTry': 'Next try',
-  'v.delivering': 'delivering', 'v.failing': 'failing',
+  'v.off': 'off', 'v.delivering': 'delivering', 'v.failing': 'failing',
 } as const;

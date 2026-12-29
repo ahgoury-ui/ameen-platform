@@ -9,5 +9,5 @@ export const arExport: Readonly<Record<keyof typeof enExport, string>> = {
   'l.credentialRef': 'مكان السر', 'h.exportSecret': 'مرجع مثل env:NAME كما رتّبه المشغّل لكم، وليس السر نفسه أبدًا.',
   'l.authScheme': 'الكلمة قبل السر', 'h.authScheme': 'ما يتوقعه نظامكم في ترويسة Authorization، مثل Bearer أو Splunk.',
   'l.deliveredAt': 'آخر تسليم', 'l.deliveredThrough': 'سُلّم حتى السجل رقم', 'l.failingSince': 'متعثر منذ', 'l.exportFailure': 'سبب التعثر', 'l.nextTry': 'المحاولة التالية',
-  'v.delivering': 'يُرسل', 'v.failing': 'متعثر',
+  'v.off': 'متوقف', 'v.delivering': 'يُرسل', 'v.failing': 'متعثر',
 };

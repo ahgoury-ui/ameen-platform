@@ -52,7 +52,7 @@ export function createSecurityExport(deps: ExportSettingsDeps & Omit<DeliveryDep
       const { url, credentialRef, scheme, begins } = kept;
       const state = await delivery.state(scope);
       const { deliveredAt, failingSince, failure, nextAt, after }: Partial<ExportState> = state?.begins === begins ? state : {};
-      const known = Object.fromEntries(Object.entries({ deliveredAt, failingSince, failure, nextAt, through: after }).filter(([, value]) => value !== undefined));
+      const known = Object.fromEntries(Object.entries({ deliveredAt, failingSince, failure, nextAt, through: deliveredAt === undefined ? undefined : after }).filter(([, value]) => value !== undefined));
       return { on: true, settings: { url, credentialRef, scheme }, version, delivery: { status: failingSince === undefined ? 'delivering' : 'failing', ...known } };
     },
   } satisfies SecurityExport);
@@ -79,8 +79,8 @@ export interface Exporter {
 
 /** A receiver that does not answer keeps one of these for as long as a request may take, and no other tenant waits for it. */
 const AT_ONCE = 8;
-/** A tenant that has no export is not asked again for every record it writes. */
-const OFF_MS = 60_000;
+/** A tenant that has no export is not asked again for every record it writes, only once in this time. */
+const OFF_MS = 10_000;
 
 /** How long a tenant's receiver has not taken anything, said while it fails and once more when it works again. */
 function failingFigure(telemetry: ExporterOptions['telemetry']): { say(tenant: string, seconds: number): void; settle(served: ReadonlySet<string>): void } {
@@ -155,9 +155,9 @@ function createRounds(look: (id: string) => Promise<Ended>, { log, now }: Export
     serve() {
       for (const [id, anyway] of due) {
         if (isStopped() || working.size >= AT_ONCE) return;
-        if (working.has(id)) continue;
+        if (working.has(id) || (!anyway && (off.get(id) ?? 0) > now())) continue;
         due.delete(id);
-        if (anyway || (off.get(id) ?? 0) <= now()) working.set(id, one(id));
+        working.set(id, one(id));
       }
     },
   };

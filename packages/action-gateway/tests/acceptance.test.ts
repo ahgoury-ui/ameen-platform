@@ -6,7 +6,7 @@
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { canonicalJson, cryptoRegistry, type ActionOutcome, type JsonObject, type JsonValue } from '@ameen/kernel';
+import { canonicalJson, cryptoRegistry, sessionName, type ActionOutcome, type JsonObject, type JsonValue } from '@ameen/kernel';
 import { CARD, CONNECTOR, EMAIL, HOTEL, LOOKUP, LOOKUP_BINDING, NATIONAL_ID, REFUND_BINDING, SHOP, bench, connected, everythingKept, reply, tenant, tokenOf, type Bench } from './fakes.js';
 
 const REFUND_ARGS = { orderId: 'o-1', total: '120.00' };
@@ -117,7 +117,7 @@ test('a confirmation from another session, another customer or another tenant is
   const wrongSession = await made.confirm(token, { sessionId: 'sess-2' });
   assert.equal(failedWith(wrongSession), 'confirmation_invalid');
   const refusal = made.ledger.receipt(wrongSession.receiptId) as unknown as JsonObject;
-  assert.deepEqual([refusal['stage'], refusal['outcome'], refusal['sessionId'], refusal['continues']], ['confirmation', 'refused', 'sess-2', asked.receiptId]);
+  assert.deepEqual([refusal['stage'], refusal['outcome'], refusal['sessionId'], refusal['continues']], ['confirmation', 'refused', sessionName(cryptoRegistry, 'demo-shop', 'sess-2'), asked.receiptId]);
 
   const wrongCustomer = await made.confirm(token, { customer: { id: 'cust-8', authLevel: 'authenticated' }, actor: { kind: 'customer', id: 'cust-8' } });
   assert.equal(failedWith(wrongCustomer), 'confirmation_invalid');

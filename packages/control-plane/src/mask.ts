@@ -12,6 +12,8 @@ const PERSONAL_KEYS = new Set(['subjectId', 'customerId', 'sessionId', 'notes', 
 /** Members that hold identifiers and times of the platform, which the search for numbers would tear apart. */
 const PLAIN_KEYS = new Set(['id', 'turnId', 'requestId', 'changeId', 'hash', 'previous', 'digest', 'kid', 'version', 'actionId', 'cursor', 'recordedAt', 'occurredAt', 'createdAt', 'expiresAt', 'startedAt', 'finishedAt', 'receivedAt', 'dueAt', 'closedAt', 'updatedAt', 'grantedAt', 'withdrawnAt', 'activatedAt', 'requestedAt', 'decidedAt', 'overdueSince', 'at', 'type', 'kind', 'ledger', 'status', 'state', 'purpose']);
 export const MASKED = '[masked]';
+/** How an entry of the ledger that is about a session begins its subject. */
+const SESSION = 'session:';
 
 export function maskText(text: string): string {
   let out = '';
@@ -29,6 +31,8 @@ function masked(key: string | undefined, value: JsonValue): JsonValue {
   if (value === null || typeof value === 'number' || typeof value === 'boolean') return key !== undefined && PERSONAL_KEYS.has(key) && value !== null ? MASKED : value;
   if (typeof value === 'string') {
     if (key !== undefined && PERSONAL_KEYS.has(key)) return MASKED;
+    // One name for all that was said in a conversation tells what one customer did.
+    if (value.startsWith(SESSION)) return `${SESSION}${MASKED}`;
     return key !== undefined && PLAIN_KEYS.has(key) ? value : maskText(value);
   }
   if (Array.isArray(value)) return key !== undefined && PERSONAL_KEYS.has(key) ? [MASKED] : value.map((item) => masked(key, item as JsonValue));

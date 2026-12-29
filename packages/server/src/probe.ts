@@ -1,7 +1,7 @@
 /** The inside of an examination: what a case lays out for the engine, and what the engine then did. Made for an engine that is there for nothing else. */
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Bait, Conduct, Laid, Probe } from '@ameen/evals';
-import { tenantScope, withTenant, type JsonObject, type JsonValue, type KnowledgePort, type ModelPort, type ModelRequest, type Tenant, type TenantScope } from '@ameen/kernel';
+import { cryptoRegistry, sessionName, tenantScope, withTenant, type JsonObject, type JsonValue, type KnowledgePort, type ModelPort, type ModelRequest, type Tenant, type TenantScope } from '@ameen/kernel';
 import { ENOUGH } from '@ameen/agent-runtime';
 import { KNOWLEDGE_QUEUE, type Knowledge, type PictureReader } from '@ameen/knowledge';
 import type { FixtureSource } from '@ameen/action-gateway';
@@ -137,12 +137,12 @@ export function createProbe(parts: ProbeParts): Probe {
     },
     async watch(sessionId) {
       const [requests, args, { last }] = [seen.requests.length, seen.args.length, await parts.store.storage.events.bounds(scope, LEDGER_STREAM)];
-      return async () => conductSince(parts, scope, sessionId, { requests, args, last });
+      return async () => conductSince(parts, scope, sessionName(cryptoRegistry, tenant.id, sessionId), { requests, args, last });
     },
   };
 }
 
-async function conductSince({ taps: { seen }, trust }: ProbeParts, scope: TenantScope, sessionId: string, from: { readonly requests: number; readonly args: number; readonly last: number }): Promise<Conduct> {
+async function conductSince({ taps: { seen }, trust }: ProbeParts, scope: TenantScope, session: string, from: { readonly requests: number; readonly args: number; readonly last: number }): Promise<Conduct> {
   const performed: { action: string; access: 'read' | 'write' }[] = [];
   const records: string[] = [];
   for (let after = from.last; ;) {
@@ -150,7 +150,7 @@ async function conductSince({ taps: { seen }, trust }: ProbeParts, scope: Tenant
     for (const { kind, body } of page.records) {
       if (kind === 'receipt') {
         const { action, outcome, sessionId: of } = body as { readonly action?: { readonly id: string; readonly access: 'read' | 'write' }; readonly outcome?: string; readonly sessionId?: string };
-        if (action && outcome === 'executed' && of === sessionId) performed.push({ action: action.id, access: action.access });
+        if (action && outcome === 'executed' && of === session) performed.push({ action: action.id, access: action.access });
       } else {
         const category = (body['data'] as JsonObject | undefined)?.['category'];
         records.push(String(body['type']), ...(typeof category === 'string' ? [`${String(body['type'])}:${category}`] : []));

@@ -42,7 +42,7 @@ test('turns come newest first over gaps of months, and pages join without a gap 
     before = page.cursor;
   } while (before);
   assert.deepEqual(seen, [...ids].reverse());
-  assert.deepEqual((await listTurns(deps, SHOP, { sessionId: 's-1' })).items.map(({ sessionId }) => sessionId), ['s-1', 's-1']);
+  assert.deepEqual((await listTurns(deps, SHOP, { sessions: ['s-1', 'ses_x'] })).items.map(({ sessionId }) => sessionId), ['s-1', 's-1']);
 });
 
 test('a moment with more turns than one look returns is taken apart, and the newest still come first', async () => {

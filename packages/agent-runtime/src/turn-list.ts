@@ -9,7 +9,7 @@ import { turnStream } from './journal.js';
 
 export interface TurnSummary {
   readonly turnId: string;
-  /** Absent while the turn runs, and for one that never began. */
+  /** The name records have for the session. Absent while the turn runs, and for one that never began. */
   readonly sessionId?: string;
   readonly trace?: TurnTrace;
   readonly state: 'ended' | 'running' | 'abandoned';
@@ -18,7 +18,7 @@ export interface TurnSummary {
 export interface TurnListOptions {
   /** Only turns older than this one: the last of the page before. */
   readonly before?: string;
-  /** Only turns of this session. */
+  /** Only turns of this session, by its id or by the name records have for it. */
   readonly sessionId?: string;
   /** Default 25, at most 100. */
   readonly limit?: number;
@@ -76,8 +76,8 @@ async function summaryOf({ events }: Deps, scope: TenantScope, turnId: string): 
   return { turnId, state: 'ended', ...(typeof sessionId === 'string' ? { sessionId } : {}), ...(trace ? { trace: trace as unknown as TurnTrace } : {}) };
 }
 
-export async function listTurns(deps: Deps, scope: TenantScope, options: TurnListOptions = {}): Promise<TurnPage> {
-  const { before = 'turn_~', sessionId, limit = 25 } = options;
+export async function listTurns(deps: Deps, scope: TenantScope, options: Omit<TurnListOptions, 'sessionId'> & { readonly sessions?: readonly string[] } = {}): Promise<TurnPage> {
+  const { before = 'turn_~', sessions, limit = 25 } = options;
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100 || (options.before !== undefined && !TURN_ID.test(before))) throw new PlatformError(ErrorCodes.VALIDATION_FAILED, 'runtime: the page of turns is not usable');
   const items: TurnSummary[] = [];
   const first = await deps.holdings.list(scope, 'events', { prefix: turnStream('turn_'), limit: 1 });
@@ -90,7 +90,7 @@ export async function listTurns(deps: Deps, scope: TenantScope, options: TurnLis
     for await (const turnId of idsUnder(deps, scope, timeText(window).slice(-WINDOW_CHARS), before)) {
       const found = await summaryOf(deps, scope, turnId);
       lookedAt += 1;
-      if (found && (sessionId === undefined || found.sessionId === sessionId)) items.push(found);
+      if (found && (sessions === undefined || (found.sessionId !== undefined && sessions.includes(found.sessionId)))) items.push(found);
       if (items.length >= limit || lookedAt >= MAX_LOOKED_AT) return { items, cursor: turnId };
     }
   }

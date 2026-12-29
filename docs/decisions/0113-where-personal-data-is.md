@@ -33,6 +33,12 @@ Date: 2026-12-29. Work package: WP15, part C. How to use it: the guides [Trust](
 
 **Somebody who has not signed in** is nobody a request could name. Their sessions and answers are gone after 24 hours; the records of their turns go with the rule `transcripts`.
 
+**Records name a session and do not hold its id.** The id of a session is a secret. For somebody who has not signed in it is all they have to show, for 24 hours, and staff, an auditor, an archive and a customer's security system read what is recorded. So the ledger, receipts, the records of turns, the usage of models and what waits for staff name a session by a digest that belongs to one tenant (`sessionName` in the kernel, `ses_` and 44 letters).
+- *Masking it wherever it is shown* was refused: it was forgotten once already, in the subject of an entry, and a signed record cannot be corrected afterwards.
+- A conversation is found by its id as well as by its name. In a pack of evidence the name is masked too, because it would tell what one customer did.
+- The id itself is only where a turn runs or waits for an answer: `runtime.turn.*` while the turn runs, `runtime.results` and `actions.pending`. None of these is shown or put into an archive.
+- Records from before this change still hold ids. Those sessions are over after 24 hours, and the pack masks them.
+
 **An erasure is not undone by what is under way.**
 - *Waiting for everything to stop* would need a lock over all servers. *Erasing twice*, now and later, leaves the time in between and never says when it is done.
 - So a person is marked first and looked for afterwards. Whoever keeps something takes a stamp when the work begins, writes the index before the thing, keeps the thing, and asks whether the stamp still holds. If it does not, they take back what they wrote. In whatever order the two run, either the erasure finds the thing or the writer finds the mark.

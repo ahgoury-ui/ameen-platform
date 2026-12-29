@@ -70,7 +70,7 @@ async function goOn(ctx: TurnContext, intent: Intent, bad?: string): Promise<Par
 
 /** A yes or a no from anyone but the customer in person. It changes nothing: the question stays as it was, for the customer to answer. */
 async function notTheCustomer(ctx: TurnContext): Promise<Part> {
-  await ctx.audit('runtime.confirmation.refused', `session:${ctx.request.sessionId}`, { requestId: ctx.turnId, reason: 'not_the_customer' });
+  await ctx.audit('runtime.confirmation.refused', `session:${ctx.sessionName}`, { requestId: ctx.turnId, reason: 'not_the_customer' });
   const error = { code: ErrorCodes.FORBIDDEN, message: publicMessageFor(ErrorCodes.FORBIDDEN), retryable: false };
   const reason = reasonOf(error, ctx.locale);
   ctx.fixed.add(reason);
@@ -155,7 +155,7 @@ async function chosen(ctx: TurnContext, actionId: string): Promise<Part[]> {
 /** Writes down what the way in found, and refuses a message it marked. */
 async function admitted(ctx: TurnContext): Promise<Part | undefined> {
   const { cards, secrets, blocked } = ctx.findings;
-  const subject = `session:${ctx.request.sessionId}`;
+  const subject = `session:${ctx.sessionName}`;
   if (cards > 0) await ctx.audit('runtime.guard.input', subject, { requestId: ctx.turnId, category: 'card_number', removed: cards });
   if (secrets > 0) await ctx.audit('runtime.guard.input', subject, { requestId: ctx.turnId, category: 'secret', removed: secrets });
   if (blocked === undefined) return undefined;

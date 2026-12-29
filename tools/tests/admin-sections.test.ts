@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TransportReply } from '@ameen/action-gateway';
-import { tenantScope, type JsonObject } from '@ameen/kernel';
+import { cryptoRegistry, sessionName, tenantScope, type JsonObject } from '@ameen/kernel';
 import { PLATFORM, adminWorld, type Ask } from './admin-helpers.js';
 import { ROOT } from './server-helpers.js';
 
@@ -237,7 +237,7 @@ test('the sections of the admin API', async (t) => {
     assert.equal((await ok('demo-operations', '/unfinished-actions')).items.length, 0);
     const { items } = await ok('demo-operations', '/conversations/search', { sessionId: session });
     assert.ok(items.length > 0);
-    assert.equal(items[0].sessionId, session);
+    assert.equal(items[0].sessionId, sessionName(cryptoRegistry, SHOP, session), 'its id is a secret of the customer');
     const { items: seen } = await ok('demo-auditor', '/conversations/search', { limit: 5 });
     assert.ok(seen.every((one: any) => one.sessionId === '[masked]'));
     assert.ok((await world.ledger(SHOP, 'admin.personal_data.read')).some(({ data }) => data['what'] === 'conversations' && data['masked'] === true));

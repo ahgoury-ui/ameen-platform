@@ -7,7 +7,7 @@
  * asks whether the stamp it began with still holds; from then on every write of it is over
  * something the erasure removes or closes: its session, the place of its answer, its record.
  */
-import { createPersonIndex, isPlatformError, ErrorCodes, personKey, type CryptoRegistry, type DataSubjectSource, type ErasurePort, type EventLog, type JsonObject, type JsonValue, type KeyValueStore, type StoredEvent, type TenantScope } from '@ameen/kernel';
+import { createPersonIndex, isPlatformError, ErrorCodes, personKey, sessionName, tenantIdOf, type CryptoRegistry, type DataSubjectSource, type ErasurePort, type EventLog, type JsonObject, type JsonValue, type KeyValueStore, type StoredEvent, type TenantScope } from '@ameen/kernel';
 import { turnStream } from './journal.js';
 import { RESULTS, SESSIONS, type SessionRecord, type SessionStore } from './session.js';
 
@@ -113,6 +113,13 @@ function sourceOf({ kv, events, crypto }: PeopleDeps): DataSubjectSource {
     }
   }
 
+  /** The message a turn began with, and its session by the name records have for it: the id is a secret. */
+  const received = (scope: TenantScope, request: JsonValue | undefined): JsonValue => {
+    if (typeof request !== 'object' || request === null) return null;
+    const { sessionId, ...rest } = request as JsonObject;
+    return { ...rest, ...(typeof sessionId === 'string' ? { sessionId: sessionName(crypto, tenantIdOf(scope), sessionId) } : {}) };
+  };
+
   return {
     name: 'conversations',
     async collect(scope, subjectId) {
@@ -125,7 +132,7 @@ function sourceOf({ kv, events, crypto }: PeopleDeps): DataSubjectSource {
       for (const turnId of await turns.names(scope, subjectId)) {
         const { event } = await lastOf(events, scope, turnId);
         if (event?.type === 'turn.completed') found.push({ kind: 'turn', turnId, endedAt: event.recordedAt, sessionId: event.data['sessionId'] ?? null, trace: event.data['trace'] ?? null });
-        else if (event && event.type !== 'turn.abandoned') found.push({ kind: 'running-turn', turnId, received: withoutTokens(((await events.read(scope, turnStream(turnId), { limit: 1 }))[0]?.data['request'] ?? null) as JsonValue) });
+        else if (event && event.type !== 'turn.abandoned') found.push({ kind: 'running-turn', turnId, received: withoutTokens(received(scope, (await events.read(scope, turnStream(turnId), { limit: 1 }))[0]?.data['request'])) });
       }
       return found;
     },
@@ -161,8 +168,10 @@ export function createPeople(deps: PeopleDeps): People {
       } catch (error) {
         await session.giveUp(turnId).catch(() => undefined);
         await turns.remove(scope, customerId, turnId).catch(() => undefined);
-        // The session was erased with everything in it, unless another turn has it.
-        if ((await kv.get(scope, SESSIONS, session.key).catch(() => null)) === undefined) await sessions.remove(scope, customerId, session.key).catch(() => undefined);
+        await kv.delete(scope, RESULTS, `${session.key}.${turnId}`).catch(() => undefined);
+        // Taken off the index only when nothing of it is left: an erasure that stopped before the answers finds them by it.
+        const empty = async (): Promise<boolean> => (await kv.get(scope, SESSIONS, session.key)) === undefined && (await kv.list(scope, RESULTS, { prefix: `${session.key}.`, limit: 1 })).items.length === 0;
+        if (await empty().catch(() => false)) await sessions.remove(scope, customerId, session.key).catch(() => undefined);
         throw error;
       }
     },

@@ -8,6 +8,7 @@ import { fail, isRecord } from './common.js';
 import { answerPending } from './confirm.js';
 import { PENDING, findByDigest, isExpired, type PendingAction } from './confirmation.js';
 import type { Parts } from './execute.js';
+import { nameFor } from './receipts.js';
 import type { Deps } from './types.js';
 
 export interface HeldAction {
@@ -27,7 +28,7 @@ export interface HeldActions {
   answer(scope: TenantScope, id: string, input: { readonly principal: Principal; readonly accepted: boolean }): Promise<ActionOutcome>;
 }
 
-const viewOf = (id: string, { action, args, actor, customerId, sessionId, createdAt, expiresAt }: PendingAction): HeldAction => ({ id, action, args, actor, sessionId, createdAt, expiresAt, ...(customerId === undefined ? {} : { customerId }) });
+const viewOf = (deps: Deps, scope: TenantScope, id: string, { action, args, actor, customerId, sessionId, createdAt, expiresAt }: PendingAction): HeldAction => ({ id, action, args, actor, sessionId: nameFor(deps, tenantIdOf(scope), sessionId), createdAt, expiresAt, ...(customerId === undefined ? {} : { customerId }) });
 
 export function createHeld(deps: Deps, parts: Parts): HeldActions {
   return Object.freeze({
@@ -35,7 +36,7 @@ export function createHeld(deps: Deps, parts: Parts): HeldActions {
       const page = await deps.storage.kv.list(scope, PENDING, options);
       const items = page.items.flatMap(({ key, value }) => {
         const pending = value as unknown as PendingAction;
-        return isRecord(pending) && pending.method === 'dual_control' && pending.state === 'pending' && !isExpired(deps, pending) ? [viewOf(key, pending)] : [];
+        return isRecord(pending) && pending.method === 'dual_control' && pending.state === 'pending' && !isExpired(deps, pending) ? [viewOf(deps, scope, key, pending)] : [];
       });
       return { items, ...(page.cursor === undefined ? {} : { cursor: page.cursor }) };
     },

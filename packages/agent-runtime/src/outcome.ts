@@ -112,8 +112,8 @@ export class Ends {
       const all = again ? await withoutUnseen(ctx, said) : said;
       if ((await ctx.modeNow()) === 'stopped') throw new Halted();
       const ending = endingOf(ctx, all, await compose(ctx, all, text), firstOfSession);
-      if (ending.response.disclosure?.show) await ctx.audit('runtime.disclosure.shown', `session:${request.sessionId}`, { requestId: turnId, version: ending.response.disclosure.version, locale: ending.response.disclosure.locale });
-      await ctx.audit('runtime.turn.completed', `turn:${turnId}`, { requestId: turnId, sessionId: request.sessionId, status: ending.response.status, strategy: ending.trace.strategy, strategyLevel: ending.trace.strategyLevel, grounding: ending.trace.grounding, receipts: [...ending.response.receiptIds] });
+      if (ending.response.disclosure?.show) await ctx.audit('runtime.disclosure.shown', `session:${ctx.sessionName}`, { requestId: turnId, version: ending.response.disclosure.version, locale: ending.response.disclosure.locale });
+      await ctx.audit('runtime.turn.completed', `turn:${turnId}`, { requestId: turnId, sessionId: ctx.sessionName, status: ending.response.status, strategy: ending.trace.strategy, strategyLevel: ending.trace.strategyLevel, grounding: ending.trace.grounding, receipts: [...ending.response.receiptIds] });
       if (again) return { ending, dialogue: { ...closed(ctx.dialogue), expiresAt }, ordinary: false };
       const dialogue = { ...sealed(ctx.dialogue, turnId, this.#deps.now()), expiresAt };
       if (!dialogue.question) return { ending, dialogue, ordinary: true };

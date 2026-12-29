@@ -4,10 +4,11 @@
  * by person, so that they can be given out and erased before that. A write whose outcome nobody
  * knows stays, because somebody has to find out what became of it.
  */
-import { ErrorCodes, createPersonIndex, personKey, type DataSubjectSource, type ErasurePort, type JsonObject, type PersonIndex, type TenantScope } from '@ameen/kernel';
+import { ErrorCodes, createPersonIndex, personKey, tenantIdOf, type DataSubjectSource, type ErasurePort, type JsonObject, type PersonIndex, type TenantScope } from '@ameen/kernel';
 import { fail, isRecord } from './common.js';
 import { PENDING, type PendingAction } from './confirmation.js';
 import { REQUESTS } from './requests.js';
+import { nameFor } from './receipts.js';
 import type { Deps } from './types.js';
 import { UNFINISHED, viewOf, noteOf } from './unfinished.js';
 
@@ -54,10 +55,10 @@ export async function mayStay(deps: Deps, scope: TenantScope, { customerId, stam
   }
 }
 
-function seenOf(kind: Kind, value: JsonObject): JsonObject {
+function seenOf(deps: Deps, scope: TenantScope, kind: Kind, value: JsonObject): JsonObject {
   if (kind === 'r') return { kind: 'request', state: value['state'] ?? null, createdAt: value['createdAt'] ?? null, outcome: withoutToken(value['outcome']) };
   const { action, args, state, createdAt, expiresAt, sessionId } = value as unknown as PendingAction;
-  return { kind: 'waiting', action: action as unknown as JsonObject, args, state, createdAt, expiresAt, sessionId };
+  return { kind: 'waiting', action: action as unknown as JsonObject, args, state, createdAt, expiresAt, sessionId: nameFor(deps, tenantIdOf(scope), sessionId) };
 }
 
 /** An outcome that asks for a confirmation is stored without its token already; this holds should that ever change. */
@@ -86,7 +87,7 @@ export function actionsSource(deps: Deps): DataSubjectSource {
       const found: JsonObject[] = [];
       for (const place of (await index.names(scope, subjectId)).map(placeOf)) {
         const value = await theirs(scope, subjectId, place);
-        if (value) found.push(seenOf(place.kind, value));
+        if (value) found.push(seenOf(deps, scope, place.kind, value));
       }
       return found;
     },

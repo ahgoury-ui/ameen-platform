@@ -12,7 +12,7 @@ import { createPending, discardPending, expiryOf, type ConfirmationMethod } from
 import { UNKNOWN_ACTOR, isCustomer, isLevel, readActor, textOf } from './envelope.js';
 import { failedOutcome, runAuthorised, settle, type Parts } from './execute.js';
 import { aboutOf, mayStay, note, type About } from './personal.js';
-import { actionPart, bodyOf, policyPart, refusedFields, writeBody, type Envelope } from './receipts.js';
+import { actionPart, bodyOf, nameFor, policyPart, refusedFields, writeBody, type Envelope } from './receipts.js';
 import { advanceRequest, claimRequest, pendingReceipt, replayedOutcome, requestKey, type RequestHandle } from './requests.js';
 import type { Deps } from './types.js';
 import { watchRequest, type Known } from './watching.js';
@@ -45,7 +45,7 @@ function envelopeOf(deps: Deps, tenantId: TenantId, request: ActionRequest, requ
   const envelope: Envelope = {
     tenantId,
     actor: actor ?? UNKNOWN_ACTOR,
-    sessionId: textOf(request?.sessionId),
+    sessionId: nameFor(deps, tenantId, request?.sessionId),
     turnId: textOf(request?.turnId),
     ...(keyed ? { idempotencyKey: request.idempotencyKey } : {}),
     request: { requestedActionId: textOf(request?.actionId), argumentHash },

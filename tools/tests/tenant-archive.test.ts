@@ -1,7 +1,7 @@
 /** Everything of a tenant in one file, made by a running server and checked by the offline tool, which has nothing but the file and the public keys. */
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
-import { ErrorCodes, tenantScope, type JsonObject, type StoragePort } from '@ameen/kernel';
+import { ErrorCodes, cryptoRegistry, sessionName, tenantScope, type JsonObject, type StoragePort } from '@ameen/kernel';
 import { fateOf } from '@ameen/control-plane';
 import type { StoreAdapter } from '@ameen/store';
 import type { TarFile } from '@ameen/trust';
@@ -113,7 +113,7 @@ test('the archive of a tenant holds all the platform keeps of it, says what it l
     for (const name of ['identity.assignments', 'policy.changes', 'trust.requests', 'trust.consent.versions', 'actions.connectors', 'knowledge.answers']) assert.ok(files.some(({ path }) => path.split('/')[2] === name), name);
     for (const kind of ['kv', 'documents']) assert.ok(linesOf(files, `data/${kind}/control.figures`).length > 0, 'one name for two things, each with a place of its own');
     const turns = linesOf(files, 'data/turns');
-    assert.ok(turns.length > 0 && JSON.stringify(turns).includes(session), 'the conversations');
+    assert.ok(turns.length > 0 && JSON.stringify(turns).includes(sessionName(cryptoRegistry, SHOP, session)), 'the conversations');
     assert.deepEqual(jsonOf(files, 'tenant.json').id, SHOP);
     assert.equal(jsonOf(files, 'configuration.json').manifest.tenantId, SHOP, 'the bundle that can be put in force again');
     const ledger = (there.get('events/trust.ledger') as unknown[]).length;

@@ -277,5 +277,7 @@ export interface TurnContext {
   readonly systemTexts: string[];
   /** Writes to the tenant's ledger, once however often the turn is taken up. Rejects when the ledger does. */
   audit(type: string, subject: string, data: JsonObject): Promise<void>;
+  /** What records call the session. Its id is a secret, and in none of them. */
+  readonly sessionName: string;
 }
 

@@ -5,7 +5,7 @@
  * say what is known.
  */
 import {
-  ErrorCodes, PlatformError, createIdGenerator, cryptoRegistry, isPlatformError, systemClock, tryCurrentTenantContext, withTenant,
+  ErrorCodes, PlatformError, createIdGenerator, cryptoRegistry, isPlatformError, nameOfSession, sessionName, systemClock, tenantIdOf, tryCurrentTenantContext, withTenant,
   type CryptoRegistry, type DataSubjectSource, type ErrorCode, type JsonObject, type RetentionTarget, type Tenant, type TenantScope, type TurnEvent, type TurnRequest, type TurnResponse, type TurnRunnerPort, type TurnTrace, type TurnTracePort,
 } from '@ameen/kernel';
 import { fixedEnding, traceData, type Fixed } from './context.js';
@@ -126,13 +126,15 @@ class Engine implements AgentRuntime {
   async trace(scope: TenantScope, sessionId: string, turnId: string): Promise<TurnTrace | undefined> {
     if (typeof turnId !== 'string' || !/^[a-z0-9_]{1,64}$/.test(turnId)) return undefined;
     const { completed } = await openJournal(this.#options.storage.events, scope, turnId, 'read');
-    return completed && completed['sessionId'] === sessionId ? (completed['trace'] as unknown as TurnTrace) : undefined;
+    return completed && [nameOfSession(this.#crypto, tenantIdOf(scope), sessionId), sessionId].includes(String(completed['sessionId'])) ? (completed['trace'] as unknown as TurnTrace) : undefined;
   }
 
-  async turns(scope: TenantScope, options?: TurnListOptions): Promise<TurnPage> {
+  async turns(scope: TenantScope, options: TurnListOptions = {}): Promise<TurnPage> {
     const { events, holdings } = this.#options.storage;
     if (!holdings) throw new PlatformError(ErrorCodes.UNAVAILABLE, 'runtime: this store does not list what a tenant holds');
-    return listTurns({ events, holdings, now: this.#now }, scope, options);
+    // Turns from before records had a name for a session have its id, until retention takes them.
+    const { sessionId, ...rest } = options;
+    return listTurns({ events, holdings, now: this.#now }, scope, { ...rest, ...(sessionId === undefined ? {} : { sessions: [nameOfSession(this.#crypto, tenantIdOf(scope), sessionId), sessionId] }) });
   }
 
   async resume(scope: TenantScope, job: ResumeJob): Promise<'done' | 'busy' | 'gone'> {
@@ -320,7 +322,7 @@ class Engine implements AgentRuntime {
     const whole = withNotices(ending, earlier, ending.response.locale);
     const response = onRecord(whole.response);
     await session.keepResult(turnId, { response, dialogue, ...(unseen ? { unseen: onRecord(withNotices(unseen, earlier, ending.response.locale).response) } : {}) });
-    await journal.complete(traceData(whole.trace, request.sessionId, this.#people.keyOf(scope, request.customer.id)));
+    await journal.complete(traceData(whole.trace, sessionName(this.#crypto, tenantIdOf(scope), request.sessionId), this.#people.keyOf(scope, request.customer.id)));
     const { text, receiptIds } = ending.response;
     // Giving the session back is what ends the turn the ordinary way: only then is its question open.
     const released = await session.release(turnId, dialogue, again ? { add: { turnId, text, receiptIds: [...receiptIds] } } : { told: earlier.map((one) => one.turnId), ordinary }).catch(async (error: unknown) => {

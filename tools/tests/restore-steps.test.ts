@@ -68,3 +68,12 @@ test('the old SQLite database is moved away for a restore, and the keys of the t
   assert.deepEqual(readdirSync(join(root, 'ameen/ameen.db.keys')), ['demo-shop.1.key']);
   assert.deepEqual(stderr.split('\n').filter((line) => line.startsWith('did ')), ['did systemctl stop ameen', 'did systemctl start ameen-restore@one.backup', 'did systemctl start ameen']);
 });
+
+test('the check of a machine with systemd moves the old database by the step of the guide, and removes nothing by a pattern that also meets the keys', () => {
+  const check = readFileSync(join(ROOT, 'tools/test-vm.mjs'), 'utf8');
+  assert.doesNotMatch(check, /ameen\.db\*/);
+  const step = /const AWAY = (\/.*\/)\.exec\(/.exec(check)?.[1] ?? '';
+  const found = new RegExp(step.slice(1, -1)).exec(guide)?.[1] ?? '';
+  assert.match(found, /^sh -c 'for file in \/var\/lib\/ameen\/ameen\.db \/var\/lib\/ameen\/ameen\.db-\*; do .* mv "\$file" \/var\/lib\/ameen-before\/ .*done'$/);
+  assert.match(check, /\$\{AWAY\}/);
+});

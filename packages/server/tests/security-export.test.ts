@@ -227,6 +227,46 @@ test('switching it off is the last event that is sent, and switching it on again
   assert.equal(await node.delivery.deliver(SHOP), 'off');
 });
 
+test('an address that is replaced is told so, and the new one begins with that same record', async () => {
+  const b = bench();
+  const node = b.node('a');
+  const to = (host: string): string => `https://93.184.215.${host}/events`;
+  const move = async (host: string): Promise<void> => node.set(SHOP, { ...settingsOf('demo-shop'), url: to(host) }, { ...by, replaces: (await node.view(SHOP)).version });
+  const gotAt = (host: string): number[] => b.got.filter(({ url }) => url === to(host)).flatMap(({ events }) => events.map(({ metadata }) => metadata.sequence as number));
+  await move('20');
+  assert.equal(await node.delivery.deliver(SHOP), 'done');
+  await b.add(SHOP, KEY);
+  await move('21');
+  await b.add(SHOP, KEY);
+  assert.equal(await node.delivery.deliver(SHOP), 'done');
+  assert.deepEqual([gotAt('20'), gotAt('21')], [[1, 2, 3], [3, 4]]);
+
+  // One that takes nothing any more holds the new one up for a quarter of an hour, and then nothing is lost.
+  b.answer = ({ url }) => ({ status: url === to('21') ? 500 : 200 });
+  await b.add(SHOP, KEY);
+  await move('22');
+  assert.equal(await node.delivery.deliver(SHOP), 'waiting');
+  assert.deepEqual(gotAt('22'), []);
+  b.clock.advance(16 * 60 * SECOND);
+  assert.equal(await node.delivery.deliver(SHOP), 'done');
+  assert.deepEqual(gotAt('22'), [5, 6]);
+
+  // An address that never took anything, such as a wrong one, is not waited for.
+  await move('21');
+  assert.equal(await node.delivery.deliver(SHOP), 'waiting');
+  assert.equal((await node.view(SHOP)).delivery.deliveredAt, undefined, 'what the old one took is not said of the new one');
+  await move('23');
+  b.clock.advance(10 * SECOND);
+  assert.equal(await node.delivery.deliver(SHOP), 'done');
+  assert.deepEqual([gotAt('22'), gotAt('23')], [[5, 6, 7], [7, 8]]);
+
+  // Moved and switched off before anything was sent: each hears its own end.
+  await move('24');
+  await node.set(SHOP, null, { ...by, replaces: (await node.view(SHOP)).version });
+  assert.equal(await node.delivery.deliver(SHOP), 'off');
+  assert.deepEqual([gotAt('23'), gotAt('24')], [[7, 8, 9], [9, 10]]);
+});
+
 test('entries that retention removed before they were sent are counted, and the receiver is told', async () => {
   const b = bench();
   const node = b.node('a');
@@ -273,4 +313,7 @@ test('after a lost end of the ledger two people went on from, what was written s
   const since = b.got.slice(before).flatMap(({ events }) => events);
   assert.equal(since[0].metadata.event_code, 'recovery');
   assert.deepEqual(since.slice(1).map(({ metadata }) => metadata.event_code), Array.from({ length: 6 }, () => KEY));
+  const uids = b.got.flatMap(({ events }) => events.map(({ metadata }) => metadata.uid as string));
+  assert.ok(new Set(b.numbers()).size < b.numbers().length, 'numbers came twice');
+  assert.equal(new Set(uids).size, uids.length, 'a receiver that drops what it has seen drops none of them');
 });

@@ -143,25 +143,35 @@ const closed = (error: unknown): error is PlatformError => isPlatformError(error
 function closedLedger(store: StoreAdapter, tenant: TenantScope | undefined): (error: unknown) => Promise<{ readonly records: undefined; readonly findings: readonly { readonly code: string; readonly sequence?: number; readonly detail: string }[] }> {
   return async (error) => {
     if (!closed(error)) throw error;
-    const sequence = tenant && (await firstClosed(store, tenant));
-    const detail = `what is stored does not open, or is not what the platform stored (${error.message}); the ledger could not be checked, and cannot be recovered by the operators. Damage among its last records stops whoever it belongs to; damage further back does not, and the ledger then goes on without a check`;
-    return { records: undefined, findings: [{ code: 'unreadable', ...(sequence === undefined ? {} : { sequence }), detail }] };
+    const first = tenant && (await firstClosed(store, tenant));
+    const where = first?.after === undefined ? '' : `; the first record that does not open comes after record ${first.after}, and its number cannot be told, because records are missing before it or the one behind it does not open either`;
+    // The platform's own ledger has no key state of its own to be asked for: the reason may be the same as for a tenant whose key is not the right one.
+    const place = tenant ? '' : '. If the place where the keys are kept, or the key they are wrapped under, is not the one this copy belongs to, this is what it looks like: put the right one there, and do not accept';
+    const detail = `what is stored does not open, or is not what the platform stored (${error.message})${where}; the ledger could not be checked, and cannot be recovered by the operators. Damage among its last records stops whoever it belongs to; damage further back does not, and the ledger then goes on without a check${place}`;
+    return { records: undefined, findings: [{ code: 'unreadable', ...(first?.sequence === undefined ? {} : { sequence: first.sequence }), detail }] };
   };
 }
 
-/** The first record of a tenant's ledger that the store does not give out. */
-async function firstClosed({ storage: { events } }: StoreAdapter, scope: TenantScope): Promise<number | undefined> {
-  for (let [after, limit] = [0, 500]; ; ) {
-    try {
-      const page = await events.read(scope, LEDGER_STREAM, { afterSequence: after, limit });
-      if (page.length === 0) return undefined;
-      after = page.at(-1)?.sequence ?? after + page.length;
-    } catch (error) {
+/**
+ * The first record of a tenant's ledger that the store does not give out: its number where that is certain, and otherwise the last
+ * record before it that opens. It begins at the first record the store still holds, so a ledger whose front was purged is not
+ * counted from 1, and a number is given only when the record behind it begins right after it: a gap would make it a guess.
+ */
+export async function firstClosed({ storage: { events } }: Pick<StoreAdapter, 'storage'>, scope: TenantScope): Promise<{ readonly sequence?: number; readonly after?: number } | undefined> {
+  let after = (await events.bounds(scope, LEDGER_STREAM)).firstRetained - 1;
+  const opens = (from: number, limit: number): Promise<readonly { readonly sequence: number }[] | undefined> =>
+    events.read(scope, LEDGER_STREAM, { afterSequence: from, limit }).catch((error: unknown) => {
       if (!closed(error)) throw error;
-      // Somewhere in these: one by one from here.
-      if (limit === 1) return after + 1;
-      limit = 1;
-    }
+      return undefined;
+    });
+  for (let limit = 500; ; ) {
+    const page = await opens(after, limit);
+    if (page?.length === 0) return undefined;
+    if (page) after = page.at(-1)?.sequence ?? after + page.length;
+    // Somewhere in these: one by one from here.
+    else if (limit > 1) limit = 1;
+    // The record behind `after` does not open. It is the next number exactly when what follows that number can be read without it.
+    else return (await opens(after + 1, 1)) ? { sequence: after + 1 } : { after };
   }
 }
 

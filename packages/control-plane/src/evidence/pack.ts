@@ -4,12 +4,13 @@
  * ledger verifies, and the table that says which of it belongs to which clause, with its gaps.
  * What an auditor needs is in it, and nobody the tenant serves. See docs/guides/evidence.md.
  */
-import { ErrorCodes, PlatformError, createIdGenerator, isoTimestamp, type JsonObject, type Principal, type TenantScope } from '@ameen/kernel';
-import { ledgerOfTenant, jsonBytes, jsonLines, sealParcel, type TarFile } from '@ameen/trust';
+import { createIdGenerator, type JsonObject, type Principal, type TenantScope } from '@ameen/kernel';
+import { ledgerOfTenant, jsonBytes, jsonLines, type TarFile } from '@ameen/trust';
 import { actorOf, allOf, type ControlPlaneDeps } from '../deps.js';
 import { invalid } from '../input.js';
 import { tenantModels } from '../model-evidence.js';
 import { isShownBy, standingOf, type Framework } from './frameworks.js';
+import type { Leaving } from './leaving.js';
 import { forPack, recordsOf, spanOf, type Span } from './records.js';
 
 export const PACKS = 'evidence.packs';
@@ -139,30 +140,18 @@ async function* filesOf(deps: ControlPlaneDeps, { scope, framework, period }: As
   yield { path: 'integrity.json', bytes: jsonBytes(await trust.ledger.verify(scope)) };
 }
 
-export function createEvidencePacks(deps: ControlPlaneDeps): EvidencePacks {
-  const { trust, signer, clock, crypto, storage: { documents } } = deps;
+export function createEvidencePacks(deps: ControlPlaneDeps, leave: (parcel: Leaving) => AsyncGenerator<Uint8Array>): EvidencePacks {
+  const { trust, clock, storage: { documents } } = deps;
   const ids = createIdGenerator({ clock });
-  const busy = new Set<string>();
 
   async function* parcel(asked: Asked, id: string): AsyncGenerator<Uint8Array> {
     const { scope, by, framework, period: { since, until, from, to } } = asked;
-    if (busy.has(scope.tenantId)) throw new PlatformError(ErrorCodes.CONFLICT, 'control plane: another pack of this tenant is being made; wait until it is done');
-    busy.add(scope.tenantId);
-    try {
-      const span = await spanOf(trust.ledger, scope, since, until);
-      const madeAt = isoTimestamp(clock);
-      const about = { id, framework: framework.id, from, to, ledger: ledgerOfTenant(scope.tenantId), firstRecord: span.first, lastRecord: span.last, records: Math.max(0, span.last - span.first + 1) };
-      yield* sealParcel(filesOf(deps, asked, span), {
-        crypto, signer, head: () => ({ kind: 'evidence', tenantId: scope.tenantId, madeAt, about }),
-        async record(sealed) {
-          const data: JsonObject = { ...about, ...sealed };
-          await trust.ledger.append(scope, { type: 'evidence.pack.created', actor: actorOf(by), subject: `evidence:${id}`, data, occurredAt: isoTimestamp(clock) });
-          await documents.put(scope, PACKS, id, { ...data, madeAt, madeBy: actorOf(by) as unknown as JsonObject }, { ifVersion: 0 });
-        },
-      });
-    } finally {
-      busy.delete(scope.tenantId);
-    }
+    const span = await spanOf(trust.ledger, scope, since, until);
+    const about = { id, framework: framework.id, from, to, ledger: ledgerOfTenant(scope.tenantId), firstRecord: span.first, lastRecord: span.last, records: Math.max(0, span.last - span.first + 1) };
+    yield* leave({
+      scope, by, kind: 'evidence', type: 'evidence.pack.created', id, about: () => about, files: () => filesOf(deps, asked, span),
+      then: async ({ madeAt, data }) => void (await documents.put(scope, PACKS, id, { ...data, madeAt, madeBy: actorOf(by) as unknown as JsonObject }, { ifVersion: 0 })),
+    });
   }
 
   return Object.freeze({

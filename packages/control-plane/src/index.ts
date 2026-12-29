@@ -6,6 +6,7 @@
 import { permissionsOf, type Permission } from '@ameen/identity';
 import { ErrorCodes, PlatformError, bindTenantIterable, isoTimestamp, type JsonObject, type JsonValue, type Principal, type TenantScope } from '@ameen/kernel';
 import type { ChangeKind } from '@ameen/policy';
+import { archiveKind } from './archive/archive.js';
 import { MAX_BUNDLE_CHARS } from './bundle/format.js';
 import { createBundles } from './bundle/import.js';
 import { createConnecting } from './connect/service.js';
@@ -80,7 +81,7 @@ export function createControlPlane(deps: ControlPlaneDeps): ControlPlane {
 
   return Object.freeze({
     routes: table,
-    kinds: Object.freeze([...tenantKinds(deps), ...knowledgeKinds(deps), bundles.kind, connecting.publishing.kind, ...platformKinds.kinds]),
+    kinds: Object.freeze([...tenantKinds(deps), archiveKind, ...knowledgeKinds(deps), bundles.kind, connecting.publishing.kind, ...platformKinds.kinds]),
     bodyLimit(level: Route['level'], method: string, path: string) {
       const found = match(level, method, path);
       return typeof found === 'object' && found.route.large === true ? LARGE_BYTES : BODY_BYTES;
@@ -122,6 +123,8 @@ export { CONSENT_KIND, MODELS_KIND, RETENTION_KIND } from './kinds.js';
 export { ANSWER_KIND, SOURCE_KIND } from './knowledge/kinds.js';
 export { CONNECT_KIND } from './connect/publish.js';
 export { SANDBOX_CUSTOMER, type SandboxInput, type SandboxPort, type SandboxReply, type SandboxTurn } from './connect/sandbox.js';
+export { ARCHIVE_KIND } from './archive/archive.js';
+export { fateOf } from './archive/groups.js';
 export { IMPORT_KIND } from './bundle/import.js';
 export { MODEL_ADVANCE } from './platform/models.js';
 export { LEDGER_RECOVER, QUIET_MS, TENANT_ERASE, TENANT_IDENTITY, TENANT_RESTORE } from './platform/kinds.js';

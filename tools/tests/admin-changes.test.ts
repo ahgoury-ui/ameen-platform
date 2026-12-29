@@ -1,6 +1,7 @@
 /** Every kind of change that needs a second person: who may ask for it, decide on it, carry it out, and see what it is about. Written down by hand in admin-access.ts. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { ARCHIVE_KIND } from '@ameen/control-plane';
 import { HOST_ASSIGN, HOST_CHANGE, ISSUER_CHANGE, ROLES } from '@ameen/identity';
 import { ErrorCodes, platformScope, tenantScope, withTenant, type JsonObject, type Tenant, type TenantScope } from '@ameen/kernel';
 import type { ChangeRequest } from '@ameen/policy';
@@ -95,7 +96,7 @@ test('each role asks for, approves, carries out and sees exactly the changes of 
   await withTenant(tenant, async () => {
     const payloads: Record<string, JsonObject> = {
       [ISSUER_CHANGE]: await identity.changes.issuer(scope, { config: OWN_SYSTEMS }), [HOST_CHANGE]: await identity.changes.host(scope, { action: 'bind', host: 'pay.demo-shop.example' }),
-      [HOST_ASSIGN]: await identity.changes.host(scope, { action: 'assign', host: 'pay.demo-shop.example' }), [models.kind]: models.payload, [exported.kind]: exported.payload, [imported.kind]: imported.payload,
+      [HOST_ASSIGN]: await identity.changes.host(scope, { action: 'assign', host: 'pay.demo-shop.example' }), [models.kind]: models.payload, [exported.kind]: exported.payload, [imported.kind]: imported.payload, [ARCHIVE_KIND]: { holds: 'everything' },
     };
     for (const { kind, payload } of (await policy.approvals.list(scope, { status: 'applied', limit: 100 })).items) payloads[kind] = kind === connected.kind ? connected.payload : (next.get(kind) ?? payload);
     assert.deepEqual(Object.keys(payloads).sort(), Object.keys(CHANGES.tenant).sort());

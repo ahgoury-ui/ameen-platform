@@ -41,6 +41,8 @@ export const CHANGES: Readonly<Record<'tenant' | 'platform', Readonly<Record<str
     'retention.schedule.set': PRIVACY,
     'model.settings.loosen': { propose: 'AE', approve: 'ARS', apply: 'AE', see: EVERYONE },
     'security.export.set': { propose: 'AS', approve: 'ARS', apply: 'AS', see: 'ARPSU' },
+    // All personal data of the tenant's customers are in it: the second person is the one who answers for them.
+    'tenant.archive': { propose: 'A', approve: 'AP', apply: 'A', see: 'ARPSU' },
     'identity.issuer.change': { propose: 'AS', approve: 'AS', apply: 'AS', see: 'AESU' },
     'identity.host.change': { propose: 'A', approve: 'AS', apply: 'A', see: 'AESU' },
     // Only the operator gives a name without a proof, and does it at the platform's own host.
@@ -135,7 +137,7 @@ export const ACCESS: Readonly<Record<string, readonly [reach: string, clear?: st
   'GET /quality/evaluations': ['ABORPSU'],
   'GET /changes': [EVERYONE],
   'GET /changes/:id': [EVERYONE],
-  'POST /changes/:id/decision': ['ARS'],
+  'POST /changes/:id/decision': ['ARPS'],
   'POST /changes/:id/apply': ['AEBRPS'],
   'GET /break-glass': ['ARPSU'],
   'POST /break-glass': ['AS'],
@@ -165,6 +167,8 @@ export const ACCESS: Readonly<Record<string, readonly [reach: string, clear?: st
   'GET /audit': ['ARPSU', 'AP'],
   'GET /receipts': ['ARPSU', 'AP'],
   'POST /audit/verify': ['ARPSU'],
+  'POST /archive/changes': ['A'],
+  'POST /archive': ['A'],
   'GET /evidence/frameworks': ['ARPSU'],
   'GET /evidence/frameworks/:id': ['ARPSU'],
   'GET /evidence/packs': ['ARPSU'],

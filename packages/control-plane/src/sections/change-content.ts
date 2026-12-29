@@ -7,6 +7,7 @@ import type { JsonObject } from '@ameen/kernel';
 import { HOST_ASSIGN, HOST_CHANGE, ISSUER_CHANGE, type Permission } from '@ameen/identity';
 import { OVERLAY_KIND, readOverlay } from '@ameen/packs';
 import type { ChangeRequest } from '@ameen/policy';
+import { ARCHIVE_KIND } from '../archive/archive.js';
 import type { Bundles } from '../bundle/import.js';
 import { IMPORT_KIND } from '../bundle/import.js';
 import { CONNECT_KIND } from '../connect/publish.js';
@@ -77,6 +78,7 @@ function readersOf(deps: ControlPlaneDeps, { bundles, platformKinds, connecting 
     [RETENTION_KIND]: config(async ({ scope }, payload) => ({ current: (await trust.retention.getSchedule(scope))?.rules ?? null, wanted: payload['rules'] ?? null })),
     [MODELS_KIND]: { reads: ['config.read', 'usage.read'], look: async ({ scope }, payload) => ({ current: (await models.settings.get(scope)).own ?? null, wanted: payload['settings'] ?? null }) },
     [SECURITY_EXPORT_KIND]: { reads: ['security.manage', 'audit.read'], look: async ({ scope }, payload) => ({ current: (await deps.securityExport.view(scope)).settings, wanted: payload['settings'] ?? null }) },
+    [ARCHIVE_KIND]: { reads: ['tenant.manage', 'privacy.manage', 'audit.read'], look: async (_call, payload) => ({ current: null, wanted: payload }) },
     [SOURCE_KIND]: config(({ scope }, payload) => sourceContent(deps, scope, payload)),
     [ANSWER_KIND]: config(({ scope }, payload) => answerContent(deps, scope, payload)),
     // The request holds digests only; each part is shown to whoever may read it.

@@ -11,8 +11,9 @@
  *   --timeout <ms>       how long each connection may take (default 10000)
  *   --json               print the result as JSON
  *   --psk <file>         for the tests of this script: a key both sides know, in hex, in place of a certificate
- * Exit code: 0 the edge offers it, 1 the edge answers over TLS and does not offer it,
- *            2 the check could not be made (nobody answers, the certificate is not trusted, or this node cannot offer the group).
+ * Exit code: 0 the edge offers it, 1 the edge answers over TLS, refused that connection with an alert and completes one with another group,
+ *            2 the check could not be made (nobody answers, the connection was reset or left unanswered, the certificate is not
+ *              trusted, or this node cannot offer the group).
  * This says what one edge did for one connection at one moment. It says nothing about the path
  * behind the edge, and nothing about signatures or certificates, which are classical.
  */
@@ -23,23 +24,29 @@ import tls from 'node:tls';
 import { parseArgs } from 'node:util';
 
 export const HYBRID = 'X25519MLKEM768';
-const CLASSICAL = 'X25519:P-256:P-384';
+/** Every group of before that this node has: an edge that has only one of the rarer ones still answers. */
+const CLASSICAL = ['X25519', 'P-256', 'P-384', 'P-521', 'X448', 'ffdhe2048', 'ffdhe3072', 'ffdhe4096'].filter((group) => offers(group)).join(':');
 
-/** Whether this node can offer the group at all: it needs OpenSSL 3.5 or later. */
-export function canOffer() {
+/** @param {string} groups */
+function offers(groups) {
   try {
-    tls.createSecureContext({ ecdhCurve: HYBRID });
+    tls.createSecureContext({ ecdhCurve: groups });
     return true;
   } catch {
     return false;
   }
 }
 
+/** Whether this node can offer the group at all: it needs OpenSSL 3.5 or later. */
+export function canOffer() {
+  return offers(HYBRID);
+}
+
 /**
  * One handshake that offers only `groups`.
  * @param {{ host: string, port: number, servername?: string, ca?: string, psk?: Buffer, timeoutMs?: number }} edge
  * @param {string} groups @param {string} minVersion
- * @returns {Promise<{ ok: true, protocol: string | null, group: string | undefined, trusted: boolean, why: string } | { ok: false, code: string, message: string }>}
+ * @returns {Promise<Handshake>}
  */
 function handshake(edge, groups, minVersion) {
   const { host, port, servername = host, ca, psk, timeoutMs = 10_000 } = edge;
@@ -61,25 +68,46 @@ function handshake(edge, groups, minVersion) {
 
 /**
  * @typedef {{ verdict: 'offered' | 'not_offered' | 'unknown', exit: 0 | 1 | 2, edge: string, detail: string, protocol?: string | null, group?: string }} EdgeResult
+ * @typedef {{ ok: true, protocol: string | null, group: string | undefined, trusted: boolean, why: string } | { ok: false, code: string, message: string }} Handshake
+ */
+
+/**
+ * What two handshakes say of an edge: the one that offered only the hybrid group, and, where that
+ * failed, the one with the groups of before. "Not offered" is said only of an edge that answered
+ * over TLS both times: it refused the first with an alert and completed the second. A connection
+ * that was reset or never answered says nothing of the edge, and neither does a certificate that
+ * is not trusted: the answer would be about whoever answered.
+ * @param {{ name: string, insecure?: boolean }} edge @param {Handshake} hybrid @param {Handshake | undefined} classical
+ * @returns {EdgeResult}
+ */
+export function judge({ name, insecure }, hybrid, classical) {
+  /** @param {string} detail @returns {EdgeResult} */
+  const unknown = (detail) => ({ verdict: 'unknown', exit: 2, edge: name, detail });
+  /** @param {{ trusted: boolean, why: string }} answer */
+  const stranger = (answer) => (answer.trusted || insecure === true ? undefined : unknown(`the certificate that was shown is not trusted (${answer.why}), so this is not known to be the edge of ${name}; give --ca <file>, or --insecure to ask whoever answers`));
+  if (hybrid.ok) {
+    return stranger(hybrid) ?? { verdict: 'offered', exit: 0, edge: name, protocol: hybrid.protocol, group: HYBRID, detail: `a ${hybrid.protocol} connection that offered ${HYBRID} and no other group was accepted${insecure ? '; the certificate was not checked' : ''}` };
+  }
+  if (!classical?.ok) return unknown(`no TLS connection could be made, with ${HYBRID} (${hybrid.code}: ${hybrid.message}) or without (${classical?.code}: ${classical?.message})`);
+  const strange = stranger(classical);
+  if (strange) return strange;
+  const with_ = `${classical.protocol}${classical.group === undefined ? '' : ` with ${classical.group}`}`;
+  // An alert is the edge's own refusal. Anything else (a reset, no answer) may be something on the way that does not pass the longer first message.
+  if (!/_ALERT_/.test(hybrid.code)) return unknown(`the edge answers over ${with_}, and the connection that offered only ${HYBRID} got no answer over TLS (${hybrid.code}: ${hybrid.message}): it may have been dropped on the way, so this says nothing of the edge`);
+  return { verdict: 'not_offered', exit: 1, edge: name, protocol: classical.protocol, ...(classical.group === undefined ? {} : { group: classical.group }), detail: `the edge answers over ${with_} and refused a connection that offered only ${HYBRID} (${hybrid.code})` };
+}
+
+/**
  * @param {{ host: string, port: number, servername?: string, ca?: string, psk?: Buffer, timeoutMs?: number, insecure?: boolean }} edge
  * @returns {Promise<EdgeResult>}
  */
 export async function probeEdge(edge) {
   const name = `${edge.servername ?? edge.host}:${edge.port}`;
-  /** @param {string} detail @returns {EdgeResult} */
-  const unknown = (detail) => ({ verdict: 'unknown', exit: 2, edge: name, detail });
-  if (!canOffer()) return unknown(`this node (${process.version}, OpenSSL ${process.versions.openssl}) cannot offer ${HYBRID}: run the check with Node 24 on OpenSSL 3.5 or later`);
+  if (!canOffer()) return { verdict: 'unknown', exit: 2, edge: name, detail: `this node (${process.version}, OpenSSL ${process.versions.openssl}) cannot offer ${HYBRID}: run the check with Node 24 on OpenSSL 3.5 or later` };
   const hybrid = await handshake(edge, HYBRID, 'TLSv1.3');
-  const untrusted = (/** @type {{ trusted: boolean, why: string }} */ answer) => !answer.trusted && edge.insecure !== true;
-  if (hybrid.ok) {
-    if (untrusted(hybrid)) return unknown(`the certificate that was shown is not trusted (${hybrid.why}), so this is not known to be the edge of ${name}; give --ca <file>, or --insecure to ask whoever answers`);
-    return { verdict: 'offered', exit: 0, edge: name, protocol: hybrid.protocol, group: HYBRID, detail: `a ${hybrid.protocol} connection that offered ${HYBRID} and no other group was accepted${edge.insecure ? '; the certificate was not checked' : ''}` };
-  }
   // Refused: is anybody there who speaks TLS with the groups of before?
-  const classical = await handshake(edge, CLASSICAL, 'TLSv1.2');
-  if (!classical.ok) return unknown(`no TLS connection could be made, with ${HYBRID} (${hybrid.code}: ${hybrid.message}) or without (${classical.code}: ${classical.message})`);
-  if (untrusted(classical)) return unknown(`the certificate that was shown is not trusted (${classical.why}), so this is not known to be the edge of ${name}; give --ca <file>, or --insecure to ask whoever answers`);
-  return { verdict: 'not_offered', exit: 1, edge: name, protocol: classical.protocol, ...(classical.group === undefined ? {} : { group: classical.group }), detail: `the edge answers over ${classical.protocol}${classical.group === undefined ? '' : ` with ${classical.group}`} and refused a connection that offered only ${HYBRID} (${hybrid.code})` };
+  const classical = hybrid.ok ? undefined : await handshake(edge, CLASSICAL, 'TLSv1.2');
+  return judge({ name, ...(edge.insecure === undefined ? {} : { insecure: edge.insecure }) }, hybrid, classical);
 }
 
 /** @param {readonly string[]} args */

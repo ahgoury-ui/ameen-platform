@@ -20,8 +20,8 @@ It opens one TLS 1.3 connection that offers X25519MLKEM768 and no other group, s
 | Exit | Line | Meaning |
 |---|---|---|
 | 0 | `OFFERED` | the edge completed the handshake with that group |
-| 1 | `NOT OFFERED` | the edge answers over TLS with other groups and refused that one; the line names what it used |
-| 2 | `NOT CHECKED` | no verdict: nobody answered, the certificate is not trusted, or this node cannot offer the group |
+| 1 | `NOT OFFERED` | the edge refused that group with an alert of TLS and answers with another; the line names which, also when it is one few clients use |
+| 2 | `NOT CHECKED` | no verdict: nobody answered, the connection that offered the group was reset or left without an answer (it may have been dropped on the way, which says nothing of the edge), the certificate is not trusted, or this node cannot offer the group |
 
 `--servername <name>` asks for a name other than the host that is connected to, `--ca <file>` trusts further certificates, `--insecure` asks whoever answers without checking the certificate and says so in its line, `--json` prints the result as data. Run it after each change of the edge and after each update of what the edge is made of: it says what one edge did for one connection.
 

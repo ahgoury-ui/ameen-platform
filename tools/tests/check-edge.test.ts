@@ -8,8 +8,9 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
+import net from 'node:net';
 import tls from 'node:tls';
-import { HYBRID, canOffer, probeEdge } from '../check-edge.mjs';
+import { HYBRID, canOffer, judge, probeEdge } from '../check-edge.mjs';
 import { makeTree, repoRoot } from './helpers.js';
 
 const PSK = Buffer.alloc(32, 7);
@@ -73,4 +74,68 @@ test('where nobody answers, or the address is not one, the check was not made: e
     const refused = await run(directory, args);
     assert.deepEqual([refused.status, refused.stdout], [2, ''], args.join(' '));
   }
+});
+
+test('an edge that has only a group few clients use still answers, so it is told as not offering the hybrid one: exit 1, not "not checked"', async (t) => {
+  if (!canOffer()) return t.skip('this node cannot offer X25519MLKEM768');
+  const port = await edgeWith(t, 'P-521');
+  const result = await probeEdge({ host: '127.0.0.1', port, psk: PSK });
+  assert.deepEqual([result.verdict, result.exit], ['not_offered', 1], result.detail);
+  assert.match(String(result.group), /521/);
+});
+
+/** Something on the way to an edge that does with the longer first message of the hybrid group as it is told, and passes every other on. */
+async function wayTo(t: TestContext, edge: number, long: 'reset' | 'leave'): Promise<number> {
+  const way = net.createServer((client) => {
+    client.on('error', () => undefined);
+    client.once('data', (first) => {
+      // The share of ML-KEM-768 alone is 1184 bytes; a first message with the groups of before is a few hundred.
+      if (first.length > 1000) return long === 'reset' ? client.resetAndDestroy() : undefined;
+      const onward = net.connect(edge, '127.0.0.1', () => {
+        onward.write(first);
+        client.pipe(onward).pipe(client);
+      });
+      onward.on('error', () => client.destroy());
+      t.after(() => onward.destroy());
+    });
+    t.after(() => client.destroy());
+  });
+  await new Promise<void>((resolve) => way.listen(0, '127.0.0.1', resolve));
+  t.after(() => way.close());
+  return (way.address() as { port: number }).port;
+}
+
+test('a connection with the hybrid group that is reset or left without an answer says nothing of the edge: exit 2, although the edge answers with other groups', async (t) => {
+  if (!canOffer()) return t.skip('this node cannot offer X25519MLKEM768');
+  const edge = await edgeWith(t, `${HYBRID}:X25519`);
+  const directory = makeTree(t, { psk: PSK.toString('hex') });
+  for (const long of ['reset', 'leave'] as const) {
+    const port = await wayTo(t, edge, long);
+    const result = await probeEdge({ host: '127.0.0.1', port, psk: PSK, timeoutMs: 700 });
+    assert.deepEqual([result.verdict, result.exit], ['unknown', 2], `${long}: ${result.detail}`);
+    assert.match(result.detail, /the edge answers over TLSv1\.3 with X25519, and the connection that offered only X25519MLKEM768 got no answer over TLS \((ECONNRESET|ETIMEDOUT|EPIPE|ECONNABORTED)[^)]*\): it may have been dropped on the way/, long);
+    const told = await run(directory, [`127.0.0.1:${port}`, '--psk', 'psk', '--timeout', '700']);
+    assert.equal(told.status, 2, long);
+    assert.match(told.stderr, /^check-edge: NOT CHECKED X25519MLKEM768/, long);
+  }
+});
+
+test('a certificate that is not trusted gives no verdict, whichever way the handshakes went; with --insecure the answer is about whoever answered', () => {
+  const stranger = { ok: true as const, protocol: 'TLSv1.3', group: 'X25519', trusted: false, why: 'DEPTH_ZERO_SELF_SIGNED_CERT' };
+  const refused = { ok: false as const, code: 'ERR_SSL_TLSV1_ALERT_HANDSHAKE_FAILURE', message: 'handshake failure' };
+  const offered = judge({ name: 'edge.example:443' }, { ...stranger, group: HYBRID }, undefined);
+  assert.deepEqual([offered.verdict, offered.exit], ['unknown', 2]);
+  assert.match(offered.detail, /the certificate that was shown is not trusted \(DEPTH_ZERO_SELF_SIGNED_CERT\), so this is not known to be the edge of edge\.example:443/);
+  const without = judge({ name: 'edge.example:443' }, refused, stranger);
+  assert.deepEqual([without.verdict, without.exit], ['unknown', 2]);
+  assert.match(without.detail, /is not trusted/);
+  // Asked for: then it is said, and the line says that the certificate was not checked.
+  const asked = judge({ name: 'edge.example:443', insecure: true }, { ...stranger, group: HYBRID }, undefined);
+  assert.deepEqual([asked.verdict, asked.exit], ['offered', 0]);
+  assert.match(asked.detail, /the certificate was not checked/);
+  assert.deepEqual(judge({ name: 'edge.example:443', insecure: true }, refused, stranger).exit, 1);
+  // And a trusted one decides by the handshakes alone.
+  assert.deepEqual(judge({ name: 'edge.example:443' }, refused, { ...stranger, trusted: true, why: '' }).exit, 1);
+  assert.deepEqual(judge({ name: 'edge.example:443' }, { ok: false, code: 'ECONNRESET', message: 'read ECONNRESET' }, { ...stranger, trusted: true, why: '' }).exit, 2);
+  assert.deepEqual(judge({ name: 'edge.example:443' }, refused, { ok: false, code: 'ECONNREFUSED', message: 'refused' }).exit, 2);
 });

@@ -21,7 +21,7 @@ DOCKER_CONFIG=$(mktemp -d) docker manifest inspect "${AMEEN_IMAGE:?name the imag
 
 **What it knows is in a file**, the state, which has no secret, but names, addresses and your settings. Keep it where your colleagues find it and nobody else: each section makes a place and names it in `backend.tf`. The module makes no password that is kept, and asks for none.
 
-**1. Your files**, in the directory `config`: `settings.json`, `model-routes.json` (from `deploy/compose/config/*.example.json`) and the `pack-keys.json` of the release. **A reference to a secret is `env:NAME` here**: `"apiKeyPeppers": ["env:API_KEY_PEPPER"]`, and `"credentialRef": "env:MODEL_KEY"` for the place `model-key`. For more secrets, such as those of tenants' systems, add names to `more_secrets`. The module refuses a reference that has no place. Fill in `consoleHost` and `platformIssuers`, or nobody can sign in to make a tenant ([control plane, "Set it up"](control-plane.md#set-it-up)).
+**1. Your files**, in the directory `config`: `settings.json`, `model-routes.json` (from `deploy/compose/config/*.example.json`) and the `pack-keys.json` of the release. **A reference to a secret is `env:NAME` here**: `"apiKeyPeppers": ["env:API_KEY_PEPPER"]`, and `"credentialRef": "env:MODEL_KEY"` for the place `model-key`. For more secrets, such as those of tenants' systems, add names to `more_secrets`, and keep `model-key` in it: what you write there takes the place of the usual list. The module refuses a reference that has no place. For traces and metrics see [Telemetry](telemetry.md#switch-it-on). Fill in `consoleHost` and `platformIssuers`, or nobody can sign in to make a tenant ([control plane, "Set it up"](control-plane.md#set-it-up)).
 
 **2. `terraform.tfvars`**, from the section of your cloud. Decide `reader`:
 
@@ -62,6 +62,22 @@ Bring them into the key store with the block of your cloud. For each name you ga
 **A new release:** its image into `schema_image`, apply, run `migrate`; then its `pack-keys.json` into `config` and the image into `image`, and apply once. The keys go with the image: an old server that starts with other keys refuses its packs. The old servers serve until the new ones are ready. **The way back** is the image of the release before in `image`, with its `pack-keys.json`; the schema stays, because a release only adds to it ([0106](../decisions/0106-blue-and-green.md)). Going back by more than one release is not promised.
 
 **A changed secret** gets a new value in the key store and reaches a server when it starts: give `restarted` in `terraform.tfvars` another word, such as the date, and apply. For a password of the database: the new value, the job `roles`, which sets it, and then this at once; between the two, new connections are refused.
+
+#### A secret for a deployment that runs
+
+A server names every secret of `more_secrets` and does not start while one of them has no value, so all in one apply would leave the new servers standing. In this order, here for the credential of [a collector](telemetry.md#switch-it-on):
+
+1. **Azure only, and first:** open the vault for your address with `key_vault_open_to` and `tofu apply`, and take the right, as [in its section](#azure). With the name of the next step already there, this apply would fail.
+2. In `terraform.tfvars` the name beside those that are there: `more_secrets = ["model-key", "collector-headers"]`. Nothing else yet.
+3. Its place alone, and then its value from a file `collector-headers`, which you remove afterwards:
+
+| | The place | The value |
+|---|---|---|
+| Google | `tofu apply -target='google_secret_manager_secret.this["collector-headers"]'` | `gcloud secrets versions add ameen-collector-headers --project="$PROJECT" --data-file=collector-headers` |
+| AWS | `tofu apply -target='aws_secretsmanager_secret.this["collector-headers"]'` | `aws secretsmanager put-secret-value --secret-id ameen/collector-headers --secret-string file://collector-headers --query Name --output text` |
+| Azure | the value makes it | `az keyvault secret set --vault-name "$(tofu output -raw key_vault)" --name collector-headers --file collector-headers --encoding utf-8 --output none` |
+
+4. What refers to it, such as `TELEMETRY_HEADERS_REF` in `environment`, and `tofu apply`. On Azure give the right back and take `key_vault_open_to` out with this apply.
 
 **Restore.** The copies are those of the managed database, with every moment of the last days. A restore makes a second database beside the first, which stays. In this order:
 
@@ -158,6 +174,8 @@ gcloud sql instances delete "$old" --project="$PROJECT"
 ```
 
 When the instance itself is gone, its last backup is kept for 30 days; the console of Cloud SQL lists it.
+
+**A changed file of `config` leaves the version before it behind**, in `ameen-config-settings`, `-model-routes`, `-pack-keys` and `-database-ca`: a revision that still runs, or that you go back to, names it by its number and would not start without it. They hold no secret and cost a little each. When no revision needs them any more, look with `gcloud secrets versions list ameen-config-settings --project="$PROJECT"` and take one away with `gcloud secrets versions destroy <number> --secret=ameen-config-settings --project="$PROJECT"`. `tofu destroy` removes all of them with their secret. Where a module from before this rule made the deployment, apply the new one once with your files unchanged: a file that changes in that same apply still loses its old version.
 
 **Removal:** remove first what a restore left, as above. Both images `""` and `accept_removal_of_the_database = true`, apply, `tofu destroy`. Cloud Run gives its addresses back only after an hour or two, and until then the subnet cannot go: when `destroy` ends with that, do it again later.
 

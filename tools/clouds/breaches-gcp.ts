@@ -12,6 +12,7 @@ const serverless: readonly Breach[] = [
   breach('the version that is tested, which has the extension vector', 'database.tf', 'POSTGRES_17', 'POSTGRES_14'),
   breach('a place for each secret', 'settings.tf', 'concat(["admin-password", "owner-password"], local.server_secrets)', 'concat(["admin-password", "owner-password", "one-more"], local.server_secrets)'),
   breach('the module writes the files of the operator, and into no place of a secret', 'settings.tf', '{ database-ca = { file = "ca.crt", text = local.database_authority } }', '{ database-ca = { file = "ca.crt", text = local.database_authority }, more = { file = "x", text = "x" } }'),
+  breach('the version before stays when a file changes, because a revision that runs still names it', 'secrets.tf', 'deletion_policy = "ABANDON"', 'deletion_policy = "DELETE"'),
   breach('each identity reads its own secrets and no other', 'identities.tf', 'migrate = ["owner-password"]', 'migrate = ["owner-password", "signing-key"]'),
   breach('the files are read by those who need them', 'identities.tf', 'roles   = ["database-ca"]', 'roles   = ["database-ca", "settings"]'),
   breach('everything runs under the identity that is made for it', 'jobs.tf', 'google_service_account.this[each.key].email', 'google_service_account.this["server"].email'),
@@ -37,6 +38,8 @@ const serverless: readonly Breach[] = [
   breach('none: no reader, and the server is told of a socket where nobody listens', 'settings.tf', 'var.serverless.reader == "accept-without-walls" ? { READ_WITHOUT_WALLS = "accept" }', 'var.serverless.reader != "closed" ? { READ_WITHOUT_WALLS = var.serverless.reader }'),
   ['only these words have the server read documents itself'],
   breach('limits are passed on', 'settings.tf', '    var.serverless.environment,\n', '    { for name, value in var.serverless.environment : name => "1" },\n'),
+  ['the collector of telemetry is passed on'],
+  breach('its credential comes by reference, from a place of its own', 'serverless.tf', 'upper(replace(env.key, "-", "_"))', 'upper(env.key)', true),
   breach('another word brings a new revision', 'settings.tf', '{ RESTARTED = var.serverless.restarted }', '{ RESTARTED = "once" }'),
 ];
 

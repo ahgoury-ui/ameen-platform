@@ -5,7 +5,7 @@ import type { ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { test } from 'node:test';
-import { tenantIdOf, type Tenant, type TenantScope } from '@ameen/kernel';
+import { currentTenant, tenantIdOf, tryCurrentTenantContext, type Tenant, type TenantScope } from '@ameen/kernel';
 import { createCaretaker, type CaretakerOptions } from '../src/caretaker.js';
 import { createHostProof } from '../src/host-proof.js';
 import { loadConsole } from '../src/http/console-assets.js';
@@ -66,6 +66,7 @@ test('the caretaker looks after every tenant in service, and one in trouble does
   const events: [string, unknown][] = [];
   let tidied = 0;
   const kept: string[] = [];
+  const gauged: unknown[] = [];
   const tenants = ['a-shop', 'b-shop', 'c-shop', 'd-shop'].map((id) => ({ id, status: id === 'c-shop' ? 'suspended' : 'active' }) as unknown as Tenant);
   const options = {
     platform: { tenants: { list: async (_scope: unknown, { cursor }: { cursor?: string }) => (cursor === undefined ? { items: tenants.slice(0, 2), cursor: 'more' } : { items: tenants.slice(2) }) } },
@@ -78,13 +79,36 @@ test('the caretaker looks after every tenant in service, and one in trouble does
     tendKnowledge: async () => Promise.reject(new Error('a source is broken')),
     tidyTenant: async (scope: TenantScope) => (kept.push(tenantIdOf(scope)), 0),
     log: (_level: string, event: string, fields: unknown) => void events.push([event, fields]),
+    telemetry: { gauge: (name: string, value: number) => void gauged.push([currentTenant().id, name, value]) },
   } as unknown as CaretakerOptions;
   const caretaker = createCaretaker(options);
   assert.deepEqual(await caretaker.round(), { unfinishedWrites: 6, lateRequests: 2 });
   assert.deepEqual(visited, ['b-shop', 'd-shop']);
+  assert.deepEqual(gauged, [['b-shop', 'ameen.actions.unfinished', 3], ['d-shop', 'ameen.actions.unfinished', 3]], 'each in the flow of its tenant');
   assert.deepEqual((await caretaker.round(), caretaker.found()), { unfinishedWrites: 6, lateRequests: 4 }, 'unfinished as they are now, late ones since the start');
   assert.deepEqual(events.filter(([event]) => event === 'caretaker.tenant.failed').map(([, fields]) => (fields as { tenant: string }).tenant), ['a-shop', 'a-shop']);
   assert.equal(tidied, 2, 'what the platform kept for requests that are over goes as well');
   assert.deepEqual(kept, ['b-shop', 'd-shop', 'b-shop', 'd-shop'], 'and what was kept for one tenant');
   await caretaker.stop();
+});
+
+test('writes with an unknown outcome are said of a tenant while it is in service: one that is suspended or gone has none, so no alarm stays on', async () => {
+  const gauged: unknown[] = [];
+  let items: { readonly id: string; readonly status: string }[] = ['a-shop', 'b-shop', 'c-shop', 'd-shop'].map((id) => ({ id, status: 'active' }));
+  let away = '';
+  const caretaker = createCaretaker({
+    platform: { tenants: { list: async () => ({ items }) } },
+    trust: { retention: { getSchedule: async (scope: TenantScope) => (tenantIdOf(scope) === away ? Promise.reject(new Error('its store is away')) : undefined) }, requests: { sweepOverdue: async () => [] } },
+    gateway: { unfinished: { list: async (scope: TenantScope) => ({ items: tenantIdOf(scope) === 'd-shop' ? [] : [{}] }) } },
+    tidy: async () => 0, tidyTenant: async () => 0, tendKnowledge: async () => undefined, log: () => undefined,
+    telemetry: { gauge: (_name: string, value: number, attributes: { 'ameen.tenant.id'?: string } = {}) => void gauged.push([tryCurrentTenantContext()?.tenant.id ?? attributes['ameen.tenant.id'], value]) },
+  } as unknown as CaretakerOptions);
+  const round = async (): Promise<unknown[]> => (gauged.splice(0), await caretaker.round(), [...gauged]);
+  assert.deepEqual(await round(), [['a-shop', 1], ['b-shop', 1], ['c-shop', 1], ['d-shop', 0]]);
+  items = [{ id: 'a-shop', status: 'suspended' }, { id: 'b-shop', status: 'active' }];
+  away = 'b-shop';
+  assert.deepEqual(await round(), [['a-shop', 0], ['c-shop', 0]], 'one that could not be looked at keeps what was known');
+  assert.deepEqual(await round(), [], 'said once');
+  items = [{ id: 'a-shop', status: 'active' }];
+  assert.deepEqual(await round(), [['a-shop', 1], ['b-shop', 0]], 'back in service, and looked at again');
 });

@@ -14,6 +14,7 @@ import { failedOutcome, runAuthorised, settle, type Parts } from './execute.js';
 import { actionPart, bodyOf, policyPart, refusedFields, writeBody, type Envelope } from './receipts.js';
 import { advanceRequest, claimRequest, pendingReceipt, replayedOutcome, type RequestHandle } from './requests.js';
 import type { Deps } from './types.js';
+import { watchRequest, type Known } from './watching.js';
 
 /** What stands in for the digest of arguments that are not JSON at all, so that the receipt says so instead of naming a digest of something else. */
 const NOT_JSON = 'ameen:arguments-not-json';
@@ -148,7 +149,11 @@ async function decide(deps: Deps, parts: Parts, scope: TenantScope, call: Call):
   }
 }
 
-export async function handleRequest(deps: Deps, parts: Parts, scope: TenantScope, request: ActionRequest): Promise<ActionOutcome> {
+export function handleRequest(deps: Deps, parts: Parts, scope: TenantScope, request: ActionRequest): Promise<ActionOutcome> {
+  return watchRequest(deps.telemetry, (known) => handle(deps, parts, scope, request, known));
+}
+
+async function handle(deps: Deps, parts: Parts, scope: TenantScope, request: ActionRequest, known: Known): Promise<ActionOutcome> {
   const tenantId = tenantIdOf(scope);
   const { envelope, sound } = envelopeOf(deps, tenantId, request, deps.clock.now());
   const refuse = (stage: string, code: ErrorCode, more: JsonObject = {}): Promise<ActionOutcome> => settle(deps, scope, undefined, envelope, refusedFields(stage, code, more), failedOutcome(code));
@@ -156,5 +161,6 @@ export async function handleRequest(deps: Deps, parts: Parts, scope: TenantScope
   const admitted = await admit(deps, scope, tenantId, { actionId: request.actionId, args: request.args, customer: request.customer, strategyLevel: request.strategyLevel });
   if (!admitted.ok) return refuse(admitted.stage, admitted.code, admitted.about);
   const { tenant, action, args, about } = admitted;
+  known(action);
   return decide(deps, parts, scope, { tenant, action, args, argumentHash: envelope.request?.argumentHash as Digest, request, envelope, about });
 }

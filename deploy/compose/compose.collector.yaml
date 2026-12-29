@@ -1,0 +1,9 @@
+# Traces, metrics and logs for a collector of yours (docs/guides/telemetry.md). In .env:
+#   COMPOSE_FILE=compose.yaml:compose.collector.yaml
+#   TELEMETRY_ENDPOINT=https://collector.example
+services:
+  server:
+    environment:
+      TELEMETRY_EXPORTER: otlp
+      TELEMETRY_ENDPOINT: ${TELEMETRY_ENDPOINT:?name the collector, such as https://collector.example}
+      TELEMETRY_SAMPLE_RATIO: ${TELEMETRY_SAMPLE_RATIO:-1}

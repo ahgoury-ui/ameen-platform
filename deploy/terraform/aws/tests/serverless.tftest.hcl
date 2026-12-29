@@ -303,7 +303,7 @@ run "nobody_reads" {
 
 run "accepted_by_name" {
   variables {
-    serverless = { config_directory = "tests/config", reader = "accept-without-walls", hosts = ["platform.example"], model_provider = "own", certificate_arn = "arn:aws:acm:eu-central-1:123456789012:certificate/one", environment = { LIMIT_TURN_TIMEOUT_MS = "30000" }, restarted = "2026-12-28" }
+    serverless = { config_directory = "tests/config", reader = "accept-without-walls", hosts = ["platform.example"], model_provider = "own", certificate_arn = "arn:aws:acm:eu-central-1:123456789012:certificate/one", more_secrets = ["model-key", "collector-headers"], environment = { LIMIT_TURN_TIMEOUT_MS = "30000", TELEMETRY_EXPORTER = "otlp", TELEMETRY_ENDPOINT = "https://collector.example", TELEMETRY_HEADERS_REF = "env:COLLECTOR_HEADERS" }, restarted = "2026-12-28" }
   }
   assert {
     condition     = alltrue([for one in aws_ecs_task_definition.server : { for env in jsondecode(one.container_definitions)[1].environment : env.name => env.value }["READ_WITHOUT_WALLS"] == "accept" && !contains([for env in jsondecode(one.container_definitions)[1].environment : env.name], "READER_SOCKET")])
@@ -312,6 +312,14 @@ run "accepted_by_name" {
   assert {
     condition     = { for env in jsondecode(aws_ecs_task_definition.server["worker"].container_definitions)[1].environment : env.name => env.value }["LIMIT_TURN_TIMEOUT_MS"] == "30000"
     error_message = "limits are passed on"
+  }
+  assert {
+    condition     = { for env in jsondecode(aws_ecs_task_definition.server["worker"].container_definitions)[1].environment : env.name => env.value }["TELEMETRY_ENDPOINT"] == "https://collector.example"
+    error_message = "the collector of telemetry is passed on"
+  }
+  assert {
+    condition     = contains([for one in jsondecode(aws_ecs_task_definition.server["worker"].container_definitions)[1].secrets : one.name], "COLLECTOR_HEADERS")
+    error_message = "its credential comes by reference, from a place of its own"
   }
   assert {
     condition     = { for env in jsondecode(aws_ecs_task_definition.server["edge"].container_definitions)[1].environment : env.name => env.value }["RESTARTED"] == "2026-12-28"

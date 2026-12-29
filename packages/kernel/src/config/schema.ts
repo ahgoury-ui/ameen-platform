@@ -74,6 +74,8 @@ export interface PlatformConfig {
   readonly telemetry: {
     readonly exporter: 'none' | 'console' | 'otlp';
     readonly endpoint?: string;
+    /** Reference to the headers a collector asks for, such as its key: `name=value,name=value`. */
+    readonly headersRef?: SecretRef;
     readonly serviceName: string;
     readonly sampleRatio: number;
     readonly logLevel: 'debug' | 'info' | 'warn' | 'error';
@@ -173,6 +175,7 @@ export const CONFIG_SPEC: FieldSpec = {
       fields: {
         exporter: { type: 'enum', values: ['none', 'console', 'otlp'], default: 'none' },
         endpoint: url,
+        headersRef: { type: 'secretRef' },
         serviceName: { type: 'string', pattern: /^[A-Za-z0-9._-]{1,64}$/, expected: 'a service name', default: 'ameen' },
         sampleRatio: { type: 'number', min: 0, max: 1, default: 1 },
         logLevel: { type: 'enum', values: ['debug', 'info', 'warn', 'error'], default: 'info' },
@@ -238,6 +241,7 @@ export const ENVIRONMENT_MAP: readonly (readonly [name: string, path: string, ki
   ['PACKS_DIR', 'packs.directory', 'text'],
   ['TELEMETRY_EXPORTER', 'telemetry.exporter', 'text'],
   ['TELEMETRY_ENDPOINT', 'telemetry.endpoint', 'text'],
+  ['TELEMETRY_HEADERS_REF', 'telemetry.headersRef', 'text'],
   ['TELEMETRY_SERVICE_NAME', 'telemetry.serviceName', 'text'],
   ['TELEMETRY_SAMPLE_RATIO', 'telemetry.sampleRatio', 'number'],
   ['LOG_LEVEL', 'telemetry.logLevel', 'text'],

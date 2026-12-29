@@ -3,7 +3,7 @@
  * advance. It reaches models through the model port, addresses through a fetcher the server
  * gives, and data only through the tenant's storage. See docs/guides/knowledge.md.
  */
-import { cryptoRegistry, type AuditLedgerPort, type Clock, type CryptoRegistry, type KnowledgePort, type LeasedJob, type ModelPort, type StoragePort, type TenantScope } from '@ameen/kernel';
+import { cryptoRegistry, type AuditLedgerPort, type Clock, type CryptoRegistry, type KnowledgePort, type LeasedJob, type ModelPort, type StoragePort, type TelemetryPort, type TenantScope } from '@ameen/kernel';
 import { DEFAULT_KNOWLEDGE_LIMITS, type GiveWay, type KnowledgeLimits, type MayCallModel, type WordsOf } from './common.js';
 import { Answers } from './library/answers.js';
 import type { DocumentReader } from './reading/port.js';
@@ -14,6 +14,7 @@ import { KnowledgeWork, type KnowledgeFetcher } from './library/work.js';
 import type { Nearness } from './search/rank.js';
 import { Search } from './search/search.js';
 import { Segments } from './search/segment.js';
+import { watchSearch } from './watching.js';
 
 export interface KnowledgeOptions {
   readonly storage: StoragePort;
@@ -37,6 +38,7 @@ export interface KnowledgeOptions {
   readonly mayCallModel?: MayCallModel;
   /** Asked for every question. Beside these there are general words of English and Arabic. */
   readonly wordsOf?: WordsOf;
+  readonly telemetry?: TelemetryPort;
 }
 
 export interface Knowledge extends KnowledgePort {
@@ -66,9 +68,9 @@ export function createKnowledge(options: KnowledgeOptions): Knowledge {
   });
   return Object.freeze({
     library, answers, limits,
-    retrieve: (scope, query) => search.retrieve(scope, query),
+    retrieve: (scope, query) => watchSearch(options.telemetry, 'passages', { 'gen_ai.retrieval.top_k': query.topK }, () => search.retrieve(scope, query), (found) => found.length),
     covers: (scope, labels) => search.covers(scope, labels),
-    approvedAnswer: (scope, question) => answers.find(scope, question),
+    approvedAnswer: (scope, question) => watchSearch(options.telemetry, 'approved_answer', {}, () => answers.find(scope, question), (found) => (found ? 1 : 0)),
     handle: (scope, job) => work.handle(scope, job),
     tend: (scope) => work.tend(scope),
   } satisfies Knowledge);

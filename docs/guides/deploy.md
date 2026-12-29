@@ -171,6 +171,8 @@ docker compose up --detach
 
 **A new release:** change `AMEEN_IMAGE`, then `docker compose up --detach`. The schema is brought up to date first; the server stops in order and requests wait meanwhile. If `migrate` fails, the new server is not started: put the image before back into `AMEEN_IMAGE` and run `docker compose up --detach --no-deps reader server`. What was applied stays, and the next attempt goes on from there; the release before runs with it ([store](store.md#migrations)).
 
+**Traces, metrics and logs** for a collector of yours: guide [Telemetry](telemetry.md#switch-it-on).
+
 **Keep `secrets/` safe and apart from the data**, above all `backup-key` and `signing-key`: [what is lost without them](#backup-and-restore).
 
 If the network `172.30.41.0/24` is taken on your machine, change it in three places of `compose.yaml`: the subnet with its range, Caddy's address and `TRUSTED_PROXIES`.
@@ -190,7 +192,7 @@ sudo install -m 0644 <public keys of the release> /etc/ameen/pack-keys.json
 
 Look through `/etc/ameen`: the key of the model provider goes into `secrets/model-key`, the hosts into `caddy.env`, and `settings.json` needs `consoleHost` and **`platformIssuers`, which is empty**: until it is filled in nobody can sign in to make a tenant ([control plane, "Set it up"](control-plane.md#set-it-up)).
 
-Data is in `/var/lib/ameen/ameen.db`. For PostgreSQL make the roles as the guide [Store](store.md#postgresql-roles) says, set `STORE=postgres` in `ameen.env`, write the addresses of its three roles into `secrets/service-url`, `secrets/owner-url` and `secrets/backup-url` (the role `ameen_backup`; without it there are no backups), and bring the schema up to date **before the first start**:
+Traces, metrics and logs can go to [a collector](telemetry.md#switch-it-on). Data is in `/var/lib/ameen/ameen.db`. For PostgreSQL make the roles as the guide [Store](store.md#postgresql-roles) says, set `STORE=postgres` in `ameen.env`, write the addresses of its three roles into `secrets/service-url`, `secrets/owner-url` and `secrets/backup-url` (the role `ameen_backup`; without it there are no backups), and bring the schema up to date **before the first start**:
 
 ```
 sudo systemctl start ameen-migrate         # with PostgreSQL only
@@ -332,6 +334,7 @@ After the job, each new pod is ready before an old one stops taking requests. `h
 | `server.autoscaling.mode` | `auto`: only where the cluster measures. Switched on in a release that runs, the cluster can go down to one pod for a moment: do it when little is asked. A tool that renders without asking the cluster, as GitOps does, must say `on` |
 | `expose.kind` | `ingress` with `ingress.tlsSecret`; `route` for OpenShift, with the router's certificate; `tls-elsewhere`: only the Service, and something of yours in front has the certificates. Only the paths of customers and staff are let in, and health is not among them |
 | `trustedProxies` | the addresses of the ingress controller, and no more than those. Without them every customer has its address. Whoever has an address in this list and calls through the controller can choose the address that limits and records go by, if the controller adds to `X-Forwarded-For`. Where its pods have no range of their own, have it write that header anew. The Routes for OpenShift say so to the router; behind a further proxy that ends TLS, every customer then has that proxy's address |
+| `telemetry` | [the collector](telemetry.md#switch-it-on) of traces, metrics and logs. One in the cluster needs `network.collector` as well |
 | `network` | who may reach the server, where the database is, and `alsoTo` for private systems and for the metadata address of a cloud's own sign-in. A peer that is everybody is refused, unless its place is named in `acceptEverybody`. Everything else is refused, **if the network plugin of the cluster keeps policies**: ask, and try it |
 | `authority.configMap` | certificates of your own authority. After a change of them start the pods anew yourself, as after a changed secret |
 | `environment` | limits and a few other settings of the [kernel guide](kernel.md) |

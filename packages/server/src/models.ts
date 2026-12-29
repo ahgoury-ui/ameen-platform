@@ -76,6 +76,6 @@ export async function modelsOf(input: ModulesInput, parts: ModelParts): Promise<
   const way = { secrets: parts.secrets, ...(routesPath === undefined ? {} : { fetcher: input.fetcher ?? parts.fetcher }) };
   const modelLife = lifecycleOf(input, parts, routes);
   await modelLife.open();
-  const models = createModelGateway({ config: routes, storage: parts.store.storage, ledger: parts.trust.ledger, identity: parts.identity, clock, rollout: modelLife.rollout, ...way });
+  const models = createModelGateway({ config: routes, storage: parts.store.storage, ledger: parts.trust.ledger, identity: parts.identity, clock, rollout: modelLife.rollout, telemetry: input.telemetry.port, ...way });
   return { models, modelLife, examine: createExaminer({ packs: parts.packs, config: routes, ...way }) };
 }

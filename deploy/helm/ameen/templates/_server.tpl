@@ -74,6 +74,9 @@ spec:
               {{- include "ameen.secret" (list $.Values.secrets.database "service-url") | nindent 14 }}
               {{- include "ameen.secret" (list $.Values.secrets.signingKey "signing-key") | nindent 14 }}
               {{- include "ameen.secret" (list $.Values.secrets.apiKeyPepper "api-key-pepper") | nindent 14 }}
+              {{- if $.Values.telemetry.headers.name }}
+              {{- include "ameen.secret" (list $.Values.telemetry.headers "collector-headers") | nindent 14 }}
+              {{- end }}
               {{- range $.Values.secrets.more }}
               {{- include "ameen.secret" (list . .as) | nindent 14 }}
               {{- end }}
@@ -105,6 +108,15 @@ spec:
 - { name: SHUTDOWN_GRACE_MS, value: "25000" }
 - { name: LOG_LEVEL, value: {{ $.Values.logLevel }} }
 {{- include "ameen.authority.variable" $ }}
+{{- if $.Values.telemetry.endpoint }}
+- { name: TELEMETRY_EXPORTER, value: otlp }
+- { name: TELEMETRY_ENDPOINT, value: {{ $.Values.telemetry.endpoint | quote }} }
+{{- /* Without an exponent, which the server does not read. */}}
+- { name: TELEMETRY_SAMPLE_RATIO, value: {{ printf "%.6f" (float64 $.Values.telemetry.sampleRatio) | quote }} }
+{{- if $.Values.telemetry.headers.name }}
+- { name: TELEMETRY_HEADERS_REF, value: "file:collector-headers" }
+{{- end }}
+{{- end }}
 {{- range $name, $value := $.Values.environment }}
 - { name: {{ $name }}, value: {{ $value | quote }} }
 {{- end }}

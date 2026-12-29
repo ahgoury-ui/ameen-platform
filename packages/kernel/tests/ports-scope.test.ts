@@ -12,8 +12,10 @@ import ts from 'typescript';
 const WITHOUT_SCOPE: Readonly<Record<string, string>> = {
   'IdentityPort.resolveTenant': 'runs before the tenant is known; it is what produces the tenant',
   'TelemetryPort.span': 'process-wide; the implementation tags the tenant from the tenant context',
+  'TelemetryPort.start': 'process-wide; the implementation tags the tenant from the tenant context',
   'TelemetryPort.counter': 'process-wide; the implementation tags the tenant from the tenant context',
   'TelemetryPort.histogram': 'process-wide; the implementation tags the tenant from the tenant context',
+  'TelemetryPort.gauge': 'process-wide; the implementation tags the tenant from the tenant context',
   'TelemetryPort.log': 'process-wide; the implementation tags the tenant from the tenant context',
   'TelemetrySpan.setAttributes': 'a handle to one span, already inside a flow',
   'TelemetrySpan.recordError': 'a handle to one span, already inside a flow',

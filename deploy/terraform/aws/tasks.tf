@@ -167,7 +167,7 @@ resource "terraform_data" "settings" {
   lifecycle {
     precondition {
       condition     = length(local.nowhere) == 0
-      error_message = "the files of config_directory name secrets that nobody has a place for: ${join(", ", local.nowhere)}. Here a reference is env:NAME, and more_secrets makes the place: model-key is env:MODEL_KEY."
+      error_message = "the files of config_directory or TELEMETRY_HEADERS_REF name secrets that nobody has a place for: ${join(", ", local.nowhere)}. Here a reference is env:NAME, and more_secrets makes the place: model-key is env:MODEL_KEY."
     }
     precondition {
       condition     = contains(keys(try(jsondecode(local.config["model-routes.json"]).providers, {})), var.serverless.model_provider)

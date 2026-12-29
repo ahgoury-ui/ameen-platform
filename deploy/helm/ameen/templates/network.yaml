@@ -45,6 +45,23 @@ spec:
   ingress:
     - from: {{- toYaml $network.ingressFrom | nindent 8 }}
       ports: [{ protocol: TCP, port: http }]
+{{- if and .Values.telemetry.endpoint $network.collector.to }}
+---
+# The collector of telemetry, for the pods that send it something.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "ameen.name" . }}-collector
+  labels: {{- include "ameen.labels" (list . "server") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: ameen, app.kubernetes.io/instance: {{ .Release.Name }} }
+    matchExpressions: [{ key: app.kubernetes.io/component, operator: In, values: [server, worker] }]
+  policyTypes: [Egress]
+  egress:
+    - to: {{- toYaml $network.collector.to | nindent 8 }}
+      ports: [{ protocol: TCP, port: {{ $network.collector.port }} }]
+{{- end }}
 {{- if or $network.internet $network.alsoTo }}
 ---
 # The models, sign-in services and systems of tenants: for the pods that serve and work, and not for migration and backup.

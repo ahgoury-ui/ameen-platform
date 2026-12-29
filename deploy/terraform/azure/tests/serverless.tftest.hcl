@@ -270,7 +270,7 @@ run "nobody_reads" {
 
 run "accepted_by_name" {
   variables {
-    serverless = { config_directory = "tests/config", reader = "accept-without-walls", hosts = ["platform.example"], model_provider = "own", environment = { LIMIT_TURN_TIMEOUT_MS = "30000" }, restarted = "2026-12-28" }
+    serverless = { config_directory = "tests/config", reader = "accept-without-walls", hosts = ["platform.example"], model_provider = "own", more_secrets = ["model-key", "collector-headers"], environment = { LIMIT_TURN_TIMEOUT_MS = "30000", TELEMETRY_EXPORTER = "otlp", TELEMETRY_ENDPOINT = "https://collector.example", TELEMETRY_HEADERS_REF = "env:COLLECTOR_HEADERS" }, restarted = "2026-12-28" }
   }
   assert {
     condition     = alltrue([for one in azurerm_container_app.server : { for env in one.template[0].container[0].env : env.name => env.value }["READ_WITHOUT_WALLS"] == "accept" && !contains([for env in one.template[0].container[0].env : env.name], "READER_SOCKET")])
@@ -279,6 +279,14 @@ run "accepted_by_name" {
   assert {
     condition     = { for env in azurerm_container_app.server["worker"].template[0].container[0].env : env.name => env.value }["LIMIT_TURN_TIMEOUT_MS"] == "30000"
     error_message = "limits are passed on"
+  }
+  assert {
+    condition     = { for env in azurerm_container_app.server["worker"].template[0].container[0].env : env.name => env.value }["TELEMETRY_ENDPOINT"] == "https://collector.example"
+    error_message = "the collector of telemetry is passed on"
+  }
+  assert {
+    condition     = try({ for env in azurerm_container_app.server["worker"].template[0].container[0].env : env.name => env.secret_name if try(length(env.secret_name), 0) > 0 }["COLLECTOR_HEADERS"], "") == "collector-headers"
+    error_message = "its credential comes by reference, from a place of its own"
   }
   assert {
     condition     = { for env in azurerm_container_app.server["edge"].template[0].container[0].env : env.name => env.value }["RESTARTED"] == "2026-12-28"

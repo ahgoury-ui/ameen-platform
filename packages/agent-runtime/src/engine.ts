@@ -19,6 +19,7 @@ import { openSession, sessionKeyOf, type Kept, type SessionRecord, type SessionS
 import { createSwitches, type Switches } from './switches.js';
 import { listTurns, type TurnListOptions, type TurnPage } from './turn-list.js';
 import { DEFAULT_LIMITS, type RuntimeLimits, type RuntimeMode, type RuntimeOptions } from './types.js';
+import { watchCheck, watchTurn, type TurnWatch } from './watching.js';
 
 /** The queue of jobs that take up turns whose node stopped. The server runs a worker for it. */
 export const RESUME_QUEUE = 'runtime.resume';
@@ -38,6 +39,7 @@ export interface AgentRuntime extends TurnRunnerPort, TurnTracePort {
   turns(scope: TenantScope, options?: TurnListOptions): Promise<TurnPage>;
 }
 
+const isLost = (error: unknown): boolean => error instanceof TurnLost;
 const NOTHING_FOUND: Findings = { cards: 0, secrets: 0 };
 
 /** The request as it is kept in the record: without the caller's token, which lives for the turn only. */
@@ -97,7 +99,7 @@ class Engine implements AgentRuntime {
   async run(scope: TenantScope, request: TurnRequest): Promise<TurnResponse> {
     if (request?.tenantId !== scope.tenantId) throw new PlatformError(ErrorCodes.TENANT_SCOPE_VIOLATION, 'runtime: the request names another tenant than its scope');
     const tenant = await this.#tenantOf(scope);
-    return withTenant(tenant, () => this.#serve(scope, tenant, request));
+    return withTenant(tenant, () => watchTurn(this.#options.telemetry, request, isLost, (watch) => this.#serve(scope, tenant, request, watch)));
   }
 
   async *stream(scope: TenantScope, request: TurnRequest): AsyncIterable<TurnEvent> {
@@ -143,13 +145,13 @@ class Engine implements AgentRuntime {
     return fixedEnding(request, turnId, typeof request.locale === 'string' ? request.locale : 'en', startedAt, this.#now(), fixed).response;
   }
 
-  async #serve(scope: TenantScope, tenant: Tenant, raw: TurnRequest): Promise<TurnResponse> {
+  async #serve(scope: TenantScope, tenant: Tenant, raw: TurnRequest, watch: TurnWatch): Promise<TurnResponse> {
     const turnId = this.#newId();
     const startedAt = this.#now();
     const locale = typeof raw.locale === 'string' ? raw.locale : 'en';
     if (!soundRequest(raw)) return this.#refusal(scope, raw, turnId, startedAt, 'invalid', { status: 'refused', text: say('refusedInput', locale), code: ErrorCodes.VALIDATION_FAILED });
     // From here on nothing sees what the customer sent but as the way in left it.
-    const { request, findings } = takeIn(raw, this.#limits.maxInputChars);
+    const { request, findings } = watchCheck(this.#options.telemetry, 'input', () => takeIn(raw, this.#limits.maxInputChars), (taken) => taken.findings.blocked);
     const mode = await this.switches.mode(scope).catch((): RuntimeMode => 'stopped');
     if (mode === 'stopped' || tenant.status !== 'active') return this.#refusal(scope, request, turnId, startedAt, 'stopped', { status: 'refused', text: say('stopped', locale), code: ErrorCodes.UNAVAILABLE, guard: 'stopped' });
     const session = this.#session(scope, sessionKeyOf(this.#options.crypto ?? cryptoRegistry, request));
@@ -161,21 +163,24 @@ class Engine implements AgentRuntime {
         if (owner !== turnId) {
           const earlier = await this.#resultOf(scope, tenant, session, owner);
           // The answer of the earlier delivery reaches the customer here: it is not told once more with the next.
-          if (earlier) return (await session.delivered(owner), earlier);
+          if (earlier) return (await session.delivered(owner), (watch.repeated = true), earlier);
           const began = (await receivedOf(this.#options.storage.events, scope, owner)) !== undefined || (await session.read()).record.active?.turnId === owner;
           // It may have ended since it was last looked for: then its record was cut down, and its answer, which is kept before that, is there.
           const ended = began ? undefined : await session.result(owner);
-          if (ended) return (await session.delivered(owner), ended.response);
+          if (ended) return (await session.delivered(owner), (watch.repeated = true), ended.response);
           // It left no record and holds nothing: its node stopped before the turn began, or is slow. Its record is closed first, so that it cannot begin later. Then this delivery is the turn.
           const closedFirst = !began && (await neverBegins(this.#options.storage.events, scope, owner, this.#holder));
-          if (!closedFirst || !(await session.moveKey(request.idempotencyKey, owner, turnId))) return await this.#refusal(scope, request, turnId, startedAt, 'busy', { status: 'failed', text: say('busy', locale), code: ErrorCodes.UNAVAILABLE });
+          // The turn of this message runs elsewhere and is counted there, so this delivery is no failure of its own.
+          if (!closedFirst || !(await session.moveKey(request.idempotencyKey, owner, turnId))) return (watch.repeated = true), await this.#refusal(scope, request, turnId, startedAt, 'busy', { status: 'failed', text: say('busy', locale), code: ErrorCodes.UNAVAILABLE });
         }
       }
       const record = await this.#take(scope, tenant, session, turnId);
       if (!record) return await this.#refusal(scope, request, turnId, startedAt, 'busy', { status: 'failed', text: say('busy', locale), code: ErrorCodes.UNAVAILABLE });
-      return await this.#perform({ scope, tenant, session, record, request, findings, turnId, startedAt, ...(sawLast === undefined ? {} : { sawLast }) }, false);
+      return await this.#perform({ scope, tenant, session, record, request, findings, turnId, startedAt, watch, ...(sawLast === undefined ? {} : { sawLast }) }, false);
     } catch (error) {
-      if (error instanceof TurnLost) return (await this.#told(scope, tenant, session, turnId)) ?? fixedEnding(request, turnId, locale, startedAt, this.#now(), { status: 'failed', text: say('busy', locale), code: ErrorCodes.UNAVAILABLE }).response;
+      const told = error instanceof TurnLost ? await this.#told(scope, tenant, session, turnId) : undefined;
+      if (told) return ((watch.repeated = true), told);
+      if (error instanceof TurnLost) return fixedEnding(request, turnId, locale, startedAt, this.#now(), { status: 'failed', text: say('busy', locale), code: ErrorCodes.UNAVAILABLE }).response;
       // The store or the ledger did not answer before this turn had its first record: the message was not taken in. The session is as it was,
       // with whatever the customer was shown still open, and the reply says no more than that: send it again.
       const code: ErrorCode = isPlatformError(error) && error.code !== ErrorCodes.INTERNAL ? ErrorCodes.UNAVAILABLE : ErrorCodes.INTERNAL;
@@ -239,7 +244,8 @@ class Engine implements AgentRuntime {
     const findings = (received['findings'] as unknown as Findings | undefined) ?? NOTHING_FOUND;
     const sawLast = typeof received['sawLast'] === 'string' ? { sawLast: received['sawLast'] } : {};
     try {
-      await this.#perform({ scope, tenant, session, record, request, findings, turnId, startedAt: Number(received['startedAt'] ?? this.#now()), ...sawLast }, true);
+      const startedAt = Number(received['startedAt'] ?? this.#now());
+      await watchTurn(this.#options.telemetry, request, isLost, (watch) => this.#perform({ scope, tenant, session, record, request, findings, turnId, startedAt, watch, ...sawLast }, true));
     } catch (error) {
       if (!(error instanceof TurnLost)) throw error;
     }
@@ -255,7 +261,11 @@ class Engine implements AgentRuntime {
       throw error;
     });
     const kept = completed ? await session.result(turnId) : undefined;
-    if (kept) return this.#unread(work, journal, kept, (completed?.['trace'] as unknown as TurnTrace | undefined)?.resumed === 0);
+    if (kept) {
+      const trace = completed?.['trace'] as unknown as TurnTrace | undefined;
+      if (trace) work.watch.trace = trace;
+      return this.#unread(work, journal, kept, trace?.resumed === 0);
+    }
     try {
       return await this.#finish(work, journal);
     } catch (error) {
@@ -308,9 +318,9 @@ class Engine implements AgentRuntime {
     if (!released) throw new TurnLost();
     // What the turn read and was told is not kept past its end: only how it was handled stays.
     await log.trim(scope, turnStream(turnId), (await log.bounds(scope, turnStream(turnId))).last).catch(() => undefined);
+    work.watch.trace = whole.trace;
     // Counting never changes how a turn ends.
     try {
-      this.#options.telemetry?.counter?.('runtime.turns', 1, { status: response.status, strategy: whole.trace.strategy });
       if (!again) this.#options.onTurn?.(work.tenant, { ...sessionOf(work), trace: whole.trace });
     } catch { /* not counted */ }
     return response;

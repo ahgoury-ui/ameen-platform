@@ -74,11 +74,19 @@ expose:
   hosts: []            # every tenant's host, and consoleHost of the settings
   ingress: { className: "", tlsSecret: "", annotations: {} }
 
+# Traces, metrics and logs for a collector of yours, over OTLP (docs/guides/telemetry.md). Without an address nothing is sent.
+telemetry:
+  endpoint: ""         # https://collector.example, or http://collector.monitoring:4318
+  headers: { name: "", key: headers }   # an existing Secret with its credential, as name=value; only over https
+  sampleRatio: 1       # the share of turns whose trace is sent; metrics and logs are always whole
+
 network:
   # Who may open connections to the server: NetworkPolicy peers, such as the namespace of the ingress controller.
   ingressFrom: []
   # Where the database is.
   database: { to: [], port: 5432 }
+  # Where the collector of telemetry is, unless it has a public address with https at port 443. The port is that of its pods.
+  collector: { to: [], port: 4318 }
   # Who answers for names.
   dns:
     to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } } }]
@@ -86,7 +94,7 @@ network:
   # The models and the systems of tenants on the internet, over TLS. Private addresses and the metadata address are not among them.
   internet: true
   alsoTo: []           # further rules of egress, for private systems: [{ to: [peers], ports: [] }]
-  # Where a peer may be everybody, by name: ingressFrom, database.to, dns.to, alsoTo.
+  # Where a peer may be everybody, by name: ingressFrom, database.to, dns.to, alsoTo, collector.to.
   acceptEverybody: []
 
 # Certificates of your own authority, for the database, sign-in services and systems of tenants: an existing ConfigMap. Added to those everybody knows.

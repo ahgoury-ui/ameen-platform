@@ -3,6 +3,7 @@
  * were dropped, checkpoints that failed. The counters are looked at all the time, and a counter
  * that rose is an alert in the log. The same round keeps the deployment's switch current.
  */
+import type { TelemetryPort } from '@ameen/kernel';
 import type { Caretaker } from './caretaker.js';
 import type { Modules } from './modules.js';
 import type { Log } from './log.js';
@@ -46,8 +47,8 @@ export interface Monitor {
   look(): Promise<void>;
 }
 
-export function createMonitor(options: { readonly counters: () => Counters; readonly refresh: () => Promise<unknown>; readonly log: Log; readonly everyMs?: number }): Monitor {
-  const { counters, refresh, log, everyMs = 1000 } = options;
+export function createMonitor(options: { readonly counters: () => Counters; readonly refresh: () => Promise<unknown>; readonly log: Log; readonly telemetry: Pick<TelemetryPort, 'counter'>; readonly everyMs?: number }): Monitor {
+  const { counters, refresh, log, telemetry, everyMs = 1000 } = options;
   let told: Counters | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let looking: Promise<void> = Promise.resolve();
@@ -57,6 +58,8 @@ export function createMonitor(options: { readonly counters: () => Counters; read
     const now = counters();
     for (const [name, value] of Object.entries(now) as [keyof Counters, number][]) {
       const before = told?.[name] ?? 0;
+      // Told from the first look on, so that a rise from none is seen as one. Unfinished writes go up and down: the caretaker tells them, tenant by tenant.
+      if (name !== 'unfinishedWrites' && (value > before || told === undefined)) telemetry.counter('ameen.incidents', Math.max(0, value - before), { 'ameen.incident': name });
       if (value > before) log('error', 'server.alert', { counter: name, total: value, since: value - before });
     }
     told = now;

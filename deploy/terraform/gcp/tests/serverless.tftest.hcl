@@ -105,6 +105,10 @@ run "everything" {
     condition     = toset(keys(google_secret_manager_secret_version.config)) == toset(["settings", "model-routes", "pack-keys", "database-ca"])
     error_message = "the module writes the files of the operator, and into no place of a secret"
   }
+  assert {
+    condition     = alltrue([for one in google_secret_manager_secret_version.config : one.deletion_policy == "ABANDON"])
+    error_message = "the version before stays when a file changes, because a revision that runs still names it"
+  }
 
   assert {
     condition = toset([for one in google_secret_manager_secret_iam_member.reads : "${one.member} ${one.role} ${one.secret_id}"]) == toset([
@@ -255,7 +259,7 @@ run "nobody_reads" {
 
 run "accepted_by_name" {
   variables {
-    serverless = { config_directory = "tests/config", reader = "accept-without-walls", hosts = ["platform.example"], model_provider = "own", environment = { LIMIT_TURN_TIMEOUT_MS = "30000" }, restarted = "2026-12-28" }
+    serverless = { config_directory = "tests/config", reader = "accept-without-walls", hosts = ["platform.example"], model_provider = "own", more_secrets = ["model-key", "collector-headers"], environment = { LIMIT_TURN_TIMEOUT_MS = "30000", TELEMETRY_EXPORTER = "otlp", TELEMETRY_ENDPOINT = "https://collector.example", TELEMETRY_HEADERS_REF = "env:COLLECTOR_HEADERS" }, restarted = "2026-12-28" }
   }
   assert {
     condition     = { for env in google_cloud_run_v2_service.edge[0].template[0].containers[0].env : env.name => env.value }["READ_WITHOUT_WALLS"] == "accept" && !contains([for env in google_cloud_run_v2_service.edge[0].template[0].containers[0].env : env.name], "READER_SOCKET")
@@ -264,6 +268,14 @@ run "accepted_by_name" {
   assert {
     condition     = { for env in google_cloud_run_v2_worker_pool.worker[0].template[0].containers[0].env : env.name => env.value }["LIMIT_TURN_TIMEOUT_MS"] == "30000"
     error_message = "limits are passed on"
+  }
+  assert {
+    condition     = { for env in google_cloud_run_v2_worker_pool.worker[0].template[0].containers[0].env : env.name => env.value }["TELEMETRY_ENDPOINT"] == "https://collector.example"
+    error_message = "the collector of telemetry is passed on"
+  }
+  assert {
+    condition     = try({ for env in google_cloud_run_v2_worker_pool.worker[0].template[0].containers[0].env : env.name => env.value_source[0].secret_key_ref[0].secret if length(env.value_source) > 0 }["COLLECTOR_HEADERS"], "") == "ameen-collector-headers"
+    error_message = "its credential comes by reference, from a place of its own"
   }
   assert {
     condition     = { for env in google_cloud_run_v2_service.edge[0].template[0].containers[0].env : env.name => env.value }["RESTARTED"] == "2026-12-28"

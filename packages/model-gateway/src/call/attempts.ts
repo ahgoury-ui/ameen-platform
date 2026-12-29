@@ -5,7 +5,7 @@
  * The routes were chosen before; nothing here adds one. Once the caller has received a part of an
  * answer there is no other attempt: a second answer cannot be joined to half of a first.
  */
-import { ErrorCodes, isPlatformError, type Clock, type ModelRoute, type ModelUsage, type TenantScope } from '@ameen/kernel';
+import { ErrorCodes, isPlatformError, type Clock, type ModelRoute, type ModelUsage, type TelemetryPort, type TenantScope } from '@ameen/kernel';
 import type { BudgetBook, Reservation, Spend } from '../budget.js';
 import { fail, reasonOf, type Wait } from '../common.js';
 import { costOf, minorUnits } from '../money.js';
@@ -15,6 +15,7 @@ import { regionOf, type Rejection } from '../routing/plan.js';
 import type { TenantModelSettings } from '../routing/settings.js';
 import { usedOf, type Meter, type UsageAnomaly } from './spending.js';
 import { traceOf, type UsageLedger, type UsageRecord } from '../usage.js';
+import { watchRoute, type RouteWatch } from './watching.js';
 
 /** Writes that failed after an answer was there, or beside a refusal. Neither may change the outcome, so they are counted. */
 export interface GatewayHealth {
@@ -33,6 +34,7 @@ export interface AttemptDeps {
   /** From 0 up to 1. Spreads repeated attempts. */
   readonly random: () => number;
   readonly health: HealthCounters;
+  readonly telemetry?: TelemetryPort;
   /** Told of every attempt that failed, before the next. Never throws. */
   onFailure(scope: TenantScope, task: RoutedTask, route: RouteConfig, error: unknown): Promise<void>;
   /** Told when a provider's count of tokens cannot be right. Never throws. */
@@ -79,6 +81,7 @@ class Run<T> {
   readonly #job: Job<T>;
   readonly #rejected: Rejection[];
   readonly #fallback: { route: string; reason: string }[] = [];
+  readonly #asked: { route: string }[] = [];
   #lastError: unknown;
   #delivered = false;
 
@@ -97,21 +100,36 @@ class Run<T> {
     return this.#fallback;
   }
 
+  /** Every route whose turn it was, also one that ended the call. */
+  get asked(): readonly { readonly route: string }[] {
+    return this.#asked;
+  }
+
   async *serve(): AsyncGenerator<string, Served<T>, undefined> {
     for (const [depth, route] of this.#job.candidates.entries()) {
+      this.#asked.push({ route: route.id });
       const hit = await this.#job.cached?.(route);
       if (hit !== undefined) {
         await this.#record(route, depth, 'served', NOTHING, { cached: true, startedAt: this.#deps.clock.now() });
         return { value: hit, usage: this.#usageOf(route, NOTHING), route: this.#routeOf(route, depth, true) };
       }
-      const served = yield* this.#onRoute(route, depth);
-      if (served) return served;
+      const watch = watchRoute(this.#deps.telemetry, this.#deps.config, this.#job.task, route, depth);
+      try {
+        const served = yield* this.#onRoute(route, depth, watch);
+        if (served) return served;
+        watch.failed(this.#lastError);
+      } catch (error) {
+        watch.failed(error);
+        throw error;
+      } finally {
+        watch.end();
+      }
     }
     throw this.#refusal();
   }
 
   /** The attempts on one route. `undefined`: the next route may be tried. */
-  async *#onRoute(route: RouteConfig, depth: number): AsyncGenerator<string, Served<T> | undefined, undefined> {
+  async *#onRoute(route: RouteConfig, depth: number, watch: RouteWatch): AsyncGenerator<string, Served<T> | undefined, undefined> {
     const { limits } = this.#deps.config;
     for (let attempt = 1; ; attempt += 1) {
       const reservation = await this.#reserve(route);
@@ -121,7 +139,8 @@ class Run<T> {
         return undefined;
       }
       try {
-        return yield* this.#attempt(route, depth, reservation);
+        watch.attempt();
+        return yield* this.#attempt(route, depth, reservation, watch);
       } catch (error) {
         this.#lastError = error;
         await this.#deps.onFailure(this.#job.scope, this.#job.task, route, error);
@@ -158,7 +177,7 @@ class Run<T> {
     return { tokens: usage.inputTokens + usage.outputTokens, cost: route.price ? costOf(route.price, usage) : '0' };
   }
 
-  async *#attempt(route: RouteConfig, depth: number, reservation: Reservation): AsyncGenerator<string, Served<T>, undefined> {
+  async *#attempt(route: RouteConfig, depth: number, reservation: Reservation, watch: RouteWatch): AsyncGenerator<string, Served<T>, undefined> {
     const startedAt = this.#deps.clock.now();
     const meter: Meter = {};
     const bound = this.#job.bound(route);
@@ -190,7 +209,7 @@ class Run<T> {
       const used = known ?? (anomaly ? undefined : ended.used);
       if (anomaly) await this.#deps.onAnomaly(this.#job.scope, this.#job.task, route, anomaly);
       if (used) await this.#settle(reservation, this.#spendOf(route, used));
-      await this.#record(route, depth, ended.outcome, used ?? most, { startedAt, estimated: used === undefined, ...(anomaly ? { anomaly } : {}), ...(ended.failure === undefined ? {} : { failure: ended.failure }) });
+      await this.#record(route, depth, ended.outcome, used ?? most, { watch, startedAt, estimated: used === undefined, ...(anomaly ? { anomaly } : {}), ...(ended.failure === undefined ? {} : { failure: ended.failure }) });
     }
   }
 
@@ -209,7 +228,7 @@ class Run<T> {
     });
   }
 
-  async #record(route: RouteConfig, depth: number, outcome: UsageRecord['outcome'], usage: ProviderUsage, extra: { startedAt: number; estimated?: boolean; cached?: boolean; failure?: string; anomaly?: UsageAnomaly }): Promise<void> {
+  async #record(route: RouteConfig, depth: number, outcome: UsageRecord['outcome'], usage: ProviderUsage, extra: { watch?: RouteWatch; startedAt: number; estimated?: boolean; cached?: boolean; failure?: string; anomaly?: UsageAnomaly }): Promise<void> {
     const { config, clock, health } = this.#deps;
     const { startedAt, estimated = false, cached = false, failure, anomaly } = extra;
     const record: UsageRecord = {
@@ -221,6 +240,7 @@ class Run<T> {
       ...(anomaly === undefined ? {} : { anomaly }),
       trace: traceOf(this.#job.trace),
     };
+    extra.watch?.used(record, usage);
     await this.#deps.usage.record(this.#job.scope, record).catch(() => {
       health.usageFailures += 1;
     });
@@ -244,6 +264,6 @@ class Run<T> {
   }
 }
 
-export function startRun<T>(deps: AttemptDeps, job: Job<T>): { readonly rejected: readonly Rejection[]; readonly failures: readonly { readonly route: string; readonly reason: string }[]; serve(): AsyncGenerator<string, Served<T>, undefined> } {
+export function startRun<T>(deps: AttemptDeps, job: Job<T>): { readonly rejected: readonly Rejection[]; readonly failures: readonly { readonly route: string; readonly reason: string }[]; readonly asked: readonly { readonly route: string }[]; serve(): AsyncGenerator<string, Served<T>, undefined> } {
   return new Run(deps, job);
 }

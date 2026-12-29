@@ -123,8 +123,12 @@ variable "serverless" {
     error_message = "serverless: at least one instance of edge and one worker always run, and max is not below min."
   }
   validation {
-    condition     = var.serverless == null || try(alltrue([for name in keys(var.serverless.environment) : can(regex("^(LIMIT_[A-Z_]{1,60}|LOG_LEVEL|REGION|START_TIMEOUT_MS|STORE_POOL_SIZE|TELEMETRY_SERVICE_NAME)$", name))]), false)
+    condition     = var.serverless == null || try(alltrue([for name in keys(var.serverless.environment) : can(regex("^(LIMIT_[A-Z_]{1,60}|LOG_LEVEL|REGION|START_TIMEOUT_MS|STORE_POOL_SIZE|TELEMETRY_(ENDPOINT|EXPORTER|HEADERS_REF|SAMPLE_RATIO|SERVICE_NAME))$", name))]), false)
     error_message = "serverless.environment takes limits and a few other settings of the kernel guide, and nothing the module says itself."
+  }
+  validation {
+    condition     = var.serverless == null || !contains(keys(try(var.serverless.environment, {})), "TELEMETRY_ENDPOINT") || can(regex("^https://[^/:@]+(:443)?(/|$)", var.serverless.environment["TELEMETRY_ENDPOINT"]))
+    error_message = "serverless.environment: TELEMETRY_ENDPOINT needs https at port 443. The security group lets a server out to nothing else."
   }
   validation {
     condition     = var.serverless == null || try(alltrue([for name in var.serverless.more_secrets : can(regex("^[a-z][a-z0-9-]{0,40}$", name)) && !contains(["admin-password", "owner-password", "service-password", "signing-key", "api-key-pepper", "database-url", "pgpassword"], name)]), false)

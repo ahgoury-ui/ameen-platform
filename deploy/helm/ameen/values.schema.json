@@ -311,12 +311,58 @@
         }
       }
     },
+    "telemetry": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "endpoint": {
+          "type": "string",
+          "pattern": "^$|^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9._~/-]*)?$",
+          "not": {
+            "pattern": "/v1/(traces|metrics|logs)/*$"
+          }
+        },
+        "headers": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "type": "string",
+              "pattern": "^$|^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$"
+            },
+            "key": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._-]{1,253}$"
+            }
+          }
+        },
+        "sampleRatio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      }
+    },
     "network": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "ingressFrom": {
           "$ref": "#/definitions/peers"
+        },
+        "collector": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "to": {
+              "$ref": "#/definitions/peers"
+            },
+            "port": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
+            }
+          }
         },
         "database": {
           "type": "object",
@@ -388,7 +434,8 @@
               "ingressFrom",
               "database.to",
               "dns.to",
-              "alsoTo"
+              "alsoTo",
+              "collector.to"
             ]
           }
         }

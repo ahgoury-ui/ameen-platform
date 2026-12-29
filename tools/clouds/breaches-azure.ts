@@ -34,6 +34,8 @@ const serverless: readonly Breach[] = [
   breach('none: no reader, and the server is told of a socket where nobody listens', 'settings.tf', 'var.serverless.reader == "accept-without-walls" ? { READ_WITHOUT_WALLS = "accept" }', 'var.serverless.reader != "closed" ? { READ_WITHOUT_WALLS = var.serverless.reader }'),
   ['only these words have the server read documents itself'],
   breach('limits are passed on', 'settings.tf', '    var.serverless.environment,\n', '    { for name, value in var.serverless.environment : name => "1" },\n'),
+  ['the collector of telemetry is passed on'],
+  breach('its credential comes by reference, from a place of its own', 'apps.tf', 'upper(replace(env.key, "-", "_"))', 'upper(env.key)'),
   breach('another word brings a new revision', 'settings.tf', '{ RESTARTED = var.serverless.restarted }', '{ RESTARTED = "once" }'),
   breach('the vault is reached from that one address', 'secrets.tf', 'ip_rules       = var.key_vault_open_to', 'ip_rules       = []'),
 ];

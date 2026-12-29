@@ -11,6 +11,8 @@ import ts from 'typescript';
  */
 const WITHOUT_SCOPE: Readonly<Record<string, string>> = {
   'IdentityPort.resolveTenant': 'runs before the tenant is known; it is what produces the tenant',
+  'SigningServicePort.keys': 'the signing keys are the platform\'s, one set for every ledger; it stores and reads nothing of a tenant',
+  'SigningServicePort.sign': 'signs bytes that already name their ledger; the keys are the platform\'s, and nothing of a tenant is stored or read',
   'TelemetryPort.span': 'process-wide; the implementation tags the tenant from the tenant context',
   'TelemetryPort.start': 'process-wide; the implementation tags the tenant from the tenant context',
   'TelemetryPort.counter': 'process-wide; the implementation tags the tenant from the tenant context',

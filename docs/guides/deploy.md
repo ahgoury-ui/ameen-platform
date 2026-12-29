@@ -19,7 +19,8 @@ It runs as a user without rights (`65532:0`, or any other of group 0), with a fi
 | `tools/migrate.mjs` | brings the schema up to date, as the owner of the tables ([store](store.md#migrations)) |
 | `tools/backup.mjs`, `tools/restore.mjs` | [backup and restore](#backup-and-restore) |
 | `tools/probe.mjs /readyz` | ready or not, by its exit code; also `/livez` |
-| `tools/make-signing-key.mjs` | makes the key that receipts are signed with |
+| `tools/make-signing-key.mjs` | makes the key that receipts are signed with, and changes it: [signing](signing.md) |
+| `tools/check-edge.mjs` | asks an edge whether it agrees keys with the hybrid group: [edge](edge.md) |
 | `tools/make-wrapping-key.mjs` | makes the key that the keys of tenants are sealed under ([keys](keys.md)) |
 | `tools/make-roles.mjs`, `tools/place-files.mjs` | make the roles of a managed database, and write files where none can be mounted ([clouds](clouds.md)) |
 | `tools/verify-ledger.mjs` | checks an exported ledger |
@@ -608,6 +609,7 @@ By hand, for other ways to run it: `node tools/backup.mjs <directory> [--keep <n
 
 ## Limits of the recipes
 
+- **The key exchange at the edge.** Whether a client that offers the hybrid group X25519MLKEM768 gets it depends on what ends TLS: Caddy in the two recipes for one machine, the controller or router of a cluster. `tools/check-edge.mjs <host>` asks your edge; what each recipe offers, and from which source that is known, is in [edge](edge.md).
 - **Local users of the machine.** With systemd the server listens on `127.0.0.1` and believes what comes from there about the client's address and host (`TRUSTED_PROXIES`). Every user and program of the machine can connect there and write those headers. Give nobody else an account on it, and run nothing else on it that strangers can steer.
 - **Every client as one address.** An engine without root, and some with it, hand connections on under an address of their own. Caddy then sees one client, limits for each address count all of them together, and the ledger names that address. Look at the address Caddy logs or the server records for a request from outside before you rely on it; with Podman, a network mode that keeps the source address, or a run as root, helps.
 - **Podman after the machine was started again.** Podman has no service that starts containers by itself. `restart: unless-stopped` needs `podman-restart.service` or units of your own, and without root also `loginctl enable-linger`. It was not tried.

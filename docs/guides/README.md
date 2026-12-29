@@ -4,6 +4,8 @@ Work packages add task guides here for the behaviour they introduce.
 
 - [Kernel](kernel.md): errors, tenant scope, contracts, ports, crypto registry, configuration.
 - [Trust](trust.md): ledger, receipts, checkpoints, offline verification of an export, consent, retention, data-subject requests.
+- [Signing](signing.md): who signs, the port for a key service, keys with a time of validity, changing a signing key, what a verifier demands.
+- [The key exchange at the edge](edge.md): the hybrid group, the script that asks an edge, and what each recipe offers.
 - [Keys and sealed data](keys.md): what is sealed at rest, the wrapping key, where the keys of tenants are and what a backup holds, changing keys, the end of a tenant.
 - [Store](store.md): adapters, PostgreSQL roles and row-level security, migrations, conformance suite, running the PostgreSQL tests.
 - [Identity](identity.md): tenant resolution, API keys, token issuers and verification, roles and permissions, agent identity, customer token exchange.

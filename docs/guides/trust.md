@@ -141,8 +141,8 @@ Types: `access`, `portability`, `erasure`, `rectification`. The clock gives 30 d
 - A consent version's document can show `retired` although it is in force, when two activations overlapped; checks follow the pointer and are right (decision 0013).
 - Records written after the last checkpoint of a stored ledger are not signed for until the next one; there are at most `maxUnsigned` of them.
 - Someone who can write to the database and also deletes the remembered checkpoint can cut a stored ledger back to an earlier checkpoint, or rewrite its unsigned end, without a finding. Only an anchor outside the database closes that (decision 0014). Keep exports; a later export must contain an earlier one.
-- There is no key revocation or validity period: a verifier accepts a signature under any key in its key file.
+- A key may carry a time of validity, and every signed statement is held against it by the time the statement names, in the platform and offline ([signing](signing.md)). A key without one is accepted for any time, as before, and there is no list of revoked keys: a key that was stolen while it was valid signs for that time.
 - A purge reads and verifies the whole ledger first, without holding up appends.
 - A receipt id that was claimed by a write that stored nothing stays in the index until the id is written again; a lookup of it reads the records since the claim.
-- Signing keys are held in the process; a key service is planned (WP16).
+- By default the signing keys are held in the process. A key service signs behind `SigningServicePort` ([signing](signing.md)); an adapter for a particular service is not part of the platform.
 - Not tested here against PostgreSQL: trust is tested with a fake of the storage port, and with the memory and SQLite stores in `packages/server/tests`.

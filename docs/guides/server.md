@@ -24,7 +24,7 @@ Recipes for the image and for one machine are in the guide [Deploy](deploy.md).
 |---|---|
 | `APP_ENV` | `production` |
 | `STORE`, `STORE_URL_REF` | `postgres`, `env:DATABASE_URL`. Run `npm run migrate` with the owner role first ([store guide](store.md)) |
-| `SIGNING_KEY_REF` | `file:signing-key.json` with `SECRETS_DIR` set to its directory, or `env:` or a reference into a secret store. Made by `node tools/make-signing-key.mjs > <file>`; the same for every node |
+| `SIGNING_KEY_REF` | `file:signing-key.json` with `SECRETS_DIR` set to its directory, or `env:` or a reference into a secret store. Made by `node tools/make-signing-key.mjs > <file>`; the same for every node. Keys with a time of validity, and changing them: [signing](signing.md) |
 | `WRAPPING_KEY_REF` | `file:wrapping-key`, or `env:` or a reference into a secret store. Made by `node tools/make-wrapping-key.mjs > <file>`; the same for every node ([keys](keys.md)) |
 | `PACKS_TRUSTED_KEYS` | file with the public keys that sign packs |
 | `MODEL_PROVIDER`, `MODEL_ROUTES` | a provider, and the file that has it ([model gateway guide](model-gateway.md)) |

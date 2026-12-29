@@ -53,6 +53,7 @@ test('the runtime surface of the package is exactly this', () => {
     'createCryptoRegistry',
     'createIdGenerator',
     'createLocalKeyService',
+    'createLocalSigningService',
     'createManualClock',
     'createPersonIndex',
     'cryptoRegistry',

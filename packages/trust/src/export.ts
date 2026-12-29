@@ -32,7 +32,7 @@ export async function* exportLines({ writer, signer, now }: ExportDeps, target: 
     throw new PlatformError(ErrorCodes.CONFLICT, 'the ledger kept changing while its export was prepared; export it again');
   });
   const manifest: ExportManifest = { ledger, firstSequence: firstRetained, lastSequence: end.sequence, head: end.hash, exportedAt: now() };
-  const header: ExportHeader = { format: EXPORT_FORMAT, manifest, signature: await signer.sign(manifestMessage(manifest)), keys: await signer.publicKeys() };
+  const header: ExportHeader = { format: EXPORT_FORMAT, manifest, signature: await signer.sign(manifestMessage(manifest), manifest.exportedAt), keys: await signer.publicKeys() };
   yield exportLine(header);
   let after = firstRetained - 1;
   while (after < end.sequence) {

@@ -4,7 +4,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { Transport } from '@ameen/action-gateway';
 import { createWebChannel } from '@ameen/channels';
-import { ErrorCodes, PlatformError, createIdGenerator, cryptoRegistry, loadConfig, platformScope, systemClock, type Clock, type PlatformConfig } from '@ameen/kernel';
+import { ErrorCodes, PlatformError, createIdGenerator, cryptoRegistry, loadConfig, platformScope, systemClock, type Clock, type PlatformConfig, type SigningServicePort } from '@ameen/kernel';
 import type { HookModules } from '@ameen/packs';
 import { describeRoutes } from '@ameen/control-plane';
 import { createCaretaker, type Caretaker } from './caretaker.js';
@@ -54,6 +54,8 @@ export interface ServerOptions {
   readonly fetcher?: Fetcher;
   /** For tests: how often what is measured is sent, and where the lines of the `console` exporter go. */
   readonly telemetry?: Pick<TelemetryOptions, 'timing' | 'write'>;
+  /** A signing service outside the platform, in place of the keys of SIGNING_KEY_REF: whoever starts the server in a program of their own gives it. */
+  readonly signing?: SigningServicePort;
   /** For tests: stands between the modules and the store, such as to let a write fail. */
   readonly wrapStore?: (store: StoreAdapter) => StoreAdapter;
   /** The operator's settings as a value, in place of their file. For tests and the demonstration: refused in production. */
@@ -208,7 +210,7 @@ export async function startServer(options: ServerOptions): Promise<PlatformServe
     log('info', 'server.start.stage', { stage, ms: Math.round(performance.now() - began) });
   };
   onStage('settings');
-  const modules = await createModules({ onStage, config, settings: await settingsOf(config, options.settings), environment: options.environment ?? {}, hooks: options.hooks ?? {}, clock, log, telemetry, nodeId, ...(options.transport ? { transport: options.transport } : {}), ...(options.pictures ? { pictures: options.pictures } : {}), ...(options.fetcher ? { fetcher: options.fetcher } : {}), ...(options.txt ? { txt: options.txt } : {}), ...(options.wrapStore ? { wrapStore: options.wrapStore } : {}) }).catch(async (error: unknown) => {
+  const modules = await createModules({ onStage, config, settings: await settingsOf(config, options.settings), environment: options.environment ?? {}, hooks: options.hooks ?? {}, clock, log, telemetry, nodeId, ...(options.transport ? { transport: options.transport } : {}), ...(options.pictures ? { pictures: options.pictures } : {}), ...(options.fetcher ? { fetcher: options.fetcher } : {}), ...(options.txt ? { txt: options.txt } : {}), ...(options.wrapStore ? { wrapStore: options.wrapStore } : {}), ...(options.signing ? { signing: options.signing } : {}) }).catch(async (error: unknown) => {
     await telemetry.close(LAST_LINE_MS);
     throw error;
   });

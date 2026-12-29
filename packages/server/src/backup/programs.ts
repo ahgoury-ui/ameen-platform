@@ -4,9 +4,8 @@ import { isAbsolute, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { ErrorCodes, PlatformError, configFromEnv, loadConfig, parseSecretRef } from '@ameen/kernel';
 import type { CopyPlace } from '@ameen/store';
-import { createLocalSigner } from '@ameen/trust';
 import { sealingFor } from '../keys/sealing.js';
-import { parseSigningKeys } from '../secrets.js';
+import { signerFromSecret } from '../signing.js';
 import { takeBackup } from './backup.js';
 import { parseBackupKey } from './copy-file.js';
 import { restoreBackup } from './restore.js';
@@ -61,7 +60,7 @@ export async function runRestore(environment: Environment, args: readonly string
   const [file, ...rest] = positionals;
   if (!file || rest.length > 0) throw invalid('name one backup');
   const key = parseBackupKey(await secretOf(environment, 'BACKUP_KEY_REF', 'the key the backup was encrypted with'));
-  const signer = createLocalSigner(parseSigningKeys(await secretOf(environment, 'SIGNING_KEY_REF', 'the key receipts are signed with')));
+  const signer = signerFromSecret(await secretOf(environment, 'SIGNING_KEY_REF', 'the key receipts are signed with'));
   const into = await placeOf(environment, 'OWNER_URL_REF', 'the connection string of the owner role');
   const serviceUrl = into.kind === 'postgres' ? await secretOf(environment, 'STORE_URL_REF', 'the connection string of the server') : undefined;
   // What the server will seal with: the copy is looked at as the server will read it.

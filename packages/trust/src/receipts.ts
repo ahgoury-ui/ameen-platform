@@ -107,15 +107,23 @@ async function find(log: ChainLog, id: string, entry: IndexEntry): Promise<Ledge
   throw damaged('the record a receipt was written to holds something else');
 }
 
+/** The time a receipt states for itself, which is signed with it: what its signing key is held against. */
+const receiptTime = (body: JsonObject): string | undefined => {
+  const at = (body['timings'] as { readonly recordedAt?: unknown } | undefined)?.recordedAt;
+  return typeof at === 'string' ? at : undefined;
+};
+
 /** The receipt a stored record holds, after checking that it is what was signed for this id. */
 async function receiptOf({ signer, crypto, writer }: ReceiptDeps, target: Target, record: LedgerRecord, entry: IndexEntry): Promise<Receipt> {
   try {
     const { body, hash } = record;
     if (record.ledger !== target.ledger || !isHashAlgorithm(hash.alg) || !sameDigest(recordDigest(crypto, hash.alg, record), hash)) throw damaged('the stored receipt does not match its hash');
     if (!sameDigest(crypto.hash('sha-256', receiptMessage(body)), entry.body)) throw damaged('the stored receipt is not the one that was written under its id');
-    checkOwnSignature(body['signature'] as unknown as LedgerSignature, receiptMessage(body), importVerifyKeys(crypto, await signer.publicKeys()), crypto);
+    checkOwnSignature(body['signature'] as unknown as LedgerSignature, receiptMessage(body), importVerifyKeys(crypto, await signer.publicKeys()), crypto, receiptTime(body));
     return body as unknown as Receipt;
   } catch (error) {
+    // A signer whose keys cannot be had now says nothing about the receipt: that is no damage, and is not reported as such.
+    if (isPlatformError(error) && error.code === ErrorCodes.UNAVAILABLE) throw error;
     const known = isPlatformError(error) && error.code === ErrorCodes.INTEGRITY_FAILED;
     const refusal = known ? error : new PlatformError(ErrorCodes.INTEGRITY_FAILED, 'the stored receipt is not validly signed', { cause: error });
     writer.report(target.ledger, refusal);
@@ -166,7 +174,7 @@ export async function writeReceipt(deps: ReceiptDeps, scope: TenantScope, tenant
   const entry = await reserve(deps, scope, target.log, id, crypto.hash('sha-256', canonicalJson(plain)));
   const stored = await find(target.log, id, entry);
   if (stored) return receiptOf(deps, target, stored, entry);
-  const signature = await signer.sign(canonicalJson(plain));
+  const signature = await signer.sign(canonicalJson(plain), receiptTime(plain));
   const receipt = { ...plain, signature } as unknown as Receipt;
   let looked = entry.after;
   const step: Step = async (after) => {

@@ -61,7 +61,7 @@ export async function* sealParcel(files: AsyncIterable<TarFile>, { crypto, signe
   }
   const manifest: ParcelManifest = { format: PARCEL_FORMAT, ...head(), files: listed };
   const message = parcelMessage(manifest);
-  const signature: ParcelSignature = { signature: await signer.sign(message), keys: await signer.publicKeys() };
+  const signature: ParcelSignature = { signature: await signer.sign(message, manifest.madeAt), keys: await signer.publicKeys() };
   await record({ digest: crypto.formatDigest(crypto.hash('sha-256', message)), files: listed.length, bytes: listed.reduce((sum, { bytes }) => sum + bytes, 0) });
   yield* tarFile({ path: MANIFEST, bytes: jsonBytes(manifest) });
   yield* tarFile({ path: SIGNATURE, bytes: jsonBytes(signature) });

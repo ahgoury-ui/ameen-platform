@@ -2,7 +2,7 @@
  * The signed record of a recovery: how it is read, and which damage it accounts for. A recovery
  * does not repair a ledger. It says what was found, who decided, and that the ledger goes on.
  */
-import { canonicalJson, type CryptoRegistry, type Digest } from '@ameen/kernel';
+import { ErrorCodes, canonicalJson, isPlatformError, type CryptoRegistry, type Digest } from '@ameen/kernel';
 import { readRecords, type ChainLog } from './chain-log.js';
 import { isHashAlgorithm, isPlainRecord, recordDigest, recoveryMessage, sameDigest, type LedgerRecord, type RecoveryStatement } from './format.js';
 import { checkOwnSignature, importVerifyKeys, type LedgerSigner } from './signer.js';
@@ -40,9 +40,11 @@ export async function recoveryAt(log: ChainLog, ledger: string, sequence: number
   const statement = record && record.sequence === sequence && record.ledger === ledger ? statementOf(record) : undefined;
   if (!record || !statement || !isHashAlgorithm(record.hash.alg) || !sameDigest(recordDigest(deps.crypto, record.hash.alg, record), record.hash)) return undefined;
   try {
-    checkOwnSignature(record.body['signature'] as never, recoveryMessage(statement), importVerifyKeys(deps.crypto, await deps.signer.publicKeys()), deps.crypto);
+    checkOwnSignature(record.body['signature'] as never, recoveryMessage(statement), importVerifyKeys(deps.crypto, await deps.signer.publicKeys()), deps.crypto, statement.recoveredAt);
     return statement.state.value;
-  } catch {
+  } catch (error) {
+    // A signer whose keys cannot be had now says nothing about the record: that is not "no recovery stands there".
+    if (isPlatformError(error) && error.code === ErrorCodes.UNAVAILABLE) throw error;
     return undefined;
   }
 }

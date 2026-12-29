@@ -136,7 +136,7 @@ function randomPause(crypto: CryptoRegistry): (attempt: number) => Promise<void>
 function bound(options: AuditLedgerOptions): { signer: LedgerSigner; onCheckpointFailure: ChainSettings['onCheckpointFailure']; onIntegrityFailure: ChainSettings['onIntegrityFailure'] } {
   const { signer } = options;
   return {
-    signer: { sign: bindTenantContext((message: string) => signer.sign(message)), publicKeys: bindTenantContext(() => signer.publicKeys()) },
+    signer: { sign: bindTenantContext((message: string, at?: string) => signer.sign(message, at)), publicKeys: bindTenantContext(() => signer.publicKeys()) },
     onCheckpointFailure: bindTenantContext(options.onCheckpointFailure ?? (() => undefined)),
     onIntegrityFailure: bindTenantContext(options.onIntegrityFailure ?? (() => undefined)),
   };

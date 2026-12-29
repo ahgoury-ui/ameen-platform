@@ -142,7 +142,7 @@ async function purgeVerified(deps: PurgeDeps, target: Target, verified: Verified
   const cut = await findCut(target, cutoff, verified.last);
   if (!cut) return { removed: 0, through: 0, receiptIds: [] };
   const statement: PurgeStatement = { ledger, through: cut.through, anchor: cut.anchor, reason, purgedAt: now() };
-  const signature = await signer.sign(purgeMessage(statement));
+  const signature = await signer.sign(purgeMessage(statement), statement.purgedAt);
   const purge: Step = () => ({ kind: 'purge', body: { statement, signature } as unknown as JsonObject });
   // The statement and the checkpoint that signs for it are stored together and remembered, and only then is anything removed.
   const [, checkpoint] = await writer.write(target, [purge, writer.checkpointStep(ledger)]);

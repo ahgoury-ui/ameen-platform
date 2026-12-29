@@ -108,7 +108,7 @@ export class ExportVerifier {
       return;
     }
     try {
-      checkSignature(header.signature as LedgerSignature, manifestMessage(manifest), keys, { require: options.requireAlgorithms ?? ['ed25519'], crypto });
+      checkSignature(header.signature as LedgerSignature, manifestMessage(manifest), keys, { require: options.requireAlgorithms ?? ['ed25519'], crypto, at: manifest.exportedAt });
     } catch (error) {
       const reason = isPlatformError(error) ? `${error.code}: ${error.message}` : 'the signature could not be read';
       this.#extra.push({ code: 'manifest_invalid', detail: `the export's own statement of what it holds is not validly signed: ${reason}` });

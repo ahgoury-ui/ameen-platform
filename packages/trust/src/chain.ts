@@ -333,7 +333,7 @@ export class ChainWriter {
     const { signer, clock } = this.#settings;
     return async (after) => {
       const statement: CheckpointStatement = { ledger, sequence: after.sequence, hash: after.hash, createdAt: isoTimestamp(clock) };
-      const signature = await signer.sign(checkpointMessage(statement));
+      const signature = await signer.sign(checkpointMessage(statement), statement.createdAt);
       return { kind: 'checkpoint', body: { statement, signature } as unknown as JsonObject };
     };
   }

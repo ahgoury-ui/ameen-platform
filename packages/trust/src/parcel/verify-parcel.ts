@@ -111,7 +111,7 @@ class LedgerInside {
 function checkSigned(manifest: ParcelManifest, value: unknown, options: ParcelVerifierOptions, crypto: CryptoRegistry): readonly string[] {
   const { signature, keys } = (isPlainRecord(value) ? value : {}) as unknown as ParcelSignature;
   const trusted = options.trustedKeys?.length ? options.trustedKeys : keys;
-  const unverified = checkSignature(signature, parcelMessage(manifest), importVerifyKeys(crypto, trusted), { require: options.requireAlgorithms ?? [SIGNATURE_ALGORITHMS[0] as SignatureAlgorithm], crypto });
+  const unverified = checkSignature(signature, parcelMessage(manifest), importVerifyKeys(crypto, trusted), { require: options.requireAlgorithms ?? [SIGNATURE_ALGORITHMS[0] as SignatureAlgorithm], crypto, at: manifest.madeAt });
   return [
     ...unverified.map((alg) => `a ${alg} signature is there and could not be checked by this runtime`),
     ...(options.trustedKeys?.length ? [] : ['the keys are the ones inside the parcel: this shows that it fits together, and not who made it']),

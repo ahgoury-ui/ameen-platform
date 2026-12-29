@@ -48,7 +48,7 @@ const hasExactly = (value: Record<string, unknown>, ...keys: string[]): boolean 
 
 export async function sealBundle({ signer, crypto }: ControlPlaneDeps, tenantId: string, exportedAt: string, content: BundleContent): Promise<Bundle> {
   const manifest: BundleManifest = { tenantId, exportedAt, content: digestText({ crypto }, content) };
-  return { format: BUNDLE_FORMAT, manifest, content, signature: await signer.sign(messageOf(manifest)) };
+  return { format: BUNDLE_FORMAT, manifest, content, signature: await signer.sign(messageOf(manifest), manifest.exportedAt) };
 }
 
 /** The bundle, or `BundleRefused`. The order of the checks is the order in which each makes the next one safe. */
@@ -67,8 +67,10 @@ export async function openBundle({ signer, crypto }: ControlPlaneDeps, value: un
   if (!hasExactly(value, 'format', 'manifest', 'content', 'signature') || !isObject(manifest) || !hasExactly(manifest, 'tenantId', 'exportedAt', 'content') || Object.values(manifest).some((item) => typeof item !== 'string') || !isObject(content)) throw new BundleRefused('not_a_bundle');
   const stated = manifest as unknown as BundleManifest;
   try {
-    checkSignature(signature as LedgerSignature, messageOf(stated), importVerifyKeys(crypto, await signer.publicKeys()), { require: ['ed25519'], crypto });
-  } catch {
+    checkSignature(signature as LedgerSignature, messageOf(stated), importVerifyKeys(crypto, await signer.publicKeys()), { require: ['ed25519'], crypto, at: stated.exportedAt });
+  } catch (error) {
+    // Keys that cannot be had now say nothing about the bundle.
+    if (error instanceof PlatformError && error.code === ErrorCodes.UNAVAILABLE) throw error;
     throw new BundleRefused('signature_invalid');
   }
   if (stated.tenantId !== tenantId) throw new BundleRefused('other_tenant');

@@ -176,6 +176,10 @@ test('the sections of the admin API', async (t) => {
     await ok('demo-engineer', `/changes/${wider.change.id}/apply`, {});
     assert.equal((await ok('demo-business', '/models')).own.maxOutputTokens, undefined);
     assert.ok(Array.isArray((await ok('demo-auditor', '/usage?limit=5')).items));
+    assert.equal((await ok('demo-business', '/costs?days=7')).complete, true);
+    for (const days of [0, 91]) await refused(400, 'demo-business', `/costs?days=${days}`);
+    assert.ok((await ok('demo-operations', '/quality')).total.answered > 0);
+    assert.deepEqual((await ok('demo-auditor', '/quality/evaluations')).items, []);
   });
 
   await t.test('approvals: the maker cannot decide, a change is applied once, and what was rejected stays so', async () => {

@@ -109,6 +109,24 @@ export function modelEvidenceRoute(deps: Models): Omit<Route, 'level' | 'section
   };
 }
 
+const MOST_EVALUATIONS = 200;
+
+/** How the packs of a tenant did in the evaluation sets, report after report: what an auditor looks into one by one, as a line over time. */
+export function evaluationsRoute(deps: Models): Omit<Route, 'level' | 'section'> {
+  return {
+    method: 'GET', path: '/quality/evaluations', permission: ['conversations.read', 'audit.read'], writes: false, input: NONE,
+    summary: 'What each signed report found for the packs of this tenant, by model and language, newest first: of the models that answer or answered its customers, or were asked beside those that did.',
+    async run() {
+      const tenant = currentTenant();
+      const shelf = createShelf(deps.packs);
+      const own = tenant.packIds.flatMap((reference) => ((pack) => (pack ? [identityOf(pack)] : []))(shelf.find(reference)));
+      const verdicts = (await deps.modelLife.evidence.concerning(tenant)).flatMap((one) => offline(one).flatMap((evidence) => verdictsOf(one, evidence, own, true)));
+      const items = verdicts.map(({ failedCases: _named, right, total, ...rest }) => ({ ...rest, ...(right === undefined || total === undefined ? {} : { right, total, ...(total > 0 ? { share: right / total } : {}) }) }));
+      return { items: items.sort((a, b) => (b.madeAt ?? '').localeCompare(a.madeAt ?? '')).slice(0, MOST_EVALUATIONS) };
+    },
+  };
+}
+
 /** For whoever checks one tenant. */
 export function tenantModelRoutes(deps: Models): readonly Route[] {
   const { modelLife, packs } = deps;

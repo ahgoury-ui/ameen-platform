@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { tenantScope } from '@ameen/kernel';
 import { harness, type Harness, type HarnessOptions } from './harness.js';
 import { listener, type ToldAll } from './told.js';
+import { watchTurn } from '../src/watching.js';
 
 const scope = tenantScope('demo-shop');
 const ASK = 'where is order ab-1001';
@@ -93,6 +94,31 @@ test('a node that loses its turn to another says turn_lost, and the turn is coun
   assert.equal(lost?.errors[0], 'turn_lost');
   assert.equal(lost?.attributes['ameen.turn.repeated'], true, 'so that its time is not a second one');
   assert.deepEqual([countedOf(slow), countedOf(quick).length], [[], 1]);
+});
+
+test('a message that is delivered again while its turn still runs is told to wait, and that is no second failure', async () => {
+  let go: (() => void) | undefined;
+  const told = listener();
+  const h = harness({ runtime: { telemetry: told.port }, outcome: async (_request, run) => {
+    if (!go) await new Promise<void>((resolve) => { go = resolve; });
+    return run();
+  } });
+  const first = h.tell(ASK, { idempotencyKey: 'm-1' });
+  for (let turn = 0; turn < 1000 && !go; turn += 1) await new Promise((resolve) => setImmediate(resolve));
+  const { response } = await h.tell(ASK, { idempotencyKey: 'm-1' });
+  assert.equal(response.status, 'failed');
+  assert.deepEqual(countedOf(told), [], 'not counted: its turn runs');
+  (go as unknown as () => void)();
+  await first;
+  assert.deepEqual(countedOf(told).map(([, status]) => status), ['answered']);
+  assert.deepEqual(turnsOf(told).map(({ attributes }) => attributes['ameen.turn.repeated']), [false, true]);
+});
+
+test('a turn that ends with an error and no answer counts as failed, as its time does', async () => {
+  const told = listener();
+  const fault = new Error('the store is away');
+  await assert.rejects(watchTurn(told.port, { channel: { kind: 'web' } } as never, () => false, () => Promise.reject(fault)), fault);
+  assert.deepEqual([turnsOf(told)[0]?.errors.length, countedOf(told)], [1, [[1, 'failed', 'none', 'web']]]);
 });
 
 test('checks are counted by what they said: a message, an answer that was sent, and one that was held back', async () => {

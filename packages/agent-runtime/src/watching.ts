@@ -22,7 +22,11 @@ export function watchTurn(port: TelemetryPort | undefined, request: TurnRequest,
     try {
       response = await fn(watch);
     } catch (error) {
-      if (!lost(error)) throw error;
+      if (!lost(error)) {
+        // It ended here, without an answer: its time says that it failed, and so does the count.
+        telemetry.counter('ameen.turns', 1, { ...channel, 'ameen.turn.status': 'failed', 'ameen.turn.strategy': 'none' });
+        throw error;
+      }
       // Said first, so that it stays: what is passed on is an error of the runtime's own, which has no reason in it.
       span.recordError(LOST);
       span.setAttributes({ 'ameen.turn.repeated': true });

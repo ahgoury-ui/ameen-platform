@@ -74,7 +74,7 @@ export function memoryJobs(clock: Clock): MemoryJobs {
       for (const job of old) jobs.delete(job.id);
       return old.length;
     },
-    groups: (tenantId) => [...data.of(tenantId).values()].map(({ queue }) => queue),
+    groups: (tenantId, beginning = '') => [...data.of(tenantId).values()].flatMap(({ queue, payload }) => (payload.startsWith(beginning) ? [queue] : [])),
     clear: (tenantId) => data.of(tenantId).clear(),
     leaseAny(queues, request) {
       const owners = new Map<StoredJob, string>();
@@ -113,7 +113,8 @@ export function memoryVectors(): VectorBackend & Held {
       const rows = data.of(tenantId).get(collection);
       return ids.filter((id) => rows?.delete(id)).length;
     },
-    groups: (tenantId) => data.of(tenantId).keys(),
+    // What is kept here is no text that could begin like anything.
+    groups: (tenantId, beginning) => (beginning === undefined ? data.of(tenantId).keys() : []),
     clear: (tenantId) => data.of(tenantId).clear(),
   };
 }
@@ -152,8 +153,8 @@ export class Erasures {
 /** The names and the erasure of what the other parts hold. */
 export function memoryHoldings(parts: Readonly<Record<HoldingKind | 'blobs', Held>>, erasures: Erasures): HoldingBackend {
   return {
-    async names(tenantId, kind, range) {
-      return selectRange([...new Set(parts[kind].groups(tenantId))], (name) => name, range);
+    async names(tenantId, kind, range, beginning) {
+      return selectRange([...new Set(parts[kind].groups(tenantId, beginning))], (name) => name, range);
     },
     async erase(tenantId, mark, namespace) {
       erasures.require(tenantId, mark);

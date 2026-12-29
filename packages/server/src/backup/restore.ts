@@ -4,7 +4,7 @@
  * After a failure the place is as empty as it was. Decision 0101.
  */
 import { ErrorCodes, PlatformError, isPlatformError, isoTimestamp, platformScope, systemClock, tenantScope, type TenantScope } from '@ameen/kernel';
-import { PostgresStore, SqliteStore, openCopyTarget, type CopyPlace, type CopyTarget, type SealingOptions, type StoreAdapter } from '@ameen/store';
+import { PostgresStore, SqliteStore, openCopyTarget, type CopyPlace, type CopyTarget, type KeysState, type SealingOptions, type StoreAdapter } from '@ameen/store';
 import { createTrust, type LedgerSigner, type Trust } from '@ameen/trust';
 import { RESERVED_TENANT, createPlatformLog } from '../platform-log.js';
 import { readCopy, type CopyHeader, type Counts } from './copy-file.js';
@@ -35,6 +35,8 @@ export interface RestoreDone {
   readonly erasing: readonly string[];
   /** Tenants whose key is not there, which was accepted: nothing of them was read or can be. One that was erased after the copy was made is to be erased again. */
   readonly unreadable: readonly string[];
+  /** Those of them whose key is there and is another: that of a tenant made later under the same id, if the keys are those of this deployment. */
+  readonly replaced: readonly string[];
 }
 
 const PLATFORM_LEDGER = 'platform';
@@ -81,7 +83,7 @@ async function lookThrough(options: RestoreOptions, target: CopyTarget, { takenA
   try {
     const trust = createTrust({ storage: store.storage, signer: options.signer, platformLog: createPlatformLog(store.storage), platformTenant: RESERVED_TENANT });
     const ledgers: { ledger: string; records: number }[] = [];
-    const [damage, erasing, unreadable, found]: [string[], string[], string[], Set<string>] = [[], [], [], new Set()];
+    const [damage, erasing, unreadable, replaced, found]: [string[], string[], string[], string[], Set<string>] = [[], [], [], [], new Set()];
     const verify = async (scope: Parameters<Trust['ledger']['verify']>[0], ledger: string): Promise<void> => {
       const { records, findings } = await trust.ledger.verify(scope);
       ledgers.push({ ledger, records });
@@ -95,11 +97,13 @@ async function lookThrough(options: RestoreOptions, target: CopyTarget, { takenA
     const look = async (id: string): Promise<void> => {
       const scope = tenantScope(id);
       const ledger = `tenant/${id}`;
-      if (await keyless(store, scope)) {
-        // Sealed under a key that is gone: the tenant was erased since, or its key was lost. Either way nothing of it is read, and that is said, not passed over.
+      const keys = (await store.keys?.state(scope)) ?? 'open';
+      if (keys !== 'open') {
+        // What the tenant holds does not open, whatever the reason: nothing of it is read, and that is said of this tenant, not passed over and not held against the others.
         found.add(ledger);
         unreadable.push(id);
-        damage.push(`${ledger}: the key of this tenant is not there, so nothing of it can be read. If it was erased after this copy was made, that is as it should be: restore with --accept-damage ${ledger} and erase it again. If not, the place where the keys of the tenants are kept is not the one this copy belongs to`);
+        if (keys === 'other') replaced.push(id);
+        damage.push(`${ledger}: ${CLOSED[keys].replaceAll('<ledger>', ledger)}`);
         return;
       }
       await verify(scope, ledger);
@@ -122,16 +126,18 @@ async function lookThrough(options: RestoreOptions, target: CopyTarget, { takenA
     const refused = [...found].filter((ledger) => !options.acceptDamage?.includes(ledger));
     if (refused.length > 0) throw new PlatformError(ErrorCodes.INTEGRITY_FAILED, `what the backup holds is damaged; nothing was restored:\n${damage.join('\n')}`);
     if (!found.has(PLATFORM_LEDGER)) await noteRestore(trust, { takenAt, tenants: ledgers.length - 1, accepted: [...found] });
-    return { ledgers, documents, damage, erasing, unreadable };
+    return { ledgers, documents, damage, erasing, unreadable, replaced };
   } finally {
     await store.platform.close(platformScope());
   }
 }
 
-/** Whether what the tenant holds is sealed under a key that is not there. */
-async function keyless(store: StoreAdapter, scope: TenantScope): Promise<boolean> {
-  return store.keys !== undefined && !(await store.keys.opens(scope));
-}
+/** Why nothing of a tenant in the copy can be read, and what to do about it. */
+const CLOSED: Readonly<Record<Exclude<KeysState, 'open'>, string>> = {
+  gone: 'the key of this tenant is not there, so nothing of it can be read. If it was erased after this copy was made, that is as it should be: restore with --accept-damage <ledger> and erase it again. If not, the place where the keys of the tenants are kept is not the one this copy belongs to',
+  other: 'a key of this tenant is there and does not open what the copy holds of it, so nothing of it can be read. Either the tenant was erased after this copy was made and made again under the same id, and the key is that of the later tenant; or the keys of the tenants, or the key they are wrapped under, are not those this copy belongs to. For a tenant that was made again: restore with --accept-damage <ledger>. Erasing it afterwards removes what came back and DESTROYS THE KEY THAT IS THERE, the one of the later tenant: do that only when the later tenant is brought back from its archive afterwards or is not wanted, because no other copy of it can be read from then on',
+  broken: 'the list of the keys of this tenant is not there or cannot be read as one, while it holds sealed rows, so nothing of it can be read. Somebody changed the copy or the database it was made of. Restore with --accept-damage <ledger> only when the rest is wanted without it',
+};
 
 /** Whoever reads the ledger later must see that what happened between the copy and this record is missing, and why. */
 async function noteRestore(trust: Trust, data: { readonly takenAt: string; readonly tenants: number; readonly accepted: readonly string[] }): Promise<void> {

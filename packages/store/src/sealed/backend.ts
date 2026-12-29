@@ -9,7 +9,7 @@ import type { Backend, BlobBackend, DocumentBackend, DocumentSearch, EventBacken
 import { invalid } from '../front/checks.js';
 import { encodeField } from '../front/fields.js';
 import { decodeText } from '../front/text.js';
-import { openBytes, openText, sealBytes, sealText } from './envelope.js';
+import { BYTES_MARK, TEXT_MARK, openBytes, openText, sealBytes, sealText } from './envelope.js';
 import { KEYS_NAMESPACE, Keyrings, type SealingOptions, type SealingPlan } from './keyrings.js';
 import { UnknownKeyId, type Ring } from './ring.js';
 
@@ -164,6 +164,11 @@ export function sealedBackend(backend: Backend, options: SealingOptions, clock: 
       const some = { from: '', until: undefined, after: undefined, fetch: 2 };
       for (const kind of ['kv', 'documents', 'events', 'jobs'] as const) if ((await backend.holdings.names(tenantId, kind, some)).some((name) => name !== KEYS_NAMESPACE)) return true;
       return (await backend.blobs.list(tenantId, some)).length > 0;
+    },
+    async sealed(tenantId) {
+      const one = { from: '', until: undefined, after: undefined, fetch: 1 };
+      for (const kind of ['kv', 'documents', 'events', 'jobs'] as const) if ((await backend.holdings.names(tenantId, kind, one, TEXT_MARK)).length > 0) return true;
+      return (await backend.blobs.list(tenantId, one, BYTES_MARK)).length > 0;
     },
   });
   const rings: Rings = async (tenantId, work) => {

@@ -7,6 +7,8 @@ import { storeKeyVault } from './store-vault.js';
 /** The namespace the wrapped keys are in. Nothing reaches it through the storage port. */
 export const KEYS_NAMESPACE = 'store.keys';
 export const DATA = 'data';
+/** A key in that namespace under which nothing is ever kept. */
+const NOTHING = 'nothing';
 const KEY_BYTES = 32;
 /** So many key ids that are not in the list are looked for, for one tenant, within the time keys are kept. */
 const MAX_MISSED = 4;
@@ -52,6 +54,8 @@ export interface RowsOfTenants {
   eraseKeys(tenantId: TenantId, mark: string): Promise<void>;
   /** Whether the tenant holds anything that could have been sealed: asked once, when its first key is made. */
   holds(tenantId: TenantId): Promise<boolean>;
+  /** Whether anything the tenant holds is sealed: asked when it has no list of keys, before one is begun. */
+  sealed(tenantId: TenantId): Promise<boolean>;
 }
 
 /**
@@ -61,6 +65,31 @@ export interface RowsOfTenants {
  */
 const FROM_THE_START = 's';
 const isStrict = (list: KeyList): boolean => Object.keys(list.keys).some((keyId) => keyId.endsWith(FROM_THE_START));
+
+/**
+ * What can be said of the keys of a tenant without making one. `open`: they open, or the tenant has none and nothing sealed.
+ * `gone`: the key that wraps them is not there. `other`: a key is there and does not open them: that of a tenant made later
+ * under this id, or of another deployment. `broken`: the list is no list of keys, or is missing while rows are sealed.
+ */
+export type KeysState = 'open' | 'gone' | 'other' | 'broken';
+
+const noList = (detail: string): PlatformError => new PlatformError(ErrorCodes.INTEGRITY_FAILED, `sealed store: ${detail}`);
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** The list as it was stored, or a refusal: a row that anybody could have written is no list because it is in its place. */
+function listOf(text: string): KeyList {
+  let list: unknown;
+  try {
+    list = JSON.parse(text);
+  } catch {
+    list = undefined;
+  }
+  const whole = isRecord(list) && list['v'] === 1 && typeof list['first'] === 'string' && typeof list['current'] === 'string' && isRecord(list['keys'])
+    && Object.values(list['keys']).every((key) => isRecord(key) && isRecord(key['wrapped']) && isRecord(key['wrapped']['sealed']))
+    && list['first'] in list['keys'] && list['current'] in list['keys'];
+  if (!whole) throw noList('the list of keys of this tenant cannot be read as one');
+  return list as unknown as KeyList;
+}
 
 export interface Loaded {
   readonly ring: Ring;
@@ -95,10 +124,12 @@ export class Keyrings {
   readonly #missed = new Map<string, { since: number; readonly ids: Set<string>; again?: Promise<Loaded> }>();
   readonly #eraseKeys: RowsOfTenants['eraseKeys'] | undefined;
   readonly #holds: RowsOfTenants['holds'];
+  readonly #sealed: RowsOfTenants['sealed'];
 
-  constructor(kv: KvBackend, options: SealingOptions, clock: Clock | undefined, onError: (error: unknown) => void, { eraseKeys, holds }: RowsOfTenants) {
+  constructor(kv: KvBackend, options: SealingOptions, clock: Clock | undefined, onError: (error: unknown) => void, { eraseKeys, holds, sealed }: RowsOfTenants) {
     this.#kv = kv;
     this.#holds = holds;
+    this.#sealed = sealed;
     this.#eraseKeys = 'inStore' in options.keys ? eraseKeys : undefined;
     const service = 'inStore' in options.keys ? createLocalKeyService(storeKeyVault(kv, options.keys.inStore, options.keys.adoptUnsealed, options.keys.onError), { name: 'store', ...(options.crypto ? { crypto: options.crypto } : {}) }) : options.keys;
     this.#service = inTime(service, options.keyServiceTimeoutMs ?? 10_000);
@@ -157,15 +188,25 @@ export class Keyrings {
     }
   }
 
-  /** Whether the keys of the tenant open. No key is made and nothing is written: for whoever looks at a copy. */
-  async opens(tenantId: TenantId): Promise<boolean> {
+  /**
+   * What can be said of the keys of the tenant. No key is made and nothing is written: for whoever looks at a copy.
+   * Only a key service that does not answer is an error here: every way in which the keys of one tenant do not open is a state of that tenant.
+   */
+  async state(tenantId: TenantId): Promise<KeysState> {
     const row = await this.#kv.get(tenantId, KEYS_NAMESPACE, DATA);
-    if (!row) return true;
+    if (!row) return (await this.#sealed(tenantId)) ? 'broken' : 'open';
+    let list: KeyList;
     try {
-      await this.#unwrap(tenantId, DATA, JSON.parse(row.value) as KeyList);
-      return true;
+      list = listOf(row.value);
+    } catch {
+      return 'broken';
+    }
+    try {
+      await this.#unwrap(tenantId, DATA, list);
+      return 'open';
     } catch (error) {
-      if (isPlatformError(error) && error.code === ErrorCodes.CREDENTIAL_MISSING) return false;
+      if (isPlatformError(error) && error.code === ErrorCodes.CREDENTIAL_MISSING) return 'gone';
+      if (isPlatformError(error) && error.code === ErrorCodes.INTEGRITY_FAILED) return 'other';
       throw error;
     }
   }
@@ -183,9 +224,10 @@ export class Keyrings {
   /** After this nothing that was sealed for the tenant opens, here or in any copy. */
   async destroy(tenantId: TenantId, mark: string): Promise<void> {
     try {
-      // Keys that lie among the tenant's rows: nothing but its erasure deletes there now, so they go as its first rows. The service then finds none, or says that one is left.
-      await this.#eraseKeys?.(tenantId, mark);
-      await this.#service.destroy(platformScope(), tenantId);
+      // Keys that lie among the tenant's rows go as its first rows, under the mark of this erasure and by nothing else: a deletion without the mark,
+      // coming late, would meet the keys of a tenant that was made again under the same id since.
+      if (this.#eraseKeys) await this.#eraseKeys(tenantId, mark);
+      else await this.#service.destroy(platformScope(), tenantId);
     } finally {
       // Also when the service did it and its answer was lost.
       this.forget(tenantId);
@@ -197,7 +239,7 @@ export class Keyrings {
       const row = await this.#kv.get(tenantId, KEYS_NAMESPACE, purpose);
       try {
         if (!row) return await this.#unwrap(tenantId, purpose, await this.#begin(tenantId, purpose));
-        const list = JSON.parse(row.value) as KeyList;
+        const list = listOf(row.value);
         // Before anything is done to the list: a node whose key service does not open it changes nothing in it.
         const loaded = await this.#unwrap(tenantId, purpose, list);
         const next = await this.#due(tenantId, purpose, list, rotate);
@@ -220,15 +262,23 @@ export class Keyrings {
   }
 
   async #begin(tenantId: TenantId, purpose: string): Promise<KeyList> {
-    const first = `${purpose}-1${purpose === DATA && !(await this.#holds(tenantId)) ? FROM_THE_START : ''}`;
-    const key = await this.#newKey(tenantId, purpose, first);
-    try {
-      return await this.#store(tenantId, purpose, { v: 1, first, current: first, keys: { [first]: key } }, 0);
-    } catch (error) {
-      // A write that came late for a tenant that is being erased, or was: the key service has made a key for it again, which must not stay.
-      if (isPlatformError(error) && error.code === ErrorCodes.NOT_FOUND) await this.#service.destroy(platformScope(), tenantId).catch(this.#onError);
-      throw error;
-    }
+    // A tenant that is being erased, or was, takes no deletion: so a write that comes late for it is refused here, before the key service is
+    // asked for a key it would have to make. Nothing is cleared up afterwards instead: whoever destroyed a key then, after a refusal,
+    // could meet the key of a tenant that was made again under the same id in between.
+    await this.#kv.delete(tenantId, KEYS_NAMESPACE, NOTHING, undefined);
+    const first = `${purpose}-1${purpose === DATA && !(await this.#withRows(tenantId)) ? FROM_THE_START : ''}`;
+    return this.#store(tenantId, purpose, { v: 1, first, current: first, keys: { [first]: await this.#newKey(tenantId, purpose, first) } }, 0);
+  }
+
+  /**
+   * Whether the tenant has rows from before anything was sealed, which a first list of keys then lets it go on reading.
+   * Rows that are sealed are no such rows: their list was taken away, and a new one would let whoever did that plant rows beside them.
+   */
+  async #withRows(tenantId: TenantId): Promise<boolean> {
+    if (!(await this.#sealed(tenantId))) return this.#holds(tenantId);
+    // Unless another node made the list and sealed a first row since this one looked: then that list is the one.
+    if (await this.#kv.get(tenantId, KEYS_NAMESPACE, DATA)) throw new PlatformError(ErrorCodes.CONFLICT, 'sealed store: the list of keys was made by another node');
+    throw noList('the list of keys of this tenant is not there, and rows that were sealed under it are; nothing of it is read or written until the list is back');
   }
 
   /** The list after what is due was done to it: a new key by age or on request, and keys wrapped again under a newer wrapping key. */

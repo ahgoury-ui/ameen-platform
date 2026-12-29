@@ -19,12 +19,12 @@ const KEY = cryptoRegistry.randomBytes(32);
 const signer = createLocalSigner(makeSigningKeys('test'));
 const wrapping = parseWrappingKeys(`w1:${Buffer.from(cryptoRegistry.randomBytes(32)).toString('base64url')}`);
 /** As a server does: the keys of the tenants in a directory that no backup holds. */
-const sealing = (): SealingOptions => ({ keys: createLocalKeyService(fileKeyVault({ directory: at('keys'), wrapping }), { name: 'file' }), plan: SEALING_PLAN });
+const sealing = (keys = 'keys'): SealingOptions => ({ keys: createLocalKeyService(fileKeyVault({ directory: at(keys), wrapping }), { name: 'file' }), plan: SEALING_PLAN });
 const MARK = 'The desk opens at nine.';
 const code = (expected: string) => (error: unknown): boolean => error instanceof PlatformError && error.code === expected;
 
-async function on<T>(path: string, work: (store: SqliteStore) => Promise<T>): Promise<T> {
-  const store = new SqliteStore({ path, durable: false, sealing: sealing() });
+async function on<T>(path: string, work: (store: SqliteStore) => Promise<T>, keys = 'keys'): Promise<T> {
+  const store = new SqliteStore({ path, durable: false, sealing: sealing(keys) });
   try {
     return await work(store);
   } finally {
@@ -74,4 +74,53 @@ test('a backup from before a tenant was erased: restored, the erased tenant cann
     assert.equal(await store.platform.tenants.get(platformScope(), bank.tenantId), undefined);
   });
   await on(at('restored.db'), async (store) => assert.equal((await store.storage.kv.get(tenantScope('demo-shop'), 'notes', 'n1'))?.value, MARK));
+});
+
+test('a backup from before a tenant was erased and made again under its id: the others come back, the tenant is named as one whose key is another, and nobody is told to erase it without hearing what that destroys', async () => {
+  const [live, keys] = [at('again.db'), 'keys-again'];
+  const tenant = (id: string, now: string) => ({ id: tenantScope(id).tenantId, displayName: id, mode: 'demo' as const, status: 'active' as const, residency: { restrict: false, home: 'local', allowed: [] }, autonomyCeiling: 'L3' as const, defaultLocale: 'en', locales: ['en'], packIds: [], privacy: { piiPolicy: 'mask' as const, retentionDays: 30 }, createdAt: now, updatedAt: now }) as never;
+  await on(live, async (store) => {
+    await store.platform.migrate(platformScope());
+    const trust = trustOn(store);
+    const now = isoTimestamp(systemClock);
+    for (const id of ['demo-shop', 'demo-bank']) {
+      const scope = tenantScope(id);
+      await store.platform.tenants.put(platformScope(), tenant(id, now));
+      for (let n = 0; n < 3; n += 1) await trust.ledger.append(scope, { type: 'test.happened', actor: { kind: 'system', id: 'test' }, subject: `thing:${n}`, data: { n }, occurredAt: now });
+      await store.storage.kv.set(scope, 'notes', 'n1', MARK);
+    }
+    await trust.ledger.appendPlatform(platformScope(), { type: 'test.happened', actor: { kind: 'system', id: 'test' }, subject: 'platform', data: {}, occurredAt: now });
+  }, keys);
+  const { file } = await takeBackup({ from: { kind: 'sqlite', path: live }, key: KEY, directory });
+  // Erased, and made again under the same id, as a tenant is that is brought back from its archive.
+  await on(live, async (store) => {
+    const bank = tenantScope('demo-bank');
+    await store.platform.tenants.erase(platformScope(), bank.tenantId);
+    await store.platform.tenants.put(platformScope(), tenant('demo-bank', isoTimestamp(systemClock)));
+    await store.storage.kv.set(bank, 'notes', 'n1', 'of the later tenant');
+  }, keys);
+  const keyOfLater = readdirSync(at(keys)).filter((name) => name.startsWith('demo-bank'));
+  assert.equal(keyOfLater.length, 1);
+
+  const refused = restoreBackup({ file, key: KEY, into: { kind: 'sqlite', path: at('again-refused.db') }, signer, sealing: sealing(keys) });
+  await assert.rejects(refused, (error: unknown) => code(ErrorCodes.INTEGRITY_FAILED)(error)
+    && /tenant\/demo-bank: a key of this tenant is there and does not open .*made again under the same id.*--accept-damage tenant\/demo-bank.*DESTROYS THE KEY THAT IS THERE/s.test((error as Error).message)
+    && !/tenant\/demo-shop/.test((error as Error).message));
+  // Accepting another tenant's damage does not pass this one.
+  await assert.rejects(restoreBackup({ file, key: KEY, into: { kind: 'sqlite', path: at('again-refused.db') }, signer, sealing: sealing(keys), acceptDamage: ['tenant/demo-shop'] }), code(ErrorCodes.INTEGRITY_FAILED));
+
+  const done = await restoreBackup({ file, key: KEY, into: { kind: 'sqlite', path: at('again-restored.db') }, signer, sealing: sealing(keys), acceptDamage: ['tenant/demo-bank'] });
+  assert.deepEqual([done.unreadable, done.replaced], [['demo-bank'], ['demo-bank']]);
+  assert.deepEqual(done.ledgers.map(({ ledger, records }) => [ledger, records > 0]), [['platform', true], ['tenant/demo-shop', true]]);
+  await on(at('again-restored.db'), async (store) => {
+    const [shop, bank] = [tenantScope('demo-shop'), tenantScope('demo-bank')];
+    assert.equal((await store.storage.kv.get(shop, 'notes', 'n1'))?.value, MARK);
+    assert.equal((await trustOn(store).ledger.verify(shop)).findings.length, 0);
+    // What came back of the tenant stays closed: nothing is read, and nothing is written beside it under the key of the later one.
+    await assert.rejects(store.storage.kv.get(bank, 'notes', 'n1'), code(ErrorCodes.INTEGRITY_FAILED));
+    await assert.rejects(store.storage.kv.set(bank, 'notes', 'n2', 'new'), code(ErrorCodes.INTEGRITY_FAILED));
+  }, keys);
+  assert.deepEqual(readdirSync(at(keys)).filter((name) => name.startsWith('demo-bank')), keyOfLater, 'restoring and looking changed the key of the later tenant');
+  // The database the later tenant lives in still opens it.
+  await on(live, async (store) => assert.equal((await store.storage.kv.get(tenantScope('demo-bank'), 'notes', 'n1'))?.value, 'of the later tenant'), keys);
 });

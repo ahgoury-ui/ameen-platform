@@ -64,7 +64,8 @@ export class Table<R> {
 
 /** What a tenant holds in one part of the store: for listing its names and for erasing it. */
 export interface Held {
-  groups(tenantId: TenantId): Iterable<string>;
+  /** With `beginning`: only the groups in which the text of something begins like that. */
+  groups(tenantId: TenantId, beginning?: string): Iterable<string>;
   /** With `group`, where a part can do that: the rows of that group only. */
   clear(tenantId: TenantId, group?: string): void;
 }

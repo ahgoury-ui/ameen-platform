@@ -2,8 +2,12 @@
 import { ErrorCodes, PlatformError, type Ciphertext } from '@ameen/kernel';
 import type { Ring, SealedKind } from './ring.js';
 
-const TEXT_MARK = /^\s*\{\s*"\$sealed"\s*:/;
-const BYTES_MARK = Buffer.from('ameen-sealed-1\n', 'latin1');
+/**
+ * How every sealed text begins, to the letter, and every sealed file. Nothing else is taken for sealed: the
+ * rows of a tenant are asked for these beginnings, so one that began differently and still opened would not be counted.
+ */
+export const TEXT_MARK = '{"$sealed":';
+export const BYTES_MARK = Buffer.from('ameen-sealed-1\n', 'latin1');
 const notSealed = (): PlatformError => new PlatformError(ErrorCodes.INTEGRITY_FAILED, 'sealed store: a value that is not sealed, for a tenant of which everything is');
 const damaged = (): PlatformError => new PlatformError(ErrorCodes.INTEGRITY_FAILED, 'sealed store: a sealed value is not whole');
 
@@ -16,7 +20,7 @@ export function sealText(ring: Ring, kind: SealedKind, group: string, entry: str
  * but only for a tenant that had rows then: for one that was sealed from its first row it is an error, because the platform did not write it.
  */
 export function openText(ring: Ring, kind: SealedKind, group: string, entry: string, text: string): string {
-  if (!TEXT_MARK.test(text)) {
+  if (!text.startsWith(TEXT_MARK)) {
     if (ring.strict) throw notSealed();
     return text;
   }
@@ -31,7 +35,7 @@ export function openText(ring: Ring, kind: SealedKind, group: string, entry: str
 }
 
 export function isSealedText(text: string): boolean {
-  return TEXT_MARK.test(text);
+  return text.startsWith(TEXT_MARK);
 }
 
 export function sealBytes(ring: Ring, group: string, entry: string, bytes: Uint8Array): Uint8Array {

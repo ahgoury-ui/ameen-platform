@@ -2,12 +2,12 @@ import type { HoldingKind } from '@ameen/kernel';
 import type { HoldingBackend } from '../backend.js';
 import type { SqlDatabase } from './database.js';
 
-/** Where the name of a group is. `live` leaves out what has expired; its time is parameter 6. */
-const GROUPS: Readonly<Record<HoldingKind, { readonly table: string; readonly column: string; readonly live?: string }>> = {
-  kv: { table: 'kv', column: 'namespace', live: ' AND (expires_at IS NULL OR expires_at > $6)' },
-  documents: { table: 'documents', column: 'collection' },
-  events: { table: 'event_streams', column: 'stream' },
-  jobs: { table: 'jobs', column: 'queue' },
+/** Where the name of a group is. `live` leaves out what has expired; its time is parameter 6. `text`: where the text of what the group holds is, and in which table if not in that of the names. */
+const GROUPS: Readonly<Record<HoldingKind, { readonly table: string; readonly column: string; readonly live?: string; readonly text?: { readonly table?: string; readonly column: string } }>> = {
+  kv: { table: 'kv', column: 'namespace', live: ' AND (expires_at IS NULL OR expires_at > $6)', text: { column: 'value' } },
+  documents: { table: 'documents', column: 'collection', text: { column: 'value' } },
+  events: { table: 'event_streams', column: 'stream', text: { table: 'events', column: 'data' } },
+  jobs: { table: 'jobs', column: 'queue', text: { column: 'payload' } },
   vectors: { table: 'vector_collections', column: 'collection' },
 };
 
@@ -29,15 +29,18 @@ const PARTS: readonly { readonly table: string; readonly key: string; readonly r
 /** The names of what a tenant holds, and its erasure. Filters as in records.ts. */
 export function sqlHoldings(db: SqlDatabase): HoldingBackend {
   return {
-    names: (tenantId, kind, { from, until, after, fetch }) =>
+    names: (tenantId, kind, { from, until, after, fetch }, beginning) =>
       db.tenant(tenantId, 'read', async (tx) => {
-        const { table, column, live = '' } = GROUPS[kind];
-        const rows = await tx.all<{ name: string }>(
-          `SELECT ${column} AS "name" FROM ${table} WHERE tenant_id = $1 AND ${column} >= $2 AND (CAST($3 AS text) IS NULL OR ${column} < $3) AND (CAST($4 AS text) IS NULL OR ${column} > $4)${live}
+        const { table, column, live = '', text } = GROUPS[kind];
+        if (beginning !== undefined && !text) return [];
+        // The same statement, so the same filter, with one condition more: over the rows themselves, where their text is.
+        const [rows, begins] = beginning === undefined || !text ? [table, ''] : [text.table ?? table, ` AND substr(${text.column}, 1, ${beginning.length}) = $${live === '' ? 6 : 7}`];
+        const found = await tx.all<{ name: string }>(
+          `SELECT ${column} AS "name" FROM ${rows} WHERE tenant_id = $1 AND ${column} >= $2 AND (CAST($3 AS text) IS NULL OR ${column} < $3) AND (CAST($4 AS text) IS NULL OR ${column} > $4)${live}${begins}
            GROUP BY tenant_id, ${column} ORDER BY ${column} LIMIT $5`,
-          [tenantId, from, until ?? null, after ?? null, fetch, ...(live === '' ? [] : [tx.now])],
+          [tenantId, from, until ?? null, after ?? null, fetch, ...(live === '' ? [] : [tx.now]), ...(begins === '' ? [] : [beginning as string])],
         );
-        return rows.map(({ name }) => name);
+        return found.map(({ name }) => name);
       }),
     async erase(tenantId, mark, namespace) {
       // One namespace is a part of the key-value entries: the same statement, so the same filter, with one condition more.

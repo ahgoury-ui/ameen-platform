@@ -7,7 +7,6 @@
 import { ErrorCodes, PlatformError, canonicalJson, type JsonObject, type JsonValue, type TenantScope } from '@ameen/kernel';
 import type { TenantModelSettings } from '@ameen/model-gateway';
 import type { ChangeKind } from '@ameen/policy';
-import { subjectDigest } from '@ameen/trust';
 import type { ControlPlaneDeps } from './deps.js';
 import { invalid } from './input.js';
 
@@ -119,7 +118,10 @@ function securityExportKind({ securityExport }: ControlPlaneDeps): ChangeKind {
 export const tenantKinds = (deps: ControlPlaneDeps): readonly ChangeKind[] => [consentKind(deps), retentionKind(deps), modelsKind(deps), securityExportKind(deps)];
 
 /** How a person is named where their identifier must not stand. */
-export const personDigest = (deps: Pick<ControlPlaneDeps, 'crypto'>, scope: TenantScope, subjectId: string): string => deps.crypto.formatDigest(subjectDigest(deps.crypto, scope.tenantId, subjectId));
+export const personDigest = async (deps: Pick<ControlPlaneDeps, 'trust'>, scope: TenantScope, subjectId: string): Promise<string> => {
+  const { alg, value } = await deps.trust.persons.digest(scope, subjectId);
+  return `${alg}:${value}`;
+};
 export const digestText = (deps: Pick<ControlPlaneDeps, 'crypto'>, value: unknown): string => deps.crypto.formatDigest(deps.crypto.hash('sha-256', canonicalJson(value)));
 /** A short name for a content: the same for the same. */
 export const shortDigest = (deps: Pick<ControlPlaneDeps, 'crypto'>, value: unknown): string => digestText(deps, JSON.parse(JSON.stringify(value))).slice('sha-256:'.length, 'sha-256:'.length + 16).replace(/[^A-Za-z0-9]/g, '0');

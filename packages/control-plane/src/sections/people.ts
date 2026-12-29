@@ -40,7 +40,7 @@ function consentRoutes(deps: ControlPlaneDeps): readonly Route[] {
         return { change: await policy.approvals.submit(scope, { kind: CONSENT_KIND, payload, reason: input.text('reason'), maker: by }) };
       },
     },
-    { method: 'POST', path: '/consent/lookup', permission: ['privacy.manage'], writes: false, personal: { what: 'consent', clearWith: 'privacy.manage' }, input: { subjectId: 'text' }, summary: 'What one person agreed to.', run: async ({ scope, input }) => ({ person: personDigest(deps, scope, input.text('subjectId')), items: await consent.recordsOf(scope, input.text('subjectId')) }) },
+    { method: 'POST', path: '/consent/lookup', permission: ['privacy.manage'], writes: false, personal: { what: 'consent', clearWith: 'privacy.manage' }, input: { subjectId: 'text' }, summary: 'What one person agreed to.', run: async ({ scope, input }) => ({ person: await personDigest(deps, scope, input.text('subjectId')), items: await consent.recordsOf(scope, input.text('subjectId')) }) },
   ]);
 }
 

@@ -148,7 +148,7 @@ async function signerOf({ config, log }: ModulesInput, secrets: Secrets): Promis
 function trustOf(input: ModulesInput, store: StoreAdapter, signer: LedgerSigner, failures: Failures): Trust {
   const { clock, log } = input;
   const trust: Trust = createTrust({
-    storage: store.storage, signer, clock, platformLog: createPlatformLog(store.storage), platformTenant: RESERVED_TENANT,
+    storage: store.storage, signer, clock, platformLog: createPlatformLog(store.storage), platformTenant: RESERVED_TENANT, ...(store.keys ? { keys: store.keys } : {}),
     onCheckpointFailure: (ledger, error) => {
       failures.checkpoints += 1;
       log('error', 'trust.checkpoint.failed', { ledger, ...errorFields(error) });
@@ -262,7 +262,8 @@ export async function createModules(input: ModulesInput): Promise<Modules> {
   await telemetry.open(collectorHeaders(input, secrets));
   input.onStage('store');
   const opened = await openStore(input, secrets);
-  const store = input.wrapStore?.(opened) ?? opened;
+  // The keys are those of the store that was opened here, whatever a test puts around it: a person is never named without them.
+  const store: StoreAdapter = { ...(input.wrapStore?.(opened) ?? opened), ...(opened.keys ? { keys: opened.keys } : {}) };
   try {
     await store.platform.ready(platformScope());
     const { storage, platform } = store;

@@ -75,7 +75,7 @@ export function createControlPlane(deps: ControlPlaneDeps): ControlPlane {
   async function noteReading({ scope, by, input }: AdminRequest, route: Route, clear: boolean): Promise<void> {
     if (!route.personal) return;
     const { subjectId } = (input ?? {}) as { readonly subjectId?: unknown };
-    const data: JsonObject = { what: route.personal.what, route: `${route.method} ${route.path}`, masked: !clear, ...(typeof subjectId === 'string' ? { person: personDigest(deps, scope, subjectId) } : {}) };
+    const data: JsonObject = { what: route.personal.what, route: `${route.method} ${route.path}`, masked: !clear, ...(typeof subjectId === 'string' ? { person: await personDigest(deps, scope, subjectId) } : {}) };
     await trust.ledger.append(scope, { type: 'admin.personal_data.read', actor: actorOf(by), subject: `admin:${route.section}`, data, occurredAt: isoTimestamp(clock) });
   }
 

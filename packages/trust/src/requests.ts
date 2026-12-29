@@ -13,7 +13,6 @@ import {
   isPlatformError,
   isoTimestamp,
   systemClock,
-  tenantIdOf,
   type ActorRef,
   type AuditLedgerPort,
   type Clock,
@@ -30,7 +29,7 @@ import {
 import { checkActor, checkName, checkText, checkTime, invalid, iso } from './checks.js';
 import type { Erasures } from './erasures.js';
 import { collectFrom, eraseFrom, type SourceOutcomes } from './fulfilment.js';
-import { recordedActor } from './persons.js';
+import { personNames, type PersonNames } from './persons.js';
 
 export const REQUESTS = 'trust.requests';
 const DAY_MS = 86_400_000;
@@ -112,6 +111,8 @@ export interface RequestsOptions {
   readonly erasures: Pick<Erasures, 'during'>;
   readonly clock?: Clock;
   readonly crypto?: CryptoRegistry;
+  /** How persons are named in entries. Default: by a plain digest. */
+  readonly persons?: PersonNames;
   /** Days from receipt to deadline. Default 30. */
   readonly responseDays?: number;
 }
@@ -150,6 +151,7 @@ class Requests implements DataSubjectRequests {
   readonly #erasures: Pick<Erasures, 'during'>;
   readonly #clock: Clock;
   readonly #crypto: CryptoRegistry;
+  readonly #persons: PersonNames;
   readonly #responseMs: number;
 
   constructor(options: RequestsOptions) {
@@ -170,6 +172,7 @@ class Requests implements DataSubjectRequests {
     this.#erasures = options.erasures;
     this.#clock = options.clock ?? systemClock;
     this.#crypto = options.crypto ?? cryptoRegistry;
+    this.#persons = options.persons ?? personNames(this.#crypto);
     this.#responseMs = days * DAY_MS;
   }
 
@@ -182,8 +185,8 @@ class Requests implements DataSubjectRequests {
   }
 
   /** Writes an entry. The ledger names a request by its id; a customer who acts is named by pseudonym. */
-  #record(scope: TenantScope, type: string, actor: ActorRef, id: string, data: JsonObject): Promise<unknown> {
-    const by = recordedActor(this.#crypto, tenantIdOf(scope), actor);
+  async #record(scope: TenantScope, type: string, actor: ActorRef, id: string, data: JsonObject): Promise<unknown> {
+    const by = await this.#persons.actor(scope, actor);
     return this.#ledger.append(scope, { type, actor: by, subject: `dsr:${id}`, data, occurredAt: this.#now() });
   }
 

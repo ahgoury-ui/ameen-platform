@@ -65,7 +65,7 @@ test('no session id is in the ledger, in the store, in a pack, in an archive, in
   assert.deepEqual(holding.filter((name) => !['actions.pending', 'runtime.results'].includes(String(name))), []);
 
   const inPack = places['the pack'] as string;
-  for (const hidden of [CUSTOMER, personKey(cryptoRegistry, scope, CUSTOMER), subjectDigest(cryptoRegistry, SHOP, CUSTOMER).value, ...names]) assert.equal(inPack.includes(hidden), false, hidden);
+  for (const hidden of [CUSTOMER, personKey(cryptoRegistry, scope, CUSTOMER), subjectDigest(cryptoRegistry, SHOP, CUSTOMER).value, (await world.server.modules.trust.persons.digest(scope, CUSTOMER)).value, ...names]) assert.equal(inPack.includes(hidden), false, hidden);
 });
 
 test('a session has one name in a tenant and another in the next, and a name is kept as it is', () => {

@@ -2,7 +2,8 @@
  * @ameen/trust: the audit ledger with signed checkpoints and receipts, consent, retention and
  * data-subject requests, and the offline verifier of an exported ledger. See docs/guides/trust.md.
  */
-import { createIdGenerator, cryptoRegistry, systemClock, type DataSubjectSource, type ErasurePort, type IdGenerator, type RetentionTarget } from '@ameen/kernel';
+import { createIdGenerator, cryptoRegistry, systemClock, type DataSubjectSource, type ErasurePort, type IdGenerator, type RetentionTarget, type TenantKeysPort } from '@ameen/kernel';
+import { personNames, type PersonNames } from './persons.js';
 import { createConsentRegister, type ConsentRegister } from './consent.js';
 import { createAuditLedger, type AuditLedger, type AuditLedgerOptions } from './ledger.js';
 import { createErasures } from './erasures.js';
@@ -30,7 +31,7 @@ export type { LedgerDamage, LedgerRecovery } from './recovery.js';
 export type { LedgerPurgeResult } from './purge.js';
 export { RECEIPT_INDEX } from './receipts.js';
 export { CONSENT_ACTIVE, CONSENT_RECORDS, CONSENT_VERSIONS, createConsentRegister } from './consent.js';
-export { pseudonymOf, subjectDigest } from './persons.js';
+export { personNames, pseudonymOf, subjectDigest, type PersonDigest, type PersonNames } from './persons.js';
 export type { ConsentGrant, ConsentOptions, ConsentRecord, ConsentRegister, ConsentVersion, ConsentVersionStatus } from './consent.js';
 export { PURGE_QUEUE, createRetention } from './retention.js';
 export type { Retention, RetentionOptions, RetentionRun, RetentionSchedule } from './retention.js';
@@ -49,6 +50,8 @@ export interface TrustOptions extends AuditLedgerOptions {
   /** What other packages keep for a limited time. They run before trust's own targets. */
   readonly targets?: readonly RetentionTarget[];
   readonly turnsOf?: TurnsOf;
+  /** The keys of each tenant: with them a person is named in the ledger by a keyed digest, which nobody can compute from a guessed customer number. */
+  readonly keys?: Pick<TenantKeysPort, 'digest'>;
 }
 
 /** Where the other packages hold personal data, and what they keep for a limited time. */
@@ -66,6 +69,8 @@ export interface Trust {
   readonly retention: Retention;
   /** For whoever keeps something about a person: keeps their work from undoing an erasure. */
   readonly erasures: ErasurePort;
+  /** How a person is named in the ledger, now and before. */
+  readonly persons: PersonNames;
   /** For the composition root, before anything is served: the packages that keep personal data are made after trust, because they write to its ledger. */
   register(keeping: Keeping): void;
 }
@@ -76,15 +81,16 @@ export function createTrust(options: TrustOptions): Trust {
   const shared = { storage, ...(clock ? { clock } : {}), ...(crypto ? { crypto } : {}) };
   const ledger = createAuditLedger(options);
   const erasures = createErasures({ storage, crypto: crypto ?? cryptoRegistry, now: () => (clock ?? systemClock).now() });
-  const consent = createConsentRegister({ ...shared, ledger, erasures });
+  const persons = personNames(crypto ?? cryptoRegistry, options.keys);
+  const consent = createConsentRegister({ ...shared, ledger, erasures, persons });
   let turnsOf = options.turnsOf;
-  const sources = [consentSource(consent), ledgerSource(ledger, crypto, async (scope, subjectId) => (await turnsOf?.(scope, subjectId)) ?? []), ...(options.sources ?? [])];
+  const sources = [consentSource(consent), ledgerSource(ledger, crypto, async (scope, subjectId) => (await turnsOf?.(scope, subjectId)) ?? [], persons), ...(options.sources ?? [])];
   const ids = options.ids ?? createIdGenerator(clock ? { clock } : {});
-  const requests = createDataSubjectRequests({ ...shared, ledger, sources, ids, erasures, ...(options.responseDays === undefined ? {} : { responseDays: options.responseDays }) });
+  const requests = createDataSubjectRequests({ ...shared, ledger, sources, ids, erasures, persons, ...(options.responseDays === undefined ? {} : { responseDays: options.responseDays }) });
   const targets = [...(options.targets ?? []), ...builtInTargets({ storage, ledger, consent, requests })];
   const retention = createRetention({ storage, ledger, targets, ...(clock ? { clock } : {}) });
   return Object.freeze({
-    ledger, consent, requests, retention, erasures,
+    ledger, consent, requests, retention, erasures, persons,
     register(keeping: Keeping) {
       const more = { sources: [...sources, ...(keeping.sources ?? [])], targets: [...(keeping.targets ?? []), ...targets] };
       checkSources(more.sources);

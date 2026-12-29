@@ -93,6 +93,35 @@ export function rotationCases(run: Run): void {
     assert.deepEqual(await readAll(stopped, scope), FILLED);
     await close(store, plain, stopped);
   });
+
+  run('a name made under the key of a tenant is the same after new keys and on another node, is another in the next tenant, and cannot be made again once the tenant is erased', async (world) => {
+    const keys = testKeys();
+    const clock = createManualClock(Date.parse('2026-01-01T00:00:00Z'));
+    const { store, plain, scope } = await begin(world, 'seal-a', keys, { clock, rotateAfterMs: 90 * DAY });
+    await store.platform.tenants.put(root, tenantOf('seal-b'));
+    const name = async (from: StoreAdapter, of: TenantScope, text = 'cust-7'): Promise<string> => (await from.keys?.digest(of, 'persons', text)) ?? '';
+    const first = await name(store, scope);
+    assert.match(first, /^hmac-sha-256:.{20,}$/);
+    assert.notEqual(first, `sha-256:${cryptoRegistry.hash('sha-256', 'cust-7').value}`);
+    assert.notEqual(await name(store, scope, 'cust-8'), first);
+    assert.notEqual(await name(store, tenantScope('seal-b')), first, 'the next tenant has a key of its own');
+    assert.equal((await world.rows()).includes(first.split(':')[1] ?? first), false, 'making a name writes it nowhere');
+    clock.advance(91 * DAY);
+    await store.keys?.rotate(scope);
+    await keys.service.rotate(root, scope.tenantId);
+    clock.advance(31_000);
+    const second = await world.open({ sealing: sealingOf(keys, { rotateAfterMs: 90 * DAY }), clock });
+    assert.deepEqual([await name(store, scope), await name(second, scope)], [first, first]);
+    keys.away = true;
+    const cold = await world.open({ sealing: sealingOf(keys), clock });
+    await refused(name(cold, scope), ErrorCodes.UNAVAILABLE);
+    keys.away = false;
+    await store.platform.tenants.erase(root, scope.tenantId);
+    await refused(name(store, scope), ErrorCodes.NOT_FOUND);
+    await store.platform.tenants.put(root, tenantOf('seal-a'));
+    assert.notEqual(await name(store, scope), first, 'a tenant made again under the id has other keys');
+    await close(store, plain, second, cold);
+  });
 }
 
 /** The wrapping keys of tenants kept among their own rows: for a deployment whose nodes share nothing but the database. */

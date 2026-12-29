@@ -90,14 +90,16 @@ test('a pack holds what an auditor needs, as many records as it counts, its gaps
   assert.equal(jsonOf(files, 'integrity.json').ok, true);
   assert.ok(jsonOf(files, 'models.json').models.length > 0);
 
-  // Anybody can make the digest of a name they guess, so it is not a mask.
-  const digest = subjectDigest(cryptoRegistry, BANK, 'cust-901').value;
+  // The ledger names the person by a digest under the tenant's key; the one anybody could make of a guessed name is in neither.
+  const digest = (await world.server.modules.trust.persons.digest(tenantScope(BANK), 'cust-901')).value;
+  const guessed = subjectDigest(cryptoRegistry, BANK, 'cust-901').value;
   assert.ok(JSON.stringify(ledger).includes(digest), 'the ledger itself does name them by it');
+  assert.equal(JSON.stringify(ledger).includes(guessed), false, 'and not by what can be computed from the number');
   assert.equal(jsonOf(files, 'consent.json').recordsInPeriod['consent.granted'], 1);
   const text = Buffer.from(answer.bytes).toString('utf8');
   const foreign = [...text.matchAll(/.{0,60}demo-shop.{0,60}/g)].map(([found]) => found).filter((found) => !found.includes('https://www.demo-shop.example'));
   assert.deepEqual(foreign, [], 'nothing of another tenant but the made-up site all demo tenants name');
-  for (const hidden of ['cust-901', '4567', 'sara@example.com', digest]) assert.equal(text.includes(hidden), false, hidden);
+  for (const hidden of ['cust-901', '4567', 'sara@example.com', digest, guessed]) assert.equal(text.includes(hidden), false, hidden);
 });
 
 test('a pack has the days that were asked for, and only those', LONG, async (t) => {

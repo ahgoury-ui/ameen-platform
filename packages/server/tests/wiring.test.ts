@@ -75,7 +75,7 @@ test('production does not start on what is made for a demonstration, and every r
   assert.match(problemsOf(() => checkConfig(loadConfig({ keys: { unsealed: 'adopt' } }))).join(), /KEYS_UNSEALED=adopt/);
   const adopted: string[] = [];
   const stores = [{ kind: 'postgres', urlRef: 'env:DATABASE_URL' }, { kind: 'sqlite', path: './store.db' }] as const;
-  const options = stores.map((store) => sealingFor(loadConfig({ ...sound, store, keys: { wrappingKeyRef: 'env:WRAPPING_KEY', unsealed: 'adopt' } }), `w1:${'A'.repeat(43)}`, undefined, () => adopted.push(store.kind)));
+  const options = stores.map((store) => sealingFor(loadConfig({ ...sound, store, keys: { wrappingKeyRef: 'env:WRAPPING_KEY', unsealed: 'adopt' } }), `w1:${'A'.repeat(43)}`, { adopting: () => adopted.push(store.kind) }));
   assert.deepEqual([adopted, (options[0]?.keys as { adoptUnsealed?: boolean }).adoptUnsealed], [['postgres', 'sqlite'], true]);
   assert.equal((sealingFor(loadConfig({ ...sound, keys: { wrappingKeyRef: 'env:WRAPPING_KEY' } }), `w1:${'A'.repeat(43)}`).keys as { adoptUnsealed?: boolean }).adoptUnsealed, false);
   assert.equal(problemsOf(() => checkConfig(loadConfig({ ...sound, server: { trustedProxies: ['0.0.0.0/0'], readerSocket: './reader.sock' } }))).length, 1);

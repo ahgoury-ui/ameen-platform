@@ -49,6 +49,24 @@ export function nodeCases(run: Run): void {
     await close(one, two, plain);
   });
 
+  run('no key is made for a tenant that is gone, by a write that comes late; and a node that makes a tenant again begins with its new keys', async (world) => {
+    const keys = testKeys();
+    const { store: one, plain, scope } = await begin(world, 'seal-a', keys);
+    const two = await world.open({ sealing: sealingOf(keys) });
+    await fill(one, scope);
+    assert.deepEqual(await readAll(two, scope), FILLED);
+    await one.platform.tenants.erase(root, scope.tenantId);
+    // The second node still holds the keys of a moment ago. A write that comes late makes no key again.
+    await assert.rejects(two.storage.kv.set(scope, 'notes', 'late', MARK));
+    await assert.rejects(one.storage.kv.set(scope, 'notes', 'late', MARK));
+    assert.deepEqual(await keys.vault.read(scope.tenantId), [], 'a key of the erased tenant is there again');
+    await two.platform.tenants.put(root, tenantOf('seal-a'));
+    await two.storage.kv.set(scope, 'notes', 'n1', 'again');
+    assert.equal((await one.storage.kv.get(scope, 'notes', 'n1'))?.value, 'again', 'the tenant that was made again was written with the keys of the one before');
+    assert.equal((await keys.vault.read(scope.tenantId)).length, 1);
+    await close(one, two, plain);
+  });
+
   run('a row that names a key nobody made costs one look at the list of keys, not one for each time it is read', async (world) => {
     const { keys, asked } = counted(testKeys());
     const clock = createManualClock(Date.parse('2026-01-01T00:00:00Z'));

@@ -143,8 +143,8 @@ function sealedPlatform(platform: PlatformBackend, keyrings: Keyrings): Platform
     ...platform,
     async putTenant(tenantId, value, ifVersion) {
       const version = await platform.putTenant(tenantId, value, ifVersion);
-      // A tenant made again after an erasure begins with keys of its own.
-      if (ifVersion === 0) keyrings.forget(tenantId as TenantId);
+      // A tenant made again after an erasure begins with keys of its own: this node may still hold those of the one before, which another node destroyed.
+      if (version === 1) keyrings.forget(tenantId as TenantId);
       return version;
     },
     /** The key goes before any row: what is left if the rows are not all removed, and every copy made before, cannot be opened. */

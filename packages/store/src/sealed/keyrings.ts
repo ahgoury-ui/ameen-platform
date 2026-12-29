@@ -20,8 +20,9 @@ export interface SealingOptions {
   /**
    * The key service. `inStore`: the wrapping keys of tenants are kept among their own rows, sealed under these keys of the deployment (the first seals), or as they are when there is none.
    * `adoptUnsealed`: keys that were kept as they are, from a time without a key of the deployment, are taken and sealed. Otherwise such a row is refused.
+   * `onError`: told when a key could not be sealed again under the first key of the deployment, so that the earlier one is still needed.
    */
-  readonly keys: KeyServicePort | { readonly inStore: readonly AeadKey[]; readonly adoptUnsealed?: boolean };
+  readonly keys: KeyServicePort | { readonly inStore: readonly AeadKey[]; readonly adoptUnsealed?: boolean; readonly onError?: (error: unknown) => void };
   readonly plan?: SealingPlan;
   /** How long this node uses unwrapped keys before it asks the key service again. Default: 30 seconds. */
   readonly cacheMs?: number;
@@ -82,7 +83,7 @@ export class Keyrings {
   constructor(kv: KvBackend, options: SealingOptions, clock: Clock | undefined, onError: (error: unknown) => void, eraseKeys: (tenantId: TenantId, mark: string) => Promise<void>) {
     this.#kv = kv;
     this.#eraseKeys = 'inStore' in options.keys ? eraseKeys : undefined;
-    const service = 'inStore' in options.keys ? createLocalKeyService(storeKeyVault(kv, options.keys.inStore, options.keys.adoptUnsealed), { name: 'store', ...(options.crypto ? { crypto: options.crypto } : {}) }) : options.keys;
+    const service = 'inStore' in options.keys ? createLocalKeyService(storeKeyVault(kv, options.keys.inStore, options.keys.adoptUnsealed, options.keys.onError), { name: 'store', ...(options.crypto ? { crypto: options.crypto } : {}) }) : options.keys;
     this.#service = inTime(service, options.keyServiceTimeoutMs ?? 10_000);
     this.#crypto = options.crypto ?? cryptoRegistry;
     this.#clock = clock ?? systemClock;
@@ -190,7 +191,14 @@ export class Keyrings {
 
   async #begin(tenantId: TenantId, purpose: string): Promise<KeyList> {
     const first = `${purpose}-1`;
-    return this.#store(tenantId, purpose, { v: 1, first, current: first, keys: { [first]: await this.#newKey(tenantId, purpose, first) } }, 0);
+    const key = await this.#newKey(tenantId, purpose, first);
+    try {
+      return await this.#store(tenantId, purpose, { v: 1, first, current: first, keys: { [first]: key } }, 0);
+    } catch (error) {
+      // A write that came late for a tenant that is being erased, or was: the key service has made a key for it again, which must not stay.
+      if (isPlatformError(error) && error.code === ErrorCodes.NOT_FOUND) await this.#service.destroy(platformScope(), tenantId).catch(this.#onError);
+      throw error;
+    }
   }
 
   /** The list after what is due was done to it: a new key by age or on request, and keys wrapped again under a newer wrapping key. */

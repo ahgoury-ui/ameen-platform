@@ -23,7 +23,7 @@ export function markCases(run: Run): void {
     for (const scope of [first.scope, gone, later, broken]) await fill(first.store, scope);
     const backup = await world.backup();
     await first.store.platform.tenants.erase(root, gone.tenantId);
-    // Erased and made again under the same id, as a tenant that is brought back from its archive is.
+    // Erased and made again under the same id, as a tenant is whose configuration is put in force again from its bundle.
     await first.store.platform.tenants.erase(root, later.tenantId);
     await first.store.platform.tenants.put(root, tenantOf('seal-c'));
     await first.store.storage.kv.set(later, 'notes', 'n1', 'the tenant that came later');

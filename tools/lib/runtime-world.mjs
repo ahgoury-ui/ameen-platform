@@ -67,7 +67,7 @@ async function modulesOf(options) {
   policy.approvals.register(overlays.changeKind);
   const packs = createPackRegistry({ packs: loaded, installed: async () => currentTenant().packIds, overlays });
   const outbound = createOutbound({ transport: options.transport ?? (async () => { throw new Error('nothing is sent anywhere'); }), resolver: async () => [{ address: '93.184.215.14', family: 4 }] });
-  const gateway = createActionGateway({ storage: store.storage, ledger: trust.ledger, policy: policy.engine, packs, identity, clock, hooks: packs.hooks, fixtures: packs.fixtures, connectors: { outbound }, secrets: { resolve: async () => new SecretValue('unused') } });
+  const gateway = createActionGateway({ storage: store.storage, ledger: trust.ledger, policy: policy.engine, packs, identity, clock, hooks: packs.hooks, fixtures: packs.fixtures, connectors: { outbound }, secrets: { resolve: async () => new SecretValue('unused') }, erasures: trust.erasures });
   for (const kind of gateway.changeKinds) policy.approvals.register(kind);
   const models = createModelGateway({ config: offlineGatewayConfig(), storage: store.storage, ledger: trust.ledger, identity, clock, ...(options.mock ? { mock: options.mock } : {}) });
   const knowledge = createKnowledge({ storage: store.storage, model: models.model, ledger: trust.ledger, clock, crypto: cryptoRegistry, wordsOf: synonymsOf(packs), reader: createTextReader() });
@@ -105,7 +105,7 @@ export async function createRuntimeWorld(options) {
   const actions = options.wrapActions ? options.wrapActions(gateway) : gateway;
   /** @param {Partial<import('@ameen/agent-runtime').RuntimeOptions>} [changes] a further node on the same store */
   const node = (changes = {}) => createAgentRuntime({
-    storage, ledger: trust.ledger, packs, actions, clock, wait: async (ms) => clock.advance(ms), platformMode: () => 'normal', timeZone: () => 'Asia/Dubai', ...(options.withoutModel ? {} : { model: models.model }), ...(options.withKnowledge ? { knowledge } : {}),
+    storage, ledger: trust.ledger, packs, actions, clock, erasures: trust.erasures, wait: async (ms) => clock.advance(ms), platformMode: () => 'normal', timeZone: () => 'Asia/Dubai', ...(options.withoutModel ? {} : { model: models.model }), ...(options.withKnowledge ? { knowledge } : {}),
     tenant: async (scope) => [...tenants.values()].find(({ id }) => id === scope.tenantId), ...options.runtime, ...changes,
   });
   return {

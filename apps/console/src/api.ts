@@ -17,13 +17,16 @@ export class ApiError extends Error {
   /** What was wrong with the request, where the API says so. */
   readonly detail: string | undefined;
   readonly requestId: string | undefined;
+  /** A reason this page has words of its own for. */
+  readonly reason: string | undefined;
 
-  constructor(status: number, code: string, detail?: string, requestId?: string) {
+  constructor(status: number, code: string, detail?: string, requestId?: string, reason?: string) {
     super(code);
     this.status = status;
     this.code = code;
     this.detail = detail;
     this.requestId = requestId;
+    this.reason = reason;
   }
 }
 
@@ -32,6 +35,8 @@ export interface Api {
   /** The description of the API, from which the console learns what is there and who may ask for it. */
   description(): Promise<Json>;
   call(method: Method, path: string, input?: Row): Promise<Json>;
+  /** An answer that is a file, whole. One that breaks off is no answer. */
+  file(method: Method, path: string, input?: Row): Promise<{ readonly name: string; readonly content: Blob }>;
   signOut(): Promise<void>;
 }
 
@@ -43,8 +48,8 @@ async function read(response: Response): Promise<Json> {
   const body = (await response.json().catch(() => undefined)) as Json | undefined;
   if (response.ok && body !== undefined) return body;
   const { error, requestId } = isRow(body) ? body : ({} as Row);
-  const { code, detail } = isRow(error) ? error : ({} as Row);
-  throw new ApiError(response.status, typeof code === 'string' ? code : 'failed', typeof detail === 'string' ? detail : undefined, typeof requestId === 'string' ? requestId : undefined);
+  const { code, detail, reason } = isRow(error) ? error : ({} as Row);
+  throw new ApiError(response.status, typeof code === 'string' ? code : 'failed', typeof detail === 'string' ? detail : undefined, typeof requestId === 'string' ? requestId : undefined, typeof reason === 'string' ? reason : undefined);
 }
 
 /** A part of a path. The server takes `@` and `:` as they are and decodes nothing. */
@@ -69,6 +74,16 @@ export function createApi(send: typeof fetch): Api {
     async call(method, path, input = {}) {
       if (method === 'GET') return read(await ask(`/admin/api${path}${queryOf(input)}`));
       return read(await ask(`/admin/api${path}`, { method, body: JSON.stringify(input), headers: { 'content-type': 'application/json' } }));
+    },
+    async file(method, path, input = {}) {
+      const response = await ask(`/admin/api${path}`, { method, ...(method === 'GET' ? {} : { body: JSON.stringify(input), headers: { 'content-type': 'application/json' } }) });
+      if (!response.ok) await read(response);
+      const [, name = 'file'] = /filename="([A-Za-z0-9._-]+)"/.exec(response.headers.get('content-disposition') ?? '') ?? [];
+      try {
+        return { name, content: await response.blob() };
+      } catch {
+        throw new ApiError(0, 'network');
+      }
     },
     async signOut() {
       const response = await ask('/admin/session/end', { method: 'POST' });

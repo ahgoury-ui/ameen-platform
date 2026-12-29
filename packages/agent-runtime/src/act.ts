@@ -52,7 +52,7 @@ function refusal(ctx: TurnContext, intent: Intent, action: ActionDef, reason: st
 
 /** Refuses a request before anything is sent, on record. A pass that is gone does not come back for a question that waits, so that one is closed. */
 export async function refuse(ctx: TurnContext, intent: Intent, action: ActionDef, reason: string, code: ErrorCode, level: AutonomyLevel): Promise<Part> {
-  await ctx.audit('runtime.action.refused', `action:${action.id}`, { requestId: ctx.turnId, reason, level, sessionId: ctx.request.sessionId });
+  await ctx.audit('runtime.action.refused', `action:${action.id}`, { requestId: ctx.turnId, reason, level, sessionId: ctx.sessionName });
   return refusal(ctx, intent, action, reason, code, level);
 }
 
@@ -129,7 +129,7 @@ export async function partOf(ctx: TurnContext, ready: Ready, answer: Answered, k
   const made = meaningOf(ctx, ready, answer, key);
   ctx.told.push(made);
   if (answer.status === 'executed') await noteInstructions(ctx, ready.action, answer.result);
-  if (answer.status === 'held') await ctx.audit('runtime.action.refused', `action:${ready.action.id}`, { requestId: ctx.turnId, reason: answer.reason, level: ready.level, sessionId: ctx.request.sessionId });
+  if (answer.status === 'held') await ctx.audit('runtime.action.refused', `action:${ready.action.id}`, { requestId: ctx.turnId, reason: answer.reason, level: ready.level, sessionId: ctx.sessionName });
   return made;
 }
 
@@ -280,7 +280,7 @@ export async function prepare(ctx: TurnContext, intent: Intent, floor: AutonomyL
   const pass = chooser?.by === 'model' ? chooser.pass : undefined;
   // From the customer's yes on it is their choice. That a model came to it first is said here, with nothing of what they wrote.
   if (chooser?.by === 'model' && pass === undefined && action.access === 'write') {
-    await ctx.audit('runtime.change.named', `action:${action.id}`, { requestId: ctx.turnId, sessionId: ctx.request.sessionId, agent: home.agent.id, ...(home.subAgent ? { subAgent: home.subAgent.id } : {}), strategy: ctx.strategy, decidedBy: intent.route.decidedBy });
+    await ctx.audit('runtime.change.named', `action:${action.id}`, { requestId: ctx.turnId, sessionId: ctx.sessionName, agent: home.agent.id, ...(home.subAgent ? { subAgent: home.subAgent.id } : {}), strategy: ctx.strategy, decidedBy: intent.route.decidedBy });
   }
   // A change a model proposed with its pass is a planned action, whatever the lowest level of its action is. One it only named is a question, at the level the change has for the customer.
   const level = levelFor(pass !== undefined && action.access === 'write' ? higher(floor, 'L3') : floor, action);

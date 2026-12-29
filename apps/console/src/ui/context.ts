@@ -28,6 +28,9 @@ export function useAround(): Surroundings {
 /** What went wrong, in words. The API's own detail is in English and about the request. */
 export function wordsOf(error: unknown, texts: Texts): { readonly text: string; readonly detail?: string; readonly requestId?: string } {
   if (!(error instanceof ApiError)) return { text: texts['e.failed'] };
+  const named = `e.${error.reason ?? ''}`;
+  // Words of our own say it in the language of the reader, so what the API says in English is not needed.
+  if (Object.hasOwn(texts, named)) return { text: texts[named as TextKey], ...(error.requestId === undefined ? {} : { requestId: error.requestId }) };
   const key = `e.${error.code}`;
   return { text: Object.hasOwn(texts, key) ? texts[key as TextKey] : texts['e.failed'], ...(error.detail === undefined ? {} : { detail: error.detail }), ...(error.requestId === undefined ? {} : { requestId: error.requestId }) };
 }

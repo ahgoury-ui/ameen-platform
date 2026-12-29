@@ -5,14 +5,15 @@
  * one receipt and returns an outcome; nothing that happened inside is told to the caller beyond a
  * code and its governed wording.
  */
-import { ErrorCodes, canonicalJson, isPlatformError, tenantIdOf, type ActionDef, type ActionOutcome, type ActionRequest, type Digest, type ErrorCode, type JsonObject, type PolicyDecision, type Tenant, type TenantId, type TenantScope, type UiPayload } from '@ameen/kernel';
+import { ErrorCodes, canonicalJson, isPlatformError, personKey, tenantIdOf, type ActionDef, type ActionOutcome, type ActionRequest, type Digest, type ErrorCode, type JsonObject, type PolicyDecision, type Tenant, type TenantId, type TenantScope, type UiPayload } from '@ameen/kernel';
 import { admit, decideOn } from './admission.js';
 import { digestOf, isRecord, isText, iso, keyOf, publicError } from './common.js';
 import { createPending, discardPending, expiryOf, type ConfirmationMethod } from './confirmation.js';
 import { UNKNOWN_ACTOR, isCustomer, isLevel, readActor, textOf } from './envelope.js';
 import { failedOutcome, runAuthorised, settle, type Parts } from './execute.js';
-import { actionPart, bodyOf, policyPart, refusedFields, writeBody, type Envelope } from './receipts.js';
-import { advanceRequest, claimRequest, pendingReceipt, replayedOutcome, type RequestHandle } from './requests.js';
+import { aboutOf, mayStay, note, type About } from './personal.js';
+import { actionPart, bodyOf, nameFor, policyPart, refusedFields, writeBody, type Envelope } from './receipts.js';
+import { advanceRequest, claimRequest, pendingReceipt, replayedOutcome, requestKey, type RequestHandle } from './requests.js';
 import type { Deps } from './types.js';
 import { watchRequest, type Known } from './watching.js';
 
@@ -44,7 +45,7 @@ function envelopeOf(deps: Deps, tenantId: TenantId, request: ActionRequest, requ
   const envelope: Envelope = {
     tenantId,
     actor: actor ?? UNKNOWN_ACTOR,
-    sessionId: textOf(request?.sessionId),
+    sessionId: nameFor(deps, tenantId, request?.sessionId),
     turnId: textOf(request?.turnId),
     ...(keyed ? { idempotencyKey: request.idempotencyKey } : {}),
     request: { requestedActionId: textOf(request?.actionId), argumentHash },
@@ -69,7 +70,7 @@ function summaryOf(action: ActionDef, args: JsonObject, decision: PolicyDecision
 }
 
 /** Stores the pending action, writes the receipt that issued the token, and only then hands the token out. */
-async function askConfirmation(deps: Deps, scope: TenantScope, call: Call, handle: RequestHandle, decision: PolicyDecision & { effect: 'confirm' }): Promise<ActionOutcome> {
+async function askConfirmation(deps: Deps, scope: TenantScope, call: Call, handle: RequestHandle, decision: PolicyDecision & { effect: 'confirm' }, person: About): Promise<ActionOutcome> {
   const { action, args, request, envelope, about } = call;
   const expiresAt = expiryOf(deps, decision.confirmation.expiresInMs);
   const method: ConfirmationMethod = decision.confirmation.dualControl === true ? 'dual_control' : 'customer_confirmation';
@@ -82,7 +83,7 @@ async function askConfirmation(deps: Deps, scope: TenantScope, call: Call, handl
       requestId: handle.record.requestId, requestKey: handle.key, idempotencyKey: request.idempotencyKey, receiptId, action: actionPart(action), args, argumentHash: call.argumentHash,
       actor: envelope.actor, ...(request.customer.id === undefined ? {} : { customerId: request.customer.id }), authLevel: request.customer.authLevel, channel: { kind: request.channel.kind, ...(typeof request.channel.address === 'string' ? { address: request.channel.address } : {}) },
       sessionId: request.sessionId, strategyLevel: request.strategyLevel, method, persons: [...new Set(persons)], policy, createdAt: iso(deps.clock.now()), expiresAt,
-    });
+    }, person);
   } catch {
     return settle(deps, scope, handle, envelope, refusedFields('precondition', ErrorCodes.UNAVAILABLE, about), failedOutcome(ErrorCodes.UNAVAILABLE));
   }
@@ -114,8 +115,13 @@ async function decide(deps: Deps, parts: Parts, scope: TenantScope, call: Call):
   const refuse = (code: ErrorCode, handle?: RequestHandle): Promise<ActionOutcome> => settle(deps, scope, handle, envelope, refusedFields('precondition', code, about), failedOutcome(code));
   const fingerprint = keyOf(deps.crypto, action.id, call.argumentHash.value, request.customer.id ?? '', request.sessionId, canonicalJson(envelope.actor));
   let claim: Awaited<ReturnType<typeof claimRequest>>;
+  let person: About;
   try {
-    claim = await claimRequest(deps, scope, request.idempotencyKey, fingerprint);
+    person = await aboutOf(deps, scope, request.customer.id, request.erasureStamp);
+    // Longer than the record, whose time begins again with each of its states.
+    await note(deps, scope, person, 'r', requestKey(deps, request.idempotencyKey), 2 * deps.limits.requestRetentionMs);
+    claim = await claimRequest(deps, scope, request.idempotencyKey, fingerprint, person.customerId === undefined ? undefined : personKey(deps.crypto, scope, person.customerId));
+    await mayStay(deps, scope, person, 'r', claim.handle.key, claim.fresh);
   } catch (error) {
     return refuse(isPlatformError(error) && error.code === ErrorCodes.CONFLICT ? ErrorCodes.CONFLICT : ErrorCodes.UNAVAILABLE);
   }
@@ -143,7 +149,7 @@ async function decide(deps: Deps, parts: Parts, scope: TenantScope, call: Call):
       return settle(deps, scope, handle, envelope, { stage: 'policy', outcome: 'escalated', ...about, policy }, (receiptId) => ({ status: 'escalated', receiptId, ...queue }));
     }
     case 'confirm':
-      return askConfirmation(deps, scope, call, handle, decision);
+      return askConfirmation(deps, scope, call, handle, decision, person);
     default:
       return runAuthorised(deps, parts, scope, { tenant, action, args, argumentHash: call.argumentHash, envelope, customer: request.customer, principal: request.principal, handle, policy: policyPart(decision) });
   }

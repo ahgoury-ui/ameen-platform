@@ -62,12 +62,15 @@ export class Crash extends Error {}
 
 /**
  * A store that stops for good at its nth write, as the store of a node whose process died: the
- * write does not happen, and nothing after it does.
+ * write does not happen, and nothing after it does. With `ofTheTurn`, the writes by which a turn is
+ * found again by its person and the place of its answer are not counted, so that a number names the
+ * same step of the turn whatever is noted beside it.
  */
-export function dying(storage: StoragePort, at: number): { readonly storage: StoragePort; readonly writes: () => number; readonly dead: () => boolean } {
+export function dying(storage: StoragePort, at: number, count: 'all' | 'ofTheTurn' = 'all'): { readonly storage: StoragePort; readonly writes: () => number; readonly dead: () => boolean } {
   let writes = 0;
   let dead = false;
   // A plain object and no proxy: the store's own objects are frozen.
+  const noted = ([, namespace, , value]: readonly unknown[]): boolean => String(namespace).startsWith('runtime.person_') || (namespace === 'runtime.results' && Object.keys(value as object).length === 0);
   const guard = <T extends object>(target: T, writing: readonly string[]): T => {
     const names = new Set<string>();
     for (let from: object | null = target; from && from !== Object.prototype; from = Object.getPrototypeOf(from) as object | null) for (const name of Object.getOwnPropertyNames(from)) names.add(name);
@@ -76,7 +79,7 @@ export function dying(storage: StoragePort, at: number): { readonly storage: Sto
       const value = (target as Record<string, unknown>)[name];
       if (typeof value !== 'function' || name === 'constructor') continue;
       made[name] = (...args: unknown[]) => {
-        if (!dead && writing.includes(name) && (writes += 1) === at) dead = true;
+        if (!dead && writing.includes(name) && !(count === 'ofTheTurn' && name === 'set' && noted(args)) && (writes += 1) === at) dead = true;
         if (dead) return Promise.reject(new Crash('the node stopped'));
         return (value as (...all: unknown[]) => unknown).apply(target, args);
       };

@@ -3,7 +3,7 @@
  * for the stage that settled it. A receipt that cannot be written is an error of the call itself:
  * the gateway gives no outcome it has no record of.
  */
-import { ErrorCodes, type ActionDef, type ActorRef, type Digest, type ErrorCode, type JsonObject, type PolicyDecision, type PolicyReason, type Receipt, type ReceiptAction, type ReceiptBody, type ReceiptPolicy, type TenantId, type TenantScope } from '@ameen/kernel';
+import { ErrorCodes, sessionName, type ActionDef, type ActorRef, type Digest, type ErrorCode, type JsonObject, type PolicyDecision, type PolicyReason, type Receipt, type ReceiptAction, type ReceiptBody, type ReceiptPolicy, type TenantId, type TenantScope } from '@ameen/kernel';
 import { fail, iso } from './common.js';
 import type { Deps } from './types.js';
 
@@ -11,6 +11,7 @@ import type { Deps } from './types.js';
 export interface Envelope {
   readonly tenantId: TenantId;
   readonly actor: ActorRef;
+  /** The name of the session, made by `nameFor`. */
   readonly sessionId: string;
   readonly turnId: string;
   readonly idempotencyKey?: string;
@@ -21,6 +22,9 @@ export interface Envelope {
   /** When the call arrived, in milliseconds. */
   readonly requestedAt: number;
 }
+
+/** What a receipt and a note call the session: its id is a secret, and in neither. */
+export const nameFor = (deps: Pick<Deps, 'crypto'>, tenantId: string, sessionId: unknown): string => (typeof sessionId === 'string' && sessionId !== '' ? sessionName(deps.crypto, tenantId, sessionId) : '');
 
 const WRITE_ATTEMPTS = 3;
 

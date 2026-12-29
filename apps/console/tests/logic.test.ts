@@ -42,6 +42,23 @@ test('an answer that is none becomes one kind of error, with the words of the AP
   assert.deepEqual([(await errorOf(answered(502, undefined))).code, (await errorOf(async () => Promise.reject(new TypeError('fetch failed')))).code], ['failed', 'network']);
 });
 
+test('a file is taken whole with the name the server gives it, and one that breaks off or is refused is none', async () => {
+  const seen: [string, RequestInit][] = [];
+  const file = (headers: Record<string, string>, body: BodyInit = 'abc') => createApi(async (address, init) => {
+    seen.push([String(address), init ?? {}]);
+    return new Response(body, { headers });
+  }).file('POST', '/evidence/packs', { framework: 'gdpr' });
+  const { name, content } = await file({ 'content-disposition': 'attachment; filename="demo-bank-gdpr.tar"' });
+  assert.deepEqual([name, await content.text()], ['demo-bank-gdpr.tar', 'abc']);
+  const [[address, init] = ['', {}]] = seen;
+  assert.deepEqual([address, init.method, init.body, new Headers(init.headers).get('x-ameen-console'), new Headers(init.headers).get('content-type')], ['/admin/api/evidence/packs', 'POST', '{"framework":"gdpr"}', '1', 'application/json']);
+  // A name with a way in it, or none, is not taken over.
+  for (const headers of [{ 'content-disposition': 'attachment; filename="../x.tar"' }, {}] as Record<string, string>[]) assert.equal((await file(headers)).name, 'file');
+  const broken = new ReadableStream({ start: (controller) => controller.enqueue(new Uint8Array(9)), pull: (controller) => controller.error(new TypeError('terminated')) });
+  await assert.rejects(file({}, broken), (error: ApiError) => error instanceof ApiError && error.code === 'network');
+  await assert.rejects(createApi(answered(409, { error: { code: 'conflict', detail: 'wait', reason: 'file_being_made' }, requestId: 'req_2' })).file('POST', '/archive', {}), (error: ApiError) => error.status === 409 && error.reason === 'file_being_made' && error.requestId === 'req_2');
+});
+
 const action: Action = { id: 'x', method: 'PUT', path: '/things/:id/:part', title: 'a.change', fixed: { version: '$first.version', kind: 'fixed' }, fields: [{ name: 'part', label: 'l.id', kind: 'text' }, { name: 'days', label: 'l.days', kind: 'number', optional: true }, { name: 'roles', label: 'l.roles', kind: 'lines', from: 'roles' }, { name: 'settings', label: 'l.settings', kind: 'json', start: '{}' }, { name: 'on', label: 'l.disabled', kind: 'flag' }] };
 
 test('what was typed becomes what the API takes; what is wrong is said at its field and nothing is sent', () => {

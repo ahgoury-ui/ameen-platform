@@ -120,6 +120,7 @@ export const accessScreens: readonly Screen[] = [
           { id: 'rollback', method: 'POST', path: '/bundle/rollback', title: 'a.rollback', hint: 'h.rollback', grave: true, fields: [REASON] },
         ],
       },
+      { kind: 'ask', id: 'archive', title: 's.archive', hint: 'h.archive', actions: [{ id: 'archive', method: 'POST', path: '/archive/changes', title: 'a.askArchive', hint: 'h.askArchive', fields: [REASON] }] },
       {
         kind: 'list', id: 'history', title: 's.imports', read: get('/bundle/history'), next: BY_CURSOR,
         columns: [col('l.time', 'at', 'time'), col('l.who', 'by'), col('l.state', 'state', 'state'), col('l.wanted', 'wanted', 'code'), col('l.before', 'before', 'code'), col('l.kept', 'kept', 'list'), col('l.change', 'changeId', 'code')],

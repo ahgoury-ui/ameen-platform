@@ -2,13 +2,13 @@
  * @ameen/trust: the audit ledger with signed checkpoints and receipts, consent, retention and
  * data-subject requests, and the offline verifier of an exported ledger. See docs/guides/trust.md.
  */
-import { createIdGenerator, type IdGenerator } from '@ameen/kernel';
+import { createIdGenerator, cryptoRegistry, systemClock, type DataSubjectSource, type ErasurePort, type IdGenerator, type RetentionTarget } from '@ameen/kernel';
 import { createConsentRegister, type ConsentRegister } from './consent.js';
 import { createAuditLedger, type AuditLedger, type AuditLedgerOptions } from './ledger.js';
-import type { DataSubjectSource } from './fulfilment.js';
-import { createDataSubjectRequests, type DataSubjectRequests } from './requests.js';
-import { createRetention, type Retention, type RetentionTarget } from './retention.js';
-import { builtInTargets, consentSource, ledgerSource } from './sources.js';
+import { createErasures } from './erasures.js';
+import { checkSources, createDataSubjectRequests, type DataSubjectRequests } from './requests.js';
+import { checkTargets, createRetention, type Retention } from './retention.js';
+import { builtInTargets, consentSource, ledgerSource, type TurnsOf } from './sources.js';
 
 export * from './format.js';
 export { availableSigningAlgorithms, checkOwnSignature, checkSignature, createLocalSigner, importVerifyKeys } from './signer.js';
@@ -17,6 +17,9 @@ export { ChainVerifier, verifyChain } from './verify.js';
 export type { ChainExpectation, Finding, FindingCode, LedgerVerification, VerifierOptions } from './verify.js';
 export { ExportVerifier, verifyLedgerExport } from './verify-export.js';
 export type { ExportVerifierOptions } from './verify-export.js';
+export { MANIFEST, PARCEL_FORMAT, SIGNATURE, jsonBytes, jsonLines, sealParcel, type ParcelHead, type ParcelManifest, type SealOptions } from './parcel/seal.js';
+export { MOST_FILE_BYTES, readTar, tarEnd, tarFile, type TarFile } from './parcel/tar.js';
+export { compareRecords, verifyParcel, type ParcelFinding, type ParcelVerification, type ParcelVerifierOptions } from './parcel/verify-parcel.js';
 export { LEDGER_STREAM, STATE_NAMESPACE } from './targets.js';
 export type { LedgerScope, PlatformEventLog } from './targets.js';
 export { tenantTurnClaim, type TurnClaim } from './turns.js';
@@ -30,10 +33,12 @@ export { CONSENT_ACTIVE, CONSENT_RECORDS, CONSENT_VERSIONS, createConsentRegiste
 export { pseudonymOf, subjectDigest } from './persons.js';
 export type { ConsentGrant, ConsentOptions, ConsentRecord, ConsentRegister, ConsentVersion, ConsentVersionStatus } from './consent.js';
 export { PURGE_QUEUE, createRetention } from './retention.js';
-export type { Retention, RetentionOptions, RetentionRun, RetentionSchedule, RetentionTarget } from './retention.js';
+export type { Retention, RetentionOptions, RetentionRun, RetentionSchedule } from './retention.js';
+export { ERASURES, createErasures, type Erasures } from './erasures.js';
+export type { DataSubjectSource, RetentionTarget } from '@ameen/kernel';
 export { REQUESTS, REQUEST_TYPES, createDataSubjectRequests } from './requests.js';
-export type { DataSubjectRequest, DataSubjectRequests, DataSubjectSource, Fulfilment, RequestClock, RequestNote, RequestStatus, RequestType, RequestsOptions } from './requests.js';
-export { builtInTargets, consentSource, ledgerSource } from './sources.js';
+export type { DataSubjectRequest, DataSubjectRequests, Fulfilment, RequestClock, RequestNote, RequestStatus, RequestType, RequestsOptions } from './requests.js';
+export { builtInTargets, consentSource, ledgerSource, type TurnsOf } from './sources.js';
 
 export interface TrustOptions extends AuditLedgerOptions {
   readonly ids?: IdGenerator;
@@ -43,6 +48,15 @@ export interface TrustOptions extends AuditLedgerOptions {
   readonly sources?: readonly DataSubjectSource[];
   /** What other packages keep for a limited time. They run before trust's own targets. */
   readonly targets?: readonly RetentionTarget[];
+  readonly turnsOf?: TurnsOf;
+}
+
+/** Where the other packages hold personal data, and what they keep for a limited time. */
+export interface Keeping {
+  readonly sources?: readonly DataSubjectSource[];
+  readonly targets?: readonly RetentionTarget[];
+  /** The turns that are known to be a person's, so that an access request finds the entries of the ledger about them. */
+  readonly turnsOf?: TurnsOf;
 }
 
 export interface Trust {
@@ -50,6 +64,10 @@ export interface Trust {
   readonly consent: ConsentRegister;
   readonly requests: DataSubjectRequests;
   readonly retention: Retention;
+  /** For whoever keeps something about a person: keeps their work from undoing an erasure. */
+  readonly erasures: ErasurePort;
+  /** For the composition root, before anything is served: the packages that keep personal data are made after trust, because they write to its ledger. */
+  register(keeping: Keeping): void;
 }
 
 /** Everything trust offers, wired together over one storage port and one signer. Called by the composition root. */
@@ -57,11 +75,24 @@ export function createTrust(options: TrustOptions): Trust {
   const { storage, clock, crypto } = options;
   const shared = { storage, ...(clock ? { clock } : {}), ...(crypto ? { crypto } : {}) };
   const ledger = createAuditLedger(options);
-  const consent = createConsentRegister({ ...shared, ledger });
-  const sources = [consentSource(consent), ledgerSource(ledger, crypto), ...(options.sources ?? [])];
+  const erasures = createErasures({ storage, crypto: crypto ?? cryptoRegistry, now: () => (clock ?? systemClock).now() });
+  const consent = createConsentRegister({ ...shared, ledger, erasures });
+  let turnsOf = options.turnsOf;
+  const sources = [consentSource(consent), ledgerSource(ledger, crypto, async (scope, subjectId) => (await turnsOf?.(scope, subjectId)) ?? []), ...(options.sources ?? [])];
   const ids = options.ids ?? createIdGenerator(clock ? { clock } : {});
-  const requests = createDataSubjectRequests({ ...shared, ledger, sources, ids, ...(options.responseDays === undefined ? {} : { responseDays: options.responseDays }) });
+  const requests = createDataSubjectRequests({ ...shared, ledger, sources, ids, erasures, ...(options.responseDays === undefined ? {} : { responseDays: options.responseDays }) });
   const targets = [...(options.targets ?? []), ...builtInTargets({ storage, ledger, consent, requests })];
   const retention = createRetention({ storage, ledger, targets, ...(clock ? { clock } : {}) });
-  return Object.freeze({ ledger, consent, requests, retention });
+  return Object.freeze({
+    ledger, consent, requests, retention, erasures,
+    register(keeping: Keeping) {
+      const more = { sources: [...sources, ...(keeping.sources ?? [])], targets: [...(keeping.targets ?? []), ...targets] };
+      checkSources(more.sources);
+      checkTargets(more.targets);
+      sources.push(...(keeping.sources ?? []));
+      // Before trust's own: the ledger, which reports on the others, goes last.
+      targets.unshift(...(keeping.targets ?? []));
+      turnsOf = keeping.turnsOf ?? turnsOf;
+    },
+  });
 }

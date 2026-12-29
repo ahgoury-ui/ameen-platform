@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TransportReply } from '@ameen/action-gateway';
-import type { JsonObject } from '@ameen/kernel';
+import { cryptoRegistry, sessionName, tenantScope, type JsonObject } from '@ameen/kernel';
 import { PLATFORM, adminWorld, type Ask } from './admin-helpers.js';
 import { ROOT } from './server-helpers.js';
 
@@ -237,7 +237,7 @@ test('the sections of the admin API', async (t) => {
     assert.equal((await ok('demo-operations', '/unfinished-actions')).items.length, 0);
     const { items } = await ok('demo-operations', '/conversations/search', { sessionId: session });
     assert.ok(items.length > 0);
-    assert.equal(items[0].sessionId, session);
+    assert.equal(items[0].sessionId, sessionName(cryptoRegistry, SHOP, session), 'its id is a secret of the customer');
     const { items: seen } = await ok('demo-auditor', '/conversations/search', { limit: 5 });
     assert.ok(seen.every((one: any) => one.sessionId === '[masked]'));
     assert.ok((await world.ledger(SHOP, 'admin.personal_data.read')).some(({ data }) => data['what'] === 'conversations' && data['masked'] === true));
@@ -290,6 +290,28 @@ test('the sections of the admin API', async (t) => {
     assert.equal((await ok('demo-auditor', '/audit/verify', {})).verification.ok, true);
   });
 
+  await t.test('receipts: only those, newest first, a page at a time, however far apart they are', async () => {
+    const all = (await world.server.modules.trust.ledger.read(tenantScope(SHOP), { limit: 1000 })).records.filter(({ kind }) => kind === 'receipt').map(({ sequence }) => sequence).reverse();
+    assert.ok(all.length > 2);
+    const seen: number[] = [];
+    for (let path = '/receipts?limit=2'; path !== ''; ) {
+      const page = await ok('demo-auditor', path);
+      assert.ok(page.items.length <= 2 && page.items.every((one: any) => one.kind === 'receipt'));
+      seen.push(...page.items.map((one: any) => one.sequence));
+      path = page.before === undefined ? '' : `/receipts?limit=2&before=${page.before}`;
+    }
+    assert.deepEqual(seen, all);
+  });
+
+  await t.test('evidence: the frameworks with their gaps in numbers, one clause by clause, and the packs that were made', async () => {
+    const { items } = await ok('demo-auditor', '/evidence/frameworks');
+    assert.ok(items.length > 0 && items.every((one: any) => one.rows > 0 && Number.isInteger(one.fit.not_met) && Number.isInteger(one.mark.confirmed)));
+    const { framework, controls } = await ok('demo-risk', `/evidence/frameworks/${items[0].id}`);
+    assert.equal(framework.rows.length, items[0].rows);
+    assert.ok(framework.rows.flatMap((row: any) => row.controls).every((id: string) => controls.some((one: any) => one.id === id)));
+    assert.deepEqual((await ok('demo-auditor', '/evidence/packs')).items, []);
+  });
+
   await t.test('configuration: taken out, compared, put into force by two, and taken back by two', async () => {
     const { bundle } = await ok('demo-admin', '/bundle/export', {});
     await put('demo-admin', '/tenant/web', { settings: { origins: [], timeZone: 'Asia/Dubai', limits: {} } });
@@ -324,7 +346,7 @@ test('the sections of the admin API', async (t) => {
   });
 
   await t.test('no route was left out, but for those another test is about', () => {
-    const elsewhere = /^POST \/platform\/tenants\/:id\/(identity|export|erase|restore|ledger\/recovery)$|\/platform\/changes|\/platform\/models|\/first$| \/(connect\/drafts|knowledge\/|models\/evidence|security-export)/;
+    const elsewhere = /^POST \/platform\/tenants\/:id\/(identity|export|erase|restore|ledger\/recovery)$|\/platform\/changes|\/platform\/models|\/first$| \/(connect\/drafts|knowledge\/|models\/evidence|security-export|evidence\/packs$|archive)/;
     const missing = controlPlane.routes.map(({ method, path }) => `${method} ${path}`).filter((one) => !used.has(one) && !elsewhere.test(one));
     assert.deepEqual(missing, []);
   });

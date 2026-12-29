@@ -85,7 +85,7 @@ export function changeRoutes(deps: ControlPlaneDeps, sources: ContentSources, le
   };
   const section: Section = level === 'platform' ? 'platform' : 'approvals';
   const see: Route['permission'] = level === 'platform' ? ['platform.tenants.read', 'platform.audit.read'] : ['config.read', 'policy.read', 'identity.read', 'audit.read'];
-  const decide: Route['permission'] = level === 'platform' ? ['platform.tenants.manage'] : ['config.approve', 'policy.approve', 'identity.manage'];
+  const decide: Route['permission'] = level === 'platform' ? ['platform.tenants.manage'] : ['config.approve', 'policy.approve', 'identity.manage', 'privacy.manage'];
   const carryOut: Route['permission'] = level === 'platform' ? ['platform.tenants.manage'] : ['config.propose', 'policy.propose', 'identity.manage', 'tenant.manage', 'models.manage', 'privacy.manage'];
   return routes(level, section, [
     {

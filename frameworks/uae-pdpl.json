@@ -1,0 +1,39 @@
+{
+  "id": "uae-pdpl",
+  "name": "UAE personal data protection law, Federal Decree-Law 45 of 2021",
+  "kind": "Law of the United Arab Emirates",
+  "note": "The law does not apply to some data that has a law of its own, such as banking, credit and health data, nor to free zones with their own data law. Which law applies is a question for a lawyer. The official portal refused automated access, and it was not confirmed whether the executive regulations have been issued.",
+  "sources": {
+    "P1": {
+      "title": "UAE Federal Decree-Law 45 of 2021, a third party's text",
+      "url": "https://legaladviceme.com/legislation/166/uae-federal-decree-law-45-2021-protection-personal-data",
+      "opened": "2026-12-28"
+    },
+    "P2": {
+      "title": "UAE Federal Decree-Law 45 of 2021, a third party's list of articles",
+      "url": "https://dpolens.com/laws/uae-pdpl",
+      "opened": "2026-12-28"
+    }
+  },
+  "rows": [
+    {"ref": "Art. 2", "subject": "Scope and exclusions", "controls": [], "fit": ["customer"], "mark": "secondary", "sources": ["P1", "P2"]},
+    {"ref": "Art. 4", "subject": "Processing without consent: exceptions", "controls": [], "fit": ["customer"], "mark": "secondary", "sources": ["P1", "P2"]},
+    {"ref": "Art. 5", "subject": "Processing controls (purpose, minimisation, accuracy, security, keeping)", "controls": ["K12", "K16"], "fit": ["platform", "customer"], "mark": "secondary", "sources": ["P1", "P2"]},
+    {"ref": "Art. 6", "subject": "Proof and withdrawal of consent", "controls": ["K15"], "fit": ["platform"], "mark": "secondary", "sources": ["P1", "P2"]},
+    {"ref": "Art. 7", "subject": "Controller duties, pseudonymisation, record of processing", "controls": ["K12", "K27"], "fit": ["platform", "not_met"], "mark": "secondary", "sources": ["P1", "P2"], "note": "There is no record of processing activities."},
+    {"ref": "Art. 8", "subject": "Processor duties", "controls": ["K16", "K18"], "fit": ["platform", "customer"], "mark": "secondary", "sources": ["P1", "P2"]},
+    {"ref": "Art. 9", "subject": "Breach reporting", "controls": [], "fit": ["not_met", "customer"], "mark": "secondary", "sources": ["P1", "P2"]},
+    {"ref": "Art. 10", "subject": "Data protection officer", "controls": [], "fit": ["customer"], "mark": "secondary", "sources": ["P1", "P2"]},
+    {"ref": "Art. 13", "subject": "Right to information incl. automated decisions", "controls": ["K07", "K17"], "fit": ["platform", "customer"], "mark": "secondary", "sources": ["P1", "P2"]},
+    {"ref": "Art. 14", "subject": "Transfer of one's data", "controls": ["K17"], "fit": ["platform"], "mark": "secondary", "sources": ["P1", "P2"], "note": "As JSON."},
+    {"ref": "Art. 15", "subject": "Correction and erasure", "controls": ["K17"], "fit": ["platform"], "mark": "secondary", "sources": ["P1", "P2"], "note": "What an erasure leaves, and why: decision 0113. Whether the reasons hold is for a lawyer."},
+    {"ref": "Art. 16", "subject": "Restriction", "controls": [], "fit": ["not_met"], "mark": "secondary", "sources": ["P1", "P2"]},
+    {"ref": "Art. 17", "subject": "Stop processing", "controls": [], "fit": ["not_met"], "mark": "secondary", "sources": ["P1", "P2"], "note": "Consent can be withdrawn. Nothing else stops processing."},
+    {"ref": "Art. 18", "subject": "Automated processing; human review on request", "controls": ["K05"], "fit": ["platform", "not_met"], "mark": "secondary", "sources": ["P1", "P2"], "note": "A conversation can be handed to a person. There is no request for a review of a decision."},
+    {"ref": "Art. 19", "subject": "Ways to contact the controller", "controls": [], "fit": ["customer"], "mark": "secondary", "sources": ["P1", "P2"]},
+    {"ref": "Art. 20", "subject": "Security measures", "controls": ["K20", "K21", "K24"], "fit": ["platform"], "mark": "secondary", "sources": ["P1", "P2"], "note": "Single fields are not encrypted by the platform."},
+    {"ref": "Art. 21", "subject": "Impact assessment", "controls": [], "fit": ["customer"], "mark": "secondary", "sources": ["P1", "P2"]},
+    {"ref": "Art. 22", "subject": "Transfer to adequate countries", "controls": ["K13"], "fit": ["platform", "customer"], "mark": "secondary", "sources": ["P1", "P2"]},
+    {"ref": "Art. 23", "subject": "Transfer elsewhere", "controls": ["K13"], "fit": ["platform", "customer"], "mark": "secondary", "sources": ["P1", "P2"]}
+  ]
+}

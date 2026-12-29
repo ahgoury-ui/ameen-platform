@@ -1,0 +1,23 @@
+/** Texts for whoever checks a tenant from outside. */
+export const enEvidence = {
+  's.receipts': 'Receipts', 'i.receipts': 'One signed receipt for every action that was asked for, whether it was carried out or refused. It says what the rules decided and what came of it.',
+  's.receiptList': 'What was asked for', 'h.receiptList': 'Newest first. The values of an action are not in its receipt, only their digest.',
+  'l.decision': 'Rules said', 'l.settledAt': 'Settled at', 'l.rulesUsed': 'Rules in force',
+  'v.executed': 'carried out', 'v.awaiting_confirmation': 'asked the customer', 'v.declined': 'the customer said no', 'v.step_up_required': 'stronger sign-in needed', 'v.escalated': 'handed to a person',
+  'v.allow': 'permit', 'v.deny': 'refuse', 'v.confirm': 'ask the customer', 'v.step_up': 'ask for a stronger sign-in', 'v.escalate': 'hand to a person',
+  'v.token': 'the answer to a question nobody asked', 'v.resolution': 'finding the action', 'v.validation': 'checking the values', 'v.precondition': 'what had to be there first', 'v.binding': 'the connection', 'v.execution': 'the system',
+  's.evidence': 'Evidence', 'i.evidence': 'What the platform does, beside what laws and standards ask for, and signed packs that an auditor checks without the platform. It is designed to support compliance. Nothing here says that a requirement is met.',
+  's.frameworks': 'Laws and standards', 'h.frameworks': 'A gap is something the platform does not do. A clause that is for you can be met only by your organisation. The table is no legal advice, and it is written in English.',
+  'l.clauses': 'Clauses', 'l.contributes': 'The platform contributes', 'l.gaps': 'Gaps of the platform', 'l.forCustomer': 'For you to do', 'l.confirmedInText': 'Confirmed in the text itself',
+  'a.clauses': 'Show the clauses', 'a.makeEvidence': 'Make a pack', 'h.makeEvidence': 'A signed file with the records of these days, changes, models, consent, data requests and this table. The people you serve are masked in it, but names and postal addresses that staff typed into a reason or a note are not recognised: read those before you pass it on. That you made it is recorded, and the file is not kept here.',
+  'l.firstDay': 'First day', 'l.lastDay': 'Last day', 'h.dayInUtc': 'Year, month and day, such as 2026-01-31. At most 400 days, in UTC.',
+  's.integrity': 'Integrity of the ledger', 'h.integrity': 'Reads every record, link and signature as they are stored. It takes a while when there are many.',
+  's.evidencePacks': 'Packs that were made', 'h.evidencePacks': 'By its digest a file can be recognised as one of these. One that only ever started has no digest, and one that broke off has one only if that was at its very end. A part of either may have left all the same.', 'l.framework': 'Framework', 'l.records': 'Records', 'l.made': 'Made', 'l.begun': 'Begun', 'v.created': 'made', 'v.broken_off': 'broken off',
+  'u.gapsFirst': 'Gaps', 'u.noGaps': 'The table names no gap of the platform here. It may still have some that nobody has seen.', 'u.allClauses': 'All clauses', 'u.limits': 'Limits', 'e.file_being_made': 'Another file of this tenant is being made. Wait until it is done, and ask again.', 'u.sources': 'Where this is from', 'u.opened': 'opened', 'u.appliesFrom': 'Applies from',
+  'l.clause': 'Clause', 'l.about': 'About', 'l.whose': 'Whose it is', 'l.byWhat': 'What contributes', 'l.confirmed': 'The clause itself',
+  'v.fit_platform': 'the platform contributes', 'v.fit_not_met': 'a gap', 'v.fit_customer': 'for you', 'v.fit_not_applicable': 'does not apply',
+  'v.mark_confirmed': 'read in the text', 'v.mark_secondary': 'known from others', 'v.mark_not_confirmed': 'not confirmed',
+  's.archive': 'Everything of this tenant', 'h.archive': 'One signed file for leaving the platform, or to keep: all records, the configuration, the documents with their originals and the whole ledger. No secret and no key is in it. The personal data of your customers are.',
+  'a.askArchive': 'Ask for the archive', 'h.askArchive': 'A second person decides, who answers for privacy. When you have carried it out, you find the file for a day among the changes.',
+  'a.fetchArchive': 'Fetch the archive', 'h.fetchArchive': 'It is made while it is sent, so it may take long. Whoever has the file has your customers\' personal data: keep it accordingly. That you fetched it is on record.',
+} as const;

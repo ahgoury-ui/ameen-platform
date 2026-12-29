@@ -14,6 +14,8 @@ export interface Ask {
   readonly body?: JsonObject;
   readonly method?: string;
   readonly headers?: Record<string, string>;
+  /** Goes away when it says so: the answer is what came until then. */
+  readonly enough?: (sofar: Buffer) => boolean;
 }
 
 export interface AdminWorld extends World {
@@ -51,7 +53,7 @@ export async function adminWorld(t: TestContext, options: Omit<Parameters<typeof
   const staff = createDemoStaff(site);
   const server: Partial<ServerOptions> = { settings: { consoleHost: CONSOLE_HOST, platformIssuers: [staff.platformIssuer()], ...settings }, ...more };
   const world = await worldOf(t, { ...rest, staff, server });
-  const ask: AdminWorld['ask'] = (where, who, path, { body, method, headers = {} } = {}) => send(world.server.address, hostOf(where), `/admin/api${path}`, { token: staff.token(where, who, claims()), headers, ...(body === undefined ? {} : { body }), ...(method === undefined ? {} : { method }) });
+  const ask: AdminWorld['ask'] = (where, who, path, { body, method, headers = {}, enough } = {}) => send(world.server.address, hostOf(where), `/admin/api${path}`, { token: staff.token(where, who, claims()), headers, ...(body === undefined ? {} : { body }), ...(method === undefined ? {} : { method }), ...(enough === undefined ? {} : { enough }) });
   const ok: AdminWorld['ok'] = async (where, who, path, one) => {
     const answer = await ask(where, who, path, one);
     assert.equal(answer.status, 200, `${who} ${one?.method ?? ''} ${path}: ${answer.status} ${answer.text}`);

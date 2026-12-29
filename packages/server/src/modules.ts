@@ -17,7 +17,7 @@ import { createOverlays, createPackLoader, createPackRegistry, parseTrustedKeys,
 import { createPolicy, type Policy } from '@ameen/policy';
 import { MemoryStore, PostgresStore, SqliteStore, type StoreAdapter } from '@ameen/store';
 import { createLocalSigner, createTrust, type LedgerSigner, type Trust } from '@ameen/trust';
-import { createControlPlane, type ControlPlane } from '@ameen/control-plane';
+import { createControlPlane, loadFrameworks, type ControlPlane } from '@ameen/control-plane';
 import type { ModelLifecycle } from '@ameen/evals';
 import { modelsOf } from './models.js';
 import { packTrust } from './pack-trust.js';
@@ -30,6 +30,7 @@ import { errorFields, type Log } from './log.js';
 import { createProcessReader, type ProcessReader } from './reader/index.js';
 import { createPictureReader, type ProcessPictureReader } from './reader/pictures.js';
 import { RESERVED_TENANT, createPlatformLog, reservedScope } from './platform-log.js';
+import { keepingOf } from './personal.js';
 import { createPlatformMode, type PlatformMode } from './platform-mode.js';
 import { createSandbox } from './sandbox.js';
 import { makeSigningKeys, openSecrets, parseSigningKeys, readPeppers, readSecret } from './secrets.js';
@@ -213,7 +214,7 @@ function runtimeOf(input: ModulesInput, parts: Pick<Modules, 'store' | 'trust' |
   const { turnTimeoutMs, modelTimeoutMs, maxToolSteps } = config.limits;
   const { store, trust, registry, gateway, models, modelLife, knowledge, mode, web } = parts;
   return createAgentRuntime({
-    storage: store.storage, ledger: trust.ledger, packs: registry, actions: gateway, model: models.model, knowledge, consent: trust.consent, clock, nodeId, telemetry: telemetry.port,
+    storage: store.storage, ledger: trust.ledger, packs: registry, actions: gateway, model: models.model, knowledge, consent: trust.consent, clock, nodeId, telemetry: telemetry.port, erasures: trust.erasures,
     platformMode: () => mode.current(), timeZone: (tenant: Tenant) => web.timeZone(tenant), customerName, requiredConsent: settings.requiredConsent, onTurn: modelLife.noteTurn, proposals: modelLife.proposals,
     // A turn always runs in its tenant's flow here: the way in and the worker enter it first.
     limits: { turnTimeoutMs, modelTimeoutMs, maxToolSteps, leaseMs: Math.max(DEFAULT_LIMITS.leaseMs, 2 * turnTimeoutMs) },
@@ -267,6 +268,8 @@ export async function createModules(input: ModulesInput): Promise<Modules> {
     if (config.environment === 'production' && settings.apiKeyPeppers.length === 0) log('warn', 'identity.api_key_peppers.none', { hint: 'apiKeyPeppers in the operator settings names the secrets mixed into the hashes of API keys' });
     input.onStage('packs');
     const packs = await loadPacks(input, trust, clock);
+    const frameworks = await loadFrameworks(config.evidence.directory);
+    if (frameworks.frameworks.length === 0) log('warn', 'evidence.frameworks.none', { hint: 'FRAMEWORKS_DIR names no tables: no pack of evidence can be made' });
     await noteReading(input, trust);
     // One time for the gateway, the overlays and the registry: an action whose pack names none has the same everywhere.
     const defaultTimeoutMs = config.limits.actionTimeoutMs;
@@ -275,7 +278,7 @@ export async function createModules(input: ModulesInput): Promise<Modules> {
     const registry = createPackRegistry({ packs, installed: async () => currentTenant().packIds, overlays, defaultTimeoutMs });
     const gateway = createActionGateway({
       storage, ledger: trust.ledger, policy: policy.engine, packs: registry, identity, clock, secrets, hooks: registry.hooks, fixtures: registry.fixtures,
-      connectors: { outbound, postgres: createPgClientFactory() }, limits: { defaultTimeoutMs, maxResultBytes: config.limits.resultBytes }, secretSchemes: config.secrets.schemes, telemetry: telemetry.port,
+      connectors: { outbound, postgres: createPgClientFactory() }, limits: { defaultTimeoutMs, maxResultBytes: config.limits.resultBytes }, secretSchemes: config.secrets.schemes, telemetry: telemetry.port, erasures: trust.erasures,
     });
     for (const kind of gateway.changeKinds) policy.approvals.register(kind);
     input.onStage('models');
@@ -286,8 +289,9 @@ export async function createModules(input: ModulesInput): Promise<Modules> {
     const mode = createPlatformMode({ storage, ledger: trust.ledger, clock, log });
     const web = createWebSettings({ storage, ledger: trust.ledger, identity, clock, limits: config.limits });
     const runtime: AgentRuntime = runtimeOf(input, { store, trust, registry, gateway, models, modelLife, knowledge, mode, web });
+    trust.register(keepingOf({ storage, models, gateway, runtime }));
     const securityExport = createSecurityExport({ storage, ledger: trust.ledger, secrets, outbound, clock, crypto: cryptoRegistry, node: input.nodeId, log });
-    const controlPlane = createControlPlane({ storage, platform, trust, signer, identity, policy, packs, registry, overlays, gateway, models, modelLife, examine, knowledge, runtime, web, securityExport, mode, credentials: secrets, sandbox: createSandbox({ packs, clock, defaultTimeoutMs, secretSchemes: config.secrets.schemes }), reservedScope, clock, crypto: cryptoRegistry, ...(config.region === undefined ? {} : { region: config.region }) });
+    const controlPlane = createControlPlane({ storage, platform, trust, signer, identity, policy, packs, registry, overlays, gateway, models, modelLife, examine, knowledge, runtime, web, securityExport, frameworks, mode, credentials: secrets, sandbox: createSandbox({ packs, clock, defaultTimeoutMs, secretSchemes: config.secrets.schemes }), reservedScope, clock, crypto: cryptoRegistry, ...(config.region === undefined ? {} : { region: config.region }) });
     for (const kind of [...identity.changes.kinds, ...controlPlane.kinds]) policy.approvals.register(kind);
     const refusals = refusalsOf(trust, clock);
     return Object.freeze({ config, settings, clock, store, secrets, outbound, trust, signerKeys: await signer.publicKeys(), identity, identityReads: createIdentityReads(identity), policy, packs, registry, overlays, gateway, models, modelLife, knowledge, reader, ...(pictureReader ? { pictureReader } : {}), runtime, mode, web, securityExport, controlPlane, refusals, failures, telemetry });

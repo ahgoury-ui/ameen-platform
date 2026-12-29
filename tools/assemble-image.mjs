@@ -1,7 +1,7 @@
 /**
  * Puts together what the container image holds, out of a tree that is built: compiled code, the
- * packs, the widget, the console and the libraries they need. No source, no test, no tool of the
- * builder and no development key goes along (decision 0098).
+ * packs, the tables of laws and standards, the widget, the console and the libraries they need. No
+ * source, no test, no tool of the builder and no development key goes along (decision 0098).
  * Usage: node tools/assemble-image.mjs <empty directory>
  */
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -103,6 +103,7 @@ export function assemble({ out, root = repoRoot }) {
   }
   const packs = packsOf(root);
   for (const pack of packs) copy(root, out, filesOf(root, `packs/${pack}`));
+  copy(root, out, readdirSync(join(root, 'frameworks')).map((name) => `frameworks/${name}`));
   copy(root, out, filesOf(root, 'dist/packs').filter((path) => !LEFT_OUT.test(path)));
   for (const app of ['widget', 'console']) {
     const built = existsSync(join(root, `apps/${app}/dist`)) ? filesOf(root, `apps/${app}/dist`).filter((path) => !LEFT_OUT.test(path)) : [];

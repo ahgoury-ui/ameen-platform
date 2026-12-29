@@ -1,7 +1,7 @@
 /** What a model may say of a request that rules leave open: which read answers it, or which change is asked for. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { JsonObject, JsonValue, ModelRequest } from '@ameen/kernel';
+import { cryptoRegistry, sessionName, type JsonObject, type JsonValue, type ModelRequest } from '@ameen/kernel';
 import { asksWhat, cueOf, forbids, mayAskForChange, negatedStretches } from '../src/cues.js';
 import { SECTIONS, audits, harness, pressOn, type HarnessOptions } from './harness.js';
 
@@ -91,7 +91,7 @@ test('that a model named the change is on record, with nothing the customer wrot
     const { response } = await h.tell(say);
     if (ceiling === 'L3') await h.tell(pressOn(response, 'confirm'));
     const found = audits(h, 'runtime.change.named');
-    assert.deepEqual(found.map(({ subject, data }) => [subject, { ...data, requestId: typeof data?.['requestId'] }]), [['action:orders.cancel', { requestId: 'string', sessionId: 's-1', agent: 'orders', subAgent: 'changes', strategy, decidedBy: 'model' }]], `${ceiling} ${say}`);
+    assert.deepEqual(found.map(({ subject, data }) => [subject, { ...data, requestId: typeof data?.['requestId'] }]), [['action:orders.cancel', { requestId: 'string', sessionId: sessionName(cryptoRegistry, 'demo-shop', 's-1'), agent: 'orders', subAgent: 'changes', strategy, decidedBy: 'model' }]], `${ceiling} ${say}`);
   }
   const ruled = world('orders.cancel');
   await ruled.tell('cancel my order ab-1001');

@@ -10,7 +10,7 @@ import { isRecord, isText, iso } from './common.js';
 import { findPending, isExpired, sameAction, usePending, windowOf, type FoundPending, type PendingAction } from './confirmation.js';
 import { UNKNOWN_ACTOR, isCustomer, readActor, textOf } from './envelope.js';
 import { failedOutcome, runAuthorised, settle, type Parts } from './execute.js';
-import { refusedFields, writeBody, type Envelope } from './receipts.js';
+import { nameFor, refusedFields, writeBody, type Envelope } from './receipts.js';
 import { advanceRequest, loadRequest, pendingReceipt, replayedOutcome, type RequestHandle } from './requests.js';
 import type { Deps } from './types.js';
 import { watchRequest, type Known } from './watching.js';
@@ -148,7 +148,7 @@ export function answerPending(deps: Deps, parts: Parts, scope: TenantScope, subm
 async function answered(deps: Deps, parts: Parts, scope: TenantScope, submission: ConfirmationSubmission, given: FoundPending | undefined, known: Known): Promise<ActionOutcome> {
   const tenantId = tenantIdOf(scope);
   const actor: ActorRef | undefined = readActor(submission?.actor);
-  const base: Envelope = { tenantId, actor: actor ?? UNKNOWN_ACTOR, sessionId: textOf(submission?.sessionId), turnId: textOf(submission?.turnId), requestedAt: deps.clock.now() };
+  const base: Envelope = { tenantId, actor: actor ?? UNKNOWN_ACTOR, sessionId: nameFor(deps, tenantId, submission?.sessionId), turnId: textOf(submission?.turnId), requestedAt: deps.clock.now() };
   const sound = actor !== undefined && isText(submission.sessionId, 256) && isText(submission.turnId, 256) && isCustomer(submission.customer);
   let found: FoundPending;
   let lookedUp = true;

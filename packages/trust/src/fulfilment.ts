@@ -2,18 +2,7 @@
  * Carrying out a data-subject request against the places that hold data about the person: the
  * sources other packages supply, and the requests register itself.
  */
-import { canonicalJson, type CryptoRegistry, type JsonObject, type JsonValue, type TenantScope } from '@ameen/kernel';
-
-/** Where personal data about someone may be held. Trust supplies consent records, the ledger and its own requests; other packages add theirs. */
-export interface DataSubjectSource {
-  readonly name: string;
-  /** Everything held about the person, as JSON. */
-  collect(scope: TenantScope, subjectId: string): Promise<JsonValue>;
-  /** Erases what may be erased and returns how many items went. Absent when the source keeps its data. */
-  erase?(scope: TenantScope, subjectId: string): Promise<number>;
-  /** Why this source keeps data that an erasure asks for; stated in the outcome. */
-  readonly retainedBecause?: string;
-}
+import { canonicalJson, type CryptoRegistry, type DataSubjectSource, type JsonObject, type JsonValue, type TenantScope } from '@ameen/kernel';
 
 /** What was done, by source name: a digest of what was handed over, or how much was erased, or how much is kept and why. */
 export type SourceOutcomes = Record<string, JsonObject>;

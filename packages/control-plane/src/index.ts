@@ -4,8 +4,9 @@
  * host name, and hands both over. See docs/guides/control-plane.md.
  */
 import { permissionsOf, type Permission } from '@ameen/identity';
-import { ErrorCodes, PlatformError, isoTimestamp, type JsonObject, type JsonValue, type Principal, type TenantScope } from '@ameen/kernel';
+import { ErrorCodes, PlatformError, bindTenantIterable, isoTimestamp, type JsonObject, type JsonValue, type Principal, type TenantScope } from '@ameen/kernel';
 import type { ChangeKind } from '@ameen/policy';
+import { archiveKind } from './archive/archive.js';
 import { MAX_BUNDLE_CHARS } from './bundle/format.js';
 import { createBundles } from './bundle/import.js';
 import { createConnecting } from './connect/service.js';
@@ -17,7 +18,7 @@ import { maskAnswer } from './mask.js';
 import { knowledgeKinds } from './knowledge/kinds.js';
 import { createPlatformKinds } from './platform/kinds.js';
 import { createTenants } from './platform/tenants.js';
-import type { Route } from './route.js';
+import { Download, type Route } from './route.js';
 import { createMatcher, tableOf } from './routes.js';
 
 export interface AdminRequest {
@@ -48,7 +49,7 @@ export interface ControlPlane {
   /** Counts what came in for the views of cost and quality. Within the tenant's own context. */
   tendFigures(scope: TenantScope): Promise<void>;
   /** Serves one request, or throws: `not_found`, `forbidden`, `validation_failed` and what the modules throw. */
-  handle(request: AdminRequest): Promise<JsonValue>;
+  handle(request: AdminRequest): Promise<JsonValue | Download>;
 }
 
 const BODY_BYTES = 512 * 1024;
@@ -80,7 +81,7 @@ export function createControlPlane(deps: ControlPlaneDeps): ControlPlane {
 
   return Object.freeze({
     routes: table,
-    kinds: Object.freeze([...tenantKinds(deps), ...knowledgeKinds(deps), bundles.kind, connecting.publishing.kind, ...platformKinds.kinds]),
+    kinds: Object.freeze([...tenantKinds(deps), archiveKind, ...knowledgeKinds(deps), bundles.kind, connecting.publishing.kind, ...platformKinds.kinds]),
     bodyLimit(level: Route['level'], method: string, path: string) {
       const found = match(level, method, path);
       return typeof found === 'object' && found.route.large === true ? LARGE_BYTES : BODY_BYTES;
@@ -89,7 +90,7 @@ export function createControlPlane(deps: ControlPlaneDeps): ControlPlane {
     tidy: () => platformKinds.shelf.tidy(),
     tidyTenant: (scope: TenantScope) => connecting.publishing.tidy(scope),
     tendFigures: (scope: TenantScope) => figures.tend(scope),
-    async handle(request: AdminRequest): Promise<JsonValue> {
+    async handle(request: AdminRequest): Promise<JsonValue | Download> {
       const { level, method, path, scope, by } = request;
       // A customer, an API key and an agent have no business here, whatever roles they were given.
       if (by.kind !== 'staff') throw new PlatformError(ErrorCodes.FORBIDDEN, 'control plane: this is for staff who signed in themselves', { details: { reason: 'not_staff' } });
@@ -102,13 +103,17 @@ export function createControlPlane(deps: ControlPlaneDeps): ControlPlane {
       const input = new Input(route.input, request.input ?? {});
       const clear = route.personal === undefined || held.has(route.personal.clearWith);
       await noteReading(request, route, clear);
-      const answer = JSON.parse(JSON.stringify((await route.run({ scope, by, params, input, holds: (permission) => held.has(permission) })) ?? {})) as JsonValue;
+      const given = (await route.run({ scope, by, params, input, holds: (permission) => held.has(permission) })) ?? {};
+      // It is made while it is sent, when this call is long over: it goes on as the tenant's.
+      if (given instanceof Download) return new Download(given.name, bindTenantIterable(given.body));
+      const answer = JSON.parse(JSON.stringify(given)) as JsonValue;
       return clear ? answer : maskAnswer(answer);
     },
   } satisfies ControlPlane);
 }
 
-export { SECTIONS, type Method, type Route, type Section } from './route.js';
+export { NO_FRAMEWORKS, loadFrameworks, readFrameworks, standingOf, type Control, type Framework, type FrameworkRow, type Frameworks } from './evidence/frameworks.js';
+export { Download, SECTIONS, type Method, type Route, type Section } from './route.js';
 export { describeRoutes } from './describe.js';
 export type { FieldKind, Shape } from './input.js';
 export { MASKED, maskAnswer } from './mask.js';
@@ -118,6 +123,8 @@ export { CONSENT_KIND, MODELS_KIND, RETENTION_KIND } from './kinds.js';
 export { ANSWER_KIND, SOURCE_KIND } from './knowledge/kinds.js';
 export { CONNECT_KIND } from './connect/publish.js';
 export { SANDBOX_CUSTOMER, type SandboxInput, type SandboxPort, type SandboxReply, type SandboxTurn } from './connect/sandbox.js';
+export { ARCHIVE_KIND } from './archive/archive.js';
+export { fateOf } from './archive/groups.js';
 export { IMPORT_KIND } from './bundle/import.js';
 export { MODEL_ADVANCE } from './platform/models.js';
 export { LEDGER_RECOVER, QUIET_MS, TENANT_ERASE, TENANT_IDENTITY, TENANT_RESTORE } from './platform/kinds.js';

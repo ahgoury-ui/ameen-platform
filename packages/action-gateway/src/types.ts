@@ -5,7 +5,7 @@ import type {
   ActorRef,
   AuditLedgerPort,
   Clock,
-  CryptoRegistry,
+  CryptoRegistry, ErasurePort,
   CustomerRef,
   ExecutorKind,
   IdGenerator,
@@ -141,4 +141,5 @@ export interface Deps {
   /** The secret schemes a binding or a connector may name. */
   readonly secretSchemes: readonly string[];
   readonly telemetry: TelemetryPort | undefined;
+  readonly erasures: ErasurePort | undefined;
 }

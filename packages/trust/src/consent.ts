@@ -19,6 +19,7 @@ import {
   type ConsentQuery,
   type ConsentStatus,
   type CryptoRegistry,
+  type ErasurePort,
   type Digest,
   type IsoTimestamp,
   type JsonObject,
@@ -103,6 +104,7 @@ export interface ConsentRegister extends ConsentPort {
 export interface ConsentOptions {
   readonly storage: StoragePort;
   readonly ledger: AuditLedgerPort;
+  readonly erasures: ErasurePort;
   readonly clock?: Clock;
   readonly crypto?: CryptoRegistry;
 }
@@ -128,12 +130,14 @@ type Pointer = { version: string; earlier?: string[] };
 class Consents implements ConsentRegister {
   readonly #storage: StoragePort;
   readonly #ledger: AuditLedgerPort;
+  readonly #erasures: ErasurePort;
   readonly #clock: Clock;
   readonly #crypto: CryptoRegistry;
 
   constructor(options: ConsentOptions) {
     this.#storage = options.storage;
     this.#ledger = options.ledger;
+    this.#erasures = options.erasures;
     this.#clock = options.clock ?? systemClock;
     this.#crypto = options.crypto ?? cryptoRegistry;
   }
@@ -270,6 +274,7 @@ class Consents implements ConsentRegister {
   async grant(scope: TenantScope, grant: ConsentGrant): Promise<ConsentRecord> {
     const purpose = checkName(grant.purpose, 'purpose');
     const subjectId = checkText(grant.subjectId, 'subjectId');
+    const stamp = await this.#erasures.stamp(scope, subjectId);
     const active = await this.#active(scope, purpose);
     if (active?.value.version !== grant.version) throw new PlatformError(ErrorCodes.CONFLICT, 'consent can only be given to the version in force');
     const version = await this.getVersion(scope, purpose, grant.version);
@@ -278,7 +283,12 @@ class Consents implements ConsentRegister {
     const given: ConsentRecord = { subjectId, purpose, version: grant.version, locale: grant.locale, channel, grantedAt: this.#now(), withdrawn: false };
     const data = { person: this.#person(scope, subjectId), version: given.version, textHash: asJson(version.textHash), locale: given.locale, channel };
     await this.#record(scope, 'consent.granted', grant.actor ? checkActor(grant.actor) : SELF, purpose, data);
-    await this.#storage.documents.put(scope, CONSENT_RECORDS, recordKey(purpose, subjectId), asJson(given));
+    const kept = await this.#storage.documents.put(scope, CONSENT_RECORDS, recordKey(purpose, subjectId), asJson(given));
+    // An erasure that began meanwhile may have looked before this was written: then it does not stay.
+    await this.#erasures.holds(scope, subjectId, stamp).catch(async (error: unknown) => {
+      await this.#storage.documents.delete(scope, CONSENT_RECORDS, kept.id, { ifVersion: kept.version }).catch(() => false);
+      throw error;
+    });
     return given;
   }
 

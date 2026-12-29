@@ -35,7 +35,7 @@ export interface Field {
 }
 
 /** How a value is shown. */
-export type Show = 'text' | 'time' | 'code' | 'list' | 'state' | 'flag' | 'title' | 'count' | 'day' /** A part of a whole, from 0 to 1, as a number with a bar. */ | 'share';
+export type Show = 'text' /** Written in English, whatever the language of the console. */ | 'english' | 'time' | 'code' | 'list' | 'state' | 'flag' | 'title' | 'count' | 'day' /** A part of a whole, from 0 to 1, as a number with a bar. */ | 'share';
 export interface Column {
   readonly label: TextKey;
   /** Members on the way to the value, with a dot between them. */
@@ -67,7 +67,7 @@ export interface Action extends Read {
   /** Takes something away or cannot be taken back. */
   readonly grave?: true;
   /** What becomes of the answer. By default only that it was done. */
-  readonly answer?: 'show' | 'secret' | 'file' | 'passages' | 'original';
+  readonly answer?: 'show' | 'secret' | 'file' | 'passages' | 'original' | 'clauses' /** A file that is made while it is sent. */ | 'download';
 }
 
 interface Base {

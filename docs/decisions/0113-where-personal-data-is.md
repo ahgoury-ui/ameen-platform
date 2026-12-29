@@ -1,0 +1,54 @@
+# 0113 — Where personal data is, and how it is given out, erased and purged
+
+Date: 2026-12-29. Work package: WP15, part C. How to use it: the guides [Trust](../guides/trust.md) and [Control plane and console](../guides/control-plane.md).
+
+**The gap.** A request about personal data reached consent and the ledger, and nothing else. Conversations, actions and sessions were neither given out nor erased, and no retention rule touched the records of turns.
+
+**The list.** Every group of the store that can say something about a customer. A test fills a tenant and fails when the store holds a group this page does not name.
+
+| Place | What is in it | Given out | Erased | Kept how long, or why not |
+| --- | --- | --- | --- | --- |
+| `runtime.sessions` | the open question, what waits, the last answers to be delivered | yes | yes | 24 hours at most |
+| `runtime.results` | the last answers of a session | yes | yes | 24 hours at most |
+| `runtime.turn.*` | the record of each turn: while it runs with the message, afterwards without any text | yes | yes | the rule `transcripts` |
+| `runtime.turns` | digests of the keys by which a channel sends a message again | no | no | 24 hours. Without them a message that comes twice would be carried out twice. They name nobody |
+| `runtime.person_sessions`, `runtime.person_turns`, `actions.persons`, `server.person_sessions` | the index by which the rest is found: a digest of tenant and person | it is the way to the rest | yes | as long as what they name |
+| `actions.requests` | each action with its masked result | yes | yes | 7 days |
+| `actions.pending` | actions that wait for a yes, with their arguments | yes, without the token | yes | minutes |
+| `actions.unfinished` | changes in the tenant's system whose outcome nobody knows | yes | **no**, and the answer says so | until staff have found out. Erasing it would leave a change nobody looks into |
+| `server.sessions` | digest of a session of the web channel, digest of its owner, last use | yes | yes | 24 hours at most |
+| `server.rate` | counters under digests | no | no | minutes; no way back to a person |
+| `policy.velocity` | how much of a limit a customer used | yes | **no**, and the answer says so | until the period of the limit is over. Otherwise an erasure would be a way around a limit |
+| `model.usage` | tokens and cost of each call, by turn | yes | **no**, and the answer says so | the rule `usage`. It holds no text and no name; the way to the person is erased with the index |
+| `trust.consent.records` | consent given and withdrawn | yes | yes | the rule `consent` |
+| `trust.ledger`, `trust.receipts` | the evidence. Entries and receipts name the customer; no text of a conversation is in them | yes | **no**, and the answer says so | the rule `ledger` |
+| `trust.requests` | the requests themselves | yes | **no**, and the answer says so | the rule `requests` |
+| `trust.erasures` | that somebody was erased: a digest | no | no | 2 days. It is what keeps running work from undoing an erasure |
+| `runtime.resume`, `trust.purge`, `knowledge`, `knowledge.reading` | jobs: ids and digests | no | no | the rule `jobs` |
+| `model.cache` | answers under a digest of the prompt, only where the tenant switched it on | no | no | minutes to hours. The prompt was anonymised, and nothing says whose it was |
+
+**Places that hold nothing about a customer**: `runtime.switches`, `runtime.purge`, `model.budget`, `model.settings`, `models.inventory`, `models.reports`, `models.rolled_back`, `models.samples`, `models.samples.parts`, `control.figures`, `control.imports`, `control.bundles`, `control.erased`, `policy.active`, `policy.rule-sets`, `packs.overlays`, `packs.overlays.drafts`, `actions.bindings`, `actions.bindings.drafts`, `actions.connectors`, `actions.connectors.drafts`, `connect.plans`, `connect.trials`, `identity.exchanges`, `identity.hosts`, `identity.issuers`, `identity.issuer-slots`, `identity.settings`, `trust.consent.active`, `trust.consent.versions`, `trust.state`, `server.settings`, `server.security_export`. **Places about staff**, whose names are part of the evidence of who decided what: `policy.changes`, `policy.break-glass`, `identity.assignments`, `identity.agents`, `identity.api-keys`, `identity.api-key-use`, `connect.drafts`, `server.sessions.ended`, `evidence.packs`. **Written by staff**: `knowledge.sources`, `knowledge.answers`, `knowledge.indexing`, `knowledge.vectors.*` and the originals. Nothing a customer says goes there. A tenant that puts a customer's data into a document has to take the document out.
+
+**Outside the store.** Logs, metrics and traces are made without personal data. A security system that is sent events gets pseudonyms, and what it has it keeps. Backups hold everything until they are replaced: how long that is, is the operator's choice, and after a restore the erasures since the backup have to be carried out again.
+
+**Somebody who has not signed in** is nobody a request could name. Their sessions and answers are gone after 24 hours; the records of their turns go with the rule `transcripts`.
+
+**Records name a session and do not hold its id.** The id of a session is a secret. For somebody who has not signed in it is all they have to show, for 24 hours, and staff, an auditor, an archive and a customer's security system read what is recorded. So the ledger, receipts, the records of turns, the usage of models and what waits for staff name a session by a digest that belongs to one tenant (`sessionName` in the kernel, `ses_` and 44 letters).
+- *Masking it wherever it is shown* was refused: it was forgotten once already, in the subject of an entry, and a signed record cannot be corrected afterwards.
+- A conversation is found by its id as well as by its name. In a pack of evidence the name is masked too, because it would tell what one customer did.
+- The id itself is only where a turn runs or waits for an answer: `runtime.turn.*` while the turn runs, `runtime.results` and `actions.pending`. None of these is shown or put into an archive.
+- Records from before this change still hold ids. Those sessions are over after 24 hours, and the pack masks them.
+
+**An erasure is not undone by what is under way.**
+- *Waiting for everything to stop* would need a lock over all servers. *Erasing twice*, now and later, leaves the time in between and never says when it is done.
+- So a person is marked first and looked for afterwards. Whoever keeps something takes a stamp when the work begins, writes the index before the thing, keeps the thing, and asks whether the stamp still holds. If it does not, they take back what they wrote. In whatever order the two run, either the erasure finds the thing or the writer finds the mark.
+- A turn takes its stamp when the message arrives, before the session is looked at. What it writes later goes over things the erasure removes: its session, the place made ready for its answer, its record, which is closed. So it cannot be finished.
+- A change that is already on its way to the tenant's system is not called back. It gets its receipt.
+- The test runs a whole erasure before each call to the store that a turn makes, and looks through the store afterwards.
+- While somebody is being erased, for 15 minutes at most if the server stops in between, they are not served.
+
+**Order.** What only counts is looked up first, because it is found by the turns. The conversations come before the actions, so that a running turn has ended when its actions are looked for. The ledger goes last in a purge: it reports on the others.
+
+**Two rules more for a schedule**: `transcripts` and `usage`. As before, nothing is removed for a tenant without a schedule. The rule `memory` in a pack shortens how long a session is kept, and never lengthens it.
+
+**Limits.** Turns from before this version are in no index: they are not given out, and go only with the rule `transcripts`. A server that stops between two writes can leave an index entry that points to nothing until its time is over. A request finds a customer by the identifier of the sign-in; what one person did under two identifiers takes two requests. Whether a reason to keep something holds in a given country is for the tenant's lawyers.

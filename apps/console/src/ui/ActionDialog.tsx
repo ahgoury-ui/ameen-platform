@@ -2,7 +2,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import type { Action, Column, Json, Row } from '../definition.js';
 import { aboutOf, checkPath, contextOf, mayClose, pathFor, requestOf, startsOf, stepOf, type Checked, type Context, type Mistakes, type Step, type Typed } from '../form.js';
-import { Answer, isWaiting, saveFile, saveOriginal } from './Answer.js';
+import { Answer, isWaiting, save, saveFile, saveOriginal } from './Answer.js';
 import { ChangeView } from './ChangeView.js';
 import { Around, isEnded, useAround } from './context.js';
 import { FieldInput } from './FieldInput.js';
@@ -112,7 +112,11 @@ function useStages({ action, row, last }: DialogProps, say: (text: string) => vo
       }, refused);
       return;
     }
-    api.call(action.method, step.path, step.input).then((answer) => {
+    const asked = action.answer !== 'download' ? api.call(action.method, step.path, step.input) : api.file(action.method, step.path, step.input).then(({ name, content }) => {
+      save(content, name);
+      return { name };
+    });
+    asked.then((answer) => {
       if (action.answer === 'file') saveFile(answer);
       say(texts[isWaiting(answer) ? 'u.waits' : 'u.done']);
       setStage({ at: 'answered', answer });

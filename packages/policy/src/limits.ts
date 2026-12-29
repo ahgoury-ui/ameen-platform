@@ -78,6 +78,9 @@ function subjectOf(limit: VelocityLimit, request: PolicyRequest): string | undef
   return typeof subject === 'string' && subject.length > 0 ? subject : undefined;
 }
 
+/** Whom a log is about, as it stands at the end of its key: a digest. */
+export const velocitySubject = (crypto: Pick<CryptoRegistry, 'hash'>, per: VelocityLimit['per'], subject: string): string => crypto.hash('sha-256', `${per}\u0000${subject}`).value;
+
 type Reservation = 'reserved' | 'already_counted' | 'exceeded' | 'unevaluable';
 
 const isEntry = (entry: unknown): entry is LogEntry => {
@@ -175,7 +178,7 @@ export async function reserveVelocity(deps: VelocityDeps, scope: TenantScope, li
         hits.push(hit(limit, 'limit_unevaluable'));
         continue;
       }
-      const key = `${limit.id}.${deps.crypto.hash('sha-256', `${limit.per}\u0000${subject}`).value}`;
+      const key = `${limit.id}.${velocitySubject(deps.crypto, limit.per, subject)}`;
       const outcome = await reserve(deps, scope, limit, key, { ref, quantity, dryRun: dryRun || hits.length > 0 });
       if (outcome === 'exceeded') hits.push(hit(limit, 'limit_velocity_exceeded'));
       else if (outcome === 'unevaluable') hits.push(hit(limit, 'limit_unevaluable'));

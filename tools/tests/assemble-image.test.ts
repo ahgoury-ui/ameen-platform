@@ -33,7 +33,7 @@ test('no source, no test, no tool of the builder, no key and nothing left lying 
   assert.deepEqual(files.filter((path) => /development-key\.json|signing-key\.json|demo/.test(path) && !path.startsWith('packs/')), [], 'neither a private key nor the demonstration');
   assert.deepEqual(files.filter((path) => /\.(js|mjs|json)$/.test(path) && !path.startsWith('node_modules/') && /"pkcs8"\s*:\s*"|BEGIN [A-Z ]*PRIVATE KEY/.test(readFileSync(join(out, path), 'utf8'))), []);
   for (const builder of ['typescript', 'vite', 'tsx', 'esbuild', 'react', 'rolldown', '@types']) assert.ok(!existsSync(join(out, 'node_modules', builder)), builder);
-  assert.deepEqual(readdirSync(out).sort(), ['apps', 'dist', 'node_modules', 'package.json', 'packages', 'packs', 'tools']);
+  assert.deepEqual(readdirSync(out).sort(), ['apps', 'dist', 'frameworks', 'node_modules', 'package.json', 'packages', 'packs', 'tools']);
 });
 
 test('a pack goes along whole, because its signature covers every file', () => {

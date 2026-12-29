@@ -86,6 +86,12 @@ export const SECURITY_EVENTS: Readonly<Record<string, Kind>> = Object.freeze({
   'admin.personal_data.read': entity('Staff looked at data about people', READ, INFORMATIONAL, 'personal data', { code: 'what' }),
   'config.bundle.exported': entity('The configuration was exported', READ, LOW, 'configuration'),
   'config.bundle.applied': entity('A configuration was put in force from a file', UPDATE, MEDIUM, 'configuration'),
+  'evidence.pack.started': entity('A signed pack of evidence was begun', READ, LOW, 'pack of evidence'),
+  'evidence.pack.created': entity('A signed pack of evidence was given out', READ, LOW, 'pack of evidence'),
+  'evidence.pack.broken_off': entity('A pack of evidence was broken off after a part of it may have left', READ, LOW, 'pack of evidence', { failed: true, code: 'reason' }),
+  'tenant.archive.started': entity('An archive of everything of the tenant was begun', READ, HIGH, 'archive of the tenant'),
+  'tenant.archive.created': entity('An archive of everything of the tenant was given out', READ, HIGH, 'archive of the tenant'),
+  'tenant.archive.broken_off': entity('An archive was broken off after a part of it may have left', READ, HIGH, 'archive of the tenant', { failed: true, code: 'reason' }),
   'retention.schedule.changed': entity('How long data is kept was set', UPDATE, LOW, 'retention schedule'),
   // Emergencies.
   'break_glass.opened': entity('An emergency grant was opened', CREATE, HIGH, 'emergency grant', { code: 'kind' }),

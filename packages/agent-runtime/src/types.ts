@@ -1,6 +1,6 @@
 /** What the runtime is given, and the shapes its parts share. */
 import type {
-  ActionGatewayPort, AuditLedgerPort, AutonomyLevel, Citation, Clock, ConfirmationRequest, ConsentPort, CryptoRegistry, IdGenerator, JsonObject, JsonPrimitive, JsonValue,
+  ActionGatewayPort, AuditLedgerPort, AutonomyLevel, Citation, Clock, ConfirmationRequest, ConsentPort, CryptoRegistry, ErasurePort, IdGenerator, JsonObject, JsonPrimitive, JsonValue,
   KnowledgePort, Locale, ModelPort, ModelSession, PackRegistryPort, ProposalGatePort, PublicError, StoragePort, TelemetryPort, Tenant, TenantScope, TurnRequest, TurnRouteTrace, TurnStatus, TurnTrace, UiPayload,
 } from '@ameen/kernel';
 import type { Evidence } from './grounding/evidence.js';
@@ -61,6 +61,8 @@ export interface RuntimeOptions {
   readonly knowledge?: KnowledgePort;
   readonly consent?: ConsentPort;
   readonly telemetry?: TelemetryPort;
+  /** Keeps a turn that runs from keeping anything about a person who was erased meanwhile. The server always gives it. */
+  readonly erasures?: ErasurePort;
   readonly clock?: Clock;
   readonly ids?: IdGenerator;
   readonly crypto?: CryptoRegistry;
@@ -242,6 +244,8 @@ export interface TurnContext {
   readonly attemptAt: number;
   /** The clock and the tenant's zone, for dates and times a customer gives. */
   readonly when: When;
+  /** From the moment the turn began: goes along with every request to the gateway. */
+  readonly erasureStamp?: string;
   /** What the way in found in the message. */
   readonly findings: Findings;
   /** No model is called in this turn: the customer's name could not be had. */
@@ -273,5 +277,7 @@ export interface TurnContext {
   readonly systemTexts: string[];
   /** Writes to the tenant's ledger, once however often the turn is taken up. Rejects when the ledger does. */
   audit(type: string, subject: string, data: JsonObject): Promise<void>;
+  /** What records call the session. Its id is a secret, and in none of them. */
+  readonly sessionName: string;
 }
 

@@ -2,6 +2,7 @@
 import type { ReactNode } from 'react';
 import type { Action, Json, Row } from '../definition.js';
 import { ChangeView, PartsView } from './ChangeView.js';
+import { Clauses } from './Clauses.js';
 import { useAround } from './context.js';
 import { Passages } from './Passages.js';
 import { Code } from './parts.js';
@@ -28,7 +29,8 @@ export const isWaiting = (answer: Json): boolean => isRow(answer) && isRow(answe
 export function Answer({ action, answer }: { readonly action: Action; readonly answer: Json }): ReactNode {
   const { texts } = useAround();
   if (action.answer === 'secret' && isRow(answer)) return <Secret secret={String(answer['secret'])} />;
-  if (action.answer === 'file' || action.answer === 'original') return <p>{texts['u.fileSaved']}</p>;
+  if (action.answer === 'clauses') return <Clauses answer={answer} />;
+  if (action.answer === 'file' || action.answer === 'original' || action.answer === 'download') return <p>{texts['u.fileSaved']}</p>;
   if (action.answer === 'passages') return <Passages answer={answer} />;
   if (action.answer === 'show' && isRow(answer)) {
     if (isRow(answer['change'])) return <ChangeView answer={answer} />;
@@ -38,7 +40,7 @@ export function Answer({ action, answer }: { readonly action: Action; readonly a
   return <p>{texts[isWaiting(answer) ? 'u.waits' : 'u.done']}</p>;
 }
 
-function save(content: Blob, name: string): void {
+export function save(content: Blob, name: string): void {
   const address = URL.createObjectURL(content);
   const link = document.createElement('a');
   link.href = address;

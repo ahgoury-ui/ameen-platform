@@ -31,6 +31,8 @@ export interface Work {
   readonly findings: Findings;
   readonly turnId: string;
   readonly startedAt: number;
+  /** From the `ErasurePort`, taken when the turn began. */
+  readonly stamp?: string;
   /** The last turn of the session that had ended the ordinary way when the message arrived. */
   readonly sawLast?: string;
   /** Where the end of the turn is noted for telemetry. */
@@ -110,8 +112,8 @@ export class Ends {
       const all = again ? await withoutUnseen(ctx, said) : said;
       if ((await ctx.modeNow()) === 'stopped') throw new Halted();
       const ending = endingOf(ctx, all, await compose(ctx, all, text), firstOfSession);
-      if (ending.response.disclosure?.show) await ctx.audit('runtime.disclosure.shown', `session:${request.sessionId}`, { requestId: turnId, version: ending.response.disclosure.version, locale: ending.response.disclosure.locale });
-      await ctx.audit('runtime.turn.completed', `turn:${turnId}`, { requestId: turnId, sessionId: request.sessionId, status: ending.response.status, strategy: ending.trace.strategy, strategyLevel: ending.trace.strategyLevel, grounding: ending.trace.grounding, receipts: [...ending.response.receiptIds] });
+      if (ending.response.disclosure?.show) await ctx.audit('runtime.disclosure.shown', `session:${ctx.sessionName}`, { requestId: turnId, version: ending.response.disclosure.version, locale: ending.response.disclosure.locale });
+      await ctx.audit('runtime.turn.completed', `turn:${turnId}`, { requestId: turnId, sessionId: ctx.sessionName, status: ending.response.status, strategy: ending.trace.strategy, strategyLevel: ending.trace.strategyLevel, grounding: ending.trace.grounding, receipts: [...ending.response.receiptIds] });
       if (again) return { ending, dialogue: { ...closed(ctx.dialogue), expiresAt }, ordinary: false };
       const dialogue = { ...sealed(ctx.dialogue, turnId, this.#deps.now()), expiresAt };
       if (!dialogue.question) return { ending, dialogue, ordinary: true };
@@ -132,7 +134,7 @@ export class Ends {
   }
 
   async context(work: Work, journal: Journal): Promise<TurnContext> {
-    const { scope, tenant, request, turnId, startedAt, record, findings, sawLast } = work;
+    const { scope, tenant, request, turnId, startedAt, record, findings, sawLast, stamp } = work;
     const { options, limits, now, switches } = this.#deps;
     const mode = await switches.mode(scope).catch((): RuntimeMode => 'stopped');
     // A turn that is taken up again while everything is stopped still says what it did: its record is read, and its first new step stops it.
@@ -143,7 +145,7 @@ export class Ends {
     const name = request.customer.id === undefined ? undefined : await options.customerName?.(scope, request).catch(() => ((noModel = true), undefined));
     // What the session holds open counts only when the last turn that ended the ordinary way showed it.
     const { dialogue, orphan } = openedFor(record, startedAt);
-    const ctx = createContext({ options, limits, scope, tenant, request, turnId, journal, view, mode: mode === 'stopped' ? 'safe' : mode, startedAt, dialogue, switches, now, findings, noModel, ...sessionOf(work), ...(name ? { customerName: name } : {}), ...(sawLast === undefined ? {} : { sawLast }) });
+    const ctx = createContext({ options, limits, scope, tenant, request, turnId, journal, view, mode: mode === 'stopped' ? 'safe' : mode, startedAt, dialogue, switches, now, findings, noModel, ...(stamp === undefined ? {} : { stamp }), ...sessionOf(work), ...(name ? { customerName: name } : {}), ...(sawLast === undefined ? {} : { sawLast }) });
     if (orphan) await quietly(closeAtGateway(ctx, orphan));
     return ctx;
   }

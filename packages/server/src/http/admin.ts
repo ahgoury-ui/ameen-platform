@@ -4,7 +4,7 @@
  * What they may do is decided by the control plane, for each request, from its one table.
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import type { ControlPlane } from '@ameen/control-plane';
+import { Download, type ControlPlane } from '@ameen/control-plane';
 import { ErrorCodes, isPlatformError, isoTimestamp, withTenant, type AuditLedgerPort, type Clock, type InboundCredential, type JsonValue, type Principal } from '@ameen/kernel';
 import { errorFields, type Log } from '../log.js';
 import type { Failures } from '../modules.js';
@@ -12,6 +12,7 @@ import type { Refusals } from '../refusals.js';
 import { readJson } from './body.js';
 import type { ConsoleAssets } from './console-assets.js';
 import type { Entrance, StaffArrival } from './enter.js';
+import { sendFile } from './file.js';
 import { HttpError, SAFE_HEADERS, sendJson } from './reply.js';
 import { CALLBACK, originOf, type SignIn } from './sign-in.js';
 
@@ -68,7 +69,7 @@ function fromOwnPage(request: IncomingMessage, { host }: StaffArrival, productio
   return request.headers[CONSOLE_HEADER] === '1' && (request.method === 'GET' || origin !== undefined);
 }
 
-async function callApi(options: AdminOptions, request: IncomingMessage, arrival: StaffArrival, url: URL): Promise<JsonValue> {
+async function callApi(options: AdminOptions, request: IncomingMessage, arrival: StaffArrival, url: URL): Promise<JsonValue | Download> {
   const { entrance, controlPlane, signIn, refusals, bodyMs } = options;
   const { credential, ambient } = await signIn.credentialOf(arrival, request);
   if (ambient && !fromOwnPage(request, arrival, options.production)) {
@@ -79,7 +80,7 @@ async function callApi(options: AdminOptions, request: IncomingMessage, arrival:
   const [method, path] = [request.method ?? '', url.pathname.slice(API.length)];
   // Nothing of the body is read before the caller is known, and how much is read depends on what they ask for.
   const input = method === 'GET' ? queryOf(url) : await readJson(request, controlPlane.bodyLimit(arrival.level, method, path), bodyMs);
-  const work = (): Promise<JsonValue> => controlPlane.handle({ level: arrival.level, method, path, input, scope: arrival.scope, by });
+  const work = (): Promise<JsonValue | Download> => controlPlane.handle({ level: arrival.level, method, path, input, scope: arrival.scope, by });
   return arrival.tenant === undefined ? work() : withTenant(arrival.tenant, work);
 }
 
@@ -151,7 +152,10 @@ export function createAdmin(options: AdminOptions): Admin {
     async serve(request, response, url, onArrival) {
       const arrival = await entrance.arriveForStaff(request);
       onArrival(arrival);
-      if (url.pathname.startsWith(`${API}/`)) return sendJson(response, 200, await callApi(options, request, arrival, url));
+      if (url.pathname.startsWith(`${API}/`)) {
+        const answer = await callApi(options, request, arrival, url);
+        return answer instanceof Download ? sendFile(response, answer) : sendJson(response, 200, answer);
+      }
       if (url.pathname === '/admin/session' || url.pathname.startsWith('/admin/session/')) return session(request, response, url, arrival);
       if (request.method === 'GET' && (url.pathname === ADMIN || url.pathname === `${ADMIN}/`)) return assets.page(response);
       throw new HttpError(ErrorCodes.NOT_FOUND, 404, 'no_such_endpoint');

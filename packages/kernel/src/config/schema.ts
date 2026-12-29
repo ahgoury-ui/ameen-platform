@@ -71,6 +71,10 @@ export interface PlatformConfig {
     /** File with the public keys whose signature on a pack is accepted. Without it, only a deployment that accepts the development key loads any. */
     readonly trustedKeysPath?: string;
   };
+  readonly evidence: {
+    /** The tables that lay the platform beside laws and standards. Without the directory there are none, and no pack of evidence. */
+    readonly directory: string;
+  };
   readonly telemetry: {
     readonly exporter: 'none' | 'console' | 'otlp';
     readonly endpoint?: string;
@@ -170,6 +174,7 @@ export const CONFIG_SPEC: FieldSpec = {
     },
     trust: { type: 'object', fields: { signingKeyRef: { type: 'secretRef' } } },
     packs: { type: 'object', fields: { directory: { type: 'string', pattern: PATH, expected: 'a directory path', default: './packs' }, trustedKeysPath: { type: 'string', pattern: PATH, expected: 'a file path' } } },
+    evidence: { type: 'object', fields: { directory: { type: 'string', pattern: PATH, expected: 'a directory path', default: './frameworks' } } },
     telemetry: {
       type: 'object',
       fields: {
@@ -239,6 +244,7 @@ export const ENVIRONMENT_MAP: readonly (readonly [name: string, path: string, ki
   ['SIGNING_KEY_REF', 'trust.signingKeyRef', 'text'],
   ['PACKS_TRUSTED_KEYS', 'packs.trustedKeysPath', 'text'],
   ['PACKS_DIR', 'packs.directory', 'text'],
+  ['FRAMEWORKS_DIR', 'evidence.directory', 'text'],
   ['TELEMETRY_EXPORTER', 'telemetry.exporter', 'text'],
   ['TELEMETRY_ENDPOINT', 'telemetry.endpoint', 'text'],
   ['TELEMETRY_HEADERS_REF', 'telemetry.headersRef', 'text'],

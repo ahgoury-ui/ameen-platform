@@ -72,7 +72,7 @@ export async function markUnknown(deps: Deps, scope: TenantScope, handle: Reques
   if (found) await deps.storage.kv.set(scope, UNFINISHED, handle.key, { ...found.value, unknownSince: iso(deps.clock.now()) }, { ifVersion: found.version }).catch(() => undefined);
 }
 
-const noteOf = (value: unknown): Note | undefined => (isRecord(value) && typeof value['requestId'] === 'string' && isRecord(value['envelope']) ? (value as unknown as Note) : undefined);
+export const noteOf = (value: unknown): Note | undefined => (isRecord(value) && typeof value['requestId'] === 'string' && isRecord(value['envelope']) ? (value as unknown as Note) : undefined);
 
 /** No call lasts longer than the longest time limit. Twice that, and a minute: then a write is over, whatever became of it. */
 const mayStillRun = (deps: Deps, note: Note): boolean => note.unknownSince === undefined && deps.clock.now() < Date.parse(note.startedAt) + 2 * deps.limits.maxTimeoutMs + 60_000;
@@ -94,7 +94,7 @@ async function isKnown(deps: Deps, scope: TenantScope, key: string, note: Note):
   return true;
 }
 
-const viewOf = (id: string, note: Note): UnfinishedWrite => ({
+export const viewOf = (id: string, note: Note): UnfinishedWrite => ({
   id, requestId: note.requestId, actionId: String((note.authorised['action'] as JsonObject | undefined)?.['id'] ?? ''), sessionId: note.envelope.sessionId, turnId: note.envelope.turnId,
   actor: note.envelope.actor, startedAt: note.startedAt, execution: note.execution, reason: note.unknownSince === undefined ? 'interrupted' : 'unknown',
 });

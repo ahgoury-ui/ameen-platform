@@ -15,6 +15,7 @@ import {
   type IsoTimestamp,
   type JsonObject,
   type LeasedJob,
+  type RetentionTarget,
   type StoragePort,
   type TenantScope,
 } from '@ameen/kernel';
@@ -27,13 +28,6 @@ const SCHEDULE_KEY = 'retention.schedule';
 const DAY_MS = 86_400_000;
 const MAX_DAYS = 36_500;
 const MIN_INTERVAL_MS = 60_000;
-
-/** Something that holds data with a lifetime. Trust supplies the ledger, consent records, closed requests and finished jobs; other packages add theirs. */
-export interface RetentionTarget {
-  readonly name: string;
-  /** Removes what is older than `before` and returns how many items went. Must be safe to repeat. */
-  purge(scope: TenantScope, before: IsoTimestamp): Promise<number>;
-}
 
 export interface RetentionSchedule {
   /** Grows by 1 with every change. */
@@ -69,7 +63,7 @@ export interface Retention {
 export interface RetentionOptions {
   readonly storage: StoragePort;
   readonly ledger: AuditLedgerPort;
-  /** Run in this order. Put the ledger last, so that the report of a run is not older than what it reports. */
+  /** Read anew for every run: the server registers those of the other packages later. Run in this order. Put the ledger last, so that the report of a run is not older than what it reports. */
   readonly targets: readonly RetentionTarget[];
   readonly clock?: Clock;
   /** Time between two purge jobs. Default one day. */
@@ -80,10 +74,15 @@ export interface RetentionOptions {
 
 const SYSTEM: ActorRef = { kind: 'system', id: 'trust.retention' };
 
+export function checkTargets(targets: readonly RetentionTarget[]): void {
+  targets.forEach((target) => checkName(target.name, 'retention target'));
+  if (new Set(targets.map((target) => target.name)).size !== targets.length) throw invalid('two retention targets have the same name');
+}
+
 class RetentionRuns implements Retention {
   readonly #storage: StoragePort;
   readonly #ledger: AuditLedgerPort;
-  readonly #targets: ReadonlyMap<string, RetentionTarget>;
+  readonly #given: readonly RetentionTarget[];
   readonly #clock: Clock;
   readonly #intervalMs: number;
   readonly #retryMs: number;
@@ -91,14 +90,18 @@ class RetentionRuns implements Retention {
   constructor(options: RetentionOptions) {
     this.#storage = options.storage;
     this.#ledger = options.ledger;
-    this.#targets = new Map(options.targets.map((target) => [checkName(target.name, 'retention target'), target]));
-    if (this.#targets.size !== options.targets.length) throw invalid('two retention targets have the same name');
+    this.#given = options.targets;
+    checkTargets(options.targets);
     this.#clock = options.clock ?? systemClock;
     this.#intervalMs = options.intervalMs ?? DAY_MS;
     this.#retryMs = options.retryMs ?? 3_600_000;
     for (const ms of [this.#intervalMs, this.#retryMs]) {
       if (!Number.isSafeInteger(ms) || ms < MIN_INTERVAL_MS) throw invalid('the purge interval and the retry delay are whole milliseconds, one minute or more');
     }
+  }
+
+  get #targets(): ReadonlyMap<string, RetentionTarget> {
+    return new Map(this.#given.map((target) => [target.name, target]));
   }
 
   targetNames(): readonly string[] {

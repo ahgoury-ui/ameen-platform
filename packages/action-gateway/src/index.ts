@@ -16,6 +16,8 @@ import {
   type ConnectorAdapter,
   type ConnectorDef,
   type CryptoRegistry,
+  type DataSubjectSource,
+  type ErasurePort,
   type ExecutorKind,
   type IdGenerator,
   type IdentityPort,
@@ -39,6 +41,7 @@ import { createExplorer, type Explorer } from './explore.js';
 import { createMcpAdapter } from './mcp/adapter.js';
 import { createHeld, type HeldActions } from './held.js';
 import { handleRequest } from './pipeline.js';
+import { actionsSource, unfinishedSource } from './personal.js';
 import { lookupRequest } from './requests.js';
 import { createRegistry, type ApprovalKind, type Registry } from './registry.js';
 import { DEFAULT_LIMITS, type Deps, type FixtureSource, type GatewayLimits, type HookLookup, type PackHook, type StagedExecutor } from './types.js';
@@ -84,6 +87,8 @@ export interface ActionGatewayOptions {
   /** The secret schemes a binding or a connector may name. Default: the kernel's (`env`, `file`); the server passes those of its secret stores. */
   readonly secretSchemes?: readonly string[];
   readonly telemetry?: TelemetryPort;
+  /** Keeps a request that is under way from keeping anything about a customer who was erased meanwhile. The server always gives it. */
+  readonly erasures?: ErasurePort;
 }
 
 export interface ActionGateway extends ActionGatewayPort {
@@ -97,6 +102,8 @@ export interface ActionGateway extends ActionGatewayPort {
   readonly held: HeldActions;
   /** Writes whose outcome nobody knows. */
   readonly unfinished: UnfinishedWrites;
+  /** What the gateway keeps about customers, for the register of their requests. */
+  readonly personal: readonly DataSubjectSource[];
   /** For the composition root to register with the policy module's approvals. */
   readonly changeKinds: readonly ApprovalKind[];
 }
@@ -153,6 +160,7 @@ export function createActionGateway(options: ActionGatewayOptions): ActionGatewa
     limits: limitsOf(options.limits),
     secretSchemes: Object.freeze([...(options.secretSchemes ?? DEFAULT_SECRET_SCHEMES)]),
     telemetry: options.telemetry,
+    erasures: options.erasures,
   });
   const bindings = createRegistry<ActionBinding>(deps, { name: 'binding', collection: BINDINGS, kind: BINDING_KIND, idOf: (binding) => binding.actionId, check: (value) => checkBinding(deps, value, ['tenant']) });
   const connectors = createRegistry<ConnectorDef>(deps, { name: 'connector', collection: CONNECTORS, kind: CONNECTOR_KIND, idOf: (connector) => connector.id, check: (value) => checkConnector(deps, value) });
@@ -174,6 +182,7 @@ export function createActionGateway(options: ActionGatewayOptions): ActionGatewa
     explore: createExplorer(deps, { connectors, adapters, outbound: options.connectors?.outbound }),
     held: createHeld(deps, parts),
     unfinished: createUnfinished(deps),
+    personal: Object.freeze([unfinishedSource(deps), actionsSource(deps)]),
     changeKinds: Object.freeze([bindings.changeKind, connectors.changeKind]),
   } satisfies ActionGateway);
 }

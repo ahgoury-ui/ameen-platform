@@ -24,6 +24,7 @@ export { BUDGET_NAMESPACE, dayAt } from './budget.js';
 export type { Spend, Spent } from './budget.js';
 export { CACHE_NAMESPACE } from './cache.js';
 export { USAGE_STREAM } from './usage.js';
+export { usageSource, usageTarget } from './personal.js';
 export type { StoredUsage, UsageLedger, UsageRecord } from './usage.js';
 export { detectPersonalData } from './privacy/detect.js';
 export type { PersonalKind, Span } from './privacy/detect.js';

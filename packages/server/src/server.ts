@@ -116,7 +116,7 @@ async function listenerOf(modules: Modules, log: Log, refusals: Refusals, stream
   const now = (): number => clock.now();
   const channel = createWebChannel();
   const rates = createRateLimits({ storage: store.storage, crypto: cryptoRegistry, now, onLimit: (scope, limit) => refusals.note(scope, 'server.limit.reached', limit, { limit }) });
-  const sessions = createSessions({ storage: store.storage, crypto: cryptoRegistry, now, onForeign: (scope) => refusals.note(scope, 'server.request.refused', 'session', { reason: 'session_of_another' }) });
+  const sessions = createSessions({ storage: store.storage, crypto: cryptoRegistry, erasures: trust.erasures, now, onForeign: (scope) => refusals.note(scope, 'server.request.refused', 'session', { reason: 'session_of_another' }) });
   const entrance = createEntrance({ addresses: createAddresses(config.server.trustedProxies, config.server.forwardedHost), identity, platform: store.platform, web, rates, refusals, clock, perAddress: config.limits.tenantRequestsPerMinute, checksInLine: Math.floor(config.limits.tenantRequestsInFlight / 4), ...(settings.consoleHost === undefined ? {} : { consoleHost: settings.consoleHost }) });
   const api = createApi({ runtime, channel, sessions, packs: registry, consent: trust.consent, requiredConsent: settings.requiredConsent, web });
   const assets = await loadAssets(config.server.widgetDirectory);

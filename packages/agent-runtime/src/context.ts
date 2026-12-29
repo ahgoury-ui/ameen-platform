@@ -1,6 +1,6 @@
 /** Builds what a turn works with, and the response and the trace it ends in. */
 import {
-  ErrorCodes, autonomyCeiling, autonomyRank, isoTimestamp, publicMessageFor,
+  ErrorCodes, autonomyCeiling, autonomyRank, cryptoRegistry, isoTimestamp, publicMessageFor, sessionName,
   type AutonomyLevel, type Disclosure, type ErrorCode, type JsonObject, type Tenant, type TenantScope, type TurnRequest, type TurnResponse, type TurnStatus, type TurnTrace,
 } from '@ameen/kernel';
 import type { ModelSession } from '@ameen/kernel';
@@ -29,6 +29,7 @@ export interface ContextParts {
   readonly view: PackView;
   readonly mode: RuntimeMode;
   readonly startedAt: number;
+  readonly stamp?: string;
   readonly dialogue: Dialogue;
   readonly switches: Switches;
   readonly now: () => number;
@@ -70,10 +71,10 @@ export function createContext(parts: ContextParts): TurnContext {
   // The time a turn may take is counted for each try: a turn that is taken up again starts long after it was received.
   const attemptAt = parts.now();
   const ctx: TurnContext = {
-    options, limits: parts.limits, scope, tenant, request, turnId: parts.turnId, locale, journal, view: parts.view, ceiling, mode: parts.mode, startedAt: parts.startedAt,
+    options, sessionName: sessionName(options.crypto ?? cryptoRegistry, tenant.id, request.sessionId), limits: parts.limits, scope, tenant, request, turnId: parts.turnId, locale, journal, view: parts.view, ceiling, mode: parts.mode, startedAt: parts.startedAt,
     ...(name !== undefined && name.length >= MIN_NAME_CHARS ? { customerName: name } : {}), ...(parts.session ? { session: parts.session } : {}),
     modeNow: () => parts.switches.mode(scope).catch((): RuntimeMode => 'stopped'),
-    attemptAt, findings: parts.findings, noModel: parts.noModel, told: [],
+    attemptAt, findings: parts.findings, ...(parts.stamp === undefined ? {} : { erasureStamp: parts.stamp }), noModel: parts.noModel, told: [],
     when: { now: parts.startedAt, ...(zoneOf(parts) === undefined ? {} : { zone: zoneOf(parts) as string }) },
     now: parts.now,
     dialogue: parts.dialogue,
@@ -153,5 +154,7 @@ export function endingOf(ctx: TurnContext, parts: readonly Part[], text: string,
   return { response, trace };
 }
 
-export const traceData = (trace: TurnTrace, sessionId: string): JsonObject => ({ trace: trace as unknown as JsonObject, sessionId });
+/** `person` is a digest: by it the retention schedule finds the turn in the index of the person. */
+/** `sessionId` is the name of the session, which is no secret. */
+export const traceData = (trace: TurnTrace, sessionId: string, person?: string): JsonObject => ({ trace: trace as unknown as JsonObject, sessionId, ...(person === undefined ? {} : { person }) });
 export { Halted, isoTimestamp };

@@ -143,7 +143,8 @@ export function eventOf(tenantId: string, record: LedgerRecord, nameOf: NameOf):
   if (type === 'runtime.guard.input' && data['removed'] !== undefined) return undefined;
   const shape = CLASSES[kind.as];
   const activity = kind.activity ?? CREATE;
-  const uid = `${tenantId}:${record.sequence}`;
+  // With a part of the record's hash: after a lost end of the ledger the numbers are used again, for other records.
+  const uid = `${tenantId}:${record.sequence}:${record.hash.value.slice(0, 16)}`;
   const recorded = Date.parse(record.recordedAt);
   const happened = typeof occurredAt === 'string' ? Date.parse(occurredAt) : Number.NaN;
   const code = kind.code === undefined ? undefined : plain(data[kind.code]);

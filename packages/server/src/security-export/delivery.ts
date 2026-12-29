@@ -10,7 +10,7 @@ import type { Outbound } from '@ameen/action-gateway';
 import type { Secrets } from '@ameen/model-gateway';
 import type { LedgerRecord, Trust } from '@ameen/trust';
 import { eventOf, type NameOf } from './events.js';
-import { EXPORT_NAMESPACE, STATE, isOver, type ExportSettings, type KeptExport } from './settings.js';
+import { EXPORT_NAMESPACE, STATE, isOver, stillToTell, type ExportSettings, type KeptExport } from './settings.js';
 
 const CLAIM = 'claim';
 const PAGE = 500;
@@ -33,6 +33,8 @@ export interface ExportState {
   readonly hash?: string;
   /** When the place was last moved. */
   readonly movedAt?: string;
+  /** Addresses that were replaced up to this time have been told. */
+  readonly told?: string;
   readonly attempts: number;
   readonly nextAt?: string;
   readonly failingSince?: string;
@@ -153,12 +155,19 @@ function createStep(deps: DeliveryDeps): Step {
       deps.onGap(scope, missing);
       return { ...without(state), after: state.after + missing, movedAt: isoTimestamp(clock) };
     }
-    const { events, last } = batchOf(scope, kept, records, state.attempts > 0 ? EVENTS_AFTER_FAILURE : EVENTS_AT_ONCE);
+    // An address that was replaced gets what there is up to the record that says so.
+    const old = stillToTell(kept, state.told, clock.now())[0];
+    // A round that began before the change has brought it already.
+    if (old && state.after >= old.until) return { begins: state.begins, attempts: 0, after: state.after, ...(state.hash === undefined ? {} : { hash: state.hash }), told: old.leftAt, movedAt: isoTimestamp(clock) };
+    const to = old ? { ...kept, ...old, ends: old.until } : kept;
+    const { events, last } = batchOf(scope, to, records, state.attempts > 0 ? EVENTS_AFTER_FAILURE : EVENTS_AT_ONCE);
     if (last === undefined) return undefined;
-    if (events.length > 0) await send(scope, kept, events);
-    const { begins, deliveredAt } = state;
+    if (events.length > 0) await send(scope, to, events);
+    const { begins, deliveredAt, told } = state;
+    // The new address begins with that same record, and has taken nothing yet.
+    if (old && last.sequence >= old.until) return { begins, attempts: 0, after: old.until - 1, told: old.leftAt, movedAt: isoTimestamp(clock) };
     // A stretch with nothing to send says nothing about whether the receiver answers again.
-    return { ...(events.length > 0 ? { begins, attempts: 0 } : state), after: last.sequence, hash: last.hash.value, movedAt: isoTimestamp(clock), ...(events.length > 0 ? { deliveredAt: isoTimestamp(clock) } : deliveredAt === undefined ? {} : { deliveredAt }) };
+    return { ...(events.length > 0 ? { begins, attempts: 0, ...(told === undefined ? {} : { told }) } : state), after: last.sequence, hash: last.hash.value, movedAt: isoTimestamp(clock), ...(events.length > 0 ? { deliveredAt: isoTimestamp(clock) } : deliveredAt === undefined ? {} : { deliveredAt }) };
   };
 }
 

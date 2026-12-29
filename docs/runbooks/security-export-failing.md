@@ -10,7 +10,7 @@ While it fails, nothing is lost: the events wait in the ledger. They are lost on
 max by (ameen_tenant_id) (ameen_security_export_failing_seconds)
 ```
 
-In the console of the tenant, **Security events**: since when, why, and up to which record it was delivered.
+In the console of the tenant, **Security events**: since when, why, and up to which record it was delivered. If it says `off`, the export was switched off less than a day ago and its last events cannot be brought; the alert ends by itself within that day.
 
 ```
 log '"event":"security_export.'

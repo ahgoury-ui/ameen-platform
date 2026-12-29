@@ -21,13 +21,13 @@ What to do when an alert of the platform comes, at night too. Each alert names i
 
 ## First, once in your shell
 
-Paste the block of your deployment. The pages use `log` and `nodes`. `log` shows the newest 20 lines of the last hour in which a text stands; a longer time is `SINCE=6h`.
+Paste the block of your deployment. The pages use `log` and `nodes`. `log` shows the newest 20 lines of the last hour in which a text stands; a longer time is `SINCE=6h`. In a cluster the lines of all servers are put in order of time.
 
 A cluster (guide [Deploy](../guides/deploy.md)). After a change of colour, put what serves now in the place of `ameen`:
 
 ```
 serves=${serves:-ameen}
-log() { kubectl --namespace ameen logs --selector "app.kubernetes.io/instance=$serves" --since="${SINCE:-1h}" --tail=-1 --max-log-requests=50 | grep -F -- "$1" | tail -n 20; }
+log() { kubectl --namespace ameen logs --selector "app.kubernetes.io/instance=$serves" --since="${SINCE:-1h}" --tail=-1 --max-log-requests=50 | grep -F -- "$1" | sort | tail -n 20; }
 nodes() { kubectl --namespace ameen get pods --selector "app.kubernetes.io/instance=$serves"; }
 ```
 

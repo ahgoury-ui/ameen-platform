@@ -196,11 +196,12 @@ groups:
       - alert: AmeenNothingHeard
         expr: |
           absent(ameen_incidents_total)
+          or ((group by (job) (last_over_time(ameen_incidents_total[6h])) unless group by (job) (ameen_incidents_total)) and on () ameen_incidents_total)
         for: 5m
         labels:
           severity: page
         annotations:
-          summary: 'No server of the platform reports anything.'
+          summary: 'No server of a deployment of the platform reports anything.'
           runbook: docs/runbooks/nothing-heard.md
       - alert: AmeenTelemetryLost
         expr: |

@@ -19,7 +19,7 @@ export function figureRoutes(deps: ControlPlaneDeps, figures: Figures): readonly
       { method: 'GET', path: '/costs', permission: ['usage.read'], writes: false, input: { days: 'integer?' }, summary: 'Tokens and cost of the calls to models by day, by model and by kind of channel, beside the budget. Counted from the tenant\'s own records.', run: async ({ scope, input }) => figures.costs(scope, daysOf(input)) },
     ]),
     ...routes('tenant', 'quality', [
-      { method: 'GET', path: '/quality', permission: ['conversations.read'], writes: false, input: { days: 'integer?' }, summary: 'How messages of customers ended by day, how many answers the platform\'s own check held back, and how many attacks were blocked. Counts only, from the tenant\'s own ledger.', run: async ({ scope, input }) => figures.quality(scope, daysOf(input)) },
+      { method: 'GET', path: '/quality', permission: ['conversations.read'], writes: false, input: { days: 'integer?' }, summary: 'How messages of customers ended by day, how many drafted answers the platform\'s own check held back, and how many attacks were blocked. Counts only, from the tenant\'s own ledger.', run: async ({ scope, input }) => figures.quality(scope, daysOf(input)) },
       evaluationsRoute(deps),
     ]),
   ];

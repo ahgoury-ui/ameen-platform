@@ -31,10 +31,10 @@ log '"event":"store.background_failure"'
 
 | What you see | What to do |
 |---|---|
-| `store` or `unavailable` everywhere | The database. Look at it with its own tools; the servers go on by themselves when it answers |
+| `unavailable` or `internal` everywhere, and lines of the third question | The database. Look at it with its own tools; the servers go on by themselves when it answers |
 | It began with a new release | Go back to the one before: guide [Deploy](../guides/deploy.md) |
-| Reasons of models (`timeout`, `rate_limited`) | [Models are failing](models-failing.md) |
-| `turn_lost` | A node stopped during turns. Look why with `nodes`: too little memory is the usual cause |
+| The alert on models has come too | [Models are failing](models-failing.md) |
+| A server is missing or restarts again and again | It stopped during turns; others end them where they can. Look why with `nodes`: too little memory is the usual cause |
 | One tenant only | Its packs or its systems: console of the operator, **Releases**; console of the tenant, **Audit** |
 | Nothing helps, and wrong answers are worse than none | The switch on **Overview**: `safe` answers without models and writes, `stopped` refuses. One person may |
 

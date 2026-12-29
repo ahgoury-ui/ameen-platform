@@ -15,3 +15,4 @@ export type { ConformanceCase, ConformanceGroup, ConformanceTarget } from './con
 export { openCopySource, openCopyTarget } from './copy/index.js';
 export type { CopyPlace, CopyRow, CopyShape, CopySource, CopyTable, CopyTarget, CopyValue } from './copy/index.js';
 export type { SealingOptions, SealingPlan } from './sealed/keyrings.js';
+export type { StoreKeys } from './sealed/tenant-keys.js';

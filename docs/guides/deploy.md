@@ -532,6 +532,7 @@ SQL
 | `backup-key` | **no backup can ever be opened.** Changed: old files need the old one |
 | `signing-key` | the ledgers and receipts of before do not verify any more, and a restore refuses all of them |
 | `wrapping-key` | **nothing a tenant stored can be read**, in the database or in a backup of it ([keys](keys.md)) |
+| the directory with the keys of the tenants: `KEYS_DIR`, or `<STORE_PATH>.keys` beside a SQLite file (systemd: `/var/lib/ameen/ameen.db.keys`). Not with Compose or PostgreSQL without `KEYS_DIR`, where they are rows of the database | **nothing those tenants stored can be read**, in the database or in a backup. Copy it to another place whenever a tenant is made, and keep only the newest copy: an older one is what makes an erased tenant readable again ([keys](keys.md)) |
 | `api-key-pepper` | every API key that was issued is worthless |
 | the settings: `settings.json`, `model-routes.json`, `pack-keys.json`, `.env` (Compose) or `ameen.env` and `caddy.env` (systemd), and what you changed in `compose.yaml` or the units; the key of the model provider, secrets of tenants' systems | the server does not start, or does not reach them; they can be made or asked for again |
 
@@ -553,11 +554,14 @@ image=$(docker compose config --images postgres) && [ -n "$image" ] &&
   docker compose up --detach
 
 # systemd with SQLite; the file of the backup belongs to the user ameen
-sudo systemctl stop ameen && sudo mkdir /var/lib/ameen-before && sudo sh -c 'mv /var/lib/ameen/ameen.db* /var/lib/ameen-before/' &&
+sudo systemctl stop ameen && sudo mkdir /var/lib/ameen-before &&
+  sudo sh -c 'for file in /var/lib/ameen/ameen.db /var/lib/ameen/ameen.db-*; do [ ! -e "$file" ] || mv "$file" /var/lib/ameen-before/ || exit 1; done' &&
   sudo systemctl start ameen-restore@<file> &&
   sudo systemctl start ameen
 sudo journalctl -u 'ameen-restore@*' -n 40
 ```
+
+**The directory `ameen.db.keys` stays where it is** (or the one `KEYS_DIR` names): it holds the keys of the tenants, and what the backup holds is sealed under them. Without it the restore refuses every tenant. On a new machine put your copy of it there before the restore ([keys](keys.md)).
 
 Each step runs only when the one before it succeeded: **the server is not started after a restore that failed**, and the old database is still in the volume `ameen_postgres_before` or the directory `ameen-before`. On a new machine leave out the lines that copy, remove or move the old one: there is none. The copy needs as much room again. Remove it when the restored server has shown that all is there; it holds everything customers wrote.
 

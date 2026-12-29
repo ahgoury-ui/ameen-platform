@@ -33,6 +33,8 @@ export interface RestoreDone {
   readonly damage: readonly string[];
   /** Tenants that were being erased when the copy was made. The erasure is to be made again. */
   readonly erasing: readonly string[];
+  /** Tenants whose key is not there, which was accepted: nothing of them was read or can be. One that was erased after the copy was made is to be erased again. */
+  readonly unreadable: readonly string[];
 }
 
 const PLATFORM_LEDGER = 'platform';
@@ -79,7 +81,7 @@ async function lookThrough(options: RestoreOptions, target: CopyTarget, { takenA
   try {
     const trust = createTrust({ storage: store.storage, signer: options.signer, platformLog: createPlatformLog(store.storage), platformTenant: RESERVED_TENANT });
     const ledgers: { ledger: string; records: number }[] = [];
-    const [damage, erasing, found]: [string[], string[], Set<string>] = [[], [], new Set()];
+    const [damage, erasing, unreadable, found]: [string[], string[], string[], Set<string>] = [[], [], [], new Set()];
     const verify = async (scope: Parameters<Trust['ledger']['verify']>[0], ledger: string): Promise<void> => {
       const { records, findings } = await trust.ledger.verify(scope);
       ledgers.push({ ledger, records });
@@ -93,6 +95,13 @@ async function lookThrough(options: RestoreOptions, target: CopyTarget, { takenA
     const look = async (id: string): Promise<void> => {
       const scope = tenantScope(id);
       const ledger = `tenant/${id}`;
+      if (await keyless(store, scope)) {
+        // Sealed under a key that is gone: the tenant was erased since, or its key was lost. Either way nothing of it is read, and that is said, not passed over.
+        found.add(ledger);
+        unreadable.push(id);
+        damage.push(`${ledger}: the key of this tenant is not there, so nothing of it can be read. If it was erased after this copy was made, that is as it should be: restore with --accept-damage ${ledger} and erase it again. If not, the place where the keys of the tenants are kept is not the one this copy belongs to`);
+        return;
+      }
       await verify(scope, ledger);
       const read = await readDocuments(store, scope);
       documents += read.whole;
@@ -113,10 +122,15 @@ async function lookThrough(options: RestoreOptions, target: CopyTarget, { takenA
     const refused = [...found].filter((ledger) => !options.acceptDamage?.includes(ledger));
     if (refused.length > 0) throw new PlatformError(ErrorCodes.INTEGRITY_FAILED, `what the backup holds is damaged; nothing was restored:\n${damage.join('\n')}`);
     if (!found.has(PLATFORM_LEDGER)) await noteRestore(trust, { takenAt, tenants: ledgers.length - 1, accepted: [...found] });
-    return { ledgers, documents, damage, erasing };
+    return { ledgers, documents, damage, erasing, unreadable };
   } finally {
     await store.platform.close(platformScope());
   }
+}
+
+/** Whether what the tenant holds is sealed under a key that is not there. */
+async function keyless(store: StoreAdapter, scope: TenantScope): Promise<boolean> {
+  return store.keys !== undefined && !(await store.keys.opens(scope));
 }
 
 /** Whoever reads the ledger later must see that what happened between the copy and this record is missing, and why. */

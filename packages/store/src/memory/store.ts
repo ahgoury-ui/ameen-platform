@@ -1,4 +1,5 @@
-import { systemClock, type StoragePort, type TenantKeysPort } from '@ameen/kernel';
+import { systemClock, type StoragePort } from '@ameen/kernel';
+import type { StoreKeys } from '../sealed/tenant-keys.js';
 import type { Backend, BlobBackend, DocumentBackend, EventBackend, JobBackend, KvBackend, VectorBackend } from '../backend.js';
 import { openFront, type StoreAdapter, type StoreOptions } from '../front/index.js';
 import type { StorePlatformPort } from '../front/platform.js';
@@ -41,7 +42,7 @@ export function memoryBackend(options: StoreOptions = {}): { readonly backend: B
 export class MemoryStore implements StoreAdapter {
   readonly storage: StoragePort;
   readonly platform: StorePlatformPort;
-  readonly keys?: TenantKeysPort;
+  readonly keys?: StoreKeys;
 
   constructor(options: StoreOptions = {}) {
     const { backend, source } = memoryBackend(options);

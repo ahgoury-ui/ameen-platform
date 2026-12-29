@@ -1,7 +1,8 @@
 /** The commands of the guide that move the old database of a Compose installation, run as they are written, with a stand-in for `docker`. */
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { ROOT } from './server-helpers.js';
@@ -51,4 +52,19 @@ test('the way back removes nothing unless the old database is there to come back
   assert.equal(done(BACK, { kept: true, fails: '--entrypoint ls' }).length, 1, 'a copy that was cut off is no database to go back to');
   assert.deepEqual(done(BACK, { kept: false }), []);
   assert.deepEqual(done(BACK, { kept: true, image: '' }), []);
+});
+
+test('the old SQLite database is moved away for a restore, and the keys of the tenants stay where the restore looks for them', options, (t) => {
+  const steps = between('# systemd with SQLite; the file of the backup belongs to the user ameen\n', '\nsudo journalctl');
+  const root = mkdtempSync(join(tmpdir(), 'ameen-restore-steps-')).replaceAll('\\', '/');
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(join(root, 'ameen/ameen.db.keys'), { recursive: true });
+  for (const name of ['ameen.db', 'ameen.db-wal', 'ameen.db-shm', 'ameen.db.keys/demo-shop.1.key', 'ameen.env']) writeFileSync(join(root, 'ameen', name), name);
+  const stand = 'sudo() { "$@"; }\nsystemctl() { echo "did systemctl $*" >&2; }\n';
+  const { stderr, status } = spawnSync(SH as string, ['-c', stand + steps.replaceAll('/var/lib', root)], { encoding: 'utf8' });
+  assert.equal(status, 0, stderr);
+  assert.deepEqual(readdirSync(join(root, 'ameen-before')).sort(), ['ameen.db', 'ameen.db-shm', 'ameen.db-wal']);
+  assert.deepEqual(readdirSync(join(root, 'ameen')).sort(), ['ameen.db.keys', 'ameen.env']);
+  assert.deepEqual(readdirSync(join(root, 'ameen/ameen.db.keys')), ['demo-shop.1.key']);
+  assert.deepEqual(stderr.split('\n').filter((line) => line.startsWith('did ')), ['did systemctl stop ameen', 'did systemctl start ameen-restore@one.backup', 'did systemctl start ameen']);
 });

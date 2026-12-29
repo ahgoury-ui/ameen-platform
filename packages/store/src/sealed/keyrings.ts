@@ -140,6 +140,19 @@ export class Keyrings {
     }
   }
 
+  /** Whether the keys of the tenant open. No key is made and nothing is written: for whoever looks at a copy. */
+  async opens(tenantId: TenantId): Promise<boolean> {
+    const row = await this.#kv.get(tenantId, KEYS_NAMESPACE, DATA);
+    if (!row) return true;
+    try {
+      await this.#unwrap(tenantId, DATA, JSON.parse(row.value) as KeyList);
+      return true;
+    } catch (error) {
+      if (isPlatformError(error) && error.code === ErrorCodes.CREDENTIAL_MISSING) return false;
+      throw error;
+    }
+  }
+
   /** A new data key for what is written from now on. */
   async rotate(tenantId: TenantId, purpose: string = DATA): Promise<void> {
     await this.#keep(`${tenantId}\n${purpose}`, this.#read(tenantId, purpose, true));

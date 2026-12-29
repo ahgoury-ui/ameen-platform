@@ -1,4 +1,4 @@
-import { assertPlatformScope, createIdGenerator, toPlatformError, type Clock, type IdGenerator, type PlatformError, type PlatformStoragePort, type StoragePort, type TenantKeysPort } from '@ameen/kernel';
+import { assertPlatformScope, createIdGenerator, toPlatformError, type Clock, type IdGenerator, type PlatformError, type PlatformStoragePort, type StoragePort } from '@ameen/kernel';
 import type { Backend } from '../backend.js';
 import { ChangeFeed, type ChangeSource } from '../changes.js';
 import { DEFAULT_LIMITS, type StoreLimits } from './checks.js';
@@ -8,7 +8,7 @@ import { documentFront, eventFront, keyValueFront, type FrontParts } from './rec
 import { holdingFront } from './holdings.js';
 import { blobFront, jobFront, vectorFront } from './work.js';
 import { sealedBackend } from '../sealed/backend.js';
-import { tenantKeys } from '../sealed/tenant-keys.js';
+import { tenantKeys, type StoreKeys } from '../sealed/tenant-keys.js';
 import type { SealingOptions } from '../sealed/keyrings.js';
 
 /** What every adapter gives: tenant data through one port, the few platform operations through the other. */
@@ -16,7 +16,7 @@ export interface StoreAdapter {
   readonly storage: StoragePort;
   readonly platform: StorePlatformPort;
   /** The keys the store keeps for each tenant. Only a store that seals has them. */
-  readonly keys?: TenantKeysPort;
+  readonly keys?: StoreKeys;
 }
 
 /** Settings every adapter takes. */

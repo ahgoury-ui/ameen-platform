@@ -39,6 +39,24 @@ export async function note(deps: Deps, scope: TenantScope, { customerId }: About
 }
 
 /**
+ * After the thing a note was written for could not be kept: the note goes, unless something is kept
+ * under the key all the same, by this call or by another with the same key. The note is taken away
+ * first and put back when something is found, so that what is kept is not left without one; when
+ * the store does not answer, the note stays and goes by itself, at its time.
+ */
+export async function takeBack(deps: Deps, scope: TenantScope, { customerId }: About, kind: Kind, key: string, ttlMs: number): Promise<void> {
+  if (customerId === undefined) return;
+  const index = indexOf(deps);
+  try {
+    if ((await deps.storage.kv.get(scope, keptIn(kind), key)) !== undefined) return;
+    await index.remove(scope, customerId, `${kind}.${key}`);
+    if ((await deps.storage.kv.get(scope, keptIn(kind), key)) !== undefined) await index.add(scope, customerId, `${kind}.${key}`, { ttlMs });
+  } catch {
+    // Nothing can be found out now.
+  }
+}
+
+/**
  * After it was kept: whether it may stay. Otherwise the call rejects with `conflict`, and what it kept
  * itself (`mine`) is taken back. The note goes with the thing it names, and not before it.
  */

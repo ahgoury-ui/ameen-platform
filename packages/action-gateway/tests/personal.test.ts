@@ -84,3 +84,25 @@ test('a change whose outcome nobody knows is given out, and says why it stays', 
   assert.equal(unfinished.erase, undefined);
   assert.deepEqual(await unfinished.collect(SHOP, 'cust-7'), []);
 });
+
+test('a request whose record cannot be written leaves no note about the customer behind, and one that is there keeps its note', async () => {
+  const made = await connected();
+  const noted = (): number => made.storage.rows('demo-shop', 'actions.persons').length;
+  made.storage.failing = (call, where) => call === 'kv.set' && where === 'actions.requests';
+  const refused = await made.request({ idempotencyKey: 'key-a' });
+  assert.equal(refused.status, 'failed');
+  made.storage.failing = undefined;
+  assert.deepEqual([noted(), made.storage.rows('demo-shop', 'actions.requests').length], [0, 0], 'a name that leads to nothing is not kept');
+  assert.equal(made.system.posts(), 0);
+
+  // The same key again, while its record is there: the record keeps the note it is found by.
+  assert.equal((await made.request({ idempotencyKey: 'key-b' })).status, 'executed');
+  made.storage.failing = (call, where) => call === 'kv.set' && where === 'actions.requests';
+  await made.request({ idempotencyKey: 'key-b' });
+  made.storage.failing = undefined;
+  assert.deepEqual([noted(), (await collected(made, 'cust-7')).length], [1, 1]);
+
+  // The store away altogether: nothing can be taken back, and the refusal is still a refusal.
+  made.storage.failing = (call, where) => where === 'actions.requests' || call === 'kv.delete';
+  assert.equal((await made.request({ idempotencyKey: 'key-c' })).status, 'failed');
+});

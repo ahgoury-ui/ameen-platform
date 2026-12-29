@@ -1,0 +1,881 @@
+{
+ "uid": "ameen-service",
+ "title": "Ameen: service",
+ "description": "How the turns of tenants end, how long they take, and what their systems answer.",
+ "tags": [
+  "ameen"
+ ],
+ "schemaVersion": 41,
+ "version": 1,
+ "editable": true,
+ "graphTooltip": 1,
+ "timezone": "browser",
+ "refresh": "1m",
+ "time": {
+  "from": "now-24h",
+  "to": "now"
+ },
+ "annotations": {
+  "list": []
+ },
+ "links": [
+  {
+   "title": "Ameen",
+   "type": "dashboards",
+   "tags": [
+    "ameen"
+   ],
+   "asDropdown": false,
+   "includeVars": true,
+   "keepTime": true
+  }
+ ],
+ "templating": {
+  "list": [
+   {
+    "name": "datasource",
+    "type": "datasource",
+    "label": "Prometheus",
+    "query": "prometheus",
+    "hide": 0,
+    "refresh": 1
+   },
+   {
+    "name": "job",
+    "type": "query",
+    "label": "Service",
+    "datasource": {
+     "type": "prometheus",
+     "uid": "${datasource}"
+    },
+    "definition": "label_values(ameen_incidents_total, job)",
+    "query": {
+     "refId": "job",
+     "query": "label_values(ameen_incidents_total, job)"
+    },
+    "refresh": 2,
+    "sort": 1,
+    "multi": false,
+    "includeAll": false
+   },
+   {
+    "name": "tenant",
+    "type": "query",
+    "label": "Tenant",
+    "datasource": {
+     "type": "prometheus",
+     "uid": "${datasource}"
+    },
+    "definition": "label_values(ameen_turns_total{job=\"$job\"}, ameen_tenant_id)",
+    "query": {
+     "refId": "tenant",
+     "query": "label_values(ameen_turns_total{job=\"$job\"}, ameen_tenant_id)"
+    },
+    "refresh": 2,
+    "sort": 1,
+    "multi": true,
+    "includeAll": true,
+    "allValue": ".*"
+   }
+  ]
+ },
+ "panels": [
+  {
+   "type": "stat",
+   "title": "Turns that did not fail, 30 days",
+   "description": "Objective: 99.5 %. In deploy/observability/prometheus/ameen.rules.yaml.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${datasource}"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "${datasource}"
+     },
+     "expr": "1 - (sum(rate(ameen_turns_total{job=\"$job\", ameen_tenant_id=~\"$tenant\", ameen_turn_status=\"failed\"}[30d])) or vector(0)) / sum(rate(ameen_turns_total{job=\"$job\", ameen_tenant_id=~\"$tenant\"}[30d]))",
+     "legendFormat": "__auto",
+     "instant": true,
+     "range": false
+    }
+   ],
+   "gridPos": {
+    "x": 0,
+    "y": 0,
+    "w": 6,
+    "h": 5
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "percentunit",
+     "min": null
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "colorMode": "none",
+    "graphMode": "none",
+    "textMode": "auto",
+    "justifyMode": "auto",
+    "orientation": "auto"
+   },
+   "interval": "1m",
+   "id": 1
+  },
+  {
+   "type": "stat",
+   "title": "Answers within 12.8 s, 30 days",
+   "description": "Objective: 95 %. Of the turns that did not fail.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${datasource}"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "${datasource}"
+     },
+     "expr": "sum(rate(gen_ai_invoke_agent_duration_seconds_bucket{job=\"$job\", ameen_tenant_id=~\"$tenant\", error_type=\"\", le=\"12.8\"}[30d])) / sum(rate(gen_ai_invoke_agent_duration_seconds_count{job=\"$job\", ameen_tenant_id=~\"$tenant\", error_type=\"\"}[30d]))",
+     "legendFormat": "__auto",
+     "instant": true,
+     "range": false
+    }
+   ],
+   "gridPos": {
+    "x": 6,
+    "y": 0,
+    "w": 6,
+    "h": 5
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "percentunit",
+     "min": null
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "colorMode": "none",
+    "graphMode": "none",
+    "textMode": "auto",
+    "justifyMode": "auto",
+    "orientation": "auto"
+   },
+   "interval": "1m",
+   "id": 2
+  },
+  {
+   "type": "stat",
+   "title": "Turns, 24 hours",
+   "description": "Turns that ended.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${datasource}"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "${datasource}"
+     },
+     "expr": "sum(increase(ameen_turns_total{job=\"$job\", ameen_tenant_id=~\"$tenant\"}[24h]))",
+     "legendFormat": "__auto",
+     "instant": true,
+     "range": false
+    }
+   ],
+   "gridPos": {
+    "x": 12,
+    "y": 0,
+    "w": 6,
+    "h": 5
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "min": 0
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "colorMode": "none",
+    "graphMode": "none",
+    "textMode": "auto",
+    "justifyMode": "auto",
+    "orientation": "auto"
+   },
+   "interval": "1m",
+   "id": 3
+  },
+  {
+   "type": "stat",
+   "title": "Requests with 5xx, 24 hours",
+   "description": "Share of the requests to the API that were answered with 5xx.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${datasource}"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "${datasource}"
+     },
+     "expr": "(sum(increase(http_server_request_duration_seconds_count{job=\"$job\", ameen_tenant_id=~\"$tenant\", http_response_status_code=~\"5..\"}[24h])) or vector(0)) / sum(increase(http_server_request_duration_seconds_count{job=\"$job\", ameen_tenant_id=~\"$tenant\"}[24h]))",
+     "legendFormat": "__auto",
+     "instant": true,
+     "range": false
+    }
+   ],
+   "gridPos": {
+    "x": 18,
+    "y": 0,
+    "w": 6,
+    "h": 5
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "percentunit",
+     "min": 0
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "colorMode": "none",
+    "graphMode": "none",
+    "textMode": "auto",
+    "justifyMode": "auto",
+    "orientation": "auto"
+   },
+   "interval": "1m",
+   "id": 4
+  },
+  {
+   "type": "timeseries",
+   "title": "Turns per minute",
+   "description": "",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${datasource}"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "${datasource}"
+     },
+     "expr": "60 * sum(rate(ameen_turns_total{job=\"$job\", ameen_tenant_id=~\"$tenant\"}[$__rate_interval]))",
+     "legendFormat": "turns",
+     "instant": false,
+     "range": true
+    }
+   ],
+   "gridPos": {
+    "x": 0,
+    "y": 5,
+    "w": 12,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "min": 0,
+     "custom": {
+      "drawStyle": "line",
+      "lineWidth": 2,
+      "fillOpacity": 0,
+      "showPoints": "never",
+      "spanNulls": false,
+      "axisSoftMin": 0
+     },
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "#257de0"
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "table",
+     "placement": "bottom",
+     "showLegend": false,
+     "calcs": [
+      "lastNotNull",
+      "max"
+     ]
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   },
+   "interval": "1m",
+   "id": 5
+  },
+  {
+   "type": "timeseries",
+   "title": "Turns that did not end with an answer",
+   "description": "Shares of all turns. A job that fails several times counts one failure for each try.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${datasource}"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "${datasource}"
+     },
+     "expr": "sum(rate(ameen_turns_total{job=\"$job\", ameen_tenant_id=~\"$tenant\", ameen_turn_status=\"failed\"}[$__rate_interval])) / sum(rate(ameen_turns_total{job=\"$job\", ameen_tenant_id=~\"$tenant\"}[$__rate_interval]))",
+     "legendFormat": "failed",
+     "instant": false,
+     "range": true
+    },
+    {
+     "refId": "B",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "${datasource}"
+     },
+     "expr": "sum(rate(ameen_turns_total{job=\"$job\", ameen_tenant_id=~\"$tenant\", ameen_turn_status=\"refused\"}[$__rate_interval])) / sum(rate(ameen_turns_total{job=\"$job\", ameen_tenant_id=~\"$tenant\"}[$__rate_interval]))",
+     "legendFormat": "refused",
+     "instant": false,
+     "range": true
+    },
+    {
+     "refId": "C",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "${datasource}"
+     },
+     "expr": "sum(rate(ameen_turns_total{job=\"$job\", ameen_tenant_id=~\"$tenant\", ameen_turn_status=\"handed_off\"}[$__rate_interval])) / sum(rate(ameen_turns_total{job=\"$job\", ameen_tenant_id=~\"$tenant\"}[$__rate_interval]))",
+     "legendFormat": "handed to a person",
+     "instant": false,
+     "range": true
+    }
+   ],
+   "gridPos": {
+    "x": 12,
+    "y": 5,
+    "w": 12,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "percentunit",
+     "min": 0,
+     "custom": {
+      "drawStyle": "line",
+      "lineWidth": 2,
+      "fillOpacity": 0,
+      "showPoints": "never",
+      "spanNulls": false,
+      "axisSoftMin": 0
+     },
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "#257de0"
+     }
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byFrameRefID",
+       "options": "A"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "#257de0"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byFrameRefID",
+       "options": "B"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "#f47230"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byFrameRefID",
+       "options": "C"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "#00b894"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "options": {
+    "legend": {
+     "displayMode": "table",
+     "placement": "bottom",
+     "showLegend": true,
+     "calcs": [
+      "lastNotNull",
+      "max"
+     ]
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   },
+   "interval": "1m",
+   "id": 6
+  },
+  {
+   "type": "timeseries",
+   "title": "Time of a turn",
+   "description": "Half and 95 % of the turns that did not fail were faster than this.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${datasource}"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "${datasource}"
+     },
+     "expr": "histogram_quantile(0.95, sum by (le) (rate(gen_ai_invoke_agent_duration_seconds_bucket{job=\"$job\", ameen_tenant_id=~\"$tenant\", error_type=\"\"}[$__rate_interval])))",
+     "legendFormat": "95 %",
+     "instant": false,
+     "range": true
+    },
+    {
+     "refId": "B",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "${datasource}"
+     },
+     "expr": "histogram_quantile(0.5, sum by (le) (rate(gen_ai_invoke_agent_duration_seconds_bucket{job=\"$job\", ameen_tenant_id=~\"$tenant\", error_type=\"\"}[$__rate_interval])))",
+     "legendFormat": "half",
+     "instant": false,
+     "range": true
+    }
+   ],
+   "gridPos": {
+    "x": 0,
+    "y": 13,
+    "w": 12,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s",
+     "min": 0,
+     "custom": {
+      "drawStyle": "line",
+      "lineWidth": 2,
+      "fillOpacity": 0,
+      "showPoints": "never",
+      "spanNulls": false,
+      "axisSoftMin": 0
+     },
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "#257de0"
+     }
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byFrameRefID",
+       "options": "A"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "#257de0"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byFrameRefID",
+       "options": "B"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "#f47230"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "options": {
+    "legend": {
+     "displayMode": "table",
+     "placement": "bottom",
+     "showLegend": true,
+     "calcs": [
+      "lastNotNull",
+      "max"
+     ]
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   },
+   "interval": "1m",
+   "id": 7
+  },
+  {
+   "type": "timeseries",
+   "title": "Failed turns by reason",
+   "description": "The code of the platform, per minute.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${datasource}"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "${datasource}"
+     },
+     "expr": "60 * sum by (error_type) (rate(gen_ai_invoke_agent_duration_seconds_count{job=\"$job\", ameen_tenant_id=~\"$tenant\", error_type!=\"\"}[$__rate_interval]))",
+     "legendFormat": "{{error_type}}",
+     "instant": false,
+     "range": true
+    }
+   ],
+   "gridPos": {
+    "x": 12,
+    "y": 13,
+    "w": 12,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "min": 0,
+     "custom": {
+      "drawStyle": "line",
+      "lineWidth": 2,
+      "fillOpacity": 0,
+      "showPoints": "never",
+      "spanNulls": false,
+      "axisSoftMin": 0
+     },
+     "color": {
+      "mode": "palette-classic"
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "table",
+     "placement": "bottom",
+     "showLegend": true,
+     "calcs": [
+      "lastNotNull",
+      "max"
+     ]
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   },
+   "interval": "1m",
+   "id": 8
+  },
+  {
+   "type": "timeseries",
+   "title": "Actions per minute by outcome",
+   "description": "",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${datasource}"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "${datasource}"
+     },
+     "expr": "60 * sum by (ameen_action_outcome) (rate(ameen_action_requests_total{job=\"$job\", ameen_tenant_id=~\"$tenant\"}[$__rate_interval]))",
+     "legendFormat": "{{ameen_action_outcome}}",
+     "instant": false,
+     "range": true
+    }
+   ],
+   "gridPos": {
+    "x": 0,
+    "y": 21,
+    "w": 12,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "min": 0,
+     "custom": {
+      "drawStyle": "line",
+      "lineWidth": 2,
+      "fillOpacity": 0,
+      "showPoints": "never",
+      "spanNulls": false,
+      "axisSoftMin": 0
+     },
+     "color": {
+      "mode": "palette-classic"
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "table",
+     "placement": "bottom",
+     "showLegend": true,
+     "calcs": [
+      "lastNotNull",
+      "max"
+     ]
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   },
+   "interval": "1m",
+   "id": 9
+  },
+  {
+   "type": "timeseries",
+   "title": "Time of a system, 95 %",
+   "description": "By action. Those a tenant made itself are together as custom.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${datasource}"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "${datasource}"
+     },
+     "expr": "histogram_quantile(0.95, sum by (le, gen_ai_tool_name) (rate(gen_ai_execute_tool_duration_seconds_bucket{job=\"$job\", ameen_tenant_id=~\"$tenant\"}[$__rate_interval])))",
+     "legendFormat": "{{gen_ai_tool_name}}",
+     "instant": false,
+     "range": true
+    }
+   ],
+   "gridPos": {
+    "x": 12,
+    "y": 21,
+    "w": 12,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s",
+     "min": 0,
+     "custom": {
+      "drawStyle": "line",
+      "lineWidth": 2,
+      "fillOpacity": 0,
+      "showPoints": "never",
+      "spanNulls": false,
+      "axisSoftMin": 0
+     },
+     "color": {
+      "mode": "palette-classic"
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "table",
+     "placement": "bottom",
+     "showLegend": true,
+     "calcs": [
+      "lastNotNull",
+      "max"
+     ]
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   },
+   "interval": "1m",
+   "id": 10
+  },
+  {
+   "type": "table",
+   "title": "Tenants, 24 hours",
+   "description": "",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${datasource}"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "${datasource}"
+     },
+     "expr": "sum by (ameen_tenant_id) (increase(ameen_turns_total{job=\"$job\", ameen_tenant_id=~\"$tenant\"}[24h]))",
+     "legendFormat": "__auto",
+     "instant": true,
+     "range": false,
+     "format": "table"
+    },
+    {
+     "refId": "B",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "${datasource}"
+     },
+     "expr": "sum by (ameen_tenant_id) (increase(ameen_turns_total{job=\"$job\", ameen_tenant_id=~\"$tenant\", ameen_turn_status=\"failed\"}[24h])) / sum by (ameen_tenant_id) (increase(ameen_turns_total{job=\"$job\", ameen_tenant_id=~\"$tenant\"}[24h]))",
+     "legendFormat": "__auto",
+     "instant": true,
+     "range": false,
+     "format": "table"
+    }
+   ],
+   "gridPos": {
+    "x": 0,
+    "y": 29,
+    "w": 24,
+    "h": 9
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "min": 0
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Failed"
+      },
+      "properties": [
+       {
+        "id": "unit",
+        "value": "percentunit"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Turns"
+      },
+      "properties": [
+       {
+        "id": "unit",
+        "value": "none"
+       },
+       {
+        "id": "decimals",
+        "value": 0
+       }
+      ]
+     }
+    ]
+   },
+   "options": {
+    "showHeader": true,
+    "cellHeight": "sm"
+   },
+   "interval": "1m",
+   "transformations": [
+    {
+     "id": "merge",
+     "options": {}
+    },
+    {
+     "id": "organize",
+     "options": {
+      "excludeByName": {
+       "Time": true
+      },
+      "renameByName": {
+       "ameen_tenant_id": "Tenant",
+       "Value #A": "Turns",
+       "Value #B": "Failed"
+      }
+     }
+    }
+   ],
+   "id": 11
+  }
+ ]
+}

@@ -68,6 +68,8 @@ npm run test:telemetry
 
 starts the Collector of OpenTelemetry (a pinned image, with podman or docker), lets demo tenants have conversations, and compares what the Collector understood with what was sent, record by record.
 
+Objectives, alerts and dashboards made of this: guide [Observability](observability.md).
+
 ## Known limits
 
 - An https collector must have a certificate that Node knows, or one of your authority (`NODE_EXTRA_CA_CERTS`; `authority` in the chart). Client certificates are not offered.

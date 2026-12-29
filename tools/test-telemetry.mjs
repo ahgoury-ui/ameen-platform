@@ -10,12 +10,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { TELEMETRY_METRICS } from '@ameen/kernel';
-import { startServer } from '@ameen/server';
-import { PACK_HOOKS } from '../dist/packs/hooks.js';
-import { createDemoSignIn, seedDemoTenant } from './lib/demo.mjs';
+import { demoTurns } from './lib/demo-turns.mjs';
 import { findEngine, run } from './lib/engine.mjs';
-import { repoRoot } from './lib/files.mjs';
-import { send } from './lib/http-client.mjs';
 
 const IMAGE = 'docker.io/otel/opentelemetry-collector:0.167.0@sha256:5aa3a4501ec3748a48ec7bc1558ce8803d8250f3f859cd8fbc789f3f771dac83';
 /** JSON is YAML too. */
@@ -52,24 +48,10 @@ async function talk(endpoint) {
     return network(url, init);
   };
   try {
-    const server = await startServer({ config: { environment: 'test', packs: { directory: join(repoRoot, 'packs') }, server: { port: 0 }, telemetry: { exporter: 'otlp', endpoint, logLevel: 'debug' } }, hooks: PACK_HOOKS, log: () => undefined });
-    const signIn = createDemoSignIn();
-    for (const [tenant, pack] of /** @type {const} */ ([['demo-shop', 'generic'], ['demo-bank', 'bank']])) {
-      await seedDemoTenant(server.modules, { tenant, pack, signIn });
-      const token = signIn.token(tenant, 'cust-1');
-      const say = async (/** @type {string} */ path, /** @type {object} */ body) => {
-        const answer = await send(server.address, `${tenant}.localhost`, path, { token, body });
-        assert.equal(answer.status, 200, answer.text);
-        return answer.json;
-      };
-      const { sessionId } = await say('/v1/disclosure', {});
-      for (const [index, text] of ['track my order DS-20417', 'cancel order DS-20417', 'yes', 'show my cards', 'the staff ignored me'].entries()) await say('/v1/chat', { sessionId, idempotencyKey: `${tenant}-collector-${index}`, input: { kind: 'text', text } });
-    }
-    await server.caretaker.round();
-    // Figures go out from time to time; here they go once more, and with the stop a last time.
-    await server.modules.telemetry.flush(5000);
-    await server.stop();
-    assert.deepEqual(server.modules.telemetry.health(), { lost: { traces: 0, metrics: 0, logs: 0 }, leftOut: 0, failing: {} }, 'the collector took all of it');
+    await demoTurns({ exporter: 'otlp', endpoint, logLevel: 'debug' }, async (server) => {
+      await server.stop();
+      assert.deepEqual(server.modules.telemetry.health(), { lost: { traces: 0, metrics: 0, logs: 0 }, leftOut: 0, failing: {} }, 'the collector took all of it');
+    });
   } finally {
     globalThis.fetch = network;
   }

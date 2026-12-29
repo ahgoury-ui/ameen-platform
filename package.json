@@ -29,6 +29,7 @@
     "test:browser": "tsc -b && node tools/build-console.mjs && node tools/run-browser-tests.mjs",
     "test:cluster": "tsc -b && node --conditions=ameen-source --import tsx tools/cluster/main.ts",
     "test:telemetry": "tsc -b && node tools/test-telemetry.mjs",
+    "test:observability": "tsc -b && node tools/test-observability.mjs",
     "test:image": "tsc -b packages/server && node tools/test-image.mjs",
     "test:mutation:store": "node tools/mutate-store-tenant-filters.mjs",
     "migrate": "tsc -b packages/store && node tools/migrate.mjs",

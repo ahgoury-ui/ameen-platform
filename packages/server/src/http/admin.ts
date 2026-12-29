@@ -5,8 +5,9 @@
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { ControlPlane } from '@ameen/control-plane';
-import { ErrorCodes, withTenant, type JsonValue } from '@ameen/kernel';
+import { ErrorCodes, isPlatformError, isoTimestamp, withTenant, type AuditLedgerPort, type Clock, type InboundCredential, type JsonValue, type Principal } from '@ameen/kernel';
 import { errorFields, type Log } from '../log.js';
+import type { Failures } from '../modules.js';
 import type { Refusals } from '../refusals.js';
 import { readJson } from './body.js';
 import type { ConsoleAssets } from './console-assets.js';
@@ -26,6 +27,10 @@ export interface AdminOptions {
   readonly assets: ConsoleAssets;
   readonly description: string;
   readonly refusals: Refusals;
+  /** For the record of who signed in and out. */
+  readonly ledger: Pick<AuditLedgerPort, 'append'>;
+  readonly clock: Clock;
+  readonly failures: Failures;
   readonly log: Log;
   readonly bodyMs: number;
   readonly production: boolean;
@@ -78,8 +83,34 @@ async function callApi(options: AdminOptions, request: IncomingMessage, arrival:
   return arrival.tenant === undefined ? work() : withTenant(arrival.tenant, work);
 }
 
+/**
+ * Who signed in to the console, and who signed out, on the tenant's own record. A ledger that takes
+ * nothing does not keep staff out: they are the ones who put it right. It is said in the log, and counted.
+ */
+function signInRecords({ ledger, clock, failures, log, entrance }: AdminOptions) {
+  return async (type: 'server.staff.signed_in' | 'server.staff.signed_out', arrival: StaffArrival, act: (check: (credential: InboundCredential) => Promise<Principal>) => Promise<readonly string[]>): Promise<readonly string[]> => {
+    let who: Principal | undefined;
+    const cookies = await act(async (credential) => (who = await entrance.admitStaff(arrival, credential)));
+    if (who === undefined) return cookies;
+    try {
+      await ledger.append(arrival.scope, { type, actor: { kind: who.kind, id: who.id }, subject: 'console', data: {}, occurredAt: isoTimestamp(clock) });
+    } catch (error) {
+      failures.signIns += 1;
+      log('error', 'console.sign_in.unrecorded', { tenant: arrival.scope.tenantId, ...errorFields(error) });
+    }
+    return cookies;
+  };
+}
+/** Why a sign-in failed, as a code. */
+function whyOf(error: unknown): string {
+  if (!isPlatformError(error)) return ErrorCodes.INTERNAL;
+  const reason = error.details?.['reason'];
+  return typeof reason === 'string' && /^[a-z0-9_]{1,64}$/.test(reason) ? reason : error.code;
+}
+
 export function createAdmin(options: AdminOptions): Admin {
-  const { entrance, signIn, assets, description, log } = options;
+  const { entrance, signIn, assets, description, log, refusals } = options;
+  const recorded = signInRecords(options);
 
   async function session(request: IncomingMessage, response: ServerResponse, url: URL, arrival: StaffArrival): Promise<void> {
     const at = `${request.method ?? ''} ${url.pathname}`;
@@ -90,17 +121,18 @@ export function createAdmin(options: AdminOptions): Admin {
     }
     if (at === `GET ${CALLBACK}`) {
       try {
-        const cookies = await signIn.finish(arrival, request, url.searchParams, (credential) => entrance.admitStaff(arrival, credential));
+        const cookies = await recorded('server.staff.signed_in', arrival, (check) => signIn.finish(arrival, request, url.searchParams, check));
         return redirect(response, 303, ADMIN, cookies);
       } catch (error) {
         log('warn', 'console.sign_in.failed', { tenant: arrival.scope.tenantId, ...errorFields(error) });
+        refusals.note(arrival.scope, 'server.staff.sign_in_failed', arrival.address, { reason: whyOf(error) });
         // Why is for the log. The code that came with the address is gone from it.
         return redirect(response, 303, `${ADMIN}?sign-in=failed`, signIn.forget(arrival));
       }
     }
     if (at === 'POST /admin/session/end') {
       if (!fromOwnPage(request, arrival, options.production)) throw new HttpError(ErrorCodes.FORBIDDEN, 403, 'not_from_the_console');
-      const cookies = await signIn.end(arrival, request, (credential) => entrance.admitStaff(arrival, credential));
+      const cookies = await recorded('server.staff.signed_out', arrival, (check) => signIn.end(arrival, request, check));
       response.writeHead(204, { ...SAFE_HEADERS, 'set-cookie': [...cookies] });
       response.end();
       return undefined;

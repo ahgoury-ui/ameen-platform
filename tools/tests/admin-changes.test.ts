@@ -80,6 +80,7 @@ test('each role asks for, approves, carries out and sees exactly the changes of 
   await furnish(world);
   const scope = tenantScope(SHOP);
   const { change: models } = await ok(SHOP, 'demo-engineer', '/models', { method: 'PUT', body: { ...(await world.overSeen(SHOP, 'demo-engineer', '/models', {})), settings: { allowedRoutes: '*', budgets: 'unlimited' }, reason: 'longer answers' } });
+  const { change: exported } = await ok(SHOP, 'demo-security', '/security-export/changes', { body: { url: 'https://93.184.215.14/events', credentialRef: 'env:demo-shop_KEY', version: 0, reason: 'to our own watch' } });
   const { bundle } = await ok(SHOP, 'demo-admin', '/bundle/export', { body: {} });
   const { digest } = await ok(SHOP, 'demo-admin', '/bundle', { body: { bundle } });
   const { change: imported } = await ok(SHOP, 'demo-admin', '/bundle/changes', { body: { digest, reason: 'the same again' } });
@@ -94,7 +95,7 @@ test('each role asks for, approves, carries out and sees exactly the changes of 
   await withTenant(tenant, async () => {
     const payloads: Record<string, JsonObject> = {
       [ISSUER_CHANGE]: await identity.changes.issuer(scope, { config: OWN_SYSTEMS }), [HOST_CHANGE]: await identity.changes.host(scope, { action: 'bind', host: 'pay.demo-shop.example' }),
-      [HOST_ASSIGN]: await identity.changes.host(scope, { action: 'assign', host: 'pay.demo-shop.example' }), [models.kind]: models.payload, [imported.kind]: imported.payload,
+      [HOST_ASSIGN]: await identity.changes.host(scope, { action: 'assign', host: 'pay.demo-shop.example' }), [models.kind]: models.payload, [exported.kind]: exported.payload, [imported.kind]: imported.payload,
     };
     for (const { kind, payload } of (await policy.approvals.list(scope, { status: 'applied', limit: 100 })).items) payloads[kind] = kind === connected.kind ? connected.payload : (next.get(kind) ?? payload);
     assert.deepEqual(Object.keys(payloads).sort(), Object.keys(CHANGES.tenant).sort());

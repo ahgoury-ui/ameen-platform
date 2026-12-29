@@ -142,6 +142,7 @@ export const TELEMETRY_METRICS = Object.freeze({
   'ameen.model.estimated_tokens': { kind: 'counter', unit: '{token}', description: 'The most tokens that calls can have used whose provider gave no count.', labels: MODEL },
   'ameen.incidents': { kind: 'counter', unit: '{incident}', description: 'What nobody would otherwise hear of, such as a lost record or a checkpoint that failed.', labels: ['ameen.incident'] },
   'ameen.actions.unfinished': { kind: 'gauge', unit: '{action}', description: 'Writes in the systems of tenants whose outcome nobody knows, at the last round.', labels: [] },
+  'ameen.security_export.failing': { kind: 'gauge', unit: 's', description: 'How long the SIEM of a tenant has taken no security events. 0 where it takes them.', labels: [] },
   'ameen.telemetry.lost': { kind: 'counter', unit: '{record}', description: 'Spans, points and log records that did not reach the collector.', labels: ['ameen.telemetry.signal', 'ameen.telemetry.loss'] },
 } as const satisfies Record<string, MetricRule>);
 

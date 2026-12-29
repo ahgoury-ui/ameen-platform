@@ -10,6 +10,7 @@ import { MAX_BUNDLE_CHARS } from './bundle/format.js';
 import { createBundles } from './bundle/import.js';
 import { createConnecting } from './connect/service.js';
 import { actorOf, type ControlPlaneDeps } from './deps.js';
+import { createFigures } from './figures/index.js';
 import { Input } from './input.js';
 import { personDigest, tenantKinds } from './kinds.js';
 import { maskAnswer } from './mask.js';
@@ -44,6 +45,8 @@ export interface ControlPlane {
   tidy(): Promise<number>;
   /** Removes what was kept for requests of this tenant that nobody waits for any more. Within the tenant's own context. */
   tidyTenant(scope: TenantScope): Promise<number>;
+  /** Counts what came in for the views of cost and quality. Within the tenant's own context. */
+  tendFigures(scope: TenantScope): Promise<void>;
   /** Serves one request, or throws: `not_found`, `forbidden`, `validation_failed` and what the modules throw. */
   handle(request: AdminRequest): Promise<JsonValue>;
 }
@@ -63,7 +66,8 @@ export function createControlPlane(deps: ControlPlaneDeps): ControlPlane {
   const bundles = createBundles(deps);
   const platformKinds = createPlatformKinds(deps, tenants, bundles);
   const connecting = createConnecting(deps, bundles.parts);
-  const table = tableOf(deps, { tenants, bundles, platformKinds, connecting });
+  const figures = createFigures(deps);
+  const table = tableOf(deps, { tenants, bundles, platformKinds, connecting, figures });
   const match = createMatcher(table);
 
   /** Reading what is held about people is itself on record, before it is shown. */
@@ -84,6 +88,7 @@ export function createControlPlane(deps: ControlPlaneDeps): ControlPlane {
     knows: (level: Route['level'], path: string) => match(level, 'GET', path) !== undefined,
     tidy: () => platformKinds.shelf.tidy(),
     tidyTenant: (scope: TenantScope) => connecting.publishing.tidy(scope),
+    tendFigures: (scope: TenantScope) => figures.tend(scope),
     async handle(request: AdminRequest): Promise<JsonValue> {
       const { level, method, path, scope, by } = request;
       // A customer, an API key and an agent have no business here, whatever roles they were given.

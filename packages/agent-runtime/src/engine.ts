@@ -171,7 +171,7 @@ class Engine implements AgentRuntime {
           // It left no record and holds nothing: its node stopped before the turn began, or is slow. Its record is closed first, so that it cannot begin later. Then this delivery is the turn.
           const closedFirst = !began && (await neverBegins(this.#options.storage.events, scope, owner, this.#holder));
           // The turn of this message runs elsewhere and is counted there, so this delivery is no failure of its own.
-          if (!closedFirst || !(await session.moveKey(request.idempotencyKey, owner, turnId))) return (watch.repeated = true), await this.#refusal(scope, request, turnId, startedAt, 'busy', { status: 'failed', text: say('busy', locale), code: ErrorCodes.UNAVAILABLE });
+          if (!closedFirst || !(await session.moveKey(request.idempotencyKey, owner, turnId))) return (watch.repeated = true), await this.#refusal(scope, request, turnId, startedAt, 'runs_elsewhere', { status: 'failed', text: say('busy', locale), code: ErrorCodes.UNAVAILABLE });
         }
       }
       const record = await this.#take(scope, tenant, session, turnId);

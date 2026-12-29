@@ -94,6 +94,20 @@ export const accessScreens: readonly Screen[] = [
     }],
   },
   {
+    id: 'security-export', level: 'tenant', group: 'access', title: 's.securityExport', intro: 'i.securityExport',
+    blocks: [{
+      kind: 'facts', id: 'export', title: 's.exportDelivery', hint: 'h.exportDelivery', read: get('/security-export'),
+      facts: [col('l.status', 'delivery.status', 'state'), col('l.sendTo', 'settings.url', 'code'), col('l.credentialRef', 'settings.credentialRef', 'code'), col('l.authScheme', 'settings.scheme', 'code'), col('l.deliveredAt', 'delivery.deliveredAt', 'time'), col('l.deliveredThrough', 'delivery.through', 'count'), col('l.failingSince', 'delivery.failingSince', 'time'), col('l.exportFailure', 'delivery.failure', 'code'), col('l.nextTry', 'delivery.nextAt', 'time')],
+      actions: [
+        {
+          id: 'set', method: 'POST', path: '/security-export/changes', title: 'a.setExport', hint: 'h.setExport', fixed: { version: '$version' },
+          fields: [{ name: 'url', label: 'l.sendTo', kind: 'text', hint: 'h.sendTo', from: 'settings.url' }, { name: 'credentialRef', label: 'l.credentialRef', kind: 'text', hint: 'h.exportSecret', from: 'settings.credentialRef' }, { name: 'scheme', label: 'l.authScheme', kind: 'text', hint: 'h.authScheme', from: 'settings.scheme', start: 'Bearer', optional: true }, REASON],
+        },
+        { id: 'off', method: 'POST', path: '/security-export/off', title: 'a.exportOff', hint: 'h.exportOff', grave: true, when: ({ on }) => on === true, fixed: { version: '$version' }, fields: [REASON] },
+      ],
+    }],
+  },
+  {
     id: 'configuration', level: 'tenant', group: 'access', title: 's.configuration', intro: 'i.configuration',
     blocks: [
       {

@@ -82,7 +82,7 @@ function Filters({ block, asked, onAsk }: { readonly block: ListBlock; readonly 
   if ((block.filters ?? []).length === 0) return null;
   return (
     <form className="filters" onSubmit={(event) => { event.preventDefault(); onAsk({ typed }); }}>
-      {(block.filters ?? []).map((field) => <FieldInput key={field.name} field={field} typed={typed[field.name] ?? ''} mistake={undefined} onType={(value) => setTyped((now) => ({ ...now, [field.name]: value }))} />)}
+      {(block.filters ?? []).map((field) => <FieldInput key={field.name} field={field} typed={typed[field.name] ?? field.start ?? ''} mistake={undefined} onType={(value) => setTyped((now) => ({ ...now, [field.name]: value }))} />)}
       <button type="submit">{texts['u.search']}</button>
     </form>
   );

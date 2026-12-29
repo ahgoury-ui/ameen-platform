@@ -1,0 +1,214 @@
+# Service objectives and alerts of the Ameen Platform, for Prometheus. The guide is docs/guides/observability.md.
+# The names are those that Prometheus itself gives the metrics it takes over OTLP. Every alert names its runbook
+# by the path in the repository. A check compares all of it with what the platform sends (tools/tests/observability.test.ts).
+groups:
+  # What is promised, in one place. Change a number here and the alerts and the dashboards follow.
+  - name: ameen-objectives
+    interval: 1m
+    rules:
+      # Of the turns that ended, the share that did not fail, over 30 days.
+      - record: ameen:objective:ratio
+        labels:
+          objective: turns_not_failed
+        expr: vector(0.995)
+      # Of the turns that did not fail, the share that took 12.8 seconds at most, over 30 days.
+      - record: ameen:objective:ratio
+        labels:
+          objective: turns_in_time
+        expr: vector(0.95)
+  - name: ameen-indicators
+    interval: 1m
+    rules:
+      - record: ameen:turns_failed:ratio5m
+        expr: |
+          sum by (job, ameen_tenant_id) (rate(ameen_turns_total{ameen_turn_status="failed"}[5m]))
+          / sum by (job, ameen_tenant_id) (rate(ameen_turns_total[5m]))
+      - record: ameen:turns_failed:ratio30m
+        expr: |
+          sum by (job, ameen_tenant_id) (rate(ameen_turns_total{ameen_turn_status="failed"}[30m]))
+          / sum by (job, ameen_tenant_id) (rate(ameen_turns_total[30m]))
+      - record: ameen:turns_failed:ratio1h
+        expr: |
+          sum by (job, ameen_tenant_id) (rate(ameen_turns_total{ameen_turn_status="failed"}[1h]))
+          / sum by (job, ameen_tenant_id) (rate(ameen_turns_total[1h]))
+      - record: ameen:turns_failed:ratio6h
+        expr: |
+          sum by (job, ameen_tenant_id) (rate(ameen_turns_total{ameen_turn_status="failed"}[6h]))
+          / sum by (job, ameen_tenant_id) (rate(ameen_turns_total[6h]))
+      - record: ameen:turns_late:ratio30m
+        expr: |
+          1 - sum by (job, ameen_tenant_id) (rate(gen_ai_invoke_agent_duration_seconds_bucket{error_type="", le="12.8"}[30m]))
+          / sum by (job, ameen_tenant_id) (rate(gen_ai_invoke_agent_duration_seconds_count{error_type=""}[30m]))
+      - record: ameen:turns_late:ratio6h
+        expr: |
+          1 - sum by (job, ameen_tenant_id) (rate(gen_ai_invoke_agent_duration_seconds_bucket{error_type="", le="12.8"}[6h]))
+          / sum by (job, ameen_tenant_id) (rate(gen_ai_invoke_agent_duration_seconds_count{error_type=""}[6h]))
+  - name: ameen-service
+    rules:
+      - alert: AmeenTurnsFailingFast
+        expr: |
+          ameen:turns_failed:ratio1h > 14.4 * (1 - scalar(ameen:objective:ratio{objective="turns_not_failed"}))
+          and ameen:turns_failed:ratio5m > 14.4 * (1 - scalar(ameen:objective:ratio{objective="turns_not_failed"}))
+          and sum by (job, ameen_tenant_id) (increase(ameen_turns_total[1h])) >= 10
+        labels:
+          severity: page
+        annotations:
+          summary: 'Turns of a tenant fail so often that the errors of a month are used up in two days.'
+          runbook: docs/runbooks/turns-failing.md
+      - alert: AmeenTurnsFailingSlowly
+        expr: |
+          ameen:turns_failed:ratio6h > 6 * (1 - scalar(ameen:objective:ratio{objective="turns_not_failed"}))
+          and ameen:turns_failed:ratio30m > 6 * (1 - scalar(ameen:objective:ratio{objective="turns_not_failed"}))
+          and sum by (job, ameen_tenant_id) (increase(ameen_turns_total[6h])) >= 20
+        labels:
+          severity: ticket
+        annotations:
+          summary: 'Turns of a tenant fail so often that the errors of a month are used up in five days.'
+          runbook: docs/runbooks/turns-failing.md
+      - alert: AmeenTurnsLate
+        expr: |
+          ameen:turns_late:ratio6h > 6 * (1 - scalar(ameen:objective:ratio{objective="turns_in_time"}))
+          and ameen:turns_late:ratio30m > 6 * (1 - scalar(ameen:objective:ratio{objective="turns_in_time"}))
+          and sum by (job, ameen_tenant_id) (increase(ameen_turns_total[6h])) >= 20
+        labels:
+          severity: ticket
+        annotations:
+          summary: 'Three in ten answers of a tenant take longer than 12.8 seconds.'
+          runbook: docs/runbooks/turns-late.md
+      - alert: AmeenRequestsFailing
+        expr: |
+          sum by (job) (rate(http_server_request_duration_seconds_count{http_response_status_code=~"5.."}[5m]))
+          / sum by (job) (rate(http_server_request_duration_seconds_count[5m])) > 0.05
+          and sum by (job) (increase(http_server_request_duration_seconds_count[5m])) >= 20
+        for: 5m
+        labels:
+          severity: page
+        annotations:
+          summary: 'One in twenty requests to the API is answered with an error of the server.'
+          runbook: docs/runbooks/turns-failing.md
+      - alert: AmeenActionsFailing
+        expr: |
+          sum by (job, ameen_tenant_id) (rate(ameen_action_requests_total{ameen_action_outcome="failed"}[15m]))
+          / sum by (job, ameen_tenant_id) (rate(ameen_action_requests_total{ameen_action_outcome=~"executed|failed"}[15m])) > 0.2
+          and sum by (job, ameen_tenant_id) (increase(ameen_action_requests_total{ameen_action_outcome=~"executed|failed"}[15m])) >= 10
+        for: 5m
+        labels:
+          severity: ticket
+        annotations:
+          summary: 'One in five actions in the systems of a tenant fails.'
+          runbook: docs/runbooks/actions-failing.md
+      - alert: AmeenWritesUnfinished
+        expr: |
+          max by (job, ameen_tenant_id) (ameen_actions_unfinished) > 0
+        for: 15m
+        labels:
+          severity: ticket
+        annotations:
+          summary: 'There are changes in the systems of a tenant whose outcome nobody knows.'
+          runbook: docs/runbooks/writes-unfinished.md
+  - name: ameen-models
+    rules:
+      - alert: AmeenModelNotAnswering
+        expr: |
+          sum by (job, gen_ai_provider_name, gen_ai_request_model) (rate(ameen_model_calls_total{ameen_model_outcome="failed", error_type!="budget"}[10m]))
+          / sum by (job, gen_ai_provider_name, gen_ai_request_model) (rate(ameen_model_calls_total[10m])) > 0.5
+          and sum by (job, gen_ai_provider_name, gen_ai_request_model) (increase(ameen_model_calls_total[10m])) >= 5
+        for: 5m
+        labels:
+          severity: page
+        annotations:
+          summary: 'More than half of the calls that ended at a model got no answer.'
+          runbook: docs/runbooks/models-failing.md
+      - alert: AmeenModelsSteppingIn
+        expr: |
+          sum by (job) (rate(ameen_model_calls_total{ameen_model_fallback="true"}[30m]))
+          / sum by (job) (rate(ameen_model_calls_total[30m])) > 0.2
+          and sum by (job) (increase(ameen_model_calls_total[30m])) >= 20
+        for: 15m
+        labels:
+          severity: ticket
+        annotations:
+          summary: 'One in five calls is answered by another model than the first choice.'
+          runbook: docs/runbooks/models-failing.md
+      - alert: AmeenBudgetSpent
+        expr: |
+          sum by (job, ameen_tenant_id) (increase(ameen_model_calls_total{error_type="budget"}[15m])) > 0
+        labels:
+          severity: ticket
+        annotations:
+          summary: 'A tenant has used up its budget for models: calls are refused.'
+          runbook: docs/runbooks/budget-spent.md
+  - name: ameen-records
+    rules:
+      - alert: AmeenLedgerDamaged
+        expr: |
+          sum by (job, ameen_incident) (increase(ameen_incidents_total{ameen_incident=~"damagedLedgers|unreportedLedgerRefusals"}[15m])) > 0
+        labels:
+          severity: page
+        annotations:
+          summary: 'A ledger is not what was written. Recorded operations of its tenant are refused.'
+          runbook: docs/runbooks/ledger-damaged.md
+      - alert: AmeenRecordsLost
+        expr: |
+          sum by (job, ameen_incident) (increase(ameen_incidents_total{ameen_incident=~"failedCheckpoints|identityRecordsDropped|identityRecordsFailed|serverRecordsDropped|serverRecordsFailed|serverRefusalsUnrecorded|signInsUnrecorded"}[15m])) > 0
+        labels:
+          severity: ticket
+        annotations:
+          summary: 'Something that belongs on record could not be recorded.'
+          runbook: docs/runbooks/records-lost.md
+      - alert: AmeenDataRequestsLate
+        expr: |
+          sum by (job, ameen_incident) (increase(ameen_incidents_total{ameen_incident=~"lateRequests"}[15m])) > 0
+        labels:
+          severity: ticket
+        annotations:
+          summary: 'A request of a person about their data is past its deadline.'
+          runbook: docs/runbooks/data-requests-late.md
+  - name: ameen-security
+    rules:
+      - alert: AmeenAttacksBlocked
+        expr: |
+          sum by (job, ameen_tenant_id) (increase(ameen_checks_total{ameen_check_name="input", ameen_check_result="rejected"}[1h])) > 50
+        labels:
+          severity: ticket
+        annotations:
+          summary: 'Unusually many attacks in messages to a tenant were blocked within an hour.'
+          runbook: docs/runbooks/attacks-blocked.md
+      - alert: AmeenSecurityExportFailing
+        expr: |
+          max by (job, ameen_tenant_id) (ameen_security_export_failing_seconds) > 900
+        for: 5m
+        labels:
+          severity: ticket
+        annotations:
+          summary: 'The SIEM of a tenant has taken no security events for 15 minutes.'
+          runbook: docs/runbooks/security-export-failing.md
+      - alert: AmeenSecurityEventsLost
+        expr: |
+          sum by (job, ameen_incident) (increase(ameen_incidents_total{ameen_incident=~"securityEventsLost"}[15m])) > 0
+        labels:
+          severity: page
+        annotations:
+          summary: 'Security events were removed by retention before they reached the SIEM of their tenant.'
+          runbook: docs/runbooks/security-export-failing.md
+  - name: ameen-watching
+    rules:
+      - alert: AmeenNothingHeard
+        expr: |
+          absent(ameen_incidents_total)
+          or ((group by (job) (last_over_time(ameen_incidents_total[6h])) unless group by (job) (ameen_incidents_total)) and on () ameen_incidents_total)
+        for: 5m
+        labels:
+          severity: page
+        annotations:
+          summary: 'No server of a deployment of the platform reports anything.'
+          runbook: docs/runbooks/nothing-heard.md
+      - alert: AmeenTelemetryLost
+        expr: |
+          sum by (job, ameen_telemetry_signal, ameen_telemetry_loss) (increase(ameen_telemetry_lost_total[15m])) > 0
+        for: 15m
+        labels:
+          severity: ticket
+        annotations:
+          summary: 'Traces, metrics or log records did not reach the collector.'
+          runbook: docs/runbooks/nothing-heard.md

@@ -19,6 +19,16 @@ export interface WebSettingsPort {
   set(scope: TenantScope, settings: never, by: Principal, over?: WriteCondition): Promise<object>;
 }
 
+/** The export of a tenant's security events to its own SIEM, kept and carried out by the server. */
+export interface SecurityExportPort {
+  /** What is set, over which version, and how the delivery stands. It names a place for a secret and holds none. */
+  view(scope: TenantScope): Promise<{ readonly settings: object | null; readonly version: number }>;
+  /** The settings as they would be kept. Refuses what could never work for this tenant. */
+  check(scope: TenantScope, value: unknown): object;
+  /** `null` switches it off. */
+  set(scope: TenantScope, value: JsonObject | null, by: { readonly actor: ActorRef; readonly changeId: string; readonly replaces: number }): Promise<void>;
+}
+
 /** The switch of the whole deployment, kept by the server. */
 export interface PlatformSwitchPort {
   current(): RuntimeMode;
@@ -45,6 +55,7 @@ export interface ControlPlaneDeps {
   readonly knowledge: Knowledge;
   readonly runtime: AgentRuntime;
   readonly web: WebSettingsPort;
+  readonly securityExport: SecurityExportPort;
   readonly mode: PlatformSwitchPort;
   /** Where a draft is tried without touching anything. */
   readonly sandbox: SandboxPort;

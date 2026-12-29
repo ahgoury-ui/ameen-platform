@@ -13,6 +13,7 @@ import { invalid } from './input.js';
 
 export const CONSENT_KIND = 'consent.version.activate';
 export const RETENTION_KIND = 'retention.schedule.set';
+export const SECURITY_EXPORT_KIND = 'security.export.set';
 export const MODELS_KIND = 'model.settings.loosen';
 
 /** Terms a pack asks for that are the least: records are kept at least as long. All others are the most. */
@@ -94,7 +95,28 @@ function modelsKind({ models }: ControlPlaneDeps): ChangeKind {
   };
 }
 
-export const tenantKinds = (deps: ControlPlaneDeps): readonly ChangeKind[] => [consentKind(deps), retentionKind(deps), modelsKind(deps)];
+function securityExportKind({ securityExport }: ControlPlaneDeps): ChangeKind {
+  const read = (payload: JsonObject) => {
+    only(payload, 'settings', 'replaces');
+    const { settings, replaces } = payload;
+    if (typeof settings !== 'object' || Array.isArray(settings) || !Number.isSafeInteger(replaces)) throw invalid('this is not a change of this kind');
+    return { settings: settings as JsonObject | null, replaces: replaces as number };
+  };
+  return {
+    kind: SECURITY_EXPORT_KIND, proposePermission: 'security.manage', approvePermission: 'config.approve', breakGlass: false,
+    subjectOf: (payload) => (read(payload), 'settings:security-export'),
+    async permits(scope, _who, payload) {
+      const { settings } = read(payload);
+      if (settings !== null) securityExport.check(scope, settings);
+    },
+    async apply(scope, { payload, appliedBy, id }) {
+      const { settings, replaces } = read(payload);
+      await securityExport.set(scope, settings, { actor: appliedBy, changeId: id, replaces });
+    },
+  };
+}
+
+export const tenantKinds = (deps: ControlPlaneDeps): readonly ChangeKind[] => [consentKind(deps), retentionKind(deps), modelsKind(deps), securityExportKind(deps)];
 
 /** How a person is named where their identifier must not stand. */
 export const personDigest = (deps: Pick<ControlPlaneDeps, 'crypto'>, scope: TenantScope, subjectId: string): string => deps.crypto.formatDigest(subjectDigest(deps.crypto, scope.tenantId, subjectId));

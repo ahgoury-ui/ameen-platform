@@ -67,6 +67,16 @@ tbody th { font-weight: 600; }
 .state-active, .state-valid, .state-passed, .state-in_use, .state-given, .state-applied, .state-approved, .state-normal, .state-completed, .state-done, .state-answered { color: var(--good); background: var(--good-page); border-color: var(--good); }
 .state-pending, .state-unchecked, .state-waits_for_approval, .state-being_read, .state-expired, .state-safe, .state-provisioning, .state-due, .state-high, .state-in_progress { color: var(--warn); background: var(--warn-page); border-color: var(--warn); }
 .state-failed, .state-not_valid, .state-not_passed, .state-rejected, .state-stopped, .state-revoked, .state-suspended, .state-overdue, .state-critical, .state-disabled { color: var(--bad); background: var(--bad-page); border-color: var(--bad); }
+.share { display: inline-flex; align-items: center; gap: .5rem; white-space: nowrap; }
+.share > bdi { min-width: 3.25rem; }
+/* The track is drawn as an edge, so that the bar and its whole can both be told from the panel. The bar of what is over its limit is red, and the number beside it says so. */
+.share > meter { appearance: none; inline-size: 6rem; block-size: .625rem; background: var(--page); border: 1px solid var(--edge); border-radius: 4px; overflow: hidden; }
+.share > meter::-webkit-meter-inner-element { display: block; block-size: 100%; }
+.share > meter::-webkit-meter-bar { background: var(--page); border: 0; border-radius: 0; block-size: 100%; }
+.share > meter::-webkit-meter-optimum-value { background: var(--accent); }
+.share > meter::-moz-meter-bar { background: var(--accent); }
+.share.over > meter::-webkit-meter-optimum-value { background: var(--bad); }
+.share.over > meter::-moz-meter-bar { background: var(--bad); }
 .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: .75rem 1.5rem; margin: .5rem 0 0; }
 .facts dt { color: var(--soft); font-size: .875rem; } .facts dd { margin: 0; overflow-wrap: anywhere; }
 code, pre, textarea.code { font-family: ui-monospace, Consolas, monospace; font-size: .875rem; }

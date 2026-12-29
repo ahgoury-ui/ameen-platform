@@ -35,7 +35,7 @@ export interface Field {
 }
 
 /** How a value is shown. */
-export type Show = 'text' | 'time' | 'code' | 'list' | 'state' | 'flag' | 'title' | 'count';
+export type Show = 'text' | 'time' | 'code' | 'list' | 'state' | 'flag' | 'title' | 'count' | 'day' /** A part of a whole, from 0 to 1, as a number with a bar. */ | 'share';
 export interface Column {
   readonly label: TextKey;
   /** Members on the way to the value, with a dot between them. */

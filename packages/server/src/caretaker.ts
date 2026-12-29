@@ -19,6 +19,8 @@ export interface CaretakerOptions {
   readonly tidyTenant: (scope: TenantScope) => Promise<number>;
   /** Has the addresses of a tenant's sources read again when they are due. */
   readonly tendKnowledge: (scope: TenantScope) => Promise<void>;
+  /** Counts what came in for the views of cost and quality. */
+  readonly tendFigures: (scope: TenantScope) => Promise<void>;
   readonly log: Log;
   readonly telemetry: Pick<TelemetryPort, 'gauge'>;
   /** Time between two rounds. Default 5 minutes. */
@@ -81,6 +83,7 @@ async function visit(options: CaretakerOptions, figure: UnfinishedFigure, scope:
   await options.tidyTenant(scope);
   // Trouble with its sources does not keep the rest of a tenant from being looked at.
   await options.tendKnowledge(scope).catch((error: unknown) => log('error', 'knowledge.tend.failed', { tenant: scope.tenantId, ...errorFields(error) }));
+  await options.tendFigures(scope).catch((error: unknown) => log('error', 'figures.tend.failed', { tenant: scope.tenantId, ...errorFields(error) }));
   const late = (await trust.requests.sweepOverdue(scope)).length;
   const unfinished = await countUnfinished(options, scope);
   figure.say(scope.tenantId, unfinished);

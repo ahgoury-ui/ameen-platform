@@ -108,6 +108,7 @@ test('a message that is delivered again while its turn still runs is told to wai
   const { response } = await h.tell(ASK, { idempotencyKey: 'm-1' });
   assert.equal(response.status, 'failed');
   assert.deepEqual(countedOf(told), [], 'not counted: its turn runs');
+  assert.deepEqual(h.ledger.filter(({ type }) => type === 'runtime.turn.refused').map(({ data }) => data['reason']), ['runs_elsewhere'], 'and the record says so');
   (go as unknown as () => void)();
   await first;
   assert.deepEqual(countedOf(told).map(([, status]) => status), ['answered']);
@@ -134,4 +135,11 @@ test('checks are counted by what they said: a message, an answer that was sent, 
   const spans = told.spans.filter(({ name }) => name === 'ameen.check');
   assert.deepEqual(spans.map(({ attributes }) => attributes), checks.map(({ attributes }) => attributes), 'each is a span as well');
   assert.ok(spans.every(({ ended }) => ended === 1));
+});
+
+test('a call to a model carries the turn, the session and the kind of channel, for the record of what was used; never the address of a channel', async () => {
+  const h = harness({ model: () => ({ content: 'no' }), runtime: { wording: 'model' } });
+  const told = await h.tell('where is order ab-1001', { channel: { kind: 'voice', address: '+971501234567' } });
+  assert.ok(h.modelCalls.length > 0);
+  for (const { trace } of h.modelCalls) assert.deepEqual(trace, { turnId: told.response.turnId, sessionId: 's-1', channel: 'voice' });
 });

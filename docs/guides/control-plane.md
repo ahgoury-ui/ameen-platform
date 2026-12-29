@@ -73,13 +73,19 @@ API keys, customers, services and agents are refused. Lists take `limit` (at mos
 | Actions, connectors | `/actions`, `/bindings`, `/connectors` |
 | Connecting a system | `/connect/drafts`; see [Connect your own system](connect-systems.md) |
 | Policies, models, usage | `/policies`, `/models`, `/models/evidence`, `/usage` |
+| Cost and quality by the day | `/costs`, `/quality` (`days`, 1 to 90), `/quality/evaluations` |
 | Approvals, emergencies | `/changes`, `/break-glass` |
 | Conversations | `/conversations/search`, `/held-actions`, `/unfinished-actions` |
 | People's data | `/consent`, `/data-requests`, `/retention` |
 | Audit | `/audit` |
+| Security events to a SIEM | `/security-export`; guide [Security events](security-export.md) |
 | Knowledge | `/knowledge/sources`, `/knowledge/answers`, `/knowledge/search`; for pictures `…/page`, `…/original` and `…/figures` of a source (guide [Knowledge](knowledge.md)) |
 | Configuration as code | `/bundle` |
 | The platform | `/platform/tenants`, `/platform/models`, `/platform/models/evidence`, `/platform/releases`, `/platform/switches`, `/platform/changes`, `/platform/audit` |
+
+## Cost and quality
+
+**Cost** shows the budget that holds now with what is used of it, and by day, model and channel what calls cost and how many tokens they took. **Quality** shows how messages ended, how many answers the platform's own check held back, how many attacks were blocked, and what the signed evaluation reports found. Both are counted from the records of the tenant alone, by the day of the budget's time zone; sums are kept for 400 days. After a very busy time a view may say that not everything is counted yet: the caretaker goes on, and so does the next look. Calls from before the channel was recorded have `not known` there. After a ledger lost its end and two people had it go on, the view of quality does not count the records that have numbers it has counted before; until the ledger is as long as it was, the view says that not everything is counted.
 
 ## A change that two people make
 

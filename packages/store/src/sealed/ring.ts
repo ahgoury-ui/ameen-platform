@@ -1,0 +1,54 @@
+/** The keys of one tenant for one purpose, unwrapped, and what they seal and open. */
+import { ErrorCodes, PlatformError, type AeadKey, type Ciphertext, type CryptoRegistry, type MacKey, type TenantId } from '@ameen/kernel';
+
+/** What kind of thing a ciphertext belongs to. */
+export type SealedKind = 'kv' | 'documents' | 'events' | 'jobs' | 'blobs';
+
+const ALG = 'aes-256-gcm';
+/** Keys derived for groups are kept this many at most; then they are derived again. */
+const MAX_DERIVED = 2048;
+
+export class Ring {
+  readonly #derived = new Map<string, AeadKey>();
+  readonly #keys: ReadonlyMap<string, Uint8Array>;
+  readonly #crypto: CryptoRegistry;
+
+  constructor(readonly tenantId: TenantId, readonly current: string, keys: ReadonlyMap<string, Uint8Array>, crypto: CryptoRegistry, readonly loadedAt: number) {
+    this.#keys = keys;
+    this.#crypto = crypto;
+  }
+
+  /** A key for one group, so that no key seals more than that. */
+  #keyFor(keyId: string, kind: SealedKind, group: string): AeadKey {
+    const name = JSON.stringify([keyId, kind, group]);
+    const known = this.#derived.get(name);
+    if (known) return known;
+    const bytes = this.#keys.get(keyId);
+    if (!bytes) throw new PlatformError(ErrorCodes.CREDENTIAL_MISSING, 'sealed store: the key this was sealed with is not among the keys of the tenant');
+    const key = this.#crypto.deriveKey({ alg: 'hkdf-sha-256', ikm: bytes, info: JSON.stringify(['ameen.sealed.v1', kind, group]), derive: { alg: ALG, kid: keyId } });
+    if (this.#derived.size >= MAX_DERIVED) this.#derived.clear();
+    this.#derived.set(name, key);
+    return key;
+  }
+
+  /** What is authenticated with the ciphertext: a row moved to another tenant, group or entry does not open. */
+  #place(kind: SealedKind, group: string, entry: string): string {
+    return JSON.stringify(['ameen.sealed.v1', this.tenantId, kind, group, entry]);
+  }
+
+  seal(kind: SealedKind, group: string, entry: string, plain: Uint8Array): Ciphertext {
+    return this.#crypto.encrypt(this.#keyFor(this.current, kind, group), plain, { aad: this.#place(kind, group, entry) });
+  }
+
+  open(kind: SealedKind, group: string, entry: string, sealed: Ciphertext): Uint8Array {
+    const keyId = typeof sealed?.kid === 'string' ? sealed.kid : '';
+    return this.#crypto.decrypt(this.#keyFor(keyId, kind, group), sealed, { aad: this.#place(kind, group, entry), allow: [ALG] });
+  }
+
+  /** A key for keyed digests, from the first key of the list: it never changes, so that what was named stays findable. */
+  macKey(first: string): MacKey {
+    const bytes = this.#keys.get(first);
+    if (!bytes) throw new PlatformError(ErrorCodes.CREDENTIAL_MISSING, 'sealed store: the tenant has no key for this');
+    return this.#crypto.deriveKey({ alg: 'hkdf-sha-256', ikm: bytes, info: 'ameen.keyed-digest.v1', derive: { alg: 'hmac-sha-256', kid: first } });
+  }
+}

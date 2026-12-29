@@ -1,0 +1,50 @@
+/** How a sealed value looks in a row: JSON for what the store keeps as text, a header and the ciphertext for bytes. */
+import { ErrorCodes, PlatformError, type Ciphertext } from '@ameen/kernel';
+import type { Ring, SealedKind } from './ring.js';
+
+const TEXT_MARK = /^\s*\{\s*"\$sealed"\s*:/;
+const BYTES_MARK = Buffer.from('ameen-sealed-1\n', 'latin1');
+const damaged = (): PlatformError => new PlatformError(ErrorCodes.INTEGRITY_FAILED, 'sealed store: a sealed value is not whole');
+
+export function sealText(ring: Ring, kind: SealedKind, group: string, entry: string, text: string): string {
+  return JSON.stringify({ $sealed: ring.seal(kind, group, entry, Buffer.from(text, 'utf8')) });
+}
+
+/** A row from before sealing is no envelope and is returned as it is. One that is an envelope opens or is an error. */
+export function openText(ring: Ring, kind: SealedKind, group: string, entry: string, text: string): string {
+  if (!TEXT_MARK.test(text)) return text;
+  let sealed: unknown;
+  try {
+    sealed = (JSON.parse(text) as { readonly $sealed?: unknown }).$sealed;
+  } catch {
+    throw damaged();
+  }
+  if (typeof sealed !== 'object' || sealed === null) throw damaged();
+  return Buffer.from(ring.open(kind, group, entry, sealed as Ciphertext)).toString('utf8');
+}
+
+export function isSealedText(text: string): boolean {
+  return TEXT_MARK.test(text);
+}
+
+export function sealBytes(ring: Ring, group: string, entry: string, bytes: Uint8Array): Uint8Array {
+  const { ciphertext, ...head } = ring.seal('blobs', group, entry, bytes);
+  const header = Buffer.from(JSON.stringify(head), 'utf8');
+  const length = Buffer.alloc(2);
+  length.writeUInt16BE(header.length);
+  return new Uint8Array(Buffer.concat([BYTES_MARK, length, header, Buffer.from(ciphertext, 'base64url')]));
+}
+
+export function openBytes(ring: Ring, group: string, entry: string, bytes: Uint8Array): Uint8Array {
+  const all = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (all.length < BYTES_MARK.length + 2 || !all.subarray(0, BYTES_MARK.length).equals(BYTES_MARK)) return bytes;
+  const start = BYTES_MARK.length + 2;
+  const end = start + all.readUInt16BE(BYTES_MARK.length);
+  let head: object;
+  try {
+    head = JSON.parse(all.subarray(start, end).toString('utf8')) as object;
+  } catch {
+    throw damaged();
+  }
+  return ring.open('blobs', group, entry, { ...head, ciphertext: all.subarray(end).toString('base64url') } as Ciphertext);
+}

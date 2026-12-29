@@ -1,0 +1,169 @@
+/** The wrapped data keys of each tenant, kept in the tenant's own data, and the unwrapped ones this node holds for a moment. */
+import { ErrorCodes, cryptoRegistry, isPlatformError, isoTimestamp, platformScope, systemClock, tenantScope, type Clock, type CryptoRegistry, type KeyServicePort, type TenantId, type WrappedKey } from '@ameen/kernel';
+import type { KvBackend } from '../backend.js';
+import { Ring } from './ring.js';
+
+/** The namespace the wrapped keys are in. Nothing reaches it through the storage port. */
+export const KEYS_NAMESPACE = 'store.keys';
+export const DATA = 'data';
+const KEY_BYTES = 32;
+
+export interface SealingPlan {
+  /** The top-level fields of a collection that stay readable, because its documents are found and ordered by them. `all`: every one. */
+  indexed(collection: string): readonly string[] | 'all';
+}
+
+export interface SealingOptions {
+  readonly keys: KeyServicePort;
+  readonly plan?: SealingPlan;
+  /** How long this node uses unwrapped keys before it asks the key service again. Default: 30 seconds. */
+  readonly cacheMs?: number;
+  /** A data key older than this is replaced by a new one for what is written from then on. Default: 90 days; 0: never. */
+  readonly rotateAfterMs?: number;
+  readonly crypto?: CryptoRegistry;
+}
+
+interface StoredKey {
+  readonly wrapped: WrappedKey;
+  readonly madeAt: string;
+}
+
+/** As it is stored. `first` is the key keyed digests are made with. */
+interface KeyList {
+  readonly v: 1;
+  readonly first: string;
+  readonly current: string;
+  readonly keys: Readonly<Record<string, StoredKey>>;
+}
+
+export interface Loaded {
+  readonly ring: Ring;
+  readonly first: string;
+}
+
+export class Keyrings {
+  readonly #kv: KvBackend;
+  readonly #service: KeyServicePort;
+  readonly #crypto: CryptoRegistry;
+  readonly #clock: Clock;
+  readonly #cacheMs: number;
+  readonly #rotateAfterMs: number;
+  readonly #onError: (error: unknown) => void;
+  readonly #loaded = new Map<string, Promise<Loaded>>();
+
+  constructor(kv: KvBackend, options: SealingOptions, clock: Clock | undefined, onError: (error: unknown) => void) {
+    this.#kv = kv;
+    this.#service = options.keys;
+    this.#crypto = options.crypto ?? cryptoRegistry;
+    this.#clock = clock ?? systemClock;
+    this.#cacheMs = options.cacheMs ?? 30_000;
+    this.#rotateAfterMs = options.rotateAfterMs ?? 90 * 86_400_000;
+    this.#onError = onError;
+  }
+
+  /** The keys of a tenant for a purpose. They are made when the tenant has none. */
+  async load(tenantId: TenantId, purpose: string = DATA): Promise<Loaded> {
+    const name = `${tenantId}\n${purpose}`;
+    const known = this.#loaded.get(name);
+    if (known) {
+      const found = await known.catch(() => undefined);
+      if (found && this.#clock.now() - found.ring.loadedAt < this.#cacheMs) return found;
+      if (this.#loaded.get(name) === known) this.#loaded.delete(name);
+      return this.load(tenantId, purpose);
+    }
+    const loading = this.#read(tenantId, purpose, false);
+    this.#loaded.set(name, loading);
+    return loading;
+  }
+
+  /** A new data key for what is written from now on. */
+  async rotate(tenantId: TenantId, purpose: string = DATA): Promise<void> {
+    const loading = this.#read(tenantId, purpose, true);
+    this.#loaded.set(`${tenantId}\n${purpose}`, loading);
+    await loading;
+  }
+
+  forget(tenantId: TenantId): void {
+    for (const name of [...this.#loaded.keys()]) if (name.startsWith(`${tenantId}\n`)) this.#loaded.delete(name);
+  }
+
+  /** After this nothing that was sealed for the tenant opens, here or in any copy. */
+  async destroy(tenantId: TenantId): Promise<void> {
+    try {
+      await this.#service.destroy(platformScope(), tenantId);
+    } finally {
+      // Also when the service did it and its answer was lost.
+      this.forget(tenantId);
+    }
+  }
+
+  async #read(tenantId: TenantId, purpose: string, rotate: boolean): Promise<Loaded> {
+    for (let attempt = 0; ; attempt += 1) {
+      const row = await this.#kv.get(tenantId, KEYS_NAMESPACE, purpose);
+      try {
+        if (!row) return await this.#unwrap(tenantId, purpose, await this.#begin(tenantId, purpose));
+        const list = JSON.parse(row.value) as KeyList;
+        // Before anything is done to the list: a node whose key service does not open it changes nothing in it.
+        const loaded = await this.#unwrap(tenantId, purpose, list);
+        const next = await this.#due(tenantId, purpose, list, rotate);
+        return next === list ? loaded : await this.#unwrap(tenantId, purpose, await this.#store(tenantId, purpose, next, row.version));
+      } catch (error) {
+        // Another node wrote the list first: its list is the one.
+        if (!isPlatformError(error) || error.code !== ErrorCodes.CONFLICT || attempt >= 4) throw error;
+      }
+    }
+  }
+
+  async #newKey(tenantId: TenantId, purpose: string, keyId: string): Promise<StoredKey> {
+    const wrapped = await this.#service.wrap(tenantScope(tenantId), { purpose, keyId }, this.#crypto.randomBytes(KEY_BYTES));
+    return { wrapped, madeAt: isoTimestamp(this.#clock) };
+  }
+
+  async #store(tenantId: TenantId, purpose: string, list: KeyList, ifVersion: number): Promise<KeyList> {
+    await this.#kv.write(tenantId, KEYS_NAMESPACE, purpose, ifVersion, () => ({ value: JSON.stringify(list), expiresAt: null }));
+    return list;
+  }
+
+  async #begin(tenantId: TenantId, purpose: string): Promise<KeyList> {
+    const first = `${purpose}-1`;
+    return this.#store(tenantId, purpose, { v: 1, first, current: first, keys: { [first]: await this.#newKey(tenantId, purpose, first) } }, 0);
+  }
+
+  /** The list after what is due was done to it: a new key by age or on request, and keys wrapped again under a newer wrapping key. */
+  async #due(tenantId: TenantId, purpose: string, list: KeyList, rotate: boolean): Promise<KeyList> {
+    try {
+      let next = list;
+      const age = this.#clock.now() - Date.parse(list.keys[list.current]?.madeAt ?? '');
+      if (rotate || (purpose === DATA && this.#rotateAfterMs > 0 && age >= this.#rotateAfterMs)) {
+        const keyId = `${purpose}-${Object.keys(list.keys).length + 1}`;
+        next = { ...next, current: keyId, keys: { ...next.keys, [keyId]: await this.#newKey(tenantId, purpose, keyId) } };
+      }
+      return await this.#rewrapped(tenantId, purpose, next);
+    } catch (error) {
+      // What is due waits for the next time. A request for a new key is told.
+      if (rotate) throw error;
+      this.#onError(error);
+      return list;
+    }
+  }
+
+  async #rewrapped(tenantId: TenantId, purpose: string, list: KeyList): Promise<KeyList> {
+    const scope = tenantScope(tenantId);
+    const now = await this.#service.current(scope);
+    const old = Object.entries(list.keys).filter(([, key]) => now !== undefined && key.wrapped.by !== now);
+    if (old.length === 0) return list;
+    const keys: Record<string, StoredKey> = { ...list.keys };
+    for (const [keyId, key] of old) {
+      const use = { purpose, keyId };
+      keys[keyId] = { ...key, wrapped: await this.#service.wrap(scope, use, await this.#service.unwrap(scope, use, key.wrapped)) };
+    }
+    return { ...list, keys };
+  }
+
+  async #unwrap(tenantId: TenantId, purpose: string, list: KeyList): Promise<Loaded> {
+    const scope = tenantScope(tenantId);
+    const keys = new Map<string, Uint8Array>();
+    for (const [keyId, key] of Object.entries(list.keys)) keys.set(keyId, await this.#service.unwrap(scope, { purpose, keyId }, key.wrapped));
+    return { ring: new Ring(tenantId, list.current, keys, this.#crypto, this.#clock.now()), first: list.first };
+  }
+}

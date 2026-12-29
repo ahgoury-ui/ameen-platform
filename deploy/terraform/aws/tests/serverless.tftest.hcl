@@ -87,6 +87,10 @@ override_resource {
   values = { arn = "arn:aws:secretsmanager:eu-central-1:123456789012:secret:signing-key" }
 }
 override_resource {
+  target = aws_secretsmanager_secret.this["wrapping-key"]
+  values = { arn = "arn:aws:secretsmanager:eu-central-1:123456789012:secret:wrapping-key" }
+}
+override_resource {
   target = aws_secretsmanager_secret.this["api-key-pepper"]
   values = { arn = "arn:aws:secretsmanager:eu-central-1:123456789012:secret:api-key-pepper" }
 }
@@ -141,13 +145,13 @@ run "everything" {
   }
 
   assert {
-    condition     = toset(keys(aws_secretsmanager_secret.this)) == toset(["owner-password", "service-password", "signing-key", "api-key-pepper", "model-key"])
+    condition     = toset(keys(aws_secretsmanager_secret.this)) == toset(["owner-password", "service-password", "signing-key", "wrapping-key", "api-key-pepper", "model-key"])
     error_message = "a place for each secret"
   }
   assert {
     condition = { for who, one in aws_iam_role_policy.this : who => { for statement in jsondecode(one.policy).Statement : join(" ", statement.Action) => toset(statement.Resource) } } == {
       server = {
-        "secretsmanager:GetSecretValue"          = toset([for name in ["service-password", "signing-key", "api-key-pepper", "model-key"] : "arn:aws:secretsmanager:eu-central-1:123456789012:secret:${name}"])
+        "secretsmanager:GetSecretValue"          = toset([for name in ["service-password", "signing-key", "wrapping-key", "api-key-pepper", "model-key"] : "arn:aws:secretsmanager:eu-central-1:123456789012:secret:${name}"])
         "logs:CreateLogStream logs:PutLogEvents" = toset(["arn:aws:logs:eu-central-1:123456789012:log-group:/ameen:*"])
       }
       migrate = {
@@ -212,6 +216,7 @@ run "everything" {
       ROLE               = role
       SETTINGS_PATH      = "/config/settings.json"
       SIGNING_KEY_REF    = "env:SIGNING_KEY"
+      WRAPPING_KEY_REF   = "env:WRAPPING_KEY"
       STORE              = "postgres"
       STORE_URL_REF      = "env:DATABASE_URL"
       TRUSTED_PROXIES    = "10.90.0.0/24,10.90.1.0/24"
@@ -224,7 +229,7 @@ run "everything" {
   }
   assert {
     condition = alltrue([for role in ["edge", "worker"] : { for one in jsondecode(aws_ecs_task_definition.server[role].container_definitions)[1].secrets : one.name => one.valueFrom } == {
-    for name, place in { PGPASSWORD = "service-password", SIGNING_KEY = "signing-key", API_KEY_PEPPER = "api-key-pepper", MODEL_KEY = "model-key" } : name => "arn:aws:secretsmanager:eu-central-1:123456789012:secret:${place}" }])
+    for name, place in { PGPASSWORD = "service-password", SIGNING_KEY = "signing-key", WRAPPING_KEY = "wrapping-key", API_KEY_PEPPER = "api-key-pepper", MODEL_KEY = "model-key" } : name => "arn:aws:secretsmanager:eu-central-1:123456789012:secret:${place}" }])
     error_message = "secrets come by reference"
   }
   assert {

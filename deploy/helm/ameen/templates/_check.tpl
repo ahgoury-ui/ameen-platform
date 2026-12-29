@@ -32,7 +32,7 @@
 {{- if not $v.image.name }}{{ $p = append $p "image.name must name the image of the release" }}{{ end -}}
 {{- if eq (empty $v.image.digest) (empty $v.image.acceptTag) }}{{ $p = append $p "image.digest must say which image it is (or image.acceptTag, for a trial, and not both)" }}{{ end -}}
 {{- if not $v.reader.mode }}{{ $p = append $p "reader.mode must say where documents of strangers are read: closed, none or accept-without-walls" }}{{ end -}}
-{{- range $what, $one := pick $v.secrets "database" "databaseOwner" "signingKey" "apiKeyPepper" }}
+{{- range $what, $one := pick $v.secrets "database" "databaseOwner" "signingKey" "wrappingKey" "apiKeyPepper" }}
   {{- if not $one.name }}{{ $p = append $p (printf "secrets.%s.name must name an existing Secret" $what) }}{{ end -}}
 {{- end -}}
 {{- if $v.backup.enabled }}
@@ -48,7 +48,7 @@
 {{- if not $v.packKeys }}{{ $p = append $p "packKeys must hold the public keys of the release (--set-file packKeys=pack-keys.json)" }}
 {{- else if hasKey (fromJson $v.packKeys) "Error" }}{{ $p = append $p "packKeys is not JSON" }}{{ end -}}
 {{- /* A reference to a file that nobody mounts would be found out by the first customer. */ -}}
-{{- $files := list "service-url" "signing-key" "api-key-pepper" -}}
+{{- $files := list "service-url" "signing-key" "wrapping-key" "api-key-pepper" -}}
 {{- if $v.telemetry.headers.name }}{{ $files = append $files "collector-headers" }}{{ end -}}
 {{- range $v.secrets.more }}{{ if has .as $files }}{{ $p = append $p (printf "secrets.more gives two files the name %s" .as) }}{{ end }}{{ $files = append $files .as }}{{ end -}}
 {{- range regexFindAll "\"file:[^\"]*\"" (printf "%s%s" (toJson $v.settings) (toJson $v.modelRoutes)) -1 | uniq }}

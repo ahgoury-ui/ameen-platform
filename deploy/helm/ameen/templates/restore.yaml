@@ -35,6 +35,7 @@ spec:
             - { name: OWNER_URL_REF, value: "file:owner-url" }
             - { name: BACKUP_KEY_REF, value: "file:backup-key" }
             - { name: SIGNING_KEY_REF, value: "file:signing-key" }
+            - { name: WRAPPING_KEY_REF, value: "file:wrapping-key" }
             - { name: SECRETS_DIR, value: /run/secrets/ameen }
             {{- include "ameen.authority.variable" . | nindent 12 }}
           securityContext: {{- include "ameen.walls" . | nindent 12 }}
@@ -53,6 +54,7 @@ spec:
               {{- include "ameen.secret" (list .Values.secrets.databaseOwner "owner-url") | nindent 14 }}
               {{- include "ameen.secret" (list .Values.backup.encryptionKey "backup-key") | nindent 14 }}
               {{- include "ameen.secret" (list .Values.secrets.signingKey "signing-key") | nindent 14 }}
+              {{- include "ameen.secret" (list .Values.secrets.wrappingKey "wrapping-key") | nindent 14 }}
         - name: backups
           persistentVolumeClaim: { claimName: {{ .Values.backup.claim }} }
 {{- end }}

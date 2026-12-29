@@ -51,6 +51,8 @@ secrets:
   database: { name: "", key: service-url }        # the address of PostgreSQL with the role of the server
   databaseOwner: { name: "", key: owner-url }     # with the owner of the tables; only the migration has it
   signingKey: { name: "", key: signing-key }
+  # The key under which the keys of the tenants are sealed (tools/make-wrapping-key.mjs). Whoever loses it loses what the tenants stored.
+  wrappingKey: { name: "", key: wrapping-key }
   apiKeyPepper: { name: "", key: api-key-pepper }
   # Whatever else the settings and the routes name as file:<as>, such as the key of the model provider.
   more: []             # [{ name: ameen-model, key: model-key, as: model-key }]

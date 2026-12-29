@@ -131,7 +131,7 @@ variable "serverless" {
     error_message = "serverless.environment: TELEMETRY_ENDPOINT needs https at port 443. The security group lets a server out to nothing else."
   }
   validation {
-    condition     = var.serverless == null || try(alltrue([for name in var.serverless.more_secrets : can(regex("^[a-z][a-z0-9-]{0,40}$", name)) && !contains(["admin-password", "owner-password", "service-password", "signing-key", "api-key-pepper", "database-url", "pgpassword"], name)]), false)
+    condition     = var.serverless == null || try(alltrue([for name in var.serverless.more_secrets : can(regex("^[a-z][a-z0-9-]{0,40}$", name)) && !contains(["admin-password", "owner-password", "service-password", "signing-key", "wrapping-key", "api-key-pepper", "database-url", "pgpassword"], name)]), false)
     error_message = "serverless.more_secrets: names of lowercase letters, digits and hyphens, and none the module has itself."
   }
 }

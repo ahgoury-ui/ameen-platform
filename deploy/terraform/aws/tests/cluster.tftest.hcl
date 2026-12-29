@@ -47,7 +47,7 @@ run "chart" {
     error_message = "the database is as closed as with ECS"
   }
   assert {
-    condition     = toset(keys(aws_secretsmanager_secret.this)) == toset(["owner-password", "service-password", "signing-key", "api-key-pepper", "model-key"])
+    condition     = toset(keys(aws_secretsmanager_secret.this)) == toset(["owner-password", "service-password", "signing-key", "wrapping-key", "api-key-pepper", "model-key"])
     error_message = "the places are there"
   }
   assert {

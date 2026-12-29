@@ -254,6 +254,7 @@ Put the addresses of the database for its three roles into the files `service-ur
   }
   random() { openssl rand -base64 32 | tr '+/' '-_' | tr -d '=\n'; }
   make signing-key "${ENGINE:-docker}" run --rm "$AMEEN_IMAGE" tools/make-signing-key.mjs
+  make wrapping-key "${ENGINE:-docker}" run --rm "$AMEEN_IMAGE" tools/make-wrapping-key.mjs
   make api-key-pepper random
   make backup-key random
 )
@@ -264,7 +265,7 @@ Bring them into the cluster. Nothing is made when a file is missing or empty; if
 ```
 (
   set -eu
-  for name in service-url owner-url backup-url model-key signing-key api-key-pepper backup-key; do
+  for name in service-url owner-url backup-url model-key signing-key wrapping-key api-key-pepper backup-key; do
     [ -s "$name" ] || { echo "$name is missing or empty: nothing was made" >&2; exit 1; }
   done
   kubectl create namespace ameen
@@ -272,7 +273,7 @@ Bring them into the cluster. Nothing is made when a file is missing or empty; if
   kubectl --namespace ameen create secret generic ameen-database --from-file=service-url
   kubectl --namespace ameen create secret generic ameen-database-owner --from-file=owner-url
   kubectl --namespace ameen create secret generic ameen-database-backup --from-file=backup-url
-  kubectl --namespace ameen create secret generic ameen-keys --from-file=signing-key --from-file=api-key-pepper
+  kubectl --namespace ameen create secret generic ameen-keys --from-file=signing-key --from-file=wrapping-key --from-file=api-key-pepper
   kubectl --namespace ameen create secret generic ameen-backup --from-file=backup-key
   kubectl --namespace ameen create secret generic ameen-model --from-file=model-key
 )

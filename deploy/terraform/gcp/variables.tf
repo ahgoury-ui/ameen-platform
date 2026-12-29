@@ -131,7 +131,7 @@ variable "serverless" {
     error_message = "serverless.environment takes limits and a few other settings of the kernel guide, and nothing the module says itself."
   }
   validation {
-    condition     = var.serverless == null || try(alltrue([for name in var.serverless.more_secrets : can(regex("^[a-z][a-z0-9-]{0,40}$", name)) && !contains(["admin-password", "owner-password", "service-password", "signing-key", "api-key-pepper", "database-url", "pgpassword"], name)]), false)
+    condition     = var.serverless == null || try(alltrue([for name in var.serverless.more_secrets : can(regex("^[a-z][a-z0-9-]{0,40}$", name)) && !contains(["admin-password", "owner-password", "service-password", "signing-key", "wrapping-key", "api-key-pepper", "database-url", "pgpassword"], name)]), false)
     error_message = "serverless.more_secrets: names of lowercase letters, digits and hyphens, and none the module has itself."
   }
   validation {

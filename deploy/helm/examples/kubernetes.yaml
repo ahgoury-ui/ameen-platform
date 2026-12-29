@@ -8,6 +8,7 @@ secrets:
   database: { name: ameen-database, key: service-url }
   databaseOwner: { name: ameen-database-owner, key: owner-url }
   signingKey: { name: ameen-keys, key: signing-key }
+  wrappingKey: { name: ameen-keys, key: wrapping-key }
   apiKeyPepper: { name: ameen-keys, key: api-key-pepper }
   more:
     - { name: ameen-model, key: model-key, as: model-key }

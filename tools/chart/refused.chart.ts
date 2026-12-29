@@ -17,7 +17,7 @@ function refusal(options: Parameters<typeof chart.render>[0]): string {
 
 test('without a word of the operator nothing is rendered, and everything that is missing is named at once', () => {
   const said = refusal({ files: [], packKeys: '' });
-  for (const missing of ['image.name', 'image.digest', 'reader.mode', 'secrets.database.name', 'secrets.databaseOwner.name', 'secrets.signingKey.name', 'secrets.apiKeyPepper.name', 'model.provider', 'settings', 'packKeys', 'trustedProxies', 'expose.kind', 'network.ingressFrom', 'network.database.to']) assert.ok(said.includes(`- ${missing} must`), `${missing}: ${said}`);
+  for (const missing of ['image.name', 'image.digest', 'reader.mode', 'secrets.database.name', 'secrets.databaseOwner.name', 'secrets.signingKey.name', 'secrets.wrappingKey.name', 'secrets.apiKeyPepper.name', 'model.provider', 'settings', 'packKeys', 'trustedProxies', 'expose.kind', 'network.ingressFrom', 'network.database.to']) assert.ok(said.includes(`- ${missing} must`), `${missing}: ${said}`);
 });
 
 /** Each is the example with one thing changed. */
@@ -28,6 +28,9 @@ const REFUSED: readonly (readonly [string, RegExp])[] = [
   ['secrets.database.name=""', /secrets\.database\.name must name an existing Secret/],
   ['secrets.databaseOwner.name=""', /secrets\.databaseOwner\.name must/],
   ['secrets.signingKey.name=""', /secrets\.signingKey\.name must/],
+  // Without it the server would not start: it seals what it stores under the keys this one wraps.
+  ['secrets.wrappingKey.name=""', /secrets\.wrappingKey\.name must/],
+  ['secrets.more=[{"name":"a","key":"b","as":"wrapping-key"},{"name":"a","key":"b","as":"model-key"}]', /two files the name wrapping-key/],
   ['secrets.more=[]', /file:model-key is named by the settings or the routes, and secrets\.more has no Secret for it/],
   ['settings={"apiKeyPeppers":["file:another"]}', /file:another is named/],
   ['secrets.more=[{"name":"a","key":"b","as":"signing-key"},{"name":"a","key":"b","as":"model-key"}]', /two files the name signing-key/],

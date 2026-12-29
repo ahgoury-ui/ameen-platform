@@ -73,6 +73,7 @@ spec:
             sources:
               {{- include "ameen.secret" (list $.Values.secrets.database "service-url") | nindent 14 }}
               {{- include "ameen.secret" (list $.Values.secrets.signingKey "signing-key") | nindent 14 }}
+              {{- include "ameen.secret" (list $.Values.secrets.wrappingKey "wrapping-key") | nindent 14 }}
               {{- include "ameen.secret" (list $.Values.secrets.apiKeyPepper "api-key-pepper") | nindent 14 }}
               {{- if $.Values.telemetry.headers.name }}
               {{- include "ameen.secret" (list $.Values.telemetry.headers "collector-headers") | nindent 14 }}
@@ -99,6 +100,7 @@ spec:
 - { name: STORE_URL_REF, value: "file:service-url" }
 - { name: SECRETS_DIR, value: /run/secrets/ameen }
 - { name: SIGNING_KEY_REF, value: "file:signing-key" }
+- { name: WRAPPING_KEY_REF, value: "file:wrapping-key" }
 - { name: SETTINGS_PATH, value: /config/settings.json }
 - { name: MODEL_PROVIDER, value: {{ $.Values.model.provider | quote }} }
 - { name: MODEL_ROUTES, value: /config/model-routes.json }

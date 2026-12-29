@@ -88,8 +88,9 @@ const CHECKS = [
     chmodSync(join(base, 'caddy/Caddyfile'), 0o600);
     chmodSync(join(home, 'config'), 0o700);
     const made = secrets();
-    assert.equal(made.length, 11);
-    assert.equal(new Set(made.map(([, value]) => value)).size, 11);
+    // Six made at random, three addresses of the database built from them, the signing key, the key the keys of the tenants are sealed under, and the key of the model that was put there above.
+    assert.deepEqual(made.map(([name]) => name), ['api-key-pepper', 'backup-key', 'backup-password', 'backup-url', 'model-key', 'owner-password', 'owner-url', 'postgres-password', 'service-password', 'service-url', 'signing-key', 'wrapping-key']);
+    assert.equal(new Set(made.map(([, value]) => value)).size, 12);
     prepare();
     assert.deepEqual(secrets(), made);
     assert.equal(readFileSync(join(home, '.env'), 'utf8').match(/^BACKUP_USER=\d+:0$/gm)?.length, 1);

@@ -122,6 +122,7 @@ const config = loadConfig(configFromEnv(process.env));   // in server only
 | `SIGNING_KEY_REF` | `trust.signingKeyRef` (required when `APP_ENV=production`) | none |
 | `WRAPPING_KEY_REF` | `keys.wrappingKeyRef` (the key that the keys of tenants are sealed under; required when `APP_ENV=production`) | none |
 | `KEYS_DIR` | `keys.directory` (where the keys of tenants are kept; see the guide Keys and sealed data) | none |
+| `KEYS_UNSEALED` | `keys.unsealed` (`refuse` or `adopt`: whether a key of a tenant that is not sealed under the wrapping key is taken and sealed) | `refuse` |
 | `PACKS_DIR` | `packs.directory` | `./packs` |
 | `FRAMEWORKS_DIR` | `evidence.directory` (the tables of laws and standards; without it there are none) | `./frameworks` |
 | `PACKS_TRUSTED_KEYS` | `packs.trustedKeysPath` (public keys whose signature on a pack is accepted) | none |

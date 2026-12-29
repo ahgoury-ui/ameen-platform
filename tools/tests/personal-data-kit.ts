@@ -1,5 +1,6 @@
 /** Requests about personal data and the retention of a whole running platform: the same tests on every store. The stores are named by personal-data.test.ts and postgres-personal-data.test.ts. */
 import assert from 'node:assert/strict';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { test, type TestContext } from 'node:test';
 import { cryptoRegistry, personKey, tenantScope, type JsonObject, type StoragePort, type TenantScope } from '@ameen/kernel';
 import type { StoreAdapter } from '@ameen/store';
@@ -26,12 +27,13 @@ interface Personal extends AdminWorld {
   before(run: Before | undefined): void;
 }
 
-async function platform(t: TestContext, open: OpenPlace): Promise<Personal> {
+async function platform(t: TestContext, open: OpenPlace, { rounds = true }: { readonly rounds?: boolean } = {}): Promise<Personal> {
   const { config, environment = {} } = await open(t);
   let ahead = 0;
   let run: Before | undefined;
   let raw: StoreAdapter | undefined;
-  const between = watched((call, args) => run?.(call, args));
+  // The rounds of the background go from tenant to tenant: without them they are told of none.
+  const between = watched((call, args) => (!rounds && call === 'tenants.list' ? { instead: { items: [] } } : run?.(call, args)));
   const world = await adminWorld(t, {
     tenants: ['demo-shop', 'demo-hotel'], config,
     server: { clock: { now: () => Date.now() + ahead }, environment, wrapStore: (store) => between((raw = store)) },
@@ -162,7 +164,8 @@ const TURNS = [['a question', [], 'where is my order DS-20417, to 5 Secretstreet
 function underWay(on: string, open: OpenPlace, calls: RegExp, turns: readonly (typeof TURNS)[number][]): void {
   for (const [name, before, text] of turns) {
     test(`an erasure at any moment of a turn is not undone by it: ${name} (${on})`, { timeout: 10 * 60_000 }, async (t) => {
-      const world = await platform(t, open);
+      // What the rounds of the background write is no moment of a turn, and nobody waits for it.
+      const world = await platform(t, open, { rounds: false });
       let tried = 0;
       for (let at = 1; ; at += 1) {
         const customer = `cust-under-way-${at}`;
@@ -171,18 +174,22 @@ function underWay(on: string, open: OpenPlace, calls: RegExp, turns: readonly (t
         for (const said of before) await world.say(SHOP, session, said, { token });
         let seen = 0;
         let busy = false;
+        let erasing: Promise<void> | undefined;
         world.before(async (call, args) => {
           const [scope] = args;
           // The ledger takes one entry after the other: an erasure, which writes to it, cannot be waited for from inside of it.
           if (busy || scope?.tenantId !== SHOP || !calls.test(call) || /ledger/.test(String(args[1])) || (seen += 1) !== at) return;
           busy = true;
-          await erase(world, customer);
+          erasing = erase(world, customer);
+          await erasing;
           busy = false;
         });
         const { status } = await world.say(SHOP, session, text, { token });
         await world.server.modules.refusals.settled();
         world.before(undefined);
         assert.ok(status < 500 || status === 503, `${at}: ${status}`);
+        // A turn may pass over an error of the store. An erasure that failed must not go unseen by that.
+        await erasing;
         if (seen < at) break;
         tried += 1;
         assert.deepEqual(await traces(world, SHOP, customer), [], `an erasure before call ${at}`);
@@ -201,6 +208,43 @@ function underWay(on: string, open: OpenPlace, calls: RegExp, turns: readonly (t
   }
 }
 
+const ROUNDS = 90;
+
+/**
+ * Both run at once and neither waits for the other. In each round one of the two is slow, so that the
+ * other gets through between two of its calls; how slow is by chance, from numbers that are the same each time.
+ */
+function besides(on: string, open: OpenPlace): void {
+  test(`an erasure that runs beside a turn leaves nothing, in whatever order their calls come (${on})`, { timeout: 5 * 60_000 }, async (t) => {
+    const world = await platform(t, open, { rounds: false });
+    const ofErasure = new AsyncLocalStorage<true>();
+    let number = 1;
+    const below = (limit: number): number => ((number = (number * 1103515245 + 12345) & 0x7fffffff) >> 8) % limit;
+    for (let round = 0; round < ROUNDS; round += 1) {
+      const [name, before, text] = TURNS[round % TURNS.length] as (typeof TURNS)[number];
+      const customer = `cust-beside-${round}`;
+      const token = world.token(SHOP, customer);
+      const session = await world.session(SHOP, token);
+      for (const said of before) await world.say(SHOP, session, said, { token });
+      const at = 1 + below(56);
+      const slowErasure = below(4) === 0;
+      let seen = 0;
+      let erasing: Promise<void> | undefined;
+      world.before(async (_call, [scope]) => {
+        if (scope?.tenantId !== SHOP) return;
+        if (ofErasure.getStore() === undefined && (seen += 1) === at) erasing = ofErasure.run(true, () => erase(world, customer));
+        const slow = (ofErasure.getStore() === true) === slowErasure;
+        for (let wait = slow ? below(120) : 0; wait > 0; wait -= 1) await new Promise((resolve) => setImmediate(resolve));
+      });
+      await world.say(SHOP, session, text, { token });
+      await (erasing ??= erase(world, customer));
+      await world.server.modules.refusals.settled();
+      world.before(undefined);
+      assert.deepEqual(await traces(world, SHOP, customer), [], `round ${round}, ${name}, from call ${at}`);
+    }
+  });
+}
+
 /** The calls that change something: on a store where each takes its time, the only ones. */
 export const WRITES = /\.(set|put|delete|append|trim|enqueue|increment)$/;
 
@@ -209,4 +253,5 @@ export function personalDataTests(on: string, open: OpenPlace, calls: RegExp, tu
   wholeRequest(on, open);
   itsTime(on, open);
   underWay(on, open, calls, turns === 'every turn' ? TURNS : TURNS.slice(-1));
+  if (turns === 'every turn') besides(on, open);
 }

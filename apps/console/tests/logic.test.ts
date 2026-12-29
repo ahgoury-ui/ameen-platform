@@ -10,7 +10,7 @@ import { afterDialog, contextOf, mayClose, requestOf, startsOf, stepOf } from '.
 import { SCREENS } from '../src/screens/index.js';
 import { ar } from '../src/texts/ar.js';
 import { en } from '../src/texts/en.js';
-import { differencesOf } from '../src/values.js';
+import { differencesOf, shown } from '../src/values.js';
 import { inputOf } from '../src/ui/BlockView.js';
 
 const answered = (status: number, body: unknown) => async (): Promise<Response> => new Response(body === undefined ? 'no json' : JSON.stringify(body), { status });
@@ -163,4 +163,10 @@ test('no two columns of a list, and no two fields of a form, have one name in ei
       }
     }
   }
+});
+
+test('a share is said as a part of a hundred and a day as a date, in the numerals of the reader', () => {
+  assert.deepEqual([shown(0.4567, 'share', 'en', en), shown(1.5, 'share', 'en', en), shown(0, 'share', 'en', en), shown(undefined, 'share', 'en', en)], ['45.7%', '150%', '0%', undefined]);
+  assert.equal(shown('2026-12-20', 'day', 'en', en), 'Dec 20, 2026', 'the day that is written, wherever the reader is');
+  assert.equal(shown('something else', 'day', 'ar', ar), 'something else');
 });

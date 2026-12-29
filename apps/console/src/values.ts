@@ -35,6 +35,10 @@ export function shown(value: Json | undefined, show: Show, locale: string, texts
     }
     case 'count':
       return typeof value === 'number' ? new Intl.NumberFormat(locale).format(value) : compact(value);
+    case 'day':
+      return typeof value === 'string' && /^\d{4}-\d\d-\d\d$/.test(value) ? new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' }).format(Date.parse(value)) : compact(value);
+    case 'share':
+      return typeof value === 'number' ? new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 1 }).format(value) : compact(value);
     default:
       return compact(value) === '' ? undefined : compact(value);
   }

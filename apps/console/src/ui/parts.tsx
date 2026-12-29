@@ -21,6 +21,8 @@ export function Value({ row, column, whole = false }: { readonly row: Row; reado
   if (column.show === 'code') return <code dir="ltr">{text}</code>;
   if (column.show === 'state') return <span className={`state state-${typeof raw === 'string' && /^[a-z_]+$/.test(raw) ? raw : 'other'}`}>{text}</span>;
   if (column.show === 'time' && typeof raw === 'string') return <time dateTime={raw}>{text}</time>;
+  // The number says what the bar shows, so the bar is for the eye alone.
+  if (column.show === 'share' && typeof raw === 'number') return <span className={raw > 1 ? 'share over' : 'share'}><meter aria-hidden="true" min={0} max={1} value={Math.min(1, Math.max(0, raw))} /><bdi>{text}</bdi></span>;
   return <bdi>{text}</bdi>;
 }
 

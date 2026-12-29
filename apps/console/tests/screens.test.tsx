@@ -28,7 +28,7 @@ function rowFor(columns: readonly Column[], value: (column: Column) => Json): Ro
   return row;
 }
 
-const valueOf = ({ show: how }: Column): Json => (how === 'time' ? '2026-01-02T03:04:05.000Z' : how === 'count' ? 7 : how === 'flag' ? true : how === 'list' ? ['one', EVIL] : how === 'title' ? { en: EVIL } : EVIL);
+const valueOf = ({ show: how }: Column): Json => (how === 'time' ? '2026-01-02T03:04:05.000Z' : how === 'count' ? 7 : how === 'share' ? 0.5 : how === 'day' ? '2026-01-02' : how === 'flag' ? true : how === 'list' ? ['one', EVIL] : how === 'title' ? { en: EVIL } : EVIL);
 const answerFor = (block: Block): Json => (block.kind === 'list' ? { [block.items ?? 'items']: [rowFor(block.columns, valueOf)], ...(block.next ? { [block.next.from]: 'further' } : {}) } : block.kind === 'facts' ? rowFor(block.facts, valueOf) : {});
 const actionsOf = (block: Block): readonly Action[] => [...(block.actions ?? []), ...(block.kind === 'list' ? (block.rowActions ?? []) : [])];
 const nothing = (): void => undefined;

@@ -49,28 +49,30 @@ export interface Fold<D extends JsonObject> {
 const isConflict = (error: unknown): boolean => isPlatformError(error) && error.code === ErrorCodes.CONFLICT;
 export const dayBefore = (day: string, days: number): string => new Date(Date.parse(`${day}T00:00:00Z`) - days * DAY_MS).toISOString().slice(0, 10);
 
+/** Adds records to one day, those that it does not hold yet. */
+async function keep<R extends Counted, D extends JsonObject>(documents: StoragePort['documents'], source: Source<R, D>, scope: TenantScope, day: string, records: readonly R[]): Promise<void> {
+  const { kind } = source;
+  const id = `${kind}:${day}`;
+  for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
+    const found = await documents.get(scope, FIGURES, id);
+    const through = Number(found?.value['through'] ?? 0);
+    const fresh = records.filter(({ sequence }) => sequence > through);
+    const last = fresh.at(-1);
+    if (last === undefined) return;
+    const figures = source.add(found?.value['figures'] as D | undefined, fresh);
+    try {
+      await documents.put(scope, FIGURES, id, { kind, day, through: last.sequence, figures }, { ifVersion: found?.version ?? 0 });
+      return;
+    } catch (error) {
+      // Somebody else counted meanwhile: what they counted is left out of the next try.
+      if (!isConflict(error)) throw error;
+    }
+  }
+  throw new PlatformError(ErrorCodes.UNAVAILABLE, 'figures: a day is being changed all the time');
+}
+
 export function createFold<R extends Counted, D extends JsonObject>({ kv, documents }: Pick<StoragePort, 'kv' | 'documents'>, source: Source<R, D>): Fold<D> {
   const { kind } = source;
-
-  async function keep(scope: TenantScope, day: string, records: readonly R[]): Promise<void> {
-    const id = `${kind}:${day}`;
-    for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
-      const found = await documents.get(scope, FIGURES, id);
-      const through = Number(found?.value['through'] ?? 0);
-      const fresh = records.filter(({ sequence }) => sequence > through);
-      const last = fresh.at(-1);
-      if (last === undefined) return;
-      const figures = source.add(found?.value['figures'] as D | undefined, fresh);
-      try {
-        await documents.put(scope, FIGURES, id, { kind, day, through: last.sequence, figures }, { ifVersion: found?.version ?? 0 });
-        return;
-      } catch (error) {
-        // Somebody else counted meanwhile: what they counted is left out of the next try.
-        if (!isConflict(error)) throw error;
-      }
-    }
-    throw new PlatformError(ErrorCodes.UNAVAILABLE, 'figures: a day is being changed all the time');
-  }
 
   async function step(scope: TenantScope, zone: string, oldest: string): Promise<Progress & { readonly went: boolean }> {
     const cursor = await kv.get<JsonObject>(scope, FIGURES, kind);
@@ -86,7 +88,7 @@ export function createFold<R extends Counted, D extends JsonObject>({ kv, docume
       if (own) own.push(record);
       else days.set(day, [record]);
     }
-    for (const [day, own] of days) await keep(scope, day, own);
+    for (const [day, own] of days) await keep(documents, source, scope, day, own);
     try {
       await kv.set(scope, FIGURES, kind, { after: next }, { ifVersion: cursor?.version ?? 0 });
     } catch (error) {

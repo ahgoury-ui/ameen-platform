@@ -1,7 +1,7 @@
 /**
  * The order of a ledger across changes of signing keys, on ledgers with hundreds of signatures.
  * The rule: a signature under a key whose validity ended is a finding where a valid signature made
- * five minutes or more after that end stands before it, counted from the last recovery. Only times
+ * five minutes or more after that end stands before it. Only times
  * that are signed for count. These tests say which histories of honest nodes it leaves alone, which
  * it reports although nobody forged anything (and that one recovery ends that for good), and what a
  * holder of a retired key is found doing. See decision 0118.
@@ -339,7 +339,7 @@ test('the way of the guide for a stolen key, on a ledger that went on for 250 re
   assert.equal((await f.ledger.verify(f.shop)).ok, false);
 });
 
-test('the holder of a key that was taken out dates what they add inside its time: more than 200 signatures of theirs are found, a recovery of their own does not begin the order again, and neither does a genuine one', async () => {
+test('the holder of a key that was taken out dates what they add inside its time: more than 200 signatures of theirs are found, a recovery of their own is refused with the rest, and what they add behind a genuine one is found again', async () => {
   const { f, theft } = await takenOut(0);
   await healthy(f, 'before');
   const back = createManualClock(theft - HOUR);
@@ -349,6 +349,14 @@ test('the holder of a key that was taken out dates what they add inside its time
   assert.equal(found.ok, false);
   assert.deepEqual(found.runs?.map(({ code, count }) => [code, count]), [['receipt_invalid', 210], ['checkpoint_invalid', 21]]);
   assert.match(found.runs?.[0]?.detail ?? '', /it is signed with a key whose validity ended at 2026-12-29T08:00:00.000Z, and stands behind record \d+, which was signed at 2026-12-30T08:00:00.000Z: a key signs nothing after its time/);
+  // What the platform itself signed with the key after the theft is another cause than what the holder adds, and is shown apart from it.
+  const mixed = await takenOut(50);
+  const other = await fixture({ signer: createLocalSigner(KEYS[0] as SigningKey[], { clock: back }), storage: mixed.f.storage, clock: back, checkpointEvery: 0 });
+  await busy(other, 210, 100);
+  const both = await mixed.f.ledger.verify(mixed.f.shop);
+  assert.deepEqual(both.runs?.map(({ code, count, detail }) => [code, count, /no longer valid at/.test(detail) ? 'outside its time' : /a key signs nothing after its time/.test(detail) ? 'behind a later signature' : detail]), [
+    ['receipt_invalid', 50, 'outside its time'], ['checkpoint_invalid', 5, 'outside its time'], ['receipt_invalid', 210, 'behind a later signature'], ['checkpoint_invalid', 21, 'behind a later signature'],
+  ]);
   // The holder lets the ledger "go on" with a recovery signed with the stolen key, and adds more behind it.
   const theirs = await holder.ledger.damage(holder.shop);
   assert.equal(theirs.damaged, true, 'to the holder, who lacks the key of today, the genuine signatures are the damage');

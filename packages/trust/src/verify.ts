@@ -64,7 +64,7 @@ export class ChainVerifier {
   readonly #trustedAlgorithms: readonly string[];
   /** The sequence of the last valid checkpoint record. */
   #signedAt = 0;
-  /** The latest time a valid signature before the present record was made at, since the last recovery, and its record. */
+  /** The latest time a valid signature before the present record was made at, and its record. */
   #latest: { readonly moment: number; readonly sequence: number } | undefined;
   /** The findings on the record that is being added: they are placed when all of it was looked at. */
   #adding: Finding[] | undefined;
@@ -127,8 +127,7 @@ export class ChainVerifier {
       const unverified = checkSignature(signature as LedgerSignature, message(), this.#keys, { require: this.#require, crypto: this.#crypto, at });
       this.#inOrder(signature as LedgerSignature);
       const made = momentOf((signature as LedgerSignature).signedAt ?? at);
-      // A recovery is where two people let the ledger go on: the order begins again with it.
-      if (made !== undefined && (what === 'recovery' || !this.#latest || made > this.#latest.moment)) this.#latest = { moment: made, sequence };
+      if (made !== undefined && (!this.#latest || made > this.#latest.moment)) this.#latest = { moment: made, sequence };
       for (const alg of unverified) this.#notices.add(`${alg} signatures are present but cannot be checked by this runtime`);
       // A signature that lacks an algorithm the verifier holds a key for is valid, and weaker than the keys promise.
       const carried = signatureAlgorithms(signature);
@@ -150,8 +149,8 @@ export class ChainVerifier {
   /**
    * A key signs nothing behind a signature that was made after its validity ended: whoever holds a
    * key that was retired, and gives what they sign an earlier time, is found where a valid signature
-   * of a later time stands before theirs. Only times that are signed for count, and only since the
-   * last recovery. See decision 0118 for what this stops and what it does not.
+   * of a later time stands before theirs. Only times that are signed for count. See decision 0118
+   * for what this stops and what it does not.
    */
   #inOrder(signature: LedgerSignature): void {
     const until = signedUntil(signature, this.#keys);

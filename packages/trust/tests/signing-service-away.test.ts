@@ -194,6 +194,14 @@ test('a key id that nobody has costs one question, not one each time it is read;
   await signer.publicKeys([{ alg: 'ed25519', kid: 'svc-2' }]);
   assert.equal(state.asked, bounded);
   assert.ok(await signer.sign('a statement'));
+  // And an id that was asked for is not asked for again when the pace would allow a question.
+  await signer.publicKeys([{ alg: 'ed25519', kid: 'once' }]);
+  clock.advance(4_000);
+  await signer.publicKeys([{ alg: 'ed25519', kid: 'once' }]);
+  const once = state.asked;
+  clock.advance(4_000);
+  await signer.publicKeys([{ alg: 'ed25519', kid: 'once' }]);
+  assert.equal(state.asked, once);
 });
 
 test('a made-up key id while the service is away stops nothing: the list this node has stays, it signs with it and checks with it', async () => {

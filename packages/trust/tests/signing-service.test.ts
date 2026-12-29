@@ -206,7 +206,7 @@ test('one of the two signatures of a checkpoint taken off: what is left is no va
   const stored = f.stream().events.find((event) => (event.data as { kind?: string }).kind === 'checkpoint');
   assert.ok(stored);
   const stripped = { ...checkpoint, body: { ...checkpoint.body, signature: { ...signature, signatures: classical } } } as unknown as LedgerRecord;
-  stored.data = { ...stripped, hash: recordDigest(cryptoRegistry, 'sha-256', stripped) } as never;
+  (stored as { data: unknown }).data = { ...stripped, hash: recordDigest(cryptoRegistry, 'sha-256', stripped) };
   const result = await f.ledger.verify(f.shop);
   assert.ok(result.findings.some(({ code, sequence }) => code === 'checkpoint_invalid' && sequence === checkpoint.sequence), JSON.stringify(result.findings));
 });

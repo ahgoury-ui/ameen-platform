@@ -6,17 +6,13 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   ErrorCodes,
-  PlatformError,
   createCryptoRegistry,
   createLocalSigningService,
   createManualClock,
   cryptoRegistry,
   isPlatformError,
   type CompositeSignature,
-  type ErrorCode,
   type Signature,
-  type SigningKeyRecord,
-  type SigningServicePort,
 } from '@ameen/kernel';
 import { checkSignature, checkpointMessage, createServiceSigner, importVerifyKeys, recordDigest, verifyLedgerExport, type CheckpointStatement, type LedgerRecord, type SignerNotice } from '../src/index.js';
 import { standIn } from './signing-stand-in.js';

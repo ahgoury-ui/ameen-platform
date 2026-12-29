@@ -39,7 +39,7 @@ test('the list of private keys that every deployment has had so far is read as b
   const set = parseSigningKeySet(text);
   assert.deepEqual(set.held.map(({ key, notBefore, notAfter }) => [key.kid, notBefore, notAfter]), makeSigningKeys('x').map(() => ['ledger-a', undefined, undefined]));
   const signer = signerFromSecret(text);
-  assert.ok(await signer.sign('a', '1999-01-01T00:00:00Z'));
+  assert.ok(await signer.sign('a'));
   assert.deepEqual((await signer.publicKeys()).map((key) => Object.keys(key).sort().join()), set.held.map(() => 'alg,kid,spki'));
 });
 

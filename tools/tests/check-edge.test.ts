@@ -90,7 +90,10 @@ async function wayTo(t: TestContext, edge: number, long: 'reset' | 'leave'): Pro
     client.on('error', () => undefined);
     client.once('data', (first) => {
       // The share of ML-KEM-768 alone is 1184 bytes; a first message with the groups of before is a few hundred.
-      if (first.length > 1000) return long === 'reset' ? client.resetAndDestroy() : undefined;
+      if (first.length > 1000) {
+        if (long === 'reset') client.resetAndDestroy();
+        return;
+      }
       const onward = net.connect(edge, '127.0.0.1', () => {
         onward.write(first);
         client.pipe(onward).pipe(client);

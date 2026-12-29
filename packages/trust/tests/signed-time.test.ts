@@ -20,7 +20,7 @@ import {
 import { checkSignature, createLocalSigner, createServiceSigner, importVerifyKeys, timedMessage, verifyChain, verifyLedgerExport, type LedgerSignature, type LedgerSigner } from '../src/index.js';
 import { recoveryAt } from '../src/recovery-record.js';
 import { tenantTarget } from '../src/targets.js';
-import { DAY, START, appendEntries, entry, executedReceipt, exportText, fixture, recordsOf, rejectsWith, signingKeys, type Fixture } from './helpers.js';
+import { DAY, START, appendEntries, entry, executedReceipt, exportText, fixture, rejectsWith, signingKeys, type Fixture } from './helpers.js';
 
 const HOUR = 3_600_000;
 const MINUTE = 60_000;

@@ -7,9 +7,9 @@ Date: 2026-12-29. Work package: WP15, part C. How to use it: the guide [Evidence
 - A group that is not on the list is not taken, because it might hold a secret. It is named in the signed file as not known, and a test with a fully furnished tenant fails.
 - The kind of store is part of each path, because one name may stand for two things.
 
-**It leaves in the parcel of [0115](0115-signed-parcels.md)**: signed, checked offline, a file changed, missing or added is seen, and its end is given out only after `tenant.archive.created` is in the ledger. The ledger comes last and whole, as the export that the tool already checks.
+**It leaves in the parcel of [0115](0115-signed-parcels.md)**: signed, checked offline, a file changed, missing or added is seen. Nothing of it leaves before `tenant.archive.started` is in the ledger, and its end only after `tenant.archive.created` is. A download that breaks off is on record as `tenant.archive.broken_off`. The ledger comes last and whole, as the export that the tool already checks.
 
-**Two people, one of whom answers for privacy.** All customers' personal data leave at once, so it is a change of its own kind, `tenant.archive`: `tenant.manage` asks and `privacy.manage` decides. Nobody can open it alone in an emergency. The person who asked can fetch it for 24 hours, more than once, because a long download may break off. Each time is on record.
+**Two people, one of whom answers for privacy.** All customers' personal data leave at once, so it is a change of its own kind, `tenant.archive`: `tenant.manage` asks and `privacy.manage` decides. Nobody can open it alone in an emergency. The person who asked can fetch it for 24 hours, more than once, because a long download may break off. Each time is on record before it begins, with an id of its own.
 - *A direct download for administrators* was refused: one stolen session would take everything.
 - The privacy role can decide on changes since then. It decides on this kind only; what it may not approve is refused as before.
 

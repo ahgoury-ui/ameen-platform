@@ -3,7 +3,7 @@
  * customers' data in it, so two people decide on it, and the one who asked has a day to take it.
  * See docs/decisions/0116-the-archive-of-a-tenant.md.
  */
-import { ErrorCodes, PlatformError, type JsonObject, type Principal, type TenantScope } from '@ameen/kernel';
+import { ErrorCodes, PlatformError, createIdGenerator, type JsonObject, type Principal, type TenantScope } from '@ameen/kernel';
 import type { ChangeKind } from '@ameen/policy';
 import type { Bundles } from '../bundle/import.js';
 import type { ControlPlaneDeps } from '../deps.js';
@@ -15,6 +15,7 @@ import { contentOf, type Tally } from './content.js';
 export const ARCHIVE_KIND = 'tenant.archive';
 /** How long after it was agreed to and carried out the file can be fetched, as often as it takes. */
 export const FETCH_MS = 24 * 60 * 60_000;
+const ENTRIES = { started: 'tenant.archive.started', created: 'tenant.archive.created', broken_off: 'tenant.archive.broken_off' } as const;
 export const EVERYTHING: JsonObject = Object.freeze({ holds: 'everything' });
 
 /** Agreeing changes nothing by itself: what it permits is read from the request. */
@@ -34,6 +35,7 @@ export interface Archives {
 
 export function createArchives(deps: ControlPlaneDeps, bundles: Bundles, leave: (parcel: Leaving) => AsyncGenerator<Uint8Array>): Archives {
   const { policy: { approvals }, clock } = deps;
+  const ids = createIdGenerator({ clock });
   return Object.freeze({
     async make(scope, by, id) {
       const change = await approvals.get(scope, id);
@@ -42,11 +44,12 @@ export function createArchives(deps: ControlPlaneDeps, bundles: Bundles, leave: 
       if (change.maker.id !== by.id) throw new PlatformError(ErrorCodes.FORBIDDEN, 'control plane: an archive is for whoever asked for it');
       if (clock.now() > Date.parse(change.appliedAt) + FETCH_MS) throw new PlatformError(ErrorCodes.CONFLICT, 'control plane: the day to fetch this archive is over; ask for another');
       const tally: Tally = { leftOut: new Map(), notKnown: new Set(), originals: 0, runningTurns: 0 };
+      const archive = ids.next('arc');
       const about = (): JsonObject => ({
-        change: id, originals: tally.originals, runningTurnsLeftOut: tally.runningTurns,
+        id: archive, change: id, originals: tally.originals, runningTurnsLeftOut: tally.runningTurns,
         leftOut: [...tally.leftOut].sort().map(([name, why]) => ({ name, why })), notKnown: [...tally.notKnown].sort(),
       });
-      const body = leave({ scope, by, kind: 'tenant-archive', type: 'tenant.archive.created', id, about, files: () => contentOf(deps, bundles, scope, tally) });
+      const body = leave({ scope, by, kind: 'tenant-archive', entries: ENTRIES, id: archive, asked: { change: id }, about, files: () => contentOf(deps, bundles, scope, tally) });
       return { name: `${scope.tenantId}-archive-${new Date(clock.now()).toISOString().slice(0, 10)}.tar`, body };
     },
   } satisfies Archives);

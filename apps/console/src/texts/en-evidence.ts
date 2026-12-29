@@ -12,7 +12,7 @@ export const enEvidence = {
   'a.clauses': 'Show the clauses', 'a.makeEvidence': 'Make a pack', 'h.makeEvidence': 'A signed file with the records of these days, changes, models, consent, data requests and this table. Whom you serve is masked in it. That you made it is recorded, and the file is not kept here.',
   'l.firstDay': 'First day', 'l.lastDay': 'Last day', 'h.dayInUtc': 'Year, month and day, such as 2026-01-31. At most 400 days, in UTC.',
   's.integrity': 'Integrity of the ledger', 'h.integrity': 'Reads every record, link and signature as they are stored. It takes a while when there are many.',
-  's.evidencePacks': 'Packs that were made', 'h.evidencePacks': 'By its digest a file can be recognised as one of these.', 'l.framework': 'Framework', 'l.records': 'Records', 'l.made': 'Made',
+  's.evidencePacks': 'Packs that were made', 'h.evidencePacks': 'By its digest a file can be recognised as one of these. One that broke off, or that only ever started, has no digest: a part of it may have left all the same.', 'l.framework': 'Framework', 'l.records': 'Records', 'l.made': 'Made', 'l.begun': 'Begun', 'v.created': 'made', 'v.broken_off': 'broken off',
   'u.gapsFirst': 'Gaps', 'u.noGaps': 'The table names no gap of the platform here. It may still have some that nobody has seen.', 'u.allClauses': 'All clauses', 'u.sources': 'Where this is from', 'u.opened': 'opened', 'u.appliesFrom': 'Applies from',
   'l.clause': 'Clause', 'l.about': 'About', 'l.whose': 'Whose it is', 'l.byWhat': 'What contributes', 'l.confirmed': 'The clause itself',
   'v.fit_platform': 'the platform contributes', 'v.fit_not_met': 'a gap', 'v.fit_customer': 'for you', 'v.fit_not_applicable': 'does not apply',

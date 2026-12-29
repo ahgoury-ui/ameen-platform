@@ -28,7 +28,7 @@ export const evidenceScreens: readonly Screen[] = [
       { kind: 'ask', id: 'integrity', title: 's.integrity', hint: 'h.integrity', actions: [{ id: 'verify', method: 'POST', path: '/audit/verify', title: 'a.verify', hint: 'h.verify', answer: 'show' }] },
       {
         kind: 'list', id: 'packs', title: 's.evidencePacks', hint: 'h.evidencePacks', read: get('/evidence/packs'), next: BY_CURSOR,
-        columns: [col('l.framework', 'framework', 'code'), col('l.firstDay', 'from', 'day'), col('l.lastDay', 'to', 'day'), col('l.records', 'records', 'count'), col('l.made', 'madeAt', 'time'), col('l.who', 'madeBy.id'), col('l.digest', 'digest', 'code')],
+        columns: [col('l.framework', 'framework', 'code'), col('l.firstDay', 'from', 'day'), col('l.lastDay', 'to', 'day'), col('l.state', 'state', 'state'), col('l.begun', 'startedAt', 'time'), col('l.made', 'madeAt', 'time'), col('l.records', 'records', 'count'), col('l.who', 'madeBy.id'), col('l.digest', 'digest', 'code')],
       },
     ],
   },

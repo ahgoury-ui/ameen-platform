@@ -14,6 +14,7 @@ import type { Leaving } from './leaving.js';
 import { forPack, recordsOf, spanOf, type Span } from './records.js';
 
 export const PACKS = 'evidence.packs';
+const ENTRIES = { started: 'evidence.pack.started', created: 'evidence.pack.created', broken_off: 'evidence.pack.broken_off' } as const;
 const DAY_MS = 86_400_000;
 /** A year and what is needed to end it: longer periods are asked for in parts. */
 export const MOST_DAYS = 400;
@@ -144,20 +145,27 @@ export function createEvidencePacks(deps: ControlPlaneDeps, leave: (parcel: Leav
   const { trust, clock, storage: { documents } } = deps;
   const ids = createIdGenerator({ clock });
 
+  /** The list of packs has each from its start, so that one without an end is seen there. */
+  function keeping({ scope, by }: Asked, id: string): NonNullable<Leaving['keep']> {
+    let version = 0;
+    let kept: JsonObject = {};
+    return async (state, at, data) => {
+      kept = { ...kept, ...data, state, ...(state === 'started' ? { startedAt: at, madeBy: actorOf(by) as unknown as JsonObject } : {}), ...(state === 'created' ? { madeAt: at } : {}) };
+      ({ version } = await documents.put(scope, PACKS, id, kept, { ifVersion: version }));
+    };
+  }
+
   async function* parcel(asked: Asked, id: string): AsyncGenerator<Uint8Array> {
     const { scope, by, framework, period: { since, until, from, to } } = asked;
     const span = await spanOf(trust.ledger, scope, since, until);
     const about = { id, framework: framework.id, from, to, ledger: ledgerOfTenant(scope.tenantId), firstRecord: span.first, lastRecord: span.last, records: Math.max(0, span.last - span.first + 1) };
-    yield* leave({
-      scope, by, kind: 'evidence', type: 'evidence.pack.created', id, about: () => about, files: () => filesOf(deps, asked, span),
-      then: async ({ madeAt, data }) => void (await documents.put(scope, PACKS, id, { ...data, madeAt, madeBy: actorOf(by) as unknown as JsonObject }, { ifVersion: 0 })),
-    });
+    yield* leave({ scope, by, kind: 'evidence', entries: ENTRIES, id, asked: { framework: framework.id, from, to }, about: () => about, files: () => filesOf(deps, asked, span), keep: keeping(asked, id) });
   }
 
   return Object.freeze({
     make: (asked) => ((id) => ({ name: `${asked.scope.tenantId}-${asked.framework.id}-${asked.period.from}-${asked.period.to}.tar`, body: parcel(asked, id) }))(ids.next('evp')),
     async list(scope, { limit, cursor }) {
-      const page = await documents.query<JsonObject>(scope, PACKS, { orderBy: { field: 'madeAt', direction: 'desc' }, limit, ...(cursor === undefined ? {} : { cursor }) });
+      const page = await documents.query<JsonObject>(scope, PACKS, { orderBy: { field: 'startedAt', direction: 'desc' }, limit, ...(cursor === undefined ? {} : { cursor }) });
       return { items: page.items.map(({ value }) => value), ...(page.cursor === undefined ? {} : { cursor: page.cursor }) };
     },
   } satisfies EvidencePacks);

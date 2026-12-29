@@ -30,8 +30,8 @@
   {"id": "K29", "title": "Guides, architecture, and a record of every decision with its limits", "shownBy": ["docs/plan/2-ARCHITECTURE.md", "docs/decisions/README.md"], "records": []},
   {"id": "K30", "title": "Checks no change can pass by: tests that were seen failing, borders between modules, reviews", "shownBy": ["tools/verify.mjs", "tools/check-boundaries.mjs", "tools/tests/verify.test.ts"], "records": []},
   {"id": "K31", "title": "Recipes for running it, each looked at for what it leaves open", "shownBy": ["docs/guides/deploy.md", "tools/tests/check-chart.test.ts", "tools/tests/network-policies.test.ts", "tools/tests/check-clouds.test.ts"], "records": []},
-  {"id": "K32", "title": "A read-only view for auditors, this table, and signed evidence that is checked offline", "shownBy": ["docs/guides/evidence.md", "tools/tests/evidence.test.ts"], "records": ["evidence.pack.created"]},
+  {"id": "K32", "title": "A read-only view for auditors, this table, and signed evidence that is checked offline", "shownBy": ["docs/guides/evidence.md", "tools/tests/evidence.test.ts"], "records": ["evidence.pack.*"]},
   {"id": "K33", "title": "What an agent can do is a list: each action with its data, its arguments and the class of its data", "shownBy": ["docs/guides/packs.md", "packages/packs/tests/format.test.ts"], "records": ["pack.overlay.*"]},
   {"id": "K34", "title": "Alerts with a runbook each, and security events for the customer's own system", "shownBy": ["docs/runbooks/README.md", "docs/guides/security-export.md", "tools/tests/observability.test.ts", "tools/tests/security-export.test.ts"], "records": ["security.export.*"]},
-  {"id": "K35", "title": "A customer can leave with everything: all data of a tenant and the originals of its documents", "shownBy": ["docs/guides/evidence.md", "tools/tests/tenant-archive.test.ts"], "records": ["tenant.archive.created"]}
+  {"id": "K35", "title": "A customer can leave with everything: all data of a tenant and the originals of its documents", "shownBy": ["docs/guides/evidence.md", "tools/tests/tenant-archive.test.ts"], "records": ["tenant.archive.*"]}
 ]

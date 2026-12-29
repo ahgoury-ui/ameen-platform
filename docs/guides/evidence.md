@@ -23,7 +23,7 @@ You need the permission `evidence.create`: the roles `auditor`, `risk` and `tena
    ```
    POST /admin/api/evidence/packs   { "framework": "gdpr", "from": "2026-01-01", "to": "2026-12-31" }
    ```
-2. Save the file. The platform does not keep it, only its digest. That it was made is in the ledger (`evidence.pack.created`).
+2. Save the file. The platform does not keep it, only its digest. The ledger says that it was begun and how it ended, as below.
 3. Give the auditor the public keys by another way than the file: `npm run verify:ledger` trusts what you name, and a pack that brought its own keys would prove nothing about who made it.
 
 `read-me.txt` in the file explains the others. The people you serve are masked in it. Names of staff are not.
@@ -72,4 +72,16 @@ The tool reads the files and nothing else: no network, no database. It answers `
 
 Without `--against` you know that the platform signed these records in this order. That they are the records of the ledger, unmasked and whole, only an export of the ledger shows.
 
-**If the download breaks off**, the file has no end and the tool says so. Ask for it again. The end is not given out when the ledger could not record that a pack was made.
+**If the download breaks off**, the file has no end and the tool says so. Ask for it again. One file of a tenant is made at a time. Whoever takes nothing of it for a minute is let go, so that the next can be made.
+
+## Who took what
+
+A file is made while it is sent, so most of it has left before its end is signed. The ledger therefore has an entry before the first byte. When that cannot be written, nothing is sent and the answer is a refusal.
+
+| Entry | What it means |
+| --- | --- |
+| `evidence.pack.started`, `tenant.archive.started` | Who asked, for which framework and period or for which change. Written before anything leaves |
+| `evidence.pack.created`, `tenant.archive.created` | It was made whole, with its digest. Written before the end is given out. It does not say that the end arrived |
+| `evidence.pack.broken_off`, `tenant.archive.broken_off` | It ended early: `reader_gone` or `failed`. Part of it may have left |
+
+An entry that something was started, with no other for the same `id`, means that the server stopped or that the ledger took nothing more. Treat the file as one that may have left in part. The list of packs in the console shows the same states. They also go to your own security system, where that is switched on (guide [Security events](security-export.md)).

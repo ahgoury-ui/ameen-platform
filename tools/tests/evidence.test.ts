@@ -168,7 +168,7 @@ test('that a pack was made is on record and in the list, and what is not on reco
   });
   await assert.rejects(world.pack('demo-auditor'), /cut off|aborted|hang up|ECONNRESET/);
   world.before(undefined);
-  assert.equal((await world.ok(BANK, 'demo-auditor', '/evidence/packs')).items.length, 1);
+  assert.deepEqual((await world.ok(BANK, 'demo-auditor', '/evidence/packs')).items.map(({ state, digest }: JsonObject) => [state, typeof digest]), [['broken_off', 'undefined'], ['created', 'string']]);
   assert.equal((await world.pack('demo-auditor')).status, 200, 'the next one is not kept out by the one that failed');
 });
 

@@ -9,7 +9,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createLocalSigningService, createManualClock, cryptoRegistry, type HeldSigningKey, type JsonObject, type ManualClock, type SigningKey, type SigningKeyRecord } from '@ameen/kernel';
-import { createLocalSigner, createServiceSigner, verifyLedgerExport, type LedgerRecord, type LedgerVerification } from '../src/index.js';
+import { createLocalSigner, createServiceSigner, recordDigest, verifyLedgerExport, type LedgerRecord, type LedgerVerification } from '../src/index.js';
+import { statementOf } from '../src/recovery-record.js';
 import type { FakeStorage } from './fake-storage.js';
 import { DAY, START, entry, executedReceipt, exportText, fixture, rejectsWith, replaceStored, signingKeys, type Fixture } from './helpers.js';
 
@@ -211,6 +212,27 @@ test('what the order reports although nobody forged anything: a clock that ran a
   await healthy(c, 'after the purge');
 });
 
+test('while the key that is reported still signs, a recovery is signed with it and is refused with the rest: such a ledger is recovered after the change, as the guide says', async () => {
+  const change = START + DAY;
+  const clock = createManualClock(START);
+  const f = await node(undefined, file([change]), clock);
+  clock.set(change + 2 * DAY);
+  assert.equal(await busy(f, 10, 0), 'ledger-b');
+  clock.set(START + HOUR);
+  assert.equal(await busy(f, 20, 10), 'ledger-a');
+  await recover(f);
+  const early = await f.ledger.verify(f.shop);
+  assert.equal(early.ok, false);
+  assert.ok(early.findings.some(({ code, detail }) => code === 'recovery_invalid' && /a key signs nothing after its time/.test(detail)), told(early));
+  // After the change the next key signs, and one recovery accepts all of it, the refused recovery included.
+  clock.set(change + 3 * DAY);
+  assert.equal(await busy(f, 10, 30), 'ledger-b');
+  await recover(f);
+  const end = await healthy(f, 'after the change');
+  assert.equal(end.recoveries, 1);
+  assert.ok(end.accepted.some(({ code }) => code === 'recovery_invalid'));
+});
+
 test('a recovery that accepted runs accepted those findings on those records and nothing else: one of them changed, one more of the kind, or one taken away is damage again', async () => {
   const { f } = await ranAhead();
   await recover(f);
@@ -224,6 +246,28 @@ test('a recovery that accepted runs accepted those findings on those records and
   assert.ok(changed.runs?.some(({ code, count }) => code === 'receipt_invalid' && count === 249), JSON.stringify(changed.runs));
   f.stream().events = keep;
   assert.equal((await f.ledger.verify(f.shop)).ok, true);
+  // The record of the same receipt with another time of writing, hashed again, so that it is the same finding on another content: all 250 are there, and they are not the run that was accepted.
+  f.stream().events = keep.map((event) => {
+    if (event.sequence !== target) return event;
+    const { hash: _hash, ...record } = event.data as unknown as LedgerRecord;
+    const other = { ...record, recordedAt: '2026-12-24T08:59:59.000Z' };
+    return { ...event, data: { ...other, hash: recordDigest(cryptoRegistry, 'sha-256', other) } as unknown as JsonObject };
+  });
+  const rehashed = await f.ledger.verify(f.shop);
+  assert.equal(rehashed.ok, false);
+  assert.ok(rehashed.runs?.some(({ code, count }) => code === 'receipt_invalid' && count === 250), JSON.stringify(rehashed.runs));
+  f.stream().events = keep;
+  // What a recovery may state as runs: each of a kind that can be accepted, on records before it, as many as fit between its ends, tied to a digest.
+  const recovery = recordsIn(f).find(({ kind }) => kind === 'recovery') as LedgerRecord;
+  const statement = recovery.body['statement'] as unknown as { runs: { code: string; from: number; through: number; count: number; found: unknown }[] };
+  assert.equal(statement.runs.length, 2);
+  const withRuns = (runs: unknown): LedgerRecord => ({ ...recovery, body: { ...recovery.body, statement: { ...(statement as object), runs } as unknown as JsonObject } });
+  assert.ok(statementOf(recovery));
+  const [run] = statement.runs as [typeof statement.runs[0]];
+  for (const wrong of [{ ...run, through: recovery.sequence }, { ...run, count: run.through - run.from + 2 }, { ...run, count: 0 }, { ...run, from: run.through + 1 }, { ...run, code: 'malformed' }, { ...run, found: 'a digest' }, 'a run']) {
+    assert.equal(statementOf(withRuns([wrong])), undefined, JSON.stringify(wrong));
+  }
+  assert.equal(statementOf(withRuns('runs')), undefined);
   // Somebody with the old key adds one more receipt of the same kind behind the recovery: it is found alone.
   const back = createManualClock(START + 2 * HOUR);
   const holder = await fixture({ signer: createLocalSigner(KEYS[0] as SigningKey[], { clock: back }), storage: f.storage, clock: back, checkpointEvery: 0 });

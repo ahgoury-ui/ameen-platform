@@ -77,7 +77,7 @@ The time of a signature is the clock of the server that made it, and the rule ab
 - **A signature made at a wrong time** is one finding if its key later gets an end before that time: a checkpoint a server signed while its clock said next year, under a key that ends this year.
 - **A clock that runs ahead past the beginning of the next key** while that key is already in the value makes the server sign with the next key; when the clock is put right it signs with the present key again, and what it signs then stands behind a later signature and is reported, until the real change. The same holds for a server whose clock falls back behind the end of a key after the change.
 
-In each case the findings name the key and the times, two operators accept them with one recovery, and they do not come back at later changes of keys: the order is counted from the last recovery. Keep the clocks of the servers set by the same source.
+In each case the findings name the key and the times, two operators accept them with one recovery, and they do not come back at later changes of keys: the order is counted from the last recovery. **Recover such a ledger after the change, when the next key signs.** Before that the server still signs with the key that is reported, each signature is one more finding, and a recovery signed with that key is refused with the rest. Keep the clocks of the servers set by the same source.
 
 ## The length of the value
 

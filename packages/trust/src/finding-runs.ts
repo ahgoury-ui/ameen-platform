@@ -94,6 +94,11 @@ export class FindingRuns {
     return this.#runs.some((run, index) => run.unlisted > 0 && !this.isAccepted(index));
   }
 
+  /** Whether findings that are not listed are in a run no recovery can accept, because something it was found on has no digest. */
+  get unstatable(): boolean {
+    return this.#runs.some((run) => run.unlisted > 0 && run.found === null);
+  }
+
   /** Findings that are in a run nobody accepted and that are not listed one by one. */
   get unlisted(): number {
     return this.#runs.reduce((sum, run, index) => sum + (this.isAccepted(index) ? 0 : run.unlisted), 0);

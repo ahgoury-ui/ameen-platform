@@ -342,7 +342,7 @@ export class ChainVerifier {
 
   /** Whether more was found than can be stated: findings that are neither listed nor in a run. */
   get more(): boolean {
-    return this.#dropped > 0;
+    return this.#dropped > 0 || this.#runs.unstatable;
   }
 
   /**

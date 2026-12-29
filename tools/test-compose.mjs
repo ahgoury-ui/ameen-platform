@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
+import { probeEdge } from './check-edge.mjs';
 import { findEngine, run } from './lib/engine.mjs';
 import { repoRoot } from './lib/files.mjs';
 import { askReader, reachOut } from './lib/image-probes.mjs';
@@ -103,6 +104,13 @@ const CHECKS = [
     assert.equal((await ask('/readyz')).status, 404, 'health is not for the world');
     assert.equal(inspect('migrate', '{{.State.ExitCode}}'), '0');
     assert.match(compose('logs', 'server'), /"server\.started".*"environment":"production","store":"postgres"/);
+  }],
+  ['its edge agrees keys with the hybrid group, and the script takes no certificate it cannot check for an answer', async () => {
+    const edge = { host: '127.0.0.1', port: Number(https), servername: 'localhost' };
+    // The certificate is Caddy's own here, so the script is told to ask whoever answers.
+    const asked = await probeEdge({ ...edge, insecure: true });
+    assert.deepEqual([asked.verdict, asked.protocol], ['offered', 'TLSv1.3'], asked.detail);
+    assert.equal((await probeEdge(edge)).exit, 2, 'without that word it gives no verdict');
   }],
   ['no container holds a secret in its surroundings', () => {
     const values = secrets().map(([, value]) => String(value)).filter((value) => value.length > 20);

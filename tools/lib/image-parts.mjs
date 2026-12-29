@@ -1,7 +1,7 @@
 /** What goes into the container image, by name. What is not named here is not in it (decision 0098). */
 
 /** The programs an operator starts. `lib/` stays out, and with it the demonstration. */
-export const PROGRAMS = Object.freeze(['serve.mjs', 'serve-reader.mjs', 'probe.mjs', 'migrate.mjs', 'make-roles.mjs', 'place-files.mjs', 'backup.mjs', 'restore.mjs', 'make-signing-key.mjs', 'make-wrapping-key.mjs', 'verify-ledger.mjs']);
+export const PROGRAMS = Object.freeze(['serve.mjs', 'serve-reader.mjs', 'probe.mjs', 'migrate.mjs', 'make-roles.mjs', 'place-files.mjs', 'backup.mjs', 'restore.mjs', 'make-signing-key.mjs', 'make-wrapping-key.mjs', 'verify-ledger.mjs', 'check-edge.mjs']);
 
 /** Beside the compiled code of a package: what it reads while it runs. */
 export const DATA_OF = Object.freeze(/** @type {Record<string, readonly string[]>} */ ({ store: ['migrations'], server: ['openapi.json'] }));

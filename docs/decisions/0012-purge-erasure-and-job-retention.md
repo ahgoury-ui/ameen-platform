@@ -40,7 +40,7 @@ What makes this tolerable:
 - An erasure's outcome states, per source, what was erased, and for a source that keeps its data how many items it holds and why. For the ledger: kept as evidence until the retention schedule removes it. For the requests register itself: the request, with the person's identifier and its notes, is kept as the record that it was answered, until the retention rule for `requests` removes it.
 - A receipt's `actor` is what the caller wrote. Callers should use the tenant's customer identifier, never a name, an address or a number that identifies a person outside the tenant.
 
-Left for WP16: sealing record bodies with a key per tenant, so that destroying the key makes a whole ledger unreadable.
+Left for WP16: sealing record bodies with a key per tenant, so that destroying the key makes a whole ledger unreadable. Done in [0117](0117-sealed-at-rest.md).
 
 ## Retention
 

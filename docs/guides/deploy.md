@@ -20,6 +20,7 @@ It runs as a user without rights (`65532:0`, or any other of group 0), with a fi
 | `tools/backup.mjs`, `tools/restore.mjs` | [backup and restore](#backup-and-restore) |
 | `tools/probe.mjs /readyz` | ready or not, by its exit code; also `/livez` |
 | `tools/make-signing-key.mjs` | makes the key that receipts are signed with |
+| `tools/make-wrapping-key.mjs` | makes the key that the keys of tenants are sealed under ([keys](keys.md)) |
 | `tools/make-roles.mjs`, `tools/place-files.mjs` | make the roles of a managed database, and write files where none can be mounted ([clouds](clouds.md)) |
 | `tools/verify-ledger.mjs` | checks an exported ledger |
 
@@ -173,7 +174,7 @@ docker compose up --detach
 
 **Traces, metrics and logs** for a collector of yours: guide [Telemetry](telemetry.md#switch-it-on).
 
-**Keep `secrets/` safe and apart from the data**, above all `backup-key` and `signing-key`: [what is lost without them](#backup-and-restore).
+**Keep `secrets/` safe and apart from the data**, above all `backup-key`, `wrapping-key` and `signing-key`: [what is lost without them](#backup-and-restore).
 
 If the network `172.30.41.0/24` is taken on your machine, change it in three places of `compose.yaml`: the subnet with its range, Caddy's address and `TRUSTED_PROXIES`.
 
@@ -530,6 +531,7 @@ SQL
 |---|---|
 | `backup-key` | **no backup can ever be opened.** Changed: old files need the old one |
 | `signing-key` | the ledgers and receipts of before do not verify any more, and a restore refuses all of them |
+| `wrapping-key` | **nothing a tenant stored can be read**, in the database or in a backup of it ([keys](keys.md)) |
 | `api-key-pepper` | every API key that was issued is worthless |
 | the settings: `settings.json`, `model-routes.json`, `pack-keys.json`, `.env` (Compose) or `ameen.env` and `caddy.env` (systemd), and what you changed in `compose.yaml` or the units; the key of the model provider, secrets of tenants' systems | the server does not start, or does not reach them; they can be made or asked for again |
 

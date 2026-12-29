@@ -49,6 +49,10 @@ All three pass the same conformance suite, so what follows holds for each.
 - **Vectors**: one length per collection; another length is refused. An emptied collection may take a new length. Vectors of zeros are refused.
 - **Order of matches** is the same on every adapter, digit for digit: by the dot product of the stored 32-bit unit vectors, added up in 64 bits, and by id where two are equal. pgvector adds up in 32 bits, so it only preselects: everything within its rounding error of the last place is scored again exactly. Scores are cut to -1 to 1 afterwards, so two matches shown as exactly 1 may be ordered by a difference that is no longer visible.
 
+## Sealing
+
+An adapter made with the option `sealing` (a key service or keys for the store itself, and a list of the document fields that stay readable for finding) seals what the adapter is handed: values, documents, the data of events, payloads of jobs and blobs. Callers of the storage port notice nothing: versions, times to live, lists by prefix and watched streams are as before, and a query by a document field that is not in the list is refused with `validation_failed`. `adapter.keys` gives other modules a keyed digest and a new data key for a tenant, never a key. Without `sealing` an adapter keeps rows as they are given; the server always passes it. What is sealed, what is not, and what the keys mean for backups: [Keys and sealed data](keys.md).
+
 ## PostgreSQL: roles
 
 Create once per server, as its administrator. Choose your own login names; `ameen_app` is fixed, because the migrations grant to it.

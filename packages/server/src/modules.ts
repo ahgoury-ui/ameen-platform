@@ -113,7 +113,8 @@ const networkFetcher: Fetcher = (url, init) => fetch(url, init);
 async function sealingOf({ config, log }: ModulesInput, secrets: Secrets): Promise<SealingOptions> {
   const ref = config.keys.wrappingKeyRef;
   const wrapping = ref === undefined ? undefined : await readSecret(secrets, ref, 'the wrapping key (keys.wrappingKeyRef)');
-  return sealingFor(config, wrapping, () => log('warn', 'keys.not_wrapped', { hint: 'the keys of the tenants are kept readable; set WRAPPING_KEY_REF (npm run make:wrapping-key)' }));
+  return sealingFor(config, wrapping, () => log('warn', 'keys.not_wrapped', { hint: 'the keys of the tenants are kept readable; set WRAPPING_KEY_REF (npm run make:wrapping-key)' }), () =>
+    log('warn', 'keys.unsealed_adopted', { hint: 'a key of a tenant that is kept as it is will be taken and sealed, whoever put it there; unset KEYS_UNSEALED once every tenant was served' }));
 }
 
 async function openStore(input: ModulesInput, secrets: Secrets): Promise<StoreAdapter> {

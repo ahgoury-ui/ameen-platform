@@ -4,7 +4,7 @@ import { createLocalKeyService, memoryKeyVault } from '@ameen/kernel';
 import { PostgresStore } from '../src/index.js';
 import { carry } from './copy-kit.js';
 import { registerConformance } from './helpers.js';
-import { backupUrl, createDatabase, postgresTarget, withPostgres, type TestDatabase } from './postgres-admin.js';
+import { backupUrl, createDatabase, postgresTarget, query, withPostgres, type TestDatabase } from './postgres-admin.js';
 import { dump, sealedCases, type World } from './sealed-kit.js';
 
 await withPostgres('sealed', async () => {
@@ -31,6 +31,9 @@ await withPostgres('sealed', async () => {
         await (await carry({ kind: 'postgres', url: backupUrl(database) }, { kind: 'postgres', url: into.owner })).publish();
         return { restore: async () => void (database = into) };
       },
+      breakErasure: async () => void (await query(database.admin,
+        `CREATE FUNCTION ameen.stop_erasure() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'this test stops the erasure here'; END $$`,
+        `CREATE TRIGGER stop_erasure BEFORE DELETE ON ameen.kv FOR EACH ROW WHEN (OLD.namespace <> 'store.keys') EXECUTE FUNCTION ameen.stop_erasure()`)),
       end: async () => {
         for (const one of made) await one.drop();
       },

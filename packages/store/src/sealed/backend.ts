@@ -144,17 +144,17 @@ function sealedPlatform(platform: PlatformBackend, keyrings: Keyrings): Platform
       if (ifVersion === 0) keyrings.forget(tenantId as TenantId);
       return version;
     },
-    /** The key goes first: what is left if the rows are not all removed, and every copy made before, cannot be opened. */
+    /** The key goes before any row: what is left if the rows are not all removed, and every copy made before, cannot be opened. */
     async markErasure(tenantId, mark, ifVersion) {
       const kept = await platform.markErasure(tenantId, mark, ifVersion);
-      await keyrings.destroy(tenantId as TenantId);
+      await keyrings.destroy(tenantId as TenantId, kept);
       return kept;
     },
   };
 }
 
 export function sealedBackend(backend: Backend, options: SealingOptions, clock: Clock | undefined, onError: (error: unknown) => void): { readonly backend: Backend; readonly keyrings: Keyrings } {
-  const keyrings = new Keyrings(backend.kv, options, clock, onError);
+  const keyrings = new Keyrings(backend.kv, options, clock, onError, (tenantId, mark) => backend.holdings.erase(tenantId, mark, KEYS_NAMESPACE));
   const rings: Rings = async (tenantId) => (await keyrings.load(tenantId)).ring;
   const sealed: Backend = {
     kv: sealedKv(backend.kv, rings),

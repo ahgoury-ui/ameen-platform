@@ -1,5 +1,6 @@
 /** Sealing on the memory store and on SQLite: the conformance suite once more, and the cases of sealing itself. */
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { after } from 'node:test';
 import { createLocalKeyService, memoryKeyVault, type KeyServicePort } from '@ameen/kernel';
 import type { Backend } from '../src/backend.js';
@@ -45,12 +46,18 @@ function remembering(backend: Backend, calls: Call[]): Backend {
 async function memoryWorld(): Promise<World> {
   let calls: Call[] = [];
   let made = memoryBackend();
-  let backend = remembering(made.backend, calls);
+  const broken = { yes: false };
+  /** An erasure that is stopped before the rows go, but not before the keys do. */
+  const stopping = (whole: Backend): Backend => ({ ...whole, holdings: { ...whole.holdings, erase: async (tenantId, mark, namespace) => {
+    if (broken.yes && namespace === undefined) throw new Error('this test stops the erasure here');
+    return whole.holdings.erase(tenantId, mark, namespace);
+  } } });
+  let backend = stopping(remembering(made.backend, calls));
   const opened: StoreAdapter[] = [];
   const again = async (from: readonly Call[]): Promise<void> => {
     made = memoryBackend();
     calls = [];
-    backend = remembering(made.backend, calls);
+    backend = stopping(remembering(made.backend, calls));
     for (const [part, method, args] of from) await (backend[part] as unknown as Record<string, (...args: readonly unknown[]) => Promise<unknown>>)[method]?.(...args);
   };
   const text = (value: unknown): string => (value instanceof Uint8Array ? Buffer.from(value).toString('latin1') : typeof value === 'function' ? JSON.stringify((value as () => unknown)()) : JSON.stringify(value));
@@ -61,6 +68,7 @@ async function memoryWorld(): Promise<World> {
       const copy = [...calls];
       return { restore: () => again(copy) };
     },
+    breakErasure: async () => void (broken.yes = true),
     end: async () => void (await Promise.all(opened.map((store) => store.platform.close(root).catch(() => undefined)))),
   };
 }
@@ -80,6 +88,11 @@ async function sqliteWorld(): Promise<World> {
       const copy = `${path}.backup.db`;
       await (await carry({ kind: 'sqlite', path }, { kind: 'sqlite', path: copy })).publish();
       return { restore: async () => void (path = copy) };
+    },
+    breakErasure: async () => {
+      const database = new DatabaseSync(path);
+      database.exec(`CREATE TRIGGER stop_erasure BEFORE DELETE ON kv WHEN OLD.namespace <> 'store.keys' BEGIN SELECT RAISE(ABORT, 'this test stops the erasure here'); END`);
+      database.close();
     },
     end: async () => void (await Promise.all(opened.map((store) => store.platform.close(root).catch(() => undefined)))),
   };

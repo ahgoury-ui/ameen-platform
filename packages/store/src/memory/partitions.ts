@@ -65,7 +65,8 @@ export class Table<R> {
 /** What a tenant holds in one part of the store: for listing its names and for erasing it. */
 export interface Held {
   groups(tenantId: TenantId): Iterable<string>;
-  clear(tenantId: TenantId): void;
+  /** With `group`, where a part can do that: the rows of that group only. */
+  clear(tenantId: TenantId, group?: string): void;
 }
 
 /** The rows of a range, in key order. */

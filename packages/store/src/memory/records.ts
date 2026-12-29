@@ -55,7 +55,7 @@ export function memoryKv(clock: Clock): MemoryKv {
       return removed;
     },
     groups: (tenantId) => data.of(tenantId).values().flatMap((row) => (live(row) ? [row.group] : [])),
-    clear: (tenantId) => data.of(tenantId).clear(),
+    clear: (tenantId, group) => void (group === undefined ? data.of(tenantId).clear() : data.of(tenantId).prune((row) => row.group === group, Number.MAX_SAFE_INTEGER)),
     size: () => [...data.entries()].reduce((sum, [, table]) => sum + table.size, 0),
   };
 }

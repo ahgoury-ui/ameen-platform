@@ -11,6 +11,8 @@ export interface FileVaultOptions {
   readonly directory: string;
   /** The first seals new files; the others open older ones. None: the files hold the keys as they are, which production refuses. */
   readonly wrapping: readonly AeadKey[];
+  /** Files that hold a key as it is, from a time without a wrapping key, are taken and sealed. Otherwise such a file is refused where there is a wrapping key. */
+  readonly adoptUnsealed?: boolean;
 }
 
 const ALG = 'aes-256-gcm';
@@ -29,7 +31,7 @@ export function parseWrappingKeys(text: string): readonly AeadKey[] {
   return keys as AeadKey[];
 }
 
-export function fileKeyVault({ directory, wrapping }: FileVaultOptions): KeyVault {
+export function fileKeyVault({ directory, wrapping, adoptUnsealed = false }: FileVaultOptions): KeyVault {
   const fileOf = (tenant: string, version: number): string => join(directory, `${tenant}.${version}.key`);
   const content = (tenant: string, version: number, key: Uint8Array): string => JSON.stringify(keepKey(wrapping, tenant, version, key));
   const names = async (tenant: string): Promise<readonly number[]> => {
@@ -50,7 +52,7 @@ export function fileKeyVault({ directory, wrapping }: FileVaultOptions): KeyVaul
       if (codeOf(error) === 'ENOENT') return undefined;
       throw error instanceof SyntaxError ? new PlatformError(ErrorCodes.INTEGRITY_FAILED, 'key service: a key file is not whole') : away(codeOf(error));
     }
-    const { key, renew: due } = takeKey(wrapping, tenant, version, file);
+    const { key, renew: due } = takeKey(wrapping, tenant, version, file, { adoptUnsealed });
     if (due) await renew(tenant, version, key).catch(() => undefined);
     return key;
   };

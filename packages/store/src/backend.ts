@@ -144,8 +144,8 @@ export interface BlobBackend {
 export interface HoldingBackend {
   /** The groups in use, in order. An entry that expired puts no namespace in use. */
   names(tenantId: TenantId, kind: HoldingKind, range: KeyRange): Promise<readonly string[]>;
-  /** Deletes every row of the tenant, whatever it is in, for the erasure with this mark. */
-  erase(tenantId: TenantId, mark: string): Promise<void>;
+  /** Deletes every row of the tenant, whatever it is in, for the erasure with this mark. With `namespace`: the key-value entries of that namespace only, which is how the keys of a tenant go before its rows. */
+  erase(tenantId: TenantId, mark: string, namespace?: string): Promise<void>;
 }
 
 export interface LeaseRow {

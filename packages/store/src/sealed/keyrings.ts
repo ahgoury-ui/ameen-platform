@@ -15,8 +15,11 @@ export interface SealingPlan {
 }
 
 export interface SealingOptions {
-  /** The key service. `inStore`: the wrapping keys of tenants are kept among their own rows, sealed under these keys of the deployment (the first seals), or as they are when there is none. */
-  readonly keys: KeyServicePort | { readonly inStore: readonly AeadKey[] };
+  /**
+   * The key service. `inStore`: the wrapping keys of tenants are kept among their own rows, sealed under these keys of the deployment (the first seals), or as they are when there is none.
+   * `adoptUnsealed`: keys that were kept as they are, from a time without a key of the deployment, are taken and sealed. Otherwise such a row is refused.
+   */
+  readonly keys: KeyServicePort | { readonly inStore: readonly AeadKey[]; readonly adoptUnsealed?: boolean };
   readonly plan?: SealingPlan;
   /** How long this node uses unwrapped keys before it asks the key service again. Default: 30 seconds. */
   readonly cacheMs?: number;
@@ -52,10 +55,13 @@ export class Keyrings {
   readonly #rotateAfterMs: number;
   readonly #onError: (error: unknown) => void;
   readonly #loaded = new Map<string, Promise<Loaded>>();
+  readonly #eraseKeys: ((tenantId: TenantId, mark: string) => Promise<void>) | undefined;
 
-  constructor(kv: KvBackend, options: SealingOptions, clock: Clock | undefined, onError: (error: unknown) => void) {
+  /** `eraseKeys`: deletes the namespace of the keys for a tenant that is being erased, under the mark of that erasure. */
+  constructor(kv: KvBackend, options: SealingOptions, clock: Clock | undefined, onError: (error: unknown) => void, eraseKeys: (tenantId: TenantId, mark: string) => Promise<void>) {
     this.#kv = kv;
-    this.#service = 'inStore' in options.keys ? createLocalKeyService(storeKeyVault(kv, options.keys.inStore), { name: 'store', ...(options.crypto ? { crypto: options.crypto } : {}) }) : options.keys;
+    this.#eraseKeys = 'inStore' in options.keys ? eraseKeys : undefined;
+    this.#service = 'inStore' in options.keys ? createLocalKeyService(storeKeyVault(kv, options.keys.inStore, options.keys.adoptUnsealed), { name: 'store', ...(options.crypto ? { crypto: options.crypto } : {}) }) : options.keys;
     this.#crypto = options.crypto ?? cryptoRegistry;
     this.#clock = clock ?? systemClock;
     this.#cacheMs = options.cacheMs ?? 30_000;
@@ -90,8 +96,10 @@ export class Keyrings {
   }
 
   /** After this nothing that was sealed for the tenant opens, here or in any copy. */
-  async destroy(tenantId: TenantId): Promise<void> {
+  async destroy(tenantId: TenantId, mark: string): Promise<void> {
     try {
+      // Keys that lie among the tenant's rows: nothing but its erasure deletes there now, so they go as its first rows. The service then finds none, or says that one is left.
+      await this.#eraseKeys?.(tenantId, mark);
       await this.#service.destroy(platformScope(), tenantId);
     } finally {
       // Also when the service did it and its answer was lost.

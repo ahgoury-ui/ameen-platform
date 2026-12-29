@@ -53,12 +53,21 @@ test('a new wrapping key in front seals the files again as they are read; an era
   assert.deepEqual(await both.read(b), [{ version: 1, key: key(3) }]);
 });
 
-test('without a wrapping key the files hold the keys as they are, and are sealed once there is one; a wrapping key that is no key is refused without being repeated', async () => {
+test('without a wrapping key the files hold the keys as they are; with one they are refused until the deployment says it adopts them, and are sealed then; a wrapping key that is no key is refused without being repeated', async () => {
   const directory = place();
   await fileKeyVault({ directory, wrapping: [] }).add(a, 1, key(7));
   assert.match(readFileSync(join(directory, 'tenant-a.1.key'), 'utf8'), /"key":"BwcH/);
-  assert.deepEqual(await fileKeyVault({ directory, wrapping: parseWrappingKeys(entry('w1')) }).read(a), [{ version: 1, key: key(7) }]);
+  // Where there is a wrapping key, a file that is not sealed could be anybody's: it is refused, and stays as it is, unless the deployment says it is moving to one.
+  const wrapping = parseWrappingKeys(entry('w1'));
+  await assert.rejects(fileKeyVault({ directory, wrapping }).read(a), code(ErrorCodes.INTEGRITY_FAILED));
+  await assert.rejects(createLocalKeyService(fileKeyVault({ directory, wrapping }), { name: 'file' }).wrap(tenantScope(a), { purpose: 'data', keyId: 'data-1' }, key(1)), code(ErrorCodes.INTEGRITY_FAILED));
+  writeFileSync(join(directory, 'tenant-a.2.key'), JSON.stringify({ v: 1, tenant: a, version: 2, key: Buffer.from(key(66)).toString('base64url') }));
+  await assert.rejects(fileKeyVault({ directory, wrapping }).read(a), code(ErrorCodes.INTEGRITY_FAILED));
+  rmSync(join(directory, 'tenant-a.2.key'));
+  assert.match(readFileSync(join(directory, 'tenant-a.1.key'), 'utf8'), /"key":"BwcH/);
+  assert.deepEqual(await fileKeyVault({ directory, wrapping, adoptUnsealed: true }).read(a), [{ version: 1, key: key(7) }]);
   assert.match(readFileSync(join(directory, 'tenant-a.1.key'), 'utf8'), /"sealed":/);
+  assert.deepEqual(await fileKeyVault({ directory, wrapping }).read(a), [{ version: 1, key: key(7) }]);
   for (const text of ['', 'w1:short', `${entry('w1')} ${entry('w1')}`, 'not a key at all', Array.from({ length: 9 }, (_, n) => entry(`w${n}`)).join(',')]) {
     assert.throws(() => parseWrappingKeys(text), (error: PlatformError) => error.code === ErrorCodes.CREDENTIAL_MISSING && (text.length < 10 || !error.message.includes(text.slice(3, 40))));
   }

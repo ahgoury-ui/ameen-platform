@@ -155,8 +155,9 @@ export function memoryHoldings(parts: Readonly<Record<HoldingKind | 'blobs', Hel
     async names(tenantId, kind, range) {
       return selectRange([...new Set(parts[kind].groups(tenantId))], (name) => name, range);
     },
-    async erase(tenantId, mark) {
+    async erase(tenantId, mark, namespace) {
       erasures.require(tenantId, mark);
+      if (namespace !== undefined) return parts.kv.clear(tenantId, namespace);
       for (const part of Object.values(parts)) part.clear(tenantId);
     },
   };

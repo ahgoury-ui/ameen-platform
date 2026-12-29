@@ -67,10 +67,12 @@ export interface PlatformConfig {
     readonly signingKeyRef?: SecretRef;
   };
   readonly keys: {
-    /** Directory with the wrapping key of each tenant, apart from the database and from its backups. Required for a store that outlives the process, except SQLite outside production, where it lies beside the file. */
+    /** Directory with the wrapping key of each tenant, apart from the database and from its backups. Without it they lie beside the file of SQLite, among the tenant's own rows in PostgreSQL, and in memory with the memory store. */
     readonly directory?: string;
     /** Reference to the keys under which the files of that directory are wrapped: the first for new files, the others for older ones. Required in production. */
     readonly wrappingKeyRef?: SecretRef;
+    /** `adopt`: keys of tenants that were kept as they are, before there was a wrapping key, are taken and sealed. `refuse`: such a key is refused where there is a wrapping key. */
+    readonly unsealed: 'refuse' | 'adopt';
   };
   readonly packs: {
     readonly directory: string;
@@ -179,7 +181,7 @@ export const CONFIG_SPEC: FieldSpec = {
       },
     },
     trust: { type: 'object', fields: { signingKeyRef: { type: 'secretRef' } } },
-    keys: { type: 'object', fields: { directory: { type: 'string', pattern: PATH, expected: 'a directory path' }, wrappingKeyRef: { type: 'secretRef' } } },
+    keys: { type: 'object', fields: { directory: { type: 'string', pattern: PATH, expected: 'a directory path' }, wrappingKeyRef: { type: 'secretRef' }, unsealed: { type: 'enum', values: ['refuse', 'adopt'], default: 'refuse' } } },
     packs: { type: 'object', fields: { directory: { type: 'string', pattern: PATH, expected: 'a directory path', default: './packs' }, trustedKeysPath: { type: 'string', pattern: PATH, expected: 'a file path' } } },
     evidence: { type: 'object', fields: { directory: { type: 'string', pattern: PATH, expected: 'a directory path', default: './frameworks' } } },
     telemetry: {
@@ -251,6 +253,7 @@ export const ENVIRONMENT_MAP: readonly (readonly [name: string, path: string, ki
   ['SIGNING_KEY_REF', 'trust.signingKeyRef', 'text'],
   ['KEYS_DIR', 'keys.directory', 'text'],
   ['WRAPPING_KEY_REF', 'keys.wrappingKeyRef', 'text'],
+  ['KEYS_UNSEALED', 'keys.unsealed', 'text'],
   ['PACKS_TRUSTED_KEYS', 'packs.trustedKeysPath', 'text'],
   ['PACKS_DIR', 'packs.directory', 'text'],
   ['FRAMEWORKS_DIR', 'evidence.directory', 'text'],

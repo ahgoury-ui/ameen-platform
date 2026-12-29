@@ -5,7 +5,7 @@
  * again in a backup from before, for whoever also has the deployment's key. A directory apart from
  * the database, or a key service outside, does not have that price (decision 0117).
  */
-import { ErrorCodes, isPlatformError, keepKey, takeKey, type AeadKey, type KeptKey, type KeyVault, type TenantId } from '@ameen/kernel';
+import { ErrorCodes, PlatformError, isPlatformError, keepKey, takeKey, type AeadKey, type KeptKey, type KeyVault, type TenantId } from '@ameen/kernel';
 import type { KvBackend } from '../backend.js';
 
 const NAMESPACE = 'store.keys';
@@ -16,11 +16,11 @@ const refusedAs = (code: string) => (error: unknown): undefined => {
   throw error;
 };
 
-export function storeKeyVault(kv: KvBackend, wrapping: readonly AeadKey[]): KeyVault {
+export function storeKeyVault(kv: KvBackend, wrapping: readonly AeadKey[], adoptUnsealed = false): KeyVault {
   const write = (tenantId: TenantId, version: number, key: Uint8Array, ifVersion: number | undefined): Promise<unknown> =>
     kv.write(tenantId, NAMESPACE, `${PREFIX}${version}`, ifVersion, () => ({ value: JSON.stringify(keepKey(wrapping, tenantId, version, key)), expiresAt: null }));
   const open = async (tenantId: TenantId, version: number, value: string): Promise<Uint8Array> => {
-    const { key, renew } = takeKey(wrapping, tenantId, version, JSON.parse(value) as KeptKey);
+    const { key, renew } = takeKey(wrapping, tenantId, version, JSON.parse(value) as KeptKey, { adoptUnsealed });
     // Sealed under an earlier key of the deployment: sealed again under the first. The key itself is the same, so whoever writes last changes nothing.
     if (renew) await write(tenantId, version, key, undefined).catch(() => undefined);
     return key;
@@ -38,8 +38,9 @@ export function storeKeyVault(kv: KvBackend, wrapping: readonly AeadKey[]): KeyV
       return open(tenantId, version, row?.value ?? 'null');
     },
     async remove(tenantId) {
-      // A tenant that is being erased takes no more writes: its rows, these among them, go with the erasure that called this.
+      // A tenant that is being erased takes no deletion like this one: there the erasure has removed the rows under its mark before it comes here.
       for (const row of await kv.list(tenantId, NAMESPACE, ALL)) await kv.delete(tenantId, NAMESPACE, row.key, undefined).catch(refusedAs(ErrorCodes.NOT_FOUND));
+      if ((await kv.list(tenantId, NAMESPACE, { ...ALL, fetch: 1 })).length > 0) throw new PlatformError(ErrorCodes.UNAVAILABLE, 'key service: a key of this tenant could not be destroyed');
     },
   };
 }

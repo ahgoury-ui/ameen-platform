@@ -39,11 +39,13 @@ export function sqlHoldings(db: SqlDatabase): HoldingBackend {
         );
         return rows.map(({ name }) => name);
       }),
-    async erase(tenantId, mark) {
-      for (const { table, key, rows } of PARTS) {
+    async erase(tenantId, mark, namespace) {
+      // One namespace is a part of the key-value entries: the same statement, so the same filter, with one condition more.
+      for (const { table, key, rows } of namespace === undefined ? PARTS : PARTS.slice(0, 1)) {
+        const [only, values] = table === 'kv' ? [' AND (CAST($3 AS text) IS NULL OR namespace = $3)', [tenantId, rows, namespace ?? null]] : ['', [tenantId, rows]];
         let gone: number;
         do {
-          gone = await db.erasing(tenantId, mark, (tx) => tx.run(`DELETE FROM ${table} WHERE (${key}) IN (SELECT ${key} FROM ${table} WHERE tenant_id = $1 LIMIT $2)`, [tenantId, rows]));
+          gone = await db.erasing(tenantId, mark, (tx) => tx.run(`DELETE FROM ${table} WHERE (${key}) IN (SELECT ${key} FROM ${table} WHERE tenant_id = $1${only} LIMIT $2)`, values));
         } while (gone > 0);
       }
     },

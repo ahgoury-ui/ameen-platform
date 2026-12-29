@@ -7,6 +7,7 @@ import {
   type KeyServicePort, type KeyVault, type Tenant, type TenantScope,
 } from '@ameen/kernel';
 import { refused } from '../src/conformance/harness.js';
+import { inStoreHardCases } from './sealed-kit-instore.js';
 import { inStoreCases, rotationCases } from './sealed-kit-keys.js';
 import { openCopySource, type CopyPlace, type SealingOptions, type StoreAdapter, type StoreOptions } from '../src/index.js';
 
@@ -24,6 +25,8 @@ export interface World {
   rows(): Promise<string>;
   /** Takes a copy as a backup does. `restore` puts it into an empty place and makes that the data of this world. */
   backup(): Promise<{ restore(): Promise<void> }>;
+  /** From here on a key-value row that is no key of a tenant cannot be deleted: an erasure stops where it would delete the first. */
+  breakErasure(): Promise<void>;
   end(): Promise<void>;
 }
 
@@ -252,6 +255,7 @@ export function sealedCases(name: string, makeWorld: () => Promise<World>): void
 
   rotationCases(run);
   inStoreCases(run);
+  inStoreHardCases(run);
 }
 
 export type Run = (title: string, body: (world: World) => Promise<void>) => void;

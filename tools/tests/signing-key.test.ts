@@ -43,8 +43,15 @@ test('the tool makes a first key, puts a new one in front that begins at a set t
 
   const retired = run(directory, 'make-signing-key.mjs', ['--retire', 'signing-key-2', '--kid', 'ledger-a', '--at', new Date(Date.now() + 3 * HOUR).toISOString().replace(/\.\d+Z$/, 'Z')]);
   assert.equal(retired.status, 0, retired.stderr);
-  const after = JSON.parse(retired.stdout) as { keys: { kid: string }[]; earlier: { kid: string; pkcs8?: string }[] };
-  assert.deepEqual([[...new Set(after.keys.map(({ kid }) => kid))], [...new Set(after.earlier.map(({ kid }) => kid))], after.earlier.some(({ pkcs8 }) => pkcs8 !== undefined)], [['ledger-b'], ['ledger-a'], false]);
+  // The end lies ahead, an hour after the next key begins: the key goes on signing until then, and has its end.
+  const after = JSON.parse(retired.stdout) as { keys: { kid: string; notAfter?: string }[]; earlier: { kid: string }[] };
+  assert.deepEqual([[...new Set(after.keys.map(({ kid }) => kid))], after.earlier, after.keys.filter(({ kid }) => kid === 'ledger-a').every(({ notAfter }) => notAfter !== undefined)], [['ledger-b', 'ledger-a'], [], true]);
+  assert.match(retired.stderr, /ledger-a signs until .* and is valid up to then/);
+  // Taken out now, an hour or two before the next key begins, it would leave a time in which nothing is signed: refused, with that time.
+  const hole = run(directory, 'make-signing-key.mjs', ['--retire', 'signing-key-2', '--kid', 'ledger-a']);
+  assert.deepEqual([hole.status, hole.stdout], [1, '']);
+  assert.match(hole.stderr, /no Ed25519 key of the file could sign from .* until .*, when the next key begins/);
+  assert.match(changed.stderr, /make-signing-key: the value is \d+ bytes long/);
 
   for (const args of [['--after', 'signing-key', '--kid', 'ledger-a'], ['--after', 'signing-key', '--kid', 'ledger-b', '--from', '2020-01-01T00:00:00Z'], ['--after', 'signing-key', '--kid', 'ledger-b', '--from', 'tomorrow'], ['--retire', 'signing-key'], ['--retire', 'signing-key', '--kid', 'ledger-a'], ['--after', 'none'], ['--after', 'signing-key', '--public', 'signing-key']]) {
     const refused = run(directory, 'make-signing-key.mjs', args);

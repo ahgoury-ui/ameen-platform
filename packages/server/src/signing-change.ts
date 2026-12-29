@@ -5,7 +5,7 @@
  */
 import { ErrorCodes, PlatformError, cryptoRegistry, type PrivateKeyRecord, type SignatureAlgorithm, type SigningKeyRecord } from '@ameen/kernel';
 import { makeSigningKeys } from './secrets.js';
-import { parseSigningKeySet } from './signing.js';
+import { parseSigningKeySet, signingGap } from './signing.js';
 
 interface Times {
   readonly notBefore?: string;
@@ -70,30 +70,52 @@ export function changeSigningKeys(text: string, { kid, from, now }: KeyChange): 
     if (until <= now && open) earlier.unshift(open);
     else keys.push({ ...key, notAfter: iso(until) });
   }
-  return checked({ keys, earlier });
+  return checked({ keys, earlier }, now, 'Let the new key begin before the last of them ends.');
 }
 
 /**
- * The file without the private half of the key `kid`, which is valid only up to `at` from then on:
- * for a key that is no longer needed, and for one that somebody else may hold, with the time from
- * which it is not to be believed. What it signed with a later time no longer verifies.
+ * The file in which the key `kid` is valid only up to `at`: for a key that is no longer needed,
+ * and for one that somebody else may hold, with the time from which it is not to be believed. What
+ * it signed after that time no longer verifies. From `at` on it has no private half here; while
+ * `at` lies ahead it keeps it and goes on signing until then. Refused where no key could sign for
+ * a time afterwards: the next key has to be in force first.
  */
-export function retireSigningKey(text: string, kid: string, at: number): SigningKeyFile {
+export function retireSigningKey(text: string, kid: string, at: number, now: number): SigningKeyFile {
   const file = read(text);
   if (!Number.isFinite(at)) throw refuse('the time cannot be read');
   const cut = <T extends Times>(key: T): T => ({ ...key, notAfter: iso(key.notAfter === undefined ? at : Math.min(Date.parse(key.notAfter), at)) });
   if (![...file.keys, ...file.earlier].some((key) => key.kid === kid)) throw refuse(`there is no key ${kid}`);
-  const out = file.keys.filter((key) => key.kid === kid).map((key) => publicOf(cut(key)));
-  if (out.some((open) => open === undefined)) throw refuse('this runtime lacks the algorithm of one of these keys and cannot make its public half; do this where the server runs');
-  const earlier = [...(out as SigningKeyRecord[]), ...file.earlier.map((key) => (key.kid === kid ? cut(key) : key))];
-  for (const key of earlier) {
+  const named = file.keys.filter((key) => key.kid === kid).map(cut);
+  const over = at <= now ? named.map((key) => publicOf(key)) : [];
+  if (over.some((open) => open === undefined)) throw refuse('this runtime lacks the algorithm of one of these keys and cannot make its public half; do this where the server runs');
+  const earlier = [...(over as SigningKeyRecord[]), ...file.earlier.map((key) => (key.kid === kid ? cut(key) : key))];
+  for (const key of [...earlier, ...named]) {
     if (key.notBefore !== undefined && key.notAfter !== undefined && Date.parse(key.notBefore) >= Date.parse(key.notAfter)) throw refuse(`the key ${key.kid} begins at ${key.notBefore}; it cannot end before that. Leave it out of the file instead: nothing it signed is to be believed`);
   }
-  return checked({ keys: file.keys.filter((key) => key.kid !== kid), earlier });
+  const keys = at <= now ? file.keys.filter((key) => key.kid !== kid) : file.keys.map((key) => (key.kid === kid ? cut(key) : key));
+  return checked({ keys, earlier }, now, 'Make the next key first (--after), with a beginning (--from) that every server has the new value by, and take this one out once the next has begun.');
 }
 
-function checked(file: SigningKeyFile): SigningKeyFile {
+/**
+ * The file without one of its earlier public keys: for a key of which nothing that is still kept
+ * was signed, when the value has grown too long for the secret store. What it signed no longer
+ * verifies with this file. A key that can sign is not forgotten: take it out first.
+ */
+export function forgetSigningKey(text: string, kid: string, now: number): SigningKeyFile {
+  const file = read(text);
+  if (file.keys.some((key) => key.kid === kid)) throw refuse(`the key ${kid} can still sign; take it out first (--retire), and forget it when nothing it signed is kept any more`);
+  if (!file.earlier.some((key) => key.kid === kid)) throw refuse(`there is no earlier key ${kid}`);
+  return checked({ keys: file.keys, earlier: file.earlier.filter((key) => key.kid !== kid) }, now, '');
+}
+
+/** Refuses a file no server would start with, or with which the servers would sign nothing for a time. */
+function checked(file: SigningKeyFile, now: number, hint: string): SigningKeyFile {
   if (!file.keys.some(({ alg }) => alg === 'ed25519')) throw refuse('no Ed25519 key that can sign would be left; make the next key first');
+  const gap = signingGap(file.keys, now);
+  if (gap) {
+    const until = Number.isFinite(gap.until) ? `until ${iso(gap.until)}, when the next key begins` : 'and no key begins after that';
+    throw refuse(`no Ed25519 key of the file could sign from ${iso(gap.from)} ${until}: a server would not start then, or would sign nothing. ${hint}`.trim());
+  }
   try {
     parseSigningKeySet(JSON.stringify(file));
   } catch {

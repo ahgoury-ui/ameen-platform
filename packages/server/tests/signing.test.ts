@@ -6,8 +6,8 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { ErrorCodes, PlatformError, createCryptoRegistry, createManualClock, cryptoRegistry, isoTimestamp, platformScope, tenantScope, type Clock, type SigningKeyRecord } from '@ameen/kernel';
 import { SqliteStore } from '@ameen/store';
-import { createTrust, verifyLedgerExport, type LedgerRecord, type LedgerSigner } from '@ameen/trust';
-import { changeSigningKeys, makeSigningKeys, parseSigningKeySet, publicSigningKeys, restoreBackup, retireSigningKey, signerFromSecret, takeBackup } from '../src/index.js';
+import { availableSigningAlgorithms, createTrust, verifyLedgerExport, type LedgerRecord, type LedgerSigner } from '@ameen/trust';
+import { changeSigningKeys, forgetSigningKey, makeSigningKeys, parseSigningKeySet, publicSigningKeys, restoreBackup, retireSigningKey, signerFromSecret, takeBackup } from '../src/index.js';
 import { RESERVED_TENANT, createPlatformLog } from '../src/platform-log.js';
 
 const directory = mkdtempSync(join(tmpdir(), 'ameen-signing-'));
@@ -118,7 +118,7 @@ test('a key that somebody else may hold is taken out with the time from which it
     await trust.ledger.append(shop, event(4, clock));
   });
   // The first key was taken twenty minutes after the start. What it signed after that is not believed any more.
-  const retired = JSON.stringify(retireSigningKey(changed, 'ledger-a', START + 20 * 60_000));
+  const retired = JSON.stringify(retireSigningKey(changed, 'ledger-a', START + 20 * 60_000, START + 2 * HOUR));
   assert.doesNotMatch(JSON.stringify((JSON.parse(retired) as { earlier: unknown }).earlier), /pkcs8/);
   clock.set(START + 2 * HOUR);
   await on(path, clock, signerFromSecret(retired, { clock }), async (trust) => {
@@ -126,8 +126,75 @@ test('a key that somebody else may hold is taken out with the time from which it
     assert.equal(verified.checkpointedThrough, 2, 'the checkpoint of before that time still signs for what it covers');
     assert.deepEqual(verified.findings.map(({ code: finding, detail }) => [finding, /ledger-a was no longer valid at 2026-12-01T08:30:00.000Z/.test(detail)]), [['checkpoint_invalid', true]]);
   });
-  assert.throws(() => retireSigningKey(changed, 'ledger-z', START), code(ErrorCodes.VALIDATION_FAILED));
-  assert.throws(() => retireSigningKey(before, 'ledger-a', START), code(ErrorCodes.VALIDATION_FAILED), 'the only key that can sign is not taken out');
+  assert.throws(() => retireSigningKey(changed, 'ledger-z', START, START), code(ErrorCodes.VALIDATION_FAILED));
+  assert.throws(() => retireSigningKey(before, 'ledger-a', START, START), code(ErrorCodes.VALIDATION_FAILED), 'the only key that can sign is not taken out');
+});
+
+const refusal = (words: RegExp) => (error: unknown): boolean => code(ErrorCodes.VALIDATION_FAILED)(error) && words.test((error as Error).message);
+
+test('a key is not taken out while no other could sign: the tool refuses a value with a time in which nothing would be signed, names that time, and every value it does give starts a server', async () => {
+  const before = firstKey();
+  const changed = JSON.stringify(changeSigningKeys(before, { kid: 'ledger-b', from: START + HOUR, now: START }));
+  // The order that looks natural for a stolen key: the next one is made, and the stolen one taken out at once. The next begins in an hour.
+  assert.throws(() => retireSigningKey(changed, 'ledger-a', START, START), refusal(/no Ed25519 key of the file could sign from 2026-12-01T08:00:00\.000Z until 2026-12-01T09:00:00\.000Z, when the next key begins: a server would not start then, or would sign nothing\. Make the next key first/));
+  assert.throws(() => retireSigningKey(changed, 'ledger-a', START - HOUR, START), refusal(/could sign from 2026-12-01T08:00:00\.000Z until 2026-12-01T09:00:00\.000Z/), 'nor with a time in the past');
+  // An end that lies ahead, and before the next key begins: the same hole, half an hour long.
+  assert.throws(() => retireSigningKey(changed, 'ledger-a', START + HOUR / 2, START), refusal(/could sign from 2026-12-01T08:30:00\.000Z until 2026-12-01T09:00:00\.000Z/));
+  // A new key cannot begin after the last one ended either.
+  const short = JSON.stringify(retireSigningKey(changed, 'ledger-b', START + 2 * HOUR, START));
+  assert.throws(() => changeSigningKeys(short, { kid: 'ledger-c', from: START + 3 * HOUR, now: START }), refusal(/could sign from 2026-12-01T10:00:00\.000Z until 2026-12-01T11:00:00\.000Z, when the next key begins/));
+
+  // An end that lies ahead and after the next key began: the key keeps its private half and signs until then.
+  const planned = retireSigningKey(changed, 'ledger-a', START + 90 * 60_000, START);
+  assert.deepEqual(planned.keys.filter(({ kid }) => kid === 'ledger-a').map(({ notAfter, pkcs8 }) => [notAfter, typeof pkcs8]), availableSigningAlgorithms().map(() => [iso(START + 90 * 60_000), 'string']));
+  assert.deepEqual(planned.earlier, []);
+  const clock = createManualClock(START);
+  assert.match(JSON.stringify(await signerFromSecret(JSON.stringify(planned), { clock }).sign('a statement')), /"kid":"ledger-a"/);
+  // Once the next key signs, the first is taken out with the time from which it is not believed, and loses its private half.
+  const now = START + HOUR + 1;
+  const out = retireSigningKey(changed, 'ledger-a', START + 20 * 60_000, now);
+  assert.deepEqual([[...new Set(out.keys.map(({ kid }) => kid))], [...new Set(out.earlier.map(({ kid }) => kid))], /pkcs8/.test(JSON.stringify(out.earlier))], [['ledger-b'], ['ledger-a'], false]);
+  clock.set(now);
+  assert.match(JSON.stringify(await signerFromSecret(JSON.stringify(out), { clock }).sign('a statement')), /"kid":"ledger-b"/);
+});
+
+test('a start says when a time lies ahead in which no key of the file signs', () => {
+  const [first, second] = [JSON.parse(firstKey('ledger-a')) as object[], JSON.parse(firstKey('ledger-b')) as object[]];
+  // Written by hand: the first key ends half an hour before the second begins.
+  const holed = JSON.stringify({ keys: [...second.map((key) => ({ ...key, notBefore: iso(START + HOUR) })), ...first.map((key) => ({ ...key, notAfter: iso(START + HOUR / 2) }))], earlier: [] });
+  const said: [string, string, Record<string, string>][] = [];
+  signerFromSecret(holed, { clock: createManualClock(START), log: (level, event, fields) => void said.push([level, event, { ...fields }]) });
+  const gap = said.find(([, event]) => event === 'trust.signing_key.gap');
+  assert.deepEqual([gap?.[0], gap?.[2]['from'], gap?.[2]['until']], ['warn', iso(START + HOUR / 2), iso(START + HOUR)]);
+  // A file whose keys follow each other says nothing of the kind.
+  const sound = JSON.stringify(changeSigningKeys(firstKey(), { kid: 'ledger-b', from: START + HOUR, now: START }));
+  said.length = 0;
+  signerFromSecret(sound, { clock: createManualClock(START), log: (level, event, fields) => void said.push([level, event, { ...fields }]) });
+  assert.deepEqual(said.filter(([, event]) => event === 'trust.signing_key.gap'), []);
+});
+
+test('an earlier key of which nothing is kept is left out of the value, and what it signed no longer verifies with it; a key that can sign is not forgotten', async () => {
+  const clock = createManualClock(START);
+  const before = firstKey();
+  const path = join(directory, 'forget.db');
+  const shop = tenantScope('demo-shop');
+  let lines: string[] = [];
+  await on(path, clock, signerFromSecret(before, { clock }), async (trust) => {
+    await trust.ledger.append(shop, event(1, clock));
+    await trust.ledger.append(shop, event(2, clock));
+    for await (const line of trust.ledger.export(shop)) lines.push(line);
+  });
+  const changed = JSON.stringify(changeSigningKeys(before, { kid: 'ledger-b', from: START + HOUR, now: START }));
+  assert.throws(() => forgetSigningKey(changed, 'ledger-a', START), refusal(/the key ledger-a can still sign; take it out first/));
+  assert.throws(() => forgetSigningKey(changed, 'ledger-z', START), refusal(/there is no earlier key ledger-z/));
+  // A day later the first key is over; the next change moves it to the earlier ones.
+  const later = JSON.stringify(changeSigningKeys(changed, { kid: 'ledger-c', from: START + 25 * HOUR, now: START + 24 * HOUR }));
+  assert.equal(verifyLedgerExport(lines, { trustedKeys: publicSigningKeys(later) }).ok, true);
+  const forgotten = forgetSigningKey(later, 'ledger-a', START + 24 * HOUR);
+  assert.deepEqual([forgotten.earlier.length, [...new Set(forgotten.keys.map(({ kid }) => kid))]], [0, ['ledger-c', 'ledger-b']]);
+  assert.ok(JSON.stringify(forgotten).length < later.length - 1000, 'the value is shorter by the key');
+  assert.equal(verifyLedgerExport(lines, { trustedKeys: publicSigningKeys(JSON.stringify(forgotten)) }).ok, false);
+  lines = [];
 });
 
 test('a start with a file in which no key is valid is refused and names the time; one whose last key has an end says so', () => {

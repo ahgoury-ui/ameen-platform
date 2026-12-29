@@ -71,6 +71,26 @@ export function parseSigningKeySet(text: string, crypto: CryptoRegistry = crypto
   }
 }
 
+/**
+ * The first stretch of time from `now` on in which no Ed25519 key of these can sign, although one
+ * signs later or the keys end: `from` is where signing stops, `until` where a key begins again
+ * (infinite where none does). Undefined when a key is valid now and the keys follow each other
+ * without a hole. A last key that ends is no hole here: `from` is then undefined too, see `tellTimes`.
+ */
+export function signingGap(held: readonly (KeyValidity & { readonly alg: string })[], now: number): { readonly from: number; readonly until: number } | undefined {
+  const spans = held.filter(({ alg }) => alg === 'ed25519').map(({ notBefore, notAfter }) => ({ from: notBefore === undefined ? Number.NEGATIVE_INFINITY : Date.parse(notBefore), until: notAfter === undefined ? Number.POSITIVE_INFINITY : Date.parse(notAfter) }));
+  let covered = now;
+  for (;;) {
+    // As far as the keys that are valid at the moment reached so far carry on.
+    const further = Math.max(covered, ...spans.filter(({ from, until }) => from <= covered && covered < until).map(({ until }) => until));
+    if (further === covered) break;
+    covered = further;
+  }
+  if (covered === Number.POSITIVE_INFINITY) return undefined;
+  const next = Math.min(Number.POSITIVE_INFINITY, ...spans.filter(({ from }) => from > covered).map(({ from }) => from));
+  return covered === now || Number.isFinite(next) ? { from: covered, until: next } : undefined;
+}
+
 export interface SignerLog {
   (level: 'info' | 'warn', event: string, fields: Readonly<Record<string, string>>): void;
 }
@@ -88,6 +108,8 @@ function tellTimes({ held }: SigningKeySet, clock: Clock, log: SignerLog): void 
   for (const { key, notBefore } of held) {
     if (notBefore !== undefined && Date.parse(notBefore) > now) log('info', 'trust.signing_key.change_ahead', { kid: key.kid, alg: key.alg, notBefore });
   }
+  const gap = signingGap(held.map(({ key, ...times }) => ({ alg: key.alg, ...times })), now);
+  if (gap) log('warn', 'trust.signing_key.gap', { from: new Date(gap.from).toISOString(), until: new Date(gap.until).toISOString(), hint: 'no key of the file signs between these times: nothing is signed then, and the ledgers stop at their limit' });
   const ends = classical.map(({ notAfter }) => (notAfter === undefined ? Number.POSITIVE_INFINITY : Date.parse(notAfter)));
   const last = Math.max(...ends);
   if (Number.isFinite(last)) log('warn', 'trust.signing_key.ends', { notAfter: new Date(last).toISOString(), hint: 'after this time nothing is signed, and the ledgers stop at their limit; make a new key before it' });

@@ -31,7 +31,7 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 | WP13d | Arabic: urgent messages found by rules, without a model | Opus | Sonnet | not started; branch `wp-13d-arabic-urgent` holds the first attempt; waits for an agreed list of sentences and an Arabic speaker (owner action 6). **No customer use in Arabic before it is done** | |
 | WP14 | Deploy anywhere | Opus | Fable (recipes and guide: Sonnet) | done: part A (image, closed reader, one machine, release key), part A2 (backup and restore, browser tests), part B1 (Helm chart, tried on a cluster), part B2 (release workflow, rehearsed; blue and green), part C (modules for Google, AWS and Azure, planned against stand-ins, never applied: owner action 10) | 2026-12-28 |
 | WP15 | Observability, operations and audit evidence | Opus | Fable (correctness and recipes: Sonnet) | done | 2026-12-29 |
-| WP16 | Security hardening | Fable | Opus | part A (encryption) done 2026-12-29; part B (signing and edge) begun; part C (threat model) not started | |
+| WP16 | Security hardening | Fable | Opus | part A (encryption) done 2026-12-29; part B (signing and edge) built, NOT merged: stopped after three review rounds; part C (threat model) not started | |
 
 **Milestone B:** ready for a supervised pilot with a real customer. Not reached.
 
@@ -83,6 +83,15 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 Done: container runtime installed (Podman, 2026-12-24); GitHub repository created and `main` pushed, verify workflow green (2026-12-23).
 
 ## Log
+
+### WP16, part B — signing and the edge — stopped 2026-12-30 after three review rounds, not merged
+
+- **State:** branch `wp-16b-signing-and-edge` at `9718993`, pull request 15. Nothing of it is on `main`. The plan allows three rounds; a fourth is the owner's decision.
+- **Built:** a signing service behind an asynchronous port; signing keys with a time of validity, held against the time every signature now carries (`signedAt`); two signatures where the runtime can; a recovery that can state more than 200 findings as runs; `tools/check-edge.mjs`, which asks an edge for X25519MLKEM768, and a guide that says for each recipe what its edge offers (decision 0118, on the branch).
+- **Review:** Opus, three rounds. Round 1: 2 blocking (a receipt completed after a change of keys made a sound ledger count as damaged; the documented way to take out a stolen key gave a file no server starts with), checks that no test held, and 6 smaller. Round 2: 3 blocking (one wrong clock spoiled a ledger at the next change of keys; more than 200 signatures after a theft were beyond recovery; nothing said that the version before cannot read the new signatures) and 5 smaller. Those are fixed and confirmed, but for what follows. Round 3: the one below.
+- **Open, must be fixed before the merge:** after a purge has cut an accepted run of damage and more than 200 accepted findings are left, a record that is changed later is found and not listed. The platform's own check says `ok: false`, but `tools/verify-ledger.mjs` says VERIFIED (`packages/trust/src/verify-export.ts`, `finish`: it looks at the list and not at `ok`), and a restore lets the ledger through without a word of damage (`packages/server/src/backup/restore.ts`, `verify` in `lookThrough`: the same). Accepted findings should also give up their place in the list at a purge. A test for each.
+- **Smaller:** a lost end together with more than 200 findings cannot be recovered; a sentence on findings that do not come back is not always true; a new key while the service is away reads as damage for up to 30 seconds; an outstanding receipt is shown to its customer as interrupted; a receipt that is wrong in two ways cannot be accepted.
+- **Checks on `9718993`:** GitHub and the full local verify were still running when this was written.
 
 ### WP16, part A — encryption — done 2026-12-29
 

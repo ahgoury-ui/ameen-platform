@@ -21,12 +21,16 @@ export interface Counters {
   readonly serverRecordsDropped: number;
   readonly serverRecordsFailed: number;
   readonly serverRefusalsUnrecorded: number;
+  /** Sign-ins of staff that the ledger could not take. */
+  readonly signInsUnrecorded: number;
+  /** Entries of ledgers that were removed before they were sent to a tenant's SIEM. */
+  readonly securityEventsLost: number;
   /** Writes in tenants' systems whose outcome nobody knows, and requests about personal data that are late. */
   readonly unfinishedWrites: number;
   readonly lateRequests: number;
 }
 
-export function countersOf({ trust, identity, refusals: recorder, failures }: Pick<Modules, 'trust' | 'identity' | 'refusals' | 'failures'>, refusals: Refusals, caretaker: Pick<Caretaker, 'found'>): Counters {
+export function countersOf({ trust, identity, refusals: recorder, failures, securityExport }: Pick<Modules, 'trust' | 'identity' | 'refusals' | 'failures' | 'securityExport'>, refusals: Refusals, caretaker: Pick<Caretaker, 'found'>): Counters {
   return {
     unreportedLedgerRefusals: trust.ledger.unreportedRefusals(),
     damagedLedgers: failures.damagedLedgers,
@@ -36,6 +40,8 @@ export function countersOf({ trust, identity, refusals: recorder, failures }: Pi
     serverRecordsDropped: recorder.dropped(),
     serverRecordsFailed: recorder.failed(),
     serverRefusalsUnrecorded: refusals.unrecorded(),
+    signInsUnrecorded: failures.signIns,
+    securityEventsLost: securityExport.lost(),
     ...caretaker.found(),
   };
 }

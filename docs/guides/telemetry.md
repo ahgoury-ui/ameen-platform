@@ -51,6 +51,7 @@ Every span, series and log record names its tenant (`ameen.tenant.id`; `ameen-pl
 | `http.server.request.duration` | requests to the API |
 | `ameen.incidents` | what is behind `server.alert` ([server](server.md#watching)); from the start with 0 |
 | `ameen.actions.unfinished` | writes whose outcome nobody knows, for each tenant. Every node with a worker says the same number: take the greatest, not the sum. 0 for a tenant that is suspended or deleted, where nobody looks: that is no word on what is left there |
+| `ameen.security_export.failing` | seconds since the SIEM of a tenant last took its security events, while it does not. Each node with a worker reports the tenants it tried: take the greatest, not the sum |
 | `ameen.telemetry.lost` | records that did not reach the collector, under the tenant they were of: `queue_full`, `unsent`, `refused`. Where a collector refuses a part of a request with several tenants, it does not say whose, and that part is under `ameen-platform` |
 
 **Logs** are the lines of stderr, which stay there as well. Lines from before the server is there are on stderr only.

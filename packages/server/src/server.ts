@@ -25,6 +25,7 @@ import { createModules, type Modules } from './modules.js';
 import { countersOf, createMonitor, type Counters, type Monitor } from './monitor.js';
 import { checkConfig } from './preflight.js';
 import { createRefusals, type Refusals } from './refusals.js';
+import { createExporter, type Exporter } from './security-export/index.js';
 import { createSessions } from './sessions.js';
 import type { StoreAdapter } from '@ameen/store';
 import type { PictureReader } from '@ameen/knowledge';
@@ -68,6 +69,8 @@ export interface PlatformServer {
   counters(): Counters;
   /** Looks after every tenant now, as the worker does from time to time. */
   readonly caretaker: Pick<Caretaker, 'round'>;
+  /** Brings the security events of every tenant to its SIEM, in a process that has a worker. */
+  readonly exporter?: Pick<Exporter, 'sweep'>;
   /** Stops without losing a turn. Calling it again gives the same stop. */
   stop(): Promise<void>;
 }
@@ -81,6 +84,8 @@ const MODELS_MS = 5000;
 /** What is measured gets so long to leave, beside the store that closes, and a last line of the log so long after it. */
 const TOLD_MS = 3000;
 const LAST_LINE_MS = 500;
+/** A request to a tenant's SIEM that is on its way gets so long to end. If it does not, its events are sent again. */
+const EXPORT_MS = 2000;
 const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 interface Parts {
@@ -92,6 +97,7 @@ interface Parts {
   readonly monitor: Monitor;
   readonly worker: Worker | undefined;
   readonly caretaker: Caretaker;
+  readonly exporter: Exporter | undefined;
   readonly http: Server;
 }
 
@@ -118,7 +124,7 @@ async function listenerOf(modules: Modules, log: Log, refusals: Refusals, stream
   const console = await loadConsole(config.server.consoleDirectory);
   if (!console.ready) log('warn', 'console.not_built', { hint: 'npm run build:console builds apps/console' });
   const signIn = createSignIn({ identity, outbound: modules.outbound, storage: store.storage, crypto: cryptoRegistry, clock, production: config.environment === 'production' });
-  const admin = createAdmin({ entrance, controlPlane: modules.controlPlane, signIn, assets: console, description: JSON.stringify(describeRoutes(modules.controlPlane.routes, '/admin/api')), refusals, log, bodyMs: 10_000, production: config.environment === 'production' });
+  const admin = createAdmin({ entrance, controlPlane: modules.controlPlane, signIn, failures: modules.failures, ledger: trust.ledger, clock, assets: console, description: JSON.stringify(describeRoutes(modules.controlPlane.routes, '/admin/api')), refusals, log, bodyMs: 10_000, production: config.environment === 'production' });
   const openapi = JSON.stringify(JSON.parse(await readFile(new URL('../openapi.json', import.meta.url), 'utf8')));
   const ready = (): Promise<boolean> => store.platform.ready(platformScope()).then(() => true);
   return createListener({ entrance, api, admin, assets, streams, channel, openapi, ids: createIdGenerator({ clock }), log, telemetry: modules.telemetry.port, ready, maxInFlight: config.limits.requestsInFlight, maxPerTenant: config.limits.tenantRequestsInFlight });
@@ -141,11 +147,13 @@ function httpServer(listener: Listener, { role, limits, server: { keepAliveMs } 
  * takes no new request, while the turns that run come to their end. Whatever has not ended in time
  * stays in the store with its lease, and another node takes it up. The store is closed last.
  */
-async function drain({ config, modules, log, listener, streams, monitor, worker, caretaker, http }: Parts): Promise<void> {
+async function drain({ config, modules, log, listener, streams, monitor, worker, caretaker, exporter, http }: Parts): Promise<void> {
   const graceMs = config.server.shutdownGraceMs;
   log('info', 'server.stopping', { inFlight: listener.inFlight() });
   listener.announceStop();
   const jobs = worker?.stop();
+  // What it did not send yet stays in the ledger, and is sent by the next worker.
+  const exported = exporter?.stop();
   await pause(Math.min(NOTICE_MS, graceMs));
   listener.stopAccepting();
   const closed = new Promise<void>((resolve) => void http.close(() => resolve()));
@@ -160,7 +168,7 @@ async function drain({ config, modules, log, listener, streams, monitor, worker,
   await Promise.race([closed, pause(500)]);
   http.closeAllConnections();
   await closed;
-  await Promise.all([monitor.stop(), caretaker.stop()]);
+  await Promise.all([monitor.stop(), caretaker.stop(), Promise.race([exported, pause(EXPORT_MS)])]);
   await Promise.race([modules.models.settled().then(() => modules.modelLife.settled()), pause(MODELS_MS)]);
   const written = (await Promise.all([modules.identity.settled(5000), modules.refusals.settled(5000)])).every(Boolean);
   if (!written) log('error', 'server.records.unwritten', {});
@@ -215,14 +223,16 @@ export async function startServer(options: ServerOptions): Promise<PlatformServe
     const counters = (): Counters => countersOf(modules, refusals, caretaker);
     const monitor = createMonitor({ counters, refresh: () => modules.mode.refresh(), telemetry: telemetry.port, log });
     const worker = role === 'edge' ? undefined : createWorker({ store: modules.store, runtime: modules.runtime, retention: modules.trust.retention, knowledge: modules.knowledge, prepare: (scope) => modules.web.get(scope), clock, log, workerId: nodeId, leaseMs: 2 * config.limits.turnTimeoutMs + 60_000 });
+    const exporter = role === 'edge' ? undefined : createExporter({ platform: modules.store.platform, delivery: modules.securityExport.delivery, telemetry: telemetry.port, log, now: () => clock.now() });
     const http = httpServer(listener, config);
     const port = await listen(http, server.host, server.port);
     monitor.start();
     worker?.start();
     if (worker) caretaker.start();
+    await exporter?.start();
     log('info', 'server.started', { role, environment: config.environment, store: config.store.kind, model: config.model.provider, port, node: nodeId });
     let stopping: Promise<void> | undefined;
-    return { address: { host: server.host, port }, role, modules, counters, caretaker, stop: () => (stopping ??= drain({ config, modules, log, listener, streams, monitor, worker, caretaker, http })) };
+    return { address: { host: server.host, port }, role, modules, counters, caretaker, ...(exporter ? { exporter } : {}), stop: () => (stopping ??= drain({ config, modules, log, listener, streams, monitor, worker, caretaker, exporter, http })) };
   } catch (error) {
     await modules.store.platform.close(platformScope()).catch(() => undefined);
     await telemetry.close(LAST_LINE_MS);

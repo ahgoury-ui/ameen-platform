@@ -1,0 +1,664 @@
+{
+ "source": "https://schema.ocsf.io/api/1.10.0, read on 2026-12-29: of each class and object the attributes that are required and those the platform writes",
+ "classes": {
+  "authentication": {
+   "uid": 3002,
+   "category": 3,
+   "constraints": {
+    "at_least_one": [
+     "service",
+     "dst_endpoint"
+    ]
+   },
+   "attributes": {
+    "disposition_id": {
+     "type": "integer_t",
+     "values": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23,
+      24,
+      25,
+      26,
+      27,
+      99
+     ]
+    },
+    "time": {
+     "type": "timestamp_t",
+     "required": true
+    },
+    "status_detail": {
+     "type": "string_t"
+    },
+    "action_id": {
+     "type": "integer_t",
+     "values": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      99
+     ]
+    },
+    "user": {
+     "type": "object:user",
+     "required": true
+    },
+    "metadata": {
+     "type": "object:metadata",
+     "required": true
+    },
+    "type_uid": {
+     "type": "long_t",
+     "required": true,
+     "values": [
+      300200,
+      300201,
+      300202,
+      300203,
+      300204,
+      300205,
+      300206,
+      300207,
+      300299
+     ]
+    },
+    "status_code": {
+     "type": "string_t"
+    },
+    "service": {
+     "type": "object:service"
+    },
+    "status_id": {
+     "type": "integer_t",
+     "values": [
+      0,
+      1,
+      2,
+      99
+     ]
+    },
+    "type_name": {
+     "type": "string_t"
+    },
+    "activity_id": {
+     "type": "integer_t",
+     "required": true,
+     "values": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      99
+     ]
+    },
+    "is_alert": {
+     "type": "boolean_t"
+    },
+    "actor": {
+     "type": "object:actor"
+    },
+    "message": {
+     "type": "string_t"
+    },
+    "category_uid": {
+     "type": "integer_t",
+     "required": true,
+     "values": [
+      3
+     ]
+    },
+    "severity_id": {
+     "type": "integer_t",
+     "required": true,
+     "values": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      99
+     ]
+    },
+    "class_uid": {
+     "type": "integer_t",
+     "required": true,
+     "values": [
+      3002
+     ]
+    }
+   }
+  },
+  "entity_management": {
+   "uid": 3004,
+   "category": 3,
+   "attributes": {
+    "disposition_id": {
+     "type": "integer_t",
+     "values": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23,
+      24,
+      25,
+      26,
+      27,
+      99
+     ]
+    },
+    "time": {
+     "type": "timestamp_t",
+     "required": true
+    },
+    "status_detail": {
+     "type": "string_t"
+    },
+    "action_id": {
+     "type": "integer_t",
+     "values": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      99
+     ]
+    },
+    "metadata": {
+     "type": "object:metadata",
+     "required": true
+    },
+    "type_uid": {
+     "type": "long_t",
+     "required": true,
+     "values": [
+      300400,
+      300401,
+      300402,
+      300403,
+      300404,
+      300405,
+      300406,
+      300407,
+      300408,
+      300409,
+      300410,
+      300411,
+      300412,
+      300413,
+      300499
+     ]
+    },
+    "entity": {
+     "type": "object:managed_entity",
+     "required": true
+    },
+    "status_code": {
+     "type": "string_t"
+    },
+    "status_id": {
+     "type": "integer_t",
+     "values": [
+      0,
+      1,
+      2,
+      99
+     ]
+    },
+    "type_name": {
+     "type": "string_t"
+    },
+    "activity_id": {
+     "type": "integer_t",
+     "required": true,
+     "values": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      99
+     ]
+    },
+    "is_alert": {
+     "type": "boolean_t"
+    },
+    "actor": {
+     "type": "object:actor"
+    },
+    "message": {
+     "type": "string_t"
+    },
+    "category_uid": {
+     "type": "integer_t",
+     "required": true,
+     "values": [
+      3
+     ]
+    },
+    "severity_id": {
+     "type": "integer_t",
+     "required": true,
+     "values": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      99
+     ]
+    },
+    "class_uid": {
+     "type": "integer_t",
+     "required": true,
+     "values": [
+      3004
+     ]
+    }
+   }
+  },
+  "detection_finding": {
+   "uid": 2004,
+   "category": 2,
+   "attributes": {
+    "disposition_id": {
+     "type": "integer_t",
+     "values": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23,
+      24,
+      25,
+      26,
+      27,
+      99
+     ]
+    },
+    "time": {
+     "type": "timestamp_t",
+     "required": true
+    },
+    "status_detail": {
+     "type": "string_t"
+    },
+    "action_id": {
+     "type": "integer_t",
+     "values": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      99
+     ]
+    },
+    "metadata": {
+     "type": "object:metadata",
+     "required": true
+    },
+    "type_uid": {
+     "type": "long_t",
+     "required": true,
+     "values": [
+      200400,
+      200401,
+      200402,
+      200403,
+      200499
+     ]
+    },
+    "status_code": {
+     "type": "string_t"
+    },
+    "status_id": {
+     "type": "integer_t",
+     "values": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      99
+     ]
+    },
+    "finding_info": {
+     "type": "object:finding_info",
+     "required": true
+    },
+    "type_name": {
+     "type": "string_t"
+    },
+    "activity_id": {
+     "type": "integer_t",
+     "required": true,
+     "values": [
+      0,
+      1,
+      2,
+      3,
+      99
+     ]
+    },
+    "is_alert": {
+     "type": "boolean_t"
+    },
+    "message": {
+     "type": "string_t"
+    },
+    "category_uid": {
+     "type": "integer_t",
+     "required": true,
+     "values": [
+      2
+     ]
+    },
+    "severity_id": {
+     "type": "integer_t",
+     "required": true,
+     "values": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      99
+     ]
+    },
+    "class_uid": {
+     "type": "integer_t",
+     "required": true,
+     "values": [
+      2004
+     ]
+    }
+   }
+  }
+ },
+ "objects": {
+  "metadata": {
+   "attributes": {
+    "tenant_uid": {
+     "type": "string_t"
+    },
+    "type": {
+     "type": "string_t"
+    },
+    "logged_time": {
+     "type": "timestamp_t"
+    },
+    "version": {
+     "type": "string_t",
+     "required": true
+    },
+    "log_name": {
+     "type": "string_t"
+    },
+    "original_time": {
+     "type": "string_t"
+    },
+    "profiles": {
+     "type": "string_t",
+     "array": true
+    },
+    "product": {
+     "type": "object:product",
+     "required": true
+    },
+    "uid": {
+     "type": "string_t"
+    },
+    "sequence": {
+     "type": "integer_t"
+    },
+    "event_code": {
+     "type": "string_t"
+    }
+   }
+  },
+  "product": {
+   "constraints": {
+    "at_least_one": [
+     "name",
+     "uid"
+    ]
+   },
+   "attributes": {
+    "name": {
+     "type": "string_t"
+    },
+    "version": {
+     "type": "string_t"
+    },
+    "uid": {
+     "type": "string_t"
+    },
+    "vendor_name": {
+     "type": "string_t"
+    }
+   }
+  },
+  "managed_entity": {
+   "constraints": {
+    "at_least_one": [
+     "name",
+     "uid",
+     "device",
+     "group",
+     "org",
+     "policy",
+     "user"
+    ]
+   },
+   "attributes": {
+    "name": {
+     "type": "string_t"
+    },
+    "type": {
+     "type": "string_t"
+    },
+    "version": {
+     "type": "string_t"
+    },
+    "user": {
+     "type": "object:user"
+    },
+    "uid": {
+     "type": "string_t"
+    },
+    "type_id": {
+     "type": "integer_t",
+     "values": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      99
+     ]
+    }
+   }
+  },
+  "finding_info": {
+   "attributes": {
+    "title": {
+     "type": "string_t"
+    },
+    "product": {
+     "type": "object:product"
+    },
+    "uid": {
+     "type": "string_t",
+     "required": true
+    },
+    "types": {
+     "type": "string_t",
+     "array": true
+    },
+    "created_time": {
+     "type": "timestamp_t"
+    },
+    "product_uid": {
+     "type": "string_t"
+    }
+   }
+  },
+  "user": {
+   "constraints": {
+    "at_least_one": [
+     "account",
+     "name",
+     "uid"
+    ]
+   },
+   "attributes": {
+    "name": {
+     "type": "username_t"
+    },
+    "type": {
+     "type": "string_t"
+    },
+    "uid": {
+     "type": "string_t"
+    },
+    "type_id": {
+     "type": "integer_t",
+     "values": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      99
+     ]
+    }
+   }
+  },
+  "actor": {
+   "constraints": {
+    "at_least_one": [
+     "process",
+     "user",
+     "iam_role",
+     "invoked_by",
+     "session",
+     "application",
+     "app_name",
+     "app_uid"
+    ]
+   },
+   "attributes": {
+    "user": {
+     "type": "object:user"
+    }
+   }
+  },
+  "service": {
+   "constraints": {
+    "at_least_one": [
+     "name",
+     "uid"
+    ]
+   },
+   "attributes": {
+    "name": {
+     "type": "string_t"
+    },
+    "version": {
+     "type": "string_t"
+    },
+    "uid": {
+     "type": "string_t"
+    }
+   }
+  }
+ }
+}

@@ -5,7 +5,7 @@ import { cryptoRegistry, tenantScope } from '@ameen/kernel';
 import type { TransportReply, TransportRequest } from '@ameen/action-gateway';
 import { createDemoStaff, CONSOLE_HOST } from '../lib/demo-staff.mjs';
 import { send, type Answer } from '../lib/http-client.mjs';
-import { PLATFORM, adminWorld, hostOf, type AdminWorld } from './admin-helpers.js';
+import { PLATFORM, adminWorld, hostOf, watched, type AdminWorld } from './admin-helpers.js';
 
 const SHOP = 'demo-shop';
 const SITE = 'http://localhost:1';
@@ -73,6 +73,28 @@ test('the way in: to the issuer with a challenge, back with a code, and a cookie
   assert.match(String(out.headers['set-cookie']), new RegExp(`${SESSION}=; .*Max-Age=0`));
   assert.equal((await get('/admin/api/me', own)).status, 401);
   assert.equal((await send(server.address, hostOf(SHOP), '/admin/api/me', { token: session.slice(SESSION.length + 1) })).status, 401);
+
+  // Both are on the tenant's own record, once each.
+  const { records } = await server.modules.trust.ledger.read(tenantScope(SHOP), { limit: 1000 });
+  assert.deepEqual(records.filter(({ body }) => String(body['type']).startsWith('server.staff.')).map(({ body }) => [body['type'], body['actor']]), ['signed_in', 'signed_out'].map((what) => [`server.staff.${what}`, { kind: 'staff', id: 'demo-admin' }]));
+});
+
+test('a ledger that takes nothing keeps no staff out: the sign-in goes on, is said in the log and counted', async (t) => {
+  let token = '';
+  let broken = false;
+  const world = await adminWorld(t, {
+    site: SITE, settings: { outbound: [{ origin: SITE }] },
+    server: { transport: async () => ({ status: 200, headers: {}, body: new TextEncoder().encode(JSON.stringify({ id_token: token })) }), wrapStore: watched((call, args) => { if (broken && call.startsWith('events.append') && JSON.stringify(args).includes('server.staff.signed_in')) throw new Error('no room'); }) },
+  });
+  const { staff, server } = world;
+  const get = (path: string, headers: Record<string, string> = {}): Promise<Answer> => send(server.address, hostOf(SHOP), path, { headers });
+  const start = await get(`/admin/session/start?issuer=${encodeURIComponent(staff.issuer(SHOP).issuer)}`);
+  const { state = '', nonce = '' } = Object.fromEntries(new URL(String(start.headers.location)).searchParams);
+  token = staff.token(SHOP, 'demo-admin', { nonce });
+  broken = true;
+  const back = await get(`/admin/session/callback?code=c&state=${state}`, { cookie: cookieOf(start, FLOW) });
+  assert.deepEqual([back.headers.location, server.counters().signInsUnrecorded], ['/admin', 1]);
+  assert.ok(world.log.some(({ event, fields }) => event === 'console.sign_in.unrecorded' && fields['tenant'] === SHOP));
 });
 
 test('a sign-in that is not this browser\'s own, or whose token is not for it, ends nowhere', async (t) => {
@@ -104,6 +126,8 @@ test('a sign-in that is not this browser\'s own, or whose token is not for it, e
     assert.equal(cookieOf(answer, SESSION), `${SESSION}=`, what);
   }
   assert.equal((await get('/admin/session/start?issuer=https://evil.example')).status, 404, 'only to an issuer this tenant has');
+  const recorded = (await world.ledger(SHOP)).filter(({ type }) => type.startsWith('server.staff.'));
+  assert.ok(recorded.length > 0 && recorded.every(({ type, data }) => type === 'server.staff.sign_in_failed' && /^[a-z0-9_]+$/.test(String(data['reason']))), JSON.stringify(recorded));
   assert.doesNotMatch(JSON.stringify(world.log), new RegExp(good().split('.')[2] as string));
 });
 

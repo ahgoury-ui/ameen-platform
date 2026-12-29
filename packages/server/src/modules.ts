@@ -35,6 +35,7 @@ import { createSandbox } from './sandbox.js';
 import { makeSigningKeys, openSecrets, parseSigningKeys, readPeppers, readSecret } from './secrets.js';
 import type { OperatorSettings } from './settings.js';
 import type { HeaderSource, Telemetry } from './telemetry/index.js';
+import { createSecurityExport, type SecurityExport } from './security-export/index.js';
 import { createWebSettings, type WebSettingsStore } from './web-settings.js';
 
 export interface ModulesInput {
@@ -64,6 +65,7 @@ export interface ModulesInput {
 export interface Failures {
   checkpoints: number;
   damagedLedgers: number;
+  signIns: number;
 }
 
 export interface Modules {
@@ -93,6 +95,8 @@ export interface Modules {
   readonly runtime: AgentRuntime;
   readonly mode: PlatformMode;
   readonly web: WebSettingsStore;
+  /** Brings security events to the address a tenant named for them. */
+  readonly securityExport: SecurityExport;
   readonly controlPlane: ControlPlane;
   /** Records of requests the server itself refused, written after the answer. */
   readonly refusals: Recorder;
@@ -254,7 +258,7 @@ export async function createModules(input: ModulesInput): Promise<Modules> {
     const { storage, platform } = store;
     input.onStage('signing_key');
     const signer = await signerOf(input, secrets);
-    const failures: Failures = { checkpoints: 0, damagedLedgers: 0 };
+    const failures: Failures = { checkpoints: 0, damagedLedgers: 0, signIns: 0 };
     const trust = trustOf(input, store, signer, failures);
     const transport = input.transport ?? createNodeTransport();
     const outbound = createOutbound({ transport, resolver: createDnsResolver(), allow: settings.outbound });
@@ -282,10 +286,11 @@ export async function createModules(input: ModulesInput): Promise<Modules> {
     const mode = createPlatformMode({ storage, ledger: trust.ledger, clock, log });
     const web = createWebSettings({ storage, ledger: trust.ledger, identity, clock, limits: config.limits });
     const runtime: AgentRuntime = runtimeOf(input, { store, trust, registry, gateway, models, modelLife, knowledge, mode, web });
-    const controlPlane = createControlPlane({ storage, platform, trust, signer, identity, policy, packs, registry, overlays, gateway, models, modelLife, examine, knowledge, runtime, web, mode, credentials: secrets, sandbox: createSandbox({ packs, clock, defaultTimeoutMs, secretSchemes: config.secrets.schemes }), reservedScope, clock, crypto: cryptoRegistry, ...(config.region === undefined ? {} : { region: config.region }) });
+    const securityExport = createSecurityExport({ storage, ledger: trust.ledger, secrets, outbound, clock, crypto: cryptoRegistry, node: input.nodeId, log });
+    const controlPlane = createControlPlane({ storage, platform, trust, signer, identity, policy, packs, registry, overlays, gateway, models, modelLife, examine, knowledge, runtime, web, securityExport, mode, credentials: secrets, sandbox: createSandbox({ packs, clock, defaultTimeoutMs, secretSchemes: config.secrets.schemes }), reservedScope, clock, crypto: cryptoRegistry, ...(config.region === undefined ? {} : { region: config.region }) });
     for (const kind of [...identity.changes.kinds, ...controlPlane.kinds]) policy.approvals.register(kind);
     const refusals = refusalsOf(trust, clock);
-    return Object.freeze({ config, settings, clock, store, secrets, outbound, trust, signerKeys: await signer.publicKeys(), identity, identityReads: createIdentityReads(identity), policy, packs, registry, overlays, gateway, models, modelLife, knowledge, reader, ...(pictureReader ? { pictureReader } : {}), runtime, mode, web, controlPlane, refusals, failures, telemetry });
+    return Object.freeze({ config, settings, clock, store, secrets, outbound, trust, signerKeys: await signer.publicKeys(), identity, identityReads: createIdentityReads(identity), policy, packs, registry, overlays, gateway, models, modelLife, knowledge, reader, ...(pictureReader ? { pictureReader } : {}), runtime, mode, web, securityExport, controlPlane, refusals, failures, telemetry });
   } catch (error) {
     await store.platform.close(platformScope()).catch(() => undefined);
     throw error;

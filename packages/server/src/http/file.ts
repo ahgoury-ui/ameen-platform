@@ -28,6 +28,8 @@ export async function sendFile(response: ServerResponse, { name, body }: Downloa
   response.once('close', () => gone.abort());
   try {
     response.writeHead(200, { ...SAFE_HEADERS, 'content-type': 'application/x-tar', 'content-disposition': `attachment; filename="${name.replace(/[^A-Za-z0-9._-]/g, '_')}"` });
+    // The head goes now. With the first piece it would wait for the server to come round to its sockets, and a file that fails before that would end a connection that had said nothing.
+    response.flushHeaders();
     socket?.setTimeout(STILL_MS);
     for (; !next.done && !response.destroyed; next = await pieces.next()) {
       for (let at = 0; at < next.value.byteLength && !response.destroyed; at += PART) {

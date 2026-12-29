@@ -15,6 +15,7 @@ import {
   type IsoTimestamp,
   type JsonObject,
   type LeasedJob,
+  type RetentionTarget,
   type StoragePort,
   type TenantScope,
 } from '@ameen/kernel';
@@ -27,13 +28,6 @@ const SCHEDULE_KEY = 'retention.schedule';
 const DAY_MS = 86_400_000;
 const MAX_DAYS = 36_500;
 const MIN_INTERVAL_MS = 60_000;
-
-/** Something that holds data with a lifetime. Trust supplies the ledger, consent records, closed requests and finished jobs; other packages add theirs. */
-export interface RetentionTarget {
-  readonly name: string;
-  /** Removes what is older than `before` and returns how many items went. Must be safe to repeat. */
-  purge(scope: TenantScope, before: IsoTimestamp): Promise<number>;
-}
 
 export interface RetentionSchedule {
   /** Grows by 1 with every change. */

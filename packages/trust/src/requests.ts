@@ -18,6 +18,7 @@ import {
   type AuditLedgerPort,
   type Clock,
   type CryptoRegistry,
+  type DataSubjectSource,
   type IdGenerator,
   type IsoTimestamp,
   type JsonObject,
@@ -27,10 +28,9 @@ import {
   type TenantScope,
 } from '@ameen/kernel';
 import { checkActor, checkName, checkText, checkTime, invalid, iso } from './checks.js';
-import { collectFrom, eraseFrom, type DataSubjectSource, type SourceOutcomes } from './fulfilment.js';
+import type { Erasures } from './erasures.js';
+import { collectFrom, eraseFrom, type SourceOutcomes } from './fulfilment.js';
 import { recordedActor } from './persons.js';
-
-export type { DataSubjectSource } from './fulfilment.js';
 
 export const REQUESTS = 'trust.requests';
 const DAY_MS = 86_400_000;
@@ -107,6 +107,8 @@ export interface RequestsOptions {
   readonly ledger: AuditLedgerPort;
   readonly sources: readonly DataSubjectSource[];
   readonly ids: IdGenerator;
+  /** Marks a person for the time of their erasure. */
+  readonly erasures: Pick<Erasures, 'during'>;
   readonly clock?: Clock;
   readonly crypto?: CryptoRegistry;
   /** Days from receipt to deadline. Default 30. */
@@ -137,6 +139,7 @@ class Requests implements DataSubjectRequests {
   readonly #ledger: AuditLedgerPort;
   readonly #sources: readonly DataSubjectSource[];
   readonly #ids: IdGenerator;
+  readonly #erasures: Pick<Erasures, 'during'>;
   readonly #clock: Clock;
   readonly #crypto: CryptoRegistry;
   readonly #responseMs: number;
@@ -157,6 +160,7 @@ class Requests implements DataSubjectRequests {
     this.#ledger = options.ledger;
     this.#sources = sources;
     this.#ids = options.ids;
+    this.#erasures = options.erasures;
     this.#clock = options.clock ?? systemClock;
     this.#crypto = options.crypto ?? cryptoRegistry;
     this.#responseMs = days * DAY_MS;
@@ -276,7 +280,8 @@ class Requests implements DataSubjectRequests {
       at = (await this.#change(scope, request.id, (stored) => (this.#workable(stored), { ...stored, erasedSoFar: { ...stored.erasedSoFar, ...erased } }))).version;
     };
     try {
-      return { sources: await eraseFrom(this.#sources, scope, request.subjectId, request.erasedSoFar ?? {}, progress), version: at };
+      const sources = await this.#erasures.during(scope, request.subjectId, () => eraseFrom(this.#sources, scope, request.subjectId, request.erasedSoFar ?? {}, progress));
+      return { sources, version: at };
     } catch (error) {
       throw Object.assign(error instanceof Error ? error : new Error(String(error)), { erasedSoFar: erased });
     }

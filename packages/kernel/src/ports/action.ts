@@ -22,6 +22,8 @@ export interface ActionRequest {
   readonly strategyLevel: AutonomyLevel;
   /** The same key never executes twice. */
   readonly idempotencyKey: string;
+  /** From the `ErasurePort`, taken when the turn began: the gateway keeps nothing about the customer once their data was erased since. */
+  readonly erasureStamp?: string;
 }
 
 /** The answer to a confirmation request: the customer's, or under dual control the second person's. */

@@ -139,14 +139,15 @@ async function stillVerified(deps: PurgeDeps, target: Target, verified: Verified
 
 /**
  * A run of findings that a recovery accepted is tied to all its records. Where the purge removes
- * the front of one, the statement says what a verifier finds of that kind on the rest, inside the
+ * the front of one, or a record before it without which a verifier finds fewer of them, the
+ * statement says what a verifier that begins behind the purge finds of that kind, inside the
  * records of the run and nowhere else: the ledger verified as a whole, so this is damage that was accepted.
  */
 async function leftOfRuns(deps: PurgeDeps, target: Target, verified: Verified, through: number): Promise<readonly AcceptedRun[]> {
-  const cut = verified.runs.filter((run) => run.from <= through && through < run.through);
-  if (cut.length === 0) return [];
+  const kept = verified.runs.filter((run) => through < run.through);
+  if (kept.length === 0) return [];
   const found = await deps.runsBehind(target, through);
-  return found.filter((left) => cut.some((run) => run.code === left.code && left.through <= run.through && left.count <= run.count));
+  return found.filter((left) => kept.some((run) => run.code === left.code && run.from <= left.from && left.through <= run.through && left.count <= run.count));
 }
 
 async function purgeVerified(deps: PurgeDeps, target: Target, verified: Verified, cutoff: number, reason: string): Promise<Purged | undefined> {

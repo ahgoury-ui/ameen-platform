@@ -1,6 +1,6 @@
 # Signing keys
 
-The platform signs the checkpoints of every ledger, each receipt, and what leaves it signed: exported ledgers, packs of evidence, archives of tenants and configuration bundles. One set of keys does this for all tenants. Reasons: [0118](../decisions/0118-signing-service-and-edge.md), [0011](../decisions/0011-checkpoints-export-and-verifier.md).
+The platform signs the checkpoints of every ledger, each receipt, and what leaves it signed: exported ledgers, packs of evidence, archives of tenants and configuration bundles. One set of keys does this for all tenants. Reasons: [0118](../decisions/0118-signing-service-and-edge.md), [0011](../decisions/0011-checkpoints-export-verifier.md).
 
 A signature is made with Ed25519 and, where the runtime has it and the keys hold one, with ML-DSA-65 as well: this is what "post-quantum-ready" means for signatures here. See [two signatures](#two-signatures) for what a check demands of them.
 

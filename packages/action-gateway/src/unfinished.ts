@@ -146,7 +146,10 @@ export function createUnfinished(deps: Deps): UnfinishedWrites {
       const items: UnfinishedWrite[] = [];
       for (const { key, value } of page.items) {
         const note = noteOf(value);
-        if (note && !mayStillRun(deps, note) && !(await isKnown(deps, scope, key, note))) items.push(viewOf(key, note));
+        if (!note || mayStillRun(deps, note)) continue;
+        // A request whose outcome is known and whose receipt cannot be completed now is not a write nobody knows the end of: its note stays for the next look, and the others are shown.
+        const known = await isKnown(deps, scope, key, note).catch(() => true);
+        if (!known) items.push(viewOf(key, note));
       }
       return { items, ...(page.cursor === undefined ? {} : { cursor: page.cursor }) };
     },

@@ -144,3 +144,24 @@ test('bindings and connectors that are in force are listed, and one that was tam
     assert.equal(await code(made.gateway.bindings.list(scope)), 'integrity_failed');
   });
 });
+
+test('one receipt that cannot be completed does not stop the list: the other writes are shown, and that one is completed when it can be', async () => {
+  const made = await open();
+  // The write ends, the system answered, and the receipt of it cannot be written; the process stops before it tidies up.
+  made.ledger.failingReceipt = ({ stage }) => stage === 'execution';
+  await refund(made, 'key-kept').catch(() => undefined);
+  assert.equal((await inShop(made, (scope) => made.storage.kv.list(scope, UNFINISHED))).items.length, 1, 'its note is still there');
+  made.system.calls.length = 0;
+  await cutOff(made, 'key-cut');
+  made.clock.advance(3 * 60_000);
+  const attempts = made.ledger.attempts;
+  const listed = await unfinished(made);
+  assert.deepEqual(listed.map(({ reason }) => reason), ['interrupted'], 'the write nobody knows the end of is shown');
+  assert.ok(made.ledger.attempts > attempts, 'and the receipt was tried');
+  assert.equal((await inShop(made, (scope) => made.storage.kv.list(scope, UNFINISHED))).items.length, 2, 'the note of the other stays, for the next time');
+  // When receipts can be written again, the next look completes it and its note goes.
+  made.ledger.failingReceipt = undefined;
+  assert.equal((await unfinished(made)).length, 1);
+  assert.equal((await inShop(made, (scope) => made.storage.kv.list(scope, UNFINISHED))).items.length, 1);
+  assert.ok(made.ledger.receipts.some((receipt) => (receipt as unknown as JsonObject)['idempotencyKey'] === 'key-kept' && receipt.stage === 'execution'));
+});

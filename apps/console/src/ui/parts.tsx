@@ -6,10 +6,13 @@ import { isCode, shown } from '../values.js';
 import { useAround, wordsOf } from './context.js';
 
 const LONG = 90;
+/** For what is written in English in a page of another language: it is read out and set as English. */
+const ENGLISH = { lang: 'en', dir: 'ltr' } as const;
+export const English = ({ children }: { readonly children: ReactNode }): ReactNode => <span {...ENGLISH}>{children}</span>;
 
 /** JSON is written from left to right in every language. It can be reached with the keyboard, since it may scroll. */
-export function Code({ value, label }: { readonly value: Json; readonly label: string }): ReactNode {
-  return <pre dir="auto" tabIndex={0} role="region" aria-label={label}>{typeof value === 'string' ? value : JSON.stringify(value, null, 2)}</pre>;
+export function Code({ value, label, english = false }: { readonly value: Json; readonly label: string; readonly english?: boolean }): ReactNode {
+  return <pre {...(english ? ENGLISH : { dir: 'auto' })} tabIndex={0} role="region" aria-label={label}>{typeof value === 'string' ? value : JSON.stringify(value, null, 2)}</pre>;
 }
 
 export function Value({ row, column, whole = false }: { readonly row: Row; readonly column: Column; /** All of it at once, where something is decided on it. */ readonly whole?: boolean }): ReactNode {
@@ -17,7 +20,9 @@ export function Value({ row, column, whole = false }: { readonly row: Row; reado
   const raw = at(row, column.path);
   const text = shown(raw, column.show ?? 'text', locale, texts);
   if (text === undefined) return <span className="none"><span aria-hidden="true">–</span><span className="unseen">{texts['u.none']}</span></span>;
-  if (text.length > LONG && raw !== undefined) return <details open={whole}><summary dir="auto">{isCode(raw, column.show ?? 'text') ? <code dir="ltr">{text.slice(0, LONG)}…</code> : `${text.slice(0, LONG)}…`}</summary><Code value={raw} label={texts[column.label]} /></details>;
+  const english = column.show === 'english';
+  if (text.length > LONG && raw !== undefined) return <details open={whole}><summary {...(english ? ENGLISH : { dir: 'auto' })}>{isCode(raw, column.show ?? 'text') ? <code dir="ltr">{text.slice(0, LONG)}…</code> : `${text.slice(0, LONG)}…`}</summary><Code value={raw} label={texts[column.label]} english={english} /></details>;
+  if (english) return <English>{text}</English>;
   if (column.show === 'code') return <code dir="ltr">{text}</code>;
   if (column.show === 'state') return <span className={`state state-${typeof raw === 'string' && /^[a-z_]+$/.test(raw) ? raw : 'other'}`}>{text}</span>;
   if (column.show === 'time' && typeof raw === 'string') return <time dateTime={raw}>{text}</time>;

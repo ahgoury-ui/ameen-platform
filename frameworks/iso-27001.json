@@ -34,7 +34,7 @@
     {"ref": "A.8.2", "subject": "Privileged access", "controls": ["K04", "K18"], "fit": ["platform"], "mark": "secondary", "sources": ["I3"]},
     {"ref": "A.8.3", "subject": "Access restriction", "controls": ["K18", "K27"], "fit": ["platform"], "mark": "secondary", "sources": ["I3"]},
     {"ref": "A.8.5", "subject": "Secure authentication", "controls": ["K18"], "fit": ["platform"], "mark": "secondary", "sources": ["I3"]},
-    {"ref": "A.8.7", "subject": "Malware", "controls": ["K23"], "fit": ["platform"], "mark": "secondary", "sources": ["I3"], "note": "Uploaded files are read in a closed process. There is no virus scanner."},
+    {"ref": "A.8.7", "subject": "Malware", "controls": [], "fit": ["not_met", "customer"], "mark": "secondary", "sources": ["I3"], "note": "Nothing is searched for malware: that is the customer's to do before a file is uploaded. Uploaded files are read in a closed process, which limits what one of them can do."},
     {"ref": "A.8.8", "subject": "Technical vulnerabilities", "controls": ["K23"], "fit": ["platform"], "mark": "secondary", "sources": ["I3"]},
     {"ref": "A.8.9", "subject": "Configuration management", "controls": ["K25", "K31"], "fit": ["platform"], "mark": "secondary", "sources": ["I3"]},
     {"ref": "A.8.10", "subject": "Information deletion", "controls": ["K16", "K25"], "fit": ["platform"], "mark": "secondary", "sources": ["I3"]},

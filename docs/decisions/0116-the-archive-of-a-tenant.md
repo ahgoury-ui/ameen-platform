@@ -19,4 +19,4 @@ Date: 2026-12-29. Work package: WP15, part C. How to use it: the guide [Evidence
 
 **Memory.** Records are read 50 at a time and written in files of about 4 MiB. One whole conversation turn, one original (at most 6 MiB) and the configuration (at most 2 MiB; longer ones are left out as a bundle, and said to be) are held at once. The lists of documents' names are held as well.
 
-**Limits.** It is not a picture of one moment: what changes while it is made may be in it or not, so the assistant is to be stopped first. The platform cannot read it back in. Records of the operator about the tenant, such as which models are in service, are not the tenant's and are not in it.
+**Limits.** The console keeps the file in the browser's memory until it is saved; a direct request does not. It is not a picture of one moment: what changes while it is made may be in it or not, so the assistant is to be stopped first. The platform cannot read it back in. Records of the operator about the tenant, such as which models are in service, are not the tenant's and are not in it.

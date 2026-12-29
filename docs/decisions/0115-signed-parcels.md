@@ -13,9 +13,11 @@ Date: 2026-12-29. Work package: WP15, part C. How to use it: the guide [Evidence
 - *Only the entry at the end* was how this first stood, and it was wrong. Without the list there is no parcel that verifies, but the files before it are readable, and whoever broke off the download just before the end had them all with nothing on record.
 - A reader who takes nothing for a minute is let go: one file of a tenant is made at a time, and nobody may hold that place by standing still.
 
-**What an auditor needs, and nobody who is served.** Everything in a pack goes through the same mask as what an auditor sees in the console. In addition the digests of persons are taken out: a digest of a customer number can be found by trying numbers, and one that is the same in every record would tell what one person did in a year. Names of staff stay, because who decided is what an auditor asks. Free text of staff is searched for numbers and addresses; a name in it is not recognised.
+**What an auditor needs, and nobody who is served.** Everything in a pack goes through the same mask as what an auditor sees in the console. In addition the digests of persons are taken out: a digest of a customer number can be found by trying numbers, and one that is the same in every record would tell what one person did in a year. Names of staff stay, because who decided is what an auditor asks. Free text of staff is searched for numbers and e-mail addresses. A name or a postal address in it is not recognised and stays, so the pack, the guide and the console say that it has to be read before it is passed on.
 - So the digest of a record cannot be made again from the pack. The pack shows that the records follow each other and that the platform signed them. With `--against` the tool holds each record against an export of the ledger, by whoever may have one.
 - *Leaving the masked fields' digests in* was refused: the values are short and can be guessed.
+
+**It says where it ends.** When the period asks for more than the ledger still has, the signed list says since when there are records, and whether earlier ones were removed or never written. A review of an emergency may come long after it, so those that nobody had looked at when the period began are in the pack, however old.
 
 **Nothing of others.** The platform's own ledger, on which models are put into service, is not in a pack. In its place are the models that answered this tenant, with the findings on its own packs. For controls whose records are on that ledger the pack says so and gives no number.
 

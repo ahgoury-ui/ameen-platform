@@ -3,12 +3,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { LANGUAGES, type Language } from '../src/App.js';
+import { ApiError } from '../src/api.js';
 import { get, type Action, type Block, type Column, type Json, type Row } from '../src/definition.js';
 import { checkPath, contextOf, startsOf } from '../src/form.js';
 import { SCREENS } from '../src/screens/index.js';
 import { ActionForm } from '../src/ui/ActionDialog.js';
 import { Answer } from '../src/ui/Answer.js';
 import { BlockBody } from '../src/ui/BlockView.js';
+import { Problem } from '../src/ui/parts.js';
 import { Shell } from '../src/ui/Shell.js';
 import { SignIn } from '../src/ui/SignIn.js';
 import { show, tagsOf, unreadable } from './helpers.js';
@@ -197,7 +199,7 @@ test('facts can be changed only once they are there; a list that is being read a
 
 test('a law clause by clause: its gaps first, an unknown control by its number, and text as text', () => {
   const row = (ref: string, fit: readonly string[], controls: readonly string[]) => ({ ref, subject: EVIL, controls, fit, mark: 'secondary', sources: ['A'], note: EVIL });
-  const answer = { framework: { id: 'x', name: 'A law', note: EVIL, sources: { A: { title: 'The text', url: 'https://law.example/', opened: '2026-12-28' } }, rows: [row('Art. 1', ['platform'], ['K01', 'K77']), row('Art. 2', ['not_met', 'customer'], [])] }, controls: [{ id: 'K01', title: 'A ledger' }] };
+  const answer = { framework: { id: 'x', name: 'A law', note: EVIL, sources: { A: { title: 'The text', url: 'https://law.example/', opened: '2026-12-28' } }, rows: [row('Art. 1', ['platform'], ['K01', 'K77']), row('Art. 2', ['not_met', 'customer'], [])] }, controls: [{ id: 'K01', title: 'A ledger', limits: 'Not of everything' }] };
   const action: Action = { id: 'clauses', ...get('/evidence/frameworks/:id'), title: 'a.clauses', answer: 'clauses' };
   for (const language of languages) {
     const { texts } = LANGUAGES[language];
@@ -206,8 +208,36 @@ test('a law clause by clause: its gaps first, an unknown control by its number, 
     assert.equal(tagsOf(html, 'img', 'a').length, 0);
     assert.equal(tagsOf(html, 'table').length, 2);
     assert.ok(html.indexOf('Art. 2') < html.indexOf('Art. 1') && html.lastIndexOf('Art. 2') > html.indexOf('Art. 1'), 'the gap stands first, and in its place');
-    for (const said of [texts['v.fit_not_met'], texts['v.mark_secondary'], 'A ledger', 'K77']) assert.ok(html.includes(said), said);
+    for (const said of [texts['v.fit_not_met'], texts['v.mark_secondary'], `${texts['u.limits']}: <span lang="en" dir="ltr">Not of everything</span>`, 'A ledger', 'K77']) assert.ok(html.includes(said), said);
     const none = show(<Answer action={action} answer={{ framework: { rows: [row('Art. 1', ['customer'], [])] } } as unknown as Json} />, language);
     assert.ok(none.includes(texts['u.noGaps']));
+  }
+});
+
+test('what is written in English is marked as English in the list of laws too, a long note as well', () => {
+  const block = SCREENS.find(({ id }) => id === 'evidence')?.blocks.find(({ id }) => id === 'frameworks');
+  assert.ok(block?.kind === 'list');
+  const note = `A note. ${'It goes on. '.repeat(20)}`;
+  const html = show(<BlockBody asked={{ typed: {} }} onAsk={nothing} onChoose={nothing} block={block} loaded={{ at: 'ready', answer: { items: [{ id: 'x', name: 'A law', kind: 'A kind', note }] } }} />, 'ar');
+  for (const text of ['A law', 'A kind']) assert.ok(html.includes(`<span lang="en" dir="ltr">${text}</span>`), text);
+  assert.match(html, /<summary lang="en" dir="ltr">A note\./);
+  assert.match(html, /<pre lang="en" dir="ltr"[^>]*>A note\./);
+  assert.deepEqual(unreadable(html), []);
+});
+
+test('an archive is offered to whoever the server would give it to, and to nobody else', () => {
+  const [, fetch] = actionAt('approvals', 'changes', 'fetch');
+  const applied = { id: 'chg_1', kind: 'tenant.archive', status: 'applied' };
+  const at = (ms: number): string => new Date(Date.now() + ms).toISOString();
+  assert.deepEqual([applied, { ...applied, fetchUntil: at(60_000) }, { ...applied, fetchUntil: at(-1000) }].map((row) => fetch.when?.(row)), [false, true, false]);
+});
+
+test('that another file is being made is said in the language of the reader, and not that something was changed', () => {
+  for (const language of languages) {
+    const { texts } = LANGUAGES[language];
+    const html = show(<Problem error={new ApiError(409, 'conflict', 'control plane: another file', 'req_1', 'file_being_made')} />, language);
+    assert.ok(html.includes(texts['e.file_being_made']) && html.includes('req_1'));
+    assert.ok(!html.includes(texts['e.conflict']) && !html.includes('control plane'));
+    assert.ok(show(<Problem error={new ApiError(409, 'conflict', 'why', 'req_1', 'something_new')} />, language).includes(texts['e.conflict']));
   }
 });

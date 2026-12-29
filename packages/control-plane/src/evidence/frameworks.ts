@@ -18,6 +18,8 @@ export type Mark = (typeof MARKS)[number];
 export interface Control {
   readonly id: string;
   readonly title: string;
+  /** What it does not do, and what a setting can switch off. Shown wherever a clause rests on it. */
+  readonly limits?: string;
   /** Files of the repository in which it can be looked at: guides, decisions, tests. */
   readonly shownBy: readonly string[];
   /** Types of records of the ledger that show it at work, such as `consent.*`; `receipt` and `checkpoint` are kinds of their own. */
@@ -85,9 +87,10 @@ function texts(value: unknown, where: string, pattern?: RegExp): readonly string
 
 function checkControl(value: unknown, index: number): Control {
   const where = `control ${index + 1}`;
-  const control = fields(value, where, ['id', 'title', 'shownBy', 'records'], ['ledger']);
+  const control = fields(value, where, ['id', 'title', 'shownBy', 'records'], ['ledger', 'limits']);
   text(control['id'], `${where}: id`, CONTROL_ID);
   text(control['title'], `${where}: title`);
+  if (control['limits'] !== undefined) text(control['limits'], `${where}: limits`);
   if (texts(control['shownBy'], `${where}: shownBy`, /^[A-Za-z0-9._/-]+$/).length === 0) throw refuse(where, 'nothing shows it');
   texts(control['records'], `${where}: records`, RECORD_TYPE);
   if (control['ledger'] !== undefined && control['ledger'] !== 'platform') throw refuse(where, 'names a ledger that is not known');

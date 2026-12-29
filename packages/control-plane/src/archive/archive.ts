@@ -4,7 +4,7 @@
  * See docs/decisions/0116-the-archive-of-a-tenant.md.
  */
 import { ErrorCodes, PlatformError, createIdGenerator, type JsonObject, type Principal, type TenantScope } from '@ameen/kernel';
-import type { ChangeKind } from '@ameen/policy';
+import type { ChangeKind, ChangeRequest } from '@ameen/policy';
 import type { Bundles } from '../bundle/import.js';
 import type { ControlPlaneDeps } from '../deps.js';
 import type { Leaving } from '../evidence/leaving.js';
@@ -29,6 +29,13 @@ export const archiveKind: ChangeKind = {
   apply: async () => undefined,
 };
 
+/** Until when somebody can fetch the archive of a change. Undefined for whoever did not ask for it, and when it is not there or not there any more. */
+export function fetchUntil({ kind, status, maker, appliedAt }: ChangeRequest, by: Principal, now: number): string | undefined {
+  if (kind !== ARCHIVE_KIND || status !== 'applied' || appliedAt === undefined || maker.id !== by.id) return undefined;
+  const until = Date.parse(appliedAt) + FETCH_MS;
+  return now > until ? undefined : new Date(until).toISOString();
+}
+
 export interface Archives {
   make(scope: TenantScope, by: Principal, change: string): Promise<{ readonly name: string; readonly body: AsyncIterable<Uint8Array> }>;
 }
@@ -42,7 +49,7 @@ export function createArchives(deps: ControlPlaneDeps, bundles: Bundles, leave: 
       if (!change || change.kind !== ARCHIVE_KIND) throw new PlatformError(ErrorCodes.NOT_FOUND, 'control plane: there is no such request');
       if (change.status !== 'applied' || change.appliedAt === undefined) throw new PlatformError(ErrorCodes.CONFLICT, 'control plane: this archive was not agreed to, or not carried out yet');
       if (change.maker.id !== by.id) throw new PlatformError(ErrorCodes.FORBIDDEN, 'control plane: an archive is for whoever asked for it');
-      if (clock.now() > Date.parse(change.appliedAt) + FETCH_MS) throw new PlatformError(ErrorCodes.CONFLICT, 'control plane: the day to fetch this archive is over; ask for another');
+      if (fetchUntil(change, by, clock.now()) === undefined) throw new PlatformError(ErrorCodes.CONFLICT, 'control plane: the day to fetch this archive is over; ask for another');
       const tally: Tally = { leftOut: new Map(), notKnown: new Set(), originals: 0, runningTurns: 0 };
       const archive = ids.next('arc');
       const about = (): JsonObject => ({

@@ -10,6 +10,8 @@ Date: 2026-12-29. Work package: WP15, part C. How to use it: the guide [Evidence
 - *How far the clause was confirmed* (`mark`): `confirmed` was read in the publisher's own text, `secondary` is known only from others, `not_confirmed` from neither. The mark is about the number and the subject of the clause, not about whether it is met.
 - *From where*, with the day the source was opened.
 
+**A control says what it does not do** (`limits`): what it cannot find, what a setting of the tenant or the operator switches off, and what somebody has to set up first. The console shows it at every clause that rests on the control, and a pack has it beside the clause. A title alone promised too much: "personal data is replaced" is true of numbers and not of a name in a sentence. A control without limits is one for which none was found, not one that has none.
+
 **Gaps are counted wherever a framework is listed**, and in a pack of evidence they are listed once more by themselves. A test fails if the tables have none: a table without a gap was written to please.
 
 **Why data, and at the top of the repository.** A clause changes without the code. The words of industries are not allowed in the engine (decision [0002](0002-banned-words.md)), and the names of these rules hold some. An operator can replace the directory (`FRAMEWORKS_DIR`). Without it the server starts, says so in its log, and makes no pack of evidence. A table that is damaged or contradicts itself stops the start: showing an auditor half a table is worse than showing none.

@@ -17,13 +17,16 @@ export class ApiError extends Error {
   /** What was wrong with the request, where the API says so. */
   readonly detail: string | undefined;
   readonly requestId: string | undefined;
+  /** A reason this page has words of its own for. */
+  readonly reason: string | undefined;
 
-  constructor(status: number, code: string, detail?: string, requestId?: string) {
+  constructor(status: number, code: string, detail?: string, requestId?: string, reason?: string) {
     super(code);
     this.status = status;
     this.code = code;
     this.detail = detail;
     this.requestId = requestId;
+    this.reason = reason;
   }
 }
 
@@ -45,8 +48,8 @@ async function read(response: Response): Promise<Json> {
   const body = (await response.json().catch(() => undefined)) as Json | undefined;
   if (response.ok && body !== undefined) return body;
   const { error, requestId } = isRow(body) ? body : ({} as Row);
-  const { code, detail } = isRow(error) ? error : ({} as Row);
-  throw new ApiError(response.status, typeof code === 'string' ? code : 'failed', typeof detail === 'string' ? detail : undefined, typeof requestId === 'string' ? requestId : undefined);
+  const { code, detail, reason } = isRow(error) ? error : ({} as Row);
+  throw new ApiError(response.status, typeof code === 'string' ? code : 'failed', typeof detail === 'string' ? detail : undefined, typeof requestId === 'string' ? requestId : undefined, typeof reason === 'string' ? reason : undefined);
 }
 
 /** A part of a path. The server takes `@` and `:` as they are and decodes nothing. */

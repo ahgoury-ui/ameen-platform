@@ -37,6 +37,18 @@ test('gaps stay visible, and nothing is confirmed that nobody read', async () =>
   for (const id of ['iso-42001', 'iso-27001']) assert.equal(standingOf(frameworks.find((one) => one.id === id) as (typeof frameworks)[number]).mark.confirmed, 0, id);
 });
 
+test('a control that finds only some things, or that a setting switches off, says so', async () => {
+  const { controls } = await loadFrameworks(DIRECTORY);
+  const limits = new Map(controls.map(({ id, limits: said }) => [id, said ?? '']));
+  const wanted: Readonly<Record<string, RegExp>> = {
+    K04: /One person is enough for roles/, K12: /Names and addresses in free text are not found[^]*switch the replacing off \(privacy\.anonymiseModelInput\)/, K13: /does not restrict its regions/, K14: /unlimited/, K16: /Without a schedule nothing is removed/,
+    K19: /not recognised/, K21: /inner network/, K24: /only once the operator has set them up/, K30: /only where the repository is set/, K34: /until the operator has set up/,
+  };
+  for (const [id, said] of Object.entries(wanted)) assert.match(limits.get(id) as string, said, id);
+  // The settings these rest on are named as the code names them.
+  assert.ok(source().includes('anonymiseModelInput'));
+});
+
 test('no row, note or title says that anything is met or that anybody attested it', () => {
   // Words that claim, unless the sentence denies them. `Conformity` is the name of a procedure in one of the laws.
   const claims = /\b(?:is|are|fully|we) compliant\b|\bcomplies with\b|\bguarantee[sd]?\b|\bensures? compliance\b|\baccredited\b|\battested\b|\b100 ?%/i;
@@ -65,6 +77,7 @@ test('a table that contradicts itself, names what is not there or hides somethin
     'something nobody would see': [row((one) => (one.hidden = 'x')), /hidden that is not known/],
     'the same clause twice': [row((one, all) => all.rows.push(one)), /a clause twice/],
     'nothing that shows it': [broken('controls.json', (content) => (content[0].shownBy = [])), /nothing shows it/],
+    'a limit that says nothing': [broken('controls.json', (content) => (content[0].limits = ' ')), /limits: is not a usable text/],
     'a control twice': [broken('controls.json', (content) => content.push(content[0])), /a control twice/],
     'another name than its file': [broken('gdpr.json', (content) => (content.id = 'other')), /not named as what it holds/],
   };

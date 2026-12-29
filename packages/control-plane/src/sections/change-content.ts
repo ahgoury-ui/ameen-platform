@@ -7,7 +7,7 @@ import type { JsonObject } from '@ameen/kernel';
 import { HOST_ASSIGN, HOST_CHANGE, ISSUER_CHANGE, type Permission } from '@ameen/identity';
 import { OVERLAY_KIND, readOverlay } from '@ameen/packs';
 import type { ChangeRequest } from '@ameen/policy';
-import { ARCHIVE_KIND } from '../archive/archive.js';
+import { ARCHIVE_KIND, fetchUntil } from '../archive/archive.js';
 import type { Bundles } from '../bundle/import.js';
 import { IMPORT_KIND } from '../bundle/import.js';
 import { CONNECT_KIND } from '../connect/publish.js';
@@ -91,7 +91,7 @@ function readersOf(deps: ControlPlaneDeps, { bundles, platformKinds, connecting 
 
 export interface ChangeViews {
   /** The change as this caller may see it. */
-  of(call: Call, change: ChangeRequest): ChangeRequest | ConcealedChange;
+  of(call: Call, change: ChangeRequest): (ChangeRequest & { /** For whoever asked for an archive, as long as it is there. */ readonly fetchUntil?: string }) | ConcealedChange;
   /** What it would put in force and what is in force now, unless that is concealed from this caller or gone. */
   content(call: Call, change: ChangeRequest): Promise<ChangeContent | undefined>;
 }
@@ -105,7 +105,8 @@ export function createChangeViews(deps: ControlPlaneDeps, sources: ContentSource
   };
   return {
     of(call, change) {
-      if (shownTo(call, change)) return change;
+      const until = fetchUntil(change, call.by, deps.clock.now());
+      if (shownTo(call, change)) return until === undefined ? change : { ...change, fetchUntil: until };
       const { subject: _subject, payload: _payload, payloadDigest: _digest, persons: _persons, ...rest } = change;
       return { ...rest, concealed: true };
     },

@@ -78,7 +78,8 @@ for (const way of WAYS) {
     assert.deepEqual([some.status, some.cut, some.bytes.length > 0], [200, true, true]);
     // Meanwhile nobody else gets a second one of this tenant.
     const second = await w.ask(SHOP, way.who, way.path, { body });
-    assert.equal(second.status, 409);
+    assert.deepEqual([second.status, second.json.error.reason], [409, 'file_being_made']);
+    assert.match(second.json.error.detail, /another file of this tenant is being made/);
     assert.match(second.json.error.detail, /another file of this tenant is being made/);
     assert.equal(endings(await entries(way), way).length, 1, 'one that was started and has no end can be seen');
     before(undefined);

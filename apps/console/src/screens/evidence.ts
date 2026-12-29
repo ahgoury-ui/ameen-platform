@@ -19,7 +19,7 @@ export const evidenceScreens: readonly Screen[] = [
     blocks: [
       {
         kind: 'list', id: 'frameworks', title: 's.frameworks', hint: 'h.frameworks', read: get('/evidence/frameworks'),
-        columns: [col('l.name', 'name'), col('l.kind', 'kind'), col('l.clauses', 'rows', 'count'), col('l.contributes', 'fit.platform', 'count'), col('l.gaps', 'fit.not_met', 'count'), col('l.forCustomer', 'fit.customer', 'count'), col('l.confirmedInText', 'mark.confirmed', 'count'), col('l.note', 'note')],
+        columns: [col('l.name', 'name', 'english'), col('l.kind', 'kind', 'english'), col('l.clauses', 'rows', 'count'), col('l.contributes', 'fit.platform', 'count'), col('l.gaps', 'fit.not_met', 'count'), col('l.forCustomer', 'fit.customer', 'count'), col('l.confirmedInText', 'mark.confirmed', 'count'), col('l.note', 'note', 'english')],
         rowActions: [
           { id: 'clauses', method: 'GET', path: '/evidence/frameworks/:id', title: 'a.clauses', answer: 'clauses' },
           { id: 'make', method: 'POST', path: '/evidence/packs', title: 'a.makeEvidence', hint: 'h.makeEvidence', fixed: { framework: '$id' }, fields: DAYS, answer: 'download' },

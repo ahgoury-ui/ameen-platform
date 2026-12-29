@@ -11,6 +11,7 @@ import { invalid } from '../input.js';
 import { tenantModels } from '../model-evidence.js';
 import { isShownBy, standingOf, type Framework } from './frameworks.js';
 import type { Leaving } from './leaving.js';
+import { beganOf, readMe } from './read-me.js';
 import { forPack, recordsOf, spanOf, type Span } from './records.js';
 
 export const PACKS = 'evidence.packs';
@@ -59,6 +60,12 @@ async function changesOf({ policy: { approvals } }: ControlPlaneDeps, scope: Ten
     .map(({ id, kind, subject, payloadDigest, reason, maker, status, createdAt, decision, appliedAt, appliedBy, failure }) => ({ id, kind, subject, payloadDigest, reason, maker, status, createdAt, decision, appliedAt, appliedBy, failure }));
 }
 
+/** The emergencies that were open to a review in the period, however long before it they began: one that nobody has looked at is what an auditor asks for first. */
+async function emergenciesOf({ policy: { breakGlass } }: ControlPlaneDeps, scope: TenantScope, { since, until }: Period): Promise<readonly object[]> {
+  const all = await allOf((cursor) => breakGlass.list(scope, { limit: 100, ...(cursor === undefined ? {} : { cursor }) }), Number.MAX_SAFE_INTEGER);
+  return all.filter(({ createdAt, review, reviewed }) => Date.parse(createdAt) < until && (Date.parse(createdAt) >= since || review === 'due' || (reviewed !== undefined && Date.parse(reviewed.at) >= since)));
+}
+
 /** What people asked about their data: what kind, when and how it ended. Not who asked, nor what staff noted. */
 async function requestsOf({ trust: { requests } }: ControlPlaneDeps, scope: TenantScope, period: Period): Promise<object> {
   const all = await allOf((cursor) => requests.list(scope, { limit: 100, ...(cursor === undefined ? {} : { cursor }) }), Number.MAX_SAFE_INTEGER);
@@ -77,37 +84,6 @@ async function consentOf({ trust: { consent } }: ControlPlaneDeps, scope: Tenant
 
 const LEDGER_OF_PLATFORM = "on the platform's own ledger, which is shown to nobody but the operator's auditor";
 
-function readMe(tenantId: string, { name, note }: Framework, { from, to }: Period): Uint8Array {
-  return new TextEncoder().encode(`Evidence of ${tenantId} for: ${name}
-From ${from} to ${to}, days in UTC.
-
-This is a collection of records and a table of what the platform does beside what the framework
-asks for. It is designed to support compliance with it. It is no statement that a requirement is
-met, no audit and no legal advice.
-${note}
-
-mapping.json        each clause: whose it is, what contributes to it, how far the clause was
-                    confirmed ("mark"), and the gaps, listed once more by themselves
-controls.json       what contributes, where in the source it is shown, and how many records of
-                    the period show it at work
-records/            the ledger of the period, record after record, with the digests of each
-changes.json        changes that needed a second person: who asked, who decided, when
-break-glass.json    emergencies in which the second person came afterwards
-models.json         the models that answer or answered here, and what their examination found
-consent.json        the texts people agree to, and how often they did in the period
-data-requests.json  what people asked about their data, and whether it was answered in time
-retention.json      how long each kind of data is kept
-integrity.json      what the platform found when it checked its whole ledger for this pack
-manifest.json       the list of all files with their digests; signature.json signs it
-
-To check it: npm run verify:ledger -- <this file> --keys <public keys of the operator>
-Take the keys from the operator, not from this file. That shows that no file was changed, removed
-or added and that the records follow each other. The people who are served are masked, so the
-digest of a record cannot be made again from what is here. Whoever may hold an export of the whole
-ledger adds --against <export.jsonl>, and every record is held against it.
-`);
-}
-
 interface Asked {
   readonly scope: TenantScope;
   readonly by: Principal;
@@ -121,19 +97,22 @@ export interface EvidencePacks {
   list(scope: TenantScope, page: { readonly limit: number; readonly cursor?: string }): Promise<{ readonly items: readonly object[]; readonly cursor?: string }>;
 }
 
+/** What the controls of a clause do not do, beside the clause: whoever reads the table alone must not take it for more than it is. */
+const limitsOf = ({ frameworks }: ControlPlaneDeps, ids: readonly string[]): Readonly<Record<string, string>> => Object.fromEntries(frameworks.controls.flatMap(({ id, limits }) => (limits !== undefined && ids.includes(id) ? [[id, limits]] : [])));
+
 async function* filesOf(deps: ControlPlaneDeps, { scope, framework, period }: Asked, span: Span): AsyncGenerator<TarFile> {
-  const { trust, policy: { breakGlass } } = deps;
+  const { trust } = deps;
   const counts = new Map<string, number>();
   const file = (path: string, value: unknown): TarFile => ({ path, bytes: jsonBytes(forPack(value)) });
-  yield { path: 'read-me.txt', bytes: readMe(scope.tenantId, framework, period) };
+  yield { path: 'read-me.txt', bytes: readMe(scope.tenantId, framework, period, span) };
   yield* jsonLines('records', recordsOf(trust.ledger, scope, span, (type) => void counts.set(type, (counts.get(type) ?? 0) + 1)));
   const controls = deps.frameworks.controls.map((control) => ({ ...control, recordsInPeriod: control.ledger === 'platform' ? LEDGER_OF_PLATFORM : [...counts].reduce((sum, [type, count]) => (control.records.some((pattern) => isShownBy(pattern, type)) ? sum + count : sum), 0) }));
   // The table is written by us and names nobody: it goes as it is.
   yield { path: 'controls.json', bytes: jsonBytes(controls) };
   const pick = (which: (row: Framework['rows'][number]) => boolean): readonly string[] => framework.rows.filter(which).map(({ part, ref }) => (part === undefined ? ref : `${part}: ${ref}`));
-  yield { path: 'mapping.json', bytes: jsonBytes({ ...framework, standing: standingOf(framework), gaps: pick(({ fit }) => fit.includes('not_met')), notConfirmedFromTheText: pick(({ mark }) => mark !== 'confirmed') }) };
+  yield { path: 'mapping.json', bytes: jsonBytes({ ...framework, rows: framework.rows.map((row) => ({ ...row, limits: limitsOf(deps, row.controls) })), standing: standingOf(framework), gaps: pick(({ fit }) => fit.includes('not_met')), notConfirmedFromTheText: pick(({ mark }) => mark !== 'confirmed') }) };
   yield file('changes.json', await changesOf(deps, scope, period));
-  yield file('break-glass.json', (await newestTo((cursor) => breakGlass.list(scope, { limit: 100, ...(cursor === undefined ? {} : { cursor }) }), period.since - CHANGE_MS)).filter(({ createdAt, reviewed }) => within(period, createdAt) || within(period, reviewed?.at)));
+  yield file('break-glass.json', await emergenciesOf(deps, scope, period));
   yield { path: 'models.json', bytes: jsonBytes(await tenantModels(deps)) };
   yield file('consent.json', await consentOf(deps, scope, counts));
   yield file('data-requests.json', await requestsOf(deps, scope, period));
@@ -158,7 +137,7 @@ export function createEvidencePacks(deps: ControlPlaneDeps, leave: (parcel: Leav
   async function* parcel(asked: Asked, id: string): AsyncGenerator<Uint8Array> {
     const { scope, by, framework, period: { since, until, from, to } } = asked;
     const span = await spanOf(trust.ledger, scope, since, until);
-    const about = { id, framework: framework.id, from, to, ledger: ledgerOfTenant(scope.tenantId), firstRecord: span.first, lastRecord: span.last, records: Math.max(0, span.last - span.first + 1) };
+    const about = { id, framework: framework.id, from, to, ledger: ledgerOfTenant(scope.tenantId), firstRecord: span.first, lastRecord: span.last, records: Math.max(0, span.last - span.first + 1), ...beganOf(span) };
     yield* leave({ scope, by, kind: 'evidence', entries: ENTRIES, id, asked: { framework: framework.id, from, to }, about: () => about, files: () => filesOf(deps, asked, span), keep: keeping(asked, id) });
   }
 

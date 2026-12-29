@@ -9,6 +9,8 @@ export interface Span {
   /** The numbers of the first record and the last. The last is below the first where there is none. */
   readonly first: number;
   readonly last: number;
+  /** The first record there is, when it is later than the moment that was asked for. `removed`: there were earlier ones, and the schedule of the tenant took them away. */
+  readonly began?: { readonly at: string; readonly removed: boolean };
 }
 
 /** The records written from one moment up to another. The time of a record is the ledger's own, and only grows but for the difference between the clocks of nodes. */
@@ -25,7 +27,9 @@ export async function spanOf(ledger: Pick<AuditLedger, 'read'>, scope: TenantSco
     }
     return low;
   };
-  return { first: await since(from), last: (await since(until)) - 1 };
+  const [oldest] = (await ledger.read(scope, { limit: 1 })).records;
+  const began = oldest !== undefined && Date.parse(oldest.recordedAt) >= from ? { began: { at: oldest.recordedAt, removed: oldest.sequence > 1 } } : {};
+  return { first: await since(from), last: (await since(until)) - 1, ...began };
 }
 
 /** The name the ledger has for a person is the same in every record. In a file that leaves the platform it would tell what one person did. */

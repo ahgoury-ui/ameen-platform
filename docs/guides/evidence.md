@@ -9,7 +9,7 @@ The console lists eight frameworks under **Evidence**. Each clause says:
 | Column | Meaning |
 | --- | --- |
 | Whose it is | The platform contributes, a gap of the platform, for the customer, or it does not apply |
-| What contributes | A control, with the guides and tests that show it and the records in the ledger |
+| What contributes | A control, and its limits: what it does not do, and what a setting can switch off |
 | Confirmed | In the publisher's own text, only through others, or not at all |
 
 The tables are files in `frameworks/`. To correct a clause, change the file and start the server again. The server refuses a table that contradicts itself. `FRAMEWORKS_DIR` names another directory. Decision [0114](../decisions/0114-frameworks-as-data.md) says what was read and what was not.
@@ -26,7 +26,12 @@ You need the permission `evidence.create`: the roles `auditor`, `risk` and `tena
 2. Save the file. The platform does not keep it, only its digest. The ledger says that it was begun and how it ended, as below.
 3. Give the auditor the public keys by another way than the file: `npm run verify:ledger` trusts what you name, and a pack that brought its own keys would prove nothing about who made it.
 
-`read-me.txt` in the file explains the others. The people you serve are masked in it. Names of staff are not.
+`read-me.txt` in the file explains the others. Before you pass a pack on, know what it does and does not hold:
+
+- **The people you serve are masked, but not in what staff wrote.** Fields that name a customer are masked, and numbers and e-mail addresses in other text. A name or a postal address that somebody typed into a reason or a note is not recognised: "Mrs Example of 5 Palm Street complained" stays whole. Read `changes.json`, `break-glass.json` and `records/` first. Names of staff are not masked.
+- **There may be records for a part of the period only.** `manifest.json` and `read-me.txt` then say since when (`recordsSince`), and whether earlier ones were removed by the retention schedule or never written (`earlierRecords`).
+- **Emergencies** are those of the period, and earlier ones that nobody had looked at when it began.
+- **Data requests** are called open or late as of the day the pack is made, not of the last day of the period.
 
 ## Everything of a tenant
 
@@ -39,6 +44,13 @@ For a customer who leaves, or for one who wants to keep what is theirs: one sign
    ```
    POST /admin/api/archive/changes   { "reason": "the contract ends" }
    POST /admin/api/archive           { "change": "<id of the change>" }
+   ```
+
+   The console holds the whole file in the memory of the browser until it is saved. For a large tenant, one with many originals or a long ledger, fetch it directly, with the token of the same person who asked:
+
+   ```
+   curl --fail --output archive.tar -H "authorization: Bearer $TOKEN" -H "content-type: application/json" \
+     --data '{"change":"<id of the change>"}' https://<your host>/admin/api/archive
    ```
 4. Check it as below, before you erase the tenant.
 

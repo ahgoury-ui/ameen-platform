@@ -3,8 +3,8 @@ import { BY_CURSOR, col, get, type Action, type ListBlock } from '../definition.
 
 export const STATUSES = ['pending', 'approved', 'rejected', 'applying', 'applied', 'failed', 'expired'] as const;
 
-/** What was agreed to here is a file, for whoever asked for it. */
-const FETCH: Action = { id: 'fetch', method: 'POST', path: '/archive', title: 'a.fetchArchive', hint: 'h.fetchArchive', fixed: { change: '$id' }, answer: 'download', when: ({ kind, status }) => kind === 'tenant.archive' && status === 'applied' };
+/** What was agreed to here is a file, for whoever asked for it and for a day. The API says until when, to nobody else. */
+const FETCH: Action = { id: 'fetch', method: 'POST', path: '/archive', title: 'a.fetchArchive', hint: 'h.fetchArchive', fixed: { change: '$id' }, answer: 'download', when: ({ fetchUntil }) => typeof fetchUntil === 'string' && Date.now() <= Date.parse(fetchUntil) };
 
 export function changeActions(prefix: string): readonly Action[] {
   const first = get(`${prefix}/changes/:id`);

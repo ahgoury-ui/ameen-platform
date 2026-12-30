@@ -102,10 +102,14 @@ async function complete(deps: Deps, scope: TenantScope, key: string, note: Note,
   return 'known';
 }
 
-/** What a note is about now. A note that was left behind although the outcome is known is removed. */
+/**
+ * What a note is about now. A note that was left behind although the outcome is known is removed.
+ * Where the record of the request cannot be read at this moment, the call rejects: a write whose
+ * outcome may be known is not taken for one nobody knows the end of, which staff could record over.
+ */
 async function look(deps: Deps, scope: TenantScope, key: string, note: Note): Promise<Seen> {
   if (note.unknownSince !== undefined && note.outstanding === undefined) return 'open';
-  const found = await loadRequest(deps, scope, key).catch(() => undefined);
+  const found = await loadRequest(deps, scope, key);
   const handle = found?.record.requestId === note.requestId ? found : undefined;
   if (note.outstanding !== undefined) return complete(deps, scope, key, note, note.outstanding.body as unknown as ReceiptBody, handle);
   if (handle?.record.state !== 'settled') return 'open';
@@ -118,7 +122,8 @@ async function look(deps: Deps, scope: TenantScope, key: string, note: Note): Pr
   return 'known';
 }
 
-export const viewOf = (id: string, note: Note, receipt?: ReceiptBody): UnfinishedWrite => ({
+/** What is shown of a note. A receipt that the note itself keeps is said also where nobody looked further: the outcome is known. */
+export const viewOf = (id: string, note: Note, receipt: ReceiptBody | undefined = note.outstanding?.body as ReceiptBody | undefined): UnfinishedWrite => ({
   id, requestId: note.requestId, actionId: String((note.authorised['action'] as JsonObject | undefined)?.['id'] ?? ''), sessionId: note.envelope.sessionId, turnId: note.envelope.turnId,
   actor: note.envelope.actor, startedAt: note.startedAt, execution: note.execution,
   ...(receipt ? { reason: 'receipt_outstanding', outcome: String(receipt.outcome) } : { reason: note.unknownSince === undefined ? 'interrupted' : 'unknown' }),
@@ -175,7 +180,9 @@ export function createUnfinished(deps: Deps): UnfinishedWrites {
       for (const { key, value } of page.items) {
         const note = noteOf(value);
         if (!note || mayStillRun(deps, note)) continue;
-        const seen = await look(deps, scope, key, note);
+        const seen = await look(deps, scope, key, note).catch((error: unknown) => {
+          throw isPlatformError(error) ? error : fail(ErrorCodes.UNAVAILABLE, 'requests_unreadable');
+        });
         if (seen !== 'known') items.push(seen === 'open' ? viewOf(key, note) : viewOf(key, note, seen.receipt));
       }
       return { items, ...(page.cursor === undefined ? {} : { cursor: page.cursor }) };

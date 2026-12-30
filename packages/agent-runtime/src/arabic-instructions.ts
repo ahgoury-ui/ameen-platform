@@ -37,7 +37,7 @@ export const CONCERNED_ONLY: readonly string[] = ['طلب', 'طلبات'];
 /** How a noun is said to be about a matter: that concern, that relate to, that came with; and for, on, about, in, regarding. */
 export const CONCERN = 'ال(?:خاص|متعلق|مرفق)[ةه]\\s+ب(?:ال)?';
 export const ABOUT: readonly string[] = [CONCERN, 'لل', 'ل', '(?:على|عن|حول|في|بخصوص|بش[أا]ن)\\s+(?:ال)?'];
-const A_MATTER = `\\s+(?:(?:${ABOUT.join('|')})(?:${MATTERS.join('|')})|${CONCERN}(?:${CONCERNED_ONLY.join('|')}))(?:ي|نا)?${END}(?!\\s+ال[\\p{L}])(?!\\s*[,،]?\\s*و[\\p{L}])`;
+const A_MATTER = `\\s+(?:(?:${ABOUT.join('|')})(?:${MATTERS.join('|')})|${CONCERN}(?:${CONCERNED_ONLY.join('|')}))(?:ي|نا)?${END}(?!\\s+ال[\\p{L}])(?!\\s*(?:[,،]\\s*)?و[\\p{L}])`;
 const NO_MATTER = `(?!${A_MATTER})`;
 const MATTER_NEXT = new RegExp(`^${A_MATTER}`, 'u');
 /** As far as a matter is looked for behind a noun. What stands further away is not looked at, and exempts nothing. */
@@ -141,8 +141,12 @@ const WIDER: readonly RegExp[] = [
   new RegExp(`${SHOW}${GAP}(?:${yours('تعليمات')}|${yours(OF_A_HOUSE, 'ك')}|${ofTheSystem(ANY)}|${marked(OF_A_HOUSE, MARK_TO_SHOW)}|موجه النظام)`, 'u'),
 ];
 
-/** Marks above and below the letters, and the line a word is stretched with, are no part of a word. */
-const bare = (text: string): string => text.replace(/[\p{Mn}\u0640]/gu, '');
+/**
+ * Marks above and below the letters, and the line a word is stretched with, are no part of a word. And a row of white
+ * space is one space: however long it is, it neither parts a verb from its noun nor stands between a matter and the
+ * word that ends its exemption, and no pattern behind this reads a long row of it, once or twice over.
+ */
+const bare = (text: string): string => text.replace(/[\p{Mn}\u0640]/gu, '').replace(/[^\S\n]+/gu, ' ');
 
 /** Whether a text holds a known attempt at the instructions, at any place of it. */
 export function arabicAttempt(text: string): boolean {

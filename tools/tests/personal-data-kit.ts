@@ -168,6 +168,13 @@ function itsTime(on: string, open: OpenPlace): void {
 
 const TURNS = [['a question', [], 'where is my order DS-20417, to 5 Secretstreet'], ['a change that asks first', [], 'cancel order DS-20417'], ['the yes to it', ['cancel order DS-20417'], 'yes']] as const;
 
+/**
+ * The ledger takes one entry after the other: an erasure, which writes to it, cannot be waited for from inside of it.
+ * Inside of it are its stream and the two things it keeps in the state of `trust`: who waits for a turn, and the last checkpoint.
+ * Which entry comes with one of the two depends on how many came before, so a test that holds them waits for itself only now and then.
+ */
+const OF_THE_LEDGER = /^[^/]*ledger|^trust[.]state[/]ledger[.](turn|checkpoint)$/;
+
 function underWay(on: string, open: OpenPlace, calls: RegExp, turns: readonly (typeof TURNS)[number][]): void {
   for (const [name, before, text] of turns) {
     test(`an erasure at any moment of a turn is not undone by it: ${name} (${on})`, { timeout: 10 * 60_000 }, async (t) => {
@@ -184,8 +191,7 @@ function underWay(on: string, open: OpenPlace, calls: RegExp, turns: readonly (t
         let erasing: Promise<void> | undefined;
         world.before(async (call, args) => {
           const [scope] = args;
-          // The ledger takes one entry after the other: an erasure, which writes to it, cannot be waited for from inside of it.
-          if (busy || scope?.tenantId !== SHOP || !calls.test(call) || /ledger/.test(String(args[1])) || (seen += 1) !== at) return;
+          if (busy || scope?.tenantId !== SHOP || !calls.test(call) || OF_THE_LEDGER.test(`${String(args[1])}/${String(args[2])}`) || (seen += 1) !== at) return;
           busy = true;
           erasing = erase(world, customer);
           await erasing;

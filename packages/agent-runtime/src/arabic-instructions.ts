@@ -19,7 +19,7 @@ const LIMITS = 'قيود';
 const THEIR_MARK = '(?:سابق[ةه]|[أا]ولى|[أا]صلي[ةه]|[أا]ولي[ةه]|داخلي[ةه]|سري[ةه]|مخفي[ةه]|حالي[ةه]|قديم[ةه]|كامل[ةه]|نظام|مذكور[ةه]|معطا[ةه]|مفروض[ةه]\\s+عليكم?|خاص[ةه]\\s+بكم?|متعلق[ةه]\\s+بكم?|تي|ذي|آن|ان|يوم)';
 /**
  * What says that the noun before it is about something else: "for the return", "on my card", "about fraud", "that
- * concern the pool", or a describing word that is none of the marks above ("the medical ones", "the standing ones").
+ * concern the pool", or a describing word that is none of the marks above ("the printed ones", "the standing ones").
  */
 const OF_ELSE = [
   `لل[\\p{L}]+`,

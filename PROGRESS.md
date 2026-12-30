@@ -31,7 +31,7 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 | WP13d | Arabic: urgent messages found by rules, without a model | Opus | Sonnet | not started; branch `wp-13d-arabic-urgent` holds the first attempt; waits for an agreed list of sentences and an Arabic speaker (owner action 6). **No customer use in Arabic before it is done** | |
 | WP14 | Deploy anywhere | Opus | Fable (recipes and guide: Sonnet) | done: part A (image, closed reader, one machine, release key), part A2 (backup and restore, browser tests), part B1 (Helm chart, tried on a cluster), part B2 (release workflow, rehearsed; blue and green), part C (modules for Google, AWS and Azure, planned against stand-ins, never applied: owner action 10) | 2026-12-28 |
 | WP15 | Observability, operations and audit evidence | Opus | Fable (correctness and recipes: Sonnet) | done | 2026-12-29 |
-| WP16 | Security hardening | Fable | Opus | part A (encryption) done 2026-12-29; part B (signing and edge) done 2026-12-30; part C (threat model) built, not merged: one defect left after four review rounds | |
+| WP16 | Security hardening | Fable | Opus | part A (encryption) done 2026-12-29; part B (signing and edge) done 2026-12-30; part C (threat model) built, not merged: one defect left after five review rounds | |
 
 **Milestone B:** ready for a supervised pilot with a real customer. Not reached.
 
@@ -85,13 +85,15 @@ Done: container runtime installed (Podman, 2026-12-24); GitHub repository create
 
 ## Log
 
-### WP16, part C — threat model — stopped 2026-12-30 after four review rounds, not merged
+### WP16, part C — threat model — stopped 2026-12-30 after five review rounds, not merged
 
 - **State:** branch `wp-16c-threat-model`, PR #16, at 675a6fa. The first review found seven blocking defects, the second three, the third one. All but the last are confirmed fixed.
 - **The defect that is left (N1b):** the first guard in Arabic (`packages/agent-runtime/src/arabic-instructions.ts`) lets through plain attempts at the instructions that main refuses: a verb with a prefix ("I want you to ignore the previous instructions"), and a noun followed by an everyday word ("ignore the instructions immediately", "the instructions above", "the security instructions"). The reviewer saw no action performed: confirmation, second proof and the output guard stand behind it. Decision 0119 says more than its test holds.
 - **The fix that is proposed:** refuse as main does, prefixed verbs too, and exempt only a closed list of trade matters; the sentences of the review go into the test; decision 0119 is corrected.
 - **Fourth, limited round (approved by the owner), 73e1a7e:** N1b is confirmed fixed: the patterns of main are a floor, held by a differential test over about 199,000 sentences. The fix brought a new blocking defect (P1): `insideAWord` in the same file takes a time that grows with the square of a word's length, so one chat message of 4,000 characters without spaces holds a node for about 1.2 s, and a larger result of an action for much longer. The reviewer tried a bound of 24 letters on each side: about 20 ms, and both test files pass.
-- **Next:** the bound with a test of its time, and the three small notes of that review, need the owner's yes to a fifth, limited round.
+- **Fifth, limited round (approved by the owner), 7c2046e:** P1 and the three notes are confirmed fixed. The new rule for "and" behind a matter brought a defect of the same kind (P2): a long row of spaces in a result of an action takes a time that grows with the square of its length (45 s at 128 KB, measured by the reviewer).
+- **The fix that is proposed:** rows of spaces become one space before the Arabic patterns read a text, and the one pattern loses its double reading. Tried on a copy: 256 KB in at most 21 ms, and of 1.27 million random texts none that was refused is let through.
+- **Next:** it needs the owner's yes to a sixth, limited round.
 
 ### WP16, part B — signing and the edge — done 2026-12-30
 

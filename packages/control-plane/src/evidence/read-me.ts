@@ -27,7 +27,9 @@ controls.json       what contributes, where in the source it is shown, and how m
 records/            the ledger of the period, record after record, with the digests of each
                     record. A line with "missing" stands for numbers that hold no record,
                     lost in a failure that a recovery accepted: integrity.json says what was
-                    found. The manifest counts the numbers of the period, not the records
+                    found. The line alone shows nothing: that the ledger holds none of them
+                    is shown only by an export of the ledger (--against). The manifest counts
+                    the numbers of the period, not the records
 changes.json        changes that needed a second person: who asked, who decided, when
 break-glass.json    emergencies in which the second person came afterwards: those of the period,
                     and earlier ones that were looked at in it or later, or by nobody yet
@@ -47,6 +49,7 @@ What staff wrote in their own words, such as a reason or a note, stays otherwise
 and postal addresses in it are not recognised. Read changes.json, break-glass.json and records/
 before this file is passed on. Names of staff are not masked. Because of the mask the
 digest of a record cannot be made again from what is here. Whoever may hold an export of the whole
-ledger adds --against <export.jsonl>, and every record is held against it.
+ledger adds --against <export.jsonl>, and every record is held against it, and every number that
+a line names as missing: a record that the ledger holds and this file leaves out is found so.
 `);
 }

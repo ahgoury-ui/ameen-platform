@@ -25,7 +25,7 @@ export { runsSaid, wrongIn, type Verdict } from './said.js';
 export type { FindingRun } from './finding-runs.js';
 export { MANIFEST, PARCEL_FORMAT, SIGNATURE, jsonBytes, jsonLines, sealParcel, type ParcelHead, type ParcelManifest, type SealOptions } from './parcel/seal.js';
 export { MOST_FILE_BYTES, readTar, tarEnd, tarFile, type TarFile } from './parcel/tar.js';
-export { compareRecords, verifyParcel, type ParcelFinding, type ParcelVerification, type ParcelVerifierOptions } from './parcel/verify-parcel.js';
+export { compareMissing, compareRecords, verifyParcel, type MissingRecords, type ParcelFinding, type ParcelVerification, type ParcelVerifierOptions } from './parcel/verify-parcel.js';
 export { LEDGER_STREAM, STATE_NAMESPACE } from './targets.js';
 export type { LedgerScope, PlatformEventLog } from './targets.js';
 export { tenantTurnClaim, type TurnClaim } from './turns.js';

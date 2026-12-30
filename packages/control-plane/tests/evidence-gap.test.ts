@@ -24,10 +24,10 @@ function ledgerOf(sequences: readonly number[], firstRetained = 1): Ledger {
 }
 
 /** The lines of a pack in short: a number for a record, `from-through` for a line that names missing numbers. */
-async function linesOf(ledger: Ledger, first: number, last: number): Promise<{ lines: (number | string)[]; counted: number }> {
+async function linesOf(ledger: Ledger, first: number, last: number, holds: () => Promise<boolean> = async () => true): Promise<{ lines: (number | string)[]; counted: number }> {
   const lines: (number | string)[] = [];
   let counted = 0;
-  for await (const line of recordsOf(ledger, SCOPE, { first, last }, () => void (counted += 1))) {
+  for await (const line of recordsOf(ledger, SCOPE, { first, last }, () => void (counted += 1), holds)) {
     const missing = line['missing'] as { from: number; through: number } | undefined;
     if (missing !== undefined) assert.equal(typeof line['why'], 'string', 'the line says why');
     lines.push(missing === undefined ? (line['sequence'] as number) : `${missing.from}-${missing.through}`);
@@ -49,4 +49,32 @@ test('a pack is refused where records of its period were removed by the schedule
   for (const [what, ledger] of [['its first records', ledgerOf(range(8, 20), 8)], ['all of them', ledgerOf([], 30)], ['records and a gap', ledgerOf([...range(12, 14), ...range(18, 20)], 12)]] as const) {
     await assert.rejects(linesOf(ledger, 3, 20), (error: unknown) => error instanceof PlatformError && error.code === ErrorCodes.CONFLICT, what);
   }
+});
+
+test('a pack is refused where a record is gone and the check of the ledger does not hold: no line says of a row that was taken away that it is merely missing', async () => {
+  const ledger = ledgerOf([...range(1, 5), ...range(7, 12)]);
+  let asked = 0;
+  const damaged = async (): Promise<boolean> => ((asked += 1), false);
+  for (const [first, last] of [[1, 12], [6, 6], [4, 7], [6, 12]] as const) {
+    await assert.rejects(linesOf(ledger, first, last, damaged), (error: unknown) => error instanceof PlatformError && error.code === ErrorCodes.INTEGRITY_FAILED && /no recovery accepted/.test(error.message), `${first} to ${last}`);
+  }
+  assert.equal(asked, 4);
+  // What stands before the missing number is given; nothing after it is.
+  const given: unknown[] = [];
+  await assert.rejects((async () => {
+    for await (const line of recordsOf(ledger, SCOPE, { first: 1, last: 12 }, () => undefined, damaged)) given.push(line['sequence'] ?? line);
+  })());
+  assert.deepEqual(given, range(1, 5));
+  // A period without a missing number does not ask, and is given as it is whatever the check would say.
+  asked = 0;
+  assert.deepEqual((await linesOf(ledger, 7, 12, damaged)).lines, range(7, 12));
+  assert.deepEqual((await linesOf(ledger, 1, 5, damaged)).lines, range(1, 5));
+  assert.equal(asked, 0);
+});
+
+test('the check of the ledger is asked once for a pack, however many stretches of numbers are missing', async () => {
+  let asked = 0;
+  const ledger = ledgerOf([...range(1, 3), ...range(10, 12), ...range(20, 22)]);
+  assert.deepEqual((await linesOf(ledger, 1, 22, async () => ((asked += 1), true))).lines, [1, 2, 3, '4-9', 10, 11, 12, '13-19', 20, 21, 22]);
+  assert.equal(asked, 1);
 });

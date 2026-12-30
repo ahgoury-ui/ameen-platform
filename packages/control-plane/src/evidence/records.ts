@@ -46,19 +46,26 @@ export const forPack = (value: unknown): JsonValue => withoutPersons(maskAnswer(
 export const typeOf = ({ kind, body }: Pick<LedgerRecord, 'kind' | 'body'>): string => (kind === 'entry' ? String(body['type']) : kind);
 
 /** What a line says that stands for numbers without a record. */
-const NO_RECORD = 'the ledger holds no record with these numbers, and its schedule did not remove them: see integrity.json for what a recovery accepted';
+const NO_RECORD = 'the ledger holds no record with these numbers, its schedule did not remove them, and its own check holds: a recovery accepted their loss, see integrity.json. Only the exported ledger shows it';
+/** A record that is gone and that no recovery accepted: the ledger is damaged, and no pack says of it that numbers are merely missing. */
+const DAMAGED = 'control plane: the ledger holds no record with numbers of the period and its own check does not hold: no recovery accepted that. A pack is made once the damage was looked at and a recovery decided';
+
 
 /**
  * The records of a span, in their order. Numbers that hold no record are named in a line of their own
- * (`missing`), which the offline check of a pack knows, where the ledger still keeps what is older than they:
- * then a recovery accepted that they are lost. Where it does not, the schedule took records away meanwhile.
+ * (`missing`), which the offline check of a pack knows, where the ledger still keeps what is older than they and
+ * the ledger's own check holds (`holds`, asked once and only when numbers are missing): then a recovery accepted that
+ * they are lost. Where the check does not hold, a row was taken away and nobody accepted it: the pack is refused
+ * (`integrity_failed`). Where the ledger no longer keeps what is older, the schedule took records away meanwhile.
  */
-export async function* recordsOf(ledger: Pick<AuditLedger, 'read'>, scope: TenantScope, { first, last }: Span, seen: (type: string) => void): AsyncGenerator<JsonObject> {
+export async function* recordsOf(ledger: Pick<AuditLedger, 'read'>, scope: TenantScope, { first, last }: Span, seen: (type: string) => void, holds: () => Promise<boolean>): AsyncGenerator<JsonObject> {
+  let accepted: boolean | undefined;
   for (let next = first; next <= last; ) {
     const { records, bounds } = await ledger.read(scope, { afterSequence: next - 1, limit: Math.min(PAGE, last - next + 1) });
     const head = records[0]?.sequence;
     if (head !== next) {
       if (bounds.firstRetained > next) throw new PlatformError(ErrorCodes.CONFLICT, 'control plane: records of the period were removed while they were read; ask again');
+      if (!(accepted ??= await holds())) throw new PlatformError(ErrorCodes.INTEGRITY_FAILED, DAMAGED);
       const through = Math.min(last, (head ?? last + 1) - 1);
       yield { missing: { from: next, through }, why: NO_RECORD };
       next = through + 1;

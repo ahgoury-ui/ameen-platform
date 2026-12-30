@@ -12,7 +12,7 @@ import type { LedgerVerification } from '../verify.js';
 import { MANIFEST, PARCEL_FORMAT, SIGNATURE, parcelMessage, type ParcelManifest, type ParcelSignature } from './seal.js';
 import { isParcelPath, readTar } from './tar.js';
 
-export type ParcelFindingCode = 'unreadable' | 'manifest_invalid' | 'signature_invalid' | 'file_changed' | 'file_missing' | 'file_added' | 'file_repeated' | 'records_broken' | 'ledger_invalid' | 'record_unknown';
+export type ParcelFindingCode = 'unreadable' | 'manifest_invalid' | 'signature_invalid' | 'file_changed' | 'file_missing' | 'file_added' | 'file_repeated' | 'records_broken' | 'ledger_invalid' | 'record_unknown' | 'records_withheld' | 'missing_unshown';
 
 export interface ParcelFinding {
   readonly code: ParcelFindingCode;
@@ -34,6 +34,14 @@ export interface ParcelVerification {
   readonly ledger?: LedgerVerification;
   /** The records of an evidence pack: how many, and the digest of each by its number, to hold them against an exported ledger. */
   readonly records: ReadonlyMap<number, string>;
+  /** The numbers the pack says the ledger holds no record with. The pack cannot show that: only the exported ledger can (`compareMissing`). */
+  readonly missing: readonly MissingRecords[];
+}
+
+/** Numbers without a record, the first and the last. */
+export interface MissingRecords {
+  readonly from: number;
+  readonly through: number;
 }
 
 export interface ParcelVerifierOptions {
@@ -71,9 +79,12 @@ function manifestOf(value: unknown): ParcelManifest | undefined {
  * with some numbers, the pack has a line that names exactly them (`{ "missing": { "from", "through" } }`): the record
  * after it has the next number, and the digest it names is of a record that is not there. Without such a line a
  * number that is passed over is a fault. Whether a recovery accepted the loss is said by the pack's integrity.json.
+ * Such a line shows nothing by itself: whoever makes a pack can write one for a record that is there. The numbers are
+ * given back, and only the exported ledger shows that it holds none of them.
  */
 class Links {
   readonly records = new Map<number, string>();
+  readonly missing: MissingRecords[] = [];
   #last: { readonly sequence: number; readonly hash: string } | undefined;
   /** The last number a line said to be missing, while no record has followed it. */
   #missingThrough: number | undefined;
@@ -84,6 +95,7 @@ class Links {
     const sound = Number.isSafeInteger(from) && Number.isSafeInteger(through) && (from as number) >= 1 && (from as number) <= (through as number);
     if (!sound || this.#missingThrough !== undefined || (this.#last !== undefined && from !== this.#last.sequence + 1)) return 'a line that names missing records does not fit where it stands';
     this.#missingThrough = through as number;
+    this.missing.push({ from: from as number, through: through as number });
     return undefined;
   }
 
@@ -143,6 +155,10 @@ function checkSigned(manifest: ParcelManifest, value: unknown, options: ParcelVe
   ];
 }
 
+const numbers = ({ from, through }: MissingRecords): string => (from === through ? `record ${from}` : `records ${from} to ${through}`);
+/** What is said of numbers a pack names as missing, whatever else is found. */
+const said = (span: MissingRecords): string => `the pack holds no ${numbers(span)} and says that the ledger holds none: only the exported ledger can show that they were really lost`;
+
 /** Reads a parcel from its first byte to its last, a file at a time. */
 export async function verifyParcel(source: AsyncIterable<Uint8Array>, options: ParcelVerifierOptions): Promise<ParcelVerification> {
   const crypto = options.crypto ?? cryptoRegistry;
@@ -190,8 +206,9 @@ export async function verifyParcel(source: AsyncIterable<Uint8Array>, options: P
     for (const path of found.keys()) if (!listed.has(path)) findings.push({ code: 'file_added', path, detail: `${path} is not on the list that was signed` });
     if (ledger && ledger.ledger !== `tenant/${manifest.tenantId}`) findings.push({ code: 'ledger_invalid', detail: 'the ledger inside is of somebody else' });
   }
+  notices.push(...links.missing.map(said));
   if (ledger && !ledger.ok) findings.push({ code: 'ledger_invalid', detail: `the ledger inside does not verify: ${[...ledger.findings.map(({ detail }) => detail), ...runsSaid(ledger)].slice(0, 3).join('; ')}` });
-  return { ok: findings.length === 0, kind: manifest?.kind ?? '', tenantId: manifest?.tenantId ?? '', madeAt: manifest?.madeAt ?? '', about: manifest?.about ?? {}, files: found.size, findings, notices, ...(ledger ? { ledger } : {}), records: links.records };
+  return { ok: findings.length === 0, kind: manifest?.kind ?? '', tenantId: manifest?.tenantId ?? '', madeAt: manifest?.madeAt ?? '', about: manifest?.about ?? {}, files: found.size, findings, notices, ...(ledger ? { ledger } : {}), records: links.records, missing: links.missing };
 }
 
 /** Holds the records of an evidence pack against a ledger that was exported and verified for itself. */
@@ -206,4 +223,19 @@ export function compareRecords(records: ReadonlyMap<number, string>, exported: I
   }
   for (const sequence of [...left.keys()].slice(0, 5)) findings.push({ code: 'record_unknown', detail: `record ${sequence} is not in the exported ledger` });
   return findings;
+}
+
+/**
+ * Holds the numbers a pack names as missing against a ledger that was exported and verified for itself: `held` are the
+ * numbers of its records that lie among them. A record that is there was left out of the pack. An export that does
+ * not reach over the numbers shows nothing about them, and that is a finding too: nothing is taken on trust.
+ */
+export function compareMissing(missing: readonly MissingRecords[], exported: { readonly firstSequence: number; readonly lastSequence: number }, held: Iterable<number>): readonly ParcelFinding[] {
+  const there = [...held];
+  return missing.flatMap((span): ParcelFinding[] => {
+    const inside = there.filter((sequence) => sequence >= span.from && sequence <= span.through).sort((a, b) => a - b);
+    if (inside.length > 0) return [{ code: 'records_withheld', detail: `the pack says that the ledger holds no ${numbers(span)}, and the exported ledger holds ${inside.length === 1 ? `record ${inside[0]}` : `${inside.length} of them, the first is record ${inside[0]}`}` }];
+    if (exported.firstSequence > span.from || exported.lastSequence <= span.through) return [{ code: 'missing_unshown', detail: `the exported ledger holds records ${exported.firstSequence} to ${exported.lastSequence}: it does not reach over ${numbers(span)}, which the pack names as missing, and cannot show that they were lost` }];
+    return [];
+  });
 }

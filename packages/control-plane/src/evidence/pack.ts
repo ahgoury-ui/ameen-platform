@@ -105,7 +105,7 @@ async function* filesOf(deps: ControlPlaneDeps, { scope, framework, period }: As
   const counts = new Map<string, number>();
   const file = (path: string, value: unknown): TarFile => ({ path, bytes: jsonBytes(forPack(value)) });
   yield { path: 'read-me.txt', bytes: readMe(scope.tenantId, framework, period, span) };
-  yield* jsonLines('records', recordsOf(trust.ledger, scope, span, (type) => void counts.set(type, (counts.get(type) ?? 0) + 1)));
+  yield* jsonLines('records', recordsOf(trust.ledger, scope, span, (type) => void counts.set(type, (counts.get(type) ?? 0) + 1), async () => (await trust.ledger.verify(scope)).ok));
   const controls = deps.frameworks.controls.map((control) => ({ ...control, recordsInPeriod: control.ledger === 'platform' ? LEDGER_OF_PLATFORM : [...counts].reduce((sum, [type, count]) => (control.records.some((pattern) => isShownBy(pattern, type)) ? sum + count : sum), 0) }));
   // The table is written by us and names nobody: it goes as it is.
   yield { path: 'controls.json', bytes: jsonBytes(controls) };

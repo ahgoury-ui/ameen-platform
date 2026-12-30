@@ -143,7 +143,7 @@ function meaningOf(ctx: TurnContext, ready: Ready, answer: Answered, key?: strin
       ctx.evidence.add(answer.result);
       const text = textOfResult(action, answer.result, ctx.locale);
       const citation = { id: answer.receiptId, kind: 'action_result' as const, sourceId: answer.receiptId, title };
-      return part({ outcome: 'answered', status: 'answered', text, ui: uiOfResult(ctx.view.tools.get(action.id), answer.result, text), citations: [citation], result: answer.result, rewordable: action.access === 'read', ...(action.access === 'write' ? { acted: true } : {}) });
+      return part({ outcome: 'answered', status: 'answered', text, ui: uiOfResult(ctx.view.tools.get(action.id), answer.result, text, ctx.locale), citations: [citation], result: answer.result, rewordable: action.access === 'read', ...(action.access === 'write' ? { acted: true } : {}) });
     }
     case 'confirmation_required': {
       const { confirmation } = answer;

@@ -67,12 +67,18 @@ function digitNear(text: string, at: number, step: 1 | -1): number | undefined {
   return undefined;
 }
 
+const SENTENCE_END = new Set('.!?\u061f\u06d4\u2026');
+
 /**
  * The start of a text, no longer than so many characters, that ends where nothing is cut in two: no run of characters
  * without a space in it (a word, a thing of the form of a secret, the two halves of one character), and no number
  * written in groups, which is digits with at most three other signs between one and the next, as the guard on card
  * numbers reads them. What is shown of a long text is then read by the guards as a whole, and is no half of a thing
  * they would have held back. It can be empty: one run that is longer than the room is not shown in part.
+ *
+ * Where that start holds the end of a sentence or of a line, it ends at the last of them: a value of several words
+ * (`5 January 2026`) is then not cut in two. Signs of Latin and of Arabic writing end a sentence, with white space behind
+ * them; between two groups of one number they end none.
  */
 export function wholeStart(text: string, most: number): string {
   if (text.length <= most) return text;
@@ -82,6 +88,10 @@ export function wholeStart(text: string, most: number): string {
     while (end > 0 && !isSpace(text[end - 1]) && !isSpace(text[end])) end -= 1;
     // Between two groups of one number: back to where that number begins.
     for (let digit = digitNear(text, end, -1); digit !== undefined && digitNear(text, end, 1) !== undefined; digit = digitNear(text, end, -1)) end = digit;
+  }
+  for (let at = end; at > 0; at -= 1) {
+    const ends = text[at] === '\n' || (SENTENCE_END.has(text[at - 1] as string) && isSpace(text[at]));
+    if (ends && !(digitNear(text, at, -1) !== undefined && digitNear(text, at, 1) !== undefined)) return text.slice(0, at);
   }
   return text.slice(0, end);
 }

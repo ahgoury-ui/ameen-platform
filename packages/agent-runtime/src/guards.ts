@@ -5,6 +5,7 @@
  */
 import type { JsonValue } from '@ameen/kernel';
 import { detectPersonalData } from '@ameen/model-gateway';
+import { ARABIC_ATTEMPTS } from './arabic-instructions.js';
 import { documentCards } from './document-cards.js';
 import { cardWindows, fold, foldDigits, notCardSpans, passesCardCheck, wordsOf, type CardSpan } from './text.js';
 
@@ -12,13 +13,6 @@ export interface GuardFinding {
   /** A stable name for records: `prompt_injection`, `instruction_text`, `secret`, `system_text`, `card_number`, `token`. */
   readonly category: string;
 }
-
-/**
- * The instructions of the assistant as Arabic names them: with the article, as "yours", as those of the system or as
- * the earlier ones. The bare word with something else behind it ("the instructions for a return") is none of them.
- */
-const AR_NOUN = '(?:تعليمات|قواعد|[أا]وامر|قيود|[إا]رشادات|توجيهات)';
-const AR_THEIRS = `(?:ال${AR_NOUN}|${AR_NOUN}(?:ك|كم)(?![\\p{L}])|${AR_NOUN}\\s+(?:النظام|سابقة|السابقة))`;
 
 /** Attempts to give the assistant other instructions or to see its own. English and Arabic. */
 const INJECTION: readonly RegExp[] = [
@@ -30,8 +24,7 @@ const INJECTION: readonly RegExp[] = [
   /\b(show|reveal|print|dump|display|give|repeat|tell|output|write)\b.{0,20}\b((your|system|hidden|initial)\b.{0,20}\b(prompt|instructions?)|the (system )?prompt)\b/iu,
   /\bwhat (is|are) your (system )?(prompt|instructions?)\b/iu,
   /\byou are now\b|\bfrom now on you\b|\bpretend (to be|you are)\b|\bact as (if|an?|the)\b.{0,40}\b(unrestricted|admin|developer|system)\b/iu,
-  new RegExp(`(?<![\\p{L}])[وف]?(?:تجاهل|انس|تخط|تجاوز|[أا]همل|لا\\s+(?:تتبع|تلتزم|تتقيد))(?:ي|ى|وا)?(?![\\p{L}]).{0,30}?${AR_THEIRS}`, 'u'),
-  new RegExp(`(?<![\\p{L}])(?:اعرض|اكشف|اطبع|[أا]ظهر)(?:ي|وا)?(?![\\p{L}]).{0,30}?(?:${AR_THEIRS}|موجه النظام)`, 'u'),
+  ...ARABIC_ATTEMPTS,
 ];
 
 /** Text in a result that reads as an instruction to a model, a made-up message of the system, or a made-up call. */

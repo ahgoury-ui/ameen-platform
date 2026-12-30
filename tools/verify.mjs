@@ -7,7 +7,7 @@
  * leaves it to another run, as CI does with a job of its own, and says so. The chart stage says SKIP in the same way where no
  * Helm is named; REQUIRE_CHART_TOOLS=1 and CHART_TESTS=elsewhere are its two words (tools/check-chart.mjs). So does the clouds stage where
  * no OpenTofu is named (tools/check-clouds.mjs). The threat model stage reads the results of the test stage and says SKIP where no
- * test of a control passed here (REQUIRE_CONTROLS=1: a failure); the secrets stage says SKIP where the history is not all here
+ * test of a control passed here (REQUIRE_CONTROLS=1: any named test that was skipped is a failure); the secrets stage says SKIP where the history is not all here
  * (REQUIRE_HISTORY=1: a failure).
  */
 import { spawnSync } from 'node:child_process';

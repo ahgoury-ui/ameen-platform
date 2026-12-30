@@ -93,6 +93,26 @@ test('a test that may be skipped on some systems is shown as skipped with both r
   assert.match(required.output, /^FAIL {2}threat model: .*No test passed here for: C2$/m);
 });
 
+test('where everything is required, a named test that was skipped fails the check even beside one that passed, and a stand-in too', async (t) => {
+  const may = link('needs a database', { skippedWhere: 'where no database is given' });
+  const absent = link('rows of another tenant are not returned', { standIn: { file: TESTS, name: 'needs a database' }, skippedWhere: 'where no database is given' });
+  for (const skippedLink of [may, absent]) {
+    const text = model([[link('the door is locked'), skippedLink]]);
+    assert.equal((await checked(t, text)).code, 0, 'without the demand it is shown as skipped');
+    const { code, output } = await checked(t, text, { REQUIRE_CONTROLS: '1' });
+    assert.equal(code, 1, output);
+    assert.ok(output.split('\n').some((line) => line.startsWith('threat model: C1: ') && line.endsWith(`"${skippedLink.name}": where no database is given; the test says: no database here: skipped, and REQUIRE_CONTROLS=1 lets no named test be skipped`)), output);
+    assert.doesNotMatch(output, /risks are stated as remaining/);
+  }
+});
+
+test('the results of a run that ended with a failure show nothing, even where every named test passed', async (t) => {
+  const { code, output, tests } = await checked(t, model([[link('the door is locked')]]), { BREAK: '1' });
+  assert.deepEqual([tests, code], [1, 1], output);
+  assert.match(output, /^threat model: the test run of 2\d{3}-\S+ ended with a failure: run the tests again/m);
+  assert.doesNotMatch(output, /risks are stated as remaining/);
+});
+
 test('a test that is not told of where it cannot run is known by its stand-in, and only while that is skipped', async (t) => {
   const standIn = { file: TESTS, name: 'needs a database' };
   const absent = link('rows of another tenant are not returned', { standIn, skippedWhere: 'where no database is given' });

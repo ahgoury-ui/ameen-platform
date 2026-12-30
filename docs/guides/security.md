@@ -16,7 +16,7 @@ All three are stages of `npm run verify`, which the release gate runs.
 
 - The model crosses the layers of the architecture with the six kinds of threat of STRIDE, and names the ten entries of the OWASP list for applications of language models. A cell without a control has a line under `open` that says why. Sources, editions and the day they were read are in the file.
 - A control names its tests by the file a test is written in and its full name. The check fails when one of them was renamed or removed, did not run, failed or was skipped, when its file was changed after the run, or when the run did not end.
-- A test that cannot run on some computer is printed as `SKIP` with the reason and is never counted as passed. Where no test of a control passed, the stage says `SKIPPED`; with `REQUIRE_CONTROLS=1`, as in the workflows, it fails.
+- A test that cannot run on some computer is printed as `SKIP` with the reason and is never counted as passed. Where no test of a control passed, the stage says `SKIPPED`. With `REQUIRE_CONTROLS=1`, as in the workflows, no named test may be skipped at all: one that is fails the stage. The results of a test run that ended with a failure show nothing, whichever test failed.
 - To rename a test that a control names, change the name in `security/threat-model.json` in the same commit. To add a control, give it an id, a layer, its kinds of threat, its tests and its limits, and add it to the table below: a test holds this guide to the model.
 
 ## Controls

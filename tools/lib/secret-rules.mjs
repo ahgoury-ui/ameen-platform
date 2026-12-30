@@ -37,6 +37,7 @@ const plainSecret = (/** @type {string} */ value) => looksRandom(value) && !isPa
  * primary key and the key of a map are none.
  */
 const NAMED = '(?:password|passwd|passphrase|pwd|(?<![A-Za-z])pass(?![A-Za-z])|(?-i:(?<=[a-z0-9])Pass(?![a-z]))|secret|pepper|token|credential|(?:api|access|signing|encryption|encrypt|wrapping|wrap|master|private|hmac|mac|session|auth|data|sealing|kms|jwt|license)[_-]?key)';
+/** A name goes on for at most forty characters behind the word that makes it one: without a bound, a long line of such words is read in a time that grows with the square of its length. */
 const VALUE = `([${B64}=]{24,})`;
 
 /**
@@ -69,11 +70,11 @@ export const RULES = Object.freeze([
   { id: 'signed_token', finds: 'a signed token (JWT)', pattern: /(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{15,}\.eyJ[A-Za-z0-9_-]{15,}\.[A-Za-z0-9_-]{20,}/g },
   // A password in an address. Not one that is a variable, a placeholder or a pattern.
   { id: 'address_with_password', finds: 'an address with a password in it', pattern: /\b[a-z][a-z0-9+.-]{1,15}:\/\/[^\s:@/'"`<>{}$\\]{0,64}:([^\s@/'"`<>{}$\\*\[\]]{6,})@[A-Za-z0-9.[\]-]+/g, only: (found) => !/^(?:x+|\.+|password|passwd|secret|pass|redacted|changeme|example)$/i.test(found) },
-  { id: 'assigned_secret', finds: 'a random value given to something named like a secret', pattern: new RegExp(`${NAMED}[A-Za-z0-9_-]*["']?\\s*[:=]\\s*["'\`]${VALUE}["'\`]`, 'gi'), only: looksRandom },
+  { id: 'assigned_secret', finds: 'a random value given to something named like a secret', pattern: new RegExp(`${NAMED}[A-Za-z0-9_-]{0,40}["']?\\s*[:=]\\s*["'\`]${VALUE}["'\`]`, 'gi'), only: looksRandom },
   // A header that carries a token, as it is pasted into a script or a note. A token that is a JWT is known by its own rule first.
   { id: 'bearer_header', finds: 'a token in a header of authorization', pattern: /authorization["']?\s*[:=]\s*["']?\s*(?:bearer|token|basic)\s+([A-Za-z0-9._~+/-]{20,}=*)/gi, only: looksRandom },
   // As in a file of settings (.env, YAML, ini): a name that says it is a secret, and a random value without quotes that is all that follows it on the line.
-  { id: 'assigned_plain', finds: 'a random value without quotes given to something named like a secret', pattern: new RegExp(`${NAMED}[A-Za-z0-9_-]*["']?[ \\t]*[:=][ \\t]*${VALUE}[ \\t]*,?[ \\t]*(?:[#;].*)?$`, 'gi'), only: plainSecret },
+  { id: 'assigned_plain', finds: 'a random value without quotes given to something named like a secret', pattern: new RegExp(`${NAMED}[A-Za-z0-9_-]{0,40}["']?[ \\t]*[:=][ \\t]*${VALUE}[ \\t]*,?[ \\t]*(?:[#;].*)?$`, 'gi'), only: plainSecret },
   // As it is handed to a command: a name in capitals and a value with more behind it (`NAME=… command`, `-e NAME=… image`), an option (`--name=…`), or a line of a file for an image (`ENV NAME …`).
   { id: 'assigned_in_command', finds: 'a random value handed to a command under a name like a secret', pattern: new RegExp(`(?:(?<![A-Za-z0-9_])[A-Z][A-Z0-9_]*=|(?<![A-Za-z0-9-])--[a-z][a-z0-9-]*=|\\bENV[ \\t]+[A-Z][A-Z0-9_]*[ \\t]+)${VALUE}(?=[ \\t]|$)`, 'g'), only: plainSecret, named: new RegExp(NAMED, 'i') },
   // A password somebody thought of: in quotes, with letters, digits and a sign that no name has. Not a variable and not a placeholder.

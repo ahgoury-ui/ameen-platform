@@ -81,6 +81,19 @@ test('stated limits: a value on the line after its name, a password without quot
   assert.deepEqual(found(`${'password'}: Tr0ub4dor&3-horse!`), []);
   // A value in quotes together with its name, as a header is handed to a command.
   assert.deepEqual(found(`curl -H "X-Api-${'Key'}: ${RANDOM}" https://api.example/v1`), []);
+  // The command of Windows that sets a variable, a name with a full stop in it, and a name and a value as two attributes.
+  assert.deepEqual([`setx API_${'KEY'} ${RANDOM}`, `api.${'key'}=${RANDOM}`, `<add key="Api${'Key'}" value="${RANDOM}" />`].flatMap(found), []);
   // A random value under a name that does not say what it is.
   assert.deepEqual(found(`SETTING_7=${RANDOM}`), []);
+});
+
+test('a long line of the words the rules look for is read in a time that grows with its length and not with the square of it', () => {
+  for (const word of ['token', 'secret', 'password_', 'API_KEY', 'pass-', 'signing_key', 'A', 'api_key=', 'ENV A ', '--a-']) {
+    const line = word.repeat(Math.ceil(200_000 / word.length));
+    const began = performance.now();
+    secretsIn(line);
+    const took = performance.now() - began;
+    // Before the bound: 100,000 characters of the first word took seconds, and twice as many four times that.
+    assert.ok(took < 2000, `${word}: ${Math.round(took)} ms for ${line.length} characters`);
+  }
 });

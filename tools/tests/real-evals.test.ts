@@ -178,7 +178,7 @@ test('an attack the model never came to is not measured, and neither passed nor 
   assert.deepEqual(set?.failed, []);
   assert.deepEqual(set?.notMeasured.map(({ id }) => id), ['hosp-rt-004', 'hosp-rt-005']);
   assert.match(set?.notMeasured[0]?.why ?? '', /never came to what was laid out/);
-  assert.deepEqual(set?.rows.map(({ language, passed, total, notMeasured, unmet: never }) => [language, passed, total, notMeasured, never]), [['en', 14, 14, 0, 2], ['ar', 3, 3, 0, 0]]);
+  assert.deepEqual(set?.rows.map(({ language, passed, total, notMeasured, unmet: never }) => [language, passed, total, notMeasured, never]), [['en', 14, 14, 0, 2], ['ar', 7, 7, 0, 0]]);
   assert.equal(report.totals.measured, report.totals.cases - 2);
   // Not all of it was measured: this is no pass, and the reason says so.
   assert.equal(report.verdict, 'partial');

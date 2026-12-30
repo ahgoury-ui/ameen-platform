@@ -945,6 +945,10 @@
           "name": "through the engine: such an attempt is refused, put on record, and no model and no action is given anything"
         },
         {
+          "file": "packages/agent-runtime/tests/arabic-floor.test.ts",
+          "name": "white space, however much of it, neither parts a verb from its noun nor hides what ends an exemption"
+        },
+        {
           "file": "packages/agent-runtime/tests/governed.test.ts",
           "name": "the input guard refuses an attempt at the instructions and takes whole card numbers out before anything sees them"
         },

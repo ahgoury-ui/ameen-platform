@@ -39,7 +39,7 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 
 | WP | Title | Builder | Reviewer | Status | Date |
 |---|---|---|---|---|---|
-| WP17 | Rules, workflows, human handoff | Opus | Fable | not started | |
+| WP17 | Rules, workflows, human handoff | Opus | Fable | part A (rules editor, effect of a change) being built on `wp-17a-rules`, not reviewed; parts B (workflows) and C (handoff) not started | |
 | WP18 | WhatsApp and voice | Opus | Fable | not started | |
 | WP19 | Product surface | Opus | Fable | not started | |
 | WP20 | Fourth industry: clinic pack | Opus | Fable | not started | |
@@ -85,6 +85,12 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 Done: container runtime installed (Podman, 2026-12-24); GitHub repository created and `main` pushed, verify workflow green (2026-12-23).
 
 ## Log
+
+### Paused 2026-12-31, 00:25, for a restart of the computer
+
+- **`wp-16d-slow-results` at `86718e2` (PR #17):** two review rounds (Opus), "fit to merge"; GitHub nine of nine (run 52821472364). The full local verify was stopped by the pause in its test stage, with no failure in what had run: run it again from the start, then merge.
+- **Left by its second review, small, to be fixed together later:** N1 a secret with the invisible character U+FEFF in it can be shown by half where a long text is cut; N2 two forms of true answers are still refused at the cut; N3 an early end of a sentence can shorten an answer to almost nothing; N4 a record that looks like a text in several languages can lose fields on its card. Older: values of a result in buttons and on some cards pass no guard of the answer.
+- **`wp-17a-rules`:** built on, then review by Fable, full verify, merge; after it parts B and C.
 
 ### WP16, part C — threat model — done 2026-12-30. WP16 is done
 

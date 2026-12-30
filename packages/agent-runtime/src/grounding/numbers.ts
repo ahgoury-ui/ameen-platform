@@ -6,7 +6,10 @@ export function canonicalNumber(written: string): string | undefined {
   if (!/^\d+(\.\d+)?$/.test(plain)) return undefined;
   const [whole = '0', fraction = ''] = plain.split('.');
   const digits = whole.replace(/^0+(?=\d)/, '');
-  const rest = fraction.replace(/0+$/, '');
+  // Walked from its end: a pattern would begin at every one of a long row of zeros.
+  let end = fraction.length;
+  while (end > 0 && fraction[end - 1] === '0') end -= 1;
+  const rest = fraction.slice(0, end);
   return rest === '' ? digits : `${digits}.${rest}`;
 }
 

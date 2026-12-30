@@ -39,7 +39,14 @@ interface Context {
 /** A label written onto its value, `Total:250`, is two runs. */
 const CHUNK = /[\p{L}\p{M}]+:(?=\S)|\S+/gu;
 const LEAD = /^[("'“‘«[{]+/u;
-const TRAIL = /(?:['’]s)?[)"'”’»\]}.,;:!?؟،؛…]*$/u;
+const TRAILING = new Set(`)"'”’»]}.,;:!?؟،؛…`);
+/** A run without what closes it: the signs behind it, and `'s` before those. Walked from its end: a pattern would begin at every one of a long row of signs. */
+function withoutTrail(raw: string): string {
+  let end = raw.length;
+  while (end > 0 && TRAILING.has(raw[end - 1] as string)) end -= 1;
+  const owned = end >= 2 && raw[end - 1] === 's' && (raw[end - 2] === "'" || raw[end - 2] === '’');
+  return raw.slice(0, owned ? end - 2 : end);
+}
 const COMPARES = /^[<>≤≥±×÷≈~^]+$/u;
 const SCRIPTS = [/\p{Script=Latin}/u, /\p{Script=Arabic}/u, /\p{Script=Cyrillic}/u, /\p{Script=Greek}/u, /(?![\p{Script=Latin}\p{Script=Arabic}\p{Script=Cyrillic}\p{Script=Greek}])\p{L}/u];
 const PERCENT_WORDS = new Set(['percent', 'pct', 'بالمئه', 'بالمائه']);
@@ -50,7 +57,7 @@ const BARE_LINK = /[\p{L}\p{N}]\.\p{L}/u;
 const BEFORE_MONTH = new Set('in of on by until till since during from to next last early late mid before after'.split(' '));
 
 const opensLine = (text: string, index: number): boolean => /(?:^|\n)[ \t]*$/.test(text.slice(Math.max(0, index - 80), index));
-const coreOf = (raw: string): string => raw.replace(LEAD, '').replace(TRAIL, '').replace(/^([-+]?)\p{Sc}/u, '$1').replace(/\p{Sc}$/u, '');
+const coreOf = (raw: string): string => withoutTrail(raw.replace(LEAD, '')).replace(/^([-+]?)\p{Sc}/u, '$1').replace(/\p{Sc}$/u, '');
 const mixedScripts = (word: string): boolean => SCRIPTS.filter((script) => script.test(word)).length > 1;
 
 /** Punctuation that says nothing by itself. It is the whole list: any other character that is no letter, no digit and no space is a sign. */
@@ -172,14 +179,16 @@ function readNumber(ctx: Context, at: number): number {
     return at + 1;
   }
   let next = at + 1;
-  let value = figure.value;
+  // The powers of the words behind it are added up and the figure is made once: made again for every word, a long row of them took a time that grew with its square.
+  let power = 0;
   const plain = !figure.ordinal && !figure.percent && lexeme.raw.endsWith(lexeme.core);
   for (let word = ctx.lexemes[next]; plain && word?.type === 'word' && gap(ctx, next - 1) === ' '; word = ctx.lexemes[next]) {
-    const power = powerOf(comparable(word.core));
-    if (power === undefined) break;
-    value = scaled(value, power);
+    const more = powerOf(comparable(word.core));
+    if (more === undefined) break;
+    power += more;
     next += 1;
   }
+  const value = next === at + 1 ? figure.value : scaled(figure.value, power);
   const percent = figure.percent || figure.ordinal ? 0 : percentAfter(ctx, next);
   next += percent;
   ctx.items.push({ ...number, raw: ctx.rest.slice(lexeme.start, (ctx.lexemes[next - 1] as Lexeme).end), value, percent: figure.percent || percent > 0 });

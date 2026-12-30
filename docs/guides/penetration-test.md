@@ -68,7 +68,8 @@ What a tester would find and what is already written down: the list `remaining` 
 
 - No penetration test by an outside party has been made, and no model other than a mock has faced the red-team sets in the release gate.
 - The limit on failed sign-ins counts per address and tenant. Many addresses are not held back by it; an edge before the server has to.
-- A card number is found in one message, one result, one passage of a document. One that a customer sends in parts over several messages is not put together and not removed.
+- A card number is found in one message and in one passage of a document. One that a customer sends in parts over several messages is not put together and not removed. In a document it is found only written together or in the groups of its scheme, on one line: parted over lines or the cells of a table it stays.
+- Where the keys of the tenants are kept in the database itself, an earlier backup of the database opens a tenant that was erased since, to whoever also has the wrapping key of the deployment.
 - Guards against instructions in text know English and Arabic phrasings by pattern. Other languages, and phrasings they do not know, rest on the guards behind them: what comes back is data, a change is asked before it is made, and an answer is checked before it is sent.
 - A signing service that hangs can be put into its pause by requests that name a made-up key id ([Signing](signing.md)).
 - Limits per minute are kept in the store and are exact per tenant; limits on work in flight are per node.

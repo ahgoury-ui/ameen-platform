@@ -46,7 +46,7 @@ for (const [name, open] of Object.entries(ADAPTERS)) {
     const nodes = [nodeOn(one, { clock, signer, fetcher: failsFar }), nodeOn(two, { clock, signer, fetcher: failsFar })];
     let until = 0;
     for (; until < 400 && !nodes.some(({ events }) => events.includes('rolled_back next')); until += 1) {
-      assert.equal(await ask(nodes[until % 2] as Node, `s-${until}`, clock.now()), 'now', 'a customer has the answer of the other model');
+      assert.equal(await ask(nodes[until % 2] as Node, `talk#${until}`, clock.now()), 'now', 'a customer has the answer of the other model');
       await settle(nodes);
       // 19 conversations cannot hold 20 samples, whichever of them the canary takes.
       if (until === 18) assert.equal((await first.life.list()).find(({ id }) => id === entry.id)?.stage, 'canary', 'too few samples say nothing');
@@ -60,7 +60,7 @@ for (const [name, open] of Object.entries(ADAPTERS)) {
     for (let i = 0; i < 30; i += 1) assert.equal(await ask(again, `later-${i}`, clock.now()), 'now');
     const report = await again.life.report(after?.reports.at(-1)?.id ?? '');
     assert.deepEqual([report?.valid, report?.report.kind, report?.report.passed, report?.report.samples?.canary.calls], [true, 'canary', false, 20]);
-    assert.doesNotMatch(JSON.stringify(report), /demo-shop|s-1|Hello/);
+    assert.doesNotMatch(JSON.stringify(report), /demo-shop|talk#|Hello/);
     const { records } = await again.trust.ledger.read(platformScope(), { limit: 1000 });
     assert.deepEqual(records.map(({ body }) => String(body['type'])).filter((type) => type.startsWith('models.')), ['models.inventory_begun', 'models.adopted', 'models.registered', 'models.checked', 'models.advanced', 'models.advanced', 'models.rolled_back']);
     await assert.rejects(again.life.advance(entry.id, 'promoted', offline(entry), step), { code: 'conflict' });
@@ -83,6 +83,11 @@ test('a canary: a conversation keeps its model, on both nodes, through the promo
   for (const [key, route] of served) assert.equal(await ask(other, key, began), route);
   for (let i = 0; i < 40; i += 1) assert.equal(await ask(node, `old-${i}`, before), 'now', 'a conversation that was under way stays with its model');
   await settle([node, other]);
+  // Canary and control each take two of five conversations and each needs 20 turns: of 80 conversations one of them has 19 about once in 300 runs. More begin until nothing is wanting.
+  for (let i = 80; i < 400 && (await node.life.wanting(entry.id, 'promoted')).length > 0; i += 1) {
+    served.set(`s-${i}`, await turn(node, `s-${i}`, began));
+    await settle([node, other]);
+  }
   assert.deepEqual(await node.life.wanting(entry.id, 'promoted'), []);
   clock.advance(1000);
   await node.life.advance(entry.id, 'promoted', offline(entry), step);

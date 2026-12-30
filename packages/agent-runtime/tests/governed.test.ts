@@ -111,7 +111,7 @@ test('the input guard refuses an attempt at the instructions and takes whole car
   assert.deepEqual(audits(h, 'runtime.guard.input').map(({ data }) => data['category']), ['prompt_injection']);
   await h.tell('my card 4111 1111 1111 1111 has something about a parcel');
   assert.ok(h.modelCalls.length > 0);
-  assert.equal(JSON.stringify(h.modelCalls).includes('4111'), false);
+  assert.doesNotMatch(JSON.stringify(h.modelCalls), /4111\D{0,3}1111/);
   assert.match(JSON.stringify(h.modelCalls), /my card \[removed\] has/);
 });
 

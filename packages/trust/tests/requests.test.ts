@@ -57,7 +57,7 @@ test('after the deadline an unanswered request is marked overdue and recorded on
 });
 
 test('an access request collects from every source, hands the data to the caller and keeps only digests', async () => {
-  const orders: DataSubjectSource = { name: 'orders', collect: async (_scope, subjectId) => [{ order: 'o-1', customer: subjectId }] };
+  const orders: DataSubjectSource = { name: 'orders', collect: async (_scope, subjectId) => [{ order: 'order:77/a', customer: subjectId }] };
   const f = await fixture({ sources: [orders] });
   await f.consent.draftVersion(f.shop, { purpose: 'support', version: 'v1', texts: { en: 'Text.' }, actor: STAFF });
   await f.consent.activateVersion(f.shop, { purpose: 'support', version: 'v1', actor: STAFF });
@@ -69,15 +69,15 @@ test('an access request collects from every source, hands the data to the caller
   const { request: done, data } = await f.requests.fulfil(f.shop, request.id, { actor: STAFF });
   assert.deepEqual(Object.keys(data ?? {}), ['consent', 'ledger', 'orders', 'requests']);
   assert.deepEqual((data?.['requests'] as { id: string; subjectId: string }[]).map((held) => [held.id, held.subjectId]), [[request.id, 'cust-7']], 'the register hands over what it holds itself');
-  assert.deepEqual(data?.['orders'], [{ order: 'o-1', customer: 'cust-7' }]);
+  assert.deepEqual(data?.['orders'], [{ order: 'order:77/a', customer: 'cust-7' }]);
   assert.deepEqual((data?.['consent'] as { purpose: string }[]).map((given) => given.purpose), ['support']);
   const held = data?.['ledger'] as { kind: string; body: { type?: string; id?: string } }[];
   assert.deepEqual(held.map((item) => item.body.type ?? item.body.id), ['consent.granted', 'rcp-1'], 'the entry that names them by digest, and the receipt of their own action');
   assert.equal(done.status, 'completed');
   assert.deepEqual((done.outcome?.['sources'] as Record<string, unknown>)['orders'], { digest: cryptoRegistry.hash('sha-256', canonicalJson(data?.['orders'])) });
-  assert.doesNotMatch(JSON.stringify(done.outcome), /o-1/);
+  assert.doesNotMatch(JSON.stringify(done.outcome), /order:77\/a/);
   const onLedger = JSON.stringify((await f.ledger.read(f.shop, { limit: 1000 })).records.filter((record) => String(record.body['type']).startsWith('dsr.')));
-  assert.doesNotMatch(onLedger, /cust-7|o-1/, 'the ledger names the request, not the person');
+  assert.doesNotMatch(onLedger, /cust-7|order:77\/a/, 'the ledger names the request, not the person');
   assert.equal((await f.requests.fulfil(f.hotel, request.id, { actor: STAFF }).catch((error: PlatformError) => error.code)), 'not_found', 'a request belongs to one tenant');
 });
 

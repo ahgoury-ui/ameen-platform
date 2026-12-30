@@ -71,7 +71,7 @@ export class SigningKeysOfService {
   #loaded: Loaded | undefined;
   #loading: Promise<Loaded> | undefined;
   /** Key ids that were not on the list, since when, and the one reading they share. */
-  #missed: { readonly since: number; readonly ids: Set<string>; asked?: number; again?: Promise<Loaded> } | undefined;
+  #missed: { readonly since: number; readonly ids: Set<string>; asked?: number; again?: Promise<Loaded>; failed?: boolean } | undefined;
   /** Set while a service that did not answer is left alone. */
   #quiet: { readonly since: number; readonly until: number; readonly ms: number } | undefined;
 
@@ -135,7 +135,10 @@ export class SigningKeysOfService {
    * this node has, the service is asked again, since it may have begun to use a key: once for each
    * such id, and at most once in an eighth of the time a list is kept, however many ids somebody
    * makes up, so that a key that is new is known after that time at the latest. The list this node
-   * has stays in force while the service does not answer: a made-up id stops nothing.
+   * has stays in force while the service does not answer, for signing and for all that names keys
+   * on it: a made-up id stops nothing of that. What names a key that is not on it cannot be judged
+   * then, since the key may be new: the answer is that the service is away, never that the key is
+   * unknown, and the id is asked for again.
    */
   async naming(named: readonly KeyName[]): Promise<Loaded> {
     const current = await this.load();
@@ -146,13 +149,23 @@ export class SigningKeysOfService {
     if (!missed || now - missed.since >= keepMs || now < missed.since) this.#missed = missed = { since: now, ids: new Set() };
     if (missed.again) return missed.again;
     if (unknown.every((id) => missed.ids.has(id))) return current;
-    if (missed.asked !== undefined && now >= missed.asked && now - missed.asked < keepMs / QUESTIONS) return current;
-    for (const id of unknown) if (missed.ids.size < MAX_MISSED) missed.ids.add(id);
+    if (missed.asked !== undefined && now >= missed.asked && now - missed.asked < keepMs / QUESTIONS) {
+      if (!missed.failed) return current;
+      throw away(`did not answer when it was asked for a key that is not on the list this node has, and is not asked for it again before ${new Date(missed.asked + keepMs / QUESTIONS).toISOString()}`);
+    }
+    const added = unknown.filter((id) => !missed.ids.has(id) && missed.ids.size < MAX_MISSED && missed.ids.add(id));
     missed.asked = now;
-    const again = this.#fetch().catch(() => current);
+    const again = this.#fetch();
     missed.again = again;
     try {
-      return await again;
+      const loaded = await again;
+      missed.failed = false;
+      return loaded;
+    } catch (error) {
+      // Nobody learned whether these keys exist: they are asked for again, and until then nothing is said of them.
+      missed.failed = true;
+      for (const id of added) missed.ids.delete(id);
+      throw error;
     } finally {
       delete missed.again;
     }

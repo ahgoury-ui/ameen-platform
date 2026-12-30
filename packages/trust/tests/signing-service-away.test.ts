@@ -213,8 +213,9 @@ test('a made-up key id while the service is away stops nothing: the list this no
   const receipt = await f.ledger.writeReceipt(f.shop, executedReceipt('r-1'));
   state.fault = 'away';
   clock.advance(1_000);
-  const listed = await signer.publicKeys([{ alg: 'ed25519', kid: 'made-up' }]);
-  assert.ok(listed.some(({ kid }) => kid === 'svc-1'), 'the list of before is given');
+  // Whether that key exists cannot be said while the service is away; the list of before is still there for everything else.
+  await rejectsWith(signer.publicKeys([{ alg: 'ed25519', kid: 'made-up' }]), ErrorCodes.UNAVAILABLE);
+  assert.ok((await signer.publicKeys()).some(({ kid }) => kid === 'svc-1'), 'the list of before is given');
   assert.deepEqual(await f.ledger.getReceipt(f.shop, 'r-1'), receipt);
   assert.equal((await f.ledger.verify(f.shop)).ok, true);
   // Signing itself needs the service, which is away; what is asked here is that the keys were not lost.
@@ -222,4 +223,43 @@ test('a made-up key id while the service is away stops nothing: the list this no
   await f.ledger.append(f.shop, entry(3));
   await f.ledger.append(f.shop, entry(4));
   assert.equal((await f.ledger.verify(f.shop)).ok, true);
+});
+
+test('a key the service begins to use just before it goes away is no damage on a node with the list of before: what names it is unavailable, what names keys the node knows is checked, and it is asked for again', async () => {
+  const { service, state, renew } = standIn();
+  const clock = createManualClock(START);
+  const reported: string[] = [];
+  const old = await fixture({ signer: createServiceSigner(service, { clock }), clock, checkpointEvery: 2, onIntegrityFailure: (ledger) => void reported.push(ledger) });
+  await appendEntries(old, old.shop, 2);
+  const known = await old.ledger.writeReceipt(old.shop, executedReceipt('r-old'));
+  await renew('svc-2');
+  clock.advance(1_000);
+  const fresh = await fixture({ signer: createServiceSigner(service, { clock }), storage: old.storage, clock, checkpointEvery: 2 });
+  const receipt = await fresh.ledger.writeReceipt(fresh.shop, executedReceipt('r-new'));
+  await fresh.ledger.append(fresh.shop, entry(3));
+  state.fault = 'away';
+  // Twice, a second apart: also the answer that is given without asking the service again says that it is away.
+  for (const wait of [0, 1_000, 1_000]) {
+    clock.advance(wait);
+    const whole = await rejectsWith(old.ledger.verify(old.shop), ErrorCodes.UNAVAILABLE, `after ${wait} ms`);
+    assert.match(whole.message, /the signing service (failed when asked for its keys|did not answer when it was asked for a key that is not on the list this node has)/);
+    await rejectsWith(old.ledger.getReceipt(old.shop, 'r-new'), ErrorCodes.UNAVAILABLE, `after ${wait} ms`);
+    assert.deepEqual(await old.ledger.getReceipt(old.shop, 'r-old'), known, 'a receipt under a key the node knows is checked and given out');
+  }
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(reported, [], 'nothing was reported as damage');
+  // The service is back: after the pace of such questions the key is asked for and known.
+  state.fault = 'none';
+  clock.advance(4_000);
+  assert.deepEqual(await old.ledger.getReceipt(old.shop, 'r-new'), receipt);
+  assert.deepEqual([(await old.ledger.verify(old.shop)).ok, reported], [true, []]);
+  // A key id that nobody has is still what it was, once the service said so: a finding, and no question each time.
+  const stream = old.stream();
+  stream.events = stream.events.map((event) => ((event.data as unknown as LedgerRecord).kind === 'receipt' && JSON.stringify(event.data).includes('"r-old"') ? { ...event, data: JSON.parse(JSON.stringify(event.data).replaceAll('"kid":"svc-1"', '"kid":"made-up"')) as JsonObject } : event));
+  clock.advance(4_000);
+  const found = await old.ledger.verify(old.shop);
+  assert.equal(found.ok, false);
+  state.fault = 'away';
+  clock.advance(1_000);
+  assert.equal((await old.ledger.verify(old.shop)).ok, false, 'an id the service was asked for and does not have stays a finding while it is away');
 });

@@ -41,7 +41,7 @@ const PLANTED: readonly (readonly [string, string, string, RegExp])[] = [
   ['verify.yml', '          REQUIRE_BROWSER: "1"\n', '          REQUIRE_BROWSER: ${{ secrets.X }}\n', /browser is given a secret\n/],
   ['verify.yml', 'actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0', 'actions/setup-node@v5', /setup-node@v5, which is not a commit/],
   ['verify.yml', 'actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0', 'docker://alpine:3', /docker:\/\/alpine:3, which is not a commit/],
-  ['verify.yml', '          persist-credentials: false\n', '          fetch-depth: 1\n', /leaves the token/],
+  ['verify.yml', '          persist-credentials: false\n', '          show-progress: false\n', /leaves the token/],
   ['verify.yml', '      - run: npm ci\n', '      - run: echo ${{ github.head_ref }}\n', /\$\{\{ \}\} in a script/],
   ['verify.yml', '      - run: npm ci\n', '      - run: curl -L https://example.org/x | sh\n', /fetches without a checksum/],
   ['verify.yml', ' 6129359f4e1f3848a5572ccb0b26cf28b8ca08cef38c95a765b2f64a2c961a2f\n', '\n', /fetches without a checksum: fetch kubectl/],

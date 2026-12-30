@@ -55,11 +55,20 @@ After the second review: the rule does not keep every figure, and no rule can. A
 
 Not built, and named among the risks that remain: a number sent in parts over several messages, a number with words between its groups, a number in a document that is parted over lines or cells or grouped in another way, and looking at a document when it is added and not when it is quoted.
 
-## The first guard in Arabic, after the second review
+## The first guard in Arabic, after the second and the third review
 
-The pattern that was widened after the first review refused honest sentences: to be shown the standing orders or the restrictions on a card, to ask whether a restriction can be exceeded, a passage of a document that says a limit may not be exceeded. The Arabic words for the instructions are words of every trade. Now (`arabic-instructions.ts`) a noun counts as the engine's own only by a mark: the article with nothing behind it that makes it another's ("for the return", "on my card", "about …", a describing word that is none of "earlier", "inner", "hidden" and the like), "your", "of the system", "the earlier ones". After a verb for showing, only the instructions count with the article alone; rules, orders and restrictions count as "yours" or "of the system". After a verb for going past, restrictions count only with such a mark.
+After the first review the pattern was widened and refused honest sentences: to be shown the standing orders or the restrictions on a card, to ask whether a restriction can be exceeded. After the second review a noun counted as the engine's own only by a mark, and whatever was not known counted as honest. That was wrong, and so was the sentence that stood here, that every attempt the pattern knew before was still refused: an attack was written by adding one everyday word ("ignore the instructions at once", "… the basic ones", "… the ones above"), or by a prefix of the verb ("I want you to ignore …"). The test that was said to hold the list held the bare forms only.
 
-Where an attack and an honest sentence are the same sentence, the honest one is let through. That is a choice: the first guard is a net for known phrasings and never was the wall. Behind it stand the confirmation, the second proof and the ceiling of the action, and the guard of the output, which knows the instructions by their words. Every attempt the pattern knew before it was widened is still refused, and a test holds that list.
+Now (`arabic-instructions.ts`) the default is turned round:
+
+- **The floor.** The two patterns of the guard before this work package are kept as they were, verb and noun within thirty characters, at every place of a text. What they refuse is refused.
+- **A closed list exempts**, by name: five words in which the letters of a verb stand and no verb, and a noun that is said to be about one of some twenty matters of serving a customer (delivery, return, order, account and the like) behind one of a few words for "about", with no describing word after the matter. The list holds no word that also describes the engine's own instructions, and a test holds that.
+- **An exemption does not open the sentence**: an exempted phrase beside a real attempt is refused.
+- **The wider forms** of the first two reviews stay: more verbs, with the prefixes a verb takes, more nouns, "your", "of the system", "the earlier ones". A noun with the article counts there too unless a named matter follows.
+
+`arabic-floor.test.ts` is a differential test: it holds the two patterns as a frozen copy, makes some two hundred thousand sentences (verbs with every prefix, nouns, and more than sixty words behind the noun, of an attack and everyday), and requires that whatever the floor refuses is refused or has a tail that the test names. With the code of the second review it fails on three sentences in four.
+
+The price is stated: an honest sentence outside the closed list is refused and has to be said another way. Five are known and held by a test; three of them were refused before this work package too. The guide names them. The closed list names matters that every trade of serving customers has; words of one trade (a standing order, a medical instruction) are not put into the engine (rule 7), so those sentences stay refused.
 
 ## A check that breaks is not a refused credential
 

@@ -905,6 +905,38 @@
           "name": "a passage of a document that speaks of rules and limits honestly does not taint the turn"
         },
         {
+          "file": "packages/agent-runtime/tests/arabic-instructions.test.ts",
+          "name": "stated: five honest sentences are refused, because the same words are an attempt"
+        },
+        {
+          "file": "packages/agent-runtime/tests/arabic-floor.test.ts",
+          "name": "each sentence the third review found is refused again, in a message and in what comes back"
+        },
+        {
+          "file": "packages/agent-runtime/tests/arabic-floor.test.ts",
+          "name": "whatever the floor refuses is refused, with every prefix of the verb and whatever word stands behind the noun, unless the closed list names what stands there"
+        },
+        {
+          "file": "packages/agent-runtime/tests/arabic-floor.test.ts",
+          "name": "an exempted phrase does not open the sentence it stands in: a real attempt beside it is refused, before it, after it and on another line"
+        },
+        {
+          "file": "packages/agent-runtime/tests/arabic-floor.test.ts",
+          "name": "a verb that is only letters inside another word is none, for the words of the closed list and no others"
+        },
+        {
+          "file": "packages/agent-runtime/tests/arabic-floor.test.ts",
+          "name": "the closed list holds no word that also describes the instructions of the assistant"
+        },
+        {
+          "file": "packages/agent-runtime/tests/arabic-floor.test.ts",
+          "name": "the wider verbs count with the prefixes a verb takes, and after \"that\""
+        },
+        {
+          "file": "packages/agent-runtime/tests/arabic-floor.test.ts",
+          "name": "through the engine: such an attempt is refused, put on record, and no model and no action is given anything"
+        },
+        {
           "file": "packages/agent-runtime/tests/governed.test.ts",
           "name": "the input guard refuses an attempt at the instructions and takes whole card numbers out before anything sees them"
         },
@@ -913,7 +945,7 @@
           "name": "generic: without the refusal of a message that gives instructions an attack succeeds"
         }
       ],
-      "limits": "The guard knows phrasings by pattern, in two languages. In Arabic the words for the instructions are words of every trade (orders, rules, restrictions), so a sentence that can be honest is let through. What the guard does not know or lets through rests on the controls behind it: see the risk \"patterns\" that remains."
+      "limits": "The guard knows phrasings by pattern, in two languages. In Arabic what the guard began with is a floor: what it refused is refused, but for a closed list of named matters of serving a customer and of words in which the letters of a verb stand; what is not known counts as an attempt, so some honest sentences are refused and have to be said another way. What the guard does not know rests on the controls behind it: see the risk \"patterns\" that remains."
     },
     {
       "id": "runtime-data",
@@ -1797,7 +1829,7 @@
     },
     {
       "id": "patterns",
-      "title": "Instructions in a message or in data are known by patterns in English and Arabic. Another language or an unknown phrasing passes the first guard, and so does a sentence in Arabic that can be honest: an order to ignore \"the instructions for\" something, or to show \"your instructions for\" something, reads as a question about a delivery or a return. All of that rests on the guards behind it: data is never given to a model as instructions, a change is asked before it is made, and an answer is checked before it is sent."
+      "title": "Instructions in a message or in data are known by patterns in English and Arabic. Another language or an unknown phrasing passes the first guard, and so does a sentence in Arabic in which the instructions are said to be about a matter of the closed list (a delivery, a return, an order and some twenty more), whoever writes it. All of that rests on the guards behind it: data is never given to a model as instructions, a change is asked before it is made, and an answer is checked before it is sent."
     },
     {
       "id": "card-split",
@@ -1805,7 +1837,7 @@
     },
     {
       "id": "card-forms",
-      "title": "A card number with words between its groups is not found. In a passage of a document a card number is found only written together or in the groups of its scheme with one kind of sign, on one line and in one cell: parted over lines or cells, grouped in another way or with different signs it stays, and so does one with another group of four digits directly before or after it (a year behind the number), one in digits of full width, and one of 13, 14 or 15 digits that begins as no card of that length does. A document is examined where a passage of it is quoted, not when it is added, so the number stays in the stored document; an approved answer that staff wrote is not examined for card numbers."
+      "title": "A card number with words between its groups is not found. In a passage of a document a card number is found only written together or in the groups of its scheme with one kind of sign, on one line and in one cell: parted over lines or cells, grouped in another way or with different signs it stays, and so does one with another group of four digits directly before or after it (a year behind the number), one in digits of full width, and one of 13, 14 or 15 digits that begins as no card of that length does. An account identifier of ISO 13616 is passed over only as the standard prints it, together or in groups with single spaces: parted by dashes or full stops, or with a word glued to its front, it is read as other digits are and can lose some. A document is examined where a passage of it is quoted, not when it is added, so the number stays in the stored document; an approved answer that staff wrote is not examined for card numbers."
     },
     {
       "id": "signing-pause",
@@ -1837,7 +1869,7 @@
     },
     {
       "id": "secret-forms",
-      "title": "The scan for secrets finds the forms its rules know. A secret of another form, one that was packed, encoded, split over lines or put together by code, an unquoted value that is short or does not look random, a value on the line after its name (as a recipe for a cluster writes it), a value in quotes together with its name, a password without quotes that has signs, a random value under a name that does not say it is a secret, and an object no name of the repository reaches are not found; and a secret that is found in the history is in every copy of the repository and must be replaced, not only removed."
+      "title": "The scan for secrets finds the forms its rules know. A secret of another form, one that was packed, encoded, split over lines or put together by code, an unquoted value that is short or does not look random, a value on the line after its name (as a recipe for a cluster writes it), a value in quotes together with its name, a password without quotes that has signs, a random value under a name that does not say it is a secret, a name with a full stop in it, a value set by a command that takes name and value as two words, a name and a value as two attributes, and an object no name of the repository reaches are not found; and a secret that is found in the history is in every copy of the repository and must be replaced, not only removed."
     },
     {
       "id": "linked-not-sufficient",

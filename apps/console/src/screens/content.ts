@@ -53,9 +53,9 @@ export const contentScreens: readonly Screen[] = [
       {
         kind: 'rules', id: 'editor', title: 's.ruleEditor', hint: 'h.ruleEditor', read: get('/policy-start'),
         actions: [
-          { id: 'check', method: 'POST', path: '/policies/check', title: 'r.check', fields: [RULE_SET] },
-          { id: 'effect', method: 'POST', path: '/policies/effect', title: 'r.make', fields: [RULE_SET, { name: 'days', label: 'r.days', kind: 'number', optional: true }] },
-          { id: 'save', method: 'POST', path: '/policies', title: 'r.store', fields: [RULE_SET] },
+          { id: 'check', method: 'POST', path: '/policies/check', title: 'q.check', fields: [RULE_SET] },
+          { id: 'effect', method: 'POST', path: '/policies/effect', title: 'q.make', fields: [RULE_SET, { name: 'days', label: 'q.days', kind: 'number', optional: true }] },
+          { id: 'save', method: 'POST', path: '/policies', title: 'q.store', fields: [RULE_SET] },
           { id: 'ask', method: 'POST', path: '/policies/:version/changes', title: 'a.activateRules', fields: [REASON] },
         ],
       },

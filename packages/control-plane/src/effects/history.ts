@@ -78,10 +78,10 @@ async function goBack({ ledger }: Pick<Trust, 'ledger'>, scope: TenantScope, { s
   return firstRetained > 1 ? until(oldest, 'purged') : until(Number.NEGATIVE_INFINITY);
 }
 
-/** Whether policy decided anything since a moment. Where not all of the time since was seen, it did. */
-export async function hasHistory(deps: Pick<Trust, 'ledger'>, scope: TenantScope, reach: Reach): Promise<boolean> {
+/** Whether policy decided anything since a moment, and before another if one is named. Where not all of the time since was seen, it did. */
+export async function hasHistory(deps: Pick<Trust, 'ledger'>, scope: TenantScope, reach: Reach, before = Number.POSITIVE_INFINITY): Promise<boolean> {
   let found = false;
-  const { completeSince } = await goBack(deps, scope, reach, { each: (record) => !(found = requestOf(record) !== undefined) });
+  const { completeSince } = await goBack(deps, scope, reach, { each: (record) => !(found = (requestOf(record)?.at ?? before) < before) });
   return found || completeSince > reach.since;
 }
 

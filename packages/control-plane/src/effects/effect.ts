@@ -31,6 +31,8 @@ export interface Effect {
   readonly madeBy: ActorRef;
   /** What was looked at. `cut` says why it is less than what was asked for. */
   readonly period: { readonly days: number; readonly from: string; readonly to: string; readonly cut?: Cut };
+  /** Whether an approval may rest on it: it covers the usual period, or all that there is of it. A shorter one is only a look. */
+  readonly forApproval: boolean;
   /** All that policy decided in that time, whatever could be told of them. */
   readonly requests: number;
   readonly unknown: { readonly total: number; readonly facts: number; readonly argument: number; readonly limit: number; /** What the rules read and nobody kept. */ readonly fields: readonly string[] };

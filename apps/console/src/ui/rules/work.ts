@@ -100,7 +100,7 @@ function useAnswers(block: RulesBlock, content: Row | undefined, days: string) {
   const sound = async (given: Row): Promise<boolean> => {
     const found = issuesOf(await send('check', {}, { content: given }));
     setIssues(found);
-    say(texts[found.length === 0 ? 'r.sound' : 'r.notSound']);
+    say(texts[found.length === 0 ? 'q.sound' : 'q.notSound']);
     return found.length === 0;
   };
   const about = (work: (given: Row) => Promise<void>) => (): Promise<void> => during(async () => (content === undefined ? undefined : work(content)));
@@ -110,15 +110,15 @@ function useAnswers(block: RulesBlock, content: Row | undefined, days: string) {
     check: about(async (given) => void (await sound(given))),
     tryOut: about(async (given) => {
       if (!(await sound(given))) return;
-      say(texts['r.making']);
+      say(texts['q.making']);
       setEffect({ of: now, effect: effectOf(await send('effect', {}, { content: given, days: Number(days) })) });
-      say(texts['r.made']);
+      say(texts['q.made']);
     }),
     store: about(async (given) => {
       if (!(await sound(given))) return;
       await send('save', {}, { content: given });
       setStored({ of: now, version: String(given['version']), asked: false });
-      say(texts['r.stored']);
+      say(texts['q.stored']);
     }),
     askFor: (reason: string) => during(async () => {
       if (stored?.of !== now) return;

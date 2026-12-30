@@ -18,7 +18,7 @@ export interface ConditionProps {
 
 /** Stands for a field of the action, whose name is typed. */
 const OWN = 'args.';
-const SHAPES: readonly (readonly [Shape, TextKey])[] = [['one', 'r.shapeOne'], ['all', 'r.shapeAll'], ['any', 'r.shapeAny'], ['not', 'r.shapeNot']];
+const SHAPES: readonly (readonly [Shape, TextKey])[] = [['one', 'q.shapeOne'], ['all', 'q.shapeAll'], ['any', 'q.shapeAny'], ['not', 'q.shapeNot']];
 /** As deep as the server takes them. */
 const DEEPEST = 8;
 
@@ -32,7 +32,7 @@ function ValueInput({ condition, label, onChange }: { readonly condition: Row; r
   if (op === 'exists' || (kind === 'boolean' && !list)) return <Pick label={label} value={typed} options={[['true', texts['v.yes']], ['false', texts['v.no']]]} onPick={give} />;
   const choices = list ? undefined : VALUES[kind];
   if (choices) return <Pick label={label} value={typed} options={[...(choices.includes(typed) ? [] : [[typed, texts['u.choose']] as const]), ...choices.map((one) => [one, stateOf(texts, one)] as const)]} onPick={give} />;
-  const hint = op === 'time_between' ? 'r.hintClock' : op === 'between' ? 'r.hintBetween' : list ? 'u.oneLine' : kind === 'date' ? 'r.hintDate' : field === 'time.dayOfWeek' ? 'r.hintDay' : kind === 'dynamic' ? 'r.hintOwn' : undefined;
+  const hint = op === 'time_between' ? 'q.hintClock' : op === 'between' ? 'q.hintBetween' : list ? 'u.oneLine' : kind === 'date' ? 'q.hintDate' : field === 'time.dayOfWeek' ? 'q.hintDay' : kind === 'dynamic' ? 'q.hintOwn' : undefined;
   return <TextBox label={label} {...(hint === undefined ? {} : { hint: texts[hint] })} long={list} plain value={typed} onType={give} />;
 }
 
@@ -44,10 +44,10 @@ function Comparison({ condition, name, onChange }: Omit<ConditionProps, 'conditi
   const label = (text: TextKey): string => `${texts[text]} (${name})`;
   return (
     <div className="comparison">
-      <Pick label={label('r.field')} value={known ? field : OWN} options={[...Object.keys(FIELDS).map((one) => [one, `${texts[`r.f.${one}` as TextKey]} (${one})`] as const), [OWN, texts['r.ownField']]]} onPick={(next) => onChange(asked(condition, { field: next }))} />
-      {!known && <TextBox label={label('r.ownName')} hint={texts['r.ownNameHint']} plain value={field} onType={(next) => onChange(asked(condition, { field: next }))} />}
-      <Pick label={label('r.op')} value={op} options={[...(operators.includes(op) ? [] : [[op, op] as const]), ...operators.map((one) => [one, texts[`r.op.${one}` as TextKey]] as const)]} onPick={(next) => onChange(asked(condition, { op: next }))} />
-      <ValueInput condition={condition} label={label('r.value')} onChange={(value) => onChange({ ...condition, value })} />
+      <Pick label={label('q.field')} value={known ? field : OWN} options={[...Object.keys(FIELDS).map((one) => [one, `${texts[`q.f.${one}` as TextKey]} (${one})`] as const), [OWN, texts['q.ownField']]]} onPick={(next) => onChange(asked(condition, { field: next }))} />
+      {!known && <TextBox label={label('q.ownName')} hint={texts['q.ownNameHint']} plain value={field} onType={(next) => onChange(asked(condition, { field: next }))} />}
+      <Pick label={label('q.op')} value={op} options={[...(operators.includes(op) ? [] : [[op, op] as const]), ...operators.map((one) => [one, texts[`q.op.${one}` as TextKey]] as const)]} onPick={(next) => onChange(asked(condition, { op: next }))} />
+      <ValueInput condition={condition} label={label('q.value')} onChange={(value) => onChange({ ...condition, value })} />
     </div>
   );
 }
@@ -61,17 +61,17 @@ export function ConditionView({ condition: given, name, onChange, onRemove }: Co
   const put = (next: readonly Json[]): void => onChange({ [shape]: next });
   const deep = name.split('.').length >= DEEPEST;
   return (
-    <div className="condition" role="group" aria-label={`${texts['r.condition']} ${name}`}>
-      <Pick label={`${texts['r.shape']} (${name})`} value={shape} options={SHAPES.filter(([one]) => !deep || one === shape || one === 'one').map(([one, text]) => [one, texts[text]])} onPick={(next) => onChange(reshaped(condition, next as Shape))} />
+    <div className="condition" role="group" aria-label={`${texts['q.condition']} ${name}`}>
+      <Pick label={`${texts['q.shape']} (${name})`} value={shape} options={SHAPES.filter(([one]) => !deep || one === shape || one === 'one').map(([one, text]) => [one, texts[text]])} onPick={(next) => onChange(reshaped(condition, next as Shape))} />
       {shape === 'one' && <Comparison condition={condition} name={name} onChange={onChange} />}
       {shape === 'not' && <ConditionView condition={parts[0] ?? NEW_CONDITION} name={`${name}.1`} onChange={(next) => onChange({ not: next })} />}
       {(shape === 'all' || shape === 'any') && (
         <>
           {parts.map((part, index) => <ConditionView key={`${parts.length} ${index}`} condition={part} name={`${name}.${index + 1}`} onChange={(next) => put(parts.map((one, place) => (place === index ? next : one)))} onRemove={parts.length < 2 ? undefined : () => put(parts.filter((_, place) => place !== index))} />)}
-          <button type="button" aria-label={`${texts['r.addCondition']} (${name})`} onClick={() => put([...parts, NEW_CONDITION])}>{texts['r.addCondition']}</button>
+          <button type="button" aria-label={`${texts['q.addCondition']} (${name})`} onClick={() => put([...parts, NEW_CONDITION])}>{texts['q.addCondition']}</button>
         </>
       )}
-      {onRemove && <button type="button" className="grave" aria-label={`${texts['r.removeCondition']} (${name})`} onClick={onRemove}>{texts['r.removeCondition']}</button>}
+      {onRemove && <button type="button" className="grave" aria-label={`${texts['q.removeCondition']} (${name})`} onClick={onRemove}>{texts['q.removeCondition']}</button>}
     </div>
   );
 }

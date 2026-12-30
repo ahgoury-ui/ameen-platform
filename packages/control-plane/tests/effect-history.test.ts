@@ -81,4 +81,6 @@ test('there is no history only where the whole of it was seen', async () => {
   assert.equal(await hasHistory(kit([other(1, NOON)]).deps.trust, SHOP, { ...reach, over: () => true }), true);
   assert.equal(await hasHistory(kit([other(5, NOON)], 5).deps.trust, SHOP, reach), true, 'what came before was purged');
   assert.equal(await hasHistory(kit([other(1, NOON - DAY), other(4, NOON)]).deps.trust, SHOP, reach), true, 'something was lost in between');
+  const old = kit([receipt(1, NOON - 20 * DAY), receipt(2, NOON - DAY)]).deps.trust;
+  assert.deepEqual([await hasHistory(old, SHOP, reach, NOON - 7 * DAY), await hasHistory(old, SHOP, reach, NOON - 21 * DAY)], [true, false], 'only what was before the moment that is named');
 });

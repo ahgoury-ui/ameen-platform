@@ -15,6 +15,7 @@ import { hasHistory, readHistory } from './history.js';
 export const EFFECTS_NAMESPACE = 'policy.effects';
 const DAY = 86_400_000;
 const KEPT_MS = DAY;
+/** The usual period, and the least an approval rests on: nobody chooses for the approver a shorter one in which little happened. */
 export const DEFAULT_DAYS = 30;
 const READ_MS = 5000;
 const COUNT_MS = 5000;
@@ -80,14 +81,18 @@ export function createEffects(deps: EffectsDeps): Effects {
     const name: FieldName = async (field, value) => (field === 'session.id' ? sessionName(crypto, scope.tenantId, value) : (await trust.persons.digest(scope, value)).value);
     const counted = await count({ before, after, completeSince: history.completeSince, finish: tightened, name }, history, within(COUNT_MS));
     const [proposed, active] = [{ version: after.content.version, digest: after.digest }, { version: before.content.version, digest: before.digest }];
+    // With a shorter period, only when nothing happened in the rest of the usual one.
+    const from = to - days * DAY;
+    const forApproval = days >= DEFAULT_DAYS || !(await hasHistory(trust, scope, { since: to - DEFAULT_DAYS * DAY, over: within(READ_MS) }, from));
     const effect: Effect = {
-      proposed, active, madeAt: isoTimestamp(clock), madeBy: actorOf(by),
+      forApproval, proposed, active, madeAt: isoTimestamp(clock), madeBy: actorOf(by),
       period: { days, from: new Date(Math.min(history.from, to)).toISOString(), to: new Date(to).toISOString(), ...(history.cut === undefined ? {} : { cut: history.cut }) }, ...counted,
     };
     const { requests, same, notLooked } = counted;
     const counts = { requests, same, different: counted.different.total, unknown: counted.unknown.total, notLooked };
-    await trust.ledger.append(scope, { type: 'policy.effect.made', actor: effect.madeBy, subject: `rule-set:${proposed.version}`, data: { proposed: { ...proposed }, active: { ...active }, days, from: effect.period.from, ...counts }, occurredAt: effect.madeAt });
-    await kv.set(scope, EFFECTS_NAMESPACE, keyOf(proposed, active), JSON.parse(JSON.stringify(effect)) as JsonObject, { ttlMs: KEPT_MS });
+    await trust.ledger.append(scope, { type: 'policy.effect.made', actor: effect.madeBy, subject: `rule-set:${proposed.version}`, data: { proposed: { ...proposed }, active: { ...active }, forApproval, days, from: effect.period.from, ...counts }, occurredAt: effect.madeAt });
+    // A look is not kept: it neither counts nor takes the place of one that does.
+    if (forApproval) await kv.set(scope, EFFECTS_NAMESPACE, keyOf(proposed, active), JSON.parse(JSON.stringify(effect)) as JsonObject, { ttlMs: KEPT_MS });
     return effect;
   }
 

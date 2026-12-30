@@ -10,6 +10,8 @@ export interface Answered {
 }
 export interface Effect {
   readonly period: { readonly days: number; readonly from: string; readonly to: string; readonly cut?: string };
+  /** Not so for a period too short for an approval. */
+  readonly forApproval: boolean;
   readonly requests: number;
   readonly same: number;
   readonly notLooked: number;
@@ -21,7 +23,7 @@ export interface Effect {
 }
 export type EffectState = { readonly state: 'made'; readonly effect: Effect } | { readonly state: 'missing' } | { readonly state: 'no_history' };
 
-const isEffect = (value: Json | undefined): boolean => typeof at(value, 'requests') === 'number' && typeof at(value, 'unknown.total') === 'number' && Array.isArray(at(value, 'different.groups')) && Array.isArray(at(value, 'samples'));
+const isEffect = (value: Json | undefined): boolean => typeof at(value, 'forApproval') === 'boolean' && typeof at(value, 'requests') === 'number' && typeof at(value, 'unknown.total') === 'number' && Array.isArray(at(value, 'different.groups')) && Array.isArray(at(value, 'samples'));
 /** The answer to a request for an effect. */
 export const effectOf = (answer: Json | undefined): Effect | undefined => (isEffect(at(answer, 'effect')) ? (at(answer, 'effect') as unknown as Effect) : undefined);
 

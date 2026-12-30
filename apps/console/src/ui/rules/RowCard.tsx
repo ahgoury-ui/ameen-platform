@@ -10,7 +10,7 @@ export function Issues({ issues }: { readonly issues: readonly Issue[] }): React
   if (issues.length === 0) return null;
   return (
     <div className="problem">
-      <p>{texts['r.wrong']}</p>
+      <p>{texts['q.wrong']}</p>
       <ul>{issues.map(({ path, message }, index) => <li key={index}>{path !== '' && <code dir="ltr">{path}</code>} <English>{message}</English></li>)}</ul>
     </div>
   );
@@ -41,15 +41,15 @@ export function RowCard({ number, of, name, line, outcome, issues, fresh, onMove
   return (
     <details className="operation rule" open={opened} onToggle={(event) => setOpened(event.currentTarget.open)}>
       <summary>
-        <bdi>{number}.</bdi> <strong><code dir="ltr">{name === '' ? '…' : name}</code></strong> <span className="state">{outcome}</span>{wrong && <> <span className="state state-failed">{texts['r.wrongHere']}: <bdi>{issues.length}</bdi></span></>} <code dir="ltr" className="line">{line}</code>
+        <bdi>{number}.</bdi> <strong><code dir="ltr">{name === '' ? '…' : name}</code></strong> <span className="state">{outcome}</span>{wrong && <> <span className="state state-failed">{texts['q.wrongHere']}: <bdi>{issues.length}</bdi></span></>} <code dir="ltr" className="line">{line}</code>
       </summary>
       {opened && (
         <>
           <Issues issues={issues} />
           <div className="row-actions">
-            <button type="button" aria-label={`${texts['r.earlier']}: ${name || number}`} aria-disabled={number === 1} onClick={() => move(-1, number > 1)}>{texts['r.earlier']}</button>
-            <button type="button" aria-label={`${texts['r.later']}: ${name || number}`} aria-disabled={number === of} onClick={() => move(1, number < of)}>{texts['r.later']}</button>
-            <button type="button" className="grave" aria-label={`${texts['r.remove']}: ${name || number}`} onClick={onRemove}>{texts['r.remove']}</button>
+            <button type="button" aria-label={`${texts['q.earlier']}: ${name || number}`} aria-disabled={number === 1} onClick={() => move(-1, number > 1)}>{texts['q.earlier']}</button>
+            <button type="button" aria-label={`${texts['q.later']}: ${name || number}`} aria-disabled={number === of} onClick={() => move(1, number < of)}>{texts['q.later']}</button>
+            <button type="button" className="grave" aria-label={`${texts['q.remove']}: ${name || number}`} onClick={onRemove}>{texts['q.remove']}</button>
           </div>
           {children}
         </>

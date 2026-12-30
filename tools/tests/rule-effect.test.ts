@@ -98,6 +98,26 @@ test('an effect belongs to these proposed rules and to the rules in force, for a
   assert.equal(await world.approve(one), 'approved');
 });
 
+test('an approval rests on the usual period, or on all there is: a shorter one is a look, does not count and takes nothing away', async (t) => {
+  const world = await past(t);
+  await world.talk(SHOP, 'cust-1', 'where is my order DS-20417?');
+  world.wait(10 * 24 * HOUR);
+  const change = await world.propose(rules('closed', CLOSED));
+  const over = async (days: number): Promise<any> => (await world.ok(SHOP, 'demo-risk', `/changes/${change}/effect`, { body: { days } })).effect;
+  const look = await over(1);
+  assert.deepEqual([look.requests, look.forApproval], [0, false], 'a day in which nothing happened');
+  assert.deepEqual(await world.effectOf(change), { state: 'missing' });
+  assert.equal(await world.approve(change), 'effect_missing');
+  const whole = await over(30);
+  assert.deepEqual([whole.different.total, whole.forApproval], [1, true]);
+  await over(1);
+  assert.deepEqual(await world.effectOf(change), { state: 'made', effect: whole }, 'a later look does not take its place');
+  // Eleven days are all there is, so they are enough.
+  const next = await world.propose(rules('closed-2', CLOSED));
+  assert.equal((await world.ok(SHOP, 'demo-risk', `/changes/${next}/effect`, { body: { days: 11 } })).effect.forApproval, true);
+  assert.equal(await world.approve(next), 'approved');
+});
+
 test('what cannot be told is counted for itself, with the reason, and never as the same', async (t) => {
   const world = await past(t);
   await world.talk(SHOP, 'cust-1', 'where is my order DS-20417?', 'where is my order DS-20417?', 'cancel order DS-20417');

@@ -4,36 +4,47 @@ import type { ControlPlaneDeps } from '../deps.js';
 import { NONE, type Input } from '../input.js';
 import { routes, type Route } from '../route.js';
 
-/** A page of a ledger, newest first. */
-export async function ledgerPage({ trust }: ControlPlaneDeps, scope: LedgerScope, input: Input): Promise<object> {
-  const { limit } = input.page();
-  const { bounds: { last, firstRetained } } = await trust.ledger.read(scope, { limit: 1 });
-  const end = Math.min(last, (input.optionalInteger('before') ?? last + 1) - 1);
-  const from = Math.max(end - limit, firstRetained - 1, 0);
-  const records = end <= from ? [] : (await trust.ledger.read(scope, { afterSequence: from, limit: end - from })).records;
-  return { items: [...records].reverse(), firstRetained, last, ...(from >= firstRetained && records.length > 0 ? { before: from + 1 } : {}) };
-}
-
+/** How many numbers one request looks through. A ledger with a gap holds fewer records than that. */
 const LOOKED_THROUGH = 1000;
+const AT_ONCE = 200;
 
-/** The receipts among the records, newest first. A page may be shorter than was asked for while there are more: how far one request looks is bounded. */
-async function receiptPage({ trust }: ControlPlaneDeps, scope: LedgerScope, input: Input): Promise<object> {
+/**
+ * The newest records that are wanted, from the number before `before` downwards, and the number to go on before.
+ * The ledger is read by numbers, and a ledger with a gap that a recovery accepted holds fewer records than numbers:
+ * asked for the numbers of a stretch, it also gives what stands above them. Those are left out, and after each
+ * stretch the next one begins below it, whether it held anything or not: so no record is shown twice, and the pages end.
+ */
+async function newest({ trust }: ControlPlaneDeps, scope: LedgerScope, input: Input, wanted: (record: LedgerRecord) => boolean): Promise<{ readonly items: LedgerRecord[]; readonly before?: number; readonly firstRetained: number; readonly last: number }> {
   const { limit } = input.page();
   const { bounds: { last, firstRetained } } = await trust.ledger.read(scope, { limit: 1 });
   const items: LedgerRecord[] = [];
   let next = Math.min(last, (input.optionalInteger('before') ?? last + 1) - 1);
-  const end = Math.max(firstRetained, next - LOOKED_THROUGH + 1);
-  while (next >= end && items.length < limit) {
-    const from = Math.max(end, next - 199);
+  const floor = Math.max(firstRetained, next - LOOKED_THROUGH + 1, 1);
+  while (next >= floor && items.length < limit) {
+    const from = Math.max(floor, next - AT_ONCE + 1);
     const { records } = await trust.ledger.read(scope, { afterSequence: from - 1, limit: next - from + 1 });
-    for (const record of [...records].reverse()) {
-      if (items.length === limit) break;
-      next = record.sequence - 1;
-      if (record.kind === 'receipt') items.push(record);
+    const stretch = records.filter(({ sequence }) => sequence >= from && sequence <= next).reverse();
+    next = from - 1;
+    for (const record of stretch) {
+      if (items.length === limit) {
+        next = record.sequence;
+        break;
+      }
+      if (wanted(record)) items.push(record);
     }
-    if (records.length === 0) break;
   }
-  return { items, ...(next >= firstRetained ? { before: next + 1 } : {}) };
+  return { items, firstRetained, last, ...(next >= firstRetained && next >= 1 ? { before: next + 1 } : {}) };
+}
+
+/** A page of a ledger, newest first. A page may be shorter than was asked for, or empty, while there are more: how far one request looks is bounded. */
+export async function ledgerPage(deps: ControlPlaneDeps, scope: LedgerScope, input: Input): Promise<object> {
+  return newest(deps, scope, input, () => true);
+}
+
+/** The receipts among the records, newest first. A page may be shorter than was asked for while there are more: how far one request looks is bounded. */
+async function receiptPage(deps: ControlPlaneDeps, scope: LedgerScope, input: Input): Promise<object> {
+  const { items, before } = await newest(deps, scope, input, ({ kind }) => kind === 'receipt');
+  return { items, ...(before === undefined ? {} : { before }) };
 }
 
 export function auditRoutes(deps: ControlPlaneDeps): readonly Route[] {

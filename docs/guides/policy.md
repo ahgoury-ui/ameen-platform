@@ -88,10 +88,10 @@ Before anybody approves rules that replace others, the platform shows what they 
 | `same` | the same in every case that is possible |
 | `notLooked`, `period.cut` | what was left out, and why: too many requests, too many records, no more time, or records that are gone |
 
-- **What is remembered.** The gateway hands each first decision to `createDecisionFacts` after the request has its outcome. It keeps numbers, dates, choices and amounts that are not personal; people and sessions as digests; of every text the name only. So a rule about a text cannot be tried. A customer never waits for this, and a loss is seen as `facts`.
+- **What is remembered.** The gateway hands each first decision to `createDecisionFacts` after the request has its outcome. It keeps numbers, dates, choices and amounts that are not personal, and of amounts under a class of a pack's own only the quantity of the action, not an income or a debt; people and sessions as digests; of every text the name only. So a rule about a text cannot be tried. A customer never waits for this, and a loss is seen as `facts`.
 - **How long.** 90 days, less with the retention rule `decision-facts`. An erasure removes the facts of a person.
 - **Bounds.** 1 to 90 days, 30 unless asked otherwise; the newest 5,000 requests; one effect at a time for a tenant.
-- **With the approval.** An effect holds for these proposed rules and these rules in force, for a day. It covers 30 days or more, or all there is of them; a shorter one (`forApproval: false`) is a look and does not count. Without one an approval is refused (`effect_missing`), in a bundle, for a connected system and with break-glass too. Only where the ledger shows no decision of the last 90 days it is approved without, and the ledger says so (`policy.effect.no_history`).
+- **With the approval.** An effect holds for these proposed rules and these rules in force, for a day. It covers 30 days or more, or all there is of them; a shorter one (`forApproval: false`) is a look and does not count. Without one an approval is refused (`effect_missing`), in a bundle, for a connected system and with break-glass too. Only where the ledger shows no decision of the last 90 days it is approved without, and the ledger says that there was none (`policy.effect.no_history`).
 
 `policy.ruleSets.beforeApproval(check)` is where the server puts that condition. Without it a rule set is approved as any other change.
 

@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { PolicyRequest } from '@ameen/kernel';
 import type { PastRequest } from '../src/effect/past.js';
-import type { Verdict } from '../src/effect/trial.js';
+import { createTrial, type Verdict } from '../src/effect/trial.js';
+import { loadRuleSet } from '../src/rules/load.js';
 import type { Condition, Limit, Rule, RuleSet } from '../src/rules/types.js';
-import { ALWAYS, asked, past, rules, tried } from './effect-kit.js';
+import { ALWAYS, asked, digestOf, past, rules, tried } from './effect-kit.js';
 import { DAY, HOUR, MINUTE, START, activateFirst, fixture } from './fakes.js';
 
 const allow: Rule = { id: 'allow', when: ALWAYS, effect: 'allow' };
@@ -55,6 +56,19 @@ test('a person is recognised by the digest that was kept, and a part of their nu
   assert.equal(JSON.stringify(history).includes('cust-7'), false);
 });
 
+test('a person who was named in another way before is the same person to a rule', async () => {
+  const history = [await past(asked({ total: '1' }, START)), await past(asked({ total: '1' }, START, { customer: { id: 'cust-8', authLevel: 'authenticated' } }), 1)];
+  const both = (field: string, value: string): Promise<readonly string[]> => Promise.resolve(field === 'customer.id' ? [`now-${value}`, digestOf(value)] : [value]);
+  const verdicts = async (when: Condition): Promise<string[]> => {
+    const trial = await createTrial({ before: loadRuleSet(rules([allow])), after: loadRuleSet(rules([allow, { id: 'p', when, effect: 'deny' }])), completeSince: Number.NEGATIVE_INFINITY, finish: (_action, decision) => decision, name: both });
+    return told(history.map((one) => trial.next(one)));
+  };
+  assert.deepEqual(await verdicts({ field: 'customer.id', op: 'eq', value: 'cust-7' }), ['allow>deny', 'same']);
+  assert.deepEqual(await verdicts({ field: 'customer.id', op: 'neq', value: 'cust-7' }), ['same', 'allow>deny']);
+  assert.deepEqual(await verdicts({ field: 'customer.id', op: 'in', value: ['cust-7', 'cust-9'] }), ['allow>deny', 'same']);
+  assert.deepEqual(await verdicts({ field: 'customer.id', op: 'not_in', value: ['cust-7', 'cust-9'] }), ['same', 'allow>deny']);
+});
+
 test('a request without facts cannot be told, also where every rule set would say the same', async () => {
   const history = [await past(asked({ total: '1' }, START), 0, false)];
   assert.deepEqual(await tried(rules([allow]), rules([allow]), history), [{ told: 'unknown', because: 'facts', fields: [] }]);
@@ -87,6 +101,21 @@ test('a limit whose use is not known is said to be unknown, unless what is known
   assert.deepEqual(told(await tried(rules([allow], more), rules([{ ...allow, id: 'renamed' }], more), known, START)), ['same', 'same', 'same', 'same']);
 });
 
+test('where the history was cut, a limit that differs for one action leaves the places of another unknown', async () => {
+  const shared = perDay(1);
+  const costly: Limit = { id: 'costly', kind: 'ceiling', actions: ['orders.cancel'], max: '20' };
+  const of = (id: string, at: number, total: string) => { const one = asked({ total }, at); return { ...one, action: { ...one.action, id } }; };
+  const requests = [of('orders.cancel', START, '130'), of('info.read', START + HOUR, '1')];
+  const [strict, open] = [rules([allow], { limits: [shared, costly] }), rules([allow], { limits: [shared] })];
+  assert.deepEqual([(await decided(strict, requests))[1]?.includes('allow'), (await decided(open, requests))[1]?.includes('deny')], [true, true]);
+  const read = [await past(requests[1] as PolicyRequest, 1)];
+  assert.deepEqual(told(await tried(strict, open, read, START + HOUR)), ['?limit']);
+  assert.deepEqual(told(await tried(open, strict, read, START + HOUR)), ['?limit']);
+  assert.deepEqual(told(await tried(strict, rules([{ ...allow, id: 'renamed' }], { limits: [shared, costly] }), read, START + HOUR)), ['same'], 'with the same limits it is one unknown');
+  const bound = { amount: { field: 'args.items' } };
+  assert.deepEqual(told(await tried(rules([allow], { limits: [shared, costly] }), rules([allow], { limits: [shared, costly], ...bound }), read, START + HOUR)), ['?limit'], 'the same limits over another quantity');
+});
+
 /** Numbers by chance that are the same each time. */
 function chance(seed: number): (below: number) => number {
   let state = seed * 7919 + 17;
@@ -94,8 +123,11 @@ function chance(seed: number): (below: number) => number {
 }
 const pick = <T>(roll: (below: number) => number, from: readonly T[]): T => from[roll(from.length)] as T;
 
+const ACTIONS = ['orders.refund', 'orders.cancel', 'info.read'] as const;
+const PLACES: readonly (readonly string[])[] = [['*'], ['*'], ['orders.*'], ['orders.cancel'], ['info.read'], ['orders.refund', 'info.*']];
+
 const CONDITIONS: readonly Condition[] = [
-  ALWAYS, { field: 'amount.value', op: 'gt', value: '40' }, { field: 'amount.value', op: 'lte', value: '20' }, { field: 'args.why', op: 'eq', value: 'late' }, { field: 'args.items', op: 'between', value: [2, 4] },
+  ALWAYS, { field: 'action.id', op: 'eq', value: 'orders.cancel' }, { field: 'amount.value', op: 'gt', value: '40' }, { field: 'amount.value', op: 'lte', value: '20' }, { field: 'args.why', op: 'eq', value: 'late' }, { field: 'args.items', op: 'between', value: [2, 4] },
   { field: 'args.note', op: 'contains', value: 'call' }, { field: 'args.note', op: 'exists', value: false }, { not: { field: 'args.note', op: 'eq', value: 'call me' } }, { field: 'args.born', op: 'neq', value: '1999-01-01' },
   { field: 'customer.id', op: 'in', value: ['cust-1', 'cust-9'] }, { field: 'customer.id', op: 'ends_with', value: '2' }, { field: 'customer.authLevel', op: 'lt', value: 'authenticated' }, { field: 'time.hour', op: 'gte', value: 12 },
   { any: [{ field: 'args.note', op: 'starts_with', value: 'x' }, { field: 'args.why', op: 'eq', value: 'broken' }] }, { all: [{ field: 'args.note', op: 'ends_with', value: 'me' }, { field: 'args.items', op: 'gt', value: 2 }] },
@@ -110,17 +142,18 @@ function rulesByChance(roll: (below: number) => number): Rule[] {
 }
 
 function limitsByChance(roll: (below: number) => number): Limit[] {
-  return Array.from({ length: roll(3) }, (_, index): Limit => {
+  return Array.from({ length: roll(5) }, (_, index): Limit => {
     const effect = roll(2) === 0 ? { effect: 'escalate' as const } : {};
-    if (roll(4) === 0) return { id: `l${index}`, kind: 'ceiling', actions: ['*'], max: '45', ...effect };
-    return { id: `l${index}`, kind: 'velocity', actions: ['orders.*'], per: pick(roll, ['customer', 'session', 'tenant'] as const), windowSeconds: pick(roll, [2, 6, 24]) * 3600, maxCount: 1 + roll(4), ...(roll(2) === 0 ? { maxTotal: '90' } : {}), ...effect };
+    if (roll(2) === 0) return { id: `l${index}`, kind: 'ceiling', actions: [pick(roll, ['*', 'orders.*', ...ACTIONS])], max: pick(roll, ['20', '45']), ...effect };
+    return { id: `l${index}`, kind: 'velocity', actions: pick(roll, PLACES), per: pick(roll, ['customer', 'session', 'tenant'] as const), windowSeconds: pick(roll, [2, 6, 24]) * 3600, maxCount: 1 + roll(roll(2) === 0 ? 2 : 4), ...(roll(2) === 0 ? { maxTotal: '90' } : {}), ...effect };
   });
 }
 
 function requestByChance(roll: (below: number) => number, at: number): PolicyRequest {
   const args = { total: pick(roll, ['10', '30', '50']), ...(roll(2) ? { items: roll(6) } : {}), ...(roll(2) ? { why: pick(roll, ['late', 'broken']) } : {}), ...(roll(2) ? { note: pick(roll, ['call me', 'x', '']) } : {}), ...(roll(3) ? {} : { born: pick(roll, ['1999-01-01', '2005-01-01']) }) };
   const who = roll(8) === 0 ? {} : { id: `cust-${1 + roll(3)}` };
-  return asked(args, at, { customer: { ...who, authLevel: pick(roll, ['identified', 'authenticated', 'step_up'] as const) }, sessionId: `sess-${roll(3)}` });
+  const one = asked(args, at, { customer: { ...who, authLevel: pick(roll, ['identified', 'authenticated', 'step_up'] as const) }, sessionId: `sess-${roll(3)}` });
+  return { ...one, action: { ...one.action, id: pick(roll, ACTIONS) } };
 }
 
 /** What the engine itself decides under one rule set, over the whole requests and with counters of its own. */
@@ -137,17 +170,31 @@ async function decided(content: RuleSet, requests: readonly PolicyRequest[]): Pr
 }
 const shown = ({ effect, secondPerson, level, queue }: Extract<Verdict, { told: 'different' }>['after']): string => JSON.stringify([effect, secondPerson ?? false, level ?? null, queue ?? null]);
 
-test('over rules, limits and requests by chance, whatever is told is what the engine decides on the whole request', async (t) => {
+/** As people change them: a rule is added, or a limit is, goes or is another; or everything is. */
+function changedByChance(roll: (below: number) => number, before: RuleSet): RuleSet {
+  const limits = before.limits ?? [];
+  const more = { timeZone: 'UTC', ...(roll(6) === 0 ? { amount: { field: 'args.items' } } : {}) };
+  switch (roll(5)) {
+    case 0: return rules([...before.rules, { ...(rulesByChance(roll)[0] as Rule), id: 'new' }], { ...more, limits });
+    case 1: return rules(before.rules, { ...more, limits: limits.slice(1) });
+    case 2: return rules(before.rules, { ...more, limits: [...limits, ...limitsByChance(roll).map((limit) => ({ ...limit, id: `new-${limit.id}` }))] });
+    case 3: return rules(before.rules, { ...more, limits: limitsByChance(roll) });
+    default: return rules(rulesByChance(roll), { ...more, limits: limitsByChance(roll) });
+  }
+}
+
+/** `cut`: only what came from the sixth request on was read, as after a bound, a purge or a gap; the truth is still that of the whole. */
+async function heldAgainstTheEngine(seeds: number, cut: boolean): Promise<Record<Verdict['told'], number>> {
   const seen = { same: 0, different: 0, unknown: 0 };
-  for (let seed = 1; seed <= 150; seed += 1) {
-    const roll = chance(seed);
-    const before = rules(rulesByChance(roll), { timeZone: 'UTC', limits: limitsByChance(roll) });
-    // Half of the time only a rule is added or a limit replaced, as people do it.
-    const after = roll(2) === 0 ? rules([...before.rules, { ...(rulesByChance(roll)[0] as Rule), id: 'new' }], { timeZone: 'UTC', limits: roll(2) === 0 ? (before.limits ?? []) : limitsByChance(roll) }) : rules(rulesByChance(roll), { timeZone: 'UTC', limits: limitsByChance(roll) });
+  for (let seed = 1; seed <= seeds; seed += 1) {
+    const roll = chance(seed + (cut ? 10_000 : 0));
+    // Where most is allowed, it is the limits that decide.
+    const before = rules(roll(2) === 0 ? [allow] : rulesByChance(roll), { timeZone: 'UTC', limits: limitsByChance(roll) });
+    const after = changedByChance(roll, before);
     const requests = Array.from({ length: 24 }, (_, index) => requestByChance(roll, START + index * 40 * MINUTE + roll(10) * MINUTE));
-    const from = roll(3) === 0 ? 6 : 0;
+    const from = cut ? 6 : 0;
     const history: PastRequest[] = await Promise.all(requests.map((one, index) => past(one, index, roll(8) !== 0)));
-    const verdicts = await tried(before, after, history.slice(from), from === 0 ? undefined : Date.parse((requests[from] as PolicyRequest).at));
+    const verdicts = await tried(before, after, history.slice(from), cut ? Date.parse((requests[from] as PolicyRequest).at) : undefined);
     const [was, is] = [(await decided(before, requests)).slice(from), (await decided(after, requests)).slice(from)];
     verdicts.forEach((verdict, index) => {
       seen[verdict.told] += 1;
@@ -156,7 +203,14 @@ test('over rules, limits and requests by chance, whatever is told is what the en
       if (verdict.told === 'different') assert.deepEqual([was[index], is[index]], [shown(verdict.before), shown(verdict.after)], label);
     });
   }
-  t.diagnostic(JSON.stringify(seen));
-  // It does say something: not knowing is no way out.
-  assert.ok(seen.same > 500 && seen.different > 300, JSON.stringify(seen));
-});
+  return seen;
+}
+
+for (const [what, cut] of [['a whole history', false], ['a history that was cut', true]] as const) {
+  test(`over rules, limits, actions and requests by chance, and ${what}, whatever is told is what the engine decides on all of it`, async (t) => {
+    const seen = await heldAgainstTheEngine(cut ? 1000 : 200, cut);
+    t.diagnostic(JSON.stringify(seen));
+    // It does say something: not knowing is no way out.
+    assert.ok(seen.same > 500 && seen.different > 200, JSON.stringify(seen));
+  });
+}

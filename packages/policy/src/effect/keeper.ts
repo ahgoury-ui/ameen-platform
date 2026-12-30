@@ -35,8 +35,8 @@ export interface DecisionFactsDeps {
 export interface DecisionFacts extends DecisionFactsPort {
   /** Waits for the writes under way. */
   settled(): Promise<void>;
-  /** The facts of the days from one moment to another, by receipt; at most `most` of them, the newest days first. */
-  read(scope: TenantScope, span: { readonly from: number; readonly to: number; readonly most: number; readonly until?: () => boolean }): Promise<ReadonlyMap<string, KeptFacts>>;
+  /** The facts of the days from one moment to another, by receipt; at most `most` of them, the newest days first. `wanted`: of these receipts only, so that no others are held. */
+  read(scope: TenantScope, span: { readonly from: number; readonly to: number; readonly most: number; readonly wanted?: { has(receiptId: string): boolean }; readonly until?: () => boolean }): Promise<ReadonlyMap<string, KeptFacts>>;
   readonly source: DataSubjectSource;
   readonly target: RetentionTarget;
 }
@@ -104,12 +104,13 @@ export function createDecisionFacts(deps: DecisionFactsDeps): DecisionFacts {
     async settled() {
       while (underWay.size > 0) await Promise.allSettled([...underWay]);
     },
-    async read(scope, { from, to, most, until }) {
+    async read(scope, { from, to, most, wanted, until }) {
       const found = new Map<string, KeptFacts>();
       for (const day of daysOf(from, to)) for await (const { key, value } of entries(scope, `${day}.`)) {
         if (found.size >= most || until?.() === true) return found;
-        const facts = keptFacts(value);
-        if (facts) found.set(key.slice(key.lastIndexOf('.') + 1), facts);
+        const receipt = key.slice(key.lastIndexOf('.') + 1);
+        const facts = wanted === undefined || wanted.has(receipt) ? keptFacts(value) : undefined;
+        if (facts) found.set(receipt, facts);
       }
       return found;
     },

@@ -4,7 +4,7 @@
  * whose facts are gone is seen, and never left out in silence. Decision 0121.
  */
 import type { JsonObject, ReceiptAction, TenantScope } from '@ameen/kernel';
-import type { DecisionFacts, PastRequest } from '@ameen/policy';
+import type { DecisionFacts, KeptFacts, PastRequest } from '@ameen/policy';
 import type { LedgerRecord, Trust } from '@ameen/trust';
 
 /** Records of the ledger that are read for one effect. */
@@ -47,6 +47,8 @@ interface Reach {
   readonly since: number;
   /** True as soon as the time is over. */
   readonly over: () => boolean;
+  /** The most records that are looked at. */
+  readonly most?: number;
 }
 interface Walk {
   /** Called for each record, newest first; `false` ends it. */
@@ -54,12 +56,12 @@ interface Walk {
 }
 
 /** Goes back through the ledger. Says from when on it has seen everything, and why it did not go further. */
-async function goBack({ ledger }: Pick<Trust, 'ledger'>, scope: TenantScope, { since, over }: Reach, { each }: Walk): Promise<{ readonly completeSince: number; readonly cut?: Cut }> {
+async function goBack({ ledger }: Pick<Trust, 'ledger'>, scope: TenantScope, { since, over, most = MOST_RECORDS }: Reach, { each }: Walk): Promise<{ readonly completeSince: number; readonly cut?: Cut }> {
   const { firstRetained, last } = (await ledger.read(scope, { limit: 1 })).bounds;
   let [end, oldest, gapSince] = [last, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY];
   const until = (moment: number, cut?: Cut): { readonly completeSince: number; readonly cut?: Cut } => ({ completeSince: Math.max(moment, gapSince), ...(cut === undefined ? {} : { cut }) });
   while (end >= firstRetained) {
-    if (last - end >= MOST_RECORDS) return until(oldest, 'records');
+    if (last - end >= most) return until(oldest, 'records');
     if (over()) return until(oldest, 'time');
     const after = Math.max(end - PAGE, firstRetained - 1);
     const { records } = await ledger.read(scope, { afterSequence: after, limit: end - after });
@@ -90,6 +92,21 @@ export interface HistoryDeps {
   readonly facts: Pick<DecisionFacts, 'read'>;
 }
 
+/** Every name a person has in what was kept: the one of now first, then those of before. */
+export const namesOf = async ({ persons }: Pick<Trust, 'persons'>, scope: TenantScope, person: string): Promise<readonly string[]> => (await persons.known(scope, person)).digests.map(({ value }) => value);
+
+/**
+ * The request with what is remembered of it, its customer named as today. The receipt says who it
+ * was. Whose memory carries a name nobody can tell the person of would be somebody else to a rule
+ * and to a limit: such a memory is as good as none.
+ */
+function withFacts({ person: _person, ...request }: Found, facts: KeptFacts | undefined, [name, ...earlier]: readonly string[]): PastRequest {
+  const own = facts?.customer.id;
+  if (facts && (own === undefined || own === name)) return { ...request, facts };
+  if (facts && name !== undefined && earlier.includes(own as string)) return { ...request, facts: { ...facts, customer: { ...facts.customer, id: name } } };
+  return { ...request, ...(name === undefined ? {} : { customer: name }) };
+}
+
 /** The requests since `from`, with those of the time before that a limit still counts. */
 export async function readHistory({ trust, facts }: HistoryDeps, scope: TenantScope, { from, before, to, over }: { readonly from: number; readonly before: number; readonly to: number; readonly over: () => boolean }): Promise<History> {
   const found = new Map<string, Found>();
@@ -103,17 +120,14 @@ export async function readHistory({ trust, facts }: HistoryDeps, scope: TenantSc
   });
   const inOrder = [...found.values()].reverse().sort((one, other) => one.at - other.at);
   const oldest = inOrder[0]?.at ?? to;
-  const kept = await facts.read(scope, { from: oldest, to, most: 2 * MOST_RECORDS, until: over });
-  const names = new Map<string, Promise<string>>();
-  const nameOf = (person: string): Promise<string> => {
-    const name = names.get(person) ?? trust.persons.digest(scope, person).then(({ value }) => value);
-    names.set(person, name);
-    return name;
+  const kept = await facts.read(scope, { from: oldest, to, most: MOST_RECORDS, wanted: new Set(inOrder.map(({ id }) => id)), until: over });
+  const names = new Map<string, Promise<readonly string[]>>();
+  const named = (person: string): Promise<readonly string[]> => {
+    const all = names.get(person) ?? namesOf(trust, scope, person);
+    names.set(person, all);
+    return all;
   };
-  const requests = await Promise.all(inOrder.map(async ({ person, ...request }): Promise<PastRequest> => {
-    const own = kept.get(request.id);
-    return own ? { ...request, facts: own } : { ...request, ...(person === undefined ? {} : { customer: await nameOf(person) }) };
-  }));
+  const requests = await Promise.all(inOrder.map(async (request) => withFacts(request, kept.get(request.id), request.person === undefined ? [] : await named(request.person))));
   // What lies in a time that was not read to its beginning is only good for the limits.
   const begins = Math.max(from, completeSince);
   const inTime = requests.filter(({ at }) => at >= begins);

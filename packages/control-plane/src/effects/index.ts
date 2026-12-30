@@ -9,7 +9,8 @@ import { FACTS_DAYS, loadRuleSet, longestPeriod, type ApprovalCheck, type Change
 import { actorOf, type ControlPlaneDeps } from '../deps.js';
 import { invalid } from '../input.js';
 import { count, type Effect, type VersionRef } from './effect.js';
-import { hasHistory, readHistory } from './history.js';
+import { hasHistory, namesOf, readHistory } from './history.js';
+import { turnstile } from './turns.js';
 
 /** Key-value namespace: digests of the proposed rules and of those in force, to the effect of the one in place of the other. */
 export const EFFECTS_NAMESPACE = 'policy.effects';
@@ -19,8 +20,11 @@ const KEPT_MS = DAY;
 export const DEFAULT_DAYS = 30;
 const READ_MS = 5000;
 const COUNT_MS = 5000;
-/** Trials at once on this node; one for each tenant. */
-const MOST_AT_ONCE = 2;
+/**
+ * How far is looked for a history when nobody made an effect. It is asked each time a change is
+ * opened, so it costs little: where so much shows no request and not the end, one is asked for.
+ */
+const LOOK = { most: 5000, ms: 1000 };
 
 /** What a change says of its effect. */
 export type EffectState = { readonly state: 'made'; readonly effect: Effect } | { readonly state: 'missing' } | { readonly state: 'no_history' };
@@ -41,20 +45,6 @@ const conflict = (detail: string, reason: string): PlatformError => new Platform
 const refOf = ({ version, digest }: VersionRef): VersionRef => ({ version, digest });
 const keyOf = (proposed: VersionRef, active: VersionRef): string => [proposed, active].map(({ digest }) => digest.slice(digest.indexOf(':') + 1)).join('.');
 
-/** Lets few at a time have their turn, and one of each tenant. */
-function turnstile() {
-  const inside = new Set<string>();
-  return async <T>({ tenantId }: TenantScope, work: () => Promise<T>): Promise<T> => {
-    if (inside.has(tenantId) || inside.size >= MOST_AT_ONCE) throw new PlatformError(ErrorCodes.RATE_LIMITED, 'control plane: the effect of a change is being made already; try again in a moment');
-    inside.add(tenantId);
-    try {
-      return await work();
-    } finally {
-      inside.delete(tenantId);
-    }
-  };
-}
-
 /** Whether the time is over. Time that passes for a computer, whatever clock the platform was given. */
 const within = (ms: number): (() => boolean) => ((end) => () => performance.now() > end)(performance.now() + ms);
 
@@ -69,7 +59,7 @@ export function createEffects(deps: EffectsDeps): Effects {
     if (!active || active.digest === proposed.digest) return undefined;
     const effect = await standing(scope, proposed, active);
     if (effect) return { state: 'made', effect };
-    return { state: (await hasHistory(trust, scope, { since: clock.now() - FACTS_DAYS * DAY, over: within(READ_MS) })) ? 'missing' : 'no_history' };
+    return { state: (await hasHistory(trust, scope, { since: clock.now() - FACTS_DAYS * DAY, over: within(LOOK.ms), most: LOOK.most })) ? 'missing' : 'no_history' };
   };
 
   async function make(scope: TenantScope, by: Principal, content: unknown, days: number): Promise<Effect> {
@@ -78,7 +68,7 @@ export function createEffects(deps: EffectsDeps): Effects {
     const before = await ruleSets.loadActive(scope);
     const to = clock.now();
     const history = await readHistory(deps, scope, { from: to - days * DAY, before: Math.max(longestPeriod(before), longestPeriod(after)), to, over: within(READ_MS) });
-    const name: FieldName = async (field, value) => (field === 'session.id' ? sessionName(crypto, scope.tenantId, value) : (await trust.persons.digest(scope, value)).value);
+    const name: FieldName = async (field, value) => (field === 'session.id' ? sessionName(crypto, scope.tenantId, value) : namesOf(trust, scope, value));
     const counted = await count({ before, after, completeSince: history.completeSince, finish: tightened, name }, history, within(COUNT_MS));
     const [proposed, active] = [{ version: after.content.version, digest: after.digest }, { version: before.content.version, digest: before.digest }];
     // With a shorter period, only when nothing happened in the rest of the usual one.
@@ -111,7 +101,8 @@ export function createEffects(deps: EffectsDeps): Effects {
       const state = await stateOf(scope, proposed);
       if (state?.state === 'missing') throw conflict('nobody has seen yet what these rules would have done to past requests; make the effect of the change, then decide', 'effect_missing');
       if (state?.state !== 'no_history') return;
-      await trust.ledger.append(scope, { type: 'policy.effect.no_history', actor: actorOf(by), subject: `rule-set:${proposed.version}`, data: { proposed: { ...refOf(proposed) } }, occurredAt: isoTimestamp(clock) });
+      // Before the approval stands, and it may still fail: this says what was asked and found, and `approval.approved` says that it was given.
+      await trust.ledger.append(scope, { type: 'policy.effect.no_history', actor: actorOf(by), subject: `rule-set:${proposed.version}`, data: { proposed: { ...refOf(proposed) }, approval: 'asked_for' }, occurredAt: isoTimestamp(clock) });
     },
   } satisfies Effects);
 }

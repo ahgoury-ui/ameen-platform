@@ -40,15 +40,19 @@ export interface KeptFacts {
   readonly context: readonly string[];
 }
 
-const KEPT_TYPES: readonly SlotDef['type'][] = ['number', 'integer', 'boolean', 'date', 'datetime', 'enum'];
+const KEPT_TYPES: readonly SlotDef['type'][] = ['amount', 'number', 'integer', 'boolean', 'date', 'datetime', 'enum'];
 const OPEN: readonly string[] = ['public', 'internal'];
 const CLOSED: readonly string[] = ['personal', 'sensitive', 'secret'];
 
-/** An amount is kept under a class of a pack's own too, because a limit counts it already. A text never is, whatever its class says. */
-function mayKeep(slot: SlotDef | undefined, value: unknown): value is JsonPrimitive {
+/**
+ * The quantity of the action is kept under a class of a pack's own too, because the limits count it
+ * already. Another amount, such as an income or a debt, no limit counts: it is kept like any other
+ * argument, under an open class only. A text never is, whatever its class says.
+ */
+function mayKeep(slot: SlotDef | undefined, value: unknown, quantity: string | undefined): value is JsonPrimitive {
   if (slot === undefined || slot.bind !== undefined || (typeof value === 'object' && value !== null)) return false;
-  const { type, classification } = slot;
-  if (type === 'amount') return classification === undefined || !CLOSED.includes(classification);
+  const { name, type, classification } = slot;
+  if (type === 'amount' && name === quantity) return classification === undefined || !CLOSED.includes(classification);
   return KEPT_TYPES.includes(type) && (classification === undefined || OPEN.includes(classification));
 }
 
@@ -61,6 +65,7 @@ export async function factsToKeep(scope: TenantScope, request: PolicyRequest, na
   const nameOf = (value: string): Promise<string> => name(scope, value);
   const slots = new Map(action.slots.map((slot) => [slot.name, slot]));
   const amount = action.slots.find(({ type }) => type === 'amount')?.name;
+  const keeps = (key: string, value: unknown): value is JsonPrimitive => mayKeep(slots.get(key), value, amount);
   const given = Object.entries(args).filter(([, value]) => value !== undefined && value !== null);
   return {
     v: 1, at: request.at, level: request.strategyLevel, session: sessionName(crypto, tenantIdOf(scope), request.sessionId),
@@ -68,8 +73,8 @@ export async function factsToKeep(scope: TenantScope, request: PolicyRequest, na
     channel: { kind: channel.kind, ...(typeof channel.address === 'string' ? { address: await nameOf(channel.address) } : {}) },
     actor: await namedActor(nameOf, actor),
     action: { id: action.id, version: action.version, access: action.access, riskTier: action.riskTier, dataClassification: action.dataClassification, idempotent: action.idempotent, confirmation: action.confirmation, ...(amount === undefined ? {} : { amount }) },
-    args: Object.fromEntries(given.filter(([key, value]) => mayKeep(slots.get(key), value))) as Record<string, JsonPrimitive>,
-    left: given.filter(([key, value]) => !mayKeep(slots.get(key), value)).map(([key]) => key).sort(),
+    args: Object.fromEntries(given.filter(([key, value]) => keeps(key, value))) as Record<string, JsonPrimitive>,
+    left: given.filter(([key, value]) => !keeps(key, value)).map(([key]) => key).sort(),
     context: Object.keys(context).sort(),
   };
 }

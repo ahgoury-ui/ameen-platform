@@ -39,6 +39,20 @@ test('an amount that is personal, and one that names the customer, is not kept',
   assert.equal(JSON.stringify(await everything(f)).includes('777'), false);
 });
 
+test('of several amounts only the quantity of the action is kept by value; another one only under a class that is open to everything else too', async () => {
+  const f = fixture();
+  const facts = kept(f);
+  const slot = (name: string, classification?: string) => ({ name, type: 'amount', required: false, description: 'x', ...(classification === undefined ? {} : { classification }) }) as const;
+  const slots = [slot('amount', 'financial'), slot('income', 'financial'), slot('debts', 'sensitive'), slot('fee', 'public'), slot('tip')];
+  const request = { ...asked({ amount: '100', income: '7777', debts: '8888', fee: '3', tip: '4' }, START), action: { ...asked({}, START).action, slots } };
+  facts.keep(f.shop, { receiptId: 'rcp_1', request });
+  await facts.settled();
+  const [entry] = await everything(f);
+  const { args, left, action } = entry?.value as JsonObject;
+  assert.deepEqual([args, left, (action as JsonObject)['amount']], [{ amount: '100', fee: '3', tip: '4' }, ['debts', 'income'], 'amount']);
+  assert.equal(/7777|8888/.test(JSON.stringify(entry)), false);
+});
+
 test('keeping never waits, never throws and never fails the request; what is lost is missing and told of', async () => {
   const f = fixture();
   const lost: unknown[] = [];
@@ -53,6 +67,14 @@ test('keeping never waits, never throws and never fails the request; what is los
   await facts.settled();
   assert.equal((await everything(f)).length, 500, 'no queue without an end');
   assert.equal(lost.filter((why) => why === 'too_many_at_once').length, 100);
+});
+
+test('only what is wanted is read, and what is not takes no room from it', async () => {
+  const f = fixture();
+  const facts = kept(f);
+  for (let index = 0; index < 5; index += 1) facts.keep(f.shop, { receiptId: `rcp_${index}`, request: of('cust-1') });
+  await facts.settled();
+  assert.deepEqual([...(await facts.read(f.shop, { ...span, most: 2, wanted: new Set(['rcp_3', 'rcp_4', 'rcp_9']) })).keys()], ['rcp_3', 'rcp_4']);
 });
 
 test('facts are gone after 90 days whatever the tenant decided, and earlier by its own rule', async () => {

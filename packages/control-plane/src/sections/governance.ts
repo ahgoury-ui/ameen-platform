@@ -1,5 +1,5 @@
 /** Rules, limits on models, and changes that wait for a second person, with the way around one in an emergency. */
-import { currentTenant, type JsonObject } from '@ameen/kernel';
+import { currentTenant, type JsonObject, type TenantScope } from '@ameen/kernel';
 import { createShelf } from '@ameen/packs';
 import { USAGE_STREAM, type TenantModelSettings } from '@ameen/model-gateway';
 import { checkRuleSet, type ChangeRequest, type ChangeStatus } from '@ameen/policy';
@@ -13,6 +13,15 @@ import { changed, notFound } from './identity.js';
 
 const STATUSES: readonly ChangeStatus[] = ['pending', 'approved', 'rejected', 'applying', 'applied', 'failed', 'expired'];
 
+/** A name nobody stored rules under yet: one that is taken would be refused when these are stored. */
+async function freeName(ruleSets: ControlPlaneDeps['policy']['ruleSets'], scope: TenantScope, wanted: string): Promise<string> {
+  for (let index = 1; index <= 20; index += 1) {
+    const name = index === 1 ? wanted : `${wanted}-${index}`;
+    if (!(await ruleSets.get(scope, name))) return name;
+  }
+  return wanted;
+}
+
 function policyRoutes(deps: ControlPlaneDeps, { effects }: Pick<ContentSources, 'effects'>): readonly Route[] {
   const { policy: { ruleSets }, packs } = deps;
   return routes('tenant', 'policies', [
@@ -22,7 +31,8 @@ function policyRoutes(deps: ControlPlaneDeps, { effects }: Pick<ContentSources, 
       async run({ scope }) {
         const active = await ruleSets.active(scope);
         const shelf = createShelf(packs);
-        return startingRules(active && ((await ruleSets.get(scope, active.version))?.content as JsonObject | undefined), currentTenant().packIds.flatMap((id) => shelf.find(id) ?? []), (value) => shortDigest(deps, value));
+        const found = startingRules(active && ((await ruleSets.get(scope, active.version))?.content as JsonObject | undefined), currentTenant().packIds.flatMap((id) => shelf.find(id) ?? []), (value) => shortDigest(deps, value));
+        return { ...found, start: { ...found.start, version: await freeName(ruleSets, scope, String(found.start['version'])) } };
       },
     },
     {

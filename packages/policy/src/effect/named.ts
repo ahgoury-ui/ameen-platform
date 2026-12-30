@@ -9,13 +9,13 @@ import { INSIDE } from './past.js';
 const NAMED: readonly string[] = ['customer.id', 'actor.id', 'actor.onBehalfOf.id', 'channel.address', 'session.id'];
 const EQUALITY: readonly string[] = ['eq', 'neq', 'in', 'not_in'];
 
-/** How a value of a field is named in what was kept. */
-export type FieldName = (field: string, value: string) => Promise<string>;
+/** Every way a value of a field may be named in what was kept: somebody can have been named in another way before. */
+export type FieldName = (field: string, value: string) => Promise<string | readonly string[]>;
 
 /** The same conditions over digests. `name` is asked once for each value. */
 export async function namedConditions(content: RuleSet, name: FieldName): Promise<readonly Condition[]> {
-  const known = new Map<string, Promise<string>>();
-  const named = (field: string, value: JsonPrimitive): Promise<JsonPrimitive> | JsonPrimitive => {
+  const known = new Map<string, Promise<string | readonly string[]>>();
+  const named = (field: string, value: JsonPrimitive): Promise<JsonPrimitive | readonly JsonPrimitive[]> | JsonPrimitive => {
     if (typeof value !== 'string') return value;
     const key = `${field}\u0000${value}`;
     const found = known.get(key) ?? name(field, value);
@@ -25,7 +25,9 @@ export async function namedConditions(content: RuleSet, name: FieldName): Promis
   const compared = async (one: Comparison): Promise<Comparison> => {
     if (!NAMED.includes(one.field) || one.op === 'exists') return one;
     if (!EQUALITY.includes(one.op)) return { ...one, field: `${INSIDE}${one.field}` };
-    return { ...one, value: Array.isArray(one.value) ? await Promise.all((one.value as readonly JsonPrimitive[]).map((value) => named(one.field, value))) : await named(one.field, one.value as JsonPrimitive) };
+    const names = (await Promise.all([one.value].flat().map((value) => named(one.field, value)))).flat();
+    // Equal to one of several names is one of them.
+    return { ...one, op: one.op === 'eq' || one.op === 'in' ? 'in' : 'not_in', value: names };
   };
   const walk = async (condition: Condition): Promise<Condition> => {
     if ('all' in condition) return { all: await Promise.all(condition.all.map(walk)) };

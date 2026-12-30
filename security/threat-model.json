@@ -447,7 +447,11 @@
         },
         {
           "file": "packages/policy/tests/effect-trial.test.ts",
-          "name": "over rules, limits and requests by chance, whatever is told is what the engine decides on the whole request"
+          "name": "over rules, limits, actions and requests by chance, and a whole history, whatever is told is what the engine decides on all of it"
+        },
+        {
+          "file": "packages/policy/tests/effect-trial.test.ts",
+          "name": "over rules, limits, actions and requests by chance, and a history that was cut, whatever is told is what the engine decides on all of it"
         },
         {
           "file": "packages/policy/tests/effect-facts.test.ts",

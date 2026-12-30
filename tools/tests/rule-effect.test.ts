@@ -191,7 +191,21 @@ test('without a history rules are approved without an effect, and the ledger say
   assert.deepEqual(await world.effectOf(change), { state: 'no_history' });
   assert.equal(await world.approve(change), 'approved');
   const [record, ...others] = await world.ledger(SHOP, 'policy.effect.no_history');
-  assert.deepEqual([(record?.data['proposed'] as JsonObject)['version'], others.length], ['early', 0]);
+  assert.deepEqual([(record?.data['proposed'] as JsonObject)['version'], record?.data['approval'], others.length], ['early', 'asked_for', 0]);
+});
+
+test('an approval that does not come to stand is on the ledger as asked for, and not as given', async (t) => {
+  const world = await past(t);
+  const change = await world.propose(rules('early', CLOSED));
+  world.before((call, args) => {
+    if (call === 'documents.put' && args[1] === 'policy.changes') throw new Error('no room');
+  });
+  await world.approve(change);
+  world.before(undefined);
+  assert.equal((await world.ok(SHOP, 'demo-admin', `/changes/${change}`)).change.status, 'pending');
+  const [record] = await world.ledger(SHOP, 'policy.effect.no_history');
+  assert.equal(record?.data['approval'], 'asked_for');
+  assert.equal(await world.approve(change), 'approved');
 });
 
 test('rules that come in a bundle need their effect too, and it is shown there', async (t) => {
@@ -225,6 +239,18 @@ test('a system that is connected where customers were served before brings rules
   assert.ok(effect.requests > 0 && effect.same === effect.requests, JSON.stringify(effect));
   assert.equal((await second(`/changes/${change.id}/decision`, { approve: true })).change.status, 'approved');
   assert.equal((await admin(`/changes/${change.id}/apply`, {})).change.status, 'applied');
+});
+
+test('the name that is proposed for new rules is one that is free, also after others were stored and not put in force', async (t) => {
+  const world = await past(t);
+  const start = async (): Promise<JsonObject> => (await world.ok(SHOP, 'demo-risk', '/policy-start')).start;
+  const names: unknown[] = [];
+  for (const id of ['one', 'two', 'three']) {
+    const content = await start();
+    names.push(content['version']);
+    await world.ok(SHOP, 'demo-risk', '/policies', { body: { content: { ...content, rules: [{ ...CLOSED, id }, ...RULES.rules] } } });
+  }
+  assert.deepEqual(names, [names[0], `${String(names[0])}-2`, `${String(names[0])}-3`]);
 });
 
 test('an effect has its bounds: a period, one at a time for a tenant, and rules that are rules', async (t) => {

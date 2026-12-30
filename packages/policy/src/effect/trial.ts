@@ -2,6 +2,7 @@
  * Two rule sets over the same past requests, one after the other: is the answer the same, another
  * one, or can it not be told? It keeps its own counts and touches nothing. Decision 0121.
  */
+import { canonicalJson } from '@ameen/kernel';
 import { createAnswers, keyOf, readBoth, stoppedBy, worldsOf, type Answer, type Answers, type Finish, type Pair, type RuleAnswer, type World } from './answers.js';
 import type { LoadedRuleSet } from '../rules/load.js';
 import { Counts, type LimitAnswer, type Place, type Span } from './counts.js';
@@ -68,13 +69,16 @@ function verdictOf(worlds: readonly [World, World], { pairs, missed }: Answers, 
   return one ? { told: 'different', before, after } : { told: 'unknown', because: 'argument', fields };
 }
 
+/** All that decides who takes a place in a limit, besides the rules: a limit on one action decides who takes one in a limit that counts others too. */
+const limitsOf = ({ content }: LoadedRuleSet): string => canonicalJson([content.limits ?? [], content.amount ?? null] as never);
+
 /** A request of which nothing is known, not even what it was for. */
 const NOTHING: PastRequest = { id: '', at: 0, action: { id: '', version: '', access: 'read', riskTier: 'low' } };
 
 export async function createTrial({ before, after, completeSince, finish, name }: TrialOptions): Promise<Trial> {
   const worlds = await worldsOf(before, after, name);
   const answers = createAnswers(worlds, finish);
-  const alike = answers(readBoth(NOTHING, worlds)).pairs?.every(([one, other]) => one.passes === other.passes && keyOf(one.answer) === keyOf(other.answer)) === true;
+  const alike = limitsOf(before) === limitsOf(after) && answers(readBoth(NOTHING, worlds)).pairs?.every(([one, other]) => one.passes === other.passes && keyOf(one.answer) === keyOf(other.answer)) === true;
   const span: Span = { completeSince, alike };
   const counts = [new Counts(before, span), new Counts(after, span)] as const;
   return {

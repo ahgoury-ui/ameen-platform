@@ -14,7 +14,7 @@ const receipt = (sequence: number, at: number, more: JsonObject = {}): Entry => 
 });
 const other = (sequence: number, at: number): Entry => ({ sequence, kind: 'entry', recordedAt: new Date(at).toISOString(), body: { type: 'turn' } });
 
-function kit(records: readonly Entry[], firstRetained = 1) {
+function kit(records: readonly Entry[], firstRetained = 1, facts: ReadonlyMap<string, unknown> = new Map()) {
   const read = { count: 0 };
   const last = records.at(-1)?.sequence ?? 0;
   const deps = {
@@ -25,9 +25,9 @@ function kit(records: readonly Entry[], firstRetained = 1) {
         read.count += found.length;
         return { records: found, bounds: { last, firstRetained } };
       } },
-      persons: { digest: async (_scope: unknown, id: string) => ({ value: `named-${id}` }) },
+      persons: { known: async (_scope: unknown, id: string) => ({ ids: [], digests: [`named-${id}`, `plain-${id}`].map((value) => ({ alg: 'x', value })) }) },
     },
-    facts: { read: async () => new Map() },
+    facts: { read: async () => facts },
   } as unknown as HistoryDeps;
   const history = (days = 30, before = 0, over = () => false) => readHistory(deps, SHOP, { from: NOON - days * DAY, before, to: NOON, over });
   return { deps, read, history };
@@ -70,6 +70,20 @@ test('there is an end to the requests, the records and the time, and the answer 
   let looks = 0;
   const slow = await kit(long).history(30, 0, () => (looks += 1) > 2);
   assert.equal(slow.cut, 'time');
+});
+
+test('a person who was named in another way before is one person, and a name nobody can place is no memory', async () => {
+  const of = (id?: string) => ({ v: 1, customer: { authLevel: 'authenticated', ...(id === undefined ? {} : { id }) } });
+  const facts = new Map(['named-cust-1', 'plain-cust-1', 'gone-cust-1', undefined].map((id, index) => [`rcp_${index + 1}`, of(id)]));
+  const { requests } = await kit([1, 2, 3, 4].map((sequence) => receipt(sequence, NOON - DAY + sequence * MINUTE)), 1, facts).history();
+  assert.deepEqual(requests.map((one) => one.facts?.customer.id), ['named-cust-1', 'named-cust-1', undefined, undefined]);
+  assert.deepEqual(requests.map((one) => [one.facts !== undefined, one.customer]), [[true, undefined], [true, undefined], [false, 'named-cust-1'], [true, undefined]]);
+});
+
+test('looking for a history has a bound of its own', async () => {
+  const world = kit(Array.from({ length: 20_000 }, (_, index) => other(index + 1, NOON - DAY + index)));
+  assert.equal(await hasHistory(world.deps.trust, SHOP, { since: 0, over: () => false, most: 5000 }), true, 'the end was not seen');
+  assert.ok(world.read.count <= 5001, String(world.read.count));
 });
 
 test('there is no history only where the whole of it was seen', async () => {

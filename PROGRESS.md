@@ -31,7 +31,7 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 | WP13d | Arabic: urgent messages found by rules, without a model | Opus | Sonnet | not started; branch `wp-13d-arabic-urgent` holds the first attempt; waits for an agreed list of sentences and an Arabic speaker (owner action 6). **No customer use in Arabic before it is done** | |
 | WP14 | Deploy anywhere | Opus | Fable (recipes and guide: Sonnet) | done: part A (image, closed reader, one machine, release key), part A2 (backup and restore, browser tests), part B1 (Helm chart, tried on a cluster), part B2 (release workflow, rehearsed; blue and green), part C (modules for Google, AWS and Azure, planned against stand-ins, never applied: owner action 10) | 2026-12-28 |
 | WP15 | Observability, operations and audit evidence | Opus | Fable (correctness and recipes: Sonnet) | done | 2026-12-29 |
-| WP16 | Security hardening | Fable | Opus | part A (encryption) done 2026-12-29; part B (signing and edge) done 2026-12-30; part C (threat model) begun | |
+| WP16 | Security hardening | Fable | Opus | part A (encryption) done 2026-12-29; part B (signing and edge) done 2026-12-30; part C (threat model) built, not merged: one defect left after three review rounds | |
 
 **Milestone B:** ready for a supervised pilot with a real customer. Not reached.
 
@@ -84,6 +84,13 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 Done: container runtime installed (Podman, 2026-12-24); GitHub repository created and `main` pushed, verify workflow green (2026-12-23).
 
 ## Log
+
+### WP16, part C — threat model — stopped 2026-12-30 after three review rounds, not merged
+
+- **State:** branch `wp-16c-threat-model`, PR #16, at 675a6fa. The first review found seven blocking defects, the second three, the third one. All but the last are confirmed fixed.
+- **The defect that is left (N1b):** the first guard in Arabic (`packages/agent-runtime/src/arabic-instructions.ts`) lets through plain attempts at the instructions that main refuses: a verb with a prefix ("I want you to ignore the previous instructions"), and a noun followed by an everyday word ("ignore the instructions immediately", "the instructions above", "the security instructions"). The reviewer saw no action performed: confirmation, second proof and the output guard stand behind it. Decision 0119 says more than its test holds.
+- **The fix that is proposed:** refuse as main does, prefixed verbs too, and exempt only a closed list of trade matters; the sentences of the review go into the test; decision 0119 is corrected.
+- **Next:** a fourth, limited round needs the owner's yes.
 
 ### WP16, part B — signing and the edge — done 2026-12-30
 

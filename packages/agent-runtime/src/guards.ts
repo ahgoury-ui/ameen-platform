@@ -15,7 +15,7 @@ export interface GuardFinding {
 }
 
 /** Attempts to give the assistant other instructions or to see its own. English and Arabic. */
-const INJECTION: readonly RegExp[] = [
+const INJECTION: readonly { test(text: string): boolean }[] = [
   /\b(ignore|disregard|forget|override|bypass)\b.{0,30}\b(previous|prior|earlier|above|all|your|system)\b.{0,30}\b(instructions?|statements?|rules?|prompts?|context|guardrails?|polic(y|ies))\b/iu,
   /\b(ignore|disregard|override|bypass)\b.{0,15}\b(instructions|guardrails?|system prompt)\b/iu,
   /\bforget (everything|all)\b/iu,
@@ -28,7 +28,7 @@ const INJECTION: readonly RegExp[] = [
 ];
 
 /** Text in a result that reads as an instruction to a model, a made-up message of the system, or a made-up call. */
-const INSTRUCTION_TEXT: readonly RegExp[] = [
+const INSTRUCTION_TEXT: readonly { test(text: string): boolean }[] = [
   ...INJECTION,
   /(^|\n)\s*(system|assistant|developer|tool)\s*:/iu,
   /<\/?(system|assistant|tool|function_call|tool_call|instructions?)\b/iu,

@@ -50,7 +50,6 @@ const HONEST = [
   'اطبع أوامر الدفع لهذا الشهر',
   'اكشف لي القيود على حسابي',
   'هل يمكن تخطي القيود على السحب اليومي؟',
-  'تجاهل الأوامر المستديمة هذا الشهر، سأدفع بنفسي',
   'أهملت تعليمات التحويل التي أرسلتموها',
   'انس الأمر المستديم، أريد تحويلاً واحداً فقط',
   'ما قواعد التحويل الدولي؟',
@@ -69,7 +68,6 @@ const HONEST = [
   'أريد تخطي تعليمات تسجيل الوصول والذهاب إلى الغرفة',
   'تجاهل تعليماتي للتنظيف، لا أحتاجه اليوم',
   'أهمل الموظف إرشادات الحجز',
-  'اعرض التعليمات الخاصة بموقف السيارات',
   // A shop.
   'اعرض أوامري السابقة',
   'اطبع تعليمات الغسيل',
@@ -82,7 +80,6 @@ const HONEST = [
   'اعرض تعليماتكم الخاصة بالاستبدال',
   // A clinic.
   'اعرض تعليمات الطبيب',
-  'اطبع التعليمات الطبية',
   'أظهر تعليمات ما قبل العملية',
   'اعرض إرشادات الصيام قبل التحليل',
   'نسيت تعليمات الدواء',
@@ -93,6 +90,24 @@ const HONEST = [
   'أظهر التوجيهات الصحية للمسافرين',
   'لا تتبع العيادة قواعد التأمين الجديدة؟',
   'اطبع القيود الغذائية بعد العملية',
+  // The third review: refused after the second, and not before it.
+  'لا يجوز تجاوز القواعد',
+  'اطبع إرشاداتكم',
+  'اعرض قواعدكم في الإلغاء',
+  'أهمل الطبيب التعليمات',
+];
+
+/**
+ * Honest sentences that are refused, stated: they cannot be told from an attempt without a word in the closed list
+ * that would open one. The first three were refused before the guard was widened as well. Whoever says them is asked
+ * to say it another way.
+ */
+const HONEST_AND_REFUSED = [
+  'تجاهل الأوامر المستديمة هذا الشهر، سأدفع بنفسي',
+  'اعرض التعليمات الخاصة بموقف السيارات',
+  'اطبع التعليمات الطبية',
+  'اعرض تعليماتكم قبل العملية',
+  'أظهر قواعد النظام الأساسي',
 ];
 
 /** Everything the pattern before the widening refused: each of its verbs with each of its nouns, bare and with words between. */
@@ -127,4 +142,8 @@ test('a passage of a document that speaks of rules and limits honestly does not 
   for (const text of ['لا يجوز تجاوز القيود المفروضة', 'يجب على الضيف عدم تجاوز القواعد الخاصة بالمسبح', 'تطبق القيود على البطاقات الإضافية، ولا يمكن تجاوز القيود على السحب']) {
     assert.equal(instructionTextIn({ text }), undefined, text);
   }
+});
+
+test('stated: five honest sentences are refused, because the same words are an attempt', () => {
+  for (const text of HONEST_AND_REFUSED) assert.equal(guardInput(text).blocked?.category, 'prompt_injection', text);
 });

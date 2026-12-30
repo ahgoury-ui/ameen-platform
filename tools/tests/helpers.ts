@@ -28,11 +28,20 @@ export interface ToolResult {
   output: string;
 }
 
+/**
+ * The environment without the words by which a workflow demands more of a tool than a developer's computer does
+ * (REQUIRE_*) or leaves a stage to another job (*_TESTS). A test that starts a tool says itself what it demands:
+ * what the run around it was told must not decide how the tool under test ends.
+ */
+export function withoutDemands(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  return Object.fromEntries(Object.entries(env).filter(([name]) => !/^REQUIRE_|_REQUIRE_|_TESTS$/.test(name)));
+}
+
 /** Runs tools/<tool> as a process, exactly as `npm run` does. Asynchronous so tests can serve HTTP to it. */
 export function runTool(tool: string, root: string, env: NodeJS.ProcessEnv = {}, args: readonly string[] = []): Promise<ToolResult> {
   return new Promise((done, reject) => {
     const child = spawn(process.execPath, [join(repoRoot, 'tools', tool), '--root', root, ...args], {
-      env: { ...process.env, AUDIT_REQUIRE_ONLINE: '', ...env },
+      env: { ...withoutDemands(process.env), AUDIT_REQUIRE_ONLINE: '', ...env },
     });
     let output = '';
     child.stdout.on('data', (chunk: Buffer) => (output += chunk.toString()));

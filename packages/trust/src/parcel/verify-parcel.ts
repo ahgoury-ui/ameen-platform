@@ -66,10 +66,26 @@ function manifestOf(value: unknown): ParcelManifest | undefined {
   return sound && new Set(files.map(({ path }) => path as string)).size === files.length ? (value as unknown as ParcelManifest) : undefined;
 }
 
-/** The links between the records of a pack: each names the digest of the one before it. */
+/**
+ * The links between the records of a pack: each names the digest of the one before it. Where the ledger holds no record
+ * with some numbers, the pack has a line that names exactly them (`{ "missing": { "from", "through" } }`): the record
+ * after it has the next number, and the digest it names is of a record that is not there. Without such a line a
+ * number that is passed over is a fault. Whether a recovery accepted the loss is said by the pack's integrity.json.
+ */
 class Links {
   readonly records = new Map<number, string>();
   #last: { readonly sequence: number; readonly hash: string } | undefined;
+  /** The last number a line said to be missing, while no record has followed it. */
+  #missingThrough: number | undefined;
+
+  /** What is wrong with a line that names missing numbers, or nothing. */
+  #pass(missing: unknown): string | undefined {
+    const { from, through } = (isPlainRecord(missing) ? missing : {}) as { readonly from?: unknown; readonly through?: unknown };
+    const sound = Number.isSafeInteger(from) && Number.isSafeInteger(through) && (from as number) >= 1 && (from as number) <= (through as number);
+    if (!sound || this.#missingThrough !== undefined || (this.#last !== undefined && from !== this.#last.sequence + 1)) return 'a line that names missing records does not fit where it stands';
+    this.#missingThrough = through as number;
+    return undefined;
+  }
 
   /** What is wrong with a file of records, or nothing. */
   take(bytes: Uint8Array): string | undefined {
@@ -80,9 +96,17 @@ class Links {
       } catch {
         return 'a line is no record';
       }
+      if (isPlainRecord(record) && record['missing'] !== undefined && record['sequence'] === undefined) {
+        const wrong = this.#pass(record['missing']);
+        if (wrong !== undefined) return wrong;
+        continue;
+      }
       if (!isPlainRecord(record) || !Number.isSafeInteger(record['sequence']) || !isPlainRecord(record['hash'])) return 'a line is no record';
       const [sequence, hash] = [record['sequence'] as number, canonicalJson(record['hash'])];
-      if (this.#last && (sequence !== this.#last.sequence + 1 || canonicalJson(record['previous']) !== this.#last.hash)) return `record ${sequence} does not follow record ${this.#last.sequence}`;
+      if (this.#missingThrough !== undefined) {
+        if (sequence !== this.#missingThrough + 1) return `record ${sequence} does not follow the records that are said to be missing through ${this.#missingThrough}`;
+      } else if (this.#last && (sequence !== this.#last.sequence + 1 || canonicalJson(record['previous']) !== this.#last.hash)) return `record ${sequence} does not follow record ${this.#last.sequence}`;
+      this.#missingThrough = undefined;
       this.#last = { sequence, hash };
       this.records.set(sequence, hash);
     }

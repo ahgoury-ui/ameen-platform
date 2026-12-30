@@ -148,3 +148,30 @@ test('every common program for tar can open one', (t) => {
     }
   });
 });
+
+test('numbers that hold no record are passed over only where a line of the pack names exactly them, and what follows is held to the place the line ends at', async () => {
+  const digest = (n: number): object => ({ alg: 'sha-256', value: `v${n}` });
+  const record = (n: number, previous = n - 1): object => ({ sequence: n, previous: digest(previous), hash: digest(n) });
+  const missing = (from: number, through: number): object => ({ missing: { from, through }, why: 'the ledger holds no record with these numbers' });
+  const of = async (records: readonly object[]): Promise<ParcelVerification> => {
+    const files: TarFile[] = [];
+    for await (const file of jsonLines('records', records, { most: 200 })) files.push(file);
+    return check(await made(files));
+  };
+  // Record 6 was lost: 7 names the digest of a record that is not there, and the line says so.
+  const told = await of([record(4), record(5), missing(6, 6), record(7), record(8)]);
+  assert.deepEqual([told.ok, [...told.records.keys()]], [true, [4, 5, 7, 8]]);
+  assert.equal((await of([missing(1, 3), record(4), record(5), missing(6, 9)])).ok, true, 'at the beginning and at the end of a period');
+  for (const [what, records] of Object.entries({
+    'no line': [record(4), record(5), record(7)],
+    'a line that names fewer numbers': [record(4), record(5), missing(6, 6), record(8)],
+    'a line that names more': [record(4), record(5), missing(6, 8), record(7)],
+    'a line that begins elsewhere': [record(4), record(5), missing(7, 7), record(8)],
+    'a line where nothing is missing': [record(4), record(5), missing(6, 5), record(6)],
+    'a line over records that are there': [record(4), missing(5, 5), record(5), record(6)],
+    'two lines in a row': [record(4), missing(5, 5), missing(6, 6), record(7)],
+    'a line that is no line': [record(4), { missing: { from: '5', through: 5 } }, record(6)],
+  })) assert.ok(codes(await of(records)).includes('records_broken'), what);
+  // Beside such a line the links still hold among the records that are there.
+  assert.ok(codes(await of([record(4), missing(5, 5), record(6), record(7, 9)])).includes('records_broken'));
+});

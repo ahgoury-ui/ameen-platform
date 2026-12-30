@@ -45,16 +45,30 @@ export const forPack = (value: unknown): JsonValue => withoutPersons(maskAnswer(
 /** What a record counts as: an entry by its type, a receipt and a checkpoint by their kind. */
 export const typeOf = ({ kind, body }: Pick<LedgerRecord, 'kind' | 'body'>): string => (kind === 'entry' ? String(body['type']) : kind);
 
+/** What a line says that stands for numbers without a record. */
+const NO_RECORD = 'the ledger holds no record with these numbers, and its schedule did not remove them: see integrity.json for what a recovery accepted';
+
+/**
+ * The records of a span, in their order. Numbers that hold no record are named in a line of their own
+ * (`missing`), which the offline check of a pack knows, where the ledger still keeps what is older than they:
+ * then a recovery accepted that they are lost. Where it does not, the schedule took records away meanwhile.
+ */
 export async function* recordsOf(ledger: Pick<AuditLedger, 'read'>, scope: TenantScope, { first, last }: Span, seen: (type: string) => void): AsyncGenerator<JsonObject> {
   for (let next = first; next <= last; ) {
-    const { records } = await ledger.read(scope, { afterSequence: next - 1, limit: Math.min(PAGE, last - next + 1) });
+    const { records, bounds } = await ledger.read(scope, { afterSequence: next - 1, limit: Math.min(PAGE, last - next + 1) });
+    const head = records[0]?.sequence;
+    if (head !== next) {
+      if (bounds.firstRetained > next) throw new PlatformError(ErrorCodes.CONFLICT, 'control plane: records of the period were removed while they were read; ask again');
+      const through = Math.min(last, (head ?? last + 1) - 1);
+      yield { missing: { from: next, through }, why: NO_RECORD };
+      next = through + 1;
+      continue;
+    }
     for (const { sequence, previous, hash, recordedAt, kind, body } of records) {
       if (sequence !== next) break;
       seen(typeOf({ kind, body }));
       yield { sequence, previous, hash, recordedAt, kind, body: forPack(body) } as unknown as JsonObject;
       next += 1;
     }
-    if (records[0]?.sequence !== undefined && next > records[0].sequence) continue;
-    throw new PlatformError(ErrorCodes.CONFLICT, 'control plane: records of the period were removed while they were read; ask again');
   }
 }

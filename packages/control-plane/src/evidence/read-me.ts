@@ -25,6 +25,9 @@ mapping.json        each clause: whose it is, what contributes to it, how far th
 controls.json       what contributes, where in the source it is shown, and how many records of
                     the period show it at work
 records/            the ledger of the period, record after record, with the digests of each
+                    record. A line with "missing" stands for numbers that hold no record,
+                    lost in a failure that a recovery accepted: integrity.json says what was
+                    found. The manifest counts the numbers of the period, not the records
 changes.json        changes that needed a second person: who asked, who decided, when
 break-glass.json    emergencies in which the second person came afterwards: those of the period,
                     and earlier ones that were looked at in it or later, or by nobody yet

@@ -5,7 +5,9 @@ import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { tenantScope, type JsonObject, type StoragePort } from '@ameen/kernel';
 import type { StoreAdapter } from '@ameen/store';
+import { connectSystem, journeys, prepareSystem, talkAsCustomer } from '../lib/connect-journey.mjs';
 import { adminWorld, watched, type AdminWorld, type Before } from './admin-helpers.js';
+import { connectWorld } from './connect-world.js';
 import { everything } from './personal-data-kit.js';
 import { ROOT } from './server-helpers.js';
 
@@ -186,6 +188,23 @@ test('rules that come in a bundle need their effect too, and it is shown there',
   const { effect } = await ok(SHOP, 'demo-admin-2', `/changes/${change.id}/effect`, { body: {} });
   assert.deepEqual([effect.different.groups[0].before.effect, effect.different.groups[0].after.effect], ['deny', 'allow']);
   await ok(SHOP, 'demo-admin-2', `/changes/${change.id}/decision`, decision);
+});
+
+test('a system that is connected where customers were served before brings rules, and their effect is asked for too', async (t) => {
+  const world = await connectWorld(t);
+  const [admin, second] = [world.person('demo-admin'), world.person('demo-admin-2')];
+  const { openapi, tools } = journeys(world.systems);
+  await connectSystem({ admin, second }, openapi, 'generic');
+  await talkAsCustomer(world.customer('cust-1'), openapi, 'before');
+  await world.server.modules.facts.settled();
+  const { at, version } = await prepareSystem(admin, tools, 'generic');
+  const { change } = await admin(`${at}/changes`, { version, reason: 'one more' });
+  assert.equal((await second(`/changes/${change.id}`)).effect.state, 'missing');
+  await assert.rejects(second(`/changes/${change.id}/decision`, { approve: true }), /effect_missing/);
+  const { effect } = await second(`/changes/${change.id}/effect`, {});
+  assert.ok(effect.requests > 0 && effect.same === effect.requests, JSON.stringify(effect));
+  assert.equal((await second(`/changes/${change.id}/decision`, { approve: true })).change.status, 'approved');
+  assert.equal((await admin(`/changes/${change.id}/apply`, {})).change.status, 'applied');
 });
 
 test('an effect has its bounds: a period, one at a time for a tenant, and rules that are rules', async (t) => {

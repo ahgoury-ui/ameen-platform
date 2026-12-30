@@ -72,9 +72,9 @@ API keys, customers, services and agents are refused. Lists take `limit` (at mos
 | Packs | `/packs`, `/overlays` |
 | Actions, connectors | `/actions`, `/bindings`, `/connectors` |
 | Connecting a system | `/connect/drafts`; see [Connect your own system](connect-systems.md) |
-| Policies, models, usage | `/policies`, `/models`, `/models/evidence`, `/usage` |
+| Policies, models, usage | `/policies`, `/policies/check`, `/policies/effect`, `/models`, `/models/evidence`, `/usage` |
 | Cost and quality by the day | `/costs`, `/quality` (`days`, 1 to 90), `/quality/evaluations` |
-| Approvals, emergencies | `/changes`, `/break-glass` |
+| Approvals, emergencies | `/changes`, `/changes/:id/effect`, `/break-glass` |
 | Conversations | `/conversations/search`, `/held-actions`, `/unfinished-actions` |
 | People's data | `/consent`, `/data-requests`, `/retention` |
 | Audit | `/audit` |
@@ -87,6 +87,16 @@ API keys, customers, services and agents are refused. Lists take `limit` (at mos
 ## Cost and quality
 
 **Cost** shows the budget that holds now with what is used of it, and by day, model and channel what calls cost and how many tokens they took. **Quality** shows how messages ended, how many drafted answers the platform's own check held back, how many attacks were blocked, and what the signed evaluation reports found. Both are counted from the records of the tenant alone, by the day of the budget's time zone; sums are kept for 400 days. After a very busy time a view may say that not everything is counted yet: the caretaker goes on, and so does the next look. Calls from before the channel was recorded have `not known` there. After a ledger lost its end and two people had it go on, the view of quality does not count the records that have numbers it has counted before; until the ledger is as long as it was, the view says that not everything is counted.
+
+## Writing rules
+
+Under **Rules**, "Write rules" starts from the rules in force. Each rule and each limit is a row: its conditions, its effect, its reason and its place. "Show as JSON" gives the same rules as text, and back. What the editor has no field for stays as it was. The server checks everything again; what is wrong is said at the row it is about.
+
+1. "Show the effect" tries the rules on past requests: how many cannot be told, how many would be different and how, how many the same (guide [Policy](policy.md#the-effect-of-a-change-on-past-requests)).
+2. "Store these rules", then ask for them to be put in force.
+3. The second person sees the effect with the change. Where nobody made it, or the rules in force are others by now, they make it there: without it an approval is refused.
+
+`POST /policies/effect` takes `{ "content": …, "days": 30 }` and `POST /changes/:id/effect` takes `{ "days": 30 }`; both need `policy.propose` or `policy.approve`. `GET /changes/:id` says `effect.state`: `made`, `missing` or `no_history`.
 
 ## A change that two people make
 

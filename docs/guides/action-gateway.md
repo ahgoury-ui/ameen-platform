@@ -171,6 +171,10 @@ A connector of kind `mcp` calls the tools of a tool server over Streamable HTTP,
 
 An action may have a `resultSchema`, in the words `type`, `properties`, `required`, `additionalProperties` (yes or no), `items`, `enum`, `const` and bounds. The mapped result is checked against it before the masks. One that does not fit is not returned; a write stays recorded as carried out. Decision [0067](../decisions/0067-shape-of-a-result.md).
 
+## What is remembered of a decision
+
+With the option `facts` (the kernel's `DecisionFactsPort`) the gateway hands over what policy was asked, once the request has its outcome and its receipt. It waits for nothing and a failure there fails no request. The yes to a question is not handed over: it is no request of its own. What is kept, and what for: guide [Policy](policy.md#the-effect-of-a-change-on-past-requests).
+
 ## Limits of this package
 
 - Not built: an SQL Server driver, an Excel parser, mandates for level L4.

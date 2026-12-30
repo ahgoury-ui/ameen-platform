@@ -56,7 +56,7 @@ export async function admit(deps: Deps, scope: TenantScope, tenantId: TenantId, 
  * What the action itself adds to an allow: asking the customer when the action always wants it,
  * and for every write of high or critical risk. Policy can ask for more than this, never for less.
  */
-function tightened(action: ActionDef, decision: PolicyDecision): PolicyDecision {
+export function tightened(action: Pick<ActionDef, 'access' | 'riskTier' | 'confirmation'>, decision: PolicyDecision): PolicyDecision {
   if (decision.effect !== 'allow') return decision;
   const highRisk = action.access === 'write' && (action.riskTier === 'high' || action.riskTier === 'critical');
   if (!highRisk && action.confirmation !== 'always') return decision;

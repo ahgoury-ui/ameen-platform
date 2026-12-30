@@ -5,12 +5,13 @@
  */
 import { permissionsOf, type Permission } from '@ameen/identity';
 import { ErrorCodes, PlatformError, bindTenantIterable, isoTimestamp, type JsonObject, type JsonValue, type Principal, type TenantScope } from '@ameen/kernel';
-import type { ChangeKind } from '@ameen/policy';
+import type { ApprovalCheck, ChangeKind } from '@ameen/policy';
 import { archiveKind } from './archive/archive.js';
 import { MAX_BUNDLE_CHARS } from './bundle/format.js';
 import { createBundles } from './bundle/import.js';
 import { createConnecting } from './connect/service.js';
 import { actorOf, type ControlPlaneDeps } from './deps.js';
+import { createEffects } from './effects/index.js';
 import { createFigures } from './figures/index.js';
 import { Input } from './input.js';
 import { personDigest, tenantKinds } from './kinds.js';
@@ -38,6 +39,8 @@ export interface ControlPlane {
   readonly routes: readonly Route[];
   /** The kinds of change this module adds. The composition root registers them with the approvals. */
   readonly kinds: readonly ChangeKind[];
+  /** What must hold before rules are approved. The composition root gives it to the policy module. */
+  readonly beforeRules: ApprovalCheck;
   /** Whether a path is one of the API's at this level. */
   knows(level: Route['level'], path: string): boolean;
   /** How long the body of a request may be. */
@@ -68,7 +71,8 @@ export function createControlPlane(deps: ControlPlaneDeps): ControlPlane {
   const platformKinds = createPlatformKinds(deps, tenants, bundles);
   const connecting = createConnecting(deps, bundles.parts);
   const figures = createFigures(deps);
-  const table = tableOf(deps, { tenants, bundles, platformKinds, connecting, figures });
+  const effects = createEffects(deps);
+  const table = tableOf(deps, { tenants, bundles, platformKinds, connecting, figures, effects });
   const match = createMatcher(table);
 
   /** Reading what is held about people is itself on record, before it is shown. */
@@ -81,6 +85,7 @@ export function createControlPlane(deps: ControlPlaneDeps): ControlPlane {
 
   return Object.freeze({
     routes: table,
+    beforeRules: effects.check,
     kinds: Object.freeze([...tenantKinds(deps), archiveKind, ...knowledgeKinds(deps), bundles.kind, connecting.publishing.kind, ...platformKinds.kinds]),
     bodyLimit(level: Route['level'], method: string, path: string) {
       const found = match(level, method, path);
@@ -124,6 +129,8 @@ export { ANSWER_KIND, SOURCE_KIND } from './knowledge/kinds.js';
 export { CONNECT_KIND } from './connect/publish.js';
 export { SANDBOX_CUSTOMER, type SandboxInput, type SandboxPort, type SandboxReply, type SandboxTurn } from './connect/sandbox.js';
 export { ARCHIVE_KIND } from './archive/archive.js';
+export { EFFECTS_NAMESPACE, type EffectState } from './effects/index.js';
+export type { Effect } from './effects/effect.js';
 export { fateOf } from './archive/groups.js';
 export { IMPORT_KIND } from './bundle/import.js';
 export { MODEL_ADVANCE } from './platform/models.js';

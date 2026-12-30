@@ -14,7 +14,7 @@ import {
 import { createKnowledge, type Knowledge, type PictureReader } from '@ameen/knowledge';
 import type { Fetcher, ModelGateway, Secrets } from '@ameen/model-gateway';
 import { createOverlays, createPackLoader, createPackRegistry, parseTrustedKeys, synonymsOf, type HookModules, type LoadedPack, type Overlays, type PackRegistry } from '@ameen/packs';
-import { createPolicy, type Policy } from '@ameen/policy';
+import { createPolicy, type DecisionFacts, type Policy } from '@ameen/policy';
 import { MemoryStore, PostgresStore, SqliteStore, type SealingOptions, type StoreAdapter } from '@ameen/store';
 import { sealingFor } from './keys/sealing.js';
 import { createTrust, type LedgerSigner, type Trust } from '@ameen/trust';
@@ -31,7 +31,7 @@ import { errorFields, type Log } from './log.js';
 import { createProcessReader, type ProcessReader } from './reader/index.js';
 import { createPictureReader, type ProcessPictureReader } from './reader/pictures.js';
 import { RESERVED_TENANT, createPlatformLog, reservedScope } from './platform-log.js';
-import { keepingOf } from './personal.js';
+import { decisionFactsOf, keepingOf } from './personal.js';
 import { createPlatformMode, type PlatformMode } from './platform-mode.js';
 import { createSandbox } from './sandbox.js';
 import { makeSigningKeys, openSecrets, readPeppers, readSecret } from './secrets.js';
@@ -85,6 +85,8 @@ export interface Modules {
   readonly identity: Identity;
   readonly identityReads: IdentityReads;
   readonly policy: Policy;
+  /** What is remembered of decisions. Settled before the store closes. */
+  readonly facts: DecisionFacts;
   readonly packs: readonly LoadedPack[];
   readonly registry: PackRegistry;
   readonly overlays: Overlays;
@@ -280,6 +282,7 @@ export async function createModules(input: ModulesInput): Promise<Modules> {
     const outbound = createOutbound({ transport, resolver: createDnsResolver(), allow: settings.outbound });
     const identity = identityOf(input, { store, trust, secrets, outbound, peppers: await readPeppers(secrets, settings.apiKeyPeppers) });
     const policy = createPolicy({ storage, ledger: trust.ledger, identity, clock });
+    const facts = decisionFactsOf({ storage, trust, clock, log });
     if (config.environment === 'production' && settings.apiKeyPeppers.length === 0) log('warn', 'identity.api_key_peppers.none', { hint: 'apiKeyPeppers in the operator settings names the secrets mixed into the hashes of API keys' });
     input.onStage('packs');
     const packs = await loadPacks(input, trust, clock);
@@ -293,7 +296,7 @@ export async function createModules(input: ModulesInput): Promise<Modules> {
     const registry = createPackRegistry({ packs, installed: async () => currentTenant().packIds, overlays, defaultTimeoutMs });
     const gateway = createActionGateway({
       storage, ledger: trust.ledger, policy: policy.engine, packs: registry, identity, clock, secrets, hooks: registry.hooks, fixtures: registry.fixtures,
-      connectors: { outbound, postgres: createPgClientFactory() }, limits: { defaultTimeoutMs, maxResultBytes: config.limits.resultBytes }, secretSchemes: config.secrets.schemes, telemetry: telemetry.port, erasures: trust.erasures,
+      connectors: { outbound, postgres: createPgClientFactory() }, limits: { defaultTimeoutMs, maxResultBytes: config.limits.resultBytes }, secretSchemes: config.secrets.schemes, telemetry: telemetry.port, erasures: trust.erasures, facts,
     });
     for (const kind of gateway.changeKinds) policy.approvals.register(kind);
     input.onStage('models');
@@ -304,12 +307,13 @@ export async function createModules(input: ModulesInput): Promise<Modules> {
     const mode = createPlatformMode({ storage, ledger: trust.ledger, clock, log });
     const web = createWebSettings({ storage, ledger: trust.ledger, identity, clock, limits: config.limits });
     const runtime: AgentRuntime = runtimeOf(input, { store, trust, registry, gateway, models, modelLife, knowledge, mode, web });
-    trust.register(keepingOf({ storage, models, gateway, runtime }));
+    trust.register(keepingOf({ storage, models, gateway, runtime, facts }));
     const securityExport = createSecurityExport({ storage, ledger: trust.ledger, secrets, outbound, clock, crypto: cryptoRegistry, node: input.nodeId, log });
-    const controlPlane = createControlPlane({ storage, platform, trust, signer, identity, policy, packs, registry, overlays, gateway, models, modelLife, examine, knowledge, runtime, web, securityExport, frameworks, mode, credentials: secrets, sandbox: createSandbox({ packs, clock, defaultTimeoutMs, secretSchemes: config.secrets.schemes }), reservedScope, clock, crypto: cryptoRegistry, ...(config.region === undefined ? {} : { region: config.region }) });
+    const controlPlane = createControlPlane({ storage, platform, trust, signer, identity, policy, facts, packs, registry, overlays, gateway, models, modelLife, examine, knowledge, runtime, web, securityExport, frameworks, mode, credentials: secrets, sandbox: createSandbox({ packs, clock, defaultTimeoutMs, secretSchemes: config.secrets.schemes }), reservedScope, clock, crypto: cryptoRegistry, ...(config.region === undefined ? {} : { region: config.region }) });
     for (const kind of [...identity.changes.kinds, ...controlPlane.kinds]) policy.approvals.register(kind);
+    policy.ruleSets.beforeApproval(controlPlane.beforeRules);
     const refusals = refusalsOf(trust, clock);
-    return Object.freeze({ config, settings, clock, store, secrets, outbound, trust, signerKeys: await signer.publicKeys(), identity, identityReads: createIdentityReads(identity), policy, packs, registry, overlays, gateway, models, modelLife, knowledge, reader, ...(pictureReader ? { pictureReader } : {}), runtime, mode, web, securityExport, controlPlane, refusals, failures, telemetry });
+    return Object.freeze({ config, settings, clock, store, secrets, outbound, trust, signerKeys: await signer.publicKeys(), identity, identityReads: createIdentityReads(identity), policy, facts, packs, registry, overlays, gateway, models, modelLife, knowledge, reader, ...(pictureReader ? { pictureReader } : {}), runtime, mode, web, securityExport, controlPlane, refusals, failures, telemetry });
   } catch (error) {
     await store.platform.close(platformScope()).catch(() => undefined);
     throw error;

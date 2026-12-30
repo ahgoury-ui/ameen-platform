@@ -7,6 +7,7 @@ import type {
   Clock,
   CryptoRegistry, ErasurePort,
   CustomerRef,
+  DecisionFactsPort,
   ExecutorKind,
   IdGenerator,
   IdentityPort,
@@ -142,4 +143,6 @@ export interface Deps {
   readonly secretSchemes: readonly string[];
   readonly telemetry: TelemetryPort | undefined;
   readonly erasures: ErasurePort | undefined;
+  /** Remembers what policy was asked. Nothing waits for it. */
+  readonly facts: DecisionFactsPort | undefined;
 }

@@ -76,6 +76,8 @@ export const SECURITY_EVENTS: Readonly<Record<string, Kind>> = Object.freeze({
   'action.connector.revoked': entity('A connection to a system was revoked', DISABLE, MEDIUM, 'connector'),
   'policy.rule_set.activated': entity('A rule set was put in force', ACTIVATE, MEDIUM, 'rule set'),
   'policy.rule_set.bootstrapped': entity('The first rule set was put in force by one person', ACTIVATE, HIGH, 'rule set'),
+  'policy.effect.made': entity('The effect of proposed rules on past requests was looked at', READ, INFORMATIONAL, 'rule set'),
+  'policy.effect.no_history': entity('Rules were approved without an effect, as there were no past requests', UPDATE, INFORMATIONAL, 'rule set'),
   // Use of privileges.
   'approval.submitted': entity('A change was asked for', CREATE, INFORMATIONAL, 'change', { code: 'kind' }),
   'approval.approved': entity('A change was approved', UPDATE, INFORMATIONAL, 'change', { code: 'kind' }),

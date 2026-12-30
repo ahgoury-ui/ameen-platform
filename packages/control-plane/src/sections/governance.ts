@@ -2,18 +2,18 @@
 import { currentTenant, type JsonObject } from '@ameen/kernel';
 import { createShelf } from '@ameen/packs';
 import { USAGE_STREAM, type TenantModelSettings } from '@ameen/model-gateway';
-import type { ChangeRequest, ChangeStatus } from '@ameen/policy';
+import { checkRuleSet, type ChangeRequest, type ChangeStatus } from '@ameen/policy';
 import type { ControlPlaneDeps } from '../deps.js';
 import { NONE, PAGE, invalid } from '../input.js';
 import { startingRules } from '../connect/starting-rules.js';
 import { MODELS_KIND, shortDigest } from '../kinds.js';
 import { routes, type Call, type Route, type Section } from '../route.js';
-import { createChangeViews, type ContentSources } from './change-content.js';
+import { createChangeViews, rulesOf, type ChangeViews, type ContentSources } from './change-content.js';
 import { changed, notFound } from './identity.js';
 
 const STATUSES: readonly ChangeStatus[] = ['pending', 'approved', 'rejected', 'applying', 'applied', 'failed', 'expired'];
 
-function policyRoutes(deps: ControlPlaneDeps): readonly Route[] {
+function policyRoutes(deps: ControlPlaneDeps, { effects }: Pick<ContentSources, 'effects'>): readonly Route[] {
   const { policy: { ruleSets }, packs } = deps;
   return routes('tenant', 'policies', [
     { method: 'GET', path: '/policies', permission: ['policy.read'], writes: false, input: PAGE, summary: 'The stored rule sets, and which one decides.', run: async ({ scope, input }) => ({ ...(await ruleSets.list(scope, input.page())), active: (await ruleSets.active(scope)) ?? null }) },
@@ -34,6 +34,14 @@ function policyRoutes(deps: ControlPlaneDeps): readonly Route[] {
       },
     },
     { method: 'POST', path: '/policies', permission: ['policy.propose'], writes: true, input: { content: 'json' }, summary: 'Checks and stores a rule set. It decides nothing yet.', run: async ({ scope, input, by }) => ({ ruleSet: await ruleSets.store(scope, input.json('content'), by) }) },
+    {
+      method: 'POST', path: '/policies/check', permission: ['policy.propose'], writes: false, input: { content: 'json' }, summary: 'What is wrong with a rule set, and where. Nothing is kept.',
+      run: async ({ input }) => ({ issues: checkRuleSet(input.json('content')) }),
+    },
+    {
+      method: 'POST', path: '/policies/effect', permission: ['policy.propose', 'policy.approve'], writes: true, input: { content: 'json', days: 'integer?' }, summary: 'What a rule set would have done to the requests of the last days, in place of the one in force: counted, with what cannot be told. It is kept for a day and is on record; nothing else is changed.',
+      run: async ({ scope, input, by }) => ({ effect: await effects.make(scope, by, input.json('content'), input.optionalInteger('days')) }),
+    },
     { method: 'POST', path: '/policies/:version/changes', permission: ['policy.propose'], writes: true, input: { reason: 'reason' }, summary: 'Asks for a stored rule set to decide. A second person decides.', run: async ({ scope, params, input, by }) => ({ change: await ruleSets.requestActivation(scope, { version: params['version'] as string, reason: input.text('reason'), maker: by }) }) },
     { method: 'POST', path: '/policies/:version/first', permission: ['policy.approve'], writes: true, input: NONE, summary: 'Puts the very first rule set of a tenant in force. Refused as soon as there was one.', run: async ({ scope, params, by }) => ({ active: await ruleSets.bootstrap(scope, params['version'] as string, by) }) },
   ]);
@@ -70,9 +78,26 @@ function modelRoutes({ models, policy, storage }: ControlPlaneDeps): readonly Ro
   ];
 }
 
+/** For whoever decides on a change that carries rules: nobody has to copy them out of it. */
+function effectRoute({ policy: { approvals } }: ControlPlaneDeps, { effects }: ContentSources, views: ChangeViews): Omit<Route, 'level' | 'section'> {
+  return {
+    method: 'POST', path: '/changes/:id/effect', permission: ['policy.propose', 'policy.approve'], writes: true, input: { days: 'integer?' }, summary: 'What the rules in a change would have done to the requests of the last days. Asked for before anybody approves it.',
+    async run(call) {
+      const { scope, by, params, input } = call;
+      const change = await approvals.get(scope, params['id'] as string);
+      if (!change) throw notFound();
+      const wanted = change.status === 'pending' ? rulesOf(await views.content(call, change)) : undefined;
+      if (typeof wanted !== 'object' || wanted === null) throw invalid('this change holds no rules that wait for a decision');
+      return { effect: await effects.make(scope, by, wanted, input.optionalInteger('days')) };
+    },
+  };
+}
+
 /** The same at both levels: the platform's own changes are kept in its reserved scope. */
 export function changeRoutes(deps: ControlPlaneDeps, sources: ContentSources, level: Route['level'], prefix = ''): readonly Route[] {
   const { approvals } = deps.policy;
+  const { effects } = sources;
+  const rulesKind = deps.policy.ruleSets.changeKind.kind;
   const views = createChangeViews(deps, sources);
   /** What was kept for a request nobody waits for any more goes at once, a bundle or a plan; what is left behind by a failure here goes at the next round of the server's caretaker. */
   const settled = async ({ scope, params }: Call, change: Promise<ChangeRequest>): Promise<{ readonly change: ChangeRequest }> => {
@@ -104,9 +129,13 @@ export function changeRoutes(deps: ControlPlaneDeps, sources: ContentSources, le
         const change = await approvals.get(call.scope, call.params['id'] as string);
         if (!change) throw notFound();
         const content = await views.content(call, change);
-        return { change: views.of(call, change), ...(content === undefined ? {} : { content }) };
+        const carriesRules = change.kind === rulesKind || (content !== undefined && 'parts' in content);
+        const effect = carriesRules ? await effects.of(call.scope, change, rulesOf(content)) : undefined;
+        return { change: views.of(call, change), ...(content === undefined ? {} : { content }), ...(effect === undefined ? {} : { effect }) };
       },
     },
+    // The operator's own changes carry no rules of its own.
+    ...(level === 'platform' ? [] : [effectRoute(deps, sources, views)]),
     {
       method: 'POST', path: `${prefix}/changes/:id/decision`, permission: decide, writes: true, input: { approve: 'flag', note: 'text?' }, summary: 'Approves or rejects a change. Never by whoever asked for it, and only with the permission its kind needs.',
       run: (call) => settled(call, approvals.decide(call.scope, call.params['id'] as string, { checker: call.by, approve: call.input.flag('approve'), ...(call.input.has('note') ? { note: call.input.text('note') } : {}) })),
@@ -136,4 +165,4 @@ function breakGlassRoutes({ policy: { breakGlass } }: ControlPlaneDeps): readonl
   ]);
 }
 
-export const governanceRoutes = (deps: ControlPlaneDeps, sources: ContentSources): readonly Route[] => [...policyRoutes(deps), ...modelRoutes(deps), ...changeRoutes(deps, sources, 'tenant'), ...breakGlassRoutes(deps)];
+export const governanceRoutes = (deps: ControlPlaneDeps, sources: ContentSources): readonly Route[] => [...policyRoutes(deps, sources), ...modelRoutes(deps), ...changeRoutes(deps, sources, 'tenant'), ...breakGlassRoutes(deps)];

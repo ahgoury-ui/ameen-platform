@@ -75,6 +75,11 @@ export interface ChangeKind {
    */
   permits?(scope: TenantScope, who: Principal, payload: JsonObject, as: 'maker' | 'checker'): Promise<void>;
   /**
+   * Refuses, by throwing, an approval for which something is still missing. Asked before every
+   * approval: of a second person, and of whoever goes ahead alone with break-glass.
+   */
+  ready?(scope: TenantScope, who: Principal, payload: JsonObject): Promise<void>;
+  /**
    * Makes the change. **It must be conditional on the state the change was approved against**: the
    * content names what it replaces (a version, a digest), and `apply` writes only if that is still
    * in force, by compare-and-set, and throws otherwise. Approvals cannot enforce this for a kind:
@@ -258,7 +263,11 @@ async function decide(context: Context, scope: TenantScope, id: string, input: D
   if (personsOf(input.checker).some((person) => makers.includes(person))) await refuse(context, scope, peek.change, checker, 'self_approval', 'the person who asked for a change, or for whom it was asked, cannot decide it');
   const { change, version } = await pendingChange(context, scope, id, checker);
   // Anyone who may approve may also say no, whatever the content.
-  if (input.approve) await kindOf(context, change.kind).permits?.(scope, input.checker, change.payload, 'checker');
+  if (input.approve) {
+    const kind = kindOf(context, change.kind);
+    await kind.permits?.(scope, input.checker, change.payload, 'checker');
+    await kind.ready?.(scope, input.checker, change.payload);
+  }
   const note = input.note === undefined ? undefined : checkedText(input.note, 'note', 1, 2000);
   const at = deps.clock.now();
   const type = input.approve ? 'approval.approved' : 'approval.rejected';

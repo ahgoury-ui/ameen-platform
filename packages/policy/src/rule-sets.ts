@@ -56,13 +56,21 @@ export interface RuleSets {
   bootstrap(scope: TenantScope, version: string, by: Principal): Promise<ActiveRuleSet>;
   /** The active rule set, validated and checked against the pointer's digest. `unavailable` when there is none or it cannot be trusted. */
   loadActive(scope: TenantScope): Promise<LoadedRuleSet>;
+  /** Adds what must hold before a rule set is approved, however it comes: by its own change, in a bundle or with a connected system. */
+  beforeApproval(check: ApprovalCheck): void;
+  /** Refuses, by throwing, an approval of this rule set for which something is still missing. */
+  ready(scope: TenantScope, who: Principal, target: VersionRef): Promise<void>;
   /** Activation as a kind of change. Already registered with the approvals of this package. */
   readonly changeKind: ChangeKind;
 }
 
 const summary = ({ content: _content, ...rest }: StoredRuleSet): Omit<StoredRuleSet, 'content'> => rest;
 
+/** Throws when a rule set may not be approved yet. */
+export type ApprovalCheck = (scope: TenantScope, who: Principal, target: VersionRef) => Promise<void>;
+
 interface Context {
+  readonly checks: ApprovalCheck[];
   readonly deps: PolicyDeps;
   readonly cache: Map<string, LoadedRuleSet>;
 }
@@ -168,6 +176,10 @@ function activationOf(payload: JsonObject): { target: VersionRef; replaces: Vers
   return { target: { version: version as string, digest: digest as string }, replaces: before && { version: before.version, digest: before.digest } };
 }
 
+async function ready({ checks }: Context, scope: TenantScope, who: Principal, target: VersionRef): Promise<void> {
+  for (const check of checks) await check(scope, who, target);
+}
+
 function activationKind(context: Context): ChangeKind {
   return Object.freeze<ChangeKind>({
     kind: ACTIVATE_KIND,
@@ -175,6 +187,7 @@ function activationKind(context: Context): ChangeKind {
     approvePermission: 'policy.approve',
     breakGlass: true,
     subjectOf: (payload) => `rule-set:${activationOf(payload).target.version}`,
+    ready: (scope, who, payload) => ready(context, scope, who, activationOf(payload).target),
     apply: async (scope, change) => {
       const { target, replaces } = activationOf(change.payload);
       await activate(context, scope, target, change.appliedBy, { kind: 'approval', changeId: change.id }, replaces);
@@ -183,7 +196,7 @@ function activationKind(context: Context): ChangeKind {
 }
 
 export function createRuleSets(deps: PolicyDeps, approvals: ApprovalInternals): RuleSets {
-  const context: Context = { deps, cache: new Map() };
+  const context: Context = { deps, cache: new Map(), checks: [] };
   const { storage } = deps;
   const changeKind = activationKind(context);
   approvals.register(changeKind);
@@ -209,6 +222,8 @@ export function createRuleSets(deps: PolicyDeps, approvals: ApprovalInternals): 
       const { digest } = await stored(context, scope, version);
       return activate(context, scope, { version, digest }, actorOf(by), { kind: 'bootstrap' }, null);
     },
+    beforeApproval: (check) => void context.checks.push(check),
+    ready: (scope, who, target) => ready(context, scope, who, target),
     loadActive: (scope) => loadActive(context, scope),
   };
 }

@@ -25,7 +25,7 @@ export type { LimitCode, LimitHit } from './limits.js';
 export { decisionOf } from './engine.js';
 export type { EngineOptions } from './engine.js';
 export { ACTIVATE_KIND, ACTIVE_KEY, ACTIVE_NAMESPACE, RULE_SETS } from './rule-sets.js';
-export type { ActivationAuthority, ActiveRuleSet, RuleSets, StoredRuleSet } from './rule-sets.js';
+export type { ActivationAuthority, ActiveRuleSet, ApprovalCheck, RuleSets, StoredRuleSet } from './rule-sets.js';
 export { CHANGES } from './approvals.js';
 export type { AppliedChange, ApprovalOptions, Approvals, ChangeDecision, ChangeKind, ChangeRequest, ChangeStatus, DecideInput, SubmitInput } from './approvals.js';
 export { BREAK_GLASS_PERMISSION, GRANTS } from './break-glass.js';

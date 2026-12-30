@@ -111,7 +111,7 @@ async function replay(deps: Deps, scope: TenantScope, call: Call, handle: Reques
 }
 
 async function decide(deps: Deps, parts: Parts, scope: TenantScope, call: Call): Promise<ActionOutcome> {
-  const { tenant, action, args, request, envelope, about } = call;
+  const { action, args, request, envelope, about } = call;
   const refuse = (code: ErrorCode, handle?: RequestHandle): Promise<ActionOutcome> => settle(deps, scope, handle, envelope, refusedFields('precondition', code, about), failedOutcome(code));
   const fingerprint = keyOf(deps.crypto, action.id, call.argumentHash.value, request.customer.id ?? '', request.sessionId, canonicalJson(envelope.actor));
   let claim: Awaited<ReturnType<typeof claimRequest>>;
@@ -131,13 +131,23 @@ async function decide(deps: Deps, parts: Parts, scope: TenantScope, call: Call):
   }
   const { handle } = claim;
   if (!claim.fresh) return replay(deps, scope, call, handle, fingerprint);
+  const question = { action, args, actor: envelope.actor, customer: request.customer, channel: request.channel, sessionId: request.sessionId, strategyLevel: request.strategyLevel, requestId: handle.record.requestId };
   let decision: PolicyDecision;
   try {
-    decision = await decideOn(deps, scope, { action, args, actor: envelope.actor, customer: request.customer, channel: request.channel, sessionId: request.sessionId, strategyLevel: request.strategyLevel, requestId: handle.record.requestId });
+    decision = await decideOn(deps, scope, question);
   } catch {
     // No decision, for whatever reason, is never an allow.
     return refuse(ErrorCodes.UNAVAILABLE, handle);
   }
+  const outcome = await carryOn(deps, parts, scope, call, handle, decision, person);
+  // Under the name of the receipt, which is there by now. Nobody waits for it, and it can fail nothing.
+  deps.facts?.keep(scope, { receiptId: outcome.receiptId, request: { ...question, at: decision.decidedAt }, ...(person.stamp === undefined ? {} : { erasureStamp: person.stamp }) });
+  return outcome;
+}
+
+/** What follows from a decision. */
+async function carryOn(deps: Deps, parts: Parts, scope: TenantScope, call: Call, handle: RequestHandle, decision: PolicyDecision, person: About): Promise<ActionOutcome> {
+  const { tenant, action, args, request, envelope, about } = call;
   const policy = policyPart(decision) as unknown as JsonObject;
   switch (decision.effect) {
     case 'deny': {

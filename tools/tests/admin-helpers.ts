@@ -72,6 +72,8 @@ export async function adminWorld(t: TestContext, options: Omit<Parameters<typeof
   const put: AdminWorld['put'] = async (where, who, path, body) => ok(where, who, path, { method: 'PUT', body: await overSeen(where, who, path, body) });
   const changes = (where: string): string => (where === PLATFORM ? '/platform/changes' : '/changes');
   const decide: AdminWorld['decide'] = async (where, maker, checker, id) => {
+    // Rules that would replace others are looked at first, as nobody can approve them unseen.
+    if (where !== PLATFORM && (await ok(where, checker, `/changes/${id}`)).effect?.state === 'missing') await ok(where, checker, `/changes/${id}/effect`, { body: {} });
     await ok(where, checker, `${changes(where)}/${id}/decision`, { body: { approve: true } });
     return (await ok(where, maker, `${changes(where)}/${id}/apply`, { body: {} })).change;
   };

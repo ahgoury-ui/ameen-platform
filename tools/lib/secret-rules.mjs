@@ -19,8 +19,25 @@ export function spreadOf(text) {
   return bits;
 }
 
-/** A value somebody made up to be read (words, a placeholder, one character repeated) is not what a generator gives. */
-const looksRandom = (/** @type {string} */ value) => spreadOf(value) >= 3.6 && /\d/.test(value) && /[A-Za-z]/.test(value) && !/^(.)\1+$/.test(value);
+/**
+ * A value somebody made up to be read (words, a placeholder, one character repeated) is not what a generator gives.
+ * Sixteen different digits cannot be spread over more than four bits: of 32 random hexadecimal digits more than four
+ * in ten stay below the 3.6 bits that tell other text from words, and one in several thousand below 3.
+ */
+/** Small words and numbers with strokes between them are a name somebody gave, such as the name of a reference. */
+const isWords = (/** @type {string} */ value) => /^[a-z]+(?:[-_.](?:[a-z]+|\d+))+$/.test(value);
+const looksRandom = (/** @type {string} */ value) => !isWords(value) && spreadOf(value) >= (/^[0-9a-f]+$|^[0-9A-F]+$/.test(value) ? 3 : 3.6) && /\d/.test(value) && /[A-Za-z]/.test(value) && !/^(.)\1+$/.test(value);
+/** A path to a file has small letters, digits and strokes; no generator of keys gives that. */
+const isPath = (/** @type {string} */ value) => value.includes('/') && /^[a-z0-9_.\/-]+$/.test(value);
+const plainSecret = (/** @type {string} */ value) => looksRandom(value) && !isPath(value);
+
+/**
+ * What something is called that holds a secret: a password, a secret, a token, and a key that is said to sign, to
+ * encrypt, to wrap or to open something. "pass" counts as a word of its own or with a capital inside a name, and "key" never alone: a public key, a
+ * primary key and the key of a map are none.
+ */
+const NAMED = '(?:password|passwd|passphrase|pwd|(?<![A-Za-z])pass(?![A-Za-z])|(?-i:(?<=[a-z0-9])Pass(?![a-z]))|secret|pepper|token|credential|(?:api|access|signing|encryption|encrypt|wrapping|wrap|master|private|hmac|mac|session|auth|data|sealing|kms|jwt|license)[_-]?key)';
+const VALUE = `([${B64}=]{24,})`;
 
 /**
  * @typedef {object} Rule
@@ -28,6 +45,7 @@ const looksRandom = (/** @type {string} */ value) => spreadOf(value) >= 3.6 && /
  * @property {string} finds what it is, for the report
  * @property {RegExp} pattern global; the first group, where there is one, is the secret itself
  * @property {(secret: string) => boolean} [only] a further test of what the pattern found
+ * @property {RegExp} [named] what the text before the secret must hold
  */
 
 /** @type {readonly Rule[]} */
@@ -51,11 +69,13 @@ export const RULES = Object.freeze([
   { id: 'signed_token', finds: 'a signed token (JWT)', pattern: /(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{15,}\.eyJ[A-Za-z0-9_-]{15,}\.[A-Za-z0-9_-]{20,}/g },
   // A password in an address. Not one that is a variable, a placeholder or a pattern.
   { id: 'address_with_password', finds: 'an address with a password in it', pattern: /\b[a-z][a-z0-9+.-]{1,15}:\/\/[^\s:@/'"`<>{}$\\]{0,64}:([^\s@/'"`<>{}$\\*\[\]]{6,})@[A-Za-z0-9.[\]-]+/g, only: (found) => !/^(?:x+|\.+|password|passwd|secret|pass|redacted|changeme|example)$/i.test(found) },
-  { id: 'assigned_secret', finds: 'a random value given to something named like a secret', pattern: new RegExp(`(?:password|passwd|secret|api[_-]?key|access[_-]?key|token|credential)["']?\\s*[:=]\\s*["'\`]([${B64}=]{24,})["'\`]`, 'gi'), only: looksRandom },
+  { id: 'assigned_secret', finds: 'a random value given to something named like a secret', pattern: new RegExp(`${NAMED}[A-Za-z0-9_-]*["']?\\s*[:=]\\s*["'\`]${VALUE}["'\`]`, 'gi'), only: looksRandom },
   // A header that carries a token, as it is pasted into a script or a note. A token that is a JWT is known by its own rule first.
   { id: 'bearer_header', finds: 'a token in a header of authorization', pattern: /authorization["']?\s*[:=]\s*["']?\s*(?:bearer|token|basic)\s+([A-Za-z0-9._~+/-]{20,}=*)/gi, only: looksRandom },
   // As in a file of settings (.env, YAML, ini): a name that says it is a secret, and a random value without quotes that is all that follows it on the line.
-  { id: 'assigned_plain', finds: 'a random value without quotes given to something named like a secret', pattern: new RegExp(`(?:password|passwd|pwd|secret|api[_-]?key|access[_-]?key|token|credential)[A-Za-z0-9_-]*["']?[ \\t]*[:=][ \\t]*([${B64}=]{24,})[ \\t]*(?:[#;].*)?$`, 'gi'), only: looksRandom },
+  { id: 'assigned_plain', finds: 'a random value without quotes given to something named like a secret', pattern: new RegExp(`${NAMED}[A-Za-z0-9_-]*["']?[ \\t]*[:=][ \\t]*${VALUE}[ \\t]*,?[ \\t]*(?:[#;].*)?$`, 'gi'), only: plainSecret },
+  // As it is handed to a command: a name in capitals and a value with more behind it (`NAME=… command`, `-e NAME=… image`), an option (`--name=…`), or a line of a file for an image (`ENV NAME …`).
+  { id: 'assigned_in_command', finds: 'a random value handed to a command under a name like a secret', pattern: new RegExp(`(?:(?<![A-Za-z0-9_])[A-Z][A-Z0-9_]*=|(?<![A-Za-z0-9-])--[a-z][a-z0-9-]*=|\\bENV[ \\t]+[A-Z][A-Z0-9_]*[ \\t]+)${VALUE}(?=[ \\t]|$)`, 'g'), only: plainSecret, named: new RegExp(NAMED, 'i') },
   // A password somebody thought of: in quotes, with letters, digits and a sign that no name has. Not a variable and not a placeholder.
   { id: 'assigned_password', finds: 'a password in quotes', pattern: /(?:password|passwd|pwd|passphrase)["']?\s*[:=]\s*["'`]([^"'`\s]{10,64})["'`]/gi, only: (found) => /[A-Za-z]/.test(found) && /\d/.test(found) && /[^A-Za-z0-9_.\/-]/.test(found) && !/[${}<>%]|\\|^\W+$/.test(found) && spreadOf(found) >= 3 },
 ]);
@@ -69,11 +89,12 @@ export function secretsIn(line) {
   /** @type {{ rule: string, secret: string }[]} */
   const found = [];
   // No rule finds anything in a line without one of these: most lines are passed over at once.
-  if (!/-----BEGIN|M[A-H]|MI[E-I]|b3Blbn|["'](?:d|pkcs8|private)|AKIA|ASIA|gh[pousr]_|github_pat_|glpat-|npm_|hf_|ya29\.|GOCSPX-|sk-|AIza|xox[baprs]-|k_live_|AccountKey=|eyJ|:\/\/|authorization|password|passwd|pwd|passphrase|secret|key|token|credential/i.test(line)) return found;
-  for (const { id, pattern, only } of RULES) {
+  if (!/-----BEGIN|M[A-H]|MI[E-I]|b3Blbn|["'](?:d|pkcs8|private)|AKIA|ASIA|gh[pousr]_|github_pat_|glpat-|npm_|hf_|ya29\.|GOCSPX-|sk-|AIza|xox[baprs]-|k_live_|AccountKey=|eyJ|:\/\/|authorization|pass|pwd|secret|key|token|credential|pepper/i.test(line)) return found;
+  for (const { id, pattern, only, named } of RULES) {
     for (const match of line.matchAll(pattern)) {
       const secret = match[1] ?? match[0];
       // One text is one finding, under the first rule that knows it.
+      if (named && !named.test(match[0].slice(0, match[0].length - secret.length))) continue;
       if ((!only || only(secret)) && !found.some((one) => one.secret === secret)) found.push({ rule: id, secret });
     }
   }

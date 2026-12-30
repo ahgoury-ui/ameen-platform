@@ -23,6 +23,7 @@ const PLANTED: Readonly<Record<string, string>> = {
   chat_webhook: `https://hooks.${'slack'}.com/${'services'}/T0${RANDOM.slice(0, 8)}/B0${RANDOM.slice(8, 16)}/${RANDOM.slice(0, 24)}`,
   bearer_header: `${'Author'}ization: ${'Bear'}er ${RANDOM.slice(0, 40)}`,
   assigned_plain: `API_${'KEY'}=${RANDOM.slice(0, 40)}`,
+  assigned_in_command: `docker run -e SIGNING_${'KEY'}=${RANDOM.slice(4, 44)} registry.example/app:1`,
   assigned_password: `pass${'word'} = "Tr0ub4dor&3-${RANDOM.slice(0, 6)}!"`,
   private_key_der: `${'MC4CAQ'}${'AwBQYDK2VwBCIEI'}${B64.slice(0, 43)}`,
   private_key_jwk: `{ "kty": "OKP", "${'d'}": "${B64.slice(0, 43)}" }`,
@@ -81,7 +82,7 @@ test('a planted secret of every kind is found in a file, and in the history afte
     assert.match(inHistory.output, new RegExp(`in deploy/${kind}\\.txt \\(commit [0-9a-f]{12}\\); rule ${kind}$`, 'm'), kind);
     for (const { output } of [inFiles, inHistory]) assert.equal(output.includes(secretOf(kind)), false, `${kind}: the secret itself is printed`);
   }
-  assert.match(inHistory.output, /secrets: 19 found\. .*removing the line does not take it out of the history/);
+  assert.match(inHistory.output, /secrets: 20 found\. .*removing the line does not take it out of the history/);
   // A digest of a short password can be guessed from: it is printed to nobody who did not ask.
   assert.doesNotMatch(inHistory.output, /digest [A-Za-z0-9_-]{43}/);
 });
@@ -124,7 +125,7 @@ test('what is allowed is one text in one file for a stated reason: no folder, no
   const tree = (allowed: unknown, more: Record<string, string> = {}): Record<string, string> => ({ 'tests/key.ts': `export const KEY = '${key}';\n`, 'security/secrets-allowed.json': JSON.stringify(allowed), ...more });
   const passed = await scan(repository(t, tree([entry])));
   assert.equal(passed.code, 0, passed.output);
-  assert.match(passed.output, /secrets: nothing in the files and nothing in the history that security\/secrets-allowed\.json does not allow \(1 of its 1 entries are in use, 19 kinds are looked for\)\. Not searched: what is packed or encoded inside a file, and objects that no name of the repository reaches/);
+  assert.match(passed.output, /secrets: nothing in the files and nothing in the history that security\/secrets-allowed\.json does not allow \(1 of its 1 entries are in use, 20 kinds are looked for\)\. Not searched: what is packed or encoded inside a file, and objects that no name of the repository reaches/);
 
   // The same key in another file, and another key in the same file, are not what was allowed.
   const elsewhere = await scan(repository(t, tree([entry], { 'src/key.ts': `export const KEY = '${key}';\n` })));

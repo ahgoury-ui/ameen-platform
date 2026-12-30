@@ -36,10 +36,22 @@ export interface RequestHandle {
 
 const STATES: readonly RequestState[] = ['open', 'awaiting', 'executing', 'settled'];
 
+const OUTCOMES: readonly ActionOutcome['status'][] = ['executed', 'confirmation_required', 'step_up_required', 'escalated', 'declined', 'denied', 'failed'];
+
+/** An outcome as the gateway returns one: it says how the request ended and names its receipt. */
+const isOutcome = (value: unknown): boolean => isRecord(value) && OUTCOMES.includes(value['status'] as ActionOutcome['status']) && typeof value['receiptId'] === 'string';
+/** The body of a receipt as far as anything is read from it here: its id and the outcome it states. */
+const isReceipt = (value: unknown): boolean => isRecord(value) && typeof value['id'] === 'string' && typeof value['outcome'] === 'string';
+
+/**
+ * The record as the gateway writes it, in its form and in its contents: a request that is settled
+ * has an outcome, and what is kept of an outcome or of a receipt is one. Anything else was not
+ * written here, and nothing is read out of it.
+ */
 function read(value: unknown): RequestRecord {
-  if (!isRecord(value) || typeof value['requestId'] !== 'string' || typeof value['fingerprint'] !== 'string' || !STATES.includes(value['state'] as RequestState)) {
-    throw fail(ErrorCodes.INTEGRITY_FAILED, 'request_record_unreadable');
-  }
+  const whole = isRecord(value) && typeof value['requestId'] === 'string' && typeof value['fingerprint'] === 'string' && STATES.includes(value['state'] as RequestState)
+    && (value['outcome'] === undefined ? value['state'] !== 'settled' : isOutcome(value['outcome'])) && (value['receipt'] === undefined || isReceipt(value['receipt']));
+  if (!whole) throw fail(ErrorCodes.INTEGRITY_FAILED, 'request_record_unreadable');
   return value as unknown as RequestRecord;
 }
 

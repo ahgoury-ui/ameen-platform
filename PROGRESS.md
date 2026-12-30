@@ -31,7 +31,7 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 | WP13d | Arabic: urgent messages found by rules, without a model | Opus | Sonnet | not started; branch `wp-13d-arabic-urgent` holds the first attempt; waits for an agreed list of sentences and an Arabic speaker (owner action 6). **No customer use in Arabic before it is done** | |
 | WP14 | Deploy anywhere | Opus | Fable (recipes and guide: Sonnet) | done: part A (image, closed reader, one machine, release key), part A2 (backup and restore, browser tests), part B1 (Helm chart, tried on a cluster), part B2 (release workflow, rehearsed; blue and green), part C (modules for Google, AWS and Azure, planned against stand-ins, never applied: owner action 10) | 2026-12-28 |
 | WP15 | Observability, operations and audit evidence | Opus | Fable (correctness and recipes: Sonnet) | done | 2026-12-29 |
-| WP16 | Security hardening | Fable | Opus | part A (encryption) done 2026-12-29; part B (signing and edge) done 2026-12-30; part C (threat model) done 2026-12-30. Follow-up on branch `wp-16d-slow-results` | 2026-12-30 |
+| WP16 | Security hardening | Fable | Opus | part A (encryption) done 2026-12-29; part B (signing and edge) done 2026-12-30; part C (threat model) done 2026-12-30. Follow-up on large results merged 2026-12-31 | 2026-12-30 |
 
 **Milestone B:** ready for a supervised pilot with a real customer. Reached 2026-12-30 as far as it can be built here; the owner actions below come before a real customer.
 
@@ -39,7 +39,7 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 
 | WP | Title | Builder | Reviewer | Status | Date |
 |---|---|---|---|---|---|
-| WP17 | Rules, workflows, human handoff | Opus | Fable | part A (rules editor, effect of a change) being built on `wp-17a-rules`, not reviewed; parts B (workflows) and C (handoff) not started | |
+| WP17 | Rules, workflows, human handoff | Opus | Fable | part A (rules editor, effect of a change) on `wp-17a-rules`, first review done, two blocking defects being fixed; parts B (workflows) and C (handoff) not started | |
 | WP18 | WhatsApp and voice | Opus | Fable | not started | |
 | WP19 | Product surface | Opus | Fable | not started | |
 | WP20 | Fourth industry: clinic pack | Opus | Fable | not started | |
@@ -86,11 +86,13 @@ Done: container runtime installed (Podman, 2026-12-24); GitHub repository create
 
 ## Log
 
-### Paused 2026-12-31, 00:25, for a restart of the computer
+### WP16, follow-up — large results — done 2026-12-31
 
-- **`wp-16d-slow-results` at `86718e2` (PR #17):** two review rounds (Opus), "fit to merge"; GitHub nine of nine (run 52821472364). The full local verify was stopped by the pause in its test stage, with no failure in what had run: run it again from the start, then merge.
-- **Left by its second review, small, to be fixed together later:** N1 a secret with the invisible character U+FEFF in it can be shown by half where a long text is cut; N2 two forms of true answers are still refused at the cut; N3 an early end of a sentence can shorten an answer to almost nothing; N4 a record that looks like a text in several languages can lose fields on its card. Older: values of a result in buttons and on some cards pass no guard of the answer.
-- **`wp-17a-rules`:** built on, then review by Fable, full verify, merge; after it parts B and C.
+- **Built:** a result of an action of 256 KB is read as evidence in a time that grows with its length, and nothing is read differently; a result that is one long text is cut for the answer at 1,500 characters, at the end of a sentence where there is one, with `…`, and the card of a pack gets no more than is shown (decision 0119, `docs/guides/security.md`).
+- **Review:** Opus, two rounds. Round 1: one blocking (a secret behind the cut reached the customer on the card). Round 2 on `86718e2`: nothing blocking, "fit to merge".
+- **Checks on `86718e2`:** GitHub nine of nine (run 52821472364). Local verify: exit 0; 4,243 tests passed, 0 failed, 19 skipped; 43 of 43 browser tests. Chart, clouds and PostgreSQL are skipped here and ran on GitHub.
+- **Left open, small, to be fixed together:** N1 a secret that holds the invisible character U+FEFF can be shown by half where a long text is cut, which was refused before; N2 two forms of true answers are still refused at the cut; N3 an early end of a sentence can shorten an answer to almost nothing; N4 a record that looks like a text in several languages can lose fields on its card.
+- **Left open, older:** values of a result pass no guard of the answer where they become buttons, or reach a card in a late line, a field that is not shown or another language; a result that is a bare text is nearly always answered "Here is what I found."
 
 ### WP16, part C — threat model — done 2026-12-30. WP16 is done
 
@@ -98,7 +100,7 @@ Done: container runtime installed (Podman, 2026-12-24); GitHub repository create
 - **Decisions:** 0119 (threat model and what it demands), 0120.
 - **Review:** Opus, three rounds and three limited ones, each of the three approved by the owner. Round 1: 7 blocking. Round 2: 3. Round 3: 1 (the Arabic guard let plain attempts through; main's patterns are now a floor, held by a differential test over about 199,000 sentences). Rounds 4 and 5: 1 each, both of speed (a time that grew with the square of a long word, then of a long row of spaces). Round 6 on `eccba28`: nothing blocking, "fit to merge".
 - **Checks on `eccba28`:** GitHub nine of nine (run 52802845814): 4,628 tests passed, 0 failed, 1 skipped; all 262 linked tests passed.. Local verify: exit 0; 4,233 tests passed, 0 failed, 19 skipped; 43 of 43 browser tests; 137 store mutants, none survived. Chart, clouds and PostgreSQL are skipped here and ran on GitHub.
-- **Open, older than this part, found in round 6 and being fixed on `wp-16d-slow-results`:** a very large result of an action can hold the one thread of a node for many seconds, in two places: the search for addresses in `packages/agent-runtime/src/grounding/forms.ts`, and an answer made of one bare string, which `render.ts` does not cut. The threat model and the guide do not cover these two yet.
+- **Found in round 6, older than this part, fixed by the follow-up above:** a very large result of an action can hold the one thread of a node for many seconds, in two places: the search for addresses in `packages/agent-runtime/src/grounding/forms.ts`, and an answer made of one bare string, which `render.ts` does not cut.
 - **Known limits** (in the guide): nine honest sentences in Arabic are refused and have to be said another way; a card number over several lines of a document is not found; the patterns are a first guard, and confirmation, second proof and the output guard stand behind it.
 - **Not tried:** the Arabic before a native speaker, slow texts through a running server, an outside penetration test, English patterns beyond the shapes tested.
 

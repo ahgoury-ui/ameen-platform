@@ -86,6 +86,14 @@ test('the way in names the issuers, says why one is here again, and asks for no 
   assert.match(show(<SignIn texts={LANGUAGES.en.texts} session={{ ...session, signIn: [] }} reason={undefined} language={null} />), /No sign-in for staff/);
 });
 
+test('an answer to a sign-in that was no longer open is told as that, in both languages: what happened, that nobody is signed in, and what to do', () => {
+  const session = { level: 'tenant', tenantId: 'demo-shop', signIn: ['https://a.example'] } as const;
+  const said = (language: 'en' | 'ar', reason: 'stale' | 'failed'): string => /<p class="problem" role="alert">([^<]*)<\/p>/.exec(show(<SignIn texts={LANGUAGES[language].texts} session={session} reason={reason} language={null} />, language))?.[1] ?? '';
+  assert.match(said('en', 'stale'), /already been used.*going back.*Nobody is signed in here now.*Start the sign-in again/);
+  assert.match(said('ar', 'stale'), /استُخدمت من قبل.*لا أحد مسجَّل الدخول هنا الآن.*ابدأ تسجيل الدخول من جديد/);
+  for (const language of ['en', 'ar'] as const) assert.notEqual(said(language, 'stale'), said(language, 'failed'));
+});
+
 test('whoever decides sees what would be different, part by part, and what they may not see is said', () => {
   const look: Action = { id: 'look', method: 'GET', path: '/changes/:id', title: 'a.look', answer: 'show' };
   const change = { kind: 'action.connector.activate', subject: 'connector:x', payload: { digest: 'sha-256:abc' }, reason: EVIL, maker: { id: 'alice' }, status: 'pending', createdAt: '2026-01-02T03:04:05.000Z' };

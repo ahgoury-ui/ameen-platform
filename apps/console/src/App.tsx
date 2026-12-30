@@ -15,17 +15,17 @@ export const LANGUAGES: Readonly<Record<Language, { readonly name: string; reado
 type Stage =
   | { readonly at: 'starting' }
   | { readonly at: 'broken'; readonly problem: unknown }
-  | { readonly at: 'signed-out'; readonly session: Session; readonly reason: 'failed' | 'ended' | undefined }
+  | { readonly at: 'signed-out'; readonly session: Session; readonly reason: 'failed' | 'stale' | 'ended' | undefined }
   | { readonly at: 'signed-in'; readonly session: Session; readonly me: Me; readonly endpoints: ReadonlyMap<string, Endpoint> };
 
 /** Who is here, asked of the server: nothing about a sign-in is kept in the page. */
-async function begin(api: Api, failed: boolean): Promise<Stage> {
+async function begin(api: Api, failed: 'failed' | 'stale' | undefined): Promise<Stage> {
   const session = await api.session();
   try {
     const me = (await api.call('GET', session.level === 'platform' ? '/platform/me' : '/me')) as unknown as Me;
     return { at: 'signed-in', session, me, endpoints: endpointsOf(await api.description()) };
   } catch (error) {
-    if (isEnded(error)) return { at: 'signed-out', session, reason: failed ? 'failed' : undefined };
+    if (isEnded(error)) return { at: 'signed-out', session, reason: failed };
     throw error;
   }
 }
@@ -35,7 +35,8 @@ export interface AppProps {
   readonly initialLanguage: Language;
   readonly hash: string;
   /** Whether a sign-in has just come back without one. */
-  readonly failed: boolean;
+  /** The sign-in that led here did not come to its end; `stale`: it was the answer to one this browser no longer had open. */
+  readonly failed: 'failed' | 'stale' | undefined;
   onLanguage(language: Language): void;
 }
 

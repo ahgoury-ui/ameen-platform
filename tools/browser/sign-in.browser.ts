@@ -44,5 +44,8 @@ for (const language of LANGUAGES) {
     await page.goto(`${consoleOf(world(), PLATFORM)}?sign-in=failed`);
     await page.sees(texts['u.signInFailed'], '[role="alert"]');
     await assertSound(page, language, `failed-${language}`);
+    await page.goto(`${consoleOf(world(), PLATFORM)}?sign-in=stale`);
+    await page.sees(texts['u.signInStale'], '[role="alert"]');
+    await assertSound(page, language, `stale-${language}`);
   });
 }

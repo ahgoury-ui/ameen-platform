@@ -1,5 +1,5 @@
 /** What a verifier finds on the two ends of a ledger, once all of it was read. */
-import type { Digest } from '@ameen/kernel';
+import { ErrorCodes, PlatformError, type Digest } from '@ameen/kernel';
 import { isPlainRecord, sameDigest, type LedgerRecord } from './format.js';
 import type { ChainExpectation, Finding } from './verify-types.js';
 
@@ -43,4 +43,16 @@ export function signatureAlgorithms(signature: unknown): readonly string[] {
   if (!isPlainRecord(signature)) return [];
   const parts = Array.isArray(signature['signatures']) ? (signature['signatures'] as unknown[]) : [signature];
   return parts.map((part) => (isPlainRecord(part) ? String(part['alg']) : ''));
+}
+
+/**
+ * A key signs nothing behind a signature that was made after its validity ended: whoever holds a
+ * key that was retired, and gives what they sign an earlier time, is found where a valid signature
+ * of a later time stands before theirs. Only times that are signed for count. See decision 0118
+ * for what this stops and what it does not. `until` is the end of the validity of the key that signed.
+ */
+export function inOrder(until: number, latest: { readonly moment: number; readonly sequence: number } | undefined, tolerance: number): void {
+  if (latest && latest.moment - tolerance >= until) {
+    throw new PlatformError(ErrorCodes.SIGNATURE_INVALID, `it is signed with a key whose validity ended at ${new Date(until).toISOString()}, and stands behind record ${latest.sequence}, which was signed at ${new Date(latest.moment).toISOString()}: a key signs nothing after its time`);
+  }
 }

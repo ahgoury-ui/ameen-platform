@@ -14,6 +14,7 @@ import { ErrorCodes, PlatformError, type CryptoRegistry, type Digest, type IsoTi
 import { readRecords, type ChainWriter, type Step, type Target } from './chain.js';
 import { isHashAlgorithm, purgeMessage, recordDigest, sameDigest, type AcceptedRun, type LedgerRecord, type PurgeStatement } from './format.js';
 import type { LedgerSigner } from './signer.js';
+import { wrongIn } from './said.js';
 import type { VerifiedLedger } from './stored.js';
 
 export interface LedgerPurgeResult {
@@ -29,8 +30,8 @@ export interface PurgeDeps {
   readonly crypto: CryptoRegistry;
   /** The full check of the stored ledger: records, signatures, purges and the remembered checkpoint. */
   readonly verify: (target: Target) => Promise<VerifiedLedger>;
-  /** The runs of findings on the records behind one, as a verifier that begins there finds them. */
-  readonly runsBehind: (target: Target, after: number) => Promise<readonly AcceptedRun[]>;
+  /** The runs of findings on the records behind one and up to another, as a verifier that begins there finds them. */
+  readonly runsBehind: (target: Target, after: number, through: number) => Promise<readonly AcceptedRun[]>;
   readonly now: () => IsoTimestamp;
 }
 
@@ -92,10 +93,8 @@ function refusal(detail: string): PlatformError {
 /** The verification of the whole stored ledger. Rejects, and reports, unless it finds nothing. */
 async function mustVerify({ writer, verify }: PurgeDeps, target: Target): Promise<Verified> {
   const { result, end, acceptedRuns } = await verify(target);
-  const [first] = result.findings;
   if (result.ok) return { first: result.firstSequence, last: result.lastSequence, end, runs: acceptedRuns };
-  const where = first?.sequence === undefined ? '' : ` at record ${first.sequence}`;
-  const error = refusal(first ? `the ledger does not verify (${first.code}${where}: ${first.detail})` : 'the ledger does not verify: more is wrong than is listed one by one');
+  const error = refusal(`the ledger does not verify (${wrongIn(result)[0] ?? ''})`);
   writer.report(target.ledger, error);
   throw error;
 }
@@ -138,16 +137,16 @@ async function stillVerified(deps: PurgeDeps, target: Target, verified: Verified
 }
 
 /**
- * A run of findings that a recovery accepted is tied to all its records. Where the purge removes
- * the front of one, or a record before it without which a verifier finds fewer of them, the
- * statement says what a verifier that begins behind the purge finds of that kind, inside the
- * records of the run and nowhere else: the ledger verified as a whole, so this is damage that was accepted.
+ * A run of findings that a recovery accepted is tied to all its records, and a finding that was
+ * accepted one by one to its place in the list. Where the purge removes the front of a run, or a
+ * record before it without which a verifier finds fewer of them, a verifier that begins behind the
+ * purge finds other runs than were accepted. The statement says which: the ledger verified as a
+ * whole up to its last verified record, so all that is found up to there is damage that was
+ * accepted. Nothing that was added since is stated.
  */
 async function leftOfRuns(deps: PurgeDeps, target: Target, verified: Verified, through: number): Promise<readonly AcceptedRun[]> {
-  const kept = verified.runs.filter((run) => through < run.through);
-  if (kept.length === 0) return [];
-  const found = await deps.runsBehind(target, through);
-  return found.filter((left) => kept.some((run) => run.code === left.code && run.from <= left.from && left.through <= run.through && left.count <= run.count));
+  if (!verified.runs.some((run) => through < run.through)) return [];
+  return deps.runsBehind(target, through, verified.last);
 }
 
 async function purgeVerified(deps: PurgeDeps, target: Target, verified: Verified, cutoff: number, reason: string): Promise<Purged | undefined> {

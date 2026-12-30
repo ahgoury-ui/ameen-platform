@@ -137,7 +137,8 @@ export class ExportVerifier {
     if (this.#unusable !== undefined || !this.#chain) return failed(this.#unusable ?? 'the export has no header');
     const result = this.#chain.finish();
     const findings = [...this.#extra, ...result.findings];
-    return { ...result, ok: findings.length === 0, findings, notices: [...this.#notices, ...result.notices] };
+    // What the chain found counts also where none of it is listed one by one: the runs say it then.
+    return { ...result, ok: result.ok && this.#extra.length === 0, findings, notices: [...this.#notices, ...result.notices] };
   }
 }
 

@@ -4,9 +4,7 @@
  * and an exported one.
  */
 import {
-  ErrorCodes,
   HASH_ALGORITHMS,
-  PlatformError,
   cryptoRegistry,
   isPlatformError,
   type CryptoRegistry,
@@ -33,7 +31,7 @@ import {
   type PurgeStatement,
 } from './format.js';
 import { FindingRuns } from './finding-runs.js';
-import { digestOrNull, endFindings, keyOf, signatureAlgorithms, startFindings } from './verify-ends.js';
+import { digestOrNull, endFindings, inOrder, keyOf, signatureAlgorithms, startFindings } from './verify-ends.js';
 import { foundDigest, isAcceptable, soundRuns, statementOf } from './recovery-record.js';
 import { momentOf } from './key-validity.js';
 import { checkSignature, importVerifyKeys, namedIn, signedUntil } from './signer.js';
@@ -47,7 +45,6 @@ const MAX_FINDINGS = 200;
 export const MAX_UNSIGNED = 1000;
 /** How far the clocks of two signers may differ before a key that signs behind a signature made after its end is a finding. */
 export const CLOCK_TOLERANCE_MS = 5 * 60_000;
-
 
 /** Checks records one at a time, in the order given, and reports everything it found at the end. */
 export class ChainVerifier {
@@ -91,6 +88,8 @@ export class ChainVerifier {
   #counts = { records: 0, checkpoints: 0, receipts: 0, purges: 0, recoveries: 0 };
   #checkpointedThrough = 0;
   #dropped = 0;
+  /** What is found on the two ends of the ledger has a place of its own: a full list does not make a lost end more than can be stated. */
+  #ending = false;
 
   constructor(expect: ChainExpectation, options: VerifierOptions) {
     this.#expect = expect;
@@ -116,7 +115,7 @@ export class ChainVerifier {
   /** Lists a finding while there is room. One that is not listed and is in no run is more than can be stated. */
   #place(finding: Finding, run: number | undefined): void {
     if (run !== undefined) this.#runOf.set(finding, run);
-    if (this.#findings.length < MAX_FINDINGS) this.#findings.push(finding);
+    if (this.#findings.length < MAX_FINDINGS || this.#ending) this.#findings.push(finding);
     else if (run === undefined) this.#dropped += 1;
     else this.#runOf.delete(finding);
   }
@@ -125,7 +124,7 @@ export class ChainVerifier {
   #signed(code: FindingCode, sequence: number, what: string, signature: unknown, at: unknown, message: () => string): boolean {
     try {
       const unverified = checkSignature(signature as LedgerSignature, message(), this.#keys, { require: this.#require, crypto: this.#crypto, at });
-      this.#inOrder(signature as LedgerSignature);
+      inOrder(signedUntil(signature as LedgerSignature, this.#keys), this.#latest, CLOCK_TOLERANCE_MS);
       const made = momentOf((signature as LedgerSignature).signedAt ?? at);
       if (made !== undefined && (!this.#latest || made > this.#latest.moment)) this.#latest = { moment: made, sequence };
       for (const alg of unverified) this.#notices.add(`${alg} signatures are present but cannot be checked by this runtime`);
@@ -143,20 +142,6 @@ export class ChainVerifier {
       }
       this.#find(code, sequence, `${what}: ${isPlatformError(error) ? `${error.code}: ${error.message}` : 'the signature could not be read'}`);
       return false;
-    }
-  }
-
-  /**
-   * A key signs nothing behind a signature that was made after its validity ended: whoever holds a
-   * key that was retired, and gives what they sign an earlier time, is found where a valid signature
-   * of a later time stands before theirs. Only times that are signed for count. See decision 0118
-   * for what this stops and what it does not.
-   */
-  #inOrder(signature: LedgerSignature): void {
-    const until = signedUntil(signature, this.#keys);
-    const latest = this.#latest;
-    if (latest && latest.moment - CLOCK_TOLERANCE_MS >= until) {
-      throw new PlatformError(ErrorCodes.SIGNATURE_INVALID, `it is signed with a key whose validity ended at ${new Date(until).toISOString()}, and stands behind record ${latest.sequence}, which was signed at ${new Date(latest.moment).toISOString()}: a key signs nothing after its time`);
     }
   }
 
@@ -286,8 +271,7 @@ export class ChainVerifier {
     this.#counts.recoveries += 1;
     for (const { code, sequence, found } of stated.accepted) this.#recovered.set(keyOf(code, sequence), found);
     this.#runs.recover(stated.runs ?? []);
-    this.#settled.push(...this.#findings.filter((finding) => this.#isAccepted(finding)));
-    this.#findings = this.#findings.filter((finding) => !this.#isAccepted(finding));
+    this.#settle();
     this.#recovery = { sequence: record.sequence, state: stated.state, checkpoint: undefined };
     if (stated.beganAgain === true) return void this.#notices.add(`the ledger begins again at record ${record.sequence}: the one before it was erased, by decision of ${stated.approvedBy.join(' and ')}`);
     const lost = stated.lostThrough === undefined ? '' : ` and the loss of records ${stated.sequence + 1} to ${stated.lostThrough}`;
@@ -305,12 +289,20 @@ export class ChainVerifier {
     if (this.#signed('purge_invalid', record.sequence, 'purge', record.body['signature'], stated.purgedAt, () => purgeMessage(stated))) {
       this.#purged.set(stated.through, stated.anchor);
       this.#runs.restate(stated.runs ?? []);
+      this.#settle();
     }
+  }
+
+  /** What a recovery accepted, or a purge says is left of it, gives up its place among the findings that are listed. */
+  #settle(): void {
+    this.#settled.push(...this.#findings.filter((finding) => this.#isAccepted(finding)));
+    this.#findings = this.#findings.filter((finding) => !this.#isAccepted(finding));
   }
 
   /** What is wrong with where the ledger begins and ends, which shows only when all of it was read. */
   #checkEnds(): void {
     const [first, last] = [this.#first, this.#last];
+    this.#ending = true;
     if (first && first.sequence !== 1) this.#found.set(keyOf('unauthorised_gap', first.sequence), digestOrNull(() => foundDigest(this.#crypto, 'unauthorised_gap', first, undefined)));
     for (const { code, sequence, detail } of startFindings(this.#expect, first, first && this.#purged.get(first.sequence - 1))) this.#find(code, sequence, detail);
     if (!last) return;

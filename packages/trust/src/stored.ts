@@ -57,11 +57,12 @@ export interface VerifiedLedger {
 }
 
 /**
- * The runs of findings on the records behind `after`, as a verifier that begins there finds them:
- * what a purge through `after` states, so that what a recovery accepted of them stays accepted.
+ * The runs of findings on the records behind `after` and up to `through`, as a verifier that begins
+ * there finds them: what a purge through `after` states, so that what a recovery accepted of them
+ * stays accepted. `through` is the last record that was verified: nothing added since is stated.
  */
-export async function runsBehind(target: Target, deps: StoredDeps, after: number): Promise<readonly AcceptedRun[]> {
-  const { last } = await target.log.bounds();
+export async function runsBehind(target: Target, deps: StoredDeps, after: number, through: number): Promise<readonly AcceptedRun[]> {
+  const last = Math.min(through, (await target.log.bounds()).last);
   const verifier = new ChainVerifier({ ledger: target.ledger, firstSequence: after + 1, lastSequence: last }, { trustedKeys: await deps.signer.publicKeys(), crypto: deps.crypto });
   let at = after;
   while (at < last) {

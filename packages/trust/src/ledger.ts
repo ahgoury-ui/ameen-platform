@@ -205,7 +205,7 @@ export function createAuditLedger(options: AuditLedgerOptions): AuditLedger {
     async purge(scope, { before, reason = 'retention' }) {
       const cutoff = checkTime(before, 'before');
       const to = target(scope);
-      const { receiptIds, ...result } = await purgeChain({ writer, signer, crypto, verify, runsBehind: (of, after) => runsBehind(of, { signer, crypto, maxUnsigned }, after), now: () => isoTimestamp(clock) }, to, cutoff, checkText(reason, 'reason'));
+      const { receiptIds, ...result } = await purgeChain({ writer, signer, crypto, verify, runsBehind: (of, after, through) => runsBehind(of, { signer, crypto, maxUnsigned }, after, through), now: () => isoTimestamp(clock) }, to, cutoff, checkText(reason, 'reason'));
       if (!PlatformScope.is(scope)) await forgetReceipts(storage, scope, receiptIds);
       return result;
     },

@@ -21,6 +21,8 @@ export { ChainVerifier, verifyChain } from './verify.js';
 export type { ChainExpectation, Finding, FindingCode, LedgerVerification, VerifierOptions } from './verify.js';
 export { ExportVerifier, verifyLedgerExport } from './verify-export.js';
 export type { ExportVerifierOptions } from './verify-export.js';
+export { runsSaid, wrongIn, type Verdict } from './said.js';
+export type { FindingRun } from './finding-runs.js';
 export { MANIFEST, PARCEL_FORMAT, SIGNATURE, jsonBytes, jsonLines, sealParcel, type ParcelHead, type ParcelManifest, type SealOptions } from './parcel/seal.js';
 export { MOST_FILE_BYTES, readTar, tarEnd, tarFile, type TarFile } from './parcel/tar.js';
 export { compareRecords, verifyParcel, type ParcelFinding, type ParcelVerification, type ParcelVerifierOptions } from './parcel/verify-parcel.js';

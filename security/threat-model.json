@@ -1102,7 +1102,15 @@
         },
         {
           "file": "packages/agent-runtime/tests/results-cut.test.ts",
-          "name": "through the engine: a result that is one text of 262,000 characters is taken in and answered at once, whatever it repeats, and no more than its start is put into the answer"
+          "name": "through the engine: a result that is one text of 262,000 characters is taken in and answered at once, whatever it repeats, with its start and the sign that it goes on"
+        },
+        {
+          "file": "packages/agent-runtime/tests/results-cut.test.ts",
+          "name": "through the engine: of a result that is one long text the answer and the card of the pack hold the same start and never the rest: a secret or a token behind the cut does not leave"
+        },
+        {
+          "file": "packages/agent-runtime/tests/results-cut.test.ts",
+          "name": "a long text is cut at the end of a sentence or of a line where the room holds one, and otherwise not behind a figure or a word for a number: what is shown is grounded"
         },
         {
           "file": "packages/agent-runtime/tests/results-time.test.ts",

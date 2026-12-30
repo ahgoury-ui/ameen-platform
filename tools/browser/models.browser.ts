@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { after, test, type TestContext } from 'node:test';
 import { modelWorld } from '../tests/model-routes.js';
-import { LANGUAGES, PLATFORM, TEXTS, assertSound, browserWorld, goTo, send, settled } from './world.js';
+import { LANGUAGES, PLATFORM, TEXTS, assertSound, browserWorld, goTo, send, opened, settled } from './world.js';
 
 const world = browserWorld(() => (({ config, fetcher }) => ({ config, fetcher }))(modelWorld({ after } as unknown as TestContext)));
 
@@ -13,7 +13,7 @@ test('the operator gives a model up, names it as a new one, has it examined, and
   // Both were there when the deployment began. The second one is given up, to be brought in as a new one is.
   const takeBack = async (): Promise<void> => {
     await page.click({ role: 'button', name: texts['a.takeBackModel'], exact: false, within: 'main tbody tr', containing: 'next-model' });
-    await settled(page, 'en');
+    await opened(page, 'en');
     await page.fill({ role: 'textbox', name: texts['l.reason'], within: 'dialog[open]' }, 'another one comes');
     await assertSound(page, 'en', 'models-take-back');
     await send(page, 'en');
@@ -28,7 +28,7 @@ test('the operator gives a model up, names it as a new one, has it examined, and
   await send(page, 'en');
   await page.sees(texts['v.registered'], 'main tbody');
   await page.click({ role: 'button', name: texts['a.checkModel'], exact: false, within: 'main tbody tr', containing: texts['v.registered'] });
-  await settled(page, 'en');
+  await opened(page, 'en');
   await page.fill({ role: 'textbox', name: texts['l.reason'], within: 'dialog[open]' }, 'before anybody meets it');
   await send(page, 'en');
   const ended = `${texts['v.checked']}|${texts['v.rejected']}`;
@@ -45,7 +45,7 @@ test('the operator gives a model up, names it as a new one, has it examined, and
     await page.evaluate(() => { for (const one of document.querySelectorAll('main details')) (one as HTMLDetailsElement).open = true; });
     await assertSound(page, language, `models-${language}`);
     await page.click({ role: 'button', name: TEXTS[language]['a.modelReport'], exact: false, within: 'main' });
-    await settled(page, language);
+    await opened(page, language);
     await assertSound(page, language, `models-report-${language}`);
     await page.press('Escape');
   }

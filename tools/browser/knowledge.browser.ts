@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { plainRows, makePng } from '../../packages/knowledge/tests/make-pictures.js';
 import type { Page } from './page.mjs';
-import { LANGUAGES, TEXTS, agreeAndApply, assertSound, browserWorld, goTo, settled, type Language } from './world.js';
+import { LANGUAGES, TEXTS, agreeAndApply, assertSound, browserWorld, goTo, opened, settled, type Language } from './world.js';
 
 const world = browserWorld();
 const files = mkdtempSync(join(tmpdir(), 'ameen-files-'));
@@ -44,7 +44,7 @@ async function choose(page: Page, language: Language, title: string, action: 'a.
   const texts = TEXTS[language];
   await page.evaluate((name) => { for (const row of document.querySelectorAll('main tbody tr')) if (row.textContent?.includes(name)) for (const one of row.querySelectorAll('details')) one.open = true; }, title);
   await page.click({ role: 'button', name: `${texts[action]}: ${title}`, within: 'main' });
-  await settled(page, language);
+  await opened(page, language);
 }
 
 async function askToUse(page: Page, language: Language, title: string): Promise<void> {

@@ -8,6 +8,8 @@ import { IN_PAGE } from './in-page.mjs';
 const WAITS_MS = 20_000;
 /** For what a browser does by itself, between two steps of a person. */
 const AT_ONCE_MS = 5000;
+/** How many times slower than this computer a page runs: what waits for too little shows itself. */
+const SLOWER = Number(process.env['BROWSER_SLOWER'] ?? 1);
 const KEYS = Object.freeze(/** @type {Record<string, { code: string, windowsVirtualKeyCode: number, text?: string }>} */ ({
   Tab: { code: 'Tab', windowsVirtualKeyCode: 9 }, Enter: { code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' }, Escape: { code: 'Escape', windowsVirtualKeyCode: 27 },
   ' ': { code: 'Space', windowsVirtualKeyCode: 32, text: ' ' }, ArrowDown: { code: 'ArrowDown', windowsVirtualKeyCode: 40 },
@@ -216,6 +218,7 @@ export class Page extends Place {
     await wire.send('Target.setDiscoverTargets', { discover: true });
     await page.#prepare(session);
     await page.resize(width, height);
+    if (SLOWER > 1) await wire.send('Emulation.setCPUThrottlingRate', { rate: SLOWER }, session);
     return page;
   }
 

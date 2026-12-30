@@ -139,6 +139,24 @@ export async function settled(page: Page, language: Language, title?: keyof Text
   }, [texts['u.loading'], texts['u.sending']], title === undefined ? null : texts[title]));
 }
 
+/** A dialog that was asked for is there, with everything it has to show. Until then what is settled is the page behind it. */
+export async function opened(page: Page, language: Language): Promise<void> {
+  await page.until('the dialog shows what it is about', () => page.evaluate(() => document.querySelector('dialog[open] .buttons') !== null));
+  await settled(page, language);
+}
+
+/** A customer who signed in asks this, one time after the other, and gets an answer each time. */
+export async function asks(world: BrowserWorld, text: string, times = 1): Promise<void> {
+  const { page: shop, chat } = await world.customer('demo-shop', 'en');
+  await shop.click({ role: 'button', name: /cust-demo/ });
+  for (let index = 0; index < times; index += 1) {
+    await chat.until('one can write', () => chat.evaluate(() => document.querySelector<HTMLButtonElement>('.write button')?.disabled === false));
+    await chat.fill({ role: 'textbox', within: '.write' }, text);
+    await chat.press('Enter');
+    await chat.until('an answer', () => chat.evaluate((count) => document.querySelectorAll('article.theirs').length === count, index + 1));
+  }
+}
+
 /** Presses the button with which a form is sent, and gives what is said then. */
 export async function send(page: Page, language: Language, said: keyof Texts = 'u.done'): Promise<void> {
   await page.click({ role: 'button', name: TEXTS[language]['u.send'], within: 'dialog[open]' });
@@ -152,13 +170,13 @@ export async function agreeAndApply(world: BrowserWorld, language: Language, { m
   const second = await world.staff(where, checker, language);
   await goTo(second, language, title);
   await second.click({ role: 'button', name: `${texts['a.decide']}:`, exact: false, within: 'main' });
-  await settled(second, language);
+  await opened(second, language);
   await look?.(second);
   await second.choose({ name: texts['l.approve'], within: 'dialog[open]' }, 'yes');
   await send(second, language);
   await goTo(maker, language, title);
   await maker.click({ role: 'button', name: `${texts['a.apply']}:`, exact: false, within: 'main' });
-  await settled(maker, language);
+  await opened(maker, language);
   await maker.click({ role: 'button', name: texts['a.apply'], within: 'dialog[open]' });
   await maker.sees(texts['u.done'], 'dialog[open]');
   await maker.click({ role: 'button', name: texts['u.close'], within: 'dialog[open]' });

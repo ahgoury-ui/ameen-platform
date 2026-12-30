@@ -4,6 +4,7 @@
  *   BROWSER_PATH      the browser to use; by default Chrome, Edge or Chromium, whichever is installed
  *   REQUIRE_BROWSER   1: a machine without a browser fails, as in CI
  *   BROWSER_TESTS     elsewhere: another run has them, and this one tests nothing
+ *   BROWSER_SLOWER    how many times slower the pages run, such as 6: finds a test that does not wait for what it reads
  *   BROWSER_PICTURES  a directory that gets a picture of every page that was looked at
  * Exit code 0: they passed. 1: something is wrong. 3: SKIP, nothing was tested, and why is said.
  */

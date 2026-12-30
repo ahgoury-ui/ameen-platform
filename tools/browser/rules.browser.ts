@@ -2,46 +2,35 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Page } from './page.mjs';
-import { TEXTS, agreeAndApply, assertSound, browserWorld, goTo, settled, type Language } from './world.js';
+import { TEXTS, agreeAndApply, asks, assertSound, browserWorld, goTo, opened, settled, type Language } from './world.js';
 
 const world = browserWorld();
 const ROW = 'details.rule[open]';
-/** The Arabic one is first: what it makes of tracking an order is then what the English one changes. */
-const WRITTEN: readonly (readonly [Language, { readonly id: string; readonly effect: string; readonly before: string }])[] = [
-  ['ar', { id: 'tracking-by-staff', effect: 'escalate', before: 'allow' }],
-  ['en', { id: 'no-tracking', effect: 'deny', before: 'escalate' }],
+/** Each writes about an action of its own and under a name of its own, so that none rests on what another one left. */
+const WRITTEN: readonly (readonly [Language, { readonly id: string; readonly effect: string; readonly action: string; readonly asked: string }])[] = [
+  ['ar', { id: 'tracking-by-staff', effect: 'escalate', action: 'orders.track_order', asked: 'where is my order DS-20417?' }],
+  ['en', { id: 'no-invoices', effect: 'deny', action: 'orders.get_invoice', asked: 'invoice for order DS-20417' }],
 ];
-
-/** A customer who signed in asks where an order is. */
-async function asksForAnOrder(times: number): Promise<void> {
-  const { page: shop, chat } = await world().customer('demo-shop', 'en');
-  await shop.click({ role: 'button', name: /cust-demo/ });
-  for (let index = 0; index < times; index += 1) {
-    await chat.until('one can write', () => chat.evaluate(() => document.querySelector<HTMLButtonElement>('.write button')?.disabled === false));
-    await chat.fill({ role: 'textbox', within: '.write' }, 'where is my order DS-20417?');
-    await chat.press('Enter');
-    await chat.until('an answer', () => chat.evaluate((count) => document.querySelectorAll('article.theirs').length === count, index + 1));
-  }
-}
 
 /** What the view of the effect says, by its words. */
 const figures = (page: Page, within: string): Promise<Record<string, string>> => page.evaluate((selector) => Object.fromEntries([...document.querySelectorAll(`${selector} .effect dl.facts > div`)].map((one) => [one.querySelector('dt')?.textContent ?? '', one.querySelector('dd')?.textContent ?? ''])), within);
 
-for (const [language, { id, effect, before }] of WRITTEN) {
+for (const [language, { id, effect, action, asked }] of WRITTEN) {
   test(`${language}: a rule is written, corrected at its row, tried on past requests and approved with its effect in sight`, { timeout: 180_000 }, async () => {
     const texts = TEXTS[language];
-    await asksForAnOrder(2);
+    await asks(world(), asked, 2);
     const page = await world().staff('demo-shop', 'demo-risk', language);
     await goTo(page, language, 's.policies');
     const number = (value: number): string => new Intl.NumberFormat(language).format(value);
     const press = (name: string): Promise<unknown> => page.click({ role: 'button', name, within: '.rules' });
+    await page.fill({ role: 'textbox', name: texts['q.version'], within: '.rules' }, `${id}-1`);
     await press(texts['q.addRule']);
     await page.fill({ role: 'textbox', name: texts['q.id'], within: ROW }, id);
     await page.choose({ name: texts['q.effectOf'], within: ROW }, effect);
     await press(texts['q.check']);
     await page.sees('when.value', `${ROW} .problem`);
     await assertSound(page, language, `rules-${language}-wrong`);
-    await page.fill({ role: 'textbox', name: `${texts['q.value']} (1)`, within: ROW }, 'orders.track_order');
+    await page.fill({ role: 'textbox', name: `${texts['q.value']} (1)`, within: ROW }, action);
 
     // The JSON and the rows are the same rules.
     await press(texts['q.asJson']);
@@ -55,7 +44,7 @@ for (const [language, { id, effect, before }] of WRITTEN) {
     const seen = await figures(page, '.rules');
     assert.equal(seen[texts['q.unknown']], number(0));
     assert.notEqual(seen[texts['q.different']], number(0));
-    assert.match(await page.text('.rules .effect table'), new RegExp(`${texts[`v.${before}` as 'v.allow']}[^]*${texts[`v.${effect}` as 'v.deny']}[^]*${id}`));
+    assert.match(await page.text('.rules .effect table'), new RegExp(`${texts['v.allow']}[^]*${texts[`v.${effect}` as 'v.deny']}[^]*${id}`));
     await assertSound(page, language, `rules-${language}-effect`);
     await page.resize(400, 900);
     await assertSound(page, language, `rules-${language}-narrow`);
@@ -77,12 +66,13 @@ for (const [language, { id, effect, before }] of WRITTEN) {
 
 test('an approver who finds no effect with the change makes it there, and cannot approve before', { timeout: 120_000 }, async () => {
   const texts = TEXTS.en;
-  await asksForAnOrder(1);
+  await asks(world(), 'where is my order DS-20417?');
   const page = await world().staff('demo-shop', 'demo-risk', 'en');
   await goTo(page, 'en', 's.policies');
+  await page.fill({ role: 'textbox', name: texts['q.version'], within: '.rules' }, 'nothing-changes-1');
   await page.click({ role: 'button', name: texts['q.addRule'], within: '.rules' });
-  await page.fill({ role: 'textbox', name: texts['q.id'], within: ROW }, 'no-invoices');
-  await page.fill({ role: 'textbox', name: `${texts['q.value']} (1)`, within: ROW }, 'orders.get_invoice');
+  await page.fill({ role: 'textbox', name: texts['q.id'], within: ROW }, 'nobody-asks');
+  await page.fill({ role: 'textbox', name: `${texts['q.value']} (1)`, within: ROW }, 'orders.nobody_asks');
   await page.click({ role: 'button', name: texts['q.store'], within: '.rules' });
   await page.sees(texts['q.storedAs'], '.rules');
   await page.fill({ role: 'textbox', name: texts['l.reason'], within: '.rules' }, 'nobody looked');
@@ -92,14 +82,14 @@ test('an approver who finds no effect with the change makes it there, and cannot
   const second = await world().staff('demo-shop', 'demo-admin', 'en');
   await goTo(second, 'en', 's.approvals');
   await second.click({ role: 'button', name: `${texts['a.decide']}:`, exact: false, within: 'main' });
-  await settled(second, 'en');
+  await opened(second, 'en');
   await second.sees(texts['q.missing'], 'dialog[open]');
   await second.choose({ name: texts['l.approve'], within: 'dialog[open]' }, 'yes');
   await second.click({ role: 'button', name: texts['u.send'], within: 'dialog[open]' });
   await second.sees(texts['e.effect_missing'], 'dialog[open] .problem');
   await second.click({ role: 'button', name: texts['q.make'], within: 'dialog[open]' });
   await second.sees(texts['q.pastOnly'], 'dialog[open]');
-  assert.equal((await figures(second, 'dialog[open]'))[texts['q.different']], '0', 'nobody asked for an invoice');
+  assert.equal((await figures(second, 'dialog[open]'))[texts['q.different']], '0', 'nobody asked for it');
   await second.click({ role: 'button', name: texts['u.send'], within: 'dialog[open]' });
   await second.sees(texts['u.done'], 'dialog[open]');
 });

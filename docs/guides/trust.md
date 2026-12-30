@@ -53,7 +53,7 @@ await trust.ledger.purge(scope, { before: '2026-01-01T00:00:00Z' });
 - `getReceipt` checks the stored receipt against its hash, its id and its signature before returning it; one that fails rejects with `integrity_failed`.
 - Two appends at once never fork the chain; under heavy contention an append may reject with `unavailable`, which is retryable.
 - `verify` checks from the first retained record to the end, and against the checkpoint remembered beside the stream, and returns a report; it does not throw on findings. Run it after a restore. If a purge keeps removing records while it reads, it rejects with `conflict`; run it again.
-- `purge` verifies the whole ledger first and refuses one with any finding; appends go on while it verifies. `export` and `purge` reject with `conflict` when the ledger keeps changing under them; run them again.
+- `purge` verifies the whole ledger first and refuses one with any finding; appends go on while it verifies. Then it holds the ledger, reads it once more, and signs and removes nothing unless that read is what it verified: a record that was changed, removed or given another time in between rejects the purge with `integrity_failed`. On a ledger with accepted damage this second read is a full check, and appends of the process wait for it. `export` and `purge` reject with `conflict` when the ledger keeps changing under them; run them again.
 - Trust's own entries: `consent.version.activated`, `consent.granted`, `consent.withdrawn`, `consent.refused`, `retention.schedule.changed`, `retention.started`, `retention.purged`, `dsr.opened`, `dsr.fulfilment_started`, `dsr.completed`, `dsr.rejected`, `dsr.overdue`, `dsr.fulfilment_failed`.
 
 Storage names, for an exit export or an erasure of a whole tenant: stream `trust.ledger`; key-value namespaces `trust.state`, `trust.receipts`, `trust.consent.active`; document collections `trust.consent.versions`, `trust.consent.records`, `trust.requests`; job queue `trust.purge`.
@@ -89,6 +89,10 @@ Exit code 0: verified. 1: not verified, with one line per finding. 2: the check 
 | `checkpoint_invalid`, `purge_invalid`, `receipt_invalid`, `manifest_invalid` | A signature or statement does not hold under the trusted keys |
 | `wrong_ledger` | A record, or the export, belongs to another ledger |
 | `algorithm_refused`, `malformed` | An algorithm that is not accepted, or something that is not a record: also a line that repeats a key or is not spelled as the exporter spells it |
+
+At most 200 findings are listed one by one. Where there are more, `runs` gives them together: all findings of one kind and one cause, with the first and the last record, how many there are, how many are not in the list, and the first in full. A recovery accepts such runs ([decision 0059](../decisions/0059-recovery-of-a-damaged-ledger.md)).
+
+**Go by `ok`, never by an empty `findings`.** Something may be wrong that is in a run and in no finding: where the list was full of findings that a recovery or a purge further on accepts, what was found between them is stated in `runs` alone. `wrongIn(result)` gives every line of it, the findings and then the runs that hold more; the offline tool prints the same lines, a restore names them as damage, and a refused purge quotes the first. What is found on the two ends of a ledger, such as a lost end, is always listed.
 
 A line of an export ends with a line feed; keep the file as it was written. A note is printed when the keys you gave include an algorithm, such as ML-DSA-65, that some signatures do not carry; with `--require` that is a finding.
 
@@ -141,8 +145,8 @@ Types: `access`, `portability`, `erasure`, `rectification`. The clock gives 30 d
 - A consent version's document can show `retired` although it is in force, when two activations overlapped; checks follow the pointer and are right (decision 0013).
 - Records written after the last checkpoint of a stored ledger are not signed for until the next one; there are at most `maxUnsigned` of them.
 - Someone who can write to the database and also deletes the remembered checkpoint can cut a stored ledger back to an earlier checkpoint, or rewrite its unsigned end, without a finding. Only an anchor outside the database closes that (decision 0014). Keep exports; a later export must contain an earlier one.
-- There is no key revocation or validity period: a verifier accepts a signature under any key in its key file.
+- A key may carry a time of validity, and every signature is held against it by the time it was made at, which it names and which is signed with it, in the platform and offline; what was signed before names none and is held against the time of its statement ([signing](signing.md)). A key without one is accepted for any time, as before, and there is no list of revoked keys: a key that was stolen while it was valid signs for that time.
 - A purge reads and verifies the whole ledger first, without holding up appends.
 - A receipt id that was claimed by a write that stored nothing stays in the index until the id is written again; a lookup of it reads the records since the claim.
-- Signing keys are held in the process; a key service is planned (WP16).
+- By default the signing keys are held in the process. A key service signs behind `SigningServicePort` ([signing](signing.md)); an adapter for a particular service is not part of the platform.
 - Not tested here against PostgreSQL: trust is tested with a fake of the storage port, and with the memory and SQLite stores in `packages/server/tests`.

@@ -8,6 +8,8 @@ export { runServer, type RunOptions } from './run.js';
 export { startReader, type ReaderService, type ReaderServiceOptions } from './reader/service.js';
 export { RESERVED_TENANT } from './platform-log.js';
 export { makeSigningKeys } from './secrets.js';
+export { parseSigningKeySet, signerFromSecret, signerOver, type SigningKeySet } from './signing.js';
+export { changeSigningKeys, forgetSigningKey, publicSigningKeys, retireSigningKey, type SigningKeyFile } from './signing-change.js';
 export { createLog, type Log, type LogFields, type LogLevel } from './log.js';
 export type { Counters } from './monitor.js';
 export type { Modules } from './modules.js';

@@ -94,8 +94,11 @@ test('a checkpoint signs the position and hash of the record before it, and one 
   const signature = checkpoint.body['signature'] as unknown as LedgerSignature;
   const keys = f.keys.map((key) => cryptoRegistry.importPublicKey(key as never));
   assert.equal(checkpointMessage(statement), `ameen.ledger-checkpoint-v1\n${canonicalJson(statement)}`);
-  if (signature.alg === 'composite-v1') cryptoRegistry.verifyComposite(signature, checkpointMessage(statement), keys as never, { require: ['ed25519'] });
-  else cryptoRegistry.verify(signature, checkpointMessage(statement), keys as never);
+  // The signature names the time it was made at, and that time is signed in front of the message (decision 0118).
+  assert.equal(signature.signedAt, '2026-12-24T08:00:00.000Z');
+  const signedText = `ameen.signed-at-v1\n${signature.signedAt}\n${checkpointMessage(statement)}`;
+  if (signature.alg === 'composite-v1') cryptoRegistry.verifyComposite(signature, signedText, keys as never, { require: ['ed25519'] });
+  else cryptoRegistry.verify(signature, signedText, keys as never);
   // Every signature names its algorithm and its key, so a different signer later changes nothing stored.
   const parts = signature.alg === 'composite-v1' ? signature.signatures : [signature];
   for (const part of parts) assert.deepEqual(Object.keys(part).sort(), ['alg', 'kid', 'value']);

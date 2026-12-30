@@ -4,15 +4,19 @@ import { ErrorCodes, canonicalJson, cryptoRegistry, type Receipt, type ReceiptBo
 import { RECEIPT_INDEX, recordDigest, verifyLedgerExport, type LedgerRecord } from '../src/index.js';
 import { DAY, HOTEL, SHOP, START, appendEntries, executedReceipt, exportText, fixture, interleave, recordsOf, rejectsWith, secondNode } from './helpers.js';
 
-test('a receipt is signed over the canonical JSON of its body, stored on the tenant ledger and found by its id', async () => {
+test('a receipt is signed over the time of signing and the canonical JSON of its body, stored on the tenant ledger and found by its id', async () => {
   const f = await fixture();
   const body = executedReceipt('rcp-1');
   const receipt = await f.ledger.writeReceipt(f.shop, body);
   const { signature, ...signed } = receipt;
   assert.deepEqual(signed, body);
   const keys = f.keys.map((key) => cryptoRegistry.importPublicKey(key as never)) as never;
-  if (signature.alg === 'composite-v1') cryptoRegistry.verifyComposite(signature, canonicalJson(body), keys, { require: ['ed25519'] });
-  else cryptoRegistry.verify(signature, canonicalJson(body), keys);
+  // The signature names the time it was made at, and that time is signed in front of the body (decision 0118).
+  const { signedAt } = signature as { signedAt?: string };
+  assert.equal(signedAt, new Date(START).toISOString());
+  const signedText = `ameen.signed-at-v1\n${signedAt}\n${canonicalJson(body)}`;
+  if (signature.alg === 'composite-v1') cryptoRegistry.verifyComposite(signature, signedText, keys, { require: ['ed25519'] });
+  else cryptoRegistry.verify(signature, signedText, keys);
   assert.deepEqual(await f.ledger.getReceipt(f.shop, 'rcp-1'), receipt);
   const { records } = await f.ledger.read(f.shop);
   assert.deepEqual(records.map((record) => [record.kind, record.body]), [['receipt', receipt]]);

@@ -32,7 +32,7 @@ import { purgeChain, type LedgerPurgeResult } from './purge.js';
 import { beginLedger, inspectLedger, recoverLedger, type LedgerDamage, type LedgerRecovery } from './recovery.js';
 import { forgetReceipts, readReceipt, writeReceipt } from './receipts.js';
 import type { LedgerSigner } from './signer.js';
-import { verifyStored, type LedgerVerifyOptions, type VerifiedLedger } from './stored.js';
+import { readAgain, verifyStored, type LedgerVerifyOptions, type VerifiedLedger } from './stored.js';
 import { platformTarget, targetOf, tenantTarget, type LedgerScope, type PlatformEventLog } from './targets.js';
 import { MAX_UNSIGNED, type LedgerVerification } from './verify.js';
 
@@ -136,7 +136,7 @@ function randomPause(crypto: CryptoRegistry): (attempt: number) => Promise<void>
 function bound(options: AuditLedgerOptions): { signer: LedgerSigner; onCheckpointFailure: ChainSettings['onCheckpointFailure']; onIntegrityFailure: ChainSettings['onIntegrityFailure'] } {
   const { signer } = options;
   return {
-    signer: { sign: bindTenantContext((message: string) => signer.sign(message)), publicKeys: bindTenantContext(() => signer.publicKeys()) },
+    signer: { sign: bindTenantContext((message: string) => signer.sign(message)), publicKeys: bindTenantContext((named?: Parameters<LedgerSigner['publicKeys']>[0]) => signer.publicKeys(named)) },
     onCheckpointFailure: bindTenantContext(options.onCheckpointFailure ?? (() => undefined)),
     onIntegrityFailure: bindTenantContext(options.onIntegrityFailure ?? (() => undefined)),
   };
@@ -205,7 +205,7 @@ export function createAuditLedger(options: AuditLedgerOptions): AuditLedger {
     async purge(scope, { before, reason = 'retention' }) {
       const cutoff = checkTime(before, 'before');
       const to = target(scope);
-      const { receiptIds, ...result } = await purgeChain({ writer, signer, crypto, verify, now: () => isoTimestamp(clock) }, to, cutoff, checkText(reason, 'reason'));
+      const { receiptIds, ...result } = await purgeChain({ writer, signer, crypto, verify, readAgain: (of, range, see) => readAgain(of, { signer, crypto, maxUnsigned }, range, see), now: () => isoTimestamp(clock) }, to, cutoff, checkText(reason, 'reason'));
       if (!PlatformScope.is(scope)) await forgetReceipts(storage, scope, receiptIds);
       return result;
     },

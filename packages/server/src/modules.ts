@@ -8,8 +8,8 @@ import { createActionGateway, createDnsResolver, createNodeTransport, createOutb
 import { DEFAULT_LIMITS, createAgentRuntime, type AgentRuntime, type RuntimeMode } from '@ameen/agent-runtime';
 import { createIdentity, createRecorderLines, decodeToken, type Identity, type Recorder } from '@ameen/identity';
 import {
-  bindTenantContext, cryptoRegistry, currentTenant, isoTimestamp, platformScope,
-  type Clock, type MacKey, type PlatformConfig, type PublicKeyRecord, type SecretRef, type SecretsPort, type SigningKey, type Tenant, type TenantScope, type TurnRequest,
+  bindTenantContext, createLocalSigningService, cryptoRegistry, currentTenant, isoTimestamp, platformScope,
+  type Clock, type MacKey, type PlatformConfig, type PublicKeyRecord, type SecretRef, type SecretsPort, type SigningServicePort, type Tenant, type TenantScope, type TurnRequest,
 } from '@ameen/kernel';
 import { createKnowledge, type Knowledge, type PictureReader } from '@ameen/knowledge';
 import type { Fetcher, ModelGateway, Secrets } from '@ameen/model-gateway';
@@ -17,7 +17,7 @@ import { createOverlays, createPackLoader, createPackRegistry, parseTrustedKeys,
 import { createPolicy, type Policy } from '@ameen/policy';
 import { MemoryStore, PostgresStore, SqliteStore, type SealingOptions, type StoreAdapter } from '@ameen/store';
 import { sealingFor } from './keys/sealing.js';
-import { createLocalSigner, createTrust, type LedgerSigner, type Trust } from '@ameen/trust';
+import { createTrust, type LedgerSigner, type Trust } from '@ameen/trust';
 import { createControlPlane, loadFrameworks, type ControlPlane } from '@ameen/control-plane';
 import type { ModelLifecycle } from '@ameen/evals';
 import { modelsOf } from './models.js';
@@ -34,7 +34,8 @@ import { RESERVED_TENANT, createPlatformLog, reservedScope } from './platform-lo
 import { keepingOf } from './personal.js';
 import { createPlatformMode, type PlatformMode } from './platform-mode.js';
 import { createSandbox } from './sandbox.js';
-import { makeSigningKeys, openSecrets, parseSigningKeys, readPeppers, readSecret } from './secrets.js';
+import { makeSigningKeys, openSecrets, readPeppers, readSecret } from './secrets.js';
+import { signerFromSecret, signerOver } from './signing.js';
 import type { OperatorSettings } from './settings.js';
 import type { HeaderSource, Telemetry } from './telemetry/index.js';
 import { createSecurityExport, type SecurityExport } from './security-export/index.js';
@@ -59,6 +60,8 @@ export interface ModulesInput {
   readonly txt?: TxtResolver;
   /** For tests, in place of the program that reads pictures. */
   readonly pictures?: PictureReader;
+  /** A signing service outside the platform, in place of the keys of SIGNING_KEY_REF. Nothing in the platform makes one: see docs/guides/signing.md. */
+  readonly signing?: SigningServicePort;
   /** For tests: stands between the modules and the store. */
   readonly wrapStore?: (store: StoreAdapter) => StoreAdapter;
 }
@@ -138,15 +141,13 @@ function collectorHeaders({ config }: ModulesInput, secrets: Secrets): HeaderSou
   return ref === undefined ? undefined : { read: () => readSecret(secrets, ref, 'the collector (telemetry.headersRef)'), forget: () => secrets.forget(ref) };
 }
 
-async function signerOf({ config, log }: ModulesInput, secrets: Secrets): Promise<LedgerSigner> {
+/** Every signer is a signing service behind the kernel's port: the one in this process, with the keys of the secret, unless another was given. */
+async function signerOf({ config, log, clock, signing }: ModulesInput, secrets: Secrets): Promise<LedgerSigner> {
   const ref = config.trust.signingKeyRef;
-  let keys: readonly SigningKey[];
-  if (ref === undefined) {
-    log('warn', 'trust.signing_key.temporary', { hint: 'receipts of this process cannot be checked with the key of the next one' });
-    keys = makeSigningKeys('temporary');
-  } else keys = parseSigningKeys(await readSecret(secrets, ref, 'the signing key (trust.signingKeyRef)'));
-  if (!cryptoRegistry.isAvailable('ml-dsa-65')) log('warn', 'trust.signing_key.classical_only', { hint: 'this runtime has no ML-DSA-65' });
-  return createLocalSigner(keys);
+  if (signing) return signerOver(signing, { clock, log });
+  if (ref !== undefined) return signerFromSecret(await readSecret(secrets, ref, 'the signing key (trust.signingKeyRef)'), { clock, log });
+  log('warn', 'trust.signing_key.temporary', { hint: 'receipts of this process cannot be checked with the key of the next one' });
+  return signerOver(createLocalSigningService(makeSigningKeys('temporary').map((key) => ({ key }))), { clock, log });
 }
 
 function trustOf(input: ModulesInput, store: StoreAdapter, signer: LedgerSigner, failures: Failures): Trust {

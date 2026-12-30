@@ -19,6 +19,8 @@ resource "google_compute_managed_ssl_certificate" "front" {
   }
 }
 
+# The hybrid key exchange X25519MLKEM768 is on for a load balancer with an SSL policy unless the policy puts it off, and this one
+# does not (docs/guides/edge.md). Ask the address with tools/check-edge.mjs once the certificate is there.
 resource "google_compute_ssl_policy" "front" {
   count           = local.serverless ? 1 : 0
   name            = var.name

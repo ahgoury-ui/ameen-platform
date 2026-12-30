@@ -5,7 +5,7 @@
  */
 import { ErrorCodes, PlatformError, canonicalJson, isPlatformError, type CryptoRegistry, type Digest, type HashAlgorithm, type IsoTimestamp, type JsonObject } from '@ameen/kernel';
 import type { ChainWriter, Position, Step, Target } from './chain.js';
-import { genesisDigest, recoveryMessage, type AcceptedDamage, type RecoveryStatement } from './format.js';
+import { genesisDigest, recoveryMessage, type AcceptedDamage, type AcceptedRun, type RecoveryStatement } from './format.js';
 import { readRecords } from './chain-log.js';
 import { recoveryAt, statementOf } from './recovery-record.js';
 import type { LedgerSigner } from './signer.js';
@@ -50,6 +50,7 @@ interface Looked {
   readonly verified: VerifiedLedger;
   readonly end: Position;
   readonly accepted: readonly AcceptedDamage[];
+  readonly runs: readonly AcceptedRun[];
   readonly noted: readonly string[];
 }
 
@@ -57,7 +58,7 @@ function beyond(verified: VerifiedLedger): string | undefined {
   const { result, unplaced, more } = verified;
   const unreadable = result.findings.find(({ code }) => code === 'malformed' || code === 'out_of_order');
   if (unplaced || unreadable) return 'a stored record cannot be read as a record of its place';
-  if (more) return 'more is wrong than one recovery can state';
+  if (more) return 'more is wrong than one recovery can state: findings that belong to no record, or more runs of findings than it takes';
   if (result.findings.some(({ code, sequence }) => code === 'checkpoint_invalid' && sequence === undefined)) return 'no trusted key is available';
   return undefined;
 }
@@ -69,14 +70,15 @@ async function look({ writer, crypto, hashAlgorithm, verify }: RecoveryDeps, tar
   const { result, witness, stored } = verified;
   const reached = Math.max(witness?.sequence ?? 0, writer.reached(target.ledger));
   const lost = reached > stored.last ? { lostThrough: reached } : {};
-  const { accepted } = verified;
+  const { accepted, runs } = verified;
+  const stated = ({ code, sequence }: Finding): boolean => accepted.some((one) => one.code === code && one.sequence === sequence) || (sequence !== undefined && runs.some((run) => run.code === code && run.from <= sequence && sequence <= run.through));
   const beyondRecovery = beyond(verified);
-  const noted = result.findings.filter((finding: Finding) => !accepted.some(({ code, sequence }) => code === finding.code && sequence === finding.sequence)).map(({ code }) => code);
+  const noted = result.findings.filter((finding) => !stated(finding)).map(({ code }) => code);
   const end: Position = { sequence: stored.last, hash: verified.end ?? genesisDigest(crypto, hashAlgorithm, target.ledger) };
   // Records added since to a ledger that is damaged further back do not make it another damage. Where the end itself
   // is lost or not as it was seen, no finding names what is there now, so the end is named as it was looked at.
   const atTheEnd = refused !== undefined || noted.length > 0 || lost.lostThrough !== undefined;
-  const about = { ledger: target.ledger, accepted, noted, refused: refused !== undefined, ...lost, ...(atTheEnd ? { end: { sequence: end.sequence, hash: end.hash } } : {}) };
+  const about = { ledger: target.ledger, accepted, ...(runs.length > 0 ? { runs } : {}), noted, refused: refused !== undefined, ...lost, ...(atTheEnd ? { end: { sequence: end.sequence, hash: end.hash } } : {}) };
   const damage: LedgerDamage = {
     damaged: refused !== undefined || !result.ok,
     verification: result,
@@ -85,20 +87,21 @@ async function look({ writer, crypto, hashAlgorithm, verify }: RecoveryDeps, tar
     state: crypto.hash('sha-256', canonicalJson(about)),
     ...(beyondRecovery === undefined ? {} : { beyondRecovery }),
   };
-  return { damage, verified, end, accepted, noted };
+  return { damage, verified, end, accepted, runs, noted };
 }
 
 export function inspectLedger(deps: RecoveryDeps, target: Target): Promise<LedgerDamage> {
   return deps.writer.exclusive(target.ledger, async () => (await look(deps, target)).damage);
 }
 
-function recoveryStep({ signer, now }: RecoveryDeps, target: Target, { damage, accepted, noted }: Looked, recovery: LedgerRecovery): Step {
+function recoveryStep({ signer, now }: RecoveryDeps, target: Target, { damage, accepted, runs, noted }: Looked, recovery: LedgerRecovery): Step {
   return async (after) => {
     const statement: RecoveryStatement = {
       ledger: target.ledger,
       sequence: after.sequence,
       hash: after.hash,
       accepted,
+      ...(runs.length > 0 ? { runs } : {}),
       noted,
       ...(damage.lostThrough === undefined ? {} : { lostThrough: damage.lostThrough }),
       state: damage.state,

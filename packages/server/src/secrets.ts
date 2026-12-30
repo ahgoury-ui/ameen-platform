@@ -1,5 +1,5 @@
 /** The secret stores of a deployment, from its configuration, and the keys that are kept in them. */
-import { ErrorCodes, PlatformError, cryptoRegistry, isSecretRef, platformScope, type Clock, type MacKey, type PlatformConfig, type PrivateKeyRecord, type SignatureAlgorithm, type SigningKey } from '@ameen/kernel';
+import { ErrorCodes, PlatformError, cryptoRegistry, isSecretRef, platformScope, type Clock, type MacKey, type PlatformConfig, type SigningKey } from '@ameen/kernel';
 import {
   awsSecretsManagerSecrets, azureKeyVaultSecrets, createSecrets, envSecrets, fileSecrets, googleSecretManagerSecrets, runtimeWait, vaultSecrets,
   type AwsSecretsManagerOptions, type AzureKeyVaultOptions, type Fetcher, type GoogleSecretManagerOptions, type SecretAdapter, type Secrets, type VaultOptions,
@@ -41,17 +41,6 @@ export async function readSecret(secrets: Secrets, ref: string, what: string): P
   } catch {
     // Neither the value nor what the store answered is repeated.
     throw new PlatformError(ErrorCodes.CREDENTIAL_MISSING, `the secret for ${what} cannot be read`);
-  }
-}
-
-/** The signing keys as `tools/make-signing-key.mjs` writes them: a JSON list of private key records. */
-export function parseSigningKeys(text: string): readonly SigningKey[] {
-  try {
-    const records = JSON.parse(text) as unknown;
-    if (!Array.isArray(records) || records.length === 0 || records.length > 4) throw new Error('not a list');
-    return records.map((record) => cryptoRegistry.importPrivateKey(record as PrivateKeyRecord<SignatureAlgorithm>)) as readonly SigningKey[];
-  } catch {
-    throw new PlatformError(ErrorCodes.CREDENTIAL_MISSING, 'the signing key cannot be read: it must be a JSON list of private key records, as tools/make-signing-key.mjs writes it');
   }
 }
 

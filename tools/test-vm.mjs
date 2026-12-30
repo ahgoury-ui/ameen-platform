@@ -131,6 +131,8 @@ const CHECKS = [
     for (let tries = 0; tries < 60 && !said.startsWith('200'); tries += 1, await sleep(500)) said = throughCaddy('/openapi.json');
     assert.equal(said, '200 max-age=31536000');
     assert.match(throughCaddy('/readyz'), /^404/);
+    // The edge of this recipe, asked by the script of the release with the node of the release. The certificate is Caddy's own here.
+    assert.match(shell(`cd /opt/ameen/current && ${NODE} tools/check-edge.mjs localhost --insecure`), /check-edge: OFFERED X25519MLKEM768 at localhost:443/);
   }],
   ['another release takes its place, and the one before can be brought back', async () => {
     const first = shell('readlink /opt/ameen/current').trim();

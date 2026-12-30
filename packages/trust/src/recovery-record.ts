@@ -2,10 +2,10 @@
  * The signed record of a recovery: how it is read, and which damage it accounts for. A recovery
  * does not repair a ledger. It says what was found, who decided, and that the ledger goes on.
  */
-import { canonicalJson, type CryptoRegistry, type Digest } from '@ameen/kernel';
+import { ErrorCodes, canonicalJson, isPlatformError, type CryptoRegistry, type Digest } from '@ameen/kernel';
 import { readRecords, type ChainLog } from './chain-log.js';
 import { isHashAlgorithm, isPlainRecord, recordDigest, recoveryMessage, sameDigest, type LedgerRecord, type RecoveryStatement } from './format.js';
-import { checkOwnSignature, importVerifyKeys, type LedgerSigner } from './signer.js';
+import { checkOwnSignature, keysToCheck, type LedgerSigner } from './signer.js';
 
 /** Damage that belongs to a record, which a recovery can accept. Everything else ends with the recovery itself, or cannot be recovered from. */
 const ACCEPTABLE: readonly string[] = [
@@ -23,6 +23,13 @@ export function foundDigest(crypto: CryptoRegistry, code: string, record: Ledger
 
 const isDigest = (value: unknown): boolean => isPlainRecord(value) && typeof value['alg'] === 'string' && typeof value['value'] === 'string';
 
+/** Whether these are runs a record at `sequence` can state: each of an acceptable kind, on records before it, tied to what was found. None is as good. */
+export function soundRuns(runs: unknown, sequence: number): boolean {
+  const whole = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 1;
+  if (runs === undefined) return true;
+  return Array.isArray(runs) && (runs as unknown[]).every((run) => isPlainRecord(run) && isAcceptable(String(run['code'])) && whole(run['from']) && whole(run['through']) && whole(run['count']) && run['from'] <= run['through'] && run['through'] < sequence && run['count'] <= run['through'] - run['from'] + 1 && isDigest(run['found']));
+}
+
 /** The statement of a recovery record, when it fits the place it stands at. Its signature is not checked here. */
 export function statementOf(record: LedgerRecord): RecoveryStatement | undefined {
   const statement = record.body['statement'];
@@ -31,7 +38,7 @@ export function statementOf(record: LedgerRecord): RecoveryStatement | undefined
   if (ledger !== record.ledger || sequence !== record.sequence - 1 || !isDigest(hash) || !sameDigest(hash as unknown as Digest, record.previous) || !isDigest(state)) return undefined;
   if (!Array.isArray(approvedBy) || new Set(approvedBy).size < 2 || !Array.isArray(accepted) || !Array.isArray(statement['noted'])) return undefined;
   const sound = (accepted as unknown[]).every((item) => isPlainRecord(item) && isAcceptable(String(item['code'])) && typeof item['sequence'] === 'number' && item['sequence'] < record.sequence && isDigest(item['found']));
-  return sound ? (statement as unknown as RecoveryStatement) : undefined;
+  return sound && soundRuns(statement['runs'], record.sequence) ? (statement as unknown as RecoveryStatement) : undefined;
 }
 
 /** What the recovery at `sequence` was decided on, which no two recoveries share; undefined when none signed by this ledger's own signer stands there. */
@@ -40,9 +47,11 @@ export async function recoveryAt(log: ChainLog, ledger: string, sequence: number
   const statement = record && record.sequence === sequence && record.ledger === ledger ? statementOf(record) : undefined;
   if (!record || !statement || !isHashAlgorithm(record.hash.alg) || !sameDigest(recordDigest(deps.crypto, record.hash.alg, record), record.hash)) return undefined;
   try {
-    checkOwnSignature(record.body['signature'] as never, recoveryMessage(statement), importVerifyKeys(deps.crypto, await deps.signer.publicKeys()), deps.crypto);
+    checkOwnSignature(record.body['signature'] as never, recoveryMessage(statement), await keysToCheck(deps.signer, record.body['signature'], deps.crypto), deps.crypto, statement.recoveredAt);
     return statement.state.value;
-  } catch {
+  } catch (error) {
+    // A signer whose keys cannot be had now says nothing about the record: that is not "no recovery stands there".
+    if (isPlatformError(error) && error.code === ErrorCodes.UNAVAILABLE) throw error;
     return undefined;
   }
 }

@@ -10,7 +10,7 @@ import { PENDING, type PendingAction } from './confirmation.js';
 import { REQUESTS } from './requests.js';
 import { nameFor } from './receipts.js';
 import type { Deps } from './types.js';
-import { UNFINISHED, viewOf, noteOf } from './unfinished.js';
+import { UNFINISHED, noteOf, shownOf } from './unfinished.js';
 
 /** Key-value namespace: key of a person, and `r` for a request or `p` for a pending action, to where it is kept. */
 export const PERSON_ACTIONS = 'actions.persons';
@@ -122,7 +122,8 @@ export function actionsSource(deps: Deps): DataSubjectSource {
 }
 
 /** Writes nobody knows the outcome of. There are few, so they are looked through. */
-export function unfinishedSource({ storage: { kv } }: Deps): DataSubjectSource {
+export function unfinishedSource(deps: Deps): DataSubjectSource {
+  const { kv } = deps.storage;
   return {
     name: 'unfinished-actions',
     retainedBecause: 'a change in the tenant\'s system whose outcome nobody knows is kept until staff have found out and recorded it',
@@ -134,7 +135,10 @@ export function unfinishedSource({ storage: { kv } }: Deps): DataSubjectSource {
         for (const { key, value } of page.items) {
           const held = noteOf(value);
           const { actor } = held?.envelope ?? {};
-          if (held && (actor?.id === subjectId || actor?.onBehalfOf?.id === subjectId)) found.push(viewOf(key, held) as unknown as JsonObject);
+          if (!held || (actor?.id !== subjectId && actor?.onBehalfOf?.id !== subjectId)) continue;
+          // What is known of it now, read and not guessed: a damaged record of its request is said, and a store that does not answer rejects.
+          const shown = await shownOf(deps, scope, key, held);
+          if (shown) found.push(shown as unknown as JsonObject);
         }
         cursor = page.cursor;
       } while (cursor !== undefined);

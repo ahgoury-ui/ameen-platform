@@ -19,7 +19,8 @@ It runs as a user without rights (`65532:0`, or any other of group 0), with a fi
 | `tools/migrate.mjs` | brings the schema up to date, as the owner of the tables ([store](store.md#migrations)) |
 | `tools/backup.mjs`, `tools/restore.mjs` | [backup and restore](#backup-and-restore) |
 | `tools/probe.mjs /readyz` | ready or not, by its exit code; also `/livez` |
-| `tools/make-signing-key.mjs` | makes the key that receipts are signed with |
+| `tools/make-signing-key.mjs` | makes the key that receipts are signed with, and changes it: [signing](signing.md) |
+| `tools/check-edge.mjs` | asks an edge whether it agrees keys with the hybrid group: [edge](edge.md) |
 | `tools/make-wrapping-key.mjs` | makes the key that the keys of tenants are sealed under ([keys](keys.md)) |
 | `tools/make-roles.mjs`, `tools/place-files.mjs` | make the roles of a managed database, and write files where none can be mounted ([clouds](clouds.md)) |
 | `tools/verify-ledger.mjs` | checks an exported ledger |
@@ -302,7 +303,7 @@ From here on the commands name the release that serves. It is `ameen` until you 
 serves=ameen
 ```
 
-**A new release** is its own directory with its chart and `pack-keys.json`, and your `values.yaml` copied into it (or a new `image.digest` in `values.yaml`), and then a rolling update:
+**A new release** is its own directory with its chart and `pack-keys.json`, and your `values.yaml` copied into it (or a new `image.digest` in `values.yaml`), and then a rolling update. Where the release notes say that the new version signs in a form the one before cannot check, read [versions side by side](#versions-side-by-side) first:
 
 ```
 helm upgrade "$serves" deploy/helm/ameen --namespace ameen --values values.yaml --set-file packKeys=pack-keys.json --wait --timeout 10m
@@ -326,7 +327,7 @@ The schema is brought up to date first, by a job that alone has the right to; wh
 
 **Where the database moves**, the job still runs under the network policies of the release before, and cannot reach the new address: put both into `network.database.to` with one upgrade, and change the address with the next.
 
-After the job, each new pod is ready before an old one stops taking requests. `helm rollback "$serves" --namespace ameen` goes back one release; migrations stay. With a front, do not roll back, because that asks for the number of pods of that time: upgrade again, from the directory of the release before. After a restore it would go back to the release in which everything was stopped: name one from `helm history "$serves" --namespace ameen` that served. A changed secret is read by new pods only: `kubectl --namespace ameen rollout restart "deployment/$serves-server"` (and `$serves-worker`).
+After the job, each new pod is ready before an old one stops taking requests. `helm rollback "$serves" --namespace ameen` goes back one release; migrations stay, and so does everything the newer version signed, which an older one may not be able to check ([versions side by side](#versions-side-by-side)). With a front, do not roll back, because that asks for the number of pods of that time: upgrade again, from the directory of the release before. After a restore it would go back to the release in which everything was stopped: name one from `helm history "$serves" --namespace ameen` that served. A changed secret is read by new pods only: `kubectl --namespace ameen rollout restart "deployment/$serves-server"` (and `$serves-worker`).
 
 | Value | |
 |---|---|
@@ -403,7 +404,7 @@ When that failed, the pods stay stopped and `kubectl --namespace ameen logs "job
 
 ## Blue and green
 
-In place of a rolling update: the new release starts beside the one that serves, you look at it, and one change sends everybody there. One change brings them back. It takes twice the pods and connections to the database for that time. Decision [0106](../decisions/0106-blue-and-green.md).
+In place of a rolling update: the new release starts beside the one that serves, you look at it, and one change sends everybody there. One change brings them back. It takes twice the pods and connections to the database for that time. Decision [0106](../decisions/0106-blue-and-green.md). Both colours write to the same ledgers: see [versions side by side](#versions-side-by-side) before the two are of versions that sign differently.
 
 Three releases of the chart, all with the same `values.yaml`: the one that serves (`ameen` here), the new one (`ameen-green`), and `ameen-front`, which is the way in and has no pods.
 
@@ -498,6 +499,20 @@ serves=$(kubectl --namespace ameen get service ameen-front --output 'jsonpath={.
 ```
 
 The next release is then the other colour, such as `ameen-blue`: put it, and what serves now, in the place of the two names. **Not with GitOps:** a tool that renders without asking the cluster would set the number of pods back at each round, and nobody would count them before a switch. There a release is a rolling update.
+
+## Versions side by side
+
+During a rolling update, with blue and green, and after going back, servers of two versions work on the same ledgers. That is safe as long as each can check what the other signs.
+
+**The form of a signature changed once, before the first release:** a signature names the time it was made at, and that time is signed with the message ([Signing keys](signing.md), decision [0118](../decisions/0118-signing-service-and-edge.md)). Nothing was released with the form of before, so no deployment has to cross this change. It is written down for whoever built from the source of before, and as the rule for any later change of this kind:
+
+- A server of the version before, on a ledger the new one has written to, goes on appending. It reads a receipt the new version wrote as damaged (`integrity_failed`), finds `checkpoint_invalid` and `receipt_invalid` when it verifies the ledger, refuses to purge it, and refuses a configuration bundle the new version exported (`signature_invalid`). Nothing is damaged: it cannot check the newer form.
+- **There is no way back after the first signature of the new version.** Going back to the version before leaves it with ledgers it reports as damaged. Go forward again.
+- **Do not recover a ledger from a server of the older version.** Its findings are signatures it cannot read; a recovery made there would put on record, signed by two people, that valid signatures are damage.
+- An offline check with the tool of the older version (`tools/verify-ledger.mjs`) reads an export, a pack of evidence or an archive of the new version as NOT VERIFIED. Use the tool of the release that made the file, or a later one.
+- So, for such a change: stop every server of the older version before the first of the newer one writes, in place of a rolling update, and change colours without letting the old one serve again.
+
+From this version on a signature that has a part the checking version does not know is refused with the words "it may have been made by a newer version, and is to be checked with that one", so a later change of this kind is named for what it is and not for a forgery.
 
 ## Backup and restore
 
@@ -598,7 +613,7 @@ It says how many records each ledger holds and how many files were read. Compare
 
 **Before the server starts again**, make again what the copy does not know: erasures and withdrawals of consent since then. The time is in the name of the file and in the platform's ledger (`store.restored`). Actions that were carried out in outside systems after it are not known here any more; receipts of that time cannot be looked up. Every node must be started anew.
 
-**Damage.** `<ledger>: <finding>` means that the ledger was already damaged when the copy was made. Try an older one. If there is none, `--accept-damage tenant/<id>` after the file name (systemd: `RESTORE_OPTIONS`) lets this one through as it is. If the damage is among the last records of the ledger, which are read again before a new one is written (200 with the default settings), the tenant is then refused until two operators [recover its ledger](control-plane.md); damage further back shows only when the ledger is checked. A record that does not open, or a readable one where everything is sealed, is named as `unreadable` with the record: such a ledger could not be checked at all, and the recovery by two operators does not work on it. With the damage among its last records the tenant is refused for good. With the damage further back the tenant **goes on working**, on a ledger that can never be checked again: suspend it if you do not want that. Accept such a ledger only to get the other tenants back. The platform's own ledger is named as `platform`; `--accept-damage platform` can give a database on which no server starts, so take an older copy instead. A tenant whose keys do not open is named in the same way, with the reason: its key is gone (it was erased since), a key is there that is another (it was erased and made again since: read [what erasing it again would destroy](keys.md#the-end-of-a-tenant) before you do), or its list of keys is missing or no list. Such a tenant comes back closed and the others whole.
+**Damage.** `<ledger>: <finding>` means that the ledger was already damaged when the copy was made. Try an older one. If there is none, `--accept-damage tenant/<id>` after the file name (systemd: `RESTORE_OPTIONS`) lets this one through as it is. If the damage is among the last records of the ledger (200 with the default settings), the tenant is refused by every server that reads them: a server reads them before it first writes to that ledger, which is so for every server started on what was restored, and again only when it has dropped what it holds of the ledger's end in memory, as after a write that failed and before an export or a purge. It stays refused until two operators [recover its ledger](control-plane.md); damage further back shows only when the ledger is checked. A record that does not open, or a readable one where everything is sealed, is named as `unreadable` with the record: such a ledger could not be checked at all, and the recovery by two operators does not work on it. With the damage among its last records the tenant is refused for good. With the damage further back the tenant **goes on working**, on a ledger that can never be checked again: suspend it if you do not want that. Accept such a ledger only to get the other tenants back. The platform's own ledger is named as `platform`; `--accept-damage platform` can give a database on which no server starts, so take an older copy instead. A tenant whose keys do not open is named in the same way, with the reason: its key is gone (it was erased since), a key is there that is another (it was erased and made again since: read [what erasing it again would destroy](keys.md#the-end-of-a-tenant) before you do), or its list of keys is missing or no list. Such a tenant comes back closed and the others whole.
 
 **What this proves.** Each ledger is unbroken, signed by your key and as long as the database itself remembered when the copy was made; each file is what was stored; and no rows belong to a tenant that is not in the list. Settings, conversations, jobs and the other records are brought back and not read: one of them that is sealed and damaged is refused when it is first used. It does not prove that nobody shortened a ledger before the backup and removed what the database remembered of its end, or removed a tenant with all it had: such a copy is sound in itself. Records after the last signed checkpoint can also be missing unseen. Only something kept elsewhere shows that: export the ledgers now and then, keep the exports where nobody can change them from this machine, and see that a restored ledger still contains them ([trust](trust.md)). A tenant that was being erased is named and not looked at.
 
@@ -608,6 +623,7 @@ By hand, for other ways to run it: `node tools/backup.mjs <directory> [--keep <n
 
 ## Limits of the recipes
 
+- **The key exchange at the edge.** Whether a client that offers the hybrid group X25519MLKEM768 gets it depends on what ends TLS: Caddy in the two recipes for one machine, the controller or router of a cluster. `tools/check-edge.mjs <host>` asks your edge; what each recipe offers, and from which source that is known, is in [edge](edge.md).
 - **Local users of the machine.** With systemd the server listens on `127.0.0.1` and believes what comes from there about the client's address and host (`TRUSTED_PROXIES`). Every user and program of the machine can connect there and write those headers. Give nobody else an account on it, and run nothing else on it that strangers can steer.
 - **Every client as one address.** An engine without root, and some with it, hand connections on under an address of their own. Caddy then sees one client, limits for each address count all of them together, and the ledger names that address. Look at the address Caddy logs or the server records for a request from outside before you rely on it; with Podman, a network mode that keeps the source address, or a run as root, helps.
 - **Podman after the machine was started again.** Podman has no service that starts containers by itself. `restart: unless-stopped` needs `podman-restart.service` or units of your own, and without root also `loginctl enable-linger`. It was not tried.

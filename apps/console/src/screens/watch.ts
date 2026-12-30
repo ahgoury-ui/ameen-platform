@@ -12,7 +12,7 @@ export const heldBlock: ListBlock = {
 };
 export const unfinishedBlock: ListBlock = {
   kind: 'list', id: 'unfinished', title: 's.unfinished', hint: 'h.unfinished', read: get('/unfinished-actions'), next: BY_CURSOR,
-  columns: [col('l.action', 'actionId', 'code'), col('l.why', 'reason', 'state'), col('l.system', 'execution', 'code'), col('l.request', 'requestId', 'code'), col('l.time', 'startedAt', 'time')],
+  columns: [col('l.action', 'actionId', 'code'), col('l.why', 'reason', 'state'), col('l.outcome', 'outcome', 'state'), col('l.system', 'execution', 'code'), col('l.request', 'requestId', 'code'), col('l.time', 'startedAt', 'time')],
   rowActions: [{ id: 'settle', method: 'POST', path: '/unfinished-actions/:id', title: 'a.settle', hint: 'h.settle', fields: [{ name: 'carriedOut', label: 'l.carriedOut', kind: 'choice', choices: ['yes', 'no'] }, { name: 'note', label: 'l.howKnown', kind: 'long', hint: 'h.howKnown' }], body: ({ carriedOut, note }) => ({ carriedOut: carriedOut === 'yes', note: note ?? '' }) }],
 };
 export const reviewBlock: ListBlock = {

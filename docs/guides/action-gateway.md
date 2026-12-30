@@ -83,6 +83,10 @@ await gateway.unfinished.settle(scope, id, { principal: operations, carriedOut: 
 
 That writes the missing receipt and settles the request. Decision [0057](../decisions/0057-second-person-and-interrupted-writes.md).
 
+The list also holds writes whose outcome is known and whose receipt could not be written yet, for instance while the ledger cannot sign: `reason: 'receipt_outstanding'`, with `outcome` as the receipt will state it. Nothing is to be found out for these, and `settle` refuses them (`conflict`, reason `receipt_outstanding`), so that nobody records "not carried out" over a change that was carried out. Each look at the list tries the receipt again and says `actions.receipt.outstanding` in the log while it cannot be written; the item goes when it can. Its note keeps the receipt beyond the time the request itself is forgotten.
+
+A write whose request record is damaged, so that what is stored for it is no such record or does not open, is listed with `reason: 'request_unreadable'`: nobody can say here whether it has an outcome. The other writes are listed as they are, the round of the server counts it with them, and only its own `settle` is refused (`integrity_failed`, reason `request_unreadable`), since what staff recorded could stand in the place of an outcome that is known. It stays until the record of the request is forgotten after its time (`requestRetentionMs`); from then on it is an interrupted write like the others. A store that does not answer is another matter and is told apart by the code of the error: then `list` and `settle` reject with `unavailable`, and nothing is said of any write. A customer who asks for their data is given each write as what is known of it at that moment, read in the same way and without writing anything: `receipt_outstanding` with its outcome, `request_unreadable`, or interrupted.
+
 ## Bindings and connectors
 
 A tenant's binding or connector takes effect through maker–checker:

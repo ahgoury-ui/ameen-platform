@@ -32,8 +32,12 @@ export const PLATFORM_LEDGER = 'platform';
 export const RECORD_KINDS = Object.freeze(['entry', 'receipt', 'checkpoint', 'purge', 'recovery'] as const);
 export type RecordKind = (typeof RECORD_KINDS)[number];
 
-/** A signature as the signer produced it: one algorithm, or several bound together. */
-export type LedgerSignature = Signature | CompositeSignature;
+/**
+ * A signature as the signer produced it: one algorithm, or several bound together. `signedAt` is
+ * the time it was made at, by the signer's clock, and is signed with the message; what was signed
+ * before signatures had it carries none, and is held against the time its statement names.
+ */
+export type LedgerSignature = (Signature | CompositeSignature) & { readonly signedAt?: string };
 
 /**
  * One link of a chain. `hash` is taken over every other field, under the algorithm it names;
@@ -68,6 +72,8 @@ export interface PurgeStatement {
   /** The hash of record `through`: what the first record that remains names as its `previous`. */
   readonly anchor: Digest;
   readonly reason: string;
+  /** Where the purge removed the front of a run a recovery accepted: what is left of it on the records that remain, so that it stays accepted. */
+  readonly runs?: readonly AcceptedRun[];
   readonly purgedAt: IsoTimestamp;
 }
 
@@ -79,6 +85,17 @@ export interface AcceptedDamage {
   readonly found: Digest;
 }
 
+/** Findings of one kind and one cause on records that follow each other, accepted together where there are more than can be listed one by one. */
+export interface AcceptedRun {
+  readonly code: string;
+  /** The first and the last record of the run, and how many findings lie between them. */
+  readonly from: number;
+  readonly through: number;
+  readonly count: number;
+  /** A digest over every record of the run as it was found, in their order. One more, one less or one changed is new damage. */
+  readonly found: Digest;
+}
+
 /** What a recovery signs: the ledger was found damaged, two people decided, and it is continued from here. */
 export interface RecoveryStatement {
   readonly ledger: string;
@@ -86,6 +103,8 @@ export interface RecoveryStatement {
   readonly sequence: number;
   readonly hash: Digest;
   readonly accepted: readonly AcceptedDamage[];
+  /** Present where more was wrong than is listed one by one: the same damage as runs, and `accepted` holds what is in none of them. */
+  readonly runs?: readonly AcceptedRun[];
   /** What else was wrong and ends with the recovery: the codes of findings about the ledger's end or its remembered checkpoint. */
   readonly noted: readonly string[];
   /** The last record the ledger is known to have had, when it ended before it: what lay between is lost. */

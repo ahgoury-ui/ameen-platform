@@ -1,7 +1,7 @@
 /** Writes nobody knows the end of, and actions that wait for a second person: what staff see, and what their answer does and does not do. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { cryptoRegistry, sessionName, type ActionOutcome, type JsonObject, type Principal, type TenantId, type TenantScope } from '@ameen/kernel';
+import { cryptoRegistry, sessionName, type ActionOutcome, type JsonObject, type Principal, type TelemetryPort, type TenantId, type TenantScope } from '@ameen/kernel';
 import { DUAL_CONTROL_PERMISSION, SETTLE_PERMISSION, type SettleInput } from '../src/index.js';
 import { UNFINISHED } from '../src/unfinished.js';
 import { HOTEL, REFUND, SHOP, START, connected, iso, type Bench } from './fakes.js';
@@ -143,4 +143,41 @@ test('bindings and connectors that are in force are listed, and one that was tam
     await made.storage.documents.put(scope, 'actions.bindings', doc.id, { ...doc.value, value: { ...(doc.value['value'] as JsonObject), version: '9' } });
     assert.equal(await code(made.gateway.bindings.list(scope)), 'integrity_failed');
   });
+});
+
+test('a write whose outcome is known and whose receipt cannot be written is shown as that, with the outcome, and is said in the log; staff cannot record another outcome over it, and it is not forgotten with its request', async () => {
+  const logged: string[] = [];
+  const telemetry = { log: (level: string, event: string, attributes: object) => void logged.push(`${level} ${event} ${JSON.stringify(attributes)}`) } as unknown as TelemetryPort;
+  const made = await connected({ gateway: { telemetry } });
+  made.policy.answer = () => 'allow';
+  made.packs.actions.set(REFUND.id, { ...REFUND, riskTier: 'medium' });
+  made.identity.permissions.set('staff-sara', [SETTLE_PERMISSION]);
+  // The write ends, the system answered, and the receipt of it cannot be written; the process stops before it tidies up.
+  made.ledger.failingReceipt = ({ stage }) => stage === 'execution';
+  await refund(made, 'key-kept').catch(() => undefined);
+  assert.equal((await inShop(made, (scope) => made.storage.kv.list(scope, UNFINISHED))).items.length, 1, 'its note is still there');
+  made.system.calls.length = 0;
+  await cutOff(made, 'key-cut');
+  made.clock.advance(3 * 60_000);
+  const attempts = made.ledger.attempts;
+  const listed = await unfinished(made);
+  assert.deepEqual(listed.map(({ reason, outcome }) => [reason, outcome]).sort(), [['interrupted', undefined], ['receipt_outstanding', 'executed']], 'both are shown, each as what it is');
+  assert.ok(made.ledger.attempts > attempts, 'and the receipt was tried');
+  assert.deepEqual(logged, ['warn actions.receipt.outstanding {"ameen.tenant.id":"demo-shop","error.type":"receipt_unwritable"}']);
+  const kept = listed.find(({ reason }) => reason === 'receipt_outstanding')?.id ?? '';
+  // Staff are told that nothing is to be recorded: "not carried out" would be the only receipt of a refund that was carried out.
+  const refused = await settle(made, kept, { carriedOut: false }).then(() => undefined, (error: { code: string; details?: { reason?: string } }) => [error.code, error.details?.reason]);
+  assert.deepEqual(refused, ['conflict', 'receipt_outstanding']);
+  // The request is forgotten after its time. The outcome that was known is not: it is no write nobody knows the end of.
+  made.clock.advance(8 * 86_400_000);
+  const later = await unfinished(made);
+  assert.deepEqual(later.map(({ reason, outcome }) => [reason, outcome]).sort(), [['interrupted', undefined], ['receipt_outstanding', 'executed']]);
+  assert.deepEqual(await settle(made, kept, { carriedOut: false }).then(() => undefined, (error: { code: string }) => error.code), 'conflict');
+  assert.ok(!made.ledger.receipts.some((receipt) => (receipt as unknown as JsonObject)['idempotencyKey'] === 'key-kept' && receipt.stage === 'execution'), 'no receipt of it yet, and none that says it failed');
+  // When receipts can be written again, the next look completes it with the outcome it had, and its note goes.
+  made.ledger.failingReceipt = undefined;
+  assert.deepEqual((await unfinished(made)).map(({ reason }) => reason), ['interrupted']);
+  assert.equal((await inShop(made, (scope) => made.storage.kv.list(scope, UNFINISHED))).items.length, 1);
+  const written = made.ledger.receipts.filter((receipt) => (receipt as unknown as JsonObject)['idempotencyKey'] === 'key-kept' && receipt.stage === 'execution');
+  assert.deepEqual(written.map(({ outcome }) => outcome), ['executed']);
 });

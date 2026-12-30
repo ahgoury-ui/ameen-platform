@@ -6,15 +6,20 @@
  * start at record 1 only when it holds such a statement for exactly the records that are gone.
  *
  * The whole ledger is verified before the purge takes the ledger for itself, so that appends do
- * not wait for it. With the ledger held, only what changed since is checked: that the start did
- * not move and that every record added since links on from the end that was verified. Nothing
- * added since is removed.
+ * not wait for it. With the ledger held it is read once more, and nothing is signed or removed
+ * that this read does not show to be what was verified: every record hashed as it says and
+ * continuing from the one before, up to the very end that was verified. Where that cannot show it,
+ * because the ledger holds accepted damage to its hashes or links, or where the purge cuts a run
+ * of accepted findings and has to state what is left of it, the read is verified in full, and what
+ * is stated is taken from that same read. Records added since must link on from the verified end;
+ * nothing added since is removed. See decision 0059.
  */
 import { ErrorCodes, PlatformError, type CryptoRegistry, type Digest, type IsoTimestamp, type JsonObject } from '@ameen/kernel';
 import { readRecords, type ChainWriter, type Step, type Target } from './chain.js';
-import { isHashAlgorithm, purgeMessage, recordDigest, sameDigest, type LedgerRecord, type PurgeStatement } from './format.js';
+import { isHashAlgorithm, purgeMessage, readRecord, recordDigest, sameDigest, type AcceptedRun, type LedgerRecord, type PurgeStatement } from './format.js';
 import type { LedgerSigner } from './signer.js';
-import type { VerifiedLedger } from './stored.js';
+import { wrongIn } from './said.js';
+import type { ReadAgain, VerifiedLedger } from './stored.js';
 
 export interface LedgerPurgeResult {
   /** How many records were removed. */
@@ -29,6 +34,8 @@ export interface PurgeDeps {
   readonly crypto: CryptoRegistry;
   /** The full check of the stored ledger: records, signatures, purges and the remembered checkpoint. */
   readonly verify: (target: Target) => Promise<VerifiedLedger>;
+  /** One more read of the ledger through a record, verified as a whole and as a reader behind another record finds it. */
+  readonly readAgain: (target: Target, range: { readonly behind: number; readonly through: number }, see: (data: unknown) => void) => Promise<ReadAgain>;
   readonly now: () => IsoTimestamp;
 }
 
@@ -39,6 +46,8 @@ interface Verified {
   readonly first: number;
   readonly last: number;
   readonly end: Digest | undefined;
+  /** The runs of findings a recovery accepted. */
+  readonly runs: VerifiedLedger['acceptedRuns'];
 }
 
 interface Cut {
@@ -51,35 +60,49 @@ const PAGE = 500;
 const ROUNDS = 3;
 
 /**
- * The longest run of records from the front, up to record `through`, that were all written before
- * `cutoff`. It ends only where the next record continues from it: after a recovery a ledger may
- * hold a gap, and what remains must start from the very record the purge names.
+ * Takes the records from the front one at a time and finds the longest run of them, up to record
+ * `through`, that were all written before `cutoff`. It ends only where the next record continues
+ * from it: after a recovery a ledger may hold a gap, and what remains must start from the very
+ * record the purge names. Beside it, whether the records are one chain: each hashed as it says, and
+ * continuing from the one before.
  */
-async function findCut({ log }: Target, cutoff: number, through: number): Promise<Cut | undefined> {
-  const bounds = await log.bounds();
-  const last = Math.min(bounds.last, through);
+function cutFinder(crypto: CryptoRegistry, ledger: string, cutoff: number, through: number): { add(record: LedgerRecord): void; cut(): Cut | undefined; chain(): { readonly whole: boolean; readonly first: number | undefined; readonly end: LedgerRecord | undefined } } {
   const receiptIds: string[] = [];
   let before: LedgerRecord | undefined;
-  let cut: { readonly end: LedgerRecord; readonly receipts: number } | undefined;
-  let after = bounds.firstRetained - 1;
-  scan: while (after < last) {
-    const records = await readRecords(log, after, Math.min(PAGE, last - after));
-    if (records.length === 0) break;
-    for (const record of records) {
-      if (before && record.sequence === before.sequence + 1 && sameDigest(record.previous, before.hash)) cut = { end: before, receipts: receiptIds.length };
+  let found: { readonly end: LedgerRecord; readonly receipts: number } | undefined;
+  let old = true;
+  let [whole, first, last]: [boolean, number | undefined, LedgerRecord | undefined] = [true, undefined, undefined];
+  const hashed = (record: LedgerRecord): boolean => {
+    try {
+      return record.ledger === ledger && isHashAlgorithm(record.hash.alg) && sameDigest(recordDigest(crypto, record.hash.alg, record), record.hash);
+    } catch {
+      return false;
+    }
+  };
+  return {
+    add(record) {
+      if (!hashed(record) || (last !== undefined && (record.sequence !== last.sequence + 1 || !sameDigest(record.previous, last.hash)))) whole = false;
+      first ??= record.sequence;
+      last = record;
+      if (!old || record.sequence > through) return;
+      if (before && record.sequence === before.sequence + 1 && sameDigest(record.previous, before.hash)) found = { end: before, receipts: receiptIds.length };
       if (!(Date.parse(record.recordedAt) < cutoff)) {
-        before = undefined;
-        break scan;
+        [old, before] = [false, undefined];
+        return;
       }
       if (record.kind === 'receipt' && typeof record.body['id'] === 'string') receiptIds.push(record.body['id']);
       before = record;
-      after = record.sequence;
-    }
-  }
-  // Everything up to `through` is old: what was added since links on from there, or the purge is refused.
-  if (before) cut = { end: before, receipts: receiptIds.length };
-  return cut && { through: cut.end.sequence, anchor: cut.end.hash, receiptIds: receiptIds.slice(0, cut.receipts) };
+    },
+    cut() {
+      // Everything up to `through` is old: what was added since links on from there, or the purge is refused.
+      const end = before ? { end: before, receipts: receiptIds.length } : found;
+      return end && { through: end.end.sequence, anchor: end.end.hash, receiptIds: receiptIds.slice(0, end.receipts) };
+    },
+    chain: () => ({ whole, first, end: last }),
+  };
 }
+
+const sameCut = (one: Cut | undefined, other: Cut): boolean => one !== undefined && one.through === other.through && sameDigest(one.anchor, other.anchor) && one.receiptIds.join('\n') === other.receiptIds.join('\n');
 
 function refusal(detail: string): PlatformError {
   return new PlatformError(ErrorCodes.INTEGRITY_FAILED, `${detail}; nothing was purged, so that the damage stays visible`);
@@ -87,11 +110,9 @@ function refusal(detail: string): PlatformError {
 
 /** The verification of the whole stored ledger. Rejects, and reports, unless it finds nothing. */
 async function mustVerify({ writer, verify }: PurgeDeps, target: Target): Promise<Verified> {
-  const { result, end } = await verify(target);
-  const [first] = result.findings;
-  if (result.ok || !first) return { first: result.firstSequence, last: result.lastSequence, end };
-  const where = first.sequence === undefined ? '' : ` at record ${first.sequence}`;
-  const error = refusal(`the ledger does not verify (${first.code}${where}: ${first.detail})`);
+  const { result, end, acceptedRuns } = await verify(target);
+  if (result.ok) return { first: result.firstSequence, last: result.lastSequence, end, runs: acceptedRuns };
+  const error = refusal(`the ledger does not verify (${wrongIn(result)[0] ?? ''})`);
   writer.report(target.ledger, error);
   throw error;
 }
@@ -133,15 +154,63 @@ async function stillVerified(deps: PurgeDeps, target: Target, verified: Verified
   }
 }
 
+/**
+ * Where the purge cuts, and what it states of the runs of accepted findings, taken from records
+ * that are shown to be the ones that were verified. The ledger is read once, with it held: where
+ * every record of that read is hashed as it says and continues from the one before, from the first
+ * that was verified to the very end that was, the read is what was verified, since nobody without
+ * a key can make another chain that ends there. That does not hold for a ledger with accepted
+ * damage to its hashes or links, and it does not say what a reader behind the purge finds: a run
+ * of findings that a recovery accepted is tied to all its records, and a finding that was accepted
+ * one by one to its place in the list, so a purge that removes the front of a run, or a record
+ * before one without which fewer of it are found, states the runs such a reader finds. In both
+ * cases the ledger is read a second time and that read is verified in full, as a whole and from
+ * behind the cut, on the very same events; the purge is refused unless the whole verifies, ends
+ * where the verified ledger ended, and cuts where the first read did. Nothing added since is stated.
+ */
+async function checkedCut(deps: PurgeDeps, target: Target, verified: Verified, cutoff: number): Promise<{ readonly cut: Cut; readonly left: readonly AcceptedRun[] } | 'nothing' | 'moved'> {
+  const changed = (): PlatformError => {
+    const error = refusal('the stored ledger is not what was verified a moment ago: a record of it was changed, removed or put in its place while the purge was prepared');
+    deps.writer.report(target.ledger, error);
+    return error;
+  };
+  const isEnd = (end: Digest | undefined): boolean => end !== undefined && verified.end !== undefined && sameDigest(end, verified.end);
+  const read = cutFinder(deps.crypto, target.ledger, cutoff, verified.last);
+  let after = verified.first - 1;
+  while (after < verified.last) {
+    const records = await readRecords(target.log, after, Math.min(PAGE, verified.last - after));
+    if (records.length === 0) break;
+    for (const record of records) read.add(record);
+    after = (records.at(-1) as LedgerRecord).sequence;
+  }
+  const cut = read.cut();
+  if (!cut) return 'nothing';
+  const chain = read.chain();
+  const pinned = chain.whole && chain.first === verified.first && chain.end?.sequence === verified.last && isEnd(chain.end.hash);
+  const cuts = verified.runs.some((run) => cut.through < run.through);
+  if (pinned && !cuts) return { cut, left: [] };
+  const second = cutFinder(deps.crypto, target.ledger, cutoff, verified.last);
+  const again = await deps.readAgain(target, { behind: cut.through, through: verified.last }, (data) => {
+    const record = readRecord(data);
+    if (typeof record !== 'string') second.add(record);
+  });
+  if (again.ok && isEnd(again.end) && sameCut(second.cut(), cut)) return { cut, left: cuts ? again.runs : [] };
+  // Another process purged while this one read: what was read is not one state of the ledger, and it is verified again.
+  if ((await target.log.bounds()).firstRetained !== verified.first) return 'moved';
+  throw changed();
+}
+
 async function purgeVerified(deps: PurgeDeps, target: Target, verified: Verified, cutoff: number, reason: string): Promise<Purged | undefined> {
   const { writer, signer, now } = deps;
   const { ledger, log } = target;
   // The end as it is stored now, checked against the remembered checkpoint and against what this process wrote.
   const head = await writer.currentHead(target);
   if (!(await stillVerified(deps, target, verified, head.sequence))) return undefined;
-  const cut = await findCut(target, cutoff, verified.last);
-  if (!cut) return { removed: 0, through: 0, receiptIds: [] };
-  const statement: PurgeStatement = { ledger, through: cut.through, anchor: cut.anchor, reason, purgedAt: now() };
+  const checked = await checkedCut(deps, target, verified, cutoff);
+  if (checked === 'moved') return undefined;
+  if (checked === 'nothing') return { removed: 0, through: 0, receiptIds: [] };
+  const { cut, left } = checked;
+  const statement: PurgeStatement = { ledger, through: cut.through, anchor: cut.anchor, reason, ...(left.length > 0 ? { runs: left } : {}), purgedAt: now() };
   const signature = await signer.sign(purgeMessage(statement));
   const purge: Step = () => ({ kind: 'purge', body: { statement, signature } as unknown as JsonObject });
   // The statement and the checkpoint that signs for it are stored together and remembered, and only then is anything removed.

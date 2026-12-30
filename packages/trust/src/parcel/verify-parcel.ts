@@ -6,6 +6,7 @@
 import { SIGNATURE_ALGORITHMS, canonicalJson, cryptoRegistry, isPlatformError, type CryptoRegistry, type JsonObject, type PublicKeyRecord, type SignatureAlgorithm } from '@ameen/kernel';
 import { isPlainRecord } from '../format.js';
 import { checkSignature, importVerifyKeys } from '../signer.js';
+import { runsSaid } from '../said.js';
 import { ExportVerifier } from '../verify-export.js';
 import type { LedgerVerification } from '../verify.js';
 import { MANIFEST, PARCEL_FORMAT, SIGNATURE, parcelMessage, type ParcelManifest, type ParcelSignature } from './seal.js';
@@ -111,7 +112,7 @@ class LedgerInside {
 function checkSigned(manifest: ParcelManifest, value: unknown, options: ParcelVerifierOptions, crypto: CryptoRegistry): readonly string[] {
   const { signature, keys } = (isPlainRecord(value) ? value : {}) as unknown as ParcelSignature;
   const trusted = options.trustedKeys?.length ? options.trustedKeys : keys;
-  const unverified = checkSignature(signature, parcelMessage(manifest), importVerifyKeys(crypto, trusted), { require: options.requireAlgorithms ?? [SIGNATURE_ALGORITHMS[0] as SignatureAlgorithm], crypto });
+  const unverified = checkSignature(signature, parcelMessage(manifest), importVerifyKeys(crypto, trusted), { require: options.requireAlgorithms ?? [SIGNATURE_ALGORITHMS[0] as SignatureAlgorithm], crypto, at: manifest.madeAt });
   return [
     ...unverified.map((alg) => `a ${alg} signature is there and could not be checked by this runtime`),
     ...(options.trustedKeys?.length ? [] : ['the keys are the ones inside the parcel: this shows that it fits together, and not who made it']),
@@ -165,7 +166,7 @@ export async function verifyParcel(source: AsyncIterable<Uint8Array>, options: P
     for (const path of found.keys()) if (!listed.has(path)) findings.push({ code: 'file_added', path, detail: `${path} is not on the list that was signed` });
     if (ledger && ledger.ledger !== `tenant/${manifest.tenantId}`) findings.push({ code: 'ledger_invalid', detail: 'the ledger inside is of somebody else' });
   }
-  if (ledger && !ledger.ok) findings.push({ code: 'ledger_invalid', detail: `the ledger inside does not verify: ${ledger.findings.map(({ detail }) => detail).slice(0, 3).join('; ')}` });
+  if (ledger && !ledger.ok) findings.push({ code: 'ledger_invalid', detail: `the ledger inside does not verify: ${[...ledger.findings.map(({ detail }) => detail), ...runsSaid(ledger)].slice(0, 3).join('; ')}` });
   return { ok: findings.length === 0, kind: manifest?.kind ?? '', tenantId: manifest?.tenantId ?? '', madeAt: manifest?.madeAt ?? '', about: manifest?.about ?? {}, files: found.size, findings, notices, ...(ledger ? { ledger } : {}), records: links.records };
 }
 

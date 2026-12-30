@@ -5,10 +5,10 @@
  * host name. A credential that is not accepted ends the matter: nothing else is tried, and there
  * is no tenant that requests fall to by default.
  */
-import { ErrorCodes, PlatformError, isPlatformError, tenantScope, type SecretValue, type Tenant, type TenantHint, type TenantId } from '@ameen/kernel';
+import { ErrorCodes, PlatformError, tenantScope, type SecretValue, type Tenant, type TenantHint, type TenantId } from '@ameen/kernel';
 import { parseApiKey } from './api-keys.js';
 import { isSecret, tenantOfToken, type Context } from './authenticate.js';
-import { brief, forbidden, reasonOf, unauthenticated } from './common.js';
+import { brief, forbidden, reasonOf, unauthenticated, refusalOf } from './common.js';
 import { unverifiedIssuer } from './jwt.js';
 import { verifyToken } from './verify-token.js';
 
@@ -91,7 +91,7 @@ export async function resolveTenant(context: Context, hint: TenantHint): Promise
   try {
     return await resolve(context, hint, trace);
   } catch (error) {
-    const refusal = isPlatformError(error) ? error : unauthenticated('credential_unreadable', undefined, error);
+    const refusal = refusalOf(error);
     const kind = hint?.credential?.kind;
     const data = { reason: reasonOf(refusal), code: refusal.code, credential: typeof kind === 'string' ? kind.slice(0, 16) : 'unknown', host: brief(hint?.host, 253) };
     // The record is written after the answer. Written before it, the answer would take as long as

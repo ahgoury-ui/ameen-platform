@@ -58,6 +58,17 @@ export function unauthenticated(reason: string, detail?: string, cause?: unknown
   return new PlatformError(ErrorCodes.UNAUTHENTICATED, detail ?? `credential refused: ${reason}`, { details: { reason }, ...(cause === undefined ? {} : { cause }) });
 }
 
+/**
+ * A check of a credential that broke in a way nobody foresaw. It refuses nobody's credential: nobody is signed in, the
+ * caller may come again, and the record says that the check failed. What broke stays in `cause`, for the log only.
+ */
+export function checkFailed(cause: unknown): PlatformError {
+  return new PlatformError(ErrorCodes.UNAVAILABLE, 'the credential could not be checked', { details: { reason: 'check_failed' }, cause });
+}
+
+/** What a failed check is answered with: a refusal of the platform as it is, anything else as a check that failed. */
+export const refusalOf = (error: unknown): PlatformError => (isPlatformError(error) ? error : checkFailed(error));
+
 export function forbidden(reason: string, detail?: string): PlatformError {
   return new PlatformError(ErrorCodes.FORBIDDEN, detail ?? `refused: ${reason}`, { details: { reason } });
 }

@@ -56,24 +56,47 @@ export interface VerifiedLedger {
   readonly more: boolean;
 }
 
+/** What a second read of a ledger that was verified found, with the ledger held. */
+export interface ReadAgain {
+  /** The whole of it verifies: every record from the first retained one to the last that was verified. */
+  readonly ok: boolean;
+  /** The hash of the last record read. */
+  readonly end: Digest | undefined;
+  /** The runs of findings a verifier that begins behind `behind` finds: what a purge through there states. */
+  readonly runs: readonly AcceptedRun[];
+}
+
 /**
- * The runs of findings on the records behind `after` and up to `through`, as a verifier that begins
- * there finds them: what a purge through `after` states, so that what a recovery accepted of them
- * stays accepted. `through` is the last record that was verified: nothing added since is stated.
+ * Reads the ledger once more, from its first retained record through `through`, and gives the very
+ * same events to two verifiers and to `see`: one verifier of the whole, and one that begins behind
+ * `behind`, as a reader after a purge through there does. What a purge states of the second is
+ * signed only when the first says that this read verifies: two reads, one verified and one stated,
+ * would leave the time between them to whoever has the database.
  */
-export async function runsBehind(target: Target, deps: StoredDeps, after: number, through: number): Promise<readonly AcceptedRun[]> {
-  const last = Math.min(through, (await target.log.bounds()).last);
-  const verifier = new ChainVerifier({ ledger: target.ledger, firstSequence: after + 1, lastSequence: last }, { trustedKeys: await deps.signer.publicKeys(), crypto: deps.crypto });
-  let at = after;
+export async function readAgain(target: Target, deps: StoredDeps, { behind, through }: { readonly behind: number; readonly through: number }, see: (data: unknown) => void): Promise<ReadAgain> {
+  const { ledger, log } = target;
+  const { firstRetained, last: stored } = await log.bounds();
+  const options = { trustedKeys: await deps.signer.publicKeys(), crypto: deps.crypto };
+  const whole = new ChainVerifier({ ledger, firstSequence: firstRetained, lastSequence: through }, options);
+  const rest = new ChainVerifier({ ledger, firstSequence: behind + 1, lastSequence: through }, options);
+  const last = Math.min(through, stored);
+  let unplaced = false;
+  let at = firstRetained - 1;
   while (at < last) {
-    const events = await target.log.read(at, Math.min(PAGE, last - at));
+    const events = await log.read(at, Math.min(PAGE, last - at));
     const end = events.at(-1);
     if (!end || end.sequence <= at) break;
-    for (const event of events) verifier.add(event.data);
+    for (const event of events) {
+      whole.add(event.data);
+      if (event.sequence > behind) rest.add(event.data);
+      see(event.data);
+      if ((event.data as { readonly sequence?: unknown } | null)?.sequence !== event.sequence) unplaced = true;
+    }
     at = end.sequence;
   }
-  verifier.finish();
-  return verifier.runs.open;
+  const result = whole.finish();
+  rest.finish();
+  return { ok: result.ok && !unplaced, end: whole.end, runs: rest.runs.open };
 }
 
 export async function verifyStored(target: Target, deps: StoredDeps, options: LedgerVerifyOptions = {}): Promise<VerifiedLedger> {

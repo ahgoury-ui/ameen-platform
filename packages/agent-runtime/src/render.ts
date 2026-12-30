@@ -6,12 +6,14 @@
 import type { ActionDef, JsonValue, Locale, SlotDef, UiAction, UiPayload } from '@ameen/kernel';
 import { say } from './messages.js';
 import type { ToolView } from './pack-view.js';
-import { humanise, isLocalizedText, isRecord, listed, localized } from './text.js';
+import { humanise, isLocalizedText, isRecord, listed, localized, wholeStart } from './text.js';
 
 const MAX_ITEMS = 5;
 const MAX_FIELDS = 8;
 const MAX_DEPTH = 3;
 const MAX_CHARS = 1500;
+/** Stands where a result goes on and is not shown further. It is punctuation to the check of grounding, and states nothing. */
+const GOES_ON = '…';
 /** Not among the engine's sentences: a yes of its own would let the same word of a model pass as one of them. */
 const YES = { en: 'yes', ar: 'نعم' };
 const NO = { en: 'no', ar: 'لا' };
@@ -59,11 +61,19 @@ function lines(value: JsonValue, locale: Locale, depth: number, into: string[]):
   }
 }
 
-/** The answer for a result, as text. Long results are cut at a line. */
+/**
+ * The answer for a result, as text, of at most `MAX_CHARS` characters behind the title. A result that is one long text
+ * is cut where no word, no number in groups and nothing of the form of a secret is halved (`wholeStart`), so the guards
+ * read all of what is shown; a result of fields is cut at a line. Wherever something is left out, the sign that it goes
+ * on stands there: the answer does not pass for the whole result.
+ */
 export function textOfResult(action: ActionDef, result: JsonValue, locale: Locale): string {
   const title = localized(action.title, locale);
   const direct = plain(result, locale);
-  if (direct !== undefined) return `${title}: ${direct}`;
+  if (direct !== undefined) {
+    const start = wholeStart(direct, MAX_CHARS);
+    return start.length === direct.length ? `${title}: ${direct}` : `${title}: ${start.trimEnd()}${GOES_ON}`;
+  }
   const body: string[] = [];
   if (Array.isArray(result)) lines({ items: result }, locale, 0, body);
   else lines(result, locale, 0, body);
@@ -74,7 +84,8 @@ export function textOfResult(action: ActionDef, result: JsonValue, locale: Local
     if (size > MAX_CHARS) break;
     kept.push(line);
   }
-  return kept.length === 0 ? say('done', locale, { title }) : `${title}\n${kept.join('\n')}`;
+  if (body.length === 0) return say('done', locale, { title });
+  return [title, ...kept, ...(kept.length < body.length ? [GOES_ON] : [])].join('\n');
 }
 
 /** The pack's component for a result, when it names one. A channel that cannot draw it shows the text. */

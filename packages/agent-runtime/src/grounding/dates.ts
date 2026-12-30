@@ -36,17 +36,30 @@ function dayForms(y: string | undefined, month: number | undefined, day: number)
   return [y === undefined ? `${two(month)}-${two(day)}` : `${y}-${two(month)}-${two(day)}`];
 }
 
+/** A text with spaces where the given places are. The places stand in their order and apart; the text is put together once. */
+export function blanked(text: string, places: readonly { readonly index: number; readonly length: number }[]): string {
+  const parts: string[] = [];
+  let from = 0;
+  for (const { index, length } of places) {
+    parts.push(text.slice(from, index), ' '.repeat(length));
+    from = index + length;
+  }
+  return parts.join('') + text.slice(from);
+}
+
 /** The dates a text holds, most exact form first. A later form does not read what an earlier one has taken. */
 export function datesIn(text: string): Found[] {
   const found: Found[] = [];
   let rest = text;
   for (const [pattern, read] of FORMS) {
+    const before = found.length;
     for (const match of rest.matchAll(pattern)) {
       const forms = read(match);
       const tail = match.groups?.['tail']?.length ?? 0;
       if (forms.length > 0) found.push({ index: match.index, length: match[0].length, forms, ...(tail > 0 ? { dateLength: match[0].length - tail } : {}) });
     }
-    for (const { index, length } of found) rest = rest.slice(0, index) + ' '.repeat(length) + rest.slice(index + length);
+    // What an earlier form took is blank already: only what this one found is taken out, in one pass.
+    rest = blanked(rest, found.slice(before));
   }
   return found;
 }
@@ -67,7 +80,7 @@ export function timesIn(text: string): Found[] {
     const late = /^(?:p|م)/iu.test(half);
     found.push({ index: match.index, length: match[0].length, forms: [two24((Number(h) % 12) + (late ? 12 : 0), m)] });
   }
-  for (const { index, length } of found) rest = rest.slice(0, index) + ' '.repeat(length) + rest.slice(index + length);
+  rest = blanked(rest, found);
   for (const match of rest.matchAll(CLOCK)) {
     const [, h = '', m = ''] = match;
     if (Number(h) < 24 && Number(m) < 60) found.push({ index: match.index, length: match[0].length, forms: [two24(Number(h), m)] });

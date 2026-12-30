@@ -55,6 +55,37 @@ export function cut(text: string, chars: number): string {
   return text.length <= chars ? text : text.slice(0, chars);
 }
 
+const isSpace = (char: string | undefined): boolean => char === undefined || /\s/u.test(char);
+const isLetterOrDigit = (char: string): boolean => /[\p{L}\p{N}]/u.test(char);
+/** Where the digit stands that is nearest to a place on one side of it, with at most three characters that are neither letters nor digits between them. */
+function digitNear(text: string, at: number, step: 1 | -1): number | undefined {
+  for (let [place, gap] = [step === 1 ? at : at - 1, 0]; place >= 0 && place < text.length && gap <= 3; place += step, gap += 1) {
+    const char = text[place] as string;
+    if (/\p{N}/u.test(char)) return place;
+    if (isLetterOrDigit(char)) return undefined;
+  }
+  return undefined;
+}
+
+/**
+ * The start of a text, no longer than so many characters, that ends where nothing is cut in two: no run of characters
+ * without a space in it (a word, a thing of the form of a secret, the two halves of one character), and no number
+ * written in groups, which is digits with at most three other signs between one and the next, as the guard on card
+ * numbers reads them. What is shown of a long text is then read by the guards as a whole, and is no half of a thing
+ * they would have held back. It can be empty: one run that is longer than the room is not shown in part.
+ */
+export function wholeStart(text: string, most: number): string {
+  if (text.length <= most) return text;
+  let end = Math.max(0, most);
+  for (let before = -1; end > 0 && end !== before;) {
+    before = end;
+    while (end > 0 && !isSpace(text[end - 1]) && !isSpace(text[end])) end -= 1;
+    // Between two groups of one number: back to where that number begins.
+    for (let digit = digitNear(text, end, -1); digit !== undefined && digitNear(text, end, 1) !== undefined; digit = digitNear(text, end, -1)) end = digit;
+  }
+  return text.slice(0, end);
+}
+
 /** Whether 13 to 19 digits have the check digit of a payment card. */
 export function passesCardCheck(digits: string): boolean {
   if (!/^\d{13,19}$/.test(digits)) return false;

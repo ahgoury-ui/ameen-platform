@@ -3,7 +3,8 @@
  * writing, and the links, dates and times taken out of it so that their digits are not read again.
  */
 import { foldDigits } from '../text.js';
-import { datesIn, timesIn } from './dates.js';
+import { blanked, datesIn, timesIn } from './dates.js';
+import { linksIn } from './links.js';
 
 interface Place {
   /** Where it stands in the prepared text. */
@@ -39,12 +40,15 @@ export interface WordItem extends Place {
 }
 export type Item = LinkItem | DateItem | TimeItem | NumberItem | DigitsItem | IdentifierItem | WordItem;
 
-/** Addresses of pages and of mail, as they are written in running text. */
-export const LINK = /\b(?:https?:\/\/|www\.)[^\s<>"')\]]+|\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+/giu;
 const GLUED_BEFORE = /[\p{L}\p{N}_]$|[\p{L}\p{N}][-/.]$/u;
 const GLUED_AFTER = /^[\p{L}\p{N}_]|^[-/:.,][\p{L}\p{N}]/u;
 
-export const blank = (text: string, index: number, length: number): string => text.slice(0, index) + ' '.repeat(length) + text.slice(index + length);
+/** A text without the signs that end a sentence behind it. Walked from its end: a pattern would begin at every one of a long row of them. */
+function withoutStops(text: string): string {
+  let end = text.length;
+  while (end > 0 && '.,;:!?'.includes(text[end - 1] as string)) end -= 1;
+  return text.slice(0, end);
+}
 const edge = (char: string | undefined): boolean => char === undefined || /\s/.test(char);
 
 /** Numerals that are no decimal digits, and symbols: a circled nine, a fraction, a raised two, a pictograph of a ten. Folding would make digits or letters of them; they stay as they are written and are compared as they stand. */
@@ -75,29 +79,33 @@ export function prepare(original: string): string {
 }
 
 /** Whether a date is written onto something else, and so is part of a longer run that is no date. */
-function glued(text: string, index: number, length: number): boolean {
-  return GLUED_BEFORE.test(text.slice(Math.max(0, index - 2), index)) || GLUED_AFTER.test(text.slice(index + length, index + length + 2));
+function glued(text: readonly string[], index: number, length: number): boolean {
+  return GLUED_BEFORE.test(text.slice(Math.max(0, index - 2), index).join('')) || GLUED_AFTER.test(text.slice(index + length, index + length + 2).join(''));
 }
 
-/** Takes the links, dates and times out of a prepared text. Returns the text with spaces where they stood. */
+/**
+ * Takes the links, dates and times out of a prepared text. Returns the text with spaces where they stood. The text is
+ * held as its characters while that is done, so that taking one thing out costs its own length and not the text's.
+ */
 export function takeForms(text: string, items: Item[]): string {
-  let rest = text;
-  for (const match of text.matchAll(LINK)) {
-    const raw = match[0].replace(/[.,;:!?]+$/, '');
-    items.push({ kind: 'link', index: match.index, raw, value: raw.toLowerCase() });
-    rest = blank(rest, match.index, match[0].length);
+  const links = linksIn(text);
+  for (const { index, text: whole } of links) {
+    const raw = withoutStops(whole);
+    items.push({ kind: 'link', index, raw, value: raw.toLowerCase() });
   }
-  for (const { index, length, dateLength, forms } of datesIn(rest)) {
+  const rest = blanked(text, links.map(({ index, text: whole }) => ({ index, length: whole.length }))).split('');
+  const written = (index: number, end: number): string => rest.slice(index, end).join('');
+  for (const { index, length, dateLength, forms } of datesIn(rest.join(''))) {
     if (glued(rest, index, length)) continue;
-    items.push({ kind: 'date', index, raw: rest.slice(index, index + (dateLength ?? length)), forms });
-    const tail = dateLength === undefined ? '' : rest.slice(index + dateLength, index + length);
+    items.push({ kind: 'date', index, raw: written(index, index + (dateLength ?? length)), forms });
+    const tail = dateLength === undefined ? '' : written(index + dateLength, index + length);
     const [, hour, minutes] = /(\d{1,2}):(\d{2})/.exec(tail) ?? [];
     if (hour !== undefined && minutes !== undefined) items.push({ kind: 'time', index: index + (dateLength ?? 0), raw: tail, value: `${Number(hour)}:${minutes}` });
-    rest = blank(rest, index, length);
+    rest.fill(' ', index, index + length);
   }
-  for (const { index, length, forms } of timesIn(rest)) {
-    items.push({ kind: 'time', index, raw: rest.slice(index, index + length), value: forms[0] as string });
-    rest = blank(rest, index, length);
+  for (const { index, length, forms } of timesIn(rest.join(''))) {
+    items.push({ kind: 'time', index, raw: written(index, index + length), value: forms[0] as string });
+    rest.fill(' ', index, index + length);
   }
-  return rest;
+  return rest.join('');
 }

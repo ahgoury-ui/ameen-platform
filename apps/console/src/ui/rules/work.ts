@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { at, type Json, type Row, type RulesBlock } from '../../definition.js';
 import { effectOf, type Effect } from '../../effect.js';
 import { useUnsaved } from '../../leaving.js';
-import { NEW_LIMIT, NEW_RULE, cleaned, isRow, issuesOf, listOf, moved, type Issue } from '../../rules.js';
+import { NEW_LIMIT, NEW_RULE, isRow, issuesOf, listOf, moved, type Issue } from '../../rules.js';
 import { requestFor } from '../connect/work.js';
 import { isEnded, useAround } from '../context.js';
 
@@ -48,15 +48,17 @@ interface Written {
   readonly settings: Row;
   readonly rules: readonly Kept[];
   readonly limits: readonly Kept[];
+  /** Whether the rule set speaks of limits also when there are none. */
+  readonly saysLimits: boolean;
 }
 let last = 0;
 const kept = (row: Json, fresh = false): Kept => ({ key: (last += 1), row: isRow(row) ? row : {}, fresh });
-function writtenOf(content: Row): Written {
+export function writtenOf(content: Row): Written {
   const { rules, limits, ...settings } = content;
-  return { settings, rules: listOf(rules).map((row) => kept(row)), limits: listOf(limits).map((row) => kept(row)) };
+  return { settings, rules: listOf(rules).map((row) => kept(row)), limits: listOf(limits).map((row) => kept(row)), saysLimits: limits !== undefined };
 }
-/** The rule set that is written there. No limits are not mentioned. */
-export const contentOf = ({ settings, rules, limits }: Written): Row => cleaned({ ...settings, rules: rules.map(({ row }) => row), ...(limits.length === 0 ? {} : { limits: limits.map(({ row }) => row) }) }) as Row;
+/** The rule set that is written there: every row as it is, so that one nobody touched is stored as it was. */
+export const contentOf = ({ settings, rules, limits, saysLimits }: Written): Row => ({ ...settings, rules: rules.map(({ row }) => row), ...(limits.length === 0 && !saysLimits ? {} : { limits: limits.map(({ row }) => row) }) });
 
 function parsed(typed: string): Row | undefined {
   try {

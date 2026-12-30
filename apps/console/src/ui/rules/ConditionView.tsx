@@ -1,11 +1,12 @@
 /** @jsxRuntime automatic */
 import type { ReactNode } from 'react';
 import type { Json, Row } from '../../definition.js';
-import { FIELDS, NEW_CONDITION, VALUES, asked, isRow, kindOf, operatorsOf, partsOf, reshaped, shapeOf, takesList, typedOf, valueOf, type Shape } from '../../rules.js';
+import { FIELDS, NEW_CONDITION, VALUES, asked, isRow, kindOf, listOf, operatorsOf, partsOf, reshaped, shapeOf, takesList, typedOf, valueOf, type Shape } from '../../rules.js';
 import type { TextKey } from '../../texts/en.js';
 import { stateOf } from '../../values.js';
 import { Pick, TextBox } from '../connect/fields.js';
 import { useAround } from '../context.js';
+import { ListBox } from './ListBox.js';
 
 export interface ConditionProps {
   readonly condition: Json;
@@ -22,18 +23,20 @@ const SHAPES: readonly (readonly [Shape, TextKey])[] = [['one', 'q.shapeOne'], [
 /** As deep as the server takes them. */
 const DEEPEST = 8;
 
-function ValueInput({ condition, label, onChange }: { readonly condition: Row; readonly label: string; onChange(value: Json): void }): ReactNode {
+function ValueInput({ condition, label, onChange }: { readonly condition: Row; readonly label: string; onChange(value: Json | undefined): void }): ReactNode {
   const { texts } = useAround();
   const [field, op] = [String(condition['field'] ?? ''), String(condition['op'] ?? '')];
   const kind = kindOf(field);
   const typed = typedOf(condition['value']);
-  const give = (text: string): void => onChange(valueOf(field, op, text));
+  const give = (text: string): void => onChange(valueOf(field, op, text, condition['value']));
   const list = takesList(op);
   if (op === 'exists' || (kind === 'boolean' && !list)) return <Pick label={label} value={typed} options={[['true', texts['v.yes']], ['false', texts['v.no']]]} onPick={give} />;
   const choices = list ? undefined : VALUES[kind];
   if (choices) return <Pick label={label} value={typed} options={[...(choices.includes(typed) ? [] : [[typed, texts['u.choose']] as const]), ...choices.map((one) => [one, stateOf(texts, one)] as const)]} onPick={give} />;
   const hint = op === 'time_between' ? 'q.hintClock' : op === 'between' ? 'q.hintBetween' : list ? 'u.oneLine' : kind === 'date' ? 'q.hintDate' : field === 'time.dayOfWeek' ? 'q.hintDay' : kind === 'dynamic' ? 'q.hintOwn' : undefined;
-  return <TextBox label={label} {...(hint === undefined ? {} : { hint: texts[hint] })} long={list} plain value={typed} onType={give} />;
+  const about = { label, ...(hint === undefined ? {} : { hint: texts[hint] }) };
+  if (list) return <ListBox {...about} values={condition['value']} read={(text) => listOf(valueOf(field, op, text, condition['value']))} onChange={onChange} />;
+  return <TextBox {...about} plain value={typed} onType={give} />;
 }
 
 function Comparison({ condition, name, onChange }: Omit<ConditionProps, 'condition' | 'onRemove'> & { readonly condition: Row }): ReactNode {
@@ -47,7 +50,7 @@ function Comparison({ condition, name, onChange }: Omit<ConditionProps, 'conditi
       <Pick label={label('q.field')} value={known ? field : OWN} options={[...Object.keys(FIELDS).map((one) => [one, `${texts[`q.f.${one}` as TextKey]} (${one})`] as const), [OWN, texts['q.ownField']]]} onPick={(next) => onChange(asked(condition, { field: next }))} />
       {!known && <TextBox label={label('q.ownName')} hint={texts['q.ownNameHint']} plain value={field} onType={(next) => onChange(asked(condition, { field: next }))} />}
       <Pick label={label('q.op')} value={op} options={[...(operators.includes(op) ? [] : [[op, op] as const]), ...operators.map((one) => [one, texts[`q.op.${one}` as TextKey]] as const)]} onPick={(next) => onChange(asked(condition, { op: next }))} />
-      <ValueInput condition={condition} label={label('q.value')} onChange={(value) => onChange({ ...condition, value })} />
+      <ValueInput condition={condition} label={label('q.value')} onChange={(value) => onChange(value === undefined ? { field, op } : { ...condition, value })} />
     </div>
   );
 }

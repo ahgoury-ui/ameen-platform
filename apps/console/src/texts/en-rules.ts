@@ -2,7 +2,7 @@
 export const enRules = {
   's.ruleEditor': 'Write rules', 'h.ruleEditor': 'What you write here decides nothing. It is stored, tried on past requests, and put in force when a second person agrees.',
   'q.asJson': 'Show as JSON', 'q.asRows': 'Show as rows', 'q.rules': 'Rules', 'q.limits': 'Limits', 'q.addRule': 'Add a rule', 'q.addLimit': 'Add a limit',
-  'q.rulesHint': 'Every rule that applies is counted. The strictest effect wins, wherever the rule stands; the order is for whoever reads them.', 'q.limitsHint': 'A limit is asked only when the rules let a request through.',
+  'q.rulesHint': 'Every rule that applies is counted. The strictest effect wins, wherever the rule stands. The order matters for one thing: of several rules that hand over to a person, the first one that names a queue decides which it is.', 'q.limitsHint': 'A limit is asked only when the rules let a request through.',
   'q.version': 'Name of this version', 'q.versionHint': 'A stored version never changes. Give a new name for each.', 'q.description': 'Description', 'q.otherwise': 'When no rule applies', 'q.otherwiseHint': 'Nothing is permitted that no rule permits.',
   'q.timeZone': 'Time zone', 'q.timeZoneHint': 'Needed as soon as a rule reads the time. For example Asia/Dubai.', 'q.id': 'Name', 'q.idHint': 'Lowercase letters, digits, dots and hyphens. It is on the receipt of each request it decides.',
   'q.when': 'When', 'q.then': 'Then', 'q.effectOf': 'Effect', 'q.condition': 'Condition', 'q.shape': 'What must hold', 'q.shapeOne': 'one thing', 'q.shapeAll': 'all of these', 'q.shapeAny': 'at least one of these', 'q.shapeNot': 'not this',

@@ -43,8 +43,22 @@ function scalarOf(kind: FieldKind, typed: string): Json {
   if (kind === 'number') return numberOf(typed);
   return (kind === 'boolean' || kind === 'dynamic') && (typed === 'true' || typed === 'false') ? typed === 'true' : typed;
 }
-/** What was typed for a condition, one value on each line where it takes several. */
-export const valueOf = (field: string, op: string, typed: string): Json => (takesList(op) ? typed.split('\n').map((line) => scalarOf(kindOf(field), line)) : op === 'exists' ? typed === 'true' : scalarOf(kindOf(field), typed));
+/** The lines of a text as values. One that reads as a value that was there before is that value, an empty text too; any other blank line is only how somebody types. */
+export function listed(typed: string, before: Json | undefined, valueOfLine: (line: string) => Json): readonly Json[] {
+  const left = [...listOf(before)];
+  return typed.split('\n').flatMap((line) => {
+    const index = left.findIndex((one) => typedOf(one) === line);
+    if (index >= 0) return left.splice(index, 1);
+    return line.trim() === '' ? [] : [valueOfLine(line)];
+  });
+}
+/** What was typed for a condition, one value on each line where it takes several. Nothing for a field that is empty: the server then says that it is missing. */
+export function valueOf(field: string, op: string, typed: string, before?: Json): Json | undefined {
+  if (takesList(op)) return listed(typed, before, (line) => scalarOf(kindOf(field), line));
+  if (op === 'exists') return typed === 'true';
+  if (before !== undefined && !Array.isArray(before) && typedOf(before) === typed) return before;
+  return typed === '' ? undefined : scalarOf(kindOf(field), typed);
+}
 export const typedOf = (value: Json | undefined): string => (value === undefined || value === null ? '' : Array.isArray(value) ? value.map(typedOf).join('\n') : typeof value === 'object' ? JSON.stringify(value) : String(value));
 
 /** The condition with another field or operator, and a value only as far as it still fits. */
@@ -54,10 +68,11 @@ export function asked(condition: Row, change: { readonly field?: string; readonl
   const op = (operatorsOf(kindOf(field)) as readonly string[]).includes(wanted) ? wanted : (operatorsOf(kindOf(field))[0] as string);
   const fits = kindOf(field) === kindOf(String(condition['field'] ?? '')) && takesList(op) === takesList(before) && (op === 'exists') === (before === 'exists');
   const [first] = VALUES[kindOf(field)] ?? [];
-  return { field, op, value: fits ? (condition['value'] ?? '') : op === 'exists' ? true : takesList(op) ? [] : kindOf(field) === 'boolean' ? true : (first ?? '') };
+  const value = fits ? condition['value'] : op === 'exists' ? true : takesList(op) ? [] : kindOf(field) === 'boolean' ? true : first;
+  return { field, op, ...(value === undefined ? {} : { value }) };
 }
 
-export const NEW_CONDITION: Row = { field: 'action.id', op: 'eq', value: '' };
+export const NEW_CONDITION: Row = { field: 'action.id', op: 'eq' };
 export const NEW_RULE: Row = { id: '', when: NEW_CONDITION, effect: 'deny' };
 export const NEW_LIMIT: Row = { id: '', kind: 'velocity', actions: [], per: 'customer', windowSeconds: 86_400, maxCount: 5, effect: 'escalate' };
 
@@ -85,8 +100,12 @@ export const without = (row: Row, change: Readonly<Record<string, Json | undefin
 const OF_EFFECT: Readonly<Record<string, string>> = { confirm: 'confirmation', step_up: 'requiredAuthLevel', escalate: 'queue' };
 /** Another effect: what belonged to the one before goes with it. */
 export const withEffect = (rule: Row, effect: string): Row => without(rule, { ...Object.fromEntries(Object.entries(OF_EFFECT).filter(([one]) => one !== effect).map(([, member]) => [member, undefined])), effect });
-/** Another kind of limit, with the members that kind has. */
-export const withKind = (limit: Row, kind: string): Row => (kind === 'ceiling' ? without(limit, { kind, max: limit['max'] ?? '0', per: undefined, windowSeconds: undefined, maxCount: undefined, maxTotal: undefined }) : { ...NEW_LIMIT, ...without(limit, { kind, max: undefined }) });
+/** Another kind of limit, with the members that kind has. What it does when it is passed stays, also where it does not say so and refuses. */
+export function withKind(limit: Row, kind: string): Row {
+  if (kind === 'ceiling') return without(limit, { kind, max: limit['max'] ?? '0', per: undefined, windowSeconds: undefined, maxCount: undefined, maxTotal: undefined });
+  const { effect: _effect, ...fresh } = NEW_LIMIT;
+  return { ...fresh, ...without(limit, { kind, max: undefined }) };
+}
 
 export function moved<T>(items: readonly T[], from: number, by: -1 | 1): readonly T[] {
   const to = from + by;
@@ -94,14 +113,6 @@ export function moved<T>(items: readonly T[], from: number, by: -1 | 1): readonl
   const next = [...items];
   [next[from], next[to]] = [next[to] as T, next[from] as T];
   return next;
-}
-
-/** What is sent: lines nobody wrote on are no values, and neither is a field nobody filled in, so that the server says it is missing. */
-export function cleaned(value: Json): Json {
-  if (Array.isArray(value)) return (value as readonly Json[]).filter((item) => item !== '').map(cleaned);
-  if (!isRow(value)) return value;
-  const blank = Object.hasOwn(value, 'field') && Object.hasOwn(value, 'op');
-  return Object.fromEntries(Object.entries(value).filter(([name, item]) => !(blank && name === 'value' && item === '')).map(([name, item]) => [name, cleaned(item)])) as Row;
 }
 
 export interface Issue {

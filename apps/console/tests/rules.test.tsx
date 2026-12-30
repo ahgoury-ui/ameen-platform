@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import type { Effect } from '../src/effect.js';
 import { effectState } from '../src/effect.js';
 import type { Json, Row, RulesBlock } from '../src/definition.js';
-import { asked, cleaned, issuesAt, issuesElsewhere, lineOf, moved, reshaped, valueOf, withEffect, withKind } from '../src/rules.js';
+import { asked, issuesAt, issuesElsewhere, lineOf, moved, reshaped, valueOf, withEffect, withKind } from '../src/rules.js';
 import { SCREENS } from '../src/screens/index.js';
 import { ar } from '../src/texts/ar.js';
 import { en } from '../src/texts/en.js';
@@ -15,7 +15,7 @@ import { EffectView } from '../src/ui/rules/EffectView.js';
 import { RowCard } from '../src/ui/rules/RowCard.js';
 import { LimitForm, RuleForm } from '../src/ui/rules/RuleForm.js';
 import { RulesView } from '../src/ui/rules/RulesView.js';
-import { contentOf } from '../src/ui/rules/work.js';
+import { contentOf, writtenOf } from '../src/ui/rules/work.js';
 import { show, unreadable } from './helpers.js';
 
 const TEXTS = { en, ar } as const;
@@ -39,6 +39,7 @@ for (const language of LANGUAGES) {
   test(`the editor, ${language}: every rule and limit is a row, and every part of one has a name`, () => {
     const html = show(<RulesView block={editor} answer={{ from: 'rules_in_force', start: RULES }} />, language);
     assert.deepEqual(unreadable(html), []);
+    assert.match(html, /<code dir="ltr">amount<\/code>/, 'where the quantity is found has no field here, and that it is there is said');
     for (const text of ['large-at-night', 'rest', 'few', texts['q.addRule'], texts['q.make'], texts['q.store']]) assert.ok(html.includes(text), text);
     for (const form of [<RuleForm row={RULE} onChange={nothing} />, <LimitForm row={(RULES['limits'] as readonly Row[])[0] as Row} onChange={nothing} />, <LimitForm row={{ id: 'one', kind: 'ceiling', actions: ['*'], max: '10' }} onChange={nothing} />, <ConditionView condition={RULE['when'] as Json} name="1" onChange={nothing} />]) {
       const shown = show(<section><h3>x</h3>{form}</section>, language);
@@ -84,10 +85,10 @@ for (const language of LANGUAGES) {
 }
 
 test('a rule set goes through the editor and comes out as it was, with what has no field here', () => {
-  const keep = (rows: Json): { key: number; row: Row; fresh: boolean }[] => (rows as readonly Row[]).map((row, key) => ({ key, row, fresh: false }));
-  const { rules, limits, ...settings } = RULES;
-  assert.deepEqual(contentOf({ settings, rules: keep(rules as Json), limits: keep(limits as Json) }), RULES);
-  assert.equal('limits' in contentOf({ settings, rules: [], limits: [] }), false);
+  assert.deepEqual(contentOf(writtenOf(RULES)), RULES);
+  const { limits: _limits, ...without } = RULES;
+  assert.equal('limits' in contentOf(writtenOf(without)), false);
+  assert.deepEqual(contentOf(writtenOf({ ...without, limits: [] }))['limits'], []);
 });
 
 test('conditions are put together in another way without losing one', () => {
@@ -107,13 +108,24 @@ test('a value is what the field takes, and is dropped only where it no longer fi
   assert.deepEqual(asked(LARGE as Row, { op: 'lte' }), { ...LARGE, op: 'lte' });
   assert.deepEqual(asked(LARGE as Row, { field: 'time.clock' }), { field: 'time.clock', op: 'time_between', value: [] });
   assert.deepEqual(asked(LARGE as Row, { field: 'customer.authLevel' }), { field: 'customer.authLevel', op: 'gt', value: 'anonymous' });
-  assert.deepEqual(cleaned({ when: { field: 'action.id', op: 'eq', value: '' }, actions: ['a', '', 'b'] }), { when: { field: 'action.id', op: 'eq' }, actions: ['a', 'b'] }, 'nothing nobody wrote is sent as if somebody had');
+  assert.deepEqual([valueOf('action.id', 'eq', ''), valueOf('action.id', 'in', 'a\n\nb\n'), valueOf('action.id', 'in', '')], [undefined, ['a', 'b'], []], 'nothing nobody wrote is sent as if somebody had');
+  assert.equal('value' in asked(LARGE as Row, { field: 'action.id' }), false);
+});
+
+test('beside what is typed, what was there stays as it was, an empty text and a word that reads like a number or a truth too', () => {
+  assert.deepEqual(valueOf('args.note', 'in', '\nnone\nother', ['', 'none']), ['', 'none', 'other']);
+  assert.deepEqual(valueOf('args.note', 'in', '\nnone\n', ['', 'none']), ['', 'none'], 'a line that was only begun is nothing');
+  assert.deepEqual(valueOf('args.note', 'in', 'none', ['', 'none']), ['none'], 'who takes the empty line out takes the empty text out');
+  assert.deepEqual(valueOf('args.gift', 'not_in', 'true\ntrue', ['true']), ['true', true]);
+  assert.deepEqual(asked({ field: 'args.note', op: 'eq', value: '' }, { op: 'neq' }), { field: 'args.note', op: 'neq', value: '' });
 });
 
 test('what belongs to one effect or one kind of limit goes with it, and rows keep to their ends', () => {
   assert.deepEqual(Object.keys(withEffect(RULE, 'deny')).sort(), ['description', 'effect', 'id', 'reason', 'when']);
   assert.deepEqual(withEffect(RULE, 'confirm'), RULE);
   assert.deepEqual(withKind({ id: 'a', kind: 'velocity', actions: ['*'], per: 'customer', windowSeconds: 1, maxCount: 1, maxTotal: '5' }, 'ceiling'), { id: 'a', kind: 'ceiling', actions: ['*'], max: '0' });
-  assert.equal(withKind({ id: 'a', kind: 'ceiling', actions: ['*'], max: '5' }, 'velocity')['max'], undefined);
+  const velocity = withKind({ id: 'a', kind: 'ceiling', actions: ['*'], max: '5' }, 'velocity');
+  assert.deepEqual(['max' in velocity, 'effect' in velocity], [false, false], 'one that refuses without saying so does so still');
+  assert.equal(withKind({ id: 'a', kind: 'ceiling', actions: ['*'], max: '5', effect: 'escalate' }, 'velocity')['effect'], 'escalate');
   assert.deepEqual([moved([1, 2, 3], 1, -1), moved([1, 2, 3], 0, -1), moved([1, 2, 3], 2, 1)], [[2, 1, 3], [1, 2, 3], [1, 2, 3]]);
 });

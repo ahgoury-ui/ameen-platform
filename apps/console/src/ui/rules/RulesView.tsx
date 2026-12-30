@@ -40,15 +40,20 @@ function Rows({ work, part }: { readonly work: RuleWork; readonly part: Part }):
   );
 }
 
+/** What has a field here. The form of a rule set is always the same. */
+const SHOWN: readonly string[] = ['schema', 'version', 'description', 'defaultEffect', 'timeZone'];
+
 function Settings({ work }: { readonly work: RuleWork }): ReactNode {
   const { texts } = useAround();
   const { settings, set } = work;
+  const more = Object.keys(settings).filter((name) => !SHOWN.includes(name));
   return (
     <>
       <TextBox label={texts['q.version']} hint={texts['q.versionHint']} plain value={typedOf(settings['version'])} onType={(version) => set({ ...settings, version })} />
       <TextBox label={texts['q.description']} value={typedOf(settings['description'])} onType={(description) => set(without(settings, { description }))} />
       <Pick label={texts['q.otherwise']} hint={texts['q.otherwiseHint']} value={typedOf(settings['defaultEffect'] ?? 'deny')} options={(['deny', 'escalate'] as const).map((one) => [one, stateOf(texts, one)])} onPick={(defaultEffect) => set({ ...settings, defaultEffect })} />
       <TextBox label={texts['q.timeZone']} hint={texts['q.timeZoneHint']} plain value={typedOf(settings['timeZone'])} onType={(timeZone) => set(without(settings, { timeZone }))} />
+      {more.length > 0 && <p className="hint">{texts['q.moreInJson']}: <code dir="ltr">{more.join(', ')}</code></p>}
     </>
   );
 }

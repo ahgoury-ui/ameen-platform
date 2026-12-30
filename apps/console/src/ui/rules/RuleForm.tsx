@@ -1,11 +1,12 @@
 /** @jsxRuntime automatic */
 import type { ReactNode } from 'react';
 import { at, type Json, type Row } from '../../definition.js';
-import { EFFECTS, VALUES, isRow, listOf, numberOf, typedOf, withEffect, withKind, without } from '../../rules.js';
+import { EFFECTS, VALUES, isRow, listed, numberOf, typedOf, withEffect, withKind, without } from '../../rules.js';
 import { stateOf } from '../../values.js';
 import { Check, Pick, TextBox } from '../connect/fields.js';
 import { useAround } from '../context.js';
 import { ConditionView } from './ConditionView.js';
+import { ListBox } from './ListBox.js';
 
 export interface FormProps {
   readonly row: Row;
@@ -84,7 +85,7 @@ export function LimitForm({ row, onChange }: FormProps): ReactNode {
     <>
       <TextBox label={texts['q.id']} hint={texts['q.idHint']} plain value={typedOf(row['id'])} onType={(id) => onChange({ ...row, id })} />
       <Pick label={texts['q.limitKind']} value={kind} options={withOwn(kind, [['velocity', texts['q.velocity']], ['ceiling', texts['q.ceiling']]])} onPick={(next) => onChange(withKind(row, next))} />
-      <TextBox label={texts['q.actions']} hint={texts['q.actionsHint']} long plain value={listOf(row['actions']).map(typedOf).join('\n')} onType={(typed) => onChange({ ...row, actions: typed.split('\n').map((line) => line.trim()) })} />
+      <ListBox label={texts['q.actions']} hint={texts['q.actionsHint']} values={row['actions']} read={(typed) => listed(typed, row['actions'], (line) => line.trim())} onChange={(actions) => onChange({ ...row, actions })} />
       {kind === 'ceiling' ? <TextBox label={texts['q.max']} hint={texts['q.maxTotalHint']} plain value={typedOf(row['max'])} onType={(max) => onChange({ ...row, max })} /> : <Velocity row={row} onChange={onChange} />}
       <TextBox label={texts['q.currency']} hint={texts['q.currencyHint']} plain value={typedOf(row['currency'])} onType={(currency) => onChange(without(row, { currency }))} />
       <Pick label={texts['q.limitEffect']} value={effect} options={withOwn(effect, (['deny', 'escalate'] as const).map((one) => [one, stateOf(texts, one)]))} onPick={(next) => onChange({ ...row, effect: next })} />

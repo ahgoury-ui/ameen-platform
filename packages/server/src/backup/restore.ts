@@ -5,7 +5,7 @@
  */
 import { ErrorCodes, PlatformError, isPlatformError, isoTimestamp, platformScope, systemClock, tenantScope, type TenantScope } from '@ameen/kernel';
 import { PostgresStore, SqliteStore, openCopyTarget, type CopyPlace, type CopyTarget, type KeysState, type SealingOptions, type StoreAdapter } from '@ameen/store';
-import { LEDGER_STREAM, createTrust, type LedgerSigner, type Trust } from '@ameen/trust';
+import { LEDGER_STREAM, createTrust, wrongIn, type LedgerSigner, type Trust, type Verdict } from '@ameen/trust';
 import { RESERVED_TENANT, createPlatformLog } from '../platform-log.js';
 import { readCopy, type CopyHeader, type Counts } from './copy-file.js';
 
@@ -85,11 +85,12 @@ async function lookThrough(options: RestoreOptions, target: CopyTarget, { takenA
     const ledgers: { ledger: string; records: number }[] = [];
     const [damage, erasing, unreadable, replaced, found]: [string[], string[], string[], string[], Set<string>] = [[], [], [], [], new Set()];
     const verify = async (scope: Parameters<Trust['ledger']['verify']>[0], ledger: string): Promise<void> => {
-      const { records, findings } = await trust.ledger.verify(scope).catch(closedLedger(store, ledger === PLATFORM_LEDGER ? undefined : tenantScope(ledger.slice('tenant/'.length))));
+      const { records, ...verdict } = await trust.ledger.verify(scope).catch(closedLedger(store, ledger === PLATFORM_LEDGER ? undefined : tenantScope(ledger.slice('tenant/'.length))));
       // A ledger of which a record does not open was not counted: it is among the damage, not among those that were looked at.
       if (records !== undefined) ledgers.push({ ledger, records });
-      if (findings.length > 0) found.add(ledger);
-      damage.push(...findings.map(({ code, sequence, detail }) => `${ledger}: ${code}${sequence === undefined ? '' : ` at record ${sequence}`}: ${detail}`));
+      // By the verdict, never by an empty list: more may be wrong than is listed one by one, and then the runs say what.
+      if (!verdict.ok) found.add(ledger);
+      damage.push(...wrongIn(verdict).map((line) => `${ledger}: ${line}`));
     };
     await verify(platformScope(), PLATFORM_LEDGER);
     let documents = 0;
@@ -140,7 +141,7 @@ const closed = (error: unknown): error is PlatformError => isPlatformError(error
  * that ledger, with the record where that can be found, and not an end of the restore for everybody. A store or a key service that
  * does not answer is no damage, and stays an error.
  */
-function closedLedger(store: StoreAdapter, tenant: TenantScope | undefined): (error: unknown) => Promise<{ readonly records: undefined; readonly findings: readonly { readonly code: string; readonly sequence?: number; readonly detail: string }[] }> {
+function closedLedger(store: StoreAdapter, tenant: TenantScope | undefined): (error: unknown) => Promise<Verdict & { readonly records: undefined }> {
   return async (error) => {
     if (!closed(error)) throw error;
     const first = tenant && (await firstClosed(store, tenant));
@@ -148,7 +149,7 @@ function closedLedger(store: StoreAdapter, tenant: TenantScope | undefined): (er
     // The platform's own ledger has no key state of its own to be asked for: the reason may be the same as for a tenant whose key is not the right one.
     const place = tenant ? '' : '. If the place where the keys are kept, or the key they are wrapped under, is not the one this copy belongs to, this is what it looks like: put the right one there, and do not accept';
     const detail = `what is stored does not open, or is not what the platform stored (${error.message})${where}; the ledger could not be checked, and cannot be recovered by the operators. Damage among its last records stops whoever it belongs to; damage further back does not, and the ledger then goes on without a check${place}`;
-    return { records: undefined, findings: [{ code: 'unreadable', ...(first?.sequence === undefined ? {} : { sequence: first.sequence }), detail }] };
+    return { records: undefined, ok: false, findings: [{ code: 'unreadable', ...(first?.sequence === undefined ? {} : { sequence: first.sequence }), detail }] };
   };
 }
 

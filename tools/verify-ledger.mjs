@@ -17,7 +17,7 @@
  */
 import { closeSync, createReadStream, openSync, readFileSync, readSync } from 'node:fs';
 import { parseArgs } from 'node:util';
-import { ExportVerifier, compareRecords, verifyParcel } from '@ameen/trust';
+import { ExportVerifier, compareRecords, runsSaid, verifyParcel, wrongIn } from '@ameen/trust';
 
 /**
  * @param {string} path
@@ -79,12 +79,15 @@ const sayJson = (result) => console.log(JSON.stringify(result, null, 2).replace(
 function print(result, inside = false) {
   for (const notice of result.notices) say(`note: ${notice}`);
   for (const { code, sequence, detail } of result.accepted) say(`accepted by a signed recovery: ${code} at record ${sequence}: ${detail}`);
-  for (const { code, sequence, detail } of result.findings) complain(`${code}${sequence === undefined ? '' : ` at record ${sequence}`}: ${detail}`);
+  // The findings one by one, then the runs that hold more than is listed: the verdict counts both.
+  for (const line of wrongIn(result)) complain(line);
+  const unlisted = (result.runs ?? []).reduce((sum, run) => sum + run.unlisted, 0);
+  const found = `${result.findings.length} finding${result.findings.length === 1 ? '' : 's'}${unlisted > 0 ? ` listed one by one, and ${unlisted} more in the runs` : ''}`;
   const span = `${result.ledger || 'unknown ledger'}, records ${result.firstSequence} to ${result.lastSequence}`;
   const counts = `${result.records} records, ${result.checkpoints} checkpoints, ${result.receipts} receipts, ${result.purges} purges`;
   if (inside) (result.ok ? say : complain)(`the ledger inside ${result.ok ? 'holds together' : 'does not hold'}: ${span} (${counts})`);
   else if (result.ok) say(`verify-ledger: VERIFIED ${span} (${counts})`);
-  else complain(`verify-ledger: NOT VERIFIED ${span} (${counts}); ${result.findings.length} finding${result.findings.length === 1 ? '' : 's'}`);
+  else complain(`verify-ledger: NOT VERIFIED ${span} (${counts}); ${found}`);
 }
 
 /** @param {import('@ameen/trust').ParcelVerification} result @param {boolean} against */
@@ -154,7 +157,7 @@ async function checkParcel({ file, against, options }) {
       const record = lineOf(line);
       if (record && result.records.has(record.sequence)) wanted.push(record);
     });
-    if (!exported.ok) findings.push({ code: 'ledger_invalid', detail: `the export to hold it against does not verify: ${exported.findings.map(({ detail }) => detail).slice(0, 3).join('; ')}` });
+    if (!exported.ok) findings.push({ code: 'ledger_invalid', detail: `the export to hold it against does not verify: ${[...exported.findings.map(({ detail }) => detail), ...runsSaid(exported)].slice(0, 3).join('; ')}` });
     findings.push(...compareRecords(result.records, wanted));
   }
   if (findings.length === 0 && options.minSequence !== undefined && !result.ledger && against === undefined) throw new Error('--min-sequence is asked of a whole ledger, and there is none in this file; name an exported one with --against');

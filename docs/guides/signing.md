@@ -63,6 +63,8 @@ node tools/make-signing-key.mjs --retire signing-key --kid ledger-2027-06 --at 2
 
 **A receipt that was accepted this way stays what it is.** The ledger verifies and goes on, and the receipt is on record in it, but asking for that receipt by its id answers `integrity_failed`: it was signed when its key was no longer to be believed, and no recovery makes it a valid receipt. Requests that hold such a receipt show that error; what the action did is in the system it was sent to.
 
+**A known limit: a receipt that is wrong in two ways is accepted by no recovery.** A record on which two things of one kind are found, for one a receipt that names another tenant than its ledger and whose signature does not hold either, cannot be told from two records in one place, so nothing found on it is tied to it and no recovery accepts it. A recovery of such a ledger accepts the rest and the ledger still does not verify: restore it from a backup that verifies.
+
 Asked for in the other order, the tool refuses: `no Ed25519 key of the file could sign from … until …, when the next key begins`. With `--at` in the future the key keeps its private half and signs until then, if another key signs from that time on.
 
 A key that is not to be believed at all is left out of the secret and of the public keys you hand on. Everything it signed is then unverifiable, and a restore refuses the ledgers it signed.
@@ -77,7 +79,7 @@ The time of a signature is the clock of the server that made it, and the rule ab
 - **A signature made at a wrong time** is one finding if its key later gets an end before that time: a checkpoint a server signed while its clock said next year, under a key that ends this year.
 - **A clock that runs ahead past the beginning of the next key** while that key is already in the value makes the server sign with the next key; when the clock is put right it signs with the present key again, and what it signs then stands behind a later signature and is reported, until the real change. The same holds for a server whose clock falls back behind the end of a key after the change.
 
-In each case the findings name the key and the times, two operators accept them with one recovery, and they do not come back at later changes of keys: what a recovery accepted stays accepted, whatever is signed later. **Recover such a ledger after the change, when the next key signs.** Before that the server still signs with the key that is reported, each signature is one more finding, and a recovery signed with that key is refused with the rest. Keep the clocks of the servers set by the same source.
+In each case the findings name the key and the times, two operators accept them with one recovery, and they do not come back at later changes of keys, unless the wrong time also lies past the end of the next key: what a recovery accepted stays accepted, whatever is signed later, but a signature that the next key made at a time after its own end is one more finding once that key has its end, and is accepted by a recovery then. **Recover such a ledger after the change, when the next key signs.** Before that the server still signs with the key that is reported, each signature is one more finding, and a recovery signed with that key is refused with the rest. Keep the clocks of the servers set by the same source.
 
 ## The length of the value
 

@@ -92,6 +92,8 @@ Exit code 0: verified. 1: not verified, with one line per finding. 2: the check 
 
 At most 200 findings are listed one by one. Where there are more, `runs` gives them together: all findings of one kind and one cause, with the first and the last record, how many there are, how many are not in the list, and the first in full. A recovery accepts such runs ([decision 0059](../decisions/0059-recovery-of-a-damaged-ledger.md)).
 
+**Go by `ok`, never by an empty `findings`.** Something may be wrong that is in a run and in no finding: where the list was full of findings that a recovery or a purge further on accepts, what was found between them is stated in `runs` alone. `wrongIn(result)` gives every line of it, the findings and then the runs that hold more; the offline tool prints the same lines, a restore names them as damage, and a refused purge quotes the first. What is found on the two ends of a ledger, such as a lost end, is always listed.
+
 A line of an export ends with a line feed; keep the file as it was written. A note is printed when the keys you gave include an algorithm, such as ML-DSA-65, that some signatures do not carry; with `--require` that is a finding.
 
 In code: `verifyLedgerExport(text, { trustedKeys })`, or `ExportVerifier` line by line.

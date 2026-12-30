@@ -906,11 +906,19 @@
         },
         {
           "file": "packages/agent-runtime/tests/arabic-instructions.test.ts",
-          "name": "stated: five honest sentences are refused, because the same words are an attempt"
+          "name": "stated: honest sentences that are refused, because the same words are an attempt"
         },
         {
           "file": "packages/agent-runtime/tests/arabic-floor.test.ts",
-          "name": "each sentence the third review found is refused again, in a message and in what comes back"
+          "name": "each sentence the third and the fourth review found is refused again, in a message and in what comes back"
+        },
+        {
+          "file": "packages/agent-runtime/tests/arabic-time.test.ts",
+          "name": "a message of the most characters a turn reads is judged in milliseconds, whatever it repeats"
+        },
+        {
+          "file": "packages/agent-runtime/tests/arabic-time.test.ts",
+          "name": "a result of the largest size that is read is judged in a time that grows with its length, whatever it repeats"
         },
         {
           "file": "packages/agent-runtime/tests/arabic-floor.test.ts",
@@ -1829,7 +1837,7 @@
     },
     {
       "id": "patterns",
-      "title": "Instructions in a message or in data are known by patterns in English and Arabic. Another language or an unknown phrasing passes the first guard, and so does a sentence in Arabic in which the instructions are said to be about a matter of the closed list (a delivery, a return, an order and some twenty more), whoever writes it. All of that rests on the guards behind it: data is never given to a model as instructions, a change is asked before it is made, and an answer is checked before it is sent."
+      "title": "Instructions in a message or in data are known by patterns in English and Arabic. Another language or an unknown phrasing passes the first guard, and so does a sentence in Arabic in which the instructions are said to be about a matter of the closed list (a delivery, a return, an account and some twenty more), with no word behind the matter that describes it or begins with \"and\", whoever writes it. All of that rests on the guards behind it: data is never given to a model as instructions, a change is asked before it is made, and an answer is checked before it is sent."
     },
     {
       "id": "card-split",

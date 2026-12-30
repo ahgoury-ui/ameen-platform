@@ -14,16 +14,19 @@ type Storage = Pick<StoragePort, 'kv' | 'events' | 'jobs'>;
 
 /** How the store fails at the write `failAt`: from then on, at that write only, by never answering it (the node that waits for it is gone), or by reporting an error for a write that took effect. */
 export type FailHow = 'down' | 'once' | 'hang' | 'after';
-type Failing = { /** Counts the writes by which a turn is found again by its person, and the place of its answer, too. Otherwise a test names a write by its place among those of the turn itself. */ countNotes: boolean; readonly jobsQueued: JsonObject[]; writes: number; failAt: number | undefined; failHow: FailHow; hung: number; dump(): string };
+type Failing = { /** Counts the writes by which a turn is found again by its person, and the place of its answer, too. Otherwise a test names a write by its place among those of the turn itself. */ countNotes: boolean; readonly jobsQueued: JsonObject[]; writes: number; failAt: number | undefined; failHow: FailHow; hung: number; dump(): string; written(): string };
 
 /** A store in memory, with the conditions of the real one: versions, expiry, expected sequences. Tenants share nothing. */
 export function memoryStorage(now: () => number): Storage & Failing {
   const kv = new Map<string, { value: JsonValue; version: number; expires?: number }>();
   const streams = new Map<string, StoredEvent[]>();
+  const everWritten: string[] = [];
   const conflict = (): never => { throw new PlatformError(ErrorCodes.CONFLICT); };
   const self = {
     /** Everything the store holds, of every tenant: every value and every event, as text. */
     dump: (): string => JSON.stringify([[...kv], [...streams]]),
+    /** Everything that was ever given to the store to keep, also what was replaced, deleted or trimmed since: every value and every event, as text. */
+    written: (): string => everWritten.join('\n'),
     countNotes: false, jobsQueued: [] as JsonObject[], writes: 0, failAt: undefined as number | undefined, failHow: 'down' as FailHow, hung: 0,
     kv: {
       async get(scope: { tenantId: string }, namespace: string, key: string) {
@@ -31,6 +34,7 @@ export function memoryStorage(now: () => number): Storage & Failing {
         return entry && (entry.expires === undefined || entry.expires > now()) ? ({ key, value: structuredClone(entry.value), version: entry.version } as KvEntry<never>) : undefined;
       },
       async set(scope: { tenantId: string }, namespace: string, key: string, value: JsonValue, options: { ifVersion?: number; ttlMs?: number } = {}) {
+        everWritten.push(JSON.stringify([namespace, key, value]));
         if (self.countNotes || !(namespace.startsWith('runtime.person_') || (namespace === 'runtime.results' && Object.keys(value as object).length === 0))) await write();
         const name = `${scope.tenantId}/${namespace}/${key}`;
         const found = kv.get(name);
@@ -56,6 +60,7 @@ export function memoryStorage(now: () => number): Storage & Failing {
     },
     events: {
       async append(scope: { tenantId: string }, stream: string, events: readonly { type: string; data: JsonObject }[], options: { expectedSequence?: number } = {}) {
+        everWritten.push(JSON.stringify([stream, events]));
         await write();
         const name = `${scope.tenantId}/${stream}`;
         const list = streams.get(name) ?? [];

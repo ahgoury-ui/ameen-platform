@@ -57,6 +57,8 @@ test('damage that has no finding of its own, because the list was full of what a
   const exported = await offline(f, alterLine(lines, changed));
   assert.equal(exported.ok, false, 'the offline check goes by what the chain found, not by an empty list');
   assert.deepEqual(wrongIn(exported), [`hash_mismatch at record ${changed}: 1 finding that is not listed one by one: the content does not match its hash: the record was changed`]);
+  // Where neither a finding nor a run says it, a verdict that is not ok still has a line.
+  assert.deepEqual([wrongIn({ ok: false, findings: [] }), wrongIn({ ok: true, findings: [] })], [['more is wrong than is listed one by one'], []]);
   alter(f, changed);
   const stored = await f.ledger.verify(f.shop);
   // Nothing is listed, and the ledger does not verify: `ok` counts what is in the runs.

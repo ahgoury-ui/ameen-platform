@@ -90,6 +90,9 @@ function without(text: string, spans: readonly CardSpan[]): { readonly text: str
   return { text: cleaned + text.slice(from), removed };
 }
 
+/** A text that did not come from the customer, with every whole card number in it taken out: what a document says, or what was read from a picture. */
+export const withoutCardNumbers = (text: string): { readonly text: string; readonly removed: number } => without(text, cardSpansIn(text));
+
 /** Refuses known attempts at the instructions, and removes whole card numbers and things of the form of a secret. Called by `intake.ts` and nowhere else. */
 export function guardInput(text: string): InputCheck {
   const cards = without(text, cardSpansIn(text));

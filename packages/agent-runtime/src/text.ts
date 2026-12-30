@@ -75,8 +75,11 @@ export interface DigitRun {
   readonly ends: readonly number[];
 }
 
-/** What may stand between two groups of one number: spaces of every kind, line ends, comma, full stop, dashes of every kind, slashes, underscore, and dots and bars used as bullets. Not a colon and not a plus: those are a time and a sum. */
-const BETWEEN = /[\s,.\p{Pd}\u2212/\\_\u00b7\u2022|]/u;
+/**
+ * What may stand between two groups of one number: spaces of every kind, line ends, comma, full stop, dashes of every kind, slashes, underscore, and dots and bars used as bullets;
+ * and as Arabic is typed: its comma, its signs for thousands and for decimals, and the line that stretches a word, which is typed for a dash. Not a colon and not a plus: those are a time and a sum.
+ */
+const BETWEEN = /[\s,.\p{Pd}\u2212/\\_\u00b7\u2022|\u060c\u066b\u066c\u0640]/u;
 /** How many such characters at most. */
 const MAX_BETWEEN = 3;
 

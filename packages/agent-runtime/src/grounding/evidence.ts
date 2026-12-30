@@ -58,27 +58,43 @@ function addWord(sets: Sets, word: string): void {
   for (const base of basesOf(plain)) if (base.length >= 3) sets.stems.add(base);
 }
 
-/** A date in every form somebody may write it who leaves the year or the day out, with the names of its month and of its weekday. */
-function addDate(sets: Sets, form: string): void {
+/** The words of the names of a month or of a weekday. They are the same for every date, and are folded once. */
+const NAME_WORDS = new Map<readonly string[], readonly string[]>();
+function wordsOfNames(names: readonly string[]): readonly string[] {
+  const known = NAME_WORDS.get(names);
+  if (known !== undefined) return known;
+  const words = names.flatMap((name) => wordsOf(name));
+  // Only the fixed lists of names are kept: a list made for one call would be kept for nothing.
+  if (names.length > 0) NAME_WORDS.set(names, words);
+  return words;
+}
+
+/**
+ * A date in every form somebody may write it who leaves the year or the day out, with the names of its month and of its
+ * weekday. A form that was added before adds nothing, and is not gone through again: a result may hold tens of thousands of dates.
+ */
+function addDate(sets: Sets, form: string, seen: Set<string>): void {
+  if (seen.has(form)) return;
+  seen.add(form);
   const [first = '', second = '', third] = form.split('-');
   if (third === undefined) {
     sets.dates.add(form);
     const month = first.length === 4 ? second : first;
-    for (const name of shorterForms(`0000-${month}-01`).monthNames) for (const word of wordsOf(name)) addWord(sets, word);
+    for (const word of wordsOfNames(shorterForms(`0000-${month}-01`).monthNames)) addWord(sets, word);
     if (first.length === 4) sets.numbers.add(first);
     else sets.days.add(String(Number(second)));
     return;
   }
   const { forms, monthNames, year } = shorterForms(form);
   for (const shorter of forms) sets.dates.add(shorter);
-  for (const name of [...monthNames, ...weekdayNames(form)]) for (const word of wordsOf(name)) addWord(sets, word);
+  for (const word of [...wordsOfNames(monthNames), ...wordsOfNames(weekdayNames(form))]) addWord(sets, word);
   sets.numbers.add(year);
   sets.days.add(String(Number(third)));
 }
 
-function collect(sets: Sets, item: Item): void {
+function collect(sets: Sets, item: Item, seen: Set<string>): void {
   if (item.kind === 'link') sets.links.add(item.value);
-  else if (item.kind === 'date') for (const form of item.forms) addDate(sets, form);
+  else if (item.kind === 'date') for (const form of item.forms) addDate(sets, form, seen);
   else if (item.kind === 'time') sets.times.add(item.value);
   else if (item.kind === 'identifier') sets.tokens.add(item.value);
   else if (item.kind === 'word') addWord(sets, item.value);
@@ -104,11 +120,12 @@ export function createEvidence(): Evidence {
     numbers: new Set(), negatives: new Set(), positives: new Set(), percents: new Set(), dates: new Set(), days: new Set(), times: new Set(), words: new Set(), stems: new Set(), digits: new Set(), tokens: new Set(), links: new Set(), counts: new Map(), runs: new Set(),
   };
   let added = 0;
+  const seen = new Set<string>();
   const addText = (text: string): void => {
     added += 1;
     for (const run of digitRuns(text)) sets.runs.add(run.digits);
     for (const word of wordsOf(text)) addWord(sets, word);
-    for (const item of read(text).items) collect(sets, item);
+    for (const item of read(text).items) collect(sets, item, seen);
   };
   const add = (value: JsonValue, names: readonly string[], depth: number): void => {
     if (typeof value === 'string') addText(value);
@@ -133,10 +150,17 @@ export function createEvidence(): Evidence {
   return { ...sets, add: (value) => add(value, UNNAMED, 0), addText, get empty() { return added === 0; } };
 }
 
+/** An address without the slashes at its end. Walked from its end: a pattern would begin at every one of a long row of them. */
+function withoutSlashes(link: string): string {
+  let end = link.length;
+  while (end > 0 && link[end - 1] === '/') end -= 1;
+  return link.slice(0, end);
+}
+
 /** Whether a link of an answer is one the evidence holds: the same address, or one that only adds or drops a trailing slash, or leaves the scheme out. */
 export function knowsLink(evidence: Evidence, link: string): boolean {
-  const plain = fold(link).replace(/\/+$/, '');
-  return [...evidence.links].map((known) => known.replace(/\/+$/, '')).some((known) => known === plain || known.replace(/^https?:\/\//, '') === plain);
+  const plain = withoutSlashes(fold(link));
+  return [...evidence.links].map(withoutSlashes).some((known) => known === plain || known.replace(/^https?:\/\//, '') === plain);
 }
 
 /** Whether the evidence holds a word, lower case: itself, or a plain form of it. */

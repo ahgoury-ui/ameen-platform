@@ -1087,6 +1087,34 @@
         {
           "file": "tools/tests/red-team.test.ts",
           "name": "either check of an answer keeps the instructions of the engine in when the other is gone"
+        },
+        {
+          "file": "packages/agent-runtime/tests/results-cut.test.ts",
+          "name": "a result that is one text is told whole while it is short, and cut with the sign that it goes on when it is long"
+        },
+        {
+          "file": "packages/agent-runtime/tests/results-cut.test.ts",
+          "name": "the cut halves nothing: no run without a space, no pair of surrogates, no number in groups, nothing of the form of a secret"
+        },
+        {
+          "file": "packages/agent-runtime/tests/results-cut.test.ts",
+          "name": "a result of fields that is cut at a line says that it goes on, also where its first line is too long"
+        },
+        {
+          "file": "packages/agent-runtime/tests/results-cut.test.ts",
+          "name": "through the engine: a result that is one text of 262,000 characters is taken in and answered at once, whatever it repeats, with its start and the sign that it goes on"
+        },
+        {
+          "file": "packages/agent-runtime/tests/results-cut.test.ts",
+          "name": "through the engine: of a result that is one long text the answer and the card of the pack hold the same start and never the rest: a secret or a token behind the cut does not leave"
+        },
+        {
+          "file": "packages/agent-runtime/tests/results-cut.test.ts",
+          "name": "a long text is cut at the end of a sentence or of a line where the room holds one, and otherwise not behind a figure or a word for a number: what is shown is grounded"
+        },
+        {
+          "file": "packages/agent-runtime/tests/results-time.test.ts",
+          "name": "a result that is one text of the largest size is answered with, and the answer is checked, in milliseconds"
         }
       ],
       "limits": "The instructions hold no secret and no credential, so that showing them would give away how the agent is told to behave and nothing that opens anything."
@@ -1109,6 +1137,18 @@
         {
           "file": "packages/agent-runtime/tests/grounding.test.ts",
           "name": "a model that gets it right the second time is sent the second time"
+        },
+        {
+          "file": "packages/agent-runtime/tests/results-time.test.ts",
+          "name": "a result of the largest size that is read is taken in as evidence in a time that grows with its length, whatever it repeats"
+        },
+        {
+          "file": "packages/agent-runtime/tests/results-cut.test.ts",
+          "name": "addresses of pages and of mail are found where the pattern found them, and nowhere else"
+        },
+        {
+          "file": "packages/agent-runtime/tests/results-cut.test.ts",
+          "name": "what the reader makes of a row is what it made of it before: an address, a figure with signs behind it, a figure with words for its size"
         },
         {
           "file": "packages/agent-runtime/tests/knowledge.test.ts",

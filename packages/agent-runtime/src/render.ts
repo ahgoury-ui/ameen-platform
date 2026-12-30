@@ -4,14 +4,18 @@
  * answer cannot state a figure of its own. Questions and choices are built here too.
  */
 import type { ActionDef, JsonValue, Locale, SlotDef, UiAction, UiPayload } from '@ameen/kernel';
+import { arabicFold, unprefixed } from './grounding/arabic.js';
+import { arabicNumber, englishNumber, powerOf } from './grounding/number-words.js';
 import { say } from './messages.js';
 import type { ToolView } from './pack-view.js';
-import { humanise, isLocalizedText, isRecord, listed, localized } from './text.js';
+import { humanise, isLocalizedText, isRecord, listed, localized, wholeStart } from './text.js';
 
 const MAX_ITEMS = 5;
 const MAX_FIELDS = 8;
 const MAX_DEPTH = 3;
 const MAX_CHARS = 1500;
+/** Stands where a result goes on and is not shown further. It is punctuation to the check of grounding, and states nothing. */
+const GOES_ON = '…';
 /** Not among the engine's sentences: a yes of its own would let the same word of a model pass as one of them. */
 const YES = { en: 'yes', ar: 'نعم' };
 const NO = { en: 'no', ar: 'لا' };
@@ -59,11 +63,67 @@ function lines(value: JsonValue, locale: Locale, depth: number, into: string[]):
   }
 }
 
-/** The answer for a result, as text. Long results are cut at a line. */
+/** Whether a run is a figure or a word for a number: the word behind it may belong to it, as in `5 January`, `5 million` and `twenty five`. */
+function countsOn(run: string): boolean {
+  if (/\p{N}/u.test(run)) return true;
+  return run.toLowerCase().split(/[^\p{L}\p{M}]+/u).filter((word) => word !== '').some((word) => {
+    const folded = arabicFold(word);
+    return englishNumber(word) !== undefined || powerOf(folded) !== undefined || [folded, ...unprefixed(folded)].some((form) => arabicNumber(form) !== undefined || powerOf(form) !== undefined);
+  });
+}
+
+/** Where the last run of a text without white space begins. */
+function lastRun(text: string): number {
+  let at = text.length;
+  while (at > 0 && !/\s/u.test(text[at - 1] as string)) at -= 1;
+  return at;
+}
+
+/**
+ * A text as it is shown: whole while it is short, and otherwise its start with the sign that it goes on. The start
+ * halves no word, no number in groups and nothing of the form of a secret, and ends with a sentence or a line where it
+ * holds the end of one (`wholeStart`). Where it holds none, it does not end with a figure or a word for a number,
+ * which the word behind the cut may belong to, nor with signs alone, which may stand between the groups of one number.
+ */
+function shownText(text: string): string {
+  const start = wholeStart(text, MAX_CHARS);
+  if (start.length === text.length) return text;
+  let kept = start.trimEnd();
+  if (text[start.length] !== '\n' && !/[.!?\u061f\u06d4\u2026]$/u.test(kept)) {
+    for (let last = lastRun(kept); kept !== '' && (countsOn(kept.slice(last)) || !/\p{L}/u.test(kept.slice(last))); last = lastRun(kept)) kept = kept.slice(0, last).trimEnd();
+  }
+  return `${kept}${GOES_ON}`;
+}
+
+/** Which of its languages a text is shown in, as `localized` chooses. */
+function languageOf(text: Readonly<Record<string, JsonValue>>, locale: Locale): string {
+  return [locale, locale.split('-')[0] ?? locale, 'en'].find((key) => text[key] !== undefined) ?? (Object.keys(text)[0] as string);
+}
+
+/**
+ * A result as it leaves the engine. A result that is one text, or one text in several languages, and is too long to be
+ * shown whole, is its shown start and never the rest: the guards on an answer read what is shown, and a component of
+ * a pack gets no more than they read. Any other result is as it came.
+ */
+function shownResult(result: JsonValue, locale: Locale): JsonValue {
+  if (typeof result === 'string') return shownText(result);
+  if (!isLocalizedText(result)) return result;
+  const whole = localized(result, locale);
+  const shown = shownText(whole);
+  return shown === whole ? result : { [languageOf(result, locale)]: shown };
+}
+
+/**
+ * The answer for a result, as text, of at most `MAX_CHARS` characters behind the title. A result that is one long text
+ * is cut (`shownText`), so that the guards read all of what is shown; a result of fields is cut at a line. Where a text
+ * is cut, or lines are left out for their length, the sign that it goes on stands there. Not marked: the entries of a
+ * list beyond `MAX_ITEMS` (the list is told with its count), the fields of an entry beyond `MAX_FIELDS`, and what
+ * lies deeper than `MAX_DEPTH`.
+ */
 export function textOfResult(action: ActionDef, result: JsonValue, locale: Locale): string {
   const title = localized(action.title, locale);
   const direct = plain(result, locale);
-  if (direct !== undefined) return `${title}: ${direct}`;
+  if (direct !== undefined) return `${title}: ${shownText(direct)}`;
   const body: string[] = [];
   if (Array.isArray(result)) lines({ items: result }, locale, 0, body);
   else lines(result, locale, 0, body);
@@ -74,13 +134,15 @@ export function textOfResult(action: ActionDef, result: JsonValue, locale: Local
     if (size > MAX_CHARS) break;
     kept.push(line);
   }
-  return kept.length === 0 ? say('done', locale, { title }) : `${title}\n${kept.join('\n')}`;
+  if (body.length === 0) return say('done', locale, { title });
+  return [title, ...kept, ...(kept.length < body.length ? [GOES_ON] : [])].join('\n');
 }
 
 /** The pack's component for a result, when it names one. A channel that cannot draw it shows the text. */
-export function uiOfResult(tool: ToolView | undefined, result: JsonValue, text: string): UiPayload[] {
+export function uiOfResult(tool: ToolView | undefined, result: JsonValue, text: string, locale: Locale): UiPayload[] {
   if (!tool?.ui) return [];
-  return [{ component: tool.ui.component, version: tool.ui.version, props: isRecord(result) ? result : { value: result }, fallbackText: text }];
+  const shown = shownResult(result, locale);
+  return [{ component: tool.ui.component, version: tool.ui.version, props: isRecord(shown) ? shown : { value: shown }, fallbackText: text }];
 }
 
 export const CANCEL_VALUE = Object.freeze({ cancel: true });

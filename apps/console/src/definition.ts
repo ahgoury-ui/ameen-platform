@@ -104,7 +104,13 @@ export interface WizardBlock extends Base {
   readonly read: Read;
   readonly actions: readonly Action[];
 }
-export type Block = ListBlock | FactsBlock | AskBlock | WizardBlock;
+/** The rules of a tenant, one below the other. Its actions are what the editor may ask for: without them there is nothing to edit. */
+export interface RulesBlock extends Base {
+  readonly kind: 'rules';
+  readonly read: Read;
+  readonly actions: readonly Action[];
+}
+export type Block = ListBlock | FactsBlock | AskBlock | WizardBlock | RulesBlock;
 
 export type Group = 'watch' | 'serve' | 'content' | 'rules' | 'people' | 'access' | 'platform';
 export interface Screen {

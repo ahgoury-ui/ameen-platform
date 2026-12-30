@@ -1,10 +1,11 @@
 /** What the assistant offers, the systems it reaches, and the rules it keeps. */
-import { BY_BEFORE, BY_CURSOR, REASON, col, get, type Screen } from '../definition.js';
+import { BY_BEFORE, BY_CURSOR, REASON, col, get, type Field, type Screen } from '../definition.js';
 
 const CONNECTOR = '{\n  "id": "shop-system",\n  "kind": "rest",\n  "displayName": "Shop system",\n  "region": "local",\n  "location": "https://api.shop.example",\n  "readOnly": false,\n  "enabled": true,\n  "settings": { "operations": {} }\n}';
 const BINDING = '{\n  "actionId": "orders.track_order",\n  "version": "1",\n  "source": "tenant",\n  "target": { "kind": "connector", "ref": "shop-system", "operation": "listOrders" },\n  "argumentMapping": [],\n  "resultMapping": [],\n  "approval": { "state": "pending" },\n  "secrets": {}\n}';
 const OVERLAY = '{\n  "format": 1,\n  "pack": "generic",\n  "packVersion": "1.0.0",\n  "actions": { "disable": [] }\n}';
 const KINDS_OF_ROUTE = '{\n  "allowedRoutes": "*",\n  "budgets": "unlimited"\n}';
+const RULE_SET: Field = { name: 'content', label: 'l.ruleSet', kind: 'json' };
 
 export const contentScreens: readonly Screen[] = [
   {
@@ -49,6 +50,15 @@ export const contentScreens: readonly Screen[] = [
     id: 'policies', level: 'tenant', group: 'rules', title: 's.policies', intro: 'i.policies',
     blocks: [
       { kind: 'facts', id: 'active', title: 's.activeRules', read: get('/policies'), facts: [col('l.version', 'active.version', 'code'), col('l.digest', 'active.digest', 'code'), col('l.since', 'active.activatedAt', 'time'), col('l.setBy', 'active.activatedBy.id'), col('l.authority', 'active.authority.kind', 'state')] },
+      {
+        kind: 'rules', id: 'editor', title: 's.ruleEditor', hint: 'h.ruleEditor', read: get('/policy-start'),
+        actions: [
+          { id: 'check', method: 'POST', path: '/policies/check', title: 'r.check', fields: [RULE_SET] },
+          { id: 'effect', method: 'POST', path: '/policies/effect', title: 'r.make', fields: [RULE_SET, { name: 'days', label: 'r.days', kind: 'number', optional: true }] },
+          { id: 'save', method: 'POST', path: '/policies', title: 'r.store', fields: [RULE_SET] },
+          { id: 'ask', method: 'POST', path: '/policies/:version/changes', title: 'a.activateRules', fields: [REASON] },
+        ],
+      },
       {
         kind: 'list', id: 'stored', title: 's.storedRules', read: get('/policies'), next: BY_CURSOR,
         columns: [col('l.version', 'version', 'code'), col('l.digest', 'digest', 'code'), col('l.writtenBy', 'storedBy.id'), col('l.time', 'storedAt', 'time')],

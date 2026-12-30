@@ -1,0 +1,77 @@
+/** @jsxRuntime automatic */
+import type { ReactNode } from 'react';
+import type { Json, Row } from '../../definition.js';
+import { FIELDS, NEW_CONDITION, VALUES, asked, isRow, kindOf, operatorsOf, partsOf, reshaped, shapeOf, takesList, typedOf, valueOf, type Shape } from '../../rules.js';
+import type { TextKey } from '../../texts/en.js';
+import { stateOf } from '../../values.js';
+import { Pick, TextBox } from '../connect/fields.js';
+import { useAround } from '../context.js';
+
+export interface ConditionProps {
+  readonly condition: Json;
+  /** Which one it is, for whoever hears only the name of a field: "2.1". */
+  readonly name: string;
+  onChange(condition: Row): void;
+  /** Not given for the only one there is. */
+  readonly onRemove?: (() => void) | undefined;
+}
+
+/** Stands for a field of the action, whose name is typed. */
+const OWN = 'args.';
+const SHAPES: readonly (readonly [Shape, TextKey])[] = [['one', 'r.shapeOne'], ['all', 'r.shapeAll'], ['any', 'r.shapeAny'], ['not', 'r.shapeNot']];
+/** As deep as the server takes them. */
+const DEEPEST = 8;
+
+function ValueInput({ condition, label, onChange }: { readonly condition: Row; readonly label: string; onChange(value: Json): void }): ReactNode {
+  const { texts } = useAround();
+  const [field, op] = [String(condition['field'] ?? ''), String(condition['op'] ?? '')];
+  const kind = kindOf(field);
+  const typed = typedOf(condition['value']);
+  const give = (text: string): void => onChange(valueOf(field, op, text));
+  const list = takesList(op);
+  if (op === 'exists' || (kind === 'boolean' && !list)) return <Pick label={label} value={typed} options={[['true', texts['v.yes']], ['false', texts['v.no']]]} onPick={give} />;
+  const choices = list ? undefined : VALUES[kind];
+  if (choices) return <Pick label={label} value={typed} options={[...(choices.includes(typed) ? [] : [[typed, texts['u.choose']] as const]), ...choices.map((one) => [one, stateOf(texts, one)] as const)]} onPick={give} />;
+  const hint = op === 'time_between' ? 'r.hintClock' : op === 'between' ? 'r.hintBetween' : list ? 'u.oneLine' : kind === 'date' ? 'r.hintDate' : field === 'time.dayOfWeek' ? 'r.hintDay' : kind === 'dynamic' ? 'r.hintOwn' : undefined;
+  return <TextBox label={label} {...(hint === undefined ? {} : { hint: texts[hint] })} long={list} plain value={typed} onType={give} />;
+}
+
+function Comparison({ condition, name, onChange }: Omit<ConditionProps, 'condition' | 'onRemove'> & { readonly condition: Row }): ReactNode {
+  const { texts } = useAround();
+  const [field, op] = [String(condition['field'] ?? ''), String(condition['op'] ?? '')];
+  const known = Object.hasOwn(FIELDS, field);
+  const operators = operatorsOf(kindOf(field)) as readonly string[];
+  const label = (text: TextKey): string => `${texts[text]} (${name})`;
+  return (
+    <div className="comparison">
+      <Pick label={label('r.field')} value={known ? field : OWN} options={[...Object.keys(FIELDS).map((one) => [one, `${texts[`r.f.${one}` as TextKey]} (${one})`] as const), [OWN, texts['r.ownField']]]} onPick={(next) => onChange(asked(condition, { field: next }))} />
+      {!known && <TextBox label={label('r.ownName')} hint={texts['r.ownNameHint']} plain value={field} onType={(next) => onChange(asked(condition, { field: next }))} />}
+      <Pick label={label('r.op')} value={op} options={[...(operators.includes(op) ? [] : [[op, op] as const]), ...operators.map((one) => [one, texts[`r.op.${one}` as TextKey]] as const)]} onPick={(next) => onChange(asked(condition, { op: next }))} />
+      <ValueInput condition={condition} label={label('r.value')} onChange={(value) => onChange({ ...condition, value })} />
+    </div>
+  );
+}
+
+/** A condition with all that is in it. What stands together is one group, for the eye and for a screen reader. */
+export function ConditionView({ condition: given, name, onChange, onRemove }: ConditionProps): ReactNode {
+  const { texts } = useAround();
+  const condition = isRow(given) ? given : NEW_CONDITION;
+  const shape = shapeOf(condition);
+  const parts = partsOf(condition);
+  const put = (next: readonly Json[]): void => onChange({ [shape]: next });
+  const deep = name.split('.').length >= DEEPEST;
+  return (
+    <div className="condition" role="group" aria-label={`${texts['r.condition']} ${name}`}>
+      <Pick label={`${texts['r.shape']} (${name})`} value={shape} options={SHAPES.filter(([one]) => !deep || one === shape || one === 'one').map(([one, text]) => [one, texts[text]])} onPick={(next) => onChange(reshaped(condition, next as Shape))} />
+      {shape === 'one' && <Comparison condition={condition} name={name} onChange={onChange} />}
+      {shape === 'not' && <ConditionView condition={parts[0] ?? NEW_CONDITION} name={`${name}.1`} onChange={(next) => onChange({ not: next })} />}
+      {(shape === 'all' || shape === 'any') && (
+        <>
+          {parts.map((part, index) => <ConditionView key={`${parts.length} ${index}`} condition={part} name={`${name}.${index + 1}`} onChange={(next) => put(parts.map((one, place) => (place === index ? next : one)))} onRemove={parts.length < 2 ? undefined : () => put(parts.filter((_, place) => place !== index))} />)}
+          <button type="button" aria-label={`${texts['r.addCondition']} (${name})`} onClick={() => put([...parts, NEW_CONDITION])}>{texts['r.addCondition']}</button>
+        </>
+      )}
+      {onRemove && <button type="button" className="grave" aria-label={`${texts['r.removeCondition']} (${name})`} onClick={onRemove}>{texts['r.removeCondition']}</button>}
+    </div>
+  );
+}

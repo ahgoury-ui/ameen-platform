@@ -3,10 +3,10 @@
  * control names must be there and have passed. Each case here removes one thing and sees the check fail.
  */
 import assert from 'node:assert/strict';
-import { readFileSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { STRIDE } from '../lib/threat-model.mjs';
+import { STRIDE, modelProblems } from '../lib/threat-model.mjs';
 import { makeTree, manifest, runTool, type Tree } from './helpers.js';
 
 const TESTS = 'packages/kernel/tests/a.test.mjs';
@@ -163,4 +163,18 @@ test('a model that leaves a place empty without saying so, or names nothing that
   const { code, output } = await checked(t, open);
   assert.equal(code, 0, output);
   assert.match(output, /1 risks are stated as remaining, 2 places as open/);
+});
+
+test('the model of this repository is whole, covers every layer of the architecture, and the guide names each of its controls, open places and remaining risks', () => {
+  const root = join(import.meta.dirname, '../..');
+  const read = (path: string): string => readFileSync(join(root, path), 'utf8');
+  const own = JSON.parse(read('security/threat-model.json')) as { layers: { id: string }[]; owasp: { id: string }[]; controls: { id: string; limits?: string; tests: unknown[] }[]; open: { why: string }[]; remaining: { id: string; title: string }[]; sources: { opened: string }[] };
+  assert.deepEqual(modelProblems(own, (path) => existsSync(join(root, path))), []);
+  assert.deepEqual(own.layers.map(({ id }) => id), ['kernel', 'state', 'gateways', 'runtime', 'edge', 'apps', 'delivery']);
+  assert.deepEqual(own.owasp.map(({ id }) => id), Array.from({ length: 10 }, (_, n) => `LLM${String(n + 1).padStart(2, '0')}:2026`));
+  assert.ok(own.remaining.length > 0, 'a model without a risk that remains says more than anybody knows');
+  const guide = read('docs/guides/security.md');
+  for (const { id } of [...own.controls, ...own.remaining]) assert.ok(guide.includes(`\`${id}\``), `the guide does not name ${id}`);
+  for (const { title } of own.remaining) assert.ok(guide.includes(title), `the guide does not say: ${title}`);
+  for (const { why } of own.open) assert.ok(guide.includes(why), `the guide does not say: ${why}`);
 });

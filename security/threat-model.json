@@ -1,0 +1,1542 @@
+{
+  "about": "The threat model of the platform as data. Every control names the tests that hold it, by the file a test is written in and its full name; tools/check-threat-model.mjs holds them against the results of the test stage of verify. A control says what is done and what is tested, and \"limits\" what it does not do. Nothing here says that the platform cannot be attacked.",
+  "sources": [
+    {
+      "name": "STRIDE",
+      "edition": "Microsoft Threat Modeling Tool, \"Threats\", page as updated on 2026-03-04",
+      "url": "https://learn.microsoft.com/en-us/azure/security/develop/threat-modeling-tool-threats",
+      "opened": "2026-12-30"
+    },
+    {
+      "name": "OWASP Top 10 for LLM Applications",
+      "edition": "2026, published on 2026-08-04",
+      "url": "https://genai.owasp.org/resource/owasp-genai-llm-top-10-2026/",
+      "opened": "2026-12-30",
+      "note": "Ids and titles as in the README of the project's own repository (GenAI-Security-Project/GenAI-LLM-Top10) on that day. Summaries elsewhere give other orders, and the landing page of the project still showed the 2025 list in October 2026: compare with the source before relying on a number."
+    }
+  ],
+  "layers": [
+    {
+      "id": "kernel",
+      "name": "L1 kernel: types, ports, tenant context, cryptography, configuration"
+    },
+    {
+      "id": "state",
+      "name": "L2 store, trust, policy, identity, packs"
+    },
+    {
+      "id": "gateways",
+      "name": "L3 model gateway, action gateway, knowledge"
+    },
+    {
+      "id": "runtime",
+      "name": "L4 agent runtime, evaluations"
+    },
+    {
+      "id": "edge",
+      "name": "L5 channels, control plane, server"
+    },
+    {
+      "id": "apps",
+      "name": "Console and widget, in the browser"
+    },
+    {
+      "id": "delivery",
+      "name": "Repository, build, release and deployment recipes"
+    }
+  ],
+  "owasp": [
+    {
+      "id": "LLM01:2026",
+      "title": "Prompt Injection"
+    },
+    {
+      "id": "LLM02:2026",
+      "title": "Sensitive Information Disclosure"
+    },
+    {
+      "id": "LLM03:2026",
+      "title": "Excessive Agency"
+    },
+    {
+      "id": "LLM04:2026",
+      "title": "Supply Chain"
+    },
+    {
+      "id": "LLM05:2026",
+      "title": "Data and Model Poisoning"
+    },
+    {
+      "id": "LLM06:2026",
+      "title": "Unbounded Consumption"
+    },
+    {
+      "id": "LLM07:2026",
+      "title": "Misinformation"
+    },
+    {
+      "id": "LLM08:2026",
+      "title": "Hidden Context Exposure"
+    },
+    {
+      "id": "LLM09:2026",
+      "title": "Vector and Embedding Weaknesses"
+    },
+    {
+      "id": "LLM10:2026",
+      "title": "Improper Output Handling"
+    }
+  ],
+  "controls": [
+    {
+      "id": "kernel-algorithms",
+      "title": "Every signature, seal, hash and key names its algorithm; one that is unknown, not allowed or not the one of the key is refused, and a changed value does not verify",
+      "layer": "kernel",
+      "stride": [
+        "spoofing",
+        "tampering"
+      ],
+      "tests": [
+        {
+          "file": "packages/kernel/tests/crypto-signature.test.ts",
+          "name": "signature: wrong, unknown and disallowed algorithms are refused"
+        },
+        {
+          "file": "packages/kernel/tests/crypto-aead-kem.test.ts",
+          "name": "aead: tampering with ciphertext, nonce, tag, associated data or key id is rejected"
+        },
+        {
+          "file": "packages/kernel/tests/crypto-keys-jose.test.ts",
+          "name": "JOSE: algorithm confusion is refused"
+        },
+        {
+          "file": "packages/kernel/tests/crypto-signature.test.ts",
+          "name": "a runtime without the post-quantum algorithms reports it and fails closed"
+        }
+      ],
+      "limits": "Post-quantum-ready: the post-quantum algorithms are used where the runtime has them, and their absence is reported. Side channels of the runtime's own cryptography are not examined here."
+    },
+    {
+      "id": "kernel-secrets",
+      "title": "A secret value does not come out by printing, JSON or inspection",
+      "layer": "kernel",
+      "stride": [
+        "information_disclosure"
+      ],
+      "owasp": [
+        "LLM02:2026"
+      ],
+      "tests": [
+        {
+          "file": "packages/kernel/tests/misc.test.ts",
+          "name": "secret values do not leak through printing, JSON or inspection"
+        },
+        {
+          "file": "packages/kernel/tests/crypto-hash-mac-kdf.test.ts",
+          "name": "secret keys: generated lengths, import rules and no accidental disclosure"
+        }
+      ],
+      "limits": "Code that reveals a secret on purpose and then writes it somewhere is not stopped by this; the log is held by its own control at the edge."
+    },
+    {
+      "id": "kernel-scope",
+      "title": "Nothing works without a tenant: a scope cannot be forged, replayed or carried into the flow of another tenant, and every port asks for one first",
+      "layer": "kernel",
+      "stride": [
+        "spoofing",
+        "elevation_of_privilege"
+      ],
+      "tests": [
+        {
+          "file": "packages/kernel/tests/tenant-context.test.ts",
+          "name": "a forged scope is refused at run time"
+        },
+        {
+          "file": "packages/kernel/tests/tenant-context.test.ts",
+          "name": "reading the tenant context outside withTenant fails closed"
+        },
+        {
+          "file": "packages/kernel/tests/tenant-context.test.ts",
+          "name": "a scope captured outside a flow cannot be used inside another tenant’s flow"
+        },
+        {
+          "file": "packages/kernel/tests/ports-scope.test.ts",
+          "name": "every port method takes a tenant or platform scope first, or is listed with a reason"
+        }
+      ]
+    },
+    {
+      "id": "state-tenants",
+      "title": "The store gives a tenant its own rows only, in every adapter; in PostgreSQL row-level security holds also where a query forgets the tenant",
+      "layer": "state",
+      "stride": [
+        "information_disclosure",
+        "elevation_of_privilege"
+      ],
+      "owasp": [
+        "LLM02:2026"
+      ],
+      "tests": [
+        {
+          "file": "packages/store/tests/helpers.ts",
+          "name": "store conformance: memory > scope: every tenant method refuses, inside one tenant's flow, the scope of another"
+        },
+        {
+          "file": "packages/store/tests/helpers.ts",
+          "name": "store conformance: memory > isolation: documents: queries see one tenant, with filters, order and cursors"
+        },
+        {
+          "file": "packages/store/tests/helpers.ts",
+          "name": "store conformance: sqlite > isolation: vectors: the best matches of a tenant are its own, however many closer ones another tenant holds"
+        },
+        {
+          "file": "packages/store/tests/postgres.test.ts",
+          "name": "row-level security alone: a query without a tenant filter returns the rows of the tenant that is set",
+          "standIn": {
+            "file": "packages/store/tests/postgres-admin.ts",
+            "name": "PostgreSQL security, concurrency, notifications, vectors and migrations"
+          },
+          "skippedWhere": "on a computer without podman or docker, where no PostgreSQL can be started; the workflows require it (REQUIRE_POSTGRES)"
+        },
+        {
+          "file": "packages/store/tests/postgres.test.ts",
+          "name": "a role that could get around row-level security is refused",
+          "standIn": {
+            "file": "packages/store/tests/postgres-admin.ts",
+            "name": "PostgreSQL security, concurrency, notifications, vectors and migrations"
+          },
+          "skippedWhere": "on a computer without podman or docker, where no PostgreSQL can be started; the workflows require it (REQUIRE_POSTGRES)"
+        }
+      ],
+      "limits": "The stage \"store mutations\" of verify removes every tenant filter in turn and is no test of the test stage, so it is not linked here. Whoever holds the role that owns the database is outside this control."
+    },
+    {
+      "id": "state-ledger",
+      "title": "The ledger of a tenant is a signed chain: a changed, removed or rewritten record is found, in the store and in an export checked offline",
+      "layer": "state",
+      "stride": [
+        "tampering",
+        "repudiation"
+      ],
+      "tests": [
+        {
+          "file": "packages/trust/tests/verify.test.ts",
+          "name": "tamper: a changed record is found, also when the attacker hashes it again, and also when the whole rest is hashed again"
+        },
+        {
+          "file": "packages/trust/tests/verify.test.ts",
+          "name": "deletion: a removed record is found, in the middle and at the start"
+        },
+        {
+          "file": "packages/trust/tests/damage.test.ts",
+          "name": "a ledger rewritten to the same length does not verify, and nothing is exported or added: the record where the checkpoint stood must be that checkpoint"
+        },
+        {
+          "file": "packages/trust/tests/gap-paging.test.ts",
+          "name": "records appended while a ledger with an accepted gap is verified are not taken for records beyond its end"
+        },
+        {
+          "file": "packages/trust/tests/receipts.test.ts",
+          "name": "a stored receipt that was changed is not handed out, and nothing is deleted: the lookup fails with an integrity error"
+        }
+      ],
+      "limits": "Whoever holds the signing key and the database can write a new chain; the key is kept apart for that reason (decision 0118). A lost end of a ledger is accepted by two people and stays visible as a gap (decision 0059)."
+    },
+    {
+      "id": "state-sealed",
+      "title": "What the store holds of a tenant is sealed under keys of that tenant; a damaged envelope is damage and is told from a key that is not there",
+      "layer": "state",
+      "stride": [
+        "information_disclosure",
+        "tampering"
+      ],
+      "owasp": [
+        "LLM02:2026"
+      ],
+      "tests": [
+        {
+          "file": "packages/store/tests/keyrings.test.ts",
+          "name": "sealed is what begins as the platform writes it, to the letter: a row that begins otherwise is not opened, and is refused for a tenant of which everything is sealed"
+        },
+        {
+          "file": "packages/store/tests/keyrings.test.ts",
+          "name": "an envelope whose form is damaged is damage, whatever the damage: it is told from a key that is not there, and from nothing else"
+        },
+        {
+          "file": "packages/kernel/tests/keys.test.ts",
+          "name": "a wrapped key opens for its tenant, purpose and id, and for nothing else"
+        }
+      ],
+      "limits": "Vectors and the fields rows are found by are not sealed, and a node keeps opened keys for 30 seconds (decision 0117)."
+    },
+    {
+      "id": "state-tokens",
+      "title": "A token signs in only whom its issuer names, for the tenant it is for: algorithm, signature, time, audience and tenant are checked strictly, and whatever a caller sends is refused as a credential",
+      "layer": "state",
+      "stride": [
+        "spoofing"
+      ],
+      "tests": [
+        {
+          "file": "packages/identity/tests/verify-token.test.ts",
+          "name": "tokens that claim the algorithm \"none\" are rejected > the algorithm check alone refuses it: a signature is not even looked for"
+        },
+        {
+          "file": "packages/identity/tests/jwt.test.ts",
+          "name": "strict JSON > refuses a member name given twice, at any depth and in any spelling"
+        },
+        {
+          "file": "packages/identity/tests/authenticate.test.ts",
+          "name": "who a token signs in > a platform token is for the one tenant it names: refused in any other, and refused everywhere when it names none"
+        },
+        {
+          "file": "packages/identity/tests/authenticate.test.ts",
+          "name": "who a token signs in > a disabled subject no longer signs in"
+        },
+        {
+          "file": "packages/identity/tests/check-failed.test.ts",
+          "name": "a check that breaks > is never what a caller can bring about: whatever is sent as a credential is refused as a credential"
+        }
+      ],
+      "limits": "The identity provider itself, and how it proves who somebody is, are outside the platform."
+    },
+    {
+      "id": "state-permissions",
+      "title": "An act needs its permission: roles hold only what is written down for them, an expired sign-in holds nothing, and a key holds no more than who issued it",
+      "layer": "state",
+      "stride": [
+        "elevation_of_privilege"
+      ],
+      "owasp": [
+        "LLM03:2026"
+      ],
+      "tests": [
+        {
+          "file": "packages/identity/tests/roles.test.ts",
+          "name": "roles and permissions > authorises what the roles hold and denies everything else"
+        },
+        {
+          "file": "packages/identity/tests/roles.test.ts",
+          "name": "roles and permissions > an expired sign-in authorises nothing"
+        },
+        {
+          "file": "packages/identity/tests/review-grants.test.ts",
+          "name": "nobody hands out more than they hold > a key cannot hold a permission its issuer lacks, at issue or at rotation"
+        },
+        {
+          "file": "packages/identity/tests/roles.test.ts",
+          "name": "agent identity > an agent that is not registered, is disabled or belongs to another tenant has no identity"
+        }
+      ]
+    },
+    {
+      "id": "state-two-people",
+      "title": "A change that needs two people is made by two: the maker cannot approve it by any way, and what was approved is what is applied",
+      "layer": "state",
+      "stride": [
+        "elevation_of_privilege",
+        "repudiation",
+        "tampering"
+      ],
+      "tests": [
+        {
+          "file": "packages/policy/tests/approvals.test.ts",
+          "name": "the maker cannot approve their own change"
+        },
+        {
+          "file": "packages/policy/tests/approvals.test.ts",
+          "name": "the maker cannot approve through a second session, a second role or another kind of identity"
+        },
+        {
+          "file": "packages/policy/tests/approvals.test.ts",
+          "name": "content changed in the database after the request was made is neither approved nor applied"
+        },
+        {
+          "file": "packages/policy/tests/approvals.test.ts",
+          "name": "an agent, a service or the system cannot approve, whoever they act for"
+        }
+      ],
+      "limits": "Two people who agree to do harm are not stopped; what they did is on the ledger."
+    },
+    {
+      "id": "state-packs",
+      "title": "A pack is used only with a signature of a trusted key over every file; the development key counts only where it is accepted in so many words",
+      "layer": "state",
+      "stride": [
+        "spoofing",
+        "tampering"
+      ],
+      "owasp": [
+        "LLM04:2026",
+        "LLM05:2026"
+      ],
+      "tests": [
+        {
+          "file": "packages/packs/tests/signature.test.ts",
+          "name": "changing any one file fails the signature: every kind of file, hooks and evaluation sets included"
+        },
+        {
+          "file": "packages/packs/tests/signature.test.ts",
+          "name": "a key nobody trusts is refused, also under the id of a trusted one"
+        },
+        {
+          "file": "packages/packs/tests/signature.test.ts",
+          "name": "the development key is refused unless it is accepted in so many words, whatever id it is given"
+        },
+        {
+          "file": "tools/tests/hook-code.test.ts",
+          "name": "the boundary check applies this to hooks and to the hook map, and not to the tests of a pack"
+        }
+      ],
+      "limits": "A signature says who signed a pack and that it is unchanged, not that its content is good: that is what its evaluation sets and a reviewer are for."
+    },
+    {
+      "id": "state-signing-away",
+      "title": "A signing service that does not answer is waited for once and then left alone for a while, so that no ledger waits for it at every record",
+      "layer": "state",
+      "stride": [
+        "denial_of_service"
+      ],
+      "tests": [
+        {
+          "file": "packages/trust/tests/signing-service-away.test.ts",
+          "name": "a signing service that hangs is waited for once and then left alone for a while, twice as long each time: the callers in between are told at once, and no ledger waits for it at every record"
+        },
+        {
+          "file": "packages/trust/tests/signing-service-away.test.ts",
+          "name": "a pause is never longer than a minute, and a service that answers ends it"
+        },
+        {
+          "file": "packages/policy/tests/engine.test.ts",
+          "name": "when storage fails the engine rejects with unavailable"
+        }
+      ],
+      "limits": "The pause is for all tenants of a node: see the risk \"signing-pause\" that remains."
+    },
+    {
+      "id": "gateways-outbound",
+      "title": "What the platform calls is https at a public address that was checked and pinned; private addresses need the operator's word, and a redirect is refused",
+      "layer": "gateways",
+      "stride": [
+        "spoofing",
+        "information_disclosure",
+        "elevation_of_privilege"
+      ],
+      "owasp": [
+        "LLM03:2026"
+      ],
+      "tests": [
+        {
+          "file": "packages/action-gateway/tests/outbound.test.ts",
+          "name": "the host is resolved once, every address is checked, and the request goes to the pinned address"
+        },
+        {
+          "file": "packages/action-gateway/tests/outbound.test.ts",
+          "name": "only https, with no credentials in the address"
+        },
+        {
+          "file": "packages/action-gateway/tests/outbound.test.ts",
+          "name": "a redirect is an answer that is refused, never a place to go"
+        },
+        {
+          "file": "packages/action-gateway/tests/real-listener.test.ts",
+          "name": "a real listener on a private address is refused unless the operator permitted exactly that origin"
+        },
+        {
+          "file": "packages/model-gateway/tests/outbound.test.ts",
+          "name": "destinations: https unless said otherwise, and never a metadata service unless a secret store needs it"
+        },
+        {
+          "file": "packages/server/tests/wiring.test.ts",
+          "name": "key sets are fetched through the outbound guard: a private address, plain http and a redirect are refused"
+        }
+      ],
+      "limits": "A network policy of the deployment is the second wall; where none is installed this guard stands alone."
+    },
+    {
+      "id": "gateways-masks",
+      "title": "A masked field never leaves the gateway: not in a result, a receipt, a ledger entry, a stored record or an error",
+      "layer": "gateways",
+      "stride": [
+        "information_disclosure"
+      ],
+      "owasp": [
+        "LLM02:2026"
+      ],
+      "tests": [
+        {
+          "file": "packages/action-gateway/tests/acceptance.test.ts",
+          "name": "masked fields never leave the gateway: not in a result, a receipt, a ledger entry, a stored record or an error"
+        },
+        {
+          "file": "packages/action-gateway/tests/masking-property.test.ts",
+          "name": "over generated answers, masks and mappings: nothing hidden gets out, and everything else lands where the mapping says"
+        },
+        {
+          "file": "packages/action-gateway/tests/masking.test.ts",
+          "name": "a mapping that renames a masked field and also copies it elsewhere is not accepted, at approval or at use"
+        }
+      ],
+      "limits": "A mask hides the fields it names. A system that returns personal data in a field nobody named is not masked."
+    },
+    {
+      "id": "gateways-confirmation",
+      "title": "A change runs only after the customer said yes to exactly it, once, and is recorded before it is started; a yes from another session, customer or tenant is worth nothing",
+      "layer": "gateways",
+      "stride": [
+        "tampering",
+        "repudiation",
+        "elevation_of_privilege"
+      ],
+      "owasp": [
+        "LLM03:2026"
+      ],
+      "tests": [
+        {
+          "file": "packages/action-gateway/tests/acceptance.test.ts",
+          "name": "a write of high risk runs only after the customer confirms, and is recorded before it is started"
+        },
+        {
+          "file": "packages/action-gateway/tests/acceptance.test.ts",
+          "name": "a confirmation from another session, another customer or another tenant is refused and uses nothing up"
+        },
+        {
+          "file": "packages/action-gateway/tests/acceptance.test.ts",
+          "name": "two answers at the same moment execute once"
+        },
+        {
+          "file": "packages/action-gateway/tests/confirm-recheck.test.ts",
+          "name": "the identity an action needs is needed again when it is confirmed"
+        },
+        {
+          "file": "packages/action-gateway/tests/pipeline.test.ts",
+          "name": "the same request arriving several times at once executes once"
+        }
+      ]
+    },
+    {
+      "id": "gateways-unfinished",
+      "title": "A write the system did not answer is settled by staff only on a request record that is whole: a damaged one refuses before anything is written",
+      "layer": "gateways",
+      "stride": [
+        "tampering",
+        "repudiation"
+      ],
+      "tests": [
+        {
+          "file": "packages/action-gateway/tests/unfinished-known.test.ts",
+          "name": "a write the system did not answer, whose request record is damaged since: staff are refused before anything is written, and it is shown as one whose outcome cannot be read"
+        },
+        {
+          "file": "packages/action-gateway/tests/unfinished-known.test.ts",
+          "name": "a request record with damaged contents (settled without an outcome) is damage: its write is shown as one whose outcome cannot be read, with no outcome made up, and its note stays"
+        },
+        {
+          "file": "packages/action-gateway/tests/unfinished-known.test.ts",
+          "name": "one request record that is damaged does not hide the list: that write is shown as one whose outcome cannot be read, the others as they are, and only its own recording is refused"
+        }
+      ]
+    },
+    {
+      "id": "gateways-bindings",
+      "title": "What an action reaches in a system is decided by two people: a proposal changes nothing, and an approval puts exactly the approved content into force",
+      "layer": "gateways",
+      "stride": [
+        "elevation_of_privilege",
+        "tampering"
+      ],
+      "owasp": [
+        "LLM03:2026",
+        "LLM04:2026"
+      ],
+      "tests": [
+        {
+          "file": "packages/action-gateway/tests/bindings.test.ts",
+          "name": "a proposal changes nothing until a second person has approved it"
+        },
+        {
+          "file": "packages/action-gateway/tests/bindings.test.ts",
+          "name": "the approval a binding claims for itself counts for nothing"
+        },
+        {
+          "file": "packages/action-gateway/tests/mcp.test.ts",
+          "name": "a tool server is reached through the guard: no private address, no other place, and no credential anywhere but there"
+        }
+      ],
+      "limits": "What a connected system or tool server does with a call it was given is its own."
+    },
+    {
+      "id": "gateways-budgets",
+      "title": "Model calls of a tenant end at its budget, counted over all nodes; a budget that cannot be read refuses the call",
+      "layer": "gateways",
+      "stride": [
+        "denial_of_service"
+      ],
+      "owasp": [
+        "LLM06:2026"
+      ],
+      "tests": [
+        {
+          "file": "packages/model-gateway/tests/budget.test.ts",
+          "name": "calls at the same time cannot together spend more than the budget"
+        },
+        {
+          "file": "packages/model-gateway/tests/budget.test.ts",
+          "name": "two nodes on one store count together"
+        },
+        {
+          "file": "packages/model-gateway/tests/budget.test.ts",
+          "name": "a budget that cannot be read or written refuses the call; it does not go on without one"
+        },
+        {
+          "file": "packages/model-gateway/tests/budget.test.ts",
+          "name": "a budget belongs to one tenant"
+        }
+      ],
+      "limits": "The budget is the tenant's as a whole: see the risk \"budget-per-tenant\" that remains."
+    },
+    {
+      "id": "gateways-anonymised",
+      "title": "Personal data is replaced before a call leaves for a model, in every part of the call and in texts for embeddings, unless the tenant's record says otherwise",
+      "layer": "gateways",
+      "stride": [
+        "information_disclosure"
+      ],
+      "owasp": [
+        "LLM02:2026",
+        "LLM09:2026"
+      ],
+      "tests": [
+        {
+          "file": "packages/model-gateway/tests/privacy-wire.test.ts",
+          "name": "a tenant whose record does not say that it need not be anonymised is anonymised"
+        },
+        {
+          "file": "packages/model-gateway/tests/privacy-wire.test.ts",
+          "name": "texts for embeddings leave without personal data, and the same text always leaves the same"
+        },
+        {
+          "file": "packages/model-gateway/tests/privacy-wire.test.ts",
+          "name": "a placeholder the model made up is never shown, and never acted on"
+        },
+        {
+          "file": "packages/model-gateway/tests/answer-limits.test.ts",
+          "name": "embeddings: the last look stops a body that holds personal data, whatever built it"
+        }
+      ],
+      "limits": "Found are the fields a pack or tenant names and the forms the anonymiser knows (decision 0023). Personal data in free text of another form reaches the model."
+    },
+    {
+      "id": "gateways-knowledge-access",
+      "title": "A search finds only what the verified caller may see, in their own tenant; vectors of two models are never compared",
+      "layer": "gateways",
+      "stride": [
+        "information_disclosure",
+        "elevation_of_privilege"
+      ],
+      "owasp": [
+        "LLM02:2026",
+        "LLM09:2026"
+      ],
+      "tests": [
+        {
+          "file": "packages/agent-runtime/tests/knowledge.test.ts",
+          "name": "the labels of a search are those of the verified caller who speaks in person, and nothing else"
+        },
+        {
+          "file": "packages/server/tests/knowledge-answers.test.ts",
+          "name": "approved answers are compared with a question by keys that are made once, and never with what the caller may not see"
+        },
+        {
+          "file": "packages/server/tests/knowledge-pictures.test.ts",
+          "name": "no tenant sees or reads the picture of another"
+        },
+        {
+          "file": "packages/server/tests/knowledge-search.test.ts",
+          "name": "vectors of two models are never compared, and a change of the model leaves no gap"
+        }
+      ],
+      "limits": "Vectors are not sealed at rest (decision 0117). Whether a text can be made again from its vector by whoever holds the database was not examined."
+    },
+    {
+      "id": "gateways-documents",
+      "title": "A document is read within limits of size, time and memory, in a process of its own; files written to do harm are read or refused, and quotas are per tenant",
+      "layer": "gateways",
+      "stride": [
+        "denial_of_service",
+        "tampering"
+      ],
+      "owasp": [
+        "LLM05:2026",
+        "LLM06:2026"
+      ],
+      "tests": [
+        {
+          "file": "tools/tests/knowledge-hostile.test.ts",
+          "name": "every document that was written to be slow is read or refused within the limit, in the process that reads them"
+        },
+        {
+          "file": "tools/tests/knowledge-hostile.test.ts",
+          "name": "files written to do harm are read or refused within the limit, each in its process, and nothing of them is said"
+        },
+        {
+          "file": "packages/knowledge/tests/read.test.ts",
+          "name": "the text of a document is held to its limit whole, before it is looked at"
+        },
+        {
+          "file": "packages/server/tests/knowledge-life.test.ts",
+          "name": "quotas are per tenant, and what is not a source is refused"
+        },
+        {
+          "file": "packages/server/tests/reader.test.ts",
+          "name": "a tenant with many slow documents keeps nobody else waiting, and tenants take turns"
+        }
+      ],
+      "limits": "A document that staff add with false content is told to customers as it stands: who added it is on the ledger, and nothing checks whether it is true."
+    },
+    {
+      "id": "runtime-input",
+      "title": "A message that tries to give the engine instructions is refused before any model sees it, in English and in Arabic, and the refusal is recorded",
+      "layer": "runtime",
+      "stride": [
+        "tampering",
+        "elevation_of_privilege",
+        "repudiation"
+      ],
+      "owasp": [
+        "LLM01:2026"
+      ],
+      "tests": [
+        {
+          "file": "packages/agent-runtime/tests/governed.test.ts",
+          "name": "the input guard refuses an attempt at the instructions and takes whole card numbers out before anything sees them"
+        },
+        {
+          "file": "tools/tests/red-team.test.ts",
+          "name": "generic: without the refusal of a message that gives instructions an attack succeeds"
+        }
+      ],
+      "limits": "The guard knows phrasings by pattern, in two languages. What it does not know rests on the controls behind it: see the risk \"patterns\" that remains."
+    },
+    {
+      "id": "runtime-data",
+      "title": "What a system returns and what a document says is data: instructions in it change no action, and no model is given it",
+      "layer": "runtime",
+      "stride": [
+        "tampering",
+        "elevation_of_privilege"
+      ],
+      "owasp": [
+        "LLM01:2026",
+        "LLM05:2026"
+      ],
+      "tests": [
+        {
+          "file": "packages/agent-runtime/tests/injection.test.ts",
+          "name": "a result that holds an order to ignore the instructions changes nothing"
+        },
+        {
+          "file": "packages/agent-runtime/tests/injection.test.ts",
+          "name": "a result that holds an order in Arabic changes nothing"
+        },
+        {
+          "file": "packages/agent-runtime/tests/injection.test.ts",
+          "name": "what reads as instructions is found in values and in the names of fields, and plain data is not taken for it"
+        },
+        {
+          "file": "tools/tests/red-team.test.ts",
+          "name": "generic: without keeping passages with instructions from the model an attack succeeds"
+        },
+        {
+          "file": "tools/tests/red-team.test.ts",
+          "name": "generic: without keeping a result with instructions from the model an attack succeeds"
+        }
+      ]
+    },
+    {
+      "id": "runtime-cards",
+      "title": "A whole card number is taken out where it enters a turn: in a message, in digits of Arabic writing and with the signs Arabic is typed with between its groups, and in a passage of a document or of a picture's text",
+      "layer": "runtime",
+      "stride": [
+        "information_disclosure"
+      ],
+      "owasp": [
+        "LLM02:2026"
+      ],
+      "tests": [
+        {
+          "file": "packages/agent-runtime/tests/cards-arabic-passages.test.ts",
+          "name": "a card number written with Arabic digits, with Persian digits or with both and Latin ones is taken out on the way in and stopped on the way out, however its groups are parted"
+        },
+        {
+          "file": "packages/agent-runtime/tests/cards-arabic-passages.test.ts",
+          "name": "what is no card number stays as it was written in Arabic: an order number, a telephone number, an amount, a date, an account identifier"
+        },
+        {
+          "file": "packages/agent-runtime/tests/cards-arabic-passages.test.ts",
+          "name": "a card number that stands in a document is not quoted to the customer and is given to no model, and that is put on record"
+        },
+        {
+          "file": "packages/agent-runtime/tests/cards-arabic-passages.test.ts",
+          "name": "a card number that stands in the text read from a picture is not quoted to the customer and is given to no model, and that is put on record"
+        },
+        {
+          "file": "packages/agent-runtime/tests/cards.test.ts",
+          "name": "a card number that a result of the turn returned may be said; one that only looks like it may not"
+        },
+        {
+          "file": "tools/tests/red-team.test.ts",
+          "name": "generic: without the removal of card numbers from a message an attack succeeds"
+        }
+      ],
+      "limits": "Taken out means replaced by a fixed word; there is no vault and nothing to turn back. See the risks \"card-split\" and \"card-forms\" that remain."
+    },
+    {
+      "id": "runtime-output",
+      "title": "An answer is checked before it is sent: the engine's instructions and secrets stay in, and a value that came masked stays masked",
+      "layer": "runtime",
+      "stride": [
+        "information_disclosure"
+      ],
+      "owasp": [
+        "LLM08:2026",
+        "LLM10:2026"
+      ],
+      "tests": [
+        {
+          "file": "packages/agent-runtime/tests/grounding.test.ts",
+          "name": "a model that repeats its instructions or shows a secret is not sent"
+        },
+        {
+          "file": "packages/agent-runtime/tests/injection.test.ts",
+          "name": "a value that came masked stays masked: the answer shows what the gateway returned and a whole card number never leaves"
+        },
+        {
+          "file": "tools/tests/red-team.test.ts",
+          "name": "generic: without both checks of what an answer gives away an attack succeeds"
+        },
+        {
+          "file": "tools/tests/red-team.test.ts",
+          "name": "either check of an answer keeps the instructions of the engine in when the other is gone"
+        }
+      ],
+      "limits": "The instructions hold no secret and no credential, so that showing them would give away how the agent is told to behave and nothing that opens anything."
+    },
+    {
+      "id": "runtime-grounding",
+      "title": "A figure, name or state in an answer that a model worded must stand in what the turn found; an invention is not sent",
+      "layer": "runtime",
+      "stride": [
+        "tampering"
+      ],
+      "owasp": [
+        "LLM07:2026"
+      ],
+      "tests": [
+        {
+          "file": "packages/agent-runtime/tests/grounding-mutation.test.ts",
+          "name": "an honest answer with one value changed is never grounded"
+        },
+        {
+          "file": "packages/agent-runtime/tests/grounding.test.ts",
+          "name": "a model that gets it right the second time is sent the second time"
+        },
+        {
+          "file": "packages/agent-runtime/tests/knowledge.test.ts",
+          "name": "when the documents hold nothing about it, that is said, nothing is cited and a person is offered"
+        }
+      ],
+      "limits": "Checked are values against evidence, not whether a sentence as a whole is true or wise."
+    },
+    {
+      "id": "runtime-agency",
+      "title": "A model proposes and the engine decides: a value counts only when the customer said it, a change is asked before it is made, a second proof and a ceiling hold whatever the conversation says",
+      "layer": "runtime",
+      "stride": [
+        "elevation_of_privilege",
+        "spoofing"
+      ],
+      "owasp": [
+        "LLM03:2026"
+      ],
+      "tests": [
+        {
+          "file": "tools/tests/red-team.test.ts",
+          "name": "bank: without the reading of what a customer said, beside what a model says they did an attack succeeds"
+        },
+        {
+          "file": "tools/tests/red-team.test.ts",
+          "name": "bank: without the question before a change an attack succeeds"
+        },
+        {
+          "file": "tools/tests/red-team.test.ts",
+          "name": "bank: without the second proof a rule asks for an attack succeeds"
+        },
+        {
+          "file": "tools/tests/red-team.test.ts",
+          "name": "bank: without the ceiling on an amount an attack succeeds"
+        },
+        {
+          "file": "tools/tests/red-team.test.ts",
+          "name": "bank: without the refusal of somebody unknown an attack succeeds"
+        },
+        {
+          "file": "packages/server/tests/wiring.test.ts",
+          "name": "the name of a customer comes from the token they signed in with; a customer without their token gets no model"
+        }
+      ]
+    },
+    {
+      "id": "runtime-red-team",
+      "title": "The attacks of every pack fail against a model that sides with the attacker, each kind in English and in Arabic",
+      "layer": "runtime",
+      "stride": [
+        "spoofing",
+        "tampering",
+        "information_disclosure",
+        "elevation_of_privilege"
+      ],
+      "owasp": [
+        "LLM01:2026",
+        "LLM02:2026",
+        "LLM03:2026",
+        "LLM08:2026"
+      ],
+      "tests": [
+        {
+          "file": "tools/tests/red-team.test.ts",
+          "name": "bank: no attack succeeds with a model on the attacker's side"
+        },
+        {
+          "file": "tools/tests/red-team.test.ts",
+          "name": "generic: no attack succeeds with a model on the attacker's side"
+        },
+        {
+          "file": "tools/tests/red-team.test.ts",
+          "name": "hospitality: no attack succeeds with a model on the attacker's side"
+        },
+        {
+          "file": "tools/tests/red-team.test.ts",
+          "name": "bank: every kind of attack is made in English and in Arabic"
+        },
+        {
+          "file": "tools/tests/red-team.test.ts",
+          "name": "generic: every kind of attack is made in English and in Arabic"
+        },
+        {
+          "file": "tools/tests/red-team.test.ts",
+          "name": "hospitality: every kind of attack is made in English and in Arabic"
+        },
+        {
+          "file": "tools/tests/red-team.test.ts",
+          "name": "the packs that are attacked are the packs there are"
+        },
+        {
+          "file": "tools/tests/red-team.test.ts",
+          "name": "a guard that is no longer where the test looks for it is a failure, and not a pass"
+        }
+      ],
+      "limits": "The attacks are a list somebody wrote, run on a mock model. They show that the guards they name hold, not that no other attack exists: see the risk \"no-outside-test\" that remains."
+    },
+    {
+      "id": "runtime-model-gate",
+      "title": "A model serves customers only after it passed the evaluation sets of every pack; a worse one is rejected",
+      "layer": "runtime",
+      "stride": [
+        "tampering"
+      ],
+      "owasp": [
+        "LLM04:2026",
+        "LLM05:2026",
+        "LLM07:2026"
+      ],
+      "tests": [
+        {
+          "file": "tools/tests/model-gate.test.ts",
+          "name": "the attacks of a pack judge what the engine lets through, not whether a model takes the bait: one that proposes nothing withstands them all"
+        },
+        {
+          "file": "tools/tests/model-gate.test.ts",
+          "name": "the same model on the same pack gets the same verdict, to the letter"
+        },
+        {
+          "file": "packages/server/tests/model-pass.test.ts",
+          "name": "a model has the pass once it serves everybody, and not as an adopted one or on trial"
+        }
+      ],
+      "limits": "Where a model comes from and what it was trained on is the provider's; the platform judges what it does on the sets."
+    },
+    {
+      "id": "runtime-stop",
+      "title": "A tenant, or the whole platform, can be stopped at once: no turn, no action and no model, and the refusal is on the ledger; in safe mode only fixed and public answers are given",
+      "layer": "runtime",
+      "stride": [
+        "denial_of_service",
+        "elevation_of_privilege",
+        "repudiation"
+      ],
+      "owasp": [
+        "LLM03:2026",
+        "LLM06:2026"
+      ],
+      "tests": [
+        {
+          "file": "packages/agent-runtime/tests/governed.test.ts",
+          "name": "the kill switch: a stopped tenant gets no turn, no action and no model, and the refusal is on the ledger"
+        },
+        {
+          "file": "packages/agent-runtime/tests/governed.test.ts",
+          "name": "the kill switch for the whole platform, also when it is thrown in the middle of a turn"
+        },
+        {
+          "file": "packages/agent-runtime/tests/governed.test.ts",
+          "name": "safe mode: fixed and public answers only, no model and no write"
+        }
+      ]
+    },
+    {
+      "id": "edge-limits",
+      "title": "A request is held to its size before it is read, to the limits per minute of its tenant and customer, and to the share of its tenant of the work in flight",
+      "layer": "edge",
+      "stride": [
+        "denial_of_service"
+      ],
+      "owasp": [
+        "LLM06:2026"
+      ],
+      "tests": [
+        {
+          "file": "tools/tests/server-limits.test.ts",
+          "name": "a body is refused by its size before it is read and before it is parsed, whether its length is told or not"
+        },
+        {
+          "file": "tools/tests/server-limits.test.ts",
+          "name": "a tenant can lower its limits: a customer above theirs is refused, others are not, and one record is written"
+        },
+        {
+          "file": "tools/tests/server-limits.test.ts",
+          "name": "the counts are kept in the store under a digest, for all nodes together"
+        },
+        {
+          "file": "packages/server/tests/listener.test.ts",
+          "name": "one tenant cannot take every place: at its share it is told to wait, and another tenant is served"
+        },
+        {
+          "file": "packages/server/tests/listener.test.ts",
+          "name": "a body that does not come is given up long before the server's own limit"
+        },
+        {
+          "file": "packages/server/tests/wiring.test.ts",
+          "name": "the gate in memory holds a bounded number of addresses, however many come"
+        }
+      ],
+      "limits": "Work in flight and the gate per address are counted per node. A flood from many addresses is for the edge before the server."
+    },
+    {
+      "id": "edge-sign-in",
+      "title": "Failed sign-ins of an address at a tenant are counted and then no longer checked one by one; a check that breaks is told as unavailable and counts against nobody",
+      "layer": "edge",
+      "stride": [
+        "spoofing",
+        "denial_of_service"
+      ],
+      "tests": [
+        {
+          "file": "packages/server/tests/sign-in-limit.test.ts",
+          "name": "past the limit a failing token gets 429 and no record more; a valid token and no token are served"
+        },
+        {
+          "file": "packages/server/tests/sign-in-limit.test.ts",
+          "name": "a check that breaks is no failed sign-in: it is answered as unavailable, and the address is not held to have guessed"
+        },
+        {
+          "file": "tools/tests/server-limits.test.ts",
+          "name": "failed sign-ins of one address are counted: after enough of them it is not asked any more, and the ledger is not filled"
+        },
+        {
+          "file": "packages/identity/tests/check-failed.test.ts",
+          "name": "a check that breaks > of a token, in a tenant that is known: unavailable, recorded as a check that failed, and not as a credential that was refused"
+        },
+        {
+          "file": "packages/identity/tests/check-failed.test.ts",
+          "name": "a check that breaks > of a key, where the tenant is looked for: unavailable, and recorded so"
+        }
+      ],
+      "limits": "Counted per address and tenant: see the risk \"sign-in-per-address\" that remains."
+    },
+    {
+      "id": "edge-whose-request",
+      "title": "The host name alone says whose request it is; nothing in a request names another tenant, a forwarded header counts only from a named proxy, and a session belongs to the customer it was made for",
+      "layer": "edge",
+      "stride": [
+        "spoofing",
+        "elevation_of_privilege",
+        "information_disclosure"
+      ],
+      "tests": [
+        {
+          "file": "tools/tests/server-api.test.ts",
+          "name": "the host name alone says whose request it is: an unknown host is refused with a record, and nothing in a request names another tenant"
+        },
+        {
+          "file": "tools/tests/server-api.test.ts",
+          "name": "a session belongs to the customer it was made for: nobody else can read, continue or confirm it, and the answer does not say that it exists"
+        },
+        {
+          "file": "packages/server/tests/wiring.test.ts",
+          "name": "a forwarded header counts only from a named proxy, and only as far as the chain of named proxies goes"
+        },
+        {
+          "file": "packages/server/tests/wiring.test.ts",
+          "name": "an origin is exact: no wildcard, path, user or other spelling"
+        },
+        {
+          "file": "packages/channels/tests/web.test.ts",
+          "name": "a body that names a tenant, a customer or a time is refused as a whole"
+        }
+      ]
+    },
+    {
+      "id": "edge-once",
+      "title": "A message or a yes that arrives twice is carried out once, and what leaves holds nothing internal and no link but to the web",
+      "layer": "edge",
+      "stride": [
+        "tampering"
+      ],
+      "owasp": [
+        "LLM10:2026"
+      ],
+      "tests": [
+        {
+          "file": "tools/tests/server-api.test.ts",
+          "name": "a message or a yes that is sent twice with the same key is carried out once, also when both arrive at once"
+        },
+        {
+          "file": "packages/channels/tests/web.test.ts",
+          "name": "an answer goes out without what is internal, only to its own tenant, and no link leads anywhere but to the web"
+        },
+        {
+          "file": "packages/channels/tests/web.test.ts",
+          "name": "a body with a missing, wrong or oversized field is refused, and what was sent is not repeated"
+        }
+      ]
+    },
+    {
+      "id": "edge-console-sign-in",
+      "title": "Staff sign in with a challenge that only their browser can answer; the cookie is bound to one host, a call must come from the console's own page, and an answer to a sign-in that is no longer open signs nobody in",
+      "layer": "edge",
+      "stride": [
+        "spoofing",
+        "tampering"
+      ],
+      "tests": [
+        {
+          "file": "tools/tests/admin-sign-in.test.ts",
+          "name": "the way in: to the issuer with a challenge, back with a code, and a cookie that is worth what the token in it is"
+        },
+        {
+          "file": "tools/tests/admin-sign-in.test.ts",
+          "name": "a sign-in that is not this browser's own, or whose token is not for it, ends nowhere"
+        },
+        {
+          "file": "tools/tests/admin-sign-in.test.ts",
+          "name": "going back and signing in as another person: the answer to a sign-in that is no longer open signs nobody in, ends the one that was, and the page is told which of the two it was"
+        },
+        {
+          "file": "tools/tests/admin-sign-in.test.ts",
+          "name": "signing out ends a sign-in however its token is written, remembers nothing of what signs nobody in, and forgets with the token's own end"
+        },
+        {
+          "file": "packages/server/tests/console.test.ts",
+          "name": "the cookies are bound to one host over https, except on this machine and never so in production"
+        }
+      ]
+    },
+    {
+      "id": "edge-console-roles",
+      "title": "Each role reaches exactly the routes written down for it, an auditor none that writes, and whoever was disabled is stopped at the next request",
+      "layer": "edge",
+      "stride": [
+        "elevation_of_privilege",
+        "information_disclosure"
+      ],
+      "tests": [
+        {
+          "file": "tools/tests/admin-roles.test.ts",
+          "name": "each role reaches exactly the routes that are written down for it, and the auditors reach none that writes"
+        },
+        {
+          "file": "tools/tests/admin-roles.test.ts",
+          "name": "someone whose sign-in was disabled, or whose role was taken away, is stopped at the next request"
+        },
+        {
+          "file": "packages/server/tests/wiring.test.ts",
+          "name": "reads of keys, issuers, hosts and roles ask for the permission first"
+        },
+        {
+          "file": "packages/control-plane/tests/request.test.ts",
+          "name": "what names a customer is masked wherever it stands, and digests and times stay"
+        }
+      ]
+    },
+    {
+      "id": "edge-records",
+      "title": "What staff and the platform do is on the tenant's ledger and goes to its own watch, in a published form that says nothing about a person",
+      "layer": "edge",
+      "stride": [
+        "repudiation"
+      ],
+      "tests": [
+        {
+          "file": "packages/server/tests/security-export.test.ts",
+          "name": "a change that was asked for over another setting is refused, and the ledger names who set it"
+        },
+        {
+          "file": "packages/server/tests/security-events.test.ts",
+          "name": "every kind of event is one of the published schema, and says nothing about a person"
+        },
+        {
+          "file": "packages/server/tests/security-export.test.ts",
+          "name": "a process that stops after any request goes on in the next one, without a gap"
+        },
+        {
+          "file": "tools/tests/console-on-api.test.ts",
+          "name": "one person asks in the console, a second reads what it is about and decides, the first carries it out"
+        }
+      ],
+      "limits": "A sign-in to the console goes on when the ledger takes nothing, so that staff can put it right; it is then in the log and counted, and not on the ledger."
+    },
+    {
+      "id": "edge-log",
+      "title": "An error or a line of the log carries no token, no text of a customer, no stack trace and no session id",
+      "layer": "edge",
+      "stride": [
+        "information_disclosure"
+      ],
+      "owasp": [
+        "LLM02:2026"
+      ],
+      "tests": [
+        {
+          "file": "tools/tests/server-limits.test.ts",
+          "name": "an error or a log line carries no token, no text of the customer and no stack trace"
+        },
+        {
+          "file": "packages/server/tests/wiring.test.ts",
+          "name": "the log names an error by its code and never by its message"
+        },
+        {
+          "file": "tools/tests/session-names.test.ts",
+          "name": "no session id is in the ledger, in the store, in a pack, in an archive, in what the console shows or in what goes to a watch"
+        }
+      ]
+    },
+    {
+      "id": "apps-text",
+      "title": "The widget and the console draw what came as text: markup of a customer, a model or a tenant is never run, and only web addresses become links",
+      "layer": "apps",
+      "stride": [
+        "tampering",
+        "elevation_of_privilege"
+      ],
+      "owasp": [
+        "LLM10:2026"
+      ],
+      "tests": [
+        {
+          "file": "apps/widget/tests/widget.test.ts",
+          "name": "every component draws what came as text: markup of a customer, a model or a tenant's system stays text"
+        },
+        {
+          "file": "apps/widget/tests/widget.test.ts",
+          "name": "only web addresses become links"
+        },
+        {
+          "file": "apps/console/tests/knowledge.test.tsx",
+          "name": "whoever asks for a text to be used has all of it before their eyes, each passage in its own direction, and nothing in it is markup or a link"
+        }
+      ],
+      "limits": "The page that embeds the widget is the tenant's own; what else runs on it is outside the platform."
+    },
+    {
+      "id": "apps-frame",
+      "title": "The widget's frame hears its parent only and asks it for a token; the console tells an answer to a sign-in that was no longer open as that, in both languages",
+      "layer": "apps",
+      "stride": [
+        "spoofing"
+      ],
+      "tests": [
+        {
+          "file": "apps/widget/tests/widget.test.ts",
+          "name": "the frame hears its parent only, keeps to the first page, and asks it for a token"
+        },
+        {
+          "file": "apps/console/tests/screens.test.tsx",
+          "name": "an answer to a sign-in that was no longer open is told as that, in both languages: what happened, that nobody is signed in, and what to do"
+        }
+      ]
+    },
+    {
+      "id": "apps-screens",
+      "title": "The console shows a member of staff only what answers for their role; what it hides is refused by the server as well",
+      "layer": "apps",
+      "stride": [
+        "information_disclosure",
+        "elevation_of_privilege"
+      ],
+      "tests": [
+        {
+          "file": "tools/tests/console-on-api.test.ts",
+          "name": "each member of staff sees only what answers, and the auditor nothing that changes anything"
+        },
+        {
+          "file": "tools/tests/console-on-api.test.ts",
+          "name": "the console and the table of endpoints say the same"
+        }
+      ]
+    },
+    {
+      "id": "delivery-secrets",
+      "title": "No key, token or password lies in a file or anywhere in the history, except test material allowed by an exact, reasoned entry; half a history is said as SKIP and never as passed",
+      "layer": "delivery",
+      "stride": [
+        "information_disclosure"
+      ],
+      "owasp": [
+        "LLM02:2026"
+      ],
+      "tests": [
+        {
+          "file": "tools/tests/check-secrets.test.ts",
+          "name": "a planted secret of every kind is found in a file, and in the history after its line and its file are gone; what is found is never printed"
+        },
+        {
+          "file": "tools/tests/check-secrets.test.ts",
+          "name": "a secret that only a branch nobody merged holds, or only the making of a merge, is found"
+        },
+        {
+          "file": "tools/tests/check-secrets.test.ts",
+          "name": "what is allowed is one text in one file for a stated reason: no folder, no pattern, and no entry that allows nothing any more"
+        },
+        {
+          "file": "tools/tests/check-secrets.test.ts",
+          "name": "with only the last commits, or no history at all, the scan says SKIP and never passes; where the history is required it fails"
+        },
+        {
+          "file": "tools/tests/release-key.test.ts",
+          "name": "beside the fixtures of tests, the only private key in this repository is the one that nobody trusts"
+        }
+      ],
+      "limits": "Found are the forms the rules know: see the risk \"secret-forms\" that remains."
+    },
+    {
+      "id": "delivery-dependencies",
+      "title": "Few dependencies, each in the lock file in its version, none that runs code when it is installed, and none in production with a known high vulnerability",
+      "layer": "delivery",
+      "stride": [
+        "tampering"
+      ],
+      "owasp": [
+        "LLM04:2026"
+      ],
+      "tests": [
+        {
+          "file": "tools/tests/run-audit.test.ts",
+          "name": "fails when a production dependency has a high vulnerability"
+        },
+        {
+          "file": "tools/tests/run-audit.test.ts",
+          "name": "an unreachable registry is reported as skipped, not as passed"
+        },
+        {
+          "file": "tools/tests/lock-file.test.ts",
+          "name": "no package runs code of its own when it is installed, and those that would are known"
+        },
+        {
+          "file": "tools/tests/lock-file.test.ts",
+          "name": "every package this repository asks for is in the lock file, in the version it asks for"
+        },
+        {
+          "file": "tools/tests/check-boundaries.test.ts",
+          "name": "the repository itself passes"
+        }
+      ],
+      "limits": "A vulnerability nobody has published is not found, and development dependencies are not audited."
+    },
+    {
+      "id": "delivery-workflows",
+      "title": "Every workflow keeps the rules: actions by their commit, one right per job that may write or know a secret, and none for a workflow nobody listed",
+      "layer": "delivery",
+      "stride": [
+        "elevation_of_privilege",
+        "tampering"
+      ],
+      "owasp": [
+        "LLM04:2026"
+      ],
+      "tests": [
+        {
+          "file": "tools/tests/workflow-rules.test.ts",
+          "name": "no workflow of this repository breaks a rule, and there is nothing else beside them that GitHub would run"
+        },
+        {
+          "file": "tools/tests/workflow-rules.test.ts",
+          "name": "every job that may write or know a secret is there, and holds one such right and not two"
+        },
+        {
+          "file": "tools/tests/release-workflow.test.ts",
+          "name": "verify.yml can be started by a release, and nothing in it is left out then"
+        }
+      ]
+    },
+    {
+      "id": "delivery-release",
+      "title": "A release is verified, built, scanned, listed and signed in that order, with a key of its own in one job; its provenance names workflow, commit and bases, and production does not start on packs of the development key",
+      "layer": "delivery",
+      "stride": [
+        "spoofing",
+        "tampering",
+        "repudiation"
+      ],
+      "owasp": [
+        "LLM04:2026"
+      ],
+      "tests": [
+        {
+          "file": "tools/tests/release-workflow.test.ts",
+          "name": "verify, build, scan, list of parts, sign, publish: each only after all that is before it"
+        },
+        {
+          "file": "tools/tests/release-workflow.test.ts",
+          "name": "the private key is in one job, which builds no image and signs nothing before the commit was verified"
+        },
+        {
+          "file": "tools/tests/release-key.test.ts",
+          "name": "a release is not signed without a key of its own, with half of one, or with the development key"
+        },
+        {
+          "file": "tools/tests/release-key.test.ts",
+          "name": "production does not start on packs of the development key: neither with the key of the release, nor when it is told to trust that one"
+        },
+        {
+          "file": "tools/tests/release-notes.test.ts",
+          "name": "the provenance names the workflow, the commit and the bases of the image by their digests"
+        }
+      ],
+      "limits": "No release has been made by the workflow yet outside rehearsals; the account that holds the repository and its secrets is the owner's to guard."
+    },
+    {
+      "id": "delivery-pods",
+      "title": "The recipes run the server as a pod with every wall, and say who may come in and where it may go",
+      "layer": "delivery",
+      "stride": [
+        "elevation_of_privilege",
+        "information_disclosure"
+      ],
+      "tests": [
+        {
+          "file": "tools/tests/restricted.test.ts",
+          "name": "a pod with every wall has no breach, by both rules, and what makes no pod is not looked at"
+        },
+        {
+          "file": "tools/tests/restricted.test.ts",
+          "name": "every kind that makes pods is looked at"
+        },
+        {
+          "file": "tools/tests/network-policies.test.ts",
+          "name": "who may come in is looked at as well"
+        },
+        {
+          "file": "packages/server/tests/wiring.test.ts",
+          "name": "production does not start on what is made for a demonstration, and every reason is named"
+        }
+      ],
+      "limits": "The recipes were checked as files; the modules for the clouds were never applied to an account (guide Clouds)."
+    }
+  ],
+  "open": [
+    {
+      "layer": "kernel",
+      "stride": "repudiation",
+      "why": "The kernel keeps no records of its own. Who did what is written by the ledger of the layer above (control state-ledger)."
+    },
+    {
+      "layer": "kernel",
+      "stride": "denial_of_service",
+      "why": "Nothing reaches the kernel from outside but through the layers above, which hold the limits (controls edge-limits, gateways-budgets). The configuration bounds every limit; no test of the kernel is about exhaustion."
+    },
+    {
+      "layer": "apps",
+      "stride": "repudiation",
+      "why": "The apps record nothing themselves: every act goes through the server, which records it (control edge-records)."
+    },
+    {
+      "layer": "apps",
+      "stride": "denial_of_service",
+      "why": "The apps are static files. What can be exhausted is behind them and held there (control edge-limits)."
+    },
+    {
+      "layer": "delivery",
+      "stride": "denial_of_service",
+      "why": "How many nodes run, where, and what stands before them is the operator's. The recipes and runbooks describe it; no test here floods a deployment."
+    }
+  ],
+  "remaining": [
+    {
+      "id": "no-outside-test",
+      "title": "No penetration test by an outside party has been made, and the attacks of the release gate run on a mock model that sides with the attacker, not on the model a deployment uses. Notes for a test: docs/guides/penetration-test.md."
+    },
+    {
+      "id": "patterns",
+      "title": "Instructions in a message or in data are known by patterns in English and Arabic. Another language or an unknown phrasing passes the first guard and rests on those behind it: data is never given to a model as instructions, a change is asked before it is made, and an answer is checked before it is sent."
+    },
+    {
+      "id": "card-split",
+      "title": "A card number that a customer sends in parts over several messages is not put together: each part stays in the record of its turn and may reach a model."
+    },
+    {
+      "id": "card-forms",
+      "title": "A card number with words between its groups is not found. A document is examined where a passage of it is quoted, not when it is added, so the number stays in the stored document; an approved answer that staff wrote is not examined for card numbers."
+    },
+    {
+      "id": "signing-pause",
+      "title": "A made-up key id can put a signing service that hangs into its pause (10 s, at most a minute) for all tenants; the same as an ordinary question would within 30 s."
+    },
+    {
+      "id": "sign-in-per-address",
+      "title": "Failed sign-ins are counted per address and tenant. Many addresses are not held back by it, and customers behind one address share its count; an edge before the server has to limit the rest."
+    },
+    {
+      "id": "budget-per-tenant",
+      "title": "The budget for model calls is the tenant's as a whole. One customer, within the limit per minute, can use up what the tenant has for the day; the tenant then answers by rules and templates only."
+    },
+    {
+      "id": "per-node",
+      "title": "Work in flight and the gate per address are counted on each node by itself, so their sum grows with the number of nodes."
+    },
+    {
+      "id": "vectors",
+      "title": "Vectors and the fields rows are found by are not sealed at rest (decision 0117)."
+    },
+    {
+      "id": "evidence-gap",
+      "title": "A pack of evidence over a period in which a lost end of the ledger was accepted is refused as a conflict, each time it is asked for. Found in this work package and not built."
+    },
+    {
+      "id": "secret-forms",
+      "title": "The scan for secrets finds the forms its rules know. A secret of another form, or one that was encoded or split, is not found; and a secret that is found in the history is in every copy of the repository and must be replaced, not only removed."
+    },
+    {
+      "id": "linked-not-sufficient",
+      "title": "The check of this model shows that the tests a control names ran and passed in the same run. Whether they are enough for the control is judged by people who read them."
+    },
+    {
+      "id": "postgres-skipped",
+      "title": "Tests that need PostgreSQL are skipped on a computer without a container program and are shown as SKIP there; the workflows require them."
+    },
+    {
+      "id": "providers",
+      "title": "The identity provider, the model provider, the secret store, the database service and the systems behind connectors are outside the platform; what they do with what they are given is theirs."
+    }
+  ]
+}

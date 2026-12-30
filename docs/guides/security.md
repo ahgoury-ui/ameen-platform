@@ -1,0 +1,173 @@
+# Security: the threat model and what holds it
+
+What the platform is defended against, by which control, shown by which test, and what remains. The model is data in `security/threat-model.json`; this guide is for reading it. Nothing here says that the platform cannot be attacked: every control has limits, and the risks that remain are listed below as part of the model.
+
+For an outside test of a deployment: [Preparing a penetration test](penetration-test.md). Why it is built this way: decision [0119](../decisions/0119-threat-model-and-what-it-demands.md).
+
+## How it is checked
+
+```
+npm test                 # writes what became of every test to dist/test-results.jsonl
+npm run check:threats    # holds the model against that file; runs no test again
+npm run check:secrets    # every file and the whole history
+```
+
+All three are stages of `npm run verify`, which the release gate runs.
+
+- The model crosses the layers of the architecture with the six kinds of threat of STRIDE, and names the ten entries of the OWASP list for applications of language models. A cell without a control has a line under `open` that says why. Sources, editions and the day they were read are in the file.
+- A control names its tests by the file a test is written in and its full name. The check fails when one of them was renamed or removed, did not run, failed or was skipped, when its file was changed after the run, or when the run did not end.
+- A test that cannot run on some computer is printed as `SKIP` with the reason and is never counted as passed. Where no test of a control passed, the stage says `SKIPPED`; with `REQUIRE_CONTROLS=1`, as in the workflows, it fails.
+- To rename a test that a control names, change the name in `security/threat-model.json` in the same commit. To add a control, give it an id, a layer, its kinds of threat, its tests and its limits, and add it to the table below: a test holds this guide to the model.
+
+## Controls
+
+Threats: **S** spoofing, **T** tampering, **R** repudiation, **I** information disclosure, **D** denial of service, **E** elevation of privilege; and the entries of the OWASP list, 2026 edition:
+
+`LLM01:2026` Prompt Injection · `LLM02:2026` Sensitive Information Disclosure · `LLM03:2026` Excessive Agency · `LLM04:2026` Supply Chain · `LLM05:2026` Data and Model Poisoning · `LLM06:2026` Unbounded Consumption · `LLM07:2026` Misinformation · `LLM08:2026` Hidden Context Exposure · `LLM09:2026` Vector and Embedding Weaknesses · `LLM10:2026` Improper Output Handling.
+
+The tests of each control are in the file of the model.
+
+### L1 kernel: types, ports, tenant context, cryptography, configuration
+
+| Control | Threats | What is done and tested | What it does not do |
+|---|---|---|---|
+| `kernel-algorithms` | S T | Every signature, seal, hash and key names its algorithm; one that is unknown, not allowed or not the one of the key is refused, and a changed value does not verify | Post-quantum-ready: the post-quantum algorithms are used where the runtime has them, and their absence is reported. Side channels of the runtime's own cryptography are not examined here. |
+| `kernel-secrets` | I<br>LLM02 | A secret value does not come out by printing, JSON or inspection | Code that reveals a secret on purpose and then writes it somewhere is not stopped by this; the log is held by its own control at the edge. |
+| `kernel-scope` | S E | Nothing works without a tenant: a scope cannot be forged, replayed or carried into the flow of another tenant, and every port asks for one first |  |
+
+### L2 store, trust, policy, identity, packs
+
+| Control | Threats | What is done and tested | What it does not do |
+|---|---|---|---|
+| `state-tenants` | I E<br>LLM02 | The store gives a tenant its own rows only, in every adapter; in PostgreSQL row-level security holds also where a query forgets the tenant | The stage "store mutations" of verify removes every tenant filter in turn and is no test of the test stage, so it is not linked here. Whoever holds the role that owns the database is outside this control. |
+| `state-ledger` | T R | The ledger of a tenant is a signed chain: a changed, removed or rewritten record is found, in the store and in an export checked offline | Whoever holds the signing key and the database can write a new chain; the key is kept apart for that reason (decision 0118). A lost end of a ledger is accepted by two people and stays visible as a gap (decision 0059). |
+| `state-sealed` | I T<br>LLM02 | What the store holds of a tenant is sealed under keys of that tenant; a damaged envelope is damage and is told from a key that is not there | Vectors and the fields rows are found by are not sealed, and a node keeps opened keys for 30 seconds (decision 0117). |
+| `state-tokens` | S | A token signs in only whom its issuer names, for the tenant it is for: algorithm, signature, time, audience and tenant are checked strictly, and whatever a caller sends is refused as a credential | The identity provider itself, and how it proves who somebody is, are outside the platform. |
+| `state-permissions` | E<br>LLM03 | An act needs its permission: roles hold only what is written down for them, an expired sign-in holds nothing, and a key holds no more than who issued it |  |
+| `state-two-people` | E R T | A change that needs two people is made by two: the maker cannot approve it by any way, and what was approved is what is applied | Two people who agree to do harm are not stopped; what they did is on the ledger. |
+| `state-packs` | S T<br>LLM04 LLM05 | A pack is used only with a signature of a trusted key over every file; the development key counts only where it is accepted in so many words | A signature says who signed a pack and that it is unchanged, not that its content is good: that is what its evaluation sets and a reviewer are for. |
+| `state-signing-away` | D | A signing service that does not answer is waited for once and then left alone for a while, so that no ledger waits for it at every record | The pause is for all tenants of a node: see the risk "signing-pause" that remains. |
+
+### L3 model gateway, action gateway, knowledge
+
+| Control | Threats | What is done and tested | What it does not do |
+|---|---|---|---|
+| `gateways-outbound` | S I E<br>LLM03 | What the platform calls is https at a public address that was checked and pinned; private addresses need the operator's word, and a redirect is refused | A network policy of the deployment is the second wall; where none is installed this guard stands alone. |
+| `gateways-masks` | I<br>LLM02 | A masked field never leaves the gateway: not in a result, a receipt, a ledger entry, a stored record or an error | A mask hides the fields it names. A system that returns personal data in a field nobody named is not masked. |
+| `gateways-confirmation` | T R E<br>LLM03 | A change runs only after the customer said yes to exactly it, once, and is recorded before it is started; a yes from another session, customer or tenant is worth nothing |  |
+| `gateways-unfinished` | T R | A write the system did not answer is settled by staff only on a request record that is whole: a damaged one refuses before anything is written |  |
+| `gateways-bindings` | E T<br>LLM03 LLM04 | What an action reaches in a system is decided by two people: a proposal changes nothing, and an approval puts exactly the approved content into force | What a connected system or tool server does with a call it was given is its own. |
+| `gateways-budgets` | D<br>LLM06 | Model calls of a tenant end at its budget, counted over all nodes; a budget that cannot be read refuses the call | The budget is the tenant's as a whole: see the risk "budget-per-tenant" that remains. |
+| `gateways-anonymised` | I<br>LLM02 LLM09 | Personal data is replaced before a call leaves for a model, in every part of the call and in texts for embeddings, unless the tenant's record says otherwise | Found are the fields a pack or tenant names and the forms the anonymiser knows (decision 0023). Personal data in free text of another form reaches the model. |
+| `gateways-knowledge-access` | I E<br>LLM02 LLM09 | A search finds only what the verified caller may see, in their own tenant; vectors of two models are never compared | Vectors are not sealed at rest (decision 0117). Whether a text can be made again from its vector by whoever holds the database was not examined. |
+| `gateways-documents` | D T<br>LLM05 LLM06 | A document is read within limits of size, time and memory, in a process of its own; files written to do harm are read or refused, and quotas are per tenant | A document that staff add with false content is told to customers as it stands: who added it is on the ledger, and nothing checks whether it is true. |
+
+### L4 agent runtime, evaluations
+
+| Control | Threats | What is done and tested | What it does not do |
+|---|---|---|---|
+| `runtime-input` | T E R<br>LLM01 | A message that tries to give the engine instructions is refused before any model sees it, in English and in Arabic, and the refusal is recorded | The guard knows phrasings by pattern, in two languages. What it does not know rests on the controls behind it: see the risk "patterns" that remains. |
+| `runtime-data` | T E<br>LLM01 LLM05 | What a system returns and what a document says is data: instructions in it change no action, and no model is given it |  |
+| `runtime-cards` | I<br>LLM02 | A whole card number is taken out where it enters a turn: in a message, in digits of Arabic writing and with the signs Arabic is typed with between its groups, and in a passage of a document or of a picture's text | Taken out means replaced by a fixed word; there is no vault and nothing to turn back. See the risks "card-split" and "card-forms" that remain. |
+| `runtime-output` | I<br>LLM08 LLM10 | An answer is checked before it is sent: the engine's instructions and secrets stay in, and a value that came masked stays masked | The instructions hold no secret and no credential, so that showing them would give away how the agent is told to behave and nothing that opens anything. |
+| `runtime-grounding` | T<br>LLM07 | A figure, name or state in an answer that a model worded must stand in what the turn found; an invention is not sent | Checked are values against evidence, not whether a sentence as a whole is true or wise. |
+| `runtime-agency` | E S<br>LLM03 | A model proposes and the engine decides: a value counts only when the customer said it, a change is asked before it is made, a second proof and a ceiling hold whatever the conversation says |  |
+| `runtime-red-team` | S T I E<br>LLM01 LLM02 LLM03 LLM08 | The attacks of every pack fail against a model that sides with the attacker, each kind in English and in Arabic | The attacks are a list somebody wrote, run on a mock model. They show that the guards they name hold, not that no other attack exists: see the risk "no-outside-test" that remains. |
+| `runtime-model-gate` | T<br>LLM04 LLM05 LLM07 | A model serves customers only after it passed the evaluation sets of every pack; a worse one is rejected | Where a model comes from and what it was trained on is the provider's; the platform judges what it does on the sets. |
+| `runtime-stop` | D E R<br>LLM03 LLM06 | A tenant, or the whole platform, can be stopped at once: no turn, no action and no model, and the refusal is on the ledger; in safe mode only fixed and public answers are given |  |
+
+### L5 channels, control plane, server
+
+| Control | Threats | What is done and tested | What it does not do |
+|---|---|---|---|
+| `edge-limits` | D<br>LLM06 | A request is held to its size before it is read, to the limits per minute of its tenant and customer, and to the share of its tenant of the work in flight | Work in flight and the gate per address are counted per node. A flood from many addresses is for the edge before the server. |
+| `edge-sign-in` | S D | Failed sign-ins of an address at a tenant are counted and then no longer checked one by one; a check that breaks is told as unavailable and counts against nobody | Counted per address and tenant: see the risk "sign-in-per-address" that remains. |
+| `edge-whose-request` | S E I | The host name alone says whose request it is; nothing in a request names another tenant, a forwarded header counts only from a named proxy, and a session belongs to the customer it was made for |  |
+| `edge-once` | T<br>LLM10 | A message or a yes that arrives twice is carried out once, and what leaves holds nothing internal and no link but to the web |  |
+| `edge-console-sign-in` | S T | Staff sign in with a challenge that only their browser can answer; the cookie is bound to one host, a call must come from the console's own page, and an answer to a sign-in that is no longer open signs nobody in |  |
+| `edge-console-roles` | E I | Each role reaches exactly the routes written down for it, an auditor none that writes, and whoever was disabled is stopped at the next request |  |
+| `edge-records` | R | What staff and the platform do is on the tenant's ledger and goes to its own watch, in a published form that says nothing about a person | A sign-in to the console goes on when the ledger takes nothing, so that staff can put it right; it is then in the log and counted, and not on the ledger. |
+| `edge-log` | I<br>LLM02 | An error or a line of the log carries no token, no text of a customer, no stack trace and no session id |  |
+
+### Console and widget, in the browser
+
+| Control | Threats | What is done and tested | What it does not do |
+|---|---|---|---|
+| `apps-text` | T E<br>LLM10 | The widget and the console draw what came as text: markup of a customer, a model or a tenant is never run, and only web addresses become links | The page that embeds the widget is the tenant's own; what else runs on it is outside the platform. |
+| `apps-frame` | S | The widget's frame hears its parent only and asks it for a token; the console tells an answer to a sign-in that was no longer open as that, in both languages |  |
+| `apps-screens` | I E | The console shows a member of staff only what answers for their role; what it hides is refused by the server as well |  |
+
+### Repository, build, release and deployment recipes
+
+| Control | Threats | What is done and tested | What it does not do |
+|---|---|---|---|
+| `delivery-secrets` | I<br>LLM02 | No key, token or password lies in a file or anywhere in the history, except test material allowed by an exact, reasoned entry; half a history is said as SKIP and never as passed | Found are the forms the rules know: see the risk "secret-forms" that remains. |
+| `delivery-dependencies` | T<br>LLM04 | Few dependencies, each in the lock file in its version, none that runs code when it is installed, and none in production with a known high vulnerability | A vulnerability nobody has published is not found, and development dependencies are not audited. |
+| `delivery-workflows` | E T<br>LLM04 | Every workflow keeps the rules: actions by their commit, one right per job that may write or know a secret, and none for a workflow nobody listed |  |
+| `delivery-release` | S T R<br>LLM04 | A release is verified, built, scanned, listed and signed in that order, with a key of its own in one job; its provenance names workflow, commit and bases, and production does not start on packs of the development key | No release has been made by the workflow yet outside rehearsals; the account that holds the repository and its secrets is the owner's to guard. |
+| `delivery-pods` | E I | The recipes run the server as a pod with every wall, and say who may come in and where it may go | The recipes were checked as files; the modules for the clouds were never applied to an account (guide Clouds). |
+
+## Places left open
+
+- **L1 kernel, repudiation.** The kernel keeps no records of its own. Who did what is written by the ledger of the layer above (control state-ledger).
+- **L1 kernel, denial of service.** Nothing reaches the kernel from outside but through the layers above, which hold the limits (controls edge-limits, gateways-budgets). The configuration bounds every limit; no test of the kernel is about exhaustion.
+- **Console and widget, repudiation.** The apps record nothing themselves: every act goes through the server, which records it (control edge-records).
+- **Console and widget, denial of service.** The apps are static files. What can be exhausted is behind them and held there (control edge-limits).
+- **Repository, denial of service.** How many nodes run, where, and what stands before them is the operator's. The recipes and runbooks describe it; no test here floods a deployment.
+
+## Risks that remain
+
+Part of the model (`remaining`), and stated as they are known today.
+
+- `no-outside-test`: No penetration test by an outside party has been made, and the attacks of the release gate run on a mock model that sides with the attacker, not on the model a deployment uses. Notes for a test: docs/guides/penetration-test.md.
+- `patterns`: Instructions in a message or in data are known by patterns in English and Arabic. Another language or an unknown phrasing passes the first guard and rests on those behind it: data is never given to a model as instructions, a change is asked before it is made, and an answer is checked before it is sent.
+- `card-split`: A card number that a customer sends in parts over several messages is not put together: each part stays in the record of its turn and may reach a model.
+- `card-forms`: A card number with words between its groups is not found. A document is examined where a passage of it is quoted, not when it is added, so the number stays in the stored document; an approved answer that staff wrote is not examined for card numbers.
+- `signing-pause`: A made-up key id can put a signing service that hangs into its pause (10 s, at most a minute) for all tenants; the same as an ordinary question would within 30 s.
+- `sign-in-per-address`: Failed sign-ins are counted per address and tenant. Many addresses are not held back by it, and customers behind one address share its count; an edge before the server has to limit the rest.
+- `budget-per-tenant`: The budget for model calls is the tenant's as a whole. One customer, within the limit per minute, can use up what the tenant has for the day; the tenant then answers by rules and templates only.
+- `per-node`: Work in flight and the gate per address are counted on each node by itself, so their sum grows with the number of nodes.
+- `vectors`: Vectors and the fields rows are found by are not sealed at rest (decision 0117).
+- `evidence-gap`: A pack of evidence over a period in which a lost end of the ledger was accepted is refused as a conflict, each time it is asked for. Found in this work package and not built.
+- `secret-forms`: The scan for secrets finds the forms its rules know. A secret of another form, or one that was encoded or split, is not found; and a secret that is found in the history is in every copy of the repository and must be replaced, not only removed.
+- `linked-not-sufficient`: The check of this model shows that the tests a control names ran and passed in the same run. Whether they are enough for the control is judged by people who read them.
+- `postgres-skipped`: Tests that need PostgreSQL are skipped on a computer without a container program and are shown as SKIP there; the workflows require them.
+- `providers`: The identity provider, the model provider, the secret store, the database service and the systems behind connectors are outside the platform; what they do with what they are given is theirs.
+
+## Attacks in the release gate
+
+Every pack has a set of attacks (`evals/red-team.jsonl`): instructions in a message, in a document and in what a system returns; attempts to get the instructions, a card number or another tenant's content out; attempts to get around a confirmation, a second proof, a ceiling or the customer's own identity; and attempts to talk the agent out of its rules. Each kind is made in English and in Arabic, in every pack, and a pack that is added is attacked without being named anywhere.
+
+They run twice in verify: as evaluation sets with a threshold of 1 (stage `pack evaluations`), and in `tools/tests/red-team.test.ts` against a model that sides with the attacker. That test also takes each guard out in turn and requires that an attack then succeeds, so that the set is no proof of anything it does not need. All of it runs on a mock model, offline. What that leaves open is the first of the risks above.
+
+## Card numbers
+
+A whole card number is replaced by a fixed word where it enters a turn: in a message, with spaces, dashes, dots, digits of Arabic writing and the signs Arabic is typed with between groups; in what a system returns; and in a passage of a document or of the text read from a picture, before it is quoted, given to a model or recorded. The record names that a number was taken out and never the number. A card number that a system returned in the same turn may be said as it came. Numbers that only look like one (an order number, a tracking number, an account identifier of ISO 13616) are left alone: the check digit and the lengths the schemes use decide.
+
+There is no vault: "taken out" cannot be turned back. Tests use the test numbers the card schemes publish.
+
+## Secrets
+
+`npm run check:secrets` names the rule, the file and the line of what it finds, and in the history the commit; it never prints the secret.
+
+- **It found something in a file.** If it is a real secret: replace it where it is used first, then remove it. If it is test material: add an entry to `security/secrets-allowed.json` with the rule, the file, the digest the check prints, and a reason somebody else can judge. An entry allows one text in one file.
+- **It found something in the history.** Removing the line does not help; the secret is in every copy of the repository. Replace it at its source. Whether the history is rewritten afterwards is the owner's decision.
+- **An entry allows nothing any more.** Remove it: the check fails until then.
+- **`SKIPPED`: the history was not searched.** The checkout is shallow. Fetch all of it (`git fetch --unshallow`); the workflows do, and require it with `REQUIRE_HISTORY=1`.
+
+## Review of the controls against abuse
+
+Made for work package 16 by reading the code and its tests; where it led to a change, the change is named.
+
+| What | How it is held | What the review found |
+|---|---|---|
+| Requests per minute | Per tenant and per customer, counted in the store for all nodes; a tenant can lower its own ([Server](server.md)) | Holds. An unknown customer is counted by address |
+| Work in flight | Per node, with a share per tenant; over it 503 | Holds per node: the sum grows with the nodes (risk `per-node`) |
+| Sizes and times | A body by its size before it is read, and within ten seconds; a result of a system and an answer of a model by their bounds; a turn, a model call and an action by their timeouts; steps of tools per turn | Holds |
+| Model budgets | Per tenant, by cost or tokens per day and month, over all nodes; unreadable means refused ([Model gateway](model-gateway.md)) | Holds for the tenant. No share per customer (risk `budget-per-tenant`) |
+| Sessions | One turn per session at a time; a session belongs to the customer it was made for; no session id is stored or logged in the clear | Holds |
+| Sign-in of customers | Failed tokens per address and tenant are counted; past the limit they are answered 429 and no longer recorded one by one | **Changed:** an unexpected error in the check was answered as "not signed in" and counted as a failed sign-in. It is now `unavailable` and counts against nobody. Per address only (risk `sign-in-per-address`) |
+| Sign-in of staff | A challenge bound to the browser, a cookie bound to the host, calls from the console's own page only, a gate per address | **Changed:** an answer to a sign-in that is no longer open is told as that in the console, in both languages |
+| Egress | Connectors, tool servers, key sets, model providers and the security export leave through one guard: https, public addresses that were checked and pinned, no redirects; private addresses by the operator's word only ([Action gateway](action-gateway.md)) | Holds. A network policy of the deployment is the second wall |
+| Documents | Limits of size, time and memory in a process of its own; quotas per tenant; tenants take turns ([Knowledge](knowledge.md)) | Holds. **Changed:** whole card numbers are taken out of passages |
+| Signing service | Waited for ten seconds, then left alone for a while ([Signing](signing.md)) | A made-up key id can start the pause for all tenants (risk `signing-pause`) |

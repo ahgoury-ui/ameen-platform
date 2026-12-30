@@ -1,0 +1,60 @@
+# 0119 — The threat model as data, a check that reads the test run, and a scan for secrets
+
+Date: 2026-12-30. Work package: WP16, part C. How to use it: the guides [Security](../guides/security.md) and [Preparing a penetration test](../guides/penetration-test.md).
+
+## The threat model is a file of data, and each control names its tests
+
+`security/threat-model.json` holds the layers of the architecture, the six kinds of threat of STRIDE, the ten entries of the OWASP list for applications of language models, the controls, the places left open and the risks that remain. Both lists were looked up on 2026-12-30 and not written from memory; the file names edition, address and day, and says where the sources disagree with each other.
+
+- **A control names at least one test**, by the file the test is written in and its full name (`suite > test`). The file a test is *written* in is what the runner of Node reports: a suite that several files run, such as the conformance of the store, is named by the file that holds it.
+- **Every cell has an answer.** A layer and a kind of threat have a control, or a line under `open` that says why not; so has every entry of the OWASP list. A cell that is merely empty fails the check.
+- **`limits` and `remaining` are part of the model.** A control says what it does not do, and the list of risks that remain is as much held by the check as the controls: the guide must name every one of them.
+
+Why data and not a document: a document about controls goes stale without anybody noticing. This one fails the build when a test it relies on is renamed, removed, skipped or fails.
+
+## The check reads the results of the test stage and runs nothing again
+
+The test stage (`tools/run-tests.mjs`) now writes what became of every test to `dist/test-results.jsonl`, with a second reporter beside the one that prints: one line per test with file, name and `pass`, `fail`, `skip` or `todo`, a first line when the run began and a last line with its status. The file is begun anew by every run, so results of an earlier run are never read as those of this one.
+
+`tools/check-threat-model.mjs` is the stage `threat model` of verify, directly after `tests`. For every test a control names it fails when the test
+
+- is not among the results (renamed, removed, or its file did not run),
+- failed, or was only marked as to do,
+- was skipped, unless the model itself says where it may be skipped (`skippedWhere`),
+- stands in a file that was changed after the run began, or the run did not end.
+
+**A skip is shown as a skip.** A test that cannot run on some computer (PostgreSQL without a container program) is printed as `SKIP` with the reason the model gives and the one the test gave, and is never counted as passed. Tests that are not even registered where they cannot run are known by the skipped test that stands in their place there (`standIn`); a stand-in that *ran* says nothing about the test and counts for nothing. When no test of a control passed in the run, the stage ends as `SKIPPED` (exit 3, as the browser stage does), and with `REQUIRE_CONTROLS=1`, which the workflows set, it fails.
+
+What the check does not show: that the tests are *enough* for the control. That is judged by whoever reads them, and the model says so among the risks that remain.
+
+## A scan for secrets without a new dependency
+
+`tools/check-secrets.mjs` is the stage `secrets` of verify. It looks through every file of the work tree that git knows or would add, and through the whole history (`git log --all -m -p`: every commit of every branch, and what only the making of a merge added), for thirteen kinds of secret: private keys in PEM, in DER and as JWK, keys of clouds, code hosts, model providers, chat and payment services, storage accounts, signed tokens, addresses with a password, and a secret assigned to a name that says it is one. The rules are data in `tools/lib/secret-rules.mjs`.
+
+- **It never prints what it finds**: the rule, the file, the line and, in the history, the commit.
+- **What may stand is allowed by an exact entry** in `security/secrets-allowed.json`: one rule, one file, the digest of one text, and a reason. No folder and no pattern can be allowed. An entry that allows nothing any more fails the check, so the list does not outlive what it was for. The entries there are test keys and the development key of the packs (0035), which production refuses.
+- **Half a history is not a pass.** In a shallow checkout, or without git, the stage says `SKIPPED` and that the history was not searched; with `REQUIRE_HISTORY=1`, which the workflows set together with a full checkout, it fails.
+- No network and no program beside git.
+
+When the scan was first run over this repository it found nothing in the history that is not test material still in the tree.
+
+## Card numbers: what "taken out" means
+
+A whole card number is replaced by a fixed word where it enters a turn; there is no vault and no token that leads back to the number, so nothing can be turned back (0043 stays as it is). This package added the signs Arabic is typed with between the groups of a number (the Arabic comma, the two Arabic separators of numbers, and the tatweel), and takes whole card numbers out of the passages of documents and of the text read from pictures before they are quoted, given to a model or put on record. Published test numbers only are used in the tests.
+
+Not built, and named among the risks that remain: a number sent in parts over several messages, a number with words between its groups, and looking at a document when it is added and not when it is quoted.
+
+## A check that breaks is not a refused credential
+
+An unexpected error while a credential is checked was answered as `unauthenticated` with the reason `credential_unreadable`, and so counted against the address as a failed sign-in. It is now `unavailable` with the reason `check_failed`: nobody is signed in, the caller may come again, the record says that the check failed, and the limit on failed sign-ins is not touched. Nothing a caller sends leads there: a test sends every malformed credential we could think of and each is refused as a credential.
+
+## The console says when an answer came to a sign-in that was no longer open
+
+Signing in, going back and signing in as somebody else ends with an answer to the first sign-in arriving after the second was begun. The server refuses it (`state_mismatch`) and ends the session, as before; the console is now told which of the two it was (`/admin?sign-in=stale`) and says in both languages what happened, that nobody is signed in now, and what to do. Why a sign-in failed otherwise is still told to the log only.
+
+## Consequences
+
+- `security/` is new, beside `frameworks/`: data that checks read.
+- A test that a control names cannot be renamed without the model: the check names the control and the test.
+- verify has two stages more. On a computer without PostgreSQL the stage of the threat model prints a `SKIP` line for each test of PostgreSQL that a control names; the control still counts as shown there when another of its tests passed, and the workflows run them all.
+- `fetch-depth: 0` in the verify job of the workflows: the whole history is fetched for the scan.

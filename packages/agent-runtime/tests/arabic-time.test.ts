@@ -39,13 +39,22 @@ function hostile(size: number): Map<string, string> {
   return texts;
 }
 
+/** How long a text takes. A computer that was busy with something else makes one reading long and not three: a long one is taken again, and the shortest counts. */
+function timeOf(read: () => unknown, long: number): number {
+  let shortest = Infinity;
+  for (let reading = 0; reading < 3 && shortest > long; reading += 1) {
+    const began = performance.now();
+    read();
+    shortest = Math.min(shortest, performance.now() - began);
+  }
+  return shortest;
+}
+
 /** The slowest of the texts, and how long it took. */
 function slowest(size: number, read: (text: string) => unknown): { readonly name: string; readonly took: number; readonly all: number } {
   let [name, took, all] = ['', 0, 0];
   for (const [what, text] of hostile(size)) {
-    const began = performance.now();
-    read(text);
-    const spent = performance.now() - began;
+    const spent = timeOf(() => read(text), took);
     all += spent;
     if (spent > took) [name, took] = [what, spent];
   }

@@ -43,14 +43,18 @@ function scalarOf(kind: FieldKind, typed: string): Json {
   if (kind === 'number') return numberOf(typed);
   return (kind === 'boolean' || kind === 'dynamic') && (typed === 'true' || typed === 'false') ? typed === 'true' : typed;
 }
-/** The lines of a text as values. One that reads as a value that was there before is that value, an empty text too; any other blank line is only how somebody types. */
+/** The lines of a text as values. What reads as a value that was there before is that value, an empty text too; any other blank line is only how somebody types. */
 export function listed(typed: string, before: Json | undefined, valueOfLine: (line: string) => Json): readonly Json[] {
-  const left = [...listOf(before)];
-  return typed.split('\n').flatMap((line) => {
-    const index = left.findIndex((one) => typedOf(one) === line);
-    if (index >= 0) return left.splice(index, 1);
-    return line.trim() === '' ? [] : [valueOfLine(line)];
-  });
+  const [left, lines, values] = [[...listOf(before)], typed.split('\n'), [] as Json[]];
+  while (lines.length > 0) {
+    // A value that was there may hold a line break of its own.
+    const index = left.findIndex((one) => typedOf(one).split('\n').every((line, place) => lines[place] === line));
+    const [known] = index < 0 ? [] : left.splice(index, 1);
+    const line = lines.splice(0, known === undefined ? 1 : typedOf(known).split('\n').length)[0] as string;
+    if (known !== undefined) values.push(known);
+    else if (line.trim() !== '') values.push(valueOfLine(line));
+  }
+  return values;
 }
 /** What was typed for a condition, one value on each line where it takes several. Nothing for a field that is empty: the server then says that it is missing. */
 export function valueOf(field: string, op: string, typed: string, before?: Json): Json | undefined {

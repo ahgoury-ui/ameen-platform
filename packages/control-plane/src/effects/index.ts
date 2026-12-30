@@ -9,7 +9,7 @@ import { FACTS_DAYS, loadRuleSet, longestPeriod, type ApprovalCheck, type Change
 import { actorOf, type ControlPlaneDeps } from '../deps.js';
 import { invalid } from '../input.js';
 import { count, type Effect, type VersionRef } from './effect.js';
-import { hasHistory, namesOf, readHistory } from './history.js';
+import { MOST_RECORDS, hasHistory, lookForHistory, namesOf, readHistory } from './history.js';
 import { turnstile } from './turns.js';
 
 /** Key-value namespace: digests of the proposed rules and of those in force, to the effect of the one in place of the other. */
@@ -20,14 +20,14 @@ const KEPT_MS = DAY;
 export const DEFAULT_DAYS = 30;
 const READ_MS = 5000;
 const COUNT_MS = 5000;
-/**
- * How far is looked for a history when nobody made an effect. It is asked each time a change is
- * opened, so it costs little: where so much shows no request and not the end, one is asked for.
- */
+/** How far is looked for a history when nobody made an effect. An approval rests on it, so it goes as far as the making of an effect does. */
+const SEARCH = { most: MOST_RECORDS, ms: READ_MS };
+/** For the view, which is opened again and again. Where this shows no request and not the end either, it says that it does not know; it decides nothing. */
 const LOOK = { most: 5000, ms: 1000 };
 
 /** What a change says of its effect. */
-export type EffectState = { readonly state: 'made'; readonly effect: Effect } | { readonly state: 'missing' } | { readonly state: 'no_history' };
+export type EffectState = { readonly state: 'made'; readonly effect: Effect } | { readonly state: 'missing' } | { readonly state: 'no_history' } | { readonly state: 'not_known' };
+const STATES = { some: 'missing', none: 'no_history', not_seen: 'not_known' } as const;
 
 export interface Effects {
   make(scope: TenantScope, by: Principal, content: unknown, days?: number): Promise<Effect>;
@@ -53,13 +53,13 @@ export function createEffects(deps: EffectsDeps): Effects {
   const oneByOne = turnstile();
   const standing = async (scope: TenantScope, proposed: VersionRef, active: VersionRef): Promise<Effect | undefined> => (await kv.get<JsonObject>(scope, EFFECTS_NAMESPACE, keyOf(proposed, active)))?.value as unknown as Effect | undefined;
   /** What stands in the way of an approval, and what allows it. */
-  const stateOf = async (scope: TenantScope, proposed: VersionRef): Promise<EffectState | undefined> => {
+  const stateOf = async (scope: TenantScope, proposed: VersionRef, { most, ms }: typeof LOOK): Promise<EffectState | undefined> => {
     const active = await ruleSets.active(scope);
     // The first rules of a tenant replace nothing, and neither do rules that are in force already.
     if (!active || active.digest === proposed.digest) return undefined;
     const effect = await standing(scope, proposed, active);
     if (effect) return { state: 'made', effect };
-    return { state: (await hasHistory(trust, scope, { since: clock.now() - FACTS_DAYS * DAY, over: within(LOOK.ms), most: LOOK.most })) ? 'missing' : 'no_history' };
+    return { state: STATES[await lookForHistory(trust, scope, { since: clock.now() - FACTS_DAYS * DAY, over: within(ms), most })] };
   };
 
   async function make(scope: TenantScope, by: Principal, content: unknown, days: number): Promise<Effect> {
@@ -94,12 +94,13 @@ export function createEffects(deps: EffectsDeps): Effects {
     async of(scope, { status }, wanted) {
       if (typeof wanted !== 'object' || wanted === null || (status !== 'pending' && status !== 'approved')) return undefined;
       const { content, digest } = loadRuleSet(wanted, crypto);
-      const state = await stateOf(scope, { version: content.version, digest });
+      const state = await stateOf(scope, { version: content.version, digest }, LOOK);
       return status === 'pending' || state?.state === 'made' ? state : undefined;
     },
     async check(scope, by, proposed) {
-      const state = await stateOf(scope, proposed);
-      if (state?.state === 'missing') throw conflict('nobody has seen yet what these rules would have done to past requests; make the effect of the change, then decide', 'effect_missing');
+      const state = await stateOf(scope, proposed, SEARCH);
+      // Not seen to the end: there may have been requests, and then somebody has to look.
+      if (state?.state === 'missing' || state?.state === 'not_known') throw conflict('nobody has seen yet what these rules would have done to past requests; make the effect of the change, then decide', 'effect_missing');
       if (state?.state !== 'no_history') return;
       // Before the approval stands, and it may still fail: this says what was asked and found, and `approval.approved` says that it was given.
       await trust.ledger.append(scope, { type: 'policy.effect.no_history', actor: actorOf(by), subject: `rule-set:${proposed.version}`, data: { proposed: { ...refOf(proposed) }, approval: 'asked_for' }, occurredAt: isoTimestamp(clock) });

@@ -80,12 +80,18 @@ async function goBack({ ledger }: Pick<Trust, 'ledger'>, scope: TenantScope, { s
   return firstRetained > 1 ? until(oldest, 'purged') : until(Number.NEGATIVE_INFINITY);
 }
 
-/** Whether policy decided anything since a moment, and before another if one is named. Where not all of the time since was seen, it did. */
-export async function hasHistory(deps: Pick<Trust, 'ledger'>, scope: TenantScope, reach: Reach, before = Number.POSITIVE_INFINITY): Promise<boolean> {
+/** What was found of a history: some of it, none, or none as far as was looked and not to the end. */
+export type Sight = 'some' | 'none' | 'not_seen';
+
+/** Looks whether policy decided anything since a moment, and before another if one is named. */
+export async function lookForHistory(deps: Pick<Trust, 'ledger'>, scope: TenantScope, reach: Reach, before = Number.POSITIVE_INFINITY): Promise<Sight> {
   let found = false;
   const { completeSince } = await goBack(deps, scope, reach, { each: (record) => !(found = (requestOf(record)?.at ?? before) < before) });
-  return found || completeSince > reach.since;
+  return found ? 'some' : completeSince > reach.since ? 'not_seen' : 'none';
 }
+
+/** Whether there is a history. Where not all of it was seen, there may be one, and that counts as one. */
+export const hasHistory = async (...asked: Parameters<typeof lookForHistory>): Promise<boolean> => (await lookForHistory(...asked)) !== 'none';
 
 export interface HistoryDeps {
   readonly trust: Pick<Trust, 'ledger' | 'persons'>;

@@ -118,9 +118,9 @@ export function ChangeEffect({ id, state }: { readonly id: string; readonly stat
       <h3>{texts['q.effect']}</h3>
       {made && <EffectView effect={made} />}
       {!made && state.state === 'no_history' && <p className="note">{texts['q.noHistory']}</p>}
-      {!made && state.state === 'missing' && (
+      {!made && (state.state === 'missing' || state.state === 'not_known') && (
         <div className="note">
-          <p>{texts['q.missing']}</p>
+          <p>{texts[state.state === 'missing' ? 'q.missing' : 'q.notKnown']}</p>
           {access.may({ method: 'POST', path: PATH }) && <button type="button" aria-disabled={busy} onClick={() => void make()}>{texts['q.make']}</button>}
         </div>
       )}

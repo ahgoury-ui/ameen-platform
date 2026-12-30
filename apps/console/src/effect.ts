@@ -21,7 +21,7 @@ export interface Effect {
   readonly madeAt: string;
   readonly madeBy: { readonly id: string };
 }
-export type EffectState = { readonly state: 'made'; readonly effect: Effect } | { readonly state: 'missing' } | { readonly state: 'no_history' };
+export type EffectState = { readonly state: 'made'; readonly effect: Effect } | { readonly state: 'missing' } | { readonly state: 'no_history' } | { readonly state: 'not_known' };
 
 const isEffect = (value: Json | undefined): boolean => typeof at(value, 'forApproval') === 'boolean' && typeof at(value, 'requests') === 'number' && typeof at(value, 'unknown.total') === 'number' && Array.isArray(at(value, 'different.groups')) && Array.isArray(at(value, 'samples'));
 /** The answer to a request for an effect. */
@@ -30,7 +30,7 @@ export const effectOf = (answer: Json | undefined): Effect | undefined => (isEff
 /** What a change says of its effect. Nothing, for one that carries no rules. */
 export function effectState(answer: Row): EffectState | undefined {
   const state = at(answer, 'effect.state');
-  if (state === 'missing' || state === 'no_history') return { state };
+  if (state === 'missing' || state === 'no_history' || state === 'not_known') return { state };
   const effect = effectOf(answer['effect']);
   return state === 'made' && effect ? { state, effect } : undefined;
 }

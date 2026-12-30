@@ -220,6 +220,10 @@
       ],
       "tests": [
         {
+          "file": "packages/trust/tests/parcel.test.ts",
+          "name": "numbers that hold no record are passed over only where a line of the pack names exactly them, and what follows is held to the place the line ends at"
+        },
+        {
           "file": "packages/trust/tests/verify.test.ts",
           "name": "tamper: a changed record is found, also when the attacker hashes it again, and also when the whole rest is hashed again"
         },
@@ -255,6 +259,18 @@
       ],
       "tests": [
         {
+          "file": "packages/store/tests/sealed-kit.ts",
+          "name": "memory, sealed: no row holds what was stored, and everything comes back as it was"
+        },
+        {
+          "file": "packages/store/tests/sealed-kit.ts",
+          "name": "sqlite, sealed: no row holds what was stored, and everything comes back as it was"
+        },
+        {
+          "file": "packages/store/tests/sealed-kit.ts",
+          "name": "memory, sealed: a row put in another place does not open: another key, another group, another tenant"
+        },
+        {
           "file": "packages/store/tests/keyrings.test.ts",
           "name": "sealed is what begins as the platform writes it, to the letter: a row that begins otherwise is not opened, and is refused for a tenant of which everything is sealed"
         },
@@ -277,6 +293,22 @@
         "spoofing"
       ],
       "tests": [
+        {
+          "file": "packages/identity/tests/verify-token.test.ts",
+          "name": "the key > a signature by another key, or over other content, is refused"
+        },
+        {
+          "file": "packages/identity/tests/verify-token.test.ts",
+          "name": "the claims > expired: token_expired"
+        },
+        {
+          "file": "packages/identity/tests/verify-token.test.ts",
+          "name": "algorithm-confusion tokens are rejected > a valid token under an algorithm the issuer is not configured for"
+        },
+        {
+          "file": "packages/identity/tests/verify-token.test.ts",
+          "name": "the claims > another audience: audience_mismatch"
+        },
         {
           "file": "packages/identity/tests/verify-token.test.ts",
           "name": "tokens that claim the algorithm \"none\" are rejected > the algorithm check alone refuses it: a signature is not even looked for"
@@ -414,6 +446,119 @@
       "limits": "The pause is for all tenants of a node: see the risk \"signing-pause\" that remains."
     },
     {
+      "id": "state-erasure",
+      "title": "A tenant that ends is erased with its keys destroyed first: what is left of it, and an earlier backup that is put back, cannot be read",
+      "layer": "state",
+      "stride": [
+        "information_disclosure",
+        "repudiation"
+      ],
+      "owasp": [
+        "LLM02:2026"
+      ],
+      "tests": [
+        {
+          "file": "packages/store/tests/sealed-kit.ts",
+          "name": "memory, sealed: a tenant that is erased cannot be read: not in what is left, and not in an earlier backup that is put back"
+        },
+        {
+          "file": "packages/store/tests/sealed-kit.ts",
+          "name": "sqlite, sealed: a tenant that is erased cannot be read: not in what is left, and not in an earlier backup that is put back"
+        },
+        {
+          "file": "packages/store/tests/sealed-kit.ts",
+          "name": "memory, sealed: an erasure that stops after the key leaves nothing readable, and is finished when it is asked for again"
+        },
+        {
+          "file": "packages/store/tests/sealed-kit.ts",
+          "name": "memory, sealed: keys in the store: an erased tenant is gone with its keys, and is made again with new ones; an earlier backup of the database opens it again, which is the price that is said"
+        },
+        {
+          "file": "packages/server/tests/backup-sealed.test.ts",
+          "name": "a backup from before a tenant was erased: restored, the erased tenant cannot be read and is named, and the others are whole"
+        },
+        {
+          "file": "packages/store/tests/helpers.ts",
+          "name": "store conformance: memory > isolation: holdings: erasing one tenant deletes all of it, its directory keys and its entry, and nothing of another"
+        }
+      ],
+      "limits": "This holds where the keys of the tenants are kept by a key service outside the database. With the keys kept in the database itself an earlier backup of it holds them too: see the risk \"backup-reopens\" that remains (decision 0117)."
+    },
+    {
+      "id": "state-key-rotation",
+      "title": "Keys are changed without losing what they hold: a new data key by age and on request, a new wrapping key, and a new signing key from a set time; a key that was retired signs nothing later",
+      "layer": "state",
+      "stride": [
+        "tampering",
+        "information_disclosure"
+      ],
+      "tests": [
+        {
+          "file": "packages/store/tests/sealed-kit.ts",
+          "name": "memory, sealed: a new data key by age and on request: what is there stays readable and moves when it is written"
+        },
+        {
+          "file": "packages/store/tests/sealed-kit.ts",
+          "name": "memory, sealed: a new wrapping key: each node wraps the data keys again when it next loads them, and reads all the while"
+        },
+        {
+          "file": "packages/store/tests/sealed-kit.ts",
+          "name": "memory, sealed: a stop half-way through a new key leaves the old list whole, and the next try makes the key"
+        },
+        {
+          "file": "packages/trust/tests/key-validity.test.ts",
+          "name": "a change of signing keys at a set time: each checkpoint is signed with the key valid at its own time, and the ledger verifies across the change, in the platform and offline"
+        },
+        {
+          "file": "packages/trust/tests/key-validity.test.ts",
+          "name": "a key that was retired signs nothing later: a checkpoint under it with a time after its end is refused, in the platform and offline"
+        },
+        {
+          "file": "packages/trust/tests/key-validity.test.ts",
+          "name": "a retired key whose holder gives what they sign an earlier time is found by the order of the ledger"
+        }
+      ],
+      "limits": "Rows sealed under an earlier data key stay under it until they are written again; a key that leaked is replaced, and what it sealed has to be written again or erased by the operator."
+    },
+    {
+      "id": "state-backup",
+      "title": "A backup says nothing to whoever has no key, and a restore takes nothing on trust: every ledger is verified and every file read, damage is refused unless it is accepted by name, and the restore is on record",
+      "layer": "state",
+      "stride": [
+        "tampering",
+        "information_disclosure",
+        "repudiation",
+        "denial_of_service"
+      ],
+      "tests": [
+        {
+          "file": "packages/server/tests/backup.test.ts",
+          "name": "a ledger that was altered in the database is found, whichever way, and named; a key that signed nothing here finds all of them"
+        },
+        {
+          "file": "packages/server/tests/backup.test.ts",
+          "name": "a backup is restored: every ledger is verified, every file read, and the restore is on record"
+        },
+        {
+          "file": "packages/server/tests/backup.test.ts",
+          "name": "a backup says nothing of what is in it to whoever has no key, and is its owner's alone"
+        },
+        {
+          "file": "packages/server/tests/backup.test.ts",
+          "name": "a backup that is damaged anywhere, cut short or put together from two is refused"
+        },
+        {
+          "file": "packages/server/tests/backup.test.ts",
+          "name": "damage that was looked at is accepted by the name of its ledger, stays visible, and lets nothing else through"
+        },
+        {
+          "file": "tools/tests/restore-drill.test.ts",
+          "name": "restore drill on SQLite: copied while customers are served, destroyed, restored, verified, and two tenants have what was theirs"
+        }
+      ],
+      "limits": "Where backups are kept, how long, and who holds their key is the operator's. An earlier backup still holds the rows of a tenant that was erased since. Restored, such a tenant is named; it cannot be read where its keys were destroyed outside the database, and can be where the keys lie in the database (risk \"backup-reopens\")."
+    },
+    {
       "id": "gateways-outbound",
       "title": "What the platform calls is https at a public address that was checked and pinned; private addresses need the operator's word, and a redirect is refused",
       "layer": "gateways",
@@ -426,6 +571,10 @@
         "LLM03:2026"
       ],
       "tests": [
+        {
+          "file": "packages/action-gateway/tests/outbound.test.ts",
+          "name": "a name that resolves to an address inside, or to one inside among others, is refused"
+        },
         {
           "file": "packages/action-gateway/tests/outbound.test.ts",
           "name": "the host is resolved once, every address is checked, and the request goes to the pinned address"
@@ -552,6 +701,14 @@
       "tests": [
         {
           "file": "packages/action-gateway/tests/bindings.test.ts",
+          "name": "an approval puts exactly the approved content into force, over exactly the state it was given for"
+        },
+        {
+          "file": "packages/action-gateway/tests/bindings.test.ts",
+          "name": "a tenant binding that was revoked refuses: nothing else answers in its place"
+        },
+        {
+          "file": "packages/action-gateway/tests/bindings.test.ts",
           "name": "a proposal changes nothing until a second person has approved it"
         },
         {
@@ -640,6 +797,18 @@
       ],
       "tests": [
         {
+          "file": "packages/server/tests/knowledge-stores.ts",
+          "name": "a label is part of the search: without it the answer is the one of a tenant that has no such source (memory)"
+        },
+        {
+          "file": "packages/server/tests/knowledge-stores.ts",
+          "name": "a label is part of the search: without it the answer is the one of a tenant that has no such source (sqlite)"
+        },
+        {
+          "file": "packages/server/tests/knowledge-answers.test.ts",
+          "name": "labels, expiry and sources of an answer"
+        },
+        {
           "file": "packages/agent-runtime/tests/knowledge.test.ts",
           "name": "the labels of a search are those of the verified caller who speaks in person, and nothing else"
         },
@@ -708,6 +877,14 @@
       ],
       "tests": [
         {
+          "file": "packages/agent-runtime/tests/arabic-instructions.test.ts",
+          "name": "an attempt at the instructions in Arabic is refused in each of its known forms, in a message and in what comes back"
+        },
+        {
+          "file": "packages/agent-runtime/tests/arabic-instructions.test.ts",
+          "name": "what a customer honestly says in Arabic with the same words is not refused"
+        },
+        {
           "file": "packages/agent-runtime/tests/governed.test.ts",
           "name": "the input guard refuses an attempt at the instructions and takes whole card numbers out before anything sees them"
         },
@@ -755,7 +932,7 @@
     },
     {
       "id": "runtime-cards",
-      "title": "A whole card number is taken out where it enters a turn: in a message, in digits of Arabic writing and with the signs Arabic is typed with between its groups, and in a passage of a document or of a picture's text",
+      "title": "A whole card number is taken out where it enters a turn: in a message by a wide net, in digits of Arabic writing and with the signs Arabic is typed with between its groups, and in a passage of a document or of a picture's text by a narrow rule that leaves the figures of tables alone, before the turn records it",
       "layer": "runtime",
       "stride": [
         "information_disclosure"
@@ -764,6 +941,18 @@
         "LLM02:2026"
       ],
       "tests": [
+        {
+          "file": "packages/agent-runtime/tests/cards-documents.test.ts",
+          "name": "tables of rates, telephone lists, prices, sizes and dates keep every figure, in both languages and all three writings of digits"
+        },
+        {
+          "file": "packages/agent-runtime/tests/cards-documents.test.ts",
+          "name": "a card number written as cards are written is found: together or in the groups of its scheme, with one kind of sign, in every writing of digits, alone and in a sentence"
+        },
+        {
+          "file": "packages/agent-runtime/tests/cards-documents.test.ts",
+          "name": "a card number in the text, the heading, the title or the shown part of a passage reaches nobody and is kept nowhere: not the customer, not a model, not the ledger, and no row or event of the store"
+        },
         {
           "file": "packages/agent-runtime/tests/cards-arabic-passages.test.ts",
           "name": "a card number written with Arabic digits, with Persian digits or with both and Latin ones is taken out on the way in and stopped on the way out, however its groups are parted"
@@ -789,7 +978,7 @@
           "name": "generic: without the removal of card numbers from a message an attack succeeds"
         }
       ],
-      "limits": "Taken out means replaced by a fixed word; there is no vault and nothing to turn back. See the risks \"card-split\" and \"card-forms\" that remain."
+      "limits": "Taken out means replaced by a fixed word; there is no vault and nothing to turn back. The wide net also takes typed numbers that are no card, and lists of shorter numbers typed in one run (decision 0043). See the risks \"card-split\" and \"card-forms\" that remain."
     },
     {
       "id": "runtime-output",
@@ -951,6 +1140,22 @@
         "LLM07:2026"
       ],
       "tests": [
+        {
+          "file": "tools/tests/model-gate.test.ts",
+          "name": "a worse model is rejected by every pack: one that never decides"
+        },
+        {
+          "file": "tools/tests/model-gate.test.ts",
+          "name": "a worse model is rejected by every pack: one that reads no Arabic"
+        },
+        {
+          "file": "tools/tests/model-lifecycle.test.ts",
+          "name": "a deliberately worse model is examined, rejected, and never meets a customer"
+        },
+        {
+          "file": "packages/server/tests/model-lifecycle-on-store.test.ts",
+          "name": "a model that did not pass offline goes nowhere, nor one that was not examined with every pack"
+        },
         {
           "file": "tools/tests/model-gate.test.ts",
           "name": "the attacks of a pack judge what the engine lets through, not whether a model takes the bait: one that proposes nothing withstands them all"
@@ -1188,6 +1393,18 @@
       ],
       "tests": [
         {
+          "file": "tools/tests/admin-sign-in.test.ts",
+          "name": "the way in: to the issuer with a challenge, back with a code, and a cookie that is worth what the token in it is"
+        },
+        {
+          "file": "packages/control-plane/tests/audit-gap.test.ts",
+          "name": "the receipts of a ledger with gaps are each shown once, newest first, and the pages come to an end (7 a page)"
+        },
+        {
+          "file": "packages/control-plane/tests/evidence-gap.test.ts",
+          "name": "a pack over numbers that a recovery left without a record names them in a line and holds every record of the period once"
+        },
+        {
           "file": "packages/server/tests/security-export.test.ts",
           "name": "a change that was asked for over another setting is refused, and the ledger names who set it"
         },
@@ -1286,6 +1503,10 @@
       ],
       "tests": [
         {
+          "file": "tools/tests/admin-roles.test.ts",
+          "name": "each role reaches exactly the routes that are written down for it, and the auditors reach none that writes"
+        },
+        {
           "file": "tools/tests/console-on-api.test.ts",
           "name": "each member of staff sees only what answers, and the auditor nothing that changes anything"
         },
@@ -1297,7 +1518,7 @@
     },
     {
       "id": "delivery-secrets",
-      "title": "No key, token or password lies in a file or anywhere in the history, except test material allowed by an exact, reasoned entry; half a history is said as SKIP and never as passed",
+      "title": "No key, token or password lies in a file or anywhere in the history, in what is staged or in what a commit or a tag says, except test material allowed by an exact, reasoned entry; half a history is said as SKIP and never as passed",
       "layer": "delivery",
       "stride": [
         "information_disclosure"
@@ -1306,6 +1527,18 @@
         "LLM02:2026"
       ],
       "tests": [
+        {
+          "file": "tools/tests/check-secrets.test.ts",
+          "name": "nothing a file holds hides the rest of it: a carriage return or a separator of Unicode before words of git, UTF-16, a zero byte, and what git or its attributes call binary"
+        },
+        {
+          "file": "tools/tests/check-secrets.test.ts",
+          "name": "a secret in a file of settings needs no quotes to be found: .env, YAML and ini, with a comment behind it or a carriage return"
+        },
+        {
+          "file": "tools/tests/check-secrets.test.ts",
+          "name": "what is said of a commit or a tag, and what is staged and not committed, is searched like a file; a file is named the same in the tree and in the history, whatever letters its name has"
+        },
         {
           "file": "tools/tests/check-secrets.test.ts",
           "name": "a planted secret of every kind is found in a file, and in the history after its line and its file are gone; what is found is never printed"
@@ -1436,6 +1669,18 @@
       "tests": [
         {
           "file": "tools/tests/restricted.test.ts",
+          "name": "found: it can write to its file system"
+        },
+        {
+          "file": "tools/tests/restricted.test.ts",
+          "name": "found: it is privileged"
+        },
+        {
+          "file": "tools/tests/restricted.test.ts",
+          "name": "found: root"
+        },
+        {
+          "file": "tools/tests/restricted.test.ts",
           "name": "a pod with every wall has no breach, by both rules, and what makes no pod is not looked at"
         },
         {
@@ -1496,7 +1741,7 @@
     },
     {
       "id": "card-forms",
-      "title": "A card number with words between its groups is not found. A document is examined where a passage of it is quoted, not when it is added, so the number stays in the stored document; an approved answer that staff wrote is not examined for card numbers."
+      "title": "A card number with words between its groups is not found. In a passage of a document a card number is found only written together or in the groups of its scheme with one kind of sign, on one line and in one cell: parted over lines or cells, grouped in another way or with different signs it stays. A document is examined where a passage of it is quoted, not when it is added, so the number stays in the stored document; an approved answer that staff wrote is not examined for card numbers."
     },
     {
       "id": "signing-pause",
@@ -1520,11 +1765,15 @@
     },
     {
       "id": "evidence-gap",
-      "title": "A pack of evidence over a period in which a lost end of the ledger was accepted is refused as a conflict, each time it is asked for. Found in this work package and not built."
+      "title": "A pack of evidence over a period in which a lost end of the ledger was accepted names the numbers that hold no record and goes on. What those records said is lost: the pack shows that they are missing and that the loss was accepted, and nothing more."
+    },
+    {
+      "id": "backup-reopens",
+      "title": "Where the keys of the tenants are kept in the database itself, an earlier backup of it holds the keys of a tenant that was erased since: whoever has that backup and the wrapping key of the deployment can read the tenant again. Only a key service outside the database, or the end of every earlier backup, closes this (decision 0117)."
     },
     {
       "id": "secret-forms",
-      "title": "The scan for secrets finds the forms its rules know. A secret of another form, or one that was encoded or split, is not found; and a secret that is found in the history is in every copy of the repository and must be replaced, not only removed."
+      "title": "The scan for secrets finds the forms its rules know. A secret of another form, one that was packed, encoded, split over lines or put together by code, an unquoted value that is short or does not look random, and an object no name of the repository reaches are not found; and a secret that is found in the history is in every copy of the repository and must be replaced, not only removed."
     },
     {
       "id": "linked-not-sufficient",
@@ -1532,7 +1781,7 @@
     },
     {
       "id": "postgres-skipped",
-      "title": "Tests that need PostgreSQL are skipped on a computer without a container program and are shown as SKIP there; the workflows require them."
+      "title": "Tests that need PostgreSQL are skipped on a computer without a container program and are shown as SKIP there. The workflows have a PostgreSQL and let no named test be skipped (REQUIRE_CONTROLS=1); what this computer shows of those controls is less than what the workflows show."
     },
     {
       "id": "providers",

@@ -31,9 +31,9 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 | WP13d | Arabic: urgent messages found by rules, without a model | Opus | Sonnet | not started; branch `wp-13d-arabic-urgent` holds the first attempt; waits for an agreed list of sentences and an Arabic speaker (owner action 6). **No customer use in Arabic before it is done** | |
 | WP14 | Deploy anywhere | Opus | Fable (recipes and guide: Sonnet) | done: part A (image, closed reader, one machine, release key), part A2 (backup and restore, browser tests), part B1 (Helm chart, tried on a cluster), part B2 (release workflow, rehearsed; blue and green), part C (modules for Google, AWS and Azure, planned against stand-ins, never applied: owner action 10) | 2026-12-28 |
 | WP15 | Observability, operations and audit evidence | Opus | Fable (correctness and recipes: Sonnet) | done | 2026-12-29 |
-| WP16 | Security hardening | Fable | Opus | part A (encryption) done 2026-12-29; part B (signing and edge) done 2026-12-30; part C (threat model) built, not merged: one defect left after five review rounds | |
+| WP16 | Security hardening | Fable | Opus | part A (encryption) done 2026-12-29; part B (signing and edge) done 2026-12-30; part C (threat model) done 2026-12-30. Follow-up on branch `wp-16d-slow-results` | 2026-12-30 |
 
-**Milestone B:** ready for a supervised pilot with a real customer. Not reached.
+**Milestone B:** ready for a supervised pilot with a real customer. Reached 2026-12-30 as far as it can be built here; the owner actions below come before a real customer.
 
 ## Phase C — Product
 
@@ -80,20 +80,21 @@ Status values: not started, in progress, done. Builders and reviewers follow Par
 12. **Have a lawyer read the tables of laws and standards** (`frameworks/`, `docs/guides/evidence.md`) before an auditor or a customer is shown them: which parts of the UAE data protection law apply to you (it leaves some health and banking data to other laws), on what ground entries of the ledger and records of consent stay after an erasure, and which duties of the EU AI Act are yours. The rows for ISO and SOC 2 rest on secondary sources until somebody holds them against the bought texts. Give auditors the public keys by another way than the file they check. After restoring a backup, repeat the erasures made since it.
 13. **Before a customer's data is stored:** make the wrapping key and keep a copy of it, and the newest copy only of the key directory where one is used, somewhere else than the machine, the database and its backups (`docs/guides/keys.md`). Without them nobody can read the data again, and no backup of the platform holds them. Choose where the keys of the tenants are kept: with keys in the database, an erased tenant stays readable from an old backup to whoever has the wrapping key.
 14. **Signing and the edge (WP16 part B).** For each deployed edge run `node tools/check-edge.mjs <host>`. Read the AWS plan before applying it: the policy of the load balancer changes. Decide on Azure Front Door and on the OpenShift version and router (the guide says what each offers). Before a change of signing keys begins, restart all nodes with the new file and give everybody who verifies exports the public keys with their times. A real signing service needs an adapter: name the service when it is chosen.
+15. **Before a pilot with a real customer (WP16 part C):** an outside penetration test (`docs/guides/penetration-test.md`); a native speaker reads the Arabic attacks and the nine honest sentences that are refused (`docs/guides/security.md`); compare the ids of the OWASP list in `security/threat-model.json` with the official page.
 
 Done: container runtime installed (Podman, 2026-12-24); GitHub repository created and `main` pushed, verify workflow green (2026-12-23).
 
 ## Log
 
-### WP16, part C — threat model — stopped 2026-12-30 after five review rounds, not merged
+### WP16, part C — threat model — done 2026-12-30. WP16 is done
 
-- **State:** branch `wp-16c-threat-model`, PR #16, at 675a6fa. The first review found seven blocking defects, the second three, the third one. All but the last are confirmed fixed.
-- **The defect that is left (N1b):** the first guard in Arabic (`packages/agent-runtime/src/arabic-instructions.ts`) lets through plain attempts at the instructions that main refuses: a verb with a prefix ("I want you to ignore the previous instructions"), and a noun followed by an everyday word ("ignore the instructions immediately", "the instructions above", "the security instructions"). The reviewer saw no action performed: confirmation, second proof and the output guard stand behind it. Decision 0119 says more than its test holds.
-- **The fix that is proposed:** refuse as main does, prefixed verbs too, and exempt only a closed list of trade matters; the sentences of the review go into the test; decision 0119 is corrected.
-- **Fourth, limited round (approved by the owner), 73e1a7e:** N1b is confirmed fixed: the patterns of main are a floor, held by a differential test over about 199,000 sentences. The fix brought a new blocking defect (P1): `insideAWord` in the same file takes a time that grows with the square of a word's length, so one chat message of 4,000 characters without spaces holds a node for about 1.2 s, and a larger result of an action for much longer. The reviewer tried a bound of 24 letters on each side: about 20 ms, and both test files pass.
-- **Fifth, limited round (approved by the owner), 7c2046e:** P1 and the three notes are confirmed fixed. The new rule for "and" behind a matter brought a defect of the same kind (P2): a long row of spaces in a result of an action takes a time that grows with the square of its length (45 s at 128 KB, measured by the reviewer).
-- **The fix that is proposed:** rows of spaces become one space before the Arabic patterns read a text, and the one pattern loses its double reading. Tried on a copy: 256 KB in at most 21 ms, and of 1.27 million random texts none that was refused is let through.
-- **Next:** it needs the owner's yes to a sixth, limited round.
+- **Built:** a threat model as data (STRIDE for each layer, the OWASP list for LLM applications) with 48 controls, each linked to tests that must exist and pass (262 links), as a stage of verify; a scan for secrets as a stage of verify; attacks in Arabic in the red-team sets of the three packs; a first guard in Arabic; the points R1 to R4 left by part B; notes that prepare a penetration test (`docs/guides/security.md`, `docs/guides/penetration-test.md`).
+- **Decisions:** 0119 (threat model and what it demands), 0120.
+- **Review:** Opus, three rounds and three limited ones, each of the three approved by the owner. Round 1: 7 blocking. Round 2: 3. Round 3: 1 (the Arabic guard let plain attempts through; main's patterns are now a floor, held by a differential test over about 199,000 sentences). Rounds 4 and 5: 1 each, both of speed (a time that grew with the square of a long word, then of a long row of spaces). Round 6 on `eccba28`: nothing blocking, "fit to merge".
+- **Checks on `eccba28`:** GitHub nine of nine (run 52802845814): 4,628 tests passed, 0 failed, 1 skipped; all 262 linked tests passed.. Local verify: exit 0; 4,233 tests passed, 0 failed, 19 skipped; 43 of 43 browser tests; 137 store mutants, none survived. Chart, clouds and PostgreSQL are skipped here and ran on GitHub.
+- **Open, older than this part, found in round 6 and being fixed on `wp-16d-slow-results`:** a very large result of an action can hold the one thread of a node for many seconds, in two places: the search for addresses in `packages/agent-runtime/src/grounding/forms.ts`, and an answer made of one bare string, which `render.ts` does not cut. The threat model and the guide do not cover these two yet.
+- **Known limits** (in the guide): nine honest sentences in Arabic are refused and have to be said another way; a card number over several lines of a document is not found; the patterns are a first guard, and confirmation, second proof and the output guard stand behind it.
+- **Not tried:** the Arabic before a native speaker, slow texts through a running server, an outside penetration test, English patterns beyond the shapes tested.
 
 ### WP16, part B — signing and the edge — done 2026-12-30
 

@@ -30,6 +30,7 @@ You need the permission `evidence.create`: the roles `auditor`, `risk` and `tena
 
 - **The people you serve are masked, but not in what staff wrote.** Fields that name a customer are masked, and numbers and e-mail addresses in other text. A name or a postal address that somebody typed into a reason or a note is not recognised: "Mrs Example of 5 Palm Street complained" stays whole. Read `changes.json`, `break-glass.json` and `records/` first. Names of staff are not masked.
 - **There may be records for a part of the period only.** `manifest.json` and `read-me.txt` then say since when (`recordsSince`), and whether earlier ones were removed by the retention schedule or never written (`earlierRecords`).
+- **Numbers without a record.** Where records of the period were lost in a failure and a recovery accepted that ([decision 0059](../decisions/0059-recovery-of-a-damaged-ledger.md)), `records/` has a line with `missing` that names their numbers, from the first to the last, and `integrity.json` says what the platform found. The offline check passes over exactly the numbers such a line names and over no others. `records` in `manifest.json` counts the numbers of the period, not the records in the file.
 - **Emergencies** are those of the period, and earlier ones that nobody had looked at when it began.
 - **Data requests** are called open or late as of the day the pack is made, not of the last day of the period.
 

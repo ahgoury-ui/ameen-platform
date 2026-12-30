@@ -14,7 +14,7 @@ type Storage = Pick<StoragePort, 'kv' | 'events' | 'jobs'>;
 
 /** How the store fails at the write `failAt`: from then on, at that write only, by never answering it (the node that waits for it is gone), or by reporting an error for a write that took effect. */
 export type FailHow = 'down' | 'once' | 'hang' | 'after';
-type Failing = { /** Counts the writes by which a turn is found again by its person, and the place of its answer, too. Otherwise a test names a write by its place among those of the turn itself. */ countNotes: boolean; readonly jobsQueued: JsonObject[]; writes: number; failAt: number | undefined; failHow: FailHow; hung: number };
+type Failing = { /** Counts the writes by which a turn is found again by its person, and the place of its answer, too. Otherwise a test names a write by its place among those of the turn itself. */ countNotes: boolean; readonly jobsQueued: JsonObject[]; writes: number; failAt: number | undefined; failHow: FailHow; hung: number; dump(): string };
 
 /** A store in memory, with the conditions of the real one: versions, expiry, expected sequences. Tenants share nothing. */
 export function memoryStorage(now: () => number): Storage & Failing {
@@ -22,6 +22,8 @@ export function memoryStorage(now: () => number): Storage & Failing {
   const streams = new Map<string, StoredEvent[]>();
   const conflict = (): never => { throw new PlatformError(ErrorCodes.CONFLICT); };
   const self = {
+    /** Everything the store holds, of every tenant: every value and every event, as text. */
+    dump: (): string => JSON.stringify([[...kv], [...streams]]),
     countNotes: false, jobsQueued: [] as JsonObject[], writes: 0, failAt: undefined as number | undefined, failHow: 'down' as FailHow, hung: 0,
     kv: {
       async get(scope: { tenantId: string }, namespace: string, key: string) {

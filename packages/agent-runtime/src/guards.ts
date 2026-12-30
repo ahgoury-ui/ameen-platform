@@ -5,6 +5,7 @@
  */
 import type { JsonValue } from '@ameen/kernel';
 import { detectPersonalData } from '@ameen/model-gateway';
+import { documentCards } from './document-cards.js';
 import { cardWindows, fold, foldDigits, notCardSpans, passesCardCheck, wordsOf, type CardSpan } from './text.js';
 
 export interface GuardFinding {
@@ -90,8 +91,11 @@ function without(text: string, spans: readonly CardSpan[]): { readonly text: str
   return { text: cleaned + text.slice(from), removed };
 }
 
-/** A text that did not come from the customer, with every whole card number in it taken out: what a document says, or what was read from a picture. */
-export const withoutCardNumbers = (text: string): { readonly text: string; readonly removed: number } => without(text, cardSpansIn(text));
+/**
+ * What a document says, or what was read from a picture, with every whole card number in it taken out. By the narrow rule for
+ * documents (`document-cards.ts`), and not by the net for what a customer types: the figures of a table are told as they stand.
+ */
+export const withoutCardNumbers = (text: string): { readonly text: string; readonly removed: number } => without(text, documentCards(text));
 
 /** Refuses known attempts at the instructions, and removes whole card numbers and things of the form of a secret. Called by `intake.ts` and nowhere else. */
 export function guardInput(text: string): InputCheck {

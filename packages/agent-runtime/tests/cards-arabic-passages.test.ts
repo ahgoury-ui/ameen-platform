@@ -54,7 +54,7 @@ const passage = (id: string, text: string, score = 0.9) => ({ text, score, citat
 const knowledge = (...found: ReturnType<typeof passage>[]): KnowledgePort => ({ retrieve: async () => found, covers: async () => true, approvedAnswer: async () => undefined });
 const QUESTION = 'tell me about refunds to a card';
 
-for (const [where, card] of [['a document', '4111 1111 1111 1111'], ['the text read from a picture', '٥٥٥٥ ٥٥٥٥ ٥٥٥٥ ٤٤٤٤'], ['a document, parted by lines', '3782\n822463\n10005']] as const) {
+for (const [where, card] of [['a document', '4111 1111 1111 1111'], ['the text read from a picture', '٥٥٥٥ ٥٥٥٥ ٥٥٥٥ ٤٤٤٤'], ['a document, in the groups of its scheme', '3782-822463-10005']] as const) {
   test(`a card number that stands in ${where} is not quoted to the customer and is given to no model, and that is put on record`, async () => {
     const text = `Refunds go back to the card that paid. Example of a slip: card ${card}, order ORD-778899, 120.00 AED on 24/12/2026.`;
     const says = (request: ModelRequest) => (request.output?.name === 'passage' ? { structured: { passage: 1 } as never } : { structured: { choice: 'none' } });

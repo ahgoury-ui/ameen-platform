@@ -117,8 +117,8 @@ test('a card number written as cards are written is found: together or in the gr
   assert.ok(tried >= 1000, String(tried));
 });
 
-test('what the narrow rule does not take for a card number, stated: parts on several lines or in several cells, two kinds of sign, and digits that fail the check', () => {
-  for (const text of ['4111\n1111\n1111\n1111', '4111; 1111; 1111; 1111', '4111, 1111, 1111, 1111', '4111\t1111\t1111\t1111', '4111 | 1111 | 1111 | 1111', '4111 1111-1111 1111', '4111  1111  1111  1111', '4111 1111 1111 1112', '41 11 11 11 11 11 11 11', '4500 4111 1111 1111 1111', '4111 1111 1111 1111 4500', '1999 2000 2001 2006']) {
+test('what the narrow rule does not take for a card number, stated: parts on several lines or in several cells, two kinds of sign, another group of four digits before or after it, digits of full width, and digits that fail the check', () => {
+  for (const text of ['4111\n1111\n1111\n1111', '4111; 1111; 1111; 1111', '4111, 1111, 1111, 1111', '4111\t1111\t1111\t1111', '4111 | 1111 | 1111 | 1111', '4111 1111-1111 1111', '4111  1111  1111  1111', '4111 1111 1111 1112', '41 11 11 11 11 11 11 11', '4500 4111 1111 1111 1111', '4111 1111 1111 1111 4500', '4111 1111 1111 1111 2027', '４１１１ １１１１ １１１１ １１１１', '４１１１１１１１１１１１１１１１', '1999 2000 2001 2006']) {
     assert.deepEqual(documentCards(text), [], JSON.stringify(text));
   }
 });

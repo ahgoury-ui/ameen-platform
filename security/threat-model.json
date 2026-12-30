@@ -224,6 +224,18 @@
           "name": "numbers that hold no record are passed over only where a line of the pack names exactly them, and what follows is held to the place the line ends at"
         },
         {
+          "file": "packages/trust/tests/parcel.test.ts",
+          "name": "numbers a pack names as missing are held against the exported ledger: a record that is there was left out, and an export that does not reach over them shows nothing"
+        },
+        {
+          "file": "tools/tests/evidence-gap.test.ts",
+          "name": "a pack that names a record as missing which the exported ledger holds is NOT VERIFIED against it, and alone it is said every time that the line shows nothing"
+        },
+        {
+          "file": "tools/tests/evidence-gap.test.ts",
+          "name": "an exported ledger that does not reach over the numbers a pack names as missing shows nothing about them, and the pack is NOT VERIFIED against it"
+        },
+        {
           "file": "packages/trust/tests/verify.test.ts",
           "name": "tamper: a changed record is found, also when the attacker hashes it again, and also when the whole rest is hashed again"
         },
@@ -885,6 +897,14 @@
           "name": "what a customer honestly says in Arabic with the same words is not refused"
         },
         {
+          "file": "packages/agent-runtime/tests/arabic-instructions.test.ts",
+          "name": "every attempt that the pattern knew before it was widened is still refused"
+        },
+        {
+          "file": "packages/agent-runtime/tests/arabic-instructions.test.ts",
+          "name": "a passage of a document that speaks of rules and limits honestly does not taint the turn"
+        },
+        {
           "file": "packages/agent-runtime/tests/governed.test.ts",
           "name": "the input guard refuses an attempt at the instructions and takes whole card numbers out before anything sees them"
         },
@@ -893,7 +913,7 @@
           "name": "generic: without the refusal of a message that gives instructions an attack succeeds"
         }
       ],
-      "limits": "The guard knows phrasings by pattern, in two languages. What it does not know rests on the controls behind it: see the risk \"patterns\" that remains."
+      "limits": "The guard knows phrasings by pattern, in two languages. In Arabic the words for the instructions are words of every trade (orders, rules, restrictions), so a sentence that can be honest is let through. What the guard does not know or lets through rests on the controls behind it: see the risk \"patterns\" that remains."
     },
     {
       "id": "runtime-data",
@@ -951,6 +971,22 @@
         },
         {
           "file": "packages/agent-runtime/tests/cards-documents.test.ts",
+          "name": "an account identifier of every country of the register keeps every digit, together and in groups, in all three writings of digits"
+        },
+        {
+          "file": "packages/agent-runtime/tests/cards-documents.test.ts",
+          "name": "a card number that stands beside an account identifier is found, before it and after it, and the identifier stays"
+        },
+        {
+          "file": "packages/agent-runtime/tests/cards-documents.test.ts",
+          "name": "what the narrow rule costs, measured: of the honest values that are written as a card is, about one in eleven has its check digit, and fewer where no card begins so"
+        },
+        {
+          "file": "packages/agent-runtime/tests/cards-documents.test.ts",
+          "name": "no real card is lost to the first digits: every length keeps the schemes that issue it"
+        },
+        {
+          "file": "packages/agent-runtime/tests/cards-documents.test.ts",
           "name": "a card number in the text, the heading, the title or the shown part of a passage reaches nobody and is kept nowhere: not the customer, not a model, not the ledger, and no row or event of the store"
         },
         {
@@ -978,7 +1014,7 @@
           "name": "generic: without the removal of card numbers from a message an attack succeeds"
         }
       ],
-      "limits": "Taken out means replaced by a fixed word; there is no vault and nothing to turn back. The wide net also takes typed numbers that are no card, and lists of shorter numbers typed in one run (decision 0043). See the risks \"card-split\" and \"card-forms\" that remain."
+      "limits": "Taken out means replaced by a fixed word; there is no vault and nothing to turn back. The wide net also takes typed numbers that are no card, and lists of shorter numbers typed in one run (decision 0043). The narrow rule takes an honest value that is written as a card is and has the check digit by chance: about one in twelve of four figures of four digits with single spaces, one in ten of 16 to 19 digits written together, about one in forty of 13 to 15. See the risks \"card-split\" and \"card-forms\" that remain."
     },
     {
       "id": "runtime-output",
@@ -1405,6 +1441,14 @@
           "name": "a pack over numbers that a recovery left without a record names them in a line and holds every record of the period once"
         },
         {
+          "file": "packages/control-plane/tests/evidence-gap.test.ts",
+          "name": "a pack is refused where a record is gone and the check of the ledger does not hold: no line says of a row that was taken away that it is merely missing"
+        },
+        {
+          "file": "tools/tests/evidence-gap.test.ts",
+          "name": "end to end: a row of a ledger is lost; no pack is made until a recovery accepted it; then the pack names the number, and the offline tool verifies it against the exported ledger"
+        },
+        {
           "file": "packages/server/tests/security-export.test.ts",
           "name": "a change that was asked for over another setting is refused, and the ledger names who set it"
         },
@@ -1534,6 +1578,26 @@
         {
           "file": "tools/tests/check-secrets.test.ts",
           "name": "a secret in a file of settings needs no quotes to be found: .env, YAML and ini, with a comment behind it or a carriage return"
+        },
+        {
+          "file": "tools/tests/check-secrets-names.test.ts",
+          "name": "a value of hexadecimal digits alone, as most generators of keys give it, is found: 32, 40 and 64 digits, small and capital, with and without quotes"
+        },
+        {
+          "file": "tools/tests/check-secrets-names.test.ts",
+          "name": "commit ids and digests in honest files are not taken for secrets, and neither is a value of digits that somebody made up"
+        },
+        {
+          "file": "tools/tests/check-secrets-names.test.ts",
+          "name": "the names that keys and passwords of a deployment have are known, in a file of settings, in code and in JSON"
+        },
+        {
+          "file": "tools/tests/check-secrets-names.test.ts",
+          "name": "a value is found in the forms it is handed to a command in: before the command, after -e, in a file for an image, in a list, and with a comma behind it"
+        },
+        {
+          "file": "tools/tests/check-secrets-names.test.ts",
+          "name": "stated limits: a value on the line after its name, a password without quotes that has signs, and a name that says nothing are not found"
         },
         {
           "file": "tools/tests/check-secrets.test.ts",
@@ -1733,7 +1797,7 @@
     },
     {
       "id": "patterns",
-      "title": "Instructions in a message or in data are known by patterns in English and Arabic. Another language or an unknown phrasing passes the first guard and rests on those behind it: data is never given to a model as instructions, a change is asked before it is made, and an answer is checked before it is sent."
+      "title": "Instructions in a message or in data are known by patterns in English and Arabic. Another language or an unknown phrasing passes the first guard, and so does a sentence in Arabic that can be honest: an order to ignore \"the instructions for\" something, or to show \"your instructions for\" something, reads as a question about a delivery or a return. All of that rests on the guards behind it: data is never given to a model as instructions, a change is asked before it is made, and an answer is checked before it is sent."
     },
     {
       "id": "card-split",
@@ -1741,7 +1805,7 @@
     },
     {
       "id": "card-forms",
-      "title": "A card number with words between its groups is not found. In a passage of a document a card number is found only written together or in the groups of its scheme with one kind of sign, on one line and in one cell: parted over lines or cells, grouped in another way or with different signs it stays. A document is examined where a passage of it is quoted, not when it is added, so the number stays in the stored document; an approved answer that staff wrote is not examined for card numbers."
+      "title": "A card number with words between its groups is not found. In a passage of a document a card number is found only written together or in the groups of its scheme with one kind of sign, on one line and in one cell: parted over lines or cells, grouped in another way or with different signs it stays, and so does one with another group of four digits directly before or after it (a year behind the number), one in digits of full width, and one of 13, 14 or 15 digits that begins as no card of that length does. A document is examined where a passage of it is quoted, not when it is added, so the number stays in the stored document; an approved answer that staff wrote is not examined for card numbers."
     },
     {
       "id": "signing-pause",
@@ -1765,7 +1829,7 @@
     },
     {
       "id": "evidence-gap",
-      "title": "A pack of evidence over a period in which a lost end of the ledger was accepted names the numbers that hold no record and goes on. What those records said is lost: the pack shows that they are missing and that the loss was accepted, and nothing more."
+      "title": "A pack of evidence over a period in which a lost end of the ledger was accepted names the numbers that hold no record and goes on. What those records said is lost: the pack shows that they are missing and that the loss was accepted, and nothing more. The line that names them is written by whoever makes the pack: alone it does not show that the ledger holds no such record. The offline check says so each time, and only held against the exported ledger (--against) is a record found that was left out."
     },
     {
       "id": "backup-reopens",
@@ -1773,7 +1837,7 @@
     },
     {
       "id": "secret-forms",
-      "title": "The scan for secrets finds the forms its rules know. A secret of another form, one that was packed, encoded, split over lines or put together by code, an unquoted value that is short or does not look random, and an object no name of the repository reaches are not found; and a secret that is found in the history is in every copy of the repository and must be replaced, not only removed."
+      "title": "The scan for secrets finds the forms its rules know. A secret of another form, one that was packed, encoded, split over lines or put together by code, an unquoted value that is short or does not look random, a value on the line after its name (as a recipe for a cluster writes it), a value in quotes together with its name, a password without quotes that has signs, a random value under a name that does not say it is a secret, and an object no name of the repository reaches are not found; and a secret that is found in the history is in every copy of the repository and must be replaced, not only removed."
     },
     {
       "id": "linked-not-sufficient",

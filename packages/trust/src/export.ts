@@ -39,6 +39,8 @@ export async function* exportLines({ writer, signer, now }: ExportDeps, target: 
     const records = await readRecords(log, after, Math.min(PAGE, end.sequence - after));
     if (records.length === 0) throw new PlatformError(ErrorCodes.INTEGRITY_FAILED, `the stored ledger ends at record ${after}, before its checkpoint`);
     for (const record of records) {
+      // Behind a gap a page reaches past the checkpoint: what was appended since is no part of this export.
+      if (record.sequence > end.sequence) return;
       // Records vanish from the front when a purge runs meanwhile: the header would no longer be true.
       // A gap in a ledger whose start did not move is damage: it is exported as it is, for the verifier to judge.
       if (record.sequence !== after + 1 && (await log.bounds()).firstRetained !== firstRetained) throw new PlatformError(ErrorCodes.CONFLICT, 'the ledger changed while it was exported; export it again');

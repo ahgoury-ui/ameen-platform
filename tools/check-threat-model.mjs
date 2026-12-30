@@ -17,7 +17,10 @@ import { judgeModel, modelProblems, readResults } from './lib/threat-model.mjs';
 const MODEL = 'security/threat-model.json';
 const root = rootFromArgs();
 
-/** @param {readonly string[]} lines */
+/**
+ * @param {readonly string[]} lines
+ * @returns {never}
+ */
 function fail(lines) {
   for (const line of lines) console.error(`threat model: ${line}`);
   console.error(`threat model: ${lines.length} ${lines.length === 1 ? 'fault' : 'faults'}`);

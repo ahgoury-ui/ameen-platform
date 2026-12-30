@@ -128,6 +128,9 @@ export interface FactSettings {
   readonly amount?: QuantityBinding;
 }
 
+/** A fact of the past of which it is not known whether it was there. No decision ever meets it: a trial over past requests does. */
+export const UNTOLD: unique symbol = Symbol('untold');
+
 /** Reads one field of a request. `undefined` means the fact is not there. */
 export type Facts = (path: string) => unknown;
 

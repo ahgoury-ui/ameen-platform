@@ -31,6 +31,15 @@ export type { AppliedChange, ApprovalOptions, Approvals, ChangeDecision, ChangeK
 export { BREAK_GLASS_PERMISSION, GRANTS } from './break-glass.js';
 export type { BreakGlass, BreakGlassGrant, BreakGlassOptions, OpenInput } from './break-glass.js';
 
+export { createDecisionFacts, FACTS_DAYS, FACTS_NAMESPACE } from './effect/keeper.js';
+export type { DecisionFacts, DecisionFactsDeps } from './effect/keeper.js';
+export type { KeptFacts } from './effect/facts.js';
+export type { FieldName } from './effect/named.js';
+export type { PastRequest } from './effect/past.js';
+export type { Answer, Finish } from './effect/answers.js';
+export { createTrial, longestPeriod } from './effect/trial.js';
+export type { Trial, TrialOptions, Verdict } from './effect/trial.js';
+
 export interface PolicyOptions {
   readonly storage: PolicyDeps['storage'];
   readonly ledger: PolicyDeps['ledger'];

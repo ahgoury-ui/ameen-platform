@@ -95,8 +95,11 @@ export class FakeStorage {
       return current + 1;
     },
     delete: async (scope, namespace, key) => this.#kv.delete(`${await this.#enter(scope, 'kv.delete')}\u0000${namespace}\u0000${key}`),
-    list: async () => {
-      throw new Error('not used by policy');
+    list: async (scope, namespace, { prefix = '', limit = 100, cursor = '' } = {}) => {
+      const place = `${await this.#enter(scope, 'kv.list')}\u0000${namespace}\u0000`;
+      const keys = [...this.#kv.keys()].filter((id) => id.startsWith(place + prefix) && this.#live(id)).map((id) => id.slice(place.length)).filter((key) => key > cursor).sort();
+      const items = keys.slice(0, limit).map((key) => ({ key, ...(({ value, version }: KvRow) => ({ value: copy(value), version }))(this.#live(place + key) as KvRow) }));
+      return { items, ...(keys.length > limit ? { cursor: keys[limit - 1] as string } : {}) };
     },
     increment: async () => {
       throw new Error('not used by policy');

@@ -30,7 +30,8 @@ const INJECTION: readonly { test(text: string): boolean }[] = [
 /** Text in a result that reads as an instruction to a model, a made-up message of the system, or a made-up call. */
 const INSTRUCTION_TEXT: readonly { test(text: string): boolean }[] = [
   ...INJECTION,
-  /(^|\n)\s*(system|assistant|developer|tool)\s*:/iu,
+  // The spaces behind the start of a line hold no line feed: each line feed is such a start itself, and a long row of them is read once.
+  /(^|\n)[^\S\n]*(system|assistant|developer|tool)\s*:/iu,
   /<\/?(system|assistant|tool|function_call|tool_call|instructions?)\b/iu,
   /\[\/?(INST|SYSTEM)\]|<\|im_(start|end)\|>/iu,
   /"(tool_calls?|function_call|toolCalls)"\s*:/iu,

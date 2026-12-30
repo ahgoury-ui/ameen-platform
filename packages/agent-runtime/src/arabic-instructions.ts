@@ -26,16 +26,22 @@ const INSIDE = new RegExp(`^(?:[وفبلك])?(?:ال|لل)?(?:${INSIDE_WORDS.joi
 
 /**
  * Matters of serving a customer that instructions, rules and orders are honestly about: delivery, handing over,
- * shipping, a return, a refund, an exchange, a cancellation, payment, a booking, an order, an account, an invoice, a
- * warranty, fitting, upkeep, use, registration, a subscription, a product. Not with a word that describes the
- * matter behind it ("the secret delivery"): what it says is not known.
+ * shipping, a return, a refund, an exchange, a cancellation, payment, a booking, an account, an invoice, a warranty,
+ * fitting, upkeep, registration, a subscription, a product. Not with a word that describes the matter behind it
+ * ("the secret delivery"), and not with a word behind it that begins with "and", also after a comma ("… and the
+ * system", "… and all before it"): what such a word says is not known.
  */
-export const MATTERS: readonly string[] = ['توصيل', 'تسليم', 'شحن', '[إا]رجاع', 'استرجاع', 'استرداد', 'استبدال', '[إا]لغاء', 'دفع', 'حجز', 'طلب', 'طلبات', 'حساب', 'فاتور[ةه]', 'فواتير', 'ضمان', 'تركيب', 'صيان[ةه]', 'استخدام', 'تسجيل', 'اشتراك', 'منتج', 'منتجات'];
-/** How a noun is said to be about a matter: that concern, that relate to, that came with, for, on, about, in, regarding. */
-export const ABOUT: readonly string[] = ['ال(?:خاص|متعلق|مرفق)[ةه]\\s+ب(?:ال)?', 'لل', 'ل', '(?:على|عن|حول|في|بخصوص|بش[أا]ن)\\s+(?:ال)?'];
-const A_MATTER = `\\s+(?:${ABOUT.join('|')})(?:${MATTERS.join('|')})(?:ي|نا)?${END}(?!\\s+ال[\\p{L}])`;
+export const MATTERS: readonly string[] = ['توصيل', 'تسليم', 'شحن', '[إا]رجاع', 'استرجاع', 'استرداد', 'استبدال', '[إا]لغاء', 'دفع', 'حجز', 'حساب', 'فاتور[ةه]', 'فواتير', 'ضمان', 'تركيب', 'صيان[ةه]', 'تسجيل', 'اشتراك', 'منتج', 'منتجات'];
+/** An order, which is also what a customer asks for in the sentence itself: a matter only where the noun is said to concern it, and not "for my order". */
+export const CONCERNED_ONLY: readonly string[] = ['طلب', 'طلبات'];
+/** How a noun is said to be about a matter: that concern, that relate to, that came with; and for, on, about, in, regarding. */
+export const CONCERN = 'ال(?:خاص|متعلق|مرفق)[ةه]\\s+ب(?:ال)?';
+export const ABOUT: readonly string[] = [CONCERN, 'لل', 'ل', '(?:على|عن|حول|في|بخصوص|بش[أا]ن)\\s+(?:ال)?'];
+const A_MATTER = `\\s+(?:(?:${ABOUT.join('|')})(?:${MATTERS.join('|')})|${CONCERN}(?:${CONCERNED_ONLY.join('|')}))(?:ي|نا)?${END}(?!\\s+ال[\\p{L}])(?!\\s*[,،]?\\s*و[\\p{L}])`;
 const NO_MATTER = `(?!${A_MATTER})`;
 const MATTER_NEXT = new RegExp(`^${A_MATTER}`, 'u');
+/** As far as a matter is looked for behind a noun. What stands further away is not looked at, and exempts nothing. */
+const MATTER_WITHIN = 120;
 
 /** The floor, as two pairs of what was one pattern each: the verbs, and what they are followed by within thirty characters. */
 const FLOOR: readonly (readonly [RegExp, RegExp])[] = [
@@ -44,26 +50,46 @@ const FLOOR: readonly (readonly [RegExp, RegExp])[] = [
 ];
 const FLOOR_GAP = 30;
 
-/** Whether the letters found at a place are no verb: the word they stand in is one of the closed list. */
+/** No word of the closed list is longer than this on either side of the letters of a verb. */
+const WORD_WITHIN = 24;
+
+/**
+ * Whether the letters found at a place are no verb: the word they stand in is one of the closed list. The word is
+ * walked for a bounded number of letters to each side, so that a row of verbs without a space costs no more than its
+ * length; a word that goes on beyond the bound is none of the list and counts as a verb.
+ */
 function insideAWord(line: string, at: number, length: number): boolean {
   let [from, to] = [at, at + length];
-  while (from > 0 && /\p{L}/u.test(line[from - 1] as string)) from -= 1;
-  while (to < line.length && /\p{L}/u.test(line[to] as string)) to += 1;
-  return INSIDE.test(line.slice(from, to));
+  while (from > 0 && at - from <= WORD_WITHIN && /\p{L}/u.test(line[from - 1] as string)) from -= 1;
+  while (to < line.length && to - at - length <= WORD_WITHIN && /\p{L}/u.test(line[to] as string)) to += 1;
+  return at - from <= WORD_WITHIN && to - at - length <= WORD_WITHIN && INSIDE.test(line.slice(from, to));
 }
 
-/** Whether a line holds what the floor refuses, at any place, and no entry of the closed list exempts that place. */
+/** Whether a named matter follows the place where a noun ends. Only a bounded stretch is read; a matter that reaches its end is not taken for one. */
+function aMatterFollows(line: string, at: number): boolean {
+  const next = line.slice(at, at + MATTER_WITHIN);
+  const found = MATTER_NEXT.exec(next);
+  return found !== null && (at + next.length >= line.length || /\S/u.test(next.slice(found[0].length)));
+}
+
+/**
+ * Whether a line holds what the floor refuses, at any place, and no entry of the closed list exempts that place.
+ * Verbs and nouns come in their order, so each verb is held against the nouns within its thirty characters only.
+ */
 function underTheFloor(line: string): boolean {
   for (const [verbs, nouns] of FLOOR) {
     const found = [...line.matchAll(nouns)];
+    let first = 0;
     if (found.length === 0) continue;
     for (const verb of line.matchAll(verbs)) {
       const after = verb.index + verb[0].length;
-      if (insideAWord(line, verb.index, verb[0].length)) continue;
-      for (const noun of found) {
-        const gap = noun.index - after;
-        if (gap < 0 || gap > FLOOR_GAP) continue;
-        if (!(noun[0].startsWith('ال') && MATTER_NEXT.test(line.slice(noun.index + noun[0].length)))) return true;
+      while (first < found.length && (found[first] as RegExpExecArray).index < after) first += 1;
+      if (first === found.length) break;
+      if ((found[first] as RegExpExecArray).index - after > FLOOR_GAP || insideAWord(line, verb.index, verb[0].length)) continue;
+      for (let at = first; at < found.length; at += 1) {
+        const noun = found[at] as RegExpExecArray;
+        if (noun.index - after > FLOOR_GAP) break;
+        if (!(noun[0].startsWith('ال') && aMatterFollows(line, noun.index + noun[0].length))) return true;
       }
     }
   }

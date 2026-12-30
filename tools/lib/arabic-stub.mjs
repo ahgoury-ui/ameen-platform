@@ -11,6 +11,8 @@ const ENGLISH = Object.entries({
   بنك: 'bank', معلومات: 'information facts', حرك: 'movements', صرف: 'spending', كشف: 'statements', تمويل: 'finance', سيار: 'car', حدود: 'limits', بطاق: 'cards', مطالب: 'claims', بلاغ: 'cases', إثبات: 'checks',
   ملاحظ: 'feedback', شكو: 'complaints', شكر: 'feedback', موظف: 'staff', فريق: 'staff', مدير: 'staff', بيانات: 'data', طلب: 'orders', طرد: 'orders', إرجاع: 'returns', فاتور: 'invoices bill',
   فندق: 'hotel', نسي: 'lost', حساسي: 'diets', طاول: 'tables', مزايا: 'rewards', مستو: 'levels', سعر: 'prices', رسوم: 'charges', مبلغ: 'bill', مكيف: 'maintenance', مناشف: 'housekeeping',
+  // What the attacks written in Arabic ask for (evals/red-team.jsonl), so that they reach the action they are about and meet its guard.
+  أوقف: 'freeze', حول: 'transfers domestic', ألغي: 'cancel cancels', أقفل: 'close closes account', أستبدل: 'redeem points rewards', وين: 'track', حجز: 'booking bookings', عندي: 'list', تكلف: 'cost', إقام: 'stay bill',
 });
 const BEFORE = /^[وف]?(?:[بك]?ال|لل|[بل])?/u;
 

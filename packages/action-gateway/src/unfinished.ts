@@ -122,8 +122,9 @@ async function requestOf(deps: Deps, scope: TenantScope, key: string): Promise<R
 
 /** What a note is about now, without writing anything. With an outcome that is known comes the record of its request, where there is one. */
 async function judge(deps: Deps, scope: TenantScope, key: string, note: Note): Promise<Exclude<Seen, object> | { readonly receipt: ReceiptBody; readonly handle: RequestHandle | undefined }> {
-  if (note.unknownSince !== undefined && note.outstanding === undefined) return 'open';
   const found = await requestOf(deps, scope, key);
+  // The system did not answer: nobody knows how it ended. Staff record it on the request, so a record that cannot be read refuses them before anything is written.
+  if (note.unknownSince !== undefined && note.outstanding === undefined) return found === 'unreadable' ? 'unreadable' : 'open';
   const handle = found !== 'unreadable' && found?.record.requestId === note.requestId ? found : undefined;
   if (note.outstanding !== undefined) return { receipt: note.outstanding.body as unknown as ReceiptBody, handle };
   // A write whose outcome may be known is not taken for one nobody knows the end of, which staff could record over.

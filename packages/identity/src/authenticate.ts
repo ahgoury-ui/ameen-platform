@@ -3,9 +3,9 @@
  * service, a token becomes whoever its issuer signs in, and no credential becomes an anonymous
  * customer only where the tenant has said so. Every refusal is recorded in the tenant's ledger.
  */
-import { isPlatformError, isTenantId, tenantIdOf, type AuthLevel, type InboundCredential, type JsonObject, type Principal, type SecretValue, type TenantId, type TenantScope, type WriteCondition } from '@ameen/kernel';
+import { isTenantId, tenantIdOf, type AuthLevel, type InboundCredential, type JsonObject, type Principal, type SecretValue, type TenantId, type TenantScope, type WriteCondition } from '@ameen/kernel';
 import type { ApiKeyInternals } from './api-keys.js';
-import { forbidden, invalid, iso, reasonOf, recordedChange, recordRefusal, unauthenticated, writeOver, type IdentityDeps, type Outside, type Stored } from './common.js';
+import { forbidden, invalid, iso, reasonOf, recordedChange, recordRefusal, refusalOf, unauthenticated, writeOver, type IdentityDeps, type Outside, type Stored } from './common.js';
 import type { Recorder } from './recorder.js';
 import type { HostInternals } from './hosts.js';
 import type { IssuerConfig } from './issuer-config.js';
@@ -194,7 +194,7 @@ export async function authenticate(context: Context, scope: TenantScope, credent
     if (kind === 'none') return await anonymous(context, scope);
     throw unauthenticated('credential_unreadable');
   } catch (error) {
-    const refusal = isPlatformError(error) ? error : unauthenticated('credential_unreadable', undefined, error);
+    const refusal = refusalOf(error);
     if (options.unrecorded !== true) await recordRefusal(context.deps, scope, 'identity.authentication.refused', `credential:${typeof kind === 'string' ? kind.slice(0, 16) : 'unknown'}`, { reason: reasonOf(refusal), code: refusal.code });
     throw refusal;
   }

@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { cryptoRegistry, type SigningKey } from '@ameen/kernel';
-import { MANIFEST, SIGNATURE, compareRecords, createLocalSigner, jsonBytes, jsonLines, readTar, sealParcel, tarEnd, tarFile, verifyParcel, type ParcelVerification, type TarFile } from '../src/index.js';
+import { MANIFEST, SIGNATURE, compareMissing, compareRecords, createLocalSigner, jsonBytes, jsonLines, readTar, sealParcel, tarEnd, tarFile, verifyParcel, type ParcelVerification, type TarFile } from '../src/index.js';
 
 const keyOf = (kid: string): SigningKey => cryptoRegistry.generateSigningKeyPair('ed25519', { kid }).privateKey;
 const signer = createLocalSigner([keyOf('own')]);
@@ -147,4 +147,51 @@ test('every common program for tar can open one', (t) => {
       rmSync(directory, { recursive: true, force: true });
     }
   });
+});
+
+test('numbers that hold no record are passed over only where a line of the pack names exactly them, and what follows is held to the place the line ends at', async () => {
+  const digest = (n: number): object => ({ alg: 'sha-256', value: `v${n}` });
+  const record = (n: number, previous = n - 1): object => ({ sequence: n, previous: digest(previous), hash: digest(n) });
+  const missing = (from: number, through: number): object => ({ missing: { from, through }, why: 'the ledger holds no record with these numbers' });
+  const of = async (records: readonly object[]): Promise<ParcelVerification> => {
+    const files: TarFile[] = [];
+    for await (const file of jsonLines('records', records, { most: 200 })) files.push(file);
+    return check(await made(files));
+  };
+  // Record 6 was lost: 7 names the digest of a record that is not there, and the line says so.
+  const told = await of([record(4), record(5), missing(6, 6), record(7), record(8)]);
+  assert.deepEqual([told.ok, [...told.records.keys()]], [true, [4, 5, 7, 8]]);
+  assert.equal((await of([missing(1, 3), record(4), record(5), missing(6, 9)])).ok, true, 'at the beginning and at the end of a period');
+  for (const [what, records] of Object.entries({
+    'no line': [record(4), record(5), record(7)],
+    'a line that names fewer numbers': [record(4), record(5), missing(6, 6), record(8)],
+    'a line that names more': [record(4), record(5), missing(6, 8), record(7)],
+    'a line that begins elsewhere': [record(4), record(5), missing(7, 7), record(8)],
+    'a line where nothing is missing': [record(4), record(5), missing(6, 5), record(6)],
+    'a line over records that are there': [record(4), missing(5, 5), record(5), record(6)],
+    'two lines in a row': [record(4), missing(5, 5), missing(6, 6), record(7)],
+    'a line that is no line': [record(4), { missing: { from: '5', through: 5 } }, record(6)],
+  })) assert.ok(codes(await of(records)).includes('records_broken'), what);
+  // The numbers are given back and said, whatever else is found: the line alone shows nothing.
+  assert.deepEqual(told.missing, [{ from: 6, through: 6 }]);
+  assert.deepEqual(told.notices.filter((notice) => /really lost/.test(notice)), ['the pack holds no record 6 and says that the ledger holds none: only the exported ledger can show that they were really lost']);
+  const two = await of([missing(1, 3), record(4), record(5), missing(6, 9)]);
+  assert.deepEqual(two.missing, [{ from: 1, through: 3 }, { from: 6, through: 9 }]);
+  assert.equal(two.notices.filter((notice) => /records 1 to 3|records 6 to 9/.test(notice)).length, 2);
+  assert.deepEqual((await of([record(4), record(5)])).missing, []);
+  // Beside such a line the links still hold among the records that are there.
+  assert.ok(codes(await of([record(4), missing(5, 5), record(6), record(7, 9)])).includes('records_broken'));
+});
+
+test('numbers a pack names as missing are held against the exported ledger: a record that is there was left out, and an export that does not reach over them shows nothing', () => {
+  const whole = { firstSequence: 1, lastSequence: 8 };
+  const found = (missing: readonly { from: number; through: number }[], exported: typeof whole, held: readonly number[]): string[] => compareMissing(missing, exported, held).map(({ code, detail }) => `${code}: ${detail}`);
+  assert.deepEqual(found([{ from: 6, through: 6 }], whole, []), [], 'the export holds none of them');
+  assert.deepEqual(found([], whole, [1, 2, 3]), []);
+  assert.deepEqual(found([{ from: 6, through: 6 }], whole, [6]), ['records_withheld: the pack says that the ledger holds no record 6, and the exported ledger holds record 6']);
+  assert.deepEqual(found([{ from: 2, through: 3 }, { from: 5, through: 7 }], whole, [7, 6]), ['records_withheld: the pack says that the ledger holds no records 5 to 7, and the exported ledger holds 2 of them, the first is record 6']);
+  assert.match(found([{ from: 6, through: 9 }], whole, [])[0] ?? '', /^missing_unshown: the exported ledger holds records 1 to 8: it does not reach over records 6 to 9/, 'an export that ends among them');
+  assert.match(found([{ from: 6, through: 8 }], whole, [])[0] ?? '', /^missing_unshown/, 'an export that ends with them');
+  assert.match(found([{ from: 2, through: 3 }], { firstSequence: 5, lastSequence: 9 }, [])[0] ?? '', /^missing_unshown/, 'an export that begins after them');
+  assert.match(found([{ from: 4, through: 6 }], { firstSequence: 5, lastSequence: 9 }, [5, 6])[0] ?? '', /^records_withheld/, 'an export that begins among them and holds one');
 });

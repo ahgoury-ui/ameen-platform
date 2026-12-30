@@ -30,6 +30,7 @@ You need the permission `evidence.create`: the roles `auditor`, `risk` and `tena
 
 - **The people you serve are masked, but not in what staff wrote.** Fields that name a customer are masked, and numbers and e-mail addresses in other text. A name or a postal address that somebody typed into a reason or a note is not recognised: "Mrs Example of 5 Palm Street complained" stays whole. Read `changes.json`, `break-glass.json` and `records/` first. Names of staff are not masked.
 - **There may be records for a part of the period only.** `manifest.json` and `read-me.txt` then say since when (`recordsSince`), and whether earlier ones were removed by the retention schedule or never written (`earlierRecords`).
+- **Numbers without a record.** Where records of the period were lost in a failure and a recovery accepted that ([decision 0059](../decisions/0059-recovery-of-a-damaged-ledger.md)), `records/` has a line with `missing` that names their numbers, from the first to the last, and `integrity.json` says what the platform found. The offline check passes over exactly the numbers such a line names and over no others, names them each time it runs, and says that the line alone shows nothing: whoever makes a pack can write such a line for a record that is there. With `--against` the exported ledger must hold no record with one of those numbers and must reach over them; otherwise the pack is `NOT VERIFIED`. Where a record is gone and the ledger's own check does not hold, nobody accepted the loss: no pack is made (`integrity_failed`, the download breaks off) until the damage was looked at and a recovery decided ([decision 0120](../decisions/0120-records-behind-an-accepted-gap.md)). `records` in `manifest.json` counts the numbers of the period, not the records in the file.
 - **Emergencies** are those of the period, and earlier ones that nobody had looked at when it began.
 - **Data requests** are called open or late as of the day the pack is made, not of the last day of the period.
 
@@ -81,6 +82,8 @@ The tool reads the files and nothing else: no network, no database. It answers `
 | `signature_invalid` | The list was not signed with a key you trust |
 | `records_broken` | Records do not follow each other |
 | `record_unknown` | With `--against`: a record is not the one in the exported ledger |
+| `records_withheld` | With `--against`: the pack names numbers as missing, and the exported ledger holds a record with one of them |
+| `missing_unshown` | With `--against`: the exported ledger does not reach over numbers the pack names as missing, so it cannot show that they were lost |
 
 Without `--against` you know that the platform signed these records in this order. That they are the records of the ledger, unmasked and whole, only an export of the ledger shows.
 

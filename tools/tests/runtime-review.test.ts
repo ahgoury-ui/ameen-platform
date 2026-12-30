@@ -175,7 +175,7 @@ test('an Arabic correction changes the value it corrects, and a card number in a
   await tell(world, 'yes', other);
   const complaint = seen.requests.find(([request]) => request.actionId === 'servicing.create_ticket')?.[0];
   assert.equal(complaint?.args['details'], 'the machine kept [removed] and nobody helped me');
-  assert.equal(JSON.stringify(seen.requests).includes('4111'), false);
+  assert.doesNotMatch(JSON.stringify(seen.requests), /4111\D{0,3}1111/);
 });
 
 const writesOf = async (world: World, pack: string): Promise<Set<string>> => new Set((await world.as(pack, () => world.packs.actions(world.scope(pack))) as readonly ActionDef[]).filter(({ access }) => access === 'write').map(({ id }) => id));

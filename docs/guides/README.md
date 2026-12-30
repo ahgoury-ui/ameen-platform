@@ -20,6 +20,8 @@ Work packages add task guides here for the behaviour they introduce.
 - [Server](server.md): starting it, settings, the public API, the widget, restarts, what to watch, demo tenants.
 - [Deploy](deploy.md): the container image, one machine with Compose or systemd, the reader of documents, the key of a release, backup and restore.
 - [Observability](observability.md): objectives, alerts, dashboards for Prometheus and Grafana; what to do when an alert comes is in the [runbooks](../runbooks/README.md).
+- [Security](security.md): the threat model and the tests that hold each control, the risks that remain, the attacks in the release gate, card numbers, the scan for secrets, the review of the controls against abuse.
+- [Preparing a penetration test](penetration-test.md): scope, set-up, accounts by role, what is out of bounds, known limits.
 - [Security events](security-export.md): sending them to a tenant's own SIEM, their form, what never leaves.
 - [Evidence](evidence.md): laws and standards beside the platform, signed packs for auditors, checking them offline.
 - [Clouds](clouds.md): the modules for Google, AWS and Azure, the secrets there, updates, restores and removal, and what was never tried.

@@ -122,13 +122,36 @@ test('a sign-in that is not this browser\'s own, or whose token is not for it, e
   for (const [what, [given, path, cookie]] of Object.entries(cases)) {
     token = given;
     const answer = await get(`/admin/session/callback?${path}`, cookie === '' ? {} : { cookie });
-    assert.deepEqual([answer.status, answer.headers.location], [303, '/admin?sign-in=failed'], what);
+    // An answer to a sign-in this browser does not have open is told as that, so that the page can say what to do; every other reason stays in the log.
+    const stale = what === 'no cookie of this browser' || what === 'another state';
+    assert.deepEqual([answer.status, answer.headers.location], [303, `/admin?sign-in=${stale ? 'stale' : 'failed'}`], what);
     assert.equal(cookieOf(answer, SESSION), `${SESSION}=`, what);
   }
   assert.equal((await get('/admin/session/start?issuer=https://evil.example')).status, 404, 'only to an issuer this tenant has');
   const recorded = (await world.ledger(SHOP)).filter(({ type }) => type.startsWith('server.staff.'));
   assert.ok(recorded.length > 0 && recorded.every(({ type, data }) => type === 'server.staff.sign_in_failed' && /^[a-z0-9_]+$/.test(String(data['reason']))), JSON.stringify(recorded));
   assert.doesNotMatch(JSON.stringify(world.log), new RegExp(good().split('.')[2] as string));
+});
+
+test('going back and signing in as another person: the answer to a sign-in that is no longer open signs nobody in, ends the one that was, and the page is told which of the two it was', async (t) => {
+  let token = '';
+  const world = await adminWorld(t, { site: SITE, settings: { outbound: [{ origin: SITE }] }, server: { transport: async () => ({ status: 200, headers: {}, body: new TextEncoder().encode(JSON.stringify({ id_token: token })) }) } });
+  const { staff, server } = world;
+  const get = (path: string, headers: Record<string, string> = {}): Promise<Answer> => send(server.address, hostOf(SHOP), path, { headers });
+  const start = await get(`/admin/session/start?issuer=${encodeURIComponent(staff.issuer(SHOP).issuer)}`);
+  const { state = '', nonce = '' } = Object.fromEntries(new URL(String(start.headers.location)).searchParams);
+  token = staff.token(SHOP, 'demo-admin', { nonce });
+  const first = await get(`/admin/session/callback?code=c&state=${state}`, { cookie: cookieOf(start, FLOW) });
+  assert.equal(first.headers.location, '/admin');
+  const session = cookieOf(first, SESSION);
+  assert.equal((await get('/admin/api/me', { cookie: session, 'x-ameen-console': '1' })).status, 200);
+  // Back to the page of the issuer, and in as somebody else: its answer names the sign-in that has ended here.
+  token = staff.token(SHOP, 'demo-operations', { nonce });
+  const second = await get(`/admin/session/callback?code=d&state=${state}`, { cookie: session });
+  assert.deepEqual([second.status, second.headers.location], [303, '/admin?sign-in=stale']);
+  assert.equal(cookieOf(second, SESSION), `${SESSION}=`, 'the page says that nobody is signed in now, and that is so');
+  const failed = (await world.ledger(SHOP)).filter(({ type }) => type === 'server.staff.sign_in_failed');
+  assert.deepEqual(failed.map(({ data }) => data['reason']), ['state_mismatch']);
 });
 
 /** One token of 2030 with both spellings of its signature, (r, s) and (r, n - s): either verifies. Made once with a key that was thrown away, because the registry only verifies this algorithm. */

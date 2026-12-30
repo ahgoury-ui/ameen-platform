@@ -8,7 +8,8 @@
  *        node tools/verify-ledger.mjs ... where the packages are already built
  *   --keys <file>            public keys to trust: a JSON array of { alg, kid, spki }, or { "keys": [...] }
  *   --trust-embedded-keys    use the keys inside the export; shows consistency only, not who made it
- *   --against <export.jsonl> for a pack of evidence: every record in it must be one of this exported ledger
+ *   --against <export.jsonl> for a pack of evidence: every record in it must be one of this exported ledger, and the
+ *                            exported ledger must hold no record with a number the pack names as missing
  *   --ledger <name>          the ledger the export must be of, such as tenant/demo-shop
  *   --min-sequence <n>       the export, or the ledger in an archive, must reach at least this record
  *   --require <algs>         signature algorithms every signature must carry (default ed25519)
@@ -17,7 +18,7 @@
  */
 import { closeSync, createReadStream, openSync, readFileSync, readSync } from 'node:fs';
 import { parseArgs } from 'node:util';
-import { ExportVerifier, compareRecords, runsSaid, verifyParcel, wrongIn } from '@ameen/trust';
+import { ExportVerifier, compareMissing, compareRecords, runsSaid, verifyParcel, wrongIn } from '@ameen/trust';
 
 /**
  * @param {string} path
@@ -99,7 +100,10 @@ function printParcel(result, against) {
   if (result.ledger) print(result.ledger, true);
   if (!result.ok) return complain(`verify-ledger: NOT VERIFIED ${span}; ${result.findings.length} finding${result.findings.length === 1 ? '' : 's'}`);
   say(`verify-ledger: VERIFIED ${span}`);
-  if (result.kind === 'evidence') say(against ? 'note: every record in it is one of the exported ledger' : 'note: its records are masked. That each is one of the ledger is shown only with --against <export.jsonl>');
+  if (result.kind !== 'evidence') return;
+  say(against ? 'note: every record in it is one of the exported ledger' : 'note: its records are masked. That each is one of the ledger is shown only with --against <export.jsonl>');
+  if (result.missing.length === 0) return;
+  say(against ? 'note: the exported ledger verifies and holds no record with the numbers the pack names as missing: it shows what a recovery accepted as lost' : 'note: it names records as missing. That the ledger holds none of them is NOT shown here: check with --against <export.jsonl>');
 }
 
 /**
@@ -153,12 +157,16 @@ async function checkParcel({ file, against, options }) {
   if (against !== undefined) {
     /** @type {{ sequence: number, hash: unknown }[]} */
     const wanted = [];
+    /** @type {number[]} */
+    const held = [];
+    const named = (/** @type {number} */ sequence) => result.missing.some(({ from, through }) => sequence >= from && sequence <= through);
     const exported = await checkExport(against, { ...options, expectLedger: `tenant/${result.tenantId}` }, (line) => {
       const record = lineOf(line);
       if (record && result.records.has(record.sequence)) wanted.push(record);
+      if (record && named(record.sequence)) held.push(record.sequence);
     });
     if (!exported.ok) findings.push({ code: 'ledger_invalid', detail: `the export to hold it against does not verify: ${[...exported.findings.map(({ detail }) => detail), ...runsSaid(exported)].slice(0, 3).join('; ')}` });
-    findings.push(...compareRecords(result.records, wanted));
+    findings.push(...compareRecords(result.records, wanted), ...compareMissing(result.missing, exported, held));
   }
   if (findings.length === 0 && options.minSequence !== undefined && !result.ledger && against === undefined) throw new Error('--min-sequence is asked of a whole ledger, and there is none in this file; name an exported one with --against');
   return { ...result, ok: findings.length === 0, findings };

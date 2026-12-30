@@ -87,6 +87,8 @@ export async function readAgain(target: Target, deps: StoredDeps, { behind, thro
     const end = events.at(-1);
     if (!end || end.sequence <= at) break;
     for (const event of events) {
+      // Behind an accepted gap a page holds fewer records than numbers: what was appended meanwhile is not part of this read.
+      if (event.sequence > last) break;
       whole.add(event.data);
       if (event.sequence > behind) rest.add(event.data);
       see(event.data);
@@ -120,6 +122,7 @@ export async function verifyStored(target: Target, deps: StoredDeps, options: Le
       const end = events.at(-1);
       if (!end || end.sequence <= after) break;
       for (const event of events) {
+        if (event.sequence > last) break;
         verifier.add(event.data);
         if ((event.data as { readonly sequence?: unknown } | null)?.sequence !== event.sequence) unplaced = true;
       }

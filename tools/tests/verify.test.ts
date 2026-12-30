@@ -4,6 +4,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { LAYERS } from '../lib/layers.mjs';
+import { STRIDE } from '../lib/threat-model.mjs';
 import { makeTree, manifest, repoRoot, runTool, type Tree } from './helpers.js';
 
 /** A registry nobody listens on: verify must work without a network. The small trees have no store to mutate. */
@@ -101,6 +102,37 @@ for (const [title, files, stage, detail] of BROKEN) {
     assert.equal(output.includes('PASS  dependency audit'), false);
   });
 }
+
+/** A threat model of one layer, whose one control holds everything and names the test given. */
+const modelNaming = (name: string): string => JSON.stringify({
+  sources: [{ name: 'a list', edition: '2026', url: 'https://lists.example/2026', opened: '2026-12-30' }],
+  layers: [{ id: 'kernel', name: 'the kernel' }],
+  owasp: Array.from({ length: 10 }, (_, n) => ({ id: `entry-${n}`, title: `entry ${n}` })),
+  controls: [{ id: 'door', title: 'the door is locked', layer: 'kernel', stride: STRIDE, owasp: Array.from({ length: 10 }, (_, n) => `entry-${n}`), tests: [{ file: 'packages/kernel/tests/a.test.mjs', name }] }],
+  open: [],
+  remaining: [{ id: 'window', title: 'the window is open' }],
+});
+
+test('the threat model and the secrets are stages of verify: a control whose test is gone fails it after the tests, a planted secret before the audit, and without a history the scan says SKIP', async (t) => {
+  const guarded = { ...CLEAN, 'security/threat-model.json': modelNaming('fixture test ran'), 'security/secrets-allowed.json': '[]' };
+  const { code, output } = await verify(makeTree(t, guarded));
+  assert.equal(code, 0, output);
+  assert.deepEqual([...output.matchAll(/^(PASS|SKIP) {2}([a-z ]+?)(?:: [^\n]*)? \(\d+\.\d s\)$/gm)].map((match) => `${match[1]} ${match[2]}`), ['PASS typecheck', 'PASS console', 'PASS boundaries', 'PASS size', 'PASS tests', 'PASS threat model', 'PASS banned words', 'PASS pack evaluations', 'SKIP secrets', 'PASS dependency audit']);
+  assert.match(output, /^SKIP {2}secrets: the history was not searched \(/m);
+  const unshown = await verify(makeTree(t, { ...guarded, 'security/threat-model.json': modelNaming('a test nobody wrote') }));
+  assert.equal(unshown.code, 1, unshown.output);
+  assert.match(unshown.output, /door: packages\/kernel\/tests\/a\.test\.mjs: "a test nobody wrote" is not among the tests that ran/);
+  assert.match(unshown.output, /^FAIL {2}threat model/m);
+  assert.doesNotMatch(unshown.output, /== banned words/);
+  // Put together here, so that this file holds no secret.
+  const planted = await verify(makeTree(t, { ...guarded, 'deploy/settings.env': `TOKEN=${'gh'}${'p_'}q7Rk2ZtX9mB4vN8sLp3WfY6hJc1TdG5aEu0o\n` }));
+  assert.equal(planted.code, 1, planted.output);
+  assert.match(planted.output, /^FAIL {2}secrets/m);
+  assert.doesNotMatch(planted.output, /q7Rk2ZtX9mB4/);
+  assert.doesNotMatch(planted.output, /== dependency audit/);
+  const required = await runTool('verify.mjs', makeTree(t, guarded), { ...OFFLINE, REQUIRE_HISTORY: '1' });
+  assert.match(required.output, /^FAIL {2}secrets/m);
+});
 
 test('the test stage fails when it finds no tests', async (t) => {
   const { code, output } = await runTool('run-tests.mjs', makeTree(t, { 'packages/kernel/src/index.ts': '' }));

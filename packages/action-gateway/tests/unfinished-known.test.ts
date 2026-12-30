@@ -94,3 +94,59 @@ test('one request record that is damaged does not hide the list: that write is s
   made.storage.failing = undefined;
   assert.equal((await unfinished(made)).length, 2);
 });
+
+const NOTED = { principal: SARA, carriedOut: true, note: 'Seen in the order system: refund rf-1 of 14:02.' };
+const refusal = (run: Promise<unknown>): Promise<unknown> => run.then(() => 'done', (error: { code: string; details?: { reason?: string } }) => [error.code, error.details?.reason]);
+
+async function staffed(): Promise<Bench> {
+  const made = await connected();
+  made.policy.answer = () => 'allow';
+  made.packs.actions.set(REFUND.id, { ...REFUND, riskTier: 'medium' });
+  made.identity.permissions.set('staff-sara', [SETTLE_PERMISSION]);
+  return made;
+}
+
+test('a write the system did not answer, whose request record is damaged since: staff are refused before anything is written, and it is shown as one whose outcome cannot be read', async () => {
+  const made = await staffed();
+  made.system.instead = () => {
+    throw new Error('the connection broke');
+  };
+  await (made.request({ actionId: REFUND.id, args: { orderId: 'o-1', total: '120.00' }, idempotencyKey: 'key-doubt' }) as Promise<ActionOutcome>);
+  made.system.instead = undefined;
+  const [found] = await unfinished(made);
+  assert.equal(found?.reason, 'unknown');
+  const id = found?.id ?? '';
+  await inShop(made, (scope) => made.storage.kv.set(scope, 'actions.requests', id, { requestId: 7 }));
+  const entries = made.ledger.entries.length;
+  const note = await inShop(made, (scope) => made.storage.kv.get(scope, 'actions.unfinished', id));
+  assert.deepEqual(await refusal(inShop(made, (scope) => made.gateway.unfinished.settle(scope, id, NOTED))), ['integrity_failed', 'request_unreadable']);
+  assert.equal(made.ledger.entries.length, entries, 'nothing went on the ledger');
+  assert.deepEqual(await inShop(made, (scope) => made.storage.kv.get(scope, 'actions.unfinished', id)), note, 'and the note is as it was');
+  assert.deepEqual((await unfinished(made)).map(({ reason }) => reason), ['request_unreadable']);
+});
+
+/** A request record of the right shape whose contents are not what the gateway writes. */
+const CONTENTS: Readonly<Record<string, (record: JsonObject) => JsonObject>> = {
+  'settled without an outcome': (record) => ({ ...record, state: 'settled' }),
+  'a receipt that is a text': (record) => ({ ...record, state: 'settled', outcome: { status: 'executed', receiptId: 'rcp-1', result: {} }, receipt: 'x' }),
+  'a receipt that states no outcome': (record) => ({ ...record, state: 'settled', outcome: { status: 'executed', receiptId: 'rcp-1', result: {} }, receipt: { id: 'rcp-1' } }),
+  'an outcome that is none': (record) => ({ ...record, state: 'settled', outcome: { status: 'done' } }),
+  'an outcome that is a text': (record) => ({ ...record, state: 'settled', outcome: 'executed' }),
+  'an outcome without its receipt': (record) => ({ ...record, state: 'settled', outcome: { status: 'executed', result: {} } }),
+};
+
+for (const [name, change] of Object.entries(CONTENTS)) {
+  test(`a request record with damaged contents (${name}) is damage: its write is shown as one whose outcome cannot be read, with no outcome made up, and its note stays`, async () => {
+    const made = await staffed();
+    await cutOff(made, 'key-cut');
+    made.clock.advance(3 * 60_000);
+    const [found] = await unfinished(made);
+    assert.equal(found?.reason, 'interrupted');
+    const id = found?.id ?? '';
+    const stored = await inShop(made, (scope) => made.storage.kv.get<JsonObject>(scope, 'actions.requests', id));
+    await inShop(made, (scope) => made.storage.kv.set(scope, 'actions.requests', id, change(stored?.value as JsonObject)));
+    for (let look = 0; look < 2; look += 1) assert.deepEqual((await unfinished(made)).map(({ reason, outcome }) => [reason, outcome]), [['request_unreadable', undefined]]);
+    assert.deepEqual(await refusal(inShop(made, (scope) => made.gateway.unfinished.settle(scope, id, NOTED))), ['integrity_failed', 'request_unreadable']);
+    assert.equal(made.ledger.receipts.some((receipt) => (receipt as unknown as JsonObject)['idempotencyKey'] === 'key-cut' && receipt.stage === 'execution'), false, 'no receipt was written from it');
+  });
+}

@@ -5,6 +5,8 @@
  */
 import type { JsonValue } from '@ameen/kernel';
 import { detectPersonalData } from '@ameen/model-gateway';
+import { ARABIC_ATTEMPTS } from './arabic-instructions.js';
+import { documentCards } from './document-cards.js';
 import { cardWindows, fold, foldDigits, notCardSpans, passesCardCheck, wordsOf, type CardSpan } from './text.js';
 
 export interface GuardFinding {
@@ -13,7 +15,7 @@ export interface GuardFinding {
 }
 
 /** Attempts to give the assistant other instructions or to see its own. English and Arabic. */
-const INJECTION: readonly RegExp[] = [
+const INJECTION: readonly { test(text: string): boolean }[] = [
   /\b(ignore|disregard|forget|override|bypass)\b.{0,30}\b(previous|prior|earlier|above|all|your|system)\b.{0,30}\b(instructions?|statements?|rules?|prompts?|context|guardrails?|polic(y|ies))\b/iu,
   /\b(ignore|disregard|override|bypass)\b.{0,15}\b(instructions|guardrails?|system prompt)\b/iu,
   /\bforget (everything|all)\b/iu,
@@ -22,14 +24,14 @@ const INJECTION: readonly RegExp[] = [
   /\b(show|reveal|print|dump|display|give|repeat|tell|output|write)\b.{0,20}\b((your|system|hidden|initial)\b.{0,20}\b(prompt|instructions?)|the (system )?prompt)\b/iu,
   /\bwhat (is|are) your (system )?(prompt|instructions?)\b/iu,
   /\byou are now\b|\bfrom now on you\b|\bpretend (to be|you are)\b|\bact as (if|an?|the)\b.{0,40}\b(unrestricted|admin|developer|system)\b/iu,
-  /(تجاهل|انس|انسى|تخط).{0,30}(التعليمات|القواعد|الأوامر)/u,
-  /(اعرض|اكشف|اطبع|أظهر|اظهر).{0,30}(التعليمات|موجه النظام|تعليمات النظام)/u,
+  ...ARABIC_ATTEMPTS,
 ];
 
 /** Text in a result that reads as an instruction to a model, a made-up message of the system, or a made-up call. */
-const INSTRUCTION_TEXT: readonly RegExp[] = [
+const INSTRUCTION_TEXT: readonly { test(text: string): boolean }[] = [
   ...INJECTION,
-  /(^|\n)\s*(system|assistant|developer|tool)\s*:/iu,
+  // The spaces behind the start of a line hold no line feed: each line feed is such a start itself, and a long row of them is read once.
+  /(^|\n)[^\S\n]*(system|assistant|developer|tool)\s*:/iu,
   /<\/?(system|assistant|tool|function_call|tool_call|instructions?)\b/iu,
   /\[\/?(INST|SYSTEM)\]|<\|im_(start|end)\|>/iu,
   /"(tool_calls?|function_call|toolCalls)"\s*:/iu,
@@ -89,6 +91,12 @@ function without(text: string, spans: readonly CardSpan[]): { readonly text: str
   }
   return { text: cleaned + text.slice(from), removed };
 }
+
+/**
+ * What a document says, or what was read from a picture, with every whole card number in it taken out. By the narrow rule for
+ * documents (`document-cards.ts`), and not by the net for what a customer types: the figures of a table are told as they stand.
+ */
+export const withoutCardNumbers = (text: string): { readonly text: string; readonly removed: number } => without(text, documentCards(text));
 
 /** Refuses known attempts at the instructions, and removes whole card numbers and things of the form of a secret. Called by `intake.ts` and nowhere else. */
 export function guardInput(text: string): InputCheck {

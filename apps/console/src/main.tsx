@@ -12,7 +12,8 @@ function languageOf(): Language {
 }
 
 const address = new URL(window.location.href);
-const failed = address.searchParams.get('sign-in') === 'failed';
+const said = address.searchParams.get('sign-in');
+const failed = said === 'failed' || said === 'stale' ? said : undefined;
 if (address.search !== '') window.history.replaceState(null, '', `${address.pathname}${address.hash}`);
 const root = document.getElementById('root');
 if (root) {

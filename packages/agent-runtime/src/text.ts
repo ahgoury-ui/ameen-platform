@@ -75,8 +75,11 @@ export interface DigitRun {
   readonly ends: readonly number[];
 }
 
-/** What may stand between two groups of one number: spaces of every kind, line ends, comma, full stop, dashes of every kind, slashes, underscore, and dots and bars used as bullets. Not a colon and not a plus: those are a time and a sum. */
-const BETWEEN = /[\s,.\p{Pd}\u2212/\\_\u00b7\u2022|]/u;
+/**
+ * What may stand between two groups of one number: spaces of every kind, line ends, comma, full stop, dashes of every kind, slashes, underscore, and dots and bars used as bullets;
+ * and as Arabic is typed: its comma, its signs for thousands and for decimals, and the line that stretches a word, which is typed for a dash. Not a colon and not a plus: those are a time and a sum.
+ */
+const BETWEEN = /[\s,.\p{Pd}\u2212/\\_\u00b7\u2022|\u060c\u066b\u066c\u0640]/u;
 /** How many such characters at most. */
 const MAX_BETWEEN = 3;
 
@@ -138,7 +141,7 @@ export interface Span {
 
 const ID_START = /(?<![\p{L}\p{N}])[A-Za-z]{2}\d{2}(?=[ A-Za-z0-9])/gu;
 /** How long an account identifier of each country in the register of ISO 13616 is, all characters counted. */
-const ID_LENGTHS: ReadonlyMap<string, number> = new Map([
+export const ACCOUNT_ID_LENGTHS: ReadonlyMap<string, number> = new Map([
   'AL28 AD24 AT20 AZ28 BH22 BY28 BE16 BA20 BR29 BG22 BI27 CR22 HR21 CY28 CZ24 DK18 DJ27 DO28 EG29 SV28 EE20 FK18 FO18 FI18 FR27 GE22 DE22 GI23 GR27 GL18',
   'GT28 HN28 HU28 IS26 IQ23 IE22 IL23 IT27 JO30 KZ20 XK20 KW30 LV21 LB28 LY25 LI21 LT20 LU20 MT31 MR27 MU30 MD24 MC27 MN20 ME22 NL18 NI28 MK19 NO15 OM23',
   'PK24 PS29 PL28 PT25 QA29 RO24 RU33 LC32 SM27 ST25 SA24 RS22 SC31 SK24 SI19 SO23 ES24 SD18 SE24 CH21 TL23 TN24 TR26 UA29 AE23 GB22 VA22 VG24 YE30',
@@ -165,7 +168,7 @@ export function accountIdSpans(text: string): Span[] {
   const found: Span[] = [];
   let from = 0;
   for (const head of text.matchAll(ID_START)) {
-    const length = ID_LENGTHS.get(head[0].slice(0, 2).toUpperCase());
+    const length = ACCOUNT_ID_LENGTHS.get(head[0].slice(0, 2).toUpperCase());
     if (length === undefined || head.index < from) continue;
     let compact = '';
     let at = head.index;

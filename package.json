@@ -17,6 +17,8 @@
     "check:boundaries": "node tools/check-boundaries.mjs",
     "check:size": "node tools/check-size.mjs",
     "check:words": "node tools/check-banned-words.mjs",
+    "check:threats": "node tools/check-threat-model.mjs",
+    "check:secrets": "tsc -b packages/kernel && node tools/check-secrets.mjs",
     "check:chart": "tsc -b && node tools/check-chart.mjs",
     "check:clouds": "tsc -b && node tools/check-clouds.mjs",
     "test": "tsc -b && node tools/run-tests.mjs",

@@ -24,6 +24,7 @@ async function door(now = { running: 0, most: 0, unrecorded: 0, asked: 0 }) {
       await new Promise((resolve) => setImmediate(resolve));
       now.running -= 1;
       const token = credential.kind === 'bearer' ? credential.token.reveal() : '';
+      if (token.startsWith('broken')) throw new PlatformError(ErrorCodes.UNAVAILABLE, 'the credential could not be checked', { details: { reason: 'check_failed' } });
       if (!token.startsWith('good')) throw new PlatformError(ErrorCodes.UNAUTHENTICATED);
       return customer(token);
     },
@@ -61,4 +62,13 @@ test('past the limit the line of an address is bounded: who finds it full is tol
   const answers = await Promise.all(Array.from({ length: 5000 }, (_, n) => ask(`bad-${n}`)));
   assert.ok(now.asked - before < 1000, `${now.asked - before} checked`);
   assert.ok(answers.every((status) => status === 429 || status === 503));
+});
+
+test('a check that breaks is no failed sign-in: it is answered as unavailable, and the address is not held to have guessed', async () => {
+  const { ask, reached } = await door();
+  const statuses = [];
+  for (let n = 0; n < 40; n += 1) statuses.push(await ask(`broken-${n}`));
+  assert.deepEqual([...new Set(statuses)], [503]);
+  assert.deepEqual(reached, []);
+  assert.deepEqual([await ask('bad'), await ask('good-1')], [401, 200], 'a wrong token after them is the first that failed');
 });

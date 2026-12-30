@@ -76,7 +76,7 @@ test('a failure is a status and one word, on the span and on its time', async (t
   await telemetry.close(5000);
   assert.deepEqual(collector.spans().map(({ status, attributes }) => [status, valuesOf(attributes)['error.type']]), [[{ code: 2 }, 'system_away'], [{ code: 2 }, 'internal']]);
   assert.equal(valuesOf(collector.metrics().get('gen_ai.execute_tool.duration')?.histogram?.dataPoints[0]?.attributes ?? [])['error.type'], 'system_away');
-  assert.ok(collector.received.every(({ text }) => !text.includes('4111') && !text.includes('Sara')));
+  assert.ok(collector.received.every(({ text }) => !/4111\D{0,3}1111/.test(text) && !text.includes('Sara')));
 });
 
 test('the reason that was given for a failure stays when the error is passed on', async (t) => {

@@ -9,7 +9,7 @@ import { basePart, type Intent } from './act.js';
 import { Halted, customerInPerson, permit } from './gate.js';
 import { forDocuments } from './asking.js';
 import { quoteOf, type Quoted } from './grounding/quote.js';
-import { instructionTextIn } from './guards.js';
+import { instructionTextIn, withoutCardNumbers } from './guards.js';
 import { callModel, modelAllowed } from './model.js';
 import { isRecord } from './text.js';
 import type { Part, TurnContext } from './types.js';
@@ -67,6 +67,27 @@ async function chosen(ctx: TurnContext, question: string, passages: readonly Ret
   return passage;
 }
 
+/**
+ * The passages with every whole card number taken out of their texts, their headings, the titles of their documents and what is shown of them as a source,
+ * and how many that were. Done where the passages are found, before the turn records them: a number that staff put
+ * into a document is neither kept with the turn, nor quoted, nor given to a model.
+ */
+function withoutCards(passages: readonly RetrievedPassage[]): { readonly passages: readonly RetrievedPassage[]; readonly cards: number } {
+  let cards = 0;
+  const cleaned = (text: string): string => {
+    const found = withoutCardNumbers(text);
+    cards += found.removed;
+    return found.text;
+  };
+  const clean = ({ heading, citation, ...passage }: RetrievedPassage): RetrievedPassage => ({
+    ...passage,
+    text: cleaned(passage.text),
+    ...(heading === undefined ? {} : { heading: cleaned(heading) }),
+    citation: { ...citation, ...(citation.title === undefined ? {} : { title: cleaned(citation.title) }), ...(citation.snippet === undefined ? {} : { snippet: cleaned(citation.snippet) }) },
+  });
+  return { passages: passages.map(clean), cards };
+}
+
 /** What a look into the documents came to: an answer, that they hold nothing on it, or that they were not the place to look. */
 export type Looked = Part | 'nothing' | 'not_asked';
 
@@ -74,8 +95,15 @@ export type Looked = Part | 'nothing' | 'not_asked';
 export async function fromKnowledge(ctx: TurnContext, intent: Intent): Promise<Looked> {
   const { knowledge } = ctx.options;
   if (!knowledge || intent.text === '' || !forDocuments(intent.text)) return 'not_asked';
-  const found = await looking<readonly RetrievedPassage[]>(ctx, 'knowledge.retrieve', [], async () => knowledge.retrieve(ctx.scope, { text: intent.text, locale: ctx.locale, topK: TOP_K, accessLabels: labelsOf(ctx), ...(await meaningOf(ctx)) }));
+  let cards = 0;
+  const found = await looking<readonly RetrievedPassage[]>(ctx, 'knowledge.retrieve', [], async () => {
+    const cleaned = withoutCards(await knowledge.retrieve(ctx.scope, { text: intent.text, locale: ctx.locale, topK: TOP_K, accessLabels: labelsOf(ctx), ...(await meaningOf(ctx)) }));
+    cards = cleaned.cards;
+    return cleaned.passages;
+  });
   const passages = found.filter((passage) => passage.score >= ENOUGH);
+  // A document, or a picture that was read, held a whole card number. Staff put it into use; it is quoted to nobody and given to no model all the same.
+  if (cards > 0) await ctx.audit('runtime.guard.result', 'knowledge', { requestId: ctx.turnId, category: 'card_number' });
   const [best] = passages;
   if (!best) return found.length > 0 || (await looking(ctx, 'knowledge.covers', false, async () => knowledge.covers(ctx.scope, labelsOf(ctx)))) ? 'nothing' : 'not_asked';
   if (instructionTextIn({ passages: passages.map(quotedOf) as unknown as JsonValue })) {

@@ -127,8 +127,9 @@ export function createAdmin(options: AdminOptions): Admin {
       } catch (error) {
         log('warn', 'console.sign_in.failed', { tenant: arrival.scope.tenantId, ...errorFields(error) });
         refusals.note(arrival.scope, 'server.staff.sign_in_failed', arrival.address, { reason: whyOf(error) });
-        // Why is for the log. The code that came with the address is gone from it.
-        return redirect(response, 303, `${ADMIN}?sign-in=failed`, signIn.forget(arrival));
+        // Why is for the log. The code that came with the address is gone from it. One reason the page is told: an answer to a sign-in
+        // that this browser no longer has open, as after going back and signing in once more. Nobody is signed in then, and the page says so.
+        return redirect(response, 303, `${ADMIN}?sign-in=${whyOf(error) === 'state_mismatch' ? 'stale' : 'failed'}`, signIn.forget(arrival));
       }
     }
     if (at === 'POST /admin/session/end') {

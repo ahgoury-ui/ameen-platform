@@ -47,6 +47,8 @@ const keyOf = (proposed: VersionRef, active: VersionRef): string => [proposed, a
 
 /** Whether the time is over. Time that passes for a computer, whatever clock the platform was given. */
 const within = (ms: number): (() => boolean) => ((end) => () => performance.now() > end)(performance.now() + ms);
+/** The same, but the first look is always free: the newest records are read however slow the store is, so a tenant with few of them gets an answer and not "not known". */
+const afterOne = (over: () => boolean): (() => boolean) => ((asked) => () => asked++ > 0 && over())(0);
 
 export function createEffects(deps: EffectsDeps): Effects {
   const { storage: { kv }, trust, policy: { ruleSets }, clock, crypto } = deps;
@@ -59,7 +61,7 @@ export function createEffects(deps: EffectsDeps): Effects {
     if (!active || active.digest === proposed.digest) return undefined;
     const effect = await standing(scope, proposed, active);
     if (effect) return { state: 'made', effect };
-    return { state: STATES[await lookForHistory(trust, scope, { since: clock.now() - FACTS_DAYS * DAY, over: within(ms), most })] };
+    return { state: STATES[await lookForHistory(trust, scope, { since: clock.now() - FACTS_DAYS * DAY, over: afterOne(within(ms)), most })] };
   };
 
   async function make(scope: TenantScope, by: Principal, content: unknown, days: number): Promise<Effect> {

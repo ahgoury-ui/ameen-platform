@@ -10,8 +10,8 @@ const NOW = Date.parse('2026-12-20T12:00:00Z');
 const WHO = { id: 'demo-admin', kind: 'staff', tenantId: 'demo-shop' } as unknown as Principal;
 const RULES: JsonObject = { schema: 1, version: 'next', rules: [] };
 
-/** A tenant with so many records, one of them a decision if its sequence is given. `pageMs`: how long the store takes for a page. */
-function tenant(t: TestContext, records: number, { decision, pageMs = 0 }: { readonly decision?: number; readonly pageMs?: number } = {}) {
+/** A tenant with so many records, one of them a decision if its sequence is given. `pageMs`: how long the store takes for a page, `endMs`: to say where the ledger ends. */
+function tenant(t: TestContext, records: number, { decision, pageMs = 0, endMs = 0 }: { readonly decision?: number; readonly pageMs?: number; readonly endMs?: number } = {}) {
   let passed = 0;
   t.mock.method(performance, 'now', () => passed);
   const [written, read] = [[] as string[], { count: 0 }];
@@ -24,7 +24,7 @@ function tenant(t: TestContext, records: number, { decision, pageMs = 0 }: { rea
     policy: { ruleSets: { active: async () => ({ version: 'now', digest: 'sha-256:other' }) } },
     trust: { ledger: {
       read: async (_scope: unknown, { afterSequence = 0, limit = 100 } = {}) => {
-        if (limit > 1) passed += pageMs;
+        passed += limit > 1 ? pageMs : endMs;
         const found = Array.from({ length: Math.max(0, Math.min(limit, records - afterSequence)) }, (_, index) => record(afterSequence + index + 1));
         read.count += found.length;
         return { records: found, bounds: { last: records, firstRetained: 1 } };
@@ -64,4 +64,11 @@ test('a slow store changes what the view knows, and not what is approved, as lon
   const slower = tenant(t, 4000, { pageMs: 3000 });
   assert.deepEqual([await slower.view(), await slower.approve(), slower.written], ['not_known', 'effect_missing', []], 'where the end was not seen there may have been one');
   assert.equal(await tenant(t, MOST_RECORDS + 2000).approve(), 'effect_missing');
+});
+
+test('the newest records are looked at however slow the store is, so a tenant with few of them always gets an answer', async (t) => {
+  assert.equal(await tenant(t, 500, { endMs: 20_000, decision: 400 }).view(), 'missing');
+  const none = tenant(t, 500, { endMs: 20_000 });
+  assert.deepEqual([await none.view(), await none.approve()], ['no_history', 'allowed']);
+  assert.equal(await tenant(t, 4000, { endMs: 20_000 }).view(), 'not_known', 'the rest is not waited for');
 });

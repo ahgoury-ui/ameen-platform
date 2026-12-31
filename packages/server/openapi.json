@@ -1010,7 +1010,7 @@
       "post": {
         "operationId": "callCode",
         "summary": "Get the digits that sign a caller in",
-        "description": "For a customer who has signed in on the site and has called the tenant themselves. They key the digits into their telephone. The digits are good for five minutes and one call, and new ones void the old. Show them with the warning that nobody else may have them. Where the tenant takes no calls the answer is not_found.",
+        "description": "For a customer who has signed in on the site and has called the tenant themselves. They press 9 in the call and then key the digits into their telephone. The digits are good for five minutes and one call, and new ones void the old. Show them with the warning that nobody else may have them. Where the tenant takes no calls the answer is not_found.",
         "requestBody": {
           "required": true,
           "content": {

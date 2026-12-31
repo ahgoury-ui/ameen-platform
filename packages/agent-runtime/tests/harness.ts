@@ -249,6 +249,14 @@ export function harness(options: HarnessOptions = {}): Harness {
       if (!outcome) return { state: 'none' };
       return outcome.status === 'confirmation_required' && [...pending.values()].some((request) => request.idempotencyKey === query.idempotencyKey) ? { state: 'awaiting_confirmation' } : { state: 'settled', outcome };
     },
+    async withdraw(_scope, { idempotencyKey }) {
+      const outcome = byKey.get(idempotencyKey);
+      const waiting = [...pending].find(([, request]) => request.idempotencyKey === idempotencyKey);
+      if (outcome && !waiting) return { state: 'settled', outcome };
+      if (waiting) pending.delete(waiting[0]);
+      byKey.set(idempotencyKey, { status: 'failed', receiptId: `rcpt-closed-${idempotencyKey}`, error: { code: 'conflict', message: 'The item changed or already exists. Reload and try again.', retryable: false } });
+      return { state: 'withdrawn', receiptId: `rcpt-closed-${idempotencyKey}` };
+    },
   };
   const model = options.model && {
     async generate(_scope: unknown, request: ModelRequest): Promise<ModelResponse> {

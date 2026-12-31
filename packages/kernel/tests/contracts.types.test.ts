@@ -155,7 +155,9 @@ export type ContractShapes = [
   Expect<Equal<Carries<ConfirmationSubmission, SecretValue>, boolean>>,
   Expect<Equal<Parameters<ActionGatewayPort['confirm']>[1], ConfirmationSubmission>>,
   Expect<Equal<Parameters<ActionGatewayPort['request']>[1], ActionRequest>>,
-  Expect<Equal<keyof ActionGatewayPort, 'request' | 'confirm' | 'lookup'>>,
+  Expect<Equal<keyof ActionGatewayPort, 'request' | 'confirm' | 'lookup' | 'withdraw'>>,
+  // Closing a key carries no principal and no customer: it can start nothing.
+  Expect<Equal<keyof Parameters<ActionGatewayPort['withdraw']>[1], 'idempotencyKey' | 'actionId' | 'args' | 'actor' | 'sessionId' | 'turnId'>>,
   // A lookup is given a key and nothing that could start or change a request.
   Expect<Equal<keyof Parameters<ActionGatewayPort['lookup']>[1], 'idempotencyKey'>>,
   Expect<Equal<ActionLookup['state'], 'none' | 'received' | 'awaiting_confirmation' | 'in_progress' | 'settled'>>,

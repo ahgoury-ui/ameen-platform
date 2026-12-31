@@ -47,6 +47,7 @@ import { lookupRequest } from './requests.js';
 import { createRegistry, type ApprovalKind, type Registry } from './registry.js';
 import { DEFAULT_LIMITS, type Deps, type FixtureSource, type GatewayLimits, type HookLookup, type PackHook, type StagedExecutor } from './types.js';
 import { createUnfinished, type UnfinishedWrites } from './unfinished.js';
+import { withdrawRequest } from './withdraw.js';
 
 /** The connectors that are built in, and what each needs before it is offered. */
 export interface ConnectorOptions {
@@ -181,6 +182,7 @@ export function createActionGateway(options: ActionGatewayOptions): ActionGatewa
     request: (scope, request) => handleRequest(deps, parts, scope, request),
     confirm: (scope, submission) => handleConfirmation(deps, parts, scope, submission),
     lookup: (scope, query) => lookupRequest(deps, scope, query?.idempotencyKey),
+    withdraw: (scope, request) => withdrawRequest(deps, scope, request),
     bindings,
     connectors,
     explore: createExplorer(deps, { connectors, adapters, outbound: options.connectors?.outbound }),

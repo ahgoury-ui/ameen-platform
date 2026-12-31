@@ -50,6 +50,7 @@ export function watched(log: { requests: ActionRequest[]; confirmations: Confirm
       return gateway.confirm(scope, submission);
     },
     lookup: (scope, query) => gateway.lookup(scope, query),
+    withdraw: (scope, request) => gateway.withdraw(scope, request),
   });
 }
 

@@ -26,6 +26,10 @@ export interface RequestRecord {
   readonly outcome?: JsonObject;
   /** The body of the final receipt while it is not known to be written. */
   readonly receipt?: JsonObject;
+  /** While it waits for a confirmation: where the pending action is kept. */
+  readonly pending?: string;
+  /** The key was closed by whoever asked, before anything was started. */
+  readonly withdrawn?: true;
 }
 
 export interface RequestHandle {
@@ -82,10 +86,10 @@ export async function claimRequest(deps: Deps, scope: TenantScope, idempotencyKe
 }
 
 /** Writes the next state over the version that was read. `conflict` when someone else wrote in between. `receipt: null` removes the kept body. */
-export async function advanceRequest(deps: Deps, scope: TenantScope, handle: RequestHandle, patch: { readonly state?: RequestState; readonly outcome?: JsonObject; readonly receipt?: JsonObject | null }): Promise<RequestHandle> {
-  const { receipt: current, ...rest } = handle.record;
+export async function advanceRequest(deps: Deps, scope: TenantScope, handle: RequestHandle, patch: { readonly state?: RequestState; readonly outcome?: JsonObject; readonly receipt?: JsonObject | null; readonly pending?: string; readonly withdrawn?: true }): Promise<RequestHandle> {
+  const { receipt: current, pending: held, ...rest } = handle.record;
   const receipt = patch.receipt === undefined ? current : (patch.receipt ?? undefined);
-  const record: RequestRecord = { ...rest, ...(patch.state ? { state: patch.state } : {}), ...(patch.outcome ? { outcome: patch.outcome } : {}), ...(receipt ? { receipt } : {}) };
+  const record: RequestRecord = { ...rest, ...(patch.state ? { state: patch.state } : {}), ...(patch.outcome ? { outcome: patch.outcome } : {}), ...(receipt ? { receipt } : {}), ...(patch.withdrawn ? { withdrawn: true } : {}), ...((patch.pending ?? held) !== undefined && (patch.state ?? handle.record.state) === 'awaiting' ? { pending: patch.pending ?? held } : {}) } as RequestRecord;
   const version = await deps.storage.kv.set(scope, REQUESTS, handle.key, record as unknown as JsonObject, { ifVersion: handle.version, ttlMs: deps.limits.requestRetentionMs });
   return { key: handle.key, version, record };
 }

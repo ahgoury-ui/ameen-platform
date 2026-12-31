@@ -60,7 +60,8 @@ A process can die between any two of these. Whoever takes the run up finds *send
 - **Why this is safe.** The gateway starts an action only after it has moved the record of the key to `executing` over the version it read. A key that was closed cannot be moved. So a node that was only slow, and sends or goes on later, is refused; the second request does not depend on the first node being dead. It closes, for runs, the gap that the guide of the runtime names for turns.
 - *Sending again under the same key* was refused: a record that was received and never started answers every repetition with a conflict, and the run would stop for no reason.
 - At most three tries. A step that began *sending* more than 24 hours ago is not closed and sent again, because the gateway forgets a key after 7 days: without a settled outcome it counts as not known.
-- `withdraw` writes a receipt that says that nothing was carried out.
+- `withdraw` writes a receipt that says that nothing was carried out. It removes the question of a confirmation, so staff do not go on seeing one that can no longer be answered.
+- **A read** that was cut off while it ran is sent again under a new key: it changes nothing, and no member of staff can look up how it ended.
 - **What this does not promise.** When the process dies while the tenant's system works, nobody here knows whether it acted. The run then stops, visibly, until a person has looked. That is the price of never sending twice.
 
 **A turn that is taken up again** does not step a run. It tells where the run stands and leaves it to the job. As before, it leaves no question open; a question of the run is asked again.

@@ -27,8 +27,9 @@ export function createWhatsAppChannel(options: { readonly crypto?: Pick<CryptoRe
       const tenantId = tenantIdOf(scope);
       if (principal.tenantId !== tenantId) throw new PlatformError(ErrorCodes.TENANT_SCOPE_VIOLATION, 'whatsapp channel: the caller belongs to another tenant');
       if (principal.kind !== 'customer') throw new PlatformError(ErrorCodes.FORBIDDEN, 'whatsapp channel: only customers talk on this channel');
+      // The whole caller goes along, as on the web: the labels of the documents that are theirs to read stand there.
       // One message is one turn, however often it comes: its id says so, and never what is in it.
-      return { tenantId, sessionId, idempotencyKey: `${WHATSAPP}:${crypto.hash('sha-256', messageId).value}`, customer: { id: principal.id, authLevel: principal.authLevel }, channel: { kind: WHATSAPP, address: line }, locale, input, receivedAt };
+      return { tenantId, sessionId, principal, idempotencyKey: `${WHATSAPP}:${crypto.hash('sha-256', messageId).value}`, customer: { id: principal.id, authLevel: principal.authLevel }, channel: { kind: WHATSAPP, address: line }, locale, input, receivedAt };
     },
     fromResponse(scope: TenantScope, response: TurnResponse, before: readonly string[] = []): Shown {
       if (response.tenantId !== tenantIdOf(scope)) throw new PlatformError(ErrorCodes.TENANT_SCOPE_VIOLATION, 'whatsapp channel: the answer belongs to another tenant');

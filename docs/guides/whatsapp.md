@@ -49,10 +49,12 @@ A secret is never typed into the console or into a chat. The operator puts it wh
 
 ## What customers see
 
-- The first answer says that they write with an automated assistant. Where a consent is needed, they are asked for it before anything else.
+- The first answer says that they write with an automated assistant. Where a consent is needed, they are asked for it before anything else, once: with buttons, or they write the very words "I agree". What they write before that waits and is answered afterwards.
 - Only text is read. Pictures, sound, places and files are answered in words and never fetched.
 - What is theirs, they get after signing in: a link, their usual sign-in, and 8 digits to type. It holds for one hour, or until they write "sign out". Knowing the number is not enough for anything.
-- Before a change they are asked, with the values, and press a button or write "yes". An old button does nothing and says so.
+- Before a change they are asked, with the values, and press a button or write "yes". A clear yes in writing is enough for every action that asks for one, as on the web. An old button does nothing and says so.
+- Documents that are only for some customers are used in answers to them after signing in, as on the web, and not once that has ended.
+- An answer that could not be sent before the sign-in ended is not shown to whoever holds the telephone then. They are told that a message waits, and get it after signing in.
 - When an answer may have been lost, the next one says that an earlier one may not have arrived.
 
 ## What staff see
@@ -68,9 +70,10 @@ Looked up on 2026-12-31 in the provider's public documentation, version v26.0; t
 | | |
 |---|---|
 | one text | 4,096 characters; 1,024 with buttons. Longer answers come in several messages; nothing is left out |
-| buttons, lists | 3 buttons of 20 characters; else a list of 10. More choices make more lists |
+| buttons, lists | 3 buttons of 20 characters; else a list of 10 under the title "Options". More choices make more lists |
 | after the last message of the customer | 24 hours, less one minute |
 | one customer | 60 messages a minute |
+| requests to a tenant without the channel, from one address | as for a host name nobody has: 60 a minute, then 429 |
 | notices with a wrong signature from one address | 20 a minute at one tenant and node; then 429 |
 
 Not there in this version: messages to somebody who has been silent for a day (templates), more than one number for a tenant, pictures and voice, and actions that need the customer's own token at your system.

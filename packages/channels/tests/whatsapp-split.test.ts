@@ -56,3 +56,7 @@ test('a run without white space is cut between signs, never through one, and bet
 test('a text of nothing but numbers still goes out whole', () => {
   whole(Array.from({ length: 400 }, (_, index) => String(index * 7919)).join(' '), 100);
 });
+
+test('where every place stands beside a number, a cut between two numbers is taken before one between a number and its word', () => {
+  assert.deepEqual(whole('AED 1,250 2,300 3,400 AED 9', 24), ['AED 1,250 2,300', '3,400 AED 9']);
+});

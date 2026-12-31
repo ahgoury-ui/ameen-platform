@@ -109,6 +109,16 @@ test('more choices are a list, more than ten are several lists of one question, 
   assert.ok(list.text.includes(`2. ${long}`), 'the label was cut');
 });
 
+test('a choice without a name is given one by its place, and the section of a list has a title, in the language of the answer', () => {
+  const [en, ar] = (['en', 'ar'] as const).map((locale) => withChoices('Which one?', ['A', ' ', 'C', ''].map((label) => ({ label, input: { kind: 'text', text: label } })), 'card12345678', locale).messages.at(-1));
+  assert.ok(en?.kind === 'list' && ar?.kind === 'list');
+  assert.deepEqual(en.rows.map(({ title }) => title), ['A', 'Choice 2', 'C', 'Choice 4']);
+  assert.deepEqual(ar.rows.map(({ title }) => title), ['A', 'خيار 2', 'C', 'خيار 4']);
+  const { interactive } = wireBody({ number: '1' }, en, 'p.r') as { readonly interactive: { readonly action: { readonly sections: readonly { readonly title: string }[] } } };
+  assert.deepEqual(interactive.action.sections.map(({ title }) => title), ['Options']);
+  for (const { section } of [en, ar]) assert.ok(section.length > 0 && section.length <= LIMITS.sectionTitle);
+});
+
 test('whatever a turn answers, no message is over a limit of the provider and no word of it is lost', () => {
   const pieces = ['Total: AED 1,250.00', 'See https://www.example/a', 'سعر الطلب ٥٠ درهم', 'word '.repeat(300)];
   for (let round = 0; round < 60; round += 1) {
@@ -160,6 +170,9 @@ test('a message is one turn however often it comes, and only of a customer of th
   assert.notEqual(one.idempotencyKey, other.idempotencyKey);
   assert.ok(!one.idempotencyKey?.includes('wamid'));
   assert.deepEqual([one.customer, one.channel], [{ id: 'line:whatsapp:abc', authLevel: 'identified' }, { kind: 'whatsapp', address: 'line:whatsapp:abc' }]);
+  // Whoever asks goes along whole, as on the web, with the labels of what they may read.
+  const member = who({ id: 'cust-1', accessLabels: ['members'] });
+  assert.deepEqual((await channel.toTurn(scope, inbound, member)).principal, member);
   await assert.rejects(channel.toTurn(scope, inbound, who({ tenantId: 'demo-bank' as never })), code('tenant_scope_violation'));
   await assert.rejects(channel.toTurn(scope, inbound, who({ kind: 'staff' })), code('forbidden'));
   assert.throws(() => channel.fromResponse(tenantScope('demo-bank'), response()), code('tenant_scope_violation'));
@@ -176,6 +189,6 @@ test('every sentence of the channel is there in both languages, and fits where i
 
 test('the limits are those of the provider, written down a second time as they were read on 2026-12-31', () => {
   assert.deepEqual({ ...LIMITS }, {
-    noticeBytes: 3_145_728, text: 4096, buttonsText: 1024, buttons: 3, buttonTitle: 20, listText: 4096, listButton: 20, rows: 10, rowTitle: 24, rowDescription: 72, linkText: 1024, linkLabel: 20, windowMs: 86_400_000, repeatedMs: 604_800_000,
+    noticeBytes: 3_145_728, text: 4096, buttonsText: 1024, buttons: 3, buttonTitle: 20, listText: 4096, listButton: 20, rows: 10, sectionTitle: 24, rowTitle: 24, rowDescription: 72, linkText: 1024, linkLabel: 20, windowMs: 86_400_000, repeatedMs: 604_800_000,
   });
 });

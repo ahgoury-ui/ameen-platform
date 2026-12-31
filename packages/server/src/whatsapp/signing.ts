@@ -26,7 +26,8 @@ export interface SigningDeps {
   readonly ledger: Pick<AuditLedgerPort, 'append'>;
   readonly erasures: ErasurePort;
 }
-export type Typed = 'wrong' | 'over' | { readonly signedIn: SignedIn };
+/** `late`: digits were waited for when the message was begun with, and are not any more. */
+export type Typed = 'late' | { readonly wrong: { readonly digits: string; readonly tries?: number } } | { readonly signedIn: SignedIn };
 
 export interface Signing {
   /** A new code for the line. An earlier one is of no use any more. */
@@ -37,10 +38,12 @@ export interface Signing {
   leave(scope: TenantScope, code: string, flow: JsonObject): Promise<boolean>;
   /** Somebody signed in: gives the digits to show. The link is used up by it. */
   arrive(scope: TenantScope, code: string, who: Principal, name: string | undefined): Promise<string | undefined>;
-  /** What was typed, when digits are waited for. `undefined`: they are not, or it is something else. */
-  type(scope: TenantScope, line: string, person: Person, text: string, itemId: string): Promise<Typed | undefined>;
-  /** Ends a sign-in, and the conversation with it. Says whether there was one. */
-  end(scope: TenantScope, line: string, why: 'asked' | 'moved'): Promise<boolean>;
+  /** Whether a text is digits, while digits are waited for. */
+  awaits(person: Person, text: string): boolean;
+  /** What was typed, when digits are waited for. `undefined`: they are not, or it is something else. Wrong ones are counted by whoever writes the answer to them. */
+  type(scope: TenantScope, line: string, person: Person, text: string, item: { readonly id: string; readonly digits?: true }): Promise<Typed | undefined>;
+  /** Ends a sign-in, and the conversation with it. `next`: the conversation that begins; when it has begun already, nothing is done. */
+  end(scope: TenantScope, line: string, why: 'asked' | 'moved', next?: string): Promise<void>;
 }
 
 /** Digits as somebody types them: also Arabic ones, and with spaces between them. */
@@ -132,7 +135,7 @@ class Links implements Signing {
       // Of two browsers with one link, one signs in.
       mine = old.signing?.link === this.#digest(code);
       const { signing: _used, ...rest } = old;
-      return mine ? { ...rest, awaits: { digits: this.#digitsDigest(line, digits), until: at + LINK_MS, tries: 0, who: { customerId: who.id, level: who.authLevel, ...(who.accessLabels ? { labels: [...who.accessLabels] } : {}), ...(name === undefined ? {} : { name }), since: who.authenticatedAt, until } } } : undefined;
+      return mine ? { ...rest, awaits: { digits: this.#digitsDigest(line, digits), until: at + LINK_MS, tries: 0, who: { customerId: who.id, level: who.authLevel, ...(who.accessLabels ? { labels: [...who.accessLabels] } : {}), ...(name === undefined ? {} : { name }), since: who.authenticatedAt, until, next: people.newSession() } } } : undefined;
     }));
     await kv.delete(scope, SIGNINS, this.#digest(code));
     return mine ? digits : undefined;
@@ -153,33 +156,35 @@ class Links implements Signing {
     return written;
   }
 
-  async type(scope: TenantScope, line: string, { awaits, signedIn }: Person, text: string, itemId: string): Promise<Typed | undefined> {
+  awaits({ awaits }: Person, text: string): boolean {
+    return awaits !== undefined && awaits.until > this.#now() && digitsIn(text) !== undefined;
+  }
+
+  async type(scope: TenantScope, line: string, person: Person, text: string, item: { readonly id: string; readonly digits?: true }): Promise<Typed | undefined> {
     const { people, crypto } = this.#deps;
-    if (signedIn?.by === itemId) return { signedIn };
-    const typed = digitsIn(text);
-    if (typed === undefined || !awaits || awaits.until <= this.#now()) return undefined;
+    const { awaits, signedIn } = person;
+    if (signedIn?.by === item.id) return { signedIn };
+    if (!awaits || !this.awaits(person, text)) return item.digits ? 'late' : undefined;
     const { who } = awaits;
-    if (!crypto.constantTimeEqual(this.#digitsDigest(line, typed), awaits.digits)) {
+    if (who.until <= this.#now()) return 'late';
+    if (!crypto.constantTimeEqual(this.#digitsDigest(line, digitsIn(text) as string), awaits.digits)) {
       const tries = awaits.tries + 1;
-      await people.change(scope, line, ({ awaits: _old, ...rest }) => (tries >= TRIES ? rest : { ...rest, awaits: { ...awaits, tries } }));
       if (tries >= TRIES) await this.#note(scope, line, 'whatsapp.sign_in.refused', { reason: 'digits' });
-      return tries >= TRIES ? 'over' : 'wrong';
+      return { wrong: { digits: awaits.digits, ...(tries >= TRIES ? {} : { tries }) } };
     }
     await this.#note(scope, line, 'whatsapp.sign_in.begun', { level: who.level, until: new Date(who.until).toISOString() }, who.customerId);
     // Another conversation: nothing that was asked before is answered by whoever has signed in now.
-    const next = await this.#ofCustomer(scope, line, who.customerId, () => people.change(scope, line, ({ to, host, at, locale }) => ({ to, host, at, locale, sessionId: people.newSession(), signedIn: { ...who, by: itemId } })));
+    const next = await this.#ofCustomer(scope, line, who.customerId, () => people.change(scope, line, ({ to, host, at, locale }) => ({ to, host, at, locale, sessionId: people.newSession(), signedIn: { ...who, by: item.id } })));
     return next?.signedIn && { signedIn: next.signedIn };
   }
 
-  async end(scope: TenantScope, line: string, why: 'asked' | 'moved'): Promise<boolean> {
+  async end(scope: TenantScope, line: string, why: 'asked' | 'moved', next = this.#deps.people.newSession()): Promise<void> {
     const { people } = this.#deps;
-    let had = false;
-    await people.change(scope, line, ({ to, host, at, locale, signedIn }) => {
-      had = signedIn !== undefined;
-      return { to, host, at, locale, sessionId: people.newSession() };
-    });
-    if (had) await this.#note(scope, line, 'whatsapp.sign_in.ended', { why });
-    return had;
+    const person = await people.get(scope, line);
+    if (!person || person.sessionId === next) return;
+    // On record before it is so: a process that stops in between leaves two records of it and not none.
+    if (person.signedIn) await this.#note(scope, line, 'whatsapp.sign_in.ended', { why });
+    await people.change(scope, line, ({ to, host, at, locale, noticed }) => ({ to, host, at, locale, sessionId: next, ...(noticed && why === 'asked' ? { noticed } : {}) }));
   }
 }
 

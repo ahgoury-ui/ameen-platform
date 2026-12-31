@@ -16,6 +16,8 @@ export const LIMITS = Object.freeze({
   listText: 4096,
   listButton: 20,
   rows: 10,
+  /** The page calls it required, also where there is one section. */
+  sectionTitle: 24,
   rowTitle: 24,
   rowDescription: 72,
   /** messages/interactive-cta-url-messages. */

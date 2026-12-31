@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { tenantScope, withTenant, type JsonObject } from '@ameen/kernel';
-import { QUEUES } from './admin-helpers.js';
+import { QUEUES, watched, type Before } from './admin-helpers.js';
 import { HOUR, SHOP, lines, said } from './whatsapp-kit.js';
 import { key } from './server-helpers.js';
 
@@ -49,6 +49,29 @@ test('a person takes over: their words arrive once with their name, what the cus
   assert.equal(phone.received.filter(({ text }) => text.includes(ANSWER)).length, 1);
 });
 
+test('a button that was pressed is used up also while a person answers, and one that was not is still there', async (t) => {
+  const { phone, write, press, take, until } = await desk(t);
+  await write(phone, 'I want to speak to a person');
+  await take();
+  await until('it is told', () => phone.last?.text.includes('answers you from here on') === true);
+  // Silent: a person has it. The button of the request is still good.
+  assert.deepEqual(await write(phone, 'It is about my red bicycle'), []);
+  const first = said(await press(phone, 'I no longer need a person'));
+  assert.doesNotMatch(first, /earlier question/);
+  assert.match(said(await press(phone, 'I no longer need a person')), /That button belongs to an earlier question/);
+});
+
+test('a press that a person cannot answer is said to change nothing, and is used up with that', async (t) => {
+  const { phone, write, press, take, enter, until } = await desk(t);
+  await enter(phone, 'cust-1');
+  await write(phone, 'I want to speak to a person');
+  await write(phone, 'cancel my order DS-20417');
+  await take();
+  await until('it is told', () => phone.last?.text.includes('answers you from here on') === true);
+  assert.match(said(await press(phone, 'Confirm')), /A press on an earlier card changes nothing/);
+  assert.match(said(await press(phone, 'Confirm')), /That button belongs to an earlier question/);
+});
+
 test('what was written for somebody who is signed in waits when that has ended; the line is told that it waits, once, and whoever signs in again is given it', async (t) => {
   const { phone, write, take, tell, enter, until, digitsOf, server, tenant, lineOf } = await desk(t);
   await enter(phone, 'cust-1');
@@ -82,4 +105,32 @@ test('after 24 hours nothing is sent to the customer: staff see it at the messag
   assert.equal(simulator.requests.length, asked, 'the provider is not even asked');
   await write(phone, 'is anybody there');
   assert.equal(phone.received.filter(({ text }) => text.includes(ANSWER)).length, 1);
+});
+
+test('the line is told that a message waits, once and with a link that can be used, also when the store fails at any write of that', async (t) => {
+  let run: Before | undefined;
+  const world = await lines(t, { wrapStore: watched((call, args) => run?.(call, args)) });
+  const { simulator, write, tenant, lineOf, page, server } = world;
+  const { outbound } = server.modules.whatsapp;
+  let moments = 0;
+  for (let gone = 1; ; gone += 1) {
+    const phone = simulator.phone(`9715000${String(gone).padStart(5, '0')}`);
+    await write(phone, 'hello');
+    const to = { channel: { kind: 'whatsapp', address: await lineOf(phone.number) }, customerId: 'cust-1' } as never;
+    const before = phone.received.length;
+    let writes = 0;
+    run = (call, args) => {
+      if (/^kv\.(set|delete)$/.test(call) && /^server\.whatsapp/.test(String(args[1])) && (writes += 1) === gone) throw new Error('the store is gone');
+    };
+    // As the case does it: at every look, until the customer has the message.
+    for (let look = 0; look < 3; look += 1) await withTenant(tenant, async () => outbound.waits?.(tenantScope(SHOP), to, 'c-1.1')).catch(() => undefined);
+    run = undefined;
+    const told = phone.received.slice(before);
+    assert.equal(told.length, 1, `write ${gone}`);
+    const { pathname, search } = new URL(String(told[0]?.url));
+    assert.equal((await page(`${pathname}${search}`)).status, 200, `the link, write ${gone}`);
+    if (writes < gone) break;
+    moments += 1;
+  }
+  assert.ok(moments >= 5, String(moments));
 });

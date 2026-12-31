@@ -4,24 +4,23 @@
  * written for has ended, and not when the provider takes no answer any more: that is said to
  * staff, and it waits until the customer writes again. Decisions 0123 and 0124.
  */
-import { WHATSAPP, withLink, words } from '@ameen/channels';
+import { WHATSAPP, words, type OutMessage } from '@ameen/channels';
 import { ErrorCodes, PlatformError, type AuthLevel, type ErasurePort, type OutboundPort, type OutboundTarget, type TenantScope } from '@ameen/kernel';
 import type { Inbox } from './inbox.js';
 import { isLine, signedInNow, type People, type Person } from './people.js';
 import { isOpen, refOf, type Sending } from './sender.js';
 import { unlessErased } from './personal.js';
 import type { SettingsStore } from './settings.js';
-import type { Signing } from './signing.js';
 import { personMessages } from './talk.js';
 
 export interface OutboundDeps {
   readonly settings: Pick<SettingsStore, 'current'>;
   readonly people: People;
   readonly sender: Sending;
-  readonly signing: Pick<Signing, 'offer'>;
   readonly inbox: Pick<Inbox, 'forget'>;
   readonly erasures: ErasurePort;
-  readonly linkTo: (scope: TenantScope, person: Person) => Promise<((code: string) => string) | undefined>;
+  /** The way to sign in, with a sentence before it. Nothing where nobody can. */
+  readonly offer: (scope: TenantScope, line: string, person: Person, why: string) => Promise<readonly OutMessage[]>;
   readonly digest: (id: string) => string;
   readonly now: () => number;
 }
@@ -29,7 +28,7 @@ export interface OutboundDeps {
 const final = (reason: string): PlatformError => new PlatformError(ErrorCodes.FORBIDDEN, `whatsapp: a message was not sent: ${reason}`, { details: { final: true, reason } });
 const WAITS_KEPT = 20;
 
-export function createOutboundPort({ settings, people, sender, inbox, erasures, signing, linkTo, digest, now }: OutboundDeps): OutboundPort {
+export function createOutboundPort({ settings, people, sender, inbox, erasures, offer, digest, now }: OutboundDeps): OutboundPort {
   const lineOf = ({ channel }: Pick<OutboundTarget, 'channel'>): string => {
     if (!isLine(channel.address)) throw final('no_address');
     return channel.address;
@@ -64,14 +63,19 @@ export function createOutboundPort({ settings, people, sender, inbox, erasures, 
       const set = await settings.current(scope);
       const name = digest(messageId);
       await unlessErased(erasures, { people, inbox, sender }, scope, line, to.customerId, async () => {
-        let person = await people.get(scope, line);
+        const person = await people.get(scope, line);
         if (!set || !person || !isOpen(person.at, now()) || person.waits?.includes(name) === true) return;
-        person = await people.change(scope, line, (old) => ({ ...old, waits: [...(old.waits ?? []), name].slice(-WAITS_KEPT) }));
-        const address = person && (await linkTo(scope, person));
-        const code = address && (await signing.offer(scope, line));
-        if (!person || !address || code === undefined) return;
-        const messages = withLink([words('waits', person.locale), words('signInOffer', person.locale)].join('\n\n'), words('signIn', person.locale), address(code));
-        for (const [index, message] of messages.entries()) await sender.send(scope, set, { line, ref: refOf(line, `w.${name}.${index}`), to: person.to, wroteAt: person.at, message });
+        const refOfPart = (index: number): string => refOf(line, `w.${name}.${index}`);
+        // It is noted after it was sent: should that fail, the next look at the case finds it sent, and makes no other link that would void the one they have.
+        if (!(await sender.get(scope, refOfPart(0)))) {
+          const messages = await offer(scope, line, person, words('waits', person.locale));
+          if (messages.length === 0) return;
+          for (const [index, message] of messages.entries()) {
+            const went = await sender.send(scope, set, { line, ref: refOfPart(index), to: person.to, wroteAt: person.at, message });
+            if (went.how === 'waits') return;
+          }
+        }
+        await people.change(scope, line, (old) => ({ ...old, waits: [...(old.waits ?? []), name].slice(-WAITS_KEPT) }));
       });
     },
   } satisfies OutboundPort);

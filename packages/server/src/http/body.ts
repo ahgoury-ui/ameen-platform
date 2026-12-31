@@ -6,7 +6,7 @@ import { HttpError } from './reply.js';
 const tooLarge = (): HttpError => new HttpError(ErrorCodes.VALIDATION_FAILED, 413, 'body_too_large');
 
 /** Reads what the client sends, for as long as it is there and `withinMs` at most. */
-function read(request: IncomingMessage, limit: number, withinMs: number): Promise<Buffer> {
+export function readBytes(request: IncomingMessage, limit: number, withinMs: number): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const parts: Buffer[] = [];
     let size = 0;
@@ -44,7 +44,7 @@ export async function readJson(request: IncomingMessage, limit: number, withinMs
   if (!/^application\/json(\s*;\s*charset=utf-8)?$/i.test(type)) throw new HttpError(ErrorCodes.VALIDATION_FAILED, 415, 'content_type');
   if (request.headers['content-encoding'] !== undefined) throw new HttpError(ErrorCodes.VALIDATION_FAILED, 415, 'content_encoding');
   if (Number(request.headers['content-length'] ?? 0) > limit) throw tooLarge();
-  const bytes = await read(request, limit, withinMs);
+  const bytes = await readBytes(request, limit, withinMs);
   try {
     return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)) as unknown;
   } catch {

@@ -38,7 +38,7 @@ export function localeFor(tenant: Tenant, asked: string | undefined): string {
   return tenant.locales.find((locale) => same(locale, asked)) ?? tenant.locales.find((locale) => same(language(locale), language(asked))) ?? tenant.defaultLocale;
 }
 
-function textFor(texts: Readonly<Record<string, string>>, locale: string): { readonly locale: string; readonly text: string } {
+export function textFor(texts: Readonly<Record<string, string>>, locale: string): { readonly locale: string; readonly text: string } {
   const language = locale.split('-', 1)[0] ?? locale;
   const found = [locale, language, 'en', ...Object.keys(texts)].find((key) => Object.hasOwn(texts, key)) ?? locale;
   return { locale: found, text: texts[found] ?? '' };
@@ -51,7 +51,7 @@ function subjectOf({ principal }: Visit): string {
 }
 
 /** What a customer is told first. No notice, no conversation: a tenant whose packs name none is not served. */
-async function noticeOf(packs: ApiOptions['packs'], { scope }: Visit, locale: string): Promise<JsonObject> {
+export async function noticeOf(packs: ApiOptions['packs'], scope: Visit['scope'], locale: string): Promise<JsonObject> {
   const notices = (((await packs.section(scope, 'disclosures'))?.content ?? []) as readonly JsonObject[]).filter((notice) => typeof notice['text'] === 'string');
   const language = locale.split('-', 1)[0];
   const notice = notices.find((one) => one['locale'] === locale) ?? notices.find((one) => one['locale'] === language) ?? notices[0];
@@ -95,7 +95,7 @@ export function createApi(options: ApiOptions): Api {
       const given = readSessionBody(body);
       if (given.sessionId !== undefined) await sessions.check(scope, given.sessionId, principal);
       const locale = localeFor(tenant, given.locale);
-      const notice = await noticeOf(packs, visit, locale);
+      const notice = await noticeOf(packs, scope, locale);
       const { brand } = await web.get(scope);
       // Also after the queues were taken away: a request that is open goes on to its end.
       const people = (await runtime.handoff.get(scope)).version > 0 ? { people: true } : {};

@@ -320,7 +320,7 @@ test('an argument that names whose data is touched is set by the gateway from th
   assert.equal(stageOf(made, other), 'validation/refused/validation_failed');
 
   // A customer who is not identified cannot use such an action at all.
-  for (const customer of [{ authLevel: 'anonymous' }, { id: 'cust-7', authLevel: 'anonymous' }, { authLevel: 'authenticated' }] as const) {
+  for (const customer of [{ authLevel: 'anonymous' }, { id: 'cust-7', authLevel: 'anonymous' }, { authLevel: 'authenticated' }, { id: 'line:whatsapp:abc', authLevel: 'identified' }, { id: 'line:whatsapp:abc', authLevel: 'authenticated' }] as const) {
     assert.equal(stageOf(made, await made.request({ customer })), 'precondition/refused/unauthenticated', JSON.stringify(customer));
   }
   assert.equal(made.system.calls.length, 2);

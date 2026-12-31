@@ -4,7 +4,7 @@
  * of the declared type, within bounds. An argument that names whose data is touched is set here
  * from the authenticated customer and never taken from what was sent.
  */
-import { ErrorCodes, canonicalJson, type ActionDef, type CustomerRef, type ErrorCode, type JsonObject, type JsonValue, type SlotDef } from '@ameen/kernel';
+import { ErrorCodes, canonicalJson, isLineId, type ActionDef, type CustomerRef, type ErrorCode, type JsonObject, type JsonValue, type SlotDef } from '@ameen/kernel';
 import { isRecord } from './common.js';
 
 export interface ArgumentLimits {
@@ -92,6 +92,8 @@ function slotsProblem(action: ActionDef): string | undefined {
 function bound(sent: JsonValue | undefined, customer: CustomerRef): ArgumentCheck | string {
   const id = customer.id;
   if (typeof id !== 'string' || id === '' || customer.authLevel === 'anonymous') return refuse('customer_not_identified', 'precondition', ErrorCodes.UNAUTHENTICATED);
+  // The id of a line says which telephone it is. It is no customer of the tenant's systems, and is not given to them as one.
+  if (isLineId(id)) return refuse('customer_not_identified', 'precondition', ErrorCodes.UNAUTHENTICATED);
   // Another value than the caller's own is an attempt to reach someone else's data, whoever made it. It is refused and recorded, not corrected.
   if (sent !== undefined && sent !== null && sent !== id) return refuse('identity_argument_mismatch');
   return id;

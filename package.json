@@ -25,6 +25,7 @@
     "build:console": "node tools/build-console.mjs",
     "start": "tsc -b && node tools/build-console.mjs && node tools/serve.mjs",
     "start:demo": "tsc -b && node tools/build-console.mjs && node tools/serve.mjs --demo",
+    "start:whatsapp": "tsc -b && node tools/build-console.mjs && node tools/serve.mjs --demo --whatsapp",
     "e2e": "tsc -b && node tools/build-console.mjs && node tools/run-e2e.mjs",
     "make:signing-key": "tsc -b packages/server && node tools/make-signing-key.mjs",
     "test:postgres": "node tools/test-postgres.mjs",

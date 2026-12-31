@@ -11,6 +11,7 @@ import { createDecisionFacts, limitsSource, type DecisionFacts } from '@ameen/po
 import type { Keeping, Trust } from '@ameen/trust';
 import { errorFields, type Log } from './log.js';
 import { sessionsSource } from './sessions.js';
+import type { WhatsApp } from './whatsapp/index.js';
 
 /** What is remembered of each decision, for a change of rules to be tried on it. Whom it is about is named as the ledger names them. */
 export function decisionFactsOf({ storage, trust, clock, log }: { readonly storage: StoragePort; readonly trust: Pick<Trust, 'persons' | 'erasures'>; readonly clock: Clock; readonly log: Log }): DecisionFacts {
@@ -23,12 +24,12 @@ export function decisionFactsOf({ storage, trust, clock, log }: { readonly stora
   });
 }
 
-export function keepingOf({ storage, models, gateway, runtime, facts }: { readonly facts: Pick<DecisionFacts, 'source' | 'target'>; readonly storage: StoragePort; readonly models: Pick<ModelGateway, 'usage'>; readonly gateway: Pick<ActionGateway, 'personal'>; readonly runtime: Pick<AgentRuntime, 'personal'> }): Required<Keeping> {
+export function keepingOf({ storage, models, gateway, runtime, facts, whatsapp }: { readonly whatsapp: Pick<WhatsApp, 'source'>; readonly facts: Pick<DecisionFacts, 'source' | 'target'>; readonly storage: StoragePort; readonly models: Pick<ModelGateway, 'usage'>; readonly gateway: Pick<ActionGateway, 'personal'>; readonly runtime: Pick<AgentRuntime, 'personal'> }): Required<Keeping> {
   const { source, targets, turnsOf } = runtime.personal;
   return {
     // What only counts comes before the conversations: it is found by the turns of the person, which go with those. The
     // conversations come before the actions, so that a turn that runs has ended when its actions are looked for.
-    sources: [usageSource(models.usage, turnsOf), limitsSource({ kv: storage.kv, crypto: cryptoRegistry }), source, ...gateway.personal, facts.source, sessionsSource({ storage, crypto: cryptoRegistry })],
+    sources: [usageSource(models.usage, turnsOf), limitsSource({ kv: storage.kv, crypto: cryptoRegistry }), source, whatsapp.source, ...gateway.personal, facts.source, sessionsSource({ storage, crypto: cryptoRegistry })],
     targets: [...targets, usageTarget(models.usage), facts.target],
     turnsOf,
   };

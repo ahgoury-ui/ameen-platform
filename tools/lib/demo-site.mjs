@@ -10,6 +10,7 @@ import { seedDemoKnowledge } from './demo-knowledge.mjs';
 import { createStaffPages } from './demo-sign-in.mjs';
 import { CONSOLE_HOST, createDemoStaff } from './demo-staff.mjs';
 import { createDemoSystems } from './demo-systems.mjs';
+import { createDemoWhatsApp } from './demo-whatsapp.mjs';
 
 const CUSTOMER = 'cust-demo';
 const MAX_FORM = 16_384;
@@ -39,9 +40,9 @@ document.getElementById('in').onclick = () => ameenChat.signIn(async () => (awai
 document.getElementById('out').onclick = () => ameenChat.signOut();
 </script>`, words.tag);
 
-/** @param {readonly string[]} tenants @param {number} port @param {string} site */
-const homePage = (tenants, port, site) => page('Demo tenants', `<h1>Demo tenants</h1>
-<ul>${tenants.map((tenant) => `<li><a href="/${tenant}">${tenant}</a> (<a href="/${tenant}?lang=ar" lang="ar">بالعربية</a>) – <a href="http://${tenant}.localhost:${port}/admin">its console</a></li>`).join('')}</ul>
+/** @param {readonly string[]} tenants @param {number} port @param {string} site @param {boolean} phones */
+const homePage = (tenants, port, site, phones) => page('Demo tenants', `<h1>Demo tenants</h1>
+<ul>${tenants.map((tenant) => `<li><a href="/${tenant}">${tenant}</a> (<a href="/${tenant}?lang=ar" lang="ar">بالعربية</a>) – <a href="http://${tenant}.localhost:${port}/admin">its console</a>${phones ? `, <a href="/phone/${tenant}">a telephone with WhatsApp</a>` : ''}</li>`).join('')}</ul>
 <p><a href="http://${CONSOLE_HOST}:${port}/admin">The console of the platform's operator</a></p>
 <p>Whoever signs in to a console here is made up, and chosen from a list.</p>
 <h2>Two systems to connect</h2>
@@ -82,12 +83,15 @@ async function listenAt(listener, port, address, outside) {
  * Opens the site. `settings` are what the server must be started with, `seed` makes the tenants once it runs.
  * @param {number} port
  * @param {Outside} [outside] for a server that is not on this machine: the consoles are then reached over TLS as well
+ * @param {{ readonly whatsapp?: boolean }} [more] `whatsapp`: with a telephone that writes to the tenants, for a server on this machine that is given `environment`
  */
-export async function openDemoSite(port, outside) {
+export async function openDemoSite(port, outside, { whatsapp = false } = {}) {
   const signIn = createDemoSignIn();
   const tenants = /** @type {(keyof typeof DEMO_TENANTS)[]} */ (Object.keys(DEMO_TENANTS));
   /** @type {ReturnType<typeof createStaffPages>} */
   let pages;
+  /** @type {ReturnType<typeof createDemoWhatsApp> | undefined} */
+  let phones;
   const systems = createDemoSystems();
   let [api, base] = [0, ''];
   /** @param {import('node:http').IncomingMessage} request @returns {Promise<import('./demo-sign-in.mjs').Reply>} */
@@ -97,13 +101,15 @@ export async function openDemoSite(port, outside) {
     const at = `${request.method} ${pathname}`;
     const system = await systems.answer(request, base);
     if (system) return system;
+    const phone = await phones?.answer(request);
+    if (phone) return phone;
     /** @param {string} text */
     const html = (text) => ({ status: 200, type: 'text/html', text });
     if (at === 'POST /staff/token') return pages.exchange(await formOf(request));
     if (at === 'GET /staff' || at === 'GET /staff/operator') return pages.choose(searchParams, second === 'operator');
     if (at === 'POST /staff' || at === 'POST /staff/operator') return pages.chosen(await formOf(request), second === 'operator');
     if (request.method === 'POST' && first === 'token' && tenants.some((tenant) => tenant === second)) return { status: 200, type: 'text/plain', text: signIn.token(second, CUSTOMER, { groups: ['members'] }) };
-    if (at === 'GET /') return html(homePage(tenants, api, base));
+    if (at === 'GET /') return html(homePage(tenants, api, base, phones !== undefined));
     if (request.method === 'GET' && second === '' && tenants.some((tenant) => tenant === first)) return html(tenantPage(first, api, searchParams.get('lang') === 'ar' ? WORDS.ar : WORDS.en));
     return { status: 404, type: 'text/plain', text: 'not found' };
   };
@@ -120,19 +126,22 @@ export async function openDemoSite(port, outside) {
   base = url;
   const staff = createDemoStaff(url);
   pages = createStaffPages(staff, tenants, page, outside ? 'https:' : 'http:');
+  if (whatsapp) phones = createDemoWhatsApp({ signIn, tenants, site: url, page });
   return Object.freeze({
     url,
+    environment: phones?.environment ?? {},
     port: own,
     signIn,
     /** The operator's settings: where its console is, who its staff are, and that this site may be asked for a token. */
-    settings: { consoleHost: CONSOLE_HOST, platformIssuers: [staff.platformIssuer()], outbound: [{ origin: url }] },
+    settings: { consoleHost: CONSOLE_HOST, platformIssuers: [staff.platformIssuer()], outbound: [{ origin: url }], ...phones?.settings },
     /** @param {Pick<import('@ameen/server').PlatformServer, 'modules' | 'address'>} server */
     async seed({ modules, address }) {
       api = address.port;
       for (const tenant of tenants) {
-        const people = await seedDemoTenant(modules, { tenant, pack: DEMO_TENANTS[tenant], signIn, staff, origins: [url] });
+        const people = await seedDemoTenant(modules, { tenant, pack: DEMO_TENANTS[tenant], signIn: phones?.signIn ?? signIn, staff, origins: [url] });
         await seedDemoKnowledge(modules, { tenant, pack: DEMO_TENANTS[tenant], people });
       }
+      await phones?.open({ modules, address });
     },
   });
 }

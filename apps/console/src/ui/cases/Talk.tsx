@@ -8,6 +8,8 @@ import { useAround } from '../context.js';
 
 const OUTCOMES: Readonly<Record<string, TextKey>> = { done: 'y.done', refused: 'y.refused', failed: 'y.failed', unknown: 'y.unknown', passed_on: 'y.passedOn', asked: 'y.asked' };
 const MARKS: Readonly<Record<string, TextKey>> = { press: 'y.markPress', card_number: 'y.markCard', secret: 'y.markSecret', prompt_injection: 'y.markOrder', not_in_person: 'y.markAgent' };
+/** Why the channel of the customer did not take what was written to them. */
+const NOT_SENT: Readonly<Record<string, TextKey>> = { window_closed: 'y.notSentWindow', not_known: 'y.notSentUnknown' };
 const wordFor = (words: Readonly<Record<string, TextKey>>, name: string): TextKey | undefined => (Object.hasOwn(words, name) ? words[name] : undefined);
 
 /** Text as text, in the direction of its own language. What is masked says so in words. */
@@ -43,7 +45,7 @@ function LineView({ line, one }: { readonly line: Row; readonly one: Row }): Rea
       {rowsOf(line['deeds']).map((deed, index) => <p key={index} className="aside"><DeedLine deed={deed} /></p>)}
       {marks.length > 0 && <p className="aside">{marks.map((mark) => texts[mark]).join(texts['u.comma'])}</p>}
       {from === 'customer' && line['level'] !== one['level'] && <p className="aside">{texts['y.atLevel']}: {stateOf(texts, String(line['level']))}</p>}
-      {from === 'staff' && <p className="aside">{texts[line['fetched'] === true ? 'y.fetched' : 'y.notFetched']}</p>}
+      {from === 'staff' && <p className="aside">{texts[line['fetched'] === true ? 'y.fetched' : typeof line['notSent'] === 'string' ? wordFor(NOT_SENT, line['notSent']) ?? 'y.notTaken' : 'y.notFetched']}</p>}
     </li>
   );
 }

@@ -12,6 +12,7 @@ import type { PlatformKinds } from './platform/kinds.js';
 import { platformRoutes } from './platform/routes.js';
 import type { Tenants } from './platform/tenants.js';
 import type { Route } from './route.js';
+import { channelRoutes } from './sections/channels.js';
 import { caseRoutes } from './sections/cases.js';
 import { auditRoutes } from './sections/audit.js';
 import { configurationRoutes } from './sections/configuration.js';
@@ -29,7 +30,7 @@ import { workflowRoutes } from './sections/workflows.js';
 
 export function tableOf(deps: ControlPlaneDeps, parts: { readonly tenants: Tenants; readonly bundles: Bundles; readonly platformKinds: PlatformKinds; readonly connecting: Connecting; readonly figures: Figures; readonly effects: Effects }): readonly Route[] {
   return Object.freeze([
-    ...tenantRoutes(deps), ...identityRoutes(deps), ...contentRoutes(deps), ...governanceRoutes(deps, parts), ...figureRoutes(deps, parts.figures), ...peopleRoutes(deps), ...workflowRoutes(deps), ...caseRoutes(deps), ...tenantModelRoutes(deps), ...auditRoutes(deps), ...leavingRoutes(deps, parts.bundles), ...securityExportRoutes(deps), ...configurationRoutes(deps, parts.bundles), ...connectRoutes(parts.connecting), ...knowledgeRoutes(deps),
+    ...tenantRoutes(deps), ...identityRoutes(deps), ...contentRoutes(deps), ...governanceRoutes(deps, parts), ...figureRoutes(deps, parts.figures), ...peopleRoutes(deps), ...workflowRoutes(deps), ...caseRoutes(deps), ...channelRoutes(deps), ...tenantModelRoutes(deps), ...auditRoutes(deps), ...leavingRoutes(deps, parts.bundles), ...securityExportRoutes(deps), ...configurationRoutes(deps, parts.bundles), ...connectRoutes(parts.connecting), ...knowledgeRoutes(deps),
     ...platformRoutes(deps, parts),
   ]);
 }

@@ -42,6 +42,8 @@ export const CHANGES: Readonly<Record<'tenant' | 'platform', Readonly<Record<str
     'retention.schedule.set': PRIVACY,
     // Queues begin the keeping of what customers write: the second person is the one who answers for that.
     'runtime.handoff.set': { propose: 'A', approve: 'AP', apply: 'A', see: 'ABORPSU' },
+    // Another company reads along from then on: the same.
+    'channel.whatsapp.set': { propose: 'A', approve: 'AP', apply: 'A', see: 'ARPSU' },
     'model.settings.loosen': { propose: 'AE', approve: 'ARS', apply: 'AE', see: EVERYONE },
     'security.export.set': { propose: 'AS', approve: 'ARS', apply: 'AS', see: 'ARPSU' },
     // All personal data of the tenant's customers are in it: the second person is the one who answers for them.
@@ -172,6 +174,11 @@ export const ACCESS: Readonly<Record<string, readonly [reach: string, clear?: st
   'POST /cases/:id/suggestions': ['AOD'],
   'POST /cases/:id/put-back': ['AOD'],
   'POST /cases/:id/end': ['AOD'],
+  'GET /whatsapp': ['ARPSU'],
+  'POST /whatsapp/changes': ['A'],
+  // Off is one person's, at once: a way out waits for nobody.
+  'POST /whatsapp/off': ['APS'],
+  'POST /whatsapp/number': ['AP', 'AP'],
   'GET /consent': [EVERYONE],
   'POST /consent/versions': ['AP'],
   'POST /consent/changes': ['AP'],

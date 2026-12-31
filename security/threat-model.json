@@ -1908,6 +1908,295 @@
       ]
     },
     {
+      "id": "edge-line-notices",
+      "title": "A notice of a messaging provider is held to its size, believed only with the signature of its very bytes under the secret of the tenant whose host it came to, and only for the number of that tenant; what is refused is recorded, and an address that goes on is not listened to",
+      "layer": "edge",
+      "stride": [
+        "spoofing",
+        "tampering",
+        "repudiation",
+        "denial_of_service"
+      ],
+      "owasp": [
+        "LLM06:2026"
+      ],
+      "tests": [
+        {
+          "file": "tools/tests/whatsapp-notices.test.ts",
+          "name": "the provider is given its challenge back for the word of this tenant alone, and a tenant without the channel is like a host of nobody"
+        },
+        {
+          "file": "tools/tests/whatsapp-notices.test.ts",
+          "name": "without the signature of its very bytes nothing is read, kept or answered, and it is recorded; an address that goes on is not listened to for a while"
+        },
+        {
+          "file": "tools/tests/whatsapp-notices.test.ts",
+          "name": "a message for a number that is not the tenant's is refused by itself and recorded; the rest of the notice is answered"
+        },
+        {
+          "file": "tools/tests/whatsapp-notices.test.ts",
+          "name": "one line may write so much a minute and no more; the others are answered"
+        },
+        {
+          "file": "tools/tests/whatsapp-notices.test.ts",
+          "name": "a tenant without the channel answers as a host of nobody does: before anything of a body is read, word for word, and an address that goes on is not listened to"
+        },
+        {
+          "file": "packages/channels/tests/whatsapp.test.ts",
+          "name": "a notice is believed only with the signature of its very bytes under the secret of the tenant"
+        },
+        {
+          "file": "packages/channels/tests/whatsapp.test.ts",
+          "name": "the challenge is given back only for the word of the tenant, and only when it is harmless"
+        }
+      ],
+      "limits": "Whoever has the app secret of a tenant can write in the name of any number. Failures are counted per node."
+    },
+    {
+      "id": "edge-line-once",
+      "title": "A message from a telephone is one turn, however often and in whatever order it comes, with two servers and after a kill; an answer whose arrival is not known is not sent again, and that is said",
+      "layer": "edge",
+      "stride": [
+        "tampering",
+        "repudiation"
+      ],
+      "tests": [
+        {
+          "file": "tools/tests/whatsapp-notices.test.ts",
+          "name": "one message is one turn: at the same moment, again later, and after a day; one that comes late is a turn of its own"
+        },
+        {
+          "file": "tools/tests/whatsapp-notices.test.ts",
+          "name": "what the store did not take is not said to be taken: the provider hears 503 and sends it again, and it is answered once"
+        },
+        {
+          "file": "tools/tests/whatsapp-restart.test.ts",
+          "name": "two servers get the same notices at the same time: one answer each, in the order of the conversation"
+        },
+        {
+          "file": "tools/tests/whatsapp-restart.test.ts",
+          "name": "a server is killed right after it took a message, and while it answers: the next one ends it, and the answer comes once or is known not to be known"
+        },
+        {
+          "file": "tools/tests/whatsapp-answers.test.ts",
+          "name": "an answer the provider says it did not take is tried again until it does, and arrives once"
+        },
+        {
+          "file": "tools/tests/whatsapp-moments.test.ts",
+          "name": "the button that confirms: when the store fails once, or the process stops, at any write of it, the customer is still told what was done, and it is done once"
+        },
+        {
+          "file": "tools/tests/whatsapp-moments.test.ts",
+          "name": "a typed yes: when the store fails once, or the process stops, at any write of it, the customer is still told what was done, and it is done once"
+        },
+        {
+          "file": "tools/tests/whatsapp-moments.test.ts",
+          "name": "the button of a consent: when the store fails once, or the process stops, at any write of it, the customer is still told what was done, and it is done once"
+        },
+        {
+          "file": "tools/tests/whatsapp-moments.test.ts",
+          "name": "a choice of a list: when the store fails once, or the process stops, at any write of it, the customer is still told what was done, and it is done once"
+        }
+      ],
+      "limits": "The provider has no key by which it would know a second sending. An answer that got lost there is not known to be lost until the provider says so."
+    },
+    {
+      "id": "edge-line-who",
+      "title": "A telephone number is no sign-in: it reaches nothing of a customer, and no system of the tenant is given it. A sign-in is by a link used once and by digits typed in the conversation the link came from, so that nobody signs somebody else in on their own telephone",
+      "layer": "edge",
+      "stride": [
+        "spoofing",
+        "elevation_of_privilege",
+        "information_disclosure"
+      ],
+      "owasp": [
+        "LLM03:2026"
+      ],
+      "tests": [
+        {
+          "file": "tools/tests/whatsapp-sign-in.test.ts",
+          "name": "without a sign-in nothing of a customer is told or done; after the link and its digits it is, for one hour, and until they sign out"
+        },
+        {
+          "file": "tools/tests/whatsapp-sign-in.test.ts",
+          "name": "opening the page does nothing; a link is used once, by the browser that began, from our own page, and only the last one counts"
+        },
+        {
+          "file": "tools/tests/whatsapp-sign-in.test.ts",
+          "name": "whoever sends their own link to a customer is not signed in by it: the digits are of use only where the link came from, and five wrong ones end it"
+        },
+        {
+          "file": "tools/tests/whatsapp-sign-in.test.ts",
+          "name": "a number that went to somebody else takes no sign-in with it, and a tenant without a sign-in for its customers sends no link"
+        },
+        {
+          "file": "tools/tests/whatsapp-sign-in.test.ts",
+          "name": "a sign-in counts only from the identity provider it was begun at, and only the token that was made for it: with another issuer in the address, or the number of another sign-in in the token, no digits are shown"
+        },
+        {
+          "file": "tools/tests/whatsapp-labels.test.ts",
+          "name": "a document for members is read by a member who is signed in on the line, and not before, not by somebody else, and not once that has ended"
+        },
+        {
+          "file": "packages/server/tests/whatsapp-callback.test.ts",
+          "name": "the callback of a sign-in takes only a token of the issuer it was begun at, made for this very sign-in, also when the identity service would take any"
+        },
+        {
+          "file": "tools/tests/whatsapp-kept.test.ts",
+          "name": "an answer that waited for the provider until the sign-in was over is not sent to whoever holds the telephone then: they are told that something waits, and the customer is given it after they sign in, and nobody else"
+        },
+        {
+          "file": "tools/tests/whatsapp-kept.test.ts",
+          "name": "a sign-in lasts one hour also when the token of the identity provider lasts longer, and no longer than a token that is shorter"
+        },
+        {
+          "file": "tools/tests/whatsapp-kept.test.ts",
+          "name": "the name somebody signed in with is hidden from a model outside, and when it is not known whose name to hide no model is asked"
+        },
+        {
+          "file": "tools/tests/whatsapp-moments.test.ts",
+          "name": "a message that was begun with while somebody was signed in, and is taken up when that is over, is not begun again for whoever has the telephone then: they are told that what became of it is not known here"
+        },
+        {
+          "file": "tools/tests/whatsapp-moments.test.ts",
+          "name": "the digits of a sign-in are never a message to the assistant, also when they are taken up after their time"
+        },
+        {
+          "file": "tools/tests/whatsapp-people.test.ts",
+          "name": "what was written for somebody who is signed in waits when that has ended; the line is told that it waits, once, and whoever signs in again is given it"
+        },
+        {
+          "file": "packages/action-gateway/tests/pipeline.test.ts",
+          "name": "an argument that names whose data is touched is set by the gateway from the authenticated customer"
+        }
+      ],
+      "limits": "Whoever holds the unlocked telephone within the hour of a sign-in is that customer. A customer who types the digits into the conversation of somebody else, against the warning on the page, signs that one in."
+    },
+    {
+      "id": "edge-line-yes",
+      "title": "A button belongs to the last question and works once; a typed yes counts only for a question that arrived and was read before it was written",
+      "layer": "edge",
+      "stride": [
+        "tampering",
+        "elevation_of_privilege"
+      ],
+      "owasp": [
+        "LLM03:2026"
+      ],
+      "tests": [
+        {
+          "file": "tools/tests/whatsapp-people.test.ts",
+          "name": "a press that a person cannot answer is said to change nothing, and is used up with that"
+        },
+        {
+          "file": "tools/tests/whatsapp-yes.test.ts",
+          "name": "the button of an earlier question does nothing and says so; that of the last does it once, however often it is pressed"
+        },
+        {
+          "file": "tools/tests/whatsapp-yes.test.ts",
+          "name": "a yes that was written before the question, or that quotes something else, is no yes to it"
+        },
+        {
+          "file": "tools/tests/whatsapp-yes.test.ts",
+          "name": "nobody agrees to a question that may never have arrived"
+        },
+        {
+          "file": "tools/tests/whatsapp-yes.test.ts",
+          "name": "a thumb is no yes, and neither is a picture, a button nobody was given or an unclear word"
+        },
+        {
+          "file": "tools/tests/whatsapp-consent.test.ts",
+          "name": "a consent is asked for once: what is written before the answer waits, which is said once, and all of it is answered after the agreement, in the order it was written"
+        },
+        {
+          "file": "tools/tests/whatsapp-consent.test.ts",
+          "name": "typed, only the very words of the button are an agreement, written after the question was read; every other word that sounds like one waits and agrees to nothing"
+        },
+        {
+          "file": "tools/tests/whatsapp-consent.test.ts",
+          "name": "a question that may not have arrived is asked again; a text that was replaced is not agreed to by its button, and the new one is asked for; the next conversation asks anew"
+        },
+        {
+          "file": "tools/tests/channel-scenario.test.ts",
+          "name": "one script, the web and WhatsApp: the same words, figures and choices, and the same receipts"
+        }
+      ],
+      "limits": "When a message was written is what the provider says, in whole seconds."
+    },
+    {
+      "id": "edge-line-kept",
+      "title": "The number stands in one sealed record for two days and in no log, ledger or key of the store; an erasure at any moment of a message is not undone by it",
+      "layer": "edge",
+      "stride": [
+        "information_disclosure"
+      ],
+      "owasp": [
+        "LLM02:2026"
+      ],
+      "tests": [
+        {
+          "file": "tools/tests/whatsapp-notices.test.ts",
+          "name": "the number, and the ids of the provider that hold it, stand in no record, no line of the log and no key of the store"
+        },
+        {
+          "file": "tools/tests/whatsapp-personal.test.ts",
+          "name": "a number leads staff to the person; the copy has what is held, and an erasure leaves nothing, by the line and by the customer who signed in on it"
+        },
+        {
+          "file": "tools/tests/whatsapp-personal.test.ts",
+          "name": "an erasure at any moment of a message is not undone by it"
+        },
+        {
+          "file": "tools/tests/whatsapp-kept.test.ts",
+          "name": "whoever goes on writing for days after a sign-in is not named on the line any longer than a request about them finds it; the same for somebody who never typed the digits"
+        },
+        {
+          "file": "tools/tests/whatsapp-kept.test.ts",
+          "name": "a line that never writes again loses the customer with its record, and the way there is not shorter than that"
+        },
+        {
+          "file": "tools/tests/whatsapp-kept.test.ts",
+          "name": "an erasure of whoever had a number before leaves the way from the number to whoever has it now"
+        },
+        {
+          "file": "tools/tests/whatsapp-admin.test.ts",
+          "name": "a number leads whoever is responsible for privacy to the person, on record and without the number in it"
+        },
+        {
+          "file": "tools/tests/whatsapp-admin.test.ts",
+          "name": "the archive of a tenant takes the settings of the channel, and says of everything else of it why it stays; the list of personal data names each group"
+        }
+      ],
+      "limits": "The provider reads the messages and keeps them under its own terms. Nothing the platform erases is erased there or on the telephone."
+    },
+    {
+      "id": "edge-line-on",
+      "title": "The channel is off until two people decided it on the words that say what passes through the provider, one person ends it at once, and only references to the tenant's own secrets are taken",
+      "layer": "edge",
+      "stride": [
+        "elevation_of_privilege",
+        "information_disclosure"
+      ],
+      "tests": [
+        {
+          "file": "tools/tests/whatsapp-admin.test.ts",
+          "name": "nobody is answered by WhatsApp until two people decided it, on exactly the words that say what passes through the provider"
+        },
+        {
+          "file": "tools/tests/whatsapp-admin.test.ts",
+          "name": "one person turns the channel off, and from that moment nothing is taken or sent; on again takes two"
+        },
+        {
+          "file": "tools/tests/whatsapp-answers.test.ts",
+          "name": "a tenant that turns the channel off is off at once: notices are not taken, and what waits is not answered"
+        },
+        {
+          "file": "tools/tests/whatsapp-answers.test.ts",
+          "name": "a message that waits when the channel is turned off is not answered, and that is on record; turned on again, it is not answered either"
+        }
+      ]
+    },
+    {
       "id": "edge-console-sign-in",
       "title": "Staff sign in with a challenge that only their browser can answer; the cookie is bound to one host, a call must come from the console's own page, and an answer to a sign-in that is no longer open signs nobody in",
       "layer": "edge",
@@ -2391,6 +2680,10 @@
     {
       "id": "person-words",
       "title": "A person who answers a customer can write what is wrong, promise what nobody keeps, or mention somebody else. The platform finds forms of personal data, card numbers and secrets, marks the message as from a person, and has on record who wrote it; it does not judge what is said (decision 0123)."
+    },
+    {
+      "id": "line-provider",
+      "title": "A customer who writes by WhatsApp writes to the provider first. It can read, delay, reorder or leave out every message and could write in a customer's name: a yes that comes over this channel is worth what the provider's word is worth. A tenant whose rules do not accept that for an action refuses the action to customers who are not signed in, or leaves the channel off (decision 0124)."
     },
     {
       "id": "linked-not-sufficient",

@@ -66,8 +66,8 @@ export function after(state: CaseState, { event, sequence }: Placed): CaseState 
     case 'passed': return { ...next, past: [...state.past, ...event.data.past] };
     // What was sent need not be fetched. What could not be sent waits for that, and everything behind it too, so that nothing arrives out of its order.
     case 'sent': {
-      const { upTo, failed, alone, behind } = event.data;
-      if (failed) return { ...next, stuck: upTo };
+      const { upTo, failed, why, alone, behind } = event.data;
+      if (failed) return { ...next, stuck: upTo, ...(why === undefined ? {} : { stuckWhy: why }) };
       const past = behind ? [...state.past, { sequence: upTo, behind }] : state.past;
       return alone ? { ...next, past, also: [...state.also, upTo] } : { ...next, past, sent: Math.max(state.sent, upTo), fetched: Math.max(state.fetched, upTo) };
     }

@@ -112,7 +112,7 @@ export type CaseEvent =
   | { readonly type: 'closed'; readonly data: { readonly at: string; readonly end: CaseEnd; readonly note?: Note; readonly record: number } }
   | { readonly type: 'fetched'; readonly data: { readonly upTo: number; /** What is beyond that, past something that waits. */ readonly also?: readonly number[] } }
   | { readonly type: 'passed'; readonly data: { readonly past: readonly Past[] } }
-  | { readonly type: 'sent'; readonly data: { readonly upTo: number; readonly failed?: true; /** Only this one, past something in the case that waits. */ readonly alone?: true; readonly behind?: readonly string[] } }
+  | { readonly type: 'sent'; readonly data: { readonly upTo: number; readonly failed?: true; /** Why, in a word of the channel. */ readonly why?: string; /** Only this one, past something in the case that waits. */ readonly alone?: true; readonly behind?: readonly string[] } }
   | { readonly type: 'suggested'; readonly data: { readonly items: readonly Suggested[] } }
   | { readonly type: 'worded'; readonly data: { readonly text: string; readonly whole: boolean; readonly model: string } }
   | { readonly type: 'emptied'; readonly data: { readonly row: JsonObject } };
@@ -161,6 +161,8 @@ export interface CaseState {
   readonly sent: number;
   /** A message a channel could not send: it and what follows wait until the customer fetches them. */
   readonly stuck?: number;
+  /** Why it could not, as far as the channel says. */
+  readonly stuckWhy?: string;
   /** What a model wrote of the facts. `whole`: it was given every line. */
   readonly worded?: { readonly text: string; readonly whole: boolean; readonly model: string };
   /** What was last offered as an answer. */

@@ -43,6 +43,7 @@ export { errorTypeOf, safeTelemetry } from './telemetry/safe.js';
 export type * from './ports/trust.js';
 export type * from './ports/personal-data.js';
 export { nameOfSession, sessionName } from './session-name.js';
+export { LINE_PREFIX, isLineId, lettersOf, lineId } from './line.js';
 export { createPersonIndex, personKey, type PersonIndex } from './person-index.js';
 export type * from './ports/packs.js';
 export type * from './ports/knowledge.js';

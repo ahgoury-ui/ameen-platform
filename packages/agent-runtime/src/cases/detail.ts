@@ -32,6 +32,8 @@ export interface CaseView {
 export interface LineView extends Omit<Line, 'record' | 'key'> {
   /** For the words of a person: whether the customer has them. */
   readonly fetched?: boolean;
+  /** Why their channel did not take it, when it was tried: it waits until they write again, and so does what was written after it. */
+  readonly notSent?: string;
 }
 export interface CaseDetail extends Omit<CaseView, 'lines'> {
   /** Of the last thing that happened: with it, whoever looks again is told only whether something did. */
@@ -79,11 +81,12 @@ export function caseDetail(state: CaseState, row: CaseRow, who: string, runs: re
   const { opening, lines, notes, sequence, level } = state;
   const due = dueOf(state);
   const summary = summaryOf(state);
+  const notSent = state.stuck !== undefined && !isGiven(state, state.stuck) ? (state.stuckWhy ?? 'failed') : undefined;
   // The last level the customer wrote at is the one they read at, as far as anybody knows.
   const now = lines.filter(({ from }) => from === 'customer').at(-1)?.level ?? opening.level;
   return {
     ...rowView(row, who), sequence, level, locale: opening.locale, ...(opening.customerId === undefined ? {} : { customerId: opening.customerId }), ...(opening.channel ? { channel: opening.channel.kind } : {}),
-    lines: lines.map(({ key: _key, record: _record, sequence: at, ...line }): LineView => ({ ...line, ...(line.from === 'staff' ? { fetched: isGiven(state, at) } : {}) })),
+    lines: lines.map(({ key: _key, record: _record, sequence: at, ...line }): LineView => ({ ...line, ...(line.from === 'staff' ? { fetched: isGiven(state, at), ...(notSent !== undefined && at >= (state.stuck ?? 0) && !isGiven(state, at) ? { notSent } : {}) } : {}) })),
     notes, ...(summary ? { summary } : {}), ...(state.worded ? { worded: { text: state.worded.text, whole: state.worded.whole } } : {}), missing: opening.missing === true, ...(due && due.what !== 'emptied' ? { due: { at: new Date(due.at).toISOString(), what: due.what } } : {}),
     behindSignIn: state.said.some((said) => !isGiven(state, said.sequence) && !reaches(now, said.level)), textRemoved: state.emptied !== undefined,
     runs: runs.filter(({ record }) => record.waitsFor !== 'ended').map(({ record }) => ({ id: record.id, title: record.flow.title, waitsFor: record.waitsFor })),

@@ -3,7 +3,7 @@ import type { ActionGateway } from '@ameen/action-gateway';
 import type { AgentRuntime, RuntimeMode } from '@ameen/agent-runtime';
 import type { Examine, ModelLifecycle } from '@ameen/evals';
 import type { Identity } from '@ameen/identity';
-import type { ActorRef, AuditLedgerPort, Clock, CryptoRegistry, JsonObject, PlatformScope, Principal, StoragePort, Tenant, TenantScope, WriteCondition } from '@ameen/kernel';
+import type { ActorRef, AuditLedgerPort, Clock, CryptoRegistry, JsonObject, LocalizedText, PlatformScope, Principal, StoragePort, Tenant, TenantScope, WriteCondition } from '@ameen/kernel';
 import type { Knowledge } from '@ameen/knowledge';
 import type { ModelGateway } from '@ameen/model-gateway';
 import type { LoadedPack, Overlays, PackRegistry } from '@ameen/packs';
@@ -28,6 +28,25 @@ export interface SecurityExportPort {
   check(scope: TenantScope, value: unknown): object;
   /** `null` switches it off. */
   set(scope: TenantScope, value: JsonObject | null, by: { readonly actor: ActorRef; readonly changeId: string; readonly replaces: number }): Promise<void>;
+}
+
+/** The channel by which customers write from WhatsApp, kept and carried out by the server. */
+export interface WhatsAppPort {
+  readonly settings: {
+    /** Names places for secrets and holds none. */
+    view(scope: TenantScope): Promise<{ readonly on: boolean; readonly settings: object | null; readonly version: number }>;
+    /** The settings as they would be kept. Refuses what could never work for this tenant. */
+    check(scope: TenantScope, value: unknown): object;
+    set(scope: TenantScope, value: unknown, by: { readonly actor: ActorRef; readonly changeId: string; readonly replaces: number }): Promise<void>;
+    /** At once. Says whether it was on. */
+    off(scope: TenantScope, by: { readonly actor: ActorRef; readonly reason: string }): Promise<boolean>;
+  };
+  /** What passes through another company from then on, in words: it is what the second person approves. */
+  readonly passes: LocalizedText;
+  /** Where the provider brings what customers write, below the address of the tenant. */
+  readonly webhook: string;
+  /** Under which id the platform knows whoever writes from a number. */
+  find(scope: TenantScope, number: string): Promise<string>;
 }
 
 /** The switch of the whole deployment, kept by the server. */
@@ -59,6 +78,7 @@ export interface ControlPlaneDeps {
   readonly runtime: AgentRuntime;
   readonly web: WebSettingsPort;
   readonly securityExport: SecurityExportPort;
+  readonly whatsapp: WhatsAppPort;
   readonly mode: PlatformSwitchPort;
   /** What the platform does beside what laws and standards ask for. Data, from the directory of the deployment. */
   readonly frameworks: Frameworks;

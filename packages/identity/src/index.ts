@@ -51,6 +51,8 @@ export interface Identity extends IdentityPort {
   readonly changes: IdentityChanges;
   /** The issuers whose staff can sign in to the console of a tenant, or to the platform's own (`undefined`). */
   signInIssuers(scope: TenantScope | undefined): Promise<readonly IssuerConfig[]>;
+  /** The issuers whose customers can sign in with a browser, for a channel that has no sign-in of its own. */
+  customerSignInIssuers(scope: TenantScope): Promise<readonly IssuerConfig[]>;
   /**
    * Resolves when the records of refused requests handed over so far are written. Such records are
    * written after the answer; call this before shutting down, and in tests before reading the ledger.
@@ -100,7 +102,8 @@ export function createIdentity(options: IdentityOptions): Identity {
     exchanges: { configure: exchanges.configure, remove: exchanges.remove, list: exchanges.list },
     access: createAccess(deps, roles),
     changes: createIdentityChanges(deps, issuers, hosts, options.hostProof),
-    signInIssuers: async (scope) => [...(scope === undefined ? [] : await issuers.list(scope)), ...platformIssuers.values()].filter(({ signIn }) => signIn !== undefined),
+    signInIssuers: async (scope) => [...(scope === undefined ? [] : await issuers.list(scope)), ...platformIssuers.values()].filter(({ signIn, subjectKind }) => signIn !== undefined && subjectKind === 'staff'),
+    customerSignInIssuers: async (scope) => (await issuers.list(scope)).filter(({ signIn, subjectKind }) => signIn !== undefined && subjectKind === 'customer'),
     settled: (limitMs) => recorder.settled(limitMs),
     droppedRecords: () => recorder.dropped(),
     failedRecords: () => recorder.failed(),

@@ -85,7 +85,7 @@ Retention runs as jobs, which the caretaker schedules for every tenant that has 
 | `POST /v1/chat` | one message: `{ sessionId, idempotencyKey, locale?, input: { kind: "text", text } }`, or a button: `{ kind: "ui_action", actionId, value }` with the `value` the button had |
 | `POST /v1/chat/stream` | the same, as server-sent events: `status`, `text`, `ui`, then `done` with the whole answer, or `error`. A stream that ends with neither was cut off |
 | `POST /v1/chat/confirm` | yes or no: `{ sessionId, idempotencyKey, question, accepted }`, or `token` in place of `question` |
-| `POST /v1/chat/messages` | where a request for a person stands, and what was written to the customer since `after`: `{ sessionId, after? }`, with the last message that came, by whichever way. Only where `/v1/disclosure` answered `people: true`. Wait `askAgainMs` before the next |
+| `POST /v1/chat/messages` | where a request for a person stands, and what was written to the customer since `after`: `{ sessionId, after? }`, with the last message that came, by whichever way, also when it had come before. Only where `/v1/disclosure` answered `people: true`. Wait `askAgainMs` before the next |
 | `GET`, `POST /v1/consent` | the consents of the customer, and giving or withdrawing one |
 | `GET /livez`, `/readyz` | alive; ready to be sent requests |
 

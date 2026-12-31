@@ -95,7 +95,7 @@ What became of the case (taken, put back, ended) is no secret of a level and doe
 
 The order is then this. Within a case, what people wrote arrives as it was written; only what became of the case may come before a message that waits. What waited of an earlier case arrives once the customer has signed in as they did, after what they already have of a later one. Where both are new to them, the earlier case comes first.
 
-Whatever goes past a message that waits is marked with that before it is given (`passed`), so that naming it later does not count the message as fetched. If the mark cannot be written, it waits too. The mark is no more than that: a lost answer loses nothing, whether the client then names a message or none, and neither does a turn that stops between the mark and its answer. The price is that something can be given twice: when an answer was lost and the customer then signs in as they did, a message may come once more with the same id. A client shows each id once.
+Whatever goes past a message that waits is marked with that before it is given (`passed`), so that naming it later does not count the message as fetched. If the mark cannot be written, it waits too. The mark is no more than that: a lost answer loses nothing, whether the client then names a message or none, and neither does a turn that stops between the mark and its answer. The price is that something can be given twice: when an answer was lost and the customer then signs in as they did, a message may come again with the same id, until the client names it. So a client shows each id once, and names the last message that it was given even if it had it before.
 
 Signing in begins another conversation. A case that was opened before it stays with the old one.
 

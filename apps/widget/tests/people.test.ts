@@ -97,6 +97,20 @@ test('a request for a person: where it stands, who takes it, what they write, ea
   assert.equal(w.lines('person').length, 2);
 });
 
+test('a message that is here already is named as well when it is the last that came, or it comes for ever', async () => {
+  const w = await open([done({ handoff: view('taken', [said('d.1', 'Which door?')]) })]);
+  await w.write('hello');
+  // An older one that waited for a sign-in comes first, and then it is all that comes.
+  w.answers.push(json(view('taken', [said('c.4', 'Your balance is 12.'), said('d.1', 'Which door?')])), json(view('taken', [said('c.4', 'Your balance is 12.')])), json(view('taken')));
+  await w.pass();
+  assert.equal(w.asked.at(-1)?.body['after'], 'd.1');
+  await w.pass();
+  assert.equal(w.asked.at(-1)?.body['after'], 'd.1');
+  await w.pass();
+  assert.equal(w.asked.at(-1)?.body['after'], 'c.4');
+  assert.equal(w.lines('person').length, 2, 'each is shown once');
+});
+
 test('while a person answers the assistant says nothing, not even an empty line, and what they wrote stands before an answer', async () => {
   const w = await open([done({ status: 'with_person', text: '', handoff: view('taken', [said('c.1', 'One moment.')]) }), done({ text: 'I am back.', handoff: view('none', [said('c.2', 'It was given back.', 'platform')]) })]);
   await w.write('hello?');

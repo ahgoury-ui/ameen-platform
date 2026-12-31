@@ -53,8 +53,10 @@ export interface Person {
   /** The last answer: when its turn began, and the references of its messages. */
   readonly last?: { readonly startedAt: number; readonly refs: readonly string[] };
   readonly signedIn?: SignedIn;
-  /** The digest of the link that was sent last, and the digits its page shows, as a digest. */
-  readonly signing?: { readonly link: string; readonly until: number; readonly digits?: string; readonly tries?: number; readonly who?: Omit<SignedIn, 'until'> & { readonly until: number } };
+  /** The digest of the link that was sent last. */
+  readonly signing?: { readonly link: string; readonly until: number };
+  /** Somebody went through a link: the digits its page shows, as a digest, and who it was. Another link takes nothing from them. */
+  readonly awaits?: { readonly digits: string; readonly until: number; readonly tries: number; readonly who: SignedIn };
   /** When they were last told that only text can be read. */
   readonly toldAt?: number;
   /** The messages of people they were told are waiting. */
@@ -158,7 +160,7 @@ export function createPeople({ kv, keys, crypto, now }: PeopleDeps): People {
     async forget(scope, line) {
       let gone = 0;
       const { person } = await read(scope, line);
-      if (person?.signedIn) await linked.remove(scope, person.signedIn.customerId, keyOf(line));
+      for (const id of new Set([person?.signedIn?.customerId, person?.awaits?.who.customerId])) if (id !== undefined) await linked.remove(scope, id, keyOf(line));
       if (await kv.delete(scope, PEOPLE, keyOf(line))) gone += 1;
       if (person?.signing) await kv.delete(scope, SIGNINS, person.signing.link);
       const { items } = await kv.list(scope, NUMBERS, { prefix: `${keyOf(line)}.`, limit: 500 });

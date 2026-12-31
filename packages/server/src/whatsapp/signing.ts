@@ -92,7 +92,7 @@ class Links implements Signing {
     if (!found || found.link.until <= this.#now()) return undefined;
     const person = await this.#deps.people.get(scope, lineOf(found.link.line));
     // Only the last link counts, and only until somebody signed in by it.
-    return person?.signing?.link === this.#digest(code) && person.signing.digits === undefined ? { link: found.link, person } : undefined;
+    return person?.signing?.link === this.#digest(code) ? { link: found.link, person } : undefined;
   }
 
   async offer(scope: TenantScope, line: string): Promise<string | undefined> {
@@ -128,38 +128,46 @@ class Links implements Signing {
     const ends = Date.parse(who.expiresAt ?? '');
     const until = Math.min(at + LONGEST_MS, Number.isFinite(ends) ? ends : at + LONGEST_MS);
     let mine = false;
-    await people.change(scope, line, (old) => {
+    await this.#ofCustomer(scope, line, who.id, () => people.change(scope, line, (old) => {
       // Of two browsers with one link, one signs in.
-      mine = old.signing?.link === this.#digest(code) && old.signing.digits === undefined;
-      return mine ? { ...old, signing: { link: this.#digest(code), until: at + LINK_MS, digits: this.#digitsDigest(line, digits), tries: 0, who: { customerId: who.id, level: who.authLevel, ...(who.accessLabels ? { labels: [...who.accessLabels] } : {}), ...(name === undefined ? {} : { name }), since: who.authenticatedAt, until } } } : undefined;
-    });
+      mine = old.signing?.link === this.#digest(code);
+      const { signing: _used, ...rest } = old;
+      return mine ? { ...rest, awaits: { digits: this.#digitsDigest(line, digits), until: at + LINK_MS, tries: 0, who: { customerId: who.id, level: who.authLevel, ...(who.accessLabels ? { labels: [...who.accessLabels] } : {}), ...(name === undefined ? {} : { name }), since: who.authenticatedAt, until } } } : undefined;
+    }));
     await kv.delete(scope, SIGNINS, this.#digest(code));
     return mine ? digits : undefined;
   }
 
-  async type(scope: TenantScope, line: string, { signing, signedIn }: Person, text: string, itemId: string): Promise<Typed | undefined> {
-    const { people, crypto, erasures } = this.#deps;
-    if (signedIn?.by === itemId) return { signedIn };
-    const typed = digitsIn(text);
-    if (typed === undefined || signing?.digits === undefined || !signing.who || signing.until <= this.#now()) return undefined;
-    const { who } = signing;
-    if (!crypto.constantTimeEqual(this.#digitsDigest(line, typed), signing.digits)) {
-      const tries = (signing.tries ?? 0) + 1;
-      await people.change(scope, line, ({ signing: _old, ...rest }) => (tries >= TRIES ? rest : { ...rest, signing: { ...signing, tries } }));
-      if (tries >= TRIES) await this.#note(scope, line, 'whatsapp.sign_in.refused', { reason: 'digits' });
-      return tries >= TRIES ? 'over' : 'wrong';
-    }
-    const stamp = await erasures.stamp(scope, who.customerId);
-    await people.link(scope, who.customerId, line);
-    await this.#note(scope, line, 'whatsapp.sign_in.begun', { level: who.level, until: new Date(who.until).toISOString() }, who.customerId);
-    // Another conversation: nothing that was asked before is answered by whoever has signed in now.
-    const next = await people.change(scope, line, ({ to, host, at, locale }) => ({ to, host, at, locale, sessionId: people.newSession(), signedIn: { ...who, by: itemId } }));
+  /** Writes a customer into the record of a line, so that an erasure of the customer finds it there. */
+  async #ofCustomer<T>(scope: TenantScope, line: string, customerId: string, write: () => Promise<T>): Promise<T> {
+    const { people, erasures } = this.#deps;
+    const stamp = await erasures.stamp(scope, customerId);
+    await people.link(scope, customerId, line);
+    const written = await write();
     try {
-      await erasures.holds(scope, who.customerId, stamp);
+      await erasures.holds(scope, customerId, stamp);
     } catch (error) {
       if (isPlatformError(error) && error.code === ErrorCodes.CONFLICT) await people.forget(scope, line);
       throw error;
     }
+    return written;
+  }
+
+  async type(scope: TenantScope, line: string, { awaits, signedIn }: Person, text: string, itemId: string): Promise<Typed | undefined> {
+    const { people, crypto } = this.#deps;
+    if (signedIn?.by === itemId) return { signedIn };
+    const typed = digitsIn(text);
+    if (typed === undefined || !awaits || awaits.until <= this.#now()) return undefined;
+    const { who } = awaits;
+    if (!crypto.constantTimeEqual(this.#digitsDigest(line, typed), awaits.digits)) {
+      const tries = awaits.tries + 1;
+      await people.change(scope, line, ({ awaits: _old, ...rest }) => (tries >= TRIES ? rest : { ...rest, awaits: { ...awaits, tries } }));
+      if (tries >= TRIES) await this.#note(scope, line, 'whatsapp.sign_in.refused', { reason: 'digits' });
+      return tries >= TRIES ? 'over' : 'wrong';
+    }
+    await this.#note(scope, line, 'whatsapp.sign_in.begun', { level: who.level, until: new Date(who.until).toISOString() }, who.customerId);
+    // Another conversation: nothing that was asked before is answered by whoever has signed in now.
+    const next = await this.#ofCustomer(scope, line, who.customerId, () => people.change(scope, line, ({ to, host, at, locale }) => ({ to, host, at, locale, sessionId: people.newSession(), signedIn: { ...who, by: itemId } })));
     return next?.signedIn && { signedIn: next.signedIn };
   }
 

@@ -96,8 +96,10 @@ test('of two servers at the same step, and at the same end, the time counts once
   assert.deepEqual([callMs, turns], [30 * SECOND, 1]);
 });
 
-test('the last step of a call that we end is free: the switch that stops everything, and an answer that never came', async (t) => {
-  const world = await heldWorld(t);
+test('the last step of a call that we end is free, also when the provider says so later', async (t) => {
+  // The provider says that a call is over when our last words were heard.
+  let world: CallWorld | undefined;
+  world = await heldWorld(t, { onAsk: async (path) => (path.endsWith('/event') ? world?.later(12 * SECOND) : undefined) });
   const call = await world.open();
   await world.later(20 * SECOND);
   await call.say('hello');

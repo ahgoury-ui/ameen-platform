@@ -1313,6 +1313,26 @@
         {
           "file": "tools/tests/admin-workflows.test.ts",
           "name": "staff find what waits for them, decide on exactly what they see, and the run goes on to its end"
+        },
+        {
+          "file": "packages/agent-runtime/tests/runs-last-guard.test.ts",
+          "name": "the gate compares the yes that is kept with what would be sent, whatever the step made of it"
+        },
+        {
+          "file": "packages/agent-runtime/tests/runs-last-guard.test.ts",
+          "name": "a decision after its time is not on record as one, and one that the ledger held up until then does not count"
+        },
+        {
+          "file": "packages/agent-runtime/tests/runs-last-guard.test.ts",
+          "name": "in safe mode staff are not asked for an approval, and nothing is asked of the customer"
+        },
+        {
+          "file": "packages/agent-runtime/tests/runs-last-guard.test.ts",
+          "name": "a consent that cannot be read is neither a yes nor a no: nothing is sent, and it is asked for again later"
+        },
+        {
+          "file": "packages/agent-runtime/tests/runs-last-guard.test.ts",
+          "name": "a yes to a question the run does not ask any more is no yes to the one it asks now"
         }
       ],
       "limits": "What is approved is an action with its values, not what the system of the tenant makes of it."

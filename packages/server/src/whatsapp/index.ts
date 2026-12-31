@@ -73,7 +73,7 @@ export interface WhatsApp {
 }
 
 const MINUTE = 60_000;
-/** Messages of one line in a minute that are taken. */
+/** Messages of one line in a minute that are taken. What is counted is named by a digest that is another every minute. */
 const PER_MINUTE = 60;
 const RATE = 'server.rate';
 const AT_ONCE = 16;
@@ -94,7 +94,7 @@ interface Entry {
 async function keep({ kv, people, inbox, erasures, now }: Entry, scope: TenantScope, host: string, message: Incoming): Promise<'kept' | 'again' | 'over'> {
   if (message.content.kind === 'mark') return 'again';
   const line = await people.idOf(scope, message.from);
-  if ((await kv.increment(scope, RATE, `whatsapp:${line}:${Math.floor(now() / MINUTE)}`, 1, { ttlMs: 2 * MINUTE })) > PER_MINUTE) return 'over';
+  if ((await kv.increment(scope, RATE, inbox.digest(`whatsapp\n${line}\n${Math.floor(now() / MINUTE)}`), 1, { ttlMs: 2 * MINUTE })) > PER_MINUTE) return 'over';
   const stamp = await erasures.stamp(scope, line);
   await people.remember(scope, line, message.from);
   await people.met(scope, line, { to: message.from, host, at: Math.min(message.at, now()), locale: currentTenant().defaultLocale });
@@ -162,7 +162,7 @@ export function createWhatsApp(deps: WhatsAppDeps): WhatsApp {
       if (!set) throw off();
       return answerChallenge(crypto, await secretOf(scope, set.webhookWordRef), query);
     },
-    outbound: createOutboundPort({ settings, people, sender, signing, linkTo, digest, now }),
+    outbound: createOutboundPort({ settings, people, sender, inbox, erasures: trust.erasures, signing, linkTo, digest, now }),
     source: whatsappSource({ people, inbox, sender }),
     async nameOf(scope: TenantScope, { customer, channel: { address = '' } }: TurnRequest) {
       if (isLineId(customer.id)) return undefined;

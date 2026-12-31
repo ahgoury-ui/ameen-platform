@@ -5,9 +5,11 @@
  * staff, and it waits until the customer writes again. Decisions 0123 and 0124.
  */
 import { WHATSAPP, withLink, words } from '@ameen/channels';
-import { ErrorCodes, PlatformError, type AuthLevel, type OutboundPort, type OutboundTarget, type TenantScope } from '@ameen/kernel';
+import { ErrorCodes, PlatformError, type AuthLevel, type ErasurePort, type OutboundPort, type OutboundTarget, type TenantScope } from '@ameen/kernel';
+import type { Inbox } from './inbox.js';
 import { isLine, signedInNow, type People, type Person } from './people.js';
 import { isOpen, refOf, type Sending } from './sender.js';
+import { unlessErased } from './personal.js';
 import type { SettingsStore } from './settings.js';
 import type { Signing } from './signing.js';
 import { personMessages } from './talk.js';
@@ -17,6 +19,8 @@ export interface OutboundDeps {
   readonly people: People;
   readonly sender: Sending;
   readonly signing: Pick<Signing, 'offer'>;
+  readonly inbox: Pick<Inbox, 'forget'>;
+  readonly erasures: ErasurePort;
   readonly linkTo: (scope: TenantScope, person: Person) => Promise<((code: string) => string) | undefined>;
   readonly digest: (id: string) => string;
   readonly now: () => number;
@@ -25,7 +29,7 @@ export interface OutboundDeps {
 const final = (reason: string): PlatformError => new PlatformError(ErrorCodes.FORBIDDEN, `whatsapp: a message was not sent: ${reason}`, { details: { final: true, reason } });
 const WAITS_KEPT = 20;
 
-export function createOutboundPort({ settings, people, sender, signing, linkTo, digest, now }: OutboundDeps): OutboundPort {
+export function createOutboundPort({ settings, people, sender, inbox, erasures, signing, linkTo, digest, now }: OutboundDeps): OutboundPort {
   const lineOf = ({ channel }: Pick<OutboundTarget, 'channel'>): string => {
     if (!isLine(channel.address)) throw final('no_address');
     return channel.address;
@@ -42,29 +46,33 @@ export function createOutboundPort({ settings, people, sender, signing, linkTo, 
     level: async (scope: TenantScope, to: OutboundTarget) => levelOf(lineOf(to), await people.get(scope, lineOf(to)), to.customerId),
     async send(scope, to, message) {
       const line = lineOf(to);
-      const [set, person] = [await settings.current(scope), await people.get(scope, line)];
-      if (!set) throw final('off');
-      if (!person || !isOpen(person.at, now())) throw final('window_closed');
-      if (message.from === 'person' && levelOf(line, person, to.customerId) === 'anonymous') throw final('signed_out');
-      for (const [index, part] of personMessages(message).entries()) {
-        const went = await sender.send(scope, set, { line, ref: refOf(line, `m.${digest(message.id)}.${index}`), to: person.to, wroteAt: person.at, message: part });
-        if (went.how === 'never') throw final(went.why);
-        if (went.how === 'unknown') throw final('not_known');
-        if (went.how === 'waits') throw new PlatformError(ErrorCodes.UNAVAILABLE, 'whatsapp: the provider takes nothing at the moment', { details: { reason: 'refused' } });
-      }
+      await unlessErased(erasures, { people, inbox, sender }, scope, line, to.customerId, async () => {
+        const [set, person] = [await settings.current(scope), await people.get(scope, line)];
+        if (!set) throw final('off');
+        if (!person || !isOpen(person.at, now())) throw final('window_closed');
+        if (message.from === 'person' && levelOf(line, person, to.customerId) === 'anonymous') throw final('signed_out');
+        for (const [index, part] of personMessages(message).entries()) {
+          const went = await sender.send(scope, set, { line, ref: refOf(line, `m.${digest(message.id)}.${index}`), to: person.to, wroteAt: person.at, message: part });
+          if (went.how === 'never') throw final(went.why);
+          if (went.how === 'unknown') throw final('not_known');
+          if (went.how === 'waits') throw new PlatformError(ErrorCodes.UNAVAILABLE, 'whatsapp: the provider takes nothing at the moment', { details: { reason: 'refused' } });
+        }
+      });
     },
     async waits(scope, to, messageId) {
       const line = lineOf(to);
       const set = await settings.current(scope);
       const name = digest(messageId);
-      let person = await people.get(scope, line);
-      if (!set || !person || !isOpen(person.at, now()) || person.waits?.includes(name) === true) return;
-      person = await people.change(scope, line, (old) => ({ ...old, waits: [...(old.waits ?? []), name].slice(-WAITS_KEPT) }));
-      const address = person && (await linkTo(scope, person));
-      const code = address && (await signing.offer(scope, line));
-      if (!person || !address || code === undefined) return;
-      const messages = withLink([words('waits', person.locale), words('signInOffer', person.locale)].join('\n\n'), words('signIn', person.locale), address(code));
-      for (const [index, message] of messages.entries()) await sender.send(scope, set, { line, ref: refOf(line, `w.${name}.${index}`), to: person.to, wroteAt: person.at, message });
+      await unlessErased(erasures, { people, inbox, sender }, scope, line, to.customerId, async () => {
+        let person = await people.get(scope, line);
+        if (!set || !person || !isOpen(person.at, now()) || person.waits?.includes(name) === true) return;
+        person = await people.change(scope, line, (old) => ({ ...old, waits: [...(old.waits ?? []), name].slice(-WAITS_KEPT) }));
+        const address = person && (await linkTo(scope, person));
+        const code = address && (await signing.offer(scope, line));
+        if (!person || !address || code === undefined) return;
+        const messages = withLink([words('waits', person.locale), words('signInOffer', person.locale)].join('\n\n'), words('signIn', person.locale), address(code));
+        for (const [index, message] of messages.entries()) await sender.send(scope, set, { line, ref: refOf(line, `w.${name}.${index}`), to: person.to, wroteAt: person.at, message });
+      });
     },
   } satisfies OutboundPort);
 }

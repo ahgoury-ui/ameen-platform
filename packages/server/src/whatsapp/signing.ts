@@ -5,9 +5,8 @@
  * theirs to somebody else would be signed in as them. Decision 0124.
  */
 import { ErrorCodes, isPlatformError, isoTimestamp, type AuditLedgerPort, type Clock, type CryptoRegistry, type ErasurePort, type JsonObject, type KeyValueStore, type Principal, type TenantScope } from '@ameen/kernel';
-import { keyOf, lineOf, type Pressed, type People, type Person, type SignedIn } from './people.js';
+import { SIGNINS, keyOf, lineOf, type Pressed, type People, type Person, type SignedIn } from './people.js';
 
-export const SIGNINS = 'server.whatsapp.signins';
 const LINK_MS = 10 * 60_000;
 const LONGEST_MS = 3_600_000;
 const TRIES = 5;
@@ -102,7 +101,14 @@ class Links implements Signing {
     const until = this.#now() + LINK_MS;
     const link: Link = { line: keyOf(line), until };
     await kv.set(scope, SIGNINS, this.#digest(code), link as unknown as JsonObject, { ttlMs: LINK_MS });
-    const person = await people.change(scope, line, (old) => ({ ...old, signing: { link: this.#digest(code), until } }));
+    let before: string | undefined;
+    const person = await people.change(scope, line, (old) => {
+      before = old.signing?.link;
+      return { ...old, signing: { link: this.#digest(code), until } };
+    });
+    // Erased meanwhile, or replaced: the one that is of no use goes.
+    const useless = person ? before : this.#digest(code);
+    if (useless !== undefined) await kv.delete(scope, SIGNINS, useless);
     return person && code;
   }
 

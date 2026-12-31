@@ -96,7 +96,9 @@ class Talk {
     const caller = callerOf(scope, line, person, now());
     const answer = await this.#lastAnswer(scope, person);
     const request = await channel.toTurn(scope, { sessionId: person.sessionId, messageId: item.id, input, locale: person.locale, receivedAt: this.#writtenAt(person, item, answer), line }, caller);
-    const response = await runtime.run(scope, request);
+    const { disclosure, ...whole } = await runtime.run(scope, request);
+    // It can have been told before, with a sentence of the channel or a question for a consent.
+    const response: TurnResponse = { ...whole, ...(disclosure && person.noticed !== true ? { disclosure } : {}) };
     // Nothing was done yet: another turn runs, or its server stopped. The same turn twice is its answer.
     if (response.status === 'failed' && response.error?.code === ErrorCodes.UNAVAILABLE && response.error.retryable && response.turnId !== item.failedTurn && now() - item.seen < PATIENCE_MS) throw new NotNow(response.turnId);
     const missing = answer.known ? [] : [words('mayBeMissing', person.locale)];

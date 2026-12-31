@@ -11,6 +11,7 @@ import {
 export const PEOPLE = 'server.whatsapp.people';
 export const NUMBERS = 'server.whatsapp.numbers';
 export const LINKED = 'server.whatsapp.linked';
+export const SIGNINS = 'server.whatsapp.signins';
 const HOUR = 3_600_000;
 const KEPT_MS = 48 * HOUR;
 const NUMBER_MS = 400 * 24 * HOUR;
@@ -159,6 +160,7 @@ export function createPeople({ kv, keys, crypto, now }: PeopleDeps): People {
       const { person } = await read(scope, line);
       if (person?.signedIn) await linked.remove(scope, person.signedIn.customerId, keyOf(line));
       if (await kv.delete(scope, PEOPLE, keyOf(line))) gone += 1;
+      if (person?.signing) await kv.delete(scope, SIGNINS, person.signing.link);
       const { items } = await kv.list(scope, NUMBERS, { prefix: `${keyOf(line)}.`, limit: 500 });
       for (const { key } of items) {
         await kv.delete(scope, NUMBERS, key.slice(key.indexOf('.') + 1));

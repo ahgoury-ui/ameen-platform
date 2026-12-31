@@ -6,7 +6,8 @@
 import { ErrorCodes, isPlatformError, isoTimestamp, type AuditLedgerPort, type Clock, type ErasurePort, type JsonObject, type Tenant, type TenantScope } from '@ameen/kernel';
 import { localeOf } from './answers.js';
 import type { Inbox, Item, Parcel, Waiting } from './inbox.js';
-import type { People, Person } from './people.js';
+import { signedInNow, type People, type Person } from './people.js';
+import { unlessErased } from './personal.js';
 import { isOpen, refOf, type Sending } from './sender.js';
 import type { SettingsStore, WhatsAppSettings } from './settings.js';
 import { NotNow, personMessages, type Outcome } from './talk.js';
@@ -57,7 +58,7 @@ class Run {
       const name = before === undefined ? of : `${of}.${item.id}`;
       parcels.push(...personMessages(message).map((one, index) => ({ ref: refOf(line, `${name}.${index}`), of, message: one })));
     }
-    return [...parcels, ...outcome.messages.map((message, index) => ({ ref: refOf(line, `a.${item.id}.${index}`), of: 'answer', message }))];
+    return [...parcels, ...outcome.messages.map((message, index) => ({ ref: refOf(line, `${item.asked ? 'b' : 'a'}.${item.id}.${index}`), of: 'answer', message }))];
   }
 
   /** What a message makes of the conversation is written before the answer is, and the answer before it is sent. */
@@ -82,6 +83,8 @@ class Run {
     const broken = new Set<string>();
     for (const { ref, of, message } of item.out ?? []) {
       if (broken.has(of)) continue;
+      // Erased in between: nothing more is said to them.
+      if (!(await people.get(scope, line))) return true;
       const went = await sender.send(scope, set, { line, ref, to: person.to, wroteAt: person.at, message });
       if (went.how === 'waits') return false;
       // A question whose first part did not arrive is not asked.
@@ -93,7 +96,7 @@ class Run {
   }
 
   async #one(scope: TenantScope, line: string, found: Waiting): Promise<'done' | 'later'> {
-    const { settings, people, inbox, erasures, tenant, sender } = this.#deps;
+    const { settings, people, inbox, tenant } = this.#deps;
     let waiting = found;
     const { item } = waiting;
     const set = await settings.current(scope);
@@ -103,12 +106,16 @@ class Run {
       await inbox.done(scope, line, waiting);
       return 'done';
     };
-    // Erased, or answered before by a server that this notice overtook.
-    if (!person || (item.state === 'new' && (await inbox.isDone(scope, line, item)))) return over();
+    // Erased: nothing is noted of it either.
+    if (!person) {
+      await inbox.forget(scope, line);
+      return 'done';
+    }
+    // Answered before by a server that this notice overtook.
+    if (item.state === 'new' && (await inbox.isDone(scope, line, item))) return over();
     if (!set) return over('channel_off');
     if (item.state === 'new') {
       if (!isOpen(item.at, this.#now())) return over('too_late');
-      const stamp = await erasures.stamp(scope, line);
       const locale = localeOf(tenant(), item.content.kind === 'text' ? item.content.text : undefined, person.locale);
       try {
         waiting = await this.#answer(scope, line, waiting, locale === person.locale ? person : ((await people.change(scope, line, (old) => ({ ...old, locale }))) ?? person));
@@ -117,27 +124,24 @@ class Run {
         await inbox.write(scope, waiting, { ...item, tries: (item.tries ?? 0) + 1, ...(error.failedTurn === undefined ? {} : { failedTurn: error.failedTurn }) });
         return 'later';
       }
-      await erasures.holds(scope, line, stamp).catch(async (error: unknown) => {
-        await Promise.all([people.forget(scope, line), inbox.forget(scope, line), sender.forget(scope, line)]);
-        throw error;
-      });
     }
     if (!(await this.#sendAll(scope, line, waiting, person, set))) return 'later';
     if (waiting.item.holds !== true) return over();
     const { out: _sent, holds: _held, people: _people, ...rest } = waiting.item;
-    await inbox.write(scope, waiting, { ...rest, state: 'held' });
+    await inbox.write(scope, waiting, { ...rest, state: 'held', asked: true });
     return 'done';
   }
 
   async line(scope: TenantScope, line: string): Promise<Ran> {
-    const { inbox, leaseMs } = this.#deps;
+    const { inbox, people, sender, erasures, leaseMs } = this.#deps;
     const hold = await inbox.hold(scope, line, leaseMs);
     if (!hold) return 'busy';
     try {
       for (let waiting = await inbox.next(scope, line); waiting; waiting = await inbox.next(scope, line)) {
         // Each message has the whole time. Whoever lost the line leaves it to whoever has it.
         if (!(await hold.renew())) return 'busy';
-        if ((await this.#one(scope, line, waiting)) === 'later') return 'later';
+        const signedIn = signedInNow(await people.get(scope, line), this.#now());
+        if ((await unlessErased(erasures, { people, inbox, sender }, scope, line, signedIn?.customerId, () => this.#one(scope, line, waiting as Waiting))) === 'later') return 'later';
       }
       return 'done';
     } catch (error) {

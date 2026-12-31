@@ -37,6 +37,8 @@ export interface Item {
   readonly out?: readonly Parcel[];
   /** Once that was sent, the message waits for a consent. */
   readonly holds?: true;
+  /** It has had one answer, the question for the consent. What comes now is another. */
+  readonly asked?: true;
   /** The last message of a person that goes with it. */
   readonly people?: string;
   /** How often its turn could not be run. */

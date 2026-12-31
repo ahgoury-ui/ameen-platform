@@ -52,7 +52,7 @@ test('a damaged ledger: one person of the operator\'s sees the damage, two let i
   assert.equal((await ask(PLATFORM, 'demo-owner', `/platform/changes/${change.id}/apply`, { body: {} })).status, 409);
   assert.equal((await ask(PLATFORM, 'demo-operator', `/platform/changes/${change.id}/decision`, { body: { approve: true } })).status, 403);
   // An answer to other damage than there is does not pass either.
-  assert.equal((await ask(PLATFORM, 'demo-owner-2', `${at}/recovery`, { body: { state: { ...damage.state, value: `A${damage.state.value.slice(1)}` }, reason: 'something else' } })).status, 409);
+  assert.equal((await ask(PLATFORM, 'demo-owner-2', `${at}/recovery`, { body: { state: { ...damage.state, value: `${damage.state.value.startsWith('A') ? 'B' : 'A'}${damage.state.value.slice(1)}` }, reason: 'something else' } })).status, 409);
   await world.decide(PLATFORM, 'demo-owner', 'demo-owner-2', change.id);
   const { verification } = await ok(SHOP, 'demo-auditor', '/audit/verify', { body: {} });
   assert.equal(verification.ok, true);

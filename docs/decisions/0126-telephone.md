@@ -1,0 +1,117 @@
+# 0126 — The telephone: calls that come in, as steps of the same turns
+
+Date: 2026-12-31. Work package: WP18, part B, second piece. It goes on from [0125](0125-voice.md), whose rules for what was heard, for a yes and for the spoken words hold here unchanged. Written before the code; what the build changes is changed here. The guide: [Telephone](../guides/telephone.md).
+
+**In one sentence.** The provider of the telephone line asks the platform after each thing the caller says or presses what to say next, each such request is signed and numbered, and what is said is the answer of one governed turn.
+
+It is off until two people of a tenant turn it on. It was written against the public documentation of one provider and a stand-in in that form, and **never tried on a real line**. Only calls that come in: calling somebody is WP21.
+
+## Steps, and no stream of sound
+
+0125 said that the telephone would need a stream. Reading what providers offer changed that, and this is the one place where the brief ("a webhook and a media stream") is not followed.
+
+| | Steps (chosen) | A stream of sound |
+| --- | --- | --- |
+| What reaches us | words and how sure they are, or keys | sound, 50 times a second |
+| Who hears and speaks | the provider of the line | a speech provider of the operator's, behind the port of 0125 |
+| What we need | signed HTTP requests, as in 0124 | a WebSocket server. Node has none, so a new dependency or a protocol of our own that faces the internet |
+| When a server stops | the next request reaches another one, which has everything in the store | the call is on that server and is gone |
+| Was the question heard to its end? | yes, by its form: what must not be interrupted is played whole, and listening begins after it | reckoned from what was played, buffered and cut |
+
+What a stream would add is quicker interruption and the tenant's own choice of who hears. Neither is worth the other rows now. `CallLine` in `packages/channels` is the port: it reads a notice and writes a script, so another provider of the same kind is one more file. A provider that brings sound would be another adapter, with the port of 0125 behind it.
+
+**No model of the provider answers.** The script has four kinds of things in it: words to say, "listen or take keys", "ask us again", and the end. There is none for a model that talks by itself.
+
+## The form
+
+Vonage's Voice API, because its requests carry a signature with SHA-256 over the body, a time and an issuer (HS256), where others sign with SHA-1 and no time. Read on 2026-12-31 at `developer.vonage.com`: `voice/voice-api/ncco-reference`, `voice/voice-api/webhook-reference`, `getting-started/concepts/webhooks`, `voice/voice-api/guides/asr`, `.../guides/text-to-speech`, `voice/voice-api/concepts/numbers`.
+
+| Of the provider | What follows |
+| --- | --- |
+| 1,500 characters to say in one action | a part of an answer has 600 |
+| words that may be interrupted, or not | an answer may be, a question may not |
+| each result with a certainty from 0 to 1 | goes into the turn as `heard` |
+| it asks within 5 seconds, and 10 for a step; tries twice; then its fallback; then goes on with what it was given | an answer after 2.5 seconds at most; and behind each "listen" stands "ask us again" for the case that nobody could be reached |
+| sound is kept there only when asked (`saveAudio`) | it is told no, in words, each time |
+
+## What comes in
+
+`POST /v1/calls/answer`, `/v1/calls/step`, `/v1/calls/event`, at the tenant's own host. In this order:
+
+1. **The host says which tenant.** Where calls are off, the answer is the one of a host nobody has, before a byte of the body is read, and an address that keeps asking is no longer listened to.
+2. **The size** (64 KB), **the signature**, its time (5 minutes at most) and the digest of the body, all demanded. After 20 failures in a minute from one address, 429 and no record.
+3. **The number that was called must be the tenant's**: the secret of the provider belongs to an account, which may have other numbers.
+
+**Each step has a number.** The script of step 7 says that what comes next is step 8. A call waits for exactly one. So a request that comes twice gets the same script again, one from earlier gets nothing done, and the key of the turn is made of the call and the number. What the caller said is written down before its turn begins. Hence:
+
+- A server that is killed after a "yes" was carried out and before the answer left: the provider asks again, the same turn gives its own answer, "it was cancelled", and never "nothing was done".
+- A slow turn: after 2.5 seconds the script says "one moment" and asks us again, on whichever server. After about a minute of that, the caller is told that it is not known yet how it ended, and where they can look.
+- A caller who hangs up stops nothing: the turn comes to its end, and what waited for a yes ends unanswered. Whoever had signed in finds their requests on the site.
+
+An answer that had to wait is held against the sign-in and against erasures again right before it goes out.
+
+## Who is calling
+
+**Nobody we know.** The number of a caller can be forged and gives no level; it is **not kept and not used at all**, neither in a log nor as a digest. A caller is anonymous like somebody who opens the chat, and gets what they would get. A tenant whose customers must sign in for everything can say little on this channel, and says so.
+
+To sign in, the caller opens the tenant's site, signs in there as always, presses "I am on the telephone" in the chat, and **keys the 8 digits it shows into the telephone**.
+
+| | Why |
+| --- | --- |
+| The digits go from the site to the call, and not the other way | Digits said by the call and typed on the site would be a trap: a stranger calls, and gets a customer to type them |
+| 5 minutes, once, and a new one voids the old | |
+| The page says: only for a call you made yourself; none of our staff asks for them | **What remains**: whoever is talked into reading them out has signed a stranger in, as with any code. So it gives `authenticated` at most and never the level of a fresh proof (`step_up`), whatever the site had |
+| 5 tries in a call; after 30 wrong ones in an hour at one tenant, none is taken for the rest of it, on record | 8 digits can be guessed by many calls. Refusing all of them for an hour is the lesser harm: the site goes on |
+| Only by keys, never spoken | a room hears them, and a transcript would have them |
+| Until the call ends or the token of the site does. A call has one owner: with somebody signed in, digits are only digits | |
+
+The conversation begins anew at the sign-in. The token stays at the site, so an action that needs the customer's own token stays refused, as in 0124.
+
+- *A link by text message* was refused: it is a message we would have to send, costs, and proves the number.
+- *Voice recognition of the person* was refused: a voice can be made, and its pattern is among the data that need the strongest grounds.
+- *Date of birth and the like* was refused: others know them.
+
+## The first words
+
+An automated assistant answers, in the tenant's words; what is said is made into text by the telephone provider; no sound is kept by us; **"if you agree, press 1"** (for a tenant with two languages: 1 for the one, 2 for the other, each said in its own). Until a key is pressed nothing is listened to: consent to being transcribed cannot be given by being transcribed. Without a key it is said once more, and then the call ends. The agreement is on record, under a digest of the call. A caller who signs in must have given the consents the tenant demands; they give them on the site, and without them are not signed in.
+
+## Keys
+
+| | |
+| --- | --- |
+| 1 and 2, while a question for a yes is open | yes and no: a tap, bound to the question of this very step |
+| 0 | asks for a person, as the words would |
+| `*` | says the last thing again |
+| 8 digits, by somebody who has not signed in | the digits of the site |
+| any others | what they are: an order number, an amount. Keys are certain, so nothing is read back as heard |
+
+A spoken yes follows 0125 whole. A question is played without interruption, so listening begins after its end; that is what tells the engine so.
+
+## Silence, noise, and the end
+
+Silence is no answer. It gets the question again, then "are you still there", then goodbye. Speaking over an answer ends the answer and nothing else. **The kill switch**, safe mode and turning the channel off end the call at its next step with a sentence: nothing new is done, and what the turn before had done is still told. The provider plays what it was given to its end, so that takes one part of an answer, forty seconds at most; ending a call from our side at once would need a second key of the provider, with the power to make calls, for these seconds. A tenant sets the minutes of a day, a call has 30 of them at most, and 30 calls may begin in a minute.
+
+## A person
+
+There is no transfer in this version: it would need numbers, hours, and an answer to what is said when nobody picks up, and what a person hears of the conversation first. What there is ([0123](0123-a-person-takes-over.md)): the request is opened, and whoever takes it writes. **In a call their words are read out**, after "A member of staff writes", because the caller has no screen; 0125 does not do that in the chat, which has one. The caller is told honestly: they can stay on the line; who has signed in finds the answer on the site; who has not gets it in this call or not at all, and nobody calls back.
+
+## What is kept
+
+| | What | For |
+| --- | --- | --- |
+| `server.calls` | one record of a call under a digest of the provider's id: the number of the step, what was last heard and said, the session, who signed in. Sealed. **Not the number, and no sound** | until the call ends; two hours at most when nobody says that it did |
+| `server.calls.codes` | whose the 8 digits are, under a keyed digest of them, sealed | 5 minutes |
+| `server.calls.linked` | in which calls a customer signed in, and which digits are theirs, as digests | an hour longer than either |
+
+The turns are kept as those of the web are. An erasure ends the sign-in in a running call: the record goes, and the call ends with a sentence. Counters stand under digests.
+
+## The setting
+
+`server.calls.settings`: the number, where the provider's signing secret lies, the minutes of a day. A change `channel.calls.set`, asked for by `tenant.manage` and approved by `privacy.manage` on the words that say what passes through the provider; one person turns it off. The number is the tenant's own and no secret.
+
+## What it cannot do
+
+- It does not know who holds the telephone, nor whether a key was pressed before the question had ended: the documentation does not say what becomes of such a key.
+- The certainty is the provider's, and our limits are not measured on real lines.
+- It speaks with the provider's standard voice for the language, and hears Arabic as one spoken variety, that of the tenant's locale or else ar-SA.
+- Nobody is told by us that the provider keeps no text of what it heard: that is its terms, and the change says so.

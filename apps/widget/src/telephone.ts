@@ -33,7 +33,7 @@ export class Telephone {
     const { document } = options;
     this.#says = element(document, 'p', { attributes: { role: 'status', dir: 'auto' } });
     this.#digits = element(document, 'output', { className: 'digits', attributes: { dir: 'ltr' } });
-    this.#open = element(document, 'button', { attributes: { type: 'button' }, onClick: () => (this.#show.getAttribute('data-shown') === 'true' || this.#digits.textContent !== '' ? this.quiet() : this.#ask()) });
+    this.#open = element(document, 'button', { attributes: { type: 'button' }, onClick: () => (this.#says.textContent === '' ? this.#ask() : this.quiet()) });
     this.#show = element(document, 'button', { attributes: { type: 'button' }, onClick: () => void this.#get() });
     this.element = element(document, 'section', { className: 'telephone' }, [this.#open, this.#says, this.#digits, this.#show]);
     this.#draw('');

@@ -45,15 +45,22 @@ test('nothing that names a customer outlives the index by which an erasure finds
   const ends = new Map<string, number>();
   const { world, before } = await place(t);
   before((call, args) => {
-    if (call === 'kv.set' && /^server\.calls(\.codes|\.linked)?$/.test(String(args[1]))) ends.set(String(args[1]), world.now() + Number(args[4]?.ttlMs));
+    if (call === 'kv.set' && /^server\.calls(\.codes|\.linked)?$/.test(String(args[1]))) ends.set(`${args[1]}/${args[2]}`, world.now() + Number(args[4]?.ttlMs));
   });
   const call = await world.signedIn('cust-1');
   await call.say('hello');
   await world.digitsOf('cust-1');
   before(undefined);
-  assert.deepEqual([...ends.keys()].sort(), ['server.calls', 'server.calls.codes', 'server.calls.linked']);
   assert.ok([...ends.values()].every(Number.isFinite));
-  assert.ok((ends.get('server.calls.linked') ?? 0) > Math.max(ends.get('server.calls') ?? Infinity, ends.get('server.calls.codes') ?? Infinity) - 5 * 60_000);
+  let pairs = 0;
+  for (const [place, until] of ends) {
+    const [, mark, name] = /^server\.calls\.linked\/[^.]+\.(call|code)\.(.+)$/.exec(place) ?? [];
+    if (mark === undefined) continue;
+    pairs += 1;
+    const held = ends.get(mark === 'call' ? `server.calls/${name}` : `server.calls.codes/${name}`);
+    assert.ok(held !== undefined && until > held, `${place} ends before what it leads to`);
+  }
+  assert.equal(pairs, 3, 'the call, the digits that were used in it, and those shown after');
 });
 
 for (const [name, begin, act] of [

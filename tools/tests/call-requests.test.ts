@@ -4,7 +4,7 @@ import { connect } from 'node:net';
 import { test } from 'node:test';
 import { createCallSimulator, wrongIn } from '../lib/call-simulator.mjs';
 import { send, type Answer } from '../lib/http-client.mjs';
-import { CALLER, NUMBER, SECRET, SHOP, callWorld, said, type CallWorld } from './call-kit.js';
+import { CALLER, NUMBER, SECRET, SHOP, callWorld, said, scope, type CallWorld } from './call-kit.js';
 
 const HOTEL = 'demo-hotel';
 const ANSWER = '/v1/calls/answer';
@@ -45,7 +45,7 @@ test('without the signature of its very bytes nothing is looked at, kept or answ
   for (const [reason, authorization, changed = body] of wrong) assert.equal((await post(world, ANSWER, changed, authorization)).status, 401, reason);
   assert.deepEqual(await reasons(world), wrong.map(([reason]) => reason));
   for (const path of ['/v1/calls/step?n=1', '/v1/calls/event']) assert.equal((await post(world, path, body)).status, 401, path);
-  assert.deepEqual((await world.server.modules.store.storage.kv.list({ tenantId: world.tenant.id } as never, 'server.calls', {})).items, []);
+  assert.deepEqual((await world.server.modules.store.storage.kv.list(scope, 'server.calls', {})).items, []);
   assert.equal((await post(world, ANSWER, body, world.simulator.sign(body))).status, 200);
   for (let tries = wrong.length + 2; tries < 20; tries += 1) await post(world, ANSWER, body);
   const count = (await reasons(world)).length;
@@ -72,7 +72,6 @@ test('the number of the caller, what they said and the secrets stand in no log, 
   await world.server.modules.refusals.settled();
   const { storage } = world.server.modules.store;
   const kept: string[] = [];
-  const { scope } = await import('./call-kit.js');
   for (const namespace of (await storage.holdings.list(scope, 'kv', { limit: 1000 })).items) for (const { key, value } of (await storage.kv.list(scope, namespace, { limit: 500 })).items) kept.push(`${namespace}/${key}=${JSON.stringify(value)}`);
   const ledger = JSON.stringify((await world.server.modules.trust.ledger.read(scope, { limit: 1000 })).records);
   assert.ok(kept.some((one) => one.startsWith('server.calls/')), 'the call is there');

@@ -136,7 +136,7 @@ So **an approval by staff never replaces the customer's confirmation**, and most
 | decide on an approval | `actions.confirm` |
 | report an event, end a run with a reason | `conversations.handle` |
 
-Nobody can skip a step, change a value or move a run. Ending one calls nothing back. In the console: a screen with what waits for an approval first. A workflow is written as the JSON of the overlay; an editor for it was not asked for. A queue of people is part C: until then `handoff` ends the run with the name of the queue, as today.
+Nobody can skip a step, change a value or move a run. Ending one calls nothing back. What was decided or reported is shown as waiting for nobody, also before the run has gone on. Where the action is no longer the one the customer said yes to, the approval is shown as changed: the console offers no decision, and one that is sent all the same does not get the action carried out. In the console: a screen with what waits for an approval first. A workflow is written as the JSON of the overlay; an editor for it was not asked for. A queue of people is part C: until then `handoff` ends the run with the name of the queue, as today.
 
 ## Bounds
 
@@ -146,7 +146,7 @@ Nobody can skip a step, change a value or move a run. Ending one calls nothing b
 
 - A run whose outcome is not known waits for a person, 7 days at most, and then ends as not known. If staff recorded the outcome, there is no result: a later step that reads one ends the run as failed.
 - An event is reported by a person. A tenant's system has no way in for it.
-- The customer hears of an approval only when they write again, unless the workflow notifies them through an action. No pack that ships has such an action.
+- The customer hears of an approval only when they write again, unless the workflow notifies them through an action. No pack that ships has such an action. The generic pack ships a workflow with an approval, `stop-delivery`, and is a pack of format 3 for it.
 - The customer can end a run only while it asks them something. Otherwise staff do.
 - A node suspended for longer than the gateway keeps its records (7 days) could still send an old request. Nothing here sees that.
 - What was approved is an action with its values, not what the tenant's system makes of it.

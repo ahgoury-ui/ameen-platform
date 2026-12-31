@@ -1,0 +1,91 @@
+# Usage, plans and invoices
+
+What each tenant used is counted from its own signed ledger. A plan, if a tenant has one, says what is included and what happens above it. At the end of a month the count is closed and an invoice is made. Why it is built so: decision [0127](../decisions/0127-what-is-counted-and-what-it-may-cost.md).
+
+**Without a plan nothing changes.** The tenant is counted, and that is all: no limit, no invoice, no notice.
+
+## What one of each is
+
+| In a plan | One is |
+|---|---|
+| `turns` | a message that the assistant answered, asked back about, asked to confirm or to sign in for, or handed to a person |
+| `conversations` | the first such message of a session, and those in the 24 hours after it. A sign-in begins another session, and so another conversation |
+| `actions` | a change that was carried out in your system, by its signed receipt. Look-ups are shown and are no measure of a plan |
+| `voiceMinutes` | sound that was understood, and answers that were spoken. Seconds are added up over the month, and a minute that was begun is one |
+| `messages.web`, `messages.whatsapp` | the turns of a channel, and the messages on it that people of the tenant answered |
+
+Not counted: what was refused, turned away or failed; the same message or sound again; a message whose customer had to wait because our server had stopped; silence. A month is a calendar month in UTC.
+
+## For a tenant
+
+**Plan and use** in the console, under Rules and limits (`GET /plan`, `GET /plan/periods`): the plan, what is used of it, what the month comes to so far, the closed months and how each invoice stands. A closed month does not change any more. Whatever comes late is in the month after, which says how much of it was late.
+
+Near a limit (at 80 %, or where the plan says) and at it, the ledger gets the entries `metering.limit.near` and `metering.limit.reached`. They show under Audit, and go to your own security system if [Security events](security-export.md) is on.
+
+**When a limit is reached** the plan either charges for more, or takes no *new* request until the month is over. Then customers are told so in their language. They can still answer a question that is open, confirm or cancel, and go on with a person. With several servers a few turns more than the limit can get through, for ten seconds at most.
+
+**No plan touches** erasure and access requests, exports, the archive, the ledger, the switch that stops the assistant, sign-in, roles or approvals.
+
+### Check it yourself
+
+Export the ledger and its public keys as the guide [Trust](trust.md#verifying-an-export-offline) says, then:
+
+```
+npm run verify:usage -- shop.jsonl --keys keys.json --ledger tenant/demo-shop --lines
+```
+
+It verifies the ledger, counts every month again and compares it with what was stated. `--lines` prints the lines of each invoice, `--json` everything. Exit code 0: all of it is right; 1: something is not; 2: the check could not be made. Of a month whose records retention has removed it says *stated, not counted again*.
+
+## For the operator
+
+Everything is under **Plans and invoices** at the platform's own host.
+
+### Write a plan
+
+A plan is a JSON document. There are four [examples](example-plans/) with **made-up names and amounts**, in `XTS`, the currency code that is kept for tests. The platform has no prices of its own.
+
+| Field | |
+|---|---|
+| `id`, `title` | short name; the name to show, in `en` and `ar` |
+| `edition` | `cloud`, `dedicated` or `private`. It is shown and has no effect of its own |
+| `currency`, `fee` | three letters; the amount for each month, as text such as `"99.50"` |
+| `features` | of `voice` and `whatsapp`: which of them may be switched on |
+| `measures` | for each measure above: `included`, and `above`: `"stop"` or `{ "price": "0.10" }`. `actions` and `messages.…` cannot stop, only be charged. What is not named is neither limited nor charged |
+| `warnAtPercent` | when the tenant is told. 80 without it |
+
+1. **Add a plan or a version** (`POST /platform/plans`). A second person of the platform decides. A version never changes; the same id again makes the next one.
+2. **Give a plan** (`POST /platform/tenants/:id/plan`) with the version, the first month it is for, and the account under which your billing system knows the customer. A second person decides. One month has one plan. Leave the plan out to take it off.
+
+Every server knows within ten seconds. A channel that is on stays on when the new plan does not have it, so that nobody is cut off; **On, but not in the plan** shows it, and what to do is for you and the tenant to agree.
+
+### Invoices
+
+One hour after a month is over the caretaker closes it and makes an invoice for each tenant with a plan. No amount is rounded, and there is no tax: both belong to the system that sends the invoice.
+
+- As delivered, an invoice is `ready` and **nothing is sent**. Take it with **Save as a file**, send it with your own system, and then say what became of it: `accepted`, `paid`, `refused` or `not_known`. One person may, with a reason, and it is on the platform's ledger.
+- A system that sends invoices can be put in its place: give `startServer` a `billing`, an implementation of `BillingPort` from the kernel. Before you use one, run `holdsThePort` in `tools/tests/billing-port.ts` over it. It has to keep one promise above all: the same id twice is one invoice. There is none for a payment company in this repository.
+- An invoice is looked up before it is sent again. `not_known` means that nobody can say; it is asked again every hour.
+- There is no field for a card. An account that looks like the number of a card is refused.
+
+**When a tenant is erased** its month is closed early and its invoice is made first. Invoices stay with the platform: the name of the tenant, figures and amounts, nothing about a customer. Nothing removes them by itself; how long they are to be kept is for your accountants. If the last month could not be closed, the erasure goes on, and the platform's ledger has `platform.tenant.usage_not_settled`.
+
+**What models cost you** is shown beside it for the last closed month. It is your cost, not a price: no plan can name it, and it is not on the page of the tenant's plan. The tenant sees the same calls under Cost, beside its own budget, as before.
+
+## When something does not work
+
+| You see | It means |
+|---|---|
+| `usage.trouble` in the log, with `limit of …` | the count of a tenant could not be read. Its customers are served meanwhile; decision 0127 says why |
+| `usage.trouble` with `tenant …` or `invoice …` | the caretaker could not count, close or send, and tries again in its next round |
+| `voice.not_counted` | a sound could not be written to the ledger. It was free |
+| 409 when a plan is given | the plan was changed since you asked, or the month is closed: ask again |
+| "Everything is counted" says no | there is more in the ledger than one look reads, for instance after an update. The caretaker goes on |
+
+## Known limits
+
+- The length of what is spoken is computed from its letters: an estimate, the same for everybody.
+- Sound is counted on the web. A voice note on WhatsApp is not heard at all as yet.
+- Records from before this version name no channel and no conversation.
+- No plan can change in the middle of a month, and there are no years, discounts or credits: that is for the system that sends invoices.
+- When a server stops after a sound was counted and before the text came back, a customer who speaks again has two sounds counted. The same recording sent again is one.
+- Somebody at the operator who writes a wrong amount into a plan and finds a second person to agree has put it into force: the platform checks the form of a plan, not its sense.

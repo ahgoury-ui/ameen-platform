@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { cryptoRegistry, platformScope, tenantScope, withTenant, type BillingInvoice, type BillingPort, type BillingState, type JsonObject, type PublicKeyRecord, type StoragePort, type Tenant, type TenantId } from '@ameen/kernel';
 import { MemoryStore, type StoreAdapter } from '@ameen/store';
-import { Recounter, createLocalSigner, createTrust, type LedgerRecord, type Recount } from '@ameen/trust';
+import { LEDGER_STREAM, Recounter, createLocalSigner, createTrust, type LedgerRecord, type Recount } from '@ameen/trust';
 import { createMetering, type Metering } from '../src/metering/index.js';
 import { INVOICES, type Invoice } from '../src/metering/invoices.js';
 import { createTenantUsage, type TenantUsage, type UsageDeps } from '../src/metering/usage.js';
@@ -67,6 +67,8 @@ export interface Office {
   invoices(): Promise<readonly Invoice[]>;
   /** The ledger as it is exported. */
   exported(): Promise<string[]>;
+  /** The last records of the ledger are lost, and others written in their place. */
+  loses(count: number, others: () => Promise<void>): Promise<void>;
   /** Takes away what is older, as retention does. */
   purge(before: number): Promise<unknown>;
 }
@@ -91,16 +93,19 @@ export async function office(): Promise<Office> {
     if (first && failing.how === 'after') await write();
     throw new Error('the store is away');
   };
-  const { documents, events, kv } = store.storage;
+  const { documents, kv } = store.storage;
+  // Where the ledgers are: another place once some of it was lost.
+  let { events } = store.storage;
+  const present: StoragePort['events'] = { append: (...args) => events.append(...args), read: (...args) => events.read(...args), bounds: (...args) => events.bounds(...args), trim: (...args) => events.trim(...args), subscribe: (...args) => events.subscribe(...args) } as StoragePort['events'];
   const storage: StoragePort = {
     ...store.storage,
     documents: { get: documents.get, query: documents.query, put: (...args) => writes(() => documents.put(...args)), delete: (...args) => writes(() => documents.delete(...args)) } as StoragePort['documents'],
-    events: { ...events, read: events.read, subscribe: events.subscribe, append: (...args) => writes(() => events.append(...args)) } as StoragePort['events'],
+    events: { ...present, append: (...args) => writes(() => present.append(...args)) } as StoragePort['events'],
     kv,
   };
   const signer = createLocalSigner([cryptoRegistry.generateSigningKeyPair('ed25519', { kid: 'ledger-2027' }).privateKey], { clock });
   const trustOn = (on: StoragePort) => createTrust({ storage: on, signer, clock, checkpointEvery: 0, pause: async () => undefined });
-  const { ledger } = trustOn(store.storage);
+  const { ledger } = trustOn({ ...store.storage, events: present });
   const tenants = Object.fromEntries([SHOP, HOTEL].map(({ tenantId }) => [tenantId, tenantOf(tenantId)]));
   for (const tenant of Object.values(tenants)) await store.platform.tenants.put(platformScope(), tenant, { ifVersion: 0 });
   const inside = <T>(work: () => Promise<T>, tenant = 'demo-shop'): Promise<T> => withTenant(tenants[tenant] as Tenant, work);
@@ -136,6 +141,16 @@ export async function office(): Promise<Office> {
       const lines: string[] = [];
       for await (const line of ledger.export(SHOP)) lines.push(line);
       return lines;
+    }),
+    loses: (count, others) => inside(async () => {
+      const kept = (await events.read(SHOP, LEDGER_STREAM, { limit: 1000 })).slice(0, -count);
+      const { storage: { events: other } } = new MemoryStore({});
+      for (const { type, data } of kept) await other.append(SHOP, LEDGER_STREAM, [{ type, data }] as never);
+      events = other;
+      // As two people decide it.
+      const { state } = await ledger.damage(SHOP);
+      await ledger.recover(SHOP, { state, reason: 'the store lost it', approvedBy: ['platform:op-1', 'platform:op-2'] });
+      await others();
     }),
     purge: (before) => inside(() => ledger.purge(SHOP, { before: new Date(before).toISOString() })),
     invoices: async () => (await documents.query<JsonObject>(HOME, INVOICES, { limit: 100 })).items.map(({ value }) => value as unknown as Invoice),

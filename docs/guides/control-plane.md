@@ -75,6 +75,7 @@ API keys, customers, services and agents are refused. Lists take `limit` (at mos
 | Connecting a system | `/connect/drafts`; see [Connect your own system](connect-systems.md) |
 | Policies, models, usage | `/policies`, `/policies/check`, `/policies/effect`, `/models`, `/models/evidence`, `/usage` |
 | Cost and quality by the day | `/costs`, `/quality` (`days`, 1 to 90), `/quality/evaluations` |
+| Plan, use, invoices | `/plan`, `/plan/periods` (guide [Usage and plans](usage-and-plans.md)) |
 | Approvals, emergencies | `/changes`, `/changes/:id/effect`, `/break-glass` |
 | Conversations | `/conversations/search`, `/held-actions`, `/unfinished-actions` |
 | Workflows | `/workflow-runs`, `/workflow-runs/:id`, and `decision`, `event` and `end` below one |
@@ -87,7 +88,7 @@ API keys, customers, services and agents are refused. Lists take `limit` (at mos
 | Knowledge | `/knowledge/sources`, `/knowledge/answers`, `/knowledge/search`; for pictures `…/page`, `…/original` and `…/figures` of a source (guide [Knowledge](knowledge.md)) |
 | Receipts, evidence for auditors | `/receipts`, `/evidence/frameworks`, `/evidence/packs` (guide [Evidence](evidence.md)) |
 | Configuration as code | `/bundle` |
-| The platform | `/platform/tenants`, `/platform/models`, `/platform/models/evidence`, `/platform/releases`, `/platform/switches`, `/platform/changes`, `/platform/audit` |
+| The platform | `/platform/tenants`, `/platform/usage`, `/platform/plans`, `/platform/invoices`, `/platform/models`, `/platform/models/evidence`, `/platform/releases`, `/platform/switches`, `/platform/changes`, `/platform/audit` |
 
 ## Cost and quality
 

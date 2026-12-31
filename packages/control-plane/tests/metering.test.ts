@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { platformScope, type JsonObject } from '@ameen/kernel';
 import type { ClosedPeriod } from '../src/metering/meter.js';
-import { FEBRUARY, HOTEL, HOUR, JANUARY, MINUTE, SHOP, back, checkedPlan, office, onlyOne, type Office } from './metering-kit.js';
+import { FEBRUARY, HOTEL, JANUARY, MINUTE, SHOP, back, checkedPlan, office, onlyOne, type Office } from './metering-kit.js';
 
 const closedOf = (at: Office, scope = SHOP): Promise<readonly ClosedPeriod[]> => at.server().inside(({ meter }) => meter.closed(scope), scope.tenantId);
 
@@ -132,18 +132,31 @@ test('each tenant is counted alone, one out of service too, and one in trouble d
   assert.equal((await at.invoices()).length, 1, 'without a plan there is nothing to pay');
 });
 
-test('a count that was lost is made again from the ledger, and a ledger that lost its end takes nothing away that was used', async () => {
+test('a count that was lost is made again from the ledger', async () => {
   const at = await january();
   const { inside } = at.server();
   const { state } = await inside(({ meter }) => meter.refresh(SHOP));
   await inside(() => at.store.storage.documents.delete(SHOP, 'control.metering', 'count'));
   assert.deepEqual((await inside(({ meter }) => meter.refresh(SHOP))).state, state);
-  const found = await inside(() => at.store.storage.documents.get<JsonObject>(SHOP, 'control.metering', 'count'));
-  await inside(() => at.store.storage.documents.put(SHOP, 'control.metering', 'count', { ...found?.value, state: { ...state, after: 900 } } as unknown as JsonObject, {}));
-  await at.turn('t-4');
-  const after = (await inside(({ meter }) => meter.refresh(SHOP))).state;
-  await at.turn('t-5');
-  const last = (await inside(({ meter }) => meter.refresh(SHOP))).state;
-  assert.deepEqual([after.months['2027-01']?.turns, last.months['2027-01']?.turns], [3, 4], 'it goes on behind what is left');
-  assert.ok(at.time.now < JANUARY + HOUR);
+});
+
+test('a ledger that lost its end and grew again is counted as it is, and what is closed stays closed', async () => {
+  const at = await january();
+  at.time.now = FEBRUARY;
+  await at.server().usage.tend();
+  const before = await closedOf(at);
+  for (const id of ['f-1', 'f-2', 'f-3']) await at.turn(id);
+  await at.server().usage.tend();
+  // As many records again as were lost: by its length nobody could tell.
+  await at.loses(4, async () => {
+    await at.turn('g-1');
+    await at.entry('something.else', {});
+    await at.entry('something.else', {});
+  });
+  const { state } = await at.server().inside(({ meter }) => meter.refresh(SHOP));
+  assert.equal(state.months['2027-02']?.turns, 1);
+  at.time.now = Date.parse('2027-03-01T02:00:00.000Z');
+  await at.server().usage.tend();
+  assert.deepEqual((await closedOf(at)).slice(1), before);
+  assert.equal((await at.recount()).ok, true, 'what is stated is what the ledger holds');
 });

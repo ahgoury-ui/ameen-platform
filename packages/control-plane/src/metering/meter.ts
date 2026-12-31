@@ -56,10 +56,13 @@ export interface MeterDeps {
 type Tally = ModelsCounted;
 interface Kept {
   readonly state: CountState;
+  /** The hash of the last record that was counted. */
+  readonly head: string | null;
   readonly tally: Tally;
   readonly version: number;
 }
 const noTally = (after: number): Tally => ({ after, through: after, calls: 0, inputTokens: 0, outputTokens: 0, costs: {}, unpriced: 0 });
+const NOTHING = Object.freeze({ state: NO_COUNT, head: null, tally: noTally(0) });
 const isConflict = (error: unknown): boolean => isPlatformError(error) && error.code === ErrorCodes.CONFLICT;
 /** What is open now for somebody who asks at a time. A month that is over is not closed at once, and what comes then belongs to the next. */
 export const periodNow = (state: CountState, now: number): string => [openPeriod(state) ?? '', periodOf(now)].sort().at(-1) as string;
@@ -75,7 +78,7 @@ class Counting implements Meter {
 
   async #kept(scope: TenantScope): Promise<Kept> {
     const found = await this.#documents.get<JsonObject>(scope, METERING, COUNT);
-    return found ? { state: found.value['state'] as unknown as CountState, tally: found.value['tally'] as unknown as Tally, version: found.version } : { state: NO_COUNT, tally: noTally(0), version: 0 };
+    return found ? { state: found.value['state'] as unknown as CountState, head: found.value['head'] as string | null, tally: found.value['tally'] as unknown as Tally, version: found.version } : { ...NOTHING, version: 0 };
   }
   async #keep(scope: TenantScope, { version, ...value }: Kept): Promise<Kept> {
     const written = await this.#documents.put(scope, METERING, COUNT, { kind: COUNT, ...value } as unknown as JsonObject, { ifVersion: version });
@@ -118,16 +121,20 @@ class Counting implements Meter {
     let now = await this.#kept(scope);
     let marks = new Marks();
     for (let page = 0, lost = 0; page < pages && lost < ATTEMPTS; page += 1) {
-      const { records, bounds } = await this.#deps.ledger.read(scope, { afterSequence: now.state.after, limit: PAGE });
-      // The ledger is shorter than what was counted of it: it lost its end. What was counted was used, and stays; it goes on behind what is left.
-      if (bounds.last < now.state.after) {
-        now = await this.#keep(scope, { ...now, state: { ...now.state, after: bounds.last } });
+      const { after } = now.state;
+      // With the last one that was counted, to see that it is still the same.
+      const { records: found, bounds } = await this.#deps.ledger.read(scope, { afterSequence: Math.max(0, after - 1), limit: PAGE });
+      const [counted] = found;
+      if (after > 0 && bounds.firstRetained <= after && (counted?.sequence !== after || counted.hash.value !== now.head)) {
+        // It lost its end, and may have grown again since. The ledger is what counts, so it is counted from its beginning; a month that is closed stays closed.
+        [now, marks] = [{ ...NOTHING, version: now.version }, new Marks()];
         continue;
       }
+      const records = found.filter(({ sequence }) => sequence > after);
       if (records.length === 0) return { state: now.state, complete: true };
       const state = await this.#countPage(scope, now.state, records, bounds.firstRetained, marks);
       try {
-        now = await this.#keep(scope, { ...now, state });
+        now = await this.#keep(scope, { ...now, state, head: records.at(-1)?.hash.value ?? null });
       } catch (error) {
         if (!isConflict(error)) throw error;
         // Somebody else counted meanwhile: it goes on from where they are.

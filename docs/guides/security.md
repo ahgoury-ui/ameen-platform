@@ -106,6 +106,10 @@ The tests of each control are in the file of the model.
 | `edge-console-roles` | E I | Each role reaches exactly the routes written down for it, an auditor none that writes, and whoever was disabled is stopped at the next request |  |
 | `edge-records` | R | What staff and the platform do is on the tenant's ledger and goes to its own watch, in a published form that says nothing about a person | A sign-in to the console goes on when the ledger takes nothing, so that staff can put it right; it is then in the log and counted, and not on the ledger. |
 | `edge-log` | I<br>LLM02 | An error or a line of the log carries no token, no text of a customer, no stack trace and no session id |  |
+| `edge-usage-count` | T R | What a tenant is charged for is a function of its signed ledger, which anybody with an export can count again; a stop, a second server or a late entry counts nothing twice | It shows what the ledger holds. A sound that could not be written down is free, and the length of what is spoken is an estimate. |
+| `edge-plan-limits` | D | No plan can name what protects a tenant or its customers; a limit answers before anything is begun, and what is open can be finished | While the count cannot be read a limit does not hold, and several servers together can be over it by what runs in ten seconds. |
+| `edge-plan-people` | E I T | A plan and who has it are decided by two people of the operator; a version never changes, and each tenant sees its own usage and nobody else's |  |
+| `edge-invoices` | T R | An invoice is sent once under one id, what is not known is said so, and no number of a card has a place | No system that sends invoices is in the repository; one that is put in has to hold the same id twice as one, and the tests of the port check that. |
 
 ### Console and widget, in the browser
 

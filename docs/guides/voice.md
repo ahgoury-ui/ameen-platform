@@ -55,6 +55,7 @@ The site has to come over **https**: no browser gives a microphone to another pa
 | one sound | 30 seconds |
 | one customer, or one address for those who have not signed in | 30 minutes a day, heard and spoken |
 | a tenant | the minutes it set, for all servers together |
+| the plan of the tenant, if it has one | the voice minutes it includes, where the plan stops there ([Usage and plans](usage-and-plans.md)). Then no new sound is taken, and customers write |
 | an answer at once | about 600 letters, some forty seconds. A question is always whole |
 
 **What somebody can cost you who never agrees**: nothing of an answer is spoken for them, and nothing is heard. The notice is, before they agree; each server asks the provider for it once for a language and then has it. Whoever agreed can have answers of theirs read aloud again, up to their half hour, or that of their address.

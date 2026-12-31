@@ -2520,6 +2520,113 @@
       ]
     },
     {
+      "id": "edge-usage-count",
+      "title": "What a tenant is charged for is a function of its signed ledger, which anybody with an export can count again; a stop, a second server or a late entry counts nothing twice",
+      "layer": "edge",
+      "stride": [
+        "tampering",
+        "repudiation"
+      ],
+      "tests": [
+        {
+          "file": "tools/tests/usage-ledger.test.ts",
+          "name": "what customers did on three channels, with a stop in between, is what is shown, what is charged and what an exported ledger counts to"
+        },
+        {
+          "file": "packages/control-plane/tests/metering.test.ts",
+          "name": "a server that stops at any write of closing a month and sending its invoice, before it was written: another goes on, and nothing is twice or lost"
+        },
+        {
+          "file": "packages/control-plane/tests/metering.test.ts",
+          "name": "two servers close the same month and send the same invoice while customers go on"
+        },
+        {
+          "file": "packages/control-plane/tests/metering.test.ts",
+          "name": "what comes after a month was closed changes the next one, which says so; also when it takes back what was counted"
+        },
+        {
+          "file": "tools/tests/verify-usage.test.ts",
+          "name": "a statement that is signed and wrong is found, by whom and whatever it was signed"
+        }
+      ],
+      "limits": "It shows what the ledger holds. A sound that could not be written down is free, and the length of what is spoken is an estimate."
+    },
+    {
+      "id": "edge-plan-limits",
+      "title": "No plan can name what protects a tenant or its customers; a limit answers before anything is begun, and what is open can be finished",
+      "layer": "edge",
+      "stride": [
+        "denial_of_service"
+      ],
+      "tests": [
+        {
+          "file": "packages/control-plane/tests/plans.test.ts",
+          "name": "nothing that protects a tenant or its customers can be part of a plan, neither as a feature nor as something that is measured"
+        },
+        {
+          "file": "tools/tests/usage-limit.test.ts",
+          "name": "a new request is turned away in words on every channel, a question that waits for a yes is answered, and it is free"
+        },
+        {
+          "file": "tools/tests/usage-limit.test.ts",
+          "name": "a request that waits for a person is kept, both sides go on with it, and an erasure, an export and the kill switch work"
+        },
+        {
+          "file": "packages/control-plane/tests/limiter.test.ts",
+          "name": "while the count cannot be read a request goes on, and the trouble is told; what was used up before stays so"
+        }
+      ],
+      "limits": "While the count cannot be read a limit does not hold, and several servers together can be over it by what runs in ten seconds."
+    },
+    {
+      "id": "edge-plan-people",
+      "title": "A plan and who has it are decided by two people of the operator; a version never changes, and each tenant sees its own usage and nobody else's",
+      "layer": "edge",
+      "stride": [
+        "elevation_of_privilege",
+        "information_disclosure",
+        "tampering"
+      ],
+      "tests": [
+        {
+          "file": "tools/tests/usage-admin.test.ts",
+          "name": "a version of a plan is for good, a tenant keeps the one it was given, and both take two people"
+        },
+        {
+          "file": "tools/tests/usage-admin.test.ts",
+          "name": "each tenant sees its own and nobody else's, and what models cost is for the operator"
+        }
+      ]
+    },
+    {
+      "id": "edge-invoices",
+      "title": "An invoice is sent once under one id, what is not known is said so, and no number of a card has a place",
+      "layer": "edge",
+      "stride": [
+        "tampering",
+        "repudiation"
+      ],
+      "tests": [
+        {
+          "file": "packages/control-plane/tests/invoices.test.ts",
+          "name": "one that arrived although nobody heard so is looked up and not sent again, and not before the time of a server is over"
+        },
+        {
+          "file": "packages/control-plane/tests/invoices.test.ts",
+          "name": "one that never arrived is sent again under the same id"
+        },
+        {
+          "file": "packages/control-plane/tests/invoices.test.ts",
+          "name": "\"not known\" is kept and shown as that, and it is asked again until there is an answer"
+        },
+        {
+          "file": "tools/tests/billing-port.test.ts",
+          "name": "a company that sends them, as the tests have it: the same id twice is one invoice"
+        }
+      ],
+      "limits": "No system that sends invoices is in the repository; one that is put in has to hold the same id twice as one, and the tests of the port check that."
+    },
+    {
       "id": "apps-text",
       "title": "The widget and the console draw what came as text: markup of a customer, a model or a tenant is never run, and only web addresses become links",
       "layer": "apps",

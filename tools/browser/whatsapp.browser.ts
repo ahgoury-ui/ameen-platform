@@ -8,17 +8,40 @@ const world = browserWorld(() => ({ whatsapp: true }));
 const OFF = { en: 'demo-hotel', ar: 'demo-clinic' } as const;
 // Without a model the requests about orders are understood in English only; an answer is in the language of the last message, and so are the pages of the sign-in.
 const WORDS = {
-  en: { write: 'Your message', send: 'Send', hours: 'What are your opening hours?', order: 'Where is my order DS-20417?', cancel: 'Cancel order DS-20417' },
-  ar: { write: 'رسالتك', send: 'إرسال', hours: 'ما هي ساعات العمل؟', order: 'where is my order DS-20417', cancel: 'cancel order DS-20417' },
+  en: { write: 'Your message', send: 'Send', hours: 'What are your opening hours?', order: 'Where is my order DS-20417?', cancel: 'Cancel order DS-20417', open: /open 09:00/, signedIn: /You are signed in here/ },
+  ar: { write: 'رسالتك', send: 'إرسال', hours: 'ما هي ساعات العمل؟', order: 'where is my order DS-20417', cancel: 'cancel order DS-20417', open: /هذا ما ورد في المستند/, signedIn: /تم تسجيل دخولك هنا/ },
 } as const;
 
-/** Writes on the telephone and waits until something came back. */
-async function say(phone: Page, language: Language, text: string): Promise<void> {
-  const count = (): Promise<number> => phone.evaluate(() => document.querySelectorAll('#talk .one:not(.mine)').length);
-  const before = await count();
+interface Awaited {
+  /** In the words of what came, all of it together. */
+  readonly text?: RegExp;
+  /** A link to go to. */
+  readonly link?: true;
+  readonly button?: string;
+}
+/** What came after the last thing the customer did. */
+const cameOf = (phone: Page): Promise<{ readonly text: string; readonly link?: string; readonly buttons: readonly string[] }> => phone.evaluate(() => {
+  const all = [...document.querySelectorAll<HTMLElement>('#talk .one')];
+  const since = all.slice(all.findLastIndex((one) => one.classList.contains('mine')) + 1);
+  const links = since.flatMap((one) => [...one.querySelectorAll('a')].map(({ href }) => href));
+  return { text: since.map((one) => one.textContent ?? '').join('\n'), ...(links.length > 0 ? { link: links.at(-1) as string } : {}), buttons: since.flatMap((one) => [...one.querySelectorAll('button')].map((button) => button.textContent?.trim() ?? '')) };
+});
+/** Waits for the very thing the next step needs: an answer can be several messages, and the first of them is not the last. */
+async function until(phone: Page, what: string, { text, link, button }: Awaited): Promise<string | undefined> {
+  await phone.until(what, async () => {
+    const came = await cameOf(phone);
+    return (text === undefined || text.test(came.text)) && (link === undefined || came.link !== undefined) && (button === undefined || came.buttons.includes(button));
+  });
+  return (await cameOf(phone)).link;
+}
+/** Writes on the telephone and waits until what is meant came back. */
+async function say(phone: Page, language: Language, text: string, what: string, wanted: Awaited): Promise<string | undefined> {
+  const mine = (): Promise<number> => phone.evaluate(() => document.querySelectorAll('#talk .mine').length);
+  const before = await mine();
   await phone.fill({ role: 'textbox', name: WORDS[language].write }, text);
   await phone.click({ role: 'button', name: WORDS[language].send });
-  await phone.until('an answer came', async () => (await count()) > before);
+  await phone.until('it is written', async () => (await mine()) > before);
+  return until(phone, what, wanted);
 }
 
 for (const language of LANGUAGES) {
@@ -28,23 +51,21 @@ for (const language of LANGUAGES) {
     await phone.goto(`${world().site}/phone/demo-shop?lang=${language}`);
     await phone.evaluate((number) => void ((document.getElementById('number') as HTMLInputElement).value = number), language === 'en' ? '15550001001' : '15550001002');
     await phone.until('the telephone is a new one', () => phone.evaluate(() => document.querySelector('#talk .one') === null));
-    await say(phone, language, words.hours);
-    await say(phone, language, words.order);
+    await say(phone, language, words.hours, 'the first answer, with the notice before it', { text: words.open });
+    const link = await say(phone, language, words.order, 'a link to sign in', { link: true });
     await assertSound(phone, language, `whatsapp-phone-${language}`);
-    const link = await phone.evaluate(() => [...document.querySelectorAll<HTMLAnchorElement>('#talk a')].at(-1)?.href);
-    assert.ok(link, 'a link to sign in');
-    await say(phone, language, words.hours);
+    await say(phone, language, words.hours, 'the opening hours', { text: words.open });
     const page = await world().page();
-    await page.goto(link);
+    await page.goto(link as string);
     await assertSound(page, language, `whatsapp-sign-in-${language}`);
     await page.click({ role: 'button' });
     await page.click({ role: 'button', name: 'cust-1' });
     await page.until('the digits are there', () => page.evaluate(() => document.querySelector('.digits') !== null));
     await assertSound(page, language, `whatsapp-digits-${language}`);
-    await say(phone, language, await page.text('.digits'));
-    await say(phone, language, words.cancel);
+    await say(phone, language, await page.text('.digits'), 'the sign-in is told', { text: words.signedIn });
+    await say(phone, language, words.cancel, 'the question with its button', { button: 'Confirm' });
     await phone.click({ role: 'button', name: 'Confirm' });
-    await phone.until('it was done', () => phone.evaluate(() => (document.querySelector('#talk .one:last-child')?.textContent ?? '').length > 0 && document.querySelectorAll('#talk .mine').length === 6 && !document.querySelector('#talk .one:last-child')?.classList.contains('mine')));
+    await until(phone, 'it was done', { text: /Status: cancelled/ });
     await assertSound(phone, language, `whatsapp-done-${language}`);
   });
 

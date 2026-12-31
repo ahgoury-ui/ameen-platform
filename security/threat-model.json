@@ -1781,6 +1781,78 @@
       ]
     },
     {
+      "id": "runtime-voice-yes",
+      "title": "A yes that was spoken counts only in plain words, heard surely, and for the question that had been spoken to its end before; anything else asks again, and after the second time the request is closed with nothing done",
+      "layer": "runtime",
+      "stride": [
+        "spoofing",
+        "tampering",
+        "elevation_of_privilege"
+      ],
+      "owasp": [
+        "LLM03:2026"
+      ],
+      "tests": [
+        {
+          "file": "packages/agent-runtime/tests/heard.test.ts",
+          "name": "the question of a run stays open after two unclear answers, but no yes by voice is taken any more: a press is"
+        },
+        {
+          "file": "packages/agent-runtime/tests/heard.test.ts",
+          "name": "a write the runtime shows: a plain yes after the question was spoken to its end carries it out, once"
+        },
+        {
+          "file": "packages/agent-runtime/tests/heard.test.ts",
+          "name": "a confirmation of the gateway: a plain yes after the question was spoken to its end carries it out, once"
+        },
+        {
+          "file": "packages/agent-runtime/tests/heard.test.ts",
+          "name": "a write the runtime shows: what only sounds like a yes does nothing, and the question is said again with its values"
+        },
+        {
+          "file": "packages/agent-runtime/tests/heard.test.ts",
+          "name": "a confirmation of the gateway: what only sounds like a yes does nothing, and the question is said again with its values"
+        },
+        {
+          "file": "packages/agent-runtime/tests/heard.test.ts",
+          "name": "a write the runtime shows: after the second unclear answer the request is closed, here and at the gateway, and a yes that follows does nothing"
+        },
+        {
+          "file": "packages/agent-runtime/tests/heard.test.ts",
+          "name": "a confirmation of the gateway: after the second unclear answer the request is closed, here and at the gateway, and a yes that follows does nothing"
+        },
+        {
+          "file": "packages/agent-runtime/tests/heard.test.ts",
+          "name": "below the least certainty nothing is made of the words: no request, no value, and what waits goes on waiting"
+        },
+        {
+          "file": "packages/agent-runtime/tests/heard.test.ts",
+          "name": "what was heard passes the same way in as what is typed: a card number is taken out, an instruction is refused and not repeated"
+        },
+        {
+          "file": "tools/tests/voice-api.test.ts",
+          "name": "a text counts as spoken only as the server heard it: in this session, with this certainty, a moment ago and once"
+        },
+        {
+          "file": "tools/tests/voice-api.test.ts",
+          "name": "an action by voice: read back, asked, and done only for a plain yes to the question that was heard to its end"
+        },
+        {
+          "file": "tools/tests/voice-api.test.ts",
+          "name": "a provider that does not say how sure it is can be used, and nothing it heard is a yes"
+        },
+        {
+          "file": "apps/widget/tests/voice.test.ts",
+          "name": "a question counts as heard only when it was spoken to its end; who talks into it has not heard it"
+        },
+        {
+          "file": "tools/tests/channel-scenario.test.ts",
+          "name": "the same script spoken: the same words, figures and choices, and the same receipts"
+        }
+      ],
+      "limits": "How sure it was is what the speech provider says of itself. Which question was heard to its end is what the page says; the text and its certainty are what the server heard. Nobody is recognised by their voice: whoever is at the device of somebody who signed in speaks as them."
+    },
+    {
       "id": "edge-limits",
       "title": "A request is held to its size before it is read, to the limits per minute of its tenant and customer, and to the share of its tenant of the work in flight",
       "layer": "edge",
@@ -2197,6 +2269,127 @@
       ]
     },
     {
+      "id": "edge-voice",
+      "title": "A speech provider makes text of sound and sound of text and nothing else: it is given neither tenant nor customer, what it hears is a message like any other, and only answers of this very session and sentences of the platform are spoken",
+      "layer": "edge",
+      "stride": [
+        "spoofing",
+        "tampering",
+        "information_disclosure",
+        "denial_of_service"
+      ],
+      "owasp": [
+        "LLM02:2026",
+        "LLM06:2026"
+      ],
+      "tests": [
+        {
+          "file": "packages/server/tests/voice-speech.test.ts",
+          "name": "in production no key and no word goes to a public address in the clear"
+        },
+        {
+          "file": "tools/tests/voice-api.test.ts",
+          "name": "where voice is off, that is found out before a sound is read"
+        },
+        {
+          "file": "tools/tests/voice-api.test.ts",
+          "name": "only answers of this session and sentences of ours are said, and never words of a client"
+        },
+        {
+          "file": "tools/tests/voice-api.test.ts",
+          "name": "a provider over HTTP: what it is sent, what it may not know, and what becomes of its failures"
+        },
+        {
+          "file": "tools/tests/voice-api.test.ts",
+          "name": "what is no sound of this form, too long or silent goes to nobody"
+        },
+        {
+          "file": "tools/tests/voice-api.test.ts",
+          "name": "minutes are counted for one customer and for the tenant, and when they are used up writing goes on"
+        },
+        {
+          "file": "tools/tests/voice-api.test.ts",
+          "name": "a provider where the data of the tenant may not be is refused, when it is chosen and when it is used"
+        },
+        {
+          "file": "packages/server/tests/voice-speech.test.ts",
+          "name": "certainty is what the provider says in the form it was set to, between 0 and 1, and otherwise unknown"
+        },
+        {
+          "file": "packages/server/tests/voice-speech.test.ts",
+          "name": "the operator names providers, with a reference in place of a key; the offline one is not there in production"
+        }
+      ],
+      "limits": "The provider hears the customers and reads the answers, under its own terms. The adapter was never tried on a real one."
+    },
+    {
+      "id": "edge-voice-agreed",
+      "title": "Nobody is heard before two people of the tenant turned it on and the customer agreed in that session; no sound is kept anywhere, and the mark of the agreement goes with the session",
+      "layer": "edge",
+      "stride": [
+        "information_disclosure",
+        "repudiation",
+        "elevation_of_privilege"
+      ],
+      "owasp": [
+        "LLM02:2026"
+      ],
+      "tests": [
+        {
+          "file": "tools/tests/voice-api.test.ts",
+          "name": "the agreement holds for as long as the session, and an erasure in the moment of agreeing leaves nothing of it"
+        },
+        {
+          "file": "tools/tests/voice-api.test.ts",
+          "name": "nothing of an answer goes to the provider for a session that did not agree"
+        },
+        {
+          "file": "packages/server/tests/voice-speech.test.ts",
+          "name": "each customer is told what the second person approves that they are told"
+        },
+        {
+          "file": "apps/widget/tests/voice.test.ts",
+          "name": "its own close button and Escape turn the microphone off at once, whether or not the page around it answers"
+        },
+        {
+          "file": "apps/widget/tests/voice.test.ts",
+          "name": "whatever fails once the browser gave the microphone, it does not stay on"
+        },
+        {
+          "file": "tools/tests/voice-api.test.ts",
+          "name": "nobody can speak before the tenant turned it on, and the page then has no microphone"
+        },
+        {
+          "file": "tools/tests/voice-api.test.ts",
+          "name": "nothing is heard before the notice was agreed to in that very session, and the agreement is on record"
+        },
+        {
+          "file": "tools/tests/voice-api.test.ts",
+          "name": "a customer who signed in is heard only with the consents the operator demands"
+        },
+        {
+          "file": "tools/tests/voice-api.test.ts",
+          "name": "nobody is heard while the tenant is stopped or in safe mode"
+        },
+        {
+          "file": "tools/tests/voice-api.test.ts",
+          "name": "the sound is kept nowhere, and what is new about a person is given out and erased with their session"
+        },
+        {
+          "file": "tools/tests/voice-admin.test.ts",
+          "name": "nobody can speak until two people decided it, on exactly the words that say what passes through the provider"
+        },
+        {
+          "file": "tools/tests/voice-admin.test.ts",
+          "name": "one person turns the voice off at once; on again takes two"
+        },
+        {
+          "file": "tools/tests/voice-admin.test.ts",
+          "name": "the archive of a tenant takes the setting, and the list of personal data says what is new of a person"
+        }
+      ]
+    },
+    {
       "id": "edge-console-sign-in",
       "title": "Staff sign in with a challenge that only their browser can answer; the cookie is bound to one host, a call must come from the console's own page, and an answer to a sign-in that is no longer open signs nobody in",
       "layer": "edge",
@@ -2370,6 +2563,37 @@
           "name": "an answer to a sign-in that was no longer open is told as that, in both languages: what happened, that nobody is signed in, and what to do"
         }
       ]
+    },
+    {
+      "id": "apps-microphone",
+      "title": "The microphone is on between two presses and at no other time, never before the customer agreed, and off when the chat is closed; what was understood and every answer stand in writing",
+      "layer": "apps",
+      "stride": [
+        "information_disclosure"
+      ],
+      "tests": [
+        {
+          "file": "apps/widget/tests/voice.test.ts",
+          "name": "the first press tells what happens to the sound and records nothing; only after “I agree” is the microphone asked for"
+        },
+        {
+          "file": "apps/widget/tests/voice.test.ts",
+          "name": "the microphone goes off when the chat is hidden, at the longest time, and when it is given too late"
+        },
+        {
+          "file": "apps/widget/tests/voice.test.ts",
+          "name": "what was understood stands in the conversation and goes the way of a message; the answer is written and spoken"
+        },
+        {
+          "file": "apps/widget/tests/voice.test.ts",
+          "name": "answers are not read aloud when the customer does not want it, and nothing is lost by that"
+        },
+        {
+          "file": "apps/widget/tests/voice.test.ts",
+          "name": "what fails is told in writing, and one writes on: no microphone, nothing understood, no more minutes, turned off"
+        }
+      ],
+      "limits": "The real microphone of a browser is tried by the browser tests (tools/browser/voice.browser.ts), which are no part of these results."
     },
     {
       "id": "apps-screens",
@@ -2684,6 +2908,10 @@
     {
       "id": "line-provider",
       "title": "A customer who writes by WhatsApp writes to the provider first. It can read, delay, reorder or leave out every message and could write in a customer's name: a yes that comes over this channel is worth what the provider's word is worth. A tenant whose rules do not accept that for an action refuses the action to customers who are not signed in, or leaves the channel off (decision 0124)."
+    },
+    {
+      "id": "voice-heard",
+      "title": "A word that was heard wrong and surely, in a request that changes nothing, is answered as it was heard. What was understood stands in the conversation and is said back before figures; a change is asked for with its values first (decision 0125)."
     },
     {
       "id": "linked-not-sufficient",

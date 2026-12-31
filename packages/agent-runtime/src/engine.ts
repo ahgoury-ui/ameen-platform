@@ -50,6 +50,8 @@ export interface AgentRuntime extends TurnRunnerPort, TurnTracePort {
   readonly switches: Switches;
   /** How the tenant's turns were handled, newest first. */
   turns(scope: TenantScope, options?: TurnListOptions): Promise<TurnPage>;
+  /** The answer of a turn as it was given, for whoever has its session: to be spoken. For as long as it is kept. */
+  answer(scope: TenantScope, asked: Pick<TurnRequest, 'sessionId' | 'customer'> & { readonly turnId: string }): Promise<TurnResponse | undefined>;
   /** What people wrote to a customer who waits, and where their request stands. Not a turn. Rejects while the tenant is stopped. */
   messages(scope: TenantScope, asked: MessagesAsked): Promise<HandoffView>;
   /** The runs of the tenant's workflows. */
@@ -124,6 +126,7 @@ class Engine implements AgentRuntime {
   }
 
   readonly #newId: () => string;
+  readonly answer: AgentRuntime['answer'] = async (scope, asked) => (await this.#session(scope, sessionKeyOf(this.#crypto, asked)).result(asked.turnId))?.response;
 
   async #tenantOf(scope: TenantScope): Promise<Tenant> {
     const tenant = tryCurrentTenantContext()?.tenant ?? (await this.#options.tenant?.(scope));

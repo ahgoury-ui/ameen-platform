@@ -12,5 +12,5 @@
     "tsBuildInfoFile": "../../dist/browser/.tsbuildinfo"
   },
   "include": ["**/*.ts", "**/*.mjs"],
-  "references": [{ "path": "../../tsconfig.tests.json" }, { "path": "../../packages/server" }, { "path": "../../packages/knowledge" }, { "path": "../../packages/trust" }, { "path": "../../apps/console" }, { "path": "../../packs" }]
+  "references": [{ "path": "../../tsconfig.tests.json" }, { "path": "../../packages/server" }, { "path": "../../packages/knowledge" }, { "path": "../../packages/trust" }, { "path": "../../apps/console" }, { "path": "../../apps/widget" }, { "path": "../../packs" }]
 }

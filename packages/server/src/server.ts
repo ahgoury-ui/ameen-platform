@@ -11,7 +11,7 @@ import { createCaretaker, type Caretaker } from './caretaker.js';
 import type { TxtResolver } from './host-proof.js';
 import { createAdmin } from './http/admin.js';
 import { createAddresses } from './http/address.js';
-import { createApi } from './http/api.js';
+import { createApi, localeFor, noticeOf } from './http/api.js';
 import { loadAssets } from './http/assets.js';
 import { loadConsole } from './http/console-assets.js';
 import { createEntrance } from './http/enter.js';
@@ -121,7 +121,11 @@ async function listenerOf(modules: Modules, log: Log, refusals: Refusals, stream
   const rates = createRateLimits({ storage: store.storage, crypto: cryptoRegistry, now, onLimit: (scope, limit) => refusals.note(scope, 'server.limit.reached', limit, { limit }) });
   const sessions = createSessions({ storage: store.storage, crypto: cryptoRegistry, erasures: trust.erasures, now, onForeign: (scope) => refusals.note(scope, 'server.request.refused', 'session', { reason: 'session_of_another' }) });
   const entrance = createEntrance({ addresses: createAddresses(config.server.trustedProxies, config.server.forwardedHost), identity, platform: store.platform, web, rates, refusals, clock, perAddress: config.limits.tenantRequestsPerMinute, checksInLine: Math.floor(config.limits.tenantRequestsInFlight / 4), ...(settings.consoleHost === undefined ? {} : { consoleHost: settings.consoleHost }) });
-  const api = createApi({ runtime, channel, sessions, packs: registry, consent: trust.consent, requiredConsent: settings.requiredConsent, web });
+  const voice = modules.voice.forVisits({
+    sessions, runtime, localeOf: ({ tenant }, asked) => localeFor(tenant, asked), disclosureOf: async (scope, locale) => String((await noticeOf(registry, scope, locale))['text']),
+    onLimit: (scope) => refusals.note(scope, 'server.limit.reached', 'voice', { limit: 'voice' }),
+  });
+  const api = createApi({ runtime, channel, sessions, packs: registry, consent: trust.consent, requiredConsent: settings.requiredConsent, web, voice });
   const assets = await loadAssets(config.server.widgetDirectory);
   if (!assets.ready) log('warn', 'widget.not_built', { hint: 'npm run typecheck builds apps/widget' });
   const console = await loadConsole(config.server.consoleDirectory);
@@ -131,7 +135,7 @@ async function listenerOf(modules: Modules, log: Log, refusals: Refusals, stream
   const openapi = JSON.stringify(JSON.parse(await readFile(new URL('../openapi.json', import.meta.url), 'utf8')));
   const ready = (): Promise<boolean> => store.platform.ready(platformScope()).then(() => true);
   const whatsapp = createWhatsAppHttp({ entrance, whatsapp: modules.whatsapp, identity, outbound: modules.outbound, refusals, crypto: cryptoRegistry, clock, log, bodyMs: 10_000, production: config.environment === 'production' });
-  return createListener({ entrance, api, admin, whatsapp, assets, streams, channel, openapi, ids: createIdGenerator({ clock }), log, telemetry: modules.telemetry.port, ready, maxInFlight: config.limits.requestsInFlight, maxPerTenant: config.limits.tenantRequestsInFlight });
+  return createListener({ entrance, api, voice, admin, whatsapp, assets, streams, channel, openapi, ids: createIdGenerator({ clock }), log, telemetry: modules.telemetry.port, ready, maxInFlight: config.limits.requestsInFlight, maxPerTenant: config.limits.tenantRequestsInFlight });
 }
 
 function httpServer(listener: Listener, { role, limits, server: { keepAliveMs } }: PlatformConfig): Server {

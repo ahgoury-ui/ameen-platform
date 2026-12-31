@@ -19,6 +19,7 @@ Work packages add task guides here for the behaviour they introduce.
 - [Knowledge](knowledge.md): documents and pages, approved answers, who may see them, words that mean the same, embedding models, limits, trying it in the demo.
 - [Server](server.md): starting it, settings, the public API, the widget, restarts, what to watch, demo tenants.
 - [WhatsApp](whatsapp.md): trying it without an account, what a tenant needs later and what goes where, what customers and staff see, its limits, when nothing arrives.
+- [Voice](voice.md): letting customers speak in the chat, what the operator and the tenant do for it, what customers have, limits, kinds of cost, what the law asks in general, when something does not work.
 - [Deploy](deploy.md): the container image, one machine with Compose or systemd, the reader of documents, the key of a release, backup and restore.
 - [Observability](observability.md): objectives, alerts, dashboards for Prometheus and Grafana; what to do when an alert comes is in the [runbooks](../runbooks/README.md).
 - [Security](security.md): the threat model and the tests that hold each control, the risks that remain, the attacks in the release gate, card numbers, the scan for secrets, the review of the controls against abuse.

@@ -1,20 +1,24 @@
 /** The conversation: what the customer wrote, what came back, and what they are asked. */
 import { paintOf } from './brand.js';
 import { buttonsOf, drawCard, remainingText, type CardTools } from './cards.js';
-import { RequestFailed, type Client, type Input } from './client.js';
+import { RequestFailed, type Client, type Heard, type Input } from './client.js';
 import { element, link, webAddress } from './dom.js';
 import { People } from './people.js';
+import type { Sounds } from './sounds.js';
 import { directionOf, placeOf, textsFor, type Texts } from './texts.js';
 import type { Action, ConsentItem, Json, Opened, Reply } from './types.js';
+import { Voice } from './voice.js';
 
 export interface ChatOptions {
   readonly document: Document;
   readonly client: Client;
   /** Asks the page around the widget to hide it. */
   readonly onClose: () => void;
-  /** Gives what is filled with a color the one of the business. */
+  /** The microphone and the loudspeaker, where the browser has them. */
+  readonly sounds?: Sounds;
   /** Does something after a time, and gives what takes it back. Without it: the clock of the page. */
   readonly later?: (ms: number, work: () => void) => () => void;
+  /** Gives what is filled with a color the one of the business. */
   readonly onPaint?: (paint: { readonly fill: string; readonly on: string }) => void;
 }
 
@@ -34,6 +38,7 @@ export class Chat {
   readonly #title: HTMLElement;
   readonly #close: HTMLButtonElement;
   readonly #people: People;
+  readonly #voice: Voice;
   #texts: Texts = textsFor('en');
   #locale = 'en';
   /** The name of the assistant, when the business gave it one. */
@@ -45,9 +50,14 @@ export class Chat {
 
   constructor(options: ChatOptions) {
     this.#options = options;
-    const { document, onClose } = options;
+    const { document } = options;
+    // The microphone is off at once, and not when the page around has answered.
+    const close = (): void => {
+      this.quiet();
+      options.onClose();
+    };
     this.#title = element(document, 'h2');
-    this.#close = element(document, 'button', { className: 'close', text: '×', attributes: { type: 'button' }, onClick: onClose });
+    this.#close = element(document, 'button', { className: 'close', text: '×', attributes: { type: 'button' }, onClick: close });
     this.#notice = element(document, 'p', { className: 'notice', attributes: { dir: 'auto' } });
     this.#log = element(document, 'main', { className: 'log', attributes: { role: 'log', 'aria-live': 'polite', tabindex: '0' } });
     this.#working = element(document, 'p', { className: 'working', attributes: { role: 'status' } });
@@ -65,13 +75,24 @@ export class Chat {
       this.#submit();
     });
     document.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape') onClose();
+      if (event.key === 'Escape') close();
     });
+    const later = options.later ?? ((ms, work) => ((timer) => () => clearTimeout(timer))(setTimeout(work, ms)));
     this.#people = new People({
-      document, client: options.client, line: (parts, className, whose) => void this.#line('theirs', parts, className, whose), leave: (action) => void this.#leave(action),
-      later: options.later ?? ((ms, work) => ((timer) => () => clearTimeout(timer))(setTimeout(work, ms))),
+      document, client: options.client, leave: (action) => void this.#leave(action), later,
+      line: (parts, className, whose) => {
+        this.#line('theirs', parts, className, whose);
+        if (className.split(' ').includes('person')) this.#voice.personWrote();
+      },
     });
-    document.body.append(element(document, 'header', {}, [this.#title, this.#close]), this.#notice, this.#log, this.#people.element, this.#working, form);
+    this.#voice = new Voice({
+      document, client: options.client, sounds: options.sounds, tools: () => this.#tools(), later, send: (text, heard) => void this.#say(text, heard),
+      line: (parts, alarm) => {
+        const line = this.#line('theirs', parts, 'theirs platform', this.#texts.notice);
+        if (alarm) line.setAttribute('role', 'alert');
+      },
+    });
+    document.body.append(element(document, 'header', {}, [this.#title, this.#close]), this.#notice, this.#log, this.#people.element, this.#working, this.#voice.element, form);
     this.#speak('en');
   }
 
@@ -80,6 +101,7 @@ export class Chat {
     const conversation = ++this.#conversation;
     this.#session = undefined;
     this.#people.begin(undefined);
+    this.#voice.begin(undefined);
     this.#busy = 0;
     this.#log.replaceChildren();
     if (locale !== undefined) this.#speak(locale);
@@ -94,6 +116,7 @@ export class Chat {
       this.#speak(opened.locale);
       this.#notice.textContent = opened.disclosure.text;
       this.#people.begin({ session: opened.sessionId, locale: opened.locale, texts: this.#texts });
+      this.#voice.begin({ session: opened.sessionId, locale: opened.locale, texts: this.#texts, offer: opened.voice });
       this.#work(-1);
       // Only somebody who is known can have a request from an earlier conversation.
       if (opened.people && opened.signedIn) void this.#people.ask();
@@ -103,6 +126,11 @@ export class Chat {
       this.#work(-1);
       this.#problem(error, () => void this.start(locale));
     }
+  }
+
+  /** Nobody sees it any more: the microphone is off, and nothing is said. */
+  quiet(): void {
+    this.#voice.quiet();
   }
 
   focus(): void {
@@ -128,6 +156,7 @@ export class Chat {
     this.#working.textContent = this.#busy > 0 ? `${text}…` : '';
     this.#send.disabled = this.#busy > 0 || this.#session === undefined;
     this.#people.busy = this.#busy > 0;
+    this.#voice.busy = this.#busy > 0;
   }
 
   #submit(): void {
@@ -141,9 +170,9 @@ export class Chat {
     return { document: this.#options.document, locale: this.#locale, texts: this.#texts, press: (action) => this.#press(action), leave: () => this.#log.focus({ preventScroll: true }), say: (text) => this.#say(text) };
   }
 
-  #say(text: string): Promise<boolean> {
+  #say(text: string, heard?: Heard): Promise<boolean> {
     this.#line('mine', [element(this.#options.document, 'p', { text, attributes: { dir: 'auto' } })]);
-    return this.#turn({ kind: 'text', text });
+    return this.#turn({ kind: 'text', text, ...(heard ? { heard } : {}) });
   }
 
   #press(action: Action): Promise<boolean> {
@@ -162,16 +191,21 @@ export class Chat {
     const [session, conversation, { client }] = [this.#session, this.#conversation, this.#options];
     if (session === undefined) return false;
     const question = input.kind === 'ui_action' && (kind === 'confirm' || kind === 'cancel') ? questionOf(input.value) : undefined;
+    const spoken = input.kind === 'text' && input.heard !== undefined;
     this.#work(1);
+    if (spoken) this.#voice.waits();
     try {
       const reply = question === undefined
         ? await client.chat(session, this.#locale, key, input, () => undefined)
         : await client.confirm(session, this.#locale, key, { question, accepted: kind === 'confirm' });
-      if (conversation === this.#conversation) this.#show(reply, () => void this.#turn(input, kind, key));
+      if (conversation === this.#conversation) this.#show(reply, () => void this.#turn(input, kind, key), spoken);
       return true;
     } catch (error) {
       // The same key again: if the first try did its work after all, this gets its answer.
-      if (conversation === this.#conversation) this.#problem(error, () => void this.#turn(input, kind, key));
+      if (conversation === this.#conversation) {
+        this.#voice.quiet();
+        this.#problem(error, () => void this.#turn(input, kind, key));
+      }
       return true;
     } finally {
       if (conversation === this.#conversation) this.#work(-1);
@@ -187,8 +221,10 @@ export class Chat {
   }
 
   /** `again` sends the same message once more, for an answer that says it could not be given yet. */
-  #show(reply: Reply, again: () => void): void {
+  #show(reply: Reply, again: () => void, spoken = false): void {
     const { document } = this.#options;
+    const question = reply.ui.flatMap(({ actions }) => actions ?? []).find(({ kind }) => kind === 'confirm')?.value;
+    this.#voice.answered({ turnId: reply.turnId, question: questionOf(question) }, spoken);
     // What people wrote was there before this answer. An answer that failed may not know of any.
     if (reply.handoff || !reply.error) this.#people.take(reply.handoff ?? { state: 'none', messages: [] });
     const tools = this.#tools();

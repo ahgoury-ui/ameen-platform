@@ -34,6 +34,8 @@ export interface TransportRequest {
   readonly method: string;
   readonly headers: Readonly<Record<string, string>>;
   readonly body?: string;
+  /** Sent as they are, in place of `body`. */
+  readonly bytes?: Uint8Array;
   readonly maxResponseBytes: number;
   readonly signal: AbortSignal;
   readonly enough?: Enough;
@@ -78,6 +80,8 @@ export interface OutboundRequest {
   readonly method: string;
   readonly headers: Readonly<Record<string, string>>;
   readonly body?: string;
+  /** Sent as they are, in place of `body`. */
+  readonly bytes?: Uint8Array;
   readonly maxResponseBytes: number;
   readonly timeoutMs: number;
   readonly signal?: AbortSignal;
@@ -161,8 +165,8 @@ async function sendPinned(transport: Transport | undefined, wait: Wait, pinned: 
     throw fail(ErrorCodes.TIMEOUT, 'timeout');
   });
   try {
-    const { body, ...rest } = request;
-    const sending = transport({ url: pinned.url, address: pinned.address, family: pinned.family, method: rest.method, headers: rest.headers, maxResponseBytes: rest.maxResponseBytes, signal: stop.signal, ...(body === undefined ? {} : { body }), ...(rest.enough ? { enough: rest.enough } : {}) });
+    const { body, bytes, ...rest } = request;
+    const sending = transport({ url: pinned.url, address: pinned.address, family: pinned.family, method: rest.method, headers: rest.headers, maxResponseBytes: rest.maxResponseBytes, signal: stop.signal, ...(body === undefined ? {} : { body }), ...(bytes === undefined ? {} : { bytes }), ...(rest.enough ? { enough: rest.enough } : {}) });
     sending.catch(() => undefined);
     const reply = await Promise.race([sending, timeout]);
     // Both refusals say which status came with them: the request was received, and its sender may need to know how it was answered.

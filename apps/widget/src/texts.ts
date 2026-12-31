@@ -5,6 +5,9 @@ const EN = {
   failed: 'That did not work. Please try again.', again: 'Try again', anew: 'Start a new chat', yes: 'Yes', no: 'No', confirm: 'Confirm', cancel: 'Cancel', more: 'more', sources: 'Sources', page: 'page', sheet: 'sheet', slide: 'slide', pictured: 'read from a picture',
   agree: 'I agree', decline: 'Not now', agreed: 'Thank you. Your agreement is recorded.', nothing: 'Nothing to show.', opensNew: 'opens in a new window',
   waits: 'Waiting for a person', taken: 'A person answers you', person: 'a person', notice: 'Notice',
+  talk: 'Talk', endTalk: 'Stop and send', goOn: 'Go on', quiet: 'Do not read answers aloud', aloud: 'Read answers aloud', micOn: 'The microphone is on. Speak now.', hearing: 'Listening to what you said', speaking: 'Speaking',
+  canTalk: 'Thank you. Press “Talk”, speak, and press it again when you have finished.', noMicrophone: 'The microphone cannot be used. Allow it in your browser, or go on in writing.', nothingHeard: 'Nothing was heard. Please try again, or write.',
+  notHeard: 'That could not be heard. Please try again, or write.', noVoice: 'Speaking is not possible at the moment. Please go on in writing.', notSpoken: 'The answer could not be read aloud. It is written above.',
 };
 export type Texts = Readonly<typeof EN>;
 
@@ -13,6 +16,9 @@ const AR: Texts = {
   failed: 'لم ينجح ذلك. حاول مرة أخرى من فضلك.', again: 'حاول مرة أخرى', anew: 'ابدأ محادثة جديدة', yes: 'نعم', no: 'لا', confirm: 'تأكيد', cancel: 'إلغاء', more: 'أخرى', sources: 'المصادر', page: 'صفحة', sheet: 'ورقة', slide: 'شريحة', pictured: 'قُرئ من صورة',
   agree: 'أوافق', decline: 'ليس الآن', agreed: 'شكرًا لك. تم تسجيل موافقتك.', nothing: 'لا يوجد ما يُعرض.', opensNew: 'يفتح في نافذة جديدة',
   waits: 'بانتظار موظف', taken: 'يرد عليك موظف', person: 'موظف', notice: 'إشعار',
+  talk: 'تحدث', endTalk: 'إنهاء وإرسال', goOn: 'تابع', quiet: 'لا تقرأ الإجابات بصوت', aloud: 'اقرأ الإجابات بصوت', micOn: 'الميكروفون يعمل. تحدث الآن.', hearing: 'جارٍ الاستماع إلى ما قلته', speaking: 'جارٍ التحدث',
+  canTalk: 'شكرًا لك. اضغط «تحدث» ثم تكلم، واضغط مرة أخرى عندما تنتهي.', noMicrophone: 'لا يمكن استخدام الميكروفون. اسمح به في متصفحك أو تابع كتابةً.', nothingHeard: 'لم يُسمع شيء. حاول مرة أخرى من فضلك أو اكتب.',
+  notHeard: 'تعذّر سماع ذلك. حاول مرة أخرى من فضلك أو اكتب.', noVoice: 'التحدث غير ممكن حاليًا. تابع كتابةً من فضلك.', notSpoken: 'تعذّرت قراءة الإجابة بصوت. الإجابة مكتوبة أعلاه.',
 };
 
 const languageOf = (locale: string): string => (locale.split('-', 1)[0] ?? '').toLowerCase();

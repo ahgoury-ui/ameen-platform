@@ -6,6 +6,8 @@
 export { startServer, type PlatformServer, type ServerOptions } from './server.js';
 export { runServer, type RunOptions } from './run.js';
 export { startReader, type ReaderService, type ReaderServiceOptions } from './reader/service.js';
+/** For whoever plays a customer who speaks: tests, the demonstration. */
+export { madeUpSound, saidIn } from './voice/offline.js';
 export { RESERVED_TENANT } from './platform-log.js';
 export { makeSigningKeys } from './secrets.js';
 export { parseSigningKeySet, signerFromSecret, signerOver, type SigningKeySet } from './signing.js';

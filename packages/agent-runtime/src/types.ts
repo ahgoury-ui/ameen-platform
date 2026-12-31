@@ -182,6 +182,10 @@ export interface OpenQuestion {
   readonly digest: string;
   /** The customer it was put to. Only they, in person, can say yes to it. */
   readonly customerId?: string;
+  /** Its words, with the values it asks about: for somebody who hears it and has to hear it again. */
+  readonly text?: string;
+  /** How often something was heard that sounded like an answer to it and was none. */
+  readonly unclear?: number;
 }
 
 /** What a run of a workflow asked. The run is kept elsewhere and knows nothing of this session; the token of the gateway is here and in no run. */
@@ -296,6 +300,8 @@ export interface TurnContext {
   modelCalls: number;
   texts?: MessageTexts;
   guard?: string;
+  /** What was spoken could not be taken for anything. */
+  unclear?: true;
   grounding: TurnTrace['grounding'];
   strategy: TurnTrace['strategy'];
   /** The highest level a request of this turn was made at. */

@@ -12,7 +12,7 @@ import { continueFilling, routeOfAction, type Said as Sent } from '../dialogue.j
 import { answerForRun, customerInPerson } from '../gate.js';
 import { say, type MessageId } from '../messages.js';
 import type { ToolView } from '../pack-view.js';
-import { answered, ask, type Verdict } from '../question.js';
+import { answered, ask, worded, type Verdict } from '../question.js';
 import { questionFor, uiOfQuestion } from '../render.js';
 import { fromHints } from '../slots.js';
 import { localized } from '../text.js';
@@ -153,7 +153,7 @@ async function askValue(ctx: TurnContext, intent: Intent, record: RunRecord, { a
   const question = questionFor(slot, ctx.locale);
   ctx.fixed.add(question);
   const first = bad ?? wrongMoney(ctx, action, slot, intent.text);
-  return basePart({ ...intent, route }, { outcome: 'asked', status: 'needs_input', text: `${first === undefined ? '' : `${first} `}${question}`, ui: [uiOfQuestion(action, slot, options, ctx.locale)], askedSlot: slot.name });
+  return basePart({ ...intent, route }, { outcome: 'asked', status: 'needs_input', text: `${first === undefined ? '' : `${first} `}${worded(ctx, question)}`, ui: [uiOfQuestion(action, slot, options, ctx.locale)], askedSlot: slot.name });
 }
 
 /** What a run had to say, as parts of the answer. What the gateway answered is shown as after any other request. */

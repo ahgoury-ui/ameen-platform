@@ -3,7 +3,7 @@
  * lost, or the node that worked on it stops, asking again with the key gives the answer that was
  * made, and nothing is done twice.
  */
-import type { ConsentItem, Failure, Handoff, Json, Opened, Reply } from './types.js';
+import type { ConsentItem, Failure, Handoff, HeardWords, Json, Opened, Reply, Sound } from './types.js';
 
 export interface ClientOptions {
   readonly fetch: typeof fetch;
@@ -22,10 +22,21 @@ export class RequestFailed extends Error {
   }
 }
 
-export type Input = { readonly kind: 'text'; readonly text: string } | { readonly kind: 'ui_action'; readonly actionId: string; readonly value?: Json };
+/** Of a text that was spoken: how sure it was heard, and the question that had been spoken to its end before. */
+export interface Heard {
+  readonly certainty?: number;
+  readonly after?: string;
+  /** What the server gave with the text. Without it the text is not taken as spoken. */
+  readonly proof: string;
+}
+/** Part of an answer, or a sentence of the platform by its name. */
+export type Say = { readonly turnId: string; readonly part: number } | { readonly say: 'notice' | 'working' | 'person' };
+export type Input = { readonly kind: 'text'; readonly text: string; readonly heard?: Heard } | { readonly kind: 'ui_action'; readonly actionId: string; readonly value?: Json };
 export type Answer = ({ readonly token: string } | { readonly question: string }) & { readonly accepted: boolean };
 
 const TRIES = 6;
+/** Whoever speaks does not wait as long: they can say it again, or write. */
+const SPOKEN_TRIES = 2;
 const LOST: Failure = { code: 'unavailable', message: '', retryable: true };
 
 interface Attempt<T> {
@@ -86,7 +97,7 @@ export class Client {
     }
   }
 
-  async #ask<T>(path: string, body: object | undefined, read: (response: Response) => Promise<T | Failure> = async (response) => (await response.json()) as T): Promise<T> {
+  async #ask<T>(path: string, body: object | undefined, read: (response: Response) => Promise<T | Failure> = async (response) => (await response.json()) as T, most = TRIES): Promise<T> {
     let renewed = false;
     let renew = false;
     for (let tries = 1; ; tries += 1) {
@@ -100,7 +111,7 @@ export class Client {
         continue;
       }
       // A limit is told, not waited for in silence; anything else that may pass is tried again.
-      if (!failure.retryable || status === 429 || tries >= TRIES) throw new RequestFailed(failure);
+      if (!failure.retryable || status === 429 || tries >= most) throw new RequestFailed(failure);
       await this.#options.wait(Math.max(afterMs, Math.min(250 * 2 ** (tries - 1), 4000)));
     }
   }
@@ -138,6 +149,18 @@ export class Client {
 
   agree(locale: string, { purpose, version }: ConsentItem): Promise<unknown> {
     return this.#ask('/v1/consent', { purpose, version, granted: true, locale });
+  }
+
+  agreeToSpeak(sessionId: string, version: string): Promise<unknown> {
+    return this.#ask('/v1/voice/start', { sessionId, version });
+  }
+
+  listen(sessionId: string, locale: string, sound: string): Promise<HeardWords> {
+    return this.#ask('/v1/voice/listen', { sessionId, locale, sound }, undefined, SPOKEN_TRIES);
+  }
+
+  speak(sessionId: string, locale: string, what: Say): Promise<Sound> {
+    return this.#ask('/v1/voice/speak', { sessionId, locale, ...what }, undefined, SPOKEN_TRIES);
   }
 
   newKey(): string {

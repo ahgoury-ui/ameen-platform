@@ -69,6 +69,8 @@ A JSON file. Unknown settings are refused. Secrets are references.
 
 `whatsappApi` is where the provider of WhatsApp is reached, with the version of its interface; what stands above is what holds when it is left out ([WhatsApp](whatsapp.md)).
 
+`speech` names the providers that hear and speak for customers who talk, none by default ([Voice](voice.md)).
+
 `consoleHost` is the host name of the operator's own console; without it there is none. It can be bound to no tenant. `platformIssuers` lists the issuers of the operator's staff.
 
 `apiKeyPeppers` names up to four secrets of at least 32 bytes in base64url that are mixed into the hashes of API keys. The first is used for new keys and all of them to check: to change one, put the new one in front and take the old one out when no key made with it is left. Without any, a production start writes a warning.
@@ -90,6 +92,7 @@ Retention runs as jobs, which the caretaker schedules for every tenant that has 
 | `POST /v1/chat/stream` | the same, as server-sent events: `status`, `text`, `ui`, then `done` with the whole answer, or `error`. A stream that ends with neither was cut off |
 | `POST /v1/chat/confirm` | yes or no: `{ sessionId, idempotencyKey, question, accepted }`, or `token` in place of `question` |
 | `POST /v1/chat/messages` | where a request for a person stands, and what was written to the customer since `after`: `{ sessionId, after? }`, with the last message that came, by whichever way, also when it had come before. Only where `/v1/disclosure` answered `people: true`. Wait `askAgainMs` before the next |
+| `POST /v1/voice/start`, `/v1/voice/listen`, `/v1/voice/speak` | where `/v1/disclosure` answered `voice`: agreeing to its notice, making text of a sound, and the sound of an answer by its `turnId`. The text goes to `/v1/chat` with `heard`, and in it the proof that `listen` gave ([Voice](voice.md)) |
 | `GET`, `POST /v1/consent` | the consents of the customer, and giving or withdrawing one |
 | `GET`, `POST /v1/whatsapp/webhook` | for the provider of WhatsApp: its question whether the address is ours, and its signed notices |
 | `GET`, `POST /v1/whatsapp/sign-in`, `GET /v1/whatsapp/callback` | the pages on which a customer signs in for a conversation in WhatsApp ([guide](whatsapp.md)) |

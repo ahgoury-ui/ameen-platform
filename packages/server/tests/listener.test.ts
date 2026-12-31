@@ -28,6 +28,7 @@ async function front(t: TestContext, options: { readonly admitMs?: number; reado
     },
     admin: { owns: () => false, open: () => false, serve: async () => undefined },
     whatsapp: { owns: () => false, serve: async () => undefined },
+    voice: { isOn: async () => false } as unknown as ListenerOptions['voice'],
     api: { chat: async () => ({ ok: true }), ...options.api } as unknown as Api,
     assets: { ready: false, serve: () => false, page: () => undefined }, streams: createStreams(), channel: createWebChannel(), openapi: '{}',
     ids: createIdGenerator({ clock: systemClock }), log: () => undefined, telemetry: safeTelemetry(), ready: async () => true, maxInFlight: 1000, maxPerTenant: 250, ...options.more,

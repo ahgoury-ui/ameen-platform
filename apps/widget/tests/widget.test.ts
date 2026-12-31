@@ -258,7 +258,7 @@ test('the frame hears its parent only, keeps to the first page, and asks it for 
   const parent = { postMessage: (message: unknown, to: string) => void posted.push([message, to]) };
   const window = { parent, addEventListener: (_: string, listener: (event: object) => void) => void listeners.push(listener), setTimeout, clearTimeout };
   const started: unknown[] = [];
-  const bridge = createBridge({ window: window as unknown as Window, onStart: (start) => void started.push(start), onShown: () => undefined });
+  const bridge = createBridge({ window: window as unknown as Window, onStart: (start) => void started.push(start), onShown: () => undefined, onHidden: () => undefined });
   const hear = (data: unknown, origin = 'https://shop.example', source: unknown = parent): void => listeners.forEach((listener) => listener({ data, origin, source }));
   hear({ type: 'ameen:start', signsIn: true }, 'https://evil.example', {});
   assert.deepEqual(started, []);
@@ -289,6 +289,7 @@ test('the script tag: a button, a frame of the chat host, and a token for that h
   const [frame] = document.body.all('iframe');
   assert.ok(frame);
   assert.equal(frame.src, 'https://chat.shop.example/widget');
+  assert.equal(frame.attributes.get('allow'), 'microphone https://chat.shop.example', 'the chat host may ask for a microphone, and nobody else in the frame');
   const posted: [Record<string, unknown>, string][] = [];
   frame.contentWindow = { postMessage: (message: Record<string, unknown>, to: string) => void posted.push([message, to]) };
   const hear = (type: string, origin = 'https://chat.shop.example', from: unknown = frame.contentWindow): void => listeners.forEach((listener) => listener({ data: { type }, origin, source: from }));
@@ -301,6 +302,7 @@ test('the script tag: a button, a frame of the chat host, and a token for that h
   assert.deepEqual(posted.map(([message, to]) => [message['type'], message['token'], message['signsIn'], to]), [['ameen:start', undefined, true, 'https://chat.shop.example'], ['ameen:shown', undefined, undefined, 'https://chat.shop.example'], ['ameen:token', 'abc', undefined, 'https://chat.shop.example']]);
   hear('ameen:close');
   assert.equal(frame.styles.get('display'), 'none');
+  assert.equal(posted.at(-1)?.[0]['type'], 'ameen:hidden', 'the frame is told, so that its microphone goes off');
 });
 
 test('the name a business gave its assistant stands above the chat as text, and its color never makes a text hard to read', async () => {

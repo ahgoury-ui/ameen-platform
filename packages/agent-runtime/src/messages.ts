@@ -62,6 +62,12 @@ const TEXTS = {
   runTooLarge: { en: 'This cannot be started here, and nothing was changed: {title}.', ar: 'لا يمكن بدء هذا الطلب هنا، ولم يتغير شيء: {title}.' },
   runGoesOn: { en: 'This is in progress: {title}.', ar: 'هذا الطلب قيد التنفيذ: {title}.' },
   suggestion: { en: 'Something that may help:', ar: 'اقتراح قد يفيدك:' },
+  heard: { en: 'I heard: “{text}”.', ar: 'سمعت: «{text}».' },
+  heardBadly: { en: 'I did not hear that well. Please say it again.', ar: 'لم أسمع ذلك جيداً. يرجى إعادته.' },
+  heardAgain: { en: 'I still cannot hear it well. You can write it, or ask for a person.', ar: 'ما زلت لا أسمعه جيداً. يمكنك كتابته أو طلب التحدث إلى أحد الموظفين.' },
+  unclearYes: { en: 'I did not hear a clear answer, and nothing was done. Listen to the question to its end, then say “yes, confirm” or “no”.', ar: 'لم أسمع رداً واضحاً ولم يُنفَّذ شيء. استمع إلى السؤال حتى نهايته ثم قل «نعم، أؤكد» أو «لا».' },
+  unclearOver: { en: 'I still did not hear a clear answer, so nothing was done and the request is closed. You can ask again, write it, or ask for a person.', ar: 'لم أسمع رداً واضحاً مرة أخرى، لذلك لم يُنفَّذ شيء وأُغلق الطلب. يمكنك إعادة الطلب أو كتابته أو طلب التحدث إلى أحد الموظفين.' },
+  unclearPress: { en: 'I still did not hear a clear answer, and nothing was done. Please press a button or write your answer, or ask for a person.', ar: 'لم أسمع رداً واضحاً مرة أخرى ولم يُنفَّذ شيء. يرجى الضغط على زر أو كتابة ردك، أو طلب التحدث إلى أحد الموظفين.' },
   ...CASE_TEXTS,
 } as const;
 

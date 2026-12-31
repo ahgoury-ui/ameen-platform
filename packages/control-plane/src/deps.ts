@@ -30,8 +30,8 @@ export interface SecurityExportPort {
   set(scope: TenantScope, value: JsonObject | null, by: { readonly actor: ActorRef; readonly changeId: string; readonly replaces: number }): Promise<void>;
 }
 
-/** The channel by which customers write from WhatsApp, kept and carried out by the server. */
-export interface WhatsAppPort {
+/** A way for customers that passes through another company, kept and carried out by the server. */
+export interface ChannelPort {
   readonly settings: {
     /** Names places for secrets and holds none. */
     view(scope: TenantScope): Promise<{ readonly on: boolean; readonly settings: object | null; readonly version: number }>;
@@ -43,10 +43,20 @@ export interface WhatsAppPort {
   };
   /** What passes through another company from then on, in words: it is what the second person approves. */
   readonly passes: LocalizedText;
+}
+
+/** The channel by which customers write from WhatsApp. */
+export interface WhatsAppPort extends ChannelPort {
   /** Where the provider brings what customers write, below the address of the tenant. */
   readonly webhook: string;
   /** Under which id the platform knows whoever writes from a number. */
   find(scope: TenantScope, number: string): Promise<string>;
+}
+
+/** Whether customers can speak in the chat of the site. */
+export interface VoicePort extends ChannelPort {
+  /** The providers the operator has that may have this tenant's data. */
+  choices(): readonly string[];
 }
 
 /** The switch of the whole deployment, kept by the server. */
@@ -79,6 +89,7 @@ export interface ControlPlaneDeps {
   readonly web: WebSettingsPort;
   readonly securityExport: SecurityExportPort;
   readonly whatsapp: WhatsAppPort;
+  readonly voice: VoicePort;
   readonly mode: PlatformSwitchPort;
   /** What the platform does beside what laws and standards ask for. Data, from the directory of the deployment. */
   readonly frameworks: Frameworks;

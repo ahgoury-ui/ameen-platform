@@ -73,6 +73,7 @@ export const SECURITY_EVENTS: Readonly<Record<string, Kind>> = Object.freeze({
   'identity.exchange.configured': entity('An exchange of tokens was set', UPDATE, MEDIUM, 'token exchange'),
   'identity.exchange.removed': entity('An exchange of tokens was removed', DELETE, LOW, 'token exchange'),
   'server.web.configured': entity('The settings of the web channel were set', UPDATE, LOW, 'web channel'),
+  'voice.channel.configured': entity('Speaking in the chat was turned on or off', UPDATE, HIGH, 'messaging channel'),
   'whatsapp.channel.configured': entity('The WhatsApp channel was turned on or off', UPDATE, HIGH, 'messaging channel'),
   'action.connector.activated': entity('A connection to a system was put in force', ACTIVATE, MEDIUM, 'connector'),
   'action.connector.removed': entity('A connection to a system was removed', DELETE, LOW, 'connector'),

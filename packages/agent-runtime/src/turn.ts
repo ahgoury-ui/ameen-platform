@@ -8,6 +8,7 @@ import { basePart, cardFor, carryOutProposal, executeReads, executeWrite, partOf
 import { intentsOf } from './decompose.js';
 import { continueFilling, routeOfAction, saidOf, type Said } from './dialogue.js';
 import { answering, customerInPerson, type Answered } from './gate.js';
+import { UNCLEAR_AT_MOST } from './heard.js';
 import { toPerson } from './cases/talk.js';
 import { approvedFor } from './knowledge.js';
 import { say, sayings } from './messages.js';
@@ -150,6 +151,20 @@ async function giveUp(ctx: TurnContext): Promise<Part> {
   return { ...(part as Part), text: say('replaced', ctx.locale) };
 }
 
+/** Something was spoken that is not certain enough for what it would be. Nothing is guessed: it is asked again, and after the second time a write that waits is given up. */
+async function unclear(ctx: TurnContext): Promise<Part[]> {
+  const { question } = ctx.dialogue;
+  const times = (question?.unclear ?? 0) + 1;
+  const none = { outcome: 'none' } as const;
+  ctx.unclear = true;
+  if (question) ctx.dialogue = { ...ctx.dialogue, question: { ...question, unclear: times } };
+  if (!question || asksValue(ctx.dialogue)) return [fixed(ctx, times < UNCLEAR_AT_MOST ? 'heardBadly' : 'heardAgain', none)];
+  if (times < UNCLEAR_AT_MOST) return [fixed(ctx, 'unclearYes', none)];
+  // The question of a run has a time of its own, and what it asks belongs to the run.
+  if (ctx.dialogue.asking) return [fixed(ctx, 'unclearPress', none)];
+  return [{ ...(await giveUp(ctx)), text: say('unclearOver', ctx.locale) }];
+}
+
 /** A press on one of several requests that were offered. It says which request is meant, and is no yes to it: a write is shown first like any other. */
 async function chosen(ctx: TurnContext, actionId: string): Promise<Part[]> {
   const action = ctx.view.actions.get(actionId);
@@ -206,7 +221,10 @@ function stillOpen(ctx: TurnContext, parts: readonly Part[]): Part[] {
   const action = question && question.turnId !== ctx.turnId ? ctx.view.actions.get(question.action) : undefined;
   if (!question || !action) return [];
   const intent: Intent = { text: '', route: routeOfAction(ctx, action), slots: {}, chosenBy: BY_RULES };
-  const text = say('stillOpen', ctx.locale, { title: localized(action.title, ctx.locale) || action.id });
+  // Whoever hears it has no card to look at: it is asked once more in full, with its values.
+  const again = ctx.request.input.kind === 'text' && ctx.request.input.heard ? question.text : undefined;
+  for (const line of again?.split('\n') ?? []) ctx.fixed.add(line);
+  const text = again ?? say('stillOpen', ctx.locale, { title: localized(action.title, ctx.locale) || action.id });
   // Beside a refusal it is said and no more: the answer of the turn is the refusal.
   if (parts.length > 0 && parts.every(({ status }) => status === 'refused')) return [basePart(intent, { outcome: 'none', status: 'refused', text, ...(value ? {} : { ui: [cardFor(ctx, action, proposal?.args ?? {}, question)] }) })];
   if (value) return [basePart(intent, { outcome: 'asked', status: 'needs_input', text, ...(filling?.asked ? { askedSlot: filling.asked } : {}) })];
@@ -233,6 +251,7 @@ async function taken(ctx: TurnContext, said: Said): Promise<Part[]> {
   const pressed = said.press?.slot !== undefined && said.press.value !== undefined && typeof said.press.value !== 'object' ? String(said.press.value) : undefined;
   ctx.texts = await openTexts(pressed ?? text, ctx.view.patterns, ctx.options.giveWay);
   const verdict = verdictOn(ctx, said);
+  if (verdict.as === 'unclear') return unclear(ctx);
   // Neither changes anything: the question stays as it was.
   if (verdict.as === 'stale' || verdict.as === 'early') return [fixed(ctx, verdict.as === 'early' ? 'early' : ctx.dialogue.question ? 'staleConfirmation' : 'nothingOpen', { outcome: 'none' })];
   if (ctx.dialogue.asking) return forRun(ctx, said, verdict);

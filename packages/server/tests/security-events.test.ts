@@ -130,6 +130,6 @@ test('a worker brings what is recorded within a moment, serves others while one 
 });
 
 test('that a messaging channel was turned on or off, a notice nobody signed and a sign-in on it that failed are events', () => {
-  const kinds = ['whatsapp.channel.configured', 'whatsapp.request.refused', 'whatsapp.sign_in.refused'].map((type) => SECURITY_EVENTS[type]);
-  assert.deepEqual(kinds.map((kind) => [kind?.as, kind?.blocked, kind?.failed]), [['entity', undefined, undefined], ['finding', true, undefined], ['authentication', undefined, true]]);
+  const kinds = ['voice.channel.configured', 'whatsapp.channel.configured', 'whatsapp.request.refused', 'whatsapp.sign_in.refused'].map((type) => SECURITY_EVENTS[type]);
+  assert.deepEqual(kinds.map((kind) => [kind?.as, kind?.blocked, kind?.failed]), [['entity', undefined, undefined], ['entity', undefined, undefined], ['finding', true, undefined], ['authentication', undefined, true]]);
 });

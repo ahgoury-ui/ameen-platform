@@ -54,7 +54,7 @@ function send(request: TransportRequest): Promise<TransportReply> {
       readReply(response, request.maxResponseBytes, request.enough).then(resolve, reject);
     });
     outgoing.on('error', () => reject(fail(request.signal.aborted ? ErrorCodes.TIMEOUT : ErrorCodes.UNAVAILABLE, request.signal.aborted ? 'aborted' : 'network_failure')));
-    outgoing.end(request.body);
+    outgoing.end(request.bytes ?? request.body);
   });
 }
 

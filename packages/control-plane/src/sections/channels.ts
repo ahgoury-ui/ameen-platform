@@ -1,11 +1,11 @@
-/** The channels through another company. WhatsApp: asked for by one person, decided by whoever is responsible for privacy, and turned off by either of them at once. */
+/** The channels through another company, WhatsApp and the voice: asked for by one person, decided by whoever is responsible for privacy, and turned off by either of them at once. */
 import type { JsonObject } from '@ameen/kernel';
 import { actorOf, type ControlPlaneDeps } from '../deps.js';
 import { NONE } from '../input.js';
-import { WHATSAPP_KIND } from '../kinds.js';
+import { VOICE_KIND, WHATSAPP_KIND } from '../kinds.js';
 import { routes, type Route } from '../route.js';
 
-export function channelRoutes({ whatsapp, policy: { approvals } }: ControlPlaneDeps): readonly Route[] {
+export function channelRoutes({ whatsapp, voice, policy: { approvals } }: ControlPlaneDeps): readonly Route[] {
   return routes('tenant', 'channels', [
     {
       method: 'GET', path: '/whatsapp', permission: ['tenant.manage', 'privacy.manage', 'security.manage', 'audit.read'], writes: false, input: NONE,
@@ -29,6 +29,24 @@ export function channelRoutes({ whatsapp, policy: { approvals } }: ControlPlaneD
       method: 'POST', path: '/whatsapp/number', permission: ['privacy.manage'], writes: false, personal: { what: 'whatsapp', clearWith: 'privacy.manage' }, input: { number: 'text' },
       summary: 'Under which id the platform knows whoever writes from a number, for a data request of theirs. It says nothing about whether anybody did.',
       run: async ({ scope, input }) => ({ customer: await whatsapp.find(scope, input.text('number')) }),
+    },
+    {
+      method: 'GET', path: '/voice', permission: ['tenant.manage', 'privacy.manage', 'security.manage', 'audit.read'], writes: false, input: NONE,
+      summary: 'Whether customers can speak in the chat of the site, through which provider and for how long a day, which providers there are, and what passes through one.',
+      run: async ({ scope }) => ({ ...(await voice.settings.view(scope)), choices: [...voice.choices()], passes: voice.passes }),
+    },
+    {
+      method: 'POST', path: '/voice/changes', permission: ['tenant.manage'], writes: true, input: { provider: 'text', minutesPerDay: 'integer', version: 'integer', reason: 'reason' },
+      summary: 'Asks for customers to be able to speak. The change says what passes through the provider, and whoever is responsible for privacy decides.',
+      async run({ scope, input, by }) {
+        const settings = voice.settings.check(scope, { provider: input.text('provider'), minutesPerDay: input.integer('minutesPerDay') }) as JsonObject;
+        return { change: await approvals.submit(scope, { kind: VOICE_KIND, payload: { settings, replaces: input.integer('version'), passes: { ...voice.passes } }, reason: input.text('reason'), maker: by }) };
+      },
+    },
+    {
+      method: 'POST', path: '/voice/off', permission: ['tenant.manage', 'privacy.manage', 'security.manage'], writes: true, input: { reason: 'reason' },
+      summary: 'Turns the voice off, by one person and at once. Nothing more is heard or spoken, and customers go on in writing. To turn it on again takes two people.',
+      run: async ({ scope, input, by }) => ({ wasOn: await voice.settings.off(scope, { actor: actorOf(by), reason: input.text('reason') }) }),
     },
   ]);
 }

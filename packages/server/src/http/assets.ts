@@ -18,8 +18,8 @@ export interface Assets {
   readonly ready: boolean;
   /** `path` as the request has it. Returns whether it is one of the widget's files. */
   serve(path: string, response: ServerResponse): boolean;
-  /** The page inside the widget's frame, which only the given sites may embed. */
-  page(response: ServerResponse, origins: readonly string[]): void;
+  /** The page inside the widget's frame, which only the given sites may embed. `microphone`: whether it may ask for one. */
+  page(response: ServerResponse, origins: readonly string[], microphone: boolean): void;
 }
 
 const PAGE = `<!DOCTYPE html>
@@ -55,10 +55,10 @@ export async function loadAssets(directory: string): Promise<Assets> {
       response.end(bytes);
       return true;
     },
-    page(response, origins) {
+    page(response, origins, microphone) {
       if (!ready) return sendJson(response, 404, { error: { code: 'not_found', message: 'The widget is not installed here.', retryable: false } });
       const policy = `default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors ${["'self'", ...origins].join(' ')}`;
-      response.writeHead(200, { ...SAFE_HEADERS, 'content-type': 'text/html; charset=utf-8', 'content-length': String(Buffer.byteLength(PAGE)), 'content-security-policy': policy, 'cross-origin-resource-policy': 'cross-origin' });
+      response.writeHead(200, { ...SAFE_HEADERS, 'content-type': 'text/html; charset=utf-8', 'content-length': String(Buffer.byteLength(PAGE)), 'content-security-policy': policy, 'permissions-policy': `microphone=${microphone ? '(self)' : '()'}, camera=(), geolocation=()`, 'cross-origin-resource-policy': 'cross-origin' });
       response.end(PAGE);
     },
   };

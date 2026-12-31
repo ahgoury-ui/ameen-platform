@@ -158,6 +158,18 @@ test('every text is used, is there in both languages, and says something', () =>
   assert.deepEqual(Object.entries(ar).filter(([key, text]) => text.trim() === '' || (!/[\u0600-\u06ff]/.test(text) && en[key as keyof typeof en] !== text)), []);
 });
 
+test('no text of one screen takes the place of another with the same name', () => {
+  const root = join(import.meta.dirname, '../src/texts');
+  for (const language of ['en', 'ar']) {
+    const texts = new Map<string, Set<string>>();
+    for (const file of readdirSync(root).filter((name) => name === `${language}.ts` || name.startsWith(`${language}-`))) {
+      for (const [, key = '', text = ''] of readFileSync(join(root, file), 'utf8').matchAll(/'([a-z]\.[\w.]+)': '((?:[^'\\]|\\.)*)'/g)) texts.set(key, (texts.get(key) ?? new Set()).add(text));
+    }
+    // These four were there before this was looked at.
+    assert.deepEqual([...texts].filter(([, given]) => given.size > 1).map(([key]) => key).sort().filter((key) => !['a.compare', 'h.compare', 'v.identified', 'v.withdrawn'].includes(key)), [], language);
+  }
+});
+
 /** Relative luminance and contrast as WCAG 2.2 defines them. */
 function contrast(one: string, other: string): number {
   const light = (colour: string): number => {

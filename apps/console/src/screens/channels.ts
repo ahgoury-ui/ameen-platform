@@ -48,7 +48,7 @@ export const channelScreens: readonly Screen[] = [
     ],
   },
   {
-    id: 'calls', level: 'tenant', group: 'access', title: 's.calls', intro: 'i.calls',
+    id: 'calls', level: 'tenant', group: 'access', title: 's.telephone', intro: 'i.telephone',
     blocks: [
       {
         kind: 'facts', id: 'calls', title: 's.callsChannel', hint: 'h.callsChannel', read: get('/calls'),

@@ -4,7 +4,7 @@ import { BY_CURSOR, REASON, col, get, type Column, type Screen } from '../defini
 const NOW = get('/plan');
 const CLOSED = get('/plan/periods');
 const LINES = [col('l.measure', 'what', 'state'), col('l.used', 'used', 'count'), col('l.included', 'included', 'count'), col('l.charged', 'above', 'count'), col('l.price', 'price'), col('l.amount', 'amount'), col('l.currency', 'currency')] as const;
-const used = (before: string): Column[] => [col('l.conversations', `${before}conversations`, 'count'), col('l.answers', `${before}turns`, 'count'), col('l.actionsDone', `${before}actions`, 'count'), col('l.voiceMinutes', `${before}voiceMinutes`, 'count')];
+const used = (before: string): Column[] => [col('l.conversations', `${before}conversations`, 'count'), col('l.turnsUsed', `${before}turns`, 'count'), col('l.actionsDone', `${before}actions`, 'count'), col('l.voiceMinutes', `${before}voiceMinutes`, 'count'), col('l.callMinutes', `${before}callMinutes`, 'count')];
 const PLAN = '{\n  "id": "my-plan",\n  "title": { "en": "", "ar": "" },\n  "edition": "cloud",\n  "currency": "XTS",\n  "fee": "0",\n  "features": ["voice", "whatsapp"],\n  "measures": {\n    "conversations": { "included": 1000, "above": { "price": "0" } }\n  }\n}';
 const PRESENT = { names: { id: 'tenantId' } } as const;
 
@@ -58,7 +58,7 @@ export const billingScreens: readonly Screen[] = [
         columns: [col('l.month', 'invoice.period'), col('l.tenant', 'invoice.customer.name'), col('l.account', 'invoice.customer.account'), col('l.total', 'invoice.total'), col('l.currency', 'invoice.currency'), col('l.status', 'state', 'state'), col('l.since', 'at', 'time'), col('l.id', 'invoice.id', 'code')],
         rowActions: [
           { id: 'take', method: 'GET', path: '/platform/invoices/:id', names: { id: 'invoice.id' }, title: 'a.takeInvoice', hint: 'h.takeInvoice', answer: 'file' },
-          { id: 'outcome', method: 'POST', path: '/platform/invoices/:id/outcome', names: { id: 'invoice.id' }, title: 'a.invoiceOutcome', hint: 'h.invoiceOutcome', when: ({ state }) => state !== 'made' && state !== 'sending', fields: [{ name: 'outcome', label: 'l.outcome', kind: 'choice', choices: ['accepted', 'paid', 'refused', 'not_known'] }, REASON] },
+          { id: 'outcome', method: 'POST', path: '/platform/invoices/:id/outcome', names: { id: 'invoice.id' }, title: 'a.invoiceOutcome', hint: 'h.invoiceOutcome', when: ({ state }) => state !== 'made' && state !== 'sending', fields: [{ name: 'outcome', label: 'l.invoiceOutcome', kind: 'choice', choices: ['accepted', 'paid', 'refused', 'not_known'] }, REASON] },
         ],
       },
     ],

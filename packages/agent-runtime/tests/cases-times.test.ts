@@ -136,7 +136,7 @@ test('text that was not taken out, because the store failed or the process stopp
       return how === 'fails' ? Promise.reject(new Error('the store stopped')) : new Promise<never>(() => undefined);
     };
     await Promise.race([pass(h, 90 * DAY + MINUTE).catch(() => undefined), reached]);
-    await reached;
+    assert.equal(missed, 1, how);
     await new Promise((resolve) => setImmediate(resolve));
     const kept = async (): Promise<string> => JSON.stringify(await events.read(SHOP, `runtime.case.${h.id}`));
     assert.match(await kept(), /leave it at the door/, how);

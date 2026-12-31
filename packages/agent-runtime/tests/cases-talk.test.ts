@@ -214,9 +214,17 @@ test('a message of an earlier case that waits for a sign-in does not hold back t
   await h.cases.add(SHOP, state, { type: 'taken', data: { at: new Date(h.clock.now()).toISOString(), by: 'staff-sara', persons: ['staff-sara'], record: 1 } });
   const view = await h.runtime.messages(SHOP, WHO);
   assert.deepEqual([view.messages.map(({ text }) => /answers you from here on/.test(text)), view.signIn !== undefined], [[true], true]);
-  const high = await h.runtime.messages(SHOP, { ...HIGH, ...last(view.messages) });
+  const second = await h.cases.read(SHOP, state.id) as NonNullable<typeof state>;
+  await h.cases.add(SHOP, second, { type: 'closed', data: { at: new Date(h.clock.now()).toISOString(), end: 'solved', record: 1 } });
+  const named = async (): Promise<number | undefined> => ((await h.storage.kv.list(SHOP, 'runtime.open_cases', {})).items[0]?.value as { readonly unsaid?: readonly string[] } | undefined)?.unsaid?.length;
+  const ended = await h.runtime.messages(SHOP, { ...WHO, ...last(view.messages) });
+  assert.deepEqual([ended.messages.map(({ text }) => /has ended your request/.test(text)), await named()], [[true], 2]);
+  await h.runtime.messages(SHOP, { ...WHO, ...last(ended.messages) });
+  assert.equal(await named(), 1, 'the one that has nothing more to say is no longer named, and the one with the message is');
+  const high = await h.runtime.messages(SHOP, { ...HIGH, ...last(ended.messages) });
   assert.deepEqual(high.messages.map(({ text }) => text), ['Your balance is 12.']);
   assert.deepEqual((await h.runtime.messages(SHOP, { ...HIGH, ...last(high.messages) })).messages, []);
+  assert.equal(await named(), undefined);
 });
 
 test('the customer leaves a case that waits or that somebody has, and it is on the ledger', async () => {
@@ -447,4 +455,24 @@ test('staff approve a step of a run while a person has the case: it is carried o
   assert.match((await h.tell('where is order ab-1001?')).response.text, /The parcel is back\./);
   assert.doesNotMatch((await h.tell('where is order ab-1001?')).response.text, /The parcel is back\./, 'once');
   assert.equal(h.executed.get('orders.pause'), 1);
+});
+
+test('the answer of a turn that was taken up again may reach nobody, so it counts nothing past a message that waits', async () => {
+  const h = await taken();
+  await h.write('Your balance is 12.', 'step_up');
+  await h.end();
+  const append = h.storage.events.append.bind(h.storage.events);
+  let stopped = false;
+  h.storage.events.append = async (scope, stream, events, options) => {
+    const done = await append(scope, stream, events, options);
+    if (stopped || !stream.startsWith('runtime.turn.') || events[0]?.type !== 'step.done') return done;
+    stopped = true;
+    return new Promise<never>(() => undefined);
+  };
+  void h.tell('where is order ab-1001?').catch(() => undefined);
+  while (!stopped) await new Promise((done) => setImmediate(done));
+  h.clock.advance(200_000);
+  for (const job of h.storage.jobsQueued.splice(0) as { sessionKey: string; turnId: string }[]) await h.node().resume(SHOP, job);
+  assert.deepEqual((await h.only()).ahead, []);
+  assert.match(texts((await h.tell('hello?')).response).at(-1) ?? '', /has ended your request/, 'the next answer brings it');
 });

@@ -7,7 +7,7 @@
 import { createHmac, randomBytes } from 'node:crypto';
 
 /** As documented by the provider on 2026-12-31. Written down here a second time on purpose: a mistake in the platform's own list would show. */
-const MOST = { text: 4096, buttonsText: 1024, buttons: 3, buttonTitle: 20, buttonId: 256, listText: 4096, listButton: 20, rows: 10, rowTitle: 24, rowText: 72, rowId: 200, linkText: 1024, linkLabel: 20, reference: 512 };
+const MOST = { text: 4096, buttonsText: 1024, buttons: 3, buttonTitle: 20, buttonId: 256, listText: 4096, listButton: 20, sections: 10, sectionTitle: 24, rows: 10, rowTitle: 24, rowText: 72, rowId: 200, linkText: 1024, linkLabel: 20, reference: 512 };
 const DAY = 24 * 3_600_000;
 
 /** @typedef {{ readonly kind: 'text' | 'buttons' | 'list' | 'link', readonly id: string, readonly text: string, readonly choices: readonly { readonly id: string, readonly title: string, readonly description?: string }[], readonly url?: string, readonly label?: string, readonly ref: string, readonly at: number }} Received */
@@ -23,18 +23,21 @@ const DAY = 24 * 3_600_000;
 function contentOf(body) {
   /** @param {unknown} value @param {number} most */
   const fits = (value, most) => typeof value === 'string' && value.trim() !== '' && value.length <= most;
-  if (body.type === 'text') return fits(body.text?.body, MOST.text) ? { kind: 'text', text: body.text.body, choices: [] } : { wrong: 'text.body' };
+  if (body.type === 'text') return fits(body.text?.body, MOST.text) && ['undefined', 'boolean'].includes(typeof body.text.preview_url) ? { kind: 'text', text: body.text.body, choices: [] } : { wrong: 'text.body' };
   if (body.type !== 'interactive') return { wrong: 'type' };
   const { type, body: { text } = { text: undefined }, action } = body.interactive ?? {};
   if (type === 'button') {
     const buttons = (action?.buttons ?? []).map((/** @type {any} */ one) => (one.type === 'reply' ? one.reply : {}));
     if (!fits(text, MOST.buttonsText) || buttons.length < 1 || buttons.length > MOST.buttons) return { wrong: 'button' };
     if (!buttons.every((/** @type {any} */ one) => fits(one.title, MOST.buttonTitle) && fits(one.id, MOST.buttonId))) return { wrong: 'button.reply' };
+    if (new Set(buttons.map((/** @type {any} */ one) => one.id)).size !== buttons.length) return { wrong: 'button ids are not different' };
     if (new Set(buttons.map((/** @type {any} */ one) => one.title)).size !== buttons.length) return { wrong: 'button titles are not different' };
     return { kind: 'buttons', text, choices: buttons };
   }
   if (type === 'list') {
-    const rows = (action?.sections ?? []).flatMap((/** @type {any} */ section) => section.rows ?? []);
+    const sections = action?.sections ?? [];
+    const rows = sections.flatMap((/** @type {any} */ section) => section.rows ?? []);
+    if (sections.length > MOST.sections || !sections.every((/** @type {any} */ section) => fits(section.title, MOST.sectionTitle) && section.rows?.length > 0)) return { wrong: 'list.sections' };
     if (!fits(text, MOST.listText) || !fits(action?.button, MOST.listButton) || rows.length < 1 || rows.length > MOST.rows) return { wrong: 'list' };
     if (!rows.every((/** @type {any} */ row) => fits(row.title, MOST.rowTitle) && fits(row.id, MOST.rowId) && (row.description === undefined || fits(row.description, MOST.rowText)))) return { wrong: 'list.rows' };
     if (new Set(rows.map((/** @type {any} */ row) => row.id)).size !== rows.length) return { wrong: 'row ids are not different' };
@@ -42,7 +45,7 @@ function contentOf(body) {
   }
   if (type === 'cta_url') {
     const { display_text: label, url } = action?.parameters ?? {};
-    if (!fits(text, MOST.linkText) || !fits(label, MOST.linkLabel) || !URL.canParse(url ?? '')) return { wrong: 'cta_url' };
+    if (!fits(text, MOST.linkText) || !fits(label, MOST.linkLabel) || action?.name !== 'cta_url' || !/^https?:/.test(url ?? '') || !URL.canParse(url)) return { wrong: 'cta_url' };
     return { kind: 'link', text, choices: [], url, label };
   }
   return { wrong: 'interactive.type' };
@@ -172,7 +175,7 @@ class Simulator {
     if (fault?.do === 'vanish') return 'cut';
     const content = contentOf(body);
     const ref = body.biz_opaque_callback_data ?? '';
-    if (body.messaging_product !== 'whatsapp' || (body.to === undefined) === (body.recipient === undefined) || ref.length > MOST.reference) return this.#refuse(400, 100, 'Invalid parameter', body);
+    if (body.messaging_product !== 'whatsapp' || (body.to === undefined) === (body.recipient === undefined) || ![undefined, 'individual'].includes(body.recipient_type) || ref.length > MOST.reference) return this.#refuse(400, 100, 'Invalid parameter', body);
     if ('wrong' in content) return this.#refuse(400, 131009, `Parameter value is not valid: ${content.wrong}`, body);
     const phone = body.to === undefined ? [...this.#phones.values()].find(({ userId }) => userId === body.recipient) : this.#phones.get(body.to);
     if (!phone) return this.#refuse(400, 131026, 'Message undeliverable', body);

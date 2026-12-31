@@ -15,7 +15,7 @@ function contentOf(message: OutMessage): JsonObject {
     case 'buttons':
       return { type: 'interactive', interactive: { type: 'button', body: { text: message.text }, action: { buttons: message.buttons.map(({ id, title }): JsonValue => ({ type: 'reply', reply: { id, title } })) } } };
     case 'list':
-      return { type: 'interactive', interactive: { type: 'list', body: { text: message.text }, action: { button: message.button, sections: [{ rows: message.rows.map((row): JsonValue => ({ ...row })) }] } } };
+      return { type: 'interactive', interactive: { type: 'list', body: { text: message.text }, action: { button: message.button, sections: [{ title: message.section, rows: message.rows.map((row): JsonValue => ({ ...row })) }] } } };
     case 'link':
       return { type: 'interactive', interactive: { type: 'cta_url', body: { text: message.text }, action: { name: 'cta_url', parameters: { display_text: message.label, url: message.url } } } };
   }

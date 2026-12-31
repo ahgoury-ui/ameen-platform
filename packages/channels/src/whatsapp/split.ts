@@ -1,10 +1,14 @@
 /**
  * Dividing a text that is too long for one message. Nothing is cut away but the white space at the
- * cut, and a number stays with the words and signs beside it: `AED 1,250.00` and `5 January` are
- * never on two messages. Only a run without any white space, longer than a whole message, is cut
- * inside, and then not between the signs of one number when there is another place.
+ * cut, and a number stays with the words and signs beside it, `AED 1,250.00` and `5 January`, as
+ * long as the whole length of a message has one other place to cut at. A text that has none, such as
+ * a page of nothing but figures, is cut at white space between two numbers, else at any white space,
+ * and a run without white space that is longer than a message is cut inside: then not between the
+ * signs of one number when there is another place.
  */
 const NUMBER = /\p{N}/u;
+/** Digits and what stands inside a number or closes a list of them. */
+const PLAIN_NUMBER = /^\p{N}[\p{N}.,:/\u066b\u066c\u060c-]*$/u;
 const SPACE = /\s/u;
 const ENDS_SENTENCE = /[.!?\u061f\u06d4\u2026]["')\]\u00bb\u201d]*$/u;
 
@@ -55,8 +59,9 @@ function placesOf(text: string, from: number, to: number): Place[] {
 
 /** Inside a run that has no place to cut: any white space, or else between two signs, never through one. */
 function forced(text: string, max: number): Place {
-  const space = /\s+\S*$/u.exec(text.slice(0, max + 1));
-  if (space && space.index > 0) return { end: space.index, next: space.index + (/^\s+/u.exec(space[0])?.[0].length ?? 1), rank: 3 };
+  const spaces = [...text.slice(0, max + 1).matchAll(/\s+/gu)].filter(({ index }) => index > 0).map(({ index, 0: gap }) => ({ end: index, next: index + gap.length, rank: 3 as const }));
+  const space = spaces.findLast(({ end, next }) => PLAIN_NUMBER.test(runBefore(text, end)) && PLAIN_NUMBER.test(runAfter(text, next))) ?? spaces.at(-1);
+  if (space) return space;
   const joined = (at: number): boolean => /[\uD800-\uDBFF]/.test(text[at - 1] as string) || /^[\p{M}\u200d\ufe0f]/u.test(text.slice(at, at + 2));
   let at = max;
   while (at > 1 && joined(at)) at -= 1;

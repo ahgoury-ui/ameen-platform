@@ -100,6 +100,7 @@ async function erase(world: Personal, subjectId: string): Promise<void> {
   await requests.fulfil(tenantScope(SHOP), id, { actor });
 }
 
+const RETURN = 'return my order';
 const HOLDING = ['conversations', 'actions', 'decision-facts', 'web-sessions'];
 
 function wholeRequest(on: string, open: OpenPlace): void {
@@ -108,6 +109,11 @@ function wholeRequest(on: string, open: OpenPlace): void {
     const mine = await converse(world, SHOP, 'cust-1');
     const other = await converse(world, SHOP, 'cust-2', 'Otherstreet');
     await world.session(HOTEL, world.token(HOTEL, 'cust-1'));
+    // A workflow of each that waits for an answer, in another conversation.
+    for (const customer of ['cust-1', 'cust-2']) {
+      const token = world.token(SHOP, customer);
+      assert.equal((await world.say(SHOP, await world.session(SHOP, token), RETURN, { token })).json.status, 'needs_input');
+    }
     assert.deepEqual((await traces(world, SHOP, 'nobody', 'neverwritten')), []);
 
     const given = await carryOut(world, SHOP, 'cust-1', 'access');
@@ -116,6 +122,7 @@ function wholeRequest(on: string, open: OpenPlace): void {
     for (const name of HOLDING) assert.ok((report[name] ?? []).length > 0, name);
     const text = JSON.stringify(report);
     assert.ok(report['conversations']?.some(({ kind }) => kind === 'turn') && report['conversations'].some(({ kind }) => kind === 'session'));
+    assert.deepEqual(report['conversations']?.filter(({ kind }) => kind === 'workflow').map(({ workflow, waitsFor }) => [workflow, waitsFor]), [['return-item', 'customer']]);
     assert.ok(report['actions']?.some(({ kind, args }) => kind === 'waiting' && JSON.stringify(args).includes('DS-20388')), 'what waits for a yes, with its arguments');
     assert.equal(text.includes('Otherstreet') || text.includes('cust-2'), false, 'nothing of another customer');
     assert.equal(/"token"/.test(text), false, 'nothing with which somebody could say yes in their name');
@@ -146,7 +153,7 @@ function itsTime(on: string, open: OpenPlace): void {
   test(`the records of turns, the usage of models and what is remembered of decisions go when their time is over, and not before (${on})`, { timeout: 5 * 60_000 }, async (t) => {
     const world = await platform(t, open);
     const { targets } = await world.ok(SHOP, 'demo-privacy', '/retention');
-    for (const name of ['transcripts', 'usage', 'decision-facts']) assert.ok(targets.includes(name), JSON.stringify(targets));
+    for (const name of ['transcripts', 'usage', 'decision-facts', 'workflows']) assert.ok(targets.includes(name), JSON.stringify(targets));
     await world.twoPeople(SHOP, 'demo-privacy', 'demo-risk', '/retention/changes', { rules: { transcripts: 30, usage: 30, 'decision-facts': 30 } });
     await converse(world, SHOP, 'cust-1');
     const run = (): Promise<unknown> => world.server.modules.trust.retention.run(tenantScope(SHOP));
@@ -167,7 +174,7 @@ function itsTime(on: string, open: OpenPlace): void {
   });
 }
 
-const TURNS = [['a question', [], 'where is my order DS-20417, to 5 Secretstreet'], ['a change that asks first', [], 'cancel order DS-20417'], ['the yes to it', ['cancel order DS-20417'], 'yes']] as const;
+const TURNS = [['a question', [], 'where is my order DS-20417, to 5 Secretstreet'], ['a change that asks first', [], 'cancel order DS-20417'], ['a workflow that begins', [], RETURN], ['the yes to it', ['cancel order DS-20417'], 'yes']] as const;
 
 /**
  * The ledger takes one entry after the other: an erasure, which writes to it, cannot be waited for from inside of it.

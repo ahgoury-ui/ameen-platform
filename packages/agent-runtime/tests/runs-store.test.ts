@@ -136,7 +136,7 @@ test('a run that grows beyond its bound is not written', async () => {
 
 test('a comparison that cannot be made is never "no"', () => {
   const values = { ask: { amount: 120, city: 'North' }, do: { total: '****', name: '****4321', mail: '[redacted]', key: 'sha-256:abc' } };
-  const one = (op: string, value: unknown, from = '/ask/amount') => holds({ from, op, value, next: 'x' } as never, values);
+  const one = (op: string, value: unknown, from = '/ask/amount') => holds({ from, op, value, next: 'x' } as never, values, record('run-1').flow);
   assert.deepEqual([one('gt', 100), one('gt', 120), one('gte', 120), one('lt', 121), one('lte', 119), one('eq', 120), one('in', [1, 120]), one('in', [1]), one('eq', 'North', '/ask/city')], [true, false, true, true, false, true, true, false, true]);
   for (const [op, value, from] of [['gt', 100, '/do/total'], ['gt', 100, '/do/none'], ['gt', 100, '/none/total'], ['eq', '120', '/ask/amount'], ['in', ['120'], '/ask/amount'], ['lt', 5, '/ask/city'], ['eq', 1, '/ask'], ['eq', 'x', '/do/name'], ['in', ['x'], '/do/mail'], ['eq', 'x', '/do/key']] as const) {
     assert.throws(() => one(op, value, from), (error: unknown) => error instanceof RunFault && error.reason === 'not_comparable', `${from} ${op}`);

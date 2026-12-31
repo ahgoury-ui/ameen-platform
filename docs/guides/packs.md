@@ -129,6 +129,8 @@ A workflow is a list of steps with a `start`, and the `patterns` of what a custo
 
 - `arguments` maps a slot to `{ "from": "/<step>/<name>" }` or `{ "value": … }`. `from` reads what an `ask` got or what an action answered.
 - A case is `{ "from", "op", "value", "next" }` with `eq`, `in`, `lt`, `lte`, `gt` or `gte`. **A comparison that cannot be made, because the value is missing or of another kind, ends the run as failed.** It is never taken as "no".
+- In format 3 a workflow needs at least one `action` step: the agent that has the first one answers for the workflow, and its ceiling decides whether it can be asked for.
+- The `text` of an `action` is said when it was carried out, beside its result.
 - `within` is a time such as `30m`, `48h` or `3d`: at most 30 days for an approval and 90 for a wait.
 - `ask`, `approval`, `wait`, `notify`, `branch` and `notifies` need `"format": 3` in `pack.json`. A pack that uses none of them may stay at 2.
 - `notifies` is taken only on a write of the lowest risk with a slot bound to `customer.id`: who is told is never a value somebody gave.

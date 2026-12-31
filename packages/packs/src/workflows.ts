@@ -103,7 +103,8 @@ export function checkFormat(content: PackContent, issues: Issues): void {
   }
 }
 
-/** One word for one step: what is new is written in the words of format 3. */
+/** What format 3 asks for beyond format 2: one word for one step, and an action, whose agent answers for the workflow. A pack that says 2 loads as it did. */
 export function checkWords(flow: WorkflowDoc, issues: Issues): void {
+  if (!flow.steps.some(({ kind }) => kind === 'action')) issues.add(`workflow ${flow.id}`, 'has no action step, so no agent is responsible for it and nobody can ask for it');
   for (const { id, kind } of flow.steps) if (kind === 'collect') issues.add(`workflow ${flow.id} step ${id}`, 'is called ask in format 3');
 }

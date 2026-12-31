@@ -10,6 +10,7 @@ import type { PackView } from './pack-view.js';
 import type { GiveWay, MessageTexts } from './patterns.js';
 import type { Findings } from './intake.js';
 import type { Route } from './router.js';
+import type { RunsOfTurn } from './runs/news.js';
 import type { When } from './when.js';
 
 /** `normal`: everything the ceilings allow. `safe`: fixed and approved answers only, no model and no write. `stopped`: nothing is answered. */
@@ -166,8 +167,8 @@ export interface Proposal {
 export interface OpenQuestion {
   /** Not to be guessed, and used once. A press answers the question only when it carries this. */
   readonly id: string;
-  /** `slot`: a value is asked for. `proposal`: a write the runtime showed. `confirmation`: a confirmation of the action gateway. */
-  readonly kind: 'slot' | 'proposal' | 'confirmation';
+  /** `step`: what a run of a workflow asks. `slot`: a value is asked for. `proposal`: a write the runtime showed. `confirmation`: a confirmation of the action gateway. */
+  readonly kind: 'slot' | 'proposal' | 'confirmation' | 'step';
   /** The turn whose reply showed it, or said that it still waits. It can be answered only while that turn is the last of the session that ended the ordinary way. */
   readonly turnId: string;
   /** When that reply was ready, by the injected clock: a message that was received before it is no answer to it. */
@@ -179,14 +180,29 @@ export interface OpenQuestion {
   readonly customerId?: string;
 }
 
+/** What a run of a workflow asked. The run is kept elsewhere and knows nothing of this session; the token of the gateway is here and in no run. */
+export interface RunAsking {
+  readonly run: string;
+  readonly step: string;
+  readonly action: string;
+  /** `value`: for a value. `assent`: a yes to the action with its values. `confirm`: the gateway's own question. */
+  readonly what: 'value' | 'assent' | 'confirm';
+  readonly filling?: Filling;
+  readonly args?: JsonObject;
+  readonly digest?: string;
+  readonly token?: string;
+  readonly key?: string;
+}
+
 /** What a session carries from one turn to the next. It belongs to one tenant, one session and one customer. */
 export interface Dialogue {
   readonly expiresAt: number;
-  /** The question that is open. `filling`, `pending` or `proposal` holds what it is about; never more than one of them. */
+  /** The question that is open. `filling`, `pending`, `proposal` or `asking` holds what it is about; never more than one of them. */
   readonly question?: OpenQuestion;
   readonly filling?: Filling;
   readonly pending?: Pending;
   readonly proposal?: Proposal;
+  readonly asking?: RunAsking;
   /** Requests of an earlier message that wait for the one before them: as the customer wrote them. */
   readonly queue: readonly string[];
   /** Suggestion rules that were used in this session. */
@@ -286,6 +302,8 @@ export interface TurnContext {
   readonly systemTexts: string[];
   /** Writes to the tenant's ledger, once however often the turn is taken up. Rejects when the ledger does. */
   audit(type: string, subject: string, data: JsonObject): Promise<void>;
+  /** The runs of the customer's workflows. Not there for somebody the platform does not know. */
+  readonly runs?: RunsOfTurn;
   /** What records call the session. Its id is a secret, and in none of them. */
   readonly sessionName: string;
 }

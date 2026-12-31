@@ -133,6 +133,27 @@ export class RunStore {
     return { ...held, record, version: await this.#put(scope, record, held.version) };
   }
 
+  /** Takes away what was said. A run somebody steps is left as it is: then it is said once more. */
+  async told(scope: TenantScope, runId: string, lines: readonly string[]): Promise<void> {
+    if (lines.length === 0) return;
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const held = await this.read(scope, runId);
+      if (!held || (held.record.lease && held.record.lease.until > this.#deps.now())) return;
+      const said = [...held.record.said];
+      for (const line of lines) {
+        const at = said.indexOf(line);
+        if (at >= 0) said.splice(at, 1);
+      }
+      try {
+        if (said.length < held.record.said.length) await this.note(scope, held, { ...held.record, said });
+        if (said.length === 0 && held.record.waitsFor === 'ended') await this.#open.remove(scope, held.record.customerId, runId);
+        return;
+      } catch (error) {
+        if (!(error instanceof RunLost)) throw error;
+      }
+    }
+  }
+
   /** The runs of a customer that go on, or ended with something still to be said. */
   async openOf(scope: TenantScope, customerId: string): Promise<readonly Held[]> {
     const found: Held[] = [];

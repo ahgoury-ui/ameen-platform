@@ -139,13 +139,15 @@ test('a tenant adds a workflow, takes one of the pack away, and the pack stays a
 
 test('a tenant may add one to a pack of format 2', () => {
   const old = loadTree(samplePack());
-  const add = { ...OWN, steps: [{ id: 'ask', kind: 'wait', within: '1h', next: 'done' }, { id: 'done', kind: 'end' }] };
+  const add = { ...OWN, steps: [{ id: 'ask', kind: 'wait', within: '1h', next: 'do' }, { id: 'do', kind: 'action', action: 'orders.list', arguments: {}, next: 'done', onFailure: 'done' }, { id: 'done', kind: 'end' }] };
   assert.equal(applyOverlay(old.content, readOverlay({ format: 1, pack: 'shop', packVersion: '1.0.0', workflows: { add: [add] } }), new Set(old.hooks.keys())).workflows.length, 2);
 });
 
 test('a workflow of a tenant is held to what one of a pack is held to', () => {
   assert.throws(() => over({ add: [REFUND] }), codeOf('validation_failed', /must start with x-/));
   assert.throws(() => over({ disable: ['none'] }), codeOf('validation_failed', /none: is not a workflow of the pack/));
+  // No agent would answer for it, and nobody could ask for it.
+  assert.throws(() => over({ add: [{ ...OWN, start: 'done', steps: [{ id: 'done', kind: 'end' }] }] }), codeOf('validation_failed', /x-refund: has no action step/));
   assert.throws(() => over({ add: [OWN, OWN] }), codeOf('validation_failed', /x-refund is used twice/));
   assert.throws(() => over({ add: [{ ...OWN, steps: OWN.steps.map((one) => (one.id === 'do' ? { ...one, action: 'orders.none' } : one)) }] }), codeOf('validation_failed', /names the action orders\.none/));
   assert.throws(() => over({ add: [{ ...OWN, steps: OWN.steps.map((one) => (one.id === 'ask' ? { ...one, kind: 'collect' } : one)) }] }), codeOf('validation_failed', /is called ask in format 3/));

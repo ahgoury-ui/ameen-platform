@@ -21,6 +21,9 @@ export type Move =
 export interface Said {
   /** What is kept with the run until it was said. Empty: it is worth saying only now. */
   readonly text: string;
+  /** The pack's own words: they are said beside what is shown of the answer. */
+  readonly own?: true;
+  readonly handedOff?: true;
   /** The answer of the gateway it is about, for whoever can show more of it. */
   readonly about?: { readonly action: ActionDef; readonly args: JsonObject; readonly level: AutonomyLevel; readonly agentId: string; readonly answer: Answered };
 }

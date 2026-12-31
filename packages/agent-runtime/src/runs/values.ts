@@ -32,6 +32,12 @@ export function given(values: RunRecord['values'], from: string): JsonValue | un
 
 export const stepOf = (flow: FlowView, id: string): StepView | undefined => flow.steps.find((step) => step.id === id);
 
+/** Whether something outside the conversation has happened for a run. Then it does not end because its customer talks of something else. */
+export const underWay = ({ acted, history, flow }: RunRecord): boolean => acted === true || history.some(({ step }) => ['approval', 'wait'].includes(stepOf(flow, step)?.kind ?? ''));
+
+/** Whether a run waits for its customer beyond the conversation: it is under way, or they were told to come back signed in. Otherwise its question is one like every other, and is over with it. */
+export const lasts = (run: RunRecord): boolean => underWay(run) || (run.wait?.what === 'presence' && !run.sending);
+
 /** Every pointer a step reads. */
 const reads = (step: StepView): string[] => [...Object.values(step.arguments ?? {}).flatMap(({ from }) => (from === undefined ? [] : [from])), ...(step.cases ?? []).map(({ from }) => from)];
 
@@ -61,9 +67,17 @@ export const digestOf = (crypto: Pick<CryptoRegistry, 'hash' | 'formatDigest'>, 
 const hidden = (value: JsonValue): boolean => typeof value === 'string' && /^(\*{4}|\[redacted\]$|sha-\d+:)/.test(value);
 const isNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
 
+/** An amount the customer gave is kept as a decimal text, as it goes to the system. It is compared as the number it is, unless a number could not hold it. */
+function comparable(flow: FlowView, from: string, value: JsonValue | undefined): JsonValue | undefined {
+  const [step = '', slot] = tokens(from);
+  const amount = stepOf(flow, step)?.slots?.some(({ name, type }) => name === slot && type === 'amount') === true;
+  if (!amount || typeof value !== 'string') return value;
+  return /^\d+(\.\d+)?$/.test(value) && value.replace('.', '').length <= 15 ? Number(value) : undefined;
+}
+
 /** Whether a case holds. What cannot be compared is not "no": it ends the run. */
-export function holds(one: CaseView, values: RunRecord['values']): boolean {
-  const value = given(values, one.from);
+export function holds(one: CaseView, values: RunRecord['values'], flow: FlowView): boolean {
+  const value = comparable(flow, one.from, given(values, one.from));
   if (value === undefined || value === null || typeof value === 'object' || hidden(value)) throw new RunFault('not_comparable');
   const same = (other: JsonValue): boolean => {
     if (typeof other !== typeof value) throw new RunFault('not_comparable');

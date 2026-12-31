@@ -8,12 +8,12 @@ import type { Answered } from '../gate.js';
 import { say } from '../messages.js';
 import { localized } from '../text.js';
 import type { Caller } from '../types.js';
-import { atAction, outcomeOf, resolveSending } from './action.js';
+import { atAction, cancelled, outcomeOf, resolveSending } from './action.js';
 import { atApproval } from './approval.js';
 import { changed, endState, nextState, withSaid, type Changes, type Move, type Said } from './moves.js';
 import type { Held, RunStore } from './store.js';
 import { BOUNDS, spanMs, type RunRecord, type StepView, type Wait } from './types.js';
-import { RunFault, holds, stepOf } from './values.js';
+import { RunFault, holds, lasts, stepOf, underWay } from './values.js';
 
 export interface Stage {
   readonly caller: Caller;
@@ -30,12 +30,15 @@ export interface Answer {
   readonly values?: JsonObject;
   /** The gateway's answer to the yes to its question. */
   readonly outcome?: Answered;
+  /** They want no more of it. */
+  readonly cancel?: true;
 }
 
 /** A question of the gateway for the customer who is there. Its token goes to the session and to no run. */
 export interface GatewayAsks {
   readonly confirmation: ConfirmationRequest;
   readonly key: string;
+  readonly receiptId: string;
 }
 
 /** Every action a run may still come to. */
@@ -60,12 +63,12 @@ export class Walk {
   readonly said: Said[] = [];
   asks?: GatewayAsks;
   #fresh: Said[] = [];
-  #answer: Answer;
+  answer: Answer;
 
   constructor(stage: Stage, held: Held, answer: Answer = {}) {
     this.stage = stage;
     this.held = held;
-    this.#answer = answer;
+    this.answer = answer;
   }
 
   get record(): RunRecord {
@@ -93,6 +96,11 @@ export class Walk {
   /** A time limit of the run, which is never past the end of the run itself. */
   until(ms: number): number {
     return Math.min(this.now + ms, Date.parse(this.record.startedAt) + BOUNDS.runMs);
+  }
+
+  /** For how long the customer is waited for. While nothing has happened yet, for as long as any question of a conversation is open. */
+  get patience(): number {
+    return this.until(underWay(this.record) ? BOUNDS.customerMs : this.caller.limits.dialogueMs);
   }
 
   async audit(type: string, data: JsonObject): Promise<number> {
@@ -161,8 +169,9 @@ export class Walk {
 
   async #move(): Promise<Move> {
     const { record, now } = this;
-    const { outcome, values } = this.#answer;
-    this.#answer = {};
+    const { outcome, values, cancel } = this.answer;
+    this.answer = {};
+    if (cancel) return cancelled(this);
     const mode = await this.caller.modeNow();
     if (outcome !== undefined && record.sending) return outcomeOf(this, outcome);
     if (mode === 'stopped') return { to: 'stay', look: now + BOUNDS.lookAgainMs };
@@ -173,15 +182,15 @@ export class Walk {
     if (record.taken >= BOUNDS.steps) throw new RunFault('too_many_steps');
     const { view } = this.caller;
     if (!view.flows.some(({ id, pack }) => id === record.flow.id && pack === record.flow.pack) || ahead(record).some((id) => !view.home(id))) return this.over('withdrawn', 'runEnded');
-    if (record.wait?.for === 'customer' && now >= record.wait.until) return this.over('expired', 'runTooLate');
+    if (record.wait?.for === 'customer' && now >= record.wait.until) return this.over('expired', 'runTooLate', lasts(record));
     const step = stepOf(record.flow, record.at);
     if (!step) throw new RunFault('step_missing');
     return this.#at(step, mode === 'safe', values);
   }
 
   /** The end of a run that did not come to its last step. */
-  over(end: 'withdrawn' | 'expired', id: 'runEnded' | 'runTooLate'): Move {
-    this.tell({ text: say(id, this.locale, { title: this.title }) });
+  over(end: 'withdrawn' | 'expired', id: 'runEnded' | 'runTooLate', aloud = true): Move {
+    if (aloud) this.tell({ text: say(id, this.locale, { title: this.title }) });
     return { to: 'end', end };
   }
 
@@ -195,12 +204,12 @@ export class Walk {
       case 'notify': return atAction(this, step);
       case 'approval': return atApproval(this, step, text);
       case 'wait': return this.#atWait(step, text);
-      case 'branch': return { to: 'next', step: (step.cases ?? []).find((one) => holds(one, this.record.values))?.next ?? step.next };
+      case 'branch': return { to: 'next', step: (step.cases ?? []).find((one) => holds(one, this.record.values, this.record.flow))?.next ?? step.next };
       case 'say':
         this.tell({ text });
         return { to: 'next', step: step.next };
       case 'handoff':
-        this.tell({ text: text || say('handedOff', this.locale, { title: this.title }) });
+        this.tell({ text: text || say('handedOff', this.locale, { title: this.title }), handedOff: true });
         return { to: 'end', end: 'handed_off', ...(step.queue === undefined ? {} : { queue: step.queue }) };
       case 'end':
         this.tell({ text });
@@ -218,7 +227,7 @@ export class Walk {
     const missing = (step.slots ?? []).find(({ name, required }) => required && known[name] === undefined);
     if (!missing) return { to: 'next', step: step.next, changes: { values } };
     if (!record.wait && text !== '') this.tell({ text });
-    return { to: 'wait', wait: { for: 'customer', what: 'value', slot: missing.name, until: this.until(BOUNDS.customerMs) }, changes: { values } };
+    return { to: 'wait', wait: { for: 'customer', what: 'value', slot: missing.name, until: this.patience }, changes: { values } };
   }
 
   #atWait(step: StepView, text: string): Move {

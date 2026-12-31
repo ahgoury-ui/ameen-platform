@@ -56,6 +56,7 @@ const TEXTS = {
   more: { en: 'and {count} more', ar: 'و{count} أخرى' },
   runEnded: { en: 'This has ended and will not go on: {title}.', ar: 'انتهى هذا الطلب ولن يُستكمل: {title}.' },
   runTooLate: { en: 'The time to answer is over, so this will not go on: {title}. Please ask again if you still need it.', ar: 'انتهت مهلة الرد، ولن يُستكمل هذا الطلب: {title}. يرجى إعادة الطلب إذا كنت ما زلت بحاجة إليه.' },
+  runTooMany: { en: 'You have several requests open already. Please finish one of them first.', ar: 'لديك عدة طلبات مفتوحة بالفعل. يرجى إكمال أحدها أولاً.' },
   runStaff: { en: 'A member of staff has to decide on this first: {title}.', ar: 'يجب أن يبتّ أحد الموظفين في هذا الطلب أولاً: {title}.' },
   runGoesOn: { en: 'This is in progress: {title}.', ar: 'هذا الطلب قيد التنفيذ: {title}.' },
   suggestion: { en: 'Something that may help:', ar: 'اقتراح قد يفيدك:' },

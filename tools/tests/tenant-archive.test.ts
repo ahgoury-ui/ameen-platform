@@ -61,6 +61,7 @@ async function lived(world: Leaver): Promise<{ readonly key: string; readonly se
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
   const session = await talk(world, SHOP, 'cust-1', 'track my order DS-90001, I live at 5 Palmstreet');
+  await talk(world, SHOP, 'cust-1', 'return my order');
   await talk(world, HOTEL, 'guest-7', 'I live at 9 Hotelstreet');
   // The figures are folded in the background, and are kept under one name in two ways.
   await world.raw.kv.set(scope, 'control.figures', 'a', { until: 1 });
@@ -110,7 +111,7 @@ test('the archive of a tenant holds all the platform keeps of it, says what it l
       assert.equal(linesOf(files, `data/${place}`).length, items.length, place);
     }
     assert.ok(taken > 50, String(taken));
-    for (const name of ['identity.assignments', 'policy.changes', 'trust.requests', 'trust.consent.versions', 'actions.connectors', 'knowledge.answers']) assert.ok(files.some(({ path }) => path.split('/')[2] === name), name);
+    for (const name of ['identity.assignments', 'policy.changes', 'trust.requests', 'trust.consent.versions', 'actions.connectors', 'knowledge.answers', 'runtime.runs']) assert.ok(files.some(({ path }) => path.split('/')[2] === name), name);
     for (const kind of ['kv', 'documents']) assert.ok(linesOf(files, `data/${kind}/control.figures`).length > 0, 'one name for two things, each with a place of its own');
     const turns = linesOf(files, 'data/turns');
     assert.ok(turns.length > 0 && JSON.stringify(turns).includes(sessionName(cryptoRegistry, SHOP, session)), 'the conversations');

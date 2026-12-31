@@ -11,7 +11,7 @@ import { localized } from '../text.js';
 import { BY_RULES, type TurnContext } from '../types.js';
 import type { Move } from './moves.js';
 import { BOUNDS, type Sending, type StepView } from './types.js';
-import { RunFault, argumentsOf, digestOf, stepOf, worthKeeping } from './values.js';
+import { RunFault, argumentsOf, digestOf, lasts, stepOf, worthKeeping } from './values.js';
 import type { Walk } from './walk.js';
 
 interface Asked {
@@ -38,13 +38,25 @@ export function askedBy(walk: Walk, step: StepView): Asked {
 export const needsYes = (walk: Walk, { action, digest, step }: Asked, covered: boolean): boolean =>
   action.access === 'write' && step.kind !== 'notify' && (covered || !alwaysAsked(action)) && walk.record.assent?.digest !== digest;
 
-export const askYes = (walk: Walk, { digest, step }: Asked): Move => (walk.record.wait?.what === 'assent' && walk.record.wait.digest === digest ? walk.keep(walk.record.wait) : { to: 'wait', wait: { for: 'customer', what: 'assent', covers: step.id, digest, until: walk.until(BOUNDS.customerMs) } });
+export const askYes = (walk: Walk, { digest, step }: Asked): Move => (walk.record.wait?.what === 'assent' && walk.record.wait.digest === digest ? walk.keep(walk.record.wait) : { to: 'wait', wait: { for: 'customer', what: 'assent', covers: step.id, digest, until: walk.patience } });
 
 /** The step came to nothing. A notification that was not sent holds nothing up. */
 function failure(walk: Walk, step: StepView, reason: string, line = true): Move {
   if (step.kind === 'notify') return { to: 'next', step: step.next, failed: reason };
   if (line) walk.tell({ text: say('failed', walk.locale, { title: titleOf(walk, walk.caller.view.actions.get(step.action ?? '') ?? ({ id: step.action ?? '', title: {} } as ActionDef)) }) });
   return { to: 'next', step: step.onFailure, failed: reason };
+}
+
+/** It was not sent. That is on record as for every other request. */
+async function refused(walk: Walk, step: StepView, action: string, reason: string): Promise<Move> {
+  await walk.audit('runtime.action.refused', { action, reason });
+  return failure(walk, step, reason);
+}
+
+/** The run ends because its customer wants no more of it. What it asked for is closed first; where that was carried out, or may have been, the run goes on with it. */
+export async function cancelled(walk: Walk): Promise<Move> {
+  const end: Move = { to: 'end', end: 'cancelled', reason: 'customer' };
+  return walk.record.sending ? closeFirst(walk, walk.record.sending, () => end) : end;
 }
 
 /** The step cannot be asked for without its customer: the run waits until they write again. */
@@ -60,7 +72,7 @@ export async function atAction(walk: Walk, step: StepView): Promise<Move> {
   if (covered && (record.approved?.digest !== digest || needsYes(walk, asked, true))) return failure(walk, step, 'changed');
   const consent = await consentTo(caller, action);
   if (consent === 'unknown') return { to: 'stay', look: walk.now + BOUNDS.lookAgainMs };
-  if (consent === 'missing') return failure(walk, step, 'consent');
+  if (consent === 'missing') return refused(walk, step, action.id, 'consent');
   if (needsYes(walk, asked, false)) return askYes(walk, asked);
   if (action.access === 'write' && step.kind !== 'notify' && alwaysAsked(action) && !stage.here) return record.wait ? walk.keep(record.wait) : forCustomer(walk);
   // It needed the customer before, and they are not there.
@@ -84,8 +96,8 @@ async function confirming(walk: Walk, answer: Extract<ActionOutcome, { status: '
   const waiting = { token: answer.confirmation.token, key: sending.key, action, level: action.minStrategyLevel, chosenBy: BY_RULES };
   // The very question the customer has just answered. They are not asked it twice.
   if (stage.yes === sending.digest && answer.confirmation.summary.props['prompt'] === undefined) return outcomeOf(walk, await answerForRun(caller as TurnContext, waiting, true));
-  walk.asks = { confirmation: answer.confirmation, key: sending.key };
-  return { to: 'wait', wait: { for: 'customer', what: 'presence', until: walk.until(BOUNDS.customerMs) } };
+  walk.asks = { confirmation: answer.confirmation, key: sending.key, receiptId: answer.receiptId };
+  return { to: 'wait', wait: { for: 'customer', what: 'presence', until: walk.patience } };
 }
 
 /** What an answer of the gateway means for the run. */
@@ -102,14 +114,20 @@ export async function outcomeOf(walk: Walk, answer: Answered): Promise<Move> {
     return closed(walk, sending, step);
   }
   // The gate let nothing out.
-  if (answer.status === 'held') return answer.reason === 'mode' ? { to: 'stay', look: walk.now + BOUNDS.lookAgainMs, changes: { sending: undefined } } : failure(walk, step, answer.reason);
+  if (answer.status === 'held') {
+    const later = (): Move => ({ to: 'stay', look: walk.now + BOUNDS.lookAgainMs, changes: { sending: undefined } });
+    // It may be the yes to a question of the gateway that was held, and that question is closed.
+    if (answer.reason === 'mode') return sending.present ? closeFirst(walk, sending, later) : later();
+    return refused(walk, step, sending.action, answer.reason);
+  }
   if (answer.status === 'confirmation_required' && action) return confirming(walk, answer, step, action, sending);
   if ('error' in answer && answer.error.code === ErrorCodes.OUTCOME_UNKNOWN) return unknown(walk, sending, step);
   const about = action ? { about: { action, args: sending.args, level: action.minStrategyLevel, agentId: caller.view.home(action.id)?.agent.id ?? '', answer } } : {};
   const receipts = { receipts: [...record.receipts, answer.receiptId] };
   if (answer.status === 'executed') {
     const write = action?.access !== 'read';
-    if (step.kind !== 'notify') walk.tell({ text: write ? localized(step.text, walk.locale) || say('done', walk.locale, { title: action ? titleOf(walk, action) : sending.action }) : localized(step.text, walk.locale), ...about });
+    const own = localized(step.text, walk.locale);
+    if (step.kind !== 'notify') walk.tell({ text: own || (write ? say('done', walk.locale, { title: action ? titleOf(walk, action) : sending.action }) : ''), ...(own ? { own: true as const } : {}), ...about });
     return { to: 'next', step: step.next, changes: { ...receipts, ...(write ? { acted: true } : {}), ...(step.kind === 'notify' ? {} : { values: { ...record.values, [step.id]: worthKeeping(flow, step.id, answer.result) } }) } };
   }
   const missing = (answer.status === 'denied' || answer.status === 'failed') && answer.error.code === ErrorCodes.CREDENTIAL_MISSING;
@@ -130,6 +148,8 @@ function unknown(walk: Walk, sending: Sending, step: StepView): Move {
   if (step.kind === 'notify') return failure(walk, step, ErrorCodes.OUTCOME_UNKNOWN);
   const { wait } = walk.record;
   if (wait?.for === 'outcome') return walk.now >= wait.until ? notKnown(walk, sending) : walk.keep(wait, walk.now + BOUNDS.outcomeLookMs);
+  const action = walk.caller.view.actions.get(sending.action);
+  walk.tell({ text: say('unknownOutcome', walk.locale, { title: action ? titleOf(walk, action) : walk.title }) });
   return { ...walk.keep({ for: 'outcome', until: walk.now + BOUNDS.outcomeMs }, walk.now + BOUNDS.outcomeLookMs), changes: { acted: true } } as Move;
 }
 
@@ -180,7 +200,7 @@ export async function resolveSending(walk: Walk): Promise<Move | undefined> {
   if (wait?.for === 'second') return closeFirst(walk, sending, () => failure(walk, step, 'second_person'));
   if (wait?.for !== 'customer') return closed(walk, sending, step);
   // The question of the gateway was not answered in its session.
-  if (now >= wait.until) return closeFirst(walk, sending, () => walk.over('expired', 'runTooLate'));
+  if (now >= wait.until) return closeFirst(walk, sending, () => walk.over('expired', 'runTooLate', lasts(record)));
   if (!walk.stage.here) return walk.keep(wait);
   return closeFirst(walk, sending, () => ({ to: 'again', changes: { sending: undefined } }));
 }

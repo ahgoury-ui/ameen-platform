@@ -20,7 +20,7 @@ Date: 2026-12-31. Work package: WP17, part B. Written before the code; what the 
 
 - **The number.** The loader reads formats 2 and 3. A pack that uses a new step or field has to say 3. An older loader refuses 3 by the number, as 0032 demands, before it judges anything else; it never runs half of a workflow. A pack that stays at 2 loads as before, with its signature. Its workflows are now followed step by step, which is what they always said.
 - **Tenants** write workflows in their overlay: `workflows.add`, with ids that begin with `x-`, and `workflows.disable`. There is no new kind of change: an overlay already takes effect by a second person (`pack.overlay.activate`), is checked over the whole pack and is part of a bundle. A workflow of the pack cannot be edited, only disabled and replaced by another. A node of an earlier version refuses an overlay that has `workflows`, and with it serves that tenant nothing: propose the first one when every node is new.
-- **`branch`** compares one value of an earlier step (`from`) by `eq`, `in`, `lt`, `lte`, `gt` or `gte` with fixed values. No text is searched, no model is asked. **A comparison that cannot be made is not false.** A value that is missing, masked or of another type ends the run as failed, for staff. Otherwise "above 1,000 needs an approval" would let through what it could not read.
+- **`branch`** compares one value of an earlier step (`from`) by `eq`, `in`, `lt`, `lte`, `gt` or `gte` with fixed values. No text is searched, no model is asked. **A comparison that cannot be made is not false.** A value that is missing, masked or of another type ends the run as failed, for staff. Otherwise "above 1,000 needs an approval" would let through what it could not read. An amount the customer gave is kept as a decimal text, and compared as the number it is; one with more digits than a number holds cannot be compared.
 - **`notify`** may name only an action the pack marks with `notifies`. The loader takes the mark only on a write of the lowest risk that has a slot bound to `customer.id`, so the recipient is never a value somebody gave. The web channel cannot reach a customer who is not there, so there is no other way to notify. A notification that fails, or that policy wants confirmed, is on record as not sent, and the run goes on.
 - **Checked at load**, beside what 0032 checks: what an approval covers is an action step that can be reached from its `next`; every value that step reads is known on every way to the approval; an event is named in one wait only; times are within the bounds below.
 
@@ -38,7 +38,7 @@ It holds **no token**: not the caller's, not that of a confirmation. It does not
 
 - *A stream of events, as for a turn,* was refused: staff have to find what waits for them, and a run is short enough to be written whole.
 - *Keeping it in the session* was refused: a session is gone after 24 hours and belongs to one conversation.
-- **Only for a customer who has signed in.** Nobody else could be asked for a yes later, or found by a request about their data. For others a workflow stays what it was, a route to its first action.
+- **Only for a customer the platform knows by an id, and who is there themselves.** Nobody else could be asked for a yes later, or found by a request about their data. For others, in safe mode, and where the ceiling does not allow the first action, a workflow stays what it was, a route to that action.
 
 **One owner.** Whoever steps a run, a turn or the worker, takes it with a lease: holder and end, written over the version that was read. Every later write names the version, so an owner that lost the run cannot write to it. The lease only keeps two from working at once. What keeps an action from happening twice is the gateway's record, below.
 
@@ -85,7 +85,7 @@ A rule that asks for a sign-in, a channel or a level therefore does not hold for
 - *a confirmation by the customer*: the request is withdrawn, and its token is kept nowhere. A write that is always asked about (`confirmation: 'always'`, high or critical risk) is not even sent;
 - *a step-up*, or `credential_missing` because the system wants the call to run as the caller:
 
-the run waits for the customer, 7 days at most, and the step is requested anew in their next turn, with their token, their level and the gateway's own question. If the call still cannot run as them, it has failed. A step-up is asked of them once in person, and has failed when it is asked for again after that.
+the run waits for the customer, 7 days at most once it is under way, and the step is requested anew in their next turn, with their token, their level and the gateway's own question. If the call still cannot run as them, it has failed. A step-up is asked of them once in person, and has failed when it is asked for again after that.
 
 So **an approval by staff never replaces the customer's confirmation**, and most writes of the packs that ship are always asked about: after the approval the customer has to come back and say yes. *Letting the yes from before the approval stand for the gateway's confirmation* was refused: it would be a confirmation without its token, its time limit and its session, and the workflow a way around it.
 
@@ -108,8 +108,8 @@ So **an approval by staff never replaces the customer's confirmation**, and most
 ## Waiting, events, and what the customer is told
 
 - An event has a name and nothing else, so no content comes in unchecked. A member of staff with `conversations.handle` reports it for one run. The tenant's own system cannot yet: no endpoint takes an API key, and opening one is not part of this package. An event that comes before its wait is kept; one the workflow does not name is refused.
-- What a run says while nobody is there is kept, and stands before the next answer in any conversation of that customer, as for an interrupted turn. An open question of a run follows that answer, if no other question is open.
-- A message that does not answer the question of a run ends the run, if nothing outside the conversation has happened yet (no approval asked, no wait, nothing sent). Otherwise the run goes on waiting. "Cancel" as the answer to its question ends it.
+- What a run says while nobody is there is kept, and stands before the next answer in any conversation of that customer, as for an interrupted turn. An open question of a run that is under way follows that answer, if no other question is open.
+- A message that does not answer the question of a run ends the run, if nothing outside the conversation has happened yet (no approval asked, no wait, nothing sent). Otherwise the run goes on waiting. For the same reason the question of a run for which nothing has happened yet is open for 15 minutes, like every question of a conversation: then the run ends, and nothing is said. A transfer somebody left at its first question does not come back a week later in a conversation about something else. "Cancel" as the answer to its question ends it.
 
 ## When something changes
 
@@ -140,7 +140,7 @@ Nobody can skip a step, change a value or move a run. Ending one calls nothing b
 
 ## Bounds
 
-64 steps in a workflow; 200 steps taken by a run, since a workflow may go back; 16 at one go, the rest by a job; 90 days for a run and for one wait; 7 days for an answer of the customer; 5 open runs of one customer; 64 KB for a run, 4 KB for one value. What goes beyond ends the run as failed, and says so.
+64 steps in a workflow; 200 steps taken by a run, since a workflow may go back; 16 at one go, the rest by a job; 90 days for a run and for one wait; 7 days for an answer of the customer to a run that is under way, and 15 minutes to another; 5 open runs of one customer; 64 KB for a run, 4 KB for one value. What goes beyond ends the run as failed, and says so.
 
 ## Limits
 

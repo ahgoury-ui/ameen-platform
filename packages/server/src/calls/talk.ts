@@ -5,7 +5,7 @@
  * page of ours would do on the web. Decision 0126.
  */
 import type { AgentRuntime } from '@ameen/agent-runtime';
-import { callTurn, callWords, choicesOf, saysGoOn, spokenLine, spokenOf, voiceWords, type CallWordsId, type Caught, type ScriptItem } from '@ameen/channels';
+import { MOST_AT_ONCE, callTurn, callWords, choicesOf, saysGoOn, spokenLine, spokenOf, splitText, voiceWords, type CallWordsId, type Caught, type ScriptItem } from '@ameen/channels';
 import { ErrorCodes, tenantIdOf, type HandoffMessage, type HandoffView, type Principal, type TenantScope, type TurnInput, type TurnResponse, type TurnRunnerPort } from '@ameen/kernel';
 import { CODE_DIGITS, TRIES_IN_A_CALL, type Codes } from './codes.js';
 import type { Call, CallerIn, Patch, Question, Records } from './record.js';
@@ -32,6 +32,8 @@ export interface Outcome {
   readonly patch?: Patch;
   /** Somebody signed in by this step. It holds when no erasure of theirs began since the stamp. */
   readonly enters?: { readonly who: CallerIn; readonly key: string; readonly stamp: string };
+  /** Digits that were none of the site's. They count when the step is taken. */
+  readonly missed?: true;
 }
 export interface TalkDeps {
   readonly runtime: TurnRunnerPort & Pick<AgentRuntime, 'messages'>;
@@ -57,6 +59,8 @@ export interface StepOf {
 }
 
 const sayItem = (text: string, locale: string, whole = false): ScriptItem => ({ kind: 'say', text, locale, ...(whole ? { whole: true } : {}) });
+/** What others wrote, in as many parts as it takes: the line says no more than so much at once, and leaves nothing out. */
+const sayAll = (text: string, locale: string, whole = false): ScriptItem[] => splitText(text, MOST_AT_ONCE).map((part) => sayItem(part, locale, whole));
 export const sentence = (id: CallWordsId, locale: string, whole = false): ScriptItem => sayItem(callWords(id, locale), locale, whole);
 
 /** Whoever signed in for this call, as the engine knows them: with their labels, and without a token. */
@@ -89,7 +93,7 @@ export class Talk {
   async firstWords(scope: TenantScope): Promise<readonly ScriptItem[]> {
     const notices = await this.#deps.notices(scope);
     return notices.flatMap(({ locale, text }, index) => [
-      ...text.split('\n').map((line) => spokenLine(line, locale, 'linkCall')).filter((line) => line !== '').map((line) => sayItem(line, locale, true)),
+      ...text.split('\n').map((line) => spokenLine(line, locale, 'linkCall')).flatMap((line) => sayAll(line, locale, true)),
       sentence('notice', locale, true), sayItem(callWords('agree', locale, { key: String(index + 1) }), locale, true),
     ]);
   }
@@ -106,16 +110,16 @@ export class Talk {
   }
 
   /** What people wrote, in their name, and once in a request what a caller can count on. */
-  #told(call: Call, handoff: Pick<HandoffView, 'state' | 'messages'> | undefined, own: ReadonlySet<string>): { readonly say: ScriptItem[]; readonly standing: ScriptItem[]; readonly patch: Patch } {
+  #told(call: Call, handoff: Pick<HandoffView, 'state' | 'messages' | 'leave'> | undefined, own: ReadonlySet<string>): { readonly say: ScriptItem[]; readonly standing: ScriptItem[]; readonly patch: Patch } {
     const { locale } = call;
-    const spoken = (text: string): ScriptItem[] => text.split('\n').map((line) => spokenLine(line, locale, 'linkCall', own)).filter((line) => line !== '').map((line) => sayItem(line, locale));
+    const spoken = (text: string): ScriptItem[] => text.split('\n').map((line) => spokenLine(line, locale, 'linkCall', own)).flatMap((line) => sayAll(line, locale));
     const messages: readonly HandoffMessage[] = handoff?.messages ?? [];
     const say = messages.flatMap(({ from, text }) => [...(from === 'person' ? [sentence('staffWrites', locale)] : []), ...spoken(text)]);
     const waits = handoff?.state === 'waiting' || handoff?.state === 'taken' || (handoff?.state === 'unknown' && call.person === true);
     const last = messages.at(-1)?.id;
     return {
       say, standing: waits && call.person !== true ? [sentence(call.signedIn ? 'personSite' : 'personHere', locale)] : [],
-      ...{ patch: { ...(handoff ? { person: waits ? true : undefined } : {}), ...(last === undefined ? {} : { after: last }) } },
+      ...{ patch: { ...(handoff ? { person: waits ? true : undefined, leave: waits ? (handoff.leave?.id ?? call.leave) : undefined } : {}), ...(last === undefined ? {} : { after: last }) } },
     };
   }
 
@@ -123,15 +127,23 @@ export class Talk {
     return signedIn ? principalOf(scope, signedIn) : this.#deps.stranger(scope);
   }
 
-  async #turn(scope: TenantScope, { key, call, at, failedTurn, stamp }: StepOf, input: TurnInput): Promise<Outcome> {
+  /** Runs the turn of this step. One that could not run is not its answer yet. */
+  async #run(scope: TenantScope, { key, call, at, failedTurn, stamp }: StepOf, input: TurnInput, caller: Principal): Promise<TurnResponse> {
     const { locale, sessionId, step } = call;
-    const caller = await this.#caller(scope, call);
-    // This tenant talks to nobody it does not know: that is said, and how to change it.
-    if (!caller) return this.#howToSignIn(call);
     const request = callTurn(scope, { sessionId, call: key, step, input, locale, receivedAt: new Date(at).toISOString() }, caller);
     // Whom they talk to was said at the beginning.
     const { disclosure: _told, ...response } = await this.#deps.runtime.run(scope, stamp === undefined ? request : { ...request, erasureStamp: stamp });
     if (notRun(response) && response.turnId !== failedTurn) throw new NotYet(response.turnId);
+    return response;
+  }
+
+  async #turn(scope: TenantScope, step: StepOf, input: TurnInput): Promise<Outcome> {
+    const { call } = step;
+    const { locale } = call;
+    const caller = await this.#caller(scope, call);
+    // This tenant talks to nobody it does not know: that is said, and how to change it.
+    if (!caller) return this.#howToSignIn(call);
+    const response = await this.#run(scope, step, input, caller);
     const own = await this.#deps.currenciesOf(scope);
     const { parts, whole } = spokenOf(response, 'telephone', own);
     const question = questionIn(response);
@@ -144,7 +156,9 @@ export class Talk {
     ];
     // Before a question nothing can be interrupted either: that would jump over it.
     const said = question || whole ? say.map((item) => ({ ...item, whole: true }) as ScriptItem) : say;
-    return { say: said, patch: { ...patch, said, silent: 0, signing: undefined, question, value: response.status === 'needs_input' && !question ? true : undefined, rest: rest.length > 0 ? rest : undefined } };
+    const value = response.status === 'needs_input' && !question ? true : undefined;
+    // Whoever looks for the digits may say something meanwhile. They are waited for until something else is asked.
+    return { say: said, patch: { ...patch, said, silent: 0, ...(question || value ? { signing: undefined } : {}), question, value, rest: rest.length > 0 ? rest : undefined } };
   }
 
   /** A sentence of ours. A question that is open stays open, and is said again after it. */
@@ -155,7 +169,7 @@ export class Talk {
   /** How to sign in. It takes a while, and another conversation begins with it: nothing stays asked. */
   #howToSignIn({ locale, question }: Call): Outcome {
     const say = [...(question ? [sentence('notDone', locale)] : []), sentence('howToSignIn', locale)];
-    return { say, patch: { silent: 0, said: say, question: undefined, rest: undefined, signing: true } };
+    return { say, patch: { silent: 0, said: say, question: undefined, value: undefined, rest: undefined, signing: true } };
   }
 
   /** Nobody said anything. Whoever waits for a person is read what one wrote. */
@@ -176,17 +190,37 @@ export class Talk {
     return { say: [sentence(count > 1 ? 'stillThere' : 'silent', locale), ...(question ? said : [])], patch: { silent: count } };
   }
 
+  /**
+   * The conversation of somebody unknown ends where they sign in, and what waited in it for a
+   * person with it: it is no request of whoever they are now, and nobody would hear the answer.
+   * What a person wrote until then is still read out.
+   */
+  async #left(scope: TenantScope, step: StepOf): Promise<ScriptItem[]> {
+    const { call } = step;
+    const { locale } = call;
+    const caller = call.person && call.leave !== undefined ? await this.#caller(scope, call) : undefined;
+    if (!call.person) return [];
+    if (!caller || call.leave === undefined) return [sentence('personLost', locale)];
+    // What was read out before counts as fetched, and is not said again.
+    if (call.after !== undefined) await this.#deps.runtime.messages(scope, { sessionId: call.sessionId, customer: { authLevel: 'anonymous' }, locale, after: call.after });
+    const response = await this.#run(scope, step, { kind: 'ui_action', actionId: call.leave }, caller);
+    const { say } = this.#told(call, response.handoff, await this.#deps.currenciesOf(scope));
+    return [...say, sentence(response.status === 'answered' ? 'personClosed' : 'personLost', locale)];
+  }
+
   /** The digits that the site shows to whoever has signed in there. */
-  async #digits(scope: TenantScope, { key, call }: StepOf, digits: string): Promise<Outcome> {
+  async #digits(scope: TenantScope, stepOf: StepOf, digits: string): Promise<Outcome> {
+    const { key, call } = stepOf;
     const { locale, tries, step } = call;
     if (tries >= TRIES_IN_A_CALL) return this.#still(call, [sentence('codeOver', locale)]);
     const found = await this.#deps.codes.redeem(scope, digits, { call: key, step });
     if (found.how === 'over') return this.#still(call, [sentence('codeOver', locale)]);
     if (found.how === 'consent') return this.#still(call, [sentence('consentMissing', locale)]);
-    if (found.how !== 'in') return this.#still(call, [sentence(tries + 1 >= TRIES_IN_A_CALL ? 'codeOver' : 'codeWrong', locale)], { tries: tries + 1 });
-    const say = [sentence('signedIn', locale)];
+    if (found.how !== 'in') return { ...this.#still(call, [sentence(tries + 1 >= TRIES_IN_A_CALL ? 'codeOver' : 'codeWrong', locale)], { tries: tries + 1 }), missed: true };
+    const before = await this.#left(scope, stepOf);
+    const say = [...before.slice(0, -1), sentence('signedIn', locale), ...before.slice(-1)];
     // Another person, so another conversation: nothing of what was asked before is theirs.
-    return { say, enters: found, patch: { said: say, silent: 0, signedIn: found.who, signing: undefined, sessionId: this.#deps.records.newSession(), question: undefined, value: undefined, rest: undefined, person: undefined, after: undefined } };
+    return { say, enters: found, patch: { said: say, silent: 0, signedIn: found.who, signing: undefined, sessionId: this.#deps.records.newSession(), question: undefined, value: undefined, rest: undefined, person: undefined, leave: undefined, after: undefined } };
   }
 
   async #keys(scope: TenantScope, step: StepOf, pressed: string): Promise<Outcome> {
@@ -198,7 +232,9 @@ export class Talk {
     if (question && (keys === '1' || keys === '2')) return this.#turn(scope, step, keys === '1' ? question.yes : question.no);
     if (keys === '0') return this.#turn(scope, step, { kind: 'text', text: callWords('askPerson', locale) });
     if (!value && keys === '9') return signedIn ? this.#still(call, [sentence('alreadyIn', locale)]) : this.#howToSignIn(call);
-    if (!value && !signedIn && keys.length === CODE_DIGITS) return this.#digits(scope, step, keys);
+    // Digits are a try to sign in only from whoever chose to. Those that nobody asked for may be an order number, or the digits all the same: they count against nobody, and are not kept as a message.
+    if (!value && !signedIn && call.signing) return keys.length === CODE_DIGITS ? this.#digits(scope, step, keys) : this.#still(call, [sentence('codePart', locale)]);
+    if (!value && !signedIn && keys.length === CODE_DIGITS) return this.#still(call, [sentence('codeFirst', locale)]);
     // Keys are certain: what they are is not read back as something that was heard.
     return this.#turn(scope, step, { kind: 'text', text: keys });
   }

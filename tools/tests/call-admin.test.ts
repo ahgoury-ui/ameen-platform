@@ -38,6 +38,20 @@ test('nobody can call until two people decided it, on exactly the words that say
   const { version } = await ok(SHOP, 'demo-admin', '/calls');
   await world.twoPeople(SHOP, 'demo-admin', 'demo-privacy', '/calls/changes', { ...SETTINGS, version });
   assert.equal(await answered(), true);
+
+  // Turned off while a change waits for the second person: what they saw is not there any more, and it stays off.
+  const other = { ...SETTINGS, minutesPerDay: 5 };
+  const late = (await ok(SHOP, 'demo-admin', '/calls/changes', { body: { ...other, version: (await ok(SHOP, 'demo-admin', '/calls')).version, reason: 'fewer minutes' } })).change;
+  await ok(SHOP, 'demo-security', '/calls/off', { body: { reason: 'abused again' } });
+  const decided = await ask(SHOP, 'demo-privacy', `/changes/${late.id}/decision`, { method: 'POST', body: { approve: true, reason: 'fine' } });
+  await ask(SHOP, 'demo-admin', `/changes/${late.id}/apply`, { method: 'POST', body: {} });
+  assert.equal((await ok(SHOP, 'demo-admin', '/calls')).on, false, JSON.stringify(decided.json));
+  assert.equal(await answered(), false);
+  assert.deepEqual((await ledger(SHOP, 'call.channel.configured')).at(-1)?.data, { on: false, reason: 'abused again' });
+  await withTenant(world.tenant, async () => {
+    const { version: now } = await calls.settings.view(scope);
+    await assert.rejects(calls.settings.set(scope, SETTINGS, { actor: { kind: 'staff', id: 'demo-admin' }, changeId: 'c', replaces: now - 1 }), { code: 'conflict' });
+  });
 });
 
 test('the archive of a tenant takes the setting and no call, and the list of personal data names every place of a call', () => {

@@ -12,18 +12,18 @@ const OVER = /Nobody can sign in by digits in this call any more/;
 
 test('the digits are good for five minutes, once and in one call, and new ones void the old', async (t) => {
   const world = await callWorld(t);
-  const { open, digitsOf, later } = world;
+  const { open, digitsOf, later, keyIn } = world;
   const [old, fresh] = [await digitsOf('cust-1'), await digitsOf('cust-1')];
   assert.match(fresh, /^\d{8}$/);
   const call = await open();
-  assert.match(said(await call.press(old)), WRONG);
+  assert.match(said(await keyIn(call, old)), WRONG);
   assert.match(said(await call.press(fresh)), IN);
   const second = await open();
-  assert.match(said(await second.press(fresh)), WRONG, 'they were used');
+  assert.match(said(await keyIn(second, fresh)), WRONG, 'they were used');
   const late = await digitsOf('cust-1');
   await later(5 * MINUTE);
   const third = await open();
-  assert.match(said(await third.press(late)), WRONG, 'five minutes are over');
+  assert.match(said(await keyIn(third, late)), WRONG, 'five minutes are over');
   // In the call of somebody who has signed in digits are only digits.
   const other = await digitsOf('cust-2');
   assert.doesNotMatch(said(await call.press(other)), IN);
@@ -31,30 +31,32 @@ test('the digits are good for five minutes, once and in one call, and new ones v
 });
 
 test('of two calls with the same digits at the same moment one signs in', async (t) => {
-  const { open, digitsOf, ledger } = await callWorld(t);
+  const { open, digitsOf, ledger, keyIn } = await callWorld(t);
   const digits = await digitsOf('cust-1');
   const calls = await Promise.all([open(), open(), open()]);
-  const heard = await Promise.all(calls.map((call) => call.press(digits)));
+  const heard = await Promise.all(calls.map((call) => keyIn(call, digits)));
   assert.equal(heard.filter((one) => IN.test(said(one))).length, 1);
   assert.equal((await ledger(SHOP, 'call.customer.signed_in')).length, 1);
 });
 
 test('five wrong tries are the end of it in a call, and thirty in an hour at the tenant, on record, for the rest of the hour', async (t) => {
-  const { open, digitsOf, ledger, later } = await callWorld(t);
+  const { open, digitsOf, ledger, later, keyIn } = await callWorld(t);
   const good = await digitsOf('cust-1');
   const wrong = String((Number(good) + 1) % 10 ** 8).padStart(8, '0');
   const call = await open();
+  await call.press('9');
   for (let tries = 0; tries < 4; tries += 1) assert.match(said(await call.press(wrong)), WRONG);
   assert.match(said(await call.press(wrong)), OVER);
   assert.match(said(await call.press(good)), OVER, 'the right ones come too late');
   for (let calls = 0; calls < 5; calls += 1) {
     const next = await open();
+    await next.press('9');
     for (let tries = 0; tries < 5; tries += 1) await next.press(wrong);
   }
-  assert.match(said(await (await open()).press(good)), OVER);
+  assert.match(said(await keyIn(await open(), good)), OVER);
   assert.deepEqual((await ledger(SHOP, 'call.sign_in.refused')).map(({ data }) => data['reason']), ['too_many_wrong_digits']);
   await later(60 * MINUTE);
-  assert.match(said(await (await open()).press(await digitsOf('cust-1'))), IN);
+  assert.match(said(await keyIn(await open(), await digitsOf('cust-1'))), IN);
 });
 
 test('only somebody who has signed in on the site is given digits, and only where the tenant takes calls; the page learns the number then and not before', async (t) => {
@@ -76,7 +78,7 @@ test('without the consents the tenant demands nobody is signed in, and is told w
   await consent.activateVersion(scope, { purpose: 'service', version: '1', actor });
   const call = await world.open();
   const digits = await world.digitsOf('cust-1');
-  assert.match(said(await call.press(digits)), /a consent of yours is missing\. You can give it on our site/);
+  assert.match(said(await world.keyIn(call, digits)), /a consent of yours is missing\. You can give it on our site/);
   const agreed = await world.call(SHOP, '/v1/consent', { token: world.signIn.token(SHOP, 'cust-1'), body: { purpose: 'service', version: '1', granted: true, locale: 'en' } });
   assert.equal(agreed.status, 200, agreed.text);
   assert.match(said(await call.press(digits)), IN, 'the digits were not used up by that');
@@ -104,7 +106,7 @@ test('the sign-in ends with that of the site: nothing more is done for them, an 
   assert.match(heard, /Your sign-in has ended/);
   assert.deepEqual((await world.outcomes(SHOP, 'orders.cancel_order')).filter((one) => one === 'executed'), []);
   assert.match(said(await call.say('where is my order DS-20417')), /needs you to sign in/);
-  assert.match(said(await call.press(await world.digitsOf('cust-1'))), IN);
+  assert.match(said(await world.keyIn(call, await world.digitsOf('cust-1'))), IN);
 });
 
 test('an answer that was being made while the sign-in ended is told to nobody', async (t) => {
@@ -130,4 +132,33 @@ test('the number of the caller is worth nothing: the same number is a stranger a
   await world.signedIn('cust-1');
   assert.match(said(await (await world.open()).say('where is my order DS-20417')), /needs you to sign in/);
   assert.ok(CALLER.length > 0);
+});
+
+test('keys that nobody asked for are no try to sign in: they are not counted, not kept and not answered as a request, and whoever wants to sign in says so first', async (t) => {
+  const { open, digitsOf, ledger, keyIn, stored } = await callWorld(t);
+  for (let calls = 0; calls < 5; calls += 1) {
+    const call = await open();
+    for (let tries = 0; tries < 7; tries += 1) assert.match(said(await call.press('98765432')), /press 9 first/);
+  }
+  assert.deepEqual([await ledger(SHOP, 'call.sign_in.refused'), await ledger(SHOP, 'runtime.turn.completed')], [[], []]);
+  // The record of the call has them for as long as the step takes, and no longer.
+  assert.ok(!stored('server.calls').includes('98765432'));
+  assert.match(said(await keyIn(await open(), await digitsOf('cust-1'))), IN, 'thirty-five of them close the sign-in for nobody');
+});
+
+test('whoever copies the digits has ten seconds for the next one, and a part of them is neither a message nor a try', async (t) => {
+  const { open, digitsOf, ledger, stored } = await callWorld(t);
+  const call = await open();
+  assert.deepEqual([call.waits.dtmf.maxDigits, call.waits.dtmf.timeOut], [20, 3]);
+  await call.press('9');
+  const waits = (): unknown => [call.waits.type, call.waits.dtmf.maxDigits, call.waits.dtmf.timeOut];
+  assert.deepEqual(waits(), [['dtmf', 'speech'], 8, 10]);
+  const digits = await digitsOf('cust-1');
+  for (let tries = 0; tries < 6; tries += 1) assert.match(said(await call.press(digits.slice(0, 4))), /not all 8 digits/);
+  // Somebody speaks to another person while they look for them.
+  await call.say('wait, I am looking for it');
+  assert.deepEqual(waits(), [['dtmf', 'speech'], 8, 10]);
+  assert.equal((await ledger(SHOP, 'runtime.turn.completed')).length, 1);
+  assert.ok(stored().includes(`"${digits.slice(0, 4)}"`) && !stored('server.calls').includes(`"${digits.slice(0, 4)}"`));
+  assert.match(said(await call.press(digits)), IN);
 });

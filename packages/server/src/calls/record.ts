@@ -22,6 +22,11 @@ export interface CallerIn {
   readonly since: string;
   readonly until: number;
 }
+/** A sign-in that is not on record yet, and since when somebody sees to it. */
+export interface Due {
+  readonly at: number;
+  readonly who: Pick<CallerIn, 'customerId' | 'level'>;
+}
 export interface Question {
   /** What a spoken yes has to name. */
   readonly id?: string;
@@ -57,8 +62,12 @@ export interface Call {
   /** Wrong digits in this call. */
   readonly tries: number;
   readonly signedIn?: CallerIn;
+  /** Written with the sign-in, and taken out when the ledger has it. Nothing is done for them before. */
+  readonly due?: Due;
   /** A request waits for a person, or a person has it. */
   readonly person?: true;
+  /** What takes that request back. */
+  readonly leave?: string;
   /** The last message of a person that was read out. */
   readonly after?: string;
   /** Nothing more is said in it. */
@@ -94,6 +103,20 @@ export const CALL_MARK = 'call.';
 export const CODE_MARK = 'code.';
 export const signedInNow = (call: Pick<Call, 'signedIn'> | undefined, now: number): CallerIn | undefined => (call?.signedIn && call.signedIn.until > now ? call.signedIn : undefined);
 export const isConflict = (error: unknown): boolean => isPlatformError(error) && error.code === ErrorCodes.CONFLICT;
+/** An erasure of this person runs, or began since the stamp. No other conflict is that: a store in which others were quicker says the same word. */
+export class Erased extends Error {
+  constructor(cause: unknown) {
+    super('telephone: the data of this person is being erased', { cause });
+  }
+}
+/** Only for what the `ErasurePort` answers. */
+export async function unlessErased<T>(asked: Promise<T>): Promise<T> {
+  try {
+    return await asked;
+  } catch (error) {
+    throw isConflict(error) ? new Erased(error) : error;
+  }
+}
 
 export function createRecords({ kv, keys, crypto, now }: RecordsDeps): Records {
   const linked = createPersonIndex(kv, crypto, LINKED);
@@ -129,7 +152,7 @@ export function createRecords({ kv, keys, crypto, now }: RecordsDeps): Records {
           if (!isConflict(error)) throw error;
         }
       }
-      throw new PlatformError(ErrorCodes.CONFLICT, 'telephone: the call changes too often');
+      throw new PlatformError(ErrorCodes.UNAVAILABLE, 'telephone: the call changes too often');
     },
     async forget(scope, key) {
       const { call } = await read(scope, key);

@@ -104,7 +104,7 @@ function talking(response: TurnResponse = answer({})) {
 
 test('eight digits are a sign-in, and where a value was asked for they are that value', async () => {
   const { asked, step } = talking();
-  const signs = await step({ kind: 'keys', keys: '12345678' });
+  const signs = await step({ kind: 'keys', keys: '12345678' }, { signing: true });
   assert.equal(signs.enters?.who.customerId, 'cust-1');
   assert.equal(signs.patch?.sessionId, 's_after', 'nothing that somebody unknown asked before is taken for theirs');
   assert.equal(asked.length, 0);
@@ -154,4 +154,103 @@ test('an erasure that begins while a step is worked on ends the call, also befor
   });
   assert.doesNotMatch(await press(), /your order/);
   assert.deepEqual([worked(), await records.get(scope, key)], [1, undefined]);
+});
+
+/** Two servers over one store, with the real digits and the real conversation. `stands` holds the first write of the way to a customer until it is let go. */
+async function twoServers(onSignedIn: (who: CallerIn) => Promise<void> = async () => undefined) {
+  const made = parts();
+  const { records, kv, now, clock, codes } = made;
+  const signedIn: string[] = [];
+  const talk = new Talk({
+    runtime: { run: async () => answer({}) }, codes, records, stranger: async () => ({ ...customer, id: 'nobody', authLevel: 'anonymous' }), notices: async () => [], currenciesOf: async () => new Set(), onAgreed: async () => undefined,
+  } as unknown as TalkDeps);
+  const server = () => new Steps({
+    records, kv, now, erasures, codes, crypto: cryptoRegistry, onLimit: () => undefined, log: () => undefined, wait: async (ms: number) => void (clock.at += ms),
+    settings: { current: async () => ({ minutesPerDay: 60 }) }, mayCallModel: async () => true, talk,
+    onSignedIn: async (_scope: unknown, _key: string, who: CallerIn) => {
+      await onSignedIn(who);
+      signedIn.push(who.customerId);
+    },
+  } as unknown as StepsDeps);
+  const digits = await codes.offer(scope, customer);
+  const key = await records.nameOf(scope, 'call');
+  await records.begin(scope, key, call({ begun: now(), at: now(), signing: true }));
+  const wrongs = async (): Promise<number> => (await kv.list(scope, 'server.rate', {})).items.length;
+  return { ...made, key, signedIn, digits, server, wrongs };
+}
+
+test('of two servers that take the step with the digits at the same moment neither says that they are wrong, whichever is the first to write; one sign-in is one record', async () => {
+  const { kv, digits, server, signedIn, records, key } = await twoServers();
+  let [reading, go]: [number, () => void] = [0, () => undefined];
+  const both = new Promise<void>((resolve) => (go = resolve));
+  kv.before.read = async () => {
+    reading += 1;
+    if (reading === 2) go();
+    if (reading <= 2) await both;
+  };
+  // Whoever took the digits stands still before the call says so, until the other one has gone on.
+  let [held, free]: [boolean, () => void] = [false, () => undefined];
+  const other = new Promise<void>((resolve) => (free = resolve));
+  const set = kv.set.bind(kv);
+  Object.assign(kv, { set: async (...args: Parameters<KeyValueStore['set']>) => {
+    if (String(args[1]) === 'server.calls.linked' && !held) {
+      held = true;
+      await other;
+    }
+    return set(...args);
+  } });
+  const press = (one: Steps): Promise<string> => one.step(scope, 'call', 2, { kind: 'keys', keys: digits }).then((script) => JSON.stringify(script));
+  const first = Promise.race([server(), server()].map(press)).then((said) => (free(), said));
+  assert.match(await first, /You are signed in for this call/);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal((await records.get(scope, key))?.signedIn?.customerId, 'cust-1');
+  assert.deepEqual(signedIn, ['cust-1']);
+});
+
+test('a sign-in is on record before anything is done for whoever signed in, also when the server stopped in between; wrong digits are counted once for a step', async () => {
+  let gone = true;
+  const { digits, server, signedIn, records, key } = await twoServers(async () => {
+    if (gone) throw new Error('the ledger is gone');
+  });
+  await assert.rejects(server().step(scope, 'call', 2, { kind: 'keys', keys: digits }));
+  assert.equal((await records.get(scope, key))?.signedIn?.customerId, 'cust-1', 'the call says so already');
+  gone = false;
+  assert.match(JSON.stringify(await server().step(scope, 'call', 2, { kind: 'keys', keys: digits })), /You are signed in/);
+  assert.deepEqual(signedIn, []);
+  await server().step(scope, 'call', 3, { kind: 'words', text: 'where is my order', certainty: 0.9 });
+  await server().step(scope, 'call', 4, { kind: 'nothing' });
+  assert.deepEqual(signedIn, ['cust-1']);
+  const hangs = await twoServers(async () => {
+    if (gone) throw new Error('the ledger is gone');
+  });
+  gone = true;
+  await assert.rejects(hangs.server().step(scope, 'call', 2, { kind: 'keys', keys: hangs.digits }));
+  gone = false;
+  await hangs.server().over(scope, 'call');
+  assert.deepEqual(hangs.signedIn, ['cust-1'], 'also when nothing more was said');
+});
+
+test('a store that is too busy is no erasure: the call is still there, and the step is done when it is brought again', async () => {
+  let busy = true;
+  const { press, records, key } = await stepping(() => {
+    if (busy) throw new PlatformError(ErrorCodes.CONFLICT, 'somebody else was quicker');
+  });
+  await assert.rejects(press());
+  assert.notEqual(await records.get(scope, key), undefined);
+  busy = false;
+  assert.match(await press(), /your order/);
+});
+
+test('what a person wrote and what the tenant tells first are said in parts that the line takes, with nothing left out', async () => {
+  const long = `${'The parcel was looked at again '.repeat(64)}and it is 7431`;
+  const { step } = talking(answer({ handoff: { state: 'taken', messages: [{ id: 'm', from: 'person', name: 'Desk', text: long, at: '' }] } }));
+  const { say } = await step({ kind: 'nothing' }, { person: true }).catch(() => step({ kind: 'words', text: 'hello', certainty: 0.9 }));
+  const words = say.flatMap((item) => (item.kind === 'say' ? [item.text] : []));
+  assert.ok(words.every((one) => one.length <= 600));
+  assert.match(words.join(' '), /7431\./);
+  assert.equal((words.join(' ').match(/parcel/g) ?? []).length, 64);
+  const first = await new Talk({ notices: async () => [{ locale: 'en', text: long }] } as unknown as TalkDeps).firstWords(scope);
+  const told = first.flatMap((item) => (item.kind === 'say' ? [item.text] : []));
+  assert.ok(told.every((one) => one.length <= 600));
+  assert.match(told.join(' '), /7431\./);
 });

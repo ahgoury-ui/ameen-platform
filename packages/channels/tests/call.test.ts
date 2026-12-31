@@ -77,6 +77,11 @@ test('a script in the form of the provider: a question cannot be interrupted, no
   assert.deepEqual([cut.action, cut.text], ['talk', callWords('cut', 'ar')]);
   const [keys] = write([{ kind: 'listen', step: 1, locale: 'en', speech: false, one: true }]);
   assert.deepEqual([keys.type, keys.speech, keys.dtmf.maxDigits], [['dtmf'], undefined, 1]);
+  const [copied] = write([{ kind: 'listen', step: 1, locale: 'en', speech: true, one: false, digits: 8 }]);
+  assert.deepEqual([input.dtmf.timeOut, copied.dtmf.maxDigits, copied.dtmf.timeOut], [3, 8, 10], 'whoever copies digits has longer');
+  // What is too long is a fault of ours. Cut off, nobody would know that something is missing.
+  assert.equal(write([{ kind: 'say', text: 'x'.repeat(1500), locale: 'en' }])[0].text.length, 1500);
+  assert.throws(() => write([{ kind: 'say', text: 'x'.repeat(1501), locale: 'en' }]), { code: 'internal' });
   assert.deepEqual(write([{ kind: 'again', step: 2, locale: 'en' }]).map(({ action }) => action), ['notify', 'talk']);
   assert.deepEqual(['en', 'en-GB', 'ar', 'ar-eg', 'ar-XX', 'fr-FR'].map(hearsAs), ['en-US', 'en-GB', 'ar-SA', 'ar-EG', 'ar-SA', 'fr-FR']);
 });

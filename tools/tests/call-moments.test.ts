@@ -1,9 +1,10 @@
 /** A step of a call whose work ends in the middle: the store fails once, or the server stops, at every single write. Whoever goes on with it says what was done. Decision 0126. */
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
+import type { JsonObject } from '@ameen/kernel';
 import type { SimulatedCall } from '../lib/call-simulator.mjs';
-import { watched, type Before } from './admin-helpers.js';
-import { callWorld, said, scope, type CallWorld } from './call-kit.js';
+import { QUEUES, watched, type Before } from './admin-helpers.js';
+import { SHOP, callWorld, said, scope, type CallWorld } from './call-kit.js';
 
 const WRITES = /\.(set|put|delete|increment|append|trim|enqueue|complete|fail)$/;
 const GONE = new Error('the store is gone');
@@ -19,6 +20,7 @@ interface Kind {
   /** The part of the answer that says it was done. */
   readonly told: RegExp;
 }
+const queued = new Set<CallWorld>();
 const digits = new Map<SimulatedCall, string>();
 const asked = async (world: CallWorld): Promise<SimulatedCall> => {
   const call = await world.signedIn('cust-1');
@@ -31,6 +33,20 @@ const KINDS: readonly Kind[] = [
     name: 'the digits of a sign-in', told: /You are signed in for this call/,
     async before(world) {
       const call = await world.open();
+      await call.press('9');
+      digits.set(call, await world.digitsOf('cust-1'));
+      return call;
+    },
+    act: (call) => call.press(String(digits.get(call))),
+  },
+  {
+    name: 'the digits of somebody whose request waits for a person', told: /You are signed in for this call[\s\S]*before you signed in (is closed|does not go on here)/,
+    async before(world) {
+      if (!queued.has(world)) await world.twoPeople(SHOP, 'demo-admin', 'demo-privacy', '/handoff/changes', { settings: QUEUES as unknown as JsonObject, version: 0 });
+      queued.add(world);
+      const call = await world.open();
+      assert.match(said(await call.press('0')), /that request is closed/);
+      await call.press('9');
       digits.set(call, await world.digitsOf('cust-1'));
       return call;
     },

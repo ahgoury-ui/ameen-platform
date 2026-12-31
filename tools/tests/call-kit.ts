@@ -25,6 +25,8 @@ export interface CallWorld extends AdminWorld {
   readonly simulator: CallSimulator;
   readonly tenant: Tenant;
   now(): number;
+  /** Everything that was ever written to the store, as it was given to it. `beside`: without what this namespace of keys had. */
+  stored(beside?: string): string;
   later(ms: number): Promise<void>;
   /** A call whose caller has agreed, in the language of the key. */
   open(key?: string): Promise<SimulatedCall>;
@@ -33,6 +35,8 @@ export interface CallWorld extends AdminWorld {
   written(): string;
   /** The digits the site shows to a customer who has signed in there. */
   digitsOf(who: string, claims?: object): Promise<string>;
+  /** Chooses to sign in, and keys these digits. */
+  keyIn(call: SimulatedCall, digits: string): Promise<readonly Said[]>;
   /** A call in which this customer has signed in. */
   signedIn(who: string, claims?: object): Promise<SimulatedCall>;
 }
@@ -46,26 +50,29 @@ export interface CallOptions {
   /** Called before the platform is asked, each time. */
   readonly onAsk?: (path: string) => void | Promise<void>;
   readonly environment?: Record<string, string>;
+  readonly fetcher?: ServerOptions['fetcher'];
   /** A second server on the same store. `turnTo` says which one the provider reaches. */
   readonly two?: boolean;
 }
 export const said = (heard: readonly Said[]): string => heard.map(({ text }) => text).join('\n');
 
-export async function callWorld(t: TestContext, { config = {}, settings = {}, wrapStore, tenants = [SHOP], off = false, minutesPerDay = 600, onAsk, environment: more = {}, two = false }: CallOptions = {}): Promise<CallWorld> {
+export async function callWorld(t: TestContext, { config = {}, settings = {}, wrapStore, tenants = [SHOP], off = false, minutesPerDay = 600, onAsk, environment: more = {}, fetcher, two = false }: CallOptions = {}): Promise<CallWorld> {
   let ahead = 0;
   const now = (): number => Date.now() + ahead;
   const claims = (): Record<string, number> => ({ iat: Math.floor(now() / 1000), exp: Math.floor(now() / 1000) + 3600 });
   // Two servers share a store in a file: one in memory belongs to its process.
   let written = '';
+  const kept: string[] = [];
   const directory = two ? mkdtempSync(join(tmpdir(), 'ameen-calls-')) : '';
   // Two servers of one deployment have one signing key.
   const SIGNING_KEY = JSON.stringify([cryptoRegistry.exportPrivateKey(cryptoRegistry.generateSigningKeyPair('ed25519', { kid: 'shared' }).privateKey)]);
   const environment = { 'demo-shop_SIGNS': SECRET, ...(two ? { SIGNING_KEY } : {}), ...more };
   const whole = { ...config, ...(two ? { trust: { signingKeyRef: 'env:SIGNING_KEY' }, store: { kind: 'sqlite', path: join(directory, 'store.db') } } : {}) };
   const every = { tenantSecretPrefixes: { env: '{tenant}_' }, ...settings };
-  const world = await adminWorld(t, { config: whole, claims, tenants, settings: every, server: { environment, clock: { now }, wrapStore: (store) => {
+  const world = await adminWorld(t, { config: whole, claims, tenants, settings: every, server: { environment, ...(fetcher ? { fetcher } : {}), clock: { now }, wrapStore: (store) => {
     const inner = wrapStore?.(store) ?? store;
     return watched((call, args) => {
+      if (/\.(set|put|append|enqueue)$/.test(call)) kept.push(JSON.stringify(args.slice(1)));
       if (call === 'kv.set' && args[1] === 'runtime.results' && args[3]?.response) written = String(args[3].response.text);
     })(inner);
   } } });
@@ -97,11 +104,15 @@ export async function callWorld(t: TestContext, { config = {}, settings = {}, wr
     assert.equal(status, 200, text);
     return json.digits as string;
   };
+  const keyIn: CallWorld['keyIn'] = async (call, digits) => {
+    assert.match(said(await call.press('9')), /It shows 8 digits/);
+    return call.press(digits);
+  };
   return {
-    ...world, written: () => written, simulator, tenant, now, open, digitsOf, turnTo: (at) => void (reached = servers[at] ?? server),
+    ...world, keyIn, stored: (beside) => kept.filter((one) => beside === undefined || !one.startsWith(`["${beside}"`)).join('\n'), written: () => written, simulator, tenant, now, open, digitsOf, turnTo: (at) => void (reached = servers[at] ?? server),
     async signedIn(who, more) {
       const call = await open();
-      assert.match(said(await call.press(await digitsOf(who, more))), /You are signed in for this call/);
+      assert.match(said(await keyIn(call, await digitsOf(who, more))), /You are signed in for this call/);
       return call;
     },
     async later(ms) {

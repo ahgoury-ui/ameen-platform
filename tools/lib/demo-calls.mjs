@@ -66,7 +66,7 @@ class Line {
       return this.#told(call, await call.dial());
     }
     if (!known || known.ended) return undefined;
-    if (act.do === 'press' && /^[0-9*#]{1,20}$/.test(String(act.keys))) return this.#told(known, await known.press(known.waits?.dtmf.maxDigits === 1 ? String(act.keys).slice(0, 1) : String(act.keys)));
+    if (act.do === 'press' && /^[0-9*#]{1,20}$/.test(String(act.keys))) return this.#told(known, await known.press(String(act.keys).slice(0, known.waits?.dtmf.maxDigits)));
     if (act.do === 'say' && typeof act.text === 'string' && act.text.trim() !== '' && known.waits?.speech) return this.#told(known, await known.say(act.text.slice(0, 1000), typeof act.certainty === 'number' ? act.certainty : null));
     if (act.do === 'silence') return this.#told(known, await known.silence());
     if (act.do === 'lose') return this.#told(known, await known.lose());

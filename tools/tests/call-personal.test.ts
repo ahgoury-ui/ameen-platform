@@ -38,7 +38,7 @@ test('the copy of a customer says that they called and that digits were shown, w
   assert.match(heard, /This call cannot go on/);
   assert.doesNotMatch(heard, /2 0 4 1 7/);
   const other = await world.open();
-  assert.match(said(await other.press(digits)), /not the digits our site shows now/, 'the digits went too');
+  assert.match(said(await world.keyIn(other, digits)), /not the digits our site shows now/, 'the digits went too');
 });
 
 test('nothing that names a customer outlives the index by which an erasure finds it: every place of a call has an end, and the index has the last', async (t) => {
@@ -65,7 +65,11 @@ test('nothing that names a customer outlives the index by which an erasure finds
 
 for (const [name, begin, act] of [
   ['a step', async (world: CallWorld, who: string) => world.signedIn(who), async (call: Awaited<ReturnType<CallWorld['open']>>) => call.say('where is my order DS-20417')],
-  ['the digits', async (world: CallWorld) => world.open(), async (call: Awaited<ReturnType<CallWorld['open']>>, digits: string) => call.press(digits)],
+  ['the digits', async (world: CallWorld) => {
+    const call = await world.open();
+    await call.press('9');
+    return call;
+  }, async (call: Awaited<ReturnType<CallWorld['open']>>, digits: string) => call.press(digits)],
 ] as const) {
   test(`an erasure at any moment of ${name} is not undone by it, and nothing of theirs is said after it`, { timeout: 10 * 60_000 }, async (t) => {
     const { world, before, fulfil, left } = await place(t);

@@ -8,8 +8,8 @@
 import type { Caught, Script, ScriptItem } from '@ameen/channels';
 import { currentTenant, type CryptoRegistry, type ErasurePort, type KeyValueStore, type TenantScope } from '@ameen/kernel';
 import { errorFields, type Log } from '../log.js';
-import type { Codes } from './codes.js';
-import { isConflict, signedInNow, type Call, type CallerIn, type Patch, type Records } from './record.js';
+import { CODE_DIGITS, type Codes } from './codes.js';
+import { Erased, signedInNow, unlessErased, type Call, type CallerIn, type Patch, type Records } from './record.js';
 import type { CallSettings } from './settings.js';
 import { NotYet, sentence, type Outcome, type Talk } from './talk.js';
 
@@ -20,19 +20,21 @@ const NEXT_MS = 5000;
 export const PATIENCE_MS = 60_000;
 export const LONGEST_MS = 30 * 60_000;
 export const PER_MINUTE = 30;
+/** For so long whoever took a sign-in has to bring it on record. Then another one does. */
+const DUE_MS = 10_000;
 const MINUTE = 60_000;
 const DAY = 86_400_000;
 const RATE = 'server.rate';
 
 export interface StepsDeps {
   readonly records: Records;
-  readonly codes: Pick<Codes, 'spent'>;
+  readonly codes: Pick<Codes, 'spent' | 'missed'>;
   readonly talk: Pick<Talk, 'firstWords' | 'step'>;
   readonly erasures: ErasurePort;
   readonly settings: { current(scope: TenantScope): Promise<CallSettings | undefined> };
   /** Whether a model may work for this tenant now. What the provider hears and says is the work of one. */
   readonly mayCallModel: (scope: TenantScope) => Promise<boolean>;
-  readonly onSignedIn: (scope: TenantScope, key: string, who: CallerIn) => Promise<void>;
+  readonly onSignedIn: (scope: TenantScope, key: string, who: Pick<CallerIn, 'customerId' | 'level'>) => Promise<void>;
   readonly kv: Pick<KeyValueStore, 'get' | 'increment'>;
   readonly crypto: Pick<CryptoRegistry, 'hash'>;
   readonly now: () => number;
@@ -108,6 +110,7 @@ export class Steps {
   async over(scope: TenantScope, name: string): Promise<void> {
     const { records, now } = this.#deps;
     const key = await records.nameOf(scope, name);
+    await this.#onRecord(scope, key);
     const call = await records.get(scope, key);
     if (call && (await records.forget(scope, key))) await this.#took(scope, now() - call.at);
   }
@@ -126,7 +129,8 @@ export class Steps {
     let isNew = false;
     const call = await records.change(scope, key, (found) => {
       isNew = found.step === number && !found.heard && !found.ended;
-      return isNew ? { ...found, heard: { caught, at: now() } } : undefined;
+      // Words of somebody who has not agreed are not listened to. Should they come all the same, they are not even written down.
+      return isNew ? { ...found, heard: { caught: found.agreed || caught.kind !== 'words' ? caught : { kind: 'nothing' }, at: now() } } : undefined;
     });
     if (!call) return [sentence('callOver', currentTenant().defaultLocale)];
     if (call.last.step === number) return this.#again(call);
@@ -171,25 +175,27 @@ export class Steps {
   }
 
   async #work(scope: TenantScope, key: string, number: number): Promise<void> {
-    const { records, codes, talk, erasures, onSignedIn, wait } = this.#deps;
+    const { records, codes, talk, erasures, wait } = this.#deps;
+    await this.#onRecord(scope, key);
     const whose = (await records.get(scope, key))?.signedIn?.customerId;
     try {
-      const stamp = whose === undefined ? undefined : await erasures.stamp(scope, whose);
+      const stamp = whose === undefined ? undefined : await unlessErased(erasures.stamp(scope, whose));
       // Read after the stamp: whoever is erased from here on is not served by what was read.
       const call = await records.get(scope, key);
       if (!call?.heard || call.step !== number || call.ended || call.signedIn?.customerId !== whose) return;
       const { caught, at, failedTurn } = call.heard;
       const outcome = await talk.step(scope, { key, call, caught, at, ...(failedTurn === undefined ? {} : { failedTurn }), ...(stamp === undefined ? {} : { stamp }) });
-      const { enters } = outcome;
-      if (enters) {
-        // The way by which an erasure finds it, and the record, come before the call says so.
-        await records.link(scope, enters.who.customerId, key);
-        await onSignedIn(scope, key, enters.who);
-      }
-      await this.#commit(scope, key, number, outcome);
-      if (whose !== undefined && stamp !== undefined) await erasures.holds(scope, whose, stamp);
+      const { enters, missed } = outcome;
+      // The way by which an erasure finds it comes before the call says so.
+      if (enters) await records.link(scope, enters.who.customerId, key);
+      const took = await this.#commit(scope, key, number, outcome);
+      if (whose !== undefined && stamp !== undefined) await unlessErased(erasures.holds(scope, whose, stamp));
+      // Another server took this step, and sees to the rest.
+      if (!took) return;
+      if (missed) await codes.missed(scope);
       if (!enters) return;
-      await erasures.holds(scope, enters.who.customerId, enters.stamp);
+      await unlessErased(erasures.holds(scope, enters.who.customerId, enters.stamp));
+      await this.#onRecord(scope, key, true);
       await codes.spent(scope, enters.who.customerId, enters.key);
     } catch (error) {
       if (error instanceof NotYet) {
@@ -197,26 +203,53 @@ export class Steps {
         return wait(500);
       }
       // An erasure began: nothing of this call stays, and nothing of it is said.
-      if (isConflict(error)) return void (await records.forget(scope, key));
+      if (error instanceof Erased) return void (await records.forget(scope, key));
       throw error;
     }
   }
 
-  /** Writes what a step made of the call, once. Whoever was signed in for it must be so still. */
-  async #commit(scope: TenantScope, key: string, number: number, outcome: Outcome): Promise<void> {
+  /**
+   * Brings a sign-in on record. `mine`: this server took it. Otherwise whoever did is waited for,
+   * and after a while this one does it. A server that stops between the record and the note that
+   * it is there leaves two of them, and none where a call says nothing more and nobody says that
+   * it has ended.
+   */
+  async #onRecord(scope: TenantScope, key: string, mine = false): Promise<void> {
+    const { records, now, wait, onSignedIn } = this.#deps;
+    for (let took = mine; ; ) {
+      const due = (await records.get(scope, key))?.due;
+      if (!due) return;
+      if (took) {
+        try {
+          await onSignedIn(scope, key, due.who);
+        } catch (error) {
+          // Nobody has to wait for this one.
+          await records.change(scope, key, (call) => (call.due ? { ...call, due: { ...call.due, at: 0 } } : undefined)).catch(() => undefined);
+          throw error;
+        }
+        return void (await records.change(scope, key, ({ due: there, ...call }) => (there ? call : undefined)));
+      }
+      if (now() - due.at <= DUE_MS) await wait(250);
+      else await records.change(scope, key, (call) => ((took = call.due?.at === due.at) ? { ...call, due: { ...due, at: now() } } : undefined));
+    }
+  }
+
+  /** Writes what a step made of the call, once, and says whether it was this server that did. Whoever was signed in for it must be so still. */
+  async #commit(scope: TenantScope, key: string, number: number, outcome: Outcome): Promise<boolean> {
     const { records, now } = this.#deps;
     let took: number | undefined;
     await records.change(scope, key, (call) => {
       took = undefined;
       if (call.step !== number || call.ended) return undefined;
-      const { say, ends, patch } = call.signedIn && !signedInNow(call, now()) ? signInOver(call, records.newSession()) : outcome;
+      const { say, ends, patch, enters } = call.signedIn && !signedInNow(call, now()) ? signInOver(call, records.newSession()) : outcome;
       took = now() - call.at;
       const { heard: _heard, ...next } = { ...call, ...patch } as Call;
-      const { locale, agreed } = next;
-      const listen: ScriptItem = { kind: 'listen', step: number + 1, locale, speech: agreed === true, one: agreed !== true };
-      return { ...next, step: number + 1, at: now(), last: { step: number, script: ends ? say : [...say, listen] }, ...(ends ? { ended: true } : {}) };
+      const { locale, agreed, signing } = next;
+      const listen: ScriptItem = { kind: 'listen', step: number + 1, locale, speech: agreed === true, one: agreed !== true, ...(signing ? { digits: CODE_DIGITS } : {}) };
+      return { ...next, step: number + 1, at: now(), last: { step: number, script: ends ? say : [...say, listen] }, ...(enters ? { due: { at: now(), who: { customerId: enters.who.customerId, level: enters.who.level } } } : {}), ...(ends ? { ended: true } : {}) };
     });
     if (took !== undefined) await this.#took(scope, took);
+    return took !== undefined;
   }
 
   /** When everything that was begun here has ended. */
@@ -228,6 +261,6 @@ export class Steps {
 /** The sign-in of the site has ended. Nothing of the conversation goes on, and nothing of an answer is told. */
 function signInOver({ locale }: Call, sessionId: string): Outcome {
   const say = [sentence('signInOver', locale)];
-  const patch: Patch = { said: say, silent: 0, sessionId, signedIn: undefined, question: undefined, value: undefined, rest: undefined, person: undefined, after: undefined };
+  const patch: Patch = { said: say, silent: 0, sessionId, signedIn: undefined, question: undefined, value: undefined, rest: undefined, person: undefined, leave: undefined, after: undefined };
   return { say, patch };
 }

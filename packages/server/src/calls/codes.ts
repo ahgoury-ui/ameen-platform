@@ -7,7 +7,7 @@
 import { decodeToken } from '@ameen/identity';
 import { ErrorCodes, PlatformError, type CryptoRegistry, type ErasurePort, type JsonObject, type KeyValueStore, type Principal, type TenantKeysPort, type TenantScope } from '@ameen/kernel';
 import type { Trust } from '@ameen/trust';
-import { CODES, CODE_MARK, isConflict, type CallerIn, type Records } from './record.js';
+import { CODES, CODE_MARK, Erased, isConflict, unlessErased, type CallerIn, type Records } from './record.js';
 
 export const CODE_MS = 5 * 60_000;
 export const CODE_DIGITS = 8;
@@ -15,6 +15,8 @@ export const CODE_DIGITS = 8;
 export const TRIES_IN_A_CALL = 5;
 export const WRONG_IN_AN_HOUR = 30;
 const HOUR = 3_600_000;
+/** Others who write the same digits at the same moment are few. */
+const ATTEMPTS = 5;
 const LONGEST_MS = HOUR;
 const RATE = 'server.rate';
 
@@ -24,6 +26,7 @@ interface Code {
   /** The step of the call that keyed them in. Looked at again, it is still that. */
   readonly usedBy?: string;
 }
+/** `wrong` is not counted yet: whoever takes the step says so with `missed`, once for it. */
 export type Redeemed =
   | { readonly how: 'wrong' | 'over' | 'consent' }
   /** `stamp`: given for them before the digits were taken, so that an erasure since then is noticed. */
@@ -33,6 +36,8 @@ export interface Codes {
   /** New digits for a customer who signed in on the site. Earlier ones of theirs are void. */
   offer(scope: TenantScope, who: Principal): Promise<string>;
   redeem(scope: TenantScope, digits: string, at: { readonly call: string; readonly step: number }): Promise<Redeemed>;
+  /** Counts wrong digits, for all calls of the tenant. */
+  missed(scope: TenantScope): Promise<void>;
   /** Removes digits that were used. */
   spent(scope: TenantScope, customerId: string, key: string): Promise<void>;
 }
@@ -113,27 +118,32 @@ class Digits implements Codes {
     return `calls:${this.#deps.crypto.hash('sha-256', `wrong\n${Math.floor(this.#deps.now() / HOUR)}`).value}`;
   }
 
+  async missed(scope: TenantScope): Promise<void> {
+    if ((await this.#deps.kv.increment(scope, RATE, this.#wrongKey(), 1, { ttlMs: 2 * HOUR })) === WRONG_IN_AN_HOUR) await this.#deps.onOver(scope);
+  }
+
   async redeem(scope: TenantScope, digits: string, { call, step }: { readonly call: string; readonly step: number }): Promise<Redeemed> {
-    const { kv, consent, requiredConsent, erasures, now, onOver } = this.#deps;
+    const { kv, consent, requiredConsent, erasures, now } = this.#deps;
     if (((await kv.get<number>(scope, RATE, this.#wrongKey()))?.value ?? 0) >= WRONG_IN_AN_HOUR) return { how: 'over' };
     const key = await this.#keyOf(scope, digits);
-    const found = await kv.get<JsonObject>(scope, CODES, key);
-    const code = found?.value as unknown as Code | undefined;
     const mine = `${call}:${step}`;
-    if (!found || !code || code.until <= now() || code.who.until <= now() || (code.usedBy !== undefined && code.usedBy !== mine)) {
-      if ((await kv.increment(scope, RATE, this.#wrongKey(), 1, { ttlMs: 2 * HOUR })) === WRONG_IN_AN_HOUR) await onOver(scope);
-      return { how: 'wrong' };
+    for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
+      const found = await kv.get<JsonObject>(scope, CODES, key);
+      const code = found?.value as unknown as Code | undefined;
+      if (!found || !code || code.until <= now() || code.who.until <= now() || (code.usedBy !== undefined && code.usedBy !== mine)) return { how: 'wrong' };
+      for (const purpose of requiredConsent) if (!(await consent.check(scope, { subjectId: code.who.customerId, purpose })).granted) return { how: 'consent' };
+      try {
+        const stamp = await unlessErased(erasures.stamp(scope, code.who.customerId));
+        // Written over what was read, also the second time: of two calls with the same digits one signs in, and digits that an erasure took meanwhile sign nobody in.
+        await kv.set(scope, CODES, key, { ...found.value, usedBy: mine }, { ifVersion: found.version, ttlMs: Math.max(1, code.until - now()) });
+        return { how: 'in', who: code.who, key, stamp };
+      } catch (error) {
+        if (error instanceof Erased) return { how: 'wrong' };
+        // Somebody wrote it in between. It may have been this very step, on another server: that is looked at again.
+        if (!isConflict(error)) throw error;
+      }
     }
-    for (const purpose of requiredConsent) if (!(await consent.check(scope, { subjectId: code.who.customerId, purpose })).granted) return { how: 'consent' };
-    try {
-      const stamp = await erasures.stamp(scope, code.who.customerId);
-      // Written over what was read, also the second time: of two calls with the same digits one signs in, and digits that an erasure took meanwhile sign nobody in.
-      await kv.set(scope, CODES, key, { ...found.value, usedBy: mine }, { ifVersion: found.version, ttlMs: Math.max(1, code.until - now()) });
-      return { how: 'in', who: code.who, key, stamp };
-    } catch (error) {
-      if (!isConflict(error)) throw error;
-      return { how: 'wrong' };
-    }
+    throw new PlatformError(ErrorCodes.UNAVAILABLE, 'telephone: the digits change too often');
   }
 
   spent(scope: TenantScope, customerId: string, key: string): Promise<void> {

@@ -15,8 +15,8 @@ export const CALL_LIMITS = Object.freeze({
   /** ncco-reference, input: the most keys of one step, and how long to wait for the next key. */
   keys: 20,
   keySeconds: 3,
-  /** Where only a key is waited for. */
-  onlyKeySeconds: 10,
+  /** The longest there is: where only a key is waited for, and between digits that somebody copies. */
+  slowKeySeconds: 10,
   silenceSeconds: 1.5,
   startSeconds: 10,
   speechSeconds: 60,
@@ -89,8 +89,11 @@ function caughtOf(body: Readonly<Record<string, unknown>>): Caught {
   return { kind: 'words', text: text.trim().slice(0, MOST_WORDS), ...(certainty >= 0 && certainty <= 1 && String(confidence).trim() !== '' ? { certainty } : {}) };
 }
 
-/** Signs that a voice would take for instructions are left out. */
-const sayable = (text: string): string => text.replace(/[<>]/g, ' ').slice(0, CALL_LIMITS.sayLetters);
+/** Signs that a voice would take for instructions are left out. Nothing else is: whoever wrote the script divided it. */
+function sayable(text: string): string {
+  if (text.length > CALL_LIMITS.sayLetters) throw new PlatformError(ErrorCodes.INTERNAL, `telephone: ${text.length} characters to say at once, and the line takes ${CALL_LIMITS.sayLetters}`);
+  return text.replace(/[<>]/g, ' ');
+}
 
 export function createCallLine(crypto: Pick<CryptoRegistry, 'importSecretKey' | 'verifyMac' | 'hash' | 'constantTimeEqual'> = cryptoRegistry): CallLine {
   return Object.freeze({
@@ -115,9 +118,9 @@ export function createCallLine(crypto: Pick<CryptoRegistry, 'importSecretKey' | 
       const again = ({ step, locale }: { readonly step: number; readonly locale: string }): JsonObject[] => [
         { action: 'notify', payload: { conversation_uuid: call }, eventUrl: [stepUrl(step)], eventMethod: 'POST' }, say(cut(locale), locale, true),
       ];
-      const listen = ({ step, locale, speech, one }: Extract<ScriptItem, { kind: 'listen' }>): JsonObject => ({
+      const listen = ({ step, locale, speech, one, digits }: Extract<ScriptItem, { kind: 'listen' }>): JsonObject => ({
         action: 'input', type: speech ? ['dtmf', 'speech'] : ['dtmf'], eventUrl: [stepUrl(step)], eventMethod: 'POST',
-        dtmf: { maxDigits: one ? 1 : CALL_LIMITS.keys, timeOut: speech ? CALL_LIMITS.keySeconds : CALL_LIMITS.onlyKeySeconds, submitOnHash: !one },
+        dtmf: { maxDigits: one ? 1 : (digits ?? CALL_LIMITS.keys), timeOut: one || digits !== undefined ? CALL_LIMITS.slowKeySeconds : CALL_LIMITS.keySeconds, submitOnHash: !one },
         ...(speech ? { speech: { language: hearsAs(locale), endOnSilence: CALL_LIMITS.silenceSeconds, startTimeout: CALL_LIMITS.startSeconds, maxDuration: CALL_LIMITS.speechSeconds, saveAudio: false } } : {}),
       });
       return script.flatMap((item): JsonValue[] => (item.kind === 'say' ? [say(item.text, item.locale, item.whole === true)] : item.kind === 'again' ? again(item) : [listen(item), ...again(item)]));

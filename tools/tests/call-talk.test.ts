@@ -11,20 +11,37 @@ const turns = async (world: Awaited<ReturnType<typeof callWorld>>): Promise<numb
 
 test('nobody is listened to before they pressed the key of the notice; each language has its own words and its own key, and without a key the call ends', async (t) => {
   const world = await callWorld(t);
-  const { simulator, ledger } = world;
+  const { simulator, ledger, stored } = world;
   const call = simulator.call();
   const first = await call.dial();
+  const onlyKeys = (one: SimulatedCall): void => assert.deepEqual([one.waits.type, one.waits.speech, one.waits.dtmf.maxDigits], [['dtmf'], undefined, 1], 'keys, and no words');
   assert.match(said(first), /automated assistant[\s\S]*made into text by the telephone provider[\s\S]*We keep no sound[\s\S]*press 1[\s\S]*مساعد آلي[\s\S]*اضغط 2/);
   assert.ok(first.every(({ whole }) => whole), 'nobody agrees to what they did not hear');
   assert.deepEqual([...new Set(first.map(({ language }) => language))], ['en-US', 'ar']);
-  assert.deepEqual([call.waits.type, call.waits.dtmf.maxDigits], [['dtmf'], 1], 'keys, and no words');
+  onlyKeys(call);
   assert.deepEqual(await call.press('7'), first, 'another key is no agreement: once more');
+  onlyKeys(call);
   assert.match(said(await call.press('3')), /You did not agree, so nothing was listened to[\s\S]*لم توافق/);
   assert.equal(call.ended, true);
   assert.deepEqual([await turns(world), await ledger(SHOP, 'call.notice.accepted')], [0, []]);
 
+  // Silence is no agreement, and words that come all the same are not even written down.
+  const quiet = simulator.call();
+  await quiet.dial();
+  assert.deepEqual(await quiet.silence(), first);
+  onlyKeys(quiet);
+  const wild = simulator.call();
+  await wild.dial();
+  const { eventUrl: [next] } = wild.waits;
+  const forced = await simulator.bring({ path: simulator.pathOf(next), body: JSON.stringify({ conversation_uuid: wild.id, speech: { results: [{ text: 'my secret bicycle', confidence: '0.99' }] } }) });
+  assert.equal(forced.status, 200);
+  assert.deepEqual(JSON.parse(forced.text).filter(({ action }: any) => action === 'input').map(({ type }: any) => type), [['dtmf']]);
+  assert.ok(!stored().includes('bicycle'));
+  assert.deepEqual([await turns(world), await ledger(SHOP, 'call.notice.accepted')], [0, []]);
+
   const second = simulator.call();
   await second.dial();
+  onlyKeys(second);
   assert.match(said(await second.press('2')), /شكراً لك/);
   assert.equal(second.waits.speech.saveAudio, false);
   assert.match(said(await second.say('ما هي ساعات العمل')), /[\u0600-\u06ff]{3}/);

@@ -37,7 +37,7 @@ export function Answer({ action, answer }: { readonly action: Action; readonly a
     if (Array.isArray(answer['items']) && action.path.endsWith('/compare')) return <PartsView parts={answer['items']} />;
     return <Code value={answer} label={texts['u.answer']} />;
   }
-  return <p>{texts[isWaiting(answer) ? 'u.waits' : 'u.done']}</p>;
+  return <p>{texts[isWaiting(answer) ? 'u.waits' : 'u.done']}{isRow(answer) && answer['noteKept'] === false && ` ${texts['y.noteNotKept']}`}</p>;
 }
 
 export function save(content: Blob, name: string): void {

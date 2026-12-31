@@ -28,6 +28,9 @@ export interface Shown {
   readonly given: readonly Entry[];
 }
 
+/** For an answer that could not find out. That is not the same as nothing. */
+export const NOT_KNOWN: Shown = { view: { state: 'unknown', messages: [], askAgainMs: WAITING_MS }, given: [] };
+
 const idOf = ({ state, said }: Entry): string => `${state.id}.${said.sequence}`;
 const entriesOf = ({ open, ended }: Found): Entry[] => [...ended, ...(open ? [open] : [])].flatMap((state) => state.said.map((said) => ({ state, said })));
 const isFetched = ({ state, said }: Entry): boolean => isGiven(state, said.sequence);

@@ -194,5 +194,5 @@ const DAY = 86_400_000;
 /** Times and sizes a case is held to. */
 export const CASE_BOUNDS = Object.freeze({
   openMs: 30 * DAY, silentMs: DAY, textMs: 90 * DAY, textUnknownMs: DAY,
-  open: 500, openUnknown: 100, held: 10, lines: 300, staffLines: 20, notes: 50, chars: 256 * 1024, roomChars: 24 * 1024, exchanges: 20, lineChars: 8000, noteChars: 1000, messageChars: 2000, ended: 5, ahead: 50,
+  open: 500, openUnknown: 100, held: 10, lines: 300, staffLines: 20, reasons: 50, notes: 50, chars: 256 * 1024, roomChars: 24 * 1024, exchanges: 20, lineChars: 8000, noteChars: 1000, messageChars: 2000, ended: 5, ahead: 50,
 });

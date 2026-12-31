@@ -31,6 +31,11 @@ export interface SendInput extends ByDesk {
 }
 export type SendResult = { readonly sent: true } | { readonly sent: false; readonly why: 'card_number' | 'secret' } | { readonly sent: false; readonly why: 'belongs_here'; readonly kinds: readonly string[] };
 
+/** Whether the note that was given with it is there. A case that has all the notes it holds is put back and ended all the same. */
+export interface LeftWith {
+  readonly noteKept: boolean;
+}
+
 export interface CaseDesk {
   /** Does what is due for a case, for the worker. */
   look(scope: TenantScope, job: { readonly caseId: string; readonly at?: number; readonly words?: boolean }): Promise<'done' | 'nothing' | 'gone'>;
@@ -45,8 +50,8 @@ export interface CaseDesk {
   send(scope: TenantScope, caseId: string, input: SendInput): Promise<SendResult>;
   /** What may be sent as an answer to the customer's last message. Nothing is sent by it. */
   suggest(scope: TenantScope, caseId: string, by: ByDesk): Promise<readonly Suggestion[]>;
-  putBack(scope: TenantScope, caseId: string, input: ByDesk & { readonly queue?: string; readonly note?: string }): Promise<void>;
-  end(scope: TenantScope, caseId: string, input: ByDesk & { readonly as: 'solved' | 'to_assistant'; readonly note?: string }): Promise<void>;
+  putBack(scope: TenantScope, caseId: string, input: ByDesk & { readonly queue?: string; readonly note?: string }): Promise<LeftWith>;
+  end(scope: TenantScope, caseId: string, input: ByDesk & { readonly as: 'solved' | 'to_assistant'; readonly note?: string }): Promise<LeftWith>;
 }
 
 export interface DeskDeps extends TimesDeps, WordingDeps {
@@ -61,6 +66,16 @@ const words = (value: unknown, most: number, reason: string): string => {
   if (typeof value !== 'string' || value.trim() === '' || value.length > most) throw fail(ErrorCodes.VALIDATION_FAILED, reason);
   return value.trim();
 };
+
+interface Left {
+  readonly kept: { readonly note?: Note };
+  readonly record: JsonObject;
+}
+/** The note that goes with the end of somebody's work on a case, as far as the case still has a place for it. */
+function noted({ notes }: CaseState, { note }: { readonly note?: Note }): Left {
+  if (!note || notes.length < CASE_BOUNDS.notes) return { kept: note ? { note } : {}, record: { note: note?.text.length ?? 0 } };
+  return { kept: {}, record: { note: 0, noteNotKept: true } };
+}
 
 class Desk implements CaseDesk {
   readonly #deps: DeskDeps;
@@ -116,6 +131,7 @@ class Desk implements CaseDesk {
     await this.#may(scope, caseId, principal, 'take', true);
     const { cases } = this.#deps;
     const persons = personsOf(principal);
+    const write = cases.recorder(scope, caseId, staffOf(principal));
     let held: number | undefined;
     const state = await cases.change(scope, caseId, async (now) => {
       if (now.phase === 'closed') throw fail(ErrorCodes.CONFLICT, 'case_ended');
@@ -125,7 +141,7 @@ class Desk implements CaseDesk {
       }
       if (persons.some((id) => now.opening.persons.includes(id))) return this.#refused(scope, caseId, principal, 'take', 'own_case');
       if ((held ??= await this.#held(scope, principal.id)) >= CASE_BOUNDS.held) throw fail(ErrorCodes.CONFLICT, 'case_too_many');
-      const record = await cases.audit(scope, caseId, 'runtime.case.taken', { queue: now.queue, persons }, staffOf(principal));
+      const record = await write('runtime.case.taken', { queue: now.queue, persons });
       return [{ type: 'taken', data: { at: cases.at(), by: principal.id, persons, record } }];
     });
     if (!state) throw fail(ErrorCodes.NOT_FOUND, 'case_unknown');
@@ -159,10 +175,12 @@ class Desk implements CaseDesk {
   async note(scope: TenantScope, caseId: string, { principal, text }: ByDesk & { readonly text: string }): Promise<void> {
     await this.#may(scope, caseId, principal, 'note', true);
     const { note } = this.#noteOf(principal, text) as { readonly note: Note };
-    let record: number | undefined;
+    const write = this.#deps.cases.recorder(scope, caseId, staffOf(principal));
     await this.#inMine(scope, caseId, principal, 'note', async (now) => {
+      // Pressed twice. The same words of the same person say nothing more.
+      if (now.notes.some(({ by, text: there }) => by === note.by && there === note.text)) return undefined;
       if (now.notes.length >= CASE_BOUNDS.notes) throw fail(ErrorCodes.CONFLICT, 'case_no_room');
-      record ??= await this.#deps.cases.audit(scope, caseId, 'runtime.case.note', { characters: note.text.length }, staffOf(principal));
+      await write('runtime.case.note', { characters: note.text.length });
       return [{ type: 'note', data: note }];
     });
   }
@@ -184,6 +202,7 @@ class Desk implements CaseDesk {
     const { cases } = this.#deps;
     let result: SendResult = { sent: true };
     const name = `w:${key}`;
+    const write = cases.recorder(scope, caseId, staffOf(principal));
     await this.#inMine(scope, caseId, principal, 'message', async (now) => {
       result = { sent: true };
       const before = now.lines.find((line) => line.key === name);
@@ -198,40 +217,48 @@ class Desk implements CaseDesk {
       const held = refused ? { why: refused } : unknown.length > 0 && !belongs ? { why: 'belongs_here' as const, kinds: unknown } : undefined;
       if (held) {
         result = { sent: false, ...held };
-        await cases.audit(scope, caseId, 'runtime.case.message.held', { ...held }, staffOf(principal));
+        await write('runtime.case.message.held', { ...held });
         return undefined;
       }
       if (!hasRoom(now, 'staff', text)) throw fail(ErrorCodes.CONFLICT, 'case_no_room');
       const found: JsonObject = unknown.length > 0 ? { belongs: [...unknown] } : {};
       const from: JsonObject = offered ? { suggestion: offered.id, changed: !asOffered } : {};
-      const record = await cases.audit(scope, caseId, 'runtime.case.message', { characters: text.length, signIn: now.level, ...found, ...from }, staffOf(principal));
+      const record = await write('runtime.case.message', { characters: text.length, signIn: now.level, ...found, ...from });
       return [{ type: 'line', data: { key: name, from: 'staff', text, at: cases.at(), level: now.level, by: principal.id, record } }];
     });
     return result;
   }
 
-  async putBack(scope: TenantScope, caseId: string, { principal, queue, note: text }: ByDesk & { readonly queue?: string; readonly note?: string }): Promise<void> {
+  async putBack(scope: TenantScope, caseId: string, { principal, queue, note: text }: ByDesk & { readonly queue?: string; readonly note?: string }): Promise<LeftWith> {
     await this.#may(scope, caseId, principal, 'put_back', false);
     const { cases } = this.#deps;
     const note = this.#noteOf(principal, text);
     const other = queue === undefined ? undefined : (await cases.settings(scope)).settings?.queues.find(({ name }) => name === queue);
     if (queue !== undefined && !other) throw fail(ErrorCodes.VALIDATION_FAILED, 'queue_unknown');
+    const write = cases.recorder(scope, caseId, staffOf(principal));
+    let left: Left = { kept: {}, record: {} };
     await this.#inMine(scope, caseId, principal, 'put_back', async (now) => {
+      left = noted(now, note);
       const to = { queue: other?.name ?? now.queue, title: other?.title ?? now.title };
-      const record = await cases.audit(scope, caseId, 'runtime.case.released', { how: 'put_back', queue: to.queue, from: now.queue, note: note.note?.text.length ?? 0 }, staffOf(principal));
-      return [{ type: 'released', data: { at: cases.at(), how: 'put_back', ...to, ...note, record } }];
+      const record = await write('runtime.case.released', { how: 'put_back', queue: to.queue, from: now.queue, ...left.record });
+      return [{ type: 'released', data: { at: cases.at(), how: 'put_back', ...to, ...left.kept, record } }];
     });
+    return { noteKept: left.record['noteNotKept'] !== true };
   }
 
-  async end(scope: TenantScope, caseId: string, { principal, as, note: text }: ByDesk & { readonly as: 'solved' | 'to_assistant'; readonly note?: string }): Promise<void> {
+  async end(scope: TenantScope, caseId: string, { principal, as, note: text }: ByDesk & { readonly as: 'solved' | 'to_assistant'; readonly note?: string }): Promise<LeftWith> {
     await this.#may(scope, caseId, principal, 'end', false);
     if (as !== 'solved' && as !== 'to_assistant') throw fail(ErrorCodes.VALIDATION_FAILED, 'end_unknown');
     const { cases } = this.#deps;
     const note = this.#noteOf(principal, text);
+    const write = cases.recorder(scope, caseId, staffOf(principal));
+    let left: Left = { kept: {}, record: {} };
     await this.#inMine(scope, caseId, principal, 'end', async (now) => {
-      const record = await cases.audit(scope, caseId, 'runtime.case.closed', { end: as, was: now.phase, note: note.note?.text.length ?? 0 }, staffOf(principal));
-      return [{ type: 'closed', data: { at: cases.at(), end: as, ...note, record } }];
+      left = noted(now, note);
+      const record = await write('runtime.case.closed', { end: as, was: now.phase, ...left.record });
+      return [{ type: 'closed', data: { at: cases.at(), end: as, ...left.kept, record } }];
     });
+    return { noteKept: left.record['noteNotKept'] !== true };
   }
 }
 

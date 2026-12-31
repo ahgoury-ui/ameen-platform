@@ -77,7 +77,8 @@ export interface HandoffMessage {
 
 /** Where the request of a customer for a person stands, and what there is for them to read. */
 export interface HandoffView {
-  readonly state: 'waiting' | 'taken' | 'none';
+  /** `unknown`: it could not be looked up for this answer. What the client knew still holds, and `askAgainMs` says when to ask. */
+  readonly state: 'waiting' | 'taken' | 'none' | 'unknown';
   readonly queue?: string;
   readonly messages: readonly HandoffMessage[];
   /** Something waits that is not shown at this level of sign-in. */

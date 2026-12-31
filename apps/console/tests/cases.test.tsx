@@ -9,6 +9,7 @@ import { SCREENS } from '../src/screens/index.js';
 import { ar } from '../src/texts/ar.js';
 import { en } from '../src/texts/en.js';
 import { ActionForm } from '../src/ui/ActionDialog.js';
+import { Answer } from '../src/ui/Answer.js';
 import { BlockBody } from '../src/ui/BlockView.js';
 import { ChangeView } from '../src/ui/ChangeView.js';
 import { CaseBody, Left } from '../src/ui/cases/CaseView.js';
@@ -165,4 +166,12 @@ test('whoever asks for queues and whoever decides on them read what is kept from
 test('what was being written when the request went to somebody else is there to copy, and is said not to have gone', () => {
   const html = show(<Left text="I will look at it." />);
   assert.ok(html.includes(en['y.leftOver']) && html.includes('I will look at it.'));
+});
+
+test('who ends a request that holds no more notes reads that theirs was not kept', () => {
+  for (const language of ['en', 'ar'] as const) {
+    const said = (answer: Row): string => show(<Answer action={act('end')} answer={answer} />, language);
+    assert.ok(said({ done: true, noteKept: false }).includes(TEXTS[language]['y.noteNotKept']));
+    assert.equal(said({ done: true }).includes(TEXTS[language]['y.noteNotKept']), false);
+  }
 });

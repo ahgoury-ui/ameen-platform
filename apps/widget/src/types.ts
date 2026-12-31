@@ -43,7 +43,7 @@ export interface HandoffMessage {
 
 /** Where the customer's request for a person stands. */
 export interface Handoff {
-  readonly state: 'waiting' | 'taken' | 'none';
+  readonly state: 'waiting' | 'taken' | 'none' | 'unknown';
   readonly queue?: string;
   readonly messages: readonly HandoffMessage[];
   readonly signIn?: string;

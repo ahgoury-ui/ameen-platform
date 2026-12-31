@@ -18,7 +18,7 @@ function settingRoutes({ runtime: { handoff }, policy: { approvals } }: ControlP
   const ask = async ({ scope, input, by }: Call, settings: JsonObject | null): Promise<object> =>
     ({ change: await approvals.submit(scope, { kind: HANDOFF_KIND, payload: { settings, replaces: input.integer('version'), keeps: settings === null ? null : { ...KEEPS } }, reason: input.text('reason'), maker: by }) });
   return routes('tenant', 'cases', [
-    { method: 'GET', path: '/handoff', permission: ['conversations.read', 'tenant.manage', 'privacy.manage', 'audit.read'], writes: false, input: NONE, summary: 'The queues in which people answer customers, and what is kept with them.', run: async ({ scope }) => ({ ...(await handoff.get(scope)), keeps: KEEPS }) },
+    { method: 'GET', path: '/handoff', permission: ['conversations.read', 'conversations.handle', 'tenant.manage', 'privacy.manage', 'audit.read'], writes: false, input: NONE, summary: 'The queues in which people answer customers, and what is kept with them.', run: async ({ scope }) => ({ ...(await handoff.get(scope)), keeps: KEEPS }) },
     {
       method: 'POST', path: '/handoff/changes', permission: ['tenant.manage'], writes: true, input: { settings: 'json', version: 'integer', reason: 'reason' }, summary: 'Asks for queues in which people answer. With them, text of conversations is kept; the change says which and for how long, and whoever is responsible for privacy decides.',
       run: (call) => ask(call, handoff.check(call.scope, call.input.json('settings')) as unknown as JsonObject),
@@ -30,6 +30,8 @@ function settingRoutes({ runtime: { handoff }, policy: { approvals } }: ControlP
 export function caseRoutes(deps: ControlPlaneDeps): readonly Route[] {
   const { runtime: { desk } } = deps;
   const acted = (run: (call: Call) => Promise<void>) => async (call: Call): Promise<object> => (await run(call), { done: true });
+  /** The same for an act a note goes with. It is done also when the request has no place for the note, and then says so. */
+  const left = (run: (call: Call) => Promise<{ readonly noteKept: boolean }>) => async (call: Call): Promise<object> => ({ done: true, ...((await run(call)).noteKept ? {} : { noteKept: false }) });
   const note = (call: Call): { readonly note?: string } => (call.input.has('note') ? { note: call.input.text('note') } : {});
   return [...settingRoutes(deps), ...routes('tenant', 'cases', [
     {
@@ -51,7 +53,7 @@ export function caseRoutes(deps: ControlPlaneDeps): readonly Route[] {
       run: (call) => desk.send(call.scope, id(call), { principal: call.by, text: call.input.text('text'), key: call.input.text('key'), belongs: call.input.flag('belongs'), ...(call.input.has('suggestion') ? { suggestion: call.input.text('suggestion') } : {}) }),
     },
     { method: 'POST', path: '/cases/:id/suggestions', ...ACT, input: NONE, summary: 'What may be sent as an answer to the last message: an approved answer and passages of documents that everybody may read, each with its source. Nothing is sent by it.', run: async (call) => ({ items: await desk.suggest(call.scope, id(call), { principal: call.by }) }) },
-    { method: 'POST', path: '/cases/:id/put-back', ...ACT, input: { queue: 'text?', note: 'text?' }, summary: 'Puts a request back into its queue, or into another, at the place it had.', run: acted((call) => desk.putBack(call.scope, id(call), { principal: call.by, ...(call.input.has('queue') ? { queue: call.input.text('queue') } : {}), ...note(call) })) },
-    { method: 'POST', path: '/cases/:id/end', ...ACT, input: { as: 'text', note: 'text?' }, summary: 'Ends a request as `solved`, or gives it back to the assistant with `to_assistant`.', run: acted((call) => desk.end(call.scope, id(call), { principal: call.by, as: call.input.text('as') as 'solved', ...note(call) })) },
+    { method: 'POST', path: '/cases/:id/put-back', ...ACT, input: { queue: 'text?', note: 'text?' }, summary: 'Puts a request back into its queue, or into another, at the place it had. `noteKept` is false when it had no place for the note.', run: left((call) => desk.putBack(call.scope, id(call), { principal: call.by, ...(call.input.has('queue') ? { queue: call.input.text('queue') } : {}), ...note(call) })) },
+    { method: 'POST', path: '/cases/:id/end', ...ACT, input: { as: 'text', note: 'text?' }, summary: 'Ends a request as `solved`, or gives it back to the assistant with `to_assistant`. `noteKept` is false when it had no place for the note.', run: left((call) => desk.end(call.scope, id(call), { principal: call.by, as: call.input.text('as') as 'solved', ...note(call) })) },
   ])];
 }

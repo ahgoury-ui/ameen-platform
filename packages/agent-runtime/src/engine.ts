@@ -23,7 +23,7 @@ import { createHandoff, type Handoff } from './cases/settings.js';
 import { createDesk, type CaseDesk } from './cases/desk.js';
 import { CaseStore } from './cases/store.js';
 import { caseOfTurn } from './cases/turn.js';
-import { messagesOf, type MessagesAsked, type Shown } from './cases/view.js';
+import { NOT_KNOWN, messagesOf, type MessagesAsked, type Shown } from './cases/view.js';
 import { withRuns, workflowsTarget } from './runs/personal.js';
 import { RunStore } from './runs/store.js';
 import { Workflows, type WorkflowRuns } from './runs/workflows.js';
@@ -358,8 +358,8 @@ class Engine implements AgentRuntime {
     const earlier = again ? [] : [...notices, ...(runs?.news() ?? []).map((text) => ({ turnId: '', text, receiptIds: [] }))];
     const whole = withNotices(ending, earlier, ending.response.locale);
     const stands = (await cases?.standing(ending.response.locale))?.text;
-    // Should it not be known what there is, the next answer brings it.
-    const shown = await cases?.shown(ending.response.locale, again).catch((): Shown => ({ view: undefined, given: [] }));
+    // Should it not be known what there is, the answer says so: whoever waits for a person goes on waiting.
+    const shown = await cases?.shown(ending.response.locale, again).catch((): Shown => NOT_KNOWN);
     const response = { ...onRecord(withStanding(whole.response, stands)), ...(shown?.view ? { handoff: shown.view } : {}) };
     const deeds = deedsOf(told ?? [], dialogue, response.timings.finishedAt);
     await session.keepResult(turnId, { response, dialogue, ...(unseen ? { unseen: onRecord(withStanding(withNotices(unseen, earlier, ending.response.locale).response, stands)) } : {}), ...(cases?.of.settings ? { message: cases.of.message, deeds } : {}), ...(aside ? { aside } : {}) });

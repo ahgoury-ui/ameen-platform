@@ -268,3 +268,71 @@ test('a change of the queues while a person has a case leaves it as it is', asyn
   await h.runtime.desk.putBack(SHOP, h.id, SARA);
   assert.deepEqual([(await h.only()).phase, (await h.only()).queue], ['waiting', 'returns']);
 });
+
+test('a case holds fifty notes, however they are given, and putting it back and ending it always work', async () => {
+  const h = await waiting();
+  const { desk } = h.runtime;
+  await desk.take(SHOP, h.id, SARA);
+  for (let index = 0; index < 50; index += 1) await desk.note(SHOP, h.id, { ...SARA, text: `Note ${index}.` });
+  await assert.rejects(desk.note(SHOP, h.id, { ...SARA, text: 'One more.' }), fails('conflict', 'case_no_room'));
+  assert.deepEqual(await desk.putBack(SHOP, h.id, { ...SARA, note: 'Too much.' }), { noteKept: false });
+  assert.deepEqual([(await h.only()).phase, (await h.only()).notes.length], ['waiting', 50]);
+  await desk.take(SHOP, h.id, SARA);
+  assert.deepEqual(await desk.end(SHOP, h.id, { ...SARA, as: 'solved', note: 'Done.' }), { noteKept: false });
+  assert.deepEqual([(await h.only()).phase, (await h.only()).notes.length], ['closed', 50]);
+  assert.deepEqual(audits(h, 'runtime.case.closed').map(({ data }) => [data?.['note'], data?.['noteNotKept']]), [[0, true]]);
+});
+
+test('a note that is pressed twice is there once, and one of a colleague with the same words is another', async () => {
+  const h = await waiting();
+  const { desk } = h.runtime;
+  await desk.take(SHOP, h.id, SARA);
+  await Promise.all([1, 2].map(() => desk.note(SHOP, h.id, { ...SARA, text: 'Called the driver.' })));
+  await desk.note(SHOP, h.id, { ...SARA, text: ' Called the driver. ' });
+  assert.equal((await h.only()).notes.length, 1);
+  await desk.putBack(SHOP, h.id, SARA);
+  await desk.take(SHOP, h.id, OMAR);
+  await desk.note(SHOP, h.id, { ...OMAR, text: 'Called the driver.' });
+  assert.deepEqual((await h.only()).notes.map(({ by }) => by), ['staff-sara', 'staff-omar']);
+});
+
+test('an act that is tried again because the customer wrote meanwhile is on the ledger once', async () => {
+  const acts = {
+    'runtime.case.taken': (h: Awaited<ReturnType<typeof waiting>>) => h.runtime.desk.take(SHOP, h.id, SARA),
+    'runtime.case.message': (h: Awaited<ReturnType<typeof waiting>>) => h.runtime.desk.send(SHOP, h.id, { ...SARA, text: 'Your note is on the order.', key: 'message-1' }),
+    'runtime.case.note': (h: Awaited<ReturnType<typeof waiting>>) => h.runtime.desk.note(SHOP, h.id, { ...SARA, text: 'Called the driver.' }),
+    'runtime.case.released': (h: Awaited<ReturnType<typeof waiting>>) => h.runtime.desk.putBack(SHOP, h.id, SARA),
+    'runtime.case.closed': (h: Awaited<ReturnType<typeof waiting>>) => h.runtime.desk.end(SHOP, h.id, { ...SARA, as: 'solved' }),
+  };
+  for (const [type, act] of Object.entries(acts)) {
+    const h = await waiting();
+    if (type !== 'runtime.case.taken') await h.runtime.desk.take(SHOP, h.id, SARA);
+    const { events } = h.storage;
+    const append = events.append.bind(events);
+    let left = 3;
+    // The customer is quicker, three times.
+    events.append = async (scope, stream, given, options) => {
+      if (stream === `runtime.case.${h.id}` && left > 0) {
+        left -= 1;
+        await append(scope, stream, [{ type: 'line', data: { key: `q:${left}`, from: 'customer', text: 'Hello?', at: '2026-12-24T08:00:00.000Z', level: 'authenticated' } }]);
+      }
+      return append(scope, stream, given, options);
+    };
+    await act(h);
+    assert.equal(left, 0, type);
+    assert.equal(audits(h, type).length, 1, type);
+  }
+});
+
+test('a message needs the level the case has when it is written, and not the one it was opened with', async () => {
+  const h = await waiting();
+  await h.runtime.desk.take(SHOP, h.id, SARA);
+  await h.tell('it is me', { sessionId: 's-2', customer: { id: 'cust-7', authLevel: 'step_up' } });
+  assert.deepEqual([(await h.only()).opening.level, (await h.only()).level], ['authenticated', 'step_up']);
+  await h.runtime.desk.send(SHOP, h.id, { ...SARA, text: 'Your balance is as you wrote.', key: 'message-1' });
+  assert.equal((await h.only()).lines.at(-1)?.level, 'step_up');
+  assert.deepEqual(audits(h, 'runtime.case.message').map(({ data }) => data?.['signIn']), ['step_up']);
+  const low = (await h.tell('hello?')).response;
+  assert.doesNotMatch(JSON.stringify(low), /as you wrote/);
+  assert.match(low.handoff?.signIn ?? '', /sign in/);
+});

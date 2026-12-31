@@ -391,3 +391,19 @@ test('in safe mode a person is written to as before', async () => {
   const { response } = await h.tell('hello');
   assert.deepEqual([response.status, texts(response).at(-1)], ['with_person', 'One.']);
 });
+
+test('an answer that could not find out where the case stands says so, and not that there is none', async () => {
+  const h = await taken();
+  const { kv } = h.storage;
+  const get = kv.get.bind(kv);
+  let reads = 0;
+  // The first look is that of the turn itself, the second is for the answer.
+  kv.get = (async (...args: Parameters<typeof get>) => {
+    if (args[1] === 'runtime.open_cases' && (reads += 1) === 2) throw new Error('the store stopped');
+    return get(...args);
+  }) as typeof get;
+  const { response } = await h.tell('hello?');
+  assert.equal(reads, 2);
+  assert.deepEqual([response.status, response.handoff], ['with_person', { state: 'unknown', messages: [], askAgainMs: 15_000 }]);
+  assert.deepEqual(texts((await h.tell('hello?')).response).length, 1, 'the next answer brings what there is');
+});

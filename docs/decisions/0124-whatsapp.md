@@ -1,6 +1,6 @@
 # 0124 — WhatsApp: a second channel, and what a telephone number is worth
 
-Date: 2026-12-31. Work package: WP18, part A. Written before the code; what the build changes is changed here.
+Date: 2026-12-31. Work package: WP18, part A. Written before the code; what the build changed is changed here. How to set it up and try it: the guide [WhatsApp](../guides/whatsapp.md).
 
 **In one sentence.** A signed notice of the provider is kept as one message, a job of the store makes one governed turn of it, and the words of that turn go back in the form that WhatsApp can show; the channel decides nothing.
 
@@ -11,9 +11,10 @@ It is off until a tenant sets it up, and nothing in it needs an account until th
 `GET` and `POST /v1/whatsapp/webhook`, at the tenant's own host.
 
 1. **The host says which tenant**, as for every other request. A host of no tenant, and a tenant without the channel, get the same 404.
-2. **The size first** (3 MB, the most the provider sends), then the signature: HMAC-SHA-256 over the raw bytes with that tenant's app secret, compared in constant time by the kernel's registry. Only then is anything parsed. A wrong or missing signature is 401 and recorded, with a limit on failures from one address, so that nobody fills the ledger. The usual limit per address does not hold for signed notices: all customers of a tenant come from the few addresses of the provider.
+2. **The size first** (3 MB, the most the provider sends), then the signature: HMAC-SHA-256 over the raw bytes with that tenant's app secret, compared in constant time by the kernel's registry. Only then is anything parsed. A wrong or missing signature is 401 and recorded; after 20 in a minute from one address at one tenant the rest get 429 and no record, so that nobody fills the ledger. The usual limit per address does not hold for signed notices: all customers of a tenant come from the few addresses of the provider.
 3. **The number it came to must be the tenant's.** A signed notice may hold several changes. One for another number is refused and recorded by itself, the rest is taken.
 4. **Each message is kept, once**, under a digest of the provider's id for it, and a job is queued. Then the answer is 200. When the store does not take it, the answer is 503 and the provider sends it again. Nothing is held in memory only.
+5. **One line may write 60 messages a minute.** What is over is refused and recorded; the others are answered.
 
 - *One address for all tenants, and the tenant found by the number*, was refused: one secret would then speak for every tenant, and the tenant would come from the body of a request. The provider lets an address be set for each account and number, so nothing is lost.
 - The challenge of the provider is answered only when its word is the tenant's (constant time) and the challenge is up to 100 letters, digits, `_` or `-`, as plain text.
@@ -22,13 +23,13 @@ It is off until a tenant sets it up, and nothing in it needs an account until th
 
 The job of a message takes a lease on the conversation, so two servers never answer one person at once, and takes the oldest message that waits. The key of the turn is made from the provider's id, so the engine itself gives the same answer to a second try. A message that waited longer than 24 hours is not answered, because nothing may be sent any more; that is recorded.
 
-The record of a message outlives its content: content goes when it is answered, the digest stays for 8 days. The provider repeats for up to 7.
+The record of a message outlives its content: content goes when it is answered, the digest stays for 8 days. The provider repeats for up to 7. While the turn of a message is stuck, for instance because its server was killed, the message is looked at again for ten minutes; after that the customer is told in the words of the engine that it failed. It is not carried out again.
 
 **Order.** The provider promises none, and its times have whole seconds. So a late message is a turn of its own, in the order we saw it, and what it may agree to is decided by the time it was written: see "A yes".
 
 ## Who is writing
 
-**A number gives the level `identified`: we know that it is the same line, not who holds it.** It is lower than `authenticated`, so whatever needs a customer to be signed in is refused by the same rules as on the web, and no customer number of the tenant's systems is ever guessed from it.
+**A number gives the level `identified`: we know that it is the same line, not who holds it.** It is lower than `authenticated`, so whatever needs a customer to be signed in is refused by the same rules as on the web, and no customer number of the tenant's systems is ever guessed from it. What a rule of the tenant permits to somebody `identified` is permitted here as everywhere.
 
 - The customer is a *line*, `line:whatsapp:<digest>`: keyed by the tenant's key, from the provider's own id for the person where it gives one (it changes when the person takes another number), and from the number where it does not. No issuer of a tenant can hand out a name that begins with `line:`, and the action gateway refuses to give one to a system of the tenant as its customer.
 - *Looking the number up in the tenant's customer list* was refused: numbers are given to other people after some months, SIM cards are taken over, and families share one.
@@ -43,14 +44,17 @@ The record of a message outlives its content: content goes when it is answered, 
 | A button leads to the tenant's identity provider: authorisation code with PKCE, as for staff. | No password passes through here |
 | Afterwards the page shows 8 digits. They are typed in the conversation; five tries. | **Otherwise a link is a trap**: somebody sends their own link to a customer, who signs in, and the sender's telephone is then signed in as that customer |
 | The conversation is signed in until the token ends, one hour at most, and "sign out" ends it. It starts anew at both ends. | What a telephone shows after an hour is not known to be the same person |
+| A new link voids the one before, and not the digits that somebody is about to type. | A message in between would otherwise throw away a sign-in that was just made |
 
-The token is not kept. So an action that needs the customer's own token at the tenant's system stays refused on this channel, and `step_up` is reached only if the identity provider said so in that sign-in. The digits are taken before anything becomes a turn, so no model and no case sees them.
+The token is not kept. So an action that needs the customer's own token at the tenant's system stays refused on this channel, and `step_up` is reached only if the identity provider said so in that sign-in. The digits are taken before anything becomes a turn, so no model and no case sees them. Eight digits that nobody waits for are a message like any other: they can be the number of an order.
+
+The issuer of the tenant's customers needs a sign-in for this (`signIn`, as for staff). Without one no link is sent, and what needs a sign-in stays refused.
 
 *A code by text message* was refused: it proves the number again, and nothing more. *The link alone*, without the digits, was refused for the reason in the table.
 
 ## Disclosure and consent
 
-The first answer of a conversation begins with the tenant's disclosure, also when that answer is only a fixed sentence. Where the tenant demands a consent that is missing, the first thing said is that text with two buttons, and the message is answered after "I agree". The consent is kept by the consent service, with the version that was shown. The engine goes on to ask the same question by itself; the channel only saves the customer a refusal.
+The first answer of a conversation begins with the tenant's disclosure, also when that answer is only a fixed sentence, and it is said once. Where the tenant demands a consent that is missing, the first thing said is that text with two buttons, and the message is answered after "I agree". It is asked once in a conversation. After a no the customer is told what that means, and what they write then goes to the engine, which refuses whatever needs the consent. The consent is kept by the consent service, with the version that was shown. The engine goes on to ask the same question by itself; the channel only saves the customer a refusal.
 
 ## What goes out
 
@@ -75,31 +79,35 @@ Where they were looked up, on 2026-12-31, at `developers.facebook.com/documentat
 ## A yes
 
 - **A button belongs to one question.** Its id is random, points at the last question of this conversation, and is used once. A button of an earlier question, or one that was pressed before, does nothing, and the answer says that nothing was done.
-- **A typed yes** goes through the engine's rule: only to the question last shown, and only if written after it was shown. The channel knows when a message was written and what it quotes. A message counts as written *before* the question when the provider's time is earlier than the time the provider took the question, when it is not known whether the question arrived, or when it quotes another message. Then the question is asked again.
+- **A typed yes** goes through the engine's rule: only to the question last shown, and only if written after it was shown. The channel knows when a message was written and what it quotes. A message counts as written *before* the question when the provider's time is earlier than the time the provider took the question, when it is not known whether the question arrived, or when it quotes another message. Then the question is asked again, with its values: the message that held them may be the one that was lost. The times of the provider have whole seconds, so a yes typed in the same second as the question is asked again as well.
 - A reaction (a thumb) is no message and no yes. It is not answered.
 - What is asked, with its figures, is the text of the gateway's question, in the same message as the buttons.
 
 ## A person takes over
 
-The channel is the first to have `OutboundPort` ([0123](0123-a-person-takes-over.md)). What a member of staff writes is sent when it is written, with their name, under the rules of the case: a message that was written for somebody signed in is not sent to a line whose sign-in has ended. The customer gets one notice that a message waits, with the link. The id of a message is what tells doubles. A closed window is a final refusal, shown to staff at the message in English and Arabic.
+The channel is the first to have `OutboundPort` ([0123](0123-a-person-takes-over.md)). What a member of staff writes is sent when it is written, by the job of the case, marked as from a person like on the web, under the rules of the case: a message that was written for somebody signed in is not sent to a line whose sign-in has ended. The customer gets one notice that a message waits, with the link. The id of a message is what tells doubles. A closed window is a final refusal, shown to staff at the message in English and Arabic; the message is given to the customer when they write again.
 
 ## What is kept, and for how long
 
 | | Kept | For |
 | --- | --- | --- |
 | the number, or the provider's id, to answer to | sealed, one record for each person | 48 hours after the last message; it cannot be used after 24 |
-| what was written | sealed, until it is answered | 24 hours at most |
-| digests of messages, and what became of each sending | keyed digests, no text | 8 days |
-| the conversation: session, last question, sign-in | sealed | 24 hours, the sign-in one hour |
+| what was written | sealed, until it is answered | 26 hours at most |
+| digests of messages, and what became of each sending | digests, no text, under the line | 8 days |
+| the conversation: session, last question with its values, sign-in | sealed, in the record of the person | as that record; the question until it runs out, the sign-in one hour |
+| on which lines a customer signed in | digests | 49 hours |
+| a link that was not used | digest | 10 minutes |
 | from a digest of the number to the id | keyed digest | 400 days, so that staff can find a person who asks for erasure and gives a number |
 
-Erasure, the copy for the person, retention and the archive of a tenant reach all of it; the number never stands in a log, a measurement, a metric or the ledger. When the person is signed in, a request about the signed-in customer reaches what is kept here too.
+Erasure, the copy for the person, retention and the archive of a tenant reach all of it; the number never stands in a log, a trace, a metric or the ledger. The ids of the provider hold the number in a form anybody can read, so they are kept as digests only. A request about a customer who signed in on a line reaches what is kept here too, without telling them the number: it may be somebody else's telephone.
+
+**An erasure while something is written** leaves nothing. Whatever writes takes the stamp of the erasures first and looks at it again afterwards; when somebody was erased in between, all of the line goes once more, and nothing is said to them. The record of the person goes first, so whoever reads in the middle of an erasure finds nobody.
 
 ## Setting it up
 
-One setting for a tenant (`server.whatsapp`): the id of the number and three references to secrets (app secret, word of the webhook, access token). It is a change that a second person approves: `tenant.manage` asks, `privacy.manage` approves, because conversations then pass through another company; the change says so in plain words in English and Arabic, and the words are part of what is approved. Turning it off takes one person and works at once: a way out must never wait.
+One setting for a tenant (`server.whatsapp`): the id of the number and three references to secrets (app secret, word of the webhook, access token). It is a change (`channel.whatsapp.set`) that a second person approves: `tenant.manage` asks, `privacy.manage` approves, because conversations then pass through another company; the change says so in plain words in English and Arabic, and the words are part of what is approved. Turning it off takes one person (`tenant.manage`, `privacy.manage` or `security.manage`) and works at once: a way out must never wait. That it was turned on or off, a notice nobody signed, and a sign-in that failed are security events ([0112](0112-security-events-to-a-siem.md)).
 
-The address of the provider is the operator's setting, not the tenant's. It is called through the guarded fetcher, as every other address.
+The address of the provider is the operator's setting (`whatsappApi`), not the tenant's. It is called through the guarded fetcher, as every other address.
 
 ## Refused, in one line each
 
@@ -112,3 +120,5 @@ The address of the provider is the operator's setting, not the tenant's. It is c
 ## What it cannot do
 
 One number for a tenant. No templates, so no message to somebody who has been silent for a day. No action that needs the customer's own token. The provider's marks for bold and italics (`*`, `_`) are not taken out of an answer: a text with them may look different, its characters are the same. The clocks of the servers have to be right to a few seconds, as for tokens.
+
+A request for a person that was opened before a sign-in stays with the line; after it the customer sees the requests of their own. A `failed` that comes after a message of staff was taken stands in the ledger and not at the message. When a server is killed just after "sign out" was done, the words may be read once more, as a message to the assistant.

@@ -67,7 +67,7 @@ await identity.issuers.put(scope, {
   subjectKind: 'staff',                  // staff | customer | external_agent | service; one issuer per kind
   roleClaim: 'groups', roleMap: { 'risk-team': 'risk' },
   labelClaim: 'groups', labelMap: { 'gold-tier': 'members' },   // which documents they may be answered from: guide "Knowledge"
-  signIn: { clientId: 'ameen', authorizationEndpoint: 'https://id.demo-bank.example/authorize', tokenEndpoint: 'https://id.demo-bank.example/token' },   // staff only: signs them in to the console
+  signIn: { clientId: 'ameen', authorizationEndpoint: 'https://id.demo-bank.example/authorize', tokenEndpoint: 'https://id.demo-bank.example/token' },   // staff: signs them in to the console; customers: for a conversation in WhatsApp
   stepUpAcr: ['mfa'], clockSkewSeconds: 60, maxTokenAgeSeconds: 86400,
 }, operator);   // platform staff signed in for this tenant: a new issuer and every change to one
 ```
@@ -75,6 +75,8 @@ await identity.issuers.put(scope, {
 A token is accepted only if: it is three base64url segments of at most 8192 characters with a non-empty signature; its header and payload are JSON without repeated member names; `alg` is in the issuer's list; it has a `kid` that names a key of this issuer of the right type; it carries no `crit`, `jwk`, `jku`, `x5u` or `x5c`; the signature verifies; `iss` is exact, `aud` contains a configured audience, `exp` and `iat` are present and in range, `nbf` if present has passed, and `sub` is present. Unsigned tokens (`none`) and tokens under a symmetric algorithm are refused whatever the configuration, because no configuration can list those algorithms.
 
 Putting the configuration an issuer already has changes nothing and writes nothing. Every change and removal is made against the configuration that was read: of two at once, the second gets `conflict` and looks again.
+
+`identity.customerSignInIssuers(scope)` lists the issuers of customers that have a `signIn`: with them a customer signs in for a conversation outside a web page ([WhatsApp](whatsapp.md)). A subject that begins with `line:` is refused in every token: the platform gives such names to whoever writes from a telephone, and a system of the tenant never gets one as its customer.
 
 Key sets are cached for an hour, refreshed at most once a minute per address, and used for up to a day when the issuer cannot be reached; then tokens of that issuer are refused with `unavailable`.
 

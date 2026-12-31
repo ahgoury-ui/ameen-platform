@@ -10,7 +10,6 @@ const WORDS = {
   tooLong: { en: 'This message is too long for me to read, and nothing was done with it. Please send it in shorter parts.', ar: 'هذه الرسالة أطول من أن أقرأها ولم يُتخذ أي إجراء بشأنها. يرجى إرسالها في أجزاء أقصر.' },
   oldButton: { en: 'That button belongs to an earlier question. Nothing was done. Please answer the last message, or write what you need.', ar: 'هذا الزر يخص سؤالاً سابقاً. لم يُتخذ أي إجراء. يرجى الرد على الرسالة الأخيرة أو كتابة ما تحتاج إليه.' },
   mayBeMissing: { en: 'An earlier message to you may not have arrived.', ar: 'ربما لم تصلك رسالة سابقة منا.' },
-  notAnswered: { en: 'I could not answer your message, and I do not know whether anything was done. Please ask what became of it before you send it again.', ar: 'لم أتمكن من الرد على رسالتك، ولا أعلم إن كان قد اتُّخذ أي إجراء. يرجى السؤال عمّا حدث قبل إرسالها مرة أخرى.' },
   agree: { en: 'I agree', ar: 'أوافق' },
   decline: { en: 'I do not agree', ar: 'لا أوافق' },
   declined: { en: 'You did not agree, so I cannot help you here with what needs it. If you change your mind, send a message.', ar: 'لم توافق، ولذلك لا يمكنني مساعدتك هنا فيما يتطلب ذلك. إذا غيّرت رأيك فأرسل رسالة.' },

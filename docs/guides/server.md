@@ -8,6 +8,7 @@
 npm ci
 npm run start:demo       # http://localhost:8090 has a page per demo tenant, each with the widget
 npm run e2e              # the same, as a script without a browser
+npm run start:whatsapp   # the demo with a telephone that writes by WhatsApp, without an account (guide "WhatsApp")
 ```
 
 `demo-bank`, `demo-hotel`, `demo-shop` and `demo-clinic` are served at `http://<tenant>.localhost:8080`, offline, from the packs' fixtures. Try "cancel order DS-20417" with `demo-shop` after "Sign in". Browsers resolve `*.localhost` by themselves. The consoles are at `http://<tenant>.localhost:8080/admin` and, for the operator, `http://platform.localhost:8080/admin`; choose who to be on the sign-in page. Refused in production.
@@ -57,6 +58,7 @@ A JSON file. Unknown settings are refused. Secrets are references.
   "consoleHost": "platform.example",
   "apiKeyPeppers": ["env:API_KEY_PEPPER"],
   "requiredConsent": ["service"],
+  "whatsappApi": "https://graph.facebook.com/v26.0",
   "knowledge": { "outbound": [{ "origin": "https://intranet.example:8443", "tenants": ["demo-shop"] }], "limits": { "maxSources": 200 }, "nearness": {} }
 }
 ```
@@ -64,6 +66,8 @@ A JSON file. Unknown settings are refused. Secrets are references.
 `outbound` lists private or plain addresses that connectors and key sets may reach; public `https` addresses need no entry. A scheme in `secretStores` must also be in `SECRET_SCHEMES`.
 
 `knowledge` sets whether web addresses are read as documents at all (`addresses`, off by default unless `READER_SOCKET` is set), which private or plain addresses may be read as documents, how much one tenant may hold, how documents are read (`reading`: `atOnce`, `timeoutMs`, `memoryMb`), whether pictures are read (`pictures`, off by default) and what nearness is worth for an embedding model: guide [Knowledge](knowledge.md). An entry of `outbound` opens nothing for documents: one person adds a document, and two approve a connector. Name an origin under `knowledge.outbound` only when all of it may be told to customers.
+
+`whatsappApi` is where the provider of WhatsApp is reached, with the version of its interface; what stands above is what holds when it is left out ([WhatsApp](whatsapp.md)).
 
 `consoleHost` is the host name of the operator's own console; without it there is none. It can be bound to no tenant. `platformIssuers` lists the issuers of the operator's staff.
 
@@ -87,6 +91,8 @@ Retention runs as jobs, which the caretaker schedules for every tenant that has 
 | `POST /v1/chat/confirm` | yes or no: `{ sessionId, idempotencyKey, question, accepted }`, or `token` in place of `question` |
 | `POST /v1/chat/messages` | where a request for a person stands, and what was written to the customer since `after`: `{ sessionId, after? }`, with the last message that came, by whichever way, also when it had come before. Only where `/v1/disclosure` answered `people: true`. Wait `askAgainMs` before the next |
 | `GET`, `POST /v1/consent` | the consents of the customer, and giving or withdrawing one |
+| `GET`, `POST /v1/whatsapp/webhook` | for the provider of WhatsApp: its question whether the address is ours, and its signed notices |
+| `GET`, `POST /v1/whatsapp/sign-in`, `GET /v1/whatsapp/callback` | the pages on which a customer signs in for a conversation in WhatsApp ([guide](whatsapp.md)) |
 | `GET /livez`, `/readyz` | alive; ready to be sent requests |
 
 **Keys.** Choose a new `idempotencyKey` per message and keep it for every try. The same key with the same content gives the answer that was made and does nothing again.

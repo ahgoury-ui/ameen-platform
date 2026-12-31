@@ -112,6 +112,8 @@ Signing in begins another conversation. A case that was opened before it stays w
 
 Lists show queue, reason, state, times and actions, and no customer. Opening a case is on the ledger with its id. While a person has it, the record of taking it and of its end say from when to when they saw it; that the page asks for new lines is not recorded each time.
 
+**The page.** The console shows the lists, and one case in their place. It asks for what is new only for whoever has the case, every 4 seconds, and names the last event it has, so that it is told "nothing" and no line is sent again. Anybody else presses for it, because each of their looks is on record. What is being written stays when something comes, and is shown as not sent when the case went to somebody else meanwhile. The queues are given as JSON, like the other settings.
+
 ## What the person writes
 
 - **It comes from the queue's title and is marked as from a person.** The name of an employee is not shown to customers. The ledger has it.
@@ -147,7 +149,7 @@ Lists show queue, reason, state, times and actions, and no customer. Opening a c
 
 ## Limits
 
-- Nobody is called when a case waits: staff have the list open, or they do not know. A case that ended with nobody is counted, and listed for staff.
+- Nobody is called when a case waits: staff have the list open, which looks for new ones every 30 seconds, or they do not know. A case that ended with nobody is counted, and listed for staff.
 - Everybody with the permission sees every queue. A queue for some people only needs roles that carry a queue, which do not exist.
 - Hours are what was set. No holiday is known, and whether somebody is really there is not claimed.
 - A person can write what is wrong, or promise what nobody keeps. The guards read forms, and the ledger says who it was.

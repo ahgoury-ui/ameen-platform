@@ -44,6 +44,7 @@ test('what stands around a figure changes, and the figure does not', () => {
     ['Rate: USD 5.123', 'en', 'Rate: USD 5.123.'],
     ['Price: KWD 5.250', 'en', 'Price: 5.250 Kuwaiti dinars.'],
     ['Price: JPY 5,000', 'en', 'Price: 5000 Japanese yen.'],
+    ['JPY 3 times', 'en', 'JPY 3 times.'],
     ['Which order?', 'en', 'Which order?'],
     ['Wrong date 2026-13-45', 'en', 'Wrong date 2026-13-45.'],
   ];

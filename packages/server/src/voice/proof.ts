@@ -45,11 +45,11 @@ export function createProofs({ keys, kv, crypto, now }: ProofsDeps): Proofs {
       if (!crypto.constantTimeEqual(tag, await tagOf(scope, { sessionId, text, ...(certainty === undefined ? {} : { certainty }) }, until, one))) throw refused();
       const [name, message] = [`voice:heard:${digest(proof)}`, digest(idempotencyKey)];
       const usedFor = async (): Promise<unknown> => (await kv.get<string>(scope, NAMESPACE, name))?.value;
-      const before = await usedFor();
       // The same message again: it gets the answer it had, whatever became of the voice since.
-      if (before === message) return;
-      if (before !== undefined || !(now() <= Number(until)) || !(await open())) throw refused();
+      if ((await usedFor()) === message) return;
+      if (!(now() <= Number(until)) || !(await open())) throw refused();
       try {
+        // Only one message can write it, also of two at the same moment.
         await kv.set(scope, NAMESPACE, name, message, { ifVersion: 0, ttlMs: USED_MS });
       } catch (error) {
         if (!isPlatformError(error) || error.code !== ErrorCodes.CONFLICT) throw error;

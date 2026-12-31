@@ -195,6 +195,10 @@ test('a text counts as spoken only as the server heard it: in this session, with
   ahead += 3 * 60_000;
   await world.server.modules.mode.refresh();
   await refused('too late', { text: late.text, heard: { certainty: late.certainty, proof: late.proof } });
+  await refused('too late, and the time changed', { text: late.text, heard: { certainty: late.certainty, proof: late.proof.replace(/^\d+/, String(Date.now() + ahead + 60_000)) } });
+  const twice = await hear();
+  const both = await Promise.all([1, 2].map(() => send({ text: twice.text, heard: { certainty: twice.certainty, proof: twice.proof } })));
+  assert.deepEqual(both.map(({ status }) => status).sort(), [200, 409], 'one of two at the same moment');
   const last = await hear();
   await world.server.modules.voice.settings.off(scope, { actor, reason: 'test' });
   await refused('voice was turned off', { text: last.text, heard: { certainty: last.certainty, proof: last.proof } });

@@ -148,6 +148,12 @@ export async function partOf(ctx: TurnContext, ready: Ready, answer: Answered, k
   return made;
 }
 
+/** Puts another wording in the place of a part, also in what is told should the turn break. */
+export function replaceTold(ctx: TurnContext, part: Part, next: Part): void {
+  const place = ctx.told.indexOf(part);
+  if (place >= 0) ctx.told[place] = next;
+}
+
 function meaningOf(ctx: TurnContext, ready: Ready, answer: Answered, key?: string): Part {
   const { action, intent, level } = ready;
   const title = titleOf(ctx, action);
@@ -167,7 +173,7 @@ function meaningOf(ctx: TurnContext, ready: Ready, answer: Answered, key?: strin
       return showYes(ctx, intent, action, ready.args, question, { level, receiptIds, confirmation });
     }
     case 'step_up_required': return part({ outcome: 'refused', status: 'needs_step_up', text: say('stepUp', ctx.locale, { title }) });
-    case 'escalated': return part({ outcome: 'answered', status: 'handed_off', text: say('handedOff', ctx.locale, { title }), acted: true });
+    case 'escalated': return part({ outcome: 'answered', status: 'handed_off', text: say('escalated', ctx.locale, { title }), acted: true, passOn: { why: 'policy', action: action.id, receipt: answer.receiptId, ...(answer.queue === undefined ? {} : { queue: answer.queue }) } });
     case 'declined': return part({ outcome: 'answered', status: 'answered', text: say('declined', ctx.locale) });
     case 'denied': {
       const reason = reasonOf(answer.error, ctx.locale);

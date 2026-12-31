@@ -3,6 +3,8 @@ import type {
   ActionGatewayPort, AuditLedgerPort, AutonomyLevel, Citation, Clock, ConfirmationRequest, ConsentPort, CryptoRegistry, ErasurePort, IdGenerator, IdentityPort, JsonObject, JsonPrimitive, JsonValue,
   KnowledgePort, Locale, ModelPort, ModelSession, PackRegistryPort, ProposalGatePort, PublicError, StoragePort, TelemetryPort, Tenant, TenantScope, TurnRequest, TurnRouteTrace, TurnStatus, TurnTrace, UiPayload,
 } from '@ameen/kernel';
+import type { CaseWhy } from './cases/types.js';
+import type { CaseOfTurn } from './cases/turn.js';
 import type { Evidence } from './grounding/evidence.js';
 import type { FixedTexts } from './grounding/fixed.js';
 import type { Journal } from './journal.js';
@@ -233,6 +235,8 @@ export interface Part {
   readonly rewordable?: boolean;
   /** The gateway carried something out, or may have: the customer is told of it whatever else happens to the turn. */
   readonly acted?: boolean;
+  /** A person has to go on with it: what of it goes into the case. */
+  readonly passOn?: { readonly why: CaseWhy; readonly queue?: string; readonly action?: string; readonly receipt?: string };
   /** Held back by the mode, a ceiling, consent or assent, before anything was sent: a question it answered stays open. */
   readonly held?: boolean;
 }
@@ -304,6 +308,8 @@ export interface TurnContext {
   audit(type: string, subject: string, data: JsonObject): Promise<void>;
   /** The runs of the customer's workflows. Not there for somebody the platform does not know. */
   readonly runs?: RunsOfTurn;
+  /** The way to people, for a tenant that named queues or did so once. */
+  readonly cases?: CaseOfTurn;
   /** What records call the session. Its id is a secret, and in none of them. */
   readonly sessionName: string;
 }

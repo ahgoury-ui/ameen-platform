@@ -127,7 +127,7 @@ function sourceOf({ kv, events, crypto }: PeopleDeps): DataSubjectSource {
       for (const key of await sessions.names(scope, subjectId)) {
         const session = (await kv.get<JsonObject>(scope, SESSIONS, key))?.value;
         if (session) found.push({ kind: 'session', ...(withoutTokens(session) as JsonObject) });
-        for await (const { value } of answersOf(kv, scope, key)) if ((value as JsonObject)['response'] !== undefined) found.push({ kind: 'answer', ...(withoutTokens((value as JsonObject)['response'] as JsonObject) as JsonObject) });
+        for await (const { value } of answersOf(kv, scope, key)) if ((value as JsonObject)['response'] !== undefined) found.push({ kind: 'answer', ...(withoutTokens((value as JsonObject)['response'] as JsonObject) as JsonObject), ...((value as JsonObject)['message'] === undefined ? {} : { message: (value as JsonObject)['message'] as JsonObject }) });
       }
       for (const turnId of await turns.names(scope, subjectId)) {
         const { event } = await lastOf(events, scope, turnId);

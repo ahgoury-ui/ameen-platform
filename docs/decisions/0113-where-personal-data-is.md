@@ -9,7 +9,7 @@ Date: 2026-12-29. Work package: WP15, part C. How to use it: the guides [Trust](
 | Place | What is in it | Given out | Erased | Kept how long, or why not |
 | --- | --- | --- | --- | --- |
 | `runtime.sessions` | the open question, what waits, the last answers to be delivered | yes | yes | 24 hours at most |
-| `runtime.results` | the last answers of a session | yes | yes | 24 hours at most |
+| `runtime.results` | the last answers of a session; for a tenant with queues also the message of the customer and what the gateway did | yes | yes | 24 hours at most |
 | `runtime.turn.*` | the record of each turn: while it runs with the message, afterwards without any text | yes | yes | the rule `transcripts` |
 | `runtime.turns` | digests of the keys by which a channel sends a message again | no | no | 24 hours. Without them a message that comes twice would be carried out twice. They name nobody |
 | `runtime.case.*` | cases that a person answers ([0123](0123-a-person-takes-over.md)): what the customer wrote and was answered, what staff wrote and noted, what the gateway did. Nothing is there until a tenant names its queues | yes, with the notes, without who of the staff it was | yes, whatever the state of the case | 30 days at most while it is open. The text goes 90 days after the end, for somebody who has not signed in after 24 hours |

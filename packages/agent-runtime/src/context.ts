@@ -4,6 +4,7 @@ import {
   type AutonomyLevel, type Disclosure, type ErrorCode, type JsonObject, type Tenant, type TenantScope, type TurnRequest, type TurnResponse, type TurnStatus, type TurnTrace,
 } from '@ameen/kernel';
 import type { ModelSession } from '@ameen/kernel';
+import type { CaseOfTurn } from './cases/turn.js';
 import { Halted } from './gate.js';
 import { createEvidence } from './grounding/evidence.js';
 import { createFixedTexts, type FixedTexts } from './grounding/fixed.js';
@@ -36,6 +37,7 @@ export interface ContextParts {
   readonly now: () => number;
   readonly customerName?: string;
   readonly runs?: RunsOfTurn;
+  readonly cases?: CaseOfTurn;
   readonly findings: Findings;
   /** The customer's name could not be had: no model is called. */
   readonly noModel: boolean;
@@ -74,7 +76,7 @@ export function createContext(parts: ContextParts): TurnContext {
   const attemptAt = parts.now();
   const ctx: TurnContext = {
     options, sessionName: sessionName(options.crypto ?? cryptoRegistry, tenant.id, request.sessionId), limits: parts.limits, scope, tenant, request, turnId: parts.turnId, locale, journal, view: parts.view, ceiling, mode: parts.mode, startedAt: parts.startedAt,
-    ...(name !== undefined && name.length >= MIN_NAME_CHARS ? { customerName: name } : {}), ...(parts.session ? { session: parts.session } : {}), ...(parts.runs ? { runs: parts.runs } : {}),
+    ...(name !== undefined && name.length >= MIN_NAME_CHARS ? { customerName: name } : {}), ...(parts.session ? { session: parts.session } : {}), ...(parts.runs ? { runs: parts.runs } : {}), ...(parts.cases ? { cases: parts.cases } : {}),
     modeNow: () => parts.switches.mode(scope).catch((): RuntimeMode => 'stopped'),
     attemptAt, findings: parts.findings, ...(parts.stamp === undefined ? {} : { erasureStamp: parts.stamp }), noModel: parts.noModel, told: [],
     when: { now: parts.startedAt, ...(zoneOf(parts) === undefined ? {} : { zone: zoneOf(parts) as string }) },

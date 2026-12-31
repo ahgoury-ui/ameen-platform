@@ -3,6 +3,7 @@
  * a turn, looked at by the worker, decided on and ended by staff. Decision 0122.
  */
 import { ErrorCodes, PlatformError, autonomyCeiling, isPlatformError, type ActorRef, type CryptoRegistry, type JsonObject, type Principal, type Tenant, type TenantScope } from '@ameen/kernel';
+import type { Cases } from '../cases/cases.js';
 import { withdrawForRun } from '../gate.js';
 import { say } from '../messages.js';
 import { loadPackView, type PackView } from '../pack-view.js';
@@ -28,6 +29,7 @@ export interface WorkflowDeps {
   readonly now: () => number;
   readonly wait: (ms: number) => Promise<void>;
   readonly tenantOf: (scope: TenantScope) => Promise<Tenant>;
+  readonly cases: Cases;
 }
 
 export interface RunPage {
@@ -119,7 +121,10 @@ export class Workflows implements WorkflowRuns {
     const held = await runs.take(scope, seen);
     if (!held) return 'busy';
     try {
-      await new Walk({ caller: await this.#alone(scope, tenant, held), runs, crypto, here: false }, held).go();
+      const { customerId, persons, level, locale } = held.record;
+      // Nobody is there, so what was said in the conversations of the customer goes along, as far as it is kept.
+      const whose = { customerId, persons, level, locale, ...(held.stamp === undefined ? {} : { stamp: held.stamp }) };
+      await new Walk({ caller: await this.#alone(scope, tenant, held), runs, crypto, here: false, handOn: (asked) => this.#deps.cases.handOn(scope, tenant, asked, whose) }, held).go();
       return 'done';
     } catch (error) {
       if (error instanceof RunLost) return 'busy';

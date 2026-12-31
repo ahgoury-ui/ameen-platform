@@ -6,7 +6,8 @@
  * the job goes on with it. Decision 0122.
  */
 import { ErrorCodes, cryptoRegistry, publicMessageFor, type ActionDef, type JsonObject, type JsonValue, type SlotDef } from '@ameen/kernel';
-import { allowedAt, basePart, consentTo, optionsFor, partOf, refuse, showYes, wrongMoney, type Intent } from '../act.js';
+import { allowedAt, basePart, consentTo, optionsFor, partOf, refuse, replaceTold, showYes, wrongMoney, type Intent } from '../act.js';
+import { personsIn } from '../cases/turn.js';
 import { continueFilling, routeOfAction, type Said as Sent } from '../dialogue.js';
 import { answerForRun, customerInPerson } from '../gate.js';
 import { say, type MessageId } from '../messages.js';
@@ -63,7 +64,7 @@ async function stepped(ctx: TurnContext, idOf: (key: string) => string, take: (w
     // What the try before this one sent is not on record where that one was cut off.
     if (ctx.journal.resumed > 0) return { state: 'standing', id: idOf(key), lines: [], wrote: interrupted };
     try {
-      const met = await take(({ held, answer, yes }) => (walk = new Walk({ caller: ctx, runs, crypto, here: true, ...(yes === undefined ? {} : { yes }) }, held, answer)), key);
+      const met = await take(({ held, answer, yes }) => (walk = new Walk({ caller: ctx, runs, crypto, here: true, ...(ctx.cases ? { handOn: (asked) => (ctx.cases as NonNullable<TurnContext['cases']>).handOn(asked, ctx.locale) } : {}), ...(yes === undefined ? {} : { yes }) }, held, answer)), key);
       if (typeof met === 'string') return { state: met, lines: [], wrote: false };
       walk = met;
       await walk.go();
@@ -97,12 +98,6 @@ export function flowOf(ctx: TurnContext, { route }: Intent): FlowView | undefine
   const id = ruleId.slice(RULE.length, ruleId.lastIndexOf(':'));
   // Two packs of a tenant may have a workflow of the same name. No two have the same action, and it is the first action the rule was made from.
   return ctx.view.flows.find((flow) => flow.id === id && flow.steps.find(({ kind }) => kind === 'action')?.action === action.id);
-}
-
-/** Everyone the run counts as: none of them approves anything of it. */
-function personsIn({ request: { customer, actor, principal } }: TurnContext): string[] {
-  const all = [customer.id, actor?.id, actor?.onBehalfOf?.id, principal?.id, principal?.responsible?.id];
-  return [...new Set(all.filter((id): id is string => typeof id === 'string'))];
 }
 
 /** The slots of an ask step, in the place of those of the later action that reads them: its hints, its choices and its currency are those of the values asked for. */
@@ -165,7 +160,13 @@ async function askValue(ctx: TurnContext, intent: Intent, record: RunRecord, { a
 async function linesOf(ctx: TurnContext, intent: Intent, lines: readonly Said[]): Promise<Part[]> {
   const parts: Part[] = [];
   for (const { about, text: line, own, handedOff } of lines) {
-    if (about) parts.push(await partOf(ctx, { intent: { ...intent, route: routeOfAction(ctx, about.action, intent.route.decidedBy, intent.route.ruleId) }, ...about, chosenBy: BY_RULES }, about.answer));
+    if (about) {
+      const part = await partOf(ctx, { intent: { ...intent, route: routeOfAction(ctx, about.action, intent.route.decidedBy, intent.route.ruleId) }, ...about, chosenBy: BY_RULES }, about.answer);
+      // The run brought it to people itself, and says so in a line of its own.
+      const { passOn: _done, ...rest } = part;
+      replaceTold(ctx, part, rest);
+      parts.push(rest);
+    }
     if (line !== '' && (!about || own)) parts.push(text(ctx, intent, line, handedOff ? { status: 'handed_off' } : {}));
   }
   return parts;
@@ -205,7 +206,7 @@ export async function beginRun(ctx: TurnContext, intent: Intent, flow: FlowView)
     const at = new Date(ctx.now()).toISOString();
     const packVersion = (await ctx.options.packs.packs(ctx.scope)).find(({ id }) => id === flow.pack)?.version ?? '';
     const record: RunRecord = {
-      id: runIdOf(key), flow: { ...flow, packVersion }, customerId: customer.id as string, level: customer.authLevel, locale: ctx.locale, persons: personsIn(ctx), startedAt: at,
+      id: runIdOf(key), flow: { ...flow, packVersion }, customerId: customer.id as string, level: customer.authLevel, locale: ctx.locale, persons: personsIn(ctx.request), startedAt: at,
       at: flow.start, taken: 0, history: [], waitsFor: 'nobody', endedAt: '', values: {}, decisions: [], events: [], said: [], receipts: [],
     };
     await ctx.options.ledger.append(ctx.scope, { type: 'runtime.run.started', actor: { kind: 'customer', id: record.customerId }, subject: `run:${record.id}`, data: { workflow: flow.id, pack: flow.pack, version: packVersion, digest: flow.digest }, occurredAt: at });

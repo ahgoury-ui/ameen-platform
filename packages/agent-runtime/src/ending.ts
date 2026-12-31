@@ -73,5 +73,8 @@ export function withNotices(ending: Ending, notices: readonly Notice[], locale: 
   return { response, trace: ending.trace };
 }
 
+/** An answer with where the case of the customer stands, at its end. */
+export const withStanding = (response: TurnResponse, text: string | undefined): TurnResponse => (text === undefined ? response : { ...response, text: [response.text, text].filter((part) => part !== '').join('\n\n') });
+
 /** An answer as it goes on record. The same message with the same key gets it again from then on, so it no longer says that asking again would help. */
 export const onRecord = (response: TurnResponse): TurnResponse => (response.error?.retryable ? { ...response, error: { ...response.error, retryable: false } } : response);

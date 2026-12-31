@@ -25,7 +25,8 @@ The settings (`runtime.handoff`) name up to 20 queues: name, title in the tenant
 
 - **Asking for a person.** The packs have an action for it in the tenant's own system. A pack of format 3 may mark that action with `handsOver: "<queue>"`. Where the tenant has queues here, the message opens a case and that action is not requested; where it has none, the action is what it was. Opening a case changes nothing in a business system, so it needs no binding, no policy and no confirmation when a rule of a pack placed the message. When only patterns or a model did, the customer is asked first.
 - **One open case for a customer**, by a pointer that can be made only once. What would open another is added to the one there is. For somebody who has not signed in, it is one for the conversation.
-- The id of a case is made from the turn and its step, or from the run. So a turn that is taken up again, and a run that stops between the case and its own next state, find the case they began and open no second one. Unlike a write, opening is therefore repeated.
+- The id of a case is made from the turn, or from the run and the place of its step. So a turn that is taken up again, and a run that stops between the case and its own next state, find the case they began and open no second one. Unlike a write, opening is therefore repeated.
+- A notice of a workflow that policy escalates opens none: the run goes the way of a failed step, and the customer hears of neither.
 - **What the customer is told is said after the case is there.** When it cannot be kept, or no place is left, they are told that nobody has it.
 
 ## Where it lives

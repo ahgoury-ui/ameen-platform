@@ -5,6 +5,7 @@
  * end leaves nothing open, in the session and at the action gateway.
  */
 import { ErrorCodes, isPlatformError, type ModelSession, type Tenant, type TenantScope, type TurnRequest } from '@ameen/kernel';
+import { handedOver, type CaseOfTurn } from './cases/turn.js';
 import { compose, draftOf } from './compose.js';
 import { Halted, createContext, endingOf, fixedEnding, type Ending } from './context.js';
 import { brokenParts, closeAtGateway, unseenParts, withoutUnseen } from './ending.js';
@@ -19,7 +20,7 @@ import type { SessionRecord, SessionStore } from './session.js';
 import { suggestionAfter } from './signals.js';
 import type { Switches } from './switches.js';
 import { conduct } from './turn.js';
-import type { Dialogue, Pending, RuntimeLimits, RuntimeMode, RuntimeOptions, TurnContext } from './types.js';
+import type { Dialogue, Part, Pending, RuntimeLimits, RuntimeMode, RuntimeOptions, TurnContext } from './types.js';
 import type { TurnWatch } from './watching.js';
 
 /** One turn that a node has taken: what it was received with, and the session as it was taken. */
@@ -37,6 +38,8 @@ export interface Work {
   readonly stamp?: string;
   /** The last turn of the session that had ended the ordinary way when the message arrived. */
   readonly sawLast?: string;
+  /** The way to people, for a tenant that named queues or did so once. */
+  readonly cases?: CaseOfTurn;
   /** Where the end of the turn is noted for telemetry. */
   readonly watch: TurnWatch;
 }
@@ -53,6 +56,8 @@ export interface Outcome {
   readonly unseen?: Ending;
   /** The runs of the customer, when the turn had them at hand. */
   readonly runs?: RunsOfTurn;
+  /** What the gateway answered in it. */
+  readonly told?: readonly Part[];
 }
 
 export interface EndsDeps {
@@ -110,7 +115,8 @@ export class Ends {
     let ctx: TurnContext | undefined;
     try {
       ctx = await this.context(work, journal);
-      const { parts, text } = await conduct(ctx);
+      const { parts: made, text } = await conduct(ctx);
+      const parts = await handedOver(ctx, made);
       const extra = await suggestionAfter(ctx, parts);
       const said = extra ? [...parts, extra] : parts;
       // A turn that is taken up again leaves nothing open: the customer has not seen its questions.
@@ -119,7 +125,7 @@ export class Ends {
       const ending = endingOf(ctx, all, await compose(ctx, all, text), firstOfSession);
       if (ending.response.disclosure?.show) await ctx.audit('runtime.disclosure.shown', `session:${ctx.sessionName}`, { requestId: turnId, version: ending.response.disclosure.version, locale: ending.response.disclosure.locale });
       await ctx.audit('runtime.turn.completed', `turn:${turnId}`, { requestId: turnId, sessionId: ctx.sessionName, status: ending.response.status, strategy: ending.trace.strategy, strategyLevel: ending.trace.strategyLevel, grounding: ending.trace.grounding, receipts: [...ending.response.receiptIds] });
-      const runs = ctx.runs ? { runs: ctx.runs } : {};
+      const runs = { told: ctx.told, ...(ctx.runs ? { runs: ctx.runs } : {}) };
       if (again) return { ending, dialogue: { ...closed(ctx.dialogue), expiresAt }, ordinary: false, ...runs };
       const dialogue = { ...sealed(ctx.dialogue, turnId, this.#deps.now()), expiresAt };
       if (!dialogue.question) return { ending, dialogue, ordinary: true, ...runs };
@@ -135,7 +141,7 @@ export class Ends {
       const parts = brokenParts(ctx, halted ? 'stopped' : 'failed');
       if (halted) ctx.guard = 'stopped';
       ctx.grounding = parts.some((part) => part.result !== undefined) ? 'template' : 'static';
-      return { ending: endingOf(ctx, parts, draftOf(ctx, parts), firstOfSession), dialogue: closed(ctx.dialogue), ordinary: false };
+      return { ending: endingOf(ctx, parts, draftOf(ctx, parts), firstOfSession), dialogue: closed(ctx.dialogue), ordinary: false, told: ctx.told };
     }
   }
 
@@ -158,7 +164,7 @@ export class Ends {
     const hidden = open.asking !== undefined && runs?.hides(open.asking.run) === true;
     if (runs && (hidden || sawLast === undefined)) runs.mention = true;
     const dialogue = hidden ? closed(open) : open;
-    const ctx = createContext({ options, limits, scope, tenant, request, turnId, journal, view, mode: mode === 'stopped' ? 'safe' : mode, startedAt, dialogue, switches, now, findings, noModel, ...(stamp === undefined ? {} : { stamp }), ...sessionOf(work), ...(runs ? { runs } : {}), ...(name ? { customerName: name } : {}), ...(sawLast === undefined ? {} : { sawLast }) });
+    const ctx = createContext({ options, limits, scope, tenant, request, turnId, journal, view, mode: mode === 'stopped' ? 'safe' : mode, startedAt, dialogue, switches, now, findings, noModel, ...(stamp === undefined ? {} : { stamp }), ...sessionOf(work), ...(runs ? { runs } : {}), ...(work.cases ? { cases: work.cases } : {}), ...(name ? { customerName: name } : {}), ...(sawLast === undefined ? {} : { sawLast }) });
     if (orphan) await quietly(closeAtGateway(ctx, orphan));
     return ctx;
   }

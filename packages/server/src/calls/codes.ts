@@ -5,9 +5,9 @@
  * type. Decision 0126.
  */
 import { decodeToken } from '@ameen/identity';
-import { ErrorCodes, PlatformError, isPlatformError, type CryptoRegistry, type ErasurePort, type JsonObject, type KeyValueStore, type Principal, type TenantKeysPort, type TenantScope } from '@ameen/kernel';
+import { ErrorCodes, PlatformError, type CryptoRegistry, type ErasurePort, type JsonObject, type KeyValueStore, type Principal, type TenantKeysPort, type TenantScope } from '@ameen/kernel';
 import type { Trust } from '@ameen/trust';
-import { CODES, CODE_MARK, type CallerIn, type Records } from './record.js';
+import { CODES, CODE_MARK, isConflict, type CallerIn, type Records } from './record.js';
 
 export const CODE_MS = 5 * 60_000;
 export const CODE_DIGITS = 8;
@@ -26,7 +26,8 @@ interface Code {
 }
 export type Redeemed =
   | { readonly how: 'wrong' | 'over' | 'consent' }
-  | { readonly how: 'in'; readonly who: CallerIn; readonly key: string };
+  /** `stamp`: given for them before the digits were taken, so that an erasure since then is noticed. */
+  | { readonly how: 'in'; readonly who: CallerIn; readonly key: string; readonly stamp: string };
 
 export interface Codes {
   /** New digits for a customer who signed in on the site. Earlier ones of theirs are void. */
@@ -84,7 +85,7 @@ class Digits implements Codes {
     const ends = Date.parse(who.expiresAt ?? '');
     const caller: CallerIn = {
       // Digits can be told to somebody: they are never worth a fresh proof of who it is.
-      customerId: who.id, level: who.authLevel === 'step_up' ? 'authenticated' : who.authLevel, ...nameIn(who), since: who.authenticatedAt,
+      customerId: who.id, level: who.authLevel === 'step_up' ? 'authenticated' : who.authLevel, ...nameIn(who), ...(who.accessLabels && who.accessLabels.length > 0 ? { labels: who.accessLabels } : {}), since: who.authenticatedAt,
       until: Math.min(now() + LONGEST_MS, Number.isFinite(ends) ? ends : now() + LONGEST_MS),
     };
     for (;;) {
@@ -95,7 +96,7 @@ class Digits implements Codes {
       try {
         await kv.set(scope, CODES, key, JSON.parse(JSON.stringify({ who: caller, until: now() + CODE_MS } satisfies Code)) as JsonObject, { ttlMs: CODE_MS, ifVersion: 0 });
       } catch (error) {
-        if (!isPlatformError(error) || error.code !== ErrorCodes.CONFLICT) throw error;
+        if (!isConflict(error)) throw error;
         // Somebody else has these very digits now.
         await linked.remove(scope, who.id, `${CODE_MARK}${key}`);
         continue;
@@ -113,7 +114,7 @@ class Digits implements Codes {
   }
 
   async redeem(scope: TenantScope, digits: string, { call, step }: { readonly call: string; readonly step: number }): Promise<Redeemed> {
-    const { kv, consent, requiredConsent, now, onOver } = this.#deps;
+    const { kv, consent, requiredConsent, erasures, now, onOver } = this.#deps;
     if (((await kv.get<number>(scope, RATE, this.#wrongKey()))?.value ?? 0) >= WRONG_IN_AN_HOUR) return { how: 'over' };
     const key = await this.#keyOf(scope, digits);
     const found = await kv.get<JsonObject>(scope, CODES, key);
@@ -124,9 +125,15 @@ class Digits implements Codes {
       return { how: 'wrong' };
     }
     for (const purpose of requiredConsent) if (!(await consent.check(scope, { subjectId: code.who.customerId, purpose })).granted) return { how: 'consent' };
-    // Of two calls with the same digits one signs in: the other finds them changed.
-    if (code.usedBy === undefined) await kv.set(scope, CODES, key, { ...found.value, usedBy: mine }, { ifVersion: found.version, ttlMs: Math.max(1, code.until - now()) });
-    return { how: 'in', who: code.who, key };
+    try {
+      const stamp = await erasures.stamp(scope, code.who.customerId);
+      // Written over what was read, also the second time: of two calls with the same digits one signs in, and digits that an erasure took meanwhile sign nobody in.
+      await kv.set(scope, CODES, key, { ...found.value, usedBy: mine }, { ifVersion: found.version, ttlMs: Math.max(1, code.until - now()) });
+      return { how: 'in', who: code.who, key, stamp };
+    } catch (error) {
+      if (!isConflict(error)) throw error;
+      return { how: 'wrong' };
+    }
   }
 
   spent(scope: TenantScope, customerId: string, key: string): Promise<void> {

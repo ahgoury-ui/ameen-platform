@@ -1,11 +1,15 @@
-/** The channels through another company, WhatsApp and the voice: asked for by one person, decided by whoever is responsible for privacy, and turned off by either of them at once. */
+/** The channels through another company, WhatsApp, the voice and the telephone: asked for by one person, decided by whoever is responsible for privacy, and turned off by either of them at once. */
 import type { JsonObject } from '@ameen/kernel';
 import { actorOf, type ControlPlaneDeps } from '../deps.js';
 import { NONE } from '../input.js';
-import { VOICE_KIND, WHATSAPP_KIND } from '../kinds.js';
+import { CALLS_KIND, VOICE_KIND, WHATSAPP_KIND } from '../kinds.js';
 import { routes, type Route } from '../route.js';
 
-export function channelRoutes({ whatsapp, voice, policy: { approvals } }: ControlPlaneDeps): readonly Route[] {
+export function channelRoutes(deps: ControlPlaneDeps): readonly Route[] {
+  return [...writtenAndSpoken(deps), ...callRoutes(deps)];
+}
+
+function writtenAndSpoken({ whatsapp, voice, policy: { approvals } }: ControlPlaneDeps): readonly Route[] {
   return routes('tenant', 'channels', [
     {
       method: 'GET', path: '/whatsapp', permission: ['tenant.manage', 'privacy.manage', 'security.manage', 'audit.read'], writes: false, input: NONE,
@@ -47,6 +51,29 @@ export function channelRoutes({ whatsapp, voice, policy: { approvals } }: Contro
       method: 'POST', path: '/voice/off', permission: ['tenant.manage', 'privacy.manage', 'security.manage'], writes: true, input: { reason: 'reason' },
       summary: 'Turns the voice off, by one person and at once. Nothing more is heard or spoken, and customers go on in writing. To turn it on again takes two people.',
       run: async ({ scope, input, by }) => ({ wasOn: await voice.settings.off(scope, { actor: actorOf(by), reason: input.text('reason') }) }),
+    },
+  ]);
+}
+
+function callRoutes({ calls, policy: { approvals } }: ControlPlaneDeps): readonly Route[] {
+  return routes('tenant', 'channels', [
+    {
+      method: 'GET', path: '/calls', permission: ['tenant.manage', 'privacy.manage', 'security.manage', 'audit.read'], writes: false, input: NONE,
+      summary: 'Whether customers can call, at which number and for how long a day, where the secret of the line lies, and what passes through its provider.',
+      run: async ({ scope }) => ({ ...(await calls.settings.view(scope)), answerPath: calls.answerPath, eventPath: calls.eventPath, passes: calls.passes }),
+    },
+    {
+      method: 'POST', path: '/calls/changes', permission: ['tenant.manage'], writes: true, input: { number: 'text', signatureSecretRef: 'text', minutesPerDay: 'integer', version: 'integer', reason: 'reason' },
+      summary: 'Asks for calls to be answered, with a reference to the secret. The change says what passes through the provider of the line, and whoever is responsible for privacy decides.',
+      async run({ scope, input, by }) {
+        const settings = calls.settings.check(scope, { number: input.text('number'), signatureSecretRef: input.text('signatureSecretRef'), minutesPerDay: input.integer('minutesPerDay') }) as JsonObject;
+        return { change: await approvals.submit(scope, { kind: CALLS_KIND, payload: { settings, replaces: input.integer('version'), passes: { ...calls.passes } }, reason: input.text('reason'), maker: by }) };
+      },
+    },
+    {
+      method: 'POST', path: '/calls/off', permission: ['tenant.manage', 'privacy.manage', 'security.manage'], writes: true, input: { reason: 'reason' },
+      summary: 'Turns the telephone off, by one person and at once. No call is taken, and one that goes on ends at its next step. To turn it on again takes two people.',
+      run: async ({ scope, input, by }) => ({ wasOn: await calls.settings.off(scope, { actor: actorOf(by), reason: input.text('reason') }) }),
     },
   ]);
 }

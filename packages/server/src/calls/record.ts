@@ -17,6 +17,8 @@ export interface CallerIn {
   readonly customerId: string;
   readonly level: AuthLevel;
   readonly name?: string;
+  /** What they may read beside what everybody may. */
+  readonly labels?: readonly string[];
   readonly since: string;
   readonly until: number;
 }
@@ -37,7 +39,7 @@ export interface Call {
   /** The answer to the step before it. The provider may ask for it again. */
   readonly last: { readonly step: number; readonly script: Script };
   /** What this step brought, written down before anything is done with it. */
-  readonly heard?: { readonly caught: Caught; readonly at: number };
+  readonly heard?: { readonly caught: Caught; readonly at: number; /** The turn of it that could not run. The same one twice is its answer. */ readonly failedTurn?: string };
   readonly agreed?: true;
   /** How often the notice was said. */
   readonly asked: number;
@@ -76,6 +78,8 @@ export interface Records {
   readonly linked: PersonIndex;
   newSession(): string;
 }
+/** What a step makes of a call. `undefined` takes something out of it. */
+export type Patch = { readonly [K in keyof Call]?: Call[K] | undefined };
 export interface RecordsDeps {
   readonly kv: KeyValueStore;
   readonly keys: Pick<TenantKeysPort, 'digest'>;

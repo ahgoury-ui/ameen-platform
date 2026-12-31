@@ -32,6 +32,7 @@ import type { PictureReader } from '@ameen/knowledge';
 import { parseOperatorSettings, type OperatorSettings } from './settings.js';
 import { createTelemetry, type TelemetryOptions } from './telemetry/index.js';
 import { createWhatsAppHttp } from './http/whatsapp.js';
+import { createCallsHttp } from './http/calls.js';
 import { createWorker, type Worker } from './worker.js';
 
 export interface ServerOptions {
@@ -125,7 +126,7 @@ async function listenerOf(modules: Modules, log: Log, refusals: Refusals, stream
     sessions, runtime, localeOf: ({ tenant }, asked) => localeFor(tenant, asked), disclosureOf: async (scope, locale) => String((await noticeOf(registry, scope, locale))['text']),
     onLimit: (scope) => refusals.note(scope, 'server.limit.reached', 'voice', { limit: 'voice' }),
   });
-  const api = createApi({ runtime, channel, sessions, packs: registry, consent: trust.consent, requiredConsent: settings.requiredConsent, web, voice });
+  const api = createApi({ runtime, channel, sessions, packs: registry, consent: trust.consent, requiredConsent: settings.requiredConsent, web, voice, calls: modules.calls });
   const assets = await loadAssets(config.server.widgetDirectory);
   if (!assets.ready) log('warn', 'widget.not_built', { hint: 'npm run typecheck builds apps/widget' });
   const console = await loadConsole(config.server.consoleDirectory);
@@ -135,7 +136,8 @@ async function listenerOf(modules: Modules, log: Log, refusals: Refusals, stream
   const openapi = JSON.stringify(JSON.parse(await readFile(new URL('../openapi.json', import.meta.url), 'utf8')));
   const ready = (): Promise<boolean> => store.platform.ready(platformScope()).then(() => true);
   const whatsapp = createWhatsAppHttp({ entrance, whatsapp: modules.whatsapp, identity, outbound: modules.outbound, refusals, crypto: cryptoRegistry, clock, log, bodyMs: 10_000, production: config.environment === 'production' });
-  return createListener({ entrance, api, voice, admin, whatsapp, assets, streams, channel, openapi, ids: createIdGenerator({ clock }), log, telemetry: modules.telemetry.port, ready, maxInFlight: config.limits.requestsInFlight, maxPerTenant: config.limits.tenantRequestsInFlight });
+  const calls = createCallsHttp({ entrance, calls: modules.calls, refusals, clock, bodyMs: 5000 });
+  return createListener({ entrance, api, voice, admin, whatsapp, calls, assets, streams, channel, openapi, ids: createIdGenerator({ clock }), log, telemetry: modules.telemetry.port, ready, maxInFlight: config.limits.requestsInFlight, maxPerTenant: config.limits.tenantRequestsInFlight });
 }
 
 function httpServer(listener: Listener, { role, limits, server: { keepAliveMs } }: PlatformConfig): Server {
@@ -166,7 +168,7 @@ async function drain({ config, modules, log, listener, streams, monitor, worker,
   listener.stopAccepting();
   const closed = new Promise<void>((resolve) => void http.close(() => resolve()));
   http.closeIdleConnections();
-  const ended = await Promise.race([Promise.all([listener.idle(), jobs]).then(() => true), pause(graceMs).then(() => false)]);
+  const ended = await Promise.race([Promise.all([listener.idle().then(() => modules.calls.settled()), jobs]).then(() => true), pause(graceMs).then(() => false)]);
   if (!ended) log('warn', 'server.stop.unfinished', { inFlight: listener.inFlight() });
   // Nobody waits any longer for a document that is still being read, and no process outlives this one.
   await Promise.all([modules.reader.close(), modules.pictureReader?.close()]);

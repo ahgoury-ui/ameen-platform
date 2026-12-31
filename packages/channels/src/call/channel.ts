@@ -1,4 +1,4 @@
-/** What a caller said or pressed as a turn. It decides nothing. */
+/** What a caller said or pressed as a turn. It decides nothing. Whoever signed in goes along as they are known here: with what they may read, and without a token, which stayed at the site. */
 import { ErrorCodes, PlatformError, tenantIdOf, type Principal, type TenantScope, type TurnInput, type TurnRequest } from '@ameen/kernel';
 
 export const CALL = 'call';
@@ -18,6 +18,6 @@ export function callTurn(scope: TenantScope, { sessionId, call, step, input, loc
   const tenantId = tenantIdOf(scope);
   if (principal.tenantId !== tenantId) throw new PlatformError(ErrorCodes.TENANT_SCOPE_VIOLATION, 'telephone: the caller belongs to another tenant');
   if (principal.kind !== 'customer') throw new PlatformError(ErrorCodes.FORBIDDEN, 'telephone: only customers talk on this channel');
-  const customer = principal.authLevel === 'anonymous' ? { authLevel: 'anonymous' as const } : { id: principal.id, authLevel: principal.authLevel };
-  return { tenantId, sessionId, idempotencyKey: `${CALL}:${call}:${step}`, customer, channel: { kind: CALL, address: call }, locale, input, receivedAt };
+  const who = principal.authLevel === 'anonymous' ? { customer: { authLevel: 'anonymous' as const } } : { customer: { id: principal.id, authLevel: principal.authLevel }, principal };
+  return { tenantId, sessionId, idempotencyKey: `${CALL}:${call}:${step}`, ...who, channel: { kind: CALL, address: call }, locale, input, receivedAt };
 }

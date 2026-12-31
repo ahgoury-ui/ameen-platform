@@ -45,7 +45,7 @@ export interface Listener {
 type Endpoint = (visit: Visit, request: IncomingMessage, response: ServerResponse, url: URL) => Promise<void>;
 
 /** The endpoints by method and path. `openapi.json` describes exactly these; a test compares the two. */
-export const ENDPOINTS = Object.freeze(['POST /v1/chat', 'POST /v1/chat/stream', 'POST /v1/chat/confirm', 'POST /v1/disclosure', 'GET /v1/consent', 'POST /v1/consent'] as const);
+export const ENDPOINTS = Object.freeze(['POST /v1/chat', 'POST /v1/chat/stream', 'POST /v1/chat/confirm', 'POST /v1/chat/messages', 'POST /v1/disclosure', 'GET /v1/consent', 'POST /v1/consent'] as const);
 const PREFLIGHT: Headers = { 'access-control-allow-methods': 'GET, POST', 'access-control-allow-headers': 'authorization, content-type', 'access-control-max-age': '600' };
 const VARY: Headers = { vary: 'Origin' };
 
@@ -60,6 +60,7 @@ function endpointsOf({ api, streams, channel, log, bodyMs = BODY_MS }: ListenerO
   return {
     'POST /v1/chat': json(api.chat),
     'POST /v1/chat/confirm': json(api.confirm),
+    'POST /v1/chat/messages': json(api.messages),
     'POST /v1/disclosure': json(api.disclosure),
     'POST /v1/consent': json(api.consentChange),
     'GET /v1/consent': async (visit, _request, response, url) => sendJson(response, 200, await api.consentStatus(visit, url.searchParams), { ...visit.cors, ...VARY }),

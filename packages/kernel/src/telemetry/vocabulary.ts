@@ -32,14 +32,14 @@ export const TELEMETRY_ATTRIBUTES = Object.freeze({
   'error.type': 'word',
   'http.request.method': ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'HEAD', '_OTHER'],
   'http.response.status_code': 'count',
-  'http.route': ['/v1/chat', '/v1/chat/stream', '/v1/chat/confirm', '/v1/disclosure', '/v1/consent', '/widget', '/admin', 'other'],
+  'http.route': ['/v1/chat', '/v1/chat/stream', '/v1/chat/confirm', '/v1/chat/messages', '/v1/disclosure', '/v1/consent', '/widget', '/admin', 'other'],
   'url.scheme': ['http'],
   /** Put on everything by the adapter, from the tenant's flow. What belongs to no tenant has the platform's own id. */
   'ameen.tenant.id': 'tenant',
   /** The kind of the channel, such as `web`. Put on everything inside a turn by the adapter. */
   'ameen.channel': 'word',
   'ameen.turn.id': 'id',
-  'ameen.turn.status': ['answered', 'needs_input', 'needs_confirmation', 'needs_step_up', 'handed_off', 'refused', 'failed'],
+  'ameen.turn.status': ['answered', 'needs_input', 'needs_confirmation', 'needs_step_up', 'handed_off', 'with_person', 'refused', 'failed'],
   'ameen.turn.strategy': ['fast', 'routed', 'planned', 'confirmation', 'none'],
   'ameen.turn.level': ['L0', 'L1', 'L2', 'L3', 'L4'],
   'ameen.turn.grounding': ['verified', 'template', 'fallback', 'static'],

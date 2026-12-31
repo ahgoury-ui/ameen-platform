@@ -8,7 +8,7 @@ import { ErrorCodes, isPlatformError, type ModelSession, type Tenant, type Tenan
 import { handedOver, type CaseOfTurn } from './cases/turn.js';
 import { compose, draftOf } from './compose.js';
 import { Halted, createContext, endingOf, fixedEnding, type Ending } from './context.js';
-import { brokenParts, closeAtGateway, unseenParts, withoutUnseen } from './ending.js';
+import { CASE_STEPS, brokenParts, closeAtGateway, unseenParts, withoutUnseen } from './ending.js';
 import type { Findings } from './intake.js';
 import { TurnLost, type Journal } from './journal.js';
 import { say } from './messages.js';
@@ -56,6 +56,8 @@ export interface Outcome {
   readonly unseen?: Ending;
   /** The runs of the customer, when the turn had them at hand. */
   readonly runs?: RunsOfTurn;
+  /** The assistant said nothing in it: the message was a person's to answer, or the customer left the case. */
+  readonly aside?: true;
   /** What the gateway answered in it. */
   readonly told?: readonly Part[];
 }
@@ -87,7 +89,7 @@ export class Ends {
 
   /** The end of a turn of which nothing is at hand but its record. It says that nothing changed only when no write was ever started. */
   failed(work: Work, journal: Journal): Ending {
-    const wrote = journal.steps().some(({ kind }) => kind === 'action.write' || kind === 'action.confirm') || journal.answers('run').some((answer) => (answer as { wrote?: unknown } | undefined)?.wrote !== false);
+    const wrote = journal.steps().some(({ kind }) => kind === 'action.write' || kind === 'action.confirm' || CASE_STEPS.includes(kind)) || journal.answers('run').some((answer) => (answer as { wrote?: unknown } | undefined)?.wrote !== false);
     const { request } = work;
     return fixedEnding(request, work.turnId, request.locale, work.startedAt, this.#deps.now(), {
       status: 'failed', text: say(wrote ? 'interruptedUnknown' : 'interrupted', request.locale), code: wrote ? ErrorCodes.OUTCOME_UNKNOWN : ErrorCodes.UNAVAILABLE, resumed: journal.resumed,
@@ -115,7 +117,8 @@ export class Ends {
     let ctx: TurnContext | undefined;
     try {
       ctx = await this.context(work, journal);
-      const { parts: made, text } = await conduct(ctx);
+      const { parts: made, text, aside } = await conduct(ctx);
+      if (aside) return await this.#aside(ctx, made, expiresAt);
       const parts = await handedOver(ctx, made);
       const extra = await suggestionAfter(ctx, parts);
       const said = extra ? [...parts, extra] : parts;
@@ -143,6 +146,14 @@ export class Ends {
       ctx.grounding = parts.some((part) => part.result !== undefined) ? 'template' : 'static';
       return { ending: endingOf(ctx, parts, draftOf(ctx, parts), firstOfSession), dialogue: closed(ctx.dialogue), ordinary: false, told: ctx.told };
     }
+  }
+
+  /** The end of a turn that was not the assistant's to answer: no notice of what it is, nothing suggested, nothing left open. What it did is done, so no switch takes it back. */
+  async #aside(ctx: TurnContext, parts: readonly Part[], expiresAt: number): Promise<Outcome> {
+    const { response, trace } = endingOf(ctx, parts, parts.map(({ text }) => text).filter((text) => text !== '').join(' '), false);
+    const { disclosure: _none, ...rest } = response;
+    await ctx.audit('runtime.turn.completed', `turn:${ctx.turnId}`, { requestId: ctx.turnId, sessionId: ctx.sessionName, status: rest.status, strategy: trace.strategy, strategyLevel: trace.strategyLevel, grounding: trace.grounding, receipts: [] });
+    return { ending: { response: rest, trace: { ...trace, routes: [] } }, dialogue: { ...ctx.dialogue, expiresAt }, ordinary: ctx.journal.resumed === 0, aside: true };
   }
 
   async context(work: Work, journal: Journal): Promise<TurnContext> {

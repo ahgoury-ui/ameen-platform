@@ -1,7 +1,7 @@
 import { PlatformError, tenantScope, type Principal, type TurnResponse } from '@ameen/kernel';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createWebChannel, readChatBody, readConfirmBody, readConsentBody, readSessionBody, type WebInbound } from '../src/index.js';
+import { createWebChannel, readChatBody, readConfirmBody, readConsentBody, readMessagesBody, readSessionBody, type WebInbound } from '../src/index.js';
 
 const SESSION = 'sess_aaaaaaaaaaaaaaaaaaaaaaaa';
 const chat = (more: object = {}): object => ({ sessionId: SESSION, idempotencyKey: 'message-1', input: { kind: 'text', text: 'hello' }, ...more });
@@ -30,6 +30,19 @@ test('a press on a button reaches the turn with its id and its value; a yes answ
   assert.deepEqual(readConfirmBody(confirm({ question: 'q1' })).input, { kind: 'ui_action', actionId: 'confirm', value: { question: 'q1' } });
   assert.deepEqual(readConfirmBody(confirm({ question: 'q1', accepted: false })).input, { kind: 'ui_action', actionId: 'cancel', value: { question: 'q1' } });
   for (const more of [{}, { token: 'a', question: 'b' }, { token: 'a', accepted: 'yes' }, { token: '' }, { question: { a: 1 } }]) refused(() => readConfirmBody(confirm(more)));
+});
+
+test('whoever waits for a person asks with their session and the last message they have, and with nothing else', () => {
+  assert.deepEqual(readMessagesBody({ sessionId: SESSION, after: 'case_abc.12', locale: 'ar' }), { sessionId: SESSION, after: 'case_abc.12', locale: 'ar' });
+  assert.deepEqual(readMessagesBody({ sessionId: SESSION }), { sessionId: SESSION });
+  for (const body of [{}, { sessionId: SESSION, after: 'case_abc' }, { sessionId: SESSION, after: '../x.1' }, { sessionId: SESSION, after: 7 }, { sessionId: SESSION, customerId: 'cust-1' }]) refused(() => readMessagesBody(body));
+});
+
+test('what a person wrote goes out with the answer', () => {
+  const handoff = { state: 'taken', queue: 'Returns', messages: [{ id: 'case_a.4', at: '2026-12-24T08:00:00.000Z', from: 'person', name: 'Returns', text: '<b>Hello</b>' }], leave: { id: 'leave_case', label: 'Leave' }, askAgainMs: 4000 } as const;
+  const response = { tenantId: 'demo-shop', sessionId: SESSION, turnId: 't', status: 'with_person', locale: 'en', text: '', ui: [], citations: [], receiptIds: [], strategyLevel: 'L0', timings: { startedAt: '', finishedAt: '', durationMs: 0 }, handoff } as unknown as TurnResponse;
+  const reply = createWebChannel().fromResponse(tenantScope('demo-shop'), response);
+  assert.deepEqual([reply.status, reply.handoff], ['with_person', handoff]);
 });
 
 test('consent is given to a version that was shown, and can be withdrawn without one', () => {

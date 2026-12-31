@@ -67,6 +67,7 @@ The times of a case are fixed when it is opened: a change of the settings moves 
 - *Its status is new*: `with_person`, with an empty text. Counting such turns as handed off would have made the share of the figures meaningless.
 - **Nothing that waited can be answered there.** With the first message, the open question of the session is closed and a confirmation is declined at the gateway, as at every other end that leaves nothing open. A press on an older card is told that nothing was changed. A typed yes is a message to a person and assent to nothing.
 - **What a guard would refuse, a person may read.** A message that looks like an attempt at the instructions is no danger to a person, so it is added and marked, and no model is ever given it. Card numbers and secrets are taken out as always.
+- **A message that may not have arrived is not called delivered.** When the store fails in between, the turn looks whether the line is there. The customer reads that it did not reach the person, or that this is not known.
 - An answer that was under way when the person took over still arrives, because it may tell of something that was carried out. It is on the case after the taking.
 - A run goes on by its own rules: it has the yes it needs. What it has to say and to ask waits until the assistant is back. The person sees which runs are open.
 - **The assistant comes back** with the end of the case, for whatever reason, and the customer is told that it is the automated assistant again. It knows nothing of what the person wrote: no line of a person is evidence, an instruction or a value to it.
@@ -77,14 +78,14 @@ The times of a case are fixed when it is opened: a change of the settings moves 
 - that a person answers from here on, and later that the assistant does;
 - that the case went back into the queue because nobody answered;
 - at the end without anybody, that nobody took it, that nothing was done with it by staff, and that they can ask again;
-- that they can leave at any time. The way out is a press, offered with every one of these texts.
+- that they can leave at any time. The way out is a press, there as long as a case is open. It closes what waited for an answer too. Only the customer in person leaves; whoever speaks for them is refused, and what they write is marked.
 
 ## How a message reaches the customer
 
 Nothing assumes a browser that is open.
 
-- **Every line for the customer stays with the case until it was fetched**, also after the case has ended. A turn's answer brings what is there (`handoff` in the response: where the case stands, and the messages with their ids). It counts as told once that answer was given back, as for what a run had to say.
-- **A client that waits asks** `POST /v1/chat/messages` with its session, and with the last id it has. Only that next question marks a message as fetched, so a lost answer loses nothing. The server says when to ask again: about 4 seconds while a person has the case, 15 while it waits. *A stream that stays open* was refused: each would hold a place on a node for hours.
+- **Every line for the customer stays with the case until it was fetched**, also after the case has ended. A turn's answer brings what is there (`handoff` in the response: where the case stands, the messages with their ids, and the way out). It counts as told once that answer was given back, as for what a run had to say.
+- **A client that waits asks** `POST /v1/chat/messages` with its session, and with the last id it has. Only that next question marks a message as fetched, so a lost answer loses nothing. The server says when to ask again: about 4 seconds while a person has the case, 15 while it waits. Each question counts as a request of the customer and of the tenant, whose limits are to be set with that in mind. *A stream that stays open* was refused: each would hold a place on a node for hours.
 - **A channel that can send by itself** has the port `OutboundPort` of the kernel: `send(scope, to, message)`, with the id of the message. A job calls it, tries again five times at most, and leaves the message for the next answer when it cannot be sent. If a process dies after sending, the message is sent again with the same id; a channel that cannot tell doubles apart may show it twice. No channel that ships has the port. The tests have one, with nobody asking for messages.
 - We say *fetched* or *sent*, never *read*.
 

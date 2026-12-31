@@ -8,6 +8,7 @@ import { basePart, cardFor, carryOutProposal, executeReads, executeWrite, partOf
 import { intentsOf } from './decompose.js';
 import { continueFilling, routeOfAction, saidOf, type Said } from './dialogue.js';
 import { answering, customerInPerson, type Answered } from './gate.js';
+import { toPerson } from './cases/talk.js';
 import { approvedFor } from './knowledge.js';
 import { say, sayings } from './messages.js';
 import { openTexts } from './patterns.js';
@@ -156,15 +157,20 @@ async function chosen(ctx: TurnContext, actionId: string): Promise<Part[]> {
   return byStrategy(ctx, { text: '', intents: [{ text: '', route: routeOfAction(ctx, action), slots: {}, chosenBy: BY_RULES }] });
 }
 
-/** Writes down what the way in found, and refuses a message it marked. */
-async function admitted(ctx: TurnContext): Promise<Part | undefined> {
+/** Writes down what the way in found. */
+async function noteFindings(ctx: TurnContext): Promise<void> {
   const { cards, secrets, blocked } = ctx.findings;
   const subject = `session:${ctx.sessionName}`;
   if (cards > 0) await ctx.audit('runtime.guard.input', subject, { requestId: ctx.turnId, category: 'card_number', removed: cards });
   if (secrets > 0) await ctx.audit('runtime.guard.input', subject, { requestId: ctx.turnId, category: 'secret', removed: secrets });
+  if (blocked !== undefined) await ctx.audit('runtime.guard.input', subject, { requestId: ctx.turnId, category: blocked });
+}
+
+/** Refuses a message the way in marked. */
+function admitted(ctx: TurnContext): Part | undefined {
+  const { blocked } = ctx.findings;
   if (blocked === undefined) return undefined;
   ctx.guard = blocked;
-  await ctx.audit('runtime.guard.input', subject, { requestId: ctx.turnId, category: blocked });
   return basePart(NOWHERE, { outcome: 'refused', status: 'refused', text: say('refusedInput', ctx.locale), error: { code: 'policy_denied', message: say('refusedInput', ctx.locale), retryable: false } });
 }
 
@@ -236,9 +242,13 @@ async function taken(ctx: TurnContext, said: Said): Promise<Part[]> {
   return asNewMessage(ctx, said, text, waits ? [await giveUp(ctx)] : [], verdict.as === 'answer');
 }
 
-/** The parts of the turn's answer, in the order of what was asked. */
-export async function conduct(ctx: TurnContext): Promise<{ readonly parts: Part[]; readonly text: string }> {
-  const refused = await admitted(ctx);
+/** The parts of the turn's answer, in the order of what was asked. `aside`: the turn was not the assistant's to answer. */
+export async function conduct(ctx: TurnContext): Promise<{ readonly parts: Part[]; readonly text: string; readonly aside?: true }> {
+  await noteFindings(ctx);
+  // Before any guard: a person may read what no model is given.
+  const relayed = await toPerson(ctx);
+  if (relayed) return { parts: relayed, text: '', aside: true };
+  const refused = admitted(ctx);
   const said = saidOf(ctx);
   const parts = refused ? [refused] : await taken(ctx, said);
   const waits = parts.every(({ status }) => status === 'refused') ? [] : await askWaiting(ctx);

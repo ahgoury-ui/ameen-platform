@@ -58,8 +58,35 @@ export type TurnStatus =
   | 'needs_confirmation'
   | 'needs_step_up'
   | 'handed_off'
+  /** A person has the conversation: the message was given to them, and the assistant said nothing to it. */
+  | 'with_person'
   | 'refused'
   | 'failed';
+
+/** Something for the customer that is no answer of the assistant: the words of a person, or what the platform says of the request that waits for one. */
+export interface HandoffMessage {
+  /** Names it, so that it is shown once however often it arrives. */
+  readonly id: string;
+  readonly at: IsoTimestamp;
+  readonly from: 'person' | 'platform';
+  /** Whom it is from, as the tenant calls them: the title of the queue, never the name of who wrote it. */
+  readonly name: string;
+  /** Plain text. */
+  readonly text: string;
+}
+
+/** Where the request of a customer for a person stands, and what there is for them to read. */
+export interface HandoffView {
+  readonly state: 'waiting' | 'taken' | 'none';
+  readonly queue?: string;
+  readonly messages: readonly HandoffMessage[];
+  /** Something waits that is not shown at this level of sign-in. */
+  readonly signIn?: string;
+  /** The way out, as long as there is one: what a press on it carries, and its words. */
+  readonly leave?: { readonly id: string; readonly label: string };
+  /** When to ask again for messages. Not there when there is nothing to wait for. */
+  readonly askAgainMs?: number;
+}
 
 export interface TurnTimings {
   readonly startedAt: IsoTimestamp;
@@ -78,6 +105,8 @@ export interface TurnResponse {
   readonly citations: readonly Citation[];
   readonly disclosure?: Disclosure;
   readonly confirmation?: ConfirmationRequest;
+  /** For a customer whose request a person has, or is to have. */
+  readonly handoff?: HandoffView;
   /** Receipts of the actions this turn requested. */
   readonly receiptIds: readonly string[];
   /** The strategy level the turn ran at. */

@@ -1,14 +1,16 @@
 /** The case of the customer a turn is of: what the turn adds to it, and what its answer says of it. */
 import type { Tenant, TenantScope, TurnRequest } from '@ameen/kernel';
 import { replaceTold } from '../act.js';
+import type { Findings } from '../intake.js';
 import { say } from '../messages.js';
 import { localized } from '../text.js';
 import type { Part, TurnContext } from '../types.js';
 import type { Asked, Cases, Handed, Whose } from './cases.js';
 import { hasRoom } from './fold.js';
-import { answerLine, customerLine, type Message } from './history.js';
+import { answerLine, customerLine, messageOf, type Message } from './history.js';
 import type { HandoffSettings } from './settings.js';
 import type { CaseEvent, CaseState, Deed, Line } from './types.js';
+import { fetched, shownOf, type Found, type Shown } from './view.js';
 
 export interface OfTurn {
   readonly scope: TenantScope;
@@ -29,6 +31,19 @@ export function personsIn({ customer, actor, principal }: Pick<TurnRequest, 'cus
   return [...new Set(all.filter((id): id is string => typeof id === 'string'))];
 }
 
+const inPerson = ({ customer, actor }: Pick<TurnRequest, 'customer' | 'actor'>): boolean => actor === undefined || (actor.kind === 'customer' && actor.id === customer.id && actor.onBehalfOf === undefined);
+
+/** The way to people for a turn. Nothing for a tenant that never named a queue: then nothing more is read and nothing more is kept. */
+export async function caseOfTurn(cases: Cases, { scope, tenant, request, findings, turnId, startedAt, session, stamp }: Pick<OfTurn, 'scope' | 'tenant' | 'request' | 'turnId' | 'stamp'> & { readonly findings: Findings; readonly startedAt: number; readonly session: { readonly key: string } }): Promise<{ readonly cases?: CaseOfTurn }> {
+  const { settings, version } = await cases.settings(scope);
+  if (version === 0) return {};
+  const said = messageOf(request.input, findings, new Date(startedAt).toISOString(), request.customer.authLevel);
+  // Whoever reads it must see when it is not the customer who writes.
+  const message = inPerson(request) ? said : { ...said, marks: [...(said.marks ?? []), 'not_in_person'] };
+  const found = await cases.store.of(scope, cases.store.keyOf(scope, request.customer.id, cases.nameOf(scope, request.sessionId)));
+  return { cases: new CaseOfTurn(cases, { scope, tenant, request, turnId, sessionKey: session.key, settings, message, persons: personsIn(request), ...(stamp === undefined ? {} : { stamp }) }, found) };
+}
+
 export class CaseOfTurn {
   readonly cases: Cases;
   readonly of: OfTurn;
@@ -36,11 +51,36 @@ export class CaseOfTurn {
   readonly before: CaseState | undefined;
   /** This turn said itself that something was given to people, so its answer needs no word more on where it stands. */
   handed: Handed | undefined;
+  /** Those that ended and still have something to say. */
+  readonly ended: readonly CaseState[];
+  /** The turn was not the assistant's to answer. */
+  aside = false;
+  /** The end of the case that this turn's own answer says. */
+  left: string | undefined;
 
-  constructor(cases: Cases, of: OfTurn, open: CaseState | undefined) {
+  constructor(cases: Cases, of: OfTurn, { open, ended }: Found) {
     this.cases = cases;
     this.of = of;
     this.before = open;
+    this.ended = ended;
+  }
+
+  /** Whether the customer speaks themselves, and nobody for them. */
+  get inPerson(): boolean {
+    return inPerson(this.of.request);
+  }
+
+  /** What the customer is given beside the answer: where their request stands, and what people wrote. */
+  async shown(locale: string): Promise<Shown> {
+    const { scope, request: { customer, sessionId } } = this.of;
+    const { store } = this.cases;
+    const found = await store.of(scope, store.keyOf(scope, customer.id, this.cases.nameOf(scope, sessionId)));
+    return shownOf(found, { level: customer.authLevel, locale, ...(this.left === undefined ? {} : { without: this.left }) });
+  }
+
+  /** After the answer was given back. */
+  async fetched({ given }: Shown): Promise<void> {
+    await fetched(this.cases, this.of.scope, given);
   }
 
   get line(): Line {
@@ -70,7 +110,7 @@ export class CaseOfTurn {
   /** After the answer was kept: the message and the answer are on the case that waits, or was taken in the meantime. A case that has ended meanwhile takes nothing more. */
   async noteAnswer(text: string, deeds: readonly Deed[]): Promise<void> {
     const id = this.handed?.caseId ?? this.before?.id;
-    if (id === undefined) return;
+    if (id === undefined || this.aside) return;
     const answer = answerLine(this.of.turnId, text, this.cases.at(), this.of.message.level, deeds);
     await this.cases.change(this.of.scope, id, (state) => {
       if (state.phase === 'closed') return undefined;

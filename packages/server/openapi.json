@@ -284,6 +284,74 @@
         }
       }
     },
+    "/v1/chat/messages": {
+      "post": {
+        "operationId": "messages",
+        "summary": "Ask for what a person wrote",
+        "description": "For a customer whose request a person has, or is to have. Give the id of the last message you have: it and everything before it count as fetched from then on, so an answer that was lost loses nothing. The answer says when to ask again; without that there is nothing to wait for. It is no message of the customer and is not answered by the assistant.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MessagesRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Where the request stands, and the messages after the one that was named.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Handoff"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "405": {
+            "$ref": "#/components/responses/Error"
+          },
+          "408": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error"
+          },
+          "415": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          },
+          "504": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/v1/consent": {
       "get": {
         "operationId": "consentStatus",
@@ -724,6 +792,29 @@
           }
         ]
       },
+      "MessagesRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "sessionId"
+        ],
+        "properties": {
+          "sessionId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{20,128}$",
+            "description": "From /v1/disclosure. A secret of the customer it was made for."
+          },
+          "after": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,64}\\.\\d{1,9}$",
+            "description": "The id of the last message you have."
+          },
+          "locale": {
+            "type": "string",
+            "description": "BCP 47 tag. The nearest of the tenant's own locales is used."
+          }
+        }
+      },
       "Reply": {
         "type": "object",
         "additionalProperties": false,
@@ -752,9 +843,11 @@
               "needs_confirmation",
               "needs_step_up",
               "handed_off",
+              "with_person",
               "refused",
               "failed"
-            ]
+            ],
+            "description": "with_person: a person has the conversation. The message was given to them, and the text is empty unless something has to be said about it."
           },
           "locale": {
             "type": "string"
@@ -809,8 +902,98 @@
               }
             }
           },
+          "handoff": {
+            "$ref": "#/components/schemas/Handoff"
+          },
           "error": {
             "$ref": "#/components/schemas/PublicError"
+          }
+        }
+      },
+      "Handoff": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "state",
+          "messages"
+        ],
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "waiting",
+              "taken",
+              "none"
+            ]
+          },
+          "queue": {
+            "type": "string",
+            "description": "The title of the queue the request is in."
+          },
+          "messages": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "id",
+                "at",
+                "from",
+                "name",
+                "text"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "A message can arrive more than once. Show each id once."
+                },
+                "at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "from": {
+                  "type": "string",
+                  "enum": [
+                    "person",
+                    "platform"
+                  ],
+                  "description": "platform: what became of the request, in fixed words."
+                },
+                "name": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string",
+                  "description": "Plain text. Show it as text, never as markup."
+                }
+              }
+            }
+          },
+          "signIn": {
+            "type": "string",
+            "description": "A message waits that is not shown at this level of sign-in."
+          },
+          "leave": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "label"
+            ],
+            "description": "The way out: send an action with this id to /v1/chat.",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              }
+            }
+          },
+          "askAgainMs": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Ask /v1/chat/messages again after this time."
           }
         }
       },

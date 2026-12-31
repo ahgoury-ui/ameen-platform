@@ -1,4 +1,5 @@
 export { createAgentRuntime, RESUME_QUEUE, type AgentRuntime, type ResumeJob } from './engine.js';
+export type { MessagesAsked } from './cases/view.js';
 export { DEFAULT_LIMITS, type RuntimeLimits, type RuntimeMode, type RuntimeOptions } from './types.js';
 export { RUNS as RUN_QUEUE } from './runs/store.js';
 export type { DecideInput, RunPage, WorkflowRuns } from './runs/workflows.js';

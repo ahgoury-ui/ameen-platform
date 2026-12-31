@@ -1,5 +1,5 @@
 /** A case in the words the customer reads: where it stands, what became of it, and the way out of it. */
-import type { Locale, LocalizedText, UiPayload } from '@ameen/kernel';
+import type { Locale, LocalizedText } from '@ameen/kernel';
 import { say, type MessageId } from '../messages.js';
 import { localized } from '../text.js';
 import { presenceOf, type HandoffSettings } from './settings.js';
@@ -56,7 +56,3 @@ export function wordsOf(said: Said, state: CaseState, locale: Locale): string {
   return [say(end, locale, { queue }), ...(had ? [say('caseBack', locale)] : [])].join(' ');
 }
 
-/** The card that says where the case stands and lets the customer leave it. */
-export const leaveCard = (state: CaseState, text: string, locale: Locale): UiPayload => ({
-  component: 'handoff', version: 1, props: { state: state.phase, queue: titled(state.title, locale, state.queue) }, fallbackText: text, actions: [{ id: LEAVE, label: say('caseLeave', locale), kind: 'reply' }],
-});

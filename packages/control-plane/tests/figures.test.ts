@@ -92,6 +92,7 @@ test('how messages ended, what the check of answers held back, and which attacks
   assert.deepEqual(days.map(({ day, turns }) => [day, turns]), [['2026-12-20', 11], ['2026-12-19', 1]]);
   assert.deepEqual(total, { answered: 4, handedOff: 1, asked: 3, refused: 3, failed: 1, heldBack: 1, blocked: 1, turns: 12, answeredShare: 4 / 9, handedOffShare: 1 / 9 });
   assert.equal(measureOf('toString', {}), undefined);
+  assert.equal(measureOf('runtime.turn.completed', { status: 'with_person' }), undefined, 'a message to a person is no answer of the assistant, and none that is missing');
   assert.deepEqual(['stopped', 'busy', 'runs_elsewhere'].map((reason) => measureOf('runtime.turn.refused', { reason })), ['refused', 'failed', undefined]);
 });
 

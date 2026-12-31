@@ -51,3 +51,16 @@ export async function caseBench(options: HarnessOptions = {}, flows: readonly ob
 
 /** The gateway sends a cancelled order to a person. */
 export const ESCALATES: HarnessOptions = { outcome: (request, executed) => (request.actionId === 'orders.note' ? { status: 'escalated', receiptId: `rcpt-esc-${request.idempotencyKey.slice(-4)}`, queue: 'returns' } : executed()) };
+
+/** What a member of staff does with the one case, written as the case has it. */
+export const byStaff = (h: Pick<Harness, 'clock'> & Pick<CaseBench, 'cases' | 'only'>) => {
+  const at = (): string => new Date(h.clock.now()).toISOString();
+  return {
+    take: async () => h.cases.add(SHOP, await h.only(), { type: 'taken', data: { at: at(), by: 'staff-sara', persons: ['staff-sara'], record: 1 } }),
+    async write(text: string, level?: 'anonymous' | 'authenticated' | 'step_up') {
+      const state = await h.only();
+      return h.cases.add(SHOP, state, { type: 'line', data: { key: `w:${state.sequence}`, from: 'staff', text, at: at(), level: level ?? state.level, by: 'staff-sara' } });
+    },
+    end: async (end: 'solved' | 'to_assistant' = 'solved') => h.cases.add(SHOP, await h.only(), { type: 'closed', data: { at: at(), end, record: 1 } }),
+  };
+};

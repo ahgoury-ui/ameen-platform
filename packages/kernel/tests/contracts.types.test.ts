@@ -173,7 +173,7 @@ export type ContractShapes = [
   Expect<Equal<keyof JobLease, 'jobId' | 'queue' | 'leaseToken' | 'leaseExpiresAt'>>,
   Expect<Equal<RequiredKeys<TurnRequest>, 'tenantId' | 'sessionId' | 'customer' | 'channel' | 'locale' | 'input' | 'receivedAt'>>,
   Expect<Equal<TurnResponse['ui'], readonly UiPayload[]>>,
-  Expect<Equal<OptionalKeys<TurnResponse>, 'disclosure' | 'confirmation' | 'error'>>,
+  Expect<Equal<OptionalKeys<TurnResponse>, 'disclosure' | 'confirmation' | 'handoff' | 'error'>>,
   Expect<Equal<RequiredKeys<UiPayload>, 'component' | 'version' | 'props' | 'fallbackText'>>,
   Expect<
     Equal<

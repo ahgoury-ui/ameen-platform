@@ -1,13 +1,14 @@
 /** The endpoints of the public API. Each runs in the flow of the tenant the request is for. */
-import { readChatBody, readConfirmBody, readConsentBody, readSessionBody, type ChatBody, type WebChannel, type WebReply } from '@ameen/channels';
-import { ErrorCodes, PlatformError, type JsonObject, type PackRegistryPort, type Tenant, type TurnEvent, type TurnRequest, type TurnRunnerPort } from '@ameen/kernel';
+import { readChatBody, readConfirmBody, readConsentBody, readMessagesBody, readSessionBody, type ChatBody, type WebChannel, type WebReply } from '@ameen/channels';
+import type { AgentRuntime } from '@ameen/agent-runtime';
+import { ErrorCodes, PlatformError, type HandoffView, type JsonObject, type PackRegistryPort, type Tenant, type TurnEvent, type TurnRequest, type TurnRunnerPort } from '@ameen/kernel';
 import type { Trust } from '@ameen/trust';
 import type { Sessions } from '../sessions.js';
 import type { WebSettingsStore } from '../web-settings.js';
 import type { Visit } from './enter.js';
 
 export interface ApiOptions {
-  readonly runtime: TurnRunnerPort;
+  readonly runtime: TurnRunnerPort & Pick<AgentRuntime, 'messages'>;
   readonly channel: WebChannel;
   readonly sessions: Sessions;
   readonly packs: Pick<PackRegistryPort, 'section'>;
@@ -21,6 +22,8 @@ export interface Api {
   confirm(visit: Visit, body: unknown): Promise<WebReply>;
   /** Everything that can be refused is refused before this resolves; the turn begins when the events are read. */
   stream(visit: Visit, body: unknown): Promise<AsyncIterable<TurnEvent>>;
+  /** What people wrote to a customer who waits for them. It is no turn. */
+  messages(visit: Visit, body: unknown): Promise<HandoffView>;
   /** Opens a session, or goes on with one, and tells the customer that they talk to an AI system. */
   disclosure(visit: Visit, body: unknown): Promise<JsonObject>;
   consentStatus(visit: Visit, query: URLSearchParams): Promise<JsonObject>;
@@ -47,6 +50,13 @@ function subjectOf({ principal }: Visit): string {
   return principal.id;
 }
 
+async function statusOf(consent: Trust['consent'], visit: Visit, purpose: string, locale: string): Promise<JsonObject> {
+  const subjectId = subjectOf(visit);
+  const [active, status] = [await consent.activeVersion(visit.scope, purpose), await consent.check(visit.scope, { subjectId, purpose })];
+  if (!active) throw new PlatformError(ErrorCodes.NOT_FOUND, 'server: no consent text is in force for this purpose');
+  return { purpose, version: active.version, ...textFor(active.texts, locale), granted: status.granted, ...(status.granted ? { grantedAt: status.grantedAt } : { reason: status.reason }) };
+}
+
 export function createApi(options: ApiOptions): Api {
   const { runtime, channel, sessions, packs, consent, requiredConsent, web } = options;
 
@@ -59,17 +69,17 @@ export function createApi(options: ApiOptions): Api {
   }
   const answer = async (visit: Visit, body: ChatBody): Promise<WebReply> => channel.fromResponse(visit.scope, await runtime.run(visit.scope, await turnOf(visit, body)));
 
-  async function statusOf(visit: Visit, purpose: string, locale: string): Promise<JsonObject> {
-    const subjectId = subjectOf(visit);
-    const [active, status] = [await consent.activeVersion(visit.scope, purpose), await consent.check(visit.scope, { subjectId, purpose })];
-    if (!active) throw new PlatformError(ErrorCodes.NOT_FOUND, 'server: no consent text is in force for this purpose');
-    return { purpose, version: active.version, ...textFor(active.texts, locale), granted: status.granted, ...(status.granted ? { grantedAt: status.grantedAt } : { reason: status.reason }) };
-  }
-
   return Object.freeze({
     chat: async (visit, body) => answer(visit, readChatBody(body)),
     confirm: async (visit, body) => answer(visit, readConfirmBody(body)),
     stream: async (visit, body) => runtime.stream(visit.scope, await turnOf(visit, readChatBody(body))),
+    async messages(visit, body) {
+      const { scope, tenant, principal } = visit;
+      const { sessionId, after, locale } = readMessagesBody(body);
+      await sessions.check(scope, sessionId, principal);
+      const customer = principal.authLevel === 'anonymous' ? { authLevel: 'anonymous' as const } : { id: principal.id, authLevel: principal.authLevel };
+      return runtime.messages(scope, { sessionId, customer, locale: localeFor(tenant, locale), ...(after === undefined ? {} : { after }) });
+    },
     async disclosure(visit, body) {
       const { scope, tenant, principal } = visit;
       const given = readSessionBody(body);
@@ -90,7 +100,7 @@ export function createApi(options: ApiOptions): Api {
       const locale = localeFor(visit.tenant, query.get('locale') ?? undefined);
       subjectOf(visit);
       const items: JsonObject[] = [];
-      for (const purpose of asked.length > 0 ? asked : requiredConsent) items.push(await statusOf(visit, purpose, locale));
+      for (const purpose of asked.length > 0 ? asked : requiredConsent) items.push(await statusOf(consent, visit, purpose, locale));
       return { items };
     },
     async consentChange(visit, body) {
@@ -103,7 +113,7 @@ export function createApi(options: ApiOptions): Api {
         await consent.grant(visit.scope, { subjectId, purpose, version: version ?? '', locale: textFor(active?.texts ?? {}, locale).locale, channel: channel.kind });
       }
       else await consent.withdraw(visit.scope, { subjectId, purpose });
-      return statusOf(visit, purpose, locale);
+      return statusOf(consent, visit, purpose, locale);
     },
   } satisfies Api);
 }

@@ -99,7 +99,7 @@ const publicError = (code: ErrorCode) => ({ code, message: publicMessageFor(code
 
 function statusOf(parts: readonly Part[]): TurnStatus {
   const said = parts.filter(({ outcome }) => outcome !== 'queued');
-  for (const status of ['needs_confirmation', 'needs_input', 'needs_step_up', 'handed_off'] as const) if (said.some((part) => part.status === status)) return status;
+  for (const status of ['needs_confirmation', 'needs_input', 'needs_step_up', 'handed_off', 'with_person'] as const) if (said.some((part) => part.status === status)) return status;
   if (said.length > 0 && said.every((part) => part.status === 'refused')) return 'refused';
   if (said.length > 0 && said.every((part) => part.status === 'failed' || part.status === 'refused')) return 'failed';
   return 'answered';

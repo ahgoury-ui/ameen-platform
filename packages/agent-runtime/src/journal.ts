@@ -41,6 +41,8 @@ export interface Journal {
   step<T extends JsonValue>(kind: string, run: (info: StepInfo) => Promise<T>): Promise<T>;
   /** Steps that run together: written as started in one write, and as answered in one. */
   stepAll<T extends JsonValue>(kind: string, runs: readonly ((info: StepInfo) => Promise<T>)[]): Promise<T[]>;
+  /** The kind of the next step as an earlier try recorded it. `undefined`: no try came this far. */
+  comes(): string | undefined;
   /** The key the next step will have: known before the step, so that what the step leaves behind can name it. */
   nextKey(): string;
   /** Ends the turn. After it nothing can be added. */
@@ -124,6 +126,10 @@ class TurnJournal implements Journal {
     await this.#append('step.done', { kind, results: Object.fromEntries(numbers.map((n, index) => [String(n), results[index] as JsonValue])) });
     numbers.forEach((n, index) => ((this.#recorded.get(n) as Recorded).result = { value: results[index] as JsonValue }));
     return results;
+  }
+
+  comes(): string | undefined {
+    return this.#recorded.get(this.#next + 1)?.kind;
   }
 
   nextKey(): string {

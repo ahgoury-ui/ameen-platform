@@ -13,6 +13,9 @@ import { BY_RULES, type Part, type Pending, type TurnContext } from './types.js'
 
 const NOWHERE = { text: '', route: { decidedBy: 'none' as const, confidence: 0 }, slots: {}, chosenBy: BY_RULES };
 
+/** Steps that change a case: of one without an answer it is not known what it did. */
+export const CASE_STEPS: readonly string[] = ['case', 'person', 'leave'];
+
 /**
  * Closes at the action gateway a confirmation that nobody will answer, with a no. The session no
  * longer holds it either way, so the runtime never answers it; this makes the gateway forget it too.
@@ -57,7 +60,7 @@ export function brokenParts(ctx: TurnContext, how: 'stopped' | 'failed'): Part[]
     basePart(NOWHERE, { outcome, status: outcome === 'refused' ? 'refused' : 'failed', text: say(id, ctx.locale), error: { code, message: publicMessageFor(code), retryable: code === ErrorCodes.UNAVAILABLE } });
   const done = ctx.told.filter((part) => part.acted === true).map((part) => ({ ...part, rewordable: false }));
   // A write or a yes that was started and has no answer on record may have been carried out.
-  const open = ctx.journal.steps().some(({ kind, answered }) => !answered && (kind === 'action.write' || kind === 'action.confirm' || (kind === 'run' && (ctx.journal.resumed > 0 || ctx.runs?.wrote === true))));
+  const open = ctx.journal.steps().some(({ kind, answered }) => !answered && (kind === 'action.write' || kind === 'action.confirm' || CASE_STEPS.includes(kind) || (kind === 'run' && (ctx.journal.resumed > 0 || ctx.runs?.wrote === true))));
   const tail: Part[] = [];
   if (open) tail.push(fixed('interruptedUnknown', ErrorCodes.OUTCOME_UNKNOWN, 'failed'));
   else if (how === 'failed') tail.push(fixed(done.length > 0 ? 'interruptedRest' : 'interrupted', ErrorCodes.UNAVAILABLE, 'failed'));

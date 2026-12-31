@@ -23,7 +23,7 @@ function operationOf(route: Route): object {
   const body = { type: 'object', additionalProperties: false, properties: Object.fromEntries(fields.map(([name, kind]) => [name, typeOf(kind)])), required: fields.filter(([, kind]) => !kind.endsWith('?')).map(([name]) => name) };
   return {
     summary, tags: [section], 'x-level': level, 'x-permission': permission === 'signed-in' ? [] : permission,
-    ...(personal ? { description: `The reading is recorded. What names a person is masked for whoever does not hold ${personal.clearWith}.` } : {}),
+    ...(personal ? { description: personal.ifYours ? 'What names a person is clear only for who has this, which was recorded when they took it. For everybody else it is masked and the reading is recorded.' : `The reading is recorded. What names a person is masked for whoever does not hold ${personal.clearWith}.` } : {}),
     parameters: [...inPath, ...inQuery],
     ...(method === 'GET' ? {} : { requestBody: { required: true, content: { 'application/json': { schema: body } } } }),
     responses: { 200: { description: 'Done.', content: file === undefined ? { 'application/json': { schema: { type: 'object' } } } : { [file]: { schema: { type: 'string', format: 'binary' } } } }, ...Object.fromEntries(Object.entries(ERRORS).map(([status, description]) => [status, { description }])) },

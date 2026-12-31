@@ -4,6 +4,7 @@
  * names what it replaces and is made only over that. Which changes one person may make alone, and
  * why, is decision 0061.
  */
+import { KEEPS } from '@ameen/agent-runtime';
 import { ErrorCodes, PlatformError, canonicalJson, type JsonObject, type JsonValue, type TenantScope } from '@ameen/kernel';
 import type { TenantModelSettings } from '@ameen/model-gateway';
 import type { ChangeKind } from '@ameen/policy';
@@ -13,6 +14,7 @@ import { invalid } from './input.js';
 export const CONSENT_KIND = 'consent.version.activate';
 export const RETENTION_KIND = 'retention.schedule.set';
 export const SECURITY_EXPORT_KIND = 'security.export.set';
+export const HANDOFF_KIND = 'runtime.handoff.set';
 export const MODELS_KIND = 'model.settings.loosen';
 
 /** Terms a pack asks for that are the least: records are kept at least as long. All others are the most. */
@@ -115,7 +117,27 @@ function securityExportKind({ securityExport }: ControlPlaneDeps): ChangeKind {
   };
 }
 
-export const tenantKinds = (deps: ControlPlaneDeps): readonly ChangeKind[] => [consentKind(deps), retentionKind(deps), modelsKind(deps), securityExportKind(deps)];
+/** The queues in which people answer. Naming them begins the keeping of what customers write, so the payload says that in words, and whoever is responsible for privacy approves exactly those. */
+function handoffKind({ runtime: { handoff } }: ControlPlaneDeps): ChangeKind {
+  const read = (scope: TenantScope, payload: JsonObject) => {
+    only(payload, 'settings', 'replaces', 'keeps');
+    const { replaces, keeps } = payload;
+    const settings = handoff.check(scope, payload['settings']);
+    if (!Number.isSafeInteger(replaces) || canonicalJson(keeps as JsonValue) !== canonicalJson(settings === null ? null : { ...KEEPS })) throw invalid('this is not a change of this kind');
+    return { settings, replaces: replaces as number };
+  };
+  return {
+    kind: HANDOFF_KIND, proposePermission: 'tenant.manage', approvePermission: 'privacy.manage', breakGlass: false,
+    subjectOf: () => 'settings:handoff',
+    permits: async (scope, _who, payload) => void read(scope, payload),
+    async apply(scope, { payload, appliedBy, id }) {
+      const { settings, replaces } = read(scope, payload);
+      await handoff.set(scope, settings, { actor: appliedBy, changeId: id, replaces });
+    },
+  };
+}
+
+export const tenantKinds = (deps: ControlPlaneDeps): readonly ChangeKind[] => [consentKind(deps), retentionKind(deps), modelsKind(deps), securityExportKind(deps), handoffKind(deps)];
 
 /** How a person is named where their identifier must not stand. */
 export const personDigest = async (deps: Pick<ControlPlaneDeps, 'trust'>, scope: TenantScope, subjectId: string): Promise<string> => {

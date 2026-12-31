@@ -20,6 +20,7 @@ import { Cases } from './cases/cases.js';
 import { deedsOf } from './cases/history.js';
 import { casesTarget, withCases } from './cases/personal.js';
 import { createHandoff, type Handoff } from './cases/settings.js';
+import { createDesk, type CaseDesk } from './cases/desk.js';
 import { CaseStore } from './cases/store.js';
 import { caseOfTurn } from './cases/turn.js';
 import { messagesOf, type MessagesAsked, type Shown } from './cases/view.js';
@@ -55,6 +56,8 @@ export interface AgentRuntime extends TurnRunnerPort, TurnTracePort {
   readonly runs: WorkflowRuns;
   /** The queues in which people answer customers. None is named until two people agreed to it. */
   readonly handoff: Handoff;
+  /** The requests that wait for a person, and what staff may do with one. */
+  readonly desk: CaseDesk;
   /** What the runtime keeps about people, for the requests register, the retention schedule and the search of the ledger. */
   readonly personal: { readonly source: DataSubjectSource; readonly targets: readonly RetentionTarget[]; turnsOf(scope: TenantScope, subjectId: string): Promise<readonly string[]> };
 }
@@ -90,6 +93,7 @@ class Engine implements AgentRuntime {
   readonly #people: People;
   readonly runs: Workflows;
   readonly handoff: Handoff;
+  readonly desk: CaseDesk;
   readonly #cases: Cases;
   readonly personal: AgentRuntime['personal'];
 
@@ -114,6 +118,7 @@ class Engine implements AgentRuntime {
     const cases = new CaseStore({ kv, events, documents, jobs, crypto: this.#crypto, now: this.#now, ...erasures });
     this.#cases = new Cases({ options, store: cases, handoff: this.handoff, kv, crypto: this.#crypto, now: this.#now });
     this.runs = new Workflows({ options, limits: this.#limits, runs, switches: this.switches, crypto: this.#crypto, now: this.#now, wait: this.#wait, tenantOf: (scope) => this.#tenantOf(scope), cases: this.#cases });
+    this.desk = createDesk({ cases: this.#cases, switches: this.switches, wait: this.#wait, runs, ...(options.identity ? { identity: options.identity } : {}), ...(options.outbound ? { outbound: options.outbound } : {}) });
     this.personal = Object.freeze({ source: withCases(withRuns(this.#people.source, runs), cases), targets: [transcriptsTarget({ kv, events, holdings, people: this.#people }), workflowsTarget(runs), casesTarget(cases)], turnsOf: this.#people.turnsOf });
     this.#ends = new Ends({ options, limits: this.#limits, now: this.#now, switches: this.switches, runs });
   }

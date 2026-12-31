@@ -18,6 +18,8 @@ export const TENANT_STAFF = Object.freeze([
   { id: 'demo-engineer', role: 'engineer', does: 'connects systems and proposes changes' },
   { id: 'demo-business', role: 'business', does: 'adapts what the assistant offers' },
   { id: 'demo-operations', role: 'operations', does: 'looks after conversations and held actions' },
+  { id: 'demo-desk', role: 'desk', does: 'answers customers who asked for a person' },
+  { id: 'demo-desk-2', role: 'desk', does: 'a colleague at the same desk' },
   { id: 'demo-risk', role: 'risk', does: 'writes rules and approves changes' },
   { id: 'demo-privacy', role: 'privacy', does: 'consent, data requests and retention' },
   { id: 'demo-security', role: 'security', does: 'keys, sign-in and roles' },

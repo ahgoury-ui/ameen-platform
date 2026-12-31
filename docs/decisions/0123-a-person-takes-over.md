@@ -55,7 +55,7 @@ The times of a case are fixed when it is opened: a change of the settings moves 
 - **When the person goes away.** Only what they do for the case counts as being there: a message, a note, or pressing that they are still on it. An open page does not. After the time the job puts the case back, whether they signed off, lost their role or lost their connection. If they answer at that very moment, one of the two events is first, and the other is refused. Nobody can take a case out of somebody's hands before that; 15 minutes is the price.
 - "Answered" is no state. Who spoke last is on the case, and lists show it.
 - **Who**: staff who signed in themselves, with `conversations.handle`, asked of `identity` at every act. Nobody takes a case of their own: the persons it counts as are kept with it as for a run ([0122](0122-workflows-that-outlive-a-process.md)). Only who has the case may write in it or end it.
-- **A role for it.** `conversations.handle` is held today by `operations`, which may also approve actions and stop the tenant. People who answer customers need neither, so there is a new role `desk` with `conversations.read` and `conversations.handle` and nothing else.
+- **A role for it.** `conversations.handle` is held today by `operations`, which may also approve actions and stop the tenant. People who answer customers need neither, so there is a new role `desk` with `conversations.read` and `conversations.handle` and nothing else. With them it also reports what a workflow waits for and ends a run, as whoever handles conversations could before.
 - **On the ledger**, before it takes effect: opened, taken, message (its length and what the guards found, no text), put back, closed, left, not taken in time, refused. An event of the case names its record. A record that no event names had no effect.
 
 ## Who speaks
@@ -86,7 +86,7 @@ Nothing assumes a browser that is open.
 
 - **Every line for the customer stays with the case until it was fetched**, also after the case has ended. A turn's answer brings what is there (`handoff` in the response: where the case stands, the messages with their ids, and the way out). It counts as told once that answer was given back, as for what a run had to say.
 - **A client that waits asks** `POST /v1/chat/messages` with its session, and with the last id it has. Only that next question marks a message as fetched, so a lost answer loses nothing. The server says when to ask again: about 4 seconds while a person has the case, 15 while it waits. Each question counts as a request of the customer and of the tenant, whose limits are to be set with that in mind. *A stream that stays open* was refused: each would hold a place on a node for hours.
-- **A channel that can send by itself** has the port `OutboundPort` of the kernel: `send(scope, to, message)`, with the id of the message. A job calls it, tries again five times at most, and leaves the message for the next answer when it cannot be sent. If a process dies after sending, the message is sent again with the same id; a channel that cannot tell doubles apart may show it twice. No channel that ships has the port. The tests have one, with nobody asking for messages.
+- **A channel that can send by itself** has the port `OutboundPort` of the kernel: `send(scope, to, message)`, with the id of the message. A job calls it, tries again five times at most, and leaves the message for the next answer when it cannot be sent. What was written after it then waits behind it, so that nothing arrives in another order than it was written. If a process dies after sending, the message is sent again with the same id; a channel that cannot tell doubles apart may show it twice. No channel that ships has the port. The tests have one, with nobody asking for messages.
 - We say *fetched* or *sent*, never *read*.
 
 **The level of sign-in.** A case has the highest level at which its customer was there in any of its lines. A message of staff has the level of the case when it was written. In a conversation below that it is not shown and not sent; the customer reads that an answer waits and that they have to sign in as they did. So it is not left to a person to know what they may say to whom. A customer at a lower level can still write; the line says so, and the person sees that they are not being read yet.
@@ -117,6 +117,7 @@ Lists show queue, reason, state, times and actions, and no customer. Opening a c
 - **It comes from the queue's title and is marked as from a person.** The name of an employee is not shown to customers. The ledger has it.
 - **Two things are refused**, before anything is kept: something of the form of a secret, and a whole card number. The person is told which, so that they can write it otherwise.
 - **Personal data that is not known from this case** (a number of an account, a telephone number, an address of mail) stops the message once. The person is shown the kinds and has to say that it belongs here; that is on the ledger. An unchanged suggestion passes. This finds forms and not names: that a sentence is about somebody else, nobody but its writer can know, and we say so.
+- A note is held to the same two refusals. It is for colleagues and is not looked through for other personal data.
 - Text only, 2,000 characters. No card, no button, no link that is more than text.
 - **No action.** A person who has a case can request nothing, confirm nothing, answer no question of the assistant and change no value of a run. What they do in the tenant's own system they do there, under their own name, and may note it at the end of the case. An action that policy sent to a person is not released by the case. *Letting them ask for it here in the customer's place* was refused: it would need the customer's yes, from somebody who is not the customer.
 - A message has a key from its first try, so that pressing twice sends one.
@@ -136,13 +137,13 @@ Lists show queue, reason, state, times and actions, and no customer. Opening a c
 | `runtime.person_cases`, `runtime.open_cases` | they are the way to the rest | yes | as long as what they name |
 | `runtime.results`, now with the customer's message | yes | yes | as before |
 
-- The index is written before the case. Whoever writes a line, staff as well, takes the erasure stamp first and takes back what lost against an erasure.
+- The index is written before the case. A turn of the customer takes the erasure stamp first and takes back what lost against an erasure. An act of staff needs none: it is added over the last event that was seen, and a stream that was erased takes nothing more.
 - The archive takes the cases along, each with its stream. Index and jobs stay behind. Everything is sealed like the rest; the address of a channel is inside.
 - The console says at the note that the customer is given it when they ask for their data.
 
 ## Bounds
 
-20 queues; 500 open cases of a tenant, of which 100 at most for people who have not signed in, so that strangers cannot take all places; 10 cases at a time for one person; 300 lines and 256 K characters in a case, of which the last 20 lines are for staff and the end is always written; 1,000 characters for a note; 3 days of waiting, to be set from 1 hour to 14 days; 15 minutes for an answer, to be set from 5 minutes to 8 hours; 30 days for a case as a whole. A message that finds no room is refused in words, and not dropped. The number of open cases is counted before one is opened, so those that arrive together can pass it by a few.
+20 queues; 500 open cases of a tenant, of which 100 at most for people who have not signed in, so that strangers cannot take all places; 10 cases at a time for one person; 300 lines and 256 K characters in a case, of which the last 20 lines are for staff and the end is always written; 50 notes of 1,000 characters each; 3 days of waiting, to be set from 1 hour to 14 days; 15 minutes for an answer, to be set from 5 minutes to 8 hours; 30 days for a case as a whole. A message that finds no room is refused in words, and not dropped. The number of open cases is counted before one is opened, so those that arrive together can pass it by a few.
 
 ## Limits
 

@@ -76,10 +76,10 @@ export function createControlPlane(deps: ControlPlaneDeps): ControlPlane {
   const match = createMatcher(table);
 
   /** Reading what is held about people is itself on record, before it is shown. */
-  async function noteReading({ scope, by, input }: AdminRequest, route: Route, clear: boolean): Promise<void> {
+  async function noteReading({ scope, by, input }: AdminRequest, route: Route, item: string | undefined, clear: boolean): Promise<void> {
     if (!route.personal) return;
     const { subjectId } = (input ?? {}) as { readonly subjectId?: unknown };
-    const data: JsonObject = { what: route.personal.what, route: `${route.method} ${route.path}`, masked: !clear, ...(typeof subjectId === 'string' ? { person: await personDigest(deps, scope, subjectId) } : {}) };
+    const data: JsonObject = { what: route.personal.what, route: `${route.method} ${route.path}`, masked: !clear, ...(item === undefined ? {} : { item }), ...(typeof subjectId === 'string' ? { person: await personDigest(deps, scope, subjectId) } : {}) };
     await trust.ledger.append(scope, { type: 'admin.personal_data.read', actor: actorOf(by), subject: `admin:${route.section}`, data, occurredAt: isoTimestamp(clock) });
   }
 
@@ -106,12 +106,15 @@ export function createControlPlane(deps: ControlPlaneDeps): ControlPlane {
       const wanted = wantedOf(route, held);
       if (wanted !== undefined) await identity.authorize(scope, by, wanted);
       const input = new Input(route.input, request.input ?? {});
-      const clear = route.personal === undefined || held.has(route.personal.clearWith);
-      await noteReading(request, route, clear);
+      const { personal } = route;
+      const holds = personal === undefined || held.has(personal.clearWith);
+      if (!personal?.ifYours) await noteReading(request, route, params['id'], holds);
       const given = (await route.run({ scope, by, params, input, holds: (permission) => held.has(permission) })) ?? {};
       // It is made while it is sent, when this call is long over: it goes on as the tenant's.
       if (given instanceof Download) return new Download(given.name, bindTenantIterable(given.body));
       const answer = JSON.parse(JSON.stringify(given)) as JsonValue;
+      const clear = holds && (!personal?.ifYours || (answer as JsonObject)['yours'] === true);
+      if (personal?.ifYours && !clear) await noteReading(request, route, params['id'], false);
       return clear ? answer : maskAnswer(answer);
     },
   } satisfies ControlPlane);

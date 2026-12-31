@@ -1,7 +1,7 @@
 /** What the runtime is given, and the shapes its parts share. */
 import type {
   ActionGatewayPort, AuditLedgerPort, AutonomyLevel, Citation, Clock, ConfirmationRequest, ConsentPort, CryptoRegistry, ErasurePort, IdGenerator, IdentityPort, JsonObject, JsonPrimitive, JsonValue,
-  KnowledgePort, Locale, ModelPort, ModelSession, PackRegistryPort, ProposalGatePort, PublicError, StoragePort, TelemetryPort, Tenant, TenantScope, TurnRequest, TurnRouteTrace, TurnStatus, TurnTrace, UiPayload,
+  KnowledgePort, Locale, ModelPort, ModelSession, OutboundPort, PackRegistryPort, ProposalGatePort, PublicError, StoragePort, TelemetryPort, Tenant, TenantScope, TurnRequest, TurnRouteTrace, TurnStatus, TurnTrace, UiPayload,
 } from '@ameen/kernel';
 import type { CaseWhy } from './cases/types.js';
 import type { CaseOfTurn } from './cases/turn.js';
@@ -96,6 +96,8 @@ export interface RuntimeOptions {
   readonly onTurn?: (tenant: Tenant, turn: { readonly session?: ModelSession; readonly trace: TurnTrace }) => void;
   /** After a plain answer, ask the pack's suggestion action whether something may help. Policy still decides. */
   readonly suggestions?: boolean;
+  /** For channels that can reach a customer who has not asked. Without it, what people write waits until it is fetched. */
+  readonly outbound?: OutboundPort;
   /** The tenant of a scope, for a call that does not come inside the tenant's flow. */
   readonly tenant?: (scope: TenantScope) => Promise<Tenant | undefined>;
   /** Names this node in a session's record. */

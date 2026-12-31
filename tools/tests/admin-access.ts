@@ -4,13 +4,14 @@
  * be changed here too, by somebody who means it.
  *
  * One letter for each role. A tenant's: A admin, E engineer, B business, O operations, R risk,
- * P privacy, S security, U auditor. The platform's: W owner, O operator, U auditor.
+ * P privacy, S security, U auditor, D desk. The platform's: W owner, O operator, U auditor.
  */
 export const LETTERS = {
-  tenant: { tenant_admin: 'A', engineer: 'E', business: 'B', operations: 'O', risk: 'R', privacy: 'P', security: 'S', auditor: 'U' },
+  tenant: { tenant_admin: 'A', engineer: 'E', business: 'B', operations: 'O', risk: 'R', privacy: 'P', security: 'S', auditor: 'U', desk: 'D' },
   platform: { 'platform:owner': 'W', 'platform:operator': 'O', 'platform:auditor': 'U' },
 } as const;
 
+/** Everybody but the desk, who answers customers and does not see how the assistant is set up. */
 const EVERYONE = 'AEBORPSU';
 
 export interface ChangeAccess {
@@ -39,6 +40,8 @@ export const CHANGES: Readonly<Record<'tenant' | 'platform', Readonly<Record<str
     'policy.rule_set.activate': { propose: 'AR', approve: 'AR', apply: 'AR', see: 'AERU' },
     'consent.version.activate': PRIVACY,
     'retention.schedule.set': PRIVACY,
+    // Queues begin the keeping of what customers write: the second person is the one who answers for that.
+    'runtime.handoff.set': { propose: 'A', approve: 'AP', apply: 'A', see: 'ABORPSU' },
     'model.settings.loosen': { propose: 'AE', approve: 'ARS', apply: 'AE', see: EVERYONE },
     'security.export.set': { propose: 'AS', approve: 'ARS', apply: 'AS', see: 'ARPSU' },
     // All personal data of the tenant's customers are in it: the second person is the one who answers for them.
@@ -65,7 +68,7 @@ export const PARTS: Readonly<Record<string, string>> = {
 
 /** Endpoint, who reaches it, and, where the answer can hold personal data, who of them sees it unmasked. */
 export const ACCESS: Readonly<Record<string, readonly [reach: string, clear?: string]>> = {
-  'GET /me': [EVERYONE],
+  'GET /me': [`${EVERYONE}D`],
   'GET /tenant': [EVERYONE],
   'PUT /tenant/web': ['A'],
   'PUT /tenant/access': ['A'],
@@ -135,8 +138,8 @@ export const ACCESS: Readonly<Record<string, readonly [reach: string, clear?: st
   'GET /models/evidence': ['ARPSU'],
   'GET /usage': ['AEBU'],
   'GET /costs': ['AEBU'],
-  'GET /quality': ['ABORPU'],
-  'GET /quality/evaluations': ['ABORPSU'],
+  'GET /quality': ['ABORPUD'],
+  'GET /quality/evaluations': ['ABORPSUD'],
   'GET /changes': [EVERYONE],
   'GET /changes/:id': [EVERYONE],
   'POST /changes/:id/effect': ['AR'],
@@ -147,16 +150,27 @@ export const ACCESS: Readonly<Record<string, readonly [reach: string, clear?: st
   'POST /break-glass/:id/use': ['AS'],
   'POST /break-glass/:id/close': ['AS'],
   'POST /break-glass/:id/review': ['AR'],
-  'POST /conversations/search': ['ABORPU', 'AO'],
-  'GET /held-actions': ['AORPSU', 'AOR'],
+  'POST /conversations/search': ['ABORPUD', 'AOD'],
+  'GET /held-actions': ['AORPSUD', 'AOR'],
   'POST /held-actions/:id': ['AOR', 'AOR'],
   'GET /unfinished-actions': ['AORPSU', 'AO'],
   'POST /unfinished-actions/:id': ['AO'],
-  'GET /workflow-runs': ['ABORPSU', 'AOR'],
-  'GET /workflow-runs/:id': ['ABORPSU', 'AOR'],
+  'GET /workflow-runs': ['ABORPSUD', 'AOR'],
+  'GET /workflow-runs/:id': ['ABORPSUD', 'AOR'],
   'POST /workflow-runs/:id/decision': ['AOR'],
-  'POST /workflow-runs/:id/event': ['AO'],
-  'POST /workflow-runs/:id/end': ['AO'],
+  'POST /workflow-runs/:id/event': ['AOD'],
+  'POST /workflow-runs/:id/end': ['AOD'],
+  'GET /handoff': ['ABORPSUD'],
+  'POST /handoff/changes': ['A'],
+  'POST /handoff/off': ['A'],
+  'GET /cases': ['ABORPSUD'],
+  'GET /cases/:id': ['ABORPSUD', 'AOD'],
+  'POST /cases/:id/take': ['AOD'],
+  'POST /cases/:id/still': ['AOD'],
+  'POST /cases/:id/note': ['AOD'],
+  'POST /cases/:id/message': ['AOD'],
+  'POST /cases/:id/put-back': ['AOD'],
+  'POST /cases/:id/end': ['AOD'],
   'GET /consent': [EVERYONE],
   'POST /consent/versions': ['AP'],
   'POST /consent/changes': ['AP'],

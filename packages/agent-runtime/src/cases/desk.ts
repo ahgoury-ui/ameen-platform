@@ -1,0 +1,215 @@
+/**
+ * What a member of staff does with cases: look, take one, write, note, put it back, end it. Who it
+ * is and whether they may is asked at every act; only who has a case may do anything in it, and
+ * nobody has their own. No act of theirs is a request for an action. Decision 0123.
+ */
+import { ErrorCodes, PlatformError, type ActorRef, type ErrorCode, type IdentityPort, type JsonObject, type Principal, type TenantScope } from '@ameen/kernel';
+import type { RunStore } from '../runs/store.js';
+import { asStaff, personsOf } from '../staff.js';
+import type { RuntimeMode } from '../types.js';
+import { caseDetail, caseQuery, rowView, type CaseDetail, type CaseListOptions, type CaseView } from './detail.js';
+import { hasRoom, rowOf } from './fold.js';
+import { checkWords, holdsSecret } from './guards.js';
+import { canSend, lookAt, type TimesDeps } from './times.js';
+import { CASE_BOUNDS, type CaseEvent, type CaseState, type Note } from './types.js';
+
+const HANDLE = 'conversations.handle';
+
+export interface ByDesk {
+  readonly principal: Principal;
+}
+export interface SendInput extends ByDesk {
+  readonly text: string;
+  /** Made by the page for this message, so that pressing twice sends one. */
+  readonly key: string;
+  /** The writer was shown what kinds of personal data are in it, and said that they belong here. */
+  readonly belongs?: boolean;
+}
+export type SendResult = { readonly sent: true } | { readonly sent: false; readonly why: 'card_number' | 'secret' } | { readonly sent: false; readonly why: 'belongs_here'; readonly kinds: readonly string[] };
+
+export interface CaseDesk {
+  /** Does what is due for a case, for the worker. */
+  look(scope: TenantScope, job: { readonly caseId: string; readonly at?: number }): Promise<'done' | 'nothing' | 'gone'>;
+  /** Cases a page at a time, without who the customer is. Who may see them is asked before this is called. */
+  list(scope: TenantScope, options: CaseListOptions & ByDesk): Promise<{ readonly items: readonly CaseView[]; readonly cursor?: string }>;
+  /** One case. Who may see it, and how much of it, is decided by whoever calls this: `yours` says whether they have it. */
+  get(scope: TenantScope, caseId: string, by: ByDesk): Promise<CaseDetail>;
+  take(scope: TenantScope, caseId: string, by: ByDesk): Promise<void>;
+  /** The person says that they are still on it. */
+  still(scope: TenantScope, caseId: string, by: ByDesk): Promise<void>;
+  note(scope: TenantScope, caseId: string, input: ByDesk & { readonly text: string }): Promise<void>;
+  send(scope: TenantScope, caseId: string, input: SendInput): Promise<SendResult>;
+  putBack(scope: TenantScope, caseId: string, input: ByDesk & { readonly queue?: string; readonly note?: string }): Promise<void>;
+  end(scope: TenantScope, caseId: string, input: ByDesk & { readonly as: 'solved' | 'to_assistant'; readonly note?: string }): Promise<void>;
+}
+
+export interface DeskDeps extends TimesDeps {
+  readonly identity?: Pick<IdentityPort, 'authorize'>;
+  readonly runs: Pick<RunStore, 'openOf'>;
+}
+
+const fail = (code: ErrorCode, reason: string): PlatformError => new PlatformError(code, `runtime: ${reason}`, { details: { reason } });
+const staffOf = ({ id }: Principal): ActorRef & { readonly kind: 'staff' } => ({ kind: 'staff', id });
+const words = (value: unknown, most: number, reason: string): string => {
+  if (typeof value !== 'string' || value.trim() === '' || value.length > most) throw fail(ErrorCodes.VALIDATION_FAILED, reason);
+  return value.trim();
+};
+
+class Desk implements CaseDesk {
+  readonly #deps: DeskDeps;
+
+  constructor(deps: DeskDeps) {
+    this.#deps = deps;
+  }
+
+  look(scope: TenantScope, job: { readonly caseId: string; readonly at?: number }): Promise<'done' | 'nothing' | 'gone'> {
+    return lookAt(this.#deps, scope, job);
+  }
+
+  async list(scope: TenantScope, { principal, ...options }: CaseListOptions & ByDesk): Promise<{ readonly items: readonly CaseView[]; readonly cursor?: string }> {
+    const { rows, cursor } = await this.#deps.cases.store.rows(scope, caseQuery(options));
+    return { items: rows.map((row) => rowView(row, principal.id)), ...(cursor === undefined ? {} : { cursor }) };
+  }
+
+  async get(scope: TenantScope, caseId: string, { principal }: ByDesk): Promise<CaseDetail> {
+    const state = await this.#deps.cases.store.read(scope, caseId);
+    if (!state) throw fail(ErrorCodes.NOT_FOUND, 'case_unknown');
+    const { customerId } = state.opening;
+    const runs = customerId === undefined || state.phase === 'closed' ? [] : await this.#deps.runs.openOf(scope, customerId).catch(() => []);
+    return caseDetail(state, rowOf(state), principal.id, runs);
+  }
+
+  async #refused(scope: TenantScope, caseId: string, principal: Principal, act: string, reason: string): Promise<never> {
+    await this.#deps.cases.audit(scope, caseId, 'runtime.case.refused', { act, reason }, staffOf(principal));
+    throw fail(ErrorCodes.FORBIDDEN, reason);
+  }
+
+  /** `out`: something of it reaches the customer or begins with them. While everything is stopped, a case can only be put back or ended. */
+  async #may(scope: TenantScope, caseId: string, principal: Principal, act: string, out: boolean): Promise<void> {
+    const { cases, identity, switches } = this.#deps;
+    await asStaff(identity, scope, principal, HANDLE, async () => void (await cases.audit(scope, caseId, 'runtime.case.refused', { act, reason: 'not_allowed' }, staffOf(principal))));
+    if (out && (await switches.mode(scope).catch((): RuntimeMode => 'stopped')) === 'stopped') throw fail(ErrorCodes.UNAVAILABLE, 'stopped');
+  }
+
+  /** Changes a case that this person has. `change` is asked again when somebody else was quicker. */
+  async #inMine(scope: TenantScope, caseId: string, principal: Principal, act: string, change: (state: CaseState) => Promise<readonly CaseEvent[] | undefined>): Promise<CaseState> {
+    const { cases } = this.#deps;
+    const state = await cases.change(scope, caseId, async (now) => {
+      if (now.phase !== 'taken') throw fail(ErrorCodes.CONFLICT, now.phase === 'closed' ? 'case_ended' : 'case_not_taken');
+      if (now.holder?.id !== principal.id) return this.#refused(scope, caseId, principal, act, 'case_not_yours');
+      return change(now);
+    });
+    if (!state) throw fail(ErrorCodes.NOT_FOUND, 'case_unknown');
+    // A channel that sends by itself does so now, and not when the case is next looked at.
+    if (canSend(this.#deps, scope, state)) await cases.store.soon(scope, caseId).catch(() => undefined);
+    return state;
+  }
+
+  async take(scope: TenantScope, caseId: string, { principal }: ByDesk): Promise<void> {
+    await this.#may(scope, caseId, principal, 'take', true);
+    const { cases } = this.#deps;
+    const persons = personsOf(principal);
+    let held: number | undefined;
+    const state = await cases.change(scope, caseId, async (now) => {
+      if (now.phase === 'closed') throw fail(ErrorCodes.CONFLICT, 'case_ended');
+      if (now.phase === 'taken') {
+        if (now.holder?.id === principal.id) return undefined;
+        throw fail(ErrorCodes.CONFLICT, 'case_taken');
+      }
+      if (persons.some((id) => now.opening.persons.includes(id))) return this.#refused(scope, caseId, principal, 'take', 'own_case');
+      if ((held ??= await this.#held(scope, principal.id)) >= CASE_BOUNDS.held) throw fail(ErrorCodes.CONFLICT, 'case_too_many');
+      const record = await cases.audit(scope, caseId, 'runtime.case.taken', { queue: now.queue, persons }, staffOf(principal));
+      return [{ type: 'taken', data: { at: cases.at(), by: principal.id, persons, record } }];
+    });
+    if (!state) throw fail(ErrorCodes.NOT_FOUND, 'case_unknown');
+    if (canSend(this.#deps, scope, state)) await cases.store.soon(scope, caseId).catch(() => undefined);
+  }
+
+  /** How many cases this person has. */
+  async #held(scope: TenantScope, who: string): Promise<number> {
+    let [count, cursor]: [number, string | undefined] = [0, undefined];
+    do {
+      const page: Awaited<ReturnType<CaseDesk['list']>> = await this.list(scope, { principal: { id: who } as Principal, state: 'taken', limit: 100, ...(cursor === undefined ? {} : { cursor }) });
+      count += page.items.filter(({ yours }) => yours).length;
+      cursor = page.cursor;
+    } while (cursor !== undefined);
+    return count;
+  }
+
+  async still(scope: TenantScope, caseId: string, { principal }: ByDesk): Promise<void> {
+    await this.#may(scope, caseId, principal, 'still', true);
+    await this.#inMine(scope, caseId, principal, 'still', async () => [{ type: 'still', data: { at: this.#deps.cases.at() } }]);
+  }
+
+  #noteOf(principal: Principal, text: string | undefined): { readonly note?: Note } {
+    if (text === undefined) return {};
+    const kept = words(text, CASE_BOUNDS.noteChars, 'note_invalid');
+    const secret = holdsSecret(kept);
+    if (secret) throw fail(ErrorCodes.VALIDATION_FAILED, `note_has_${secret}`);
+    return { note: { text: kept, at: this.#deps.cases.at(), by: principal.id } };
+  }
+
+  async note(scope: TenantScope, caseId: string, { principal, text }: ByDesk & { readonly text: string }): Promise<void> {
+    await this.#may(scope, caseId, principal, 'note', true);
+    const { note } = this.#noteOf(principal, text) as { readonly note: Note };
+    let record: number | undefined;
+    await this.#inMine(scope, caseId, principal, 'note', async (now) => {
+      if (now.notes.length >= CASE_BOUNDS.notes) throw fail(ErrorCodes.CONFLICT, 'case_no_room');
+      record ??= await this.#deps.cases.audit(scope, caseId, 'runtime.case.note', { characters: note.text.length }, staffOf(principal));
+      return [{ type: 'note', data: note }];
+    });
+  }
+
+  async send(scope: TenantScope, caseId: string, { principal, text: given, key, belongs = false }: SendInput): Promise<SendResult> {
+    await this.#may(scope, caseId, principal, 'message', true);
+    const text = words(given, CASE_BOUNDS.messageChars, 'message_invalid');
+    if (typeof key !== 'string' || !/^[A-Za-z0-9._:-]{8,64}$/.test(key)) throw fail(ErrorCodes.VALIDATION_FAILED, 'key_invalid');
+    const { cases } = this.#deps;
+    let result: SendResult = { sent: true };
+    const name = `w:${key}`;
+    await this.#inMine(scope, caseId, principal, 'message', async (now) => {
+      result = { sent: true };
+      const before = now.lines.find((line) => line.key === name);
+      if (before && before.text !== text) throw fail(ErrorCodes.CONFLICT, 'key_used');
+      if (before) return undefined;
+      const { refused, unknown } = checkWords(text, now);
+      const held = refused ? { why: refused } : unknown.length > 0 && !belongs ? { why: 'belongs_here' as const, kinds: unknown } : undefined;
+      if (held) {
+        result = { sent: false, ...held };
+        await cases.audit(scope, caseId, 'runtime.case.message.held', { ...held }, staffOf(principal));
+        return undefined;
+      }
+      if (!hasRoom(now, 'staff', text)) throw fail(ErrorCodes.CONFLICT, 'case_no_room');
+      const found: JsonObject = unknown.length > 0 ? { belongs: [...unknown] } : {};
+      const record = await cases.audit(scope, caseId, 'runtime.case.message', { characters: text.length, signIn: now.level, ...found }, staffOf(principal));
+      return [{ type: 'line', data: { key: name, from: 'staff', text, at: cases.at(), level: now.level, by: principal.id, record } }];
+    });
+    return result;
+  }
+
+  async putBack(scope: TenantScope, caseId: string, { principal, queue, note: text }: ByDesk & { readonly queue?: string; readonly note?: string }): Promise<void> {
+    await this.#may(scope, caseId, principal, 'put_back', false);
+    const { cases } = this.#deps;
+    const note = this.#noteOf(principal, text);
+    const other = queue === undefined ? undefined : (await cases.settings(scope)).settings?.queues.find(({ name }) => name === queue);
+    if (queue !== undefined && !other) throw fail(ErrorCodes.VALIDATION_FAILED, 'queue_unknown');
+    await this.#inMine(scope, caseId, principal, 'put_back', async (now) => {
+      const to = { queue: other?.name ?? now.queue, title: other?.title ?? now.title };
+      const record = await cases.audit(scope, caseId, 'runtime.case.released', { how: 'put_back', queue: to.queue, from: now.queue, note: note.note?.text.length ?? 0 }, staffOf(principal));
+      return [{ type: 'released', data: { at: cases.at(), how: 'put_back', ...to, ...note, record } }];
+    });
+  }
+
+  async end(scope: TenantScope, caseId: string, { principal, as, note: text }: ByDesk & { readonly as: 'solved' | 'to_assistant'; readonly note?: string }): Promise<void> {
+    await this.#may(scope, caseId, principal, 'end', false);
+    if (as !== 'solved' && as !== 'to_assistant') throw fail(ErrorCodes.VALIDATION_FAILED, 'end_unknown');
+    const { cases } = this.#deps;
+    const note = this.#noteOf(principal, text);
+    await this.#inMine(scope, caseId, principal, 'end', async (now) => {
+      const record = await cases.audit(scope, caseId, 'runtime.case.closed', { end: as, was: now.phase, note: note.note?.text.length ?? 0 }, staffOf(principal));
+      return [{ type: 'closed', data: { at: cases.at(), end: as, ...note, record } }];
+    });
+  }
+}
+
+export const createDesk = (deps: DeskDeps): CaseDesk => new Desk(deps);

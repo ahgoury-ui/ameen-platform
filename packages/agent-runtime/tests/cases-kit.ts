@@ -21,6 +21,8 @@ export async function named(runtime: AgentRuntime, given: JsonObject | null = QU
 }
 
 export interface CaseBench extends RunBench {
+  /** Does every job of the queue of cases that is due, until none is. */
+  work(runtime?: AgentRuntime): Promise<void>;
   readonly cases: CaseStore;
   /** The one case there is. */
   only(): Promise<CaseState>;
@@ -46,7 +48,20 @@ export const casesOver = (h: Harness): Pick<CaseBench, 'cases' | 'only' | 'all'>
 export async function caseBench(options: HarnessOptions = {}, flows: readonly object[] = [PAUSE], queues: JsonObject | null = QUEUES): Promise<CaseBench> {
   const bench = runBench(flows, options);
   if (queues) await named(bench.runtime, queues);
-  return { ...bench, ...casesOver(bench) };
+  return {
+    ...bench, ...casesOver(bench),
+    async work(runtime = bench.runtime) {
+      for (let count = 0; ; count += 1) {
+        const index = bench.storage.caseJobs.findIndex(({ at }) => at <= bench.clock.now());
+        if (index < 0) return;
+        if (count > 300) throw new Error('the jobs of the cases do not end');
+        const job = bench.storage.caseJobs[index];
+        await runtime.desk.look(SHOP, job?.payload as { caseId: string; at: number });
+        // As in the real store, it is there with its key until it is done.
+        bench.storage.caseJobs.splice(bench.storage.caseJobs.indexOf(job as never), 1);
+      }
+    },
+  };
 }
 
 /** The gateway sends a cancelled order to a person. */

@@ -79,3 +79,6 @@ export async function adminWorld(t: TestContext, options: Omit<Parameters<typeof
   };
   return { ...world, staff, ask, ok, put, overSeen, decide, twoPeople: async (where, maker, checker, path, body) => decide(where, maker, checker, (await ok(where, maker, path, { body: { reason: 'for the test', ...body } })).change.id) };
 }
+
+/** One queue in which people answer the customers of a demo tenant. */
+export const QUEUES = { queues: [{ name: 'service', title: { en: 'Customer service', ar: 'خدمة العملاء' } }], standard: 'service', waitHours: 72, answerMinutes: 15 };

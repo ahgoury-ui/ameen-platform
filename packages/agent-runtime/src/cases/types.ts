@@ -138,6 +138,8 @@ export interface CaseState {
   /** Up to which event the customer has fetched, and has been sent, what is said to them. */
   readonly fetched: number;
   readonly sent: number;
+  /** A message a channel could not send: it and what follows wait until the customer fetches them. */
+  readonly stuck?: number;
   readonly worded?: { readonly text: string; readonly whole: boolean };
   /** The text is gone, and this is what remains. */
   readonly emptied?: CaseRow;
@@ -171,5 +173,5 @@ const DAY = 86_400_000;
 /** Times and sizes a case is held to. */
 export const CASE_BOUNDS = Object.freeze({
   openMs: 30 * DAY, silentMs: DAY, textMs: 90 * DAY, textUnknownMs: DAY,
-  open: 500, openUnknown: 100, held: 10, lines: 300, staffLines: 20, chars: 256 * 1024, roomChars: 24 * 1024, exchanges: 20, lineChars: 8000, noteChars: 1000, messageChars: 2000, ended: 5, ahead: 50,
+  open: 500, openUnknown: 100, held: 10, lines: 300, staffLines: 20, notes: 50, chars: 256 * 1024, roomChars: 24 * 1024, exchanges: 20, lineChars: 8000, noteChars: 1000, messageChars: 2000, ended: 5, ahead: 50,
 });

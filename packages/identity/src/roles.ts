@@ -45,6 +45,8 @@ export const ROLES: Readonly<Record<string, RoleDef>> = Object.freeze({
   engineer: { level: 'tenant', permissions: ['config.read', 'config.propose', 'scopes.grant', 'actions.manage', 'models.manage', 'knowledge.manage', 'policy.read', 'identity.read', 'keys.read', 'usage.read'] },
   business: { level: 'tenant', permissions: ['config.read', 'config.propose', 'knowledge.manage', 'conversations.read', 'usage.read'] },
   operations: { level: 'tenant', permissions: ['conversations.read', 'conversations.handle', 'actions.confirm', 'actions.settle', 'switches.set', 'config.read'] },
+  /** Answers customers whose requests wait for a person. Approves no action, stops nothing, and sees nothing of how the assistant is set up. */
+  desk: { level: 'tenant', permissions: ['conversations.read', 'conversations.handle'] },
   risk: { level: 'tenant', permissions: ['policy.read', 'policy.propose', 'policy.approve', 'config.read', 'config.approve', 'conversations.read', 'audit.read', 'evidence.create', 'break_glass.review', 'actions.confirm'] },
   privacy: { level: 'tenant', permissions: ['privacy.manage', 'config.read', 'conversations.read', 'audit.read'] },
   security: { level: 'tenant', permissions: ['chat.use', 'security.manage', 'keys.read', 'keys.manage', 'identity.read', 'identity.manage', 'roles.read', 'roles.manage', 'config.read', 'config.approve', 'audit.read', 'break_glass.use', 'switches.set'] },

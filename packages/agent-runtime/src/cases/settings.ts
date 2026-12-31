@@ -4,7 +4,7 @@
  * the keeping of what customers write, the settings take effect by a change that a second person
  * approves; who may ask and who approves is decided there. Decisions 0061 and 0123.
  */
-import { ErrorCodes, PlatformError, canonicalJson, type ActorRef, type AuditLedgerPort, type JsonObject, type KeyValueStore, type LocalizedText, type TenantScope } from '@ameen/kernel';
+import { ErrorCodes, PlatformError, canonicalJson, tryCurrentTenantContext, type ActorRef, type AuditLedgerPort, type JsonObject, type KeyValueStore, type LocalizedText, type TenantScope } from '@ameen/kernel';
 import type { CaseTimes } from './types.js';
 
 export const HANDOFF = 'runtime.handoff';
@@ -84,6 +84,8 @@ export function checkHandoff(given: unknown, locales: readonly string[]): Handof
 }
 
 export interface Handoff {
+  /** The settings as given, when they are usable for the tenant whose flow is running. Rejects otherwise. */
+  check(scope: TenantScope, given: unknown): HandoffSettings | null;
   /** The queues as they are now, with the version a change of them names. */
   get(scope: TenantScope): Promise<{ readonly settings: HandoffSettings | null; readonly version: number }>;
   /** Puts settings in force over the version that was seen. Called when a change was approved, and by nobody else. */
@@ -96,6 +98,12 @@ export function createHandoff({ kv, ledger, now }: { readonly kv: KeyValueStore;
     return { settings: (entry?.value['settings'] ?? null) as HandoffSettings | null, version: entry?.version ?? 0 };
   };
   return Object.freeze({
+    check(scope, given) {
+      const tenant = tryCurrentTenantContext()?.tenant;
+      // Which languages a title needs is the tenant's to say.
+      if (tenant?.id !== scope.tenantId) throw new PlatformError(ErrorCodes.TENANT_MISSING, 'runtime: the queues are of no tenant');
+      return checkHandoff(given, tenant.locales);
+    },
     get: read,
     async set(scope, settings, { actor, changeId, replaces }) {
       const { version, settings: current } = await read(scope);

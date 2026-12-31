@@ -52,6 +52,34 @@ test('nothing is heard before the notice was agreed to in that very session, and
   assert.equal((await world.call(SHOP, '/v1/voice/listen', { body: { sessionId: other, sound: soundOf({ text: 'x' }) } })).status, 403, 'another session agreed to nothing');
 });
 
+test('the agreement holds for as long as the session, and an erasure in the moment of agreeing leaves nothing of it', async (t) => {
+  let ahead = 0;
+  let meanwhile: (() => Promise<unknown>) | undefined;
+  const wrapStore = (store: StoreAdapter): StoreAdapter => {
+    const { kv } = store.storage;
+    const set: typeof kv.set = async (...asked) => {
+      const run = asked[1] === 'server.sessions' ? meanwhile : undefined;
+      if (run) meanwhile = undefined;
+      await run?.();
+      return kv.set(...asked);
+    };
+    return { ...store, storage: { ...store.storage, kv: { ...kv, set } } };
+  };
+  const world = await worldOf(t, { server: { clock: { now: () => Date.now() + ahead }, wrapStore } });
+  await turnOn(world);
+  const known = await voiceTalker(world);
+  ahead = 2 * 3_600_000;
+  await world.server.modules.mode.refresh();
+  for (let time = 0; time < 2; time += 1) assert.equal((await known.post('/v1/voice/listen', { sound: soundOf({ text: 'hello' }) })).status, 200, 'the time of the session was moved, and the agreement stayed');
+  ahead = 0;
+
+  const erased = await voiceTalker(world, { token: world.token(SHOP, 'cust-902'), agrees: false });
+  const source = sessionsSource({ storage: world.server.modules.store.storage, crypto: cryptoRegistry });
+  meanwhile = async () => source.erase?.(scope, 'cust-902');
+  assert.equal((await erased.post('/v1/voice/start', { version: '1' })).status, 404);
+  assert.deepEqual(await source.collect(scope, 'cust-902'), []);
+});
+
 test('a customer who signed in is heard only with the consents the operator demands', async (t) => {
   const world = await worldOf(t, { server: { settings: { requiredConsent: ['service'] } } });
   await turnOn(world);
@@ -108,6 +136,10 @@ test('only answers of this session and sentences of ours are said, and never wor
   for (const figure of figuresOf(json.text)) assert.ok(figuresOf(spoken).includes(figure), `${figure}: ${spoken}`);
   const other = await voiceTalker(world, { token: world.token(SHOP, 'cust-2') });
   assert.equal((await other.post('/v1/voice/speak', { turnId: json.turnId })).status, 404, 'an answer to somebody else');
+  // Whoever has the id of a session and is somebody else is not heard in it and is told nothing of it.
+  for (const [path, body] of [['start', { version: '1' }], ['listen', { sound: soundOf({ text: 'x' }) }], ['speak', { turnId: json.turnId }], ['speak', { say: 'working' }]] as const) {
+    assert.equal((await world.call(SHOP, `/v1/voice/${path}`, { body: { sessionId: mine.session, ...body }, token: world.token(SHOP, 'cust-2') })).status, 404, path);
+  }
   assert.equal((await mine.post('/v1/voice/speak', { turnId: json.turnId, part: 99 })).status, 404);
   for (const body of [{ text: 'your account is empty' }, { say: 'your account is empty' }, { say: 'notice', turnId: json.turnId }, { turnId: json.turnId, part: -1 }, {}]) {
     assert.equal((await mine.post('/v1/voice/speak', body)).status, 400, JSON.stringify(body));

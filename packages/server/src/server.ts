@@ -4,7 +4,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { Transport } from '@ameen/action-gateway';
 import { createWebChannel } from '@ameen/channels';
-import { ErrorCodes, PlatformError, createIdGenerator, cryptoRegistry, loadConfig, platformScope, systemClock, type Clock, type PlatformConfig, type SigningServicePort } from '@ameen/kernel';
+import { ErrorCodes, PlatformError, createIdGenerator, cryptoRegistry, loadConfig, platformScope, systemClock, type BillingPort, type Clock, type PlatformConfig, type SigningServicePort } from '@ameen/kernel';
 import type { HookModules } from '@ameen/packs';
 import { describeRoutes } from '@ameen/control-plane';
 import { createCaretaker, type Caretaker } from './caretaker.js';
@@ -57,6 +57,8 @@ export interface ServerOptions {
   readonly telemetry?: Pick<TelemetryOptions, 'timing' | 'write'>;
   /** A signing service outside the platform, in place of the keys of SIGNING_KEY_REF: whoever starts the server in a program of their own gives it. */
   readonly signing?: SigningServicePort;
+  /** Whatever sends invoices, in place of documents that a person takes: whoever starts the server in a program of their own gives it. */
+  readonly billing?: BillingPort;
   /** For tests: stands between the modules and the store, such as to let a write fail. */
   readonly wrapStore?: (store: StoreAdapter) => StoreAdapter;
   /** The operator's settings as a value, in place of their file. For tests and the demonstration: refused in production. */
@@ -216,7 +218,7 @@ export async function startServer(options: ServerOptions): Promise<PlatformServe
     log('info', 'server.start.stage', { stage, ms: Math.round(performance.now() - began) });
   };
   onStage('settings');
-  const modules = await createModules({ onStage, config, settings: await settingsOf(config, options.settings), environment: options.environment ?? {}, hooks: options.hooks ?? {}, clock, log, telemetry, nodeId, ...(options.transport ? { transport: options.transport } : {}), ...(options.pictures ? { pictures: options.pictures } : {}), ...(options.fetcher ? { fetcher: options.fetcher } : {}), ...(options.txt ? { txt: options.txt } : {}), ...(options.wrapStore ? { wrapStore: options.wrapStore } : {}), ...(options.signing ? { signing: options.signing } : {}) }).catch(async (error: unknown) => {
+  const modules = await createModules({ onStage, config, settings: await settingsOf(config, options.settings), environment: options.environment ?? {}, hooks: options.hooks ?? {}, clock, log, telemetry, nodeId, ...(options.transport ? { transport: options.transport } : {}), ...(options.pictures ? { pictures: options.pictures } : {}), ...(options.fetcher ? { fetcher: options.fetcher } : {}), ...(options.txt ? { txt: options.txt } : {}), ...(options.wrapStore ? { wrapStore: options.wrapStore } : {}), ...(options.signing ? { signing: options.signing } : {}), ...(options.billing ? { billing: options.billing } : {}) }).catch(async (error: unknown) => {
     await telemetry.close(LAST_LINE_MS);
     throw error;
   });
@@ -225,7 +227,7 @@ export async function startServer(options: ServerOptions): Promise<PlatformServe
     await modules.mode.refresh();
     onStage('listener');
     const refusals = createRefusals(modules.refusals, clock);
-    const caretaker = createCaretaker({ platform: modules.store.platform, trust: modules.trust, gateway: modules.gateway, tidy: () => modules.controlPlane.tidy(), tidyTenant: (scope) => modules.controlPlane.tidyTenant(scope), tendKnowledge: (scope) => modules.knowledge.tend(scope), tendFigures: (scope) => modules.controlPlane.tendFigures(scope), telemetry: telemetry.port, log });
+    const caretaker = createCaretaker({ platform: modules.store.platform, trust: modules.trust, gateway: modules.gateway, tidy: () => modules.controlPlane.tidy(), tidyTenant: (scope) => modules.controlPlane.tidyTenant(scope), tendKnowledge: (scope) => modules.knowledge.tend(scope), tendFigures: (scope) => modules.controlPlane.tendFigures(scope), tendUsage: (stopped) => modules.controlPlane.tendUsage(stopped), telemetry: telemetry.port, log });
     const streams = createStreams();
     const listener = await listenerOf(modules, log, refusals, streams);
     const counters = (): Counters => countersOf(modules, refusals, caretaker);

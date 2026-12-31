@@ -10,7 +10,7 @@ import { WHATSAPP } from '@ameen/channels';
 import { createIdentity, createRecorderLines, decodeToken, type Identity, type Recorder } from '@ameen/identity';
 import {
   ErrorCodes, PlatformError, bindTenantContext, createLocalSigningService, cryptoRegistry, currentTenant, isoTimestamp, platformScope,
-  type Clock, type MacKey, type PlatformConfig, type PublicKeyRecord, type SecretRef, type SecretsPort, type SigningServicePort, type Tenant, type TenantKeysPort, type TenantScope, type TurnRequest,
+  type BillingPort, type Clock, type MacKey, type PlatformConfig, type PublicKeyRecord, type SecretRef, type SecretsPort, type SigningServicePort, type Tenant, type TenantKeysPort, type TenantScope, type TurnRequest,
 } from '@ameen/kernel';
 import { createKnowledge, type Knowledge, type PictureReader } from '@ameen/knowledge';
 import type { Fetcher, ModelGateway, Secrets } from '@ameen/model-gateway';
@@ -19,8 +19,9 @@ import { createPolicy, type DecisionFacts, type Policy } from '@ameen/policy';
 import { MemoryStore, PostgresStore, SqliteStore, type SealingOptions, type StoreAdapter } from '@ameen/store';
 import { sealingFor } from './keys/sealing.js';
 import { createTrust, type LedgerSigner, type Trust } from '@ameen/trust';
-import { createControlPlane, loadFrameworks, type ControlPlane } from '@ameen/control-plane';
+import { createControlPlane, createMetering, loadFrameworks, type ControlPlane, type Metering } from '@ameen/control-plane';
 import type { ModelLifecycle } from '@ameen/evals';
+import { createDocumentBilling } from './billing.js';
 import { modelsOf } from './models.js';
 import { packTrust } from './pack-trust.js';
 import { mayCallModelOf } from './model-use.js';
@@ -66,6 +67,8 @@ export interface ModulesInput {
   readonly pictures?: PictureReader;
   /** A signing service outside the platform, in place of the keys of SIGNING_KEY_REF. Nothing in the platform makes one: see docs/guides/signing.md. */
   readonly signing?: SigningServicePort;
+  /** Whatever sends invoices, in place of documents that a person takes. Nothing in the platform makes one: see docs/guides/usage-and-plans.md. */
+  readonly billing?: BillingPort;
   /** For tests: stands between the modules and the store. */
   readonly wrapStore?: (store: StoreAdapter) => StoreAdapter;
 }
@@ -112,6 +115,8 @@ export interface Modules {
   readonly voice: Voice;
   /** Brings security events to the address a tenant named for them. */
   readonly securityExport: SecurityExport;
+  /** What tenants use, and whether something new may be begun. */
+  readonly metering: Metering;
   readonly controlPlane: ControlPlane;
   /** Records of requests the server itself refused, written after the answer. */
   readonly refusals: Recorder;
@@ -233,13 +238,14 @@ function pictureReaderOf({ config, settings, clock, log }: ModulesInput, ledger:
   return pictures && pictures.languages.length > 0 ? createPictureReader({ languages: pictures.languages, models: pictures.models, settings: pictures.limits, log, ledger, clock, ...socketOf(config) }) : undefined;
 }
 
-function runtimeOf(input: ModulesInput, parts: Pick<Modules, 'store' | 'identity' | 'trust' | 'registry' | 'gateway' | 'models' | 'modelLife' | 'knowledge' | 'mode' | 'web' | 'whatsapp'>): AgentRuntime {
+function runtimeOf(input: ModulesInput, parts: Pick<Modules, 'store' | 'identity' | 'trust' | 'registry' | 'gateway' | 'models' | 'modelLife' | 'knowledge' | 'mode' | 'web' | 'whatsapp' | 'metering'>): AgentRuntime {
   const { config, clock, settings, nodeId, telemetry } = input;
   const { turnTimeoutMs, modelTimeoutMs, maxToolSteps } = config.limits;
-  const { store, identity, trust, registry, gateway, models, modelLife, knowledge, mode, web, whatsapp } = parts;
+  const { store, identity, trust, registry, gateway, models, modelLife, knowledge, mode, web, whatsapp, metering } = parts;
   return createAgentRuntime({
     storage: store.storage, ledger: trust.ledger, packs: registry, actions: gateway, model: models.model, knowledge, consent: trust.consent, clock, nodeId, telemetry: telemetry.port, erasures: trust.erasures, identity, outbound: whatsapp.outbound,
     platformMode: () => mode.current(), timeZone: (tenant: Tenant) => web.timeZone(tenant), customerName: (scope, request) => (request.channel.kind === WHATSAPP ? whatsapp.nameOf(scope, request) : customerName(scope, request)), requiredConsent: settings.requiredConsent, onTurn: modelLife.noteTurn, proposals: modelLife.proposals,
+    allowance: async (scope, asked) => metering.limiter.turn(scope, asked).then((measure) => (measure === undefined ? undefined : { measure })),
     // A turn always runs in its tenant's flow here: the way in and the worker enter it first.
     limits: { turnTimeoutMs, modelTimeoutMs, maxToolSteps, leaseMs: Math.max(DEFAULT_LIMITS.leaseMs, 2 * turnTimeoutMs) },
   });
@@ -253,10 +259,10 @@ function whatsappOf(input: ModulesInput, { store, trust, secrets, outbound, iden
   return createWhatsApp({ storage: store.storage, keys: keysOf(store), ledger: trust.ledger, secrets, outbound, identity, packs: registry, trust, requiredConsent: settings.requiredConsent, runtime, clock, crypto: cryptoRegistry, api: settings.whatsappApi, leaseMs: jobLeaseMs(config), production: config.environment === 'production' });
 }
 
-function voiceOf(input: ModulesInput, { store, trust, secrets, registry, transport }: Pick<Modules, 'store' | 'trust' | 'secrets' | 'registry'> & { readonly transport: Transport }, modeOf: (scope: TenantScope) => Promise<RuntimeMode>): Voice {
+function voiceOf(input: ModulesInput, { store, trust, secrets, registry, metering, transport }: Pick<Modules, 'store' | 'trust' | 'secrets' | 'registry' | 'metering'> & { readonly transport: Transport }, modeOf: (scope: TenantScope) => Promise<RuntimeMode>): Voice {
   const { config, settings, clock, log } = input;
   const speakers = speakersOf(settings.speech, { transport, resolver: createDnsResolver(), secrets: { ...operatorSecrets(secrets), forget: (ref) => secrets.forget(ref) }, crypto: cryptoRegistry, production: config.environment === 'production' });
-  return createVoice({ speakers, kv: store.storage.kv, keys: keysOf(store), ledger: trust.ledger, crypto: cryptoRegistry, clock, log, consent: trust.consent, requiredConsent: settings.requiredConsent, mayCallModel: mayCallModelOf(registry, modeOf) });
+  return createVoice({ speakers, kv: store.storage.kv, keys: keysOf(store), ledger: trust.ledger, crypto: cryptoRegistry, clock, log, consent: trust.consent, requiredConsent: settings.requiredConsent, mayCallModel: mayCallModelOf(registry, modeOf), usedUp: (scope) => metering.limiter.voice(scope) });
 }
 
 /** Longer than a turn may take, with what is sent for it. */
@@ -329,18 +335,20 @@ export async function createModules(input: ModulesInput): Promise<Modules> {
     const reader = createProcessReader({ settings: settings.knowledge.reading, log, ...socketOf(config) });
     const pictureReader = pictureReaderOf(input, trust.ledger);
     const knowledge = knowledgeOf(input, { store, trust, models, registry, reader, pictures: input.pictures ?? pictureReader, transport }, (scope) => runtime.switches.mode(scope));
+    const usageTrouble = (what: string, error: unknown): void => log('error', 'usage.trouble', { what, ...errorFields(error) });
+    const metering = createMetering({ storage, ledger: trust.ledger, usage: models.usage, clock, onTrouble: (scope, error) => usageTrouble(`limit of ${scope.tenantId}`, error) });
     const mode = createPlatformMode({ storage, ledger: trust.ledger, clock, log });
     const web = createWebSettings({ storage, ledger: trust.ledger, identity, clock, limits: config.limits });
     const whatsapp = whatsappOf(input, { store, trust, secrets, outbound, identity, registry, runtime: () => runtime });
-    const voice = voiceOf(input, { store, trust, secrets, registry, transport }, (scope) => runtime.switches.mode(scope));
-    const runtime: AgentRuntime = runtimeOf(input, { store, identity, trust, registry, gateway, models, modelLife, knowledge, mode, web, whatsapp });
+    const voice = voiceOf(input, { store, trust, secrets, registry, metering, transport }, (scope) => runtime.switches.mode(scope));
+    const runtime: AgentRuntime = runtimeOf(input, { store, identity, trust, registry, gateway, models, modelLife, knowledge, mode, web, whatsapp, metering });
     trust.register(keepingOf({ storage, models, gateway, runtime, facts, whatsapp }));
     const securityExport = createSecurityExport({ storage, ledger: trust.ledger, secrets, outbound, clock, crypto: cryptoRegistry, node: input.nodeId, log });
-    const controlPlane = createControlPlane({ storage, platform, trust, signer, identity, policy, facts, packs, registry, overlays, gateway, models, modelLife, examine, knowledge, runtime, web, securityExport, whatsapp, voice, frameworks, mode, credentials: secrets, sandbox: createSandbox({ packs, clock, defaultTimeoutMs, secretSchemes: config.secrets.schemes }), reservedScope, clock, crypto: cryptoRegistry, ...(config.region === undefined ? {} : { region: config.region }) });
+    const controlPlane = createControlPlane({ storage, platform, trust, signer, identity, policy, facts, packs, registry, overlays, gateway, models, modelLife, examine, knowledge, runtime, web, securityExport, whatsapp, voice, metering, billing: input.billing ?? createDocumentBilling(), onUsageTrouble: usageTrouble, frameworks, mode, credentials: secrets, sandbox: createSandbox({ packs, clock, defaultTimeoutMs, secretSchemes: config.secrets.schemes }), reservedScope, clock, crypto: cryptoRegistry, ...(config.region === undefined ? {} : { region: config.region }) });
     for (const kind of [...identity.changes.kinds, ...controlPlane.kinds]) policy.approvals.register(kind);
     policy.ruleSets.beforeApproval(controlPlane.beforeRules);
     const refusals = refusalsOf(trust, clock);
-    return Object.freeze({ config, settings, clock, store, secrets, outbound, trust, signerKeys: await signer.publicKeys(), identity, identityReads: createIdentityReads(identity), policy, facts, packs, registry, overlays, gateway, models, modelLife, knowledge, reader, ...(pictureReader ? { pictureReader } : {}), runtime, mode, web, whatsapp, voice, securityExport, controlPlane, refusals, failures, telemetry });
+    return Object.freeze({ config, settings, clock, store, secrets, outbound, trust, signerKeys: await signer.publicKeys(), identity, identityReads: createIdentityReads(identity), policy, facts, packs, registry, overlays, gateway, models, modelLife, knowledge, reader, ...(pictureReader ? { pictureReader } : {}), runtime, mode, web, whatsapp, voice, securityExport, metering, controlPlane, refusals, failures, telemetry });
   } catch (error) {
     await store.platform.close(platformScope()).catch(() => undefined);
     throw error;

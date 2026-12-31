@@ -7,7 +7,7 @@
 /** Goes along whole. A name that ends in `.*` stands for all that begin with it. */
 const TAKEN: readonly string[] = [
   'actions.bindings', 'actions.bindings.drafts', 'actions.connectors', 'actions.connectors.drafts', 'actions.requests', 'actions.unfinished',
-  'connect.drafts', 'control.figures', 'control.imports', 'evidence.packs',
+  'connect.drafts', 'control.figures', 'control.imports', 'control.metering', 'evidence.packs',
   'identity.agents', 'identity.api-key-use', 'identity.assignments', 'identity.exchanges', 'identity.hosts', 'identity.issuers', 'identity.issuer-slots', 'identity.settings',
   'knowledge.answers', 'knowledge.sources', 'model.budget', 'model.settings', 'model.usage',
   'packs.overlays', 'packs.overlays.drafts', 'policy.active', 'policy.break-glass', 'policy.changes', 'policy.facts', 'policy.rule-sets',

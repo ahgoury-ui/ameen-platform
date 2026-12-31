@@ -51,6 +51,8 @@ export const SECURITY_EVENTS: Readonly<Record<string, Kind>> = Object.freeze({
   'runtime.guard.input': finding('An attack in a message was blocked', MEDIUM, { code: 'category', blocked: true }),
   'runtime.guard.result': finding('Instructions hidden in a document or in the answer of a system were left out', MEDIUM, { code: 'category', blocked: true }),
   'runtime.confirmation.refused': finding('Somebody other than the customer answered a confirmation', MEDIUM, { code: 'reason', blocked: true }),
+  'metering.limit.near': finding('What the plan of the tenant includes is nearly used up', LOW, { code: 'measure' }),
+  'metering.limit.reached': finding('What the plan of the tenant includes is used up', MEDIUM, { code: 'measure' }),
   'whatsapp.request.refused': finding('A notice at the address of the WhatsApp channel was refused', MEDIUM, { code: 'reason', blocked: true }),
   'whatsapp.sign_in.refused': { as: 'authentication', says: 'A sign-in of a customer for a WhatsApp conversation was refused', activity: 1, severity: LOW, failed: true, code: 'reason' },
   // What somebody tried without the permission for it.

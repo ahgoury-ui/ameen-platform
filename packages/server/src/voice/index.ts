@@ -9,7 +9,7 @@ import { NOTICE_VERSION, readListenBody, readSpeakBody, readStartBody, saysGoOn,
 import {
   ErrorCodes, PlatformError, currentTenant, isRegionAllowed, isoTimestamp, type AuditLedgerPort, type Clock, type CryptoRegistry, type JsonObject, type KeyValueStore, type LocalizedText, type RegionTag, type SpeechPort, type TenantKeysPort, type TenantScope,
 } from '@ameen/kernel';
-import type { Trust } from '@ameen/trust';
+import { VOICE_USED, type Trust } from '@ameen/trust';
 import type { Visit } from '../http/enter.js';
 import { HttpError } from '../http/reply.js';
 import { errorFields, type Log } from '../log.js';
@@ -47,6 +47,8 @@ export interface VoiceDeps {
   readonly keys: Pick<TenantKeysPort, 'digest'>;
   readonly consent: Trust['consent'];
   readonly requiredConsent: readonly string[];
+  /** Whether what the tenant agreed on is used up: then no new sound is heard. What was asked already is still spoken. */
+  readonly usedUp?: (scope: TenantScope) => Promise<boolean>;
   /** Whether a model may work for this tenant now. Hearing and speaking are models: in safe mode, while it is stopped and where it may have none, the answer is no. */
   readonly mayCallModel: (scope: TenantScope) => Promise<boolean>;
 }
@@ -177,10 +179,13 @@ class Speech implements VoiceApi {
     if (!wave) throw new HttpError(ErrorCodes.VALIDATION_FAILED, 400, 'no_sound');
     if (wave.seconds > MOST_SECONDS + 1) throw new HttpError(ErrorCodes.VALIDATION_FAILED, 413, 'sound_too_long');
     if (wave.silent) return { text: '' };
+    if (await this.#deps.usedUp?.(scope).catch(() => false)) throw new HttpError(ErrorCodes.RATE_LIMITED, 429, 'voice_used_up');
     await this.#minutes.take(scope, whoOf(visit), wave.seconds, minutesPerDay);
     const locale = this.#visits.localeOf(visit, asked);
     const { text, certainty: given } = await this.#told('hear', () => speaker.port.hear(scope, { sound: { type: 'audio/wav', bytes: sound }, locale }));
     const said = text.trim();
+    // Silence, and what nobody could make out, was no use to anybody.
+    if (said !== '') await this.#used(scope, 'heard', wave.seconds);
     const certainty = given === undefined || !speaker.port.features.certainty ? {} : { certainty: given };
     return { text: said, ...certainty, ...(said === '' ? {} : { proof: await this.#proofs.make(scope, { sessionId, text: said, ...certainty }) }), ...(saysGoOn(said) ? { means: 'go_on' } : {}) };
   }
@@ -211,7 +216,18 @@ class Speech implements VoiceApi {
     const text = parts[what.part];
     if (!answer || text === undefined) throw new PlatformError(ErrorCodes.NOT_FOUND, 'voice: there is nothing to say');
     const more = !whole && what.part < parts.length - 1 ? `\n${voiceWords('goOn', answer.locale)}` : '';
-    return { ...(await this.#sound(visit, ready, `${text}${more}`, answer.locale)), part: what.part, parts: parts.length, whole };
+    const sound = await this.#sound(visit, ready, `${text}${more}`, answer.locale);
+    await this.#used(scope, 'spoken', text.length / LETTERS_PER_SECOND);
+    return { ...sound, part: what.part, parts: parts.length, whole };
+  }
+
+  /**
+   * After the provider answered, and before the customer has it: what failed is counted for nobody.
+   * Should the ledger not take it, the customer is served all the same, and it is not counted.
+   */
+  async #used(scope: TenantScope, what: 'heard' | 'spoken', seconds: number): Promise<void> {
+    const { ledger, clock, log } = this.#deps;
+    await ledger.append(scope, { type: VOICE_USED, actor: { kind: 'system', id: 'server.voice' }, subject: 'voice:sound', data: { what, ms: Math.round(seconds * 1000), channel: 'web' }, occurredAt: isoTimestamp(clock) }).catch((error: unknown) => log('error', 'voice.not_counted', errorFields(error)));
   }
 
   async #sound(visit: Visit, { speaker, minutesPerDay }: Ready, text: string, locale: string): Promise<JsonObject> {

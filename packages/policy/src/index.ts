@@ -9,7 +9,7 @@ import type { PolicyDeps } from './common.js';
 import { createPolicyEngine, type EngineOptions } from './engine.js';
 import { createRuleSets, type RuleSets } from './rule-sets.js';
 
-export { parseDecimal, compareDecimal, addDecimal, formatDecimal } from './decimal.js';
+export { ZERO, parseDecimal, compareDecimal, addDecimal, formatDecimal } from './decimal.js';
 export type { Decimal } from './decimal.js';
 export { OPERATORS } from './rules/types.js';
 export type { CeilingLimit, Comparison, Condition, Limit, LimitEffect, Operator, QuantityBinding, Rule, RuleReason, RuleSet, RuleSetIssue, VelocityLimit } from './rules/types.js';

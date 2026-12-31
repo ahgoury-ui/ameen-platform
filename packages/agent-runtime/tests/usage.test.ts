@@ -12,7 +12,7 @@ const opens = (h: ReturnType<typeof harness>) => audits(h, 'runtime.turn.complet
 
 test('a turn is written down with the kind of its channel, and with nothing else of who wrote', async () => {
   const h = harness();
-  await h.tell(HOURS, { channel: { kind: 'whatsapp', id: 'line-1' } });
+  await h.tell(HOURS, { channel: { kind: 'whatsapp', address: 'line-1' } });
   const [done] = audits(h, 'runtime.turn.completed');
   assert.equal((done?.data as JsonObject)['channel'], 'whatsapp');
   assert.equal(JSON.stringify(h.ledger).includes('line-1'), false);

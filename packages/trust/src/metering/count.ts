@@ -4,7 +4,7 @@
  * server or in the hands of somebody with an exported ledger. It reads no clock and no store.
  * See docs/decisions/0127-what-is-counted-and-what-it-may-cost.md.
  */
-import { canonicalJson, type JsonObject } from '@ameen/kernel';
+import { canonicalJson, type Digest, type JsonObject } from '@ameen/kernel';
 import type { LedgerRecord } from '../format.js';
 import { NO_CHANNEL, NO_FIGURES, isPeriod, periodAfter, periodOf, plusFigures, type Figures, type ModelsCounted, type More } from './figures.js';
 
@@ -33,6 +33,8 @@ export interface PlanSet {
   readonly plan: JsonObject | null;
   /** Under what the system that sends invoices knows the tenant. */
   readonly account?: string;
+  /** The decision of two people it came from. */
+  readonly change?: string;
 }
 export interface PlanName {
   readonly id: string;
@@ -53,15 +55,18 @@ export interface CountState {
   readonly free: readonly string[];
   /** The plan that is in force and those to come, by their first period. */
   readonly plans: readonly PlanSet[];
+  /** The record that decided on the plan last. */
+  readonly planAt: number;
   /** Notices that were given: `<period>:<measure>:<near or reached>`. */
   readonly noted: readonly string[];
 }
-export const NO_COUNT: CountState = Object.freeze({ after: 0, months: Object.freeze({}), modelsThrough: 0, free: Object.freeze([]), plans: Object.freeze([]), noted: Object.freeze([]) });
+export const NO_COUNT: CountState = Object.freeze({ after: 0, months: Object.freeze({}), modelsThrough: 0, free: Object.freeze([]), plans: Object.freeze([]), planAt: 0, noted: Object.freeze([]) });
 
 /** A statement of the ledger about a period, and what became of it. */
 export interface Closing {
   readonly period: string;
   readonly sequence: number;
+  readonly hash: Digest;
   /** `closed`: its figures are the count. `stated`: the records it is about are not all there, so it is taken as signed. `passed_over`: something came in between, or it is wrong. */
   readonly as: 'closed' | 'stated' | 'passed_over';
   readonly figures: Figures;
@@ -161,20 +166,23 @@ export function planFor(state: Pick<CountState, 'plans'>, period: string): PlanS
 }
 export const nameOfPlan = (set: PlanSet | undefined): PlanName | null => (set?.plan ? { id: String(set.plan['id']), version: Number(set.plan['version']) } : null);
 
-/** A later decision takes the place of what was decided before it for the same time on. */
+/**
+ * A later decision takes the place of what was decided before it for the same time on. Each names
+ * the one it was made over, so that of two that were made over the same one only the first holds.
+ */
 function plan(state: CountState, record: LedgerRecord): CountState {
-  const { from, plan: content, account } = dataOf(record);
-  if (!isPeriod(from)) return state;
+  const { from, plan: content, account, change, over } = dataOf(record);
+  if (!isPeriod(from) || (over !== state.planAt && !(state.part !== undefined && state.planAt === 0))) return state;
   const open = openPeriod(state) ?? from;
   const first = from < open ? open : from;
-  const set: PlanSet = { from: first, plan: typeof content === 'object' && content !== null ? (content as JsonObject) : null, ...(typeof account === 'string' ? { account } : {}) };
-  return { ...state, plans: [...state.plans.filter((one) => one.from < first), set] };
+  const set: PlanSet = { from: first, plan: typeof content === 'object' && content !== null ? (content as JsonObject) : null, ...(typeof account === 'string' ? { account } : {}), ...(typeof change === 'string' ? { change } : {}) };
+  return { ...state, plans: [...state.plans.filter((one) => one.from < first), set], planAt: record.sequence };
 }
 
 function closing(state: CountState, record: LedgerRecord): { readonly state: CountState; readonly closing?: Closing } {
   const { period, figures, plan: named, through } = dataOf(record);
   if (!isPeriod(period) || typeof figures !== 'object' || figures === null) return { state };
-  const stated = { period, sequence: record.sequence, figures: figures as unknown as Figures, plan: (named ?? null) as unknown as PlanName | null, through: wholeOf(through), recordedAt: record.recordedAt };
+  const stated = { period, sequence: record.sequence, hash: record.hash, figures: figures as unknown as Figures, plan: (named ?? null) as unknown as PlanName | null, through: wholeOf(through), recordedAt: record.recordedAt };
   const unseen = state.part !== undefined && period <= state.part;
   if ((state.open !== undefined || !unseen) && period !== state.open) return { state, closing: { ...stated, as: 'passed_over' } };
   const same = canonicalJson(figures) === canonicalJson(figuresIn(state, period)) && canonicalJson(stated.plan) === canonicalJson(nameOfPlan(planFor(state, period)));

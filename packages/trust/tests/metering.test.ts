@@ -164,7 +164,7 @@ test('a statement that differs from the records is found by the check', () => {
   const records = new Records();
   records.turn('t1');
   records.now = Date.parse('2027-02-01T01:30:00.000Z');
-  records.close('2027-01', { figures: { ...NO_FIGURES, turns: 2, messages: { web: 1 } } });
+  records.close('2027-01', { figures: { ...NO_FIGURES, turns: 2, messages: { web: 1 } } as unknown as JsonObject });
   const { ok, wrong } = records.recount();
   assert.equal(ok, false);
   assert.deepEqual(wrong.map(({ period, stated, counted }) => [period, stated.turns, counted.turns]), [['2027-01', 2, 1]]);
@@ -172,7 +172,7 @@ test('a statement that differs from the records is found by the check', () => {
 
 test('a statement that names another plan than the ledger is found as well', () => {
   const records = new Records();
-  records.entry('metering.plan.set', { from: '2027-01', plan: { id: 'small', version: 1 } });
+  records.entry('metering.plan.set', { from: '2027-01', plan: { id: 'small', version: 1 }, over: 0 });
   records.now = Date.parse('2027-02-01T01:30:00.000Z');
   records.close('2027-01', { plan: { id: 'small', version: 2 } });
   assert.equal(records.recount().ok, false);
@@ -195,7 +195,7 @@ test('without its first records a period is taken as signed, and the one after i
 
 test('a plan holds from its period on; a later decision takes the place of what it follows; a closed period keeps its own', () => {
   const records = new Records();
-  const set = (from: string, id: string | null) => records.entry('metering.plan.set', { from, plan: id === null ? null : { id, version: 1 } });
+  const set = (from: string, id: string | null, over = records.counted().state.planAt) => records.entry('metering.plan.set', { from, plan: id === null ? null : { id, version: 1 }, over });
   const of = (period: string) => planFor(records.counted().state, period)?.plan?.['id'];
   set('2027-02', 'small');
   assert.deepEqual([of('2027-01'), of('2027-02'), of('2027-09')], [undefined, 'small', 'small']);
@@ -208,6 +208,8 @@ test('a plan holds from its period on; a later decision takes the place of what 
   assert.equal(of('2027-02'), 'late', 'the closed period is not touched, and the plan holds from the open one on');
   set('2027-03', null);
   assert.deepEqual([of('2027-02'), of('2027-03')], ['late', undefined]);
+  set('2027-02', 'over', records.counted().state.planAt - 1);
+  assert.equal(of('2027-02'), 'late', 'one that was made over an older decision does not hold');
 });
 
 test('turns are remembered as counted for two days and not for ever', () => {

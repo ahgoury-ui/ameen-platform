@@ -180,7 +180,7 @@ class Desk implements CaseDesk {
     const write = this.#deps.cases.recorder(scope, caseId, staffOf(principal));
     await this.#inMine(scope, caseId, principal, 'note', async (now) => {
       // Pressed twice. The same words later are another note.
-      if (now.notes.some(({ by, text: there, at }) => by === note.by && there === note.text && Date.parse(note.at) - Date.parse(at) < TWICE_MS)) return undefined;
+      if (now.notes.some(({ by, text: there, at }) => by === note.by && there === note.text && Math.abs(Date.parse(note.at) - Date.parse(at)) < TWICE_MS)) return undefined;
       if (now.notes.length >= CASE_BOUNDS.notes) throw fail(ErrorCodes.CONFLICT, 'case_no_room');
       await write('runtime.case.note', { characters: note.text.length });
       return [{ type: 'note', data: note }];

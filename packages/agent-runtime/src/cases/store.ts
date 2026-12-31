@@ -288,9 +288,11 @@ export class CaseStore {
    * with the case, when it is still there.
    */
   async settle(scope: TenantScope, id: string): Promise<CaseState | undefined> {
-    const { events } = await this.#events(scope, id);
+    const { events, last } = await this.#events(scope, id);
     const state = foldCase(events);
     if (!state) {
+      // An erasure that stopped before it had removed what it closed.
+      if (events.length > 0) await this.#deps.events.trim(scope, caseStream(id), last + 1);
       await this.#deps.documents.delete(scope, CASES, id);
       return undefined;
     }

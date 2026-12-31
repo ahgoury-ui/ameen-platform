@@ -69,6 +69,8 @@ export class People {
     this.#cancel();
     this.#view = view.state === 'unknown' ? { ...this.#view, messages: [] } : view;
     for (const message of view.messages) if (!this.#shown.has(message.id)) this.#show(message);
+    // Named by the next question also when it stood here before: the server gives again what nobody named.
+    this.#last = view.messages.at(-1)?.id ?? this.#last;
     this.#draw();
     if (view.askAgainMs !== undefined) this.#wait(view.askAgainMs, view.askAgainMs);
   }
@@ -100,7 +102,6 @@ export class People {
   #show({ id, from, name, text }: HandoffMessage): void {
     const { document, line } = this.#options;
     this.#shown.add(id);
-    this.#last = id;
     const words = text.split('\n').filter((one) => one.trim() !== '').map((one) => element(document, 'p', { text: one, attributes: { dir: 'auto' } }));
     const { person = '', notice = '' } = this.#talk?.texts ?? {};
     if (from === 'person') line([element(document, 'h3', { className: 'from', text: `${name} · ${person}`, attributes: { dir: 'auto' } }), ...words], 'theirs person', `${name}, ${person}`);

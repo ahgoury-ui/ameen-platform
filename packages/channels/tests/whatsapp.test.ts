@@ -170,6 +170,9 @@ test('a message is one turn however often it comes, and only of a customer of th
   assert.notEqual(one.idempotencyKey, other.idempotencyKey);
   assert.ok(!one.idempotencyKey?.includes('wamid'));
   assert.deepEqual([one.customer, one.channel], [{ id: 'line:whatsapp:abc', authLevel: 'identified' }, { kind: 'whatsapp', address: 'line:whatsapp:abc' }]);
+  // Whoever asks goes along whole, as on the web, with the labels of what they may read.
+  const member = who({ id: 'cust-1', accessLabels: ['members'] });
+  assert.deepEqual((await channel.toTurn(scope, inbound, member)).principal, member);
   await assert.rejects(channel.toTurn(scope, inbound, who({ tenantId: 'demo-bank' as never })), code('tenant_scope_violation'));
   await assert.rejects(channel.toTurn(scope, inbound, who({ kind: 'staff' })), code('forbidden'));
   assert.throws(() => channel.fromResponse(tenantScope('demo-bank'), response()), code('tenant_scope_violation'));

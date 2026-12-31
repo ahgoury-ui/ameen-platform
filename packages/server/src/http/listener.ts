@@ -10,11 +10,13 @@ import { readJson } from './body.js';
 import type { Arrival, Entrance, Visit } from './enter.js';
 import { HttpError, isFault, sendError, sendJson, type Headers } from './reply.js';
 import type { Streams } from './stream.js';
+import { WHATSAPP_ENDPOINTS, type WhatsAppHttp } from './whatsapp.js';
 
 export interface ListenerOptions {
   readonly entrance: Entrance;
   readonly api: Api;
   readonly admin: Admin;
+  readonly whatsapp: WhatsAppHttp;
   readonly assets: Assets;
   readonly streams: Streams;
   readonly channel: WebChannel;
@@ -127,6 +129,7 @@ class Requests implements Listener {
       if (!this.#accepting) throw new HttpError(ErrorCodes.UNAVAILABLE, 503, 'stopping', 1);
       if (this.#running > this.#options.maxInFlight) throw new HttpError(ErrorCodes.UNAVAILABLE, 503, 'busy', 1);
       if (this.#options.admin.owns(url.pathname)) await this.#admin(request, response, url, (tenant) => (arrival = { tenant, cors: {} }));
+      else if (this.#options.whatsapp.owns(url.pathname)) await this.#whatsapp(request, response, url, (tenant) => (arrival = { tenant, cors: {} }));
       else await this.#route(request, response, url, (known) => (arrival = known));
     } catch (error) {
       outcome = toPlatformError(error).code;
@@ -149,7 +152,7 @@ class Requests implements Listener {
 
   #knows(url: URL): boolean {
     // Which of the many it was may name something of a tenant's, and is not for a log line.
-    return url.pathname === '/widget' || ENDPOINTS.some((endpoint) => endpoint.endsWith(` ${url.pathname}`));
+    return url.pathname === '/widget' || [...ENDPOINTS, ...WHATSAPP_ENDPOINTS].some((endpoint) => endpoint.endsWith(` ${url.pathname}`));
   }
 
   async #route(request: IncomingMessage, response: ServerResponse, url: URL, onArrival: (arrival: Arrival) => void): Promise<void> {
@@ -176,6 +179,11 @@ class Requests implements Listener {
   async #admin(request: IncomingMessage, response: ServerResponse, url: URL, onArrival: (tenant: Tenant) => void): Promise<void> {
     const { admin } = this.#options;
     await this.#withPlace(`${ADMIN} ${request.headers.host ?? ''}`.slice(0, 280), () => admin.serve(request, response, url, ({ tenant }) => void (tenant && onArrival(tenant))));
+  }
+
+  /** Places of their own too: what the provider sends in a rush does not keep the tenant's web page from being served. */
+  async #whatsapp(request: IncomingMessage, response: ServerResponse, url: URL, onArrival: (tenant: Tenant) => void): Promise<void> {
+    await this.#withPlace(`whatsapp ${request.headers.host ?? ''}`.slice(0, 280), () => this.#options.whatsapp.serve(request, response, url, ({ tenant }) => onArrival(tenant)));
   }
 
   /** One of the places a tenant has. When all are taken it waits outside, and the places of others stay free. */

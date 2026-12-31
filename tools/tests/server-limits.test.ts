@@ -4,6 +4,7 @@ import { connect } from 'node:net';
 import { test } from 'node:test';
 import { tenantScope } from '@ameen/kernel';
 import { ENDPOINTS } from '../../packages/server/src/http/listener.js';
+import { WHATSAPP_ENDPOINTS } from '../../packages/server/src/http/whatsapp.js';
 import { BODY_STATUSES, ERROR_STATUSES } from '../../packages/server/src/http/reply.js';
 import { demoStaff } from '../lib/demo.mjs';
 import { SITE, key, worldOf } from './server-helpers.js';
@@ -121,7 +122,7 @@ test('the description of the API names the endpoints there are, and health needs
   const world = await worldOf(t);
   const { json } = await world.call('nobody', '/openapi.json');
   const described = Object.entries(json.paths as Record<string, object>).flatMap(([path, methods]) => Object.keys(methods).map((method) => `${method.toUpperCase()} ${path}`));
-  assert.deepEqual(described.sort(), [...ENDPOINTS, 'GET /livez', 'GET /readyz'].sort());
+  assert.deepEqual(described.sort(), [...ENDPOINTS, ...WHATSAPP_ENDPOINTS, 'GET /livez', 'GET /readyz'].sort());
   // Every status the server can answer with is described, and no other: 200, and what an error can become.
   for (const endpoint of ENDPOINTS) {
     const [method = '', path = ''] = endpoint.split(' ');

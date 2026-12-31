@@ -1,0 +1,172 @@
+/**
+ * How a line becomes a customer who has signed in. A link with a random code, once and for ten
+ * minutes; the tenant's identity provider; and then eight digits that the page shows and the
+ * customer types in the conversation. Without the digits a link would be a trap: whoever sends
+ * theirs to somebody else would be signed in as them. Decision 0124.
+ */
+import { ErrorCodes, isPlatformError, isoTimestamp, type AuditLedgerPort, type Clock, type CryptoRegistry, type ErasurePort, type JsonObject, type KeyValueStore, type Principal, type TenantScope } from '@ameen/kernel';
+import { keyOf, lineOf, type Pressed, type People, type Person, type SignedIn } from './people.js';
+
+export const SIGNINS = 'server.whatsapp.signins';
+const LINK_MS = 10 * 60_000;
+const LONGEST_MS = 3_600_000;
+const TRIES = 5;
+const DIGITS = 8;
+
+/** What is kept of a link: whose conversation it is for, and what the browser that opened it has to bring back. */
+interface Link {
+  readonly line: string;
+  readonly until: number;
+  readonly flow?: JsonObject;
+}
+export interface SigningDeps {
+  readonly kv: KeyValueStore;
+  readonly people: People;
+  readonly crypto: Pick<CryptoRegistry, 'hash' | 'randomToken' | 'randomBytes' | 'constantTimeEqual'>;
+  readonly clock: Clock;
+  readonly ledger: Pick<AuditLedgerPort, 'append'>;
+  readonly erasures: ErasurePort;
+}
+export type Typed = 'wrong' | 'over' | { readonly signedIn: SignedIn };
+
+export interface Signing {
+  /** A new code for the line. An earlier one is of no use any more. */
+  offer(scope: TenantScope, line: string): Promise<string | undefined>;
+  /** The link of a code, as long as it can be used. */
+  open(scope: TenantScope, code: string): Promise<{ readonly link: Link; readonly person: Person } | undefined>;
+  /** Notes what a browser has to bring back. */
+  leave(scope: TenantScope, code: string, flow: JsonObject): Promise<boolean>;
+  /** Somebody signed in: gives the digits to show. The link is used up by it. */
+  arrive(scope: TenantScope, code: string, who: Principal, name: string | undefined): Promise<string | undefined>;
+  /** What was typed, when digits are waited for. `undefined`: they are not, or it is something else. */
+  type(scope: TenantScope, line: string, person: Person, text: string, itemId: string): Promise<Typed | undefined>;
+  /** Ends a sign-in, and the conversation with it. Says whether there was one. */
+  end(scope: TenantScope, line: string, why: 'asked' | 'moved'): Promise<boolean>;
+}
+
+/** Digits as somebody types them: also Arabic ones, and with spaces between them. */
+export function digitsIn(text: string): string | undefined {
+  const plain = text.trim().replace(/[\u0660-\u0669]/g, (sign) => String(sign.charCodeAt(0) - 0x660)).replace(/[\u06f0-\u06f9]/g, (sign) => String(sign.charCodeAt(0) - 0x6f0)).replace(/[\s-]/g, '');
+  return new RegExp(`^\\d{${DIGITS}}$`).test(plain) ? plain : undefined;
+}
+const SIGN_OUT = new Set(['sign out', 'signout', 'log out', 'logout', 'تسجيل الخروج', 'تسجيل خروج']);
+export const asksToSignOut = (input: Pressed): boolean => input.kind === 'text' && SIGN_OUT.has(input.text.trim().toLowerCase().replace(/[.!\u200e\u200f]/g, '').replace(/\s+/g, ' '));
+
+class Links implements Signing {
+  readonly #deps: SigningDeps;
+
+  constructor(deps: SigningDeps) {
+    this.#deps = deps;
+  }
+
+  #now(): number {
+    return this.#deps.clock.now();
+  }
+
+  #digest(code: string): string {
+    return this.#deps.crypto.hash('sha-256', code).value;
+  }
+
+  #digitsDigest(line: string, digits: string): string {
+    return this.#digest(`${line}\n${digits}`);
+  }
+
+  async #linkOf(scope: TenantScope, code: string): Promise<{ readonly link: Link; readonly version: number } | undefined> {
+    if (!/^[A-Za-z0-9_-]{20,128}$/.test(code)) return undefined;
+    const found = await this.#deps.kv.get<JsonObject>(scope, SIGNINS, this.#digest(code));
+    return found && { link: found.value as unknown as Link, version: found.version };
+  }
+
+  /** Eight digits, each as likely as the other. */
+  #random(): string {
+    let digits = '';
+    while (digits.length < DIGITS) for (const byte of this.#deps.crypto.randomBytes(16)) if (byte < 250 && digits.length < DIGITS) digits += String(byte % 10);
+    return digits;
+  }
+
+  #note(scope: TenantScope, line: string, type: string, data: JsonObject, who = line): Promise<unknown> {
+    return this.#deps.ledger.append(scope, { type, actor: { kind: 'customer', id: who }, subject: line, data, occurredAt: isoTimestamp(this.#deps.clock) });
+  }
+
+  async open(scope: TenantScope, code: string): Promise<{ readonly link: Link; readonly person: Person } | undefined> {
+    const found = await this.#linkOf(scope, code);
+    if (!found || found.link.until <= this.#now()) return undefined;
+    const person = await this.#deps.people.get(scope, lineOf(found.link.line));
+    // Only the last link counts, and only until somebody signed in by it.
+    return person?.signing?.link === this.#digest(code) && person.signing.digits === undefined ? { link: found.link, person } : undefined;
+  }
+
+  async offer(scope: TenantScope, line: string): Promise<string | undefined> {
+    const { kv, people, crypto } = this.#deps;
+    const code = crypto.randomToken(32);
+    const until = this.#now() + LINK_MS;
+    const link: Link = { line: keyOf(line), until };
+    await kv.set(scope, SIGNINS, this.#digest(code), link as unknown as JsonObject, { ttlMs: LINK_MS });
+    const person = await people.change(scope, line, (old) => ({ ...old, signing: { link: this.#digest(code), until } }));
+    return person && code;
+  }
+
+  async leave(scope: TenantScope, code: string, flow: JsonObject): Promise<boolean> {
+    const { kv } = this.#deps;
+    const [there, found] = [await this.open(scope, code), await this.#linkOf(scope, code)];
+    if (!there || !found) return false;
+    await kv.set(scope, SIGNINS, this.#digest(code), { ...found.link, flow } as unknown as JsonObject, { ifVersion: found.version, ttlMs: Math.max(1, found.link.until - this.#now()) });
+    return true;
+  }
+
+  async arrive(scope: TenantScope, code: string, who: Principal, name: string | undefined): Promise<string | undefined> {
+    const { kv, people } = this.#deps;
+    const found = await this.open(scope, code);
+    if (!found) return undefined;
+    const [digits, line, at] = [this.#random(), lineOf(found.link.line), this.#now()];
+    const ends = Date.parse(who.expiresAt ?? '');
+    const until = Math.min(at + LONGEST_MS, Number.isFinite(ends) ? ends : at + LONGEST_MS);
+    let mine = false;
+    await people.change(scope, line, (old) => {
+      // Of two browsers with one link, one signs in.
+      mine = old.signing?.link === this.#digest(code) && old.signing.digits === undefined;
+      return mine ? { ...old, signing: { link: this.#digest(code), until: at + LINK_MS, digits: this.#digitsDigest(line, digits), tries: 0, who: { customerId: who.id, level: who.authLevel, ...(who.accessLabels ? { labels: [...who.accessLabels] } : {}), ...(name === undefined ? {} : { name }), since: who.authenticatedAt, until } } } : undefined;
+    });
+    await kv.delete(scope, SIGNINS, this.#digest(code));
+    return mine ? digits : undefined;
+  }
+
+  async type(scope: TenantScope, line: string, { signing, signedIn }: Person, text: string, itemId: string): Promise<Typed | undefined> {
+    const { people, crypto, erasures } = this.#deps;
+    if (signedIn?.by === itemId) return { signedIn };
+    const typed = digitsIn(text);
+    if (typed === undefined || signing?.digits === undefined || !signing.who || signing.until <= this.#now()) return undefined;
+    const { who } = signing;
+    if (!crypto.constantTimeEqual(this.#digitsDigest(line, typed), signing.digits)) {
+      const tries = (signing.tries ?? 0) + 1;
+      await people.change(scope, line, ({ signing: _old, ...rest }) => (tries >= TRIES ? rest : { ...rest, signing: { ...signing, tries } }));
+      if (tries >= TRIES) await this.#note(scope, line, 'whatsapp.sign_in.refused', { reason: 'digits' });
+      return tries >= TRIES ? 'over' : 'wrong';
+    }
+    const stamp = await erasures.stamp(scope, who.customerId);
+    await people.link(scope, who.customerId, line);
+    await this.#note(scope, line, 'whatsapp.sign_in.begun', { level: who.level, until: new Date(who.until).toISOString() }, who.customerId);
+    // Another conversation: nothing that was asked before is answered by whoever has signed in now.
+    const next = await people.change(scope, line, ({ to, host, at, locale }) => ({ to, host, at, locale, sessionId: people.newSession(), signedIn: { ...who, by: itemId } }));
+    try {
+      await erasures.holds(scope, who.customerId, stamp);
+    } catch (error) {
+      if (isPlatformError(error) && error.code === ErrorCodes.CONFLICT) await people.forget(scope, line);
+      throw error;
+    }
+    return next?.signedIn && { signedIn: next.signedIn };
+  }
+
+  async end(scope: TenantScope, line: string, why: 'asked' | 'moved'): Promise<boolean> {
+    const { people } = this.#deps;
+    let had = false;
+    await people.change(scope, line, ({ to, host, at, locale, signedIn }) => {
+      had = signedIn !== undefined;
+      return { to, host, at, locale, sessionId: people.newSession() };
+    });
+    if (had) await this.#note(scope, line, 'whatsapp.sign_in.ended', { why });
+    return had;
+  }
+}
+
+export const createSigning = (deps: SigningDeps): Signing => new Links(deps);

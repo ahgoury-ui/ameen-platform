@@ -39,6 +39,14 @@ export interface StaffArrival {
   readonly tenant?: Tenant;
 }
 
+/** A request of which only the host is known, and with it the tenant. */
+export interface HostArrival {
+  readonly host: string;
+  readonly address: string;
+  readonly scope: TenantScope;
+  readonly tenant: Tenant;
+}
+
 export interface EntranceOptions {
   readonly addresses: Addresses;
   readonly identity: Identity;
@@ -61,6 +69,11 @@ export interface Entrance {
   /** Signs the caller in and counts the request. */
   admit(request: IncomingMessage, arrival: Arrival): Promise<Visit>;
   arriveForStaff(request: IncomingMessage): Promise<StaffArrival>;
+  /**
+   * The tenant of a host, for a notice of a provider and for a page a customer was sent to. `few`:
+   * the customers of a tenant come through few addresses there, so the limit of an address does not hold.
+   */
+  arriveAtHost(request: IncomingMessage, options: { readonly few: boolean }): Promise<HostArrival>;
   /** Signs in a member of staff and nobody else. */
   admitStaff(arrival: StaffArrival, credential: InboundCredential): Promise<Principal>;
 }
@@ -190,6 +203,15 @@ class Door implements Entrance {
     if (consoleHost !== undefined && host.replace(/:\d{1,5}$/, '') === consoleHost) return { level: 'platform', host, address, scope: reservedScope(platformScope()) };
     const tenant = await this.#tenantAt(host, address);
     return { level: 'tenant', host, address, scope: tenantScope(tenant.id), tenant };
+  }
+
+  async arriveAtHost(request: IncomingMessage, { few }: { readonly few: boolean }): Promise<HostArrival> {
+    const { addresses } = this.#options;
+    const address = addresses.client(request);
+    if (!few && this.#gate.hit(address).over) throw new HttpError(ErrorCodes.RATE_LIMITED, 429, 'address_over_limit', 60);
+    const host = (addresses.host(request) ?? '').slice(0, 262).toLowerCase();
+    const tenant = await this.#tenantAt(host, address);
+    return { host, address, scope: tenantScope(tenant.id), tenant };
   }
 
   async admitStaff(arrival: StaffArrival, credential: InboundCredential): Promise<Principal> {

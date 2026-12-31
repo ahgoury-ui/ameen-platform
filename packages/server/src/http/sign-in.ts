@@ -32,7 +32,7 @@ export interface SignInOptions {
 }
 
 /** What is remembered in the browser between leaving for the issuer and coming back. */
-interface Flow {
+export interface Flow {
   readonly state: string;
   readonly nonce: string;
   readonly verifier: string;
@@ -105,7 +105,7 @@ function cookieJar(production: boolean) {
 }
 
 /** The issuer answers with JSON; whatever else it says stays here. */
-async function exchange({ outbound }: SignInOptions, tenantId: string, { tokenEndpoint, clientId }: IssuerSignIn, form: Readonly<Record<string, string>>): Promise<string> {
+export async function exchange({ outbound }: Pick<SignInOptions, 'outbound'>, tenantId: string, { tokenEndpoint, clientId }: IssuerSignIn, form: Readonly<Record<string, string>>): Promise<string> {
   const pinned = await outbound.check(tenantId, tokenEndpoint);
   const body = new URLSearchParams({ grant_type: 'authorization_code', client_id: clientId, ...form }).toString();
   const reply = await outbound.send(pinned, { method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' }, body, maxResponseBytes: MAX_REPLY, timeoutMs: 10_000 });
@@ -138,7 +138,7 @@ function endedList({ storage, crypto, clock }: SignInOptions) {
 }
 
 /** Where the browser is sent to sign in, and what it asks for there. */
-function askedAt(signIn: IssuerSignIn, flow: Flow, callback: string, tenantId: string, challenge: string): string {
+export function askedAt(signIn: IssuerSignIn, flow: Flow, callback: string, tenantId: string, challenge: string): string {
   const url = new URL(signIn.authorizationEndpoint);
   const wanted: Record<string, string> = { response_type: 'code', client_id: signIn.clientId, redirect_uri: callback, scope: signIn.scope ?? 'openid', state: flow.state, nonce: flow.nonce, code_challenge: challenge, code_challenge_method: 'S256' };
   if (signIn.tenantParameter !== undefined) wanted[signIn.tenantParameter] = tenantId;

@@ -21,7 +21,7 @@ import { createSignIn } from './http/sign-in.js';
 import { createStreams, type Streams } from './http/stream.js';
 import { createLog, errorFields, type Log } from './log.js';
 import type { Fetcher } from '@ameen/model-gateway';
-import { createModules, type Modules } from './modules.js';
+import { createModules, jobLeaseMs, type Modules } from './modules.js';
 import { countersOf, createMonitor, type Counters, type Monitor } from './monitor.js';
 import { checkConfig } from './preflight.js';
 import { createRefusals, type Refusals } from './refusals.js';
@@ -31,6 +31,7 @@ import type { StoreAdapter } from '@ameen/store';
 import type { PictureReader } from '@ameen/knowledge';
 import { parseOperatorSettings, type OperatorSettings } from './settings.js';
 import { createTelemetry, type TelemetryOptions } from './telemetry/index.js';
+import { createWhatsAppHttp } from './http/whatsapp.js';
 import { createWorker, type Worker } from './worker.js';
 
 export interface ServerOptions {
@@ -129,7 +130,8 @@ async function listenerOf(modules: Modules, log: Log, refusals: Refusals, stream
   const admin = createAdmin({ entrance, controlPlane: modules.controlPlane, signIn, failures: modules.failures, ledger: trust.ledger, clock, assets: console, description: JSON.stringify(describeRoutes(modules.controlPlane.routes, '/admin/api')), refusals, log, bodyMs: 10_000, production: config.environment === 'production' });
   const openapi = JSON.stringify(JSON.parse(await readFile(new URL('../openapi.json', import.meta.url), 'utf8')));
   const ready = (): Promise<boolean> => store.platform.ready(platformScope()).then(() => true);
-  return createListener({ entrance, api, admin, assets, streams, channel, openapi, ids: createIdGenerator({ clock }), log, telemetry: modules.telemetry.port, ready, maxInFlight: config.limits.requestsInFlight, maxPerTenant: config.limits.tenantRequestsInFlight });
+  const whatsapp = createWhatsAppHttp({ entrance, whatsapp: modules.whatsapp, identity, outbound: modules.outbound, refusals, crypto: cryptoRegistry, clock, log, bodyMs: 10_000, production: config.environment === 'production' });
+  return createListener({ entrance, api, admin, whatsapp, assets, streams, channel, openapi, ids: createIdGenerator({ clock }), log, telemetry: modules.telemetry.port, ready, maxInFlight: config.limits.requestsInFlight, maxPerTenant: config.limits.tenantRequestsInFlight });
 }
 
 function httpServer(listener: Listener, { role, limits, server: { keepAliveMs } }: PlatformConfig): Server {
@@ -224,7 +226,7 @@ export async function startServer(options: ServerOptions): Promise<PlatformServe
     const listener = await listenerOf(modules, log, refusals, streams);
     const counters = (): Counters => countersOf(modules, refusals, caretaker);
     const monitor = createMonitor({ counters, refresh: () => modules.mode.refresh(), telemetry: telemetry.port, log });
-    const worker = role === 'edge' ? undefined : createWorker({ store: modules.store, runtime: modules.runtime, retention: modules.trust.retention, knowledge: modules.knowledge, prepare: (scope) => modules.web.get(scope), clock, log, workerId: nodeId, leaseMs: 2 * config.limits.turnTimeoutMs + 60_000 });
+    const worker = role === 'edge' ? undefined : createWorker({ store: modules.store, runtime: modules.runtime, retention: modules.trust.retention, knowledge: modules.knowledge, whatsapp: modules.whatsapp, prepare: (scope) => modules.web.get(scope), clock, log, workerId: nodeId, leaseMs: jobLeaseMs(config) });
     const exporter = role === 'edge' ? undefined : createExporter({ platform: modules.store.platform, delivery: modules.securityExport.delivery, telemetry: telemetry.port, log, now: () => clock.now() });
     const http = httpServer(listener, config);
     const port = await listen(http, server.host, server.port);

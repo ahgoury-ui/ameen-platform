@@ -22,6 +22,7 @@ import { checkConfig, checkRoutes } from '../src/preflight.js';
 import { parseOperatorSettings } from '../src/settings.js';
 import { normaliseOrigin } from '../src/web-settings.js';
 import { createWorker } from '../src/worker.js';
+import { WHATSAPP_QUEUE } from '../src/whatsapp/index.js';
 
 const START = Date.parse('2026-12-24T08:00:00.000Z');
 const from = (peer: string, headers: Record<string, string> = {}): IncomingMessage => ({ socket: { remoteAddress: peer }, headers: { host: 'demo-shop.example', ...headers } }) as unknown as IncomingMessage;
@@ -130,6 +131,7 @@ test('work on documents has a lane of its own: a turn is taken up while every pl
   await store.storage.jobs.enqueue(scope, { queue: RESUME_QUEUE, payload: { sessionKey: 'k', turnId: 't' } });
   await store.storage.jobs.enqueue(scope, { queue: RUN_QUEUE, payload: { runId: 'run-1', at: 7 } });
   await store.storage.jobs.enqueue(scope, { queue: CASE_QUEUE, payload: { caseId: 'case-1', at: 9 } });
+  await store.storage.jobs.enqueue(scope, { queue: WHATSAPP_QUEUE, payload: { line: 'line-1' } });
   let [reading, most, resumed] = [0, 0, false];
   const looked: string[] = [];
   let letGo = (): void => undefined;
@@ -137,6 +139,7 @@ test('work on documents has a lane of its own: a turn is taken up while every pl
   const worker = createWorker({
     store, clock, log: () => undefined, workerId: 'w', leaseMs: 60_000, prepare: async () => undefined, retention: { handlePurgeJob: async () => assert.fail('no purge') },
     runtime: { resume: async () => ((resumed = true), 'done'), runs: { look: async (_scope: unknown, { runId, at }: { runId: string; at?: number }) => (looked.push(`${runId} ${at}`), 'done') } as unknown as WorkflowRuns, desk: { look: async (_scope: unknown, { caseId, at }: { caseId: string; at?: number }) => (looked.push(`${caseId} ${at}`), 'done') } as unknown as CaseDesk },
+    whatsapp: { run: async (_scope, line) => (looked.push(line), 'done') },
     knowledge: { handle: async (its, job) => {
       most = Math.max(most, (reading += 1));
       await held;
@@ -145,10 +148,10 @@ test('work on documents has a lane of its own: a turn is taken up while every pl
     } },
   } as Parameters<typeof createWorker>[0]);
   const round = worker.once();
-  for (let tries = 0; tries < 200 && !(resumed && looked.length === 2 && reading === 4); tries += 1) await new Promise((resolve) => setTimeout(resolve, 5));
-  assert.deepEqual([resumed, [...looked].sort(), reading], [true, ['case-1 9', 'run-1 7'], 4]);
+  for (let tries = 0; tries < 200 && !(resumed && looked.length === 3 && reading === 4); tries += 1) await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.deepEqual([resumed, [...looked].sort(), reading], [true, ['case-1 9', 'line-1', 'run-1 7'], 4]);
   letGo();
-  assert.equal(await round, 7);
+  assert.equal(await round, 8);
   assert.deepEqual([await worker.once(), await worker.once(), most], [4, 0, 4]);
 });
 

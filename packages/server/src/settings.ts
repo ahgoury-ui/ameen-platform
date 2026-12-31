@@ -6,6 +6,7 @@
 import type { AllowEntry, TokenService } from '@ameen/action-gateway';
 import { ErrorCodes, PlatformError, isSecretRef } from '@ameen/kernel';
 import { DEFAULT_KNOWLEDGE_LIMITS, PICTURE_LANGUAGES, type KnowledgeLimits, type Nearness, type PictureLanguage } from '@ameen/knowledge';
+import { PROVIDER_API } from './whatsapp/settings.js';
 import { DEFAULT_READING, type ReadingSettings } from './reader/index.js';
 
 /** A remote secret store, by its scheme, with the settings of its adapter. */
@@ -37,6 +38,8 @@ export interface OperatorSettings {
   readonly apiKeyPeppers: readonly string[];
   /** Purposes a customer must have agreed to before an action that is not public runs for them. */
   readonly requiredConsent: readonly string[];
+  /** Where the provider of WhatsApp is reached, with the version of its interface. Another address is for a simulator. */
+  readonly whatsappApi: string;
   /** How much knowledge one tenant may hold, what nearness is worth for each embedding model, and the private or plain origins whose pages may be read as documents: never those of `outbound`. `addresses`: whether web addresses are read as documents at all; when nobody says, only where documents are read without a network. `reading`: how much one document may cost to read. `pictures`: absent, no picture is read. */
   readonly knowledge: { readonly addresses: boolean; readonly outbound: readonly AllowEntry[]; readonly limits: Partial<KnowledgeLimits>; readonly nearness: Readonly<Record<string, Nearness>>; readonly reading: Partial<ReadingSettings>; readonly pictures?: PictureSettings };
 }
@@ -117,6 +120,12 @@ function readKnowledge(value: unknown, closedReader: boolean): OperatorSettings[
   return { addresses, outbound: readAllow(outbound, 'knowledge.outbound'), limits: wanted as Partial<KnowledgeLimits>, nearness: nearness as Record<string, Nearness>, reading: readReading(reading), ...(pictures === undefined ? {} : { pictures: readPictures(pictures) }) };
 }
 
+function readApi(value: unknown): string {
+  const url = isText(value) && URL.canParse(value) ? new URL(value) : undefined;
+  if (!url || !['https:', 'http:'].includes(url.protocol) || url.username !== '' || url.password !== '' || url.search !== '' || url.hash !== '') throw invalid('whatsappApi', 'must be a web address with the version, without a query');
+  return url.href.replace(/\/+$/, '');
+}
+
 /**
  * Reads the settings file's text. Unknown settings are refused, so that a misspelled one is noticed.
  * `closedReader`: documents are read where there is no network, so web addresses are read unless the file says no.
@@ -128,7 +137,7 @@ export function parseOperatorSettings(text: string, schemes: readonly string[], 
   } catch {
     throw invalid('the file', 'is not JSON');
   }
-  const root = only(value, 'the file', ['outbound', 'tokenServices', 'secretStores', 'tenantSecretPrefixes', 'platformIssuers', 'reservedHosts', 'consoleHost', 'apiKeyPeppers', 'requiredConsent', 'knowledge']);
+  const root = only(value, 'the file', ['outbound', 'tokenServices', 'secretStores', 'tenantSecretPrefixes', 'platformIssuers', 'reservedHosts', 'consoleHost', 'apiKeyPeppers', 'requiredConsent', 'knowledge', 'whatsappApi']);
   const texts = (key: string): readonly string[] => {
     const list = root[key] ?? [];
     if (!isTexts(list)) throw invalid(key, 'must be a list of texts');
@@ -154,6 +163,7 @@ export function parseOperatorSettings(text: string, schemes: readonly string[], 
     ...(consoleHost === undefined ? {} : { consoleHost: consoleHost as string }),
     apiKeyPeppers: peppers,
     requiredConsent: texts('requiredConsent'),
+    whatsappApi: readApi(root['whatsappApi'] ?? PROVIDER_API),
     knowledge: readKnowledge(root['knowledge'] ?? {}, closedReader),
   });
 }

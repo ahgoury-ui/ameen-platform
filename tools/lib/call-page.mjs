@@ -25,7 +25,7 @@ const STYLE = `body{font:1rem/1.5 system-ui,sans-serif;margin:0 auto;max-width:3
 .mine{margin-inline-start:auto;background:#d7f0d9}
 #pad{display:grid;grid-template-columns:repeat(3,3.5rem);gap:.4rem;direction:ltr;margin:.5rem 0}#pad button{padding:.6rem}
 form,p{margin:.6rem 0}label{display:block;margin:.5rem 0}#words{width:100%;box-sizing:border-box}
-button,input,select{font:inherit}#note{font-weight:600;min-height:1.5em}code{overflow-wrap:anywhere}`;
+button,input,select{font:inherit;min-height:1.75rem}#aloud{width:1.75rem;vertical-align:middle}#note{font-weight:600;min-height:1.5em}code{overflow-wrap:anywhere}`;
 
 /** What runs in the browser. */
 const SCRIPT = String.raw`(() => {

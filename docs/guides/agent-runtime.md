@@ -118,7 +118,7 @@ For staff: `runs.list`, `runs.get`, `runs.decide`, `runs.report` and `runs.end`;
 Where a tenant has named queues, whatever policy, a limit or a workflow sends to a person, and whoever asks for one, opens a **case** (decision [0123](../decisions/0123-a-person-takes-over.md)). Without queues nothing of this happens, and the customer is told that nobody was told.
 
 - **While it waits** the assistant goes on, and what is said is added to the case. **While a person has it** the assistant is silent: no model, no action, and an open question is closed. The answer of a turn then has the status `with_person` and no text.
-- **`handoff` in an answer** says where the case stands, what was written to the customer since, and the way out. A client that waits asks `runtime.messages(scope, …)`, which the server has as `POST /v1/chat/messages`. A message counts as fetched when the client names it in its next question.
+- **`handoff` in an answer** says where the case stands, what was written to the customer since, and the way out. A client that waits asks `runtime.messages(scope, …)`, which the server has as `POST /v1/chat/messages`. A message counts as fetched when the client names it in its next question; what comes with the answer of a turn counts at once. What became of the case is given also while a message before it waits for the customer to sign in as they did, and that message comes after it. The state `unknown` says that it could not be looked up for this answer: what the client knew still holds.
 - **The settings** are `runtime.handoff`. They take effect by a change that a second person approves, because with them text of conversations is kept.
 - **Times** are jobs of the queue `CASE_QUEUE`, which the server's worker gives to `runtime.desk.look(scope, job)`: 72 hours of waiting, 15 minutes for whoever has it to answer (both to be set), 24 hours for the customer, 30 days for all of it.
 - **A summary** is made of what is on record. Where a deployment lets a model word answers, one words it beside the facts, and it is marked as that.
@@ -138,7 +138,7 @@ The dialogue state (the one open question and what it is about: a value, a confi
 
 A run of a workflow keeps the values it needs until it ends; the rest of its record goes with the retention rule `workflows`.
 
-With queues, the answer of each turn is kept with the customer's message and what the gateway did, for 24 hours at most, and goes into a case when one is opened. The text of a case goes 90 days after its end, for somebody who has not signed in after 24 hours; the rest with the retention rule `cases`, which can also shorten the 90 days.
+With queues, the answer of each turn is kept with the customer's message and what the gateway did, for 24 hours at most, and goes into a case when one is opened. The text of a case goes 90 days after its end, for somebody who has not signed in after 24 hours; the rest with the retention rule `cases`, which can also shorten the 90 days and which no pack sets by itself.
 
 `runtime.personal` is what requests about personal data and retention need: `source` gives out and erases what is kept about a customer, `target` purges the records of turns, `turnsOf` names a customer's turns. With the option `erasures` a turn that runs cannot undo an erasure: it ends without an answer (decision 0113).
 

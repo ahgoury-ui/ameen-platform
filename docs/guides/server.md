@@ -85,7 +85,7 @@ Retention runs as jobs, which the caretaker schedules for every tenant that has 
 | `POST /v1/chat` | one message: `{ sessionId, idempotencyKey, locale?, input: { kind: "text", text } }`, or a button: `{ kind: "ui_action", actionId, value }` with the `value` the button had |
 | `POST /v1/chat/stream` | the same, as server-sent events: `status`, `text`, `ui`, then `done` with the whole answer, or `error`. A stream that ends with neither was cut off |
 | `POST /v1/chat/confirm` | yes or no: `{ sessionId, idempotencyKey, question, accepted }`, or `token` in place of `question` |
-| `POST /v1/chat/messages` | where a request for a person stands, and what was written to the customer since `after`: `{ sessionId, after? }`. Only where `/v1/disclosure` answered `people: true`. Wait `askAgainMs` before the next |
+| `POST /v1/chat/messages` | where a request for a person stands, and what was written to the customer since `after`: `{ sessionId, after? }`, with the last message that came, by whichever way. Only where `/v1/disclosure` answered `people: true`. Wait `askAgainMs` before the next |
 | `GET`, `POST /v1/consent` | the consents of the customer, and giving or withdrawing one |
 | `GET /livez`, `/readyz` | alive; ready to be sent requests |
 
@@ -93,7 +93,7 @@ Retention runs as jobs, which the caretaker schedules for every tenant that has 
 
 **Errors.** `{ error: { code, message, retryable } }`. A turn that ran answers 200, with `status` and perhaps an `error` in it. With `retryable`, send the same message with the same key again; respect `Retry-After`. `/openapi.json` lists the statuses of each request.
 
-**Limits.** Beside the limits per minute, a node works on `LIMIT_REQUESTS_IN_FLIGHT` requests at once, of which one tenant gets at most `LIMIT_TENANT_REQUESTS_IN_FLIGHT`; what is over gets 503. A customer who waits for a person asks every 4 to 15 seconds, and each question counts: with `LIMIT_CUSTOMER_REQUESTS_PER_MINUTE` below about 30 they are held back. A body must arrive within ten seconds, else 408.
+**Limits.** Beside the limits per minute, a node works on `LIMIT_REQUESTS_IN_FLIGHT` requests at once, of which one tenant gets at most `LIMIT_TENANT_REQUESTS_IN_FLIGHT`; what is over gets 503. A customer who waits for a person asks every 4 to 15 seconds, and each question counts: with `LIMIT_CUSTOMER_REQUESTS_PER_MINUTE` below about 30 they are held back. Customers who have not signed in share that number for each address, so many of them waiting behind one address hold each other back. A body must arrive within ten seconds, else 408.
 
 **Failed sign-ins.** After 30 failed tokens in ten minutes from one address at one tenant, further failing tokens from there get 429 in place of 401 and are not recorded one by one. Callers with a valid token and callers without one are served as before; a valid token may wait briefly while others from its address are checked.
 

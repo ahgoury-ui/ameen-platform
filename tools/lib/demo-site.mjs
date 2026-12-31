@@ -80,6 +80,13 @@ async function listenAt(listener, port, address, outside) {
   return typeof bound === 'object' && bound ? bound.port : port;
 }
 
+/** @param {(request: import('node:http').IncomingMessage) => Promise<import('./demo-sign-in.mjs').Reply>} answer @returns {import('node:http').RequestListener} */
+const replying = (answer) => (request, response) => {
+  answer(request).catch(() => ({ status: 400, type: 'text/plain', text: 'not a usable request', location: undefined })).then(({ status, type, text, location }) => {
+    response.writeHead(status, { 'content-type': `${type}; charset=utf-8`, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer', ...(location === undefined ? {} : { location }) }).end(text);
+  });
+};
+
 /**
  * Opens the site. `settings` are what the server must be started with, `seed` makes the tenants once it runs.
  * @param {number} port
@@ -117,12 +124,7 @@ export async function openDemoSite(port, outside, { whatsapp = false, calls = fa
     if (request.method === 'GET' && second === '' && tenants.some((tenant) => tenant === first)) return html(tenantPage(first, api, searchParams.get('lang') === 'ar' ? WORDS.ar : WORDS.en));
     return { status: 404, type: 'text/plain', text: 'not found' };
   };
-  /** @type {import('node:http').RequestListener} */
-  const listener = (request, response) => {
-    answer(request).catch(() => ({ status: 400, type: 'text/plain', text: 'not a usable request', location: undefined })).then(({ status, type, text, location }) => {
-      response.writeHead(status, { 'content-type': `${type}; charset=utf-8`, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer', ...(location === undefined ? {} : { location }) }).end(text);
-    });
-  };
+  const listener = replying(answer);
   const own = await listenAt(listener, port, outside ? '0.0.0.0' : '127.0.0.1', outside);
   // `localhost` stands for both addresses, and the server asks at the first it is given. A machine without IPv6 has only the other.
   if (!outside) await listenAt(listener, own, '::1').catch(() => own);

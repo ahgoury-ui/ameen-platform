@@ -1853,6 +1853,69 @@
       "limits": "How sure it was is what the speech provider says of itself. Which question was heard to its end is what the page says; the text and its certainty are what the server heard. Nobody is recognised by their voice: whoever is at the device of somebody who signed in speaks as them."
     },
     {
+      "id": "runtime-call-steps",
+      "title": "Each step of a call is one governed turn, however often it is brought and on whichever server: a caller is told what was done or that it is not known, and a stop ends the call at its next step",
+      "layer": "runtime",
+      "stride": [
+        "tampering",
+        "repudiation"
+      ],
+      "owasp": [
+        "LLM03:2026"
+      ],
+      "tests": [
+        {
+          "file": "tools/tests/call-steps.test.ts",
+          "name": "a request that comes twice, also at the same moment, gets the same script and is done once; one from earlier gets nothing done"
+        },
+        {
+          "file": "tools/tests/call-steps.test.ts",
+          "name": "a step that nobody was asked for is not taken"
+        },
+        {
+          "file": "tools/tests/call-steps.test.ts",
+          "name": "two servers of one deployment take the steps of one call in any order, and a step that both get is done once"
+        },
+        {
+          "file": "tools/tests/call-steps.test.ts",
+          "name": "what takes longer than a minute is not called done or not done: the call ends with where to look"
+        },
+        {
+          "file": "tools/tests/call-steps.test.ts",
+          "name": "the kill switch, safe mode and turning the channel off end a call at its next step, with what waited said not to be done; nothing new is done"
+        },
+        {
+          "file": "tools/tests/call-steps.test.ts",
+          "name": "what a turn had done before the stop is still told"
+        },
+        {
+          "file": "tools/tests/call-talk.test.ts",
+          "name": "a hum, a yes heard badly and a yes without a certainty do nothing: the question is asked again"
+        },
+        {
+          "file": "tools/tests/call-talk.test.ts",
+          "name": "a question is played to its end and answered by a key or by a plain yes, and the keys mean that only while something is asked"
+        },
+        {
+          "file": "tools/tests/call-talk.test.ts",
+          "name": "an open question is asked again after silence, a loss or a wrong key, and what waited is said not to be done when the call ends"
+        },
+        {
+          "file": "packages/channels/tests/call.test.ts",
+          "name": "one step of a call is one turn, whatever was heard, and its caller is of the tenant"
+        },
+        {
+          "file": "tools/tests/channel-scenario.test.ts",
+          "name": "the same script on the telephone: the same words and figures, the same questions, and the same receipts"
+        },
+        {
+          "file": "tools/tests/channel-scenario.test.ts",
+          "name": "what somebody unknown asks is refused alike on the web, by WhatsApp and on the telephone, and says how to sign in there"
+        }
+      ],
+      "limits": "The certainty of what was heard is the provider's. What the provider has been given to say is said to its end, some forty seconds at most, also after a stop."
+    },
+    {
       "id": "edge-limits",
       "title": "A request is held to its size before it is read, to the limits per minute of its tenant and customer, and to the share of its tenant of the work in flight",
       "layer": "edge",
@@ -2304,6 +2367,120 @@
           "name": "the archive of a tenant takes the setting, and the list of personal data says what is new of a person"
         }
       ]
+    },
+    {
+      "id": "edge-calls",
+      "title": "Only the provider of the line can bring a call, for a tenant that turned calls on and to its own number: the signature over the very bytes is demanded before anything is read, and nobody is listened to before they agreed by a key",
+      "layer": "edge",
+      "stride": [
+        "spoofing",
+        "tampering",
+        "information_disclosure",
+        "denial_of_service"
+      ],
+      "owasp": [
+        "LLM02:2026",
+        "LLM06:2026"
+      ],
+      "tests": [
+        {
+          "file": "packages/channels/tests/call.test.ts",
+          "name": "a request is believed when the provider signed these very bytes, just now, and by nothing less"
+        },
+        {
+          "file": "tools/tests/call-requests.test.ts",
+          "name": "a tenant without calls is like a host of nobody, found out before a byte of the body is read, and an address that goes on is not listened to"
+        },
+        {
+          "file": "tools/tests/call-requests.test.ts",
+          "name": "without the signature of its very bytes nothing is looked at, kept or answered, and it is on record; an address that goes on is refused without a record"
+        },
+        {
+          "file": "tools/tests/call-requests.test.ts",
+          "name": "a call to a number that is not the tenant's is refused and recorded, and what says no call is not read"
+        },
+        {
+          "file": "tools/tests/call-requests.test.ts",
+          "name": "the number of the caller, what they said and the secrets stand in no log, no record in clear, no key and no number that is counted"
+        },
+        {
+          "file": "tools/tests/call-talk.test.ts",
+          "name": "nobody is listened to before they pressed the key of the notice; each language has its own words and its own key, and without a key the call ends"
+        },
+        {
+          "file": "tools/tests/call-steps.test.ts",
+          "name": "a call lasts half an hour, a tenant has its minutes of a day, and thirty calls begin in a minute: what is over is said, and recorded once"
+        },
+        {
+          "file": "tools/tests/call-admin.test.ts",
+          "name": "nobody can call until two people decided it, on exactly the words that say what passes through the provider; one turns it off at once"
+        }
+      ],
+      "limits": "Only the body is signed: the number of the step stands in the address, and TLS alone keeps a request from being read on its way. The provider hears the whole call and is held to its agreement with the tenant. Never tried on a real line."
+    },
+    {
+      "id": "edge-call-sign-in",
+      "title": "The number of a caller is worth nothing. A caller is a customer only by eight digits the site shows to whoever signed in there: once, for five minutes, in one call, with few tries, never as a fresh proof, and no longer than the sign-in of the site",
+      "layer": "edge",
+      "stride": [
+        "spoofing",
+        "elevation_of_privilege",
+        "information_disclosure"
+      ],
+      "owasp": [
+        "LLM06:2026"
+      ],
+      "tests": [
+        {
+          "file": "tools/tests/call-sign-in.test.ts",
+          "name": "the digits are good for five minutes, once and in one call, and new ones void the old"
+        },
+        {
+          "file": "tools/tests/call-sign-in.test.ts",
+          "name": "of two calls with the same digits at the same moment one signs in"
+        },
+        {
+          "file": "tools/tests/call-sign-in.test.ts",
+          "name": "five wrong tries are the end of it in a call, and thirty in an hour at the tenant, on record, for the rest of the hour"
+        },
+        {
+          "file": "tools/tests/call-sign-in.test.ts",
+          "name": "only somebody who has signed in on the site is given digits, and only where the tenant takes calls; the page learns the number then and not before"
+        },
+        {
+          "file": "tools/tests/call-sign-in.test.ts",
+          "name": "without the consents the tenant demands nobody is signed in, and is told where to give them"
+        },
+        {
+          "file": "tools/tests/call-sign-in.test.ts",
+          "name": "a sign-in by digits is never worth a fresh proof, whatever the site had, and the labels of the customer go along: a document for members is told to a member and to nobody else"
+        },
+        {
+          "file": "tools/tests/call-sign-in.test.ts",
+          "name": "the sign-in ends with that of the site: nothing more is done for them, an answer is not told again, and the conversation begins anew"
+        },
+        {
+          "file": "tools/tests/call-sign-in.test.ts",
+          "name": "an answer that was being made while the sign-in ended is told to nobody"
+        },
+        {
+          "file": "tools/tests/call-sign-in.test.ts",
+          "name": "the number of the caller is worth nothing: the same number is a stranger again in the next call"
+        },
+        {
+          "file": "tools/tests/call-personal.test.ts",
+          "name": "the copy of a customer says that they called and that digits were shown, without the digits; an erasure ends the sign-in in a running call"
+        },
+        {
+          "file": "tools/tests/call-personal.test.ts",
+          "name": "nothing that names a customer outlives the index by which an erasure finds it: every place of a call has an end, and the index has the last"
+        },
+        {
+          "file": "apps/widget/tests/telephone.test.ts",
+          "name": "without a number nothing of it is there; what belongs to an earlier conversation is not shown, and a second press takes the digits away"
+        }
+      ],
+      "limits": "Whoever is talked into reading the digits out signs a stranger in. The page says so before it shows them, and the digits never give the level of a fresh proof."
     },
     {
       "id": "edge-console-sign-in",

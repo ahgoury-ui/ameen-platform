@@ -4,7 +4,7 @@ Date: 2026-12-31. Work package: WP18, part B, second piece. It goes on from [012
 
 **In one sentence.** The provider of the telephone line asks the platform after each thing the caller says or presses what to say next, each such request is signed and numbered, and what is said is the answer of one governed turn.
 
-It is off until two people of a tenant turn it on. It was written against the public documentation of one provider and a stand-in in that form, and **never tried on a real line**. Only calls that come in: calling somebody is WP21.
+It is off until two people of a tenant turn it on, each tenant for itself. It was written against the public documentation of one provider and a stand-in in that form, and **never tried on a real line**. Only calls that come in: calling somebody is WP21.
 
 ## Steps, and no stream of sound
 
@@ -46,6 +46,7 @@ Vonage's Voice API, because its requests carry a signature with SHA-256 over the
 
 - A server that is killed after a "yes" was carried out and before the answer left: the provider asks again, the same turn gives its own answer, "it was cancelled", and never "nothing was done".
 - A slow turn: after 2.5 seconds the script says "one moment" and asks us again, on whichever server. After about a minute of that, the caller is told that it is not known yet how it ended, and where they can look.
+- A turn that the engine says it did not take in, because another one runs or the store failed for a moment, is asked for again by us and not by the caller. Tried with the store failing once, and a server stopping, at every write of a "yes": the caller hears what was done, or that it is not known, and never that nothing was when something was.
 - A caller who hangs up stops nothing: the turn comes to its end, and what waited for a yes ends unanswered. Whoever had signed in finds their requests on the site.
 
 An answer that had to wait is held against the sign-in and against erasures again right before it goes out.
@@ -65,7 +66,9 @@ To sign in, the caller opens the tenant's site, signs in there as always, presse
 | Only by keys, never spoken | a room hears them, and a transcript would have them |
 | Until the call ends or the token of the site does. A call has one owner: with somebody signed in, digits are only digits | |
 
-The conversation begins anew at the sign-in. The token stays at the site, so an action that needs the customer's own token stays refused, as in 0124.
+The conversation begins anew at the sign-in. The labels by which a customer reads more documents than others go along, so a member hears what a member reads on the site. The token stays at the site, so an action that needs the customer's own token stays refused, as in 0124.
+
+Whoever was told how to sign in is given about four minutes of silence for it; a few seconds would end the call of everybody who has to find their computer first.
 
 - *A link by text message* was refused: it is a message we would have to send, costs, and proves the number.
 - *Voice recognition of the person* was refused: a voice can be made, and its pattern is among the data that need the strongest grounds.
@@ -89,7 +92,7 @@ A spoken yes follows 0125 whole. A question is played without interruption, so l
 
 ## Silence, noise, and the end
 
-Silence is no answer. It gets the question again, then "are you still there", then goodbye. Speaking over an answer ends the answer and nothing else. **The kill switch**, safe mode and turning the channel off end the call at its next step with a sentence: nothing new is done, and what the turn before had done is still told. The provider plays what it was given to its end, so that takes one part of an answer, forty seconds at most; ending a call from our side at once would need a second key of the provider, with the power to make calls, for these seconds. A tenant sets the minutes of a day, a call has 30 of them at most, and 30 calls may begin in a minute.
+Silence is no answer. An open question is said again after it, and a long answer is not (`*` does that), then "are you still there", then goodbye. Speaking over an answer ends the answer and nothing else. **The kill switch**, safe mode and turning the channel off end the call at its next step with a sentence: nothing new is done, and what the turn before had done is still told. A tenant that was stopped or is in safe mode says it itself. With the channel off nobody answers the provider any more, as with a host that does not exist, so it says the sentence that stands behind each step for that case: that the call cannot go on, and that it is not known what became of the last thing. That is less than we know, and the price of telling nobody which tenants have calls. The provider plays what it was given to its end, so that takes one part of an answer, forty seconds at most; ending a call from our side at once would need a second key of the provider, with the power to make calls, for these seconds. A tenant sets the minutes of a day, a call has 30 of them at most, and 30 calls may begin in a minute.
 
 ## A person
 
@@ -99,11 +102,12 @@ There is no transfer in this version: it would need numbers, hours, and an answe
 
 | | What | For |
 | --- | --- | --- |
+| `server.rate` | seconds of the day, calls of the minute, wrong digits of the hour, as counters under digests | two days, two minutes, two hours |
 | `server.calls` | one record of a call under a digest of the provider's id: the number of the step, what was last heard and said, the session, who signed in. Sealed. **Not the number, and no sound** | until the call ends; two hours at most when nobody says that it did |
 | `server.calls.codes` | whose the 8 digits are, under a keyed digest of them, sealed | 5 minutes |
 | `server.calls.linked` | in which calls a customer signed in, and which digits are theirs, as digests | an hour longer than either |
 
-The turns are kept as those of the web are. An erasure ends the sign-in in a running call: the record goes, and the call ends with a sentence. Counters stand under digests.
+The turns are kept as those of the web are. An erasure ends the sign-in in a running call: the record goes, and the call ends with a sentence. 
 
 ## The setting
 
@@ -115,3 +119,5 @@ The turns are kept as those of the web are. An erasure ends the sign-in in a run
 - The certainty is the provider's, and our limits are not measured on real lines.
 - It speaks with the provider's standard voice for the language, and hears Arabic as one spoken variety, that of the tenant's locale or else ar-SA.
 - Nobody is told by us that the provider keeps no text of what it heard: that is its terms, and the change says so.
+- Only the body of a request is signed, and the number of the step stands in its address. Whoever could read a request on its way could bring it again for another step of the same call, within five minutes. TLS keeps it from being read.
+- The answer to a turn that broke in the middle is the engine's: "it is not known whether" where a write had begun. While the engine waits for a server that is gone, the caller may hear after a minute that it is not known yet, although it ends well later; it stands on the site then.

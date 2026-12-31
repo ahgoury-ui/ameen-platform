@@ -1,0 +1,15 @@
+{
+  "id": "own-walls",
+  "title": {
+    "en": "Own walls (example)",
+    "ar": "داخل أسوارك (مثال)"
+  },
+  "edition": "private",
+  "currency": "XTS",
+  "fee": "2500",
+  "features": [
+    "voice",
+    "whatsapp"
+  ],
+  "measures": {}
+}

@@ -3,7 +3,7 @@
  * `@ameen/trust` and by nothing here: this reads the records that came, keeps where it is, and
  * writes the statement that closes a period. Everything it keeps can be made again from the ledger.
  */
-import { ErrorCodes, isPlatformError, isoTimestamp, type Clock, type Digest, type JsonObject, type StoragePort, type TenantScope } from '@ameen/kernel';
+import { ErrorCodes, PlatformError, isPlatformError, isoTimestamp, type Clock, type Digest, type JsonObject, type StoragePort, type TenantScope } from '@ameen/kernel';
 import { addAmounts, type ModelGateway } from '@ameen/model-gateway';
 import {
   MODELS_COUNTED, Marks, NO_COUNT, PERIOD_CLOSED, count, endOf, figuresIn, nameOfPlan, openPeriod, periodAfter, periodOf, planFor, turnInQuestion,
@@ -39,7 +39,7 @@ export interface Meter {
   last(scope: TenantScope): Promise<CountState>;
   /** Counts what came since, at most so many pages of a thousand records. */
   refresh(scope: TenantScope, pages?: number): Promise<Counted>;
-  /** Closes every month that is over. `final`: also the one that runs, because nothing will be counted after it. */
+  /** Closes every month that is over. `final`: also the one that runs, because nothing will be counted after it; rejects when it could not. */
   close(scope: TenantScope, options?: { readonly final?: boolean }): Promise<void>;
   /** Closed periods, newest first. */
   closed(scope: TenantScope, limit?: number): Promise<readonly ClosedPeriod[]>;
@@ -186,16 +186,18 @@ class Counting implements Meter {
       const open = openPeriod(state);
       return open !== undefined && (clock.now() >= endOf(open) + CLOSE_AFTER_MS || (final && open <= periodOf(clock.now()))) ? open : undefined;
     };
-    let { state, complete } = await this.refresh(scope);
+    const pages = final ? 2000 : 20;
+    let { state, complete } = await this.refresh(scope, pages);
     // A few more tries than there are months: what slips in between leaves a month for the next try, or for the next round.
     for (let attempt = 0, last = ''; complete && attempt < 3; ) {
       const period = over(state);
       if (period === undefined) return;
       attempt = period === last ? attempt + 1 : 0;
       last = period;
-      if (!(await this.#closeOne(scope, period, final))) return;
-      ({ state, complete } = await this.refresh(scope));
+      if (!(await this.#closeOne(scope, period, final))) break;
+      ({ state, complete } = await this.refresh(scope, pages));
     }
+    if (final) throw new PlatformError(ErrorCodes.UNAVAILABLE, 'metering: the last period could not be closed');
   }
 
   async closed(scope: TenantScope, limit = 24): Promise<readonly ClosedPeriod[]> {

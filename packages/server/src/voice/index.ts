@@ -9,7 +9,7 @@ import { NOTICE_VERSION, readListenBody, readSpeakBody, readStartBody, saysGoOn,
 import {
   ErrorCodes, PlatformError, currentTenant, isRegionAllowed, isoTimestamp, type AuditLedgerPort, type Clock, type CryptoRegistry, type JsonObject, type KeyValueStore, type LocalizedText, type RegionTag, type SpeechPort, type TenantKeysPort, type TenantScope,
 } from '@ameen/kernel';
-import { VOICE_USED, type Trust } from '@ameen/trust';
+import type { Trust } from '@ameen/trust';
 import type { Visit } from '../http/enter.js';
 import { HttpError } from '../http/reply.js';
 import { errorFields, type Log } from '../log.js';
@@ -17,6 +17,7 @@ import type { Sessions } from '../sessions.js';
 import { createMinutes } from './minutes.js';
 import { VOICE_PASSES, createVoiceSettings, type VoiceSettings, type VoiceSettingsStore } from './settings.js';
 import { createProofs, type Proofs } from './proof.js';
+import { recordUsed } from './used.js';
 import { readWave } from './wav.js';
 
 /** One press is one sound, and no longer than this. */
@@ -185,7 +186,7 @@ class Speech implements VoiceApi {
     const { text, certainty: given } = await this.#told('hear', () => speaker.port.hear(scope, { sound: { type: 'audio/wav', bytes: sound }, locale }));
     const said = text.trim();
     // Silence, and what nobody could make out, was no use to anybody.
-    if (said !== '') await this.#used(scope, 'heard', wave.seconds);
+    if (said !== '') await recordUsed(this.#deps, scope, sessionId, { what: 'heard', seconds: wave.seconds, of: this.#deps.crypto.hash('sha-256', sound).value });
     const certainty = given === undefined || !speaker.port.features.certainty ? {} : { certainty: given };
     return { text: said, ...certainty, ...(said === '' ? {} : { proof: await this.#proofs.make(scope, { sessionId, text: said, ...certainty }) }), ...(saysGoOn(said) ? { means: 'go_on' } : {}) };
   }
@@ -217,17 +218,8 @@ class Speech implements VoiceApi {
     if (!answer || text === undefined) throw new PlatformError(ErrorCodes.NOT_FOUND, 'voice: there is nothing to say');
     const more = !whole && what.part < parts.length - 1 ? `\n${voiceWords('goOn', answer.locale)}` : '';
     const sound = await this.#sound(visit, ready, `${text}${more}`, answer.locale);
-    await this.#used(scope, 'spoken', text.length / LETTERS_PER_SECOND);
+    await recordUsed(this.#deps, scope, sessionId, { what: 'spoken', seconds: text.length / LETTERS_PER_SECOND, of: `${what.turnId}\n${what.part}` });
     return { ...sound, part: what.part, parts: parts.length, whole };
-  }
-
-  /**
-   * After the provider answered, and before the customer has it: what failed is counted for nobody.
-   * Should the ledger not take it, the customer is served all the same, and it is not counted.
-   */
-  async #used(scope: TenantScope, what: 'heard' | 'spoken', seconds: number): Promise<void> {
-    const { ledger, clock, log } = this.#deps;
-    await ledger.append(scope, { type: VOICE_USED, actor: { kind: 'system', id: 'server.voice' }, subject: 'voice:sound', data: { what, ms: Math.round(seconds * 1000), channel: 'web' }, occurredAt: isoTimestamp(clock) }).catch((error: unknown) => log('error', 'voice.not_counted', errorFields(error)));
   }
 
   async #sound(visit: Visit, { speaker, minutesPerDay }: Ready, text: string, locale: string): Promise<JsonObject> {

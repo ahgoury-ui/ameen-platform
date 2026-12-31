@@ -1,0 +1,34 @@
+{
+  "id": "lighthouse",
+  "title": {
+    "en": "Lighthouse (example)",
+    "ar": "المنارة (مثال)"
+  },
+  "edition": "dedicated",
+  "currency": "XTS",
+  "fee": "900",
+  "features": [
+    "voice",
+    "whatsapp"
+  ],
+  "measures": {
+    "conversations": {
+      "included": 20000,
+      "above": {
+        "price": "0.12"
+      }
+    },
+    "actions": {
+      "included": 5000,
+      "above": {
+        "price": "0.2"
+      }
+    },
+    "voiceMinutes": {
+      "included": 1000,
+      "above": {
+        "price": "0.05"
+      }
+    }
+  }
+}

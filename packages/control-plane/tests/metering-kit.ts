@@ -1,0 +1,143 @@
+/** Servers of a deployment as the count and the invoices of a tenant meet them: the real store and ledger, a clock in the hand, and a store that goes away at any write. */
+import assert from 'node:assert/strict';
+import { cryptoRegistry, platformScope, tenantScope, withTenant, type BillingInvoice, type BillingPort, type BillingState, type JsonObject, type PublicKeyRecord, type StoragePort, type Tenant, type TenantId } from '@ameen/kernel';
+import { MemoryStore, type StoreAdapter } from '@ameen/store';
+import { Recounter, createLocalSigner, createTrust, type LedgerRecord, type Recount } from '@ameen/trust';
+import { createMetering, type Metering } from '../src/metering/index.js';
+import { INVOICES, type Invoice } from '../src/metering/invoices.js';
+import { createTenantUsage, type TenantUsage, type UsageDeps } from '../src/metering/usage.js';
+import { readPlan } from '../src/metering/plans.js';
+
+export const SHOP = tenantScope('demo-shop');
+export const HOTEL = tenantScope('demo-hotel');
+const HOME = tenantScope('ameen-platform');
+export const JANUARY = Date.parse('2027-01-20T10:00:00.000Z');
+export const FEBRUARY = Date.parse('2027-02-01T02:00:00.000Z');
+export const MINUTE = 60_000;
+export const HOUR = 60 * MINUTE;
+export const PLAN: JsonObject = {
+  id: 'harbour', title: { en: 'Harbour', ar: 'المرفأ' }, edition: 'cloud', currency: 'XTS', fee: '10', features: [],
+  measures: { turns: { included: 2, above: { price: '0.1' } }, conversations: { included: 100, above: 'stop' } },
+};
+export const checkedPlan = (more: JsonObject = {}): JsonObject => ({ ...(readPlan({ ...PLAN, ...more }) as unknown as JsonObject), version: 1 });
+
+/** How the store fails: before it writes, or after, so that whoever wrote does not know. From then on it stays away until it is told to come back. */
+export interface Failing {
+  left: number;
+  how: 'before' | 'after';
+  reached: boolean;
+}
+
+/** A company that sends invoices, in one variable: what came, how often, and what it says. */
+export function standIn(): BillingPort & { readonly got: Map<string, BillingInvoice>; calls: number; looked: number; before: () => void; after: () => void; says: BillingState } {
+  const got = new Map<string, BillingInvoice>();
+  return {
+    name: 'stand-in', sends: true, got, calls: 0, looked: 0, before: () => undefined, after: () => undefined, says: 'accepted',
+    async send(invoice) {
+      this.calls += 1;
+      this.before();
+      if (!got.has(invoice.id)) got.set(invoice.id, invoice);
+      this.after();
+      return this.says;
+    },
+    async lookUp(id) {
+      this.looked += 1;
+      return got.has(id) ? this.says : 'not_known';
+    },
+  };
+}
+
+export interface Office {
+  readonly store: StoreAdapter;
+  readonly time: { now: number };
+  readonly failing: Failing;
+  readonly platformLedger: JsonObject[];
+  readonly trouble: string[];
+  readonly billing: ReturnType<typeof standIn>;
+  readonly keys: readonly PublicKeyRecord[];
+  readonly tenants: Record<string, Tenant>;
+  /** One more server on the same store. */
+  server(billing?: BillingPort): { readonly metering: Metering; readonly usage: TenantUsage; readonly inside: <T>(work: (metering: Metering) => Promise<T>, tenant?: string) => Promise<T> };
+  entry(type: string, data: JsonObject, tenant?: string): Promise<void>;
+  turn(id: string, more?: JsonObject, tenant?: string): Promise<void>;
+  called(cost: string, tenant?: string): void;
+  plan(plan: JsonObject | null, from: string, more?: JsonObject): Promise<void>;
+  recount(tenant?: string): Promise<Recount>;
+  records(tenant?: string): Promise<readonly LedgerRecord[]>;
+  invoices(): Promise<readonly Invoice[]>;
+}
+
+const tenantOf = (id: string): Tenant => ({ id: id as TenantId, displayName: id, mode: 'demo', status: 'active', residency: { restrict: false, home: 'home-1', allowed: [] }, autonomyCeiling: 'L3', defaultLocale: 'en', locales: ['en'], packIds: ['generic'], privacy: { anonymiseModelInput: true }, createdAt: new Date(JANUARY).toISOString(), updatedAt: new Date(JANUARY).toISOString() });
+const by = { kind: 'staff', id: 'operator-one' } as const;
+
+export async function office(): Promise<Office> {
+  const store = new MemoryStore({});
+  const time = { now: JANUARY };
+  const clock = { now: () => time.now };
+  const failing: Failing = { left: Infinity, how: 'before', reached: false };
+  const platformLedger: JsonObject[] = [];
+  const trouble: string[] = [];
+  const calls = new Map<string, JsonObject[]>();
+  const billing = standIn();
+  const writes = async <T>(write: () => Promise<T>): Promise<T> => {
+    failing.left -= 1;
+    if (failing.left >= 0) return write();
+    const first = !failing.reached;
+    failing.reached = true;
+    if (first && failing.how === 'after') await write();
+    throw new Error('the store is away');
+  };
+  const { documents, events, kv } = store.storage;
+  const storage: StoragePort = {
+    ...store.storage,
+    documents: { get: documents.get, query: documents.query, put: (...args) => writes(() => documents.put(...args)), delete: (...args) => writes(() => documents.delete(...args)) } as StoragePort['documents'],
+    events: { ...events, read: events.read, subscribe: events.subscribe, append: (...args) => writes(() => events.append(...args)) } as StoragePort['events'],
+    kv,
+  };
+  const signer = createLocalSigner([cryptoRegistry.generateSigningKeyPair('ed25519', { kid: 'ledger-2027' }).privateKey], { clock });
+  const trustOn = (on: StoragePort) => createTrust({ storage: on, signer, clock, checkpointEvery: 0, pause: async () => undefined });
+  const { ledger } = trustOn(store.storage);
+  const tenants = Object.fromEntries([SHOP, HOTEL].map(({ tenantId }) => [tenantId, tenantOf(tenantId)]));
+  for (const tenant of Object.values(tenants)) await store.platform.tenants.put(platformScope(), tenant, { ifVersion: 0 });
+  const inside = <T>(work: () => Promise<T>, tenant = 'demo-shop'): Promise<T> => withTenant(tenants[tenant] as Tenant, work);
+  const made: Office = {
+    store, time, failing, platformLedger, trouble, billing, tenants, keys: await signer.publicKeys(),
+    server(own = billing) {
+      const trust = trustOn(storage);
+      const usage = { read: async ({ tenantId }: { readonly tenantId: string }, { afterSequence = 0, limit = 100 } = {}) => (calls.get(tenantId) ?? []).filter(({ sequence }) => Number(sequence) > afterSequence).slice(0, limit) };
+      const metering = createMetering({ storage, ledger: trust.ledger, usage: usage as never, clock, onTrouble: ({ tenantId }) => void trouble.push(`limit of ${tenantId}`) });
+      const appendPlatform = async (_scope: unknown, entry: JsonObject): Promise<void> => writes(async () => void platformLedger.push(entry));
+      const deps = { storage, platform: store.platform, trust: { ...trust, ledger: { ...trust.ledger, appendPlatform } }, clock, crypto: cryptoRegistry, reservedScope: () => HOME, metering, billing: own, onUsageTrouble: (what: string) => void trouble.push(what) } as unknown as UsageDeps;
+      return { metering, usage: createTenantUsage(deps, { inside: (tenant, work) => withTenant(tenant, () => work(tenantScope(tenant.id))) }), inside: (work, tenant) => inside(() => work(metering), tenant) };
+    },
+    entry: (type, data, tenant = 'demo-shop') => inside(async () => void (await ledger.append(tenantScope(tenant), { type, actor: by, subject: 'x', data, occurredAt: new Date(time.now).toISOString() })), tenant),
+    turn: (requestId, more = {}, tenant) => made.entry('runtime.turn.completed', { requestId, status: 'answered', channel: 'web', ...more }, tenant),
+    called(cost, tenant = 'demo-shop') {
+      const own = calls.get(tenant) ?? [];
+      calls.set(tenant, [...own, { sequence: own.length + 1, at: new Date(time.now).toISOString(), inputTokens: 10, outputTokens: 5, cost, currency: 'USD' }]);
+    },
+    async plan(plan, from, more = {}) {
+      const { planAt } = (await made.server().inside(({ meter }) => meter.refresh(SHOP))).state;
+      await made.entry('metering.plan.set', { from, plan, over: planAt, change: `c-${planAt}`, ...more });
+      // As whoever carries out the decision does.
+      await made.server().inside(({ meter }) => meter.refresh(SHOP));
+    },
+    async recount(tenant) {
+      const recounter = new Recounter();
+      for (const record of await made.records(tenant)) recounter.add(record);
+      return recounter.finish();
+    },
+    records: async (tenant = 'demo-shop') => (await inside(() => ledger.read(tenantScope(tenant), { limit: 1000 }), tenant)).records,
+    invoices: async () => (await documents.query<JsonObject>(HOME, INVOICES, { limit: 100 })).items.map(({ value }) => value as unknown as Invoice),
+  };
+  return made;
+}
+/** The store is back, and the time in which a stopped server could still come back is over. */
+export function back({ failing, time }: Office, after = 11 * MINUTE): void {
+  [failing.left, failing.reached] = [Infinity, false];
+  time.now += after;
+}
+export function onlyOne<T>(items: readonly T[], what: string): T {
+  assert.equal(items.length, 1, `one ${what}`);
+  return items[0] as T;
+}

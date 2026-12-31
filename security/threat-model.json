@@ -1493,7 +1493,7 @@
         },
         {
           "file": "tools/tests/admin-cases.test.ts",
-          "name": "one person has it; the assistant is silent and the two talk"
+          "name": "a person takes a request, talks with the customer and gives it back, and who did what is on record > one person has it; the assistant is silent and the two talk"
         }
       ],
       "limits": "The person is not bound by it: what they do in the tenant's own system they do under their own name, and the platform neither sees nor checks it. A run of a workflow that was under way goes on by its own guards."
@@ -1570,7 +1570,7 @@
         },
         {
           "file": "tools/tests/admin-cases.test.ts",
-          "name": "the list says what waits and not who, and what was said is clear for nobody who has not taken it"
+          "name": "a person takes a request, talks with the customer and gives it back, and who did what is on record > the list says what waits and not who, and what was said is clear for nobody who has not taken it"
         }
       ],
       "limits": "The words of staff are searched for forms: whole card numbers, secrets, and personal data the request does not have. That a sentence is about somebody else, or wrong, only its writer can know. Everybody with the permission sees every queue. A name in free text has no form, and reaches the model that words a summary where one may."
@@ -1647,6 +1647,10 @@
         {
           "file": "tools/tests/postgres-case-restart.test.ts",
           "name": "on PostgreSQL a request for a person goes through servers that are killed: nothing said is lost or there twice, and it waits again when the person does not come back",
+          "standIn": {
+            "file": "packages/store/tests/postgres-admin.ts",
+            "name": "PostgreSQL a request for a person through servers that are killed, on PostgreSQL"
+          },
           "skippedWhere": "on a computer without podman or docker, where no PostgreSQL can be started; the workflows require it (REQUIRE_POSTGRES)"
         }
       ],

@@ -8,6 +8,7 @@ import type { Api } from './api.js';
 import type { Assets } from './assets.js';
 import { readJson } from './body.js';
 import type { Arrival, Entrance, Visit } from './enter.js';
+import { LISTEN_BYTES, type VoiceApi } from '../voice/index.js';
 import { HttpError, isFault, sendError, sendJson, type Headers } from './reply.js';
 import type { Streams } from './stream.js';
 import { WHATSAPP_ENDPOINTS, type WhatsAppHttp } from './whatsapp.js';
@@ -18,6 +19,7 @@ export interface ListenerOptions {
   readonly admin: Admin;
   readonly whatsapp: WhatsAppHttp;
   readonly assets: Assets;
+  readonly voice: VoiceApi;
   readonly streams: Streams;
   readonly channel: WebChannel;
   readonly openapi: string;
@@ -47,16 +49,17 @@ export interface Listener {
 type Endpoint = (visit: Visit, request: IncomingMessage, response: ServerResponse, url: URL) => Promise<void>;
 
 /** The endpoints by method and path. `openapi.json` describes exactly these; a test compares the two. */
-export const ENDPOINTS = Object.freeze(['POST /v1/chat', 'POST /v1/chat/stream', 'POST /v1/chat/confirm', 'POST /v1/chat/messages', 'POST /v1/disclosure', 'GET /v1/consent', 'POST /v1/consent'] as const);
+export const ENDPOINTS = Object.freeze(['POST /v1/chat', 'POST /v1/chat/stream', 'POST /v1/chat/confirm', 'POST /v1/chat/messages', 'POST /v1/disclosure', 'GET /v1/consent', 'POST /v1/consent', 'POST /v1/voice/start', 'POST /v1/voice/listen', 'POST /v1/voice/speak'] as const);
 const PREFLIGHT: Headers = { 'access-control-allow-methods': 'GET, POST', 'access-control-allow-headers': 'authorization, content-type', 'access-control-max-age': '600' };
 const VARY: Headers = { vary: 'Origin' };
 
 const METHODS: readonly string[] = TELEMETRY_ATTRIBUTES['http.request.method'];
 const BODY_MS = 10_000;
 
-function endpointsOf({ api, streams, channel, log, bodyMs = BODY_MS }: ListenerOptions): Readonly<Record<(typeof ENDPOINTS)[number], Endpoint>> {
-  const json = (run: (visit: Visit, body: unknown) => Promise<unknown>): Endpoint => async (visit, request, response) => {
-    const body = await readJson(request, visit.limits.requestBytes, bodyMs);
+function endpointsOf({ api, voice, streams, channel, log, bodyMs = BODY_MS }: ListenerOptions): Readonly<Record<(typeof ENDPOINTS)[number], Endpoint>> {
+  const json = (run: (visit: Visit, body: unknown) => Promise<unknown>, bytes?: number): Endpoint => async (visit, request, response) => {
+    // A sound is larger than anything written, and may come over a slow line.
+    const body = await readJson(request, bytes ?? visit.limits.requestBytes, bytes === undefined ? bodyMs : 2 * bodyMs);
     sendJson(response, 200, await run(visit, body), { ...visit.cors, ...VARY });
   };
   return {
@@ -65,6 +68,9 @@ function endpointsOf({ api, streams, channel, log, bodyMs = BODY_MS }: ListenerO
     'POST /v1/chat/messages': json(api.messages),
     'POST /v1/disclosure': json(api.disclosure),
     'POST /v1/consent': json(api.consentChange),
+    'POST /v1/voice/start': json((visit, body) => voice.start(visit, body)),
+    'POST /v1/voice/listen': json((visit, body) => voice.listen(visit, body), LISTEN_BYTES),
+    'POST /v1/voice/speak': json((visit, body) => voice.speak(visit, body)),
     'GET /v1/consent': async (visit, _request, response, url) => sendJson(response, 200, await api.consentStatus(visit, url.searchParams), { ...visit.cors, ...VARY }),
     'POST /v1/chat/stream': async (visit, request, response) => {
       const events = await api.stream(visit, await readJson(request, visit.limits.requestBytes, bodyMs));
@@ -156,12 +162,12 @@ class Requests implements Listener {
   }
 
   async #route(request: IncomingMessage, response: ServerResponse, url: URL, onArrival: (arrival: Arrival) => void): Promise<void> {
-    const { entrance, assets } = this.#options;
+    const { entrance, assets, voice } = this.#options;
     const method = request.method ?? '';
     const arrival = await entrance.arrive(request);
     onArrival(arrival);
     if (!this.#knows(url)) throw new HttpError(ErrorCodes.NOT_FOUND, 404, 'no_such_endpoint');
-    if (method === 'GET' && url.pathname === '/widget') return assets.page(response, arrival.settings.origins);
+    if (method === 'GET' && url.pathname === '/widget') return assets.page(response, arrival.settings.origins, await withTenant(arrival.tenant, () => voice.isOn(arrival.scope)));
     if (method === 'OPTIONS') {
       response.writeHead(204, { ...arrival.cors, ...PREFLIGHT, ...VARY });
       response.end();

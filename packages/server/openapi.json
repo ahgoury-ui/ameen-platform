@@ -489,6 +489,210 @@
         }
       }
     },
+    "/v1/voice/start": {
+      "post": {
+        "operationId": "startVoice",
+        "summary": "Agree to speak",
+        "description": "Before the first word. Send the version of the notice in the answer of /v1/disclosure that was shown and agreed to. Without voice in that answer nobody can speak here, and all of /v1/voice answers not_found.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VoiceStart"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "It is on record. What is spoken in this session is heard from now on.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceStarted"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "405": {
+            "$ref": "#/components/responses/Error"
+          },
+          "408": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error"
+          },
+          "415": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          },
+          "504": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/voice/listen": {
+      "post": {
+        "operationId": "listen",
+        "summary": "Make text of what was said",
+        "description": "The sound is made into text, and is kept nowhere. Nothing is answered: send the text to /v1/chat like anything written, with what is said here of its certainty.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VoiceListen"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The text. Empty when nothing was said.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceHeard"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "405": {
+            "$ref": "#/components/responses/Error"
+          },
+          "408": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error"
+          },
+          "415": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          },
+          "504": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/voice/speak": {
+      "post": {
+        "operationId": "speak",
+        "summary": "Get the sound of an answer",
+        "description": "Of an answer of this session by its number, or of a sentence of the platform by its name. The words themselves cannot be sent.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VoiceSpeak"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The sound of one part.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceSound"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "405": {
+            "$ref": "#/components/responses/Error"
+          },
+          "408": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error"
+          },
+          "415": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          },
+          "504": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/v1/whatsapp/webhook": {
       "get": {
         "operationId": "whatsappChallenge",
@@ -965,6 +1169,29 @@
                 "pattern": "^#[0-9a-f]{6}$"
               }
             }
+          },
+          "voice": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "Customers can speak here. Absent where they cannot.",
+            "required": [
+              "version",
+              "notice",
+              "seconds"
+            ],
+            "properties": {
+              "version": {
+                "type": "string"
+              },
+              "notice": {
+                "type": "string",
+                "description": "To be shown and agreed to before anything is recorded."
+              },
+              "seconds": {
+                "type": "integer",
+                "description": "The longest sound that is heard."
+              }
+            }
           }
         }
       },
@@ -1043,6 +1270,25 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 16000
+          },
+          "heard": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "Given when the text was spoken.",
+            "required": [],
+            "properties": {
+              "certainty": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1,
+                "description": "As /v1/voice/listen gave it. Without it nothing in the text is taken for a yes."
+              },
+              "after": {
+                "type": "string",
+                "pattern": "^[\\x21-\\x7e]{1,256}$",
+                "description": "The question that had been spoken to its end before the customer began to speak."
+              }
+            }
           }
         }
       },
@@ -1456,6 +1702,157 @@
             "items": {
               "$ref": "#/components/schemas/Consent"
             }
+          }
+        }
+      },
+      "VoiceStart": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "sessionId",
+          "version"
+        ],
+        "properties": {
+          "sessionId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{20,128}$",
+            "description": "From /v1/disclosure. A secret of the customer it was made for."
+          },
+          "locale": {
+            "type": "string",
+            "description": "BCP 47 tag. The nearest of the tenant's own locales is used."
+          },
+          "version": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._-]{1,64}$"
+          }
+        }
+      },
+      "VoiceStarted": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "agreed",
+          "version"
+        ],
+        "properties": {
+          "agreed": {
+            "const": true
+          },
+          "version": {
+            "type": "string"
+          }
+        }
+      },
+      "VoiceListen": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "sessionId",
+          "sound"
+        ],
+        "properties": {
+          "sessionId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{20,128}$",
+            "description": "From /v1/disclosure. A secret of the customer it was made for."
+          },
+          "locale": {
+            "type": "string",
+            "description": "BCP 47 tag. The nearest of the tenant's own locales is used."
+          },
+          "sound": {
+            "type": "string",
+            "contentEncoding": "base64",
+            "contentMediaType": "audio/wav",
+            "description": "WAVE: one channel, 16 bits, 16 kHz."
+          }
+        }
+      },
+      "VoiceHeard": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "text"
+        ],
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "certainty": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "means": {
+            "const": "go_on",
+            "description": "They want to hear the rest of the answer."
+          }
+        }
+      },
+      "VoiceSpeak": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "sessionId"
+        ],
+        "properties": {
+          "sessionId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{20,128}$",
+            "description": "From /v1/disclosure. A secret of the customer it was made for."
+          },
+          "locale": {
+            "type": "string",
+            "description": "BCP 47 tag. The nearest of the tenant's own locales is used."
+          },
+          "turnId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,64}$"
+          },
+          "part": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 199,
+            "description": "With turnId. The first when it is left out."
+          },
+          "say": {
+            "enum": [
+              "notice",
+              "working",
+              "person"
+            ],
+            "description": "In place of turnId."
+          }
+        }
+      },
+      "VoiceSound": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "type",
+          "sound",
+          "part",
+          "parts",
+          "whole"
+        ],
+        "properties": {
+          "type": {
+            "type": "string"
+          },
+          "sound": {
+            "type": "string",
+            "contentEncoding": "base64"
+          },
+          "part": {
+            "type": "integer"
+          },
+          "parts": {
+            "type": "integer"
+          },
+          "whole": {
+            "type": "boolean",
+            "description": "It asks for something: play every part. Otherwise the next one when the customer wants it."
           }
         }
       },

@@ -8,6 +8,7 @@ import { ErrorCodes, PlatformError, isSecretRef } from '@ameen/kernel';
 import { DEFAULT_KNOWLEDGE_LIMITS, PICTURE_LANGUAGES, type KnowledgeLimits, type Nearness, type PictureLanguage } from '@ameen/knowledge';
 import { PROVIDER_API } from './whatsapp/settings.js';
 import { DEFAULT_READING, type ReadingSettings } from './reader/index.js';
+import { readSpeechProviders, type SpeechProvider } from './voice/providers.js';
 
 /** A remote secret store, by its scheme, with the settings of its adapter. */
 export interface SecretStoreSetting {
@@ -40,6 +41,8 @@ export interface OperatorSettings {
   readonly requiredConsent: readonly string[];
   /** Where the provider of WhatsApp is reached, with the version of its interface. Another address is for a simulator. */
   readonly whatsappApi: string;
+  /** Who can hear and speak for customers who talk. A tenant chooses one by its name. None by default. */
+  readonly speech: readonly SpeechProvider[];
   /** How much knowledge one tenant may hold, what nearness is worth for each embedding model, and the private or plain origins whose pages may be read as documents: never those of `outbound`. `addresses`: whether web addresses are read as documents at all; when nobody says, only where documents are read without a network. `reading`: how much one document may cost to read. `pictures`: absent, no picture is read. */
   readonly knowledge: { readonly addresses: boolean; readonly outbound: readonly AllowEntry[]; readonly limits: Partial<KnowledgeLimits>; readonly nearness: Readonly<Record<string, Nearness>>; readonly reading: Partial<ReadingSettings>; readonly pictures?: PictureSettings };
 }
@@ -137,7 +140,7 @@ export function parseOperatorSettings(text: string, schemes: readonly string[], 
   } catch {
     throw invalid('the file', 'is not JSON');
   }
-  const root = only(value, 'the file', ['outbound', 'tokenServices', 'secretStores', 'tenantSecretPrefixes', 'platformIssuers', 'reservedHosts', 'consoleHost', 'apiKeyPeppers', 'requiredConsent', 'knowledge', 'whatsappApi']);
+  const root = only(value, 'the file', ['outbound', 'tokenServices', 'secretStores', 'tenantSecretPrefixes', 'platformIssuers', 'reservedHosts', 'consoleHost', 'apiKeyPeppers', 'requiredConsent', 'knowledge', 'whatsappApi', 'speech']);
   const texts = (key: string): readonly string[] => {
     const list = root[key] ?? [];
     if (!isTexts(list)) throw invalid(key, 'must be a list of texts');
@@ -164,6 +167,7 @@ export function parseOperatorSettings(text: string, schemes: readonly string[], 
     apiKeyPeppers: peppers,
     requiredConsent: texts('requiredConsent'),
     whatsappApi: readApi(root['whatsappApi'] ?? PROVIDER_API),
+    speech: readSpeechProviders(root['speech'] ?? {}, { only, invalid, schemes }),
     knowledge: readKnowledge(root['knowledge'] ?? {}, closedReader),
   });
 }

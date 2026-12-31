@@ -41,6 +41,8 @@ import type { OperatorSettings } from './settings.js';
 import type { HeaderSource, Telemetry } from './telemetry/index.js';
 import { createSecurityExport, type SecurityExport } from './security-export/index.js';
 import { createWhatsApp, type WhatsApp } from './whatsapp/index.js';
+import { createVoice, type Voice } from './voice/index.js';
+import { speakersOf } from './voice/speakers.js';
 import { createWebSettings, type WebSettingsStore } from './web-settings.js';
 
 export interface ModulesInput {
@@ -106,6 +108,8 @@ export interface Modules {
   readonly web: WebSettingsStore;
   /** The channel by which customers write from WhatsApp. Off until a tenant turns it on. */
   readonly whatsapp: WhatsApp;
+  /** Lets customers speak in the chat of the site. Off until a tenant turns it on. */
+  readonly voice: Voice;
   /** Brings security events to the address a tenant named for them. */
   readonly securityExport: SecurityExport;
   readonly controlPlane: ControlPlane;
@@ -248,6 +252,12 @@ function whatsappOf(input: ModulesInput, { store, trust, secrets, outbound, iden
   return createWhatsApp({ storage: store.storage, keys, ledger: trust.ledger, secrets, outbound, identity, packs: registry, trust, requiredConsent: settings.requiredConsent, runtime, clock, crypto: cryptoRegistry, api: settings.whatsappApi, leaseMs: jobLeaseMs(config), production: config.environment === 'production' });
 }
 
+function voiceOf(input: ModulesInput, { store, trust, secrets, registry, transport }: Pick<Modules, 'store' | 'trust' | 'secrets' | 'registry'> & { readonly transport: Transport }, modeOf: (scope: TenantScope) => Promise<RuntimeMode>): Voice {
+  const { config, settings, clock, log } = input;
+  const speakers = speakersOf(settings.speech, { transport, resolver: createDnsResolver(), secrets: { ...operatorSecrets(secrets), forget: (ref) => secrets.forget(ref) }, crypto: cryptoRegistry, production: config.environment === 'production' });
+  return createVoice({ speakers, kv: store.storage.kv, ledger: trust.ledger, crypto: cryptoRegistry, clock, log, consent: trust.consent, requiredConsent: settings.requiredConsent, mayCallModel: mayCallModelOf(registry, modeOf) });
+}
+
 /** Longer than a turn may take, with what is sent for it. */
 export const jobLeaseMs = ({ limits }: PlatformConfig): number => 2 * limits.turnTimeoutMs + 60_000;
 
@@ -321,6 +331,7 @@ export async function createModules(input: ModulesInput): Promise<Modules> {
     const mode = createPlatformMode({ storage, ledger: trust.ledger, clock, log });
     const web = createWebSettings({ storage, ledger: trust.ledger, identity, clock, limits: config.limits });
     const whatsapp = whatsappOf(input, { store, trust, secrets, outbound, identity, registry, runtime: () => runtime });
+    const voice = voiceOf(input, { store, trust, secrets, registry, transport }, (scope) => runtime.switches.mode(scope));
     const runtime: AgentRuntime = runtimeOf(input, { store, identity, trust, registry, gateway, models, modelLife, knowledge, mode, web, whatsapp });
     trust.register(keepingOf({ storage, models, gateway, runtime, facts, whatsapp }));
     const securityExport = createSecurityExport({ storage, ledger: trust.ledger, secrets, outbound, clock, crypto: cryptoRegistry, node: input.nodeId, log });
@@ -328,7 +339,7 @@ export async function createModules(input: ModulesInput): Promise<Modules> {
     for (const kind of [...identity.changes.kinds, ...controlPlane.kinds]) policy.approvals.register(kind);
     policy.ruleSets.beforeApproval(controlPlane.beforeRules);
     const refusals = refusalsOf(trust, clock);
-    return Object.freeze({ config, settings, clock, store, secrets, outbound, trust, signerKeys: await signer.publicKeys(), identity, identityReads: createIdentityReads(identity), policy, facts, packs, registry, overlays, gateway, models, modelLife, knowledge, reader, ...(pictureReader ? { pictureReader } : {}), runtime, mode, web, whatsapp, securityExport, controlPlane, refusals, failures, telemetry });
+    return Object.freeze({ config, settings, clock, store, secrets, outbound, trust, signerKeys: await signer.publicKeys(), identity, identityReads: createIdentityReads(identity), policy, facts, packs, registry, overlays, gateway, models, modelLife, knowledge, reader, ...(pictureReader ? { pictureReader } : {}), runtime, mode, web, whatsapp, voice, securityExport, controlPlane, refusals, failures, telemetry });
   } catch (error) {
     await store.platform.close(platformScope()).catch(() => undefined);
     throw error;

@@ -3,13 +3,14 @@
  * or a value that is too long refuses it. Nothing here names a tenant, a customer or a time: those
  * are not the client's to say, and a body that tries is refused like any other unknown field.
  */
-import { ErrorCodes, PlatformError, type JsonValue, type TurnInput } from '@ameen/kernel';
+import { ErrorCodes, PlatformError, type Heard, type JsonValue, type TurnInput } from '@ameen/kernel';
 
 export const SESSION_ID = /^[A-Za-z0-9_-]{20,128}$/;
 const KEY = /^[A-Za-z0-9._:-]{8,128}$/;
-const LOCALE = /^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8}){0,4}$/;
+export const LOCALE = /^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8}){0,4}$/;
 const ACTION_ID = /^[A-Za-z0-9._:-]{1,128}$/;
 const MESSAGE_ID = /^[A-Za-z0-9_-]{1,64}\.\d{1,9}$/;
+const QUESTION = /^[\x21-\x7e]{1,256}$/;
 const PURPOSE = /^[a-z0-9][a-z0-9_.-]{0,63}$/;
 const MAX_TEXT = 16_000;
 /** Deeper than any value a button carries. */
@@ -50,19 +51,19 @@ type Fields = Readonly<Record<string, unknown>>;
 /** What `JSON.parse` makes of an object. */
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
-function fieldsOf(value: unknown, at: string, allowed: readonly string[]): Fields {
+export function fieldsOf(value: unknown, at: string, allowed: readonly string[]): Fields {
   if (!isObject(value)) throw invalidBody(at);
   if (!Object.keys(value).every((key) => allowed.includes(key))) throw invalidBody(at);
   return value;
 }
 
-function text(fields: Fields, name: string, pattern: RegExp): string {
+export function text(fields: Fields, name: string, pattern: RegExp): string {
   const value = Object.hasOwn(fields, name) ? fields[name] : undefined;
   if (typeof value !== 'string' || !pattern.test(value)) throw invalidBody(name);
   return value;
 }
 
-const optional = <K extends string>(fields: Fields, name: K, pattern: RegExp): { readonly [key in K]?: string } =>
+export const optional = <K extends string>(fields: Fields, name: K, pattern: RegExp): { readonly [key in K]?: string } =>
   (Object.hasOwn(fields, name) ? { [name]: text(fields, name, pattern) } : {}) as { readonly [key in K]?: string };
 
 function flag(fields: Fields, name: string): boolean {
@@ -81,12 +82,20 @@ function isShallow(value: unknown): value is JsonValue {
   return true;
 }
 
+/** What a client says of a text that was spoken. Which of it counts for a yes is the engine's to decide. */
+function readHeard(value: unknown): Heard {
+  const fields = fieldsOf(value, 'input.heard', ['certainty', 'after']);
+  const { certainty } = fields;
+  if (certainty !== undefined && !(typeof certainty === 'number' && certainty >= 0 && certainty <= 1)) throw invalidBody('input.heard.certainty');
+  return { ...(certainty === undefined ? {} : { certainty: certainty as number }), ...optional(fields, 'after', QUESTION) };
+}
+
 function readInput(value: unknown): TurnInput {
-  const { kind } = fieldsOf(value, 'input', ['kind', 'text', 'actionId', 'value']);
+  const { kind } = fieldsOf(value, 'input', ['kind', 'text', 'heard', 'actionId', 'value']);
   if (kind === 'text') {
-    const said = fieldsOf(value, 'input', ['kind', 'text'])['text'];
+    const { text: said, heard } = fieldsOf(value, 'input', ['kind', 'text', 'heard']);
     if (typeof said !== 'string' || said.length === 0 || said.length > MAX_TEXT) throw invalidBody('input.text');
-    return { kind, text: said };
+    return { kind, text: said, ...(heard === undefined ? {} : { heard: readHeard(heard) }) };
   }
   if (kind === 'ui_action') {
     const fields = fieldsOf(value, 'input', ['kind', 'actionId', 'value']);
@@ -112,7 +121,7 @@ export function readConfirmBody(value: unknown): ChatBody {
   if (Object.hasOwn(fields, 'token') === Object.hasOwn(fields, 'question')) throw invalidBody('token');
   const input: TurnInput = Object.hasOwn(fields, 'token')
     ? { kind: 'confirmation', token: text(fields, 'token', /^[\x21-\x7e]{1,1024}$/), accepted }
-    : { kind: 'ui_action', actionId: accepted ? 'confirm' : 'cancel', value: { question: text(fields, 'question', /^[\x21-\x7e]{1,256}$/) } };
+    : { kind: 'ui_action', actionId: accepted ? 'confirm' : 'cancel', value: { question: text(fields, 'question', QUESTION) } };
   return { sessionId: text(fields, 'sessionId', SESSION_ID), idempotencyKey: text(fields, 'idempotencyKey', KEY), ...optional(fields, 'locale', LOCALE), input };
 }
 

@@ -5,6 +5,7 @@ import { ErrorCodes, PlatformError, type CustomerRef, type HandoffView, type Jso
 import type { Trust } from '@ameen/trust';
 import type { Sessions } from '../sessions.js';
 import type { WebSettingsStore } from '../web-settings.js';
+import type { VoiceApi } from '../voice/index.js';
 import type { Visit } from './enter.js';
 
 export interface ApiOptions {
@@ -15,6 +16,7 @@ export interface ApiOptions {
   readonly consent: Trust['consent'];
   readonly requiredConsent: readonly string[];
   readonly web: Pick<WebSettingsStore, 'get'>;
+  readonly voice: Pick<VoiceApi, 'offer'>;
 }
 
 export interface Api {
@@ -69,7 +71,7 @@ async function statusOf(consent: Trust['consent'], visit: Visit, purpose: string
 }
 
 export function createApi(options: ApiOptions): Api {
-  const { runtime, channel, sessions, packs, consent, requiredConsent, web } = options;
+  const { runtime, channel, sessions, packs, consent, requiredConsent, web, voice } = options;
 
   async function turnOf(visit: Visit, body: ChatBody): Promise<TurnRequest> {
     const { scope, tenant, principal, receivedAt } = visit;
@@ -99,8 +101,9 @@ export function createApi(options: ApiOptions): Api {
       const { brand } = await web.get(scope);
       // Also after the queues were taken away: a request that is open goes on to its end.
       const people = (await runtime.handoff.get(scope)).version > 0 ? { people: true } : {};
+      const speaking = await voice.offer(scope, locale);
       const sessionId = given.sessionId ?? (await sessions.open(scope, principal));
-      return { sessionId, locale, locales: [...tenant.locales], disclosure: { version: String(notice['version']), locale: String(notice['locale']), text: String(notice['text']), show: true }, ...(brand ? { brand: { ...brand } } : {}), signedIn: principal.authLevel !== 'anonymous', ...people, requiredConsent: [...requiredConsent] };
+      return { sessionId, locale, locales: [...tenant.locales], disclosure: { version: String(notice['version']), locale: String(notice['locale']), text: String(notice['text']), show: true }, ...(brand ? { brand: { ...brand } } : {}), signedIn: principal.authLevel !== 'anonymous', ...people, ...(speaking ? { voice: speaking } : {}), requiredConsent: [...requiredConsent] };
     },
     async consentStatus(visit, query) {
       const asked = query.getAll('purpose');

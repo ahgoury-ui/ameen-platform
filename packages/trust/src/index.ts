@@ -28,6 +28,10 @@ export { MOST_FILE_BYTES, readTar, tarEnd, tarFile, type TarFile } from './parce
 export { compareMissing, compareRecords, verifyParcel, type MissingRecords, type ParcelFinding, type ParcelVerification, type ParcelVerifierOptions } from './parcel/verify-parcel.js';
 export { LEDGER_STREAM, STATE_NAMESPACE } from './targets.js';
 export type { LedgerScope, PlatformEventLog } from './targets.js';
+export * from './metering/count.js';
+export { NO_CHANNEL, NO_FIGURES, endOf, isPeriod, periodAfter, periodOf, type Figures, type ModelsCounted } from './metering/figures.js';
+export { CLOCKS_MS, Marks } from './metering/marks.js';
+export { Recounter, type CountedPeriod, type Recount } from './metering/recount.js';
 export { tenantTurnClaim, type TurnClaim } from './turns.js';
 export { createAuditLedger } from './ledger.js';
 export type { AuditLedger, AuditLedgerOptions, LedgerPage } from './ledger.js';

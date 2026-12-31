@@ -1,13 +1,18 @@
 /** A running server whose shop can be called, with a simulator in place of the provider and no network at all. */
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 import { figuresOf } from '@ameen/channels';
-import { platformScope, tenantScope, withTenant, type Tenant } from '@ameen/kernel';
-import type { ServerOptions } from '@ameen/server';
+import { cryptoRegistry, platformScope, tenantScope, withTenant, type Tenant } from '@ameen/kernel';
+import { startServer, type ServerOptions } from '@ameen/server';
+import { PACK_HOOKS } from '../../packs/hooks.js';
 import { createCallSimulator, type CallSimulator, type Said, type SimulatedCall } from '../lib/call-simulator.mjs';
 import { send } from '../lib/http-client.mjs';
-import { adminWorld, type AdminWorld } from './admin-helpers.js';
+import { adminWorld, watched, type AdminWorld } from './admin-helpers.js';
 import type { Heard, Talker } from './channel-scenario.js';
+import { ROOT } from './server-helpers.js';
 
 export const SHOP = 'demo-shop';
 export const NUMBER = '97145550100';
@@ -23,6 +28,9 @@ export interface CallWorld extends AdminWorld {
   later(ms: number): Promise<void>;
   /** A call whose caller has agreed, in the language of the key. */
   open(key?: string): Promise<SimulatedCall>;
+  turnTo(server: 0 | 1): void;
+  /** The written answer of the last turn, which a caller never sees. */
+  written(): string;
   /** The digits the site shows to a customer who has signed in there. */
   digitsOf(who: string, claims?: object): Promise<string>;
   /** A call in which this customer has signed in. */
@@ -35,16 +43,47 @@ export interface CallOptions {
   readonly tenants?: readonly any[];
   readonly off?: boolean;
   readonly minutesPerDay?: number;
+  /** Called before the platform is asked, each time. */
+  readonly onAsk?: (path: string) => void | Promise<void>;
+  readonly environment?: Record<string, string>;
+  /** A second server on the same store. `turnTo` says which one the provider reaches. */
+  readonly two?: boolean;
 }
 export const said = (heard: readonly Said[]): string => heard.map(({ text }) => text).join('\n');
 
-export async function callWorld(t: TestContext, { config = {}, settings = {}, wrapStore, tenants = [SHOP], off = false, minutesPerDay = 600 }: CallOptions = {}): Promise<CallWorld> {
+export async function callWorld(t: TestContext, { config = {}, settings = {}, wrapStore, tenants = [SHOP], off = false, minutesPerDay = 600, onAsk, environment: more = {}, two = false }: CallOptions = {}): Promise<CallWorld> {
   let ahead = 0;
   const now = (): number => Date.now() + ahead;
   const claims = (): Record<string, number> => ({ iat: Math.floor(now() / 1000), exp: Math.floor(now() / 1000) + 3600 });
-  const world = await adminWorld(t, { config, claims, tenants, settings: { tenantSecretPrefixes: { env: '{tenant}_' }, ...settings }, server: { environment: { 'demo-shop_SIGNS': SECRET }, clock: { now }, ...(wrapStore ? { wrapStore } : {}) } });
+  // Two servers share a store in a file: one in memory belongs to its process.
+  let written = '';
+  const directory = two ? mkdtempSync(join(tmpdir(), 'ameen-calls-')) : '';
+  // Two servers of one deployment have one signing key.
+  const SIGNING_KEY = JSON.stringify([cryptoRegistry.exportPrivateKey(cryptoRegistry.generateSigningKeyPair('ed25519', { kid: 'shared' }).privateKey)]);
+  const environment = { 'demo-shop_SIGNS': SECRET, ...(two ? { SIGNING_KEY } : {}), ...more };
+  const whole = { ...config, ...(two ? { trust: { signingKeyRef: 'env:SIGNING_KEY' }, store: { kind: 'sqlite', path: join(directory, 'store.db') } } : {}) };
+  const every = { tenantSecretPrefixes: { env: '{tenant}_' }, ...settings };
+  const world = await adminWorld(t, { config: whole, claims, tenants, settings: every, server: { environment, clock: { now }, wrapStore: (store) => {
+    const inner = wrapStore?.(store) ?? store;
+    return watched((call, args) => {
+      if (call === 'kv.set' && args[1] === 'runtime.results' && args[3]?.response) written = String(args[3].response.text);
+    })(inner);
+  } } });
   const { server } = world;
-  const simulator = createCallSimulator({ secret: SECRET, number: NUMBER, now, ask: (path, body, headers) => send(server.address, `${SHOP}.localhost`, path, { body, headers }) });
+  const servers = [server];
+  if (two) {
+    const other = await startServer({ config: { environment: 'test', packs: { directory: join(ROOT, 'packs') }, ...whole, server: { port: 0, shutdownGraceMs: 5000 } }, settings: every, environment, hooks: PACK_HOOKS, log: () => undefined, clock: { now } });
+    t.after(async () => {
+      await Promise.all(servers.map((one) => one.stop()));
+      rmSync(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    });
+    servers.push(other);
+  }
+  let reached = server;
+  const simulator = createCallSimulator({ secret: SECRET, number: NUMBER, now, ask: async (path, body, headers) => {
+    await onAsk?.(path);
+    return send(reached.address, `${SHOP}.localhost`, path, { body, headers });
+  } });
   const tenant = (await server.modules.store.platform.tenants.get(platformScope(), scope.tenantId))?.tenant as Tenant;
   if (!off) await withTenant(tenant, () => server.modules.calls.settings.set(scope, { ...SETTINGS, minutesPerDay }, { actor: { kind: 'staff', id: 'demo-admin' }, changeId: 'c', replaces: 0 }));
   const open: CallWorld['open'] = async (key = '1') => {
@@ -59,7 +98,7 @@ export async function callWorld(t: TestContext, { config = {}, settings = {}, wr
     return json.digits as string;
   };
   return {
-    ...world, simulator, tenant, now, open, digitsOf,
+    ...world, written: () => written, simulator, tenant, now, open, digitsOf, turnTo: (at) => void (reached = servers[at] ?? server),
     async signedIn(who, more) {
       const call = await open();
       assert.match(said(await call.press(await digitsOf(who, more))), /You are signed in for this call/);
@@ -67,23 +106,23 @@ export async function callWorld(t: TestContext, { config = {}, settings = {}, wr
     },
     async later(ms) {
       ahead += ms;
-      await server.modules.mode.refresh();
+      for (const one of servers) await one.modules.mode.refresh();
     },
   };
 }
 
 /** A caller as the scenario of all channels has them. What is chosen is a key where there is a yes and a no. */
 export function callTalker(world: CallWorld, call: SimulatedCall): Talker {
-  /** The answer of the governed turn that was behind what was said last: the words of a card are held against it. */
+  /** The words are those of the written answer. Every figure of it has to have been said, spoken as it is. */
   const heard = async (what: Promise<readonly Said[]>): Promise<Heard> => {
     const parts = [...(await what)];
     while (/Say “go on” to hear it/.test(parts.at(-1)?.text ?? '')) parts.push(...(await call.say('go on')));
-    const text = said(parts);
-    return { text, choices: /press 1 for yes, or 2 for no/.test(text) ? ['Confirm', 'Cancel'] : [] };
+    const spoken = said(parts);
+    for (const figure of figuresOf(world.written())) assert.ok(figuresOf(spoken).includes(figure), `${figure} is spoken: ${spoken}`);
+    return { text: world.written(), choices: /press 1 for yes, or 2 for no/.test(spoken) ? ['Confirm', 'Cancel'] : [] };
   };
   return {
     name: 'telephone', say: (text) => heard(call.say(text)), outcomes: (id) => world.outcomes(SHOP, id),
     choose: (label) => heard(call.press(label === 'Confirm' ? '1' : '2')),
   };
 }
-export { figuresOf };

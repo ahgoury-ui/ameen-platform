@@ -87,7 +87,7 @@ test('one step of a call is one turn, whatever was heard, and its caller is of t
   const inbound = { sessionId: 's', call: 'c', step: 3, locale: 'en', receivedAt: '' };
   const said = (text: string, by = who) => callTurn(scope, { ...inbound, input: { kind: 'text', text } }, by);
   assert.equal(said('yes').idempotencyKey, said('no').idempotencyKey);
-  assert.deepEqual([said('yes').customer, said('yes').principal, said('yes').channel], [{ id: 'cust-1', authLevel: 'authenticated' }, undefined, { kind: 'call', address: 'c' }]);
+  assert.deepEqual([said('yes').customer, said('yes').principal, said('yes').channel], [{ id: 'cust-1', authLevel: 'authenticated' }, who, { kind: 'call', address: 'c' }]);
   assert.deepEqual(said('x', { ...who, authLevel: 'anonymous' }).customer, { authLevel: 'anonymous' });
   assert.throws(() => said('x', { ...who, tenantId: 'demo-bank' } as Principal), { code: 'tenant_scope_violation' });
   assert.throws(() => said('x', { ...who, kind: 'staff' } as Principal), { code: 'forbidden' });

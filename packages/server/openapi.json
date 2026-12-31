@@ -1006,6 +1006,296 @@
         }
       }
     },
+    "/v1/calls/code": {
+      "post": {
+        "operationId": "callCode",
+        "summary": "Get the digits that sign a caller in",
+        "description": "For a customer who has signed in on the site and has called the tenant themselves. They key the digits into their telephone. The digits are good for five minutes and one call, and new ones void the old. Show them with the warning that nobody else may have them. Where the tenant takes no calls the answer is not_found.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The digits, and for how many seconds they are good.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CallCode"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "405": {
+            "$ref": "#/components/responses/Error"
+          },
+          "408": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error"
+          },
+          "415": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          },
+          "504": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/calls/answer": {
+      "post": {
+        "operationId": "callAnswer",
+        "summary": "Take a call that comes in",
+        "description": "For the provider of the telephone line alone: the body is signed with its secret at this tenant, and is not read without that. The answer says whom the caller talks to and asks for a key as agreement.",
+        "security": [
+          {
+            "callSignature": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "As the provider documents it, up to 64 KB."
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "What is said and listened to next, as the provider's list of actions. Where it ends, the call ends.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "The call has gone on already."
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "405": {
+            "$ref": "#/components/responses/Error"
+          },
+          "408": {
+            "$ref": "#/components/responses/Error"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          },
+          "504": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/calls/step": {
+      "post": {
+        "operationId": "callStep",
+        "summary": "Take what a caller said or pressed",
+        "description": "For the provider alone. A step that comes twice gets the same answer, and nothing is done twice; one from earlier gets none.",
+        "security": [
+          {
+            "callSignature": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "n",
+            "in": "query",
+            "required": true,
+            "description": "The number of the step, as the script before it had it.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "As the provider documents it, up to 64 KB."
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "What is said and listened to next, as the provider's list of actions. Where it ends, the call ends.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "The call does not wait for this step."
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "405": {
+            "$ref": "#/components/responses/Error"
+          },
+          "408": {
+            "$ref": "#/components/responses/Error"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          },
+          "504": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/calls/event": {
+      "post": {
+        "operationId": "callEvent",
+        "summary": "Hear that a call has ended",
+        "description": "For the provider alone. What was kept of the call is removed.",
+        "security": [
+          {
+            "callSignature": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "As the provider documents it, up to 64 KB."
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "There is no answer."
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "405": {
+            "$ref": "#/components/responses/Error"
+          },
+          "408": {
+            "$ref": "#/components/responses/Error"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          },
+          "504": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/livez": {
       "get": {
         "operationId": "live",
@@ -1072,6 +1362,12 @@
         "in": "header",
         "name": "X-Hub-Signature-256",
         "description": "HMAC-SHA-256 of the body with the app secret, as the provider makes it."
+      },
+      "callSignature": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "A token of the provider (HS256) with the SHA-256 digest of the body, its time and its issuer."
       }
     },
     "responses": {
@@ -1190,6 +1486,20 @@
               "seconds": {
                 "type": "integer",
                 "description": "The longest sound that is heard."
+              }
+            }
+          },
+          "telephone": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "Customers can call the tenant, and whoever has signed in here can sign in to a call of theirs with the digits of /v1/calls/code. Absent for everybody else.",
+            "required": [
+              "number"
+            ],
+            "properties": {
+              "number": {
+                "type": "string",
+                "description": "The number of the tenant, with its country and without a plus."
               }
             }
           }
@@ -1864,6 +2174,23 @@
           "whole": {
             "type": "boolean",
             "description": "It asks for something: play every part. Otherwise the next one when the customer wants it."
+          }
+        }
+      },
+      "CallCode": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "digits",
+          "seconds"
+        ],
+        "properties": {
+          "digits": {
+            "type": "string",
+            "pattern": "^[0-9]{8}$"
+          },
+          "seconds": {
+            "type": "integer"
           }
         }
       },

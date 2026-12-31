@@ -12,6 +12,9 @@ import type { Call, CallerIn, Patch, Question, Records } from './record.js';
 
 /** So many steps in a row without a word end a call where nobody waits for a person. */
 const MOST_SILENT = 3;
+/** Whoever was told how to sign in looks for the digits on another screen: about four minutes, and a word in every so many steps. */
+const MOST_SILENT_SIGNING = 20;
+const SAYS_TAKE_TIME = 3;
 /** Whoever waits for a person is told in every so many steps that nobody has written yet. */
 const SAYS_IT_WAITS = 4;
 /** So often the notice is said before a call without an agreement ends. */
@@ -72,8 +75,8 @@ function questionIn(response: TurnResponse): Question | undefined {
 
 /** Whether the answer was refused, or something is held back, only because of how the caller is known. */
 const needsSignIn = ({ status, error, handoff }: TurnResponse): boolean => status === 'needs_step_up' || error?.code === ErrorCodes.UNAUTHENTICATED || handoff?.signIn !== undefined;
-/** Nothing was done: another turn runs, or its server stopped. */
-const notRun = ({ status, error }: TurnResponse): boolean => status === 'failed' && error?.code === ErrorCodes.UNAVAILABLE && error.retryable;
+/** Nothing was done: another turn runs, its server stopped, or the store did not take the message in. Nobody has to say it again for that. */
+const notRun = ({ status, error }: TurnResponse): boolean => status === 'failed' && ((error?.code === ErrorCodes.UNAVAILABLE && error.retryable) || error?.code === ErrorCodes.INTERNAL);
 
 export class Talk {
   readonly #deps: TalkDeps;
@@ -141,7 +144,7 @@ export class Talk {
     ];
     // Before a question nothing can be interrupted either: that would jump over it.
     const said = question || whole ? say.map((item) => ({ ...item, whole: true }) as ScriptItem) : say;
-    return { say: said, patch: { ...patch, said, silent: 0, question, value: response.status === 'needs_input' && !question ? true : undefined, rest: rest.length > 0 ? rest : undefined } };
+    return { say: said, patch: { ...patch, said, silent: 0, signing: undefined, question, value: response.status === 'needs_input' && !question ? true : undefined, rest: rest.length > 0 ? rest : undefined } };
   }
 
   /** A sentence of ours. A question that is open stays open, and is said again after it. */
@@ -152,7 +155,7 @@ export class Talk {
   /** How to sign in. It takes a while, and another conversation begins with it: nothing stays asked. */
   #howToSignIn({ locale, question }: Call): Outcome {
     const say = [...(question ? [sentence('notDone', locale)] : []), sentence('howToSignIn', locale)];
-    return { say, patch: { silent: 0, said: say, question: undefined, rest: undefined } };
+    return { say, patch: { silent: 0, said: say, question: undefined, rest: undefined, signing: true } };
   }
 
   /** Nobody said anything. Whoever waits for a person is read what one wrote. */
@@ -167,8 +170,10 @@ export class Talk {
       if (say.length > 0) return { say, patch: { ...patch, silent: 0, ...(question ? {} : { said: say }) } };
       if (patch.person) return { say: count % SAYS_IT_WAITS === 0 ? [sentence('staffWaits', locale)] : [], patch: { ...patch, silent: count } };
     }
+    if (call.signing && count < MOST_SILENT_SIGNING) return { say: count % SAYS_TAKE_TIME === 0 ? [sentence('takeTime', locale)] : [], patch: { silent: count } };
     if (count >= MOST_SILENT) return { say: [sentence(question ? 'goodbyeOpen' : 'goodbye', locale)], ends: true };
-    return { say: count > 1 ? [sentence('stillThere', locale), ...(question ? said : [])] : [sentence('silent', locale), ...said], patch: { silent: count } };
+    // A question is said again. A long answer is not: whoever wants it presses the star.
+    return { say: [sentence(count > 1 ? 'stillThere' : 'silent', locale), ...(question ? said : [])], patch: { silent: count } };
   }
 
   /** The digits that the site shows to whoever has signed in there. */
@@ -181,7 +186,7 @@ export class Talk {
     if (found.how !== 'in') return this.#still(call, [sentence(tries + 1 >= TRIES_IN_A_CALL ? 'codeOver' : 'codeWrong', locale)], { tries: tries + 1 });
     const say = [sentence('signedIn', locale)];
     // Another person, so another conversation: nothing of what was asked before is theirs.
-    return { say, enters: found, patch: { said: say, silent: 0, signedIn: found.who, sessionId: this.#deps.records.newSession(), question: undefined, value: undefined, rest: undefined, person: undefined, after: undefined } };
+    return { say, enters: found, patch: { said: say, silent: 0, signedIn: found.who, signing: undefined, sessionId: this.#deps.records.newSession(), question: undefined, value: undefined, rest: undefined, person: undefined, after: undefined } };
   }
 
   async #keys(scope: TenantScope, step: StepOf, pressed: string): Promise<Outcome> {

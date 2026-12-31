@@ -44,6 +44,8 @@ export interface Call {
   /** How often the notice was said. */
   readonly asked: number;
   readonly question?: Question;
+  /** They were told how to sign in, and look for the digits. */
+  readonly signing?: true;
   /** A value was asked for: digits are that. */
   readonly value?: true;
   /** What was said last, to be said again. */

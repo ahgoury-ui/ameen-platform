@@ -12,6 +12,7 @@ const WORDS = {
     en: 'Sign in on our site, open the chat there, and choose “I am on the telephone”. It shows 8 digits. Press them on your telephone now. Do this only because you called us yourself, and never tell anybody the digits.',
     ar: 'سجّل الدخول في موقعنا وافتح المحادثة هناك واختر «أنا على الهاتف». ستظهر لك 8 أرقام، اضغطها الآن على هاتفك. افعل ذلك فقط لأنك اتصلت بنا بنفسك، ولا تخبر أحداً بهذه الأرقام.',
   },
+  takeTime: { en: 'Take your time. When you see the 8 digits, press them.', ar: 'خذ وقتك. عندما تظهر لك الأرقام الثمانية، اضغطها.' },
   signInOffer: { en: 'This needs you to sign in. To hear how, press 9.', ar: 'يتطلب هذا تسجيل الدخول. لمعرفة الطريقة اضغط 9.' },
   signInMore: { en: 'This cannot be done in a call. Please do it on our site.', ar: 'لا يمكن تنفيذ ذلك في مكالمة. يرجى القيام به عبر موقعنا.' },
   signedIn: { en: 'You are signed in for this call. Please say again what you need.', ar: 'تم تسجيل دخولك لهذه المكالمة. يرجى إعادة ما تحتاج إليه.' },

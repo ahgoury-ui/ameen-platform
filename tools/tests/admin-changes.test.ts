@@ -89,6 +89,7 @@ test('each role asks for, approves, carries out and sees exactly the changes of 
   const { change: exported } = await ok(SHOP, 'demo-security', '/security-export/changes', { body: { url: 'https://93.184.215.14/events', credentialRef: 'env:demo-shop_KEY', version: 0, reason: 'to our own watch' } });
   const { change: queued } = await ok(SHOP, 'demo-admin', '/handoff/changes', { body: { settings: QUEUES, version: 0, reason: 'people answer' } });
   const { change: channel } = await ok(SHOP, 'demo-admin', '/whatsapp/changes', { body: { numberId: '1', appSecretRef: 'env:demo-shop_A', webhookWordRef: 'env:demo-shop_B', accessTokenRef: 'env:demo-shop_C', version: 0, reason: 'customers write there' } });
+  const { change: called } = await ok(SHOP, 'demo-admin', '/calls/changes', { body: { number: '97145550100', signatureSecretRef: 'env:demo-shop_A', minutesPerDay: 60, version: 0, reason: 'customers call' } });
   const { change: voice } = await ok(SHOP, 'demo-admin', '/voice/changes', { body: { provider: 'offline', minutesPerDay: 60, version: 0, reason: 'customers speak' } });
   const { bundle } = await ok(SHOP, 'demo-admin', '/bundle/export', { body: {} });
   const { digest } = await ok(SHOP, 'demo-admin', '/bundle', { body: { bundle } });
@@ -104,7 +105,7 @@ test('each role asks for, approves, carries out and sees exactly the changes of 
   await withTenant(tenant, async () => {
     const payloads: Record<string, JsonObject> = {
       [ISSUER_CHANGE]: await identity.changes.issuer(scope, { config: OWN_SYSTEMS }), [HOST_CHANGE]: await identity.changes.host(scope, { action: 'bind', host: 'pay.demo-shop.example' }),
-      [HOST_ASSIGN]: await identity.changes.host(scope, { action: 'assign', host: 'pay.demo-shop.example' }), [models.kind]: models.payload, [exported.kind]: exported.payload, [imported.kind]: imported.payload, [queued.kind]: queued.payload, [channel.kind]: channel.payload, [voice.kind]: voice.payload, [ARCHIVE_KIND]: { holds: 'everything' },
+      [HOST_ASSIGN]: await identity.changes.host(scope, { action: 'assign', host: 'pay.demo-shop.example' }), [models.kind]: models.payload, [exported.kind]: exported.payload, [imported.kind]: imported.payload, [queued.kind]: queued.payload, [channel.kind]: channel.payload, [voice.kind]: voice.payload, [called.kind]: called.payload, [ARCHIVE_KIND]: { holds: 'everything' },
     };
     for (const { kind, payload } of (await policy.approvals.list(scope, { status: 'applied', limit: 100 })).items) payloads[kind] = kind === connected.kind ? connected.payload : (next.get(kind) ?? payload);
     assert.deepEqual(Object.keys(payloads).sort(), Object.keys(CHANGES.tenant).sort());

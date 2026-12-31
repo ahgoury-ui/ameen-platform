@@ -5,6 +5,7 @@ import { RequestFailed, type Client, type Heard, type Input } from './client.js'
 import { element, link, webAddress } from './dom.js';
 import { People } from './people.js';
 import type { Sounds } from './sounds.js';
+import { Telephone } from './telephone.js';
 import { directionOf, placeOf, textsFor, type Texts } from './texts.js';
 import type { Action, ConsentItem, Json, Opened, Reply } from './types.js';
 import { Voice } from './voice.js';
@@ -39,6 +40,7 @@ export class Chat {
   readonly #close: HTMLButtonElement;
   readonly #people: People;
   readonly #voice: Voice;
+  readonly #telephone: Telephone;
   #texts: Texts = textsFor('en');
   #locale = 'en';
   /** The name of the assistant, when the business gave it one. */
@@ -92,7 +94,8 @@ export class Chat {
         if (alarm) line.setAttribute('role', 'alert');
       },
     });
-    document.body.append(element(document, 'header', {}, [this.#title, this.#close]), this.#notice, this.#log, this.#people.element, this.#working, this.#voice.element, form);
+    this.#telephone = new Telephone({ document, client: options.client, later });
+    document.body.append(element(document, 'header', {}, [this.#title, this.#close]), this.#notice, this.#log, this.#people.element, this.#working, this.#voice.element, this.#telephone.element, form);
     this.#speak('en');
   }
 
@@ -102,6 +105,7 @@ export class Chat {
     this.#session = undefined;
     this.#people.begin(undefined);
     this.#voice.begin(undefined);
+    this.#telephone.begin(undefined);
     this.#busy = 0;
     this.#log.replaceChildren();
     if (locale !== undefined) this.#speak(locale);
@@ -117,6 +121,7 @@ export class Chat {
       this.#notice.textContent = opened.disclosure.text;
       this.#people.begin({ session: opened.sessionId, locale: opened.locale, texts: this.#texts });
       this.#voice.begin({ session: opened.sessionId, locale: opened.locale, texts: this.#texts, offer: opened.voice });
+      this.#telephone.begin({ texts: this.#texts, offer: opened.telephone });
       this.#work(-1);
       // Only somebody who is known can have a request from an earlier conversation.
       if (opened.people && opened.signedIn) void this.#people.ask();

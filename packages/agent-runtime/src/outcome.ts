@@ -169,7 +169,7 @@ export class Ends {
   async #aside(ctx: TurnContext, parts: readonly Part[], expiresAt: number): Promise<Outcome> {
     const { response, trace } = endingOf(ctx, parts, parts.map(({ text }) => text).filter((text) => text !== '').join(' '), false);
     const { disclosure: _none, ...rest } = response;
-    await ctx.audit('runtime.turn.completed', `turn:${ctx.turnId}`, { requestId: ctx.turnId, sessionId: ctx.sessionName, status: rest.status, strategy: trace.strategy, strategyLevel: trace.strategyLevel, grounding: trace.grounding, receipts: [], ...countingOf(ctx.request, ctx.journal) });
+    await ctx.audit('runtime.turn.completed', `turn:${ctx.turnId}`, { requestId: ctx.turnId, sessionId: ctx.sessionName, status: rest.status, strategy: trace.strategy, strategyLevel: trace.strategyLevel, grounding: trace.grounding, receipts: [], ...countingOf(ctx.request, ctx.journal), aside: true });
     return { ending: { response: rest, trace: { ...trace, routes: [] } }, dialogue: { ...ctx.dialogue, expiresAt }, ordinary: ctx.journal.resumed === 0, aside: true };
   }
 

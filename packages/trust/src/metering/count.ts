@@ -14,6 +14,7 @@ export const MODELS_COUNTED = 'metering.models.counted';
 export const LIMIT_NEAR = 'metering.limit.near';
 export const LIMIT_REACHED = 'metering.limit.reached';
 export const VOICE_USED = 'voice.sound.used';
+export const CALL_TIME = 'call.time.used';
 const COMPLETED = 'runtime.turn.completed';
 const RESUMED = 'runtime.turn.resumed';
 const FAILED = 'runtime.turn.failed';
@@ -24,6 +25,8 @@ const TURNS: ReadonlySet<unknown> = new Set(['answered', 'needs_input', 'needs_c
 const TO_A_PERSON = 'with_person';
 /** How many turns that count for nothing are remembered: a slow server may still write the end of one. */
 const MOST_FREE = 300;
+/** For so long after its last entry a call is remembered: another server at the same step may still write one. */
+const CALL_KEPT_MS = 15 * 60_000;
 
 /** A plan as a tenant was given it: the content is the business of whoever makes it into lines. */
 export interface PlanSet {
@@ -49,6 +52,8 @@ export interface CountState {
   readonly modelsThrough: number;
   /** Turns that count for nothing, whatever is still written of them. */
   readonly free: readonly string[];
+  /** How much of each call that goes on is counted, by the digest that names it, and when that was. */
+  readonly calls: Readonly<Record<string, { readonly ms: number; readonly at: string }>>;
   /** The plan that is in force and those to come, by their first period. */
   readonly plans: readonly PlanSet[];
   /** The record that decided on the plan last. */
@@ -56,7 +61,7 @@ export interface CountState {
   /** Notices that were given: `<period>:<measure>:<near or reached>`. */
   readonly noted: readonly string[];
 }
-export const NO_COUNT: CountState = Object.freeze({ after: 0, months: Object.freeze({}), modelsThrough: 0, free: Object.freeze([]), plans: Object.freeze([]), planAt: 0, noted: Object.freeze([]) });
+export const NO_COUNT: CountState = Object.freeze({ after: 0, months: Object.freeze({}), modelsThrough: 0, free: Object.freeze([]), calls: Object.freeze({}), plans: Object.freeze([]), planAt: 0, noted: Object.freeze([]) });
 
 /** A statement of the ledger about a period, and what became of it. */
 export interface Closing {
@@ -99,8 +104,8 @@ export function turnInQuestion(record: LedgerRecord): { readonly turnId: string;
 /** What a record counts as, should it be the end of a turn. */
 export function markOf(record: LedgerRecord): { readonly turnId: string; readonly mark: Mark } | undefined {
   if (typeOf(record) !== COMPLETED) return undefined;
-  const { requestId, status, channel, opens, resumed } = dataOf(record);
-  if (typeof requestId !== 'string' || (!TURNS.has(status) && status !== TO_A_PERSON) || resumed !== undefined) return undefined;
+  const { requestId, status, channel, opens, resumed, aside } = dataOf(record);
+  if (typeof requestId !== 'string' || (!TURNS.has(status) && status !== TO_A_PERSON) || resumed !== undefined || (aside === true && status !== TO_A_PERSON)) return undefined;
   return { turnId: requestId, mark: { at: record.recordedAt, channel: typeof channel === 'string' ? channel : NO_CHANNEL, turn: status !== TO_A_PERSON, opens: opens === true } };
 }
 
@@ -145,6 +150,24 @@ function sound(state: CountState, record: LedgerRecord): CountState {
   const { what, ms } = dataOf(record);
   const { period, late } = placeOf(state, record.recordedAt);
   return what === 'heard' || what === 'spoken' ? put(state, period, { [what === 'heard' ? 'heardMs' : 'spokenMs']: wholeOf(ms), late }) : state;
+}
+
+/**
+ * An entry says how long a call has lasted, and up to where the ledger knew it before. So the same
+ * step written by two servers is counted once, and what an entry that is missing would have said
+ * comes with the next one.
+ */
+function callTime(state: CountState, record: LedgerRecord): CountState {
+  const { call, from, ms } = dataOf(record);
+  const total = wholeOf(ms);
+  if (typeof call !== 'string' || total === 0) return state;
+  const at = Date.parse(record.recordedAt);
+  const calls = Object.fromEntries(Object.entries(state.calls).filter(([, one]) => at - Date.parse(one.at) <= CALL_KEPT_MS));
+  const known = Math.max(wholeOf(from), Object.hasOwn(calls, call) ? (calls[call]?.ms ?? 0) : 0);
+  const kept = { ...state, calls: { ...calls, [call]: { ms: Math.max(known, total), at: record.recordedAt } } };
+  if (total <= known) return kept;
+  const { period, late } = placeOf(state, record.recordedAt);
+  return put(kept, period, { callMs: total - known, late });
 }
 
 /** Taken only where it goes on from what is counted: of two servers that add up the same calls, the second changes nothing. */
@@ -224,6 +247,7 @@ function added(state: CountState, record: LedgerRecord, marks: ReadonlyMap<strin
     case COMPLETED: return { state: endOfTurn(state, record) };
     case RESUMED: case FAILED: return { state: takeOff(state, record, marks) };
     case VOICE_USED: return { state: sound(state, record) };
+    case CALL_TIME: return { state: callTime(state, record) };
     case MODELS_COUNTED: return { state: models(state, record) };
     case PLAN_SET: return { state: plan(state, record) };
     case PERIOD_CLOSED: return closing(state, record);

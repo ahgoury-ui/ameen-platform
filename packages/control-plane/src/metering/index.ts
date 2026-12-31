@@ -17,7 +17,7 @@ export interface Metering {
 
 export interface MeteringDeps {
   readonly storage: Pick<StoragePort, 'documents'>;
-  readonly ledger: Pick<AuditLedger, 'read' | 'append'>;
+  readonly ledger: Pick<AuditLedger, 'read' | 'append' | 'appendOnce'>;
   readonly usage: ModelGateway['usage'];
   readonly clock: Clock;
   /** The count could not be read while somebody waited: the turn went on. */

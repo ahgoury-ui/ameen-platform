@@ -16,6 +16,7 @@ import { createRecords, signedInNow, type Records } from './record.js';
 import { CALLS_PASSES, createCallSettings, type CallSettingsStore } from './settings.js';
 import { Steps } from './steps.js';
 import { Talk } from './talk.js';
+import { createCallTime } from './time.js';
 
 export const ANSWER_PATH = '/v1/calls/answer';
 export const STEP_PATH = '/v1/calls/step';
@@ -33,6 +34,8 @@ export interface CallsDeps {
   /** Asked for when it is needed: the runtime is made after this. */
   readonly runtime: () => TurnRunnerPort & Pick<AgentRuntime, 'messages'>;
   readonly mayCallModel: (scope: TenantScope) => Promise<boolean>;
+  /** Whether the call minutes that the plan of the tenant includes are used up. */
+  readonly usedUp: (scope: TenantScope) => Promise<boolean>;
   readonly clock: Clock;
   readonly crypto: CryptoRegistry;
   readonly log: Log;
@@ -123,7 +126,7 @@ export function createCalls(deps: CallsDeps): Calls {
     notices: (scope) => Promise.all(languagesOf(currentTenant()).map(async (locale) => ({ locale, text: String((await noticeOf(packs, scope, locale))['text']) }))),
   });
   const steps = new Steps({
-    records, codes, talk, erasures, settings, mayCallModel: deps.mayCallModel, onSignedIn: note.signedIn, kv, crypto, now, log, wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    records, codes, talk, erasures, settings, time: createCallTime(deps), usedUp: deps.usedUp, mayCallModel: deps.mayCallModel, onSignedIn: note.signedIn, kv, crypto, now, log, wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     onLimit: (scope, what) => void note.limit(scope, what).catch((error: unknown) => log('error', 'call.limit.not_recorded', errorFields(error))),
   });
   /** Nothing of a request is looked at before the provider is known to have sent it. */

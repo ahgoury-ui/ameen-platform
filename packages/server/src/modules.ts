@@ -268,9 +268,9 @@ function voiceOf(input: ModulesInput, { store, trust, secrets, registry, meterin
   return createVoice({ speakers, kv: store.storage.kv, keys: keysOf(store), ledger: trust.ledger, crypto: cryptoRegistry, clock, log, consent: trust.consent, requiredConsent: settings.requiredConsent, mayCallModel: mayCallModelOf(registry, modeOf), usedUp: (scope) => metering.limiter.voice(scope) });
 }
 
-function callsOf(input: ModulesInput, { store, trust, secrets, identity, registry, runtime }: Pick<Modules, 'store' | 'trust' | 'secrets' | 'identity' | 'registry' | 'metering'> & { readonly runtime: () => AgentRuntime }): Calls {
+function callsOf(input: ModulesInput, { store, trust, secrets, identity, registry, metering, runtime }: Pick<Modules, 'store' | 'trust' | 'secrets' | 'identity' | 'registry' | 'metering'> & { readonly runtime: () => AgentRuntime }): Calls {
   const { config, settings, clock, log } = input;
-  return createCalls({ kv: store.storage.kv, keys: keysOf(store), ledger: trust.ledger, secrets, identity, packs: registry, trust, requiredConsent: settings.requiredConsent, runtime, mayCallModel: mayCallModelOf(registry, (scope) => runtime().switches.mode(scope)), clock, crypto: cryptoRegistry, log, production: config.environment === 'production' });
+  return createCalls({ kv: store.storage.kv, keys: keysOf(store), ledger: trust.ledger, secrets, identity, packs: registry, trust, requiredConsent: settings.requiredConsent, runtime, usedUp: (scope) => metering.limiter.calls(scope), mayCallModel: mayCallModelOf(registry, (scope) => runtime().switches.mode(scope)), clock, crypto: cryptoRegistry, log, production: config.environment === 'production' });
 }
 
 function meteringOf({ clock, log }: ModulesInput, { storage, trust, models }: Pick<Modules, 'trust' | 'models'> & Pick<StoreAdapter, 'storage'>): Pick<Modules, 'metering'> & { readonly onUsageTrouble: (what: string, error: unknown) => void } {
@@ -357,7 +357,7 @@ export async function createModules(input: ModulesInput): Promise<Modules> {
     const runtime: AgentRuntime = runtimeOf(input, { store, identity, trust, registry, gateway, models, modelLife, knowledge, mode, web, whatsapp, calls, metering });
     trust.register(keepingOf({ storage, models, gateway, runtime, facts, whatsapp, calls }));
     const securityExport = createSecurityExport({ storage, ledger: trust.ledger, secrets, outbound, clock, crypto: cryptoRegistry, node: input.nodeId, log });
-    const controlPlane = createControlPlane({ storage, platform, trust, signer, identity, policy, facts, packs, registry, overlays, gateway, models, modelLife, examine, knowledge, runtime, web, securityExport, whatsapp, voice, calls, metering, billing: input.billing ?? createDocumentBilling(), onUsageTrouble, frameworks, mode, credentials: secrets, sandbox: createSandbox({ packs, clock, defaultTimeoutMs, secretSchemes: config.secrets.schemes }), reservedScope, clock, crypto: cryptoRegistry, ...(config.region === undefined ? {} : { region: config.region }) });
+    const controlPlane = createControlPlane({ storage, platform, trust, signer, identity, policy, facts, packs, registry, overlays, gateway, models, modelLife, examine, knowledge, runtime, web, securityExport, whatsapp, voice, calls, metering, billing: input.billing ?? createDocumentBilling(), onUsageTrouble, ...(settings.invoicesKeptMonths === undefined ? {} : { invoicesKeptMonths: settings.invoicesKeptMonths }), frameworks, mode, credentials: secrets, sandbox: createSandbox({ packs, clock, defaultTimeoutMs, secretSchemes: config.secrets.schemes }), reservedScope, clock, crypto: cryptoRegistry, ...(config.region === undefined ? {} : { region: config.region }) });
     for (const kind of [...identity.changes.kinds, ...controlPlane.kinds]) policy.approvals.register(kind);
     policy.ruleSets.beforeApproval(controlPlane.beforeRules);
     const refusals = refusalsOf(trust, clock);

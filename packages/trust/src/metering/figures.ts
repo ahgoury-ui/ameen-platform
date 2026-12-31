@@ -22,6 +22,8 @@ export interface Figures {
   /** Milliseconds of sound: what customers said, and what was spoken to them. */
   readonly heardMs: number;
   readonly spokenMs: number;
+  /** Milliseconds of calls in which a caller listened or was listened to. */
+  readonly callMs: number;
   /** By kind of channel. */
   readonly messages: Readonly<Record<string, number>>;
   /** How many of these belong to a period that was closed when they were recorded. */
@@ -31,7 +33,7 @@ export interface Figures {
   readonly models: readonly ModelsCounted[];
 }
 
-export const NO_FIGURES: Figures = Object.freeze({ conversations: 0, turns: 0, actions: 0, reads: 0, heardMs: 0, spokenMs: 0, messages: Object.freeze({}), late: 0, takenOff: 0, models: Object.freeze([]) });
+export const NO_FIGURES: Figures = Object.freeze({ conversations: 0, turns: 0, actions: 0, reads: 0, heardMs: 0, spokenMs: 0, callMs: 0, messages: Object.freeze({}), late: 0, takenOff: 0, models: Object.freeze([]) });
 
 /** Kind of channel of an entry that names none: it is older than this count. */
 export const NO_CHANNEL = 'not_known';

@@ -68,7 +68,7 @@ const say = (text) => console.log(plain(text));
 /** @param {import('@ameen/trust').Figures} figures */
 function figuresText(figures) {
   const messages = Object.entries(figures.messages).map(([channel, count]) => `${channel} ${count}`).join(', ');
-  return `${figures.conversations} conversations, ${figures.turns} turns, ${figures.actions} actions, ${figures.reads} reads, voice ${figures.heardMs + figures.spokenMs} ms; messages: ${messages || 'none'}; late: ${figures.late}, taken off: ${figures.takenOff}`;
+  return `${figures.conversations} conversations, ${figures.turns} turns, ${figures.actions} actions, ${figures.reads} reads, voice ${figures.heardMs + figures.spokenMs} ms, calls ${figures.callMs} ms; messages: ${messages || 'none'}; late: ${figures.late}, taken off: ${figures.takenOff}`;
 }
 
 /** @param {Checked} result @param {boolean} lines */

@@ -13,8 +13,8 @@ const figures = (more: Partial<Figures>): Figures => ({ ...NO_FIGURES, ...more }
 const refused = (value: unknown, pattern: RegExp): void => assert.throws(() => readPlan(value), pattern, JSON.stringify(value));
 
 test('nothing that protects a tenant or its customers can be part of a plan, neither as a feature nor as something that is measured', () => {
-  assert.deepEqual([...FEATURES], ['voice', 'whatsapp'], 'a feature is added here only when it protects nobody');
-  assert.deepEqual([...MAY_STOP], ['conversations', 'turns', 'voiceMinutes'], 'and what stops is never in the middle of an action');
+  assert.deepEqual([...FEATURES], ['voice', 'whatsapp', 'calls'], 'a feature is added here only when it protects nobody');
+  assert.deepEqual([...MAY_STOP], ['conversations', 'turns', 'voiceMinutes', 'callMinutes'], 'and what stops is never in the middle of an action');
   for (const name of ['erasure', 'access_requests', 'export', 'archive', 'ledger', 'kill_switch', 'sign_in', 'audit', 'retention', 'consent', 'handoff', 'evidence', 'Voice', '__proto__']) {
     refused(with_({ features: [name] }), /features are of/);
     refused(measure(`${name}x`, { included: 1, above: { price: '1' } }), /nothing a plan can name/);
@@ -23,7 +23,7 @@ test('nothing that protects a tenant or its customers can be part of a plan, nei
 });
 
 test('an action and a message are charged or left alone, and never stopped', () => {
-  for (const name of ['actions', 'messages.web', 'messages.whatsapp']) refused(measure(name, { included: 1, above: 'stop' }), /cannot stop anything/);
+  for (const name of ['actions', 'messages.web', 'messages.whatsapp', 'messages.call']) refused(measure(name, { included: 1, above: 'stop' }), /cannot stop anything/);
   for (const name of MAY_STOP) assert.equal(readPlan(measure(name, { included: 1, above: 'stop' })).measures[name]?.above, 'stop');
 });
 
@@ -60,6 +60,7 @@ test('lines are exact, in one order, and never below nothing', () => {
 
 test('minutes are begun once for the whole month, not once for every sound', () => {
   assert.equal(usedOf(figures({ heardMs: 1 }), 'voiceMinutes'), 1);
+  assert.deepEqual([60_000, 60_001].map((callMs) => usedOf(figures({ callMs, heardMs: 600_000 }), 'callMinutes')), [1, 2], 'calls are a measure of their own');
   assert.equal(usedOf(figures({ heardMs: 30_000, spokenMs: 30_000 }), 'voiceMinutes'), 1);
   assert.equal(usedOf(figures({}), 'messages.constructor'), 0);
 });

@@ -3,14 +3,17 @@ import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
 import { platformScope, tenantScope, type JsonObject, type PublicKeyRecord } from '@ameen/kernel';
 import { verifyUsage, type Checked } from '../verify-usage.mjs';
+import { createCallSimulator, type CallSimulator } from '../lib/call-simulator.mjs';
+import { send } from '../lib/http-client.mjs';
 import { PLATFORM, type AdminWorld } from './admin-helpers.js';
+import { NUMBER, SECRET, SETTINGS } from './call-kit.js';
 import { inTenant } from './voice-kit.js';
 import { lines, type Lines, type LinesOptions } from './whatsapp-kit.js';
 
 export const SHOP = 'demo-shop';
 export const PLAN: JsonObject = {
-  id: 'harbour', title: { en: 'Harbour', ar: 'المرفأ' }, edition: 'cloud', currency: 'XTS', fee: '100', features: ['voice', 'whatsapp'],
-  measures: { conversations: { included: 1, above: { price: '0.25' } }, turns: { included: 2, above: { price: '0.1' } }, actions: { included: 0, above: { price: '1.5' } }, voiceMinutes: { included: 0, above: { price: '0.05' } }, 'messages.whatsapp': { included: 1, above: { price: '0.01' } } },
+  id: 'harbour', title: { en: 'Harbour', ar: 'المرفأ' }, edition: 'cloud', currency: 'XTS', fee: '100', features: ['voice', 'whatsapp', 'calls'],
+  measures: { conversations: { included: 1, above: { price: '0.25' } }, turns: { included: 2, above: { price: '0.1' } }, actions: { included: 0, above: { price: '1.5' } }, voiceMinutes: { included: 0, above: { price: '0.05' } }, callMinutes: { included: 0, above: { price: '0.02' } }, 'messages.whatsapp': { included: 1, above: { price: '0.01' } } },
 };
 export const planWith = (id: string, more: JsonObject): JsonObject => ({ ...PLAN, id, ...more });
 
@@ -52,6 +55,12 @@ export async function early(t: TestContext, options: LinesOptions = {}): Promise
   await world.later(toNextMonth(world.now(), 10));
   await world.server.caretaker.round();
   return world;
+}
+/** A telephone that calls the shop of a server that began with `CALL_SECRETS`. */
+export const CALL_SECRETS = { 'demo-shop_SIGNS': SECRET };
+export async function telephone(world: Lines): Promise<CallSimulator> {
+  await inTenant(world, () => world.server.modules.calls.settings.set(tenantScope(SHOP), SETTINGS, { actor: { kind: 'staff', id: 'demo-admin' }, changeId: 'c', replaces: 0 }));
+  return createCallSimulator({ secret: SECRET, number: NUMBER, now: world.now, ask: (path, body, headers) => send(world.server.address, `${SHOP}.localhost`, path, { body, headers }) });
 }
 /** The token of a customer at the time of the server. */
 export const tokenOf = (world: Lines, who = 'cust-1', tenant = SHOP): string => world.signIn.token(tenant, who, { iat: Math.floor(world.now() / 1000), exp: Math.floor(world.now() / 1000) + 3600 });

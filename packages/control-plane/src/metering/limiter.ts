@@ -5,7 +5,7 @@
  * decision 0127 says why.
  */
 import { isoTimestamp, type Clock, type JsonObject, type TenantScope } from '@ameen/kernel';
-import { LIMIT_NEAR, LIMIT_REACHED, figuresIn, planFor, type AuditLedger, type CountState } from '@ameen/trust';
+import { LIMIT_NEAR, LIMIT_REACHED, figuresIn, planFor, type AuditLedger, type CountState, type LedgerRecord } from '@ameen/trust';
 import { periodNow, type Meter } from './meter.js';
 import { MAY_STOP, standingOf, usedOf, type Plan, type Stopping } from './plans.js';
 
@@ -19,6 +19,8 @@ export interface Limiter {
   turn(scope: TenantScope, asked: { readonly newConversation: boolean }): Promise<Stopping | undefined>;
   /** Whether no more sound is taken. */
   voice(scope: TenantScope): Promise<boolean>;
+  /** Whether no more calls are taken, and one that goes on ends where nothing is open in it. */
+  calls(scope: TenantScope): Promise<boolean>;
 }
 export interface LimiterDeps {
   readonly meter: Pick<Meter, 'last' | 'refresh'>;
@@ -67,7 +69,7 @@ export function createLimiter({ meter, notices, clock, onTrouble }: LimiterDeps)
         ({ state } = await meter.refresh(scope, PAGES));
         await notices.give(scope, state);
       }
-      const now = { at: clock.now(), state, let: { conversations: 0, turns: 0, voiceMinutes: 0 } };
+      const now = { at: clock.now(), state, let: { conversations: 0, turns: 0, voiceMinutes: 0, callMinutes: 0 } };
       seen.set(scope.tenantId, now);
       return now;
     } catch (error) {
@@ -101,6 +103,7 @@ export function createLimiter({ meter, notices, clock, onTrouble }: LimiterDeps)
     turn: (scope: TenantScope, { newConversation }: { readonly newConversation: boolean }) => ask(scope, newConversation ? ['turns', 'conversations'] : ['turns']),
     // How long a sound is stands in the ledger only after it was heard: until then it is taken for a minute.
     voice: async (scope: TenantScope) => (await ask(scope, ['voiceMinutes'])) !== undefined,
+    calls: async (scope: TenantScope) => (await ask(scope, ['callMinutes'])) !== undefined,
   } satisfies Limiter);
 }
 
@@ -110,7 +113,7 @@ export interface Notices {
 }
 
 /** The notices are entries of the tenant's ledger: from there they reach its SIEM and its console, and there it stands that they were given. */
-export function createNotices({ ledger, clock }: { readonly ledger: Pick<AuditLedger, 'append'>; readonly clock: Clock }): Notices {
+export function createNotices({ ledger, clock }: { readonly ledger: Pick<AuditLedger, 'appendOnce'>; readonly clock: Clock }): Notices {
   return {
     async give(scope, state) {
       const { period, plan } = planNow(state, clock.now());
@@ -121,7 +124,10 @@ export function createNotices({ ledger, clock }: { readonly ledger: Pick<AuditLe
         // A measure that includes nothing is charged from the first on: there is nothing that could run out.
         if (standing === 'within' || (included === 0 && above !== 'stop') || state.noted.includes(`${period}:${measure}:${standing}`)) continue;
         const data: JsonObject = { period, measure, used: usedOf(figures, measure), included, then: above === 'stop' ? 'stop' : 'charge' };
-        await ledger.append(scope, { type: standing === 'near' ? LIMIT_NEAR : LIMIT_REACHED, actor: { kind: 'system', id: 'control-plane.metering' }, subject: `measure:${measure}`, data, occurredAt: isoTimestamp(clock) });
+        const type = standing === 'near' ? LIMIT_NEAR : LIMIT_REACHED;
+        // Of two servers in the same moment one writes it. The count knows all up to where it is, and only what came since is looked at.
+        const isSame = ({ body }: LedgerRecord): boolean => body['type'] === type && (body['data'] as JsonObject)['period'] === period && (body['data'] as JsonObject)['measure'] === measure;
+        await ledger.appendOnce(scope, { type, actor: { kind: 'system', id: 'control-plane.metering' }, subject: `measure:${measure}`, data, occurredAt: isoTimestamp(clock) }, { after: state.after, isSame });
       }
     },
   };

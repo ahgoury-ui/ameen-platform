@@ -51,14 +51,16 @@ export interface CallOptions {
   readonly onAsk?: (path: string) => void | Promise<void>;
   readonly environment?: Record<string, string>;
   readonly fetcher?: ServerOptions['fetcher'];
+  /** The time at which the clock stands. It goes on only by `later`. Without it the clock is that of the machine. */
+  readonly held?: number;
   /** A second server on the same store. `turnTo` says which one the provider reaches. */
   readonly two?: boolean;
 }
 export const said = (heard: readonly Said[]): string => heard.map(({ text }) => text).join('\n');
 
-export async function callWorld(t: TestContext, { config = {}, settings = {}, wrapStore, tenants = [SHOP], off = false, minutesPerDay = 600, onAsk, environment: more = {}, fetcher, two = false }: CallOptions = {}): Promise<CallWorld> {
+export async function callWorld(t: TestContext, { config = {}, settings = {}, wrapStore, tenants = [SHOP], off = false, minutesPerDay = 600, onAsk, environment: more = {}, fetcher, held, two = false }: CallOptions = {}): Promise<CallWorld> {
   let ahead = 0;
-  const now = (): number => Date.now() + ahead;
+  const now = (): number => (held ?? Date.now()) + ahead;
   const claims = (): Record<string, number> => ({ iat: Math.floor(now() / 1000), exp: Math.floor(now() / 1000) + 3600 });
   // Two servers share a store in a file: one in memory belongs to its process.
   let written = '';

@@ -127,6 +127,32 @@ test('the notice comes once for each measure and month: near the end and at it, 
   assert.deepEqual((await notices(at)).slice(3), [['near', 'turns', '2027-02']], 'another month, another notice');
 });
 
+test('calls are taken until their minutes are used up, and sound in the chat is another measure', async () => {
+  const at = await office();
+  await at.plan(checkedPlan({ measures: { callMinutes: { included: 2, above: 'stop' } } }), '2027-01');
+  const { inside } = at.server();
+  await at.entry('voice.sound.used', { what: 'heard', ms: 600_000, channel: 'web' });
+  await at.entry('call.time.used', { call: 'a', from: 0, ms: 59_000 });
+  assert.equal(await inside(({ limiter }) => limiter.calls(SHOP)), false);
+  await at.entry('call.time.used', { call: 'a', from: 59_000, ms: 61_000 });
+  at.time.now += 10_000;
+  assert.deepEqual([await inside(({ limiter }) => limiter.calls(SHOP)), await inside(({ limiter }) => limiter.voice(SHOP))], [true, false]);
+});
+
+test('two servers that give a notice in the same moment leave one, also when customers go on meanwhile', async () => {
+  for (let shift = 0; shift < 12; shift += 1) {
+    const at = await office();
+    await at.plan(checkedPlan({ measures: { turns: { included: 1, above: 'stop' } } }), '2027-01');
+    await at.turn('a');
+    const other = async (): Promise<void> => {
+      for (let wait = 0; wait < shift * 3; wait += 1) await Promise.resolve();
+      await at.turn('b');
+    };
+    await Promise.all([at.server(), at.server(), at.server()].map(({ inside }) => inside((own) => ask(own))).concat(other() as never));
+    assert.deepEqual(await notices(at), [['reached', 'turns', '2027-01']], `shift ${shift}`);
+  }
+});
+
 test('a channel is switched on only with a plan that has it, or without a plan; not when nobody can say which it is', async () => {
   const at = await office();
   const { metering, inside } = at.server();

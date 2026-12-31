@@ -132,7 +132,7 @@ async function stepping(work: (clock: { at: number }) => void, holds = async ():
   const say = [{ kind: 'say', text: 'your order', locale: 'en' }];
   const steps = new Steps({
     records, kv, now, erasures: { ...erasures, holds }, codes: { spent: async () => undefined }, crypto: cryptoRegistry, wait: async () => undefined, onLimit: () => undefined, log: () => undefined,
-    settings: { current: async () => ({ minutesPerDay: 60 }) }, mayCallModel: async () => true, onSignedIn: async () => undefined,
+    settings: { current: async () => ({ minutesPerDay: 60 }) }, mayCallModel: async () => true, time: { upTo: async () => ({}) }, usedUp: async () => false, onSignedIn: async () => undefined,
     talk: { firstWords: async () => [], step: async () => ((worked += 1), work(clock), { say, patch: { said: say } }) },
   } as unknown as StepsDeps);
   const key = await records.nameOf(scope, 'call');
@@ -168,7 +168,7 @@ async function twoServers(onSignedIn: (who: CallerIn) => Promise<void> = async (
   } as unknown as TalkDeps);
   const server = () => new Steps({
     records, kv, now, erasures, codes, crypto: cryptoRegistry, onLimit: () => undefined, log: () => undefined, wait: async (ms: number) => void (clock.at += ms),
-    settings: { current: async () => ({ minutesPerDay: 60 }) }, mayCallModel: async () => true, talk,
+    settings: { current: async () => ({ minutesPerDay: 60 }) }, mayCallModel: async () => true, time: { upTo: async () => ({}) }, usedUp: async () => false, talk,
     onSignedIn: async (_scope: unknown, _key: string, who: CallerIn) => {
       await onSignedIn(who);
       signedIn.push(who.customerId);

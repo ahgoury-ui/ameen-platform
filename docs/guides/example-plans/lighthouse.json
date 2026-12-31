@@ -9,7 +9,8 @@
   "fee": "900",
   "features": [
     "voice",
-    "whatsapp"
+    "whatsapp",
+    "calls"
   ],
   "measures": {
     "conversations": {
@@ -28,6 +29,12 @@
       "included": 1000,
       "above": {
         "price": "0.05"
+      }
+    },
+    "callMinutes": {
+      "included": 1000,
+      "above": {
+        "price": "0.02"
       }
     }
   }

@@ -9,7 +9,8 @@
   "fee": "2500",
   "features": [
     "voice",
-    "whatsapp"
+    "whatsapp",
+    "calls"
   ],
   "measures": {}
 }

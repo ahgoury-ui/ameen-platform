@@ -30,7 +30,7 @@ const json = (value: unknown): JsonObject => JSON.parse(JSON.stringify(value)) a
 /** What a model costs is a cost of the operator and no price of the tenant: it is in none of its pages about the plan. */
 const withoutModels = (all: Figures): object => {
   const { models: _models, ...rest } = all;
-  return { ...rest, voiceMinutes: usedOf(all, 'voiceMinutes') };
+  return { ...rest, voiceMinutes: usedOf(all, 'voiceMinutes'), callMinutes: usedOf(all, 'callMinutes') };
 };
 const channelsOf = ({ messages }: Figures): readonly object[] => Object.entries(messages).map(([channel, count]) => ({ channel, messages: count }));
 /** What the calls to models of a period add up to: the statement about them may be in parts. */

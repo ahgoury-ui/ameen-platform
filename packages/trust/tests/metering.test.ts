@@ -183,6 +183,38 @@ test('a statement that ends a month early and that something slipped in front of
   assert.deepEqual([ok, periods.map(({ figures }) => figures.turns)], [true, [2]]);
 });
 
+test('the time of a call is counted once, however often its entries are there, and what is missing comes with the next one', () => {
+  const records = new Records();
+  const talked = (call: string, from: number, ms: number) => records.entry('call.time.used', { call, from, ms });
+  talked('a', 0, 20_000);
+  // Another server at the same step, a little later.
+  talked('a', 0, 20_500);
+  talked('b', 0, 1000);
+  // The first server's record of the call was the one that stayed.
+  talked('a', 20_000, 30_000);
+  assert.equal(january(records).callMs, 31_000);
+  // The entry up to 45 s could not be written: the ledger knew 30, and this one says so.
+  talked('a', 30_000, 60_000);
+  assert.equal(january(records).callMs, 61_000);
+  records.now += HOUR;
+  // By now nobody remembers how far it was: the entry itself says it.
+  talked('a', 60_000, 70_000);
+  assert.equal(january(records).callMs, 71_000);
+  assert.deepEqual(Object.keys(records.counted().state.calls), ['a'], 'and calls that are over are not kept');
+  for (const wrong of [{ call: 1, from: 0, ms: 5 }, { call: 'c', from: 0, ms: -5 }, { call: 'c', from: 0, ms: 1.5 }, { call: 'c', from: 9000, ms: 8000 }]) records.entry('call.time.used', wrong);
+  assert.equal(january(records).callMs, 71_000);
+  records.now = Date.parse('2027-02-01T01:30:00.000Z');
+  records.close('2027-01');
+  assert.equal(records.recount().ok, true);
+});
+
+test('a message with which a customer only takes a request back is no turn, and one to a person is still a message', () => {
+  const records = new Records();
+  records.turn('t1', { aside: true });
+  records.turn('t2', { aside: true, status: 'with_person' });
+  assert.deepEqual(january(records), { ...NO_FIGURES, messages: { web: 1 } });
+});
+
 test('a statement that names another plan than the ledger is found as well', () => {
   const records = new Records();
   records.entry('metering.plan.set', { from: '2027-01', plan: { id: 'small', version: 1 }, over: 0 });

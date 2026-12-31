@@ -13,7 +13,7 @@ export const EDITIONS = Object.freeze(['cloud', 'dedicated', 'private'] as const
 export const FEATURES = Object.freeze(['voice', 'whatsapp', 'calls'] as const);
 export type Feature = (typeof FEATURES)[number];
 /** What may be at an end when the included amount is. An action is never refused for a plan, and neither is a message to a person of the tenant. */
-export const MAY_STOP = Object.freeze(['conversations', 'turns', 'voiceMinutes'] as const);
+export const MAY_STOP = Object.freeze(['conversations', 'turns', 'voiceMinutes', 'callMinutes'] as const);
 export type Stopping = (typeof MAY_STOP)[number];
 const PLAIN = Object.freeze([...MAY_STOP, 'actions'] as const);
 const MESSAGES = 'messages.';
@@ -32,7 +32,7 @@ export interface Plan {
   /** For each period, whatever is used. */
   readonly fee: string;
   readonly features: readonly Feature[];
-  /** By measure: `conversations`, `turns`, `actions`, `voiceMinutes` or `messages.<kind of channel>`. */
+  /** By measure: `conversations`, `turns`, `actions`, `voiceMinutes`, `callMinutes` or `messages.<kind of channel>`. */
   readonly measures: Readonly<Record<string, Terms>>;
   /** At which part of what is included the tenant is told, in percent. */
   readonly warnAtPercent?: number;
@@ -96,6 +96,7 @@ export function usedOf(figures: Figures, measure: string): number {
   const channel = measure.startsWith(MESSAGES) ? measure.slice(MESSAGES.length) : undefined;
   const used = channel !== undefined ? (Object.hasOwn(figures.messages, channel) ? (figures.messages[channel] ?? 0) : 0)
     : measure === 'voiceMinutes' ? Math.ceil((figures.heardMs + figures.spokenMs) / MINUTE_MS)
+    : measure === 'callMinutes' ? Math.ceil(figures.callMs / MINUTE_MS)
     : figures[measure as 'conversations' | 'turns' | 'actions'];
   return Math.max(0, used);
 }

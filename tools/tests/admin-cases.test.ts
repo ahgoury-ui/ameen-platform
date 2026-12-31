@@ -51,7 +51,9 @@ async function bench(t: TestContext): Promise<Bench> {
 }
 
 test('queues take effect when a second person agrees to what is kept with them, and the change says it', async (t) => {
-  const { ok, ask, decide } = await adminWorld(t);
+  const { ok, ask, decide, call } = await adminWorld(t);
+  const answered = async (): Promise<unknown> => (await call(SHOP, '/v1/disclosure', { body: {} })).json.people;
+  assert.equal(await answered(), undefined, 'a client is not told to ask for messages where nobody answers');
   const ends = async (who: string, path: string, body: JsonObject): Promise<number> => (await ask(SHOP, who, path, { body })).status;
   const wanted = { settings: QUEUES, version: 0, reason: 'people answer' };
   assert.equal(await ends('demo-operations', '/handoff/changes', wanted), 403);
@@ -70,6 +72,7 @@ test('queues take effect when a second person agrees to what is kept with them, 
   assert.equal(await ends('demo-admin', `/changes/${change.id}/decision`, { approve: true }), 403, 'not by who asked');
   assert.equal(await ends('demo-risk', `/changes/${change.id}/decision`, { approve: true }), 403, 'nor by somebody who does not answer for personal data');
   await decide(SHOP, 'demo-admin', 'demo-privacy', change.id);
+  assert.equal(await answered(), true);
   const now = await ok(SHOP, 'demo-auditor', '/handoff');
   assert.deepEqual([now.settings.queues[0].name, now.keeps], ['service', KEEPS]);
   const { change: late } = await ok(SHOP, 'demo-admin', '/handoff/off', { body: { version: 0, reason: 'seen before' } });
@@ -78,6 +81,7 @@ test('queues take effect when a second person agrees to what is kept with them, 
   const { change: off } = await ok(SHOP, 'demo-admin', '/handoff/off', { body: { version: now.version, reason: 'no more' } });
   await decide(SHOP, 'demo-admin', 'demo-privacy', off.id);
   assert.equal((await ok(SHOP, 'demo-auditor', '/handoff')).settings, null);
+  assert.equal(await answered(), true, 'what is open goes on to its end');
 });
 
 test('a change that hides or changes what is kept is none', async (t) => {

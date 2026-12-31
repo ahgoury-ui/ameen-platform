@@ -39,9 +39,9 @@ export class Place {
   }
 
   /** Asks again until there is an answer that is not nothing. While a page is changed for another, there is none. @template T @param {string} what @param {() => Promise<T>} ask @returns {Promise<NonNullable<T>>} */
-  async until(what, ask) {
+  async until(what, ask, within = WAITS_MS) {
     let last = '';
-    for (const deadline = Date.now() + WAITS_MS; Date.now() < deadline; await sleep(50)) {
+    for (const deadline = Date.now() + within; Date.now() < deadline; await sleep(50)) {
       try {
         const found = await ask();
         if (found) return /** @type {NonNullable<T>} */ (found);

@@ -3,7 +3,7 @@
  * lost, or the node that worked on it stops, asking again with the key gives the answer that was
  * made, and nothing is done twice.
  */
-import type { ConsentItem, Failure, Json, Opened, Reply } from './types.js';
+import type { ConsentItem, Failure, Handoff, Json, Opened, Reply } from './types.js';
 
 export interface ClientOptions {
   readonly fetch: typeof fetch;
@@ -116,6 +116,11 @@ export class Client {
 
   confirm(sessionId: string, locale: string, key: string, answer: Answer): Promise<Reply> {
     return this.#settled((idempotencyKey) => this.#ask('/v1/chat/confirm', { sessionId, idempotencyKey, locale, ...answer }), key);
+  }
+
+  /** What people wrote since the message `after`, which with everything before it counts as arrived from then on. */
+  messages(sessionId: string, locale: string, after: string | undefined): Promise<Handoff> {
+    return this.#ask('/v1/chat/messages', { sessionId, locale, ...(after === undefined ? {} : { after }) });
   }
 
   /** An answer may itself say that it could not be given yet: the same key again goes on with it. */

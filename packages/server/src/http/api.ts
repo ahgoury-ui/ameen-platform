@@ -1,14 +1,14 @@
 /** The endpoints of the public API. Each runs in the flow of the tenant the request is for. */
 import { readChatBody, readConfirmBody, readConsentBody, readMessagesBody, readSessionBody, type ChatBody, type WebChannel, type WebReply } from '@ameen/channels';
 import type { AgentRuntime } from '@ameen/agent-runtime';
-import { ErrorCodes, PlatformError, type HandoffView, type JsonObject, type PackRegistryPort, type Tenant, type TurnEvent, type TurnRequest, type TurnRunnerPort } from '@ameen/kernel';
+import { ErrorCodes, PlatformError, type CustomerRef, type HandoffView, type JsonObject, type PackRegistryPort, type Tenant, type TurnEvent, type TurnRequest, type TurnRunnerPort } from '@ameen/kernel';
 import type { Trust } from '@ameen/trust';
 import type { Sessions } from '../sessions.js';
 import type { WebSettingsStore } from '../web-settings.js';
 import type { Visit } from './enter.js';
 
 export interface ApiOptions {
-  readonly runtime: TurnRunnerPort & Pick<AgentRuntime, 'messages'>;
+  readonly runtime: TurnRunnerPort & Pick<AgentRuntime, 'messages' | 'handoff'>;
   readonly channel: WebChannel;
   readonly sessions: Sessions;
   readonly packs: Pick<PackRegistryPort, 'section'>;
@@ -50,6 +50,17 @@ function subjectOf({ principal }: Visit): string {
   return principal.id;
 }
 
+/** What a customer is told first. No notice, no conversation: a tenant whose packs name none is not served. */
+async function noticeOf(packs: ApiOptions['packs'], { scope }: Visit, locale: string): Promise<JsonObject> {
+  const notices = (((await packs.section(scope, 'disclosures'))?.content ?? []) as readonly JsonObject[]).filter((notice) => typeof notice['text'] === 'string');
+  const language = locale.split('-', 1)[0];
+  const notice = notices.find((one) => one['locale'] === locale) ?? notices.find((one) => one['locale'] === language) ?? notices[0];
+  if (!notice) throw new PlatformError(ErrorCodes.UNAVAILABLE, 'server: the packs of this tenant have no disclosure');
+  return notice;
+}
+
+const customerOf = ({ id, authLevel }: Visit['principal']): CustomerRef => (authLevel === 'anonymous' ? { authLevel } : { id, authLevel });
+
 async function statusOf(consent: Trust['consent'], visit: Visit, purpose: string, locale: string): Promise<JsonObject> {
   const subjectId = subjectOf(visit);
   const [active, status] = [await consent.activeVersion(visit.scope, purpose), await consent.check(visit.scope, { subjectId, purpose })];
@@ -77,22 +88,19 @@ export function createApi(options: ApiOptions): Api {
       const { scope, tenant, principal } = visit;
       const { sessionId, after, locale } = readMessagesBody(body);
       await sessions.check(scope, sessionId, principal);
-      const customer = principal.authLevel === 'anonymous' ? { authLevel: 'anonymous' as const } : { id: principal.id, authLevel: principal.authLevel };
-      return runtime.messages(scope, { sessionId, customer, locale: localeFor(tenant, locale), ...(after === undefined ? {} : { after }) });
+      return runtime.messages(scope, { sessionId, customer: customerOf(principal), locale: localeFor(tenant, locale), ...(after === undefined ? {} : { after }) });
     },
     async disclosure(visit, body) {
       const { scope, tenant, principal } = visit;
       const given = readSessionBody(body);
       if (given.sessionId !== undefined) await sessions.check(scope, given.sessionId, principal);
       const locale = localeFor(tenant, given.locale);
-      const notices = (((await packs.section(scope, 'disclosures'))?.content ?? []) as readonly JsonObject[]).filter((notice) => typeof notice['text'] === 'string');
-      const language = locale.split('-', 1)[0];
-      const notice = notices.find((one) => one['locale'] === locale) ?? notices.find((one) => one['locale'] === language) ?? notices[0];
-      // No notice, no conversation: a tenant whose packs name none is not served.
-      if (!notice) throw new PlatformError(ErrorCodes.UNAVAILABLE, 'server: the packs of this tenant have no disclosure');
+      const notice = await noticeOf(packs, visit, locale);
       const { brand } = await web.get(scope);
+      // Also after the queues were taken away: a request that is open goes on to its end.
+      const people = (await runtime.handoff.get(scope)).version > 0 ? { people: true } : {};
       const sessionId = given.sessionId ?? (await sessions.open(scope, principal));
-      return { sessionId, locale, locales: [...tenant.locales], disclosure: { version: String(notice['version']), locale: String(notice['locale']), text: String(notice['text']), show: true }, ...(brand ? { brand: { ...brand } } : {}), signedIn: principal.authLevel !== 'anonymous', requiredConsent: [...requiredConsent] };
+      return { sessionId, locale, locales: [...tenant.locales], disclosure: { version: String(notice['version']), locale: String(notice['locale']), text: String(notice['text']), show: true }, ...(brand ? { brand: { ...brand } } : {}), signedIn: principal.authLevel !== 'anonymous', ...people, requiredConsent: [...requiredConsent] };
     },
     async consentStatus(visit, query) {
       const asked = query.getAll('purpose');

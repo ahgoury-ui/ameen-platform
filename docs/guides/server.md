@@ -113,6 +113,8 @@ The site's own server makes the token, with an issuer the tenant registered. `am
 
 When the service is busy the widget tries three times by itself. Then it says so and shows "Try again", which sends the same message, or the same yes or no, with the same key.
 
+Where the tenant has people who answer, the widget shows below the conversation whether the customer's request waits or somebody has it, and the way out of it. It asks `POST /v1/chat/messages` when the server says so, shows each message once, and marks what a person wrote. A customer who is signed in finds an open request again on another page or device; for somebody who is not, it is lost with the conversation, which the widget does not keep.
+
 The widget is built by `npm run typecheck` into `apps/widget/dist` (`WIDGET_DIR`).
 
 ## Tests in a browser

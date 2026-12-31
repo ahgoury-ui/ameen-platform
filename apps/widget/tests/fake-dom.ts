@@ -29,6 +29,9 @@ export class FakeElement {
   constructor(tag: string) {
     this.tagName = tag;
   }
+  get children(): FakeElement[] {
+    return this.childNodes;
+  }
   get textContent(): string {
     return this.#text + this.childNodes.map(({ textContent }) => textContent).join('');
   }

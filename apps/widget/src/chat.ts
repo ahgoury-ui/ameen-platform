@@ -3,6 +3,7 @@ import { paintOf } from './brand.js';
 import { buttonsOf, drawCard, remainingText, type CardTools } from './cards.js';
 import { RequestFailed, type Client, type Input } from './client.js';
 import { element, link, webAddress } from './dom.js';
+import { People } from './people.js';
 import { directionOf, placeOf, textsFor, type Texts } from './texts.js';
 import type { Action, ConsentItem, Json, Opened, Reply } from './types.js';
 
@@ -12,6 +13,8 @@ export interface ChatOptions {
   /** Asks the page around the widget to hide it. */
   readonly onClose: () => void;
   /** Gives what is filled with a color the one of the business. */
+  /** Does something after a time, and gives what takes it back. Without it: the clock of the page. */
+  readonly later?: (ms: number, work: () => void) => () => void;
   readonly onPaint?: (paint: { readonly fill: string; readonly on: string }) => void;
 }
 
@@ -30,6 +33,7 @@ export class Chat {
   readonly #send: HTMLButtonElement;
   readonly #title: HTMLElement;
   readonly #close: HTMLButtonElement;
+  readonly #people: People;
   #texts: Texts = textsFor('en');
   #locale = 'en';
   /** The name of the assistant, when the business gave it one. */
@@ -63,7 +67,11 @@ export class Chat {
     document.addEventListener('keydown', (event) => {
       if (event.key === 'Escape') onClose();
     });
-    document.body.append(element(document, 'header', {}, [this.#title, this.#close]), this.#notice, this.#log, this.#working, form);
+    this.#people = new People({
+      document, client: options.client, line: (parts, className, whose) => void this.#line('theirs', parts, className, whose), leave: (action) => void this.#leave(action),
+      later: options.later ?? ((ms, work) => ((timer) => () => clearTimeout(timer))(setTimeout(work, ms))),
+    });
+    document.body.append(element(document, 'header', {}, [this.#title, this.#close]), this.#notice, this.#log, this.#people.element, this.#working, form);
     this.#speak('en');
   }
 
@@ -71,6 +79,7 @@ export class Chat {
   async start(locale: string | undefined): Promise<void> {
     const conversation = ++this.#conversation;
     this.#session = undefined;
+    this.#people.begin(undefined);
     this.#busy = 0;
     this.#log.replaceChildren();
     if (locale !== undefined) this.#speak(locale);
@@ -84,7 +93,10 @@ export class Chat {
       if (paint) this.#options.onPaint?.(paint);
       this.#speak(opened.locale);
       this.#notice.textContent = opened.disclosure.text;
+      this.#people.begin({ session: opened.sessionId, locale: opened.locale, texts: this.#texts });
       this.#work(-1);
+      // Only somebody who is known can have a request from an earlier conversation.
+      if (opened.people && opened.signedIn) void this.#people.ask();
       await this.#askConsent(opened, conversation);
     } catch (error) {
       if (conversation !== this.#conversation) return;
@@ -115,6 +127,7 @@ export class Chat {
     this.#busy = Math.max(0, this.#busy + change);
     this.#working.textContent = this.#busy > 0 ? `${text}…` : '';
     this.#send.disabled = this.#busy > 0 || this.#session === undefined;
+    this.#people.busy = this.#busy > 0;
   }
 
   #submit(): void {
@@ -138,6 +151,12 @@ export class Chat {
     return this.#turn({ kind: 'ui_action', actionId: action.id, ...(action.value === undefined ? {} : { value: action.value }) }, action.kind);
   }
 
+  /** The way out of a request for a person goes when it was taken: whoever pressed it writes on. */
+  async #leave(action: Action): Promise<void> {
+    await this.#press(action);
+    this.focus();
+  }
+
   /** One message from its first try to its answer. A yes or a no goes to where only those are taken. */
   async #turn(input: Input, kind?: Action['kind'], key = this.#options.client.newKey()): Promise<boolean> {
     const [session, conversation, { client }] = [this.#session, this.#conversation, this.#options];
@@ -159,9 +178,9 @@ export class Chat {
     }
   }
 
-  #line(whose: 'mine' | 'theirs', parts: readonly HTMLElement[]): HTMLElement {
+  #line(whose: 'mine' | 'theirs', parts: readonly HTMLElement[], className: string = whose, label = whose === 'mine' ? this.#texts.you : this.#texts.assistant): HTMLElement {
     const { document } = this.#options;
-    const line = element(document, 'article', { className: whose, attributes: { 'aria-label': whose === 'mine' ? this.#texts.you : this.#texts.assistant } }, parts);
+    const line = element(document, 'article', { className, attributes: { 'aria-label': label } }, parts);
     this.#log.append(line);
     line.scrollIntoView({ block: 'nearest' });
     return line;
@@ -170,6 +189,8 @@ export class Chat {
   /** `again` sends the same message once more, for an answer that says it could not be given yet. */
   #show(reply: Reply, again: () => void): void {
     const { document } = this.#options;
+    // What people wrote was there before this answer. An answer that failed may not know of any.
+    if (reply.handoff || !reply.error) this.#people.take(reply.handoff ?? { state: 'none', messages: [] });
     const tools = this.#tools();
     const drawn = reply.ui.map((payload) => ({ payload, card: drawCard(tools, payload, reply.text) }));
     const text = remainingText(reply.text, drawn.filter(({ card }) => card?.whole).map(({ payload }) => payload.fallbackText));
@@ -186,7 +207,8 @@ export class Chat {
     });
     if (sources.length > 0) parts.push(element(document, 'section', { className: 'sources' }, [element(document, 'h3', { text: this.#texts.sources }), element(document, 'ul', {}, sources)]));
     if (reply.error?.retryable) parts.push(this.#againButton(this.#texts.again, again));
-    this.#line('theirs', parts);
+    // While a person answers, the assistant says nothing.
+    if (parts.length > 0) this.#line('theirs', parts);
   }
 
   #againButton(label: string, again: () => void): HTMLElement {

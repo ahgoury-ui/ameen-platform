@@ -620,6 +620,10 @@
           "signedIn": {
             "type": "boolean"
           },
+          "people": {
+            "type": "boolean",
+            "description": "People answer here. For somebody who is signed in, ask /v1/chat/messages once: a request of an earlier conversation may be open."
+          },
           "requiredConsent": {
             "type": "array",
             "items": {

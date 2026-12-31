@@ -6,12 +6,14 @@
 import { ErrorCodes, PlatformError, type ActorRef, type ErrorCode, type IdentityPort, type JsonObject, type Principal, type TenantScope } from '@ameen/kernel';
 import type { RunStore } from '../runs/store.js';
 import { asStaff, personsOf } from '../staff.js';
-import type { RuntimeMode } from '../types.js';
+import type { RuntimeMode, RuntimeOptions } from '../types.js';
 import { caseDetail, caseQuery, rowView, type CaseDetail, type CaseListOptions, type CaseView } from './detail.js';
 import { hasRoom, rowOf } from './fold.js';
 import { checkWords, holdsSecret } from './guards.js';
+import { digestOfText, suggestedOf, suggestionsFor, type Suggestion } from './suggest.js';
 import { canSend, lookAt, type TimesDeps } from './times.js';
 import { CASE_BOUNDS, type CaseEvent, type CaseState, type Note } from './types.js';
+import { wordCase, type WordingDeps } from './wording.js';
 
 const HANDLE = 'conversations.handle';
 
@@ -24,12 +26,14 @@ export interface SendInput extends ByDesk {
   readonly key: string;
   /** The writer was shown what kinds of personal data are in it, and said that they belong here. */
   readonly belongs?: boolean;
+  /** The suggestion it was made from. */
+  readonly suggestion?: string;
 }
 export type SendResult = { readonly sent: true } | { readonly sent: false; readonly why: 'card_number' | 'secret' } | { readonly sent: false; readonly why: 'belongs_here'; readonly kinds: readonly string[] };
 
 export interface CaseDesk {
   /** Does what is due for a case, for the worker. */
-  look(scope: TenantScope, job: { readonly caseId: string; readonly at?: number }): Promise<'done' | 'nothing' | 'gone'>;
+  look(scope: TenantScope, job: { readonly caseId: string; readonly at?: number; readonly words?: boolean }): Promise<'done' | 'nothing' | 'gone'>;
   /** Cases a page at a time, without who the customer is. Who may see them is asked before this is called. */
   list(scope: TenantScope, options: CaseListOptions & ByDesk): Promise<{ readonly items: readonly CaseView[]; readonly cursor?: string }>;
   /** One case. Who may see it, and how much of it, is decided by whoever calls this: `yours` says whether they have it. */
@@ -39,11 +43,14 @@ export interface CaseDesk {
   still(scope: TenantScope, caseId: string, by: ByDesk): Promise<void>;
   note(scope: TenantScope, caseId: string, input: ByDesk & { readonly text: string }): Promise<void>;
   send(scope: TenantScope, caseId: string, input: SendInput): Promise<SendResult>;
+  /** What may be sent as an answer to the customer's last message. Nothing is sent by it. */
+  suggest(scope: TenantScope, caseId: string, by: ByDesk): Promise<readonly Suggestion[]>;
   putBack(scope: TenantScope, caseId: string, input: ByDesk & { readonly queue?: string; readonly note?: string }): Promise<void>;
   end(scope: TenantScope, caseId: string, input: ByDesk & { readonly as: 'solved' | 'to_assistant'; readonly note?: string }): Promise<void>;
 }
 
-export interface DeskDeps extends TimesDeps {
+export interface DeskDeps extends TimesDeps, WordingDeps {
+  readonly options: WordingDeps['options'] & Pick<RuntimeOptions, 'knowledge'>;
   readonly identity?: Pick<IdentityPort, 'authorize'>;
   readonly runs: Pick<RunStore, 'openOf'>;
 }
@@ -62,8 +69,8 @@ class Desk implements CaseDesk {
     this.#deps = deps;
   }
 
-  look(scope: TenantScope, job: { readonly caseId: string; readonly at?: number }): Promise<'done' | 'nothing' | 'gone'> {
-    return lookAt(this.#deps, scope, job);
+  look(scope: TenantScope, { words: forWords, ...job }: { readonly caseId: string; readonly at?: number; readonly words?: boolean }): Promise<'done' | 'nothing' | 'gone'> {
+    return forWords ? wordCase(this.#deps, scope, job.caseId) : lookAt(this.#deps, scope, job);
   }
 
   async list(scope: TenantScope, { principal, ...options }: CaseListOptions & ByDesk): Promise<{ readonly items: readonly CaseView[]; readonly cursor?: string }> {
@@ -160,7 +167,17 @@ class Desk implements CaseDesk {
     });
   }
 
-  async send(scope: TenantScope, caseId: string, { principal, text: given, key, belongs = false }: SendInput): Promise<SendResult> {
+  async suggest(scope: TenantScope, caseId: string, { principal }: ByDesk): Promise<readonly Suggestion[]> {
+    await this.#may(scope, caseId, principal, 'suggest', true);
+    const { options, switches } = this.#deps;
+    // Whether they have the case is asked before anything is looked for.
+    const state = await this.#inMine(scope, caseId, principal, 'suggest', async () => undefined);
+    const found = await suggestionsFor(options.knowledge, scope, state, await switches.mode(scope));
+    if (found.length > 0) await this.#inMine(scope, caseId, principal, 'suggest', async () => [{ type: 'suggested', data: { items: suggestedOf(found) } }]);
+    return found;
+  }
+
+  async send(scope: TenantScope, caseId: string, { principal, text: given, key, belongs = false, suggestion }: SendInput): Promise<SendResult> {
     await this.#may(scope, caseId, principal, 'message', true);
     const text = words(given, CASE_BOUNDS.messageChars, 'message_invalid');
     if (typeof key !== 'string' || !/^[A-Za-z0-9._:-]{8,64}$/.test(key)) throw fail(ErrorCodes.VALIDATION_FAILED, 'key_invalid');
@@ -172,7 +189,12 @@ class Desk implements CaseDesk {
       const before = now.lines.find((line) => line.key === name);
       if (before && before.text !== text) throw fail(ErrorCodes.CONFLICT, 'key_used');
       if (before) return undefined;
-      const { refused, unknown } = checkWords(text, now);
+      const offered = suggestion === undefined ? undefined : now.suggested?.find(({ id }) => id === suggestion);
+      if (suggestion !== undefined && !offered) throw fail(ErrorCodes.CONFLICT, 'suggestion_unknown');
+      const asOffered = offered?.digest === digestOfText(text);
+      const { refused, unknown: others } = checkWords(text, now);
+      // Everybody may read what was offered. As it stands, it says nothing of a person.
+      const unknown = asOffered ? [] : others;
       const held = refused ? { why: refused } : unknown.length > 0 && !belongs ? { why: 'belongs_here' as const, kinds: unknown } : undefined;
       if (held) {
         result = { sent: false, ...held };
@@ -181,7 +203,8 @@ class Desk implements CaseDesk {
       }
       if (!hasRoom(now, 'staff', text)) throw fail(ErrorCodes.CONFLICT, 'case_no_room');
       const found: JsonObject = unknown.length > 0 ? { belongs: [...unknown] } : {};
-      const record = await cases.audit(scope, caseId, 'runtime.case.message', { characters: text.length, signIn: now.level, ...found }, staffOf(principal));
+      const from: JsonObject = offered ? { suggestion: offered.id, changed: !asOffered } : {};
+      const record = await cases.audit(scope, caseId, 'runtime.case.message', { characters: text.length, signIn: now.level, ...found, ...from }, staffOf(principal));
       return [{ type: 'line', data: { key: name, from: 'staff', text, at: cases.at(), level: now.level, by: principal.id, record } }];
     });
     return result;

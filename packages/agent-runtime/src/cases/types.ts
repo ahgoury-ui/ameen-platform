@@ -55,6 +55,12 @@ export interface Note {
   readonly by: string;
 }
 
+/** A text that was offered to the person as an answer: its name, and how the text is known again. */
+export interface Suggested {
+  readonly id: string;
+  readonly digest: string;
+}
+
 /** How long a case waits for what. Fixed when it is opened, so that a change of the settings moves no case that is open. */
 export interface CaseTimes {
   readonly waitMs: number;
@@ -97,6 +103,7 @@ export type CaseEvent =
   | { readonly type: 'closed'; readonly data: { readonly at: string; readonly end: CaseEnd; readonly note?: Note; readonly record: number } }
   | { readonly type: 'fetched'; readonly data: { readonly upTo: number } }
   | { readonly type: 'sent'; readonly data: { readonly upTo: number; readonly failed?: true } }
+  | { readonly type: 'suggested'; readonly data: { readonly items: readonly Suggested[] } }
   | { readonly type: 'worded'; readonly data: { readonly text: string; readonly whole: boolean; readonly model: string } }
   | { readonly type: 'emptied'; readonly data: { readonly row: JsonObject } };
 
@@ -140,7 +147,10 @@ export interface CaseState {
   readonly sent: number;
   /** A message a channel could not send: it and what follows wait until the customer fetches them. */
   readonly stuck?: number;
-  readonly worded?: { readonly text: string; readonly whole: boolean };
+  /** What a model wrote of the facts. `whole`: it was given every line. */
+  readonly worded?: { readonly text: string; readonly whole: boolean; readonly model: string };
+  /** What was last offered as an answer. */
+  readonly suggested?: readonly Suggested[];
   /** The text is gone, and this is what remains. */
   readonly emptied?: CaseRow;
 }

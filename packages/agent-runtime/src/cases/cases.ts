@@ -15,7 +15,7 @@ import { standing } from './words.js';
 const TRIES = 3;
 
 export interface CasesDeps {
-  readonly options: Pick<RuntimeOptions, 'ledger' | 'erasures' | 'timeZone'>;
+  readonly options: Pick<RuntimeOptions, 'ledger' | 'erasures' | 'timeZone' | 'model' | 'wording'>;
   readonly store: CaseStore;
   readonly handoff: Handoff;
   readonly kv: KeyValueStore;
@@ -153,6 +153,8 @@ export class Cases {
       level, locale, times: timesOf(settings), lines, ...(missing ? { missing: true as const } : {}), record, ...(whose.stamp === undefined ? {} : { stamp: whose.stamp }),
     };
     const { state, how } = await store.open(scope, opening);
+    const { model, wording } = this.#deps.options;
+    if (how === 'opened' && model && wording === 'model') await store.askWords(scope, id).catch(() => undefined);
     return how === 'opened' ? { state, how } : { state: await this.#join(scope, state, reason, asked.message), how: 'joined' };
   }
 

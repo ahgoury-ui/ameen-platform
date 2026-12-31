@@ -65,7 +65,8 @@ export function after(state: CaseState, { event, sequence }: Placed): CaseState 
     case 'fetched': return { ...next, fetched: Math.max(state.fetched, event.data.upTo) };
     // What was sent need not be fetched. What could not be sent waits for that, and everything behind it too, so that nothing arrives out of its order.
     case 'sent': return event.data.failed ? { ...next, stuck: event.data.upTo } : { ...next, sent: Math.max(state.sent, event.data.upTo), fetched: Math.max(state.fetched, event.data.upTo) };
-    case 'worded': return { ...next, worded: { text: event.data.text, whole: event.data.whole } };
+    case 'worded': return { ...next, worded: event.data };
+    case 'suggested': return { ...next, suggested: event.data.items };
     case 'emptied': return ofRow(event.data.row as unknown as CaseRow, sequence);
     default: return next;
   }

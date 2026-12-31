@@ -74,7 +74,7 @@ function jobRunner({ store, runtime, retention, knowledge, prepare, clock, log }
     await prepare(scope);
     const caseId = String(job.payload['caseId']);
     const at = job.payload['at'];
-    const outcome = await runtime.desk.look(scope, { caseId, ...(typeof at === 'number' ? { at } : {}) });
+    const outcome = await runtime.desk.look(scope, { caseId, ...(typeof at === 'number' ? { at } : {}), ...(job.payload['words'] === true ? { words: true } : {}) });
     if (outcome === 'done') log('info', 'worker.case.due', { tenant: scope.tenantId, caseId });
     return jobs.complete(scope, job);
   }

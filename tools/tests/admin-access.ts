@@ -169,6 +169,7 @@ export const ACCESS: Readonly<Record<string, readonly [reach: string, clear?: st
   'POST /cases/:id/still': ['AOD'],
   'POST /cases/:id/note': ['AOD'],
   'POST /cases/:id/message': ['AOD'],
+  'POST /cases/:id/suggestions': ['AOD'],
   'POST /cases/:id/put-back': ['AOD'],
   'POST /cases/:id/end': ['AOD'],
   'GET /consent': [EVERYONE],

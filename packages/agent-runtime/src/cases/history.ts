@@ -3,7 +3,7 @@ import { ErrorCodes, createPersonIndex, type AuthLevel, type CryptoRegistry, typ
 import type { Findings } from '../intake.js';
 import { RESULTS } from '../session.js';
 import { cut, isRecord } from '../text.js';
-import type { Part } from '../types.js';
+import type { Dialogue, Part } from '../types.js';
 import { CASE_BOUNDS, type Deed, type Line } from './types.js';
 
 const PERSON_SESSIONS = 'runtime.person_sessions';
@@ -37,8 +37,8 @@ const outcomeOf = ({ status, outcome, error, acted, result }: Part): Pick<Deed, 
   return result === undefined && acted !== true ? { outcome: 'refused', reason: 'declined' } : { outcome: 'done' };
 };
 
-/** What the gateway did in a turn, from what the turn recorded of its answers. */
-export const deedsOf = (told: readonly Part[], at: string): Deed[] => told.flatMap((part) => (part.route.action ? [{ action: part.route.action.id, ...outcomeOf(part), receipts: part.receiptIds, at }] : []));
+/** What the gateway did in a turn, from what the turn recorded of its answers, and the question the turn left open. A confirmation of the gateway is among the first already, and what a run asks is with the run. */
+export const deedsOf = (told: readonly Part[], { question }: Pick<Dialogue, 'question'>, at: string): Deed[] => [...told.flatMap((part) => (part.route.action ? [{ action: part.route.action.id, ...outcomeOf(part), receipts: part.receiptIds, at }] : [])), ...(question && question.kind !== 'step' && question.kind !== 'confirmation' ? [{ action: question.action, outcome: 'asked' as const, receipts: [], at }] : [])];
 
 export const answerLine = (turnId: string, text: string, at: string, level: AuthLevel, deeds: readonly Deed[] = []): Line => ({ key: `a:${turnId}`, from: 'assistant', text: cut(text, CASE_BOUNDS.lineChars), at, level, ...(deeds.length > 0 ? { deeds } : {}) });
 export const customerLine = (turnId: string, message: Message): Line => ({ key: `t:${turnId}`, from: 'customer', ...message });

@@ -5,6 +5,7 @@ import { KEEPS } from '@ameen/agent-runtime';
 import { platformScope, tenantScope, withTenant, type JsonObject, type Tenant } from '@ameen/kernel';
 import { demoStaff } from '../lib/demo.mjs';
 import { QUEUES, adminWorld, type AdminWorld } from './admin-helpers.js';
+import { RETURNS } from './admin-tenant.js';
 import { key } from './server-helpers.js';
 
 const SHOP = 'demo-shop';
@@ -25,6 +26,9 @@ interface Bench {
 async function bench(t: TestContext): Promise<Bench> {
   const world = await adminWorld(t);
   await world.twoPeople(SHOP, 'demo-admin', 'demo-privacy', '/handoff/changes', { settings: QUEUES, version: 0 });
+  await world.ok(SHOP, 'demo-business', '/knowledge/sources', { body: RETURNS });
+  await world.twoPeople(SHOP, 'demo-business', 'demo-risk', '/knowledge/sources/returns/changes', {});
+  await world.twoPeople(SHOP, 'demo-business', 'demo-risk', '/knowledge/answers/changes', { answer: 'gift-wrap', questions: ['Do you wrap gifts?'], text: 'Yes. Wrapping a gift is free.', sources: ['returns'] });
   const token = world.token(SHOP, 'cust-1');
   const session = await world.session(SHOP, token);
   const say: Bench['say'] = async (text) => (await world.say(SHOP, session, text, { token })).json;
@@ -110,6 +114,8 @@ test('a person takes a request, talks with the customer and gives it back, and w
     await refused(409, 'demo-desk-2', `${at}/take`, {});
     const mine = await ok('demo-desk', at);
     assert.equal(mine.yours, true);
+    assert.ok(mine.summary.done.some(({ action }: any) => action === 'orders.cancel_order'), JSON.stringify(mine.summary));
+    assert.equal((await ok('demo-desk-2', at)).summary, '[masked]');
     assert.ok(JSON.stringify(mine).includes('DS-10006'));
     assert.equal(JSON.stringify(await ok('demo-desk-2', at)).includes('DS-10006'), false);
     assert.deepEqual(await ok('demo-desk', `${at}?seen=${mine.sequence}`), { id: mine.id, sequence: mine.sequence, yours: true, unchanged: true });
@@ -117,10 +123,15 @@ test('a person takes a request, talks with the customer and gives it back, and w
     assert.deepEqual([answer.status, answer.text], ['with_person', '']);
     assert.ok(JSON.stringify(await ok('demo-desk', `${at}?seen=${mine.sequence}`)).includes(PRAISED));
     assert.deepEqual(await ok('demo-desk', `${at}/message`, { text: 'Your card 4111 1111 1111 1111 is fine', key: key() }), { sent: false, why: 'card_number' });
+    await say('Do you wrap gifts?');
     await ok('demo-desk', `${at}/message`, { text: 'I look into it.', key: key() });
+    await refused(403, 'demo-desk-2', `${at}/suggestions`, {});
+    const [offered] = (await ok('demo-desk', `${at}/suggestions`, {})).items;
+    assert.deepEqual([offered.kind, offered.text], ['approved', 'Yes. Wrapping a gift is free.']);
+    assert.deepEqual(await ok('demo-desk', `${at}/message`, { text: offered.text, key: key(), suggestion: offered.id }), { sent: true });
     const { state, messages } = await fetched();
     assert.equal(state, 'taken');
-    assert.deepEqual(messages.filter(({ from }: any) => from === 'person').map(({ text }: any) => text), ['I look into it.']);
+    assert.deepEqual(messages.filter(({ from }: any) => from === 'person').map(({ text }: any) => text), ['I look into it.', 'Yes. Wrapping a gift is free.']);
     assert.equal(JSON.stringify(messages).includes('demo-desk'), false, 'the customer is told no sign-in name');
   });
 
@@ -129,7 +140,7 @@ test('a person takes a request, talks with the customer and gives it back, and w
     await ok('demo-desk', `${at}/end`, { as: 'to_assistant', note: 'Told them.' });
     assert.notEqual((await say('track my order DS-10001')).status, 'with_person');
     const readings = (await world.ledger(SHOP, 'admin.personal_data.read')).filter(({ data }) => data['what'] === 'cases');
-    assert.deepEqual(readings.map(({ data }) => [data['masked'], data['item'] === at.slice(CASES.length + 1)]), [[true, true], [true, true], [true, true]]);
+    assert.deepEqual(readings.map(({ data }) => [data['masked'], data['item'] === at.slice(CASES.length + 1)]), [[true, true], [true, true], [true, true], [true, true]]);
     const acts = (await world.ledger(SHOP)).filter(({ type }) => type.startsWith('runtime.case.'));
     const records = acts.map(({ type }) => type);
     assert.deepEqual(['opened', 'taken', 'message', 'note', 'closed'].filter((one) => !records.includes(`runtime.case.${one}`)), []);

@@ -54,6 +54,8 @@ export interface CaseJob {
   readonly caseId: string;
   /** For when it was queued. */
   readonly at: number;
+  /** It is for the summary a model words, and for nothing else. */
+  readonly words?: true;
 }
 
 const isConflict = (error: unknown): boolean => isPlatformError(error) && error.code === ErrorCodes.CONFLICT;
@@ -117,6 +119,12 @@ export class CaseStore {
   /** Has it looked at now, or soon after a change, should the one who makes it stop in between. */
   async soon(scope: TenantScope, id: string, at = this.#deps.now()): Promise<void> {
     await this.#queue(scope, id, at);
+  }
+
+  /** Has a model asked for its summary. Once for a case, by a job of its own, so that nothing that is due waits for a model. */
+  async askWords(scope: TenantScope, id: string): Promise<void> {
+    const at = this.#deps.now();
+    await this.#deps.jobs.enqueue(scope, { queue: CASES, payload: { caseId: id, at, words: true }, runAt: new Date(at).toISOString(), dedupeKey: `${id}.words` });
   }
 
   async #write(scope: TenantScope, id: string, events: readonly CaseEvent[], expected: number): Promise<number> {

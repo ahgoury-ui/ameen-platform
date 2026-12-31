@@ -26,4 +26,7 @@ export const PASSAGE_TASK = [
   'If none of them answers the question, give 0.',
 ].join('\n');
 
+/** For the summary a member of staff reads beside the facts. It is no part of a turn, so an examination of a model, which is about its turns, says nothing of it. */
+export const SUMMARY_TASK = 'Task: a member of staff takes over from the assistant. Tell them in at most four plain sentences what the customer wants, what was done, what was refused or failed, and what is open. Say of nothing that it was done when its outcome is refused, failed or unknown.';
+
 export const ENGINE_INSTRUCTIONS: readonly string[] = Object.freeze([...RULES, CLASSIFY_TASK, CLASSIFY_CHANGES_TASK, PLAN_TASK, CHANGES_TASK, NAMES_TASK, STRICTER, PASSAGE_TASK]);

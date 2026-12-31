@@ -72,7 +72,7 @@ async function chosen(ctx: TurnContext, question: string, passages: readonly Ret
  * and how many that were. Done where the passages are found, before the turn records them: a number that staff put
  * into a document is neither kept with the turn, nor quoted, nor given to a model.
  */
-function withoutCards(passages: readonly RetrievedPassage[]): { readonly passages: readonly RetrievedPassage[]; readonly cards: number } {
+export function withoutCards(passages: readonly RetrievedPassage[]): { readonly passages: readonly RetrievedPassage[]; readonly cards: number } {
   let cards = 0;
   const cleaned = (text: string): string => {
     const found = withoutCardNumbers(text);

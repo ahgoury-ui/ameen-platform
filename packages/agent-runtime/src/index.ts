@@ -4,6 +4,8 @@ export { KEEPS } from './cases/settings.js';
 export type { Handoff, HandoffSettings, Queue } from './cases/settings.js';
 export type { CaseDesk, SendResult } from './cases/desk.js';
 export type { CaseDetail, CaseListOptions, CaseView } from './cases/detail.js';
+export type { Suggestion } from './cases/suggest.js';
+export type { CaseSummary } from './cases/summary.js';
 export type { MessagesAsked } from './cases/view.js';
 export { DEFAULT_LIMITS, type RuntimeLimits, type RuntimeMode, type RuntimeOptions } from './types.js';
 export { RUNS as RUN_QUEUE } from './runs/store.js';

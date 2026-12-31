@@ -118,7 +118,7 @@ class Engine implements AgentRuntime {
     const cases = new CaseStore({ kv, events, documents, jobs, crypto: this.#crypto, now: this.#now, ...erasures });
     this.#cases = new Cases({ options, store: cases, handoff: this.handoff, kv, crypto: this.#crypto, now: this.#now });
     this.runs = new Workflows({ options, limits: this.#limits, runs, switches: this.switches, crypto: this.#crypto, now: this.#now, wait: this.#wait, tenantOf: (scope) => this.#tenantOf(scope), cases: this.#cases });
-    this.desk = createDesk({ cases: this.#cases, switches: this.switches, wait: this.#wait, runs, ...(options.identity ? { identity: options.identity } : {}), ...(options.outbound ? { outbound: options.outbound } : {}) });
+    this.desk = createDesk({ options, limits: this.#limits, tenantOf: (scope) => this.#tenantOf(scope), cases: this.#cases, switches: this.switches, wait: this.#wait, runs, ...(options.identity ? { identity: options.identity } : {}), ...(options.outbound ? { outbound: options.outbound } : {}) });
     this.personal = Object.freeze({ source: withCases(withRuns(this.#people.source, runs), cases), targets: [transcriptsTarget({ kv, events, holdings, people: this.#people }), workflowsTarget(runs), casesTarget(cases)], turnsOf: this.#people.turnsOf });
     this.#ends = new Ends({ options, limits: this.#limits, now: this.#now, switches: this.switches, runs });
   }
@@ -361,7 +361,7 @@ class Engine implements AgentRuntime {
     // Should it not be known what there is, the next answer brings it.
     const shown = await cases?.shown(ending.response.locale).catch((): Shown => ({ view: undefined, given: [] }));
     const response = { ...onRecord(withStanding(whole.response, stands)), ...(shown?.view ? { handoff: shown.view } : {}) };
-    const deeds = deedsOf(told ?? [], response.timings.finishedAt);
+    const deeds = deedsOf(told ?? [], dialogue, response.timings.finishedAt);
     await session.keepResult(turnId, { response, dialogue, ...(unseen ? { unseen: onRecord(withStanding(withNotices(unseen, earlier, ending.response.locale).response, stands)) } : {}), ...(cases?.of.settings ? { message: cases.of.message, deeds } : {}), ...(aside ? { aside } : {}) });
     await journal.complete(traceData(whole.trace, sessionName(this.#crypto, tenantIdOf(scope), request.sessionId), this.#people.keyOf(scope, request.customer.id)));
     const { text, receiptIds } = ending.response;

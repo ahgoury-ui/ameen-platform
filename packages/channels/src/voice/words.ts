@@ -14,6 +14,9 @@ const WORDS = {
   youCanSay: { en: 'You can say:', ar: 'يمكنك أن تقول:' },
   source: { en: 'This is from:', ar: 'المصدر:' },
   link: { en: 'the link in the chat', ar: 'الرابط في المحادثة' },
+  // On a telephone there is no chat to look at.
+  passedOnCall: { en: 'Your words were given to the person who answers you. What they write is read to you here.', ar: 'سُلّم ما قلته إلى الموظف الذي يرد عليك. سيُقرأ لك هنا ما يكتبه.' },
+  linkCall: { en: 'a link that is not read aloud', ar: 'رابط لا يُقرأ' },
   ending: { en: 'ending in', ar: 'ينتهي بـ' },
 } as const satisfies Record<string, LocalizedText>;
 

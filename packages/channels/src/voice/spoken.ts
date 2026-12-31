@@ -56,11 +56,11 @@ function named(name: string): string {
   return name.split('-').map((group) => (/\d/.test(group) || group.length <= 3 ? group.replace(/\d+/g, (run) => ` ${spelled(run)} `).replace(/\p{Script=Latin}+/gu, (run) => (run.length <= 3 ? spelled(run.toUpperCase()) : run)).replace(/ +/g, ' ').trim() : group)).join(', ');
 }
 
-function said(line: string, locale: string): string {
+function said(line: string, locale: string, link: 'link' | 'linkCall'): string {
   const language = `${isArabic(locale) ? 'ar' : 'en'}-u-nu-latn`;
   return line.replace(PIECES, (whole: string, ...found: unknown[]) => {
     const { url, masked, date, time, seconds, zone, codeBefore, sumAfter, codeAfter, sumBefore, name, grouped, long } = found.at(-1) as Record<string, string | undefined>;
-    if (url !== undefined) return voiceWords('link', locale);
+    if (url !== undefined) return voiceWords(link, locale);
     if (masked !== undefined) return `${voiceWords('ending', locale)} ${spelled(masked)}`;
     if (date !== undefined) {
       const day = dated(date, language);
@@ -77,10 +77,10 @@ function said(line: string, locale: string): string {
 }
 
 /** One written line as it is said. */
-export function spokenLine(written: string, locale: string): string {
+export function spokenLine(written: string, locale: string, link: 'link' | 'linkCall' = 'link'): string {
   const line = written.replace(/^\s*[-•*]\s+/u, '').replace(/^(\s*\d{1,3})[.)]\s+/u, '$1: ').trim();
   if (line === '') return '';
-  const spoken = said(line, locale);
+  const spoken = said(line, locale, link);
   const same = figuresOf(spoken).join(' ') === figuresOf(line).join(' ');
   const sentence = same ? spoken : line;
   return /[.!?:;\u2026\u061f\u06d4\u061b]["”»)]*$/u.test(sentence) ? sentence : `${sentence}.`;
@@ -96,9 +96,10 @@ export interface Spoken {
 type Answer = Pick<TurnResponse, 'text' | 'ui' | 'citations' | 'locale' | 'disclosure' | 'confirmation' | 'handoff' | 'status'>;
 
 /** What a person wrote is not in it: that is never said in the voice of the assistant. */
-export function spokenOf(response: Answer): Spoken {
+export function spokenOf(response: Answer, place: 'chat' | 'telephone' = 'chat'): Spoken {
   const { text, ui, citations, locale, confirmation, status, disclosure } = response;
-  if (status === 'with_person') return { parts: [voiceWords('passedOn', locale)], whole: false };
+  const byPhone = place === 'telephone';
+  if (status === 'with_person') return { parts: [voiceWords(byPhone ? 'passedOnCall' : 'passedOn', locale)], whole: false };
   const labels = choicesOf(ui, undefined, locale).filter(({ input }) => input.kind === 'ui_action' && input.actionId !== 'cancel' && input.actionId !== 'confirm').map(({ label }) => label);
   const known = new Set(labels.map((label) => label.replace(/\s+/gu, ' ').trim()));
   let written = text;
@@ -109,7 +110,7 @@ export function spokenOf(response: Answer): Spoken {
     ...(titles.length > 0 ? [`${voiceWords('source', locale)} ${titles.join('; ')}`] : []),
     ...(labels.length > 0 ? [`${voiceWords('youCanSay', locale)} ${labels.join('; ')}`] : []),
     ...(response.handoff?.signIn === undefined ? [] : [response.handoff.signIn]),
-  ].map((line) => spokenLine(line, locale)).filter((line) => line !== '');
+  ].map((line) => spokenLine(line, locale, byPhone ? 'linkCall' : 'link')).filter((line) => line !== '');
   const whole = status === 'needs_confirmation' || status === 'needs_input';
   return { parts: splitText(lines.join('\n'), MOST_AT_ONCE), whole };
 }

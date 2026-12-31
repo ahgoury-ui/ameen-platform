@@ -72,7 +72,7 @@ test('a run is given out and erased with its person, whatever it waits for, and 
   const { runs, storage } = bench();
   const none = { name: 'conversations', collect: async () => [], erase: async () => 0 };
   const source = withRuns(none, runs);
-  const mine = await runs.create(SHOP, record('run-1', { ...WAITING, decisions: [{ step: 'ok', covers: 'do', digest: 'd', accepted: true, by: 'staff-sara', persons: ['staff-sara'], record: 4, at: at(START) }] }), undefined);
+  const mine = await runs.create(SHOP, record('run-1', { ...WAITING, decisions: [{ step: 'ok', taken: 1, covers: 'do', digest: 'd', accepted: true, by: 'staff-sara', persons: ['staff-sara'], record: 4, at: at(START) }] }), undefined);
   await runs.create(SHOP, record('run-2', { customerId: 'cust-8' }), undefined);
   await runs.create(HOTEL, record('run-3'), undefined);
   const [found, ...others] = await source.collect(SHOP, 'cust-7') as any[];

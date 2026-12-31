@@ -95,6 +95,8 @@ export interface Assent {
 
 export interface Decision {
   readonly step: string;
+  /** Which visit of the step it answers: a workflow may come to it twice. */
+  readonly taken: number;
   readonly covers: string;
   readonly digest: string;
   readonly accepted: boolean;
@@ -119,19 +121,24 @@ export interface RunRecord {
   readonly at: string;
   /** How many steps were taken. */
   readonly taken: number;
-  readonly history: readonly { readonly step: string; readonly at: string }[];
+  readonly history: readonly { readonly step: string; readonly at: string; /** Why it did not come to what it was for. */ readonly failed?: string }[];
   /** A field the store finds a run by: what it waits for, `nobody` while it goes on, `ended`. */
   readonly waitsFor: WaitFor | 'nobody' | 'ended';
   /** The other: the time a run ended, and an empty text before. */
   readonly endedAt: string;
   readonly wait?: Wait;
+  /** Before this moment nothing is to be done for it, unless the customer comes. In milliseconds. */
+  readonly lookAt?: number;
   readonly lease?: { readonly holder: string; readonly until: number };
   /** What the customer gave and what later steps read of results, by step. Gone when the run ends. */
   readonly values: Readonly<Record<string, JsonObject>>;
   readonly sending?: Sending;
   readonly assent?: Assent;
-  /** Tries of the step the run is at that were withdrawn, and whether it was asked for with the customer there. */
+  /** The action step staff approved, with the digest of what they saw. */
+  readonly approved?: { readonly step: string; readonly digest: string };
+  /** For the step the run is at: requests that were written down, those of them that were cut off, and whether the customer was told to sign in once more. */
   readonly tries?: number;
+  readonly cut?: number;
   readonly returned?: true;
   readonly decisions: readonly Decision[];
   /** Events that came before the run waited for them. */
@@ -147,5 +154,9 @@ export interface RunRecord {
 /** Times and sizes a run is held to. What goes beyond ends it as failed. */
 export const BOUNDS = Object.freeze({
   steps: 200, atOnce: 16, runMs: 90 * 86_400_000, customerMs: 7 * 86_400_000, outcomeMs: 7 * 86_400_000, openRuns: 5, runChars: 64 * 1024, valueChars: 4 * 1024,
-  attempts: 3, resendMs: 86_400_000, lookAgainMs: 5 * 60_000, said: 20, events: 16,
+  attempts: 3, resendMs: 86_400_000, lookAgainMs: 5 * 60_000, outcomeLookMs: 15 * 60_000, said: 20, events: 16,
 });
+
+const MS = { m: 60_000, h: 3_600_000, d: 86_400_000 } as const;
+/** A time as a pack writes it, such as `48h`, in milliseconds. */
+export const spanMs = (span: string): number => Number(span.slice(0, -1)) * (MS[span.slice(-1) as keyof typeof MS] ?? NaN);

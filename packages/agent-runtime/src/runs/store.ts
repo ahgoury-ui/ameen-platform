@@ -55,8 +55,8 @@ export class RunStore {
 
   /** A job that looks at the run at a time. More than one does no harm. */
   async look(scope: TenantScope, runId: string, at: number): Promise<void> {
-    const runAt = new Date(at).toISOString();
-    await this.#deps.jobs.enqueue(scope, { queue: RUNS, payload: { runId }, runAt, dedupeKey: `${runId}:${runAt}` });
+    // Without a key against doubles: the job that runs now would be taken for the one that is asked for.
+    await this.#deps.jobs.enqueue(scope, { queue: RUNS, payload: { runId }, runAt: new Date(at).toISOString() });
   }
 
   async read(scope: TenantScope, runId: string): Promise<Held | undefined> {
@@ -73,7 +73,8 @@ export class RunStore {
     }
   }
 
-  readonly #leased = (record: RunRecord): RunRecord => ({ ...record, lease: { holder: this.#deps.holder, until: this.#deps.now() + this.#deps.leaseMs } });
+  /** Whoever holds a run may stop at any moment, so no time to wait until stands in it meanwhile. */
+  readonly #leased = ({ lookAt: _before, ...record }: RunRecord): RunRecord => ({ ...record, lease: { holder: this.#deps.holder, until: this.#deps.now() + this.#deps.leaseMs } });
 
   /** Keeps a new run and holds it. The person is noted first, so that nothing is kept that a request about their data does not find. */
   async create(scope: TenantScope, fresh: RunRecord, stamp: string | undefined): Promise<Held> {
@@ -115,9 +116,12 @@ export class RunStore {
 
   /** Writes the state the run is left in, and holds it no longer. `again`: when to look at it before its own time is over. */
   async leave(scope: TenantScope, held: Held, record: RunRecord, again?: number): Promise<Held> {
-    const { lease: _given, ...rest } = record;
-    const ended = rest.waitsFor === 'ended';
-    if (!ended) await this.look(scope, rest.id, Math.min(rest.wait?.until ?? Infinity, again ?? Infinity, rest.wait || again !== undefined ? Infinity : this.#deps.now()));
+    const { lease: _given, lookAt: _before, ...state } = record;
+    const ended = state.waitsFor === 'ended';
+    // The time stands in the run too, so that a job that comes earlier does nothing: otherwise each look would leave two more behind.
+    const lookAt = Math.min(state.wait?.until ?? Infinity, again ?? Infinity, state.wait || again !== undefined ? Infinity : this.#deps.now());
+    if (!ended) await this.look(scope, state.id, lookAt);
+    const rest: RunRecord = ended ? state : { ...state, lookAt };
     const left = { ...held, record: rest, version: await this.#put(scope, rest, held.version) };
     // Should this fail, the next look at what is open finds that it is not.
     if (ended && rest.said.length === 0) await this.#open.remove(scope, rest.customerId, rest.id).catch(() => undefined);

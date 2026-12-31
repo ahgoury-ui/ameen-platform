@@ -4,10 +4,11 @@
  * them tolerantly, and what is not there is simply not offered.
  */
 import {
-  AUTONOMY_LEVELS, ErrorCodes, PlatformError, autonomyCeiling,
-  type ActionDef, type AutonomyLevel, type JsonValue, type LocalizedText, type PackRegistryPort, type TenantScope,
+  AUTONOMY_LEVELS, ErrorCodes, PlatformError, autonomyCeiling, canonicalJson, cryptoRegistry,
+  type ActionDef, type AutonomyLevel, type JsonObject, type JsonValue, type LocalizedText, type PackRegistryPort, type TenantScope,
 } from '@ameen/kernel';
 import { ownMoney, type OwnMoney } from './money.js';
+import type { FlowView, StepView } from './runs/types.js';
 import { isRecord } from './text.js';
 
 export interface Hint {
@@ -58,6 +59,8 @@ export interface ToolView {
   readonly routing?: Hint;
   /** What the amounts of the action are counted in. */
   readonly currency?: OwnMoney;
+  /** It only tells the customer something. */
+  readonly notifies?: boolean;
 }
 
 export interface DisclosureView {
@@ -78,6 +81,7 @@ export interface PackView {
   /** Days, by what is kept. */
   readonly retention: Readonly<Record<string, number>>;
   readonly rulebook: readonly LocalizedText[];
+  readonly flows: readonly FlowView[];
   /** Every pattern the engine can ask for: of rules, agents, sub-agents, actions and slot hints, each once. */
   readonly patterns: readonly string[];
   /** The agent and sub-agent that offer an action. */
@@ -119,6 +123,12 @@ function ruleOfWorkflow(row: Readonly<Record<string, JsonValue>>, home: PackView
   return patterns.map((pattern, index) => ({ id: `workflow:${text(row['id'])}:${index}`, all: [pattern], none: [], agent: place.agent.id, subAgent: place.subAgent.id, action }));
 }
 
+/** A workflow as the pack has it. The loader checked it whole, so its steps are taken as they are. */
+function flowOf(row: Readonly<Record<string, JsonValue>>): FlowView {
+  const { hash, formatDigest } = cryptoRegistry;
+  return { id: text(row['id']), pack: text(row['pack']), title: localizedOf(row['title']), start: text(row['start']), steps: rows(row['steps']) as unknown as readonly StepView[], digest: formatDigest(hash('sha-256', canonicalJson(row as JsonObject))) };
+}
+
 function toolOf(row: Readonly<Record<string, JsonValue>>): ToolView {
   const hints = isRecord(row['slotHints']) ? row['slotHints'] : {};
   const slotHints = Object.fromEntries(Object.entries(hints).filter(([, hint]) => isRecord(hint)).map(([slot, value]) => {
@@ -130,7 +140,7 @@ function toolOf(row: Readonly<Record<string, JsonValue>>): ToolView {
   const money = isRecord(row['currency']) && text(row['currency']['code']) !== '' ? row['currency'] : undefined;
   const currency = money && ownMoney({ code: text(money['code']), words: texts(money['words']), others: texts(money['others']) });
   const ui = isRecord(row['ui']) ? { component: text(row['ui']['component']), version: Number(row['ui']['version']) || 1 } : undefined;
-  return { personalFields: texts(row['personalFields']), plainFields: texts(row['plainFields']), slotHints, ...(ui ? { ui } : {}), ...(currency ? { currency } : {}), ...(row['routing'] === undefined ? {} : { routing: hintOf(row['routing']) }) };
+  return { personalFields: texts(row['personalFields']), plainFields: texts(row['plainFields']), slotHints, ...(ui ? { ui } : {}), ...(currency ? { currency } : {}), ...(row['notifies'] === true ? { notifies: true } : {}), ...(row['routing'] === undefined ? {} : { routing: hintOf(row['routing']) }) };
 }
 
 function patternsOf(agents: readonly AgentView[], rules: readonly RuleView[], tools: ReadonlyMap<string, ToolView>): string[] {
@@ -168,6 +178,7 @@ export async function loadPackView(packs: PackRegistryPort, scope: TenantScope):
     disclosures: rows(disclosureRows).map((row) => ({ version: text(row['version']), locale: text(row['locale']), text: text(row['text']), show: row['show'] === 'every_answer' ? 'every_answer' as const : 'conversation_start' as const })).filter((row) => row.text !== ''),
     retention: Object.fromEntries(Object.entries(retentionRules).filter((entry): entry is [string, number] => typeof entry[1] === 'number')),
     rulebook: rows(rulebook).map((row) => localizedOf(row['text'])),
+    flows: rows(workflowRows).map(flowOf),
     patterns: patternsOf(agents, rules, tools),
   };
 }

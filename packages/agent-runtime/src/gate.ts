@@ -8,13 +8,18 @@
  *
  * A turn that is taken up again finds out and does not act: it sends no write and no yes. For a
  * step it had started it asks the gateway what became of the key, which starts nothing.
+ *
+ * A step of a workflow goes the same way, with the customer there or with nobody. With nobody
+ * there, the customer's yes is the one kept in the run, and it is compared here, immediately
+ * before the request, with the very action, version and values that would be sent (decision 0122).
  */
 import {
-  AUTONOMY_LEVELS, ErrorCodes, autonomyAllows, isPlatformError, mayInvoke, publicMessageFor, withTenant,
-  type ActionDef, type ActionLookup, type ActionOutcome, type ActorRef, type AutonomyLevel, type ErrorCode, type JsonObject, type JsonValue, type PublicError,
+  AUTONOMY_LEVELS, ErrorCodes, autonomyAllows, cryptoRegistry, isPlatformError, mayInvoke, publicMessageFor, withTenant,
+  type ActionDef, type ActionLookup, type ActionOutcome, type ActionWithdrawal, type ActorRef, type AutonomyLevel, type ErrorCode, type JsonObject, type JsonValue, type PublicError,
 } from '@ameen/kernel';
 import type { StepInfo } from './journal.js';
-import type { Chooser, RuntimeMode, TurnContext } from './types.js';
+import { digestOf } from './runs/values.js';
+import { BY_RULES, type Caller, type Chooser, type RuntimeMode, type TurnContext } from './types.js';
 
 /** The turn was stopped by the kill switch while it ran. */
 export class Halted extends Error {
@@ -65,6 +70,8 @@ interface OnAction {
   readonly action: ActionDef;
   readonly level: AutonomyLevel;
   readonly assented?: boolean;
+  /** The yes was given in person before, to exactly this, and is kept in the run; or it is no change that needs one. */
+  readonly kept?: boolean;
   readonly chosenBy: Chooser;
 }
 type Op = Plain | OnAction;
@@ -77,16 +84,17 @@ const conflicted = (answer: Answered): boolean => (answer.status === 'failed' ||
 export const alwaysAsked = (action: ActionDef): boolean => action.access === 'write' && (action.confirmation === 'always' || action.riskTier === 'high' || action.riskTier === 'critical');
 
 /** Whether the one who speaks in this turn is the customer of the session, and no one for them: no member of staff, no agent, no service. */
-export function customerInPerson(ctx: TurnContext): boolean {
+export function customerInPerson(ctx: Caller): boolean {
+  if (ctx.nobodyThere) return false;
   const { customer, actor } = ctx.request;
   return customer.id !== undefined && (actor === undefined || (actor.kind === 'customer' && actor.id === customer.id && actor.onBehalfOf === undefined));
 }
 
 /** The ceiling in force for a mode: safe mode allows what needs no model and changes nothing. */
-const ceilingIn = (ctx: TurnContext, mode: RuntimeMode): AutonomyLevel => (mode === 'safe' || ctx.mode === 'safe' ? AUTONOMY_LEVELS[0] : ctx.ceiling);
+const ceilingIn = (ctx: Caller, mode: RuntimeMode): AutonomyLevel => (mode === 'safe' || ctx.mode === 'safe' ? AUTONOMY_LEVELS[0] : ctx.ceiling);
 
 /** Whether a change may be sent as far as who chose it goes: rules may, the customer may, and a model only while it has its pass. Where it is not known who did, it may not. */
-async function mayHaveChosen(ctx: TurnContext, chosenBy: Chooser | undefined, action: ActionDef): Promise<boolean> {
+async function mayHaveChosen(ctx: Caller, chosenBy: Chooser | undefined, action: ActionDef): Promise<boolean> {
   if (chosenBy?.by === 'rules' || chosenBy?.by === 'customer') return true;
   if (chosenBy?.pass === undefined) return false;
   return (ctx.options.proposals?.holds(ctx.scope, ctx.tenant, chosenBy.pass, action) ?? Promise.resolve(false)).catch(() => false);
@@ -97,7 +105,7 @@ async function mayHaveChosen(ctx: TurnContext, chosenBy: Chooser | undefined, ac
  * A no to a confirmation, a look at what became of a request and a look into the tenant's
  * knowledge change nothing and need no model: they pass in every mode but `stopped`.
  */
-export async function permit(ctx: TurnContext, op: Op): Promise<Held | undefined> {
+export async function permit(ctx: Caller, op: Op): Promise<Held | undefined> {
   const mode = await ctx.modeNow();
   if (mode === 'stopped') throw new Halted();
   if (ctx.now() - ctx.attemptAt > ctx.limits.turnTimeoutMs) return 'timeout';
@@ -110,7 +118,9 @@ export async function permit(ctx: TurnContext, op: Op): Promise<Held | undefined
   const agent = ctx.view.home(op.action.id)?.agent;
   // `L4` needs a mandate, and none is checked here.
   if (!agent || op.level === AUTONOMY_LEVELS[4] || !mayInvoke(op.level, { tenantCeiling: ceiling, agentCeiling: agent.ceiling, action: op.action })) return safe ? 'mode' : 'ceiling';
-  if (op.kind === 'write' && op.assented !== true && !alwaysAsked(op.action)) return 'assent';
+  if (op.kind === 'write' && op.assented !== true && op.kept !== true && !alwaysAsked(op.action)) return 'assent';
+  // What is always asked about is asked of somebody who is there.
+  if (op.kind === 'write' && ctx.nobodyThere && alwaysAsked(op.action)) return 'assent';
   // A yes counts only from the customer in person, on whatever path it came.
   if ((op.kind === 'accept' || (op.kind === 'write' && op.assented === true)) && !customerInPerson(ctx)) return 'assent';
   // What a model proposed is sent only while that model still has its pass, whoever said yes to it.
@@ -121,13 +131,13 @@ export async function permit(ctx: TurnContext, op: Op): Promise<Held | undefined
 const heldAs = (reason: Held): Answered => (reason === 'timeout' ? { status: 'error', error: publicError(ErrorCodes.TIMEOUT) } : { status: 'held', reason });
 
 /** Who asks: the agent, for the customer; or whoever speaks for the customer in this turn. */
-function actorOf(ctx: TurnContext, agentId: string): ActorRef {
+function actorOf(ctx: Caller, agentId: string): ActorRef {
   if (ctx.request.actor) return ctx.request.actor;
   const { id } = ctx.request.customer;
   return { kind: 'agent', id: agentId, ...(id === undefined ? {} : { onBehalfOf: { kind: 'customer', id } }) };
 }
 
-async function send(ctx: TurnContext, out: Outgoing, key: string): Promise<Answered> {
+async function send(ctx: Caller, out: Outgoing, key: string): Promise<Answered> {
   const { request } = ctx;
   try {
     return await withTenant(ctx.tenant, () => ctx.options.actions.request(ctx.scope, {
@@ -140,7 +150,7 @@ async function send(ctx: TurnContext, out: Outgoing, key: string): Promise<Answe
   }
 }
 
-async function lookup(ctx: TurnContext, key: string): Promise<ActionLookup | undefined> {
+async function lookup(ctx: Caller, key: string): Promise<ActionLookup | undefined> {
   try {
     if (await permit(ctx, { kind: 'lookup' })) return undefined;
     return await withTenant(ctx.tenant, () => ctx.options.actions.lookup(ctx.scope, { idempotencyKey: key }));
@@ -241,4 +251,37 @@ export function answering(ctx: TurnContext, waiting: Waiting, accepted: boolean)
  */
 export async function closing(ctx: TurnContext, waiting: Waiting): Promise<void> {
   await withdraw(ctx, waiting);
+}
+
+/** A request for a step of a workflow. */
+export interface OfRun extends Omit<Outgoing, 'assented' | 'chosenBy'> {
+  /** The digest of what the customer said yes to, in this run. */
+  readonly yes?: string;
+}
+
+/** Whether this is an action that only tells the customer something, as the pack marked it. The loader took the mark on nothing else, and it is looked at again. */
+const onlyTells = (ctx: Caller, action: ActionDef): boolean => ctx.view.tools.get(action.id)?.notifies === true && action.access === 'write' && action.riskTier === 'low' && action.slots.some(({ bind }) => bind === 'customer.id');
+
+/** One request for a step of a workflow, under the key the run wrote down before it. */
+export async function requestForRun(ctx: Caller, out: OfRun, key: string): Promise<Answered> {
+  const write = out.action.access === 'write';
+  const kept = write && (onlyTells(ctx, out.action) || (out.yes !== undefined && out.yes === digestOf(ctx.options.crypto ?? cryptoRegistry, out.action, out.args)));
+  const held = await permit(ctx, { kind: write ? 'write' : 'read', action: out.action, level: out.level, ...(kept ? { kept } : {}), chosenBy: BY_RULES });
+  return held ? heldAs(held) : send(ctx, { ...out, chosenBy: BY_RULES }, key);
+}
+
+/** The customer's yes or no, in person, to the question the gateway asked about a step of a workflow. */
+export async function answerForRun(ctx: TurnContext, waiting: Waiting, accepted: boolean): Promise<Answered> {
+  const held = await permit(ctx, accepted ? { kind: 'accept', action: waiting.action, level: waiting.level, chosenBy: waiting.chosenBy } : { kind: 'decline' });
+  return held ? heldAs(held) : submit(ctx, waiting, accepted);
+}
+
+/** Closes the key of a request, unless something was started under it. It starts nothing, so it passes in every mode. Rejects when nothing can be said. */
+export function withdrawForRun(ctx: Caller, sent: { readonly key: string; readonly action: string; readonly args: JsonObject; readonly agentId: string }): Promise<ActionWithdrawal> {
+  return withTenant(ctx.tenant, () => ctx.options.actions.withdraw(ctx.scope, { idempotencyKey: sent.key, actionId: sent.action, args: sent.args, actor: actorOf(ctx, sent.agentId), sessionId: ctx.request.sessionId, turnId: ctx.turnId }));
+}
+
+/** What became of a request of a run, without touching it. */
+export function lookupForRun(ctx: Caller, key: string): Promise<ActionLookup> {
+  return withTenant(ctx.tenant, () => ctx.options.actions.lookup(ctx.scope, { idempotencyKey: key }));
 }

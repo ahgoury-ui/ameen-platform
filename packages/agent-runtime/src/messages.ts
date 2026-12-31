@@ -54,6 +54,10 @@ const TEXTS = {
   badValue: { en: 'That does not fit what is needed.', ar: 'هذه القيمة لا تناسب المطلوب.' },
   askValue: { en: 'What is the value for: {title}?', ar: 'ما القيمة المطلوبة لـ: {title}؟' },
   more: { en: 'and {count} more', ar: 'و{count} أخرى' },
+  runEnded: { en: 'This has ended and will not go on: {title}.', ar: 'انتهى هذا الطلب ولن يُستكمل: {title}.' },
+  runTooLate: { en: 'The time to answer is over, so this will not go on: {title}. Please ask again if you still need it.', ar: 'انتهت مهلة الرد، ولن يُستكمل هذا الطلب: {title}. يرجى إعادة الطلب إذا كنت ما زلت بحاجة إليه.' },
+  runStaff: { en: 'A member of staff has to decide on this first: {title}.', ar: 'يجب أن يبتّ أحد الموظفين في هذا الطلب أولاً: {title}.' },
+  runGoesOn: { en: 'This is in progress: {title}.', ar: 'هذا الطلب قيد التنفيذ: {title}.' },
   suggestion: { en: 'Something that may help:', ar: 'اقتراح قد يفيدك:' },
 } as const;
 

@@ -1,7 +1,7 @@
 /** The engine with small stand-ins for everything it reaches through a port: a store, a ledger, packs, the action gateway and a model. */
 import {
   ErrorCodes, PlatformError, createManualClock, tenantScope, tryCurrentTenantContext,
-  type ActionDef, type ActionGatewayPort, type ActionLookup, type ActionOutcome, type ActionRequest, type AuditEntry, type ConfirmationSubmission, type JsonObject, type JsonValue, type KvEntry, type ModelRequest, type ModelResponse,
+  type ActionDef, type ActionGatewayPort, type ActionLookup, type ActionOutcome, type ActionRequest, type ActionWithdrawal, type AuditEntry, type ConfirmationSubmission, type JsonObject, type JsonValue, type KvEntry, type ModelRequest, type ModelResponse,
   type PackRegistryPort, type SlotDef, type StoragePort, type StoredEvent, type Tenant, type TenantId, type TurnInput, type TurnRequest, type TurnResponse, type TurnTrace,
 } from '@ameen/kernel';
 import { createAgentRuntime, type AgentRuntime, type RuntimeOptions } from '../src/index.js';
@@ -230,6 +230,8 @@ export interface HarnessOptions {
   readonly replay?: (request: ActionRequest, first: ActionOutcome) => ActionOutcome;
   /** Changes what the gateway says became of a key. */
   readonly lookup?: (key: string) => ActionLookup;
+  /** Changes what the gateway says when a key is to be closed. */
+  readonly withdraw?: (key: string) => ActionWithdrawal;
   /** Actions the gateway's policy asks the customer about, though the action itself does not say so. */
   readonly asks?: readonly string[];
 }
@@ -287,6 +289,7 @@ export function harness(options: HarnessOptions = {}): Harness {
       return outcome.status === 'confirmation_required' && [...pending.values()].some((request) => request.idempotencyKey === query.idempotencyKey) ? { state: 'awaiting_confirmation' } : { state: 'settled', outcome };
     },
     async withdraw(_scope, { idempotencyKey }) {
+      if (options.withdraw) return options.withdraw(idempotencyKey);
       const outcome = byKey.get(idempotencyKey);
       const waiting = [...pending].find(([, request]) => request.idempotencyKey === idempotencyKey);
       if (outcome && !waiting) return { state: 'settled', outcome };

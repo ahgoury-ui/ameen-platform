@@ -17,7 +17,7 @@ import { questionFor, textOfResult, uiOfQuestion, uiOfResult } from './render.js
 import type { Route } from './router.js';
 import { argumentsOf, askable, firstMissing, fromHints, inOtherMoney, valuesAt } from './slots.js';
 import { humanise, localized } from './text.js';
-import { BY_RULES, type Chooser, type OpenQuestion, type Part, type SlotValue, type TurnContext } from './types.js';
+import { BY_RULES, type Caller, type Chooser, type OpenQuestion, type Part, type SlotValue, type TurnContext } from './types.js';
 
 /** One request of a message. */
 export interface Intent {
@@ -56,21 +56,26 @@ export async function refuse(ctx: TurnContext, intent: Intent, action: ActionDef
   return refusal(ctx, intent, action, reason, code, level);
 }
 
-/** Whether the customer consented to every purpose the deployment asks consent for. Anything but a clear yes is a no. */
+const needsConsent = ({ options }: Caller, action: ActionDef): boolean => (options.requiredConsent ?? []).length > 0 && action.dataClassification !== 'public';
+
+/** Whether the customer consented to every purpose the deployment asks consent for. */
+export async function consentTo(caller: Caller, action: ActionDef): Promise<'given' | 'missing' | 'unknown'> {
+  const { consent, requiredConsent = [] } = caller.options;
+  const subjectId = caller.request.customer.id;
+  if (!needsConsent(caller, action)) return 'given';
+  if (!consent || subjectId === undefined) return 'missing';
+  try {
+    const all = await Promise.all(requiredConsent.map((purpose) => consent.check(caller.scope, { subjectId, purpose })));
+    return all.every((status) => status.granted) ? 'given' : 'missing';
+  } catch {
+    return 'unknown';
+  }
+}
+
+/** The same as a step of the turn. Anything but a clear yes is a no. */
 async function consented(ctx: TurnContext, action: ActionDef): Promise<boolean> {
-  const purposes = ctx.options.requiredConsent ?? [];
-  if (purposes.length === 0 || action.dataClassification === 'public') return true;
-  const { consent } = ctx.options;
-  const subjectId = ctx.request.customer.id;
-  if (!consent || subjectId === undefined) return false;
-  return ctx.journal.step('consent', async () => {
-    try {
-      const all = await Promise.all(purposes.map((purpose) => consent.check(ctx.scope, { subjectId, purpose })));
-      return all.every((status) => status.granted);
-    } catch {
-      return false;
-    }
-  });
+  if (!needsConsent(ctx, action) || !ctx.options.consent || ctx.request.customer.id === undefined) return (await consentTo(ctx, action)) === 'given';
+  return ctx.journal.step('consent', async () => (await consentTo(ctx, action)) === 'given');
 }
 
 /** The level a request is made at: the strategy's, or the lowest the action takes when that is higher. Never `L4`: no mandate is checked here. */

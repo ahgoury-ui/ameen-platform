@@ -42,7 +42,7 @@ It holds **no token**: not the caller's, not that of a confirmation. It does not
 
 **One owner.** Whoever steps a run, a turn or the worker, takes it with a lease: holder and end, written over the version that was read. Every later write names the version, so an owner that lost the run cannot write to it. The lease only keeps two from working at once. What keeps an action from happening twice is the gateway's record, below.
 
-**Never forgotten.** Before a run is taken or left waiting, a job for the moment at which it must be looked at again is in the queue `runtime.runs`: the end of the lease, or of the wait. After an approval or an event there is one job more, for now. No timer is held in memory. A job that finds nothing to do ends. The queue has a lane of its own, so that no turn waits behind a run.
+**Never forgotten.** Before a run is taken or left waiting, a job for the moment at which it must be looked at again is in the queue `runtime.runs`: the end of the lease, or of the wait. After an approval or an event there is one job more, for now. No timer is held in memory. The time stands in the run too, and a job that comes before it ends without doing anything; otherwise every look would leave two jobs behind it. The queue has a lane of its own, so that no turn waits behind a run.
 
 ## No action twice
 
@@ -85,13 +85,13 @@ A rule that asks for a sign-in, a channel or a level therefore does not hold for
 - *a confirmation by the customer*: the request is withdrawn, and its token is kept nowhere. A write that is always asked about (`confirmation: 'always'`, high or critical risk) is not even sent;
 - *a step-up*, or `credential_missing` because the system wants the call to run as the caller:
 
-the run waits for the customer, 7 days at most, and the step is requested anew in their next turn, with their token, their level and the gateway's own question. If it then fails for the same reason, it has failed.
+the run waits for the customer, 7 days at most, and the step is requested anew in their next turn, with their token, their level and the gateway's own question. If the call still cannot run as them, it has failed. A step-up is asked of them once in person, and has failed when it is asked for again after that.
 
 So **an approval by staff never replaces the customer's confirmation**, and most writes of the packs that ship are always asked about: after the approval the customer has to come back and say yes. *Letting the yes from before the approval stand for the gateway's confirmation* was refused: it would be a confirmation without its token, its time limit and its session, and the workflow a way around it.
 
 **A second person asked for by policy** (dual control) is asked at the gateway, as for every action, and the run waits for that answer until its time is over; then the request is withdrawn and has failed. An approval in the workflow does not stand for it either.
 
-**Other refusals** (denied, escalated, declined, no consent, no binding, a ceiling) are `onFailure`. The run is never the reason that a request is asked about less.
+**Other refusals** (denied, escalated, declined by a second person, no consent, no binding, a ceiling) are `onFailure`. A *no* of the customer is not: it ends the run as cancelled, because `onFailure` of most workflows hands over to staff, and nobody who said no wants that. When consent cannot be read, nothing is sent and the run looks again later. The run is never the reason that a request is asked about less.
 
 **No model.** None chooses a step, a value or a branch. Requests are made at the lowest level of the action, never at L4. Mandates, which 0040 expected here, stay unbuilt: the plan has them in WP22, and nothing in this part needs one.
 

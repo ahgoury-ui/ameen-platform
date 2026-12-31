@@ -1,6 +1,6 @@
 /** What the runtime is given, and the shapes its parts share. */
 import type {
-  ActionGatewayPort, AuditLedgerPort, AutonomyLevel, Citation, Clock, ConfirmationRequest, ConsentPort, CryptoRegistry, ErasurePort, IdGenerator, JsonObject, JsonPrimitive, JsonValue,
+  ActionGatewayPort, AuditLedgerPort, AutonomyLevel, Citation, Clock, ConfirmationRequest, ConsentPort, CryptoRegistry, ErasurePort, IdGenerator, IdentityPort, JsonObject, JsonPrimitive, JsonValue,
   KnowledgePort, Locale, ModelPort, ModelSession, PackRegistryPort, ProposalGatePort, PublicError, StoragePort, TelemetryPort, Tenant, TenantScope, TurnRequest, TurnRouteTrace, TurnStatus, TurnTrace, UiPayload,
 } from '@ameen/kernel';
 import type { Evidence } from './grounding/evidence.js';
@@ -63,6 +63,8 @@ export interface RuntimeOptions {
   readonly telemetry?: TelemetryPort;
   /** Keeps a turn that runs from keeping anything about a person who was erased meanwhile. The server always gives it. */
   readonly erasures?: ErasurePort;
+  /** Asked whether a member of staff may decide on an approval of a workflow. Without it nobody may. */
+  readonly identity?: Pick<IdentityPort, 'authorize'>;
   readonly clock?: Clock;
   readonly ids?: IdGenerator;
   readonly crypto?: CryptoRegistry;
@@ -217,6 +219,13 @@ export interface Part {
   readonly acted?: boolean;
   /** Held back by the mode, a ceiling, consent or assent, before anything was sent: a question it answered stays open. */
   readonly held?: boolean;
+}
+
+/** On whose behalf something is asked of the gateway, and under which limits: a turn, or a step of a workflow with nobody there. */
+export interface Caller extends Pick<TurnContext, 'options' | 'limits' | 'scope' | 'tenant' | 'turnId' | 'view' | 'ceiling' | 'mode' | 'attemptAt' | 'noModel' | 'erasureStamp' | 'modeNow' | 'now'> {
+  readonly request: Pick<TurnRequest, 'customer' | 'actor' | 'principal' | 'channel' | 'sessionId'>;
+  /** A step of a workflow that goes on by itself. Nobody can say yes to anything now. */
+  readonly nobodyThere?: true;
 }
 
 /** Everything one turn works with. */

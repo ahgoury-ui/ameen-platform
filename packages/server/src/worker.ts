@@ -1,11 +1,11 @@
 /**
  * The worker. It takes jobs that are due, of any tenant, and does each inside its tenant's flow:
  * turns whose node stopped are taken up again, the retention schedule of a tenant is run, and
- * addresses are read and vectors made for its knowledge. That last work can take long, so it has a
- * lane of its own and no turn waits behind it. A job
- * is held by a lease; when this process dies the lease runs out and another worker gets the job.
+ * addresses are read and vectors made for its knowledge, and runs of workflows are looked at. The
+ * last two have a lane of their own each, so that no turn waits behind them. A job is held by a
+ * lease; when this process dies the lease runs out and another worker gets the job.
  */
-import { RESUME_QUEUE, type AgentRuntime, type ResumeJob } from '@ameen/agent-runtime';
+import { RESUME_QUEUE, RUN_QUEUE, type AgentRuntime, type ResumeJob } from '@ameen/agent-runtime';
 import { ErrorCodes, isPlatformError, platformScope, tenantScope, withTenant, type Clock, type LeasedJob, type TenantJobLease, type TenantScope } from '@ameen/kernel';
 import { KNOWLEDGE_QUEUE, type Knowledge } from '@ameen/knowledge';
 import type { StoreAdapter } from '@ameen/store';
@@ -14,7 +14,7 @@ import { errorFields, type Log } from './log.js';
 
 export interface WorkerOptions {
   readonly store: Pick<StoreAdapter, 'storage' | 'platform'>;
-  readonly runtime: Pick<AgentRuntime, 'resume'>;
+  readonly runtime: Pick<AgentRuntime, 'resume' | 'runs'>;
   readonly retention: Pick<Retention, 'handlePurgeJob'>;
   readonly knowledge: Pick<Knowledge, 'handle'>;
   /** Reads what a turn of the tenant needs and asks for without waiting, such as its time zone. No request has done so for a turn that is taken up. */
@@ -61,11 +61,20 @@ function jobRunner({ store, runtime, retention, knowledge, prepare, clock, log }
     return jobs.complete(scope, job);
   }
 
+  async function look(scope: TenantScope, job: LeasedJob): Promise<void> {
+    await prepare(scope);
+    const runId = String(job.payload['runId']);
+    const outcome = await runtime.runs.look(scope, { runId });
+    if (outcome === 'done') log('info', 'worker.run.stepped', { tenant: scope.tenantId, runId });
+    return jobs.complete(scope, job);
+  }
+
   async function handle(scope: TenantScope, { lease }: TenantJobLease): Promise<void> {
     const job = await jobs.claimed(scope, lease);
     try {
       if (job.queue === PURGE_QUEUE) await retention.handlePurgeJob(scope, job);
       else if (job.queue === KNOWLEDGE_QUEUE) await knowledge.handle(scope, job);
+      else if (job.queue === RUN_QUEUE) await look(scope, job);
       else await resume(scope, job);
     } catch (error) {
       log('error', 'worker.job.failed', { queue: job.queue, tenant: scope.tenantId, ...errorFields(error) });
@@ -89,7 +98,7 @@ function jobRunner({ store, runtime, retention, knowledge, prepare, clock, log }
 export function createWorker(options: WorkerOptions): Worker {
   const { store, log, workerId, leaseMs, pollMs = 1000, batch = 8 } = options;
   const one = jobRunner(options);
-  const lanes: readonly Lane[] = [{ queues: [RESUME_QUEUE, PURGE_QUEUE], leaseMs, batch }, { queues: [KNOWLEDGE_QUEUE], leaseMs: KNOWLEDGE_LEASE_MS, batch: KNOWLEDGE_AT_ONCE }];
+  const lanes: readonly Lane[] = [{ queues: [RESUME_QUEUE, PURGE_QUEUE], leaseMs, batch }, { queues: [RUN_QUEUE], leaseMs, batch }, { queues: [KNOWLEDGE_QUEUE], leaseMs: KNOWLEDGE_LEASE_MS, batch: KNOWLEDGE_AT_ONCE }];
   let [running, stopping]: [Promise<unknown>, boolean] = [Promise.resolve(), false];
   const waiting = new Set<() => void>();
   let started = false;

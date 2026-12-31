@@ -1938,6 +1938,10 @@
           "name": "one line may write so much a minute and no more; the others are answered"
         },
         {
+          "file": "tools/tests/whatsapp-notices.test.ts",
+          "name": "a tenant without the channel answers as a host of nobody does: before anything of a body is read, word for word, and an address that goes on is not listened to"
+        },
+        {
           "file": "packages/channels/tests/whatsapp.test.ts",
           "name": "a notice is believed only with the signature of its very bytes under the secret of the tenant"
         },
@@ -1976,6 +1980,22 @@
         {
           "file": "tools/tests/whatsapp-answers.test.ts",
           "name": "an answer the provider says it did not take is tried again until it does, and arrives once"
+        },
+        {
+          "file": "tools/tests/whatsapp-moments.test.ts",
+          "name": "the button that confirms: when the store fails once, or the process stops, at any write of it, the customer is still told what was done, and it is done once"
+        },
+        {
+          "file": "tools/tests/whatsapp-moments.test.ts",
+          "name": "a typed yes: when the store fails once, or the process stops, at any write of it, the customer is still told what was done, and it is done once"
+        },
+        {
+          "file": "tools/tests/whatsapp-moments.test.ts",
+          "name": "the button of a consent: when the store fails once, or the process stops, at any write of it, the customer is still told what was done, and it is done once"
+        },
+        {
+          "file": "tools/tests/whatsapp-moments.test.ts",
+          "name": "a choice of a list: when the store fails once, or the process stops, at any write of it, the customer is still told what was done, and it is done once"
         }
       ],
       "limits": "The provider has no key by which it would know a second sending. An answer that got lost there is not known to be lost until the provider says so."
@@ -2010,6 +2030,38 @@
           "name": "a number that went to somebody else takes no sign-in with it, and a tenant without a sign-in for its customers sends no link"
         },
         {
+          "file": "tools/tests/whatsapp-sign-in.test.ts",
+          "name": "a sign-in counts only from the identity provider it was begun at, and only the token that was made for it: with another issuer in the address, or the number of another sign-in in the token, no digits are shown"
+        },
+        {
+          "file": "tools/tests/whatsapp-labels.test.ts",
+          "name": "a document for members is read by a member who is signed in on the line, and not before, not by somebody else, and not once that has ended"
+        },
+        {
+          "file": "packages/server/tests/whatsapp-callback.test.ts",
+          "name": "the callback of a sign-in takes only a token of the issuer it was begun at, made for this very sign-in, also when the identity service would take any"
+        },
+        {
+          "file": "tools/tests/whatsapp-kept.test.ts",
+          "name": "an answer that waited for the provider until the sign-in was over is not sent to whoever holds the telephone then: they are told that something waits, and the customer is given it after they sign in, and nobody else"
+        },
+        {
+          "file": "tools/tests/whatsapp-kept.test.ts",
+          "name": "a sign-in lasts one hour also when the token of the identity provider lasts longer, and no longer than a token that is shorter"
+        },
+        {
+          "file": "tools/tests/whatsapp-kept.test.ts",
+          "name": "the name somebody signed in with is hidden from a model outside, and when it is not known whose name to hide no model is asked"
+        },
+        {
+          "file": "tools/tests/whatsapp-moments.test.ts",
+          "name": "a message that was begun with while somebody was signed in, and is taken up when that is over, is not begun again for whoever has the telephone then: they are told that what became of it is not known here"
+        },
+        {
+          "file": "tools/tests/whatsapp-moments.test.ts",
+          "name": "the digits of a sign-in are never a message to the assistant, also when they are taken up after their time"
+        },
+        {
           "file": "tools/tests/whatsapp-people.test.ts",
           "name": "what was written for somebody who is signed in waits when that has ended; the line is told that it waits, once, and whoever signs in again is given it"
         },
@@ -2033,6 +2085,10 @@
       ],
       "tests": [
         {
+          "file": "tools/tests/whatsapp-people.test.ts",
+          "name": "a press that a person cannot answer is said to change nothing, and is used up with that"
+        },
+        {
           "file": "tools/tests/whatsapp-yes.test.ts",
           "name": "the button of an earlier question does nothing and says so; that of the last does it once, however often it is pressed"
         },
@@ -2047,6 +2103,18 @@
         {
           "file": "tools/tests/whatsapp-yes.test.ts",
           "name": "a thumb is no yes, and neither is a picture, a button nobody was given or an unclear word"
+        },
+        {
+          "file": "tools/tests/whatsapp-consent.test.ts",
+          "name": "a consent is asked for once: what is written before the answer waits, which is said once, and all of it is answered after the agreement, in the order it was written"
+        },
+        {
+          "file": "tools/tests/whatsapp-consent.test.ts",
+          "name": "typed, only the very words of the button are an agreement, written after the question was read; every other word that sounds like one waits and agrees to nothing"
+        },
+        {
+          "file": "tools/tests/whatsapp-consent.test.ts",
+          "name": "a question that may not have arrived is asked again; a text that was replaced is not agreed to by its button, and the new one is asked for; the next conversation asks anew"
         },
         {
           "file": "tools/tests/channel-scenario.test.ts",
@@ -2079,6 +2147,18 @@
           "name": "an erasure at any moment of a message is not undone by it"
         },
         {
+          "file": "tools/tests/whatsapp-kept.test.ts",
+          "name": "whoever goes on writing for days after a sign-in is not named on the line any longer than a request about them finds it; the same for somebody who never typed the digits"
+        },
+        {
+          "file": "tools/tests/whatsapp-kept.test.ts",
+          "name": "a line that never writes again loses the customer with its record, and the way there is not shorter than that"
+        },
+        {
+          "file": "tools/tests/whatsapp-kept.test.ts",
+          "name": "an erasure of whoever had a number before leaves the way from the number to whoever has it now"
+        },
+        {
           "file": "tools/tests/whatsapp-admin.test.ts",
           "name": "a number leads whoever is responsible for privacy to the person, on record and without the number in it"
         },
@@ -2109,6 +2189,10 @@
         {
           "file": "tools/tests/whatsapp-answers.test.ts",
           "name": "a tenant that turns the channel off is off at once: notices are not taken, and what waits is not answered"
+        },
+        {
+          "file": "tools/tests/whatsapp-answers.test.ts",
+          "name": "a message that waits when the channel is turned off is not answered, and that is on record; turned on again, it is not answered either"
         }
       ]
     },

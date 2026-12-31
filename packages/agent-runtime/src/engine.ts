@@ -359,7 +359,7 @@ class Engine implements AgentRuntime {
     const whole = withNotices(ending, earlier, ending.response.locale);
     const stands = (await cases?.standing(ending.response.locale))?.text;
     // Should it not be known what there is, the next answer brings it.
-    const shown = await cases?.shown(ending.response.locale).catch((): Shown => ({ view: undefined, given: [] }));
+    const shown = await cases?.shown(ending.response.locale, again).catch((): Shown => ({ view: undefined, given: [] }));
     const response = { ...onRecord(withStanding(whole.response, stands)), ...(shown?.view ? { handoff: shown.view } : {}) };
     const deeds = deedsOf(told ?? [], dialogue, response.timings.finishedAt);
     await session.keepResult(turnId, { response, dialogue, ...(unseen ? { unseen: onRecord(withStanding(withNotices(unseen, earlier, ending.response.locale).response, stands)) } : {}), ...(cases?.of.settings ? { message: cases.of.message, deeds } : {}), ...(aside ? { aside } : {}) });

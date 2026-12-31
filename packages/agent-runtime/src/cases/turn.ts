@@ -10,7 +10,7 @@ import { hasRoom } from './fold.js';
 import { answerLine, customerLine, messageOf, type Message } from './history.js';
 import type { HandoffSettings } from './settings.js';
 import type { CaseEvent, CaseState, Deed, Line } from './types.js';
-import { fetched, shownOf, type Found, type Shown } from './view.js';
+import { fetched, shownOf, sureOf, type Found, type Shown } from './view.js';
 
 export interface OfTurn {
   readonly scope: TenantScope;
@@ -71,11 +71,11 @@ export class CaseOfTurn {
   }
 
   /** What the customer is given beside the answer: where their request stands, and what people wrote. */
-  async shown(locale: string): Promise<Shown> {
+  async shown(locale: string, again = false): Promise<Shown> {
     const { scope, request: { customer, sessionId } } = this.of;
     const { store } = this.cases;
     const found = await store.of(scope, store.keyOf(scope, customer.id, this.cases.nameOf(scope, sessionId)));
-    return shownOf(found, { level: customer.authLevel, locale, ...(this.left === undefined ? {} : { without: this.left }) });
+    return sureOf(this.cases, scope, shownOf(found, { level: customer.authLevel, locale, ...(this.left === undefined ? {} : { without: this.left }) }), !again);
   }
 
   /** After the answer was given back. */

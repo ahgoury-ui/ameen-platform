@@ -150,7 +150,7 @@ export class Cases {
     const record = await this.audit(scope, id, 'runtime.case.opened', { why: asked.why, queue: queue.name, ...(other === undefined ? {} : { asked: other }), ...asked.about, ...(customerId === undefined ? {} : { customerId }), lines: lines.length });
     const opening: Opening = {
       id, key, queue: queue.name, title: queue.title, reason, ...(customerId === undefined ? {} : { customerId }), persons, ...(name === '' ? {} : { session: name }), ...(whose.channel ? { channel: whose.channel } : {}),
-      level, locale, times: timesOf(settings), lines, ...(missing ? { missing: true as const } : {}), record, ...(whose.stamp === undefined ? {} : { stamp: whose.stamp }),
+      level, ...(level === whose.level ? {} : { here: whose.level }), locale, times: timesOf(settings), lines, ...(missing ? { missing: true as const } : {}), record, ...(whose.stamp === undefined ? {} : { stamp: whose.stamp }),
     };
     const { state, how } = await store.open(scope, opening);
     const { model, wording } = this.#deps.options;

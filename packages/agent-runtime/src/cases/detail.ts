@@ -1,7 +1,7 @@
 /** A case as staff see it: a list shows what waits and since when and names no customer; one case shows what was said. Decision 0123. */
 import { ErrorCodes, PlatformError, type AuthLevel, type DocumentQuery, type LocalizedText } from '@ameen/kernel';
 import type { Held } from '../runs/store.js';
-import { dueOf, reaches } from './fold.js';
+import { dueOf, isGiven, reaches } from './fold.js';
 import { summaryOf, type CaseSummary } from './summary.js';
 import type { CaseEnd, CasePhase, CaseReason, CaseRow, CaseState, Line, Note } from './types.js';
 
@@ -76,16 +76,16 @@ export function rowView({ id, state, queue, title, reasons, since, endedAt, end,
 }
 
 export function caseDetail(state: CaseState, row: CaseRow, who: string, runs: readonly Held[]): CaseDetail {
-  const { opening, lines, notes, fetched, sequence, level } = state;
+  const { opening, lines, notes, sequence, level } = state;
   const due = dueOf(state);
   const summary = summaryOf(state);
   // The last level the customer wrote at is the one they read at, as far as anybody knows.
   const now = lines.filter(({ from }) => from === 'customer').at(-1)?.level ?? opening.level;
   return {
     ...rowView(row, who), sequence, level, locale: opening.locale, ...(opening.customerId === undefined ? {} : { customerId: opening.customerId }), ...(opening.channel ? { channel: opening.channel.kind } : {}),
-    lines: lines.map(({ key: _key, record: _record, sequence: at, ...line }): LineView => ({ ...line, ...(line.from === 'staff' ? { fetched: at <= fetched } : {}) })),
+    lines: lines.map(({ key: _key, record: _record, sequence: at, ...line }): LineView => ({ ...line, ...(line.from === 'staff' ? { fetched: isGiven(state, at) } : {}) })),
     notes, ...(summary ? { summary } : {}), ...(state.worded ? { worded: { text: state.worded.text, whole: state.worded.whole } } : {}), missing: opening.missing === true, ...(due && due.what !== 'emptied' ? { due: { at: new Date(due.at).toISOString(), what: due.what } } : {}),
-    behindSignIn: state.said.some((said) => said.sequence > fetched && !reaches(now, said.level)), textRemoved: state.emptied !== undefined,
+    behindSignIn: state.said.some((said) => !isGiven(state, said.sequence) && !reaches(now, said.level)), textRemoved: state.emptied !== undefined,
     runs: runs.filter(({ record }) => record.waitsFor !== 'ended').map(({ record }) => ({ id: record.id, title: record.flow.title, waitsFor: record.waitsFor })),
   };
 }

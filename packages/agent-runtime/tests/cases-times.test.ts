@@ -255,6 +255,15 @@ test('nothing goes out above the level of the conversation, nor while everything
   await h.runtime.desk.send(SHOP, h.id, { ...SARA, text: 'Your balance is 12.', key: 'message-1' });
   await h.work();
   assert.deepEqual(channel.sent.map(({ from }) => from), ['platform']);
+  await h.runtime.desk.send(SHOP, h.id, { ...SARA, text: 'Did you see it?', key: 'message-2' });
+  await h.runtime.desk.end(SHOP, h.id, { ...SARA, as: 'solved' });
+  await h.work();
+  assert.deepEqual(channel.sent.map(({ from }) => from), ['platform', 'platform'], 'that it has ended goes out, though what was written before that waits');
+  assert.match(channel.sent.at(-1)?.text ?? '', /has ended your request/);
+  await pass(h, MINUTE);
+  assert.equal(channel.sent.length, 2);
+  const high = { sessionId: 's-2', customer: { id: 'cust-7', authLevel: 'step_up' } } as const;
+  assert.deepEqual((await h.tell('hello?', high)).response.handoff?.messages.map(({ text }) => text), ['Your balance is 12.', 'Did you see it?'], 'and what waited is there for who signs in, without what was sent');
   const other = pushing();
   const still = await waiting(PUSH, { runtime: { outbound: other.port } });
   await still.runtime.desk.take(SHOP, still.id, SARA);
@@ -264,4 +273,33 @@ test('nothing goes out above the level of the conversation, nor while everything
   await still.runtime.switches.set(SHOP, { mode: 'normal', by: { kind: 'staff', id: 'staff-ops' }, reason: 'a test' });
   await pass(still, 2 * MINUTE);
   assert.equal(other.sent.length, 1, 'it goes when that is over');
+});
+
+test('what was said before at a higher level does not raise what is sent to the conversation, and a lower sign-in since lowers it', async () => {
+  const at = (authLevel: 'identified' | 'authenticated' | 'step_up') => ({ ...PUSH, customer: { id: 'cust-7', authLevel } });
+  const bench = async () => {
+    const channel = pushing();
+    const h = await caseBench({ ...ESCALATES, runtime: { outbound: channel.port } }, []);
+    return { h, channel, write: async (text: string) => {
+      await h.runtime.desk.send(SHOP, (await h.only()).id, { ...SARA, text, key: `key-${text.length}-message` });
+      await h.work();
+    } };
+  };
+  const before = await bench();
+  await before.h.tell('where is order ab-1001?', at('step_up'));
+  await before.h.tell(NOTE, at('authenticated'));
+  await before.h.tell('yes', at('authenticated'));
+  assert.equal((await before.h.only()).opening.level, 'step_up');
+  await before.h.runtime.desk.take(SHOP, (await before.h.only()).id, SARA);
+  await before.write('Your balance is 12.');
+  assert.deepEqual(before.channel.sent.map(({ from }) => from), ['platform']);
+  const since = await bench();
+  await since.h.tell(NOTE, at('step_up'));
+  await since.h.tell('yes', at('step_up'));
+  await since.h.runtime.desk.take(SHOP, (await since.h.only()).id, SARA);
+  await since.write('Your balance is 12.');
+  assert.equal(since.channel.sent.at(-1)?.text, 'Your balance is 12.');
+  await since.h.tell('and now?', at('authenticated'));
+  await since.write('Your balance is still 12.');
+  assert.equal(since.channel.sent.at(-1)?.text, 'Your balance is 12.');
 });

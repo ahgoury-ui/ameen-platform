@@ -1,8 +1,8 @@
 /** What the job of a case does: puts right what somebody left behind, sends what a channel can send by itself, and does what is due though nobody does anything. Decision 0123. */
-import { AUTH_LEVELS, type HandoffMessage, type OutboundPort, type TenantScope } from '@ameen/kernel';
+import { type HandoffMessage, type OutboundPort, type TenantScope } from '@ameen/kernel';
 import type { Switches } from '../switches.js';
 import type { Cases } from './cases.js';
-import { dueOf } from './fold.js';
+import { allGiven, dueOf, isGiven, levelThere, reaches } from './fold.js';
 import type { CaseEvent, CaseState } from './types.js';
 import { titled, wordsOf } from './words.js';
 
@@ -36,29 +36,32 @@ async function tried(deps: TimesDeps, send: () => Promise<void>): Promise<boolea
 /**
  * Sends what the customer does not have yet, one after the other, each with its id. After each it
  * is noted, so that a process that dies in between sends one again and not all. What needs a
- * higher level than the conversation had is not sent, and nothing behind it.
+ * higher level than the conversation has is not sent, and nothing a person wrote after it. What
+ * became of the case is: nobody is left to believe that a person answers.
  */
 async function sendAll(deps: TimesDeps, scope: TenantScope, found: CaseState): Promise<CaseState> {
   let state = found;
   const { cases, outbound } = deps;
-  const { channel, level, locale, customerId } = state.opening;
+  const { channel, locale, customerId } = state.opening;
   if (!outbound || !channel || !canSend(deps, scope, state)) return state;
+  let behind: string | undefined;
   for (const said of state.said) {
-    if (said.sequence <= state.fetched) continue;
-    if (state.stuck !== undefined && state.fetched < state.stuck) break;
+    if (isGiven(state, said.sequence)) continue;
+    if (state.stuck !== undefined && !isGiven(state, state.stuck)) break;
     // The customer reads on their channel that something waits, once a turn of theirs is answered there.
-    if (AUTH_LEVELS.indexOf(said.level) > AUTH_LEVELS.indexOf(level)) break;
+    if (behind === undefined && !reaches(levelThere(state), said.level)) behind = `${state.id}.${said.sequence}`;
+    if (behind !== undefined && said.what === 'message') continue;
     if ((await deps.switches.mode(scope).catch(() => 'stopped' as const)) === 'stopped') {
       await cases.store.soon(scope, state.id, cases.now + STOPPED_MS);
       break;
     }
     const message: HandoffMessage = { id: `${state.id}.${said.sequence}`, at: said.at, from: said.what === 'message' ? 'person' : 'platform', name: titled(said.title, locale, state.queue), text: wordsOf(said, state, locale) };
     const sent = await tried(deps, () => outbound.send(scope, { channel, locale, ...(customerId === undefined ? {} : { customerId }) }, message));
-    const next = await cases.change(scope, state.id, (now) => (now.fetched >= said.sequence ? undefined : [{ type: 'sent', data: { upTo: said.sequence, ...(sent ? {} : { failed: true as const }) } }]));
+    const next = await cases.change(scope, state.id, (now) => (isGiven(now, said.sequence) ? undefined : [{ type: 'sent', data: { upTo: said.sequence, ...(sent ? {} : { failed: true as const }), ...(behind === undefined ? {} : { behind }) } }]));
     if (!next) return state;
     state = next;
   }
-  if (state.phase === 'closed' && state.said.every(({ sequence }) => sequence <= state.fetched)) await cases.store.told(scope, state);
+  if (state.phase === 'closed' && allGiven(state)) await cases.store.told(scope, state);
   return state;
 }
 

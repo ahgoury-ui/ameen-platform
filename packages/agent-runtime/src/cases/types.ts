@@ -82,6 +82,8 @@ export interface Opening {
   readonly session?: string;
   readonly channel?: ChannelRef;
   readonly level: AuthLevel;
+  /** How the conversation it is opened from was signed in, when something before that was said at a higher level. */
+  readonly here?: AuthLevel;
   readonly locale: Locale;
   readonly times: CaseTimes;
   readonly lines: readonly Line[];
@@ -90,6 +92,13 @@ export interface Opening {
   readonly record: number;
   /** From the `ErasurePort`, when the turn or the step began. */
   readonly stamp?: string;
+}
+
+/** What became of a case, given to the customer though a message before it waits for them to sign in as they did: they may have it, and not that message nor what a person wrote after it. */
+export interface Ahead {
+  readonly sequence: number;
+  /** The id of the message that waits. It may be of another case of theirs. */
+  readonly behind: string;
 }
 
 export type CaseEvent =
@@ -101,8 +110,8 @@ export type CaseEvent =
   | { readonly type: 'note'; readonly data: Note }
   | { readonly type: 'released'; readonly data: { readonly at: string; readonly how: 'put_back' | 'not_in_time'; readonly queue: string; readonly title: LocalizedText; readonly note?: Note; readonly record: number } }
   | { readonly type: 'closed'; readonly data: { readonly at: string; readonly end: CaseEnd; readonly note?: Note; readonly record: number } }
-  | { readonly type: 'fetched'; readonly data: { readonly upTo: number } }
-  | { readonly type: 'sent'; readonly data: { readonly upTo: number; readonly failed?: true } }
+  | { readonly type: 'fetched'; readonly data: { readonly upTo: number; readonly ahead?: readonly Ahead[] } }
+  | { readonly type: 'sent'; readonly data: { readonly upTo: number; readonly failed?: true; /** It went past this message, which stays. */ readonly behind?: string } }
   | { readonly type: 'suggested'; readonly data: { readonly items: readonly Suggested[] } }
   | { readonly type: 'worded'; readonly data: { readonly text: string; readonly whole: boolean; readonly model: string } }
   | { readonly type: 'emptied'; readonly data: { readonly row: JsonObject } };
@@ -144,6 +153,8 @@ export interface CaseState {
   readonly end?: CaseEnd;
   /** Up to which event the customer has fetched, and has been sent, what is said to them. */
   readonly fetched: number;
+  /** What they have beside that. It stays when they have everything before it too: it says in which order they were given it. */
+  readonly ahead: readonly Ahead[];
   readonly sent: number;
   /** A message a channel could not send: it and what follows wait until the customer fetches them. */
   readonly stuck?: number;

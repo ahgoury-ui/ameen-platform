@@ -24,6 +24,8 @@ async function place(t: TestContext) {
   const SIGNING_KEY = JSON.stringify([cryptoRegistry.exportPrivateKey(cryptoRegistry.generateSigningKeyPair('ed25519', { kid: 'shared' }).privateKey)]);
   const environment = { ...SECRETS, SIGNING_KEY };
   const nodes: Pick<Node, 'port' | 'stop' | 'kill'>[] = [];
+  /** `slow`: how long the provider takes to say that it took a message. `taken`: told as soon as it has it. */
+  const provider: { slow: number; taken?: () => void } = { slow: 0 };
   let turn = 0;
   /** As the provider does it: any server that takes it will do, and one that does not answer is tried again later. */
   const deliver = async (body: string, headers: Record<string, string>): Promise<{ readonly status: number }> => {
@@ -40,7 +42,8 @@ async function place(t: TestContext) {
     request.setEncoding('utf8').on('data', (part) => (body += part)).on('end', () => {
       const answer = simulator.answer({ method: request.method ?? '', url: request.url ?? '', headers: request.headers, body });
       if (answer === 'cut') return void request.socket.destroy();
-      response.writeHead(answer.status, { 'content-type': 'application/json' }).end(answer.body);
+      provider.taken?.();
+      setTimeout(() => response.writeHead(answer.status, { 'content-type': 'application/json' }).end(answer.body), provider.slow);
     });
   });
   await new Promise<void>((resolve) => void site.listen(0, HOST, resolve));
@@ -58,7 +61,7 @@ async function place(t: TestContext) {
     rmSync(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   });
   return {
-    simulator, nodes,
+    simulator, nodes, provider,
     async another(): Promise<Node> {
       const node = new Node(await freePort(), { ...process.env, ...environment, APP_ENV: 'test', ROLE: 'all', STORE: 'sqlite', STORE_PATH: store.path, SETTINGS_PATH: join(directory, 'settings.json'), SIGNING_KEY_REF: 'env:SIGNING_KEY', PACKS_DIR: join(ROOT, 'packs'), MODEL_PROVIDER: 'mock', LIMIT_TURN_TIMEOUT_MS: '5000' });
       await node.start();
@@ -66,16 +69,17 @@ async function place(t: TestContext) {
       return node;
     },
     /** One in this process whose clock is ahead of those that are gone, so that nobody waits for what they held. */
-    async last(): Promise<{ turns(): Promise<number> }> {
+    async last(): Promise<{ turns(): Promise<number>; notSent(): Promise<readonly unknown[]> }> {
       const server = await startServer({ config: { ...config, server: { port: 0 } }, settings, environment, hooks: PACK_HOOKS, log: () => undefined, clock: { now: () => Date.now() + 10 * 60_000 } });
       const stop = async (): Promise<number> => (await server.stop(), 0);
       nodes.push({ port: server.address.port, stop, kill: stop as never });
+      const recorded = async (type: string) => (await server.modules.trust.ledger.read(tenantScope(SHOP), { limit: 1000 })).records.filter(({ body }) => body['type'] === type);
       return {
         async turns() {
-          const { ledger } = server.modules.trust;
-          assert.equal((await ledger.verify(tenantScope(SHOP))).ok, true);
-          return (await ledger.read(tenantScope(SHOP), { limit: 1000 })).records.filter(({ body }) => body['type'] === 'runtime.turn.completed').length;
+          assert.equal((await server.modules.trust.ledger.verify(tenantScope(SHOP))).ok, true);
+          return (await recorded('runtime.turn.completed')).length;
         },
+        notSent: async () => (await recorded('whatsapp.message.not_sent')).map(({ body }) => (body['data'] as { readonly reason: string }).reason),
       };
     },
   };
@@ -85,7 +89,9 @@ const met = async (what: string, is: () => boolean, within = 150_000): Promise<v
 };
 
 test('two servers get the same notices at the same time: one answer each, in the order of the conversation', { timeout: 6 * 60_000 }, async (t) => {
-  const { simulator, another, nodes, last } = await place(t);
+  const { simulator, another, nodes, provider, last } = await place(t);
+  // While one server waits for the provider, the other has the notice as well.
+  provider.slow = 400;
   await Promise.all([another(), another()]);
   const phones = [1, 2, 3].map((n) => simulator.phone(`97150000000${n}`));
   for (let round = 1; round <= 3; round += 1) {
@@ -96,11 +102,13 @@ test('two servers get the same notices at the same time: one answer each, in the
   await pause(3000);
   assert.deepEqual(phones.map(({ received }) => received.length), [3, 3, 3]);
   await Promise.all(nodes.map((node) => node.stop()));
-  assert.equal(await (await last()).turns(), 9);
+  const server = await last();
+  assert.equal(await server.turns(), 9);
+  assert.deepEqual(await server.notSent(), [], 'no server took what the other was sending for lost');
 });
 
 test('a server is killed right after it took a message, and while it answers: the next one ends it, and the answer comes once or is known not to be known', { timeout: 10 * 60_000 }, async (t) => {
-  const { simulator, another, nodes, last } = await place(t);
+  const { simulator, another, nodes, provider, last } = await place(t);
   const phone = simulator.phone('971500000001');
   let asked = 0;
   for (const wait of [0, 200, 600, 1000, 1400]) {
@@ -111,6 +119,16 @@ test('a server is killed right after it took a message, and while it answers: th
     await node.kill();
     nodes.length = 0;
   }
+  // And once in the moment in which the provider has the answer and did not say so yet.
+  const sender = await another();
+  provider.slow = 60_000;
+  const taken = new Promise<void>((resolve) => (provider.taken = resolve));
+  asked += 1;
+  await phone.say('hello', { id: `wamid.K${asked}` });
+  await taken;
+  await sender.kill();
+  nodes.length = 0;
+  Object.assign(provider, { slow: 0, taken: undefined });
   const server = await last();
   asked += 1;
   await phone.say('hello', { id: 'wamid.LAST' });
@@ -121,4 +139,7 @@ test('a server is killed right after it took a message, and while it answers: th
   assert.ok(phone.received.length <= asked, 'none came twice');
   assert.equal(new Set(phone.received.map(({ ref }) => ref)).size, phone.received.length);
   assert.equal(await server.turns(), asked, 'one turn for each');
+  const notKnown = (await server.notSent()).filter((reason) => reason === 'not_known').length;
+  assert.ok(notKnown >= 1, 'of what was under way it is on record that nobody knows');
+  assert.ok(asked - phone.received.length <= notKnown, 'what did not arrive is on record');
 });

@@ -173,3 +173,9 @@ test('every sentence of the channel is there in both languages, and fits where i
     assert.match(all[at + 1] as string, /[\u0600-\u06ff]/);
   }
 });
+
+test('the limits are those of the provider, written down a second time as they were read on 2026-12-31', () => {
+  assert.deepEqual({ ...LIMITS }, {
+    noticeBytes: 3_145_728, text: 4096, buttonsText: 1024, buttons: 3, buttonTitle: 20, listText: 4096, listButton: 20, rows: 10, rowTitle: 24, rowDescription: 72, linkText: 1024, linkLabel: 20, windowMs: 86_400_000, repeatedMs: 604_800_000,
+  });
+});

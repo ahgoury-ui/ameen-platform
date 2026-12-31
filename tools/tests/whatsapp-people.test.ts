@@ -1,7 +1,7 @@
 /** A person answers a customer who is on WhatsApp: what they write arrives once, where it may be read, and staff are told when it cannot be sent. Decisions 0123 and 0124. */
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
-import type { JsonObject } from '@ameen/kernel';
+import { tenantScope, withTenant, type JsonObject } from '@ameen/kernel';
 import { QUEUES } from './admin-helpers.js';
 import { HOUR, SHOP, lines, said } from './whatsapp-kit.js';
 import { key } from './server-helpers.js';
@@ -50,7 +50,7 @@ test('a person takes over: their words arrive once with their name, what the cus
 });
 
 test('what was written for somebody who is signed in waits when that has ended; the line is told that it waits, once, and whoever signs in again is given it', async (t) => {
-  const { phone, write, take, tell, enter, until, digitsOf } = await desk(t);
+  const { phone, write, take, tell, enter, until, digitsOf, server, tenant, lineOf } = await desk(t);
   await enter(phone, 'cust-1');
   await write(phone, 'I want to speak to a person');
   const at = await take();
@@ -62,6 +62,10 @@ test('what was written for somebody who is signed in waits when that has ended; 
   assert.doesNotMatch(JSON.stringify(told), /99\.00|refund/);
   assert.match(said(told), /A message for you waits until you sign in/);
   assert.equal(told.filter(({ url }) => url !== undefined).length, 1);
+  // Also when the sign-in ended after the case had looked: the channel looks itself, right before it sends.
+  const address = await lineOf('971500000001');
+  const { outbound } = server.modules.whatsapp;
+  await withTenant(tenant, () => assert.rejects(outbound.send(tenantScope(SHOP), { channel: { kind: 'whatsapp', address }, customerId: 'cust-1' } as never, { id: 'm-1', caseId: 'c-1', from: 'person', text: 'Your refund is AED 99.00', at: new Date().toISOString() } as never), { details: { final: true, reason: 'signed_out' } }));
   const given = await write(phone, await digitsOf(String(told.at(-1)?.url), 'cust-1'));
   assert.match(said(given), /You are signed in here[\s\S]*Your refund is AED 99\.00|Your refund is AED 99\.00[\s\S]*You are signed in here/);
   assert.equal(phone.received.filter(({ text }) => text.includes('99.00')).length, 1);

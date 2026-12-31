@@ -31,7 +31,7 @@ test('without a sign-in nothing of a customer is told or done; after the link an
 });
 
 test('opening the page does nothing; a link is used once, by the browser that began, from our own page, and only the last one counts', async (t) => {
-  const { simulator, write, page, digitsOf, later } = await lines(t);
+  const { simulator, customers, write, page, digitsOf, later } = await lines(t);
   const phone = simulator.phone('971500000001');
   const linkOf = async (): Promise<URL> => new URL(String((await write(phone, ASKS)).at(-1)?.url));
   const first = await linkOf();
@@ -53,6 +53,10 @@ test('opening the page does nothing; a link is used once, by the browser that be
   assert.ok(!begun.headers.location?.includes(String(second.searchParams.get('code'))), 'the identity provider is not told the code');
   const state = String(searchParams.get('state'));
   for (const headers of [{}, { cookie: 'ameen_line=another-code-of-thirty-letters-x' }] as Record<string, string>[]) assert.equal((await page(`/v1/whatsapp/callback?code=x&state=${state}`, { headers })).status, 404);
+  // A sign-in of somebody else, brought to the browser that began this one.
+  const theirs = new URL(String(customers.chosen(new URLSearchParams([...searchParams, ['who', 'cust-2']])).location));
+  const cookie = String(begun.headers['set-cookie']?.[0]).split(';', 1)[0] as string;
+  assert.equal((await page(`/v1/whatsapp/callback?code=${theirs.searchParams.get('code')}&state=of-somebody-else`, { headers: { cookie } })).status, 404);
   const digits = await digitsOf(second.href, 'cust-1');
   assert.equal((await page(`${second.pathname}${second.search}`)).status, 404, 'used up');
   assert.match(said(await write(phone, digits)), /You are signed in/);

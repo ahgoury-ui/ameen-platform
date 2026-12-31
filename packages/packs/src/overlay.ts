@@ -6,10 +6,11 @@
  */
 import { autonomyRank, deepFreeze, RISK_TIERS } from './kernel.js';
 import type { PackContent } from './content.js';
-import { ADDED_PREFIX, action as actionSchema, disclosures, id, masks, retentionRules, routingRule, synonyms, type ActionDoc, type AgentDoc, type RoutingRule, type SlotDoc } from './format.js';
+import { ADDED_PREFIX, ADDED_WORKFLOW_PREFIX, action as actionSchema, disclosures, id, masks, retentionRules, routingRule, synonyms, workflowFile, type ActionDoc, type AgentDoc, type RoutingRule, type SlotDoc } from './format.js';
 import { MAX_OVERLAY_COST, pattern } from './patterns.js';
 import { checkReferences } from './references.js';
 import { Issues, integer, limitSize, list, number, object, oneOf, record, refine, text, type Infer } from './schema.js';
+import { checkWords } from './workflows.js';
 
 export const OVERLAY_FORMAT = 1;
 const SIZE = { values: 10_000, chars: 250_000 };
@@ -32,6 +33,11 @@ const rule = refine(routingRule, (value, path, issues) => {
   if (value.locked) issues.add(`${path}.locked`, 'is for the rules of a pack');
 });
 
+const workflow = refine(workflowFile, (value, path, issues) => {
+  if (!value.id.startsWith(ADDED_WORKFLOW_PREFIX)) issues.add(`${path}.id`, `must start with ${ADDED_WORKFLOW_PREFIX}`);
+  checkWords(value, issues);
+});
+
 export const overlayFile = object(
   { format: oneOf([OVERLAY_FORMAT]), pack: id, /** The version it was written against. */ packVersion: text(64) },
   {
@@ -39,6 +45,8 @@ export const overlayFile = object(
     agents: record(/^[a-z][a-z0-9-]{0,63}$/, object({}, { ceiling: level, addPatterns: list(pattern, 1, 32) }), 64),
     actions: object({}, { add: list(added, 1, 64), change: record(ACTION, actionChange, 200), disable: list(actionId, 1, 200) }),
     routing: list(rule, 1, 100), synonyms, disclosures, retention: object({ rules: retentionRules }),
+    /** A workflow of the pack is not changed: it is taken away, and another stands in its place. */
+    workflows: object({}, { add: list(workflow, 1, 32), disable: list(id, 1, 64) }),
   },
 );
 export type Overlay = Infer<typeof overlayFile>;
@@ -145,6 +153,7 @@ function checkNames(content: PackContent, overlay: Overlay, issues: Issues): voi
   const disabled = new Set(overlay.actions?.disable);
   for (const name of [...disabled, ...Object.keys(overlay.actions?.change ?? {})]) if (!known.has(name)) issues.add(`overlay ${name}`, 'is not an action of the pack');
   for (const name of Object.keys(overlay.actions?.change ?? {})) if (disabled.has(name)) issues.add(`overlay ${name}`, 'is changed and disabled');
+  for (const name of overlay.workflows?.disable ?? []) if (!content.workflows.some((flow) => flow.id === name)) issues.add(`overlay workflow ${name}`, 'is not a workflow of the pack');
   for (const name of Object.keys(overlay.agents ?? {})) if (!content.agents.some((agent) => agent.id === name)) issues.add(`overlay agent ${name}`, 'is not an agent of the pack');
   for (const { agent, subAgent, action } of overlay.actions?.add ?? []) if (!content.agents.some((own) => own.id === agent && own.subAgents.some((sub) => sub.id === subAgent))) issues.add(`overlay ${action.id}`, `is given to ${agent}/${subAgent}, which does not exist`);
   stricter(overlay.ceiling === undefined || autonomyRank(overlay.ceiling) <= autonomyRank(content.manifest.autonomy.ceiling), 'overlay ceiling', 'it', issues);
@@ -170,8 +179,10 @@ export function applyOverlay(content: PackContent, overlay: Overlay, hooks: Read
   const actions = rest.actions.map((action) => (Object.hasOwn(change, action.id) ? changeAction(action, change[action.id] as ActionChange, limits, issues) : action));
   // The pack's locked rules first, then the tenant's, then the rest of the pack's.
   const routing = [...rest.routing.filter(({ locked }) => locked), ...(overlay.routing ?? []), ...rest.routing.filter(({ locked }) => !locked)];
+  // The tenant's own come first: they were written for what the pack's do not fit.
+  const workflows = [...(overlay.workflows?.add ?? []), ...rest.workflows.filter((flow) => !overlay.workflows?.disable?.includes(flow.id))];
   const merged: PackContent = {
-    ...content, ...rest, routing, actions: [...actions, ...(overlay.actions?.add ?? []).map(({ action }) => action)],
+    ...content, ...rest, routing, workflows, actions: [...actions, ...(overlay.actions?.add ?? []).map(({ action }) => action)],
     agents: content.agents.map((agent) => changeAgent(agent, overlay, issues)),
     manifest: { ...manifest, autonomy: { ceiling: overlay.ceiling ?? manifest.autonomy.ceiling }, disclosures: [...manifest.disclosures, ...(overlay.disclosures ?? [])], synonyms: [...(manifest.synonyms ?? []), ...(overlay.synonyms ?? [])], retention: mergeRetention(content, overlay, issues) },
   };

@@ -8,7 +8,7 @@ import { detectPersonalData } from '@ameen/model-gateway';
 import type { JsonValue } from '@ameen/kernel';
 
 /** Members that name a customer or carry their words, wherever they stand. */
-const PERSONAL_KEYS = new Set(['subjectId', 'customerId', 'sessionId', 'notes', 'args', 'data', 'text', 'summary']);
+const PERSONAL_KEYS = new Set(['subjectId', 'customerId', 'sessionId', 'notes', 'args', 'data', 'text', 'summary', 'given']);
 /** Members that hold identifiers and times of the platform, which the search for numbers would tear apart. */
 const PLAIN_KEYS = new Set(['id', 'turnId', 'requestId', 'changeId', 'hash', 'previous', 'digest', 'kid', 'version', 'actionId', 'cursor', 'recordedAt', 'occurredAt', 'createdAt', 'expiresAt', 'startedAt', 'finishedAt', 'receivedAt', 'dueAt', 'closedAt', 'updatedAt', 'grantedAt', 'withdrawnAt', 'activatedAt', 'requestedAt', 'decidedAt', 'overdueSince', 'at', 'type', 'kind', 'ledger', 'status', 'state', 'purpose']);
 export const MASKED = '[masked]';

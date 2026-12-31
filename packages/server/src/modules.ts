@@ -225,12 +225,12 @@ function pictureReaderOf({ config, settings, clock, log }: ModulesInput, ledger:
   return pictures && pictures.languages.length > 0 ? createPictureReader({ languages: pictures.languages, models: pictures.models, settings: pictures.limits, log, ledger, clock, ...socketOf(config) }) : undefined;
 }
 
-function runtimeOf(input: ModulesInput, parts: Pick<Modules, 'store' | 'trust' | 'registry' | 'gateway' | 'models' | 'modelLife' | 'knowledge' | 'mode' | 'web'>): AgentRuntime {
+function runtimeOf(input: ModulesInput, parts: Pick<Modules, 'store' | 'identity' | 'trust' | 'registry' | 'gateway' | 'models' | 'modelLife' | 'knowledge' | 'mode' | 'web'>): AgentRuntime {
   const { config, clock, settings, nodeId, telemetry } = input;
   const { turnTimeoutMs, modelTimeoutMs, maxToolSteps } = config.limits;
-  const { store, trust, registry, gateway, models, modelLife, knowledge, mode, web } = parts;
+  const { store, identity, trust, registry, gateway, models, modelLife, knowledge, mode, web } = parts;
   return createAgentRuntime({
-    storage: store.storage, ledger: trust.ledger, packs: registry, actions: gateway, model: models.model, knowledge, consent: trust.consent, clock, nodeId, telemetry: telemetry.port, erasures: trust.erasures,
+    storage: store.storage, ledger: trust.ledger, packs: registry, actions: gateway, model: models.model, knowledge, consent: trust.consent, clock, nodeId, telemetry: telemetry.port, erasures: trust.erasures, identity,
     platformMode: () => mode.current(), timeZone: (tenant: Tenant) => web.timeZone(tenant), customerName, requiredConsent: settings.requiredConsent, onTurn: modelLife.noteTurn, proposals: modelLife.proposals,
     // A turn always runs in its tenant's flow here: the way in and the worker enter it first.
     limits: { turnTimeoutMs, modelTimeoutMs, maxToolSteps, leaseMs: Math.max(DEFAULT_LIMITS.leaseMs, 2 * turnTimeoutMs) },
@@ -306,7 +306,7 @@ export async function createModules(input: ModulesInput): Promise<Modules> {
     const knowledge = knowledgeOf(input, { store, trust, models, registry, reader, pictures: input.pictures ?? pictureReader, transport }, (scope) => runtime.switches.mode(scope));
     const mode = createPlatformMode({ storage, ledger: trust.ledger, clock, log });
     const web = createWebSettings({ storage, ledger: trust.ledger, identity, clock, limits: config.limits });
-    const runtime: AgentRuntime = runtimeOf(input, { store, trust, registry, gateway, models, modelLife, knowledge, mode, web });
+    const runtime: AgentRuntime = runtimeOf(input, { store, identity, trust, registry, gateway, models, modelLife, knowledge, mode, web });
     trust.register(keepingOf({ storage, models, gateway, runtime, facts }));
     const securityExport = createSecurityExport({ storage, ledger: trust.ledger, secrets, outbound, clock, crypto: cryptoRegistry, node: input.nodeId, log });
     const controlPlane = createControlPlane({ storage, platform, trust, signer, identity, policy, facts, packs, registry, overlays, gateway, models, modelLife, examine, knowledge, runtime, web, securityExport, frameworks, mode, credentials: secrets, sandbox: createSandbox({ packs, clock, defaultTimeoutMs, secretSchemes: config.secrets.schemes }), reservedScope, clock, crypto: cryptoRegistry, ...(config.region === undefined ? {} : { region: config.region }) });

@@ -71,7 +71,7 @@ async function modulesOf(options) {
   for (const kind of gateway.changeKinds) policy.approvals.register(kind);
   const models = createModelGateway({ config: offlineGatewayConfig(), storage: store.storage, ledger: trust.ledger, identity, clock, ...(options.mock ? { mock: options.mock } : {}) });
   const knowledge = createKnowledge({ storage: store.storage, model: models.model, ledger: trust.ledger, clock, crypto: cryptoRegistry, wordsOf: synonymsOf(packs), reader: createTextReader() });
-  return { clock, store, storage, trust, identity, policy, loaded, packs, gateway, models, knowledge };
+  return { clock, store, storage, trust, identity, policy, loaded, overlays, packs, gateway, models, knowledge };
 }
 
 /**
@@ -100,7 +100,7 @@ async function tenantsOf(options, { store, identity, policy, loaded }) {
 /** @param {WorldOptions} options */
 export async function createRuntimeWorld(options) {
   const modules = await modulesOf(options);
-  const { clock, store, storage, trust, identity, policy, loaded, packs, gateway, models, knowledge } = modules;
+  const { clock, store, storage, trust, identity, policy, loaded, overlays, packs, gateway, models, knowledge } = modules;
   const tenants = await tenantsOf(options, modules);
   const actions = options.wrapActions ? options.wrapActions(gateway) : gateway;
   /** @param {Partial<import('@ameen/agent-runtime').RuntimeOptions>} [changes] a further node on the same store */
@@ -109,7 +109,7 @@ export async function createRuntimeWorld(options) {
     tenant: async (scope) => [...tenants.values()].find(({ id }) => id === scope.tenantId), ...options.runtime, ...changes,
   });
   return {
-    clock, store, storage, trust, identity, policy, packs, loaded, gateway, models, knowledge, tenants, node, runtime: node(),
+    clock, store, storage, trust, identity, policy, packs, loaded, overlays, gateway, models, knowledge, tenants, node, runtime: node(),
     /** @param {string} packId */
     tenant: (packId) => /** @type {import('@ameen/kernel').Tenant} */ (tenants.get(packId)),
     /** @param {string} packId */

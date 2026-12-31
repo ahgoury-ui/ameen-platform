@@ -1,5 +1,5 @@
 /**
- * Pack format 2: the files of a pack and what each may hold. Every object is closed. Parts that
+ * Pack formats 2 and 3: the files of a pack and what each may hold. Every object is closed. Parts that
  * the kernel already defines (actions, bindings, disclosures) keep the kernel's names and values,
  * so a loaded pack hands them on as they are. The format is described in docs/guides/packs.md.
  */
@@ -8,9 +8,13 @@ import { pattern } from './patterns.js';
 import { isTemplate, pointer } from './pointer.js';
 import { boolean, integer, json, jsonObject, list, number, object, oneOf, record, refine, text, type Infer, type Issues } from './schema.js';
 
-export const PACK_FORMAT = 2;
+/** What this platform writes. 3 has the steps of a workflow that take time or a person, decision 0122; a pack that uses none of them may stay at 2. */
+export const PACK_FORMAT = 3;
+export const PACK_FORMATS = [2, 3] as const;
 /** What every action a tenant adds is called. A pack may not use it, so no version of a pack has an action of the same name. */
 export const ADDED_PREFIX = 'custom.';
+/** The same for the workflows of tenants. */
+export const ADDED_WORKFLOW_PREFIX = 'x-';
 
 const ID = /^[a-z][a-z0-9-]{0,63}$/;
 const NAME = /^[a-z][a-z0-9_-]{0,63}$/;
@@ -106,6 +110,8 @@ export const action = object(
     ui: object({ component: name, version: integer(1, 1000) }),
     personalFields: list(field, 0, 64), plainFields: list(field, 0, 64),
     slotHints: record(SLOT, slotHint, 64),
+    /** It only tells the customer something, so a workflow may take it to notify. Format 3. */
+    notifies: oneOf([true]),
   },
 );
 export const actionsFile = object({ actions: list(action, 1, 200) });
@@ -124,9 +130,18 @@ export const routingRule = object(
 );
 export const routingFile = object({ rules: list(routingRule, 0, 200) });
 
+/** One value of an earlier step, compared with fixed ones. No text is searched. */
+export const COMPARISONS = ['eq', 'in', 'lt', 'lte', 'gt', 'gte'] as const;
+const branchCase = object({ from: pointer({}), op: oneOf(COMPARISONS), value: json, next: id });
+const span = text(8, /^[1-9]\d{0,5}[mhd]$/, 'a time such as 30m, 48h or 3d');
 const step = object(
-  { id, kind: oneOf(['collect', 'action', 'say', 'handoff', 'end']) },
-  { action: actionId, arguments: record(SLOT, object({}, { from: pointer({}), value: json }), 64), slots: list(slot, 1, 32), text: localized, queue: id, next: id, onFailure: id },
+  /** `collect` is what format 2 calls `ask`. */
+  { id, kind: oneOf(['collect', 'ask', 'action', 'approval', 'wait', 'notify', 'branch', 'say', 'handoff', 'end']) },
+  {
+    action: actionId, arguments: record(SLOT, object({}, { from: pointer({}), value: json }), 64), slots: list(slot, 1, 32), text: localized, queue: id, next: id, onFailure: id,
+    /** The action step an approval decides on. */
+    covers: id, within: span, event: id, onRefused: id, onExpired: id, cases: list(branchCase, 1, 16),
+  },
 );
 export const workflowFile = object({ id, title: localized, description: sentence, start: id, steps: list(step, 1, 64) }, { patterns });
 
@@ -147,7 +162,7 @@ const evalSet = object(
 
 export const manifestFile = object(
   {
-    format: oneOf([PACK_FORMAT]), id, version: text(64, VERSION, 'a version such as 1.2.0'), displayName: localized, description: sentence,
+    format: oneOf(PACK_FORMATS), id, version: text(64, VERSION, 'a version such as 1.2.0'), displayName: localized, description: sentence,
     locales: list(locale, 1, 32), defaultLocale: locale, autonomy: object({ ceiling: level }), disclosures, retention: object({ rules: retentionRules }),
     rulebook: list(object({ id: name, text: localized }), 1, 100), evals: list(evalSet, 0, 32),
   },
@@ -188,6 +203,7 @@ export type ActionDoc = Infer<typeof action>;
 export type SlotDoc = Infer<typeof slot>;
 export type AgentDoc = Infer<typeof agentFile>;
 export type RoutingRule = Infer<typeof routingRule>;
+export type StepDoc = Infer<typeof step>;
 export type WorkflowDoc = Infer<typeof workflowFile>;
 export type ConnectionDoc = Infer<typeof connectionFile>;
 export type FixtureDoc = Infer<typeof fixture>;

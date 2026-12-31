@@ -30,6 +30,7 @@ function seeing(seen: Seen) {
       return outcome;
     },
     lookup: (scope, query) => gateway.lookup(scope, query),
+    withdraw: (scope, request) => gateway.withdraw(scope, request),
   });
 }
 

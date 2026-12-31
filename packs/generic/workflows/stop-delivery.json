@@ -1,0 +1,57 @@
+{
+  "id": "stop-delivery",
+  "title": { "en": "Stop a delivery", "ar": "إيقاف توصيل" },
+  "description": "Cancels an order that was not sent yet. One that is on its way is cancelled only when staff agree, because the driver has to be called back. One that was delivered is not cancelled.",
+  "start": "which",
+  "patterns": ["\\bstop (the|my|this) (delivery|parcel|package)\\b"],
+  "steps": [
+    {
+      "id": "which",
+      "kind": "ask",
+      "slots": [
+        {
+          "name": "order",
+          "type": "string",
+          "required": true,
+          "description": "The number of the order.",
+          "prompt": { "en": "Which order? Please give its number.", "ar": "أي طلب؟ يرجى ذكر رقمه." },
+          "pattern": "^[A-Za-z0-9-]{3,24}$"
+        }
+      ],
+      "next": "look"
+    },
+    { "id": "look", "kind": "action", "action": "orders.track_order", "arguments": { "order": { "from": "/which/order" } }, "next": "where", "onFailure": "person" },
+    {
+      "id": "where",
+      "kind": "branch",
+      "cases": [
+        { "from": "/look/orders/0/state", "op": "eq", "value": "delivered", "next": "delivered" },
+        { "from": "/look/orders/0/state", "op": "eq", "value": "out for delivery", "next": "agree" }
+      ],
+      "next": "cancel"
+    },
+    {
+      "id": "agree",
+      "kind": "approval",
+      "covers": "cancel",
+      "within": "4h",
+      "text": { "en": "The order is on its way. A colleague decides whether it can be called back. Write to us again to hear the answer.", "ar": "الطلب في الطريق. سيقرر أحد الزملاء إن كان يمكن استرجاعه. راسلنا مرة أخرى لمعرفة الجواب." },
+      "next": "cancel",
+      "onRefused": "refused",
+      "onExpired": "refused"
+    },
+    { "id": "cancel", "kind": "action", "action": "orders.cancel_order", "arguments": { "order": { "from": "/which/order" } }, "next": "done", "onFailure": "person" },
+    { "id": "done", "kind": "end" },
+    {
+      "id": "delivered",
+      "kind": "end",
+      "text": { "en": "This order was delivered already. To send it back, write: return this item.", "ar": "تم توصيل هذا الطلب بالفعل. لإعادته اكتب: return this item." }
+    },
+    {
+      "id": "refused",
+      "kind": "end",
+      "text": { "en": "The delivery could not be called back. The order was not cancelled.", "ar": "تعذر استرجاع التوصيل، ولم يُلغَ الطلب." }
+    },
+    { "id": "person", "kind": "handoff", "queue": "service", "text": { "en": "I will hand this to a colleague.", "ar": "سأحوّل طلبك إلى أحد الزملاء." } }
+  ]
+}

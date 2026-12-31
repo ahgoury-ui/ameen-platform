@@ -7,6 +7,7 @@ import type { ActionDef, JsonValue, SlotDef } from '@ameen/kernel';
 import { withoutFilling, wrongMoney, type Intent } from './act.js';
 import { asksSomething } from './cues.js';
 import { say, sayings } from './messages.js';
+import type { ToolView } from './pack-view.js';
 import type { Said } from './question.js';
 import { routeByData, type Route } from './router.js';
 import { askable, choiceFor, fromHints, valueFor } from './slots.js';
@@ -41,13 +42,20 @@ export function saidOf(ctx: TurnContext): Said {
   return { text: typeof value === 'string' ? value : '', ...(question.question === undefined ? {} : { press: question }) };
 }
 
+/** What an open question for a value is about: the request, its action, and what the packs say of its values. */
+export interface Subject {
+  readonly action: ActionDef;
+  readonly tool: ToolView | undefined;
+  readonly filling: Filling;
+}
+
 /** A written answer for a slot: one of the choices that were offered for it, or a value of its type, or what the pack's hints for the slot find. */
-function fits(ctx: TurnContext, action: ActionDef, slot: SlotDef, filling: Filling, written: string, hinted: boolean): SlotValue | undefined {
-  const own = ctx.view.tools.get(action.id)?.currency;
+function fits(ctx: TurnContext, { action, tool, filling }: Subject, slot: SlotDef, written: string, hinted: boolean): SlotValue | undefined {
+  const own = tool?.currency;
   const options = filling.asked === slot.name ? (filling.options ?? []) : [];
   const chosen = options.length > 0 ? choiceFor(options, written) : undefined;
   if (chosen !== undefined) return slot.type === 'string' ? chosen : valueFor(slot, chosen, ctx.when, own);
-  const byHint = hinted && ctx.texts ? fromHints(action, ctx.view.tools.get(action.id), ctx.texts.whole, {}, ctx.when, [slot.name])[slot.name] : undefined;
+  const byHint = hinted && ctx.texts ? fromHints(action, tool, ctx.texts.whole, {}, ctx.when, [slot.name])[slot.name] : undefined;
   // Where choices were offered for a text, any other text is not taken for a value.
   if (options.length > 0 && slot.type === 'string') return byHint;
   return valueFor(slot, written, ctx.when, own) ?? byHint;
@@ -73,16 +81,16 @@ function isSomethingElse(ctx: TurnContext, filling: Filling, action: ActionDef, 
 
 export type Continued =
   /** The request, with what is known now: to be asked further or carried out. `bad` is what to say when the answer was not taken. */
-  | { readonly intent: Intent; readonly bad?: string }
+  | { readonly intent: Intent; readonly bad?: string; readonly filling?: Filling }
   /** The message is something else: the open request is dropped. */
   | { readonly dropped: true };
 
 /** A correction: what the hints find in it, or its value for the slot that was filled last. */
-function corrected(ctx: TurnContext, action: ActionDef, filling: Filling, text: string): Record<string, SlotValue> {
-  const found = ctx.texts ? fromHints(action, ctx.view.tools.get(action.id), ctx.texts.whole, {}, ctx.when) : {};
+function corrected(ctx: TurnContext, { action, tool, filling }: Subject, text: string): Record<string, SlotValue> {
+  const found = ctx.texts ? fromHints(action, tool, ctx.texts.whole, {}, ctx.when) : {};
   if (Object.keys(found).length > 0) return found;
   const last = askable(action).find(({ name }) => name === filling.last);
-  const value = last ? valueFor(last, text.trim().replace(CORRECTION_WORDS, ''), ctx.when, ctx.view.tools.get(action.id)?.currency) : undefined;
+  const value = last ? valueFor(last, text.trim().replace(CORRECTION_WORDS, ''), ctx.when, tool?.currency) : undefined;
   return last && value !== undefined ? { [last.name]: value } : {};
 }
 
@@ -92,11 +100,12 @@ function badValue(ctx: TurnContext, action: ActionDef, slot: SlotDef | undefined
   return slot?.type === 'datetime' && lacksTime(text, ctx.when) ? say('needTime', ctx.locale) : slot?.type === 'date' || slot?.type === 'datetime' ? say('needDate', ctx.locale) : say('badValue', ctx.locale);
 }
 
-/** Takes a message as the answer to the question that is open. */
-export function continueFilling(ctx: TurnContext, said: Said): Continued {
-  const filling = ctx.dialogue.filling as Filling;
-  const action = ctx.view.actions.get(filling.action);
+/** Takes a message as the answer to the question that is open: of the request in the dialogue, or of the one that is given. */
+export function continueFilling(ctx: TurnContext, said: Said, of?: Subject): Continued {
+  const filling = of?.filling ?? (ctx.dialogue.filling as Filling);
+  const action = of?.action ?? ctx.view.actions.get(filling.action);
   if (!action) return { dropped: true };
+  const subject = of ?? { action, tool: ctx.view.tools.get(action.id), filling };
   const intent = (slots: Filling['slots']): Intent => ({ text: said.text, route: routeOfAction(ctx, action, 'dialogue', filling.ruleId), slots, chosenBy: filling.chosenBy });
   const slotsOfAction = askable(action);
   const asked = slotsOfAction.find((slot) => slot.name === filling.asked);
@@ -106,7 +115,7 @@ export function continueFilling(ctx: TurnContext, said: Said): Continued {
   const yesNo = asked?.type === 'boolean' && (sayings.yes(text) || sayings.no(text));
   if (said.press?.slot !== undefined) {
     const slot = slotsOfAction.find(({ name }) => name === said.press?.slot);
-    const value = slot && said.press.value !== undefined && typeof said.press.value !== 'object' ? fits(ctx, action, slot, filling, String(said.press.value), true) : undefined;
+    const value = slot && said.press.value !== undefined && typeof said.press.value !== 'object' ? fits(ctx, subject, slot, String(said.press.value), true) : undefined;
     if (!slot || value === undefined) return { intent: intent(slots), bad: badValue(ctx, action, slot, String(said.press.value ?? '')) };
     slots[slot.name] = value;
     last = slot.name;
@@ -115,11 +124,11 @@ export function continueFilling(ctx: TurnContext, said: Said): Continued {
     const other = chosen.options.find((option) => option !== String(slots[chosen?.slot ?? '']));
     if (other !== undefined) slots[chosen.slot] = other;
   } else if (!yesNo && CORRECTION.test(text)) {
-    const changed = corrected(ctx, action, filling, text);
+    const changed = corrected(ctx, subject, text);
     if (Object.keys(changed).length === 0) return { intent: intent(slots), bad: say('badValue', ctx.locale) };
     slots = { ...slots, ...changed };
   } else {
-    const value = asked ? fits(ctx, action, asked, filling, said.text, true) : undefined;
+    const value = asked ? fits(ctx, subject, asked, said.text, true) : undefined;
     const free = asked?.type === 'string' && !(filling.options ?? []).some((option) => option === value);
     if (isSomethingElse(ctx, filling, action, said.text, value, free)) return { dropped: true };
     // A bare yes or no is the answer to a question that is not open here, never a text somebody wants written down.
@@ -129,8 +138,9 @@ export function continueFilling(ctx: TurnContext, said: Said): Continued {
     last = asked.name;
     if (filling.options) chosen = { slot: asked.name, options: filling.options };
   }
-  ctx.dialogue = { ...ctx.dialogue, filling: { ...filling, slots, ...(chosen ? { chosen } : {}), ...(last ? { last } : {}) } };
-  return { intent: intent(slots) };
+  const filled: Filling = { ...filling, slots, ...(chosen ? { chosen } : {}), ...(last ? { last } : {}) };
+  if (!of) ctx.dialogue = { ...ctx.dialogue, filling: filled };
+  return { intent: intent(slots), filling: filled };
 }
 
 export type { Part, Said };

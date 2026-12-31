@@ -16,6 +16,9 @@ import { say } from './messages.js';
 import { Ends, sessionOf, type Work } from './outcome.js';
 import { createPeople, type People } from './people.js';
 import { closed } from './question.js';
+import { withRuns, workflowsTarget } from './runs/personal.js';
+import { RunStore } from './runs/store.js';
+import { Workflows, type WorkflowRuns } from './runs/workflows.js';
 import { openSession, sessionKeyOf, type Kept, type SessionRecord, type SessionStore } from './session.js';
 import { createSwitches, type Switches } from './switches.js';
 import { listTurns, type TurnListOptions, type TurnPage } from './turn-list.js';
@@ -39,8 +42,10 @@ export interface AgentRuntime extends TurnRunnerPort, TurnTracePort {
   readonly switches: Switches;
   /** How the tenant's turns were handled, newest first. */
   turns(scope: TenantScope, options?: TurnListOptions): Promise<TurnPage>;
+  /** The runs of the tenant's workflows. */
+  readonly runs: WorkflowRuns;
   /** What the runtime keeps about people, for the requests register, the retention schedule and the search of the ledger. */
-  readonly personal: { readonly source: DataSubjectSource; readonly target: RetentionTarget; turnsOf(scope: TenantScope, subjectId: string): Promise<readonly string[]> };
+  readonly personal: { readonly source: DataSubjectSource; readonly targets: readonly RetentionTarget[]; turnsOf(scope: TenantScope, subjectId: string): Promise<readonly string[]> };
 }
 
 const isLost = (error: unknown): boolean => error instanceof TurnLost;
@@ -72,6 +77,7 @@ class Engine implements AgentRuntime {
   readonly #ends: Ends;
   readonly #crypto: CryptoRegistry;
   readonly #people: People;
+  readonly runs: Workflows;
   readonly personal: AgentRuntime['personal'];
 
   constructor(options: RuntimeOptions) {
@@ -87,10 +93,13 @@ class Engine implements AgentRuntime {
     this.#holder = options.nodeId ?? ids.next('node');
     this.switches = createSwitches({ kv: options.storage.kv, ledger: options.ledger, clock, platformMode: options.platformMode });
     this.#crypto = options.crypto ?? cryptoRegistry;
-    const { kv, events, holdings } = options.storage;
-    this.#people = createPeople({ kv, events, crypto: this.#crypto, sessionMs: this.#limits.sessionMs, ...(options.erasures ? { erasures: options.erasures } : {}) });
-    this.personal = Object.freeze({ source: this.#people.source, target: transcriptsTarget({ kv, events, holdings, people: this.#people }), turnsOf: this.#people.turnsOf });
-    this.#ends = new Ends({ options, limits: this.#limits, now: this.#now, switches: this.switches });
+    const { kv, events, holdings, jobs, documents } = options.storage;
+    const erasures = options.erasures ? { erasures: options.erasures } : {};
+    const runs = new RunStore({ documents, jobs, kv, crypto: this.#crypto, now: this.#now, holder: this.#holder, leaseMs: this.#limits.leaseMs, ...erasures });
+    this.#people = createPeople({ kv, events, crypto: this.#crypto, sessionMs: this.#limits.sessionMs, ...erasures });
+    this.runs = new Workflows({ options, limits: this.#limits, runs, switches: this.switches, crypto: this.#crypto, now: this.#now, wait: this.#wait, tenantOf: (scope) => this.#tenantOf(scope) });
+    this.personal = Object.freeze({ source: withRuns(this.#people.source, runs), targets: [transcriptsTarget({ kv, events, holdings, people: this.#people }), workflowsTarget(runs)], turnsOf: this.#people.turnsOf });
+    this.#ends = new Ends({ options, limits: this.#limits, now: this.#now, switches: this.switches, runs });
   }
 
   readonly #newId: () => string;
@@ -316,16 +325,17 @@ class Engine implements AgentRuntime {
     const { scope, request, turnId, session, record } = work;
     const log = this.#options.storage.events;
     const again = journal.resumed > 0;
-    const { ending, dialogue, ordinary, unseen } = journal.resumed > this.#limits.maxResumes ? await this.#ends.givenUp(work, journal) : await this.#ends.conducted(work, journal);
+    const { ending, dialogue, ordinary, unseen, runs } = journal.resumed > this.#limits.maxResumes ? await this.#ends.givenUp(work, journal) : await this.#ends.conducted(work, journal);
     // The answer of a turn that was taken up again is kept for the next answer of the session. Every other answer begins with what was kept.
-    const earlier = again ? [] : (record.notices ?? []);
+    const notices = again ? [] : (record.notices ?? []);
+    const earlier = again ? [] : [...notices, ...(runs?.news() ?? []).map((text) => ({ turnId: '', text, receiptIds: [] }))];
     const whole = withNotices(ending, earlier, ending.response.locale);
     const response = onRecord(whole.response);
     await session.keepResult(turnId, { response, dialogue, ...(unseen ? { unseen: onRecord(withNotices(unseen, earlier, ending.response.locale).response) } : {}) });
     await journal.complete(traceData(whole.trace, sessionName(this.#crypto, tenantIdOf(scope), request.sessionId), this.#people.keyOf(scope, request.customer.id)));
     const { text, receiptIds } = ending.response;
     // Giving the session back is what ends the turn the ordinary way: only then is its question open.
-    const released = await session.release(turnId, dialogue, again ? { add: { turnId, text, receiptIds: [...receiptIds] } } : { told: earlier.map((one) => one.turnId), ordinary }).catch(async (error: unknown) => {
+    const released = await session.release(turnId, dialogue, again ? { add: { turnId, text, receiptIds: [...receiptIds] } } : { told: notices.map((one) => one.turnId), ordinary }).catch(async (error: unknown) => {
       // The store reported an error for the last write. Whether the write took effect is read back: if it did, the turn ended the ordinary way and its
       // reply is the one to give. If that cannot be read, a confirmation is declined at the gateway, and the customer is told that the turn was interrupted.
       const now = await session.read().catch(() => undefined);
@@ -335,6 +345,7 @@ class Engine implements AgentRuntime {
     });
     // Another node holds the turn by now and ends it its own way: the answer is that node's.
     if (!released) throw new TurnLost();
+    await runs?.settle(scope, !again);
     // What the turn read and was told is not kept past its end: only how it was handled stays.
     await log.trim(scope, turnStream(turnId), (await log.bounds(scope, turnStream(turnId))).last).catch(() => undefined);
     work.watch.trace = whole.trace;

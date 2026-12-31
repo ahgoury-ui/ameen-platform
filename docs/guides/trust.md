@@ -120,7 +120,7 @@ await trust.retention.schedulePurge(scope);                     // once per tena
 await trust.retention.handlePurgeJob(scope, job);
 ```
 
-Without a schedule nothing is ever removed. A run writes `retention.started` before it removes anything and rejects, with nothing removed, when it cannot. A purged ledger still verifies, in the store and as an export; its first record is no longer number 1, and it holds the signed statement of what was removed. The server adds three rules: `transcripts` for the records of turns, `usage` for the calls to models and `decision-facts` for what is remembered of decisions, which goes after 90 days in any case. Whoever sets a schedule answers for the retention periods the tenant's law requires.
+Without a schedule nothing is ever removed. A run writes `retention.started` before it removes anything and rejects, with nothing removed, when it cannot. A purged ledger still verifies, in the store and as an export; its first record is no longer number 1, and it holds the signed statement of what was removed. The server adds four rules: `transcripts` for the records of turns, `workflows` for runs of workflows that have ended, `usage` for the calls to models and `decision-facts` for what is remembered of decisions, which goes after 90 days in any case. Whoever sets a schedule answers for the retention periods the tenant's law requires.
 
 ## Data-subject requests
 

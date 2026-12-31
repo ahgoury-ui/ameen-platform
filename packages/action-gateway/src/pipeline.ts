@@ -93,7 +93,7 @@ async function askConfirmation(deps: Deps, scope: TenantScope, call: Call, handl
     await discardPending(deps, scope, made.pending);
     throw error;
   }
-  await advanceRequest(deps, scope, handle, { state: 'awaiting' }).catch(() => undefined);
+  await advanceRequest(deps, scope, handle, { state: 'awaiting', pending: made.pending.tokenHash.value }).catch(() => undefined);
   return { status: 'confirmation_required', receiptId, confirmation: { token: made.token, actionId: action.id, expiresAt, summary: summaryOf(action, args, decision, expiresAt) } };
 }
 

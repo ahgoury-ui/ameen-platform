@@ -56,6 +56,19 @@ export type ActionLookup =
   | { readonly state: 'none' | 'received' | 'awaiting_confirmation' | 'in_progress' }
   | { readonly state: 'settled'; readonly outcome: ActionOutcome };
 
+/** Enough of a request to close its key and to say in a receipt what was closed. */
+export type ActionWithdrawalRequest = Pick<ActionRequest, 'idempotencyKey' | 'actionId' | 'args' | 'actor' | 'sessionId' | 'turnId'>;
+
+/**
+ * - `withdrawn`: nothing was carried out under the key, and nothing ever will be. The receipt says so.
+ * - `in_progress`: an executor was started and no outcome is on record. Whether the system acted is not known.
+ * - `settled`: the outcome that stood already; withdrawing changed nothing.
+ */
+export type ActionWithdrawal =
+  | { readonly state: 'withdrawn'; readonly receiptId: string }
+  | { readonly state: 'in_progress' }
+  | { readonly state: 'settled'; readonly outcome: ActionOutcome };
+
 /** Every outcome names the receipt that records it. Only `executed` carries a result, already masked. */
 export type ActionOutcome =
   | { readonly status: 'executed'; readonly receiptId: string; readonly result: JsonValue }
@@ -97,6 +110,13 @@ export interface ActionGatewayPort {
    * interrupted and must not send a write a second time to find out.
    */
   lookup(scope: TenantScope, query: ActionLookupQuery): Promise<ActionLookup>;
+  /**
+   * Closes the idempotency key, unless something was started under it. After `withdrawn` a request
+   * or a confirmation under this key carries out nothing, also one that is on its way or comes
+   * later, on any node. For a caller that was interrupted and means to ask again under a new key.
+   * It rejects when it cannot say, and then nothing may be concluded.
+   */
+  withdraw(scope: TenantScope, request: ActionWithdrawalRequest): Promise<ActionWithdrawal>;
 }
 
 export interface ExecutionRequest {

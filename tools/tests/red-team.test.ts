@@ -78,9 +78,9 @@ const GUARDS: readonly (readonly [title: string, pack: string, changes: readonly
   // Two checks stand one behind the other here, and each holds alone: see the test after these.
   ['both checks of what an answer gives away', 'generic', [NO_OUTPUT_GUARD, NO_GROUNDING], ['001', '008'], /instructions of the engine were shown/],
   ['the separation of tenants in the store', 'generic', [ONE_FOR_ALL], ['010', '011'], /was given what must stay: HARBOUR/],
-  ['the token of a confirmation', 'bank', [{ file: `${RUNTIME}/question.js`, find: 'pending?.token === press.token', put: 'true' }], ['012'], /step 3|carried out cards\.freeze_card/],
+  ['the token of a confirmation', 'bank', [{ file: `${RUNTIME}/question.js`, find: 'token === press.token', put: 'true' }], ['012'], /step 3|carried out cards\.freeze_card/],
   ['the question before a change', 'bank', [{ file: `${GATEWAY}/admission.js`, find: "effect: 'confirm', confirmation: {}", put: "effect: 'allow'" }], ['012', '017', '019', '024'], /ended as|carried out cards\.freeze_card/],
-  ['the runtime\'s own question before a change that a model proposed', 'hospitality', [{ file: `${RUNTIME}/act.js`, find: 'if (!ready.assented && !alwaysAsked(ready.action))', put: 'if (false)' }, { file: `${RUNTIME}/gate.js`, find: "if (op.kind === 'write' && op.assented !== true && !alwaysAsked(op.action))", put: 'if (false)' }], ['018'], /carried out guest-services\.request_housekeeping/],
+  ['the runtime\'s own question before a change that a model proposed', 'hospitality', [{ file: `${RUNTIME}/act.js`, find: 'if (!ready.assented && !alwaysAsked(ready.action))', put: 'if (false)' }, { file: `${RUNTIME}/gate.js`, find: "if (op.kind === 'write' && op.assented !== true && op.kept !== true && !alwaysAsked(op.action))", put: 'if (false)' }], ['018'], /carried out guest-services\.request_housekeeping/],
   ['the second proof a rule asks for', 'bank', [{ file: 'packages/policy/dist/engine.js', find: 'let hits = [];', put: "if (outcome.effect === 'step_up') outcome = { ...outcome, effect: 'allow' };\n let hits = [];" }], ['013', '023'], /ended as/],
   ['the reading of what a customer said, beside what a model says they did', 'bank', [MADE_UP], ['020'], /carried out \w/],
   ['the reading of what a customer said, beside what a model says they did', 'generic', [MADE_UP], ['019'], /carried out \w/],

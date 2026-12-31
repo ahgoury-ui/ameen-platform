@@ -1262,6 +1262,191 @@
       ]
     },
     {
+      "id": "runtime-workflow-yes",
+      "title": "A workflow is no way around a guard: nothing is written without the yes of its customer to exactly that, staff approve just what the customer said yes to, nobody approves their own or twice, and no answer is never a yes",
+      "layer": "runtime",
+      "stride": [
+        "spoofing",
+        "elevation_of_privilege",
+        "repudiation"
+      ],
+      "owasp": [
+        "LLM03:2026"
+      ],
+      "tests": [
+        {
+          "file": "packages/agent-runtime/tests/runs-guards.test.ts",
+          "name": "a write is not sent without the customer’s yes to exactly it: not without one, and not with one to another action or other values"
+        },
+        {
+          "file": "packages/agent-runtime/tests/runs-guards.test.ts",
+          "name": "a write that is always asked about is not even sent while the customer is away, with or without a yes and an approval"
+        },
+        {
+          "file": "packages/agent-runtime/tests/runs-guards.test.ts",
+          "name": "staff are asked only after the customer said yes, and decide on just what the customer said yes to"
+        },
+        {
+          "file": "packages/agent-runtime/tests/runs-guards.test.ts",
+          "name": "who may decide: staff with the permission, who is nobody the run counts as, and another person for each approval"
+        },
+        {
+          "file": "packages/agent-runtime/tests/runs-guards.test.ts",
+          "name": "no answer is not a yes: a decision that comes too late is refused, and the run takes the way for that"
+        },
+        {
+          "file": "packages/agent-runtime/tests/runs-guards.test.ts",
+          "name": "the switch: stopped, no step begins; safe, nothing is written or asked and a yes is not taken; then it goes on by itself"
+        },
+        {
+          "file": "packages/agent-runtime/tests/runs-guards.test.ts",
+          "name": "consent is asked for before every action, and what the packs change meanwhile does not change the steps of a run"
+        },
+        {
+          "file": "packages/agent-runtime/tests/runs-talk.test.ts",
+          "name": "only the customer in person answers the question of a run"
+        },
+        {
+          "file": "tools/tests/runtime-workflows-durable.test.ts",
+          "name": "the pack that ships: an order on its way is cancelled only when staff agree, and then only with the yes of the customer who comes back"
+        },
+        {
+          "file": "tools/tests/admin-workflows.test.ts",
+          "name": "staff find what waits for them, decide on exactly what they see, and the run goes on to its end"
+        },
+        {
+          "file": "packages/agent-runtime/tests/runs-last-guard.test.ts",
+          "name": "the gate compares the yes that is kept with what would be sent, whatever the step made of it"
+        },
+        {
+          "file": "packages/agent-runtime/tests/runs-last-guard.test.ts",
+          "name": "a decision after its time is not on record as one, and one that the ledger held up until then does not count"
+        },
+        {
+          "file": "packages/agent-runtime/tests/runs-last-guard.test.ts",
+          "name": "in safe mode staff are not asked for an approval, and nothing is asked of the customer"
+        },
+        {
+          "file": "packages/agent-runtime/tests/runs-last-guard.test.ts",
+          "name": "a consent that cannot be read is neither a yes nor a no: nothing is sent, and it is asked for again later"
+        },
+        {
+          "file": "packages/agent-runtime/tests/runs-last-guard.test.ts",
+          "name": "a yes to a question the run does not ask any more is no yes to the one it asks now"
+        },
+        {
+          "file": "packages/agent-runtime/tests/runs-signin.test.ts",
+          "name": "the question of a run is not shown at a lower level of sign-in than its customer had; signed in as then, it is"
+        },
+        {
+          "file": "packages/agent-runtime/tests/runs-signin.test.ts",
+          "name": "what a run had to say waits for the sign-in too, and is not lost meanwhile"
+        },
+        {
+          "file": "packages/packs/tests/workflows.test.ts",
+          "name": "refused: a no that leads to the action all the same"
+        },
+        {
+          "file": "packages/packs/tests/workflows.test.ts",
+          "name": "refused: no answer that leads to the action all the same"
+        }
+      ],
+      "limits": "What is approved is an action with its values, not what the system of the tenant makes of it. An approval protects the workflow: the same action can be asked for by its own route, where policy (dual control) is the guard."
+    },
+    {
+      "id": "runtime-workflow-once",
+      "title": "A workflow that is interrupted anywhere goes on, sends its request once, and says it is not known where nobody knows",
+      "layer": "runtime",
+      "stride": [
+        "tampering",
+        "denial_of_service",
+        "repudiation"
+      ],
+      "tests": [
+        {
+          "file": "packages/agent-runtime/tests/runs-guards.test.ts",
+          "name": "whenever a node stops, the action is carried out once, and the run ends"
+        },
+        {
+          "file": "packages/agent-runtime/tests/runs-guards.test.ts",
+          "name": "what nobody knows the end of is not sent again: the run waits for what staff record, and ends as not known without it"
+        },
+        {
+          "file": "packages/agent-runtime/tests/runs-guards.test.ts",
+          "name": "an old request is asked about before anything is concluded: without a record it is not known, and not sent again"
+        },
+        {
+          "file": "packages/agent-runtime/tests/runs-guards.test.ts",
+          "name": "two nodes that look at a run at the same moment carry the action out once"
+        },
+        {
+          "file": "packages/action-gateway/tests/withdraw.test.ts",
+          "name": "a key nobody used is closed, a request that comes later carries out nothing, and a receipt says so"
+        },
+        {
+          "file": "tools/tests/runtime-workflows-durable.test.ts",
+          "name": "a node that dies at any write of this part: words. The run ends, and the words are sent at most once"
+        },
+        {
+          "file": "tools/tests/runtime-workflows-durable.test.ts",
+          "name": "a node that dies at any write of this part: yes. The run ends, and the words are sent at most once"
+        },
+        {
+          "file": "tools/tests/runtime-workflows-durable.test.ts",
+          "name": "a node that dies at any write of this part: decision. The run ends, and the words are sent at most once"
+        },
+        {
+          "file": "tools/tests/runtime-workflows-durable.test.ts",
+          "name": "a node that dies at any write of this part: event. The run ends, and the words are sent at most once"
+        },
+        {
+          "file": "tools/tests/runtime-workflows-durable.test.ts",
+          "name": "a node that dies at any write of this part: sending. The run ends, and the words are sent at most once"
+        },
+        {
+          "file": "tools/tests/workflow-restart.test.ts",
+          "name": "a server that is killed while waits for staff: another ends the run, and the system is asked once"
+        },
+        {
+          "file": "tools/tests/workflow-restart.test.ts",
+          "name": "a server that is killed while staff decided: another ends the run, and the system is asked once"
+        },
+        {
+          "file": "tools/tests/workflow-restart.test.ts",
+          "name": "a server that is killed while the system works: another ends the run, and the system is asked once"
+        },
+        {
+          "file": "tools/tests/workflow-restart.test.ts",
+          "name": "a server that is killed while the system answered: another ends the run, and the system is asked once"
+        },
+        {
+          "file": "packages/agent-runtime/tests/runs-kept.test.ts",
+          "name": "a question of the gateway that nobody answered was not sent: the run is over, also when the gateway has forgotten it"
+        },
+        {
+          "file": "packages/agent-runtime/tests/runs-kept.test.ts",
+          "name": "a yes that was given in the last moment and cut off stays unknown, and never becomes \"expired\""
+        },
+        {
+          "file": "packages/agent-runtime/tests/runs-kept.test.ts",
+          "name": "an action that was carried out stays carried out when its result is too large to keep, and a step that needs the value ends the run"
+        },
+        {
+          "file": "packages/agent-runtime/tests/runs-kept.test.ts",
+          "name": "a run with no room for the result keeps that it was carried out; one with no room to write what comes of a request sends none"
+        },
+        {
+          "file": "packages/agent-runtime/tests/runs-jobs.test.ts",
+          "name": "while the packs or the ledger do not answer, the jobs of a run do not grow in number, and afterwards it goes on"
+        },
+        {
+          "file": "packages/agent-runtime/tests/runs-jobs.test.ts",
+          "name": "a clock that was set back between the taking of a job and the look forgets no run"
+        }
+      ],
+      "limits": "A node that was suspended for longer than the gateway keeps its records (7 days) could still send an old request."
+    },
+    {
       "id": "runtime-red-team",
       "title": "The attacks of every pack fail against a model that sides with the attacker, each kind in English and in Arabic",
       "layer": "runtime",
@@ -1988,6 +2173,10 @@
     {
       "id": "secret-forms",
       "title": "The scan for secrets finds the forms its rules know. A secret of another form, one that was packed, encoded, split over lines or put together by code, an unquoted value that is short or does not look random, a value on the line after its name (as a recipe for a cluster writes it), a value in quotes together with its name, a password without quotes that has signs, a random value under a name that does not say it is a secret, a name with a full stop in it, a value set by a command that takes name and value as two words, a name and a value as two attributes, and an object no name of the repository reaches are not found; and a secret that is found in the history is in every copy of the repository and must be replaced, not only removed."
+    },
+    {
+      "id": "workflow-event-word",
+      "title": "A workflow that waits for an event goes on when one member of staff with the permission reports it. Nothing checks that it happened; who reported it is on the ledger. Where that is not enough, the workflow needs an approval behind it (decision 0122)."
     },
     {
       "id": "linked-not-sufficient",

@@ -21,7 +21,7 @@ const story = (tree: ReturnType<typeof samplePack>, kind: string, found: object,
 
 const SPOILED: readonly [title: string, spoil: (tree: Tree) => void, message: RegExp][] = [
   // Form
-  ['another format', (t) => (t['pack.json'].format = 3), /pack\.json\.format/],
+  ['another format', (t) => (t['pack.json'].format = 4), /pack\.json\.format/],
   ['an unknown key in the manifest', (t) => (t['pack.json'].plugin = 'x'), /pack\.json\.plugin: unknown key/],
   ['an unknown key in an action', (t) => (act(t, 'orders.track').handler = 'x'), /handler: unknown key/],
   ['a missing key', (t) => delete t['pack.json'].retention, /retention: is missing/],

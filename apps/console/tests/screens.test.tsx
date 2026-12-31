@@ -112,6 +112,9 @@ const HELD = { id: 'h', action: { id: 'orders.cancel_order', riskTier: 'high' },
 const LEDGER = { damage: { damaged: true, state: { alg: 'sha-256', value: 'the-state' }, lostThrough: 4711, refused: 'the end is lost', verification: { ok: false, findings: [{ code: 'hash_mismatch', sequence: 3 }] } } };
 const TENANT = { tenant: { id: 'demo-shop', displayName: 'The shop that goes', packIds: ['generic@1.0.0'], status: 'suspended' }, version: 12 };
 
+const RUN = { run: { id: 'r', decisions: [{ step: 'first', by: 'sara', accepted: true }], approval: { digest: 'sha-256:x', args: { comment: 'the very words' }, action: { id: 'support.submit_feedback', riskTier: 'low' } } } };
+const RUN_ROW = { id: 'r', customerId: 'cust-9', workflow: { id: 'x', title: { en: 'Praise for the shop' } } };
+
 /** Written by hand: where something is decided, what is read for it, and what whoever decides must have before their eyes. */
 const DECISIONS: readonly (readonly [screen: string, block: string, action: string, read: string | undefined, given: { readonly row?: Row; readonly first?: Json; readonly checked?: Json }, seen: readonly string[]])[] = [
   ['approvals', 'changes', 'decide', '/changes/:id', { row: { id: 'c' }, first: CHANGE }, ['was-there', 'will-be-there', 'alice', 'because']],
@@ -122,6 +125,8 @@ const DECISIONS: readonly (readonly [screen: string, block: string, action: stri
   ['deployment', 'waiting', 'decide', '/platform/changes/:id', { row: { id: 'c' }, first: CHANGE }, ['was-there', 'will-be-there', 'alice', 'because']],
   ['overview', 'held', 'answer', undefined, { row: HELD }, ['orders.cancel_order', 'DS-20417', '[masked]']],
   ['conversations', 'held', 'answer', undefined, { row: HELD }, ['orders.cancel_order', 'DS-20417', '[masked]']],
+  ['overview', 'runs-waiting', 'decide', '/workflow-runs/:id', { row: RUN_ROW, first: RUN }, ['the very words', 'support.submit_feedback', 'Praise for the shop', 'cust-9', 'sara']],
+  ['workflows', 'runs-waiting', 'decide', '/workflow-runs/:id', { row: RUN_ROW, first: RUN }, ['the very words', 'support.submit_feedback', 'Praise for the shop', 'cust-9', 'sara']],
   ['break-glass', 'grants', 'use', '/changes/:id', { row: { id: 'g', kind: 'identity.host.change', reason: 'nobody else is here' }, checked: CHANGE }, ['was-there', 'will-be-there', 'alice', 'nobody else is here']],
   ['tenants', 'tenants', 'recover', '/platform/tenants/:id/ledger', { row: { id: 'demo-shop' }, first: LEDGER }, ['hash_mismatch', '4711', 'the end is lost', 'the-state']],
   ['tenants', 'tenants', 'erase', '/platform/tenants/:id', { row: { id: 'demo-shop' }, first: TENANT }, ['The shop that goes', 'generic@1.0.0', '12']],

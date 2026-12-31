@@ -2,7 +2,7 @@
 
 Date: 2026-12-25. Work package: WP07.
 
-- **A pack is a directory of JSON files**, small enough to review one by one: manifest, one file per agent, actions and fixtures by agent, routing, rules, workflows, connections, tables, evaluation sets. `format` is 2; another number is refused, not guessed at. A change that an old loader would misread gets a new number.
+- **A pack is a directory of JSON files**, small enough to review one by one: manifest, one file per agent, actions and fixtures by agent, routing, rules, workflows, connections, tables, evaluation sets. `format` is 2; another number is refused, not guessed at ([0122](0122-workflows-that-outlive-a-process.md) adds 3). A change that an old loader would misread gets a new number.
 - **Every object of the format is closed.** An unknown key, an unknown file and a link are refused. Not judged, because others read them: what is in `data/` (the pack's hooks check it), the answers in `fixtures/`, a `resultSchema`, and `rules.json`, of which the loader checks only the action names and the policy module the rest. A pack that has something the platform does not read would otherwise look as if it did something.
 - **Parts the kernel defines keep the kernel's names** (`ActionDef`, `ActionBinding`, `MaskRule`, disclosures), so nothing is translated on the way. What only this format has (routing hints, `slotHints`, `ui`, `personalFields`, `plainFields`) is taken out of the action and served in the section `tools`.
 - **What needs a runtime that does not exist yet is data only.** Routing, workflows, slot hints and evaluation sets are described and checked. WP08, WP13 and WP17 run them.

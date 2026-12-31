@@ -147,12 +147,12 @@ test('what is shown follows from what the API asks for each endpoint, and an end
 test('every text is used, is there in both languages, and says something', () => {
   const root = join(import.meta.dirname, '../src');
   const source = readdirSync(root, { recursive: true, encoding: 'utf8' }).filter((name) => /\.tsx?$/.test(name) && !name.startsWith('texts')).map((name) => readFileSync(join(root, name), 'utf8')).join('\n');
-  // Errors, states and groups are found by the code or the name the server gives. So are the codes of the wizard: tools/tests/connect-console.test.ts.
+  // Errors, states, what a workflow waits for and groups are found by the code or the name the server gives. So are the codes of the wizard: tools/tests/connect-console.test.ts.
   // What the editor of rules offers has a text for each: no more of them, and no fewer.
   const offered = { op: OPERATORS, f: Object.keys(FIELDS), per: ['customer', 'session', 'tenant'], cut: ['requests', 'records', 'time', 'purged'] };
   const named = Object.entries(offered).flatMap(([group, names]) => names.map((name) => `q.${group}.${name}`));
   assert.deepEqual(named.filter((key) => !Object.hasOwn(en, key)), []);
-  const unused = Object.keys(en).filter((key) => !/^[evgpnkrd]\./.test(key) && !named.includes(key) && !source.includes(`'${key}'`));
+  const unused = Object.keys(en).filter((key) => !/^[evgpnkrdw]\./.test(key) && !named.includes(key) && !source.includes(`'${key}'`));
   assert.deepEqual(unused, []);
   assert.deepEqual(Object.keys(ar).sort(), Object.keys(en).sort());
   assert.deepEqual(Object.entries(ar).filter(([key, text]) => text.trim() === '' || (!/[\u0600-\u06ff]/.test(text) && en[key as keyof typeof en] !== text)), []);

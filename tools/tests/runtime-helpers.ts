@@ -50,6 +50,7 @@ export function watched(log: { requests: ActionRequest[]; confirmations: Confirm
       return gateway.confirm(scope, submission);
     },
     lookup: (scope, query) => gateway.lookup(scope, query),
+    withdraw: (scope, request) => gateway.withdraw(scope, request),
   });
 }
 
@@ -86,6 +87,6 @@ export function dying(storage: StoragePort, at: number, count: 'all' | 'ofTheTur
     }
     return made as T;
   };
-  const wrapped = { documents: storage.documents, vectors: storage.vectors, blobs: storage.blobs, kv: guard(storage.kv, ['set', 'delete', 'increment']), events: guard(storage.events, ['append', 'trim']), jobs: guard(storage.jobs, ['enqueue', 'complete', 'fail']) } as StoragePort;
+  const wrapped = { documents: guard(storage.documents, ['put', 'delete']), vectors: storage.vectors, blobs: storage.blobs, kv: guard(storage.kv, ['set', 'delete', 'increment']), events: guard(storage.events, ['append', 'trim']), jobs: guard(storage.jobs, ['enqueue', 'complete', 'fail']) } as StoragePort;
   return { storage: wrapped, writes: () => writes, dead: () => dead };
 }

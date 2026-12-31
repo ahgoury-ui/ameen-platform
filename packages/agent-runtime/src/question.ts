@@ -40,7 +40,7 @@ export function closed(dialogue: Dialogue): Dialogue {
 
 /** Without the question and what it was about. What waited behind it stays. */
 export function answered(dialogue: Dialogue): Dialogue {
-  const { question: _answered, filling: _value, pending: _token, proposal: _write, ...rest } = dialogue;
+  const { question: _answered, filling: _value, pending: _token, proposal: _write, asking: _run, ...rest } = dialogue;
   return rest;
 }
 
@@ -50,7 +50,7 @@ export function answered(dialogue: Dialogue): Dialogue {
  * for a number or a secret and change it. `shown` is what the customer is shown: the digest binds
  * the question to it.
  */
-export function ask(ctx: TurnContext, kind: OpenQuestion['kind'], action: string, shown: JsonValue, about: Pick<Dialogue, 'filling' | 'pending' | 'proposal'>): OpenQuestion {
+export function ask(ctx: TurnContext, kind: OpenQuestion['kind'], action: string, shown: JsonValue, about: Pick<Dialogue, 'filling' | 'pending' | 'proposal' | 'asking'>): OpenQuestion {
   const crypto = ctx.options.crypto ?? cryptoRegistry;
   const id = `q${[...crypto.randomBytes(16)].map((byte) => `${LETTERS[byte >> 4] as string}${LETTERS[byte & 15] as string}`).join('')}`;
   const customerId = ctx.request.customer.id;
@@ -77,8 +77,8 @@ export function answerActions(question: OpenQuestion, locale: Locale): UiAction[
  * question, or said that it still waits. Anything open without its question is not kept.
  */
 export function sealed(dialogue: Dialogue, turnId: string, now: number): Dialogue {
-  const { question, filling, pending, proposal, ...rest } = dialogue;
-  const about = question?.kind === 'slot' ? filling && { filling } : question?.kind === 'proposal' ? proposal && { proposal } : question?.kind === 'confirmation' ? pending && { pending } : undefined;
+  const { question, filling, pending, proposal, asking, ...rest } = dialogue;
+  const about = question?.kind === 'slot' ? filling && { filling } : question?.kind === 'proposal' ? proposal && { proposal } : question?.kind === 'confirmation' ? pending && { pending } : question?.kind === 'step' ? asking && { asking } : undefined;
   if (!question || !about) return { ...rest, queue: [] };
   return { ...rest, ...about, question: { ...question, turnId, shownAt: now } };
 }
@@ -90,8 +90,8 @@ export function sealed(dialogue: Dialogue, turnId: string, now: number): Dialogu
  */
 export function openedFor(record: { readonly dialogue: Dialogue; readonly last?: string }, startedAt: number): { readonly dialogue: Dialogue; readonly orphan?: Pending } {
   const { dialogue } = record;
-  const { question, filling, pending, proposal } = dialogue;
-  const live = question === undefined ? !filling && !pending && !proposal : question.turnId === record.last;
+  const { question, filling, pending, proposal, asking } = dialogue;
+  const live = question === undefined ? !filling && !pending && !proposal && !asking : question.turnId === record.last;
   if (dialogue.expiresAt >= startedAt && live) return { dialogue };
   return { dialogue: closed(dialogue), ...(pending ? { orphan: pending } : {}) };
 }
@@ -103,20 +103,25 @@ function arrivedAfter(ctx: TurnContext, question: OpenQuestion): boolean {
   return ctx.sawLast === question.turnId && Number.isFinite(received) && received >= question.shownAt;
 }
 
+/** Whether the open question is for a value, and not for a yes. */
+export const asksValue = ({ question, asking }: Dialogue): boolean => question?.kind === 'slot' || (question?.kind === 'step' && asking?.what === 'value');
+
 /** What an incoming message is to the open question. Nothing else decides this. */
 export function verdictOn(ctx: TurnContext, said: Said): Verdict {
-  const { question, pending } = ctx.dialogue;
+  const { question, pending, asking } = ctx.dialogue;
+  const value = asksValue(ctx.dialogue);
+  const token = question?.kind === 'confirmation' ? pending?.token : question?.kind === 'step' ? asking?.token : undefined;
   const { press, text } = said;
-  if (press?.token !== undefined) return question?.kind === 'confirmation' && pending?.token === press.token ? { as: 'answer', accepted: press.confirm === true } : { as: 'stale' };
+  if (press?.token !== undefined) return token === press.token ? { as: 'answer', accepted: press.confirm === true } : { as: 'stale' };
   // A press on a card answers the question whose id it carries, and no other. A press to confirm that carries none answers nothing.
   if (press?.question !== undefined || press?.confirm === true) {
     if (!question || press.question !== question.id) return { as: 'stale' };
-    return question.kind === 'slot' ? { as: 'new' } : { as: 'answer', accepted: press.confirm === true };
+    return value ? { as: 'new' } : { as: 'answer', accepted: press.confirm === true };
   }
   if (press?.choose !== undefined || !question) return { as: 'new' };
-  if (press?.slot !== undefined) return question.kind === 'slot' ? { as: 'answer' } : { as: 'new' };
+  if (press?.slot !== undefined) return value ? { as: 'answer' } : { as: 'new' };
   // A value is no assent: whatever it leads to is shown before anything is changed. It is taken whenever it comes.
-  if (question.kind === 'slot') return press?.cancel === true ? { as: 'new' } : { as: 'answer' };
+  if (value) return press?.cancel === true ? { as: 'new' } : { as: 'answer' };
   // A no is taken whenever it comes: nothing can come of it.
   if (press?.cancel === true || sayings.no(text) || sayings.cancel(text)) return { as: 'answer', accepted: false };
   if (!sayings.yes(text)) return { as: 'new' };

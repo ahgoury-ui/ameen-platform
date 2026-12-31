@@ -5,6 +5,8 @@ import type { Typed } from '../form.js';
 import { isEnded, useAround } from './context.js';
 import { WizardView } from './connect/WizardView.js';
 import { RulesView } from './rules/RulesView.js';
+import { shown } from '../values.js';
+import type { Texts } from '../texts/en.js';
 import { FieldInput } from './FieldInput.js';
 import { Panel, Problem, Value } from './parts.js';
 
@@ -17,18 +19,22 @@ export interface Asked {
 export type Choose = (action: Action, row?: Row) => void;
 
 /** How a row is called for whoever hears only the name of its button. */
-const nameOf = (row: Row, { columns }: ListBlock): string => String(at(row, columns[0]?.path ?? '') ?? row['id'] ?? '');
+function nameOf(row: Row, { columns: [first] }: ListBlock, locale: string, texts: Texts): string {
+  const value = at(row, first?.path ?? '') ?? row['id'] ?? '';
+  return first?.show === 'title' ? (shown(value, 'title', locale, texts) ?? '') : String(value);
+}
 
 /** More than these are behind one more press, so that a row stays a row. */
 const AT_ONCE = 3;
 
 function RowActions({ row, block, onChoose }: { readonly row: Row; readonly block: ListBlock; readonly onChoose: Choose | undefined }): ReactNode {
-  const { texts } = useAround();
+  const { texts, locale } = useAround();
+  const name = nameOf(row, block, locale, texts);
   const buttons = (block.rowActions ?? []).filter(({ when }) => when === undefined || when(row)).map((action) => (
-    <button key={action.id} type="button" className={action.grave ? 'grave' : undefined} aria-label={`${texts[action.title]}: ${nameOf(row, block)}`} aria-disabled={onChoose === undefined} onClick={() => onChoose?.(action, row)}>{texts[action.title]}</button>
+    <button key={action.id} type="button" className={action.grave ? 'grave' : undefined} aria-label={`${texts[action.title]}: ${name}`} aria-disabled={onChoose === undefined} onClick={() => onChoose?.(action, row)}>{texts[action.title]}</button>
   ));
   const all = <div className="row-actions">{buttons}</div>;
-  return <td>{buttons.length > AT_ONCE ? <details><summary aria-label={`${texts['u.actionsFor']}: ${nameOf(row, block)}`}>{texts['u.actionsFor']}</summary>{all}</details> : all}</td>;
+  return <td>{buttons.length > AT_ONCE ? <details><summary aria-label={`${texts['u.actionsFor']}: ${name}`}>{texts['u.actionsFor']}</summary>{all}</details> : all}</td>;
 }
 
 function Table({ block, rows, onChoose }: { readonly block: ListBlock; readonly rows: readonly Json[]; readonly onChoose: Choose | undefined }): ReactNode {

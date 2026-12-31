@@ -4,7 +4,7 @@ import type { IncomingMessage } from 'node:http';
 import { test } from 'node:test';
 import { sealingFor } from '../src/keys/sealing.js';
 import { createOutbound, type TransportRequest } from '@ameen/action-gateway';
-import { RESUME_QUEUE } from '@ameen/agent-runtime';
+import { RESUME_QUEUE, RUN_QUEUE, type WorkflowRuns } from '@ameen/agent-runtime';
 import type { Identity } from '@ameen/identity';
 import { PlatformError, SecretValue, createManualClock, loadConfig, platformScope, tenantScope, withTenant, type Principal, type Tenant, type TurnRequest } from '@ameen/kernel';
 import { offlineGatewayConfig } from '@ameen/model-gateway';
@@ -128,12 +128,14 @@ test('work on documents has a lane of its own: a turn is taken up while every pl
   await store.platform.tenants.put(platformScope(), { id: scope.tenantId, displayName: 'x', mode: 'demo', status: 'active', residency: { restrict: false, home: 'local', allowed: [] }, autonomyCeiling: 'L3', defaultLocale: 'en', locales: ['en'], packIds: [], privacy: { anonymiseModelInput: true }, createdAt: at, updatedAt: at });
   for (let n = 0; n < 8; n += 1) await store.storage.jobs.enqueue(scope, { queue: 'knowledge', payload: { task: 'fetch', source: `s-${n}` } });
   await store.storage.jobs.enqueue(scope, { queue: RESUME_QUEUE, payload: { sessionKey: 'k', turnId: 't' } });
+  await store.storage.jobs.enqueue(scope, { queue: RUN_QUEUE, payload: { runId: 'run-1', at: 7 } });
   let [reading, most, resumed] = [0, 0, false];
+  const looked: string[] = [];
   let letGo = (): void => undefined;
   const held = new Promise<void>((resolve) => void (letGo = resolve));
   const worker = createWorker({
     store, clock, log: () => undefined, workerId: 'w', leaseMs: 60_000, prepare: async () => undefined, retention: { handlePurgeJob: async () => assert.fail('no purge') },
-    runtime: { resume: async () => ((resumed = true), 'done') },
+    runtime: { resume: async () => ((resumed = true), 'done'), runs: { look: async (_scope: unknown, { runId, at }: { runId: string; at?: number }) => (looked.push(`${runId} ${at}`), 'done') } as unknown as WorkflowRuns },
     knowledge: { handle: async (its, job) => {
       most = Math.max(most, (reading += 1));
       await held;
@@ -142,10 +144,10 @@ test('work on documents has a lane of its own: a turn is taken up while every pl
     } },
   } as Parameters<typeof createWorker>[0]);
   const round = worker.once();
-  for (let tries = 0; tries < 200 && !(resumed && reading === 4); tries += 1) await new Promise((resolve) => setTimeout(resolve, 5));
-  assert.deepEqual([resumed, reading], [true, 4]);
+  for (let tries = 0; tries < 200 && !(resumed && looked.length === 1 && reading === 4); tries += 1) await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.deepEqual([resumed, looked, reading], [true, ['run-1 7'], 4]);
   letGo();
-  assert.equal(await round, 5);
+  assert.equal(await round, 6);
   assert.deepEqual([await worker.once(), await worker.once(), most], [4, 0, 4]);
 });
 

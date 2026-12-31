@@ -42,6 +42,7 @@ function seeing(seen: Seen) {
       return die ? never() : outcome;
     },
     lookup: (scope, query) => gateway.lookup(scope, query),
+    withdraw: (scope, request) => gateway.withdraw(scope, request),
   });
 }
 

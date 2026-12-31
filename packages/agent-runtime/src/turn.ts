@@ -11,8 +11,9 @@ import { answering, customerInPerson, type Answered } from './gate.js';
 import { approvedFor } from './knowledge.js';
 import { say, sayings } from './messages.js';
 import { openTexts } from './patterns.js';
-import { answered, digestOf, verdictOn } from './question.js';
+import { answered, asksValue, digestOf, verdictOn, type Verdict } from './question.js';
 import { reasonOf } from './reasons.js';
+import { answerRun, askWaiting, beginRun, flowOf } from './runs/talk.js';
 import { noteSignals } from './signals.js';
 import { APPROVED_CONFIDENCE } from './strategies/fast.js';
 import { pickStrategy, type Plan } from './strategies/index.js';
@@ -47,7 +48,7 @@ async function byStrategy(ctx: TurnContext, plan: Plan): Promise<Part[]> {
  */
 async function takeQueue(ctx: TurnContext): Promise<Part[]> {
   const texts = ctx.dialogue.queue;
-  if (texts.length === 0 || ctx.dialogue.filling || ctx.dialogue.pending || ctx.dialogue.proposal) return [];
+  if (texts.length === 0 || ctx.dialogue.question) return [];
   ctx.dialogue = { ...ctx.dialogue, queue: [] };
   const intents: Intent[] = [];
   for (const text of texts) intents.push(...(await intentsOf(ctx, text)));
@@ -99,18 +100,21 @@ async function answerPending(ctx: TurnContext, accepted: boolean): Promise<Part>
 }
 
 /** A yes to a write the runtime showed: the write as it was shown, checked as things stand now. */
-async function carryProposal(ctx: TurnContext, proposal: Proposal, action: ActionDef): Promise<Part> {
+async function carryProposal(ctx: TurnContext, proposal: Proposal, action: ActionDef): Promise<Part[]> {
   const route = routeOfAction(ctx, action, proposal.decidedBy, proposal.ruleId);
-  if (proposal.text === undefined) return carryOutProposal(ctx, { text: '', route, slots: {}, chosenBy: proposal.chosenBy }, proposal.args, proposal.level);
+  if (proposal.text === undefined) return [await carryOutProposal(ctx, { text: '', route, slots: {}, chosenBy: proposal.chosenBy }, proposal.args, proposal.level)];
   // Only the action was shown. Its values are looked for in the message it came from, and asked for; a change with values is shown once more with them.
   const matcher = await ctx.texts?.part(proposal.text);
   // A model that has no pass only named it. The customer was asked whether that is what they want, and has said so: it is theirs now.
   const chosenBy = (proposal.chosenBy as Proposal['chosenBy'] | undefined)?.by === 'model' && !('pass' in proposal.chosenBy) ? BY_CUSTOMER : proposal.chosenBy;
-  return carry(ctx, { text: proposal.text, ...(matcher ? { matcher } : {}), route, slots: {}, assent: true, chosenBy });
+  const intent: Intent = { text: proposal.text, ...(matcher ? { matcher } : {}), route, slots: {}, assent: true, chosenBy };
+  // What was asked for is a workflow: now that it is wanted, a run of it begins.
+  const flow = flowOf(ctx, intent);
+  return flow ? beginRun(ctx, intent, flow) : [await carry(ctx, intent)];
 }
 
 /** The answer to a write the runtime showed and has not sent. */
-async function answerProposal(ctx: TurnContext, accepted: boolean): Promise<Part> {
+async function answerProposal(ctx: TurnContext, accepted: boolean): Promise<Part[]> {
   const before = ctx.dialogue;
   const proposal = before.proposal as Proposal;
   const action = ctx.view.actions.get(proposal.action);
@@ -118,14 +122,14 @@ async function answerProposal(ctx: TurnContext, accepted: boolean): Promise<Part
   const same = action !== undefined && before.question?.digest === digestOf(ctx, 'proposal', action.id, proposal.args);
   if (!action || !same || !accepted) {
     ctx.dialogue = answered(before);
-    return action && same ? fixed(ctx, 'declined', { route: routeOfAction(ctx, action) }) : fixed(ctx, 'staleConfirmation');
+    return [action && same ? fixed(ctx, 'declined', { route: routeOfAction(ctx, action) }) : fixed(ctx, 'staleConfirmation')];
   }
-  if (!customerInPerson(ctx)) return notTheCustomer(ctx);
+  if (!customerInPerson(ctx)) return [await notTheCustomer(ctx)];
   ctx.dialogue = answered(before);
-  const part = await carryProposal(ctx, proposal, action);
+  const parts = await carryProposal(ctx, proposal, action);
   // Held back by the mode, a ceiling or consent, before anything was sent: the question stays as it was, for when that has passed.
-  if (part.held === true) ctx.dialogue = before;
-  return part;
+  if (parts.some(({ held }) => held === true)) ctx.dialogue = before;
+  return parts;
 }
 
 /** A yes or a no to what waits, and then what waited behind it. */
@@ -133,16 +137,16 @@ async function settle(ctx: TurnContext, accepted: boolean): Promise<Part[]> {
   ctx.strategy = 'confirmation';
   // The question is the customer's it was put to: nobody else answers it, with a yes or with a no.
   if (!customerInPerson(ctx) || ctx.dialogue.question?.customerId !== ctx.request.customer.id) return [await notTheCustomer(ctx)];
-  const part = ctx.dialogue.pending ? await answerPending(ctx, accepted) : await answerProposal(ctx, accepted);
-  ctx.level = part.level;
-  return open([part]) || part.status === 'refused' ? [part] : [part, ...(await takeQueue(ctx))];
+  const parts = ctx.dialogue.pending ? [await answerPending(ctx, accepted)] : await answerProposal(ctx, accepted);
+  ctx.level = parts[0]?.level ?? ctx.level;
+  return open(parts) || parts.some(({ status }) => status === 'refused') ? parts : [...parts, ...(await takeQueue(ctx))];
 }
 
 /** Another message came while a write waited for its yes: the write is given up, with everything that waited behind it. */
 async function giveUp(ctx: TurnContext): Promise<Part> {
-  const part = ctx.dialogue.pending ? await answerPending(ctx, false) : await answerProposal(ctx, false);
+  const [part] = ctx.dialogue.pending ? [await answerPending(ctx, false)] : await answerProposal(ctx, false);
   ctx.dialogue = { ...answered(ctx.dialogue), queue: [] };
-  return { ...part, text: say('replaced', ctx.locale) };
+  return { ...(part as Part), text: say('replaced', ctx.locale) };
 }
 
 /** A press on one of several requests that were offered. It says which request is meant, and is no yes to it: a write is shown first like any other. */
@@ -191,15 +195,29 @@ async function asNewMessage(ctx: TurnContext, said: Said, text: string, parts: P
  * is shown with its card again, so that a press still carries its id.
  */
 function stillOpen(ctx: TurnContext, parts: readonly Part[]): Part[] {
-  const { question, filling, proposal } = ctx.dialogue;
+  const { question, filling = ctx.dialogue.asking?.filling, proposal = ctx.dialogue.asking } = ctx.dialogue;
+  const value = asksValue(ctx.dialogue);
   const action = question && question.turnId !== ctx.turnId ? ctx.view.actions.get(question.action) : undefined;
   if (!question || !action) return [];
   const intent: Intent = { text: '', route: routeOfAction(ctx, action), slots: {}, chosenBy: BY_RULES };
   const text = say('stillOpen', ctx.locale, { title: localized(action.title, ctx.locale) || action.id });
   // Beside a refusal it is said and no more: the answer of the turn is the refusal.
-  if (parts.length > 0 && parts.every(({ status }) => status === 'refused')) return [basePart(intent, { outcome: 'none', status: 'refused', text, ...(question.kind === 'slot' ? {} : { ui: [cardFor(ctx, action, proposal?.args ?? {}, question)] }) })];
-  if (question.kind === 'slot') return [basePart(intent, { outcome: 'asked', status: 'needs_input', text, ...(filling?.asked ? { askedSlot: filling.asked } : {}) })];
+  if (parts.length > 0 && parts.every(({ status }) => status === 'refused')) return [basePart(intent, { outcome: 'none', status: 'refused', text, ...(value ? {} : { ui: [cardFor(ctx, action, proposal?.args ?? {}, question)] }) })];
+  if (value) return [basePart(intent, { outcome: 'asked', status: 'needs_input', text, ...(filling?.asked ? { askedSlot: filling.asked } : {}) })];
   return [basePart(intent, { outcome: 'confirmation', status: 'needs_confirmation', text, ui: [cardFor(ctx, action, proposal?.args ?? {}, question)] })];
+}
+
+/** The question of a run, or what was made of it, and then whatever else the message is. */
+async function forRun(ctx: TurnContext, said: Said, verdict: Verdict): Promise<Part[]> {
+  // The run is the customer's: nobody else answers for them, with a value, a yes or a no.
+  if (!customerInPerson(ctx) || ctx.dialogue.question?.customerId !== ctx.request.customer.id) return [await notTheCustomer(ctx)];
+  ctx.strategy = 'confirmation';
+  const met = await answerRun(ctx, said, verdict, said.press?.cancel === true || sayings.cancel(said.text));
+  if ('first' in met) {
+    ctx.strategy = 'none';
+    return asNewMessage(ctx, said, said.text, [...met.first], false);
+  }
+  return ctx.dialogue.question ? [...met.parts] : [...met.parts, ...(await takeQueue(ctx))];
 }
 
 /** What the message is to the open question, and what follows from that. */
@@ -211,6 +229,7 @@ async function taken(ctx: TurnContext, said: Said): Promise<Part[]> {
   const verdict = verdictOn(ctx, said);
   // Neither changes anything: the question stays as it was.
   if (verdict.as === 'stale' || verdict.as === 'early') return [fixed(ctx, verdict.as === 'early' ? 'early' : ctx.dialogue.question ? 'staleConfirmation' : 'nothingOpen', { outcome: 'none' })];
+  if (ctx.dialogue.asking) return forRun(ctx, said, verdict);
   if (verdict.as === 'answer' && verdict.accepted !== undefined) return settle(ctx, verdict.accepted);
   // Anything but a yes or a no while a write waits: the write is given up, and the message is taken as it is.
   const waits = ctx.dialogue.pending !== undefined || ctx.dialogue.proposal !== undefined;
@@ -222,5 +241,6 @@ export async function conduct(ctx: TurnContext): Promise<{ readonly parts: Part[
   const refused = await admitted(ctx);
   const said = saidOf(ctx);
   const parts = refused ? [refused] : await taken(ctx, said);
-  return { parts: [...parts, ...stillOpen(ctx, parts)], text: refused ? '' : said.text };
+  const waits = parts.every(({ status }) => status === 'refused') ? [] : await askWaiting(ctx);
+  return { parts: [...parts, ...stillOpen(ctx, parts), ...waits], text: refused ? '' : said.text };
 }

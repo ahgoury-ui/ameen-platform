@@ -1,7 +1,7 @@
 /** The engine with small stand-ins for everything it reaches through a port: a store, a ledger, packs, the action gateway and a model. */
 import {
   ErrorCodes, PlatformError, createManualClock, tenantScope, tryCurrentTenantContext,
-  type ActionDef, type ActionGatewayPort, type ActionLookup, type ActionOutcome, type ActionRequest, type AuditEntry, type ConfirmationSubmission, type JsonObject, type JsonValue, type KvEntry, type ModelRequest, type ModelResponse,
+  type ActionDef, type ActionGatewayPort, type ActionLookup, type ActionOutcome, type ActionRequest, type ActionWithdrawal, type AuditEntry, type ConfirmationSubmission, type JsonObject, type JsonValue, type KvEntry, type ModelRequest, type ModelResponse,
   type PackRegistryPort, type SlotDef, type StoragePort, type StoredEvent, type Tenant, type TenantId, type TurnInput, type TurnRequest, type TurnResponse, type TurnTrace,
 } from '@ameen/kernel';
 import { createAgentRuntime, type AgentRuntime, type RuntimeOptions } from '../src/index.js';
@@ -10,24 +10,25 @@ export const START = Date.parse('2026-12-24T08:00:00.000Z');
 const at = new Date(START).toISOString();
 export const tenantOf = (id: string, changes: Partial<Tenant> = {}): Tenant => ({ id: id as TenantId, displayName: id, mode: 'demo', status: 'active', residency: { restrict: false, home: 'local', allowed: [] }, autonomyCeiling: 'L3', defaultLocale: 'en', locales: ['en', 'ar'], packIds: ['shop'], privacy: { anonymiseModelInput: true }, createdAt: at, updatedAt: at, ...changes });
 
-type Storage = Pick<StoragePort, 'kv' | 'events' | 'jobs'>;
+type Storage = Pick<StoragePort, 'kv' | 'events' | 'jobs' | 'documents'>;
 
 /** How the store fails at the write `failAt`: from then on, at that write only, by never answering it (the node that waits for it is gone), or by reporting an error for a write that took effect. */
 export type FailHow = 'down' | 'once' | 'hang' | 'after';
-type Failing = { /** Counts the writes by which a turn is found again by its person, and the place of its answer, too. Otherwise a test names a write by its place among those of the turn itself. */ countNotes: boolean; readonly jobsQueued: JsonObject[]; writes: number; failAt: number | undefined; failHow: FailHow; hung: number; dump(): string; written(): string };
+type Failing = { /** Counts the writes by which a turn is found again by its person, and the place of its answer, too. Otherwise a test names a write by its place among those of the turn itself. */ countNotes: boolean; readonly jobsQueued: JsonObject[]; /** Jobs of the queue of runs, with their times. */ readonly looks: { runId: string; at: number }[]; writes: number; failAt: number | undefined; failHow: FailHow; hung: number; dump(): string; written(): string };
 
 /** A store in memory, with the conditions of the real one: versions, expiry, expected sequences. Tenants share nothing. */
 export function memoryStorage(now: () => number): Storage & Failing {
   const kv = new Map<string, { value: JsonValue; version: number; expires?: number }>();
   const streams = new Map<string, StoredEvent[]>();
+  const documents = new Map<string, { id: string; value: JsonObject; version: number }>();
   const everWritten: string[] = [];
   const conflict = (): never => { throw new PlatformError(ErrorCodes.CONFLICT); };
   const self = {
     /** Everything the store holds, of every tenant: every value and every event, as text. */
-    dump: (): string => JSON.stringify([[...kv], [...streams]]),
+    dump: (): string => JSON.stringify([[...kv], [...streams], ...(documents.size > 0 ? [[...documents]] : [])]),
     /** Everything that was ever given to the store to keep, also what was replaced, deleted or trimmed since: every value and every event, as text. */
     written: (): string => everWritten.join('\n'),
-    countNotes: false, jobsQueued: [] as JsonObject[], writes: 0, failAt: undefined as number | undefined, failHow: 'down' as FailHow, hung: 0,
+    countNotes: false, jobsQueued: [] as JsonObject[], looks: [] as { runId: string; at: number }[], writes: 0, failAt: undefined as number | undefined, failHow: 'down' as FailHow, hung: 0,
     kv: {
       async get(scope: { tenantId: string }, namespace: string, key: string) {
         const entry = kv.get(`${scope.tenantId}/${namespace}/${key}`);
@@ -84,7 +85,44 @@ export function memoryStorage(now: () => number): Storage & Failing {
         return 0;
       },
     },
-    jobs: { async enqueue(_scope: unknown, job: { payload: JsonObject }) { await write(); self.jobsQueued.push(job.payload); return `job-${self.jobsQueued.length}`; } },
+    documents: {
+      async get(scope: { tenantId: string }, collection: string, id: string) {
+        return structuredClone(documents.get(`${scope.tenantId}/${collection}/${id}`));
+      },
+      async put(scope: { tenantId: string }, collection: string, id: string, value: JsonObject, options: { ifVersion?: number } = {}) {
+        everWritten.push(JSON.stringify([collection, id, value]));
+        await write();
+        const name = `${scope.tenantId}/${collection}/${id}`;
+        const current = documents.get(name)?.version ?? 0;
+        if (options.ifVersion !== undefined && options.ifVersion !== current) conflict();
+        const row = { id, value: structuredClone(value), version: current + 1 };
+        documents.set(name, row);
+        late();
+        return structuredClone(row);
+      },
+      async delete(scope: { tenantId: string }, collection: string, id: string, options: { ifVersion?: number } = {}) {
+        await write();
+        const name = `${scope.tenantId}/${collection}/${id}`;
+        const current = documents.get(name)?.version ?? 0;
+        if (options.ifVersion !== undefined && options.ifVersion !== current) conflict();
+        late();
+        return documents.delete(name);
+      },
+      async query(scope: { tenantId: string }, collection: string, { where = {}, orderBy, limit = 100, cursor = '0' }: { where?: JsonObject; orderBy?: { field: string; direction: string }; limit?: number; cursor?: string } = {}) {
+        const rows = [...documents].filter(([name, { value }]) => name.startsWith(`${scope.tenantId}/${collection}/`) && Object.entries(where).every(([field, wanted]) => value[field] === wanted)).map(([, row]) => structuredClone(row));
+        if (orderBy) rows.sort((a, b) => (String(a.value[orderBy.field]) < String(b.value[orderBy.field]) ? -1 : 1) * (orderBy.direction === 'asc' ? 1 : -1));
+        const end = Number(cursor) + limit;
+        return { items: rows.slice(Number(cursor), end), ...(end < rows.length ? { cursor: String(end) } : {}) };
+      },
+    },
+    jobs: {
+      async enqueue(_scope: unknown, job: { queue: string; payload: JsonObject; runAt?: string }) {
+        await write();
+        if (job.queue === 'runtime.runs') return void self.looks.push({ runId: String(job.payload['runId']), at: Date.parse(job.runAt ?? '') });
+        self.jobsQueued.push(job.payload);
+        return `job-${self.jobsQueued.length}`;
+      },
+    },
   };
   let lost = false;
   /** The write took effect, and the answer was lost on its way back. */
@@ -193,6 +231,8 @@ export interface HarnessOptions {
   readonly replay?: (request: ActionRequest, first: ActionOutcome) => ActionOutcome;
   /** Changes what the gateway says became of a key. */
   readonly lookup?: (key: string) => ActionLookup;
+  /** Changes what the gateway says when a key is to be closed. */
+  readonly withdraw?: (key: string) => ActionWithdrawal;
   /** Actions the gateway's policy asks the customer about, though the action itself does not say so. */
   readonly asks?: readonly string[];
 }
@@ -248,6 +288,15 @@ export function harness(options: HarnessOptions = {}): Harness {
       const outcome = byKey.get(query.idempotencyKey);
       if (!outcome) return { state: 'none' };
       return outcome.status === 'confirmation_required' && [...pending.values()].some((request) => request.idempotencyKey === query.idempotencyKey) ? { state: 'awaiting_confirmation' } : { state: 'settled', outcome };
+    },
+    async withdraw(_scope, { idempotencyKey }) {
+      if (options.withdraw) return options.withdraw(idempotencyKey);
+      const outcome = byKey.get(idempotencyKey);
+      const waiting = [...pending].find(([, request]) => request.idempotencyKey === idempotencyKey);
+      if (outcome && !waiting) return { state: 'settled', outcome };
+      if (waiting) pending.delete(waiting[0]);
+      byKey.set(idempotencyKey, { status: 'failed', receiptId: `rcpt-closed-${idempotencyKey}`, error: { code: 'conflict', message: 'The item changed or already exists. Reload and try again.', retryable: false } });
+      return { state: 'withdrawn', receiptId: `rcpt-closed-${idempotencyKey}` };
     },
   };
   const model = options.model && {

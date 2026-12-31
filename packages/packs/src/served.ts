@@ -1,7 +1,7 @@
 /** From the content of a pack to what the rest of the platform takes: the kernel's contracts, and named sections. */
 import { deepFreeze, type ActionBinding, type ActionDef, type JsonObject, type JsonValue } from './kernel.js';
 import type { PackContent } from './content.js';
-import { ADDED_PREFIX, type ActionDoc, type DisclosureDoc, type FixtureDoc } from './format.js';
+import { ADDED_PREFIX, type ActionDoc, type DisclosureDoc, type FixtureDoc, type WorkflowDoc } from './format.js';
 import { hookRef } from './hooks.js';
 
 /** The sections a registry offers, and what each holds. Lists keep the order of the tenant's packs; every item says which `pack` it is from. */
@@ -17,7 +17,7 @@ export interface Served {
 }
 
 function defOf(action: ActionDoc, version: string): ActionDef {
-  const { routing: _routing, binding: _binding, ui: _ui, personalFields: _personal, plainFields: _plain, slotHints: _hints, ...def } = action;
+  const { routing: _routing, binding: _binding, ui: _ui, personalFields: _personal, plainFields: _plain, slotHints: _hints, notifies: _notifies, ...def } = action;
   return { ...def, version };
 }
 
@@ -48,6 +48,9 @@ function told(notices: readonly DisclosureDoc[]): readonly DisclosureDoc[] {
   return [...found.values()];
 }
 
+/** In the words of format 3, so that what follows a workflow knows one word for each step. */
+const inWords = (flow: WorkflowDoc): WorkflowDoc => ({ ...flow, steps: flow.steps.map((step) => (step.kind === 'collect' ? { ...step, kind: 'ask' as const } : step)) });
+
 /** `changed`: names the tenant's overlay in the version of every action it touches, so that a receipt says which definition was used. */
 export function serve(content: PackContent, shipped: PackContent, overlayDigest: string | undefined): Served {
   const { manifest } = content;
@@ -57,7 +60,7 @@ export function serve(content: PackContent, shipped: PackContent, overlayDigest:
   const from = <T extends object>(items: readonly T[]): readonly JsonObject[] => items.map((item) => ({ pack: manifest.id, ...item }) as unknown as JsonObject);
   // What a tenant added runs on its own system, and the pack cannot say what that one counts in.
   const counted = (id: string) => (manifest.currency && !id.startsWith(ADDED_PREFIX) ? { currency: manifest.currency } : {});
-  const tools = content.actions.map(({ id, routing, ui, personalFields = [], plainFields = [], slotHints = {} }) => ({ actionId: id, personalFields, plainFields, slotHints, ...counted(id), ...(ui ? { ui } : {}), ...(routing ? { routing } : {}) }));
+  const tools = content.actions.map(({ id, routing, ui, personalFields = [], plainFields = [], slotHints = {}, notifies }) => ({ actionId: id, personalFields, plainFields, slotHints, ...counted(id), ...(notifies ? { notifies } : {}), ...(ui ? { ui } : {}), ...(routing ? { routing } : {}) }));
   return deepFreeze({
     actions: new Map(content.actions.map((action) => [action.id, deepFreeze(defOf(action, versionOf(action)))])),
     bindings: new Map(content.actions.flatMap((action) => {
@@ -66,7 +69,7 @@ export function serve(content: PackContent, shipped: PackContent, overlayDigest:
     })),
     fixtures: new Map(Object.entries(content.fixtures)),
     lists: {
-      agents: from(content.agents), routing: from(content.routing), tools: from(tools), workflows: from(content.workflows), rulebook: from(manifest.rulebook),
+      agents: from(content.agents), routing: from(content.routing), tools: from(tools), workflows: from(content.workflows.map(inWords)), rulebook: from(manifest.rulebook),
       rules: content.rules ? [{ pack: manifest.id, ruleSet: content.rules }] : [],
       disclosures: from(told(manifest.disclosures)), components: from(manifest.components ?? []), 'data-classes': from(manifest.dataClasses ?? []),
       knowledge: from((manifest.knowledgeLanes ?? []).map((id) => ({ id }))), synonyms: from((manifest.synonyms ?? []).map((words) => ({ words }))), connections: from(content.connections),

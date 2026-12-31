@@ -12,6 +12,7 @@ import type { Journal } from './journal.js';
 import { MIN_NAME_CHARS } from './model.js';
 import type { PackView } from './pack-view.js';
 import { traceOf } from './router.js';
+import type { RunsOfTurn } from './runs/news.js';
 import type { Switches } from './switches.js';
 import { localized } from './text.js';
 import type { Dialogue, Part, RuntimeLimits, RuntimeMode, RuntimeOptions, TurnContext } from './types.js';
@@ -34,6 +35,7 @@ export interface ContextParts {
   readonly switches: Switches;
   readonly now: () => number;
   readonly customerName?: string;
+  readonly runs?: RunsOfTurn;
   readonly findings: Findings;
   /** The customer's name could not be had: no model is called. */
   readonly noModel: boolean;
@@ -72,7 +74,7 @@ export function createContext(parts: ContextParts): TurnContext {
   const attemptAt = parts.now();
   const ctx: TurnContext = {
     options, sessionName: sessionName(options.crypto ?? cryptoRegistry, tenant.id, request.sessionId), limits: parts.limits, scope, tenant, request, turnId: parts.turnId, locale, journal, view: parts.view, ceiling, mode: parts.mode, startedAt: parts.startedAt,
-    ...(name !== undefined && name.length >= MIN_NAME_CHARS ? { customerName: name } : {}), ...(parts.session ? { session: parts.session } : {}),
+    ...(name !== undefined && name.length >= MIN_NAME_CHARS ? { customerName: name } : {}), ...(parts.session ? { session: parts.session } : {}), ...(parts.runs ? { runs: parts.runs } : {}),
     modeNow: () => parts.switches.mode(scope).catch((): RuntimeMode => 'stopped'),
     attemptAt, findings: parts.findings, ...(parts.stamp === undefined ? {} : { erasureStamp: parts.stamp }), noModel: parts.noModel, told: [],
     when: { now: parts.startedAt, ...(zoneOf(parts) === undefined ? {} : { zone: zoneOf(parts) as string }) },

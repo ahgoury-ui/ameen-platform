@@ -12,7 +12,8 @@ Date: 2026-12-29. Work package: WP15, part C. How to use it: the guides [Trust](
 | `runtime.results` | the last answers of a session | yes | yes | 24 hours at most |
 | `runtime.turn.*` | the record of each turn: while it runs with the message, afterwards without any text | yes | yes | the rule `transcripts` |
 | `runtime.turns` | digests of the keys by which a channel sends a message again | no | no | 24 hours. Without them a message that comes twice would be carried out twice. They name nobody |
-| `runtime.person_sessions`, `runtime.person_turns`, `actions.persons`, `server.person_sessions` | the index by which the rest is found: a digest of tenant and person | it is the way to the rest | yes | as long as what they name |
+| `runtime.runs` | runs of workflows ([0122](0122-workflows-that-outlive-a-process.md)): the customer, the values they gave and those a later step reads, what they said yes to, who decided. When a run has ended, no value | yes, without who decided | yes, whatever the run waits for | 90 days at most while it goes on; then the rule `workflows` |
+| `runtime.person_runs`, `runtime.person_open_runs`, `runtime.person_sessions`, `runtime.person_turns`, `actions.persons`, `server.person_sessions` | the index by which the rest is found: a digest of tenant and person | it is the way to the rest | yes | as long as what they name |
 | `actions.requests` | each action with its masked result | yes | yes | 7 days |
 | `actions.pending` | actions that wait for a yes, with their arguments | yes, without the token | yes | minutes |
 | `actions.unfinished` | changes in the tenant's system whose outcome nobody knows | yes | **no**, and the answer says so | until staff have found out. Erasing it would leave a change nobody looks into |
@@ -25,7 +26,7 @@ Date: 2026-12-29. Work package: WP15, part C. How to use it: the guides [Trust](
 | `trust.ledger`, `trust.receipts` | the evidence. Entries and receipts name the customer; no text of a conversation is in them | yes | **no**, and the answer says so | the rule `ledger` |
 | `trust.requests` | the requests themselves | yes | **no**, and the answer says so | the rule `requests` |
 | `trust.erasures` | that somebody was erased: a digest | no | no | 2 days. It is what keeps running work from undoing an erasure |
-| `runtime.resume`, `trust.purge`, `knowledge`, `knowledge.reading` | jobs: ids and digests | no | no | the rule `jobs` |
+| `runtime.resume`, the queue `runtime.runs`, `trust.purge`, `knowledge`, `knowledge.reading` | jobs: ids and digests | no | no | the rule `jobs` |
 | `model.cache` | answers under a digest of the prompt, only where the tenant switched it on | no | no | minutes to hours. The prompt was anonymised, and nothing says whose it was |
 
 **`store.keys`** (since [0117](0117-sealed-at-rest.md)) holds the tenant's wrapped keys and nothing about a customer. The store does not show it among what a tenant holds and refuses to read or write it through the storage port, so it is in no list here, in no archive and in no answer to a person; it goes with the tenant.
@@ -52,6 +53,6 @@ Date: 2026-12-29. Work package: WP15, part C. How to use it: the guides [Trust](
 
 **Order.** What only counts is looked up first, because it is found by the turns. The conversations come before the actions, so that a running turn has ended when its actions are looked for. The ledger goes last in a purge: it reports on the others.
 
-**Two rules more for a schedule**: `transcripts` and `usage`. As before, nothing is removed for a tenant without a schedule. The rule `memory` in a pack shortens how long a session is kept, and never lengthens it.
+**Three rules more for a schedule**: `transcripts`, `usage` and `workflows`. As before, nothing is removed for a tenant without a schedule. The rule `memory` in a pack shortens how long a session is kept, and never lengthens it.
 
 **Limits.** Turns from before this version are in no index: they are not given out, and go only with the rule `transcripts`. A server that stops between two writes can leave an index entry that points to nothing until its time is over. A request finds a customer by the identifier of the sign-in; what one person did under two identifiers takes two requests. Whether a reason to keep something holds in a given country is for the tenant's lawyers.

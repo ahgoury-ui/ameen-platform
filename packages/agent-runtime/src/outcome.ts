@@ -13,6 +13,8 @@ import { TurnLost, type Journal } from './journal.js';
 import { say } from './messages.js';
 import { loadPackView } from './pack-view.js';
 import { closed, openedFor, sealed } from './question.js';
+import { RunsOfTurn } from './runs/news.js';
+import type { RunStore } from './runs/store.js';
 import type { SessionRecord, SessionStore } from './session.js';
 import { suggestionAfter } from './signals.js';
 import type { Switches } from './switches.js';
@@ -49,6 +51,8 @@ export interface Outcome {
   readonly ordinary: boolean;
   /** What is said in place of `ending` should its reply never reach the customer: the same, with nothing left open. Only when the turn leaves a question. */
   readonly unseen?: Ending;
+  /** The runs of the customer, when the turn had them at hand. */
+  readonly runs?: RunsOfTurn;
 }
 
 export interface EndsDeps {
@@ -56,6 +60,7 @@ export interface EndsDeps {
   readonly limits: RuntimeLimits;
   readonly now: () => number;
   readonly switches: Switches;
+  readonly runs: RunStore;
 }
 
 /** A no to the gateway that is sent for tidiness: when it cannot be sent, the confirmation runs out by itself, and nothing in the session can answer it. */
@@ -77,7 +82,7 @@ export class Ends {
 
   /** The end of a turn of which nothing is at hand but its record. It says that nothing changed only when no write was ever started. */
   failed(work: Work, journal: Journal): Ending {
-    const wrote = journal.steps().some(({ kind }) => kind === 'action.write' || kind === 'action.confirm');
+    const wrote = journal.steps().some(({ kind }) => kind === 'action.write' || kind === 'action.confirm') || journal.answers('run').some((answer) => (answer as { wrote?: unknown } | undefined)?.wrote !== false);
     const { request } = work;
     return fixedEnding(request, work.turnId, request.locale, work.startedAt, this.#deps.now(), {
       status: 'failed', text: say(wrote ? 'interruptedUnknown' : 'interrupted', request.locale), code: wrote ? ErrorCodes.OUTCOME_UNKNOWN : ErrorCodes.UNAVAILABLE, resumed: journal.resumed,
@@ -114,11 +119,12 @@ export class Ends {
       const ending = endingOf(ctx, all, await compose(ctx, all, text), firstOfSession);
       if (ending.response.disclosure?.show) await ctx.audit('runtime.disclosure.shown', `session:${ctx.sessionName}`, { requestId: turnId, version: ending.response.disclosure.version, locale: ending.response.disclosure.locale });
       await ctx.audit('runtime.turn.completed', `turn:${turnId}`, { requestId: turnId, sessionId: ctx.sessionName, status: ending.response.status, strategy: ending.trace.strategy, strategyLevel: ending.trace.strategyLevel, grounding: ending.trace.grounding, receipts: [...ending.response.receiptIds] });
-      if (again) return { ending, dialogue: { ...closed(ctx.dialogue), expiresAt }, ordinary: false };
+      const runs = ctx.runs ? { runs: ctx.runs } : {};
+      if (again) return { ending, dialogue: { ...closed(ctx.dialogue), expiresAt }, ordinary: false, ...runs };
       const dialogue = { ...sealed(ctx.dialogue, turnId, this.#deps.now()), expiresAt };
-      if (!dialogue.question) return { ending, dialogue, ordinary: true };
+      if (!dialogue.question) return { ending, dialogue, ordinary: true, ...runs };
       const unseen = unseenParts(ctx, all);
-      return { ending, dialogue, ordinary: true, unseen: endingOf(ctx, unseen, draftOf(ctx, unseen), firstOfSession) };
+      return { ending, dialogue, ordinary: true, ...runs, unseen: endingOf(ctx, unseen, draftOf(ctx, unseen), firstOfSession) };
     } catch (error) {
       if (error instanceof TurnLost) throw error;
       const halted = error instanceof Halted;
@@ -144,8 +150,15 @@ export class Ends {
     let noModel = false;
     const name = request.customer.id === undefined ? undefined : await options.customerName?.(scope, request).catch(() => ((noModel = true), undefined));
     // What the session holds open counts only when the last turn that ended the ordinary way showed it.
-    const { dialogue, orphan } = openedFor(record, startedAt);
-    const ctx = createContext({ options, limits, scope, tenant, request, turnId, journal, view, mode: mode === 'stopped' ? 'safe' : mode, startedAt, dialogue, switches, now, findings, noModel, ...(stamp === undefined ? {} : { stamp }), ...sessionOf(work), ...(name ? { customerName: name } : {}), ...(sawLast === undefined ? {} : { sawLast }) });
+    const { runs: store } = this.#deps;
+    // Only what is known is told: when the runs cannot be read, they are told of in a later turn.
+    const runs = request.customer.id === undefined ? undefined : new RunsOfTurn(store, await store.openOf(scope, request.customer.id).catch(() => []), request.customer.authLevel);
+    const { dialogue: open, orphan } = openedFor(record, startedAt);
+    // The question of a run is not shown again to whoever is signed in at a lower level than its customer was.
+    const hidden = open.asking !== undefined && runs?.hides(open.asking.run) === true;
+    if (runs && (hidden || sawLast === undefined)) runs.mention = true;
+    const dialogue = hidden ? closed(open) : open;
+    const ctx = createContext({ options, limits, scope, tenant, request, turnId, journal, view, mode: mode === 'stopped' ? 'safe' : mode, startedAt, dialogue, switches, now, findings, noModel, ...(stamp === undefined ? {} : { stamp }), ...sessionOf(work), ...(runs ? { runs } : {}), ...(name ? { customerName: name } : {}), ...(sawLast === undefined ? {} : { sawLast }) });
     if (orphan) await quietly(closeAtGateway(ctx, orphan));
     return ctx;
   }

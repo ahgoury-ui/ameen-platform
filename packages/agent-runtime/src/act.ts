@@ -10,14 +10,17 @@ import {
 import { alwaysAsked, answering, requesting, type Answered, type Outgoing, type Waiting } from './gate.js';
 import { instructionTextIn } from './guards.js';
 import { say } from './messages.js';
+import type { SlotHintView } from './pack-view.js';
 import type { Matcher } from './patterns.js';
 import { answerActions, answered, ask as openQuestion } from './question.js';
 import { reasonOf } from './reasons.js';
 import { questionFor, textOfResult, uiOfQuestion, uiOfResult } from './render.js';
 import type { Route } from './router.js';
+import { beginRun, flowOf } from './runs/talk.js';
+import type { FlowView } from './runs/types.js';
 import { argumentsOf, askable, firstMissing, fromHints, inOtherMoney, valuesAt } from './slots.js';
 import { humanise, localized } from './text.js';
-import { BY_RULES, type Chooser, type OpenQuestion, type Part, type SlotValue, type TurnContext } from './types.js';
+import { BY_RULES, type Caller, type Chooser, type OpenQuestion, type Part, type SlotValue, type TurnContext } from './types.js';
 
 /** One request of a message. */
 export interface Intent {
@@ -56,21 +59,26 @@ export async function refuse(ctx: TurnContext, intent: Intent, action: ActionDef
   return refusal(ctx, intent, action, reason, code, level);
 }
 
-/** Whether the customer consented to every purpose the deployment asks consent for. Anything but a clear yes is a no. */
+const needsConsent = ({ options }: Caller, action: ActionDef): boolean => (options.requiredConsent ?? []).length > 0 && action.dataClassification !== 'public';
+
+/** Whether the customer consented to every purpose the deployment asks consent for. */
+export async function consentTo(caller: Caller, action: ActionDef): Promise<'given' | 'missing' | 'unknown'> {
+  const { consent, requiredConsent = [] } = caller.options;
+  const subjectId = caller.request.customer.id;
+  if (!needsConsent(caller, action)) return 'given';
+  if (!consent || subjectId === undefined) return 'missing';
+  try {
+    const all = await Promise.all(requiredConsent.map((purpose) => consent.check(caller.scope, { subjectId, purpose })));
+    return all.every((status) => status.granted) ? 'given' : 'missing';
+  } catch {
+    return 'unknown';
+  }
+}
+
+/** The same as a step of the turn. Anything but a clear yes is a no. */
 async function consented(ctx: TurnContext, action: ActionDef): Promise<boolean> {
-  const purposes = ctx.options.requiredConsent ?? [];
-  if (purposes.length === 0 || action.dataClassification === 'public') return true;
-  const { consent } = ctx.options;
-  const subjectId = ctx.request.customer.id;
-  if (!consent || subjectId === undefined) return false;
-  return ctx.journal.step('consent', async () => {
-    try {
-      const all = await Promise.all(purposes.map((purpose) => consent.check(ctx.scope, { subjectId, purpose })));
-      return all.every((status) => status.granted);
-    } catch {
-      return false;
-    }
-  });
+  if (!needsConsent(ctx, action) || !ctx.options.consent || ctx.request.customer.id === undefined) return (await consentTo(ctx, action)) === 'given';
+  return ctx.journal.step('consent', async () => (await consentTo(ctx, action)) === 'given');
 }
 
 /** The level a request is made at: the strategy's, or the lowest the action takes when that is higher. Never `L4`: no mandate is checked here. */
@@ -123,6 +131,13 @@ function askText(ctx: TurnContext, title: string, args: JsonObject): string {
   return [say('confirmAsk', ctx.locale, { title }), ...lines, say('confirmHow', ctx.locale)].join('\n');
 }
 
+/** An action as the customer is shown it, to say yes to: with its values, or, before those are known, without. `confirmation`: the question is the gateway's. */
+export function showYes(ctx: TurnContext, intent: Intent, action: ActionDef, args: JsonObject, question: OpenQuestion, fields: Pick<Part, 'level'> & Partial<Part>): Part {
+  const { confirmation } = fields;
+  const card = confirmation ? cardOf(ctx, action, confirmation.summary, question) : cardFor(ctx, action, args, question);
+  return basePart(intent, { outcome: 'confirmation', status: 'needs_confirmation', text: askText(ctx, titleOf(ctx, action), args), ui: [card], ...fields });
+}
+
 /** What an outcome means for the answer. `key` is the idempotency key the request was made under. */
 export async function partOf(ctx: TurnContext, ready: Ready, answer: Answered, key?: string): Promise<Part> {
   // What it means is on the turn's list before anything else can fail: whatever becomes of the turn, it is told.
@@ -149,7 +164,7 @@ function meaningOf(ctx: TurnContext, ready: Ready, answer: Answered, key?: strin
       const { confirmation } = answer;
       ctx.tokens.push(confirmation.token);
       const question = openQuestion(ctx, 'confirmation', action.id, ready.args, { pending: { token: confirmation.token, ...(key === undefined ? {} : { key }), action: action.id, expiresAt: confirmation.expiresAt, level, chosenBy: ready.chosenBy } });
-      return part({ outcome: 'confirmation', status: 'needs_confirmation', text: askText(ctx, title, ready.args), ui: [cardOf(ctx, action, confirmation.summary, question)], confirmation });
+      return showYes(ctx, intent, action, ready.args, question, { level, receiptIds, confirmation });
     }
     case 'step_up_required': return part({ outcome: 'refused', status: 'needs_step_up', text: say('stepUp', ctx.locale, { title }) });
     case 'escalated': return part({ outcome: 'answered', status: 'handed_off', text: say('handedOff', ctx.locale, { title }), acted: true });
@@ -182,14 +197,14 @@ export async function executeReads(ctx: TurnContext, batch: readonly Ready[]): P
 function propose(ctx: TurnContext, ready: Ready): Part {
   const { action, args, level, intent } = ready;
   const question = openQuestion(ctx, 'proposal', action.id, args, { proposal: { action: action.id, args, level, decidedBy: intent.route.decidedBy, chosenBy: ready.chosenBy, ...(intent.route.ruleId ? { ruleId: intent.route.ruleId } : {}) } });
-  return basePart(intent, { outcome: 'confirmation', status: 'needs_confirmation', text: askText(ctx, titleOf(ctx, action), args), ui: [cardFor(ctx, action, args, question)], level });
+  return showYes(ctx, intent, action, args, question, { level });
 }
 
 /** Asks whether a change is wanted at all, before any value of it is asked for: the text did not read as a request to make it. */
 function wonder(ctx: TurnContext, intent: Intent, action: ActionDef, level: AutonomyLevel): Part {
   const proposal = { action: action.id, args: {}, level, decidedBy: intent.route.decidedBy, chosenBy: intent.chosenBy, ...(intent.route.ruleId ? { ruleId: intent.route.ruleId } : {}), text: intent.text };
   const question = openQuestion(ctx, 'proposal', action.id, {}, { proposal });
-  return basePart(intent, { outcome: 'confirmation', status: 'needs_confirmation', text: askText(ctx, titleOf(ctx, action), {}), ui: [cardFor(ctx, action, {}, question)], level });
+  return showYes(ctx, intent, action, {}, question, { level });
 }
 
 /** A confirmation of the gateway that asks the customer the question they have just answered, and nothing more: no second person, no words of its own. */
@@ -216,8 +231,7 @@ export async function executeWrite(ctx: TurnContext, ready: Ready): Promise<Part
 }
 
 /** The choices for a slot, from the read the pack names for it. Nothing when that read may not run or does not answer. */
-async function optionsFor(ctx: TurnContext, intent: Intent, action: ActionDef, slot: string): Promise<string[]> {
-  const source = ctx.view.tools.get(action.id)?.slotHints[slot]?.options;
+export async function optionsFor(ctx: TurnContext, intent: Intent, source: SlotHintView['options']): Promise<string[]> {
   const from = source ? ctx.view.actions.get(source.action) : undefined;
   const home = from ? ctx.view.home(from.id) : undefined;
   if (!source || !from || !home || from.access !== 'read' || askable(from).some(({ required }) => required)) return [];
@@ -245,7 +259,7 @@ export function wrongMoney(ctx: TurnContext, action: ActionDef, slot: SlotDef | 
 async function ask(ctx: TurnContext, intent: Intent, action: ActionDef, slots: Readonly<Record<string, SlotValue>>, level: AutonomyLevel, bad?: string): Promise<Part> {
   const slot = firstMissing(action, slots);
   if (!slot) throw new Error('nothing to ask');
-  const fromPack = await optionsFor(ctx, intent, action, slot.name);
+  const fromPack = await optionsFor(ctx, intent, ctx.view.tools.get(action.id)?.slotHints[slot.name]?.options);
   const options = fromPack.length > 0 ? fromPack : slot.type === 'enum' ? [...(slot.values ?? [])] : [];
   const before = ctx.dialogue.filling?.action === action.id ? ctx.dialogue.filling : undefined;
   const filling = {
@@ -341,6 +355,10 @@ export async function carryOut(ctx: TurnContext, items: readonly (Intent | Part)
     } else if (waiting) {
       ctx.dialogue = { ...ctx.dialogue, queue: [...ctx.dialogue.queue, item.text].slice(0, ctx.limits.maxIntents) };
       parts.push(basePart(item, { outcome: 'queued', status: 'answered', text: '' }));
+    } else if (flowOf(ctx, item)) {
+      await flush();
+      parts.push(...(await beginRun(ctx, item, flowOf(ctx, item) as FlowView)));
+      waiting = ctx.dialogue.question?.turnId === ctx.turnId;
     } else {
       const prepared = await prepare(ctx, item, floor);
       if ('part' in prepared) {

@@ -1,5 +1,6 @@
 /** What is waiting, what was done, and whether the record of it is whole. The auditor's part of the console, and where everybody begins. */
 import { BY_BEFORE, BY_CURSOR, col, get, type Action, type ListBlock, type Screen } from '../definition.js';
+import { decisionsBlock } from './workflows.js';
 import { RECORDED, VERDICTS, changeList } from './changes.js';
 
 const MODES = ['normal', 'safe', 'stopped'];
@@ -32,7 +33,7 @@ export const watchScreens: readonly Screen[] = [
     blocks: [
       { kind: 'facts', id: 'switch', title: 's.switch', hint: 'h.switchNow', read: get('/switches'), facts: [col('l.mode', 'mode', 'state')], actions: [switchAction('/switches')] },
       changeList('', { id: 'waiting', title: 's.waiting', fixed: { status: 'pending' }, filters: [] }),
-      heldBlock, unfinishedBlock, reviewBlock,
+      decisionsBlock, heldBlock, unfinishedBlock, reviewBlock,
     ],
   },
   {

@@ -99,15 +99,31 @@ await runtime.switches.mode(scope);   // 'normal' | 'safe' | 'stopped'
 
 `safe`: no model, no write, no accepted confirmation; reads at L0, approved answers, and documents found by their words only. A confirmation or a proposal that waits stays as it was, with the same id, and can be answered when the mode has passed. `stopped`: every turn is refused. Every change is audited. The mode is asked again before every step and before the answer is composed, so a turn that is running stops before its next step; if it had carried something out, the answer still says what was done, with the receipt. A mode that cannot be read counts as stopped. The switch for the whole deployment is the server's `platformMode`.
 
+## Workflows
+
+A message that asks for a workflow of a pack or of the tenant begins a **run**, which is followed step by step (the steps: [Packs](packs.md#workflows); the reasons: decision [0122](../decisions/0122-workflows-that-outlive-a-process.md)). A run is a record in the store and outlives the conversation, the session and the process.
+
+- **Only the workflow chooses a step.** No model does, and staff cannot skip one or change a value.
+- **The guards are those of any request.** The gateway, policy, consent and the switch are asked at every step. A write needs the customer's yes to the action with its values. An approval by staff comes on top and never replaces it.
+- **While the customer is there** the run goes on in the turn, and its questions are those of the session. **While they are away** a worker does the jobs of the queue `RUN_QUEUE` with `runtime.runs.look(scope, { runId, at })`, both from the payload of the job. An action the customer has to be there for waits for them.
+- **What was to be said meanwhile** stands before the next answer in any conversation of that customer.
+- **Signed in at a lower level** than when they were there for the run, the customer is shown nothing of it: the first answer of a conversation says that something waits and that they have to sign in as they did then.
+- **After an interruption** the run asks the gateway what became of its request. One that was never started is closed and sent anew. One whose end nobody knows waits for staff and is not sent again.
+- **How long**: 15 minutes for an answer while nothing has happened yet, 7 days once the run is under way, 90 days for the run as a whole.
+
+For staff: `runs.list`, `runs.get`, `runs.decide`, `runs.report` and `runs.end`; the [console](control-plane.md) has a screen for them.
+
 ## Audit records
 
-`runtime.turn.completed`, `runtime.turn.refused`, `runtime.turn.failed`, `runtime.action.refused`, `runtime.confirmation.refused`, `runtime.guard.input`, `runtime.guard.result`, `runtime.answer.rejected`, `runtime.plan.rejected`, `runtime.disclosure.shown`, `runtime.mode.changed`. They hold identifiers, categories, counts and levels, and no text of the customer.
+Of a workflow: `runtime.run.started`, `.assented`, `.approval.asked`, `.approval.decided`, `.approval.expired`, `.event`, `.ended` and `.refused`. Of a turn: `runtime.turn.completed`, `runtime.turn.refused`, `runtime.turn.failed`, `runtime.action.refused`, `runtime.confirmation.refused`, `runtime.guard.input`, `runtime.guard.result`, `runtime.answer.rejected`, `runtime.plan.rejected`, `runtime.disclosure.shown`, `runtime.mode.changed`. They hold identifiers, categories, counts and levels, and no text of the customer.
 
 `runtime.trace(scope, sessionId, turnId)` gives how a turn was handled: routes, strategy, level, model calls, how the answer was checked. It lives as long as the session. `runtime.turns(scope, { before, sessionId, limit })` lists how messages were handled, newest first, without a text of the customer.
 
 ## What is kept
 
 The dialogue state (the one open question and what it is about: a value, a confirmation or a proposal; requests that wait), each turn's answer, and at most three notices, for the shorter of 24 hours and the pack's retention for `memory`. All of it is the cleaned text of the way in. No history of the conversation is kept and none is given to a model. The record of how each turn was handled holds no text and stays until the retention rule `transcripts` removes it.
+
+A run of a workflow keeps the values it needs until it ends; the rest of its record goes with the retention rule `workflows`.
 
 `runtime.personal` is what requests about personal data and retention need: `source` gives out and erases what is kept about a customer, `target` purges the records of turns, `turnsOf` names a customer's turns. With the option `erasures` a turn that runs cannot undo an erasure: it ends without an answer (decision 0113).
 
@@ -119,7 +135,8 @@ The dialogue state (the one open question and what it is about: a value, a confi
 - A typed yes is tied to its question by when the message arrived (`receivedAt`), as the way in states it. A press is tied by the question's id.
 - The offline model classifies nothing. The evaluation run uses a keyword stub where rules leave a request open and counts those cases apart; they say nothing about a real model.
 - Text is sent whole, after it was checked, not token by token.
-- Workflows are used only as routes to their first action.
+- A workflow is followed only for a customer who is known by an id and is there in person. For anybody else, and in safe mode, no run begins, and the message goes to the first action of the workflow like any other request.
+- The customer hears of an approval only when they write again, unless the workflow notifies them through an action.
 
 ## Evaluations
 

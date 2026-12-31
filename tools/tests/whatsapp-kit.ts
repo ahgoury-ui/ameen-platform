@@ -31,7 +31,9 @@ export interface Lines extends AdminWorld {
   later(ms: number): Promise<void>;
   /** The page of a link, as a browser at the tenant's host opens it. */
   page(path: string, call?: Call): Promise<Answer>;
-  /** Goes through the sign-in of a link and gives the digits its last page shows. */
+  /** Goes through the sign-in of a link up to the page that comes last. `more` stands in its address beside what the identity provider gives. */
+  through(link: string, who: string, more?: Record<string, string>): Promise<Answer>;
+  /** The same, and gives the digits that page shows. */
   digitsOf(link: string, who: string): Promise<string>;
   readonly tenant: Tenant;
   /** Signs a customer in on a telephone, by the link the assistant sends. */
@@ -47,11 +49,15 @@ export interface LinesOptions {
   readonly statuses?: boolean;
   readonly wrapStore?: ServerOptions['wrapStore'];
   readonly tenants?: readonly (keyof typeof DEMO_TENANTS)[];
+  /** More for the server, such as models outside that are answered here. */
+  readonly server?: Partial<ServerOptions>;
+  /** Changes what the identity provider of the customers puts into a token. */
+  readonly inToken?: () => Record<string, unknown>;
   /** Leaves the channel as it is in a new tenant. */
   readonly off?: boolean;
 }
 
-export async function lines(t: TestContext, { config = {}, settings = {}, statuses = true, off = false, wrapStore, tenants = [SHOP] }: LinesOptions = {}): Promise<Lines> {
+export async function lines(t: TestContext, { config = {}, settings = {}, statuses = true, off = false, server: more = {}, inToken = () => ({}), wrapStore, tenants = [SHOP] }: LinesOptions = {}): Promise<Lines> {
   let ahead = 0;
   const now = (): number => Date.now() + ahead;
   const claims = (): Record<string, number> => ({ iat: Math.floor(now() / 1000), exp: Math.floor(now() / 1000) + 3600 });
@@ -74,9 +80,9 @@ export async function lines(t: TestContext, { config = {}, settings = {}, status
     if (answer === 'cut') throw new Error('the connection ended');
     return { status: answer.status, headers: { 'content-type': 'application/json' }, body: bytes(answer.body) };
   };
-  world = await adminWorld(t, { config, claims, tenants, settings: { tenantSecretPrefixes: { env: '{tenant}_' }, whatsappApi: PROVIDER, ...settings }, server: { environment: SECRETS, transport, clock: { now }, ...(wrapStore ? { wrapStore } : {}) } });
+  world = await adminWorld(t, { config, claims, tenants, settings: { tenantSecretPrefixes: { env: '{tenant}_' }, whatsappApi: PROVIDER, ...settings }, server: { environment: SECRETS, transport, clock: { now }, ...more, ...(wrapStore ? { wrapStore } : {}) } });
   const { server, signIn } = world;
-  const customers = createCustomerPages({ ...signIn, token: (tenant, who, more = {}) => signIn.token(tenant, who, { ...claims(), ...more }) }, [SHOP], CUSTOMERS);
+  const customers = createCustomerPages({ ...signIn, token: (tenant, who, own = {}) => signIn.token(tenant, who, { ...claims(), ...own, ...inToken() }) }, [SHOP], CUSTOMERS);
   const scope = tenantScope(SHOP);
   await server.modules.identity.issuers.put(scope, customers.issuer(SHOP) as never, demoStaff('platform:demo-operator', SHOP, ['platform:owner']));
   if (!off) await server.modules.whatsapp.settings.set(scope, REFS, { actor: { kind: 'staff', id: 'demo-admin' }, changeId: 'c', replaces: 0 });
@@ -86,7 +92,7 @@ export async function lines(t: TestContext, { config = {}, settings = {}, status
   const quiet = async (): Promise<void> => {
     for (const end = Date.now() + 60_000; ; await new Promise((resolve) => setTimeout(resolve, 20))) {
       const [items, busy] = [await kv.list(scope, 'server.whatsapp.inbox', { limit: 500 }), await kv.list(scope, 'server.whatsapp.busy', { limit: 500 })];
-      if (busy.items.length === 0 && items.items.every(({ value }) => (value as JsonObject)['state'] === 'held')) break;
+      if (busy.items.length === 0 && items.items.every(({ value }) => ['held', 'kept'].includes(String((value as JsonObject)['state'])))) break;
       assert.ok(Date.now() < end, `something is left: ${JSON.stringify(items.items)}`);
     }
     await simulator.settled();
@@ -103,7 +109,7 @@ export async function lines(t: TestContext, { config = {}, settings = {}, status
     ahead += 2000;
     return after(phone, () => phone.say(text, more));
   };
-  const digitsOf: Lines['digitsOf'] = async (link, who) => {
+  const through: Lines['through'] = async (link, who, own = {}) => {
     const { pathname, search, searchParams } = new URL(link);
     const first = await page(`${pathname}${search}`);
     assert.equal(first.status, 200, first.text);
@@ -112,12 +118,16 @@ export async function lines(t: TestContext, { config = {}, settings = {}, status
     assert.equal(begun.status, 303, begun.text);
     const chosen = customers.chosen(new URLSearchParams([...new URL(String(begun.headers.location)).searchParams, ['who', who]]));
     const back = new URL(String(chosen.location));
-    const last = await page(`${back.pathname}${back.search}`, { headers: { cookie: String(begun.headers['set-cookie']?.[0]).split(';', 1)[0] as string } });
+    for (const [name, value] of Object.entries(own)) back.searchParams.set(name, value);
+    return page(`${back.pathname}${back.search}`, { headers: { cookie: String(begun.headers['set-cookie']?.[0]).split(';', 1)[0] as string } });
+  };
+  const digitsOf: Lines['digitsOf'] = async (link, who) => {
+    const last = await through(link, who);
     assert.equal(last.status, 200, last.text);
     return (/class="digits"[^>]*>([\d ]+)</.exec(last.text)?.[1] ?? '').replace(' ', '');
   };
   return {
-    ...world, digitsOf, simulator, customers, quiet, now, page, sent, tenant,
+    ...world, through, digitsOf, simulator, customers, quiet, now, page, sent, tenant,
     write,
     async enter(phone, who) {
       const link = (await write(phone, 'where is my order DS-20417')).at(-1)?.url;

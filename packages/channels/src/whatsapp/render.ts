@@ -20,7 +20,7 @@ export interface Row extends Pressable {
 export type OutMessage =
   | { readonly kind: 'text'; readonly text: string }
   | { readonly kind: 'buttons'; readonly text: string; readonly buttons: readonly Pressable[] }
-  | { readonly kind: 'list'; readonly text: string; readonly button: string; readonly rows: readonly Row[] }
+  | { readonly kind: 'list'; readonly text: string; readonly button: string; readonly section: string; readonly rows: readonly Row[] }
   | { readonly kind: 'link'; readonly text: string; readonly label: string; readonly url: string };
 
 export interface Choice {
@@ -84,22 +84,23 @@ export const textMessages = (text: string): OutMessage[] => splitText(text, LIMI
 /** Choices under the last part of a text. */
 export function withChoices(text: string, choices: readonly Choice[], cardId: string, locale: string): Shown {
   if (choices.length === 0) return { messages: textMessages(text) };
-  const labels = choices.map(({ label }) => compact(label));
+  // Nobody can choose what has no name: it is given one by its place.
+  const labels = choices.map(({ label }, index) => compact(label) || `${words('choice', locale)} ${index + 1}`);
   const card: Card = { id: cardId, inputs: choices.map(({ input }) => input) };
-  const short = labels.length <= LIMITS.buttons && new Set(labels).size === labels.length && labels.every((label) => label !== '' && fits(label, LIMITS.buttonTitle));
+  const short = labels.length <= LIMITS.buttons && new Set(labels).size === labels.length && labels.every((label) => fits(label, LIMITS.buttonTitle));
   if (short) {
     const parts = splitText(text === '' ? words('chooseHere', locale) : text, LIMITS.text, LIMITS.buttonsText);
     const last = parts.pop() as string;
     return { card, messages: [...parts.map((part): OutMessage => ({ kind: 'text', text: part })), { kind: 'buttons', text: last, buttons: labels.map((title, index) => ({ id: buttonId(cardId, index), title })) }] };
   }
-  const numbered = labels.some((label) => label === '' || !fits(label, LIMITS.rowTitle));
-  const rows = labels.map((label, index): Row => ({ id: buttonId(cardId, index), title: numbered ? String(index + 1) : label, ...(numbered && label !== '' && fits(label, LIMITS.rowDescription) ? { description: label } : {}) }));
+  const numbered = labels.some((label) => !fits(label, LIMITS.rowTitle));
+  const rows = labels.map((label, index): Row => ({ id: buttonId(cardId, index), title: numbered ? String(index + 1) : label, ...(numbered && fits(label, LIMITS.rowDescription) ? { description: label } : {}) }));
   // What no row can hold whole is written out under the text.
   const written = numbered && labels.some((label) => !fits(label, LIMITS.rowDescription)) ? labels.map((label, index) => `${index + 1}. ${label}`).join('\n') : '';
   const parts = splitText([text, written].filter((one) => one !== '').join('\n\n') || words('chooseHere', locale), LIMITS.text, LIMITS.listText);
   const last = parts.pop() as string;
   const messages: OutMessage[] = parts.map((part) => ({ kind: 'text', text: part }));
-  for (let from = 0; from < rows.length; from += LIMITS.rows) messages.push({ kind: 'list', text: from === 0 ? last : words('moreChoices', locale), button: words('choose', locale), rows: rows.slice(from, from + LIMITS.rows) });
+  for (let from = 0; from < rows.length; from += LIMITS.rows) messages.push({ kind: 'list', text: from === 0 ? last : words('moreChoices', locale), button: words('choose', locale), section: words('options', locale), rows: rows.slice(from, from + LIMITS.rows) });
   return { card, messages };
 }
 

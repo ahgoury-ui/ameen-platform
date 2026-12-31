@@ -5,4 +5,4 @@ export { SIGNATURE_HEADER, answerChallenge, checkSignature, readNotice, type Con
 export { choicesOf, handoffText, noticeText, readButtonId, textMessages, withChoices, withLink, type Card, type Choice, type OutMessage, type Shown } from './render.js';
 export { splitText } from './split.js';
 export { WINDOW_CLOSED, outcomeOf, wireBody, type Address, type Outcome } from './wire.js';
-export { allWords, isArabic, words, type WordsId } from './words.js';
+export { allWords, isArabic, consentIn, words, type WordsId } from './words.js';

@@ -4,11 +4,11 @@
  * answered here is what a page of ours would do on the web: the notice, the consent, the sign-in.
  */
 import type { AgentRuntime } from '@ameen/agent-runtime';
-import { handoffText, readButtonId, textMessages, words, type OutMessage, type WhatsAppChannel } from '@ameen/channels';
+import { consentIn, handoffText, readButtonId, textMessages, words, type OutMessage, type WhatsAppChannel } from '@ameen/channels';
 import { ErrorCodes, tenantIdOf, type HandoffMessage, type Principal, type TenantScope, type TurnInput, type TurnResponse, type TurnRunnerPort } from '@ameen/kernel';
 import type { Trust } from '@ameen/trust';
 import { replyOf, type Answers, type Reply } from './answers.js';
-import type { Item } from './inbox.js';
+import type { Item, MadeFor, Then } from './inbox.js';
 import { signedInNow, type KeptCard, type People, type Person, type Pressed } from './people.js';
 import type { SentRecord } from './sender.js';
 import { asksToSignOut, type Signing } from './signing.js';
@@ -27,20 +27,26 @@ export class NotNow extends Error {
 export interface TalkDeps {
   readonly runtime: TurnRunnerPort & Pick<AgentRuntime, 'messages'>;
   readonly channel: WhatsAppChannel;
-  readonly consent: Pick<Trust['consent'], 'grant' | 'withdraw'>;
+  readonly consent: Pick<Trust['consent'], 'grant' | 'check' | 'activeVersion'>;
   readonly people: People;
   readonly signing: Signing;
   readonly answers: Answers;
   readonly sent: (scope: TenantScope, ref: string) => Promise<SentRecord | undefined>;
   /** What was held for a consent goes on. */
   readonly release: (scope: TenantScope, line: string) => Promise<void>;
-  /** Makes the address of the page to sign in from a code. `undefined` where customers of the tenant cannot sign in with a browser. */
-  readonly linkTo: (scope: TenantScope, person: Person) => Promise<((code: string) => string) | undefined>;
+  /** What waited for this customer to sign in goes out. */
+  readonly give: (scope: TenantScope, line: string, to: MadeFor) => Promise<void>;
+  /** The way to sign in. Nothing where customers of the tenant cannot sign in with a browser. */
+  readonly offer: (scope: TenantScope, line: string, person: Person, why?: string) => Promise<readonly OutMessage[]>;
+  readonly digestOf: (scope: TenantScope, customerId: string) => string;
   readonly now: () => number;
 }
-export interface Outcome extends Reply {
-  /** The turn that answered: what is agreed to later is compared with it. */
-  readonly turn?: { readonly startedAt: number };
+/** What is said, and what the message makes of the conversation once that is written down. */
+export interface Outcome extends Reply, Pick<Then, 'asked' | 'reminded' | 'toldAt' | 'wrong' | 'leaves'> {
+  /** When the turn that answers began, or a question was asked: what is agreed to later is compared with it. `null`: what was said before counts for nothing any more. */
+  readonly startedAt?: number | null;
+  /** Whose sign-in it was made for. It is told to nobody else. */
+  readonly madeFor?: MadeFor;
   /** What people wrote, which goes before the answer, each by itself. */
   readonly people?: readonly HandoffMessage[];
   /** The message waits for a consent. */
@@ -65,11 +71,9 @@ class Talk {
     this.#deps = deps;
   }
 
-  async #offer(scope: TenantScope, line: string, person: Person): Promise<readonly OutMessage[]> {
-    const { linkTo, signing, answers } = this.#deps;
-    const address = await linkTo(scope, person);
-    const code = address && (await signing.offer(scope, line));
-    return address && code !== undefined ? answers.signIn(person, address(code)) : [];
+  #madeFor(scope: TenantScope, person: Person): Pick<Outcome, 'madeFor'> {
+    const signedIn = signedInNow(person, this.#deps.now());
+    return signedIn ? { madeFor: { session: person.sessionId, whose: this.#deps.digestOf(scope, signedIn.customerId) } } : {};
   }
 
   /** What became of the last answer: when the customer can have read it, and whether that is known. */
@@ -84,14 +88,14 @@ class Talk {
    * so a message counts as earlier than the question when it was written before the question had
    * left, when nobody knows whether the question arrived, and when it quotes another message.
    */
-  #writtenAt({ last }: Person, { at, quotes }: Item, answer: { readonly known: boolean; readonly at: number; readonly ids: readonly string[] }): string {
+  #writtenAt({ last }: Person, item: Item, answer: { readonly known: boolean; readonly at: number; readonly ids: readonly string[] }): string {
+    const { at, quotes } = item;
     if (last === undefined) return new Date(at).toISOString();
-    const reads = quotes === undefined ? answer.known && at >= answer.at : answer.ids.includes(quotes);
     // The provider's times have whole seconds. Whoever quotes the question wrote after it, whatever they say.
-    return new Date(!reads ? Math.min(at, last.startedAt - 1) : quotes === undefined ? at : Math.max(at, answer.at)).toISOString();
+    return new Date(!hasRead(item, answer) ? Math.min(at, last.startedAt - 1) : quotes === undefined ? at : Math.max(at, answer.at)).toISOString();
   }
 
-  async #turn(scope: TenantScope, line: string, person: Person, item: Item, input: TurnInput, before: readonly string[] = []): Promise<Outcome> {
+  async #turn(scope: TenantScope, line: string, person: Person, item: Item, input: TurnInput, pressed = false): Promise<Outcome> {
     const { channel, runtime, now } = this.#deps;
     const caller = callerOf(scope, line, person, now());
     const answer = await this.#lastAnswer(scope, person);
@@ -102,65 +106,86 @@ class Talk {
     // Nothing was done yet: another turn runs, or its server stopped. The same turn twice is its answer.
     if (response.status === 'failed' && response.error?.code === ErrorCodes.UNAVAILABLE && response.error.retryable && response.turnId !== item.failedTurn && now() - item.seen < PATIENCE_MS) throw new NotNow(response.turnId);
     const missing = answer.known ? [] : [words('mayBeMissing', person.locale)];
-    const first = channel.fromResponse(scope, response, [...missing, ...before]);
+    const first = channel.fromResponse(scope, response, missing);
     // The question that still waits was told in the message that may be missing: its values are said again, beside its buttons.
     const asked = questionOf(first.card) !== undefined && questionOf(first.card) === questionOf(person.card) ? person.card?.text : undefined;
-    const shown = asked === undefined || answer.known ? first : channel.fromResponse(scope, response, [...missing, ...before, asked]);
-    const said = replyOf(shown, person.card, response.status === 'with_person');
+    const shown = asked === undefined || answer.known ? first : channel.fromResponse(scope, response, [...missing, asked]);
+    const said = replyOf(shown, pressed ? undefined : person.card, response.status === 'with_person');
     const text = asked ?? first.messages.findLast(({ kind }) => kind === 'buttons' || kind === 'list')?.text;
     const reply = said.card && shown.card && text !== undefined ? { ...said, card: { ...said.card, text } } : said;
-    const link = needsSignIn(response, caller) ? await this.#offer(scope, line, person) : [];
-    return { ...reply, messages: [...reply.messages, ...link], turn: { startedAt: Date.parse(response.timings.startedAt) }, people: response.handoff?.messages ?? [] };
+    const link = needsSignIn(response, caller) ? await this.#deps.offer(scope, line, person) : [];
+    return { ...reply, messages: [...reply.messages, ...link], startedAt: Date.parse(response.timings.startedAt), people: response.handoff?.messages ?? [], ...this.#madeFor(scope, person) };
   }
 
   async #press(scope: TenantScope, line: string, person: Person, item: Item, buttonId: string): Promise<Outcome> {
-    const { answers, people, consent, channel, release, now } = this.#deps;
     const pressed = readButtonId(buttonId);
     const { card } = person;
-    const input: Pressed | undefined = pressed && card?.id === pressed.card && (card.usedBy === undefined || card.usedBy === item.id) ? card.inputs[pressed.index] : undefined;
-    if (!input || !card) return answers.say(scope, person, words('oldButton', person.locale));
-    // Used before it does anything: the same button does nothing a second time, whatever becomes of this one.
-    await people.change(scope, line, (now_) => (now_.card?.id === card.id ? { ...now_, card: { ...card, usedBy: item.id } } : undefined));
-    if (input.kind !== 'consent') return this.#turn(scope, line, person, item, input);
+    // The card is there until the answer to this press is written, and then no more: the same button does nothing a second time.
+    const input: Pressed | undefined = pressed && card?.id === pressed.card ? card.inputs[pressed.index] : undefined;
+    if (!input) return this.#deps.answers.say(scope, person, words('oldButton', person.locale));
+    return input.kind === 'consent' ? this.#agreed(scope, line, person, input) : this.#turn(scope, line, person, item, input, true);
+  }
+
+  /** What becomes of an answer to the question for a consent. What waited goes on, also after a no: the turn refuses what needs the consent. */
+  async #agreed(scope: TenantScope, line: string, person: Person, { purpose, version, locale, granted }: Pressed & { readonly kind: 'consent' }): Promise<Outcome> {
+    const { answers, consent, channel, release, now } = this.#deps;
     const subjectId = callerOf(scope, line, person, now()).id;
-    if (input.granted) await consent.grant(scope, { subjectId, purpose: input.purpose, version: input.version, locale: input.locale, channel: channel.kind });
-    const next = input.granted ? await answers.consent(scope, { ...person, noticed: true }, subjectId) : undefined;
-    if (next) return next;
-    await people.change(scope, line, (now_) => ({ ...now_, asked: true }));
+    // Only the text in force can be agreed to. When another took its place, that one is asked for.
+    if (granted && (await consent.activeVersion(scope, purpose))?.version === version && !(await consent.check(scope, { subjectId, purpose })).granted) await consent.grant(scope, { subjectId, purpose, version, locale, channel: channel.kind });
+    const next = granted ? await answers.consent(scope, { ...person, noticed: true }, subjectId) : undefined;
+    if (next) return { ...next, startedAt: now() };
     await release(scope, line);
-    return input.granted ? { messages: [], card: null } : { ...(await answers.say(scope, person, words('declined', person.locale))), card: null };
+    return { ...(granted ? { messages: [] } : await answers.say(scope, person, words('declined', person.locale))), card: null, startedAt: null, asked: true };
+  }
+
+  /** A message while a consent is missing. It is asked for once; what is written before the answer waits. `undefined`: none is missing. */
+  async #first(scope: TenantScope, line: string, person: Person, item: Item, text: string): Promise<Outcome | undefined> {
+    const { answers, release, now } = this.#deps;
+    const { card } = person;
+    const choice = consentIn(text);
+    const open = card?.inputs.every(({ kind }) => kind === 'consent') ? await this.#lastAnswer(scope, person) : undefined;
+    if (card && open) {
+      const input = card.inputs[choice === 'agree' ? 0 : 1];
+      if (choice !== undefined && input?.kind === 'consent' && hasRead(item, open)) return this.#agreed(scope, line, person, input);
+      if (open.known) return { ...(person.reminded ? { messages: [] } : await answers.say(scope, person, words('consentWaits', person.locale))), held: true, reminded: true };
+    }
+    const question = await answers.consent(scope, person, callerOf(scope, line, person, now()).id);
+    if (question) return { ...question, held: true, startedAt: now() };
+    // Agreed to elsewhere, or by whoever signed in since: nothing waits any more.
+    await release(scope, line);
+    return undefined;
   }
 
   async #said(scope: TenantScope, line: string, person: Person, item: Item, input: TurnInput & { readonly kind: 'text' }): Promise<Outcome> {
-    const { signing, answers, people, now } = this.#deps;
-    const typed = await signing.type(scope, line, person, input.text, item.id);
-    if (typed === 'wrong') return answers.say(scope, person, words('digitsWrong', person.locale));
-    if (typed === 'over') return answers.say(scope, person, words('digitsOver', person.locale));
+    const { signing, answers, people } = this.#deps;
+    const typed = await signing.type(scope, line, person, input.text, item);
+    if (typed === 'late') return answers.say(scope, person, words('digitsLate', person.locale));
+    if (typed && 'wrong' in typed) return { ...(await answers.say(scope, person, words(typed.wrong.tries === undefined ? 'digitsOver' : 'digitsWrong', person.locale))), wrong: typed.wrong };
     if (typed) return this.#welcome(scope, line, person);
-    if (person.signedIn && asksToSignOut(input)) {
-      await signing.end(scope, line, 'asked');
-      return { ...(await answers.say(scope, person, words('signedOut', person.locale))), card: null };
-    }
-    if (person.asked !== true) {
-      const question = await answers.consent(scope, person, callerOf(scope, line, person, now()).id);
-      if (question) return { ...question, held: true };
-      await people.change(scope, line, (now_) => ({ ...now_, asked: true }));
-    }
-    return this.#turn(scope, line, person, item, input);
+    if (person.signedIn && asksToSignOut(input)) return { ...(await answers.say(scope, person, words('signedOut', person.locale))), card: null, leaves: people.newSession() };
+    if (person.asked === true) return this.#turn(scope, line, person, item, input);
+    return (await this.#first(scope, line, person, item, input.text)) ?? { ...(await this.#turn(scope, line, person, item, input)), asked: true };
   }
 
   /** Whoever has just signed in is given what waited for that. */
   async #welcome(scope: TenantScope, line: string, person: Person): Promise<Outcome> {
-    const { people, runtime, now } = this.#deps;
+    const { people, runtime, give, now } = this.#deps;
     const next = (await people.get(scope, line)) ?? person;
     const caller = callerOf(scope, line, next, now());
+    const made = this.#madeFor(scope, next);
+    if (made.madeFor) await give(scope, line, made.madeFor);
     const view = await runtime.messages(scope, { sessionId: next.sessionId, customer: { id: caller.id, authLevel: caller.authLevel }, locale: next.locale }).catch(() => undefined);
-    return { messages: textMessages(words('signedIn', next.locale)), card: null, people: view?.messages ?? [] };
+    return { messages: textMessages(words('signedIn', next.locale)), card: null, people: view?.messages ?? [], ...made };
   }
 
   async answer(scope: TenantScope, line: string, person: Person, item: Item): Promise<Outcome> {
-    const { signing, people, answers, now } = this.#deps;
+    const { signing, offer, answers, now } = this.#deps;
     const { content } = item;
+    // Begun with while somebody was signed in, whose hour is over since. What it did is theirs to know, and whoever writes now is not taken for them.
+    if (item.session !== undefined && item.session !== person.sessionId && item.digits !== true && (content.kind === 'press' || content.kind === 'text')) {
+      const [why, ways] = [words('endedMeanwhile', person.locale), await offer(scope, line, person, words('endedMeanwhile', person.locale))];
+      return ways.length > 0 ? { messages: ways, card: null } : { ...(await answers.say(scope, person, why)), card: null };
+    }
     switch (content.kind) {
       case 'mark':
         return NOTHING;
@@ -170,8 +195,7 @@ class Talk {
       case 'unreadable':
       case 'too_long': {
         if (person.toldAt !== undefined && now() - person.toldAt < ONLY_TEXT_MS && content.kind === 'unreadable') return NOTHING;
-        await people.change(scope, line, (now_) => ({ ...now_, toldAt: now() }));
-        return answers.say(scope, person, words(content.kind === 'unreadable' ? 'onlyText' : 'tooLong', person.locale));
+        return { ...(await answers.say(scope, person, words(content.kind === 'unreadable' ? 'onlyText' : 'tooLong', person.locale))), toldAt: now() };
       }
       case 'press':
         return this.#press(scope, line, person, item, content.buttonId);
@@ -184,6 +208,11 @@ class Talk {
 export function createTalk(deps: TalkDeps): (scope: TenantScope, line: string, person: Person, item: Item) => Promise<Outcome> {
   const talk = new Talk(deps);
   return (scope, line, person, item) => talk.answer(scope, line, person, item);
+}
+
+/** Whether what was typed was written after the question was read: by the time of both, or because it quotes it. */
+function hasRead({ at, quotes }: Item, question: { readonly known: boolean; readonly at: number; readonly ids: readonly string[] }): boolean {
+  return quotes === undefined ? question.known && at >= question.at : question.ids.includes(quotes);
 }
 
 /** The question that the buttons of a card answer. */

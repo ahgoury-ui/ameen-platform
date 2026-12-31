@@ -99,3 +99,19 @@ test('a number that went to somebody else takes no sign-in with it, and a tenant
   assert.ok(last.every(({ url }) => url === undefined));
   assert.match(said(last), /Sign in is required/);
 });
+
+test('a sign-in counts only from the identity provider it was begun at, and only the token that was made for it: with another issuer in the address, or the number of another sign-in in the token, no digits are shown', async (t) => {
+  let own: Record<string, unknown> = {};
+  const { simulator, write, through, customers } = await lines(t, { inToken: () => own });
+  const phone = simulator.phone('971500000001');
+  const { issuer } = customers.issuer(SHOP) as unknown as { readonly issuer: string };
+  const last = async (more?: Record<string, string>): Promise<readonly [number, boolean]> => {
+    const { status, text } = await through(String((await write(phone, ASKS)).at(-1)?.url), 'cust-1', more);
+    return [status, text.includes('class="digits"')];
+  };
+  assert.deepEqual(await last({ iss: 'https://second.demo-shop.example' }), [404, false], 'the address names another issuer');
+  own = { nonce: 'of-another-sign-in' };
+  assert.deepEqual(await last(), [404, false], 'the token was made for another sign-in');
+  own = {};
+  assert.deepEqual(await last({ iss: issuer }), [200, true]);
+});

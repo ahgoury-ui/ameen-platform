@@ -93,6 +93,15 @@ const LAST_LINE_MS = 500;
 /** A request to a tenant's SIEM that is on its way gets so long to end. If it does not, its events are sent again. */
 const EXPORT_MS = 2000;
 const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+/** What the work gives, or `late` when it takes longer. The clock stops with the work: one that ran on would keep the process there after everything has ended. */
+async function within<T, L>(work: Promise<T>, ms: number, late: L): Promise<T | L> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([work, new Promise<L>((resolve) => void (timer = setTimeout(resolve, ms, late)))]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 interface Parts {
   readonly config: PlatformConfig;
@@ -170,25 +179,25 @@ async function drain({ config, modules, log, listener, streams, monitor, worker,
   listener.stopAccepting();
   const closed = new Promise<void>((resolve) => void http.close(() => resolve()));
   http.closeIdleConnections();
-  const ended = await Promise.race([Promise.all([listener.idle().then(() => modules.calls.settled()), jobs]).then(() => true), pause(graceMs).then(() => false)]);
+  const ended = await within(Promise.all([listener.idle().then(() => modules.calls.settled()), jobs]).then(() => true), graceMs, false);
   if (!ended) log('warn', 'server.stop.unfinished', { inFlight: listener.inFlight() });
   // Nobody waits any longer for a document that is still being read, and no process outlives this one.
   await Promise.all([modules.reader.close(), modules.pictureReader?.close()]);
   streams.endAll();
   http.closeIdleConnections();
   // Answers that were just written get a moment to leave; then the connections go.
-  await Promise.race([closed, pause(500)]);
+  await within(closed, 500, undefined);
   http.closeAllConnections();
   await closed;
-  await Promise.all([monitor.stop(), caretaker.stop(), Promise.race([exported, pause(EXPORT_MS)])]);
-  await Promise.race([modules.models.settled().then(() => modules.modelLife.settled()), pause(MODELS_MS)]);
-  const written = (await Promise.all([modules.identity.settled(5000), modules.refusals.settled(5000), Promise.race([modules.facts.settled().then(() => true), pause(5000).then(() => false)])])).every(Boolean);
+  await Promise.all([monitor.stop(), caretaker.stop(), within(Promise.resolve(exported), EXPORT_MS, undefined)]);
+  await within(modules.models.settled().then(() => modules.modelLife.settled()), MODELS_MS, undefined);
+  const written = (await Promise.all([modules.identity.settled(5000), modules.refusals.settled(5000), within(modules.facts.settled().then(() => true), 5000, false)])).every(Boolean);
   if (!written) log('error', 'server.records.unwritten', {});
   const { telemetry } = modules;
   const toldBy = performance.now() + TOLD_MS;
   const told = telemetry.flush(TOLD_MS);
   const shut = modules.store.platform.close(platformScope()).then(() => true, (error: unknown) => (log('error', 'store.close.failed', errorFields(error)), true));
-  if (!(await Promise.race([shut, pause(CLOSE_MS).then(() => false)]))) log('error', 'store.close.late', {});
+  if (!(await within(shut, CLOSE_MS, false))) log('error', 'store.close.late', {});
   log('info', 'server.stopped', { clean: ended });
   await told;
   await telemetry.close(Math.max(LAST_LINE_MS, toldBy - performance.now()));

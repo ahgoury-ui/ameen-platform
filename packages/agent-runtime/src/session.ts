@@ -4,6 +4,7 @@
  * whose node stopped is taken up by the next that finds its time run out.
  */
 import { ErrorCodes, PlatformError, canonicalJson, type CryptoRegistry, type JsonObject, type KeyValueStore, type TenantScope, type TurnRequest, type TurnResponse } from '@ameen/kernel';
+import type { Exchange } from './cases/history.js';
 import { TurnLost } from './journal.js';
 import { EMPTY_DIALOGUE, type Dialogue } from './types.js';
 
@@ -45,14 +46,18 @@ export interface Handover {
   readonly told?: readonly string[];
   /** The turn ended the ordinary way: it becomes the session's `last`. */
   readonly ordinary?: boolean;
+  /** The assistant said nothing in it: whoever talks to it next is still to be told what it is. */
+  readonly aside?: boolean;
 }
 
-/** What is kept of an ended turn. */
-export interface Kept {
+/** What is kept of an ended turn. For a tenant with queues, the message and what the gateway did too: they go into a case that is opened later. */
+export interface Kept extends Exchange {
   readonly response: TurnResponse;
   readonly dialogue: Dialogue;
   /** What is said in place of `response` when the reply never reached the customer and the turn left a question open: the same, with the question closed. */
   readonly unseen?: TurnResponse;
+  /** The turn was a person's to answer: nothing of it is added to a case once more. */
+  readonly aside?: true;
 }
 
 export interface SessionStore {
@@ -168,9 +173,9 @@ export function openSession(deps: SessionDeps, scope: TenantScope, key: string):
       for (let attempt = 0; attempt < 5; attempt += 1) {
         const { record, version } = await read();
         if (record.active?.turnId !== turnId) return false;
-        const notices = [...(record.notices ?? []).filter((notice) => !(handover.told ?? []).includes(notice.turnId)), ...(handover.add ? [handover.add] : [])].slice(-MAX_NOTICES);
+        const notices = [...(record.notices ?? []).filter((notice) => !(handover.told ?? []).includes(notice.turnId)), ...(handover.add && handover.add.text !== '' ? [handover.add] : [])].slice(-MAX_NOTICES);
         const last = handover.ordinary === true ? turnId : record.last;
-        if (await write({ ...(record.startedAt === undefined ? {} : { startedAt: record.startedAt }), dialogue, turns: record.turns + 1, ...(last === undefined ? {} : { last }), ...(notices.length > 0 ? { notices } : {}) }, version)) return true;
+        if (await write({ ...(record.startedAt === undefined ? {} : { startedAt: record.startedAt }), dialogue, turns: record.turns + (handover.aside === true ? 0 : 1), ...(last === undefined ? {} : { last }), ...(notices.length > 0 ? { notices } : {}) }, version)) return true;
       }
       return false;
     },

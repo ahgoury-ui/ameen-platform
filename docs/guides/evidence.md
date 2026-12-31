@@ -58,7 +58,7 @@ For a customer who leaves, or for one who wants to keep what is theirs: one sign
 | In the file | What it is |
 | --- | --- |
 | `tenant.json`, `configuration.json` | The tenant, and its configuration as a bundle that this platform can put in force again |
-| `data/` | The records, by how they are stored and then a directory for each group, with a line of JSON for each record. The conversations are in `data/turns/` |
+| `data/` | The records, by how they are stored and then a directory for each group, with a line of JSON for each record. The conversations are in `data/turns/`, and the requests a person had, with what was said in them, in `data/cases/` |
 | `texts/`, `originals/` | The text of each document, and the files themselves with `index.json`, which names them |
 | `ledger/` | The whole ledger, which the tool checks as well |
 | `manifest.json` | The digests, and in `leftOut` what is not in the file and why |

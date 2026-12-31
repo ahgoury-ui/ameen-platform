@@ -1,7 +1,8 @@
 /** What was typed into a form, as what the API takes. */
 import { segment } from './api.js';
 import { at, type Action, type Column, type Field, type Json, type Row } from './definition.js';
-import type { TextKey } from './texts/en.js';
+import type { TextKey, Texts } from './texts/en.js';
+import { shown } from './values.js';
 
 /** What an action is about: the row, with `row`, `first` and `last` in it as names of their own. */
 export type Context = Row;
@@ -22,6 +23,14 @@ export function startOf(field: Field, context: Context): string {
   if (field.kind === 'json') return pretty(found);
   if (field.kind === 'lines') return Array.isArray(found) ? found.join('\n') : String(found);
   return typeof found === 'object' ? pretty(found) : String(found);
+}
+
+/** The field with what can be chosen in it, when that was read first. */
+export function withChoices(field: Field, context: Context, locale: string, texts: Texts): Field {
+  if (field.among === undefined) return field;
+  const found = at(context, field.among);
+  const words = Object.fromEntries((Array.isArray(found) ? found : []).map((one: Json) => [String(at(one, 'name')), shown(at(one, 'title'), 'title', locale, texts) ?? String(at(one, 'name'))]));
+  return { ...field, choices: Object.keys(words), words };
 }
 
 export const startsOf = (fields: readonly Field[], context: Context): Typed => Object.fromEntries(fields.map((field) => [field.name, startOf(field, context)]));

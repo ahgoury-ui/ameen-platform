@@ -43,7 +43,7 @@ export class HttpError extends PlatformError {
 const EXPLAINED: readonly ErrorCode[] = [ErrorCodes.VALIDATION_FAILED, ErrorCodes.CONFLICT];
 
 /** Reasons that a page of ours has words of its own for, in the language of the reader. */
-const NAMED: ReadonlySet<unknown> = new Set(['file_being_made', 'effect_missing']);
+const NAMED: ReadonlySet<unknown> = new Set(['file_being_made', 'effect_missing', 'case_taken', 'case_ended', 'case_not_taken', 'case_too_many', 'case_no_room', 'suggestion_unknown', 'note_has_card_number', 'note_has_secret', 'note_invalid']);
 
 /** `requestId` is how a caller and the operator talk about the same request. `forStaff`: the admin API also says what was wrong with a request. */
 export function sendError(response: ServerResponse, error: unknown, requestId: string, headers: Headers = {}, forStaff = false): void {

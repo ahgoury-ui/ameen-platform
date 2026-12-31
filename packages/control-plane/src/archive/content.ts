@@ -9,6 +9,7 @@ import { fateOf } from './groups.js';
 const PAGE = 50;
 const KINDS = ['kv', 'documents', 'events', 'jobs', 'vectors'] as const satisfies readonly HoldingKind[];
 const TURN = 'runtime.turn.';
+const CASE = 'runtime.case.';
 const SOURCES = 'knowledge.sources';
 
 /** What the archive says about itself when all of it was read. */
@@ -67,6 +68,15 @@ async function* turnsOf(deps: ControlPlaneDeps, scope: TenantScope, tally: Tally
   }
 }
 
+/** The cases that people answer, each with all its events. One whose events were removed is not named. */
+async function* casesOf(deps: ControlPlaneDeps, scope: TenantScope): AsyncGenerator<object> {
+  for await (const stream of pages((cursor) => deps.storage.holdings.list(scope, 'events', { prefix: CASE, limit: 200, ...cursor }))) {
+    const events: JsonObject[] = [];
+    for await (const event of eventsOf(deps, scope, stream)) events.push(event);
+    if (events.length > 0) yield { case: stream.slice(CASE.length), events };
+  }
+}
+
 async function* dataOf(deps: ControlPlaneDeps, scope: TenantScope, tally: Tally): AsyncGenerator<TarFile> {
   const line = (item: unknown): string => JSON.stringify(withoutSecrets(item as JsonValue));
   for (const kind of KINDS) {
@@ -78,6 +88,7 @@ async function* dataOf(deps: ControlPlaneDeps, scope: TenantScope, tally: Tally)
     }
   }
   yield* jsonLines('data/turns', turnsOf(deps, scope, tally), { line });
+  yield* jsonLines('data/cases', casesOf(deps, scope), { line });
 }
 
 interface Original {
@@ -141,7 +152,8 @@ const READ_ME = `Everything the platform keeps of this tenant.
 tenant.json         the tenant itself: languages, packs, where its data may be
 configuration.json  its configuration as a signed bundle, which this platform can put in force again
 data/               the records of the platform by the way they are stored and group by group, a line
-                    of JSON for each. The conversations are under data/turns
+                    of JSON for each. The conversations are under data/turns, and those in
+                    which a person answered under data/cases
 texts/              the text of its documents, as answers quote it
 originals/          the files of those documents of which the platform kept the file. index.json says
                     which is which. Of a document that was read as text, only the text is kept

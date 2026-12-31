@@ -11,7 +11,7 @@ import { demoStaff } from '../lib/demo.mjs';
 import { PLATFORM_STAFF, TENANT_STAFF } from '../lib/demo-staff.mjs';
 import { ACCESS, CHANGES, LETTERS, PARTS, type ChangeAccess } from './admin-access.js';
 import { contentOf } from '../lib/connect-journey.mjs';
-import { PLATFORM, adminWorld, type AdminWorld } from './admin-helpers.js';
+import { PLATFORM, QUEUES, adminWorld, type AdminWorld } from './admin-helpers.js';
 import { checkedModel, modelWorld } from './model-routes.js';
 import { QUIET, SETTINGS, SHOP, askNext, furnish, reply, type Bundle } from './admin-tenant.js';
 
@@ -62,6 +62,11 @@ async function tried(world: AdminWorld, tenant: Tenant | undefined, scope: Tenan
     assert.equal(await outcome(() => approvals.decide(scope, own.id, { checker: by, approve: true })), expected.approve.includes(letter) ? 'done' : ErrorCodes.FORBIDDEN, `${said} approves it`);
 
     const sees = expected.see.includes(letter);
+    if (!ACCESS[`GET ${prefix}/changes`]?.[0].includes(letter)) {
+      assert.equal(sees, false, said);
+      for (const path of [`${prefix}/changes`, `${prefix}/changes/${change.id}`]) assert.equal((await world.ask(where, id, path)).status, 403, `${said} is told of no change`);
+      continue;
+    }
     const one = await world.ok(where, id, `${prefix}/changes/${change.id}`);
     const listed = (await world.ok(where, id, `${prefix}/changes?limit=100`)).items.find((item: ChangeRequest) => item.id === change.id);
     assert.deepEqual(listed, one.change, said);
@@ -82,6 +87,7 @@ test('each role asks for, approves, carries out and sees exactly the changes of 
   const scope = tenantScope(SHOP);
   const { change: models } = await ok(SHOP, 'demo-engineer', '/models', { method: 'PUT', body: { ...(await world.overSeen(SHOP, 'demo-engineer', '/models', {})), settings: { allowedRoutes: '*', budgets: 'unlimited' }, reason: 'longer answers' } });
   const { change: exported } = await ok(SHOP, 'demo-security', '/security-export/changes', { body: { url: 'https://93.184.215.14/events', credentialRef: 'env:demo-shop_KEY', version: 0, reason: 'to our own watch' } });
+  const { change: queued } = await ok(SHOP, 'demo-admin', '/handoff/changes', { body: { settings: QUEUES, version: 0, reason: 'people answer' } });
   const { bundle } = await ok(SHOP, 'demo-admin', '/bundle/export', { body: {} });
   const { digest } = await ok(SHOP, 'demo-admin', '/bundle', { body: { bundle } });
   const { change: imported } = await ok(SHOP, 'demo-admin', '/bundle/changes', { body: { digest, reason: 'the same again' } });
@@ -96,7 +102,7 @@ test('each role asks for, approves, carries out and sees exactly the changes of 
   await withTenant(tenant, async () => {
     const payloads: Record<string, JsonObject> = {
       [ISSUER_CHANGE]: await identity.changes.issuer(scope, { config: OWN_SYSTEMS }), [HOST_CHANGE]: await identity.changes.host(scope, { action: 'bind', host: 'pay.demo-shop.example' }),
-      [HOST_ASSIGN]: await identity.changes.host(scope, { action: 'assign', host: 'pay.demo-shop.example' }), [models.kind]: models.payload, [exported.kind]: exported.payload, [imported.kind]: imported.payload, [ARCHIVE_KIND]: { holds: 'everything' },
+      [HOST_ASSIGN]: await identity.changes.host(scope, { action: 'assign', host: 'pay.demo-shop.example' }), [models.kind]: models.payload, [exported.kind]: exported.payload, [imported.kind]: imported.payload, [queued.kind]: queued.payload, [ARCHIVE_KIND]: { holds: 'everything' },
     };
     for (const { kind, payload } of (await policy.approvals.list(scope, { status: 'applied', limit: 100 })).items) payloads[kind] = kind === connected.kind ? connected.payload : (next.get(kind) ?? payload);
     assert.deepEqual(Object.keys(payloads).sort(), Object.keys(CHANGES.tenant).sort());
@@ -142,6 +148,10 @@ test('of a bundle each role sees the parts it can read by themselves, and that t
   const { change } = await ok(SHOP, 'demo-admin', '/bundle/changes', { body: { digest, reason: 'back to the start' } });
   for (const { id, role } of TENANT_STAFF) {
     const letter = lettersOf('tenant')[role] as string;
+    if (!ACCESS['GET /changes/:id']?.[0].includes(letter)) {
+      assert.equal((await ask(SHOP, id, `/changes/${change.id}`)).status, 403, role);
+      continue;
+    }
     const views = [(await ok(SHOP, id, `/changes/${change.id}`)).content.parts];
     if (ACCESS['POST /bundle/compare']?.[0].includes(letter)) views.push((await ok(SHOP, id, '/bundle/compare', { body: { digest } })).items);
     for (const parts of views) assert.deepEqual(Object.fromEntries(parts.map((part: any) => [part.part, 'wanted' in part || 'current' in part])), Object.fromEntries(Object.entries(PARTS).map(([name, see]) => [name, see.includes(letter)])), role);

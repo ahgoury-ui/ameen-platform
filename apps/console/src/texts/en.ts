@@ -1,5 +1,6 @@
 /** Every text of the console. The other languages have the same names, which the compiler checks. */
 import { enActions } from './en-actions.js';
+import { enCases } from './en-cases.js';
 import { enConnect } from './en-connect.js';
 import { enEvidence } from './en-evidence.js';
 import { enExport } from './en-export.js';
@@ -11,7 +12,7 @@ import { enSummary } from './en-summary.js';
 import { enWorkflows } from './en-workflows.js';
 
 export const en = {
-  ...enActions, ...enConnect, ...enEvidence, ...enExport, ...enFigures, ...enKnowledge, ...enModels, ...enRules, ...enSummary, ...enWorkflows,
+  ...enActions, ...enCases, ...enConnect, ...enEvidence, ...enExport, ...enFigures, ...enKnowledge, ...enModels, ...enRules, ...enSummary, ...enWorkflows,
   'u.comma': ', ', 'u.console': 'Console', 'u.skip': 'Skip to the content', 'u.menu': 'Sections', 'u.signedInAs': 'Signed in as', 'u.signOut': 'Sign out', 'u.language': 'Language',
   'u.signIn': 'Sign in', 'u.signInWith': 'Sign in with', 'u.signInIntro': 'You are sent to the sign-in of your organisation and come back here.', 'u.signInFailed': 'The sign-in did not come to its end. Try again; if it happens again, ask whoever manages sign-in here.', 'u.signInStale': 'That sign-in page had already been used, for instance after going back in the browser, so nothing was done with it. Nobody is signed in here now. Start the sign-in again from this page.', 'u.noSignIn': 'No sign-in for staff has been set up at this address.', 'u.ended': 'Your sign-in has ended. Sign in again to go on.',
   'u.ofPlatform': 'Operator of the platform', 'u.readOnly': 'Read only', 'u.readOnlyNote': 'You can look at everything shown here and change nothing. What names a customer is masked.', 'u.nothingForYou': 'There is nothing here for your role. Ask whoever gives roles in your organisation.',
@@ -39,7 +40,7 @@ export const en = {
   'v.active': 'active', 'v.disabled': 'disabled', 'v.revoked': 'revoked', 'v.draft': 'draft', 'v.retired': 'retired', 'v.open': 'open', 'v.in_progress': 'in progress', 'v.completed': 'completed', 'v.running': 'running', 'v.overdue': 'overdue', 'v.closed': 'closed', 'v.due': 'to be looked at', 'v.done': 'looked at',
   'v.interrupted': 'interrupted', 'v.receipt_outstanding': 'outcome known, receipt not written yet', 'v.request_unreadable': 'its record is damaged, outcome cannot be read', 'v.unknown': 'no answer', 'v.read': 'reads', 'v.write': 'changes', 'v.low': 'low', 'v.medium': 'medium', 'v.high': 'high', 'v.critical': 'critical', 'v.always': 'always', 'v.never': 'never', 'v.tenant': 'tenant', 'v.pack': 'pack',
   'v.staff': 'staff', 'v.service': 'service', 'v.customer': 'customer', 'v.agent': 'agent', 'v.external_agent': 'external agent', 'v.provisioning': 'being prepared', 'v.suspended': 'suspended', 'v.deleted': 'being erased', 'v.demo': 'demonstration', 'v.live': 'live', 'v.started': 'started', 'v.approval': 'two people', 'v.bootstrap': 'the first one',
-  'v.access': 'access', 'v.rectification': 'correction', 'v.erasure': 'erasure', 'v.portability': 'portability', 'v.answered': 'answered', 'v.needs_input': 'asked for a detail', 'v.needs_step_up': 'asked for a stronger sign-in', 'v.handed_off': 'handed to a person', 'v.refused': 'refused', 'v.policy': 'by the rules', 'v.needs_confirmation': 'asked for a confirmation', 'v.ended': 'ended', 'v.abandoned': 'abandoned', 'v.served': 'served', 'v.yes': 'yes', 'v.no': 'no',
+  'v.access': 'access', 'v.rectification': 'correction', 'v.erasure': 'erasure', 'v.portability': 'portability', 'v.answered': 'answered', 'v.needs_input': 'asked for a detail', 'v.needs_step_up': 'asked for a stronger sign-in', 'v.handed_off': 'handed to a person', 'v.with_person': 'a person has it', 'v.refused': 'refused', 'v.policy': 'by the rules', 'v.needs_confirmation': 'asked for a confirmation', 'v.ended': 'ended', 'v.abandoned': 'abandoned', 'v.served': 'served', 'v.yes': 'yes', 'v.no': 'no',
   'v.fast': 'direct', 'v.routed': 'one agent', 'v.planned': 'plan', 'v.confirmation': 'confirmation', 'v.none': 'none', 'v.verified': 'checked wording', 'v.template': 'from results', 'v.fallback': 'wording refused', 'v.static': 'fixed text',
   'i.platformModels': 'Which models answer customers, and how a new one is brought in: examined, asked beside the one in service, tried on a few, and then for everybody.', 's.modelRoutes': 'Routes of this process', 's.modelLife': 'Models', 'h.modelLife': 'A new model that does worse takes itself back.', 'v.adopted': 'taken over', 'v.registered': 'named', 'v.checked': 'passed offline', 'v.shadow': 'beside', 'v.canary': 'on trial', 'v.promoted': 'in service', 'v.rolled_back': 'taken back', 'v.withdrawn': 'given up',
 } as const;

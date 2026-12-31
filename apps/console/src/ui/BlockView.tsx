@@ -30,7 +30,7 @@ const AT_ONCE = 3;
 function RowActions({ row, block, onChoose }: { readonly row: Row; readonly block: ListBlock; readonly onChoose: Choose | undefined }): ReactNode {
   const { texts, locale } = useAround();
   const name = nameOf(row, block, locale, texts);
-  const buttons = (block.rowActions ?? []).filter(({ when }) => when === undefined || when(row)).map((action) => (
+  const buttons = (block.rowActions ?? []).filter(({ when, inside }) => inside !== true && (when === undefined || when(row))).map((action) => (
     <button key={action.id} type="button" className={action.grave ? 'grave' : undefined} aria-label={`${texts[action.title]}: ${name}`} aria-disabled={onChoose === undefined} onClick={() => onChoose?.(action, row)}>{texts[action.title]}</button>
   ));
   const all = <div className="row-actions">{buttons}</div>;
@@ -39,7 +39,7 @@ function RowActions({ row, block, onChoose }: { readonly row: Row; readonly bloc
 
 function Table({ block, rows, onChoose }: { readonly block: ListBlock; readonly rows: readonly Json[]; readonly onChoose: Choose | undefined }): ReactNode {
   const { texts } = useAround();
-  const acts = (block.rowActions ?? []).length > 0;
+  const acts = (block.rowActions ?? []).some(({ inside }) => inside !== true);
   return (
     <div className="table" tabIndex={0} role="region" aria-label={texts[block.title]}>
       <table>

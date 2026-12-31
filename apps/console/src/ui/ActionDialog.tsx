@@ -1,7 +1,7 @@
 /** @jsxRuntime automatic */
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import type { Action, Column, Json, Row } from '../definition.js';
-import { aboutOf, checkPath, contextOf, mayClose, pathFor, requestOf, startsOf, stepOf, type Checked, type Context, type Mistakes, type Step, type Typed } from '../form.js';
+import { aboutOf, checkPath, contextOf, mayClose, pathFor, requestOf, startsOf, stepOf, withChoices, type Checked, type Context, type Mistakes, type Step, type Typed } from '../form.js';
 import { Answer, isWaiting, save, saveFile, saveOriginal } from './Answer.js';
 import { ChangeView } from './ChangeView.js';
 import { Around, isEnded, useAround } from './context.js';
@@ -41,7 +41,7 @@ function AboutView({ action, context, columns, checked }: Pick<FormProps, 'actio
 
 /** The question itself. Everything it needs is given, so that it can be shown without a server. */
 export function ActionForm({ action, context, columns, busy, problem, checked, onStep, onCancel }: FormProps): ReactNode {
-  const { texts } = useAround();
+  const { texts, locale } = useAround();
   const form = useRef<HTMLFormElement>(null);
   const [typed, setTyped] = useState<Typed>(() => startsOf(action.fields ?? [], context));
   const [mistakes, setMistakes] = useState<Mistakes>({});
@@ -67,7 +67,7 @@ export function ActionForm({ action, context, columns, busy, problem, checked, o
       {wrong && <p className="problem" role="alert">{texts['e.fix']}</p>}
       {(action.fields ?? []).map((field) => {
         const common = { typed: typed[field.name] ?? '', mistake: mistakes[field.name], onType: (value: string): void => setTyped((now) => ({ ...now, [field.name]: value })) };
-        return field.kind === 'figures' ? <Figures key={field.name} name={field.name} first={context['first']} {...common} /> : <FieldInput key={field.name} field={field} {...common} />;
+        return field.kind === 'figures' ? <Figures key={field.name} name={field.name} first={context['first']} {...common} /> : <FieldInput key={field.name} field={withChoices(field, context, locale, texts)} {...common} />;
       })}
       {problem !== undefined && <Problem error={problem} />}
       <div className="buttons">

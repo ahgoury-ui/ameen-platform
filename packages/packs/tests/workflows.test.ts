@@ -40,6 +40,14 @@ function shop(): Tree {
 const check = (tree: Tree): unknown => checkFiles(filesOf(tree), HOOKS);
 const step = (tree: Tree, id: string): any => tree['workflows/refund.json'].steps.find((one: { id: string }) => one.id === id);
 const tell = (tree: Tree): any => tree['actions/orders.json'].actions.at(-1);
+/** Makes the last action one with which a customer asks for a person. */
+const asksForPerson = (tree: Tree): any => {
+  const action = tell(tree);
+  delete action.notifies;
+  delete tree['workflows/refund.json'];
+  action.slots = action.slots.slice(0, 1);
+  return Object.assign(action, { handsOver: 'service' });
+};
 
 test('a pack of format 3 with every kind of step loads', () => {
   assert.doesNotThrow(() => check(shop()));
@@ -50,6 +58,15 @@ test('a pack of format 2 loads as before, and its steps are served in the words 
   const [flow] = serve(content, content, undefined).lists.workflows as any[];
   assert.equal(flow.steps[0].kind, 'ask');
   assert.equal(content.workflows[0]?.steps[0]?.kind, 'collect');
+});
+
+test('the queue of a request for a person is served beside the action, not in what the gateway takes', () => {
+  const tree = shop();
+  asksForPerson(tree);
+  const { content } = loadTree(tree);
+  const { actions, lists } = serve(content, content, undefined);
+  assert.equal('handsOver' in (actions.get('orders.tell') as object), false);
+  assert.deepEqual((lists.tools as any[]).flatMap(({ actionId, handsOver }) => (handsOver === undefined ? [] : [[actionId, handsOver]])), [['orders.tell', 'service']]);
 });
 
 test('the mark that an action only tells something is served beside the action, not in what the gateway takes', () => {
@@ -63,8 +80,13 @@ const SPOILED: readonly [title: string, spoil: (tree: Tree) => void, message: Re
   // The number
   ['a new step in a pack that says 2', (t) => { t['pack.json'].format = 2; t['workflows/cancel.json'].steps[0].kind = 'collect'; delete tell(t).notifies; t['workflows/refund.json'].steps = [{ id: 'ask', kind: 'wait', within: '1m', next: 'done' }, { id: 'done', kind: 'end' }]; }, /refund step ask: is of format 3, and pack\.json says 2/],
   ['the mark in a pack that says 2', (t) => { t['pack.json'].format = 2; t['workflows/cancel.json'].steps[0].kind = 'collect'; delete t['workflows/refund.json']; }, /orders\.tell: notifies is of format 3, and pack\.json says 2/],
+  ['the mark of a request for a person in a pack that says 2', (t) => { t['pack.json'].format = 2; t['workflows/cancel.json'].steps[0].kind = 'collect'; asksForPerson(t); }, /orders\.tell: handsOver is of format 3, and pack\.json says 2/],
   ['the old word in a pack that says 3', (t) => (t['workflows/cancel.json'].steps[0].kind = 'collect'), /step ask: is called ask in format 3/],
   ['a name that is for tenants', (t) => (t['workflows/refund.json'].id = 'x-refund'), /may not start with x-/],
+  ['a request for a person that is a read', (t) => Object.assign(asksForPerson(t), { access: 'read', minStrategyLevel: 'L1', idempotent: true }), /orders\.tell: handsOver belongs to a write/],
+  ['a request for a person that asks for a value', (t) => asksForPerson(t).slots.push({ name: 'about', type: 'string', required: true, description: 'What', prompt: both('What about?') }), /orders\.tell: handsOver belongs to a write that asks the customer for nothing/],
+  ['a request for a person that is a notice as well', (t) => (asksForPerson(t).notifies = true), /orders\.tell: handsOver belongs to .* not marked with notifies/],
+  ['a queue with a name no queue can have', (t) => (asksForPerson(t).handsOver = 'My queue'), /handsOver: must be an id/],
   // Size
   ['a workflow no run could hold', (t) => (step(t, 'done').text = both('x'.repeat(1990)), t['workflows/refund.json'].steps.push(...Array.from({ length: 9 }, (_, n) => ({ id: `s${n}`, kind: 'say', text: both('y'.repeat(1990)), next: n === 8 ? 'done' : `s${n + 1}` }))), step(t, 'tell').next = 's0'), /workflow refund: has \d{5} characters without its patterns, and a run can hold 32768/],
   // Ways around an approval

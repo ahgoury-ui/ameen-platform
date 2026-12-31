@@ -13,6 +13,9 @@ import { BY_RULES, type Part, type Pending, type TurnContext } from './types.js'
 
 const NOWHERE = { text: '', route: { decidedBy: 'none' as const, confidence: 0 }, slots: {}, chosenBy: BY_RULES };
 
+/** Steps that change a case: of one without an answer it is not known what it did. */
+export const CASE_STEPS: readonly string[] = ['case', 'person', 'leave'];
+
 /**
  * Closes at the action gateway a confirmation that nobody will answer, with a no. The session no
  * longer holds it either way, so the runtime never answers it; this makes the gateway forget it too.
@@ -57,7 +60,7 @@ export function brokenParts(ctx: TurnContext, how: 'stopped' | 'failed'): Part[]
     basePart(NOWHERE, { outcome, status: outcome === 'refused' ? 'refused' : 'failed', text: say(id, ctx.locale), error: { code, message: publicMessageFor(code), retryable: code === ErrorCodes.UNAVAILABLE } });
   const done = ctx.told.filter((part) => part.acted === true).map((part) => ({ ...part, rewordable: false }));
   // A write or a yes that was started and has no answer on record may have been carried out.
-  const open = ctx.journal.steps().some(({ kind, answered }) => !answered && (kind === 'action.write' || kind === 'action.confirm' || (kind === 'run' && (ctx.journal.resumed > 0 || ctx.runs?.wrote === true))));
+  const open = ctx.journal.steps().some(({ kind, answered }) => !answered && (kind === 'action.write' || kind === 'action.confirm' || CASE_STEPS.includes(kind) || (kind === 'run' && (ctx.journal.resumed > 0 || ctx.runs?.wrote === true))));
   const tail: Part[] = [];
   if (open) tail.push(fixed('interruptedUnknown', ErrorCodes.OUTCOME_UNKNOWN, 'failed'));
   else if (how === 'failed') tail.push(fixed(done.length > 0 ? 'interruptedRest' : 'interrupted', ErrorCodes.UNAVAILABLE, 'failed'));
@@ -72,6 +75,9 @@ export function withNotices(ending: Ending, notices: readonly Notice[], locale: 
   const response: TurnResponse = { ...ending.response, text: [...before, ending.response.text].filter((text) => text !== '').join('\n\n'), receiptIds: [...new Set([...notices.flatMap(({ receiptIds }) => receiptIds), ...ending.response.receiptIds])] };
   return { response, trace: ending.trace };
 }
+
+/** An answer with where the case of the customer stands, at its end. */
+export const withStanding = (response: TurnResponse, text: string | undefined): TurnResponse => (text === undefined ? response : { ...response, text: [response.text, text].filter((part) => part !== '').join('\n\n') });
 
 /** An answer as it goes on record. The same message with the same key gets it again from then on, so it no longer says that asking again would help. */
 export const onRecord = (response: TurnResponse): TurnResponse => (response.error?.retryable ? { ...response, error: { ...response.error, retryable: false } } : response);

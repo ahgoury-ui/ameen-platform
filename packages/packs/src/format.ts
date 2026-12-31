@@ -112,6 +112,8 @@ export const action = object(
     slotHints: record(SLOT, slotHint, 64),
     /** It only tells the customer something, so a workflow may take it to notify. Format 3. */
     notifies: oneOf([true]),
+    /** It asks for a person. Where the tenant has queues of its own, a case in this one is opened instead, and the action is not requested. Format 3. */
+    handsOver: id,
   },
 );
 export const actionsFile = object({ actions: list(action, 1, 200) });

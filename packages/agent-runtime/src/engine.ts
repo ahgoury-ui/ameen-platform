@@ -6,16 +6,24 @@
  */
 import {
   ErrorCodes, PlatformError, createIdGenerator, cryptoRegistry, isPlatformError, nameOfSession, sessionName, systemClock, tenantIdOf, tryCurrentTenantContext, withTenant,
-  type CryptoRegistry, type DataSubjectSource, type ErrorCode, type JsonObject, type RetentionTarget, type Tenant, type TenantScope, type TurnEvent, type TurnRequest, type TurnResponse, type TurnRunnerPort, type TurnTrace, type TurnTracePort,
+  type CryptoRegistry, type DataSubjectSource, type ErrorCode, type HandoffView, type JsonObject, type RetentionTarget, type Tenant, type TenantScope, type TurnEvent, type TurnRequest, type TurnResponse, type TurnRunnerPort, type TurnTrace, type TurnTracePort,
 } from '@ameen/kernel';
 import { fixedEnding, traceData, type Fixed } from './context.js';
-import { onRecord, withNotices } from './ending.js';
+import { onRecord, withNotices, withStanding } from './ending.js';
 import { takeIn, type Findings } from './intake.js';
 import { TurnLost, abandon, neverBegins, openJournal, receivedOf, turnStream, type Journal } from './journal.js';
 import { say } from './messages.js';
 import { Ends, sessionOf, type Work } from './outcome.js';
 import { createPeople, type People } from './people.js';
 import { closed } from './question.js';
+import { Cases } from './cases/cases.js';
+import { deedsOf } from './cases/history.js';
+import { casesTarget, withCases } from './cases/personal.js';
+import { createHandoff, type Handoff } from './cases/settings.js';
+import { createDesk, type CaseDesk } from './cases/desk.js';
+import { CaseStore } from './cases/store.js';
+import { caseOfTurn } from './cases/turn.js';
+import { NOT_KNOWN, messagesOf, type MessagesAsked, type Shown } from './cases/view.js';
 import { withRuns, workflowsTarget } from './runs/personal.js';
 import { RunStore } from './runs/store.js';
 import { Workflows, type WorkflowRuns } from './runs/workflows.js';
@@ -42,8 +50,14 @@ export interface AgentRuntime extends TurnRunnerPort, TurnTracePort {
   readonly switches: Switches;
   /** How the tenant's turns were handled, newest first. */
   turns(scope: TenantScope, options?: TurnListOptions): Promise<TurnPage>;
+  /** What people wrote to a customer who waits, and where their request stands. Not a turn. Rejects while the tenant is stopped. */
+  messages(scope: TenantScope, asked: MessagesAsked): Promise<HandoffView>;
   /** The runs of the tenant's workflows. */
   readonly runs: WorkflowRuns;
+  /** The queues in which people answer customers. None is named until two people agreed to it. */
+  readonly handoff: Handoff;
+  /** The requests that wait for a person, and what staff may do with one. */
+  readonly desk: CaseDesk;
   /** What the runtime keeps about people, for the requests register, the retention schedule and the search of the ledger. */
   readonly personal: { readonly source: DataSubjectSource; readonly targets: readonly RetentionTarget[]; turnsOf(scope: TenantScope, subjectId: string): Promise<readonly string[]> };
 }
@@ -78,6 +92,9 @@ class Engine implements AgentRuntime {
   readonly #crypto: CryptoRegistry;
   readonly #people: People;
   readonly runs: Workflows;
+  readonly handoff: Handoff;
+  readonly desk: CaseDesk;
+  readonly #cases: Cases;
   readonly personal: AgentRuntime['personal'];
 
   constructor(options: RuntimeOptions) {
@@ -97,8 +114,12 @@ class Engine implements AgentRuntime {
     const erasures = options.erasures ? { erasures: options.erasures } : {};
     const runs = new RunStore({ documents, jobs, kv, crypto: this.#crypto, now: this.#now, holder: this.#holder, leaseMs: this.#limits.leaseMs, ...erasures });
     this.#people = createPeople({ kv, events, crypto: this.#crypto, sessionMs: this.#limits.sessionMs, ...erasures });
-    this.runs = new Workflows({ options, limits: this.#limits, runs, switches: this.switches, crypto: this.#crypto, now: this.#now, wait: this.#wait, tenantOf: (scope) => this.#tenantOf(scope) });
-    this.personal = Object.freeze({ source: withRuns(this.#people.source, runs), targets: [transcriptsTarget({ kv, events, holdings, people: this.#people }), workflowsTarget(runs)], turnsOf: this.#people.turnsOf });
+    this.handoff = createHandoff({ kv, ledger: options.ledger, now: this.#now });
+    const cases = new CaseStore({ kv, events, documents, jobs, crypto: this.#crypto, now: this.#now, ...erasures });
+    this.#cases = new Cases({ options, store: cases, handoff: this.handoff, kv, crypto: this.#crypto, now: this.#now });
+    this.runs = new Workflows({ options, limits: this.#limits, runs, switches: this.switches, crypto: this.#crypto, now: this.#now, wait: this.#wait, tenantOf: (scope) => this.#tenantOf(scope), cases: this.#cases });
+    this.desk = createDesk({ options, limits: this.#limits, tenantOf: (scope) => this.#tenantOf(scope), cases: this.#cases, switches: this.switches, wait: this.#wait, runs, ...(options.identity ? { identity: options.identity } : {}), ...(options.outbound ? { outbound: options.outbound } : {}) });
+    this.personal = Object.freeze({ source: withCases(withRuns(this.#people.source, runs), cases), targets: [transcriptsTarget({ kv, events, holdings, people: this.#people }), workflowsTarget(runs), casesTarget(cases)], turnsOf: this.#people.turnsOf });
     this.#ends = new Ends({ options, limits: this.#limits, now: this.#now, switches: this.switches, runs });
   }
 
@@ -144,6 +165,10 @@ class Engine implements AgentRuntime {
     // Turns from before records had a name for a session have its id, until retention takes them.
     const { sessionId, ...rest } = options;
     return listTurns({ events, holdings, now: this.#now }, scope, { ...rest, ...(sessionId === undefined ? {} : { sessions: [nameOfSession(this.#crypto, tenantIdOf(scope), sessionId), sessionId] }) });
+  }
+
+  async messages(scope: TenantScope, asked: MessagesAsked): Promise<HandoffView> {
+    return messagesOf(this.#cases, this.switches, scope, asked);
   }
 
   async resume(scope: TenantScope, job: ResumeJob): Promise<'done' | 'busy' | 'gone'> {
@@ -315,27 +340,33 @@ class Engine implements AgentRuntime {
     const dialogue = closed(kept.dialogue);
     await this.#ends.close(work, journal, kept.dialogue.pending);
     // A later delivery of the same message is given this reply too, not the one with the question.
-    if (kept.unseen) await session.keepResult(turnId, { response: seen, dialogue });
+    if (kept.unseen) await session.keepResult(turnId, { response: seen, dialogue, ...(kept.message ? { message: kept.message } : {}), ...(kept.deeds ? { deeds: kept.deeds } : {}) });
     const notice = { turnId, text: seen.text, receiptIds: [...seen.receiptIds] };
     await session.release(turnId, dialogue, { add: notice, ...(own ? { told: (work.record.notices ?? []).map((one) => one.turnId) } : {}) });
+    if (kept.message && !kept.aside) await caseOfTurn(this.#cases, work).then(({ cases }) => cases?.noteAnswer(seen.text, kept.deeds ?? [])).catch(() => undefined);
     return seen;
   }
 
-  async #finish(work: Work, journal: Journal): Promise<TurnResponse> {
-    const { scope, request, turnId, session, record } = work;
+  async #finish(received: Work, journal: Journal): Promise<TurnResponse> {
+    const work = { ...received, ...(await caseOfTurn(this.#cases, received)) };
+    const { scope, request, turnId, session, record, cases } = work;
     const log = this.#options.storage.events;
     const again = journal.resumed > 0;
-    const { ending, dialogue, ordinary, unseen, runs } = journal.resumed > this.#limits.maxResumes ? await this.#ends.givenUp(work, journal) : await this.#ends.conducted(work, journal);
+    const { ending, dialogue, ordinary, unseen, runs, told, aside } = journal.resumed > this.#limits.maxResumes ? await this.#ends.givenUp(work, journal) : await this.#ends.conducted(work, journal);
     // The answer of a turn that was taken up again is kept for the next answer of the session. Every other answer begins with what was kept.
     const notices = again ? [] : (record.notices ?? []);
     const earlier = again ? [] : [...notices, ...(runs?.news() ?? []).map((text) => ({ turnId: '', text, receiptIds: [] }))];
     const whole = withNotices(ending, earlier, ending.response.locale);
-    const response = onRecord(whole.response);
-    await session.keepResult(turnId, { response, dialogue, ...(unseen ? { unseen: onRecord(withNotices(unseen, earlier, ending.response.locale).response) } : {}) });
+    const stands = (await cases?.standing(ending.response.locale))?.text;
+    // Should it not be known what there is, the answer says so: whoever waits for a person goes on waiting.
+    const shown = await cases?.shown(ending.response.locale).catch((): Shown => NOT_KNOWN);
+    const response = { ...onRecord(withStanding(whole.response, stands)), ...(shown?.view ? { handoff: shown.view } : {}) };
+    const deeds = deedsOf(told ?? [], dialogue, response.timings.finishedAt);
+    await session.keepResult(turnId, { response, dialogue, ...(unseen ? { unseen: onRecord(withStanding(withNotices(unseen, earlier, ending.response.locale).response, stands)) } : {}), ...(cases?.of.settings ? { message: cases.of.message, deeds } : {}), ...(aside ? { aside } : {}) });
     await journal.complete(traceData(whole.trace, sessionName(this.#crypto, tenantIdOf(scope), request.sessionId), this.#people.keyOf(scope, request.customer.id)));
     const { text, receiptIds } = ending.response;
     // Giving the session back is what ends the turn the ordinary way: only then is its question open.
-    const released = await session.release(turnId, dialogue, again ? { add: { turnId, text, receiptIds: [...receiptIds] } } : { told: notices.map((one) => one.turnId), ordinary }).catch(async (error: unknown) => {
+    const released = await session.release(turnId, dialogue, again ? { add: { turnId, text, receiptIds: [...receiptIds] }, ...(aside ? { aside } : {}) } : { ...(aside ? { aside } : {}),  told: notices.map((one) => one.turnId), ordinary }).catch(async (error: unknown) => {
       // The store reported an error for the last write. Whether the write took effect is read back: if it did, the turn ended the ordinary way and its
       // reply is the one to give. If that cannot be read, a confirmation is declined at the gateway, and the customer is told that the turn was interrupted.
       const now = await session.read().catch(() => undefined);
@@ -345,6 +376,9 @@ class Engine implements AgentRuntime {
     });
     // Another node holds the turn by now and ends it its own way: the answer is that node's.
     if (!released) throw new TurnLost();
+    // Should this fail, the person does not see this one answer. What it says was given all the same.
+    await cases?.noteAnswer(ending.response.text, deeds).catch(() => undefined);
+    if (shown && !again) await cases?.fetched(shown).catch(() => undefined);
     await runs?.settle(scope, !again);
     // What the turn read and was told is not kept past its end: only how it was handled stays.
     await log.trim(scope, turnStream(turnId), (await log.bounds(scope, turnStream(turnId))).last).catch(() => undefined);

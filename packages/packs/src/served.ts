@@ -17,7 +17,7 @@ export interface Served {
 }
 
 function defOf(action: ActionDoc, version: string): ActionDef {
-  const { routing: _routing, binding: _binding, ui: _ui, personalFields: _personal, plainFields: _plain, slotHints: _hints, notifies: _notifies, ...def } = action;
+  const { routing: _routing, binding: _binding, ui: _ui, personalFields: _personal, plainFields: _plain, slotHints: _hints, notifies: _notifies, handsOver: _handsOver, ...def } = action;
   return { ...def, version };
 }
 
@@ -60,7 +60,7 @@ export function serve(content: PackContent, shipped: PackContent, overlayDigest:
   const from = <T extends object>(items: readonly T[]): readonly JsonObject[] => items.map((item) => ({ pack: manifest.id, ...item }) as unknown as JsonObject);
   // What a tenant added runs on its own system, and the pack cannot say what that one counts in.
   const counted = (id: string) => (manifest.currency && !id.startsWith(ADDED_PREFIX) ? { currency: manifest.currency } : {});
-  const tools = content.actions.map(({ id, routing, ui, personalFields = [], plainFields = [], slotHints = {}, notifies }) => ({ actionId: id, personalFields, plainFields, slotHints, ...counted(id), ...(notifies ? { notifies } : {}), ...(ui ? { ui } : {}), ...(routing ? { routing } : {}) }));
+  const tools = content.actions.map(({ id, routing, ui, personalFields = [], plainFields = [], slotHints = {}, notifies, handsOver }) => ({ actionId: id, personalFields, plainFields, slotHints, ...counted(id), ...(notifies ? { notifies } : {}), ...(handsOver === undefined ? {} : { handsOver }), ...(ui ? { ui } : {}), ...(routing ? { routing } : {}) }));
   return deepFreeze({
     actions: new Map(content.actions.map((action) => [action.id, deepFreeze(defOf(action, versionOf(action)))])),
     bindings: new Map(content.actions.flatMap((action) => {

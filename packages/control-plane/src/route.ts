@@ -12,7 +12,7 @@ export type Method = 'GET' | 'POST' | 'PUT';
 /** The parts of the admin API. A part exists only where something behind it does what its endpoints say. */
 export const SECTIONS = Object.freeze([
   'session', 'tenant', 'switches', 'keys', 'identity', 'roles', 'agents', 'packs', 'actions', 'connect', 'connectors', 'knowledge', 'policies', 'models', 'usage', 'quality',
-  'approvals', 'break-glass', 'conversations', 'workflows', 'consent', 'data-requests', 'retention', 'audit', 'evidence', 'security-export', 'configuration', 'platform',
+  'approvals', 'break-glass', 'conversations', 'workflows', 'cases', 'consent', 'data-requests', 'retention', 'audit', 'evidence', 'security-export', 'configuration', 'platform',
 ] as const);
 export type Section = (typeof SECTIONS)[number];
 
@@ -51,7 +51,7 @@ export interface Route {
   /** What the query (GET) or the body holds. Anything else in it is refused. */
   readonly input: Shape;
   /** Set when the answer can hold personal data: the reading is recorded, and what is not for the caller's role is masked. */
-  readonly personal?: { readonly what: string; readonly clearWith: Permission };
+  readonly personal?: { readonly what: string; readonly clearWith: Permission; /** The answer says itself, as `yours`, whether the caller has what it is about. Only then it is clear, and taking it was the record. */ readonly ifYours?: true };
   /** Set when a whole bundle can be in the body. */
   readonly large?: true;
   /** Set when the answer is a file: its type. */

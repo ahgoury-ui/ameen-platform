@@ -35,7 +35,8 @@ test('the only places that add to the evidence are a result that was carried out
   const root = new URL('../src/', import.meta.url);
   const files = (readdirSync(root, { recursive: true }) as string[]).map((name) => name.replace(/\\/g, '/')).filter((name) => name.endsWith('.ts') && !name.startsWith('grounding/'));
   const adds = files.flatMap((name) => [...readFileSync(new URL(name, root), 'utf8').matchAll(/evidence\.(add|addText)\(([^)]*)\)/g)].map((found) => `${name}: ${found[1]}(${found[2]})`)).sort();
-  assert.deepEqual(adds, ['act.ts: add(answer.result)', 'act.ts: add(answer.result)', 'knowledge.ts: add(result)', 'strategies/fast.ts: addText(approved.text)']);
+  // The summary of a case has evidence of its own, which no turn sees: what its model was given, and nothing else.
+  assert.deepEqual(adds, ['act.ts: add(answer.result)', 'act.ts: add(answer.result)', 'cases/wording.ts: add(given)', 'knowledge.ts: add(result)', 'strategies/fast.ts: addText(approved.text)']);
   // Nothing reaches the sets of the evidence but through those two functions.
   for (const name of files) assert.doesNotMatch(readFileSync(new URL(name, root), 'utf8'), /evidence\.(numbers|words|stems|dates|days|times|digits|tokens|links|counts|negatives)\.(add|set)\(/, name);
 });

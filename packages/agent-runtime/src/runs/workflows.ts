@@ -2,7 +2,9 @@
  * The runs of a tenant's workflows, as the rest of the platform reaches them: begun and stepped in
  * a turn, looked at by the worker, decided on and ended by staff. Decision 0122.
  */
-import { ErrorCodes, PlatformError, autonomyCeiling, isPlatformError, type ActorRef, type CryptoRegistry, type JsonObject, type Principal, type Tenant, type TenantScope } from '@ameen/kernel';
+import { ErrorCodes, PlatformError, autonomyCeiling, type ActorRef, type CryptoRegistry, type JsonObject, type Principal, type Tenant, type TenantScope } from '@ameen/kernel';
+import type { Cases } from '../cases/cases.js';
+import { asStaff, personsOf } from '../staff.js';
 import { withdrawForRun } from '../gate.js';
 import { say } from '../messages.js';
 import { loadPackView, type PackView } from '../pack-view.js';
@@ -28,6 +30,7 @@ export interface WorkflowDeps {
   readonly now: () => number;
   readonly wait: (ms: number) => Promise<void>;
   readonly tenantOf: (scope: TenantScope) => Promise<Tenant>;
+  readonly cases: Cases;
 }
 
 export interface RunPage {
@@ -60,8 +63,6 @@ export interface WorkflowRuns {
 
 const fail = (code: ErrorCodes, reason: string): PlatformError => new PlatformError(code, `runtime: ${reason}`, { details: { reason } });
 type ErrorCodes = (typeof ErrorCodes)[keyof typeof ErrorCodes];
-/** Everyone a caller counts as: themselves, and the person behind them. */
-export const personsOf = ({ id, responsible }: Pick<Principal, 'id' | 'responsible'>): string[] => (responsible === undefined ? [id] : [id, responsible.id]);
 const actorOf = ({ kind, id }: Principal): ActorRef => ({ kind, id });
 
 /** For a tenant whose packs cannot be served any more: nothing is offered. */
@@ -119,7 +120,10 @@ export class Workflows implements WorkflowRuns {
     const held = await runs.take(scope, seen);
     if (!held) return 'busy';
     try {
-      await new Walk({ caller: await this.#alone(scope, tenant, held), runs, crypto, here: false }, held).go();
+      const { customerId, persons, level, locale } = held.record;
+      // Nobody is there, so what was said in the conversations of the customer goes along, as far as it is kept.
+      const whose = { customerId, persons, level, locale, ...(held.stamp === undefined ? {} : { stamp: held.stamp }) };
+      await new Walk({ caller: await this.#alone(scope, tenant, held), runs, crypto, here: false, handOn: (asked) => this.#deps.cases.handOn(scope, tenant, asked, whose) }, held).go();
       return 'done';
     } catch (error) {
       if (error instanceof RunLost) return 'busy';
@@ -151,14 +155,7 @@ export class Workflows implements WorkflowRuns {
 
   /** Only a member of staff who signed in themselves and has the permission. A refusal is on record. */
   async #staff(scope: TenantScope, record: RunRecord, principal: Principal, permission: string): Promise<void> {
-    const { identity } = this.#deps.options;
-    try {
-      if (!identity || principal?.kind !== 'staff' || principal.tenantId !== scope.tenantId) throw fail(ErrorCodes.FORBIDDEN, 'not_staff');
-      await identity.authorize(scope, principal, permission);
-    } catch (error) {
-      if (isPlatformError(error) && error.code === ErrorCodes.FORBIDDEN && typeof principal?.id === 'string') await this.#audit(scope, record, 'runtime.run.refused', actorOf(principal), { permission });
-      throw error;
-    }
+    await asStaff(this.#deps.options.identity, scope, principal, permission, async () => void (await this.#audit(scope, record, 'runtime.run.refused', actorOf(principal), { permission })));
   }
 
   /** The run as it is while nobody steps it. One that is stepped is waited for, not long. */

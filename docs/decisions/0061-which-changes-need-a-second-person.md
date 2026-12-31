@@ -11,6 +11,7 @@ Date: 2026-12-25. Work package: WP10. Answers 0013 (consent) and 0022 (budgets a
 | Issuer, host name | two | 0058 |
 | **Consent text in force** | two: `privacy.manage` asks, `config.approve` decides | everyone who agreed before is asked again |
 | **Retention** | two, always, and within what the packs ask | what is removed does not come back; keeping longer is a decision too |
+| **Queues in which people answer** | two: `tenant.manage` asks, `privacy.manage` decides | the first one begins the keeping of what customers write, and the change says so ([0123](0123-a-person-takes-over.md)) |
 | **Models: routes and budgets, loosened** | two: `models.manage` asks, `config.approve` decides | costs money, or sends data by another route |
 | **Models, only tightened** | one | takes away; waiting would cost more |
 | Bundle | two; each holds what every changed part needs | 0062 |

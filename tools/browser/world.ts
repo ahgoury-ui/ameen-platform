@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before } from 'node:test';
 import type { PictureReader } from '@ameen/knowledge';
-import { startServer, type ServerOptions } from '@ameen/server';
+import { startServer, type PlatformServer, type ServerOptions } from '@ameen/server';
 import { PACK_HOOKS } from '../../packs/hooks.js';
 import { fakePictures } from '../../packages/server/tests/picture-kit.js';
 import { Browser } from './browser.mjs';
@@ -31,6 +31,8 @@ const CHAT: Readonly<Record<Language, string>> = { en: 'Chat', ar: 'محادثة
 export const PICTURED = ['Gift wrapping costs [30] riyals', 'Engraving costs [15] riyals', 'Express wrapping costs # riyals'];
 
 export interface BrowserWorld {
+  /** The server the pages talk to, for what no page is about. */
+  readonly modules: PlatformServer['modules'];
   readonly port: number;
   readonly site: string;
   page(options?: Parameters<Browser['newPage']>[0]): Promise<Page>;
@@ -68,7 +70,7 @@ async function open({ config, settings, ...more }: More): Promise<{ readonly wor
     const browser = await Browser.start(path);
     close.unshift(() => browser.close());
     const world: BrowserWorld = {
-      port: server.address.port, site: site.url,
+      modules: server.modules, port: server.address.port, site: site.url,
       page: (options) => browser.newPage(options),
       async customer(tenant, language = 'en', options) {
         const page = await browser.newPage(options);

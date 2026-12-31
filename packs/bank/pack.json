@@ -1,5 +1,5 @@
 {
-  "format": 2,
+  "format": 3,
   "id": "bank",
   "version": "1.0.0",
   "displayName": { "en": "Retail bank", "ar": "بنك التجزئة" },

@@ -1,13 +1,14 @@
 /** The endpoints of the public API. Each runs in the flow of the tenant the request is for. */
-import { readChatBody, readConfirmBody, readConsentBody, readSessionBody, type ChatBody, type WebChannel, type WebReply } from '@ameen/channels';
-import { ErrorCodes, PlatformError, type JsonObject, type PackRegistryPort, type Tenant, type TurnEvent, type TurnRequest, type TurnRunnerPort } from '@ameen/kernel';
+import { readChatBody, readConfirmBody, readConsentBody, readMessagesBody, readSessionBody, type ChatBody, type WebChannel, type WebReply } from '@ameen/channels';
+import type { AgentRuntime } from '@ameen/agent-runtime';
+import { ErrorCodes, PlatformError, type CustomerRef, type HandoffView, type JsonObject, type PackRegistryPort, type Tenant, type TurnEvent, type TurnRequest, type TurnRunnerPort } from '@ameen/kernel';
 import type { Trust } from '@ameen/trust';
 import type { Sessions } from '../sessions.js';
 import type { WebSettingsStore } from '../web-settings.js';
 import type { Visit } from './enter.js';
 
 export interface ApiOptions {
-  readonly runtime: TurnRunnerPort;
+  readonly runtime: TurnRunnerPort & Pick<AgentRuntime, 'messages' | 'handoff'>;
   readonly channel: WebChannel;
   readonly sessions: Sessions;
   readonly packs: Pick<PackRegistryPort, 'section'>;
@@ -21,6 +22,8 @@ export interface Api {
   confirm(visit: Visit, body: unknown): Promise<WebReply>;
   /** Everything that can be refused is refused before this resolves; the turn begins when the events are read. */
   stream(visit: Visit, body: unknown): Promise<AsyncIterable<TurnEvent>>;
+  /** What people wrote to a customer who waits for them. It is no turn. */
+  messages(visit: Visit, body: unknown): Promise<HandoffView>;
   /** Opens a session, or goes on with one, and tells the customer that they talk to an AI system. */
   disclosure(visit: Visit, body: unknown): Promise<JsonObject>;
   consentStatus(visit: Visit, query: URLSearchParams): Promise<JsonObject>;
@@ -47,6 +50,24 @@ function subjectOf({ principal }: Visit): string {
   return principal.id;
 }
 
+/** What a customer is told first. No notice, no conversation: a tenant whose packs name none is not served. */
+async function noticeOf(packs: ApiOptions['packs'], { scope }: Visit, locale: string): Promise<JsonObject> {
+  const notices = (((await packs.section(scope, 'disclosures'))?.content ?? []) as readonly JsonObject[]).filter((notice) => typeof notice['text'] === 'string');
+  const language = locale.split('-', 1)[0];
+  const notice = notices.find((one) => one['locale'] === locale) ?? notices.find((one) => one['locale'] === language) ?? notices[0];
+  if (!notice) throw new PlatformError(ErrorCodes.UNAVAILABLE, 'server: the packs of this tenant have no disclosure');
+  return notice;
+}
+
+const customerOf = ({ id, authLevel }: Visit['principal']): CustomerRef => (authLevel === 'anonymous' ? { authLevel } : { id, authLevel });
+
+async function statusOf(consent: Trust['consent'], visit: Visit, purpose: string, locale: string): Promise<JsonObject> {
+  const subjectId = subjectOf(visit);
+  const [active, status] = [await consent.activeVersion(visit.scope, purpose), await consent.check(visit.scope, { subjectId, purpose })];
+  if (!active) throw new PlatformError(ErrorCodes.NOT_FOUND, 'server: no consent text is in force for this purpose');
+  return { purpose, version: active.version, ...textFor(active.texts, locale), granted: status.granted, ...(status.granted ? { grantedAt: status.grantedAt } : { reason: status.reason }) };
+}
+
 export function createApi(options: ApiOptions): Api {
   const { runtime, channel, sessions, packs, consent, requiredConsent, web } = options;
 
@@ -59,30 +80,27 @@ export function createApi(options: ApiOptions): Api {
   }
   const answer = async (visit: Visit, body: ChatBody): Promise<WebReply> => channel.fromResponse(visit.scope, await runtime.run(visit.scope, await turnOf(visit, body)));
 
-  async function statusOf(visit: Visit, purpose: string, locale: string): Promise<JsonObject> {
-    const subjectId = subjectOf(visit);
-    const [active, status] = [await consent.activeVersion(visit.scope, purpose), await consent.check(visit.scope, { subjectId, purpose })];
-    if (!active) throw new PlatformError(ErrorCodes.NOT_FOUND, 'server: no consent text is in force for this purpose');
-    return { purpose, version: active.version, ...textFor(active.texts, locale), granted: status.granted, ...(status.granted ? { grantedAt: status.grantedAt } : { reason: status.reason }) };
-  }
-
   return Object.freeze({
     chat: async (visit, body) => answer(visit, readChatBody(body)),
     confirm: async (visit, body) => answer(visit, readConfirmBody(body)),
     stream: async (visit, body) => runtime.stream(visit.scope, await turnOf(visit, readChatBody(body))),
+    async messages(visit, body) {
+      const { scope, tenant, principal } = visit;
+      const { sessionId, after, locale } = readMessagesBody(body);
+      await sessions.check(scope, sessionId, principal);
+      return runtime.messages(scope, { sessionId, customer: customerOf(principal), locale: localeFor(tenant, locale), ...(after === undefined ? {} : { after }) });
+    },
     async disclosure(visit, body) {
       const { scope, tenant, principal } = visit;
       const given = readSessionBody(body);
       if (given.sessionId !== undefined) await sessions.check(scope, given.sessionId, principal);
       const locale = localeFor(tenant, given.locale);
-      const notices = (((await packs.section(scope, 'disclosures'))?.content ?? []) as readonly JsonObject[]).filter((notice) => typeof notice['text'] === 'string');
-      const language = locale.split('-', 1)[0];
-      const notice = notices.find((one) => one['locale'] === locale) ?? notices.find((one) => one['locale'] === language) ?? notices[0];
-      // No notice, no conversation: a tenant whose packs name none is not served.
-      if (!notice) throw new PlatformError(ErrorCodes.UNAVAILABLE, 'server: the packs of this tenant have no disclosure');
+      const notice = await noticeOf(packs, visit, locale);
       const { brand } = await web.get(scope);
+      // Also after the queues were taken away: a request that is open goes on to its end.
+      const people = (await runtime.handoff.get(scope)).version > 0 ? { people: true } : {};
       const sessionId = given.sessionId ?? (await sessions.open(scope, principal));
-      return { sessionId, locale, locales: [...tenant.locales], disclosure: { version: String(notice['version']), locale: String(notice['locale']), text: String(notice['text']), show: true }, ...(brand ? { brand: { ...brand } } : {}), signedIn: principal.authLevel !== 'anonymous', requiredConsent: [...requiredConsent] };
+      return { sessionId, locale, locales: [...tenant.locales], disclosure: { version: String(notice['version']), locale: String(notice['locale']), text: String(notice['text']), show: true }, ...(brand ? { brand: { ...brand } } : {}), signedIn: principal.authLevel !== 'anonymous', ...people, requiredConsent: [...requiredConsent] };
     },
     async consentStatus(visit, query) {
       const asked = query.getAll('purpose');
@@ -90,7 +108,7 @@ export function createApi(options: ApiOptions): Api {
       const locale = localeFor(visit.tenant, query.get('locale') ?? undefined);
       subjectOf(visit);
       const items: JsonObject[] = [];
-      for (const purpose of asked.length > 0 ? asked : requiredConsent) items.push(await statusOf(visit, purpose, locale));
+      for (const purpose of asked.length > 0 ? asked : requiredConsent) items.push(await statusOf(consent, visit, purpose, locale));
       return { items };
     },
     async consentChange(visit, body) {
@@ -103,7 +121,7 @@ export function createApi(options: ApiOptions): Api {
         await consent.grant(visit.scope, { subjectId, purpose, version: version ?? '', locale: textFor(active?.texts ?? {}, locale).locale, channel: channel.kind });
       }
       else await consent.withdraw(visit.scope, { subjectId, purpose });
-      return statusOf(visit, purpose, locale);
+      return statusOf(consent, visit, purpose, locale);
     },
   } satisfies Api);
 }

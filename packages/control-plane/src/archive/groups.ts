@@ -11,7 +11,7 @@ const TAKEN: readonly string[] = [
   'identity.agents', 'identity.api-key-use', 'identity.assignments', 'identity.exchanges', 'identity.hosts', 'identity.issuers', 'identity.issuer-slots', 'identity.settings',
   'knowledge.answers', 'knowledge.sources', 'model.budget', 'model.settings', 'model.usage',
   'packs.overlays', 'packs.overlays.drafts', 'policy.active', 'policy.break-glass', 'policy.changes', 'policy.facts', 'policy.rule-sets',
-  'runtime.runs', 'runtime.switches', 'server.security_export', 'server.settings',
+  'runtime.cases', 'runtime.handoff', 'runtime.runs', 'runtime.switches', 'server.security_export', 'server.settings',
   'trust.consent.active', 'trust.consent.records', 'trust.consent.versions', 'trust.requests',
 ];
 
@@ -24,7 +24,7 @@ const LEFT: Readonly<Record<string, string>> = {
   'identity.api-keys': 'Digests of keys. Keys are issued again elsewhere, and a digest invites whoever has it to look for the key.',
   'server.sessions': KEYS, 'server.sessions.ended': KEYS, 'runtime.turns': KEYS,
   'runtime.sessions': SHORT, 'runtime.results': SHORT, 'actions.pending': SHORT,
-  'actions.persons': INDEX, 'runtime.person_open_runs': INDEX, 'runtime.person_runs': INDEX, 'runtime.person_sessions': INDEX, 'runtime.person_turns': INDEX, 'server.person_sessions': INDEX, 'trust.receipts': INDEX,
+  'actions.persons': INDEX, 'runtime.open_cases': INDEX, 'runtime.person_cases': INDEX, 'runtime.person_open_runs': INDEX, 'runtime.person_runs': INDEX, 'runtime.person_sessions': INDEX, 'runtime.person_turns': INDEX, 'server.person_sessions': INDEX, 'trust.receipts': INDEX,
   'connect.trials': PASSING, 'knowledge': PASSING, 'knowledge.indexing': PASSING, 'knowledge.reading': PASSING, 'policy.effects': PASSING, 'policy.velocity': PASSING, 'runtime.purge': PASSING, 'runtime.resume': PASSING, 'server.rate': PASSING, 'trust.erasures': PASSING, 'trust.purge': PASSING,
   'connect.plans': 'Changes that wait for a decision, in full. What was decided is in policy.changes.',
   'control.bundles': 'Files that were handed in and wait for a decision. What is in force is here.',
@@ -32,7 +32,7 @@ const LEFT: Readonly<Record<string, string>> = {
   'trust.state': 'How far the platform has checked its own ledger.',
 };
 /** These have a place of their own in the archive. */
-export const APART: Readonly<Record<string, string>> = { 'trust.ledger': 'ledger', 'runtime.turn.*': 'turns' };
+export const APART: Readonly<Record<string, string>> = { 'trust.ledger': 'ledger', 'runtime.turn.*': 'turns', 'runtime.case.*': 'cases' };
 
 export type Fate = { readonly to: 'data' } | { readonly to: 'apart' } | { readonly to: 'left'; readonly why: string } | { readonly to: 'unknown' };
 

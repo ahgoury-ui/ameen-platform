@@ -37,6 +37,7 @@
       "dataClassification": "personal",
       "idempotent": false,
       "binding": { "target": { "kind": "fixture" }, "approval": { "state": "approved" } },
+      "handsOver": "service",
       "ui": { "component": "confirmation", "version": 1 }
     },
     {

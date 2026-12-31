@@ -3,6 +3,7 @@
  * (prompts, titles, disclosures) come from the pack. Other languages fall back to English.
  */
 import type { Locale } from '@ameen/kernel';
+import { CASE_TEXTS } from './cases/texts.js';
 
 const TEXTS = {
   greeting: { en: 'Hello. How can I help you today?', ar: 'مرحباً. كيف يمكنني مساعدتك اليوم؟' },
@@ -37,7 +38,6 @@ const TEXTS = {
   busy: { en: 'Your previous message is still being worked on. Please send this again in a moment.', ar: 'ما زالت رسالتك السابقة قيد المعالجة. يرجى إعادة الإرسال بعد لحظات.' },
   failed: { en: 'This could not be completed: {title}.', ar: 'تعذر إكمال الطلب: {title}.' },
   stepUp: { en: 'Please verify your identity again to continue with this: {title}.', ar: 'يرجى التحقق من هويتك مرة أخرى لمتابعة هذا الطلب: {title}.' },
-  handedOff: { en: 'This was passed to a member of staff: {title}.', ar: 'تم تحويل هذا الطلب إلى أحد الموظفين: {title}.' },
   then: { en: 'Still to do after this: {list}.', ar: 'يتبقى بعد ذلك: {list}.' },
   limited: { en: 'The assistant is limited at the moment and cannot do this. Please contact a member of staff.', ar: 'المساعد يعمل حالياً بشكل محدود ولا يمكنه تنفيذ هذا الطلب. يرجى التواصل مع أحد الموظفين.' },
   stopped: { en: 'The assistant is not available at the moment. Please contact a member of staff.', ar: 'المساعد غير متاح حالياً. يرجى التواصل مع أحد الموظفين.' },
@@ -62,6 +62,7 @@ const TEXTS = {
   runTooLarge: { en: 'This cannot be started here, and nothing was changed: {title}.', ar: 'لا يمكن بدء هذا الطلب هنا، ولم يتغير شيء: {title}.' },
   runGoesOn: { en: 'This is in progress: {title}.', ar: 'هذا الطلب قيد التنفيذ: {title}.' },
   suggestion: { en: 'Something that may help:', ar: 'اقتراح قد يفيدك:' },
+  ...CASE_TEXTS,
 } as const;
 
 export type MessageId = keyof typeof TEXTS;

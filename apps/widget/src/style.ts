@@ -22,6 +22,12 @@ button:disabled { opacity: .55; cursor: default; }
 article { max-width: 88%; padding: .625rem .875rem; border-radius: .75rem; background: var(--paper); border: 1px solid var(--line); }
 article.mine { align-self: flex-end; background: var(--fill); color: var(--on-fill); border-color: var(--line); }
 article.theirs { align-self: flex-start; }
+article.person { border-inline-start: .25rem solid var(--fill); }
+article.platform { max-width: 100%; align-self: stretch; background: transparent; border-style: dashed; color: var(--muted); }
+.from { font-size: .875rem; margin: 0 0 .25rem; overflow-wrap: anywhere; }
+.people { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .25rem .75rem; padding: .5rem 1rem; font-size: .875rem; background: var(--paper); border-top: 1px solid var(--line); }
+.people[data-state=none] { display: none; }
+.people p { margin: 0; }
 .card { margin-top: .5rem; padding: .75rem; border: 1px solid var(--line); border-radius: .5rem; }
 .card.warning { border-color: var(--warn); }
 .card.warning h3 { color: var(--warn); }

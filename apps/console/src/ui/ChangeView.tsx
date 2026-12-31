@@ -2,7 +2,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { at, col, type Json, type Row } from '../definition.js';
 import { summaryOf, type Move, type Summary } from '../summary.js';
-import { differencesOf, type Difference } from '../values.js';
+import { differencesOf, shown, type Difference } from '../values.js';
 import { MovesView, SummaryView } from './connect/SummaryView.js';
 import { effectState } from '../effect.js';
 import { ChangeEffect } from './rules/EffectView.js';
@@ -101,6 +101,13 @@ function FromPictures({ source, version }: { readonly source: string; readonly v
   return at(answer, 'version') === version ? <Passages answer={answer} /> : <p className="note">{texts['u.pictureGone']}</p>;
 }
 
+/** What a change brings with it that no setting shows, in the words that whoever decides agrees to. */
+function Keeps({ change }: { readonly change: Row }): ReactNode {
+  const { texts, locale } = useAround();
+  const keeps = at(change, 'payload.keeps');
+  return typeof keeps === 'object' && keeps !== null ? <p className="note"><strong>{texts['y.keeps']}:</strong> {shown(keeps, 'title', locale, texts)}</p> : null;
+}
+
 function Content({ answer, change }: { readonly answer: Row; readonly change: Row }): ReactNode {
   const { texts } = useAround();
   const parts = at(answer, 'content.parts');
@@ -133,6 +140,7 @@ export function ChangeView({ answer }: { readonly answer: Row }): ReactNode {
       <dl className="facts">{FACTS.filter(({ path }) => at(change, path) !== undefined).map((fact) => <div key={fact.path}><dt>{texts[fact.label]}</dt><dd><Value row={change} column={fact} /></dd></div>)}</dl>
       {late && <p className="problem" role="alert">{texts['u.outdated']}</p>}
       {effect && <ChangeEffect id={String(change['id'])} state={effect} />}
+      <Keeps change={change} />
       <h3>{caption}</h3>
       <Content answer={answer} change={change} />
     </div>

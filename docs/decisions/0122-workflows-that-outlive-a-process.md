@@ -147,6 +147,7 @@ Nobody can skip a step, change a value or move a run. Ending one calls nothing b
 ## Limits
 
 - A run whose outcome is not known waits for a person, 7 days at most, and then ends as not known. If staff recorded the outcome, there is no result: a later step that reads one ends the run as failed.
+- The step `handoff` opens a case where the tenant has named queues ([0123](0123-a-person-takes-over.md)). Elsewhere the run ends there, and the customer is told that nobody was told.
 - An event is reported by a person. A tenant's system has no way in for it.
 - The customer hears of an approval only when they write again, unless the workflow notifies them through an action. No pack that ships has such an action. The generic pack ships a workflow with an approval, `stop-delivery`, and is a pack of format 3 for it.
 - The customer can end a run only while it asks them something. Otherwise staff do.

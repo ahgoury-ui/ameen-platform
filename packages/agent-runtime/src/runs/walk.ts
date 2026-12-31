@@ -4,6 +4,8 @@
  * `approval.ts`. Decision 0122.
  */
 import { AUTH_LEVELS, canonicalJson, withTenant, type ConfirmationRequest, type CryptoRegistry, type JsonObject, type JsonValue, type Locale } from '@ameen/kernel';
+import type { Asked, Handed } from '../cases/cases.js';
+import type { CaseWhy } from '../cases/types.js';
 import type { Answered } from '../gate.js';
 import { say } from '../messages.js';
 import { localized } from '../text.js';
@@ -21,6 +23,8 @@ export interface Stage {
   readonly crypto: CryptoRegistry;
   /** The customer is there, in person: what the run asks them is shown now. */
   readonly here: boolean;
+  /** Brings something to people. Without it the tenant has no queue. */
+  readonly handOn?: (asked: Omit<Asked, 'message'>) => Promise<Handed>;
   /** The digest of what the customer said yes to with the message of this turn. */
   readonly yes?: string;
 }
@@ -63,6 +67,7 @@ export class Walk {
   readonly said: Said[] = [];
   asks?: GatewayAsks;
   #fresh: Said[] = [];
+  #handed = false;
   answer: Answer;
   /** A write or a yes was given to the gateway: whoever does not see the end of it cannot say that nothing was changed. */
   wrote = false;
@@ -95,6 +100,18 @@ export class Walk {
   tell(line: Said): void {
     this.said.push(line);
     this.#fresh.push(line);
+  }
+
+  /**
+   * Gives the run to people, and tells the customer what is true of that then. A step that is taken
+   * again after a stop finds the case it opened: its id is made from the run and the place of the step.
+   */
+  async handOn(why: CaseWhy, queue?: string, about: { readonly action?: string; readonly receipt?: string } = {}): Promise<void> {
+    const { id, taken } = this.record;
+    const handed = await this.stage.handOn?.({ seed: `run:${id}:${taken}`, why, ...(queue === undefined ? {} : { queue }), about: { run: id, ...about } });
+    // Said once, however many steps of one go come to people.
+    if (!this.#handed) this.tell({ text: handed?.text ?? say('nobodyTold', this.locale), handedOff: true });
+    this.#handed = true;
   }
 
   /** A time limit of the run, which is never past the end of the run itself. */
@@ -232,8 +249,8 @@ export class Walk {
         this.tell({ text });
         return { to: 'next', step: step.next };
       case 'handoff':
-        this.tell({ text: text || say('handedOff', this.locale, { title: this.title }), handedOff: true });
-        return { to: 'end', end: 'handed_off', ...(step.queue === undefined ? {} : { queue: step.queue }) };
+        this.tell({ text: text || say('needsPerson', this.locale, { title: this.title }) });
+        return this.handOn('workflow', step.queue).then((): Move => ({ to: 'end', end: 'handed_off', ...(step.queue === undefined ? {} : { queue: step.queue }) }));
       case 'end':
         this.tell({ text });
         return { to: 'end', end: 'completed' };

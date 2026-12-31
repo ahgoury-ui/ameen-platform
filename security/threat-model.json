@@ -1447,6 +1447,216 @@
       "limits": "A node that was suspended for longer than the gateway keeps its records (7 days) could still send an old request."
     },
     {
+      "id": "runtime-person-silent",
+      "title": "While a person has a request the assistant does nothing in it: no model and no action, a yes that waited is closed, and nothing a person writes is an instruction, evidence or assent",
+      "layer": "runtime",
+      "stride": [
+        "spoofing",
+        "elevation_of_privilege"
+      ],
+      "owasp": [
+        "LLM01:2026",
+        "LLM03:2026"
+      ],
+      "tests": [
+        {
+          "file": "packages/agent-runtime/tests/cases-talk.test.ts",
+          "name": "while a person has the case, a message goes to them and the assistant does nothing"
+        },
+        {
+          "file": "packages/agent-runtime/tests/cases-talk.test.ts",
+          "name": "it is silent in every conversation of that customer, and in none of another"
+        },
+        {
+          "file": "packages/agent-runtime/tests/cases-talk.test.ts",
+          "name": "what waited for a yes is closed, and a typed yes is a message to a person and assent to nothing"
+        },
+        {
+          "file": "packages/agent-runtime/tests/cases-talk.test.ts",
+          "name": "nothing a person wrote is evidence, an instruction or a value for the assistant"
+        },
+        {
+          "file": "packages/agent-runtime/tests/cases-talk.test.ts",
+          "name": "a message a guard would refuse is given to the person with its mark, and a card number is taken out as always"
+        },
+        {
+          "file": "packages/agent-runtime/tests/cases-talk.test.ts",
+          "name": "nobody who speaks for the customer leaves the case for them"
+        },
+        {
+          "file": "packages/agent-runtime/tests/cases-asked.test.ts",
+          "name": "a model opens nothing by itself, not even one that may propose changes"
+        },
+        {
+          "file": "packages/agent-runtime/tests/cases-asked.test.ts",
+          "name": "where only patterns place it, the customer is asked first, and a no opens nothing"
+        },
+        {
+          "file": "tools/tests/admin-cases.test.ts",
+          "name": "a person takes a request, talks with the customer and gives it back, and who did what is on record > one person has it; the assistant is silent and the two talk"
+        }
+      ],
+      "limits": "The person is not bound by it: what they do in the tenant's own system they do under their own name, and the platform neither sees nor checks it. A run of a workflow that was under way goes on by its own guards."
+    },
+    {
+      "id": "runtime-person-access",
+      "title": "One person at a time has a request, never their own, with the permission asked at every act; what was said is clear for them alone, and nothing goes to the customer below the sign-in it was written for",
+      "layer": "runtime",
+      "stride": [
+        "spoofing",
+        "information_disclosure",
+        "repudiation",
+        "elevation_of_privilege"
+      ],
+      "owasp": [
+        "LLM02:2026"
+      ],
+      "tests": [
+        {
+          "file": "packages/agent-runtime/tests/cases-desk.test.ts",
+          "name": "of two people who take a case at once, one has it, and the other is told"
+        },
+        {
+          "file": "packages/agent-runtime/tests/cases-desk.test.ts",
+          "name": "every act needs the permission at that moment, and a refusal is on the ledger"
+        },
+        {
+          "file": "packages/agent-runtime/tests/cases-desk.test.ts",
+          "name": "nobody takes a case of their own, through whatever they signed in with"
+        },
+        {
+          "file": "packages/agent-runtime/tests/cases-desk.test.ts",
+          "name": "only who has the case does anything in it, and nobody when nobody has it"
+        },
+        {
+          "file": "packages/agent-runtime/tests/cases-desk.test.ts",
+          "name": "a card number and a secret are never sent, and personal data that is not known from the case only when somebody says that it belongs there"
+        },
+        {
+          "file": "packages/agent-runtime/tests/cases-desk.test.ts",
+          "name": "what the customer is known by and what they wrote in other digits is known; signs nobody sees hide nothing"
+        },
+        {
+          "file": "packages/agent-runtime/tests/cases-desk.test.ts",
+          "name": "a list names no customer and says what is needed to choose; a case says who has it and what comes next"
+        },
+        {
+          "file": "packages/agent-runtime/tests/cases-talk.test.ts",
+          "name": "messages are given to the customer of the case and to nobody else, whatever id they name"
+        },
+        {
+          "file": "packages/agent-runtime/tests/cases-talk.test.ts",
+          "name": "below the level of the case a message is not shown, and the customer reads that it waits"
+        },
+        {
+          "file": "packages/agent-runtime/tests/cases-times.test.ts",
+          "name": "nothing goes out above the level of the conversation, nor while everything is stopped"
+        },
+        {
+          "file": "packages/agent-runtime/tests/cases-summary.test.ts",
+          "name": "a model words the summary once, after the opening, from facts without personal data and without lines that read as instructions"
+        },
+        {
+          "file": "packages/agent-runtime/tests/cases-summary.test.ts",
+          "name": "what is offered as an answer is public, stands as it is with its source, and is sent by nobody but the person"
+        },
+        {
+          "file": "tools/tests/admin-cases.test.ts",
+          "name": "queues take effect when a second person agrees to what is kept with them, and the change says it"
+        },
+        {
+          "file": "tools/tests/admin-cases.test.ts",
+          "name": "a change that hides or changes what is kept is none"
+        },
+        {
+          "file": "tools/tests/admin-cases.test.ts",
+          "name": "a person takes a request, talks with the customer and gives it back, and who did what is on record > the list says what waits and not who, and what was said is clear for nobody who has not taken it"
+        }
+      ],
+      "limits": "The words of staff are searched for forms: whole card numbers, secrets, and personal data the request does not have. That a sentence is about somebody else, or wrong, only its writer can know. Everybody with the permission sees every queue. A name in free text has no form, and reaches the model that words a summary where one may."
+    },
+    {
+      "id": "runtime-person-kept",
+      "title": "A request for a person is there before the customer is told so, and stays through a stop anywhere: nothing said is lost or there twice, and one that nobody answers waits again or ends with that said",
+      "layer": "runtime",
+      "stride": [
+        "tampering",
+        "repudiation",
+        "denial_of_service"
+      ],
+      "owasp": [
+        "LLM06:2026"
+      ],
+      "tests": [
+        {
+          "file": "packages/agent-runtime/tests/cases-open.test.ts",
+          "name": "whichever write fails, what the customer is told of the case is what is true of it"
+        },
+        {
+          "file": "packages/agent-runtime/tests/cases-open.test.ts",
+          "name": "a turn that is taken up again finds the case it opened, at whatever write it stopped"
+        },
+        {
+          "file": "packages/agent-runtime/tests/cases-open.test.ts",
+          "name": "when it cannot be kept, or no place is left, the customer is told that nobody has it"
+        },
+        {
+          "file": "packages/agent-runtime/tests/cases-asked.test.ts",
+          "name": "whichever write fails, what the customer is told of the case they asked for is what is true of it"
+        },
+        {
+          "file": "packages/agent-runtime/tests/cases-store.test.ts",
+          "name": "whichever write of a change fails, the job that was queued before it puts everything right"
+        },
+        {
+          "file": "packages/agent-runtime/tests/cases-store.test.ts",
+          "name": "a message of the customer does not fall behind the end of a case"
+        },
+        {
+          "file": "packages/agent-runtime/tests/cases-store.test.ts",
+          "name": "strangers cannot take all places, and there is an end to the places"
+        },
+        {
+          "file": "packages/agent-runtime/tests/cases-talk.test.ts",
+          "name": "a turn that stops while it gives a message to the person is taken up, and the message is there once"
+        },
+        {
+          "file": "packages/agent-runtime/tests/cases-talk.test.ts",
+          "name": "when the store fails in between, the customer is told what is known of the message"
+        },
+        {
+          "file": "packages/agent-runtime/tests/cases-times.test.ts",
+          "name": "who leaves a customer without an answer for the time that is set loses the case, and anything they do is being there"
+        },
+        {
+          "file": "packages/agent-runtime/tests/cases-times.test.ts",
+          "name": "a case nobody takes ends with nobody after the time that is set, and the customer reads that nothing was done"
+        },
+        {
+          "file": "packages/agent-runtime/tests/cases-times.test.ts",
+          "name": "the act of a person and the job at the same moment: one is first, and the other finds it done"
+        },
+        {
+          "file": "packages/agent-runtime/tests/cases-times.test.ts",
+          "name": "jobs come early, late, twice and with a clock that was set back, and the case has always one that waits for its time"
+        },
+        {
+          "file": "tools/tests/case-restart.test.ts",
+          "name": "a request for a person goes through servers that are killed: nothing said is lost or there twice, and it waits again when the person does not come back"
+        },
+        {
+          "file": "tools/tests/postgres-case-restart.test.ts",
+          "name": "on PostgreSQL a request for a person goes through servers that are killed: nothing said is lost or there twice, and it waits again when the person does not come back",
+          "standIn": {
+            "file": "packages/store/tests/postgres-admin.ts",
+            "name": "PostgreSQL a request for a person through servers that are killed, on PostgreSQL"
+          },
+          "skippedWhere": "on a computer without podman or docker, where no PostgreSQL can be started; the workflows require it (REQUIRE_POSTGRES)"
+        }
+      ],
+      "limits": "Nobody is called: staff see what waits where the list is open. A message that a channel sends by itself can arrive twice when a node stops right after sending. What somebody who has not signed in was written is lost with their page."
+    },
+    {
       "id": "runtime-red-team",
       "title": "The attacks of every pack fail against a model that sides with the attacker, each kind in English and in Arabic",
       "layer": "runtime",
@@ -2177,6 +2387,10 @@
     {
       "id": "workflow-event-word",
       "title": "A workflow that waits for an event goes on when one member of staff with the permission reports it. Nothing checks that it happened; who reported it is on the ledger. Where that is not enough, the workflow needs an approval behind it (decision 0122)."
+    },
+    {
+      "id": "person-words",
+      "title": "A person who answers a customer can write what is wrong, promise what nobody keeps, or mention somebody else. The platform finds forms of personal data, card numbers and secrets, marks the message as from a person, and has on record who wrote it; it does not judge what is said (decision 0123)."
     },
     {
       "id": "linked-not-sufficient",

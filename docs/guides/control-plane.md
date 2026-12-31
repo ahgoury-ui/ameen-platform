@@ -30,7 +30,8 @@ npm run start:demo
 | `tenant_admin` | everything in the tenant, but no change alone that needs two |
 | `engineer` | connectors, bindings, agents, models; proposes |
 | `business` | overlays; proposes |
-| `operations` | conversations, held and interrupted actions, kill switch |
+| `operations` | conversations, requests for a person, held and interrupted actions, kill switch |
+| `desk` | requests for a person, the queues they are in, and workflows that wait for an event, whose values it sees masked; nothing else |
 | `risk` | rule sets; approves changes; reviews emergencies |
 | `privacy` | consent, data requests, retention |
 | `security` | keys, issuers, roles, kill switch, emergencies |
@@ -77,6 +78,7 @@ API keys, customers, services and agents are refused. Lists take `limit` (at mos
 | Approvals, emergencies | `/changes`, `/changes/:id/effect`, `/break-glass` |
 | Conversations | `/conversations/search`, `/held-actions`, `/unfinished-actions` |
 | Workflows | `/workflow-runs`, `/workflow-runs/:id`, and `decision`, `event` and `end` below one |
+| Requests for a person | `/cases`, `/cases/:id`, and `take`, `message`, `suggestions`, `note`, `still`, `put-back` and `end` below one; the queues: `/handoff`, `/handoff/changes`, `/handoff/off` |
 | People's data | `/consent`, `/data-requests`, `/retention` |
 | Audit | `/audit` |
 | Security events to a SIEM | `/security-export`; guide [Security events](security-export.md) |
@@ -98,6 +100,17 @@ Under **Rules**, "Write rules" starts from the rules in force. Each rule and eac
 3. The second person sees the effect with the change. Where nobody made it, or the rules in force are others by now, they make it there: without it an approval is refused.
 
 `POST /policies/effect` takes `{ "content": …, "days": 30 }` and `POST /changes/:id/effect` takes `{ "days": 30 }`; both need `policy.propose` or `policy.approve`. `GET /changes/:id` says `effect.state`: `made`, `missing`, `no_history` or `not_known`: the view looked only a short way back, and the approval will look further.
+
+## Answering customers
+
+1. An administrator asks for queues under **Queues for people**. The form says which text is kept from then on and for how long, and whoever has the role `privacy` decides on just those words. From then on, whatever needs a person waits in a queue.
+2. Give the people who answer the role `desk`. They work in **Requests for a person**. The list looks for new ones every 30 seconds while it is open; nobody is called otherwise.
+3. **Open** shows what is on record, and hides the text. **Take it** shows what was said, and silences the assistant for this customer. Nobody can take a request of their own.
+4. Write in the field. The page shows by itself what the customer writes, and at each of your messages whether they have fetched it. A card number or something that looks like a password is not sent. If there is personal data in it that did not come up before, you are asked once whether it is about this customer.
+5. **Look for an answer** offers approved answers and passages of public documents for the last message. Nothing is sent until you send it.
+6. **Put back** lets somebody else take it, at the place it had. **End** gives the conversation back to the assistant. A note is for colleagues; the customer is given it when they ask for their data. A request holds 50 notes. Putting it back or ending it works after that too, and the page then says that your note was not kept.
+
+If the customer waits longer than the time that is set (15 minutes at first), the request goes back into its queue. **I am still on it** starts that time anew. An action you carry out for the customer is done in your own system: nothing you write here does one. Why it is built this way: decision [0123](../decisions/0123-a-person-takes-over.md).
 
 ## A change that two people make
 
@@ -167,6 +180,7 @@ The way back is the same way: move the tenants back first, then the image. A ser
 
 - **An action whose outcome nobody knows** ("Actions with an unknown outcome", alert `unfinishedWrites`): look in the system itself, then record what you found. The platform never sends it again. One shown as "outcome known, receipt not written yet" needs no answer: see to it that the ledger can write again, and it goes by itself.
 - **A workflow waits** ("Workflows"): you see the action with the values the customer agreed to, and your answer counts for exactly that. The person the workflow is for cannot decide, and nobody decides twice. If it waits for something to happen, report it once it has: nothing checks that it did, and your name is on the record. A workflow that should not go on can be ended with a reason: it sends nothing more, and what was carried out stays. While the outcome of its action is unknown it cannot be ended: record the outcome first.
+- **A request went to nobody** ("Requests for a person", "Ended", "nobody took it"): the customer was told so, and that nothing was done. More people, or a longer time under "Queues for people", prevents the next one.
 - **A damaged ledger**: the tenant's recorded operations are refused. The operator's console shows the damage. Restore a backup that verifies, or let two people decide to go on with the damage on record (decision [0059](../decisions/0059-recovery-of-a-damaged-ledger.md)).
 - **A recovery is refused again and again as "not the one that was decided on", or one server goes on refusing a ledger that the others write**: the servers remember different ends of it. Look at the damage several times and write down what each answer says, above all records that are lost: a server that remembers more than is stored is evidence. If the records are in a backup, restore it. If not, restart the servers that refuse, one at a time; a restarted one knows only what is stored. When all of them show the same damage, or none, ask for the recovery once more if it is still needed.
 - **Stop everything for a tenant**: the switch on "Overview". One person may. `safe` keeps answers without models and writes, `stopped` refuses every message.
@@ -181,6 +195,9 @@ The way back is the same way: move the tenants back first, then the image. A ser
 
 ## Known limits
 
+- No pack sets the retention rule `cases`. Without it, what a list shows of a request for a person stays after its text was removed.
+- A message that policy sent to a person counts as handed over in the figures also when no request could be kept for it.
+- Everybody who may answer customers sees every queue. The queues are written as JSON.
 - Signing out here does not sign out at the identity provider.
 - A token that was stolen from a script of staff works until it expires; shut the person out under "Roles" to end it at once.
 - Retention and models change for new data at once; data over the new limit goes with the next round of the worker.

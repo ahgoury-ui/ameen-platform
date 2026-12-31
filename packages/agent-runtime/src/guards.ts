@@ -98,7 +98,7 @@ function without(text: string, spans: readonly CardSpan[]): { readonly text: str
  */
 export const withoutCardNumbers = (text: string): { readonly text: string; readonly removed: number } => without(text, documentCards(text));
 
-/** Refuses known attempts at the instructions, and removes whole card numbers and things of the form of a secret. Called by `intake.ts` and nowhere else. */
+/** Refuses known attempts at the instructions, and removes whole card numbers and things of the form of a secret. Called by `intake.ts` for what a customer sends, and for what staff write in a case. */
 export function guardInput(text: string): InputCheck {
   const cards = without(text, cardSpansIn(text));
   let cleaned = cards.text;

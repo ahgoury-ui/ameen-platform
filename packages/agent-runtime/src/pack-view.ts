@@ -61,6 +61,8 @@ export interface ToolView {
   readonly currency?: OwnMoney;
   /** It only tells the customer something. */
   readonly notifies?: boolean;
+  /** It asks for a person: the queue here that takes it instead, where the tenant has queues. */
+  readonly handsOver?: string;
 }
 
 export interface DisclosureView {
@@ -140,7 +142,7 @@ function toolOf(row: Readonly<Record<string, JsonValue>>): ToolView {
   const money = isRecord(row['currency']) && text(row['currency']['code']) !== '' ? row['currency'] : undefined;
   const currency = money && ownMoney({ code: text(money['code']), words: texts(money['words']), others: texts(money['others']) });
   const ui = isRecord(row['ui']) ? { component: text(row['ui']['component']), version: Number(row['ui']['version']) || 1 } : undefined;
-  return { personalFields: texts(row['personalFields']), plainFields: texts(row['plainFields']), slotHints, ...(ui ? { ui } : {}), ...(currency ? { currency } : {}), ...(row['notifies'] === true ? { notifies: true } : {}), ...(row['routing'] === undefined ? {} : { routing: hintOf(row['routing']) }) };
+  return { personalFields: texts(row['personalFields']), plainFields: texts(row['plainFields']), slotHints, ...(ui ? { ui } : {}), ...(currency ? { currency } : {}), ...(row['notifies'] === true ? { notifies: true } : {}), ...(text(row['handsOver']) ? { handsOver: text(row['handsOver']) } : {}), ...(row['routing'] === undefined ? {} : { routing: hintOf(row['routing']) }) };
 }
 
 function patternsOf(agents: readonly AgentView[], rules: readonly RuleView[], tools: ReadonlyMap<string, ToolView>): string[] {

@@ -32,12 +32,32 @@ export interface Place {
   readonly name?: string;
 }
 
+/** What a person wrote to the customer, or what became of the request for one, in fixed words. */
+export interface HandoffMessage {
+  readonly id: string;
+  readonly at: string;
+  readonly from: 'person' | 'platform';
+  readonly name: string;
+  readonly text: string;
+}
+
+/** Where the customer's request for a person stands. */
+export interface Handoff {
+  readonly state: 'waiting' | 'taken' | 'none' | 'unknown';
+  readonly queue?: string;
+  readonly messages: readonly HandoffMessage[];
+  readonly signIn?: string;
+  readonly leave?: { readonly id: string; readonly label: string };
+  readonly askAgainMs?: number;
+}
+
 export interface Reply {
   readonly status: string;
   readonly text: string;
   readonly ui: readonly Payload[];
   readonly citations?: readonly { readonly title?: string; readonly uri?: string; readonly place?: Place; readonly pictureCertainty?: number }[];
   readonly confirmation?: { readonly token: string; readonly summary: Payload };
+  readonly handoff?: Handoff;
   readonly error?: Failure;
 }
 
@@ -48,6 +68,8 @@ export interface Opened {
   /** How the business calls its assistant, and its color. */
   readonly brand?: { readonly name: string; readonly color?: string };
   readonly signedIn: boolean;
+  /** People answer here: a request of an earlier conversation may be open. */
+  readonly people?: boolean;
   readonly requiredConsent: readonly string[];
 }
 

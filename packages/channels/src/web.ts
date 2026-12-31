@@ -1,7 +1,7 @@
 /** The web channel: what a browser or an app of the tenant sends and gets over the public API. */
 import {
   ErrorCodes, PlatformError, canonicalJson, cryptoRegistry, tenantIdOf,
-  type ChannelAdapter, type Citation, type ConfirmationRequest, type CryptoRegistry, type Disclosure, type IsoTimestamp, type JsonValue, type Locale, type Principal, type PublicError,
+  type ChannelAdapter, type Citation, type ConfirmationRequest, type CryptoRegistry, type Disclosure, type HandoffView, type IsoTimestamp, type JsonValue, type Locale, type Principal, type PublicError,
   type TenantScope, type TurnEvent, type TurnRequest, type TurnResponse, type TurnStatus, type UiAction, type UiPayload,
 } from '@ameen/kernel';
 import type { ChatBody } from './body.js';
@@ -26,6 +26,8 @@ export interface WebReply {
   readonly receiptIds: readonly string[];
   readonly disclosure?: Disclosure;
   readonly confirmation?: ConfirmationRequest;
+  /** Where the customer's request for a person stands, and what people wrote. */
+  readonly handoff?: HandoffView;
   readonly error?: PublicError;
 }
 
@@ -56,10 +58,10 @@ export function createWebChannel(options: { readonly crypto?: Pick<CryptoRegistr
   };
   const fromResponse = (scope: TenantScope, response: TurnResponse): WebReply => {
     own(scope, response);
-    const { sessionId, turnId, status, locale, text, ui, citations, receiptIds, disclosure, confirmation, error } = response;
+    const { sessionId, turnId, status, locale, text, ui, citations, receiptIds, disclosure, confirmation, handoff, error } = response;
     return {
       sessionId, turnId, status, locale, text, ui: ui.map(soundPayload), citations, receiptIds,
-      ...(disclosure ? { disclosure } : {}), ...(confirmation ? { confirmation: { ...confirmation, summary: soundPayload(confirmation.summary) } } : {}), ...(error ? { error } : {}),
+      ...(disclosure ? { disclosure } : {}), ...(confirmation ? { confirmation: { ...confirmation, summary: soundPayload(confirmation.summary) } } : {}), ...(handoff ? { handoff } : {}), ...(error ? { error } : {}),
     };
   };
   const toEvent = (scope: TenantScope, event: TurnEvent): WebEvent => {

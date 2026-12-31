@@ -1,6 +1,7 @@
 /** Arabic. */
 import type { Texts } from './en.js';
 import { arActions } from './ar-actions.js';
+import { arCases } from './ar-cases.js';
 import { arConnect } from './ar-connect.js';
 import { arEvidence } from './ar-evidence.js';
 import { arExport } from './ar-export.js';
@@ -12,7 +13,7 @@ import { arSummary } from './ar-summary.js';
 import { arWorkflows } from './ar-workflows.js';
 
 export const ar: Texts = {
-  ...arActions, ...arConnect, ...arEvidence, ...arExport, ...arFigures, ...arKnowledge, ...arModels, ...arRules, ...arSummary, ...arWorkflows,
+  ...arActions, ...arCases, ...arConnect, ...arEvidence, ...arExport, ...arFigures, ...arKnowledge, ...arModels, ...arRules, ...arSummary, ...arWorkflows,
   'u.comma': '، ', 'u.console': 'لوحة الإدارة', 'u.skip': 'انتقل إلى المحتوى', 'u.menu': 'الأقسام', 'u.signedInAs': 'تم الدخول باسم', 'u.signOut': 'تسجيل الخروج', 'u.language': 'اللغة',
   'u.signIn': 'تسجيل الدخول', 'u.signInWith': 'الدخول عبر', 'u.signInIntro': 'تنتقل إلى صفحة الدخول الخاصة بمؤسستك ثم تعود إلى هنا.', 'u.signInFailed': 'لم يكتمل تسجيل الدخول. حاول مرة أخرى، وإن تكرر ذلك فاسأل المسؤول عن الدخول.', 'u.signInStale': 'صفحة الدخول تلك استُخدمت من قبل، كما يحدث بعد الرجوع في المتصفح، فلم يُنفَّذ بها شيء. لا أحد مسجَّل الدخول هنا الآن. ابدأ تسجيل الدخول من جديد من هذه الصفحة.', 'u.noSignIn': 'لم يُعدّ دخول للموظفين على هذا العنوان.', 'u.ended': 'انتهت جلستك. سجّل الدخول مرة أخرى للمتابعة.',
   'u.ofPlatform': 'مشغّل المنصة', 'u.readOnly': 'للاطلاع فقط', 'u.readOnlyNote': 'يمكنك الاطلاع على كل ما يظهر هنا ولا يمكنك تغيير شيء. وكل ما يدل على عميل محجوب.', 'u.nothingForYou': 'لا يوجد هنا ما يخص دورك. اسأل من يمنح الأدوار في مؤسستك.',
@@ -40,7 +41,7 @@ export const ar: Texts = {
   'v.active': 'فعّال', 'v.disabled': 'معطّل', 'v.revoked': 'ملغى', 'v.draft': 'مسودة', 'v.retired': 'سابق', 'v.open': 'مفتوح', 'v.in_progress': 'قيد العمل', 'v.completed': 'مكتمل', 'v.running': 'جارٍ', 'v.overdue': 'متأخر', 'v.closed': 'مغلق', 'v.due': 'ينتظر المراجعة', 'v.done': 'تمت مراجعته',
   'v.interrupted': 'انقطع', 'v.receipt_outstanding': 'النتيجة معروفة والإيصال لم يُكتب بعد', 'v.request_unreadable': 'سجلّه تالف ولا تُقرأ نتيجته', 'v.unknown': 'بلا جواب', 'v.read': 'يقرأ', 'v.write': 'يغيّر', 'v.low': 'منخفض', 'v.medium': 'متوسط', 'v.high': 'مرتفع', 'v.critical': 'حرج', 'v.always': 'دائمًا', 'v.never': 'أبدًا', 'v.tenant': 'المستأجر', 'v.pack': 'الحزمة',
   'v.staff': 'موظف', 'v.service': 'خدمة', 'v.customer': 'عميل', 'v.agent': 'وكيل', 'v.external_agent': 'وكيل خارجي', 'v.provisioning': 'قيد الإعداد', 'v.suspended': 'موقوف', 'v.deleted': 'قيد المحو', 'v.demo': 'تجريبي', 'v.live': 'فعلي', 'v.started': 'بدأ', 'v.approval': 'شخصان', 'v.bootstrap': 'المجموعة الأولى',
-  'v.access': 'اطلاع', 'v.rectification': 'تصحيح', 'v.erasure': 'محو', 'v.portability': 'نقل', 'v.answered': 'أُجيب', 'v.needs_input': 'طُلبت معلومة', 'v.needs_step_up': 'طُلب دخول أقوى', 'v.handed_off': 'حُوِّل إلى موظف', 'v.refused': 'رُفض', 'v.policy': 'بحسب القواعد', 'v.needs_confirmation': 'طُلب تأكيد', 'v.ended': 'انتهى', 'v.abandoned': 'تُرك', 'v.served': 'خُدم', 'v.yes': 'نعم', 'v.no': 'لا',
+  'v.access': 'اطلاع', 'v.rectification': 'تصحيح', 'v.erasure': 'محو', 'v.portability': 'نقل', 'v.answered': 'أُجيب', 'v.needs_input': 'طُلبت معلومة', 'v.needs_step_up': 'طُلب دخول أقوى', 'v.handed_off': 'حُوِّل إلى موظف', 'v.with_person': 'لدى أحد الموظفين', 'v.refused': 'رُفض', 'v.policy': 'بحسب القواعد', 'v.needs_confirmation': 'طُلب تأكيد', 'v.ended': 'انتهى', 'v.abandoned': 'تُرك', 'v.served': 'خُدم', 'v.yes': 'نعم', 'v.no': 'لا',
   'v.fast': 'مباشر', 'v.routed': 'وكيل واحد', 'v.planned': 'خطة', 'v.confirmation': 'تأكيد', 'v.none': 'لا شيء', 'v.verified': 'صياغة مدققة', 'v.template': 'من النتائج', 'v.fallback': 'رُفضت الصياغة', 'v.static': 'نص ثابت',
   'i.platformModels': 'أي النماذج يجيب العملاء، وكيف يُدخل نموذج جديد: يُختبر، ثم يُسأل إلى جانب النموذج العامل، ثم يُجرَّب مع عدد قليل، ثم للجميع.', 's.modelRoutes': 'مسارات هذه العملية', 's.modelLife': 'النماذج', 'h.modelLife': 'النموذج الجديد الأسوأ أداءً يُسحب تلقائيًا.', 'v.adopted': 'موروث', 'v.registered': 'مُسمّى', 'v.checked': 'اجتاز الاختبار', 'v.shadow': 'إلى الجانب', 'v.canary': 'قيد التجربة', 'v.promoted': 'في الخدمة', 'v.rolled_back': 'مسحوب', 'v.withdrawn': 'متروك',
 };

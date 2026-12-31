@@ -152,7 +152,8 @@ export async function outcomeOf(walk: Walk, answer: Answered): Promise<Move> {
       return forCustomer(walk, true);
     }
   }
-  if (step.kind !== 'notify') walk.tell({ text: say(answer.status === 'escalated' ? 'handedOff' : 'failed', walk.locale, { title: action ? titleOf(walk, action) : sending.action }), ...about });
+  if (step.kind !== 'notify') walk.tell({ text: say(answer.status === 'escalated' ? 'escalated' : 'failed', walk.locale, { title: action ? titleOf(walk, action) : sending.action }), ...about });
+  if (step.kind !== 'notify' && answer.status === 'escalated') await walk.handOn('policy', answer.queue, { action: sending.action, receipt: answer.receiptId });
   const move = failure(walk, step, 'error' in answer ? answer.error.code : answer.status, false);
   return { ...move, changes: { ...receipts, ...(answer.status === 'escalated' ? { acted: true } : {}) } } as Move;
 }

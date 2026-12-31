@@ -14,6 +14,7 @@ const INDEXED: Readonly<Record<string, readonly string[]>> = {
   'policy.break-glass': ['review', 'createdAt'],
   'policy.changes': ['status', 'createdAt'],
   'policy.rule-sets': ['storedAt'],
+  'runtime.cases': ['state', 'queue', 'since', 'endedAt'],
   'runtime.runs': ['waitsFor', 'startedAt', 'endedAt'],
   'trust.consent.records': ['subjectId', 'withdrawn'],
   'trust.consent.versions': ['purpose', 'status'],

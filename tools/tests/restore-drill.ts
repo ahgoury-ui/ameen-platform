@@ -89,7 +89,8 @@ export async function drill(t: TestContext, place: DrillPlace): Promise<void> {
   const signingKey = JSON.stringify([cryptoRegistry.exportPrivateKey(cryptoRegistry.generateSigningKeyPair('ed25519', { kid: 'shared' }).privateKey)]);
   const secrets = { SIGNING_KEY: signingKey, SIGNING_KEY_REF: 'env:SIGNING_KEY', BACKUP_KEY: Buffer.from(cryptoRegistry.randomBytes(32)).toString('base64url'), BACKUP_KEY_REF: 'env:BACKUP_KEY' };
   const environment = { ...secrets, ...place.server };
-  const config = { store: place.store, trust: { signingKeyRef: 'env:SIGNING_KEY' } };
+  // The customers here all have one address and ask as fast as they are answered: on a fast machine that is more than 60 times a minute.
+  const config = { store: place.store, trust: { signingKeyRef: 'env:SIGNING_KEY' }, limits: { customerRequestsPerMinute: 10_000 } };
   const servers: PlatformServer[] = [];
   t.after(async () => {
     for (const server of servers) await server.stop();

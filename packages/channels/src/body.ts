@@ -9,6 +9,7 @@ export const SESSION_ID = /^[A-Za-z0-9_-]{20,128}$/;
 const KEY = /^[A-Za-z0-9._:-]{8,128}$/;
 const LOCALE = /^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8}){0,4}$/;
 const ACTION_ID = /^[A-Za-z0-9._:-]{1,128}$/;
+const MESSAGE_ID = /^[A-Za-z0-9_-]{1,64}\.\d{1,9}$/;
 const PURPOSE = /^[a-z0-9][a-z0-9_.-]{0,63}$/;
 const MAX_TEXT = 16_000;
 /** Deeper than any value a button carries. */
@@ -23,6 +24,13 @@ export interface ChatBody {
 
 export interface SessionBody {
   readonly sessionId?: string;
+  readonly locale?: string;
+}
+
+export interface MessagesBody {
+  readonly sessionId: string;
+  /** The last message the client has. */
+  readonly after?: string;
   readonly locale?: string;
 }
 
@@ -111,6 +119,12 @@ export function readConfirmBody(value: unknown): ChatBody {
 export function readSessionBody(value: unknown): SessionBody {
   const fields = fieldsOf(value, 'body', ['sessionId', 'locale']);
   return { ...optional(fields, 'sessionId', SESSION_ID), ...optional(fields, 'locale', LOCALE) };
+}
+
+/** The question of a client that waits for what people write. */
+export function readMessagesBody(value: unknown): MessagesBody {
+  const fields = fieldsOf(value, 'body', ['sessionId', 'after', 'locale']);
+  return { sessionId: text(fields, 'sessionId', SESSION_ID), ...optional(fields, 'after', MESSAGE_ID), ...optional(fields, 'locale', LOCALE) };
 }
 
 export function readConsentBody(value: unknown): ConsentBody {

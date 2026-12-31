@@ -13,6 +13,19 @@ test('two servers close the same month and send the same invoice while customers
   for (let shift = 0; shift < 12; shift += 1) await twoAtOnce(shift);
 });
 
+test('a server that counts while another one adds up what models were asked does not keep the month from being closed, and nobody is told of trouble', async () => {
+  const at = await january();
+  at.time.now = FEBRUARY;
+  at.meanwhile = async () => {
+    await at.turn('t-meanwhile');
+    await at.server().inside(({ meter }) => meter.refresh(SHOP));
+  };
+  await at.server().usage.tend();
+  assert.equal(at.meanwhile, undefined);
+  assert.deepEqual(at.trouble, []);
+  assert.deepEqual((await closedOf(at)).map(({ period }) => period), ['2027-01']);
+});
+
 test('what comes after a month was closed changes the next one, which says so; also when it takes back what was counted', async () => {
   const at = await january();
   const { inside, usage } = at.server();

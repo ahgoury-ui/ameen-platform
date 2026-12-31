@@ -174,7 +174,12 @@ class Counting implements Meter {
 
   /** One try. Two servers may both write a statement; the ledger's order says which one holds, and the other is passed over by everybody. */
   async #closeOne(scope: TenantScope, period: string, final: boolean): Promise<boolean> {
-    const tally = await this.#callsOf(scope, period);
+    // Another server that counted meanwhile keeps nothing from being closed: it is tried again from where they are.
+    const tally = await this.#callsOf(scope, period).catch((error: unknown) => {
+      if (isConflict(error)) return 'again' as const;
+      throw error;
+    });
+    if (tally === 'again') return true;
     if (!tally) return false;
     if (tally.calls > 0) await this.#append(scope, MODELS_COUNTED, `period:${period}`, { period, ...tally });
     const { state, complete } = await this.refresh(scope);

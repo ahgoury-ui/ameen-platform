@@ -64,6 +64,8 @@ export interface Office {
   entry(type: string, data: JsonObject, tenant?: string): Promise<void>;
   turn(id: string, more?: JsonObject, tenant?: string): Promise<void>;
   called(cost: string, tenant?: string): void;
+  /** Happens once, when a server next adds up what models were asked. */
+  meanwhile: (() => Promise<unknown>) | undefined;
   plan(plan: JsonObject | null, from: string, more?: JsonObject): Promise<void>;
   recount(tenant?: string): Promise<Recount>;
   records(tenant?: string): Promise<readonly LedgerRecord[]>;
@@ -117,13 +119,18 @@ export async function office(stores: readonly StoreAdapter[] = [new MemoryStore(
   const inside = <T>(work: () => Promise<T>, tenant = 'demo-shop'): Promise<T> => withTenant(tenants[tenant] as Tenant, work);
   let opened = 0;
   const made: Office = {
-    keepsMonths: undefined, store, time, failing, trouble, billing, tenants, keys: await signer.publicKeys(),
+    keepsMonths: undefined, meanwhile: undefined, store, time, failing, trouble, billing, tenants, keys: await signer.publicKeys(),
     onPlatform: async (type) => (await ledger.read(platformScope(), { limit: 1000 })).records.filter(({ kind, body }) => kind === 'entry' && (type === undefined || body['type'] === type)).map(({ body }) => body),
     server(own = billing) {
       const of = stores[(opened += 1) % stores.length] as StoreAdapter;
       const storage = seenBy(of);
       const trust = trustOn(storage);
-      const usage = { read: async ({ tenantId }: { readonly tenantId: string }, { afterSequence = 0, limit = 100 } = {}) => (calls.get(tenantId) ?? []).filter(({ sequence }) => Number(sequence) > afterSequence).slice(0, limit) };
+      const usage = { read: async ({ tenantId }: { readonly tenantId: string }, { afterSequence = 0, limit = 100 } = {}) => {
+        const other = made.meanwhile;
+        made.meanwhile = undefined;
+        await other?.();
+        return (calls.get(tenantId) ?? []).filter(({ sequence }) => Number(sequence) > afterSequence).slice(0, limit);
+      } };
       const metering = createMetering({ storage, ledger: trust.ledger, usage: usage as never, clock, onTrouble: ({ tenantId }) => void trouble.push(`limit of ${tenantId}`) });
       const deps = { storage, platform: of.platform, trust, clock, crypto: cryptoRegistry, reservedScope: () => HOME, metering, billing: own, onUsageTrouble: (what: string) => void trouble.push(what), ...(made.keepsMonths === undefined ? {} : { invoicesKeptMonths: made.keepsMonths }) } as unknown as UsageDeps;
       return { metering, usage: createTenantUsage(deps, { inside: (tenant, work) => withTenant(tenant, () => work(tenantScope(tenant.id))) }), inside: (work, tenant) => inside(() => work(metering), tenant) };

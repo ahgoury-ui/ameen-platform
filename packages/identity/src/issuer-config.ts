@@ -48,7 +48,7 @@ export interface IssuerConfig {
    * tenant. For a platform issuer it is how the tenant of a token is found.
    */
   readonly tenantClaim?: string;
-  /** How staff of this issuer sign in to the console: the authorization code flow with PKCE, as a public client. */
+  /** How staff of this issuer sign in to the console, or its customers for a channel without a sign-in of its own: the authorization code flow with PKCE, as a public client. */
   readonly signIn?: IssuerSignIn;
 }
 
@@ -159,7 +159,7 @@ function checkEndpoint(value: unknown, label: string): string {
 
 function checkSignIn(value: unknown, subjectKind: unknown, audiences: readonly string[]): IssuerSignIn {
   if (!isObject(value) || Object.keys(value).some((key) => !SIGN_IN_KEYS.includes(key))) throw invalid('signIn holds clientId, authorizationEndpoint, tokenEndpoint, scope and tenantParameter');
-  if (subjectKind !== 'staff') throw invalid('only an issuer of staff signs in to the console');
+  if (subjectKind !== 'staff' && subjectKind !== 'customer') throw invalid('only staff and customers sign in with a browser');
   const { clientId, scope, tenantParameter } = value;
   if (!isText(clientId, 512) || !audiences.includes(clientId)) throw invalid('signIn.clientId must be one of the audiences');
   if (scope !== undefined && (!isText(scope, 512) || !/^[\x21\x23-\x5b\x5d-\x7e]+( [\x21\x23-\x5b\x5d-\x7e]+)*$/.test(scope))) throw invalid('signIn.scope must be scope names with a space between them');

@@ -30,7 +30,7 @@ The record of a message outlives its content: content goes when it is answered, 
 
 **A number gives the level `identified`: we know that it is the same line, not who holds it.** It is lower than `authenticated`, so whatever needs a customer to be signed in is refused by the same rules as on the web, and no customer number of the tenant's systems is ever guessed from it.
 
-- The customer is `whatsapp:<digest>`: keyed by the tenant's key, from the provider's own id for the person where it gives one (it changes when the person takes another number), and from the number where it does not. No issuer of a tenant can hand out a name that begins so.
+- The customer is a *line*, `line:whatsapp:<digest>`: keyed by the tenant's key, from the provider's own id for the person where it gives one (it changes when the person takes another number), and from the number where it does not. No issuer of a tenant can hand out a name that begins with `line:`, and the action gateway refuses to give one to a system of the tenant as its customer.
 - *Looking the number up in the tenant's customer list* was refused: numbers are given to other people after some months, SIM cards are taken over, and families share one.
 - When the provider says that somebody changed their number, the old id loses its sign-in and its conversation.
 

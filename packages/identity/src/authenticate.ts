@@ -3,7 +3,7 @@
  * service, a token becomes whoever its issuer signs in, and no credential becomes an anonymous
  * customer only where the tenant has said so. Every refusal is recorded in the tenant's ledger.
  */
-import { isTenantId, tenantIdOf, type AuthLevel, type InboundCredential, type JsonObject, type Principal, type SecretValue, type TenantId, type TenantScope, type WriteCondition } from '@ameen/kernel';
+import { LINE_PREFIX, isTenantId, tenantIdOf, type AuthLevel, type InboundCredential, type JsonObject, type Principal, type SecretValue, type TenantId, type TenantScope, type WriteCondition } from '@ameen/kernel';
 import type { ApiKeyInternals } from './api-keys.js';
 import { forbidden, invalid, iso, reasonOf, recordedChange, recordRefusal, refusalOf, unauthenticated, writeOver, type IdentityDeps, type Outside, type Stored } from './common.js';
 import type { Recorder } from './recorder.js';
@@ -27,8 +27,8 @@ export interface Context {
 
 export const SETTINGS = 'identity.settings';
 const ACCESS = 'access';
-/** Ids a tenant's issuer may not hand out: they are how the platform names its own staff, its API keys and the customer who is nobody. */
-const RESERVED_PREFIXES = ['platform:', 'api-key:'];
+/** Ids a tenant's issuer may not hand out: they are how the platform names its own staff, its API keys, a telephone line and the customer who is nobody. */
+const RESERVED_PREFIXES = ['platform:', 'api-key:', LINE_PREFIX];
 const ANONYMOUS = 'anonymous';
 
 export interface AccessSettings {

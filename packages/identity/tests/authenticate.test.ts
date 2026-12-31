@@ -77,6 +77,7 @@ describe('who a token signs in', () => {
     assert.deepEqual([who.kind, who.id, who.tenantId, who.roles], ['staff', 'platform:op-omar', HOTEL, ['platform:operator', 'tenant_admin']]);
     await rejectsWith(f.authenticate(f.bank, bearer(staffToken({ sub: 'platform:op-omar' }))), 'unauthenticated', 'subject_reserved');
     await rejectsWith(f.authenticate(f.bank, bearer(staffToken({ sub: 'api-key:AAAA' }))), 'unauthenticated', 'subject_reserved');
+    await rejectsWith(f.authenticate(f.bank, bearer(customers.mint({ sub: 'line:whatsapp:aaaa' }))), 'unauthenticated', 'subject_reserved');
   });
 
   it('a platform token is for the one tenant it names: refused in any other, and refused everywhere when it names none', async () => {

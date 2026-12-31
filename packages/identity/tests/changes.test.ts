@@ -58,7 +58,7 @@ describe('an issuer as a change for two people', () => {
     }
   });
 
-  it('says how staff sign in to the console, and only an issuer of staff does', async () => {
+  it('says how staff sign in to the console, and customers for a channel without a sign-in; the two are never offered for each other', async () => {
     const f = fixture();
     const signInOf = { clientId: AUDIENCE, authorizationEndpoint: 'https://staff.demo-bank.example/authorize', tokenEndpoint: 'https://staff.demo-bank.example/token' };
     await apply(f, ISSUER_CHANGE, await f.changes.issuer(f.bank, { config: config({ signIn: signInOf }) }));
@@ -67,7 +67,13 @@ describe('an issuer as a change for two people', () => {
     for (const bad of [{ ...signInOf, clientId: 'other' }, { ...signInOf, tokenEndpoint: 'http://token.example/' }, { ...signInOf, clientSecret: 'x' }, { ...signInOf, scope: 'a"b' }]) {
       await rejectsWith(f.changes.issuer(f.bank, { config: config({ signIn: bad }) }), 'validation_failed');
     }
-    await rejectsWith(f.changes.issuer(f.bank, { config: config({ subjectKind: 'customer', signIn: signInOf }) }), 'validation_failed');
+    assert.ok(await f.changes.issuer(f.bank, { config: config({ subjectKind: 'service' }) }));
+    await rejectsWith(f.changes.issuer(f.bank, { config: config({ subjectKind: 'service', signIn: signInOf }) }), 'validation_failed');
+    assert.deepEqual(await f.customerSignInIssuers(f.bank), []);
+    const theirs = { issuer: 'https://customers.demo-bank.example', audiences: [AUDIENCE], algorithms: ['EdDSA'], jwks: { keys: [keys.jwk] }, subjectKind: 'customer', signIn: signInOf };
+    await apply(f, ISSUER_CHANGE, await f.changes.issuer(f.bank, { config: theirs }));
+    assert.deepEqual((await f.customerSignInIssuers(f.bank)).map(({ issuer }) => issuer), [theirs.issuer]);
+    assert.deepEqual((await f.signInIssuers(f.bank)).map(({ issuer }) => issuer), [ISSUER], 'customers are not offered the console');
   });
 });
 

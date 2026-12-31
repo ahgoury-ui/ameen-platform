@@ -7,16 +7,13 @@
  */
 import type { CryptoRegistry } from './crypto/index.js';
 import { canonicalJson } from './json.js';
+import { lettersOf } from './line.js';
 
 const NAME = /^ses_[a-h]{44}$/;
-const BASE64URL = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
-/** 22 characters of a digest are 132 bits: nobody finds two sessions of one name. */
-const KEPT = 22;
-const letter = (eighth: number): string => 'abcdefgh'[eighth] as string;
 
 export function sessionName(crypto: Pick<CryptoRegistry, 'hash'>, tenantId: string, sessionId: string): string {
   const { value } = crypto.hash('sha-256', canonicalJson(['ameen.session-v1', tenantId, sessionId]));
-  return `ses_${[...value.slice(0, KEPT)].map((sign) => BASE64URL.indexOf(sign)).map((six) => letter(six >> 3) + letter(six & 7)).join('')}`;
+  return `ses_${lettersOf(value)}`;
 }
 
 /** For whoever looks for a session: by the name records have for it, or by its id. */

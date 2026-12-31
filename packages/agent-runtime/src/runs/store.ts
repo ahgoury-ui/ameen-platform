@@ -6,7 +6,7 @@
  */
 import { ErrorCodes, canonicalJson, createPersonIndex, isPlatformError, type CryptoRegistry, type DocumentQuery, type DocumentStore, type ErasurePort, type JobQueue, type JsonObject, type KeyValueStore, type PersonIndex, type TenantScope } from '@ameen/kernel';
 import { BOUNDS, type RunRecord } from './types.js';
-import { RunFault } from './values.js';
+import { RunFault, fitsRun } from './values.js';
 
 /** The collection the runs are in, and the queue of the jobs that look at them. */
 export const RUNS = 'runtime.runs';
@@ -56,7 +56,7 @@ export class RunStore {
   /** A job that looks at the run at a time. More than one does no harm. */
   async look(scope: TenantScope, runId: string, at: number): Promise<void> {
     // Without a key against doubles: the job that runs now would be taken for the one that is asked for.
-    await this.#deps.jobs.enqueue(scope, { queue: RUNS, payload: { runId }, runAt: new Date(at).toISOString() });
+    await this.#deps.jobs.enqueue(scope, { queue: RUNS, payload: { runId, at }, runAt: new Date(at).toISOString() });
   }
 
   async read(scope: TenantScope, runId: string): Promise<Held | undefined> {
@@ -70,7 +70,8 @@ export class RunStore {
   }
 
   async #put(scope: TenantScope, record: RunRecord, version: number): Promise<number> {
-    if (canonicalJson(record as unknown as JsonObject).length > BOUNDS.runChars) throw new RunFault('too_large');
+    // The end of a run is always written: it holds no value any more, and what is said once more.
+    if (record.waitsFor !== 'ended' && canonicalJson(record as unknown as JsonObject).length > BOUNDS.runChars) throw new RunFault('too_large');
     try {
       return (await this.#deps.documents.put(scope, RUNS, record.id, record as unknown as JsonObject, { ifVersion: version })).version;
     } catch (error) {
@@ -79,11 +80,16 @@ export class RunStore {
   }
 
   /** Whoever holds a run may stop at any moment, so no time to wait until stands in it meanwhile. */
-  readonly #leased = ({ lookAt: _before, ...record }: RunRecord): RunRecord => ({ ...record, lease: { holder: this.#deps.holder, until: this.#deps.now() + this.#deps.leaseMs } });
+  #leased({ lookAt: _before, ...record }: RunRecord, taken: boolean): RunRecord {
+    const until = this.#deps.now() + this.#deps.leaseMs;
+    const job = taken ? until : record.lease?.job;
+    return { ...record, lease: { holder: this.#deps.holder, until, ...(job === undefined ? {} : { job }) } };
+  }
 
   /** Keeps a new run and holds it. The person is noted first, so that nothing is kept that a request about their data does not find. */
   async create(scope: TenantScope, fresh: RunRecord, stamp: string | undefined): Promise<Held> {
-    const record = this.#leased(fresh);
+    if (!fitsRun(fresh.flow)) throw new RunFault('too_large');
+    const record = this.#leased(fresh, true);
     const { id, customerId } = record;
     await this.look(scope, id, record.lease?.until ?? 0);
     await this.#all.add(scope, customerId, id);
@@ -103,7 +109,7 @@ export class RunStore {
   async take(scope: TenantScope, { record, version }: Held): Promise<Held | undefined> {
     if (record.lease && record.lease.until > this.#deps.now()) return undefined;
     const stamp = await this.#deps.erasures?.stamp(scope, record.customerId);
-    const taken = this.#leased(record);
+    const taken = this.#leased(record, true);
     await this.look(scope, record.id, taken.lease?.until ?? 0);
     try {
       return { record: taken, version: await this.#put(scope, taken, version), ...(stamp === undefined ? {} : { stamp }) };
@@ -115,7 +121,7 @@ export class RunStore {
 
   /** Writes the next state and goes on holding the run. */
   async save(scope: TenantScope, held: Held, record: RunRecord): Promise<Held> {
-    const next = this.#leased(record);
+    const next = this.#leased(record, false);
     return { ...held, record: next, version: await this.#put(scope, next, held.version) };
   }
 
@@ -198,8 +204,9 @@ export class RunStore {
       const { items } = await this.#deps.documents.query<JsonObject>(scope, RUNS, { where: { waitsFor: 'ended' }, orderBy: { field: 'endedAt', direction: 'asc' }, limit: 100 });
       const old = items.map(({ value, version }) => ({ record: value as unknown as RunRecord, version })).filter(({ record }) => record.endedAt < before);
       for (const { record, version } of old) {
-        // The run first: an index that points to nothing does no harm, and a run no index names could not be erased.
-        if (await this.#deps.documents.delete(scope, RUNS, record.id, { ifVersion: version }).catch((error: unknown) => (isConflict(error) ? false : Promise.reject(error)))) removed += 1;
+        // The run first: an index that points to nothing does no harm, and a run no index names could not be erased. One that somebody wrote to meanwhile stays, and stays named.
+        if (!(await this.#deps.documents.delete(scope, RUNS, record.id, { ifVersion: version }).catch((error: unknown) => (isConflict(error) ? false : Promise.reject(error))))) continue;
+        removed += 1;
         await this.#forget(scope, record);
       }
       if (old.length < 100) return removed;

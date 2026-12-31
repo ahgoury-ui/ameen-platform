@@ -17,9 +17,10 @@ import { fromHints } from '../slots.js';
 import { localized } from '../text.js';
 import { BY_RULES, type Filling, type Part, type RunAsking, type TurnContext } from '../types.js';
 import type { Said } from './moves.js';
+import type { RunsOfTurn } from './news.js';
 import { RunLost, type Held, type RunStore } from './store.js';
 import { BOUNDS, type FlowView, type RunRecord, type StepView } from './types.js';
-import { argumentsOf, lasts, stepOf, underWay } from './values.js';
+import { argumentsOf, fitsRun, lasts, stepOf, underWay } from './values.js';
 import { Walk, type Answer, type GatewayAsks } from './walk.js';
 
 const RULE = 'workflow:';
@@ -57,17 +58,22 @@ async function stepped(ctx: TurnContext, idOf: (key: string) => string, take: (w
   const runs = storeOf(ctx);
   const crypto = ctx.options.crypto ?? cryptoRegistry;
   let own: Pick<Met, 'record' | 'asks'> = {};
-  const result = await ctx.journal.step('run', async ({ key }) => {
-    if (ctx.journal.resumed > 0) return { state: 'standing', id: idOf(key), lines: [] };
+  let walk: Walk | undefined;
+  const result = await ctx.journal.step('run', async ({ key, interrupted }) => {
+    // What the try before this one sent is not on record where that one was cut off.
+    if (ctx.journal.resumed > 0) return { state: 'standing', id: idOf(key), lines: [], wrote: interrupted };
     try {
-      const walk = await take(({ held, answer, yes }) => new Walk({ caller: ctx, runs, crypto, here: true, ...(yes === undefined ? {} : { yes }) }, held, answer), key);
-      if (typeof walk === 'string') return { state: walk, lines: [] };
+      const met = await take(({ held, answer, yes }) => (walk = new Walk({ caller: ctx, runs, crypto, here: true, ...(yes === undefined ? {} : { yes }) }, held, answer)), key);
+      if (typeof met === 'string') return { state: met, lines: [], wrote: false };
+      walk = met;
       await walk.go();
       own = { record: walk.record, ...(walk.asks ? { asks: walk.asks } : {}) };
-      return { state: 'stepped', run: walk.record.id, lines: walk.said as unknown as JsonValue } as JsonObject;
+      return { state: 'stepped', run: walk.record.id, lines: walk.said as unknown as JsonValue, wrote: walk.wrote } as JsonObject;
     } catch (error) {
-      if (error instanceof RunLost) return { state: 'busy', lines: [] };
+      if (error instanceof RunLost) return { state: 'busy', lines: [], wrote: walk?.wrote ?? false };
       throw error;
+    } finally {
+      if (walk?.wrote && ctx.runs) ctx.runs.wrote = true;
     }
   }) as unknown as Met & { readonly run?: string; readonly id?: string };
   if (result.run !== undefined) ctx.runs?.tell(result.run, result.lines.map((line) => line.text));
@@ -89,7 +95,8 @@ export function flowOf(ctx: TurnContext, { route }: Intent): FlowView | undefine
   if (!ctx.runs || ctx.mode !== 'normal' || decidedBy !== 'rule' || !ruleId?.startsWith(RULE) || tentative || !customerInPerson(ctx)) return undefined;
   if (!action || !allowedAt(ctx, action, action.minStrategyLevel)) return undefined;
   const id = ruleId.slice(RULE.length, ruleId.lastIndexOf(':'));
-  return ctx.view.flows.find((flow) => flow.id === id);
+  // Two packs of a tenant may have a workflow of the same name. No two have the same action, and it is the first action the rule was made from.
+  return ctx.view.flows.find((flow) => flow.id === id && flow.steps.find(({ kind }) => kind === 'action')?.action === action.id);
 }
 
 /** Everyone the run counts as: none of them approves anything of it. */
@@ -186,6 +193,11 @@ export async function beginRun(ctx: TurnContext, intent: Intent, flow: FlowView)
   const action = intent.route.action as ActionDef;
   if ((await consentTo(ctx, action)) !== 'given') return [await refuse(ctx, intent, action, 'consent', ErrorCodes.CONSENT_MISSING, action.minStrategyLevel)];
   if ((ctx.runs?.open.filter(({ record }) => record.waitsFor !== 'ended').length ?? 0) + (ctx.runs?.begun ?? 0) >= BOUNDS.openRuns) return [fixed(ctx, intent, 'runTooMany', { outcome: 'refused', status: 'refused', error: { code: ErrorCodes.RATE_LIMITED, message: publicMessageFor(ErrorCodes.RATE_LIMITED), retryable: false } })];
+  // Before anything of it is written. The loader refuses such a workflow; a stored overlay may be older than that.
+  if (!fitsRun(flow)) {
+    await ctx.audit('runtime.run.refused', `workflow:${flow.id}`, { requestId: ctx.turnId, workflow: flow.id, reason: 'too_large' });
+    return [text(ctx, intent, say('runTooLarge', ctx.locale, { title: localized(flow.title, ctx.locale) || flow.id }), { outcome: 'refused', status: 'refused', error: { code: ErrorCodes.UNAVAILABLE, message: publicMessageFor(ErrorCodes.UNAVAILABLE), retryable: false } })];
+  }
   const first = stepOf(flow, flow.start);
   const subject = first?.kind === 'ask' ? subjectOf(ctx, flow, first) : undefined;
   const values = subject && intent.matcher ? fromHints(subject.action, subject.tool, intent.matcher, {}, ctx.when) : undefined;
@@ -193,7 +205,7 @@ export async function beginRun(ctx: TurnContext, intent: Intent, flow: FlowView)
     const at = new Date(ctx.now()).toISOString();
     const packVersion = (await ctx.options.packs.packs(ctx.scope)).find(({ id }) => id === flow.pack)?.version ?? '';
     const record: RunRecord = {
-      id: runIdOf(key), flow: { ...flow, packVersion }, customerId: customer.id as string, locale: ctx.locale, persons: personsIn(ctx), startedAt: at,
+      id: runIdOf(key), flow: { ...flow, packVersion }, customerId: customer.id as string, level: customer.authLevel, locale: ctx.locale, persons: personsIn(ctx), startedAt: at,
       at: flow.start, taken: 0, history: [], waitsFor: 'nobody', endedAt: '', values: {}, decisions: [], events: [], said: [], receipts: [],
     };
     await ctx.options.ledger.append(ctx.scope, { type: 'runtime.run.started', actor: { kind: 'customer', id: record.customerId }, subject: `run:${record.id}`, data: { workflow: flow.id, pack: flow.pack, version: packVersion, digest: flow.digest }, occurredAt: at });
@@ -226,6 +238,7 @@ async function assent(ctx: TurnContext, asking: RunAsking): Promise<Part[]> {
     const walk = walkOf({ held: found });
     // From here on whoever finds the run asks what became of it, and does not wait for an answer that was given.
     await walk.save({ wait: undefined, waitsFor: 'nobody' });
+    walk.wrote = true;
     if (action) walk.answer = { outcome: await answerForRun(ctx, { token: asking.token ?? '', ...(asking.key === undefined ? {} : { key: asking.key }), action, level: action.minStrategyLevel, chosenBy: BY_RULES }, true) };
     return walk;
   });
@@ -290,9 +303,16 @@ async function valued(ctx: TurnContext, intent: Intent, asking: RunAsking, recor
 
 /** A run that waits for its customer, after the answer to something else: one, and only where nothing else is asked. */
 export async function askWaiting(ctx: TurnContext): Promise<Part[]> {
-  if (!ctx.runs || ctx.journal.resumed > 0 || ctx.mode !== 'normal' || ctx.dialogue.question || !customerInPerson(ctx)) return [];
-  for (const { record: { id } } of ctx.runs.open) {
-    const record = ctx.runs.told.has(id) ? undefined : (await storeOf(ctx).read(ctx.scope, id))?.record;
+  if (!ctx.runs || ctx.journal.resumed > 0 || ctx.mode !== 'normal' || !customerInPerson(ctx)) return [];
+  const { mention, hidden } = ctx.runs;
+  const waits = ({ record }: Held): boolean => record.said.length > 0 || (record.wait?.for === 'customer' && ctx.now() < record.wait.until);
+  const others = mention && hidden.some(waits) ? [fixed(ctx, intentOf(ctx, { action: '' }), 'runSignIn')] : [];
+  return [...others, ...(ctx.dialogue.question ? [] : await askShown(ctx, ctx.runs))];
+}
+
+async function askShown(ctx: TurnContext, runs: RunsOfTurn): Promise<Part[]> {
+  for (const { record: { id } } of runs.shown) {
+    const record = runs.told.has(id) ? undefined : (await storeOf(ctx).read(ctx.scope, id))?.record;
     if (record?.wait?.for !== 'customer' || ctx.now() >= record.wait.until || record.lease || !lasts(record)) continue;
     const flow = record.flow.steps.find(({ action }) => action !== undefined);
     const intent = intentOf(ctx, { action: flow?.action ?? '' });

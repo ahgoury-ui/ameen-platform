@@ -1,5 +1,6 @@
 /** What the steps of a workflow read, compare and wait for: checked when a pack or an overlay is loaded, so that a run does not find it out. Decision 0122. */
 import type { ActionDoc, StepDoc as Step, WorkflowDoc } from './format.js';
+import { canonicalJson, type JsonObject } from './kernel.js';
 import { covers, tokensOf } from './pointer.js';
 import type { Issues } from './schema.js';
 
@@ -10,6 +11,14 @@ const LONGEST: Partial<Record<Step['kind'], number>> = { approval: 30, wait: 90 
 
 /** A time such as `48h`, in minutes. */
 export const minutesOf = (span: string): number => Number(span.slice(0, -1)) * MINUTES[span.slice(-1) as keyof typeof MINUTES];
+
+/** What a run may hold of its workflow, in characters. It has as much again for its values and for what became of it. The runtime has the same number. */
+export const WORKFLOW_CHARS = 32 * 1024;
+
+export function checkSize({ id, title, start, steps }: WorkflowDoc, issues: Issues): void {
+  const size = canonicalJson({ id, title, start, steps } as unknown as JsonObject).length;
+  if (size > WORKFLOW_CHARS) issues.add(`workflow ${id}`, `has ${size} characters without its patterns, and a run can hold ${WORKFLOW_CHARS}: use shorter texts or fewer steps`);
+}
 
 /** Every step this one may go on to. */
 export const after = (step: Step): readonly string[] =>
@@ -78,14 +87,16 @@ function givenBefore(flow: WorkflowDoc): ReadonlyMap<string, ReadonlySet<string>
   return known;
 }
 
-function leadsTo(flow: WorkflowDoc, from: string | undefined, to: string): boolean {
+/** Whether some way leads there. `past`: a step such a way may not go through. */
+function leadsTo(flow: WorkflowDoc, from: string | undefined, to: string, past: (step: Step) => boolean = () => false): boolean {
   const seen = new Set<string>();
   const queue = from === undefined ? [] : [from];
   for (let id = queue.pop(); id !== undefined; id = queue.pop()) {
     if (id === to) return true;
     if (seen.has(id)) continue;
     seen.add(id);
-    queue.push(...after(flow.steps.find((step) => step.id === id) ?? { id, kind: 'end' }));
+    const step = flow.steps.find((one) => one.id === id);
+    if (step && !past(step)) queue.push(...after(step));
   }
   return false;
 }
@@ -96,6 +107,14 @@ export function checkApproval(step: Step, flow: WorkflowDoc, at: string, issues:
   const covered = flow.steps.find(({ id }) => id === step.covers);
   if (covered?.kind !== 'action') return issues.add(at, `covers ${step.covers}, which is not an action step`);
   if (!leadsTo(flow, step.next, covered.id)) issues.add(at, `covers ${covered.id}, which its next does not lead to`);
+  // Every way of the graph is looked at, also one no run can take: such a workflow is refused rather than let through.
+  // The same action with the same values in another step is the same thing.
+  const what = ({ action, arguments: given = {} }: Step): string => canonicalJson([action ?? '', given as unknown as JsonObject]);
+  for (const same of flow.steps.filter((one) => one.kind === 'action' && what(one) === what(covered))) {
+    for (const way of ['onRefused', 'onExpired'] as const) {
+      if (leadsTo(flow, step[way], same.id, ({ kind, covers: other }) => kind === 'approval' && other === same.id)) issues.add(at, `covers ${covered.id}, and its ${way} leads to ${same.id} without another approval of that`);
+    }
+  }
   const known = givenBefore(flow).get(step.id);
   for (const { from } of Object.values(covered.arguments ?? {})) {
     if (from !== undefined && known && !known.has(tokensOf(from)?.[0] ?? '')) issues.add(at, `covers ${covered.id}, which reads ${from}, and that is not known on every way to here`);

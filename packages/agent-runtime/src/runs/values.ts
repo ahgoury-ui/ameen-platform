@@ -30,6 +30,9 @@ export function given(values: RunRecord['values'], from: string): JsonValue | un
   return Object.hasOwn(values, step) ? valueAt(values[step], rest) : undefined;
 }
 
+/** Whether a run can hold the workflow and still work: a stored overlay may be older than the check of the loader. */
+export const fitsRun = ({ id, title, start, steps }: FlowView): boolean => canonicalJson({ id, title, start, steps } as unknown as JsonObject).length <= BOUNDS.flowChars;
+
 export const stepOf = (flow: FlowView, id: string): StepView | undefined => flow.steps.find((step) => step.id === id);
 
 /** Whether something outside the conversation has happened for a run. Then it does not end because its customer talks of something else. */
@@ -106,15 +109,20 @@ function put(into: Record<string, unknown>, path: readonly string[], value: Json
   put(inner, rest, value);
 }
 
-/** Of a result only what a step of the workflow reads. The rest is in no run. */
-export function worthKeeping(flow: FlowView, stepId: string, result: JsonValue): JsonObject {
+/**
+ * Of a result only what a step of the workflow reads. The rest is in no run. The action was carried
+ * out, whatever its result is like: a value that is too large is left out and does not make a
+ * failure of it. A step that reads it finds nothing there.
+ */
+export function worthKeeping(flow: FlowView, stepId: string, result: JsonValue): { readonly values: JsonObject; readonly whole: boolean } {
   const kept: Record<string, unknown> = {};
+  let whole = true;
   for (const pointer of new Set(flow.steps.flatMap(reads))) {
     const [step, ...rest] = tokens(pointer);
     const value = step === stepId && rest.length > 0 ? valueAt(result, rest) : undefined;
     if (value === undefined) continue;
-    if (canonicalJson(value).length > BOUNDS.valueChars) throw new RunFault('value_too_large');
-    put(kept, rest, value);
+    if (canonicalJson(value).length > BOUNDS.valueChars) whole = false;
+    else put(kept, rest, value);
   }
-  return kept as JsonObject;
+  return { values: kept as JsonObject, whole };
 }

@@ -6,7 +6,7 @@
 import type { PackContent } from './content.js';
 import { ADDED_WORKFLOW_PREFIX, type ActionDoc, type StepDoc as Step, type WorkflowDoc } from './format.js';
 import type { Issues } from './schema.js';
-import { after, checkApproval, checkBranch, checkSource, checkTimes } from './workflow-values.js';
+import { after, checkApproval, checkBranch, checkSize, checkSource, checkTimes } from './workflow-values.js';
 
 const LAST: ReadonlySet<Step['kind']> = new Set(['end', 'handoff']);
 type Parts = { readonly needs: readonly (keyof Step)[]; readonly may: readonly (keyof Step)[] };
@@ -87,6 +87,7 @@ export function checkWorkflows(content: PackContent, actions: ReadonlyMap<string
     if (ids.size !== flow.steps.length) issues.add(`workflow ${flow.id}`, 'has two steps with one id');
     for (const step of flow.steps) checkStep(step, flow, actions, issues);
     checkWays(flow, issues);
+    checkSize(flow, issues);
   }
 }
 

@@ -24,6 +24,9 @@ interface Asked {
 
 const titleOf = (walk: Walk, action: ActionDef): string => localized(action.title, walk.locale) || action.id;
 
+/** Answers that say that no action was started. */
+const NOTHING_STARTED: ReadonlySet<Answered['status']> = new Set(['confirmation_required', 'step_up_required', 'denied', 'held']);
+
 /** What an action step asks for, with the values as they are now. */
 export function askedBy(walk: Walk, step: StepView): Asked {
   const { view } = walk.caller;
@@ -80,7 +83,10 @@ export async function atAction(walk: Walk, step: StepView): Promise<Move> {
   const attempt = (record.tries ?? 0) + 1;
   const sending: Sending = { step: step.id, taken: record.taken, attempt, key: `run:${record.id}:${record.taken}:${attempt}`, action: action.id, digest, args, since: new Date(walk.now).toISOString(), ...(stage.here ? { present: true } : {}) };
   await walk.save({ sending, tries: attempt, wait: undefined, waitsFor: 'nobody' });
+  const before = walk.wrote;
+  walk.wrote = before || action.access === 'write';
   const answer = await requestForRun(caller, { action, args, level: action.minStrategyLevel, agentId, ...(walk.record.assent ? { yes: walk.record.assent.digest } : {}) }, sending.key);
+  if (NOTHING_STARTED.has(answer.status)) walk.wrote = before;
   return outcomeOf(walk, answer);
 }
 
@@ -128,7 +134,11 @@ export async function outcomeOf(walk: Walk, answer: Answered): Promise<Move> {
     const write = action?.access !== 'read';
     const own = localized(step.text, walk.locale);
     if (step.kind !== 'notify') walk.tell({ text: own || (write ? say('done', walk.locale, { title: action ? titleOf(walk, action) : sending.action }) : ''), ...(own ? { own: true as const } : {}), ...about });
-    return { to: 'next', step: step.next, changes: { ...receipts, ...(write ? { acted: true } : {}), ...(step.kind === 'notify' ? {} : { values: { ...record.values, [step.id]: worthKeeping(flow, step.id, answer.result) } }) } };
+    const facts = { ...receipts, ...(write ? { acted: true as const } : {}) };
+    if (step.kind === 'notify') return { to: 'next', step: step.next, changes: facts };
+    const { values, whole } = worthKeeping(flow, step.id, answer.result);
+    // What an earlier visit of the step gave is not what it gives now.
+    return { to: 'next', step: step.next, ...(whole ? {} : { notKept: true as const }), changes: { ...facts, values: { ...record.values, [step.id]: values } }, least: { ...facts, values: { ...record.values, [step.id]: {} } } };
   }
   const missing = (answer.status === 'denied' || answer.status === 'failed') && answer.error.code === ErrorCodes.CREDENTIAL_MISSING;
   if (step.kind !== 'notify' && (answer.status === 'step_up_required' || missing)) {
@@ -195,7 +205,9 @@ export async function resolveSending(walk: Walk): Promise<Move | undefined> {
     if (found.state === 'settled') return outcomeOf(walk, found.outcome);
     if (wait?.for === 'second' && now < wait.until) return walk.keep(wait, now + BOUNDS.lookAgainMs);
     const read = caller.view.actions.get(sending.action)?.access === 'read';
-    if (!read && (found.state === 'none' || found.state === 'in_progress')) return unknown(walk, sending, step);
+    // The gateway asked the customer, and they did not answer: a yes takes the wait away before it is sent, so nothing was started. That the gateway forgot its question says no more than that.
+    const unanswered = wait?.for === 'customer' && wait.what === 'presence';
+    if (!read && (found.state === 'in_progress' || (found.state === 'none' && !unanswered))) return unknown(walk, sending, step);
   }
   if (wait?.for === 'second') return closeFirst(walk, sending, () => failure(walk, step, 'second_person'));
   if (wait?.for !== 'customer') return closed(walk, sending, step);

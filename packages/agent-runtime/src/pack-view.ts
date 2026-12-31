@@ -113,7 +113,7 @@ function ruleOf(row: Readonly<Record<string, JsonValue>>): RuleView {
   return { id: text(row['id']), all: texts(row['all']), none: texts(row['none']), agent: text(row['agent']), ...(subAgent ? { subAgent } : {}), ...(action ? { action } : {}), ...(row['after'] === 'rules' || row['after'] === 'patterns' ? { after: row['after'] } : {}) };
 }
 
-/** A workflow that names how it is asked for leads to its first action; running its other steps is not this engine's work. */
+/** A workflow that names how it is asked for leads to its first action. For whom a run of it begins is decided in `runs/talk.ts`. */
 function ruleOfWorkflow(row: Readonly<Record<string, JsonValue>>, home: PackView['home']): RuleView[] {
   const patterns = texts(row['patterns']);
   const action = text(rows(row['steps']).find((step) => step['kind'] === 'action')?.['action']);

@@ -4,9 +4,9 @@ import { ErrorCodes, PlatformError } from '@ameen/kernel';
 import type { RunStore } from './store.js';
 import type { RunRecord } from './types.js';
 
-function shown({ id, flow, startedAt, endedAt, history, waitsFor, wait, values, sending, decisions, events, said, receipts, outcome, locale }: RunRecord): JsonObject {
+function shown({ id, flow, startedAt, endedAt, history, waitsFor, wait, values, sending, decisions, events, said, receipts, outcome, locale, level }: RunRecord): JsonObject {
   return JSON.parse(JSON.stringify({
-    kind: 'workflow', runId: id, workflow: flow.id, title: flow.title, version: flow.packVersion, locale, startedAt, ...(endedAt === '' ? {} : { endedAt }), steps: history, waitsFor, ...(wait ? { waitsUntil: new Date(wait.until).toISOString() } : {}),
+    kind: 'workflow', runId: id, workflow: flow.id, title: flow.title, version: flow.packVersion, locale, signedIn: level, startedAt, ...(endedAt === '' ? {} : { endedAt }), steps: history, waitsFor, ...(wait ? { waitsUntil: new Date(wait.until).toISOString() } : {}),
     values, ...(sending ? { requested: { action: sending.action, arguments: sending.args, since: sending.since } } : {}),
     // That somebody decided, and what: who it was is about them.
     decisions: decisions.map(({ step, covers, accepted, at }) => ({ step, covers, accepted, at })), events, said, receipts, ...(outcome ? { outcome } : {}),

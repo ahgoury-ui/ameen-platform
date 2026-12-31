@@ -65,6 +65,12 @@ const SPOILED: readonly [title: string, spoil: (tree: Tree) => void, message: Re
   ['the mark in a pack that says 2', (t) => { t['pack.json'].format = 2; t['workflows/cancel.json'].steps[0].kind = 'collect'; delete t['workflows/refund.json']; }, /orders\.tell: notifies is of format 3, and pack\.json says 2/],
   ['the old word in a pack that says 3', (t) => (t['workflows/cancel.json'].steps[0].kind = 'collect'), /step ask: is called ask in format 3/],
   ['a name that is for tenants', (t) => (t['workflows/refund.json'].id = 'x-refund'), /may not start with x-/],
+  // Size
+  ['a workflow no run could hold', (t) => (step(t, 'done').text = both('x'.repeat(1990)), t['workflows/refund.json'].steps.push(...Array.from({ length: 9 }, (_, n) => ({ id: `s${n}`, kind: 'say', text: both('y'.repeat(1990)), next: n === 8 ? 'done' : `s${n + 1}` }))), step(t, 'tell').next = 's0'), /workflow refund: has \d{5} characters without its patterns, and a run can hold 32768/],
+  // Ways around an approval
+  ['a no that leads to the action all the same', (t) => (step(t, 'approve').onRefused = 'parcel'), /covers do, and its onRefused leads to do without another approval/],
+  ['no answer that leads to the action all the same', (t) => (step(t, 'approve').onExpired = 'do'), /covers do, and its onExpired leads to do without another approval/],
+  ['a no that leads to the same action in another step', (t) => { t['workflows/refund.json'].steps.push({ ...step(t, 'do'), id: 'twin' }); step(t, 'approve').onRefused = 'twin'; }, /its onRefused leads to twin without another approval/],
   // Parts
   ['an approval of nothing', (t) => delete step(t, 'approve').covers, /is a approval and has no covers/],
   ['an approval without a time', (t) => delete step(t, 'approve').within, /is a approval and has no within/],
@@ -120,6 +126,18 @@ for (const [title, spoil, message] of SPOILED) {
     assert.throws(() => check(tree), codeOf('validation_failed', message));
   });
 }
+
+test('after a no a workflow may ask staff again, or do something else', () => {
+  const again = shop();
+  step(again, 'approve').onRefused = 'pause';
+  Object.assign(step(again, 'pause'), { next: 'approve' });
+  step(again, 'do').next = 'tell';
+  assert.doesNotThrow(() => check(again));
+  const less = shop();
+  less['workflows/refund.json'].steps.push({ ...step(less, 'do'), id: 'less', arguments: { order: { from: '/ask/order' }, amount: { value: 10 } } });
+  step(less, 'approve').onRefused = 'less';
+  assert.doesNotThrow(() => check(less));
+});
 
 test('a pack of a later format is refused by its number', () => {
   const tree = shop();

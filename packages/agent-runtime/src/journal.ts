@@ -47,6 +47,8 @@ export interface Journal {
   complete(data: JsonObject): Promise<void>;
   /** Kinds of the steps that were started, and whether each has an answer. */
   steps(): readonly { readonly kind: string; readonly answered: boolean }[];
+  /** The answers of the steps of one kind, `undefined` for one that has none. */
+  answers(kind: string): readonly (JsonValue | undefined)[];
 }
 
 interface Recorded {
@@ -136,6 +138,10 @@ class TurnJournal implements Journal {
 
   steps(): readonly { readonly kind: string; readonly answered: boolean }[] {
     return [...this.#recorded.values()].map(({ kind, result }) => ({ kind, answered: result !== undefined }));
+  }
+
+  answers(kind: string): readonly (JsonValue | undefined)[] {
+    return [...this.#recorded.values()].filter((step) => step.kind === kind).map(({ result }) => result?.value);
   }
 }
 

@@ -21,7 +21,7 @@ function bench(erasures?: ErasurePort) {
 
 const record = (id: string, changes: Partial<RunRecord> = {}): RunRecord => ({
   id, flow: { id: 'refund', pack: 'shop', packVersion: '1.0.0', title: { en: 'Refund' }, start: 'ask', digest: 'sha-256:x', steps: [{ id: 'ask', kind: 'ask', next: 'done' }, { id: 'done', kind: 'end' }] },
-  customerId: 'cust-7', locale: 'en', persons: ['cust-7'], startedAt: at(START), at: 'ask', taken: 0, history: [], waitsFor: 'nobody', endedAt: '', values: {}, decisions: [], events: [], said: [], receipts: [], ...changes,
+  customerId: 'cust-7', level: 'authenticated', locale: 'en', persons: ['cust-7'], startedAt: at(START), at: 'ask', taken: 0, history: [], waitsFor: 'nobody', endedAt: '', values: {}, decisions: [], events: [], said: [], receipts: [], ...changes,
 });
 const WAITING: Partial<RunRecord> = { waitsFor: 'customer', wait: { for: 'customer', what: 'value', slot: 'order', until: START + 7_000_000 }, values: { ask: { order: 'Secretorder' } } };
 const ENDED: Partial<RunRecord> = { waitsFor: 'ended', endedAt: at(START), outcome: { end: 'completed' } };
@@ -127,10 +127,24 @@ test('retention removes what ended long enough ago, and nothing that goes on', a
   await assert.rejects(target.purge(SHOP, 'yesterday'), { code: 'validation_failed' });
 });
 
+test('retention leaves a run that somebody wrote to meanwhile findable for a request about its person', async () => {
+  const { runs, storage, node, time } = bench();
+  const held = await runs.create(SHOP, record('run-1'), undefined);
+  const ended = await runs.leave(SHOP, held, { ...held.record, ...ENDED, said: ['It was done.'] });
+  const busy = new RunStore({ ...storage, crypto: cryptoRegistry, now: () => time.now, holder: 'node-b', leaseMs: 60_000, documents: { ...storage.documents, query: async (...given: Parameters<typeof storage.documents.query>) => {
+    const page = await storage.documents.query(...given);
+    if ((await runs.read(SHOP, 'run-1'))?.version === ended.version) await node('node-c').note(SHOP, ended, { ...ended.record, said: [] });
+    return page;
+  } } as typeof storage.documents });
+  assert.equal(await busy.purge(SHOP, at(START + 1)), 0);
+  assert.deepEqual((await runs.allOf(SHOP, 'cust-7')).map(({ id }) => id), ['run-1']);
+  assert.equal(await runs.erase(SHOP, 'cust-7'), 1);
+});
+
 test('a run that grows beyond its bound is not written', async () => {
   const { runs, storage } = bench();
   const held = await runs.create(SHOP, record('run-1'), undefined);
-  await assert.rejects(runs.save(SHOP, held, { ...held.record, values: { ask: { text: 'x'.repeat(70_000) } } }), (error: unknown) => error instanceof RunFault && error.reason === 'too_large');
+  await assert.rejects(runs.save(SHOP, held, { ...held.record, values: { ask: { text: 'x'.repeat(100_000) } } }), (error: unknown) => error instanceof RunFault && error.reason === 'too_large');
   assert.equal((await storage.documents.get(SHOP, RUNS, 'run-1'))?.version, 1);
 });
 
@@ -146,6 +160,6 @@ test('a comparison that cannot be made is never "no"', () => {
 test('of a result a run keeps what a later step reads, and no more', () => {
   const flow = record('x', {}).flow;
   const reading = { ...flow, steps: [...flow.steps, { id: 'tell', kind: 'notify' as const, action: 'a.b', arguments: { state: { from: '/do/state' }, first: { from: '/do/items/0/id' }, gone: { from: '/do/none' } } }] };
-  assert.deepEqual(worthKeeping(reading, 'do', { state: 'done', card: '4000', items: [{ id: 'i-1', name: 'Pat' }, { id: 'i-2' }] }), { state: 'done', items: { 0: { id: 'i-1' } } });
-  assert.throws(() => worthKeeping(reading, 'do', { state: 'x'.repeat(5000) }), (error: unknown) => error instanceof RunFault && error.reason === 'value_too_large');
+  assert.deepEqual(worthKeeping(reading, 'do', { state: 'done', card: '4000', items: [{ id: 'i-1', name: 'Pat' }, { id: 'i-2' }] }), { values: { state: 'done', items: { 0: { id: 'i-1' } } }, whole: true });
+  assert.deepEqual(worthKeeping(reading, 'do', { state: 'x'.repeat(5000), items: [{ id: 'i-1' }] }), { values: { items: { 0: { id: 'i-1' } } }, whole: false }, 'what is too large is left out, and that is said');
 });

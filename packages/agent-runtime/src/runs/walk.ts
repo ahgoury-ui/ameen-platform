@@ -3,7 +3,7 @@
  * before the next is begun. What an action step does is in `action.ts`, what staff decide on in
  * `approval.ts`. Decision 0122.
  */
-import { withTenant, type ConfirmationRequest, type CryptoRegistry, type JsonObject, type JsonValue, type Locale } from '@ameen/kernel';
+import { AUTH_LEVELS, canonicalJson, withTenant, type ConfirmationRequest, type CryptoRegistry, type JsonObject, type JsonValue, type Locale } from '@ameen/kernel';
 import type { Answered } from '../gate.js';
 import { say } from '../messages.js';
 import { localized } from '../text.js';
@@ -64,10 +64,14 @@ export class Walk {
   asks?: GatewayAsks;
   #fresh: Said[] = [];
   answer: Answer;
+  /** A write or a yes was given to the gateway: whoever does not see the end of it cannot say that nothing was changed. */
+  wrote = false;
 
   constructor(stage: Stage, held: Held, answer: Answer = {}) {
     this.stage = stage;
-    this.held = held;
+    const { record } = held;
+    const { authLevel } = stage.caller.request.customer;
+    this.held = stage.here && AUTH_LEVELS.indexOf(authLevel) > AUTH_LEVELS.indexOf(record.level) ? { ...held, record: { ...record, level: authLevel } } : held;
     this.answer = answer;
   }
 
@@ -112,27 +116,43 @@ export class Walk {
 
   /** Writes a state in the middle of a step. */
   async save(changes: Changes): Promise<void> {
-    this.held = await this.stage.runs.save(this.caller.scope, this.held, this.#told(changed(this.record, changes)));
+    await this.#write(changed(this.record, changes), (next) => this.stage.runs.save(this.caller.scope, this.held, next), changes.sending === undefined);
   }
 
-  #told(record: RunRecord): RunRecord {
+  /**
+   * Writes a state, with what is to be said. Nothing is sent, asked or waited for that would leave no
+   * room to write what comes of it: only the answer to a request may take the last of the space.
+   */
+  async #write(record: RunRecord, how: (next: RunRecord) => Promise<Held>, answered = this.record.sending !== undefined): Promise<void> {
     const next = withSaid(record, this.#fresh);
+    if (!answered && next.waitsFor !== 'ended' && canonicalJson(next as unknown as JsonObject).length > BOUNDS.runChars - BOUNDS.roomChars) throw new RunFault('too_large');
+    this.held = await how(next);
     this.#fresh = [];
-    return next;
   }
 
   /** Goes on until the run waits, ends, or has taken as many steps as it may at one go. */
   async go(): Promise<void> {
     await withTenant(this.caller.tenant, async () => {
       for (let count = 1; ; count += 1) {
-        if (await this.#settle(await this.#moved(), count).catch((error: unknown) => (error instanceof RunFault ? this.#settle(this.fault(error), count) : Promise.reject(error)))) return;
+        const move = await this.#moved();
+        if (await this.#settle(move, count).catch((error: unknown) => (error instanceof RunFault ? this.#settle(this.#unwritten(error, move), count) : Promise.reject(error)))) return;
       }
     });
   }
 
-  fault({ reason }: RunFault): Move {
-    this.tell({ text: say('failed', this.locale, { title: this.title }) });
-    return { to: 'end', end: 'failed', reason };
+  fault({ reason }: RunFault, facts: Changes = {}): Move {
+    // After something was carried out it is not said that all of it was not.
+    this.tell({ text: say(facts.acted === true || this.record.acted === true ? 'runEnded' : 'failed', this.locale, { title: this.title }) });
+    return { to: 'end', end: 'failed', reason, changes: facts };
+  }
+
+  /** What a step came to cannot be written as it is. The run ends, and what the gateway answered stays with it. */
+  #unwritten(error: RunFault, move: Move): Move {
+    const { receipts, acted } = 'changes' in move ? (move.changes ?? {}) : {};
+    const facts: Changes = { ...(receipts ? { receipts } : {}), ...(acted ? { acted } : {}) };
+    // It waits for the end of a request: that is not known, and not "failed".
+    if (move.to === 'wait' && this.record.sending && !('sending' in (move.changes ?? {}))) return { to: 'end', end: 'unknown', reason: error.reason, changes: { ...facts, acted: true } };
+    return this.fault(error, facts);
   }
 
   async #moved(): Promise<Move> {
@@ -150,20 +170,23 @@ export class Walk {
     const { scope } = caller;
     const at = new Date(this.now).toISOString();
     if (move.to === 'again') return this.save(move.changes).then(() => count >= BOUNDS.atOnce && this.#leave(this.record, this.now));
-    if (move.to === 'stay') return this.#leave(this.#told(changed(this.record, move.changes ?? {})), move.look);
-    if (move.to === 'wait') return this.#leave(this.#told(changed(this.record, { ...move.changes, wait: move.wait, waitsFor: move.wait.for })), move.look);
+    if (move.to === 'stay') return this.#leave(changed(this.record, move.changes ?? {}), move.look);
+    if (move.to === 'wait') return this.#leave(changed(this.record, { ...move.changes, wait: move.wait, waitsFor: move.wait.for }), move.look);
     if (move.to === 'end') {
       await this.audit('runtime.run.ended', { end: move.end, ...(move.reason === undefined ? {} : { reason: move.reason }) });
-      return this.#leave(this.#told(endState(this.record, move, at)));
+      return this.#leave(endState(this.record, move, at));
     }
-    const next = this.#told(nextState(this.record, move, at));
-    if (count >= BOUNDS.atOnce) return this.#leave(next, this.now);
-    this.held = await runs.save(scope, this.held, next);
-    return false;
+    const { least } = move;
+    const go = async (record: RunRecord): Promise<boolean> => {
+      if (count >= BOUNDS.atOnce) return this.#leave(record, this.now);
+      await this.#write(record, (next) => runs.save(scope, this.held, next));
+      return false;
+    };
+    return go(nextState(this.record, move, at)).catch((error: unknown) => (error instanceof RunFault && least ? go(nextState(this.record, { ...move, changes: least, notKept: true }, at)) : Promise.reject(error)));
   }
 
   async #leave(record: RunRecord, look?: number): Promise<true> {
-    this.held = await this.stage.runs.leave(this.caller.scope, this.held, record, look);
+    await this.#write(record, (next) => this.stage.runs.leave(this.caller.scope, this.held, next, look));
     return true;
   }
 

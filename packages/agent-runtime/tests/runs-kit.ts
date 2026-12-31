@@ -73,7 +73,7 @@ export function runBench(flows: readonly object[] = [PAUSE], options: HarnessOpt
       if (!pinned) throw new Error(`no workflow ${flow}`);
       runId = changes.id ?? runId;
       const at = new Date(h.clock.now()).toISOString();
-      const fresh: RunRecord = { id: runId, flow: { ...pinned, packVersion: '1.0.0' }, customerId: 'cust-7', locale: 'en', persons: ['cust-7'], startedAt: at, at: pinned.start, taken: 0, history: [], waitsFor: 'nobody', endedAt: '', values: {}, decisions: [], events: [], said: [], receipts: [], ...changes };
+      const fresh: RunRecord = { id: runId, flow: { ...pinned, packVersion: '1.0.0' }, customerId: 'cust-7', level: 'authenticated', locale: 'en', persons: ['cust-7'], startedAt: at, at: pinned.start, taken: 0, history: [], waitsFor: 'nobody', endedAt: '', values: {}, decisions: [], events: [], said: [], receipts: [], ...changes };
       const held = await store.create(SHOP, fresh, undefined);
       return store.leave(SHOP, held, held.record);
     },
@@ -89,7 +89,7 @@ export function runBench(flows: readonly object[] = [PAUSE], options: HarnessOpt
         if (index < 0) return;
         if (count > 200) throw new Error('the jobs of the runs do not end');
         const [job] = h.storage.looks.splice(index, 1);
-        await runtime.runs.look(SHOP, { runId: job?.runId ?? '' });
+        await runtime.runs.look(SHOP, { runId: job?.runId ?? '', at: job?.at ?? 0 });
       }
     },
   };

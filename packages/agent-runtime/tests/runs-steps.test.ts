@@ -182,7 +182,7 @@ test('a run is held to its times and sizes: what goes beyond ends it, and is sai
   const big = runBench([PAUSE], { results: { 'orders.status': { total: 'x'.repeat(5000) } } });
   await big.begin('pause', { at: 'look', values: { which: ORDER } });
   await big.jobs();
-  assert.deepEqual((await big.run()).outcome, { end: 'failed', reason: 'value_too_large' });
+  assert.deepEqual([(await big.run()).outcome, (await big.run()).history[0]?.notKept], [{ end: 'failed', reason: 'not_comparable' }, true], 'it was read, and the branch has nothing to compare');
 });
 
 test('looking at a run leaves one job behind it, not more with every look', async () => {

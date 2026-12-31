@@ -46,7 +46,7 @@ export interface DecideInput extends ByStaff {
 /** What staff may do about the runs, and the worker. */
 export interface WorkflowRuns {
   /** Looks at a run and brings it on as far as it goes with nobody there. `gone`: it ended or is no more; `nothing`: its time has not come. */
-  look(scope: TenantScope, job: { readonly runId: string }): Promise<'done' | 'nothing' | 'busy' | 'gone'>;
+  look(scope: TenantScope, job: { readonly runId: string; /** The time the job is for, as it was queued with. */ readonly at?: number }): Promise<'done' | 'nothing' | 'busy' | 'gone'>;
   /** The runs of a tenant, a page at a time. Who may see them is asked before this is called. */
   list(scope: TenantScope, options?: RunListOptions): Promise<RunPage>;
   get(scope: TenantScope, runId: string): Promise<RunDetail>;
@@ -100,14 +100,21 @@ export class Workflows implements WorkflowRuns {
     return caller;
   }
 
-  async look(scope: TenantScope, { runId }: { readonly runId: string }): Promise<'done' | 'nothing' | 'busy' | 'gone'> {
+  async look(scope: TenantScope, { runId, at }: { readonly runId: string; readonly at?: number }): Promise<'done' | 'nothing' | 'busy' | 'gone'> {
     const { runs, now, crypto } = this.#deps;
     const seen = await runs.read(scope, runId);
     if (!seen || seen.record.waitsFor === 'ended') return 'gone';
     const { lease, lookAt } = seen.record;
-    // Whoever holds it may stop as well: it is looked at again when its lease is over.
-    if (lease && lease.until > now()) return runs.look(scope, runId, lease.until).then(() => 'busy' as const);
-    if (lookAt !== undefined && now() < lookAt) return 'nothing';
+    // Whoever holds it may stop as well: it is looked at again when its lease is over. A job from before it was taken leaves that to the one that was queued then.
+    if (lease && lease.until > now()) {
+      if (at === undefined || lease.job === undefined || at >= lease.job) await runs.look(scope, runId, lease.until);
+      return 'busy';
+    }
+    if (lookAt !== undefined && now() < lookAt) {
+      // A clock that was set back, or another node's: this is the job for that time, and there is no other.
+      if (at !== undefined && at >= lookAt) await runs.look(scope, runId, lookAt);
+      return 'nothing';
+    }
     const tenant = await this.#deps.tenantOf(scope);
     const held = await runs.take(scope, seen);
     if (!held) return 'busy';

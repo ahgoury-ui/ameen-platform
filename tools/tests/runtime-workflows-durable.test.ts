@@ -8,7 +8,8 @@ import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { RUN_QUEUE, type AgentRuntime } from '@ameen/agent-runtime';
 import type { Principal, StoragePort } from '@ameen/kernel';
-import { OVERLAY_KIND } from '@ameen/packs';
+import { canonicalJson } from '@ameen/kernel';
+import { OVERLAY_KIND, WORKFLOW_CHARS } from '@ameen/packs';
 import { dying, tell, worldOf } from './runtime-helpers.js';
 import { PRAISE, adding } from './workflow-kit.js';
 
@@ -34,7 +35,7 @@ async function place(t: TestContext) {
   /** Every job of runs that is due, by one node. Nobody but the queue says which run there is. */
   const jobs = async (by: AgentRuntime): Promise<void> => world.as(PACK, async () => {
     for (const job of await world.store.storage.jobs.lease(scope, RUN_QUEUE, { workerId: 'worker', leaseMs: 1000, limit: 100 })) {
-      await by.runs.look(scope, { runId: String(job.payload['runId']) });
+      await by.runs.look(scope, { runId: String(job.payload['runId']), at: Number(job.payload['at']) });
       await world.store.storage.jobs.complete(scope, job);
     }
   });
@@ -125,4 +126,48 @@ test('the pack that ships: an order on its way is cancelled only when staff agre
     assert.equal(done.status, 'answered', done.text);
     assert.deepEqual([await cancelled(), (await run())?.outcome?.end], [1, 'completed']);
   }
+});
+
+test('the pack that ships: whoever leaves before the question of the gateway, and comes back after its time, hears that it is over and not that nobody knows', async (t) => {
+  const { world, scope, staff, runtime, run, jobs } = await place(t);
+  const say = async (text: string) => (await tell(world, text, {}, runtime, PACK)).response;
+  for (const text of ['stop my delivery', 'DS-20417', 'yes']) await say(text);
+  const waits = await run();
+  await world.as(PACK, () => runtime.runs.decide(scope, waits?.id ?? '', { principal: staff('alice'), digest: waits?.approval?.digest ?? '', accepted: true }));
+  await jobs(runtime);
+  const asked = await say('hello');
+  assert.ok(asked.confirmation, asked.text);
+  world.clock.advance(7 * 86_400_000 + 60_000);
+  await jobs(runtime);
+  assert.deepEqual((await run())?.outcome, { end: 'expired' });
+  const back = await say('hello');
+  assert.match(back.text, /The time to answer is over/);
+  assert.doesNotMatch(back.text, /not known/);
+});
+
+test('the largest workflow the loader takes begins and comes to its end; one with a character more is refused', async (t) => {
+  const { world, scope, staff, runtime, run, jobs } = await place(t);
+  const says = Array.from({ length: 16 }, (_, n) => ({ id: `s${n}`, kind: 'say', text: { en: '', ar: 'ب' }, next: n === 15 ? 'send' : `s${n + 1}` }));
+  const flow = { id: 'x-long', title: { en: 'Long', ar: 'طويل' }, description: 'Says much.', start: 's0', patterns: ['the long way'], steps: [...says, { id: 'send', kind: 'action', action: 'orders.track_order', arguments: {}, next: 'done', onFailure: 'done' }, { id: 'done', kind: 'end' }] };
+  const { description: _text, patterns: _patterns, ...held } = flow;
+  let rest = WORKFLOW_CHARS - canonicalJson(held as never).length;
+  for (const one of says) {
+    const chars = Math.min(rest, 2000);
+    one.text.en = 'w'.repeat(chars);
+    rest -= chars;
+  }
+  assert.equal(rest === 0 && says.every(({ text }) => text.en !== ''), true, `${rest}`);
+  assert.equal(canonicalJson(held as never).length, WORKFLOW_CHARS);
+  const propose = (one: object) => world.as(PACK, () => world.overlays.propose(scope, adding(PRAISE, one)['overlay'], staff('alice')));
+  await assert.rejects(propose({ ...flow, title: { ...flow.title, en: 'Longe' } }), /x-long: has 32769 characters/);
+  const { payload } = await propose(flow);
+  await world.as(PACK, async () => {
+    const change = await world.policy.approvals.submit(scope, { kind: OVERLAY_KIND, payload, reason: 'a long workflow', maker: staff('alice') });
+    await world.policy.approvals.decide(scope, change.id, { checker: staff('bob'), approve: true });
+    await world.policy.approvals.apply(scope, change.id, { by: staff('alice') });
+  });
+  const said = (await tell(world, 'the long way', {}, runtime, PACK)).response;
+  assert.equal((await run())?.workflow.id, 'x-long', said.text.slice(0, 200));
+  await jobs(runtime);
+  assert.deepEqual((await run())?.outcome, { end: 'completed' });
 });

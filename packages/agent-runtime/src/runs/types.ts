@@ -3,7 +3,7 @@
  * version that was read. It holds no token, neither a caller's nor that of a confirmation, and not
  * the id of a session. Decision 0122.
  */
-import type { JsonObject, JsonValue, Locale, LocalizedText, SlotDef } from '@ameen/kernel';
+import type { AuthLevel, JsonObject, JsonValue, Locale, LocalizedText, SlotDef } from '@ameen/kernel';
 
 export type StepKind = 'ask' | 'action' | 'approval' | 'wait' | 'notify' | 'branch' | 'say' | 'handoff' | 'end';
 export type Comparison = 'eq' | 'in' | 'lt' | 'lte' | 'gt' | 'gte';
@@ -114,6 +114,8 @@ export interface RunRecord {
   readonly id: string;
   readonly flow: PinnedFlow;
   readonly customerId: string;
+  /** The highest level of sign-in at which its customer was there. Below it nothing of the run is shown. */
+  readonly level: AuthLevel;
   readonly locale: Locale;
   /** Everyone the run counts as: none of them decides on an approval of it. */
   readonly persons: readonly string[];
@@ -121,7 +123,7 @@ export interface RunRecord {
   readonly at: string;
   /** How many steps were taken. */
   readonly taken: number;
-  readonly history: readonly { readonly step: string; readonly at: string; /** Why it did not come to what it was for. */ readonly failed?: string }[];
+  readonly history: readonly { readonly step: string; readonly at: string; /** Why it did not come to what it was for. */ readonly failed?: string; /** Something of its result was too large to keep. A step that reads that ends the run. */ readonly notKept?: true }[];
   /** A field the store finds a run by: what it waits for, `nobody` while it goes on, `ended`. */
   readonly waitsFor: WaitFor | 'nobody' | 'ended';
   /** The other: the time a run ended, and an empty text before. */
@@ -129,7 +131,8 @@ export interface RunRecord {
   readonly wait?: Wait;
   /** Before this moment nothing is to be done for it, unless the customer comes. In milliseconds. */
   readonly lookAt?: number;
-  readonly lease?: { readonly holder: string; readonly until: number };
+  /** `job`: the time of the job that was queued when the run was taken. */
+  readonly lease?: { readonly holder: string; readonly until: number; readonly job?: number };
   /** What the customer gave and what later steps read of results, by step. Gone when the run ends. */
   readonly values: Readonly<Record<string, JsonObject>>;
   readonly sending?: Sending;
@@ -153,7 +156,9 @@ export interface RunRecord {
 
 /** Times and sizes a run is held to. What goes beyond ends it as failed. */
 export const BOUNDS = Object.freeze({
-  steps: 200, atOnce: 16, runMs: 90 * 86_400_000, customerMs: 7 * 86_400_000, outcomeMs: 7 * 86_400_000, openRuns: 5, runChars: 64 * 1024, valueChars: 4 * 1024,
+  /** Of `runChars`, `flowChars` are for the workflow, as the loader holds it to. `roomChars` are kept free until a request is answered, so that what came of it is always written. */
+  flowChars: 32 * 1024, roomChars: 8 * 1024, saidChars: 16 * 1024,
+  steps: 200, atOnce: 16, runMs: 90 * 86_400_000, customerMs: 7 * 86_400_000, outcomeMs: 7 * 86_400_000, openRuns: 5, runChars: 96 * 1024, valueChars: 4 * 1024,
   attempts: 3, resendMs: 86_400_000, lookAgainMs: 5 * 60_000, outcomeLookMs: 15 * 60_000, said: 20, events: 16,
 });
 

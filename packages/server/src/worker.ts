@@ -64,7 +64,8 @@ function jobRunner({ store, runtime, retention, knowledge, prepare, clock, log }
   async function look(scope: TenantScope, job: LeasedJob): Promise<void> {
     await prepare(scope);
     const runId = String(job.payload['runId']);
-    const outcome = await runtime.runs.look(scope, { runId });
+    const at = job.payload['at'];
+    const outcome = await runtime.runs.look(scope, { runId, ...(typeof at === 'number' ? { at } : {}) });
     if (outcome === 'done') log('info', 'worker.run.stepped', { tenant: scope.tenantId, runId });
     return jobs.complete(scope, job);
   }

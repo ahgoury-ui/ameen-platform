@@ -82,7 +82,7 @@ export class Ends {
 
   /** The end of a turn of which nothing is at hand but its record. It says that nothing changed only when no write was ever started. */
   failed(work: Work, journal: Journal): Ending {
-    const wrote = journal.steps().some(({ kind }) => kind === 'action.write' || kind === 'action.confirm' || kind === 'run');
+    const wrote = journal.steps().some(({ kind }) => kind === 'action.write' || kind === 'action.confirm') || journal.answers('run').some((answer) => (answer as { wrote?: unknown } | undefined)?.wrote !== false);
     const { request } = work;
     return fixedEnding(request, work.turnId, request.locale, work.startedAt, this.#deps.now(), {
       status: 'failed', text: say(wrote ? 'interruptedUnknown' : 'interrupted', request.locale), code: wrote ? ErrorCodes.OUTCOME_UNKNOWN : ErrorCodes.UNAVAILABLE, resumed: journal.resumed,
@@ -152,8 +152,12 @@ export class Ends {
     // What the session holds open counts only when the last turn that ended the ordinary way showed it.
     const { runs: store } = this.#deps;
     // Only what is known is told: when the runs cannot be read, they are told of in a later turn.
-    const runs = request.customer.id === undefined ? undefined : new RunsOfTurn(store, await store.openOf(scope, request.customer.id).catch(() => []));
-    const { dialogue, orphan } = openedFor(record, startedAt);
+    const runs = request.customer.id === undefined ? undefined : new RunsOfTurn(store, await store.openOf(scope, request.customer.id).catch(() => []), request.customer.authLevel);
+    const { dialogue: open, orphan } = openedFor(record, startedAt);
+    // The question of a run is not shown again to whoever is signed in at a lower level than its customer was.
+    const hidden = open.asking !== undefined && runs?.hides(open.asking.run) === true;
+    if (runs && (hidden || sawLast === undefined)) runs.mention = true;
+    const dialogue = hidden ? closed(open) : open;
     const ctx = createContext({ options, limits, scope, tenant, request, turnId, journal, view, mode: mode === 'stopped' ? 'safe' : mode, startedAt, dialogue, switches, now, findings, noModel, ...(stamp === undefined ? {} : { stamp }), ...sessionOf(work), ...(runs ? { runs } : {}), ...(name ? { customerName: name } : {}), ...(sawLast === undefined ? {} : { sawLast }) });
     if (orphan) await quietly(closeAtGateway(ctx, orphan));
     return ctx;

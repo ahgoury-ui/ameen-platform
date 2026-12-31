@@ -11,6 +11,11 @@ const whole = (text: string, max: number, last = max): string[] => {
   return parts;
 };
 
+test('signs that all belong to the one before them are cut by length, and never between the halves of one', () => {
+  assert.deepEqual(splitText('\u200d'.repeat(2000), 600).map((part) => part.length), [600, 600, 600, 200]);
+  for (const part of splitText(`${'\u{1f600}\u200d'.repeat(900)}`, 601)) assert.doesNotMatch(part, /[\uD800-\uDBFF]$/);
+});
+
 test('a text that fits is one message, and an empty one is none', () => {
   assert.deepEqual(splitText('  Hello.  ', 10), ['Hello.']);
   assert.deepEqual(splitText(' \n ', 10), []);

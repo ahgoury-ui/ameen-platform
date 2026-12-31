@@ -60,6 +60,13 @@ export interface VoicePort extends ChannelPort {
   choices(): readonly string[];
 }
 
+/** The number at which customers call the assistant. */
+export interface CallsPort extends ChannelPort {
+  /** Where the provider asks when a call comes in, and where it tells what became of one, below the address of the tenant. */
+  readonly answerPath: string;
+  readonly eventPath: string;
+}
+
 /** The switch of the whole deployment, kept by the server. */
 export interface PlatformSwitchPort {
   current(): RuntimeMode;
@@ -91,6 +98,7 @@ export interface ControlPlaneDeps {
   readonly securityExport: SecurityExportPort;
   readonly whatsapp: WhatsAppPort;
   readonly voice: VoicePort;
+  readonly calls: CallsPort;
   /** What tenants use, and what their plans say about it. */
   readonly metering: Metering;
   /** Whatever sends invoices. */

@@ -10,7 +10,7 @@ import { invalid } from '../input.js';
 
 export const EDITIONS = Object.freeze(['cloud', 'dedicated', 'private'] as const);
 /** What is switched on for a tenant and may be part of a plan. Nothing that protects a tenant or its customers is ever in this list. */
-export const FEATURES = Object.freeze(['voice', 'whatsapp'] as const);
+export const FEATURES = Object.freeze(['voice', 'whatsapp', 'calls'] as const);
 export type Feature = (typeof FEATURES)[number];
 /** What may be at an end when the included amount is. An action is never refused for a plan, and neither is a message to a person of the tenant. */
 export const MAY_STOP = Object.freeze(['conversations', 'turns', 'voiceMinutes'] as const);

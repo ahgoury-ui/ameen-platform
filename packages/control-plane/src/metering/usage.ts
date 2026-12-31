@@ -50,13 +50,13 @@ function measuresOf(plan: Plan, figures: Figures): readonly object[] {
 /** The plan in force, and those that were decided on and begin later. */
 const plansOf = (state: CountState, period: string): { readonly current: PlanSet | undefined; readonly later: readonly PlanSet[] } => ({ current: state.plans.findLast(({ from }) => from <= period), later: state.plans.filter(({ from }) => from > period) });
 
-async function overviewOf({ metering: { meter }, clock, voice, whatsapp }: UsageDeps, tenant: Tenant, scope: TenantScope): Promise<JsonObject> {
+async function overviewOf({ metering: { meter }, clock, voice, whatsapp, calls }: UsageDeps, tenant: Tenant, scope: TenantScope): Promise<JsonObject> {
   const state = await meter.last(scope);
   const { period, figures } = runningOf(state, clock.now());
   const { current, later } = plansOf(state, period);
   const named = (set: PlanSet | undefined): object | null => ((plan) => (plan ? { id: plan.id, version: plan.version } : null))(planOf(set));
   const plan = planOf(current);
-  const on = { voice: (await voice.settings.view(scope)).on, whatsapp: (await whatsapp.settings.view(scope)).on };
+  const on = { voice: (await voice.settings.view(scope)).on, whatsapp: (await whatsapp.settings.view(scope)).on, calls: (await calls.settings.view(scope)).on };
   const [closed] = await meter.closed(scope, 1);
   return json({
     tenantId: tenant.id, name: tenant.displayName, status: tenant.status, period, figures: withoutModels(figures), measures: plan ? measuresOf(plan, figures) : [],

@@ -52,15 +52,15 @@ function blankPages(): PictureReader {
 }
 
 /** What a file needs of its server beyond the demo. */
-export type More = Pick<ServerOptions, 'fetcher' | 'environment'> & { readonly config?: Record<string, unknown>; readonly settings?: Record<string, unknown>; /** With a telephone that writes to the tenants. */ readonly whatsapp?: boolean };
+export type More = Pick<ServerOptions, 'fetcher' | 'environment'> & { readonly config?: Record<string, unknown>; readonly settings?: Record<string, unknown>; /** With a telephone that writes to the tenants. */ readonly whatsapp?: boolean; /** With one that calls them. */ readonly calls?: boolean };
 
-async function open({ config, settings, whatsapp = false, environment, ...more }: More): Promise<{ readonly world: BrowserWorld; close(): Promise<void> }> {
+async function open({ config, settings, whatsapp = false, calls = false, environment, ...more }: More): Promise<{ readonly world: BrowserWorld; close(): Promise<void> }> {
   const path = findBrowser();
   assert.ok(path, 'there is no browser on this machine; tools/run-browser-tests.mjs looks for one first');
   for (const built of ['apps/widget/dist/frame.js', 'apps/console/dist/index.html']) assert.ok(existsSync(join(ROOT, built)), `${built} is not built: npm run test:browser builds it`);
   const close: (() => Promise<unknown>)[] = [];
   try {
-    const site = await openDemoSite(0, undefined, { whatsapp });
+    const site = await openDemoSite(0, undefined, { whatsapp, calls });
     const server = await startServer({
       config: { ...config, environment: 'test', packs: { directory: join(ROOT, 'packs') }, server: { port: 0, shutdownGraceMs: 5000, widgetDirectory: join(ROOT, 'apps/widget/dist'), consoleDirectory: join(ROOT, 'apps/console/dist') } },
       ...more, environment: { ...environment, ...site.environment }, hooks: PACK_HOOKS, log: () => undefined, settings: { ...site.settings, ...settings }, pictures: blankPages(),

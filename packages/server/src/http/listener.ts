@@ -6,6 +6,7 @@ import { errorFields, type Log } from '../log.js';
 import { ADMIN, type Admin } from './admin.js';
 import type { Api } from './api.js';
 import type { Assets } from './assets.js';
+import { CALL_ENDPOINTS, type CallsHttp } from './calls.js';
 import { readJson } from './body.js';
 import type { Arrival, Entrance, Visit } from './enter.js';
 import { LISTEN_BYTES, type VoiceApi } from '../voice/index.js';
@@ -18,6 +19,7 @@ export interface ListenerOptions {
   readonly api: Api;
   readonly admin: Admin;
   readonly whatsapp: WhatsAppHttp;
+  readonly calls: CallsHttp;
   readonly assets: Assets;
   readonly voice: VoiceApi;
   readonly streams: Streams;
@@ -49,7 +51,7 @@ export interface Listener {
 type Endpoint = (visit: Visit, request: IncomingMessage, response: ServerResponse, url: URL) => Promise<void>;
 
 /** The endpoints by method and path. `openapi.json` describes exactly these; a test compares the two. */
-export const ENDPOINTS = Object.freeze(['POST /v1/chat', 'POST /v1/chat/stream', 'POST /v1/chat/confirm', 'POST /v1/chat/messages', 'POST /v1/disclosure', 'GET /v1/consent', 'POST /v1/consent', 'POST /v1/voice/start', 'POST /v1/voice/listen', 'POST /v1/voice/speak'] as const);
+export const ENDPOINTS = Object.freeze(['POST /v1/chat', 'POST /v1/chat/stream', 'POST /v1/chat/confirm', 'POST /v1/chat/messages', 'POST /v1/disclosure', 'GET /v1/consent', 'POST /v1/consent', 'POST /v1/voice/start', 'POST /v1/voice/listen', 'POST /v1/voice/speak', 'POST /v1/calls/code'] as const);
 const PREFLIGHT: Headers = { 'access-control-allow-methods': 'GET, POST', 'access-control-allow-headers': 'authorization, content-type', 'access-control-max-age': '600' };
 const VARY: Headers = { vary: 'Origin' };
 
@@ -72,6 +74,7 @@ function endpointsOf({ api, voice, streams, channel, log, bodyMs = BODY_MS }: Li
     'POST /v1/voice/start': json((visit, body) => voice.start(visit, body)),
     'POST /v1/voice/listen': json((visit, body) => voice.listen(visit, body), LISTEN_BYTES, ({ scope }) => voice.mustBeOn(scope)),
     'POST /v1/voice/speak': json((visit, body) => voice.speak(visit, body)),
+    'POST /v1/calls/code': json((visit) => api.callCode(visit)),
     'GET /v1/consent': async (visit, _request, response, url) => sendJson(response, 200, await api.consentStatus(visit, url.searchParams), { ...visit.cors, ...VARY }),
     'POST /v1/chat/stream': async (visit, request, response) => {
       const events = await api.stream(visit, await readJson(request, visit.limits.requestBytes, bodyMs));
@@ -136,7 +139,8 @@ class Requests implements Listener {
       if (!this.#accepting) throw new HttpError(ErrorCodes.UNAVAILABLE, 503, 'stopping', 1);
       if (this.#running > this.#options.maxInFlight) throw new HttpError(ErrorCodes.UNAVAILABLE, 503, 'busy', 1);
       if (this.#options.admin.owns(url.pathname)) await this.#admin(request, response, url, (tenant) => (arrival = { tenant, cors: {} }));
-      else if (this.#options.whatsapp.owns(url.pathname)) await this.#whatsapp(request, response, url, (tenant) => (arrival = { tenant, cors: {} }));
+      else if (this.#options.whatsapp.owns(url.pathname)) await this.#provider('whatsapp', request, response, url, (tenant) => (arrival = { tenant, cors: {} }));
+      else if (this.#options.calls.owns(url.pathname)) await this.#provider('calls', request, response, url, (tenant) => (arrival = { tenant, cors: {} }));
       else await this.#route(request, response, url, (known) => (arrival = known));
     } catch (error) {
       outcome = toPlatformError(error).code;
@@ -159,7 +163,7 @@ class Requests implements Listener {
 
   #knows(url: URL): boolean {
     // Which of the many it was may name something of a tenant's, and is not for a log line.
-    return url.pathname === '/widget' || [...ENDPOINTS, ...WHATSAPP_ENDPOINTS].some((endpoint) => endpoint.endsWith(` ${url.pathname}`));
+    return url.pathname === '/widget' || [...ENDPOINTS, ...WHATSAPP_ENDPOINTS, ...CALL_ENDPOINTS].some((endpoint) => endpoint.endsWith(` ${url.pathname}`));
   }
 
   async #route(request: IncomingMessage, response: ServerResponse, url: URL, onArrival: (arrival: Arrival) => void): Promise<void> {
@@ -189,8 +193,8 @@ class Requests implements Listener {
   }
 
   /** Places of their own too: what the provider sends in a rush does not keep the tenant's web page from being served. */
-  async #whatsapp(request: IncomingMessage, response: ServerResponse, url: URL, onArrival: (tenant: Tenant) => void): Promise<void> {
-    await this.#withPlace(`whatsapp ${request.headers.host ?? ''}`.slice(0, 280), () => this.#options.whatsapp.serve(request, response, url, ({ tenant }) => onArrival(tenant)));
+  async #provider(which: 'whatsapp' | 'calls', request: IncomingMessage, response: ServerResponse, url: URL, onArrival: (tenant: Tenant) => void): Promise<void> {
+    await this.#withPlace(`${which} ${request.headers.host ?? ''}`.slice(0, 280), () => this.#options[which].serve(request, response, url, ({ tenant }) => onArrival(tenant)));
   }
 
   /** One of the places a tenant has. When all are taken it waits outside, and the places of others stay free. */

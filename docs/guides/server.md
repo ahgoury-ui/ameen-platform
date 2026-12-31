@@ -9,6 +9,7 @@ npm ci
 npm run start:demo       # http://localhost:8090 has a page per demo tenant, each with the widget
 npm run e2e              # the same, as a script without a browser
 npm run start:whatsapp   # the demo with a telephone that writes by WhatsApp, without an account (guide "WhatsApp")
+npm run start:call       # the demo with a telephone call, without an account, and the voice in one chat (guide "Telephone")
 ```
 
 `demo-bank`, `demo-hotel`, `demo-shop` and `demo-clinic` are served at `http://<tenant>.localhost:8080`, offline, from the packs' fixtures. Try "cancel order DS-20417" with `demo-shop` after "Sign in". Browsers resolve `*.localhost` by themselves. The consoles are at `http://<tenant>.localhost:8080/admin` and, for the operator, `http://platform.localhost:8080/admin`; choose who to be on the sign-in page. Refused in production.
@@ -96,6 +97,8 @@ Retention runs as jobs, which the caretaker schedules for every tenant that has 
 | `GET`, `POST /v1/consent` | the consents of the customer, and giving or withdrawing one |
 | `GET`, `POST /v1/whatsapp/webhook` | for the provider of WhatsApp: its question whether the address is ours, and its signed notices |
 | `GET`, `POST /v1/whatsapp/sign-in`, `GET /v1/whatsapp/callback` | the pages on which a customer signs in for a conversation in WhatsApp ([guide](whatsapp.md)) |
+| `POST /v1/calls/answer`, `/v1/calls/step`, `/v1/calls/event` | for the provider of the telephone line: its signed requests ([Telephone](telephone.md)) |
+| `POST /v1/calls/code` | where `/v1/disclosure` answered `telephone`, for a customer who has signed in: the 8 digits that sign them in to a call of theirs |
 | `GET /livez`, `/readyz` | alive; ready to be sent requests |
 
 **Keys.** Choose a new `idempotencyKey` per message and keep it for every try. The same key with the same content gives the answer that was made and does nothing again.

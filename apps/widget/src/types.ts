@@ -73,6 +73,8 @@ export interface Opened {
   readonly people?: boolean;
   /** Customers can speak here, after they agreed to the notice. */
   readonly voice?: { readonly version: string; readonly notice: string; readonly seconds: number };
+  /** The business can be called, and this customer has signed in. */
+  readonly telephone?: { readonly number: string };
   readonly requiredConsent: readonly string[];
 }
 

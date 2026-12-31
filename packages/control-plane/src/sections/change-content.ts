@@ -15,7 +15,7 @@ import { movesOf, type Move } from '../connect/routing.js';
 import type { Connecting } from '../connect/service.js';
 import type { ControlPlaneDeps } from '../deps.js';
 import type { Effects } from '../effects/index.js';
-import { CONSENT_KIND, HANDOFF_KIND, MODELS_KIND, RETENTION_KIND, SECURITY_EXPORT_KIND, VOICE_KIND, WHATSAPP_KIND } from '../kinds.js';
+import { CALLS_KIND, CONSENT_KIND, HANDOFF_KIND, MODELS_KIND, RETENTION_KIND, SECURITY_EXPORT_KIND, VOICE_KIND, WHATSAPP_KIND } from '../kinds.js';
 import { ANSWER_KIND, SOURCE_KIND, answerContent, sourceContent } from '../knowledge/kinds.js';
 import type { PlatformKinds } from '../platform/kinds.js';
 import type { Call } from '../route.js';
@@ -83,6 +83,7 @@ function readersOf(deps: ControlPlaneDeps, { bundles, platformKinds, connecting 
     [HANDOFF_KIND]: { reads: ['conversations.read', 'tenant.manage', 'privacy.manage', 'audit.read'], look: async ({ scope }, payload) => ({ current: (await deps.runtime.handoff.get(scope)).settings, wanted: payload['settings'] === null ? null : { ...(payload['settings'] as JsonObject), keeps: payload['keeps'] ?? null } }) },
     [WHATSAPP_KIND]: { reads: ['tenant.manage', 'privacy.manage', 'security.manage', 'audit.read'], look: async ({ scope }, payload) => ({ current: (await deps.whatsapp.settings.view(scope)).settings, wanted: { ...(payload['settings'] as JsonObject), passes: payload['passes'] ?? null } }) },
     [VOICE_KIND]: { reads: ['tenant.manage', 'privacy.manage', 'security.manage', 'audit.read'], look: async ({ scope }, payload) => ({ current: (await deps.voice.settings.view(scope)).settings, wanted: { ...(payload['settings'] as JsonObject), passes: payload['passes'] ?? null } }) },
+    [CALLS_KIND]: { reads: ['tenant.manage', 'privacy.manage', 'security.manage', 'audit.read'], look: async ({ scope }, payload) => ({ current: (await deps.calls.settings.view(scope)).settings, wanted: { ...(payload['settings'] as JsonObject), passes: payload['passes'] ?? null } }) },
     [ARCHIVE_KIND]: { reads: ['tenant.manage', 'privacy.manage', 'audit.read'], look: async (_call, payload) => ({ current: null, wanted: payload }) },
     [SOURCE_KIND]: config(({ scope }, payload) => sourceContent(deps, scope, payload)),
     [ANSWER_KIND]: config(({ scope }, payload) => answerContent(deps, scope, payload)),

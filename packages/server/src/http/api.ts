@@ -5,6 +5,7 @@ import { ErrorCodes, PlatformError, type CustomerRef, type HandoffView, type Jso
 import type { Trust } from '@ameen/trust';
 import type { Sessions } from '../sessions.js';
 import type { WebSettingsStore } from '../web-settings.js';
+import type { Calls } from '../calls/index.js';
 import type { VoiceApi } from '../voice/index.js';
 import type { Visit } from './enter.js';
 
@@ -17,6 +18,7 @@ export interface ApiOptions {
   readonly requiredConsent: readonly string[];
   readonly web: Pick<WebSettingsStore, 'get'>;
   readonly voice: Pick<VoiceApi, 'offer' | 'proven'>;
+  readonly calls: { readonly settings: Pick<Calls['settings'], 'current'>; readonly offer: Calls['offer'] };
 }
 
 export interface Api {
@@ -28,6 +30,8 @@ export interface Api {
   messages(visit: Visit, body: unknown): Promise<HandoffView>;
   /** Opens a session, or goes on with one, and tells the customer that they talk to an AI system. */
   disclosure(visit: Visit, body: unknown): Promise<JsonObject>;
+  /** The digits by which a customer who has signed in here signs in in a call of theirs. */
+  callCode(visit: Visit): Promise<JsonObject>;
   consentStatus(visit: Visit, query: URLSearchParams): Promise<JsonObject>;
   consentChange(visit: Visit, body: unknown): Promise<JsonObject>;
 }
@@ -61,6 +65,12 @@ export async function noticeOf(packs: ApiOptions['packs'], scope: Visit['scope']
   return notice;
 }
 
+/** The codes of the currencies the packs of a tenant count in. */
+export async function currenciesOf(packs: ApiOptions['packs'], scope: Visit['scope']): Promise<ReadonlySet<string>> {
+  const tools = ((await packs.section(scope, 'tools'))?.content ?? []) as readonly { readonly currency?: { readonly code?: unknown } }[];
+  return new Set(tools.flatMap(({ currency }) => (typeof currency?.code === 'string' ? [currency.code] : [])));
+}
+
 const customerOf = ({ id, authLevel }: Visit['principal']): CustomerRef => (authLevel === 'anonymous' ? { authLevel } : { id, authLevel });
 
 async function statusOf(consent: Trust['consent'], visit: Visit, purpose: string, locale: string): Promise<JsonObject> {
@@ -70,8 +80,15 @@ async function statusOf(consent: Trust['consent'], visit: Visit, purpose: string
   return { purpose, version: active.version, ...textFor(active.texts, locale), granted: status.granted, ...(status.granted ? { grantedAt: status.grantedAt } : { reason: status.reason }) };
 }
 
+/** By which other ways this customer can talk: by speaking here, and, once they have signed in, on the telephone. */
+async function waysOf({ voice, calls }: Pick<ApiOptions, 'voice' | 'calls'>, { scope, principal }: Visit, locale: string): Promise<JsonObject> {
+  const speaking = await voice.offer(scope, locale);
+  const line = principal.authLevel === 'anonymous' ? undefined : await calls.settings.current(scope);
+  return { ...(speaking ? { voice: speaking } : {}), ...(line ? { telephone: { number: line.number } } : {}) };
+}
+
 export function createApi(options: ApiOptions): Api {
-  const { runtime, channel, sessions, packs, consent, requiredConsent, web, voice } = options;
+  const { runtime, channel, sessions, packs, consent, requiredConsent, web, voice, calls } = options;
 
   async function turnOf(visit: Visit, body: ChatBody): Promise<TurnRequest> {
     const { scope, tenant, principal, receivedAt } = visit;
@@ -102,10 +119,11 @@ export function createApi(options: ApiOptions): Api {
       const { brand } = await web.get(scope);
       // Also after the queues were taken away: a request that is open goes on to its end.
       const people = (await runtime.handoff.get(scope)).version > 0 ? { people: true } : {};
-      const speaking = await voice.offer(scope, locale);
+      const ways = await waysOf(options, visit, locale);
       const sessionId = given.sessionId ?? (await sessions.open(scope, principal));
-      return { sessionId, locale, locales: [...tenant.locales], disclosure: { version: String(notice['version']), locale: String(notice['locale']), text: String(notice['text']), show: true }, ...(brand ? { brand: { ...brand } } : {}), signedIn: principal.authLevel !== 'anonymous', ...people, ...(speaking ? { voice: speaking } : {}), requiredConsent: [...requiredConsent] };
+      return { sessionId, locale, locales: [...tenant.locales], disclosure: { version: String(notice['version']), locale: String(notice['locale']), text: String(notice['text']), show: true }, ...(brand ? { brand: { ...brand } } : {}), signedIn: principal.authLevel !== 'anonymous', ...people, ...ways, requiredConsent: [...requiredConsent] };
     },
+    callCode: async ({ scope, principal }) => ({ ...(await calls.offer(scope, principal)) }),
     async consentStatus(visit, query) {
       const asked = query.getAll('purpose');
       if (asked.some((purpose) => !/^[a-z0-9][a-z0-9_.-]{0,63}$/.test(purpose)) || asked.length > 16) throw new PlatformError(ErrorCodes.VALIDATION_FAILED, 'server: purpose is not valid');

@@ -31,6 +31,10 @@ article.platform { max-width: 100%; align-self: stretch; background: transparent
 /* Beside the field to write in, never in its place. */
 .voice { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .5rem 1rem; background: var(--paper); border-top: 1px solid var(--line); }
 .voice[data-state=none], .voice [data-shown=false] { display: none; }
+.telephone { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .5rem 1rem; background: var(--paper); border-top: 1px solid var(--line); }
+.telephone[data-shown=false], .telephone [data-shown=false], .telephone p:empty, .telephone output:empty { display: none; }
+.telephone p { flex: 1 0 100%; margin: 0; font-size: .875rem; }
+.telephone .digits { flex: 1 0 100%; font-size: 1.75rem; font-weight: 700; letter-spacing: .1em; text-align: center; }
 .voice p { flex: 1 0 100%; margin: 0; font-size: .875rem; color: var(--muted); }
 .voice p:empty { display: none; }
 .voice[data-state=on] .talk { background: var(--warn); border-color: var(--warn); color: var(--paper); }

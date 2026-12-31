@@ -16,7 +16,8 @@ const latin = (text: string): string => text.normalize('NFKC').replace(/\p{Cf}/g
 
 function plainNumber(written: string): string {
   const number = /^\d{1,3}(?:,\d{3})+(?:\.\d+)?$/.test(written) ? written.replaceAll(',', '') : written;
-  return number.replace(/\.(\d*?)0+$/, (_whole, rest: string) => (rest === '' ? '' : `.${rest}`));
+  // Zeros at the end of the decimals say nothing. They are taken as one run, from its beginning.
+  return /\.\d*$/.test(number) ? number.replace(/(?<!0)0+$/, '').replace(/\.$/, '') : number;
 }
 
 /** Every figure in the order it stands there: dates, times and numbers, each in one spelling. An address of the web is not looked into. */

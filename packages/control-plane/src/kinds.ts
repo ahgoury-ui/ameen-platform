@@ -18,6 +18,7 @@ export const SECURITY_EXPORT_KIND = 'security.export.set';
 export const HANDOFF_KIND = 'runtime.handoff.set';
 export const WHATSAPP_KIND = 'channel.whatsapp.set';
 export const VOICE_KIND = 'channel.voice.set';
+export const CALLS_KIND = 'channel.calls.set';
 export const MODELS_KIND = 'model.settings.loosen';
 
 /** Terms a pack asks for that are the least: records are kept at least as long. All others are the most. */
@@ -165,7 +166,7 @@ function channelKind(kind: string, feature: Feature, channel: ChannelPort, meter
   };
 }
 
-export const tenantKinds = (deps: ControlPlaneDeps): readonly ChangeKind[] => [consentKind(deps), retentionKind(deps), modelsKind(deps), securityExportKind(deps), handoffKind(deps), channelKind(WHATSAPP_KIND, 'whatsapp', deps.whatsapp, deps.metering), channelKind(VOICE_KIND, 'voice', deps.voice, deps.metering)];
+export const tenantKinds = (deps: ControlPlaneDeps): readonly ChangeKind[] => [consentKind(deps), retentionKind(deps), modelsKind(deps), securityExportKind(deps), handoffKind(deps), channelKind(WHATSAPP_KIND, 'whatsapp', deps.whatsapp, deps.metering), channelKind(VOICE_KIND, 'voice', deps.voice, deps.metering), channelKind(CALLS_KIND, 'calls', deps.calls, deps.metering)];
 
 /** How a person is named where their identifier must not stand. */
 export const personDigest = async (deps: Pick<ControlPlaneDeps, 'trust'>, scope: TenantScope, subjectId: string): Promise<string> => {

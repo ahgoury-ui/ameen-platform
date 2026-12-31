@@ -163,6 +163,11 @@ export class Client {
     return this.#ask('/v1/voice/speak', { sessionId, locale, ...what }, undefined, SPOKEN_TRIES);
   }
 
+  /** The digits by which this customer signs in to a call of theirs. */
+  callCode(): Promise<{ readonly digits: string; readonly seconds: number }> {
+    return this.#ask('/v1/calls/code', {});
+  }
+
   newKey(): string {
     return this.#options.newKey();
   }

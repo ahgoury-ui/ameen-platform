@@ -4,7 +4,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { test, type TestContext } from 'node:test';
 import { cryptoRegistry, personKey, tenantScope, type JsonObject, type StoragePort, type TenantScope } from '@ameen/kernel';
 import type { StoreAdapter } from '@ameen/store';
-import { adminWorld, watched, type AdminWorld, type Before } from './admin-helpers.js';
+import { QUEUES, adminWorld, watched, type AdminWorld, type Before } from './admin-helpers.js';
 
 const [SHOP, HOTEL] = ['demo-shop', 'demo-hotel'];
 const DAY = 86_400_000;
@@ -41,7 +41,7 @@ async function platform(t: TestContext, open: OpenPlace, { rounds = true }: { re
   return { ...world, raw: (raw as unknown as StoreAdapter).storage, wait: (ms) => void (ahead += ms), before: (next) => void (run = next) };
 }
 
-/** Everything the store has of a tenant in its key-value namespaces, its streams and its runs of workflows, by where it is. It asks the store what there is, and not the modules. */
+/** Everything the store has of a tenant in its key-value namespaces, its streams, its runs of workflows and its cases, by where it is. It asks the store what there is, and not the modules. */
 export async function everything({ raw }: Pick<Personal, 'raw'>, scope: TenantScope): Promise<Map<string, string>> {
   const found = new Map<string, string>();
   for (const namespace of (await raw.holdings.list(scope, 'kv', { limit: 1000 })).items) {
@@ -52,7 +52,7 @@ export async function everything({ raw }: Pick<Personal, 'raw'>, scope: TenantSc
       cursor = page.cursor;
     } while (cursor !== undefined);
   }
-  for (const { id, value } of (await raw.documents.query(scope, 'runtime.runs', { limit: 1000 })).items) found.set(`runtime.runs/${id}`, JSON.stringify([id, value]));
+  for (const collection of ['runtime.runs', 'runtime.cases']) for (const { id, value } of (await raw.documents.query(scope, collection, { limit: 1000 })).items) found.set(`${collection}/${id}`, JSON.stringify([id, value]));
   for (const stream of (await raw.holdings.list(scope, 'events', { limit: 1000 })).items) {
     const { firstRetained } = await raw.events.bounds(scope, stream);
     const events = await raw.events.read(scope, stream, { afterSequence: firstRetained - 1, limit: 1000 });
@@ -101,11 +101,15 @@ async function erase(world: Personal, subjectId: string): Promise<void> {
 }
 
 const RETURN = 'return my order';
+const PERSON = `I want to speak to a person about 5 ${STREET}`;
 const HOLDING = ['conversations', 'actions', 'decision-facts', 'web-sessions'];
+/** People who answer: with them the words of a conversation are kept, and somebody can ask for one. */
+const people = (world: Personal): Promise<unknown> => world.twoPeople(SHOP, 'demo-admin', 'demo-privacy', '/handoff/changes', { settings: QUEUES, version: 0 });
 
 function wholeRequest(on: string, open: OpenPlace): void {
   test(`everything about a customer is given out and erased, and nobody else's (${on})`, { timeout: 5 * 60_000 }, async (t) => {
     const world = await platform(t, open);
+    await people(world);
     const mine = await converse(world, SHOP, 'cust-1');
     const other = await converse(world, SHOP, 'cust-2', 'Otherstreet');
     await world.session(HOTEL, world.token(HOTEL, 'cust-1'));
@@ -113,6 +117,8 @@ function wholeRequest(on: string, open: OpenPlace): void {
     for (const customer of ['cust-1', 'cust-2']) {
       const token = world.token(SHOP, customer);
       assert.equal((await world.say(SHOP, await world.session(SHOP, token), RETURN, { token })).json.status, 'needs_input');
+      const { status } = (await world.say(SHOP, await world.session(SHOP, token), customer === 'cust-1' ? PERSON : 'I want to speak to a person about 5 Otherstreet', { token })).json;
+      assert.equal(status, 'handed_off');
     }
     assert.deepEqual((await traces(world, SHOP, 'nobody', 'neverwritten')), []);
 
@@ -123,6 +129,7 @@ function wholeRequest(on: string, open: OpenPlace): void {
     const text = JSON.stringify(report);
     assert.ok(report['conversations']?.some(({ kind }) => kind === 'turn') && report['conversations'].some(({ kind }) => kind === 'session'));
     assert.deepEqual(report['conversations']?.filter(({ kind }) => kind === 'workflow').map(({ workflow, waitsFor }) => [workflow, waitsFor]), [['return-item', 'customer']]);
+    assert.ok(report['conversations'].some((one) => one['kind'] === 'case' && JSON.stringify(one).includes(PERSON)), 'what a person was asked for');
     assert.ok(report['actions']?.some(({ kind, args }) => kind === 'waiting' && JSON.stringify(args).includes('DS-20388')), 'what waits for a yes, with its arguments');
     assert.equal(text.includes('Otherstreet') || text.includes('cust-2'), false, 'nothing of another customer');
     assert.equal(/"token"/.test(text), false, 'nothing with which somebody could say yes in their name');
@@ -153,7 +160,7 @@ function itsTime(on: string, open: OpenPlace): void {
   test(`the records of turns, the usage of models and what is remembered of decisions go when their time is over, and not before (${on})`, { timeout: 5 * 60_000 }, async (t) => {
     const world = await platform(t, open);
     const { targets } = await world.ok(SHOP, 'demo-privacy', '/retention');
-    for (const name of ['transcripts', 'usage', 'decision-facts', 'workflows']) assert.ok(targets.includes(name), JSON.stringify(targets));
+    for (const name of ['transcripts', 'usage', 'decision-facts', 'workflows', 'cases']) assert.ok(targets.includes(name), JSON.stringify(targets));
     await world.twoPeople(SHOP, 'demo-privacy', 'demo-risk', '/retention/changes', { rules: { transcripts: 30, usage: 30, 'decision-facts': 30 } });
     await converse(world, SHOP, 'cust-1');
     const run = (): Promise<unknown> => world.server.modules.trust.retention.run(tenantScope(SHOP));
@@ -174,7 +181,7 @@ function itsTime(on: string, open: OpenPlace): void {
   });
 }
 
-const TURNS = [['a question', [], 'where is my order DS-20417, to 5 Secretstreet'], ['a change that asks first', [], 'cancel order DS-20417'], ['a workflow that begins', [], RETURN], ['the yes to it', ['cancel order DS-20417'], 'yes']] as const;
+const TURNS = [['a request for a person', [], PERSON], ['a question', [], 'where is my order DS-20417, to 5 Secretstreet'], ['a change that asks first', [], 'cancel order DS-20417'], ['a workflow that begins', [], RETURN], ['the yes to it', ['cancel order DS-20417'], 'yes']] as const;
 
 /**
  * The ledger takes one entry after the other: an erasure, which writes to it, cannot be waited for from inside of it.
@@ -188,6 +195,7 @@ function underWay(on: string, open: OpenPlace, calls: RegExp, turns: readonly (t
     test(`an erasure at any moment of a turn is not undone by it: ${name} (${on})`, { timeout: 10 * 60_000 }, async (t) => {
       // What the rounds of the background write is no moment of a turn, and nobody waits for it.
       const world = await platform(t, open, { rounds: false });
+      await people(world);
       let tried = 0;
       for (let at = 1; ; at += 1) {
         const customer = `cust-under-way-${at}`;
@@ -238,6 +246,7 @@ const ROUNDS = 90;
 function besides(on: string, open: OpenPlace): void {
   test(`an erasure that runs beside a turn leaves nothing, in whatever order their calls come (${on})`, { timeout: 5 * 60_000 }, async (t) => {
     const world = await platform(t, open, { rounds: false });
+    await people(world);
     const ofErasure = new AsyncLocalStorage<true>();
     let number = 1;
     const below = (limit: number): number => ((number = (number * 1103515245 + 12345) & 0x7fffffff) >> 8) % limit;

@@ -240,6 +240,8 @@ export class CaseStore {
       // The same step on another node was first; or an erasure closed the place.
       const there = error instanceof CaseMoved ? await this.read(scope, id) : undefined;
       if (there) return there;
+      // Erased: the place stays closed, and nothing names it that the erasure has already gone past.
+      if (error instanceof CaseMoved && customerId !== undefined) await this.#persons.remove(scope, customerId, id);
       throw error;
     }
   }

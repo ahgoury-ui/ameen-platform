@@ -132,12 +132,22 @@ A workflow is a list of steps with a `start`, and the `patterns` of what a custo
 - In format 3 a workflow needs at least one `action` step: the agent that has the first one answers for the workflow, and its ceiling decides whether it can be asked for.
 - The `text` of an `action` is said when it was carried out, beside its result.
 - `within` is a time such as `30m`, `48h` or `3d`: at most 30 days for an approval and 90 for a wait.
-- `ask`, `approval`, `wait`, `notify`, `branch` and `notifies` need `"format": 3` in `pack.json`. A pack that uses none of them may stay at 2.
+- `ask`, `approval`, `wait`, `notify`, `branch`, `notifies` and `handsOver` need `"format": 3` in `pack.json`. A pack that uses none of them may stay at 2.
 - No way from `onRefused` or `onExpired` may come to the covered action without another approval of it.
 - **An approval step protects the workflow and not the action.** Customers can still ask for the same action by its own route. If it always needs a second person, say so in the rules (dual control); then it holds everywhere.
 - **An action marked with `notifies` is sent without the customer's yes.** Mark only what does nothing but tell the customer something.
 - A workflow holds at most 32,768 characters without its patterns and description. Of a result, a value of more than 4,096 characters is not kept: a later step that reads it ends the run.
 - `notifies` is taken only on a write of the lowest risk with a slot bound to `customer.id`: who is told is never a value somebody gave.
+
+## An action that asks for a person
+
+`"handsOver": "<queue>"` on an action says that the customer asks for a person with it ([0123](../decisions/0123-a-person-takes-over.md)).
+
+- Where the tenant has named queues here, a case is opened in that queue and **the action is not requested**. A queue the tenant does not serve becomes its default queue.
+- Where it has none, the action is what it was: a request to the tenant's own system. So keep its `binding`.
+- When a routing rule placed the message, the case is opened at once. When only `routing.patterns` or a model did, the customer is asked first. Write a rule for the plain ways to ask for a person.
+- It is taken only on a write that asks the customer for no value. As a step of a workflow such an action is requested as any other; the step for a person is `handoff`.
+- It needs `"format": 3`.
 
 ## Tenant overlays
 

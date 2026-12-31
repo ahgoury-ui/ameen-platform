@@ -147,3 +147,22 @@ test('a person takes a request, talks with the customer and gives it back, and w
     assert.doesNotMatch(JSON.stringify(acts), /red bicycle|look into it|Told them/);
   });
 });
+
+test('in every pack the plain ways to ask for a person open a case, in English and Arabic, and where nobody answers they are what they were', { timeout: 5 * 60_000 }, async (t) => {
+  const tenants = ['demo-shop', 'demo-bank', 'demo-hotel'] as const;
+  const world = await adminWorld(t, { tenants });
+  const asks = async (tenant: string, customer: string, text: string): Promise<any> => {
+    const token = world.token(tenant, customer);
+    return (await world.say(tenant, await world.session(tenant, token), text, { token })).json;
+  };
+  for (const tenant of tenants) assert.notEqual((await asks(tenant, 'cust-0', 'I want to speak to a person')).status, 'handed_off', tenant);
+  for (const tenant of tenants) {
+    await world.twoPeople(tenant, 'demo-admin', 'demo-privacy', '/handoff/changes', { settings: QUEUES, version: 0 });
+    for (const [index, text] of ['I want to speak to a person', 'أريد التحدث مع موظف'].entries()) {
+      const answer = await asks(tenant, `cust-${index + 1}`, text);
+      assert.equal(answer.status, 'handed_off', `${tenant} ${text}: ${answer.text}`);
+    }
+    const { items } = await world.ok(tenant, 'demo-desk', CASES);
+    assert.deepEqual(items.map(({ queue, reasons }: any) => [queue, reasons.map(({ why }: any) => why).join()]), [['service', 'asked'], ['service', 'asked']], tenant);
+  }
+});

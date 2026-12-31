@@ -82,6 +82,8 @@ function checkAction(content: PackContent, action: ActionDoc, issues: Issues): v
   if (action.dataClassification !== PUBLIC && !action.slots.some(({ bind }) => bind === 'customer.id')) issues.add(action.id, `is about a customer (dataClassification is not ${PUBLIC}) and has no slot bound to customer.id`);
   // Who is told is never a value somebody gave, and a notification is sent without a yes to it.
   if (action.notifies && (action.access !== 'write' || action.riskTier !== 'low' || !action.slots.some(({ bind }) => bind === 'customer.id'))) issues.add(action.id, 'notifies belongs to a write of the lowest risk with a slot bound to customer.id');
+  // Beside a case nothing of the action happens: a value it asks the customer for would be lost, and a read has an answer to give.
+  if (action.handsOver !== undefined && (action.access !== 'write' || action.notifies || action.slots.some(({ bind, required }) => required && bind === undefined))) issues.add(action.id, 'handsOver belongs to a write that asks the customer for nothing and is not marked with notifies');
   const { personalFields = [], plainFields = [], ui } = action;
   const personal = new Set(personalFields.map(plain));
   for (const name of plainFields) if (personal.has(plain(name))) issues.add(action.id, `${name} is called personal and plain`);

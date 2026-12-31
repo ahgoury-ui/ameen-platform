@@ -7,7 +7,7 @@
   "steps": [
     {
       "id": "stay",
-      "kind": "collect",
+      "kind": "ask",
       "slots": [
         {
           "name": "arriveOn",
@@ -38,7 +38,7 @@
     },
     {
       "id": "choose",
-      "kind": "collect",
+      "kind": "ask",
       "slots": [
         {
           "name": "roomType",

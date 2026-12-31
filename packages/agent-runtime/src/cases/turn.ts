@@ -1,5 +1,5 @@
 /** The case of the customer a turn is of: what the turn adds to it, and what its answer says of it. */
-import type { Tenant, TenantScope, TurnRequest } from '@ameen/kernel';
+import { ErrorCodes, publicMessageFor, type Tenant, type TenantScope, type TurnRequest } from '@ameen/kernel';
 import { replaceTold } from '../act.js';
 import type { Findings } from '../intake.js';
 import { say } from '../messages.js';
@@ -121,7 +121,7 @@ export class CaseOfTurn {
 }
 
 /**
- * Brings to people what the gateway sent to one, and puts into the answer what became of that. It
+ * Brings to people what the gateway sent to one, or the customer asked one for, and puts into the answer what became of that. It
  * is one step of the turn's record: a turn that is taken up again says the same.
  */
 export async function handedOver(ctx: TurnContext, parts: readonly Part[]): Promise<Part[]> {
@@ -139,7 +139,9 @@ export async function handedOver(ctx: TurnContext, parts: readonly Part[]): Prom
     const { passOn, ...rest } = part;
     const title = part.route.action ? localized(part.route.action.title, ctx.locale) || part.route.action.id : '';
     const about = passOn.why === 'policy' ? say('escalated', ctx.locale, { title }) : '';
-    const next: Part = { ...rest, text: [about, ...(part === first ? [told.text] : [])].filter((text) => text !== '').join(' ') };
+    // Somebody who asked for a person and got none was not passed on. What policy keeps for a person is, whoever hears of it.
+    const none = passOn.why === 'asked' && told.caseId === undefined;
+    const next: Part = { ...rest, acted: !none || part.acted === true, ...(none ? { outcome: 'failed', status: 'failed', error: { code: ErrorCodes.UNAVAILABLE, message: publicMessageFor(ErrorCodes.UNAVAILABLE), retryable: false } } : {}), text: [about, ...(part === first ? [told.text] : [])].filter((text) => text !== '').join(' ') };
     // A sentence of the engine with the title of a queue and a count: said as it stands.
     ctx.fixed.add(next.text);
     replaceTold(ctx, part, next);

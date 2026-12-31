@@ -35,6 +35,7 @@
       "idempotent": false,
       "routing": { "patterns": ["manager", "speak to (someone|a person|a human|staff)", "talk to (someone|a person|a human)", "human", "real person"], "weight": 4 },
       "binding": { "target": { "kind": "fixture" }, "approval": { "state": "approved" } },
+      "handsOver": "duty-manager",
       "ui": { "component": "confirmation", "version": 1 }
     },
     {

@@ -148,10 +148,10 @@ export async function partOf(ctx: TurnContext, ready: Ready, answer: Answered, k
   return made;
 }
 
-/** Puts another wording in the place of a part, also in what is told should the turn break. */
+/** Puts another wording in the place of a part, also in what is told should the turn break. One that was not told yet is from here on. */
 export function replaceTold(ctx: TurnContext, part: Part, next: Part): void {
   const place = ctx.told.indexOf(part);
-  if (place >= 0) ctx.told[place] = next;
+  ctx.told.splice(place < 0 ? ctx.told.length : place, 1, next);
 }
 
 function meaningOf(ctx: TurnContext, ready: Ready, answer: Answered, key?: string): Part {
@@ -283,6 +283,19 @@ async function ask(ctx: TurnContext, intent: Intent, action: ActionDef, slots: R
 }
 
 /**
+ * A request for a person, where the tenant has queues here: a case, and not the action. It changes
+ * nothing in a business system, so no ceiling, consent or mode holds it back. Where it was not
+ * certain that a person was asked for, the customer is asked first.
+ */
+function toPeople(ctx: TurnContext, intent: Intent, action: ActionDef, level: AutonomyLevel): Part | undefined {
+  const queue = ctx.view.tools.get(action.id)?.handsOver;
+  if (queue === undefined || !ctx.cases?.of.settings) return undefined;
+  const { decidedBy, tentative } = intent.route;
+  const certain = intent.assent === true || (!tentative && (decidedBy === 'rule' || decidedBy === 'dialogue'));
+  return certain ? basePart(intent, { outcome: 'answered', status: 'handed_off', text: '', passOn: { why: 'asked', queue, action: action.id } }) : wonder(ctx, intent, action, level);
+}
+
+/**
  * Makes a routed request ready to send, or says why it is not sent: a ceiling, consent that is
  * missing, or a value the customer still has to give. `bad` is what to say first when the last
  * answer was not taken.
@@ -291,6 +304,8 @@ export async function prepare(ctx: TurnContext, intent: Intent, floor: AutonomyL
   const action = intent.route.action;
   const home = action ? ctx.view.home(action.id) : undefined;
   if (!action || !home) throw new Error('prepare: the request has no action');
+  const people = toPeople(ctx, intent, action, levelFor(floor, action));
+  if (people) return { part: people };
   // A question that was kept before it was written down who chose the action. It does not come back, so it is closed.
   const chooser = intent.chosenBy as Chooser | undefined;
   if (chooser === undefined && action.access === 'write') {

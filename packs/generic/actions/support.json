@@ -35,6 +35,7 @@
       "idempotent": false,
       "routing": { "patterns": ["speak to (someone|a person|a human|an agent)", "human", "real person", "manager", "agent"], "weight": 4 },
       "binding": { "target": { "kind": "fixture" }, "approval": { "state": "approved" } },
+      "handsOver": "service",
       "ui": { "component": "confirmation", "version": 1 }
     },
     {

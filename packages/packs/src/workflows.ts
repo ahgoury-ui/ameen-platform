@@ -95,7 +95,10 @@ export function checkWorkflows(content: PackContent, actions: ReadonlyMap<string
 export function checkFormat(content: PackContent, issues: Issues): void {
   const { format } = content.manifest;
   const late = (at: string, what = 'is'): void => issues.add(at, `${what} of format 3, and pack.json says ${format}`);
-  for (const { id, notifies } of content.actions) if (notifies && format < 3) late(id, 'notifies is');
+  for (const { id, notifies, handsOver } of content.actions) {
+    if (notifies && format < 3) late(id, 'notifies is');
+    if (handsOver !== undefined && format < 3) late(id, 'handsOver is');
+  }
   for (const flow of content.workflows) {
     for (const step of flow.steps) if (format < 3 && FORMAT_3.has(step.kind)) late(`workflow ${flow.id} step ${step.id}`);
     if (format < 3) continue;

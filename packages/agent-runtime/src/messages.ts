@@ -42,6 +42,7 @@ const TEXTS = {
   limited: { en: 'The assistant is limited at the moment and cannot do this. Please contact a member of staff.', ar: 'المساعد يعمل حالياً بشكل محدود ولا يمكنه تنفيذ هذا الطلب. يرجى التواصل مع أحد الموظفين.' },
   stopped: { en: 'The assistant is not available at the moment. Please contact a member of staff.', ar: 'المساعد غير متاح حالياً. يرجى التواصل مع أحد الموظفين.' },
   refusedInput: { en: 'I cannot process that request.', ar: 'لا يمكنني معالجة هذا الطلب.' },
+  usedUp: { en: 'The assistant cannot take new requests at the moment. What is open already can still be finished. Please contact a member of staff.', ar: 'لا يمكن للمساعد استقبال طلبات جديدة في الوقت الحالي. ما هو مفتوح بالفعل يمكن إكماله. يرجى التواصل مع أحد الموظفين.' },
   notAllowed: { en: 'This is not available here: {title}.', ar: 'هذا غير متاح هنا: {title}.' },
   needTime: { en: 'Please give the full date with its year and the time of day, as year-month-day hour:minute.', ar: 'يرجى ذكر التاريخ كاملاً مع السنة والوقت بصيغة: السنة-الشهر-اليوم الساعة:الدقيقة.' },
   needDate: { en: 'Please give the full date with its year, as year-month-day.', ar: 'يرجى ذكر التاريخ كاملاً مع السنة بصيغة: السنة-الشهر-اليوم.' },

@@ -24,6 +24,8 @@ export interface SessionRecord {
   readonly startedAt?: number;
   readonly active?: ActiveTurn;
   readonly dialogue: Dialogue;
+  /** When the conversation that is counted now began: with a turn, and for a day. */
+  readonly conversation?: number;
   /** Turns that ended in this session. */
   readonly turns: number;
   /** The last turn that ended the ordinary way: with its own reply, and with the session given back by the node that ran it. A question is open only when this turn showed it. */
@@ -46,6 +48,8 @@ export interface Handover {
   readonly told?: readonly string[];
   /** The turn ended the ordinary way: it becomes the session's `last`. */
   readonly ordinary?: boolean;
+  /** The turn began a conversation, at this time. */
+  readonly began?: number;
   /** The assistant said nothing in it: whoever talks to it next is still to be told what it is. */
   readonly aside?: boolean;
 }
@@ -174,8 +178,9 @@ export function openSession(deps: SessionDeps, scope: TenantScope, key: string):
         const { record, version } = await read();
         if (record.active?.turnId !== turnId) return false;
         const notices = [...(record.notices ?? []).filter((notice) => !(handover.told ?? []).includes(notice.turnId)), ...(handover.add && handover.add.text !== '' ? [handover.add] : [])].slice(-MAX_NOTICES);
+        const conversation = handover.began ?? record.conversation;
         const last = handover.ordinary === true ? turnId : record.last;
-        if (await write({ ...(record.startedAt === undefined ? {} : { startedAt: record.startedAt }), dialogue, turns: record.turns + (handover.aside === true ? 0 : 1), ...(last === undefined ? {} : { last }), ...(notices.length > 0 ? { notices } : {}) }, version)) return true;
+        if (await write({ ...(record.startedAt === undefined ? {} : { startedAt: record.startedAt }), ...(conversation === undefined ? {} : { conversation }), dialogue, turns: record.turns + (handover.aside === true ? 0 : 1), ...(last === undefined ? {} : { last }), ...(notices.length > 0 ? { notices } : {}) }, version)) return true;
       }
       return false;
     },
